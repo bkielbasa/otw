@@ -229,6 +229,22 @@ pub fn own_stream_read(ctx: &ApiContext, stream: u32, len: usize) -> Option<Vec<
     Some(bytes)
 }
 
+/// `bytes` written to one of OTW's own streams where it is, which moves
+/// on past them: the count written, None if `stream` is not one.
+pub fn own_stream_write(ctx: &ApiContext, stream: u32, bytes: &[u8]) -> Option<usize> {
+    let mut shared = ctx.shared.borrow_mut();
+    let object = shared.ext.get_mut::<StorageState>().streams.get_mut(&stream)?;
+    let pos = usize::try_from(object.pos).ok()?;
+    let mut data = object.data.borrow_mut();
+    if data.len() < pos.saturating_add(bytes.len()) && !grow(&mut data, pos.checked_add(bytes.len())) {
+        return Some(0);
+    }
+    data[pos..pos + bytes.len()].copy_from_slice(bytes);
+    drop(data);
+    object.pos += bytes.len() as u64;
+    Some(bytes.len())
+}
+
 /// The size of one of OTW's own streams (Stat's cbSize).
 pub fn own_stream_size(ctx: &ApiContext, stream: u32) -> Option<u64> {
     ctx.shared.borrow().ext.find::<StorageState>()?.streams.get(&stream).map(|s| s.data.borrow().len() as u64)
@@ -955,7 +971,7 @@ impl crate::win32::dlls::Dll for Com {
 
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
         use crate::win32::{bindctx, catmgr, msxml, picture, taskschd, winrt};
-        let methods = STORAGE_METHODS.iter().chain(bindctx::METHODS).chain(picture::METHODS).chain(picture::DISP_METHODS).chain(catmgr::methods()).chain(msxml::methods());
+        let methods = STORAGE_METHODS.iter().chain(bindctx::METHODS).chain(picture::METHODS).chain(picture::DISP_METHODS).chain(picture::PERSIST_METHODS).chain(picture::CPC_METHODS).chain(picture::CP_METHODS).chain(catmgr::methods()).chain(msxml::methods());
         entries.extend(methods.map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
         entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
         entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));

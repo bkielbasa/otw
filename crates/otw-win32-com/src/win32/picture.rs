@@ -24,9 +24,26 @@
 //! destination (MM_ANISOTROPIC) and playing it; IPictureDisp describes
 //! itself with stdole's `Picture` (GetTypeInfo).
 //!
-//! One guest block: the IPicture vtable pointer, the IPictureDisp one
-//! (the object's IDispatch: Handle, hPal, Type, Width, Height and Render
-//! by their stdole DISPIDs), then the fields.
+//! The picture keeps what it was loaded from (#648): `SaveAsFile` and
+//! `IPersistStream::Save` (behind a "lt\0\0" + length header) write
+//! those bytes back while KeepOriginalFormat is set and the picture has
+//! not changed, else the picture as Windows writes one of its type (a
+//! BMP, 16 and 32-bit bitmaps as 24-bit ones; an icon file; an EMF's
+//! bits; a placeable metafile). `PictureChanged` marks it changed and
+//! tells the IPropertyNotifySink sinks advised on its connection point
+//! (DISPID_PICT_HANDLE), as `set_hPal` (DISPID_PICT_HPAL) and
+//! `IPersistStream::Load` (DISPID_PICT_TYPE) do. A GIF with transparent
+//! pixels gets a mask and a colour bitmap black where it is transparent
+//! (Wine's hbmMask, hbmXor): `Render` draws through them, and the picture
+//! says PICTURE_TRANSPARENT (#649). `OleLoadPictureEx` makes an icon of
+//! the size asked for from the image nearest it, of the colours its
+//! flags want (LP_MONOCHROME, LP_VGACOLOR, LP_COLOR).
+//!
+//! One guest block: the vtable pointers of IPicture, IPictureDisp (the
+//! object's IDispatch: Handle, hPal, Type, Width, Height and Render by
+//! their stdole DISPIDs), IPersistStream, IConnectionPointContainer and
+//! the one IConnectionPoint (IPropertyNotifySink's), then the fields and
+//! the advised sinks.
 //!
 //! Arguments arrive in full width (`nt6`'s way, for 64-bit programs whose
 //! IIDs are in a DLL placed above 4 GiB), for 32-bit programs too.
@@ -94,6 +111,24 @@ const IID_IDISPATCH: [u8; 16] = ole_guid(0x2_0400);
 pub const IID_IPICTURE: [u8; 16] = [0x80, 0x09, 0xF8, 0x7B, 0x32, 0xBF, 0x1A, 0x10, 0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB];
 /// IPictureDisp {7BF80981-BF32-101A-8BBB-00AA00300CAB}.
 pub const IID_IPICTUREDISP: [u8; 16] = [0x81, 0x09, 0xF8, 0x7B, 0x32, 0xBF, 0x1A, 0x10, 0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB];
+const IID_IPERSIST: [u8; 16] = ole_guid(0x10C);
+const IID_IPERSISTSTREAM: [u8; 16] = ole_guid(0x109);
+/// IConnectionPointContainer {B196B284-BAB4-101A-B69C-00AA00341D07}.
+const IID_ICONNECTIONPOINTCONTAINER: [u8; 16] = [0x84, 0xB2, 0x96, 0xB1, 0xB4, 0xBA, 0x1A, 0x10, 0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07];
+/// IConnectionPoint {B196B286-BAB4-101A-B69C-00AA00341D07}.
+const IID_ICONNECTIONPOINT: [u8; 16] = [0x86, 0xB2, 0x96, 0xB1, 0xB4, 0xBA, 0x1A, 0x10, 0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07];
+/// IPropertyNotifySink {9BFBBC02-EFF1-101A-84ED-00AA00341D07}.
+const IID_IPROPERTYNOTIFYSINK: [u8; 16] = [0x02, 0xBC, 0xFB, 0x9B, 0xF1, 0xEF, 0x1A, 0x10, 0x84, 0xED, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07];
+/// CLSID_StdPicture {0BE35204-8F91-11CE-9DE3-00AA004BB851}.
+const CLSID_STDPICTURE: [u8; 16] = [0x04, 0x52, 0xE3, 0x0B, 0x91, 0x8F, 0xCE, 0x11, 0x9D, 0xE3, 0x00, 0xAA, 0x00, 0x4B, 0xB8, 0x51];
+const CONNECT_E_NOCONNECTION: u64 = 0x8004_0200;
+const CONNECT_E_ADVISELIMIT: u64 = 0x8004_0201;
+const CONNECT_E_CANNOTCONNECT: u64 = 0x8004_0202;
+/// "lt\0\0": the header IPersistStream::Save writes (VB6's).
+const LT: [u8; 4] = *b"lt\0\0";
+/// OleLoadPictureEx's flags.
+const LP_MONOCHROME: u32 = 1;
+const LP_VGACOLOR: u32 = 2;
 
 /// IPicture's methods, in vtable order.
 pub const METHODS: &[&str] = &[
@@ -127,6 +162,34 @@ pub const DISP_METHODS: &[&str] = &[
     "PictureDisp_Invoke",
 ];
 
+/// IPersistStream's methods, in vtable order.
+pub const PERSIST_METHODS: &[&str] =
+    &["PicturePersist_QueryInterface", "PicturePersist_AddRef", "PicturePersist_Release", "PicturePersist_GetClassID", "PicturePersist_IsDirty", "PicturePersist_Load", "PicturePersist_Save", "PicturePersist_GetSizeMax"];
+
+/// IConnectionPointContainer's methods, in vtable order.
+pub const CPC_METHODS: &[&str] = &["PictureCPC_QueryInterface", "PictureCPC_AddRef", "PictureCPC_Release", "PictureCPC_EnumConnectionPoints", "PictureCPC_FindConnectionPoint"];
+
+/// IConnectionPoint's methods, in vtable order.
+pub const CP_METHODS: &[&str] = &[
+    "PictureCP_QueryInterface",
+    "PictureCP_AddRef",
+    "PictureCP_Release",
+    "PictureCP_GetConnectionInterface",
+    "PictureCP_GetConnectionPointContainer",
+    "PictureCP_Advise",
+    "PictureCP_Unadvise",
+    "PictureCP_EnumConnections",
+];
+
+/// The interfaces' vtables, in the object's order.
+const VTABLES: [&[&str]; 5] = [METHODS, DISP_METHODS, PERSIST_METHODS, CPC_METHODS, CP_METHODS];
+/// Their slots in the object.
+const PICTURE: u64 = 0;
+const DISP: u64 = 1;
+const PERSIST: u64 = 2;
+const CPC: u64 = 3;
+const CP: u64 = 4;
+
 /// Arguments (with `this`) of a method, or of OLEAUT32's functions here.
 pub fn arg_count(name: &str) -> Option<usize> {
     match name {
@@ -135,6 +198,15 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "OleLoadPicture" => return Some(5),
         "OleLoadPictureEx" => return Some(8),
         _ => {}
+    }
+    for (prefix, methods) in [("PicturePersist_", PERSIST_METHODS), ("PictureCPC_", CPC_METHODS), ("PictureCP_", CP_METHODS)] {
+        if let Some(method) = name.strip_prefix(prefix).filter(|_| methods.contains(&name)) {
+            return Some(match method {
+                "AddRef" | "Release" | "IsDirty" => 1,
+                "QueryInterface" | "Save" | "Advise" | "FindConnectionPoint" => 3,
+                _ => 2,
+            });
+        }
     }
     if let Some(method) = name.strip_prefix("PictureDisp_") {
         return Some(match method {
@@ -188,12 +260,29 @@ enum Field {
     /// fOwn: the handle deleted with the picture.
     Own,
     KeepOriginal,
+    /// Changed since it was loaded or saved (PictureChanged).
+    Dirty,
+    /// The bytes it was loaded from (or last saved as): a heap block and
+    /// its size.
+    Data,
+    DataLen,
+    /// A loaded GIF's transparency: the colour bitmap (black where
+    /// transparent) and the mask (white there).
+    Xor,
+    Mask,
 }
 
-const FIELDS: u32 = 11;
+const FIELDS: u32 = 16;
+/// The IPropertyNotifySink sinks one picture takes (cookies 1 to 8).
+const SINKS: u32 = 8;
 
 fn field(ptr: u32, object: u64, which: Field) -> u64 {
-    object + 2 * u64::from(ptr) + 4 * which as u64
+    object + VTABLES.len() as u64 * u64::from(ptr) + 4 * which as u64
+}
+
+/// Where sink `index`'s pointer is (8 bytes each).
+fn sink_at(ptr: u32, object: u64, index: u32) -> u64 {
+    object + VTABLES.len() as u64 * u64::from(ptr) + 4 * u64::from(FIELDS) + 8 * u64::from(index)
 }
 
 fn get(memory: &mut dyn GuestMemory, object: u64, which: Field) -> u32 {
@@ -252,12 +341,13 @@ fn mul_div(a: i32, b: i32, c: i32) -> i32 {
     rounded as i32
 }
 
-/// Whether `object` (either interface of it) is a picture: the object.
-fn picture_of(memory: &mut dyn GuestMemory, this: u64, disp: bool) -> Option<u64> {
+/// Whether `this` (the interface in slot `slot` of the object) is a
+/// picture's: the object.
+fn picture_of(memory: &mut dyn GuestMemory, this: u64, slot: u64) -> Option<u64> {
     if this == 0 {
         return None;
     }
-    let object = if disp { this.checked_sub(u64::from(memory.ptr_size()))? } else { this };
+    let object = this.checked_sub(slot * u64::from(memory.ptr_size()))?;
     (get(memory, object, Field::Mark) == TAG).then_some(object)
 }
 
@@ -337,12 +427,15 @@ fn icon_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, icon: u32) -> Optio
 #[allow(clippy::too_many_arguments)]
 fn new_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, handle: u32, palette: u32, pixels: (i32, i32), size: (i32, i32), own: bool) -> u64 {
     let ptr = memory.ptr_size();
-    let object = alloc(ctx, 2 * ptr + 4 * FIELDS);
+    let bytes = VTABLES.len() as u32 * ptr + 4 * FIELDS + 8 * SINKS;
+    let object = alloc(ctx, bytes);
     if object == 0 {
         return 0;
     }
-    crate::win32::set_vtable(ctx, memory, object, METHODS);
-    crate::win32::set_vtable(ctx, memory, object + ptr, DISP_METHODS);
+    let _ = memory.write_bytes(object, &vec![0; bytes as usize]);
+    for (slot, methods) in VTABLES.iter().enumerate() {
+        crate::win32::set_vtable(ctx, memory, object + slot as u32 * ptr, methods);
+    }
     let object = u64::from(object);
     for (which, value) in [
         (Field::Refs, 1),
@@ -444,8 +537,9 @@ fn decode(bytes: &[u8]) -> Option<crate::win32::gfx::Surface> {
 }
 
 /// `OleLoadPicture(Ex)`: a picture of what `stream` holds from where it
-/// is, owning its handle; KeepOriginalFormat is `!fRunmode`.
-fn load_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, runmode: bool, iid: u64, out: u64) -> u64 {
+/// is, owning its handle; KeepOriginalFormat is `!fRunmode`. `want`:
+/// OleLoadPictureEx's (xSize, ySize, flags).
+fn load_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, runmode: bool, iid: u64, out: u64, want: Option<(i32, i32, u32)>) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
@@ -453,29 +547,79 @@ fn load_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, run
     if stream == 0 {
         return E_POINTER;
     }
-    let bytes = match read_picture_stream(ctx, memory, stream) {
-        Ok(bytes) => bytes,
-        Err(hr) => return hr,
-    };
-    let loaded = if bytes.is_empty() {
-        // "lt\0\0" and a length of 0: VB6's empty picture.
-        Ok((PICTYPE_NONE, 0, (0, 0), (0, 0)))
-    } else {
-        decode_picture(ctx, memory, &bytes)
-    };
-    let (kind, handle, pixels, size) = match loaded {
-        Ok(loaded) => loaded,
-        Err(hr) => return hr,
-    };
-    let object = new_picture(ctx, memory, kind, handle, 0, pixels, size, true);
+    let object = new_picture(ctx, memory, PICTYPE_UNINITIALIZED, 0, 0, (0, 0), (0, 0), true);
     if object == 0 {
         return E_OUTOFMEMORY;
+    }
+    let hr = load_into(ctx, memory, object, stream, want);
+    if hr != S_OK {
+        release(ctx, memory, object);
+        return hr;
     }
     set(memory, object, Field::KeepOriginal, u32::from(!runmode));
     let iid = iid_at(memory, iid);
     let result = query_interface(memory, object, &iid, out);
     release(ctx, memory, object);
     result
+}
+
+/// What `stream` holds, from where it is, made the picture's (as
+/// IPersistStream::Load does it, and OleLoadPicture with it): the bytes
+/// kept, the handle owned, the old one let go, sinks told the type
+/// changed.
+fn load_into(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, stream: u64, want: Option<(i32, i32, u32)>) -> u64 {
+    let bytes = match read_picture_stream(ctx, memory, stream) {
+        Ok(bytes) => bytes,
+        Err(hr) => return hr,
+    };
+    let loaded = if bytes.is_empty() {
+        // "lt\0\0" and a length of 0: VB6's empty picture.
+        Ok(Loaded { kind: PICTYPE_NONE, handle: 0, pixels: (0, 0), size: (0, 0), xor: 0, mask: 0 })
+    } else {
+        decode_picture(ctx, memory, &bytes, want)
+    };
+    let loaded = match loaded {
+        Ok(loaded) => loaded,
+        Err(hr) => return hr,
+    };
+    free_contents(ctx, memory, object);
+    for (which, value) in [
+        (Field::Type, loaded.kind as u32),
+        (Field::Handle, loaded.handle),
+        (Field::Palette, 0),
+        (Field::Width, loaded.pixels.0 as u32),
+        (Field::Height, loaded.pixels.1 as u32),
+        (Field::HimetricWidth, loaded.size.0 as u32),
+        (Field::HimetricHeight, loaded.size.1 as u32),
+        (Field::Own, 1),
+        (Field::Dirty, 0),
+        (Field::Xor, loaded.xor),
+        (Field::Mask, loaded.mask),
+    ] {
+        set(memory, object, which, value);
+    }
+    set_data(ctx, memory, object, &bytes);
+    notify(memory, object, DISPID_PICT_TYPE);
+    S_OK
+}
+
+/// The bytes the picture keeps (loaded from, or last saved as).
+fn data(memory: &mut dyn GuestMemory, object: u64) -> Option<Vec<u8>> {
+    let (at, len) = (get(memory, object, Field::Data), get(memory, object, Field::DataLen));
+    (at != 0).then(|| memory.read_bytes_at(u64::from(at), len as usize)).flatten()
+}
+
+fn set_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, bytes: &[u8]) {
+    let old = get(memory, object, Field::Data);
+    if old != 0 {
+        ctx.shared.borrow_mut().heap.free(old);
+    }
+    let at = if bytes.is_empty() { 0 } else { alloc(ctx, bytes.len() as u32) };
+    if at != 0 {
+        let _ = memory.write_bytes_at(u64::from(at), bytes);
+    }
+    set(memory, object, Field::Data, at);
+    set(memory, object, Field::DataLen, if at != 0 { bytes.len() as u32 } else { 0 });
 }
 
 /// IStream::Read of up to `len` bytes (method 3): its HRESULT and the
@@ -587,21 +731,38 @@ fn read_picture_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u
     Ok(data)
 }
 
-/// A loaded picture: its type, handle, size in pixels and in HIMETRIC.
-type Loaded = (i32, u32, (i32, i32), (i32, i32));
+/// A loaded picture: its type, handle, size in pixels and in HIMETRIC,
+/// and a transparent bitmap's colour bitmap and mask.
+struct Loaded {
+    kind: i32,
+    handle: u32,
+    pixels: (i32, i32),
+    size: (i32, i32),
+    xor: u32,
+    mask: u32,
+}
 
 /// What a picture's bytes are, by their first two (as Windows tells
 /// them). A PNG and a plain Windows metafile (without the placeable
 /// header) are not loaded, as on Windows: E_FAIL.
-fn decode_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> Result<Loaded, u64> {
+fn decode_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8], want: Option<(i32, i32, u32)>) -> Result<Loaded, u64> {
     let bitmap = |surface: Option<crate::win32::gfx::Surface>| -> Result<Loaded, u64> {
         let surface = surface.ok_or(E_FAIL)?;
         let (width, height) = (surface.width, surface.height);
         let handle = gdi::insert_bitmap(ctx, surface);
-        Ok((PICTYPE_BITMAP, handle, (width, height), (himetric(width), himetric(height))))
+        Ok(Loaded { kind: PICTYPE_BITMAP, handle, pixels: (width, height), size: (himetric(width), himetric(height)), xor: 0, mask: 0 })
     };
     match u16::from_le_bytes([bytes[0], bytes.get(1).copied().unwrap_or(0)]) {
-        0x4947 => bitmap(crate::win32::gif::first_frame(bytes).map(|(surface, _)| surface)),
+        0x4947 => {
+            let (surface, transparent) = crate::win32::gif::first_frame(bytes).ok_or(E_FAIL)?;
+            let masks = transparent.iter().any(|&t| t).then(|| transparency(&surface, &transparent));
+            let mut loaded = bitmap(Some(surface))?;
+            if let Some((xor, mask)) = masks {
+                loaded.xor = gdi::insert_bitmap(ctx, xor);
+                loaded.mask = gdi::insert_bitmap(ctx, mask);
+            }
+            Ok(loaded)
+        }
         0xD8FF => bitmap(crate::win32::jpeg::decode(bytes)),
         0x4D42 => bitmap(gdi::surface_from_bmp_file(bytes)),
         0xCDD7 => {
@@ -609,34 +770,101 @@ fn decode_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) 
             let handle = crate::win32::wmf::from_bits(ctx, &bytes[crate::win32::wmf::APM_HEADER..]).ok_or(E_FAIL)?;
             let inch = i32::from(inch);
             let size = (mul_div(i32::from(bounds[2]) - i32::from(bounds[0]), 2540, inch), mul_div(i32::from(bounds[3]) - i32::from(bounds[1]), 2540, inch));
-            Ok((PICTYPE_METAFILE, handle, (0, 0), size))
+            Ok(Loaded { kind: PICTYPE_METAFILE, handle, pixels: (0, 0), size, xor: 0, mask: 0 })
         }
-        0x0000 => load_icon(ctx, memory, bytes),
+        0x0000 => load_icon(ctx, memory, bytes, want),
         _ => {
             let handle = crate::win32::emfdc::from_bits(ctx, bytes).ok_or(E_FAIL)?;
             let (pixels, size) = measure(ctx, memory, PICTYPE_ENHMETAFILE, handle, (0, 0));
-            Ok((PICTYPE_ENHMETAFILE, handle, pixels, size))
+            Ok(Loaded { kind: PICTYPE_ENHMETAFILE, handle, pixels, size, xor: 0, mask: 0 })
         }
     }
 }
 
-/// An icon or cursor file's picture: its 32-pixel-wide image if it has
-/// one, else its first, made with CreateIconFromResourceEx (a cursor's
-/// hotspot in front of its image).
-fn load_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> Result<Loaded, u64> {
+/// A transparent picture's colour bitmap (black where it is transparent)
+/// and monochrome mask (white there, black elsewhere), as Windows (and
+/// Wine) makes them for Render to draw through.
+fn transparency(surface: &crate::win32::gfx::Surface, transparent: &[bool]) -> (crate::win32::gfx::Surface, crate::win32::gfx::Surface) {
+    let mut xor = surface.clone();
+    let mut mask = crate::win32::gfx::Surface::new(surface.width, surface.height, 1);
+    for y in 0..surface.height {
+        for x in 0..surface.width {
+            let clear = transparent.get((y * surface.width + x) as usize).copied().unwrap_or(false);
+            if clear {
+                xor.put(x, y, 0);
+            }
+            mask.put(x, y, if clear { 0xFF_FFFF } else { 0 });
+        }
+    }
+    (xor, mask)
+}
+
+/// An icon file's entries: (width, height, colour bits, image bytes'
+/// length and offset), 0 in the directory being 256.
+fn icon_entries(bytes: &[u8]) -> Vec<(i32, i32, u16, usize, usize)> {
     let word = |at: usize| bytes.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
     let dword = |at: usize| bytes.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) as usize;
-    let (kind, count) = (word(2), usize::from(word(4)));
+    let count = usize::from(word(4));
     if count == 0 || 6 + 16 * count > bytes.len() {
+        return Vec::new();
+    }
+    (0..count)
+        .map(|i| {
+            let at = 6 + 16 * i;
+            let size = |b: u8| if b == 0 { 256 } else { i32::from(b) };
+            let (length, offset) = (dword(at + 8), dword(at + 12));
+            // The bits: the image's own header's (a PNG's: 32), else the
+            // directory's, else from its colour count.
+            let bits = match bytes.get(offset..offset + 16) {
+                Some(head) if head.starts_with(b"\x89PNG") => 32,
+                Some(head) if u32::from_le_bytes([head[0], head[1], head[2], head[3]]) == 40 => u16::from_le_bytes([head[14], head[15]]),
+                _ if word(at + 6) != 0 => word(at + 6),
+                _ => match bytes[at + 2] {
+                    2 => 1,
+                    0 => 8,
+                    n if n <= 16 => 4,
+                    _ => 8,
+                },
+            };
+            (size(bytes[at]), size(bytes[at + 1]), bits, length, offset)
+        })
+        .collect()
+}
+
+/// An icon or cursor file's picture, made with CreateIconFromResourceEx
+/// (a cursor's hotspot in front of its image). OleLoadPicture: its
+/// 32-pixel-wide image if it has one, else its first, at its own size.
+/// OleLoadPictureEx (`want`: xSize, ySize, flags): the image nearest the
+/// size asked for (0: 32), of the most colours the flags take (two for
+/// LP_MONOCHROME, 16 for LP_VGACOLOR, any for LP_COLOR and LP_DEFAULT),
+/// made that size and its colours reduced to those.
+fn load_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8], want: Option<(i32, i32, u32)>) -> Result<Loaded, u64> {
+    let kind = bytes.get(2..4).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    let entries = icon_entries(bytes);
+    if entries.is_empty() {
         return Err(E_FAIL);
     }
-    let entry = (0..count).find(|&i| bytes[6 + 16 * i] == 32).unwrap_or(0);
-    let at = 6 + 16 * entry;
-    let (width, height) = (i32::from(bytes[at]), i32::from(bytes[at + 1]));
-    let (length, offset) = (dword(at + 8), dword(at + 12));
+    let entry = match want {
+        None => (0..entries.len()).find(|&i| entries[i].0 == 32).unwrap_or(0),
+        Some((cx, cy, flags)) => {
+            let (cx, cy) = (if cx <= 0 { 32 } else { cx }, if cy <= 0 { 32 } else { cy });
+            let most = if flags & LP_MONOCHROME != 0 { 1 } else if flags & LP_VGACOLOR != 0 { 4 } else { 32 };
+            // Nearest in size; then the most colours up to `most`, else
+            // the fewest above it.
+            (0..entries.len())
+                .min_by_key(|&i| {
+                    let (w, h, bits, ..) = entries[i];
+                    let colours = if bits <= most { i32::from(most - bits) } else { 100 + i32::from(bits) };
+                    ((w - cx).abs() + (h - cy).abs(), colours)
+                })
+                .unwrap_or(0)
+        }
+    };
+    let (width, height, _, length, offset) = entries[entry];
     let image = bytes.get(offset..offset.saturating_add(length)).ok_or(E_FAIL)?;
     let mut resource = Vec::with_capacity(length + 4);
     if kind == 2 {
+        let at = 6 + 16 * entry;
         resource.extend_from_slice(&bytes[at + 4..at + 8]);
     }
     resource.extend_from_slice(image);
@@ -645,14 +873,52 @@ fn load_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> Re
         return Err(E_OUTOFMEMORY);
     }
     let _ = memory.write_bytes_at(u64::from(block), &resource);
-    let icon = api(ctx, memory, "USER32.dll", "CreateIconFromResourceEx", &[block, resource.len() as u32, u32::from(kind != 2), 0x0003_0000, width as u32, height as u32, 0]).unwrap_or(0);
+    let (cx, cy) = match want {
+        Some((cx, cy, _)) => (if cx <= 0 { 32 } else { cx }, if cy <= 0 { 32 } else { cy }),
+        None => (width, height),
+    };
+    let icon = api(ctx, memory, "USER32.dll", "CreateIconFromResourceEx", &[block, resource.len() as u32, u32::from(kind != 2), 0x0003_0000, cx as u32, cy as u32, 0]).unwrap_or(0);
     ctx.shared.borrow_mut().heap.free(block);
     if icon == 0 {
         return Err(E_FAIL);
     }
-    // (A width or height of 0 in the directory is 256.)
-    let (width, height) = (if width == 0 { 256 } else { width }, if height == 0 { 256 } else { height });
-    Ok((PICTYPE_ICON, icon, (width, height), (himetric(width), himetric(height))))
+    if let Some((_, _, flags)) = want {
+        reduce_colours(ctx, icon, flags);
+    }
+    Ok(Loaded { kind: PICTYPE_ICON, handle: icon, pixels: (cx, cy), size: (himetric(cx), himetric(cy)), xor: 0, mask: 0 })
+}
+
+/// The 16 colours of the VGA palette (the system palette's static ones).
+const VGA: [u32; 16] = [
+    0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0, 0x808080, 0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
+];
+
+/// The colour of `palette` nearest `rgb` (0xRRGGBB, by the distance of
+/// their channels).
+fn nearest(palette: &[u32], rgb: u32) -> u32 {
+    let channels = |c: u32| [(c >> 16) as i32 & 0xFF, (c >> 8) as i32 & 0xFF, c as i32 & 0xFF];
+    let want = channels(rgb);
+    *palette.iter().min_by_key(|&&c| channels(c).iter().zip(want).map(|(a, b)| (a - b) * (a - b)).sum::<i32>()).unwrap_or(&rgb)
+}
+
+/// An icon's colours made black and white (LP_MONOCHROME) or the VGA
+/// palette's (LP_VGACOLOR).
+fn reduce_colours(ctx: &ApiContext, icon: u32, flags: u32) {
+    let palette: &[u32] = if flags & LP_MONOCHROME != 0 {
+        &[0, 0xFF_FFFF]
+    } else if flags & LP_VGACOLOR != 0 {
+        &VGA
+    } else {
+        return;
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some(icon) = shared.gui.icons.get_mut(&icon) {
+        for image in [&mut icon.large, &mut icon.small] {
+            for pixel in image.pixels.iter_mut().flatten() {
+                *pixel = nearest(palette, *pixel);
+            }
+        }
+    }
 }
 
 fn add_ref(memory: &mut dyn GuestMemory, object: u64) -> u32 {
@@ -661,28 +927,20 @@ fn add_ref(memory: &mut dyn GuestMemory, object: u64) -> u32 {
     refs
 }
 
-/// One reference less; the last frees the picture, and its handle when
-/// it owns it.
+/// One reference less; the last frees the picture, its handle when it
+/// owns it, and lets its sinks go.
 fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> u32 {
     let refs = get(memory, object, Field::Refs).saturating_sub(1);
     set(memory, object, Field::Refs, refs);
     if refs == 0 {
-        let handle = get(memory, object, Field::Handle);
-        if get(memory, object, Field::Own) != 0 && handle != 0 {
-            match get(memory, object, Field::Type) as i32 {
-                PICTYPE_BITMAP => {
-                    ctx.shared.borrow_mut().gdi.objects.remove(&handle);
-                }
-                PICTYPE_ICON => {
-                    api(ctx, memory, "USER32.dll", "DestroyIcon", &[handle]);
-                }
-                PICTYPE_METAFILE => {
-                    api(ctx, memory, "GDI32.dll", "DeleteMetaFile", &[handle]);
-                }
-                PICTYPE_ENHMETAFILE => {
-                    api(ctx, memory, "GDI32.dll", "DeleteEnhMetaFile", &[handle]);
-                }
-                _ => {}
+        free_contents(ctx, memory, object);
+        set_data(ctx, memory, object, &[]);
+        let ptr = memory.ptr_size();
+        for index in 0..SINKS {
+            let sink = read_u64(memory, sink_at(ptr, object, index));
+            if sink != 0 {
+                let _ = memory.write_bytes_at(sink_at(ptr, object, index), &[0; 8]);
+                call_method(memory, sink, 2, &[]);
             }
         }
         set(memory, object, Field::Mark, 0);
@@ -691,24 +949,169 @@ fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> u32 {
     refs
 }
 
-/// QueryInterface of either interface: IUnknown and IPicture are the
-/// first, IDispatch and IPictureDisp the second.
+fn read_u64(memory: &mut dyn GuestMemory, at: u64) -> u64 {
+    memory.read_bytes_at(at, 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])))
+}
+
+/// The picture's handle deleted when it owns it, and a transparent
+/// bitmap's two.
+fn free_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) {
+    let handle = get(memory, object, Field::Handle);
+    if get(memory, object, Field::Own) != 0 && handle != 0 {
+        match get(memory, object, Field::Type) as i32 {
+            PICTYPE_BITMAP => {
+                ctx.shared.borrow_mut().gdi.objects.remove(&handle);
+            }
+            PICTYPE_ICON => {
+                api(ctx, memory, "USER32.dll", "DestroyIcon", &[handle]);
+            }
+            PICTYPE_METAFILE => {
+                api(ctx, memory, "GDI32.dll", "DeleteMetaFile", &[handle]);
+            }
+            PICTYPE_ENHMETAFILE => {
+                api(ctx, memory, "GDI32.dll", "DeleteEnhMetaFile", &[handle]);
+            }
+            _ => {}
+        }
+    }
+    for which in [Field::Xor, Field::Mask] {
+        let bitmap = get(memory, object, which);
+        if bitmap != 0 {
+            ctx.shared.borrow_mut().gdi.objects.remove(&bitmap);
+            set(memory, object, which, 0);
+        }
+    }
+    set(memory, object, Field::Handle, 0);
+}
+
+/// QueryInterface of any of the object's interfaces: IUnknown and
+/// IPicture are the first, IDispatch and IPictureDisp the second,
+/// IPersist and IPersistStream the third, IConnectionPointContainer the
+/// fourth (as Wine's olepicture.c answers).
 fn query_interface(memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16], out: u64) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
-    let ptr = u64::from(memory.ptr_size());
-    let interface = if *iid == IID_IUNKNOWN || *iid == IID_IPICTURE {
-        object
+    let slot = if *iid == IID_IUNKNOWN || *iid == IID_IPICTURE {
+        PICTURE
     } else if *iid == IID_IDISPATCH || *iid == IID_IPICTUREDISP {
-        object + ptr
+        DISP
+    } else if *iid == IID_IPERSIST || *iid == IID_IPERSISTSTREAM {
+        PERSIST
+    } else if *iid == IID_ICONNECTIONPOINTCONTAINER {
+        CPC
     } else {
         write_ptr(memory, out, 0);
         return E_NOINTERFACE;
     };
+    interface_out(memory, object, slot, out)
+}
+
+/// The interface in `slot`, counted, written to `out`.
+fn interface_out(memory: &mut dyn GuestMemory, object: u64, slot: u64, out: u64) -> u64 {
     add_ref(memory, object);
-    write_ptr(memory, out, interface);
+    let ptr = u64::from(memory.ptr_size());
+    write_ptr(memory, out, object + slot * ptr);
     S_OK
+}
+
+/// IPropertyNotifySink::OnChanged(`dispid`) (its method 3) of every sink
+/// advised.
+fn notify(memory: &mut dyn GuestMemory, object: u64, dispid: i32) {
+    let ptr = memory.ptr_size();
+    for index in 0..SINKS {
+        let sink = read_u64(memory, sink_at(ptr, object, index));
+        if sink != 0 {
+            call_method(memory, sink, 3, &[u64::from(dispid as u32)]);
+        }
+    }
+}
+
+/// IConnectionPointContainer's and IConnectionPoint's methods (this,
+/// ...): the one connection point, IPropertyNotifySink's.
+fn connection_method(memory: &mut dyn GuestMemory, ctx: &ApiContext, object: u64, method: &str, a: &[u64], point: bool) -> u64 {
+    match method {
+        "QueryInterface" if point => {
+            let iid = iid_at(memory, a[1]);
+            if a[2] == 0 {
+                return E_POINTER;
+            }
+            if iid == IID_IUNKNOWN || iid == IID_ICONNECTIONPOINT {
+                return interface_out(memory, object, CP, a[2]);
+            }
+            write_ptr(memory, a[2], 0);
+            E_NOINTERFACE
+        }
+        "QueryInterface" => {
+            let iid = iid_at(memory, a[1]);
+            query_interface(memory, object, &iid, a[2])
+        }
+        "AddRef" => u64::from(add_ref(memory, object)),
+        "Release" => u64::from(release(ctx, memory, object)),
+        // (this, riid, &point)
+        "FindConnectionPoint" => {
+            if a[2] == 0 {
+                return E_POINTER;
+            }
+            write_ptr(memory, a[2], 0);
+            if iid_at(memory, a[1]) != IID_IPROPERTYNOTIFYSINK {
+                return CONNECT_E_NOCONNECTION;
+            }
+            interface_out(memory, object, CP, a[2])
+        }
+        "GetConnectionInterface" => {
+            if a[1] == 0 {
+                return E_POINTER;
+            }
+            let _ = memory.write_bytes_at(a[1], &IID_IPROPERTYNOTIFYSINK);
+            S_OK
+        }
+        "GetConnectionPointContainer" => {
+            if a[1] == 0 {
+                return E_POINTER;
+            }
+            interface_out(memory, object, CPC, a[1])
+        }
+        // (this, sink, &cookie): the sink's IPropertyNotifySink kept.
+        "Advise" => {
+            if a[1] == 0 || a[2] == 0 {
+                return E_POINTER;
+            }
+            let _ = memory.write_bytes_at(a[2], &0u32.to_le_bytes());
+            let ptr = memory.ptr_size();
+            let Some(index) = (0..SINKS).find(|&i| read_u64(memory, sink_at(ptr, object, i)) == 0) else { return CONNECT_E_ADVISELIMIT };
+            let scratch = alloc(ctx, 32);
+            if scratch == 0 {
+                return E_OUTOFMEMORY;
+            }
+            let (iid, out) = (u64::from(scratch), u64::from(scratch) + 16);
+            let _ = memory.write_bytes_at(iid, &IID_IPROPERTYNOTIFYSINK);
+            write_ptr(memory, out, 0);
+            let hr = call_method(memory, a[1], 0, &[iid, out]);
+            let sink = read_ptr(memory, out);
+            ctx.shared.borrow_mut().heap.free(scratch);
+            if hr != Some(S_OK) || sink == 0 {
+                return CONNECT_E_CANNOTCONNECT;
+            }
+            let _ = memory.write_bytes_at(sink_at(ptr, object, index), &sink.to_le_bytes());
+            let _ = memory.write_bytes_at(a[2], &(index + 1).to_le_bytes());
+            S_OK
+        }
+        // (this, cookie)
+        "Unadvise" => {
+            let cookie = a[1] as u32;
+            let ptr = memory.ptr_size();
+            let sink = if (1..=SINKS).contains(&cookie) { read_u64(memory, sink_at(ptr, object, cookie - 1)) } else { 0 };
+            if sink == 0 {
+                return CONNECT_E_NOCONNECTION;
+            }
+            let _ = memory.write_bytes_at(sink_at(ptr, object, cookie - 1), &[0; 8]);
+            call_method(memory, sink, 2, &[]);
+            S_OK
+        }
+        // EnumConnectionPoints, EnumConnections (Wine's too).
+        _ => E_NOTIMPL,
+    }
 }
 
 /// `Render(dc, x, y, cx, cy, xSrc, ySrc, cxSrc, cySrc, &bounds)`: the
@@ -734,8 +1137,22 @@ fn render(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, dc: u32, 
             let sw = mul_div(cxs, width, hm_width);
             let sh = -mul_div(cys, height, hm_height);
             let Some(source) = api(ctx, memory, "GDI32.dll", "CreateCompatibleDC", &[dc]).filter(|&d| d != 0) else { return E_FAIL };
-            let previous = api(ctx, memory, "GDI32.dll", "SelectObject", &[source, handle]).unwrap_or(0);
-            let drawn = api(ctx, memory, "GDI32.dll", "StretchBlt", &[dc, x as u32, y as u32, cx as u32, cy as u32, source, sx as u32, sy as u32, sw as u32, sh as u32, 0x00CC_0020]).unwrap_or(0);
+            let (xor, mask) = (get(memory, object, Field::Xor), get(memory, object, Field::Mask));
+            let blit = |memory: &mut dyn GuestMemory, bitmap: u32, rop: u32| {
+                api(ctx, memory, "GDI32.dll", "SelectObject", &[source, bitmap]);
+                api(ctx, memory, "GDI32.dll", "StretchBlt", &[dc, x as u32, y as u32, cx as u32, cy as u32, source, sx as u32, sy as u32, sw as u32, sh as u32, rop]).unwrap_or(0)
+            };
+            let previous = api(ctx, memory, "GDI32.dll", "GetCurrentObject", &[source, 7]).unwrap_or(0);
+            let drawn = if mask != 0 {
+                // A transparent one (Wine's render_masked_bitmap): the mask
+                // ANDed (its white the DC's background colour, white), then
+                // the colours ORed.
+                api(ctx, memory, "GDI32.dll", "SetBkColor", &[dc, 0xFF_FFFF]);
+                api(ctx, memory, "GDI32.dll", "SetTextColor", &[dc, 0]);
+                blit(memory, mask, 0x0088_00C6) & blit(memory, xor, 0x00EE_0086)
+            } else {
+                blit(memory, handle, 0x00CC_0020)
+            };
             api(ctx, memory, "GDI32.dll", "SelectObject", &[source, previous]);
             api(ctx, memory, "GDI32.dll", "DeleteDC", &[source]);
             if drawn != 0 { S_OK } else { E_FAIL }
@@ -809,16 +1226,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (stream, size, fRunmode, riid, &object); Ex: (stream, size,
         // fRunmode, riid, xSize, ySize, flags, &object). The size is not
         // what is read: the stream says (as on Windows).
-        "OleLoadPicture" => return Some(load_picture(ctx, memory, a[0], a[2] as u32 != 0, a[3], a[4])),
-        "OleLoadPictureEx" => return Some(load_picture(ctx, memory, a[0], a[2] as u32 != 0, a[3], a[7])),
+        "OleLoadPicture" => return Some(load_picture(ctx, memory, a[0], a[2] as u32 != 0, a[3], a[4], None)),
+        "OleLoadPictureEx" => {
+            let want = (a[4] as u32 as i32, a[5] as u32 as i32, a[6] as u32);
+            return Some(load_picture(ctx, memory, a[0], a[2] as u32 != 0, a[3], a[7], Some(want)));
+        }
         _ => {}
     }
     if let Some(method) = name.strip_prefix("PictureDisp_") {
-        let Some(object) = picture_of(memory, a[0], true) else { return Some(E_UNEXPECTED) };
+        let Some(object) = picture_of(memory, a[0], DISP) else { return Some(E_UNEXPECTED) };
         return Some(disp_method(ctx, memory, object, method, &a));
     }
+    if let Some(method) = name.strip_prefix("PicturePersist_") {
+        let Some(object) = picture_of(memory, a[0], PERSIST) else { return Some(E_UNEXPECTED) };
+        return Some(persist_method(ctx, memory, object, method, &a));
+    }
+    for (prefix, slot) in [("PictureCPC_", CPC), ("PictureCP_", CP)] {
+        if let Some(method) = name.strip_prefix(prefix) {
+            let Some(object) = picture_of(memory, a[0], slot) else { return Some(E_UNEXPECTED) };
+            return Some(connection_method(memory, ctx, object, method, &a, slot == CP));
+        }
+    }
     let method = name.strip_prefix("Picture_")?;
-    let Some(object) = picture_of(memory, a[0], false) else { return Some(E_UNEXPECTED) };
+    let Some(object) = picture_of(memory, a[0], PICTURE) else { return Some(E_UNEXPECTED) };
     let kind = get(memory, object, Field::Type) as i32;
     Some(match method {
         "QueryInterface" => {
@@ -854,6 +1284,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(E_FAIL);
             }
             set(memory, object, Field::Palette, a[1] as u32);
+            notify(memory, object, DISPID_PICT_HPAL);
             S_OK
         }
         // SHORT.
@@ -892,18 +1323,377 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             set(memory, object, Field::KeepOriginal, u32::from(a[1] as u32 != 0));
             S_OK
         }
-        "PictureChanged" => S_OK,
+        // The handle's picture changed: the kept bytes no longer it.
+        "PictureChanged" => {
+            notify(memory, object, DISPID_PICT_HANDLE);
+            set(memory, object, Field::Dirty, 1);
+            S_OK
+        }
+        // (this, stream, fSaveMemCopy, &size)
+        "SaveAsFile" => save_as_file(ctx, memory, object, a[1], a[2] as u32 != 0, a[3]),
         "get_Attributes" => {
             let attributes = match kind {
+                PICTYPE_BITMAP if get(memory, object, Field::Mask) != 0 => PICTURE_TRANSPARENT,
                 PICTYPE_ICON => PICTURE_TRANSPARENT,
                 PICTYPE_METAFILE | PICTYPE_ENHMETAFILE => PICTURE_SCALABLE | PICTURE_TRANSPARENT,
                 _ => 0,
             };
             out32(memory, a[1], attributes)
         }
-        // SelectPicture, SaveAsFile.
+        // SelectPicture.
         _ => E_NOTIMPL,
     })
+}
+
+/// IStream::Write of `bytes` (method 4): its HRESULT and the count
+/// written. OTW's own streams are written directly.
+fn stream_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, bytes: &[u8]) -> (u64, u32) {
+    if let Some(written) = crate::win32::storage::own_stream_write(ctx, stream as u32, bytes) {
+        return (if written == bytes.len() { S_OK } else { 0x8003_0070 }, written as u32);
+    }
+    let buffer = alloc(ctx, bytes.len() as u32 + 8);
+    if buffer == 0 {
+        return (E_OUTOFMEMORY, 0);
+    }
+    let count_at = u64::from(buffer) + bytes.len() as u64;
+    let _ = memory.write_bytes_at(u64::from(buffer), bytes);
+    let _ = memory.write_bytes_at(count_at, &[0; 4]);
+    let hr = call_method(memory, stream, 4, &[u64::from(buffer), bytes.len() as u64, count_at]).unwrap_or(E_FAIL);
+    let written = read_u32(memory, count_at);
+    ctx.shared.borrow_mut().heap.free(buffer);
+    (hr, written)
+}
+
+/// The bytes the picture is saved as: those it was loaded from while
+/// KeepOriginalFormat is set and it has not changed, else the picture
+/// written as Windows writes its type. None for an empty picture.
+fn picture_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> Result<Option<Vec<u8>>, u64> {
+    let kind = get(memory, object, Field::Type) as i32;
+    if matches!(kind, PICTYPE_NONE | PICTYPE_UNINITIALIZED) {
+        return Ok(None);
+    }
+    if get(memory, object, Field::KeepOriginal) != 0 && get(memory, object, Field::Dirty) == 0 {
+        if let Some(bytes) = data(memory, object) {
+            return Ok(Some(bytes));
+        }
+    }
+    let handle = get(memory, object, Field::Handle);
+    let bytes = match kind {
+        PICTYPE_BITMAP => serialize_bmp(ctx, memory, handle)?,
+        PICTYPE_ICON => serialize_icon(ctx, memory, handle)?,
+        PICTYPE_ENHMETAFILE => {
+            let size = api(ctx, memory, "GDI32.dll", "GetEnhMetaFileBits", &[handle, 0, 0]).unwrap_or(0);
+            guest_bytes(ctx, memory, size, |memory, at| api(ctx, memory, "GDI32.dll", "GetEnhMetaFileBits", &[handle, size, at]).unwrap_or(0))?
+        }
+        PICTYPE_METAFILE => {
+            // A placeable metafile: its box the picture's size at 1440 a
+            // inch.
+            let size = api(ctx, memory, "GDI32.dll", "GetMetaFileBitsEx", &[handle, 0, 0]).unwrap_or(0);
+            let bits = guest_bytes(ctx, memory, size, |memory, at| api(ctx, memory, "GDI32.dll", "GetMetaFileBitsEx", &[handle, size, at]).unwrap_or(0))?;
+            let twips = |himetric: u32| mul_div(himetric as i32, 1440, 2540).clamp(0, 0x7FFF) as i16;
+            let bounds = [0, 0, twips(get(memory, object, Field::HimetricWidth)), twips(get(memory, object, Field::HimetricHeight))];
+            let mut file = crate::win32::wmf::placeable_header(bounds, 1440);
+            file.extend(bits);
+            file
+        }
+        _ => return Err(E_NOTIMPL),
+    };
+    Ok(Some(bytes))
+}
+
+/// `size` bytes a GDI call writes at a guest address (`fill`: the count
+/// it wrote): E_FAIL when there are none.
+fn guest_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u32, fill: impl FnOnce(&mut dyn GuestMemory, u32) -> u32) -> Result<Vec<u8>, u64> {
+    if size == 0 {
+        return Err(E_FAIL);
+    }
+    let at = alloc(ctx, size);
+    if at == 0 {
+        return Err(E_OUTOFMEMORY);
+    }
+    let got = fill(memory, at);
+    let bytes = memory.read_bytes_at(u64::from(at), size as usize);
+    ctx.shared.borrow_mut().heap.free(at);
+    match bytes {
+        Some(bytes) if got == size => Ok(bytes),
+        _ => Err(E_FAIL),
+    }
+}
+
+/// A bitmap as a .bmp file, as Windows (and Wine's serializeBMP) writes
+/// it: a BITMAPINFOHEADER, the colour table and the rows GetDIBits gives
+/// in the bitmap's own depth, a 16 or 32-bit bitmap as a 24-bit one.
+fn serialize_bmp(ctx: &ApiContext, memory: &mut dyn GuestMemory, bitmap: u32) -> Result<Vec<u8>, u64> {
+    let gdi = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| api(ctx, memory, "GDI32.dll", name, args).unwrap_or(0);
+    let block = alloc(ctx, 40 + 1024 + 32);
+    if block == 0 {
+        return Err(E_OUTOFMEMORY);
+    }
+    let (info, bm) = (block, block + 40 + 1024);
+    let _ = memory.write_bytes_at(u64::from(block), &[0; 40 + 1024 + 32]);
+    let size = if memory.ptr_size() == 8 { 32 } else { 24 };
+    let result = (|| {
+        if gdi(memory, "GetObjectW", &[bitmap, size, bm]) == 0 {
+            return Err(E_INVALIDARG);
+        }
+        let (width, height) = (read_u32(memory, u64::from(bm) + 4), read_u32(memory, u64::from(bm) + 8) as i32);
+        let bits = memory.read_bytes_at(u64::from(bm) + 18, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+        let bits = match bits {
+            1 | 4 | 8 | 24 => bits,
+            _ => 24,
+        };
+        let entries = if bits <= 8 { 1usize << bits } else { 0 };
+        let stride = (width * u32::from(bits)).div_ceil(32) * 4;
+        let image = stride * height.unsigned_abs();
+        let mut header = Vec::with_capacity(40);
+        for v in [40, width, height as u32] {
+            header.extend_from_slice(&v.to_le_bytes());
+        }
+        header.extend_from_slice(&1u16.to_le_bytes());
+        header.extend_from_slice(&bits.to_le_bytes());
+        for v in [0, image, 0, 0, 0, 0] {
+            header.extend_from_slice(&v.to_le_bytes());
+        }
+        let _ = memory.write_bytes_at(u64::from(info), &header);
+        let rows = guest_bytes(ctx, memory, image, |memory, at| if gdi(memory, "GetDIBits", &[0, bitmap, 0, height.unsigned_abs(), at, info, 0]) != 0 { image } else { 0 })?;
+        let table = memory.read_bytes_at(u64::from(info) + 40, 4 * entries).unwrap_or_default();
+        let offset = 14 + 40 + table.len() as u32;
+        let mut file = Vec::with_capacity(offset as usize + rows.len());
+        file.extend_from_slice(b"BM");
+        file.extend_from_slice(&(offset + rows.len() as u32).to_le_bytes());
+        file.extend_from_slice(&[0; 4]);
+        file.extend_from_slice(&offset.to_le_bytes());
+        file.extend_from_slice(&header);
+        file.extend_from_slice(&table);
+        file.extend_from_slice(&rows);
+        Ok(file)
+    })();
+    ctx.shared.borrow_mut().heap.free(block);
+    result
+}
+
+/// One of OTW's icons as a .ico file of its image: 32 bits a pixel, a
+/// transparent pixel black in the colours and set in the mask.
+fn icon_image_file(image: &crate::win32::icon::IconImage) -> Vec<u8> {
+    let (width, height) = (image.width as u32, image.height as u32);
+    let mask_line = width.div_ceil(32) * 4;
+    let (colours, mask) = (width * height * 4, mask_line * height);
+    let mut file = vec![0, 0, 1, 0, 1, 0, width as u8, height as u8, 0, 0];
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&32u16.to_le_bytes());
+    file.extend_from_slice(&(40 + colours + mask).to_le_bytes());
+    file.extend_from_slice(&22u32.to_le_bytes());
+    for v in [40, width, 2 * height] {
+        file.extend_from_slice(&v.to_le_bytes());
+    }
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&32u16.to_le_bytes());
+    for v in [0, colours + mask, 0, 0, 0, 0] {
+        file.extend_from_slice(&v.to_le_bytes());
+    }
+    let pixel = |x: u32, y: u32| image.pixels.get((y * width + x) as usize).copied().flatten();
+    for y in (0..height).rev() {
+        for x in 0..width {
+            let rgb = pixel(x, y);
+            let c = rgb.unwrap_or(0);
+            file.extend_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, if rgb.is_some() { 0xFF } else { 0 }]);
+        }
+    }
+    for y in (0..height).rev() {
+        let mut line = vec![0u8; mask_line as usize];
+        for x in 0..width {
+            if pixel(x, y).is_none() {
+                line[(x / 8) as usize] |= 0x80 >> (x % 8);
+            }
+        }
+        file.extend_from_slice(&line);
+    }
+    file
+}
+
+/// An icon as a .ico file of one image: OTW's own icons from their
+/// image, others as Wine's serializeIcon writes
+/// it: the directory, the colour bitmap's header (its height doubled),
+/// colour table, rows, then the mask's rows.
+fn serialize_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, icon: u32) -> Result<Vec<u8>, u64> {
+    if let Some(image) = ctx.shared.borrow().gui.icons.get(&icon).map(|i| i.large.clone()) {
+        return Ok(icon_image_file(&image));
+    }
+    let gdi = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| api(ctx, memory, "GDI32.dll", name, args).unwrap_or(0);
+    let ptr = memory.ptr_size();
+    let block = alloc(ctx, 40 + 1024 + 32);
+    if block == 0 {
+        return Err(E_OUTOFMEMORY);
+    }
+    let (info, icon_info) = (block, block + 40 + 1024);
+    let _ = memory.write_bytes_at(u64::from(block), &[0; 40 + 1024 + 32]);
+    let result = (|| {
+        if api(ctx, memory, "USER32.dll", "GetIconInfo", &[icon, icon_info]).unwrap_or(0) == 0 {
+            return Err(E_FAIL);
+        }
+        let mask_at = u64::from(icon_info) + if ptr == 8 { 16 } else { 12 };
+        let (mask, colour) = (read_ptr(memory, mask_at) as u32, read_ptr(memory, mask_at + u64::from(ptr)) as u32);
+        let file = (|| {
+            if colour == 0 {
+                return Err(E_FAIL);
+            }
+            let _ = memory.write_bytes_at(u64::from(info), &40u32.to_le_bytes());
+            if gdi(memory, "GetDIBits", &[0, colour, 0, 0, 0, info, 0]) == 0 {
+                return Err(E_FAIL);
+            }
+            let mut header = memory.read_bytes_at(u64::from(info), 40).unwrap_or_default();
+            let field = |h: &[u8], at: usize| u32::from_le_bytes([h[at], h[at + 1], h[at + 2], h[at + 3]]);
+            let (width, height) = (field(&header, 4), (field(&header, 8) as i32).unsigned_abs());
+            let bits = u16::from_le_bytes([header[14], header[15]]);
+            let compression = field(&header, 16);
+            let entries = match bits {
+                16 | 32 if compression == 3 => 3,
+                24 | 16 | 32 => (field(&header, 32) as usize).min(256),
+                b if b <= 8 => 1usize << b,
+                _ => 0,
+            };
+            let stride = (width * u32::from(bits)).div_ceil(32) * 4;
+            let image = match field(&header, 20) {
+                0 => stride * height,
+                n => n,
+            };
+            let mask_line = width.div_ceil(32) * 4;
+            let rows = guest_bytes(ctx, memory, image, |memory, at| if gdi(memory, "GetDIBits", &[0, colour, 0, height, at, info, 0]) != 0 { image } else { 0 })?;
+            let table = memory.read_bytes_at(u64::from(info) + 40, 4 * entries).unwrap_or_default();
+            // The mask, one bit a pixel.
+            let _ = memory.write_bytes_at(u64::from(info), &[0; 40 + 1024]);
+            let _ = memory.write_bytes_at(u64::from(info), &40u32.to_le_bytes());
+            let _ = memory.write_bytes_at(u64::from(info) + 4, &width.to_le_bytes());
+            let _ = memory.write_bytes_at(u64::from(info) + 8, &height.to_le_bytes());
+            let _ = memory.write_bytes_at(u64::from(info) + 12, &[1, 0, 1, 0]);
+            let _ = memory.write_bytes_at(u64::from(info) + 16, &[0; 24]);
+            let size = mask_line * height;
+            let mask_rows = guest_bytes(ctx, memory, size, |memory, at| if gdi(memory, "GetDIBits", &[0, mask, 0, height, at, info, 0]) != 0 { size } else { 0 }).unwrap_or_else(|_| vec![0; size as usize]);
+            // The header as the icon's image has it.
+            header[20..24].copy_from_slice(&(image + size).to_le_bytes());
+            header[8..12].copy_from_slice(&(2 * height).to_le_bytes());
+            let dib = 40 + table.len() + rows.len() + mask_rows.len();
+            let mut file = Vec::with_capacity(22 + dib);
+            file.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
+            file.push(width as u8);
+            file.push(height as u8);
+            file.push(if bits < 8 { 1u8 << bits } else { 0 });
+            file.push(0);
+            file.extend_from_slice(&1u16.to_le_bytes());
+            file.extend_from_slice(&bits.to_le_bytes());
+            file.extend_from_slice(&(dib as u32).to_le_bytes());
+            file.extend_from_slice(&22u32.to_le_bytes());
+            file.extend_from_slice(&header);
+            file.extend_from_slice(&table);
+            file.extend_from_slice(&rows);
+            file.extend_from_slice(&mask_rows);
+            Ok(file)
+        })();
+        for bitmap in [mask, colour] {
+            if bitmap != 0 {
+                gdi(memory, "DeleteObject", &[bitmap]);
+            }
+        }
+        file
+    })();
+    ctx.shared.borrow_mut().heap.free(block);
+    result
+}
+
+/// `IPicture::SaveAsFile(stream, fSaveMemCopy, &size)`: the picture's
+/// bytes written as they are (no header), as Windows does: nothing for
+/// an empty picture; without fSaveMemCopy, only the bytes it was loaded
+/// from (E_FAIL for a picture made from a handle, as Wine's tests find
+/// on Windows).
+fn save_as_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, stream: u64, mem_copy: bool, size: u64) -> u64 {
+    let kind = get(memory, object, Field::Type) as i32;
+    if matches!(kind, PICTYPE_NONE | PICTYPE_UNINITIALIZED) {
+        return S_OK;
+    }
+    if stream == 0 {
+        return E_POINTER;
+    }
+    let bytes = if mem_copy {
+        match picture_bytes(ctx, memory, object) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return S_OK,
+            Err(hr) => return hr,
+        }
+    } else {
+        match data(memory, object).filter(|_| get(memory, object, Field::Dirty) == 0) {
+            Some(bytes) => bytes,
+            None => return E_FAIL,
+        }
+    };
+    let (hr, written) = stream_write(ctx, memory, stream, &bytes);
+    if hr == S_OK && size != 0 {
+        let _ = memory.write_bytes_at(size, &written.to_le_bytes());
+    }
+    hr
+}
+
+/// IPersistStream's methods.
+fn persist_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, method: &str, a: &[u64]) -> u64 {
+    match method {
+        "QueryInterface" => {
+            let iid = iid_at(memory, a[1]);
+            query_interface(memory, object, &iid, a[2])
+        }
+        "AddRef" => u64::from(add_ref(memory, object)),
+        "Release" => u64::from(release(ctx, memory, object)),
+        "GetClassID" => {
+            if a[1] == 0 {
+                return E_POINTER;
+            }
+            let _ = memory.write_bytes_at(a[1], &CLSID_STDPICTURE);
+            S_OK
+        }
+        "IsDirty" => {
+            if get(memory, object, Field::Dirty) != 0 {
+                S_OK
+            } else {
+                S_FALSE
+            }
+        }
+        // (this, stream)
+        "Load" => {
+            if a[1] == 0 {
+                return E_POINTER;
+            }
+            load_into(ctx, memory, object, a[1], None)
+        }
+        // (this, stream, fClearDirty): "lt\0\0", the length, the bytes.
+        "Save" => {
+            if a[1] == 0 {
+                return E_POINTER;
+            }
+            let bytes = match picture_bytes(ctx, memory, object) {
+                Ok(bytes) => bytes.unwrap_or_default(),
+                Err(hr) => return hr,
+            };
+            let mut out = LT.to_vec();
+            out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            out.extend_from_slice(&bytes);
+            let (hr, _) = stream_write(ctx, memory, a[1], &out);
+            if hr == S_OK && a[2] as u32 != 0 {
+                set(memory, object, Field::Dirty, 0);
+            }
+            hr
+        }
+        // (this, &size): the bytes Save writes.
+        "GetSizeMax" => {
+            if a[1] == 0 {
+                return E_INVALIDARG;
+            }
+            let size = match picture_bytes(ctx, memory, object) {
+                Ok(bytes) => bytes.map_or(0, |b| b.len()),
+                Err(hr) => return hr,
+            };
+            let _ = memory.write_bytes_at(a[1], &(size as u64 + 8).to_le_bytes());
+            S_OK
+        }
+        _ => E_NOTIMPL,
+    }
 }
 
 /// IPictureDisp's members by name: (name, DISPID).
@@ -1739,5 +2529,455 @@ mod tests {
             typeinfo(&mut m, "TypeInfo_Release", &[info]);
             call(&ctx, &mut m, "PictureDisp_Release", &[disp]);
         }
+    }
+
+    // ── Saving (#648), transparency and OleLoadPictureEx (#649) ──
+
+    /// An OTW stream over nothing: what is written goes in it.
+    fn sink_stream(ctx: &ApiContext, m: &mut Sparse) -> u64 {
+        u64::from(crate::win32::storage::stream_on_bytes(ctx, m, Vec::new()))
+    }
+
+    fn stream_data(ctx: &ApiContext, stream: u64) -> Vec<u8> {
+        crate::win32::storage::stream_bytes(ctx, stream as u32).unwrap()
+    }
+
+    /// SaveAsFile(stream, mem_copy, &size): its HRESULT, the size given
+    /// back (-1 untouched) and the stream's bytes.
+    fn save_as_file(ctx: &ApiContext, m: &mut Sparse, picture: u64, mem_copy: bool) -> (u64, i32, Vec<u8>) {
+        let stream = sink_stream(ctx, m);
+        m.write_u32(VALUE as u32, u32::MAX).unwrap();
+        let hr = call(ctx, m, "Picture_SaveAsFile", &[picture, stream, u64::from(mem_copy), VALUE]);
+        (hr, u32_at(m, VALUE) as i32, stream_data(ctx, stream))
+    }
+
+    /// The IPersistStream of `picture`.
+    fn persist(ctx: &ApiContext, m: &mut Sparse, picture: u64) -> u64 {
+        m.write_bytes(IID as u32, &IID_IPERSISTSTREAM).unwrap();
+        assert_eq!(call(ctx, m, "Picture_QueryInterface", &[picture, IID, OUT]), S_OK);
+        m.read_ptr(OUT as u32).unwrap()
+    }
+
+    /// GetSizeMax: its HRESULT and the size.
+    fn size_max(ctx: &ApiContext, m: &mut Sparse, persist: u64) -> (u64, u64) {
+        m.write_bytes(VALUE as u32, &[0xEE; 8]).unwrap();
+        let hr = call(ctx, m, "PicturePersist_GetSizeMax", &[persist, VALUE]);
+        (hr, u64::from_le_bytes(m.read_bytes(VALUE as u32, 8).unwrap().try_into().unwrap()))
+    }
+
+    /// IPersistStream::Save into a new stream: its HRESULT and bytes.
+    fn save(ctx: &ApiContext, m: &mut Sparse, persist: u64) -> (u64, Vec<u8>) {
+        let stream = sink_stream(ctx, m);
+        let hr = call(ctx, m, "PicturePersist_Save", &[persist, stream, 1]);
+        (hr, stream_data(ctx, stream))
+    }
+
+    #[test]
+    fn a_picture_made_from_a_handle_saves_as_windows_writes_its_type() {
+        // Wine's test_load_save_bmp, _dib, _emf and _empty_picture.
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            // A 1 x 1 monochrome bitmap: a 66-byte BMP (14 + 40 + two
+            // colours + one row), 74 with the "lt" header.
+            let bitmap = gdi::insert_bitmap(&ctx, Surface::new(1, 1, 1));
+            pictdesc(&mut m, PICTYPE_BITMAP, u64::from(bitmap), 0, (0, 0));
+            let (_, picture) = create(&ctx, &mut m, DESC, IID_IPICTURE, false);
+            let (hr, size, bytes) = save_as_file(&ctx, &mut m, picture, true);
+            assert_eq!((hr, size, bytes.len()), (S_OK, 66, 66));
+            assert_eq!((&bytes[..2], u32::from_le_bytes(bytes[2..6].try_into().unwrap()), u32::from_le_bytes(bytes[10..14].try_into().unwrap())), (&b"BM"[..], 66, 62));
+            assert_eq!(save_as_file(&ctx, &mut m, picture, false), (E_FAIL, -1, Vec::new()), "no memory copy: none to write");
+            let stream = persist(&ctx, &mut m, picture);
+            assert_eq!(size_max(&ctx, &mut m, stream), (S_OK, 74));
+            let (hr, saved) = save(&ctx, &mut m, stream);
+            assert_eq!(hr, S_OK);
+            assert_eq!((&saved[..4], u32::from_le_bytes(saved[4..8].try_into().unwrap()), &saved[8..]), (&b"lt\0\0"[..], 66, &bytes[..]));
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_GetSizeMax", &[stream, 0]), E_INVALIDARG);
+            m.write_bytes(VALUE as u32, &[0; 16]).unwrap();
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_GetClassID", &[stream, VALUE]), S_OK);
+            assert_eq!(m.read_bytes(VALUE as u32, 16).unwrap(), CLSID_STDPICTURE);
+            call(&ctx, &mut m, "PicturePersist_Release", &[stream]);
+            call(&ctx, &mut m, "Picture_Release", &[picture]);
+            // DIB sections of 4 to 32 bits: 16 and 32 written as 24
+            // (test_load_save_dib).
+            for bits in [4u16, 8, 16, 24, 32] {
+                // (Wine's: a 1 x 1 section, its colours 0xAA.)
+                let mut info = Vec::new();
+                for v in [40u32, 1, 1] {
+                    info.extend(v.to_le_bytes());
+                }
+                info.extend(1u16.to_le_bytes());
+                info.extend(bits.to_le_bytes());
+                info.extend([0u8; 24]);
+                info.extend([0xAA; 1024]);
+                m.write_bytes(0x3000, &info).unwrap();
+                let bitmap = gdi::dispatch(&ctx, &mut m, &ImportName::ByName("CreateDIBSection".into()), &[0, 0x3000, 0, 0x3800, 0, 0]).unwrap().value;
+                assert_ne!(bitmap, 0);
+                pictdesc(&mut m, PICTYPE_BITMAP, u64::from(bitmap), 0, (0, 0));
+                let (_, picture) = create(&ctx, &mut m, DESC, IID_IPICTURE, true);
+                let (hr, size, bytes) = save_as_file(&ctx, &mut m, picture, true);
+                let colours = if bits <= 8 { 4 << bits } else { 0 };
+                assert_eq!((hr, size), (S_OK, 14 + 40 + colours + 4), "{bits} bits");
+                assert_eq!(u16::from_le_bytes([bytes[28], bytes[29]]), if bits <= 8 { bits } else { 24 }, "{bits} bits");
+                call(&ctx, &mut m, "Picture_Release", &[picture]);
+            }
+            // An empty enhanced metafile: its 128 bytes as they are.
+            let dc = crate::win32::dispatch_with_memory(&ctx, &mut m, "GDI32.dll", &ImportName::ByName("CreateEnhMetaFileA".into()), &[0, 0, 0, 0], 0).unwrap().value;
+            let emf = crate::win32::dispatch_with_memory(&ctx, &mut m, "GDI32.dll", &ImportName::ByName("CloseEnhMetaFile".into()), &[dc], 0).unwrap().value;
+            pictdesc(&mut m, PICTYPE_ENHMETAFILE, u64::from(emf), 0, (0, 0));
+            let (_, picture) = create(&ctx, &mut m, DESC, IID_IPICTURE, true);
+            let (hr, size, bytes) = save_as_file(&ctx, &mut m, picture, true);
+            assert_eq!((hr, size), (S_OK, 128));
+            assert_eq!((bytes[0], &bytes[40..44]), (1, &b" EMF"[..]));
+            assert_eq!(save_as_file(&ctx, &mut m, picture, false).0, E_FAIL);
+            call(&ctx, &mut m, "Picture_Release", &[picture]);
+            // PICTYPE_NONE: nothing written; Save an "lt" header of 0.
+            pictdesc(&mut m, PICTYPE_NONE, 0, 0, (0, 0));
+            let (_, none) = create(&ctx, &mut m, DESC, IID_IPICTURE, false);
+            assert_eq!(save_as_file(&ctx, &mut m, none, true), (S_OK, -1, Vec::new()));
+            assert_eq!(save_as_file(&ctx, &mut m, none, false), (S_OK, -1, Vec::new()));
+            let stream = persist(&ctx, &mut m, none);
+            assert_eq!(size_max(&ctx, &mut m, stream), (S_OK, 8));
+            assert_eq!(save(&ctx, &mut m, stream), (S_OK, b"lt\0\0\0\0\0\0".to_vec()));
+            call(&ctx, &mut m, "PicturePersist_Release", &[stream]);
+            call(&ctx, &mut m, "Picture_Release", &[none]);
+        }
+    }
+
+    #[test]
+    fn a_loaded_picture_saves_its_own_bytes_until_it_changes() {
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            // A GIF loaded with KeepOriginalFormat (fRunmode FALSE): the
+            // GIF back, with or without a memory copy.
+            let (_, gif) = load(&ctx, &mut m, &GIF4, 0, false);
+            assert_eq!(save_as_file(&ctx, &mut m, gif, true), (S_OK, GIF4.len() as i32, GIF4.to_vec()));
+            assert_eq!(save_as_file(&ctx, &mut m, gif, false), (S_OK, GIF4.len() as i32, GIF4.to_vec()));
+            let stream = persist(&ctx, &mut m, gif);
+            assert_eq!(size_max(&ctx, &mut m, stream), (S_OK, GIF4.len() as u64 + 8));
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_IsDirty", &[stream]), S_FALSE);
+            // Changed: the bitmap written as a BMP; no memory copy fails.
+            assert_eq!(call(&ctx, &mut m, "Picture_PictureChanged", &[gif]), S_OK);
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_IsDirty", &[stream]), S_OK);
+            let (hr, size, bytes) = save_as_file(&ctx, &mut m, gif, true);
+            assert_eq!((hr, size, &bytes[..2]), (S_OK, 14 + 40 + 16, &b"BM"[..]), "2 x 2, 24-bit");
+            assert_eq!(save_as_file(&ctx, &mut m, gif, false).0, E_FAIL);
+            assert_eq!(save(&ctx, &mut m, stream).0, S_OK);
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_IsDirty", &[stream]), S_FALSE, "Save with fClearDirty");
+            call(&ctx, &mut m, "PicturePersist_Release", &[stream]);
+            call(&ctx, &mut m, "Picture_Release", &[gif]);
+            // fRunmode TRUE: no KeepOriginalFormat, a BMP.
+            let (_, gif) = load(&ctx, &mut m, &GIF4, 0, true);
+            assert_eq!(&save_as_file(&ctx, &mut m, gif, true).2[..2], b"BM");
+            call(&ctx, &mut m, "Picture_Release", &[gif]);
+            // A placeable metafile and an icon file: back as they were.
+            for bytes in [APM.to_vec(), icon_file()] {
+                let (_, picture) = load(&ctx, &mut m, &bytes, 0, false);
+                assert_eq!(save_as_file(&ctx, &mut m, picture, true).2, bytes);
+                call(&ctx, &mut m, "Picture_Release", &[picture]);
+            }
+        }
+    }
+
+    #[test]
+    fn icons_and_metafiles_made_from_handles_save_as_files_that_load_again() {
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            // An icon: an .ico of one image (Wine's serializeIcon).
+            let (_, loaded) = load(&ctx, &mut m, &icon_file(), 0, true);
+            let (_, handle) = value(&ctx, &mut m, loaded, "Picture_get_Handle");
+            pictdesc(&mut m, PICTYPE_ICON, u64::from(handle), 0, (0, 0));
+            let (_, icon) = create(&ctx, &mut m, DESC, IID_IPICTURE, false);
+            let (hr, _, ico) = save_as_file(&ctx, &mut m, icon, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(&ico[..8], [0, 0, 1, 0, 1, 0, 2, 2], "one 2 x 2 icon");
+            let (hr, again) = load(&ctx, &mut m, &ico, 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, again, "Picture_get_Type"), (S_OK, PICTYPE_ICON as u32));
+            let (_, copy) = value(&ctx, &mut m, again, "Picture_get_Handle");
+            {
+                let shared = ctx.shared.borrow();
+                assert_eq!(shared.gui.icons.get(&copy).unwrap().large.pixels, shared.gui.icons.get(&handle).unwrap().large.pixels, "the same pixels");
+            }
+            for p in [again, icon, loaded] {
+                call(&ctx, &mut m, "Picture_Release", &[p]);
+            }
+            // A Windows metafile: a placeable one, its box the picture's
+            // size at 1440 a inch.
+            let (_, apm) = load(&ctx, &mut m, &APM, 0, true);
+            let (_, handle) = value(&ctx, &mut m, apm, "Picture_get_Handle");
+            pictdesc(&mut m, PICTYPE_METAFILE, u64::from(handle), 0, (1323, 1667));
+            let (_, meta) = create(&ctx, &mut m, DESC, IID_IPICTURE, false);
+            let (hr, _, file) = save_as_file(&ctx, &mut m, meta, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(crate::win32::wmf::placeable(&file), Some(([0, 0, 750, 945], 1440)));
+            assert_eq!(&file[22..], &APM[22..]);
+            let (hr, again) = load(&ctx, &mut m, &file, 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!((value(&ctx, &mut m, again, "Picture_get_Width").1, value(&ctx, &mut m, again, "Picture_get_Height").1), (1323, 1667));
+            for p in [again, meta, apm] {
+                call(&ctx, &mut m, "Picture_Release", &[p]);
+            }
+        }
+    }
+
+    #[test]
+    fn ipersiststream_load_makes_a_picture_of_a_stream() {
+        // Wine's OleLoadPicture is IPersistStream::Load into an empty
+        // picture: the same here, the old handle let go.
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            let (_, picture) = create(&ctx, &mut m, 0, IID_IPICTURE, true);
+            assert_eq!(value(&ctx, &mut m, picture, "Picture_get_Type"), (S_OK, PICTYPE_UNINITIALIZED as u16 as u32));
+            let stream = persist(&ctx, &mut m, picture);
+            let source = crate::win32::storage::stream_on_bytes(&ctx, &mut m, bmp());
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_Load", &[stream, u64::from(source)]), S_OK);
+            assert_eq!(value(&ctx, &mut m, picture, "Picture_get_Type"), (S_OK, PICTYPE_BITMAP as u32));
+            let (_, first) = value(&ctx, &mut m, picture, "Picture_get_Handle");
+            let source = crate::win32::storage::stream_on_bytes(&ctx, &mut m, GIF4.to_vec());
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_Load", &[stream, u64::from(source)]), S_OK);
+            assert!(ctx.shared.borrow().gdi.bitmap_surface(first).is_none(), "the BMP's bitmap deleted");
+            assert_eq!(save_as_file(&ctx, &mut m, picture, true).2, GIF4.to_vec());
+            assert_eq!(call(&ctx, &mut m, "PicturePersist_Load", &[stream, 0]), E_POINTER);
+            call(&ctx, &mut m, "PicturePersist_Release", &[stream]);
+            assert_eq!(call(&ctx, &mut m, "Picture_Release", &[picture]), 0);
+        }
+    }
+
+    // A program's IPropertyNotifySink, called through its vtable.
+    const SINK: u64 = 0x5000;
+    const SINK_VTABLE: u64 = 0x5100;
+    const SINK_CODE: u64 = 0x5200;
+
+    /// Memory whose guest code is one IPropertyNotifySink (QueryInterface
+    /// gives itself, OnChanged's DISPIDs are kept).
+    struct Program {
+        memory: Sparse,
+        calls: Vec<(u64, Vec<u64>)>,
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.calls.push((func, args.to_vec()));
+            if func == SINK_CODE {
+                // QueryInterface(this, riid, out)
+                let ptr = self.memory.ptr_size();
+                let _ = self.memory.write_bytes(args[2] as u32, &args[0].to_le_bytes()[..ptr as usize]);
+            }
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn sinks_advised_on_the_connection_point_hear_of_changes() {
+        // PictureChanged: DISPID_PICT_HANDLE; set_hPal: DISPID_PICT_HPAL;
+        // a Load: DISPID_PICT_TYPE (Wine's OLEPicture_SendNotify).
+        for ptr in [4u32, 8] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = ptr == 8;
+            let mut m = Program { memory: Sparse::new(ptr), calls: Vec::new() };
+            for slot in 0..5u64 {
+                m.memory.write_ptr(SINK_VTABLE as u32 + slot as u32 * ptr, SINK_CODE + slot * 0x10).unwrap();
+            }
+            m.memory.write_ptr(SINK as u32, SINK_VTABLE).unwrap();
+            let bitmap = gdi::insert_bitmap(&ctx, Surface::new(2, 2, 24));
+            pictdesc(&mut m.memory, PICTYPE_BITMAP, u64::from(bitmap), 0, (0, 0));
+            m.memory.write_bytes(IID as u32, &IID_IPICTURE).unwrap();
+            assert_eq!(super::call(&ctx, &mut m, "OleCreatePictureIndirect", &[DESC, IID, 1, OUT]), Some(S_OK));
+            let picture = m.memory.read_ptr(OUT as u32).unwrap();
+            let call = |m: &mut Program, name: &str, args: &[u64]| super::call(&ctx, m, name, args).unwrap();
+            // The container, its one connection point.
+            m.memory.write_bytes(IID as u32, &IID_ICONNECTIONPOINTCONTAINER).unwrap();
+            assert_eq!(call(&mut m, "Picture_QueryInterface", &[picture, IID, OUT]), S_OK);
+            let container = m.memory.read_ptr(OUT as u32).unwrap();
+            assert_eq!(call(&mut m, "PictureCPC_FindConnectionPoint", &[container, IID, OUT]), CONNECT_E_NOCONNECTION);
+            assert_eq!(m.memory.read_ptr(OUT as u32).unwrap(), 0);
+            m.memory.write_bytes(IID as u32, &IID_IPROPERTYNOTIFYSINK).unwrap();
+            assert_eq!(call(&mut m, "PictureCPC_FindConnectionPoint", &[container, IID, OUT]), S_OK);
+            let point = m.memory.read_ptr(OUT as u32).unwrap();
+            assert_eq!(call(&mut m, "PictureCP_GetConnectionInterface", &[point, VALUE]), S_OK);
+            assert_eq!(m.memory.read_bytes(VALUE as u32, 16).unwrap(), IID_IPROPERTYNOTIFYSINK);
+            assert_eq!(call(&mut m, "PictureCP_Advise", &[point, SINK, VALUE]), S_OK);
+            let cookie = m.memory.read_u32(VALUE as u32).unwrap();
+            assert_eq!(cookie, 1);
+            m.calls.clear();
+            assert_eq!(call(&mut m, "Picture_PictureChanged", &[picture]), S_OK);
+            assert_eq!(call(&mut m, "Picture_set_hPal", &[picture, 0x77]), S_OK);
+            let stream = crate::win32::storage::stream_on_bytes(&ctx, &mut m, GIF4.to_vec());
+            m.memory.write_bytes(IID as u32, &IID_IPERSISTSTREAM).unwrap();
+            assert_eq!(call(&mut m, "Picture_QueryInterface", &[picture, IID, OUT]), S_OK);
+            let persist = m.memory.read_ptr(OUT as u32).unwrap();
+            assert_eq!(call(&mut m, "PicturePersist_Load", &[persist, u64::from(stream)]), S_OK);
+            let changed: Vec<(u64, u64)> = m.calls.iter().map(|(f, a)| (*f, a[1])).collect();
+            assert_eq!(changed, [(SINK_CODE + 0x30, 0), (SINK_CODE + 0x30, 2), (SINK_CODE + 0x30, 3)], "OnChanged(HANDLE), (HPAL), (TYPE)");
+            // Unadvised: told nothing more, the sink released.
+            assert_eq!(call(&mut m, "PictureCP_Unadvise", &[point, 2]), CONNECT_E_NOCONNECTION);
+            m.calls.clear();
+            assert_eq!(call(&mut m, "PictureCP_Unadvise", &[point, u64::from(cookie)]), S_OK);
+            assert_eq!(m.calls, [(SINK_CODE + 0x20, vec![SINK])], "Release");
+            m.calls.clear();
+            call(&mut m, "Picture_PictureChanged", &[picture]);
+            assert!(m.calls.is_empty());
+            for interface in [(point, "PictureCP_Release"), (container, "PictureCPC_Release"), (persist, "PicturePersist_Release")] {
+                call(&mut m, interface.1, &[interface.0]);
+            }
+            assert_eq!(call(&mut m, "Picture_Release", &[picture]), 0);
+        }
+    }
+
+    /// Wine's 2 x 2 GIF with its black (index 0) transparent: a GIF89a
+    /// with a graphic control extension.
+    fn transparent_gif() -> Vec<u8> {
+        let mut gif = GIF4.to_vec();
+        gif[4] = b'9';
+        let image = gif.split_off(25);
+        gif.extend([0x21, 0xF9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00]);
+        gif.extend(image);
+        gif
+    }
+
+    #[test]
+    fn a_transparent_gif_renders_through_its_mask() {
+        // Wine's test_himetric-era GIF: pixel (1, 0) black, transparent:
+        // the background shows there; PICTURE_TRANSPARENT.
+        for ptr in [4u32, 8] {
+            let (ctx, mut m) = setup(ptr);
+            let (hr, gif) = load(&ctx, &mut m, &transparent_gif(), 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, gif, "Picture_get_Attributes"), (S_OK, PICTURE_TRANSPARENT));
+            let gdi_call = |m: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, m, &ImportName::ByName(name.into()), args).unwrap().value;
+            let dc = gdi_call(&mut m, "CreateCompatibleDC", &[0]);
+            let mut green = Surface::new(8, 8, 24);
+            green.pixels.fill(0x00FF00);
+            let target = gdi::insert_bitmap(&ctx, green);
+            gdi_call(&mut m, "SelectObject", &[dc, target]);
+            let (w, h) = (u64::from(himetric(2) as u32), himetric(2));
+            let hr = call(&ctx, &mut m, "Picture_Render", &[gif, u64::from(dc), 0, 0, 8, 8, 0, h as u64, w, (-h) as u32 as u64, 0]);
+            assert_eq!(hr, S_OK);
+            {
+                let shared = ctx.shared.borrow();
+                let s = shared.gdi.bitmap_surface(target).unwrap();
+                assert_eq!((s.get(1, 1), s.get(6, 1), s.get(1, 6), s.get(6, 6)), (Some(0xFF1AE5), Some(0x00FF00), Some(0xFFFFFF), Some(0x3962FC)));
+            }
+            // The handle is the picture as decoded; the masks go with it.
+            let (_, handle) = value(&ctx, &mut m, gif, "Picture_get_Handle");
+            let objects = ctx.shared.borrow().gdi.objects.len();
+            call(&ctx, &mut m, "Picture_Release", &[gif]);
+            assert!(ctx.shared.borrow().gdi.bitmap_surface(handle).is_none());
+            assert_eq!(ctx.shared.borrow().gdi.objects.len(), objects - 3, "the bitmap, its colours and mask");
+            // No transparent colour: no mask, not transparent.
+            let (_, plain) = load(&ctx, &mut m, &GIF4, 0, true);
+            assert_eq!(value(&ctx, &mut m, plain, "Picture_get_Attributes"), (S_OK, 0));
+            call(&ctx, &mut m, "Picture_Release", &[plain]);
+        }
+    }
+
+    /// An icon file of images (width, bits, colour 0xRRGGBB), square,
+    /// 32-bit or 4-bit (its colour the palette's second entry).
+    fn icons(images: &[(u8, u16, u32)]) -> Vec<u8> {
+        let mut dibs = Vec::new();
+        for &(size, bits, colour) in images {
+            let n = u32::from(size);
+            let mut dib = Vec::new();
+            for v in [40, n, 2 * n] {
+                dib.extend(v.to_le_bytes());
+            }
+            dib.extend(1u16.to_le_bytes());
+            dib.extend(bits.to_le_bytes());
+            dib.extend([0u8; 24]);
+            let bgr = [colour as u8, (colour >> 8) as u8, (colour >> 16) as u8];
+            let stride = (n * u32::from(bits)).div_ceil(32) * 4;
+            if bits == 4 {
+                dib.extend([0u8; 4]);
+                dib.extend([bgr[0], bgr[1], bgr[2], 0]);
+                dib.extend([0u8; 14 * 4]);
+                for _ in 0..n {
+                    let mut row = vec![0x11u8; (n as usize).div_ceil(2)];
+                    row.resize(stride as usize, 0);
+                    dib.extend(row);
+                }
+            } else {
+                for _ in 0..n * n {
+                    dib.extend([bgr[0], bgr[1], bgr[2], 0xFF]);
+                }
+            }
+            dib.extend(vec![0u8; (n.div_ceil(32) * 4 * n) as usize]);
+            dibs.push((size, bits, dib));
+        }
+        let mut file = vec![0, 0, 1, 0, images.len() as u8, 0];
+        let mut offset = 6 + 16 * images.len() as u32;
+        for (size, bits, dib) in &dibs {
+            file.extend([*size, *size, if *bits == 4 { 16 } else { 0 }, 0, 1, 0]);
+            file.extend(bits.to_le_bytes());
+            file.extend((dib.len() as u32).to_le_bytes());
+            file.extend(offset.to_le_bytes());
+            offset += dib.len() as u32;
+        }
+        for (_, _, dib) in dibs {
+            file.extend(dib);
+        }
+        file
+    }
+
+    /// OleLoadPictureEx(stream, size, FALSE, IID_IPicture, cx, cy,
+    /// flags): the picture's size in pixels and its icon's first pixel.
+    fn load_ex(ctx: &ApiContext, m: &mut Sparse, bytes: &[u8], cx: u32, cy: u32, flags: u32) -> ((u32, u32), u32) {
+        let stream = crate::win32::storage::stream_on_bytes(ctx, m, bytes.to_vec());
+        m.write_bytes(IID as u32, &IID_IPICTURE).unwrap();
+        let hr = call(ctx, m, "OleLoadPictureEx", &[u64::from(stream), bytes.len() as u64, 0, IID, u64::from(cx), u64::from(cy), u64::from(flags), OUT]);
+        assert_eq!(hr, S_OK);
+        let picture = m.read_ptr(OUT as u32).unwrap();
+        let (_, handle) = value(ctx, m, picture, "Picture_get_Handle");
+        let (_, width) = value(ctx, m, picture, "Picture_get_Width");
+        let (_, height) = value(ctx, m, picture, "Picture_get_Height");
+        let image = ctx.shared.borrow().gui.icons.get(&handle).unwrap().large.clone();
+        call(ctx, m, "Picture_Release", &[picture]);
+        assert_eq!((width, height), (himetric(image.width) as u32, himetric(image.height) as u32), "HIMETRIC of the size made");
+        ((image.width as u32, image.height as u32), image.pixels[0].unwrap_or(0xDEAD) & 0xFF_FFFF)
+    }
+
+    #[test]
+    fn ole_load_picture_ex_makes_the_icon_of_the_size_and_colours_asked_for() {
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            // 2 x 2 red; 4 x 4 green (32-bit); 4 x 4 blue (16 colours).
+            let file = icons(&[(2, 32, 0xFF0000), (4, 32, 0x00FF00), (4, 4, 0x0000FF)]);
+            assert_eq!(load_ex(&ctx, &mut m, &file, 4, 4, 0), ((4, 4), 0x00FF00), "LP_DEFAULT: the most colours");
+            assert_eq!(load_ex(&ctx, &mut m, &file, 4, 4, 4), ((4, 4), 0x00FF00), "LP_COLOR");
+            assert_eq!(load_ex(&ctx, &mut m, &file, 4, 4, LP_VGACOLOR), ((4, 4), 0x0000FF), "LP_VGACOLOR: the 16-colour one");
+            assert_eq!(load_ex(&ctx, &mut m, &file, 2, 2, 0), ((2, 2), 0xFF0000), "the size nearest");
+            assert_eq!(load_ex(&ctx, &mut m, &file, 3, 3, 0).0, (3, 3), "made the size asked for");
+            assert_eq!(load_ex(&ctx, &mut m, &file, 0, 0, 0), ((32, 32), 0x00FF00), "no size: 32 x 32");
+            assert_eq!(load_ex(&ctx, &mut m, &file, 2, 2, LP_MONOCHROME), ((2, 2), 0), "LP_MONOCHROME: red is nearer black");
+            // Colours reduced to the 16 of the VGA palette.
+            let odd = icons(&[(2, 32, 0x7F1010)]);
+            assert_eq!(load_ex(&ctx, &mut m, &odd, 2, 2, LP_VGACOLOR).1, 0x800000);
+            assert_eq!(load_ex(&ctx, &mut m, &odd, 2, 2, 0).1, 0x7F1010);
+            // OleLoadPicture: the 32-wide image, else the first, as it is.
+            let (hr, picture) = load(&ctx, &mut m, &file, 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, picture, "Picture_get_Width"), (S_OK, himetric(2) as u32));
+            call(&ctx, &mut m, "Picture_Release", &[picture]);
+        }
+    }
+
+    #[test]
+    fn the_new_interfaces_methods_have_argument_counts() {
+        for name in PERSIST_METHODS.iter().chain(CPC_METHODS).chain(CP_METHODS) {
+            assert!(arg_count(name).is_some(), "{name}");
+        }
+        assert_eq!((arg_count("PicturePersist_Save"), arg_count("PicturePersist_IsDirty"), arg_count("PictureCP_Advise"), arg_count("PictureCP_Unadvise")), (Some(3), Some(1), Some(3), Some(2)));
+        assert_eq!(arg_count("PictureCP_Bogus"), None);
     }
 }
