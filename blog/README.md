@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Saved as vlc.exe: two NSIS installers that "fail" silently because of how they were run](2026-12-17-an-installer-named-vlc-exe.md) (#578, #579)
 - [One memory, two RAM blocks: how QEMU's host-pointer lookup hid self-modifying code from itself](2026-12-17-one-memory-two-ram-blocks.md) (#522)
 - [A 64 KiB cut from a 3 GiB region: how one small unmap in Unicorn cost 40 ms on every CPU](2026-12-16-a-small-cut-from-a-big-region.md) (#491)
 - [The first gigabyte only: an LZX decoder that corrupted every DLL past 1 GB of a cabinet](2026-12-16-lzx-stops-translating-calls-at-one-gigabyte.md) (#482)
