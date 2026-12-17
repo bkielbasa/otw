@@ -120,13 +120,15 @@ pub fn wide_to_ansi(units: &[u16]) -> Vec<u8> {
 /// page lacks, each half of a surrogate pair, a byte-order mark: '?'): an
 /// EDIT control's ANSI text, whose offsets are its UTF-16 text's (#668).
 pub fn ansi_per_unit(units: &[u16]) -> Vec<u8> {
-    units
-        .iter()
-        .map(|&unit| match unit {
-            0..=0xFF => unit as u8,
-            _ => extra().find(|(c, _)| *c == unit).map(|(_, b)| *b).unwrap_or(b'?'),
-        })
-        .collect()
+    units.iter().map(|&unit| ansi_byte(unit)).collect()
+}
+
+/// A UTF-16 unit's ANSI byte ('?' if the code page lacks it).
+pub fn ansi_byte(unit: u16) -> u8 {
+    match unit {
+        0..=0xFF => unit as u8,
+        _ => extra().find(|(c, _)| *c == unit).map(|(_, b)| *b).unwrap_or(b'?'),
+    }
 }
 
 /// Whether `units` say more than their ANSI form `ansi` does (characters

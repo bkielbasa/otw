@@ -1181,6 +1181,9 @@ impl EditFont {
         }
     }
 
+    /// The width of ANSI text (tests; the control measures its UTF-16
+    /// text, `units_width`).
+    #[cfg(test)]
     pub(crate) fn width(&self, bytes: &[u8]) -> i32 {
         bytes.iter().map(|&b| self.advance(b)).sum()
     }
@@ -1191,7 +1194,7 @@ impl EditFont {
     /// a '?' in the bitmap face, which draws it so.
     pub(crate) fn unit_advance(&self, units: &[u16], index: usize) -> i32 {
         let unit = units[index];
-        let byte = crate::win32::unicode::ansi_per_unit(&[unit])[0];
+        let byte = crate::win32::unicode::ansi_byte(unit);
         if byte != b'?' || unit == u16::from(b'?') {
             return self.advance(byte);
         }
