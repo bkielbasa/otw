@@ -16,7 +16,9 @@
 # to kbd,tablet on aarch64), VM_PS2 (off on x86_64 disables i8042), VM_VGA
 # (aarch64: bochs by default, so the kernel can set 1920x1200 itself; or
 # ramfb, whose firmware only offers up to 1024x768), VM_S3 (x86_64: 1 enables
-# S3), VM_AUDIO.
+# S3), VM_AUDIO, VM_DHCP_OPTIONS (options added to the NAT's DHCP replies,
+# which it cannot send itself: "252=http://10.0.2.2:8123/wpad.dat;15=corp.example";
+# scripts/dhcp-options.py does it, between the NAT and the guest).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -210,6 +212,21 @@ fi
 [[ "${VM_RESTRICT:-}" == 1 ]] && netdev+=",restrict=on"
 args+=(-netdev "$netdev" -device "${VM_NIC:-virtio-net-pci},netdev=net0")
 [[ -n "${VM_PCAP:-}" ]] && args+=(-object "filter-dump,id=dump0,netdev=net0,file=$VM_PCAP")
+# DHCP options the NAT does not send (#528): every frame it sends the
+# guest goes through dhcp-options.py (two chardevs QEMU listens on), which
+# adds them to DHCP replies. The second redirector comes after the first,
+# so what it puts back goes on to the guest.
+if [[ -n "${VM_DHCP_OPTIONS:-}" ]]; then
+  read -r dhcp_out dhcp_in < <(python3 -c 'import socket
+s=[socket.socket() for _ in range(2)]
+[x.bind(("127.0.0.1",0)) for x in s]
+print(*[x.getsockname()[1] for x in s])')
+  args+=(-chardev "socket,id=dhcpout,host=127.0.0.1,port=$dhcp_out,server=on,wait=off"
+         -chardev "socket,id=dhcpin,host=127.0.0.1,port=$dhcp_in,server=on,wait=off"
+         -object "filter-redirector,id=dhcpr0,netdev=net0,queue=tx,outdev=dhcpout"
+         -object "filter-redirector,id=dhcpr1,netdev=net0,queue=tx,indev=dhcpin")
+  python3 "$ROOT/scripts/dhcp-options.py" "$dhcp_out" "$dhcp_in" "$VM_DHCP_OPTIONS" &
+fi
 [[ -n "${VM_DISK2:-}" ]] && args+=(-drive "file=$VM_DISK2,if=none,id=disk2,format=${VM_DISK2_FORMAT:-raw}" -device nvme,drive=disk2,serial=OTW0002)
 # USB devices: each on the xHCI controller, with an id (usb-kbd, ...) that
 # QMP's input-send-event can name.

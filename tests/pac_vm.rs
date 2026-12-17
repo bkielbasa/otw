@@ -91,7 +91,7 @@ fn programs_get_the_proxy_a_script_picks_and_go_through_it() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{stderr}");
-        assert!(stdout.contains(&format!("ie: autoconfig={script_url}")), "{context}");
+        assert!(stdout.contains(&format!("ie: autodetect=0 autoconfig={script_url}")), "{context}");
         // WinHTTP: the script's proxy, the list ended at DIRECT.
         assert!(stdout.contains(&format!("winhttp: access=3 proxy=127.0.0.1:{proxy_port}")), "{context}");
         // WinINet: through that proxy, with the whole URL.

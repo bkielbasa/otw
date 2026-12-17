@@ -9,6 +9,17 @@
  * (HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings), as
  * an administrator's logon script would.
  *
+ *   PAC.EXE detect PAGE-URL
+ *
+ * finds the script by WPAD instead (#528): it turns on "Automatically
+ * detect settings" as Settings saves it (PROXY_TYPE_AUTO_DETECT in the
+ * flags of Internet Settings\Connections\DefaultConnectionSettings),
+ * asks WinHttpDetectAutoProxyConfigUrl (DHCP's option 252 alone, then with
+ * DNS), WinHttpGetProxyForUrl with WINHTTP_AUTOPROXY_AUTO_DETECT, and
+ * fetches the page with WinINet and the user's settings, which detect
+ * too. It prints "detect: dhcp=<url>", "detect: any=<url>",
+ * "ie: autodetect=<0|1> ...", then the winhttp: and wininet: lines.
+ *
  * It prints:
  *   ie: autoconfig=<the user's AutoConfigURL>   (WinHttpGetIEProxyConfigForCurrentUser)
  *   winhttp: access=<3 named, 1 none> proxy=<list>   (WinHttpGetProxyForUrl with SCRIPT-URL)
@@ -45,7 +56,10 @@ typedef struct {
     LPWSTR lpszProxyBypass;
 } PROXY_INFO;
 
+#define AUTOPROXY_AUTO_DETECT 1
 #define AUTOPROXY_CONFIG_URL 2
+#define AUTO_DETECT_TYPE_DHCP 1
+#define AUTO_DETECT_TYPE_DNS_A 2
 #define ACCESS_TYPE_NO_PROXY 1
 #define INTERNET_OPEN_TYPE_PRECONFIG 0
 #define INTERNET_FLAG_RELOAD 0x80000000u
@@ -54,6 +68,7 @@ __declspec(dllimport) BOOL WINAPI WinHttpGetIEProxyConfigForCurrentUser(IE_PROXY
 __declspec(dllimport) HINTERNET WINAPI WinHttpOpen(LPCWSTR agent, DWORD access, LPCWSTR proxy, LPCWSTR bypass, DWORD flags);
 __declspec(dllimport) BOOL WINAPI WinHttpGetProxyForUrl(HINTERNET session, LPCWSTR url, AUTOPROXY_OPTIONS *options, PROXY_INFO *info);
 __declspec(dllimport) BOOL WINAPI WinHttpCloseHandle(HINTERNET handle);
+__declspec(dllimport) BOOL WINAPI WinHttpDetectAutoProxyConfigUrl(DWORD flags, LPWSTR *url);
 __declspec(dllimport) HINTERNET WINAPI InternetOpenW(LPCWSTR agent, DWORD access, LPCWSTR proxy, LPCWSTR bypass, DWORD flags);
 __declspec(dllimport) HINTERNET WINAPI InternetOpenUrlW(HINTERNET session, LPCWSTR url, LPCWSTR headers, DWORD length, DWORD flags, DWORD_PTR context);
 __declspec(dllimport) BOOL WINAPI InternetReadFile(HINTERNET file, LPVOID buffer, DWORD size, DWORD *read);
@@ -123,11 +138,42 @@ void start(void) {
     WCHAR *args[4] = {0};
     int count = words(GetCommandLineW(), args, 4);
     if (count < 3) {
-        print("usage: PAC.EXE SCRIPT-URL PAGE-URL [set]\n");
+        print("usage: PAC.EXE SCRIPT-URL PAGE-URL [set] | PAC.EXE detect PAGE-URL\n");
         ExitProcess(2);
     }
     WCHAR *script = args[1], *page = args[2];
     int failed = 0;
+    int detect = script[0] == L'd' && script[1] == L'e';
+
+    if (detect) {
+        /* DefaultConnectionSettings: version, counter, flags
+         * (PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_DETECT), then three empty
+         * strings (proxy, bypass, script) and the detection state. */
+        static BYTE blob[56] = {0x46, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0};
+        HKEY key;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Connections", 0, NULL, 0,
+                            KEY_SET_VALUE, NULL, &key, NULL) == ERROR_SUCCESS) {
+            RegSetValueExW(key, L"DefaultConnectionSettings", 0, REG_BINARY, blob, sizeof blob);
+            RegCloseKey(key);
+            print("set: autodetect\n");
+        } else {
+            error("set");
+        }
+        static const DWORD ways[2] = {AUTO_DETECT_TYPE_DHCP, AUTO_DETECT_TYPE_DHCP | AUTO_DETECT_TYPE_DNS_A};
+        static const char *names[2] = {"detect: dhcp=", "detect: any="};
+        for (int i = 0; i < 2; i++) {
+            LPWSTR found = NULL;
+            if (WinHttpDetectAutoProxyConfigUrl(ways[i], &found)) {
+                print(names[i]);
+                print_wide(found);
+                print("\n");
+                GlobalFree(found);
+            } else {
+                error(names[i]);
+                failed = 1;
+            }
+        }
+    }
 
     if (count > 3 && args[3][0] == L's') {
         HKEY key;
@@ -145,7 +191,9 @@ void start(void) {
 
     IE_PROXY_CONFIG ie = {0};
     if (WinHttpGetIEProxyConfigForCurrentUser(&ie)) {
-        print("ie: autoconfig=");
+        print("ie: autodetect=");
+        print_number(ie.fAutoDetect);
+        print(" autoconfig=");
         print_wide(ie.lpszAutoConfigUrl);
         print("\n");
         if (ie.lpszAutoConfigUrl) GlobalFree(ie.lpszAutoConfigUrl);
@@ -158,8 +206,13 @@ void start(void) {
 
     HINTERNET session = WinHttpOpen(L"OTW PAC test", ACCESS_TYPE_NO_PROXY, NULL, NULL, 0);
     AUTOPROXY_OPTIONS options = {0};
-    options.dwFlags = AUTOPROXY_CONFIG_URL;
-    options.lpszAutoConfigUrl = script;
+    if (detect) {
+        options.dwFlags = AUTOPROXY_AUTO_DETECT;
+        options.dwAutoDetectFlags = AUTO_DETECT_TYPE_DHCP | AUTO_DETECT_TYPE_DNS_A;
+    } else {
+        options.dwFlags = AUTOPROXY_CONFIG_URL;
+        options.lpszAutoConfigUrl = script;
+    }
     PROXY_INFO info = {0};
     if (session && WinHttpGetProxyForUrl(session, page, &options, &info)) {
         print("winhttp: access=");
