@@ -672,7 +672,14 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let ctrl = state & input::LEFT_CTRL_PRESSED != 0;
             let shift = state & input::SHIFT_PRESSED != 0;
             let alt = state & input::LEFT_ALT_PRESSED != 0;
-            let has_selection = with_view(ctx, hwnd, |v| v.selection.is_some()).unwrap_or(false);
+            // A swallow left by a key with no character to follow (Alt+0xE8,
+            // the mask key the desktop sends when a shortcut takes the
+            // keyboard, #507) must not eat this key's character.
+            let has_selection = with_view(ctx, hwnd, |v| {
+                v.swallow_char = false;
+                v.selection.is_some()
+            })
+            .unwrap_or(false);
             // The window's own keys.
             match vk {
                 0x43 if ctrl && (shift || has_selection) => {
@@ -946,6 +953,46 @@ mod tests {
         views().insert((pid, hwnd), View { console, selection: Some(((0, 0), (text.chars().count() as i32 - 1, 0))), ..View::default() });
         copy_selection(&ctx, &mut memory, hwnd);
         (ctx, memory)
+    }
+
+    /// The input records of `console`, emptied.
+    fn typed(console: u32) -> Vec<(bool, u16, u16)> {
+        crate::win32::console::with(|s| {
+            let c = s.consoles.get_mut(&console).unwrap();
+            c.input
+                .drain(..)
+                .filter_map(|r| match r {
+                    super::super::input::Record::Key(k) => Some((k.down, k.vk, k.ch)),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_key_without_a_character_under_alt_does_not_eat_the_next_character() {
+        // Alt+Space opened the launcher over the console: the desktop gave
+        // the window 0xE8 down and up and Alt up; Esc closed the launcher.
+        // The next letter typed must reach the console (it was lost: "cho"
+        // for "echo").
+        let (ctx, mut memory, hwnd, console) = window();
+        ctx.shared.borrow_mut().gui.keys.resize(256, 0);
+        ctx.shared.borrow_mut().gui.keys[0x12] = 0x80;
+        window_proc(&ctx, &mut memory, hwnd, WM_SYSKEYDOWN, 0xE8, 0);
+        window_proc(&ctx, &mut memory, hwnd, WM_SYSKEYUP, 0xE8, 0);
+        ctx.shared.borrow_mut().gui.keys[0x12] = 0;
+        window_proc(&ctx, &mut memory, hwnd, WM_KEYUP, 0x12, 0);
+        typed(console);
+        window_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x45, 0x12 << 16);
+        window_proc(&ctx, &mut memory, hwnd, WM_CHAR, u32::from(b'e'), 0x12 << 16);
+        let keys = typed(console);
+        assert!(keys.contains(&(true, 0x45, u16::from(b'e'))), "{keys:?}");
+        // Ctrl+V still swallows its own character.
+        ctx.shared.borrow_mut().gui.keys[0x11] = 0x80;
+        window_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x56, 0);
+        window_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x16, 0);
+        ctx.shared.borrow_mut().gui.keys[0x11] = 0;
+        assert!(!typed(console).iter().any(|&(_, _, ch)| ch == 0x16));
     }
 
     #[test]
