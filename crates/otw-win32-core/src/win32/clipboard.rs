@@ -2669,6 +2669,124 @@ mod tests {
         assert_eq!(ctx.shared.borrow().clipboard.ole_source, OBJECT);
     }
 
+    /// A 2x2 CF_DIBV5 as Firefox's Copy Image gives it: 32 bits a pixel,
+    /// bit fields (alpha too), bottom-up; red at the top left, blue at the
+    /// bottom right, the rest white.
+    fn firefox_dibv5() -> Vec<u8> {
+        let mut out = Vec::new();
+        for value in [124u32, 2, 2] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        for value in [3u32, 16, 0, 0, 0, 0, 0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000, 0x7352_4742] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.resize(124, 0);
+        // Bottom row first.
+        for pixel in [0xFFFF_FFFFu32, 0xFF00_00FF, 0xFFFF_0000, 0xFFFF_FFFF] {
+            out.extend_from_slice(&pixel.to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn a_picture_and_text_copied_in_a_64_bit_browser_paste_into_a_32_bit_program() {
+        // #521, as on bare metal: Firefox's Copy Image (OleSetClipboard of
+        // a data object offering CF_DIBV5, PNG and HTML Format) pastes
+        // into IrfanView (GetClipboardData(CF_DIB) in another, 32-bit
+        // process) and into Paint (OleGetClipboard: a bitmap), still
+        // after Firefox has ended; its copied text (CF_UNICODETEXT, Polish
+        // letters and an emoji) into Notepad++ whole.
+        use crate::win32::kobj;
+        const OBJECT: u32 = 0x1000;
+        const ENUMERATOR: u32 = 0x1100;
+        let (browser_pid, viewer_pid) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let browser = ApiContext::default();
+        browser.shared.borrow_mut().pid = browser_pid;
+        let viewer = ApiContext::default();
+        viewer.shared.borrow_mut().pid = viewer_pid;
+        viewer.shared.borrow_mut().clipboard.system = browser.shared.borrow().clipboard.system.clone();
+        let png = id_of(&browser, &ClipFormat::Named("PNG".into()));
+        let html = id_of(&browser, &ClipFormat::Named("HTML Format".into()));
+        let layout = OleLayout { x64: true };
+        let copy = |offered: Vec<(u32, Vec<u8>)>| {
+            let handles: Vec<(u32, u32)> = offered
+                .iter()
+                .map(|(cf, bytes)| (*cf, browser.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap()))
+                .collect();
+            let served = handles.clone();
+            let mut memory = Guest::new(8, move |bytes, func, args| match func {
+                0x9000..=0x9002 | 0x9100..=0x9102 => 1,
+                0x9003 => {
+                    let (cf, tymed) = layout.read_formatetc(bytes, args[1] as u32);
+                    match served.iter().find(|(c, _)| *c == cf) {
+                        Some(&(_, handle)) if tymed & 1 != 0 => {
+                            layout.write_medium(bytes, args[2] as u32, 1, handle);
+                            0
+                        }
+                        _ => 0x8004_0064,
+                    }
+                }
+                0x9008 => {
+                    bytes.write_ptr(args[2] as u32, u64::from(ENUMERATOR));
+                    0
+                }
+                0x9103 => {
+                    let next = bytes.read_u32(0x3000).unwrap();
+                    bytes.write_u32(0x3000, next + 1);
+                    let Some(&(cf, _)) = served.get(next as usize) else {
+                        bytes.write_u32(args[3] as u32, 0);
+                        return 1;
+                    };
+                    bytes.write_bytes(args[2] as u32, &layout.formatetc(cf, 1));
+                    bytes.write_u32(args[3] as u32, 1);
+                    0
+                }
+                _ => 0x8000_4001,
+            });
+            for ((_, bytes), (_, handle)) in offered.iter().zip(&handles) {
+                memory.write_bytes(*handle, bytes).unwrap();
+            }
+            for (object, base) in [(OBJECT, 0x9000u64), (ENUMERATOR, 0x9100)] {
+                memory.write_ptr(object, u64::from(object + 0x80)).unwrap();
+                for index in 0..18 {
+                    memory.write_ptr(object + 0x80 + 8 * index, base + u64::from(index)).unwrap();
+                }
+            }
+            ole_set(&browser, &mut memory, OBJECT);
+        };
+        copy(vec![(CF_DIBV5, firefox_dibv5()), (png, b"\x89PNG...".to_vec()), (html, b"Version:0.9\r\n<img>".to_vec())]);
+
+        let mut theirs = Bytes(Default::default(), 4);
+        for cf in [CF_DIB, CF_BITMAP, CF_DIBV5, png, html] {
+            assert_eq!(user32(&viewer, &mut theirs, "IsClipboardFormatAvailable", &[cf]), 1, "{cf:#x}");
+        }
+        let check = |surface: Surface| {
+            assert_eq!((surface.width, surface.height), (2, 2));
+            assert_eq!((surface.get(0, 0), surface.get(1, 0), surface.get(1, 1)), (Some(0xFF0000), Some(0xFFFFFF), Some(0x0000FF)));
+        };
+        user32(&viewer, &mut theirs, "OpenClipboard", &[0]);
+        let dib = user32(&viewer, &mut theirs, "GetClipboardData", &[CF_DIB]);
+        let bytes = theirs.read_bytes(dib, 40 + 12 + 16).unwrap();
+        assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), 40, "a BITMAPINFOHEADER, as IrfanView reads it");
+        check(dib_to_surface(&bytes).unwrap());
+        user32(&viewer, &mut theirs, "CloseClipboard", &[]);
+        // Firefox ends; Paint pastes a bitmap.
+        kobj::with(|k| k.end(browser_pid, 0));
+        let bitmap = render(&viewer, &mut theirs, CF_BITMAP).expect("a bitmap");
+        check(viewer.shared.borrow().gdi.bitmap_surface(bitmap).cloned().unwrap());
+
+        // Its text, into a 32-bit editor in another process.
+        copy(vec![(CF_UNICODETEXT, wide("Zażółć gęślą jaźń 😀 from Firefox"))]);
+        user32(&viewer, &mut theirs, "OpenClipboard", &[0]);
+        let text = user32(&viewer, &mut theirs, "GetClipboardData", &[CF_UNICODETEXT]);
+        assert_eq!(wide_at(&mut theirs, text), "Zażółć gęślą jaźń 😀 from Firefox");
+        user32(&viewer, &mut theirs, "CloseClipboard", &[]);
+        assert_eq!(get_unicode_text(&viewer, &mut theirs), Some("Zażółć gęślą jaźń 😀 from Firefox".encode_utf16().collect()), "the console's paste");
+        kobj::with(|k| k.end(viewer_pid, 0));
+    }
+
     #[test]
     fn dropped_files_are_read_back_as_windows_gives_them() {
         let paths = ["C:\\Users\\admin\\Zażółć.txt", "C:\\b.txt"];
