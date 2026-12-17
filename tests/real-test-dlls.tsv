@@ -53,6 +53,7 @@ notepadnext_single	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdi
 notepadnext_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
 notepadnext_setup_user	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
 notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
+olepic_guest	otw-win32-com	not traced (scripts/guests/olepic.c, #623, #625): oleaut32 CreateDispTypeInfo/CreateStdDispatch (the core), OleLoadPicture and IPicture in otw-win32-com
 paint_alloc	-	core only
 vcredist_keys	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 18827/16, gdiplus 8/8, msi 1276/15
 vcredist_setup	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 56481/16, gdiplus 24/8, msi 2308/15
