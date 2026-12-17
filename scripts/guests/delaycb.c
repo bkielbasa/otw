@@ -8,10 +8,14 @@
  * the child). Only what was asked for is rendered. Then the owner
  * destroys its window: WM_RENDERALLFORMATS comes before WM_DESTROY, it
  * renders the rest, and a third process ("after") finds it there with
- * nobody owning the clipboard. Exit code: the number of failed checks. */
+ * nobody owning the clipboard. Exit code: the number of failed checks.
+ * "DELAYCB.EXE hold" promises the text and keeps its window up, its title
+ * counting the owner's WM_RENDERFORMATs: clipboard history's asks (#670),
+ * on the desktop. */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 static HWND window;
 static UINT custom;
@@ -60,6 +64,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         return 0;
     case WM_DESTROY:
         printf("WM_DESTROY: WM_RENDERALLFORMATS came first: %s\n", asked_all ? "yes" : "no");
+        if (strstr(GetCommandLineA(), " hold")) PostQuitMessage(0);
         return 0;
     }
     return DefWindowProcW(hwnd, message, wparam, lparam);
@@ -138,11 +143,45 @@ static int after(void) {
     return fails;
 }
 
+/* "hold": promise the text and keep the window up, its title saying how
+ * often the owner was asked for it (clipboard history asks, #670), until
+ * it is closed. */
+static int hold(void) {
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = proc;
+    wc.hInstance = GetModuleHandleW(0);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.lpszClassName = L"DelayCbHold";
+    RegisterClassW(&wc);
+    window = CreateWindowExW(0, L"DelayCbHold", L"DELAYCB hold: promised", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 520, 160, 0, 0,
+                             wc.hInstance, 0);
+    if (!window || !OpenClipboard(window)) return 1;
+    EmptyClipboard();
+    SetClipboardData(CF_UNICODETEXT, 0);
+    CloseClipboard();
+    int shown = -1;
+    MSG msg;
+    while (GetMessageW(&msg, 0, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        if (shown != asked_text && IsWindow(window)) {
+            WCHAR title[96];
+            shown = asked_text;
+            swprintf(title, 96, L"DELAYCB hold: asked for the text %d time(s)", asked_text);
+            SetWindowTextW(window, title);
+        }
+    }
+    printf("hold: asked for the text %d time(s)\n", asked_text);
+    return 0;
+}
+
 int main(void) {
     custom = RegisterClipboardFormatA("DELAYCB custom");
     const char *line = GetCommandLineA();
     if (strstr(line, " paste")) return paste();
     if (strstr(line, " after")) return after();
+    if (strstr(line, " hold")) return hold();
     printf("pointer size %d\n", (int)sizeof(void *));
 
     WNDCLASSW wc;
