@@ -25,13 +25,15 @@ use std::{cell::RefCell, fs, path::Path, rc::Rc};
 
 use otw_vm::{kernel::pe::PeImage, vm::Vm, win32::SharedState};
 
-/// Where the dialog's controls are on the screen (the dialog at 0, 0,
-/// its client 3, 21 in): the arrows (upper half), the edits, Print.
+/// The dialog's controls by their ids (`m #id x y`: x, y in the
+/// control), wherever the dialog's font laid them out: the margins'
+/// up-downs 0x406 and 0x407 (16 x 20, the upper arrow at 8, 4), the top
+/// margin's edit 0x71e, the copies' up-down 0x405 and edit 0x72d, Print 1.
 const SCRIPT: &str = "w 3; kd 17; k 80 p; ku 17; f Print 30; w 5; \
-    m 123 356; d; u; w 2; d; u; w 2; \
-    m 123 380; d; u; w 2; m 160 385; d; u; w 2; k 38; w 2; k 38; w 2; \
-    m 457 514; d; u; w 2; m 430 519; d; u; w 2; k 38; w 2; k 38; w 2; k 40; w 3; t 1; \
-    m 580 530; d; u; t 2";
+    m #0x406 8 4; d; u; w 2; d; u; w 2; \
+    m #0x407 8 4; d; u; w 2; m #0x71e 12 10; d; u; w 2; k 38; w 2; k 38; w 2; \
+    m #0x405 8 4; d; u; w 2; m #0x72d 12 10; d; u; w 2; k 38; w 2; k 38; w 2; k 40; w 3; t 1; \
+    m #1 40 12; d; u; t 2";
 
 /// Run the installed IrfanView (`exe` in `install`, `program` its path
 /// on C:) on C:\PICTURE.BMP, open Print Preview with Ctrl+P, step its

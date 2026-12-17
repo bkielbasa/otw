@@ -5021,7 +5021,8 @@ pub(crate) fn screen_step(command: &str, screen: &Surface, mark: Option<&Surface
 /// Scripted input for headless runs (`OTW_INPUT`), e.g.
 /// `m 100 120; d; m 200 220; u; k 65 a; w 2; s /tmp/shot.ppm`:
 /// `t n` waits n seconds (and goes on even while the program is busy),
-/// `m x y` move, `d`/`u` left button, `rd`/`ru` right button, `k vk [ch]`
+/// `m x y` move (`m #id x y`: to x, y in the foreground window's
+/// control with that id, as [`control_point`] finds it), `d`/`u` left button, `rd`/`ru` right button, `k vk [ch]`
 /// key press and release, `w n` wait n idle rounds, `s path` screenshot,
 /// `f text [n]` wait (up to n seconds, 30 if not given) until the
 /// foreground window has the class `text` or a title that starts so
@@ -5114,6 +5115,19 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     };
     let (x, y) = shared.gui.cursor;
     match parts.first().copied().unwrap_or("") {
+        "m" if parts.get(1).is_some_and(|p| p.starts_with('#')) => {
+            let id = parts[1][1..].strip_prefix("0x").map_or_else(|| parts[1][1..].parse().ok(), |h| u32::from_str_radix(h, 16).ok());
+            let top = crate::win32::kobj::with(|k| k.foreground.hwnd);
+            match id.and_then(|id| control_point(&shared.gui, top, id, num(2), num(3))) {
+                Some((x, y)) => {
+                    if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                        eprintln!("[script] {command}: at {x},{y}");
+                    }
+                    shared.gui.input.push_back(RawInput::Move { x, y });
+                }
+                None => eprintln!("[script] {command}: no such control in the foreground window {top:#x}; the script goes on"),
+            }
+        }
         "m" => shared.gui.input.push_back(RawInput::Move {
             x: num(1),
             y: num(2),
@@ -5193,6 +5207,23 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         shared.gui.cursor = (x, y);
     }
     true
+}
+
+/// Where a scripted move to a control goes (`m #id x y`): the point x, y
+/// in the child window with control id `id` of top-level window `top`
+/// (of any top-level window when `top` is 0), on the screen; a visible
+/// one before a hidden one. None when there is no such control. A
+/// script clicks a dialog's controls wherever its font laid them out
+/// (#644: IrfanView's Print Preview, in dialog units of its font).
+pub(crate) fn control_point(gui: &GuiState, top: u32, id: u32, x: i32, y: i32) -> Option<(i32, i32)> {
+    let control = gui
+        .windows
+        .iter()
+        .filter(|w| w.style & WS_CHILD != 0 && w.id == id)
+        .filter(|w| top == 0 || origin_in_top(gui, w.hwnd).is_some_and(|(t, _, _)| t == top))
+        .min_by_key(|w| !w.visible)?;
+    let rect = window_screen_rect(gui, control.hwnd);
+    Some((rect.left + x, rect.top + y))
 }
 
 /// With `OTW_SHOT_STEPS` naming a directory, the screen as each scripted
@@ -11385,6 +11416,60 @@ mod tests {
         assert!(shared.gui.input.is_empty(), "no key fed");
         let until = shared.gui.script_until.expect("a timed wait");
         assert!(until >= before + std::time::Duration::from_millis(FOREGROUND_POLL_MS) && until <= std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+    }
+
+    /// #644: a script clicks a dialog's controls by their id (`m #id x
+    /// y`), wherever the dialog's font put them: IrfanView's Print
+    /// Preview (style and frame as it makes it, at 0, 0, its client 3, 21
+    /// in) has its left margin's up-down (0x406) at 96, 330 in it, which
+    /// clicks tuned to another font's layout missed. A control of another
+    /// top-level window with the same id is not it; a hidden one comes
+    /// after a visible one; no such control, no point.
+    #[test]
+    fn a_scripted_move_finds_a_control_by_its_id() {
+        let mut gui = GuiState::default();
+        let dialog = GuestWindow { hwnd: 0x1012, class: "#32770".into(), style: 0x80c8_0ac0, ex_style: 1, width: 645, height: 567, visible: true, ..Default::default() };
+        let child = |hwnd: u32, parent: u32, id: u32, x: i32, y: i32, visible: bool| GuestWindow {
+            hwnd,
+            parent,
+            id,
+            x,
+            y,
+            width: 16,
+            height: 20,
+            style: WS_CHILD,
+            visible,
+            class: "msctls_updown32".into(),
+            ..Default::default()
+        };
+        let other = GuestWindow { hwnd: 0x2000, class: "Other".into(), x: 300, y: 200, width: 200, height: 100, visible: true, ..Default::default() };
+        gui.windows.extend([dialog, other, child(0x2002, 0x2000, 0x406, 5, 5, true), child(0x103a, 0x1012, 0x406, 96, 330, true), child(0x103e, 0x1012, 0x407, 96, 354, true)]);
+        assert_eq!(client_screen_origin(&gui, 0x1012), (3, 21));
+        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((107, 355)));
+        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 379)));
+        assert_eq!(control_point(&gui, 0x2000, 0x406, 0, 0), Some((305, 205)), "the other window's");
+        assert_eq!(control_point(&gui, 0x1012, 0x405, 8, 4), None);
+        assert_eq!(control_point(&gui, 0x1000, 0x406, 8, 4), None, "not a window there is");
+        // Moved (a dialog laid out in a wider font): the point moves too.
+        gui.window_mut(0x103a).unwrap().x = 112;
+        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((123, 355)));
+        // A hidden control with the id comes after the visible one.
+        gui.windows.insert(2, child(0x1050, 0x1012, 0x407, 400, 400, false));
+        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 379)));
+        gui.window_mut(0x103e).unwrap().visible = false;
+        assert!(control_point(&gui, 0x1012, 0x407, 8, 4).is_some(), "a hidden one when only hidden ones are");
+    }
+
+    /// The step fed from a script: a control there is not moves nothing,
+    /// and the script goes on.
+    #[test]
+    fn a_scripted_move_to_no_control_moves_nothing() {
+        let ctx = own_process();
+        ctx.shared.borrow_mut().gui.script = Some(["m #0x7fff 8 4", "k 13"].map(String::from).into());
+        assert!(feed_script(&ctx));
+        let shared = ctx.shared.borrow();
+        assert!(shared.gui.input.is_empty(), "no move fed");
+        assert_eq!(shared.gui.script, Some(["k 13"].map(String::from).into()));
     }
 
     /// #476: the screen steps' syntax: a rectangle, what is counted in it
