@@ -102,7 +102,8 @@ pub enum Role {
     Back,
     /// Text: read, never focused.
     Text,
-    /// A line of text the user types (its state is the text).
+    /// A line of text the user types (its state is the text, or nothing
+    /// for a password).
     Edit,
     /// A cell of a grid (a calendar's day): its name is all a screen
     /// reader needs ("Thursday, 24 December 2026, today"). The arrows move

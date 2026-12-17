@@ -622,7 +622,8 @@ thread_local! {
     static TRAY: std::cell::RefCell<Option<(std::time::Instant, Vec<CardStatus>)>> = const { std::cell::RefCell::new(None) };
 }
 
-fn tray_cards() -> Vec<CardStatus> {
+/// The cards, asked at most once a second (the taskbar paints often).
+pub(super) fn tray_cards() -> Vec<CardStatus> {
     let now = std::time::Instant::now();
     let fresh = TRAY.with(|t| t.borrow().as_ref().filter(|(at, _)| now.duration_since(*at) < std::time::Duration::from_secs(1)).map(|(_, c)| c.clone()));
     fresh.unwrap_or_else(|| {
@@ -630,22 +631,6 @@ fn tray_cards() -> Vec<CardStatus> {
         TRAY.with(|t| *t.borrow_mut() = Some((now, cards.clone())));
         cards
     })
-}
-
-/// The taskbar's network icon: connected or not (None: no card).
-pub fn tray_state() -> Option<bool> {
-    connected(&tray_cards())
-}
-
-/// The network icon's tip.
-pub fn tray_tip() -> String {
-    let cards = tray_cards();
-    match cards.first() {
-        Some(CardStatus { link: false, .. }) => "Network: no cable".into(),
-        Some(CardStatus { address: Some((address, _)), .. }) => format!("Network: connected ({address})"),
-        Some(_) => "Network: waiting for an address".into(),
-        None => String::new(),
-    }
 }
 
 /// Forget the cards asked about (tests, after changing them).

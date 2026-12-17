@@ -316,6 +316,8 @@ pub fn run(system: &System) -> ! {
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     // Updates of OTW's parts.
     shell.set_update_host(Box::new(UpdateHost));
+    // Is there internet? Checked after each change of network (#497).
+    shell.enable_network_check();
     // Scheduled tasks run in the desktop's session (#73).
     shell.enable_tasks();
     shell.set_screen(width as i32, height as i32);

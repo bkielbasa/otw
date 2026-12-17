@@ -674,6 +674,7 @@ fn color(code: u8) -> Option<Rgb> {
         b'B' => 0x0000FF,
         b'r' => 0xFF0000,
         b'G' => 0x008000,
+        b'Y' => 0xF2C46D,
         _ => return None,
     })
 }
@@ -722,6 +723,61 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Gamepad => GAMEPAD,
         Builtin::Phone => PHONE,
     })
+}
+
+/// A yellow triangle with "!" (connected, but no internet).
+const NO_INTERNET: &str = "\
+...k...\
+..kYk..\
+..kkk..\
+.kYkYk.\
+.kYYYk.\
+kYYkYYk\
+kkkkkkk";
+
+/// A red cross (not connected).
+const CROSS: &str = "\
+rr...rr\
+rrr.rrr\
+.rrrrr.\
+..rrr..\
+.rrrrr.\
+rrr.rrr\
+rr...rr";
+
+/// The network icon of the notification area for what it shows
+/// (`wlan::shown`): a cable, Wi-Fi's fan with its signal (lit arcs, the
+/// rest dim, so the level is told by shape), airplane mode; a triangle
+/// with "!" when the internet is not there, a cross when not connected.
+/// `wifi`: the computer has Wi-Fi (its fan, crossed, for disconnected).
+pub fn network(shown: super::wlan::Shown, wifi: bool) -> Bitmap {
+    use super::wlan::{Reach, Shown};
+    let fan = |bars: u8| {
+        let mut bitmap = Bitmap { width: 16, height: 16, pixels: vec![None; 256] };
+        for (x, y, ring) in super::net_panel::wifi_pixels(16) {
+            bitmap.pixels[(y * 16 + x) as usize] = Some(if ring < bars { 0xFFFFFF } else { 0x5C5C64 });
+        }
+        bitmap
+    };
+    let (mut base, badge) = match shown {
+        Shown::Airplane => (builtin(Builtin::Airplane), None),
+        Shown::Cable(reach) => (builtin(Builtin::Network), matches!(reach, Reach::NoInternet | Reach::SignIn).then_some(NO_INTERNET)),
+        Shown::Wifi { bars, reach } => (fan(bars.max(1)), matches!(reach, Reach::NoInternet | Reach::SignIn).then_some(NO_INTERNET)),
+        Shown::Connecting => (fan(0), None),
+        Shown::Disconnected if wifi => (fan(0), Some(CROSS)),
+        Shown::Disconnected => (builtin(Builtin::NoNetwork), None),
+    };
+    if let Some(art) = badge {
+        let badge = from_art(art);
+        for y in 0..badge.height {
+            for x in 0..badge.width {
+                if let Some(rgb) = badge.pixels[(y * badge.width + x) as usize] {
+                    base.pixels[((y + 9) * 16 + x + 9) as usize] = Some(rgb);
+                }
+            }
+        }
+    }
+    base
 }
 
 /// Draw `bitmap` scaled to `size` pixels square with its top-left at (x, y).

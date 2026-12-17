@@ -877,6 +877,9 @@ impl Quick {
     /// The wheel on the clock's page: the month (year, decade) before or
     /// after. Whether it took it.
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
+        if self.view == View::Network && self.rect.contains(x, y) {
+            return self.net_wheel(lines);
+        }
         if self.view != View::Clock || !self.rect.contains(x, y) || lines == 0 {
             return false;
         }

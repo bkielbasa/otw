@@ -30,6 +30,7 @@ mod form;
 pub mod icons;
 pub mod launch;
 pub mod login;
+pub mod net_panel;
 pub mod network;
 pub mod notice;
 pub mod panel;
@@ -49,6 +50,7 @@ pub mod tray_bridge;
 pub mod updates;
 pub mod users;
 pub mod volume;
+pub mod wlan;
 
 use std::{
     cell::{Cell, RefCell},
@@ -589,6 +591,8 @@ pub struct Shell {
     update_host: Option<Box<dyn updates::Host>>,
     /// A notification in the corner (an update).
     toast: Option<updates::Toast>,
+    /// Wi-Fi's remembered networks and joins, and the internet check.
+    net: wlan::Service,
     /// Set when the user confirms Restart: the host restarts the machine.
     pub restart: bool,
     /// Set when the user chooses Sleep: the host puts the machine to sleep.
@@ -918,6 +922,7 @@ impl Shell {
             updates: updates::Updates::new(),
             update_host: None,
             toast: None,
+            net: wlan::Service::default(),
             restart: false,
             sleep: false,
             can_sleep: false,
@@ -3319,12 +3324,9 @@ impl Shell {
         })
     }
 
-    /// Whether the network icon shows, and if the computer is connected.
-    fn network_icon(&self) -> Option<bool> {
-        if self.login.is_some() {
-            return None;
-        }
-        network::tray_state()
+    /// Whether the network icon shows, and what it shows.
+    fn network_icon(&self) -> Option<wlan::Shown> {
+        self.network_shown()
     }
 
     /// The network's icon, after the update icon.
@@ -3493,6 +3495,7 @@ impl Shell {
         changed |= self.tick_panel(Instant::now());
         changed |= self.tick_notice(Instant::now());
         changed |= self.tick_bluetooth_notices(Instant::now());
+        changed |= self.tick_net(Instant::now());
         changed |= self.tick_updates();
         changed |= self.tick_tasks();
         changed |= self.tick_startup();
@@ -3738,9 +3741,13 @@ impl Shell {
             return outcome;
         }
         if self.toast.is_some() && updates::toast_rect(self.screen).contains(x, y) {
-            let opens = self.toast.take().map(|toast| toast.opens);
-            if let (Button::Left, Some(section)) = (button, opens) {
-                self.open_settings(section);
+            let toast = self.toast.take();
+            if let (Button::Left, Some(toast)) = (button, toast) {
+                match toast.link {
+                    // A sign-in page: the browser, at it.
+                    Some(link) => self.run_command(&link),
+                    None => self.open_settings(toast.opens),
+                }
             }
             return PointerOutcome::Handled;
         }
@@ -4969,8 +4976,8 @@ impl Shell {
         if let Some(rect) = self.update_icon_rect() {
             icons::draw(p, &icons::builtin(Builtin::Update), rect.left, rect.top, 16, false);
         }
-        if let (Some(rect), Some(on)) = (self.network_icon_rect(), self.network_icon()) {
-            icons::draw(p, &icons::builtin(if on { Builtin::Network } else { Builtin::NoNetwork }), rect.left, rect.top, 16, false);
+        if let (Some(rect), Some(shown)) = (self.network_icon_rect(), self.network_icon()) {
+            icons::draw(p, &icons::network(shown, crate::platform::wifi::status().present), rect.left, rect.top, 16, false);
         }
         self.paint_bluetooth_icon(p);
         self.paint_speaker_icon(p);
@@ -5016,7 +5023,7 @@ impl Shell {
         let tip = match self.hover_target().filter(|t| self.tray_popup_clicked != Some(*t)) {
             Some(usize::MAX) => self.tray_tip(tray::TrayIcon::Clock),
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
-            Some(index) if index == usize::MAX - 2 => network::tray_tip(),
+            Some(index) if index == usize::MAX - 2 => self.network_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
             Some(sound::TRAY_HOVER) => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
             // (A program that draws its own: none.)

@@ -80,18 +80,22 @@ pub struct Toast {
     pub opens: super::settings::Section,
     /// How long it stays ([`TOAST_SECONDS`] for updates).
     pub seconds: u64,
+    /// What a click opens instead of the Settings page (a sign-in page).
+    pub link: Option<String>,
+    /// About the network (the network's sign-in icon, not `icon`).
+    pub network: bool,
 }
 
 impl Toast {
     /// An update's notification.
     pub fn new(title: &str, text: &str) -> Self {
-        Self { title: title.into(), text: text.into(), shown: None, icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS }
+        Self { title: title.into(), text: text.into(), shown: None, icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS, link: None, network: false }
     }
 
     /// A short, quiet notice about something else (a Bluetooth device
     /// that connected): its icon, the page a click opens.
     pub fn notice(title: &str, text: &str, icon: Builtin, opens: super::settings::Section) -> Self {
-        Self { title: title.into(), text: text.into(), shown: None, icon, opens, seconds: NOTICE_SECONDS }
+        Self { title: title.into(), text: text.into(), shown: None, icon, opens, seconds: NOTICE_SECONDS, link: None, network: false }
     }
 }
 
@@ -145,6 +149,9 @@ pub struct Updates {
     pub key: [u8; 32],
     /// When the helper's status was last read (a few times a second).
     status_read: Option<Instant>,
+    /// The connection in use is metered (#497): OTW does not look for
+    /// updates by itself, only when asked.
+    pub metered: bool,
 }
 
 impl Default for Updates {
@@ -258,6 +265,7 @@ impl Updates {
             notice_read: false,
             key: releases::release_key(),
             status_read: None,
+            metered: false,
         }
     }
 
@@ -397,7 +405,8 @@ impl Updates {
             None => {
                 let since_logon = self.logon.map(|at| now.saturating_duration_since(at));
                 let last = self.last_attempt.map(|(at, ok)| (now.saturating_duration_since(at), ok));
-                if since_logon.is_some_and(|s| check::due(s, last)) {
+                // On a metered connection only when asked ("Check now").
+                if since_logon.is_some_and(|s| check::due(s, last)) && !self.metered {
                     if Self::helper_installed(volume) {
                         self.check_now(volume, host, false, now);
                         changed = true;
@@ -668,7 +677,9 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
         admin_note: (action == Some(Action::Install) && !admin).then(|| String::from("Installing changes the computer: an administrator must approve it.")),
         action,
         can_check: helper && updates.busy.is_none(),
-        message: if helper { updates.message.clone() } else { Some(String::from("The updater (otw-update.exe) comes with the App Center, which is not installed.")) },
+        message: if helper {
+            updates.message.clone().or_else(|| updates.metered.then(|| String::from("You're on a metered connection, so OTW doesn't look for updates by itself. Check now to look anyway.")))
+        } else { Some(String::from("The updater (otw-update.exe) comes with the App Center, which is not installed.")) },
     }
 }
 
@@ -819,7 +830,8 @@ pub fn toast_rect(screen: (i32, i32)) -> Rect {
 pub fn paint_toast(p: &mut Painter<'_>, toast: &Toast, screen: (i32, i32)) {
     let rect = toast_rect(screen);
     theme::rounded_box(p, rect, 6, theme::RAISED, theme::BORDER);
-    icons::draw(p, &icons::builtin(toast.icon), rect.left + 14, rect.top + 14, 24, false);
+    let icon = if toast.network { icons::network(super::wlan::Shown::Wifi { bars: 4, reach: super::wlan::Reach::SignIn }, true) } else { icons::builtin(toast.icon) };
+    icons::draw(p, &icon, rect.left + 14, rect.top + 14, 24, false);
     let left = rect.left + 50;
     let width = rect.right - 12 - left;
     p.text(left, rect.top + 14, &fit(&toast.title, width), theme::TEXT, true);
@@ -1118,6 +1130,26 @@ mod tests {
         assert_eq!(s.fake.started.borrow().len(), 1);
         s.tick_at(200 + check::RETRY.as_secs());
         assert_eq!(s.fake.started.borrow().len(), 2);
+    }
+
+    #[test]
+    fn on_a_metered_connection_updates_are_looked_for_only_when_asked() {
+        let mut s = setup("metered");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)])], true);
+        s.updates.metered = true;
+        assert!(s.tick_at(check::FIRST_DELAY.as_secs() + 10).is_empty());
+        assert!(s.fake.started.borrow().is_empty(), "nothing downloaded by itself");
+        assert!(view(&s.updates, true, true).message.unwrap().contains("metered connection"));
+        // Asked: it looks.
+        s.check_now();
+        assert_eq!(s.updates.offers.len(), 1);
+        // Off the metered connection: by itself again.
+        let mut s = setup("unmetered");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)])], true);
+        s.updates.metered = true;
+        s.tick_at(check::FIRST_DELAY.as_secs() + 10);
+        s.updates.metered = false;
+        assert_eq!(titles(&s.tick_at(check::FIRST_DELAY.as_secs() + 20)), ["Updates are ready"]);
     }
 
     #[test]

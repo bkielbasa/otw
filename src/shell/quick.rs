@@ -21,6 +21,7 @@ use crate::platform::prelude::*;
 
 use super::bt_panel;
 use super::clock::{self, Calendar};
+use super::net_panel::{self, NetSnap, NetUi};
 pub use super::clock::ClockText;
 use super::icons::{self, Builtin};
 use super::panel::{self, Focus, Item, KeyAct, Point, Role, Scale, TEXT};
@@ -49,7 +50,6 @@ const MORE_W: i32 = 28;
 const ROW_H: i32 = 32;
 const FOOTER_H: i32 = 48;
 const HEADER_H: i32 = 40;
-const DEVICE_H: i32 = 44;
 const LINE_H: i32 = 18;
 
 // ── What it shows ───────────────────────────────────────────────────────
@@ -81,8 +81,9 @@ impl View {
 /// A quick-settings tile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tile {
-    /// The cable's connection (until Wi-Fi, #497, gives a tile with a
-    /// switch): opens its list.
+    /// Wi-Fi's switch, and its arrow to the networks (with a Wi-Fi card).
+    Wifi,
+    /// The cable's connection (without Wi-Fi): opens the Network page.
     Network,
     Bluetooth,
     Airplane,
@@ -91,6 +92,7 @@ pub enum Tile {
 impl Tile {
     pub fn key(self) -> &'static str {
         match self {
+            Self::Wifi => "wifi",
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",
             Self::Airplane => "airplane",
@@ -99,6 +101,7 @@ impl Tile {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Wifi => "Wi-Fi",
             Self::Network => "Network",
             Self::Bluetooth => "Bluetooth",
             Self::Airplane => "Airplane mode",
@@ -108,7 +111,7 @@ impl Tile {
     /// The page its arrow opens, if it has one.
     fn page(self) -> Option<View> {
         match self {
-            Self::Network => Some(View::Network),
+            Self::Wifi | Self::Network => Some(View::Network),
             Self::Bluetooth => Some(View::Bluetooth),
             Self::Airplane => None,
         }
@@ -116,7 +119,7 @@ impl Tile {
 }
 
 /// The tiles, in the order shown when the user chose none.
-pub const DEFAULT_TILES: [Tile; 3] = [Tile::Network, Tile::Bluetooth, Tile::Airplane];
+pub const DEFAULT_TILES: [Tile; 4] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane];
 
 /// The tiles the user chose, in their order ("bluetooth,airplane"): names
 /// it does not know are left out; nothing chosen gives the defaults.
@@ -146,6 +149,8 @@ pub struct Snapshot {
     pub output: Option<String>,
     pub airplane: bool,
     pub clock: ClockText,
+    /// Wi-Fi, the internet, the remembered networks (`net_panel`).
+    pub net: NetSnap,
 }
 
 impl Snapshot {
@@ -155,21 +160,14 @@ impl Snapshot {
             .iter()
             .copied()
             .filter(|tile| match tile {
-                Tile::Network => !self.cards.is_empty(),
+                Tile::Wifi => self.net.wifi.present,
+                // Without Wi-Fi, its tile leads to the cable.
+                Tile::Network => !self.cards.is_empty() && !self.net.wifi.present,
                 Tile::Bluetooth => self.bluetooth.present,
                 // Airplane mode with a radio to turn off.
-                Tile::Airplane => self.bluetooth.present,
+                Tile::Airplane => self.bluetooth.present || self.net.wifi.present,
             })
             .collect()
-    }
-}
-
-/// A card's state in words.
-pub fn card_state(card: &CardStatus) -> String {
-    match card {
-        CardStatus { link: false, .. } => "No cable".into(),
-        CardStatus { address: Some((address, _)), .. } => format!("Connected, {address}"),
-        _ => "Waiting for an address".into(),
     }
 }
 
@@ -205,6 +203,8 @@ pub enum Outcome {
     Settings(Section),
     /// Open Settings at its start.
     AllSettings,
+    /// What the Network page asks (`net_panel`).
+    Net(net_panel::Ask),
 }
 
 /// The ids of the panel's items.
@@ -227,6 +227,8 @@ pub enum Id {
     Text(u8),
     /// A part of the clock's page.
     Clock(clock::Part),
+    /// A part of the Network page.
+    Net(net_panel::Part),
 }
 
 /// Which way the volume row is laid out.
@@ -265,6 +267,8 @@ pub struct Quick {
     pub calendar: Calendar,
     /// The Bluetooth page's own state (`bt_panel`).
     pub bt: bt_panel::State,
+    /// The Network page's own state.
+    pub net: NetUi,
 }
 
 impl Quick {
@@ -289,7 +293,9 @@ impl Quick {
             read_at: None,
             calendar: Calendar::new(snap_today),
             bt: bt_panel::State::default(),
+            net: NetUi::default(),
         };
+        quick.net_follow(std::time::Instant::now());
         quick.place();
         if keyboard && view == View::Clock {
             quick.focus_today();
@@ -336,6 +342,7 @@ impl Quick {
     fn back_target(&self) -> Option<Id> {
         match self.view {
             View::Bluetooth => Some(Id::More(Tile::Bluetooth)),
+            View::Network if self.snap.net.wifi.present => Some(Id::More(Tile::Wifi)),
             View::Network => Some(Id::Tile(Tile::Network)),
             View::Sound => Some(Id::SoundMore),
             _ => None,
@@ -357,6 +364,7 @@ impl Quick {
         if snap != self.snap {
             self.calendar.see_today(snap.clock.today);
             self.snap = snap;
+            self.net_follow(now);
             changed = true;
         }
         changed |= self.bt_seen(now);
@@ -371,12 +379,13 @@ impl Quick {
     /// Time passed: a radio that has not followed its switch by now has
     /// failed. Returns whether the panel changed.
     pub fn tick(&mut self, now: std::time::Instant) -> bool {
-        let pairing = self.bt_tick(now);
+        // Both pages' timers run (no short circuit).
+        let pages = self.bt_tick(now) | self.net_tick(now);
         let Some(change) = self.bluetooth_change else {
-            return pairing;
+            return pages;
         };
         if now.duration_since(change.since) < CHANGE_TIMEOUT {
-            return pairing;
+            return pages;
         }
         self.bluetooth_change = None;
         self.bluetooth_failed = Some(if change.want {
@@ -451,18 +460,7 @@ impl Quick {
                 y += s.px(HEADER_H) + s.px(4);
                 match view {
                     View::Bluetooth => y = self.bluetooth_page(&mut items, &mut text, left, right, y),
-                    View::Network => {
-                        if self.snap.cards.is_empty() {
-                            text(&mut items, Rect::sized(left, y, right - left, line), "No network adapter was found.".into(), String::new());
-                            y += line + s.px(8);
-                        }
-                        for card in &self.snap.cards {
-                            let r = Rect::sized(left, y, right - left, s.px(DEVICE_H));
-                            text(&mut items, r, format!("Ethernet ({})", card.driver), card_state(card));
-                            y += s.px(DEVICE_H) + s.px(4);
-                        }
-                        y = self.link(&mut items, left, y + s.px(8), Section::Network, "Network settings");
-                    }
+                    View::Network => y = self.network_page(&mut items, left, right, y),
                     View::Sound => {
                         let output = match &self.snap.output {
                             Some(card) => format!("Speakers on the {card} sound card"),
@@ -486,6 +484,15 @@ impl Quick {
         let s = self.scale;
         match tile {
             Tile::Network => vec![Item::new(Id::Tile(tile), r, Role::Button, "Network", network_state(&self.snap.cards))],
+            Tile::Wifi => {
+                let more = s.px(MORE_W);
+                let main = Rect::new(r.left, r.top, r.right - more, r.bottom);
+                let arrow = Rect::new(r.right - more, r.top, r.right, r.bottom);
+                vec![
+                    Item::new(Id::Tile(tile), main, Role::Toggle, tile.name(), self.wifi_state()).disabled(self.net.switch.is_some() || self.snap.airplane),
+                    Item::new(Id::More(tile), arrow, Role::Button, "Wi-Fi networks", ""),
+                ]
+            }
             Tile::Airplane => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.airplane { "On" } else { "Off" })],
             Tile::Bluetooth => {
                 let more = s.px(MORE_W);
@@ -539,6 +546,8 @@ impl Quick {
                 Outcome::Bluetooth(Request::Power(want))
             }
             Id::Tile(Tile::Airplane) => Outcome::Airplane(!self.snap.airplane),
+            Id::Tile(Tile::Wifi) => self.wifi_switch(now),
+            Id::Net(part) => self.net_activate(part, now),
             Id::Tile(tile) | Id::More(tile) => match tile.page() {
                 Some(view) => {
                     self.go(view);
@@ -622,6 +631,11 @@ impl Quick {
                 return outcome;
             }
         }
+        if self.view == View::Network {
+            if let Some(outcome) = self.net_key(key, mods, now) {
+                return outcome;
+            }
+        }
         let items = self.items();
         let outcome = self.panel_key(&items, key, mods, now);
         if self.view == View::Clock {
@@ -695,26 +709,28 @@ impl Quick {
             Id::Tile(tile) => {
                 let on = match tile {
                     Tile::Bluetooth => self.snap.bluetooth.powered && self.bluetooth_change.is_none(),
+                    Tile::Wifi => self.wifi_on(),
                     Tile::Airplane => self.snap.airplane,
                     Tile::Network => false,
                 };
                 // A tile with an arrow is drawn whole, the arrow a part of it.
                 let whole_rect = match tile {
-                    Tile::Bluetooth => Rect::new(r.left, r.top, r.right + s.px(MORE_W), r.bottom),
+                    Tile::Bluetooth | Tile::Wifi => Rect::new(r.left, r.top, r.right + s.px(MORE_W), r.bottom),
                     _ => r,
                 };
                 panel::face(p, whole_rect, on, hot, s);
-                if self.bluetooth_change.is_some() && tile == Tile::Bluetooth {
+                if (self.bluetooth_change.is_some() && tile == Tile::Bluetooth) || (self.net.switch.is_some() && tile == Tile::Wifi) {
                     // Changing: outlined in the accent, not filled.
                     p.outline(whole_rect, theme::ACCENT);
                 }
-                let icon = match tile {
-                    Tile::Network => Builtin::Network,
-                    Tile::Bluetooth => Builtin::Bluetooth,
-                    Tile::Airplane => Builtin::Airplane,
-                };
                 let size = s.px(16);
-                icons::draw(p, &icons::builtin(icon), r.left + s.px(10), r.top + s.px(9), size, false);
+                let bitmap = match tile {
+                    Tile::Network => icons::builtin(Builtin::Network),
+                    Tile::Wifi => icons::network(net_panel_icon(&self.snap), true),
+                    Tile::Bluetooth => icons::builtin(Builtin::Bluetooth),
+                    Tile::Airplane => icons::builtin(Builtin::Airplane),
+                };
+                icons::draw(p, &bitmap, r.left + s.px(10), r.top + s.px(9), size, false);
                 let (fg, dim) = if on { (panel::ON_TEXT, panel::ON_TEXT) } else { (theme::TEXT, panel::DIM) };
                 let max = r.width() - s.px(16);
                 panel::text(p, r.left + s.px(10), r.top + s.px(30), &panel::fit(&item.name, max, true, TEXT, s), fg, true, TEXT, s);
@@ -724,7 +740,11 @@ impl Quick {
                 }
             }
             Id::More(tile) => {
-                let on = tile == Tile::Bluetooth && self.snap.bluetooth.powered && self.bluetooth_change.is_none();
+                let on = match tile {
+                    Tile::Bluetooth => self.snap.bluetooth.powered && self.bluetooth_change.is_none(),
+                    Tile::Wifi => self.wifi_on(),
+                    _ => false,
+                };
                 if hot {
                     theme::rounded(p, Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), s.px(6), if on { theme::SELECTION } else { panel::HOT });
                 }
@@ -768,6 +788,7 @@ impl Quick {
             Id::Link(_) => panel::link(p, r, &item.name, hot, s),
             Id::Text(_) => self.paint_text(p, item),
             Id::Clock(part) => self.paint_clock_part(p, item, part),
+            Id::Net(part) => self.paint_net(p, item, part),
         }
     }
 
@@ -798,6 +819,14 @@ impl Quick {
                 }
             }
         }
+    }
+}
+
+/// What the Wi-Fi tile's icon shows: the network icon's state.
+fn net_panel_icon(snap: &Snapshot) -> super::wlan::Shown {
+    match super::wlan::shown(&[], &snap.net.wifi, &snap.net.connectivity, snap.airplane) {
+        Some(shown) => shown,
+        None => super::wlan::Shown::Disconnected,
     }
 }
 
@@ -859,7 +888,7 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text() }
+        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default() }
     }
 
     fn open(view: View, snap: Snapshot, keyboard: bool) -> Quick {
@@ -990,8 +1019,8 @@ mod tests {
     #[test]
     fn the_network_and_sound_pages_say_what_there_is() {
         let quick = open(View::Network, Snapshot { cards: vec![card(true, true), card(false, false), card(true, false)], ..snap() }, false);
-        let states: Vec<String> = quick.items().iter().filter(|i| i.role == Role::Text).map(|i| i.state.clone()).collect();
-        assert_eq!(states, ["Connected, 10.0.2.15", "No cable", "Waiting for an address"]);
+        let states: Vec<String> = quick.items().iter().filter(|i| i.role == Role::Text).map(panel::describe).collect();
+        assert_eq!(states, ["Ethernet 1, text, Connected", "Ethernet 2, text, No cable", "Ethernet 3, text, Getting an address…"]);
         let quick = open(View::Network, Snapshot { cards: Vec::new(), ..snap() }, false);
         assert!(quick.items().iter().any(|i| i.name == "No network adapter was found."));
         let quick = open(View::Sound, snap(), false);

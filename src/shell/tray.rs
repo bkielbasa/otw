@@ -102,7 +102,7 @@ impl Shell {
     pub(super) fn tray_tip(&self, icon: TrayIcon) -> String {
         match icon {
             TrayIcon::Update => self.updates.attention().unwrap_or_default(),
-            TrayIcon::Network => network::tray_tip(),
+            TrayIcon::Network => self.network_tip(),
             TrayIcon::Bluetooth => bluetooth::tray_tip(),
             TrayIcon::Speaker => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
             TrayIcon::Program(index) => self.tray.get(index).map(|item| item.tip.clone()).unwrap_or_default(),
@@ -194,6 +194,7 @@ impl Shell {
             output,
             airplane: self.airplane_saved().0,
             clock,
+            net: self.net_snapshot(),
         }
     }
 
@@ -259,6 +260,9 @@ impl Shell {
         let Some(quick) = &mut self.quick else {
             return false;
         };
+        if quick.net_scan_due(now) {
+            crate::platform::wifi::request(crate::platform::wifi::Request::Scan);
+        }
         if quick.read_at.is_some_and(|at| now.duration_since(at) < quick::REFRESH) {
             return quick.tick(now);
         }
@@ -267,7 +271,7 @@ impl Shell {
     }
 
     /// Do what the panel asked.
-    fn panel_outcome(&mut self, outcome: Outcome) {
+    pub(super) fn panel_outcome(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Close => self.close_panel(true),
@@ -291,6 +295,20 @@ impl Shell {
                 }
                 bluetooth::forget_tray();
                 self.save_airplane(on, remember);
+                // Wi-Fi too, and back as it was.
+                let key = self.quick_key();
+                let remembered = Self::dword(&key, "AirplaneWifi").unwrap_or(0) != 0;
+                let (requests, remember) = super::wlan::airplane(on, &crate::platform::wifi::status(), remembered);
+                for request in requests {
+                    crate::platform::wifi::request(request);
+                }
+                registry::set(&key, "AirplaneWifi", REG_DWORD, &u32::from(remember).to_le_bytes());
+                registry::flush();
+                self.refresh_panel();
+            }
+            Outcome::Net(ask) => {
+                self.net_ask(ask);
+                network::forget_tray();
                 self.refresh_panel();
             }
             Outcome::Settings(section) => {
