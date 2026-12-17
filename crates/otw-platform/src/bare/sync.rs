@@ -258,8 +258,13 @@ impl<T> OnceLock<T> {
             return value;
         }
         if self.state.compare_exchange(0, 1, Ordering::Acquire, Ordering::Acquire).is_ok() {
+            // Others wait for it meanwhile, as for a lock: counted as one,
+            // so a thread filling it in is never given up there (#349,
+            // #572: they would wait for good).
+            super::system().note_lock(true);
             unsafe { *self.value.get() = Some(init()) };
             self.state.store(2, Ordering::Release);
+            super::system().note_lock(false);
         } else {
             while self.state.load(Ordering::Acquire) != 2 {
                 core::hint::spin_loop();

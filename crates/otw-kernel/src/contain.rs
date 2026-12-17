@@ -188,12 +188,36 @@ pub fn names(list: &str, name: &str) -> bool {
     list.split(';').any(|n| !n.is_empty() && n == name)
 }
 
+/// As [`names`], for the calls of program `program` (its file name): an
+/// entry `PROGRAM:import` names the import in that program alone (#572:
+/// `SPAWN.EXE:GetTickCount`, not every program's GetTickCount).
+pub fn names_in(list: &str, program: &str, name: &str) -> bool {
+    list.split(';').any(|n| match n.split_once(':') {
+        Some((only, n)) => only.eq_ignore_ascii_case(program) && !n.is_empty() && n == name,
+        None => !n.is_empty() && n == name,
+    })
+}
+
 /// OTW_TEST_PANIC: panic as a bug in a call's code would, by indexing
 /// past the end of a list (#365), to try ending only the program.
 pub fn panic_on_purpose() {
     let list: Vec<u8> = Vec::new();
     let index = core::hint::black_box(8usize);
     core::hint::black_box(list[index]);
+}
+
+/// OTW_TEST_SPIN: loop for good as a call's code that never waits nor
+/// looks whether its process ends would (#572), making and freeing a
+/// block each time round (the heap's lock taken again and again), to try
+/// stopping a thread where it stands.
+pub fn spin_on_purpose() -> ! {
+    let mut rounds = 0u64;
+    loop {
+        let block: Vec<u64> = Vec::with_capacity(16);
+        core::hint::black_box(&block);
+        drop(block);
+        rounds = core::hint::black_box(rounds.wrapping_add(1));
+    }
 }
 
 /// A byte count as people read it (MiB, GiB above a few of them).
@@ -307,6 +331,173 @@ pub fn stacks_to_free(stacks: &[(u64, core::ops::Range<usize>)], waits: &[(usize
         }
     }
     (freed, kept)
+}
+
+/// How long a process that ends (another process ended it, End task, its
+/// user logged off, or it exits) may keep its lock busy before it is given
+/// up where its threads stand (#572). A thread looping inside one of
+/// OTW's calls without ever waiting or looking whether its process ends
+/// (`sync::ending`) never comes for the lock again: on Windows
+/// TerminateProcess ends a thread wherever it is in user mode, and OTW's
+/// calls are the program's user mode here. The time lets every call that
+/// does look (waits, console reads, CMD's loops) end the clean way first.
+pub const ENDING_GRACE_US: u64 = 300_000;
+
+/// As [`ENDING_GRACE_US`], for a process that exits of itself (ExitProcess,
+/// its first thread's end) rather than being ended: what OTW does for it
+/// as it goes (closing its files, writing what they kept) must not be cut
+/// short, so only a lock kept far longer than that takes counts.
+pub const EXITING_GRACE_US: u64 = 5_000_000;
+
+/// The processes seen ending, and since when (#572): the kernel's watch
+/// over ending processes asks which have been ending for the grace time
+/// ([`ENDING_GRACE_US`], [`EXITING_GRACE_US`]), then looks whether their
+/// lock is still busy.
+#[derive(Debug)]
+pub struct Ending {
+    since: std::collections::BTreeMap<u32, u64>,
+    grace_us: u64,
+}
+
+impl Ending {
+    /// Processes overdue once seen ending for `grace_us`.
+    pub fn new(grace_us: u64) -> Self {
+        Self { since: std::collections::BTreeMap::new(), grace_us }
+    }
+
+    /// `ending`: the processes seen ending at `now_us`. Returns those seen
+    /// ending for the grace time at least, in order; a process no longer
+    /// listed (it went) is forgotten.
+    pub fn overdue(&mut self, now_us: u64, ending: &[u32]) -> Vec<u32> {
+        self.since.retain(|pid, _| ending.contains(pid));
+        for &pid in ending {
+            self.since.entry(pid).or_insert(now_us);
+        }
+        self.since.iter().filter(|(_, &since)| now_us.saturating_sub(since) >= self.grace_us).map(|(&pid, _)| pid).collect()
+    }
+
+    /// Since when process `pid` has been seen ending (None: not seen).
+    pub fn since(&self, pid: u32) -> Option<u64> {
+        self.since.get(&pid).copied()
+    }
+
+    /// The process was given up (or found answering): looked at again
+    /// only if it is still seen ending later, from then.
+    pub fn forget(&mut self, pid: u32) {
+        self.since.remove(&pid);
+    }
+}
+
+/// The processes given up whose threads stop wherever the timer finds
+/// them in OTW's code (#572), with their runners (an address the kernel
+/// knows them by: it lives until every thread of the process has
+/// stopped). Looked at from interrupt handlers, so it takes no lock: a
+/// fixed number of slots, each a process id (0: free) and its runner.
+pub struct Stopping {
+    slots: [(std::sync::atomic::AtomicU32, std::sync::atomic::AtomicUsize); STOPPING_SLOTS],
+    count: std::sync::atomic::AtomicUsize,
+}
+
+/// How many processes may be stopping at once (more wait for their
+/// threads to come for their lock, as before).
+pub const STOPPING_SLOTS: usize = 16;
+
+impl Default for Stopping {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Stopping {
+    pub const fn new() -> Self {
+        Self {
+            slots: [const { (std::sync::atomic::AtomicU32::new(0), std::sync::atomic::AtomicUsize::new(0)) }; STOPPING_SLOTS],
+            count: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    /// Process `pid` (never 0), whose runner is `runner`, stops; false if
+    /// every slot is taken.
+    pub fn add(&self, pid: u32, runner: usize) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        if pid == 0 || self.runner_of(pid).is_some() {
+            return pid != 0;
+        }
+        for (slot, at) in &self.slots {
+            if slot.compare_exchange(0, pid, SeqCst, SeqCst).is_ok() {
+                at.store(runner, SeqCst);
+                self.count.fetch_add(1, SeqCst);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Process `pid` is gone (every thread of it stopped).
+    pub fn remove(&self, pid: u32) {
+        use std::sync::atomic::Ordering::SeqCst;
+        for (slot, at) in &self.slots {
+            if pid != 0 && slot.load(SeqCst) == pid {
+                at.store(0, SeqCst);
+                slot.store(0, SeqCst);
+                self.count.fetch_sub(1, SeqCst);
+            }
+        }
+    }
+
+    /// Whether any process stops (what an interrupt looks at first).
+    pub fn any(&self) -> bool {
+        self.count.load(std::sync::atomic::Ordering::Relaxed) != 0
+    }
+
+    /// The runner of process `pid` if it stops.
+    pub fn runner_of(&self, pid: u32) -> Option<usize> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if pid == 0 {
+            return None;
+        }
+        self.slots.iter().find(|(slot, _)| slot.load(SeqCst) == pid).map(|(_, at)| at.load(SeqCst)).filter(|&at| at != 0)
+    }
+}
+
+/// What the kernel knows of the task a timer interrupt found running
+/// OTW's own code (not a program's), for whether it stops there (#572).
+#[derive(Clone, Copy, Debug)]
+pub struct Interrupted {
+    /// The process the task runs a thread of (0: the kernel's own work,
+    /// the desktop).
+    pub pid: u32,
+    /// Whether that process was given up and its threads stop where they
+    /// stand ([`Stopping`]).
+    pub stopping: bool,
+    /// Whether the code interrupted ran on the task's own stack (a CPU
+    /// in the middle of switching tasks runs one task's code on the
+    /// other's stack).
+    pub on_own_stack: bool,
+    /// Kernel-wide locks the task holds (the library's, the kernel's own
+    /// spin locks, a `OnceLock` it is filling in).
+    pub locks_held: u32,
+    /// Whether the kernel heap's lock is held (by anyone: its holds are
+    /// not counted per task).
+    pub heap_busy: bool,
+    /// Whether interrupts were on in the code interrupted (off: an
+    /// interrupt handler, or a spell that must not be cut short).
+    pub interrupts_on: bool,
+    /// Whether the task is giving a program up itself.
+    pub containing: bool,
+}
+
+/// Whether a task the timer interrupted in OTW's code stops there for
+/// good (#572): the interrupt returns into the kernel's stop, not into
+/// the code it interrupted, which never runs on. Its process was given
+/// up, so what that code was doing was for the process alone (its state,
+/// its lock: abandoned, never looked at again), but only while the task
+/// holds nothing others need: no kernel-wide lock, not the heap's, not in
+/// an interrupt handler or a switch, not while giving a program up (the
+/// rules of [`verdict`]). Otherwise the next interrupt looks again: a
+/// loop that holds a lock for good would hang others anyway.
+pub fn stops_where_interrupted(i: &Interrupted) -> bool {
+    i.pid != 0 && i.stopping && i.on_own_stack && i.locks_held == 0 && !i.heap_busy && i.interrupts_on && !i.containing
 }
 
 #[cfg(test)]
@@ -541,5 +732,102 @@ mod tests {
         assert_eq!(stacks_to_free(&stacks, &waits), (vec![13], vec![15, 16]));
         // The end of a stack is not in it.
         assert_eq!(stacks_to_free(&stacks[..1], &[(0x2000, 2)]), (vec![13], vec![]));
+    }
+
+    #[test]
+    fn a_test_setting_may_name_an_import_of_one_program() {
+        assert!(names_in("WriteFile", "SPAWN.EXE", "WriteFile"));
+        assert!(names_in("MessageBoxW;GetTickCount", "x.exe", "GetTickCount"));
+        assert!(names_in("SPAWN.EXE:GetTickCount", "SPAWN.EXE", "GetTickCount"));
+        assert!(names_in("spawn.exe:GetTickCount", "SPAWN.EXE", "GetTickCount"));
+        assert!(!names_in("SPAWN.EXE:GetTickCount", "TASKMGR.EXE", "GetTickCount"));
+        assert!(!names_in("SPAWN.EXE:GetTickCount", "SPAWN.EXE", "Sleep"));
+        assert!(!names_in("SPAWN.EXE:;;", "SPAWN.EXE", ""));
+    }
+
+    #[test]
+    fn a_process_ending_is_overdue_after_the_grace_time() {
+        let mut ending = Ending::new(ENDING_GRACE_US);
+        assert!(ending.overdue(1_000, &[0x1014]).is_empty(), "just seen ending");
+        assert!(ending.overdue(1_000 + ENDING_GRACE_US - 1, &[0x1014, 0x1020]).is_empty());
+        assert_eq!(ending.overdue(1_000 + ENDING_GRACE_US, &[0x1014, 0x1020]), vec![0x1014]);
+        assert_eq!(ending.since(0x1014), Some(1_000));
+        assert_eq!(ending.since(0x1020), Some(1_000 + ENDING_GRACE_US - 1));
+        assert_eq!(ending.since(0x9999), None);
+        // One that went is forgotten; seen ending again, it counts from then.
+        assert!(ending.overdue(1_000 + 2 * ENDING_GRACE_US, &[0x1020]).contains(&0x1020));
+        assert!(ending.overdue(1_000 + 2 * ENDING_GRACE_US, &[0x1014, 0x1020]) == vec![0x1020]);
+        // Given up (or found answering): from the next time it is seen.
+        ending.forget(0x1020);
+        assert!(ending.overdue(10 * ENDING_GRACE_US, &[0x1020]).is_empty());
+        assert_eq!(ending.overdue(11 * ENDING_GRACE_US, &[0x1020]), vec![0x1020]);
+    }
+
+    #[test]
+    fn a_process_exiting_of_itself_has_far_longer() {
+        assert!(EXITING_GRACE_US >= 10 * ENDING_GRACE_US);
+        let mut exiting = Ending::new(EXITING_GRACE_US);
+        assert!(exiting.overdue(0, &[0x1014]).is_empty());
+        assert!(exiting.overdue(ENDING_GRACE_US, &[0x1014]).is_empty(), "its files are being closed");
+        assert_eq!(exiting.overdue(EXITING_GRACE_US, &[0x1014]), vec![0x1014]);
+    }
+
+    #[test]
+    fn processes_stopping_are_listed_without_a_lock() {
+        let stopping = Stopping::new();
+        assert!(!stopping.any());
+        assert_eq!(stopping.runner_of(0x1014), None);
+        assert!(stopping.add(0x1014, 0xA000));
+        assert!(stopping.add(0x1014, 0xA000), "listed once");
+        assert!(stopping.add(0x1020, 0xB000));
+        assert!(stopping.any());
+        assert_eq!(stopping.runner_of(0x1014), Some(0xA000));
+        assert_eq!(stopping.runner_of(0x1020), Some(0xB000));
+        assert_eq!(stopping.runner_of(0), None, "the kernel's own work never stops");
+        assert!(!stopping.add(0, 0xC000));
+        stopping.remove(0x1014);
+        assert_eq!(stopping.runner_of(0x1014), None);
+        assert!(stopping.any());
+        stopping.remove(0x1020);
+        assert!(!stopping.any());
+        // Full: the rest wait for their threads to come for their lock.
+        for pid in 1..=STOPPING_SLOTS as u32 {
+            assert!(stopping.add(pid, pid as usize));
+        }
+        assert!(!stopping.add(0x9999, 1));
+        stopping.remove(3);
+        assert!(stopping.add(0x9999, 1));
+        assert_eq!(stopping.runner_of(0x9999), Some(1));
+    }
+
+    fn spinning() -> Interrupted {
+        // #572: a thread of a process ended by End task, looping inside a
+        // call that never waits, found by the timer between two of its
+        // steps.
+        Interrupted { pid: 0x1014, stopping: true, on_own_stack: true, locks_held: 0, heap_busy: false, interrupts_on: true, containing: false }
+    }
+
+    #[test]
+    fn a_thread_of_a_process_given_up_stops_where_the_timer_finds_it() {
+        assert!(stops_where_interrupted(&spinning()));
+    }
+
+    #[test]
+    fn a_thread_the_timer_finds_holding_what_others_need_runs_on_until_the_next_tick() {
+        // The process table, the file system: other programs need them.
+        assert!(!stops_where_interrupted(&Interrupted { locks_held: 1, ..spinning() }));
+        // In the middle of an allocation: the heap's lock.
+        assert!(!stops_where_interrupted(&Interrupted { heap_busy: true, ..spinning() }));
+        // A CPU switching tasks runs one task's code on the other's stack.
+        assert!(!stops_where_interrupted(&Interrupted { on_own_stack: false, ..spinning() }));
+        assert!(!stops_where_interrupted(&Interrupted { interrupts_on: false, ..spinning() }));
+        assert!(!stops_where_interrupted(&Interrupted { containing: true, ..spinning() }));
+    }
+
+    #[test]
+    fn only_threads_of_a_process_given_up_stop_at_a_tick() {
+        // A process not ended, or the kernel's own work (the desktop).
+        assert!(!stops_where_interrupted(&Interrupted { stopping: false, ..spinning() }));
+        assert!(!stops_where_interrupted(&Interrupted { pid: 0, ..spinning() }));
     }
 }
