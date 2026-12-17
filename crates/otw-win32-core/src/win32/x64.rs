@@ -223,7 +223,10 @@ pub const OPENFILENAME: Layout = Layout::sized(&[
 pub const SHFILEOPSTRUCT: Layout = Layout::new(&[P, D, P, P, W, D, P, P]);
 pub const LVITEM: Layout = Layout::new(&[D, D, D, D, D, P, D, D, P, D, D, D, P, D, D]);
 pub const LVCOLUMN: Layout = Layout::new(&[D, D, D, P, D, D, D, D, D, D, D]);
-pub const NMLISTVIEW: Layout = Layout::new(&[P, P, D, D, D, D, D, D, D, D, P]);
+/// NMLISTVIEW: its NMHDR a structure of its own (iItem after its 24
+/// bytes on 64-bit, #532), iItem, iSubItem, uNewState, uOldState,
+/// uChanged, ptAction, lParam.
+pub const NMLISTVIEW: Layout = Layout::new(&[P, P, D, AlignP, D, D, D, D, D, D, D, P]);
 pub const NMTOOLBAR: Layout = Layout::new(&[P, P, D, D, AlignP, D, D, B, B, P, P, D, P, A(4)]);
 pub const TVITEM: Layout = Layout::new(&[D, P, D, D, P, D, D, D, D, P]);
 pub const PSHNOTIFY: Layout = Layout::new(&[P, P, D, P]);
