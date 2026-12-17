@@ -27,6 +27,12 @@ pub struct Context {
     pub bluetooth: Option<bool>,
     /// Airplane mode, when there is a radio to turn off.
     pub airplane: Option<bool>,
+    /// The Wi-Fi radio (#497): None without a Wi-Fi card, else whether
+    /// it is on.
+    pub wifi: Option<bool>,
+    /// Do not disturb (#499): None with nobody logged on, else whether it
+    /// is on now.
+    pub dnd: Option<bool>,
     /// The programs running, for Shut down's question.
     pub running: Vec<String>,
     pub hotkey: Hotkey,
@@ -121,6 +127,34 @@ pub static COMMANDS: &[Command] = &[
         },
     },
     Command {
+        id: "wifi",
+        title: "Wi-Fi",
+        subtitle: "Turn the radio on or off",
+        keywords: &["wifi", "wlan", "wireless", "toggle wi-fi", "radio"],
+        icon: Builtin::Network,
+        make: |c| {
+            let on = c.wifi?;
+            Some(vec![
+                Action::new(if on { "Turn Wi-Fi off" } else { "Turn Wi-Fi on" }, Do::Wifi(!on)).keys("Enter"),
+                Action::new("Network settings", Do::Settings(Section::Network)).keys("Ctrl+Enter"),
+            ])
+        },
+    },
+    Command {
+        id: "dnd",
+        title: "Do not disturb",
+        subtitle: "Hold notices in the notification centre, or let them show",
+        keywords: &["dnd", "focus", "quiet", "notifications", "silence", "toggle do not disturb"],
+        icon: Builtin::BellOff,
+        make: |c| {
+            let on = c.dnd?;
+            Some(vec![
+                Action::new(if on { "Turn do not disturb off" } else { "Turn do not disturb on" }, Do::DoNotDisturb(!on)).keys("Enter"),
+                Action::new("Notification settings", Do::Settings(Section::Notifications)).keys("Ctrl+Enter"),
+            ])
+        },
+    },
+    Command {
         id: "launcher-shortcut",
         title: "Launcher shortcut",
         subtitle: "The keys that open this launcher",
@@ -166,6 +200,8 @@ pub fn commands(ctx: &Context) -> Vec<Entry> {
             match c.id {
                 "bluetooth" => entry.accessory = if ctx.bluetooth == Some(true) { "On".into() } else { "Off".into() },
                 "airplane" => entry.accessory = if ctx.airplane == Some(true) { "On".into() } else { "Off".into() },
+                "wifi" => entry.accessory = if ctx.wifi == Some(true) { "On".into() } else { "Off".into() },
+                "dnd" => entry.accessory = if ctx.dnd == Some(true) { "On".into() } else { "Off".into() },
                 "launcher-shortcut" => entry.accessory = ctx.hotkey.label().into(),
                 "launcher-engine" => entry.accessory = ctx.engine.clone(),
                 _ => {}
@@ -380,6 +416,8 @@ mod tests {
         assert!(!found.contains(&"command:lock"), "nobody to lock");
         assert!(!found.contains(&"command:sleep"));
         assert!(!found.contains(&"command:bluetooth"), "no adapter");
+        assert!(!found.contains(&"command:wifi"), "no Wi-Fi card");
+        assert!(!found.contains(&"command:dnd"), "nobody logged on");
         let full = commands(&Context { user: true, can_sleep: true, bluetooth: Some(true), airplane: Some(false), ..Context::default() });
         let found = ids(&full);
         for id in ["command:lock", "command:logoff", "command:sleep", "command:bluetooth", "command:airplane"] {
@@ -389,6 +427,14 @@ mod tests {
         assert_eq!(bt.accessory, "On");
         assert_eq!(bt.actions[0].act, Do::Bluetooth(false));
         assert_eq!(bt.actions[0].label, "Turn Bluetooth off");
+        // Wi-Fi (#497) and do not disturb (#499), #587.
+        let more = commands(&Context { user: true, wifi: Some(false), dnd: Some(true), ..Context::default() });
+        let wifi = more.iter().find(|e| e.id == "command:wifi").expect("a Wi-Fi card");
+        assert_eq!((wifi.accessory.as_str(), wifi.actions[0].act.clone(), wifi.actions[0].label.as_str()), ("Off", Do::Wifi(true), "Turn Wi-Fi on"));
+        assert_eq!(wifi.actions[1].act, Do::Settings(Section::Network));
+        let dnd = more.iter().find(|e| e.id == "command:dnd").expect("someone logged on");
+        assert_eq!((dnd.accessory.as_str(), dnd.actions[0].act.clone(), dnd.actions[0].label.as_str()), ("On", Do::DoNotDisturb(false), "Turn do not disturb off"));
+        assert_eq!(dnd.actions[1].act, Do::Settings(Section::Notifications));
     }
 
     #[test]

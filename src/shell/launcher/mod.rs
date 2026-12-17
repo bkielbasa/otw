@@ -295,6 +295,8 @@ impl Shell {
             accounts: self.accounts.is_some(),
             bluetooth: present.then_some(bluetooth.powered),
             airplane: present.then(|| self.airplane_saved().0),
+            wifi: crate::platform::wifi::status().present.then(|| crate::platform::wifi::status().powered),
+            dnd: (self.user.is_some() && self.login.is_none()).then(|| self.quiet_now().is_some()),
             running: self.running.clone(),
             hotkey: self.launcher_hotkey(),
             staged: self.updates.staged.clone(),
@@ -499,6 +501,8 @@ impl Shell {
             Do::System(what) => self.launcher_system(what),
             Do::Bluetooth(on) => self.panel_outcome(super::quick::Outcome::Bluetooth(crate::platform::bluetooth::Request::Power(on))),
             Do::Airplane(on) => self.panel_outcome(super::quick::Outcome::Airplane(on)),
+            Do::Wifi(on) => self.panel_outcome(super::quick::Outcome::Net(super::net_panel::Ask::Radio(crate::platform::wifi::Request::Power(on)))),
+            Do::DoNotDisturb(on) => self.set_dnd(on),
             Do::SwitchTo { pid, hwnd } => {
                 self.launcher.switch = Some((pid, hwnd));
                 self.focus_program();

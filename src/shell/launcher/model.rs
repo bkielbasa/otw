@@ -106,6 +106,10 @@ pub enum Do {
     /// Bluetooth's radio on or off.
     Bluetooth(bool),
     Airplane(bool),
+    /// The Wi-Fi radio on or off (#497).
+    Wifi(bool),
+    /// Do not disturb on or off (#499).
+    DoNotDisturb(bool),
     /// Bring a window forward (its process, its window).
     SwitchTo { pid: u32, hwnd: u32 },
     /// Ask a window to close (WM_CLOSE).

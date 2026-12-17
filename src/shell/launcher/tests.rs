@@ -314,3 +314,15 @@ fn the_keys_a_program_gets_when_the_shortcut_takes_the_keyboard() {
     assert_eq!(super::keys_for_program(alt()), vec![(0xE8, true), (0xE8, false), (0x12, false)]);
     assert_eq!(super::keys_for_program(Mods { ctrl: true, alt: true, ..Mods::default() }), vec![(0xE8, true), (0xE8, false), (0x12, false), (0x11, false)]);
 }
+
+#[test]
+fn do_not_disturb_from_the_launcher_is_the_notification_centres_switch() {
+    // #587: the command's action turns #499's do not disturb on and off.
+    let mut f = fixture("dnd");
+    assert!(f.shell.quiet_now().is_none());
+    f.shell.launcher_do(Do::DoNotDisturb(true));
+    assert_eq!(f.shell.quiet_now(), Some(super::super::notice::Quiet::Manual));
+    assert!(f.shell.notice_prefs().dnd, "kept where the Notifications page keeps it");
+    f.shell.launcher_do(Do::DoNotDisturb(false));
+    assert!(f.shell.quiet_now().is_none());
+}
