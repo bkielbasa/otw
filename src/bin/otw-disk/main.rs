@@ -27,8 +27,8 @@
 //! `check` checks the volume as `fsck.fat -n` would.
 //!
 //! `link` writes a Windows shell link (.lnk) to TARGET (a path on the
-//! guest, `C:\...`) into the host file FILE: a desktop or Start menu
-//! shortcut to put on drive C:.
+//! guest, `C:\...`), with its ARGUMENTS if given, into the host file FILE:
+//! a desktop, Start menu or Startup folder shortcut to put on drive C:.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -145,11 +145,11 @@ fn sync(fs: &Fat32FileSystem, host: &Path, guest: &str, replace: bool, counts: &
 }
 
 /// The shell link to `target` (its folder is where it starts).
-fn shortcut(target: &str, description: &str) -> Vec<u8> {
+fn shortcut(target: &str, description: &str, arguments: &str) -> Vec<u8> {
     let working_dir = target.rfind('\\').map(|i| target[..i].to_string()).unwrap_or_default();
     otw_vm::win32::lnk::write(&otw_vm::win32::lnk::ShellLink {
         target: target.to_string(),
-        arguments: String::new(),
+        arguments: arguments.to_string(),
         working_dir,
         description: description.to_string(),
         ..Default::default()
@@ -160,7 +160,7 @@ const USAGE: &str = "usage: otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIR
        otw-disk space IMAGE LABEL [--grow MIB] [--replace] DIRECTORY[+DIRECTORY...]...
        otw-disk grow IMAGE LABEL MIB
        otw-disk check IMAGE LABEL
-       otw-disk link FILE TARGET [DESCRIPTION]
+       otw-disk link FILE TARGET [DESCRIPTION [ARGUMENTS]]
        otw-disk symbols MAP OUT
        otw-disk cat IMAGE LABEL PATH";
 
@@ -251,7 +251,8 @@ fn run(args: &[String]) -> Result<String, String> {
     match args {
         [command, file, target, rest @ ..] if command == "link" => {
             let description = rest.first().map(String::as_str).unwrap_or("");
-            std::fs::write(file, shortcut(target, description)).map_err(|e| format!("{file}: {e}"))?;
+            let arguments = rest.get(1).map(String::as_str).unwrap_or("");
+            std::fs::write(file, shortcut(target, description, arguments)).map_err(|e| format!("{file}: {e}"))?;
             Ok(format!("{file}: a shortcut to {target}"))
         }
         [command, image, label, path] if command == "cat" => {
@@ -345,11 +346,15 @@ mod tests {
 
     #[test]
     fn shortcuts_start_in_their_target_folder() {
-        let bytes = shortcut("C:\\Program Files\\App Center\\app-center-gui.exe", "App Center");
+        let bytes = shortcut("C:\\Program Files\\App Center\\app-center-gui.exe", "App Center", "");
         let link = otw_vm::win32::lnk::read(&bytes).unwrap();
         assert_eq!(link.target, "C:\\Program Files\\App Center\\app-center-gui.exe");
         assert_eq!(link.working_dir, "C:\\Program Files\\App Center");
         assert_eq!(link.description, "App Center");
+        assert_eq!(link.arguments, "");
+        // A Startup folder's shortcut with the program's arguments.
+        let link = otw_vm::win32::lnk::read(&shortcut("C:\\OTW\\NETSTAT.EXE", "", "260 flip")).unwrap();
+        assert_eq!((link.target.as_str(), link.arguments.as_str()), ("C:\\OTW\\NETSTAT.EXE", "260 flip"));
     }
 
     #[test]
