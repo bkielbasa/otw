@@ -74,6 +74,58 @@ fn a_crash_nobody_handles_is_reported_with_a_minidump_unless_the_program_took_it
     assert!(crash.place.as_deref().unwrap_or("").starts_with("CRASH32.EXE+0x"), "{crash:?}");
     let host = otw_vm::win32::crt::host_path(crash.dump.expect("a minidump").as_bytes()).unwrap();
     check_dump(&fs::read(&host).unwrap(), crash.address, 0);
+
+    // Threads waiting when it crashes: every one is in the dump with its
+    // context and stack, the waiting ones where their wait returns, in
+    // the program (#508).
+    for (program, architecture) in [("CRASH.EXE", 9), ("CRASH32.EXE", 0)] {
+        let path = format!("C:\\OTW\\{program}");
+        let (code, crash) = run_program(&path, &format!("{path} threads"));
+        assert_eq!(code, 0xC000_0005, "{program}");
+        let crash = crash.expect("reported");
+        let host = otw_vm::win32::crt::host_path(crash.dump.expect("a minidump").as_bytes()).unwrap();
+        let bytes = fs::read(&host).unwrap();
+        // OTW_KEEP_DUMPS=DIR: kept for a minidump reader.
+        if let Some(dir) = std::env::var_os("OTW_KEEP_DUMPS") {
+            fs::write(std::path::Path::new(&dir).join(format!("{program}.threads.dmp")), &bytes).unwrap();
+        }
+        check_dump(&bytes, crash.address, architecture);
+        check_threads(&bytes, architecture, 4);
+    }
+}
+
+/// Every thread in the dump's thread list has a context of its
+/// processor's size and a stack that starts at its stack pointer; each
+/// one's instruction pointer is in the program (the faulting one's at the
+/// fault, the waiting ones' after their call to WaitForSingleObject).
+fn check_threads(bytes: &[u8], architecture: u16, count: usize) {
+    let (streams, directory) = (u32_at(bytes, 8) as usize, u32_at(bytes, 12) as usize);
+    let stream = |kind: u32| {
+        let at = (0..streams).map(|i| directory + 12 * i).find(|&at| u32_at(bytes, at) == kind).expect("the stream");
+        &bytes[u32_at(bytes, at + 8) as usize..][..u32_at(bytes, at + 4) as usize]
+    };
+    let modules = stream(4);
+    let base = u64::from_le_bytes(modules[4..12].try_into().unwrap());
+    let size = u32_at(modules, 12) as u64;
+    let threads = stream(3);
+    assert_eq!(u32_at(threads, 0) as usize, count, "threads in the list");
+    let (context_size, sp_at, ip_at, wide) = if architecture == 9 { (0x4D0, 0x98, 0xF8, true) } else { (0x2CC, 0xC4, 0xB8, false) };
+    let value = |at: usize| if wide { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) } else { u32_at(bytes, at) as u64 };
+    let mut ids = Vec::new();
+    for i in 0..count {
+        let entry = &threads[4 + 48 * i..4 + 48 * (i + 1)];
+        ids.push(u32_at(entry, 0));
+        assert_eq!(u32_at(entry, 40) as usize, context_size, "thread {i}'s context");
+        let context = u32_at(entry, 44) as usize;
+        let (stack_start, stack_size) = (u64::from_le_bytes(entry[24..32].try_into().unwrap()), u32_at(entry, 32));
+        assert!(stack_size >= 0x20, "thread {i}'s stack: {stack_size:#x}");
+        assert_eq!(stack_start, value(context + sp_at), "thread {i}'s stack starts at its stack pointer");
+        let ip = value(context + ip_at);
+        assert!(ip >= base && ip < base + size, "thread {i} at {ip:#x}, not in the program ({base:#x}+{size:#x})");
+    }
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count, "{ids:?}");
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {

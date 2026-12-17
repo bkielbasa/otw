@@ -8,7 +8,10 @@
  *   filter   the same with a top-level filter (SetUnhandledExceptionFilter)
  *            that takes it (EXCEPTION_EXECUTE_HANDLER): the program's own
  *            report, so none from the system; it prints "filtered";
- *   nobox    the same after SetErrorMode(SEM_NOGPFAULTERRORBOX): no report.
+ *   nobox    the same after SetErrorMode(SEM_NOGPFAULTERRORBOX): no report;
+ *   threads  the same after starting three threads that wait for an event
+ *            nobody sets (two calls deep: waiter -> wait_here), so that the
+ *            dump has every thread's context and stack (#508).
  * The process ends with the exception's code (0xC0000005) each time.
  *
  * The write is two calls deep (start -> outer -> crash_here), so that a
@@ -57,10 +60,29 @@ __attribute__((noinline)) static void outer(int value) {
     say("back in outer\n");
 }
 
+static HANDLE never;
+
+__attribute__((noinline)) static void wait_here(void) {
+    WaitForSingleObject(never, INFINITE);
+    say("woke\n");
+}
+
+static DWORD WINAPI waiter(LPVOID parameter) {
+    (void)parameter;
+    wait_here();
+    return 0;
+}
+
 void start(void) {
     const char *line = GetCommandLineA();
     if (has(line, " filter")) SetUnhandledExceptionFilter(filter);
     if (has(line, " nobox")) SetErrorMode(SEM_NOGPFAULTERRORBOX);
+    if (has(line, " threads")) {
+        never = CreateEventA(NULL, TRUE, FALSE, NULL);
+        for (int i = 0; i < 3; i++) CreateThread(NULL, 0, waiter, NULL, 0, NULL);
+        /* Each starts and waits. */
+        Sleep(200);
+    }
     say("crashing\n");
     outer(0);
     say("still here\n");

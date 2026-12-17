@@ -3,12 +3,12 @@
 //!
 //! The dump has the streams a reader needs to make sense of a crash: the
 //! system (processor, Windows version), the process (its id and start),
-//! its threads, its modules (where each image is, its time stamp and
-//! path), the exception with its thread's context when one is given, and
-//! the caller's own streams. Threads' stacks and contexts other than the
-//! exception's, memory ranges and handle data are not in it (what
-//! MiniDumpNormal leaves out too, apart from the stacks), and a callback
-//! is not asked what to add.
+//! its threads, each with its context and stack (#508: as far as OTW can
+//! read them: a thread running its own code on a CPU of its own has
+//! neither), its modules (where each image is, its time stamp and path),
+//! the exception with its thread's context when one is given, and the
+//! caller's own streams. Handle data is not in it (what MiniDumpNormal
+//! leaves out too), and a callback is not asked what to add.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -16,6 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{alloc, fail, own_process, win32};
+use crate::kernel::{context64, context_arm64, memory::FullRegisters};
 use crate::win32::{ApiContext, GuestMemory};
 
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -54,8 +55,8 @@ pub struct Dump {
     pub processors: u8,
     /// Windows' version: major, minor, build.
     pub version: (u32, u32, u32),
-    /// Thread ids, and the TEB of the one known.
-    pub threads: Vec<(u32, u64)>,
+    /// The threads, each with what is known of it.
+    pub threads: Vec<Thread>,
     pub modules: Vec<Module>,
     /// The exception: its thread, its record (as MINIDUMP_EXCEPTION) and
     /// its context.
@@ -64,13 +65,29 @@ pub struct Dump {
     pub user: Vec<(u32, Vec<u8>)>,
     /// An ARM64 process (the system's processor then is ARM64).
     pub arm64: bool,
-    /// A thread's stack memory: the thread, where it starts, its bytes
-    /// (the faulting thread's, in a crash dump: a debugger walks it).
-    pub stack: Option<(u32, u64, Vec<u8>)>,
     /// More memory: where each range starts, its bytes (the code round
     /// the faulting instruction, WerRegisterMemoryBlock's blocks). Ranges
-    /// that overlap the stack or one before are left out.
+    /// that overlap a stack or one before are left out.
     pub memory: Vec<(u64, Vec<u8>)>,
+}
+
+/// A thread in a dump.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Thread {
+    pub id: u32,
+    /// Its TEB (0: not known).
+    pub teb: u64,
+    /// Its CONTEXT's bytes (empty: none; the exception's thread has the
+    /// exception's context).
+    pub context: Vec<u8>,
+    /// Its stack memory: where it starts, its bytes (a debugger walks it).
+    pub stack: Option<(u64, Vec<u8>)>,
+}
+
+impl Thread {
+    pub fn new(id: u32) -> Self {
+        Self { id, ..Self::default() }
+    }
 }
 
 /// A module in a dump.
@@ -84,6 +101,9 @@ pub struct Module {
     /// Its CodeView record (`RSDS`, GUID, age, PDB path) from the image's
     /// debug directory: what debuggers match symbols by.
     pub codeview: Vec<u8>,
+    /// Its VS_FIXEDFILEINFO, from its version resource (#508): the file
+    /// and product versions readers show.
+    pub version: Option<[u8; 52]>,
 }
 
 impl Module {
@@ -138,42 +158,51 @@ pub fn bytes(dump: &Dump) -> Vec<u8> {
     }
     streams.push((MISC_INFO, misc));
 
-    // MINIDUMP_THREAD_LIST: no stacks; the exception's thread has its
+    // MINIDUMP_THREAD_LIST: each thread's stack and context, as far as
+    // the dump has them; the exception's thread has the exception's
     // context.
     let mut threads = (dump.threads.len() as u32).to_le_bytes().to_vec();
-    let context = dump.exception.as_ref().map(|(thread, _, context)| {
-        while tail.len() % 16 != 0 {
-            tail.push(0);
-        }
-        let at = tail.len();
-        tail.extend_from_slice(context);
-        (*thread, at, context.len())
-    });
-    let stack = dump.stack.as_ref().map(|(thread, start, data)| {
+    let place = |tail: &mut Vec<u8>, data: &[u8]| -> usize {
         while tail.len() % 16 != 0 {
             tail.push(0);
         }
         let at = tail.len();
         tail.extend_from_slice(data);
-        (*thread, *start, at, data.len())
-    });
-    for &(id, teb) in &dump.threads {
-        threads.extend_from_slice(&id.to_le_bytes());
+        at
+    };
+    let context = dump.exception.as_ref().map(|(thread, _, context)| (*thread, place(&mut tail, context), context.len()));
+    // The stacks: where each starts, where its bytes are, how many.
+    let mut stacks: Vec<(u64, usize, usize)> = Vec::new();
+    for thread in &dump.threads {
+        threads.extend_from_slice(&thread.id.to_le_bytes());
         threads.extend_from_slice(&[0; 8]); // suspend count, priority class
         threads.extend_from_slice(&0u32.to_le_bytes()); // priority
-        threads.extend_from_slice(&teb.to_le_bytes());
-        // Its stack (MINIDUMP_MEMORY_DESCRIPTOR), if the dump has it.
+        threads.extend_from_slice(&thread.teb.to_le_bytes());
+        // Its stack (MINIDUMP_MEMORY_DESCRIPTOR), if the dump has it (one
+        // overlapping another's is left out: a reader takes the memory
+        // list's ranges as distinct).
+        let stack = thread.stack.as_ref().filter(|(start, data)| {
+            let end = start + data.len() as u64;
+            !data.is_empty() && !stacks.iter().any(|&(s, _, size)| *start < s + size as u64 && s < end)
+        });
         match stack {
-            Some((thread, start, at, size)) if thread == id => {
+            Some((start, data)) => {
+                let at = place(&mut tail, data);
+                stacks.push((*start, at, data.len()));
                 threads.extend_from_slice(&start.to_le_bytes());
-                threads.extend_from_slice(&(size as u32).to_le_bytes());
+                threads.extend_from_slice(&(data.len() as u32).to_le_bytes());
                 fixups.push((streams.len(), threads.len(), at));
                 threads.extend_from_slice(&0u32.to_le_bytes());
             }
-            _ => threads.extend_from_slice(&[0; 16]),
+            None => threads.extend_from_slice(&[0; 16]),
         }
-        match context {
-            Some((thread, at, size)) if thread == id => {
+        // The exception's context for its thread, else the thread's own.
+        let chosen = match context {
+            Some((id, at, size)) if id == thread.id => Some((at, size)),
+            _ => (!thread.context.is_empty()).then(|| (place(&mut tail, &thread.context), thread.context.len())),
+        };
+        match chosen {
+            Some((at, size)) => {
                 threads.extend_from_slice(&(size as u32).to_le_bytes());
                 fixups.push((streams.len(), threads.len(), at));
                 threads.extend_from_slice(&0u32.to_le_bytes());
@@ -183,9 +212,9 @@ pub fn bytes(dump: &Dump) -> Vec<u8> {
     }
     streams.push((THREAD_LIST, threads));
 
-    // MINIDUMP_MEMORY_LIST: the stack again, where debuggers read memory,
-    // and the other ranges, none overlapping another.
-    let mut ranges: Vec<(u64, usize, usize)> = stack.iter().map(|&(_, start, at, size)| (start, at, size)).collect();
+    // MINIDUMP_MEMORY_LIST: the stacks again, where debuggers read
+    // memory, and the other ranges, none overlapping another.
+    let mut ranges = stacks;
     for (start, data) in &dump.memory {
         let end = start.saturating_add(data.len() as u64);
         if data.is_empty() || ranges.iter().any(|&(s, _, size)| *start < s + size as u64 && s < end) {
@@ -218,8 +247,9 @@ pub fn bytes(dump: &Dump) -> Vec<u8> {
         let name = string(&mut tail, &module.path);
         fixups.push((streams.len(), modules.len(), name));
         modules.extend_from_slice(&0u32.to_le_bytes());
-        // VS_FIXEDFILEINFO: none (readers then show no version, not 0.0.0.0).
-        modules.extend_from_slice(&[0; 52]);
+        // VS_FIXEDFILEINFO: the image's, or none (readers then show no
+        // version, not 0.0.0.0).
+        modules.extend_from_slice(&module.version.unwrap_or([0; 52]));
         // CvRecord (MINIDUMP_LOCATION_DESCRIPTOR), then no misc record.
         if module.codeview.is_empty() {
             modules.extend_from_slice(&[0; 8]);
@@ -313,18 +343,28 @@ pub fn write_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
         ..Dump::default()
     };
     let current = memory.current_thread();
-    dump.threads = match &info {
-        Some(info) if !info.threads.is_empty() => info.threads.iter().map(|&t| (t, 0)).collect(),
-        _ => vec![(current, 0)],
+    let ids: Vec<u32> = match &info {
+        _ if pid == me => own_thread_ids(ctx, current),
+        Some(info) if !info.threads.is_empty() => info.threads.clone(),
+        _ => vec![current],
     };
-    if pid == me {
-        let teb = memory.current_tib() as u64;
-        for thread in &mut dump.threads {
-            if thread.0 == current {
-                thread.1 = teb;
+    dump.threads = if pid == me {
+        // Every thread's context and stack (#508); the caller's where its
+        // call to MiniDumpWriteDump returns.
+        let arm64 = memory.is_arm64();
+        let mut threads = own_threads(memory, &ids, current, x64, arm64);
+        if let Some(mut full) = current_registers(memory, x64, arm64) {
+            let wide = x64 || arm64;
+            crate::kernel::memory::at_call_return(&mut full, wide, arm64, &mut |at| u32::try_from(at).ok().and_then(|at| memory.read_ptr(at)));
+            for thread in threads.iter_mut().filter(|t| t.id == current) {
+                thread.stack = thread_stack(memory, stack_pointer(&full, arm64), thread.teb, wide);
+                thread.context = context_of(&full, x64, arm64);
             }
         }
-    }
+        threads
+    } else {
+        ids.iter().map(|&id| Thread::new(id)).collect()
+    };
     dump.modules = match &info {
         Some(info) if !info.modules.is_empty() => info.modules.iter().map(|m| Module::new(m.base, m.size, m.path.clone())).collect(),
         _ if pid == me => own_modules(ctx),
@@ -402,19 +442,10 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
         version: (version.major, version.minor, version.build),
         ..Dump::default()
     };
-    dump.threads = match &info {
-        Some(info) if !info.threads.is_empty() => info.threads.iter().map(|&t| (t, 0)).collect(),
-        _ => vec![(current, 0)],
-    };
-    if !dump.threads.iter().any(|t| t.0 == current) {
-        dump.threads.push((current, 0));
-    }
-    let teb = memory.current_tib() as u64;
-    for thread in &mut dump.threads {
-        if thread.0 == current {
-            thread.1 = teb;
-        }
-    }
+    let ids = own_thread_ids(ctx, current);
+    // Every thread with its context and stack, as far as they can be
+    // read (#508); the faulting one's from the exception, below.
+    dump.threads = own_threads(memory, &ids, current, x64, arm64);
     dump.modules = own_modules(ctx);
     stamp_modules(memory, &mut dump.modules);
     // WerRegisterMemoryBlock's blocks.
@@ -438,11 +469,131 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
     let sp_at = if arm64 { 0x100 } else if x64 { 0x98 } else { 0xC4 };
     let sp = context_bytes.get(sp_at..sp_at + if x64 { 8 } else { 4 }).map_or(0, |b| b.iter().rev().fold(0u64, |v, &byte| v << 8 | byte as u64));
     dump.exception = Some((current, record_bytes, context_bytes));
-    let stack = read_stack(memory, sp, 64 * 1024);
-    if !stack.is_empty() {
-        dump.stack = Some((current, sp, stack));
+    for thread in dump.threads.iter_mut().filter(|t| t.id == current) {
+        thread.stack = thread_stack(memory, sp, thread.teb, x64);
     }
     bytes(&dump)
+}
+
+/// GetThreadContext (#508): thread `id`'s registers (the caller's where
+/// its call returns; another's as `GuestMemory::thread_registers` gives
+/// them) into the CONTEXT at `at`, its ContextFlags kept as the caller
+/// set them. False when they cannot be read.
+pub fn thread_context(memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
+    let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
+    let full = if id == memory.current_thread() {
+        current_registers(memory, x64, arm64).map(|mut full| {
+            crate::kernel::memory::at_call_return(&mut full, x64 || arm64, arm64, &mut |va| u32::try_from(va).ok().and_then(|va| memory.read_ptr(va)));
+            full
+        })
+    } else {
+        memory.thread_registers(id)
+    };
+    let Some(full) = full else { return false };
+    let flags_at = if x64 && !arm64 { 0x30 } else { 0 };
+    let Some(flags) = memory.read_u32(at + flags_at) else { return false };
+    let mut bytes = context_of(&full, x64, arm64);
+    // An x86 CONTEXT without its extended registers (OTW has none to give).
+    if !x64 && !arm64 {
+        bytes.truncate(X86_CONTEXT_REGISTERS);
+    }
+    bytes[flags_at as usize..flags_at as usize + 4].copy_from_slice(&flags.to_le_bytes());
+    memory.write_bytes(at, &bytes).is_some()
+}
+
+/// This process's threads now: the first one, those made since that have
+/// not ended, and the running one, by id.
+fn own_thread_ids(ctx: &ApiContext, current: u32) -> Vec<u32> {
+    let shared = ctx.shared.borrow();
+    let mut ids: Vec<u32> = core::iter::once(shared.main_thread).chain(crate::win32::sync::live_threads(&shared.sync)).chain([current]).filter(|&id| id != 0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The running thread's registers at its call (to be moved to where it
+/// returns): a 32-bit thread's from `registers` (the CPU back ends give
+/// `full_registers` for 64-bit processes).
+fn current_registers(memory: &mut dyn GuestMemory, x64: bool, arm64: bool) -> Option<FullRegisters> {
+    if x64 || arm64 {
+        return memory.full_registers();
+    }
+    let r = memory.registers()?;
+    let mut full = FullRegisters::default();
+    for (slot, value) in [r.eax, r.ecx, r.edx, r.ebx, r.esp, r.ebp, r.esi, r.edi].into_iter().enumerate() {
+        full.gpr[slot] = value as u64;
+    }
+    full.eflags = 0x202;
+    Some(full)
+}
+
+/// The most of a thread's stack a dump keeps.
+const STACK_LIMIT: u64 = 64 * 1024;
+
+/// The threads `ids` of this process for a dump: each one's TEB, and the
+/// context and stack of each other than `current` that OTW can read
+/// (#508: a thread off the CPU, or in a call; `current`'s are the
+/// caller's to give).
+fn own_threads(memory: &mut dyn GuestMemory, ids: &[u32], current: u32, x64: bool, arm64: bool) -> Vec<Thread> {
+    let wide = x64 || arm64;
+    ids.iter()
+        .map(|&id| {
+            let teb = if id == current { Some(memory.current_tib() as u64) } else { memory.thread_teb(id) }.unwrap_or(0);
+            let mut thread = Thread { id, teb, ..Thread::default() };
+            if id != current {
+                if let Some(full) = memory.thread_registers(id) {
+                    thread.stack = thread_stack(memory, stack_pointer(&full, arm64), teb, wide);
+                    thread.context = context_of(&full, x64, arm64);
+                }
+            }
+            thread
+        })
+        .collect()
+}
+
+fn stack_pointer(full: &FullRegisters, arm64: bool) -> u64 {
+    if arm64 { full.arm64_sp } else { full.gpr[4] }
+}
+
+/// A thread's stack from `sp` up to its TEB's StackBase (NT_TIB's second
+/// pointer), [`STACK_LIMIT`] at most; that much when the TEB does not
+/// say.
+fn thread_stack(memory: &mut dyn GuestMemory, sp: u64, teb: u64, wide: bool) -> Option<(u64, Vec<u8>)> {
+    let base_at = teb + if wide { 8 } else { 4 };
+    let base = u32::try_from(base_at).ok().filter(|_| teb != 0).and_then(|at| if wide { memory.read_u64(at) } else { memory.read_u32(at).map(u64::from) });
+    let limit = match base {
+        Some(base) if base > sp => (base - sp).min(STACK_LIMIT),
+        _ => STACK_LIMIT,
+    };
+    let bytes = read_stack(memory, sp, limit as usize);
+    (!bytes.is_empty()).then_some((sp, bytes))
+}
+
+/// The CONTEXT of a thread's registers: AMD64's, ARM64's or x86's (the
+/// control, integer and segment registers), its flags naming them.
+fn context_of(full: &FullRegisters, x64: bool, arm64: bool) -> Vec<u8> {
+    let mut bytes = if arm64 {
+        context_arm64::encode(full)
+    } else if x64 {
+        context64::encode(full)
+    } else {
+        let mut bytes = vec![0u8; 0x2CC];
+        let mut put = |at: usize, value: u32| bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        put(0, 0x1_0007); // CONTEXT_i386 | CONTROL | INTEGER | SEGMENTS
+        for (at, selector) in [(0x8C, 0x2B), (0x90, 0x53), (0x94, 0x2B), (0x98, 0x2B), (0xBC, 0x23), (0xC8, 0x2B)] {
+            put(at, selector);
+        }
+        // CONTEXT order (Eax, Ecx, Edx, Ebx, Esp, Ebp, Esi, Edi) into
+        // x86's places.
+        for (index, at) in [0xB0, 0xAC, 0xA8, 0xA4, 0xC4, 0xB4, 0xA0, 0x9C].into_iter().enumerate() {
+            put(at, full.gpr[index] as u32);
+        }
+        put(0xB8, full.rip as u32);
+        put(0xC0, full.eflags as u32);
+        bytes
+    };
+    mark_context(&mut bytes, x64, arm64);
+    bytes
 }
 
 /// The process's own modules, with their paths.
@@ -518,7 +669,19 @@ fn stamp_modules(memory: &mut dyn GuestMemory, modules: &mut [Module]) {
         module.stamp = memory.read_u32(pe.wrapping_add(8)).unwrap_or(0);
         module.checksum = memory.read_u32(pe.wrapping_add(0x58)).unwrap_or(0);
         module.codeview = codeview(memory, base, pe, module.size);
+        module.version = fixed_file_info(memory, base);
     }
+}
+
+/// An image's VS_FIXEDFILEINFO: in its version resource (RT_VERSION,
+/// the first language), after the VS_VERSION_INFO header, found by its
+/// signature.
+fn fixed_file_info(memory: &mut dyn GuestMemory, base: u32) -> Option<[u8; 52]> {
+    use crate::win32::user::ResName;
+    let (at, size) = crate::win32::user::find_resource(memory, base, &ResName::Id(16), &ResName::Id(1))?;
+    let block = memory.read_bytes(at, size.min(4096) as usize)?;
+    let start = block.windows(4).step_by(4).position(|w| w == 0xFEEF_04BDu32.to_le_bytes())? * 4;
+    block.get(start..start + 52)?.try_into().ok()
 }
 
 /// IMAGE_DEBUG_TYPE_CODEVIEW.
@@ -640,7 +803,7 @@ mod tests {
             time: 1_700_000_100,
             processors: 4,
             version: (10, 0, 19045),
-            threads: vec![(1, 0x7FFD_0000), (2, 0)],
+            threads: vec![Thread { teb: 0x7FFD_0000, ..Thread::new(1) }, Thread::new(2)],
             modules: vec![Module { stamp: 0x6000_0000, checksum: 0x1234, ..Module::new(0x40_0000, 0x10_0000, "C:\\Program Files\\Mozilla Firefox\\firefox.exe".into()) }],
             exception: Some((1, record, vec![0xAB; 0x4D0])),
             user: vec![(0x4B6B_0001, b"annotations".to_vec())],
@@ -687,7 +850,11 @@ mod tests {
 
     #[test]
     fn a_thread_s_stack_is_in_its_entry_and_the_memory_list() {
-        let dump = Dump { x64: true, threads: vec![(1, 0), (7, 0x7FFD_0000)], stack: Some((7, 0x7FF0_0100, vec![0xCD; 0x300])), ..Dump::default() };
+        let dump = Dump {
+            x64: true,
+            threads: vec![Thread::new(1), Thread { teb: 0x7FFD_0000, stack: Some((0x7FF0_0100, vec![0xCD; 0x300])), ..Thread::new(7) }],
+            ..Dump::default()
+        };
         let bytes = bytes(&dump);
         let threads = stream(&bytes, THREAD_LIST);
         // Thread 1: no stack; thread 7: start, size and where.
@@ -795,11 +962,53 @@ mod tests {
     }
 
     #[test]
+    fn a_module_s_fixed_file_info_comes_from_its_version_resource() {
+        let (_, mut memory) = crate::win32::nt6::testing::x64();
+        let base = 0x40_0000;
+        image_with_codeview(&mut memory, base, &rsds());
+        // The resource directory (data directory 2) at 0x800: RT_VERSION
+        // (16) / 1 / 0x409 -> its data at 0x900.
+        let optional = base + 0x80 + 24;
+        let _ = memory.write_u32(optional + 112 + 2 * 8, 0x800);
+        let _ = memory.write_u32(optional + 112 + 2 * 8 + 4, 0x100);
+        let root = base + 0x800;
+        for (directory, id, value) in [(0, 16, 0x8000_0018u32), (0x18, 1, 0x8000_0030), (0x30, 0x409, 0x48)] {
+            let _ = memory.write_bytes(root + directory + 14, &1u16.to_le_bytes());
+            let _ = memory.write_u32(root + directory + 16, id);
+            let _ = memory.write_u32(root + directory + 20, value);
+        }
+        let _ = memory.write_u32(root + 0x48, 0x900);
+        let _ = memory.write_u32(root + 0x4C, 0x5C);
+        // VS_VERSION_INFO: its header and key, then VS_FIXEDFILEINFO at 40.
+        let mut info = vec![0u8; 0x5C];
+        info[0..2].copy_from_slice(&0x5Cu16.to_le_bytes());
+        info[2..4].copy_from_slice(&52u16.to_le_bytes());
+        for (i, unit) in "VS_VERSION_INFO".encode_utf16().enumerate() {
+            info[6 + 2 * i..8 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+        }
+        let mut fixed = [0u8; 52];
+        fixed[0..4].copy_from_slice(&0xFEEF_04BDu32.to_le_bytes());
+        fixed[4..8].copy_from_slice(&0x1_0000u32.to_le_bytes());
+        fixed[8..12].copy_from_slice(&0x0004_0001u32.to_le_bytes()); // 4.1
+        fixed[12..16].copy_from_slice(&0x0002_0003u32.to_le_bytes()); // .2.3
+        info[40..92].copy_from_slice(&fixed);
+        let _ = memory.write_bytes(base + 0x900, &info);
+        let mut modules = vec![Module::new(base as u64, 0x6000, "C:\\OTW\\CRASH.EXE".into()), Module::new(0x50_0000, 0x1000, String::new())];
+        stamp_modules(&mut memory, &mut modules);
+        assert_eq!(modules[0].version, Some(fixed));
+        assert_eq!(modules[1].version, None);
+        // In the module list, after the name's RVA.
+        let bytes = bytes(&Dump { x64: true, modules, ..Dump::default() });
+        let list = stream(&bytes, MODULE_LIST);
+        assert_eq!(&list[4 + 24..4 + 76], &fixed[..]);
+        assert_eq!(&list[4 + 108 + 24..4 + 108 + 76], &[0; 52][..]);
+    }
+
+    #[test]
     fn more_memory_goes_in_the_memory_list_without_overlaps() {
         let dump = Dump {
             x64: true,
-            threads: vec![(7, 0)],
-            stack: Some((7, 0x1000, vec![1; 0x100])),
+            threads: vec![Thread { stack: Some((0x1000, vec![1; 0x100])), ..Thread::new(7) }],
             memory: vec![(0x40_1000, vec![2; 0x100]), (0x1080, vec![3; 0x10]), (0x40_1080, vec![4; 0x100]), (0x9000, vec![5; 8]), (0xA000, vec![])],
             ..Dump::default()
         };
@@ -844,6 +1053,171 @@ mod tests {
         let exception = stream(&bytes, EXCEPTION);
         let context = u32_at(exception, 164) as usize;
         assert_eq!(u32_at(&bytes, context + 0x30), 0x10_000F);
+    }
+
+    #[test]
+    fn every_thread_has_its_own_context_and_stack_in_the_list_and_the_memory() {
+        let mut record = [0u8; 152];
+        record[0..4].copy_from_slice(&0xC000_0005u32.to_le_bytes());
+        let dump = Dump {
+            x64: true,
+            threads: vec![
+                Thread { stack: Some((0x8_0000, vec![1; 0x100])), ..Thread::new(1) },
+                Thread { context: vec![0xBB; 0x4D0], stack: Some((0x9_0000, vec![2; 0x200])), ..Thread::new(2) },
+                // A stack over the first one's: not given twice.
+                Thread { context: vec![0xCC; 0x4D0], stack: Some((0x8_0080, vec![3; 0x100])), ..Thread::new(3) },
+                Thread::new(4),
+            ],
+            exception: Some((1, record, vec![0xAA; 0x4D0])),
+            ..Dump::default()
+        };
+        let bytes = bytes(&dump);
+        let threads = stream(&bytes, THREAD_LIST);
+        assert_eq!(u32_at(threads, 0), 4);
+        let entry = |i: usize| &threads[4 + 48 * i..4 + 48 * (i + 1)];
+        let context = |i: usize| {
+            let (size, at) = (u32_at(entry(i), 40) as usize, u32_at(entry(i), 44) as usize);
+            &bytes[at..at + size]
+        };
+        // The exception's thread has the exception's context, the same
+        // the exception stream points at.
+        assert_eq!(context(0), &[0xAA; 0x4D0][..]);
+        assert_eq!(u32_at(entry(0), 44), u32_at(stream(&bytes, EXCEPTION), 164));
+        assert_eq!(context(1), &[0xBB; 0x4D0][..]);
+        assert_eq!(context(2), &[0xCC; 0x4D0][..]);
+        assert_eq!(&entry(3)[24..48], &[0; 24]);
+        // Stacks: 1's and 2's; 3's overlapped 1's.
+        let stack = |i: usize| (u64::from_le_bytes(entry(i)[24..32].try_into().unwrap()), u32_at(entry(i), 32));
+        assert_eq!([stack(0), stack(1), stack(2)], [(0x8_0000, 0x100), (0x9_0000, 0x200), (0, 0)]);
+        let at = u32_at(entry(1), 36) as usize;
+        assert_eq!(&bytes[at..at + 0x200], &[2; 0x200][..]);
+        let list = stream(&bytes, MEMORY_LIST);
+        let starts: Vec<u64> = (0..u32_at(list, 0) as usize).map(|i| u64::from_le_bytes(list[4 + 16 * i..12 + 16 * i].try_into().unwrap())).collect();
+        assert_eq!(starts, [0x8_0000, 0x9_0000]);
+    }
+
+    /// A view whose other threads are off the CPU: thread 2 waiting in a
+    /// call with these registers, thread 3 that cannot be read.
+    struct Threads<'a> {
+        inner: &'a mut dyn GuestMemory,
+        x64: bool,
+    }
+
+    impl GuestMemory for Threads<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.inner.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.inner.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.inner.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            if self.x64 { 8 } else { 4 }
+        }
+        fn current_thread(&self) -> u32 {
+            1
+        }
+        fn current_tib(&self) -> u32 {
+            0x7_0000
+        }
+        fn thread_teb(&self, id: u32) -> Option<u64> {
+            (id == 2).then_some(0x7_1000)
+        }
+        fn thread_registers(&mut self, id: u32) -> Option<FullRegisters> {
+            (id == 2).then(|| {
+                let mut full = FullRegisters { rip: 0x40_1234, eflags: 0x246, ..FullRegisters::default() };
+                full.gpr = [10, 11, 12, 13, 0x9_0F00, 15, 16, 17, 0, 0, 0, 0, 0, 0, 0, 0];
+                full
+            })
+        }
+    }
+
+    #[test]
+    fn a_crash_dump_has_every_thread_s_context_and_its_stack_up_to_its_base() {
+        for x64 in [true, false] {
+            let (ctx, mut inner) = crate::win32::nt6::testing::x64();
+            ctx.shared.borrow_mut().pid = 0x4321;
+            ctx.shared.borrow_mut().main_thread = 1;
+            for id in [2, 3] {
+                crate::win32::sync::new_thread_handle(&ctx, id);
+            }
+            // Thread 2's TEB says its stack ends at 0x9_1000: 0x100 bytes
+            // above its stack pointer.
+            let wide = x64;
+            if wide {
+                let _ = inner.write_bytes(0x7_1008, &0x9_1000u64.to_le_bytes());
+            } else {
+                let _ = inner.write_u32(0x7_1004, 0x9_1000);
+            }
+            let _ = inner.write_bytes(0x9_0F00, b"thread 2's frames");
+            // The faulting thread's exception.
+            let _ = inner.write_u32(0x2000, 0xC000_0005);
+            if x64 {
+                let _ = inner.write_bytes(0x3000 + 0x98, &0x8_0F00u64.to_le_bytes());
+            } else {
+                let _ = inner.write_u32(0x3000 + 0xC4, 0x8_0F00);
+            }
+            let mut memory = Threads { inner: &mut inner, x64 };
+            let bytes = crash_dump(&ctx, &mut memory, 0x2000, 0x3000);
+            let threads = stream(&bytes, THREAD_LIST);
+            assert_eq!(u32_at(threads, 0), 3);
+            let entry = |i: usize| &threads[4 + 48 * i..4 + 48 * (i + 1)];
+            let ids: Vec<u32> = (0..3).map(|i| u32_at(entry(i), 0)).collect();
+            assert_eq!(ids, [1, 2, 3]);
+            assert_eq!(u64::from_le_bytes(entry(1)[16..24].try_into().unwrap()), 0x7_1000, "its TEB");
+            // Thread 2: its registers in its processor's CONTEXT.
+            let (size, at) = (u32_at(entry(1), 40) as usize, u32_at(entry(1), 44) as usize);
+            let context = &bytes[at..at + size];
+            if x64 {
+                assert_eq!(size, 0x4D0);
+                assert_eq!(u32_at(context, 0x30), 0x10_000F);
+                assert_eq!(u64::from_le_bytes(context[0x98..0xA0].try_into().unwrap()), 0x9_0F00);
+                assert_eq!(u64::from_le_bytes(context[0xF8..0x100].try_into().unwrap()), 0x40_1234);
+                assert_eq!(u64::from_le_bytes(context[0x78..0x80].try_into().unwrap()), 10);
+            } else {
+                assert_eq!(size, 0x2CC);
+                assert_eq!(u32_at(context, 0), 0x1_0007);
+                assert_eq!((u32_at(context, 0xB0), u32_at(context, 0xAC), u32_at(context, 0x9C)), (10, 11, 17));
+                assert_eq!((u32_at(context, 0xB8), u32_at(context, 0xC4), u32_at(context, 0xC0)), (0x40_1234, 0x9_0F00, 0x246));
+                assert_eq!((u32_at(context, 0xBC), u32_at(context, 0x90)), (0x23, 0x53));
+            }
+            // Its stack: from its pointer to its base.
+            assert_eq!((u64::from_le_bytes(entry(1)[24..32].try_into().unwrap()), u32_at(entry(1), 32)), (0x9_0F00, 0x100));
+            let at = u32_at(entry(1), 36) as usize;
+            assert_eq!(&bytes[at..at + 17], b"thread 2's frames");
+            // The faulting thread's stack (no base in its TEB: 64 KiB),
+            // and thread 3, which could not be read: no context, no stack.
+            assert_eq!((u64::from_le_bytes(entry(0)[24..32].try_into().unwrap()), u32_at(entry(0), 32)), (0x8_0F00, 64 * 1024));
+            assert_eq!(&entry(2)[24..48], &[0; 24]);
+            let list = stream(&bytes, MEMORY_LIST);
+            let starts: Vec<u64> = (0..u32_at(list, 0) as usize).map(|i| u64::from_le_bytes(list[4 + 16 * i..12 + 16 * i].try_into().unwrap())).collect();
+            assert!(starts.starts_with(&[0x8_0F00, 0x9_0F00]), "{starts:x?}");
+        }
+    }
+
+    #[test]
+    fn get_thread_context_gives_another_thread_s_registers_with_the_caller_s_flags() {
+        let (_, mut inner) = crate::win32::nt6::testing::x64();
+        let mut memory = Threads { inner: &mut inner, x64: true };
+        let _ = memory.write_u32(0x5000 + 0x30, 0x10_0001); // CONTEXT_CONTROL
+        assert!(thread_context(&mut memory, 2, 0x5000));
+        assert_eq!(memory.read_u32(0x5000 + 0x30), Some(0x10_0001));
+        assert_eq!(memory.read_u64(0x5000 + 0xF8), Some(0x40_1234));
+        assert_eq!(memory.read_u64(0x5000 + 0x98), Some(0x9_0F00));
+        // A thread that cannot be read; the caller's own with no runner.
+        assert!(!thread_context(&mut memory, 3, 0x5000));
+        assert!(!thread_context(&mut memory, 1, 0x5000));
+        // 32-bit: the registers' part of x86's CONTEXT only.
+        let (_, mut inner) = crate::win32::nt6::testing::x64();
+        let _ = inner.write_bytes(0x6000, &[0xEE; 0x2CC]);
+        let mut memory = Threads { inner: &mut inner, x64: false };
+        let _ = memory.write_u32(0x6000, 0x1_0002); // CONTEXT_INTEGER
+        assert!(thread_context(&mut memory, 2, 0x6000));
+        assert_eq!(memory.read_u32(0x6000), Some(0x1_0002));
+        assert_eq!((memory.read_u32(0x6000 + 0xB0), memory.read_u32(0x6000 + 0xB8)), (Some(10), Some(0x40_1234)));
+        assert_eq!(memory.read_u32(0x6000 + 0xCC), Some(0xEEEE_EEEE));
     }
 
     #[test]

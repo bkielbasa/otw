@@ -34,7 +34,7 @@ mod path;
 mod process;
 mod sspi;
 mod minidump;
-pub use minidump::crash_dump;
+pub use minidump::{crash_dump, thread_context};
 mod netfx;
 pub mod objctx;
 mod url;

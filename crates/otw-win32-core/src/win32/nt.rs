@@ -846,7 +846,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(1), &records);
             ok(1)
         }
-        "GetThreadContext" | "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
+        // (thread, &context): the registers of a thread of this process
+        // off the CPU or in a call, or the caller's where this call
+        // returns (#508). One running its own code on a CPU of its own
+        // cannot be read (Windows suspends it first): ERROR_NOT_SUPPORTED.
+        "GetThreadContext" => match crate::win32::sync::thread_id_of(ctx, memory, p(0)) {
+            None => {
+                set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                ok(0)
+            }
+            Some(id) => {
+                if crate::win32::nt6::thread_context(memory, id, p(1)) {
+                    ok(1)
+                } else {
+                    set_error(ctx, 50);
+                    ok(0)
+                }
+            }
+        },
+        "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
         => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)

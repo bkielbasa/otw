@@ -68,16 +68,36 @@ answered EXCEPTION_EXECUTE_HANDLER (it reported the crash itself).
 `binaries/guests/CRASH.EXE` and `CRASH32.EXE` (`scripts/guests/crash.c`)
 crash on purpose.
 
-The dump has SystemInfo, MiscInfo, ThreadList (the faulting thread's
-context, a CONTEXT whose flags name its processor, and up to 64 KiB of its
-stack), ModuleList (full paths, time stamps, checksums and each image's
-CodeView record, which debuggers match PDBs by), MemoryList (the stack,
-256 bytes of code round the faulting instruction, and the blocks the
-program registered with `WerRegisterMemoryBlock`) and the Exception
-stream. rust-minidump's `minidump-stackwalk` reads CRASH.EXE's and
-CRASH32.EXE's dumps and walks the stack from the faulting function out
-(#487). Other threads have no context or stack in the dump (OTW cannot
-read another thread's context yet).
+The dump has SystemInfo, MiscInfo, ThreadList, ModuleList (full paths,
+time stamps, checksums, each image's VS_FIXEDFILEINFO from its version
+resource and its CodeView record, which debuggers match PDBs by),
+MemoryList (every thread's stack, 256 bytes of code round the faulting
+instruction, and the blocks the program registered with
+`WerRegisterMemoryBlock`) and the Exception stream. rust-minidump's
+`minidump-stackwalk` reads CRASH.EXE's and CRASH32.EXE's dumps and walks
+the stack from the faulting function out (#487).
+
+Every thread is in the ThreadList with its TEB, its CONTEXT (flags naming
+its processor) and its stack from its stack pointer up to the TEB's
+StackBase, 64 KiB at most (#508), as Windows' MiniDumpWriteDump and WER
+give them, so that `~*k` in WinDbg or minidump-stackwalk shows every
+thread. The faulting thread's context is the exception's. The others'
+come from the runner (`GuestMemory::thread_registers`): a thread waiting
+to run again (the headless runner keeps its CPU state, the bare-metal
+kernel its saved registers), a thread under the running one (it let that
+one run from inside one of its waits), and, on the bare-metal kernel, a
+thread on a CPU of its own that is in a call (its registers at the call,
+which it cannot leave without the process's lock the dumping thread
+holds). A thread in a call is shown where the call returns (its return
+address, the stack pointer past it): its stack walk starts in the
+function that made the call, where on Windows it would start in
+NTDLL's system call stub. A thread running its own code on a CPU of its
+own at that moment is listed with no context or stack (Windows suspends
+it first; OTW does not stop it). `GetThreadContext` answers from the
+same registers (the caller's own where its call returns), keeping the
+ContextFlags the caller set; `SetThreadContext` is still
+ERROR_NOT_SUPPORTED. `CRASH.EXE threads` (and `CRASH32.EXE threads`)
+starts three threads that wait for an event nobody sets, then crashes.
 
 WER's settings (#487), from `HKLM` and `HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting`:
 
