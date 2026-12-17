@@ -267,6 +267,19 @@ impl System for Kernel {
         Some(&crate::bluetooth::Kernel)
     }
 
+    fn wifi(&self) -> Option<&dyn otw_vm::platform::wifi::Wifi> {
+        // No Wi-Fi driver yet (#18): with OTW_WIFI=simulated (the kernel
+        // built with OTW_KERNEL_ENV), a radio without hardware, for
+        // trying the taskbar's network panel in a VM.
+        static SIMULATED: SpinLock<Option<&'static otw_vm::platform::wifi::Simulated>> = SpinLock::new(None);
+        if !configuration().any(|(n, v)| n == "OTW_WIFI" && v == "simulated") {
+            return None;
+        }
+        let mut radio = SIMULATED.lock();
+        let radio: &'static otw_vm::platform::wifi::Simulated = *radio.get_or_insert_with(|| alloc::boxed::Box::leak(alloc::boxed::Box::new(otw_vm::platform::wifi::Simulated::neighbourhood())));
+        Some(radio)
+    }
+
     fn unix_time(&self) -> u64 {
         now_unix()
     }

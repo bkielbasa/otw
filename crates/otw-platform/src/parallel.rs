@@ -103,6 +103,16 @@ fn spawn(f: Box<dyn FnOnce() + Send + 'static>) -> bool {
     return super::bare::system().spawn(f);
 }
 
+/// Run `f` on a thread of its own and go on without waiting for it (a
+/// check that may take seconds, such as the connectivity probe); false
+/// if the system has no thread to give.
+pub fn detach(f: Box<dyn FnOnce() + Send + 'static>) -> bool {
+    #[cfg(feature = "std")]
+    return ::std::thread::Builder::new().name("otw detached".into()).spawn(f).is_ok();
+    #[cfg(not(feature = "std"))]
+    return super::bare::system().spawn(f);
+}
+
 /// Run `job(i)` for every `i` below `parts`, spread over `threads()`
 /// threads; returns when all are done, and whether the job was posted to
 /// the helpers (false: the caller ran every part itself, for one part,

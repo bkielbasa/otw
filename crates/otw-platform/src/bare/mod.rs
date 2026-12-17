@@ -125,6 +125,10 @@ pub trait System: Send + Sync {
     fn bluetooth(&self) -> Option<&dyn super::bluetooth::Bluetooth> {
         None
     }
+    /// The Wi-Fi card, if the machine has one OTW drives.
+    fn wifi(&self) -> Option<&dyn super::wifi::Wifi> {
+        None
+    }
     /// A memory barrier on every processor that may run the program's
     /// threads (`FlushProcessWriteBuffers`, see `barrier`): when it
     /// returns, each has made what it wrote before visible, and reads

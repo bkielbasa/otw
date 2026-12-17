@@ -162,6 +162,7 @@ pub mod load;
 pub mod netcard;
 pub mod open_files;
 pub mod parallel;
+pub mod wifi;
 #[cfg(test)]
 mod kernel_target;
 /// Memory OTW makes in a size a program chose (#348), and the tests' heap.
