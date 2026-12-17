@@ -807,13 +807,26 @@ fn run_loop(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
-    mut button_down: bool,
+    button_down: bool,
 ) -> u32 {
-    let mut result = 0u32;
     if !user::interactive(ctx, memory) {
         close_to(ctx, tracker, 0);
         return 0;
     }
+    // Meanwhile the desktop gives this program every click (`published`).
+    ctx.shared.borrow().gui.shown.set_in_menu(true);
+    let result = menu_loop(ctx, memory, tracker, button_down);
+    ctx.shared.borrow().gui.shown.set_in_menu(false);
+    result
+}
+
+fn menu_loop(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    tracker: &mut Tracker,
+    mut button_down: bool,
+) -> u32 {
+    let mut result = 0u32;
     loop {
         let Some(event) = user::next_raw_input(ctx, memory) else {
             break;
@@ -1119,6 +1132,31 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
     }
 }
 
+/// Where `TrackPopupMenu` puts a menu of `size` asked for at (x, y):
+/// aligned to the point as `flags` say (TPM_CENTERALIGN, TPM_RIGHTALIGN;
+/// TPM_VCENTERALIGN, TPM_BOTTOMALIGN), and kept on the screen above the
+/// taskbar: one that would run past the bottom opens upward from the
+/// point, as Windows turns it (a notification-area icon's menu, asked for
+/// at the pointer on the taskbar, #556), and never under the taskbar,
+/// which is drawn over programs' windows.
+fn place_tracked(x: i32, y: i32, (width, height): (i32, i32), (sw, sh): (i32, i32), flags: u32) -> (i32, i32) {
+    let px = match flags & 0xC {
+        4 => x - width / 2,
+        8 => x - width,
+        _ => x,
+    };
+    let py = match flags & 0x30 {
+        0x10 => y - height / 2,
+        0x20 => y - height,
+        _ => y,
+    };
+    let bottom = sh - user::TASKBAR_HEIGHT;
+    let py = if py + height > bottom && y - height >= 0 { y - height } else { py };
+    let px = px.min(sw - width).max(0);
+    let py = py.min(bottom - height).max(0);
+    (px, py)
+}
+
 fn track_popup(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -1145,12 +1183,9 @@ fn track_popup(
         let shared = ctx.shared.borrow();
         popup_layout(&shared.gui.menus.get(&menu).cloned().unwrap_or_default())
     };
-    let px = match flags & 0xC {
-        4 => x - layout.width / 2,
-        8 => x - layout.width,
-        _ => x,
-    };
-    open_popup(ctx, memory, &mut tracker, menu, px, y, 0, None);
+    let screen = ctx.shared.borrow().gui.screen;
+    let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, flags);
+    open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
     let right_drag = ctx.shared.borrow().gui.keys[0x02] & 0x80 != 0;
     let command = run_loop(ctx, memory, &mut tracker, right_drag);
     if flags & 0x100 != 0 {
@@ -1593,5 +1628,31 @@ pub fn dispatch(
             ok(entries.len().min(args[2] as usize) as u32)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod placing {
+    use super::place_tracked;
+
+    #[test]
+    fn a_tracked_menu_keeps_to_its_point_and_stays_above_the_taskbar() {
+        let screen = (1920, 1080);
+        // Anywhere with room: at the point, or aligned to it.
+        assert_eq!(place_tracked(500, 400, (120, 60), screen, 0), (500, 400));
+        assert_eq!(place_tracked(500, 400, (120, 60), screen, 0x8 | 0x20), (380, 340));
+        assert_eq!(place_tracked(500, 400, (120, 60), screen, 0x4 | 0x10), (440, 370));
+        // At a notification-area icon (the pointer on the taskbar): above
+        // the taskbar, not under it, whatever the program's flags.
+        for flags in [0, 0x2, 0x20 | 0x2] {
+            let (x, y) = place_tracked(1768, 1066, (120, 50), screen, flags);
+            assert!(y + 50 <= 1080 - 28, "{flags:#x}: {y}");
+            assert_eq!(x, 1768.min(1920 - 120));
+        }
+        // Running past the bottom of the work area: turned upward.
+        assert_eq!(place_tracked(300, 1000, (100, 200), screen, 0), (300, 800));
+        // Too tall for either way: as low as it goes, never off the top.
+        assert_eq!(place_tracked(300, 100, (100, 1000), screen, 0), (300, 52));
+        assert_eq!(place_tracked(300, 100, (100, 2000), screen, 0).1, 0);
     }
 }

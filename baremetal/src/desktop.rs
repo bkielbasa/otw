@@ -552,6 +552,7 @@ impl Desktop {
             otw_vm::win32::user::screen_changed(&mut shared.gui, width, height);
         }
         drop(running);
+        self.tray_moved();
         self.background_stale = true;
         self.dirty = true;
     }
@@ -905,6 +906,19 @@ impl Desktop {
         otw_vm::win32::published::over(&self.views, x, y)
     }
 
+    /// Input for program `id` (by the desktop's id), wherever the
+    /// pointer is.
+    fn to_program_id(&self, id: u64, event: RawInput) {
+        let pid = {
+            let running = RUNNING.lock().unwrap();
+            let Some(r) = running.0.iter().find(|r| r.id == id) else { return };
+            let Some(mut shared) = look_state_mut(r, Look::Input) else { return };
+            shared.gui.push_input(event);
+            shared.pid
+        };
+        otw_vm::win32::kobj::wake(pid, otw_vm::win32::kobj::KEY_MESSAGES);
+    }
+
     fn has_programs(&self) -> bool {
         !RUNNING.lock().unwrap().0.is_empty()
     }
@@ -1053,6 +1067,9 @@ impl Desktop {
             if let (PointerOutcome::Task(index), true) = (outcome, now) {
                 self.activate_task(index);
             }
+            if let PointerOutcome::Tray(index, event) = outcome {
+                self.tray_click(index, event, (x, y));
+            }
             // A window that does not respond: the program may be closed.
             if matches!(outcome, PointerOutcome::Unhandled) && now && button == Button::Left {
                 if let Some(pid) = hung_at(x, y) {
@@ -1194,6 +1211,12 @@ fn each_program(why: Look, mut f: impl FnMut(&Running, &SharedState) -> bool) {
             break;
         }
     }
+}
+
+/// The program one of whose threads is in a menu's modal loop, if any
+/// (read without its lock, `published`).
+fn menu_program() -> Option<u64> {
+    RUNNING.lock().unwrap().0.iter().find(|r| r.shown.in_menu()).map(|r| r.id)
 }
 
 /// The process whose window at (x, y) does not respond, if it does not.

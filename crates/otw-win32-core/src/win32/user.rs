@@ -5219,6 +5219,10 @@ fn next_raw_input_until(
             }
             return None;
         }
+        // A modal loop (a menu, a window being moved) waits for input as
+        // GetMessage does: the thread answers, it is not "Not
+        // responding" (an icon's menu left open, #556).
+        crate::win32::procs::waits(ctx, memory.current_thread());
         memory.pump(true);
     }
 }
