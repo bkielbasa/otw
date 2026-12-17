@@ -1,11 +1,15 @@
 /* HEADERS.EXE (64-bit) and HEADERS32.EXE (32-bit): a header control with
- * a filter row and checkboxes, and a list view whose header has a
- * checkbox that ticks every item, as programs make them (#608).
+ * a filter row and checkboxes, a drop-down button, an overflow button and
+ * the keyboard focus, and a list view whose header has a checkbox that
+ * ticks every item, as programs make them (#608, #619).
  *
  * Its window (a popup at (40, 40), 360 x 220) holds a SysHeader32 with
- * HDS_BUTTONS | HDS_FILTERBAR | HDS_CHECKBOXES, laid out with HDM_LAYOUT:
- * "Name" (120 wide, HDF_CHECKBOX | HDF_CHECKED, a string filter "abc")
- * and "Size" (100, a number filter 42); HDM_SETFILTERCHANGETIMEOUT 300.
+ * HDS_BUTTONS | HDS_FILTERBAR | HDS_CHECKBOXES | HDS_OVERFLOW, laid out
+ * with HDM_LAYOUT: "Name" (120 wide, HDF_CHECKBOX | HDF_CHECKED, a string
+ * filter "abc"), "Size" (100, a number filter 42), "Date" (90,
+ * HDF_SPLITBUTTON, a date filter 2026-12-17) and "More" (80, past the
+ * window's right: the overflow button shows); HDM_SETFILTERCHANGETIMEOUT
+ * 0 (nothing changes: "keep OLD"), then 300.
  * Under it, at (0, 80), a report-view list view with LVS_EX_CHECKBOXES,
  * one column "File" (150) whose title has a checkbox (HDS_CHECKBOXES set
  * on the list's header, HDF_CHECKBOX on the item), and the items "one"
@@ -18,8 +22,14 @@
  * filter read back with HDM_GETITEM), "button ITEM L T R B" (answered
  * TRUE: the filter changed), "click ITEM", "liststate ITEM FMT" (the
  * list's header's checkbox: every item ticked or not, the checkbox with
- * them) and "listchecked N". Escape closes it: "final FMT TEXT" (the
- * first item's format and filter). */
+ * them), "listchecked N", "editfilter R" (HDM_EDITFILTER on the list's
+ * header, which has no filter row), "dropdownrect L T R B"
+ * (HDM_GETITEMDROPDOWNRECT), "overflowrect R L T R B"
+ * (HDM_GETOVERFLOWRECT), "dropdown ITEM" (HDN_DROPDOWN), "overflow ITEM"
+ * (HDN_OVERFLOWCLICK: it gives the header the focus, on that item) and
+ * "key ITEM VK" (HDN_ITEMKEYDOWN; Escape there closes it). A date filter
+ * is written yyyy-mm-dd. At the end: "final FMT TEXT" (the first item's
+ * format and filter). */
 #include "win.h"
 
 typedef struct { HWND hwndFrom; UINT_PTR idFrom; UINT code; } NMHDR;
@@ -64,6 +74,7 @@ IMPORT LONG WINAPI SetWindowLongA(HWND, int, LONG);
 IMPORT BOOL WINAPI DestroyWindow(HWND);
 IMPORT HANDLE WINAPI GetStdHandle(DWORD);
 IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
+IMPORT HWND WINAPI SetFocus(HWND);
 
 #define WS_POPUP 0x80000000
 #define WS_CHILD 0x40000000
@@ -78,6 +89,16 @@ IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
 #define HDS_BUTTONS 0x2
 #define HDS_FILTERBAR 0x100
 #define HDS_CHECKBOXES 0x400
+#define HDS_OVERFLOW 0x1000
+#define HDF_SPLITBUTTON 0x1000000
+#define HDFT_ISDATE 2
+#define HDM_EDITFILTER 0x1217
+#define HDM_GETITEMDROPDOWNRECT 0x1219
+#define HDM_GETOVERFLOWRECT 0x121A
+#define HDM_SETFOCUSEDITEM 0x121C
+#define HDN_ITEMKEYDOWN (-317)
+#define HDN_DROPDOWN (-318)
+#define HDN_OVERFLOWCLICK (-319)
 #define HDI_WIDTH 0x1
 #define HDI_TEXT 0x2
 #define HDI_FORMAT 0x4
@@ -125,7 +146,7 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
     return d;
 }
 
-static HWND header, list, list_header;
+static HWND window, header, list, list_header;
 static char line[256];
 static int used;
 
@@ -166,6 +187,7 @@ static void say(const char *word, int count, int a, int b, int c, int d) {
 static void say_filter(const char *word, int item, int with_format) {
     char text[64];
     int number = 0;
+    WORD date[8] = {0};
     HDTEXTFILTERA filter = {text, sizeof text};
     HDITEMA hdi;
     memset(&hdi, 0, sizeof hdi);
@@ -177,6 +199,10 @@ static void say_filter(const char *word, int item, int with_format) {
         hdi.pvFilter = &number;
         SendMessageA(header, HDM_GETITEMA, item, (LPARAM)&hdi);
     }
+    if ((hdi.type & 0xF) == HDFT_ISDATE) {
+        hdi.pvFilter = date;
+        SendMessageA(header, HDM_GETITEMA, item, (LPARAM)&hdi);
+    }
     used = 0;
     put(word);
     put(" ");
@@ -185,7 +211,15 @@ static void say_filter(const char *word, int item, int with_format) {
     put_int(with_format ? hdi.fmt : (int)hdi.type);
     put(" ");
     if ((hdi.type & 0xF) == HDFT_ISNUMBER) put_int(number);
-    else put(text);
+    else if ((hdi.type & 0xF) == HDFT_ISDATE) {
+        put_int(date[0]);
+        put(date[1] < 10 ? "-0" : "-");
+        put_int(date[1]);
+        put(date[3] < 10 ? "-0" : "-");
+        put_int(date[3]);
+        put(" ");
+        put_int(date[2]); /* the day of the week */
+    } else put(text);
     line[used++] = '\n';
     DWORD written;
     WriteFile(GetStdHandle((DWORD)-11), line, (DWORD)used, &written, 0);
@@ -213,10 +247,10 @@ static void set_checked(HWND hdr, int item, int checked) {
     SendMessageA(hdr, HDM_SETITEMA, item, (LPARAM)&hdi);
 }
 
-static void create(HWND window) {
+static void create(void) {
     INITCOMMONCONTROLSEX icc = {sizeof icc, 0x1 | 0x4000}; /* ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES */
     InitCommonControlsEx(&icc);
-    header = CreateWindowExA(0, "SysHeader32", "", WS_CHILD | HDS_BUTTONS | HDS_FILTERBAR | HDS_CHECKBOXES, 0, 0, 0, 0, window, (HMENU)1, GetModuleHandleA(0), 0);
+    header = CreateWindowExA(0, "SysHeader32", "", WS_CHILD | HDS_BUTTONS | HDS_FILTERBAR | HDS_CHECKBOXES | HDS_OVERFLOW, 0, 0, 0, 0, window, (HMENU)1, GetModuleHandleA(0), 0);
     RECT rc = {0, 0, 360, 220};
     WINDOWPOS wp;
     HDLAYOUT layout = {&rc, &wp};
@@ -229,7 +263,19 @@ static void create(HWND window) {
     static int size_filter = 42;
     insert_item(0, "Name", 120, HDF_STRING | HDF_CHECKBOX | HDF_CHECKED, HDFT_ISSTRING, &name_filter);
     insert_item(1, "Size", 100, HDF_STRING | HDF_RIGHT, HDFT_ISNUMBER, &size_filter);
+    static WORD date_filter[8] = {2026, 12, 4, 17, 0, 0, 0, 0};
+    insert_item(2, "Date", 90, HDF_STRING | HDF_SPLITBUTTON, HDFT_ISDATE, date_filter);
+    insert_item(3, "More", 80, HDF_STRING, HDFT_ISSTRING | HDFT_HASNOVALUE, 0);
+    /* 0 changes nothing (Windows, Wine's tests): the old one both times. */
+    say("keep", 1, (int)SendMessageA(header, HDM_SETFILTERCHANGETIMEOUT, 0, 0), 0, 0, 0);
     say("timeout", 1, (int)SendMessageA(header, HDM_SETFILTERCHANGETIMEOUT, 0, 300), 0, 0, 0);
+    RECT r;
+    memset(&r, 0, sizeof r);
+    int got = (int)SendMessageA(header, HDM_GETITEMDROPDOWNRECT, 2, (LPARAM)&r);
+    if (got) say("dropdownrect", 4, r.left, r.top, r.right, r.bottom);
+    memset(&r, 0, sizeof r);
+    got = (int)SendMessageA(header, HDM_GETOVERFLOWRECT, 0, (LPARAM)&r);
+    say("overflowrect", 4, got, r.left, r.top, r.right);
 
     list = CreateWindowExA(0, "SysListView32", "", WS_CHILD | WS_VISIBLE | LVS_REPORT, 0, 80, 300, 100, window, (HMENU)2, GetModuleHandleA(0), 0);
     SendMessageA(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
@@ -257,6 +303,10 @@ static void create(HWND window) {
     SendMessageA(list_header, HDM_GETITEMA, 0, (LPARAM)&hdi);
     hdi.fmt |= HDF_CHECKBOX;
     SendMessageA(list_header, HDM_SETITEMA, 0, (LPARAM)&hdi);
+    /* HDM_EDITFILTER without a filter row: TRUE on Windows (Wine's
+     * tests); the edit it opens goes when the focus does. */
+    say("editfilter", 1, (int)SendMessageA(list_header, HDM_EDITFILTER, 0, 0), 0, 0, 0);
+    SetFocus(window);
 }
 
 static LRESULT notified(NMHDR *nm) {
@@ -305,6 +355,19 @@ static LRESULT notified(NMHDR *nm) {
     case HDN_ITEMCLICKA:
         say("click", 1, nh->iItem, 0, 0, 0);
         return 0;
+    case HDN_DROPDOWN:
+        say("dropdown", 1, nh->iItem, 0, 0, 0);
+        return 0;
+    case HDN_OVERFLOWCLICK:
+        /* The item that does not fit gets the keyboard focus. */
+        say("overflow", 1, nh->iItem, 0, 0, 0);
+        SendMessageA(header, HDM_SETFOCUSEDITEM, 0, nh->iItem);
+        SetFocus(header);
+        return 0;
+    case HDN_ITEMKEYDOWN:
+        say("key", 2, nh->iItem, nh->iButton, 0, 0);
+        if (nh->iButton == VK_ESCAPE) DestroyWindow(window);
+        return 0;
     }
     return 0;
 }
@@ -312,7 +375,8 @@ static LRESULT notified(NMHDR *nm) {
 static LRESULT WINAPI proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     switch (msg) {
     case WM_CREATE:
-        create(hwnd);
+        window = hwnd;
+        create();
         return 0;
     case WM_NOTIFY:
         return notified((NMHDR *)lparam);
