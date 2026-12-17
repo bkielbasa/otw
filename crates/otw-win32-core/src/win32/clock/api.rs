@@ -118,13 +118,18 @@ pub fn zone_of_bytes(bytes: &[u8]) -> Zone {
             .map(|z| z.key)
             .unwrap_or_else(|| standard_name.clone());
     }
+    let known = zone::find(&key);
     Zone {
-        display: zone::find(&key).map(|z| z.display).unwrap_or_else(|| key.clone()),
+        display: known.as_ref().map(|z| z.display.clone()).unwrap_or_else(|| key.clone()),
         key,
         standard_name,
         daylight_name: read_fixed_wide(&bytes[88..152]),
         tzi,
         daylight_disabled: dynamic && bytes[428] != 0,
+        // A DYNAMIC_TIME_ZONE_INFORMATION names a zone of the database,
+        // whose rule of each year applies; a TIME_ZONE_INFORMATION's one
+        // rule is for every year.
+        dynamic: if dynamic { known.and_then(|z| z.dynamic) } else { None },
     }
 }
 
@@ -162,7 +167,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(u32::from(super::set_now_us(utc)))
         }
         "GetTimeZoneInformation" | "GetDynamicTimeZoneInformation" => {
-            let zone = zone::current();
+            // This year's rule (Windows keeps it in TimeZoneInformation).
+            let zone = zone::current().in_year(zone::this_year());
             let bytes = if name == "GetTimeZoneInformation" { tzi_bytes(&zone) } else { dtzi_bytes(&zone) };
             let _ = memory.write_bytes(args[0], &bytes);
             ok(zone::zone_id(&zone, super::now_secs()))
@@ -175,10 +181,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             zone::save(&read_zone(memory, args[0], size));
             ok(1)
         }
-        // (year, zone or NULL for the machine's, &TIME_ZONE_INFORMATION)
+        // (year, zone or NULL for the machine's, &TIME_ZONE_INFORMATION):
+        // the zone's rule that year (its `Dynamic DST` entry).
         "GetTimeZoneInformationForYear" => {
             let zone = if args[1] == 0 { zone::current() } else { read_zone(memory, args[1], DTZI_SIZE) };
-            let _ = memory.write_bytes(args[2], &tzi_bytes(&zone));
+            let _ = memory.write_bytes(args[2], &tzi_bytes(&zone.in_year(args[0] as u16 as i64)));
             ok(1)
         }
         // (index, &DYNAMIC_TIME_ZONE_INFORMATION): the zones OTW knows.
@@ -223,7 +230,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 /// `_dstbias`, `_tzname`): standard bias in seconds west of UTC, whether
 /// it has daylight time, the daylight bias in seconds, the two names.
 pub fn crt_zone() -> (i32, i32, i32, String, String) {
-    let zone = zone::current();
+    let zone = zone::current().in_year(zone::this_year());
     let tzi = &zone.tzi;
     let observes = zone.observes_daylight();
     (
@@ -261,8 +268,13 @@ pub fn crt_utc(local_secs: i64, isdst: i32) -> i64 {
 
 fn crt_utc_in_range(local_secs: i64, isdst: i32) -> i64 {
     let zone = zone::current();
+    if isdst < 0 {
+        return zone::to_utc_us(&zone, local_secs * 1_000_000).div_euclid(1_000_000);
+    }
+    // The rule of the local time's year.
+    let zone = zone.in_year(super::civil_from_days(local_secs.div_euclid(86_400)).0);
     let tzi = &zone.tzi;
-    if isdst < 0 || !zone.observes_daylight() {
+    if !zone.observes_daylight() {
         return zone::to_utc_us(&zone, local_secs * 1_000_000).div_euclid(1_000_000);
     }
     let bias = tzi.bias + if isdst > 0 { tzi.daylight_bias } else { tzi.standard_bias };
@@ -403,8 +415,9 @@ mod tests {
         let ctx = ApiContext::default();
         let mut m = Sparse::new(8);
         assert_eq!(call(&ctx, &mut m, "EnumDynamicTimeZoneInformation", &[0, 0x1000]), 0);
-        assert_eq!(wide_at(&mut m, 0x1000 + 172), zone::ZONES[0].0);
-        let past = zone::ZONES.len() as u32;
+        assert_eq!(wide_at(&mut m, 0x1000 + 172), zone::zones()[0].key);
+        let past = zone::zones().len() as u32;
+        assert!(past >= 140);
         assert_eq!(call(&ctx, &mut m, "EnumDynamicTimeZoneInformation", &[past, 0x1000]), ERROR_NO_MORE_ITEMS);
         // A zone goes through the structure and back unchanged.
         let mut sydney = zone::find("AUS Eastern Standard Time").unwrap();
@@ -449,5 +462,57 @@ mod tests {
         assert_eq!(last, CRT_TIME_MAX);
         assert_eq!(crt_utc(last - 5 * 3600, 0), CRT_TIME_MAX);
         assert_eq!(crt_utc(last - 5 * 3600 + 1, 0), -1, "after 3000");
+    }
+
+    fn date_at(memory: &mut Sparse, va: u32) -> (u16, u16, u16, u16) {
+        let t = SystemTime::from_bytes(&memory.read_bytes(va, 16).unwrap());
+        (t.month, t.weekday, t.day, t.hour)
+    }
+
+    #[test]
+    fn a_years_rule_is_that_years_dynamic_dst_entry() {
+        let _drive = Drive::new("year");
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        let pacific = zone::find("Pacific Standard Time").unwrap();
+        let _ = m.write_bytes(0x1000, &dtzi_bytes(&pacific));
+        // 2006: the first Sunday of April to the last of October, 02:00.
+        assert_eq!(call(&ctx, &mut m, "GetTimeZoneInformationForYear", &[2006, 0x1000, 0x2000]), 1);
+        assert_eq!(m.read_u32(0x2000), Some(480));
+        assert_eq!(date_at(&mut m, 0x2000 + 152), (4, 0, 1, 2));
+        assert_eq!(date_at(&mut m, 0x2000 + 68), (10, 0, 5, 2));
+        // 2007 on: the second Sunday of March to the first of November.
+        call(&ctx, &mut m, "GetTimeZoneInformationForYear", &[2007, 0x1000, 0x2000]);
+        assert_eq!((date_at(&mut m, 0x2000 + 152), date_at(&mut m, 0x2000 + 68)), ((3, 0, 2, 2), (11, 0, 1, 2)));
+        // Mexico City in 2023: no daylight time, no dates.
+        let _ = m.write_bytes(0x1000, &dtzi_bytes(&zone::find("Central Standard Time (Mexico)").unwrap()));
+        call(&ctx, &mut m, "GetTimeZoneInformationForYear", &[2023, 0x1000, 0x2000]);
+        assert_eq!(m.read_bytes(0x2000 + 152, 16).unwrap(), vec![0; 16]);
+        call(&ctx, &mut m, "GetTimeZoneInformationForYear", &[2022, 0x1000, 0x2000]);
+        assert_eq!(date_at(&mut m, 0x2000 + 152), (4, 0, 1, 2));
+        // NULL: the machine's zone.
+        zone::save(&pacific);
+        call(&ctx, &mut m, "GetTimeZoneInformationForYear", &[2006, 0, 0x2000]);
+        assert_eq!(date_at(&mut m, 0x2000 + 152), (4, 0, 1, 2));
+    }
+
+    #[test]
+    fn the_ex_conversions_use_the_years_rule_and_the_plain_ones_the_rule_given() {
+        let _drive = Drive::new("ex");
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        let pacific = zone::find("Pacific Standard Time").unwrap();
+        let _ = m.write_bytes(0x1000, &dtzi_bytes(&pacific));
+        // 2006-03-20 20:00 UTC: 12:00 PST that year (13:00 PDT by today's rule).
+        let at = SystemTime { year: 2006, month: 3, weekday: 1, day: 20, hour: 20, minute: 0, second: 0, millis: 0 };
+        let _ = m.write_bytes(0x2000, &at.to_bytes());
+        assert_eq!(call(&ctx, &mut m, "SystemTimeToTzSpecificLocalTimeEx", &[0x1000, 0x2000, 0x3000]), 1);
+        assert_eq!(SystemTime::from_bytes(&m.read_bytes(0x3000, 16).unwrap()).hour, 12);
+        assert_eq!(call(&ctx, &mut m, "TzSpecificLocalTimeToSystemTimeEx", &[0x1000, 0x3000, 0x4000]), 1);
+        assert_eq!(SystemTime::from_bytes(&m.read_bytes(0x4000, 16).unwrap()), at);
+        // The plain function has only the TIME_ZONE_INFORMATION's one rule.
+        let _ = m.write_bytes(0x1000, &tzi_bytes(&pacific));
+        call(&ctx, &mut m, "SystemTimeToTzSpecificLocalTime", &[0x1000, 0x2000, 0x3000]);
+        assert_eq!(SystemTime::from_bytes(&m.read_bytes(0x3000, 16).unwrap()).hour, 13);
     }
 }

@@ -1427,7 +1427,7 @@ pub(crate) mod tests {
         let key3 = format!("{hkcu}\\{ADDITIONAL}\\3");
         registry::set(&key3, "Enable", REG_DWORD, &1u32.to_le_bytes());
         registry::set(&key3, "TzRegKeyName", REG_SZ, b"Mars Standard Time");
-        assert_eq!(Prefs::load(hkcu).clocks[1], OtherClock { name: "Osaka".into(), zone: "Tokyo Standard Time".into() });
+        assert_eq!(Prefs::load(hkcu).clocks[1], OtherClock { name: "Tokyo".into(), zone: "Tokyo Standard Time".into() });
         assert_eq!(Prefs::load(hkcu).clocks.len(), 2);
         registry::set(&key, "Enable", REG_DWORD, &0u32.to_le_bytes());
         assert_eq!(Prefs::load(hkcu).clocks.len(), 1);
@@ -1443,17 +1443,21 @@ pub(crate) mod tests {
         let london = find_places("lond");
         assert_eq!(london[0], Place { name: "London".into(), zone: "GMT Standard Time".into(), offset: "UTC+00:00".into() });
         let names: Vec<&str> = london.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["London", "Dublin", "Edinburgh", "Lisbon"], "then the others of its zone");
+        assert_eq!(names, ["London", "Canaries", "Dublin", "Faroes", "Guernsey", "Isle of Man", "Jersey", "Lisbon"], "then the others of its zone");
         let tokyo = find_places("tokyo");
         assert_eq!((tokyo[0].name.as_str(), tokyo[0].offset.as_str()), ("Tokyo", "UTC+09:00"), "the place named first, then its zone's others");
         assert_eq!(zone_offset("(UTC) Coordinated Universal Time"), "UTC+00:00");
         assert_eq!(zone_offset("(UTC+05:30) Chennai, Kolkata, Mumbai, New Delhi"), "UTC+05:30");
-        assert_eq!(tokyo.len(), 3, "Osaka and Sapporo share its zone");
-        assert!(find_places("UTC+05:30").iter().any(|p| p.name == "Mumbai"));
-        assert!(find_places("eastern standard").iter().any(|p| p.name == "Eastern Time (US & Canada)"));
+        assert_eq!(tokyo.len(), 4, "Dili, Jayapura and Palau share its zone");
+        assert!(find_places("UTC+05:30").iter().any(|p| p.name == "Kolkata"));
+        assert!(find_places("eastern standard").iter().any(|p| p.name == "New York"));
+        // Places whose zone OTW once lacked.
+        for (place, key) in [("Casablanca", "Morocco Standard Time"), ("Amman", "Jordan Standard Time"), ("Hong Kong", "China Standard Time"), ("Kamchatka", "Russia Time Zone 11"), ("Chatham Islands", "Chatham Islands Standard Time")] {
+            assert!(find_places(place).iter().any(|p| p.name == place && p.zone == key), "{place}");
+        }
         assert!(find_places("UTC").iter().any(|p| p.name == "Coordinated Universal Time" && p.zone == "UTC"));
         assert!(find_places("zzzz").is_empty());
-        assert_eq!(place_of(&find("GMT Standard Time").unwrap()), "Dublin");
+        assert_eq!(place_of(&find("GMT Standard Time").unwrap()), "London");
     }
 
     #[test]

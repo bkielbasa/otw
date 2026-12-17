@@ -1,7 +1,12 @@
 //! Time zones as Windows describes them: a bias from UTC and, for zones
 //! with daylight saving time, the yearly rules of when it starts and ends
 //! (`TIME_ZONE_INFORMATION`, the `TZI` value of the registry's time zone
-//! database).
+//! database), with a rule of its own for each year whose rules were
+//! different (the `Dynamic DST` key: the US before 2007, Mexico before
+//! 2023, Egypt, Morocco, Kazakhstan's move in 2024...).
+//!
+//! The zones and their rules are `zones_data`, generated from the IANA
+//! time zone database and Unicode CLDR by `scripts/gen-timezones.py`.
 //!
 //! The machine's zone is kept where Windows keeps it,
 //! `HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation`, and the
@@ -11,12 +16,16 @@
 //! A rule is a SYSTEMTIME with year 0: the `day`th (1-4, 5 the last)
 //! `weekday` of `month`, at a local time of day: daylight time starts at
 //! that time of standard time, and ends at that time of daylight time.
+//! A year whose standard offset changed is, as on Windows, a "daylight"
+//! period from 1 January to the change (or from the change to the end of
+//! the year) at the old offset.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::zones_data as data;
 use super::{civil_from_days, days_from_civil, days_in_month, SystemTime};
 use crate::win32::registry;
 
@@ -76,135 +85,126 @@ impl Tzi {
 pub struct Zone {
     /// Its name in the database (`TimeZoneKeyName`), e.g. "Pacific Standard Time".
     pub key: String,
-    /// "(UTC-08:00) Pacific Time (US & Canada)".
+    /// "(UTC-08:00) Los Angeles".
     pub display: String,
     pub standard_name: String,
     pub daylight_name: String,
+    /// The rule (for a zone of the database: its latest).
     pub tzi: Tzi,
     /// "Adjust for daylight saving time automatically" is off.
     pub daylight_disabled: bool,
+    /// The zone of the database (an index of `zones_data::ZONES`) whose
+    /// rule for each year is used instead of `tzi`: None for a zone a
+    /// program described with a TIME_ZONE_INFORMATION alone, which has
+    /// the one rule for every year.
+    pub dynamic: Option<usize>,
 }
 
 impl Zone {
-    /// Whether this zone, as set, moves its clocks for daylight saving.
+    /// Whether this zone, as set, moves its clocks for daylight saving
+    /// (by its latest rule).
     pub fn observes_daylight(&self) -> bool {
         self.tzi.has_daylight() && !self.daylight_disabled
     }
-}
 
-/// A rule: the `week`th (5 the last) `weekday` of `month` at `hour`:`minute`.
-const fn rule(month: u16, weekday: u16, week: u16, hour: u16, minute: u16, second: u16, millis: u16) -> SystemTime {
-    SystemTime { year: 0, month, weekday, day: week, hour, minute, second, millis }
-}
-
-const NONE: SystemTime = rule(0, 0, 0, 0, 0, 0, 0);
-const US: (SystemTime, SystemTime) = (rule(3, 0, 2, 2, 0, 0, 0), rule(11, 0, 1, 2, 0, 0, 0));
-const EU_CET: (SystemTime, SystemTime) = (rule(3, 0, 5, 2, 0, 0, 0), rule(10, 0, 5, 3, 0, 0, 0));
-const EU_GMT: (SystemTime, SystemTime) = (rule(3, 0, 5, 1, 0, 0, 0), rule(10, 0, 5, 2, 0, 0, 0));
-const EU_EET: (SystemTime, SystemTime) = (rule(3, 0, 5, 3, 0, 0, 0), rule(10, 0, 5, 4, 0, 0, 0));
-const EU_AZORES: (SystemTime, SystemTime) = (rule(3, 0, 5, 0, 0, 0, 0), rule(10, 0, 5, 1, 0, 0, 0));
-const AUSTRALIA: (SystemTime, SystemTime) = (rule(10, 0, 1, 2, 0, 0, 0), rule(4, 0, 1, 3, 0, 0, 0));
-const NEW_ZEALAND: (SystemTime, SystemTime) = (rule(9, 0, 5, 2, 0, 0, 0), rule(4, 0, 1, 3, 0, 0, 0));
-const ISRAEL: (SystemTime, SystemTime) = (rule(3, 5, 5, 2, 0, 0, 0), rule(10, 0, 5, 2, 0, 0, 0));
-const EGYPT: (SystemTime, SystemTime) = (rule(4, 5, 5, 0, 0, 0, 0), rule(10, 4, 5, 23, 59, 59, 999));
-const CHILE: (SystemTime, SystemTime) = (rule(9, 6, 1, 23, 59, 59, 999), rule(4, 6, 1, 23, 59, 59, 999));
-const NO_DST: (SystemTime, SystemTime) = (NONE, NONE);
-
-/// (key, display, standard name, bias in minutes, (daylight start, end)).
-type Entry = (&'static str, &'static str, &'static str, i32, (SystemTime, SystemTime));
-
-/// The zones OTW knows, west to east, as Windows names them.
-pub const ZONES: &[Entry] = &[
-    ("Dateline Standard Time", "(UTC-12:00) International Date Line West", "Dateline Standard Time", 720, NO_DST),
-    ("UTC-11", "(UTC-11:00) Coordinated Universal Time-11", "UTC-11", 660, NO_DST),
-    ("Hawaiian Standard Time", "(UTC-10:00) Hawaii", "Hawaiian Standard Time", 600, NO_DST),
-    ("Alaskan Standard Time", "(UTC-09:00) Alaska", "Alaskan Standard Time", 540, US),
-    ("Pacific Standard Time", "(UTC-08:00) Pacific Time (US & Canada)", "Pacific Standard Time", 480, US),
-    ("US Mountain Standard Time", "(UTC-07:00) Arizona", "US Mountain Standard Time", 420, NO_DST),
-    ("Mountain Standard Time", "(UTC-07:00) Mountain Time (US & Canada)", "Mountain Standard Time", 420, US),
-    ("Central America Standard Time", "(UTC-06:00) Central America", "Central America Standard Time", 360, NO_DST),
-    ("Central Standard Time", "(UTC-06:00) Central Time (US & Canada)", "Central Standard Time", 360, US),
-    ("Central Standard Time (Mexico)", "(UTC-06:00) Guadalajara, Mexico City, Monterrey", "Central Standard Time (Mexico)", 360, NO_DST),
-    ("Canada Central Standard Time", "(UTC-06:00) Saskatchewan", "Canada Central Standard Time", 360, NO_DST),
-    ("SA Pacific Standard Time", "(UTC-05:00) Bogota, Lima, Quito, Rio Branco", "SA Pacific Standard Time", 300, NO_DST),
-    ("Eastern Standard Time", "(UTC-05:00) Eastern Time (US & Canada)", "Eastern Standard Time", 300, US),
-    ("Atlantic Standard Time", "(UTC-04:00) Atlantic Time (Canada)", "Atlantic Standard Time", 240, US),
-    ("Venezuela Standard Time", "(UTC-04:00) Caracas", "Venezuela Standard Time", 240, NO_DST),
-    ("Pacific SA Standard Time", "(UTC-04:00) Santiago", "Pacific SA Standard Time", 240, CHILE),
-    ("Newfoundland Standard Time", "(UTC-03:30) Newfoundland", "Newfoundland Standard Time", 210, US),
-    ("E. South America Standard Time", "(UTC-03:00) Brasilia", "E. South America Standard Time", 180, NO_DST),
-    ("Argentina Standard Time", "(UTC-03:00) City of Buenos Aires", "Argentina Standard Time", 180, NO_DST),
-    ("UTC-02", "(UTC-02:00) Coordinated Universal Time-02", "UTC-02", 120, NO_DST),
-    ("Azores Standard Time", "(UTC-01:00) Azores", "Azores Standard Time", 60, EU_AZORES),
-    ("Cape Verde Standard Time", "(UTC-01:00) Cabo Verde Is.", "Cape Verde Standard Time", 60, NO_DST),
-    ("UTC", "(UTC) Coordinated Universal Time", "Coordinated Universal Time", 0, NO_DST),
-    ("GMT Standard Time", "(UTC+00:00) Dublin, Edinburgh, Lisbon, London", "GMT Standard Time", 0, EU_GMT),
-    ("Greenwich Standard Time", "(UTC+00:00) Monrovia, Reykjavik", "Greenwich Standard Time", 0, NO_DST),
-    ("W. Europe Standard Time", "(UTC+01:00) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna", "W. Europe Standard Time", -60, EU_CET),
-    ("Central Europe Standard Time", "(UTC+01:00) Belgrade, Bratislava, Budapest, Ljubljana, Prague", "Central Europe Standard Time", -60, EU_CET),
-    ("Romance Standard Time", "(UTC+01:00) Brussels, Copenhagen, Madrid, Paris", "Romance Standard Time", -60, EU_CET),
-    ("Central European Standard Time", "(UTC+01:00) Sarajevo, Skopje, Warsaw, Zagreb", "Central European Standard Time", -60, EU_CET),
-    ("W. Central Africa Standard Time", "(UTC+01:00) West Central Africa", "W. Central Africa Standard Time", -60, NO_DST),
-    ("GTB Standard Time", "(UTC+02:00) Athens, Bucharest", "GTB Standard Time", -120, EU_EET),
-    ("Egypt Standard Time", "(UTC+02:00) Cairo", "Egypt Standard Time", -120, EGYPT),
-    ("South Africa Standard Time", "(UTC+02:00) Harare, Pretoria", "South Africa Standard Time", -120, NO_DST),
-    ("FLE Standard Time", "(UTC+02:00) Helsinki, Kyiv, Riga, Sofia, Tallinn, Vilnius", "FLE Standard Time", -120, EU_EET),
-    ("Israel Standard Time", "(UTC+02:00) Jerusalem", "Jerusalem Standard Time", -120, ISRAEL),
-    ("Turkey Standard Time", "(UTC+03:00) Istanbul", "Turkey Standard Time", -180, NO_DST),
-    ("Arab Standard Time", "(UTC+03:00) Kuwait, Riyadh", "Arab Standard Time", -180, NO_DST),
-    ("Russian Standard Time", "(UTC+03:00) Moscow, St. Petersburg", "Russia TZ 2 Standard Time", -180, NO_DST),
-    ("E. Africa Standard Time", "(UTC+03:00) Nairobi", "E. Africa Standard Time", -180, NO_DST),
-    ("Iran Standard Time", "(UTC+03:30) Tehran", "Iran Standard Time", -210, NO_DST),
-    ("Arabian Standard Time", "(UTC+04:00) Abu Dhabi, Muscat", "Arabian Standard Time", -240, NO_DST),
-    ("Afghanistan Standard Time", "(UTC+04:30) Kabul", "Afghanistan Standard Time", -270, NO_DST),
-    ("Ekaterinburg Standard Time", "(UTC+05:00) Ekaterinburg", "Russia TZ 4 Standard Time", -300, NO_DST),
-    ("Pakistan Standard Time", "(UTC+05:00) Islamabad, Karachi", "Pakistan Standard Time", -300, NO_DST),
-    ("India Standard Time", "(UTC+05:30) Chennai, Kolkata, Mumbai, New Delhi", "India Standard Time", -330, NO_DST),
-    ("Sri Lanka Standard Time", "(UTC+05:30) Sri Jayawardenepura", "Sri Lanka Standard Time", -330, NO_DST),
-    ("Nepal Standard Time", "(UTC+05:45) Kathmandu", "Nepal Standard Time", -345, NO_DST),
-    ("Bangladesh Standard Time", "(UTC+06:00) Dhaka", "Bangladesh Standard Time", -360, NO_DST),
-    ("Myanmar Standard Time", "(UTC+06:30) Yangon (Rangoon)", "Myanmar Standard Time", -390, NO_DST),
-    ("SE Asia Standard Time", "(UTC+07:00) Bangkok, Hanoi, Jakarta", "SE Asia Standard Time", -420, NO_DST),
-    ("China Standard Time", "(UTC+08:00) Beijing, Chongqing, Hong Kong, Urumqi", "China Standard Time", -480, NO_DST),
-    ("Singapore Standard Time", "(UTC+08:00) Kuala Lumpur, Singapore", "Malay Peninsula Standard Time", -480, NO_DST),
-    ("Taipei Standard Time", "(UTC+08:00) Taipei", "Taipei Standard Time", -480, NO_DST),
-    ("W. Australia Standard Time", "(UTC+08:00) Perth", "W. Australia Standard Time", -480, NO_DST),
-    ("Tokyo Standard Time", "(UTC+09:00) Osaka, Sapporo, Tokyo", "Tokyo Standard Time", -540, NO_DST),
-    ("Korea Standard Time", "(UTC+09:00) Seoul", "Korea Standard Time", -540, NO_DST),
-    ("Cen. Australia Standard Time", "(UTC+09:30) Adelaide", "Cen. Australia Standard Time", -570, AUSTRALIA),
-    ("AUS Central Standard Time", "(UTC+09:30) Darwin", "AUS Central Standard Time", -570, NO_DST),
-    ("E. Australia Standard Time", "(UTC+10:00) Brisbane", "E. Australia Standard Time", -600, NO_DST),
-    ("AUS Eastern Standard Time", "(UTC+10:00) Canberra, Melbourne, Sydney", "AUS Eastern Standard Time", -600, AUSTRALIA),
-    ("West Pacific Standard Time", "(UTC+10:00) Guam, Port Moresby", "West Pacific Standard Time", -600, NO_DST),
-    ("Central Pacific Standard Time", "(UTC+11:00) Solomon Is., New Caledonia", "Central Pacific Standard Time", -660, NO_DST),
-    ("New Zealand Standard Time", "(UTC+12:00) Auckland, Wellington", "New Zealand Standard Time", -720, NEW_ZEALAND),
-    ("Fiji Standard Time", "(UTC+12:00) Fiji", "Fiji Standard Time", -720, NO_DST),
-    ("Tonga Standard Time", "(UTC+13:00) Nuku'alofa", "Tonga Standard Time", -780, NO_DST),
-    ("Line Islands Standard Time", "(UTC+14:00) Kiritimati Island", "Line Islands Standard Time", -840, NO_DST),
-];
-
-fn of_entry(entry: &Entry) -> Zone {
-    let (key, display, standard_name, bias, (daylight, standard)) = *entry;
-    let has = standard.month != 0;
-    let daylight_name = if key == "UTC" { standard_name.to_string() } else { standard_name.replace("Standard", "Daylight") };
-    Zone {
-        key: key.into(),
-        display: display.into(),
-        standard_name: standard_name.into(),
-        daylight_name,
-        tzi: Tzi { bias, standard_bias: 0, daylight_bias: if has { -60 } else { 0 }, standard, daylight },
-        daylight_disabled: false,
+    /// The zone with the rule of `year` as its rule (what Windows gives
+    /// for that year: GetTimeZoneInformationForYear).
+    pub fn in_year(&self, year: i64) -> Zone {
+        Zone { tzi: tzi_for_year(self, year), ..self.clone() }
     }
 }
 
-/// Every zone OTW knows.
+/// A rule's date from the table (see `zones_data`).
+fn unpack(packed: u32) -> SystemTime {
+    let field = |shift: u32, bits: u32| ((packed >> shift) & ((1 << bits) - 1)) as u16;
+    if packed == 0 {
+        return SystemTime::default();
+    }
+    let (month, weekday, week, minutes) = (field(0, 4), field(4, 3), field(7, 3), field(10, 11));
+    let (hour, minute, second, millis) = if field(21, 1) != 0 { (23, 59, 59, 999) } else { (minutes / 60, minutes % 60, 0, 0) };
+    SystemTime { year: 0, month, weekday, day: week, hour, minute, second, millis }
+}
+
+fn rule(index: u16) -> Tzi {
+    let (bias, daylight_bias, standard, daylight) = data::RULES[index as usize];
+    Tzi { bias: bias.into(), standard_bias: 0, daylight_bias: daylight_bias.into(), standard: unpack(standard), daylight: unpack(daylight) }
+}
+
+/// A zone of the database: (from year, rule) for each year its rule
+/// changed, the first for every year before it, the last for every year
+/// after.
+fn years(index: usize) -> &'static [(u16, u16)] {
+    data::ZONES[index].3
+}
+
+/// The rule of a zone of the database in `year`.
+fn rule_in(index: usize, year: i64) -> Tzi {
+    let years = years(index);
+    let at = years.partition_point(|&(from, _)| from as i64 <= year).max(1);
+    rule(years[at - 1].1)
+}
+
+/// The rule `zone` keeps in `year`.
+pub fn tzi_for_year(zone: &Zone, year: i64) -> Tzi {
+    match zone.dynamic {
+        Some(index) => rule_in(index, year),
+        None => zone.tzi,
+    }
+}
+
+/// The years a zone of the database has rules of their own for, from
+/// `floor` on, as the registry's `Dynamic DST` key lists them: (first
+/// year, last year, the rule of each year from the first to the last).
+/// None when its rule has not changed since `floor`.
+pub fn dynamic_years(zone: &Zone, floor: i64) -> Option<(i64, i64, Vec<Tzi>)> {
+    let index = zone.dynamic?;
+    let years = years(index);
+    let (first, last) = (floor.max(years[0].0 as i64), years[years.len() - 1].0 as i64);
+    if years.len() < 2 || last <= first {
+        return None;
+    }
+    Some((first, last, (first..=last).map(|year| rule_in(index, year)).collect()))
+}
+
+/// The standard name of a zone (Windows': mostly its key).
+fn standard_name(key: &str) -> String {
+    if key == "UTC" { "Coordinated Universal Time".into() } else { key.into() }
+}
+
+fn daylight_name(key: &str) -> String {
+    if key == "UTC" { standard_name(key) } else { key.replace("Standard", "Daylight") }
+}
+
+fn of_index(index: usize) -> Zone {
+    let (key, display, _, years) = data::ZONES[index];
+    Zone {
+        key: key.into(),
+        display: display.into(),
+        standard_name: standard_name(key),
+        daylight_name: daylight_name(key),
+        tzi: rule(years[years.len() - 1].1),
+        daylight_disabled: false,
+        dynamic: Some(index),
+    }
+}
+
+/// The IANA zone a zone of the database was made from ("America/Los_Angeles").
+pub fn iana_name(zone: &Zone) -> Option<&'static str> {
+    zone.dynamic.map(|index| data::ZONES[index].2)
+}
+
+/// Every zone Windows has, west to east.
 pub fn zones() -> Vec<Zone> {
-    ZONES.iter().map(of_entry).collect()
+    (0..data::ZONES.len()).map(of_index).collect()
+}
+
+fn index_of(key: &str) -> Option<usize> {
+    data::ZONES.iter().position(|e| e.0.eq_ignore_ascii_case(key))
 }
 
 /// A zone by its key name (any case).
 pub fn find(key: &str) -> Option<Zone> {
-    ZONES.iter().find(|e| e.0.eq_ignore_ascii_case(key)).map(of_entry)
+    index_of(key).map(of_index)
 }
 
 pub fn utc() -> Zone {
@@ -238,38 +238,51 @@ pub fn transition(year: i64, rule: &SystemTime) -> Option<i64> {
     Some((first + day - 1) * 86_400 + time + i64::from(rule.millis >= 500))
 }
 
-/// When daylight time starts and ends in `year` (UTC Unix seconds).
-pub fn daylight_period(zone: &Zone, year: i64) -> Option<(i64, i64)> {
-    if !zone.observes_daylight() {
+/// When daylight time starts and ends by `tzi` in `year` (UTC Unix seconds).
+fn period(tzi: &Tzi, year: i64) -> Option<(i64, i64)> {
+    if !tzi.has_daylight() {
         return None;
     }
-    let tzi = &zone.tzi;
     // It starts at a time of standard time and ends at one of daylight time.
     let start = transition(year, &tzi.daylight)? + (tzi.bias + tzi.standard_bias) as i64 * 60;
     let end = transition(year, &tzi.standard)? + (tzi.bias + tzi.daylight_bias) as i64 * 60;
     Some((start, end))
 }
 
+/// When daylight time starts and ends in `year` (UTC Unix seconds).
+pub fn daylight_period(zone: &Zone, year: i64) -> Option<(i64, i64)> {
+    if zone.daylight_disabled {
+        return None;
+    }
+    period(&tzi_for_year(zone, year), year)
+}
+
+/// The rule in force at `utc_secs` (that of the year as the zone's
+/// standard time sees it), and whether daylight time is.
+fn state(zone: &Zone, utc_secs: i64) -> (Tzi, bool) {
+    let year_by = |bias: i32| civil_from_days((utc_secs - bias as i64 * 60).div_euclid(86_400)).0;
+    let year = year_by(tzi_for_year(zone, year_by(zone.tzi.bias)).bias);
+    let tzi = tzi_for_year(zone, year);
+    let daylight = match period(&tzi, year) {
+        _ if zone.daylight_disabled => false,
+        None => false,
+        Some((start, end)) if start < end => (start..end).contains(&utc_secs),
+        // The southern hemisphere: daylight time spans the new year.
+        Some((start, end)) => utc_secs >= start || utc_secs < end,
+    };
+    (tzi, daylight)
+}
+
 /// Whether daylight time is in force at `utc_secs`.
 pub fn is_daylight(zone: &Zone, utc_secs: i64) -> bool {
-    // The year as the zone's standard time sees it.
-    let local = utc_secs - zone.tzi.bias as i64 * 60;
-    let (year, _, _) = civil_from_days(local.div_euclid(86_400));
-    let Some((start, end)) = daylight_period(zone, year) else {
-        return false;
-    };
-    if start < end {
-        (start..end).contains(&utc_secs)
-    } else {
-        // The southern hemisphere: daylight time spans the new year.
-        utc_secs >= start || utc_secs < end
-    }
+    state(zone, utc_secs).1
 }
 
 /// Minutes to add to local time for UTC at `utc_secs` (bias and the
 /// standard or daylight bias).
 pub fn bias_at(zone: &Zone, utc_secs: i64) -> i32 {
-    zone.tzi.bias + if is_daylight(zone, utc_secs) { zone.tzi.daylight_bias } else { zone.tzi.standard_bias }
+    let (tzi, daylight) = state(zone, utc_secs);
+    tzi.bias + if daylight { tzi.daylight_bias } else { tzi.standard_bias }
 }
 
 /// Local time (Unix microseconds as if local were UTC) of a UTC time.
@@ -281,18 +294,25 @@ pub fn to_local_us(zone: &Zone, utc_us: i64) -> i64 {
 /// back) is taken as the first; one that never happens (when they go
 /// forward) as if standard time went on.
 pub fn to_utc_us(zone: &Zone, local_us: i64) -> i64 {
-    let daylight = local_us + (zone.tzi.bias + zone.tzi.daylight_bias) as i64 * 60_000_000;
-    if zone.observes_daylight() && is_daylight(zone, daylight.div_euclid(1_000_000)) {
-        return daylight;
+    let year = civil_from_days(local_us.div_euclid(86_400_000_000)).0;
+    let tzi = tzi_for_year(zone, year);
+    let standard = tzi.bias + tzi.standard_bias;
+    for bias in [tzi.bias + tzi.daylight_bias, standard] {
+        let utc = local_us + bias as i64 * 60_000_000;
+        if bias_at(zone, utc.div_euclid(1_000_000)) == bias {
+            return utc;
+        }
     }
-    local_us + (zone.tzi.bias + zone.tzi.standard_bias) as i64 * 60_000_000
+    local_us + standard as i64 * 60_000_000
 }
 
-/// TIME_ZONE_ID_UNKNOWN 0 (no daylight saving), _STANDARD 1, _DAYLIGHT 2.
+/// TIME_ZONE_ID_UNKNOWN 0 (no daylight saving that year), _STANDARD 1,
+/// _DAYLIGHT 2.
 pub fn zone_id(zone: &Zone, utc_secs: i64) -> u32 {
-    if !zone.observes_daylight() {
+    let (tzi, daylight) = state(zone, utc_secs);
+    if zone.daylight_disabled || !tzi.has_daylight() {
         0
-    } else if is_daylight(zone, utc_secs) {
+    } else if daylight {
         2
     } else {
         1
@@ -331,18 +351,25 @@ pub fn load() -> Zone {
         key,
         tzi,
         daylight_disabled: dword(KEY, "DynamicDaylightTimeDisabled").is_some_and(|v| v != 0),
+        // A zone of the database keeps each year's rule.
+        dynamic: known.and_then(|z| z.dynamic),
     }
 }
 
-/// Make `zone` the machine's.
+/// The year it is now, in UTC.
+pub fn this_year() -> i64 {
+    civil_from_days(super::now_secs().div_euclid(86_400)).0
+}
+
+/// Make `zone` the machine's (with this year's rule, as Windows keeps it).
 pub fn save(zone: &Zone) {
-    let tzi = &zone.tzi;
+    let now = super::now_secs();
+    let tzi = &tzi_for_year(zone, this_year());
     let dw = |name: &str, value: i32| registry::set(KEY, name, REG_DWORD, &value.to_le_bytes());
     dw("Bias", tzi.bias);
     dw("StandardBias", tzi.standard_bias);
     dw("DaylightBias", tzi.daylight_bias);
-    let active = tzi.bias + if zone.observes_daylight() && is_daylight(zone, super::now_secs()) { tzi.daylight_bias } else { tzi.standard_bias };
-    dw("ActiveTimeBias", active);
+    dw("ActiveTimeBias", bias_at(zone, now));
     dw("DynamicDaylightTimeDisabled", i32::from(zone.daylight_disabled));
     // The CMOS clock keeps UTC.
     dw("RealTimeIsUniversal", 1);
@@ -355,10 +382,18 @@ pub fn save(zone: &Zone) {
     forget();
 }
 
+/// The first year the registry's `Dynamic DST` keys list (the US's rule
+/// of 2007 is the first change most programs ask about); earlier years
+/// take that year's rule, as on Windows. The functions here know every
+/// year from 1970.
+pub const DYNAMIC_FLOOR: i64 = 2006;
+
 /// The database of zones in the registry, for programs that list them
-/// (written once; zones already there stay).
+/// and read their rules (Qt reads `Dynamic DST`): written again when OTW
+/// brings newer data (zones no longer known stay).
 pub fn ensure_database() {
-    if registry::key_exists(&format!("{DATABASE}\\UTC")) {
+    let version = format!("{} {}", data::TZ_VERSION, data::CLDR_VERSION);
+    if text(DATABASE, "OtwTzVersion").as_deref() == Some(version.as_str()) {
         return;
     }
     for zone in zones() {
@@ -367,7 +402,16 @@ pub fn ensure_database() {
         registry::set(&path, "Std", REG_SZ, zone.standard_name.as_bytes());
         registry::set(&path, "Dlt", REG_SZ, zone.daylight_name.as_bytes());
         registry::set(&path, "TZI", REG_BINARY, &zone.tzi.to_bytes());
+        if let Some((first, last, rules)) = dynamic_years(&zone, DYNAMIC_FLOOR) {
+            let path = format!("{path}\\Dynamic DST");
+            registry::set(&path, "FirstEntry", REG_DWORD, &(first as u32).to_le_bytes());
+            registry::set(&path, "LastEntry", REG_DWORD, &(last as u32).to_le_bytes());
+            for (year, tzi) in (first..=last).zip(rules) {
+                registry::set(&path, &year.to_string(), REG_BINARY, &tzi.to_bytes());
+            }
+        }
     }
+    registry::set(DATABASE, "OtwTzVersion", REG_SZ, version.as_bytes());
 }
 
 // The zone read from the registry is kept a moment: programs ask for the
@@ -411,40 +455,78 @@ mod tests {
         days_from_civil(y, m, d) * 86_400 + h * 3600 + min * 60
     }
 
+    fn zone(key: &str) -> Zone {
+        find(key).unwrap_or_else(|| panic!("{key} known"))
+    }
+
+    /// The UTC offset in minutes (local = UTC + offset) at a UTC time.
+    fn offset(zone: &Zone, y: i64, m: i64, d: i64, h: i64, min: i64) -> i32 {
+        -bias_at(zone, utc_of(y, m, d, h, min))
+    }
+
+    const fn rule_of(month: u16, weekday: u16, week: u16, hour: u16) -> SystemTime {
+        SystemTime { year: 0, month, weekday, day: week, hour, minute: 0, second: 0, millis: 0 }
+    }
+
     #[test]
     fn rules_find_the_nth_and_the_last_weekday() {
         // The second Sunday of March 2026 is the 8th; the first of November the 1st.
-        assert_eq!(transition(2026, &US.0), Some(utc_of(2026, 3, 8, 2, 0)));
-        assert_eq!(transition(2026, &US.1), Some(utc_of(2026, 11, 1, 2, 0)));
+        assert_eq!(transition(2026, &rule_of(3, 0, 2, 2)), Some(utc_of(2026, 3, 8, 2, 0)));
+        assert_eq!(transition(2026, &rule_of(11, 0, 1, 2)), Some(utc_of(2026, 11, 1, 2, 0)));
         // The last Sunday of March 2026 is the 29th, of October the 25th.
-        assert_eq!(transition(2026, &EU_CET.0), Some(utc_of(2026, 3, 29, 2, 0)));
-        assert_eq!(transition(2026, &EU_CET.1), Some(utc_of(2026, 10, 25, 3, 0)));
-        // A 5th that does not exist is the last (March 2027 has four Fridays... and five Wednesdays).
-        assert_eq!(transition(2027, &rule(3, 5, 5, 0, 0, 0, 0)), Some(utc_of(2027, 3, 26, 0, 0)));
-        assert_eq!(transition(2026, &NONE), None);
+        assert_eq!(transition(2026, &rule_of(3, 0, 5, 2)), Some(utc_of(2026, 3, 29, 2, 0)));
+        assert_eq!(transition(2026, &rule_of(10, 0, 5, 3)), Some(utc_of(2026, 10, 25, 3, 0)));
+        // A 5th that does not exist is the last (March 2027 has four Fridays).
+        assert_eq!(transition(2027, &rule_of(3, 5, 5, 0)), Some(utc_of(2027, 3, 26, 0, 0)));
+        assert_eq!(transition(2026, &SystemTime::default()), None);
         // 23:59:59.999 is the midnight it means.
-        assert_eq!(transition(2026, &EGYPT.1), Some(utc_of(2026, 10, 30, 0, 0)));
+        let midnight = SystemTime { year: 0, month: 10, weekday: 4, day: 5, hour: 23, minute: 59, second: 59, millis: 999 };
+        assert_eq!(transition(2026, &midnight), Some(utc_of(2026, 10, 30, 0, 0)));
+    }
+
+    #[test]
+    fn the_table_unpacks_as_written() {
+        // month | weekday << 4 | week << 7 | minutes << 10 | 23:59:59.999 << 21
+        assert_eq!(unpack(3 | 0 << 4 | 2 << 7 | 120 << 10), rule_of(3, 0, 2, 2));
+        let end = unpack(12 | 3 << 4 | 5 << 7 | 1 << 21);
+        assert_eq!((end.month, end.weekday, end.day, end.hour, end.minute, end.second, end.millis), (12, 3, 5, 23, 59, 59, 999));
+        assert_eq!(unpack(0), SystemTime::default());
+        // Every rule's dates are dates, and each zone's years ascend.
+        for &(_, _, standard, daylight) in data::RULES {
+            for date in [unpack(standard), unpack(daylight)] {
+                assert!(date.month <= 12 && date.weekday < 7 && date.day <= 5 && date.hour < 24, "{date:?}");
+            }
+        }
+        for (key, _, _, years) in data::ZONES {
+            assert!(years.windows(2).all(|w| w[0].0 < w[1].0), "{key}");
+            assert_eq!(years[0].0, data::FIRST_YEAR, "{key}");
+            assert!(years.iter().all(|&(y, r)| y <= data::LAST_YEAR && (r as usize) < data::RULES.len()), "{key}");
+        }
     }
 
     #[test]
     fn europe_changes_at_one_utc() {
-        let paris = find("Romance Standard Time").unwrap();
+        let paris = zone("Romance Standard Time");
         assert!(!is_daylight(&paris, utc_of(2026, 3, 29, 0, 59)));
         assert!(is_daylight(&paris, utc_of(2026, 3, 29, 1, 0)));
         assert!(is_daylight(&paris, utc_of(2026, 10, 25, 0, 59)));
         assert!(!is_daylight(&paris, utc_of(2026, 10, 25, 1, 0)));
         assert_eq!(bias_at(&paris, utc_of(2026, 7, 1, 12, 0)), -120);
         assert_eq!(bias_at(&paris, utc_of(2026, 12, 1, 12, 0)), -60);
-        let london = find("GMT Standard Time").unwrap();
+        let london = zone("GMT Standard Time");
         assert!(is_daylight(&london, utc_of(2026, 3, 29, 1, 0)));
         assert!(!is_daylight(&london, utc_of(2026, 10, 25, 1, 0)));
-        let athens = find("GTB Standard Time").unwrap();
+        let athens = zone("GTB Standard Time");
         assert!(is_daylight(&athens, utc_of(2026, 3, 29, 1, 0)) && !is_daylight(&athens, utc_of(2026, 3, 29, 0, 59)));
+        // Before 1996 the EU's summer time ended on the last Sunday of September.
+        assert_eq!(offset(&paris, 1995, 9, 24, 0, 59), 120);
+        assert_eq!(offset(&paris, 1995, 9, 24, 1, 0), 60);
+        assert_eq!(offset(&paris, 1996, 9, 29, 1, 0), 120, "October from 1996");
     }
 
     #[test]
-    fn the_us_changes_at_two_local() {
-        let pacific = find("Pacific Standard Time").unwrap();
+    fn the_us_changes_at_two_local_and_changed_its_dates_in_2007() {
+        let pacific = zone("Pacific Standard Time");
         // 2026-03-08 02:00 PST is 10:00 UTC.
         assert!(!is_daylight(&pacific, utc_of(2026, 3, 8, 9, 59)));
         assert!(is_daylight(&pacific, utc_of(2026, 3, 8, 10, 0)));
@@ -453,12 +535,115 @@ mod tests {
         assert!(!is_daylight(&pacific, utc_of(2026, 11, 1, 9, 0)));
         assert_eq!(zone_id(&pacific, utc_of(2026, 7, 1, 0, 0)), 2);
         assert_eq!(zone_id(&pacific, utc_of(2026, 1, 1, 0, 0)), 1);
-        assert_eq!(zone_id(&find("US Mountain Standard Time").unwrap(), 0), 0);
+        assert_eq!(zone_id(&zone("US Mountain Standard Time"), 0), 0);
+        // 2006: the first Sunday of April (2 April) to the last of October
+        // (29 October), as Windows' Dynamic DST entry for 2006 has it.
+        assert_eq!(tzi_for_year(&pacific, 2006).daylight, rule_of(4, 0, 1, 2));
+        assert_eq!(tzi_for_year(&pacific, 2006).standard, rule_of(10, 0, 5, 2));
+        assert_eq!(tzi_for_year(&pacific, 2007).daylight, rule_of(3, 0, 2, 2));
+        assert_eq!(tzi_for_year(&pacific, 2007).standard, rule_of(11, 0, 1, 2));
+        assert_eq!(offset(&pacific, 2006, 3, 12, 12, 0), -480, "no daylight time in March 2006");
+        assert_eq!(offset(&pacific, 2007, 3, 12, 12, 0), -420, "but in March 2007");
+        assert_eq!(offset(&pacific, 2006, 4, 2, 9, 59), -480);
+        assert_eq!(offset(&pacific, 2006, 4, 2, 10, 0), -420);
+        assert_eq!(offset(&pacific, 2006, 10, 29, 8, 59), -420);
+        assert_eq!(offset(&pacific, 2006, 10, 29, 9, 0), -480);
+        assert_eq!(offset(&pacific, 2006, 11, 2, 12, 0), -480);
+        assert_eq!(offset(&pacific, 2007, 11, 2, 12, 0), -420, "until 4 November in 2007");
+        // Indiana kept standard time all year until 2006.
+        let indiana = zone("US Eastern Standard Time");
+        assert_eq!(offset(&indiana, 2005, 7, 1, 12, 0), -300);
+        assert_eq!(offset(&indiana, 2006, 7, 1, 12, 0), -240);
+        assert_eq!(zone_id(&indiana, utc_of(2005, 7, 1, 12, 0)), 0, "no daylight saving that year");
+    }
+
+    #[test]
+    fn mexico_stopped_daylight_saving_after_2022() {
+        let mexico = zone("Central Standard Time (Mexico)");
+        assert_eq!(iana_name(&mexico), Some("America/Mexico_City"));
+        // 2022: 3 April 02:00 CST (08:00 UTC) to 30 October 02:00 CDT (07:00 UTC).
+        assert_eq!(offset(&mexico, 2022, 4, 3, 7, 59), -360);
+        assert_eq!(offset(&mexico, 2022, 4, 3, 8, 0), -300);
+        assert_eq!(offset(&mexico, 2022, 10, 30, 6, 59), -300);
+        assert_eq!(offset(&mexico, 2022, 10, 30, 7, 0), -360);
+        assert_eq!(tzi_for_year(&mexico, 2022).daylight, rule_of(4, 0, 1, 2));
+        assert_eq!(tzi_for_year(&mexico, 2022).standard, rule_of(10, 0, 5, 2));
+        // 2023 on: standard time all year.
+        assert_eq!(offset(&mexico, 2023, 7, 1, 12, 0), -360);
+        assert!(!tzi_for_year(&mexico, 2023).has_daylight() && !mexico.observes_daylight());
+        assert_eq!(zone_id(&mexico, utc_of(2022, 7, 1, 12, 0)), 2);
+        assert_eq!(zone_id(&mexico, utc_of(2023, 7, 1, 12, 0)), 0);
+    }
+
+    #[test]
+    fn egypt_brought_summer_time_back_in_2023() {
+        let cairo = zone("Egypt Standard Time");
+        assert_eq!(offset(&cairo, 2022, 7, 1, 12, 0), 120, "none in 2015-2022");
+        assert_eq!(offset(&cairo, 2023, 7, 1, 12, 0), 180);
+        // 2023: the last Friday of April (28th) 00:00 EET to the end of the
+        // last Thursday of October (26th) 24:00 EEST.
+        assert_eq!(offset(&cairo, 2023, 4, 27, 21, 59), 120);
+        assert_eq!(offset(&cairo, 2023, 4, 27, 22, 0), 180);
+        assert_eq!(offset(&cairo, 2023, 10, 26, 20, 59), 180);
+        assert_eq!(offset(&cairo, 2023, 10, 26, 21, 0), 120);
+        // 2024: 26 April to 31 October 24:00, a month later than its rule
+        // in 2023 written as a weekday of a month.
+        assert_eq!(offset(&cairo, 2024, 10, 31, 20, 59), 180);
+        assert_eq!(offset(&cairo, 2024, 10, 31, 21, 0), 120);
+        assert_ne!(tzi_for_year(&cairo, 2023), tzi_for_year(&cairo, 2024));
+    }
+
+    #[test]
+    fn morocco_turns_back_for_ramadan_and_keeps_utc_from_autumn_2026() {
+        let casablanca = zone("Morocco Standard Time");
+        // UTC+1 with an hour back for Ramadan: 23 February to 6 April 2025.
+        assert_eq!(offset(&casablanca, 2025, 1, 15, 12, 0), 60);
+        assert_eq!(offset(&casablanca, 2025, 2, 23, 1, 59), 60);
+        assert_eq!(offset(&casablanca, 2025, 2, 23, 2, 0), 0);
+        assert_eq!(offset(&casablanca, 2025, 4, 6, 1, 59), 0);
+        assert_eq!(offset(&casablanca, 2025, 4, 6, 2, 0), 60);
+        // The Ramadan period is Windows' "daylight" time: its bias is +60.
+        let rule = tzi_for_year(&casablanca, 2025);
+        assert_eq!((rule.bias, rule.daylight_bias), (-60, 60));
+        // tzdata 2026f: UTC+0 from 20 September 2026.
+        assert_eq!(offset(&casablanca, 2026, 9, 20, 0, 59), 60);
+        assert_eq!(offset(&casablanca, 2026, 9, 20, 1, 0), 0);
+        assert_eq!(offset(&casablanca, 2026, 12, 17, 12, 0), 0);
+        assert_eq!(offset(&casablanca, 2027, 7, 1, 12, 0), 0);
+        assert_eq!(casablanca.display, "(UTC+00:00) Casablanca, El Aaiun");
+    }
+
+    #[test]
+    fn a_changed_standard_offset_is_a_daylight_period_to_or_from_the_years_end() {
+        // Qyzylorda moved from UTC+6 to UTC+5 on 21 December 2018 at 00:00.
+        let qyzylorda = zone("Qyzylorda Standard Time");
+        assert_eq!(offset(&qyzylorda, 2018, 7, 1, 12, 0), 360);
+        assert_eq!(offset(&qyzylorda, 2018, 12, 20, 17, 59), 360);
+        assert_eq!(offset(&qyzylorda, 2018, 12, 20, 18, 0), 300);
+        assert_eq!(offset(&qyzylorda, 2019, 1, 1, 0, 0), 300);
+        let rule = tzi_for_year(&qyzylorda, 2018);
+        assert_eq!((rule.bias, rule.daylight_bias, rule.daylight.month, rule.daylight.day), (-300, -60, 1, 1), "UTC+6 from 1 January");
+        // Moscow: UTC+4 all year from March 2011, UTC+3 from 26 October 2014.
+        let moscow = zone("Russian Standard Time");
+        assert_eq!(offset(&moscow, 2010, 1, 15, 12, 0), 180);
+        assert_eq!(offset(&moscow, 2010, 7, 15, 12, 0), 240);
+        assert_eq!(offset(&moscow, 2012, 1, 15, 12, 0), 240);
+        assert_eq!(offset(&moscow, 2014, 10, 25, 21, 59), 240);
+        assert_eq!(offset(&moscow, 2014, 10, 25, 22, 0), 180);
+        assert_eq!(offset(&moscow, 2015, 7, 1, 12, 0), 180);
+        // Volgograd: UTC+4 from October 2018, back to UTC+3 on 27 December
+        // 2020 (02:00 UTC+4): a daylight period to the year's end.
+        let volgograd = zone("Volgograd Standard Time");
+        assert_eq!(offset(&volgograd, 2019, 6, 1, 12, 0), 240);
+        assert_eq!(offset(&volgograd, 2020, 12, 26, 21, 59), 240);
+        assert_eq!(offset(&volgograd, 2020, 12, 26, 22, 0), 180);
+        assert_eq!(offset(&volgograd, 2020, 12, 31, 23, 0), 180);
+        assert_eq!(offset(&volgograd, 2021, 6, 1, 12, 0), 180);
     }
 
     #[test]
     fn the_southern_hemisphere_has_summer_at_new_year() {
-        let sydney = find("AUS Eastern Standard Time").unwrap();
+        let sydney = zone("AUS Eastern Standard Time");
         assert!(is_daylight(&sydney, utc_of(2026, 1, 15, 0, 0)));
         assert!(!is_daylight(&sydney, utc_of(2026, 7, 15, 0, 0)));
         assert!(is_daylight(&sydney, utc_of(2026, 12, 31, 23, 0)));
@@ -469,11 +654,49 @@ mod tests {
         assert!(is_daylight(&sydney, utc_of(2026, 4, 4, 15, 59)));
         assert!(!is_daylight(&sydney, utc_of(2026, 4, 4, 16, 0)));
         assert_eq!(bias_at(&sydney, utc_of(2026, 1, 15, 0, 0)), -660);
+        // Before 2008 it ended on the last Sunday of March (30 March 2007, 03:00 AEDT).
+        assert_eq!(offset(&sydney, 2007, 3, 24, 15, 59), 660);
+        assert_eq!(offset(&sydney, 2007, 3, 24, 16, 0), 600);
+        assert_eq!(offset(&sydney, 2008, 3, 29, 16, 0), 660, "the first Sunday of April in 2008");
+        // Brazil: summer time 4 November 2018 to 17 February 2019, then none.
+        let brasilia = zone("E. South America Standard Time");
+        assert_eq!(offset(&brasilia, 2018, 11, 4, 2, 59), -180);
+        assert_eq!(offset(&brasilia, 2018, 11, 4, 3, 0), -120);
+        assert_eq!(offset(&brasilia, 2019, 1, 1, 0, 0), -120);
+        assert_eq!(offset(&brasilia, 2019, 2, 17, 1, 59), -120);
+        assert_eq!(offset(&brasilia, 2019, 2, 17, 2, 0), -180);
+        assert_eq!(offset(&brasilia, 2019, 12, 1, 12, 0), -180);
+        assert_eq!(offset(&brasilia, 2026, 1, 1, 12, 0), -180);
+        // Chile: from the first Sunday of September.
+        let santiago = zone("Pacific SA Standard Time");
+        assert_eq!(offset(&santiago, 2026, 1, 15, 12, 0), -180);
+        assert_eq!(offset(&santiago, 2026, 7, 15, 12, 0), -240);
+    }
+
+    #[test]
+    fn half_and_quarter_hour_zones() {
+        assert_eq!(offset(&zone("India Standard Time"), 2026, 1, 1, 0, 0), 330);
+        assert_eq!(offset(&zone("Nepal Standard Time"), 2026, 1, 1, 0, 0), 345);
+        assert_eq!(offset(&zone("Iran Standard Time"), 2021, 7, 1, 0, 0), 270, "summer time until 2022");
+        assert_eq!(offset(&zone("Iran Standard Time"), 2023, 7, 1, 0, 0), 210);
+        let newfoundland = zone("Newfoundland Standard Time");
+        assert_eq!(offset(&newfoundland, 2026, 1, 1, 0, 0), -210);
+        assert_eq!(offset(&newfoundland, 2026, 7, 1, 0, 0), -150);
+        // Lord Howe Island moves its clocks by half an hour.
+        let lord_howe = zone("Lord Howe Standard Time");
+        assert_eq!(offset(&lord_howe, 2026, 1, 15, 0, 0), 660);
+        assert_eq!(offset(&lord_howe, 2026, 7, 15, 0, 0), 630);
+        assert_eq!(lord_howe.tzi.daylight_bias, -30);
+        // The Chatham Islands: UTC+12:45, +13:45 in summer.
+        let chatham = zone("Chatham Islands Standard Time");
+        assert_eq!(offset(&chatham, 2026, 1, 15, 0, 0), 825);
+        assert_eq!(offset(&chatham, 2026, 7, 15, 0, 0), 765);
+        assert_eq!(chatham.display, "(UTC+12:45) Chatham Islands");
     }
 
     #[test]
     fn local_time_converts_both_ways_round_the_changes() {
-        let berlin = find("W. Europe Standard Time").unwrap();
+        let berlin = zone("W. Europe Standard Time");
         let us = |s: i64| s * 1_000_000;
         // Summer: UTC+2.
         let noon = us(utc_of(2026, 7, 1, 10, 0));
@@ -489,23 +712,87 @@ mod tests {
         let mut fixed = berlin.clone();
         fixed.daylight_disabled = true;
         assert_eq!(to_local_us(&fixed, noon), us(utc_of(2026, 7, 1, 11, 0)));
-        // Half-hour zones.
-        let india = find("India Standard Time").unwrap();
-        assert_eq!(to_local_us(&india, us(utc_of(2026, 1, 1, 0, 0))), us(utc_of(2026, 1, 1, 5, 30)));
+        // A past year's rule: 1 April 2006 is standard time in Los Angeles,
+        // 1 April 2007 daylight time.
+        let pacific = zone("Pacific Standard Time");
+        assert_eq!(to_utc_us(&pacific, us(utc_of(2006, 4, 1, 12, 0))), us(utc_of(2006, 4, 1, 20, 0)));
+        assert_eq!(to_utc_us(&pacific, us(utc_of(2007, 4, 1, 12, 0))), us(utc_of(2007, 4, 1, 19, 0)));
+        // Qyzylorda's last UTC+6 day and its first at UTC+5.
+        let qyzylorda = zone("Qyzylorda Standard Time");
+        assert_eq!(to_utc_us(&qyzylorda, us(utc_of(2018, 12, 20, 12, 0))), us(utc_of(2018, 12, 20, 6, 0)));
+        assert_eq!(to_utc_us(&qyzylorda, us(utc_of(2018, 12, 21, 12, 0))), us(utc_of(2018, 12, 21, 7, 0)));
+        // Sydney at new year, in summer time.
+        let sydney = zone("AUS Eastern Standard Time");
+        assert_eq!(to_utc_us(&sydney, us(utc_of(2027, 1, 1, 0, 30))), us(utc_of(2026, 12, 31, 13, 30)));
+    }
+
+    #[test]
+    fn every_local_time_comes_back_from_utc_in_every_zone() {
+        // Each zone, from 1971 to 2036, every 13 hours and round each of its
+        // daylight changes: the local time of the UTC that a local time
+        // gives is that local time (a time that happens twice may go to
+        // either; one that never happens is not a local time of any UTC).
+        for zone in zones() {
+            let mut times: Vec<i64> = (utc_of(1971, 1, 1, 0, 0)..utc_of(2036, 12, 31, 0, 0)).step_by(13 * 3600).collect();
+            for year in 1971..=2036 {
+                if let Some((start, end)) = daylight_period(&zone, year) {
+                    for at in [start, end] {
+                        times.extend([at - 3601, at - 1, at, at + 1, at + 1799, at + 3600]);
+                    }
+                }
+            }
+            for utc in times {
+                let local = to_local_us(&zone, utc * 1_000_000);
+                let back = to_utc_us(&zone, local);
+                assert_eq!(to_local_us(&zone, back), local, "{} at {utc}", zone.key);
+            }
+        }
     }
 
     #[test]
     fn the_table_is_whole() {
         let all = zones();
-        assert!(all.len() > 50);
+        assert!(all.len() >= 140, "{}", all.len());
         for (i, zone) in all.iter().enumerate() {
             assert!(zone.display.starts_with("(UTC"), "{}", zone.key);
+            assert!(zone.display.is_ascii(), "{}", zone.display);
             assert_eq!(zone.tzi.has_daylight(), zone.tzi.standard.month != 0, "{}", zone.key);
             assert!(all[i + 1..].iter().all(|z| z.key != zone.key), "{} twice", zone.key);
             assert_eq!(Tzi::from_bytes(&zone.tzi.to_bytes()), Some(zone.tzi));
         }
+        // West to east.
+        assert!(all.windows(2).all(|w| w[0].tzi.bias >= w[1].tzi.bias));
         assert_eq!(utc().tzi, Tzi::default());
+        assert_eq!(utc().standard_name, "Coordinated Universal Time");
         assert_eq!(find("pacific standard time").unwrap().daylight_name, "Pacific Daylight Time");
+        // The zones the issue named as missing.
+        for key in ["Morocco Standard Time", "Jordan Standard Time", "Syria Standard Time", "Middle East Standard Time", "Paraguay Standard Time",
+            "Cuba Standard Time", "Chatham Islands Standard Time", "Lord Howe Standard Time", "Samoa Standard Time", "Greenland Standard Time",
+            "Russia Time Zone 11", "Yakutsk Standard Time", "Vladivostok Standard Time", "Magadan Standard Time"]
+        {
+            assert!(find(key).is_some(), "{key}");
+        }
+        assert!(zone("China Standard Time").display.contains("Hong Kong"));
+        assert_eq!(zone("Eastern Standard Time").display, "(UTC-05:00) New York, Nassau, Toronto");
+    }
+
+    #[test]
+    fn the_registry_lists_the_years_with_rules_of_their_own() {
+        let (first, last, rules) = dynamic_years(&zone("Pacific Standard Time"), DYNAMIC_FLOOR).unwrap();
+        assert_eq!((first, last), (2006, 2007));
+        assert_eq!(rules[0].daylight, rule_of(4, 0, 1, 2));
+        assert_eq!(rules[1], zone("Pacific Standard Time").tzi);
+        assert!(dynamic_years(&zone("Tokyo Standard Time"), DYNAMIC_FLOOR).is_none(), "no change since 2006");
+        assert!(dynamic_years(&zone("Tokyo Standard Time"), 1900).is_none(), "none since 1970");
+        let (_, last, rules) = dynamic_years(&zone("Central Standard Time (Mexico)"), DYNAMIC_FLOOR).unwrap();
+        assert_eq!((last, rules.len()), (2023, 18));
+        // A zone a program described has its one rule.
+        let mut given = zone("Pacific Standard Time");
+        given.dynamic = None;
+        assert!(dynamic_years(&given, DYNAMIC_FLOOR).is_none());
+        assert_eq!(tzi_for_year(&given, 2006), given.tzi);
+        assert_eq!(given.in_year(2006).tzi, given.tzi);
+        assert_eq!(zone("Pacific Standard Time").in_year(2006).tzi.daylight, rule_of(4, 0, 1, 2));
     }
 
     #[test]
@@ -513,21 +800,32 @@ mod tests {
         let root = crate::win32::crt::TestDir::drive("tz").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
         assert_eq!(current().key, "UTC", "UTC until one is chosen");
-        let tokyo = find("Tokyo Standard Time").unwrap();
+        let tokyo = zone("Tokyo Standard Time");
         save(&tokyo);
         assert_eq!(current(), tokyo);
         assert_eq!(dword(KEY, "Bias"), Some(-540i32 as u32));
         assert_eq!(text(KEY, "TimeZoneKeyName").as_deref(), Some("Tokyo Standard Time"));
-        let mut pacific = find("Pacific Standard Time").unwrap();
+        let mut pacific = zone("Pacific Standard Time");
         pacific.daylight_disabled = true;
         save(&pacific);
         let back = load();
         assert_eq!(back, pacific);
-        assert_eq!(registry::query(KEY, "DaylightStart").unwrap().1, US.0.to_bytes().to_vec());
+        assert_eq!(registry::query(KEY, "DaylightStart").unwrap().1, rule_of(3, 0, 2, 2).to_bytes().to_vec());
         ensure_database();
-        assert_eq!(text(&format!("{DATABASE}\\Tokyo Standard Time"), "Display").as_deref(), Some("(UTC+09:00) Osaka, Sapporo, Tokyo"));
+        assert_eq!(text(&format!("{DATABASE}\\Tokyo Standard Time"), "Display").as_deref(), Some("(UTC+09:00) Tokyo, Dili, Jayapura, Palau"));
         let tzi = registry::query(&format!("{DATABASE}\\Pacific Standard Time"), "TZI").unwrap().1;
         assert_eq!(Tzi::from_bytes(&tzi).unwrap().bias, 480);
+        // Dynamic DST: FirstEntry, LastEntry and each year's TZI.
+        let dynamic = format!("{DATABASE}\\Pacific Standard Time\\Dynamic DST");
+        assert_eq!((dword(&dynamic, "FirstEntry"), dword(&dynamic, "LastEntry")), (Some(2006), Some(2007)));
+        let y2006 = Tzi::from_bytes(&registry::query(&dynamic, "2006").unwrap().1).unwrap();
+        assert_eq!((y2006.bias, y2006.daylight_bias, y2006.daylight, y2006.standard), (480, -60, rule_of(4, 0, 1, 2), rule_of(10, 0, 5, 2)));
+        assert!(!registry::key_exists(&format!("{DATABASE}\\Tokyo Standard Time\\Dynamic DST")));
+        assert!(registry::key_exists(&format!("{DATABASE}\\Morocco Standard Time\\Dynamic DST")));
+        // Written once for this data.
+        registry::set(&format!("{DATABASE}\\UTC"), "Display", REG_SZ, b"changed");
+        ensure_database();
+        assert_eq!(text(&format!("{DATABASE}\\UTC"), "Display").as_deref(), Some("changed"));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

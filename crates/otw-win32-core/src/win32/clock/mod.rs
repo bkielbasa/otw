@@ -16,6 +16,7 @@ pub mod calendar;
 pub mod format;
 pub mod sntp;
 pub mod zone;
+pub mod zones_data;
 
 pub use zone::Zone;
 

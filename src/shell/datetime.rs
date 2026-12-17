@@ -1106,7 +1106,7 @@ mod tests {
         assert!(page.adding.as_ref().unwrap().places.len() > 100, "every place to begin with");
         assert_eq!(typed(&mut page, "lond"), Outcome::Redraw);
         let places = &page.adding.as_ref().unwrap().places;
-        assert_eq!((places.len(), places[0].name.as_str()), (4, "London"), "London first, then its zone's other places");
+        assert_eq!((places.len(), places[0].name.as_str()), (8, "London"), "London first, then its zone's other places");
         let (x, y) = center(page.place_rect(0).unwrap());
         let london = OtherClock { name: "London".into(), zone: "GMT Standard Time".into() };
         assert_eq!(page.click(x, y), Outcome::SetPrefs(Prefs { clocks: vec![london.clone()], ..Prefs::default() }));
