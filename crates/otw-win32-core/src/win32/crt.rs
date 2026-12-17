@@ -60,9 +60,15 @@ pub struct TestDir {
 
 #[cfg(any(test, feature = "testing"))]
 impl TestDir {
-    /// `$TMPDIR/otw-NAME-PID`, empty.
+    /// `$TMPDIR/otw-NAME-PID-N`, empty. N counts the folders the process
+    /// made, so two tests that pick the same NAME (two shell tests both
+    /// called their fixture "tasks") still get folders of their own: with
+    /// one shared folder, the second to start emptied the first's drive C:
+    /// under it, and the first's dropping guard removed the second's (#600).
     pub fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("otw-{name}-{}", std::process::id()));
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("otw-{name}-{}-{n}", std::process::id()));
         // One left by a killed run of a process with the same id.
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap_or_else(|e| panic!("make {}: {e}", path.display()));
@@ -2110,13 +2116,29 @@ mod access_tests {
         assert!(!path.exists());
         assert_ne!(drive_root(), path, "no longer drive C:");
         // Failed: the panic unwinds through the guard.
-        let failed = ::std::panic::catch_unwind(|| {
+        let made = ::std::cell::RefCell::new(None);
+        let failed = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
             let dir = TestDir::new("testdir-failed");
+            *made.borrow_mut() = Some(dir.to_path_buf());
             std::fs::write(dir.join("file"), b"x").unwrap();
             panic!("a failing assertion");
-        });
+        }));
         assert!(failed.is_err());
-        assert!(!std::env::temp_dir().join(format!("otw-testdir-failed-{}", std::process::id())).exists());
+        assert!(!made.into_inner().expect("made").exists());
+    }
+
+    #[test]
+    fn two_tests_folders_of_the_same_name_are_their_own() {
+        // #600: two shell tests both named their fixture "tasks"; with one
+        // folder for the name, the second emptied the first's drive C:
+        // (its task file gone, the logon task never ran).
+        let first = TestDir::new("testdir-same");
+        std::fs::write(first.join("task"), b"x").unwrap();
+        let second = TestDir::new("testdir-same");
+        assert_ne!(first.to_path_buf(), second.to_path_buf());
+        assert!(first.join("task").is_file(), "the second did not empty the first");
+        drop(second);
+        assert!(first.join("task").is_file(), "nor did it remove the first as it went");
     }
 
     #[test]
@@ -2125,14 +2147,16 @@ mod access_tests {
         // (libtest runs each test on one of its own), pass or fail.
         let passed = ::std::thread::spawn(|| TestDir::drive("testdir-kept").kept()).join().unwrap();
         assert!(!passed.exists());
-        let failed = ::std::thread::spawn(|| {
+        let (tx, rx) = ::std::sync::mpsc::channel();
+        let failed = ::std::thread::spawn(move || {
             let path = TestDir::new("testdir-kept-failed").kept();
+            tx.send(path.clone()).unwrap();
             assert!(path.is_dir());
             panic!("a failing assertion");
         })
         .join();
         assert!(failed.is_err());
-        assert!(!std::env::temp_dir().join(format!("otw-testdir-kept-failed-{}", std::process::id())).exists());
+        assert!(!rx.recv().unwrap().exists());
     }
 
     fn alice() -> Token {
