@@ -1,6 +1,8 @@
 //! PNG images, as Windows Vista and later keep large and alpha icons in
 //! icon resources (an `RT_ICON` that is a PNG file rather than a DIB).
 //! Non-interlaced images of every colour type and bit depth up to 8.
+//! [`encode`] writes one: 8-bit RGB, each row with the filter that suits
+//! it (as libpng picks), for the shell's screenshots.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -140,6 +142,88 @@ pub fn decode(data: &[u8]) -> Option<Rgba> {
     Some(Rgba { width, height, pixels })
 }
 
+/// Adler-32, zlib's checksum.
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for chunk in data.chunks(5552) {
+        for &byte in chunk {
+            a += byte as u32;
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
+    }
+    b << 16 | a
+}
+
+fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    let start = out.len();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    let crc = crate::archive::crc32::crc32(&out[start..]);
+    out.extend_from_slice(&crc.to_be_bytes());
+}
+
+/// A PNG file of `width` x `height` 0x00RRGGBB pixels (top row first),
+/// 8-bit RGB. Each row is filtered with None, Sub, Up or Paeth, whichever
+/// leaves the smallest sum of bytes taken as signed (libpng's choice),
+/// and the whole compressed at `level` (zlib's 1 to 9).
+pub fn encode(width: u32, height: u32, pixels: &[u32], level: u32) -> Vec<u8> {
+    let stride = width as usize * 3;
+    let mut raw = Vec::with_capacity((stride + 1) * height as usize);
+    let mut previous = vec![0u8; stride];
+    let mut row = vec![0u8; stride];
+    let mut trial = vec![0u8; stride];
+    let mut best = vec![0u8; stride];
+    for y in 0..height as usize {
+        for (x, &p) in pixels[y * width as usize..(y + 1) * width as usize].iter().enumerate() {
+            row[x * 3..x * 3 + 3].copy_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
+        }
+        let mut best_filter = 0u8;
+        let mut best_cost = u64::MAX;
+        for filter in [0u8, 1, 2, 4] {
+            for x in 0..stride {
+                let a = if x >= 3 { row[x - 3] } else { 0 };
+                let b = previous[x];
+                let c = if x >= 3 { previous[x - 3] } else { 0 };
+                let predicted = match filter {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    _ => {
+                        let p = a as i16 + b as i16 - c as i16;
+                        let (pa, pb, pc) = ((p - a as i16).abs(), (p - b as i16).abs(), (p - c as i16).abs());
+                        if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+                    }
+                };
+                trial[x] = row[x].wrapping_sub(predicted);
+            }
+            let cost: u64 = trial.iter().map(|&v| (v as i8).unsigned_abs() as u64).sum();
+            if cost < best_cost {
+                best_cost = cost;
+                best_filter = filter;
+                best.copy_from_slice(&trial);
+            }
+        }
+        raw.push(best_filter);
+        raw.extend_from_slice(&best);
+        core::mem::swap(&mut previous, &mut row);
+    }
+    let mut zlib = vec![0x78, 0x9C];
+    zlib.extend(crate::archive::deflate::deflate(&raw, level));
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+    let mut out = SIGNATURE.to_vec();
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &zlib);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -229,5 +313,44 @@ mod tests {
     fn not_a_png() {
         assert!(decode(b"BM....").is_none());
         assert!(!is_png(&[0x28, 0, 0, 0]));
+    }
+
+    #[test]
+    fn what_encode_writes_decodes_to_the_same_pixels() {
+        // A gradient, flat runs and noise: every filter gets picked.
+        let (w, h) = (37u32, 23u32);
+        let mut seed = 12345u32;
+        let pixels: Vec<u32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                match y % 3 {
+                    0 => x * 7 << 16 | y * 11 << 8 | (x + y),
+                    1 => 0x00C0_FFEE,
+                    _ => seed >> 8 & 0xFF_FFFF,
+                }
+            })
+            .collect();
+        for level in [1, 6] {
+            let file = encode(w, h, &pixels, level);
+            assert!(is_png(&file));
+            let back = decode(&file).expect("decodes");
+            assert_eq!((back.width, back.height), (w, h));
+            let rgb: Vec<u32> = back.pixels.iter().map(|p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32).collect();
+            assert_eq!(rgb, pixels, "level {level}");
+            assert!(back.pixels.iter().all(|p| p[3] == 255), "opaque");
+        }
+        // The chunks' CRCs are right (other readers check them).
+        let file = encode(2, 1, &[0xFF0000, 0x00FF00], 6);
+        let ihdr = &file[8..8 + 4 + 4 + 13 + 4];
+        let crc = u32::from_be_bytes(ihdr[21..25].try_into().unwrap());
+        assert_eq!(crc, crate::archive::crc32::crc32(&ihdr[4..21]));
+    }
+
+    #[test]
+    fn a_flat_screen_compresses_to_little() {
+        let pixels = vec![0x0020_3040u32; 1024 * 768];
+        let file = encode(1024, 768, &pixels, 6);
+        assert!(file.len() < 20_000, "{} bytes", file.len());
     }
 }
