@@ -5,16 +5,19 @@
  * picks (WinHttpGetProxyForUrl, then WINHTTP_OPTION_PROXY on the request);
  * answers a server's 401 and a proxy's 407 with Basic credentials (#641),
  * talks to a WebSocket echo server over ws and wss, synchronously and
- * asynchronously (#640), and asks the asynchronous proxy resolver (#639).
+ * asynchronously (#640), and through an http proxy's CONNECT tunnel
+ * (#652), and asks the asynchronous proxy resolver (#639).
  *
- *   WINHTTP.EXE HTTP-PORT HTTPS-PORT PROXY-PORT SCRIPT-URL AUTH-PROXY-PORT WS-PORT WSS-PORT
+ *   WINHTTP.EXE HTTP-PORT HTTPS-PORT PROXY-PORT SCRIPT-URL AUTH-PROXY-PORT WS-PORT WSS-PORT TUNNEL-PORT
  *
  * against servers on 127.0.0.1: HTTP-PORT answers /hello, echoes the
  * body of a POST to /echo and wants "user"/"pw" (Basic) for /auth,
  * HTTPS-PORT (a certificate for localhost the drive trusts) answers every
  * request, PROXY-PORT is an HTTP proxy, SCRIPT-URL a script that sends
  * www.winhttp-test.example to it, AUTH-PROXY-PORT a proxy that wants
- * "user"/"pw", WS-PORT and WSS-PORT WebSocket echo servers.
+ * "user"/"pw", WS-PORT and WSS-PORT WebSocket echo servers, TUNNEL-PORT an
+ * http proxy that only opens CONNECT tunnels (ws.winhttp-test.example is
+ * WS-PORT's server through it).
  *
  * It prints one line per check, "NAME: STATUS BODY" or "NAME: error N"
  * (GetLastError's, or the async result's), and "async order: ..." with
@@ -623,9 +626,9 @@ done:
 }
 
 void start(void) {
-    WCHAR *args[8] = {0};
-    if (words(GetCommandLineW(), args, 8) < 8) {
-        print("usage: WINHTTP.EXE HTTP-PORT HTTPS-PORT PROXY-PORT SCRIPT-URL AUTH-PROXY-PORT WS-PORT WSS-PORT\n");
+    WCHAR *args[9] = {0};
+    if (words(GetCommandLineW(), args, 9) < 9) {
+        print("usage: WINHTTP.EXE HTTP-PORT HTTPS-PORT PROXY-PORT SCRIPT-URL AUTH-PROXY-PORT WS-PORT WSS-PORT TUNNEL-PORT\n");
         ExitProcess(100);
     }
     INTERNET_PORT http = (INTERNET_PORT)wide_number(args[1]), https = (INTERNET_PORT)wide_number(args[2]);
@@ -686,6 +689,19 @@ void start(void) {
     ws_sync("ws sync", session, L"127.0.0.1", ws_port, 0);
     ws_sync("wss sync", session, L"localhost", wss_port, WINHTTP_FLAG_SECURE);
     WinHttpCloseHandle(session);
+
+    /* A ws:// WebSocket through an http proxy: in a CONNECT tunnel (#652). */
+    WCHAR tunnel[64] = L"127.0.0.1:";
+    at = 10;
+    for (int i = 0; args[8][i] && at < 60; i++) tunnel[at++] = args[8][i];
+    tunnel[at] = 0;
+    HINTERNET tunnelled = WinHttpOpen(L"OTW WinHTTP test", WINHTTP_ACCESS_TYPE_NAMED_PROXY, tunnel, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (tunnelled) {
+        ws_sync("ws proxy", tunnelled, L"ws.winhttp-test.example", ws_port, 0);
+        WinHttpCloseHandle(tunnelled);
+    } else {
+        result("ws proxy", 0, NULL, 0, GetLastError());
+    }
 
     /* Asynchronous: each call returns at once, the callback goes on. */
     HINTERNET async = WinHttpOpen(L"OTW WinHTTP test", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);

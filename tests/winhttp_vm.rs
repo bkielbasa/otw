@@ -10,7 +10,8 @@
 //! server's 401 and a proxy's 407 with Basic credentials, by
 //! WinHttpQueryAuthSchemes and WinHttpSetCredentials, by the options, and
 //! from the callback (#641); talk to WebSocket echo servers over ws and
-//! wss, synchronously and asynchronously (#640); and ask the asynchronous
+//! wss, synchronously and asynchronously (#640), and over ws through an
+//! http proxy's CONNECT tunnel (#652); and ask the asynchronous
 //! proxy resolver (WinHttpCreateProxyResolver, WinHttpGetProxyForUrlEx,
 //! WinHttpGetProxyResult, #639).
 
@@ -111,6 +112,39 @@ fn serve_ws(listener: TcpListener) {
     });
 }
 
+/// An http proxy that only opens CONNECT tunnels (to 127.0.0.1, whatever
+/// the name), keeping the CONNECT lines it got.
+fn serve_tunnels(listener: TcpListener, seen: Arc<Mutex<Vec<String>>>) {
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let seen = seen.clone();
+            std::thread::spawn(move || {
+                let Some((line, _, _)) = read_request(&mut stream) else { return };
+                seen.lock().unwrap().push(line.clone());
+                let port = line.split_whitespace().nth(1).and_then(|authority| authority.rsplit(':').next()).and_then(|p| p.parse::<u16>().ok());
+                let target = match (line.starts_with("CONNECT "), port) {
+                    (true, Some(port)) => std::net::TcpStream::connect(("127.0.0.1", port)).ok(),
+                    _ => None,
+                };
+                let Some(target) = target else {
+                    let _ = stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                };
+                let _ = stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n");
+                let (mut up_read, mut down_write) = (stream.try_clone().unwrap(), stream);
+                let (mut down_read, mut up_write) = (target.try_clone().unwrap(), target);
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut up_read, &mut up_write);
+                    let _ = up_write.shutdown(std::net::Shutdown::Write);
+                });
+                let _ = std::io::copy(&mut down_read, &mut down_write);
+                let _ = down_write.shutdown(std::net::Shutdown::Write);
+            });
+        }
+    });
+}
+
 fn tls_config() -> Arc<rustls::ServerConfig> {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     let certificate = CertificateDer::from(include_bytes!("../crates/otw-win32-net/src/win32/inet/testdata/server.der").to_vec());
@@ -198,6 +232,10 @@ fn a_program_fetches_pages_synchronously_and_asynchronously_directly_and_through
     let wss = TcpListener::bind("127.0.0.1:0").unwrap();
     let wss_port = wss.local_addr().unwrap().port();
     serve_wss(wss);
+    let tunnels = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tunnel_port = tunnels.local_addr().unwrap().port();
+    let tunnelled = Arc::new(Mutex::new(Vec::new()));
+    serve_tunnels(tunnels, tunnelled.clone());
     let scripts = TcpListener::bind("127.0.0.1:0").unwrap();
     let script_url = format!("http://127.0.0.1:{}/proxy.pac", scripts.local_addr().unwrap().port());
     let script = format!("function FindProxyForURL(url, host) {{ return host == 'www.winhttp-test.example' ? 'PROXY 127.0.0.1:{proxy_port}; DIRECT' : 'DIRECT'; }}");
@@ -212,11 +250,12 @@ fn a_program_fetches_pages_synchronously_and_asynchronously_directly_and_through
     std::fs::write(drive.join("OTW/WINHTTP32.EXE"), WINHTTP32_EXE).unwrap();
     for exe in ["WINHTTP.EXE", "WINHTTP32.EXE"] {
         proxied.lock().unwrap().clear();
+        tunnelled.lock().unwrap().clear();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
             .arg(drive.join("OTW").join(exe))
             .arg("--args")
-            .arg(format!("{http_port} {https_port} {proxy_port} {script_url} {auth_proxy_port} {ws_port} {wss_port}"))
+            .arg(format!("{http_port} {https_port} {proxy_port} {script_url} {auth_proxy_port} {ws_port} {wss_port} {tunnel_port}"))
             .env("OTW_DRIVE_C", &drive)
             .env("OTW_HOST_CLIPBOARD", "0")
             .env("OTW_TRACE_NET", "1")
@@ -246,6 +285,8 @@ fn a_program_fetches_pages_synchronously_and_asynchronously_directly_and_through
             "async auth order: sent 401 sent headers data read data closing".to_string(),
             "ws sync: text hello we(3) bsocket(2) binary 3(0) close 1000 bye".to_string(),
             "wss sync: text hello we(3) bsocket(2) binary 3(0) close 1000 bye".to_string(),
+            // #652: ws:// through an http proxy, in its CONNECT tunnel.
+            "ws proxy: text hello we(3) bsocket(2) binary 3(0) close 1000 bye".to_string(),
             format!("resolver: scheme 1 127.0.0.1:{proxy_port}; DIRECT"),
         ] {
             assert!(stdout.lines().any(|l| l == line), "{line}\n{context}");
@@ -257,6 +298,7 @@ fn a_program_fetches_pages_synchronously_and_asynchronously_directly_and_through
         assert!(ws_async.contains("written ") && ws_async.contains("read ") && ws_async.ends_with("closed "), "{context}");
         assert!(!stdout.contains("(not freed!)"), "{context}");
         assert_eq!(proxied.lock().unwrap().len(), 2, "{context}");
+        assert_eq!(*tunnelled.lock().unwrap(), [format!("CONNECT ws.winhttp-test.example:{ws_port} HTTP/1.1")], "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }
     assert!(direct.lock().unwrap().iter().any(|line| line == "POST /echo HTTP/1.1"));
