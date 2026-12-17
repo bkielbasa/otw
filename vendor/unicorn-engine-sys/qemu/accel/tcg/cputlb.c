@@ -1185,7 +1185,18 @@ tb_page_addr_t get_page_addr_code_hostp(CPUArchState *env, target_ulong addr,
     if (hostp) {
         *hostp = p;
     }
-    return qemu_ram_addr_from_host_nofail(env->uc, p);
+    /*
+     * OTW (#522): the RAM offset of the block mapped at `addr`, from its TLB
+     * entry, as a store through `addr` (notdirty_write) and Unicorn's
+     * invalidation of a range (uc_invalidate_tb) find it. QEMU turned the
+     * host pointer back into a RAM offset, which is the same thing only
+     * while no two RAM blocks share host memory; uc_mem_map_ptr lets them
+     * (the same memory mapped at two addresses), and the first block found
+     * holding the pointer was often the other one: the translation was
+     * filed under that block's offset, and neither a store through `addr`
+     * nor dropping the range's translations reached it.
+     */
+    return addr + env_tlb(env)->d[mmu_idx].iotlb[index].addr;
 }
 
 tb_page_addr_t get_page_addr_code(CPUArchState *env, target_ulong addr)

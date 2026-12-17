@@ -196,3 +196,14 @@ Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
   the stack (32-bit Firefox ran its own stack). Tests only:
   `otw_ask_stop_only(uc)` sets `stop_request` alone, as that thread has
   done before its `cpu_exit`.
+- `qemu/accel/tcg/cputlb.c` (#522): `get_page_addr_code_hostp` gives the
+  RAM offset of the block mapped at the address, from its TLB entry
+  (`addr + iotlb.addr`), as a store (`notdirty_write`) and `uc_invalidate_tb`
+  find it. QEMU turned the host pointer back into a RAM offset
+  (`qemu_ram_addr_from_host`: the most recently used block holding it, else
+  the first in the list), which is the same only while no two RAM blocks
+  share host memory. `uc_mem_map_ptr` lets them (OTW maps a 64-bit
+  program's memory above 4 GiB and again in a window below): a translation
+  was filed under the other block's offset, and neither the code's own
+  stores nor dropping the range's translations reached it, so the old code
+  ran on (SpiderMonkey's patched JIT code in 64-bit Firefox).

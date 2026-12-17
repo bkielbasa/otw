@@ -1052,6 +1052,64 @@ mod tests {
         assert_eq!(run_eax(&mut uc, RX), 3, "the whole process's code (NULL, 0)");
     }
 
+    /// #522: the same memory mapped at two addresses (a 64-bit program's
+    /// reservation above 4 GiB and its window below, where SpiderMonkey's
+    /// JIT code lives), in either order: code a store changes where it runs
+    /// runs anew, as any self-modifying code does. Unicorn filed the
+    /// translation under whichever mapping it found the host memory in
+    /// first, and the store reached the other's: nothing dropped it.
+    #[test]
+    fn code_rewritten_where_it_runs_runs_anew_with_the_memory_mapped_twice() {
+        use unicorn_engine::{Arch, Mode};
+        const HIGH: u64 = 0x2_4000_0000;
+        const LOW: u64 = 0x4000_0000;
+        for high_first in [true, false] {
+            let space = AddressSpace::new();
+            let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            let mut cursor = space.attach(&mut uc);
+            let memory = SharedMemory::new(0x2000).unwrap();
+            let order = if high_first { [HIGH, LOW] } else { [LOW, HIGH] };
+            for at in order {
+                assert!(space.map_memory(&mut uc, &mut cursor, at, 0x2000, memory.clone(), 0));
+            }
+            // `mov eax, 2; mov byte [rip-11], 3` (the immediate of the
+            // `mov eax` before it), as a JIT patches its code.
+            uc.mem_write(HIGH, &[0xB8, 2, 0, 0, 0, 0xC6, 0x05, 0xF5, 0xFF, 0xFF, 0xFF, 3, 0xE9, 0xEF, 0x0F, 0, 0]).unwrap();
+            assert_eq!(run_eax(&mut uc, HIGH), 2);
+            assert_eq!(run_eax(&mut uc, HIGH), 3, "the code its own store changed runs (mapped {} first)", if high_first { "there" } else { "below" });
+        }
+    }
+
+    /// #522: as above, on a CPU that joins once the memory is mapped twice
+    /// (a thread the program starts later): it maps the mappings in the
+    /// order of their addresses, the window below first.
+    #[test]
+    fn code_rewritten_where_it_runs_runs_anew_on_a_cpu_that_joined_later() {
+        use unicorn_engine::{Arch, Mode};
+        const HIGH: u64 = 0x2_4000_0000;
+        const LOW: u64 = 0x4000_0000;
+        for size in [0x1000u64, 0x2000] {
+            let space = AddressSpace::new();
+            let mut first = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            let mut cursor = space.attach(&mut first);
+            let memory = SharedMemory::new(size as usize).unwrap();
+            for at in [HIGH, LOW] {
+                assert!(space.map_memory(&mut first, &mut cursor, at, size, memory.clone(), 0));
+            }
+            let mut later = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            let _theirs = space.attach(&mut later);
+            later.mem_write(HIGH, &[0xB8, 2, 0, 0, 0, 0xC6, 0x05, 0xF5, 0xFF, 0xFF, 0xFF, 3, 0xC3]).unwrap();
+            // A `ret` ends it: the run stops at the return address it pops.
+            later.reg_write(unicorn_engine::RegisterX86::RSP, HIGH + 0x800).unwrap();
+            later.mem_write(HIGH + 0x800, &0x1234u64.to_le_bytes()).unwrap();
+            later.emu_start(HIGH, 0x1234, 0, 0).unwrap();
+            assert_eq!(later.reg_read(unicorn_engine::RegisterX86::RAX).unwrap(), 2);
+            later.reg_write(unicorn_engine::RegisterX86::RSP, HIGH + 0x800).unwrap();
+            later.emu_start(HIGH, 0x1234, 0, 0).unwrap();
+            assert_eq!(later.reg_read(unicorn_engine::RegisterX86::RAX).unwrap(), 3, "the code its own store changed runs ({size:#x} mapped twice)");
+        }
+    }
+
     #[test]
     fn another_cpu_drops_its_translations_of_flushed_code_when_it_syncs() {
         use unicorn_engine::{Arch, Mode};
