@@ -26,6 +26,7 @@ pub mod capture;
 pub mod centre;
 pub mod clock;
 mod compressed;
+mod dragfiles;
 pub mod datetime;
 pub mod display;
 pub mod edit;
@@ -584,6 +585,15 @@ pub struct Shell {
     /// Files pressed inside a ZIP file, perhaps being dragged out: where
     /// the press was, and whether it has moved far enough to be a drag.
     zip_drag: Option<(i32, i32, bool)>,
+    /// Items pressed in the folder window or on the desktop, perhaps
+    /// being dragged (#517).
+    file_drag: Option<dragfiles::FileDrag>,
+    /// Files dropped on programs' windows, for the desktop to hand over:
+    /// where, the key state, their paths.
+    file_drops: Vec<((i32, i32), u32, Vec<String>)>,
+    /// The session clipboard's change that holds the shell's own Cut or
+    /// Copy (`clip`), #518.
+    clip_sequence: u32,
     /// Task Manager, when open (on top of the other windows), and whether
     /// it has the keyboard.
     taskmgr: Option<taskmgr::Window>,
@@ -934,6 +944,9 @@ impl Shell {
             job_first_slice: Duration::from_millis(150),
             job_slice: Duration::from_millis(40),
             zip_drag: None,
+            file_drag: None,
+            file_drops: Vec::new(),
+            clip_sequence: 0,
             taskmgr: None,
             taskmgr_focus: false,
             closing: Vec::new(),
@@ -1189,6 +1202,8 @@ impl Shell {
         self.resize = None;
         self.captured = false;
         self.zip_drag = None;
+        self.file_drag = None;
+        self.file_drops.clear();
         self.desktop_selected = None;
         self.desktop_marked.clear();
         self.last_click = None;
@@ -2557,58 +2572,34 @@ impl Shell {
         self.refresh();
     }
 
+    /// Paste: the shell's own Cut or Copy while the clipboard still holds
+    /// it (items of a ZIP file extracted), else the files a program put on
+    /// the clipboard (#518).
     fn paste(&mut self, place: Place) {
         if !self.place_writable(place) {
             return;
         }
+        let Some(dir) = self.place_dir(place) else {
+            return;
+        };
+        if !self.clip_is_ours() {
+            return self.paste_files(place, dir);
+        }
         // Copied from inside a ZIP file: extracted here.
-        if let (Some(Clip { paths, zip: Some(zip), .. }), Some(dir)) = (&self.clip, self.place_dir(place)) {
+        if let Some(Clip { paths, zip: Some(zip), .. }) = &self.clip {
             let (zip, paths) = (zip.clone(), paths.clone());
             return self.extract_items(zip, &paths, dir);
         }
-        let (Some(volume), Some(dir), Some(clip)) =
-            (self.volume.clone(), self.place_dir(place), self.clip.take())
-        else {
+        let Some(clip) = self.clip.take() else {
             return;
         };
-        let mut keep = !clip.cut;
-        for source in &clip.paths {
-            let name = source.last().cloned().unwrap_or_default();
-            let same_dir = source[..source.len() - 1]
-                .iter()
-                .zip(&dir)
-                .all(|(a, b)| a.eq_ignore_ascii_case(b))
-                && source.len() - 1 == dir.len();
-            if self.denied_elevating(&join(&dir, &name), FileOp::Write, Elevated::Paste(place))
-                || (clip.cut && self.denied_elevating(source, FileOp::Delete, Elevated::Paste(place)))
-            {
-                keep = true;
-                break;
-            }
-            let result = if clip.cut {
-                if same_dir {
-                    keep = false;
-                    continue;
-                }
-                if volume.exists(&join(&dir, &name)) {
-                    Err(format!("Cannot move {name}: a file with that name already exists in the destination folder."))
-                } else {
-                    volume.move_to(source, &join(&dir, &name))
-                }
-            } else {
-                let copy = volume.copy_name(&dir, &name);
-                volume.copy(source, &join(&dir, &copy))
-            };
-            if let Err(error) = result {
-                keep = true;
-                self.message("Error Copying File", &error);
-                break;
-            }
-        }
-        if keep {
+        let done = self.transfer(&clip.paths, clip.cut, dir, Some(place));
+        if clip.cut && done {
+            // Moved: the clipboard no longer offers them (as Explorer).
+            self.clip_sequence = clipboard().replace_from_shell(Vec::new());
+        } else {
             self.clip = Some(clip);
         }
-        self.refresh();
     }
 
     fn properties(&mut self, place: Place) {
@@ -2708,6 +2699,8 @@ impl Shell {
                 let paths = self.selected_paths(place);
                 if !paths.is_empty() {
                     let zip = if in_zip { self.zip_view().map(|(zip, _)| zip) } else { None };
+                    // On the session's clipboard too, for programs (#518).
+                    self.publish_files(&paths, command == Command::Cut, zip.is_some());
                     self.clip = Some(Clip { paths, cut: command == Command::Cut, zip });
                 }
             }
@@ -2975,7 +2968,7 @@ impl Shell {
                     .enabled(selected)
                     .accel("Ctrl+C"),
                 Item::command("&Paste", Command::Paste)
-                    .enabled(self.clip.is_some() && writable)
+                    .enabled(self.can_paste() && writable)
                     .accel("Ctrl+V"),
                 Item::separator(),
                 Item::command("Select &All", Command::SelectAll).accel("Ctrl+A"),
@@ -3084,7 +3077,7 @@ impl Shell {
                 let mut items = vec![
                     Item::command("R&efresh", Command::Refresh),
                     Item::separator(),
-                    Item::command("&Paste", Command::Paste).enabled(self.clip.is_some() && writable),
+                    Item::command("&Paste", Command::Paste).enabled(self.can_paste() && writable),
                     Item::separator(),
                     self.new_submenu(place),
                     Item::separator(),
@@ -4044,9 +4037,17 @@ impl Shell {
         }
         self.focus = Focus::Desktop;
         let hit = (0..self.icons.len()).find(|&i| self.icon_hit(i).contains(x, y));
-        self.click_select(Place::Desktop, hit, button);
+        let deferred = match (hit, button) {
+            (Some(index), Button::Left) => self.press_item(Place::Desktop, index, x, y),
+            _ => false,
+        };
+        if !deferred {
+            self.click_select(Place::Desktop, hit, button);
+        }
+        self.set_drag_paths(Place::Desktop);
         if let (Some(index), Button::Left, false) = (hit, button, self.mods.ctrl || self.mods.shift) {
             if self.double_click(ClickTarget::Icon(index)) {
+                self.file_drag = None;
                 self.execute(Command::OpenSelection, Place::Desktop);
             }
         }
@@ -4154,9 +4155,18 @@ impl Shell {
         }
         let index = e.scroll + ((y - rows.top) / ROW_HEIGHT) as usize;
         let hit = (index < e.entries.len()).then_some(index);
-        self.click_select(Place::Explorer, hit, button);
+        // A press on an item may become a drag of what is selected (#517).
+        let deferred = match (hit, button) {
+            (Some(index), Button::Left) if self.zip_view().is_none() => self.press_item(Place::Explorer, index, x, y),
+            _ => false,
+        };
+        if !deferred {
+            self.click_select(Place::Explorer, hit, button);
+        }
+        self.set_drag_paths(Place::Explorer);
         if let (Some(index), Button::Left, false) = (hit, button, self.mods.ctrl || self.mods.shift) {
             if self.double_click(ClickTarget::Row(index)) {
+                self.file_drag = None;
                 self.execute(Command::OpenSelection, Place::Explorer);
             } else if self.zip_view().is_some() {
                 // Files inside a ZIP file can be dragged out.
@@ -4231,6 +4241,12 @@ impl Shell {
             }
             return PointerOutcome::Handled;
         }
+        // Files dragged from the folder window or the desktop, dropped
+        // (#517).
+        if button == Button::Left && self.file_drag_up(x, y, program_hit) {
+            return PointerOutcome::Handled;
+        }
+        self.file_drag = None;
         if self.secure_shown() {
             return PointerOutcome::Handled;
         }
@@ -4411,6 +4427,9 @@ impl Shell {
         self.program_icon_hover(x, y);
         if self.hover_target() != previous {
             return true;
+        }
+        if let Some(changed) = self.file_drag_move(x, y) {
+            return changed;
         }
         if let Some((from_x, from_y, moving)) = &mut self.zip_drag {
             if !*moving && ((x - *from_x).abs() > 4 || (y - *from_y).abs() > 4) {

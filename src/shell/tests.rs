@@ -6229,3 +6229,172 @@ fn the_text_box_caret_follows_set_caret_blink_time() {
     assert_eq!(due(&f.shell), Some(f.shell.caret_since + 300_000));
     crate::win32::registry::delete_value(&desktop, "CursorBlinkRate");
 }
+
+// ── Files between the shell and programs (#517, #518) ───────────────────
+
+/// The centre of row `name` in the folder window.
+fn row_of(shell: &Shell, name: &str) -> (i32, i32) {
+    let e = shell.explorer.as_ref().expect("the folder window");
+    let index = e.entries.iter().position(|entry| entry.name == name).unwrap_or_else(|| panic!("{name} listed"));
+    let rows = shell.rows_rect(e);
+    (rows.left + 40, rows.top + (index - e.scroll) as i32 * ROW_HEIGHT + ROW_HEIGHT / 2)
+}
+
+/// Press at `from`, drag to `to` (over a program's window: `program`),
+/// let go.
+fn drag_to(shell: &mut Shell, from: (i32, i32), to: (i32, i32), program: bool) -> PointerOutcome {
+    shell.pointer_move(from.0, from.1);
+    shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    shell.pointer_move(from.0 + 10, from.1 + 10);
+    shell.pointer_move(to.0, to.1);
+    shell.pointer_up(to.0, to.1, Button::Left, program)
+}
+
+#[test]
+fn files_copied_in_the_folder_window_are_on_the_clipboard_as_explorer_puts_them() {
+    use crate::win32::clipboard::{dropped_files, ClipFormat, CF_HDROP};
+    let mut f = fixture("files-clipboard");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    f.shell.select_name(Place::Explorer, "note.txt");
+    ctrl(&mut f.shell, 'c');
+    let entries = clipboard().with(|c| c.entries.clone());
+    let format = |f: ClipFormat| entries.iter().find(|(g, _)| *g == f).map(|(_, b)| b.clone()).unwrap_or_else(|| panic!("{f:?} offered"));
+    let (names, _) = dropped_files(&format(ClipFormat::Standard(CF_HDROP)));
+    assert_eq!(names.iter().map(|n| String::from_utf16_lossy(n)).collect::<Vec<_>>(), ["C:\\My Documents\\note.txt"]);
+    assert_eq!(format(ClipFormat::Named("Preferred DropEffect".into())), 5u32.to_le_bytes(), "copy | link");
+    let name: Vec<u8> = "C:\\My Documents\\note.txt".encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+    assert_eq!(format(ClipFormat::Named("FileNameW".into())), name);
+    assert_eq!(dragfiles::clipboard_files_of(&entries), Some((vec!["C:\\My Documents\\note.txt".to_string()], false)));
+    // Cut: a move.
+    ctrl(&mut f.shell, 'x');
+    let entries = clipboard().with(|c| c.entries.clone());
+    assert_eq!(dragfiles::clipboard_files_of(&entries), Some((vec!["C:\\My Documents\\note.txt".to_string()], true)));
+}
+
+#[test]
+fn files_a_program_put_on_the_clipboard_paste_in_the_folder_window() {
+    use crate::win32::clipboard::{ClipFormat, CF_HDROP};
+    let mut f = fixture("files-paste");
+    std::fs::create_dir_all(disk(&f, "Temp")).unwrap();
+    std::fs::write(disk(&f, "Temp/a.txt"), b"a").unwrap();
+    std::fs::write(disk(&f, "Temp/b.txt"), b"b").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    // A program's CF_HDROP alone: copied.
+    clipboard().replace_from_shell(vec![(ClipFormat::Standard(CF_HDROP), crate::win32::clipboard::dropfiles(&["C:\\Temp\\a.txt"], (0, 0), false))]);
+    assert!(f.shell.can_paste());
+    ctrl(&mut f.shell, 'v');
+    assert_eq!(std::fs::read(disk(&f, "My Documents/a.txt")).unwrap(), b"a");
+    assert!(disk(&f, "Temp/a.txt").exists());
+    // Cut in a program (Preferred DropEffect: move): moved, and the
+    // clipboard no longer offers it.
+    clipboard().replace_from_shell(dragfiles::clipboard_entries(&["C:\\Temp\\b.txt".to_string()], true));
+    ctrl(&mut f.shell, 'v');
+    assert!(disk(&f, "My Documents/b.txt").exists());
+    assert!(!disk(&f, "Temp/b.txt").exists());
+    assert!(!f.shell.can_paste());
+    // Text on the clipboard: nothing to paste here.
+    crate::shell::launcher::copy_text("hello");
+    assert!(!f.shell.can_paste());
+    // The shell's own copy no longer on the clipboard (a program copied
+    // since): not pasted.
+    f.shell.select_name(Place::Explorer, "a.txt");
+    ctrl(&mut f.shell, 'c');
+    crate::shell::launcher::copy_text("later");
+    ctrl(&mut f.shell, 'v');
+    assert!(!disk(&f, "My Documents/Copy of a.txt").exists());
+}
+
+#[test]
+fn files_dragged_out_of_the_folder_window_onto_a_program_are_handed_to_it() {
+    let mut f = fixture("drag-to-program");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let from = row_of(&f.shell, "note.txt");
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    let to = (rect.right + 20, rect.top + 40);
+    assert!(to.0 < 1024 && !f.shell.in_explorer(to.0, to.1));
+    f.shell.pointer_move(from.0, from.1);
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    f.shell.pointer_move(to.0, to.1);
+    assert_eq!(f.shell.drag_cursor(to.0, to.1, true), Some(Shape::DragCopy));
+    assert_eq!(f.shell.drag_cursor(10, 690, false), Some(Shape::No), "the taskbar");
+    assert_eq!(f.shell.pointer_up(to.0, to.1, Button::Left, true), PointerOutcome::Handled);
+    assert_eq!(f.shell.take_file_drops(), [(to, 0, vec!["C:\\My Documents\\note.txt".to_string()])]);
+    assert_eq!(f.shell.drag_cursor(to.0, to.1, true), None, "the drag ended");
+    // A click is no drag.
+    f.shell.last_click = None;
+    click(&mut f.shell, from);
+    assert!(f.shell.take_file_drops().is_empty());
+}
+
+#[test]
+fn files_dragged_onto_a_folder_or_the_desktop_move_and_with_ctrl_are_copied() {
+    let mut f = fixture("drag-to-folder");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    std::fs::write(disk(&f, "My Documents/other.txt"), b"o").unwrap();
+    std::fs::create_dir_all(disk(&f, "My Documents/Sub")).unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    // Onto a folder in the same window: moved into it.
+    let (from, to) = (row_of(&f.shell, "note.txt"), row_of(&f.shell, "Sub"));
+    assert_eq!(drag_to(&mut f.shell, from, to, false), PointerOutcome::Handled);
+    assert!(disk(&f, "My Documents/Sub/note.txt").exists());
+    assert!(!disk(&f, "My Documents/note.txt").exists());
+    // With Ctrl, onto the desktop: copied there.
+    let from = row_of(&f.shell, "other.txt");
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    let desktop = (rect.right + 20, rect.bottom - 10);
+    f.shell.last_click = None;
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    f.shell.pointer_move(desktop.0, desktop.1);
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    assert_eq!(f.shell.drag_cursor(desktop.0, desktop.1, false), Some(Shape::DragCopy));
+    f.shell.pointer_up(desktop.0, desktop.1, Button::Left, false);
+    f.shell.set_modifiers(Mods::default());
+    assert!(disk(&f, "WINDOWS/Desktop/other.txt").exists());
+    assert!(disk(&f, "My Documents/other.txt").exists());
+    // Onto its own folder: nothing.
+    f.shell.last_click = None;
+    let from = row_of(&f.shell, "other.txt");
+    drag_to(&mut f.shell, from, (from.0, from.1 + 2 * ROW_HEIGHT), false);
+    assert!(disk(&f, "My Documents/other.txt").exists());
+}
+
+#[test]
+fn a_programs_files_dropped_on_the_shell_are_moved_or_copied_there() {
+    use crate::win32::dragdrop::{file_entries, ShellDrop, DROPEFFECT_COPY, DROPEFFECT_MOVE};
+    let mut f = fixture("drop-from-program");
+    std::fs::create_dir_all(disk(&f, "Temp")).unwrap();
+    std::fs::write(disk(&f, "Temp/a.txt"), b"a").unwrap();
+    std::fs::write(disk(&f, "Temp/b.txt"), b"b").unwrap();
+    let drop = |at, effect, name: &str| ShellDrop { at, keys: 0, effect, entries: file_entries(&[name]) };
+    // On the desktop, moved.
+    assert!(f.shell.drop_from_program(&drop((900, 600), DROPEFFECT_MOVE, "C:\\Temp\\a.txt")));
+    assert!(disk(&f, "WINDOWS/Desktop/a.txt").exists());
+    assert!(!disk(&f, "Temp/a.txt").exists());
+    // In the folder window, copied into the folder it shows.
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    assert!(f.shell.drop_from_program(&drop((rect.left + 60, rect.bottom - 30), DROPEFFECT_COPY, "C:\\Temp\\b.txt")));
+    assert!(disk(&f, "My Documents/b.txt").exists() && disk(&f, "Temp/b.txt").exists());
+    // Nothing that exists: nothing done.
+    assert!(!f.shell.drop_from_program(&drop((900, 600), DROPEFFECT_COPY, "C:\\Temp\\gone.txt")));
+}
+
+#[test]
+fn the_shell_tells_drags_where_its_windows_are() {
+    use crate::win32::dragdrop::{locate, Over, Screen};
+    let mut f = fixture("drop-places");
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    let places = f.shell.drop_places();
+    assert!(places.over.contains(&(rect, true)), "the folder window in use, in front: {places:?}");
+    assert!(places.desktop);
+    let screen = Screen { views: Vec::new(), shell: places };
+    assert_eq!(locate(&screen, rect.left + 5, rect.top + 40), Over::Shell);
+    assert_eq!(locate(&screen, 5, 690), Over::Nothing, "the taskbar");
+    // In use by a program, it is behind the programs.
+    f.shell.focus_program();
+    let places = f.shell.drop_places();
+    assert!(places.under.contains(&(rect, true)) && !places.over.contains(&(rect, true)));
+}

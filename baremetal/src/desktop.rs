@@ -810,6 +810,18 @@ impl Desktop {
             self.dirty = true;
         }
         self.dirty |= self.shell.poll_prompts();
+        // Drags between the shell and the programs (#517): what programs
+        // dropped on the folder window or the desktop, and the files the
+        // folder window dropped on a program's window.
+        for drop in otw_vm::win32::dragdrop::take_shell_drops() {
+            self.dirty |= self.shell.drop_from_program(&drop);
+        }
+        for (at, keys, paths) in self.shell.take_file_drops() {
+            if let Some((pid, hwnd)) = otw_vm::win32::published::window_at(&self.views, at.0, at.1) {
+                let names: Vec<&str> = paths.iter().map(String::as_str).collect();
+                otw_vm::win32::dragdrop::send_files(pid, hwnd, at, keys, &names);
+            }
+        }
         self.dirty |= self.tray_step();
         // Compressing or extracting goes on a slice at a time.
         self.dirty |= self.shell.tick();
@@ -983,6 +995,15 @@ impl Desktop {
     fn pointer_shape(&self) -> Shape {
         use otw_vm::win32::published::shape;
         let (x, y) = self.input.pointer;
+        // A program's drag: the pointer it sets (OLE's drag cursors), over
+        // whatever it is (#516).
+        if let Some(view) = otw_vm::win32::published::dragging(&self.views) {
+            return view.shown.cursor();
+        }
+        // The shell's drag of files over a program.
+        if let Some(shape) = self.shell.drag_cursor(x, y, self.over_program(x, y)) {
+            return shape;
+        }
         if self.program_pressed {
             if let Some(shape) = shape(&self.views, None) {
                 return shape;
@@ -1076,7 +1097,8 @@ impl Desktop {
                     }
                     continue;
                 };
-                let view = otw_vm::win32::published::View::of(&shared.gui, r.background);
+                let mut view = otw_vm::win32::published::View::of(&shared.gui, r.background);
+                view.pid = shared.pid;
                 if front == Some(r.id) {
                     active_hwnd = Some((r.id, shared.gui.active_hwnd));
                     front_full = shared
@@ -1195,6 +1217,9 @@ impl Desktop {
         self.shell_caret = self.shell.caret_frame(&self.frame);
         self.tasks = tasks;
         self.views = views;
+        // What a drag sees on the screen (a program's DoDragDrop finds the
+        // window under the pointer by it, #516).
+        otw_vm::win32::dragdrop::publish_screen(otw_vm::win32::dragdrop::Screen { views: self.views.clone(), shell: self.shell.drop_places() });
         let painted = apic::now_us();
         if self.stats.frames % 200 == 1 && crate::profile::on() {
             let (copied, kept) = self.copies.take_counts();
@@ -1415,6 +1440,26 @@ impl Desktop {
         let moved = (x, y) != input.pointer;
         input.pointer = (x, y);
         let held = input.buttons;
+        // (Ctrl and Shift held while the shell drags files decide what a
+        // drop does, #517.)
+        self.shell.set_modifiers(self.input.keyboard.mods);
+        // A program's DoDragDrop has the mouse (as Windows' drag loop has
+        // it captured): every move and button is its, wherever the
+        // pointer is, until the drop (#516).
+        if !self.shell_owns_screen() {
+            if let Some(id) = drag_program() {
+                if moved {
+                    self.to_program_id(id, RawInput::Move { x, y });
+                }
+                for (bit, number) in [(1u8, 0u8), (2, 1), (4, 2)] {
+                    if (flags ^ held) & bit != 0 {
+                        self.to_program_id(id, RawInput::Button { x, y, button: number, down: flags & bit != 0 });
+                    }
+                }
+                self.input.buttons = flags & 7;
+                return moved;
+            }
+        }
         // A move needs a frame only if the shell changed (dragging,
         // hovering); otherwise only the pointer is drawn again.
         let mut changed = moved && self.shell.pointer_move(x, y);
@@ -1559,6 +1604,13 @@ impl Desktop {
             }
             return self.shell.key(Key::Char(' '), mods);
         }
+        // A program's drag hears Esc, Ctrl, Shift and Alt (#516).
+        if let Some(id) = drag_program() {
+            if let Some(vk) = self.input.keyboard.virtual_key(scan, extended) {
+                self.to_program_id(id, RawInput::Key { vk, down: !released, ch: None });
+            }
+            return false;
+        }
         let to_program = self.has_programs() && !self.shell.wants_keyboard();
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
@@ -1636,6 +1688,12 @@ fn each_program(why: Look, mut f: impl FnMut(&Running, &SharedState) -> bool) {
             break;
         }
     }
+}
+
+/// The program one of whose threads is in DoDragDrop's loop, if any (read
+/// without its lock, `published`).
+fn drag_program() -> Option<u64> {
+    RUNNING.lock().unwrap().0.iter().find(|r| r.shown.in_drag()).map(|r| r.id)
 }
 
 /// The program one of whose threads is in a menu's modal loop, if any
