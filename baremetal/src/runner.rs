@@ -645,6 +645,11 @@ pub(crate) struct Runner {
     /// The threads running as tasks of their own: task id → (thread id,
     /// thread block).
     workers: RefCell<alloc::collections::BTreeMap<u64, (u32, u64)>>,
+    /// The threads in a call into the subsystem (with its lock, or waiting
+    /// in it with the lock given up), and their registers there (#508:
+    /// a crash dump's other threads; read only with the lock, which a
+    /// thread needs back before its call returns).
+    in_call: RefCell<Vec<(u32, *const UserRegs)>>,
     /// Each module's TLS template, copied for every thread.
     tls: RefCell<Vec<Vec<u8>>>,
     /// Memory shared between mappings (sections, and 64-bit memory above
@@ -1076,7 +1081,13 @@ impl Runner {
             }
             let stop = match Arch::step_sync(self, regs) {
                 UserStep::Resume => None,
-                UserStep::SystemCall { thunk } => self.system_call(regs, thunk),
+                UserStep::SystemCall { thunk } => {
+                    let me = (self.current_thread(), regs as *const UserRegs);
+                    self.in_call.borrow_mut().push(me);
+                    let stop = self.system_call(regs, thunk);
+                    self.in_call.borrow_mut().retain(|&(_, at)| at != me.1);
+                    stop
+                }
                 UserStep::CallbackReturn(value) => Some(Stop::Returned(value)),
                 UserStep::Ended => Some(Stop::Ended),
             };
@@ -1670,6 +1681,53 @@ impl Runner {
         Arch::set_thread_block(self.space.root, self.x64, tib);
     }
 
+    /// The running thread (a worker's own, or the innermost of the first
+    /// CPU's nesting).
+    fn current_thread(&self) -> u32 {
+        if let Some(&(id, _)) = self.workers.borrow().get(&crate::sched::current_id()) {
+            return id;
+        }
+        self.running.borrow().last().map(|&(id, _)| id).unwrap_or(self.first_thread.get())
+    }
+
+    /// Thread `id`'s registers off the CPU (#508): waiting to be run again
+    /// (in a call, made again then, or not started yet), or in a call on
+    /// a CPU of its own or under the running thread. In a call: where it
+    /// returns.
+    fn thread_registers(&self, id: u32) -> Option<FullRegisters> {
+        if id == self.current_thread() {
+            return None;
+        }
+        let (mut full, in_call) = if let Some(thread) = self.waiting.borrow().iter().find(|t| t.id == id) {
+            let pc = Arch::to_full_registers(&thread.regs);
+            let at = if cfg!(target_arch = "aarch64") { pc.arm64_pc } else { pc.rip };
+            (pc, self.entries.iter().any(|e| e.thunk_va as u64 == at))
+        } else {
+            let &(_, regs) = self.in_call.borrow().iter().rev().find(|&&(t, _)| t == id)?;
+            // SAFETY: the thread is in its call, which it cannot leave
+            // without the lock this thread holds: its registers stay.
+            (Arch::to_full_registers(unsafe { &*regs }), true)
+        };
+        if in_call {
+            let x64 = self.x64;
+            otw_vm::kernel::memory::at_call_return(&mut full, x64, cfg!(target_arch = "aarch64"), &mut |at| {
+                if x64 { self.read_u64(at) } else { self.read_u32(at).map(u64::from) }
+            });
+        }
+        Some(full)
+    }
+
+    /// Thread `id`'s thread block.
+    fn thread_teb(&self, id: u32) -> Option<u64> {
+        if let Some(thread) = self.waiting.borrow().iter().find(|t| t.id == id) {
+            return Some(thread.tib);
+        }
+        if let Some(&(_, tib)) = self.running.borrow().iter().find(|&&(t, _)| t == id) {
+            return Some(tib);
+        }
+        self.workers.borrow().values().find(|&&(t, _)| t == id).map(|&(_, tib)| tib)
+    }
+
     pub(crate) fn current_tib(&self) -> u64 {
         if let Some(&(_, tib)) = self.workers.borrow().get(&crate::sched::current_id()) {
             return tib;
@@ -2021,10 +2079,7 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn current_thread(&self) -> u32 {
-        if let Some(&(id, _)) = self.runner.workers.borrow().get(&crate::sched::current_id()) {
-            return id;
-        }
-        self.runner.running.borrow().last().map(|&(id, _)| id).unwrap_or(self.runner.first_thread.get())
+        self.runner.current_thread()
     }
 
     fn current_tib(&self) -> u32 {
@@ -2077,6 +2132,14 @@ impl GuestMemory for NativeMemory<'_> {
 
     fn registers(&mut self) -> Option<Registers> {
         Some(Arch::to_registers(self.regs()))
+    }
+
+    fn thread_registers(&mut self, id: u32) -> Option<FullRegisters> {
+        self.runner.thread_registers(id)
+    }
+
+    fn thread_teb(&self, id: u32) -> Option<u64> {
+        self.runner.thread_teb(id)
     }
 
     fn request_resume(&mut self, resume: Resume) {
@@ -2821,6 +2884,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         lock: otw_vm::kernel::lock::BigLock::new(),
         parallel,
         workers: RefCell::new(alloc::collections::BTreeMap::new()),
+        in_call: RefCell::new(Vec::new()),
         tls: RefCell::new(Vec::new()),
         recent: RefCell::new(alloc::collections::VecDeque::new()),
         unmapped: RefCell::new(alloc::collections::VecDeque::new()),

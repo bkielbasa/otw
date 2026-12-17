@@ -278,6 +278,10 @@ struct RunState<'a> {
     /// Threads on the CPU, the first thread first: each runs nested inside
     /// a wait of the one before it.
     running: Vec<u32>,
+    /// The registers of the threads under the running one (`running`
+    /// less its last), each kept where it let the next one run: in one of
+    /// its calls (#508: a crash dump shows them).
+    beneath: Vec<(u32, unicorn_engine::Context)>,
     /// The running thread is to come off the CPU after its current call.
     thread_signal: Option<ThreadSignal>,
     /// The thunk start routines return to.
@@ -321,6 +325,7 @@ impl<'a> RunState<'a> {
             yield_eip: 0,
             threads: Vec::new(),
             running: Vec::new(),
+            beneath: Vec::new(),
             thread_signal: None,
             thread_return: 0,
             x64: false,
@@ -1135,6 +1140,19 @@ fn read_full(uc: &Unicorn<'_, ()>) -> memory::FullRegisters {
     full
 }
 
+/// A 32-bit thread's registers in [`memory::FullRegisters`]' places
+/// (CONTEXT order, EIP as RIP): Unicorn's x86 mode has no 64-bit
+/// registers to read (#508).
+fn read_full32(uc: &Unicorn<'_, ()>) -> memory::FullRegisters {
+    let mut full = memory::FullRegisters::default();
+    for (slot, register) in [Reg::EAX, Reg::ECX, Reg::EDX, Reg::EBX, Reg::ESP, Reg::EBP, Reg::ESI, Reg::EDI].into_iter().enumerate() {
+        full.gpr[slot] = uc.reg_read(register).unwrap_or(0) & 0xFFFF_FFFF;
+    }
+    full.rip = uc.reg_read(Reg::EIP).unwrap_or(0) & 0xFFFF_FFFF;
+    full.eflags = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202) & 0xFFFF_FFFF;
+    full
+}
+
 fn write_full(uc: &mut Unicorn<'_, ()>, full: &memory::FullRegisters) -> Result<(), uc_error> {
     for (slot, register) in FULL_GPRS.iter().enumerate() {
         uc.reg_write(*register, full.gpr[slot])?;
@@ -1941,6 +1959,8 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             let levels = std::mem::replace(&mut state.levels, slot.levels);
             let depth = std::mem::replace(&mut state.callback_depth, slot.callback_depth);
             state.running.push(id);
+            // Kept where the thread's registers can be read meanwhile.
+            state.beneath.push((outer_id, current));
             (levels, depth, outer_tib)
         };
         let tib = run.borrow().process.tib_of(id).unwrap_or(TIB_BASE);
@@ -1953,7 +1973,11 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         let outcome = match signal {
             Some(ThreadSignal::Suspend) => {
                 let retry = run.borrow().yield_eip;
-                let mut context = self.uc.context_alloc().ok()?;
+                let Ok(mut context) = self.uc.context_alloc() else {
+                    let current = run.borrow_mut().beneath.pop().map(|(_, c)| c)?;
+                    let _ = self.uc.context_restore(&current);
+                    return None;
+                };
                 let _ = self.uc.context_save(&mut context);
                 let mut state = run.borrow_mut();
                 let levels = std::mem::take(&mut state.levels);
@@ -1989,7 +2013,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
                 ThreadRun::Exited(0)
             }
         };
-        {
+        let current = {
             let mut state = run.borrow_mut();
             state.levels = outer_levels;
             state.callback_depth = outer_depth;
@@ -1997,9 +2021,12 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             if matches!(outcome, ThreadRun::Exited(_)) {
                 state.process.tibs().retain(|(t, _)| *t != id);
             }
-        }
+            state.beneath.pop().map(|(_, context)| context)
+        };
         let _ = self.uc.mem_write((GDT_BASE + FS_SELECTOR) as u64, &fs_descriptor(outer_tib));
-        let _ = self.uc.context_restore(&current);
+        if let Some(current) = current {
+            let _ = self.uc.context_restore(&current);
+        }
         Some(outcome)
     }
 
@@ -2190,6 +2217,47 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
                     || terminated_here(&state).is_some()
             })
             .unwrap_or(false)
+    }
+
+    fn thread_registers(&mut self, id: u32) -> Option<memory::FullRegisters> {
+        let run = self.run?;
+        let (x64, current_id) = {
+            let state = run.borrow();
+            (state.x64, state.running.last().copied())
+        };
+        if current_id == Some(id) {
+            return None;
+        }
+        let mut current = self.uc.context_alloc().ok()?;
+        self.uc.context_save(&mut current).ok()?;
+        let full = {
+            let state = run.borrow();
+            // Off the CPU (in a call, to be made again, or not started);
+            // or under the running thread, in one of its calls.
+            let (context, in_call) = match state.threads.iter().find(|t| t.id == id) {
+                Some(slot) => (&slot.context, slot.retry_eip.is_some()),
+                None => (&state.beneath.iter().rev().find(|(t, _)| *t == id)?.1, true),
+            };
+            self.uc.context_restore(context).ok()?;
+            let full = if x64 { read_full(self.uc) } else { read_full32(self.uc) };
+            let _ = self.uc.context_restore(&current);
+            (full, in_call)
+        };
+        let (mut full, in_call) = full;
+        if in_call {
+            let uc = &*self.uc;
+            memory::at_call_return(&mut full, x64, false, &mut |at| {
+                let mut bytes = [0u8; 8];
+                let length = if x64 { 8 } else { 4 };
+                uc.mem_read(at, &mut bytes[..length]).ok()?;
+                Some(u64::from_le_bytes(bytes))
+            });
+        }
+        Some(full)
+    }
+
+    fn thread_teb(&self, id: u32) -> Option<u64> {
+        self.run?.borrow().process.tib_of(id).map(u64::from)
     }
 
     fn terminate_thread(&mut self, id: u32) -> bool {

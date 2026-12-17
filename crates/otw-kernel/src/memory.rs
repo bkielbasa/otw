@@ -1133,6 +1133,22 @@ pub trait GuestMemory {
         None
     }
 
+    /// Thread `id` of this process, not the running one, as it is off the
+    /// CPU (#508: GetThreadContext, a crash dump's other threads): its
+    /// registers where it goes on. A thread in a call into the system (a
+    /// wait) is given where that call returns ([`at_call_return`]). None
+    /// for the running thread (`full_registers`), a thread running its
+    /// own code on a CPU of its own, and runners that cannot tell.
+    fn thread_registers(&mut self, _id: u32) -> Option<FullRegisters> {
+        None
+    }
+
+    /// Thread `id`'s TEB (a 32-bit process's TIB), any thread of the
+    /// process that has not ended.
+    fn thread_teb(&self, _id: u32) -> Option<u64> {
+        None
+    }
+
     /// Ask the CPU backend to continue at `resume` instead of returning from
     /// the current API call, unwinding nested callbacks as needed.
     fn request_resume(&mut self, _resume: Resume) {}
@@ -1375,6 +1391,12 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     fn registers(&mut self) -> Option<Registers> {
         self.0.registers()
     }
+    fn thread_registers(&mut self, id: u32) -> Option<FullRegisters> {
+        self.0.thread_registers(id)
+    }
+    fn thread_teb(&self, id: u32) -> Option<u64> {
+        self.0.thread_teb(id)
+    }
     fn request_resume(&mut self, resume: Resume) {
         self.0.request_resume(resume)
     }
@@ -1448,6 +1470,26 @@ pub struct FullRegisters {
     pub fpcr: u32,
     pub fpsr: u32,
     pub v: [[u8; 16]; 32],
+}
+
+/// The registers of a thread stopped in a call into the system (at the
+/// call's thunk, the return address just pushed: x86's stack, ARM64's
+/// link register) as they are once the call returns: at the return
+/// address, the stack pointer past it (#508). As on Windows, where a
+/// waiting thread's frames start in the system's code and go on in the
+/// program's, a stack walk then starts in the function that made the
+/// call. `read` reads a pointer-sized value; `x64`: 8-byte pointers.
+/// Unchanged when the return address cannot be read.
+pub fn at_call_return(full: &mut FullRegisters, x64: bool, arm64: bool, read: &mut dyn FnMut(u64) -> Option<u64>) {
+    if arm64 {
+        full.arm64_pc = full.arm64_x[30];
+        return;
+    }
+    let sp = full.gpr[4];
+    if let Some(back) = read(sp) {
+        full.rip = back;
+        full.gpr[4] = sp + if x64 { 8 } else { 4 };
+    }
 }
 
 /// A non-local transfer of control requested by exception handling.
@@ -1642,6 +1684,29 @@ mod tests {
         // with the argument missing.)
         assert_eq!(Own.call_guest_float(0x1000, &[1, 2], &[false, true]), None);
         assert_eq!(Own.call_guest_float(0x1000, &[1, 2], &[false, false]), None, "and without a float, call_guest_at's answer");
+    }
+
+    #[test]
+    fn a_thread_in_a_call_is_shown_where_the_call_returns() {
+        // x64: the return address on the stack, popped.
+        let mut full = FullRegisters { rip: 0x7000_0010, ..FullRegisters::default() };
+        full.gpr[4] = 0x8_0F00;
+        at_call_return(&mut full, true, false, &mut |at| (at == 0x8_0F00).then_some(0x40_1234));
+        assert_eq!((full.rip, full.gpr[4]), (0x40_1234, 0x8_0F08));
+        // 32-bit: four bytes.
+        let mut full = FullRegisters { rip: 0x7000_0010, ..FullRegisters::default() };
+        full.gpr[4] = 0x1F_FE00;
+        at_call_return(&mut full, false, false, &mut |_| Some(0x40_1000));
+        assert_eq!((full.rip, full.gpr[4]), (0x40_1000, 0x1F_FE04));
+        // Not readable: as it was.
+        let mut full = FullRegisters { rip: 0x7000_0010, ..FullRegisters::default() };
+        at_call_return(&mut full, true, false, &mut |_| None);
+        assert_eq!(full.rip, 0x7000_0010);
+        // ARM64: the link register; the stack pointer stays.
+        let mut full = FullRegisters { arm64_pc: 0x7000_0010, arm64_sp: 0x8_0000, ..FullRegisters::default() };
+        full.arm64_x[30] = 0x40_2000;
+        at_call_return(&mut full, true, true, &mut |_| None);
+        assert_eq!((full.arm64_pc, full.arm64_sp), (0x40_2000, 0x8_0000));
     }
 
     #[test]

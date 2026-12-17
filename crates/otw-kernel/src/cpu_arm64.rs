@@ -196,6 +196,9 @@ struct RunState<'a> {
     yield_pc: u32,
     threads: Vec<ThreadSlot>,
     running: Vec<u32>,
+    /// The registers of the threads under the running one, each kept
+    /// where it let the next one run: in one of its calls (#508).
+    beneath: Vec<(u32, unicorn_engine::Context)>,
     thread_signal: Option<ThreadSignal>,
     thread_return: u32,
     shared_buffers: std::collections::HashMap<u64, (u64, Option<u32>)>,
@@ -229,6 +232,7 @@ impl<'a> RunState<'a> {
             yield_pc: 0,
             threads: Vec::new(),
             running: Vec::new(),
+            beneath: Vec::new(),
             thread_signal: None,
             thread_return: 0,
             shared_buffers: std::collections::HashMap::new(),
@@ -1294,6 +1298,8 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
             let levels = std::mem::replace(&mut state.levels, slot.levels);
             let depth = std::mem::replace(&mut state.callback_depth, slot.callback_depth);
             state.running.push(id);
+            // Kept where the thread's registers can be read meanwhile.
+            state.beneath.push((outer_id, current));
             (levels, depth, outer_tib)
         };
         let tib = run.borrow().process.tib_of(id).unwrap_or(TIB_BASE);
@@ -1308,7 +1314,11 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         let outcome = match signal {
             Some(ThreadSignal::Suspend) => {
                 let retry = run.borrow().yield_pc;
-                let mut context = self.uc.context_alloc().ok()?;
+                let Ok(mut context) = self.uc.context_alloc() else {
+                    let current = run.borrow_mut().beneath.pop().map(|(_, c)| c)?;
+                    let _ = self.uc.context_restore(&current);
+                    return None;
+                };
                 let _ = self.uc.context_save(&mut context);
                 let mut state = run.borrow_mut();
                 let levels = std::mem::take(&mut state.levels);
@@ -1333,7 +1343,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
                 ThreadRun::Exited(0)
             }
         };
-        {
+        let current = {
             let mut state = run.borrow_mut();
             state.levels = outer_levels;
             state.callback_depth = outer_depth;
@@ -1341,8 +1351,11 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
             if matches!(outcome, ThreadRun::Exited(_)) {
                 state.process.tibs().retain(|(t, _)| *t != id);
             }
+            state.beneath.pop().map(|(_, context)| context)
+        };
+        if let Some(current) = current {
+            let _ = self.uc.context_restore(&current);
         }
-        let _ = self.uc.context_restore(&current);
         let _ = self.uc.reg_write(Reg::X18, outer_tib as u64);
         Some(outcome)
     }
@@ -1514,6 +1527,34 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
                     || terminated_here(&state).is_some()
             })
             .unwrap_or(false)
+    }
+
+    fn thread_registers(&mut self, id: u32) -> Option<memory::FullRegisters> {
+        let run = self.run?;
+        if run.borrow().running.last() == Some(&id) {
+            return None;
+        }
+        let mut current = self.uc.context_alloc().ok()?;
+        self.uc.context_save(&mut current).ok()?;
+        let (mut full, in_call) = {
+            let state = run.borrow();
+            let (context, in_call) = match state.threads.iter().find(|t| t.id == id) {
+                Some(slot) => (&slot.context, slot.retry_pc.is_some()),
+                None => (&state.beneath.iter().rev().find(|(t, _)| *t == id)?.1, true),
+            };
+            self.uc.context_restore(context).ok()?;
+            let full = read_full(self.uc);
+            let _ = self.uc.context_restore(&current);
+            (full, in_call)
+        };
+        if in_call {
+            memory::at_call_return(&mut full, true, true, &mut |_| None);
+        }
+        Some(full)
+    }
+
+    fn thread_teb(&self, id: u32) -> Option<u64> {
+        self.run?.borrow().process.tib_of(id).map(u64::from)
     }
 
     fn terminate_thread(&mut self, id: u32) -> bool {
