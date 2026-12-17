@@ -247,6 +247,12 @@ fn split_args(name: &str) -> &'static [usize] {
         "LockFileEx" | "UnlockFileEx" => &[],
         // IAudioClient::Initialize's buffer duration and period.
         "WASAPI_Client_Initialize" => &[3, 4],
+        // IStream's and ILockBytes's offsets and counts (LARGE_INTEGER,
+        // ULARGE_INTEGER): a 64-bit IStream::Seek read its new position's
+        // pointer from the stack slot after its last argument (#648).
+        "Stm_Seek" | "Stm_SetSize" | "Lkb_SetSize" | "Lkb_ReadAt" | "Lkb_WriteAt" => &[1],
+        "Stm_CopyTo" => &[2],
+        "Stm_LockRegion" | "Stm_UnlockRegion" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => &[1, 2],
         _ => &[],
     }
 }
@@ -1100,6 +1106,17 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_streams_64_bit_offsets_are_split_into_the_halves_its_code_reads() {
+        // IStream::Seek(this, LARGE_INTEGER, origin, &new) in one 64-bit
+        // register each: the subsystem's Stm_Seek reads the offset's two
+        // halves, then origin and the pointer (#648).
+        assert_eq!(split_args("Stm_Seek"), [1]);
+        assert_eq!(split_args("Stm_CopyTo"), [2]);
+        assert_eq!(split_args("Stm_LockRegion"), [1, 2]);
+        assert_eq!((split_args("Stm_Read"), split_args("Lkb_ReadAt")), (&[][..], &[1][..]));
+    }
 
     /// #114: what Firefox looks up with GetProcAddress later in its start.
     #[test]

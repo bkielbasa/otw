@@ -271,7 +271,12 @@ fn write_stat(
     clsid: [u8; 16],
     flag: u32,
 ) {
-    let mut bytes = vec![0u8; 72];
+    // STATSTG: the name pointer, type, cbSize (8-aligned), three times,
+    // grfMode, grfLocksSupported, clsid, grfStateBits, reserved: 72
+    // bytes, 80 in a 64-bit process.
+    let wide_ptr = memory.ptr_size() == 8;
+    let at = |offset: usize| if wide_ptr { offset + 8 } else { offset };
+    let mut bytes = vec![0u8; at(72)];
     if flag & 1 == 0 {
         let wide: Vec<u8> = name
             .encode_utf16()
@@ -289,9 +294,10 @@ fn write_stat(
         }
         bytes[0..4].copy_from_slice(&va.to_le_bytes());
     }
-    bytes[4..8].copy_from_slice(&kind.to_le_bytes());
-    bytes[8..16].copy_from_slice(&size.to_le_bytes());
-    bytes[48..64].copy_from_slice(&clsid);
+    let kind_at = if wide_ptr { 8 } else { 4 };
+    bytes[kind_at..kind_at + 4].copy_from_slice(&kind.to_le_bytes());
+    bytes[at(8)..at(16)].copy_from_slice(&size.to_le_bytes());
+    bytes[at(48)..at(64)].copy_from_slice(&clsid);
     let _ = memory.write_bytes(out, &bytes);
 }
 
@@ -946,6 +952,23 @@ mod tests {
         assert!(!grow(&mut data, Some(0xFFFF_FFFF)));
         assert!(!grow(&mut data, None), "a position past usize");
         assert_eq!(data, [1]);
+    }
+
+    #[test]
+    fn stat_lays_statstg_out_for_the_pointer_size() {
+        // A 64-bit program's STATSTG has its type at 8 and cbSize at 16
+        // (OLEPIC.EXE read a stream's size as 0 before, #648).
+        for (ptr, kind, size, clsid, length) in [(4u32, 4usize, 8usize, 48usize, 72usize), (8, 8, 16, 56, 80)] {
+            let ctx = ApiContext::default();
+            let mut m = crate::win32::nt6::testing::Sparse::new(ptr);
+            m.write_bytes(0x1000, &[0xEE; 96]).unwrap();
+            write_stat(&ctx, &mut m, 0x1000, "", 2, 0x1234, [7; 16], 1);
+            let b = m.read_bytes(0x1000, 96).unwrap();
+            assert_eq!(u32::from_le_bytes(b[kind..kind + 4].try_into().unwrap()), 2, "{ptr}: type");
+            assert_eq!(u64::from_le_bytes(b[size..size + 8].try_into().unwrap()), 0x1234, "{ptr}: cbSize");
+            assert_eq!(&b[clsid..clsid + 16], [7; 16], "{ptr}: clsid");
+            assert_eq!((b[length - 1], b[length]), (0, 0xEE), "{ptr}: its length");
+        }
     }
 }
 
