@@ -15,7 +15,7 @@ ensure_llvm_mingw
 mkdir -p "$OUT"
 flags=(-O1 -fno-builtin -fno-stack-protector -Wall -nostdlib -Wl,-e,start
   -Wl,--subsystem,windows -Wl,--image-base,0x400000)
-libs=(-lkernel32 -luser32 -lgdi32 -lshell32)
+libs=(-lkernel32 -luser32 -lgdi32 -lshell32 -ladvapi32)
 "$MINGW/bin/x86_64-w64-mingw32-clang" "${flags[@]}" -o "$OUT/TRAYW.EXE" "$ROOT/scripts/guests/tray.c" "${libs[@]}"
 "$MINGW/bin/i686-w64-mingw32-clang" "${flags[@]}" -o "$OUT/TRAYW32.EXE" "$ROOT/scripts/guests/tray.c" "${libs[@]}"
 ls -l "$OUT/TRAYW.EXE" "$OUT/TRAYW32.EXE"

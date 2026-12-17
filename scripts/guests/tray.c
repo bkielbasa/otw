@@ -14,7 +14,14 @@
  * writes where Shell_NotifyIconGetRect says the icon is.
  *
  * "TRAYW.EXE v0": the old way instead (version 0, no NIF_SHOWTIP):
- * WM_LBUTTONUP / WM_RBUTTONUP with the id in wParam. */
+ * WM_LBUTTONUP / WM_RBUTTONUP with the id in wParam.
+ *
+ * "TRAYW.EXE burst": four more icons (ids 2 to 5), each with a balloon of
+ * its own at once: a burst of notices (#499).
+ *
+ * "TRAYW.EXE dpi144" (any number): first sets the user's scale
+ * (HKCU\Control Panel\Desktop LogPixels, as Windows keeps it), to try the
+ * notices and panels at another scale (#499). */
 #include "win.h"
 
 typedef unsigned short WCHAR;
@@ -60,6 +67,12 @@ IMPORT BOOL WINAPI EndPaint(HWND, const PAINTSTRUCT *);
 IMPORT BOOL WINAPI TextOutA(HDC, int, int, LPCSTR, int);
 IMPORT LPCSTR WINAPI GetCommandLineA(void);
 IMPORT void WINAPI OutputDebugStringA(LPCSTR);
+IMPORT LONG WINAPI RegCreateKeyExA(HANDLE, LPCSTR, DWORD, LPCSTR, DWORD, DWORD, void *, HANDLE *, DWORD *);
+IMPORT LONG WINAPI RegSetValueExA(HANDLE, LPCSTR, DWORD, DWORD, const BYTE *, DWORD);
+IMPORT LONG WINAPI RegCloseKey(HANDLE);
+#define HKEY_CURRENT_USER ((HANDLE)(UINT_PTR)0x80000001)
+#define KEY_SET_VALUE 2
+#define REG_DWORD 4
 
 #define WM_COMMAND 0x0111
 #define WM_CONTEXTMENU 0x007B
@@ -104,7 +117,7 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
 }
 
 static HWND window;
-static int old_way, clicks;
+static int old_way, burst, clicks;
 static UINT taskbar_created;
 static char lines[12][64];
 static int line_count;
@@ -302,8 +315,19 @@ static LRESULT WINAPI proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
 
 void start(void) {
     const char *command = GetCommandLineA();
-    for (const char *c = command; *c; c++)
+    for (const char *c = command; *c; c++) {
         if (c[0] == 'v' && c[1] == '0') old_way = 1;
+        if (c[0] == 'b' && c[1] == 'u' && c[2] == 'r' && c[3] == 's' && c[4] == 't') burst = 1;
+        if (c[0] == 'd' && c[1] == 'p' && c[2] == 'i' && c[3] >= '0' && c[3] <= '9') {
+            DWORD dpi = 0;
+            HANDLE key;
+            for (const char *d = c + 3; *d >= '0' && *d <= '9'; d++) dpi = dpi * 10 + (DWORD)(*d - '0');
+            if (RegCreateKeyExA(HKEY_CURRENT_USER, "Control Panel\\Desktop", 0, 0, 0, KEY_SET_VALUE, 0, &key, 0) == 0) {
+                RegSetValueExA(key, "LogPixels", 0, REG_DWORD, (const BYTE *)&dpi, 4);
+                RegCloseKey(key);
+            }
+        }
+    }
     taskbar_created = RegisterWindowMessageA("TaskbarCreated");
     WNDCLASSA wc;
     memset(&wc, 0, sizeof wc);
@@ -316,6 +340,24 @@ void start(void) {
     add_icon();
     notify(NIM_MODIFY, NIF_INFO, 0, "The icon is in the notification area");
     where();
+    if (burst)
+        for (UINT id = 2; id <= 5; id++) {
+            NOTIFYICONDATAW data;
+            char text[64], *p = put(text, "Burst ");
+            memset(&data, 0, sizeof data);
+            data.cbSize = sizeof data;
+            data.hWnd = window;
+            data.uID = id;
+            data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO | NIF_SHOWTIP;
+            data.uCallbackMessage = CALLBACK;
+            data.hIcon = LoadIconA(0, (LPCSTR)32516);
+            p = number(p, (int)id - 1);
+            put(p, " of 4");
+            wide(data.szTip, text);
+            wide(data.szInfoTitle, text);
+            wide(data.szInfo, "One of four notices at once");
+            say(Shell_NotifyIconW(NIM_ADD, &data) ? text : "burst NIM_ADD FAILED");
+        }
     MSG msg;
     while (GetMessageA(&msg, 0, 0, 0) > 0) {
         TranslateMessage(&msg);
