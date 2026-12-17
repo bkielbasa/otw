@@ -555,8 +555,20 @@ impl AddressSpace {
         let revoked = inner.take_executable(start, end);
         if !revoked.is_empty() {
             inner.push(cursor.0, Change::Execute);
+            // And every CPU's translations of the code there go (#522):
+            // pool memory stays mapped, so no unmap drops them, and the
+            // code written there once the address is given out again
+            // reaches no other CPU's translations; executable again, the
+            // range would run the old code there, its translation found by
+            // the same host memory.
+            for &(start, end) in &revoked {
+                inner.push(cursor.0, Change::Code { start, end });
+            }
             self.bump();
             let _ = uc.ctl_flush_tlb();
+            for &(start, end) in &revoked {
+                remove_translations(uc, start, end);
+            }
         }
         if only_pool {
             drop(inner);
@@ -1214,6 +1226,42 @@ mod tests {
         assert!(space.allow_execute(&mut jit, &mut cursor, RX, RX + 0x2000));
         space.sync(&mut other, &mut theirs);
         assert_eq!(run_eax(&mut other, RX), 2, "the other CPU runs the rewritten code");
+    }
+
+    /// #522: a JIT's code in the pool (a 64-bit process's memory below
+    /// 4 GiB) given back and the address given out again: code another CPU
+    /// writes there runs anew on a CPU that ran the old code. Giving pool
+    /// memory back is bookkeeping (the memory stays mapped in every CPU),
+    /// so nothing else drops that CPU's translations of it.
+    #[test]
+    fn code_at_pool_memory_given_back_and_out_again_runs_anew_on_another_cpu() {
+        use unicorn_engine::{Arch, Mode};
+        const POOL: u64 = 0x1000_0000;
+        const RX: u64 = POOL + 0x10_0000;
+        let space = Arc::new(AddressSpace::new());
+        space.keep_data_from_running();
+        let mut jit = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut other = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        assert!(space.install_dep(&mut jit).unwrap().is_some());
+        assert!(space.install_dep(&mut other).unwrap().is_some());
+        let mut cursor = space.attach(&mut jit);
+        assert!(space.set_pool(&mut jit, POOL, POOL + (64 << 20)));
+        let mut theirs = space.attach(&mut other);
+        assert!(space.map(&mut jit, &mut cursor, RX, 0x2000));
+        jit.mem_write(RX, &mov_eax(1)).unwrap();
+        assert!(space.allow_execute(&mut jit, &mut cursor, RX, RX + 0x2000));
+        space.sync(&mut other, &mut theirs);
+        assert_eq!(run_eax(&mut other, RX), 1);
+        // VirtualFree(MEM_RELEASE), VirtualAlloc of the same address
+        // (read-write), the new code, VirtualProtect(RX).
+        assert!(space.unmap(&mut jit, &mut cursor, RX, 0x2000));
+        assert!(space.map(&mut jit, &mut cursor, RX, 0x2000));
+        space.forbid_execute(&mut jit, &mut cursor, RX, 0x2000);
+        jit.mem_write(RX, &mov_eax(2)).unwrap();
+        space.forbid_execute(&mut jit, &mut cursor, RX, 0x2000);
+        assert!(space.allow_execute(&mut jit, &mut cursor, RX, RX + 0x2000));
+        space.sync(&mut other, &mut theirs);
+        assert_eq!(run_eax(&mut other, RX), 2, "the other CPU runs the new code");
     }
 
     #[test]
