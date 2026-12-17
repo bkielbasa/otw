@@ -102,3 +102,42 @@ fn programs_get_the_proxy_a_script_picks_and_go_through_it() {
     }
     let _ = std::fs::remove_dir_all(&drive);
 }
+
+#[test]
+fn programs_ask_dhcps_client_for_each_cards_options() {
+    // #637: PAC.EXE dhcp does what Firefox's WPAD over DHCP does
+    // (GetAdaptersAddresses, then DhcpRequestParams on each card for 252
+    // and 15, sized by ERROR_MORE_DATA), statically imported and by
+    // GetProcAddress, 64- and 32-bit (whose two DHCPCAPI_PARAMS_ARRAYs go
+    // on the stack by value). The runner's card has no DHCP options: each
+    // call succeeds with nothing in it (the options themselves are pinned
+    // by dhcpcsvc's unit tests and were checked in a VM).
+    let drive = std::env::temp_dir().join(format!("otw-pac-dhcp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&drive);
+    std::fs::create_dir_all(drive.join("OTW")).unwrap();
+    std::fs::write(drive.join("OTW/PAC.EXE"), PAC_EXE).unwrap();
+    std::fs::write(drive.join("OTW/PAC32.EXE"), PAC32_EXE).unwrap();
+    for exe in ["PAC.EXE", "PAC32.EXE"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+            .arg("--run")
+            .arg(drive.join("OTW").join(exe))
+            .arg("--args")
+            .arg("dhcp")
+            .env("OTW_DRIVE_C", &drive)
+            .env("OTW_HOST_CLIPBOARD", "0")
+            .env_remove("OTW_IDLE_EXIT")
+            .env_remove("OTW_INPUT")
+            .output()
+            .expect("otw-vm runs");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        assert!(stdout.lines().any(|l| l == "dhcp: version 2 result=0"), "{context}");
+        assert!(stdout.lines().any(|l| l == "dhcp: dynamic=found"), "{context}");
+        for line in stdout.lines().filter(|l| l.starts_with("dhcp: {")) {
+            assert!(line.ends_with(" first=0 need=0") || line.ends_with(" 252=- 15=- result=0"), "{line}\n{context}");
+        }
+        assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
+    }
+    let _ = std::fs::remove_dir_all(&drive);
+}

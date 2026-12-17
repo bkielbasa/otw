@@ -20,6 +20,19 @@
  * too. It prints "detect: dhcp=<url>", "detect: any=<url>",
  * "ie: autodetect=<0|1> ...", then the winhttp: and wininet: lines.
  *
+ *   PAC.EXE dhcp [LOG-FILE]
+ *
+ * asks DHCP's client API for each network card's options 252 (WPAD's
+ * script) and 15 (the domain name), as Firefox's WPAD over DHCP does
+ * (#637): GetAdaptersAddresses, DhcpCApiInitialize, DhcpRequestParams on
+ * each card by its AdapterName (first with a 4-byte buffer, then with the
+ * size ERROR_MORE_DATA asked for), DhcpCApiCleanup, and GetProcAddress of
+ * DhcpRequestParams. It prints "dhcp: version N", per card "dhcp: {GUID}
+ * first=<result> need=<size>" and "dhcp: {GUID} 252=<data> 15=<data>
+ * result=<result>" (a NUL shown as \0, "-" for no data), and
+ * "dhcp: dynamic=<found|missing>"; with LOG-FILE it writes the lines there
+ * too (a VM has no console to read).
+ *
  * It prints:
  *   ie: autoconfig=<the user's AutoConfigURL>   (WinHttpGetIEProxyConfigForCurrentUser)
  *   winhttp: access=<3 named, 1 none> proxy=<list>   (WinHttpGetProxyForUrl with SCRIPT-URL)
@@ -30,7 +43,9 @@
  * Built by scripts/build-pac-guest.sh with llvm-mingw's clang, without a
  * C library. WinHTTP's and WinINet's headers do not go together, so the
  * little of each it needs is declared here. */
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
 
 typedef void *HINTERNET;
 
@@ -74,9 +89,30 @@ __declspec(dllimport) HINTERNET WINAPI InternetOpenUrlW(HINTERNET session, LPCWS
 __declspec(dllimport) BOOL WINAPI InternetReadFile(HINTERNET file, LPVOID buffer, DWORD size, DWORD *read);
 __declspec(dllimport) BOOL WINAPI InternetCloseHandle(HINTERNET handle);
 
+/* dhcpcsdk.h's. */
+typedef struct {
+    ULONG Flags;
+    ULONG OptionId;
+    BOOL IsVendor;
+    BYTE *Data;
+    DWORD nBytesData;
+} DHCP_PARAMS;
+typedef struct {
+    ULONG nParams;
+    DHCP_PARAMS *Params;
+} DHCP_PARAMS_ARRAY;
+#define DHCP_REQUEST_SYNCHRONOUS 2
+__declspec(dllimport) DWORD WINAPI DhcpCApiInitialize(DWORD *version);
+__declspec(dllimport) void WINAPI DhcpCApiCleanup(void);
+__declspec(dllimport) DWORD WINAPI DhcpRequestParams(DWORD flags, void *reserved, WCHAR *adapter, void *class_id, DHCP_PARAMS_ARRAY send,
+                                                     DHCP_PARAMS_ARRAY recd, BYTE *buffer, DWORD *size, WCHAR *request_id);
+
+static HANDLE log_file = INVALID_HANDLE_VALUE;
+
 static void say(const char *text, DWORD length) {
     DWORD written;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text, length, &written, NULL);
+    if (log_file != INVALID_HANDLE_VALUE) WriteFile(log_file, text, length, &written, NULL);
 }
 
 static void print(const char *text) {
@@ -134,11 +170,94 @@ static int words(WCHAR *line, WCHAR **out, int most) {
     return count;
 }
 
+/* An option's data: printable bytes as they are, a NUL as \0, others as
+ * ?; "-" for none. */
+static void print_data(const BYTE *data, DWORD length) {
+    if (!data || !length) {
+        print("-");
+        return;
+    }
+    for (DWORD i = 0; i < length; i++) {
+        if (!data[i]) {
+            print("\\0");
+        } else {
+            char c = data[i] >= 32 && data[i] < 127 ? (char)data[i] : '?';
+            say(&c, 1);
+        }
+    }
+}
+
+/* Each card's options 252 and 15 from DHCP's client API (#637). */
+static int dhcp(void) {
+    int failed = 0;
+    static BYTE adapters[16384];
+    ULONG size = sizeof adapters;
+    DWORD result = GetAdaptersAddresses(AF_INET, 0, NULL, (IP_ADAPTER_ADDRESSES *)adapters, &size);
+    if (result != NO_ERROR) {
+        print("dhcp: adapters error ");
+        print_number(result);
+        print("\n");
+        return 1;
+    }
+    DWORD version = 0;
+    result = DhcpCApiInitialize(&version);
+    print("dhcp: version ");
+    print_number(version);
+    print(" result=");
+    print_number(result);
+    print("\n");
+    for (IP_ADAPTER_ADDRESSES *a = (IP_ADAPTER_ADDRESSES *)adapters; a; a = a->Next) {
+        if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        WCHAR name[64];
+        int n = 0;
+        for (; a->AdapterName[n] && n < 63; n++) name[n] = (WCHAR)a->AdapterName[n];
+        name[n] = 0;
+        DHCP_PARAMS params[2] = {{0, 252, FALSE, NULL, 0}, {0, 15, FALSE, NULL, 0}};
+        DHCP_PARAMS_ARRAY send = {0, NULL}, recd = {2, params};
+        static BYTE buffer[4096];
+        DWORD room = 4;
+        result = DhcpRequestParams(DHCP_REQUEST_SYNCHRONOUS, NULL, name, NULL, send, recd, buffer, &room, NULL);
+        print("dhcp: ");
+        print(a->AdapterName);
+        print(" first=");
+        print_number(result);
+        print(" need=");
+        print_number(room);
+        print("\n");
+        if (room > sizeof buffer) room = sizeof buffer;
+        result = DhcpRequestParams(DHCP_REQUEST_SYNCHRONOUS, NULL, name, NULL, send, recd, buffer, &room, NULL);
+        print("dhcp: ");
+        print(a->AdapterName);
+        print(" 252=");
+        print_data(params[0].Data, params[0].nBytesData);
+        print(" 15=");
+        print_data(params[1].Data, params[1].nBytesData);
+        print(" result=");
+        print_number(result);
+        print("\n");
+        if (result != NO_ERROR) failed = 1;
+    }
+    DhcpCApiCleanup();
+    HMODULE module = LoadLibraryW(L"dhcpcsvc.dll");
+    FARPROC found = module ? GetProcAddress(module, "DhcpRequestParams") : NULL;
+    print(found ? "dhcp: dynamic=found\n" : "dhcp: dynamic=missing\n");
+    if (!found) failed = 1;
+    return failed;
+}
+
 void start(void) {
     WCHAR *args[4] = {0};
     int count = words(GetCommandLineW(), args, 4);
+    if (count >= 2 && args[1][0] == L'd' && args[1][1] == L'h') {
+        if (count >= 3) {
+            log_file = CreateFileW(args[2], GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        }
+        int failed = dhcp();
+        if (log_file != INVALID_HANDLE_VALUE) CloseHandle(log_file);
+        ExitProcess(failed);
+    }
     if (count < 3) {
-        print("usage: PAC.EXE SCRIPT-URL PAGE-URL [set] | PAC.EXE detect PAGE-URL\n");
+        print("usage: PAC.EXE SCRIPT-URL PAGE-URL [set] | PAC.EXE detect PAGE-URL | PAC.EXE dhcp [LOG-FILE]\n");
         ExitProcess(2);
     }
     WCHAR *script = args[1], *page = args[2];
