@@ -697,14 +697,16 @@ fn bitmap_surface(ctx: &ApiContext, handle: u32) -> Option<Surface> {
     ctx.shared.borrow().gdi.bitmap_surface(handle).cloned()
 }
 
-/// Bytes of a global memory block (our handles are pointers).
+/// Bytes of a global memory block: a fixed one's own, a moveable one's
+/// (GMEM_MOVEABLE, as programs give SetClipboardData) where its handle
+/// says (#661).
 pub(crate) fn global_bytes(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     handle: u32,
 ) -> Option<Vec<u8>> {
-    let size = ctx.shared.borrow().heap.size_of(handle)?;
-    memory.read_bytes(handle, size as usize)
+    let (data, size) = ctx.shared.borrow().heap.global_data(handle)?;
+    memory.read_bytes(data, size as usize)
 }
 
 fn text_of(bytes: &[u8]) -> Vec<u8> {
@@ -765,7 +767,7 @@ fn free_handle(ctx: &ApiContext, cf: u32, handle: u32) {
     if cf == CF_BITMAP || cf == CF_ENHMETAFILE {
         shared.gdi.objects.remove(&handle);
     } else {
-        shared.heap.free(handle);
+        shared.heap.global_free(handle);
     }
 }
 
@@ -1191,7 +1193,7 @@ pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u3
     } else if handle != 0 {
         match tymed {
             TYMED_HGLOBAL => {
-                ctx.shared.borrow_mut().heap.free(handle);
+                ctx.shared.borrow_mut().heap.global_free(handle);
             }
             TYMED_GDI => {
                 ctx.shared.borrow_mut().gdi.objects.remove(&handle);
@@ -1906,6 +1908,31 @@ mod tests {
         // A process of its own session sees none of it.
         let other = process_with(0x30);
         assert_eq!(user32(&other, &mut Bytes(Default::default(), 4), "CountClipboardFormats", &[]), 0);
+    }
+
+    #[test]
+    fn a_moveable_hglobal_is_read_through_its_handle_and_freed_with_it() {
+        // #661: programs give SetClipboardData GMEM_MOVEABLE blocks, whose
+        // handle is not their data; the other process gets the text, and
+        // EmptyClipboard frees the block and its handle.
+        let (one, two) = (process_with(0x10), process_with(0x20));
+        two.shared.borrow_mut().clipboard.system = one.shared.borrow().clipboard.system.clone();
+        let (mut m1, mut m2) = (Bytes(Default::default(), 4), Bytes(Default::default(), 4));
+        let handle = crate::win32::kernel32::global_alloc(&one, &mut m1, true, 0x2002, 6);
+        let (data, size) = one.shared.borrow().heap.global_data(handle).unwrap();
+        assert_ne!(data, handle);
+        assert_eq!(size, 6);
+        m1.write_bytes(data, b"moved\0").unwrap();
+        assert_eq!(user32(&one, &mut m1, "OpenClipboard", &[0x10]), 1);
+        assert_eq!(user32(&one, &mut m1, "EmptyClipboard", &[]), 1);
+        assert_eq!(user32(&one, &mut m1, "SetClipboardData", &[CF_TEXT, handle]), handle);
+        assert_eq!(user32(&one, &mut m1, "CloseClipboard", &[]), 1);
+        assert_eq!(get_text(&two, &mut m2), Some(b"moved".to_vec()));
+        assert_eq!(user32(&one, &mut m1, "OpenClipboard", &[0x10]), 1);
+        assert_eq!(user32(&one, &mut m1, "EmptyClipboard", &[]), 1);
+        user32(&one, &mut m1, "CloseClipboard", &[]);
+        assert_eq!(one.shared.borrow().heap.global_data(handle), None, "freed");
+        assert_eq!(one.shared.borrow().heap.size_of(data), None, "its data too");
     }
 
     #[test]

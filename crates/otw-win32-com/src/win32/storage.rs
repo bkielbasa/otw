@@ -357,9 +357,10 @@ pub fn dispatch(
     match name {
         "CreateILockBytesOnHGlobal" => {
             let initial = if args[0] != 0 {
-                let size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0);
+                // (A moveable block's data is where its handle says, #661.)
+                let (data, size) = ctx.shared.borrow().heap.global_data(args[0]).unwrap_or((args[0], 0));
                 memory
-                    .read_bytes(args[0], size as usize)
+                    .read_bytes(data, size as usize)
                     .unwrap_or_default()
             } else {
                 Vec::new()
@@ -438,9 +439,10 @@ pub fn dispatch(
         }
         "CreateStreamOnHGlobal" => {
             let initial = if args[0] != 0 {
-                let size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0);
+                // (A moveable block's data is where its handle says, #661.)
+                let (data, size) = ctx.shared.borrow().heap.global_data(args[0]).unwrap_or((args[0], 0));
                 memory
-                    .read_bytes(args[0], size as usize)
+                    .read_bytes(data, size as usize)
                     .unwrap_or_default()
             } else {
                 Vec::new()
@@ -1166,6 +1168,17 @@ mod leaf_tests {
         let bytes = m.read_u32(0x104).unwrap();
         let length = ctx.shared.borrow().ext.get::<super::StorageState>().lockbytes.get(&bytes).map(|(b, _)| b.borrow().len());
         assert_eq!(length, Some(42));
+
+        // #661: over a GMEM_MOVEABLE block (most programs' kind) the
+        // stream has the block's data, not the bytes at its handle.
+        let moveable = call32(&ctx, &mut m, "KERNEL32.dll", "GlobalAlloc", &[0x2, 5]) as u32;
+        let data = call32(&ctx, &mut m, "KERNEL32.dll", "GlobalLock", &[moveable]) as u32;
+        assert_ne!(data, moveable);
+        m.write_bytes(data, b"GIF89").unwrap();
+        call32(&ctx, &mut m, "KERNEL32.dll", "GlobalUnlock", &[moveable]);
+        assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateStreamOnHGlobal", &[moveable, 0, 0x108]), 0);
+        let stream = m.read_u32(0x108).unwrap();
+        assert_eq!(super::stream_bytes(&ctx, stream), Some(b"GIF89".to_vec()));
     }
 
     #[test]

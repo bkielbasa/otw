@@ -490,6 +490,184 @@ fn subsystem_version(memory: &mut dyn GuestMemory, base: u32) -> Option<u32> {
     Some((versions & 0xFFFF) << 16 | versions >> 16)
 }
 
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_DISCARDED: u32 = 157;
+const ERROR_NOT_LOCKED: u32 = 158;
+const GMEM_MOVEABLE: u32 = 0x2;
+const GMEM_ZEROINIT: u32 = 0x40;
+const GMEM_MODIFY: u32 = 0x80;
+const GMEM_DISCARDABLE: u32 = 0x100;
+const LMEM_DISCARDABLE: u32 = 0xF00;
+const GMEM_DDESHARE: u32 = 0x2000;
+const GMEM_DISCARDED: u32 = 0x4000;
+
+/// Write a moveable block's handle slot as Windows NT keeps it (Wine's
+/// `struct mem_entry`): at the handle the data's address, before it the
+/// flags (used, moveable, discardable, discarded) and the lock count, so
+/// that a program reading `*(void **)hMem` finds its data (#661).
+pub fn write_handle_slot(memory: &mut dyn GuestMemory, handle: u32, m: crate::win32::Moveable) {
+    let flags = 0x1 | 0x2 | if m.discardable { 0x4 } else { 0 } | if m.data == 0 { 0x8 } else { 0 };
+    let _ = memory.write_u32(handle - 4, flags | u32::from(m.lock) << 16);
+    let _ = memory.write_u32(handle, m.data);
+}
+
+/// GlobalAlloc and LocalAlloc: a fixed block is its own pointer; a
+/// GMEM_MOVEABLE one a handle of its own, its data reached with
+/// GlobalLock, and of 0 bytes a discarded block (no data). GlobalAlloc
+/// gives a fixed block of 0 bytes 1 (LocalAlloc 0), as Windows does.
+pub fn global_alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, global: bool, flags: u32, size: u32) -> u32 {
+    let fixed_size = if global && size == 0 { 1 } else { size };
+    let wanted = if flags & GMEM_MOVEABLE != 0 { size } else { fixed_size };
+    let data = if flags & GMEM_MOVEABLE != 0 && size == 0 {
+        0
+    } else {
+        match crate::win32::vmem::heap_alloc(ctx, memory, wanted) {
+            Some(data) => data,
+            None => {
+                set_error(ctx, ERROR_NOT_ENOUGH_MEMORY);
+                return 0;
+            }
+        }
+    };
+    if data != 0 && flags & GMEM_ZEROINIT != 0 {
+        let _ = memory.fill_bytes(data, 0, wanted as usize);
+    }
+    if flags & GMEM_MOVEABLE == 0 {
+        return data;
+    }
+    let discardable = flags & if global { GMEM_DISCARDABLE } else { LMEM_DISCARDABLE } != 0;
+    let heap = ctx.shared.borrow().heap.same();
+    let Some(handle) = heap.new_moveable(data, discardable, global && flags & GMEM_DDESHARE != 0) else {
+        if data != 0 {
+            heap.free(data);
+        }
+        set_error(ctx, ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    write_handle_slot(memory, handle, heap.moveable(handle).unwrap_or_default());
+    handle
+}
+
+/// A heap block's new size: where it is while that fits in what the
+/// block takes (the bytes it gains zeroed if asked), else, if it may
+/// move, a new block with its bytes (the old one freed). None if it
+/// cannot (`address` 0: a new block, as HeapReAlloc has done here).
+fn resize_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, zero: bool, may_move: bool) -> Option<u32> {
+    let heap = ctx.shared.borrow().heap.same();
+    let old_size = heap.size_of(address).unwrap_or(0);
+    if address != 0 && heap.resize_in_place(address, size) {
+        if zero && size > old_size {
+            let _ = memory.fill_bytes(address + old_size, 0, (size - old_size) as usize);
+        }
+        return Some(address);
+    }
+    if !may_move {
+        return None;
+    }
+    let moved = crate::win32::vmem::heap_alloc(ctx, memory, size)?;
+    if zero {
+        let _ = memory.fill_bytes(moved, 0, size as usize);
+    }
+    if address != 0 {
+        if let Some(bytes) = memory.read_bytes(address, old_size.min(size) as usize) {
+            let _ = memory.write_bytes(moved, &bytes);
+        }
+        heap.free(address);
+    }
+    Some(moved)
+}
+
+/// GlobalReAlloc and LocalReAlloc, as Windows (Wine's kernelbase, which
+/// its kernel32 heap tests pin): a fixed block grows where it is, and
+/// moves only with GMEM_MOVEABLE (ERROR_NOT_ENOUGH_MEMORY otherwise); a
+/// moveable one may move while it is not locked, keeps its handle, is
+/// discarded by 0 bytes with GMEM_MOVEABLE and comes back with a size.
+/// GMEM_MODIFY changes flags only (GlobalReAlloc's GMEM_MODIFY |
+/// GMEM_MOVEABLE makes a fixed block moveable: a handle for its data).
+pub fn global_realloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, global: bool, handle: u32, size: u32, flags: u32) -> u32 {
+    let heap = ctx.shared.borrow().heap.same();
+    let discardable_flag = if global { GMEM_DISCARDABLE } else { LMEM_DISCARDABLE };
+    let zero = flags & GMEM_ZEROINIT != 0;
+    let Some(mut m) = heap.moveable(handle) else {
+        if heap.size_of(handle).is_none() || heap.moveable_of_data(handle).is_some() {
+            set_error(ctx, ERROR_INVALID_HANDLE);
+            return 0;
+        }
+        if flags & GMEM_MODIFY != 0 {
+            if global && flags & GMEM_MOVEABLE != 0 {
+                let Some(moveable) = heap.new_moveable(handle, false, false) else {
+                    set_error(ctx, ERROR_NOT_ENOUGH_MEMORY);
+                    return 0;
+                };
+                write_handle_slot(memory, moveable, heap.moveable(moveable).unwrap_or_default());
+                return moveable;
+            }
+            return handle;
+        }
+        if flags & discardable_flag != 0 {
+            set_error(ctx, ERROR_INVALID_PARAMETER);
+            return 0;
+        }
+        return match resize_block(ctx, memory, handle, size, zero, flags & GMEM_MOVEABLE != 0) {
+            Some(address) => address,
+            None => {
+                set_error(ctx, ERROR_NOT_ENOUGH_MEMORY);
+                0
+            }
+        };
+    };
+    if flags & GMEM_MODIFY != 0 {
+        if flags & discardable_flag != 0 {
+            m.discardable = true;
+            heap.set_moveable(handle, m);
+            write_handle_slot(memory, handle, m);
+        }
+        return handle;
+    }
+    // (GlobalReAlloc of a locked block to 0 bytes, or discardable, fails
+    // without an error.)
+    if global && m.lock != 0 && (size == 0 || flags & GMEM_DISCARDABLE != 0) {
+        return 0;
+    }
+    if flags & discardable_flag != 0 {
+        set_error(ctx, ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    if size == 0 {
+        if flags & GMEM_MOVEABLE == 0 || m.lock != 0 {
+            set_error(ctx, ERROR_INVALID_PARAMETER);
+            return 0;
+        }
+        if m.data != 0 {
+            let data = m.data;
+            m.data = 0;
+            heap.set_moveable(handle, m);
+            heap.free(data);
+        }
+        write_handle_slot(memory, handle, m);
+        return handle;
+    }
+    let data = if m.data == 0 {
+        crate::win32::vmem::heap_alloc(ctx, memory, size).inspect(|&data| {
+            if zero {
+                let _ = memory.fill_bytes(data, 0, size as usize);
+            }
+        })
+    } else {
+        resize_block(ctx, memory, m.data, size, zero, m.lock == 0 || flags & GMEM_MOVEABLE != 0)
+    };
+    let Some(data) = data else {
+        set_error(ctx, ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    m.data = data;
+    heap.set_moveable(handle, m);
+    write_handle_slot(memory, handle, m);
+    handle
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetTickCount"
@@ -733,15 +911,11 @@ pub fn dispatch(
         }
 
         // ── Memory ──
-        "LocalAlloc" | "GlobalAlloc" | "HeapAlloc" => {
-            let (flags, size) = if name == "HeapAlloc" {
-                (if args[1] & 0x8 != 0 { 0x40 } else { 0 }, args[2])
-            } else {
-                (args[0], args[1])
-            };
+        "HeapAlloc" => {
+            let size = args[2];
             // (A block of 0 bytes is a block, whose size is 0, #656.)
             let address = crate::win32::vmem::heap_alloc(ctx, memory, size).unwrap_or(0);
-            if address != 0 && flags & 0x40 != 0 {
+            if address != 0 && args[1] & 0x8 != 0 {
                 let _ = memory.fill_bytes(address, 0, size as usize);
             }
             if address == 0 {
@@ -749,74 +923,143 @@ pub fn dispatch(
             }
             ok(address)
         }
-        "LocalLock" | "GlobalLock" | "GlobalHandle" | "LocalHandle" => {
-            let address = if name.ends_with("Handle") {
-                ctx.shared
-                    .borrow()
-                    .heap
-                    .block_containing(args[0])
-                    .unwrap_or(args[0])
-            } else {
-                args[0]
-            };
-            ok(address)
-        }
-        "LocalUnlock" | "GlobalUnlock" => ok(0),
-        "LocalFlags" | "GlobalFlags" => ok(0),
-        "GlobalCompact" => ok(0x0100_0000),
-        "LocalFree" | "GlobalFree" | "HeapFree" => {
-            let address = if name == "HeapFree" { args[2] } else { args[0] };
-            if address != 0 {
-                ctx.shared.borrow_mut().heap.free(address);
+        "LocalAlloc" | "GlobalAlloc" => ok(global_alloc(ctx, memory, name == "GlobalAlloc", args[0], args[1])),
+        "LocalLock" | "GlobalLock" => {
+            let handle = args[0];
+            let heap = ctx.shared.borrow().heap.same();
+            match heap.moveable(handle) {
+                // A fixed block is its own pointer (a resource's
+                // "HGLOBAL" too, as Windows lets GlobalLock give it back).
+                None => ok(handle),
+                Some(m) if m.data == 0 => {
+                    set_error(ctx, ERROR_DISCARDED);
+                    ok(0)
+                }
+                Some(mut m) => {
+                    m.lock = m.lock.saturating_add(1);
+                    heap.set_moveable(handle, m);
+                    write_handle_slot(memory, handle, m);
+                    ok(m.data)
+                }
             }
-            ok(if name == "HeapFree" { 1 } else { 0 })
+        }
+        // TRUE while it is still locked; FALSE with NO_ERROR once it is
+        // not, with ERROR_NOT_LOCKED if it was not (and LocalUnlock of a
+        // fixed block); GlobalUnlock of a fixed block is TRUE.
+        "LocalUnlock" | "GlobalUnlock" => {
+            let handle = args[0];
+            let heap = ctx.shared.borrow().heap.same();
+            let Some(mut m) = heap.moveable(handle) else {
+                if name == "GlobalUnlock" {
+                    return ok(1);
+                }
+                set_error(ctx, ERROR_NOT_LOCKED);
+                return ok(0);
+            };
+            if m.lock == 0 {
+                set_error(ctx, ERROR_NOT_LOCKED);
+                return ok(0);
+            }
+            m.lock -= 1;
+            heap.set_moveable(handle, m);
+            write_handle_slot(memory, handle, m);
+            if m.lock == 0 {
+                set_error(ctx, 0);
+            }
+            ok((m.lock != 0) as u32)
+        }
+        // The lock count, GMEM_DISCARDABLE (LMEM_DISCARDABLE),
+        // GMEM_DISCARDED and GMEM_DDESHARE of a moveable block; 0 for a
+        // fixed one.
+        "LocalFlags" | "GlobalFlags" => {
+            let Some(m) = ctx.shared.borrow().heap.moveable(args[0]) else { return ok(0) };
+            let mut flags = u32::from(m.lock);
+            if m.discardable {
+                flags |= if name == "GlobalFlags" { GMEM_DISCARDABLE } else { LMEM_DISCARDABLE };
+            }
+            if m.data == 0 {
+                flags |= GMEM_DISCARDED;
+            }
+            if m.ddeshare && name == "GlobalFlags" {
+                flags |= GMEM_DDESHARE;
+            }
+            ok(flags)
+        }
+        // The handle of the block at a pointer: a moveable block's for its
+        // data, a fixed block's (its own) for it (or a pointer into it).
+        "GlobalHandle" | "LocalHandle" => {
+            let pointer = args[0];
+            if pointer == 0 {
+                set_error(ctx, 87);
+                return ok(0);
+            }
+            let heap = ctx.shared.borrow().heap.same();
+            if heap.moveable(pointer).is_some() {
+                return ok(pointer);
+            }
+            match heap.block_containing(pointer) {
+                Some(block) => ok(heap.moveable_of_data(block).unwrap_or(block)),
+                None => {
+                    set_error(ctx, ERROR_INVALID_HANDLE);
+                    ok(0)
+                }
+            }
+        }
+        "GlobalCompact" => ok(0x0100_0000),
+        "HeapFree" => {
+            let address = args[2];
+            let heap = ctx.shared.borrow().heap.same();
+            // (A moveable block's data is not a block of the heap's on
+            // Windows: GlobalFree of its handle frees it.)
+            if address != 0 && heap.moveable_of_data(address).is_none() {
+                heap.free(address);
+            }
+            ok(1)
+        }
+        // NULL once freed; the handle back, with ERROR_INVALID_HANDLE,
+        // for what is no block (a moveable block's data among them).
+        "LocalFree" | "GlobalFree" => {
+            let handle = args[0];
+            if handle == 0 || ctx.shared.borrow().heap.global_free(handle) {
+                return ok(0);
+            }
+            set_error(ctx, ERROR_INVALID_HANDLE);
+            ok(handle)
         }
         // The size the block was asked for, as Windows answers (not the 16
         // bytes the heap rounds it to: CreateStreamOnHGlobal makes its
-        // stream this long, #656).
-        "LocalSize" | "GlobalSize" | "HeapSize" => {
-            let address = if name == "HeapSize" { args[2] } else { args[0] };
-            ok(ctx.shared.borrow().heap.size_of(address).unwrap_or(0))
+        // stream this long, #656). HeapSize of what is no block is
+        // (SIZE_T)-1; GlobalSize of one, or of a discarded block, 0.
+        "HeapSize" => ok(ctx.shared.borrow().heap.size_of(args[2]).unwrap_or(u32::MAX)),
+        "LocalSize" | "GlobalSize" => {
+            let handle = args[0];
+            let heap = ctx.shared.borrow().heap.same();
+            if let Some(m) = heap.moveable(handle) {
+                return ok(if m.data == 0 { 0 } else { heap.size_of(m.data).unwrap_or(0) });
+            }
+            // (A moveable block's data answers too, as Windows 95 lets
+            // it, not only its handle.)
+            match heap.size_of(handle) {
+                Some(size) => ok(size),
+                None => {
+                    set_error(ctx, ERROR_INVALID_HANDLE);
+                    ok(0)
+                }
+            }
         }
-        "LocalReAlloc" | "GlobalReAlloc" | "HeapReAlloc" => {
-            // (HEAP_ZERO_MEMORY and HEAP_REALLOC_IN_PLACE_ONLY as
-            // GMEM_ZEROINIT and 0x10.)
-            let (handle, size, flags) = if name == "HeapReAlloc" {
-                (args[2], args[3], (if args[1] & 0x8 != 0 { 0x40 } else { 0 }) | (args[1] & 0x10))
-            } else {
-                (args[0], args[1], args[2] & !0x10)
-            };
-            if flags & 0x80 != 0 {
-                return ok(handle);
-            }
-            let old_size = ctx.shared.borrow().heap.size_of(handle).unwrap_or(0);
-            // Where it fits in what the block takes, it stays where it is
-            // with its new size (the bytes it gains zeroed if asked).
-            if handle != 0 && ctx.shared.borrow().heap.resize_in_place(handle, size) {
-                if flags & 0x40 != 0 && size > old_size {
-                    let _ = memory.fill_bytes(handle + old_size, 0, (size - old_size) as usize);
+        "LocalReAlloc" | "GlobalReAlloc" => {
+            ok(global_realloc(ctx, memory, name == "GlobalReAlloc", args[0], args[1], args[2]))
+        }
+        "HeapReAlloc" => {
+            // (HEAP_ZERO_MEMORY and HEAP_REALLOC_IN_PLACE_ONLY.)
+            let (handle, size, zero, in_place) = (args[2], args[3], args[1] & 0x8 != 0, args[1] & 0x10 != 0);
+            match resize_block(ctx, memory, handle, size, zero, !in_place) {
+                Some(address) => ok(address),
+                None => {
+                    set_error(ctx, 8);
+                    ok(0)
                 }
-                return ok(handle);
             }
-            if flags & 0x10 != 0 {
-                set_error(ctx, 8);
-                return ok(0);
-            }
-            let address = crate::win32::vmem::heap_alloc(ctx, memory, size).unwrap_or(0);
-            if address == 0 {
-                set_error(ctx, 8);
-                return ok(0);
-            }
-            if flags & 0x40 != 0 {
-                let _ = memory.fill_bytes(address, 0, size as usize);
-            }
-            if handle != 0 {
-                if let Some(bytes) = memory.read_bytes(handle, old_size.min(size) as usize) {
-                    let _ = memory.write_bytes(address, &bytes);
-                }
-                ctx.shared.borrow_mut().heap.free(handle);
-            }
-            ok(address)
         }
 
         // ── Modules ──
@@ -2144,7 +2387,7 @@ mod tests {
         let moved = k(&mut m, "HeapReAlloc", &[heap, 0x8, block, 100]);
         assert_ne!(moved, block);
         assert_eq!(k(&mut m, "HeapSize", &[heap, 0, moved]), 100);
-        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, block]), 0, "the old block freed");
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, block]), u32::MAX, "the old block freed: (SIZE_T)-1, #661");
         let bytes = m.read_bytes(moved, 100).unwrap();
         assert_eq!(&bytes[..5], &[0xAA; 5]);
         assert!(bytes[5..].iter().all(|&b| b == 0), "the rest zeroed");
@@ -2165,6 +2408,166 @@ mod tests {
         assert_eq!(k(&mut m, "GlobalFree", &[global]), 0);
         assert_eq!(k(&mut m, "GlobalSize", &[global]), 0);
         assert_eq!(k(&mut m, "GlobalSize", &[0x1234_5670]), 0);
+    }
+
+    #[test]
+    fn moveable_blocks_have_handles_of_their_own_as_on_windows() {
+        // #661: what Wine's kernel32 heap tests find Windows does.
+        use crate::win32::nt6::testing::{call32, last_error, x86};
+        let (ctx, mut m) = x86();
+        let k = |m: &mut _, name: &str, args: &[u32]| call32(&ctx, m, "KERNEL32.dll", name, args) as u32;
+        let set_error = |ctx: &ApiContext, e| ctx.shared.borrow_mut().last_error = e;
+
+        // GMEM_MOVEABLE: a handle, not the pointer; GlobalLock gives the
+        // pointer and counts, GlobalHandle maps it back.
+        let mem = k(&mut m, "GlobalAlloc", &[0x42, 10]); // GHND
+        assert_ne!(mem, 0);
+        assert_eq!(mem & 7, 4, "8-aligned plus 4, as NT's handles");
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0);
+        assert_eq!(k(&mut m, "GlobalSize", &[mem]), 10);
+        let ptr = k(&mut m, "GlobalLock", &[mem]);
+        assert_ne!(ptr, 0);
+        assert_ne!(ptr, mem);
+        assert_eq!(m.read_u32(mem), Some(ptr), "*(void **)hMem is the data");
+        assert_eq!(m.read_bytes(ptr, 10).unwrap(), vec![0; 10], "GMEM_ZEROINIT");
+        assert_eq!(k(&mut m, "GlobalLock", &[mem]), ptr);
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 2, "locked twice");
+        assert_eq!(k(&mut m, "GlobalHandle", &[ptr]), mem);
+        assert_eq!(k(&mut m, "GlobalHandle", &[mem]), mem);
+        assert_eq!(k(&mut m, "GlobalSize", &[ptr]), 10, "its data answers too");
+        // GlobalUnlock: TRUE while still locked, FALSE and NO_ERROR once
+        // not, FALSE and ERROR_NOT_LOCKED when it was not.
+        assert_eq!(k(&mut m, "GlobalUnlock", &[mem]), 1);
+        set_error(&ctx, 0xdead);
+        assert_eq!(k(&mut m, "GlobalUnlock", &[mem]), 0);
+        assert_eq!(last_error(&ctx), 0);
+        assert_eq!(k(&mut m, "GlobalUnlock", &[mem]), 0);
+        assert_eq!(last_error(&ctx), 158);
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0);
+        // An unlocked moveable block moves when it grows, keeping its handle.
+        m.write_bytes(ptr, b"0123456789").unwrap();
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 100, 0]), mem);
+        let moved = k(&mut m, "GlobalLock", &[mem]);
+        assert_ne!(moved, ptr);
+        assert_eq!(m.read_bytes(moved, 10).unwrap(), b"0123456789");
+        assert_eq!(k(&mut m, "GlobalSize", &[mem]), 100);
+        // Locked, it may grow only where it is without GMEM_MOVEABLE.
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 1000, 0]), 0);
+        assert_eq!(last_error(&ctx), 8);
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 1000, 0x2]), mem);
+        assert_eq!(k(&mut m, "GlobalSize", &[mem]), 1000);
+        // GlobalFree of its pointer is refused; of its handle, frees it.
+        let data = k(&mut m, "GlobalLock", &[mem]);
+        assert_eq!(k(&mut m, "GlobalFree", &[data]), data);
+        assert_eq!(last_error(&ctx), 6);
+        assert_eq!(k(&mut m, "GlobalFree", &[mem]), 0, "locked too");
+        assert_eq!(k(&mut m, "GlobalFree", &[mem]), mem, "twice: no block");
+        assert_eq!(last_error(&ctx), 6);
+        assert_eq!(k(&mut m, "GlobalSize", &[mem]), 0);
+
+        // 0 bytes moveable: discarded. GlobalLock NULL with ERROR_DISCARDED;
+        // GlobalReAlloc gives it data again.
+        let mem = k(&mut m, "GlobalAlloc", &[0x2, 0]);
+        assert_ne!(mem, 0);
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0x4000, "GMEM_DISCARDED");
+        assert_eq!(k(&mut m, "GlobalSize", &[mem]), 0);
+        assert_eq!(k(&mut m, "GlobalLock", &[mem]), 0);
+        assert_eq!(last_error(&ctx), 157);
+        assert_eq!(m.read_u32(mem), Some(0));
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 20, 0x2]), mem);
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0);
+        assert_eq!(k(&mut m, "GlobalSize", &[mem]), 20);
+        assert_ne!(k(&mut m, "GlobalLock", &[mem]), 0);
+        // Locked, it cannot be discarded; unlocked, with GMEM_MOVEABLE, it can.
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 0, 0x2]), 0);
+        k(&mut m, "GlobalUnlock", &[mem]);
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 0, 0]), 0, "not without GMEM_MOVEABLE");
+        assert_eq!(last_error(&ctx), 87);
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 0, 0x2]), mem);
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0x4000);
+        assert_eq!(k(&mut m, "GlobalFree", &[mem]), 0);
+        // GMEM_DISCARDABLE shows in the flags (LMEM_DISCARDABLE for Local).
+        let mem = k(&mut m, "GlobalAlloc", &[0x102, 0]);
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0x4100);
+        let local = k(&mut m, "LocalAlloc", &[0xF02, 4]);
+        assert_eq!(k(&mut m, "LocalFlags", &[local]), 0xF00);
+        assert_eq!(k(&mut m, "LocalSize", &[local]), 4);
+        // GMEM_MODIFY | GMEM_DISCARDABLE makes a moveable block discardable.
+        let mem = k(&mut m, "GlobalAlloc", &[0x2, 8]);
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[mem, 0, 0x180]), mem);
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0x100);
+
+        // A fixed block: its own pointer and handle, never locked.
+        let fixed = k(&mut m, "GlobalAlloc", &[0, 20]);
+        assert_eq!(k(&mut m, "GlobalLock", &[fixed]), fixed);
+        assert_eq!(k(&mut m, "GlobalHandle", &[fixed]), fixed);
+        assert_eq!(k(&mut m, "GlobalFlags", &[fixed]), 0);
+        assert_eq!(k(&mut m, "GlobalUnlock", &[fixed]), 1, "GlobalUnlock of a fixed block: TRUE");
+        assert_eq!(k(&mut m, "LocalUnlock", &[fixed]), 0, "LocalUnlock: FALSE");
+        assert_eq!(last_error(&ctx), 158);
+        // GlobalAlloc's fixed block of 0 bytes is 1 (LocalAlloc's 0).
+        let one = k(&mut m, "GlobalAlloc", &[0, 0]);
+        assert_eq!(k(&mut m, "GlobalSize", &[one]), 1);
+        let none = k(&mut m, "LocalAlloc", &[0, 0]);
+        assert_eq!(k(&mut m, "LocalSize", &[none]), 0);
+        // It grows where it is, but moves only with GMEM_MOVEABLE.
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[fixed, 32, 0]), fixed, "fits in its 32 bytes");
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[fixed, 33, 0]), 0, "GMEM_FIXED block doesn't allow resize");
+        assert_eq!(last_error(&ctx), 8);
+        assert_eq!(k(&mut m, "GlobalSize", &[fixed]), 32, "unchanged");
+        let grown = k(&mut m, "GlobalReAlloc", &[fixed, 300, 0x2]);
+        assert_ne!(grown, 0);
+        assert_ne!(grown, fixed);
+        assert_eq!(k(&mut m, "GlobalSize", &[grown]), 300);
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[grown, 10, 0x100]), 0, "GMEM_DISCARDABLE of a fixed block");
+        assert_eq!(last_error(&ctx), 87);
+        // GMEM_MODIFY | GMEM_MOVEABLE makes it moveable: a handle for it.
+        let handle = k(&mut m, "GlobalReAlloc", &[grown, 0, 0x82]);
+        assert_ne!(handle, grown);
+        assert_eq!(k(&mut m, "GlobalLock", &[handle]), grown);
+        assert_eq!(k(&mut m, "GlobalHandle", &[grown]), handle);
+        assert_eq!(k(&mut m, "GlobalSize", &[handle]), 300);
+
+        // What is no block: GlobalReAlloc and GlobalHandle fail with
+        // ERROR_INVALID_HANDLE; HeapSize is (SIZE_T)-1.
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[0x1234_5670, 10, 0x2]), 0);
+        assert_eq!(last_error(&ctx), 6);
+        assert_eq!(k(&mut m, "GlobalHandle", &[0x1234_5670]), 0);
+        assert_eq!(last_error(&ctx), 6);
+        assert_eq!(k(&mut m, "HeapSize", &[0x1234, 0, 0x1234_5670]), u32::MAX);
+        // A moveable block's data is no block of the heap's: HeapFree
+        // leaves it.
+        let mem = k(&mut m, "LocalAlloc", &[0x2, 16]);
+        let data = k(&mut m, "LocalLock", &[mem]);
+        k(&mut m, "HeapFree", &[0x1234, 0, data]);
+        assert_eq!(k(&mut m, "LocalSize", &[mem]), 16);
+        assert_eq!(k(&mut m, "LocalFree", &[mem]), 0);
+    }
+
+    #[test]
+    fn the_subsystem_reads_a_moveable_hglobal_where_its_handle_says() {
+        // #661: the clipboard, a stream on an HGLOBAL and an edit
+        // control's EM_SETHANDLE take GMEM_MOVEABLE handles programs give
+        // them; GlobalFree of either kind frees it.
+        use crate::win32::nt6::testing::{call32, x86};
+        let (ctx, mut m) = x86();
+        let k = |m: &mut _, name: &str, args: &[u32]| call32(&ctx, m, "KERNEL32.dll", name, args) as u32;
+        let mem = k(&mut m, "GlobalAlloc", &[0x2002, 6]); // GMEM_MOVEABLE | GMEM_DDESHARE
+        assert_eq!(k(&mut m, "GlobalFlags", &[mem]), 0x2000, "GMEM_DDESHARE");
+        let ptr = k(&mut m, "GlobalLock", &[mem]);
+        m.write_bytes(ptr, b"hello\0").unwrap();
+        k(&mut m, "GlobalUnlock", &[mem]);
+        let heap = ctx.shared.borrow().heap.same();
+        assert_eq!(heap.global_data(mem), Some((ptr, 6)));
+        let fixed = k(&mut m, "GlobalAlloc", &[0, 3]);
+        assert_eq!(heap.global_data(fixed), Some((fixed, 3)));
+        assert_eq!(heap.global_data(ptr), None, "a moveable block's data is not an HGLOBAL");
+        assert!(!heap.global_free(ptr));
+        assert!(heap.global_free(mem));
+        assert_eq!(heap.size_of(ptr), None, "its data freed");
+        assert_eq!(heap.global_data(mem), None);
+        assert!(heap.global_free(fixed));
+        assert!(!heap.global_free(fixed));
     }
 
     #[test]

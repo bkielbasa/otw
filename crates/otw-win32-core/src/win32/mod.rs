@@ -231,6 +231,24 @@ struct HeapBlocks {
     /// they are (stderr, without a console; 0: none known), until its
     /// descriptor, the standard handles or the console change (#220).
     log_stream: u32,
+    /// `GMEM_MOVEABLE`/`LMEM_MOVEABLE` blocks, by their handle (#661).
+    moveable: HashMap<u32, Moveable>,
+    /// Their data blocks: the handle each belongs to (`GlobalHandle`).
+    moveable_data: HashMap<u32, u32>,
+}
+
+/// A moveable block's handle: its data block (0 while it is discarded),
+/// how often it is locked and whether it may be discarded. As on Windows
+/// NT, the handle is the address of a slot in the heap, 8-aligned plus 4,
+/// whose 32 bits are the data's address and the 32 before them its flags
+/// and lock count (Wine's `struct mem_entry`): code that reads the pointer
+/// through the handle (`*(void **)hMem`) finds it there (#661).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moveable {
+    pub data: u32,
+    pub lock: u8,
+    pub discardable: bool,
+    pub ddeshare: bool,
 }
 
 impl Default for HeapBlocks {
@@ -245,6 +263,8 @@ impl Default for HeapBlocks {
             errno: HashMap::new(),
             getenv: HashMap::new(),
             log_stream: 0,
+            moveable: HashMap::new(),
+            moveable_data: HashMap::new(),
         }
     }
 }
@@ -448,6 +468,90 @@ impl GuestHeap {
     /// Note it (0: none, or no longer).
     pub fn set_log_stream(&self, file: u32) {
         self.blocks_now().log_stream = file;
+    }
+
+    /// A new moveable block's handle (`GlobalAlloc(GMEM_MOVEABLE)`), with
+    /// `data` (0: discarded, as one of 0 bytes is): its slot is a block of
+    /// the heap, the handle 4 bytes into it. The slot's bytes are the
+    /// caller's to write (`kernel32::write_handle_slot`).
+    pub fn new_moveable(&self, data: u32, discardable: bool, ddeshare: bool) -> Option<u32> {
+        let slot = self.alloc(8)?;
+        let handle = slot + 4;
+        let mut blocks = self.blocks_now();
+        blocks.moveable.insert(handle, Moveable { data, lock: 0, discardable, ddeshare });
+        if data != 0 {
+            blocks.moveable_data.insert(data, handle);
+        }
+        Some(handle)
+    }
+
+    /// The moveable block `handle` is, if it is one.
+    pub fn moveable(&self, handle: u32) -> Option<Moveable> {
+        self.blocks_now().moveable.get(&handle).copied()
+    }
+
+    /// Change a moveable block (its data moved, discarded or revived, its
+    /// lock count): false if `handle` is none.
+    pub fn set_moveable(&self, handle: u32, moveable: Moveable) -> bool {
+        let mut blocks = self.blocks_now();
+        let Some(old) = blocks.moveable.get_mut(&handle) else { return false };
+        let old_data = std::mem::replace(old, moveable).data;
+        if old_data != moveable.data {
+            if old_data != 0 {
+                blocks.moveable_data.remove(&old_data);
+            }
+            if moveable.data != 0 {
+                blocks.moveable_data.insert(moveable.data, handle);
+            }
+        }
+        true
+    }
+
+    /// The moveable block whose data is at `data`, if one's is.
+    pub fn moveable_of_data(&self, data: u32) -> Option<u32> {
+        self.blocks_now().moveable_data.get(&data).copied()
+    }
+
+    /// Free a moveable block, its data and its handle's slot: false if
+    /// `handle` is none.
+    pub fn free_moveable(&self, handle: u32) -> bool {
+        let Some(moveable) = self.blocks_now().moveable.remove(&handle) else { return false };
+        if moveable.data != 0 {
+            self.blocks_now().moveable_data.remove(&moveable.data);
+            self.free(moveable.data);
+        }
+        self.free(handle - 4);
+        true
+    }
+
+    /// An HGLOBAL's (or HLOCAL's) data, where the subsystem reads or
+    /// frees one a program gave it (the clipboard, a stream on it, an
+    /// edit control's buffer): its address and size. A fixed block is
+    /// its own data; a moveable one's is where its handle says (none
+    /// while discarded). None for what is no block.
+    pub fn global_data(&self, handle: u32) -> Option<(u32, u32)> {
+        let blocks = self.blocks_now();
+        if let Some(moveable) = blocks.moveable.get(&handle) {
+            let size = blocks.used.get(&moveable.data).map_or(0, |&(_, size)| size);
+            return (moveable.data != 0).then_some((moveable.data, size));
+        }
+        if blocks.moveable_data.contains_key(&handle) {
+            return None;
+        }
+        blocks.used.get(&handle).map(|&(_, size)| (handle, size))
+    }
+
+    /// `GlobalFree` of an HGLOBAL the subsystem was given: a moveable
+    /// block with its handle, a fixed one as it is. False for what is no
+    /// block (a moveable block's data is not one: Windows refuses it).
+    pub fn global_free(&self, handle: u32) -> bool {
+        if self.free_moveable(handle) {
+            return true;
+        }
+        if self.moveable_of_data(handle).is_some() {
+            return false;
+        }
+        self.free(handle)
     }
 
     /// Find the allocation containing `address`, for GlobalHandle.
@@ -4199,7 +4303,7 @@ mod shell32 {
             }
             "DragFinish" => {
                 if args[0] != 0 {
-                    ctx.shared.borrow_mut().heap.free(args[0]);
+                    ctx.shared.borrow_mut().heap.global_free(args[0]);
                 }
                 0
             }

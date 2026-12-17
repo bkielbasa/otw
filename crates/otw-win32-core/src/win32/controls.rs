@@ -1609,18 +1609,16 @@ fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32
             .map(|(_, v)| *v)
     });
     let needed = text.len() as u32 + 1;
+    // As on Windows, a moveable local block (LMEM_MOVEABLE): the program
+    // LocalLocks it for the text, and may LocalReAlloc it (#661).
+    let heap = ctx.shared.borrow().heap.same();
     let handle = match existing {
-        Some(handle) if ctx.shared.borrow().heap.size_of(handle).unwrap_or(0) >= needed => handle,
+        Some(handle) if heap.global_data(handle).is_some_and(|(_, size)| size >= needed) => handle,
         other => {
             if let Some(old) = other {
-                ctx.shared.borrow_mut().heap.free(old);
+                heap.global_free(old);
             }
-            let handle = ctx
-                .shared
-                .borrow_mut()
-                .heap
-                .alloc(needed.max(256) * 2)
-                .unwrap_or(0);
+            let handle = crate::win32::kernel32::global_alloc(ctx, memory, false, 0x42, needed.max(256) * 2);
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.props.retain(|(k, _)| k != "otw_edithandle");
                 w.props.push(("otw_edithandle".into(), handle));
@@ -1628,7 +1626,9 @@ fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32
             handle
         }
     };
-    let _ = write_cstr(memory, handle, &text);
+    if let Some((data, _)) = heap.global_data(handle) {
+        let _ = write_cstr(memory, data, &text);
+    }
     handle
 }
 
@@ -1977,7 +1977,10 @@ fn edit_window_proc(
         // EM_SETHANDLE: the whole text in the buffer (a document, often
         // far longer than a page).
         0x00BC => {
-            let text = crate::kernel::memory::read_long_cstr(memory, wparam);
+            // (The buffer is an HLOCAL, often LMEM_MOVEABLE: its text is
+            // where the handle says, #661.)
+            let buffer = ctx.shared.borrow().heap.global_data(wparam).map_or(wparam, |(data, _)| data);
+            let text = crate::kernel::memory::read_long_cstr(memory, buffer);
             edit_set_text(ctx, hwnd, text);
             redraw(ctx, hwnd);
             0
@@ -6341,6 +6344,34 @@ mod tests {
         assert_eq!(length(&ctx), 10452);
         edit_proc(&ctx, &mut memory, hwnd, 0x00C2, 0, 0x0080_2010); // EM_REPLACESEL
         assert!(length(&ctx) >= 10452);
+    }
+
+    /// #661: EM_SETHANDLE's buffer is an HLOCAL, often LMEM_MOVEABLE (its
+    /// text where the handle says); EM_GETHANDLE gives a moveable one,
+    /// its text read with LocalLock.
+    #[test]
+    fn an_edit_controls_buffer_is_a_moveable_local_block() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = 0x200;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd,
+            class: "Edit".into(),
+            style: 0x0000_0004, // ES_MULTILINE
+            width: 400,
+            height: 300,
+            ..Default::default()
+        });
+        let local = crate::win32::kernel32::global_alloc(&ctx, &mut memory, false, 0x2, 16);
+        let (data, _) = ctx.shared.borrow().heap.global_data(local).unwrap();
+        let _ = memory.write_bytes(data, b"from a handle\0");
+        edit_proc(&ctx, &mut memory, hwnd, 0x00BC, local, 0); // EM_SETHANDLE
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"from a handle".to_vec());
+        let got = edit_proc(&ctx, &mut memory, hwnd, 0x00BD, 0, 0); // EM_GETHANDLE
+        let heap = ctx.shared.borrow().heap.same();
+        assert!(heap.moveable(got).is_some(), "LMEM_MOVEABLE");
+        let (text, _) = heap.global_data(got).unwrap();
+        assert_eq!(crate::kernel::memory::read_long_cstr(&mut memory, text), b"from a handle".to_vec());
     }
 
     /// #482: msiexec's progress window: put up with its text, a detail
