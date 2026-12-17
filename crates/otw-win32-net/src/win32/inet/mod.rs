@@ -13,6 +13,8 @@
 //!   the body as it is read;
 //! - [`autoproxy`]: proxy auto-config scripts fetched, kept and run
 //!   (`win32::pac`) for WinHTTP and for sessions with the user's settings;
+//! - [`websocket`]: WebSocket frames over an upgraded connection
+//!   (WinHTTP's, #640);
 //! - [`handles`]: the program's HINTERNETs (sessions, connections,
 //!   requests); the API itself is `nt6::inet`.
 //!
@@ -34,6 +36,7 @@ pub mod handles;
 pub mod http;
 pub mod tls;
 pub mod url;
+pub mod websocket;
 
 /// WinINet's error codes.
 pub mod errors {

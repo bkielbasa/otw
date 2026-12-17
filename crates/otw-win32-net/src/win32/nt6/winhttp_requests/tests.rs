@@ -581,3 +581,477 @@ fn urls_are_cracked_and_made_with_winhttps_scheme_numbers() {
     assert_eq!(call(&ctx, &mut m, "WinHttpCreateUrl", &[u64::from(components), 0, 0x2000, 0x900]), 1);
     assert_eq!(read_wide(&mut m, 0x2000), "https://example.org/index.html");
 }
+
+// ── Authentication (#641) ──
+
+/// "user:pw" in Basic.
+const USER_PW: &str = "Basic dXNlcjpwdw==";
+
+/// A server that wants `USER_PW`, offering `schemes`.
+fn guarded(schemes: &'static str) -> Server {
+    Server::start(move |request| {
+        if request.contains(&format!("Authorization: {USER_PW}\r\n")) {
+            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nwelcome".to_vec()
+        } else {
+            let mut answer = String::from("HTTP/1.1 401 Unauthorized\r\n");
+            for scheme in schemes.split('|') {
+                answer.push_str(&format!("WWW-Authenticate: {scheme}\r\n"));
+            }
+            answer.push_str("Content-Length: 6\r\n\r\ndenied");
+            answer.into_bytes()
+        }
+    })
+}
+
+/// Send and receive: the status.
+fn round(ctx: &ApiContext, m: &mut Sparse, request: u64) -> String {
+    assert_eq!(call(ctx, m, "WinHttpSendRequest", &[request, 0, 0, 0, 0, 0, 0]), 1, "{}", last_error(ctx));
+    assert_eq!(call(ctx, m, "WinHttpReceiveResponse", &[request, 0]), 1, "{}", last_error(ctx));
+    header(ctx, m, request, 19, "")
+}
+
+/// WinHttpQueryAuthSchemes: (result, supported, first, target).
+fn schemes(ctx: &ApiContext, m: &mut Sparse, request: u64) -> (u64, u32, u32, u32) {
+    for at in [0x960, 0x964, 0x968] {
+        let _ = m.write_u32(at, 0xEEEE);
+    }
+    let result = call(ctx, m, "WinHttpQueryAuthSchemes", &[request, 0x960, 0x964, 0x968]);
+    (result, m.read_u32(0x960).unwrap(), m.read_u32(0x964).unwrap(), m.read_u32(0x968).unwrap())
+}
+
+fn set_credentials(ctx: &ApiContext, m: &mut Sparse, request: u64, target: u32, scheme: u32) -> u64 {
+    let user = text(m, TEXT + 0xA00, "user");
+    let password = text(m, TEXT + 0xA80, "pw");
+    call(ctx, m, "WinHttpSetCredentials", &[request, u64::from(target), u64::from(scheme), user, password, 0])
+}
+
+#[test]
+fn a_401_is_answered_with_the_basic_credentials_the_program_sets() {
+    use auth::{SCHEME_BASIC, SCHEME_NEGOTIATE, SCHEME_NTLM, TARGET_SERVER};
+    let (ctx, mut m) = x64();
+    let server = guarded("Negotiate|NTLM|Basic realm=\"otw\"");
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", server.port, "GET", "/private", 0);
+    // Before an answer: nothing to ask.
+    assert_eq!(schemes(&ctx, &mut m, request).0, 0);
+    assert_eq!(last_error(&ctx), ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
+    assert_eq!(round(&ctx, &mut m, request), "401");
+    // Only what OTW answers: Basic, the first of those; the server.
+    assert_eq!(schemes(&ctx, &mut m, request), (1, SCHEME_BASIC, SCHEME_BASIC, TARGET_SERVER));
+    // NTLM and Negotiate refused cleanly; Basic taken.
+    for scheme in [SCHEME_NTLM, SCHEME_NEGOTIATE] {
+        assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_SERVER, scheme), 0);
+        assert_eq!(last_error(&ctx), 50, "ERROR_NOT_SUPPORTED");
+    }
+    assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_SERVER, 0x40), 0);
+    assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+    assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_SERVER, SCHEME_BASIC), 1);
+    // Sent again: with Authorization, and the page.
+    assert_eq!(round(&ctx, &mut m, request), "200");
+    assert_eq!(body(&ctx, &mut m, request), b"welcome");
+    let requests = server.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert!(!requests[0].contains("Authorization"));
+    assert!(requests[1].contains(&format!("Authorization: {USER_PW}\r\n")), "{}", requests[1]);
+    // A server offering nothing OTW answers.
+    let ntlm = guarded("NTLM|Negotiate");
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", ntlm.port, "GET", "/", 0);
+    assert_eq!(round(&ctx, &mut m, request), "401");
+    assert_eq!(schemes(&ctx, &mut m, request).0, 0);
+    assert_eq!(last_error(&ctx), 4317, "ERROR_INVALID_OPERATION");
+    assert_eq!(auth::offered(&["Negotiate abc", "NTLM", "Digest realm=x", "Passport1.4 x", "Basic", "Bearer"]), [0x10, 0x2, 0x8, 0x4, 0x1]);
+}
+
+#[test]
+fn credentials_given_as_options_answer_the_challenge_by_themselves() {
+    let (ctx, mut m) = x64();
+    let server = guarded("Basic realm=\"otw\"");
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", server.port, "GET", "/", 0);
+    for (option, value) in [(OPTION_USERNAME, "user"), (OPTION_PASSWORD, "pw")] {
+        let at = text(&mut m, TEXT + 0xB00, value);
+        assert_eq!(call(&ctx, &mut m, "WinHttpSetOption", &[request, u64::from(option), at, value.len() as u64]), 1);
+    }
+    let _ = m.write_u32(0x900, 0x100);
+    assert_eq!(call(&ctx, &mut m, "WinHttpQueryOption", &[request, u64::from(OPTION_USERNAME), 0x2000, 0x900]), 1);
+    assert_eq!(read_wide(&mut m, 0x2000), "user");
+    // One call: challenged, answered, the page.
+    assert_eq!(round(&ctx, &mut m, request), "200");
+    assert_eq!(body(&ctx, &mut m, request), b"welcome");
+    let requests = server.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2, "not sent before the challenge");
+    assert!(!requests[0].contains("Authorization") && requests[1].contains(USER_PW));
+    // Wrong ones: the 401 is the program's (answered once only).
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", server.port, "GET", "/", 0);
+    let at = text(&mut m, TEXT + 0xB00, "nobody");
+    assert_eq!(call(&ctx, &mut m, "WinHttpSetOption", &[request, u64::from(OPTION_USERNAME), at, 6]), 1);
+    assert_eq!(round(&ctx, &mut m, request), "401");
+    assert_eq!(server.requests.lock().unwrap().len(), 4);
+}
+
+#[test]
+fn a_proxys_407_is_answered_with_proxy_credentials() {
+    use auth::{SCHEME_BASIC, TARGET_PROXY};
+    let (ctx, mut m) = x64();
+    let proxy = Server::start(|request| {
+        if request.contains(&format!("Proxy-Authorization: {USER_PW}\r\n")) {
+            b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nvia proxy".to_vec()
+        } else {
+            b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\nContent-Length: 0\r\n\r\n".to_vec()
+        }
+    });
+    let named = format!("127.0.0.1:{}", proxy.port);
+    let (_, _, request) = open(&ctx, &mut m, NAMED_PROXY, &named, "far.example.invalid", 0, "GET", "/x", 0);
+    assert_eq!(round(&ctx, &mut m, request), "407");
+    assert_eq!(schemes(&ctx, &mut m, request), (1, SCHEME_BASIC, SCHEME_BASIC, TARGET_PROXY));
+    assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_PROXY, SCHEME_BASIC), 1);
+    assert_eq!(round(&ctx, &mut m, request), "200");
+    assert_eq!(body(&ctx, &mut m, request), b"via proxy");
+    // As options: answered by itself.
+    let (_, _, request) = open(&ctx, &mut m, NAMED_PROXY, &named, "far.example.invalid", 0, "GET", "/y", 0);
+    for (option, value) in [(OPTION_PROXY_USERNAME, "user"), (OPTION_PROXY_PASSWORD, "pw")] {
+        let at = text(&mut m, TEXT + 0xB00, value);
+        assert_eq!(call(&ctx, &mut m, "WinHttpSetOption", &[request, u64::from(option), at, value.len() as u64]), 1);
+    }
+    assert_eq!(round(&ctx, &mut m, request), "200");
+    let requests = proxy.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 4, "{requests:?}");
+}
+
+#[test]
+fn a_proxys_407_to_a_tunnel_is_the_requests_answer_and_credentials_go_with_the_connect() {
+    // https through a proxy that wants credentials: its 407 to the
+    // CONNECT is what the program gets, and the CONNECT sent again
+    // carries Proxy-Authorization.
+    let (ctx, mut m) = x64();
+    let proxy = Server::start(|_| b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"p\"\r\nContent-Length: 0\r\n\r\n".to_vec());
+    let named = format!("127.0.0.1:{}", proxy.port);
+    let (_, _, request) = open(&ctx, &mut m, NAMED_PROXY, &named, "secure.example.invalid", 0, "GET", "/", FLAG_SECURE);
+    assert_eq!(round(&ctx, &mut m, request), "407");
+    assert_eq!(set_credentials(&ctx, &mut m, request, auth::TARGET_PROXY, auth::SCHEME_BASIC), 1);
+    assert_eq!(round(&ctx, &mut m, request), "407");
+    let requests = proxy.requests.lock().unwrap().clone();
+    assert!(requests[0].starts_with("CONNECT secure.example.invalid:443 HTTP/1.1\r\n") && !requests[0].contains("Proxy-Authorization"), "{requests:?}");
+    assert!(requests[1].starts_with("CONNECT ") && requests[1].contains(&format!("Proxy-Authorization: {USER_PW}\r\n")), "{requests:?}");
+}
+
+// ── WebSockets (#640) ──
+
+/// A WebSocket echo server: the handshake (its accept wrong when
+/// `wrong_accept`), then every data frame sent back as it came, and the
+/// close answered with the same status and reason. The frames it got.
+fn echo_server(wrong_accept: bool) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<crate::win32::inet::websocket::Frame>>>) {
+    use crate::win32::inet::websocket::{accept_for, decode, encode, CLOSE};
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let kept = kept.clone();
+            std::thread::spawn(move || {
+                let request = crate::win32::inet::client::tests::read_request(&mut stream);
+                let key = request.lines().find_map(|l| l.strip_prefix("Sec-WebSocket-Key: ")).unwrap_or("").to_string();
+                let accept = if wrong_accept { "wrong".to_string() } else { accept_for(&key) };
+                let _ = write!(stream, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+                let mut bytes = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    while let Ok(Some((frame, used))) = decode(&bytes) {
+                        bytes.drain(..used);
+                        kept.lock().unwrap().push(frame.clone());
+                        let _ = stream.write_all(&encode(frame.fin, frame.opcode, &frame.payload, None));
+                        if frame.opcode == CLOSE {
+                            return;
+                        }
+                    }
+                    match stream.read(&mut buffer) {
+                        Ok(0) | Err(_) => return,
+                        Ok(count) => bytes.extend_from_slice(&buffer[..count]),
+                    }
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+/// A request to `port` upgraded: the WebSocket handle.
+fn upgrade(ctx: &ApiContext, m: &mut Sparse, port: u16) -> u64 {
+    let (_, _, request) = open(ctx, m, NO_PROXY, "", "127.0.0.1", port, "GET", "/echo", 0);
+    assert_eq!(call(ctx, m, "WinHttpSetOption", &[request, u64::from(OPTION_UPGRADE_TO_WEB_SOCKET), 0, 0]), 1);
+    assert_eq!(round(ctx, m, request), "101");
+    let socket = call(ctx, m, "WinHttpWebSocketCompleteUpgrade", &[request, 0x55]);
+    assert_ne!(socket, 0, "{}", last_error(ctx));
+    assert_eq!(call(ctx, m, "WinHttpCloseHandle", &[request]), 1, "the request may go");
+    socket
+}
+
+/// WinHttpWebSocketReceive of `size`: (result, bytes, buffer type).
+fn ws_receive(ctx: &ApiContext, m: &mut Sparse, socket: u64, size: u32) -> (u64, Vec<u8>, u32) {
+    let result = call(ctx, m, "WinHttpWebSocketReceive", &[socket, 0x5000, u64::from(size), 0x970, 0x974]);
+    let count = m.read_u32(0x970).unwrap();
+    (result, m.read_bytes(0x5000, count as usize).unwrap_or_default(), m.read_u32(0x974).unwrap())
+}
+
+#[test]
+fn a_websocket_exchanges_text_binary_fragments_and_a_close() {
+    use websocket::{BINARY_FRAGMENT, BINARY_MESSAGE, CLOSE_BUFFER, UTF8_FRAGMENT, UTF8_MESSAGE};
+    let (ctx, mut m) = x64();
+    let (port, seen) = echo_server(false);
+    let socket = upgrade(&ctx, &mut m, port);
+    let _ = m.write_u32(0x900, 8);
+    assert_eq!(call(&ctx, &mut m, "WinHttpQueryOption", &[socket, u64::from(OPTION_HANDLE_TYPE), 0x2000, 0x900]), 1);
+    assert_eq!(m.read_u32(0x2000), Some(TYPE_WEBSOCKET));
+    // Text, received in two pieces of the size asked.
+    let _ = m.write_bytes(0x3000, b"hello websocket");
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, u64::from(UTF8_MESSAGE), 0x3000, 15]), 0);
+    assert_eq!(ws_receive(&ctx, &mut m, socket, 8), (0, b"hello we".to_vec(), UTF8_FRAGMENT));
+    assert_eq!(ws_receive(&ctx, &mut m, socket, 8), (0, b"bsocket".to_vec(), UTF8_MESSAGE));
+    // Binary in two fragments: a frame each, the second a continuation.
+    let _ = m.write_bytes(0x3000, &[1, 2, 3]);
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, u64::from(BINARY_FRAGMENT), 0x3000, 2]), 0);
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, u64::from(UTF8_MESSAGE), 0x3002, 1]), u64::from(ERROR_INVALID_PARAMETER), "not of its kind");
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, u64::from(BINARY_MESSAGE), 0x3002, 1]), 0);
+    assert_eq!(ws_receive(&ctx, &mut m, socket, 100), (0, vec![1, 2], BINARY_FRAGMENT));
+    assert_eq!(ws_receive(&ctx, &mut m, socket, 100), (0, vec![3], BINARY_MESSAGE));
+    let frames: Vec<(bool, u8)> = seen.lock().unwrap().iter().map(|f| (f.fin, f.opcode)).collect();
+    assert_eq!(frames, [(true, 1), (false, 2), (true, 0)]);
+    // No close yet.
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketQueryCloseStatus", &[socket, 0x980, 0x3100, 100, 0x984]), 4317);
+    // Closed: ours, then the server's, its status and reason.
+    let _ = m.write_bytes(0x3000, b"bye");
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketClose", &[socket, 1000, 0x3000, 3]), 0);
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketQueryCloseStatus", &[socket, 0x980, 0x3100, 1, 0x984]), u64::from(ERROR_INSUFFICIENT_BUFFER));
+    assert_eq!(m.read_u32(0x984), Some(3));
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketQueryCloseStatus", &[socket, 0x980, 0x3100, 100, 0x984]), 0);
+    assert_eq!(m.read_bytes(0x980, 2).unwrap(), 1000u16.to_le_bytes());
+    assert_eq!(m.read_bytes(0x3100, 3).unwrap(), b"bye");
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, u64::from(UTF8_MESSAGE), 0x3000, 3]), 4317, "after the close");
+    assert_eq!(ws_receive(&ctx, &mut m, socket, 10), (0, Vec::new(), CLOSE_BUFFER));
+    assert_eq!(call(&ctx, &mut m, "WinHttpCloseHandle", &[socket]), 1);
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, 0, 0x3000, 1]), u64::from(ERROR_INVALID_HANDLE));
+}
+
+#[test]
+fn an_upgrade_needs_the_option_and_the_servers_right_answer() {
+    let (ctx, mut m) = x64();
+    let (port, _) = echo_server(true);
+    // Not asked for: no WebSocket of the request.
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", port, "GET", "/", 0);
+    round(&ctx, &mut m, request);
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketCompleteUpgrade", &[request, 0]), 0);
+    assert_eq!(last_error(&ctx), ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
+    // A wrong Sec-WebSocket-Accept.
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", port, "GET", "/", 0);
+    assert_eq!(call(&ctx, &mut m, "WinHttpSetOption", &[request, u64::from(OPTION_UPGRADE_TO_WEB_SOCKET), 0, 0]), 1);
+    assert_eq!(round(&ctx, &mut m, request), "101");
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketCompleteUpgrade", &[request, 0]), 0);
+    assert_eq!(last_error(&ctx), 12152);
+    // The handshake's headers.
+    let server = hello("no");
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", server.port, "GET", "/", 0);
+    assert_eq!(call(&ctx, &mut m, "WinHttpSetOption", &[request, u64::from(OPTION_UPGRADE_TO_WEB_SOCKET), 0, 0]), 1);
+    assert_eq!(round(&ctx, &mut m, request), "200");
+    let seen = server.requests.lock().unwrap()[0].clone();
+    for line in ["Upgrade: websocket\r\n", "Connection: Upgrade\r\n", "Sec-WebSocket-Version: 13\r\n", "Sec-WebSocket-Key: "] {
+        assert!(seen.contains(line), "{line} in {seen}");
+    }
+    assert_eq!(call(&ctx, &mut m, "WinHttpWebSocketCompleteUpgrade", &[request, 0]), 0);
+    assert_eq!(last_error(&ctx), 12152);
+}
+
+/// Run the callback thread started for `param` (a handle and its lane):
+/// the callbacks made, as (handle, context, status, information, length).
+fn run_thread(ctx: &ApiContext, m: &mut Calls, param: u32) -> Vec<(u64, u64, u32, u64, u64)> {
+    let at = m.threads.iter().position(|&(_, p)| p == param).unwrap_or_else(|| panic!("a thread for {param:#x}: {:?}", m.threads));
+    m.threads.remove(at);
+    m.calls.clear();
+    assert_eq!(crate::win32::nt6::call(ctx, m, CALLBACK_THREAD, &[u64::from(param)]).unwrap().wide, Some(0));
+    m.calls.drain(..).map(|(_, args)| (args[0], args[1], args[2] as u32, args[3], args[4])).collect()
+}
+
+#[test]
+fn an_asynchronous_websocket_completes_through_the_callback_on_two_lanes() {
+    use websocket::{CLOSE_BUFFER, SEND_OPERATION, UTF8_MESSAGE};
+    let (port, _) = echo_server(false);
+    let (ctx, mut m, request) = async_request(port, 0xFFFF_FFFF);
+    let c = |ctx: &ApiContext, m: &mut Calls, name: &str, args: &[u64]| crate::win32::nt6::call(ctx, m, name, args).unwrap().wide.unwrap();
+    assert_eq!(c(&ctx, &mut m, "WinHttpSetOption", &[request, u64::from(OPTION_UPGRADE_TO_WEB_SOCKET), 0, 0]), 1);
+    assert_eq!(async_call(&ctx, &mut m, request, "WinHttpSendRequest", &[request, 0, 0, 0, 0, 0, 0]), [(STATUS_SENDREQUEST_COMPLETE, 0, 0)]);
+    assert_eq!(async_call(&ctx, &mut m, request, "WinHttpReceiveResponse", &[request, 0]), [(STATUS_HEADERS_AVAILABLE, 0, 0)]);
+    let socket = c(&ctx, &mut m, "WinHttpWebSocketCompleteUpgrade", &[request, 0x66]);
+    assert_ne!(socket, 0);
+    // A receive first (it waits for the server), then a send: each on its
+    // own lane, so the send is not held up.
+    assert_eq!(c(&ctx, &mut m, "WinHttpWebSocketReceive", &[socket, 0x5000, 100, 0, 0]), 0);
+    let _ = m.memory.write_bytes(0x3000, b"async hello");
+    assert_eq!(c(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, u64::from(UTF8_MESSAGE), 0x3000, 11]), 0);
+    let sent = run_thread(&ctx, &mut m, socket as u32 | LANE);
+    assert_eq!(sent.len(), 1);
+    let (handle, context, status, info, length) = sent[0];
+    assert_eq!((handle, context, status, length), (socket, 0x66, STATUS_WRITE_COMPLETE, 8));
+    assert_eq!((m.memory.read_u32(info as u32), m.memory.read_u32(info as u32 + 4)), (Some(11), Some(UTF8_MESSAGE)));
+    let received = run_thread(&ctx, &mut m, socket as u32);
+    assert_eq!(received.len(), 1);
+    let (_, _, status, info, _) = received[0];
+    assert_eq!(status, STATUS_READ_COMPLETE);
+    assert_eq!((m.memory.read_u32(info as u32), m.memory.read_u32(info as u32 + 4)), (Some(11), Some(UTF8_MESSAGE)));
+    assert_eq!(m.memory.read_bytes(0x5000, 11).unwrap(), b"async hello");
+    assert_ne!(info, sent[0].3, "each lane its own block");
+    // The close: CLOSE_COMPLETE.
+    assert_eq!(c(&ctx, &mut m, "WinHttpWebSocketClose", &[socket, 1000, 0, 0]), 0);
+    let closed = run_thread(&ctx, &mut m, socket as u32 | LANE);
+    assert_eq!(closed.iter().map(|c| c.2).collect::<Vec<_>>(), [STATUS_CLOSE_COMPLETE]);
+    // A receive after it: the close's buffer type.
+    assert_eq!(c(&ctx, &mut m, "WinHttpWebSocketReceive", &[socket, 0x5000, 100, 0, 0]), 0);
+    let after = run_thread(&ctx, &mut m, socket as u32);
+    assert_eq!(m.memory.read_u32(after[0].3 as u32 + 4), Some(CLOSE_BUFFER));
+    // A send after it: REQUEST_ERROR with the operation.
+    assert_eq!(c(&ctx, &mut m, "WinHttpWebSocketSend", &[socket, u64::from(UTF8_MESSAGE), 0x3000, 1]), 0);
+    let failed = run_thread(&ctx, &mut m, socket as u32 | LANE);
+    let (_, _, status, info, length) = failed[0];
+    assert_eq!((status, length), (STATUS_REQUEST_ERROR, 24));
+    assert_eq!((m.memory.read_u32(info as u32 + 8), m.memory.read_u32(info as u32 + 16)), (Some(4317), Some(SEND_OPERATION)));
+}
+
+// ── The asynchronous proxy resolver (#639) ──
+
+/// A server answering every request with a proxy auto-config script.
+fn script_server(script: &'static str) -> String {
+    let server = Server::start(move |_| format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{script}", script.len()).into_bytes());
+    server.url("/proxy.pac")
+}
+
+/// WINHTTP_AUTOPROXY_OPTIONS at 0x500 for `script`, and `url` at TEXT.
+fn proxy_question(m: &mut dyn GuestMemory, url: &str, script: &str) {
+    text(m, TEXT, url);
+    text(m, TEXT + 0x400, script);
+    let _ = m.write_u32(0x500, 2); // WINHTTP_AUTOPROXY_CONFIG_URL
+    let _ = m.write_u32(0x504, 0);
+    let _ = m.write_ptr(0x508, u64::from(TEXT + 0x400));
+}
+
+#[test]
+fn the_resolver_answers_through_the_callback_and_gives_every_entry() {
+    let script = script_server("function FindProxyForURL(url, host) { return 'PROXY a.example:8080; SOCKS s.example:1080; DIRECT'; }");
+    let (mut ctx, memory) = x64();
+    ctx.builtin = std::rc::Rc::new([(CALLBACK_THREAD.to_string(), 0x7000_0400)].into_iter().collect());
+    let mut m = Calls::new(memory);
+    let c = |ctx: &ApiContext, m: &mut Calls, name: &str, args: &[u64]| crate::win32::nt6::call(ctx, m, name, args).unwrap().wide.unwrap();
+    // A synchronous session has none.
+    let sync = c(&ctx, &mut m, "WinHttpOpen", &[0, u64::from(NO_PROXY), 0, 0, 0]);
+    assert_eq!(c(&ctx, &mut m, "WinHttpCreateProxyResolver", &[sync, 0x800]), u64::from(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE));
+    let session = c(&ctx, &mut m, "WinHttpOpen", &[0, u64::from(NO_PROXY), 0, 0, u64::from(FLAG_ASYNC)]);
+    assert_eq!(c(&ctx, &mut m, "WinHttpSetStatusCallback", &[session, CALLBACK, u64::from(STATUS_GETPROXYFORURL_COMPLETE | STATUS_REQUEST_ERROR), 0]), 0);
+    assert_eq!(c(&ctx, &mut m, "WinHttpCreateProxyResolver", &[session, 0x800]), 0);
+    let resolver = m.memory.read_u64(0x800).unwrap();
+    // No answer yet.
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyResult", &[resolver, 0x810]), u64::from(ERROR_WINHTTP_INCORRECT_HANDLE_STATE));
+    proxy_question(&mut m, "http://www.example.com/", &script);
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyForUrlEx", &[resolver, u64::from(TEXT), 0x500, 0x1234]), 997, "ERROR_IO_PENDING");
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyForUrlEx", &[resolver, u64::from(TEXT), 0x500, 0x1234]), u64::from(ERROR_WINHTTP_INCORRECT_HANDLE_STATE), "one at a time");
+    let done = run_thread(&ctx, &mut m, resolver as u32);
+    assert_eq!(done, [(resolver, 0x1234, STATUS_GETPROXYFORURL_COMPLETE, 0, 0)]);
+    // WINHTTP_PROXY_RESULT: three entries of 32 bytes.
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyResult", &[resolver, 0x810]), 0);
+    assert_eq!(m.memory.read_u32(0x810), Some(3));
+    let entries = m.memory.read_u64(0x818).unwrap() as u32;
+    let entry = |m: &mut Calls, i: u32| {
+        let at = entries + i * 32;
+        let text = m.memory.read_u64(at + 16).unwrap() as u32;
+        let proxy = if text == 0 { String::new() } else { read_wide(&mut m.memory, text) };
+        let port = m.memory.read_bytes(at + 24, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap();
+        (m.memory.read_u32(at).unwrap(), m.memory.read_u32(at + 8).unwrap(), proxy, port)
+    };
+    assert_eq!(entry(&mut m, 0), (1, 1, "a.example".to_string(), 8080));
+    assert_eq!(entry(&mut m, 1), (1, 4, "s.example".to_string(), 1080));
+    assert_eq!(entry(&mut m, 2), (0, 0, String::new(), 0));
+    assert_eq!(c(&ctx, &mut m, "WinHttpFreeProxyResult", &[0x810]), 0);
+    assert_eq!((m.memory.read_u32(0x810), m.memory.read_u64(0x818)), (Some(0), Some(0)));
+    // A script that cannot be fetched: REQUEST_ERROR, API_GET_PROXY_FOR_URL.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    proxy_question(&mut m, "http://www.example.com/", &format!("http://127.0.0.1:{closed}/x.pac"));
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyForUrlEx", &[resolver, u64::from(TEXT), 0x500, 0]), 997);
+    let failed = run_thread(&ctx, &mut m, resolver as u32);
+    let (_, _, status, info, length) = failed[0];
+    assert_eq!((status, length), (STATUS_REQUEST_ERROR, 16));
+    assert_eq!(m.memory.read_u64(info as u32), Some(u64::from(API_GET_PROXY_FOR_URL)));
+    assert_eq!(m.memory.read_u32(info as u32 + 8), Some(crate::win32::inet::autoproxy::ERROR_UNABLE_TO_DOWNLOAD_SCRIPT));
+    // What is wrong with the question: at once.
+    proxy_question(&mut m, "ftp://x/", &script);
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyForUrlEx", &[resolver, u64::from(TEXT), 0x500, 0]), 12006);
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyForUrlEx", &[session, u64::from(TEXT), 0x500, 0]), u64::from(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE));
+}
+
+#[test]
+fn a_32_bit_program_gets_the_proxy_result_in_its_layout() {
+    let script = script_server("function FindProxyForURL(url, host) { return 'PROXY a.example:3128'; }");
+    let (mut ctx, memory) = x86();
+    ctx.builtin = std::rc::Rc::new([(CALLBACK_THREAD.to_string(), 0x7000_0400)].into_iter().collect());
+    let mut m = Calls::new(memory);
+    let c = |ctx: &ApiContext, m: &mut Calls, name: &str, args: &[u64]| crate::win32::nt6::call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    let session = c(&ctx, &mut m, "WinHttpOpen", &[0, u64::from(NO_PROXY), 0, 0, u64::from(FLAG_ASYNC)]);
+    assert_eq!(c(&ctx, &mut m, "WinHttpCreateProxyResolver", &[u64::from(session), 0x800]), 0);
+    let resolver = m.memory.read_u32(0x800).unwrap();
+    assert_eq!(m.memory.read_u32(0x804), Some(0), "a 32-bit handle");
+    proxy_question(&mut m, "http://www.example.com/", &script);
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyForUrlEx", &[u64::from(resolver), u64::from(TEXT), 0x500, 0]), 997);
+    run_thread(&ctx, &mut m, resolver);
+    assert_eq!(c(&ctx, &mut m, "WinHttpGetProxyResult", &[u64::from(resolver), 0x810]), 0);
+    assert_eq!(m.memory.read_u32(0x810), Some(1));
+    // pEntries at 4; an entry of 20 bytes, its text at 12, its port at 16.
+    let entries = m.memory.read_u32(0x814).unwrap();
+    assert_eq!((m.memory.read_u32(entries), m.memory.read_u32(entries + 8)), (Some(1), Some(1)));
+    let text = m.memory.read_u32(entries + 12).unwrap();
+    assert_eq!(read_wide(&mut m.memory, text), "a.example");
+    assert_eq!(m.memory.read_bytes(entries + 16, 2).unwrap(), 3128u16.to_le_bytes());
+}
+
+#[test]
+fn a_websocket_receive_with_nothing_yet_comes_off_the_cpu_and_is_made_again() {
+    // The runner's threads share one CPU: a receive waiting for the
+    // server would stop the program's other threads (the one that sends
+    // what the server answers). With nothing to receive it comes off the
+    // CPU and is made again when the thread next runs.
+    use crate::win32::own_code::testing::Noting;
+    let (port, _) = echo_server(false);
+    let (mut ctx, mut m) = x64();
+    ctx.builtin = std::rc::Rc::new([(CALLBACK_THREAD.to_string(), 0x7000_0400)].into_iter().collect());
+    let socket = upgrade(&ctx, &mut m, port);
+    let mut n = Noting::new(true);
+    n.suspends = true;
+    let c = |ctx: &ApiContext, n: &mut Noting, name: &str, args: &[u64]| crate::win32::nt6::call(ctx, n, name, args).unwrap().wide.unwrap();
+    let receive = [socket, 0x5000, 100, 0x970, 0x974];
+    assert_eq!(c(&ctx, &mut n, "WinHttpWebSocketReceive", &receive), 0);
+    assert!(n.suspended, "off the CPU");
+    n.suspended = false;
+    let _ = n.memory.write_bytes(0x3000, b"again");
+    assert_eq!(c(&ctx, &mut n, "WinHttpWebSocketSend", &[socket, u64::from(websocket::UTF8_MESSAGE), 0x3000, 5]), 0);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(c(&ctx, &mut n, "WinHttpWebSocketReceive", &receive), 0);
+    assert!(!n.suspended);
+    assert_eq!((n.memory.read_u32(0x970), n.memory.read_bytes(0x5000, 5)), (Some(5), Some(b"again".to_vec())));
+    // Asynchronously: its callback thread comes off the CPU, the receive
+    // kept first in line, and goes on in the callback once a message came.
+    with_handles(&ctx, |handles| {
+        let entry = handles.entries.get_mut(&(socket as u32)).unwrap();
+        (entry.asynchronous, entry.callback, entry.notify) = (true, CALLBACK, u32::MAX);
+    });
+    assert_eq!(c(&ctx, &mut n, "WinHttpWebSocketReceive", &[socket, 0x5000, 100, 0, 0]), 0);
+    assert_eq!(n.threads, [(0x7000_0400, socket as u32)]);
+    n.at_entry(0x6ad0_ff38, 0x7000_0010);
+    assert_eq!(c(&ctx, &mut n, CALLBACK_THREAD, &[socket]), 0);
+    assert!(n.suspended && n.resumed_full.is_none(), "no callback yet");
+    let connection = with_handles(&ctx, |handles| match &handles.entries[&(socket as u32)].item {
+        Item::WebSocket(socket) => socket.connection.clone(),
+        _ => unreachable!(),
+    });
+    connection.send_frame(true, crate::win32::inet::websocket::TEXT, b"later").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    n.suspended = false;
+    assert_eq!(c(&ctx, &mut n, CALLBACK_THREAD, &[0xDEAD]), 0, "made again");
+    let full = n.resumed_full.clone().expect("goes on in the callback");
+    assert_eq!((full.rip, full.gpr[1], full.gpr[8]), (CALLBACK, socket, u64::from(STATUS_READ_COMPLETE)));
+    assert_eq!(n.memory.read_bytes(0x5000, 5).unwrap(), b"later");
+}

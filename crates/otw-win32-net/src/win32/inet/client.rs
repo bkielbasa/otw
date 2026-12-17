@@ -125,6 +125,10 @@ pub struct Settings {
     /// The program, for the firewall's rules.
     pub program: String,
     pub follow_redirects: bool,
+    /// Proxy-Authorization's value for the proxy (its CONNECT and the
+    /// requests it is sent), when the program gave credentials for it
+    /// (WinHTTP, #641).
+    pub proxy_authorization: Option<String>,
 }
 
 impl Default for Settings {
@@ -136,6 +140,7 @@ impl Default for Settings {
             lenience: Lenience::default(),
             program: String::new(),
             follow_redirects: true,
+            proxy_authorization: None,
         }
     }
 }
@@ -176,28 +181,49 @@ fn tcp(host: &str, port: u16, settings: &Settings) -> Result<Tcp, u32> {
 /// A connection for a request to `url`, and whether the request goes to
 /// an http proxy (and so names the whole URL).
 pub fn open(url: &HttpUrl, settings: &Settings) -> Result<(Box<dyn Wire>, bool), u32> {
+    match connect(url, settings)? {
+        Opened::Wire(wire, via_proxy) => Ok((wire, via_proxy)),
+        Opened::Refused(..) => Err(errors::CANNOT_CONNECT),
+    }
+}
+
+/// A connection made, or the proxy's answer refusing its tunnel (a 407
+/// asking for credentials, which WinHTTP gives the program as the
+/// request's response) with the connection and what came after its head.
+enum Opened {
+    Wire(Box<dyn Wire>, bool),
+    Refused(ResponseHead, Box<dyn Wire>, Vec<u8>),
+}
+
+fn connect(url: &HttpUrl, settings: &Settings) -> Result<Opened, u32> {
     let proxy = settings.proxy.for_url(url);
     let Some((proxy_host, proxy_port)) = proxy else {
         let wire = tcp(&url.host, url.port, settings)?;
         if url.secure {
-            return Ok((Box::new(TlsStream::connect(wire, &url.host, settings.lenience)?), false));
+            return Ok(Opened::Wire(Box::new(TlsStream::connect(wire, &url.host, settings.lenience)?), false));
         }
-        return Ok((Box::new(wire), false));
+        return Ok(Opened::Wire(Box::new(wire), false));
     };
     let mut wire = tcp(&proxy_host, proxy_port, settings)?;
     if !url.secure {
-        return Ok((Box::new(wire), true));
+        return Ok(Opened::Wire(Box::new(wire), true));
     }
     // https through the proxy: a tunnel.
     let authority = format!("{}:{}", url.host, url.port);
     let mut headers = Headers::default();
     headers.set("Host", &authority);
+    if let Some(authorization) = &settings.proxy_authorization {
+        headers.set("Proxy-Authorization", authorization);
+    }
     wire.send(&http::request_bytes("CONNECT", &authority, "HTTP/1.1", &headers, &[]))?;
-    let (head, _) = read_head(&mut wire)?;
+    let (head, rest) = read_head(&mut wire)?;
+    if head.status == 407 {
+        return Ok(Opened::Refused(head, Box::new(wire), rest));
+    }
     if head.status / 100 != 2 {
         return Err(errors::CANNOT_CONNECT);
     }
-    Ok((Box::new(TlsStream::connect(wire, &url.host, settings.lenience)?), false))
+    Ok(Opened::Wire(Box::new(TlsStream::connect(wire, &url.host, settings.lenience)?), false))
 }
 
 /// Read a response's head; the bytes of the body read with it.
@@ -278,9 +304,30 @@ pub fn redirect_target(head: &ResponseHead) -> Option<String> {
 /// when the settings say so.
 pub fn exchange(mut request: Request, settings: &Settings) -> Result<Response, u32> {
     for _ in 0..=REDIRECTS {
-        let (mut wire, via_proxy) = open(&request.url, settings)?;
-        wire.send(&request.bytes(via_proxy))?;
+        let (mut wire, via_proxy) = match connect(&request.url, settings)? {
+            Opened::Wire(wire, via_proxy) => (wire, via_proxy),
+            Opened::Refused(head, wire, rest) => {
+                // The proxy's 407, as the response (its body read as any).
+                let framing = Framing::of("CONNECT", &head);
+                let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false };
+                body.decode_raw()?;
+                return Ok(Response { head, url: request.url, body });
+            }
+        };
+        let mut sent = request.clone();
+        if via_proxy {
+            if let Some(authorization) = &settings.proxy_authorization {
+                sent.headers.set("Proxy-Authorization", authorization);
+            }
+        }
+        wire.send(&sent.bytes(via_proxy))?;
         let (head, rest) = read_head(&mut wire)?;
+        if head.status == 101 {
+            // Switching protocols (a WebSocket, #640): the connection is
+            // the program's from here, as it is.
+            let body = Body { wire: Some(wire), framing: Framing::UntilClose, raw: rest, decoded: VecDeque::new(), ended: false };
+            return Ok(Response { head, url: request.url, body });
+        }
         if settings.follow_redirects {
             if let Some(location) = redirect_target(&head) {
                 if std::env::var_os("OTW_TRACE_NET").is_some() {
@@ -320,6 +367,14 @@ impl Body {
     /// A body that is all there.
     pub fn complete(bytes: &[u8]) -> Body {
         Body { wire: None, framing: Framing::Length(0), raw: Vec::new(), decoded: bytes.iter().copied().collect(), ended: true }
+    }
+
+    /// The connection of a 101 (Switching Protocols) answer and the bytes
+    /// already received on it, for the protocol switched to.
+    pub fn upgraded(self) -> Option<(Box<dyn Wire>, Vec<u8>)> {
+        let mut rest: Vec<u8> = self.decoded.into_iter().collect();
+        rest.extend_from_slice(&self.raw);
+        Some((self.wire?, rest))
     }
 
     fn decode_raw(&mut self) -> Result<(), u32> {

@@ -219,6 +219,7 @@ fn settings(handles: &handles::Handles, handle: u32, request: &Request) -> Setti
         lenience: Lenience::from_flags(security, request.flags),
         program: String::new(),
         follow_redirects: request.flags & FLAG_NO_AUTO_REDIRECT == 0,
+        proxy_authorization: None,
     }
 }
 

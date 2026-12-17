@@ -76,6 +76,72 @@ fn global_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: Option<&str
     va as u64
 }
 
+/// A question for a proxy auto-config script: which proxy for a URL
+/// (WinHttpGetProxyForUrl, and the resolver's WinHttpGetProxyForUrlEx,
+/// #639), as WINHTTP_AUTOPROXY_OPTIONS asks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProxyQuery {
+    pub url: String,
+    /// WPAD's ways (DHCP, DNS), when the script is to be detected.
+    pub detect: Option<(bool, bool)>,
+    /// The script named.
+    pub named: Option<String>,
+    pub lowercase: bool,
+    pub program: String,
+    pub wait_ms: u32,
+}
+
+impl ProxyQuery {
+    /// Read from the call's (session, url, WINHTTP_AUTOPROXY_OPTIONS);
+    /// what is wrong with them as WinHTTP's error.
+    pub fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u32, url_at: u32, options_at: u32) -> Result<ProxyQuery, u32> {
+        let connect_ms = super::winhttp_requests::session_connect_ms(ctx, session).ok_or(ERROR_INVALID_HANDLE)?;
+        if url_at == 0 || options_at == 0 {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        let url = super::read_text(memory, url_at, true);
+        // dwFlags, dwAutoDetectFlags, then lpszAutoConfigUrl (at 8 in
+        // both layouts).
+        let flags = memory.read_u32(options_at).unwrap_or(0);
+        let detect = memory.read_u32(options_at + 4).unwrap_or(0);
+        let script_at = memory.read_ptr(options_at + 8).unwrap_or(0) as u32;
+        let named = if flags & AUTOPROXY_CONFIG_URL != 0 { Some(super::read_text(memory, script_at, true)) } else { None };
+        let detecting = flags & AUTOPROXY_AUTO_DETECT != 0;
+        if (!detecting && named.is_none()) || named.as_deref().is_some_and(str::is_empty) || (detecting && detect & (DETECT_DHCP | DETECT_DNS_A) == 0) {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        let lower = url.to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return Err(if url.contains("://") { ERROR_WINHTTP_UNRECOGNIZED_SCHEME } else { ERROR_WINHTTP_INVALID_URL });
+        }
+        if crate::win32::pac::url_host(&url).is_none() {
+            return Err(ERROR_WINHTTP_INVALID_URL);
+        }
+        Ok(ProxyQuery {
+            url,
+            detect: detecting.then_some((detect & DETECT_DHCP != 0, detect & DETECT_DNS_A != 0)),
+            named,
+            lowercase: flags & AUTOPROXY_HOST_LOWERCASE != 0,
+            program: program(ctx),
+            wait_ms: connect_ms,
+        })
+    }
+
+    /// The script's answer (WPAD's script first, then the one named), or
+    /// the last error. Slow: run it without the process's lock.
+    pub fn answer(self) -> Result<String, u32> {
+        let found = self.detect.and_then(|(dhcp, dns)| autoproxy::detect_by(dhcp, dns));
+        let mut last = ERROR_WINHTTP_AUTODETECTION_FAILED;
+        for script in found.into_iter().chain(self.named) {
+            match autoproxy::answer_with(&script, &self.url, self.lowercase, &self.program, timeout(self.wait_ms)) {
+                Ok(answer) => return Ok(answer),
+                Err(code) => last = code,
+            }
+        }
+        Err(last)
+    }
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     let size = memory.ptr_size();
@@ -167,50 +233,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (session, url, WINHTTP_AUTOPROXY_OPTIONS, WINHTTP_PROXY_INFO)
         "WinHttpGetProxyForUrl" => {
-            let Some(connect_ms) = super::winhttp_requests::session_connect_ms(ctx, p(0)) else {
-                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            let query = match ProxyQuery::read(ctx, memory, p(0), p(1), p(2)) {
+                Ok(query) => query,
+                Err(code) => return Some(fail(ctx, code)),
             };
-            if p(1) == 0 || p(2) == 0 || p(3) == 0 {
+            if p(3) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let url = super::read_text(memory, p(1), true);
-            // dwFlags, dwAutoDetectFlags, then lpszAutoConfigUrl (at 8 in
-            // both layouts).
-            let flags = memory.read_u32(p(2)).unwrap_or(0);
-            let detect = memory.read_u32(p(2) + 4).unwrap_or(0);
-            let script_at = memory.read_ptr(p(2) + 8).unwrap_or(0) as u32;
-            let named = if flags & AUTOPROXY_CONFIG_URL != 0 { Some(super::read_text(memory, script_at, true)) } else { None };
-            let detecting = flags & AUTOPROXY_AUTO_DETECT != 0;
-            if (!detecting && named.is_none())
-                || named.as_deref().is_some_and(str::is_empty)
-                || (detecting && detect & (DETECT_DHCP | DETECT_DNS_A) == 0)
-            {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
-            }
-            let lower = url.to_ascii_lowercase();
-            if !(lower.starts_with("http://") || lower.starts_with("https://")) {
-                return Some(fail(ctx, if url.contains("://") { ERROR_WINHTTP_UNRECOGNIZED_SCHEME } else { ERROR_WINHTTP_INVALID_URL }));
-            }
-            if crate::win32::pac::url_host(&url).is_none() {
-                return Some(fail(ctx, ERROR_WINHTTP_INVALID_URL));
-            }
-            let program = program(ctx);
-            let lowercase = flags & AUTOPROXY_HOST_LOWERCASE != 0;
-            let wait = timeout(connect_ms);
-            let result = crate::win32::slow::blocking(ctx, move || {
-                // WPAD first, then the script named.
-                let found = if detecting { autoproxy::detect_by(detect & DETECT_DHCP != 0, detect & DETECT_DNS_A != 0) } else { None };
-                let mut last = ERROR_WINHTTP_AUTODETECTION_FAILED;
-                for script in found.into_iter().chain(named) {
-                    match autoproxy::proxy_list_with(&script, &url, lowercase, &program, wait) {
-                        Ok(list) => return Ok(list),
-                        Err(code) => last = code,
-                    }
-                }
-                Err(last)
-            });
-            match result {
-                Ok(list) => {
+            match crate::win32::slow::blocking(ctx, move || query.answer()) {
+                Ok(answer) => {
+                    let list = crate::win32::pac::proxy_list(&answer);
                     let access = if list.is_some() { NAMED_PROXY } else { NO_PROXY };
                     let proxy = global_text(ctx, memory, list.as_deref());
                     let _ = memory.write_u32(p(3), access);

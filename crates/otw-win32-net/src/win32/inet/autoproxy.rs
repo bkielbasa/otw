@@ -118,6 +118,12 @@ pub fn proxy_list_for(script_url: &str, url: &str, program: &str, timeout: Durat
 /// The same, the host given to the script in lower case when `lowercase`
 /// (WINHTTP_AUTOPROXY_HOST_LOWERCASE).
 pub fn proxy_list_with(script_url: &str, url: &str, lowercase: bool, program: &str, timeout: Duration) -> Result<Option<String>, u32> {
+    answer_with(script_url, url, lowercase, program, timeout).map(|answer| pac::proxy_list(&answer))
+}
+
+/// The script's answer itself ("PROXY a:80; SOCKS b:1080; DIRECT"), for
+/// WinHttpGetProxyResult's entries (#639).
+pub fn answer_with(script_url: &str, url: &str, lowercase: bool, program: &str, timeout: Duration) -> Result<String, u32> {
     let text = script(script_url, program, timeout)?;
     let host = pac::url_host(url).unwrap_or_default();
     let host = if lowercase { host.to_lowercase() } else { host };
@@ -126,7 +132,7 @@ pub fn proxy_list_with(script_url: &str, url: &str, lowercase: bool, program: &s
             if std::env::var_os("OTW_TRACE_NET").is_some() {
                 eprintln!("[pac] FindProxyForURL({url}, {host}) = {answer}");
             }
-            Ok(pac::proxy_list(&answer))
+            Ok(answer)
         }
         Err(error) => {
             if std::env::var_os("OTW_TRACE_NET").is_some() {

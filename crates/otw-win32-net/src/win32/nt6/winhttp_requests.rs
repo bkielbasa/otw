@@ -39,6 +39,10 @@
 //! WinHTTP again (most do: `WinHttpReceiveResponse` on
 //! `SENDREQUEST_COMPLETE`, `WinHttpReadData` on `DATA_AVAILABLE`) queues
 //! its next operation behind it. Synchronous handles call no callback.
+//!
+//! Authentication (`auth`, #641), WebSockets (`websocket`, #640) and the
+//! asynchronous proxy resolver (`resolver`, #639) are this module's
+//! children: they are more handles and operations of the same kind.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -101,7 +105,10 @@ pub const OPTION_CONTEXT_VALUE: u32 = 45;
 pub const OPTION_DISABLE_FEATURE: u32 = 63;
 pub const OPTION_REDIRECT_POLICY: u32 = 88;
 pub const OPTION_HTTP_PROTOCOL_USED: u32 = 134;
+pub const OPTION_UPGRADE_TO_WEB_SOCKET: u32 = 114;
 pub const OPTION_USERNAME: u32 = 0x1000;
+pub const OPTION_PASSWORD: u32 = 0x1001;
+pub const OPTION_PROXY_USERNAME: u32 = 0x1002;
 pub const OPTION_PROXY_PASSWORD: u32 = 0x1003;
 /// WINHTTP_DISABLE_REDIRECTS; WINHTTP_OPTION_REDIRECT_POLICY_NEVER.
 const DISABLE_REDIRECTS: u32 = 2;
@@ -110,6 +117,8 @@ const REDIRECT_POLICY_NEVER: u32 = 0;
 pub const TYPE_SESSION: u32 = 1;
 pub const TYPE_CONNECT: u32 = 2;
 pub const TYPE_REQUEST: u32 = 3;
+pub const TYPE_PROXY_RESOLVER: u32 = 4;
+pub const TYPE_WEBSOCKET: u32 = 5;
 
 /// WINHTTP_CALLBACK_STATUS_* (each is also its WINHTTP_CALLBACK_FLAG_*).
 pub const STATUS_HANDLE_CLOSING: u32 = 0x0000_0800;
@@ -119,12 +128,22 @@ pub const STATUS_READ_COMPLETE: u32 = 0x0008_0000;
 pub const STATUS_WRITE_COMPLETE: u32 = 0x0010_0000;
 pub const STATUS_REQUEST_ERROR: u32 = 0x0020_0000;
 pub const STATUS_SENDREQUEST_COMPLETE: u32 = 0x0040_0000;
+pub const STATUS_GETPROXYFORURL_COMPLETE: u32 = 0x0100_0000;
+pub const STATUS_CLOSE_COMPLETE: u32 = 0x0200_0000;
+pub const STATUS_SHUTDOWN_COMPLETE: u32 = 0x0400_0000;
 /// WINHTTP_ASYNC_RESULT's dwResult: which call failed (API_*).
 pub const API_RECEIVE_RESPONSE: u32 = 1;
 pub const API_QUERY_DATA_AVAILABLE: u32 = 2;
 pub const API_READ_DATA: u32 = 3;
 pub const API_WRITE_DATA: u32 = 4;
 pub const API_SEND_REQUEST: u32 = 5;
+pub const API_GET_PROXY_FOR_URL: u32 = 6;
+
+/// A handle's second lane of operations (a WebSocket's sends and closes,
+/// next to its receives), in the callback thread's argument.
+const LANE: u32 = 0x8000_0000;
+/// The bytes of a handle's block for notifications' information, per lane.
+const INFO_BLOCK: u32 = 32;
 
 /// WinHTTP's own scheme numbers (INTERNET_SCHEME_HTTP 1, _HTTPS 2).
 const SCHEME_HTTP: i32 = 1;
@@ -146,9 +165,13 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WinHttpOpen" | "WinHttpSetTimeouts" => 5,
         "WinHttpQueryHeaders" => 6,
         "WinHttpOpenRequest" | "WinHttpSendRequest" => 7,
-        _ => return None,
+        _ => return auth::arg_count(name).or_else(|| websocket::arg_count(name)).or_else(|| resolver::arg_count(name)),
     })
 }
+
+mod auth;
+mod resolver;
+mod websocket;
 
 // ── Handles ──
 
@@ -197,12 +220,18 @@ pub struct Request {
     /// WINHTTP_OPTION_PROXY set on the request.
     pub proxy: Option<Proxy>,
     pub stage: Stage,
+    /// Credentials for the server and the proxy (#641).
+    pub auth: auth::Auth,
+    /// WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET: the key sent, once sent (#640).
+    pub upgrade: Option<String>,
 }
 
 pub enum Item {
     Session(Session),
     Connect(Connect),
     Request(Request),
+    WebSocket(websocket::Socket),
+    Resolver(resolver::Resolver),
 }
 
 impl Item {
@@ -211,6 +240,8 @@ impl Item {
             Item::Session(_) => TYPE_SESSION,
             Item::Connect(_) => TYPE_CONNECT,
             Item::Request(_) => TYPE_REQUEST,
+            Item::WebSocket(_) => TYPE_WEBSOCKET,
+            Item::Resolver(_) => TYPE_PROXY_RESOLVER,
         }
     }
 
@@ -219,6 +250,8 @@ impl Item {
             Item::Session(_) => 0,
             Item::Connect(connect) => connect.session,
             Item::Request(request) => request.connect,
+            Item::WebSocket(socket) => socket.connect,
+            Item::Resolver(resolver) => resolver.session,
         }
     }
 }
@@ -232,6 +265,25 @@ pub enum Op {
     QueryData,
     Read { buffer: u64, size: u32 },
     Close,
+    /// The resolver's question (WinHttpGetProxyForUrlEx).
+    Resolve(super::winhttp::ProxyQuery),
+    /// A WebSocket's: a message (or part) of a buffer type sent, a
+    /// receive into the program's buffer, a close or shutdown (on the
+    /// second lane but the receive).
+    WsSend { kind: u32, data: Vec<u8> },
+    WsReceive { buffer: u64, size: u32 },
+    WsClose { status: u16, reason: Vec<u8> },
+    WsShutdown { status: u16, reason: Vec<u8> },
+}
+
+impl Op {
+    /// The lane it goes on (0, or LANE).
+    fn lane(&self) -> u32 {
+        match self {
+            Op::WsSend { .. } | Op::WsClose { .. } | Op::WsShutdown { .. } => LANE,
+            _ => 0,
+        }
+    }
 }
 
 pub struct Entry {
@@ -249,6 +301,9 @@ pub struct Entry {
     /// thread runs.
     pub queue: VecDeque<Op>,
     pub worker: bool,
+    /// The second lane's (a WebSocket's sends), and whether its thread runs.
+    pub send_queue: VecDeque<Op>,
+    pub send_worker: bool,
     /// Closed (WinHttpCloseHandle), its HANDLE_CLOSING still to come.
     pub closing: bool,
     /// A block of the program's memory for the notifications'
@@ -278,6 +333,8 @@ impl Handles {
             asynchronous,
             queue: VecDeque::new(),
             worker: false,
+            send_queue: VecDeque::new(),
+            send_worker: false,
             closing: false,
             info: 0,
         };
@@ -392,6 +449,7 @@ fn settings(handles: &Handles, handle: u32, request: &Request) -> Settings {
         lenience: Lenience::from_flags(option(OPTION_SECURITY_FLAGS, 0), 0),
         program: String::new(),
         follow_redirects: follow,
+        proxy_authorization: None,
     }
 }
 
@@ -410,7 +468,7 @@ fn set_stage(ctx: &ApiContext, handle: u32, stage: Stage) -> bool {
 /// Send the request, its body all there, and read the response's head.
 fn exchange(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
     let prepared = with_handles(ctx, |handles| {
-        let settings = match handles.get(handle).map(|e| &e.item) {
+        let mut settings = match handles.get(handle).map(|e| &e.item) {
             Some(Item::Request(request)) => settings(handles, handle, request),
             Some(_) => return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE),
             None => return Err(ERROR_INVALID_HANDLE),
@@ -423,16 +481,32 @@ fn exchange(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
                 return Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
             }
         };
-        let outgoing = client::Request { verb: request.verb.clone(), url: request.url.clone(), version: request.version.clone(), headers: request.headers.clone(), body };
-        Ok((outgoing, settings))
+        let mut headers = request.headers.clone();
+        // A WebSocket's handshake (#640): a new key each time.
+        if request.upgrade.is_some() {
+            let key = crate::win32::inet::websocket::new_key();
+            headers.set("Upgrade", "websocket");
+            headers.set("Connection", "Upgrade");
+            headers.set("Sec-WebSocket-Key", &key);
+            headers.set("Sec-WebSocket-Version", "13");
+            request.upgrade = Some(key);
+        }
+        // Credentials the program set (WinHttpSetCredentials) go at once.
+        if let Some(value) = request.auth.server.as_ref().and_then(auth::Credentials::preemptive) {
+            headers.set("Authorization", &value);
+        }
+        settings.proxy_authorization = request.auth.proxy.as_ref().and_then(auth::Credentials::preemptive);
+        let challenged = (request.auth.server.as_ref().and_then(auth::Credentials::when_challenged), request.auth.proxy.as_ref().and_then(auth::Credentials::when_challenged));
+        let outgoing = client::Request { verb: request.verb.clone(), url: request.url.clone(), version: request.version.clone(), headers, body };
+        Ok((outgoing, settings, challenged))
     });
-    let (outgoing, mut settings) = prepared?;
+    let (outgoing, mut settings, challenged) = prepared?;
     settings.program = program(ctx);
     let trace = std::env::var_os("OTW_TRACE_NET").is_some();
     if trace {
         eprintln!("[winhttp] {} {}", outgoing.verb, outgoing.url.text());
     }
-    match crate::win32::slow::blocking(ctx, move || client::exchange(outgoing, &settings)) {
+    match crate::win32::slow::blocking(ctx, move || auth::exchange_answering(outgoing, settings, challenged)) {
         Ok(response) => {
             if trace {
                 eprintln!("[winhttp] {} from {}", response.head.status, response.url.text());
@@ -564,35 +638,51 @@ fn asynchronous(ctx: &ApiContext, handle: u32) -> bool {
 /// none runs. Where the runner cannot start one, the operations are done
 /// (and their callbacks made) here.
 fn queue(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, op: Op) {
+    let lane = op.lane();
     let start = with_handles(ctx, |handles| {
         let Some(entry) = handles.entries.get_mut(&handle) else { return false };
-        entry.queue.push_back(op);
-        !core::mem::replace(&mut entry.worker, true)
+        let (queue, worker) = if lane == LANE { (&mut entry.send_queue, &mut entry.send_worker) } else { (&mut entry.queue, &mut entry.worker) };
+        queue.push_back(op);
+        !core::mem::replace(worker, true)
     });
     if !start {
         return;
     }
     let entry = ctx.builtin_proc(CALLBACK_THREAD);
-    if entry == 0 || memory.create_thread(entry, handle, 0x1_0000).is_none() {
-        callback_loop(ctx, memory, handle);
+    if entry == 0 || memory.create_thread(entry, handle | lane, 0x1_0000).is_none() {
+        callback_loop(ctx, memory, handle | lane);
     }
 }
 
-/// The next operation of the handle's callback thread, or None when its
-/// queue is empty (the thread ends: one is started for the next).
-fn next_op(ctx: &ApiContext, handle: u32) -> Option<Op> {
+/// The next operation of a callback thread (`key`: the handle and its
+/// lane), or None when its queue is empty (the thread ends: one is
+/// started for the next).
+fn next_op(ctx: &ApiContext, key: u32) -> Option<Op> {
+    let handle = key & !LANE;
     with_handles(ctx, |handles| {
         let entry = handles.entries.get_mut(&handle)?;
-        let op = entry.queue.pop_front();
+        let (queue, worker) = if key & LANE != 0 { (&mut entry.send_queue, &mut entry.send_worker) } else { (&mut entry.queue, &mut entry.worker) };
+        let op = queue.pop_front();
         if op.is_none() {
-            entry.worker = false;
+            *worker = false;
             // Closed while it ran (with no HANDLE_CLOSING to make).
-            if entry.closing {
+            if entry.closing && !entry.worker && !entry.send_worker {
                 handles.entries.remove(&handle);
             }
         }
         op
     })
+}
+
+/// Put `op` back first in its lane's queue (its thread comes back for it).
+fn requeue(ctx: &ApiContext, key: u32, op: Op) {
+    with_handles(ctx, |handles| {
+        if let Some(entry) = handles.entries.get_mut(&(key & !LANE)) {
+            let (queue, worker) = if key & LANE != 0 { (&mut entry.send_queue, &mut entry.send_worker) } else { (&mut entry.queue, &mut entry.worker) };
+            queue.push_front(op);
+            *worker = true;
+        }
+    });
 }
 
 /// A callback to make: the function and its five arguments (handle,
@@ -603,7 +693,8 @@ type Call = (u64, [u64; 5]);
 /// asked for it, its information written in the handle's block
 /// (`write` there, at its start: the bytes and the length given; or
 /// `at`: information elsewhere, a read's buffer).
-fn notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, status: u32, info: Info) -> Option<Call> {
+fn notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32, status: u32, info: Info) -> Option<Call> {
+    let handle = key & !LANE;
     let (callback, notify, context, block) = with_handles(ctx, |handles| {
         let entry = handles.entries.get(&handle)?;
         Some((entry.callback, entry.notify, entry.context, entry.info))
@@ -611,10 +702,12 @@ fn notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, sta
     let block = if block != 0 {
         block
     } else {
-        let block = super::alloc(ctx, 32);
+        let block = super::alloc(ctx, 2 * INFO_BLOCK);
         with_handles(ctx, |handles| handles.entries.get_mut(&handle).map(|entry| entry.info = block));
         block
     };
+    // Each lane its own: their notifications may be under way at once.
+    let block = if key & LANE != 0 && block != 0 { block + INFO_BLOCK } else { block };
     let invalid = if memory.ptr_size() == 8 { u64::MAX } else { u64::from(u32::MAX) };
     if callback == 0 || callback == invalid || notify & status == 0 {
         return None;
@@ -638,6 +731,22 @@ fn notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, sta
             let _ = memory.write_ptr(block, u64::from(handle));
             (u64::from(block), u64::from(size))
         }
+        // WINHTTP_WEB_SOCKET_STATUS: dwBytesTransferred, eBufferType.
+        Info::WebSocket(count, kind) => {
+            let _ = memory.write_u32(block, count);
+            let _ = memory.write_u32(block + 4, kind);
+            (u64::from(block), 8)
+        }
+        // WINHTTP_WEB_SOCKET_ASYNC_RESULT: WINHTTP_ASYNC_RESULT (no call
+        // of its own: 0), then the operation.
+        Info::WebSocketError(operation, code) => {
+            let size = memory.ptr_size();
+            let _ = memory.write_ptr(block, 0);
+            let _ = memory.write_u32(block + size, code);
+            let at = 2 * size;
+            let _ = memory.write_u32(block + at, operation);
+            (u64::from(block), u64::from(at + 4).next_multiple_of(u64::from(size)))
+        }
     };
     Some((callback, [u64::from(handle), context, u64::from(status), at, length]))
 }
@@ -649,10 +758,13 @@ enum Info {
     Count(u32),
     Error(u32, u32),
     Handle,
+    WebSocket(u32, u32),
+    WebSocketError(u32, u32),
 }
 
 /// Do `op` for `handle`: its callback, if the program wants it.
-fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, op: Op) -> Option<Call> {
+fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32, op: Op) -> Option<Call> {
+    let handle = key & !LANE;
     let error = |api: u32, code: u32| (STATUS_REQUEST_ERROR, Info::Error(api, code));
     let trace = std::env::var_os("OTW_TRACE_NET").is_some();
     if trace {
@@ -686,12 +798,19 @@ fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, op: Op) 
             }
             Err(code) => error(API_READ_DATA, code),
         },
+        Op::Resolve(query) => match resolver::resolve_work(ctx, handle, query) {
+            Ok(()) => (STATUS_GETPROXYFORURL_COMPLETE, Info::None),
+            Err(code) => error(API_GET_PROXY_FOR_URL, code),
+        },
+        op @ (Op::WsSend { .. } | Op::WsReceive { .. } | Op::WsClose { .. } | Op::WsShutdown { .. }) => websocket::perform(ctx, memory, handle, op),
     };
     if trace {
         let detail = match &info {
             Info::Error(api, code) => format!(" (call {api}, error {code})"),
             Info::Count(count) => format!(" ({count})"),
             Info::At(_, length) => format!(" ({length})"),
+            Info::WebSocket(count, kind) => format!(" ({count}, type {kind})"),
+            Info::WebSocketError(operation, code) => format!(" (operation {operation}, error {code})"),
             _ => String::new(),
         };
         eprintln!("[winhttp] {handle:#x}: status {status:#x}{detail}");
@@ -700,7 +819,7 @@ fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, op: Op) 
     if with_handles(ctx, |handles| handles.get(handle).is_none()) {
         return None;
     }
-    notification(ctx, memory, handle, status, info)
+    notification(ctx, memory, key, status, info)
 }
 
 /// Call `callback` from here (a runner that cannot say where a thread is).
@@ -740,6 +859,14 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
     };
     let back = u64::from(ctx.builtin_proc(CALLBACK_THREAD));
     while let Some(op) = next_op(ctx, handle) {
+        // A WebSocket receive with nothing to receive yet: the thread comes
+        // off the CPU (the runner's threads share one), and is called
+        // again to try once more; where it cannot, it waits here.
+        if websocket::would_wait(ctx, handle, &op) && memory.suspend_thread() {
+            requeue(ctx, handle, op);
+            own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(handle), 0] });
+            return 0;
+        }
         let Some(call) = perform(ctx, memory, handle, op) else { continue };
         own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(handle), 0] });
         if back != 0 && own_code::enter(memory, start, call.0, &call.1, back) {
@@ -863,6 +990,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     headers,
                     proxy: None,
                     stage: Stage::Opened,
+                    auth: auth::Auth::default(),
+                    upgrade: None,
                 };
                 Ok(handles.add(Item::Request(request), Some(connect)))
             });
@@ -1008,14 +1137,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // gets it last, on its callback thread; others go now.
             let later = with_handles(ctx, |handles| {
                 let entry = handles.get_mut(handle)?;
+                // A WebSocket's waits end.
+                if let Item::WebSocket(socket) = &entry.item {
+                    socket.connection.cancel();
+                }
                 let later = entry.asynchronous && entry.callback != 0 && entry.notify & STATUS_HANDLE_CLOSING != 0;
-                if later {
+                if later || entry.worker || entry.send_worker {
+                    // Its threads end once their operations under way are
+                    // done (HANDLE_CLOSING last, when wanted).
                     entry.closing = true;
                     entry.queue.clear();
-                } else if entry.worker {
-                    // Its thread ends once its operation under way is done.
-                    entry.closing = true;
-                    entry.queue.clear();
+                    entry.send_queue.clear();
                 } else {
                     handles.entries.remove(&handle);
                 }
@@ -1081,7 +1213,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (URL_COMPONENTS, flags, buffer, &length in characters)
         "WinHttpCreateUrl" => result(create_url(memory, p(0), p(2), p(3))),
         CALLBACK_THREAD => u64::from(callback_thread(ctx, memory, p(0))),
-        _ => return None,
+        _ => return auth::call(ctx, memory, name, a).or_else(|| websocket::call(ctx, memory, name, a)).or_else(|| resolver::call(ctx, memory, name, a)),
     })
 }
 
@@ -1161,8 +1293,19 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
                 None => Err(ERROR_INVALID_HANDLE),
             })
         }
-        // Names and passwords: taken (no authentication yet).
-        OPTION_USERNAME..=OPTION_PROXY_PASSWORD => Ok(()),
+        // Names and passwords, answering a challenge (#641).
+        OPTION_USERNAME..=OPTION_PROXY_PASSWORD => {
+            let text = read_counted(memory, buffer, length);
+            auth::set_option(ctx, handle, option, text)
+        }
+        // A request's upgrade to a WebSocket (#640): no value.
+        OPTION_UPGRADE_TO_WEB_SOCKET => with_handles(ctx, |handles| {
+            let request = handles.request_mut(handle)?;
+            if request.upgrade.is_none() {
+                request.upgrade = Some(String::new());
+            }
+            Ok(())
+        }),
         OPTION_HANDLE_TYPE | OPTION_PARENT_HANDLE | OPTION_URL | OPTION_CALLBACK | OPTION_SECURITY_KEY_BITNESS | OPTION_HTTP_PROTOCOL_USED => {
             Err(errors::OPTION_NOT_SETTABLE)
         }
@@ -1210,6 +1353,10 @@ fn query_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, opt
             OPTION_EXTENDED_ERROR | OPTION_HTTP_PROTOCOL_USED => Value::Number(0),
             OPTION_USER_AGENT => match &entry.item {
                 Item::Session(session) => Value::Text(session.agent.clone()),
+                _ => return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE),
+            },
+            OPTION_USERNAME..=OPTION_PROXY_PASSWORD => match &entry.item {
+                Item::Request(request) => Value::Text(request.auth.option(option)),
                 _ => return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE),
             },
             OPTION_URL => match &entry.item {
