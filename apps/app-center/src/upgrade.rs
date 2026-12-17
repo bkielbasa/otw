@@ -1216,6 +1216,36 @@ pub(crate) mod tests {
         assert!(Launch::for_installer(&inst("portable"), path, false).is_err());
     }
 
+    /// NotepadNext's installer (NSIS with NsisMultiUser) refuses `/S` alone
+    /// with exit code 666660 ("invalid command-line parameters": silent
+    /// mode needs `/allusers` or `/currentuser`), on Windows as on OTW
+    /// (#578). winget's manifest names the switch per scope as `Custom`,
+    /// and the App Center passes it after `/S`: the per-user installer, the
+    /// first one listed, is the one chosen.
+    #[test]
+    fn notepadnext_gets_its_install_mode_switch_with_s() {
+        const MANIFEST: &str = "PackageIdentifier: dail8859.NotepadNext\nPackageVersion: '0.14'\nInstallerLocale: en-US\nInstallerType: nullsoft\nUpgradeBehavior: install\nProductCode: NotepadNext\nInstallers:\n- Architecture: x86\n  Scope: user\n  InstallerUrl: https://github.com/dail8859/NotepadNext/releases/download/v0.14/NotepadNext-v0.14-Installer.exe\n  InstallerSha256: BD344D08C8CF0F6B6FC1D393B8D28E9F087DF67D6E41527F5C9FB1719773E212\n  InstallerSwitches:\n    Custom: /CURRENTUSER\n- Architecture: x86\n  Scope: machine\n  InstallerUrl: https://github.com/dail8859/NotepadNext/releases/download/v0.14/NotepadNext-v0.14-Installer.exe\n  InstallerSha256: BD344D08C8CF0F6B6FC1D393B8D28E9F087DF67D6E41527F5C9FB1719773E212\n  InstallerSwitches:\n    Custom: /ALLUSERS\nManifestType: installer\nManifestVersion: 1.12.0\n";
+        let manifest = crate::manifest::parse_manifest(MANIFEST).unwrap();
+        let path = Path::new("C:\\dl\\NotepadNext-v0.14-Installer.exe");
+        let chosen =
+            crate::select::choose(&manifest.installers, &crate::select::Preferences::default())
+                .unwrap();
+        let l = Launch::for_installer(chosen.installer, path, false).unwrap();
+        assert_eq!(
+            (l.args.as_str(), l.silent, l.elevate),
+            ("/S /CURRENTUSER", true, false)
+        );
+        let machine = manifest
+            .installers
+            .iter()
+            .find(|i| i.scope.as_deref() == Some("machine"))
+            .unwrap();
+        assert_eq!(
+            Launch::for_installer(machine, path, false).unwrap().args,
+            "/S /ALLUSERS"
+        );
+    }
+
     #[test]
     fn exit_codes() {
         assert!(succeeded(&inst("nullsoft"), 0));
