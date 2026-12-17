@@ -22,7 +22,12 @@
 //! file with OleLoadPictureEx's sizes and colour flags; (#672) writes
 //! through streams and lock bytes on HGLOBALs and reads the blocks
 //! through GetHGlobalFromStream and GetHGlobalFromILockBytes, the same
-//! handle each time. Exit code: the number of failed checks.
+//! handle each time; (#674) builds a storage on lock bytes on an HGLOBAL
+//! (streams, a sub-storage with a CLSID), commits it, writes the block to
+//! STG.DOC and opens that with StgOpenStorage, opens a copy of the block
+//! with StgOpenStorageOnILockBytes, counts the storage's and lock bytes'
+//! references, and does the same on lock bytes of its own. Exit code: the
+//! number of failed checks.
 
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
 const OLEPIC32_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC32.EXE");
@@ -93,6 +98,16 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             "GlobalFree after the stream's Release: freed".to_string(),
             "CreateStreamOnHGlobal(moveable block): grown in it yes, its handle back yes, the clone's yes, size 12".to_string(),
             "GetHGlobalFromILockBytes: the same handle yes, the bytes in it yes".to_string(),
+            // #674
+            "StgCreateDocfileOnILockBytes + Commit: 0, the block a compound file, AddRef 2 Release 1".to_string(),
+            "references: the lock bytes 3 with the storage, the storage's last Release 0, the lock bytes' 0".to_string(),
+            "StgIsStorageFile(STG.DOC): 0".to_string(),
+            "STG.DOC written yes, StgOpenStorage: 0".to_string(),
+            "STG.DOC: Contents 16 bytes right, Objects 0, Data 5000 bytes right, its class right".to_string(),
+            "StgIsStorageILockBytes(a copy): 0, StgOpenStorageOnILockBytes: 0".to_string(),
+            "a copy of the block: Contents 16 bytes right, Objects 0, Data 5000 bytes right, its class right".to_string(),
+            "StgCreateDocfileOnILockBytes(the program's): 0, written through WriteAt yes, a compound file yes, held yes, let go yes".to_string(),
+            "StgOpenStorageOnILockBytes(the program's): 0, read through ReadAt yes, Contents 16 bytes right".to_string(),
             "result: 0 failed".to_string(),
         ] {
             assert!(stdout.contains(&line), "{exe}: {line:?} not in\n{stdout}");

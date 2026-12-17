@@ -40,6 +40,16 @@
  * time and as the stream grows, a clone shares it; the same for lock
  * bytes (CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes).
  *
+ * #674: a storage on lock bytes on an HGLOBAL is a compound file in it:
+ * StgCreateDocfileOnILockBytes, streams and a sub-storage written,
+ * Commit, GetHGlobalFromILockBytes's block starts with the compound file
+ * signature; written to STG.DOC it opens with StgOpenStorage and holds
+ * what was written; a copy of the block opens with
+ * StgOpenStorageOnILockBytes (as one from the clipboard); storages count
+ * their references and hold their lock bytes until their last Release.
+ * The same on lock bytes of the program's own (through their WriteAt,
+ * ReadAt, SetSize and Stat).
+ *
  * Exit code: the number of failed checks (0: all as on Windows). */
 #define COBJMACROS
 #include <windows.h>
@@ -47,6 +57,7 @@
 #include <oleauto.h>
 #include <olectl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -894,6 +905,251 @@ static void hglobal_streams(void) {
     GlobalFree(lock_first);
 }
 
+/* ── #674: a storage on lock bytes is a compound file ─────────────────── */
+
+static const CLSID doc_class = {0x0a0b0c0d, 0x1111, 0x2222, {1, 2, 3, 4, 5, 6, 7, 8}};
+
+/* Stream `name` of `storage` read whole into `buffer` (at most `size`):
+ * the count, or -1. */
+static long read_stream(IStorage *storage, const WCHAR *name, char *buffer, ULONG size) {
+    IStream *stream = NULL;
+    if (IStorage_OpenStream(storage, name, NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream) != S_OK || !stream)
+        return -1;
+    ULONG n = 0, total = 0;
+    while (total < size && IStream_Read(stream, buffer + total, size - total, &n) == S_OK && n)
+        total += n;
+    IStream_Release(stream);
+    return (long)total;
+}
+
+/* What OLEPIC writes in a document and checks it holds: "Contents" (16
+ * bytes), and in the storage "Objects" a CLSID and "Data" of 5000 bytes
+ * (past the mini stream). */
+static int holds_document(IStorage *storage, const char *what) {
+    static char buffer[6000];
+    long contents = read_stream(storage, L"Contents", buffer, sizeof buffer);
+    int contents_ok = contents == 16 && memcmp(buffer, "OTW compound doc", 16) == 0;
+    IStorage *objects = NULL;
+    HRESULT hr = IStorage_OpenStorage(storage, L"Objects", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &objects);
+    long data = -1;
+    int data_ok = 0, class_ok = 0;
+    if (hr == S_OK && objects) {
+        data = read_stream(objects, L"Data", buffer, sizeof buffer);
+        data_ok = data == 5000;
+        for (int i = 0; data_ok && i < 5000; i++)
+            data_ok = buffer[i] == (char)(i * 7);
+        STATSTG stat;
+        memset(&stat, 0, sizeof stat);
+        class_ok = IStorage_Stat(objects, &stat, STATFLAG_NONAME) == S_OK && IsEqualCLSID(&stat.clsid, &doc_class);
+        IStorage_Release(objects);
+    }
+    printf("%s: Contents %ld bytes %s, Objects %#lx, Data %ld bytes %s, its class %s\n", what, contents,
+           contents_ok ? "right" : "wrong", (unsigned long)hr, data, data_ok ? "right" : "wrong", class_ok ? "right" : "wrong");
+    return contents_ok && data_ok && class_ok;
+}
+
+static void storages_on_lock_bytes(void) {
+    static const BYTE signature[8] = {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+    ILockBytes *bytes = NULL;
+    HRESULT hr = CreateILockBytesOnHGlobal(NULL, TRUE, &bytes);
+    CHECK(hr == S_OK && bytes, "CreateILockBytesOnHGlobal: %#lx", (unsigned long)hr);
+    if (!bytes)
+        return;
+    IStorage *storage = NULL;
+    hr = StgCreateDocfileOnILockBytes(bytes, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &storage);
+    CHECK(hr == S_OK && storage, "StgCreateDocfileOnILockBytes: %#lx", (unsigned long)hr);
+    if (!storage) {
+        ILockBytes_Release(bytes);
+        return;
+    }
+    IStream *stream = NULL;
+    ULONG n = 0;
+    IStorage_CreateStream(storage, L"Contents", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    if (stream) {
+        IStream_Write(stream, "OTW compound doc", 16, &n);
+        IStream_Release(stream);
+    }
+    IStorage *objects = NULL;
+    IStorage_CreateStorage(storage, L"Objects", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &objects);
+    if (objects) {
+        WriteClassStg(objects, &doc_class);
+        stream = NULL;
+        IStorage_CreateStream(objects, L"Data", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+        if (stream) {
+            static char data[5000];
+            for (int i = 0; i < 5000; i++)
+                data[i] = (char)(i * 7);
+            IStream_Write(stream, data, sizeof data, &n);
+            IStream_Release(stream);
+        }
+        IStorage_Commit(objects, STGC_DEFAULT);
+        IStorage_Release(objects);
+    }
+    hr = IStorage_Commit(storage, STGC_DEFAULT);
+    ULONG refs_added = IStorage_AddRef(storage);
+    ULONG refs_left = IStorage_Release(storage);
+
+    HGLOBAL global = NULL;
+    GetHGlobalFromILockBytes(bytes, &global);
+    SIZE_T size = global ? GlobalSize(global) : 0;
+    BYTE *data = global ? GlobalLock(global) : NULL;
+    int compound = data && size >= 1536 && size % 512 == 0 && memcmp(data, signature, 8) == 0;
+    printf("StgCreateDocfileOnILockBytes + Commit: %#lx, the block %s, AddRef %lu Release %lu\n", (unsigned long)hr,
+           compound ? "a compound file" : "not a compound file", refs_added, refs_left);
+    CHECK(hr == S_OK && compound && refs_added == 2 && refs_left == 1, "a storage on lock bytes writes a compound file");
+
+    /* The block to a file, opened with StgOpenStorage. */
+    int written = 0;
+    HANDLE file = CreateFileA("STG.DOC", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file != INVALID_HANDLE_VALUE) {
+        DWORD done = 0;
+        written = data && WriteFile(file, data, (DWORD)size, &done, NULL) && done == size;
+        CloseHandle(file);
+    }
+    /* And a copy, as one from the clipboard. */
+    HGLOBAL copy = GlobalAlloc(GMEM_MOVEABLE, size);
+    BYTE *copied = copy ? GlobalLock(copy) : NULL;
+    if (copied && data)
+        memcpy(copied, data, size);
+    if (copy)
+        GlobalUnlock(copy);
+    if (data)
+        GlobalUnlock(global);
+
+    /* The storage holds the lock bytes: the program's Release is not the
+     * last until the storage's. */
+    ULONG lock_refs = ILockBytes_AddRef(bytes);
+    ILockBytes_Release(bytes);
+    ULONG last = IStorage_Release(storage);
+    ULONG lock_last = ILockBytes_Release(bytes);
+    printf("references: the lock bytes %lu with the storage, the storage's last Release %lu, the lock bytes' %lu\n", lock_refs, last,
+           lock_last);
+    CHECK(lock_refs == 3 && last == 0 && lock_last == 0, "storages count their references");
+
+    WCHAR path[MAX_PATH];
+    GetFullPathNameW(L"STG.DOC", MAX_PATH, path, NULL);
+    printf("StgIsStorageFile(STG.DOC): %#lx\n", (unsigned long)StgIsStorageFile(path));
+    IStorage *opened = NULL;
+    hr = StgOpenStorage(path, NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &opened);
+    printf("STG.DOC written %s, StgOpenStorage: %#lx\n", written ? "yes" : "no", (unsigned long)hr);
+    int file_ok = written && hr == S_OK && opened && holds_document(opened, "STG.DOC");
+    CHECK(file_ok, "the block, written to a file, opens with StgOpenStorage");
+    if (opened)
+        IStorage_Release(opened);
+
+    ILockBytes *again = NULL;
+    CreateILockBytesOnHGlobal(copy, TRUE, &again);
+    opened = NULL;
+    hr = again ? StgOpenStorageOnILockBytes(again, NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &opened) : E_FAIL;
+    printf("StgIsStorageILockBytes(a copy): %#lx, StgOpenStorageOnILockBytes: %#lx\n",
+           again ? (unsigned long)StgIsStorageILockBytes(again) : 0ul, (unsigned long)hr);
+    int copy_ok = hr == S_OK && opened && holds_document(opened, "a copy of the block");
+    CHECK(copy_ok, "a copy of the block opens with StgOpenStorageOnILockBytes");
+    if (opened)
+        IStorage_Release(opened);
+    if (again)
+        ILockBytes_Release(again);
+}
+
+/* Lock bytes of the program's own over a growing buffer. */
+typedef struct {
+    ILockBytes iface;
+    LONG refs;
+    BYTE *data;
+    ULONG size;
+    int writes, reads;
+} MyBytes;
+
+static HRESULT STDMETHODCALLTYPE mb_qi(ILockBytes *self, REFIID iid, void **out) {
+    if (IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_ILockBytes)) {
+        *out = self;
+        ILockBytes_AddRef(self);
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE mb_addref(ILockBytes *self) { return (ULONG)InterlockedIncrement(&((MyBytes *)self)->refs); }
+static ULONG STDMETHODCALLTYPE mb_release(ILockBytes *self) { return (ULONG)InterlockedDecrement(&((MyBytes *)self)->refs); }
+static HRESULT STDMETHODCALLTYPE mb_readat(ILockBytes *self, ULARGE_INTEGER at, void *buffer, ULONG count, ULONG *done) {
+    MyBytes *b = (MyBytes *)self;
+    ULONG n = 0;
+    b->reads++;
+    if (at.QuadPart < b->size)
+        n = (ULONG)(b->size - at.QuadPart) < count ? (ULONG)(b->size - at.QuadPart) : count;
+    memcpy(buffer, b->data + at.QuadPart, n);
+    if (done)
+        *done = n;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE mb_setsize(ILockBytes *self, ULARGE_INTEGER size) {
+    MyBytes *b = (MyBytes *)self;
+    BYTE *grown = realloc(b->data, size.QuadPart ? (size_t)size.QuadPart : 1);
+    if (!grown)
+        return STG_E_MEDIUMFULL;
+    if (size.QuadPart > b->size)
+        memset(grown + b->size, 0, (size_t)(size.QuadPart - b->size));
+    b->data = grown;
+    b->size = (ULONG)size.QuadPart;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE mb_writeat(ILockBytes *self, ULARGE_INTEGER at, const void *buffer, ULONG count, ULONG *done) {
+    MyBytes *b = (MyBytes *)self;
+    b->writes++;
+    if (at.QuadPart + count > b->size) {
+        ULARGE_INTEGER size;
+        size.QuadPart = at.QuadPart + count;
+        if (mb_setsize(self, size) != S_OK)
+            return STG_E_MEDIUMFULL;
+    }
+    memcpy(b->data + at.QuadPart, buffer, count);
+    if (done)
+        *done = count;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE mb_flush(ILockBytes *self) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE mb_lock(ILockBytes *self, ULARGE_INTEGER at, ULARGE_INTEGER count, DWORD type) { return S_OK; }
+static HRESULT STDMETHODCALLTYPE mb_stat(ILockBytes *self, STATSTG *stat, DWORD flag) {
+    memset(stat, 0, sizeof *stat);
+    stat->type = STGTY_LOCKBYTES;
+    stat->cbSize.QuadPart = ((MyBytes *)self)->size;
+    return S_OK;
+}
+static ILockBytesVtbl my_bytes_vtbl = {mb_qi, mb_addref, mb_release, mb_readat, mb_writeat, mb_flush, mb_setsize, mb_lock, mb_lock, mb_stat};
+
+static void storage_on_own_lock_bytes(void) {
+    static const BYTE signature[8] = {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+    MyBytes bytes = {{&my_bytes_vtbl}, 1, NULL, 0, 0, 0};
+    IStorage *storage = NULL;
+    HRESULT hr = StgCreateDocfileOnILockBytes(&bytes.iface, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &storage);
+    LONG held = bytes.refs;
+    if (storage) {
+        IStream *stream = NULL;
+        ULONG n = 0;
+        IStorage_CreateStream(storage, L"Contents", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+        if (stream) {
+            IStream_Write(stream, "OTW compound doc", 16, &n);
+            IStream_Release(stream);
+        }
+        IStorage_Commit(storage, STGC_DEFAULT);
+        IStorage_Release(storage);
+    }
+    int compound = bytes.size >= 1536 && memcmp(bytes.data, signature, 8) == 0;
+    printf("StgCreateDocfileOnILockBytes(the program's): %#lx, written through WriteAt %s, a compound file %s, held %s, let go %s\n",
+           (unsigned long)hr, bytes.writes ? "yes" : "no", compound ? "yes" : "no", held > 1 ? "yes" : "no", bytes.refs == 1 ? "yes" : "no");
+    CHECK(hr == S_OK && bytes.writes && compound && held > 1 && bytes.refs == 1, "a storage on the program's lock bytes");
+    storage = NULL;
+    hr = StgOpenStorageOnILockBytes(&bytes.iface, NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &storage);
+    char buffer[32] = {0};
+    long got = storage ? read_stream(storage, L"Contents", buffer, sizeof buffer) : -1;
+    printf("StgOpenStorageOnILockBytes(the program's): %#lx, read through ReadAt %s, Contents %ld bytes %s\n", (unsigned long)hr,
+           bytes.reads ? "yes" : "no", got, got == 16 && memcmp(buffer, "OTW compound doc", 16) == 0 ? "right" : "wrong");
+    CHECK(hr == S_OK && bytes.reads && got == 16 && memcmp(buffer, "OTW compound doc", 16) == 0, "a storage opened on the program's lock bytes");
+    if (storage)
+        IStorage_Release(storage);
+    free(bytes.data);
+}
+
 int main(void) {
     OleInitialize(NULL);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
@@ -903,6 +1159,8 @@ int main(void) {
     saving();
     transparency();
     hglobal_streams();
+    storages_on_lock_bytes();
+    storage_on_own_lock_bytes();
     printf("result: %d failed\n", failures);
     OleUninitialize();
     return failures;
