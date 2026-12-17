@@ -3625,9 +3625,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 crate::win32::crt::absolute(ctx, &directory)
             };
+            // (A program for Windows NT gets System32's 64-bit kind, #535.)
+            let by_nt = { let shared = ctx.shared.borrow(); shared.x64 || shared.needs_nt };
             let found = crate::win32::slow::blocking(ctx, move || {
                 let path = first_program(candidates)?;
-                let probe = crate::win32::spawn::probe(&path, elevation, &probe_line, &probe_directory);
+                let probe = crate::win32::spawn::probe(&path, elevation, &probe_line, &probe_directory, by_nt);
                 Some((path, probe))
             });
             ctx.shared.borrow_mut().pending_token = pending;
@@ -5680,23 +5682,46 @@ mod tests {
     /// #511: a 32-bit program under WOW64 that starts a built-in System32
     /// program (cmd, regsvr32, rundll32, msiexec) gets its 32-bit kind from
     /// SysWOW64 through its file system redirector (by path or bare name);
-    /// with the redirector off, or through Sysnative, the kind that sees
-    /// the 64-bit file system and registry, as a 64-bit caller and a
-    /// Windows 95 program do.
+    /// with the redirector off, or through Sysnative, System32's, which
+    /// for cmd, rundll32 and msiexec is the x86-64 kind (#535), as for a
+    /// 64-bit caller. A Windows 95 program gets the 32-bit kind told
+    /// Windows 95 from SYSTEM.
     #[test]
     fn a_wow64_callers_system32_programs_follow_its_redirector() {
         let _drive = crate::win32::crt::TestDir::drive("wow64-builtins");
         crate::win32::crt::prepare_drive();
-        // The program CreateProcess finds, and whether it is a WOW64 one.
-        let started = |ctx: &ApiContext, line: &str| -> (String, bool) {
+        // The program CreateProcess finds, and what kind it is: a WOW64
+        // one (32-bit, told Windows NT), a 64-bit one, or neither.
+        #[derive(Debug, PartialEq)]
+        enum Kind {
+            Wow64,
+            X64,
+            Windows95,
+        }
+        let started = |ctx: &ApiContext, line: &str| -> (String, Kind) {
             let path = program_path(ctx, b"", line.as_bytes()).expect("found");
-            let bytes = crate::win32::spawn::builtin_program_for(&path, line.as_bytes(), b"C:\\").expect("built in");
+            let by_nt = { let shared = ctx.shared.borrow(); shared.x64 || shared.needs_nt };
+            let bytes = crate::win32::spawn::builtin_program_for(&path, line.as_bytes(), b"C:\\", by_nt).expect("built in");
+            // CreateProcess's probe says the same.
+            let probed = crate::win32::spawn::probe(&path, false, line.as_bytes(), b"C:\\", by_nt).is64.unwrap();
             let image = crate::kernel::pe::PeImage::parse(bytes).unwrap();
-            assert!(!image.is64);
-            (String::from_utf8_lossy(&path).to_ascii_uppercase(), crate::win32::unicode::needs_nt(&image))
+            assert_eq!(image.is64, probed, "{line}");
+            let kind = if image.is64 {
+                Kind::X64
+            } else if crate::win32::unicode::needs_nt(&image) {
+                Kind::Wow64
+            } else {
+                Kind::Windows95
+            };
+            (String::from_utf8_lossy(&path).to_ascii_uppercase(), kind)
         };
-        let wow64 = |file: &str| (format!("C:\\WINDOWS\\SYSWOW64\\{file}"), true);
-        let native = |file: &str| (format!("C:\\WINDOWS\\SYSTEM\\{file}"), false);
+        let wow64 = |file: &str| (format!("C:\\WINDOWS\\SYSWOW64\\{file}"), Kind::Wow64);
+        // System32's: regsvr32 is as wide as its DLL (none here: 32-bit).
+        let native = |file: &str| {
+            let kind = if file == "REGSVR32.EXE" { Kind::Windows95 } else { Kind::X64 };
+            (format!("C:\\WINDOWS\\SYSTEM\\{file}"), kind)
+        };
+        let windows_95 = |file: &str| (format!("C:\\WINDOWS\\SYSTEM\\{file}"), Kind::Windows95);
         let ctx = context(false, true);
         for file in ["CMD.EXE", "REGSVR32.EXE", "RUNDLL32.EXE", "MSIEXEC.EXE"] {
             assert_eq!(started(&ctx, &format!("C:\\Windows\\System32\\{file} /?")), wow64(file));
@@ -5712,11 +5737,13 @@ mod tests {
         assert_eq!(started(&ctx, "C:\\Windows\\System32\\msiexec.exe /i x.msi"), native("MSIEXEC.EXE"));
         ctx.shared.borrow_mut().fs_redirection_off.remove(&thread);
         assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), wow64("CMD.EXE"));
-        // A 64-bit caller, and a Windows 95 program (no WOW64).
-        for ctx in [context(true, false), context(false, false)] {
-            assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), native("CMD.EXE"));
-            assert_eq!(started(&ctx, "cmd /c exit"), native("CMD.EXE"));
-            assert_eq!(started(&ctx, "rundll32 shell32.dll,Control_RunDLL"), native("RUNDLL32.EXE"));
+        // A 64-bit caller: the x86-64 kind (#535); a Windows 95 program
+        // (no WOW64): the 32-bit kind told Windows 95.
+        for (ctx, kind) in [(context(true, false), native as fn(&str) -> (String, Kind)), (context(false, false), windows_95)] {
+            assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), kind("CMD.EXE"));
+            assert_eq!(started(&ctx, "cmd /c exit"), kind("CMD.EXE"));
+            assert_eq!(started(&ctx, "rundll32 shell32.dll,Control_RunDLL"), kind("RUNDLL32.EXE"));
+            assert_eq!(started(&ctx, "msiexec /i x.msi"), kind("MSIEXEC.EXE"));
         }
     }
 

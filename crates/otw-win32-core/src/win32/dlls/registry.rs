@@ -254,6 +254,14 @@ pub trait Dll: Sync {
     /// Another program starts in the process's place (a desktop
     /// shortcut): what of the leaf's state goes.
     fn reset_for_process(&self, _shared: &mut SharedState) {}
+
+    /// Whether the built-in program `file` (MSIEXEC.EXE) that the leaf
+    /// runs is a 64-bit process for `command_line` (started in
+    /// `directory`): as wide as what it is given (#535); `None` when that
+    /// does not say (`spawn::builtin_is64`).
+    fn builtin_is64(&self, _file: &str, _command_line: &[u8], _directory: &[u8]) -> Option<bool> {
+        None
+    }
 }
 
 static DLLS: OnceLock<Vec<&'static dyn Dll>> = OnceLock::new();
@@ -430,6 +438,11 @@ pub fn wait_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
 /// MessageBeep, by the first leaf that plays it.
 pub fn message_beep(ctx: &ApiContext) -> bool {
     dlls().iter().any(|leaf| leaf.message_beep(ctx))
+}
+
+/// The first leaf's answer at [`Dll::builtin_is64`].
+pub fn builtin_is64(file: &str, command_line: &[u8], directory: &[u8]) -> Option<bool> {
+    dlls().iter().find_map(|leaf| leaf.builtin_is64(file, command_line, directory))
 }
 
 /// The publisher a leaf verifies for a program file.

@@ -123,6 +123,10 @@ impl crate::win32::dlls::Dll for Installer {
         &JOBS
     }
 
+    fn builtin_is64(&self, file: &str, command_line: &[u8], directory: &[u8]) -> Option<bool> {
+        file.eq_ignore_ascii_case("MSIEXEC.EXE").then(|| msiexec::package_is64(command_line, directory)).flatten()
+    }
+
     fn start_job(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, api_name: &str, args: &[u32]) -> Option<(Option<jobs::Job>, Action)> {
         match api_name {
             "FDICopy" => Some(fdi::start(ctx, memory, args)),

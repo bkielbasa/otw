@@ -302,8 +302,11 @@ impl Vm {
             5 => String::from("Access is denied."),
             _ => String::from("not on drive C:"),
         })?;
-        let directory = shared.borrow().current_dir.clone();
-        let bytes = match builtin_program_for(path, command_line, &directory) {
+        let (directory, by_nt) = {
+            let shared = shared.borrow();
+            (shared.current_dir.clone(), shared.started_by_nt)
+        };
+        let bytes = match builtin_program_for(path, command_line, &directory, by_nt) {
             Some(bytes) => bytes,
             None => fs::read(&host).map_err(|error| error.to_string())?,
         };

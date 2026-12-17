@@ -118,6 +118,8 @@ pub struct Child {
     own_inheritable: Vec<u32>,
     /// The clipboard of its parent's session, which it shares.
     clipboard: crate::win32::clipboard::SystemClipboard,
+    /// Its parent is a program for Windows NT (`SharedState::started_by_nt`).
+    started_by_nt: bool,
 }
 
 /// Whether the program at `path` (on drive C:) is a 64-bit one; an error
@@ -154,7 +156,8 @@ pub struct Probe {
     pub elevation: Option<crate::win32::security::elevation::Program>,
 }
 
-pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]) -> Probe {
+/// `by_nt`: the caller is a program for Windows NT (`SharedState::started_by_nt`).
+pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8], by_nt: bool) -> Probe {
     let name = String::from_utf8_lossy(path).into_owned();
     let file = path.rsplit(|&b| b == b'\\').next().unwrap_or(path);
     let host = crate::win32::crt::host_path(path);
@@ -163,7 +166,7 @@ pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]
         // OTW's own, built in (`vm::Vm::from_drive`), as wide as it is
         // for this command line.
         let elevation = elevation.then(|| host.and_then(|host| crate::win32::security::elevation::Program::read(&name, &host))).flatten();
-        return Probe { is64: Ok(builtin_is64(&file, command_line, directory)), elevation };
+        return Probe { is64: Ok(builtin_is64(path, command_line, directory, by_nt)), elevation };
     }
     let Some(host) = host else {
         return Probe { is64: Err("not on a drive".to_string()), elevation: None };
@@ -324,6 +327,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     // What stays inheritable in the child, as in its parent.
     let own_inheritable = own.iter().copied().filter(|handle| state.own_inheritable.contains(handle)).collect();
     let next_handle = state.next_handle;
+    // (A service's process is started by the service control manager.)
+    let started_by_nt = !options.service && (state.x64 || state.needs_nt);
     // It runs as its parent (or elevated, as the user agreed).
     let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
     // In an AppContainer (SECURITY_CAPABILITIES), as its lowbox token.
@@ -375,6 +380,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         sync_handles,
         objects,
         own_inheritable,
+        started_by_nt,
     }
 }
 
@@ -435,6 +441,7 @@ impl Child {
                 state.file_paths.insert(handle, path);
             }
             state.next_handle = state.next_handle.max(self.next_handle);
+            state.started_by_nt = self.started_by_nt;
             for &handle in &self.sync_handles {
                 state.sync.inherited(self.pid, handle);
             }
@@ -699,19 +706,34 @@ pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
 /// a WOW64 process itself, with the redirector and the 32-bit registry
 /// view ([`as_wow64_program`]). Elsewhere (`SYSTEM`, OTW's 64-bit system
 /// folder, which `System32` is with the redirector off and `Sysnative`
-/// always) it is the kind that sees the 64-bit file system and registry,
-/// as a 64-bit program does.
-pub fn builtin_program_for(path: &[u8], command_line: &[u8], directory: &[u8]) -> Option<Vec<u8>> {
+/// always) CMD.EXE, RUNDLL32.EXE and MSIEXEC.EXE are the x86-64 kind when
+/// a program for Windows NT starts them (`by_nt`: a 64-bit one, or a
+/// 32-bit one past its redirector), as 64-bit Windows' System32 has them
+/// (#535); started by a Windows 95 program (or the shell) they are the
+/// 32-bit kind told Windows 95.
+pub fn builtin_program_for(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: bool) -> Option<Vec<u8>> {
     let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
     let program = builtin_program(&file)?;
-    if builtin_is64(&file, command_line, directory) {
-        return Some(stub_program_x64_for("OTW_RegSvr32", 2));
+    if builtin_is64(path, command_line, directory, by_nt) {
+        let (function, subsystem) = X64_BUILTINS.iter().find(|(name, ..)| name.eq_ignore_ascii_case(&file)).map_or(("OTW_RegSvr32", 2), |&(_, function, subsystem)| (function, subsystem));
+        if trace() {
+            eprintln!("[process] {} runs as the 64-bit {file}", String::from_utf8_lossy(path));
+        }
+        return Some(stub_program_x64_for(function, subsystem));
     }
-    if in_syswow64(path) {
+    // SysWOW64's; or System32's 64-bit program handing a 32-bit DLL or
+    // package to SysWOW64's, as Windows' rundll32 and msiexec do.
+    let narrow = by_nt && X64_BUILTINS.iter().any(|(name, ..)| name.eq_ignore_ascii_case(&file));
+    if in_syswow64(path) || narrow {
         return Some(as_wow64_program(program));
     }
     Some(program)
 }
+
+/// The built-in programs that 64-bit Windows' System32 has as 64-bit
+/// programs, for a caller for Windows NT (#535): file name, the function
+/// their stub runs, subsystem.
+const X64_BUILTINS: [(&str, &str, u16); 3] = [("CMD.EXE", "OTW_Cmd", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("MSIEXEC.EXE", "OTW_MsiExec", 2)];
 
 /// Whether `path` names a file in SysWOW64 itself (not further down).
 pub fn in_syswow64(path: &[u8]) -> bool {
@@ -736,24 +758,58 @@ pub fn as_wow64_program(mut file: Vec<u8>) -> Vec<u8> {
     file
 }
 
-/// Whether the built-in program `file` started with `command_line` runs
-/// as a 64-bit process (x86-64 only: on ARM64 the built-in programs are
-/// ARM64 ones).
-pub fn builtin_is64(file: &str, command_line: &[u8], directory: &[u8]) -> bool {
-    if cfg!(all(not(feature = "std"), target_arch = "aarch64")) || !file.eq_ignore_ascii_case("REGSVR32.EXE") {
+/// Whether the built-in program at `path` started with `command_line`
+/// runs as a 64-bit process (x86-64 only: on ARM64 the built-in programs
+/// are ARM64 ones): REGSVR32.EXE for a 64-bit DLL; CMD.EXE, RUNDLL32.EXE
+/// and MSIEXEC.EXE outside SysWOW64 for a caller for Windows NT (`by_nt`),
+/// rundll32 unless its DLL is a 32-bit one, msiexec unless its package is
+/// (the leaf that runs it reads it: `Dll::builtin_is64`), as 64-bit
+/// Windows' System32 programs hand those to SysWOW64's.
+pub fn builtin_is64(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: bool) -> bool {
+    if cfg!(all(not(feature = "std"), target_arch = "aarch64")) {
+        return false;
+    }
+    let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\' || b == b'/').next().unwrap_or(path)).into_owned();
+    if X64_BUILTINS.iter().any(|(name, ..)| name.eq_ignore_ascii_case(&file)) {
+        if !by_nt || in_syswow64(path) {
+            return false;
+        }
+        if file.eq_ignore_ascii_case("RUNDLL32.EXE") {
+            let line = crate::win32::unicode::ansi_to_string(command_line);
+            return rundll32_dll(&line).and_then(|dll| dll_is64(&dll, directory)) != Some(false);
+        }
+        return crate::win32::dlls::registry::builtin_is64(&file, command_line, directory) != Some(false);
+    }
+    if !file.eq_ignore_ascii_case("REGSVR32.EXE") {
         return false;
     }
     let line = crate::win32::unicode::ansi_to_string(command_line);
-    crate::win32::regsvr32::dlls_named(&line).iter().any(|dll| {
-        let name = crate::win32::unicode::string_to_ansi(dll);
-        let guest = crate::win32::crt::absolute_in(directory, &name);
-        let found = crate::win32::crt::host_path(&guest).filter(|host| host.is_file()).or_else(|| {
-            // A bare name: the system folder.
-            let system = [b"C:\\WINDOWS\\SYSTEM\\".as_slice(), &name].concat();
-            crate::win32::crt::host_path(&system).filter(|host| host.is_file())
-        });
-        found.and_then(|host| std::fs::read(host).ok()).and_then(|bytes| headers_are_64bit(&bytes)) == Some(true)
-    })
+    crate::win32::regsvr32::dlls_named(&line).iter().any(|dll| dll_is64(dll, directory) == Some(true))
+}
+
+/// Whether the DLL `dll` (a path relative to `directory`, or a bare name
+/// in the system folder) is a 64-bit one; `None` when it is not found.
+fn dll_is64(dll: &str, directory: &[u8]) -> Option<bool> {
+    let name = crate::win32::unicode::string_to_ansi(dll);
+    let guest = crate::win32::crt::absolute_in(directory, &name);
+    let found = crate::win32::crt::host_path(&guest).filter(|host| host.is_file()).or_else(|| {
+        // A bare name: the system folder.
+        let system = [b"C:\\WINDOWS\\SYSTEM\\".as_slice(), &name].concat();
+        crate::win32::crt::host_path(&system).filter(|host| host.is_file())
+    })?;
+    std::fs::read(found).ok().and_then(|bytes| headers_are_64bit(&bytes))
+}
+
+/// The DLL a rundll32 command line (`rundll32 "C:\x.dll",Entry args`, its
+/// program first) names.
+fn rundll32_dll(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    let rest = match line.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"')?.1,
+        None => line.split_once(char::is_whitespace)?.1,
+    };
+    let dll = rest.trim_start().split(',').next()?.trim().trim_matches('"');
+    (!dll.is_empty()).then(|| dll.to_string())
 }
 
 /// [`stub_program_for`] as a 64-bit x86-64 (PE32+) image whose entry
@@ -2238,8 +2294,9 @@ mod tests {
         assert!(!in_syswow64(b"C:\\WINDOWS\\SysWOW64x\\cmd.exe"));
         assert!(!in_syswow64(b"C:\\WINDOWS\\SYSTEM\\cmd.exe"));
         for file in crate::win32::crt::WOW64_BUILTINS {
-            let wow64 = builtin_program_for(format!("C:\\WINDOWS\\SysWOW64\\{file}").as_bytes(), file.as_bytes(), b"C:\\").unwrap();
-            let native = builtin_program_for(format!("C:\\WINDOWS\\SYSTEM\\{file}").as_bytes(), file.as_bytes(), b"C:\\").unwrap();
+            // (Started by a program for Windows NT: SysWOW64's stays 32-bit.)
+            let wow64 = builtin_program_for(format!("C:\\WINDOWS\\SysWOW64\\{file}").as_bytes(), file.as_bytes(), b"C:\\", true).unwrap();
+            let native = builtin_program_for(format!("C:\\WINDOWS\\SYSTEM\\{file}").as_bytes(), file.as_bytes(), b"C:\\", false).unwrap();
             assert_eq!(native, builtin_program(file).unwrap(), "{file}");
             let (wow64, native) = (crate::kernel::pe::PeImage::parse(wow64).unwrap(), crate::kernel::pe::PeImage::parse(native).unwrap());
             assert!(!wow64.is64 && !native.is64, "{file}");
@@ -2265,19 +2322,76 @@ mod tests {
         let x64 = stub_program_x64_for("OTW_RegSvr32", 2);
         assert_eq!(headers_are_64bit(&x64), Some(true));
         assert_eq!(&x64[0x44..0x46], &0x8664u16.to_le_bytes());
-        let wide = builtin_program_for(b"REGSVR32.EXE", br#"regsvr32.exe /s "C:\App\WIDE.DLL""#, b"C:\\").unwrap();
-        assert_eq!(wide, x64);
-        assert!(builtin_is64("regsvr32.exe", b"regsvr32 /s WIDE.DLL", b"C:\\App"));
-        assert!(!builtin_is64("REGSVR32.EXE", b"regsvr32 /s NARROW.DLL", b"C:\\App"));
-        assert!(!builtin_is64("REGSVR32.EXE", b"regsvr32 /s MISSING.DLL", b"C:\\App"));
-        assert_eq!(builtin_program_for(b"REGSVR32.EXE", b"regsvr32 NARROW.DLL", b"C:\\App"), builtin_program("REGSVR32.EXE"));
+        for by_nt in [false, true] {
+            let wide = builtin_program_for(b"REGSVR32.EXE", br#"regsvr32.exe /s "C:\App\WIDE.DLL""#, b"C:\\", by_nt).unwrap();
+            assert_eq!(wide, x64);
+            assert!(builtin_is64(b"regsvr32.exe", b"regsvr32 /s WIDE.DLL", b"C:\\App", by_nt));
+            assert!(!builtin_is64(b"REGSVR32.EXE", b"regsvr32 /s NARROW.DLL", b"C:\\App", by_nt));
+            assert!(!builtin_is64(b"REGSVR32.EXE", b"regsvr32 /s MISSING.DLL", b"C:\\App", by_nt));
+            assert_eq!(builtin_program_for(b"REGSVR32.EXE", b"regsvr32 NARROW.DLL", b"C:\\App", by_nt), builtin_program("REGSVR32.EXE"));
+        }
         // SysWOW64's (#511): the 32-bit kind a 32-bit program under WOW64
         // starts, for a 32-bit DLL; still the 64-bit one for a 64-bit DLL.
         let wow64 = b"C:\\WINDOWS\\SysWOW64\\regsvr32.exe";
-        assert_eq!(builtin_program_for(wow64, b"regsvr32 WIDE.DLL", b"C:\\App").unwrap(), x64);
-        let narrow = builtin_program_for(wow64, b"regsvr32 NARROW.DLL", b"C:\\App").unwrap();
+        assert_eq!(builtin_program_for(wow64, b"regsvr32 WIDE.DLL", b"C:\\App", true).unwrap(), x64);
+        let narrow = builtin_program_for(wow64, b"regsvr32 NARROW.DLL", b"C:\\App", true).unwrap();
         assert_eq!(narrow, as_wow64_program(builtin_program("REGSVR32.EXE").unwrap()));
-        assert!(!builtin_is64("SC.EXE", b"sc query WIDE.DLL", b"C:\\App"));
+        assert!(!builtin_is64(b"SC.EXE", b"sc query WIDE.DLL", b"C:\\App", true));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// #535: cmd, rundll32 and msiexec in SYSTEM (64-bit Windows'
+    /// System32) are x86-64 programs for a caller for Windows NT, with
+    /// their own functions and subsystems (cmd a console program); for a
+    /// Windows 95 caller the 32-bit kind; in SysWOW64 always the WOW64
+    /// one. Others (sc, conhost) stay 32-bit.
+    #[test]
+    fn system32s_cmd_rundll32_and_msiexec_are_64_bit_for_a_caller_for_nt() {
+        for (file, function, subsystem) in [("cmd.exe", "OTW_Cmd", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("msiexec.exe", "OTW_MsiExec", 2)] {
+            let system = format!("C:\\WINDOWS\\SYSTEM\\{file}");
+            let x64 = builtin_program_for(system.as_bytes(), file.as_bytes(), b"C:\\", true).unwrap();
+            assert_eq!(x64, stub_program_x64_for(function, subsystem), "{file}");
+            let image = crate::kernel::pe::PeImage::parse(x64).unwrap();
+            assert!(image.is64, "{file}");
+            assert_eq!(image.subsystem(), subsystem, "{file}");
+            assert_eq!(image.imports[0].names[0].as_str(), Some(function), "{file}");
+            assert!(builtin_is64(system.as_bytes(), b"", b"C:\\", true));
+            assert_eq!(probe(system.as_bytes(), false, file.as_bytes(), b"C:\\", true).is64, Ok(true));
+            // A Windows 95 caller.
+            assert_eq!(builtin_program_for(system.as_bytes(), file.as_bytes(), b"C:\\", false), builtin_program(file));
+            assert!(!builtin_is64(system.as_bytes(), b"", b"C:\\", false));
+            // SysWOW64's.
+            let wow64 = format!("C:\\WINDOWS\\SysWOW64\\{file}");
+            assert!(!builtin_is64(wow64.as_bytes(), b"", b"C:\\", true));
+            assert_eq!(builtin_program_for(wow64.as_bytes(), file.as_bytes(), b"C:\\", true), builtin_program(file).map(as_wow64_program));
+        }
+        for file in ["SC.EXE", "CONHOST.EXE", "SERVICES.EXE"] {
+            assert!(!builtin_is64(format!("C:\\WINDOWS\\SYSTEM\\{file}").as_bytes(), b"", b"C:\\", true), "{file}");
+        }
+    }
+
+    /// #535: System32's rundll32 is as wide as the DLL it is given: a
+    /// 32-bit one goes to SysWOW64's (a WOW64 process), as on Windows; a
+    /// 64-bit one, or one not found (a system DLL OTW provides), to the
+    /// 64-bit one.
+    #[test]
+    fn system32s_rundll32_is_as_wide_as_its_dll() {
+        let root = crate::win32::crt::TestDir::drive("rundll32-width").kept();
+        std::fs::create_dir_all(root.join("App")).unwrap();
+        std::fs::write(root.join("App/WIDE.DLL"), stub_program_x64_for("OTW_Nothing", 2)).unwrap();
+        std::fs::write(root.join("App/NARROW.DLL"), stub_program("OTW_Nothing")).unwrap();
+        let rundll32 = b"C:\\WINDOWS\\SYSTEM\\rundll32.exe";
+        assert_eq!(rundll32_dll(r#""C:\WINDOWS\SYSTEM\rundll32.exe" "C:\App\A B.dll",Entry x"#).as_deref(), Some("C:\\App\\A B.dll"));
+        assert_eq!(rundll32_dll("rundll32 shell32.dll,Control_RunDLL desk.cpl").as_deref(), Some("shell32.dll"));
+        assert_eq!(rundll32_dll("rundll32"), None);
+        assert!(builtin_is64(rundll32, br#"rundll32 "C:\App\WIDE.DLL",Entry"#, b"C:\\", true));
+        assert!(builtin_is64(rundll32, b"rundll32 WIDE.DLL,Entry", b"C:\\App", true));
+        assert!(builtin_is64(rundll32, b"rundll32 shell32.dll,Control_RunDLL", b"C:\\App", true));
+        assert!(!builtin_is64(rundll32, b"rundll32 NARROW.DLL,Entry", b"C:\\App", true));
+        let narrow = builtin_program_for(rundll32, b"rundll32 NARROW.DLL,Entry", b"C:\\App", true).unwrap();
+        assert_eq!(narrow, as_wow64_program(builtin_program("RUNDLL32.EXE").unwrap()));
+        assert!(crate::win32::unicode::needs_nt(&crate::kernel::pe::PeImage::parse(narrow).unwrap()));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

@@ -658,7 +658,7 @@ pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
 }
 
 /// [`absolute`] against `current` (a current directory).
-pub(crate) fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
+pub fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
     let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
     let has_drive = guest.len() >= 2 && guest[1] == b':';
     if has_drive {

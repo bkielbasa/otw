@@ -1172,6 +1172,10 @@ pub struct SharedState {
     /// A 32-bit program that needs Windows NT: told Windows 10
     /// (`unicode::needs_nt`).
     pub needs_nt: bool,
+    /// Started by a program for Windows NT (a 64-bit one, or a 32-bit one
+    /// under WOW64): a built-in program it runs as from `SYSTEM` (the 64-bit
+    /// System32) is the x86-64 kind (`spawn::builtin_program_for`, #535).
+    pub started_by_nt: bool,
     /// How many processors run the process's threads at the same time
     /// (see [`processor_count`]): 1 where they take turns, the machine's
     /// on the bare-metal kernel, which gives each thread a task of its own
@@ -1357,6 +1361,7 @@ impl Default for SharedState {
             arm64: false,
             large_address_aware: false,
             needs_nt: false,
+            started_by_nt: false,
             processors: machine_processors(),
             supported_os: None,
             uxtheme: uxtheme::State::default(),

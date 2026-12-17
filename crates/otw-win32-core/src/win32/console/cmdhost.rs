@@ -45,9 +45,10 @@ impl<'a> Win32Host<'a> {
         self.api_in("KERNEL32.dll", name, args)
     }
 
-    /// A call to another DLL's function.
+    /// A call to another DLL's function, as the process makes it: a
+    /// 64-bit command prompt's (#535) as a 64-bit program's call.
     fn api_in(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
-        let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
+        let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), self.x64());
         SystemCalls::call(self.ctx, self.memory, dll, &ImportName::ByName(name.into()), &args, 0).map(|o| o.value).unwrap_or(0)
     }
 
@@ -60,6 +61,12 @@ impl<'a> Win32Host<'a> {
         let va = self.at(offset);
         let _ = self.memory.write_bytes(va, &bytes);
         va
+    }
+
+    /// A 64-bit command prompt (#535): its structures have the 64-bit
+    /// layout, with 8-byte pointers and handles.
+    fn x64(&self) -> bool {
+        self.memory.ptr_size() == 8
     }
 
     fn last_error(&self) -> u32 {
@@ -89,10 +96,16 @@ impl<'a> Win32Host<'a> {
         crate::win32::console::is_console(self.ctx, handle.0 as u32)
     }
 
-    /// A SECURITY_ATTRIBUTES that makes handles inheritable.
+    /// A SECURITY_ATTRIBUTES that makes handles inheritable, in the
+    /// process's layout (nLength, lpSecurityDescriptor, bInheritHandle).
     fn inheritable(&mut self) -> u32 {
         let va = self.at(0x900);
-        let _ = self.memory.write_bytes(va, &[12, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        let bytes: &[u8] = if self.x64() {
+            &[24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+        } else {
+            &[12, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
+        };
+        let _ = self.memory.write_bytes(va, bytes);
         va
     }
 
@@ -157,6 +170,27 @@ impl<'a> Win32Host<'a> {
         }
         self.api("FindClose", &[find]);
         Ok(out)
+    }
+}
+
+/// A STARTUPINFOA at `at` in the process's layout (a 64-bit process's
+/// has its fields at other offsets, pointers and handles 8 bytes wide,
+/// #535): the standard handles (`STARTF_USESTDHANDLES`) and the console
+/// window's title (`lpTitle`), when given.
+fn write_startup_info(memory: &mut dyn GuestMemory, at: u32, handles: Option<[u32; 3]>, title: Option<u32>) {
+    let layout = &crate::win32::x64::STARTUPINFO;
+    let size = layout.size(memory.ptr_size() == 8);
+    let _ = memory.write_bytes(at, &vec![0u8; size as usize]);
+    let si = crate::win32::x64::View::new(&*memory, layout, at);
+    si.set(memory, 0, size);
+    if let Some(handles) = handles {
+        si.set(memory, 11, STARTF_USESTDHANDLES);
+        for (field, handle) in [15, 16, 17].into_iter().zip(handles) {
+            si.set(memory, field, handle);
+        }
+    }
+    if let Some(title) = title {
+        si.set(memory, 3, title);
     }
 }
 
@@ -435,14 +469,16 @@ impl Host for Win32Host<'_> {
     }
 
     fn pipe(&mut self) -> Result<(Handle, Handle), Error> {
+        // The two handles, each as wide as a pointer.
         let out = self.at(0x800);
+        let width = self.memory.ptr_size();
         let sa = self.inheritable();
-        if self.api("CreatePipe", &[out, out + 4, sa, 0]) == 0 {
+        if self.api("CreatePipe", &[out, out + width, sa, 0]) == 0 {
             return Err(self.error());
         }
-        let read = self.memory.read_u32(out).unwrap_or(0);
-        let write = self.memory.read_u32(out + 4).unwrap_or(0);
-        Ok((Handle(read as u64), Handle(write as u64)))
+        let read = self.memory.read_ptr(out).unwrap_or(0) as u32;
+        let write = self.memory.read_ptr(out + width).unwrap_or(0) as u32;
+        Ok((Handle(u64::from(read)), Handle(u64::from(write))))
     }
 
     fn read(&mut self, handle: Handle, buf: &mut [u8]) -> Result<usize, Error> {
@@ -610,32 +646,22 @@ impl Host for Win32Host<'_> {
             let _ = self.memory.write_bytes(va, &block);
             va
         };
-        // STARTUPINFOA with the standard handles.
+        // STARTUPINFOA with the standard handles and the title of the new
+        // console window (lpTitle), in the process's layout (#535: a
+        // 64-bit command prompt's are at other offsets, 8 bytes wide).
+        let title = info.title.map(|title| self.put_text(0xC00, title, 0x400));
         let startup = self.at(0xA00);
-        let mut si = vec![0u8; 68];
-        si[0] = 68;
-        if !info.new_console {
-            si[44..48].copy_from_slice(&STARTF_USESTDHANDLES.to_le_bytes());
-            for (i, handle) in [info.stdin, info.stdout, info.stdout].iter().enumerate() {
-                let handle = if i == 2 { info.stderr } else { *handle };
-                si[56 + 4 * i..60 + 4 * i].copy_from_slice(&(handle.0 as u32).to_le_bytes());
-            }
-        }
-        // STARTUPINFOA's lpTitle (offset 12: this process is 32-bit): the
-        // title of the new console window.
-        if let Some(title) = info.title {
-            let va = self.put_text(0xC00, title, 0x400);
-            si[12..16].copy_from_slice(&va.to_le_bytes());
-        }
-        let _ = self.memory.write_bytes(startup, &si);
+        let handles = (!info.new_console).then(|| [info.stdin, info.stdout, info.stderr].map(|h| h.0 as u32));
+        write_startup_info(self.memory, startup, handles, title);
         let process_info = self.at(0xA80);
         let flags = if info.new_console { CREATE_NEW_CONSOLE } else { 0 };
         let made = self.api("CreateProcessA", &[program, line, 0, 0, 1, flags, environment, directory, startup, process_info]);
         if made == 0 {
             return Err(self.error());
         }
-        let process = self.memory.read_u32(process_info).unwrap_or(0);
-        let thread = self.memory.read_u32(process_info + 4).unwrap_or(0);
+        let pi = crate::win32::x64::View::new(&*self.memory, &crate::win32::x64::PROCESS_INFORMATION, process_info);
+        let process = pi.get32(self.memory, 0);
+        let thread = pi.get32(self.memory, 1);
         self.api("CloseHandle", &[thread]);
         Ok(Process(process as u64))
     }
@@ -735,6 +761,44 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// #535: a 64-bit command prompt hands CreateProcess a STARTUPINFO in
+    /// the 64-bit layout (dwFlags at 60, the handles at 80, 88 and 96,
+    /// lpTitle at 24), a 32-bit one in the 32-bit layout.
+    #[test]
+    fn the_startup_info_has_the_layout_of_the_process() {
+        use crate::win32::nt6::testing::Sparse;
+        for (width, flags, first, title_at, size) in [(8u32, 60u32, 80u32, 24u32, 104u32), (4, 44, 56, 12, 68)] {
+            let mut memory = Sparse::new(width);
+            write_startup_info(&mut memory, 0x1000, Some([0x10, 0x14, 0x18]), Some(0x2000));
+            assert_eq!(memory.read_u32(0x1000), Some(size), "cb");
+            assert_eq!(memory.read_u32(0x1000 + flags), Some(STARTF_USESTDHANDLES));
+            for (index, handle) in [0x10u64, 0x14, 0x18].into_iter().enumerate() {
+                let at = 0x1000 + first + width * index as u32;
+                let read = if width == 8 { memory.read_u64(at) } else { memory.read_u32(at).map(u64::from) };
+                assert_eq!(read, Some(handle), "handle {index} ({width}-byte pointers)");
+            }
+            assert_eq!(memory.read_u32(0x1000 + title_at), Some(0x2000));
+            // A new console: no standard handles.
+            write_startup_info(&mut memory, 0x1000, None, None);
+            assert_eq!(memory.read_u32(0x1000 + flags), Some(0));
+        }
+    }
+
+    /// #535: a 64-bit command prompt's pipes (its `|`): CreatePipe writes
+    /// two 8-byte handles, made inheritable by a 24-byte
+    /// SECURITY_ATTRIBUTES; what goes in one end comes out of the other.
+    #[test]
+    fn a_64_bit_command_prompts_pipe_carries_what_is_written() {
+        for (ctx, mut memory) in [crate::win32::nt6::testing::x64(), crate::win32::nt6::testing::x86()] {
+            let mut host = Win32Host::new(&ctx, &mut memory);
+            let (read, write) = host.pipe().expect("a pipe");
+            assert!(read.0 != 0 && write.0 != 0 && read != write, "{read:?} {write:?}");
+            host.write(write, b"hello\r\n").unwrap();
+            host.close(write);
+            assert_eq!(host.read_line(read).unwrap().as_deref(), Some("hello"));
+        }
+    }
 
     #[test]
     fn the_arguments_after_the_program() {

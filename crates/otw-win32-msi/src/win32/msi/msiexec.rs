@@ -135,18 +135,38 @@ fn per_machine(ctx: &ApiContext, package: &str, properties: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// A command line without the program's own name (which goes first).
+fn after_program(line: &str) -> &str {
+    let line = line.trim_start();
+    if let Some(quoted) = line.strip_prefix('"') {
+        quoted.split_once('"').map_or("", |(_, rest)| rest)
+    } else {
+        line.split_once(char::is_whitespace).map_or("", |(_, rest)| rest)
+    }
+}
+
+/// Whether the package msiexec's `command_line` (its program name first)
+/// names, a path relative to `directory`, is a 64-bit one (its summary's
+/// platform x64 or Arm64): a program for Windows NT gets the msiexec as
+/// wide as the package, whose DLL custom actions run in its process
+/// (#535). `None` when there is no package file to read (a product code,
+/// no such file, not a package).
+pub fn package_is64(command_line: &[u8], directory: &[u8]) -> Option<bool> {
+    let line = crate::win32::unicode::ansi_to_string(command_line);
+    let command = parse(after_program(&line))?;
+    if command.target.starts_with('{') {
+        return None;
+    }
+    let path = crate::win32::crt::absolute_in(directory, &crate::win32::unicode::string_to_ansi(&command.target));
+    let bytes = std::fs::read(crate::win32::crt::host_path(&path)?).ok()?;
+    let platform = Database::open(bytes).ok()?.summary.platform().to_ascii_lowercase();
+    Some(platform.contains("x64") || platform.contains("amd64") || platform.contains("arm64"))
+}
+
 /// Run msiexec with the command line (its program name first); the exit
 /// code.
 pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
-    // The program's own name goes first.
-    let rest = {
-        let line = line.trim_start();
-        if let Some(quoted) = line.strip_prefix('"') {
-            quoted.split_once('"').map_or("", |(_, rest)| rest)
-        } else {
-            line.split_once(char::is_whitespace).map_or("", |(_, rest)| rest)
-        }
-    };
+    let rest = after_program(line);
     let Some(command) = parse(rest) else {
         crate::win32::controls::message_box(
             ctx,
@@ -232,5 +252,24 @@ mod tests {
         assert_eq!((c.action, c.target.as_str(), c.quiet), ('i', "C:\\app.msi", false));
         assert!(parse("/qn").is_none());
         assert!(parse("/i").is_none());
+    }
+
+    /// #535: msiexec is as wide as the package it is given (its summary's
+    /// platform), found by its full or relative path; a product code or a
+    /// missing file says nothing.
+    #[test]
+    fn a_packages_platform_says_how_wide_msiexec_is() {
+        let root = crate::win32::crt::TestDir::drive("msiexec-width").kept();
+        std::fs::create_dir_all(root.join("Pkg")).unwrap();
+        std::fs::write(root.join("Pkg/x64.msi"), super::super::testing::package_for("{11111111-1111-1111-1111-111111111111}", "1.0", false, true)).unwrap();
+        std::fs::write(root.join("Pkg/x86.msi"), super::super::testing::package_for("{22222222-2222-2222-2222-222222222222}", "1.0", false, false)).unwrap();
+        assert_eq!(package_is64(br#""C:\WINDOWS\SYSTEM\msiexec.exe" /i "C:\Pkg\x64.msi" /qn"#, b"C:\\"), Some(true));
+        assert_eq!(package_is64(b"msiexec /i x86.msi", b"C:\\Pkg"), Some(false));
+        assert_eq!(package_is64(b"msiexec /x x64.msi /quiet", b"C:\\Pkg"), Some(true));
+        assert_eq!(package_is64(b"msiexec /x {11111111-1111-1111-1111-111111111111}", b"C:\\Pkg"), None);
+        assert_eq!(package_is64(b"msiexec /i missing.msi", b"C:\\Pkg"), None);
+        assert_eq!(package_is64(b"msiexec", b"C:\\Pkg"), None);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
     }
 }
