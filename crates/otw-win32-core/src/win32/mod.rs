@@ -2268,6 +2268,9 @@ pub const BUILTIN_PROCS: &[&str] = &[
     "OTW_SubclassProc",
     "OTW_ToolbarProc",
     "OTW_StatusProc",
+    // COMCTL32's header control (#534) and a list view's label edit (#532).
+    "OTW_HeaderProc",
+    "OTW_LabelEditProc",
 ];
 
 /// Rust-backed COM methods (stdcall, `this` first) exposed through vtables.

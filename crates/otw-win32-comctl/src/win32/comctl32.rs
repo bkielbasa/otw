@@ -34,6 +34,8 @@ pub struct Controls {
     /// Toolbars, status bars and subclassed windows.
     pub toolbars: std::collections::HashMap<u32, crate::win32::commctrl::Toolbar>,
     pub status_bars: std::collections::HashMap<u32, crate::win32::commctrl::StatusBar>,
+    /// SysHeader32 controls (a list view's column header, #534).
+    pub headers: std::collections::HashMap<u32, crate::win32::header::Header>,
     pub subclasses: std::collections::HashMap<u32, crate::win32::commctrl::Subclasses>,
 }
 
@@ -105,7 +107,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PropertySheetW" | "PropertySheetA" | "PropertySheet" | "CreatePropertySheetPageW"
         | "CreatePropertySheetPageA" | "CreatePropertySheetPage" | "DestroyPropertySheetPage" => 1,
-        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" => 4,
+        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" | "OTW_HeaderProc" | "OTW_LabelEditProc" => 4,
         _ => return None,
     })
 }
@@ -136,6 +138,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "OTW_PropSheetProc" => sheet_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_TabProc" => tab_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_ListViewProc" => listview_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_HeaderProc" => crate::win32::header::header_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_LabelEditProc" => label_edit_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
@@ -1017,6 +1021,24 @@ pub struct ListView {
     images: [u32; 3],
     /// LVM_SETVIEW's view (LV_VIEW_*), over the style's.
     view: Option<u32>,
+    /// Its column header (SysHeader32, #534), once made.
+    header: u32,
+    /// The label being edited (#532).
+    edit: Option<LabelEdit>,
+    /// An item clicked again on its label (LVS_EDITLABELS), edited when
+    /// no double click follows: pressed (false), then let go there and
+    /// waiting for the double-click time (true).
+    slow_click: Option<(usize, bool)>,
+}
+
+/// A label edited in place (LVM_EDITLABEL): its Edit control and item;
+/// `ending` once LVN_ENDLABELEDIT is on its way (the edit losing the focus
+/// meanwhile ends nothing more).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LabelEdit {
+    hwnd: u32,
+    item: usize,
+    ending: bool,
 }
 
 impl ListView {
@@ -1121,25 +1143,37 @@ fn put_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, value: &[u8], 
 
 /// Tell the parent about a list view event (WM_NOTIFY with NMLISTVIEW).
 fn list_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, new_state: u32, old_state: u32) {
+    notify_list(ctx, memory, hwnd, code, item, 0, new_state, old_state);
+}
+
+/// WM_NOTIFY with an NMLISTVIEW of item `item` (-1: none) and subitem
+/// `sub` (LVN_COLUMNCLICK's column), in the process's layout; the
+/// parent's answer.
+#[allow(clippy::too_many_arguments)]
+fn notify_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
-        None => return,
+        None => return 0,
     };
     if parent == 0 {
-        return;
+        return 0;
     }
     let lparam = if item < 0 { 0 } else { with_list(ctx, hwnd, |list| list.items.get(item as usize).map(|i| i.lparam).unwrap_or(0)) };
-    // NMLISTVIEW in the process's layout.
-    let block = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
+    let x64 = memory.ptr_size() == 8;
+    let size = crate::win32::x64::NMLISTVIEW.size(x64);
+    let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMLISTVIEW, block);
-    for (index, value) in [hwnd, id, code, item as u32, 0, new_state, old_state, if code == LVN_ITEMCHANGED { 8 } else { 0 }, 0, 0, lparam]
-        .into_iter()
-        .enumerate()
-    {
+    let changed = if code == LVN_ITEMCHANGED { 8 } else { 0 };
+    for (index, value) in [(0, hwnd), (1, id), (2, code), (4, item as u32), (5, sub), (6, new_state), (7, old_state), (8, changed), (11, lparam)] {
         view.set(memory, index, value);
     }
-    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     ctx.shared.borrow_mut().heap.free(block);
+    result
 }
 
 /// Send LVN_KEYDOWN (NMLVKEYDOWN: NMHDR, WORD wVKey, UINT flags).
@@ -1293,7 +1327,7 @@ impl ListFont {
     }
 
     /// The font's cell height (tmHeight).
-    fn text_height(&self) -> i32 {
+    pub(crate) fn text_height(&self) -> i32 {
         self.truetype.as_ref().map_or(ROW_HEIGHT - 2, |font| font.text_metrics().height)
     }
 
@@ -1325,7 +1359,7 @@ impl ListFont {
     }
 
     /// The column header's height: the font's and a border.
-    fn header_height(&self) -> i32 {
+    pub(crate) fn header_height(&self) -> i32 {
         match &self.truetype {
             Some(_) => self.text_height() + 4,
             None => HEADER_HEIGHT,
@@ -1343,7 +1377,7 @@ impl ListFont {
 
     /// Text cut to `room` pixels with an ellipsis at its end when it is
     /// wider, as a column's text is (DrawText's DT_END_ELLIPSIS).
-    fn fit(&self, text: &[u8], room: i32) -> Vec<u8> {
+    pub(crate) fn fit(&self, text: &[u8], room: i32) -> Vec<u8> {
         ellipsize(text, room, |t| self.width(t))
     }
 }
@@ -1526,7 +1560,7 @@ fn view_of(ctx: &ApiContext, hwnd: u32) -> u32 {
 
 /// An image list's size and image `index` (None when there is no such
 /// list or image).
-fn list_image(ctx: &ApiContext, list: u32, index: i32) -> (Option<(i32, i32)>, Option<crate::win32::icon::IconImage>) {
+pub(crate) fn list_image(ctx: &ApiContext, list: u32, index: i32) -> (Option<(i32, i32)>, Option<crate::win32::icon::IconImage>) {
     let shared = ctx.shared.borrow();
     let Some(lists) = shared.ext.find::<crate::win32::commctrl::ImageLists>() else { return (None, None) };
     let Some(images) = lists.get(&list) else { return (None, None) };
@@ -1739,7 +1773,7 @@ fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
 }
 
 /// Draw an image list's image with its top left at (x, y).
-fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage) {
+pub(crate) fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage) {
     for row in 0..image.height {
         for column in 0..image.width {
             if let Some(colour) = image.pixels[(row * image.width + column) as usize] {
@@ -1782,11 +1816,12 @@ fn icon_texts(font: &ListFont, items: &[(Vec<u8>, ItemRects, bool)], focused: bo
 
 /// A report view's texts: each column's title, and each row's label and
 /// subitems, cut with an ellipsis to their column and clipped to it
-/// (#525). `shown` are the rows from the top one shown.
-fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], focused: bool) -> Vec<ListText> {
+/// (#525). `shown` are the rows from the top one shown; the titles only
+/// when `titles` (a list without its header window).
+fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], focused: bool, titles: bool) -> Vec<ListText> {
     use crate::win32::{gdi::sys_color, gfx::Rect};
     let mut texts = Vec::new();
-    if layout.header > 0 {
+    if layout.header > 0 && titles {
         let mut x = 0;
         for (title, width) in layout.columns {
             let clip = Rect::new(x, 0, (x + width - 4).min(layout.list_width), layout.header);
@@ -1868,6 +1903,11 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if view != LVS_REPORT {
         return paint_icons(ctx, memory, hwnd, view);
     }
+    // The column header is a window of its own (#534), over the rows'
+    // top; a list without one draws its titles itself.
+    ensure_header(ctx, memory, hwnd);
+    layout_header(ctx, memory, hwnd);
+    let own_titles = header_of(ctx, hwnd) == 0;
     let small_images = with_list(ctx, hwnd, |list| list.images[1]);
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -1905,7 +1945,7 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             p.fill(Rect::new(0, 0, width, height), sys_color(5));
             // Column headers.
             let mut x = 0;
-            if header > 0 {
+            if header > 0 && own_titles {
                 for (_, column_width) in &columns_kept {
                     let cell = Rect::new(x, 0, (x + column_width).min(list_width), header);
                     p.fill(cell, sys_color(15));
@@ -1948,9 +1988,399 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             }
         });
     }
-    draw_texts(ctx, memory, hwnd, hdc, &font, &report_texts(&layout, &font, &shown, focused));
+    draw_texts(ctx, memory, hwnd, hdc, &font, &report_texts(&layout, &font, &shown, focused, own_titles));
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+// ── The column header (#534) and label editing (#532) ──────────────────
+
+/// The list's header shows no sort buttons (its titles are not clicked).
+const LVS_NOSORTHEADER: u32 = 0x8000;
+/// The user may edit an item's label in place.
+const LVS_EDITLABELS: u32 = 0x200;
+const LVS_EX_HEADERDRAGDROP: u32 = 0x10;
+const LVN_COLUMNCLICK: u32 = -108i32 as u32;
+const LVN_BEGINLABELEDITA: u32 = -105i32 as u32;
+const LVN_BEGINLABELEDITW: u32 = -175i32 as u32;
+const LVN_ENDLABELEDITA: u32 = -106i32 as u32;
+const LVN_ENDLABELEDITW: u32 = -176i32 as u32;
+const LVIF_TEXT: u32 = 0x1;
+const LVIF_PARAM: u32 = 0x4;
+const LVIF_STATE: u32 = 0x8;
+/// The timer of a slow second click on a label (the double-click time:
+/// a double click is no edit).
+const EDIT_TIMER: u32 = 0x4C45;
+const DOUBLE_CLICK_TIME: u32 = 500;
+const EN_KILLFOCUS: u32 = 0x0200;
+const VK_RETURN: u32 = 0x0D;
+const VK_ESCAPE: u32 = 0x1B;
+const VK_F2: u32 = 0x71;
+
+/// The list's header, if it has one (a window still).
+fn header_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let header = ctx.shared.borrow().gui.ext.find::<Controls>().and_then(|c| c.list_views.get(&hwnd)).map_or(0, |l| l.header);
+    if header != 0 && ctx.shared.borrow().gui.window(header).is_some() { header } else { 0 }
+}
+
+/// Send the header a message through its window procedure (a program may
+/// have subclassed it), or straight to OTW's when it has none.
+fn send_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    if ctx.shared.borrow().gui.wndproc_for(header).is_some() {
+        user::send(ctx, memory, header, msg, wparam, lparam)
+    } else {
+        crate::win32::header::header_proc(ctx, memory, header, msg, wparam, lparam)
+    }
+}
+
+/// Make the list's header (SysHeader32) if it has none, with its columns:
+/// as Windows' list view does in report view, or for its first column.
+/// Its buttons are clicked unless LVS_NOSORTHEADER, and a divider dragged
+/// resizes as it goes (HDS_FULLDRAG). 0 if it cannot be made.
+fn ensure_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
+    let existing = header_of(ctx, hwnd);
+    if existing != 0 {
+        return existing;
+    }
+    let Some((style, font)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.font)) else { return 0 };
+    use crate::win32::header::{HDS_BUTTONS, HDS_FULLDRAG};
+    let buttons = if style & LVS_NOSORTHEADER == 0 { HDS_BUTTONS } else { 0 };
+    let params = user::CreateParams { class: "SysHeader32".into(), style: 0x4000_0000 | HDS_FULLDRAG | buttons, parent: hwnd, ..Default::default() };
+    let header = user::create_window(ctx, memory, params);
+    if header == 0 {
+        return 0;
+    }
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(header) {
+        window.font = font;
+    }
+    let columns = with_list(ctx, hwnd, |list| {
+        list.header = header;
+        list.columns.clone()
+    });
+    crate::win32::header::with_header(ctx, header, |h| {
+        for (index, (title, width)) in columns.into_iter().enumerate() {
+            h.insert(index, crate::win32::header::HeaderItem { text: title, width, fmt: crate::win32::header::HDF_STRING, image: -1, ..Default::default() }, None);
+        }
+    });
+    layout_header(ctx, memory, hwnd);
+    header
+}
+
+/// Place the header over the list's columns: at its top, as wide as the
+/// list (left of its scroll bar), its font's height; shown in report
+/// view without LVS_NOCOLUMNHEADER, else hidden.
+fn layout_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let header = header_of(ctx, hwnd);
+    if header == 0 {
+        return;
+    }
+    let style = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.style);
+    let shown = view_of(ctx, hwnd) == LVS_REPORT && style & LVS_NOCOLUMNHEADER == 0;
+    let height = ListFont::of(ctx, hwnd).header_height();
+    let (width, _) = client_size(ctx, hwnd);
+    let scrolled = shown && with_list(ctx, hwnd, |list| list.items.len()) > visible_rows(ctx, hwnd);
+    let width = if scrolled { width - user::SCROLL_SIZE } else { width };
+    let now = ctx.shared.borrow().gui.window(header).map(|w| (w.x, w.y, w.width, w.height, w.visible));
+    let Some((x, y, w, h, visible)) = now else { return };
+    if (x, y, w, h) != (0, 0, width, height) {
+        // SWP_NOZORDER | SWP_NOACTIVATE
+        user::set_window_pos(ctx, memory, header, 0, 0, 0, width, height, 0x4 | 0x10);
+    }
+    if visible != shown {
+        user::show_window(ctx, memory, header, if shown { 8 } else { 0 });
+    }
+}
+
+/// The columns as the header has them (titles and widths), after it
+/// changed: the header is what the user drags and what a program may
+/// change itself (HDM_SETITEM).
+fn sync_columns(ctx: &ApiContext, hwnd: u32) {
+    let header = header_of(ctx, hwnd);
+    if header == 0 {
+        return;
+    }
+    let items = crate::win32::header::with_header(ctx, header, |h| h.items.iter().map(|i| (i.text.clone(), i.width)).collect::<Vec<_>>());
+    let changed = with_list(ctx, hwnd, |list| list.columns != items && {
+        list.columns = items;
+        true
+    });
+    if changed {
+        invalidate_control(ctx, hwnd);
+    }
+}
+
+/// Change column `index` through the header (HDM_SETITEMW, whose
+/// HDN_ITEMCHANGING the parent may refuse), then take the header's
+/// columns; whether it changed.
+fn change_column(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, header: u32, index: usize, change: &crate::win32::header::Change) -> bool {
+    let x64 = memory.ptr_size() == 8;
+    let block = user::scratch(ctx, change.room(x64));
+    if block == 0 {
+        return false;
+    }
+    change.write(memory, block, true);
+    let done = send_header(ctx, memory, header, crate::win32::header::HDM_SETITEMW, index as u32, block) != 0;
+    user::free_scratch(ctx, block);
+    sync_columns(ctx, hwnd);
+    done
+}
+
+/// LVM_SETCOLUMNWIDTH: `requested` pixels, or measured
+/// (LVSCW_AUTOSIZE, LVSCW_AUTOSIZE_USEHEADER), or under 0 the rest of the
+/// list; through the header when there is one.
+fn set_column_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, column: usize, requested: i32) -> bool {
+    let full = client_size(ctx, hwnd).0;
+    let measured = matches!(requested, LVSCW_AUTOSIZE | LVSCW_AUTOSIZE_USEHEADER).then(|| autosize_width(ctx, memory, hwnd, column, requested)).flatten();
+    let Some(width) = with_list(ctx, hwnd, |list| {
+        let others: i32 = list.columns.iter().enumerate().filter(|(i, _)| *i != column).map(|(_, c)| c.1).sum();
+        list.columns.get(column).map(|_| match measured {
+            Some(width) => width,
+            None if requested < 0 => (full - others).max(40),
+            None => requested,
+        })
+    }) else {
+        return false;
+    };
+    let header = header_of(ctx, hwnd);
+    if header != 0 {
+        let change = crate::win32::header::Change { mask: crate::win32::header::HDI_WIDTH, width, ..Default::default() };
+        return change_column(ctx, memory, hwnd, header, column, &change);
+    }
+    with_list(ctx, hwnd, |list| list.columns[column].1 = width);
+    invalidate_control(ctx, hwnd);
+    true
+}
+
+/// A header's notification to the list (WM_NOTIFY from its header): a
+/// title clicked is LVN_COLUMNCLICK, then the notification goes on to the
+/// list's parent; a column resized is taken from the header; a divider
+/// double-clicked autosizes its column; a title dragged only with
+/// LVS_EX_HEADERDRAGDROP. Every one goes on to the list's parent (in its
+/// character set), whose answer is the list's, as Windows does.
+fn header_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u32) -> u32 {
+    use crate::win32::header::{self as hd, NMHEADER, NMH_CODE, NMH_ITEM};
+    let view = crate::win32::x64::View::new(memory, &NMHEADER, nmhdr);
+    let code = hd::wide_code(view.get32(memory, NMH_CODE));
+    let item = view.get32(memory, NMH_ITEM) as i32;
+    match code {
+        hd::HDN_ITEMCHANGEDW => sync_columns(ctx, hwnd),
+        hd::HDN_ITEMCLICKW => {
+            notify_list(ctx, memory, hwnd, LVN_COLUMNCLICK, -1, item as u32, 0, 0);
+        }
+        hd::HDN_DIVIDERDBLCLICKW => {
+            if item >= 0 {
+                set_column_width(ctx, memory, hwnd, item as usize, LVSCW_AUTOSIZE);
+            }
+        }
+        hd::HDN_BEGINDRAG if with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERDRAGDROP == 0) => return 1,
+        _ => {}
+    }
+    forward_header(ctx, memory, hwnd, nmhdr, code)
+}
+
+/// Hand a header's notification on to the list's parent: the header's
+/// NMHDR (and NMHEADER), its code in the parent's character set.
+fn forward_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u32, code: u32) -> u32 {
+    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+    if parent == 0 {
+        return 0;
+    }
+    let x64 = memory.ptr_size() == 8;
+    // HDN_* (HDN_FIRST -300 down to HDN_LAST -399) carry an NMHEADER.
+    let hdn = (-399..=-300).contains(&(code as i32));
+    let size = if hdn { crate::win32::header::NMHEADER.size(x64) } else { crate::win32::x64::NMHDR.size(x64) };
+    let Some(bytes) = memory.read_bytes(nmhdr, size as usize) else { return 0 };
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &bytes);
+    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    view.set(memory, 2, if wide { code } else { crate::win32::header::ansi_code(code) });
+    let id = view.get32(memory, 1);
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    user::free_scratch(ctx, block);
+    result
+}
+
+/// Send the parent an NMLVDISPINFO of item `index` (LVN_BEGINLABELEDIT,
+/// LVN_ENDLABELEDIT): its lParam and state, and `text` (None: a NULL
+/// pszText, an edit cancelled or unchanged), in the parent's character
+/// set; the parent's answer.
+fn notify_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (wide_code, ansi_code): (u32, u32), index: usize, text: Option<&[u8]>) -> u32 {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return 0,
+    };
+    let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { return 0 };
+    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let x64 = memory.ptr_size() == 8;
+    let header = crate::win32::x64::NMHDR.size(x64);
+    let size = header + crate::win32::x64::LVITEM.size(x64);
+    let chars = text.map_or(0, |t| t.len() as u32 + 1).max(260);
+    let block = user::scratch(ctx, size + 2 * chars);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; (size + 2 * chars) as usize]);
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, if wide { wide_code } else { ansi_code }].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    let lvitem = block + header;
+    let buffer = block + size;
+    let (va, capacity) = match text {
+        Some(text) => {
+            put_text(memory, buffer, chars, text, wide);
+            (buffer, chars)
+        }
+        None => (0, 0),
+    };
+    for (field, value) in [(0, LVIF_PARAM | LVIF_STATE | LVIF_TEXT), (1, index as u32), (2, 0), (3, item.state), (4, u32::MAX), (5, va), (6, capacity), (8, item.lparam)] {
+        set_lvi(memory, lvitem, field, value);
+    }
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    user::free_scratch(ctx, block);
+    result
+}
+
+fn is_window(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some()
+}
+
+/// LVM_EDITLABEL: edit item `index`'s label in place. An edit already
+/// open ends first (its text kept, as when it loses the focus). The item
+/// is selected and focused, an Edit control made over its label with its
+/// text, in the list's font, and the parent told (LVN_BEGINLABELEDIT,
+/// LVM_GETEDITCONTROL giving the edit meanwhile); unless it refuses
+/// (TRUE), the edit is shown with all its text selected and the focus.
+/// The edit, or 0.
+fn begin_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> u32 {
+    end_label_edit(ctx, memory, hwnd, true);
+    if !is_window(ctx, hwnd) || index >= with_list(ctx, hwnd, |list| list.items.len()) {
+        return 0;
+    }
+    set_state(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    ensure_visible(ctx, hwnd, index);
+    let Some(rects) = item_rects(ctx, memory, hwnd, index) else { return 0 };
+    let text = display_text(ctx, memory, hwnd, index, 0);
+    let font = ListFont::of(ctx, hwnd);
+    let (client_width, _) = client_size(ctx, hwnd);
+    let label = rects.label;
+    let width = (font.width(&text) + 24).max(label.width()).max(40).min((client_width - label.left).max(40));
+    // WS_CHILD | WS_BORDER | ES_AUTOHSCROLL: hidden until the parent
+    // agrees.
+    let params = user::CreateParams {
+        class: "Edit".into(),
+        title: text.clone(),
+        style: 0x4000_0000 | 0x0080_0000 | 0x80,
+        x: label.left,
+        y: label.top - 1,
+        width,
+        height: label.height() + 2,
+        parent: hwnd,
+        ..Default::default()
+    };
+    let edit = user::create_window(ctx, memory, params);
+    if edit == 0 {
+        return 0;
+    }
+    let proc_va = ctx.builtin_proc("OTW_LabelEditProc");
+    let list_font = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(edit) {
+        if proc_va != 0 {
+            window.wndproc = proc_va;
+        }
+        window.font = list_font;
+    }
+    with_list(ctx, hwnd, |list| list.edit = Some(LabelEdit { hwnd: edit, item: index, ending: false }));
+    if notify_label(ctx, memory, hwnd, (LVN_BEGINLABELEDITW, LVN_BEGINLABELEDITA), index, Some(&text)) != 0 {
+        if is_window(ctx, hwnd) {
+            with_list(ctx, hwnd, |list| list.edit = None);
+        }
+        user::destroy_window(ctx, memory, edit);
+        return 0;
+    }
+    if !is_window(ctx, hwnd) || !is_window(ctx, edit) {
+        return 0;
+    }
+    user::show_window(ctx, memory, edit, 5);
+    user::set_focus(ctx, memory, edit);
+    user::send(ctx, memory, edit, 0x00B1, 0, u32::MAX); // EM_SETSEL: all of it
+    edit
+}
+
+/// End the label being edited: the parent is told (LVN_ENDLABELEDIT)
+/// with the edit's text when `save` and it differs from the item's, else
+/// with none (Escape, LVM_CANCELEDITLABEL, the same text); the item takes
+/// the text when the parent answers TRUE. Then the edit goes, the focus
+/// back to the list if the edit had it. Whether the parent took it.
+fn end_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, save: bool) -> bool {
+    if !is_window(ctx, hwnd) {
+        return false;
+    }
+    let edit = with_list(ctx, hwnd, |list| match &mut list.edit {
+        Some(edit) if !edit.ending => {
+            edit.ending = true;
+            Some(*edit)
+        }
+        _ => None,
+    });
+    let Some(edit) = edit else { return false };
+    let typed = save.then(|| ctx.shared.borrow().gui.window(edit.hwnd).map(|w| w.text.clone())).flatten();
+    let current = display_text(ctx, memory, hwnd, edit.item, 0);
+    let changed = typed.filter(|text| *text != current);
+    let taken = notify_label(ctx, memory, hwnd, (LVN_ENDLABELEDITW, LVN_ENDLABELEDITA), edit.item, changed.as_deref()) != 0;
+    if !is_window(ctx, hwnd) {
+        return false;
+    }
+    if taken {
+        if let Some(text) = changed {
+            // A virtual list's labels, and those the parent gives, are the
+            // parent's to keep.
+            with_list(ctx, hwnd, |list| list.items.kept_mut(edit.item).filter(|item| !item.is_callback(0)).map(|item| item.set_text(0, Some(text))));
+        }
+    }
+    with_list(ctx, hwnd, |list| list.edit = None);
+    if ctx.shared.borrow().gui.focus_hwnd == edit.hwnd {
+        user::set_focus(ctx, memory, hwnd);
+    }
+    if is_window(ctx, edit.hwnd) {
+        user::destroy_window(ctx, memory, edit.hwnd);
+    }
+    invalidate_control(ctx, hwnd);
+    taken
+}
+
+/// Start or stop the slow-click timer.
+fn edit_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, on: bool) {
+    let thread = memory.current_thread();
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.timers.retain(|t| !(t.hwnd == hwnd && t.id == u64::from(EDIT_TIMER)));
+    if on {
+        let due = shared.ticks() + u64::from(DOUBLE_CLICK_TIME);
+        shared.gui.timers.push(crate::win32::GuestTimer { hwnd, thread, id: u64::from(EDIT_TIMER), interval: DOUBLE_CLICK_TIME, proc_va: 0, due });
+    }
+}
+
+/// The Edit control of a label being edited (comctl32 subclasses it so):
+/// Enter ends the edit keeping its text, Escape without; it wants every
+/// key, so a dialog's IsDialogMessage leaves Enter and Escape to it.
+/// Losing the focus ends it too (EN_KILLFOCUS, to the list).
+pub fn label_edit_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    match msg {
+        // WM_GETDLGCODE: DLGC_WANTARROWS | DLGC_WANTALLKEYS
+        0x0087 => 0x1 | 0x4,
+        0x0100 if wparam == VK_RETURN || wparam == VK_ESCAPE => {
+            let list = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            end_label_edit(ctx, memory, list, wparam == VK_RETURN);
+            0
+        }
+        // WM_CHAR of Enter and Escape: nothing to type.
+        0x0102 if wparam == VK_RETURN || wparam == VK_ESCAPE => 0,
+        _ => crate::win32::controls::control_proc(ctx, memory, "OTW_EditProc", hwnd, msg, wparam, lparam),
+    }
 }
 
 /// The SysListView32 window procedure (report view).
@@ -2049,11 +2479,15 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // LVM_DELETEITEM, LVM_DELETEALLITEMS
         0x1008 => {
+            if with_list(ctx, hwnd, |list| list.edit.is_some_and(|e| e.item == wparam as usize)) {
+                end_label_edit(ctx, memory, hwnd, false);
+            }
             let removed = with_list(ctx, hwnd, |list| list.items.remove(wparam as usize));
             invalidate_control(ctx, hwnd);
             u32::from(removed)
         }
         0x1009 => {
+            end_label_edit(ctx, memory, hwnd, false);
             with_list(ctx, hwnd, |list| {
                 list.items.clear();
                 list.top = 0;
@@ -2079,23 +2513,46 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let width = if mask & 2 != 0 { lvc(memory, lparam, 2) as i32 } else { 80 };
             let title_va = lvc(memory, lparam, 3);
             let title = if mask & 4 != 0 { text(memory, title_va, wide) } else { Vec::new() };
+            let fmt = if mask & 1 != 0 { lvc(memory, lparam, 1) } else { 0 };
+            // The header (#534), made for the first column if need be.
+            let header = ensure_header(ctx, memory, hwnd);
             let at = with_list(ctx, hwnd, |list| {
                 let at = (wparam as usize).min(list.columns.len());
-                list.columns.insert(at, (title, width));
+                list.columns.insert(at, (title.clone(), width));
                 at
             });
+            if header != 0 {
+                use crate::win32::header::{Change, HDF_STRING, HDI_FORMAT, HDI_TEXT, HDI_WIDTH, HDM_INSERTITEMW};
+                // The first column is always left-aligned.
+                let fmt = ((if at == 0 { fmt & !3 } else { fmt }) & !(HDF_STRING | 0x600)) | HDF_STRING;
+                let change = Change { mask: HDI_WIDTH | HDI_TEXT | HDI_FORMAT, text: Some(title), width, fmt, image: -1, ..Change::default() };
+                let x64 = memory.ptr_size() == 8;
+                let block = user::scratch(ctx, change.room(x64));
+                if block != 0 {
+                    change.write(memory, block, true);
+                    send_header(ctx, memory, header, HDM_INSERTITEMW, at as u32, block);
+                    user::free_scratch(ctx, block);
+                }
+                sync_columns(ctx, hwnd);
+            }
             invalidate_control(ctx, hwnd);
             at as u32
         }
         // LVM_GETCOLUMNA/W: what the mask asks of column wparam.
         0x1019 | 0x105F => {
+            // The header's, as Windows asks it (it has them first).
+            sync_columns(ctx, hwnd);
             let Some((title, width)) = with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).cloned()) else {
                 return 0;
             };
             let mask = lvc(memory, lparam, 0);
             let view = crate::win32::x64::View::new(memory, &crate::win32::x64::LVCOLUMN, lparam);
             if mask & 0x1 != 0 {
-                view.set(memory, 1, 0); // LVCF_FMT: LVCFMT_LEFT
+                // LVCF_FMT: the header's (the alignment, an image), else
+                // LVCFMT_LEFT.
+                let header = header_of(ctx, hwnd);
+                let fmt = if header == 0 { 0 } else { crate::win32::header::with_header(ctx, header, |h| h.items.get(wparam as usize).map_or(0, |i| i.fmt)) };
+                view.set(memory, 1, fmt & !(crate::win32::header::HDF_STRING | 0x600));
             }
             if mask & 0x2 != 0 {
                 view.set(memory, 2, width as u32); // LVCF_WIDTH
@@ -2118,6 +2575,29 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let title_va = lvc(memory, lparam, 3);
             let title = (mask & 0x4 != 0).then(|| text(memory, title_va, msg == 0x1060));
             let width = (mask & 0x2 != 0).then(|| lvc(memory, lparam, 2) as i32);
+            let header = header_of(ctx, hwnd);
+            if header != 0 {
+                // Through the header (HDM_SETITEM): the parent hears of it
+                // (HDN_ITEMCHANGING, HDN_ITEMCHANGED), as on Windows.
+                use crate::win32::header::{Change, HDF_STRING, HDI_FORMAT, HDI_TEXT, HDI_WIDTH};
+                if with_list(ctx, hwnd, |list| wparam as usize >= list.columns.len()) {
+                    return 0;
+                }
+                let mut change = Change { width: width.unwrap_or(0), ..Change::default() };
+                if width.is_some() {
+                    change.mask |= HDI_WIDTH;
+                }
+                if let Some(title) = title {
+                    change.mask |= HDI_TEXT;
+                    change.text = Some(title);
+                }
+                if mask & 0x1 != 0 {
+                    change.mask |= HDI_FORMAT;
+                    let fmt = lvc(memory, lparam, 1);
+                    change.fmt = ((if wparam == 0 { fmt & !3 } else { fmt }) & !(HDF_STRING | 0x600)) | HDF_STRING;
+                }
+                return u32::from(change_column(ctx, memory, hwnd, header, wparam as usize, &change));
+            }
             let found = with_list(ctx, hwnd, |list| {
                 let Some(column) = list.columns.get_mut(wparam as usize) else { return false };
                 if let Some(title) = title {
@@ -2141,29 +2621,31 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         0x103A => 1, // LVM_SETCOLUMNORDERARRAY
         // LVM_DELETECOLUMN
-        0x101C => u32::from(with_list(ctx, hwnd, |list| (wparam as usize) < list.columns.len() && { list.columns.remove(wparam as usize); true })),
+        0x101C => {
+            let removed = with_list(ctx, hwnd, |list| (wparam as usize) < list.columns.len() && {
+                list.columns.remove(wparam as usize);
+                true
+            });
+            let header = header_of(ctx, hwnd);
+            if removed && header != 0 {
+                send_header(ctx, memory, header, crate::win32::header::HDM_DELETEITEM, wparam, 0);
+                sync_columns(ctx, hwnd);
+            }
+            invalidate_control(ctx, hwnd);
+            u32::from(removed)
+        }
         // LVM_GETCOLUMNWIDTH, LVM_SETCOLUMNWIDTH (LVSCW_AUTOSIZE and
         // LVSCW_AUTOSIZE_USEHEADER measure the texts in the list's font;
         // another width under 0 fills the client)
-        0x101D => with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).map(|c| c.1 as u32).unwrap_or(0)),
+        0x101D => {
+            sync_columns(ctx, hwnd);
+            with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).map(|c| c.1 as u32).unwrap_or(0))
+        }
         0x101E => {
-            let full = client_size(ctx, hwnd).0;
             // The width is a short in the low word: WinForms sends
             // MAKELPARAM(LVSCW_AUTOSIZE, 0), 0xFFFF.
             let requested = lparam as u16 as i16 as i32;
-            let measured = matches!(requested, LVSCW_AUTOSIZE | LVSCW_AUTOSIZE_USEHEADER).then(|| autosize_width(ctx, memory, hwnd, wparam as usize, requested)).flatten();
-            with_list(ctx, hwnd, |list| {
-                let others: i32 = list.columns.iter().enumerate().filter(|(i, _)| *i != wparam as usize).map(|(_, c)| c.1).sum();
-                if let Some(column) = list.columns.get_mut(wparam as usize) {
-                    column.1 = match measured {
-                        Some(width) => width,
-                        None if requested < 0 => (full - others).max(40),
-                        None => requested,
-                    };
-                }
-            });
-            invalidate_control(ctx, hwnd);
-            1
+            u32::from(set_column_width(ctx, memory, hwnd, wparam as usize, requested))
         }
         // LVM_FINDITEMA/W(start, LVFINDINFO): the first item after
         // `start` (-1: from the first) with that lParam or text; -1 for
@@ -2334,6 +2816,10 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 return u32::MAX;
             }
             with_list(ctx, hwnd, |list| list.view = Some(wparam));
+            if wparam == LVS_REPORT {
+                ensure_header(ctx, memory, hwnd);
+            }
+            layout_header(ctx, memory, hwnd);
             invalidate_control(ctx, hwnd);
             1
         }
@@ -2346,7 +2832,31 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
             1
         }
-        // LVM_GETHEADER, LVM_GETIMAGELIST and the rest: none.
+        // LVM_GETHEADER: the column header, made in report view (#534).
+        0x101F => {
+            if view_of(ctx, hwnd) == LVS_REPORT {
+                ensure_header(ctx, memory, hwnd)
+            } else {
+                header_of(ctx, hwnd)
+            }
+        }
+        // LVM_EDITLABELA/W(item): edit its label (-1: end the edit, as
+        // losing the focus does); the edit, or 0 (#532).
+        0x1017 | 0x1076 => {
+            if wparam as i32 == -1 {
+                end_label_edit(ctx, memory, hwnd, true);
+                return 0;
+            }
+            begin_label_edit(ctx, memory, hwnd, wparam as usize)
+        }
+        // LVM_GETEDITCONTROL: the edit while a label is edited.
+        0x1018 => with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd)),
+        // LVM_CANCELEDITLABEL: the edit ends, its text not taken.
+        0x10B3 => {
+            end_label_edit(ctx, memory, hwnd, false);
+            0
+        }
+        // LVM_GETIMAGELIST and the rest: none.
         0x1000..=0x10FF => 0,
         0x000F => {
             paint_list(ctx, memory, hwnd);
@@ -2355,8 +2865,28 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x0014 => 1, // WM_ERASEBKGND
         // WM_LBUTTONDOWN / WM_LBUTTONDBLCLK: select; the checkbox toggles.
         0x0201 | 0x0203 => {
-            user::set_focus(ctx, memory, hwnd);
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+            // A second click on a selected item's label, in a list that
+            // had the focus, edits it unless a double click follows
+            // (LVS_EDITLABELS, #532); a double click edits nothing. The
+            // wait starts here: Windows' list takes the button's release
+            // in a loop of its own inside WM_LBUTTONDOWN, and WinForms
+            // never passes WM_LBUTTONUP on to it.
+            let had_focus = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+            edit_timer(ctx, memory, hwnd, false);
+            let editable = msg == 0x0201 && had_focus && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0);
+            let again = if editable {
+                let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+                let selected = hit >= 0 && with_list(ctx, hwnd, |list| list.items.state(hit as usize).unwrap_or(0) & LVIS_SELECTED != 0);
+                (selected && flags & LVHT_ONITEMLABEL != 0).then_some((hit as usize, true))
+            } else {
+                None
+            };
+            with_list(ctx, hwnd, |list| list.slow_click = again);
+            if again.is_some() {
+                edit_timer(ctx, memory, hwnd, true);
+            }
+            user::set_focus(ctx, memory, hwnd);
             let view = view_of(ctx, hwnd);
             if view != LVS_REPORT {
                 let Some(index) = icon_item_at(ctx, memory, hwnd, view, x, y) else { return 0 };
@@ -2419,6 +2949,15 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             if total == 0 {
                 return 0;
             }
+            // F2 edits the focused item's label (LVS_EDITLABELS, #532).
+            if wparam == VK_F2 {
+                let editable = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0);
+                let focused = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED).or_else(|| list.items.next(0, LVIS_SELECTED)));
+                if let (true, Some(index)) = (editable, focused) {
+                    begin_label_edit(ctx, memory, hwnd, index);
+                }
+                return 0;
+            }
             let current = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_SELECTED));
             // Enter opens the selected item.
             if wparam == 0x0D {
@@ -2454,8 +2993,85 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         0x0002 => {
+            edit_timer(ctx, memory, hwnd, false);
             ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().list_views.remove(&hwnd);
             0
+        }
+        // WM_CREATE: a report view makes its header (#534).
+        0x0001 => {
+            if view_of(ctx, hwnd) == LVS_REPORT {
+                ensure_header(ctx, memory, hwnd);
+            }
+            0
+        }
+        // WM_SIZE, WM_STYLECHANGED: the header follows.
+        0x0005 | 0x007D => {
+            layout_header(ctx, memory, hwnd);
+            invalidate_control(ctx, hwnd);
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_SETFONT: the header and an open edit take it too.
+        0x0030 => {
+            let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            let header = header_of(ctx, hwnd);
+            let edit = with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd));
+            for child in [header, edit] {
+                if child != 0 {
+                    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(child) {
+                        window.font = wparam;
+                    }
+                    invalidate_control(ctx, child);
+                }
+            }
+            layout_header(ctx, memory, hwnd);
+            invalidate_control(ctx, hwnd);
+            result
+        }
+        // WM_NOTIFY from the header (#534).
+        0x004E => {
+            let header = header_of(ctx, hwnd);
+            let from = if lparam == 0 { 0 } else { crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 0) };
+            if header != 0 && from == header {
+                return header_notification(ctx, memory, hwnd, lparam);
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_COMMAND from the label's edit: losing the focus ends the
+        // edit (its text kept); the rest goes to the parent.
+        0x0111 => {
+            let edit = with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd));
+            if edit == 0 || lparam != edit {
+                return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            }
+            if wparam >> 16 == EN_KILLFOCUS {
+                end_label_edit(ctx, memory, hwnd, true);
+                return 0;
+            }
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            if parent != 0 { user::send(ctx, memory, parent, msg, wparam, lparam) } else { 0 }
+        }
+        // WM_TIMER: a slow second click on a label edits it.
+        0x0113 if wparam == EDIT_TIMER => {
+            edit_timer(ctx, memory, hwnd, false);
+            if let Some((index, true)) = with_list(ctx, hwnd, |list| list.slow_click.take()) {
+                if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0) {
+                    begin_label_edit(ctx, memory, hwnd, index);
+                }
+            }
+            0
+        }
+        // WM_LBUTTONUP (when a program passes it on): let go off the
+        // label clicked again, it is not edited.
+        0x0202 => {
+            if let Some((index, true)) = with_list(ctx, hwnd, |list| list.slow_click) {
+                let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+                let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+                if hit != index as i32 || flags & LVHT_ONITEMLABEL == 0 {
+                    with_list(ctx, hwnd, |list| list.slow_click = None);
+                    edit_timer(ctx, memory, hwnd, false);
+                }
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
@@ -2503,6 +3119,8 @@ impl crate::win32::dlls::Dll for CommonControls {
             "OTW_PropSheetProc" => sheet_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TabProc" => tab_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_ListViewProc" => listview_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_HeaderProc" => crate::win32::header::header_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_LabelEditProc" => label_edit_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TreeViewProc" => treeview::treeview_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_RebarProc" => rebar::rebar_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_SubclassProc" => commctrl::subclass_proc(ctx, memory, hwnd, msg, wparam, lparam),
@@ -2965,7 +3583,7 @@ mod tests {
         short.set_text(1, Some(b"12".to_vec()));
         for font in [ListFont { handle, truetype: Some(truetype.clone()) }, ListFont { handle: 0, truetype: None }] {
             let layout = ReportLayout { header: font.header_height(), row_height: font.row_height(None), columns: &columns, checkboxes: false, image: None, list_width: 300 };
-            let texts = report_texts(&layout, &font, &[item.clone(), short.clone()], false);
+            let texts = report_texts(&layout, &font, &[item.clone(), short.clone()], false, true);
             let shown: Vec<&[u8]> = texts.iter().map(|t| &t.text[..]).collect();
             assert_eq!(texts.len(), 2 + 2 + 2, "two titles, two rows of two");
             for text in &texts {
@@ -3037,5 +3655,567 @@ mod tests {
         assert_eq!(hit(&ctx, &mut memory, hwnd, cell + 4, 5, false), (1, 0x55, LVHT_ONITEMICON));
         assert_eq!(hit(&ctx, &mut memory, hwnd, second.right + 1, 5, false).2, LVHT_NOWHERE, "past the label, in the cell");
         assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, second.right + 1, 5), Some(1), "a click in the cell picks it");
+    }
+
+
+    // ── The header (#534) and label editing (#532), as a program sees them ──
+
+    const PARENT_PROC: u32 = 0x40_9000;
+    const PARENT: u32 = 0x100;
+    /// OTW's procedures' addresses here.
+    const PROCS: [(u32, &str); 4] = [(0x7000_0300, "OTW_ListViewProc"), (0x7000_0304, "OTW_HeaderProc"), (0x7000_0308, "OTW_EditProc"), (0x7000_030C, "OTW_LabelEditProc")];
+
+    /// A notification as the parent read it: its code, then for
+    /// NMLISTVIEW iItem and iSubItem, for NMHEADER iItem and its HDITEM's
+    /// width (-1 without one), for NMLVDISPINFO iItem and lParam and its
+    /// text (None for a NULL pszText).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Seen(i32, i32, i32, Option<String>);
+
+    /// The memory of a program whose window (`PARENT`) holds the list: its
+    /// procedure records the WM_NOTIFYs it is sent, reading them in the
+    /// process's layout, and answers `answers[code]` (else 0).
+    struct Program {
+        memory: crate::win32::nt6::testing::Sparse,
+        seen: Vec<Seen>,
+        answers: std::collections::HashMap<i32, u32>,
+        /// What the parent does when told a code: (code, what) run with
+        /// the window's own memory (none: nothing).
+        commands: Vec<(u32, u32, u32, u32)>,
+    }
+
+    impl Program {
+        fn new(ptr_size: u32) -> Self {
+            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new() }
+        }
+
+        /// The notifications seen but LVN_ITEMCHANGED (selection), and
+        /// forget them.
+        fn take(&mut self) -> Vec<Seen> {
+            let seen = core::mem::take(&mut self.seen);
+            seen.into_iter().filter(|s| s.0 != LVN_ITEMCHANGED as i32).collect()
+        }
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(func, PARENT_PROC);
+            let (msg, wparam, lparam) = (args[1], args[2], args[3]);
+            if msg == WM_COMMAND {
+                self.commands.push((args[0], msg, wparam, lparam));
+            }
+            if msg != WM_NOTIFY {
+                return Some(0);
+            }
+            use crate::win32::x64::{View, LVITEM, NMHDR, NMLISTVIEW};
+            let x64 = self.memory.ptr_size() == 8;
+            let code = View::new(&self.memory, &NMHDR, lparam).get32(self, 2) as i32;
+            let seen = match code {
+                -399..=-300 => {
+                    let view = View::new(&self.memory, &crate::win32::header::NMHEADER, lparam);
+                    let item = view.get32(self, crate::win32::header::NMH_ITEM) as i32;
+                    let pitem = view.get32(self, crate::win32::header::NMH_PITEM);
+                    let width = if pitem == 0 {
+                        -1
+                    } else {
+                        let hditem = View::new(&self.memory, &crate::win32::header::HDITEM, pitem);
+                        if hditem.get32(self, 0) & 1 != 0 { hditem.get32(self, 1) as i32 } else { -1 }
+                    };
+                    Seen(code, item, width, None)
+                }
+                // NM_RELEASEDCAPTURE: a plain NMHDR.
+                -16 => Seen(code, 0, 0, None),
+                -105 | -106 | -175 | -176 => {
+                    let item = NMHDR.size(x64) + lparam;
+                    let lvitem = View::new(&self.memory, &LVITEM, item);
+                    let text = lvitem.get32(self, 5);
+                    let wide = code < -150;
+                    let text = (text != 0).then(|| crate::win32::nt6::read_text(self, text, wide));
+                    Seen(code, lvitem.get32(self, 1) as i32, lvitem.get32(self, 8) as i32, text)
+                }
+                _ => {
+                    let view = View::new(&self.memory, &NMLISTVIEW, lparam);
+                    Seen(code, view.get32(self, 4) as i32, view.get32(self, 5) as i32, None)
+                }
+            };
+            self.seen.push(seen);
+            Some(self.answers.get(&code).copied().unwrap_or(0))
+        }
+    }
+
+    /// A context whose OTW procedures are reachable, with the program's
+    /// top-level window, and a list in it (`style` and LVS_REPORT's view).
+    fn program_list(ptr_size: u32, style: u32) -> (ApiContext, Program, u32) {
+        let ctx = ApiContext {
+            builtin: std::rc::Rc::new(PROCS.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            procs: std::rc::Rc::new(PROCS.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().x64 = ptr_size == 8;
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+        ctx.shared.borrow_mut().gui.active_hwnd = PARENT;
+        let mut program = Program::new(ptr_size);
+        let params = user::CreateParams { class: "SysListView32".into(), style: 0x5000_0000 | style, parent: PARENT, width: 300, height: 200, ..Default::default() };
+        let list = user::create_window(&ctx, &mut program, params);
+        assert_ne!(list, 0);
+        (ctx, program, list)
+    }
+
+    /// LVM_INSERTCOLUMNW and LVM_INSERTITEMW, in the program's layout.
+    fn fill(ctx: &ApiContext, program: &mut Program, list: u32, columns: &[(&str, i32)], items: &[&str]) {
+        use crate::win32::nt6::testing::wide;
+        for (index, (title, width)) in columns.iter().enumerate() {
+            let text = 0x6_0000 + 0x100 * index as u32;
+            program.write_bytes(text, &wide(title)).unwrap();
+            let column = 0x5_0000;
+            let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVCOLUMN, column);
+            for (field, value) in [(0, 0x7), (1, 0), (2, *width as u32), (3, text)] {
+                view.set(program, field, value);
+            }
+            assert_eq!(listview_proc(ctx, program, list, 0x1061, index as u32, column), index as u32);
+        }
+        for (index, label) in items.iter().enumerate() {
+            let text = 0x6_8000 + 0x100 * index as u32;
+            program.write_bytes(text, &wide(label)).unwrap();
+            let item = 0x5_1000;
+            let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVITEM, item);
+            for (field, value) in [(0, 1 | 4), (1, index as u32), (5, text), (8, 0x50 + index as u32)] {
+                view.set(program, field, value);
+            }
+            assert_eq!(listview_proc(ctx, program, list, 0x104D, 0, item), index as u32);
+        }
+    }
+
+    fn send(ctx: &ApiContext, program: &mut Program, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+        user::send(ctx, program, hwnd, msg, wparam, lparam)
+    }
+
+    fn at(x: i32, y: i32) -> u32 {
+        (x as u32 & 0xFFFF) | (y as u32) << 16
+    }
+
+    const HDN_ITEMCHANGING: i32 = -300;
+    const HDN_ITEMCHANGED: i32 = -301;
+    const HDN_ITEMCLICK: i32 = -302;
+    const HDN_DIVIDERDBLCLICK: i32 = -305;
+    const HDN_BEGINTRACK: i32 = -306;
+    const HDN_ENDTRACK: i32 = -307;
+    const HDN_TRACK: i32 = -308;
+
+    /// #534: a report view makes a SysHeader32 child at its top
+    /// (LVM_GETHEADER), its columns the header's items (HDM_GETITEMCOUNT,
+    /// HDM_GETITEMRECT, HDM_GETITEM, HDM_LAYOUT, HDM_HITTEST), in both
+    /// layouts.
+    #[test]
+    fn a_report_view_has_a_header_control_with_its_columns() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            let header = listview_proc(&ctx, &mut program, list, 0x101F, 0, 0);
+            assert_ne!(header, 0, "LVM_GETHEADER");
+            let window = ctx.shared.borrow().gui.window(header).cloned().unwrap();
+            assert_eq!((window.class.as_str(), window.parent), ("SysHeader32", list));
+            assert_eq!(window.style & crate::win32::header::HDS_BUTTONS, crate::win32::header::HDS_BUTTONS);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One", "Two"]);
+            assert_eq!(send(&ctx, &mut program, header, 0x1200, 0, 0), 2, "HDM_GETITEMCOUNT");
+            let height = ListFont::of(&ctx, list).header_height();
+            let rect = 0x7_0000;
+            assert_eq!(send(&ctx, &mut program, header, 0x1207, 1, rect), 1);
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, rect), Some(crate::win32::gfx::Rect::new(100, 0, 160, height)), "HDM_GETITEMRECT");
+            // HDM_GETITEMW: the title and width.
+            let item = 0x7_1000;
+            let hditem = crate::win32::x64::View::new(&program, &crate::win32::header::HDITEM, item);
+            for (field, value) in [(0, 0x3), (2, 0x7_2000), (4, 32)] {
+                hditem.set(&mut program, field, value);
+            }
+            assert_eq!(send(&ctx, &mut program, header, 0x120B, 1, item), 1);
+            assert_eq!((crate::win32::nt6::read_text(&mut program, 0x7_2000, true).as_str(), hditem.get32(&mut program, 1)), ("Size", 60));
+            // HDM_LAYOUT: the header at the rectangle's top, as high as
+            // its font's; the rectangle under it.
+            let (layout, pos) = (0x7_3000, 0x7_3100);
+            let _ = crate::win32::gdi::write_rect(&mut program, rect, crate::win32::gfx::Rect::new(0, 0, 300, 200));
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::CBT_CREATEWND, layout);
+            view.set(&mut program, 0, rect);
+            view.set(&mut program, 1, pos);
+            assert_eq!(send(&ctx, &mut program, header, 0x1205, 0, layout), 1);
+            let wp = crate::win32::x64::View::new(&program, &crate::win32::x64::WINDOWPOS, pos);
+            assert_eq!((wp.get32(&mut program, 0), wp.get32(&mut program, 4), wp.get32(&mut program, 5)), (header, 300, height as u32));
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, rect).map(|r| r.top), Some(height));
+            // HDM_HITTEST: on the second title, on the first's divider.
+            for (x, flags, item) in [(130, crate::win32::header::HHT_ONHEADER, 1), (98, crate::win32::header::HHT_ONDIVIDER, 0)] {
+                let _ = program.write_u32(rect, x);
+                let _ = program.write_u32(rect + 4, 5);
+                assert_eq!(send(&ctx, &mut program, header, 0x1206, 0, rect), item, "HDM_HITTEST at {x}");
+                assert_eq!(program.read_u32(rect + 8), Some(flags));
+            }
+            // The header covers the list's top: as wide as the list, its
+            // font's height, shown.
+            let w = ctx.shared.borrow().gui.window(header).cloned().unwrap();
+            assert_eq!((w.x, w.y, w.width, w.height, w.visible), (0, 0, 300, height, true));
+            // LVM_GETCOLUMNWIDTH from the header's.
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 1, 0), 60);
+        }
+    }
+
+    /// #534: a click on a column's title is LVN_COLUMNCLICK (iItem -1,
+    /// iSubItem the column), then the header's HDN_ITEMCLICK handed on,
+    /// in the parent's character set (ANSI here), in both layouts; a
+    /// press let go elsewhere clicks nothing; the mouse let go is
+    /// NM_RELEASEDCAPTURE; LVS_NOSORTHEADER titles are no buttons.
+    #[test]
+    fn a_click_on_a_title_is_a_column_click() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One"]);
+            let header = header_of(&ctx, list);
+            program.take();
+            send(&ctx, &mut program, header, 0x0201, 0, at(130, 5));
+            assert_eq!(ctx.shared.borrow().gui.capture, header, "the header captures the mouse");
+            send(&ctx, &mut program, header, 0x0202, 0, at(131, 6));
+            assert_eq!(program.take(), vec![Seen(LVN_COLUMNCLICK as i32, -1, 1, None), Seen(HDN_ITEMCLICK, 1, -1, None), Seen(-16, 0, 0, None)], "{ptr_size}");
+            assert_eq!(ctx.shared.borrow().gui.capture, 0);
+            send(&ctx, &mut program, header, 0x0201, 0, at(130, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(30, 5));
+            assert_eq!(program.take(), vec![Seen(-16, 0, 0, None)], "let go on another title");
+            // The header's own parent (the list) hears, after
+            // HDN_ITEMCLICK, NM_RELEASEDCAPTURE: WinForms raises
+            // ColumnClick there. (Its character set stays the one it
+            // was made with: Unicode for a list.)
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().parent = PARENT;
+            send(&ctx, &mut program, header, 0x0201, 0, at(130, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(130, 5));
+            assert_eq!(program.take(), vec![Seen(HDN_ITEMCLICK, 1, -1, None), Seen(-16, 0, 0, None)], "{ptr_size}");
+        }
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT | LVS_NOSORTHEADER);
+        fill(&ctx, &mut program, list, &[("Name", 100)], &[]);
+        let header = header_of(&ctx, list);
+        program.take();
+        send(&ctx, &mut program, header, 0x0201, 0, at(30, 5));
+        send(&ctx, &mut program, header, 0x0202, 0, at(30, 5));
+        assert_eq!(program.take(), vec![]);
+    }
+
+    /// #534: dragging a divider resizes its column as it goes
+    /// (HDS_FULLDRAG): HDN_BEGINTRACK, then each move HDN_TRACK,
+    /// HDN_ITEMCHANGING and HDN_ITEMCHANGED with the new width, and when
+    /// let go HDN_ENDTRACK and the width set again (what WinForms takes);
+    /// the list's column follows. HDN_TRACK answered TRUE ends the drag. A parent refusing the change
+    /// (HDN_ITEMCHANGING TRUE) keeps the width; refusing HDN_BEGINTRACK
+    /// keeps the divider still. LVM_SETCOLUMNWIDTH goes through the
+    /// header too, and a double click on a divider autosizes the column.
+    #[test]
+    fn dragging_a_divider_resizes_its_column() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One"]);
+            let header = header_of(&ctx, list);
+            program.take();
+            send(&ctx, &mut program, header, 0x0201, 0, at(98, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(128, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(128, 5));
+            assert_eq!(
+                program.take(),
+                vec![
+                    Seen(HDN_BEGINTRACK, 0, 100, None),
+                    Seen(HDN_TRACK, 0, 130, None),
+                    Seen(HDN_ITEMCHANGING, 0, 130, None),
+                    Seen(HDN_ITEMCHANGED, 0, 130, None),
+                    Seen(HDN_ENDTRACK, 0, 130, None),
+                    Seen(HDN_ITEMCHANGING, 0, 130, None),
+                    Seen(HDN_ITEMCHANGED, 0, 130, None),
+                    Seen(-16, 0, 0, None)
+                ],
+                "{ptr_size}"
+            );
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 130, "the list's column");
+            // HDN_TRACK answered TRUE ends the drag there: no change.
+            program.answers.insert(HDN_TRACK, 1);
+            send(&ctx, &mut program, header, 0x0201, 0, at(128, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(140, 5));
+            assert_eq!(ctx.shared.borrow().gui.capture, 0, "the drag ended");
+            send(&ctx, &mut program, header, 0x0202, 0, at(140, 5));
+            assert_eq!(program.take(), vec![Seen(HDN_BEGINTRACK, 0, 130, None), Seen(HDN_TRACK, 0, 142, None), Seen(HDN_ENDTRACK, 0, 142, None)]);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 130);
+            program.answers.clear();
+            let rect = 0x7_0000;
+            send(&ctx, &mut program, header, 0x1207, 1, rect);
+            assert_eq!(program.read_u32(rect), Some(130), "the next title moved");
+            // Refused: the width stays.
+            program.answers.insert(HDN_ITEMCHANGING, 1);
+            send(&ctx, &mut program, header, 0x0201, 0, at(128, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(150, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(150, 5));
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 130);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101E, 1, 70), 0, "LVM_SETCOLUMNWIDTH refused too");
+            program.answers.clear();
+            program.take();
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101E, 1, 70), 1);
+            assert_eq!(program.take(), vec![Seen(HDN_ITEMCHANGING, 1, 70, None), Seen(HDN_ITEMCHANGED, 1, 70, None)], "LVM_SETCOLUMNWIDTH");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 1, 0), 70);
+            // No tracking when HDN_BEGINTRACK is refused.
+            program.answers.insert(HDN_BEGINTRACK, 1);
+            send(&ctx, &mut program, header, 0x0201, 0, at(128, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(160, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(160, 5));
+            assert_eq!(program.take(), vec![Seen(HDN_BEGINTRACK, 0, 130, None)]);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 130);
+            // A double click on the divider: the column fits its texts.
+            program.answers.clear();
+            send(&ctx, &mut program, header, 0x0203, 0, at(128, 5));
+            let fitted = user::text_width(b"One") + TRAILING_LABEL_PADDING;
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0) as i32, fitted);
+            assert_eq!(program.take(), vec![Seen(HDN_ITEMCHANGING, 0, fitted, None), Seen(HDN_ITEMCHANGED, 0, fitted, None), Seen(HDN_DIVIDERDBLCLICK, 0, -1, None)]);
+        }
+    }
+
+    /// #534: a program changing a title through the header
+    /// (HDM_SETITEM, as sort arrows are set) changes the list's column;
+    /// LVM_SETCOLUMN and LVM_DELETECOLUMN change the header's; the
+    /// columns' widths are the header's.
+    #[test]
+    fn the_header_and_the_columns_stay_one() {
+        use crate::win32::nt6::testing::wide;
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+        fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &[]);
+        let header = header_of(&ctx, list);
+        let item = 0x7_1000;
+        program.write_bytes(0x7_2000, &wide("Bytes")).unwrap();
+        let hditem = crate::win32::x64::View::new(&program, &crate::win32::header::HDITEM, item);
+        for (field, value) in [(0, 0x2 | 0x4), (2, 0x7_2000), (5, crate::win32::header::HDF_STRING | crate::win32::header::HDF_SORTUP)] {
+            hditem.set(&mut program, field, value);
+        }
+        assert_eq!(send(&ctx, &mut program, header, 0x120C, 1, item), 1, "HDM_SETITEMW");
+        assert_eq!(with_list(&ctx, list, |l| l.columns[1].0.clone()), b"Bytes");
+        assert_eq!(crate::win32::header::with_header(&ctx, header, |h| h.items[1].fmt) & crate::win32::header::HDF_SORTUP, crate::win32::header::HDF_SORTUP);
+        // LVM_SETCOLUMNW: the header's title.
+        program.write_bytes(0x7_2100, &wide("Größe")).unwrap();
+        let column = 0x5_0000;
+        let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVCOLUMN, column);
+        for (field, value) in [(0, 0x4), (3, 0x7_2100)] {
+            view.set(&mut program, field, value);
+        }
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1060, 1, column), 1);
+        assert_eq!(crate::win32::header::with_header(&ctx, header, |h| h.items[1].text.clone()), with_list(&ctx, list, |l| l.columns[1].0.clone()));
+        // LVM_GETCOLUMNWIDTH asks the header, as Windows does: a width the
+        // header has before the list hears of it (WinForms reads it while
+        // HDN_ITEMCHANGED is on its way to the list).
+        crate::win32::header::with_header(&ctx, header, |h| h.items[0].width = 77);
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 77);
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101C, 0, 0), 1, "LVM_DELETECOLUMN");
+        assert_eq!(send(&ctx, &mut program, header, 0x1200, 0, 0), 1);
+    }
+
+    /// A list in an icon view makes no header until it is asked for one
+    /// in report view; LVS_NOCOLUMNHEADER keeps it hidden.
+    #[test]
+    fn a_header_only_shows_in_report_view() {
+        let (ctx, mut program, list) = program_list(4, LVS_ICON);
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101F, 0, 0), 0);
+        listview_proc(&ctx, &mut program, list, 0x108E, LVS_REPORT, 0);
+        let header = header_of(&ctx, list);
+        assert_ne!(header, 0, "LVM_SETVIEW to report view makes it");
+        assert!(ctx.shared.borrow().gui.window(header).unwrap().visible);
+        listview_proc(&ctx, &mut program, list, 0x108E, LVS_LIST, 0);
+        assert!(!ctx.shared.borrow().gui.window(header).unwrap().visible, "hidden in list view");
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT | LVS_NOCOLUMNHEADER);
+        let header = listview_proc(&ctx, &mut program, list, 0x101F, 0, 0);
+        assert!(header != 0 && !ctx.shared.borrow().gui.window(header).unwrap().visible);
+    }
+
+    /// The text an item's label has now.
+    fn label(ctx: &ApiContext, program: &mut Program, list: u32, index: usize) -> String {
+        String::from_utf8(display_text(ctx, program, list, index, 0)).unwrap()
+    }
+
+    fn type_into(ctx: &ApiContext, edit: u32, text: &str) {
+        ctx.shared.borrow_mut().gui.window_mut(edit).unwrap().text = text.as_bytes().to_vec();
+    }
+
+    const BEGIN: i32 = -105;
+    const END: i32 = -106;
+
+    /// #532: LVM_EDITLABEL opens an Edit control over the item's label
+    /// with its text, in the list's font, and tells the parent
+    /// (LVN_BEGINLABELEDIT: the item, its lParam and text); LVM_GETEDITCONTROL
+    /// gives it. Enter ends it: LVN_ENDLABELEDIT with the typed text, which
+    /// the item takes only when the parent answers TRUE; the edit goes and
+    /// the list has the focus again. In both layouts.
+    #[test]
+    fn enter_ends_a_label_edit_with_its_text() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_EDITLABELS);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["One", "Two"]);
+            program.take();
+            let edit = listview_proc(&ctx, &mut program, list, 0x1076, 1, 0);
+            assert_ne!(edit, 0, "LVM_EDITLABELW");
+            assert_eq!(program.take(), vec![Seen(BEGIN, 1, 0x51, Some("Two".into()))], "{ptr_size}");
+            let window = ctx.shared.borrow().gui.window(edit).cloned().unwrap();
+            assert_eq!((window.class.as_str(), window.parent, window.text.as_slice(), window.visible), ("Edit", list, &b"Two"[..], true));
+            assert_eq!(window.wndproc, 0x7000_030C, "comctl32's label edit procedure");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1018, 0, 0), edit, "LVM_GETEDITCONTROL");
+            assert_eq!(ctx.shared.borrow().gui.focus_hwnd, edit);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x102C, 1, LVIS_SELECTED | LVIS_FOCUSED), LVIS_SELECTED | LVIS_FOCUSED, "the item is selected");
+            let label = item_rects(&ctx, &mut program, list, 1).unwrap().label;
+            assert_eq!((window.x, window.y), (label.left, label.top - 1), "over its label");
+            assert_eq!(send(&ctx, &mut program, edit, 0x0087, VK_RETURN, 0), 0x5, "it wants Enter and Escape");
+            type_into(&ctx, edit, "Zwei");
+            send(&ctx, &mut program, edit, 0x0100, VK_RETURN, 0);
+            assert_eq!(program.take(), vec![Seen(END, 1, 0x51, Some("Zwei".into()))]);
+            assert!(ctx.shared.borrow().gui.window(edit).is_none(), "the edit is gone");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1018, 0, 0), 0);
+            assert_eq!(ctx.shared.borrow().gui.focus_hwnd, list);
+            assert_eq!(super::tests::label(&ctx, &mut program, list, 1), "Two", "the parent answered FALSE");
+            program.answers.insert(END, 1);
+            let edit = listview_proc(&ctx, &mut program, list, 0x1076, 1, 0);
+            type_into(&ctx, edit, "Zwei");
+            send(&ctx, &mut program, edit, 0x0100, VK_RETURN, 0);
+            assert_eq!(super::tests::label(&ctx, &mut program, list, 1), "Zwei", "TRUE: the item takes it");
+        }
+    }
+
+    /// #532: Escape, LVM_CANCELEDITLABEL and an unchanged text end an edit
+    /// with no text (a NULL pszText), the item keeping its own; losing
+    /// the focus ends it with its text; a parent refusing
+    /// LVN_BEGINLABELEDIT (TRUE) leaves no edit; LVM_EDITLABEL past the
+    /// items opens none.
+    #[test]
+    fn escape_and_the_focus_end_a_label_edit() {
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT | LVS_EDITLABELS);
+        fill(&ctx, &mut program, list, &[("Name", 100)], &["One", "Two"]);
+        program.answers.insert(END, 1);
+        program.take();
+        let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
+        type_into(&ctx, edit, "Uno");
+        send(&ctx, &mut program, edit, 0x0100, VK_ESCAPE, 0);
+        assert_eq!(program.take(), vec![Seen(BEGIN, 0, 0x50, Some("One".into())), Seen(END, 0, 0x50, None)]);
+        assert_eq!(super::tests::label(&ctx, &mut program, list, 0), "One");
+        let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
+        type_into(&ctx, edit, "Uno");
+        listview_proc(&ctx, &mut program, list, 0x10B3, 0, 0);
+        assert_eq!(program.take()[1], Seen(END, 0, 0x50, None), "LVM_CANCELEDITLABEL");
+        assert!(ctx.shared.borrow().gui.window(edit).is_none());
+        let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
+        send(&ctx, &mut program, edit, 0x0100, VK_RETURN, 0);
+        assert_eq!(program.take()[1], Seen(END, 0, 0x50, None), "the same text");
+        // The focus elsewhere (the program's window): its text is kept.
+        let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
+        type_into(&ctx, edit, "Uno");
+        user::set_focus(&ctx, &mut program, PARENT);
+        assert_eq!(program.take()[1], Seen(END, 0, 0x50, Some("Uno".into())));
+        assert!(ctx.shared.borrow().gui.window(edit).is_none());
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, PARENT, "the focus stays where it went");
+        assert_eq!(super::tests::label(&ctx, &mut program, list, 0), "Uno");
+        // In a dialog's message loop (IsDialogMessage) Escape is the
+        // edit's (DLGC_WANTALLKEYS), not the window's IDCANCEL.
+        let edit = listview_proc(&ctx, &mut program, list, 0x1076, 1, 0);
+        program.take();
+        program.commands.clear();
+        let msg = 0x7_8000;
+        let view = crate::win32::x64::View::new(&program, &crate::win32::x64::MSG, msg);
+        for (field, value) in [(0, edit), (1, 0x0100), (2, VK_ESCAPE), (3, 0x0001_0001)] {
+            view.set(&mut program, field, value);
+        }
+        let import = crate::kernel::pe::ImportName::ByName("IsDialogMessageA".into());
+        let handled = crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", &import, &[PARENT, msg], 0).map(|o| o.value);
+        assert_eq!(handled, Some(1));
+        assert!(program.commands.is_empty(), "no IDCANCEL: {:?}", program.commands);
+        assert_eq!(program.take(), vec![Seen(END, 1, 0x51, None)]);
+        assert!(ctx.shared.borrow().gui.window(edit).is_none());
+        // Refused.
+        program.answers.insert(BEGIN, 1);
+        let before = ctx.shared.borrow().gui.windows.len();
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1076, 1, 0), 0);
+        assert_eq!(ctx.shared.borrow().gui.windows.len(), before, "no edit left");
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1018, 0, 0), 0);
+        program.answers.clear();
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1076, 7, 0), 0, "no such item");
+    }
+
+    /// #532: in an LVS_EDITLABELS list with the focus, F2 edits the
+    /// focused item, and a second click on a selected item's label edits
+    /// it once the double-click time has passed (WM_TIMER) unless a double
+    /// click came or the button was let go off the label; without
+    /// LVS_EDITLABELS neither does.
+    #[test]
+    fn f2_and_a_slow_second_click_edit_a_label() {
+        for style in [LVS_REPORT | LVS_EDITLABELS, LVS_REPORT] {
+            let editable = style & LVS_EDITLABELS != 0;
+            let (ctx, mut program, list) = program_list(4, style);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["One", "Two"]);
+            let second = item_rects(&ctx, &mut program, list, 1).unwrap().text;
+            let on_label = at(second.left + 3, second.top + 3);
+            // The first click selects and focuses; nothing to edit yet.
+            send(&ctx, &mut program, list, 0x0201, 1, on_label);
+            send(&ctx, &mut program, list, 0x0202, 0, on_label);
+            let timer = |ctx: &ApiContext| ctx.shared.borrow().gui.timers.iter().any(|t| t.hwnd == list && t.id == u64::from(EDIT_TIMER));
+            assert!(!timer(&ctx));
+            // The second: the timer, then the edit.
+            send(&ctx, &mut program, list, 0x0201, 1, on_label);
+            send(&ctx, &mut program, list, 0x0202, 0, on_label);
+            assert_eq!(timer(&ctx), editable);
+            send(&ctx, &mut program, list, 0x0113, EDIT_TIMER, 0);
+            assert!(!timer(&ctx));
+            let edit = listview_proc(&ctx, &mut program, list, 0x1018, 0, 0);
+            assert_eq!(edit != 0, editable, "{style:#x}");
+            if editable {
+                send(&ctx, &mut program, edit, 0x0100, VK_ESCAPE, 0);
+            }
+            // A double click edits nothing.
+            send(&ctx, &mut program, list, 0x0201, 1, on_label);
+            send(&ctx, &mut program, list, 0x0202, 0, on_label);
+            send(&ctx, &mut program, list, 0x0203, 1, on_label);
+            send(&ctx, &mut program, list, 0x0202, 0, on_label);
+            assert!(!timer(&ctx), "the double click stopped it");
+            send(&ctx, &mut program, list, 0x0113, EDIT_TIMER, 0);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1018, 0, 0), 0);
+            // Let go off the label: no edit.
+            send(&ctx, &mut program, list, 0x0201, 1, on_label);
+            assert_eq!(timer(&ctx), editable);
+            send(&ctx, &mut program, list, 0x0202, 0, at(second.right + 20, second.top + 3));
+            assert!(!timer(&ctx));
+            // WinForms keeps WM_LBUTTONUP from the list (Windows' list
+            // takes it in WM_LBUTTONDOWN's loop): the press alone is the
+            // second click.
+            send(&ctx, &mut program, list, 0x0201, 1, on_label);
+            send(&ctx, &mut program, list, 0x0113, EDIT_TIMER, 0);
+            let edit = listview_proc(&ctx, &mut program, list, 0x1018, 0, 0);
+            assert_eq!(edit != 0, editable);
+            if editable {
+                send(&ctx, &mut program, edit, 0x0100, VK_ESCAPE, 0);
+            }
+            // F2.
+            send(&ctx, &mut program, list, 0x0100, VK_F2, 0);
+            let edit = listview_proc(&ctx, &mut program, list, 0x1018, 0, 0);
+            assert_eq!(edit != 0, editable);
+            if editable {
+                assert_eq!(ctx.shared.borrow().gui.window(edit).unwrap().text, b"Two");
+            }
+        }
+    }
+
+    /// #532: NMLISTVIEW's iItem follows its 24-byte NMHDR in a 64-bit
+    /// process (it was read 4 bytes early).
+    #[test]
+    fn nmlistview_is_laid_out_as_windows_does() {
+        use crate::win32::x64::NMLISTVIEW;
+        assert_eq!((NMLISTVIEW.size(false), NMLISTVIEW.size(true)), (44, 64));
+        let memory = crate::win32::nt6::testing::Sparse::new(8);
+        let view = crate::win32::x64::View::new(&memory, &NMLISTVIEW, 0);
+        assert_eq!((view.at(4), view.at(5), view.at(11)), (24, 28, 56));
+        let memory = crate::win32::nt6::testing::Sparse::new(4);
+        let view = crate::win32::x64::View::new(&memory, &NMLISTVIEW, 0);
+        assert_eq!((view.at(4), view.at(5), view.at(11)), (12, 16, 40));
     }
 }

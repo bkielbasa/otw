@@ -1850,8 +1850,9 @@ fn edit_proc(
             code &= !0x2;
             // DLGC_WANTALLKEYS, but for Enter only with ES_WANTRETURN:
             // without it Enter in a dialog presses the default button
-            // (Windows' edit hands it on to the dialog).
-            if multiline && (wparam != 0x0D || style & 0x1000 != 0) {
+            // (Windows' edit hands it on to the dialog). Escape is the
+            // dialog's too (Windows' edit closes it, WM_CLOSE: IDCANCEL).
+            if multiline && (wparam != 0x0D || style & 0x1000 != 0) && wparam != 0x1B {
                 code |= 0x4;
             }
             code
@@ -4676,7 +4677,9 @@ fn is_dialog_message(
                 }
                 return true;
             }
-            0x1B => {
+            // Escape cancels the dialog, unless the control wants it (a
+            // list view's label edit, #532: DLGC_WANTALLKEYS).
+            0x1B if code & DLGC_WANTMESSAGE == 0 => {
                 let control = dialog_item(ctx, dialog, 2);
                 ctx.shared
                     .borrow_mut()
@@ -6910,6 +6913,11 @@ mod tests {
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x36;
         assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x36)));
         assert!(program.commands().is_empty());
+        // Escape from either is the dialog's: Cancel (#532: a control
+        // wanting it, DLGC_WANTMESSAGE, would take it).
+        let escape = |hwnd: u32| GuestMessage { hwnd, message: WM_KEYDOWN, wparam: 0x1B, lparam: user::key_lparam(0x1B) };
+        assert!(is_dialog_message(&ctx, &mut program, 0x30, escape(0x36)));
+        assert_eq!(program.commands(), [(0x30, 2, BN_CLICKED, 0x33)]);
         // A focused push button is pressed itself.
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x33;
         assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x33)));
