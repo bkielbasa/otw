@@ -21,7 +21,7 @@ use crate::platform::prelude::*;
 
 use super::panel::Scale;
 use super::quick::{self, ClockText, Outcome, Quick, Snapshot, View};
-use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TrayEvent, TASKBAR_HEIGHT};
+use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TrayEvent, TASKBAR_HEIGHT, TRAY_SLOT};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::security::Token;
@@ -489,6 +489,17 @@ impl Shell {
     /// (`Shell_NotifyIconGetRect`).
     pub fn program_icon_rects(&self) -> Vec<Rect> {
         (0..self.tray.len()).map(|i| self.tray_icon_rect(i)).collect()
+    }
+
+    /// How the programs' icons are laid out (`Shell_NotifyIconGetRect`
+    /// right after `NIM_ADD`, #564): the last is beside the clock whatever
+    /// their number, each before it a slot further left.
+    pub fn program_icon_slots(&self) -> crate::win32::notifyicon::Slots {
+        // (The slot after the last, as the tray is now, is where the
+        // last one is once the tray has grown a slot.)
+        let next = self.tray_icon_rect(self.tray.len());
+        let last = Rect::new(next.left - TRAY_SLOT, next.top, next.right - TRAY_SLOT, next.bottom);
+        crate::win32::notifyicon::Slots { last, stride: TRAY_SLOT }
     }
 
     /// `NIM_SETFOCUS`: the keyboard back on program icon `index`, as

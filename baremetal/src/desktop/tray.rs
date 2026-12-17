@@ -51,7 +51,7 @@ impl Desktop {
                 }
                 let Some(mut shared) = look_state_mut(r, Look::Other) else {
                     if !r.lock.abandoned() {
-                        self.tray.busy(r.id, announce);
+                        self.tray.busy(r.id, r.pid, announce);
                     }
                     continue;
                 };

@@ -412,7 +412,20 @@ pub fn shell_notify_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, message
     let parsed = parse(&bytes, ptr, wide);
     let mut shared = ctx.shared.borrow_mut();
     let gui = &mut shared.gui;
+    let find = |tray: &[TrayIcon]| {
+        let by_guid = parsed.flags & NIF_GUID != 0 && parsed.guid.is_some_and(|g| g != [0; 16]);
+        tray.iter().find(|t| if by_guid { t.guid == parsed.guid } else { t.hwnd == parsed.hwnd && t.id == parsed.id }).map(|t| (t.hwnd, t.id, t.guid, !t.hidden))
+    };
+    let before = find(&gui.tray);
     let ok = apply(&mut gui.tray, &mut gui.tray_requests, message, &parsed);
+    // Where it is, at once (#564).
+    let pid = shared.pid;
+    match (before, find(&shared.gui.tray)) {
+        (Some((hwnd, id, _, true)), after) if !after.is_some_and(|a| a.3) => removed(pid, hwnd, id),
+        (before, Some((hwnd, id, guid, true))) if !before.is_some_and(|b| b.3) => added(pid, hwnd, id, guid),
+        _ => {}
+    }
+    let gui = &mut shared.gui;
     if std::env::var_os("OTW_TRACE_TRAY").is_some() {
         eprintln!("[tray] Shell_NotifyIcon{} {message} hwnd {:#x} id {} flags {:#x}: {ok}", if wide { "W" } else { "A" }, parsed.hwnd, parsed.id, parsed.flags);
     }
@@ -432,22 +445,141 @@ pub struct Placed {
     pub rect: Rect,
 }
 
-/// Where the taskbar shows the programs' icons (the desktop keeps it up
-/// to date), for `Shell_NotifyIconGetRect`.
-static PLACED: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
+/// How the taskbar lays the programs' icons out: the last one is at
+/// `last` (beside the clock, however many there are), each before it
+/// `stride` pixels further left. A new icon goes last, the others move
+/// left a slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots {
+    pub last: Rect,
+    pub stride: i32,
+}
 
-/// The taskbar shows the programs' icons at these places.
-pub fn publish(placed: Vec<Placed>) {
-    *PLACED.lock().unwrap_or_else(|e| e.into_inner()) = placed;
+impl Slots {
+    /// Where icon `index` of `count` is.
+    pub fn rect(&self, index: usize, count: usize) -> Rect {
+        let dx = (count.saturating_sub(1 + index)) as i32 * self.stride;
+        Rect::new(self.last.left - dx, self.last.top, self.last.right - dx, self.last.bottom)
+    }
+}
+
+/// An icon in [`Places`]: placed by the desktop, or added by its program
+/// since the desktop last gathered the icons (`added`: when, in
+/// [`Places::sequence`]'s count) and placed where the taskbar will show
+/// it (#564).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Entry {
+    placed: Placed,
+    added: Option<u64>,
+}
+
+/// Where the taskbar shows the programs' icons, for
+/// `Shell_NotifyIconGetRect`: as the desktop last published it, plus the
+/// icons added since, which it has not gathered yet.
+#[derive(Debug)]
+struct Places {
+    icons: Vec<Entry>,
+    slots: Option<Slots>,
+    /// Icons added so far.
+    sequence: u64,
+}
+
+static PLACES: Mutex<Places> = Mutex::new(Places { icons: Vec::new(), slots: None, sequence: 0 });
+
+fn places() -> std::sync::MutexGuard<'static, Places> {
+    PLACES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Places {
+    fn matches(p: &Placed, pid: u32, hwnd: u32, id: u32) -> bool {
+        p.pid == pid && p.hwnd == hwnd && p.id == id
+    }
+
+    /// Icon `entry`, not yet gathered: after its program's others, or
+    /// last.
+    fn insert(&mut self, entry: Entry) {
+        let at = self.icons.iter().rposition(|e| e.placed.pid == entry.placed.pid).map_or(self.icons.len(), |i| i + 1);
+        self.icons.insert(at, entry);
+    }
+
+    /// Every icon where the taskbar's layout puts it.
+    fn lay_out(&mut self) {
+        let Some(slots) = self.slots else { return };
+        let count = self.icons.len();
+        for (index, entry) in self.icons.iter_mut().enumerate() {
+            entry.placed.rect = slots.rect(index, count);
+        }
+    }
+}
+
+/// How many icons programs have added so far: the desktop notes it as it
+/// starts gathering the icons, and passes it to [`publish`].
+pub fn sequence() -> u64 {
+    places().sequence
+}
+
+/// The taskbar shows the programs' icons at these places, laid out as
+/// `slots` says. An icon a program added since the desktop started
+/// gathering (`since`, from [`sequence`]), or whose program's lock was
+/// busy then (`busy`, process ids), and which the desktop has not placed
+/// yet, keeps its place: the taskbar will show it at the next step.
+pub fn publish(placed: Vec<Placed>, slots: Option<Slots>, since: u64, busy: &[u32]) {
+    let mut places = places();
+    let pending: Vec<Entry> = places
+        .icons
+        .iter()
+        .filter(|e| e.added.is_some_and(|added| added >= since || busy.contains(&e.placed.pid)))
+        .filter(|e| !placed.iter().any(|p| Places::matches(p, e.placed.pid, e.placed.hwnd, e.placed.id)))
+        .cloned()
+        .collect();
+    places.icons = placed.into_iter().map(|placed| Entry { placed, added: None }).collect();
+    places.slots = slots;
+    if !pending.is_empty() {
+        for entry in pending {
+            places.insert(entry);
+        }
+        places.lay_out();
+    }
+}
+
+/// Process `pid` added icon (`hwnd`, `id`, `guid`): it is placed at once,
+/// where the taskbar will show it (last of the process's icons), the
+/// others moved as the taskbar will move them, as Windows answers
+/// `Shell_NotifyIconGetRect` right after `NIM_ADD` (#564). (Nothing to
+/// go by before the desktop has published its layout.)
+pub fn added(pid: u32, hwnd: u32, id: u32, guid: Option<[u8; 16]>) {
+    let mut places = places();
+    // (Its number in the count: one a gathering that started before it
+    // (`since` past it) has seen.)
+    let added = Some(places.sequence);
+    places.sequence += 1;
+    if places.slots.is_none() || places.icons.iter().any(|e| Places::matches(&e.placed, pid, hwnd, id)) {
+        return;
+    }
+    places.insert(Entry { placed: Placed { pid, hwnd, id, guid, rect: Rect::default() }, added });
+    places.lay_out();
+}
+
+/// Process `pid` removed icon (`hwnd`, `id`) (or hid it): it is not
+/// anywhere any more.
+pub fn removed(pid: u32, hwnd: u32, id: u32) {
+    let mut places = places();
+    let before = places.icons.len();
+    places.icons.retain(|e| !Places::matches(&e.placed, pid, hwnd, id));
+    if places.icons.len() != before && places.icons.iter().any(|e| e.added.is_some()) {
+        places.lay_out();
+    }
 }
 
 /// Where icon (`hwnd`, `id`) of process `pid`, or the one named `guid`,
 /// is shown.
 pub fn placed(pid: u32, hwnd: u32, id: u32, guid: Option<[u8; 16]>) -> Option<Rect> {
-    let placed = PLACED.lock().unwrap_or_else(|e| e.into_inner());
+    let places = places();
     let guid = guid.filter(|g| *g != [0; 16]);
-    placed
+    places
+        .icons
         .iter()
+        .map(|e| &e.placed)
         .find(|p| match guid {
             Some(guid) => p.pid == pid && p.guid == Some(guid),
             None => p.pid == pid && p.hwnd == hwnd && p.id == id,

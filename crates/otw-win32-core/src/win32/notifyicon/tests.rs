@@ -71,6 +71,14 @@ fn notify(ctx: &ApiContext, memory: &mut Sparse, message: u32, data: &Data, wide
     call(ctx, memory, if wide_chars { "Shell_NotifyIconW" } else { "Shell_NotifyIconA" }, &[message, DATA])
 }
 
+/// The icons' places are the process's (`PLACES`): the tests that add
+/// icons or publish places take turns.
+static SERIAL: ::std::sync::Mutex<()> = ::std::sync::Mutex::new(());
+
+fn serial() -> ::std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(::std::sync::PoisonError::into_inner)
+}
+
 fn program(ptr: u32) -> (ApiContext, Sparse) {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().pid = 0x700 + ptr;
@@ -91,6 +99,7 @@ fn the_layouts_are_the_sdks_sizes() {
 
 #[test]
 fn shell_notify_icon_w_adds_changes_and_removes_an_icon_of_a_32_and_a_64_bit_program() {
+    let _places = serial();
     for ptr in [4, 8] {
         let (ctx, mut memory) = program(ptr);
         let add = Data { hwnd: 0x1234, id: 7, flags: NIF_MESSAGE | NIF_ICON | NIF_TIP, callback: 0x8001, icon: 0x5000, tip: "Ünïcode tip", ..Data::default() };
@@ -115,6 +124,7 @@ fn shell_notify_icon_w_adds_changes_and_removes_an_icon_of_a_32_and_a_64_bit_pro
 
 #[test]
 fn shell_notify_icon_a_reads_the_first_versions_64_character_tip() {
+    let _places = serial();
     let (ctx, mut memory) = program(4);
     // NOTIFYICONDATAA_V1_SIZE (88): the tip ends at 64 characters.
     let long = "x".repeat(100);
@@ -131,6 +141,7 @@ fn shell_notify_icon_a_reads_the_first_versions_64_character_tip() {
 
 #[test]
 fn an_icon_named_by_its_guid_is_found_by_it() {
+    let _places = serial();
     let (ctx, mut memory) = program(8);
     let add = Data { hwnd: 0x20, id: 1, flags: NIF_GUID | NIF_TIP, guid: GUID, tip: "By GUID", ..Data::default() };
     assert_eq!(notify(&ctx, &mut memory, NIM_ADD, &add, true), 1);
@@ -145,6 +156,7 @@ fn an_icon_named_by_its_guid_is_found_by_it() {
 
 #[test]
 fn set_version_hidden_state_show_tip_and_set_focus() {
+    let _places = serial();
     let (ctx, mut memory) = program(4);
     let add = Data { hwnd: 0x30, id: 2, flags: NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP, callback: 0x8000, tip: "Tip", ..Data::default() };
     assert_eq!(notify(&ctx, &mut memory, NIM_ADD, &add, true), 1);
@@ -173,6 +185,7 @@ fn set_version_hidden_state_show_tip_and_set_focus() {
 
 #[test]
 fn a_balloon_is_asked_for_replaced_and_goes_with_its_icon() {
+    let _places = serial();
     let (ctx, mut memory) = program(4);
     let add = Data { hwnd: 0x40, id: 3, flags: NIF_MESSAGE | NIF_INFO, callback: 0x8000, info: "Hello", info_title: "Title", info_flags: 1, ..Data::default() };
     assert_eq!(notify(&ctx, &mut memory, NIM_ADD, &add, true), 1);
@@ -266,12 +279,18 @@ fn a_destroyed_windows_icons_go() {
 
 #[test]
 fn shell_notify_icon_get_rect_says_where_the_taskbar_shows_the_icon() {
+    let _places = serial();
     let (ctx, mut memory) = program(8);
     let pid = ctx.shared.borrow().pid;
-    publish(vec![
-        Placed { pid, hwnd: 0x70, id: 4, guid: None, rect: Rect::new(900, 740, 916, 756) },
-        Placed { pid, hwnd: 0x70, id: 5, guid: Some(GUID), rect: Rect::new(920, 740, 936, 756) },
-    ]);
+    publish(
+        vec![
+            Placed { pid, hwnd: 0x70, id: 4, guid: None, rect: Rect::new(900, 740, 916, 756) },
+            Placed { pid, hwnd: 0x70, id: 5, guid: Some(GUID), rect: Rect::new(920, 740, 936, 756) },
+        ],
+        None,
+        0,
+        &[],
+    );
     // NOTIFYICONIDENTIFIER, 64-bit: cbSize, pad, hWnd, uID, guidItem.
     let ident = 0x2000;
     let _ = memory.write_u32(ident, 40);
@@ -289,7 +308,83 @@ fn shell_notify_icon_get_rect_says_where_the_taskbar_shows_the_icon() {
     let _ = memory.write_bytes(ident + 20, &[0; 16]);
     let _ = memory.write_u32(ident + 16, 6);
     assert_eq!(call(&ctx, &mut memory, "Shell_NotifyIconGetRect", &[ident, rect]), E_FAIL);
-    publish(Vec::new());
+    publish(Vec::new(), None, 0, &[]);
+}
+
+/// `Shell_NotifyIconGetRect(hwnd, id)` of a 32-bit program, as a RECT.
+fn get_rect_of(ctx: &ApiContext, memory: &mut Sparse, hwnd: u32, id: u32) -> Result<[i32; 4], u32> {
+    let (ident, rect) = (0x2000, 0x3000);
+    let _ = memory.write_bytes(ident, &[0; 28]);
+    let _ = memory.write_u32(ident, 28);
+    let _ = memory.write_u32(ident + 4, hwnd);
+    let _ = memory.write_u32(ident + 8, id);
+    match call(ctx, memory, "Shell_NotifyIconGetRect", &[ident, rect]) {
+        0 => Ok([0, 1, 2, 3].map(|i| memory.read_u32(rect + 4 * i).unwrap() as i32)),
+        e => Err(e),
+    }
+}
+
+const SLOTS: Slots = Slots { last: Rect { left: 950, top: 740, right: 966, bottom: 756 }, stride: 22 };
+
+#[test]
+fn shell_notify_icon_get_rect_right_after_nim_add_says_where_the_taskbar_will_show_it() {
+    let _places = serial();
+    // The desktop shows another program's icon, last (beside the clock).
+    let (ctx, mut memory) = program(4);
+    let pid = ctx.shared.borrow().pid;
+    let other = Placed { pid: 0x99, hwnd: 0x90, id: 1, guid: None, rect: SLOTS.last };
+    publish(vec![other.clone()], Some(SLOTS), sequence(), &[]);
+    // Added: placed at once, last, without the desktop gathering it (as
+    // on Windows, #564); the other moved a slot left, as it will.
+    let add = Data { hwnd: 0x70, id: 4, flags: NIF_ICON | NIF_TIP, tip: "Mine", ..Data::default() };
+    assert_eq!(notify(&ctx, &mut memory, NIM_ADD, &add, true), 1);
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4), Ok([950, 740, 966, 756]));
+    assert_eq!(placed(0x99, 0x90, 1, None), Some(Rect::new(928, 740, 944, 756)));
+    // A second of its own goes after it.
+    let second = Data { hwnd: 0x70, id: 5, flags: NIF_TIP, tip: "Two", ..Data::default() };
+    assert_eq!(notify(&ctx, &mut memory, NIM_ADD, &second, true), 1);
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4), Ok([928, 740, 944, 756]));
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 5), Ok([950, 740, 966, 756]));
+    // Hidden, or deleted: nowhere; the others move back.
+    let hide = Data { hwnd: 0x70, id: 5, flags: NIF_STATE, state: NIS_HIDDEN, state_mask: NIS_HIDDEN, ..Data::default() };
+    assert_eq!(notify(&ctx, &mut memory, NIM_MODIFY, &hide, true), 1);
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 5), Err(E_FAIL));
+    let show = Data { state: 0, ..hide };
+    assert_eq!(notify(&ctx, &mut memory, NIM_MODIFY, &show, true), 1);
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 5), Ok([950, 740, 966, 756]));
+    assert_eq!(notify(&ctx, &mut memory, NIM_DELETE, &second, true), 1);
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 5), Err(E_FAIL));
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4), Ok([950, 740, 966, 756]));
+    // The desktop gathers it: its place, as the taskbar shows it.
+    let mine = Placed { pid, hwnd: 0x70, id: 4, guid: None, rect: Rect::new(951, 741, 967, 757) };
+    publish(vec![other.clone(), mine], Some(SLOTS), sequence(), &[]);
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4), Ok([951, 741, 967, 757]));
+    publish(Vec::new(), None, 0, &[]);
+}
+
+#[test]
+fn an_icon_added_while_the_desktop_gathers_or_while_its_program_is_busy_keeps_its_place() {
+    let _places = serial();
+    let other = Placed { pid: 0x99, hwnd: 0x90, id: 1, guid: None, rect: SLOTS.last };
+    publish(vec![other.clone()], Some(SLOTS), sequence(), &[]);
+    // The desktop starts gathering; the icon is added meanwhile; what it
+    // publishes then (without it) keeps it.
+    let since = sequence();
+    added(0x700, 0x70, 4, None);
+    publish(vec![other.clone()], Some(SLOTS), since, &[]);
+    assert_eq!(placed(0x700, 0x70, 4, None), Some(SLOTS.last));
+    // Its program's lock was busy at the next gathering: kept.
+    publish(vec![other.clone()], Some(SLOTS), sequence(), &[0x700]);
+    assert_eq!(placed(0x700, 0x70, 4, None), Some(SLOTS.last));
+    // Gathered from its program and not there (it went with its
+    // process): gone.
+    publish(vec![other.clone()], Some(SLOTS), sequence(), &[]);
+    assert_eq!(placed(0x700, 0x70, 4, None), None);
+    assert_eq!(placed(0x99, 0x90, 1, None), Some(SLOTS.last));
+    // Before the desktop published its layout there is nothing to go by.
+    publish(Vec::new(), None, 0, &[]);
+    added(0x700, 0x70, 4, None);
+    assert_eq!(placed(0x700, 0x70, 4, None), None);
 }
 
 #[test]

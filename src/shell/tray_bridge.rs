@@ -90,6 +90,11 @@ pub struct Bridge {
     /// Input for icons whose programs' locks were busy, oldest first:
     /// given to them once they give their locks up (#563).
     owed: Vec<Delivery>,
+    /// `notifyicon::sequence()` as gathering started, and the processes
+    /// whose locks were busy: their icons added since are not gathered
+    /// yet, and keep the places they were given (#564).
+    since: u64,
+    busy_pids: Vec<u32>,
 }
 
 /// How much input waits for busy programs' icons at most.
@@ -144,14 +149,17 @@ impl Bridge {
         self.owed.retain(|d| programs.iter().any(|&(q, _)| q == d.owner.program));
         self.seen = programs;
         self.gathering = Some(Gathered::default());
+        self.since = notifyicon::sequence();
+        self.busy_pids.clear();
     }
 
     /// Program `program`'s lock was busy while gathering (#563): its icons
     /// stay as the taskbar shows them, it is gathered again at the next
     /// step, and it hears `TaskbarCreated` then if it was due to now
     /// (`announce`).
-    pub fn busy(&mut self, program: u64, announce: bool) {
+    pub fn busy(&mut self, program: u64, pid: u32, announce: bool) {
         let Some(g) = &mut self.gathering else { return };
+        self.busy_pids.push(pid);
         for (at, owner) in self.owners.iter().enumerate().filter(|(_, o)| o.program == program) {
             g.items.push(self.items.get(at).cloned().unwrap_or_default());
             g.owners.push(*owner);
@@ -260,6 +268,9 @@ impl Bridge {
             shell.focus_program_icon(index);
         }
         self.publish(shell);
+        // (Published again only when the screen changes: every icon not
+        // gathered yet keeps its place then.)
+        self.since = 0;
     }
 
     /// Where the icons are, for `Shell_NotifyIconGetRect` (again after
@@ -273,7 +284,7 @@ impl Bridge {
             .zip(rects)
             .map(|((o, guid), rect)| Placed { pid: o.pid, hwnd: o.hwnd, id: o.id, guid: *guid, rect })
             .collect();
-        notifyicon::publish(placed);
+        notifyicon::publish(placed, Some(shell.program_icon_slots()), self.since, &self.busy_pids);
     }
 
     /// The icon at `index` (`set_tray`'s order).

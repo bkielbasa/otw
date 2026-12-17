@@ -3666,6 +3666,21 @@ fn a_programs_notice_shows_and_says_how_it_ended() {
     assert!(notice::rect((1024, 700), true).bottom < updates::toast_rect((1024, 700)).top);
 }
 
+#[test]
+fn the_program_icons_slots_say_where_each_icon_is_and_a_new_one_goes_beside_the_clock() {
+    let mut f = fixture("tray-program-slots");
+    for count in 0..4 {
+        let slots = f.shell.program_icon_slots();
+        // Where the taskbar shows each of `count` icons.
+        let shown = f.shell.program_icon_rects();
+        assert_eq!(shown, (0..count).map(|i| slots.rect(i, count)).collect::<Vec<_>>(), "{count} icons");
+        // One more: last, where the slots said it would be (#564).
+        f.shell.set_tray((0..=count).map(|i| program_icon(&format!("{i}"), false)).collect());
+        assert_eq!(f.shell.program_icon_rects().last(), Some(&slots.rect(count, count + 1)), "the icon after {count}");
+        assert_eq!(f.shell.program_icon_slots(), slots, "the last slot stays beside the clock");
+    }
+}
+
 /// The tests of the bridge publish where the icons are (one list for
 /// the process): one at a time.
 static TRAY_PLACED: ::std::sync::Mutex<()> = ::std::sync::Mutex::new(());
@@ -3736,7 +3751,7 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     assert!(f.shell.notice().is_none());
     let hidden: Vec<(Owner, TrayInput)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.owner, d.input)).collect();
     assert_eq!(hidden, [(chat_owner, TrayInput::BalloonHide)]);
-    notifyicon::publish(Vec::new());
+    notifyicon::publish(Vec::new(), None, 0, &[]);
 }
 
 #[test]
@@ -3764,7 +3779,7 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     bridge.begin(programs.clone());
     assert!(bridge.announce(10, true));
     bridge.add(10, &mut player, 0x1000);
-    bridge.busy(20, true);
+    bridge.busy(20, 0x2000, true);
     bridge.finish(&mut f.shell);
     assert_eq!(f.shell.tray.iter().map(|t| t.tip.as_str()).collect::<Vec<_>>(), ["Player", "Chat"]);
     let chat_owner = Owner { program: 20, pid: 0x2000, hwnd: 0x200, id: 7 };
@@ -3800,12 +3815,12 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     bridge.owe(d(TrayInput::KeySelect, false));
     bridge.begin(vec![(10, 0), (20, 2)]);
     bridge.add(10, &mut player, 0x1000);
-    bridge.busy(20, true);
+    bridge.busy(20, 0x2000, true);
     bridge.finish(&mut f.shell);
     bridge.begin(vec![(10, 0)]);
     bridge.add(10, &mut player, 0x1000);
     bridge.finish(&mut f.shell);
     assert!(!bridge.owes(20));
     assert!(!bridge.stale(&[(10, 0)]), "nothing owed to a program that is gone");
-    notifyicon::publish(Vec::new());
+    notifyicon::publish(Vec::new(), None, 0, &[]);
 }
