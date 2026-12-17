@@ -1,16 +1,25 @@
-//! In-memory OLE structured storage: `ILockBytes`, `IStorage` and `IStream`
-//! objects backed by host buffers. MFC's clipboard and embedding code saves
-//! documents into storages; the tree of storages and streams lives here and
-//! the guest sees ordinary COM objects with Rust-backed vtables.
+//! OLE structured storage: `ILockBytes`, `IStorage` and `IStream` objects
+//! with Rust-backed vtables. MFC's clipboard and embedding code saves
+//! documents into storages. A storage's tree of storages and streams is
+//! kept here while it is open; a root storage on lock bytes or on a file
+//! reads it from a compound file there and writes it back as one
+//! ([`crate::win32::cfb`], #674): on Commit, and in direct mode also when
+//! it goes and before what is under it is read (GetHGlobalFromILockBytes,
+//! ReadAt), so the bytes are a document another program or Windows reads.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::{Rc, Weak},
+};
 
 use crate::kernel::pe::ImportName;
+use crate::win32::cfb;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 const S_OK: u32 = 0;
@@ -21,6 +30,13 @@ const STG_E_FILENOTFOUND: u32 = 0x8003_0002;
 const STG_E_FILEALREADYEXISTS: u32 = 0x8003_0050;
 const STG_E_INVALIDFUNCTION: u32 = 0x8003_0001;
 const STG_E_MEDIUMFULL: u32 = 0x8003_0070;
+const STG_E_INVALIDPOINTER: u32 = 0x8003_0009;
+const STG_E_ACCESSDENIED: u32 = 0x8003_0005;
+const STG_E_WRITEFAULT: u32 = 0x8003_001D;
+const STG_E_READFAULT: u32 = 0x8003_001E;
+const STGM_WRITE: u32 = 0x1;
+const STGM_READWRITE: u32 = 0x2;
+const STGM_TRANSACTED: u32 = 0x1_0000;
 
 /// Make a stream's or lock bytes' memory `len` bytes long (zeros after
 /// what it holds), if OTW can: a size or position the program gives may
@@ -206,18 +222,54 @@ pub struct StreamObject {
     pub refs: u32,
 }
 
-/// An ILockBytes: its bytes, the root storage made on it, its references.
+/// An ILockBytes: its bytes, the root storage open on it, its references.
 #[derive(Debug)]
 pub struct LockBytes {
     pub data: Store,
-    pub root: Option<Rc<RefCell<Node>>>,
+    /// The storage open on it, to be written into it before it is read
+    /// (a direct-mode storage's bytes are the document as it is).
+    pub storage: Option<Weak<RefCell<Root>>>,
     pub refs: u32,
+}
+
+/// Where a root storage keeps its compound file.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Medium {
+    /// Nowhere (StgCreateDocfile with no name: scratch space).
+    Memory,
+    /// An ILockBytes: one of OTW's, or the program's own (through its
+    /// ReadAt, WriteAt, SetSize, Stat).
+    LockBytes(u32),
+    /// A file, by the program's path.
+    File(Vec<u8>),
+}
+
+/// A root storage: its tree, where it is kept, how it was opened.
+#[derive(Debug)]
+pub struct Root {
+    pub node: Rc<RefCell<Node>>,
+    pub medium: Medium,
+    /// STGM_TRANSACTED: the medium changes on Commit only.
+    pub transacted: bool,
+    /// Opened to write (STGM_WRITE, STGM_READWRITE; created).
+    pub writable: bool,
+}
+
+/// An IStorage: its tree, its name, its references and the root storage
+/// it is in (itself, for the root).
+#[derive(Debug)]
+pub struct StorageObject {
+    pub node: Rc<RefCell<Node>>,
+    pub name: String,
+    pub refs: u32,
+    pub root: Rc<RefCell<Root>>,
+    pub is_root: bool,
 }
 
 /// Host state behind the guest's storage objects, keyed by object address.
 #[derive(Debug, Default)]
 pub struct StorageState {
-    pub storages: HashMap<u32, (Rc<RefCell<Node>>, String)>,
+    pub storages: HashMap<u32, StorageObject>,
     pub streams: HashMap<u32, StreamObject>,
     /// ILockBytes objects and the root storage created on them.
     pub lockbytes: HashMap<u32, LockBytes>,
@@ -333,17 +385,280 @@ fn new_storage(
     memory: &mut dyn GuestMemory,
     node: Rc<RefCell<Node>>,
     name: &str,
+    root: Rc<RefCell<Root>>,
+    is_root: bool,
 ) -> u32 {
     let object = object(ctx, memory, "Stg_");
     if object != 0 {
-        ctx.shared
-            .borrow_mut()
-            .ext
-            .get_mut::<StorageState>()
-            .storages
-            .insert(object, (node, name.to_owned()));
+        ctx.shared.borrow_mut().ext.get_mut::<StorageState>().storages.insert(
+            object,
+            StorageObject { node, name: name.to_owned(), refs: 1, root, is_root },
+        );
     }
     object
+}
+
+/// A storage's tree.
+fn storage_node(ctx: &ApiContext, storage: u32) -> Option<Rc<RefCell<Node>>> {
+    ctx.shared.borrow().ext.find::<StorageState>()?.storages.get(&storage).map(|s| s.node.clone())
+}
+
+/// A tree as a compound file.
+pub fn to_compound_file(node: &Node) -> Vec<u8> {
+    fn nodes(node: &Node) -> Vec<cfb::Node> {
+        let mut out: Vec<cfb::Node> = node
+            .streams
+            .iter()
+            .map(|(name, data)| cfb::Node::Stream(name.encode_utf16().collect(), data.borrow().clone()))
+            .collect();
+        for (name, child) in &node.children {
+            let child = child.borrow();
+            out.push(cfb::Node::Storage(name.encode_utf16().collect(), child.clsid, nodes(&child)));
+        }
+        out
+    }
+    cfb::build_tree(&nodes(node), node.clsid)
+}
+
+/// The tree of a compound file; None if it is not one.
+pub fn from_compound_file(bytes: Vec<u8>) -> Option<Node> {
+    fn fill(file: &cfb::Cfb, storage: usize, node: &mut Node, depth: u32) -> Option<()> {
+        // (A tree that loops or is absurdly deep is not a document.)
+        if depth > 64 {
+            return None;
+        }
+        for index in file.children(storage) {
+            let entry = &file.entries[index];
+            let name = String::from_utf16_lossy(&entry.name);
+            match entry.kind {
+                cfb::STREAM => {
+                    node.streams.insert(name, Rc::new(RefCell::new(file.read(index).ok()?)));
+                }
+                cfb::STORAGE => {
+                    let mut child = Node { clsid: entry.clsid, ..Node::default() };
+                    fill(file, index, &mut child, depth + 1)?;
+                    node.children.insert(name, Rc::new(RefCell::new(child)));
+                }
+                _ => {}
+            }
+        }
+        Some(())
+    }
+    let file = cfb::Cfb::parse(bytes).ok()?;
+    let mut root = Node { clsid: file.entries[0].clsid, ..Node::default() };
+    fill(&file, 0, &mut root, 0)?;
+    Some(root)
+}
+
+/// The program's ILockBytes methods by their vtable slot.
+const LKB_ADDREF: u32 = 1;
+const LKB_RELEASE: u32 = 2;
+const LKB_READAT: u32 = 3;
+const LKB_WRITEAT: u32 = 4;
+const LKB_SETSIZE: u32 = 6;
+const LKB_STAT: u32 = 9;
+
+/// A ULARGE_INTEGER passed by value: two halves on a 32-bit stack, one
+/// register in a 64-bit call.
+fn large(memory: &dyn GuestMemory, value: u64) -> Vec<u32> {
+    if memory.ptr_size() == 8 {
+        // (OTW's guest addresses and the sizes here fit in 32 bits.)
+        vec![value as u32]
+    } else {
+        vec![value as u32, (value >> 32) as u32]
+    }
+}
+
+/// A block of OTW's heap for a call into the program, freed after `f`.
+fn with_scratch<T>(ctx: &ApiContext, size: u32, f: impl FnOnce(u32) -> T) -> Option<T> {
+    let scratch = ctx.shared.borrow_mut().heap.alloc(size.max(16))?;
+    let result = f(scratch);
+    ctx.shared.borrow_mut().heap.free(scratch);
+    Some(result)
+}
+
+/// What lock bytes hold: OTW's own, or the program's read through its
+/// Stat and ReadAt. None if they cannot be read.
+fn read_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32) -> Option<Vec<u8>> {
+    if let Some(data) = lockbytes_data(ctx, lockbytes) {
+        return Some(data.bytes(ctx, memory));
+    }
+    // STATSTG's cbSize: after the name pointer and the type.
+    let size_at = if memory.ptr_size() == 8 { 16 } else { 8 };
+    let size = with_scratch(ctx, 96, |stat| {
+        let hr = crate::win32::clipboard::com_call(memory, lockbytes, LKB_STAT, &[stat, 1])?;
+        (hr == S_OK).then(|| memory.read_bytes(stat + size_at, 8)).flatten().map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+    })??;
+    // (Not more than OTW would make a block of.)
+    let size = u32::try_from(size).ok().filter(|&size| size <= 0x4000_0000)?;
+    with_scratch(ctx, size + 4, |buffer| {
+        let done = buffer + size;
+        let mut args = large(memory, 0);
+        args.extend([buffer, size, done]);
+        let hr = crate::win32::clipboard::com_call(memory, lockbytes, LKB_READAT, &args)?;
+        let read = memory.read_u32(done)?.min(size);
+        (hr == S_OK).then(|| memory.read_bytes(buffer, read as usize)).flatten()
+    })?
+}
+
+/// `bytes` made all that lock bytes hold: S_OK, or why not.
+fn write_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32, bytes: &[u8]) -> u32 {
+    if let Some(data) = lockbytes_data(ctx, lockbytes) {
+        if !data.set_size(ctx, memory, Some(bytes.len() as u64)) || !data.write(ctx, memory, 0, bytes) {
+            return STG_E_MEDIUMFULL;
+        }
+        return S_OK;
+    }
+    let size = bytes.len() as u32;
+    with_scratch(ctx, size + 4, |buffer| {
+        let done = buffer + size;
+        let _ = memory.write_bytes(buffer, bytes);
+        let mut args = large(memory, 0);
+        args.extend([buffer, size, done]);
+        let hr = crate::win32::clipboard::com_call(memory, lockbytes, LKB_WRITEAT, &args).unwrap_or(STG_E_WRITEFAULT);
+        if hr != S_OK {
+            return hr;
+        }
+        let args = large(memory, u64::from(size));
+        // (SetSize after: lock bytes that were longer end with the file.)
+        let _ = crate::win32::clipboard::com_call(memory, lockbytes, LKB_SETSIZE, &args);
+        S_OK
+    })
+    .unwrap_or(E_OUTOFMEMORY)
+}
+
+/// A program's path from its wide string.
+fn wide_path(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
+    crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, va))
+}
+
+/// What a root storage's medium holds: None for nothing (no file, no
+/// memory medium) or what cannot be read.
+fn read_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: &Medium) -> Option<Vec<u8>> {
+    match medium {
+        Medium::Memory => None,
+        Medium::LockBytes(lockbytes) => read_lockbytes(ctx, memory, *lockbytes),
+        Medium::File(path) => std::fs::read(crate::win32::crt::host_path_in(ctx, path)?).ok(),
+    }
+}
+
+/// A root storage written to its medium as a compound file: S_OK, or why
+/// not. One opened only to read is not written.
+fn save(ctx: &ApiContext, memory: &mut dyn GuestMemory, root: &Rc<RefCell<Root>>) -> u32 {
+    let (bytes, medium) = {
+        let root = root.borrow();
+        if !root.writable || root.medium == Medium::Memory {
+            return S_OK;
+        }
+        let bytes = to_compound_file(&root.node.borrow());
+        (bytes, root.medium.clone())
+    };
+    match medium {
+        Medium::Memory => S_OK,
+        Medium::LockBytes(lockbytes) => write_lockbytes(ctx, memory, lockbytes, &bytes),
+        Medium::File(path) => match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
+            Ok(host) if std::fs::write(&host, &bytes).is_ok() => S_OK,
+            Ok(_) => STG_E_WRITEFAULT,
+            Err(_) => STG_E_ACCESSDENIED,
+        },
+    }
+}
+
+/// Before lock bytes are read: a direct-mode storage open on them written
+/// into them, so they hold the document as it is.
+fn sync_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32) {
+    let root = ctx
+        .shared
+        .borrow()
+        .ext
+        .find::<StorageState>()
+        .and_then(|state| state.lockbytes.get(&lockbytes))
+        .and_then(|l| l.storage.as_ref())
+        .and_then(Weak::upgrade);
+    if let Some(root) = root {
+        if !root.borrow().transacted {
+            save(ctx, memory, &root);
+        }
+    }
+}
+
+/// A root storage's hold on its lock bytes taken (AddRef) or let go
+/// (Release): OTW's counted here, the program's through its methods.
+fn hold_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u32, hold: bool) {
+    if lockbytes_data(ctx, lockbytes).is_some() {
+        if hold {
+            add_ref(ctx, lockbytes, 1);
+        } else {
+            release_object(ctx, lockbytes, false);
+        }
+    } else {
+        let _ = crate::win32::clipboard::com_call(memory, lockbytes, if hold { LKB_ADDREF } else { LKB_RELEASE }, &[]);
+    }
+}
+
+/// A Release of a stream (`stream`) or lock bytes: their references now;
+/// at none they are gone, and their HGLOBAL with them if it was the last
+/// on it and asked to be (#672).
+fn release_object(ctx: &ApiContext, object: u32, stream: bool) -> u32 {
+    let refs = add_ref(ctx, object, -1);
+    if refs == 0 {
+        let data = {
+            let mut shared = ctx.shared.borrow_mut();
+            let state = shared.ext.get_mut::<StorageState>();
+            if stream {
+                state.streams.remove(&object).map(|s| s.data)
+            } else {
+                state.lockbytes.remove(&object).map(|l| l.data)
+            }
+        };
+        if let Some(data) = data {
+            data.release(ctx);
+        }
+    }
+    refs
+}
+
+/// A Release of a storage: its references now. At none it is gone; a
+/// root storage in direct mode writes itself to its medium first, then
+/// lets its lock bytes go (#674).
+fn release_storage(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u32) -> u32 {
+    let refs = add_ref(ctx, storage, -1);
+    if refs != 0 {
+        return refs;
+    }
+    let Some(object) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().storages.remove(&storage) else {
+        return 0;
+    };
+    if object.is_root {
+        if !object.root.borrow().transacted {
+            save(ctx, memory, &object.root);
+        }
+        let medium = object.root.borrow().medium.clone();
+        if let Medium::LockBytes(lockbytes) = medium {
+            if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().lockbytes.get_mut(&lockbytes) {
+                entry.storage = None;
+            }
+            hold_lockbytes(ctx, memory, lockbytes, false);
+        }
+    }
+    0
+}
+
+/// A new root storage on `medium` over `node`, its object (0 for no
+/// memory), holding lock bytes it is on.
+fn new_root(ctx: &ApiContext, memory: &mut dyn GuestMemory, node: Node, medium: Medium, mode: u32, writable: bool) -> u32 {
+    let node = Rc::new(RefCell::new(node));
+    let root = Rc::new(RefCell::new(Root { node: node.clone(), medium: medium.clone(), transacted: mode & STGM_TRANSACTED != 0, writable }));
+    let storage = new_storage(ctx, memory, node, "Root Entry", root.clone(), true);
+    if storage != 0 {
+        if let Medium::LockBytes(lockbytes) = medium {
+            hold_lockbytes(ctx, memory, lockbytes, true);
+            if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().lockbytes.get_mut(&lockbytes) {
+                entry.storage = Some(Rc::downgrade(&root));
+            }
+        }
+    }
+    storage
 }
 
 fn new_stream(
@@ -482,6 +797,7 @@ pub fn api_args(name: &str) -> Option<usize> {
         "GetHGlobalFromStream"
         | "GetHGlobalFromILockBytes"
         | "StgIsStorageILockBytes"
+        | "StgIsStorageFile"
         | "WriteClassStg"
         | "ReadClassStg"
         | "WriteClassStm"
@@ -497,22 +813,24 @@ pub fn api_args(name: &str) -> Option<usize> {
         | "WriteFmtUserTypeStg"
         | "ReadFmtUserTypeStg" => 3,
         "StgCreateDocfileOnILockBytes" | "StgCreateDocfile" => 4,
-        "StgOpenStorageOnILockBytes" => 6,
+        "StgOpenStorageOnILockBytes" | "StgOpenStorage" => 6,
         _ => return None,
     })
 }
 
-/// A stream's or lock bytes' references changed by `by`: how many it has
-/// now (0 for what is neither).
+/// A stream's, lock bytes' or storage's references changed by `by`: how
+/// many it has now (0 for what is none of them).
 fn add_ref(ctx: &ApiContext, object: u32, by: i32) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
     let state = shared.ext.get_mut::<StorageState>();
-    let refs = match state.streams.get_mut(&object) {
-        Some(stream) => &mut stream.refs,
-        None => match state.lockbytes.get_mut(&object) {
-            Some(lockbytes) => &mut lockbytes.refs,
-            None => return 0,
-        },
+    let refs = if let Some(stream) = state.streams.get_mut(&object) {
+        &mut stream.refs
+    } else if let Some(lockbytes) = state.lockbytes.get_mut(&object) {
+        &mut lockbytes.refs
+    } else if let Some(storage) = state.storages.get_mut(&object) {
+        &mut storage.refs
+    } else {
+        return 0;
     };
     *refs = refs.saturating_add_signed(by);
     *refs
@@ -573,71 +891,101 @@ pub fn dispatch(
                 .ext
                 .get_mut::<StorageState>()
                 .lockbytes
-                .insert(object, LockBytes { data, root: None, refs: 1 });
+                .insert(object, LockBytes { data, storage: None, refs: 1 });
             let _ = memory.write_ptr(args[2], u64::from(object));
             ok(S_OK)
         }
-        "StgCreateDocfileOnILockBytes" | "StgOpenStorageOnILockBytes" => {
-            let lockbytes = args[0];
-            let existing = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<StorageState>()
-                .lockbytes
-                .get(&lockbytes)
-                .and_then(|entry| entry.root.clone());
-            let creating = name == "StgCreateDocfileOnILockBytes";
-            let root = match (existing, creating) {
-                (Some(root), false) => root,
-                (None, false) => return ok(STG_E_FILENOTFOUND),
-                _ => Rc::new(RefCell::new(Node::default())),
-            };
-            if let Some(entry) = ctx
-                .shared
-                .borrow_mut()
-                .ext
-                .get_mut::<StorageState>()
-                .lockbytes
-                .get_mut(&lockbytes)
-            {
-                // (The storage holds the lock bytes, as on Windows; OTW's
-                // storages are not counted, so it holds them for good.)
-                entry.root = Some(root.clone());
-                entry.refs += 1;
+        // StgCreateDocfileOnILockBytes(lockbytes, mode, reserved, &storage):
+        // a new compound file in them, written at once (#674); the storage
+        // holds them.
+        "StgCreateDocfileOnILockBytes" => {
+            if args[0] == 0 || args[3] == 0 {
+                return ok(STG_E_INVALIDPOINTER);
             }
-            let storage = new_storage(ctx, memory, root, "Root Entry");
-            let out_index = if creating { 3 } else { 5 };
-            out(memory, args[out_index], storage);
+            let storage = new_root(ctx, memory, Node::default(), Medium::LockBytes(args[0]), args[1], true);
+            out(memory, args[3], storage);
+            if storage == 0 {
+                return ok(E_OUTOFMEMORY);
+            }
+            let root = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&storage).map(|s| s.root.clone());
+            let hr = root.map_or(S_OK, |root| save(ctx, memory, &root));
+            if hr != S_OK {
+                release_storage(ctx, memory, storage);
+                out(memory, args[3], 0);
+            }
+            ok(hr)
+        }
+        // StgOpenStorageOnILockBytes(lockbytes, priority, mode, exclude,
+        // reserved, &storage) and StgOpenStorage(name, ...): the compound
+        // file in them, read (#674). STG_E_FILEALREADYEXISTS for what is
+        // not one, as Windows answers.
+        "StgOpenStorageOnILockBytes" | "StgOpenStorage" => {
+            if args[0] == 0 || args[5] == 0 {
+                return ok(STG_E_INVALIDPOINTER);
+            }
+            out(memory, args[5], 0);
+            let medium = if name == "StgOpenStorage" {
+                Medium::File(wide_path(memory, args[0]))
+            } else {
+                sync_lockbytes(ctx, memory, args[0]);
+                Medium::LockBytes(args[0])
+            };
+            let Some(bytes) = read_medium(ctx, memory, &medium) else {
+                return ok(if name == "StgOpenStorage" { STG_E_FILENOTFOUND } else { STG_E_READFAULT });
+            };
+            let Some(node) = from_compound_file(bytes) else {
+                return ok(STG_E_FILEALREADYEXISTS);
+            };
+            let writable = args[2] & (STGM_WRITE | STGM_READWRITE) != 0;
+            let storage = new_root(ctx, memory, node, medium, args[2], writable);
+            out(memory, args[5], storage);
             ok(if storage == 0 { E_OUTOFMEMORY } else { S_OK })
         }
+        // StgCreateDocfile(name, mode, reserved, &storage): a compound file
+        // on disk, written at once (#674); with no name, scratch space in
+        // memory (Windows makes a temporary file).
         "StgCreateDocfile" => {
-            // Compound files on disk are not supported; a transient storage
-            // still lets callers that only need scratch space proceed.
-            if args[0] != 0 {
-                out(memory, args[3], 0);
-                return ok(E_NOTIMPL);
+            if args[3] == 0 {
+                return ok(STG_E_INVALIDPOINTER);
             }
-            let storage = new_storage(
-                ctx,
-                memory,
-                Rc::new(RefCell::new(Node::default())),
-                "Root Entry",
-            );
+            out(memory, args[3], 0);
+            let medium = if args[0] == 0 {
+                Medium::Memory
+            } else {
+                let path = wide_path(memory, args[0]);
+                let exists = crate::win32::crt::host_path_in(ctx, &path).is_some_and(|host| host.is_file());
+                if exists && args[1] & STGM_CREATE == 0 {
+                    return ok(STG_E_FILEALREADYEXISTS);
+                }
+                Medium::File(path)
+            };
+            let storage = new_root(ctx, memory, Node::default(), medium, args[1], true);
+            if storage == 0 {
+                return ok(E_OUTOFMEMORY);
+            }
+            let root = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&storage).map(|s| s.root.clone());
+            let hr = root.map_or(S_OK, |root| save(ctx, memory, &root));
+            if hr != S_OK {
+                release_storage(ctx, memory, storage);
+                return ok(hr);
+            }
             out(memory, args[3], storage);
             ok(S_OK)
         }
-        "StgIsStorageILockBytes" => {
-            let has_root = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<StorageState>()
-                .lockbytes
-                .get(&args[0])
-                .map(|entry| entry.root.is_some())
-                .unwrap_or(false);
-            ok(if has_root { S_OK } else { S_FALSE })
+        // StgIsStorageILockBytes(lockbytes), StgIsStorageFile(name): S_OK
+        // if they hold a compound file, else S_FALSE.
+        "StgIsStorageILockBytes" | "StgIsStorageFile" => {
+            let bytes = if name == "StgIsStorageFile" {
+                let path = wide_path(memory, args[0]);
+                match crate::win32::crt::host_path_in(ctx, &path).map(std::fs::read) {
+                    Some(Ok(bytes)) => bytes,
+                    _ => return ok(STG_E_FILENOTFOUND),
+                }
+            } else {
+                sync_lockbytes(ctx, memory, args[0]);
+                read_lockbytes(ctx, memory, args[0]).unwrap_or_default()
+            };
+            ok(if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) { S_OK } else { S_FALSE })
         }
         // CreateStreamOnHGlobal(hGlobal, fDeleteOnRelease, &stream): the
         // stream lives in the HGLOBAL, as ole32's hglobalstream: reads and
@@ -662,6 +1010,11 @@ pub fn dispatch(
         // the HGLOBAL it lives in, the same handle each time (no copy);
         // E_INVALIDARG for one that is in none (a storage's stream).
         "GetHGlobalFromStream" | "GetHGlobalFromILockBytes" => {
+            // (A storage open on them in direct mode: its document in
+            // them first, #674.)
+            if name == "GetHGlobalFromILockBytes" {
+                sync_lockbytes(ctx, memory, args[0]);
+            }
             let handle = {
                 let shared = ctx.shared.borrow();
                 let state = shared.ext.find::<StorageState>();
@@ -678,15 +1031,7 @@ pub fn dispatch(
             ok(if handle.is_some_and(|handle| handle != 0) { S_OK } else { E_INVALIDARG })
         }
         "WriteClassStg" | "ReadClassStg" => {
-            let node = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<StorageState>()
-                .storages
-                .get(&args[0])
-                .map(|(n, _)| n.clone());
-            let Some(node) = node else {
+            let Some(node) = storage_node(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             if name == "WriteClassStg" {
@@ -734,31 +1079,19 @@ pub fn dispatch(
             add_ref(ctx, args[0], 1);
             ok(S_OK)
         }
-        "Stg_AddRef" | "Stg_Release" => ok(1),
-        "Lkb_AddRef" | "Stm_AddRef" => ok(add_ref(ctx, args[0], 1)),
+        "Lkb_AddRef" | "Stm_AddRef" | "Stg_AddRef" => ok(add_ref(ctx, args[0], 1)),
         // The last Release of a stream or lock bytes: gone, and the
         // HGLOBAL with it if it was the last on it and asked to be (#672).
-        "Lkb_Release" | "Stm_Release" => {
-            let refs = add_ref(ctx, args[0], -1);
-            if refs == 0 {
-                let data = {
-                    let mut shared = ctx.shared.borrow_mut();
-                    let state = shared.ext.get_mut::<StorageState>();
-                    if name == "Stm_Release" {
-                        state.streams.remove(&args[0]).map(|s| s.data)
-                    } else {
-                        state.lockbytes.remove(&args[0]).map(|l| l.data)
-                    }
-                };
-                if let Some(data) = data {
-                    data.release(ctx);
-                }
-            }
-            ok(refs)
-        }
+        "Lkb_Release" | "Stm_Release" => ok(release_object(ctx, args[0], name == "Stm_Release")),
+        // A storage's (#674): at none it is gone; a root storage in direct
+        // mode written to its medium first, and its lock bytes let go.
+        "Stg_Release" => ok(release_storage(ctx, memory, args[0])),
         // ReadAt(this, offset (two halves), buffer, count, &done).
         "Lkb_ReadAt" | "Lkb_WriteAt" => {
             let offset = u64::from(args[1]) | u64::from(args[2]) << 32;
+            if name == "Lkb_ReadAt" {
+                sync_lockbytes(ctx, memory, args[0]);
+            }
             let Some(data) = lockbytes_data(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
@@ -789,6 +1122,7 @@ pub fn dispatch(
             ok(S_OK)
         }
         "Lkb_Stat" => {
+            sync_lockbytes(ctx, memory, args[0]);
             let size = lockbytes_data(ctx, args[0]).map_or(0, |data| data.len());
             write_stat(ctx, memory, args[1], "", 3, size as u64, [0; 16], args[2]);
             ok(S_OK)
@@ -802,15 +1136,7 @@ pub fn dispatch(
             } else {
                 args[3]
             };
-            let node = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<StorageState>()
-                .storages
-                .get(&args[0])
-                .map(|(n, _)| n.clone());
-            let Some(node) = node else {
+            let Some(node) = storage_node(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let existing = node.borrow().streams.get(&element).cloned();
@@ -839,15 +1165,7 @@ pub fn dispatch(
         "Stg_CreateStorage" | "Stg_OpenStorage" => {
             let element = read_wide(memory, args[1]);
             let out_index = if name == "Stg_CreateStorage" { 5 } else { 6 };
-            let node = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<StorageState>()
-                .storages
-                .get(&args[0])
-                .map(|(n, _)| n.clone());
-            let Some(node) = node else {
+            let Some(node) = storage_node(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let existing = node.borrow().children.get(&element).cloned();
@@ -869,25 +1187,17 @@ pub fn dispatch(
                     child
                 }
             };
-            let storage = new_storage(ctx, memory, child, &element);
+            let root = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]).map(|s| s.root.clone());
+            let Some(root) = root else {
+                return ok(STG_E_INVALIDFUNCTION);
+            };
+            let storage = new_storage(ctx, memory, child, &element, root, false);
             out(memory, args[out_index], storage);
             ok(if storage == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         "Stg_CopyTo" => {
-            let shared = ctx.shared.borrow();
-            let from = shared
-                .ext
-                .get::<StorageState>()
-                .storages
-                .get(&args[0])
-                .map(|(n, _)| n.clone());
-            let to = shared
-                .ext
-                .get::<StorageState>()
-                .storages
-                .get(&args[4])
-                .map(|(n, _)| n.clone());
-            drop(shared);
+            let from = storage_node(ctx, args[0]);
+            let to = storage_node(ctx, args[4]);
             match (from, to) {
                 (Some(from), Some(to)) => {
                     if !Rc::ptr_eq(&from, &to) {
@@ -904,10 +1214,39 @@ pub fn dispatch(
             }
             ok(E_NOTIMPL)
         }
-        "Stg_Commit" | "Stg_Revert" | "Stg_SetElementTimes" => ok(S_OK),
+        // Commit: the root's tree written to its medium (a substorage's
+        // in transacted mode goes with its root's Commit), #674.
+        "Stg_Commit" => {
+            let entry = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]).map(|s| (s.root.clone(), s.is_root));
+            let Some((root, is_root)) = entry else {
+                return ok(STG_E_INVALIDFUNCTION);
+            };
+            if !is_root && root.borrow().transacted {
+                return ok(S_OK);
+            }
+            ok(save(ctx, memory, &root))
+        }
+        // Revert: a transacted root back to what its medium holds.
+        "Stg_Revert" => {
+            let entry = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]).map(|s| (s.root.clone(), s.is_root));
+            let Some((root, is_root)) = entry else {
+                return ok(STG_E_INVALIDFUNCTION);
+            };
+            let (transacted, medium) = {
+                let root = root.borrow();
+                (root.transacted, root.medium.clone())
+            };
+            if is_root && transacted {
+                if let Some(node) = read_medium(ctx, memory, &medium).and_then(from_compound_file) {
+                    *root.borrow().node.borrow_mut() = node;
+                }
+            }
+            ok(S_OK)
+        }
+        "Stg_SetElementTimes" => ok(S_OK),
         "Stg_DestroyElement" => {
             let element = read_wide(memory, args[1]);
-            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
+            if let Some(node) = storage_node(ctx, args[0]) {
                 let mut node = node.borrow_mut();
                 let removed = node.streams.remove(&element).is_some()
                     | node.children.remove(&element).is_some();
@@ -917,7 +1256,7 @@ pub fn dispatch(
         }
         "Stg_RenameElement" => {
             let (from, to) = (read_wide(memory, args[1]), read_wide(memory, args[2]));
-            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
+            if let Some(node) = storage_node(ctx, args[0]) {
                 let mut node = node.borrow_mut();
                 if let Some(stream) = node.streams.remove(&from) {
                     node.streams.insert(to, stream);
@@ -934,13 +1273,13 @@ pub fn dispatch(
             let clsid = memory
                 .read_bytes(args[1], 16)
                 .unwrap_or_else(|| vec![0; 16]);
-            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
+            if let Some(node) = storage_node(ctx, args[0]) {
                 node.borrow_mut().clsid.copy_from_slice(&clsid);
             }
             ok(S_OK)
         }
         "Stg_SetStateBits" => {
-            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
+            if let Some(node) = storage_node(ctx, args[0]) {
                 let mut node = node.borrow_mut();
                 node.state_bits = (node.state_bits & !args[2]) | (args[1] & args[2]);
             }
@@ -954,7 +1293,7 @@ pub fn dispatch(
                 .get::<StorageState>()
                 .storages
                 .get(&args[0])
-                .map(|(n, name)| (n.borrow().clsid, name.clone()));
+                .map(|s| (s.node.borrow().clsid, s.name.clone()));
             let Some((clsid, element)) = entry else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
@@ -986,13 +1325,10 @@ pub fn dispatch(
             };
             set_stream_pos(ctx, args[0], pos + done as u64);
             out(memory, args[3], done as u32);
-            // (Short of what was asked: S_OK on an HGLOBAL, as ole32's
-            // hglobalstream answers.)
-            ok(if name == "Stm_Read" && done < args[2] as usize && !on_global {
-                S_FALSE
-            } else {
-                S_OK
-            })
+            // (Short of what was asked: S_OK, as ole32's hglobalstream and
+            // a compound file's streams answer; a program reads until it
+            // gets 0 bytes, #674.)
+            ok(S_OK)
         }
         "Stm_Seek" => {
             let offset = (args[1] as u64 | (args[2] as u64) << 32) as i64;
@@ -1653,5 +1989,272 @@ mod hglobal_tests {
             assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
             assert_eq!(block(ctx, m, x64, given), b"xyz", "not fDeleteOnRelease: the program's still");
         }
+    }
+
+    // ── #674: storages on lock bytes and files are compound files ──
+
+    const NAME: u64 = 0x300;
+    const NAME2: u64 = 0x380;
+    const STGM_RW_CREATE: u64 = 0x1012; // STGM_CREATE | SHARE_EXCLUSIVE | READWRITE
+    const STGM_READ_EXCL: u64 = 0x10; // STGM_READ | SHARE_EXCLUSIVE
+    const STGM_TRANSACTED: u64 = 0x1_0000;
+
+    fn named(m: &mut Sparse, at: u64, name: &str) -> u64 {
+        m.write_bytes(at as u32, &crate::win32::nt6::testing::wide(name)).unwrap();
+        at
+    }
+
+    /// A new stream `name` in `storage` with `bytes`, released.
+    fn put_stream(ctx: &ApiContext, m: &mut Sparse, x64: bool, storage: u64, name: &str, bytes: &[u8]) {
+        let at = named(m, NAME, name);
+        assert_eq!(ole(ctx, m, x64, "Stg_CreateStream", &[storage, at, STGM_RW_CREATE, 0, 0, OUT]), S_OK, "{name}");
+        let stream = out(m);
+        for chunk in bytes.chunks(0x100) {
+            assert_eq!(write(ctx, m, x64, stream, chunk), S_OK);
+        }
+        assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
+    }
+
+    /// All of stream `name` of `storage`, or the HRESULT opening it gave.
+    fn get_stream(ctx: &ApiContext, m: &mut Sparse, x64: bool, storage: u64, name: &str) -> Result<Vec<u8>, u64> {
+        let at = named(m, NAME, name);
+        let hr = ole(ctx, m, x64, "Stg_OpenStream", &[storage, at, 0, STGM_READ_EXCL, 0, OUT]);
+        if hr != S_OK {
+            return Err(hr);
+        }
+        let stream = out(m);
+        let mut all = Vec::new();
+        loop {
+            let (_, chunk) = read(ctx, m, x64, stream, 0x100);
+            if chunk.is_empty() {
+                break;
+            }
+            all.extend(chunk);
+        }
+        assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
+        Ok(all)
+    }
+
+    fn large() -> Vec<u8> {
+        (0..5000u32).map(|i| (i * 31 % 251) as u8).collect()
+    }
+
+    /// A compound file's streams and storages, read by the reader MSI
+    /// packages are read with: (path, CLSID of storages, bytes of streams).
+    fn listing(bytes: Vec<u8>) -> Vec<(String, [u8; 16], Vec<u8>)> {
+        let file = crate::win32::cfb::Cfb::parse(bytes).expect("a compound file");
+        let mut out = vec![("".to_string(), file.entries[0].clsid, Vec::new())];
+        fn walk(file: &crate::win32::cfb::Cfb, storage: usize, path: &str, out: &mut Vec<(String, [u8; 16], Vec<u8>)>) {
+            for index in file.children(storage) {
+                let entry = &file.entries[index];
+                let name = format!("{path}/{}", String::from_utf16_lossy(&entry.name));
+                if entry.kind == crate::win32::cfb::STREAM {
+                    out.push((name, [0; 16], file.read(index).unwrap()));
+                } else {
+                    out.push((name.clone(), entry.clsid, Vec::new()));
+                    walk(file, index, &name, out);
+                }
+            }
+        }
+        walk(&file, 0, "", &mut out);
+        out
+    }
+
+    #[test]
+    fn a_storage_on_lock_bytes_writes_a_compound_file_into_them() {
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[0, 1, OUT]), S_OK);
+            let lockbytes = out(m);
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfileOnILockBytes", &[lockbytes, STGM_RW_CREATE, 0, OUT]), S_OK, "x64 {x64}");
+            let storage = out(m);
+            // Made at once: an empty compound file in the block.
+            let handle = hglobal(ctx, m, x64, "GetHGlobalFromILockBytes", lockbytes);
+            assert_eq!(listing(block(ctx, m, x64, handle)), [("".to_string(), [0; 16], Vec::new())]);
+            assert_eq!(ole(ctx, m, x64, "StgIsStorageILockBytes", &[lockbytes]), S_OK);
+
+            put_stream(ctx, m, x64, storage, "Contents", b"hello, document");
+            m.write_bytes(BUFFER as u32, &[7; 16]).unwrap();
+            assert_eq!(ole(ctx, m, x64, "Stg_SetClass", &[storage, BUFFER]), S_OK);
+            let at = named(m, NAME, "Sub");
+            assert_eq!(ole(ctx, m, x64, "Stg_CreateStorage", &[storage, at, STGM_RW_CREATE, 0, 0, OUT]), S_OK);
+            let sub = out(m);
+            put_stream(ctx, m, x64, sub, "Big", &large());
+            put_stream(ctx, m, x64, sub, "\u{1}Ole", b"");
+            m.write_bytes(BUFFER as u32, &[9; 16]).unwrap();
+            assert_eq!(ole(ctx, m, x64, "WriteClassStg", &[sub, BUFFER]), S_OK);
+            assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[sub, 0]), S_OK);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
+            assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[storage, 0]), S_OK);
+
+            // The block is the document: its streams and storages read by
+            // a compound-file reader of its own, the same handle.
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromILockBytes", lockbytes), handle);
+            let bytes = block(ctx, m, x64, handle);
+            assert_eq!(bytes.len() % 512, 0);
+            assert_eq!(
+                listing(bytes),
+                [
+                    ("".to_string(), [7; 16], Vec::new()),
+                    ("/Sub".to_string(), [9; 16], Vec::new()),
+                    ("/Sub/Big".to_string(), [0; 16], large()),
+                    ("/Sub/\u{1}Ole".to_string(), [0; 16], Vec::new()),
+                    ("/Contents".to_string(), [0; 16], b"hello, document".to_vec()),
+                ]
+            );
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
+            assert!(ctx.shared.borrow().heap.moveable(handle as u32).is_none(), "fDeleteOnRelease: freed with the last");
+        }
+    }
+
+    #[test]
+    fn a_storage_opens_the_compound_file_a_program_puts_in_an_hglobal() {
+        use crate::win32::cfb::{build_tree, Node};
+        let units = |text: &str| -> Vec<u16> { text.encode_utf16().collect() };
+        let file = build_tree(
+            &[Node::Stream(units("Top"), b"top bytes".to_vec()), Node::Storage(units("Inner"), [5; 16], vec![Node::Stream(units("Deep"), large())])],
+            [3; 16],
+        );
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            // From the clipboard or a file: the program's block.
+            let handle = k32(ctx, m, x64, "GlobalAlloc", &[0x2, file.len() as u64]);
+            let data = k32(ctx, m, x64, "GlobalLock", &[handle]);
+            m.write_bytes(data as u32, &file).unwrap();
+            k32(ctx, m, x64, "GlobalUnlock", &[handle]);
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[handle, 0, OUT]), S_OK);
+            let lockbytes = out(m);
+            assert_eq!(ole(ctx, m, x64, "StgIsStorageILockBytes", &[lockbytes]), S_OK);
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorageOnILockBytes", &[lockbytes, 0, STGM_READ_EXCL, 0, 0, OUT]), S_OK, "x64 {x64}");
+            let storage = out(m);
+            assert_eq!(get_stream(ctx, m, x64, storage, "Top"), Ok(b"top bytes".to_vec()));
+            // A read short of what was asked (the stream's end): S_OK, as
+            // a compound file's streams answer; 0 bytes after.
+            let at = named(m, NAME, "Top");
+            assert_eq!(ole(ctx, m, x64, "Stg_OpenStream", &[storage, at, 0, STGM_READ_EXCL, 0, OUT]), S_OK);
+            let stream = out(m);
+            assert_eq!(read(ctx, m, x64, stream, 100), (S_OK, b"top bytes".to_vec()));
+            assert_eq!(read(ctx, m, x64, stream, 100), (S_OK, Vec::new()));
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
+            assert_eq!(get_stream(ctx, m, x64, storage, "None"), Err(0x8003_0002));
+            m.write_bytes(BUFFER as u32, &[0; 16]).unwrap();
+            assert_eq!(ole(ctx, m, x64, "ReadClassStg", &[storage, BUFFER]), S_OK);
+            assert_eq!(m.read_bytes(BUFFER as u32, 16).unwrap(), [3; 16]);
+            let at = named(m, NAME2, "Inner");
+            assert_eq!(ole(ctx, m, x64, "Stg_OpenStorage", &[storage, at, 0, STGM_READ_EXCL, 0, 0, OUT]), S_OK);
+            let inner = out(m);
+            assert_eq!(get_stream(ctx, m, x64, inner, "Deep"), Ok(large()));
+            assert_eq!(ole(ctx, m, x64, "ReadClassStg", &[inner, BUFFER]), S_OK);
+            assert_eq!(m.read_bytes(BUFFER as u32, 16).unwrap(), [5; 16]);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[inner]), 0);
+            // Opened to read: the program's bytes as they were.
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            assert_eq!(block(ctx, m, x64, handle), file);
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
+
+            // What is not a compound file.
+            let other = k32(ctx, m, x64, "GlobalAlloc", &[0x2, 600]);
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[other, 1, OUT]), S_OK);
+            let lockbytes = out(m);
+            assert_eq!(ole(ctx, m, x64, "StgIsStorageILockBytes", &[lockbytes]), 1);
+            m.write_ptr(OUT as u32, 0x55).unwrap();
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorageOnILockBytes", &[lockbytes, 0, STGM_READ_EXCL, 0, 0, OUT]), 0x8003_0050);
+            assert_eq!(out(m), 0);
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
+        }
+    }
+
+    #[test]
+    fn storages_count_their_references_and_write_themselves_as_they_go() {
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[0, 1, OUT]), S_OK);
+            let lockbytes = out(m);
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfileOnILockBytes", &[lockbytes, STGM_RW_CREATE, 0, OUT]), S_OK);
+            let storage = out(m);
+            // The storage holds the lock bytes.
+            assert_eq!(ole(ctx, m, x64, "Lkb_AddRef", &[lockbytes]), 3, "x64 {x64}: the program's, the storage's, this");
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 2);
+            // AddRef, QueryInterface and Release count.
+            assert_eq!(ole(ctx, m, x64, "Stg_AddRef", &[storage]), 2);
+            assert_eq!(ole(ctx, m, x64, "Stg_QueryInterface", &[storage, BUFFER, OUT]), S_OK);
+            assert_eq!(out(m), storage);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 2);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 1);
+            // Direct mode: no Commit, the last Release writes it.
+            put_stream(ctx, m, x64, storage, "Direct", b"no commit");
+            let handle = hglobal(ctx, m, x64, "GetHGlobalFromILockBytes", lockbytes);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            assert!(ctx.shared.borrow().ext.find::<super::StorageState>().unwrap().storages.is_empty(), "gone");
+            assert_eq!(listing(block(ctx, m, x64, handle)).last().unwrap().2, b"no commit");
+            // The storage let the lock bytes go: the program's Release is
+            // the last, and frees the block (fDeleteOnRelease).
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
+            assert!(ctx.shared.borrow().heap.moveable(handle as u32).is_none(), "freed");
+
+            // Transacted: the lock bytes change on Commit only; Revert
+            // goes back to what they hold.
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[0, 0, OUT]), S_OK);
+            let lockbytes = out(m);
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfileOnILockBytes", &[lockbytes, STGM_RW_CREATE | STGM_TRANSACTED, 0, OUT]), S_OK);
+            let storage = out(m);
+            put_stream(ctx, m, x64, storage, "Kept", b"1");
+            assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[storage, 0]), S_OK);
+            put_stream(ctx, m, x64, storage, "Dropped", b"2");
+            let handle = hglobal(ctx, m, x64, "GetHGlobalFromILockBytes", lockbytes);
+            let names = |bytes| listing(bytes).into_iter().map(|(name, _, _)| name).collect::<Vec<_>>();
+            assert_eq!(names(block(ctx, m, x64, handle)), ["", "/Kept"]);
+            assert_eq!(ole(ctx, m, x64, "Stg_Revert", &[storage]), S_OK);
+            assert_eq!(get_stream(ctx, m, x64, storage, "Dropped"), Err(0x8003_0002));
+            assert_eq!(get_stream(ctx, m, x64, storage, "Kept"), Ok(b"1".to_vec()));
+            put_stream(ctx, m, x64, storage, "Dropped", b"2");
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            assert_eq!(names(block(ctx, m, x64, handle)), ["", "/Kept"], "released without Commit");
+            // Opened again: what was committed.
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorageOnILockBytes", &[lockbytes, 0, 0x12, 0, 0, OUT]), S_OK);
+            let storage = out(m);
+            assert_eq!(get_stream(ctx, m, x64, storage, "Kept"), Ok(b"1".to_vec()));
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
+            assert_eq!(k32(ctx, m, x64, "GlobalFree", &[handle]), 0, "not fDeleteOnRelease: the program's");
+        }
+    }
+
+    #[test]
+    fn a_storage_on_a_file_is_a_compound_file_on_disk() {
+        let drive = crate::win32::crt::TestDir::drive("storage").kept();
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            let path = named(m, NAME2, "C:\\report.doc");
+            assert_eq!(ole(ctx, m, x64, "StgIsStorageFile", &[path]), 0x8003_0002, "x64 {x64}: no file yet");
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfile", &[path, STGM_RW_CREATE, 0, OUT]), S_OK);
+            let storage = out(m);
+            assert_eq!(ole(ctx, m, x64, "StgIsStorageFile", &[path]), S_OK, "written at once");
+            put_stream(ctx, m, x64, storage, "WordDocument", &large());
+            assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[storage, 0]), S_OK);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            let on_disk = std::fs::read(drive.join("report.doc")).unwrap();
+            assert_eq!(listing(on_disk)[1], ("/WordDocument".to_string(), [0; 16], large()));
+            // Without STGM_CREATE a file that is there is not replaced.
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfile", &[path, 0x12, 0, OUT]), 0x8003_0050);
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorage", &[path, 0, STGM_READ_EXCL, 0, 0, OUT]), S_OK);
+            let storage = out(m);
+            assert_eq!(get_stream(ctx, m, x64, storage, "WordDocument"), Ok(large()));
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            std::fs::write(drive.join("plain.txt"), b"not a storage").unwrap();
+            let plain = named(m, NAME2, "C:\\plain.txt");
+            assert_eq!(ole(ctx, m, x64, "StgIsStorageFile", &[plain]), 1);
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorage", &[plain, 0, STGM_READ_EXCL, 0, 0, OUT]), 0x8003_0050);
+            let none = named(m, NAME2, "C:\\none.doc");
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorage", &[none, 0, STGM_READ_EXCL, 0, 0, OUT]), 0x8003_0002);
+            let _ = std::fs::remove_file(drive.join("report.doc"));
+        }
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&drive);
     }
 }
