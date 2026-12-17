@@ -94,8 +94,8 @@ jobs:
           # time, and a sixth waits for one of them.)
           - { name: macOS x86_64 unit, runner: macos-15-intel, part: lib }
           - { name: macOS x86_64 integration, runner: macos-15-intel, part: rest }
-          - { name: Windows x86_64, runner: windows-2025, experimental: true }
-          - { name: Windows ARM64, runner: windows-11-arm, experimental: true }
+          # No Windows hosts: the runner on Windows is the port of #152
+          # (v0.6.0); its test jobs come back with it.
     steps:
       - uses: actions/checkout@v4
         with:
