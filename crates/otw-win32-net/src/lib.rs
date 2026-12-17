@@ -52,6 +52,7 @@ pub mod win32 {
         pub use otw_win32_core::win32::nt6::*;
         pub mod winhttp;
         pub mod winhttp_requests;
+        pub mod dhcpcsvc;
         pub mod inet;
         pub mod iphlp;
         pub mod net;

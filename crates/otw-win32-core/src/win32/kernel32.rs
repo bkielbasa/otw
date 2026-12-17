@@ -65,6 +65,8 @@ fn system_module(name: &str) -> Option<u32> {
         "wtsapi32" => 0xBF18_0000,
         "netapi32" => 0xBF14_0000,
         "dnsapi" => 0xBF10_0000,
+        // DHCP's client API (`nt6::dhcpcsvc`, #637).
+        "dhcpcsvc" => 0xBE44_0000,
         "userenv" => 0xBF0C_0000,
         "dxgi" => 0xBF08_0000,
         "d3d11" => 0xBF04_0000,
@@ -179,6 +181,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBF18_0000 => "WTSAPI32.dll",
         0xBF14_0000 => "NETAPI32.dll",
         0xBF10_0000 => "DNSAPI.dll",
+        0xBE44_0000 => "dhcpcsvc.DLL",
         0xBF0C_0000 => "USERENV.dll",
         0xBF08_0000 => "dxgi.dll",
         0xBF04_0000 => "d3d11.dll",

@@ -2143,33 +2143,36 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn nt6_arg_count(&self, name: &str) -> Option<usize> {
-        use crate::win32::nt6::{inet, iphlp, net, urlmon, winhttp, winhttp_requests};
+        use crate::win32::nt6::{dhcpcsvc, inet, iphlp, net, urlmon, winhttp, winhttp_requests};
         inet::arg_count(name)
             .or_else(|| net::arg_count(name))
             .or_else(|| iphlp::arg_count(name))
+            .or_else(|| dhcpcsvc::arg_count(name))
             .or_else(|| winhttp::arg_count(name))
             .or_else(|| winhttp_requests::arg_count(name))
             .or_else(|| urlmon::arg_count(name))
     }
 
     fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-        use crate::win32::nt6::{inet, iphlp, net, urlmon, winhttp, winhttp_requests};
+        use crate::win32::nt6::{dhcpcsvc, inet, iphlp, net, urlmon, winhttp, winhttp_requests};
         inet::call(ctx, memory, name, a)
             .or_else(|| net::call(ctx, memory, name, a))
             .or_else(|| iphlp::call(ctx, memory, name, a))
+            .or_else(|| dhcpcsvc::call(ctx, memory, name, a))
             .or_else(|| winhttp::call(ctx, memory, name, a))
             .or_else(|| winhttp_requests::call(ctx, memory, name, a))
             .or_else(|| urlmon::call(ctx, memory, name, a))
     }
 
     fn nt6_for_32_bit(&self, name: &str) -> bool {
-        // WinINet's, and IP Helper, DNS and WinHTTP's proxy functions:
-        // they write their results in the process's layout
-        // (`GuestMemory::ptr_size`).
-        use crate::win32::nt6::{inet, iphlp, net, winhttp, winhttp_requests};
+        // WinINet's, and IP Helper, DNS, DHCP's client and WinHTTP's
+        // proxy functions: they write their results in the process's
+        // layout (`GuestMemory::ptr_size`).
+        use crate::win32::nt6::{dhcpcsvc, inet, iphlp, net, winhttp, winhttp_requests};
         inet::FUNCTIONS.contains(&name)
             || net::arg_count(name).is_some()
             || iphlp::arg_count(name).is_some()
+            || dhcpcsvc::arg_count(name).is_some()
             || winhttp::arg_count(name).is_some()
             || winhttp_requests::arg_count(name).is_some()
     }
