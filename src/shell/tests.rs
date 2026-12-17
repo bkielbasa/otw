@@ -6158,6 +6158,48 @@ fn a_covered_caret_does_not_blink() {
     assert!(f.shell.caret_frame(&frame).is_none());
 }
 
+/// #654: a shell dialog over the program in use (Run, a message box) is
+/// the window in use while it is up, as on Windows, where it is the
+/// foreground window: the shell has the focus (the desktop deactivates
+/// the program) and says the dialog is over a program (closing it gives
+/// that program the focus back). Clipboard history keeps the program in
+/// use (Windows' Win+V does too); over the desktop a dialog gives nothing
+/// back.
+#[test]
+fn a_dialog_over_a_program_is_the_window_in_use() {
+    let mut f = fixture("dialog-focus");
+    f.shell.focus_program();
+    assert!(!f.shell.has_focus() && !f.shell.dialog_over_program());
+    // Win+R, then Esc.
+    win(&mut f.shell, 'r');
+    assert_eq!(f.shell.dialog_title(), Some("Run"));
+    assert!(f.shell.has_focus() && f.shell.dialog_over_program() && f.shell.wants_keyboard());
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(f.shell.dialog_title(), None);
+    assert!(!f.shell.has_focus() && !f.shell.dialog_over_program() && !f.shell.wants_keyboard());
+    // A message box, then OK (Enter).
+    f.shell.show_message("Run", "Cannot find the file 'nothing'.");
+    assert!(f.shell.has_focus() && f.shell.dialog_over_program());
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.has_focus() && !f.shell.dialog_over_program());
+    // Its OK button clicked.
+    f.shell.show_message("Run", "Cannot find the file 'nothing'.");
+    let ok = f.shell.dialog_button_rect("OK").expect("an OK button");
+    click(&mut f.shell, center(ok));
+    assert_eq!(f.shell.dialog_title(), None);
+    assert!(!f.shell.has_focus());
+    // Clipboard history: the program stays in use.
+    f.shell.set_clip_history(true);
+    win(&mut f.shell, 'v');
+    assert!(f.shell.clip_open() && f.shell.wants_keyboard());
+    assert!(!f.shell.has_focus() && !f.shell.dialog_over_program());
+    press(&mut f.shell, Key::Escape);
+    // Over the desktop: the shell had the focus already.
+    f.shell.focus = Focus::Desktop;
+    win(&mut f.shell, 'r');
+    assert!(f.shell.has_focus() && !f.shell.dialog_over_program());
+}
+
 /// #655: the shell's text box caret blinks at what a program set with
 /// SetCaretBlinkTime (system-wide, until log-off) over the user's
 /// CursorBlinkRate.

@@ -72,6 +72,9 @@ unsafe impl Send for RunningList {}
 /// then a program's lock (never the other way round).
 static RUNNING: otw_vm::platform::sync::Mutex<RunningList> = otw_vm::platform::sync::Mutex::new(RunningList(Vec::new()));
 static NEXT_RUNNING: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+/// How many programs the shell asked to start (a dialog that started one
+/// gives the foreground to it, not back, #654).
+static LAUNCHES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 /// The names of programs OTW runs in the background.
 static BACKGROUND: otw_vm::platform::sync::Mutex<Vec<String>> = otw_vm::platform::sync::Mutex::new(Vec::new());
 /// Whether the updater OTW started still runs.
@@ -268,8 +271,9 @@ pub struct Desktop {
     height: i32,
     /// Programs were running at the last step.
     had_programs: bool,
-    /// The shell (desktop or folder window) was in use at the last step.
-    shell_focused: bool,
+    /// The shell (desktop, folder window or a dialog) was in use at the
+    /// last step, and the program it goes back to after a dialog (#654).
+    activation: otw_vm::shell::activation::Activation,
     last_frame: u64,
     /// When a program's caret shown in the last frame next blinks
     /// (`otw_vm::win32::caret::now_us`'s clock, #630): a frame is due then.
@@ -388,7 +392,7 @@ pub fn run(system: &System) -> ! {
         width: width as i32,
         height: height as i32,
         had_programs: false,
-        shell_focused: true,
+        activation: Default::default(),
         last_frame: 0,
         caret_due: None,
         shell_caret: None,
@@ -502,6 +506,7 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     let command_line = otw_vm::shell::launch::command_line(name, arguments);
     let name = String::from(name);
     log!("OTW kernel: asked to run {path}");
+    LAUNCHES.fetch_add(1, Ordering::AcqRel);
     // The user asked the shell for it: the shell has the foreground, and
     // the program it starts may take it (as Explorer's do).
     otw_vm::win32::foreground::set_by_user(0, 0);
@@ -817,15 +822,24 @@ impl Desktop {
             self.dirty = true;
         }
         self.had_programs = running;
-        // When the shell takes the keyboard (its folder window or the
-        // desktop), the programs' windows are no longer the ones in use:
-        // their frames show it.
-        let shell_focused = self.shell.has_focus();
-        if shell_focused && !self.shell_focused && running {
-            deactivate_programs();
-            self.dirty = true;
+        // When the shell takes the keyboard (its folder window, the
+        // desktop, a dialog), the programs' windows are no longer the ones
+        // in use: their frames show it, their carets go. When a dialog
+        // over a program closes, that program's window is activated again
+        // (#654).
+        let fg = otw_vm::win32::foreground::current();
+        let launches = LAUNCHES.load(Ordering::Acquire);
+        match self.activation.step(self.shell.has_focus(), self.shell.dialog_over_program(), running, (fg.pid, fg.hwnd), launches) {
+            otw_vm::shell::activation::Change::None => {}
+            otw_vm::shell::activation::Change::Deactivate => {
+                deactivate_programs();
+                self.dirty = true;
+            }
+            otw_vm::shell::activation::Change::GiveBack { pid, hwnd } => {
+                self.switch_to(pid, hwnd);
+                self.dirty = true;
+            }
         }
-        self.shell_focused = shell_focused;
         // What the shell changed (rather than the programs) repaints the
         // background.
         if self.dirty && !dirty_before && !self.shell.capturing() {
@@ -1044,7 +1058,7 @@ impl Desktop {
         let mut active_hwnd: Option<(u64, u32)> = None;
         if !hidden {
             let running = RUNNING.lock().unwrap();
-            let front = if self.shell_focused { None } else { running.0.iter().filter(|r| on_screen(r)).last().map(|r| r.id) };
+            let front = if self.activation.held() { None } else { running.0.iter().filter(|r| on_screen(r)).last().map(|r| r.id) };
             for r in running.0.iter().filter(|r| on_screen(r)) {
                 let Some(shared) = look_state(r, Look::Compose) else {
                     // Its lock is busy (#563): as the last frame showed it,

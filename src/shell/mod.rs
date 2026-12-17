@@ -15,6 +15,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod about;
+pub mod activation;
 pub mod apps;
 pub mod account;
 pub mod archive;
@@ -1399,12 +1400,22 @@ impl Shell {
         }
     }
 
-    /// Whether the desktop or the folder window (rather than a program) is
-    /// in use. The screenshot overlay takes the keyboard (wants_keyboard)
-    /// but not this: the program in use stays in use, and gets the keyboard
-    /// back when the capture ends, as after the launcher.
+    /// Whether the desktop, the folder window or one of the shell's
+    /// dialogs (Run, a message box, Extract all, Save as: windows of their
+    /// own on Windows, the foreground one while they are up, #654) rather
+    /// than a program is in use. The screenshot overlay takes the keyboard
+    /// (wants_keyboard) but not this: the program in use stays in use, and
+    /// gets the keyboard back when the capture ends, as after the launcher
+    /// and clipboard history.
     pub fn has_focus(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.taskmgr_focus || self.markup_focused()
+        self.secure_shown() || self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused()
+    }
+
+    /// Whether the shell has the keyboard only for a dialog over the
+    /// program in use: when it closes, that program's window is activated
+    /// again (#654, `activation`).
+    pub fn dialog_over_program(&self) -> bool {
+        self.dialog.is_some() && self.focus == Focus::Program && !self.secure_shown() && !self.taskmgr_focus && !self.markup_focused()
     }
 
     pub fn foreground_explorer(&self) -> bool {
