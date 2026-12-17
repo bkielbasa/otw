@@ -528,8 +528,9 @@ fn set_fs_base(uc: &mut Unicorn<'_, ()>, base: u32) -> Result<(), uc_error> {
 #[derive(Clone, Copy, Debug)]
 struct Fault {
     code: u32,
-    /// The faulting instruction.
-    eip: u32,
+    /// The faulting instruction: its full address, above 4 GiB too in a
+    /// 64-bit program (#565).
+    pc: u64,
     /// ExceptionInformation: for access violations, 0 = read / 1 = write
     /// and the inaccessible address.
     params: [u64; 2],
@@ -547,17 +548,49 @@ impl Fault {
                     _ => "reading",
                 },
                 self.params[1],
-                self.eip
+                self.pc
             ),
             crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO => {
-                format!("integer divide by zero at {:#010x}", self.eip)
+                format!("integer divide by zero at {:#010x}", self.pc)
             }
-            code => format!("exception {code:#010x} at {:#010x}", self.eip),
+            code => format!("exception {code:#010x} at {:#010x}", self.pc),
         }
     }
 }
 
-/// Raise the pending fault in the guest, as Windows does: push an
+/// Where a fault is: the full RIP in a 64-bit engine, EIP in a 32-bit one.
+/// Reading EIP in a 64-bit engine gives RIP's low 32 bits, so code above
+/// 4 GiB (JIT code, images based high) faulted "at" an alias (#565).
+fn fault_pc(uc: &Unicorn<'_, ()>) -> u64 {
+    uc.pc_read().unwrap_or(0)
+}
+
+/// A 64-bit fault's frame below the faulting one: the return address (the
+/// faulting instruction), the EXCEPTION_RECORD and the CONTEXT, all with
+/// the fault's full address, and where each is.
+struct FaultFrame64 {
+    base: u64,
+    record: u64,
+    context: u64,
+    writes: Vec<(u64, Vec<u8>)>,
+}
+
+fn fault_frame64(fault: &Fault, mut full: memory::FullRegisters) -> FaultFrame64 {
+    use crate::context64;
+    full.rip = fault.pc;
+    let rsp = full.gpr[4];
+    let base = rsp.wrapping_sub((0x200 + context64::RECORD_SIZE + context64::CONTEXT_SIZE) as u64) & !0xF;
+    let record = base + 0x30;
+    let context = (record + context64::RECORD_SIZE as u64 + 15) & !15;
+    let params: Vec<u64> = fault.params.iter().take(fault.param_count as usize).copied().collect();
+    let writes = vec![
+        (record, context64::record(fault.code, 0, fault.pc, &params)),
+        (context, context64::encode(&full)),
+        (base, fault.pc.to_le_bytes().to_vec()),
+    ];
+    FaultFrame64 { base, record, context, writes }
+}
+
 /// A 64-bit thread environment block at `teb`, made current through the GS
 /// base: stack bounds, the self pointer, the client id and an (empty) PEB.
 fn init_teb64(uc: &mut Unicorn<'_, ()>, teb: u32, top: u32, bottom: u32, pid: u32, thread: u32) -> Result<(), RunError> {
@@ -707,6 +740,7 @@ fn current_tib(state: &RunState<'_>) -> u32 {
     state.process.tib_of(id).unwrap_or(TIB_BASE)
 }
 
+/// Raise the pending fault in the guest, as Windows does: push an
 /// EXCEPTION_RECORD and CONTEXT for the faulting instruction onto the
 /// thread's stack and continue in the exception dispatcher, which walks the
 /// SEH chain. Returns false when there is nothing to deliver.
@@ -737,21 +771,14 @@ fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) ->
     if state.borrow().x64 {
         // x64: the record and context below the faulting frame; the
         // dispatcher gets them in RCX and RDX.
-        use crate::context64;
-        let mut full = read_full(uc);
-        full.rip = fault.eip as u64;
-        let rsp = full.gpr[4] as u32;
-        let base = rsp.wrapping_sub(0x200 + context64::RECORD_SIZE + context64::CONTEXT_SIZE) & !0xF;
-        let record = base + 0x30;
-        let context = (record + context64::RECORD_SIZE + 15) & !15;
-        let params: Vec<u64> = fault.params.iter().take(fault.param_count as usize).copied().collect();
-        let delivered = uc
-            .mem_write(record as u64, &context64::record(fault.code, 0, fault.eip as u64, &params))
-            .and_then(|()| uc.mem_write(context as u64, &context64::encode(&full)))
-            .and_then(|()| uc.mem_write(base as u64, &(fault.eip as u64).to_le_bytes()))
-            .and_then(|()| uc.reg_write(Reg::RSP, base as u64))
-            .and_then(|()| uc.reg_write(Reg::RCX, record as u64))
-            .and_then(|()| uc.reg_write(Reg::RDX, context as u64))
+        let frame = fault_frame64(&fault, read_full(uc));
+        let delivered = frame
+            .writes
+            .iter()
+            .try_for_each(|(at, bytes)| uc.mem_write(*at, bytes))
+            .and_then(|()| uc.reg_write(Reg::RSP, frame.base))
+            .and_then(|()| uc.reg_write(Reg::RCX, frame.record))
+            .and_then(|()| uc.reg_write(Reg::RDX, frame.context))
             .and_then(|()| uc.reg_write(Reg::RIP, dispatcher as u64));
         if dispatcher == 0 || delivered.is_err() {
             state.borrow_mut().error = Some(format!("{} (cannot raise it)", fault.describe()));
@@ -794,11 +821,11 @@ fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) ->
     let mut put = |offset: u32, value: u32| {
         frame[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
     };
-    put(0, fault.eip);
+    put(0, fault.pc as u32);
     put(4, record);
     put(8, context);
     put(12, fault.code);
-    put(12 + 12, fault.eip);
+    put(12 + 12, fault.pc as u32);
     put(12 + 16, fault.param_count);
     put(12 + 20, fault.params[0] as u32);
     put(12 + 24, fault.params[1] as u32);
@@ -817,7 +844,7 @@ fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) ->
     ] {
         put(c + offset, read(uc, register));
     }
-    put(c + CTX_EIP, fault.eip);
+    put(c + CTX_EIP, fault.pc as u32);
     put(c + 0xBC, CODE_SELECTOR);
     put(c + 0xC8, DATA_SELECTOR);
     let delivered = uc
@@ -901,7 +928,7 @@ fn emulate(
                 }
                 state.borrow_mut().fault = Some(Fault {
                     code: crate::eh::STATUS_ACCESS_VIOLATION,
-                    eip: rip as u32,
+                    pc: rip,
                     params: [8, target],
                     param_count: 2,
                 });
@@ -3362,10 +3389,10 @@ fn install_hooks<'a>(
                 MemType::FETCH_PROT | MemType::FETCH_UNMAPPED => 8,
                 _ => 0,
             };
-            let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
+            let pc = fault_pc(uc);
             invalid_state.borrow_mut().fault = Some(Fault {
                 code: crate::eh::STATUS_ACCESS_VIOLATION,
-                eip,
+                pc,
                 params: [kind, address],
                 param_count: 2,
             });
@@ -3380,11 +3407,11 @@ fn install_hooks<'a>(
     let intr_lock = state.borrow().process.lock.clone();
     uc.add_intr_hook(move |uc, intno| {
         let _entry = HookEntry::new(uc, &intr_state, &intr_lock);
-        let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
+        let pc = fault_pc(uc);
         if intno == 0 {
             intr_state.borrow_mut().fault = Some(Fault {
                 code: crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO,
-                eip,
+                pc,
                 params: [0, 0],
                 param_count: 0,
             });
@@ -3409,7 +3436,7 @@ fn install_hooks<'a>(
                 // Where it came from: the stack's words that look like
                 // return addresses into mapped code.
                 let returns = stack_returns(uc);
-                eprintln!("[eh] int {intno} at {eip:#x} ({}), stack: {}", std::thread::current().name().unwrap_or("main"), returns);
+                eprintln!("[eh] int {intno} at {pc:#x} ({}), stack: {}", std::thread::current().name().unwrap_or("main"), returns);
                 // A crash reason a register may point at (text).
                 let registers = if intr_state.borrow().x64 { [Reg::R8, Reg::RAX, Reg::RCX, Reg::RDX] } else { [Reg::EAX, Reg::ECX, Reg::EDX, Reg::ESI] };
                 for reg in registers {
@@ -3427,7 +3454,7 @@ fn install_hooks<'a>(
             abort(
                 &intr_state,
                 uc,
-                format!("unhandled CPU interrupt {intno} at {eip:#010x}"),
+                format!("unhandled CPU interrupt {intno} at {pc:#010x}"),
             );
         } else {
             let _ = uc.emu_stop();
@@ -4507,6 +4534,60 @@ mod tests {
                 .unwrap();
         }
         uc
+    }
+
+    /// #565: a fault in 64-bit code above 4 GiB (SpiderMonkey's JIT code,
+    /// an image based high) is raised at its full address: the record's
+    /// ExceptionAddress, the context's Rip and the return address. They
+    /// were RIP's low 32 bits, an alias of the code or nothing.
+    #[test]
+    fn a_64_bit_fault_above_4_gib_is_raised_at_its_full_address() {
+        let fault = Fault { code: crate::eh::STATUS_ACCESS_VIOLATION, pc: 0x348_c1de_16c1, params: [0, 0xb4c_0000_02bf], param_count: 2 };
+        let mut full = memory::FullRegisters::default();
+        full.gpr[4] = 0x7_0000_1000;
+        let frame = fault_frame64(&fault, full);
+        assert!(frame.base < 0x7_0000_1000 && frame.base > 0x6_ffff_0000, "below the faulting frame, not cut to 32 bits: {:#x}", frame.base);
+        let find = |at: u64| frame.writes.iter().find(|(where_, _)| *where_ == at).map(|(_, bytes)| bytes.clone()).unwrap();
+        let record = find(frame.record);
+        let word = |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        assert_eq!(u32::from_le_bytes(record[0..4].try_into().unwrap()), 0xC000_0005);
+        assert_eq!(word(&record, 0x10), 0x348_c1de_16c1, "ExceptionAddress");
+        assert_eq!(u32::from_le_bytes(record[0x18..0x1C].try_into().unwrap()), 2);
+        assert_eq!(word(&record, 0x20), 0);
+        assert_eq!(word(&record, 0x28), 0xb4c_0000_02bf, "ExceptionInformation[1]");
+        assert_eq!(crate::context64::decode(&find(frame.context)).rip, 0x348_c1de_16c1, "CONTEXT.Rip");
+        assert_eq!(crate::context64::decode(&find(frame.context)).gpr[4], 0x7_0000_1000, "CONTEXT.Rsp");
+        assert_eq!(find(frame.base), 0x348_c1de_16c1u64.to_le_bytes(), "the return address");
+    }
+
+    /// #565: the hooks see where a fault is from RIP, all 64 bits of it,
+    /// for an access violation and a divide error in code above 4 GiB.
+    #[test]
+    fn a_fault_in_code_above_4_gib_is_seen_at_its_full_address() {
+        let code_at = 0x348_c1de_1000u64;
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        uc.mem_map(code_at, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        // mov rax, [rbx]  (RBX unmapped); then xor edx, edx; div rcx (RCX 0).
+        let code = [0x48, 0x8B, 0x03, 0x31, 0xD2, 0x48, 0xF7, 0xF1];
+        uc.mem_write(code_at, &code).unwrap();
+        uc.reg_write(Reg::RBX, 0xb4c_0000_02bf).unwrap();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let noted = seen.clone();
+        uc.add_mem_hook(HookType::MEM_READ_UNMAPPED, 0, u64::MAX, move |uc, _, _, _, _| {
+            noted.borrow_mut().push(fault_pc(uc));
+            false
+        })
+        .unwrap();
+        assert!(uc.emu_start(code_at, code_at + code.len() as u64, 0, 0).is_err());
+        let noted = seen.clone();
+        uc.add_intr_hook(move |uc, _| {
+            noted.borrow_mut().push(fault_pc(uc));
+            let _ = uc.emu_stop();
+        })
+        .unwrap();
+        uc.reg_write(Reg::RCX, 0).unwrap();
+        let _ = uc.emu_start(code_at + 3, code_at + code.len() as u64, 0, 0);
+        assert_eq!(*seen.borrow(), [code_at, code_at + 5]);
     }
 
     /// #284: each divide error reaches the interrupt hook as interrupt 0.
