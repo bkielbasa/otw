@@ -70,6 +70,8 @@ fn no_two_leaves_claim_the_same_call() {
         ("ole32.dll", "CreateStreamOnHGlobal"),
         ("ole32.dll", "CreateBindCtx"),
         ("oleaut32.dll", "OleLoadPicturePath"),
+        ("oleaut32.dll", "OleCreatePictureIndirect"),
+        ("ole32.dll", "PictureDisp_Invoke"),
     ] {
         calls.push((dll.to_owned(), name.to_owned()));
     }

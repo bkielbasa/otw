@@ -936,7 +936,7 @@ impl crate::win32::dlls::Dll for Com {
 
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
         use crate::win32::{bindctx, catmgr, msxml, picture, taskschd, winrt};
-        let methods = STORAGE_METHODS.iter().chain(bindctx::METHODS).chain(picture::METHODS).chain(catmgr::methods()).chain(msxml::methods());
+        let methods = STORAGE_METHODS.iter().chain(bindctx::METHODS).chain(picture::METHODS).chain(picture::DISP_METHODS).chain(catmgr::methods()).chain(msxml::methods());
         entries.extend(methods.map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
         entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
         entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
@@ -944,28 +944,24 @@ impl crate::win32::dlls::Dll for Com {
     }
 
     fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
-        use crate::win32::{bindctx, catmgr, msxml, picture};
+        use crate::win32::{bindctx, catmgr, msxml};
         match dll {
             "ole32.dll" => method_args(name)
                 .or_else(|| bindctx::arg_count(name))
-                .or_else(|| picture::arg_count(name).filter(|_| name.starts_with("Picture_")))
                 .or_else(|| catmgr::arg_count(name))
                 .or_else(|| msxml::arg_count(name))
                 .or_else(|| api_args(name))
                 .or_else(|| (name == "CreateBindCtx").then_some(2)),
-            "oleaut32.dll" if name == "OleLoadPicturePath" => picture::arg_count(name),
             _ => None,
         }
     }
 
     fn ole_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], count: usize) -> crate::win32::dlls::Answer<ApiOutcome> {
-        use crate::win32::{bindctx, catmgr, msxml, picture};
+        use crate::win32::{bindctx, catmgr, msxml};
         match dll {
             "ole32.dll" if method_args(name).is_some() || api_args(name).is_some() => Some(dispatch(ctx, memory, name, args, count)),
             "ole32.dll" if catmgr::arg_count(name).is_some() => Some(catmgr::dispatch(ctx, memory, name, args)),
             "ole32.dll" if msxml::arg_count(name).is_some() => Some(msxml::dispatch(ctx, memory, name, args)),
-            "ole32.dll" if name.starts_with("Picture_") => Some(picture::dispatch(ctx, memory, name, args)),
-            "oleaut32.dll" if name == "OleLoadPicturePath" => Some(picture::dispatch(ctx, memory, name, args)),
             "ole32.dll" if bindctx::arg_count(name).is_some() => Some(bindctx::dispatch(ctx, memory, name, args)),
             // CreateBindCtx(reserved, &out).
             "ole32.dll" if name == "CreateBindCtx" => {
@@ -975,6 +971,34 @@ impl crate::win32::dlls::Dll for Com {
             }
             _ => None,
         }
+    }
+
+    // OLE pictures (`picture`): OleCreatePictureIndirect,
+    // OleLoadPicturePath and the IPicture and IPictureDisp methods, with
+    // whole arguments (a 64-bit DLL's IID may be above 4 GiB), for 32-bit
+    // programs too.
+    fn nt6_arg_count(&self, name: &str) -> Option<usize> {
+        crate::win32::picture::arg_count(name)
+    }
+
+    fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+        crate::win32::picture::call(ctx, memory, name, a)
+    }
+
+    fn nt6_for_32_bit(&self, name: &str) -> bool {
+        crate::win32::picture::arg_count(name).is_some()
+    }
+
+    fn ordinal_arg_count(&self, dll: &str, ordinal: u16) -> crate::win32::dlls::Answer<usize> {
+        let name = crate::win32::picture::ordinal_name(ordinal).filter(|_| dll.eq_ignore_ascii_case("oleaut32.dll"))?;
+        Some(crate::win32::picture::arg_count(name))
+    }
+
+    fn ordinal_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, ordinal: u16, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let name = crate::win32::picture::ordinal_name(ordinal).filter(|_| dll.eq_ignore_ascii_case("oleaut32.dll"))?;
+        let count = crate::win32::picture::arg_count(name)?;
+        let wide: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();
+        Some(crate::win32::picture::call(ctx, memory, name, &wide).map(|value| ApiOutcome::new(value as u32, count)))
     }
 
     fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u32, iid: u32, out: u32) -> Option<u32> {
@@ -1086,6 +1110,8 @@ mod leaf_tests {
         assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateBindCtx", &[0, 0x104]), 0);
         assert_ne!(m.read_u32(0x104), Some(0));
         assert_eq!(crate::win32::arg_count("OLEAUT32.dll", &ImportName::ByName("OleLoadPicturePath".into())), Some(6));
+        assert_eq!(crate::win32::arg_count("OLEAUT32.dll", &ImportName::ByName("OleCreatePictureIndirect".into())), Some(4));
+        assert_eq!(crate::win32::arg_count("OLEAUT32.dll", &ImportName::Ordinal(419)), Some(4), "by ordinal");
         assert_eq!(registry::class_of_progid(crate::win32::msxml::PROGIDS[0]), Some(crate::win32::msxml::CLSID_DOMDOCUMENT));
         let entries = crate::win32::entry_points();
         let method = crate::win32::winrt::entry_names().remove(0);
