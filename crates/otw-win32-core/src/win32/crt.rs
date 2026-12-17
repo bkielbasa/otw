@@ -835,6 +835,23 @@ pub fn open_file(
     truncate: bool,
     must_not_exist: bool,
 ) -> Result<u32, u32> {
+    open_file_with(ctx, path, read, write, create, truncate, must_not_exist, false)
+}
+
+/// `open_file`, for a handle that appends if `append`: every write at the
+/// end of the file, wherever its position is (FILE_APPEND_DATA without
+/// FILE_WRITE_DATA, the C library's `_O_APPEND`, #580).
+#[allow(clippy::too_many_arguments)]
+pub fn open_file_with(
+    ctx: &ApiContext,
+    path: &[u8],
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+    append: bool,
+) -> Result<u32, u32> {
     if is_null_device(path) {
         return Ok(register_null_device(ctx));
     }
@@ -845,7 +862,7 @@ pub fn open_file(
     let file = crate::win32::slow::io(ctx, || {
         // Opening one that is there: not there is "not found" first (#162).
         let host = if create { paths.resolve(path, op)? } else { paths.resolve_existing(path, op)? };
-        open_host(&host, read, write, create, truncate, must_not_exist)
+        open_host_with(&host, read, write, create, truncate, must_not_exist, append)
     })?;
     Ok(register_file(ctx, file))
 }
@@ -860,15 +877,34 @@ pub fn open_host(
     truncate: bool,
     must_not_exist: bool,
 ) -> Result<std::fs::File, u32> {
+    open_host_with(host, read, write, create, truncate, must_not_exist, false)
+}
+
+/// `open_host`, appending if `append` (see `open_file_with`): the host's
+/// own append mode (O_APPEND), which every copy of the handle
+/// (`try_clone`, DuplicateHandle) shares, and which no seek changes.
+pub fn open_host_with(
+    host: &std::path::Path,
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+    append: bool,
+) -> Result<std::fs::File, u32> {
     if must_not_exist && host.exists() {
         return Err(80); // ERROR_FILE_EXISTS
     }
+    let append = append && write;
     let mut options = std::fs::OpenOptions::new();
     options
         .read(read || !write)
         .write(write)
+        .append(append)
         .create(create && write)
-        .truncate(truncate && write);
+        // (Appending and truncating at once is refused by the host's
+        // OpenOptions: truncated below instead.)
+        .truncate(truncate && write && !append);
     // A folder (CreateFile with FILE_FLAG_BACKUP_SEMANTICS, NtOpenFile
     // with FILE_DIRECTORY_FILE: what FindFirstFile's NtOpenFile through a
     // sandbox's broker opens, #398): a Windows host opens a directory only
@@ -878,11 +914,17 @@ pub fn open_host(
         use ::std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x0200_0000);
     }
-    options.open(host).map_err(|error| match error.kind() {
-        std::io::ErrorKind::NotFound => 2,
-        std::io::ErrorKind::PermissionDenied => 5,
-        _ => 31,
-    })
+    let file = options.open(host).map_err(|error| -> u32 {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => 2,
+            std::io::ErrorKind::PermissionDenied => 5,
+            _ => 31,
+        }
+    })?;
+    if append && truncate {
+        file.set_len(0).map_err(|_| 31u32)?;
+    }
+    Ok(file)
 }
 
 /// A new guest handle for an open file.
@@ -1767,7 +1809,10 @@ pub fn dispatch(
             let write = mode.contains(&b'w') || mode.contains(&b'a') || mode.contains(&b'+');
             let read = mode.contains(&b'r') || mode.contains(&b'+');
             let truncate = mode.contains(&b'w');
-            match open_file(
+            // "a" and "a+": every write at the end, whatever fseek did
+            // (#580).
+            let append = mode.starts_with(b"a");
+            match open_file_with(
                 ctx,
                 &path,
                 read,
@@ -1775,6 +1820,7 @@ pub fn dispatch(
                 write && !mode.starts_with(b"r"),
                 truncate,
                 false,
+                append,
             ) {
                 Ok(handle) => {
                     if mode.contains(&b'a') {
@@ -2350,5 +2396,26 @@ mod access_tests {
         assert_eq!(lookup_error(&folder, FileOp::CreateFolder, false), Some(183));
         assert_eq!(lookup_error(&missing, FileOp::CreateFolder, false), None);
         assert_eq!(lookup_error(&deep, FileOp::CreateFolder, false), Some(3));
+    }
+
+    #[test]
+    fn fopen_to_append_writes_at_the_end_whatever_fseek_did() {
+        // #580: "a" and "a+" write every time at the end of the file.
+        let drive = drive("append");
+        std::fs::write(drive.0.join("log.txt"), b"x").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let _ = memory.write_bytes(0x1000, b"C:\\log.txt\0");
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        for (mode, line) in [(&b"a\0"[..], b"1\0"), (b"a+\0", b"2\0")] {
+            let _ = memory.write_bytes(0x1100, mode);
+            let stream = call(&mut memory, "fopen", &[0x1000, 0x1100]);
+            assert_ne!(stream, 0);
+            assert_eq!(call(&mut memory, "fseek", &[stream, 0, 0]), 0);
+            let _ = memory.write_bytes(0x1200, line);
+            call(&mut memory, "fputs", &[0x1200, stream]);
+            call(&mut memory, "fclose", &[stream]);
+        }
+        assert_eq!(std::fs::read(drive.0.join("log.txt")).unwrap(), b"x12");
     }
 }

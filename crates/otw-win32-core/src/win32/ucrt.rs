@@ -1519,7 +1519,9 @@ fn open_path(ctx: &ApiContext, path: &[u8], flags: u32) -> Result<i32, u32> {
     let create = flags & 0x100 != 0;
     let truncate = flags & 0x200 != 0;
     let exclusive = flags & 0x400 != 0;
-    match crt::open_file(ctx, path, read, write, create, truncate, exclusive && create) {
+    // _O_APPEND: every write at the end, whatever _lseek did (#580).
+    let append = flags & 8 != 0;
+    match crt::open_file_with(ctx, path, read, write, create, truncate, exclusive && create, append) {
         Ok(handle) => {
             if flags & 8 != 0 {
                 crt::seek_file(ctx, handle, 0, 2);
@@ -4953,6 +4955,49 @@ mod tests {
             assert_eq!(call(&ctx, &mut m, "_read", &[fd as u64, 0x500, 4]).unwrap().wide, Some(1));
             assert_eq!(call(&ctx, &mut m, "_close", &[fd as u64]).unwrap().wide, Some(0));
         }
+    }
+
+    #[test]
+    fn a_stream_opened_to_append_writes_at_the_end_whatever_fseek_did() {
+        // #580: "a" and "a+" (and _O_APPEND) write every time at the end.
+        let (ctx, mut m) = on_drive("append");
+        let root = crate::win32::crt::TEST_DRIVE.with(|d| d.borrow().clone()).unwrap();
+        m.write_bytes(0x200, b"C:\\EXISTS.TXT\0").unwrap();
+        m.write_bytes(0x300, b"a\0").unwrap();
+        m.write_bytes(0x380, b"a+\0").unwrap();
+        let write = |m: &mut Sparse, stream: u64, text: &[u8]| {
+            m.write_bytes(0x500, text).unwrap();
+            assert_eq!(call(&ctx, m, "fwrite", &[0x500, 1, text.len() as u64, stream]).unwrap().wide, Some(text.len() as u64));
+        };
+        let file = call(&ctx, &mut m, "fopen", &[0x200, 0x300]).unwrap().wide.unwrap();
+        assert_ne!(file, 0);
+        write(&mut m, file, b"1");
+        assert_eq!(call(&ctx, &mut m, "fseek", &[file, 0, 0]).unwrap().wide, Some(0));
+        write(&mut m, file, b"2");
+        assert_eq!(call(&ctx, &mut m, "fclose", &[file]).unwrap().wide, Some(0));
+        assert_eq!(std::fs::read(root.join("EXISTS.TXT")).unwrap(), b"x12");
+        // "a+": reads where it seeks, writes at the end.
+        let file = call(&ctx, &mut m, "fopen", &[0x200, 0x380]).unwrap().wide.unwrap();
+        assert_eq!(call(&ctx, &mut m, "fseek", &[file, 0, 0]).unwrap().wide, Some(0));
+        assert_eq!(call(&ctx, &mut m, "fread", &[0x600, 1, 1, file]).unwrap().wide, Some(1));
+        assert_eq!(m.read_bytes(0x600, 1).unwrap(), b"x");
+        write(&mut m, file, b"3");
+        assert_eq!(call(&ctx, &mut m, "fclose", &[file]).unwrap().wide, Some(0));
+        assert_eq!(std::fs::read(root.join("EXISTS.TXT")).unwrap(), b"x123");
+        // _open(_O_WRONLY | _O_APPEND), _lseek to the start, _write.
+        let fd = call(&ctx, &mut m, "_open", &[0x200, 0x9, 0]).unwrap().wide.unwrap();
+        assert_ne!(fd, u64::MAX);
+        assert_eq!(call(&ctx, &mut m, "_lseek", &[fd, 0, 0]).unwrap().wide, Some(0));
+        m.write_bytes(0x500, b"4").unwrap();
+        assert_eq!(call(&ctx, &mut m, "_write", &[fd, 0x500, 1]).unwrap().wide, Some(1));
+        assert_eq!(call(&ctx, &mut m, "_close", &[fd]).unwrap().wide, Some(0));
+        assert_eq!(std::fs::read(root.join("EXISTS.TXT")).unwrap(), b"x1234");
+        // Without _O_APPEND: where it seeks.
+        let fd = call(&ctx, &mut m, "_open", &[0x200, 0x1, 0]).unwrap().wide.unwrap();
+        m.write_bytes(0x500, b"X").unwrap();
+        assert_eq!(call(&ctx, &mut m, "_write", &[fd, 0x500, 1]).unwrap().wide, Some(1));
+        assert_eq!(call(&ctx, &mut m, "_close", &[fd]).unwrap().wide, Some(0));
+        assert_eq!(std::fs::read(root.join("EXISTS.TXT")).unwrap(), b"X1234");
     }
 
     #[test]

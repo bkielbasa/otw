@@ -954,8 +954,7 @@ pub fn dispatch(
             let path = read_cstr(memory, args[0]);
             let access = args[1];
             let disposition = args[4];
-            let read = access & 0x8000_0000 != 0 || access == 0;
-            let write = access & 0x4000_0000 != 0;
+            let (read, write, append) = file_access(access);
             let (create, truncate, must_not_exist) = match disposition {
                 1 => (true, false, true),
                 2 => (true, true, false),
@@ -998,7 +997,7 @@ pub fn dispatch(
                 let file = if null_device {
                     None
                 } else {
-                    Some(crt::open_host(&host, read, write || create || truncate, create, truncate, must_not_exist).map_err(Failed::Open)?)
+                    Some(crt::open_host_with(&host, read, write || create || truncate, create, truncate, must_not_exist, append).map_err(Failed::Open)?)
                 };
                 Ok((share_key, file, made))
             });
@@ -1940,10 +1939,42 @@ fn seek_to_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32,
     }
     let at = overlapped + 2 * memory.ptr_size();
     let offset = memory.read_u32(at).unwrap_or(0) as u64 | (memory.read_u32(at + 4).unwrap_or(0) as u64) << 32;
-    use std::io::{Seek, SeekFrom};
+    use std::io::Seek;
     if let Some(handle) = ctx.shared.borrow_mut().files.get_mut(&file) {
-        let _ = handle.seek(SeekFrom::Start(offset));
+        let _ = handle.seek(overlapped_seek(offset));
     }
+}
+
+/// Where an OVERLAPPED's offset puts the file's position:
+/// 0xFFFFFFFF:FFFFFFFF (FILE_WRITE_TO_END_OF_FILE) is the end of the file
+/// (#580), any other offset is from its start.
+pub(crate) fn overlapped_seek(offset: u64) -> std::io::SeekFrom {
+    if offset == u64::MAX {
+        std::io::SeekFrom::End(0)
+    } else {
+        std::io::SeekFrom::Start(offset)
+    }
+}
+
+/// What a CreateFile access mask opens a file for: (read, write, append).
+/// Generic rights or the file's own (FILE_GENERIC_WRITE has no
+/// GENERIC_WRITE bit); a handle with FILE_APPEND_DATA but neither
+/// FILE_WRITE_DATA nor a generic right that has it writes every time at
+/// the end of the file, wherever its position is: Rust's
+/// `OpenOptions::append` opens so (FILE_GENERIC_WRITE less
+/// FILE_WRITE_DATA), and its log lines each overwrote the last (#580).
+pub(crate) fn file_access(access: u32) -> (bool, bool, bool) {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    const FILE_READ_DATA: u32 = 1;
+    const FILE_WRITE_DATA: u32 = 2;
+    const FILE_APPEND_DATA: u32 = 4;
+    let overwrites = access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA) != 0;
+    let append = access & FILE_APPEND_DATA != 0 && !overwrites;
+    let write = overwrites || append;
+    let read = access & (GENERIC_READ | GENERIC_ALL | FILE_READ_DATA) != 0 || !write;
+    (read, write, append)
 }
 
 /// Mark an OVERLAPPED operation finished: its status, byte count and event.
@@ -2566,6 +2597,166 @@ mod tests {
         let _ = dispatch(&ctx, &mut memory, "CloseHandle", &[file]);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn file_access_reads_generic_and_specific_rights() {
+        // (read, write, append)
+        assert_eq!(file_access(0x8000_0000), (true, false, false), "GENERIC_READ");
+        assert_eq!(file_access(0x4000_0000), (false, true, false), "GENERIC_WRITE");
+        assert_eq!(file_access(0xC000_0000), (true, true, false));
+        assert_eq!(file_access(0), (true, false, false), "no data rights: reads");
+        assert_eq!(file_access(0x12_0114), (false, true, true), "Rust's append: FILE_GENERIC_WRITE less FILE_WRITE_DATA");
+        assert_eq!(file_access(0x12_0114 | 0x8000_0000), (true, true, true), "and GENERIC_READ");
+        assert_eq!(file_access(4), (false, true, true), "FILE_APPEND_DATA alone");
+        assert_eq!(file_access(0x12_0116), (false, true, false), "FILE_GENERIC_WRITE: writes where the position is");
+        assert_eq!(file_access(4 | 0x4000_0000), (false, true, false), "GENERIC_WRITE has FILE_WRITE_DATA");
+        assert_eq!(file_access(0x1F_01FF), (true, true, false), "FILE_ALL_ACCESS");
+        assert_eq!(file_access(0x1000_0000), (true, true, false), "GENERIC_ALL");
+        assert_eq!(file_access(3), (true, true, false), "FILE_READ_DATA | FILE_WRITE_DATA");
+    }
+
+    #[test]
+    fn an_overlapped_offset_of_all_ones_is_the_end_of_the_file() {
+        use std::io::SeekFrom;
+        assert_eq!(overlapped_seek(u64::MAX), SeekFrom::End(0), "FILE_WRITE_TO_END_OF_FILE");
+        assert_eq!(overlapped_seek(0), SeekFrom::Start(0));
+        assert_eq!(overlapped_seek(0xFFFF_FFFF), SeekFrom::Start(0xFFFF_FFFF));
+    }
+
+    /// A file on a test drive and calls on it.
+    struct Appending {
+        root: std::path::PathBuf,
+        ctx: ApiContext,
+        memory: Small,
+    }
+
+    impl Appending {
+        fn new(name: &str) -> Self {
+            let root = crate::win32::crt::TestDir::drive(name).kept();
+            std::fs::create_dir_all(&root).unwrap();
+            let mut memory = Small(Default::default());
+            let _ = memory.write_bytes(0x100, b"C:\\log.txt\0");
+            Self { root, ctx: ApiContext::default(), memory }
+        }
+        fn call(&mut self, name: &str, args: &[u32]) -> u32 {
+            dispatch(&self.ctx, &mut self.memory, name, args).unwrap().value
+        }
+        /// CreateFileA("C:\\log.txt", access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, disposition, 0, NULL).
+        fn open(&mut self, access: u32, disposition: u32) -> u32 {
+            let file = self.call("CreateFileA", &[0x100, access, 3, 0, disposition, 0x80, 0]);
+            assert_ne!(file, INVALID, "access {access:#x}: error {}", self.ctx.shared.borrow().last_error);
+            file
+        }
+        fn write(&mut self, file: u32, text: &str, overlapped: u32) {
+            let _ = self.memory.write_bytes(0x400, text.as_bytes());
+            assert_eq!(self.call("WriteFile", &[file, 0x400, text.len() as u32, 0x200, overlapped]), 1);
+            assert_eq!(self.memory.read_u32(0x200), Some(text.len() as u32));
+        }
+        fn seek(&mut self, file: u32, offset: u32, method: u32) -> u32 {
+            self.call("SetFilePointer", &[file, offset, 0, method])
+        }
+        fn contents(&self) -> String {
+            String::from_utf8(std::fs::read(self.root.join("log.txt")).unwrap()).unwrap()
+        }
+    }
+
+    impl Drop for Appending {
+        fn drop(&mut self) {
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /// Rust's `OpenOptions::new().create(true).append(true)` opens with
+    /// FILE_GENERIC_WRITE less FILE_WRITE_DATA and OPEN_ALWAYS: each line
+    /// app-center-gui logged so overwrote the one before (#580).
+    const RUST_APPEND: u32 = 0x12_0114;
+
+    #[test]
+    fn a_file_opened_to_append_only_is_written_at_its_end() {
+        let mut t = Appending::new("kernel32-append");
+        for line in ["start\n", "loop\n", "msg 0x800b\n"] {
+            let file = t.open(RUST_APPEND, 4);
+            t.write(file, line, 0);
+            t.call("CloseHandle", &[file]);
+        }
+        assert_eq!(t.contents(), "start\nloop\nmsg 0x800b\n");
+        // Opened so on a file that is there (OPEN_EXISTING): it writes too.
+        let file = t.open(RUST_APPEND, 3);
+        t.write(file, "more\n", 0);
+        t.call("CloseHandle", &[file]);
+        assert_eq!(t.contents(), "start\nloop\nmsg 0x800b\nmore\n");
+        // CREATE_ALWAYS still empties it first.
+        let file = t.open(RUST_APPEND, 2);
+        t.write(file, "new\n", 0);
+        t.write(file, "two\n", 0);
+        t.call("CloseHandle", &[file]);
+        assert_eq!(t.contents(), "new\ntwo\n");
+    }
+
+    #[test]
+    fn a_seek_on_a_handle_that_appends_does_not_move_its_writes() {
+        let mut t = Appending::new("kernel32-append-seek");
+        let file = t.open(RUST_APPEND | 0x8000_0000, 4);
+        t.write(file, "one\n", 0);
+        assert_eq!(t.seek(file, 0, 0), 0, "SetFilePointer(0, FILE_BEGIN)");
+        t.write(file, "two\n", 0);
+        assert_eq!(t.seek(file, 1, 0), 1);
+        t.write(file, "three\n", 0);
+        assert_eq!(t.contents(), "one\ntwo\nthree\n");
+        // It reads where it is put, though.
+        assert_eq!(t.seek(file, 4, 0), 4);
+        assert_eq!(t.call("ReadFile", &[file, 0x600, 4, 0x200, 0]), 1);
+        assert_eq!(t.memory.read_bytes(0x600, 4).unwrap(), b"two\n");
+        // An OVERLAPPED offset of 0 on it: still the end.
+        let _ = t.memory.write_bytes(0x300, &[0u8; 20]);
+        t.write(file, "four\n", 0x300);
+        assert_eq!(t.contents(), "one\ntwo\nthree\nfour\n");
+        // Its copy (DuplicateHandle) appends as well.
+        assert_eq!(t.call("DuplicateHandle", &[u32::MAX, file, u32::MAX, 0x210, 0, 0, 2]), 1);
+        let copy = t.memory.read_u32(0x210).unwrap();
+        assert_ne!(copy, file);
+        assert_eq!(t.seek(copy, 0, 0), 0);
+        t.write(copy, "five\n", 0);
+        t.call("CloseHandle", &[copy]);
+        t.call("CloseHandle", &[file]);
+        assert_eq!(t.contents(), "one\ntwo\nthree\nfour\nfive\n");
+    }
+
+    #[test]
+    fn two_handles_appending_to_one_file_keep_each_other_s_lines() {
+        let mut t = Appending::new("kernel32-append-two");
+        let first = t.open(RUST_APPEND, 4);
+        let second = t.open(RUST_APPEND, 4);
+        t.write(first, "a1\n", 0);
+        t.write(second, "b1\n", 0);
+        t.write(first, "a2\n", 0);
+        t.write(second, "b2\n", 0);
+        t.call("CloseHandle", &[first]);
+        t.call("CloseHandle", &[second]);
+        assert_eq!(t.contents(), "a1\nb1\na2\nb2\n");
+    }
+
+    #[test]
+    fn an_overlapped_write_at_all_ones_goes_to_the_end_of_the_file() {
+        // FILE_WRITE_TO_END_OF_FILE in Offset/OffsetHigh, on a handle that
+        // writes where it is told (GENERIC_WRITE).
+        let mut t = Appending::new("kernel32-append-overlapped");
+        let file = t.open(0xC000_0000, 2);
+        t.write(file, "abc", 0);
+        let _ = t.memory.write_bytes(0x300, &[0u8; 20]);
+        // OVERLAPPED (32-bit): Internal, InternalHigh, Offset, OffsetHigh, hEvent.
+        let _ = t.memory.write_u32(0x308, u32::MAX);
+        let _ = t.memory.write_u32(0x30C, u32::MAX);
+        t.write(file, "def", 0x300);
+        assert_eq!(t.contents(), "abcdef");
+        // Offset 0: over the start, as before.
+        let _ = t.memory.write_u32(0x308, 0);
+        let _ = t.memory.write_u32(0x30C, 0);
+        t.write(file, "X", 0x300);
+        t.call("CloseHandle", &[file]);
+        assert_eq!(t.contents(), "Xbcdef");
     }
 
     #[test]

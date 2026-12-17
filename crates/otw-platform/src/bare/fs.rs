@@ -248,6 +248,8 @@ struct OpenFile {
     contents: super::super::open_files::Shared,
     position: u64,
     writable: bool,
+    /// Every write at the end of the file (`OpenOptions::append`, #580).
+    append: bool,
     /// A directory, opened to ask about it (no data).
     directory: bool,
 }
@@ -320,6 +322,7 @@ impl File {
             contents: file.contents.clone(),
             position: file.position,
             writable: file.writable,
+            append: file.append,
             directory: file.directory,
         })))
     }
@@ -350,17 +353,9 @@ impl Write for &File {
         if !file.writable {
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
-        let start = file.position as usize;
-        {
-            let mut contents = file.contents();
-            let end = (file.position).checked_add(buffer.len() as u64).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
-            if (contents.data.len() as u64) < end {
-                crate::sized::resize(&mut contents.data, end).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
-            }
-            contents.data[start..start + buffer.len()].copy_from_slice(buffer);
-            contents.dirty = true;
-        }
-        file.position += buffer.len() as u64;
+        let (position, append) = (file.position, file.append);
+        let end = file.contents().write_at(position, buffer, append).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+        file.position = end;
         Ok(buffer.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -459,7 +454,7 @@ impl OpenOptions {
                 return Err(Error::from(ErrorKind::AlreadyExists));
             }
             let contents = super::sync::Arc::new(super::sync::Mutex::new(super::super::open_files::Contents::default()));
-            return Ok(File(super::sync::Mutex::new(OpenFile { path, contents, position: 0, writable: false, directory: true })));
+            return Ok(File(super::sync::Mutex::new(OpenFile { path, contents, position: 0, writable: false, append: false, directory: true })));
         }
         let mut found = true;
         let contents = OPEN
@@ -471,7 +466,7 @@ impl OpenOptions {
                 })
             })
             .ok_or_else(not_found)?;
-        let mut file = OpenFile { path, contents, position: 0, writable, directory: false };
+        let mut file = OpenFile { path, contents, position: 0, writable, append: self.append, directory: false };
         {
             let mut contents = file.contents();
             if self.create_new && found {

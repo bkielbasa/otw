@@ -1716,8 +1716,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // programs write their standard output and errors this way).
         "NtReadFile" | "NtWriteFile" => {
             let write = name == "NtWriteFile";
-            let offset = if p(7) != 0 { memory.read_u64(p(7)).map(|o| o as i64).unwrap_or(-1) } else { -1 };
-            if offset >= 0 {
+            let offset = if p(7) != 0 { memory.read_u64(p(7)).map(|o| o as i64).unwrap_or(-2) } else { -2 };
+            if offset == -1 && write {
+                // FILE_WRITE_TO_END_OF_FILE (0xFFFFFFFF:FFFFFFFF): at the
+                // end of the file (#580). (-2, FILE_USE_FILE_POINTER_POSITION:
+                // where the file's position is.)
+                let high = alloc(ctx, 4);
+                let _ = memory.write_u32(high, 0);
+                win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), 0, high, 2]);
+                ctx.shared.borrow_mut().heap.free(high);
+            } else if offset >= 0 {
                 let high = alloc(ctx, 4);
                 let _ = memory.write_u32(high, (offset >> 32) as u32);
                 win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), offset as u32, high, 0]);
@@ -2886,6 +2894,43 @@ mod tests {
             at += size;
         }
         count
+    }
+
+    #[test]
+    fn nt_write_file_at_all_ones_writes_at_the_end_of_the_file() {
+        // #580: a ByteOffset of 0xFFFFFFFF:FFFFFFFF (FILE_WRITE_TO_END_OF_FILE)
+        // is the end of the file; -2 (FILE_USE_FILE_POINTER_POSITION) and
+        // none are where the file's position is.
+        let root = crate::win32::crt::TestDir::drive("nt-write-end").kept();
+        std::fs::create_dir_all(&root).unwrap();
+        let (ctx, mut memory) = x64();
+        memory.write_bytes(0x2000, b"C:\\log.txt\0").unwrap();
+        let kernel32 = |memory: &mut crate::win32::nt6::testing::Sparse, name: &'static str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", crate::win32::ImportName::named(name), args, 0).unwrap().value
+        };
+        // CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL)
+        let file = kernel32(&mut memory, "CreateFileA", &[0x2000, 0xC000_0000, 0, 0, 2, 0, 0]);
+        assert_ne!(file, u32::MAX);
+        let write = |memory: &mut crate::win32::nt6::testing::Sparse, text: &[u8], offset: Option<u64>| {
+            memory.write_bytes(0x2100, text).unwrap();
+            let at = match offset {
+                Some(offset) => {
+                    memory.write_bytes(0x2200, &offset.to_le_bytes()).unwrap();
+                    0x2200
+                }
+                None => 0,
+            };
+            let status = super::call(&ctx, memory, "NtWriteFile", &[u64::from(file), 0, 0, 0, 0x2300, 0x2100, text.len() as u64, at, 0]).unwrap().wide.unwrap();
+            assert_eq!(status as u32, 0, "STATUS_SUCCESS");
+        };
+        write(&mut memory, b"abc", None);
+        write(&mut memory, b"Z", Some(0));
+        write(&mut memory, b"def", Some(u64::MAX));
+        assert_eq!(kernel32(&mut memory, "SetFilePointer", &[file, 1, 0, 0]), 1);
+        write(&mut memory, b"Y", Some(u64::MAX - 1));
+        kernel32(&mut memory, "CloseHandle", &[file]);
+        assert_eq!(std::fs::read(root.join("log.txt")).unwrap(), b"ZYcdef");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     }
 
     #[test]

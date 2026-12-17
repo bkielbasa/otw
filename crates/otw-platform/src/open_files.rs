@@ -35,6 +35,24 @@ pub struct Contents {
     pub deleted: bool,
 }
 
+impl Contents {
+    /// Write `bytes` at `position`, or at the end of the file for a handle
+    /// that appends (Windows' FILE_APPEND_DATA without FILE_WRITE_DATA,
+    /// the C library's `_O_APPEND`: every write goes to the end, wherever
+    /// the handle's position is, #580). The position after the write, or
+    /// `None` if the file cannot grow that far.
+    pub fn write_at(&mut self, position: u64, bytes: &[u8], append: bool) -> Option<u64> {
+        let start = if append { self.data.len() as u64 } else { position };
+        let end = start.checked_add(bytes.len() as u64)?;
+        if (self.data.len() as u64) < end {
+            crate::sized::resize(&mut self.data, end)?;
+        }
+        self.data[start as usize..end as usize].copy_from_slice(bytes);
+        self.dirty = true;
+        Some(end)
+    }
+}
+
 pub type Shared = Arc<Mutex<Contents>>;
 
 /// How many groups of paths `OpenFiles` counts writes in.
@@ -195,6 +213,21 @@ mod tests {
 
     fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, Contents> {
         shared.lock().unwrap()
+    }
+
+    #[test]
+    fn a_write_goes_where_the_position_is_unless_it_appends() {
+        // #580: a handle that appends writes at the end whatever its
+        // position; one that does not, over what is there.
+        let mut contents = Contents { data: b"start\n".to_vec(), ..Contents::default() };
+        assert_eq!(contents.write_at(0, b"loop\n", true), Some(11));
+        assert_eq!(contents.data, b"start\nloop\n");
+        assert!(contents.dirty);
+        assert_eq!(contents.write_at(0, b"S", false), Some(1));
+        assert_eq!(contents.data, b"Start\nloop\n");
+        // Past the end, not appending: the gap is zeros.
+        assert_eq!(contents.write_at(13, b"!", false), Some(14));
+        assert_eq!(contents.data, b"Start\nloop\n\0\0!");
     }
 
     #[test]
