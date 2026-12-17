@@ -4345,8 +4345,11 @@ fn a_metered_connection_holds_back_update_checks_for_wifi_and_for_the_cable() {
     f.shell.net_ask(net_panel::Ask::Join { attempt: wlan::next_attempt(), ssid: "TrainWiFi".into(), security: wifi::Security::Open, credential: Some(wifi::Credential::None), hidden: false, auto: false });
     net_ticks(&mut f.shell, Instant::now(), 3);
     assert!(!f.shell.on_metered());
+    let told = crate::win32::netcfg::status::metered;
+    assert!(!told(), "programs are told it is not (#574)");
     f.shell.net_ask(net_panel::Ask::Metered { network: Some(("TrainWiFi".into(), wifi::Security::Open)), on: true });
     assert!(f.shell.on_metered() && f.shell.updates.metered);
+    assert!(told(), "programs are told (NLM's cost, the connectivity hint)");
     // A hotspot that says it is metered is, unasked.
     f.shell.net_ask(net_panel::Ask::Join { attempt: wlan::next_attempt(), ssid: "Pixel hotspot".into(), security: wifi::Security::Wpa3Personal, credential: Some(wifi::Credential::Password("hotspot123".into())), hidden: false, auto: true });
     net_ticks(&mut f.shell, Instant::now(), 3);
@@ -4357,7 +4360,9 @@ fn a_metered_connection_holds_back_update_checks_for_wifi_and_for_the_cable() {
     crate::win32::netcfg::set_test_cards(Some(vec![card]));
     assert!(!f.shell.on_metered());
     f.shell.net_ask(net_panel::Ask::Metered { network: None, on: true });
-    assert!(f.shell.cable_metered() && f.shell.on_metered());
+    assert!(f.shell.cable_metered() && f.shell.on_metered() && told());
+    f.shell.net_ask(net_panel::Ask::Metered { network: None, on: false });
+    assert!(!told());
     end_wifi();
 }
 

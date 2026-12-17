@@ -39,7 +39,7 @@ pub const STORE: &str = "C:\\WINDOWS\\system32\\config\\WLANSVC";
 pub const KEY_FILE: &str = "C:\\WINDOWS\\system32\\config\\WLANKEY";
 /// Whether the cable counts as metered: Windows' default cost of a kind
 /// of connection (1 unrestricted, 2 metered).
-pub const MEDIA_COST: &str = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\DefaultMediaCost";
+pub const MEDIA_COST: &str = crate::win32::netcfg::status::MEDIA_COST;
 
 // ── Remembered networks ─────────────────────────────────────────────────
 
@@ -610,6 +610,15 @@ impl Shell {
         }
     }
 
+    /// Whether the connection in use is metered, for the shell's own
+    /// update check and for programs (`netcfg::status`: NLM's cost,
+    /// `GetNetworkConnectivityHint`, #574).
+    fn publish_metered(&mut self) {
+        let metered = self.on_metered();
+        self.updates.metered = metered;
+        crate::win32::netcfg::status::set_metered(metered);
+    }
+
     /// Whether the connection in use is metered now.
     pub fn on_metered(&self) -> bool {
         let known: Vec<Known> = self.wifi_profiles().iter().map(Profile::known).collect();
@@ -683,7 +692,7 @@ impl Shell {
                 }
             }
         }
-        self.updates.metered = self.on_metered();
+        self.publish_metered();
     }
 
     /// Time passed: a join's end, joining a known network by itself, the
@@ -769,7 +778,7 @@ impl Shell {
                 }
             }
         }
-        self.updates.metered = self.on_metered();
+        self.publish_metered();
         changed
     }
 }
