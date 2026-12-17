@@ -102,6 +102,10 @@ pub enum Role {
     Back,
     /// Text: read, never focused.
     Text,
+    /// A cell of a grid (a calendar's day): its name is all a screen
+    /// reader needs ("Thursday, 24 December 2026, today"). The arrows move
+    /// in the grid, and only one cell of it is a Tab stop.
+    Cell,
 }
 
 impl Role {
@@ -114,6 +118,7 @@ impl Role {
             Self::Link => "link",
             Self::Back => "back button",
             Self::Text => "text",
+            Self::Cell => "",
         }
     }
 
@@ -134,11 +139,18 @@ pub struct Item<A> {
     pub state: String,
     /// It can be used now (a switch that is changing cannot).
     pub enabled: bool,
+    /// Tab stops on it (of a grid's cells, only one).
+    pub tab_stop: bool,
 }
 
 impl<A> Item<A> {
     pub fn new(id: A, rect: Rect, role: Role, name: impl Into<String>, state: impl Into<String>) -> Self {
-        Self { id, rect, role, name: name.into(), state: state.into(), enabled: true }
+        Self { id, rect, role, name: name.into(), state: state.into(), enabled: true, tab_stop: true }
+    }
+
+    /// Whether Tab stops on it.
+    pub fn stops(&self) -> bool {
+        self.role.focusable() && self.tab_stop
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -149,7 +161,11 @@ impl<A> Item<A> {
 
 /// What a screen reader says for an item: "Bluetooth, toggle button, On".
 pub fn describe<A>(item: &Item<A>) -> String {
-    let mut text = format!("{}, {}", item.name, item.role.spoken());
+    let mut text = item.name.clone();
+    if !item.role.spoken().is_empty() {
+        text.push_str(", ");
+        text.push_str(item.role.spoken());
+    }
     if !item.state.is_empty() {
         text.push_str(", ");
         text.push_str(&item.state);
@@ -185,7 +201,7 @@ impl<A> Default for Focus<A> {
 impl<A: Copy + PartialEq> Focus<A> {
     /// On the first item, its ring shown (a panel opened by the keyboard).
     pub fn first(items: &[Item<A>]) -> Self {
-        Self { id: items.iter().find(|i| i.role.focusable()).map(|i| i.id), ring: true }
+        Self { id: items.iter().find(|i| i.stops()).map(|i| i.id), ring: true }
     }
 
     /// The focused item's index, if it is still there.
@@ -207,8 +223,8 @@ impl<A: Copy + PartialEq> Focus<A> {
     }
 }
 
-/// Tab (or Shift+Tab, `back`): the next focusable item in reading order,
-/// round from the last to the first.
+/// Tab (or Shift+Tab, `back`): the next item Tab stops on in reading
+/// order, round from the last to the first.
 pub fn tab<A>(items: &[Item<A>], from: Option<usize>, back: bool) -> Option<usize> {
     let count = items.len();
     if count == 0 {
@@ -222,7 +238,7 @@ pub fn tab<A>(items: &[Item<A>], from: Option<usize>, back: bool) -> Option<usiz
     };
     (0..count)
         .map(|n| if back { (start + count - n) % count } else { (start + n) % count })
-        .find(|&i| items[i].role.focusable())
+        .find(|&i| items[i].stops())
 }
 
 /// A direction the arrow keys move.
@@ -590,6 +606,8 @@ mod tests {
         B,
         C,
         D,
+        E,
+        F,
         Note,
         Slide,
     }
@@ -735,6 +753,27 @@ mod tests {
         assert_eq!(focus.id, Some(Id::A), "the focused item went: the first has it");
         assert_eq!(hit(&items, 5, 125), None, "text is not a target");
         assert_eq!(hit(&items, 105, 5), Some(Id::B));
+    }
+
+    #[test]
+    fn a_grid_is_one_tab_stop_and_its_cells_say_only_their_names() {
+        let mut items = grid();
+        let mut cell = |id: Id, x: i32, stop: bool| {
+            let mut c = Item::new(id, Rect::sized(x, 250, 30, 30), Role::Cell, format!("Day {id:?}"), if stop { "today" } else { "" });
+            c.tab_stop = stop;
+            items.push(c);
+        };
+        cell(Id::E, 0, false);
+        cell(Id::F, 40, true);
+        let order: Vec<_> = (0..7).scan(None, |at, _| {
+            *at = tab(&items, *at, false);
+            Some(items[at.unwrap()].id)
+        }).collect();
+        assert_eq!(order[5], Id::F, "Tab: the grid's stop, not its first cell");
+        assert_eq!(order[6], Id::A, "then round");
+        assert_eq!(describe(&items[7]), "Day F, today");
+        assert_eq!(describe(&items[6]), "Day E");
+        assert_eq!(hit(&items, 5, 255), Some(Id::E), "every cell takes a click");
     }
 
     #[test]

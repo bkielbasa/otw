@@ -21,7 +21,7 @@ use crate::platform::prelude::*;
 
 use super::panel::Scale;
 use super::quick::{self, ClockText, Outcome, Quick, Snapshot, View};
-use super::{bluetooth, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TASKBAR_HEIGHT};
+use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TASKBAR_HEIGHT};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::security::Token;
@@ -108,7 +108,7 @@ impl Shell {
             TrayIcon::Program(index) => self.tray.get(index).map(|item| item.tip.clone()).unwrap_or_default(),
             TrayIcon::Clock => {
                 let t = crate::win32::clock::local_now();
-                self.clock_format().long_date(t.weekday as usize, t.day as i32, (t.month as usize).saturating_sub(1), t.year as i32)
+                clock::tip(&t, &self.clock_format(), &self.other_clocks())
             }
         }
     }
@@ -120,7 +120,7 @@ impl Shell {
             return quick.spoken();
         }
         let icon = self.tray_focus?;
-        let tip = self.tray_tip(icon);
+        let tip = self.tray_tip(icon).replace('\n', ", ");
         Some(if tip.is_empty() { "Notification area icon".to_owned() } else { format!("{tip}, notification area icon") })
     }
 
@@ -167,6 +167,12 @@ impl Shell {
 
     // ── The panel ────────────────────────────────────────────────────────
 
+    /// The user's other clocks, now.
+    pub(super) fn other_clocks(&self) -> Vec<clock::OtherLine> {
+        let (utc, own, format) = (crate::win32::clock::now_us(), crate::win32::clock::zone::current(), self.clock_format());
+        self.clock_prefs().clocks.iter().filter_map(|c| clock::other_line(c, utc, &own, &format)).collect()
+    }
+
     /// The system as the panel shows it, now.
     fn quick_snapshot(&self) -> Snapshot {
         let (volume, muted, output) = crate::audio::mixer::with(|m| (m.volume, m.muted, m.hardware().map(str::to_owned)));
@@ -175,6 +181,10 @@ impl Shell {
         let clock = ClockText {
             time: format.time_seconds(t.hour as i32, t.minute as i32, t.second as i32),
             date: format.long_date(t.weekday as usize, t.day as i32, (t.month as usize).saturating_sub(1), t.year as i32),
+            today: crate::win32::clock::calendar::Date::of_system(&t),
+            format,
+            week_numbers: self.clock_prefs().week_numbers,
+            others: self.other_clocks(),
         };
         Snapshot {
             bluetooth: crate::platform::bluetooth::status(),
@@ -301,7 +311,7 @@ impl Shell {
         let quick = self.quick.as_mut()?;
         if quick.rect.contains(x, y) {
             if button == Button::Left {
-                let outcome = quick.press(x, y, std::time::Instant::now());
+                let outcome = quick.press_with(x, y, self.mods, std::time::Instant::now());
                 self.panel_outcome(outcome);
             }
             return Some(PointerOutcome::Handled);

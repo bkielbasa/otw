@@ -19,6 +19,7 @@ pub mod apps;
 pub mod account;
 pub mod archive;
 pub mod bluetooth;
+pub mod clock;
 mod compressed;
 pub mod datetime;
 pub mod display;
@@ -186,13 +187,6 @@ impl TrayEvent {
 pub struct TrayItem {
     pub icon: Option<Bitmap>,
     pub tip: String,
-}
-
-/// Local time as (hour, minute, weekday 0 = Sunday, day, month 0-11, year),
-/// in the machine's time zone.
-fn local_time() -> (i32, i32, usize, i32, usize, i32) {
-    let t = crate::win32::clock::local_now();
-    (t.hour as i32, t.minute as i32, t.weekday as usize, t.day as i32, (t.month as usize).saturating_sub(1), t.year as i32)
 }
 
 /// Paint passes, interleaved by the caller with program windows.
@@ -508,8 +502,9 @@ pub struct Shell {
     tray_press: Option<(usize, Button)>,
     /// Last pointer position over the taskbar, for tooltips.
     hover: Option<(i32, i32)>,
-    /// The minute the clock last showed.
-    clock_minute: Cell<i32>,
+    /// What the taskbar's clock last showed: its local minute (or second)
+    /// and how it was written (`clock::clock_key`).
+    clock_shown: Cell<Option<(i64, crate::win32::clock::format::ClockFormat, bool, bool)>>,
     last_click: Option<(ClickTarget, Instant)>,
     launch: Option<LaunchRequest>,
     /// Scheduled tasks' runs waiting to be started (`tasks`).
@@ -858,7 +853,7 @@ impl Shell {
             tray: Vec::new(),
             tray_press: None,
             hover: None,
-            clock_minute: Cell::new(-1),
+            clock_shown: Cell::new(None),
             last_click: None,
             launch: None,
             task_launches: std::collections::VecDeque::new(),
@@ -3296,11 +3291,38 @@ impl Shell {
         )
     }
 
-    /// Room for the clock: the widest short date, a gap, the time.
+    /// Room for the clock: the time (its widest), and the widest date beside
+    /// or under it.
     fn clock_width(&self) -> i32 {
         let format = self.clock_format();
-        let date = text_width(b"Wed 30 May").max(text_width(&bytes(&format.taskbar_date(3, 30, 4, 2026))));
-        date + 10 + gfx_bold_width(&bytes(&format.time(18, 58).replace(|c: char| c.is_ascii_digit(), "8"))) + 16
+        let prefs = self.clock_prefs();
+        let widest = crate::win32::clock::SystemTime { year: 2026, month: 5, weekday: 3, day: 30, hour: 18, minute: 58, second: 58, millis: 0 };
+        let shown = clock::taskbar_clock(&widest, &format, &prefs, self.clock_height());
+        let time = gfx_bold_width(&bytes(&shown.time.replace(|c: char| c.is_ascii_digit(), "8")));
+        let date = shown.date.map_or(0, |date| text_width(b"Wed 30 May").max(text_width(&bytes(&date))));
+        match (shown.two_lines, date) {
+            (_, 0) => time + 16,
+            (true, date) => time.max(date) + 16,
+            (false, date) => date + 10 + time + 16,
+        }
+    }
+
+    /// The height the clock has inside the taskbar.
+    fn clock_height(&self) -> i32 {
+        TASKBAR_HEIGHT - 6
+    }
+
+    /// The user's choices for the clock (seconds, the date, week numbers,
+    /// other clocks).
+    pub fn clock_prefs(&self) -> clock::Prefs {
+        clock::Prefs::of_user(&self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\"))
+    }
+
+    /// What decides the taskbar clock's look now.
+    fn clock_now(&self) -> (i64, crate::win32::clock::format::ClockFormat, bool, bool) {
+        let prefs = self.clock_prefs();
+        let local = crate::win32::clock::zone::to_local_us(&crate::win32::clock::zone::current(), crate::win32::clock::now_us());
+        (clock::clock_key(local, &prefs), self.clock_format(), prefs.seconds, prefs.date)
     }
 
     /// How the logged-on user likes the clock (24 or 12 hours, the date's order).
@@ -3334,9 +3356,12 @@ impl Shell {
         }
     }
 
-    /// Whether the clock needs repainting (the minute changed).
+    /// Whether the clock needs repainting: the local minute (or second)
+    /// is not the one shown, because time went on, jumped (set by hand or
+    /// by a time server, or after sleep), the zone or daylight saving
+    /// changed, or the user changed how it is written.
     pub fn clock_changed(&self) -> bool {
-        local_time().1 != self.clock_minute.get()
+        self.clock_shown.get() != Some(self.clock_now())
     }
 
     fn task_rects(&self, count: usize) -> Vec<Rect> {
@@ -4057,6 +4082,10 @@ impl Shell {
         if self.speaker_wheel(x, y, lines) {
             return true;
         }
+        // The clock's panel: the months.
+        if self.quick.as_mut().is_some_and(|q| q.wheel(x, y, lines)) {
+            return true;
+        }
         if let Some(window) = self.taskmgr.as_mut().filter(|w| w.rect.contains(x, y)) {
             window.wheel(lines);
             return true;
@@ -4073,7 +4102,7 @@ impl Shell {
             page.wheel(lines);
             return true;
         }
-        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::DateTime).and_then(|w| w.datetime.as_mut()).filter(|p| p.list_rect().contains(x, y)) {
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::DateTime).and_then(|w| w.datetime.as_mut()).filter(|p| p.scroll_rect().contains(x, y)) {
             page.wheel(lines);
             return true;
         }
@@ -4891,27 +4920,32 @@ impl Shell {
                 ),
             }
         }
-        let (hour, minute, weekday, day, month, year) = local_time();
-        self.clock_minute.set(minute);
-        let clock = self.clock_rect();
+        self.clock_shown.set(Some(self.clock_now()));
+        let local = crate::win32::clock::local_now();
+        let clock_rect = self.clock_rect();
         let format = self.clock_format();
-        let (time, date) = (format.time(hour, minute), format.taskbar_date(weekday, day, month, year));
-        let time = bytes(&time);
-        let date = bytes(&date);
-        let y = clock.top + (clock.height() - 13) / 2;
-        let time_x = clock.right - 8 - text_width(&time);
-        p.text(time_x, y, &time, theme::TEXT, true);
-        p.text(
-            time_x - 10 - text_width(&date),
-            y,
-            &date,
-            theme::TEXT_DIM,
-            false,
-        );
+        let shown = clock::taskbar_clock(&local, &format, &self.clock_prefs(), clock_rect.height());
+        let time = bytes(&shown.time);
+        if shown.two_lines {
+            let date = bytes(shown.date.as_deref().unwrap_or_default());
+            let top = clock_rect.top + (clock_rect.height() - 2 * clock::TASKBAR_LINE) / 2;
+            let right = clock_rect.right - 8;
+            p.text(right - text_width(&time), top, &time, theme::TEXT, true);
+            p.text(right - text_width(&date), top + clock::TASKBAR_LINE, &date, theme::TEXT_DIM, false);
+        } else {
+            let y = clock_rect.top + (clock_rect.height() - 13) / 2;
+            let time_x = clock_rect.right - 8 - text_width(&time);
+            p.text(time_x, y, &time, theme::TEXT, true);
+            if let Some(date) = &shown.date {
+                let date = bytes(date);
+                p.text(time_x - 10 - text_width(&date), y, &date, theme::TEXT_DIM, false);
+            }
+        }
 
-        // Tooltip: the icon's tip, or the date over the clock.
+        // Tooltip: the icon's tip, or the date (and the other clocks) over
+        // the clock.
         let tip = match self.hover_target() {
-            Some(usize::MAX) => format.long_date(weekday, day, month, year),
+            Some(usize::MAX) => self.tray_tip(tray::TrayIcon::Clock),
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
             Some(index) if index == usize::MAX - 2 => network::tray_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
@@ -4935,12 +4969,16 @@ impl Shell {
             None => (tip, self.hover),
         };
         if let (false, Some((x, _))) = (tip.is_empty(), at) {
-            let text = bytes(&tip);
-            let width = text_width(&text) + 16;
+            // A line each.
+            let lines: Vec<Vec<u8>> = tip.split('\n').map(bytes).collect();
+            let width = lines.iter().map(|l| text_width(l)).max().unwrap_or(0) + 16;
+            let height = 23 + 16 * (lines.len() as i32 - 1);
             let left = (x - width / 2).clamp(2, self.screen.0 - width - 2);
-            let rect = Rect::sized(left, tray.top - 30, width, 23);
+            let rect = Rect::sized(left, tray.top - 7 - height, width, height);
             theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
-            p.text(rect.left + 8, rect.top + 5, &text, theme::TEXT, false);
+            for (n, line) in lines.iter().enumerate() {
+                p.text(rect.left + 8, rect.top + 5 + 16 * n as i32, line, theme::TEXT, false);
+            }
         }
     }
 

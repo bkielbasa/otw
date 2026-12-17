@@ -279,7 +279,7 @@ fn the_taskbar_clock_follows_the_zone_and_the_users_format() {
     // The clock shows local time: Tokyo is 9 hours ahead of UTC.
     zone::save(&zone::find("Tokyo Standard Time").unwrap());
     let utc = clock::SystemTime::of_us(clock::now_us());
-    let (hour, ..) = local_time();
+    let hour = clock::local_now().hour as i32;
     assert_eq!(hour, (utc.hour as i32 + 9) % 24);
     // A 12-hour clock is wider, and the tray makes room for it.
     let narrow = f.shell.clock_rect().width();
@@ -3367,4 +3367,98 @@ fn the_startup_page_switches_programs_off_and_everyones_takes_an_administrator()
     press(&mut f.shell, Key::Enter);
     assert_eq!(f.shell.apps_page().map(|p| p.tab), Some(apps::Tab::Startup));
     end_accounts();
+}
+
+#[test]
+fn the_taskbar_clock_is_painted_again_at_once_when_the_time_the_zone_or_the_users_choice_changes() {
+    use crate::win32::clock::{self, zone};
+    let f = fixture("clock-changes");
+    zone::save(&zone::utc());
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert!(!f.shell.clock_changed(), "just painted");
+    // Another zone: at once, not at the next minute.
+    zone::save(&zone::find("Tokyo Standard Time").unwrap());
+    assert!(f.shell.clock_changed());
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert!(!f.shell.clock_changed());
+    // The clock set an hour on (the minute's number the same): at once.
+    let before = clock::now_us();
+    clock::set_now_us(before + 3_600_000_000);
+    assert!(f.shell.clock_changed());
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    clock::set_now_us(before);
+    assert!(f.shell.clock_changed(), "and back");
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    // The user's choices: the date off makes the clock narrower; seconds
+    // on, wider again and painted every second.
+    let wide = f.shell.clock_rect().width();
+    clock_prefs(Prefs { date: false, ..Prefs::default() });
+    assert!(f.shell.clock_changed());
+    assert!(f.shell.clock_rect().width() < wide);
+    let narrow = f.shell.clock_rect().width();
+    clock_prefs(Prefs { date: false, seconds: true, ..Prefs::default() });
+    assert!(f.shell.clock_changed());
+    assert!(f.shell.clock_rect().width() > narrow);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    clock_prefs(Prefs::default());
+    zone::save(&zone::utc());
+}
+
+use super::clock::{OtherClock, Prefs};
+
+fn clock_prefs(prefs: Prefs) {
+    prefs.save("HKEY_USERS\\.DEFAULT");
+}
+
+#[test]
+fn the_clock_shows_other_clocks_and_its_calendar_works_by_keys_wheel_and_shift_click() {
+    use crate::win32::clock::{calendar::Date, zone};
+    let mut f = fixture("clock-panel");
+    zone::save(&zone::utc());
+    clock_prefs(Prefs { week_numbers: true, clocks: vec![OtherClock { name: "Tokyo".into(), zone: "Tokyo Standard Time".into() }], ..Prefs::default() });
+    // The tip: the date, then the other clock, a line each; spoken with
+    // commas.
+    let tip = f.shell.tray_tip(tray::TrayIcon::Clock);
+    let lines: Vec<&str> = tip.lines().collect();
+    assert_eq!(lines.len(), 2, "{tip}");
+    assert!(lines[1].starts_with("Tokyo: ") && lines[1].ends_with(", 9 hours ahead"), "{tip}");
+    f.shell.tray_focus = Some(tray::TrayIcon::Clock);
+    assert!(f.shell.spoken().unwrap().contains(", Tokyo: "));
+    f.shell.tray_focus = None;
+    // Hovering the clock shows the tip in two lines.
+    let mut surface = Surface::new(1024, 700, 24);
+    let clock = f.shell.clock_rect();
+    f.shell.pointer_move(clock.left + 10, clock.top + 5);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    // Win+Alt+D: today, with the keyboard.
+    assert!(logo(&mut f.shell, 'd', true));
+    let today = Date::of_system(&crate::win32::clock::local_now());
+    assert!(f.shell.spoken().unwrap().ends_with(", today"), "{:?}", f.shell.spoken());
+    let quick = f.shell.quick.as_ref().unwrap();
+    assert!(quick.items().iter().any(|i| i.id == quick::Id::Clock(super::clock::Part::Other(0)) && i.state.ends_with("9 hours ahead")));
+    assert_eq!(quick.items().iter().filter(|i| matches!(i.id, quick::Id::Clock(super::clock::Part::Week(_)))).count(), 6, "week numbers");
+    press(&mut f.shell, Key::Right);
+    assert!(f.shell.spoken().unwrap().ends_with(", tomorrow"), "{:?}", f.shell.spoken());
+    // Page Down: the month after; the wheel up: back.
+    press(&mut f.shell, Key::PageDown);
+    let title = |shell: &Shell| shell.quick.as_ref().unwrap().calendar.shown;
+    assert_eq!(title(&f.shell), today.add_days(1).add_months(1).first_of_month());
+    let r = f.shell.quick.as_ref().unwrap().rect;
+    assert!(f.shell.wheel(r.left + 30, r.bottom - 120, 1));
+    assert_eq!(title(&f.shell), today.add_days(1).first_of_month());
+    // Shift+click: a range from the day chosen.
+    let target = today.add_days(1).first_of_month();
+    let cell = quick_item(&f.shell, quick::Id::Clock(super::clock::Part::Day(target.days())));
+    f.shell.set_modifiers(Mods { shift: true, ..Mods::default() });
+    click(&mut f.shell, center(cell));
+    f.shell.set_modifiers(Mods::default());
+    assert!(f.shell.quick.as_ref().unwrap().calendar.range().is_some());
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    // The link: Date and time settings, the panel closed.
+    let link = quick_item(&f.shell, quick::Id::Link(settings::Section::DateTime));
+    click(&mut f.shell, center(link));
+    assert!(f.shell.quick.is_none());
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::DateTime));
+    clock_prefs(Prefs::default());
 }

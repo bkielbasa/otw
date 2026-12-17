@@ -19,6 +19,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::clock::{self, Calendar};
+pub use super::clock::ClockText;
 use super::icons::{self, Builtin};
 use super::panel::{self, Focus, Item, KeyAct, Point, Role, Scale, TEXT};
 use super::settings::Section;
@@ -39,7 +41,6 @@ pub const STEP: f32 = 0.02;
 
 // Sizes at 100 %.
 const WIDTH: i32 = 384;
-const CLOCK_WIDTH: i32 = 300;
 const PAD: i32 = 12;
 const GAP: i32 = 8;
 const TILE_H: i32 = 64;
@@ -135,15 +136,6 @@ pub fn tile_order(saved: Option<&str>) -> Vec<Tile> {
     tiles
 }
 
-/// The clock's panel text, made by the shell in the user's format.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ClockText {
-    /// "14:05:09".
-    pub time: String,
-    /// "Tuesday, 17 December 2026".
-    pub date: String,
-}
-
 /// The system as the panel shows it, read by the shell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
@@ -234,6 +226,8 @@ pub enum Id {
     Link(Section),
     /// Text: the `n`th of the page.
     Text(u8),
+    /// A part of the clock's page.
+    Clock(clock::Part),
 }
 
 /// Which way the volume row is laid out.
@@ -268,12 +262,15 @@ pub struct Quick {
     pub bluetooth_failed: Option<String>,
     /// When the system was last read.
     pub read_at: Option<std::time::Instant>,
+    /// The clock page's calendar.
+    pub calendar: Calendar,
 }
 
 impl Quick {
     /// Open on `view` for the icon `anchor`. `keyboard`: opened by a key,
     /// so the first item has the focus, shown.
     pub fn open(view: View, anchor: Rect, screen: (i32, i32), taskbar: i32, scale: Scale, snap: Snapshot, chosen: Vec<Tile>, keyboard: bool) -> Self {
+        let snap_today = snap.clock.today;
         let mut quick = Self {
             view,
             anchor,
@@ -289,9 +286,12 @@ impl Quick {
             bluetooth_change: None,
             bluetooth_failed: None,
             read_at: None,
+            calendar: Calendar::new(snap_today),
         };
         quick.place();
-        if keyboard {
+        if keyboard && view == View::Clock {
+            quick.focus_today();
+        } else if keyboard {
             quick.focus = Focus::first(&quick.items());
         }
         quick
@@ -300,7 +300,7 @@ impl Quick {
     /// Put the panel where its size goes (after a change of page or of
     /// what it lists).
     pub fn place(&mut self) {
-        let width = self.scale.px(if self.view == View::Clock { CLOCK_WIDTH } else { WIDTH });
+        let width = self.scale.px(if self.view == View::Clock { clock::WIDTH } else { WIDTH });
         let (_, height) = self.layout(Rect::sized(0, 0, width, i32::MAX / 4));
         self.rect = panel::place(self.anchor, (width, height), self.screen, self.taskbar, self.scale);
     }
@@ -352,6 +352,7 @@ impl Quick {
             }
         }
         if snap != self.snap {
+            self.calendar.see_today(snap.clock.today);
             self.snap = snap;
             changed = true;
         }
@@ -435,15 +436,8 @@ impl Quick {
                 (items, y - rect.top)
             }
             View::Clock => {
-                let big = panel::width(&self.snap.clock.time, true, 32, s);
-                let height = crate::win32::user::face_height(s.text(32), true);
-                text(&mut items, Rect::sized(left, y, big.max(1), height), self.snap.clock.time.clone(), String::new());
-                y += height + s.px(6);
-                let height = crate::win32::user::face_height(s.text(16), false);
-                text(&mut items, Rect::sized(left, y, right - left, height), self.snap.clock.date.clone(), String::new());
-                y += height + s.px(14);
-                y = self.link(&mut items, left, y, Section::DateTime, "Date and time settings");
-                (items, y + s.px(PAD) - rect.top)
+                let bottom = self.clock_layout(&mut items, left, right, y);
+                (items, bottom + s.px(PAD) - rect.top)
             }
             view => {
                 // A page: back, its title, then what it lists.
@@ -612,11 +606,18 @@ impl Quick {
             }
             Id::Link(section) => Outcome::Settings(section),
             Id::AllSettings => Outcome::AllSettings,
+            Id::Clock(part) => self.clock_activate(part, Mods::default()),
         }
     }
 
     /// A press of the left button at (x, y), in the panel.
     pub fn press(&mut self, x: i32, y: i32, now: std::time::Instant) -> Outcome {
+        self.press_with(x, y, Mods::default(), now)
+    }
+
+    /// A press of the left button at (x, y) with `mods` held (Shift+click
+    /// on a day chooses a range).
+    pub fn press_with(&mut self, x: i32, y: i32, mods: Mods, now: std::time::Instant) -> Outcome {
         let items = self.items();
         let Some(id) = panel::hit(&items, x, y) else {
             return Outcome::Nothing;
@@ -630,6 +631,9 @@ impl Quick {
         let enabled = items.iter().find(|i| i.id == id).is_some_and(|i| i.enabled);
         if !enabled {
             return Outcome::Nothing;
+        }
+        if let Id::Clock(part) = id {
+            return self.clock_activate(part, mods);
         }
         self.activate(id, now)
     }
@@ -657,8 +661,21 @@ impl Quick {
 
     /// A key.
     pub fn key(&mut self, key: Key, mods: Mods, now: std::time::Instant) -> Outcome {
+        if self.view == View::Clock {
+            if let Some(outcome) = self.clock_key(key, mods) {
+                return outcome;
+            }
+        }
         let items = self.items();
-        match panel::key(&items, &mut self.focus, key, mods) {
+        let outcome = self.panel_key(&items, key, mods, now);
+        if self.view == View::Clock {
+            self.clock_follow_focus();
+        }
+        outcome
+    }
+
+    fn panel_key(&mut self, items: &[Item<Id>], key: Key, mods: Mods, now: std::time::Instant) -> Outcome {
+        match panel::key(items, &mut self.focus, key, mods) {
             KeyAct::Nothing => Outcome::Nothing,
             KeyAct::Moved => Outcome::Redraw,
             KeyAct::Close => Outcome::Close,
@@ -692,6 +709,12 @@ impl Quick {
             let top = back.map_or(self.rect.top + s.px(PAD), |b| b.top);
             let height = crate::win32::user::face_height(s.text(16), true);
             panel::text(p, left, top + (s.px(ROW_H) - height) / 2, self.view.title(), theme::TEXT, true, 16, s);
+        }
+        if self.view == View::Clock {
+            // The line over the calendar.
+            if let Some(title) = items.iter().find(|i| i.id == Id::Clock(clock::Part::Title)) {
+                p.hline(self.rect.left + 1, self.rect.right - 1, title.rect.top - s.px(5), theme::BORDER);
+            }
         }
         if self.view == View::Main {
             // The line over the footer.
@@ -792,6 +815,7 @@ impl Quick {
             }
             Id::Link(_) => panel::link(p, r, &item.name, hot, s),
             Id::Text(_) => self.paint_text(p, item),
+            Id::Clock(part) => self.paint_clock_part(p, item, part),
         }
     }
 
@@ -799,10 +823,6 @@ impl Quick {
         let s = self.scale;
         let r = item.rect;
         match self.view {
-            View::Clock => {
-                let (size, bold) = if item.state.is_empty() && item.name == self.snap.clock.time { (32, true) } else { (16, false) };
-                panel::text(p, r.left, r.top, &item.name, theme::TEXT, bold, size, s);
-            }
             View::Network | View::Bluetooth if !item.state.is_empty() => {
                 // A device or a card: its name, then its state.
                 theme::rounded_box(p, r, s.px(6), theme::WELL, theme::BORDER);
@@ -887,7 +907,7 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: ClockText { time: "14:05:09".into(), date: "Tuesday, 17 December 2026".into() } }
+        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text() }
     }
 
     fn open(view: View, snap: Snapshot, keyboard: bool) -> Quick {
@@ -1126,9 +1146,9 @@ mod tests {
     #[test]
     fn the_clock_panel_shows_the_time_and_date_and_leads_to_its_settings() {
         let mut quick = Quick::open(View::Clock, Rect::sized(960, SCREEN.1 - 30, 60, 26), SCREEN, TASKBAR, Scale::NORMAL, snap(), DEFAULT_TILES.to_vec(), true);
-        let texts: Vec<String> = quick.items().iter().filter(|i| i.role == Role::Text).map(|i| i.name.clone()).collect();
-        assert_eq!(texts, ["14:05:09", "Tuesday, 17 December 2026"]);
-        assert_eq!(quick.focus.id, Some(Id::Link(Section::DateTime)));
+        let texts: Vec<String> = quick.items().iter().filter(|i| i.role == Role::Text).take(2).map(|i| i.name.clone()).collect();
+        assert_eq!(texts, ["14:05:09", "Thursday, 17 December 2026"]);
+        quick.focus.id = Some(Id::Link(Section::DateTime));
         assert_eq!(key(&mut quick, Key::Enter), Outcome::Settings(Section::DateTime));
         assert_eq!(key(&mut quick, Key::Backspace), Outcome::Nothing, "no page to go back from");
         assert!(quick.rect.right <= SCREEN.0 - 8);
