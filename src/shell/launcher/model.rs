@@ -28,6 +28,8 @@ pub enum Kind {
     File,
     /// Something copied, from clipboard history (#585).
     Clipping,
+    /// Something in the Recycle Bin (#586).
+    Deleted,
     /// The last rows: search the web, run a command line.
     Fallback,
 }
@@ -45,6 +47,7 @@ impl Kind {
             Self::Folder => "Folder",
             Self::File => "File",
             Self::Clipping => "Clipboard",
+            Self::Deleted => "Deleted",
             Self::Fallback => "",
         }
     }
@@ -57,7 +60,7 @@ impl Kind {
             Self::Window => 45,
             Self::Setting | Self::Command | Self::Quicklink => 35,
             Self::Folder => 5,
-            Self::File | Self::Clipping | Self::Answer | Self::Fallback => 0,
+            Self::File | Self::Clipping | Self::Deleted | Self::Answer | Self::Fallback => 0,
         }
     }
 }
@@ -152,13 +155,23 @@ pub enum Do {
     DeleteClip(u64),
     /// Open clipboard history (Win+V's panel).
     ClipHistory,
+    /// Put an item of the Recycle Bin back (its key), #586.
+    Restore(String),
+    /// The same, then show it in its folder.
+    RestoreAndShow(String),
+    /// Delete an item of the Recycle Bin for good.
+    Purge(String),
+    /// Empty the Recycle Bin.
+    EmptyBin,
+    /// Settings, Launcher, recording a new shortcut (#589).
+    RecordHotkey,
 }
 
 impl Do {
     /// Whether the launcher stays open after it (it changed the
     /// launcher itself, or offers more choices).
     pub fn keeps_open(&self) -> bool {
-        matches!(self, Do::Type(_) | Do::SetHotkey(_) | Do::SetEngine(_) | Do::ClearHistory | Do::AddQuicklink(..) | Do::RemoveQuicklink(_) | Do::OpenWith(_, None) | Do::PinClip(..) | Do::DeleteClip(_))
+        matches!(self, Do::Type(_) | Do::SetHotkey(_) | Do::SetEngine(_) | Do::ClearHistory | Do::AddQuicklink(..) | Do::RemoveQuicklink(_) | Do::OpenWith(_, None) | Do::PinClip(..) | Do::DeleteClip(_) | Do::Restore(_) | Do::Purge(_) | Do::EmptyBin)
     }
 }
 
@@ -266,62 +279,135 @@ pub fn file_actions(path: &VolPath, shown: &str, kind: Kind, program_name: Optio
 
 // ── The shortcut ─────────────────────────────────────────────────────────
 
-/// The keys that open the launcher. Alt+Space by default, as Raycast's
-/// Option+Space; Windows gives Alt+Space to a window's system menu, so
-/// while the launcher holds it Alt+Shift+Space opens that menu instead,
-/// and the shortcut can be moved (or turned off) for programs that need
-/// Alt+Space themselves.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Hotkey {
-    #[default]
-    AltSpace,
-    CtrlSpace,
-    LogoSpace,
-    CtrlAltSpace,
-    Off,
+/// The keys that open the launcher: modifiers and a key (Space, a letter,
+/// a digit, a sign). Alt+Space by default, as Raycast's Option+Space;
+/// Windows gives Alt+Space to a window's system menu, so while the
+/// launcher holds it Alt+Shift+Space opens that menu instead, and the
+/// shortcut can be moved to any other keys (Settings, Launcher, #589) or
+/// turned off for programs that need Alt+Space themselves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hotkey {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub logo: bool,
+    /// The key, in lower case (`' '` for Space); None: turned off.
+    pub key: Option<char>,
+}
+
+impl Default for Hotkey {
+    fn default() -> Self {
+        Self::ALT_SPACE
+    }
+}
+
+const fn space(ctrl: bool, alt: bool, logo: bool) -> Hotkey {
+    Hotkey { ctrl, alt, shift: false, logo, key: Some(' ') }
 }
 
 impl Hotkey {
-    pub const ALL: [Hotkey; 5] = [Hotkey::AltSpace, Hotkey::CtrlSpace, Hotkey::LogoSpace, Hotkey::CtrlAltSpace, Hotkey::Off];
+    pub const ALT_SPACE: Hotkey = space(false, true, false);
+    pub const CTRL_SPACE: Hotkey = space(true, false, false);
+    pub const WIN_SPACE: Hotkey = space(false, false, true);
+    pub const CTRL_ALT_SPACE: Hotkey = space(true, true, false);
+    pub const OFF: Hotkey = Hotkey { ctrl: false, alt: false, shift: false, logo: false, key: None };
+    /// The usual choices, offered in the launcher and on the Settings page.
+    pub const PRESETS: [Hotkey; 5] = [Self::ALT_SPACE, Self::CTRL_SPACE, Self::WIN_SPACE, Self::CTRL_ALT_SPACE, Self::OFF];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::AltSpace => "Alt+Space",
-            Self::CtrlSpace => "Ctrl+Space",
-            Self::LogoSpace => "Win+Space",
-            Self::CtrlAltSpace => "Ctrl+Alt+Space",
-            Self::Off => "Off",
+    /// The keys pressed, as a shortcut: a character key with what was
+    /// held. None for keys a shortcut cannot be (arrows, Enter, Tab...).
+    pub fn from_keys(key: Key, mods: Mods) -> Option<Self> {
+        let Key::Char(ch) = key else { return None };
+        if ch.is_control() {
+            return None;
+        }
+        Some(Self { ctrl: mods.ctrl, alt: mods.alt, shift: mods.shift, logo: mods.logo, key: Some(ch.to_lowercase().next().unwrap_or(ch)) })
+    }
+
+    pub fn is_off(self) -> bool {
+        self.key.is_none()
+    }
+
+    /// The key's name ("Space", "K", "1").
+    pub fn key_name(self) -> String {
+        match self.key {
+            None => String::new(),
+            Some(' ') => String::from("Space"),
+            Some(ch) => ch.to_uppercase().collect(),
         }
     }
 
-    /// As saved.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::AltSpace => "alt",
-            Self::CtrlSpace => "ctrl",
-            Self::LogoSpace => "win",
-            Self::CtrlAltSpace => "ctrl+alt",
-            Self::Off => "off",
+    /// As people read it: "Ctrl+Alt+K", "Win+Space", "Off".
+    pub fn label(self) -> String {
+        if self.is_off() {
+            return String::from("Off");
+        }
+        let mut parts: Vec<String> = Vec::new();
+        for (held, name) in [(self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift"), (self.logo, "Win")] {
+            if held {
+                parts.push(name.to_string());
+            }
+        }
+        parts.push(self.key_name());
+        parts.join("+")
+    }
+
+    /// What a screen reader says ("Control plus Alt plus K").
+    pub fn spoken(self) -> String {
+        if self.is_off() {
+            return String::from("off");
+        }
+        self.label().replace("Ctrl", "Control").replace("Win", "Windows logo key").replace('+', " plus ")
+    }
+
+    /// As saved: "alt+space", "ctrl+shift+k", "off".
+    pub fn name(self) -> String {
+        match self.key {
+            None => String::from("off"),
+            Some(_) => self.label().to_lowercase(),
         }
     }
 
+    /// From what was saved (the names of before #589 too: "alt", "ctrl",
+    /// "win", "ctrl+alt"); Alt+Space for what is not a shortcut.
     pub fn from_name(name: &str) -> Self {
-        Self::ALL.into_iter().find(|h| h.name().eq_ignore_ascii_case(name.trim())).unwrap_or_default()
+        let name = name.trim().to_ascii_lowercase();
+        match name.as_str() {
+            "off" => return Self::OFF,
+            "alt" => return Self::ALT_SPACE,
+            "ctrl" => return Self::CTRL_SPACE,
+            "win" => return Self::WIN_SPACE,
+            "ctrl+alt" => return Self::CTRL_ALT_SPACE,
+            _ => {}
+        }
+        // The key is after the last '+' ("ctrl++" is Ctrl and the plus key).
+        let (mods, key) = match name.strip_suffix("++") {
+            Some(rest) => (rest, "+"),
+            None => name.rsplit_once('+').unwrap_or(("", name.as_str())),
+        };
+        let key = match key {
+            "space" => ' ',
+            key if key.chars().count() == 1 => key.chars().next().unwrap_or(' '),
+            _ => return Self::default(),
+        };
+        let mut hotkey = Self { ctrl: false, alt: false, shift: false, logo: false, key: Some(key) };
+        for part in mods.split('+').filter(|p| !p.is_empty()) {
+            match part {
+                "ctrl" => hotkey.ctrl = true,
+                "alt" => hotkey.alt = true,
+                "shift" => hotkey.shift = true,
+                "win" => hotkey.logo = true,
+                _ => return Self::default(),
+            }
+        }
+        hotkey
     }
 
     /// Whether `key` with `mods` is this shortcut (exactly: Alt+Shift+Space
     /// is not Alt+Space, so it stays the window menu's).
     pub fn matches(self, key: Key, mods: Mods) -> bool {
-        if key != Key::Char(' ') || mods.shift {
-            return false;
-        }
-        match self {
-            Self::AltSpace => mods.alt && !mods.ctrl && !mods.logo,
-            Self::CtrlSpace => mods.ctrl && !mods.alt && !mods.logo,
-            Self::LogoSpace => mods.logo && !mods.alt && !mods.ctrl,
-            Self::CtrlAltSpace => mods.ctrl && mods.alt && !mods.logo,
-            Self::Off => false,
-        }
+        let (Some(want), Key::Char(ch)) = (self.key, key) else { return false };
+        ch.to_lowercase().next() == Some(want) && mods.ctrl == self.ctrl && mods.alt == self.alt && mods.shift == self.shift && mods.logo == self.logo
     }
 }
 
@@ -340,19 +426,48 @@ mod tests {
     #[test]
     fn the_shortcut_matches_exactly_its_keys() {
         let space = Key::Char(' ');
-        assert!(Hotkey::AltSpace.matches(space, mods(false, true, false, false)));
+        assert!(Hotkey::ALT_SPACE.matches(space, mods(false, true, false, false)));
         // Alt+Shift+Space stays the window menu's.
-        assert!(!Hotkey::AltSpace.matches(space, mods(false, true, true, false)));
-        assert!(!Hotkey::AltSpace.matches(space, mods(true, true, false, false)));
-        assert!(!Hotkey::AltSpace.matches(Key::Char('a'), mods(false, true, false, false)));
-        assert!(Hotkey::CtrlSpace.matches(space, mods(true, false, false, false)));
-        assert!(Hotkey::LogoSpace.matches(space, mods(false, false, false, true)));
-        assert!(Hotkey::CtrlAltSpace.matches(space, mods(true, true, false, false)));
-        assert!(!Hotkey::Off.matches(space, mods(false, true, false, false)));
-        for hotkey in Hotkey::ALL {
-            assert_eq!(Hotkey::from_name(hotkey.name()), hotkey);
+        assert!(!Hotkey::ALT_SPACE.matches(space, mods(false, true, true, false)));
+        assert!(!Hotkey::ALT_SPACE.matches(space, mods(true, true, false, false)));
+        assert!(!Hotkey::ALT_SPACE.matches(Key::Char('a'), mods(false, true, false, false)));
+        assert!(Hotkey::CTRL_SPACE.matches(space, mods(true, false, false, false)));
+        assert!(Hotkey::WIN_SPACE.matches(space, mods(false, false, false, true)));
+        assert!(Hotkey::CTRL_ALT_SPACE.matches(space, mods(true, true, false, false)));
+        assert!(!Hotkey::OFF.matches(space, mods(false, true, false, false)));
+        for hotkey in Hotkey::PRESETS {
+            assert_eq!(Hotkey::from_name(&hotkey.name()), hotkey);
         }
-        assert_eq!(Hotkey::from_name("nonsense"), Hotkey::AltSpace);
+        assert_eq!(Hotkey::from_name("nonsense"), Hotkey::ALT_SPACE);
+        assert_eq!(Hotkey::from_name("hyper+k"), Hotkey::ALT_SPACE);
+    }
+
+    #[test]
+    fn any_keys_can_be_the_shortcut_and_are_kept_by_name() {
+        // Recorded with Shift held the letter comes upper case: it is the
+        // same key.
+        let recorded = Hotkey::from_keys(Key::Char('K'), mods(true, false, true, false)).unwrap();
+        assert_eq!(recorded.label(), "Ctrl+Shift+K");
+        assert_eq!(recorded.name(), "ctrl+shift+k");
+        assert_eq!(recorded.spoken(), "Control plus Shift plus K");
+        assert_eq!(Hotkey::from_name("ctrl+shift+k"), recorded);
+        assert!(recorded.matches(Key::Char('k'), mods(true, false, true, false)));
+        assert!(recorded.matches(Key::Char('K'), mods(true, false, true, false)));
+        assert!(!recorded.matches(Key::Char('k'), mods(true, false, false, false)));
+        let plus = Hotkey::from_keys(Key::Char('+'), mods(true, true, false, true)).unwrap();
+        assert_eq!(plus.label(), "Ctrl+Alt+Win++");
+        assert_eq!(Hotkey::from_name(&plus.name()), plus);
+        // The names saved before #589.
+        assert_eq!(Hotkey::from_name("alt"), Hotkey::ALT_SPACE);
+        assert_eq!(Hotkey::from_name("ctrl"), Hotkey::CTRL_SPACE);
+        assert_eq!(Hotkey::from_name("win"), Hotkey::WIN_SPACE);
+        assert_eq!(Hotkey::from_name("ctrl+alt"), Hotkey::CTRL_ALT_SPACE);
+        assert_eq!(Hotkey::from_name("OFF"), Hotkey::OFF);
+        assert_eq!(Hotkey::WIN_SPACE.label(), "Win+Space");
+        assert_eq!(Hotkey::OFF.label(), "Off");
+        // Not a key a shortcut can be.
+        assert_eq!(Hotkey::from_keys(Key::Enter, mods(true, false, false, false)), None);
+        assert_eq!(Hotkey::from_keys(Key::Char('\t'), mods(true, false, false, false)), None);
     }
 
     #[test]

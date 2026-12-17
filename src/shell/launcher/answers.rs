@@ -15,13 +15,6 @@ use crate::win32::clock::format::ClockFormat;
 use crate::win32::clock::zone::{self, Zone};
 use crate::win32::clock::SystemTime;
 
-/// The search engines offered: name, and the URL with `{query}`.
-pub const ENGINES: &[(&str, &str)] = &[
-    ("Google", "https://www.google.com/search?q={query}"),
-    ("DuckDuckGo", "https://duckduckgo.com/?q={query}"),
-    ("Bing", "https://www.bing.com/search?q={query}"),
-];
-
 /// What the answers need of the system: today, the clock, the zones.
 pub struct Now<'a> {
     pub utc_us: i64,
@@ -83,10 +76,11 @@ fn time_answer(name: &str, there: &Zone, now: &Now<'_>) -> Entry {
     answer("time", &time, &subtitle, &time, Builtin::Clock)
 }
 
-/// The last rows for `query`: search the web (with `engine`), and, for a
-/// query starting with `>`, run it in the command prompt (then it is the
-/// only row).
-pub fn fallbacks(query: &str, engine: &str) -> Vec<Entry> {
+/// The last rows for `query`: search the web (with `engine`, its name and
+/// its address with `{query}`; None: the user hid it), and, for a query
+/// starting with `>`, run it in the command prompt (then it is the only
+/// row).
+pub fn fallbacks(query: &str, engine: Option<(&str, &str)>) -> Vec<Entry> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
@@ -101,12 +95,23 @@ pub fn fallbacks(query: &str, engine: &str) -> Vec<Entry> {
             .action(Action::new("Run in the command prompt", Do::CommandLine(line.to_string())).keys("Enter"))
             .action(Action::new("Copy the command", Do::Copy(line.to_string())).keys("Ctrl+Enter"))];
     }
-    let (name, template) = ENGINES.iter().find(|(n, _)| n.eq_ignore_ascii_case(engine)).copied().unwrap_or(ENGINES[0]);
+    let Some((name, template)) = engine else { return Vec::new() };
     let url = template.replace("{query}", &commands::encode(query));
     vec![Entry::new("fallback:web", Kind::Fallback, format!("Search the web for \"{query}\""), Icon::Builtin(Builtin::Network))
-        .subtitle(format!("{name}, in your web browser; nothing is sent until you pick this"))
+        .subtitle(format!("{}, in your web browser; nothing is sent until you pick this", site_name(name, template)))
         .action(Action::new("Search the web", Do::Url(url.clone())).keys("Enter"))
         .action(Action::new("Copy the search's address", Do::Copy(url)).keys("Ctrl+Enter"))]
+}
+
+/// An engine's name as the web row says it: a custom address by its site
+/// ("kagi.com").
+fn site_name(name: &str, template: &str) -> String {
+    if name != super::prefs::CUSTOM {
+        return name.to_string();
+    }
+    let host = template.split("://").nth(1).unwrap_or(template);
+    let host = host.split(['/', '?', '#']).next().unwrap_or(host);
+    host.trim_start_matches("www.").to_string()
 }
 
 #[cfg(test)]
@@ -150,15 +155,22 @@ mod tests {
 
     #[test]
     fn the_web_and_the_command_prompt() {
-        let web = fallbacks("rust lifetimes", "Google");
+        let google = Some(("Google", "https://www.google.com/search?q={query}"));
+        let web = fallbacks("rust lifetimes", google);
         assert_eq!(web[0].title, "Search the web for \"rust lifetimes\"");
         assert_eq!(web[0].actions[0].act, Do::Url("https://www.google.com/search?q=rust+lifetimes".into()));
-        let ddg = fallbacks("a&b", "duckduckgo");
+        let ddg = fallbacks("a&b", Some(("DuckDuckGo", "https://duckduckgo.com/?q={query}")));
         assert_eq!(ddg[0].actions[0].act, Do::Url("https://duckduckgo.com/?q=a%26b".into()));
-        let cmd = fallbacks("> ipconfig /all", "Google");
+        // A custom address (#589) names itself by its site; hidden: none.
+        let own = fallbacks("x y", Some(("Custom", "https://kagi.com/search?q={query}")));
+        assert_eq!(own[0].actions[0].act, Do::Url("https://kagi.com/search?q=x+y".into()));
+        assert_eq!(own[0].subtitle, "kagi.com, in your web browser; nothing is sent until you pick this");
+        assert!(fallbacks("x", None).is_empty());
+        assert_eq!(fallbacks("> dir", None).len(), 1, "the command prompt is not the web");
+        let cmd = fallbacks("> ipconfig /all", google);
         assert_eq!(cmd.len(), 1);
         assert_eq!(cmd[0].actions[0].act, Do::CommandLine("ipconfig /all".into()));
-        assert!(fallbacks(">", "Google")[0].actions.is_empty());
-        assert!(fallbacks("  ", "Google").is_empty());
+        assert!(fallbacks(">", google)[0].actions.is_empty());
+        assert!(fallbacks("  ", google).is_empty());
     }
 }

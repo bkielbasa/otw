@@ -381,18 +381,78 @@ fn desktop_context_menu_creates_a_text_document_that_opens_in_notepad() {
 }
 
 #[test]
-fn delete_asks_for_confirmation() {
+fn delete_asks_then_moves_to_the_recycle_bin_and_ctrl_z_puts_it_back() {
     let mut f = fixture("delete");
-    std::fs::write(disk(&f, "My Documents/old.txt"), b"x").unwrap();
+    std::fs::write(disk(&f, "My Documents/old.txt"), b"hello").unwrap();
     f.shell.explore(parse_path(setup::DOCUMENTS));
     press(&mut f.shell, Key::Home);
     press(&mut f.shell, Key::Delete);
-    assert_eq!(f.shell.dialog_title(), Some("Confirm File Delete"));
+    assert_eq!(f.shell.dialog_title(), Some("Delete File"));
+    assert!(f.shell.dialog.as_ref().unwrap().lines.iter().any(|l| l.contains("move 'old.txt' to the Recycle Bin")));
     press(&mut f.shell, Key::Char('n'));
     assert!(disk(&f, "My Documents/old.txt").exists());
     press(&mut f.shell, Key::Delete);
     press(&mut f.shell, Key::Enter);
     assert!(!disk(&f, "My Documents/old.txt").exists());
+    // In the user's bin, as Windows keeps it: $R with the file, $I with
+    // where it was.
+    let items = f.shell.bin_items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].original, "C:\\My Documents\\old.txt");
+    assert_eq!((items[0].name(), items[0].size), ("old.txt", 5));
+    let bin = f.root.join("C").join("$Recycle.Bin").join("S-1-5-21-0-0-0-500");
+    assert_eq!(std::fs::read(bin.join(format!("$R{}", items[0].key))).unwrap(), b"hello");
+    assert!(bin.join(format!("$I{}", items[0].key)).exists());
+    // The bin is not shown at the root of drive C:.
+    f.shell.explore(Vec::new());
+    assert!(!f.shell.explorer.as_ref().unwrap().entries.iter().any(|e| e.name.eq_ignore_ascii_case("$Recycle.Bin")));
+    // Ctrl+Z puts it back, selected.
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    f.shell.key(Key::Char('z'), Mods { ctrl: true, ..Mods::default() });
+    assert_eq!(std::fs::read(disk(&f, "My Documents/old.txt")).unwrap(), b"hello");
+    assert!(f.shell.bin_items().is_empty());
+    let explorer = f.shell.explorer.as_ref().unwrap();
+    assert_eq!(explorer.selected.map(|i| explorer.entries[i].name.clone()).as_deref(), Some("old.txt"));
+    // Ctrl+Z again: nothing more to put back.
+    assert!(!f.shell.key(Key::Char('z'), Mods { ctrl: true, ..Mods::default() }));
+}
+
+#[test]
+fn shift_delete_deletes_for_good() {
+    let mut f = fixture("delete-forever");
+    std::fs::write(disk(&f, "My Documents/old.txt"), b"x").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    press(&mut f.shell, Key::Home);
+    f.shell.key(Key::Delete, Mods { shift: true, ..Mods::default() });
+    assert_eq!(f.shell.dialog_title(), Some("Confirm File Delete"));
+    assert!(f.shell.dialog.as_ref().unwrap().lines.iter().any(|l| l.contains("permanently delete 'old.txt'")));
+    press(&mut f.shell, Key::Enter);
+    assert!(!disk(&f, "My Documents/old.txt").exists());
+    assert!(f.shell.bin_items().is_empty());
+}
+
+#[test]
+fn several_items_go_to_the_bin_together_and_come_back_together() {
+    let mut f = fixture("delete-several");
+    std::fs::create_dir_all(disk(&f, "My Documents/Photos")).unwrap();
+    std::fs::write(disk(&f, "My Documents/Photos/cat.bmp"), vec![0u8; 3000]).unwrap();
+    std::fs::write(disk(&f, "My Documents/a.txt"), b"a").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    f.shell.execute(Command::SelectAll, Place::Explorer);
+    press(&mut f.shell, Key::Delete);
+    assert_eq!(f.shell.dialog_title(), Some("Delete Multiple Items"));
+    press(&mut f.shell, Key::Enter);
+    assert!(!disk(&f, "My Documents/Photos").exists() && !disk(&f, "My Documents/a.txt").exists());
+    let items = f.shell.bin_items();
+    assert_eq!(items.len(), 2);
+    let photos = items.iter().find(|i| i.name() == "Photos").unwrap();
+    assert!(photos.dir && photos.size == 3000, "a folder's size is all it holds");
+    // A file of the same name made since: the restored one is "(2)".
+    std::fs::write(disk(&f, "My Documents/a.txt"), b"new").unwrap();
+    f.shell.key(Key::Char('z'), Mods { ctrl: true, ..Mods::default() });
+    assert_eq!(std::fs::read(disk(&f, "My Documents/Photos/cat.bmp")).unwrap().len(), 3000);
+    assert_eq!(std::fs::read(disk(&f, "My Documents/a (2).txt")).unwrap(), b"a");
+    assert_eq!(std::fs::read(disk(&f, "My Documents/a.txt")).unwrap(), b"new");
 }
 
 #[test]

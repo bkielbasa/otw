@@ -56,6 +56,9 @@ pub enum Section {
     Notifications,
     /// Clipboard history (Win+V) and clearing it (#503).
     Clipboard,
+    /// The launcher (Alt+Space): its shortcut, its web search, what it
+    /// shows, what it learned (#589).
+    Launcher,
     /// The clock, the time zone and how the time is written.
     DateTime,
     /// The network card, its addresses, names and the proxy.
@@ -86,6 +89,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
         "bluetooth" | "connecteddevices" => Section::Bluetooth,
         "about" => Section::About,
         "clipboard" => Section::Clipboard,
+        "launcher" => Section::Launcher,
         "taskbar" | "notifyicons" => Section::Taskbar,
         "windowsupdate" | "windowsupdate-action" => Section::Updates,
         "yourinfo" | "signinoptions" => Section::Account,
@@ -99,7 +103,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::Launcher, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
@@ -112,6 +116,7 @@ impl Section {
             Self::Sound => "Sound",
             Self::Notifications => "Notifications",
             Self::Clipboard => "Clipboard",
+            Self::Launcher => "Launcher",
             Self::DateTime => "Date and time",
             Self::Network => "Network",
             Self::Bluetooth => "Bluetooth & devices",
@@ -133,6 +138,7 @@ impl Section {
             Self::Sound => "The volume, the computer's and each program's.",
             Self::Notifications => "Notices from programs and OTW, and do not disturb.",
             Self::Clipboard => "Clipboard history (Win+V), and clearing what was copied.",
+            Self::Launcher => "The keys that open it, its web search, what it shows, and what it learned.",
             Self::DateTime => "The clock, the time zone, and how the time is written.",
             Self::Network => "The network card, its addresses, names and the proxy.",
             Self::Bluetooth => "The Bluetooth adapter, and the keyboards and mice paired with it.",
@@ -153,6 +159,7 @@ impl Section {
             Self::Sound => Builtin::Speaker,
             Self::Notifications => Builtin::Bell,
             Self::Clipboard => Builtin::TextDocument,
+            Self::Launcher => Builtin::Keyboard,
             Self::DateTime => Builtin::Clock,
             Self::Network => Builtin::Network,
             Self::Bluetooth => Builtin::Bluetooth,
@@ -220,6 +227,8 @@ pub struct Window {
     pub taskbar: Option<taskbar::Page>,
     /// The Clipboard page, made when shown.
     pub clipboard: Option<super::clip_history::page::Page>,
+    /// The Launcher page, made when shown (#589).
+    pub launcher: Option<super::launcher::page::Page>,
 }
 
 impl Window {
@@ -227,7 +236,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -300,6 +309,7 @@ impl Window {
             Section::DateTime => self.datetime.as_ref()?.text_box(),
             Section::Network => self.network.as_ref()?.text_box(),
             Section::Apps => self.apps.as_ref()?.text_box(),
+            Section::Launcher => self.launcher.as_ref()?.text_box(),
             _ => None,
         }
     }
@@ -315,6 +325,7 @@ impl Window {
             Section::DateTime => self.datetime.as_mut()?.text_box_mut(),
             Section::Network => self.network.as_mut()?.text_box_mut(),
             Section::Apps => self.apps.as_mut()?.text_box_mut(),
+            Section::Launcher => self.launcher.as_mut()?.text_box_mut(),
             _ => None,
         }
     }
@@ -323,7 +334,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => false,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => false,
         }
     }
 
@@ -373,6 +384,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.clipboard {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.launcher {
             page.rect = content;
         }
     }
@@ -460,6 +474,7 @@ impl Window {
             Section::Notifications if self.notifications.is_some() => self.notifications.as_ref().expect("made").paint(p),
             Section::Taskbar if self.taskbar.is_some() => self.taskbar.as_ref().expect("made").paint(p),
             Section::Clipboard if self.clipboard.is_some() => self.clipboard.as_ref().expect("made").paint(p),
+            Section::Launcher if self.launcher.is_some() => self.launcher.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -565,6 +580,9 @@ impl Shell {
         if section == Section::Clipboard {
             return self.show_clip_page();
         }
+        if section == Section::Launcher {
+            return self.show_launcher_page();
+        }
         if !window.locked() {
             return;
         }
@@ -577,7 +595,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => return,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -693,6 +711,11 @@ impl Shell {
                 Section::Clipboard => {
                     if let Some(outcome) = window.clipboard.as_mut().map(|page| page.click(x, y)) {
                         self.clip_page_outcome(outcome);
+                    }
+                }
+                Section::Launcher => {
+                    if let Some(outcome) = window.launcher.as_mut().map(|page| page.click(x, y)) {
+                        self.launcher_page_outcome(outcome);
                     }
                 }
                 Section::About => {}
@@ -884,6 +907,20 @@ impl Shell {
                         _ => {}
                     },
                     Some(outcome) => self.clip_page_outcome(outcome),
+                }
+            }
+            Section::Launcher => {
+                let outcome = window.launcher.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(super::launcher::page::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.launcher_page_outcome(outcome),
                 }
             }
             Section::Account => {

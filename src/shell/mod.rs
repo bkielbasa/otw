@@ -53,6 +53,7 @@ pub mod personalise;
 pub mod popup;
 pub mod power;
 pub mod quick;
+pub mod recycle;
 pub mod run;
 pub mod screenshots;
 pub mod search;
@@ -359,9 +360,12 @@ struct Rename {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Confirmed {
+    /// To the Recycle Bin.
     Delete(VolPath),
-    /// Several selected items.
+    /// Several selected items, to the Recycle Bin.
     DeleteAll(Vec<VolPath>),
+    /// For good (Shift+Delete, another drive).
+    DeleteForever(Vec<VolPath>),
     ShutDown,
     Restart,
     /// Go on with an administrator's rights (the path to show).
@@ -598,6 +602,8 @@ pub struct Shell {
     /// The session clipboard's change that holds the shell's own Cut or
     /// Copy (`clip`), #518.
     clip_sequence: u32,
+    /// The Recycle Bin: what the last delete put there (Ctrl+Z), #586.
+    bin: recycle::State,
     /// Task Manager, when open (on top of the other windows), and whether
     /// it has the keyboard.
     taskmgr: Option<taskmgr::Window>,
@@ -682,6 +688,7 @@ enum Pending {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Elevated {
     Delete(VolPath),
+    DeleteForever(VolPath),
     Create { place: Place, folder: bool },
     /// Compress these items into a ZIP file beside them.
     Compress(Vec<VolPath>),
@@ -952,6 +959,7 @@ impl Shell {
             file_drag: None,
             file_drops: Vec::new(),
             clip_sequence: 0,
+            bin: recycle::State::default(),
             taskmgr: None,
             taskmgr_focus: false,
             closing: Vec::new(),
@@ -1279,6 +1287,7 @@ impl Shell {
         let saved = std::mem::replace(&mut self.acting, token);
         match operation {
             Elevated::Delete(path) => self.delete_confirmed(path),
+            Elevated::DeleteForever(path) => self.delete_forever(path),
             Elevated::Create { place, folder } => self.create(place, folder),
             Elevated::Compress(items) => self.compress(items),
             Elevated::Extract(request) => self.extract(request),
@@ -1826,7 +1835,7 @@ impl Shell {
             let marked: Vec<String> = explorer.marked.iter().filter_map(|&i| explorer.entries.get(i)).map(|e| e.name.clone()).collect();
             explorer.entries = match &explorer.zip {
                 Some(zip) => zip_entries(&zip.listing, &explorer.path[zip.depth..]),
-                None => volume.list(&explorer.path).unwrap_or_default(),
+                None => recycle::shown(&explorer.path, volume.list(&explorer.path).unwrap_or_default()),
             };
             explorer.selected =
                 selected.and_then(|name| explorer.entries.iter().position(|e| e.name == name));
@@ -1952,7 +1961,7 @@ impl Shell {
             return;
         };
         let entries = match volume.list(&path) {
-            Ok(entries) => entries,
+            Ok(entries) => recycle::shown(&path, entries),
             Err(error) => return self.message("Explorer", &error),
         };
         let restore = self.explorer.as_ref().and_then(|e| e.restore);
@@ -2577,8 +2586,28 @@ impl Shell {
         }
     }
 
+    /// Delete what the user agreed to: to the Recycle Bin when it can go
+    /// there (#586), else for good.
     fn delete_confirmed(&mut self, path: VolPath) {
         if self.denied_elevating(&path, FileOp::Delete, Elevated::Delete(path.clone())) {
+            return;
+        }
+        if self.goes_to_bin(&path) {
+            match self.recycle(&path) {
+                Ok(key) => self.bin.last.push(key),
+                Err(error) => {
+                    let name = path.last().cloned().unwrap_or_default();
+                    self.message("Error Deleting File", &format!("Cannot move {name} to the Recycle Bin: {error}"));
+                }
+            }
+            return self.refresh();
+        }
+        self.delete_forever(path);
+    }
+
+    /// Delete for good (Shift+Delete; another drive).
+    fn delete_forever(&mut self, path: VolPath) {
+        if self.denied_elevating(&path, FileOp::Delete, Elevated::DeleteForever(path.clone())) {
             return;
         }
         if let Some(volume) = self.volume.clone() {
@@ -2593,6 +2622,39 @@ impl Shell {
             }
         }
         self.refresh();
+    }
+
+    /// Delete the selection, asked first: to the Recycle Bin (#586), or
+    /// for good (`forever`: Shift+Delete, or what cannot go to the bin:
+    /// another drive).
+    fn ask_delete(&mut self, place: Place, forever: bool) {
+        if !self.writable() {
+            return;
+        }
+        let paths = self.selected_paths(place);
+        let Some(first) = paths.first().cloned() else { return };
+        let to_bin = !forever && paths.iter().all(|p| self.goes_to_bin(p));
+        if paths.len() > 1 {
+            let n = paths.len();
+            let (title, text) = if to_bin {
+                ("Delete Multiple Items", format!("Are you sure you want to move these {n} items to the Recycle Bin?"))
+            } else {
+                ("Confirm Multiple File Delete", format!("Are you sure you want to permanently delete these {n} items?"))
+            };
+            let confirmed = if to_bin { Confirmed::DeleteAll(paths) } else { Confirmed::DeleteForever(paths) };
+            self.dialog = Some(self.make_dialog(title, &text, DialogKind::Confirm(confirmed)));
+            return;
+        }
+        let name = first.last().cloned().unwrap_or_default();
+        let folder = self.volume.as_ref().is_some_and(|v| v.is_dir(&first));
+        let (title, text) = match (folder, to_bin) {
+            (true, true) => ("Delete Folder", format!("Are you sure you want to move the folder '{name}' and all its contents to the Recycle Bin?")),
+            (false, true) => ("Delete File", format!("Are you sure you want to move '{name}' to the Recycle Bin?")),
+            (true, false) => ("Confirm Folder Delete", format!("Are you sure you want to permanently delete the folder '{name}' and all its contents?")),
+            (false, false) => ("Confirm File Delete", format!("Are you sure you want to permanently delete '{name}'?")),
+        };
+        let confirmed = if to_bin { Confirmed::Delete(first) } else { Confirmed::DeleteForever(vec![first]) };
+        self.dialog = Some(self.make_dialog(title, &text, DialogKind::Confirm(confirmed)));
     }
 
     /// Paste: the shell's own Cut or Copy while the clipboard still holds
@@ -2696,25 +2758,7 @@ impl Shell {
             },
             Command::NewFolder => self.create(place, true),
             Command::NewTextDocument => self.create(place, false),
-            Command::Delete if self.selected_indices(place).len() > 1 => {
-                let paths = self.selected_paths(place);
-                if self.writable() && !paths.is_empty() {
-                    let text = format!("Are you sure you want to delete these {} items?", paths.len());
-                    self.dialog = Some(self.make_dialog("Confirm Multiple File Delete", &text, DialogKind::Confirm(Confirmed::DeleteAll(paths))));
-                }
-            }
-            Command::Delete => {
-                if let (true, Some(path)) = (self.writable(), self.selected_path(place)) {
-                    let name = path.last().cloned().unwrap_or_default();
-                    let folder = self.volume.as_ref().is_some_and(|v| v.is_dir(&path));
-                    let (title, text) = if folder {
-                        ("Confirm Folder Delete", format!("Are you sure you want to remove the folder '{name}' and all its contents?"))
-                    } else {
-                        ("Confirm File Delete", format!("Are you sure you want to delete '{name}'?"))
-                    };
-                    self.dialog = Some(self.make_dialog(title, &text, DialogKind::Confirm(Confirmed::Delete(path))));
-                }
-            }
+            Command::Delete => self.ask_delete(place, false),
             Command::Rename => self.begin_rename(place),
             Command::Cut | Command::Copy => {
                 let paths = self.selected_paths(place);
@@ -4581,7 +4625,16 @@ impl Shell {
         };
         match (dialog.kind, choice) {
             (DialogKind::Confirm(Confirmed::Delete(path)), DialogButton::Yes) => {
+                self.bin.last.clear();
                 self.delete_confirmed(path)
+            }
+            (DialogKind::Confirm(Confirmed::DeleteForever(paths)), DialogButton::Yes) => {
+                for path in paths {
+                    self.delete_forever(path);
+                    if self.dialog.is_some() {
+                        break;
+                    }
+                }
             }
             (DialogKind::Confirm(Confirmed::ShutDown), DialogButton::Yes) => self.quit = true,
             (DialogKind::Confirm(Confirmed::Restart), DialogButton::Yes) => self.restart = true,
@@ -4591,6 +4644,7 @@ impl Shell {
             (DialogKind::Run(run), DialogButton::Ok) => self.run_command(&run.edit.text, false),
             (DialogKind::ChooseUrl(chooser), DialogButton::Ok) => self.open_chosen_url(&chooser),
             (DialogKind::Confirm(Confirmed::DeleteAll(paths)), DialogButton::Yes) => {
+                self.bin.last.clear();
                 for path in paths {
                     self.delete_confirmed(path);
                     if self.dialog.is_some() {
@@ -4662,6 +4716,12 @@ impl Shell {
         if let Some(login) = &mut self.login {
             let request = login.key(key, mods);
             return self.login_request(request);
+        }
+        // Settings, Launcher recording a shortcut takes every key, the
+        // shell's own shortcuts too (they are what it is told about, #589).
+        if self.recording_hotkey() {
+            self.settings_key(key, mods);
+            return true;
         }
         // The screenshot overlay takes every key; the screenshot keys
         // (Print Screen, Win+Shift+S) are the shell's whoever has the
@@ -4853,6 +4913,15 @@ impl Shell {
             Focus::Explorer if self.explorer_visible() => Place::Explorer,
             _ => Place::Desktop,
         };
+        // Shift+Delete deletes for good; Ctrl+Z puts back what the last
+        // delete put in the Recycle Bin (#586).
+        if key == Key::Delete && mods.shift && !mods.ctrl && !mods.alt {
+            self.ask_delete(place, true);
+            return true;
+        }
+        if matches!(key, Key::Char('z' | 'Z')) && mods.ctrl && !mods.alt && !mods.shift {
+            return self.undo_delete();
+        }
         // Shortcut keys shared by the desktop and folder windows.
         let command = match (key, mods.ctrl, mods.alt, mods.shift) {
             (Key::Enter, _, true, _) => Some(Command::Properties),

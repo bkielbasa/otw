@@ -257,7 +257,7 @@ fn the_shortcut_can_be_moved_and_alt_space_goes_back_to_the_window_menu() {
     assert_eq!(first(&f.shell).1, "Launcher shortcut");
     // Enter: the first other choice, Ctrl+Space.
     press(&mut f.shell, Key::Enter);
-    assert_eq!(f.shell.launcher_hotkey(), Hotkey::CtrlSpace);
+    assert_eq!(f.shell.launcher_hotkey(), Hotkey::CTRL_SPACE);
     assert_eq!(f.shell.launcher().unwrap().selected_entry().unwrap().accessory, "Ctrl+Space");
     press(&mut f.shell, Key::Escape);
     assert!(!f.shell.is_launcher_key(Key::Char(' '), alt()));
@@ -343,4 +343,217 @@ fn do_not_disturb_from_the_launcher_is_the_notification_centres_switch() {
     assert!(f.shell.notice_prefs().dnd, "kept where the Notifications page keeps it");
     f.shell.launcher_do(Do::DoNotDisturb(false));
     assert!(f.shell.quiet_now().is_none());
+}
+
+// ── The Recycle Bin (#586) ───────────────────────────────────────────────
+
+/// Delete `name` from My Documents as the folder window does (to the bin).
+fn delete_file(f: &mut Fixture, name: &str, bytes: &[u8]) {
+    let path = f.root.join("C").join("My Documents").join(name);
+    std::fs::write(&path, bytes).unwrap();
+    let key = f.shell.recycle(&super::super::volume::parse_path(&format!("C:\\My Documents\\{name}"))).unwrap();
+    assert!(!path.exists() && !key.is_empty());
+}
+
+#[test]
+fn the_recycle_bin_from_the_launcher_restore_last_and_empty() {
+    let mut f = fixture("bin");
+    search(&mut f.shell, "trash");
+    assert_eq!(first(&f.shell), (Kind::Command, "Recycle Bin".to_string()));
+    assert_eq!(f.shell.launcher().unwrap().selected_entry().unwrap().accessory, "Empty");
+    // Nothing to empty or restore in an empty bin.
+    search(&mut f.shell, "empty recycle bin");
+    assert!(!titles(&f.shell).contains(&"Empty Recycle Bin".to_string()));
+    press(&mut f.shell, Key::Escape);
+    delete_file(&mut f, "old.txt", b"12345");
+    delete_file(&mut f, "notes.txt", b"abc");
+    search(&mut f.shell, "recycle bin");
+    let bin = f.shell.launcher().unwrap().selected_entry().unwrap().clone();
+    assert_eq!(bin.accessory, "2 items, 8 bytes");
+    // Restore last deleted: the newest, back where it was; the launcher
+    // stays open and says so.
+    search(&mut f.shell, "undo delete");
+    assert_eq!(selected_title(&f.shell), "Restore last deleted");
+    assert_eq!(f.shell.launcher().unwrap().selected_entry().unwrap().subtitle, "notes.txt, back to C:\\My Documents");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.root.join("C/My Documents/notes.txt").exists());
+    assert!(f.shell.launcher_open());
+    let note = f.shell.launcher().unwrap().note.clone().unwrap();
+    assert_eq!(note, (String::from("Restored \"notes.txt\" to C:\\My Documents."), false));
+    assert!(f.shell.spoken().unwrap().starts_with("Restored \"notes.txt\" to C:\\My Documents. "));
+    assert_eq!(f.shell.launcher().unwrap().legend().0, note.0);
+    // Empty Recycle Bin asks first, with the count and the size.
+    search(&mut f.shell, "empty recycle bin");
+    assert_eq!(selected_title(&f.shell), "Empty Recycle Bin");
+    assert!(f.shell.launcher().unwrap().note.is_none(), "typing clears the note");
+    press(&mut f.shell, Key::Enter);
+    let question = f.shell.launcher().unwrap().question.clone().unwrap();
+    assert_eq!(question.action.confirm.as_deref(), Some("Permanently delete the item in the Recycle Bin (5 bytes)? This cannot be undone."));
+    assert!(f.shell.spoken().unwrap().ends_with("Enter to go on, Escape to cancel."));
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(f.shell.bin_items().len(), 1, "Esc: nothing deleted");
+    press(&mut f.shell, Key::Enter);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.bin_items().is_empty());
+    assert_eq!(f.shell.launcher().unwrap().note.as_ref().unwrap().0, "Emptied the Recycle Bin: 1 item (5 bytes) deleted for good.");
+    assert!(!f.root.join("C/My Documents/old.txt").exists());
+}
+
+#[test]
+fn bin_lists_what_is_in_the_bin_to_restore_one_or_delete_it_for_good() {
+    let mut f = fixture("bin-list");
+    delete_file(&mut f, "report.txt", b"report");
+    delete_file(&mut f, "cat.bmp", b"BM");
+    // The Recycle Bin command's Enter types "bin ".
+    search(&mut f.shell, "recycle bin");
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.launcher().unwrap().query(), "bin ");
+    assert_eq!(titles(&f.shell), ["cat.bmp", "report.txt", "Empty Recycle Bin"]);
+    assert!(f.shell.spoken().unwrap().starts_with("cat.bmp, deleted, "));
+    // Typed after it: found by name.
+    search(&mut f.shell, "bin rep");
+    assert_eq!(selected_title(&f.shell), "report.txt");
+    // Ctrl+K: its actions; Delete for good asks.
+    f.shell.key(Key::Char('k'), ctrl());
+    press(&mut f.shell, Key::Down);
+    press(&mut f.shell, Key::Down);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.launcher().unwrap().question.is_some());
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.bin_items().len(), 1);
+    assert_eq!(f.shell.launcher().unwrap().note.as_ref().unwrap().0, "Deleted \"report.txt\" for good.");
+    // Restore and show it: back, and the folder window shows it selected.
+    search(&mut f.shell, "bin");
+    f.shell.key(Key::Enter, ctrl());
+    assert!(!f.shell.launcher_open());
+    assert!(f.root.join("C/My Documents/cat.bmp").exists());
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\My Documents"));
+    // Picking bin items teaches the ranking nothing.
+    assert!(!f.shell.launcher.history.picks.iter().any(|p| p.id.starts_with("bin:")));
+    search(&mut f.shell, "bin");
+    assert_eq!(titles(&f.shell), ["The Recycle Bin is empty"]);
+}
+
+// ── Settings, Launcher (#589) ─────────────────────────────────────────────
+
+fn open_page(f: &mut Fixture) {
+    f.shell.open_settings(super::super::settings::Section::Launcher);
+    assert!(f.shell.settings().unwrap().launcher.is_some());
+}
+
+fn page(f: &Fixture) -> &super::page::Page {
+    f.shell.settings().unwrap().launcher.as_ref().unwrap()
+}
+
+#[test]
+fn the_shortcut_is_recorded_on_the_settings_page_and_used_at_once() {
+    let mut f = fixture("record");
+    open_page(&mut f);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.recording_hotkey());
+    // While recording, Alt+Space is the page's, not the launcher's.
+    assert!(!f.shell.is_launcher_key(Key::Char(' '), alt()));
+    // Win+V is refused (clipboard history's), and does not open it.
+    f.shell.key(Key::Char('v'), Mods { logo: true, ..Mods::default() });
+    assert!(!f.shell.clip_open());
+    assert!(page(&f).note.as_ref().unwrap().0.contains("clipboard history"));
+    // Ctrl+Alt+K: free, kept at once.
+    let keys = Mods { ctrl: true, alt: true, ..Mods::default() };
+    f.shell.key(Key::Char('k'), keys);
+    assert!(!f.shell.recording_hotkey());
+    assert_eq!(f.shell.launcher_hotkey().label(), "Ctrl+Alt+K");
+    assert!(!f.shell.is_launcher_key(Key::Char(' '), alt()));
+    // It opens the launcher, whose legend names it.
+    f.shell.key(Key::Char('k'), keys);
+    assert!(f.shell.launcher_open());
+    assert_eq!(f.shell.launcher().unwrap().hotkey, "Ctrl+Alt+K");
+    f.shell.key(Key::Char('k'), keys);
+    assert!(!f.shell.launcher_open());
+    // Kept as a name the launcher's command shows too.
+    f.shell.key(Key::Char('k'), keys);
+    search(&mut f.shell, "launcher shortcut");
+    assert_eq!(f.shell.launcher().unwrap().selected_entry().unwrap().accessory, "Ctrl+Alt+K");
+}
+
+#[test]
+fn choose_other_keys_in_the_launcher_opens_the_page_recording() {
+    let mut f = fixture("record-from-launcher");
+    search(&mut f.shell, "launcher shortcut");
+    f.shell.key(Key::Enter, ctrl());
+    assert!(!f.shell.launcher_open());
+    assert!(f.shell.recording_hotkey());
+    assert_eq!(f.shell.settings().unwrap().section, super::super::settings::Section::Launcher);
+    // Ctrl+C is warned about; Enter takes it anyway.
+    f.shell.key(Key::Char('c'), ctrl());
+    assert_eq!(f.shell.launcher_hotkey(), Hotkey::ALT_SPACE, "not yet");
+    assert!(page(&f).note.as_ref().unwrap().0.starts_with("Programs use Ctrl+C to copy"));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.launcher_hotkey().label(), "Ctrl+C");
+}
+
+#[test]
+fn the_search_engine_and_an_address_of_ones_own_from_the_page() {
+    let mut f = fixture("engine-page");
+    open_page(&mut f);
+    // Tab to the engine row: Shortcut, Alt+Space, Turn off, engine.
+    for _ in 0..3 {
+        press(&mut f.shell, Key::Tab);
+    }
+    press(&mut f.shell, Key::Right);
+    search(&mut f.shell, "rust");
+    let web = f.shell.launcher().unwrap().listing.shown.iter().find(|s| s.entry.id == "fallback:web").unwrap().entry.clone();
+    assert_eq!(web.actions[0].act, Do::Url("https://duckduckgo.com/?q=rust".into()));
+    press(&mut f.shell, Key::Escape);
+    // Custom: typed, checked, kept.
+    f.shell.focus_settings();
+    for _ in 0..5 {
+        press(&mut f.shell, Key::Right);
+    }
+    assert_eq!(page(&f).engine, "Custom");
+    type_text(&mut f.shell, "https://kagi.com/search?q={query}");
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(page(&f).url_error, None);
+    search(&mut f.shell, "rust");
+    let web = f.shell.launcher().unwrap().listing.shown.iter().find(|s| s.entry.id == "fallback:web").unwrap().entry.clone();
+    assert_eq!(web.actions[0].act, Do::Url("https://kagi.com/search?q=rust".into()));
+    assert!(web.subtitle.starts_with("kagi.com,"));
+}
+
+#[test]
+fn parts_turned_off_on_the_page_leave_the_results() {
+    let mut f = fixture("parts");
+    search(&mut f.shell, "12*7");
+    assert_eq!(first(&f.shell).0, Kind::Answer);
+    press(&mut f.shell, Key::Escape);
+    f.shell.launcher_page_outcome(super::page::Outcome::Show(super::prefs::Part::Answers, false));
+    f.shell.launcher_page_outcome(super::page::Outcome::Show(super::prefs::Part::Web, false));
+    f.shell.launcher_page_outcome(super::page::Outcome::Show(super::prefs::Part::Programs, false));
+    search(&mut f.shell, "12*7");
+    assert!(f.shell.launcher().unwrap().listing.shown.iter().all(|s| s.entry.kind != Kind::Answer && s.entry.kind != Kind::Fallback));
+    search(&mut f.shell, "notepad");
+    assert!(!titles(&f.shell).contains(&"Notepad".to_string()));
+    // Settings, Launcher stays findable, to turn them on again.
+    search(&mut f.shell, "launcher");
+    assert!(titles(&f.shell).contains(&"Launcher".to_string()));
+    f.shell.launcher_page_outcome(super::page::Outcome::Show(super::prefs::Part::Programs, true));
+    search(&mut f.shell, "notepad");
+    assert!(titles(&f.shell).contains(&"Notepad".to_string()));
+}
+
+#[test]
+fn clearing_history_on_the_page_can_be_undone() {
+    let mut f = fixture("clear-undo");
+    search(&mut f.shell, "pa");
+    press(&mut f.shell, Key::Enter);
+    let _ = f.shell.take_launch();
+    open_page(&mut f);
+    assert_eq!(page(&f).picks, 1);
+    f.shell.launcher_page_outcome(super::page::Outcome::ClearHistory);
+    assert_eq!(page(&f).picks, 0);
+    assert_eq!(page(&f).cleared.as_deref(), Some("Forgot 1 learned pick. Undo puts them back."));
+    assert_eq!(page(&f).focus, super::page::Focus::Undo);
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(page(&f).picks, 1);
+    assert!(page(&f).undo.is_none());
+    assert_eq!(page(&f).cleared.as_deref(), Some("Put back 1 learned pick."));
 }

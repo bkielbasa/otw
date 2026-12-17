@@ -90,6 +90,15 @@ impl History {
         }
     }
 
+    /// How many picks are learned.
+    pub fn len(&self) -> usize {
+        self.picks.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.picks.is_empty()
+    }
+
     /// The ids picked lately, most recent first, each once.
     pub fn recent(&self, limit: usize) -> Vec<String> {
         let mut picks: Vec<&Pick> = self.picks.iter().collect();

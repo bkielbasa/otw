@@ -1597,17 +1597,18 @@ impl Desktop {
         if scan == 0x01 && mods.ctrl && mods.shift {
             return !released && self.shell.key(Key::Escape, mods);
         }
-        // The launcher's shortcut (Alt+Space unless the user moved it) is
-        // the shell's, whoever has the keyboard. The program that had it
-        // saw the modifiers go down: they come up for it now, with a key
-        // between so Alt alone does not open its menu bar.
-        if scan == 0x39 && !released && self.shell.is_launcher_key(Key::Char(' '), mods) {
+        // The launcher's shortcut (Alt+Space unless the user chose other
+        // keys, #589) is the shell's, whoever has the keyboard. The program
+        // that had it saw the modifiers go down: they come up for it now,
+        // with a key between so Alt alone does not open its menu bar.
+        let launcher_key = if released { None } else { self.input.keyboard.shell_key(scan, extended).filter(|&key| self.shell.is_launcher_key(key, mods)) };
+        if let Some(key) = launcher_key {
             if self.has_programs() && !self.shell.wants_keyboard() {
                 for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
                     self.to_program(RawInput::Key { vk, down, ch: None });
                 }
             }
-            return self.shell.key(Key::Char(' '), mods);
+            return self.shell.key(key, mods);
         }
         // A program's drag hears Esc, Ctrl, Shift and Alt (#516).
         if let Some(id) = drag_program() {

@@ -67,6 +67,8 @@ pub enum Builtin {
     Bell,
     /// The bell struck through (do not disturb).
     BellOff,
+    /// A bin with the recycling arrows (the Recycle Bin, #586).
+    RecycleBin,
 }
 
 const FOLDER: &str = "\
@@ -687,6 +689,25 @@ const BELL_OFF: &str = "\
 ...............r\
 ................";
 
+/// A grey bin with a lid and the recycling arrows in green.
+const RECYCLE_BIN: &str = "\
+................\
+.....kkkkkk.....\
+..kkkkkkkkkkkk..\
+..kLLLLLLLLLLk..\
+..kkkkkkkkkkkk..\
+...kLLLLLLLLk...\
+...kLLLGGLLLk...\
+...kLLGLLGLLk...\
+...kLGGLLLGLk...\
+...kLLLLLLGLk...\
+...kLGLLLGGLk...\
+...kLGLLGLLLk...\
+...kLLGGLLLLk...\
+...kLLLLLLLLk...\
+....kkkkkkkk....\
+................";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -766,6 +787,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Phone => PHONE,
         Builtin::Bell => BELL,
         Builtin::BellOff => BELL_OFF,
+        Builtin::RecycleBin => RECYCLE_BIN,
     })
 }
 

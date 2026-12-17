@@ -42,6 +42,8 @@ pub struct Context {
     pub engine: String,
     /// Clipboard history is on (#585).
     pub clipboard: bool,
+    /// What is in the Recycle Bin (#586); None: no bin here.
+    pub bin: Option<super::bin::Summary>,
 }
 
 /// A command of the registry: its id, title, other names, icon, and what
@@ -163,12 +165,14 @@ pub static COMMANDS: &[Command] = &[
         keywords: &["hotkey", "alt space", "launcher settings", "keyboard shortcut"],
         icon: Builtin::Keyboard,
         make: |c| {
-            let mut actions: Vec<Action> = Hotkey::ALL
+            let mut actions: Vec<Action> = Hotkey::PRESETS
                 .into_iter()
                 .filter(|h| *h != c.hotkey)
-                .map(|h| Action::new(&if h == Hotkey::Off { String::from("Turn the shortcut off (open from the Start menu)") } else { format!("Use {}", h.label()) }, Do::SetHotkey(h)))
+                .map(|h| Action::new(&if h.is_off() { String::from("Turn the shortcut off (open from the Start menu)") } else { format!("Use {}", h.label()) }, Do::SetHotkey(h)))
                 .collect();
             actions[0].keys = "Enter";
+            // Any other keys: recorded on Settings, Launcher (#589).
+            actions.insert(1, Action::new("Choose other keys...", Do::RecordHotkey).keys("Ctrl+Enter"));
             Some(actions)
         },
     },
@@ -179,12 +183,14 @@ pub static COMMANDS: &[Command] = &[
         keywords: &["web search", "google", "duckduckgo", "bing", "search engine"],
         icon: Builtin::Network,
         make: |c| {
-            let mut actions: Vec<Action> = super::answers::ENGINES
+            let mut actions: Vec<Action> = super::prefs::ENGINES
                 .iter()
                 .filter(|(name, _)| !name.eq_ignore_ascii_case(&c.engine))
                 .map(|(name, _)| Action::new(&format!("Use {name}"), Do::SetEngine(name.to_string())))
                 .collect();
             actions[0].keys = "Enter";
+            // An address of the user's own: typed on Settings, Launcher.
+            actions.push(Action::new("Use your own address...", Do::Settings(Section::Launcher)));
             Some(actions)
         },
     },
@@ -251,6 +257,7 @@ const PAGES: &[Page] = &[
     Page { title: "Personalisation", section: Section::Personalise, keywords: &["background", "wallpaper", "desktop background", "theme", "colours", "colors", "dark mode", "personalization"] },
     Page { title: "User accounts", section: Section::Users, keywords: &["add user", "users", "accounts", "family", "administrator"] },
     Page { title: "Display", section: Section::Display, keywords: &["resolution", "screen resolution", "monitor", "screen", "scale"] },
+    Page { title: "Launcher", section: Section::Launcher, keywords: &["launcher settings", "alt space", "launcher shortcut", "search engine", "raycast", "spotlight", "hotkey"] },
     Page { title: "Clipboard", section: Section::Clipboard, keywords: &["clipboard history", "clear clipboard", "paste", "copy", "win+v"] },
     Page { title: "Sound", section: Section::Sound, keywords: &["volume", "speakers", "audio", "mute", "app volume"] },
     Page { title: "Date and time", section: Section::DateTime, keywords: &["time zone", "timezone", "clock", "date", "time format", "24 hour", "internet time"] },
@@ -494,17 +501,34 @@ mod tests {
 
     #[test]
     fn the_shortcut_command_offers_the_other_shortcuts() {
-        let all = commands(&Context { hotkey: Hotkey::AltSpace, ..Context::default() });
+        let all = commands(&Context { hotkey: Hotkey::ALT_SPACE, ..Context::default() });
         let entry = all.iter().find(|e| e.id == "command:launcher-shortcut").unwrap();
         assert_eq!(entry.accessory, "Alt+Space");
         let acts: Vec<&Do> = entry.actions.iter().map(|a| &a.act).collect();
-        assert_eq!(acts, [&Do::SetHotkey(Hotkey::CtrlSpace), &Do::SetHotkey(Hotkey::LogoSpace), &Do::SetHotkey(Hotkey::CtrlAltSpace), &Do::SetHotkey(Hotkey::Off)]);
+        assert_eq!(acts, [&Do::SetHotkey(Hotkey::CTRL_SPACE), &Do::RecordHotkey, &Do::SetHotkey(Hotkey::WIN_SPACE), &Do::SetHotkey(Hotkey::CTRL_ALT_SPACE), &Do::SetHotkey(Hotkey::OFF)]);
         assert_eq!(entry.actions[0].keys, "Enter");
+        assert_eq!((entry.actions[1].label.as_str(), entry.actions[1].keys), ("Choose other keys...", "Ctrl+Enter"));
+        // Any keys recorded on the page show as they are.
+        let custom = Hotkey::from_name("ctrl+shift+k");
+        let all = commands(&Context { hotkey: custom, ..Context::default() });
+        let entry = all.iter().find(|e| e.id == "command:launcher-shortcut").unwrap();
+        assert_eq!(entry.accessory, "Ctrl+Shift+K");
+        assert_eq!(entry.actions[0].act, Do::SetHotkey(Hotkey::ALT_SPACE), "back to the default first");
+    }
+
+    #[test]
+    fn the_engine_command_offers_the_others_and_an_address_of_ones_own() {
+        let all = commands(&Context { engine: "DuckDuckGo".into(), ..Context::default() });
+        let entry = all.iter().find(|e| e.id == "command:launcher-engine").unwrap();
+        assert_eq!(entry.accessory, "DuckDuckGo");
+        let labels: Vec<&str> = entry.actions.iter().map(|a| a.label.as_str()).collect();
+        assert_eq!(labels, ["Use Google", "Use Bing", "Use Brave Search", "Use Ecosia", "Use Startpage", "Use your own address..."]);
+        assert_eq!(entry.actions.last().unwrap().act, Do::Settings(Section::Launcher));
     }
 
     #[test]
     fn settings_pages_by_their_words() {
-        let pages = settings(&[Section::Personalise, Section::DateTime, Section::Apps, Section::Bluetooth]);
+        let pages = settings(&[Section::Personalise, Section::DateTime, Section::Apps, Section::Bluetooth, Section::Launcher]);
         let find = |word: &str| -> Vec<String> {
             pages.iter().filter(|e| super::super::rank::match_entry(word, e).is_some()).map(|e| e.title.clone()).collect()
         };
@@ -514,6 +538,8 @@ mod tests {
         assert!(find("uninstall").contains(&"Apps".to_string()));
         assert!(find("bt").contains(&"Bluetooth & devices".to_string()));
         assert!(find("startup").contains(&"Startup apps".to_string()));
+        assert!(find("search engine").contains(&"Launcher".to_string()));
+        assert!(find("alt space").contains(&"Launcher".to_string()));
         // Pages this computer lacks are not offered.
         assert!(!pages.iter().any(|e| e.title == "Firewall"));
         let tz = pages.iter().find(|e| e.title == "Date and time").unwrap();

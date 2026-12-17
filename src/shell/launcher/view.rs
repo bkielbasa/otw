@@ -86,6 +86,9 @@ pub struct Launcher {
     pub hover: Option<usize>,
     /// The shortcut, for the legend.
     pub hotkey: String,
+    /// What the last action did ("Restored ..."), at the bottom in place
+    /// of the legend until something is typed (red when it failed).
+    pub note: Option<(String, bool)>,
     /// The answer to what was typed took this long (shown nowhere; for
     /// the tests and the trace).
     pub took_us: u64,
@@ -93,7 +96,7 @@ pub struct Launcher {
 
 impl Launcher {
     pub fn new(screen: (i32, i32), scale: Scale, hotkey: &str) -> Self {
-        Self { edit: Edit::new("", false), listing: Listing::default(), selected: None, scroll: 0, panel: None, question: None, screen, scale, hover: None, hotkey: hotkey.to_string(), took_us: 0 }
+        Self { edit: Edit::new("", false), listing: Listing::default(), selected: None, scroll: 0, panel: None, question: None, screen, scale, hover: None, hotkey: hotkey.to_string(), note: None, took_us: 0 }
     }
 
     pub fn query(&self) -> &str {
@@ -335,7 +338,11 @@ impl Launcher {
                 if !self.edit.key(key, mods) {
                     return Outcome::Nothing;
                 }
-                return if self.edit.text != before { Outcome::Query } else { Outcome::Redraw };
+                if self.edit.text != before {
+                    self.note = None;
+                    return Outcome::Query;
+                }
+                return Outcome::Redraw;
             }
         }
         Outcome::Redraw
@@ -399,8 +406,11 @@ impl Launcher {
         if let Some(q) = &self.question {
             return format!("{} Enter to go on, Escape to cancel.", q.action.confirm.clone().unwrap_or_default());
         }
+        let note = self.note.as_ref().map(|(n, _)| format!("{n} ")).unwrap_or_default();
         let Some(entry) = self.selected_entry() else {
-            return if self.query().trim().is_empty() { String::from("Launcher, type to search") } else { format!("No results for {}", self.query()) };
+            return if !note.is_empty() {
+                note.trim_end().to_string()
+            } else if self.query().trim().is_empty() { String::from("Launcher, type to search") } else { format!("No results for {}", self.query()) };
         };
         if let Some(at) = self.panel {
             if let Some(action) = entry.actions.get(at) {
@@ -415,7 +425,7 @@ impl Launcher {
             kind => format!(", {}", kind.word().to_ascii_lowercase()),
         };
         let state = if entry.accessory.is_empty() || entry.kind == Kind::Answer { String::new() } else { format!(", {}", entry.accessory) };
-        format!("{}{kind}{state}, {} of {}", entry.title, n, items.len())
+        format!("{note}{}{kind}{state}, {} of {}", entry.title, n, items.len())
     }
 
     // ── Drawing ──────────────────────────────────────────────────────────
@@ -585,6 +595,9 @@ impl Launcher {
         if self.panel.is_some() {
             return (String::from("Enter  Do it"), String::from("Esc  Back"));
         }
+        if let Some((note, _)) = &self.note {
+            return (note.clone(), String::from("Esc  Close"));
+        }
         let left = match self.selected_entry() {
             Some(entry) => {
                 let mut parts = Vec::new();
@@ -610,7 +623,12 @@ impl Launcher {
         let rw = panel::width(&right, false, 12, s);
         panel::text(p, f.right - s.px(PAD + 4) - rw, y, &right, theme::TEXT_DIM, false, 12, s);
         let left = panel::fit(&left, f.width() - rw - s.px(3 * PAD + 8), false, 12, s);
-        panel::text(p, f.left + s.px(PAD + 4), y, &left, theme::TEXT_DIM, false, 12, s);
+        let colour = match &self.note {
+            Some((_, true)) if self.question.is_none() && self.panel.is_none() => 0xFF6B6B,
+            Some(_) if self.question.is_none() && self.panel.is_none() => theme::TEXT,
+            _ => theme::TEXT_DIM,
+        };
+        panel::text(p, f.left + s.px(PAD + 4), y, &left, colour, false, 12, s);
     }
 
     fn paint_panel(&self, p: &mut Painter<'_>) {
@@ -770,6 +788,28 @@ mod tests {
         assert_eq!(l.hover, Some(row));
         assert_eq!(ran(l.press(x, y)).0, Do::Open(vec!["NP".into()]));
         assert_eq!(l.press(2, 2), Outcome::Close);
+    }
+
+    #[test]
+    fn what_an_action_did_shows_at_the_bottom_and_is_spoken_until_typing() {
+        // #586: "Restored ..." after a restore, the launcher kept open.
+        let mut l = launcher();
+        l.note = Some((String::from("Restored \"a.txt\" to C:\\Docs."), false));
+        assert_eq!(l.legend(), (String::from("Restored \"a.txt\" to C:\\Docs."), String::from("Esc  Close")));
+        assert!(l.spoken().starts_with("Restored \"a.txt\" to C:\\Docs. Firefox, program, 1 of"));
+        // A question or the action panel still say their own keys.
+        l.key(Key::Tab, Mods::default());
+        assert_eq!(l.legend().0, "Enter  Do it");
+        l.key(Key::Escape, Mods::default());
+        let mut surface = crate::win32::gfx::Surface::new(1024, 768, 24);
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        l.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0 }, &|_| (icons::builtin(Builtin::Program), false));
+        // Typing clears it.
+        assert_eq!(l.key(Key::Char('x'), Mods::default()), Outcome::Query);
+        assert!(l.note.is_none());
+        let mut empty = Launcher::new((1024, 768), Scale::NORMAL, "Alt+Space");
+        empty.note = Some((String::from("Emptied the Recycle Bin."), false));
+        assert_eq!(empty.spoken(), "Emptied the Recycle Bin.");
     }
 
     #[test]

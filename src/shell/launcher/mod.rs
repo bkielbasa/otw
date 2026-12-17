@@ -9,6 +9,9 @@
 //!   sections;
 //! - `calc`, `units`, `dates`, `answers`: what is worked out;
 //! - `commands`: the registry of commands, the Settings pages, quicklinks;
+//!   `bin`: the Recycle Bin's commands and its `bin` listing (#586);
+//! - `prefs`, `hotkeys`, `page`: the search engine, the parts shown, which
+//!   keys can be the shortcut, and Settings, Launcher (#589);
 //! - `files`: the index of the user's folders;
 //! - `model`: results and their actions; `view`: the window and its keys.
 //!
@@ -30,13 +33,17 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod answers;
+pub mod bin;
 pub mod calc;
 pub mod commands;
 pub mod dates;
 pub mod files;
 pub mod fuzzy;
 pub mod history;
+pub mod hotkeys;
 pub mod model;
+pub mod page;
+pub mod prefs;
 pub mod rank;
 pub mod units;
 pub mod view;
@@ -182,8 +189,19 @@ impl Shell {
         self.launcher_text("Hotkey").map(|t| Hotkey::from_name(&t)).unwrap_or_default()
     }
 
-    fn search_engine(&self) -> String {
-        self.launcher_text("SearchEngine").filter(|e| !e.is_empty()).unwrap_or_else(|| answers::ENGINES[0].0.to_string())
+    /// The search engine: its name and its address with `{query}`.
+    fn search_engine(&self) -> (String, String) {
+        prefs::engine(&self.launcher_text("SearchEngine").unwrap_or_default(), &self.launcher_text("SearchUrl").unwrap_or_default())
+    }
+
+    /// The parts of the results the user turned off.
+    fn hidden_parts(&self) -> Vec<prefs::Part> {
+        prefs::hidden(&self.launcher_text("Hidden").unwrap_or_default())
+    }
+
+    /// "Search the web" as the fallbacks take it, None when hidden.
+    fn web_engine(&self) -> Option<(String, String)> {
+        (!self.hidden_parts().contains(&prefs::Part::Web)).then(|| self.search_engine())
     }
 
     fn quicklink_list(&self) -> Vec<commands::Quicklink> {
@@ -198,7 +216,7 @@ impl Shell {
     /// shortcut, with nobody's secure screen up. The desktop asks before
     /// giving the key to a program.
     pub fn is_launcher_key(&self, key: Key, mods: Mods) -> bool {
-        !self.secure_shown() && self.launcher_hotkey().matches(key, mods)
+        !self.secure_shown() && !self.recording_hotkey() && self.launcher_hotkey().matches(key, mods)
     }
 
     pub fn launcher_open(&self) -> bool {
@@ -242,9 +260,11 @@ impl Shell {
         if self.launcher.zones.is_empty() {
             self.launcher.zones = crate::win32::clock::zone::zones();
         }
-        self.start_index();
+        if !self.hidden_parts().contains(&prefs::Part::Files) {
+            self.start_index();
+        }
         self.launcher.entries = self.gather_entries();
-        let mut launcher = view::Launcher::new(self.screen, self.panel_scale(), self.launcher_hotkey().label());
+        let mut launcher = view::Launcher::new(self.screen, self.panel_scale(), &self.launcher_hotkey().label());
         launcher.took_us = started.elapsed().as_micros() as u64;
         self.launcher.open = Some(launcher);
         self.relist();
@@ -328,8 +348,9 @@ impl Shell {
             running: self.running.clone(),
             hotkey: self.launcher_hotkey(),
             staged: self.updates.staged.clone(),
-            engine: self.search_engine(),
+            engine: self.search_engine().0,
             clipboard: self.clip_history_on(),
+            bin: self.volume.as_ref().is_some_and(super::volume::Volume::writable).then(|| bin::Summary::of(&self.bin_items())),
         }
     }
 
@@ -355,8 +376,14 @@ impl Shell {
         }
         let mut out = rank::first_of_each_program(out);
         out.extend(commands::settings(&self.settings_sections()));
-        out.extend(commands::commands(&self.command_context()));
+        let context = self.command_context();
+        out.extend(commands::commands(&context));
+        out.extend(bin::commands(context.bin.as_ref()));
         out.extend(self.window_entries());
+        // The parts the user turned off (#589); Settings, Launcher always
+        // stays, to turn them on again.
+        let hidden = self.hidden_parts();
+        out.retain(|e| e.id == "settings:launcher" || prefs::Part::of(e.kind).is_none_or(|part| !hidden.contains(&part)));
         out
     }
 
@@ -407,29 +434,39 @@ impl Shell {
         let Some(query) = self.launcher.open.as_ref().map(|l| l.query().to_string()) else { return };
         let started = std::time::Instant::now();
         let now = now_secs();
+        let hidden = self.hidden_parts();
+        let shows = |part: prefs::Part| !hidden.contains(&part);
         let listing = if query.trim().is_empty() {
             let running: Vec<Entry> = self.launcher.entries.iter().filter(|e| e.kind == Kind::Window).cloned().collect();
-            rank::empty(&self.launcher.history.recent(12), &self.launcher.entries, running)
+            let recent = if shows(prefs::Part::Recent) { self.launcher.history.recent(12) } else { Vec::new() };
+            rank::empty(&recent, &self.launcher.entries, running)
         } else if let Some(rest) = clip_keyword(&query) {
             // `clip` and what follows: clipboard history's items (#585).
             self.clip_listing(rest)
+        } else if let Some(rest) = bin::keyword(&query) {
+            // `bin` and what follows: what is in the Recycle Bin (#586).
+            let now = super::recycle::filetime(crate::win32::clock::now_us());
+            bin::listing(&self.bin_items(), rest, &self.bin_dir(), now)
         } else if query.trim_start().starts_with('>') {
-            rank::list(Vec::new(), Vec::new(), Vec::new(), answers::fallbacks(&query, &self.search_engine()))
+            rank::list(Vec::new(), Vec::new(), Vec::new(), answers::fallbacks(&query, None))
         } else {
             let own = crate::win32::clock::zone::current();
             let format = self.clock_format();
             let now_answers = answers::Now { utc_us: crate::win32::clock::now_us(), own: &own, zones: &self.launcher.zones, format: &format };
-            let answers = answers::answers(&query, &now_answers);
-            let links = self.quicklink_list();
-            let mut extra = commands::quicklinks(&links, &query);
+            let answers = if shows(prefs::Part::Answers) { answers::answers(&query, &now_answers) } else { Vec::new() };
+            let mut extra = if shows(prefs::Part::Quicklinks) { commands::quicklinks(&self.quicklink_list(), &query) } else { Vec::new() };
             extra.extend(commands::quicklink_adder(&query));
             let mut results = rank::score(&query, &self.launcher.entries, &self.launcher.history, now);
             results.extend(rank::score(&query, &extra, &self.launcher.history, now));
-            let found = self.launcher.index.as_ref().map(|i| i.search(&query, rank::MAX_FILES * 2)).unwrap_or_default();
+            let found = match self.launcher.index.as_ref().filter(|_| shows(prefs::Part::Files)) {
+                Some(index) => index.search(&query, rank::MAX_FILES * 2),
+                None => Vec::new(),
+            };
             let files: Vec<Shown> = found.iter().filter_map(|f| self.file_shown(f, &query, now)).collect();
-            let mut listing = rank::list(answers, results, files, answers::fallbacks(&query, &self.search_engine()));
+            let engine = self.web_engine();
+            let mut listing = rank::list(answers, results, files, answers::fallbacks(&query, engine.as_ref().map(|(n, u)| (n.as_str(), u.as_str()))));
             // What was copied and matches, a few, before the files.
-            if query.trim().chars().count() >= 3 {
+            if query.trim().chars().count() >= 3 && shows(prefs::Part::Clipboard) {
                 let clips: Vec<Shown> = self.clip_entries(&query, rank::MAX_CLIPS).into_iter().map(Shown::plain).collect();
                 listing.insert_section("Clipboard", clips, &["Files and folders", "More"]);
             }
@@ -505,7 +542,8 @@ impl Shell {
             view::Outcome::Run { action, id, query } => {
                 let act = action.act.clone();
                 // (Clipboard items come and go: nothing to learn.)
-                let learn = !matches!(act, Do::Type(_) | Do::ClearHistory | Do::OpenWith(_, None)) && !id.is_empty() && !id.starts_with("clip:");
+                // (Nor items of the Recycle Bin: each is restored once.)
+                let learn = !matches!(act, Do::Type(_) | Do::ClearHistory | Do::OpenWith(_, None)) && !id.is_empty() && !id.starts_with("clip:") && !id.starts_with("bin:");
                 if learn {
                     self.launcher.history.picked(&query, &id, now_secs());
                     self.save_history();
@@ -562,17 +600,37 @@ impl Shell {
                 self.relist();
             }
             Do::SetHotkey(hotkey) => {
-                self.save_launcher_text("Hotkey", hotkey.name());
-                self.refresh_launcher(hotkey.label());
+                self.set_launcher_hotkey(hotkey);
+                self.refresh_launcher();
             }
             Do::SetEngine(name) => {
                 self.save_launcher_text("SearchEngine", &name);
-                self.refresh_launcher(self.launcher_hotkey().label());
+                self.refresh_launcher();
             }
             Do::ClearHistory => {
                 self.launcher.history = History::default();
                 self.save_history();
-                self.refresh_launcher(self.launcher_hotkey().label());
+                self.refresh_launcher();
+            }
+            Do::Restore(key) => self.launcher_restore(&key, false),
+            Do::RestoreAndShow(key) => self.launcher_restore(&key, true),
+            Do::Purge(key) => {
+                let name = self.bin_items().into_iter().find(|i| i.key == key).map(|i| i.name().to_string()).unwrap_or_default();
+                let note = match self.purge_item(&key) {
+                    Ok(()) => (format!("Deleted \"{name}\" for good."), false),
+                    Err(error) => (format!("Could not delete \"{name}\": {error}"), true),
+                };
+                self.launcher_note(note);
+            }
+            Do::EmptyBin => {
+                let (count, size) = self.empty_bin();
+                let note = format!("Emptied the Recycle Bin: {} ({}) deleted for good.", super::recycle::count_text(count), super::recycle::size_text(size));
+                self.launcher_note((note, false));
+            }
+            Do::RecordHotkey => {
+                self.open_settings(super::settings::Section::Launcher);
+                self.focus_settings();
+                self.start_hotkey_recording();
             }
             Do::AddQuicklink(name, target) => {
                 let text = commands::with_quicklink(&self.quicklink_list(), &name, &target);
@@ -608,12 +666,146 @@ impl Shell {
 
     /// The commands' results again (a setting changed), keeping what is
     /// typed.
-    fn refresh_launcher(&mut self, hotkey: &str) {
+    fn refresh_launcher(&mut self) {
+        if self.launcher.open.is_none() {
+            return;
+        }
+        let hotkey = self.launcher_hotkey().label();
         self.launcher.entries = self.gather_entries();
         if let Some(l) = self.launcher.open.as_mut() {
-            l.hotkey = hotkey.to_string();
+            l.hotkey = hotkey;
         }
         self.relist();
+    }
+
+    /// Say what an action did at the bottom of the launcher (and to a
+    /// screen reader), the results listed again, the selection kept where
+    /// it was.
+    fn launcher_note(&mut self, note: (String, bool)) {
+        let at = self.launcher.open.as_ref().and_then(|l| {
+            let items = l.listing.items();
+            l.selected.and_then(|s| items.iter().position(|&i| i == s))
+        });
+        self.refresh_launcher();
+        if let Some(l) = self.launcher.open.as_mut() {
+            l.note = Some(note);
+            let items = l.listing.items();
+            if let (Some(at), false) = (at, items.is_empty()) {
+                l.selected = Some(items[at.min(items.len() - 1)]);
+            }
+        }
+    }
+
+    /// Restore an item of the Recycle Bin from the launcher; then, with
+    /// `show`, its folder with it selected.
+    fn launcher_restore(&mut self, key: &str, show: bool) {
+        let item = self.bin_items().into_iter().find(|i| i.key == key);
+        let name = item.as_ref().map(|i| i.name().to_string()).unwrap_or_default();
+        match self.restore_item(key) {
+            Ok(path) if show => self.show_in_folder(&path),
+            Ok(path) => {
+                let folder = self.volume.as_ref().map(|v| v.guest_path(&path[..path.len().saturating_sub(1)])).unwrap_or_default();
+                let named = path.last().cloned().unwrap_or_default();
+                let renamed = if named == name { String::new() } else { format!(" as \"{named}\"") };
+                self.launcher_note((format!("Restored \"{name}\"{renamed} to {folder}."), false));
+            }
+            Err(error) if show => self.message("Restore", &error),
+            Err(error) => self.launcher_note((format!("Could not restore \"{name}\": {error}"), true)),
+        }
+    }
+
+    /// Keep a new shortcut (the open launcher's legend follows).
+    pub(super) fn set_launcher_hotkey(&mut self, hotkey: Hotkey) {
+        self.save_launcher_text("Hotkey", &hotkey.name());
+    }
+
+    /// Whether Settings, Launcher is recording a shortcut: every key is
+    /// the page's then, the launcher's own shortcut too.
+    pub fn recording_hotkey(&self) -> bool {
+        self.focus == super::Focus::Settings
+            && self.settings.as_ref().is_some_and(|w| w.section == super::settings::Section::Launcher && w.launcher.as_ref().is_some_and(|p| p.recording))
+    }
+
+    /// Start recording a shortcut on Settings, Launcher.
+    fn start_hotkey_recording(&mut self) {
+        if let Some(page) = self.settings.as_mut().and_then(|w| w.launcher.as_mut()) {
+            page.record();
+        }
+    }
+
+    // ── Settings, Launcher (#589) ────────────────────────────────────────
+
+    /// The Launcher page, made when first shown, else brought up to date.
+    pub(super) fn show_launcher_page(&mut self) {
+        let hotkey = self.launcher_hotkey();
+        let (engine, _) = self.search_engine();
+        let saved_engine = self.launcher_text("SearchEngine").unwrap_or_default();
+        // An address of one's own being typed stays Custom.
+        let engine = if saved_engine.eq_ignore_ascii_case(prefs::CUSTOM) { String::from(prefs::CUSTOM) } else { engine };
+        let url = self.launcher_text("SearchUrl").unwrap_or_default();
+        let hidden = self.hidden_parts();
+        let picks = History::from_text(&self.launcher_text("History").unwrap_or_default()).len();
+        let Some(window) = self.settings.as_mut() else { return };
+        match &mut window.launcher {
+            Some(page) => {
+                page.hotkey = hotkey;
+                if page.engine != prefs::CUSTOM {
+                    page.engine = engine;
+                }
+                page.hidden = hidden;
+                page.picks = picks;
+            }
+            None => window.launcher = Some(page::Page::new(window.content_rect(), hotkey, &engine, &url, hidden, picks)),
+        }
+    }
+
+    /// What the Launcher page asked for.
+    pub(super) fn launcher_page_outcome(&mut self, outcome: page::Outcome) {
+        match outcome {
+            page::Outcome::Nothing | page::Outcome::Redraw | page::Outcome::Recording(_) => {}
+            page::Outcome::SetHotkey(hotkey) => self.set_launcher_hotkey(hotkey),
+            page::Outcome::SetEngine(name, url) => {
+                self.save_launcher_text("SearchEngine", &name);
+                if let Some(url) = url {
+                    self.save_launcher_text("SearchUrl", &url);
+                }
+            }
+            page::Outcome::Show(part, on) => {
+                let mut hidden = self.hidden_parts();
+                hidden.retain(|p| *p != part);
+                if !on {
+                    hidden.push(part);
+                }
+                self.save_launcher_text("Hidden", &prefs::hidden_text(&hidden));
+            }
+            page::Outcome::ClearHistory => {
+                let saved = self.launcher_text("History").unwrap_or_default();
+                let n = History::from_text(&saved).len();
+                self.launcher.history = History::default();
+                self.save_history();
+                if let Some(page) = self.settings.as_mut().and_then(|w| w.launcher.as_mut()) {
+                    page.undo = (n > 0).then_some(saved);
+                    page.cleared = Some(format!("Forgot {}. Undo puts them back.", page::picks_text(n)));
+                    if n > 0 {
+                        page.focus = page::Focus::Undo;
+                    }
+                }
+            }
+            page::Outcome::UndoClear => {
+                let saved = self.settings.as_mut().and_then(|w| w.launcher.as_mut()).and_then(|p| p.undo.take());
+                let n = saved.as_deref().map_or(0, |saved| History::from_text(saved).len());
+                if let Some(saved) = saved {
+                    self.save_launcher_text("History", &saved);
+                    self.launcher.history = History::from_text(&saved);
+                }
+                if let Some(page) = self.settings.as_mut().and_then(|w| w.launcher.as_mut()) {
+                    page.cleared = Some(format!("Put back {}.", page::picks_text(n)));
+                    page.focus = page::Focus::Clear;
+                }
+            }
+        }
+        self.show_launcher_page();
+        self.refresh_launcher();
     }
 
     fn launcher_system(&mut self, what: System) {
