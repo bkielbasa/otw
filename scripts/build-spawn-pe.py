@@ -38,6 +38,24 @@ command line:
 - `z` starts `C:\\OTW\\SPAWN.EXE s`, lets it spin half a second, ends its
   thread with TerminateThread(PROCESS_INFORMATION.hThread, 44), waits for
   the process and exits with its exit code (44: its last thread ended).
+- `e` starts a thread and ends its first thread with ExitThread(1) (#594):
+  the process goes on; the thread sleeps 300 ms, writes "the last thread"
+  to its standard output and returns 0x59, the process's exit code.
+- `m` and `n` end their first thread from another thread (#594): the
+  first opens a handle to itself (OpenThread), starts a thread and sleeps
+  for good (`m`) or runs its own code for good (`n`: `jmp $`); the thread
+  sleeps 100 ms, ends the first with TerminateThread(handle, 2), waits for
+  its handle (else exit 0x99), checks its exit code is 2 (else 0x97),
+  writes "the last thread" and returns 0x5A, the process's exit code.
+- `q` starts a thread that calls GetTickCount and sleeps a millisecond
+  again and again, runs its own code a while, ends the thread with
+  TerminateThread(handle, 46), waits for it (else exit 0x99) and exits
+  with the code GetExitCodeThread gives (46) (#595: with
+  OTW_TEST_SPIN=SPAWN.EXE:GetTickCount on bare metal the thread loops for
+  good inside its first GetTickCount, holding the process's lock, and the
+  process is given up with 46).
+- `p` starts `C:\\OTW\\SPAWN.EXE q`, waits for it and exits with its exit
+  code (46).
 """
 
 from pathlib import Path
@@ -72,6 +90,8 @@ HANDLES = 0x960     # the threads `k` and `j` end
 CODES = 0x970       # their exit codes
 START1 = 0x97C      # where the first of them starts
 EXITER_LINE = 0x980
+QUITTER_LINE = 0x9A0
+LAST_TEXT = 0x9C0
 BUFFER = 0xA00
 IMPORTS = 0xC00
 
@@ -79,8 +99,10 @@ FUNCTIONS = [
     "GetCommandLineA", "GetStdHandle", "WriteFile", "ExitProcess", "CreatePipe", "SetHandleInformation",
     "CreateProcessA", "CloseHandle", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess", "Sleep",
     "TerminateProcess", "GetTickCount", "CreateThread", "TerminateThread", "GetExitCodeThread",
+    "ExitThread", "OpenThread", "GetCurrentThreadId",
 ]
 TEXT = b"hello from the child\r\n"
+LAST = b"the last thread\r\n"
 
 
 def va(offset: int) -> int:
@@ -182,6 +204,16 @@ def build_code() -> bytes:
     c.jump(b"\x0f\x84", "exiter_parent")
     c.emit(b"\x3c" + b"z")
     c.jump(b"\x0f\x84", "thread_terminator")
+    c.emit(b"\x3c" + b"e")
+    c.jump(b"\x0f\x84", "first_exits")
+    c.emit(b"\x3c" + b"m")
+    c.jump(b"\x0f\x84", "first_ended_sleeping")
+    c.emit(b"\x3c" + b"n")
+    c.jump(b"\x0f\x84", "first_ended_spinning")
+    c.emit(b"\x3c" + b"q")
+    c.jump(b"\x0f\x84", "ticker_ender")
+    c.emit(b"\x3c" + b"p")
+    c.jump(b"\x0f\x84", "ticker_ender_parent")
 
     # The parent: the child's output through a pipe.
     c.call("CreatePipe", va(READ_END), va(WRITE_END), va(SECURITY), 0)
@@ -331,6 +363,85 @@ def build_code() -> bytes:
     c.call("WaitForSingleObject", va(INFO), 0xFFFFFFFF, at=(0,))
     c.call("GetExitCodeProcess", va(INFO), va(EXIT), at=(0,))
     c.call("ExitProcess", va(EXIT), at=(0,))
+
+    # The first thread ends with ExitThread while another runs (#594).
+    c.label("first_exits")
+    c.call("CreateThread", 0, 0, "last_thread", 0, 0, 0)
+    c.call("ExitThread", 1)
+    c.label("last_thread")
+    c.call("Sleep", 300)
+    c.emit(b"\xb8" + u32(0x59))                    # mov eax, 0x59
+    c.label("say_last")
+    # Write "the last thread" and return eax (kept in ebx).
+    c.emit(b"\x53")                                # push ebx
+    c.emit(b"\x89\xc3")                            # mov ebx, eax
+    c.call("GetStdHandle", 0xFFFFFFF5)
+    c.emit(b"\x6a\x00")                            # push 0
+    c.push(va(READ))
+    c.push(len(LAST))
+    c.push(va(LAST_TEXT))
+    c.emit(b"\x50")                                # push eax (the handle)
+    c.emit(b"\xff\x15" + u32(iat("WriteFile")))
+    c.emit(b"\x89\xd8")                            # mov eax, ebx
+    c.emit(b"\x5b")                                # pop ebx
+    c.emit(b"\xc2\x04\x00")                        # ret 4
+
+    # Another thread ends the first with TerminateThread (#594): the first
+    # sleeps for good (m) or runs its own code for good (n).
+    c.label("first_ended_sleeping")
+    c.store_label(va(START1), "first_sleeps")
+    c.jump(b"\xe9", "first_ended")
+    c.label("first_ended_spinning")
+    c.store_label(va(START1), "first_spins")
+    c.label("first_ended")
+    c.call("GetCurrentThreadId")
+    c.emit(b"\x50")                                # push eax (its id)
+    c.push(0)
+    c.push(0x1FFFFF)                                # THREAD_ALL_ACCESS
+    c.emit(b"\xff\x15" + u32(iat("OpenThread")))
+    c.emit(b"\xa3" + u32(va(HANDLES)))             # mov [handles], eax
+    c.call("CreateThread", 0, 0, "first_ender", 0, 0, 0)
+    c.emit(b"\xff\x25" + u32(va(START1)))          # jmp [start1]
+    c.label("first_sleeps")
+    c.call("Sleep", 0xFFFFFFFF)
+    c.jump(b"\xe9", "first_sleeps")
+    c.label("first_spins")
+    c.emit(b"\xeb\xfe")                            # jmp $
+    c.label("first_ender")
+    c.call("Sleep", 100)
+    c.call("TerminateThread", va(HANDLES), 2, at=(0,))
+    c.call("WaitForSingleObject", va(HANDLES), 5000, at=(0,))
+    c.emit(b"\x85\xc0")                            # test eax, eax
+    c.jump(b"\x0f\x85", "not_ended")
+    c.call("GetExitCodeThread", va(HANDLES), va(CODES), at=(0,))
+    c.emit(b"\x83\x3d" + u32(va(CODES)) + b"\x02")  # cmp dword [codes], 2
+    c.jump(b"\x0f\x85", "wrong_code")
+    c.emit(b"\xb8" + u32(0x5A))                    # mov eax, 0x5A
+    c.jump(b"\xe9", "say_last")
+    c.label("wrong_code")
+    c.call("ExitProcess", 0x97)
+
+    # TerminateThread on a thread of its own in its calls (#595).
+    c.label("ticker_ender")
+    c.call("CreateThread", 0, 0, "ticking_thread", 0, 0, 0)
+    c.emit(b"\xa3" + u32(va(HANDLES)))             # mov [handles], eax
+    c.emit(b"\xb9" + u32(0x4000000))               # mov ecx, 0x4000000
+    c.label("busy_q")
+    c.emit(b"\x49")                                 # dec ecx
+    c.jump(b"\x0f\x85", "busy_q")                  # jne busy_q
+    c.call("TerminateThread", va(HANDLES), 46, at=(0,))
+    c.call("WaitForSingleObject", va(HANDLES), 5000, at=(0,))
+    c.emit(b"\x85\xc0")                            # test eax, eax
+    c.jump(b"\x0f\x85", "not_ended")
+    c.call("GetExitCodeThread", va(HANDLES), va(CODES), at=(0,))
+    c.call("ExitProcess", va(CODES), at=(0,))
+
+    # Start `q` and exit with its exit code (#595).
+    c.label("ticker_ender_parent")
+    c.call("CreateProcessA", 0, va(QUITTER_LINE), 0, 0, 0, 0, 0, 0, va(PLAIN), va(INFO))
+    c.emit(b"\x85\xc0")                            # test eax, eax
+    c.jump(b"\x0f\x84", "no_child")
+    c.jump(b"\xe9", "wait_child")
     return c.finish()
 
 
@@ -339,7 +450,7 @@ def build_section() -> bytes:
     code = build_code()
     assert len(code) <= CHILD_LINE, len(code)
     s[CODE:CODE + len(code)] = code
-    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0"), (EXITER_LINE, b"C:\\OTW\\SPAWN.EXE x\0")]:
+    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0"), (EXITER_LINE, b"C:\\OTW\\SPAWN.EXE x\0"), (QUITTER_LINE, b"C:\\OTW\\SPAWN.EXE q\0"), (LAST_TEXT, LAST)]:
         s[offset:offset + len(text)] = text
     s[SECURITY:SECURITY + 12] = struct.pack("<III", 12, 0, 1)
     s[STARTUP:STARTUP + 4] = u32(68)

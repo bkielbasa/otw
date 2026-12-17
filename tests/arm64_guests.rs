@@ -55,6 +55,7 @@ fn ensure_arm64_guests() -> PathBuf {
             "FONTS.EXE",
             "DEPNX.EXE",
             "NULLCB.EXE",
+            "SPAWN.EXE",
         ];
         // Rebuilt when their sources change, not only when they are missing:
         // CI restores `target/` from its cache, and a GLTRI.EXE built before
@@ -353,6 +354,45 @@ fn run_nullcb(arguments: &'static str) -> (u32, Option<werfault::Crash>) {
         let _ = ended.send(code.map(|code| (code, werfault::take(pid))));
     });
     end.recv_timeout(std::time::Duration::from_secs(60)).expect("ends").expect("runs to its end")
+}
+
+/// SPAWN.EXE for ARM64 (scripts/guests/arm64_suite.c) run from C:\OTW
+/// with the last letter `mode`, threads on CPUs of their own: its exit
+/// code.
+fn run_spawn(mode: &'static str) -> u32 {
+    init_env();
+    let exe = fs::read(ensure_arm64_guests().join("SPAWN.EXE")).expect("read SPAWN.EXE");
+    let drive = drive::own("arm64");
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW").join("SPAWN.EXE"), exe).unwrap();
+    let (ended, end) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        NestedLauncher::new().install(&shared);
+        let program = "C:\\OTW\\SPAWN.EXE";
+        let line = format!("{program} {mode}");
+        let vm = Vm::from_drive(program.as_bytes(), line.as_bytes(), shared).expect("loads");
+        let _ = ended.send(vm.run().map(|r| r.exit_code).map_err(|e| format!("{e:?}")));
+    });
+    end.recv_timeout(std::time::Duration::from_secs(60)).expect("ends").expect("runs to its end")
+}
+
+#[test]
+fn spawn_arm64_the_process_goes_on_after_its_first_thread_ends() {
+    // #594: `e` ends its first thread with ExitThread while another runs,
+    // which returns 0x59; `m` and `n` have another thread end the first
+    // (sleeping, or in its own code) with TerminateThread, which then
+    // returns 0x5A: the process ends with its last thread's code.
+    assert_eq!(run_spawn("e"), 0x59);
+    assert_eq!(run_spawn("m"), 0x5A);
+    assert_eq!(run_spawn("n"), 0x5A);
+}
+
+#[test]
+fn spawn_arm64_terminate_thread_ends_a_thread_of_its_own_in_its_calls() {
+    // #595: `q` ends its second thread (GetTickCount and Sleep again and
+    // again) with TerminateThread(handle, 46) and exits with its code.
+    assert_eq!(run_spawn("q"), 46);
 }
 
 #[test]

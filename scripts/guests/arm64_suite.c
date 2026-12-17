@@ -209,6 +209,38 @@ static DWORD WINAPI ticking_thread(LPVOID unused) {
     }
 }
 
+/* The thread left when the first ended (#594): says so, and its code is
+   the process's. */
+static DWORD say_last(DWORD code) {
+    static const char last_msg[] = "the last thread\r\n";
+    DWORD written = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), last_msg, (DWORD)(sizeof(last_msg) - 1), &written, NULL);
+    return code;
+}
+
+static DWORD WINAPI last_thread(LPVOID unused) {
+    (void)unused;
+    Sleep(300);
+    return say_last(0x59);
+}
+
+static HANDLE first_handle;
+
+static DWORD WINAPI first_ender(LPVOID unused) {
+    (void)unused;
+    Sleep(100);
+    TerminateThread(first_handle, 2);
+    if (WaitForSingleObject(first_handle, 5000) != 0) {
+        ExitProcess(0x99);
+    }
+    DWORD code = 0;
+    GetExitCodeThread(first_handle, &code);
+    if (code != 2) {
+        ExitProcess(0x97);
+    }
+    return say_last(0x5A);
+}
+
 /* Start `line` (spinner or exiter), maybe end its thread, and exit with
    its exit code. */
 static void run_child(const char *command, DWORD terminate_thread_code) {
@@ -306,6 +338,40 @@ void start(void) {
     }
     if (last == 'y') {
         run_child("C:\\OTW\\SPAWN.EXE x", 0);
+    }
+    if (last == 'e') {
+        /* The first thread ends while another runs (#594). */
+        CreateThread(NULL, 0, last_thread, NULL, 0, NULL);
+        ExitThread(1);
+    }
+    if (last == 'm' || last == 'n') {
+        /* Another thread ends the first with TerminateThread (#594). */
+        first_handle = OpenThread(THREAD_ALL_ACCESS, FALSE, GetCurrentThreadId());
+        CreateThread(NULL, 0, first_ender, NULL, 0, NULL);
+        if (last == 'm') {
+            for (;;) {
+                Sleep(INFINITE);
+            }
+        }
+        for (;;) {
+            __asm__ volatile("" ::: "memory");
+        }
+    }
+    if (last == 'q') {
+        /* TerminateThread on a thread of its own in its calls (#595). */
+        HANDLE ticker = CreateThread(NULL, 0, ticking_thread, NULL, 0, NULL);
+        for (volatile unsigned int i = 0; i < 0x4000000u; i++) {
+        }
+        TerminateThread(ticker, 46);
+        if (WaitForSingleObject(ticker, 5000) != 0) {
+            ExitProcess(0x99);
+        }
+        DWORD code = 0;
+        GetExitCodeThread(ticker, &code);
+        ExitProcess(code);
+    }
+    if (last == 'p') {
+        run_child("C:\\OTW\\SPAWN.EXE q", 0);
     }
     if (last == 'z') {
         /* End a spinning program's thread from outside (#582). */

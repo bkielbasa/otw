@@ -197,6 +197,12 @@ fn a_program_ends_a_child_that_never_ends_of_itself() {
 /// drive (named `tag`) and the settings `env`: the guest's exit status,
 /// and how long the run took.
 fn run_mode(tag: &str, mode: &str, env: &[(&str, &str)]) -> (u32, std::time::Duration) {
+    let (status, elapsed, _) = run_mode_output(tag, mode, env);
+    (status, elapsed)
+}
+
+/// [`run_mode`], with the guest's standard output too.
+fn run_mode_output(tag: &str, mode: &str, env: &[(&str, &str)]) -> (u32, std::time::Duration, String) {
     let drive = drive::own("spawn-vm").join(tag);
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
@@ -222,7 +228,7 @@ fn run_mode(tag: &str, mode: &str, env: &[(&str, &str)]) -> (u32, std::time::Dur
         .find_map(|line| line.split("guest exited with status 0x").nth(1))
         .and_then(|rest| u32::from_str_radix(rest.split_whitespace().next()?, 16).ok())
         .unwrap_or_else(|| panic!("no exit status: {stdout}\n{stderr}"));
-    (status, elapsed)
+    (status, elapsed, stdout.into_owned())
 }
 
 #[test]
@@ -275,6 +281,63 @@ fn a_program_exits_while_another_of_its_threads_is_in_its_calls() {
     assert_eq!(status, 43);
     let (status, _) = run_mode("exit-while-ticking-parent", "y", &[]);
     assert_eq!(status, 43);
+}
+
+#[test]
+fn a_process_goes_on_after_its_first_thread_calls_exit_thread() {
+    // #594: SPAWN.EXE `e` starts a thread and ends its first thread with
+    // ExitThread(1). As on Windows the process goes on while it has a
+    // thread: that one sleeps 300 ms, writes "the last thread" and returns
+    // 0x59, and the process ends with the last thread's code. Threads
+    // taking turns (the first runs the other nested in its wait), and on
+    // CPUs of their own (the first waits for the other).
+    for (tag, env) in [("first-exits", &[][..]), ("first-exits-parallel", &[("OTW_PARALLEL_THREADS", "1")][..])] {
+        let (status, elapsed, stdout) = run_mode_output(tag, "e", env);
+        assert_eq!(status, 0x59, "{tag}: {stdout}");
+        assert!(stdout.contains("the last thread"), "{tag}: {stdout}");
+        assert!(elapsed.as_secs_f32() < 20.0, "{tag}: the run took {elapsed:?}");
+    }
+}
+
+#[test]
+fn a_process_goes_on_after_another_thread_ends_its_first_with_terminate_thread() {
+    // #594: SPAWN.EXE `m` and `n`: another thread ends the first with
+    // TerminateThread(handle, 2) while it sleeps for good (`m`) or runs its
+    // own code for good (`n`, on CPUs of their own only: with threads
+    // taking turns the other would never run). The first's handle is
+    // signalled with code 2 (else 0x99, 0x97), and the process goes on
+    // until the other returns 0x5A, its exit code.
+    let runs = [
+        ("first-ended-sleeping", "m", &[][..]),
+        ("first-ended-sleeping-parallel", "m", &[("OTW_PARALLEL_THREADS", "1")][..]),
+        ("first-ended-spinning-parallel", "n", &[("OTW_PARALLEL_THREADS", "1")][..]),
+    ];
+    for (tag, mode, env) in runs {
+        let (status, elapsed, stdout) = run_mode_output(tag, mode, env);
+        assert_eq!(status, 0x5A, "{tag}: {stdout}");
+        assert!(stdout.contains("the last thread"), "{tag}: {stdout}");
+        assert!(elapsed.as_secs_f32() < 20.0, "{tag}: the run took {elapsed:?}");
+    }
+}
+
+#[test]
+fn terminate_thread_ends_a_thread_of_its_own_in_its_calls() {
+    // #595: SPAWN.EXE `q` ends its second thread, which calls GetTickCount
+    // and sleeps again and again, with TerminateThread(handle, 46), and
+    // exits with the code GetExitCodeThread gives; `p` starts it and exits
+    // with its code. (On bare metal OTW_TEST_SPIN makes the second thread
+    // loop for good inside GetTickCount with the lock: the TerminateThread
+    // marks it before it waits for the lock, and the process is given up
+    // with 46.)
+    for (tag, mode, env) in [
+        ("terminate-ticking", "q", &[][..]),
+        ("terminate-ticking-parallel", "q", &[("OTW_PARALLEL_THREADS", "1")][..]),
+        ("terminate-ticking-parent", "p", &[][..]),
+    ] {
+        let (status, elapsed) = run_mode(tag, mode, env);
+        assert_eq!(status, 46, "{tag}");
+        assert!(elapsed.as_secs_f32() < 20.0, "{tag}: the run took {elapsed:?}");
+    }
 }
 
 /// The bare-metal kernel's heap refuses a block too large to give, where
