@@ -1,8 +1,11 @@
-//! OLE compound files (structured storage), read-only: the container of
-//! Windows Installer packages. A file of sectors chained by a FAT, a
-//! directory of storages and streams kept as red-black trees, and small
-//! streams in a mini stream of their own (chained by the mini FAT).
-//! Version 3 (512-byte sectors) and 4 (4096-byte) files.
+//! OLE compound files (structured storage, [MS-CFB]): the container of
+//! Windows Installer packages, and what ole32's storages on files and on
+//! lock bytes keep their streams in (#674). A file of sectors chained by a
+//! FAT, a directory of storages and streams kept as red-black trees, and
+//! small streams in a mini stream of their own (chained by the mini FAT).
+//! Read: version 3 (512-byte sectors) and 4 (4096-byte) files; written:
+//! version 3, each storage's entries a balanced red-black tree in the
+//! order Windows looks names up in.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -24,6 +27,8 @@ pub struct Entry {
     /// The name as stored (UTF-16 units).
     pub name: Vec<u16>,
     pub kind: u8,
+    /// Red in its storage's tree (else black).
+    pub red: bool,
     left: u32,
     right: u32,
     child: u32,
@@ -117,6 +122,7 @@ impl Cfb {
             file.entries.push(Entry {
                 name,
                 kind: record[66],
+                red: record[67] == 0,
                 left: u32_at(record, 68),
                 right: u32_at(record, 72),
                 child: u32_at(record, 76),
@@ -244,6 +250,29 @@ pub enum Node {
     Storage(Vec<u16>, [u8; 16], Vec<Node>),
 }
 
+impl Node {
+    /// Its name as stored.
+    pub fn name(&self) -> &[u16] {
+        match self {
+            Node::Stream(name, _) | Node::Storage(name, _, _) => name,
+        }
+    }
+}
+
+/// How a storage's entries are ordered in its tree ([MS-CFB] 2.6.4): a
+/// shorter name first, then by each UTF-16 unit made upper case.
+pub fn compare_names(a: &[u16], b: &[u16]) -> core::cmp::Ordering {
+    fn upper(unit: u16) -> u16 {
+        let Some(c) = char::from_u32(u32::from(unit)) else { return unit };
+        let mut upper = c.to_uppercase();
+        match (upper.next(), upper.next()) {
+            (Some(u), None) if (u as u32) < 0x1_0000 => u as u32 as u16,
+            _ => unit,
+        }
+    }
+    a.len().cmp(&b.len()).then_with(|| a.iter().map(|&u| upper(u)).cmp(b.iter().map(|&u| upper(u))))
+}
+
 /// A compound file with the given root streams (tests, and packages OTW
 /// makes): version 3, small streams in the mini stream.
 pub fn build(streams: &[(Vec<u16>, Vec<u8>)]) -> Vec<u8> {
@@ -280,38 +309,59 @@ pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
         kind: u8,
         clsid: [u8; 16],
         data: &'a [u8],
+        left: u32,
         right: u32,
         child: u32,
         start: u32,
+        red: bool,
+    }
+    // The siblings `lo..hi` (sorted, from `first`) as a balanced tree, its
+    // root: the middle one, and each half below it. Levels above `full`
+    // are complete and black; the last, partly filled one is red. So
+    // each path has as many black entries, no red one a red child: a
+    // red-black tree, as [MS-CFB] asks.
+    fn balance(flat: &mut [Flat], first: usize, lo: usize, hi: usize, depth: u32, full: u32) -> u32 {
+        if lo >= hi {
+            return NO_STREAM;
+        }
+        let mid = lo + (hi - lo) / 2;
+        let left = balance(flat, first, lo, mid, depth + 1, full);
+        let right = balance(flat, first, mid + 1, hi, depth + 1, full);
+        let entry = &mut flat[first + mid];
+        entry.left = left;
+        entry.right = right;
+        entry.red = depth >= full;
+        (first + mid) as u32
     }
     // The entries: the root, then each storage's children next to each
-    // other, as a right-leaning list (a valid, if unbalanced, tree; all
-    // black), before their own children.
+    // other, sorted as Windows compares names (a name is found by walking
+    // the tree), before their own children.
     fn flatten<'a>(nodes: &'a [Node], flat: &mut Vec<Flat<'a>>) -> u32 {
         if nodes.is_empty() {
             return NO_STREAM;
         }
+        let mut sorted: Vec<&Node> = nodes.iter().collect();
+        sorted.sort_by(|a, b| compare_names(a.name(), b.name()));
         let first = flat.len();
-        for node in nodes {
+        for node in &sorted {
             let (name, kind, clsid, data): (&[u16], u8, [u8; 16], &[u8]) = match node {
                 Node::Stream(name, data) => (name, STREAM, [0; 16], data),
                 Node::Storage(name, clsid, _) => (name, STORAGE, *clsid, &[]),
             };
-            flat.push(Flat { name, kind, clsid, data, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN });
+            flat.push(Flat { name, kind, clsid, data, left: NO_STREAM, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN, red: false });
         }
-        for (i, node) in nodes.iter().enumerate() {
-            if i + 1 < nodes.len() {
-                flat[first + i].right = (first + i + 1) as u32;
-            }
+        let full = (sorted.len() + 1).ilog2();
+        let root = balance(flat, first, 0, sorted.len(), 0, full);
+        for (i, node) in sorted.iter().enumerate() {
             if let Node::Storage(_, _, children) = node {
                 let child = flatten(children, flat);
                 flat[first + i].child = child;
             }
         }
-        first as u32
+        root
     }
     let root_name: Vec<u16> = "Root Entry".encode_utf16().collect();
-    let mut flat = vec![Flat { name: &root_name, kind: ROOT, clsid, data: &[], right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN }];
+    let mut flat = vec![Flat { name: &root_name, kind: ROOT, clsid, data: &[], left: NO_STREAM, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN, red: false }];
     flat[0].child = flatten(nodes, &mut flat);
     let mut mini_stream = Vec::new();
     let mut mini_fat: Vec<u32> = Vec::new();
@@ -341,8 +391,8 @@ pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
         }
         r[64..66].copy_from_slice(&((entry.name.len().min(31) as u16 + 1) * 2).to_le_bytes());
         r[66] = entry.kind;
-        r[67] = 1;
-        r[68..72].copy_from_slice(&NO_STREAM.to_le_bytes());
+        r[67] = u8::from(!entry.red);
+        r[68..72].copy_from_slice(&entry.left.to_le_bytes());
         r[72..76].copy_from_slice(&entry.right.to_le_bytes());
         r[76..80].copy_from_slice(&entry.child.to_le_bytes());
         r[80..96].copy_from_slice(&entry.clsid);
@@ -438,7 +488,8 @@ mod tests {
         assert_eq!(cfb.stream(&name("empty")).unwrap(), Vec::<u8>::new());
         assert!(cfb.stream(&name("missing")).is_none());
         let names: Vec<String> = cfb.children(0).iter().map(|&i| String::from_utf16_lossy(&cfb.entries[i].name)).collect();
-        assert_eq!(names, ["small", "large", "empty"]);
+        // (In the order Windows compares names: by length, then upper case.)
+        assert_eq!(names, ["empty", "large", "small"]);
     }
 
     /// More than 109 FAT sectors (a file over 7 MB) need DIFAT sectors to
@@ -472,8 +523,9 @@ mod tests {
         assert_eq!((cfb.entries[storage].kind, cfb.entries[storage].clsid), (STORAGE, [7; 16]));
         let inner = cfb.children(storage);
         assert_eq!(inner.len(), 2);
-        assert_eq!(cfb.read(inner[0]).unwrap(), large);
-        assert_eq!(cfb.read(inner[1]).unwrap(), b"t");
+        // ("tiny" first: the shorter name.)
+        assert_eq!(cfb.read(inner[0]).unwrap(), b"t");
+        assert!(cfb.read(inner[1]).unwrap() == large);
         assert_eq!(cfb.stream(&name("last")).unwrap(), b"last");
     }
 
@@ -504,5 +556,44 @@ mod tests {
         file[1024..1024 + 508].fill(0xFE);
         file[1024 + 508..1024 + 512].copy_from_slice(&1u32.to_le_bytes());
         assert!(Cfb::parse(file).is_err());
+    }
+
+    /// Windows finds an entry by walking its storage's tree, comparing
+    /// names by length, then upper case ([MS-CFB] 2.6.4): a file OTW
+    /// writes keeps each storage's entries a binary search tree in that
+    /// order, balanced and coloured as a red-black tree (#674).
+    #[test]
+    fn each_storage_is_a_red_black_tree_in_windows_name_order() {
+        assert_eq!(compare_names(&name("Zz"), &name("aaa")), core::cmp::Ordering::Less, "shorter first");
+        assert_eq!(compare_names(&name("abc"), &name("ABD")), core::cmp::Ordering::Less);
+        assert_eq!(compare_names(&name("abc"), &name("ABC")), core::cmp::Ordering::Equal);
+        assert_eq!(compare_names(&name("\u{e9}"), &name("\u{c9}")), core::cmp::Ordering::Equal, "not ASCII only");
+        for count in 0..40usize {
+            let nodes: Vec<Node> = (0..count).map(|i| Node::Stream(name(&format!("s{}", (i * 7919) % 1000)), vec![i as u8])).collect();
+            let cfb = Cfb::parse(build_tree(&nodes, [0; 16])).unwrap();
+            // (Black entries on the way to each empty place: one count.)
+            fn check(cfb: &Cfb, node: u32, lo: Option<&[u16]>, hi: Option<&[u16]>, parent_red: bool, seen: &mut usize) -> usize {
+                if node == NO_STREAM {
+                    return 1;
+                }
+                let entry = &cfb.entries[node as usize];
+                *seen += 1;
+                assert!(!(entry.red && parent_red), "a red entry's child is red");
+                assert!(lo.is_none_or(|lo| compare_names(lo, &entry.name).is_lt()), "out of order");
+                assert!(hi.is_none_or(|hi| compare_names(&entry.name, hi).is_lt()), "out of order");
+                let left = check(cfb, entry.left, lo, Some(&entry.name), entry.red, seen);
+                let right = check(cfb, entry.right, Some(&entry.name), hi, entry.red, seen);
+                assert_eq!(left, right, "as many black entries on each side");
+                left + usize::from(!entry.red)
+            }
+            let mut seen = 0;
+            check(&cfb, cfb.entries[0].child, None, None, false, &mut seen);
+            assert_eq!(seen, count);
+            assert_eq!(cfb.children(0).len(), count);
+            for node in &nodes {
+                let Node::Stream(stream, data) = node else { unreachable!() };
+                assert_eq!(cfb.stream(stream).as_ref(), Some(data));
+            }
+        }
     }
 }

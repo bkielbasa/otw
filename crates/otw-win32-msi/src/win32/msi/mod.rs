@@ -8,7 +8,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-pub mod cfb;
+pub use crate::win32::cfb;
 pub mod db;
 pub mod cond;
 pub mod format;

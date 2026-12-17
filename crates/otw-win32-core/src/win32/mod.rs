@@ -47,6 +47,7 @@ pub mod clock;
 pub mod netcfg;
 pub mod notifyicon;
 pub mod jobs;
+pub mod cfb;
 pub mod clipboard;
 pub mod dragdrop;
 pub mod cmd;
