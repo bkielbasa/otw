@@ -91,6 +91,21 @@ pub fn resolve(name: &str) -> Vec<Ipv4Addr> {
     resolve_with(name, &ask_servers)
 }
 
+/// The addresses of `name` from the hosts file or, without the cache,
+/// from the name servers (the connectivity check's DNS probe, which must
+/// hear what the network says now: `ncsi`).
+pub fn resolve_fresh(name: &str) -> Vec<Ipv4Addr> {
+    let name = name.trim().trim_end_matches('.');
+    if let Ok(address) = name.parse::<Ipv4Addr>() {
+        return vec![address];
+    }
+    let found = super::hosts::lookup(&super::hosts::entries(), name);
+    if !found.is_empty() {
+        return found;
+    }
+    ask_servers(name)
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]

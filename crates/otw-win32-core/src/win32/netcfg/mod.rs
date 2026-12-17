@@ -24,6 +24,7 @@ pub use crate::platform::netcard::{CardConfig, CardStatus};
 use crate::win32::registry;
 
 pub mod hosts;
+pub mod ncsi;
 pub mod proxy;
 pub mod resolver;
 
