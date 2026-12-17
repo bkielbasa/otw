@@ -141,6 +141,9 @@ class MainForm : Form
     readonly ListView painted = new ListView();
     readonly ListView coloured = new ListView();
     readonly ListView fullrow = new ListView();
+    readonly DateTimePicker date = new DateTimePicker();
+    readonly DateTimePicker time = new DateTimePicker();
+    readonly MonthCalendar month = new MonthCalendar();
     int clicks;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -168,7 +171,7 @@ class MainForm : Form
         Text = "OTW WinForms";
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(720, 560);
+        ClientSize = new Size(960, 560);
         BackColor = SystemColors.Control;
         KeyPreview = true;
 
@@ -356,7 +359,29 @@ class MainForm : Form
             foreach (int index in fullrow.SelectedIndices) Program.Log($"fselected {index}");
         };
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow });
+        // #626: a date picker (its calendar dropped down), a time picker
+        // with an up-down and a check box, a month calendar.
+        date.Location = new Point(730, 10);
+        date.Width = 150;
+        date.Format = DateTimePickerFormat.Short;
+        date.Value = new DateTime(2026, 12, 17);
+        date.ValueChanged += (s, e) => Program.Log($"dvalue {date.Value:yyyy-MM-dd}");
+        date.DropDown += (s, e) => Program.Log("ddrop");
+        date.CloseUp += (s, e) => Program.Log("dclose");
+        time.Location = new Point(730, 40);
+        time.Width = 150;
+        time.Format = DateTimePickerFormat.Time;
+        time.ShowUpDown = true;
+        time.ShowCheckBox = true;
+        time.Value = new DateTime(2026, 12, 17, 23, 5, 0);
+        time.ValueChanged += (s, e) => Program.Log($"tvalue {time.Value:HH:mm:ss} {(time.Checked ? 1 : 0)}");
+        month.Location = new Point(730, 80);
+        month.TodayDate = new DateTime(2026, 12, 17);
+        month.SetDate(new DateTime(2026, 12, 17));
+        month.DateChanged += (s, e) => Program.Log($"mchange {e.Start:yyyy-MM-dd} {e.End:yyyy-MM-dd}");
+        month.DateSelected += (s, e) => Program.Log($"mselect {e.Start:yyyy-MM-dd} {e.End:yyyy-MM-dd}");
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -367,7 +392,7 @@ class MainForm : Form
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured), ("fullrow", fullrow) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured), ("fullrow", fullrow), ("date", date), ("time", time), ("month", month) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -451,6 +476,10 @@ class MainForm : Form
             Program.Log($"crow {crow.Y} {crow.Height} 0 0");
             var frow = fullrow.Items[0].GetBounds(ItemBoundsPortion.Entire);
             Program.Log($"frow {frow.Y} {frow.Height} 0 0");
+            // What the month calendar has where the test clicks it.
+            var mhit = month.HitTest(113, 100);
+            Program.Log($"mhit {mhit.Time:yyyy-MM-dd} {(int)mhit.HitArea}");
+            Program.Log($"dtext {date.Value:yyyy-MM-dd} {time.Value:HH:mm:ss} {month.SelectionStart:yyyy-MM-dd} {month.SelectionEnd:yyyy-MM-dd}");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
     }

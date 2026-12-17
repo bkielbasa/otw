@@ -105,6 +105,8 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let edit_shot = drive.join("edit.ppm");
     let order_shot = drive.join("order.ppm");
     let fullrow_shot = drive.join("fullrow.ppm");
+    let date_shot = drive.join("date.ppm");
+    let month_shot = drive.join("month.ppm");
     // The form at (40, 40) (StartPosition.Manual): its button at
     // (54, 302) on the screen, 100 x 30, the ListView's first item at
     // (136, 74). Two clicks on the button, one on the first item, then
@@ -121,19 +123,28 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // area at (536, 74)) dragged right past its last one's middle, a
     // screenshot. Then the full-row-select list's first row (#620; its
     // client area at (536, 454)) clicked in its last column, a
-    // screenshot. Escape closes the form.
+    // screenshot. Then the date picker (#626; its client area at (776,
+    // 74), 146 wide): its drop-down button, a screenshot of the calendar
+    // under it, a click on a day in its fourth week. The time picker's
+    // up-down's upper arrow, then its check box. The month calendar (its
+    // client area at (774, 142)) clicked at (113, 100) in it, a
+    // screenshot, Right. Escape closes the form.
     let script = format!(
         "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
          p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; \
          m 196 450; d; u; t 1; m 175 450; d; m 185 450; m 205 450; u; t 1; s {}; \
          m 66 472; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
-         m 566 82; d; m 576 82; m 650 82; m 726 82; u; t 2; s {}; m 716 482; d; u; t 2; s {}; k 27; t 30",
+         m 566 82; d; m 576 82; m 650 82; m 726 82; u; t 2; s {}; m 716 482; d; u; t 2; s {}; \
+         m 914 83; d; u; t 2; s {}; m 887 195; d; u; t 2; m 914 108; d; u; t 1; m 784 113; d; u; t 1; \
+         m 887 242; d; u; t 2; s {}; k 39; t 1; k 27; t 30",
         shot.display(),
         list_shot.display(),
         header_shot.display(),
         edit_shot.display(),
         order_shot.display(),
-        fullrow_shot.display()
+        fullrow_shot.display(),
+        date_shot.display(),
+        month_shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
     let shared = Rc::new(RefCell::new(SharedState::default()));
@@ -147,7 +158,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // folder.
     if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
         let _ = fs::create_dir_all(&keep);
-        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot] {
+        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot, &date_shot, &month_shot] {
             let _ = fs::copy(file, Path::new(&keep).join(file.file_name().unwrap()));
         }
         let _ = fs::write(Path::new(&keep).join("report.txt"), &report);
@@ -446,6 +457,30 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         // (Its TrueType text is smoothed: light, not only white.)
         let white = (fx + 72..fx + 208).flat_map(|x| (fy + row_y..fy + row_y + row_h).map(move |y| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF > 0xC0)).count();
         assert!(white > 10, "the subitems' text in the highlight's text colour ({white} pixels)");
+    }
+    // #626: the date picker shows its date (DTM_SETSYSTEMTIME) and drops
+    // its month calendar down (DTN_DROPDOWN); a day clicked there is its
+    // value (DTN_DATETIMECHANGE) and the calendar closes (DTN_CLOSEUP).
+    // The time picker's up-down steps its hour (11 PM up: 12 PM) and its
+    // check box unchecks it. The month calendar's click picks the day
+    // under it (MCM_HITTEST says which): DateChanged and DateSelected;
+    // Right moves it a day.
+    if let Some(&[dx, dy, dw, _]) = places.get("date") {
+        assert_eq!((dx, dy, dw), (776, 74, 146), "the script clicks the date picker there: {report}");
+        assert_eq!(places.get("month").map(|m| (m[0], m[1])), Some((774, 142)), "and the month calendar there: {report}");
+        assert!(lines.contains(&"dtext 2026-12-17 23:05:00 2026-12-17 2026-12-17"), "{report}");
+        let date_lines: Vec<&&str> = lines.iter().filter(|l| l.starts_with("ddrop") || l.starts_with("dclose") || l.starts_with("dvalue")).collect();
+        assert_eq!(date_lines.len(), 3, "{report}");
+        assert_eq!((*date_lines[0], *date_lines[2]), ("ddrop", "dclose"), "{report}");
+        assert!(date_lines[1].starts_with("dvalue 2026-12-") && *date_lines[1] != "dvalue 2026-12-17", "a December day: {report}");
+        let times: Vec<&&str> = lines.iter().filter(|l| l.starts_with("tvalue ")).collect();
+        assert_eq!(times, [&"tvalue 12:05:00 1", &"tvalue 12:05:00 0"], "{report}");
+        let hit = lines.iter().find_map(|l| l.strip_prefix("mhit ")).expect("the month calendar's hit test");
+        let day = hit.split(' ').next().unwrap();
+        assert!(day.starts_with("2026-12-"), "{report}");
+        assert!(lines.contains(&format!("mselect {day} {day}").as_str()), "{report}");
+        let next: u32 = day[8..].parse::<u32>().unwrap() + 1;
+        assert!(lines.contains(&format!("mchange 2026-12-{next:02} 2026-12-{next:02}").as_str()), "Right: {report}");
     }
     let _ = fs::remove_dir_all(&drive);
 }
