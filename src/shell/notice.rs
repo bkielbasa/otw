@@ -54,8 +54,9 @@ pub const KEPT: usize = 200;
 /// What is left of a card's time at least, once the pointer or the
 /// keyboard leaves it.
 pub const AFTER_HOVER: Duration = Duration::from_secs(3);
-/// Buttons a notice may have (a screenshot's: Copy, Copy path, Save as).
-pub const CHOICES: usize = 3;
+/// Buttons a notice may have (a screenshot's: Edit, Copy, Copy path, Save
+/// as).
+pub const CHOICES: usize = 4;
 
 // ── Senders ──────────────────────────────────────────────────────────────
 
@@ -138,6 +139,8 @@ pub enum Action {
     CopyPath(String),
     /// Save a copy of a file elsewhere (asks where).
     SaveAs(String),
+    /// Open a picture file in the markup window (#615).
+    Edit(String),
     /// Just close it.
     Dismiss,
 }
@@ -157,8 +160,8 @@ pub struct Notice {
     pub app: App,
     /// Its program's icon, else `glyph`.
     pub icon: Option<Bitmap>,
-    /// A picture under the text (a screenshot's thumbnail); not kept
-    /// across restarts.
+    /// A picture under the text (a screenshot's thumbnail); not kept in
+    /// the list across restarts, but made again from its file (#617).
     pub picture: Option<Bitmap>,
     pub glyph: Builtin,
     pub title: String,
@@ -272,6 +275,15 @@ impl Notice {
         } else {
             (&self.title, &self.text)
         }
+    }
+
+    /// The file it is about (a screenshot's), from what it or its buttons
+    /// do.
+    pub fn file(&self) -> Option<&str> {
+        core::iter::once(&self.action).chain(self.choices.iter().map(|c| &c.action)).find_map(|a| match a {
+            Action::OpenFile(p) | Action::CopyPicture(p) | Action::CopyPath(p) | Action::SaveAs(p) | Action::Edit(p) => Some(p.as_str()),
+            _ => None,
+        })
     }
 
     /// What a screen reader says for it: "Notification from TRAYW:
@@ -575,6 +587,34 @@ impl Board {
     /// The notice `id`, wherever it is.
     pub fn get(&self, id: u64) -> Option<&Notice> {
         self.banners.iter().map(|b| &b.notice).chain(self.list.iter()).chain(self.waiting.iter().map(|(n, ..)| n)).find(|n| n.id == id)
+    }
+
+    /// Every notice, wherever it is (a card and its row are copies).
+    fn all_mut(&mut self) -> impl Iterator<Item = &mut Notice> {
+        self.banners.iter_mut().map(|b| &mut b.notice).chain(self.list.iter_mut()).chain(self.waiting.iter_mut().map(|(n, ..)| n))
+    }
+
+    /// The picture of the notices about the file `path` (a screenshot
+    /// edited, #615; made again after a restart, #617).
+    pub fn set_picture(&mut self, path: &str, picture: Option<Bitmap>) -> bool {
+        let mut changed = false;
+        for n in self.all_mut().filter(|n| n.file() == Some(path)) {
+            n.picture = picture.clone();
+            changed = true;
+        }
+        changed
+    }
+
+    /// The text of the notices about the file `path`, changed by `f` (a
+    /// screenshot cropped: its size, #615).
+    pub fn set_text(&mut self, path: &str, f: impl Fn(&str) -> String) -> bool {
+        let mut changed = false;
+        for n in self.all_mut().filter(|n| n.file() == Some(path)) {
+            let text = f(&n.text);
+            changed |= text != n.text;
+            n.text = text;
+        }
+        changed
     }
 
     /// Time passed: cards whose time is up go (into the list, where they
@@ -882,22 +922,62 @@ fn unescape(text: &str) -> String {
 
 const HEADER: &str = "OTW notices 1";
 
+/// An action as the list keeps it; None for one that cannot be written
+/// down (a program's answer: the program is gone after a restart).
+fn action_text(action: &Action) -> Option<String> {
+    Some(match action {
+        Action::Nothing => String::new(),
+        Action::Settings(section) => format!("settings:{section:?}"),
+        Action::Open(link) => format!("open:{}", escape(link)),
+        Action::OpenFile(path) => format!("file:{}", escape(path)),
+        Action::CopyPicture(path) => format!("copy-picture:{}", escape(path)),
+        Action::CopyPath(path) => format!("copy-path:{}", escape(path)),
+        Action::SaveAs(path) => format!("save-as:{}", escape(path)),
+        Action::Edit(path) => format!("edit:{}", escape(path)),
+        Action::Dismiss => "dismiss".into(),
+        Action::Program => return None,
+    })
+}
+
+/// [`action_text`]'s text read back; what is not known does nothing.
+fn parse_action(text: &str) -> Action {
+    let file = |prefix: &str| text.strip_prefix(prefix).filter(|p| !p.is_empty()).map(unescape);
+    if text == "dismiss" {
+        return Action::Dismiss;
+    }
+    if let Some(section) = text.strip_prefix("settings:") {
+        return SECTIONS.iter().copied().find(|s| format!("{s:?}") == section).map_or(Action::Nothing, Action::Settings);
+    }
+    let makers: [(&str, fn(String) -> Action); 6] = [
+        ("open:", Action::Open),
+        ("file:", Action::OpenFile),
+        ("copy-picture:", Action::CopyPicture),
+        ("copy-path:", Action::CopyPath),
+        ("save-as:", Action::SaveAs),
+        ("edit:", Action::Edit),
+    ];
+    makers.into_iter().find_map(|(prefix, make)| file(prefix).map(make)).unwrap_or(Action::Nothing)
+}
+
 /// The list as a file: a line per notice, newest first (sender id, name,
-/// picture, title, text, what a click does, when it came). Programs'
-/// answers do not survive a restart: their program is gone.
+/// picture, title, text, what a click does, when it came, whether it was
+/// seen, then each button's label and action, #617). Programs' answers do
+/// not survive a restart: their program is gone. A picture is not kept:
+/// a screenshot's is made again from its file.
 pub fn save(list: &[Notice]) -> String {
     let mut out = String::from(HEADER);
     out.push('\n');
     for n in list {
-        let action = match &n.action {
-            Action::Settings(section) => format!("settings:{section:?}"),
-            Action::Open(link) => format!("open:{}", escape(link)),
-            Action::OpenFile(path) => format!("file:{}", escape(path)),
-            _ => String::new(),
-        };
+        let action = action_text(&n.action).unwrap_or_default();
         let glyph = if GLYPHS.contains(&n.glyph) { format!("{:?}", n.glyph) } else { String::new() };
         let seen = if n.seen { "seen" } else { "" };
-        let fields = [escape(&n.app.id), escape(&n.app.name), glyph, escape(&n.title), escape(&n.text), action, n.arrived.to_string(), seen.into()];
+        let mut fields = vec![escape(&n.app.id), escape(&n.app.name), glyph, escape(&n.title), escape(&n.text), action, n.arrived.to_string(), seen.into()];
+        for choice in &n.choices {
+            if let Some(action) = action_text(&choice.action) {
+                fields.push(escape(&choice.label));
+                fields.push(action);
+            }
+        }
         out.push_str(&fields.join("\t"));
         out.push('\n');
     }
@@ -913,28 +993,26 @@ pub fn load(text: &str) -> Vec<Notice> {
     let mut list = Vec::new();
     for line in lines {
         let fields: Vec<&str> = line.split('\t').collect();
-        // (The eighth, seen, came later: a list without it is all new.)
-        let (id, name, glyph, title, text, action, arrived, seen) = match fields.as_slice() {
-            [id, name, glyph, title, text, action, arrived] => (id, name, glyph, title, text, action, arrived, false),
-            [id, name, glyph, title, text, action, arrived, seen, ..] => (id, name, glyph, title, text, action, arrived, *seen == "seen"),
+        // (The eighth, seen, came later: a list without it is all new;
+        // the buttons after it later still, #617.)
+        let (id, name, glyph, title, text, action, arrived, seen, buttons) = match fields.as_slice() {
+            [id, name, glyph, title, text, action, arrived] => (id, name, glyph, title, text, action, arrived, false, &[][..]),
+            [id, name, glyph, title, text, action, arrived, seen, buttons @ ..] => (id, name, glyph, title, text, action, arrived, *seen == "seen", buttons),
             _ => continue,
         };
         if id.is_empty() {
             continue;
         }
         let glyph = GLYPHS.iter().copied().find(|g| format!("{g:?}") == *glyph).unwrap_or(Builtin::Program);
-        let action = match action.strip_prefix("open:") {
-            Some(link) if !link.is_empty() => Action::Open(unescape(link)),
-            _ if action.strip_prefix("file:").is_some_and(|f| !f.is_empty()) => Action::OpenFile(unescape(&action[5..])),
-            _ => action
-                .strip_prefix("settings:")
-                .and_then(|s| SECTIONS.iter().copied().find(|section| format!("{section:?}") == s))
-                .map_or(Action::Nothing, Action::Settings),
-        };
-        let notice = Notice::new(App::new(&unescape(id), &unescape(name)), &unescape(title), &unescape(text))
+        let mut notice = Notice::new(App::new(&unescape(id), &unescape(name)), &unescape(title), &unescape(text))
             .glyph(glyph)
-            .action(action)
+            .action(parse_action(action))
             .arrived(arrived.parse().unwrap_or(0));
+        for pair in buttons.chunks_exact(2) {
+            if !pair[0].is_empty() {
+                notice = notice.choice(&unescape(pair[0]), parse_action(pair[1]));
+            }
+        }
         list.push(Notice { seen, ..notice });
     }
     list
@@ -1285,6 +1363,53 @@ mod tests {
     }
 
     #[test]
+    fn a_notices_buttons_survive_a_restart_but_a_programs_answer_does_not() {
+        // A screenshot's (#504, #615): each button with its file.
+        let path = "C:\\Users\\a\\Pictures\\Screenshots\\Shot\tA\\b.png".to_string();
+        let shot = Notice::new(App::screenshots(), "Screenshot copied and saved", "b.png")
+            .glyph(Builtin::Picture)
+            .action(Action::OpenFile(path.clone()))
+            .choice("Edit", Action::Edit(path.clone()))
+            .choice("Copy", Action::CopyPicture(path.clone()))
+            .choice("Copy path", Action::CopyPath(path.clone()))
+            .choice("Save as...", Action::SaveAs(path.clone()));
+        // An update's: a page of Settings, and Later.
+        let update = Notice::new(App::updates(), "Updates are ready", "").choice("Open Updates", Action::Settings(Section::Updates)).choice("Later", Action::Dismiss);
+        // A program's: its answer is gone with it, the button too; what is
+        // after it stays.
+        let program = n("a.exe", "Sign in").choice("Sign in", Action::Program).choice("Not now", Action::Dismiss).choice("Tab\there", Action::Nothing);
+        let back = load(&save(&[shot.clone(), update.clone(), program]));
+        assert_eq!(back.len(), 3);
+        assert_eq!(back[0].choices, shot.choices);
+        assert_eq!(back[0].file(), Some(path.as_str()));
+        assert_eq!(back[1].choices, update.choices);
+        assert_eq!(back[2].choices, vec![Choice { label: "Not now".into(), action: Action::Dismiss }, Choice { label: "Tab\there".into(), action: Action::Nothing }]);
+        // A list written before buttons were kept reads as before; an odd
+        // field or an unknown action is left out or does nothing.
+        let old = load(&format!("{HEADER}\na.exe\tA\t\tTitle\tText\tfile:C:\\\\x.png\t5\tseen\n"));
+        assert_eq!((old[0].choices.len(), old[0].action.clone(), old[0].seen), (0, Action::OpenFile("C:\\x.png".into()), true));
+        let odd = load(&format!("{HEADER}\na.exe\tA\t\tTitle\tText\t\t5\t\tOK\twhat:ever\tlonely\n"));
+        assert_eq!(odd[0].choices, vec![Choice { label: "OK".into(), action: Action::Nothing }]);
+        // The pictures of the notices about a file change together (a
+        // screenshot edited, or its thumbnail made again).
+        let mut board = Board::default();
+        board.post(shot.clone(), banner());
+        board.post(update, Route::Centre);
+        let picture = crate::win32::icon::IconImage { width: 1, height: 1, pixels: vec![Some(7)] };
+        assert!(board.set_picture(&path, Some(picture.clone())));
+        assert_eq!(board.waiting[0].0.picture, Some(picture.clone()), "its card, waiting to show");
+        assert!(board.list.iter().filter(|n| n.app == App::screenshots()).all(|n| n.picture == Some(picture.clone())));
+        assert!(board.list.iter().filter(|n| n.app == App::updates()).all(|n| n.picture.is_none()));
+        assert!(!board.set_picture("C:\\other.png", None));
+        // And so does their text (a screenshot cropped: its size).
+        assert!(board.set_text(&path, |text| format!("{text}!")));
+        assert!(board.waiting[0].0.text.ends_with('!'));
+        assert!(board.list.iter().filter(|n| n.app == App::screenshots()).all(|n| n.text.ends_with('!')));
+        assert!(board.list.iter().filter(|n| n.app == App::updates()).all(|n| !n.text.ends_with('!')));
+        assert!(!board.set_text("C:\\other.png", |text| format!("{text}!")));
+    }
+
+    #[test]
     fn notices_say_who_sent_them_and_how_long_ago() {
         let notice = Notice::new(App::program("TRAYW.EXE"), "Download done", "file.zip is ready");
         assert_eq!(notice.spoken(), "Notification from TRAYW: Download done. file.zip is ready");
@@ -1295,8 +1420,9 @@ mod tests {
         assert_eq!(age(100, 100 + 86_400), "1 day ago");
         assert_eq!(age(100, 100 + 3 * 86_400), "3 days ago");
         assert_eq!(age(200, 100), "Now", "a clock set back");
-        // At most three buttons.
-        let many = n("a", "b").choice("1", Action::Nothing).choice("2", Action::Nothing).choice("3", Action::Nothing).choice("4", Action::Nothing);
-        assert_eq!(many.choices.len(), 3);
+        // At most four buttons (a screenshot's: Edit, Copy, Copy path,
+        // Save as).
+        let many = n("a", "b").choice("1", Action::Nothing).choice("2", Action::Nothing).choice("3", Action::Nothing).choice("4", Action::Nothing).choice("5", Action::Nothing);
+        assert_eq!(many.choices.len(), 4);
     }
 }

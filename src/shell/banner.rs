@@ -2,7 +2,7 @@
 //! bottom right, the newest nearest the taskbar, at the user's scale.
 //!
 //! Each card shows its sender's icon and name, a title, one or two lines
-//! of text, a picture if it has one (a screenshot's, #504) and up to two
+//! of text, a picture if it has one (a screenshot's, #504) and up to four
 //! buttons; a click on the card does its main
 //! action, × closes it. A card never takes the keyboard from the program
 //! being typed in: Win+Shift+V (as on Windows) moves the keyboard to the

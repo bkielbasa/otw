@@ -97,18 +97,20 @@ pub struct Options {
     pub delay: u32,
     /// Draw the pointer into the picture.
     pub pointer: bool,
+    /// Open the picture in the markup window once taken (#615).
+    pub edit: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { mode: Mode::Region, delay: 0, pointer: false }
+        Self { mode: Mode::Region, delay: 0, pointer: false, edit: false }
     }
 }
 
 impl Options {
-    /// As kept in the registry: `mode=region;delay=3;pointer=1`.
+    /// As kept in the registry: `mode=region;delay=3;pointer=1;edit=0`.
     pub fn to_text(self) -> String {
-        format!("mode={};delay={};pointer={}", self.mode.key(), self.delay, self.pointer as u8)
+        format!("mode={};delay={};pointer={};edit={}", self.mode.key(), self.delay, self.pointer as u8, self.edit as u8)
     }
 
     /// From [`Options::to_text`]'s text; what is missing or wrong is the
@@ -121,6 +123,7 @@ impl Options {
                 "mode" => options.mode = Mode::ALL.into_iter().find(|m| m.key() == value.trim()).unwrap_or(options.mode),
                 "delay" => options.delay = value.trim().parse().ok().filter(|d| DELAYS.contains(d)).unwrap_or(0),
                 "pointer" => options.pointer = value.trim() == "1",
+                "edit" => options.edit = value.trim() == "1",
                 _ => {}
             }
         }
@@ -280,10 +283,25 @@ pub fn from_png(data: &[u8]) -> Option<Surface> {
 /// (programs get CF_BITMAP and CF_DIBV5 made from it) and "PNG", the
 /// registered format Office, browsers and chat programs paste. One whole
 /// change by the shell, so clipboard history keeps it as an image (#503).
-pub fn copy_picture(clipboard: &crate::win32::clipboard::SystemClipboard, image: &Surface, png: &[u8]) {
+/// Its sequence number then (the markup window keeps the clipboard up to
+/// date while it is still this picture, #615).
+pub fn copy_picture(clipboard: &crate::win32::clipboard::SystemClipboard, image: &Surface, png: &[u8]) -> u32 {
     use crate::win32::clipboard::{ClipFormat, CF_DIB};
     let dib = crate::win32::clipboard::surface_to_dib(image);
-    clipboard.with(|clip| clip.replace(vec![(ClipFormat::Standard(CF_DIB), dib), (ClipFormat::Named("PNG".into()), png.to_vec())]));
+    clipboard.with(|clip| clip.replace(vec![(ClipFormat::Standard(CF_DIB), dib), (ClipFormat::Named("PNG".into()), png.to_vec())]))
+}
+
+/// The clipboard's sequence number now.
+pub fn clipboard_sequence(clipboard: &crate::win32::clipboard::SystemClipboard) -> u32 {
+    clipboard.with(|clip| clip.sequence)
+}
+
+/// A picture from a PNG or BMP file.
+pub fn from_file(data: &[u8]) -> Option<Surface> {
+    if data.starts_with(b"BM") && data.len() > 14 {
+        return crate::win32::clipboard::dib_to_surface(&data[14..]);
+    }
+    from_png(data)
 }
 
 // ── The overlay ──────────────────────────────────────────────────────────
@@ -307,6 +325,8 @@ pub enum Part {
     Mode(Mode),
     Delay,
     Pointer,
+    /// Open the picture in the markup window once taken (#615).
+    Edit,
     Close,
 }
 
@@ -396,6 +416,7 @@ impl Session {
             (Part::Mode(Mode::Screen), Mode::Screen.name().into(), Role::Toggle, self.mode_state(Mode::Screen)),
             (Part::Delay, "Delay".into(), Role::Button, delay_words(self.options.delay)),
             (Part::Pointer, "Include pointer".into(), Role::Toggle, if self.options.pointer { "On".into() } else { "Off".into() }),
+            (Part::Edit, "Edit after capture".into(), Role::Toggle, if self.options.edit { "On".into() } else { "Off".into() }),
             (Part::Close, "Cancel".into(), Role::Button, String::new()),
         ];
         let widths: Vec<i32> = labels.iter().map(|(part, name, _, _)| match part {
@@ -425,6 +446,7 @@ impl Session {
         match part {
             Part::Delay => delay_words(self.options.delay),
             Part::Pointer => format!("Pointer: {}", if self.options.pointer { "on" } else { "off" }),
+            Part::Edit => format!("Then edit: {}", if self.options.edit { "on" } else { "off" }),
             _ => name.into(),
         }
     }
@@ -643,6 +665,10 @@ impl Session {
                 self.options.pointer = !self.options.pointer;
                 Outcome::Redraw
             }
+            Part::Edit => {
+                self.options.edit = !self.options.edit;
+                Outcome::Redraw
+            }
             Part::Close => Outcome::Cancel,
         }
     }
@@ -697,6 +723,7 @@ impl Session {
                 Key::Char('f' | 'F') => return self.set_mode(Mode::Screen),
                 Key::Char('d' | 'D') => return self.activate(Part::Delay),
                 Key::Char('p' | 'P') => return self.activate(Part::Pointer),
+                Key::Char('e' | 'E') => return self.activate(Part::Edit),
                 // Space: region and window, the one for the other (macOS).
                 Key::Char(' ') => {
                     let mode = if self.options.mode == Mode::Window { Mode::Region } else { Mode::Window };
@@ -870,6 +897,7 @@ impl Session {
             let on = match item.id {
                 Part::Mode(mode) => self.options.mode == mode,
                 Part::Pointer => self.options.pointer,
+                Part::Edit => self.options.edit,
                 Part::Delay => self.options.delay > 0,
                 Part::Close => false,
             };
@@ -922,7 +950,7 @@ impl Session {
 }
 
 /// The pointer for sizing by `edges`.
-fn edge_shape(edges: Edges) -> Shape {
+pub(super) fn edge_shape(edges: Edges) -> Shape {
     match (edges.left || edges.right, edges.top || edges.bottom) {
         (true, true) if (edges.left && edges.top) || (edges.right && edges.bottom) => Shape::SizeNwse,
         (true, true) => Shape::SizeNesw,
@@ -1019,8 +1047,10 @@ mod tests {
 
     #[test]
     fn options_are_kept_as_text_and_read_back() {
-        let options = Options { mode: Mode::Window, delay: 5, pointer: true };
-        assert_eq!(options.to_text(), "mode=window;delay=5;pointer=1");
+        let options = Options { mode: Mode::Window, delay: 5, pointer: true, edit: true };
+        assert_eq!(options.to_text(), "mode=window;delay=5;pointer=1;edit=1");
+        // Kept before "then edit" was offered: off.
+        assert_eq!(Options::parse("mode=window;delay=5;pointer=1"), Options { edit: false, ..options });
         assert_eq!(Options::parse(&options.to_text()), options);
         assert_eq!(Options::parse(""), Options::default());
         // A delay not offered, or a mode not known: the default.
@@ -1183,7 +1213,7 @@ mod tests {
     fn the_toolbar_picks_modes_delay_and_pointer_and_full_screen_with_one_screen_captures_at_once() {
         let mut s = session(Options::default());
         let (bar, items) = s.toolbar();
-        assert_eq!(items.len(), 6);
+        assert_eq!(items.len(), 7);
         // Centred at the top, every part inside the bar.
         assert!((bar.left - (W - bar.right)).abs() <= 1, "{bar:?}");
         for item in &items {
@@ -1219,7 +1249,7 @@ mod tests {
     #[test]
     fn tab_goes_through_the_toolbar_and_back_to_the_screen_and_letters_are_shortcuts() {
         let mut s = session(Options::default());
-        let order: Vec<Option<Part>> = (0..7)
+        let order: Vec<Option<Part>> = (0..8)
             .map(|_| {
                 s.key(Key::Tab, Mods::default());
                 s.focus.id
@@ -1227,10 +1257,11 @@ mod tests {
             .collect();
         assert_eq!(
             order,
-            [Some(Part::Mode(Mode::Region)), Some(Part::Mode(Mode::Window)), Some(Part::Mode(Mode::Screen)), Some(Part::Delay), Some(Part::Pointer), Some(Part::Close), None]
+            [Some(Part::Mode(Mode::Region)), Some(Part::Mode(Mode::Window)), Some(Part::Mode(Mode::Screen)), Some(Part::Delay), Some(Part::Pointer), Some(Part::Edit), Some(Part::Close), None]
         );
         s.key(Key::Tab, mods(true, false));
         assert_eq!(s.focus.id, Some(Part::Close), "Shift+Tab from the screen: the last part");
+        s.key(Key::Left, Mods::default());
         s.key(Key::Left, Mods::default());
         assert_eq!(s.focus.id, Some(Part::Pointer));
         s.key(Key::Enter, Mods::default());
@@ -1253,6 +1284,9 @@ mod tests {
         assert_eq!(s.options.delay, 5);
         s.key(Key::Char('p'), Mods::default());
         assert!(s.options.pointer);
+        // E: open the picture in the markup window once taken (#615).
+        s.key(Key::Char('e'), Mods::default());
+        assert!(s.options.edit);
         assert_eq!(s.key(Key::Escape, Mods::default()), Outcome::Cancel);
     }
 

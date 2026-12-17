@@ -35,6 +35,7 @@ pub mod launch;
 pub mod launcher;
 pub mod clip_history;
 pub mod login;
+pub mod markup;
 pub mod net_panel;
 pub mod network;
 pub mod notice;
@@ -484,8 +485,9 @@ enum DialogKind {
     /// "How do you want to open this?": which registered program opens a
     /// link no program is chosen for (#593).
     ChooseUrl(url_chooser::Chooser),
-    /// A screenshot's "Save as...": where to (#504).
-    SaveAs { from: VolPath, edit: Edit },
+    /// A screenshot's "Save as...": where to (#504); the markup window's
+    /// picture (a PNG) rather than the file's, when it is one (#615).
+    SaveAs { from: VolPath, edit: Edit, picture: Option<Vec<u8>> },
 }
 
 struct Dialog {
@@ -1249,6 +1251,7 @@ impl Shell {
         // user's programs do (Task Manager is taskmgr.exe on Windows,
         // #571): the next session starts without them.
         self.close_task_manager();
+        self.close_markup();
         self.closing.clear();
         self.waited.clear();
         self.cancel_job();
@@ -1383,11 +1386,13 @@ impl Shell {
         self.commit_rename();
         self.focus = Focus::Program;
         self.taskmgr_focus = false;
+        self.screenshots.markup_focus = false;
     }
 
     /// The Settings window is the one in use: in front, with the keyboard.
     pub(super) fn focus_settings(&mut self) {
         self.taskmgr_focus = false;
+        self.screenshots.markup_focus = false;
         self.focus = Focus::Settings;
         self.settings_over_explorer = true;
     }
@@ -1395,6 +1400,7 @@ impl Shell {
     /// The folder window is the one in use.
     fn focus_explorer(&mut self) {
         self.taskmgr_focus = false;
+        self.screenshots.markup_focus = false;
         self.focus = Focus::Explorer;
         self.settings_over_explorer = false;
     }
@@ -1469,7 +1475,7 @@ impl Shell {
     /// but not this: the program in use stays in use, and gets the keyboard
     /// back when the capture ends, as after the launcher.
     pub fn has_focus(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.taskmgr_focus
+        self.secure_shown() || self.focus != Focus::Program || self.taskmgr_focus || self.markup_focused()
     }
 
     pub fn foreground_explorer(&self) -> bool {
@@ -1484,8 +1490,8 @@ impl Shell {
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.clip_open() || self.overflow_open()
-            // The screenshot overlay, coming or up.
-            || self.capture_has_keyboard()
+            // The screenshot overlay, coming or up; the markup window.
+            || self.capture_has_keyboard() || self.markup_focused()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()
@@ -4004,7 +4010,11 @@ impl Shell {
         if let Some(outcome) = self.overflow_down(x, y, button) {
             return outcome;
         }
-        // Task Manager is on top of the other windows.
+        // The markup window (#615) and Task Manager are on top of the
+        // other windows.
+        if let Some(outcome) = self.markup_down(x, y, button == Button::Left) {
+            return outcome;
+        }
         if let Some(outcome) = self.task_manager_down(x, y, button) {
             return outcome;
         }
@@ -4199,6 +4209,10 @@ impl Shell {
             self.captured = false;
             return outcome;
         }
+        if let Some(outcome) = self.markup_up(x, y) {
+            self.captured = false;
+            return outcome;
+        }
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
@@ -4326,6 +4340,9 @@ impl Shell {
         if let Some(shape) = self.capture_cursor(x, y) {
             return Some(shape);
         }
+        if let Some(shape) = self.markup_cursor(x, y).filter(|_| self.dialog.is_none() && !self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y))) {
+            return Some(shape);
+        }
         if let Some(resize) = &self.resize {
             return Some(Shape::for_hit_test(resize.hit).unwrap_or(Shape::Arrow));
         }
@@ -4353,6 +4370,10 @@ impl Shell {
             return false;
         }
         if let Some(changed) = self.capture_move(x, y) {
+            return changed;
+        }
+        let over_free = self.dialog.is_none() && self.menu.is_none() && !self.launcher_open();
+        if let Some(changed) = self.markup_move(x, y, over_free) {
             return changed;
         }
         if self.launcher_open() {
@@ -4510,7 +4531,7 @@ impl Shell {
                     }
                 }
             }
-            (DialogKind::SaveAs { from, edit }, DialogButton::Ok) => self.save_screenshot_as(from, &edit.text),
+            (DialogKind::SaveAs { from, edit, picture }, DialogButton::Ok) => self.save_screenshot_as(from, &edit.text, picture),
             (DialogKind::Extract { zip, edit }, DialogButton::Ok) => {
                 let dest = compressed::parse_location(&edit.text);
                 self.extract(ExtractRequest { zip, pick: None, dest, after: After::Explore });
@@ -4713,6 +4734,9 @@ impl Shell {
             };
             self.menu_outcome(outcome);
             return true;
+        }
+        if self.markup_focused() {
+            return self.markup_key(key, mods);
         }
         if self.taskmgr_focus && self.taskmgr.is_some() {
             self.task_manager_key(key, mods);
@@ -4922,6 +4946,7 @@ impl Shell {
                 if let Some(window) = &self.taskmgr {
                     window.paint(&mut p, self.taskmgr_focus);
                 }
+                self.paint_markup(&mut p);
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
                 self.paint_panel(&mut p);

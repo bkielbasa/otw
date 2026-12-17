@@ -2,6 +2,7 @@
 
 OTW takes screenshots of a region, a window or the whole screen (#504).
 The overlay and its rules are `src/shell/capture.rs` (pure, unit-tested);
+the markup window is `src/shell/markup.rs` (pure, unit-tested, #615);
 the keys, the files, the clipboard and the notice are
 `src/shell/screenshots.rs`; the desktop hands the shell the screen
 (`baremetal/src/desktop.rs`, `take_screen`).
@@ -54,7 +55,7 @@ Cancel. Below it, a line says what to do.
   a region of the middle half of the screen; the arrows move it a pixel,
   Ctrl+arrows ten (at the user's scale), Shift+arrows size it from its
   bottom-right corner, Ctrl+A selects the whole screen. R, W and F pick
-  the mode, D the delay, P the pointer. Tab goes into the toolbar and,
+  the mode, D the delay, P the pointer, E "then edit" (#615). Tab goes into the toolbar and,
   from its last button, back to the screen.
 - **A screen reader** hears the toolbar's buttons as panels' items are
   heard ("Include pointer, toggle button, On") and, on the screen, what is
@@ -69,8 +70,9 @@ Cancel. Below it, a line says what to do.
 
 ## The delay and the pointer
 
-The delay (none, 3, 5 or 10 seconds) and "Pointer: on/off" are on the
-toolbar and kept for next time (`HKCU\Software\OTW\Screenshots`,
+The delay (none, 3, 5 or 10 seconds), "Pointer: on/off" and "Then edit:
+on/off" (open the picture in the markup window once it is taken) are on
+the toolbar and kept for next time (`HKCU\Software\OTW\Screenshots`,
 `Options`), with the mode.
 
 With a delay, the part is picked first, then the overlay goes and a
@@ -97,7 +99,8 @@ Every capture ends the same way:
   The legacy user's Pictures is My Documents.
 - **A notice** (#499) from "Screenshots", with the picture small under
   its text: a click opens the file (with the program for .png files;
-  with none, its folder with it chosen), **Copy** puts it on the
+  with none, its folder with it chosen), **Edit** opens it in the markup
+  window (below), **Copy** puts it on the
   clipboard again, **Copy path** puts its path there as text (for a bug
   report or a chat), **Save as...** asks for a path: a name ending in
   .bmp saves a bitmap (what Windows 95's Paint opens), anything else a
@@ -116,9 +119,113 @@ Alt+Print Screen as Alt up, Alt down, SysRq, so there a program sees Alt
 alone before SysRq and its menu bar opens anyway. A USB keyboard sends
 no such thing (checked in a VM); a real PS/2 keyboard is not checked yet.
 
+After a restart (or a log off and on) the notice is still in the
+notification centre with its buttons (#617): `Notifications.txt` keeps
+each button's label and action (a program's buttons are dropped, the
+program being gone). Its thumbnail is not kept there: it is made again
+from the file, one notice a tick, newest first, so a long list does not
+hold up the log on; a file that is gone is tried once and the notice
+stays without a picture.
+
+## Markup (#615)
+
+A small window of the shell (`src/shell/markup.rs`) to crop, draw on and
+hide parts of a screenshot, then copy or save it. It opens from the
+notice's **Edit**, or at once after a capture with the overlay's "Then
+edit" (E). Like Task Manager it stays on top of the programs and has the
+keyboard until the user clicks elsewhere; a click on it takes the
+keyboard back.
+
+### What Snipping Tool and macOS do, and what OTW takes
+
+| | Windows 11 Snipping Tool | macOS (Preview / the thumbnail's Markup) | OTW |
+| --- | --- | --- | --- |
+| Tools | Ballpoint pen, highlighter, eraser, ruler, crop, shapes, text | Sketch, draw, shapes (arrow, rectangle, oval, loupe), text, sign, crop | Crop, pen, highlighter, arrow, rectangle, blur |
+| A tool picked | Stays until another is picked; each pen keeps its colour and width | Shape tools insert one shape; style picked on the side | Stays (Snipping Tool); each tool keeps its own colour and width, kept for next time |
+| A shape drawn | Flattened at once | An object: handles, move, restyle, delete | In the picture at once, and the last one keeps its handles: drag, the arrow keys, a colour or width picked change it; Delete removes it (macOS's handiness, without objects that could hide what is under them) |
+| Shift | Straight line with the ruler | Constrains lines to 45°, boxes to squares | Straight pen line, 45° arrow, square |
+| Crop | Handles, then apply | Handles, applied when done | Handles (as the overlay's region), Enter or Apply or another tool applies it, Esc puts it back |
+| Highlighter | Translucent, over the text | A highlight shape that dims the rest | Multiplies: the paper turns yellow, black text stays black, a stroke over itself does not darken |
+| Hiding a part | None (text redaction is a separate "text actions" feature) | None (people draw a filled box) | Blur: pixelates in large blocks, or a black box (B again) |
+| Undo | Ctrl+Z / Ctrl+Y | Cmd+Z | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) for every change: each line, shape, blur, crop |
+| Clipboard | "Automatically copy changes" (on by default) | Drag the thumbnail out | Follows the edits while the clipboard still holds this screenshot |
+| Closing with changes | Asks (a setting) | Saves on Done | Asks: Save, Don't save, Cancel |
+| Keyboard | Ctrl shortcuts; tools by Tab | Menu shortcuts | Everything, with each key shown by its button |
+
+### Blur destroys what it covers
+
+A Gaussian blur of text can be read back (deblurring, or trying every
+string through the same blur), and small-block pixelation of text can be
+matched block by block against a known font (Depix, 2020). So the blur
+here:
+
+- pixelates in blocks of at least 16 pixels at 100 % (32 at 200 %), and a
+  quarter of the area's shorter side when that is larger, so a line of
+  text is one or two blocks tall;
+- makes each block the average of its pixels with every channel rounded
+  to a multiple of 32, which takes away most of the exact averages
+  Depix-style matching needs;
+- offers a plain black box (B again) for what must not leave a trace;
+- keeps the original pixels only in memory, for undo: Copy, Save, Save as
+  and the clipboard get the flattened picture, the notice's thumbnail is
+  made again from it on Save (and its text says the new size after a
+  crop), and the clipboard, while it still holds
+  the screenshot, takes the blurred picture, so the clear one is not
+  pasted by mistake.
+
+### Keys
+
+Every button shows its key, and the line under the picture says the keys
+of what is being done.
+
+| Keys | What happens |
+| --- | --- |
+| C, P, H, A, R, B | Crop, pen, highlighter, arrow, rectangle, blur (B again: pixelate or black box) |
+| 1 to 6 | Red, yellow, green, blue, black, white |
+| [ and ] (or - and +) | Thinner, thicker (1 to 32 pixels at 100 %) |
+| Arrows | Pen: move the pen (drawing when it is down). A shape or the crop: move it (Ctrl: ten pixels at the user's scale). No shape yet: make one in the middle |
+| Shift+arrows, Alt+arrows | Move a shape's end (a box's bottom right), its start (top left) |
+| Enter | Pen: down, and up again (the line goes in). A shape: keep it. Crop: apply |
+| Delete | Remove the shape just drawn |
+| Esc | Let go of what is being drawn, then put the crop back, then close (asking when there are changes) |
+| Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+C, Ctrl+S, Ctrl+Shift+S, Ctrl+W | Copy (CF_DIB and PNG), save over the file, save as (PNG, or BMP by the name), close |
+| Tab | Through the buttons, then back to the picture; arrows move between buttons, Enter or Space uses one, Esc goes back to the picture |
+
+A screen reader hears each button with its state and key ("Arrow, toggle
+button, On, shortcut A"), and on the picture: the file, its size, the
+changes and whether they are saved, the tool with its colour and width,
+what is being drawn ("Arrow from 100, 75 to 200, 150") and the keys that
+work now.
+
+### Mouse and pen
+
+A drag draws; a press without a drag draws nothing (a dot with the
+pen). Lines are smoothed through the middles of the points the pointer
+reports, so a fast stroke with a pen or a mouse is a curve, not a
+polygon, and have round ends; their edges are antialiased. A shape's
+handles and edges can be taken from 8 pixels away at 100 % (more at a
+larger scale), and the pointer's shape says what a drag there does.
+
+### Scale
+
+The window, its buttons, handles, swatches, the widths offered and the
+keyboard's steps grow with the user's scale (LogPixels). The picture is
+edited in its own pixels and shown at its size or smaller to fit (each
+pixel of the view the average of those it covers), never larger. On a
+narrow window the buttons drop their keys from the label, then show the
+tools by their letter; the names stay for the screen reader.
+
+### Save
+
+Save writes over the file (a PNG, or a BMP when its name ends in .bmp).
+Save as asks for a path as the notice's does; the window edits that file
+from then on. Only one markup window is open: asked to open another
+picture while it has changes, it stays and says so.
+
 ## Not yet
 
-- Drawing on the picture (crop, pen, highlighter, arrow, blur): a
-  follow-up issue.
+- Text on the picture, an eraser, ovals, and zoom beyond "fit" in the
+  markup window.
 - Programs listening to the clipboard (WM_CLIPBOARDUPDATE) are not told
   when the shell puts a picture there: they see it when they next look.

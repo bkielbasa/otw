@@ -5208,7 +5208,7 @@ fn print_screen_freezes_the_screen_a_drag_takes_a_region_and_it_is_copied_saved_
     assert_eq!(listed.text, format!("My Documents\\Screenshots\\{} (200 \u{d7} 100). Click to open it.", names[0]));
     let guest = format!("C:\\My Documents\\Screenshots\\{}", names[0]);
     assert_eq!(listed.action, notice::Action::OpenFile(guest.clone()));
-    assert_eq!(listed.choices.iter().map(|c| (c.label.as_str(), c.action.clone())).collect::<Vec<_>>(), [("Copy", notice::Action::CopyPicture(guest.clone())), ("Copy path", notice::Action::CopyPath(guest.clone())), ("Save as...", notice::Action::SaveAs(guest))]);
+    assert_eq!(listed.choices.iter().map(|c| (c.label.as_str(), c.action.clone())).collect::<Vec<_>>(), [("Edit", notice::Action::Edit(guest.clone())), ("Copy", notice::Action::CopyPicture(guest.clone())), ("Copy path", notice::Action::CopyPath(guest.clone())), ("Save as...", notice::Action::SaveAs(guest))]);
     let thumb = listed.picture.as_ref().expect("a thumbnail");
     assert_eq!((thumb.width, thumb.height), (200, 100), "a small picture as it is");
     assert!(!listed.sound);
@@ -5469,4 +5469,228 @@ fn no_screenshot_over_the_log_on_or_locked_screen() {
     assert!(f.shell.secure_shown());
     f.shell.key(Key::PrintScreen, Mods::default());
     assert!(!f.shell.wants_screen());
+}
+
+// ── Markup (#615); a screenshot's notice after a restart (#617) ─────────
+
+/// The clipboard's "PNG", as a picture, when it has one.
+fn clipboard_png() -> Option<Surface> {
+    use crate::win32::clipboard::{session, ClipFormat};
+    session().with(|c| c.entries.iter().find(|(k, _)| *k == ClipFormat::Named("PNG".into())).map(|(_, d)| d.clone())).and_then(|png| capture::from_png(&png))
+}
+
+/// Whether the clipboard still holds the markup's picture as it put it
+/// there (another test may have used it since): then its PNG is `picture`.
+fn clipboard_follows(f: &Fixture, guest: &str, picture: &Surface) {
+    let Some((path, sequence)) = f.shell.screenshots.copied.clone() else { panic!("copied") };
+    assert_eq!(path, guest);
+    if sequence == capture::clipboard_sequence(&crate::win32::clipboard::session()) {
+        if let Some(png) = clipboard_png() {
+            if sequence == capture::clipboard_sequence(&crate::win32::clipboard::session()) {
+                assert_eq!(png.pixels, picture.pixels);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_notices_edit_opens_the_markup_whose_blur_goes_over_the_file_its_thumbnail_and_the_clipboard() {
+    let mut f = fixture("markup-notice");
+    f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() });
+    let frozen = screen_shot();
+    f.shell.screen_taken(frozen.clone());
+    let names = screenshots_saved(&f);
+    let guest = format!("C:\\My Documents\\Screenshots\\{}", names[0]);
+    // The card's buttons: Edit first.
+    assert!(f.shell.tick_notice(Instant::now()));
+    let id = f.shell.notices().banners[0].notice.id;
+    let card = f.shell.banner_rect(id).unwrap();
+    let labels: Vec<String> = f.shell.banner_parts().into_iter().filter(|i| i.rect.height() < card.height() && i.name != "Dismiss").map(|i| i.name).collect();
+    assert_eq!(labels, ["Edit", "Copy", "Copy path", "Save as..."]);
+    let edit = f.shell.banner_parts().into_iter().find(|i| i.name == "Edit").unwrap().rect;
+    click(&mut f.shell, center(edit));
+    // (Used, the notice goes, as with its other buttons.)
+    assert!(f.shell.notices().list.is_empty());
+    let editor = f.shell.markup().expect("the markup window");
+    assert_eq!(editor.path, guest);
+    assert_eq!(editor.doc.picture().pixels, frozen.image.pixels);
+    assert!(f.shell.wants_keyboard() && f.shell.has_focus());
+    assert!(editor.rect.left >= 0 && editor.rect.right <= 1024 && editor.rect.bottom <= 700 - TASKBAR_HEIGHT, "{:?}", editor.rect);
+    // A blur from the keyboard alone: B, an arrow key makes one in the
+    // middle, Enter keeps it.
+    press(&mut f.shell, Key::Char('b'));
+    press(&mut f.shell, Key::Right);
+    press(&mut f.shell, Key::Enter);
+    let spoken = f.shell.markup_spoken().unwrap();
+    assert!(spoken.starts_with(&format!("Markup, {}, 1024 by 700 pixels, 1 change, not saved. Blur, pixelate.", names[0])), "{spoken}");
+    let edited = f.shell.markup().unwrap().doc.picture().clone();
+    let blurred = Rect::sized(256, 175, 512, 350);
+    assert_ne!(edited.pixels[(300 * 1024 + 300) as usize], frozen.image.pixels[(300 * 1024 + 300) as usize]);
+    // The clipboard held the screenshot: once the picture stays still it
+    // holds the blurred one (never the clear one).
+    assert_ne!(f.shell.screenshots.copied_version, f.shell.markup().unwrap().doc.version());
+    f.shell.capture_tick(Instant::now() + Duration::from_secs(1));
+    assert_eq!(f.shell.screenshots.copied_version, f.shell.markup().unwrap().doc.version());
+    clipboard_follows(&f, &guest, &edited);
+    // Ctrl+S: over the file; its pixels under the blur are gone.
+    f.shell.key(Key::Char('s'), Mods { ctrl: true, ..Mods::default() });
+    let saved = saved_picture(&f, &names[0]);
+    assert_eq!(saved.pixels, edited.pixels);
+    for y in 0..700 {
+        for x in 0..1024 {
+            let at = (y * 1024 + x) as usize;
+            if !blurred.contains(x, y) {
+                assert_eq!(saved.pixels[at], frozen.image.pixels[at], "outside the blur at {x}, {y}");
+            } else {
+                // A block of 87 pixels (a quarter of its height).
+                let corner = (((y - 175) / 87 * 87 + 175) * 1024 + (x - 256) / 87 * 87 + 256) as usize;
+                assert_eq!(saved.pixels[at], saved.pixels[corner], "one colour a block at {x}, {y}");
+            }
+        }
+    }
+    assert!(!f.shell.markup().unwrap().doc.dirty());
+    // Copy, Ctrl+C: CF_DIB and PNG of it.
+    f.shell.key(Key::Char('c'), Mods { ctrl: true, ..Mods::default() });
+    clipboard_follows(&f, &guest, &edited);
+    // Saved: Esc closes at once, and the keyboard is no longer its.
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.markup().is_none() && !f.shell.markup_focused());
+}
+
+#[test]
+fn the_overlays_then_edit_opens_the_markup_a_mouse_line_and_closing_with_changes_asks() {
+    let mut f = fixture("markup-overlay");
+    f.shell.focus_program();
+    f.shell.key(Key::PrintScreen, Mods::default());
+    let frozen = screen_shot();
+    f.shell.screen_taken(frozen.clone());
+    // E: then edit, kept for next time.
+    press(&mut f.shell, Key::Char('e'));
+    f.shell.pointer_down(120, 150, Button::Left, true, &[]);
+    f.shell.pointer_move(319, 249);
+    f.shell.pointer_up(319, 249, Button::Left, true);
+    assert!(!f.shell.capturing());
+    assert!(f.shell.capture_options().edit);
+    let names = screenshots_saved(&f);
+    let region = expected(&frozen, Rect::new(120, 150, 320, 250));
+    let editor = f.shell.markup().expect("the markup window, at once");
+    assert_eq!(editor.doc.picture().pixels, region);
+    // In front of the program in use, with the keyboard.
+    assert!(f.shell.has_focus() && f.shell.markup_focused());
+    // A line by the mouse on the picture; Shift held makes it straight.
+    let (x0, y0) = editor.to_screen((20, 20));
+    let (x1, y1) = editor.to_screen((150, 80));
+    f.shell.pointer_move(x0, y0);
+    assert_eq!(f.shell.cursor(x0, y0, true), Some(cursor::Shape::Cross));
+    f.shell.pointer_down(x0, y0, Button::Left, true, &[]);
+    f.shell.pointer_move(x0 + 30, y0 + 40);
+    assert!(f.shell.modifiers(Mods { shift: true, ..Mods::default() }), "Shift while drawing: redrawn");
+    f.shell.pointer_move(x1, y1);
+    f.shell.pointer_up(x1, y1, Button::Left, true);
+    f.shell.modifiers(Mods::default());
+    let editor = f.shell.markup().unwrap();
+    assert!(matches!(editor.doc.last(), Some(markup::Mark::Stroke { points, .. }) if points == &vec![(20, 20), (150, 80)]), "{:?}", editor.doc.last());
+    // A click on a program's window: the keyboard is the program's again;
+    // a click on the window: its again.
+    f.shell.pointer_down(1000, 10, Button::Left, true, &[]);
+    f.shell.pointer_up(1000, 10, Button::Left, true);
+    f.shell.focus_program();
+    assert!(!f.shell.markup_focused() && !f.shell.key(Key::Char('h'), Mods::default()));
+    let caption = f.shell.markup().unwrap().caption_rect();
+    click(&mut f.shell, (caption.left + 40, caption.top + 5));
+    assert!(f.shell.markup_focused());
+    // Dragged by its caption, it moves.
+    let rect = f.shell.markup().unwrap().rect;
+    f.shell.pointer_down(caption.left + 40, caption.top + 5, Button::Left, false, &[]);
+    f.shell.pointer_move(caption.left + 10, caption.top + 25);
+    f.shell.pointer_up(caption.left + 10, caption.top + 25, Button::Left, false);
+    assert_eq!(f.shell.markup().unwrap().rect, rect.offset(-30, 20));
+    // Esc with a change: asked; N closes it, the file as it was taken.
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.markup().unwrap().asking);
+    press(&mut f.shell, Key::Char('n'));
+    assert!(f.shell.markup().is_none());
+    assert_eq!(saved_picture(&f, &names[0]).pixels, region);
+}
+
+#[test]
+fn the_markups_save_as_writes_the_edited_picture_and_edits_that_file_from_then_on() {
+    let mut f = fixture("markup-save-as");
+    f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() });
+    f.shell.screen_taken(screen_shot());
+    let names = screenshots_saved(&f);
+    let guest = format!("C:\\My Documents\\Screenshots\\{}", names[0]);
+    f.shell.screenshot_action(notice::Action::Edit(guest.clone()));
+    // A crop from the keyboard, then Ctrl+Shift+S.
+    press(&mut f.shell, Key::Char('c'));
+    f.shell.key(Key::Left, Mods { shift: true, ctrl: true, ..Mods::default() });
+    f.shell.key(Key::Char('S'), Mods { shift: true, ctrl: true, ..Mods::default() });
+    assert_eq!(f.shell.dialog_title(), Some("Save screenshot as"));
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "C:\\My Documents\\edited.bmp");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.dialog.is_none());
+    let bmp = std::fs::read(disk(&f, "My Documents/edited.bmp")).unwrap();
+    let back = capture::from_file(&bmp).unwrap();
+    assert_eq!((back.width, back.height), (1014, 700));
+    assert_eq!(back.pixels, f.shell.markup().unwrap().doc.picture().pixels);
+    // The screenshot itself is as taken; the window edits the copy now.
+    assert_eq!(saved_picture(&f, &names[0]).width, 1024);
+    let editor = f.shell.markup().unwrap();
+    assert_eq!((editor.path.as_str(), editor.doc.dirty()), ("C:\\My Documents\\edited.bmp", false));
+    // Opening another picture while it has changes: it stays, and says so.
+    press(&mut f.shell, Key::Char('p'));
+    press(&mut f.shell, Key::Enter);
+    press(&mut f.shell, Key::Right);
+    press(&mut f.shell, Key::Enter);
+    f.shell.screenshot_action(notice::Action::Edit(guest));
+    let editor = f.shell.markup().unwrap();
+    assert_eq!(editor.path, "C:\\My Documents\\edited.bmp");
+    assert!(editor.message.as_deref().is_some_and(|m| m.starts_with("Save or close edited.bmp first")));
+    // Ctrl+S writes a bitmap over the bitmap.
+    ctrl(&mut f.shell, 's');
+    let bmp = std::fs::read(disk(&f, "My Documents/edited.bmp")).unwrap();
+    assert_eq!(&bmp[..2], b"BM");
+    assert_eq!(capture::from_file(&bmp).unwrap().pixels, f.shell.markup().unwrap().doc.picture().pixels);
+}
+
+#[test]
+fn a_screenshots_notice_keeps_its_buttons_and_gets_its_thumbnail_back_after_a_restart() {
+    let mut f = fixture("notice-shot-restart");
+    f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() });
+    f.shell.screen_taken(screen_shot());
+    f.shell.tick_notice(Instant::now());
+    let before = f.shell.notices().list[0].clone();
+    assert!(before.picture.is_some());
+    // A restart: the list comes back with the buttons, without pictures.
+    let mut again = Shell::new(f.shell.volume.clone(), Vec::new());
+    again.set_screen(1024, 700);
+    again.tick_notice(Instant::now());
+    let back = again.notices().list[0].clone();
+    assert_eq!((back.title.as_str(), &back.choices, &back.action), (before.title.as_str(), &before.choices, &before.action));
+    assert!(back.picture.is_none());
+    // Made again from its file, once.
+    assert!(again.capture_tick(Instant::now()));
+    assert_eq!(again.notices().list[0].picture, before.picture);
+    assert!(!again.capture_tick(Instant::now()));
+    // Its buttons work as before: Edit opens it. Saved with a blur, the
+    // notice shows it as it is now.
+    let edit = back.choices.iter().find(|c| c.label == "Edit").unwrap().action.clone();
+    again.screenshot_action(edit);
+    assert!(again.markup().is_some());
+    press(&mut again, Key::Char('b'));
+    press(&mut again, Key::Down);
+    ctrl(&mut again, 's');
+    let thumbnail = capture::thumbnail(again.markup().unwrap().doc.picture(), (300, 120));
+    assert_ne!(Some(&thumbnail), before.picture.as_ref());
+    assert_eq!(again.notices().list[0].picture.as_ref(), Some(&thumbnail));
+    // The file gone: no picture, and no trying again and again.
+    let names = screenshots_saved(&f);
+    std::fs::remove_file(disk(&f, &format!("My Documents/Screenshots/{}", names[0]))).unwrap();
+    let mut third = Shell::new(f.shell.volume.clone(), Vec::new());
+    third.set_screen(1024, 700);
+    third.tick_notice(Instant::now());
+    assert!(!third.capture_tick(Instant::now()));
+    assert!(third.notices().list[0].picture.is_none());
+    assert_eq!(third.notices().list[0].choices.len(), 4);
 }

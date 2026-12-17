@@ -1470,6 +1470,11 @@ impl Desktop {
             set_lights(self.input.keyboard.locks);
         }
         let mods = self.input.keyboard.mods;
+        // Shift down or up while a shape is drawn in the markup window
+        // (#615) constrains it at once.
+        if self.shell.modifiers(mods) && matches!(scan, 0x2A | 0x36) {
+            return true;
+        }
         // Ctrl+Alt+Del is the system's, never a program's: the security
         // screen (lock, log off, restart, shut down).
         if scan == 0x53 && mods.ctrl && mods.alt {
