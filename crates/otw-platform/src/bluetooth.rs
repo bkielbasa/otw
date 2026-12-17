@@ -78,8 +78,13 @@ pub struct DeviceStatus {
     /// A key is kept for it: it reconnects after a restart.
     pub paired: bool,
     pub connected: bool,
+    /// Being connected (asked to connect or pair, not up yet).
+    pub connecting: bool,
     /// Signal strength of the last answer to a scan (dBm).
     pub rssi: Option<i8>,
+    /// Its battery, in percent, where the device reports it (the GATT
+    /// Battery Service, a HID battery strength report).
+    pub battery: Option<u8>,
 }
 
 impl DeviceStatus {
@@ -130,6 +135,9 @@ pub struct Status {
     pub prompt: Option<Prompt>,
     /// The last thing that went wrong or happened ("Pairing failed: ...").
     pub message: Option<String>,
+    /// The device `message` says could not be connected or paired, when
+    /// it says that (so that what asked can tell its request failed).
+    pub failed: Option<Address>,
 }
 
 /// What the user asks of the adapter.
@@ -145,6 +153,10 @@ pub enum Request {
     /// Forget a paired device (and disconnect it).
     Remove(Address),
     Disconnect(Address),
+    /// Connect a paired device that is not connected.
+    Connect(Address),
+    /// Call a paired device this from now on (kept with its key).
+    Rename { address: Address, name: String },
 }
 
 /// Bluetooth as the kernel provides it. Nothing here waits.

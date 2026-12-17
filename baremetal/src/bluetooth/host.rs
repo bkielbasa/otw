@@ -140,8 +140,11 @@ enum Asker {
 /// coming back (in the background, lightly).
 const SCAN_ACTIVE: (u16, u16) = (0x0060, 0x0030);
 const SCAN_BACKGROUND: (u16, u16) = (0x0800, 0x0012);
-/// How long a scan the user starts runs.
-const SCAN_US: u64 = 12_000_000;
+/// How long a scan the user starts runs (about half a minute, as the
+/// panel and Settings promise), and the inquiry's length in its 1.28 s
+/// units (23: 29.4 s).
+const SCAN_US: u64 = 30_000_000;
+const INQUIRY_LENGTH: u8 = 23;
 /// Give up connecting to an LE device after this long.
 const CONNECT_US: u64 = 10_000_000;
 
@@ -191,9 +194,13 @@ pub struct Host {
     dhkey_for: Option<u16>,
     prompt: Option<(Prompt, Asker)>,
     message: Option<String>,
+    /// The device `message` tells a failure about.
+    failed: Option<Address>,
     changed: bool,
     /// The device the user asked to pair, being connected.
     pending_pair: Option<Address>,
+    /// The paired device the user asked to connect, being connected.
+    pending_connect: Option<Address>,
     /// A Realtek adapter's ROM version (which patch it takes).
     firmware_rom: u8,
     /// Firmware was loaded: the adapter set up as it is now.
@@ -291,8 +298,10 @@ impl Host {
             dhkey_for: None,
             prompt: None,
             message: None,
+            failed: None,
             changed: true,
             pending_pair: None,
+            pending_connect: None,
             firmware_rom: 0,
             firmware_done: false,
         };
@@ -328,7 +337,14 @@ impl Host {
     fn tell(&mut self, text: String) {
         self.log(format!("Bluetooth: {text}"));
         self.message = Some(text);
+        self.failed = None;
         self.changed = true;
+    }
+
+    /// Tell that connecting or pairing `address` failed, and why.
+    fn fail(&mut self, address: Address, text: String) {
+        self.tell(text);
+        self.failed = Some(address);
     }
 
     // ── Commands ──
@@ -420,7 +436,14 @@ impl Host {
         match opcode {
             hci::CREATE_CONNECTION | hci::LE_CREATE_CONNECTION => {
                 self.le_connecting = None;
-                self.tell(format!("The device could not be connected (error {status:#04x})."));
+                let address = self.pending_pair.take().or(self.pending_connect.take());
+                match address {
+                    Some(address) => {
+                        let text = format!("{} couldn't be connected: {}", self.title(address), hci_why(status, false));
+                        self.fail(address, text);
+                    }
+                    None => self.tell(format!("The device could not be connected (error {status:#04x}).")),
+                }
             }
             hci::INQUIRY => {
                 self.inquiring = false;
@@ -616,6 +639,7 @@ impl Host {
             return;
         }
         self.message = None;
+        self.failed = None;
         self.changed = true;
         match request {
             Request::Power(on) => {
@@ -628,7 +652,7 @@ impl Host {
                     self.found.retain(|f| self.paired.iter().any(|p| p.address == f.address));
                     self.scan_until = Some(self.now_us + SCAN_US);
                     self.inquiring = true;
-                    self.send(hci::inquiry(8));
+                    self.send(hci::inquiry(INQUIRY_LENGTH));
                 } else {
                     self.stop_scan();
                 }
@@ -643,6 +667,53 @@ impl Host {
                 self.disconnect(address);
             }
             Request::Disconnect(address) => self.disconnect(address),
+            Request::Connect(address) => self.connect(address),
+            Request::Rename { address, name } => {
+                let name: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().into();
+                if let Some(p) = self.paired.iter_mut().find(|p| p.address == address) {
+                    if !name.is_empty() && p.name != name {
+                        p.name = name;
+                        self.save();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Connect a paired device that is away: classic, by paging it (the
+    /// link key kept secures it); LE, by connecting to it when it
+    /// advertises (at once, to its address as kept).
+    fn connect(&mut self, address: Address) {
+        let Some(p) = self.paired.iter().find(|p| p.address == address) else { return };
+        if !self.powered || self.connections.iter().any(|c| c.address == address || Some(c.address) == identity(p)) {
+            return;
+        }
+        let name = self.title(address);
+        if let Key::Le { address_type, .. } = p.key {
+            if self.le_connecting.is_some() {
+                return;
+            }
+            self.stop_scan();
+            self.le_connecting = Some((address, self.now_us, false));
+            self.pending_connect = Some(address);
+            self.update_le_scan();
+            self.send(hci::le_create_connection(address_type, address));
+        } else {
+            self.stop_scan();
+            self.pending_connect = Some(address);
+            self.send(hci::create_connection(address, 0, 0));
+        }
+        self.tell(format!("Connecting to {name}..."));
+    }
+
+    /// A paired device was connected: it goes first in the list (most
+    /// recently used first), kept so after a restart.
+    fn used(&mut self, address: Address) {
+        let Some(index) = self.paired.iter().position(|p| p.address == address || identity(p) == Some(address)) else { return };
+        if index > 0 {
+            let p = self.paired.remove(index);
+            self.paired.insert(0, p);
+            self.save();
         }
     }
 
@@ -826,9 +897,14 @@ impl Host {
                 if pairing {
                     self.pending_pair = None;
                 }
+                let connecting = self.pending_connect == Some(address);
+                if connecting {
+                    self.pending_connect = None;
+                }
                 if status != 0 {
-                    if pairing {
-                        self.tell(format!("{} did not answer (error {status:#04x}). Is it in pairing mode?", self.title(address)));
+                    if pairing || connecting {
+                        let text = format!("{} couldn't be connected: {}", self.title(address), hci_why(status, pairing));
+                        self.fail(address, text);
                     }
                     return;
                 }
@@ -845,12 +921,19 @@ impl Host {
             Event::LeConnectionComplete { status, handle, address_type, address, central } => {
                 let target = self.le_connecting.take().map(|(a, _, _)| a);
                 if status != 0 {
-                    if target.is_some() && self.pending_pair == target {
+                    let asked = target.filter(|t| self.pending_pair == Some(*t) || self.pending_connect == Some(*t));
+                    if let Some(target) = asked {
+                        let pairing = self.pending_pair == Some(target);
                         self.pending_pair = None;
-                        self.tell(format!("{} did not answer (error {status:#04x}).", self.title(address)));
+                        self.pending_connect = None;
+                        let text = format!("{} couldn't be connected: {}", self.title(target), hci_why(status, pairing));
+                        self.fail(target, text);
                     }
                     self.update_le_scan();
                     return;
+                }
+                if target.is_some() && self.pending_connect == target {
+                    self.pending_connect = None;
                 }
                 if !central {
                     // We do not advertise; nothing should connect to us.
@@ -981,7 +1064,8 @@ impl Host {
                     self.changed = true;
                 }
                 if status != 0 {
-                    self.tell(format!("Pairing with {} failed (error {status:#04x}).", self.title(address)));
+                    let text = format!("Pairing with {} failed: {}", self.title(address), hci_why(status, true));
+                    self.fail(address, text);
                 }
             }
             Event::AuthenticationComplete { status, handle } => {
@@ -994,7 +1078,9 @@ impl Host {
                 } else {
                     let address = self.connections.iter().find(|c| c.handle == handle).map(|c| c.address);
                     if let Some(address) = address {
-                        self.tell(format!("Pairing with {} failed (error {status:#04x}).", self.title(address)));
+                        let pairing = self.connections.iter().any(|c| c.handle == handle && c.pairing);
+                        let text = if pairing { format!("Pairing with {} failed: {}", self.title(address), hci_why(status, true)) } else { format!("{} couldn't be connected: {}", self.title(address), hci_why(status, false)) };
+                        self.fail(address, text);
                         // A key the device no longer has is forgotten.
                         if status == 0x06 {
                             self.paired.retain(|p| p.address != address);
@@ -1122,15 +1208,21 @@ impl Host {
                 return self.smp_input(handle, |p, _| p.encrypted(on));
             }
             if on {
+                let address = c.address;
+                self.used(address);
                 return self.start_gatt(handle);
             }
             let address = c.address;
-            self.tell(format!("{} could not be secured; pair it again.", self.title(address)));
+            let text = format!("{} could not be secured: remove it and pair it again.", self.title(address));
+            self.fail(address, text);
             return self.send(hci::disconnect(handle, 0x05));
         }
         if !on {
             return;
         }
+        let address = c.address;
+        self.used(address);
+        let Some(c) = self.connection(handle) else { return };
         // The device's own requests for its channels may go on now; we
         // ask for its report descriptor.
         let out = c.signaling.accept_pending();
@@ -1195,6 +1287,7 @@ impl Host {
                     let (address_type, kept) = bond.identity.map_or((address_type, address), |(t, a)| (t, a));
                     self.paired.retain(|p| p.address != kept && p.address != address);
                     self.paired.push(Paired { address: kept, name, kind, key: Key::Le { address_type, bond } });
+                    self.used(kept);
                     self.save();
                     self.tell(format!("Paired with {}.", self.title(kept)));
                     self.start_gatt(handle);
@@ -1204,7 +1297,8 @@ impl Host {
                     if matches!(self.prompt, Some((ref p, _)) if p.address() == address) {
                         self.prompt = None;
                     }
-                    self.tell(format!("Pairing with {} failed (SMP reason {reason:#04x}).", self.title(address)));
+                    let text = format!("Pairing with {} failed: {}", self.title(address), smp_why(reason));
+                    self.fail(address, text);
                     self.send(hci::disconnect(handle, 0x05));
                 }
             }
@@ -1316,7 +1410,8 @@ impl Host {
                 if psm == l2cap::PSM_SDP {
                     self.sdp_done(handle, None);
                 } else {
-                    self.tell(format!("{} refused its input channel ({result}).", self.title(address)));
+                    let text = format!("{} refused its input channel ({result}): turn it off and on, then connect it again.", self.title(address));
+                    self.fail(address, text);
                 }
             }
             ChannelEvent::ParameterUpdate { min, max, latency, timeout } => {
@@ -1440,7 +1535,8 @@ impl Host {
             if let Some(c) = self.connection(handle) {
                 c.gatt = None;
             }
-            self.tell(format!("{} offers no keyboard or mouse OTW can use.", self.title(address)));
+            let text = format!("{} offers no keyboard or mouse OTW can use.", self.title(address));
+            self.fail(address, text);
         }
     }
 
@@ -1562,7 +1658,9 @@ impl Host {
                 kind: p.kind,
                 paired: true,
                 connected: self.connections.iter().any(|c| up(c) && bond_matches(p, c.address)),
+                connecting: !self.connections.iter().any(|c| up(c) && bond_matches(p, c.address)) && self.connecting_to(|a| bond_matches(p, a)),
                 rssi: None,
+                battery: None,
             })
             .collect();
         for f in self.found.iter().filter(|f| !self.paired.iter().any(|p| p.address == f.address)) {
@@ -1573,7 +1671,9 @@ impl Host {
                 kind: f.kind,
                 paired: false,
                 connected: self.connections.iter().any(|c| up(c) && c.address == f.address),
+                connecting: !self.connections.iter().any(|c| up(c) && c.address == f.address) && self.connecting_to(|a| a == f.address),
                 rssi: f.rssi,
+                battery: None,
             });
         }
         Status {
@@ -1585,8 +1685,51 @@ impl Host {
             devices,
             prompt: self.prompt.as_ref().map(|(p, _)| p.clone()),
             message: self.message.clone(),
+            failed: self.failed,
         }
     }
+
+    /// Whether a device (`is` its address) is being connected: asked
+    /// for, or connected but not secured and set up yet.
+    fn connecting_to(&self, is: impl Fn(Address) -> bool) -> bool {
+        let up = |c: &Connection| c.encrypted && (c.le || c.step == ClassicStep::Ready);
+        self.pending_pair.is_some_and(&is)
+            || self.pending_connect.is_some_and(&is)
+            || self.le_connecting.is_some_and(|(a, _, _)| is(a) && (self.pending_pair == Some(a) || self.pending_connect == Some(a)))
+            || self.connections.iter().any(|c| is(c.address) && !up(c))
+    }
+}
+
+/// Why a connection or pairing failed, from its HCI error, in words a
+/// user can act on.
+fn hci_why(status: u8, pairing: bool) -> String {
+    let text = match status {
+        // Page timeout, connection timeout, LMP/LL response timeout,
+        // failed to be established, cancelled after our own timeout.
+        0x04 | 0x08 | 0x22 | 0x3E | 0x02 if pairing => "it didn't answer. Make sure it is turned on, nearby and in pairing mode.",
+        0x04 | 0x08 | 0x22 | 0x3E | 0x02 => "it didn't answer. Make sure it is turned on and nearby.",
+        0x05 => "it refused. The numbers may not have matched, or the PIN was typed wrong.",
+        0x06 => "it no longer knows this computer. Remove it and pair it again.",
+        0x0D..=0x0F | 0x18 => "it refused. Put it in pairing mode and try again.",
+        0x13 => "it cancelled.",
+        0x16 => "this computer cancelled.",
+        _ => return format!("something went wrong (error {status:#04x}). Turn it off and on, and try again."),
+    };
+    text.into()
+}
+
+/// Why an LE pairing failed, from its SMP reason.
+fn smp_why(reason: u8) -> String {
+    let text = match reason {
+        0x01 => "the PIN wasn't typed on it, or was typed wrong.",
+        0x03 => "it asks for a kind of pairing OTW doesn't offer yet.",
+        0x04 | 0x0C => "the numbers didn't match.",
+        0x05 => "it can't pair with this computer.",
+        0x08 => "it stopped the pairing. Put it in pairing mode and try again.",
+        0x09 => "it refused too many attempts. Wait a minute, then try again.",
+        _ => return format!("something went wrong (reason {reason:#04x}). Turn it off and on, and try again."),
+    };
+    text.into()
 }
 
 /// The identity address an LE device was kept under, if it differs.
@@ -1993,6 +2136,107 @@ mod tests {
         let (host, out) = ready(Some(&store));
         assert!(!host.status().powered);
         assert_eq!(command(&out, hci::WRITE_SCAN_ENABLE), Some(vec![0]));
+    }
+
+    #[test]
+    fn a_paired_keyboard_away_is_connected_when_the_user_asks() {
+        let store = "classic\tA6:A5:A4:A3:A2:A1\t5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c\t5\t0\tKeys\n";
+        let (mut host, _) = ready(Some(store));
+        host.request(Request::Connect(KEYBOARD));
+        assert_eq!(command(&settle(&mut host), hci::CREATE_CONNECTION).unwrap()[..6], KEYBOARD.0);
+        let s = host.status();
+        assert!(s.devices[0].connecting && !s.devices[0].connected);
+        assert_eq!(s.message.as_deref(), Some("Connecting to Keys..."));
+        // Connected: secured with the key kept, still connecting until
+        // its channels are up.
+        host.event(&event(0x03, &[&[0, 0x0C, 0][..], &KEYBOARD.0, &[1, 0]].concat()));
+        assert!(commands(&settle(&mut host)).contains(&hci::AUTHENTICATION_REQUESTED));
+        assert!(host.status().devices[0].connecting);
+        host.event(&event(0x17, &KEYBOARD.0));
+        assert_eq!(command(&settle(&mut host), hci::LINK_KEY_REPLY).unwrap()[6..], [0x5C; 16]);
+        // Not a device that is not paired, nor one already connected.
+        host.request(Request::Connect(Address([9; 6])));
+        host.request(Request::Connect(KEYBOARD));
+        assert!(!commands(&settle(&mut host)).contains(&hci::CREATE_CONNECTION));
+    }
+
+    #[test]
+    fn a_device_that_does_not_answer_is_named_with_what_to_do() {
+        let store = "classic\tA6:A5:A4:A3:A2:A1\t5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c\t5\t0\tKeys\n";
+        let (mut host, _) = ready(Some(store));
+        host.request(Request::Connect(KEYBOARD));
+        settle(&mut host);
+        // Page timeout.
+        host.event(&event(0x03, &[&[0x04, 0, 0][..], &KEYBOARD.0, &[1, 0]].concat()));
+        let s = host.status();
+        assert_eq!(s.message.as_deref(), Some("Keys couldn't be connected: it didn't answer. Make sure it is turned on and nearby."));
+        assert_eq!(s.failed, Some(KEYBOARD));
+        assert!(!s.devices[0].connecting);
+        // The next request clears it.
+        host.request(Request::Scan(true));
+        assert_eq!((host.status().message, host.status().failed), (None, None));
+        // Pairing: the same, and that it must be in pairing mode.
+        let (mut host, _) = ready(None);
+        host.found.push(Found { address: KEYBOARD, name: "Keys".into(), kind: DeviceKind::Keyboard, ..Found::default() });
+        host.request(Request::Pair { address: KEYBOARD, le: false });
+        settle(&mut host);
+        assert!(host.status().devices.iter().any(|d| d.address == KEYBOARD && d.connecting));
+        host.event(&event(0x03, &[&[0x04, 0, 0][..], &KEYBOARD.0, &[1, 0]].concat()));
+        assert!(host.status().message.unwrap().ends_with("it didn't answer. Make sure it is turned on, nearby and in pairing mode."));
+        assert_eq!(hci_why(0x05, true), "it refused. The numbers may not have matched, or the PIN was typed wrong.");
+        assert_eq!(hci_why(0x99, true), "something went wrong (error 0x99). Turn it off and on, and try again.");
+        assert_eq!(smp_why(0x0C), "the numbers didn't match.");
+    }
+
+    #[test]
+    fn a_renamed_device_keeps_its_name() {
+        let store = "classic\tA6:A5:A4:A3:A2:A1\t5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c\t5\t0\tKeys\n";
+        let (mut host, _) = ready(Some(store));
+        host.request(Request::Rename { address: KEYBOARD, name: "  Desk\tkeyboard ".into() });
+        let store = saved(&settle(&mut host)).unwrap();
+        assert!(store.contains("\tDesk keyboard\n"), "{store}");
+        let (host, _) = ready(Some(&store));
+        assert_eq!(host.status().devices[0].name, "Desk keyboard");
+        // An empty name changes nothing.
+        let (mut host, _) = ready(Some(&store));
+        host.request(Request::Rename { address: KEYBOARD, name: " ".into() });
+        assert!(saved(&settle(&mut host)).is_none());
+    }
+
+    #[test]
+    fn the_device_used_last_comes_first() {
+        let store = "classic\tB6:B5:B4:B3:B2:B1\t5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c\t5\t1\tMouse\nclassic\tA6:A5:A4:A3:A2:A1\t5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c\t5\t0\tKeys\n";
+        let (mut host, _) = ready(Some(store));
+        assert_eq!(host.status().devices[0].name, "Mouse");
+        let a = KEYBOARD.0;
+        host.event(&event(0x04, &[&a[..], &[0x40, 0x05, 0x00, 1]].concat()));
+        settle(&mut host);
+        host.event(&event(0x03, &[&[0, 0x0C, 0][..], &a, &[1, 0]].concat()));
+        settle(&mut host);
+        host.event(&event(0x06, &[0, 0x0C, 0]));
+        settle(&mut host);
+        host.event(&event(0x08, &[0, 0x0C, 0, 1]));
+        let store = saved(&settle(&mut host)).expect("kept in the new order");
+        assert!(store.find("Keys").unwrap() < store.find("Mouse").unwrap(), "{store}");
+        let names: Vec<String> = host.status().devices.iter().map(|d| d.name.clone()).collect();
+        assert_eq!(names, ["Keys", "Mouse"]);
+    }
+
+    #[test]
+    fn a_search_runs_about_half_a_minute() {
+        let (mut host, _) = ready(None);
+        host.tick(1_000_000);
+        host.request(Request::Scan(true));
+        let inquiry = command(&settle(&mut host), hci::INQUIRY).unwrap();
+        assert_eq!(inquiry[3], 23, "29.4 s of inquiry");
+        host.tick(29_000_000);
+        assert!(host.status().scanning);
+        // The inquiry ends; the LE part of the scan runs to its time.
+        host.event(&event(0x01, &[0]));
+        host.tick(30_000_000);
+        assert!(host.status().scanning);
+        host.tick(31_000_000);
+        assert!(!host.status().scanning);
     }
 
     #[test]
