@@ -811,6 +811,12 @@ const LVIF_IMAGE: u32 = 0x2;
 /// A large icon's cell (SM_CXICONSPACING by its height).
 const ICON_CELL: (i32, i32) = (75, 56);
 const LVS_EX_CHECKBOXES: u32 = 0x4;
+/// LVCOLUMN's fmt: where a column's texts go (#606).
+const LVCFMT_RIGHT: u32 = 0x1;
+const LVCFMT_CENTER: u32 = 0x2;
+const LVCFMT_JUSTIFYMASK: u32 = 0x3;
+/// LVCOLUMN's mask: iOrder, the column's place left to right (#605).
+const LVCF_ORDER: u32 = 0x20;
 const LVS_NOCOLUMNHEADER: u32 = 0x4000;
 const LVIS_FOCUSED: u32 = 0x1;
 const LVIS_SELECTED: u32 = 0x2;
@@ -1312,10 +1318,19 @@ pub(crate) struct ListFont {
 
 impl ListFont {
     pub(crate) fn of(ctx: &ApiContext, hwnd: u32) -> Self {
+        let handle = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+        Self::of_handle(ctx, handle)
+    }
+
+    /// The font `handle` names (a DC's, after custom drawing changed it).
+    pub(crate) fn of_handle(ctx: &ApiContext, handle: u32) -> Self {
         let shared = ctx.shared.borrow();
-        let handle = shared.gui.window(hwnd).map_or(0, |w| w.font);
         let truetype = if handle == 0 { None } else { crate::win32::ttfont::handle_font(&shared, handle) };
         Self { handle, truetype }
+    }
+
+    pub(crate) fn handle(&self) -> u32 {
+        self.handle
     }
 
     /// Text's width, as GetTextExtentPoint32 measures it in the font.
@@ -1464,16 +1479,43 @@ struct ReportLayout<'a> {
     header: i32,
     row_height: i32,
     columns: &'a [(Vec<u8>, i32)],
+    /// The columns left to right, by index (the header's order, #605).
+    order: Vec<usize>,
+    /// Each column's format (LVCFMT_LEFT, LVCFMT_RIGHT, LVCFMT_CENTER,
+    /// #606).
+    formats: Vec<u32>,
     checkboxes: bool,
     image: Option<(i32, i32)>,
     /// The client's width left of the scroll bar.
     list_width: i32,
 }
 
+/// The columns left to right (indices) and their formats, of `count`
+/// columns: the header's (#605, #606), else in order and left-aligned.
+fn column_order(ctx: &ApiContext, hwnd: u32, count: usize) -> (Vec<usize>, Vec<u32>) {
+    let header = header_of(ctx, hwnd);
+    let kept = (header != 0).then(|| crate::win32::header::with_header(ctx, header, |h| (h.order.clone(), h.items.iter().map(|i| i.fmt).collect::<Vec<_>>())));
+    match kept {
+        Some((order, formats)) if order.len() == count && formats.len() == count => (order, formats),
+        _ => ((0..count).collect(), vec![0; count]),
+    }
+}
+
 impl ReportLayout<'_> {
+    /// The layout of `columns` in order and left-aligned.
+    #[cfg(test)]
+    fn in_order(header: i32, row_height: i32, columns: &[(Vec<u8>, i32)], list_width: i32) -> ReportLayout<'_> {
+        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], checkboxes: false, image: None, list_width }
+    }
+
+    /// Where column `sub` starts: the widths of those left of it.
+    fn left_of(&self, sub: usize) -> i32 {
+        self.order.iter().take_while(|&&index| index != sub).map(|&index| self.columns.get(index).map_or(0, |c| c.1)).sum()
+    }
+
     /// Where the first column ends: the label's room.
     fn first_end(&self) -> i32 {
-        self.columns.first().map_or(self.list_width, |c| c.1)
+        self.columns.first().map_or(self.list_width, |c| self.left_of(0) + c.1)
     }
 
     /// Row `row` (from the top one shown) whose label is `text_width`
@@ -1482,7 +1524,8 @@ impl ReportLayout<'_> {
     fn item(&self, row: i32, text_width: i32) -> ItemRects {
         use crate::win32::gfx::Rect;
         let (y, height) = (self.header + row * self.row_height, self.row_height);
-        let mut x = 2;
+        // In the first column's cell, wherever it is (#605).
+        let mut x = if self.columns.is_empty() { 0 } else { self.left_of(0) } + 2;
         let state = self.checkboxes.then(|| Rect::sized(x, y + (height - 13) / 2, 13, 13));
         if self.checkboxes {
             x += 17;
@@ -1505,8 +1548,8 @@ impl ReportLayout<'_> {
 
     /// Column `sub`'s cell on row `row` (LVM_GETSUBITEMRECT).
     fn cell(&self, row: i32, sub: usize) -> Option<crate::win32::gfx::Rect> {
-        let left: i32 = self.columns.iter().take(sub).map(|c| c.1).sum();
         let width = self.columns.get(sub)?.1;
+        let left = self.left_of(sub);
         let y = self.header + row * self.row_height;
         Some(crate::win32::gfx::Rect::new(left, y, left + width, y + self.row_height))
     }
@@ -1514,13 +1557,39 @@ impl ReportLayout<'_> {
     /// The column at x, if any.
     fn column_at(&self, x: i32) -> Option<usize> {
         let mut left = 0;
-        for (index, (_, width)) in self.columns.iter().enumerate() {
+        for &index in &self.order {
+            let width = self.columns.get(index)?.1;
             if x >= left && x < left + width {
                 return Some(index);
             }
             left += width;
         }
         None
+    }
+
+    /// Where subitem `sub`'s text `text` goes in its cell on row `row`
+    /// (#606): by its column's format, left (6 in from the cell's left),
+    /// right (6 in from its right) or in the middle, cut with an ellipsis
+    /// to the room; the text shown, its left and its clip.
+    fn subitem_text(&self, font: &ListFont, row: i32, sub: usize, text: &[u8]) -> Option<(i32, Vec<u8>, crate::win32::gfx::Rect)> {
+        let cell = self.cell(row, sub)?;
+        let clip = crate::win32::gfx::Rect::new(cell.left, cell.top, (cell.right - 2).min(self.list_width), cell.bottom);
+        let room = cell.width() - 12;
+        let format = if sub == 0 { 0 } else { self.formats.get(sub).copied().unwrap_or(0) & LVCFMT_JUSTIFYMASK };
+        Some(match format {
+            LVCFMT_RIGHT => {
+                let shown = font.fit(text, room);
+                (cell.right - 6 - font.width(&shown), shown, clip)
+            }
+            LVCFMT_CENTER => {
+                let shown = font.fit(text, room);
+                (cell.left + 6 + (room - font.width(&shown)) / 2, shown, clip)
+            }
+            _ => {
+                let at = cell.left + 6;
+                (at, font.fit(text, clip.right - at), clip)
+            }
+        })
     }
 }
 
@@ -1656,10 +1725,13 @@ fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u8>, i32)])
     let (ex_style, small, total) = with_list(ctx, hwnd, |list| (list.ex_style, list.images[1], list.items.len()));
     let (width, _) = client_size(ctx, hwnd);
     let list_width = if total > visible_rows(ctx, hwnd) { width - crate::win32::user::SCROLL_SIZE } else { width };
+    let (order, formats) = column_order(ctx, hwnd, columns.len());
     ReportLayout {
         header: header_height(ctx, hwnd),
         row_height: row_height(ctx, hwnd),
         columns,
+        order,
+        formats,
         checkboxes: ex_style & LVS_EX_CHECKBOXES != 0,
         image: list_image(ctx, small, -1).0,
         list_width,
@@ -1737,8 +1809,10 @@ fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, col
     let title = &columns.get(column)?.0;
     let font = ListFont::of(ctx, hwnd);
     let header = font.width(title) + TRAILING_HEADER_PADDING;
-    if mode == LVSCW_AUTOSIZE_USEHEADER && column + 1 == columns.len() {
-        let left: i32 = columns[..column].iter().map(|c| c.1).sum();
+    // The last column left to right (#605): the rest of the list.
+    let (order, _) = column_order(ctx, hwnd, columns.len());
+    if mode == LVSCW_AUTOSIZE_USEHEADER && order.last() == Some(&column) {
+        let left: i32 = order.iter().take_while(|&&i| i != column).map(|&i| columns[i].1).sum();
         return Some((client_size(ctx, hwnd).0 - left).max(header));
     }
     // A virtual list measures the rows shown: the others are its owner's.
@@ -1823,7 +1897,8 @@ fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], 
     let mut texts = Vec::new();
     if layout.header > 0 && titles {
         let mut x = 0;
-        for (title, width) in layout.columns {
+        for &index in &layout.order {
+            let (title, width) = &layout.columns[index];
             let clip = Rect::new(x, 0, (x + width - 4).min(layout.list_width), layout.header);
             texts.push(ListText { x: x + 5, y: font.text_top(0, layout.header), text: font.fit(title, clip.right - (x + 5)), clip, color: sys_color(18) });
             x += width;
@@ -1841,14 +1916,13 @@ fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], 
         let clip = Rect::new(rects.label.left, y, (first_end - 2).min(layout.list_width), y + row_height);
         let at = rects.label.left + 2;
         texts.push(ListText { x: at, y: text_y, text: font.fit(&label, clip.right - at), clip, color });
-        let mut column_x = first_end;
-        for (index, (_, width)) in layout.columns.iter().enumerate().skip(1) {
-            if let Some(sub) = item.texts.get(index) {
-                let clip = Rect::new(column_x, y, (column_x + width - 2).min(layout.list_width), y + row_height);
-                let at = column_x + 6;
-                texts.push(ListText { x: at, y: text_y, text: font.fit(sub, clip.right - at), clip, color: sys_color(8) });
+        // The subitems, each in its column's cell wherever it is
+        // (#605), placed by its format (#606).
+        for index in 1..layout.columns.len() {
+            let Some(sub) = item.texts.get(index) else { continue };
+            if let Some((at, text, clip)) = layout.subitem_text(font, row as i32, index, sub) {
+                texts.push(ListText { x: at, y: text_y, text, clip, color: sys_color(8) });
             }
-            column_x += width;
         }
     }
     texts
@@ -1946,7 +2020,8 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             // Column headers.
             let mut x = 0;
             if header > 0 && own_titles {
-                for (_, column_width) in &columns_kept {
+                for &index in &layout.order {
+                    let column_width = columns_kept[index].1;
                     let cell = Rect::new(x, 0, (x + column_width).min(list_width), header);
                     p.fill(cell, sys_color(15));
                     p.raised_button(cell);
@@ -2043,9 +2118,11 @@ fn ensure_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u
         return existing;
     }
     let Some((style, font)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.font)) else { return 0 };
-    use crate::win32::header::{HDS_BUTTONS, HDS_FULLDRAG};
+    use crate::win32::header::{HDS_BUTTONS, HDS_DRAGDROP, HDS_FULLDRAG};
     let buttons = if style & LVS_NOSORTHEADER == 0 { HDS_BUTTONS } else { 0 };
-    let params = user::CreateParams { class: "SysHeader32".into(), style: 0x4000_0000 | HDS_FULLDRAG | buttons, parent: hwnd, ..Default::default() };
+    // LVS_EX_HEADERDRAGDROP: its titles are dragged to reorder (#605).
+    let drag = if with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERDRAGDROP != 0) { HDS_DRAGDROP } else { 0 };
+    let params = user::CreateParams { class: "SysHeader32".into(), style: 0x4000_0000 | HDS_FULLDRAG | buttons | drag, parent: hwnd, ..Default::default() };
     let header = user::create_window(ctx, memory, params);
     if header == 0 {
         return 0;
@@ -2173,9 +2250,62 @@ fn header_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
         }
         hd::HDN_BEGINDRAG if with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERDRAGDROP == 0) => return 1,
+        // A column dropped (#605): the header moves it once this returns
+        // FALSE; the rows follow its order when they are drawn.
+        hd::HDN_ENDDRAG => invalidate_control(ctx, hwnd),
+        // The header's custom drawing is the list's own (a program
+        // subclassing the list sees it, as WinForms' OwnerDraw
+        // DrawColumnHeader does); its parent is not told, as on Windows
+        // (#607).
+        hd::NM_CUSTOMDRAW => return 0,
+        hd::HDN_GETDISPINFOW => return forward_dispinfo(ctx, memory, hwnd, nmhdr),
         _ => {}
     }
     forward_header(ctx, memory, hwnd, nmhdr, code)
+}
+
+/// Hand the header's HDN_GETDISPINFO on to the list's parent (#607): an
+/// NMHDDISPINFO in its character set (an ANSI parent fills a buffer of
+/// its own), and its answer (mask, text, image) back into the header's.
+fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u32) -> u32 {
+    use crate::win32::header::{NMHDDISPINFO, NMHDI_CCH, NMHDI_IMAGE, NMHDI_MASK, NMHDI_TEXT};
+    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+    if parent == 0 {
+        return 0;
+    }
+    const CAPACITY: u32 = 260;
+    let size = NMHDDISPINFO.size(memory.ptr_size() == 8);
+    let Some(bytes) = memory.read_bytes(nmhdr, size as usize) else { return 0 };
+    let block = user::scratch(ctx, size + CAPACITY);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &bytes);
+    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let (original, copy) = (crate::win32::x64::View::new(memory, &NMHDDISPINFO, nmhdr), crate::win32::x64::View::new(memory, &NMHDDISPINFO, block));
+    let (buffer, capacity) = (original.get32(memory, NMHDI_TEXT), original.get32(memory, NMHDI_CCH));
+    copy.set(memory, 2, if wide { crate::win32::header::HDN_GETDISPINFOW } else { crate::win32::header::ansi_code(crate::win32::header::HDN_GETDISPINFOW) });
+    if !wide {
+        let _ = memory.write_bytes(block + size, &[0]);
+        copy.set(memory, NMHDI_TEXT, block + size);
+        copy.set(memory, NMHDI_CCH, CAPACITY);
+    }
+    let id = copy.get32(memory, 1);
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    for field in [NMHDI_MASK, NMHDI_IMAGE] {
+        let value = copy.get32(memory, field);
+        original.set(memory, field, value);
+    }
+    let at = copy.get32(memory, NMHDI_TEXT);
+    if wide {
+        original.set(memory, NMHDI_TEXT, at);
+    } else if at >= 0x10000 && at != u32::MAX && buffer != 0 && capacity > 0 {
+        let text = crate::win32::read_cstr(memory, at);
+        let count = text.len().min(capacity as usize - 1);
+        unicode::write_wide(memory, buffer, &unicode::ansi_to_wide(&text[..count]), true);
+    }
+    user::free_scratch(ctx, block);
+    result
 }
 
 /// Hand a header's notification on to the list's parent: the header's
@@ -2514,6 +2644,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let title_va = lvc(memory, lparam, 3);
             let title = if mask & 4 != 0 { text(memory, title_va, wide) } else { Vec::new() };
             let fmt = if mask & 1 != 0 { lvc(memory, lparam, 1) } else { 0 };
+            let order = (mask & LVCF_ORDER != 0).then(|| lvc(memory, lparam, 7) as i32);
             // The header (#534), made for the first column if need be.
             let header = ensure_header(ctx, memory, hwnd);
             let at = with_list(ctx, hwnd, |list| {
@@ -2522,10 +2653,15 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 at
             });
             if header != 0 {
-                use crate::win32::header::{Change, HDF_STRING, HDI_FORMAT, HDI_TEXT, HDI_WIDTH, HDM_INSERTITEMW};
+                use crate::win32::header::{Change, HDF_STRING, HDI_FORMAT, HDI_ORDER, HDI_TEXT, HDI_WIDTH, HDM_INSERTITEMW};
                 // The first column is always left-aligned.
                 let fmt = ((if at == 0 { fmt & !3 } else { fmt }) & !(HDF_STRING | 0x600)) | HDF_STRING;
-                let change = Change { mask: HDI_WIDTH | HDI_TEXT | HDI_FORMAT, text: Some(title), width, fmt, image: -1, ..Change::default() };
+                let mut change = Change { mask: HDI_WIDTH | HDI_TEXT | HDI_FORMAT, text: Some(title), width, fmt, image: -1, ..Change::default() };
+                // LVCF_ORDER: its place left to right (#605).
+                if let Some(order) = order.filter(|&o| o >= 0) {
+                    change.mask |= HDI_ORDER;
+                    change.order = order;
+                }
                 let x64 = memory.ptr_size() == 8;
                 let block = user::scratch(ctx, change.room(x64));
                 if block != 0 {
@@ -2564,8 +2700,11 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             if mask & 0x8 != 0 {
                 view.set(memory, 5, wparam); // LVCF_SUBITEM
             }
-            if mask & 0x20 != 0 {
-                view.set(memory, 7, wparam); // LVCF_ORDER
+            if mask & LVCF_ORDER != 0 {
+                // Its place left to right (#605).
+                let header = header_of(ctx, hwnd);
+                let order = if header == 0 { wparam } else { crate::win32::header::with_header(ctx, header, |h| h.order_of(wparam as usize).map_or(wparam, |o| o as u32)) };
+                view.set(memory, 7, order);
             }
             1
         }
@@ -2596,6 +2735,10 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     let fmt = lvc(memory, lparam, 1);
                     change.fmt = ((if wparam == 0 { fmt & !3 } else { fmt }) & !(HDF_STRING | 0x600)) | HDF_STRING;
                 }
+                if mask & LVCF_ORDER != 0 {
+                    change.mask |= crate::win32::header::HDI_ORDER;
+                    change.order = lvc(memory, lparam, 7) as i32;
+                }
                 return u32::from(change_column(ctx, memory, hwnd, header, wparam as usize, &change));
             }
             let found = with_list(ctx, hwnd, |list| {
@@ -2611,15 +2754,28 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             invalidate_control(ctx, hwnd);
             u32::from(found)
         }
-        // LVM_GETCOLUMNORDERARRAY(count, int[]): columns stay in order.
-        0x103B => {
-            let columns = with_list(ctx, hwnd, |list| list.columns.len());
-            for index in 0..(wparam as usize).min(columns) {
-                let _ = memory.write_u32(lparam + 4 * index as u32, index as u32);
+        // LVM_GETCOLUMNORDERARRAY(count, int[]), LVM_SETCOLUMNORDERARRAY:
+        // the header's order (HDM_GETORDERARRAY, HDM_SETORDERARRAY), as
+        // Windows asks it (#605); the columns are drawn and hit in it.
+        0x103B | 0x103A => {
+            let header = header_of(ctx, hwnd);
+            if header == 0 {
+                let columns = with_list(ctx, hwnd, |list| list.columns.len());
+                if msg == 0x103A || lparam == 0 {
+                    return 0;
+                }
+                for index in 0..(wparam as usize).min(columns) {
+                    let _ = memory.write_u32(lparam + 4 * index as u32, index as u32);
+                }
+                return u32::from(wparam as usize >= columns);
             }
-            u32::from(wparam as usize <= columns)
+            let hdm = if msg == 0x103B { crate::win32::header::HDM_GETORDERARRAY } else { crate::win32::header::HDM_SETORDERARRAY };
+            let done = send_header(ctx, memory, header, hdm, wparam, lparam);
+            if msg == 0x103A && done != 0 {
+                invalidate_control(ctx, hwnd);
+            }
+            done
         }
-        0x103A => 1, // LVM_SETCOLUMNORDERARRAY
         // LVM_DELETECOLUMN
         0x101C => {
             let removed = with_list(ctx, hwnd, |list| (wparam as usize) < list.columns.len() && {
@@ -2777,6 +2933,15 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 }
                 old
             });
+            // LVS_EX_HEADERDRAGDROP is the header's HDS_DRAGDROP (#605).
+            let header = header_of(ctx, hwnd);
+            let drag = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERDRAGDROP != 0);
+            if header != 0 {
+                if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(header) {
+                    let bit = crate::win32::header::HDS_DRAGDROP;
+                    window.style = if drag { window.style | bit } else { window.style & !bit };
+                }
+            }
             invalidate_control(ctx, hwnd);
             old
         }
@@ -3582,7 +3747,7 @@ mod tests {
         short.set_text(0, Some(b"il".to_vec()));
         short.set_text(1, Some(b"12".to_vec()));
         for font in [ListFont { handle, truetype: Some(truetype.clone()) }, ListFont { handle: 0, truetype: None }] {
-            let layout = ReportLayout { header: font.header_height(), row_height: font.row_height(None), columns: &columns, checkboxes: false, image: None, list_width: 300 };
+            let layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &columns, 300);
             let texts = report_texts(&layout, &font, &[item.clone(), short.clone()], false, true);
             let shown: Vec<&[u8]> = texts.iter().map(|t| &t.text[..]).collect();
             assert_eq!(texts.len(), 2 + 2 + 2, "two titles, two rows of two");
@@ -3682,11 +3847,18 @@ mod tests {
         /// What the parent does when told a code: (code, what) run with
         /// the window's own memory (none: nothing).
         commands: Vec<(u32, u32, u32, u32)>,
+        /// NM_CUSTOMDRAW's answers by draw stage (#607).
+        draw_answers: std::collections::HashMap<u32, u32>,
+        /// HDN_GETDISPINFO's answer: the text, image and mask flags added.
+        dispinfo: (String, i32, u32),
+        /// The WM_DRAWITEMs seen: CtlType, CtlID, itemID, itemState,
+        /// hwndItem, rcItem, itemData.
+        drawn: Vec<(u32, u32, u32, u32, u32, crate::win32::gfx::Rect, u32)>,
     }
 
     impl Program {
         fn new(ptr_size: u32) -> Self {
-            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new() }
+            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), dispinfo: Default::default(), drawn: Vec::new() }
         }
 
         /// The notifications seen but LVN_ITEMCHANGED (selection), and
@@ -3716,13 +3888,49 @@ mod tests {
             if msg == WM_COMMAND {
                 self.commands.push((args[0], msg, wparam, lparam));
             }
+            use crate::win32::x64::{View, LVITEM, NMHDR, NMLISTVIEW};
+            if msg == 0x002B {
+                let dis = View::new(&self.memory, &crate::win32::x64::DRAWITEMSTRUCT, lparam);
+                let rect = crate::win32::gdi::read_rect(self, dis.at(7)).unwrap();
+                let fields: Vec<u32> = [0, 1, 2, 4, 5, 8].iter().map(|&f| dis.get32(self, f)).collect();
+                self.drawn.push((fields[0], fields[1], fields[2], fields[3], fields[4], rect, fields[5]));
+                return Some(1);
+            }
             if msg != WM_NOTIFY {
                 return Some(0);
             }
-            use crate::win32::x64::{View, LVITEM, NMHDR, NMLISTVIEW};
             let x64 = self.memory.ptr_size() == 8;
             let code = View::new(&self.memory, &NMHDR, lparam).get32(self, 2) as i32;
             let seen = match code {
+                // NM_CUSTOMDRAW: the stage, the item, and its rectangle,
+                // state and lParam; answered by stage.
+                -12 => {
+                    use crate::win32::header::{NMCUSTOMDRAW, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE};
+                    let view = View::new(&self.memory, &NMCUSTOMDRAW, lparam);
+                    let stage = view.get32(self, NMCD_STAGE);
+                    let r = crate::win32::gdi::read_rect(self, view.at(NMCD_RECT)).unwrap();
+                    let more = format!("{} {} {} {} {} {:x}", r.left, r.top, r.right, r.bottom, view.get32(self, NMCD_STATE), view.get32(self, NMCD_LPARAM));
+                    let item = view.get32(self, NMCD_ITEM) as i32;
+                    self.seen.push(Seen(code, stage as i32, item, Some(more)));
+                    return Some(self.draw_answers.get(&stage).copied().unwrap_or(0));
+                }
+                // HDN_GETDISPINFO: answered with `dispinfo`.
+                -309 | -329 => {
+                    use crate::win32::header::{NMHDDISPINFO, NMHDI_IMAGE, NMHDI_ITEM, NMHDI_MASK, NMHDI_TEXT, NMHDI_CCH};
+                    let view = View::new(&self.memory, &NMHDDISPINFO, lparam);
+                    let (item, mask) = (view.get32(self, NMHDI_ITEM) as i32, view.get32(self, NMHDI_MASK));
+                    let (text, image, extra) = self.dispinfo.clone();
+                    let (at, capacity) = (view.get32(self, NMHDI_TEXT), view.get32(self, NMHDI_CCH));
+                    assert!(capacity as usize > text.len());
+                    if code == -329 {
+                        self.memory.write_bytes(at, &crate::win32::nt6::testing::wide(&text)).unwrap();
+                    } else {
+                        self.memory.write_bytes(at, &[text.as_bytes(), b"\0"].concat()).unwrap();
+                    }
+                    view.set(self, NMHDI_IMAGE, image as u32);
+                    view.set(self, NMHDI_MASK, mask | extra);
+                    Seen(code, item, mask as i32, None)
+                }
                 -399..=-300 => {
                     let view = View::new(&self.memory, &crate::win32::header::NMHEADER, lparam);
                     let item = view.get32(self, crate::win32::header::NMH_ITEM) as i32;
@@ -3730,8 +3938,16 @@ mod tests {
                     let width = if pitem == 0 {
                         -1
                     } else {
+                        // The width, or the order (HDN_ENDDRAG).
                         let hditem = View::new(&self.memory, &crate::win32::header::HDITEM, pitem);
-                        if hditem.get32(self, 0) & 1 != 0 { hditem.get32(self, 1) as i32 } else { -1 }
+                        let mask = hditem.get32(self, 0);
+                        if mask & 1 != 0 {
+                            hditem.get32(self, 1) as i32
+                        } else if mask & 0x80 != 0 {
+                            hditem.get32(self, 8) as i32
+                        } else {
+                            -1
+                        }
                     };
                     Seen(code, item, width, None)
                 }
@@ -4217,5 +4433,404 @@ mod tests {
         let memory = crate::win32::nt6::testing::Sparse::new(4);
         let view = crate::win32::x64::View::new(&memory, &NMLISTVIEW, 0);
         assert_eq!((view.at(4), view.at(5), view.at(11)), (12, 16, 40));
+    }
+
+    // ── Column order and dragging (#605), alignment (#606), the header's
+    // custom and owner drawing (#607) ──
+
+    const HDN_BEGINDRAG: i32 = -310;
+    const HDN_ENDDRAG: i32 = -311;
+
+    /// LVM_GETCOLUMNORDERARRAY's answer.
+    fn column_order_of(ctx: &ApiContext, program: &mut Program, list: u32, count: u32) -> Vec<u32> {
+        let array = 0x7_4000;
+        assert_eq!(listview_proc(ctx, program, list, 0x103B, count, array), 1, "LVM_GETCOLUMNORDERARRAY");
+        (0..count).map(|i| program.read_u32(array + 4 * i).unwrap()).collect()
+    }
+
+    fn subitem_rect(ctx: &ApiContext, program: &mut Program, list: u32, item: u32, sub: u32) -> crate::win32::gfx::Rect {
+        let rect = 0x7_5000;
+        let _ = program.write_u32(rect, LVIR_BOUNDS);
+        let _ = program.write_u32(rect + 4, sub);
+        assert_eq!(listview_proc(ctx, program, list, 0x1038, item, rect), 1);
+        crate::win32::gdi::read_rect(program, rect).unwrap()
+    }
+
+    /// #605: LVM_SETCOLUMNORDERARRAY puts the columns in the header's
+    /// order (HDM_GETORDERARRAY, LVM_GETCOLUMNORDERARRAY say it, a wrong
+    /// array is refused); the cells, the item's label (the first column's,
+    /// wherever it is) and the hit tests follow it; LVCF_ORDER sets a
+    /// column's place (LVM_SETCOLUMN, LVM_INSERTCOLUMN) and LVM_GETCOLUMN
+    /// gives it. In both layouts.
+    #[test]
+    fn the_columns_follow_the_headers_order() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60), ("Kind", 80)], &["One", "Two"]);
+            assert_eq!(column_order_of(&ctx, &mut program, list, 3), vec![0, 1, 2]);
+            let array = 0x7_4100;
+            for (i, index) in [2u32, 0, 1].into_iter().enumerate() {
+                let _ = program.write_u32(array + 4 * i as u32, index);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x103A, 3, array), 1, "LVM_SETCOLUMNORDERARRAY");
+            assert_eq!(column_order_of(&ctx, &mut program, list, 3), vec![2, 0, 1], "{ptr_size}");
+            let header = header_of(&ctx, list);
+            let hd_array = 0x7_4200;
+            assert_eq!(send(&ctx, &mut program, header, 0x1211, 3, hd_array), 1, "HDM_GETORDERARRAY");
+            assert_eq!(program.read_u32(hd_array), Some(2));
+            // Kind first (0..80), then Name (80..180), then Size.
+            let height = ListFont::of(&ctx, list).header_height();
+            let row = ListFont::of(&ctx, list).row_height(None);
+            use crate::win32::gfx::Rect;
+            assert_eq!(subitem_rect(&ctx, &mut program, list, 0, 2), Rect::new(0, height, 80, height + row));
+            assert_eq!(subitem_rect(&ctx, &mut program, list, 0, 1), Rect::new(180, height, 240, height + row));
+            let label = 0x7_5100;
+            let _ = program.write_u32(label, LVIR_LABEL);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100E, 1, label), 1);
+            let label = crate::win32::gdi::read_rect(&mut program, label).unwrap();
+            assert_eq!((label.left, label.right), (82, 180), "the label in the first column's cell");
+            let y = height + row + row / 2;
+            assert_eq!(hit_test(&ctx, &mut program, list, 10, y, true), (1, 2, LVHT_ONITEMLABEL), "Kind is on the left");
+            assert_eq!(hit_test(&ctx, &mut program, list, 85, y, false).0, 1, "the label where Name is");
+            assert_eq!(hit_test(&ctx, &mut program, list, 200, y, true), (1, 1, LVHT_ONITEMLABEL));
+            // The header's titles in that order.
+            let rect = 0x7_0000;
+            send(&ctx, &mut program, header, 0x1207, 0, rect);
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, rect), Some(Rect::new(80, 0, 180, height)));
+            // A wrong array (a column twice) changes nothing.
+            for (i, index) in [0u32, 0, 1].into_iter().enumerate() {
+                let _ = program.write_u32(array + 4 * i as u32, index);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x103A, 3, array), 0);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x103B, 2, 0x7_4000), 0, "too small an array");
+            // LVM_GETCOLUMN's iOrder; LVM_SETCOLUMN's LVCF_ORDER.
+            let column = 0x5_0000;
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVCOLUMN, column);
+            view.set(&mut program, 0, LVCF_ORDER);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x105F, 0, column), 1);
+            assert_eq!(view.get32(&mut program, 7), 1, "Name is second");
+            view.set(&mut program, 7, 2);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1060, 2, column), 1);
+            assert_eq!(column_order_of(&ctx, &mut program, list, 3), vec![0, 1, 2], "Kind put last");
+            // LVM_INSERTCOLUMN with LVCF_ORDER 0: first, the others after.
+            program.write_bytes(0x6_F000, &crate::win32::nt6::testing::wide("Date")).unwrap();
+            for (field, value) in [(0, 0x7 | LVCF_ORDER), (1, 0), (2, 50), (3, 0x6_F000), (7, 0)] {
+                view.set(&mut program, field, value);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1061, 3, column), 3);
+            assert_eq!(column_order_of(&ctx, &mut program, list, 4), vec![3, 0, 1, 2]);
+            assert_eq!(subitem_rect(&ctx, &mut program, list, 0, 1).left, 150);
+        }
+    }
+
+    /// #605: with LVS_EX_HEADERDRAGDROP (the header's HDS_DRAGDROP) a
+    /// title pressed and dragged sideways past SM_CXDRAG is HDN_BEGINDRAG;
+    /// let go, HDN_ENDDRAG with the order it goes to (a place right of it
+    /// counted without it), then NM_RELEASEDCAPTURE, no click; the column
+    /// moves unless HDN_ENDDRAG is answered TRUE. Without the style the
+    /// list refuses HDN_BEGINDRAG and nothing moves. In both layouts.
+    #[test]
+    fn a_title_dragged_sideways_moves_its_column() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60), ("Kind", 80)], &["One"]);
+            let header = header_of(&ctx, list);
+            let drag_drop = crate::win32::header::HDS_DRAGDROP;
+            assert_eq!(ctx.shared.borrow().gui.window(header).unwrap().style & drag_drop, 0);
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_HEADERDRAGDROP, LVS_EX_HEADERDRAGDROP);
+            assert_eq!(ctx.shared.borrow().gui.window(header).unwrap().style & drag_drop, drag_drop, "LVS_EX_HEADERDRAGDROP is HDS_DRAGDROP");
+            program.take();
+            // Name dragged into Kind's right half: after it, order 2.
+            send(&ctx, &mut program, header, 0x0201, 0, at(30, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(32, 5));
+            assert_eq!(program.take(), vec![], "not yet: under SM_CXDRAG");
+            send(&ctx, &mut program, header, 0x0200, 1, at(40, 5));
+            assert_eq!(program.take(), vec![Seen(HDN_BEGINDRAG, 0, -1, None)], "{ptr_size}");
+            send(&ctx, &mut program, header, 0x0200, 1, at(220, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(220, 5));
+            assert_eq!(program.take(), vec![Seen(HDN_ENDDRAG, 0, 2, None), Seen(-16, 0, 0, None)], "{ptr_size}");
+            assert_eq!(column_order_of(&ctx, &mut program, list, 3), vec![1, 2, 0]);
+            assert_eq!(subitem_rect(&ctx, &mut program, list, 0, 2).left, 60);
+            // Kind (60..140) dropped on Size's left half: first.
+            send(&ctx, &mut program, header, 0x0201, 0, at(100, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(10, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(10, 5));
+            assert_eq!(program.take(), vec![Seen(HDN_BEGINDRAG, 2, -1, None), Seen(HDN_ENDDRAG, 2, 0, None), Seen(-16, 0, 0, None)]);
+            assert_eq!(column_order_of(&ctx, &mut program, list, 3), vec![2, 1, 0]);
+            // Refused when dropped: it stays.
+            program.answers.insert(HDN_ENDDRAG, 1);
+            send(&ctx, &mut program, header, 0x0201, 0, at(10, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(230, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(230, 5));
+            assert_eq!(program.take(), vec![Seen(HDN_BEGINDRAG, 2, -1, None), Seen(HDN_ENDDRAG, 2, 2, None), Seen(-16, 0, 0, None)]);
+            assert_eq!(column_order_of(&ctx, &mut program, list, 3), vec![2, 1, 0]);
+            program.answers.clear();
+            // A press let go where it was is still a click.
+            send(&ctx, &mut program, header, 0x0201, 0, at(10, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(11, 5));
+            assert_eq!(program.take(), vec![Seen(LVN_COLUMNCLICK as i32, -1, 2, None), Seen(HDN_ITEMCLICK, 2, -1, None), Seen(-16, 0, 0, None)]);
+            // Without LVS_EX_HEADERDRAGDROP the list refuses the drag (a
+            // header given HDS_DRAGDROP by hand): nothing moves.
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_HEADERDRAGDROP, 0);
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style |= drag_drop;
+            send(&ctx, &mut program, header, 0x0201, 0, at(10, 5));
+            send(&ctx, &mut program, header, 0x0200, 1, at(230, 5));
+            send(&ctx, &mut program, header, 0x0202, 0, at(230, 5));
+            assert_eq!(program.take(), vec![Seen(-16, 0, 0, None)]);
+            assert_eq!(column_order_of(&ctx, &mut program, list, 3), vec![2, 1, 0]);
+        }
+    }
+
+    /// The drop place and order of a title dragged (#605): before an
+    /// item's middle is before it; the order counts the dragged item out
+    /// when it goes right.
+    #[test]
+    fn a_dropped_title_goes_to_the_nearest_divider() {
+        let mut header = crate::win32::header::Header::default();
+        for (i, width) in [100, 60, 80].into_iter().enumerate() {
+            header.insert(i, crate::win32::header::HeaderItem { width, ..Default::default() }, None);
+        }
+        assert_eq!([-5, 49, 50, 129, 130, 199, 200, 400].map(|x| header.drop_place(x, 20)), [0, 0, 1, 1, 2, 2, 3, 3]);
+        assert_eq!([0, 1, 2, 3].map(|place| header.order_at(0, place)), [0, 0, 1, 2]);
+        assert_eq!([0, 1, 2, 3].map(|place| header.order_at(2, place)), [0, 1, 2, 2]);
+        header.move_to(0, 2);
+        assert_eq!(header.order, vec![1, 2, 0]);
+        header.move_to(0, 9);
+        assert_eq!(header.order, vec![1, 2, 0]);
+    }
+
+    /// #606: a subitem's text sits by its column's format: 6 in from the
+    /// cell's left, 6 in from its right (LVCFMT_RIGHT) or in the middle
+    /// (LVCFMT_CENTER), cut to the room with an ellipsis; the first
+    /// column is left-aligned whatever its format; a column moved (#605)
+    /// takes its format along. The bitmap face and a TrueType one.
+    #[test]
+    fn report_cells_follow_their_columns_alignment() {
+        let ctx = ApiContext::default();
+        let columns: Vec<(Vec<u8>, i32)> = vec![(b"Name".to_vec(), 100), (b"Size".to_vec(), 80), (b"Kind".to_vec(), 90)];
+        let mut item = ListItem::default();
+        item.set_text(0, Some(b"a.txt".to_vec()));
+        item.set_text(1, Some(b"12 KB".to_vec()));
+        item.set_text(2, Some(b"Text".to_vec()));
+        let mut fonts = vec![ListFont { handle: 0, truetype: None }];
+        if let Some((handle, truetype)) = dejavu(&ctx) {
+            fonts.push(ListFont { handle, truetype: Some(truetype) });
+        }
+        for font in fonts {
+            let mut layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &columns, 400);
+            layout.formats = vec![LVCFMT_RIGHT, LVCFMT_RIGHT, LVCFMT_CENTER];
+            let texts = report_texts(&layout, &font, std::slice::from_ref(&item), false, false);
+            let x: Vec<i32> = texts.iter().map(|t| t.x).collect();
+            let (size, kind) = (font.width(b"12 KB"), font.width(b"Text"));
+            assert_eq!(x, vec![4, 180 - 6 - size, 180 + 6 + (90 - 12 - kind) / 2], "left (the first column), right, centre");
+            // Moved: Kind first (0..90), Name, then Size (190..270).
+            layout.order = vec![2, 0, 1];
+            let texts = report_texts(&layout, &font, std::slice::from_ref(&item), false, false);
+            let x: Vec<i32> = texts.iter().map(|t| t.x).collect();
+            assert_eq!(x, vec![94, 270 - 6 - size, 6 + (90 - 12 - kind) / 2]);
+            // Too narrow: cut to the room, still against the right.
+            let narrow: Vec<(Vec<u8>, i32)> = vec![(b"Name".to_vec(), 100), (b"Size".to_vec(), 40)];
+            let mut layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &narrow, 400);
+            layout.formats = vec![0, LVCFMT_RIGHT];
+            let (at, shown, clip) = layout.subitem_text(&font, 0, 1, b"1234567 KB").unwrap();
+            assert!(shown.ends_with(b"...") && font.width(&shown) <= 40 - 12, "{:?}", String::from_utf8_lossy(&shown));
+            assert_eq!((at + font.width(&shown), clip.left, clip.right), (140 - 6, 100, 138));
+        }
+    }
+
+    /// #606: a column inserted LVCFMT_RIGHT or LVCFMT_CENTER keeps that
+    /// format in its header item (HDF_RIGHT, HDF_CENTER), which the
+    /// list's layout takes; the first column's is left.
+    #[test]
+    fn a_columns_format_is_its_header_items() {
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+        let column = 0x5_0000;
+        for (index, fmt) in [LVCFMT_RIGHT, LVCFMT_RIGHT, LVCFMT_CENTER].into_iter().enumerate() {
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVCOLUMN, column);
+            for (field, value) in [(0, 0x3), (1, fmt), (2, 60)] {
+                view.set(&mut program, field, value);
+            }
+            listview_proc(&ctx, &mut program, list, 0x1061, index as u32, column);
+        }
+        let columns = with_list(&ctx, list, |l| l.columns.clone());
+        let layout = report_layout(&ctx, list, &columns);
+        assert_eq!(layout.formats.iter().map(|f| f & 3).collect::<Vec<_>>(), vec![0, LVCFMT_RIGHT, LVCFMT_CENTER]);
+    }
+
+    /// The header made the parent's own (as a program subclassing the
+    /// list hears it, WinForms' ListView): its notifications go straight
+    /// to the program.
+    fn header_to_program(ctx: &ApiContext, list: u32) -> u32 {
+        let header = header_of(ctx, list);
+        ctx.shared.borrow_mut().gui.window_mut(header).unwrap().parent = PARENT;
+        header
+    }
+
+    fn cd(stage: u32, item: i32, rect: (i32, i32, i32, i32), state: u32, lparam: u32) -> Seen {
+        Seen(-12, stage as i32, item, Some(format!("{} {} {} {} {state} {lparam:x}", rect.0, rect.1, rect.2, rect.3)))
+    }
+
+    /// #607: painting the header asks its parent NM_CUSTOMDRAW: the
+    /// whole (CDDS_PREPAINT, the client rectangle); answered
+    /// CDRF_NOTIFYITEMDRAW, each item left to right (CDDS_ITEMPREPAINT,
+    /// its rectangle, index and lParam), and CDRF_NOTIFYPOSTPAINT the
+    /// whole after (CDDS_POSTPAINT) and an item after it; items skipped
+    /// (CDRF_SKIPDEFAULT) get no post-paint. The list hands none of it on
+    /// to its own parent. In both layouts.
+    #[test]
+    fn the_header_asks_its_parent_to_custom_draw() {
+        use crate::win32::header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT};
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One"]);
+            let header = header_of(&ctx, list);
+            let h = ListFont::of(&ctx, list).header_height();
+            program.take();
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(program.take(), vec![], "the list keeps its header's custom drawing");
+            header_to_program(&ctx, list);
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(program.take(), vec![cd(CDDS_PREPAINT, 0, (0, 0, 300, h), 0, 0), cd(CDDS_ITEMPREPAINT, 0, (0, 0, 100, h), 0, 0), cd(CDDS_ITEMPREPAINT, 1, (100, 0, 160, h), 0, 0)], "{ptr_size}");
+            // Items in the header's order, with their lParam; post-paints.
+            let array = 0x7_4100;
+            let _ = program.write_u32(array, 1);
+            let _ = program.write_u32(array + 4, 0);
+            listview_proc(&ctx, &mut program, list, 0x103A, 2, array);
+            crate::win32::header::with_header(&ctx, header, |h| h.items[1].lparam = 0xBEEF);
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT);
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, CDRF_NOTIFYPOSTPAINT);
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(
+                program.take(),
+                vec![
+                    cd(CDDS_PREPAINT, 0, (0, 0, 300, h), 0, 0),
+                    cd(CDDS_ITEMPREPAINT, 1, (0, 0, 60, h), 0, 0xBEEF),
+                    cd(CDDS_ITEMPOSTPAINT, 1, (0, 0, 60, h), 0, 0xBEEF),
+                    cd(CDDS_ITEMPREPAINT, 0, (60, 0, 160, h), 0, 0),
+                    cd(CDDS_ITEMPOSTPAINT, 0, (60, 0, 160, h), 0, 0),
+                    cd(CDDS_POSTPAINT, 0, (0, 0, 300, h), 0, 0)
+                ],
+                "{ptr_size}"
+            );
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, CDRF_SKIPDEFAULT | CDRF_NOTIFYPOSTPAINT);
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(program.take().iter().filter(|s| s.1 == CDDS_ITEMPOSTPAINT as i32).count(), 0, "skipped: no post-paint");
+            // A pressed title is CDIS_SELECTED.
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, 0);
+            send(&ctx, &mut program, header, 0x0201, 0, at(80, 5));
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert!(program.take().contains(&cd(CDDS_ITEMPREPAINT, 0, (60, 0, 160, h), 1, 0)));
+            send(&ctx, &mut program, header, 0x0202, 0, at(80, 5));
+            // CDRF_SKIPDEFAULT at the start: no items asked.
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_SKIPDEFAULT | CDRF_NOTIFYITEMDRAW);
+            program.take();
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(program.take().len(), 1);
+        }
+    }
+
+    /// #607: an HDF_OWNERDRAW item is drawn by the parent (WM_DRAWITEM:
+    /// ODT_HEADER, the header's id, the item, ODS_SELECTED when pressed,
+    /// the header, its rectangle and lParam), the others by the header.
+    #[test]
+    fn an_owner_drawn_header_item_is_drawn_by_its_parent() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &[]);
+            let header = header_to_program(&ctx, list);
+            let h = ListFont::of(&ctx, list).header_height();
+            crate::win32::header::with_header(&ctx, header, |hd| {
+                hd.items[1].fmt |= crate::win32::header::HDF_OWNERDRAW;
+                hd.items[1].lparam = 0x77;
+            });
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            let id = ctx.shared.borrow().gui.window(header).unwrap().id;
+            assert_eq!(program.drawn, vec![(crate::win32::header::ODT_HEADER, id, 1, 0, header, crate::win32::gfx::Rect::new(100, 0, 160, h), 0x77)], "{ptr_size}");
+            program.drawn.clear();
+            send(&ctx, &mut program, header, 0x0201, 0, at(130, 5));
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(program.drawn.iter().map(|d| d.3).collect::<Vec<_>>(), vec![1], "ODS_SELECTED");
+        }
+    }
+
+    /// #607: an item whose text is LPSTR_TEXTCALLBACK (or image
+    /// I_IMAGECALLBACK) is asked of the parent when shown or got
+    /// (HDN_GETDISPINFO: the item, the mask of what is wanted, a buffer),
+    /// in its character set, every time unless it answers
+    /// HDI_DI_SETITEM, which keeps the answer. A list's header asks
+    /// through the list, which hands it to its parent. Both layouts.
+    #[test]
+    fn a_callback_title_is_asked_of_the_parent() {
+        use crate::win32::header::{CALLBACK, HDI_DI_SETITEM, HDI_IMAGE, HDI_TEXT, HDITEM};
+        for ptr_size in [4, 8] {
+            for through_list in [false, true] {
+                let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+                fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &[]);
+                let header = if through_list { header_of(&ctx, list) } else { header_to_program(&ctx, list) };
+                let item = 0x7_1000;
+                let hditem = crate::win32::x64::View::new(&program, &HDITEM, item);
+                for (field, value) in [(0, HDI_TEXT | HDI_IMAGE), (2, CALLBACK), (7, CALLBACK)] {
+                    hditem.set(&mut program, field, value);
+                }
+                assert_eq!(send(&ctx, &mut program, header, 0x120C, 1, item), 1);
+                program.take();
+                program.dispinfo = ("Bytes".into(), 3, 0);
+                // HDM_GETITEMW asks.
+                for (field, value) in [(0, HDI_TEXT | HDI_IMAGE), (2, 0x7_2000), (4, 32), (7, 0)] {
+                    hditem.set(&mut program, field, value);
+                }
+                assert_eq!(send(&ctx, &mut program, header, 0x120B, 1, item), 1);
+                // The parent is ANSI: -309 (through the list too, which
+                // takes Unicode from its header).
+                assert_eq!(program.take(), vec![Seen(-309, 1, (HDI_TEXT | HDI_IMAGE) as i32, None)], "{ptr_size} {through_list}");
+                assert_eq!((crate::win32::nt6::read_text(&mut program, 0x7_2000, true).as_str(), hditem.get32(&mut program, 7)), ("Bytes", 3));
+                // Painting asks again; HDI_DI_SETITEM keeps the answer.
+                program.dispinfo = ("Octets".into(), 2, HDI_DI_SETITEM);
+                crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+                assert_eq!(program.take().iter().filter(|s| s.0 == -309).count(), 1);
+                crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+                assert_eq!(program.take().iter().filter(|s| s.0 == -309).count(), 0, "kept");
+                let kept = crate::win32::header::with_header(&ctx, header, |h| h.items[1].clone());
+                assert_eq!((kept.text.as_slice(), kept.image, kept.callback), (&b"Octets"[..], 2, 0));
+            }
+        }
+    }
+
+    /// #607: NMCUSTOMDRAW and NMHDDISPINFO in Windows' layouts: the stage
+    /// after a 24-byte NMHDR on 64-bit, the DC, the rectangle, the item;
+    /// HDN_GETDISPINFO's codes, ANSI and Unicode, and the drag codes one
+    /// for both.
+    #[test]
+    fn custom_draw_and_dispinfo_structures_have_windows_layouts() {
+        use crate::win32::header::*;
+        assert_eq!((NMCUSTOMDRAW.size(false), NMCUSTOMDRAW.size(true)), (48, 80));
+        assert_eq!((NMHDDISPINFO.size(false), NMHDDISPINFO.size(true)), (36, 56));
+        for (ptr_size, at) in [(4, [12, 16, 20, 36, 40, 44]), (8, [24, 32, 40, 56, 64, 72])] {
+            let memory = crate::win32::nt6::testing::Sparse::new(ptr_size);
+            let view = crate::win32::x64::View::new(&memory, &NMCUSTOMDRAW, 0);
+            assert_eq!([NMCD_STAGE, NMCD_HDC, NMCD_RECT, NMCD_ITEM, NMCD_STATE, NMCD_LPARAM].map(|f| view.at(f)), at);
+        }
+        let memory = crate::win32::nt6::testing::Sparse::new(8);
+        let view = crate::win32::x64::View::new(&memory, &NMHDDISPINFO, 0);
+        assert_eq!([NMHDI_ITEM, NMHDI_MASK, NMHDI_TEXT, NMHDI_CCH, NMHDI_IMAGE, NMHDI_LPARAM].map(|f| view.at(f)), [24, 28, 32, 40, 44, 48]);
+        assert_eq!(ansi_code(HDN_GETDISPINFOW), -309i32 as u32);
+        assert_eq!(wide_code(-309i32 as u32), HDN_GETDISPINFOW);
+        for code in -319..=-310 {
+            assert_eq!((ansi_code(code as u32), wide_code(code as u32)), (code as u32, code as u32));
+        }
+    }
+
+    /// #607: the DC a parent custom-draws in starts in the header's font
+    /// and text colour; what it selects and sets (CDRF_NEWFONT) is read
+    /// back.
+    #[test]
+    fn custom_drawing_starts_in_the_headers_font_and_colour() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hdc = crate::win32::gdi::dispatch(&ctx, &mut memory, &crate::kernel::pe::ImportName::ByName("CreateCompatibleDC".into()), &[0]).unwrap().value;
+        assert_eq!(crate::win32::header::dc_font_colour(&ctx, hdc, Some((0x1234, 0x102030))), (0x1234, 0x102030));
+        ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc).unwrap().attrs.text_color = 0x0000FF; // COLORREF red
+        assert_eq!(crate::win32::header::dc_font_colour(&ctx, hdc, None), (0x1234, 0xFF0000));
     }
 }

@@ -51,6 +51,24 @@ const HDI_F_STATE: usize = 11;
 /// HDLAYOUT: the rectangle to lay the header out in, and the WINDOWPOS
 /// to fill.
 const HDLAYOUT: Layout = Layout::new(&[F::P, F::P]);
+/// NMCUSTOMDRAW: NMHDR, dwDrawStage, hdc, rc, dwItemSpec, uItemState,
+/// lItemlParam (#607).
+pub const NMCUSTOMDRAW: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::P, F::A(4), F::P, F::D, F::P]);
+pub const NMCD_STAGE: usize = 4;
+pub const NMCD_HDC: usize = 5;
+pub const NMCD_RECT: usize = 6;
+pub const NMCD_ITEM: usize = 7;
+pub const NMCD_STATE: usize = 8;
+pub const NMCD_LPARAM: usize = 9;
+/// NMHDDISPINFO: NMHDR, iItem, mask, pszText, cchTextMax, iImage, lParam
+/// (#607).
+pub const NMHDDISPINFO: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::D, F::P, F::D, F::D, F::P]);
+pub const NMHDI_ITEM: usize = 4;
+pub const NMHDI_MASK: usize = 5;
+pub const NMHDI_TEXT: usize = 6;
+pub const NMHDI_CCH: usize = 7;
+pub const NMHDI_IMAGE: usize = 8;
+pub const NMHDI_LPARAM: usize = 9;
 
 /// HDITEM's mask.
 pub const HDI_WIDTH: u32 = 0x1;
@@ -62,6 +80,10 @@ pub const HDI_IMAGE: u32 = 0x20;
 pub const HDI_ORDER: u32 = 0x80;
 pub const HDI_FILTER: u32 = 0x100;
 pub const HDI_STATE: u32 = 0x200;
+/// HDN_GETDISPINFO's answer: keep what was given (no more callbacks).
+pub const HDI_DI_SETITEM: u32 = 0x10;
+/// LPSTR_TEXTCALLBACK's and I_IMAGECALLBACK's value.
+pub const CALLBACK: u32 = u32::MAX;
 
 /// HDITEM's fmt: where the title goes, the sort arrows, an image.
 pub const HDF_LEFT: u32 = 0;
@@ -72,10 +94,14 @@ pub const HDF_SORTDOWN: u32 = 0x200;
 pub const HDF_SORTUP: u32 = 0x400;
 pub const HDF_IMAGE: u32 = 0x800;
 pub const HDF_STRING: u32 = 0x4000;
+/// The parent draws the item (WM_DRAWITEM, ODT_HEADER).
+pub const HDF_OWNERDRAW: u32 = 0x8000;
 
 /// The header's styles.
 pub const HDS_BUTTONS: u32 = 0x2;
 pub const HDS_HIDDEN: u32 = 0x8;
+/// Titles are dragged sideways to reorder the items (#605).
+pub const HDS_DRAGDROP: u32 = 0x40;
 pub const HDS_FULLDRAG: u32 = 0x80;
 pub const HDS_NOSIZING: u32 = 0x800;
 
@@ -124,21 +150,38 @@ pub const HDN_DIVIDERDBLCLICKW: u32 = -325i32 as u32;
 pub const HDN_BEGINTRACKW: u32 = -326i32 as u32;
 pub const HDN_ENDTRACKW: u32 = -327i32 as u32;
 pub const HDN_TRACKW: u32 = -328i32 as u32;
+pub const HDN_GETDISPINFOW: u32 = -329i32 as u32;
 pub const HDN_BEGINDRAG: u32 = -310i32 as u32;
 pub const HDN_ENDDRAG: u32 = -311i32 as u32;
+/// Custom drawing (#607): NM_CUSTOMDRAW's stages and answers.
+pub const NM_CUSTOMDRAW: u32 = -12i32 as u32;
+pub const CDDS_PREPAINT: u32 = 0x1;
+pub const CDDS_POSTPAINT: u32 = 0x2;
+pub const CDDS_ITEM: u32 = 0x10000;
+pub const CDDS_ITEMPREPAINT: u32 = CDDS_ITEM | CDDS_PREPAINT;
+pub const CDDS_ITEMPOSTPAINT: u32 = CDDS_ITEM | CDDS_POSTPAINT;
+pub const CDRF_NEWFONT: u32 = 0x2;
+pub const CDRF_SKIPDEFAULT: u32 = 0x4;
+pub const CDRF_NOTIFYPOSTPAINT: u32 = 0x10;
+pub const CDRF_NOTIFYITEMDRAW: u32 = 0x20;
+pub const CDIS_SELECTED: u32 = 0x1;
+/// WM_DRAWITEM's control type for a header item.
+pub const ODT_HEADER: u32 = 100;
 /// A right click (plain NMHDR).
 pub const NM_RCLICK: u32 = -5i32 as u32;
 pub const NM_RELEASEDCAPTURE: u32 = -16i32 as u32;
 
-/// The ANSI code of a Unicode HDN_* one (and the Unicode one of an ANSI
-/// one): HDN_ITEMCHANGINGA is -300, HDN_ITEMCHANGINGW -320.
+/// The ANSI code of a Unicode HDN_* one: HDN_ITEMCHANGINGA is -300,
+/// HDN_ITEMCHANGINGW -320, down to HDN_GETDISPINFO (-309, -329). The
+/// codes between (HDN_BEGINDRAG -310 to HDN_OVERFLOWCLICK -319) are one
+/// for both.
 pub fn ansi_code(wide: u32) -> u32 {
-    if (-339..=-320).contains(&(wide as i32)) { wide.wrapping_add(20) } else { wide }
+    if (-329..=-320).contains(&(wide as i32)) { wide.wrapping_add(20) } else { wide }
 }
 
 /// The Unicode code of an ANSI HDN_* one (any other unchanged).
 pub fn wide_code(code: u32) -> u32 {
-    if (-319..=-300).contains(&(code as i32)) && !matches!(code, HDN_BEGINDRAG | HDN_ENDDRAG) { code.wrapping_sub(20) } else { code }
+    if (-309..=-300).contains(&(code as i32)) { code.wrapping_sub(20) } else { code }
 }
 
 /// How near a divider (each side of it) the pointer grabs it, as Wine's
@@ -150,6 +193,8 @@ const BITMAP_MARGIN: i32 = 6;
 const TEXT_MARGIN: i32 = 5;
 /// The sort arrow's width and the room beside it.
 const ARROW: i32 = 7;
+/// How far a title is dragged before it moves (SM_CXDRAG).
+const DRAG_DISTANCE: i32 = 4;
 const VK_ESCAPE: u32 = 0x1B;
 
 const WM_NOTIFY: u32 = 0x004E;
@@ -164,13 +209,22 @@ pub struct HeaderItem {
     pub image: i32,
     pub bitmap: u32,
     pub state: u32,
+    /// What the parent gives when asked (HDN_GETDISPINFO): HDI_TEXT for
+    /// LPSTR_TEXTCALLBACK, HDI_IMAGE for I_IMAGECALLBACK (#607).
+    pub callback: u32,
 }
 
 /// What the left button is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drag {
-    /// Pressed on an item (HDS_BUTTONS): it is clicked when let go on it.
-    Press { item: usize, inside: bool },
+    /// Pressed on an item (HDS_BUTTONS): it is clicked when let go on it;
+    /// with HDS_DRAGDROP it is dragged once the pointer goes
+    /// `DRAG_DISTANCE` sideways from `from` (unless the parent `refused`
+    /// HDN_BEGINDRAG).
+    Press { item: usize, inside: bool, from: i32, refused: bool },
+    /// Dragging item `item`'s title (#605), grabbed `grab` right of its
+    /// left edge, the pointer at `x`.
+    Move { item: usize, grab: i32, x: i32 },
     /// Dragging item `item`'s divider; the pointer is `offset` left of
     /// it; its width so far.
     Track { item: usize, offset: i32, width: i32 },
@@ -223,6 +277,31 @@ impl Header {
     /// Item `index`'s place left to right.
     pub fn order_of(&self, index: usize) -> Option<usize> {
         self.order.iter().position(|&slot| slot == index)
+    }
+
+    /// Where a title dropped at `x` goes, as a place between the items
+    /// left to right (0 before the first, the count after the last): the
+    /// divider nearest it, an item's left half being before it.
+    pub fn drop_place(&self, x: i32, height: i32) -> usize {
+        let rects = self.rects(height);
+        self.order.iter().position(|&index| x < (rects[index].left + rects[index].right) / 2).unwrap_or(self.order.len())
+    }
+
+    /// The order item `index` takes dropped at `place` (HDN_ENDDRAG's
+    /// iOrder): a place right of where it is counts it out.
+    pub fn order_at(&self, index: usize, place: usize) -> usize {
+        let from = self.order_of(index).unwrap_or(0);
+        let to = if place > from { place - 1 } else { place };
+        to.min(self.order.len().saturating_sub(1))
+    }
+
+    /// Put item `index` at `order` left to right, the others keeping
+    /// theirs between them.
+    pub fn move_to(&mut self, index: usize, order: usize) {
+        if let Some(from) = self.order_of(index) {
+            self.order.remove(from);
+            self.order.insert(order.min(self.order.len()), index);
+        }
     }
 
     /// Each item's rectangle, by index, `height` high.
@@ -393,6 +472,8 @@ pub struct Change {
     pub bitmap: u32,
     pub order: i32,
     pub state: u32,
+    /// pszText was LPSTR_TEXTCALLBACK: the parent gives it (#607).
+    pub text_callback: bool,
 }
 
 impl Change {
@@ -400,10 +481,12 @@ impl Change {
     pub fn read(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Self {
         let view = View::new(memory, &HDITEM, va);
         let mask = view.get32(memory, HDI_F_MASK);
+        let text_callback = mask & HDI_TEXT != 0 && view.get32(memory, HDI_F_TEXT) == CALLBACK;
         let text = (mask & HDI_TEXT != 0).then(|| {
             let at = view.get32(memory, HDI_F_TEXT);
-            // LPSTR_TEXTCALLBACK and no text both show nothing.
-            if at < 0x10000 || at == u32::MAX {
+            // LPSTR_TEXTCALLBACK (asked for when shown) and no text: none
+            // kept.
+            if at < 0x10000 || at == CALLBACK {
                 Vec::new()
             } else if wide {
                 unicode::wide_to_ansi(&unicode::read_wstr(memory, at))
@@ -421,6 +504,7 @@ impl Change {
             bitmap: view.get32(memory, HDI_F_BITMAP),
             order: view.get32(memory, HDI_F_ORDER) as i32,
             state: view.get32(memory, HDI_F_STATE),
+            text_callback,
         }
     }
 
@@ -431,6 +515,12 @@ impl Change {
         }
         if let Some(text) = &self.text {
             item.text = text.clone();
+        }
+        if self.mask & HDI_TEXT != 0 {
+            item.callback = if self.text_callback { item.callback | HDI_TEXT } else { item.callback & !HDI_TEXT };
+        }
+        if self.mask & HDI_IMAGE != 0 {
+            item.callback = if self.image == CALLBACK as i32 { item.callback | HDI_IMAGE } else { item.callback & !HDI_IMAGE };
         }
         if self.mask & HDI_FORMAT != 0 {
             item.fmt = self.fmt;
@@ -543,11 +633,7 @@ pub fn set_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
         let Some(item) = h.items.get_mut(index) else { return false };
         change.apply(item);
         if change.mask & HDI_ORDER != 0 {
-            if let Some(from) = h.order_of(index) {
-                h.order.remove(from);
-                let to = (change.order.max(0) as usize).min(h.order.len());
-                h.order.insert(to, index);
-            }
+            h.move_to(index, change.order.max(0) as usize);
         }
         true
     });
@@ -586,12 +672,12 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             u32::from(removed)
         }
         HDM_GETITEMA | HDM_GETITEMW => {
-            let Some((item, order)) = with_header(ctx, hwnd, |h| h.items.get(wparam as usize).cloned().map(|i| (i, h.order_of(wparam as usize).unwrap_or(0)))) else {
-                return 0;
-            };
-            if lparam == 0 {
+            if lparam == 0 || with_header(ctx, hwnd, |h| wparam as usize >= h.items.len()) {
                 return 0;
             }
+            // A callback's text or image: asked of the parent (#607).
+            let item = display_item(ctx, memory, hwnd, wparam as usize);
+            let order = with_header(ctx, hwnd, |h| h.order_of(wparam as usize).unwrap_or(0));
             get_item(memory, lparam, &item, order, msg == HDM_GETITEMW);
             1
         }
@@ -646,8 +732,9 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         HDM_GETIMAGELIST => with_header(ctx, hwnd, |h| h.images),
         HDM_ORDERTOINDEX => with_header(ctx, hwnd, |h| h.order.get(wparam as usize).map_or(wparam, |&i| i as u32)),
         HDM_GETORDERARRAY => {
+            // Room for the items at least, as Windows takes it.
             let order = with_header(ctx, hwnd, |h| h.order.clone());
-            if wparam as usize != order.len() || lparam == 0 {
+            if (wparam as usize) < order.len() || lparam == 0 {
                 return 0;
             }
             for (place, index) in order.into_iter().enumerate() {
@@ -734,8 +821,8 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                     with_header(ctx, hwnd, |h| h.drag = Some(Drag::Track { item: index, offset: right - x, width }));
                     capture(ctx, hwnd);
                 }
-            } else if flags & HHT_ONHEADER != 0 && style & HDS_BUTTONS != 0 {
-                with_header(ctx, hwnd, |h| h.drag = Some(Drag::Press { item: index, inside: true }));
+            } else if flags & HHT_ONHEADER != 0 && style & (HDS_BUTTONS | HDS_DRAGDROP) != 0 {
+                with_header(ctx, hwnd, |h| h.drag = Some(Drag::Press { item: index, inside: true, from: x, refused: false }));
                 capture(ctx, hwnd);
                 invalidate(ctx, hwnd);
             }
@@ -746,12 +833,29 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let (x, y) = point(lparam);
             let size = client_size(ctx, hwnd);
             match with_header(ctx, hwnd, |h| h.drag) {
-                Some(Drag::Press { item, inside }) => {
+                // HDS_DRAGDROP: a title dragged sideways far enough moves
+                // once the parent agrees (HDN_BEGINDRAG answered FALSE;
+                // a list view refuses without LVS_EX_HEADERDRAGDROP).
+                Some(Drag::Press { item, from, refused: false, .. }) if style_of(ctx, hwnd) & HDS_DRAGDROP != 0 && (x - from).abs() >= DRAG_DISTANCE => {
+                    if notify(ctx, memory, hwnd, HDN_BEGINDRAG, item as i32, 0, None) == 0 {
+                        let left = with_header(ctx, hwnd, |h| h.rects(size.1).get(item).map_or(0, |r| r.left));
+                        with_header(ctx, hwnd, |h| h.drag = Some(Drag::Move { item, grab: from - left, x }));
+                    } else {
+                        let inside = with_header(ctx, hwnd, |h| h.hit(x, y, size)) == (HHT_ONHEADER, item as i32);
+                        with_header(ctx, hwnd, |h| h.drag = Some(Drag::Press { item, inside, from, refused: true }));
+                    }
+                    invalidate(ctx, hwnd);
+                }
+                Some(Drag::Press { item, inside, from, refused }) => {
                     let now = with_header(ctx, hwnd, |h| h.hit(x, y, size)) == (HHT_ONHEADER, item as i32);
                     if now != inside {
-                        with_header(ctx, hwnd, |h| h.drag = Some(Drag::Press { item, inside: now }));
+                        with_header(ctx, hwnd, |h| h.drag = Some(Drag::Press { item, inside: now, from, refused }));
                         invalidate(ctx, hwnd);
                     }
+                }
+                Some(Drag::Move { item, grab, .. }) => {
+                    with_header(ctx, hwnd, |h| h.drag = Some(Drag::Move { item, grab, x }));
+                    invalidate(ctx, hwnd);
                 }
                 Some(Drag::Track { item, offset, .. }) => {
                     let left = with_header(ctx, hwnd, |h| h.rects(size.1).get(item).map_or(0, |r| r.left));
@@ -781,9 +885,28 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                     invalidate(ctx, hwnd);
                     let (x, y) = point(lparam);
                     let size = client_size(ctx, hwnd);
-                    if with_header(ctx, hwnd, |h| h.hit(x, y, size)) == (HHT_ONHEADER, item as i32) {
+                    if style_of(ctx, hwnd) & HDS_BUTTONS != 0 && with_header(ctx, hwnd, |h| h.hit(x, y, size)) == (HHT_ONHEADER, item as i32) {
                         notify(ctx, memory, hwnd, HDN_ITEMCLICKW, item as i32, 0, None);
                     }
+                }
+                // A title dropped (#605): HDN_ENDDRAG with the order it
+                // goes to, which the parent may refuse (TRUE); then it
+                // moves there. No click.
+                Some(Drag::Move { item, .. }) => {
+                    let (x, _) = point(lparam);
+                    let height = client_size(ctx, hwnd).1;
+                    let order = with_header(ctx, hwnd, |h| h.order_at(item, h.drop_place(x, height)));
+                    let refused = notify_with(ctx, memory, hwnd, HDN_ENDDRAG, item as i32, 0, |memory, block| {
+                        let hditem = block + NMHEADER.size(memory.ptr_size() == 8);
+                        let view = View::new(memory, &HDITEM, hditem);
+                        view.set(memory, HDI_F_MASK, HDI_ORDER);
+                        view.set(memory, HDI_F_ORDER, order as u32);
+                        Some(hditem)
+                    }) != 0;
+                    if !refused {
+                        with_header(ctx, hwnd, |h| h.move_to(item, order));
+                    }
+                    invalidate(ctx, hwnd);
                 }
                 Some(Drag::Track { item, width, .. }) => {
                     // HDN_ENDTRACK, then the width set (HDN_ITEMCHANGING,
@@ -849,9 +972,63 @@ fn stop_drag(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         Some(Drag::Track { item, width, .. }) => {
             notify(ctx, memory, hwnd, HDN_ENDTRACKW, item as i32, 0, Some((HDI_WIDTH, width)));
         }
-        Some(Drag::Press { .. }) => invalidate(ctx, hwnd),
+        Some(Drag::Press { .. } | Drag::Move { .. }) => invalidate(ctx, hwnd),
         None => {}
     }
+}
+
+/// Item `index` as it is shown: a callback's text or image asked of the
+/// parent (HDN_GETDISPINFO, in its character set), kept when it answers
+/// HDI_DI_SETITEM, as Windows does (#607).
+pub fn display_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> HeaderItem {
+    let Some(mut item) = with_header(ctx, hwnd, |h| h.items.get(index).cloned()) else { return HeaderItem::default() };
+    if item.callback == 0 {
+        return item;
+    }
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(w) if w.parent != 0 => (w.parent, w.id),
+        _ => return item,
+    };
+    let wide = notifies_wide(ctx, hwnd);
+    const CAPACITY: u32 = 260;
+    let x64 = memory.ptr_size() == 8;
+    let size = NMHDDISPINFO.size(x64);
+    let block = user::scratch(ctx, size + 2 * CAPACITY);
+    if block == 0 {
+        return item;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; (size + 2 * CAPACITY) as usize]);
+    let view = View::new(memory, &NMHDDISPINFO, block);
+    let code = if wide { HDN_GETDISPINFOW } else { ansi_code(HDN_GETDISPINFOW) };
+    for (field, value) in [(0, hwnd), (1, id), (2, code), (NMHDI_ITEM, index as u32), (NMHDI_MASK, item.callback), (NMHDI_TEXT, block + size), (NMHDI_CCH, CAPACITY), (NMHDI_IMAGE, item.image as u32), (NMHDI_LPARAM, item.lparam)] {
+        view.set(memory, field, value);
+    }
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    let mask = view.get32(memory, NMHDI_MASK);
+    if item.callback & HDI_TEXT != 0 {
+        let at = view.get32(memory, NMHDI_TEXT);
+        item.text = if at < 0x10000 || at == CALLBACK {
+            Vec::new()
+        } else if wide {
+            unicode::wide_to_ansi(&unicode::read_wstr(memory, at))
+        } else {
+            crate::win32::read_cstr(memory, at)
+        };
+    }
+    if item.callback & HDI_IMAGE != 0 {
+        item.image = view.get32(memory, NMHDI_IMAGE) as i32;
+    }
+    user::free_scratch(ctx, block);
+    if mask & HDI_DI_SETITEM != 0 {
+        item.callback = 0;
+        let kept = item.clone();
+        with_header(ctx, hwnd, |h| {
+            if let Some(slot) = h.items.get_mut(index) {
+                *slot = kept;
+            }
+        });
+    }
+    item
 }
 
 fn point(lparam: u32) -> (i32, i32) {
@@ -901,74 +1078,193 @@ pub fn title_layout(rect: Rect, fmt: u32, text_width: i32, image: Option<i32>, m
     (x, room, arrow)
 }
 
+/// Send the parent NM_CUSTOMDRAW at `stage` (#607): an NMCUSTOMDRAW of
+/// the header's `hdc`, `rect`, item `item` (its state and lParam); the
+/// parent's answer (CDRF_*).
+fn custom_draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, stage: u32, rect: Rect, item: (u32, u32, u32)) -> u32 {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(w) if w.parent != 0 => (w.parent, w.id),
+        _ => return 0,
+    };
+    let size = NMCUSTOMDRAW.size(memory.ptr_size() == 8);
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let view = View::new(memory, &NMCUSTOMDRAW, block);
+    for (field, value) in [(0, hwnd), (1, id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, hdc), (NMCD_ITEM, item.0), (NMCD_STATE, item.1), (NMCD_LPARAM, item.2)] {
+        view.set(memory, field, value);
+    }
+    let _ = crate::win32::gdi::write_rect(memory, view.at(NMCD_RECT), rect);
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    user::free_scratch(ctx, block);
+    result
+}
+
+/// Send the parent WM_DRAWITEM for an HDF_OWNERDRAW item (ODT_HEADER,
+/// ODA_DRAWENTIRE, ODS_SELECTED when pressed; its lParam the item data),
+/// as Windows does (#607).
+fn draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, index: usize, rect: Rect, pressed: bool, data: u32) {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(w) if w.parent != 0 => (w.parent, w.id),
+        _ => return,
+    };
+    let dis = user::scratch(ctx, 80);
+    if dis == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(dis, &[0u8; 80]);
+    let view = View::new(memory, &crate::win32::x64::DRAWITEMSTRUCT, dis);
+    for (field, value) in [(0, ODT_HEADER), (1, id), (2, index as u32), (3, 1), (4, u32::from(pressed)), (5, hwnd), (6, hdc), (8, data)] {
+        view.set(memory, field, value);
+    }
+    let _ = crate::win32::gdi::write_rect(memory, view.at(7), rect);
+    user::send(ctx, memory, parent, 0x002B, id, dis);
+    user::free_scratch(ctx, dis);
+}
+
+/// The DC's font and text colour (as Rgb) after the parent's custom
+/// drawing changed them (CDRF_NEWFONT); `set` puts the header's first.
+pub(crate) fn dc_font_colour(ctx: &ApiContext, hdc: u32, set: Option<(u32, u32)>) -> (u32, u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return set.unwrap_or_default() };
+    if let Some((font, colour)) = set {
+        dc.attrs.font = font;
+        dc.attrs.text_color = crate::win32::gfx::rgb_to_colorref(colour);
+    }
+    (dc.attrs.font, crate::win32::gfx::colorref_to_rgb(dc.attrs.text_color))
+}
+
 /// Paint the header: each item a raised cell with its title (and sort
 /// arrow, image), the pressed one sunk; the rest of the header a cell of
-/// its own.
+/// its own. The parent custom-draws it (NM_CUSTOMDRAW: the whole, then
+/// each item with CDRF_NOTIFYITEMDRAW, which it may draw itself,
+/// CDRF_SKIPDEFAULT, or in its own font and colour, CDRF_NEWFONT) and
+/// draws HDF_OWNERDRAW items (WM_DRAWITEM) (#607). A title being dragged
+/// (#605) follows the pointer, a line where it would go.
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     use crate::win32::gdi::sys_color;
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
+    let client = Rect::new(0, 0, width, height);
     let font = ListFont::of(ctx, hwnd);
-    let header = with_header(ctx, hwnd, |h| h.clone());
+    let count = with_header(ctx, hwnd, |h| h.items.len());
+    // Callbacks answered first (HDN_GETDISPINFO), as Windows asks them.
+    let shown: Vec<HeaderItem> = (0..count).map(|index| display_item(ctx, memory, hwnd, index)).collect();
+    let mut header = with_header(ctx, hwnd, |h| h.clone());
+    header.items = shown;
     let rects = header.rects(height);
+    let style = style_of(ctx, hwnd);
     let pressed = match header.drag {
-        Some(Drag::Press { item, inside: true }) => Some(item),
+        Some(Drag::Press { item, inside: true, .. }) if style & HDS_BUTTONS != 0 => Some(item),
         _ => None,
     };
     let (image_size, _) = crate::win32::comctl32::list_image(ctx, header.images, -1);
     let margin = header.bitmap_margin.unwrap_or(BITMAP_MARGIN);
-    let mut texts = Vec::new();
-    let mut arrows = Vec::new();
-    let mut images = Vec::new();
-    for &index in &header.order {
-        let item = &header.items[index];
-        let rect = rects[index];
-        let image = (item.fmt & HDF_IMAGE != 0 && item.image >= 0).then(|| crate::win32::comctl32::list_image(ctx, header.images, item.image).1).flatten();
-        let (x, room, arrow) = title_layout(rect, item.fmt, font.width(&item.text), image.as_ref().and(image_size.map(|s| s.0)), margin);
-        let push = i32::from(pressed == Some(index));
-        if let (Some(image), Some((_, ih))) = (image, image_size) {
-            images.push((rect.left + margin + push, rect.top + (height - ih) / 2 + push, image));
-        }
-        if let Some(arrow) = arrow {
-            arrows.push((arrow, item.fmt & HDF_SORTUP != 0));
-        }
-        let clip = Rect::new(rect.left + 1, 0, (rect.right - 2).max(rect.left + 1), height);
-        texts.push(ListText { x: x + push, y: font.text_top(0, height) + push, text: font.fit(&item.text, room), clip, color: sys_color(18) });
+    let flags = custom_draw(ctx, memory, hwnd, hdc, CDDS_PREPAINT, client, (0, 0, 0));
+    if flags & CDRF_SKIPDEFAULT != 0 {
+        user::end_paint(ctx, hwnd, hdc);
+        user::free_scratch(ctx, ps);
+        return;
     }
     let right = rects.iter().map(|r| r.right).max().unwrap_or(0);
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
-            p.fill(Rect::new(0, 0, width, height), sys_color(15));
-            for &index in &header.order {
-                let cell = rects[index];
-                if pressed == Some(index) {
-                    p.sunken(cell);
-                } else {
-                    p.raised_button(cell);
-                }
-            }
+            p.fill(client, sys_color(15));
             if right < width {
                 p.raised_button(Rect::new(right, 0, width, height));
             }
-            for (x, y, image) in &images {
-                crate::win32::comctl32::paint_image(p, *x, *y, image);
+        });
+    }
+    for &index in &header.order {
+        let item = &header.items[index];
+        let rect = rects[index];
+        let down = pressed == Some(index);
+        let item_flags = if flags & CDRF_NOTIFYITEMDRAW != 0 {
+            dc_font_colour(ctx, hdc, Some((font.handle(), sys_color(18))));
+            custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPREPAINT, rect, (index as u32, if down { CDIS_SELECTED } else { 0 }, item.lparam))
+        } else {
+            0
+        };
+        if item_flags & CDRF_SKIPDEFAULT != 0 {
+            continue;
+        }
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            user::with_painter(&mut shared, hwnd, true, |p| if down { p.sunken(rect) } else { p.raised_button(rect) });
+        }
+        if item.fmt & HDF_OWNERDRAW != 0 {
+            draw_item(ctx, memory, hwnd, hdc, index, rect, down, item.lparam);
+        } else {
+            let (item_font, colour) = if item_flags & CDRF_NEWFONT != 0 {
+                let (handle, colour) = dc_font_colour(ctx, hdc, None);
+                (ListFont::of_handle(ctx, handle), colour)
+            } else {
+                (ListFont::of(ctx, hwnd), sys_color(18))
+            };
+            draw_title(ctx, memory, hwnd, hdc, &item_font, item, rect, colour, i32::from(down), (header.images, image_size, margin));
+        }
+        if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
+            custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPOSTPAINT, rect, (index as u32, 0, item.lparam));
+        }
+    }
+    // A title being dragged: a copy of it under the pointer, and a line
+    // at the divider where it would drop.
+    if let Some(Drag::Move { item, grab, x }) = header.drag {
+        let place = header.drop_place(x, height);
+        let at = header.order.get(place).map_or(right, |&i| rects[i].left);
+        let rect = rects[item];
+        let copy = Rect::new(x - grab, 0, x - grab + rect.width(), height);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            user::with_painter(&mut shared, hwnd, true, |p| {
+                p.fill(copy, sys_color(16));
+                p.raised_button(copy);
+                p.fill(Rect::new(at - 1, 0, at + 1, height), sys_color(13));
+            });
+        }
+        draw_title(ctx, memory, hwnd, hdc, &font, &header.items[item], copy, sys_color(14), 0, (header.images, image_size, margin));
+    }
+    if flags & CDRF_NOTIFYPOSTPAINT != 0 {
+        custom_draw(ctx, memory, hwnd, hdc, CDDS_POSTPAINT, client, (0, 0, 0));
+    }
+    user::end_paint(ctx, hwnd, hdc);
+    user::free_scratch(ctx, ps);
+}
+
+/// Draw an item's title in `rect` (pushed `push` pixels when pressed):
+/// its image, its text cut to fit by its format in `font` and `colour`,
+/// its sort arrow.
+#[allow(clippy::too_many_arguments)]
+fn draw_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, font: &ListFont, item: &HeaderItem, rect: Rect, colour: u32, push: i32, (images, image_size, margin): (u32, Option<(i32, i32)>, i32)) {
+    use crate::win32::gdi::sys_color;
+    let height = rect.height();
+    let image = (item.fmt & HDF_IMAGE != 0 && item.image >= 0).then(|| crate::win32::comctl32::list_image(ctx, images, item.image).1).flatten();
+    let (x, room, arrow) = title_layout(rect, item.fmt, font.width(&item.text), image.as_ref().and(image_size.map(|s| s.0)), margin);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            if let (Some(image), Some((_, ih))) = (&image, image_size) {
+                crate::win32::comctl32::paint_image(p, rect.left + margin + push, rect.top + (height - ih) / 2 + push, image);
             }
-            // The sort arrows: a small triangle, its point up (ascending)
+            // The sort arrow: a small triangle, its point up (ascending)
             // or down.
-            for (at, up) in &arrows {
+            if let Some(at) = arrow {
+                let up = item.fmt & HDF_SORTUP != 0;
                 let middle = at.top + at.height() / 2;
                 for row in 0..4 {
-                    let (y, half) = if *up { (middle - 2 + row, row) } else { (middle + 1 - row, row) };
+                    let (y, half) = if up { (middle - 2 + row, row) } else { (middle + 1 - row, row) };
                     p.hline(at.left + 3 - half, at.left + 4 + half, y, sys_color(16));
                 }
             }
         });
     }
-    crate::win32::comctl32::draw_texts(ctx, memory, hwnd, hdc, &font, &texts);
-    user::end_paint(ctx, hwnd, hdc);
-    user::free_scratch(ctx, ps);
+    let clip = Rect::new(rect.left + 1, rect.top, (rect.right - 2).max(rect.left + 1), rect.bottom);
+    let text = ListText { x: x + push, y: font.text_top(rect.top, height) + push, text: font.fit(&item.text, room), clip, color: colour };
+    crate::win32::comctl32::draw_texts(ctx, memory, hwnd, hdc, font, &[text]);
 }
 
 #[cfg(test)]
