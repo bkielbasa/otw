@@ -4861,6 +4861,19 @@ fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hin
 }
 
 #[test]
+fn the_grid_of_hidden_icons_and_the_notification_centre_are_never_open_together() {
+    let mut f = fixture("overflow-centre");
+    f.shell.set_tray(vec![trayw_icon(1, false)]);
+    f.shell.open_centre(false);
+    assert!(f.shell.notify.centre.is_some());
+    let chevron = center(f.shell.chevron_rect().unwrap());
+    click(&mut f.shell, chevron);
+    assert!(f.shell.overflow_open() && f.shell.notify.centre.is_none(), "^ closes the centre");
+    f.shell.open_centre(false);
+    assert!(f.shell.notify.centre.is_some() && !f.shell.overflow_open(), "the bell closes the grid");
+}
+
+#[test]
 fn the_slots_published_for_new_icons_start_after_the_chevron_and_carry_the_kept_choices() {
     use crate::win32::notifyicon::{normal_path, Kept};
     let mut f = fixture("overflow-slots");
