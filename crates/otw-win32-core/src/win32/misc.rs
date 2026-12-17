@@ -112,7 +112,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WNetGetLastErrorA" => 5,
         "VerFindFileA" => 8,
         "GetQueueStatus" | "WindowFromDC" | "CoFileTimeNow" => 1,
-        "GetExitCodeThread" | "ValidateRgn" | "SetMetaFileBitsEx" => 2,
+        "GetExitCodeThread" | "ValidateRgn" => 2,
         "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile"
         | "CoMarshalInterThreadInterfaceInStream" => 3,
         "EnumFontsW" | "EnumObjects" | "GetCharABCWidthsA" | "GetCharABCWidthsW" => 4,
@@ -861,7 +861,10 @@ pub fn dispatch(
         "CreateIconFromResource" | "CreateIconFromResourceEx" => {
             let (cx, cy) = if name == "CreateIconFromResourceEx" { (args[4] as i32, args[5] as i32) } else { (0, 0) };
             let flags = if name == "CreateIconFromResourceEx" { args[6] } else { 0 };
-            icon_from_resource(ctx, memory, args[0], args[1], (cx, cy), flags)
+            // A cursor's image (fIcon FALSE) has its hotspot, two WORDs,
+            // in front of the DIB.
+            let (bits, size) = if args[2] == 0 { (args[0].wrapping_add(4), args[1].saturating_sub(4)) } else { (args[0], args[1]) };
+            icon_from_resource(ctx, memory, bits, size, (cx, cy), flags)
         }
         "WaitForInputIdle" => 0,
         "CoGetInterfaceAndReleaseStream" => {
@@ -925,7 +928,7 @@ pub fn dispatch(
         "SetObjectOwner" => 1,
         "CreateDiscardableBitmap" => call(ctx, memory, "GDI32.dll", "CreateCompatibleBitmap", &args[..3]),
         "CreateScalableFontResourceA" => 0,
-        "SetMetaFileBitsEx" | "EnumObjects" => 0,
+        "EnumObjects" => 0,
         "EnumFontsW" => {
             let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));
             crate::win32::gdi::enum_font_families(ctx, memory, filter, args[2], args[3], true)
@@ -1413,6 +1416,11 @@ mod tests {
         memory.write_bytes(0x400, &[0; 16]).unwrap();
         assert_eq!(dispatch(&ctx, &mut memory, "CreateIconFromResourceEx", &[0x400, 16, 1, 0x0003_0000, 0, 0, 0]).unwrap().value, 0);
         assert_eq!(dispatch(&ctx, &mut memory, "CreateIconFromResource", &[0x100, dib.len() as u32, 1, 0x0003_0000]).unwrap().value & 0x0050_0000, 0x0050_0000);
+        // A cursor's image: its hotspot first (OleLoadPicture of a .cur).
+        memory.write_bytes(0x800, &[1, 0, 1, 0]).unwrap();
+        memory.write_bytes(0x804, &dib).unwrap();
+        let cursor = dispatch(&ctx, &mut memory, "CreateIconFromResourceEx", &[0x800, dib.len() as u32 + 4, 0, 0x0003_0000, 0, 0, 0]).unwrap().value;
+        assert_eq!(ctx.shared.borrow().gui.icons.get(&cursor).map(|i| i.large.pixels.clone()), Some(vec![Some(0xFF0000), None, Some(0x0000FF), Some(0x00FF00)]));
     }
 
     #[test]

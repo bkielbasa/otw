@@ -71,7 +71,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateAcceleratorTableA" | "CharLowerBuffW" | "CharUpperBuffW" | "GetTextMetricsW" | "ResetDCW"
         | "StartDocW" | "MapVirtualKeyA" | "MapVirtualKeyW" => 2,
         "MapVirtualKeyExW" | "MapVirtualKeyExA" | "GetKeyNameTextW" | "GetKeyNameTextA" | "AttachThreadInput"
-        | "GetMetaFileBitsEx"
         | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" => 3,
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo"
         | "DrawFrameControl" | "AppendMenuW" | "GetSystemPaletteEntries"
@@ -1013,8 +1012,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_bytes(args[1], &w);
             ok(result)
         }
-        // Windows metafiles are not supported: creating and reading them fails.
-        "GetMetaFileW" | "GetMetaFileBitsEx" | "SetWinMetaFileBits" => ok(0),
+        // Metafile files and conversions to EMF are not supported (the bits
+        // of one in memory: `wmf`).
+        "GetMetaFileW" | "SetWinMetaFileBits" => ok(0),
         // ── SHELL32 ──
         "SHGetMalloc" => ok(call(ctx, memory, "OLE32.dll", "CoGetMalloc", &[1, args[0]])),
         "SHGetDesktopFolder" => {

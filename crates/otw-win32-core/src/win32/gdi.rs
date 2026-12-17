@@ -277,7 +277,8 @@ pub enum GdiObject {
     Bitmap(Bitmap),
     Region(Region),
     Palette(Vec<Rgb>),
-    MetaFile,
+    /// A Windows metafile: its bytes from the METAHEADER on (see `wmf`).
+    MetaFile(Vec<u8>),
     /// An enhanced metafile: its EMF file (see `emfdc`).
     EnhMetaFile(Vec<u8>),
 }
@@ -3120,6 +3121,11 @@ pub fn draw_text_wide(
     total_height
 }
 
+/// A metafile with nothing in it: the METAHEADER (memory, 9 words,
+/// version 3, 12 words in all, no objects, records of 3 words at most)
+/// and the end record.
+const EMPTY_METAFILE: [u8; 24] = [1, 0, 9, 0, 0, 3, 12, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0];
+
 // ── API surface ────────────────────────────────────────────────────────────
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -3135,7 +3141,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateRectRgnIndirect"
         | "CreateSolidBrush"
         | "DeleteDC"
-        | "DeleteMetaFile"
         | "DeleteObject"
         | "EndDoc"
         | "EndPage"
@@ -3157,8 +3162,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "UnrealizeObject"
         | "CreateBrushIndirect"
         | "CreatePenIndirect" => 1,
-        "CopyMetaFileA"
-        | "CreateHatchBrush"
+        "CreateHatchBrush"
         | "GetClipBox"
         | "GetClipRgn"
         | "GetCurrentPositionEx"
@@ -3170,7 +3174,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetViewportOrgEx"
         | "GetWindowExtEx"
         | "GetWindowOrgEx"
-        | "PlayMetaFile"
         | "RectVisible"
         | "ResizePalette"
         | "RestoreDC"
@@ -3461,7 +3464,7 @@ fn object_type(shared: &SharedState, handle: u32) -> u32 {
         Some(GdiObject::Font(_)) => 6,
         Some(GdiObject::Bitmap(_)) => 7,
         Some(GdiObject::Region(_)) => 8,
-        Some(GdiObject::MetaFile) => 9,
+        Some(GdiObject::MetaFile(_)) => 9,
         Some(GdiObject::EnhMetaFile(_)) => 13,
         None => 0,
     }
@@ -4205,18 +4208,11 @@ pub fn dispatch(
         "CloseMetaFile" => {
             let mut shared = ctx.shared.borrow_mut();
             shared.gdi.dcs.remove(&args[0]);
-            let handle = shared.gdi.insert(GdiObject::MetaFile);
+            // (Nothing recorded: a metafile of its header alone.)
+            let handle = shared.gdi.insert(GdiObject::MetaFile(EMPTY_METAFILE.to_vec()));
             ok(handle)
         }
-        "CopyMetaFileA" => {
-            let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::MetaFile);
-            ok(handle)
-        }
-        "DeleteMetaFile" => {
-            ctx.shared.borrow_mut().gdi.objects.remove(&args[0]);
-            ok(1)
-        }
-        "PlayMetaFile" | "EnumMetaFile" | "PlayMetaFileRecord" => ok(1),
+        "EnumMetaFile" | "PlayMetaFileRecord" => ok(1),
         "DeleteObject" => {
             let handle = args[0];
             if GdiState::is_stock(handle) {

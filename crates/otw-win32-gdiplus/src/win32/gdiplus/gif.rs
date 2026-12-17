@@ -25,89 +25,9 @@ pub const TAG_INDEX_TRANSPARENT: u32 = 0x5104;
 /// The most pixels an animation's frames have in all: 16 Mi (64 MiB).
 const FRAME_PIXELS_LARGEST: usize = 16 << 20;
 
-pub fn is_gif(data: &[u8]) -> bool {
-    data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a")
-}
-
-/// GIF's LZW: codes least significant bit first, from `min + 1` bits.
-pub fn lzw_decode(data: &[u8], min: u32, want: usize) -> Vec<u8> {
-    let min = min.clamp(2, 11);
-    let clear = 1u16 << min;
-    let mut out = Vec::with_capacity(want);
-    let mut table: Vec<(u16, u8)> = Vec::with_capacity(4096);
-    let reset = |table: &mut Vec<(u16, u8)>| {
-        table.clear();
-        for b in 0..clear {
-            table.push((0xFFFF, b as u8));
-        }
-        table.push((0xFFFF, 0));
-        table.push((0xFFFF, 0));
-    };
-    reset(&mut table);
-    let mut width = min + 1;
-    let (mut acc, mut nbits, mut pos) = (0u32, 0u32, 0usize);
-    let mut prev: Option<u16> = None;
-    let mut scratch = Vec::new();
-    let expand = |table: &Vec<(u16, u8)>, code: u16, buf: &mut Vec<u8>| {
-        let start = buf.len();
-        let mut c = code;
-        while c != 0xFFFF && buf.len() - start < 4096 {
-            let (p, b) = table[c as usize];
-            buf.push(b);
-            c = p;
-        }
-        buf[start..].reverse();
-    };
-    while out.len() < want {
-        while nbits < width {
-            let Some(&b) = data.get(pos) else { return finish(out, want) };
-            acc |= (b as u32) << nbits;
-            nbits += 8;
-            pos += 1;
-        }
-        let code = (acc & ((1 << width) - 1)) as u16;
-        acc >>= width;
-        nbits -= width;
-        if code == clear {
-            reset(&mut table);
-            width = min + 1;
-            prev = None;
-            continue;
-        }
-        if code == clear + 1 {
-            break;
-        }
-        scratch.clear();
-        if (code as usize) < table.len() {
-            expand(&table, code, &mut scratch);
-            if let Some(p) = prev {
-                if table.len() < 4096 {
-                    table.push((p, scratch[0]));
-                }
-            }
-        } else if let (Some(p), true) = (prev, code as usize == table.len()) {
-            expand(&table, p, &mut scratch);
-            let first = scratch[0];
-            scratch.push(first);
-            if table.len() < 4096 {
-                table.push((p, first));
-            }
-        } else {
-            break;
-        }
-        out.extend_from_slice(&scratch);
-        prev = Some(code);
-        if table.len() == 1 << width && width < 12 {
-            width += 1;
-        }
-    }
-    finish(out, want)
-}
-
-fn finish(mut out: Vec<u8>, want: usize) -> Vec<u8> {
-    out.resize(want, 0);
-    out
-}
+// The file's pieces and its LZW, read as OLE pictures read a GIF too.
+pub use crate::win32::gif::{is_gif, lzw_decode};
+use crate::win32::gif::{read_palette, sub_blocks};
 
 pub fn lzw_encode(indices: &[u8], min: u32) -> Vec<u8> {
     let clear = 1u32 << min;
@@ -164,24 +84,6 @@ pub fn lzw_encode(indices: &[u8], min: u32) -> Vec<u8> {
         out.push(acc as u8);
     }
     out
-}
-
-fn sub_blocks(data: &[u8], mut at: usize) -> (Vec<u8>, usize) {
-    let mut out = Vec::new();
-    while let Some(&n) = data.get(at) {
-        at += 1;
-        if n == 0 {
-            break;
-        }
-        let end = (at + n as usize).min(data.len());
-        out.extend_from_slice(&data[at..end]);
-        at = end;
-    }
-    (out, at)
-}
-
-fn read_palette(data: &[u8], at: usize, n: usize) -> Vec<u32> {
-    (0..n).map(|i| data.get(at + 3 * i..at + 3 * i + 3).map_or(0xFF00_0000, |c| 0xFF00_0000 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32)).collect()
 }
 
 /// Every frame of a GIF file, the first with them all as its frames.

@@ -60,12 +60,14 @@ pub mod gdipath;
 pub mod gdipen;
 pub mod emf;
 pub mod emfdc;
+pub mod wmf;
 pub mod ttfont;
 pub mod gfx;
 pub mod hash;
 pub mod see_through;
 pub mod gradient;
 pub mod icon;
+pub mod gif;
 pub mod jpeg;
 pub mod png;
 pub mod kernel32;
@@ -3066,6 +3068,9 @@ pub fn dispatch_with_memory(
         }
         if dll.eq_ignore_ascii_case("gdi32.dll") && emfdc::arg_count(text).is_some() {
             return emfdc::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case("gdi32.dll") && wmf::arg_count(text).is_some() {
+            return wmf::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("gdi32.dll") {
             // Drawing into an open path, and text by glyph index.
