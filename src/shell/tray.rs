@@ -21,7 +21,7 @@ use crate::platform::prelude::*;
 
 use super::panel::Scale;
 use super::quick::{self, ClockText, Outcome, Quick, Snapshot, View};
-use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TASKBAR_HEIGHT};
+use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TrayEvent, TASKBAR_HEIGHT};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::security::Token;
@@ -389,7 +389,7 @@ impl Shell {
     }
 
     /// A key with an icon of the notification area focused (Win+B).
-    pub(super) fn tray_key(&mut self, key: Key, _mods: Mods) -> bool {
+    pub(super) fn tray_key(&mut self, key: Key, mods: Mods) -> bool {
         let icons: Vec<TrayIcon> = self.tray_icons().into_iter().map(|(icon, _)| icon).collect();
         let Some(at) = self.tray_focus.and_then(|focus| icons.iter().position(|i| *i == focus)) else {
             self.tray_focus = None;
@@ -401,6 +401,18 @@ impl Shell {
             Key::Home => self.tray_focus = icons.first().copied(),
             Key::End => self.tray_focus = icons.last().copied(),
             Key::Escape | Key::Tab => self.tray_focus = None,
+            // The menu key or Shift+F10: a program's icon gets
+            // WM_CONTEXTMENU; the shell's own open their Settings page, as
+            // their right button does.
+            Key::Apps | Key::F10 if key == Key::Apps || mods.shift => {
+                let icon = icons[at];
+                if let TrayIcon::Program(index) = icon {
+                    self.program_icon_key(index, TrayEvent::ContextKey);
+                } else {
+                    self.tray_focus = None;
+                    self.tray_click(icon, Button::Right);
+                }
+            }
             Key::Enter | Key::Char(' ') => {
                 let icon = icons[at];
                 match (icon, view_of(icon)) {
@@ -414,13 +426,78 @@ impl Shell {
                         self.open_settings(Section::Updates);
                         self.focus_settings();
                     }
-                    // A program's icon: its program answers clicks (#500
-                    // gives it the keyboard's NIN_KEYSELECT).
+                    // A program's icon: NIN_KEYSELECT (or a click, for a
+                    // program of version 0), and the keyboard is its.
+                    (TrayIcon::Program(index), None) => self.program_icon_key(index, TrayEvent::KeySelect),
                     _ => {}
                 }
             }
             _ => {}
         }
+        true
+    }
+
+    // ── Programs' icons ──────────────────────────────────────────────────
+
+    /// A key on program icon `index`: for its program, at the icon (where
+    /// `WM_CONTEXTMENU`'s menu goes); the keyboard leaves the
+    /// notification area for the program's menu.
+    fn program_icon_key(&mut self, index: usize, event: TrayEvent) {
+        let rect = self.tray_icon_rect(index);
+        self.tray_focus = None;
+        self.push_tray_event(index, event, (rect.left + rect.width() / 2, rect.top + rect.height() / 2));
+    }
+
+    fn push_tray_event(&mut self, index: usize, event: TrayEvent, at: (i32, i32)) {
+        // (A desktop that does not take them keeps only the latest.)
+        if self.tray_events.len() >= 64 {
+            self.tray_events.remove(0);
+        }
+        self.tray_events.push((index, event, at));
+    }
+
+    /// The pointer at (x, y): over a program's icon its program hears the
+    /// move, and, if it draws its own tip, when the pointer comes onto and
+    /// leaves the icon.
+    pub(super) fn program_icon_hover(&mut self, x: i32, y: i32) {
+        let over = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y));
+        if over != self.tray_popup {
+            self.tray_popup_clicked = None;
+            if let Some(old) = self.tray_popup.filter(|&i| self.tray.get(i).is_some_and(|t| t.own_tip)) {
+                self.push_tray_event(old, TrayEvent::PopupClose, (x, y));
+            }
+            if let Some(new) = over.filter(|&i| self.tray[i].own_tip) {
+                self.push_tray_event(new, TrayEvent::PopupOpen, (x, y));
+            }
+            self.tray_popup = over;
+        }
+        if let Some(index) = over {
+            self.push_tray_event(index, TrayEvent::Move, (x, y));
+        }
+    }
+
+    /// What happened to the programs' icons besides clicks (moves, the
+    /// keyboard, popups), oldest first, each with its icon (`set_tray`'s
+    /// order) and where (screen coordinates).
+    pub fn take_tray_events(&mut self) -> Vec<(usize, TrayEvent, (i32, i32))> {
+        std::mem::take(&mut self.tray_events)
+    }
+
+    /// Where the programs' icons are, in `set_tray`'s order
+    /// (`Shell_NotifyIconGetRect`).
+    pub fn program_icon_rects(&self) -> Vec<Rect> {
+        (0..self.tray.len()).map(|i| self.tray_icon_rect(i)).collect()
+    }
+
+    /// `NIM_SETFOCUS`: the keyboard back on program icon `index`, as
+    /// after Win+B.
+    pub fn focus_program_icon(&mut self, index: usize) -> bool {
+        if index >= self.tray.len() || self.login.is_some() {
+            return false;
+        }
+        self.close_panel(false);
+        self.menu = None;
+        self.tray_focus = Some(TrayIcon::Program(index));
         true
     }
 }

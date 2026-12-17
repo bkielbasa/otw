@@ -30,6 +30,7 @@ pub mod icons;
 pub mod launch;
 pub mod login;
 pub mod network;
+pub mod notice;
 pub mod panel;
 pub mod personalise;
 pub mod popup;
@@ -43,6 +44,7 @@ pub mod startup;
 pub mod taskmgr;
 mod tasks;
 mod tray;
+pub mod tray_bridge;
 pub mod updates;
 pub mod users;
 pub mod volume;
@@ -158,12 +160,23 @@ pub enum PointerOutcome {
     Tray(usize, TrayEvent),
 }
 
-/// A mouse event on a notification-area icon, reported to its program.
+/// What the user did to a program's notification-area icon, reported to
+/// its program (`notifyicon::TrayInput`, #556).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayEvent {
     Down(Button),
     Up(Button),
     DoubleClick(Button),
+    /// The pointer moved over it.
+    Move,
+    /// Enter or Space with it focused (Win+B).
+    KeySelect,
+    /// Shift+F10 or the menu key with it focused.
+    ContextKey,
+    /// The pointer came onto it / left it (for a program that draws its
+    /// own tip).
+    PopupOpen,
+    PopupClose,
 }
 
 impl TrayEvent {
@@ -173,6 +186,8 @@ impl TrayEvent {
             Self::Down(button) => (0x201, button),
             Self::Up(button) => (0x202, button),
             Self::DoubleClick(button) => (0x203, button),
+            Self::Move => return 0x200,
+            Self::KeySelect | Self::ContextKey | Self::PopupOpen | Self::PopupClose => return 0,
         };
         if button == Button::Right {
             base + 3
@@ -187,6 +202,9 @@ impl TrayEvent {
 pub struct TrayItem {
     pub icon: Option<Bitmap>,
     pub tip: String,
+    /// The program draws its own tip (version 4 without `NIF_SHOWTIP`):
+    /// the shell shows none and says `PopupOpen`/`PopupClose` instead.
+    pub own_tip: bool,
 }
 
 /// Paint passes, interleaved by the caller with program windows.
@@ -500,6 +518,17 @@ pub struct Shell {
     tray: Vec<TrayItem>,
     /// A notification-area icon being pressed.
     tray_press: Option<(usize, Button)>,
+    /// What happened to programs' icons other than clicks (moves, the
+    /// keyboard), with where, for the desktop (`take_tray_events`).
+    tray_events: Vec<(usize, TrayEvent, (i32, i32))>,
+    /// The program's icon the pointer is on (its popup is open).
+    tray_popup: Option<usize>,
+    /// A program's icon clicked: no tip over it until the pointer leaves.
+    tray_popup_clicked: Option<usize>,
+    /// A program's notice (its balloon, `NIF_INFO`).
+    notice: Option<notice::Notice>,
+    /// What became of the programs' notices, for the desktop.
+    notice_events: Vec<(u64, notice::Event)>,
     /// Last pointer position over the taskbar, for tooltips.
     hover: Option<(i32, i32)>,
     /// What the taskbar's clock last showed: its local minute (or second)
@@ -852,6 +881,11 @@ impl Shell {
             captured: false,
             tray: Vec::new(),
             tray_press: None,
+            tray_events: Vec::new(),
+            tray_popup: None,
+            tray_popup_clicked: None,
+            notice: None,
+            notice_events: Vec::new(),
             hover: None,
             clock_shown: Cell::new(None),
             last_click: None,
@@ -3354,6 +3388,12 @@ impl Shell {
         {
             self.tray_press = None;
         }
+        if self.tray_popup.is_some_and(|index| index >= self.tray.len()) {
+            self.tray_popup = None;
+        }
+        if matches!(self.tray_focus, Some(tray::TrayIcon::Program(index)) if index >= self.tray.len()) {
+            self.tray_focus = None;
+        }
     }
 
     /// Whether the clock needs repainting: the local minute (or second)
@@ -3431,6 +3471,7 @@ impl Shell {
         changed |= self.poll_wallpaper();
         changed |= self.tick_settings();
         changed |= self.tick_panel(Instant::now());
+        changed |= self.tick_notice(Instant::now());
         changed |= self.tick_updates();
         changed |= self.tick_tasks();
         changed |= self.tick_startup();
@@ -3672,6 +3713,9 @@ impl Shell {
             }
             self.commit_rename();
         }
+        if let Some(outcome) = self.notice_down(x, y, button) {
+            return outcome;
+        }
         if self.toast.is_some() && updates::toast_rect(self.screen).contains(x, y) {
             self.toast = None;
             if button == Button::Left {
@@ -3732,6 +3776,7 @@ impl Shell {
         }
         if let Some(index) = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y)) {
             self.tray_press = Some((index, button));
+            self.tray_popup_clicked = Some(index);
             let target = ClickTarget::Tray(index);
             let event = if button == Button::Left && self.double_click(target) {
                 TrayEvent::DoubleClick(button)
@@ -4027,6 +4072,7 @@ impl Shell {
         let over_tray = self.tray_rect().contains(x, y);
         let previous = self.hover_target();
         self.hover = over_tray.then_some((x, y));
+        self.program_icon_hover(x, y);
         if self.hover_target() != previous {
             return true;
         }
@@ -4515,6 +4561,7 @@ impl Shell {
                 if let Some(toast) = &self.toast {
                     updates::paint_toast(&mut p, toast, self.screen);
                 }
+                self.paint_notice(&mut p);
                 if let Some(open) = &self.menu {
                     popup::paint(&mut p, &open.menu);
                 }
@@ -4943,16 +4990,19 @@ impl Shell {
         }
 
         // Tooltip: the icon's tip, or the date (and the other clocks) over
-        // the clock.
-        let tip = match self.hover_target() {
+        // the clock (not over a program's icon just clicked: its menu
+        // shows instead).
+        let tip = match self.hover_target().filter(|t| self.tray_popup_clicked != Some(*t)) {
             Some(usize::MAX) => self.tray_tip(tray::TrayIcon::Clock),
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
             Some(index) if index == usize::MAX - 2 => network::tray_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
             Some(sound::TRAY_HOVER) => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
+            // (A program that draws its own: none.)
             Some(index) => self
                 .tray
                 .get(index)
+                .filter(|item| !item.own_tip)
                 .map(|item| item.tip.clone())
                 .unwrap_or_default(),
             None => String::new(),

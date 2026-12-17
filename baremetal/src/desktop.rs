@@ -22,6 +22,7 @@ use crate::io::{self, Input};
 use crate::{apic, log, System};
 
 mod ending;
+mod tray;
 
 struct Input8042 {
     pointer: (i32, i32),
@@ -166,6 +167,11 @@ pub struct Desktop {
     ending: Option<ending::Flow>,
     /// A shutdown a program asked for, waiting out its delay.
     delayed: Option<ending::Delayed>,
+    /// The programs' notification-area icons (`tray`).
+    tray: otw_vm::shell::tray_bridge::Bridge,
+    /// Someone was at the desktop at the last step (programs were told
+    /// `TaskbarCreated` then).
+    taskbar_announced: bool,
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
@@ -252,6 +258,8 @@ pub fn run(system: &System) -> ! {
         key_at: None,
         ending: None,
         delayed: None,
+        tray: Default::default(),
+        taskbar_announced: false,
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
     // When the desktop has been on the screen a while, a kernel on trial
@@ -636,6 +644,7 @@ impl Desktop {
             self.dirty = true;
         }
         self.dirty |= self.shell.poll_prompts();
+        self.dirty |= self.tray_step();
         // Compressing or extracting goes on a slice at a time.
         self.dirty |= self.shell.tick();
         // Programs OTW runs in the background take no focus.
@@ -1019,6 +1028,17 @@ impl Desktop {
             let before = held & bit != 0;
             if now == before {
                 continue;
+            }
+            // A program's menu is open (TrackPopupMenu, its menu bar): the
+            // click is its, wherever it is, as Windows' menu loop has the
+            // mouse captured; one outside the menu closes it (a
+            // notification-area icon's menu, #556).
+            if !self.shell.secure_shown() {
+                if let Some(id) = menu_program() {
+                    self.to_program_id(id, RawInput::Button { x, y, button: number, down: now });
+                    changed = true;
+                    continue;
+                }
             }
             let over = self.over_program(x, y);
             let outcome = if now {

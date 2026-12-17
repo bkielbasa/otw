@@ -706,6 +706,7 @@ fn tray_icons_report_clicks_and_show_tips() {
     f.shell.set_tray(vec![TrayItem {
         icon: None,
         tip: "Volume".into(),
+        ..TrayItem::default()
     }]);
     let icon = center(f.shell.tray_icon_rect(0));
     // The clock and icon take space from the task buttons.
@@ -3461,4 +3462,194 @@ fn the_clock_shows_other_clocks_and_its_calendar_works_by_keys_wheel_and_shift_c
     assert!(f.shell.quick.is_none());
     assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::DateTime));
     clock_prefs(Prefs::default());
+}
+
+// ── Programs' notification-area icons (#556) ──────────────────────────────
+
+fn program_icon(tip: &str, own_tip: bool) -> TrayItem {
+    TrayItem { icon: None, tip: tip.into(), own_tip }
+}
+
+#[test]
+fn the_keyboard_on_a_programs_icon_is_its_key_select_and_context_menu() {
+    let mut f = fixture("tray-program-keys");
+    f.shell.set_tray(vec![program_icon("Player", false), program_icon("Chat", false)]);
+    let second = center(f.shell.tray_icon_rect(1));
+    // NIM_SETFOCUS (or Win+B and the arrows): the keyboard on the icon.
+    assert!(f.shell.focus_program_icon(1));
+    assert!(f.shell.wants_keyboard());
+    assert_eq!(f.shell.spoken().as_deref(), Some("Chat, notification area icon"));
+    // Enter: its program's NIN_KEYSELECT, at the icon; the keyboard goes
+    // to the program (its menu).
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.take_tray_events(), [(1, TrayEvent::KeySelect, second)]);
+    assert_eq!(f.shell.tray_focus, None);
+    // Space too; the menu key and Shift+F10: WM_CONTEXTMENU.
+    f.shell.focus_program_icon(0);
+    press(&mut f.shell, Key::Char(' '));
+    f.shell.focus_program_icon(0);
+    press(&mut f.shell, Key::Apps);
+    f.shell.focus_program_icon(0);
+    f.shell.key(Key::F10, Mods { shift: true, ..Mods::default() });
+    let first = center(f.shell.tray_icon_rect(0));
+    assert_eq!(f.shell.take_tray_events(), [(0, TrayEvent::KeySelect, first), (0, TrayEvent::ContextKey, first), (0, TrayEvent::ContextKey, first)]);
+    // F10 alone is not the menu key.
+    f.shell.focus_program_icon(0);
+    press(&mut f.shell, Key::F10);
+    assert!(f.shell.take_tray_events().is_empty());
+    // Win+B reaches the programs' icons with the arrows.
+    press(&mut f.shell, Key::Escape);
+    logo(&mut f.shell, 'b', false);
+    press(&mut f.shell, Key::End);
+    press(&mut f.shell, Key::Left);
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Program(1)));
+    // An icon that went: no focus on it.
+    f.shell.set_tray(vec![program_icon("Player", false)]);
+    assert_eq!(f.shell.tray_focus, None);
+    assert!(!f.shell.focus_program_icon(1));
+}
+
+#[test]
+fn the_pointer_over_a_programs_icon_moves_and_opens_its_own_popup() {
+    let mut f = fixture("tray-program-hover");
+    f.shell.set_tray(vec![program_icon("Shell's tip", false), program_icon("Own tip", true)]);
+    let (a, b) = (center(f.shell.tray_icon_rect(0)), center(f.shell.tray_icon_rect(1)));
+    // Over the first: WM_MOUSEMOVE only (the shell shows its tip).
+    f.shell.pointer_move(a.0, a.1);
+    assert_eq!(f.shell.take_tray_events(), [(0, TrayEvent::Move, a)]);
+    // Onto the one that draws its own: NIN_POPUPOPEN, then the move.
+    f.shell.pointer_move(b.0, b.1);
+    assert_eq!(f.shell.take_tray_events(), [(1, TrayEvent::PopupOpen, b), (1, TrayEvent::Move, b)]);
+    // ... and no tip of the shell's over it.
+    // (Sampled below the tip's text line: the box's own colour.)
+    let tray = f.shell.tray_rect();
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert_ne!(surface.get(b.0, tray.top - 10), Some(theme::RAISED), "no tooltip");
+    // Off it: NIN_POPUPCLOSE.
+    f.shell.pointer_move(300, 300);
+    assert_eq!(f.shell.take_tray_events(), [(1, TrayEvent::PopupClose, (300, 300))]);
+    // Over the first again: its tip is the shell's.
+    f.shell.pointer_move(a.0, a.1);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert_eq!(surface.get(a.0, tray.top - 10), Some(theme::RAISED), "tooltip");
+    // Clicked, its tip goes (the program's menu shows instead) until the
+    // pointer leaves the icon.
+    f.shell.pointer_down(a.0, a.1, Button::Right, false, &[]);
+    f.shell.pointer_up(a.0, a.1, Button::Right, false);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert_ne!(surface.get(a.0, tray.top - 10), Some(theme::RAISED), "no tooltip after the click");
+    f.shell.pointer_move(300, 300);
+    f.shell.pointer_move(a.0, a.1);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert_eq!(surface.get(a.0, tray.top - 10), Some(theme::RAISED), "back once the pointer came again");
+}
+
+#[test]
+fn a_programs_notice_shows_and_says_how_it_ended() {
+    use std::time::{Duration, Instant};
+    let mut f = fixture("tray-notice");
+    let now = Instant::now();
+    f.shell.show_notice(notice::Notice::new(1, "Download done", "file.zip is ready", None));
+    // Shown at the next tick, painted above the taskbar.
+    assert!(f.shell.tick_notice(now));
+    assert_eq!(f.shell.take_notice_events(), [(1, notice::Event::Shown)]);
+    let rect = notice::rect((1024, 700), false);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert_eq!(surface.get(rect.left + 30, rect.bottom - 4), Some(theme::RAISED));
+    // A click on it: clicked.
+    let outcome = f.shell.pointer_down(rect.left + 100, rect.top + 30, Button::Left, false, &[]);
+    assert_eq!(outcome, PointerOutcome::Handled);
+    assert_eq!(f.shell.take_notice_events(), [(1, notice::Event::Clicked)]);
+    assert!(f.shell.notice().is_none());
+    // Its time up: timed out; the right button dismisses one the same way.
+    f.shell.show_notice(notice::Notice::new(2, "", "Text only", None));
+    f.shell.tick_notice(now);
+    assert!(!f.shell.tick_notice(now + Duration::from_secs(notice::SECONDS - 1)));
+    assert!(f.shell.tick_notice(now + Duration::from_secs(notice::SECONDS)));
+    assert_eq!(f.shell.take_notice_events(), [(2, notice::Event::Shown), (2, notice::Event::TimedOut)]);
+    f.shell.show_notice(notice::Notice::new(3, "", "Right", None));
+    f.shell.tick_notice(now);
+    f.shell.pointer_down(rect.left + 100, rect.top + 30, Button::Right, false, &[]);
+    assert_eq!(f.shell.take_notice_events(), [(3, notice::Event::Shown), (3, notice::Event::TimedOut)]);
+    // A newer one replaces it; taken back, it is hidden.
+    f.shell.show_notice(notice::Notice::new(4, "", "Four", None));
+    f.shell.show_notice(notice::Notice::new(5, "", "Five", None));
+    assert!(!f.shell.hide_notice(4));
+    assert!(f.shell.hide_notice(5));
+    assert_eq!(f.shell.take_notice_events(), [(4, notice::Event::Hidden), (5, notice::Event::Hidden)]);
+    // Above the updates' toast when that shows.
+    assert!(notice::rect((1024, 700), true).bottom < updates::toast_rect((1024, 700)).top);
+}
+
+#[test]
+fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
+    use crate::win32::notifyicon::{self, Balloon, TrayIcon, TrayInput};
+    use tray_bridge::{Bridge, Delivery, Owner};
+    let mut f = fixture("tray-bridge");
+    let mut player = crate::win32::GuiState::default();
+    player.tray.push(TrayIcon { hwnd: 0x100, id: 1, callback: 0x8001, tip: "Player".into(), ..TrayIcon::default() });
+    player.tray.push(TrayIcon { hwnd: 0x100, id: 2, tip: "Hidden".into(), hidden: true, ..TrayIcon::default() });
+    let mut chat = crate::win32::GuiState::default();
+    chat.tray.push(TrayIcon { hwnd: 0x200, id: 7, callback: 0x8002, version: 4, tip: "Chat".into(), guid: Some([9; 16]), ..TrayIcon::default() });
+    chat.tray_requests.balloons.push(Balloon { hwnd: 0x200, id: 7, title: "New message".into(), text: "Hi".into(), flags: 0 });
+    chat.tray_requests.focus = Some((0x200, 7));
+    let mut bridge = Bridge::default();
+    let programs = vec![(10, 0), (20, 3)];
+    assert!(bridge.stale(&programs));
+    bridge.begin(programs.clone());
+    bridge.add(10, &mut player, 0x1000);
+    bridge.add(20, &mut chat, 0x2000);
+    bridge.finish(&mut f.shell);
+    assert!(!bridge.stale(&programs));
+    // Shown: both, not the hidden one; the chat's own tip; its balloon a
+    // notice; the keyboard on its icon (NIM_SETFOCUS).
+    assert_eq!(f.shell.tray.iter().map(|t| (t.tip.as_str(), t.own_tip)).collect::<Vec<_>>(), [("Player", false), ("Chat", true)]);
+    let chat_owner = Owner { program: 20, pid: 0x2000, hwnd: 0x200, id: 7 };
+    assert_eq!(bridge.owner(1), Some(chat_owner));
+    assert_eq!(f.shell.notice().map(|n| n.text.as_str()), Some("Hi"));
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Program(1)));
+    assert!(chat.take_tray_requests() == notifyicon::Requests::default(), "taken");
+    // Where they are, for Shell_NotifyIconGetRect (by GUID too).
+    let rect = f.shell.tray_icon_rect(1);
+    assert_eq!(notifyicon::placed(0x2000, 0x200, 7, None), Some(rect));
+    assert_eq!(notifyicon::placed(0x2000, 0, 0, Some([9; 16])), Some(rect));
+    // A right click on the player's icon: for its program, by the user.
+    let at = center(f.shell.tray_icon_rect(0));
+    let up = bridge.click(0, TrayEvent::Up(Button::Right), at).unwrap();
+    assert_eq!(up, Delivery { owner: Owner { program: 10, pid: 0x1000, hwnd: 0x100, id: 1 }, input: TrayInput::Mouse(0x205), at, user: true, keyboard: false });
+    assert!(bridge.click(5, TrayEvent::Up(Button::Left), at).is_none());
+    // Enter on the chat's icon, and the notice shown then clicked.
+    press(&mut f.shell, Key::Enter);
+    f.shell.tick_notice(std::time::Instant::now());
+    let rect = notice::rect((1024, 700), false);
+    f.shell.pointer_down(rect.left + 100, rect.top + 30, Button::Left, false, &[]);
+    let delivered: Vec<(TrayInput, bool, bool)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.input, d.user, d.keyboard)).collect();
+    assert_eq!(delivered, [(TrayInput::KeySelect, true, true), (TrayInput::BalloonShow, false, false), (TrayInput::BalloonClick, true, false)]);
+    // The player (version 0) gets WM_RBUTTONUP.
+    for d in [up] {
+        assert!(player.tray_input(d.owner.hwnd, d.owner.id, d.input, d.at));
+    }
+    assert_eq!(player.queue.iter().map(|m| m.lparam).collect::<Vec<_>>(), [0x205]);
+    // A balloon taken back hides its notice; a program that ended takes
+    // its icons and notice with it.
+    chat.tray_requests.balloons.push(Balloon { hwnd: 0x200, id: 7, text: "Again".into(), ..Balloon::default() });
+    bridge.begin(vec![(10, 0), (20, 4)]);
+    bridge.add(10, &mut player, 0x1000);
+    bridge.add(20, &mut chat, 0x2000);
+    bridge.finish(&mut f.shell);
+    assert_eq!(f.shell.notice().map(|n| n.text.as_str()), Some("Again"));
+    let _ = f.shell.take_notice_events();
+    bridge.begin(vec![(10, 0)]);
+    bridge.add(10, &mut player, 0x1000);
+    bridge.finish(&mut f.shell);
+    assert_eq!(f.shell.tray.len(), 1);
+    assert!(f.shell.notice().is_none());
+    let hidden: Vec<(Owner, TrayInput)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.owner, d.input)).collect();
+    assert_eq!(hidden, [(chat_owner, TrayInput::BalloonHide)]);
+    notifyicon::publish(Vec::new());
 }
