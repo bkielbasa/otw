@@ -122,12 +122,62 @@ fn control_text(
     user::free_scratch(ctx, va);
 }
 
-/// Whether a control's font (WM_SETFONT's, else DEFAULT_GUI_FONT) is
+/// The stock SYSTEM_FONT: what a control never sent WM_SETFONT draws
+/// with, as on Windows (#549; its WM_GETFONT stays 0).
+const SYSTEM_FONT: u32 = gdi::STOCK_BASE + 13 * 4;
+
+/// The font a control's text is in: WM_SETFONT's, else the System font.
+fn font_or_system(handle: u32) -> u32 {
+    if handle == 0 {
+        SYSTEM_FONT
+    } else {
+        handle
+    }
+}
+
+fn control_font(shared: &crate::win32::SharedState, hwnd: u32) -> u32 {
+    font_or_system(shared.gui.window(hwnd).map_or(0, |w| w.font))
+}
+
+/// Give one of OTW's own dialogs (message box, file dialog, progress
+/// window) and its controls DEFAULT_GUI_FONT, as if sent WM_SETFONT:
+/// Windows' are in a font of their own, not the System font a control
+/// without one draws in (#549).
+pub fn use_default_gui_font(ctx: &ApiContext, dialog: u32) {
+    if dialog == 0 {
+        return;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    let mut family = vec![dialog];
+    let mut index = 0;
+    while index < family.len() {
+        let parent = family[index];
+        family.extend(gui.windows.iter().filter(|w| w.parent == parent && w.hwnd != parent).map(|w| w.hwnd));
+        index += 1;
+    }
+    for hwnd in family {
+        if let Some(w) = gui.window_mut(hwnd) {
+            if w.font == 0 {
+                w.font = gdi::DEFAULT_GUI_FONT;
+            }
+        }
+    }
+}
+
+/// The bitmap face a control's raster font (WM_SETFONT's, else the
+/// System font) draws with.
+fn control_face(ctx: &ApiContext, hwnd: u32) -> &'static gfx::FontFace {
+    let shared = ctx.shared.borrow();
+    shared.gdi.font(control_font(&shared, hwnd)).face()
+}
+
+/// Whether a control's font (WM_SETFONT's, else the System font) is
 /// TrueType: its text is then measured and drawn with that face, not
-/// OTW's bitmap face (a raster name such as MS Sans Serif keeps it).
+/// OTW's bitmap faces (a raster name such as MS Sans Serif keeps them).
 fn control_truetype(ctx: &ApiContext, hwnd: u32) -> bool {
     let shared = ctx.shared.borrow();
-    let font = shared.gui.window(hwnd).map(|w| w.font).filter(|&f| f != 0).unwrap_or(gdi::STOCK_BASE + 17 * 4);
+    let font = control_font(&shared, hwnd);
     crate::win32::ttfont::names_truetype(crate::win32::fonts::db(), &shared.ttfont, &shared.gdi.font(font))
 }
 
@@ -169,19 +219,8 @@ fn truetype_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect
 }
 
 fn select_font(ctx: &ApiContext, hwnd: u32, hdc: u32) {
-    let font = ctx
-        .shared
-        .borrow()
-        .gui
-        .window(hwnd)
-        .map(|w| w.font)
-        .unwrap_or(0);
     let mut shared = ctx.shared.borrow_mut();
-    let font = if font == 0 {
-        gdi::STOCK_BASE + 17 * 4
-    } else {
-        font
-    };
+    let font = control_font(&shared, hwnd);
     if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
         dc.attrs.font = font;
         dc.attrs.bk_mode = 1;
@@ -282,13 +321,13 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             let (text_color, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
             let _ = text_color;
             let truetype = control_truetype(ctx, hwnd);
-            let face = gfx::pick_face(13, false);
+            let face = control_face(ctx, hwnd);
             // The caption's size: in the control's TrueType font, else in
-            // the bitmap face.
+            // its bitmap face.
             let (label_width, label_height) = if truetype {
                 gdi::text_extent(ctx, hdc, &without_mnemonic(&text))
             } else {
-                (user::text_width(&text), face.height)
+                (user::text_width_in(face, &text), face.height)
             };
             let top = label_height / 2;
             let _ = fill;
@@ -320,9 +359,9 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                         return;
                     }
                     if disabled {
-                        p.disabled_text(9, 0, &text);
+                        p.disabled_text_in(face, 9, 0, &text);
                     } else {
-                        p.mnemonic_text(9, 0, &text, sys_color(18));
+                        p.mnemonic_text_in(face, 9, 0, &text, sys_color(18));
                     }
                 }
             });
@@ -333,6 +372,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
         2 | 3 | 4 | 5 | 6 | 9 => {
             let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
             let truetype = control_truetype(ctx, hwnd);
+            let face = control_face(ctx, hwnd);
             let radio = kind == 4 || kind == 9;
             let check = window.control.check & 0x3;
             let pressed = window.control.pressed;
@@ -425,12 +465,11 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                 if truetype {
                     return;
                 }
-                let face = gfx::pick_face(13, false);
                 let ty = (ch - face.height) / 2;
                 if disabled {
-                    p.disabled_text(17, ty, &text);
+                    p.disabled_text_in(face, 17, ty, &text);
                 } else {
-                    p.mnemonic_text(17, ty, &text, sys_color(18));
+                    p.mnemonic_text_in(face, 17, ty, &text, sys_color(18));
                 }
                 if focused {
                     focus_rect(
@@ -438,7 +477,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                         Rect::new(
                             15,
                             ty - 1,
-                            19 + user::text_width(&text),
+                            19 + user::text_width_in(face, &text),
                             ty + face.height + 1,
                         ),
                     );
@@ -1094,9 +1133,9 @@ pub(crate) struct EditFont {
 }
 
 impl EditFont {
-    /// The font of a GDI font handle (0: DEFAULT_GUI_FONT).
+    /// The font of a GDI font handle (0: the System font, #549).
     pub(crate) fn of(shared: &crate::win32::SharedState, handle: u32) -> Self {
-        let handle = if handle == 0 { gdi::STOCK_BASE + 17 * 4 } else { handle };
+        let handle = font_or_system(handle);
         let face = shared.gdi.font(handle).face();
         let truetype = crate::win32::ttfont::handle_font(shared, handle);
         let mut advances = [0; 256];
@@ -2181,10 +2220,13 @@ const ODA_DRAWENTIRE: u32 = 1;
 const ODS_SELECTED: u32 = 0x1;
 const ODS_FOCUS: u32 = 0x10;
 
-/// A list box's item height: what LB_SETITEMHEIGHT gave, else the font's.
+/// A list box's item height: what LB_SETITEMHEIGHT gave, else the font's
+/// (a list box with no font is in the System font, 16 pixels, #549).
 fn lb_item_height(window: &crate::win32::GuestWindow) -> i32 {
     if window.control.item_height > 0 && !is_combo_window(window) {
         window.control.item_height
+    } else if window.font == 0 && !is_combo_window(window) {
+        LB_ITEM_HEIGHT.max(gfx::system_face().height)
     } else {
         LB_ITEM_HEIGHT
     }
@@ -2245,7 +2287,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
     select_font(ctx, hwnd, hdc);
     let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORLISTBOX, hdc);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
-    let face = gfx::pick_face(13, false);
+    let face = control_face(ctx, hwnd);
     let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
     let height = lb_item_height(&window);
     let truetype = control_truetype(ctx, hwnd);
@@ -2940,7 +2982,7 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let kind = window.style & 0x3;
     let height = ch.min(21);
-    let face = gfx::pick_face(13, false);
+    let face = control_face(ctx, hwnd);
     let text = window.text.clone();
     let truetype = control_truetype(ctx, hwnd);
     let highlighted = kind == 3 && focused;
@@ -2976,9 +3018,10 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
             return;
         }
         if highlighted {
-            p.text(4, (height - face.height) / 2, &text, sys_color(14), false);
+            p.text_in(face, 4, (height - face.height) / 2, &text, sys_color(14));
         } else {
-            p.text(
+            p.text_in(
+                face,
                 4,
                 (height - face.height) / 2,
                 &text,
@@ -2987,7 +3030,6 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
                 } else {
                     sys_color(8)
                 },
-                false,
             );
         }
     });
@@ -3010,19 +3052,20 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
 }
 
 /// The TrueType font a combo box's drop-down list draws its items in
-/// (#546): the combo's WM_SETFONT font, else DEFAULT_GUI_FONT, when it
-/// names one; None keeps OTW's bitmap face.
+/// (#546): the combo's WM_SETFONT font when it names one; None keeps its
+/// raster font's bitmap face (the System font's when it has none, #549).
 fn combo_list_font(ctx: &ApiContext, hwnd: u32) -> Option<(u32, crate::win32::ttfont::Font)> {
     let shared = ctx.shared.borrow();
-    let font = shared.gui.window(hwnd).map(|w| w.font).filter(|&f| f != 0).unwrap_or(gdi::STOCK_BASE + 17 * 4);
+    let font = control_font(&shared, hwnd);
     crate::win32::ttfont::handle_font(&shared, font).map(|truetype| (font, truetype))
 }
 
 /// The height of a combo box's drop-down rows (CB_GETITEMHEIGHT 0): its
 /// TrueType font's cell height (tmHeight), as Windows' list makes them
-/// (#546); the bitmap face keeps the list box's 14.
+/// (#546); a raster face's rows are the list box's 14 or the face's
+/// height if higher (the System font's 16, #549).
 fn combo_list_item_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    combo_list_font(ctx, hwnd).map_or(LB_ITEM_HEIGHT, |(_, font)| font.text_metrics().height.max(1))
+    combo_list_font(ctx, hwnd).map_or_else(|| LB_ITEM_HEIGHT.max(control_face(ctx, hwnd).height), |(_, font)| font.text_metrics().height.max(1))
 }
 
 /// The item of a drop-down list under screen row `y`: `list_top` is the
@@ -3034,7 +3077,8 @@ fn combo_list_row_at(list_top: i32, y: i32, top: i32, item_height: i32) -> i32 {
 
 /// Paint a combo box's drop-down list `popup`: a frame, `visible` rows of
 /// `item_height` from item `top`, `hot` highlighted, the items in the
-/// combo's TrueType font with its face (#546) or OTW's bitmap face.
+/// combo's TrueType font with its face (#546) or its raster font's
+/// bitmap face (the System font's when it has none, #549).
 #[allow(clippy::too_many_arguments)]
 fn paint_combo_list(
     ctx: &ApiContext,
@@ -3048,6 +3092,7 @@ fn paint_combo_list(
     item_height: i32,
 ) {
     let truetype = combo_list_font(ctx, combo);
+    let face = control_face(ctx, combo);
     let (width, height) = ctx.shared.borrow().gui.window(popup).map_or((0, 0), |w| (w.width, w.height));
     let mut labels = Vec::new();
     {
@@ -3073,7 +3118,7 @@ fn paint_combo_list(
                 if truetype.is_some() {
                     labels.push((y, text.clone(), color));
                 } else {
-                    p.text(3, y, text, color, false);
+                    p.text_in(face, 3, y, text, color);
                 }
             }
         });
@@ -4946,6 +4991,7 @@ pub fn message_box(
         }
         x += 81;
     }
+    use_default_gui_font(ctx, dialog);
     show_window(ctx, memory, dialog, 5);
     if first != 0 {
         set_focus(ctx, memory, first);
@@ -5024,6 +5070,7 @@ impl ProgressWindow {
         let bar = child(memory, "msctls_progress32", b"", 0, (16, 60, client_w - 32, 18), PROGRESS_BAR);
         child(memory, "Button", b"Cancel", WS_TABSTOP, (client_w - 16 - 75, client_h - 23 - 12, 75, 23), 2);
         progress_proc(ctx, memory, bar, 0x0406, 0, 1000); // PBM_SETRANGE32: per mille
+        use_default_gui_font(ctx, dialog);
         show_window(ctx, memory, dialog, 5);
         let window = ProgressWindow { dialog, detail, bar };
         window.pump(ctx, memory);
@@ -5336,6 +5383,7 @@ pub fn file_dialog(
         window.control.items = names.into_iter().map(|n| (n, 0)).collect();
         window.control.selected = -1;
     }
+    use_default_gui_font(ctx, dialog);
     show_window(ctx, memory, dialog, 5);
     set_focus(ctx, memory, edit);
     let result = run_modal_keep(ctx, memory, dialog, owner_top);
@@ -6028,7 +6076,7 @@ mod tests {
             // A control too narrow for them and two characters has none.
             assert_eq!(font_margins(&EditFont::of(&ctx.shared.borrow(), handle), 20), None);
         }
-        // No font: DEFAULT_GUI_FONT, a bitmap face too.
+        // No font: the System font, a bitmap face too (#549).
         assert!(!EditFont::of(&ctx.shared.borrow(), 0).truetype);
     }
 
@@ -6628,7 +6676,7 @@ mod tests {
         });
         listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
         assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0188, 0, 0), u32::MAX, "LB_GETCURSEL: a new list has no selection");
-        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0), LB_ITEM_HEIGHT as u32);
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0), 16, "no font: the System font's cell (#549)");
         assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A0, 0, 20), 0, "LB_SETITEMHEIGHT");
         assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0), 20);
         for (address, text) in [(0x1000, &b"Red\0"[..]), (0x1010, b"Green\0"), (0x1020, b"Blue\0")] {
@@ -6669,7 +6717,8 @@ mod tests {
                 class: "ListBox".into(),
                 style: WS_CHILD | user::WS_VSCROLL | 0x40 | style,
                 width: 100,
-                height: 3 * LB_ITEM_HEIGHT,
+                // Three rows of the System font's 16 pixels (no font, #549).
+                height: 3 * 16,
                 visible: true,
                 ..Default::default()
             });
@@ -7087,6 +7136,126 @@ mod tests {
             let end = (4..249).rev().find(|&x| (1..1 + height).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300))).unwrap_or(0);
             assert!((3 + width - 4..=3 + width).contains(&end), "{face}: the item ends at {end}, {width} pixels from 3");
         }
+    }
+
+    /// #549 with #546: a combo box never sent WM_SETFONT drops down its
+    /// list in the System font, as Windows' does: no TrueType face, rows
+    /// of the System face's 16 pixels (CB_GETITEMHEIGHT), its items as
+    /// wide as that face measures them.
+    #[test]
+    fn a_combo_box_with_no_font_drops_down_its_list_in_the_system_font() {
+        let label = "Mmmmmmmmmm";
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let (combo, popup) = (0x31, 0x40);
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: combo, class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, width: 250, height: 21, visible: true, ..Default::default() });
+        let system = gfx::system_face();
+        assert!(combo_list_font(&ctx, combo).is_none(), "the System font is raster");
+        let height = combo_list_item_height(&ctx, combo);
+        assert_eq!(height, system.height.max(LB_ITEM_HEIGHT));
+        assert_eq!(height, 16);
+        assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0154, 0, 0), 16, "CB_GETITEMHEIGHT");
+        let items: Vec<(Vec<u8>, u32)> = [label, "Two"].iter().map(|t| (t.as_bytes().to_vec(), 0)).collect();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: popup, class: "ComboLBox".into(), style: WS_POPUP, width: 250, height: 2 * height + 2, visible: true, ..Default::default() });
+            user::ensure_surface(&mut shared, popup);
+        }
+        paint_combo_list(&ctx, &mut memory, combo, popup, &items, 1, 0, 2, height);
+        let width = user::text_width_in(system, label.as_bytes());
+        assert!(width > user::text_width(label.as_bytes()) + 10, "{width}: wider than MS Sans Serif 8");
+        let shared = ctx.shared.borrow();
+        let surface = shared.gdi.surfaces.get(&popup).unwrap();
+        assert_eq!(surface.get(200, 1 + height), Some(sys_color(13)), "the second row highlighted from 1 + 16");
+        assert_ne!(surface.get(200, height), Some(sys_color(13)));
+        let end = (4..249).rev().find(|&x| (1..1 + height).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300))).unwrap_or(0);
+        assert!((3 + width - 4..=3 + width).contains(&end), "the item ends at {end}, {width} pixels from 3");
+    }
+
+    /// #549: a control never sent WM_SETFONT draws in the System font, as
+    /// Windows' controls do (a font-less dialog's, #545, or one made with
+    /// CreateWindow): its DC gets SYSTEM_FONT, a check box's and group
+    /// box's labels and a list box's items are in the System face (16
+    /// pixels, bold, 8 x 16 base units), a list box's rows and an edit
+    /// control's lines are its 16 pixels, while WM_GETFONT stays 0; a
+    /// control given a font (MS Sans Serif 8) keeps it.
+    #[test]
+    fn a_control_with_no_font_draws_in_the_system_font() {
+        let label = "Mmmmmmmmmm";
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let raster = font_handle(&ctx, "MS Sans Serif", -11);
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 300, height: 200, ..Default::default() });
+        for (hwnd, class, style, y, height, font) in [(0x31, "Button", 3, 10, 20, 0), (0x32, "Button", 7, 40, 40, 0), (0x33, "ListBox", 0x40, 100, 60, 0), (0x34, "Button", 3, 170, 20, raster)] {
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                hwnd,
+                parent: 0x20,
+                class: class.into(),
+                title: label.into(),
+                style: WS_CHILD | WS_VISIBLE | style,
+                x: 10,
+                y,
+                width: 250,
+                height,
+                font,
+                visible: true,
+                ..Default::default()
+            });
+        }
+        let system = gfx::system_face();
+        assert!(core::ptr::eq(control_face(&ctx, 0x31), system));
+        assert!(!control_truetype(&ctx, 0x31));
+        assert_eq!(control_face(&ctx, 0x34).height, 13, "MS Sans Serif 8 keeps its face");
+        assert_eq!(button_proc(&ctx, &mut memory, 0x31, WM_GETFONT, 0, 0), 0, "WM_GETFONT stays 0");
+        listbox_proc(&ctx, &mut memory, 0x33, WM_CREATE, 0, 0);
+        memory.write_bytes(0x1000, &[label.as_bytes(), b"\0"].concat()).unwrap();
+        listbox_proc(&ctx, &mut memory, 0x33, 0x0180, 0, 0x1000); // LB_ADDSTRING
+        assert_eq!(listbox_proc(&ctx, &mut memory, 0x33, 0x01A1, 0, 0), 16, "LB_GETITEMHEIGHT: the System font's cell");
+        let get_dc = |memory: &mut Sparse, hwnd: u32| crate::win32::user::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[hwnd], 0).unwrap().value;
+        let hdc = get_dc(&mut memory, 0x31);
+        paint_button(&ctx, &mut memory, 0x31, hdc);
+        assert_eq!(ctx.shared.borrow().gdi.dcs.get(&hdc).unwrap().attrs.font, SYSTEM_FONT, "the DC's font");
+        let group_dc = get_dc(&mut memory, 0x32);
+        paint_button(&ctx, &mut memory, 0x32, group_dc);
+        let list_dc = get_dc(&mut memory, 0x33);
+        listbox_paint(&ctx, &mut memory, 0x33, list_dc);
+        let width = user::text_width_in(system, label.as_bytes());
+        assert!(width > user::text_width(label.as_bytes()) + 10, "{width}: the System face is wider than MS Sans Serif 8");
+        let shared = ctx.shared.borrow();
+        let surface = shared.gdi.surfaces.get(&0x20).unwrap();
+        let dark = |x: i32, y: i32| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300);
+        let right = |from: i32, top: i32, bottom: i32| (from..300).rev().find(|&x| (top..bottom).any(|y| dark(x, y)));
+        // The check box's label starts 17 pixels in, the group box's 9, the list's items 2.
+        for (name, left, top, bottom) in [("check box", 10 + 17, 10, 30), ("group box", 10 + 9, 40, 40 + 14), ("list box", 10 + 2, 100, 100 + 16)] {
+            let end = right(left + 1, top, bottom).unwrap_or(0);
+            assert!((left + width - 4..=left + width).contains(&end), "{name}'s text ends at {end}, {width} pixels from {left}");
+        }
+        drop(shared);
+        // An edit control with no font: lines of 16 pixels, measured in the face.
+        let font = EditFont::of(&ctx.shared.borrow(), 0);
+        assert!(!font.truetype);
+        assert_eq!((font.height, font.average, font.width(b"Wil")), (16, 8, system.text_width(b"Wil")));
+    }
+
+    /// #549: OTW's own dialogs (message box, file dialog, progress window,
+    /// ChooseColor) give themselves and every control in them, nested ones
+    /// too, DEFAULT_GUI_FONT, so they keep MS Sans Serif 8 where a
+    /// program's control without a font draws in the System font (a
+    /// message box's text, laid out in that face, was cut off in Paint);
+    /// a control with a font keeps it, other windows are left alone.
+    #[test]
+    fn otws_own_dialogs_keep_default_gui_font() {
+        let ctx = ApiContext::default();
+        let raster = font_handle(&ctx, "MS Sans Serif", -11);
+        for (hwnd, parent, font) in [(0x10, 0, 0), (0x20, 0x10, 0), (0x21, 0x10, raster), (0x30, 0x20, 0), (0x40, 0, 0), (0x41, 0x40, 0)] {
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, parent, font, class: "Static".into(), ..Default::default() });
+        }
+        use_default_gui_font(&ctx, 0x10);
+        use_default_gui_font(&ctx, 0);
+        let font = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).unwrap().font;
+        assert_eq!([font(0x10), font(0x20), font(0x21), font(0x30)], [gdi::DEFAULT_GUI_FONT, gdi::DEFAULT_GUI_FONT, raster, gdi::DEFAULT_GUI_FONT]);
+        assert_eq!([font(0x40), font(0x41)], [0, 0], "other windows keep no font");
+        assert_eq!(control_face(&ctx, 0x30).height, 13, "MS Sans Serif 8's face");
     }
 
     /// The built-in procedures a dialog and its controls use, and the

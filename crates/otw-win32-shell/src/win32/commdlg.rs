@@ -685,6 +685,9 @@ pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u32) -> 
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
         window.extra.resize(12, 0);
     }
+    // Windows' template is in MS Shell Dlg 8; its controls are sent it
+    // below (with no font they would draw in the System font, #549).
+    controls::use_default_gui_font(ctx, dialog);
     *ctx.shared.borrow_mut().ext.get_mut::<Option<ColorDialogState>>() = Some(ColorDialogState {
         dialog,
         color,

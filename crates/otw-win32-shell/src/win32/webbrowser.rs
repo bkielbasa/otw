@@ -374,7 +374,10 @@ fn note_params(window: u32, rect: [i32; 4]) -> crate::win32::user::CreateParams 
 
 /// Show the note in `window`; its handle (0 if none was made).
 fn show_note(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: u32, rect: [i32; 4]) -> u32 {
-    crate::win32::user::create_window(ctx, memory, note_params(window, rect))
+    let note = crate::win32::user::create_window(ctx, memory, note_params(window, rect));
+    // In DEFAULT_GUI_FONT, not the System font of a control without one (#549).
+    crate::win32::controls::use_default_gui_font(ctx, note);
+    note
 }
 
 /// Call method `index` of a guest COM object (`this` first).

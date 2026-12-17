@@ -776,7 +776,11 @@ impl Painter<'_> {
     }
 
     pub fn text(&mut self, x: i32, y: i32, text: &[u8], color: Rgb, bold: bool) -> i32 {
-        let face = gfx::pick_face(13, bold);
+        self.text_in(gfx::pick_face(13, bold), x, y, text, color)
+    }
+
+    /// Text in a given bitmap face.
+    pub fn text_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
         let (ox, oy) = (self.ox, self.oy);
         let mut target = self.target();
         gfx::draw_text(&mut target, face, x + ox, y + oy, text, color, false)
@@ -793,7 +797,11 @@ impl Painter<'_> {
 
     /// Text with `&` mnemonics underlined.
     pub fn mnemonic_text(&mut self, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
-        let face = gfx::pick_face(13, false);
+        self.mnemonic_text_in(gfx::pick_face(13, false), x, y, text, color)
+    }
+
+    /// Text with `&` mnemonics underlined, in a given bitmap face.
+    pub fn mnemonic_text_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
         let mut pen = x;
         let mut index = 0;
         while index < text.len() {
@@ -805,10 +813,10 @@ impl Painter<'_> {
                 if ch != b'&' {
                     self.hline(pen, pen + w, y + face.ascent + 1, color);
                 }
-                self.text(pen, y, &[ch], color, false);
+                self.text_in(face, pen, y, &[ch], color);
                 pen += w;
             } else {
-                pen += self.text(pen, y, &[byte], color, false);
+                pen += self.text_in(face, pen, y, &[byte], color);
             }
             index += 1;
         }
@@ -818,6 +826,11 @@ impl Painter<'_> {
     /// Disabled (greyed) text: flat, in the grey-text colour.
     pub fn disabled_text(&mut self, x: i32, y: i32, text: &[u8]) {
         self.mnemonic_text(x, y, text, sys_color(17));
+    }
+
+    /// Disabled text in a given bitmap face.
+    pub fn disabled_text_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, text: &[u8]) {
+        self.mnemonic_text_in(face, x, y, text, sys_color(17));
     }
 }
 
@@ -832,7 +845,11 @@ pub fn face_height(height: i32, bold: bool) -> i32 {
 }
 
 pub fn text_width(text: &[u8]) -> i32 {
-    let face = gfx::pick_face(13, false);
+    text_width_in(gfx::pick_face(13, false), text)
+}
+
+/// The width of a label with `&` mnemonics in a given bitmap face.
+pub fn text_width_in(face: &gfx::FontFace, text: &[u8]) -> i32 {
     text.iter()
         .filter(|b| **b != b'&')
         .map(|b| face.advance(*b))

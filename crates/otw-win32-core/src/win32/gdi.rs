@@ -26,6 +26,8 @@ use crate::{
 
 /// Handles of the stock objects returned by `GetStockObject(index)`.
 pub const STOCK_BASE: u32 = 0x0001_0000;
+/// `GetStockObject(DEFAULT_GUI_FONT)`: "MS Shell Dlg" 8.
+pub const DEFAULT_GUI_FONT: u32 = STOCK_BASE + 17 * 4;
 /// Brushes for system colours (`COLOR_* + 1` class backgrounds).
 pub const SYSBRUSH_BASE: u32 = 0x0001_0100;
 /// First dynamically allocated GDI handle.
