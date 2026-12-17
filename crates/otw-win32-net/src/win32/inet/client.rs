@@ -181,7 +181,7 @@ fn tcp(host: &str, port: u16, settings: &Settings) -> Result<Tcp, u32> {
 /// A connection for a request to `url`, and whether the request goes to
 /// an http proxy (and so names the whole URL).
 pub fn open(url: &HttpUrl, settings: &Settings) -> Result<(Box<dyn Wire>, bool), u32> {
-    match connect(url, settings)? {
+    match connect(url, settings, false)? {
         Opened::Wire(wire, via_proxy) => Ok((wire, via_proxy)),
         Opened::Refused(..) => Err(errors::CANNOT_CONNECT),
     }
@@ -195,7 +195,11 @@ enum Opened {
     Refused(ResponseHead, Box<dyn Wire>, Vec<u8>),
 }
 
-fn connect(url: &HttpUrl, settings: &Settings) -> Result<Opened, u32> {
+/// A connection for a request to `url`. Through an http proxy an https
+/// request goes in a CONNECT tunnel, and so does a plain one that
+/// `tunnel`s: a WebSocket's upgrade (#652), which a proxy forwarding
+/// requests would not pass on (as WinHTTP does for ws://).
+fn connect(url: &HttpUrl, settings: &Settings, tunnel: bool) -> Result<Opened, u32> {
     let proxy = settings.proxy.for_url(url);
     let Some((proxy_host, proxy_port)) = proxy else {
         let wire = tcp(&url.host, url.port, settings)?;
@@ -205,10 +209,10 @@ fn connect(url: &HttpUrl, settings: &Settings) -> Result<Opened, u32> {
         return Ok(Opened::Wire(Box::new(wire), false));
     };
     let mut wire = tcp(&proxy_host, proxy_port, settings)?;
-    if !url.secure {
+    if !url.secure && !tunnel {
         return Ok(Opened::Wire(Box::new(wire), true));
     }
-    // https through the proxy: a tunnel.
+    // https (or a WebSocket) through the proxy: a tunnel.
     let authority = format!("{}:{}", url.host, url.port);
     let mut headers = Headers::default();
     headers.set("Host", &authority);
@@ -223,7 +227,18 @@ fn connect(url: &HttpUrl, settings: &Settings) -> Result<Opened, u32> {
     if head.status / 100 != 2 {
         return Err(errors::CANNOT_CONNECT);
     }
+    if !url.secure {
+        // ws:// through the tunnel: the request as to the server itself.
+        return Ok(Opened::Wire(Box::new(wire), false));
+    }
     Ok(Opened::Wire(Box::new(TlsStream::connect(wire, &url.host, settings.lenience)?), false))
+}
+
+/// Whether `request` asks to switch to another protocol (a WebSocket's
+/// `Upgrade: websocket`), which needs a connection of its own to the
+/// server: through a proxy, a tunnel.
+fn upgrades(request: &Request) -> bool {
+    request.headers.get("Upgrade").is_some_and(|value| !value.trim().is_empty())
 }
 
 /// Read a response's head; the bytes of the body read with it.
@@ -304,7 +319,7 @@ pub fn redirect_target(head: &ResponseHead) -> Option<String> {
 /// when the settings say so.
 pub fn exchange(mut request: Request, settings: &Settings) -> Result<Response, u32> {
     for _ in 0..=REDIRECTS {
-        let (mut wire, via_proxy) = match connect(&request.url, settings)? {
+        let (mut wire, via_proxy) = match connect(&request.url, settings, upgrades(&request))? {
             Opened::Wire(wire, via_proxy) => (wire, via_proxy),
             Opened::Refused(head, wire, rest) => {
                 // The proxy's 407, as the response (its body read as any).
@@ -621,6 +636,56 @@ pub mod tests {
         assert_eq!(response.head.status, 200);
         let request = proxy.requests.lock().unwrap()[0].clone();
         assert!(request.starts_with("GET http://far.example.invalid/x HTTP/1.1\r\nHost: far.example.invalid\r\n"), "{request}");
+    }
+
+    #[test]
+    fn a_websocket_through_an_http_proxy_goes_in_a_connect_tunnel() {
+        // #652: a ws:// upgrade through a proxy opens a CONNECT tunnel
+        // first and sends the request in it as to the server (its path,
+        // no Proxy-Connection), as wss:// does; a plain GET still goes to
+        // the proxy with the whole URL.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let kept = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let first = read_request(&mut stream);
+                kept.lock().unwrap().push(first.clone());
+                if !first.starts_with("CONNECT ") {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                    continue;
+                }
+                let _ = stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n");
+                let tunnelled = read_request(&mut stream);
+                kept.lock().unwrap().push(tunnelled);
+                let _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+            }
+        });
+        let settings = Settings {
+            proxy: Proxy::Named { list: format!("127.0.0.1:{port}"), bypass: String::new() },
+            proxy_authorization: Some("Basic dXNlcjpwdw==".into()),
+            ..Settings::default()
+        };
+        let mut upgrade = get("http://ws.example.invalid:8080/echo");
+        upgrade.headers.set("Upgrade", "websocket");
+        upgrade.headers.set("Connection", "Upgrade");
+        let response = exchange(upgrade, &settings).unwrap();
+        assert_eq!(response.head.status, 101);
+        assert!(response.body.upgraded().is_some(), "the tunnel is the WebSocket's connection");
+        let requests = seen.lock().unwrap().clone();
+        assert_eq!(requests.len(), 2, "{requests:?}");
+        assert!(requests[0].starts_with("CONNECT ws.example.invalid:8080 HTTP/1.1\r\nHost: ws.example.invalid:8080\r\n"), "{}", requests[0]);
+        assert!(requests[0].contains("Proxy-Authorization: Basic dXNlcjpwdw==\r\n"), "{}", requests[0]);
+        let tunnelled = &requests[1];
+        assert!(tunnelled.starts_with("GET /echo HTTP/1.1\r\nHost: ws.example.invalid:8080\r\n"), "{tunnelled}");
+        assert!(tunnelled.contains("Upgrade: websocket\r\n"), "{tunnelled}");
+        assert!(!tunnelled.contains("Proxy-"), "the server is not told of the proxy: {tunnelled}");
+        // Without the upgrade: the proxy forwards it.
+        seen.lock().unwrap().clear();
+        assert_eq!(exchange(get("http://ws.example.invalid:8080/page"), &settings).unwrap().head.status, 200);
+        assert!(seen.lock().unwrap()[0].starts_with("GET http://ws.example.invalid:8080/page HTTP/1.1\r\n"));
     }
 
     /// A local HTTPS server (the test authority's certificate for
