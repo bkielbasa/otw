@@ -1373,6 +1373,13 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             0
         }
         0x0014 => 1, // WM_ERASEBKGND
+        // WM_STYLECHANGED (#634): drawn in the new style (HDS_FILTERBAR's
+        // row, HDS_CHECKBOXES, HDS_BUTTONS...), a list's laid out again.
+        0x007D => {
+            invalidate(ctx, hwnd);
+            crate::win32::comctl32::header_restyled(ctx, memory, hwnd);
+            0
+        }
         // WM_SETFONT: kept (DefWindowProc), and drawn in.
         0x0030 => {
             let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);

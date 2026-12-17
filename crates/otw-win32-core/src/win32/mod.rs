@@ -2289,6 +2289,9 @@ pub const BUILTIN_PROCS: &[&str] = &[
     // The date and time picker and its month calendar (#626).
     "OTW_DateTimeProc",
     "OTW_MonthCalProc",
+    // The up-down control and its buddy's subclass (#635).
+    "OTW_UpDownProc",
+    "OTW_UpDownBuddyProc",
 ];
 
 /// Rust-backed COM methods (stdcall, `this` first) exposed through vtables.

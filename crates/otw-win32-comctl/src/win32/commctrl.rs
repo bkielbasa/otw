@@ -41,6 +41,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DrawIconEx" => 9,
         "ImageList_DrawEx" => 10,
         "CreateToolbarEx" => 13,
+        "CreateUpDownControl" => 12,
         "GetIconInfo" => 2,
         "OTW_SubclassProc" | "OTW_ToolbarProc" | "OTW_StatusProc" => 4,
         _ => return None,
@@ -53,6 +54,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         return None;
     }
     Some(match ordinal {
+        16 => "CreateUpDownControl",
         17 => "InitCommonControls",
         410 => "SetWindowSubclass",
         411 => "GetWindowSubclass",
@@ -225,6 +227,14 @@ fn call_level(
     if let Some(subclasses) = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) {
         subclasses.active.push(level.unwrap_or(0));
     }
+    // OTW's own subclass procedures (an up-down's buddy, #635).
+    if ctx.procs.get(&proc_va).is_some_and(|name| name == "OTW_UpDownBuddyProc") {
+        let result = crate::win32::updown::buddy_proc(ctx, memory, hwnd, msg, wparam, lparam, data as u32);
+        if let Some(subclasses) = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) {
+            subclasses.active.pop();
+        }
+        return result;
+    }
     // Subclass procedures of Unicode windows receive Unicode messages.
     let wide = unicode::is_unicode_proc(ctx, original);
     let call = |memory: &mut dyn GuestMemory, wparam: u32, lparam: u32| {
@@ -253,7 +263,7 @@ pub fn subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     }
 }
 
-fn def_subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn def_subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     // (The borrow goes before the window's own procedure runs: it was
     // alive across it, and DefWindowProc's own borrow failed, #387.)
     let found = ctx.shared.borrow().gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd).map(|s| (s.active.last().copied(), s.original));
@@ -272,7 +282,7 @@ fn def_subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     }
 }
 
-fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64, data: u64) -> u32 {
+pub fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64, data: u64) -> u32 {
     let thunk = ctx.builtin_proc("OTW_SubclassProc");
     let mut shared = ctx.shared.borrow_mut();
     let Some(current) = shared.gui.window(hwnd).map(|w| w.wndproc) else {
@@ -289,7 +299,7 @@ fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64, data: u64) -
     1
 }
 
-fn remove_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64) -> u32 {
+pub fn remove_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
     let Some(subclasses) = shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) else {
         return 0;
@@ -1483,6 +1493,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(hwnd)
         }
+        "CreateUpDownControl" => ok(crate::win32::updown::create_updown_control(ctx, memory, args)),
         "CreateToolbarEx" => {
             // CreateToolbarEx(parent, style, id, bitmaps, bitmap instance,
             // bitmap id, buttons, button count, button cx, cy, bitmap cx, cy, struct size)

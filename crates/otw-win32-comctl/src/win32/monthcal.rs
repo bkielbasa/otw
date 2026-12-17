@@ -8,6 +8,12 @@
 //! (MCN_GETDAYSTATE). It is also the date picker's drop-down
 //! (`datetime`), a popup that tells the picker.
 //!
+//! comctl32 6's other views (#633): a click on the title zooms out to the
+//! year's twelve months, a decade's years and a century's decades (each
+//! with the one before and after, in grey), a click on one of them back
+//! in (MCN_VIEWCHANGE each time); MCM_SETCURRENTVIEW changes it too, and
+//! MCM_GETCALENDARGRIDINFO says where each part is and what it shows.
+//!
 //! Laid out as comctl32 6 lays it out: seven columns as wide as two
 //! digits and a margin, ten rows as high as the font (the title two, the
 //! days' names one, the days six, "Today:" one), as Wine's tests find on
@@ -110,7 +116,23 @@ pub const GDTR_MIN: u32 = 1;
 pub const GDTR_MAX: u32 = 2;
 pub const GMR_VISIBLE: u32 = 0;
 pub const GMR_DAYSTATE: u32 = 1;
-const MCMV_MONTH: u32 = 0;
+pub const MCMV_MONTH: u32 = 0;
+pub const MCMV_YEAR: u32 = 1;
+pub const MCMV_DECADE: u32 = 2;
+pub const MCMV_CENTURY: u32 = 3;
+
+pub const MCGIP_CALENDARCONTROL: u32 = 0;
+pub const MCGIP_NEXT: u32 = 1;
+pub const MCGIP_PREV: u32 = 2;
+pub const MCGIP_FOOTER: u32 = 3;
+pub const MCGIP_CALENDAR: u32 = 4;
+pub const MCGIP_CALENDARHEADER: u32 = 5;
+pub const MCGIP_CALENDARBODY: u32 = 6;
+pub const MCGIP_CALENDARROW: u32 = 7;
+pub const MCGIP_CALENDARCELL: u32 = 8;
+pub const MCGIF_DATE: u32 = 1;
+pub const MCGIF_RECT: u32 = 2;
+pub const MCGIF_NAME: u32 = 4;
 
 const WM_NOTIFY: u32 = 0x004E;
 /// The space between the calendars of a grid (Wine's).
@@ -123,6 +145,11 @@ pub const NMDAYSTATE: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::Byt
 /// MCHITTESTINFO: cbSize, pt, uHit, st, and from Vista rc, iOffset, iRow,
 /// iCol (no pointers: one layout).
 pub const MCHITTESTINFO: Layout = Layout::new(&[F::D, F::A(2), F::D, F::Bytes(16), F::A(4), F::D, F::D, F::D]);
+/// NMVIEWCHANGE: NMHDR, dwOldView, dwNewView.
+pub const NMVIEWCHANGE: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::D]);
+/// MCGRIDINFO: cbSize, dwPart, dwFlags, iCalendar, iRow, iCol,
+/// bSelected, stStart, stEnd, rc, pszName, cchName.
+pub const MCGRIDINFO: Layout = Layout::new(&[F::D, F::D, F::D, F::D, F::D, F::D, F::D, F::Bytes(16), F::Bytes(16), F::A(4), F::P, F::P]);
 /// MCHITTESTINFO_V1_SIZE: up to its `st`.
 pub const MCHITTESTINFO_V1_SIZE: u32 = 32;
 
@@ -247,6 +274,8 @@ pub struct MonthCal {
     pub drop_down: bool,
     pub border: i32,
     pub unicode: Option<bool>,
+    /// MCMV_MONTH, MCMV_YEAR, MCMV_DECADE or MCMV_CENTURY (#633).
+    pub view: u32,
     press: Option<Press>,
 }
 
@@ -270,6 +299,7 @@ impl Default for MonthCal {
             drop_down: false,
             border: 4,
             unicode: None,
+            view: MCMV_MONTH,
             press: None,
         }
     }
@@ -328,6 +358,66 @@ impl MonthCal {
         let first = Date { year, month, day: 1 };
         let offset = (i64::from(first.weekday()) - i64::from(week_start)).rem_euclid(7);
         first.add_days(-if offset == 0 { 7 } else { offset })
+    }
+
+    /// The years calendar `index` shows in the year, decade or century
+    /// view: its first and how many.
+    pub fn period(&self, index: i64) -> (i64, i64) {
+        let year = self.first.0;
+        match self.view {
+            MCMV_DECADE => (year.div_euclid(10) * 10 + 10 * index, 10),
+            MCMV_CENTURY => (year.div_euclid(100) * 100 + 100 * index, 100),
+            _ => (year + index, 1),
+        }
+    }
+
+    /// What cell `k` (0 to 11, four across, three down) of calendar
+    /// `index` is in a view other than the month's: its first and last
+    /// day, whether it is outside the calendar's period (a decade's year
+    /// before and after, a century's decade), and its label.
+    pub fn view_cell(&self, ctx: &ApiContext, index: i64, k: i64) -> (Date, Date, bool, String) {
+        let (start, _) = self.period(index);
+        let clamp = |d: Date| d.clamp(MIN, MAX);
+        match self.view {
+            MCMV_DECADE => {
+                let year = start - 1 + k;
+                (clamp(Date { year, month: 1, day: 1 }), clamp(Date { year, month: 12, day: 31 }), k == 0 || k == 11, format!("{year}"))
+            }
+            MCMV_CENTURY => {
+                let decade = start - 10 + 10 * k;
+                (clamp(Date { year: decade, month: 1, day: 1 }), clamp(Date { year: decade + 9, month: 12, day: 31 }), k == 0 || k == 11, format!("{decade}-{}", decade + 9))
+            }
+            _ => {
+                let first = Date { year: start, month: k + 1, day: 1 };
+                // LOCALE_SABBREVMONTHNAME1..12.
+                (clamp(first), clamp(first.last_of_month()), false, locale(ctx, 0x44 + k as u32))
+            }
+        }
+    }
+
+    /// Calendar `index`'s title: "December 2026", "2026", "2020-2029",
+    /// "2000-2099".
+    pub fn title_text(&self, index: i64) -> String {
+        let (start, span) = self.period(index);
+        match self.view {
+            MCMV_YEAR => format!("{start}"),
+            MCMV_DECADE | MCMV_CENTURY => format!("{start}-{}", start + span - 1),
+            _ => {
+                let (year, month) = self.month(index);
+                format!("{} {year}", crate::win32::clock::format::month_name(month))
+            }
+        }
+    }
+
+    /// Calendar `index`'s first and last day.
+    pub fn calendar_range(&self, index: i64) -> (Date, Date) {
+        if self.view == MCMV_MONTH {
+            let (year, month) = self.month(index);
+            let first = Date { year, month, day: 1 };
+            return (first, first.last_of_month());
+        }
+        let (start, span) = self.period(index);
+        (Date { year: start, month: 1, day: 1 }.clamp(MIN, MAX), Date { year: start + span - 1, month: 12, day: 31 }.clamp(MIN, MAX))
     }
 
     /// Show the month of `date` (if it is not shown), the first moved as
@@ -447,6 +537,22 @@ impl Geometry {
         Rect::sized(m.left + self.weeks + col * self.cell.0, m.top + (3 + row) * self.cell.1, self.cell.0, self.cell.1)
     }
 
+    /// Month `index`'s body: under its title, the days' names and weeks
+    /// (or another view's cells).
+    pub fn body(&self, index: i64) -> Rect {
+        let m = self.month_rect(index);
+        Rect::new(m.left, m.top + 2 * self.cell.1, m.right, m.bottom)
+    }
+
+    /// Cell `k` (0 to 11: four across, three down) of calendar `index`
+    /// in the year, decade or century view.
+    pub fn view_cell(&self, index: i64, k: i64) -> Rect {
+        let b = self.body(index);
+        let (w, h) = (b.width() / 4, b.height() / 3);
+        let k = k as i32;
+        Rect::sized(b.left + (k % 4) * w, b.top + (k / 4) * h, w, h)
+    }
+
     /// The "Today:" row, under the grid's bottom left month.
     pub fn today_rect(&self) -> Option<Rect> {
         (self.today > 0).then(|| {
@@ -520,6 +626,8 @@ pub fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Hit {
                 MCHT_TITLEBTNPREV
             } else if index == i64::from(g.dims.0 - 1) && g.next_button().contains(x, y) {
                 MCHT_TITLEBTNNEXT
+            } else if cal.view != MCMV_MONTH {
+                MCHT_TITLE
             } else {
                 // The month's name, then its year, in the title's middle.
                 let font = ListFont::of(ctx, hwnd);
@@ -536,6 +644,19 @@ pub fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Hit {
                 }
             };
             return Hit { code, month: index, rect: title, ..nowhere };
+        }
+        // The year, decade and century views: twelve cells.
+        if cal.view != MCMV_MONTH {
+            let Some(k) = (0..12).find(|&k| g.view_cell(index, k).contains(x, y)) else {
+                return Hit { code: MCHT_CALENDAR, month: index, ..nowhere };
+            };
+            let (first, _, outside, _) = cal.view_cell(ctx, index, k);
+            let code = match (outside, k) {
+                (true, 0) => MCHT_CALENDARDATEPREV,
+                (true, _) => MCHT_CALENDARDATENEXT,
+                _ => MCHT_CALENDARDATE,
+            };
+            return Hit { code, date: Some(first), month: index, row: (k / 4) as i32, col: (k % 4) as i32, rect: g.view_cell(index, k) };
         }
         let row_of = |y: i32| (y - m.top) / g.cell.1;
         let r = row_of(y);
@@ -684,6 +805,32 @@ fn scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, forward: bo
     let style = style_of(ctx, hwnd);
     let delta = with_cal(ctx, hwnd, |c| i64::from(if c.delta != 0 { c.delta } else { count as i32 }));
     let delta = if forward { delta } else { -delta };
+    // The other views: as many years, decades or centuries as shown.
+    let view = with_cal(ctx, hwnd, |c| c.view);
+    if view != MCMV_MONTH {
+        let span = match view {
+            MCMV_DECADE => 10,
+            MCMV_CENTURY => 100,
+            _ => 1,
+        };
+        let step = if forward { count * span } else { -count * span };
+        let moved = with_cal(ctx, hwnd, |c| {
+            let year = c.first.0 + step;
+            let (lo, hi) = (c.range[0].and_then(|s| date_of(&s)).unwrap_or(MIN), c.range[1].and_then(|s| date_of(&s)).unwrap_or(MAX));
+            // Not wholly past the limits.
+            let (start, _) = MonthCal { first: (year, c.first.1), view: c.view, ..MonthCal::default() }.period(0);
+            let end = start + count * span - 1;
+            if end < lo.year || start > hi.year {
+                return false;
+            }
+            c.first.0 = year;
+            true
+        });
+        if moved {
+            invalidate(ctx, hwnd);
+        }
+        return;
+    }
     let moved = with_cal(ctx, hwnd, |c| {
         let (year, month) = c.month(delta);
         let first_day = Date { year, month, day: 1 };
@@ -709,6 +856,55 @@ fn scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, forward: bo
         }
     }
     months_changed(ctx, memory, hwnd);
+}
+
+/// Show `view` (MCMV_MONTH to MCMV_CENTURY) from `first` (the year and
+/// month calendar 0 starts at): the parent told when it is another
+/// (MCN_VIEWCHANGE).
+fn set_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32, first: (i64, i64)) {
+    let old = with_cal(ctx, hwnd, |c| {
+        c.first = first;
+        core::mem::replace(&mut c.view, view)
+    });
+    if old != view {
+        let size = NMVIEWCHANGE.size(memory.ptr_size() == 8);
+        send_notify(ctx, memory, hwnd, MCN_VIEWCHANGE, size, |memory, block| {
+            let v = View::new(memory, &NMVIEWCHANGE, block);
+            v.set(memory, 4, old);
+            v.set(memory, 5, view);
+        });
+    }
+    months_changed(ctx, memory, hwnd);
+}
+
+/// A click on the title: a view out (the month's year, the year's
+/// decade, the decade's century), from calendar `index`'s.
+fn zoom_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i64) {
+    let (view, first) = with_cal(ctx, hwnd, |c| {
+        let first = if c.view == MCMV_MONTH { c.month(index) } else { (c.period(index).0, c.first.1) };
+        (c.view, first)
+    });
+    if view < MCMV_CENTURY {
+        set_view(ctx, memory, hwnd, view + 1, first);
+    }
+}
+
+/// A click on a cell of the year, decade or century view: a view in, at
+/// the month, year or decade clicked.
+fn zoom_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, date: Date) {
+    let (view, month) = with_cal(ctx, hwnd, |c| (c.view, c.first.1));
+    match view {
+        MCMV_YEAR => {
+            set_view(ctx, memory, hwnd, MCMV_MONTH, (date.year, date.month));
+            // The months as the month view lays them, the one clicked first
+            // unless that passes the limit.
+            let count = geometry(ctx, hwnd, None).count();
+            with_cal(ctx, hwnd, |c| c.show(date, count));
+            months_changed(ctx, memory, hwnd);
+        }
+        MCMV_DECADE | MCMV_CENTURY => set_view(ctx, memory, hwnd, view - 1, (date.year, month)),
+        _ => {}
+    }
 }
 
 /// A click on a day (or "Today:"): selected, its month shown. Without
@@ -955,15 +1151,30 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             let cell = geometry(ctx, hwnd, None).cell.0;
             (font.width(&today_text(ctx, &today)) + cell) as u32
         }
-        // One view, the month's (OTW has not the year's, decade's and
-        // century's yet, #633).
-        MCM_GETCURRENTVIEW => MCMV_MONTH,
-        MCM_SETCURRENTVIEW => u32::from(lparam == MCMV_MONTH),
+        // The views (#633): the month view shows the selection's month
+        // again; MCN_VIEWCHANGE when it is another.
+        MCM_GETCURRENTVIEW => with_cal(ctx, hwnd, |c| c.view),
+        MCM_SETCURRENTVIEW => {
+            if lparam > MCMV_CENTURY {
+                return 0;
+            }
+            let first = with_cal(ctx, hwnd, |c| c.first);
+            set_view(ctx, memory, hwnd, lparam, first);
+            if lparam == MCMV_MONTH {
+                let count = geometry(ctx, hwnd, None).count();
+                with_cal(ctx, hwnd, |c| {
+                    let cur = c.cursel();
+                    c.show(cur, count);
+                });
+                months_changed(ctx, memory, hwnd);
+            }
+            1
+        }
         MCM_GETCALENDARCOUNT => geometry(ctx, hwnd, None).count() as u32,
         // The Gregorian calendar alone.
         MCM_GETCALID => 1,
         MCM_SETCALID => 0,
-        MCM_GETCALENDARGRIDINFO => 0,
+        MCM_GETCALENDARGRIDINFO => grid_info(ctx, memory, hwnd, lparam) as u32,
         // MCM_SIZERECTTOMIN: the rectangle made as small as whole months
         // fill.
         MCM_SIZERECTTOMIN => {
@@ -998,6 +1209,19 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             0
         }
         0x0031 => ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font),
+        // WM_STYLECHANGING: MCS_MULTISELECT and MCS_DAYSTATE stay as
+        // created (Wine's test_daystate and test_maxselday, #634).
+        0x007C => {
+            if wparam as i32 == -16 && lparam != 0 {
+                let fixed = MCS_DAYSTATE | MCS_MULTISELECT;
+                let (old, new) = (memory.read_u32(lparam).unwrap_or(0), memory.read_u32(lparam + 4).unwrap_or(0));
+                let _ = memory.write_u32(lparam + 4, (new & !fixed) | (old & fixed));
+            }
+            0
+        }
+        // WM_STYLECHANGED: laid out again (MCS_WEEKNUMBERS, MCS_NOTODAY
+        // and the rest change the months' size), as WM_SIZE does.
+        0x007D => month_cal_proc(ctx, memory, hwnd, 0x0005, 0, 0),
         // WM_SIZE: as many months as fit.
         0x0005 => {
             let count = geometry(ctx, hwnd, None).count();
@@ -1028,11 +1252,23 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
                 return 0;
             }
             let hit = hit_test(ctx, hwnd, x, y);
+            let view = with_cal(ctx, hwnd, |c| c.view);
             match hit.code {
                 MCHT_TITLEBTNPREV | MCHT_TITLEBTNNEXT => scroll(ctx, memory, hwnd, hit.code == MCHT_TITLEBTNNEXT),
+                // The title: a view out (#633).
+                MCHT_TITLE | MCHT_TITLEMONTH | MCHT_TITLEYEAR => zoom_out(ctx, memory, hwnd, hit.month),
                 MCHT_TODAYLINK => {
                     if let Some(date) = hit.date {
+                        if view != MCMV_MONTH {
+                            set_view(ctx, memory, hwnd, MCMV_MONTH, (date.year, date.month));
+                        }
                         press_day(ctx, memory, hwnd, date, true);
+                    }
+                }
+                // A month, year or decade: a view in.
+                code if view != MCMV_MONTH && code & !(MCHT_PREV | MCHT_NEXT) == MCHT_CALENDARDATE => {
+                    if let Some(date) = hit.date {
+                        zoom_in(ctx, memory, hwnd, date);
                     }
                 }
                 code if code & !(MCHT_PREV | MCHT_NEXT) == MCHT_CALENDARDATE => {
@@ -1165,6 +1401,89 @@ fn point(lparam: u32) -> (i32, i32) {
     ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32)
 }
 
+/// MCM_GETCALENDARGRIDINFO (#633): where a part is (MCGIF_RECT), the
+/// days it covers (MCGIF_DATE) and its text (MCGIF_NAME): the control,
+/// the arrows, "Today:", a calendar, its title, its body, a row of it
+/// and a cell (in the month view row -1 is the days' names). FALSE for
+/// another cbSize or a part there is not.
+fn grid_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) -> bool {
+    if lparam == 0 {
+        return false;
+    }
+    let x64 = memory.ptr_size() == 8;
+    if memory.read_u32(lparam).unwrap_or(0) != MCGRIDINFO.size(x64) {
+        return false;
+    }
+    let view = View::new(memory, &MCGRIDINFO, lparam);
+    let get = |memory: &mut dyn GuestMemory, i: usize| view.get32(memory, i);
+    let (part, flags, index, row, col) = (get(memory, 1), get(memory, 2), get(memory, 3) as i32 as i64, get(memory, 4) as i32, get(memory, 5) as i32);
+    let g = geometry(ctx, hwnd, None);
+    let cal = with_cal(ctx, hwnd, |c| c.clone());
+    let count = g.count();
+    let (width, height) = client_size(ctx, hwnd);
+    let week_start = cal.week_start(ctx);
+    let calendar = (0..count).contains(&index);
+    let (sel_lo, sel_hi) = (date_of(&cal.sel.0).unwrap_or_default(), date_of(&cal.sel.1).unwrap_or_default());
+    // (rect, days, name, selected)
+    let found: Option<(Rect, Option<(Date, Date)>, String, bool)> = match part {
+        MCGIP_CALENDARCONTROL => Some((Rect::new(0, 0, width, height), Some((cal.calendar_range(0).0, cal.calendar_range(count - 1).1)), String::new(), false)),
+        MCGIP_NEXT => Some((g.next_button(), None, String::new(), false)),
+        MCGIP_PREV => Some((g.prev_button(), None, String::new(), false)),
+        MCGIP_FOOTER => g.today_rect().map(|r| {
+            let today = today_of(ctx, hwnd);
+            let day = date_of(&today);
+            (r, day.map(|d| (d, d)), String::from_utf8_lossy(&today_text(ctx, &today)).into_owned(), false)
+        }),
+        MCGIP_CALENDAR if calendar => Some((g.month_rect(index), Some(cal.calendar_range(index)), cal.title_text(index), false)),
+        MCGIP_CALENDARHEADER if calendar => Some((g.title(index), Some(cal.calendar_range(index)), cal.title_text(index), false)),
+        MCGIP_CALENDARBODY if calendar => Some((g.body(index), Some(cal.calendar_range(index)), String::new(), false)),
+        MCGIP_CALENDARROW if calendar && cal.view == MCMV_MONTH && (0..6).contains(&row) => {
+            let start = cal.grid_start(index, week_start).add_days(i64::from(row) * 7);
+            let rect = g.day_cell(index, row, 0).union(&g.day_cell(index, row, 6));
+            Some((rect, Some((start, start.add_days(6))), String::new(), false))
+        }
+        MCGIP_CALENDARROW if calendar && cal.view != MCMV_MONTH && (0..3).contains(&row) => {
+            let k = i64::from(row) * 4;
+            let rect = g.view_cell(index, k).union(&g.view_cell(index, k + 3));
+            Some((rect, Some((cal.view_cell(ctx, index, k).0, cal.view_cell(ctx, index, k + 3).1)), String::new(), false))
+        }
+        MCGIP_CALENDARCELL if calendar && cal.view == MCMV_MONTH && (-1..6).contains(&row) && (0..7).contains(&col) => {
+            if row < 0 {
+                Some((g.day_cell(index, -1, col), None, day_name(ctx, (week_start + col as u8) % 7), false))
+            } else {
+                let date = cal.grid_start(index, week_start).add_days(i64::from(row * 7 + col));
+                Some((g.day_cell(index, row, col), Some((date, date)), format!("{}", date.day), (sel_lo..=sel_hi).contains(&date)))
+            }
+        }
+        MCGIP_CALENDARCELL if calendar && cal.view != MCMV_MONTH && (0..3).contains(&row) && (0..4).contains(&col) => {
+            let k = i64::from(row * 4 + col);
+            let (lo, hi, _, name) = cal.view_cell(ctx, index, k);
+            Some((g.view_cell(index, k), Some((lo, hi)), name, (lo..=hi).contains(&sel_lo)))
+        }
+        _ => None,
+    };
+    let Some((rect, days, name, selected)) = found else { return false };
+    view.set(memory, 6, u32::from(selected));
+    if flags & MCGIF_DATE != 0 {
+        if let Some((lo, hi)) = days {
+            write_st(memory, view.at(7), &st_of(lo));
+            write_st(memory, view.at(8), &st_of(hi));
+        }
+    }
+    if flags & MCGIF_RECT != 0 {
+        let _ = crate::win32::gdi::write_rect(memory, view.at(9), rect);
+    }
+    if flags & MCGIF_NAME != 0 {
+        let (text, cch) = (get(memory, 10), view.get(memory, 11) as u32);
+        if text != 0 && cch > 0 {
+            let mut units: Vec<u16> = name.encode_utf16().take(cch as usize - 1).collect();
+            units.push(0);
+            crate::win32::unicode::write_wide(memory, text, &units, false);
+        }
+    }
+    true
+}
+
 /// Light blue: the selected days' fill, and a darker one for today's
 /// frame (comctl32 6's look).
 const SELECTED: u32 = 0xCCE8FF;
@@ -1198,8 +1517,24 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let m = g.month_rect(index);
         fills.push((Rect::new(m.left, m.top + 2 * g.cell.1, m.right, m.bottom), colour(MCSC_MONTHBK)));
         let (year, month) = cal.month(index);
-        let title = format!("{} {year}", crate::win32::clock::format::month_name(month)).into_bytes();
-        texts.push(centred(title, g.title(index), colour(MCSC_TEXT)));
+        texts.push(centred(cal.title_text(index).into_bytes(), g.title(index), colour(MCSC_TEXT)));
+        // The year, decade and century views (#633): twelve cells, the
+        // selection's filled, today's framed, those outside in grey.
+        if cal.view != MCMV_MONTH {
+            for k in 0..12 {
+                let cell = g.view_cell(index, k);
+                let (lo, hi, outside, label) = cal.view_cell(ctx, index, k);
+                if (lo..=hi).contains(&sel_lo) {
+                    fills.push((cell, SELECTED));
+                }
+                if today_date.is_some_and(|t| (lo..=hi).contains(&t)) && style & MCS_NOTODAYCIRCLE == 0 {
+                    frames.push(cell);
+                }
+                let color = if outside || (!cal.in_range(lo) && !cal.in_range(hi)) { colour(MCSC_TRAILINGTEXT) } else { colour(MCSC_TEXT) };
+                texts.push(centred(label.into_bytes(), cell, color));
+            }
+            continue;
+        }
         for col in 0..7 {
             let weekday = (week_start + col as u8) % 7;
             let cell = g.day_cell(index, -1, col);

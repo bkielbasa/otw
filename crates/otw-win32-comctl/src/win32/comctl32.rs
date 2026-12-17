@@ -40,6 +40,8 @@ pub struct Controls {
     /// SysDateTimePick32 and SysMonthCal32 controls (#626).
     pub date_pickers: std::collections::HashMap<u32, crate::win32::datetime::DatePicker>,
     pub month_cals: std::collections::HashMap<u32, crate::win32::monthcal::MonthCal>,
+    /// msctls_updown32 controls (#635).
+    pub up_downs: std::collections::HashMap<u32, crate::win32::updown::UpDown>,
 }
 
 const PSH_PROPTITLE: u32 = 0x1;
@@ -110,7 +112,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PropertySheetW" | "PropertySheetA" | "PropertySheet" | "CreatePropertySheetPageW"
         | "CreatePropertySheetPageA" | "CreatePropertySheetPage" | "DestroyPropertySheetPage" => 1,
-        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" | "OTW_HeaderProc" | "OTW_LabelEditProc" | "OTW_DateTimeProc" | "OTW_MonthCalProc" => 4,
+        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" | "OTW_HeaderProc" | "OTW_LabelEditProc" | "OTW_DateTimeProc" | "OTW_MonthCalProc" | "OTW_UpDownProc" => 4,
+        "OTW_UpDownBuddyProc" => 6,
         _ => return None,
     })
 }
@@ -145,6 +148,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "OTW_LabelEditProc" => label_edit_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_DateTimeProc" => crate::win32::datetime::date_time_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_MonthCalProc" => crate::win32::monthcal::month_cal_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_UpDownProc" => crate::win32::updown::updown_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_UpDownBuddyProc" => crate::win32::updown::buddy_proc(ctx, memory, args[0], args[1], args[2], args[3], args[5]),
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
@@ -2538,6 +2543,18 @@ fn layout_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
 }
 
+/// A header's style changed (WM_STYLECHANGED, #634): when it is a list
+/// view's, the list lays it out again (HDS_FILTERBAR makes it higher)
+/// and its rows follow.
+pub fn header_restyled(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32) {
+    let parent = ctx.shared.borrow().gui.window(header).map_or(0, |w| w.parent);
+    if parent == 0 || header_of(ctx, parent) != header {
+        return;
+    }
+    layout_header(ctx, memory, parent);
+    invalidate_control(ctx, parent);
+}
+
 /// The columns as the header has them (titles and widths), after it
 /// changed: the header is what the user drags and what a program may
 /// change itself (HDM_SETITEM).
@@ -2642,11 +2659,48 @@ fn header_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             return 0;
         }
         // A key on the header: the list keeps it, as Windows' does (Wine's
-        // tests, listview.c test_header_notification2, which pass there).
-        hd::HDN_ITEMKEYDOWN => return 0,
+        // tests, listview.c test_header_notification2, which pass there);
+        // so a tracking start, a double click and a filter's edit (#636).
+        hd::HDN_ITEMKEYDOWN | hd::HDN_BEGINTRACKW | hd::HDN_ITEMDBLCLICKW | hd::HDN_BEGINFILTEREDIT | hd::HDN_ENDFILTEREDIT => return 0,
+        // The first column's checkbox (LVS_EX_CHECKBOXES, HDF_CHECKBOX):
+        // the list ticks or unticks every row and the checkbox itself
+        // (#636); the parent is not told of the click.
+        hd::HDN_ITEMSTATEICONCLICK => {
+            if item == 0 {
+                check_all(ctx, memory, hwnd);
+            }
+            return 0;
+        }
         _ => {}
     }
     forward_header(ctx, memory, hwnd, nmhdr, code)
+}
+
+/// The header's checkbox over the first column clicked (#636): with
+/// LVS_EX_CHECKBOXES every row ticked (or all unticked when it was
+/// ticked), the parent told of each (LVN_ITEMCHANGED), and the header's
+/// HDF_CHECKED set to match.
+fn check_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    use crate::win32::header::{self as hd, HDF_CHECKBOX, HDF_CHECKED};
+    let header = header_of(ctx, hwnd);
+    if header == 0 || with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES == 0) {
+        return;
+    }
+    let Some(fmt) = hd::with_header(ctx, header, |h| h.items.first().map(|i| i.fmt)) else { return };
+    if fmt & HDF_CHECKBOX == 0 {
+        return;
+    }
+    let checked = fmt & HDF_CHECKED == 0;
+    let state = if checked { 2 << 12 } else { 1 << 12 };
+    // A virtual list's rows' checks are its program's (LVS_OWNERDATA).
+    if !with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+        let count = with_list(ctx, hwnd, |list| list.items.len());
+        for index in 0..count {
+            set_state(ctx, memory, hwnd, index, state, LVIS_STATEIMAGEMASK);
+        }
+    }
+    let change = hd::Change { mask: hd::HDI_FORMAT, fmt: if checked { fmt | HDF_CHECKED } else { fmt & !HDF_CHECKED }, ..Default::default() };
+    change_column(ctx, memory, hwnd, header, 0, &change);
 }
 
 /// Hand the header's HDN_GETDISPINFO on to the list's parent (#607): an
@@ -3719,6 +3773,7 @@ impl crate::win32::dlls::Dll for CommonControls {
             "OTW_LabelEditProc" => label_edit_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_DateTimeProc" => crate::win32::datetime::date_time_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_MonthCalProc" => crate::win32::monthcal::month_cal_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_UpDownProc" => crate::win32::updown::updown_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TreeViewProc" => treeview::treeview_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_RebarProc" => rebar::rebar_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_SubclassProc" => commctrl::subclass_proc(ctx, memory, hwnd, msg, wparam, lparam),
@@ -4261,7 +4316,17 @@ mod tests {
     const PARENT_PROC: u32 = 0x40_9000;
     const PARENT: u32 = 0x100;
     /// OTW's procedures' addresses here.
-    const PROCS: [(u32, &str); 6] = [(0x7000_0300, "OTW_ListViewProc"), (0x7000_0304, "OTW_HeaderProc"), (0x7000_0308, "OTW_EditProc"), (0x7000_030C, "OTW_LabelEditProc"), (0x7000_0310, "OTW_DateTimeProc"), (0x7000_0314, "OTW_MonthCalProc")];
+    const PROCS: [(u32, &str); 9] = [
+        (0x7000_0300, "OTW_ListViewProc"),
+        (0x7000_0304, "OTW_HeaderProc"),
+        (0x7000_0308, "OTW_EditProc"),
+        (0x7000_030C, "OTW_LabelEditProc"),
+        (0x7000_0310, "OTW_DateTimeProc"),
+        (0x7000_0314, "OTW_MonthCalProc"),
+        (0x7000_0318, "OTW_UpDownProc"),
+        (0x7000_031C, "OTW_UpDownBuddyProc"),
+        (0x7000_0320, "OTW_SubclassProc"),
+    ];
 
     /// A notification as the parent read it: its code, then for
     /// NMLISTVIEW iItem and iSubItem, for NMHEADER iItem and its HDITEM's
@@ -4295,11 +4360,14 @@ mod tests {
         /// The WM_DRAWITEMs seen: CtlType, CtlID, itemID, itemState,
         /// hwndItem, rcItem, itemData.
         drawn: Vec<(u32, u32, u32, u32, u32, crate::win32::gfx::Rect, u32)>,
+        /// The WM_VSCROLLs and WM_HSCROLLs seen: the message, wParam,
+        /// lParam (an up-down's, #635).
+        scrolls: Vec<(u32, u32, u32)>,
     }
 
     impl Program {
         fn new(ptr_size: u32) -> Self {
-            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default() }
+            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new() }
         }
 
         /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -4333,6 +4401,9 @@ mod tests {
             let (msg, wparam, lparam) = (args[1], args[2], args[3]);
             if msg == WM_COMMAND {
                 self.commands.push((args[0], msg, wparam, lparam));
+            }
+            if msg == 0x0114 || msg == 0x0115 {
+                self.scrolls.push((msg, wparam, lparam));
             }
             use crate::win32::x64::{View, LVITEM, NMHDR, NMLISTVIEW};
             if msg == 0x002B {
@@ -4682,6 +4753,8 @@ mod tests {
     /// (HDN_ITEMCHANGING TRUE) keeps the width; refusing HDN_BEGINTRACK
     /// keeps the divider still. LVM_SETCOLUMNWIDTH goes through the
     /// header too, and a double click on a divider autosizes the column.
+    /// The list keeps HDN_BEGINTRACK to itself (#636): its parent hears
+    /// the rest.
     #[test]
     fn dragging_a_divider_resizes_its_column() {
         for ptr_size in [4, 8] {
@@ -4695,7 +4768,6 @@ mod tests {
             assert_eq!(
                 program.take(),
                 vec![
-                    Seen(HDN_BEGINTRACK, 0, 100, None),
                     Seen(HDN_TRACK, 0, 130, None),
                     Seen(HDN_ITEMCHANGING, 0, 130, None),
                     Seen(HDN_ITEMCHANGED, 0, 130, None),
@@ -4713,7 +4785,7 @@ mod tests {
             send(&ctx, &mut program, header, 0x0200, 1, at(140, 5));
             assert_eq!(ctx.shared.borrow().gui.capture, 0, "the drag ended");
             send(&ctx, &mut program, header, 0x0202, 0, at(140, 5));
-            assert_eq!(program.take(), vec![Seen(HDN_BEGINTRACK, 0, 130, None), Seen(HDN_TRACK, 0, 142, None), Seen(HDN_ENDTRACK, 0, 142, None)]);
+            assert_eq!(program.take(), vec![Seen(HDN_TRACK, 0, 142, None), Seen(HDN_ENDTRACK, 0, 142, None)]);
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 130);
             program.answers.clear();
             let rect = 0x7_0000;
@@ -4731,13 +4803,16 @@ mod tests {
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x101E, 1, 70), 1);
             assert_eq!(program.take(), vec![Seen(HDN_ITEMCHANGING, 1, 70, None), Seen(HDN_ITEMCHANGED, 1, 70, None)], "LVM_SETCOLUMNWIDTH");
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 1, 0), 70);
-            // No tracking when HDN_BEGINTRACK is refused.
+            // No tracking when HDN_BEGINTRACK is refused: the header's
+            // own parent's (a list's parent is not asked, #636).
             program.answers.insert(HDN_BEGINTRACK, 1);
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().parent = PARENT;
             send(&ctx, &mut program, header, 0x0201, 0, at(128, 5));
             send(&ctx, &mut program, header, 0x0200, 1, at(160, 5));
             send(&ctx, &mut program, header, 0x0202, 0, at(160, 5));
             assert_eq!(program.take(), vec![Seen(HDN_BEGINTRACK, 0, 130, None)]);
-            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 130);
+            assert_eq!(crate::win32::header::with_header(&ctx, header, |hd| hd.items[0].width), 130);
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().parent = list;
             // A double click on the divider: the column fits its texts.
             program.answers.clear();
             send(&ctx, &mut program, header, 0x0203, 0, at(128, 5));
@@ -6038,8 +6113,8 @@ mod tests {
     /// its title (ticked with HDF_CHECKED); a hit test finds it
     /// (HHT_ONITEMSTATEICON) and a click on it is N_ITEMSTATEICONCLICK
     /// with the item's format, no click on the title; the header ticks
-    /// nothing itself (the parent does, HDM_SETITEM). A list's header
-    /// hands it on to the list's parent. Both layouts.
+    /// nothing itself (the parent does, HDM_SETITEM). A list keeps its
+    /// header's (#636). Both layouts.
     #[test]
     fn a_header_checkbox_click_tells_the_parent() {
         use crate::win32::header::*;
@@ -6066,7 +6141,8 @@ mod tests {
             // Without HDS_CHECKBOXES: a title.
             ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style &= !HDS_CHECKBOXES;
             assert_eq!(hit_header(&ctx, &mut program, header, cx, cy), (HHT_ONHEADER, 0));
-            // Through a list: handed on to its parent.
+            // Through a list: kept by the list (#636; it ticks its rows,
+            // a_lists_header_checkbox_ticks_every_row).
             let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
             fill(&ctx, &mut program, list, &[("Name", 100)], &[]);
             let header = header_of(&ctx, list);
@@ -6074,7 +6150,7 @@ mod tests {
             with_header(&ctx, header, |hd| hd.items[0].fmt |= HDF_CHECKBOX);
             program.take();
             send(&ctx, &mut program, header, 0x0201, 0, at(cx, cy));
-            assert_eq!(program.take(), vec![Seen(N_ITEMSTATEICONCLICK, 0, (HDF_STRING | HDF_CHECKBOX) as i32, None)], "{ptr_size}");
+            assert_eq!(program.take(), vec![], "{ptr_size}");
         }
     }
 
@@ -6411,9 +6487,12 @@ mod tests {
         }
     }
 
-    /// #626: a time's fields: a 12-hour hour keeps AM or PM, A and P set
-    /// it; DTS_UPDOWN's arrows step the field picked, and no calendar
-    /// drops down (F4). Both layouts.
+    /// #626, #635: a time's fields: a 12-hour hour keeps AM or PM, A and
+    /// P set it; DTS_UPDOWN's up-down control (a msctls_updown32 child at
+    /// the right, as high as the picker, DTM_GETDATETIMEPICKERINFO's
+    /// hwndUD and rcButton) steps the field picked (the picker answers its
+    /// UDN_DELTAPOS), and no calendar drops down (F4). The child follows
+    /// WM_SIZE. Both layouts.
     #[test]
     fn a_time_picker_steps_with_its_up_down() {
         for ptr_size in [4, 8] {
@@ -6421,13 +6500,27 @@ mod tests {
             put_st(&mut program, ST, [2026, 12, 0, 17, 23, 5, 0, 0]);
             send(&ctx, &mut program, dtp, DTM_SETSYSTEMTIME, 0, ST);
             assert_eq!(title(&ctx, dtp), "11:05:00 PM", "{ptr_size}");
-            user::set_focus(&ctx, &mut program, dtp);
-            // The up-down's upper arrow, at the right.
-            send(&ctx, &mut program, dtp, 0x0201, 0, at(195, 3));
+            let info = 0x7_7600;
+            let _ = program.write_u32(info, DATETIMEPICKERINFO.size(ptr_size == 8));
+            send(&ctx, &mut program, dtp, DTM_GETDATETIMEPICKERINFO, 0, info);
+            let ud = crate::win32::x64::View::new(&program, &DATETIMEPICKERINFO, info).get32(&mut program, 6);
+            let window = ctx.shared.borrow().gui.window(ud).cloned().expect("an up-down");
+            assert_eq!((window.class.as_str(), window.parent, window.x, window.y, window.width, window.height), ("msctls_updown32", dtp, 183, 0, 17, 24), "{ptr_size}");
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, info + 24), Some(crate::win32::gfx::Rect::new(183, 0, 200, 24)), "{ptr_size}: rcButton");
+            // Its upper arrow (the picker taking the focus), its lower one.
+            send(&ctx, &mut program, ud, 0x0201, 0, at(8, 3));
+            send(&ctx, &mut program, ud, 0x0202, 0, at(8, 3));
             assert_eq!(title(&ctx, dtp), "12:05:00 PM", "{ptr_size}: PM kept");
-            send(&ctx, &mut program, dtp, 0x0201, 0, at(195, 20));
-            send(&ctx, &mut program, dtp, 0x0201, 0, at(195, 20));
+            assert_eq!(ctx.shared.borrow().gui.focus_hwnd, dtp);
+            for _ in 0..2 {
+                send(&ctx, &mut program, ud, 0x0201, 0, at(8, 20));
+                send(&ctx, &mut program, ud, 0x0202, 0, at(8, 20));
+            }
             assert_eq!(title(&ctx, dtp), "10:05:00 PM");
+            assert_eq!(send(&ctx, &mut program, ud, crate::win32::updown::UDM_GETPOS32, 0, 0), 0, "{ptr_size}: its own value never moves");
+            user::set_window_pos(&ctx, &mut program, dtp, 0, 0, 0, 250, 30, 0x6);
+            let place = ctx.shared.borrow().gui.window(ud).map(|w| (w.x, w.width, w.height));
+            assert_eq!(place, Some((233, 17, 30)), "{ptr_size}: WM_SIZE");
             for _ in 0..3 {
                 send(&ctx, &mut program, dtp, 0x0100, 0x27, 0);
             }
@@ -6436,6 +6529,50 @@ mod tests {
             send(&ctx, &mut program, dtp, 0x0100, 0x73, 0);
             assert_eq!(send(&ctx, &mut program, dtp, DTM_GETMONTHCAL, 0, 0), 0, "{ptr_size}: no calendar");
             assert!(!program.take().iter().any(|s| s.0 == -754));
+        }
+    }
+
+    /// #634: SetWindowLong(GWL_STYLE) on a picker: DTS_SHOWNONE stays as
+    /// created (Wine's test_dts_shownone); DTS_UPDOWN taken away destroys
+    /// its up-down (the drop-down button again), given makes one. On a
+    /// month calendar MCS_MULTISELECT and MCS_DAYSTATE stay as created
+    /// (test_daystate, test_maxselday), MCS_WEEKNUMBERS lays it out
+    /// again. Both layouts.
+    #[test]
+    fn a_pickers_and_a_calendars_styles_change_as_windows_lets_them() {
+        use crate::win32::datetime::DTS_UPDOWN;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, dtp) = program_control(ptr_size, "SysDateTimePick32", DTS_UPDOWN, (200, 24));
+            let style = |ctx: &ApiContext| ctx.shared.borrow().gui.window(dtp).map(user::full_style).unwrap();
+            let base = style(&ctx);
+            user::set_style(&ctx, &mut program, dtp, -16, base | DTS_SHOWNONE);
+            assert_eq!(style(&ctx) & DTS_SHOWNONE, 0, "{ptr_size}: DTS_SHOWNONE not given");
+            let info = 0x7_7600;
+            let _ = program.write_u32(info, DATETIMEPICKERINFO.size(ptr_size == 8));
+            let ud = |program: &mut Program| {
+                send(&ctx, program, dtp, DTM_GETDATETIMEPICKERINFO, 0, info);
+                crate::win32::x64::View::new(program, &DATETIMEPICKERINFO, info).get32(program, 6)
+            };
+            let first = ud(&mut program);
+            assert_ne!(first, 0, "{ptr_size}");
+            user::set_style(&ctx, &mut program, dtp, -16, base & !DTS_UPDOWN);
+            assert_eq!(ud(&mut program), 0, "{ptr_size}: no up-down");
+            assert!(ctx.shared.borrow().gui.window(first).is_none(), "destroyed");
+            user::set_style(&ctx, &mut program, dtp, -16, base);
+            assert_ne!(ud(&mut program), 0, "{ptr_size}: one again");
+            // Made with DTS_SHOWNONE: it cannot be taken away.
+            let (ctx, mut program, dtp) = program_control(ptr_size, "SysDateTimePick32", DTS_SHOWNONE, (200, 24));
+            let shown = ctx.shared.borrow().gui.window(dtp).map(user::full_style).unwrap();
+            user::set_style(&ctx, &mut program, dtp, -16, shown & !DTS_SHOWNONE);
+            assert_eq!(ctx.shared.borrow().gui.window(dtp).map(user::full_style).unwrap() & DTS_SHOWNONE, DTS_SHOWNONE, "{ptr_size}");
+            // The calendar.
+            let (ctx, mut program, mc) = program_control(ptr_size, "SysMonthCal32", MCS_DAYSTATE, (240, 170));
+            let style = |ctx: &ApiContext| ctx.shared.borrow().gui.window(mc).map(user::full_style).unwrap();
+            let base = style(&ctx);
+            user::set_style(&ctx, &mut program, mc, -16, (base & !MCS_DAYSTATE) | MCS_MULTISELECT | MCS_WEEKNUMBERS);
+            assert_eq!(style(&ctx) & (MCS_DAYSTATE | MCS_MULTISELECT | MCS_WEEKNUMBERS), MCS_DAYSTATE | MCS_WEEKNUMBERS, "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, mc, MCM_SETMAXSELCOUNT, 5, 0), 0, "{ptr_size}: still one day");
+            assert!(crate::win32::monthcal::geometry(&ctx, mc, None).weeks > 0, "week numbers");
         }
     }
 
@@ -6834,6 +6971,455 @@ mod tests {
             send(&ctx, &mut program, picker, 0x0100, 0x0D, 0);
             assert_eq!(program.take(), vec![Seen(N_BEGINFILTEREDIT, 0, -1, None), Seen(N_FILTERCHANGE, 0, -1, None), Seen(N_ENDFILTEREDIT, 0, -1, None)], "{ptr_size}");
             assert_eq!(with_header(&ctx, header, |hd| hd.items[0].filter.kind), HDFT_ISDATE, "a date now");
+        }
+    }
+
+    // ── The up-down control (#635) ──
+
+    use crate::win32::updown::{
+        UDM_GETACCEL, UDM_GETBASE, UDM_GETBUDDY, UDM_GETPOS, UDM_GETPOS32, UDM_GETRANGE, UDM_GETRANGE32, UDM_SETACCEL, UDM_SETBASE, UDM_SETBUDDY, UDM_SETPOS, UDM_SETPOS32, UDM_SETRANGE, UDM_SETRANGE32, UDS_ALIGNRIGHT, UDS_ARROWKEYS, UDS_AUTOBUDDY, UDS_SETBUDDYINT,
+    };
+
+    /// An up-down in the program's window (`style`), after an Edit at
+    /// (10, 10) 100 x 24 made just before it.
+    fn updown_with_edit(ptr_size: u32, style: u32) -> (ApiContext, Program, u32, u32) {
+        let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+        user::destroy_window(&ctx, &mut program, list);
+        let params = user::CreateParams { class: "Edit".into(), style: 0x5080_0000, parent: PARENT, x: 10, y: 10, width: 100, height: 24, menu: 1, ..Default::default() };
+        let edit = user::create_window(&ctx, &mut program, params);
+        let params = user::CreateParams { class: "msctls_updown32".into(), style: 0x5000_0000 | style, parent: PARENT, x: 120, y: 10, width: 16, height: 24, menu: 2, ..Default::default() };
+        let ud = user::create_window(&ctx, &mut program, params);
+        assert!(edit != 0 && ud != 0);
+        program.take();
+        program.commands.clear();
+        (ctx, program, edit, ud)
+    }
+
+    /// A window's text (WM_GETTEXT).
+    fn text_of(ctx: &ApiContext, program: &mut Program, hwnd: u32) -> String {
+        let buffer = 0x7_7A00;
+        let len = send(ctx, program, hwnd, 0x000D, 64, buffer) as usize;
+        String::from_utf8(program.read_bytes(buffer, len).unwrap()).unwrap()
+    }
+
+    fn set_text(ctx: &ApiContext, program: &mut Program, hwnd: u32, text: &str) {
+        let buffer = 0x7_7B00;
+        program.write_bytes(buffer, &[text.as_bytes(), b"\0"].concat()).unwrap();
+        send(ctx, program, hwnd, 0x000C, 0, buffer);
+    }
+
+    const UDN_DELTAPOS: i32 = -722;
+
+    /// #635: what an up-down answers, as Wine's tests find Windows':
+    /// the range 100 down to 0 at first (UDM_GETRANGE MAKELONG(max,
+    /// min)); UDM_SETPOS's old value, kept within the range; UDM_GETPOS's
+    /// HIWORD 1 without UDS_SETBUDDYINT; UDM_SETPOS32 and UDM_GETPOS32
+    /// (its error through the pointer); UDM_SETRANGE32 and
+    /// UDM_GETRANGE32; UDM_SETBASE 10 or 16 (the old one), else 0;
+    /// UDM_GETACCEL's three accelerations, UDM_SETACCEL's; no buddy;
+    /// vertical, 16 wide. Both layouts.
+    #[test]
+    fn an_up_down_answers_as_windows_does() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, _, ud) = updown_with_edit(ptr_size, 0);
+            assert_eq!(ctx.shared.borrow().gui.window(ud).map(|w| w.width), Some(16), "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), 0);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETRANGE, 0, 0), 100 << 16, "{ptr_size}: 100 down to 0");
+            send(&ctx, &mut program, ud, UDM_SETRANGE, 0, 100);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETRANGE, 0, 0), 100);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETPOS, 0, 5), 0);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS, 0, 0), 5 | 1 << 16, "{ptr_size}: no UDS_SETBUDDYINT");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETPOS, 0, 0), 5);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETPOS, 0, 0xFFFF), 0, "-1");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS, 0, 0) & 0xFFFF, 0, "kept within");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETPOS, 0, 101), 0);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS, 0, 0) & 0xFFFF, 100);
+            let err = 0x7_7C00;
+            send(&ctx, &mut program, ud, UDM_SETRANGE32, -10i32 as u32, 1000);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETPOS32, 0, 500), 100);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS32, 0, err), 500, "{ptr_size}");
+            assert_eq!(program.read_u32(err), Some(1));
+            send(&ctx, &mut program, ud, UDM_GETRANGE32, err, err + 4);
+            assert_eq!((program.read_u32(err), program.read_u32(err + 4)), (Some(-10i32 as u32), Some(1000)));
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETBASE, 0, 0), 10);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETBASE, 11, 0), 0, "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETBASE, 16, 0), 10);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETBASE, 0, 0), 16);
+            let accel = 0x7_7D00;
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETACCEL, 0, 0), 3);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETACCEL, 3, accel), 3);
+            let got: Vec<u32> = (0..6).map(|i| program.read_u32(accel + 4 * i).unwrap()).collect();
+            assert_eq!(got, vec![0, 1, 2, 5, 5, 20], "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETACCEL, 1, accel + 8), 1);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETACCEL, 0, 0), 1);
+            assert_eq!(program.take(), vec![]);
+        }
+    }
+
+    /// #635: a buddy (UDS_AUTOBUDDY: the Edit made just before) beside
+    /// it (UDS_ALIGNRIGHT: the edit 16 narrower, the up-down over its
+    /// border) shows the value (UDS_SETBUDDYINT); a click on the upper
+    /// arrow asks the parent (UDN_DELTAPOS: iPos, iDelta), shows it and
+    /// tells it (WM_VSCROLL SB_THUMBPOSITION, at the release
+    /// SB_ENDSCROLL); refused, the value stays but the parent is told
+    /// all the same. Up and Down on the edit step it (UDS_ARROWKEYS); its
+    /// text read back ("21st" or one out of the range: no value, the last
+    /// one and UDM_GETPOS's error); thousands
+    /// separators; base 16; gone with the up-down, the edit's own
+    /// procedure again. Both layouts.
+    #[test]
+    fn an_up_down_steps_its_buddy() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, edit, ud) = updown_with_edit(ptr_size, UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), edit, "{ptr_size}");
+            let place = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
+            assert_eq!((place(edit), place(ud)), ((10, 10, 84, 24), (92, 10, 16, 24)), "{ptr_size}");
+            send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 10);
+            send(&ctx, &mut program, ud, UDM_SETPOS32, 0, 5);
+            assert_eq!(text_of(&ctx, &mut program, edit), "5");
+            program.scrolls.clear();
+            send(&ctx, &mut program, ud, 0x0201, 0, at(8, 5));
+            assert_eq!(program.take(), vec![Seen(UDN_DELTAPOS, 5, 1, None)], "{ptr_size}");
+            assert_eq!(text_of(&ctx, &mut program, edit), "6");
+            assert_eq!(ctx.shared.borrow().gui.focus_hwnd, edit, "the edit takes the focus");
+            send(&ctx, &mut program, ud, 0x0202, 0, at(8, 5));
+            assert_eq!(core::mem::take(&mut program.scrolls), vec![(0x115, 4 | 6 << 16, ud), (0x115, 8 | 6 << 16, ud)], "{ptr_size}");
+            assert_eq!(ctx.shared.borrow().gui.capture, 0);
+            // Refused.
+            program.answers.insert(UDN_DELTAPOS, 1);
+            send(&ctx, &mut program, ud, 0x0201, 0, at(8, 20));
+            send(&ctx, &mut program, ud, 0x0202, 0, at(8, 20));
+            assert_eq!(program.take(), vec![Seen(UDN_DELTAPOS, 6, -1, None)]);
+            assert_eq!(text_of(&ctx, &mut program, edit), "6", "{ptr_size}: refused");
+            assert_eq!(program.scrolls[0], (0x115, 4 | 6 << 16, ud), "told all the same");
+            program.answers.clear();
+            // The keys, on the edit.
+            send(&ctx, &mut program, edit, 0x0100, 0x26, 0);
+            send(&ctx, &mut program, edit, 0x0100, 0x26, 0);
+            assert_eq!(text_of(&ctx, &mut program, edit), "8", "{ptr_size}: Up");
+            send(&ctx, &mut program, edit, 0x0100, 0x28, 0);
+            assert_eq!(text_of(&ctx, &mut program, edit), "7");
+            for _ in 0..5 {
+                send(&ctx, &mut program, edit, 0x0100, 0x26, 0);
+            }
+            assert_eq!(text_of(&ctx, &mut program, edit), "10", "{ptr_size}: not past the top");
+            // Read back.
+            set_text(&ctx, &mut program, edit, "3");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS, 0, 0), 3);
+            set_text(&ctx, &mut program, edit, "21st");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS, 0, 0), 3 | 1 << 16, "{ptr_size}: no value");
+            set_text(&ctx, &mut program, edit, "11");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS, 0, 0), 3 | 1 << 16, "out of the range: not taken");
+            send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 100_000);
+            send(&ctx, &mut program, ud, UDM_SETPOS32, 0, 12345);
+            assert_eq!(text_of(&ctx, &mut program, edit), "12,345", "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS32, 0, 0), 12345);
+            send(&ctx, &mut program, ud, UDM_SETBASE, 16, 0);
+            assert_eq!(text_of(&ctx, &mut program, edit), "0x3039");
+            // Gone: the edit's own procedure.
+            user::destroy_window(&ctx, &mut program, ud);
+            assert_eq!(ctx.shared.borrow().gui.window(edit).map(|w| w.wndproc), Some(ctx.builtin_proc("OTW_EditProc")), "{ptr_size}");
+        }
+    }
+
+    /// #635: UDS_SETBUDDYINT counts as it was at creation (Wine's
+    /// test_UDS_SETBUDDYINT): given later, the buddy shows nothing; taken
+    /// away later, it still does. UDM_SETBUDDY to another window shrinks
+    /// that one too and gives the old buddy back. Both layouts.
+    #[test]
+    fn an_up_downs_buddy_int_is_fixed_at_creation() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, edit, ud) = updown_with_edit(ptr_size, UDS_AUTOBUDDY);
+            let style = ctx.shared.borrow().gui.window(ud).map(user::full_style).unwrap();
+            user::set_style(&ctx, &mut program, ud, -16, style | UDS_SETBUDDYINT);
+            send(&ctx, &mut program, ud, UDM_SETPOS, 0, 20);
+            assert_eq!(text_of(&ctx, &mut program, edit), "", "{ptr_size}");
+            let (ctx, mut program, edit, ud) = updown_with_edit(ptr_size, UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ALIGNRIGHT);
+            let style = ctx.shared.borrow().gui.window(ud).map(user::full_style).unwrap();
+            user::set_style(&ctx, &mut program, ud, -16, style & !UDS_SETBUDDYINT);
+            send(&ctx, &mut program, ud, UDM_SETPOS, 0, 20);
+            assert_eq!(text_of(&ctx, &mut program, edit), "20", "{ptr_size}");
+            let params = user::CreateParams { class: "Edit".into(), style: 0x5080_0000, parent: PARENT, x: 10, y: 50, width: 100, height: 24, ..Default::default() };
+            let other = user::create_window(&ctx, &mut program, params);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_SETBUDDY, other, 0), edit);
+            let place = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width)).unwrap();
+            assert_eq!((place(other), place(ud)), ((10, 50, 84), (92, 50, 16)), "{ptr_size}");
+        }
+    }
+
+    /// #635: held, an arrow repeats: after the first wait (500 ms) by the
+    /// first acceleration's step, then each acceleration's after its
+    /// seconds (1, 5, 20 a step); the wheel steps a notch. Let go, the
+    /// timers stop. Both layouts.
+    #[test]
+    fn a_held_up_down_arrow_speeds_up() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, _, ud) = updown_with_edit(ptr_size, 0);
+            send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 1000);
+            let timers = |ctx: &ApiContext| ctx.shared.borrow().gui.timers.iter().filter(|t| t.hwnd == ud).map(|t| (t.id, t.interval)).collect::<Vec<_>>();
+            send(&ctx, &mut program, ud, 0x0201, 0, at(8, 3));
+            assert_eq!(timers(&ctx), vec![(1, 500)], "{ptr_size}");
+            assert_eq!(ctx.shared.borrow().gui.capture, ud);
+            let pos = |program: &mut Program| send(&ctx, program, ud, UDM_GETPOS32, 0, 0);
+            assert_eq!(pos(&mut program), 1);
+            send(&ctx, &mut program, ud, 0x0113, 1, 0);
+            assert_eq!((pos(&mut program), timers(&ctx)), (2, vec![(2, 2001)]), "{ptr_size}");
+            send(&ctx, &mut program, ud, 0x0113, 2, 0);
+            assert_eq!((pos(&mut program), timers(&ctx)), (7, vec![(2, 5001)]));
+            send(&ctx, &mut program, ud, 0x0113, 2, 0);
+            send(&ctx, &mut program, ud, 0x0113, 2, 0);
+            assert_eq!(pos(&mut program), 47, "{ptr_size}");
+            send(&ctx, &mut program, ud, 0x0202, 0, at(8, 3));
+            assert_eq!((timers(&ctx), ctx.shared.borrow().gui.capture), (vec![], 0));
+            send(&ctx, &mut program, ud, 0x020A, (120 << 16) as u32, 0);
+            assert_eq!(pos(&mut program), 48, "{ptr_size}: the wheel");
+            assert_eq!(program.take().len(), 6, "a UDN_DELTAPOS a step");
+        }
+    }
+
+    /// #635: CreateUpDownControl makes one and sets its buddy, range
+    /// and value. Both layouts.
+    #[test]
+    fn create_up_down_control_sets_buddy_range_and_value() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, edit, _) = updown_with_edit(ptr_size, 0);
+            let args = [0x5000_0000 | UDS_SETBUDDYINT | UDS_ALIGNRIGHT, 0, 0, 0, 0, PARENT, 7, 0, edit, 50, 0, 30];
+            let ud = crate::win32::commctrl::dispatch(&ctx, &mut program, "CreateUpDownControl", &args).unwrap().value;
+            assert_ne!(ud, 0, "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), edit);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETRANGE, 0, 0), 50);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS, 0, 0), 30);
+            assert_eq!(text_of(&ctx, &mut program, edit), "30", "{ptr_size}");
+            assert_eq!(ctx.shared.borrow().gui.window(ud).map(|w| w.id), Some(7));
+        }
+    }
+
+    // ── The month calendar's views (#633) ──
+
+    /// #633: MCM_SETCURRENTVIEW (MCMV_YEAR to MCMV_CENTURY; another
+    /// fails) and MCM_GETCURRENTVIEW; MCN_VIEWCHANGE (the old view and
+    /// the new) each time it is another. A click on the title zooms out
+    /// (the month's year, the decade, the century; no further), on a
+    /// cell back in (a decade, a year, a month); the arrows go by years
+    /// in the year view; the hit test finds a view's cells (the first
+    /// day theirs, a decade's years outside it MCHT_CALENDARDATEPREV and
+    /// NEXT). Both layouts.
+    #[test]
+    fn a_month_calendar_zooms_out_and_in() {
+        use crate::win32::monthcal::{MCM_GETCURRENTVIEW, MCM_SETCURRENTVIEW, MCMV_CENTURY, MCMV_DECADE, MCMV_MONTH, MCMV_YEAR, MCHT_CALENDARDATENEXT};
+        const VIEWCHANGE: i32 = -750;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, mc) = program_control(ptr_size, "SysMonthCal32", 0, (240, 170));
+            put_st(&mut program, ST, [2026, 12, 0, 17, 0, 0, 0, 0]);
+            send(&ctx, &mut program, mc, MCM_SETCURSEL, 0, ST);
+            program.take();
+            let g = crate::win32::monthcal::geometry(&ctx, mc, None);
+            let view = |program: &mut Program| send(&ctx, program, mc, MCM_GETCURRENTVIEW, 0, 0);
+            let header = |program: &mut Program| grid_name(&ctx, program, mc, crate::win32::monthcal::MCGIP_CALENDARHEADER, 0, 0, 0);
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_MONTH, "December 2026".to_string()), "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, mc, MCM_SETCURRENTVIEW, 0, 4), 0);
+            assert_eq!(send(&ctx, &mut program, mc, MCM_SETCURRENTVIEW, 0, MCMV_YEAR), 1);
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_YEAR, "2026".to_string()));
+            assert_eq!(program.take(), vec![Seen(VIEWCHANGE, 0, 1, None)], "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, mc, MCM_SETCURRENTVIEW, 0, MCMV_YEAR), 1);
+            assert_eq!(program.take(), vec![], "the same: not told");
+            let t = g.title(0);
+            let title = at(t.left + t.width() / 2, t.top + 4);
+            let click = |program: &mut Program, point: u32| {
+                send(&ctx, program, mc, 0x0201, 0, point);
+                send(&ctx, program, mc, 0x0202, 0, point);
+            };
+            click(&mut program, title);
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_DECADE, "2020-2029".to_string()), "{ptr_size}");
+            click(&mut program, title);
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_CENTURY, "2000-2099".to_string()));
+            click(&mut program, title);
+            assert_eq!(view(&mut program), MCMV_CENTURY, "no further");
+            assert_eq!(program.take(), vec![Seen(VIEWCHANGE, 1, 2, None), Seen(VIEWCHANGE, 2, 3, None)], "{ptr_size}");
+            let cell = |k: i64| {
+                let r = g.view_cell(0, k);
+                at(r.left + r.width() / 2, r.top + r.height() / 2)
+            };
+            // The century's fourth cell: the 2020s.
+            click(&mut program, cell(3));
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_DECADE, "2020-2029".to_string()), "{ptr_size}");
+            // The hit test: 2019 before the decade, 2030 after it.
+            let info = 0x7_7800;
+            let hit = |program: &mut Program, point: u32| {
+                let _ = program.write_u32(info, MCHITTESTINFO_V1_SIZE);
+                let _ = program.write_u32(info + 4, point & 0xFFFF);
+                let _ = program.write_u32(info + 8, point >> 16);
+                let code = send(&ctx, program, mc, MCM_HITTEST, 0, info);
+                (code, day4(program, info + 16))
+            };
+            assert_eq!(hit(&mut program, cell(0)), (MCHT_CALENDARDATEPREV, [2019, 1, 2, 1]), "{ptr_size}");
+            assert_eq!(hit(&mut program, cell(11)), (MCHT_CALENDARDATENEXT, [2030, 1, 2, 1]));
+            assert_eq!(hit(&mut program, cell(7)).0, MCHT_CALENDARDATE);
+            click(&mut program, cell(7));
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_YEAR, "2026".to_string()), "{ptr_size}");
+            // The arrows: a year on, and back.
+            let next = g.next_button();
+            click(&mut program, at(next.left + 2, next.top + 2));
+            assert_eq!(header(&mut program), "2027", "{ptr_size}");
+            let prev = g.prev_button();
+            click(&mut program, at(prev.left + 2, prev.top + 2));
+            assert_eq!(header(&mut program), "2026");
+            // December: the month view, the selection kept.
+            click(&mut program, cell(11));
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_MONTH, "December 2026".to_string()), "{ptr_size}");
+            assert_eq!(program.take(), vec![Seen(VIEWCHANGE, 3, 2, None), Seen(VIEWCHANGE, 2, 1, None), Seen(VIEWCHANGE, 1, 0, None)], "{ptr_size}");
+            send(&ctx, &mut program, mc, MCM_GETCURSEL, 0, ST);
+            assert_eq!(day4(&mut program, ST), [2026, 12, 4, 17]);
+            // MCM_SETCURRENTVIEW back to the month: the selection's.
+            send(&ctx, &mut program, mc, MCM_SETCURRENTVIEW, 0, MCMV_DECADE);
+            send(&ctx, &mut program, mc, MCM_SETCURRENTVIEW, 0, MCMV_MONTH);
+            assert_eq!(header(&mut program), "December 2026", "{ptr_size}");
+            month_cal_proc(&ctx, &mut program, mc, 0x000F, 0, 0);
+        }
+    }
+
+    /// MCM_GETCALENDARGRIDINFO's name of a part (MCGIF_NAME), "" when
+    /// it fails.
+    fn grid_name(ctx: &ApiContext, program: &mut Program, mc: u32, part: u32, calendar: i32, row: i32, col: i32) -> String {
+        let (info, name) = (0x7_7900, 0x7_7A80);
+        let x64 = program.ptr_size() == 8;
+        let layout = &crate::win32::monthcal::MCGRIDINFO;
+        program.write_bytes(info, &vec![0; layout.size(x64) as usize]).unwrap();
+        let view = crate::win32::x64::View::new(program, layout, info);
+        for (field, value) in [(0, layout.size(x64)), (1, part), (2, crate::win32::monthcal::MCGIF_NAME), (3, calendar as u32), (4, row as u32), (5, col as u32), (10, name), (11, 32)] {
+            view.set(program, field, value);
+        }
+        if send(ctx, program, mc, crate::win32::monthcal::MCM_GETCALENDARGRIDINFO, 0, info) == 0 {
+            return String::new();
+        }
+        crate::win32::nt6::read_text(program, name, true)
+    }
+
+    /// #633: MCM_GETCALENDARGRIDINFO: a cbSize not MCGRIDINFO's fails;
+    /// the control's rectangle and days, a calendar's title, a cell's
+    /// day, rectangle, name and whether it is selected; the days' names
+    /// (row -1); a row; the arrows; in the year view a month's cell. A
+    /// part there is not fails. Both layouts.
+    #[test]
+    fn a_month_calendar_says_where_its_parts_are() {
+        use crate::win32::monthcal::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, mc) = program_control(ptr_size, "SysMonthCal32", 0, (240, 170));
+            put_st(&mut program, ST, [2026, 12, 0, 17, 0, 0, 0, 0]);
+            send(&ctx, &mut program, mc, MCM_SETCURSEL, 0, ST);
+            let g = geometry(&ctx, mc, None);
+            let x64 = ptr_size == 8;
+            assert_eq!(MCGRIDINFO.size(x64), if x64 { 96 } else { 84 });
+            let info = 0x7_7900;
+            let ask = |program: &mut Program, part: u32, row: i32, col: i32| {
+                program.write_bytes(info, &vec![0; MCGRIDINFO.size(x64) as usize]).unwrap();
+                let view = crate::win32::x64::View::new(program, &MCGRIDINFO, info);
+                for (field, value) in [(0, MCGRIDINFO.size(x64)), (1, part), (2, MCGIF_DATE | MCGIF_RECT), (4, row as u32), (5, col as u32)] {
+                    view.set(program, field, value);
+                }
+                let ok = send(&ctx, program, mc, MCM_GETCALENDARGRIDINFO, 0, info);
+                let rect = crate::win32::gdi::read_rect(program, view.at(9)).unwrap();
+                (ok, day4(program, view.at(7)), day4(program, view.at(8)), rect, view.get32(program, 6))
+            };
+            let _ = program.write_u32(info, 12);
+            assert_eq!(send(&ctx, &mut program, mc, MCM_GETCALENDARGRIDINFO, 0, info), 0, "{ptr_size}: cbSize");
+            let control = ask(&mut program, MCGIP_CALENDARCONTROL, 0, 0);
+            assert_eq!((control.0, control.1, control.2, control.3), (1, [2026, 12, 2, 1], [2026, 12, 4, 31], crate::win32::gfx::Rect::new(0, 0, 240, 170)), "{ptr_size}");
+            // The third week's Thursday: the 17th, selected.
+            let cell = ask(&mut program, MCGIP_CALENDARCELL, 2, 4);
+            assert_eq!((cell.0, cell.1, cell.3, cell.4), (1, [2026, 12, 4, 17], g.day_cell(0, 2, 4), 1), "{ptr_size}");
+            assert_eq!(ask(&mut program, MCGIP_CALENDARCELL, 2, 3).4, 0, "not selected");
+            assert_eq!(grid_name(&ctx, &mut program, mc, MCGIP_CALENDARCELL, 0, 2, 4), "17");
+            assert_eq!(grid_name(&ctx, &mut program, mc, MCGIP_CALENDARCELL, 0, -1, 0), "Su", "{ptr_size}: the days' names");
+            let row = ask(&mut program, MCGIP_CALENDARROW, 0, 0);
+            assert_eq!((row.1, row.2), ([2026, 11, 0, 29], [2026, 12, 6, 5]), "{ptr_size}: the first week");
+            assert_eq!(ask(&mut program, MCGIP_NEXT, 0, 0).3, g.next_button());
+            assert_eq!(ask(&mut program, MCGIP_CALENDARCELL, 6, 0).0, 0, "{ptr_size}: no seventh week");
+            assert_eq!(ask(&mut program, MCGIP_CALENDARROW, 0, 0).0, 1);
+            assert_eq!(grid_name(&ctx, &mut program, mc, MCGIP_CALENDAR, 1, 0, 0), "", "no second calendar");
+            send(&ctx, &mut program, mc, MCM_SETCURRENTVIEW, 0, MCMV_YEAR);
+            let march = ask(&mut program, MCGIP_CALENDARCELL, 0, 2);
+            assert_eq!((march.1, march.2, march.3, march.4), ([2026, 3, 0, 1], [2026, 3, 2, 31], g.view_cell(0, 2), 0), "{ptr_size}");
+            assert_eq!(ask(&mut program, MCGIP_CALENDARCELL, 2, 3).4, 1, "December selected");
+            assert_eq!(grid_name(&ctx, &mut program, mc, MCGIP_CALENDARCELL, 0, 0, 2), "Mar", "{ptr_size}");
+        }
+    }
+
+    // ── The list view's header notifications (#636) ──
+
+    /// #636: the header's notifications a list hands on to its parent
+    /// and those it keeps, as Windows' list does (Wine's listview test
+    /// test_header_notification2): HDN_ITEMCHANGING, ITEMCHANGED,
+    /// ITEMCLICK, TRACK, ENDTRACK, ENDDRAG, FILTERCHANGE go on;
+    /// BEGINTRACK, ITEMDBLCLICK, BEGINFILTEREDIT, ENDFILTEREDIT,
+    /// ITEMKEYDOWN and ITEMSTATEICONCLICK do not; BEGINDRAG is refused
+    /// (1) without LVS_EX_HEADERDRAGDROP. Both layouts.
+    #[test]
+    fn a_list_hands_on_some_header_notifications() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["One"]);
+            let header = header_of(&ctx, list);
+            program.take();
+            let block = 0x7_7E00;
+            let notify = |program: &mut Program, code: u32| {
+                program.write_bytes(block, &vec![0; 64]).unwrap();
+                let view = crate::win32::x64::View::new(program, &NMHEADER, block);
+                view.set(program, 0, header);
+                view.set(program, 2, code);
+                header_notification(&ctx, program, list, block)
+            };
+            for code in [HDN_ITEMCHANGINGW, HDN_ITEMCHANGEDW, HDN_TRACKW, HDN_ENDTRACKW, HDN_ENDDRAG, HDN_FILTERCHANGE] {
+                notify(&mut program, code);
+                let seen: Vec<i32> = program.take().iter().map(|s| s.0).collect();
+                assert_eq!(seen, vec![ansi_code(code) as i32], "{ptr_size}: {}", code as i32);
+            }
+            notify(&mut program, HDN_ITEMCLICKW);
+            assert_eq!(program.take().iter().map(|s| s.0).collect::<Vec<_>>(), vec![-108, -302], "{ptr_size}: LVN_COLUMNCLICK, then it");
+            for code in [HDN_BEGINTRACKW, HDN_ITEMDBLCLICKW, HDN_BEGINFILTEREDIT, HDN_ENDFILTEREDIT, HDN_ITEMKEYDOWN, HDN_ITEMSTATEICONCLICK] {
+                assert_eq!(notify(&mut program, code), 0);
+                assert_eq!(program.take(), vec![], "{ptr_size}: {} kept", code as i32);
+            }
+            assert_eq!(notify(&mut program, HDN_BEGINDRAG), 1, "{ptr_size}");
+            assert_eq!(program.take(), vec![]);
+        }
+    }
+
+    /// #636: with LVS_EX_CHECKBOXES a click on the first column's header
+    /// checkbox (HDF_CHECKBOX) ticks every row (LVN_ITEMCHANGED each) and
+    /// the checkbox (HDF_CHECKED, its HDN_ITEMCHANGING and ITEMCHANGED
+    /// handed on); again, unticks them all. Without LVS_EX_CHECKBOXES
+    /// nothing changes. Both layouts.
+    #[test]
+    fn a_lists_header_checkbox_ticks_every_row() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["One", "Two"]);
+            let header = header_of(&ctx, list);
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style |= HDS_CHECKBOXES;
+            with_header(&ctx, header, |hd| hd.items[0].fmt |= HDF_CHECKBOX);
+            let h = ListFont::of(&ctx, list).header_height();
+            let check = checkbox_rect(crate::win32::gfx::Rect::new(0, 0, 100, h));
+            let (cx, cy) = (check.left + 6, check.top + 6);
+            let states = |program: &mut Program| (0..2).map(|i| listview_proc(&ctx, program, list, 0x102C, i, LVIS_STATEIMAGEMASK)).collect::<Vec<_>>();
+            program.take();
+            send(&ctx, &mut program, header, 0x0201, 0, at(cx, cy));
+            assert_eq!(with_header(&ctx, header, |hd| hd.items[0].fmt) & HDF_CHECKED, 0, "{ptr_size}: no LVS_EX_CHECKBOXES");
+            assert_eq!(program.take(), vec![]);
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
+            program.seen.clear();
+            send(&ctx, &mut program, header, 0x0201, 0, at(cx, cy));
+            assert_eq!(states(&mut program), vec![0x2000, 0x2000], "{ptr_size}: ticked");
+            assert_eq!(with_header(&ctx, header, |hd| hd.items[0].fmt) & HDF_CHECKED, HDF_CHECKED);
+            let changed: Vec<i32> = program.seen.iter().filter(|s| s.0 == LVN_ITEMCHANGED as i32).map(|s| s.1).collect();
+            assert_eq!(changed, vec![0, 1], "{ptr_size}");
+            let fmt = (HDF_STRING | HDF_CHECKBOX | HDF_CHECKED) as i32;
+            assert_eq!(program.take(), vec![Seen(-300, 0, fmt, None), Seen(-301, 0, fmt, None)], "{ptr_size}");
+            send(&ctx, &mut program, header, 0x0201, 0, at(cx, cy));
+            assert_eq!(states(&mut program), vec![0x1000, 0x1000], "{ptr_size}: unticked");
+            assert_eq!(with_header(&ctx, header, |hd| hd.items[0].fmt) & HDF_CHECKED, 0);
         }
     }
 }

@@ -1964,7 +1964,7 @@ pub const MESSAGE_FONT: (&str, i32) = ("Segoe UI", -12);
 
 /// The common controls COMCTL32 provides; a genuine COMCTL32 registers
 /// its own.
-pub const COMMON_CONTROL_CLASSES: [&str; 12] = [
+pub const COMMON_CONTROL_CLASSES: [&str; 13] = [
     "msctls_progress32",
     "ComboBoxEx32",
     "ToolbarWindow32",
@@ -1977,6 +1977,7 @@ pub const COMMON_CONTROL_CLASSES: [&str; 12] = [
     "SysHeader32",
     "SysDateTimePick32",
     "SysMonthCal32",
+    "msctls_updown32",
 ];
 
 fn has_genuine_comctl32(ctx: &ApiContext) -> bool {
@@ -2007,7 +2008,7 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         return;
     }
     let builtin = |name: &str| ctx.builtin_proc(name);
-    let classes: [(&str, &str, u32, u32); 28] = [
+    let classes: [(&str, &str, u32, u32); 29] = [
         ("msctls_progress32", "OTW_ProgressProc", 0x08, 16),
         ("ComboBoxEx32", "OTW_ComboBoxExProc", 0x08, 6),
         ("SysTreeView32", "OTW_TreeViewProc", 0x08, 0),
@@ -2028,6 +2029,8 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         // The date and time picker and its month calendar (#626).
         ("SysDateTimePick32", "OTW_DateTimeProc", 0x08, 0),
         ("SysMonthCal32", "OTW_MonthCalProc", 0x08, 0),
+        // The up-down control (#635): CS_VREDRAW | CS_HREDRAW.
+        ("msctls_updown32", "OTW_UpDownProc", 0x3, 0),
         ("SysTabControl32", "OTW_TabProc", 0x08, 0),
         ("Button", "OTW_ButtonProc", 0x0B, 16),
         ("Edit", "OTW_EditProc", 0x08, 6),

@@ -5,7 +5,8 @@
 //! field picked by the mouse or the arrows and changed by Up and Down or
 //! by typing its digits; a check box before them (DTS_SHOWNONE) for "no
 //! date"; after them a button that drops a month calendar down
-//! (`monthcal`), or with DTS_UPDOWN an up-down's arrows. The parent hears
+//! (`monthcal`), or with DTS_UPDOWN an up-down control (`updown`, #635)
+//! whose arrows step the picked field (UDN_DELTAPOS). The parent hears
 //! of every change (DTN_DATETIMECHANGE), of the calendar opening and
 //! closing (DTN_DROPDOWN, DTN_CLOSEUP), and with DTS_APPCANPARSE reads
 //! what the user typed after F2 (DTN_USERSTRING).
@@ -269,6 +270,8 @@ pub struct DatePicker {
     pub focused: bool,
     /// The edit F2 opens (DTS_APPCANPARSE).
     pub user_edit: u32,
+    /// The up-down control (DTS_UPDOWN, #635).
+    pub up_down: u32,
     pub unicode: Option<bool>,
 }
 
@@ -289,6 +292,7 @@ impl Default for DatePicker {
             show_none: false,
             focused: false,
             user_edit: 0,
+            up_down: 0,
             unicode: None,
         }
     }
@@ -520,7 +524,7 @@ pub fn parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Parts
     let style = style_of(ctx, hwnd);
     let (width, height) = client_size(ctx, hwnd);
     let font = ListFont::of(ctx, hwnd);
-    let (st, show_none) = with_picker(ctx, hwnd, |p| (p.st, p.show_none));
+    let (st, show_none, up_down) = with_picker(ctx, hwnd, |p| (p.st, p.show_none, p.up_down));
     let fields = fields_of(ctx, hwnd);
     let mut left = 2;
     let check = show_none.then(|| {
@@ -528,7 +532,10 @@ pub fn parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Parts
         left += CHECK + 5;
         r
     });
-    let (button, up, down) = if style & DTS_UPDOWN != 0 {
+    let (button, up, down) = if up_down != 0 && ctx.shared.borrow().gui.window(up_down).is_some() {
+        // The up-down control's own.
+        (None, None, None)
+    } else if style & DTS_UPDOWN != 0 {
         let half = height / 2;
         (None, Some(Rect::new(width - BUTTON, 0, width, half)), Some(Rect::new(width - BUTTON, half, width, height)))
     } else {
@@ -882,6 +889,35 @@ pub fn close_drop_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     notify_plain(ctx, memory, hwnd, DTN_CLOSEUP);
 }
 
+/// DTS_UPDOWN's up-down control (#635): a child at the right, as high
+/// as the picker, its range all a step can go (its value never moves:
+/// each UDN_DELTAPOS steps the picked field and is refused).
+fn create_up_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if with_picker(ctx, hwnd, |p| p.up_down) != 0 {
+        return;
+    }
+    let (width, height) = client_size(ctx, hwnd);
+    let params = user::CreateParams { class: "msctls_updown32".into(), style: 0x5000_0000, parent: hwnd, x: width - BUTTON, width: BUTTON, height, ..Default::default() };
+    let ud = user::create_window(ctx, memory, params);
+    if ud == 0 {
+        return;
+    }
+    user::send(ctx, memory, ud, crate::win32::updown::UDM_SETRANGE32, crate::win32::updown::UD_MINVAL as u32, crate::win32::updown::UD_MAXVAL as u32);
+    with_picker(ctx, hwnd, |p| p.up_down = ud);
+    place_up_down(ctx, memory, hwnd);
+}
+
+/// The up-down at the picker's right, as high as it.
+fn place_up_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let ud = with_picker(ctx, hwnd, |p| p.up_down);
+    if ud == 0 || ctx.shared.borrow().gui.window(ud).is_none() {
+        return;
+    }
+    let (width, height) = client_size(ctx, hwnd);
+    // SWP_NOZORDER | SWP_NOACTIVATE.
+    user::set_window_pos(ctx, memory, ud, 0, width - BUTTON, 0, BUTTON, height, 0x14);
+}
+
 /// The check box clicked (or Space): the date there or not; the parent
 /// told.
 fn toggle_check(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
@@ -1052,10 +1088,13 @@ const CREATESTRUCT: Layout = Layout::new(&[F::P, F::P, F::P, F::P, F::D, F::D, F
 /// The picker's procedure.
 pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
-        // WM_CREATE: DTS_SHOWNONE kept as created.
+        // WM_CREATE: DTS_SHOWNONE kept as created; DTS_UPDOWN's up-down.
         0x0001 => {
             let style = if lparam != 0 { View::new(memory, &CREATESTRUCT, lparam).get32(memory, 8) } else { style_of(ctx, hwnd) };
             with_picker(ctx, hwnd, |p| p.show_none = style & DTS_SHOWNONE != 0);
+            if style & DTS_UPDOWN != 0 {
+                create_up_down(ctx, memory, hwnd);
+            }
             refresh(ctx, memory, hwnd);
             0
         }
@@ -1135,17 +1174,18 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
                 return 0;
             }
             let parts = parts(ctx, memory, hwnd);
-            let (valid, show_none, mc, edit) = with_picker(ctx, hwnd, |p| (p.valid, p.show_none, p.month_cal, p.user_edit));
+            let (valid, show_none, mc, edit, ud) = with_picker(ctx, hwnd, |p| (p.valid, p.show_none, p.month_cal, p.user_edit, p.up_down));
+            // The up-down's rectangle, in the picker's client.
+            let ud_rect = ctx.shared.borrow().gui.window(ud).map(|w| Rect::sized(w.x, w.y, w.width, w.height));
             let view = View::new(memory, &DATETIMEPICKERINFO, lparam);
             let _ = crate::win32::gdi::write_rect(memory, view.at(1), parts.check.unwrap_or_default());
             // STATE_SYSTEM_CHECKED, STATE_SYSTEM_INVISIBLE, ..._PRESSED.
             view.set(memory, 2, if !show_none { 0x8000 } else if valid { 0x10 } else { 0 });
-            let button = parts.button.or_else(|| parts.up.zip(parts.down).map(|(u, d)| u.union(&d))).unwrap_or_default();
+            let button = parts.button.or_else(|| parts.up.zip(parts.down).map(|(u, d)| u.union(&d))).or(ud_rect).unwrap_or_default();
             let _ = crate::win32::gdi::write_rect(memory, view.at(3), button);
             view.set(memory, 4, if mc != 0 { 0x8 } else { 0 });
             view.set(memory, 5, edit);
-            // No up-down window: DTS_UPDOWN draws its own arrows (#635).
-            view.set(memory, 6, 0);
+            view.set(memory, 6, if ud_rect.is_some() { ud } else { 0 });
             view.set(memory, 7, mc);
             0
         }
@@ -1172,19 +1212,35 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         0x1000..=0x10FF => 0,
         // WM_SETTEXT: CB_ERR, the text not changed (Wine's tests).
         0x000C => u32::MAX,
-        // WM_NOTIFY from the drop-down: a day picked (MCN_SELECT) or
+        // WM_NOTIFY from the up-down (#635): its arrow steps the picked
+        // field (the picker taking the focus), the up-down's own value
+        // not moved. From the drop-down: a day picked (MCN_SELECT) or
         // moved to (MCN_SELCHANGE) is the date, its time kept;
         // MCN_SELECT closes it.
         WM_NOTIFY => {
-            let mc = with_picker(ctx, hwnd, |p| p.month_cal);
-            if mc == 0 || lparam == 0 {
+            let (mc, ud) = with_picker(ctx, hwnd, |p| (p.month_cal, p.up_down));
+            if lparam == 0 {
                 return 0;
             }
             let header = View::new(memory, &crate::win32::x64::NMHDR, lparam);
-            if header.get32(memory, 0) != mc {
+            let (from, code) = (header.get32(memory, 0), header.get32(memory, 2));
+            if ud != 0 && from == ud && code == crate::win32::updown::UDN_DELTAPOS {
+                let delta = View::new(memory, &crate::win32::updown::NMUPDOWN, lparam).get32(memory, 5) as i32;
+                if delta != 0 && with_picker(ctx, hwnd, |p| p.valid) {
+                    if ctx.shared.borrow().gui.focus_hwnd != hwnd {
+                        user::set_focus(ctx, memory, hwnd);
+                    }
+                    if delta > 0 {
+                        step_selected(ctx, memory, hwnd, 1, 0x26);
+                    } else {
+                        step_selected(ctx, memory, hwnd, -1, 0x28);
+                    }
+                }
+                return 1;
+            }
+            if mc == 0 || from != mc {
                 return 0;
             }
-            let code = header.get32(memory, 2);
             if code == monthcal::MCN_SELCHANGE || code == monthcal::MCN_SELECT {
                 let at = View::new(memory, &monthcal::NMSELCHANGE, lparam).at(4);
                 let picked = read_st(memory, at);
@@ -1207,12 +1263,39 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             0
         }
         0x0031 => ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font),
-        // WM_SIZE, WM_ENABLE, WM_STYLECHANGED (another format).
+        // WM_SIZE: the up-down follows; WM_ENABLE.
         0x0005 | 0x000A => {
+            if msg == 0x0005 {
+                place_up_down(ctx, memory, hwnd);
+            }
             invalidate(ctx, hwnd);
             0
         }
+        // WM_STYLECHANGING: DTS_SHOWNONE stays as created (Wine's
+        // test_dts_shownone, #634).
+        0x007C => {
+            if wparam as i32 == -16 && lparam != 0 {
+                let (old, new) = (memory.read_u32(lparam).unwrap_or(0), memory.read_u32(lparam + 4).unwrap_or(0));
+                let _ = memory.write_u32(lparam + 4, (new & !DTS_SHOWNONE) | (old & DTS_SHOWNONE));
+            }
+            0
+        }
+        // WM_STYLECHANGED: another format (DTS_LONGDATEFORMAT,
+        // DTS_TIMEFORMAT); DTS_UPDOWN gained makes the up-down (the
+        // calendar closed), lost destroys it.
         0x007D => {
+            if wparam as i32 == -16 && lparam != 0 {
+                let (old, new) = (memory.read_u32(lparam).unwrap_or(0), memory.read_u32(lparam + 4).unwrap_or(0));
+                if new & DTS_UPDOWN != 0 && old & DTS_UPDOWN == 0 {
+                    close_drop_down(ctx, memory, hwnd);
+                    create_up_down(ctx, memory, hwnd);
+                } else if new & DTS_UPDOWN == 0 && old & DTS_UPDOWN != 0 {
+                    let ud = with_picker(ctx, hwnd, |p| core::mem::take(&mut p.up_down));
+                    if ud != 0 && ctx.shared.borrow().gui.window(ud).is_some() {
+                        user::destroy_window(ctx, memory, ud);
+                    }
+                }
+            }
             refresh(ctx, memory, hwnd);
             0
         }
