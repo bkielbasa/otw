@@ -17,6 +17,11 @@ pub struct VersionEntry {
     pub relative_path: String,
     /// SHA-256 of the merged manifest file.
     pub sha256: String,
+    /// The lowest and highest `DisplayVersion` this version's programs
+    /// write in the uninstall registry (`aMiV`, `aMaV`), where its
+    /// manifest's `AppsAndFeaturesEntries` give them.
+    pub arp_min: Option<String>,
+    pub arp_max: Option<String>,
 }
 
 /// Parses a decompressed `versionData.mszyml`. The result is sorted
@@ -39,6 +44,8 @@ pub fn parse_version_data(text: &str) -> Result<Vec<VersionEntry>> {
             version,
             relative_path,
             sha256: scalar(&item["s256H"]).unwrap_or_default(),
+            arp_min: scalar(&item["aMiV"]).filter(|s| !s.trim().is_empty()),
+            arp_max: scalar(&item["aMaV"]).filter(|s| !s.trim().is_empty()),
         });
     }
     out.sort_by(|a, b| Version::parse(&b.version).cmp(&Version::parse(&a.version)));

@@ -210,7 +210,10 @@ fn run(opts: Options) -> Result<()> {
             let index = load_index(&src, opts.refresh)?;
             let mut sys = system()?;
             let (mut state, path) = load_state()?;
-            let updates = upgrade::available_updates(&index, &sys.installed_apps(), &state);
+            let updates =
+                upgrade::available_updates_mapped(&index, &sys.installed_apps(), &state, &mut |p| {
+                    app_center::arp_version::version_list(&src, p).unwrap_or_default()
+                });
             let chosen: Vec<&upgrade::Available> = match (&id, all) {
                 (Some(id), _) => {
                     let package = resolve(&index, id)?;

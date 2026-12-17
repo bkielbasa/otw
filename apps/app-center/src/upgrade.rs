@@ -11,8 +11,10 @@
 //!
 //! A program can be updated when the package's newest version is newer
 //! than its `DisplayVersion` by winget's ordering ([`crate::version`]);
-//! where the index gives the range of versions the package's programs
-//! write in the registry (`arp_max_version`), that is compared instead.
+//! where the package's programs write other versions in the registry than
+//! the package's own, the `DisplayVersion` is first mapped to the package
+//! version whose registry range holds it, as winget does
+//! ([`crate::arp_version`]).
 //!
 //! Updating ([`install`]) downloads the newest installer (the same kind as
 //! the one installed: the one whose product code is the program's key, or
@@ -23,6 +25,7 @@
 //! Center's [`State`], which also keeps the programs the user pinned and
 //! the versions they skipped.
 
+use crate::arp_version::{self, VersionArp};
 use crate::download;
 use crate::error::{Error, Result};
 use crate::index::{Index, Package};
@@ -30,7 +33,6 @@ use crate::manifest::{Arch, Installer, Manifest};
 use crate::normalize::{normalize_name, normalize_publisher};
 use crate::select::{self, Preferences};
 use crate::source::{Fetch, Source};
-use crate::version::Version;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -209,19 +211,24 @@ impl<'a> Matcher<'a> {
 }
 
 /// The version a package would update an installed `version` to, if it is
-/// newer: the newest version, judged by the registry versions the index
-/// gives for the package where it has them.
+/// newer: the newest version, with the program's registry version mapped
+/// to a package version by the newest version's registry range where the
+/// index gives one ([`crate::arp_version`]).
 pub fn newer_version(package: &Package, installed: &str) -> Option<String> {
+    newer_version_mapped(package, installed, &[])
+}
+
+/// [`newer_version`] with the package's version list, which maps a
+/// registry version to the package version whose range holds it.
+pub fn newer_version_mapped(package: &Package, installed: &str, versions: &[VersionArp]) -> Option<String> {
     if installed.trim().is_empty() || package.latest_version.is_empty() {
         // An unknown version is not offered an update (as winget does).
         return None;
     }
-    let have = Version::parse(installed);
-    let newest = match &package.arp_max_version {
-        Some(arp) => Version::parse(arp),
-        None => Version::parse(&package.latest_version),
-    };
-    (have < newest).then(|| package.latest_version.clone())
+    let mapped = arp_version::map_installed(installed, &VersionArp::latest_of(package), versions);
+    mapped
+        .is_older_than(&package.latest_version)
+        .then(|| package.latest_version.clone())
 }
 
 /// Why an available update is held back.
@@ -275,13 +282,35 @@ pub fn list(index: &Index, apps: &[InstalledApp], state: &State) -> Vec<Listed> 
 
 /// The installed programs that have a newer version, by name.
 pub fn available_updates(index: &Index, apps: &[InstalledApp], state: &State) -> Vec<Available> {
+    available_updates_mapped(index, apps, state, &mut |_| Vec::new())
+}
+
+/// [`available_updates`], with `versions` giving a package's version list
+/// (with each version's registry range) for the packages whose newest
+/// version's registry versions differ from its own
+/// ([`arp_version::needs_version_list`]); an empty list where it cannot.
+pub fn available_updates_mapped(
+    index: &Index,
+    apps: &[InstalledApp],
+    state: &State,
+    versions: &mut dyn FnMut(&Package) -> Vec<VersionArp>,
+) -> Vec<Available> {
     let matcher = Matcher::new(index);
+    let mut lists: HashMap<String, Vec<VersionArp>> = HashMap::new();
     let mut out: Vec<Available> = Vec::new();
     for app in apps {
         let Some((package, matched_by)) = matcher.find(app, state) else {
             continue;
         };
-        let Some(available) = newer_version(package, &app.version) else {
+        let list = if arp_version::needs_version_list(package) && !app.version.trim().is_empty() {
+            lists
+                .entry(package.id.clone())
+                .or_insert_with(|| versions(package))
+                .as_slice()
+        } else {
+            &[]
+        };
+        let Some(available) = newer_version_mapped(package, &app.version, list) else {
             continue;
         };
         // One program in both registry views is offered once.

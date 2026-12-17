@@ -619,6 +619,8 @@ pub(crate) mod tests {
             version: v.into(),
             relative_path: format!("m/{v}"),
             sha256: String::new(),
+            arp_min: None,
+            arp_max: None,
         };
         let list = [e("2.0.0"), e("1.10"), e("1.9")];
         let pick = |w| Source::<FakeFetch>::pick_version(&list, w);

@@ -13,6 +13,7 @@
 //! what is installed as Settings → Apps does and uninstalls it
 //! ([`uninstall`]).
 
+pub mod arp_version;
 pub mod batch;
 pub mod cli;
 pub mod details;

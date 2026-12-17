@@ -62,9 +62,18 @@ A program is matched to its package as winget matches it (`src/upgrade.rs`):
    agrees_with -- --ignored`).
 
 Two packages for one program is no match. The newest version is newer
-when winget's version ordering says so, against the registry versions the
-index gives for the package (`arp_max_version`) where it has them; a
-program without a `DisplayVersion` is not offered an update.
+when winget's version ordering says so; a program without a
+`DisplayVersion` is not offered an update. Where a package's programs
+write other versions in the registry than the package's own (a package
+`2024.1` whose program writes `24.1.0.7`), the program's `DisplayVersion`
+is first mapped to a package version as winget maps it
+(`src/arp_version.rs`, from winget-cli under its MIT licence): each
+version's manifest gives the lowest and highest `DisplayVersion` of its
+`AppsAndFeaturesEntries` (the index's `arp_min_version`/`arp_max_version`
+for the newest version, `aMiV`/`aMaV` in the package's version list for
+every version, which is fetched once per index and cached); the program
+is the version whose range holds its `DisplayVersion`, "< v" between
+ranges and "> newest" above them all.
 
 Updating downloads the newest version's installer, of the same kind as
 the installed one (the one whose `ProductCode` is the program's key, else a

@@ -84,13 +84,15 @@ impl Workers {
     /// Reads what is installed and the state file, and matches them
     /// against the index.
     pub fn check_updates(&self, index: Option<Arc<Index>>) {
-        let mailbox = self.mailbox.clone();
+        let (mailbox, source) = (self.mailbox.clone(), self.source.clone());
         std::thread::spawn(move || {
             let result = (|| {
                 let index = index.ok_or_else(|| Error::NotFound("no list of apps yet".into()))?;
                 let state = State::load(&upgrade::default_state_file())?;
                 let apps = app_center::winsys::installed_apps();
-                let updates = upgrade::available_updates(&index, &apps, &state);
+                let updates = upgrade::available_updates_mapped(&index, &apps, &state, &mut |p| {
+                    app_center::arp_version::version_list(&source, p).unwrap_or_default()
+                });
                 Ok(Checked { updates, state })
             })();
             mailbox.send(Event::UpdatesChecked(result));
