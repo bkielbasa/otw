@@ -959,6 +959,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 info.set(memory, 14, if mask & 0x40 != 0 { process } else { 0 });
                 return ok(1);
             }
+            // A URL no program is chosen for, that registered ones
+            // could open: the shell asks which (#593).
+            if crate::win32::explorer::offer_url_choice(ctx, &verb, &file) {
+                info.set(memory, 8, 42);
+                return ok(1);
+            }
             // What nothing opens fails as on Windows: a URL or document
             // with no program (SE_ERR_NOASSOC), a missing file (SE_ERR_FNF).
             let found = if crate::win32::assoc::unopened_url(&file) {

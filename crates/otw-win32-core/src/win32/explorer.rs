@@ -37,6 +37,11 @@ pub enum Request {
     /// Settings, on the page an `ms-settings:` link names (`defaultapps`;
     /// empty: its first page).
     Settings(String),
+    /// A URL nothing opens for the user yet (no choice made, no class of
+    /// its protocol's own) that applications registered for its protocol
+    /// could: the shell asks which of them opens it ("How do you want to
+    /// open this?", #593).
+    OpenUrl(String),
 }
 
 static REQUESTS: Mutex<VecDeque<Request>> = Mutex::new(VecDeque::new());
@@ -62,6 +67,7 @@ pub fn ask(request: Request) -> bool {
             Request::Folder { path, select } if select.is_empty() => eprintln!("[shell] folder window {path} (no desktop shell to show it)"),
             Request::Folder { path, select } => eprintln!("[shell] folder window {path}, selecting {} (no desktop shell to show it)", select.join(", ")),
             Request::Settings(page) => eprintln!("[shell] Settings, page {page:?} (no desktop shell to show it)"),
+            Request::OpenUrl(url) => eprintln!("[shell] which program opens {url}? (no desktop shell to ask)"),
         }
         return false;
     }
@@ -133,6 +139,31 @@ pub fn shell_execute(ctx: &ApiContext, verb: &[u8], file: &[u8], directory: &[u8
     }
     ask(Request::Folder { path: String::from_utf8_lossy(&path).into_owned(), select: Vec::new() });
     true
+}
+
+/// `ShellExecute(Ex)` of a URL `file` that nothing opens for the user
+/// (no choice made, no class of its protocol's own) while applications
+/// registered for its protocol (`userchoice::registered_for`): as Windows
+/// shows "How do you want to open this?", the shell is asked which of
+/// them opens it, and the call succeeds. False when it is no such URL,
+/// the verb is not `open`, none is registered, or no shell is there to
+/// ask (the call fails with SE_ERR_NOASSOC, as before).
+pub fn offer_url_choice(ctx: &ApiContext, verb: &[u8], file: &[u8]) -> bool {
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    url_choice_request(&hkcu, verb, file).is_some_and(ask)
+}
+
+/// The request `offer_url_choice` makes for user `hkcu`, if any.
+pub fn url_choice_request(hkcu: &str, verb: &[u8], file: &[u8]) -> Option<Request> {
+    if !(verb.is_empty() || verb.eq_ignore_ascii_case(b"open")) {
+        return None;
+    }
+    let url = String::from_utf8_lossy(file).trim().trim_matches('"').to_string();
+    let scheme = crate::win32::assoc::url_scheme(&url)?;
+    if crate::win32::assoc::open_command(&url, "open", "", hkcu).is_some() || crate::win32::userchoice::registered_for(hkcu, scheme).is_empty() {
+        return None;
+    }
+    Some(Request::OpenUrl(url))
 }
 
 /// `SHOpenFolderAndSelectItems`: the folder `folder` (a full path) and
@@ -230,6 +261,34 @@ mod tests {
         // A Settings page.
         assert!(shell_execute(&ctx, b"open", b"ms-settings:defaultapps", b""));
         assert_eq!(take_next(), Some(Request::Settings("defaultapps".into())));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn shell_execute_of_a_url_no_program_is_chosen_for_asks_which_registered_one_opens_it() {
+        // #593: after Firefox's silent install no UserChoice names a
+        // browser and there is no `https` class; Firefox registered itself.
+        use crate::win32::registry;
+        let root = drive("url-choice");
+        let ctx = ApiContext::default();
+        let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+        let url = b"https://example.com/";
+        // Nothing registered: no question, ShellExecute fails as before.
+        prompt::attach_host();
+        assert!(!offer_url_choice(&ctx, b"open", url));
+        let caps = "Software\\Clients\\StartMenuInternet\\Firefox-1\\Capabilities";
+        registry::set_string("HKEY_LOCAL_MACHINE\\Software\\RegisteredApplications", "Firefox-1", caps.as_bytes());
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}\\URLAssociations"), "https", b"FirefoxURL-1");
+        registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\FirefoxURL-1\\shell\\open\\command", "", b"\"C:\\ff\\firefox.exe\" -osint -url \"%1\"");
+        // Registered: the shell is asked, for `open` (or no verb) only.
+        assert!(offer_url_choice(&ctx, b"", b"\"https://example.com/\""));
+        assert_eq!(take_next(), Some(Request::OpenUrl("https://example.com/".into())));
+        assert!(!offer_url_choice(&ctx, b"print", url));
+        assert_eq!(url_choice_request(&hkcu, b"open", b"ftp://example.com/"), None, "nothing registered for ftp");
+        assert_eq!(url_choice_request(&hkcu, b"open", b"C:\\WINDOWS\\WIN.INI"), None, "no URL");
+        // Once the user chose Firefox, it opens without a question.
+        crate::win32::userchoice::choose(&hkcu, "https", "FirefoxURL-1");
+        assert_eq!(url_choice_request(&hkcu, b"open", url), None);
         let _ = std::fs::remove_dir_all(root);
     }
 

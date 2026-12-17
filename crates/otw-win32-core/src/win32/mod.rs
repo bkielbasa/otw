@@ -4123,6 +4123,9 @@ mod shell32 {
                         ctx.shared.borrow_mut().last_error = error;
                     }
                     value
+                } else if crate::win32::explorer::offer_url_choice(ctx, &verb, &file) {
+                    // The shell asks which registered program opens it (#593).
+                    42
                 } else if crate::win32::assoc::unopened_url(&file) {
                     ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
                     31 // SE_ERR_NOASSOC

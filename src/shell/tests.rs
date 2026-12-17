@@ -488,6 +488,87 @@ fn run_dialog_opens_a_url_in_the_default_browser() {
     assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\ff\\firefox.exe", "-osint -url \"https://example.com/\""));
 }
 
+/// Firefox as its silent install registers it (#593): RegisteredApplications,
+/// its Capabilities' URLAssociations and its FirefoxURL class, but no
+/// UserChoice and no `https` class.
+fn firefox_registered(f: &Fixture) {
+    use crate::win32::registry;
+    let program = "C:\\Program Files\\Mozilla Firefox\\firefox.exe";
+    std::fs::create_dir_all(disk(f, "Program Files/Mozilla Firefox")).unwrap();
+    std::fs::write(disk(f, "Program Files/Mozilla Firefox/firefox.exe"), b"MZ").unwrap();
+    let client = "Firefox-308046B0AF4A39CB";
+    let caps = format!("Software\\Clients\\StartMenuInternet\\{client}\\Capabilities");
+    registry::set_string("HKEY_LOCAL_MACHINE\\Software\\RegisteredApplications", client, caps.as_bytes());
+    registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}"), "ApplicationName", b"Firefox");
+    for scheme in ["http", "https"] {
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}\\URLAssociations"), scheme, b"FirefoxURL-308046B0AF4A39CB");
+    }
+    registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\FirefoxURL-308046B0AF4A39CB\\shell\\open\\command", "", format!("\"{program}\" -osint -url \"%1\"").as_bytes());
+}
+
+#[test]
+fn a_url_no_browser_is_chosen_for_asks_which_registered_one_opens_it() {
+    // #593: after Firefox's silent install, Run `https://example.com/`
+    // said there was no program associated with it.
+    let mut f = fixture("url-chooser");
+    let run = |f: &mut Fixture, text: &str| {
+        f.shell.key(Key::Logo, Mods::default());
+        type_text(&mut f.shell, "run");
+        press(&mut f.shell, Key::Enter);
+        type_text(&mut f.shell, text);
+        press(&mut f.shell, Key::Enter);
+    };
+    firefox_registered(&f);
+    let hkcu = f.shell.user_hkcu();
+    run(&mut f, "https://example.com/");
+    assert!(f.shell.take_launch().is_none(), "asked first");
+    assert_eq!(f.shell.dialog_title(), Some("Open with"));
+    let chooser = f.shell.url_chooser().expect("How do you want to open this?");
+    assert_eq!(chooser.choices.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Firefox"]);
+    assert!(f.shell.dialog.as_ref().unwrap().lines[0].contains("How do you want to open this?"));
+    // Painted: its rows and box inside the dialog.
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    let (rows, tick) = f.shell.url_chooser_rects().unwrap();
+    let frame = f.shell.dialog.as_ref().unwrap().rect;
+    let ok = f.shell.dialog_button_rect("OK").unwrap();
+    assert!(rows.iter().chain([&tick]).all(|r| frame.contains(r.left, r.top) && r.bottom <= ok.top), "{rows:?} {tick:?} in {frame:?}");
+    // The box clicked off and on again; Escape: nothing opens.
+    click(&mut f.shell, center(tick));
+    assert!(!f.shell.url_chooser().unwrap().always);
+    click(&mut f.shell, center(tick));
+    assert!(f.shell.url_chooser().unwrap().always);
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.dialog.is_none() && f.shell.take_launch().is_none());
+    assert_eq!(crate::win32::userchoice::chosen(&hkcu, "https"), None);
+    // Firefox, always: it opens the link, and is https's default.
+    run(&mut f, "https://example.com/");
+    let firefox = center(f.shell.url_chooser_rects().unwrap().0[0]);
+    click(&mut f.shell, firefox);
+    press(&mut f.shell, Key::Enter);
+    let launch = f.shell.take_launch().expect("Firefox starts");
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\Program Files\\Mozilla Firefox\\firefox.exe", "-osint -url \"https://example.com/\""));
+    assert_eq!(crate::win32::userchoice::chosen(&hkcu, "https").as_deref(), Some("FirefoxURL-308046B0AF4A39CB"));
+    assert!(crate::win32::userchoice::signed(&hkcu, "https"));
+    // The next link opens without a question.
+    run(&mut f, "https://example.org/");
+    assert!(f.shell.dialog.is_none());
+    assert_eq!(f.shell.take_launch().map(|l| l.arguments), Some("-osint -url \"https://example.org/\"".into()));
+    // A program's ShellExecute of an http link (no choice for http yet):
+    // the shell asks; a double click on Firefox opens it.
+    crate::win32::prompt::attach_host();
+    assert!(crate::win32::explorer::ask(crate::win32::explorer::Request::OpenUrl("http://example.com/".into())));
+    f.shell.poll_prompts();
+    assert!(f.shell.url_chooser().is_some());
+    let row = center(f.shell.url_chooser_rects().unwrap().0[0]);
+    f.shell.last_click = None;
+    click(&mut f.shell, row);
+    click(&mut f.shell, row);
+    assert_eq!(f.shell.take_launch().map(|l| l.arguments), Some("-osint -url \"http://example.com/\"".into()));
+    // The Menu button's search offers to run a link it can ask about.
+    assert!(!f.shell.runnable("ftp://example.com/"));
+}
+
 /// What the VLC, Firefox and Notepad++ installers write (#581): their
 /// program under `App Paths`, in a folder not on PATH.
 fn app_paths_installed(f: &Fixture) {

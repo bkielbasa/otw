@@ -1565,6 +1565,10 @@ fn native(
                 }
                 return ok(value);
             }
+            // The shell asks which registered program opens it (#593).
+            if crate::win32::explorer::offer_url_choice(ctx, operation.as_bytes(), file.as_bytes()) {
+                return ok(42);
+            }
             if crate::win32::assoc::unopened_url(file.as_bytes()) {
                 ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
                 return ok(31); // SE_ERR_NOASSOC

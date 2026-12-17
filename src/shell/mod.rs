@@ -57,6 +57,7 @@ mod tasks;
 mod tray;
 pub mod tray_bridge;
 pub mod updates;
+pub mod url_chooser;
 pub mod users;
 pub mod volume;
 pub mod wlan;
@@ -464,6 +465,9 @@ enum DialogKind {
     /// A program stopped working (an exception nobody handled, #28): its
     /// one answer closes it.
     Stopped,
+    /// "How do you want to open this?": which registered program opens a
+    /// link no program is chosen for (#593).
+    ChooseUrl(url_chooser::Chooser),
 }
 
 struct Dialog {
@@ -513,6 +517,8 @@ enum ClickTarget {
     Row(usize),
     Caption,
     Tray(usize),
+    /// A program of the URL chooser's.
+    Chooser(usize),
 }
 
 pub struct Shell {
@@ -1885,7 +1891,7 @@ impl Shell {
     }
 
     fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
-        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped) {
+        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
             440
         } else if text_width(&bytes(text)) > 600 {
             420
@@ -1893,10 +1899,10 @@ impl Shell {
             340
         };
         let lines = wrap(text, width - 40);
-        let extra = if matches!(kind, DialogKind::Run(_) | DialogKind::Extract { .. }) {
-            34
-        } else {
-            0
+        let extra = match &kind {
+            DialogKind::Run(_) | DialogKind::Extract { .. } => 34,
+            DialogKind::ChooseUrl(chooser) => chooser.extra_height(),
+            _ => 0,
         };
         let height = 3 + CAPTION + 16 + lines.len() as i32 * 15 + extra + 14 + 23 + 12 + 3;
         let x = (self.screen.0 - width) / 2;
@@ -1967,6 +1973,12 @@ impl Shell {
                 explorer.selected = marked.first().copied();
                 explorer.marked = if marked.len() > 1 { marked } else { Vec::new() };
                 self.ensure_visible();
+                true
+            }
+            // A program's ShellExecute of a link no program is chosen
+            // for: which registered one opens it (#593).
+            Request::OpenUrl(url) => {
+                self.open_url(&url, false);
                 true
             }
             Request::Settings(page) => {
@@ -2168,13 +2180,10 @@ impl Shell {
         // A URL opens in the program its scheme is associated with (the
         // default browser for http and https), as ShellExecute opens it.
         if crate::win32::assoc::url_scheme(first).is_some() {
-            return match self.url_handler(first) {
-                Some((program, arguments)) => {
-                    run::remember(&hkcu, typed);
-                    self.start_program_maybe_elevated(program, arguments, admin)
-                }
-                None => self.message(first, &format!("There is no program associated with '{first}'. Install a program that opens it, or choose one in Settings, Default apps.")),
-            };
+            if self.url_handler(first).is_some() || url_chooser::Chooser::new(&hkcu, first, admin).is_some() {
+                run::remember(&hkcu, typed);
+            }
+            return self.open_url(first, admin);
         }
         let Some((path, arguments)) = self.locate_run(&text) else {
             return self.message(first, &format!("Cannot find the file '{first}' (or one of its components). Make sure the path and filename are correct."));
@@ -2188,6 +2197,35 @@ impl Shell {
             self.start_program_maybe_elevated(program, arguments, true);
         } else {
             self.open_path(path, 0);
+        }
+    }
+
+    /// Open URL `url` in the program its protocol is associated with;
+    /// with none chosen but some registered, ask which ("How do you want
+    /// to open this?", #593); with none at all, say so. `admin`: started
+    /// as administrator.
+    fn open_url(&mut self, url: &str, admin: bool) {
+        if let Some((program, arguments)) = self.url_handler(url) {
+            return self.start_program_maybe_elevated(program, arguments, admin);
+        }
+        match url_chooser::Chooser::new(&self.user_hkcu(), url, admin) {
+            Some(chooser) => {
+                let text = chooser.text();
+                self.commit_rename();
+                self.menu = None;
+                self.dialog = Some(self.make_dialog("Open with", &text, DialogKind::ChooseUrl(chooser)));
+            }
+            None => self.message(url, &format!("There is no program associated with '{url}'. Install a program that opens it, or choose one in Settings, Default apps.")),
+        }
+    }
+
+    /// The URL chooser's OK: the program chosen opens the link (and with
+    /// "Always use this app", is the protocol's default from now on).
+    fn open_chosen_url(&mut self, chooser: &url_chooser::Chooser) {
+        let Some((program, arguments)) = chooser.choose(&self.user_hkcu()) else { return };
+        match self.program_on_drive(&program) {
+            Some(path) => self.start_program_maybe_elevated(path, arguments, chooser.admin),
+            None => self.message(&chooser.url, &format!("Cannot find the program '{program}'.")),
         }
     }
 
@@ -2237,7 +2275,7 @@ impl Shell {
             return false;
         }
         if crate::win32::assoc::url_scheme(first).is_some() {
-            return self.url_handler(first).is_some();
+            return self.url_handler(first).is_some() || url_chooser::Chooser::new(&self.user_hkcu(), first, false).is_some();
         }
         self.locate_run(&text).is_some()
     }
@@ -3547,7 +3585,7 @@ impl Shell {
         let labels: &[DialogButton] = match dialog.kind {
             DialogKind::Message => &[DialogButton::Ok],
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
-            DialogKind::Run(_) | DialogKind::Extract { .. } => &[DialogButton::Ok, DialogButton::Cancel],
+            DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::ChooseUrl(_) => &[DialogButton::Ok, DialogButton::Cancel],
             DialogKind::Prompt(_) | DialogKind::Hung(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
             DialogKind::Stopped => &[DialogButton::Choice(0)],
             DialogKind::Overwrite => &[DialogButton::Replace, DialogButton::Skip, DialogButton::ReplaceAll, DialogButton::Cancel],
@@ -3566,7 +3604,7 @@ impl Shell {
         let r = dialog.rect;
         let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped) {
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -3686,6 +3724,29 @@ impl Shell {
         (0..run.list.len() as i32).map(|i| Rect::new(edit.left, edit.bottom + 1 + i * 18, edit.right, edit.bottom + 1 + (i + 1) * 18)).collect()
     }
 
+    /// Where the URL chooser's list starts: under the text (left, top, right).
+    fn chooser_area(dialog: &Dialog) -> (i32, i32, i32) {
+        let top = dialog.rect.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 6;
+        (dialog.rect.left + 16, top, dialog.rect.right - 16)
+    }
+
+    /// The URL chooser's program rows and its check box, when it is shown
+    /// (scripted input and tests).
+    pub fn url_chooser_rects(&self) -> Option<(Vec<Rect>, Rect)> {
+        let dialog = self.dialog.as_ref()?;
+        let DialogKind::ChooseUrl(chooser) = &dialog.kind else { return None };
+        let (left, top, right) = Self::chooser_area(dialog);
+        Some((chooser.rows(left, top, right), chooser.always_rect(left, top, right)))
+    }
+
+    /// The URL chooser shown, if it is.
+    pub fn url_chooser(&self) -> Option<&url_chooser::Chooser> {
+        match &self.dialog.as_ref()?.kind {
+            DialogKind::ChooseUrl(chooser) => Some(chooser),
+            _ => None,
+        }
+    }
+
     fn dialog_edit_rect(dialog: &Dialog) -> Rect {
         let top = dialog.rect.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 8;
         let left = if matches!(dialog.kind, DialogKind::Extract { .. }) { 16 } else { 60 };
@@ -3785,6 +3846,31 @@ impl Shell {
         program_hit: bool,
         tasks: &[Task],
     ) -> PointerOutcome {
+        if let (Some(dialog), Button::Left) = (&mut self.dialog, button) {
+            // A program of the URL chooser's, or its check box (a double
+            // click on a program: OK).
+            if let DialogKind::ChooseUrl(chooser) = &dialog.kind {
+                let (left, top, right) = Self::chooser_area(dialog);
+                let row = chooser.rows(left, top, right).iter().position(|r| r.contains(x, y));
+                let tick = chooser.always_rect(left, top, right).contains(x, y);
+                if let Some(index) = row {
+                    let double = self.double_click(ClickTarget::Chooser(index));
+                    if let Some(Dialog { kind: DialogKind::ChooseUrl(chooser), .. }) = &mut self.dialog {
+                        chooser.selected = index;
+                    }
+                    if double {
+                        self.dialog_choice(DialogButton::Ok);
+                    }
+                    return PointerOutcome::Handled;
+                }
+                if tick {
+                    if let Some(Dialog { kind: DialogKind::ChooseUrl(chooser), .. }) = &mut self.dialog {
+                        chooser.always = !chooser.always;
+                    }
+                    return PointerOutcome::Handled;
+                }
+            }
+        }
         if let Some(dialog) = &mut self.dialog {
             // A suggestion of the Run dialog's, clicked.
             if let Some(index) = Self::run_list_rects(dialog).iter().position(|r| r.contains(x, y)) {
@@ -3806,7 +3892,7 @@ impl Shell {
                         DialogKind::Message => DialogButton::Ok,
                         DialogKind::Prompt(_) | DialogKind::Hung(_) => DialogButton::Choice(1),
                         DialogKind::Stopped => DialogButton::Choice(0),
-                        DialogKind::Overwrite | DialogKind::Extract { .. } => DialogButton::Cancel,
+                        DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::ChooseUrl(_) => DialogButton::Cancel,
                         _ => DialogButton::No,
                     };
                     self.dialog_choice(cancel);
@@ -4347,6 +4433,7 @@ impl Shell {
                 self.elevate_then(Pending::Explorer(operation), "File Operation", &path)
             }
             (DialogKind::Run(run), DialogButton::Ok) => self.run_command(&run.edit.text, false),
+            (DialogKind::ChooseUrl(chooser), DialogButton::Ok) => self.open_chosen_url(&chooser),
             (DialogKind::Confirm(Confirmed::DeleteAll(paths)), DialogButton::Yes) => {
                 for path in paths {
                     self.delete_confirmed(path);
@@ -4469,7 +4556,11 @@ impl Shell {
                     DialogKind::Overwrite => DialogButton::Replace,
                     _ => DialogButton::Ok,
                 }),
-                (DialogKind::Overwrite | DialogKind::Extract { .. }, Key::Escape) => Some(DialogButton::Cancel),
+                (DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::ChooseUrl(_), Key::Escape) => Some(DialogButton::Cancel),
+                (DialogKind::ChooseUrl(chooser), key) => {
+                    chooser.key(key);
+                    None
+                }
                 (DialogKind::Extract { edit, .. }, key) => {
                     edit.key(key, mods);
                     None
@@ -5339,6 +5430,32 @@ impl Shell {
         self.icon_for(&path, false, 16, 0).0
     }
 
+    /// The URL chooser's programs (their icons and names, the one chosen
+    /// highlighted) and its check box.
+    fn paint_url_chooser(&self, p: &mut Painter<'_>, dialog: &Dialog, chooser: &url_chooser::Chooser) {
+        let (left, top, right) = Self::chooser_area(dialog);
+        for (index, (row, choice)) in chooser.rows(left, top, right).into_iter().zip(&chooser.choices).enumerate() {
+            if index == chooser.selected {
+                theme::rounded(p, row.inflate(0, -2), 4, theme::SELECTION);
+            }
+            let program = parse_path(&crate::win32::assoc::split_command(&choice.command).0);
+            let icon = self.icon_for(&program, false, 32, 0).0;
+            icons::draw(p, &icon, row.left + 6, row.top + (row.height() - 32) / 2, 32, false);
+            with_clip(p, row.inflate(-2, 0), |p| {
+                p.text(row.left + 48, row.top + (row.height() - 13) / 2, &bytes(&choice.name), theme::TEXT, index == chooser.selected);
+            });
+        }
+        let check = chooser.always_rect(left, top, right);
+        let tick = Rect::sized(check.left, check.top + (check.height() - 14) / 2, 14, 14);
+        if chooser.always {
+            theme::rounded(p, tick, 3, theme::ACCENT_STRONG);
+            p.text(tick.left + 3, tick.top, b"x", 0xFFFFFF, true);
+        } else {
+            theme::rounded_box(p, tick, 3, theme::WELL, theme::BORDER);
+        }
+        p.mnemonic_text(tick.right + 8, check.top + (check.height() - 13) / 2, &bytes(&chooser.always_label()), theme::TEXT);
+    }
+
     fn paint_dialog(&self, p: &mut Painter<'_>, dialog: &Dialog) {
         let r = dialog.rect;
         let caption = Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION);
@@ -5375,6 +5492,9 @@ impl Shell {
         }
         if let DialogKind::Extract { edit, .. } = &dialog.kind {
             paint_edit_box(p, Self::dialog_edit_rect(dialog), edit, false);
+        }
+        if let DialogKind::ChooseUrl(chooser) = &dialog.kind {
+            self.paint_url_chooser(p, dialog, chooser);
         }
         for (index, (button, rect)) in Self::dialog_buttons(dialog).into_iter().enumerate() {
             let label = bytes(&Self::button_label(dialog, button));

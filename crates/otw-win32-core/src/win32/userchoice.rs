@@ -295,10 +295,25 @@ fn registered_applications(hkcu: &str) -> Vec<(String, String, String)> {
 /// The web browsers installed (`RegisteredApplications` with `http` or
 /// `https` among their URL associations, and a command for it), by name.
 pub fn browsers(hkcu: &str) -> Vec<Browser> {
+    registered_matching(hkcu, &["http", "https"])
+}
+
+/// The applications registered for `assoc` (a protocol, `https`, or an
+/// extension, `.html`): those in `RegisteredApplications` whose
+/// capabilities name a class for it that has a command, by name. What
+/// Windows' "How do you want to open this?" offers when the user chose
+/// none (#593); `command` is that class's.
+pub fn registered_for(hkcu: &str, assoc: &str) -> Vec<Browser> {
+    registered_matching(hkcu, &[assoc])
+}
+
+/// The registered applications with a class for one of `assocs` (the
+/// first they have, its command), by name.
+fn registered_matching(hkcu: &str, assocs: &[&str]) -> Vec<Browser> {
     let mut out: Vec<Browser> = Vec::new();
     for (app, root, path) in registered_applications(hkcu) {
         let classes = capabilities(hkcu, &app);
-        let link_class = ["http", "https"].iter().find_map(|p| classes.iter().find(|(n, _)| n.eq_ignore_ascii_case(p)).map(|(_, c)| c.clone()));
+        let link_class = assocs.iter().find_map(|p| classes.iter().find(|(n, _)| n.eq_ignore_ascii_case(p)).map(|(_, c)| c.clone()));
         let Some(link_class) = link_class else { continue };
         let Some(command) = assoc::command(&link_class, "open", hkcu) else { continue };
         // Its client key (`...\StartMenuInternet\Firefox-1`) names it too.
@@ -522,6 +537,37 @@ mod tests {
         assert_eq!(default_browser(HKCU).map(|b| b.name).as_deref(), Some("Brave"));
         let (program, _) = assoc::open_command("http://example.com/", "open", "", HKCU).unwrap();
         assert!(program.ends_with("brave.exe"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_applications_registered_for_a_protocol_are_its_choices() {
+        // #593: with no choice made, Windows asks among the applications
+        // registered for the link's protocol.
+        let root = drive("registered-for");
+        register_browser("HKEY_LOCAL_MACHINE", "Firefox-1", "Firefox", "C:\\ff\\firefox.exe");
+        register_browser(HKCU, "Brave", "Brave", "C:\\Users\\ann\\Brave\\brave.exe");
+        // A mail program registered for mailto, with a class.
+        let caps = "Software\\Clients\\Mail\\Mailer\\Capabilities";
+        registry::set_string("HKEY_LOCAL_MACHINE\\Software\\RegisteredApplications", "Mailer", caps.as_bytes());
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}"), "ApplicationName", b"Mailer");
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}\\URLAssociations"), "mailto", b"Mailer.Url");
+        registry::set_string(&format!("{CLASSES}\\Mailer.Url\\shell\\open\\command"), "", b"\"C:\\mail\\mailer.exe\" \"%1\"");
+        // One whose class has no command is not offered.
+        let caps = "Software\\Broken\\Capabilities";
+        registry::set_string("HKEY_LOCAL_MACHINE\\Software\\RegisteredApplications", "Broken", caps.as_bytes());
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}\\URLAssociations"), "mailto", b"Broken.Url");
+        let names = |assoc: &str| registered_for(HKCU, assoc).into_iter().map(|b| b.name).collect::<Vec<_>>();
+        assert_eq!(names("https"), ["Brave", "Firefox"]);
+        assert_eq!(names("HTTPS"), ["Brave", "Firefox"], "as the registry, case aside");
+        assert_eq!(names("mailto"), ["Mailer"]);
+        assert_eq!(names(".pdf"), ["Brave", "Firefox"], "an extension too");
+        assert!(names("ftp").is_empty());
+        let mailer = &registered_for(HKCU, "mailto")[0];
+        assert!(mailer.command.contains("mailer.exe"));
+        assert_eq!(mailer.class("mailto"), Some("Mailer.Url"));
+        // The browsers are those registered for http or https.
+        assert_eq!(browsers(HKCU).len(), 2);
         let _ = std::fs::remove_dir_all(root);
     }
 
