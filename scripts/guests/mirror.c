@@ -32,6 +32,8 @@
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
+#include <commctrl.h>
+#include <prsht.h>
 #include <usp10.h>
 #include <stdio.h>
 #include <string.h>
@@ -137,6 +139,177 @@ static int same_moved(const DWORD *a, const DWORD *b, int y0, int y1, int dx) {
     return 1;
 }
 
+/* The shift dx by which rows y0..y1 of a are those of b; 9999 for none. */
+static int find_shift(const DWORD *a, const DWORD *b, int y0, int y1) {
+    if (same_moved(a, b, y0, y1, 0))
+        return 0;
+    for (int dx = 1; dx < W; dx++) {
+        if (same_moved(a, b, y0, y1, dx))
+            return dx;
+        if (same_moved(a, b, y0, y1, -dx))
+            return -dx;
+    }
+    return 9999;
+}
+
+/* The leftmost and rightmost columns of rows y0..y1 that are `color`. */
+static void span_of(const DWORD *bits, int y0, int y1, DWORD color, int *left, int *right) {
+    *left = W;
+    *right = -1;
+    for (int y = y0; y < y1; y++)
+        for (int x = 0; x < W; x++)
+            if ((bits[y * W + x] & 0xFFFFFF) == color) {
+                if (x < *left)
+                    *left = x;
+                if (x > *right)
+                    *right = x;
+            }
+}
+
+/* Columns x0..x1 of row y, a letter a pixel: R G B, K black, . white,
+ * C M Y, ? anything else. */
+static const char *letters(const DWORD *bits, int y, int x0, int x1) {
+    static char out[W + 1];
+    int n = 0;
+    for (int x = x0; x < x1; x++) {
+        DWORD c = bits[y * W + x] & 0xFFFFFF;
+        out[n++] = c == 0xFF0000 ? 'R' : c == 0x00FF00 ? 'G' : c == 0x0000FF ? 'B' : c == 0 ? 'K' : c == WHITE ? '.' : c == 0x00FFFF ? 'C' : c == 0xFF00FF ? 'M' : c == 0xFFFF00 ? 'Y' : '?';
+    }
+    out[n] = 0;
+    return out;
+}
+
+/* ---- input the program gives itself (SendInput) ------------------------ */
+
+static int self_drive;
+
+static void spin(DWORD ms) {
+    DWORD start = GetTickCount();
+    MSG m;
+    for (;;) {
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        if (GetTickCount() - start >= ms)
+            break;
+        Sleep(10);
+    }
+}
+
+static void click_at(int x, int y) {
+    int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
+    INPUT in[3];
+    memset(in, 0, sizeof in);
+    in[0].type = INPUT_MOUSE;
+    in[0].mi.dx = (x * 65536 + cx - 1) / cx;
+    in[0].mi.dy = (y * 65536 + cy - 1) / cy;
+    in[0].mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    SendInput(1, in, sizeof(INPUT));
+    spin(100);
+    in[1].type = INPUT_MOUSE;
+    in[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    in[2].type = INPUT_MOUSE;
+    in[2].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(2, in + 1, sizeof(INPUT));
+    spin(300);
+}
+
+static void press_key(int vk) {
+    INPUT in[2];
+    memset(in, 0, sizeof in);
+    in[0].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = (WORD)vk;
+    in[1].type = INPUT_KEYBOARD;
+    in[1].ki.wVk = (WORD)vk;
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof(INPUT));
+}
+
+/* A screen rectangle saved as MIRROR-<name>.BMP beside the program. */
+static void shot(const char *name, int x, int y, int w, int h) {
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    DWORD *bits;
+    HDC screen = GetDC(0), dc = CreateCompatibleDC(0);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    BitBlt(dc, 0, 0, w, h, screen, x, y, SRCCOPY);
+    GdiFlush();
+    char path[MAX_PATH];
+    GetModuleFileNameA(0, path, MAX_PATH);
+    char *slash = strrchr(path, '\\');
+    sprintf(slash ? slash + 1 : path, "MIRROR-%s.BMP", name);
+    BITMAPFILEHEADER fh = {0};
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof fh + sizeof bi.bmiHeader;
+    fh.bfSize = fh.bfOffBits + w * h * 4;
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        fwrite(&fh, sizeof fh, 1, f);
+        fwrite(&bi.bmiHeader, sizeof bi.bmiHeader, 1, f);
+        fwrite(bits, 4, w * h, f);
+        fclose(f);
+    }
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(0, screen);
+}
+
+/* A window's client area as it is on the screen (device order, left to
+ * right): the columns of rows y0..y1 that are dark (text), and those that
+ * are `mark`. */
+static void client_spans(HWND hwnd, int y0, int y1, COLORREF mark, int *dark_l, int *dark_r, int *mark_l, int *mark_r, int *width) {
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    int w = rc.right, h = rc.bottom;
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    DWORD *bits;
+    HDC wdc = GetDC(hwnd), dc = CreateCompatibleDC(0);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    SetLayout(wdc, 0);
+    BitBlt(dc, 0, 0, w, h, wdc, 0, 0, SRCCOPY);
+    GdiFlush();
+    DWORD want = (GetRValue(mark) << 16) | (GetGValue(mark) << 8) | GetBValue(mark);
+    *dark_l = *mark_l = w;
+    *dark_r = *mark_r = -1;
+    *width = w;
+    if (y1 > h)
+        y1 = h;
+    for (int y = y0; y < y1; y++)
+        for (int x = 0; x < w; x++) {
+            DWORD c = bits[y * w + x] & 0xFFFFFF;
+            int is_dark = (c >> 16) < 0x60 && ((c >> 8) & 0xFF) < 0x60 && (c & 0xFF) < 0x60;
+            if (is_dark && c != want) {
+                if (x < *dark_l)
+                    *dark_l = x;
+                if (x > *dark_r)
+                    *dark_r = x;
+            }
+            if (c == want) {
+                if (x < *mark_l)
+                    *mark_l = x;
+                if (x > *mark_r)
+                    *mark_r = x;
+            }
+        }
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(hwnd, wdc);
+}
+
 static HFONT font(const WCHAR *face, int height) {
     LOGFONTW lf = {0};
     lf.lfHeight = height;
@@ -162,20 +335,288 @@ static void text_checks(const WCHAR *face, HFONT hfont, int y) {
     int al, ar;
     span(pa, y, y + size.cy, &al, &ar);
     printf("%ls TextOutW at 10, width %ld: unmirrored inked %d-%d, mirrored %d-%d\n", face, size.cx, al, ar, l, r);
-    /* Logical [10, 10 + cx) is the device's [W - 10 - cx, W - 10). */
-    int moved = same_moved(pa, pb, y, y + size.cy, (W - 10 - size.cx) - 10);
+    /* The run ends at logical 10's mirrored point, LPtoDP's W - 1 - 10:
+     * it is the device's [W - 1 - 10 - cx, W - 1 - 10), one to the left
+     * of the mirror image of [10, 10 + cx) (#828). */
+    int moved = same_moved(pa, pb, y, y + size.cy, (W - 1 - 10 - size.cx) - 10);
     printf("%ls: mirrored text is the unmirrored picture at the mirrored place: %d\n", face, moved);
     check(moved, "text at the mirrored place, not reflected");
-    /* TA_RIGHT at W: its run ends at logical W, the device's left edge. */
+    /* TA_RIGHT at W: its run starts at logical W's mirrored point, -1. */
     PatBlt(b, 0, 0, W, H, WHITENESS);
     SetTextAlign(b, TA_RIGHT);
     TextOutW(b, W, y, text, 5);
     SetTextAlign(b, TA_LEFT);
-    moved = same_moved(pa, pb, y, y + size.cy, -10);
-    printf("%ls TA_RIGHT at %d: at the device's left edge: %d\n", face, W, moved);
+    moved = same_moved(pa, pb, y, y + size.cy, -11);
+    printf("%ls TA_RIGHT at %d: one left of the device's left edge: %d\n", face, W, moved);
     check(moved, "TA_RIGHT on a mirrored DC");
     DeleteDC(a);
     DeleteDC(b);
+}
+
+/* ---- #828: where exactly text and blits land on a mirrored DC ---------- */
+
+static const WCHAR *const five = L"Hi Lb";
+static LONG update_cp_x;
+#define GREY RGB(192, 192, 192)
+
+static void t_left(HDC dc, int y) { TextOutW(dc, 10, y, five, 5); }
+static void t_opaque(HDC dc, int y) {
+    SetBkMode(dc, OPAQUE);
+    SetBkColor(dc, GREY);
+    TextOutW(dc, 10, y, five, 5);
+}
+static void t_right_100(HDC dc, int y) {
+    SetTextAlign(dc, TA_RIGHT);
+    TextOutW(dc, 100, y, five, 5);
+}
+static void t_right_w(HDC dc, int y) {
+    SetTextAlign(dc, TA_RIGHT);
+    TextOutW(dc, W, y, five, 5);
+}
+static void t_center(HDC dc, int y) {
+    SetTextAlign(dc, TA_CENTER);
+    TextOutW(dc, 100, y, five, 5);
+}
+static void t_update_cp(HDC dc, int y) {
+    MoveToEx(dc, 10, y, 0);
+    SetTextAlign(dc, TA_UPDATECP);
+    TextOutW(dc, 0, 0, five, 5);
+    POINT at;
+    GetCurrentPositionEx(dc, &at);
+    update_cp_x = at.x;
+}
+static void t_eto_opaque(HDC dc, int y) {
+    RECT r = {20, y, 80, y + 30};
+    SetBkColor(dc, GREY);
+    ExtTextOutW(dc, 30, y, ETO_OPAQUE, &r, five, 5, 0);
+}
+static void t_eto_clipped(HDC dc, int y) {
+    RECT r = {20, y, 36, y + 30};
+    ExtTextOutW(dc, 10, y, ETO_CLIPPED, &r, five, 5, 0);
+}
+static void t_eto_dx(HDC dc, int y) {
+    INT dx[5] = {12, 12, 12, 12, 12};
+    ExtTextOutW(dc, 10, y, 0, 0, five, 5, dx);
+}
+static void t_tabbed(HDC dc, int y) { TabbedTextOutW(dc, 10, y, five, 5, 0, 0, 0); }
+static void draw_text(HDC dc, int y, UINT format) {
+    RECT r = {20, y, 120, y + 30};
+    SetBkMode(dc, OPAQUE);
+    SetBkColor(dc, GREY);
+    DrawTextW(dc, five, 5, &r, DT_SINGLELINE | DT_NOPREFIX | format);
+}
+static void t_draw_left(HDC dc, int y) { draw_text(dc, y, DT_LEFT); }
+static void t_draw_left_noclip(HDC dc, int y) { draw_text(dc, y, DT_LEFT | DT_NOCLIP); }
+static int parity_n;
+static void t_left_n(HDC dc, int y) { TextOutW(dc, 10, y, five, parity_n); }
+static void t_center_n(HDC dc, int y) {
+    SetTextAlign(dc, TA_CENTER);
+    TextOutW(dc, 100, y, five, parity_n);
+}
+static void t_draw_right(HDC dc, int y) { draw_text(dc, y, DT_RIGHT); }
+static void t_draw_center(HDC dc, int y) { draw_text(dc, y, DT_CENTER); }
+static void t_draw_prefix(HDC dc, int y) {
+    RECT r = {20, y, 120, y + 30};
+    DrawTextW(dc, L"&Hi Lb", 6, &r, DT_SINGLELINE | DT_LEFT);
+}
+
+/* One drawing on an unmirrored and on a mirrored DC: where its ink (the
+ * black pixels) and everything it painted lie, and by how much the
+ * unmirrored picture is moved to give the mirrored one (9999: it is not
+ * the same picture). */
+static int un_ink_l, un_ink_r, un_all_l, un_all_r, mi_ink_l, mi_ink_r, mi_all_l, mi_all_r;
+
+static int text_case(const WCHAR *face, HFONT hfont, const char *what, void (*draw)(HDC, int)) {
+    DWORD *pa, *pb;
+    HDC a = dib(&pa), b = dib(&pb);
+    SelectObject(a, hfont);
+    SelectObject(b, hfont);
+    SetLayout(b, LAYOUT_RTL);
+    draw(a, 4);
+    draw(b, 4);
+    GdiFlush();
+    int il, ir, al, ar, jl, jr, bl, br;
+    span_of(pa, 0, 60, 0, &il, &ir);
+    span(pa, 0, 60, &al, &ar);
+    span_of(pb, 0, 60, 0, &jl, &jr);
+    span(pb, 0, 60, &bl, &br);
+    int shift = find_shift(pa, pb, 0, 60);
+    printf("%ls %s: unmirrored ink %d-%d of %d-%d, mirrored ink %d-%d of %d-%d, moved by %d\n", face, what, il, ir, al, ar, jl, jr, bl, br, shift);
+    un_ink_l = il, un_ink_r = ir, un_all_l = al, un_all_r = ar;
+    mi_ink_l = jl, mi_ink_r = jr, mi_all_l = bl, mi_all_r = br;
+    DeleteDC(a);
+    DeleteDC(b);
+    return shift;
+}
+
+static void text_detail(const WCHAR *face, HFONT hfont) {
+    HDC dc = CreateCompatibleDC(0);
+    SelectObject(dc, hfont);
+    SIZE size;
+    GetTextExtentPoint32W(dc, five, 5, &size);
+    DeleteDC(dc);
+    int cx = size.cx;
+    printf("%ls: \"Hi Lb\" is %d wide\n", face, cx);
+    /* TextOut at x (#828, as Windows Server 2022 and 2025 draw it): the
+     * run of logical [l, l + cx) is the device's [W - 1 - l - cx,
+     * W - 1 - l), one to the left of its mirror image: it ends at l's
+     * mirrored point (LPtoDP's W - 1 - l), its characters left to right. */
+    int left = (W - 1 - 10 - cx) - 10;
+    check(text_case(face, hfont, "TextOutW at 10", t_left) == left, "TextOut's run ends at the mirrored point");
+    int bearing = un_ink_l - 10;
+    /* An opaque background is one wider: it covers the mirrored point
+     * too, [W - 1 - l - cx, W - l). */
+    text_case(face, hfont, "opaque TextOutW at 10", t_opaque);
+    check(mi_ink_l - un_ink_l == left && mi_all_l == W - 1 - 10 - cx && mi_all_r == W - 1 - 10, "an opaque background covers the mirrored point too");
+    /* TA_RIGHT at x is the run [x - cx, x): it starts at x's mirrored
+     * point. */
+    int right = text_case(face, hfont, "TA_RIGHT at 100", t_right_100);
+    check(right == (W - 1 - 100) - (100 - cx), "TA_RIGHT's run starts at the mirrored point");
+    check(text_case(face, hfont, "TA_RIGHT at 200", t_right_w) == -1 - (W - cx), "TA_RIGHT at the width starts one left of the device");
+    /* TA_CENTER: the run starts half its width (rounded down) before the
+     * mirrored point. */
+    text_case(face, hfont, "TA_CENTER at 100", t_center);
+    check(mi_ink_l - bearing == W - 1 - 100 - cx / 2, "TA_CENTER: the run starts half its width before the mirrored point");
+    update_cp_x = -1;
+    int cp = text_case(face, hfont, "TA_UPDATECP from 10", t_update_cp);
+    printf("%ls TA_UPDATECP: the current position after it %ld\n", face, update_cp_x);
+    check(cp == left && update_cp_x == 10 + cx, "TA_UPDATECP moves the position by the width");
+    /* ExtTextOut's rectangle is the mirror image of its pixels, the text
+     * one left of its own. */
+    text_case(face, hfont, "ETO_OPAQUE [20, 80) at 30", t_eto_opaque);
+    check(mi_all_l == W - 80 && mi_all_r == W - 20 - 1 && mi_ink_l - un_ink_l == (W - 1 - 30 - cx) - 30, "ETO_OPAQUE: the rectangle's mirror image, the text one left of its own");
+    text_case(face, hfont, "ETO_CLIPPED [20, 36) at 10", t_eto_clipped);
+    check(mi_ink_l >= W - 36 && mi_ink_r < W - 20 && mi_ink_r >= mi_ink_l, "ETO_CLIPPED: clipped to the rectangle's mirror image");
+    check(text_case(face, hfont, "ExtTextOutW with 12s at 10", t_eto_dx) == (W - 1 - 10 - 60) - 10, "ExtTextOut's widths: the run they make ends at the mirrored point");
+    check(text_case(face, hfont, "TabbedTextOutW at 10", t_tabbed) == left, "TabbedTextOut as TextOut");
+    /* DrawText puts its line at the exact mirror image of where an
+     * unmirrored DC has it (TextOut one further right), clipped to its
+     * rectangle; the background still one wider than the line. */
+    check(text_case(face, hfont, "DrawTextW DT_LEFT in [20, 120)", t_draw_left) == W - cx - 2 * 20, "DrawText DT_LEFT: the line's exact mirror image, the background clipped to the rectangle");
+    text_case(face, hfont, "DrawTextW DT_RIGHT in [20, 120)", t_draw_right);
+    int moved = W - cx - 2 * un_all_l;
+    check(mi_ink_l - un_ink_l == moved && mi_all_l == un_all_l + moved && mi_all_r == un_all_r + moved + 1, "DrawText DT_RIGHT: the line's exact mirror image, its background one wider");
+    text_case(face, hfont, "DrawTextW DT_CENTER in [20, 120)", t_draw_center);
+    moved = W - cx - 2 * un_all_l;
+    check(mi_ink_l - un_ink_l == moved && mi_all_l == un_all_l + moved && mi_all_r == un_all_r + moved + 1, "DrawText DT_CENTER: the line's exact mirror image, its background one wider");
+    check(text_case(face, hfont, "DrawTextW &Hi Lb in [20, 120)", t_draw_prefix) == W - cx - 2 * 20, "DrawText's underlined prefix moves with its line");
+    /* DT_NOCLIP: the background's extra column shows. */
+    text_case(face, hfont, "DrawTextW DT_LEFT | DT_NOCLIP in [20, 120)", t_draw_left_noclip);
+    check(mi_ink_l - un_ink_l == W - cx - 2 * 20 && mi_all_l == W - 20 - cx && mi_all_r == W - 20, "DrawText DT_NOCLIP: the background one wider");
+    /* Where TA_CENTER puts runs of odd and even widths (not checked). */
+    HDC measure = CreateCompatibleDC(0);
+    SelectObject(measure, hfont);
+    for (parity_n = 1; parity_n <= 4; parity_n++) {
+        SIZE part;
+        GetTextExtentPoint32W(measure, five, parity_n, &part);
+        printf("%ls: %d characters are %ld wide\n", face, parity_n, part.cx);
+        text_case(face, hfont, "  TextOutW at 10", t_left_n);
+        text_case(face, hfont, "  TA_CENTER at 100", t_center_n);
+    }
+    DeleteDC(measure);
+}
+
+static HDC strip(int width, DWORD **bits, BITMAPINFO *bi) {
+    memset(bi, 0, sizeof *bi);
+    bi->bmiHeader.biSize = sizeof bi->bmiHeader;
+    bi->bmiHeader.biWidth = width;
+    bi->bmiHeader.biHeight = -1;
+    bi->bmiHeader.biPlanes = 1;
+    bi->bmiHeader.biBitCount = 32;
+    HDC dc = CreateCompatibleDC(0);
+    SelectObject(dc, CreateDIBSection(dc, bi, DIB_RGB_COLORS, (void **)bits, 0, 0));
+    return dc;
+}
+
+static void blit_detail(void) {
+    DWORD *bits, *plain_bits, *sbits, *mbits;
+    BITMAPINFO bi, mbi;
+    HDC dc = dib(&bits), plain = dib(&plain_bits);
+    HDC src = strip(4, &sbits, &bi), msrc = strip(8, &mbits, &mbi);
+    static const DWORD colors[8] = {0xFF0000, 0x00FF00, 0x0000FF, 0x000000, 0x00FFFF, 0xFF00FF, 0xFFFF00, 0x808080};
+    memcpy(sbits, colors, 4 * sizeof(DWORD));
+    memcpy(mbits, colors, 8 * sizeof(DWORD));
+    GdiFlush();
+    int y = 0;
+    /* (#828, as Windows Server 2022 and 2025 draw them.) A blit's
+     * rectangle is the mirror image of its pixels and its picture is
+     * reflected. With LAYOUT_BITMAPORIENTATIONPRESERVED BitBlt and
+     * StretchBlt from an unmirrored DC keep the picture as it is, ending
+     * at the mirrored point (one left of the mirror image); the flag
+     * changes nothing else: not StretchDIBits (reflected), not
+     * SetDIBitsToDevice (never reflected), not a blit from a mirrored DC,
+     * and nothing as the source's. */
+    for (int preserved = 0; preserved < 2; preserved++) {
+        const char *p = preserved ? "preserved " : "";
+        SetLayout(dc, LAYOUT_RTL | (preserved ? LAYOUT_BITMAPORIENTATIONPRESERVED : 0));
+#define ROW(what, plain_row, preserved_row)                                             \
+    GdiFlush();                                                                         \
+    printf("%s%s: device 176.. %s\n", p, what, letters(bits, y, 176, 200));             \
+    want = preserved ? preserved_row : plain_row;                                       \
+    if (want)                                                                           \
+        check(strcmp(letters(bits, y, 176, 200), want) == 0, what);                     \
+    y++
+        const char *want;
+        BitBlt(dc, 0, y, 4, 1, src, 0, 0, SRCCOPY);
+        ROW("BitBlt RGBK to 0", "....................KBGR", "...................RGBK.");
+        BitBlt(dc, 10, y, 4, 1, src, 0, 0, SRCCOPY);
+        ROW("BitBlt RGBK to 10", "..........KBGR..........", ".........RGBK...........");
+        StretchBlt(dc, 10, y, 8, 1, src, 0, 0, 4, 1, SRCCOPY);
+        ROW("StretchBlt RGBK to [10, 18)", "......KKBBGGRR..........", ".....RRGGBBKK...........");
+        /* (A negative width: not checked, Windows covers [11, 19) with it
+         * on an unmirrored DC too.) */
+        StretchBlt(dc, 18, y, -8, 1, src, 0, 0, 4, 1, SRCCOPY);
+        ROW("StretchBlt RGBK to 18, width -8", (const char *)0, (const char *)0);
+        PatBlt(dc, 10, y, 4, 1, BLACKNESS);
+        ROW("PatBlt [10, 14)", "..........KKKK..........", "..........KKKK..........");
+        SetDIBitsToDevice(dc, 10, y, 4, 1, 0, 0, 0, 1, sbits, &bi, DIB_RGB_COLORS);
+        ROW("SetDIBitsToDevice RGBK to 10", "..........RGBK..........", "..........RGBK..........");
+        StretchDIBits(dc, 10, y, 4, 1, 0, 0, 4, 1, sbits, &bi, DIB_RGB_COLORS, SRCCOPY);
+        ROW("StretchDIBits RGBK to 10", "..........KBGR..........", "..........KBGR..........");
+        StretchDIBits(dc, 10, y, 8, 1, 0, 0, 4, 1, sbits, &bi, DIB_RGB_COLORS, SRCCOPY);
+        ROW("StretchDIBits RGBK to [10, 18)", "......KKBBGGRR..........", "......KKBBGGRR..........");
+        /* From a mirrored source (RGBKCMY?, its logical 0 the grey). */
+        SetLayout(msrc, LAYOUT_RTL);
+        BitBlt(dc, 10, y, 4, 1, msrc, 0, 0, SRCCOPY);
+        ROW("BitBlt a mirrored RGBKCMY?'s [0, 4) to 10", "..........CMY?..........", "..........CMY?..........");
+        SetLayout(msrc, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED);
+        BitBlt(dc, 10, y, 4, 1, msrc, 0, 0, SRCCOPY);
+        ROW("BitBlt a preserved mirrored RGBKCMY?'s [0, 4) to 10", "..........CMY?..........", "..........CMY?..........");
+        SetLayout(msrc, LAYOUT_RTL);
+        StretchBlt(dc, 10, y, 8, 1, msrc, 0, 0, 4, 1, SRCCOPY);
+        ROW("StretchBlt a mirrored RGBKCMY?'s [0, 4) to [10, 18)", (const char *)0, (const char *)0);
+#undef ROW
+    }
+    StretchBlt(plain, 18, 10, -8, 1, src, 0, 0, 4, 1, SRCCOPY);
+    GdiFlush();
+    printf("an unmirrored DC's StretchBlt RGBK to 18, width -8: device 8.. %s\n", letters(plain_bits, 10, 8, 22));
+    StretchBlt(plain, 10, 11, 8, 1, src, 4, 0, -4, 1, SRCCOPY);
+    GdiFlush();
+    printf("an unmirrored DC's StretchBlt to [10, 18) of RGBK from 4, width -4: device 8.. %s\n", letters(plain_bits, 11, 8, 22));
+    /* A mirrored source read by an unmirrored DC. */
+    int py = 0;
+    for (int preserved = 0; preserved < 2; preserved++) {
+        SetLayout(msrc, LAYOUT_RTL | (preserved ? LAYOUT_BITMAPORIENTATIONPRESERVED : 0));
+        BitBlt(plain, 0, py, 4, 1, msrc, 0, 0, SRCCOPY);
+        GdiFlush();
+        printf("an unmirrored DC's BitBlt of a %smirrored RGBKCMY?'s [0, 4): %s\n", preserved ? "preserved " : "", letters(plain_bits, py, 0, 8));
+        check(strcmp(letters(plain_bits, py, 0, 8), "?YMC....") == 0, "a mirrored source's [0, 4) is its last four pixels, reflected");
+        py++;
+        BitBlt(plain, 0, py, 4, 1, msrc, 1, 0, SRCCOPY);
+        GdiFlush();
+        printf("an unmirrored DC's BitBlt of a %smirrored RGBKCMY?'s [1, 5): %s\n", preserved ? "preserved " : "", letters(plain_bits, py, 0, 8));
+        check(strcmp(letters(plain_bits, py, 0, 8), "YMCK....") == 0, "a mirrored source's [1, 5), reflected");
+        py++;
+        StretchBlt(plain, 0, py, 8, 1, msrc, 0, 0, 4, 1, SRCCOPY);
+        GdiFlush();
+        printf("an unmirrored DC's StretchBlt of a %smirrored RGBKCMY?'s [0, 4) to 8: %s\n", preserved ? "preserved " : "", letters(plain_bits, py, 0, 8));
+        check(strcmp(letters(plain_bits, py, 0, 8), "??YYMMCC") == 0, "a mirrored source stretched, reflected");
+        py++;
+    }
+    DeleteDC(src);
+    DeleteDC(msrc);
+    DeleteDC(dc);
+    DeleteDC(plain);
 }
 
 static void memory_dc_checks(HDC dc, DWORD *bits) {
@@ -256,7 +697,9 @@ static void memory_dc_checks(HDC dc, DWORD *bits) {
     GdiFlush();
     r = bits + 23 * W + W - 4;
     printf("LAYOUT_BITMAPORIENTATIONPRESERVED: device %d.. %06lx %06lx %06lx %06lx\n", W - 4, r[0] & 0xFFFFFF, r[1] & 0xFFFFFF, r[2] & 0xFFFFFF, r[3] & 0xFFFFFF);
-    check((r[0] & 0xFFFFFF) == 0xFF0000 && (r[3] & 0xFFFFFF) == 0, "the flag keeps its orientation");
+    /* The picture ends at logical 0's mirrored point, W - 1: one to the
+     * left of the mirror image of [0, 4), its last column off (#828). */
+    check((r[0] & 0xFFFFFF) == 0x00FF00 && (r[2] & 0xFFFFFF) == 0 && (r[3] & 0xFFFFFF) == WHITE, "the flag keeps its orientation, ending at the mirrored point");
     SetLayout(dc, LAYOUT_RTL);
     /* The bitmap stretched big for the picture: rows 26..41. */
     StretchBlt(dc, 100, 26, 40, 16, src, 0, 0, 4, 1, SRCCOPY);
@@ -379,9 +822,65 @@ static void uniscribe_checks(void) {
     SetTextAlign(b, TA_RIGHT);
     ScriptStringOut(sb, W, 10, 0, 0, 2, 7, FALSE);
     GdiFlush();
-    int same = same_moved(pa, pb, 0, 40, 0);
-    printf("ScriptStringOut on a mirrored DC draws the unmirrored picture: %d\n", same);
-    check(same, "ScriptStringOut on a mirrored DC");
+    int shift = find_shift(pa, pb, 0, 40);
+    int il, ir, al, ar, jl, jr, bl, br;
+    span_of(pa, 0, 40, 0, &il, &ir);
+    span(pa, 0, 40, &al, &ar);
+    span_of(pb, 0, 40, 0, &jl, &jr);
+    span(pb, 0, 40, &bl, &br);
+    printf("ScriptStringOut with [2, 7) selected: unmirrored at 0 black %d-%d of %d-%d; mirrored (TA_RIGHT at %d) black %d-%d of %d-%d, moved by %d\n", il, ir, al, ar, W, jl, jr, bl, br, shift);
+    for (int yy = 12; yy < 26; yy += 6) {
+        char ra[256], rb[256];
+        inked(pa, yy, ra);
+        inked(pb, yy, rb);
+        printf("  row %d: unmirrored %s; mirrored %s\n", yy, ra, rb);
+    }
+    PatBlt(a, 0, 0, W, H, WHITENESS);
+    PatBlt(b, 0, 0, W, H, WHITENESS);
+    ScriptStringOut(sa, 0, 10, 0, 0, 0, 0, FALSE);
+    ScriptStringOut(sb, W, 10, 0, 0, 0, 0, FALSE);
+    GdiFlush();
+    int plain_shift = find_shift(pa, pb, 0, 40);
+    span(pa, 0, 40, &al, &ar);
+    span(pb, 0, 40, &bl, &br);
+    printf("ScriptStringOut with no selection: unmirrored at 0 inked %d-%d; mirrored (TA_RIGHT at %d) inked %d-%d, moved by %d\n", al, ar, W, bl, br, plain_shift);
+    SetTextAlign(b, TA_LEFT);
+    PatBlt(b, 0, 0, W, H, WHITENESS);
+    ScriptStringOut(sb, 0, 10, 0, 0, 0, 0, FALSE);
+    GdiFlush();
+    span(pb, 0, 40, &bl, &br);
+    printf("ScriptStringOut with no selection, mirrored, TA_LEFT at 0: inked %d-%d, moved by %d\n", bl, br, find_shift(pa, pb, 0, 40));
+    PatBlt(b, 0, 0, W, H, WHITENESS);
+    ScriptStringOut(sb, 0, 10, 0, 0, 2, 7, FALSE);
+    GdiFlush();
+    span_of(pb, 0, 40, 0, &jl, &jr);
+    span(pb, 0, 40, &bl, &br);
+    printf("ScriptStringOut with [2, 7) selected, mirrored, TA_LEFT at 0: black %d-%d of %d-%d\n", jl, jr, bl, br);
+    {
+        /* The selection's background (COLOR_HIGHLIGHT) in each picture. */
+        COLORREF hi = GetSysColor(COLOR_HIGHLIGHT);
+        DWORD want = (GetRValue(hi) << 16) | (GetGValue(hi) << 8) | GetBValue(hi);
+        int hl, hr, ml, mr, nl, nr;
+        PatBlt(a, 0, 0, W, H, WHITENESS);
+        ScriptStringOut(sa, 0, 10, 0, 0, 2, 7, FALSE);
+        GdiFlush();
+        span_of(pa, 0, 40, want, &hl, &hr);
+        span_of(pb, 0, 40, want, &ml, &mr);
+        PatBlt(b, 0, 0, W, H, WHITENESS);
+        SetTextAlign(b, TA_RIGHT);
+        ScriptStringOut(sb, W, 10, 0, 0, 2, 7, FALSE);
+        GdiFlush();
+        span_of(pb, 0, 40, want, &nl, &nr);
+        printf("ScriptStringOut's selection background: unmirrored %d-%d; mirrored, TA_LEFT at 0: %d-%d; mirrored, TA_RIGHT at %d: %d-%d\n", hl, hr, ml, mr, W, nl, nr);
+        /* (As Windows: the selection's rectangle is where the unmirrored
+         * one is from the reference point, mirrored as a rectangle: not
+         * over the selected characters, and off the DC from TA_RIGHT's
+         * point at its width.) */
+        check(hr > hl, "ScriptStringOut highlights the selection on an unmirrored DC");
+        check(ml == W - 1 - hr && mr == W - 1 - hl, "on a mirrored DC the selection's rectangle is the mirror image of the unmirrored one's");
+        check(nr < nl, "from the point at the DC's width it is off the DC");
+    }
+    check(plain_shift == -1, "ScriptStringOut on a mirrored DC");
     ScriptStringFree(&sa);
     ScriptStringFree(&sb);
     DeleteDC(a);
@@ -483,6 +982,12 @@ static void form_checks(void) {
      * the form at (120, 280). */
     printf("form: waiting for clicks\n");
     fflush(stdout);
+    shot("FORM", 0, 0, 640, 480);
+    if (self_drive) {
+        click_at(350, 120);
+        click_at(330, 160);
+        click_at(120, 280);
+    }
     pump(form_done, 30000);
     printf("form: button clicks %d, edit focused %d, click at %d,%d\n", button_clicks, edit_focused || GetFocus() == form_edit, form_click_x, form_click_y);
     check(button_clicks == 1, "a click on the button where it shows");
@@ -490,6 +995,10 @@ static void form_checks(void) {
     check(form_click_x == 280 && form_click_y == 180, "WM_LBUTTONDOWN's x from the right edge");
     DestroyWindow(form);
 }
+
+static const DLGTEMPLATE *build_template(DWORD ex_style, DWORD style, int id);
+static INT_PTR CALLBACK dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+static HWND dialog;
 
 static void process_layout_checks(void) {
     HINSTANCE inst = GetModuleHandleW(0);
@@ -499,7 +1008,22 @@ static void process_layout_checks(void) {
     SetLastError(0);
     BOOL bad = SetProcessDefaultLayout(2);
     DWORD error = GetLastError();
-    check(!bad && error == ERROR_INVALID_PARAMETER, "SetProcessDefaultLayout(2): ERROR_INVALID_PARAMETER");
+    DWORD after_two = 99;
+    GetProcessDefaultLayout(&after_two);
+    printf("SetProcessDefaultLayout(2): returned %d, last error %lu, the layout then %lu\n", bad, error, after_two);
+    check(bad && after_two == 2, "SetProcessDefaultLayout(2) is taken");
+    for (DWORD value = 4; value; value = value == 4 ? 8 : value == 8 ? 0x80000000 : 0) {
+        SetLastError(0);
+        BOOL ok = SetProcessDefaultLayout(value);
+        DWORD e = GetLastError(), now = 99;
+        GetProcessDefaultLayout(&now);
+        printf("SetProcessDefaultLayout(%lx): returned %d, last error %lu, the layout then %lx\n", value, ok, e, now);
+        if (value == 4)
+            check(ok && now == 4, "SetProcessDefaultLayout(4) is taken");
+        else
+            check(!ok && e == ERROR_INVALID_PARAMETER && now == 4, "SetProcessDefaultLayout(8 and above): ERROR_INVALID_PARAMETER, the layout kept");
+    }
+    SetProcessDefaultLayout(0);
     check(SetProcessDefaultLayout(LAYOUT_RTL), "SetProcessDefaultLayout(LAYOUT_RTL)");
     GetProcessDefaultLayout(&layout);
     HWND top = CreateWindowExW(0, L"MirrorForm", L"Default", WS_POPUP, 0, 0, 50, 50, 0, 0, inst, 0);
@@ -509,6 +1033,26 @@ static void process_layout_checks(void) {
     HWND after = CreateWindowExW(0, L"MirrorForm", L"After", WS_POPUP, 0, 0, 50, 50, 0, 0, inst, 0);
     int after_rtl = (GetWindowLongW(after, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
     printf("SetProcessDefaultLayout: layout %lu, no parent %d, owned %d, after 0 %d\n", layout, top_rtl, owned_rtl, after_rtl);
+    /* Dialogs made while the default layout is LAYOUT_RTL. */
+    SetProcessDefaultLayout(LAYOUT_RTL);
+    HWND d1 = CreateDialogIndirectParamW(inst, build_template(0, WS_POPUP | WS_CAPTION | DS_MODALFRAME, IDCANCEL), 0, dialog_proc, 0);
+    HWND overlapped = CreateWindowExW(0, L"MirrorForm", L"Overlapped", WS_OVERLAPPEDWINDOW, 0, 0, 50, 50, 0, 0, inst, 0);
+    HWND d2 = CreateDialogIndirectParamW(inst, build_template(0, WS_POPUP | WS_CAPTION | DS_MODALFRAME, IDCANCEL), overlapped, dialog_proc, 0);
+    HWND message_only = CreateWindowExW(0, L"MirrorForm", L"MessageOnly", 0, 0, 0, 50, 50, HWND_MESSAGE, 0, inst, 0);
+    SetProcessDefaultLayout(0);
+#define RTL(h) ((h) ? (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0 : -1)
+    printf("with the default layout LAYOUT_RTL: a dialog with no owner %d (its button %d), an overlapped window %d, a dialog it owns %d, a message-only window %d\n", RTL(d1),
+           RTL(d1 ? GetDlgItem(d1, IDCANCEL) : 0), RTL(overlapped), RTL(d2), RTL(message_only));
+#undef RTL
+    check(d1 && (GetWindowLongW(d1, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) == 0 && d2 && (GetWindowLongW(d2, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) == 0, "dialogs do not take the default layout");
+    check((GetWindowLongW(overlapped, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0, "an overlapped window with no parent takes the default layout");
+    if (d1)
+        DestroyWindow(d1);
+    if (d2)
+        DestroyWindow(d2);
+    DestroyWindow(overlapped);
+    DestroyWindow(message_only);
+    dialog = 0;
     check(layout == LAYOUT_RTL && top_rtl && !owned_rtl && !after_rtl, "the default layout mirrors windows with no parent or owner");
     DestroyWindow(owned);
     DestroyWindow(top);
@@ -526,13 +1070,14 @@ static WORD *put_string(WORD *p, const WCHAR *s) {
     return p;
 }
 
-static const DLGTEMPLATE *mirrored_template(void) {
+static const DLGTEMPLATE *build_template(DWORD ex_style, DWORD style, int id) {
     WORD *p = dialog_template;
+    memset(dialog_template, 0, sizeof dialog_template);
     *p++ = 1;      /* dlgVer */
     *p++ = 0xFFFF; /* signature */
     *(DWORD *)p = 0; p += 2;                 /* helpID */
-    *(DWORD *)p = WS_EX_LAYOUTRTL; p += 2;   /* exStyle */
-    *(DWORD *)p = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE | DS_MODALFRAME; p += 2;
+    *(DWORD *)p = ex_style; p += 2;          /* exStyle */
+    *(DWORD *)p = style; p += 2;
     *p++ = 1; /* cDlgItems */
     *p++ = 40; *p++ = 40; *p++ = 160; *p++ = 60;
     *p++ = 0; /* menu */
@@ -544,11 +1089,15 @@ static const DLGTEMPLATE *mirrored_template(void) {
     *(DWORD *)p = 0; p += 2;                 /* exStyle */
     *(DWORD *)p = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON; p += 2;
     *p++ = 7; *p++ = 7; *p++ = 50; *p++ = 14;
-    *(DWORD *)p = IDCANCEL; p += 2;
+    *(DWORD *)p = (DWORD)id; p += 2;
     *p++ = 0xFFFF; *p++ = 0x0080; /* Button */
     p = put_string(p, L"Cancel");
     *p++ = 0; /* extra */
     return (const DLGTEMPLATE *)dialog_template;
+}
+
+static const DLGTEMPLATE *mirrored_template(void) {
+    return build_template(WS_EX_LAYOUTRTL, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE | DS_MODALFRAME, IDCANCEL);
 }
 
 static HWND dialog;
@@ -585,6 +1134,12 @@ static void dialog_checks(void) {
     check(origin.x - screen_right == want.left, "the control's x measured from the dialog's right edge");
     printf("dialog: waiting for Escape\n");
     fflush(stdout);
+    if (self_drive) {
+        SetForegroundWindow(dialog);
+        spin(500);
+        shot("DIALOG", 0, 0, 640, 480);
+        press_key(VK_ESCAPE);
+    }
     DWORD start = GetTickCount();
     UINT_PTR timer = SetTimer(0, 0, 50, 0);
     MSG m;
@@ -603,6 +1158,20 @@ static void dialog_checks(void) {
 static HHOOK cbt;
 
 static LRESULT CALLBACK cbt_proc(int code, WPARAM wp, LPARAM lp) {
+    if (code == HCBT_ACTIVATE && box_seen) {
+        HWND box = (HWND)wp;
+        WCHAR title[32] = {0};
+        GetWindowTextW(box, title, 32);
+        if (wcsncmp(title, L"MirrorBox ", 10) == 0) {
+            HWND text = GetDlgItem(box, 0xFFFF);
+            RECT b, r = {0};
+            GetWindowRect(box, &b);
+            if (text)
+                GetWindowRect(text, &r);
+            printf("message box %ls: ex style %08lx; its text's style %08lx, ex style %08lx, at %ld..%ld of %ld..%ld\n", title + 10, (DWORD)GetWindowLongW(box, GWL_EXSTYLE),
+                   text ? (DWORD)GetWindowLongW(text, GWL_STYLE) : 0, text ? (DWORD)GetWindowLongW(text, GWL_EXSTYLE) : 0, r.left - b.left, r.right - b.left, 0L, b.right - b.left);
+        }
+    }
     if (code == HCBT_ACTIVATE && !box_seen) {
         HWND box = (HWND)wp;
         WCHAR title[32] = {0};
@@ -617,37 +1186,807 @@ static LRESULT CALLBACK cbt_proc(int code, WPARAM wp, LPARAM lp) {
             GetWindowRect(box, &b);
             GetWindowRect(text, &r);
             printf("message box: text control at %ld..%ld of %ld..%ld\n", r.left - b.left, r.right - b.left, 0L, b.right - b.left);
+            printf("message box: ex style %08lx; its text's style %08lx, ex style %08lx\n", (DWORD)GetWindowLongW(box, GWL_EXSTYLE), (DWORD)GetWindowLongW(text, GWL_STYLE),
+                   (DWORD)GetWindowLongW(text, GWL_EXSTYLE));
             check(r.right - b.left > (b.right - b.left) / 2, "the text toward the right of a mirrored box");
         }
     }
     return CallNextHookEx(cbt, code, wp, lp);
 }
 
+static void CALLBACK box_enter(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
+    (void)hwnd;
+    (void)msg;
+    (void)time;
+    KillTimer(0, id);
+    shot("BOX", 0, 0, 640, 480);
+    press_key(VK_RETURN);
+}
+
 static void message_box_checks(void) {
     cbt = SetWindowsHookExW(WH_CBT, cbt_proc, 0, GetCurrentThreadId());
+    if (self_drive)
+        SetTimer(0, 0, 1000, box_enter);
     printf("message box: waiting for Enter\n");
     fflush(stdout);
     int result = MessageBoxW(0, L"A mirrored message box", L"MirrorBox", MB_OK | MB_ICONINFORMATION | MB_RTLREADING | MB_RIGHT);
-    UnhookWindowsHookEx(cbt);
     printf("MB_RTLREADING | MB_RIGHT: seen %d, LAYOUTRTL %d, text SS_RIGHT %d, result %d\n", box_seen, box_mirrored, box_text_right, result);
     check(box_seen && box_mirrored == 1, "MB_RTLREADING mirrors the message box");
-    check(box_text_right == 1, "MB_RIGHT right-justifies its text");
+    /* (SS_LEFT: in a mirrored box that is its right, #828.) */
+    check(box_text_right == 0, "a mirrored box's text stays SS_LEFT with MB_RIGHT");
     check(result == IDOK, "Enter is OK");
+    if (self_drive) {
+        /* What each flag does alone (on Windows only: nothing presses
+         * Enter for these under a test script). */
+        SetTimer(0, 0, 1000, box_enter);
+        MessageBoxW(0, L"A right-justified message box", L"MirrorBox MB_RIGHT", MB_OK | MB_ICONINFORMATION | MB_RIGHT);
+        SetTimer(0, 0, 1000, box_enter);
+        MessageBoxW(0, L"A right-to-left message box", L"MirrorBox MB_RTLREADING", MB_OK | MB_ICONINFORMATION | MB_RTLREADING);
+        SetTimer(0, 0, 1000, box_enter);
+        MessageBoxW(0, L"A plain message box", L"MirrorBox plain", MB_OK | MB_ICONINFORMATION);
+    }
+    UnhookWindowsHookEx(cbt);
 }
 
-int main(void) {
+/* ---- #821, #822: controls and messages of a mirrored window ------------ */
+
+static HWND ctl, ctl_edit, ctl_edit2, ctl_list, ctl_bar, ctl_scrolled;
+static int last_move_x = -1, last_changed_x = -1, last_changing_x = -1, moves, own_scroll[4], bar_scroll[6], own_scrolls, bar_scrolls;
+static int log_moves, menu_seen;
+static const char *menu_what = "";
+static HHOOK mouse_hook, mouse_ll_hook, getmsg_hook;
+static POINT hook_pt = {-1, -1}, ll_pt = {-1, -1}, getmsg_pt = {-1, -1};
+static LPARAM getmsg_lparam = -1;
+static UINT hook_hit;
+static int hook_on_ctl;
+
+static const char *name_of(HWND hwnd) {
+    static char name[64];
+    int id = GetDlgCtrlID(hwnd);
+    if (hwnd == ctl)
+        return "the window";
+    WCHAR cls[32] = {0};
+    GetClassNameW(hwnd, cls, 32);
+    sprintf(name, "%ls %d", cls, id);
+    return name;
+}
+
+static RECT popup_rect;
+static int popup_rtl;
+
+static void close_menu(void) {
+    typedef BOOL(WINAPI * end_menu_fn)(void);
+    end_menu_fn end_menu = (end_menu_fn)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "EndMenu");
+    if (end_menu)
+        end_menu();
+    else
+        press_key(VK_ESCAPE);
+}
+
+static LRESULT CALLBACK ctl_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_MOVE:
+        if (log_moves) {
+            printf("  %s: WM_MOVE %d,%d\n", name_of(hwnd), (short)LOWORD(lp), (short)HIWORD(lp));
+            if (hwnd != ctl) {
+                last_move_x = (short)LOWORD(lp);
+                moves++;
+            }
+        }
+        break;
+    case WM_WINDOWPOSCHANGING:
+        if (log_moves) {
+            WINDOWPOS *pos = (WINDOWPOS *)lp;
+            printf("  %s: WM_WINDOWPOSCHANGING %d,%d %dx%d flags %04x\n", name_of(hwnd), pos->x, pos->y, pos->cx, pos->cy, pos->flags & 0xFFFF);
+            if (hwnd != ctl)
+                last_changing_x = pos->x;
+        }
+        break;
+    case WM_WINDOWPOSCHANGED:
+        if (log_moves) {
+            WINDOWPOS *pos = (WINDOWPOS *)lp;
+            printf("  %s: WM_WINDOWPOSCHANGED %d,%d %dx%d flags %04x\n", name_of(hwnd), pos->x, pos->y, pos->cx, pos->cy, pos->flags & 0xFFFF);
+            if (hwnd != ctl)
+                last_changed_x = pos->x;
+        }
+        break;
+    case WM_HSCROLL:
+        printf("  %s: WM_HSCROLL code %d from %s\n", name_of(hwnd), LOWORD(wp), lp ? "the scroll bar control" : "its own scroll bar");
+        if (lp && bar_scrolls < 6)
+            bar_scroll[bar_scrolls++] = LOWORD(wp);
+        if (!lp && own_scrolls < 4)
+            own_scroll[own_scrolls++] = LOWORD(wp);
+        return 0;
+    case WM_LBUTTONDOWN:
+        printf("  %s: WM_LBUTTONDOWN at %d,%d\n", name_of(hwnd), (short)LOWORD(lp), (short)HIWORD(lp));
+        return 0;
+    case WM_NOTIFY: {
+        NMHDR *hdr = (NMHDR *)lp;
+        if (hdr->code == (UINT)NM_CLICK && hdr->hwndFrom == ctl_list) {
+            NMITEMACTIVATE *act = (NMITEMACTIVATE *)lp;
+            printf("  list view NM_CLICK: item %d, subitem %d, at %ld,%ld\n", act->iItem, act->iSubItem, act->ptAction.x, act->ptAction.y);
+        }
+        return 0;
+    }
+    case WM_ENTERIDLE:
+        if (wp == MSGF_MENU && !menu_seen) {
+            menu_seen = 1;
+            HWND popup = (HWND)lp;
+            RECT rc, owner;
+            WCHAR cls[32] = {0};
+            GetWindowRect(popup, &rc);
+            GetWindowRect(hwnd, &owner);
+            GetClassNameW(popup, cls, 32);
+            popup_rect = rc;
+            popup_rtl = (GetWindowLongW(popup, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+            printf("  %s: popup %ls at %ld..%ld, top %ld (the owner's window %ld..%ld, top %ld), LAYOUTRTL %d\n", menu_what, cls, rc.left, rc.right, rc.top, owner.left, owner.right,
+                   owner.top, (GetWindowLongW(popup, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0);
+            fflush(stdout);
+            close_menu();
+        }
+        return 0;
+    case WM_TIMER:
+        if (wp == 77) {
+            KillTimer(hwnd, 77);
+            if (!menu_seen) {
+                menu_seen = 1;
+                printf("  %s: no WM_ENTERIDLE in 3 s\n", menu_what);
+                fflush(stdout);
+                close_menu();
+                press_key(VK_ESCAPE);
+            }
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static LRESULT CALLBACK mouse_proc(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION && wp == WM_LBUTTONDOWN) {
+        MOUSEHOOKSTRUCT *m = (MOUSEHOOKSTRUCT *)lp;
+        hook_pt = m->pt;
+        hook_hit = (UINT)m->wHitTestCode;
+        hook_on_ctl = m->hwnd == ctl;
+    }
+    return CallNextHookEx(mouse_hook, code, wp, lp);
+}
+
+static LRESULT CALLBACK mouse_ll_proc(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION && wp == WM_LBUTTONDOWN)
+        ll_pt = ((MSLLHOOKSTRUCT *)lp)->pt;
+    return CallNextHookEx(mouse_ll_hook, code, wp, lp);
+}
+
+static LRESULT CALLBACK getmsg_proc(int code, WPARAM wp, LPARAM lp) {
+    MSG *m = (MSG *)lp;
+    if (code == HC_ACTION && wp == PM_REMOVE && m->message == WM_LBUTTONDOWN) {
+        getmsg_pt = m->pt;
+        getmsg_lparam = m->lParam;
+    }
+    return CallNextHookEx(getmsg_hook, code, wp, lp);
+}
+
+static void print_rect(const char *what, HWND hwnd, UINT msg, WPARAM wp, int code) {
+    RECT rc = {code, 0, 0, 0};
+    LRESULT ok = SendMessageW(hwnd, msg, wp, (LPARAM)&rc);
+    printf("  %s: %ld %ld %ld %ld (returned %d)\n", what, rc.left, rc.top, rc.right, rc.bottom, (int)ok);
+}
+
+/* A window's place on the screen relative to the controls window's
+ * (frameless: its client area), in device units. */
+static void print_place(const char *what, HWND hwnd) {
+    RECT rc, base;
+    GetWindowRect(hwnd, &rc);
+    GetWindowRect(ctl, &base);
+    printf("  %s: on the screen %ld..%ld of the window's 0..%ld, top %ld; ex style LAYOUTRTL %d\n", what, rc.left - base.left, rc.right - base.left, base.right - base.left, rc.top - base.top,
+           (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0);
+}
+
+static int span_dark_l, span_dark_r, span_width;
+
+static void print_spans(const char *what, HWND hwnd, int y0, int y1) {
+    int dl, dr, ml, mr, width;
+    UpdateWindow(hwnd);
+    client_spans(hwnd, y0, y1, GetSysColor(COLOR_HIGHLIGHT), &dl, &dr, &ml, &mr, &width);
+    printf("  %s: on the screen its dark pixels are columns %d-%d and its highlighted ones %d-%d of its client area's %d\n", what, dl, dr, ml, mr, width);
+    span_dark_l = dl, span_dark_r = dr, span_width = width;
+}
+
+/* What print_spans saw is all in the right half of the window: a
+ * mirrored control's first things are at its right. */
+static void check_at_right(const char *what) { check(span_dark_r > span_dark_l && span_dark_l > span_width / 2 - 8, what); }
+
+static void scroll_info(const char *what, HWND hwnd, LONG object) {
+    SCROLLBARINFO info = {0};
+    info.cbSize = sizeof info;
+    BOOL ok = GetScrollBarInfo(hwnd, object, &info);
+    RECT base;
+    GetWindowRect(ctl, &base);
+    printf("  %s: GetScrollBarInfo %d: bar %ld..%ld of the window's 0..%ld, line button %d, thumb %d..%d\n", what, ok, info.rcScrollBar.left - base.left, info.rcScrollBar.right - base.left,
+           base.right - base.left, info.dxyLineButton, info.xyThumbTop, info.xyThumbBottom);
+}
+
+static void child_place(const char *what, HWND child) {
+    RECT rc;
+    WINDOWPLACEMENT wp = {0};
+    wp.length = sizeof wp;
+    GetWindowRect(child, &rc);
+    GetWindowPlacement(child, &wp);
+    RECT mapped = rc;
+    MapWindowPoints(0, ctl, (POINT *)&mapped, 2);
+    printf("  %s: GetWindowRect %ld %ld %ld %ld, in the parent %ld %ld %ld %ld, GetWindowPlacement %ld %ld %ld %ld\n", what, rc.left, rc.top, rc.right, rc.bottom, mapped.left, mapped.top,
+           mapped.right, mapped.bottom, wp.rcNormalPosition.left, wp.rcNormalPosition.top, wp.rcNormalPosition.right, wp.rcNormalPosition.bottom);
+}
+
+static void controls_checks(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES | ICC_BAR_CLASSES | ICC_TREEVIEW_CLASSES};
+    InitCommonControlsEx(&icc);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = ctl_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"MirrorCtl";
+    wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    wc.hCursor = LoadCursor(0, IDC_ARROW);
+    RegisterClassW(&wc);
+    printf("controls: a frameless WS_EX_LAYOUTRTL window at 100,100, 400 x 300\n");
+    ctl = CreateWindowExW(WS_EX_LAYOUTRTL, L"MirrorCtl", L"MirrorCtl", WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, 100, 100, 400, 300, 0, 0, inst, 0);
+    SetForegroundWindow(ctl);
+
+    /* #822: WM_MOVE and WM_WINDOWPOSCHANGED of a mirrored parent's child. */
+    printf("a child made at 10,10, 80 x 24:\n");
+    log_moves = 1;
+    HWND probe = CreateWindowExW(0, L"MirrorCtl", L"", WS_CHILD | WS_VISIBLE | WS_BORDER, 10, 10, 80, 24, ctl, (HMENU)1, inst, 0);
+    child_place("child 1", probe);
+    /* (#822, as Windows: WM_MOVE and WM_WINDOWPOSCHANGED say where the
+     * child is in device units, left to right: 400 - 10 - 80 = 310, the
+     * client area one further for the border. WM_WINDOWPOSCHANGING,
+     * GetWindowPlacement and MapWindowPoints say the mirrored x.) */
+    check(last_move_x == 311, "WM_MOVE at creation: the client area's left edge in device units");
+    printf("SetWindowPos to 20,12:\n");
+    SetWindowPos(probe, 0, 20, 12, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    child_place("child 1", probe);
+    check(last_changing_x == 20 && last_changed_x == 300 && last_move_x == 301, "SetWindowPos: WM_WINDOWPOSCHANGING's x as given, WM_WINDOWPOSCHANGED's and WM_MOVE's in device units");
+    printf("MoveWindow to 10,10, 90 x 24:\n");
+    MoveWindow(probe, 10, 10, 90, 24, TRUE);
+    child_place("child 1", probe);
+    check(last_changed_x == 300 && last_move_x == 301, "MoveWindow: in device units");
+    printf("the parent made 420 wide (SWP_NOMOVE):\n");
+    moves = 0;
+    SetWindowPos(ctl, 0, 0, 0, 420, 300, SWP_NOMOVE | SWP_NOZORDER);
+    child_place("child 1", probe);
+    RECT kept;
+    GetWindowRect(probe, &kept);
+    check(moves == 0 && kept.left == 420 && kept.right == 510, "a child keeps its place from the parent's right edge, with no WM_MOVE");
+    printf("the parent moved to 90,100, 400 wide:\n");
+    SetWindowPos(ctl, 0, 90, 100, 400, 300, SWP_NOZORDER);
+    child_place("child 1", probe);
+    printf("the parent back at 100,100:\n");
+    SetWindowPos(ctl, 0, 100, 100, 400, 300, SWP_NOZORDER);
+    child_place("child 1", probe);
+    printf("SetWindowPos(SWP_NOMOVE) to 80 x 24:\n");
+    moves = 0;
+    SetWindowPos(probe, 0, 0, 0, 80, 24, SWP_NOMOVE | SWP_NOZORDER);
+    child_place("child 1", probe);
+    check(moves == 1 && last_move_x == 311 && last_changed_x == 310, "made narrower with SWP_NOMOVE: its left edge moves, WM_MOVE says so");
+    log_moves = 0;
+    /* A mirrored child of a plain parent: its own client origin. */
+    POINT origin = {0, 0}, inner = {5, 5};
+    ClientToScreen(probe, &origin);
+    ClientToScreen(probe, &inner);
+    RECT pr;
+    GetWindowRect(probe, &pr);
+    printf("  child 1: ClientToScreen (0,0) %ld,%ld and (5,5) %ld,%ld; its window %ld..%ld\n", origin.x, origin.y, inner.x, inner.y, pr.left, pr.right);
+
+    /* #821: a window's own horizontal scroll bar, and a scroll bar
+     * control. */
+    ctl_scrolled = CreateWindowExW(0, L"MirrorCtl", L"", WS_CHILD | WS_VISIBLE | WS_HSCROLL, 10, 40, 150, 40, ctl, (HMENU)2, inst, 0);
+    SCROLLINFO si = {sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, 100, 10, 0, 0};
+    SetScrollInfo(ctl_scrolled, SB_HORZ, &si, TRUE);
+    ctl_bar = CreateWindowExW(0, L"SCROLLBAR", L"", WS_CHILD | WS_VISIBLE | SBS_HORZ, 10, 90, 150, 17, ctl, (HMENU)3, inst, 0);
+    SetScrollInfo(ctl_bar, SB_CTL, &si, TRUE);
+    printf("scroll bars at position 0 of 0..100, page 10:\n");
+    print_place("the scrolled child (logical 10..160)", ctl_scrolled);
+    scroll_info("its horizontal bar", ctl_scrolled, OBJID_HSCROLL);
+    scroll_info("the scroll bar control", ctl_bar, OBJID_CLIENT);
+    si.fMask = SIF_POS;
+    si.nPos = 91;
+    SetScrollInfo(ctl_scrolled, SB_HORZ, &si, TRUE);
+    SetScrollInfo(ctl_bar, SB_CTL, &si, TRUE);
+    printf("at position 91:\n");
+    scroll_info("its horizontal bar", ctl_scrolled, OBJID_HSCROLL);
+    scroll_info("the scroll bar control", ctl_bar, OBJID_CLIENT);
+    si.nPos = 50;
+    SetScrollInfo(ctl_scrolled, SB_HORZ, &si, TRUE);
+    SetScrollInfo(ctl_bar, SB_CTL, &si, TRUE);
+
+    /* Edits: the System font, and Arial with a selection. */
+    ctl_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 120, 150, 24, ctl, (HMENU)4, inst, 0);
+    ctl_edit2 = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | ES_NOHIDESEL, 10, 150, 150, 24, ctl, (HMENU)5, inst, 0);
+    SendMessageW(ctl_edit2, WM_SETFONT, (WPARAM)font(L"Arial", -16), TRUE);
+    SendMessageW(ctl_edit2, EM_SETSEL, 1, 3);
+    HWND combo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST, 10, 180, 150, 120, ctl, (HMENU)6, inst, 0);
+    SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"first");
+    SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"second");
+    SendMessageW(combo, CB_SETCURSEL, 0, 0);
+
+    /* comctl32: a report list view, a tab control, a toolbar, a status
+     * bar, a tree view. */
+    ctl_list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT, 170, 120, 220, 90, ctl, (HMENU)7, inst, 0);
+    LVCOLUMNW col = {0};
+    col.mask = LVCF_TEXT | LVCF_WIDTH;
+    col.cx = 60;
+    col.pszText = (WCHAR *)L"One";
+    SendMessageW(ctl_list, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+    col.cx = 80;
+    col.pszText = (WCHAR *)L"Two";
+    SendMessageW(ctl_list, LVM_INSERTCOLUMNW, 1, (LPARAM)&col);
+    for (int i = 0; i < 2; i++) {
+        LVITEMW item = {0};
+        item.mask = LVIF_TEXT;
+        item.iItem = i;
+        item.pszText = (WCHAR *)(i ? L"beta" : L"alpha");
+        SendMessageW(ctl_list, LVM_INSERTITEMW, 0, (LPARAM)&item);
+        item.iSubItem = 1;
+        item.pszText = (WCHAR *)(i ? L"two" : L"one");
+        SendMessageW(ctl_list, LVM_SETITEMW, 0, (LPARAM)&item);
+    }
+    HWND tab = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE, 170, 10, 220, 28, ctl, (HMENU)8, inst, 0);
+    TCITEMW ti = {0};
+    ti.mask = TCIF_TEXT;
+    ti.pszText = (WCHAR *)L"First";
+    SendMessageW(tab, TCM_INSERTITEMW, 0, (LPARAM)&ti);
+    ti.pszText = (WCHAR *)L"Second";
+    SendMessageW(tab, TCM_INSERTITEMW, 1, (LPARAM)&ti);
+    HWND tool = CreateWindowExW(0, TOOLBARCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE | CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER | TBSTYLE_LIST, 170, 44, 220, 30, ctl, (HMENU)9, inst, 0);
+    SendMessageW(tool, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    TBBUTTON buttons[2];
+    memset(buttons, 0, sizeof buttons);
+    for (int i = 0; i < 2; i++) {
+        buttons[i].iBitmap = I_IMAGENONE;
+        buttons[i].idCommand = 300 + i;
+        buttons[i].fsState = TBSTATE_ENABLED;
+        buttons[i].fsStyle = BTNS_BUTTON | BTNS_SHOWTEXT | BTNS_AUTOSIZE;
+        buttons[i].iString = (INT_PTR)(i ? L"Beta" : L"Alpha");
+    }
+    SendMessageW(tool, TB_ADDBUTTONSW, 2, (LPARAM)buttons);
+    HWND status = CreateWindowExW(0, STATUSCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, ctl, (HMENU)10, inst, 0);
+    int parts[2] = {100, -1};
+    SendMessageW(status, SB_SETPARTS, 2, (LPARAM)parts);
+    SendMessageW(status, SB_SETTEXTW, 0, (LPARAM)L"Ready");
+    SendMessageW(status, SB_SETTEXTW, 1, (LPARAM)L"Second part");
+    HWND tree = CreateWindowExW(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, 170, 215, 220, 50, ctl, (HMENU)11, inst, 0);
+    TVINSERTSTRUCTW tv = {0};
+    tv.hInsertAfter = TVI_LAST;
+    tv.item.mask = TVIF_TEXT;
+    tv.item.pszText = (WCHAR *)L"Root";
+    HTREEITEM root = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&tv);
+    tv.hParent = root;
+    tv.item.pszText = (WCHAR *)L"Leaf";
+    SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&tv);
+    SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)root);
+    UpdateWindow(ctl);
+    spin(500);
+
+    {
+        HWND list_box = CreateWindowExW(0, L"LISTBOX", L"", WS_CHILD, 0, 0, 10, 10, ctl, (HMENU)20, inst, 0);
+        HWND drop = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | CBS_DROPDOWN, 0, 0, 50, 50, ctl, (HMENU)21, inst, 0);
+        HWND right_edit = CreateWindowExW(WS_EX_RIGHT | WS_EX_RTLREADING, L"EDIT", L"", WS_CHILD, 0, 0, 10, 10, ctl, (HMENU)22, inst, 0);
+        HWND multi = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_MULTILINE | WS_VSCROLL, 0, 0, 10, 10, ctl, (HMENU)23, inst, 0);
+        HWND button = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD, 0, 0, 10, 10, ctl, (HMENU)24, inst, 0);
+        HWND es_right = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_RIGHT, 0, 0, 10, 10, ctl, (HMENU)25, inst, 0);
+        HWND es_center = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_CENTER, 0, 0, 10, 10, ctl, (HMENU)26, inst, 0);
+        HWND top_edit = CreateWindowExW(WS_EX_LAYOUTRTL, L"EDIT", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, inst, 0);
+        HWND top_static = CreateWindowExW(WS_EX_LAYOUTRTL, L"STATIC", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, inst, 0);
+        printf("edit styles in the mirrored window (style, extended style): WS_EX_RIGHT | WS_EX_RTLREADING %08lx %08lx, ES_RIGHT %08lx %08lx, ES_CENTER %08lx %08lx, multiline %08lx %08lx; "
+               "a WS_EX_LAYOUTRTL edit with no parent %08lx %08lx, a static likewise %08lx %08lx\n",
+               (DWORD)GetWindowLongW(right_edit, GWL_STYLE), (DWORD)GetWindowLongW(right_edit, GWL_EXSTYLE), (DWORD)GetWindowLongW(es_right, GWL_STYLE), (DWORD)GetWindowLongW(es_right, GWL_EXSTYLE),
+               (DWORD)GetWindowLongW(es_center, GWL_STYLE), (DWORD)GetWindowLongW(es_center, GWL_EXSTYLE), (DWORD)GetWindowLongW(multi, GWL_STYLE), (DWORD)GetWindowLongW(multi, GWL_EXSTYLE),
+               (DWORD)GetWindowLongW(top_edit, GWL_STYLE), (DWORD)GetWindowLongW(top_edit, GWL_EXSTYLE), (DWORD)GetWindowLongW(top_static, GWL_STYLE), (DWORD)GetWindowLongW(top_static, GWL_EXSTYLE));
+        /* (#821, as Windows: an edit is never mirrored; it turns its
+         * right-to-left styles round instead.) */
+        check(((DWORD)GetWindowLongW(ctl_edit, GWL_EXSTYLE) & 0x407000) == 0x7000 && ((DWORD)GetWindowLongW(ctl_edit, GWL_STYLE) & ES_RIGHT) != 0,
+              "an edit in a mirrored window: not WS_EX_LAYOUTRTL but WS_EX_RIGHT | WS_EX_RTLREADING | WS_EX_LEFTSCROLLBAR and ES_RIGHT");
+        check(((DWORD)GetWindowLongW(right_edit, GWL_EXSTYLE) & 0x407000) == 0x4000, "a WS_EX_RIGHT | WS_EX_RTLREADING edit there: those turned off");
+        check(((DWORD)GetWindowLongW(button, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0 && ((DWORD)GetWindowLongW(list_box, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0, "a button and a list box are mirrored");
+        DestroyWindow(es_right);
+        DestroyWindow(es_center);
+        DestroyWindow(top_edit);
+        DestroyWindow(top_static);
+        COMBOBOXINFO info = {0};
+        info.cbSize = sizeof info;
+        GetComboBoxInfo(drop, &info);
+#define EXS(h) ((h) ? (DWORD)GetWindowLongW(h, GWL_EXSTYLE) : 0xFFFFFFFF)
+        printf("extended styles in the mirrored window: edit 4 %08lx (style %08lx), edit 5 %08lx, a WS_EX_RIGHT | WS_EX_RTLREADING edit %08lx, a multiline edit %08lx, a button %08lx, a list box %08lx, a CBS_DROPDOWN combo box %08lx, "
+               "its edit %08lx, its list %08lx, the list view %08lx\n",
+               EXS(ctl_edit), (DWORD)GetWindowLongW(ctl_edit, GWL_STYLE), EXS(ctl_edit2), EXS(right_edit), EXS(multi), EXS(button), EXS(list_box), EXS(drop), EXS(info.hwndItem), EXS(info.hwndList),
+               EXS(ctl_list));
+#undef EXS
+        DestroyWindow(list_box);
+        DestroyWindow(drop);
+        DestroyWindow(right_edit);
+        DestroyWindow(multi);
+        DestroyWindow(button);
+    }
+    printf("edits (\"abcdef\"; the second in Arial with [1, 3) selected):\n");
+    print_place("edit 4 (logical 10..160)", ctl_edit);
+    for (int i = 0; i < 2; i++) {
+        HWND e = i ? ctl_edit2 : ctl_edit;
+        LRESULT p0 = SendMessageW(e, EM_POSFROMCHAR, 0, 0), p3 = SendMessageW(e, EM_POSFROMCHAR, 3, 0), p5 = SendMessageW(e, EM_POSFROMCHAR, 5, 0);
+        RECT rc, fmt;
+        GetClientRect(e, &rc);
+        SendMessageW(e, EM_GETRECT, 0, (LPARAM)&fmt);
+        LRESULT at_near = SendMessageW(e, EM_CHARFROMPOS, 0, MAKELPARAM((short)LOWORD(p3) + 1, 8)), at_far = SendMessageW(e, EM_CHARFROMPOS, 0, MAKELPARAM(rc.right - 4, 8));
+        printf("  edit %d: client width %ld, EM_GETRECT %ld..%ld, EM_POSFROMCHAR 0, 3, 5: x %d, %d, %d; EM_CHARFROMPOS just after 3's x: %d, at the client width less 4: %d\n", 4 + i, rc.right,
+               fmt.left, fmt.right, (short)LOWORD(p0), (short)LOWORD(p3), (short)LOWORD(p5), (short)LOWORD(at_near), (short)LOWORD(at_far));
+        char what[32];
+        sprintf(what, "edit %d", 4 + i);
+        print_spans(what, e, 0, 24);
+        /* Right-aligned, its characters and its client x left to right. */
+        check((short)LOWORD(p0) > rc.right / 2 && (short)LOWORD(p3) > (short)LOWORD(p0) && (short)LOWORD(p5) > (short)LOWORD(p3) && (short)LOWORD(p5) < rc.right,
+              "an edit in a mirrored window: its text at its right, EM_POSFROMCHAR growing to the right");
+        check((short)LOWORD(at_near) == 3, "EM_CHARFROMPOS in its own left-to-right client coordinates");
+        {
+            int dl, dr, ml, mr, width;
+            client_spans(e, 0, 24, GetSysColor(COLOR_HIGHLIGHT), &dl, &dr, &ml, &mr, &width);
+            check(dl > width / 2 && dl >= (short)LOWORD(p0) - 1 && dl <= (short)LOWORD(p0) + 3, "its text is drawn where EM_POSFROMCHAR says");
+            if (i == 1) {
+                LRESULT p1 = SendMessageW(e, EM_POSFROMCHAR, 1, 0);
+                check(ml >= (short)LOWORD(p1) - 1 && ml <= (short)LOWORD(p1) + 1 && mr >= (short)LOWORD(p3) - 2 && mr <= (short)LOWORD(p3) + 1, "its selection between its characters' places");
+            }
+        }
+    }
+    SetFocus(ctl_edit);
+    SendMessageW(ctl_edit, EM_SETSEL, 3, 3);
+    spin(100);
+    POINT caret = {-1, -1};
+    GetCaretPos(&caret);
+    printf("  edit 4 focused, the caret before character 3: GetCaretPos %ld,%ld\n", caret.x, caret.y);
+    check(caret.x == (short)LOWORD(SendMessageW(ctl_edit, EM_POSFROMCHAR, 3, 0)), "the caret where EM_POSFROMCHAR says");
+    SetFocus(ctl);
+
+    printf("combo box (logical 10..160), dropped:\n");
+    SendMessageW(combo, CB_SHOWDROPDOWN, TRUE, 0);
+    spin(300);
+    COMBOBOXINFO cbi = {0};
+    cbi.cbSize = sizeof cbi;
+    BOOL got = GetComboBoxInfo(combo, &cbi);
+    print_place("the combo box", combo);
+    if (got && cbi.hwndList)
+        print_place("its list", cbi.hwndList);
+    printf("  GetComboBoxInfo %d: button %ld..%ld, item %ld..%ld\n", got, cbi.rcButton.left, cbi.rcButton.right, cbi.rcItem.left, cbi.rcItem.right);
+    shot("COMBO", 0, 0, 640, 480);
+    SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+    spin(200);
+    print_spans("the combo box", combo, 0, 24);
+
+    printf("list view (logical 170..390; columns 60 and 80; alpha/one, beta/two):\n");
+    print_place("the list view", ctl_list);
+    HWND header = (HWND)SendMessageW(ctl_list, LVM_GETHEADER, 0, 0);
+    if (header) {
+        print_place("its header", header);
+        print_rect("HDM_GETITEMRECT 0", header, HDM_GETITEMRECT, 0, 0);
+        print_rect("HDM_GETITEMRECT 1", header, HDM_GETITEMRECT, 1, 0);
+    }
+    print_rect("LVM_GETITEMRECT 0 bounds", ctl_list, LVM_GETITEMRECT, 0, LVIR_BOUNDS);
+    print_rect("LVM_GETITEMRECT 0 label", ctl_list, LVM_GETITEMRECT, 0, LVIR_LABEL);
+    RECT sub = {LVIR_BOUNDS, 1, 0, 0};
+    SendMessageW(ctl_list, LVM_GETSUBITEMRECT, 0, (LPARAM)&sub);
+    printf("  LVM_GETSUBITEMRECT 0,1: %ld %ld %ld %ld\n", sub.left, sub.top, sub.right, sub.bottom);
+    RECT bounds = {LVIR_BOUNDS, 0, 0, 0};
+    SendMessageW(ctl_list, LVM_GETITEMRECT, 0, (LPARAM)&bounds);
+    int row = (bounds.top + bounds.bottom) / 2;
+    LVHITTESTINFO hit = {{10, row}, 0, -1, -1};
+    SendMessageW(ctl_list, LVM_SUBITEMHITTEST, 0, (LPARAM)&hit);
+    printf("  LVM_SUBITEMHITTEST at 10,%d: item %d, subitem %d, flags %x\n", row, hit.iItem, hit.iSubItem, hit.flags);
+    hit.pt.x = 100;
+    SendMessageW(ctl_list, LVM_SUBITEMHITTEST, 0, (LPARAM)&hit);
+    printf("  LVM_SUBITEMHITTEST at 100,%d: item %d, subitem %d, flags %x\n", row, hit.iItem, hit.iSubItem, hit.flags);
+    print_spans("the list view's first row", ctl_list, bounds.top, bounds.bottom);
+    check_at_right("a mirrored list view's columns start at its right");
+    printf("tab control, toolbar, status bar, tree view:\n");
+    print_place("the tab control (logical 170..390)", tab);
+    print_rect("TCM_GETITEMRECT 0", tab, TCM_GETITEMRECT, 0, 0);
+    print_rect("TCM_GETITEMRECT 1", tab, TCM_GETITEMRECT, 1, 0);
+    print_spans("the tab control", tab, 0, 28);
+    check_at_right("a mirrored tab control's tabs start at its right");
+    print_place("the toolbar (logical 170..390)", tool);
+    print_rect("TB_GETITEMRECT 0", tool, TB_GETITEMRECT, 0, 0);
+    print_rect("TB_GETITEMRECT 1", tool, TB_GETITEMRECT, 1, 0);
+    print_spans("the toolbar", tool, 0, 30);
+    check_at_right("a mirrored toolbar's buttons start at its right");
+    print_place("the status bar", status);
+    print_rect("SB_GETRECT 0", status, SB_GETRECT, 0, 0);
+    print_rect("SB_GETRECT 1", status, SB_GETRECT, 1, 0);
+    print_spans("the status bar", status, 0, 30);
+    check_at_right("a mirrored status bar's parts start at its right");
+    print_place("the tree view (logical 170..390)", tree);
+    RECT item_rc;
+    *(HTREEITEM *)&item_rc = root;
+    LRESULT tv_ok = SendMessageW(tree, TVM_GETITEMRECT, TRUE, (LPARAM)&item_rc);
+    printf("  TVM_GETITEMRECT root's text: %ld %ld %ld %ld (returned %d)\n", item_rc.left, item_rc.top, item_rc.right, item_rc.bottom, (int)tv_ok);
+    print_spans("the tree view", tree, 0, 50);
+    check_at_right("a mirrored tree view's items start at its right");
+    shot("CTL", 0, 0, 640, 480);
+
+    /* Clicks, where the things are on the screen (the window's client
+     * area is the screen's 100..500): input the program gives itself. */
+    mouse_hook = SetWindowsHookExW(WH_MOUSE, mouse_proc, 0, GetCurrentThreadId());
+    mouse_ll_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_ll_proc, inst, 0);
+    getmsg_hook = SetWindowsHookExW(WH_GETMESSAGE, getmsg_proc, 0, GetCurrentThreadId());
+    printf("a click on the window at the screen's 150,370:\n");
+    fflush(stdout);
+    click_at(150, 370);
+    POINT cursor;
+    GetCursorPos(&cursor);
+    printf("  the cursor %ld,%ld; WH_MOUSE's point %ld,%ld (hit test %u, on the window %d), WH_MOUSE_LL's %ld,%ld, WH_GETMESSAGE's MSG point %ld,%ld and lParam %d,%d\n", cursor.x, cursor.y,
+           hook_pt.x, hook_pt.y, hook_hit, hook_on_ctl, ll_pt.x, ll_pt.y, getmsg_pt.x, getmsg_pt.y, (short)LOWORD(getmsg_lparam), (short)HIWORD(getmsg_lparam));
+    /* (#822, as Windows: the hooks' points are the screen's; the
+     * message's lParam is the mirrored client point, 500 - 150.) */
+    check(hook_pt.x == 150 && hook_pt.y == 370 && hook_on_ctl && hook_hit == HTCLIENT, "WH_MOUSE's point is a screen point");
+    check(ll_pt.x == 150 && ll_pt.y == 370, "WH_MOUSE_LL's point is a screen point");
+    check(getmsg_pt.x == 150 && getmsg_pt.y == 370 && (short)LOWORD(getmsg_lparam) == 350 && (short)HIWORD(getmsg_lparam) == 270, "WH_GETMESSAGE: the screen point and the mirrored client lParam");
+    UnhookWindowsHookEx(mouse_hook);
+    UnhookWindowsHookEx(mouse_ll_hook);
+    UnhookWindowsHookEx(getmsg_hook);
+    /* The scrolled child is the screen's 340..490 (y 140..180, its bar
+     * the last 17 or so rows); the scroll bar control 340..490, y
+     * 190..207. */
+    RECT sr;
+    GetWindowRect(ctl_scrolled, &sr);
+    printf("clicks on the arrows of the child's own bar, at the screen's right then left:\n");
+    click_at(sr.right - 8, sr.bottom - 8);
+    click_at(sr.left + 8, sr.bottom - 8);
+    printf("  GetScrollPos now %d\n", GetScrollPos(ctl_scrolled, SB_HORZ));
+    /* (#821, as Windows: a mirrored window's horizontal bar runs right to
+     * left: the arrow at the screen's right is SB_LINELEFT.) */
+    check(own_scrolls == 4 && own_scroll[0] == SB_LINELEFT && own_scroll[1] == SB_ENDSCROLL && own_scroll[2] == SB_LINERIGHT, "a mirrored window's own horizontal scroll bar runs right to left");
+    GetWindowRect(ctl_bar, &sr);
+    printf("clicks on the arrows of the scroll bar control, at the screen's right then left, then on its shaft 30 from the right:\n");
+    click_at(sr.right - 8, (sr.top + sr.bottom) / 2);
+    click_at(sr.left + 8, (sr.top + sr.bottom) / 2);
+    click_at(sr.right - 30, (sr.top + sr.bottom) / 2);
+    check(bar_scrolls == 6 && bar_scroll[0] == SB_LINELEFT && bar_scroll[2] == SB_LINERIGHT && bar_scroll[4] == SB_PAGELEFT, "a scroll bar control in a mirrored window runs right to left");
+    RECT er;
+    GetWindowRect(ctl_edit, &er);
+    printf("clicks on edit 4, 6 from the screen's right edge of it, then 6 from its left:\n");
+    click_at(er.right - 6, (er.top + er.bottom) / 2);
+    DWORD from = 99, to = 99;
+    SendMessageW(ctl_edit, EM_GETSEL, (WPARAM)&from, (LPARAM)&to);
+    printf("  the selection %lu..%lu\n", from, to);
+    click_at(er.left + 6, (er.top + er.bottom) / 2);
+    SendMessageW(ctl_edit, EM_GETSEL, (WPARAM)&from, (LPARAM)&to);
+    printf("  the selection %lu..%lu\n", from, to);
+    GetWindowRect(ctl_edit2, &er);
+    printf("clicks on edit 5 likewise:\n");
+    click_at(er.right - 6, (er.top + er.bottom) / 2);
+    SendMessageW(ctl_edit2, EM_GETSEL, (WPARAM)&from, (LPARAM)&to);
+    printf("  the selection %lu..%lu\n", from, to);
+    click_at(er.left + 6, (er.top + er.bottom) / 2);
+    SendMessageW(ctl_edit2, EM_GETSEL, (WPARAM)&from, (LPARAM)&to);
+    printf("  the selection %lu..%lu\n", from, to);
+    RECT lr;
+    GetWindowRect(ctl_list, &lr);
+    printf("clicks on the list view's first row, 20 from the screen's right edge of it, then 20 from its left:\n");
+    click_at(lr.right - 20, lr.top + row + 2);
+    click_at(lr.left + 20, lr.top + row + 2);
+    shot("CLICKED", 0, 0, 640, 480);
+
+    /* Popup menus: where TrackPopupMenu puts one at the screen's 300,200. */
+    HMENU popup = CreatePopupMenu();
+    AppendMenuW(popup, MF_STRING, 401, L"First item");
+    AppendMenuW(popup, MF_STRING, 402, L"Second item");
+    HWND plain = CreateWindowExW(0, L"MirrorCtl", L"MirrorPlain", WS_POPUP | WS_VISIBLE, 520, 100, 100, 100, 0, 0, inst, 0);
+    struct {
+        const char *what;
+        HWND owner;
+        UINT flags;
+    } cases[] = {{"TrackPopupMenu at 300,200 for an unmirrored owner", plain, TPM_LEFTALIGN},
+                 {"for a mirrored owner", ctl, TPM_LEFTALIGN},
+                 {"for a mirrored owner with TPM_RIGHTALIGN", ctl, TPM_RIGHTALIGN},
+                 {"for an unmirrored owner with TPM_LAYOUTRTL", plain, TPM_LEFTALIGN | 0x8000}};
+    printf("popup menus:\n");
+    for (int i = 0; i < 4; i++) {
+        menu_what = cases[i].what;
+        menu_seen = 0;
+        SetForegroundWindow(cases[i].owner);
+        SetTimer(cases[i].owner, 77, 3000, 0);
+        fflush(stdout);
+        SetRectEmpty(&popup_rect);
+        popup_rtl = -1;
+        TrackPopupMenu(popup, cases[i].flags | TPM_TOPALIGN | TPM_RETURNCMD, 300, 200, 0, cases[i].owner, 0);
+        KillTimer(cases[i].owner, 77);
+        spin(100);
+        /* (#821, as Windows: a mirrored owner turns the alignment round,
+         * the popup's right edge at the point; its popup is mirrored, as
+         * TPM_LAYOUTRTL's is.) */
+        if (i == 0)
+            check(popup_rect.left == 300 && popup_rect.right > 300 && popup_rtl == 0, "TrackPopupMenu: the popup's left edge at the point");
+        if (i == 1)
+            check(popup_rect.right == 300 && popup_rect.left < 300 && popup_rtl == 1, "for a mirrored owner its right edge at the point, the popup mirrored");
+        if (i == 2)
+            check(popup_rect.left == 300 && popup_rtl == 1, "for a mirrored owner with TPM_RIGHTALIGN its left edge at the point");
+        if (i == 3)
+            check(popup_rect.left == 300 && popup_rtl == 1, "TPM_LAYOUTRTL mirrors the popup, not its place");
+    }
+    DestroyWindow(plain);
+    DestroyWindow(ctl);
+    ctl = 0;
+}
+
+/* A framed mirrored window with a menu bar: its caption buttons, its
+ * menu bar's items, its window menu and a menu bar popup. */
+static void frame_checks(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    HMENU bar = CreateMenu(), file = CreatePopupMenu(), edit = CreatePopupMenu();
+    AppendMenuW(file, MF_STRING, 501, L"Open");
+    AppendMenuW(file, MF_STRING, 502, L"Exit");
+    AppendMenuW(edit, MF_STRING, 503, L"Copy");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)edit, L"&Edit");
+    printf("a framed WS_EX_LAYOUTRTL window with a menu bar at 120,120, 300 x 200:\n");
+    log_moves = 1;
+    HWND frame = CreateWindowExW(WS_EX_LAYOUTRTL, L"MirrorCtl", L"MirrorFrame", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 120, 120, 300, 200, 0, bar, inst, 0);
+    ctl = frame;
+    log_moves = 0;
+    SetForegroundWindow(frame);
+    UpdateWindow(frame);
+    spin(300);
+    RECT wr, cr;
+    POINT origin = {0, 0};
+    GetWindowRect(frame, &wr);
+    GetClientRect(frame, &cr);
+    ClientToScreen(frame, &origin);
+    printf("  its window %ld %ld %ld %ld, client %ld x %ld, ClientToScreen (0,0) %ld,%ld\n", wr.left, wr.top, wr.right, wr.bottom, cr.right, cr.bottom, origin.x, origin.y);
+    int cy = GetSystemMetrics(SM_CYFRAME) + GetSystemMetrics(92 /* SM_CXPADDEDBORDER */) + GetSystemMetrics(SM_CYCAPTION) / 2;
+    LRESULT at_left = SendMessageW(frame, WM_NCHITTEST, 0, MAKELPARAM(wr.left + 24, wr.top + cy)), at_right = SendMessageW(frame, WM_NCHITTEST, 0, MAKELPARAM(wr.right - 24, wr.top + cy));
+    printf("  WM_NCHITTEST 24 from its left on the caption %d, 24 from its right %d (HTSYSMENU 3, HTCLOSE 20)\n", (int)at_left, (int)at_right);
+    for (int i = 0; i < 2; i++) {
+        RECT ir = {0};
+        BOOL ok = GetMenuItemRect(frame, bar, i, &ir);
+        printf("  GetMenuItemRect %d: %d, %ld..%ld of the window's 0..%ld\n", i, ok, ir.left - wr.left, ir.right - wr.left, wr.right - wr.left);
+    }
+    RECT first = {0};
+    GetMenuItemRect(frame, bar, 0, &first);
+    shot("FRAME", 0, 0, 640, 480);
+    menu_what = "the window menu (SC_KEYMENU, space)";
+    menu_seen = 0;
+    SetTimer(frame, 77, 3000, 0);
+    fflush(stdout);
+    SetRectEmpty(&popup_rect);
+    SendMessageW(frame, WM_SYSCOMMAND, SC_KEYMENU, ' ');
+    KillTimer(frame, 77);
+    spin(100);
+    {
+        /* (#822, as Windows: under the icon, which is at the right: the
+         * popup ends at the client area's right edge.) */
+        POINT origin = {0, 0};
+        ClientToScreen(frame, &origin);
+        check(popup_rect.right == origin.x && popup_rect.left < origin.x, "a mirrored window's window menu ends at its client area's right edge");
+    }
+    SetRectEmpty(&popup_rect);
+    menu_what = "the menu bar's File (SC_KEYMENU, f)";
+    menu_seen = 0;
+    SetTimer(frame, 77, 3000, 0);
+    fflush(stdout);
+    SendMessageW(frame, WM_SYSCOMMAND, SC_KEYMENU, 'f');
+    KillTimer(frame, 77);
+    spin(100);
+    {
+        RECT whole, second = {0};
+        GetWindowRect(frame, &whole);
+        GetMenuItemRect(frame, bar, 1, &second);
+        check(first.right > (whole.left + whole.right) / 2 && second.right == first.left, "a mirrored window's menu bar runs from its right");
+        check(popup_rect.right == first.right && popup_rect.left < first.left, "its popup ends at its item's right edge");
+    }
+    printf("  (File's item is %ld..%ld on the screen)\n", first.left, first.right);
+    DestroyWindow(frame);
+    ctl = 0;
+}
+
+static INT_PTR CALLBACK page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    (void)hwnd;
+    (void)wp;
+    (void)lp;
+    return msg == WM_INITDIALOG;
+}
+
+static const DLGTEMPLATE *build_template(DWORD ex_style, DWORD style, int id);
+
+static void sheet_case(const char *what, DWORD sheet_flags, DWORD page_flags, DWORD page_ex_style, DWORD process_layout) {
+    PROPSHEETPAGEW page = {0};
+    page.dwSize = sizeof page;
+    page.dwFlags = PSP_DLGINDIRECT | PSP_USETITLE | page_flags;
+    page.hInstance = GetModuleHandleW(0);
+    page.pResource = build_template(page_ex_style, WS_CHILD | DS_CONTROL, 200);
+    page.pszTitle = L"Page";
+    page.pfnDlgProc = page_proc;
+    PROPSHEETHEADERW head = {0};
+    head.dwSize = sizeof head;
+    head.dwFlags = PSH_PROPSHEETPAGE | PSH_MODELESS | PSH_NOAPPLYNOW | sheet_flags;
+    head.hInstance = page.hInstance;
+    head.pszCaption = L"MirrorSheet";
+    head.nPages = 1;
+    head.ppsp = &page;
+    SetProcessDefaultLayout(process_layout);
+    HWND sheet = (HWND)PropertySheetW(&head);
+    SetProcessDefaultLayout(0);
+    if (!sheet || (INT_PTR)sheet == -1) {
+        printf("  %s: no sheet\n", what);
+        return;
+    }
+    spin(300);
+    HWND tabs = (HWND)SendMessageW(sheet, PSM_GETTABCONTROL, 0, 0), current = (HWND)SendMessageW(sheet, PSM_GETCURRENTPAGEHWND, 0, 0);
+    HWND ok = GetDlgItem(sheet, IDOK), cancel = GetDlgItem(sheet, IDCANCEL), inner = current ? GetDlgItem(current, 200) : 0;
+    RECT sr, r_ok = {0}, r_cancel = {0}, r_page = {0}, r_inner = {0};
+    GetWindowRect(sheet, &sr);
+    if (ok)
+        GetWindowRect(ok, &r_ok);
+    if (cancel)
+        GetWindowRect(cancel, &r_cancel);
+    if (current)
+        GetWindowRect(current, &r_page);
+    if (inner)
+        GetWindowRect(inner, &r_inner);
+#define EX(h, bit) ((h) ? (GetWindowLongW(h, GWL_EXSTYLE) & (bit)) != 0 : -1)
+    printf("  %s: sheet LAYOUTRTL %d RTLREADING %d RIGHT %d, tab control LAYOUTRTL %d RTLREADING %d, page LAYOUTRTL %d RTLREADING %d, OK button LAYOUTRTL %d RTLREADING %d\n", what,
+           EX(sheet, WS_EX_LAYOUTRTL), EX(sheet, WS_EX_RTLREADING), EX(sheet, WS_EX_RIGHT), EX(tabs, WS_EX_LAYOUTRTL), EX(tabs, WS_EX_RTLREADING), EX(current, WS_EX_LAYOUTRTL),
+           EX(current, WS_EX_RTLREADING), EX(ok, WS_EX_LAYOUTRTL), EX(ok, WS_EX_RTLREADING));
+#undef EX
+    printf("    of the sheet's 0..%ld: OK %ld..%ld, Cancel %ld..%ld, the page %ld..%ld, the page's button (7 dialog units from its edge) %ld..%ld\n", sr.right - sr.left, r_ok.left - sr.left,
+           r_ok.right - sr.left, r_cancel.left - sr.left, r_cancel.right - sr.left, r_page.left - sr.left, r_page.right - sr.left, r_inner.left - sr.left, r_inner.right - sr.left);
+    if (sheet_flags & PSH_RTLREADING)
+        check((GetWindowLongW(sheet, GWL_EXSTYLE) & (WS_EX_RTLREADING | WS_EX_LAYOUTRTL)) == WS_EX_RTLREADING, "PSH_RTLREADING: the sheet reads right to left, not mirrored");
+    else
+        check((GetWindowLongW(sheet, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) == 0, "a property sheet takes no default layout");
+    if (current)
+        check(((GetWindowLongW(current, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0) == (page_ex_style != 0), "a page is mirrored by its own template alone");
+    if (inner && current)
+        check(page_ex_style ? r_page.right - r_inner.right < r_inner.left - r_page.left : r_inner.left - r_page.left < r_page.right - r_inner.right,
+              "a mirrored page's control is placed from its right edge");
+    DestroyWindow(sheet);
+    spin(100);
+}
+
+static void sheet_checks(void) {
+    printf("property sheets (modeless, one page):\n");
+    fflush(stdout);
+    sheet_case("plain", 0, 0, 0, 0);
+    sheet_case("PSH_RTLREADING", PSH_RTLREADING, 0, 0, 0);
+    sheet_case("PSP_RTLREADING", 0, PSP_RTLREADING, 0, 0);
+    sheet_case("the page's template WS_EX_LAYOUTRTL", 0, 0, WS_EX_LAYOUTRTL, 0);
+    sheet_case("SetProcessDefaultLayout(LAYOUT_RTL)", 0, 0, 0, LAYOUT_RTL);
+    sheet_case("SetProcessDefaultLayout(LAYOUT_RTL) and the page's template WS_EX_LAYOUTRTL", 0, 0, WS_EX_LAYOUTRTL, LAYOUT_RTL);
+}
+
+int main(int argc, char **argv) {
+    /* "self": the program clicks and types for itself (on Windows, where
+     * no test script does). */
+    self_drive = argc > 1 && strcmp(argv[1], "self") == 0;
+    setvbuf(stdout, 0, _IONBF, 0);
     printf("pointer size %d\n", (int)sizeof(void *));
+    printf("screen %d x %d\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     DWORD *bits;
     HDC dc = dib(&bits);
     memory_dc_checks(dc, bits);
     text_checks(L"Arial", font(L"Arial", -16), 4);
     text_checks(L"System", (HFONT)GetStockObject(SYSTEM_FONT), 4);
+    text_detail(L"Arial", font(L"Arial", -16));
+    text_detail(L"System", (HFONT)GetStockObject(SYSTEM_FONT));
+    blit_detail();
     window_checks(dc);
     uniscribe_checks();
+    fflush(stdout);
     form_checks();
     process_layout_checks();
     dialog_checks();
     message_box_checks();
+    fflush(stdout);
+    controls_checks();
+    fflush(stdout);
+    frame_checks();
+    fflush(stdout);
+    sheet_checks();
     GdiFlush();
     char path[MAX_PATH];
     GetModuleFileNameA(0, path, MAX_PATH);

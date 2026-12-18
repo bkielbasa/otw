@@ -16,7 +16,7 @@ ensure_llvm_mingw
 
 mkdir -p "$OUT"
 "$MINGW/bin/x86_64-w64-mingw32-clang" -O1 -Wall -Wl,--subsystem,console \
-  -o "$OUT/MIRROR.EXE" "$ROOT/scripts/guests/mirror.c" -lusp10 -lgdi32 -luser32
+  -o "$OUT/MIRROR.EXE" "$ROOT/scripts/guests/mirror.c" -lusp10 -lcomctl32 -lgdi32 -luser32
 "$MINGW/bin/i686-w64-mingw32-clang" -O1 -Wall -Wl,--subsystem,console \
-  -o "$OUT/MIRROR32.EXE" "$ROOT/scripts/guests/mirror.c" -lusp10 -lgdi32 -luser32
+  -o "$OUT/MIRROR32.EXE" "$ROOT/scripts/guests/mirror.c" -lusp10 -lcomctl32 -lgdi32 -luser32
 ls -l "$OUT/MIRROR.EXE" "$OUT/MIRROR32.EXE"

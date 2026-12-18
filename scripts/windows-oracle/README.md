@@ -97,6 +97,20 @@ no build), and `textanalyzer.cpp` with #808/#813's AnalyzeBidi strings
 10.0.20348.6019, the same two scripts from a workflow of their own before
 they moved here) measured the very same conversions; their guests' output
 was the same but for USP's widths of one line and its count of scripts.
+Runs 50309224593, 50310332519, 50311576625 and 50316057893 (2026-12-18,
+Windows Server 2025 10.0.26100.34034 and Server 2022 10.0.20348.6019, a
+trimmed copy of this workflow on branch `ci-828` running
+`guests.py REPO OUT MIRROR MIRROR32`): mirrored DCs and windows, #828,
+#821 and #822. `MIRROR.EXE self` clicks and types for itself (SendInput
+works in the runner's session; windows, dialogs, message boxes, popup
+menus and property sheets all show) and saves pictures of the screen
+(`MIRROR-*.BMP` beside its output). Each run added probes to
+scripts/guests/mirror.c; in the last one its 164 checks all pass, on both
+images, 32- and 64-bit, and OTW was changed to pass the same checks
+(tests/mirror_guest.rs). What it printed and is not checked is in
+follow-up issues: StretchBlt with a negative width (#842), a trailing
+space's place on a mirrored DC and an edit's right-to-left hit testing
+(#843), GetScrollBarInfo and other answers not about mirroring (#844).
 The console's ReadConsoleOutputCharacterA gave a space for a double-width
 character on both (#827).
 Runs 50307884638 and 50309333321 (2026-12-18, Windows Server 2025

@@ -3,12 +3,13 @@
 what they print, to compare with what OTW's tests expect of them. Runs in
 the windows-oracle workflow (windows-oracle.yml and README.md here):
 
-    python scripts/windows-oracle/guests.py REPO_DIR OUT_DIR
+    python scripts/windows-oracle/guests.py REPO_DIR OUT_DIR [NAME...]
 
 Each guest runs as its test in tests/ runs it under OTW (the same folder
 layout and command line), with a time limit (LIMIT); OUT_DIR/NAME.txt gets its
 exit code and its standard output and error. A guest that fails or hangs
-is recorded, not fatal: the step always succeeds.
+is recorded, not fatal: the step always succeeds. With NAMEs, only those
+guests (their output names below) run.
 """
 
 import os
@@ -19,18 +20,20 @@ import sys
 # (output name, program, folder under C:\, command line or None for just
 # the program, extra files to put beside it). HOOKS waits for input OTW's
 # test types (OTW_INPUT); here it gets none, so it runs into its time limit.
+# MIRROR clicks and types for itself when told "self" (SendInput works in
+# the runner's session) and saves pictures of the screen (MIRROR-*.BMP).
 GUESTS = [
     ("WCTOMB", "WCTOMB.EXE", r"OTW\Żółw", None, ["zażółć.txt"]),
     ("WCTOMB32", "WCTOMB32.EXE", r"OTW\Żółw", None, ["zażółć.txt"]),
     ("ARGV32", "ARGV32.EXE", "OTW", r'"C:\OTW\ARGV32.EXE" "a b" c\"d e\\ Żółw.txt', []),
-    ("MIRROR", "MIRROR.EXE", "OTW", None, []),
-    ("MIRROR32", "MIRROR32.EXE", "OTW", None, []),
+    ("MIRROR", "MIRROR.EXE", "OTW", r'"C:\OTW\MIRROR.EXE" self', []),
+    ("MIRROR32", "MIRROR32.EXE", "OTW", r'"C:\OTW\MIRROR32.EXE" self', []),
     ("USP", "USP.EXE", "OTW", None, []),
     ("USP32", "USP32.EXE", "OTW", None, []),
     ("HOOKS", "HOOKS.EXE", "OTW", None, []),
     ("HOOKS-two", "HOOKS.EXE", "OTW", r'"C:\OTW\HOOKS.EXE" two', []),
 ]
-LIMIT = 60
+LIMIT = 120
 
 
 def run(repo, out_dir, label, exe, folder, command_line, extras):
@@ -64,8 +67,8 @@ def run(repo, out_dir, label, exe, folder, command_line, extras):
                 f.write(g.read())
             f.write(title)
             os.remove(name + part)
-    for picture in ("MIRROR.BMP",):
-        if os.path.exists(os.path.join(folder, picture)):
+    for picture in sorted(os.listdir(folder)):
+        if picture.startswith("MIRROR") and picture.endswith(".BMP"):
             shutil.move(os.path.join(folder, picture), f"{name}-{picture}")
     print(header[-1], label, flush=True)
 
@@ -73,7 +76,10 @@ def run(repo, out_dir, label, exe, folder, command_line, extras):
 def main():
     repo, out_dir = sys.argv[1], sys.argv[2]
     os.makedirs(out_dir, exist_ok=True)
+    only = sys.argv[3:]
     for label, exe, folder, command_line, extras in GUESTS:
+        if only and label not in only:
+            continue
         try:
             run(repo, out_dir, label, exe, folder, command_line, extras)
         except Exception as error:  # record it and go on to the next guest
