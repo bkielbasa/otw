@@ -11651,4 +11651,233 @@ mod tests {
             SORTED_LIST.with(|s| *s.borrow_mut() = None);
         }
     }
+
+    /// What HEADERS.EXE and HEADERS32.EXE (scripts/guests/headers.c,
+    /// #608, #619, #626) are told of their header, line by line, driven
+    /// as the real-program test drove it: a SysHeader32 with HDS_BUTTONS
+    /// | HDS_FILTERBAR | HDS_CHECKBOXES | HDS_OVERFLOW in a 360 x 220
+    /// window at (40, 40), "Name" (120, a ticked checkbox, the string
+    /// filter "abc"), "Size" (100, the number filter 42), "Date" (90, a
+    /// split button, a date filter) and "More" (80, past the right). The
+    /// comments quote the guest's lines. Both layouts.
+    #[test]
+    fn headers_guests_header_tells_its_parent_what_windows_does() {
+        use crate::win32::gfx::Rect;
+        use crate::win32::header::*;
+        use crate::win32::nt6::testing::wide;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            user::destroy_window(&ctx, &mut program, list);
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(PARENT).unwrap();
+                (window.x, window.y, window.width, window.height) = (40, 40, 360, 220);
+            }
+            let params = user::CreateParams { class: "SysHeader32".into(), style: 0x4000_0000 | HDS_BUTTONS | HDS_FILTERBAR | HDS_CHECKBOXES | HDS_OVERFLOW, parent: PARENT, ..Default::default() };
+            let header = user::create_window(&ctx, &mut program, params);
+            assert_ne!(header, 0);
+            // "header 36": HDM_LAYOUT in the window's client.
+            let (layout, pos, rect) = (0x7_3000, 0x7_3100, 0x7_3200);
+            let _ = crate::win32::gdi::write_rect(&mut program, rect, Rect::new(0, 0, 360, 220));
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::CBT_CREATEWND, layout);
+            view.set(&mut program, 0, rect);
+            view.set(&mut program, 1, pos);
+            assert_eq!(send(&ctx, &mut program, header, HDM_LAYOUT, 0, layout), 1);
+            let wp = crate::win32::x64::View::new(&program, &crate::win32::x64::WINDOWPOS, pos);
+            let placed: Vec<i32> = (2..6).map(|field| wp.get32(&mut program, field) as i32).collect();
+            assert_eq!(placed, [0, 0, 360, 36], "{ptr_size}: twice the titles' 18");
+            user::set_window_pos(&ctx, &mut program, header, 0, 0, 0, 360, 36, 0x4 | 0x40);
+            // The items, as HDM_INSERTITEM takes them with their filters.
+            let (item, filter, text, date) = (0x7_1000, 0x7_1100, 0x7_1200, 0x7_1400);
+            let hditem = crate::win32::x64::View::new(&program, &HDITEM, item);
+            let text_filter = crate::win32::x64::View::new(&program, &crate::win32::x64::Layout::new(&[crate::win32::x64::F::P, crate::win32::x64::F::D]), filter);
+            let (name, size, more) = (0x7_1500, 0x7_1600, 0x7_1700);
+            program.write_bytes(name, &wide("abc")).unwrap();
+            let _ = program.write_u32(size, 42);
+            put_st(&mut program, date, [2026, 12, 4, 17, 0, 0, 0, 0]);
+            for (index, (title, width, fmt, kind, value)) in [
+                ("Name", 120, HDF_STRING | HDF_CHECKBOX | HDF_CHECKED, HDFT_ISSTRING, filter),
+                ("Size", 100, HDF_STRING | HDF_RIGHT, HDFT_ISNUMBER, size),
+                ("Date", 90, HDF_STRING | HDF_SPLITBUTTON, HDFT_ISDATE, date),
+                ("More", 80, HDF_STRING, HDFT_ISSTRING | HDFT_HASNOVALUE, 0),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                program.write_bytes(more, &wide(title)).unwrap();
+                text_filter.set(&mut program, 0, name);
+                text_filter.set(&mut program, 1, 64);
+                for (field, set) in [(0, HDI_TEXT | HDI_WIDTH | HDI_FORMAT | HDI_FILTER), (1, width), (2, more), (5, fmt), (9, kind), (10, value)] {
+                    hditem.set(&mut program, field, set);
+                }
+                assert_eq!(send(&ctx, &mut program, header, HDM_INSERTITEMW, index as u32, item), index as u32, "{ptr_size}");
+            }
+            // An item's filter and format, as the guest's say_filter reads them.
+            let read = |program: &mut Program, index: u32| -> (u32, u32, String) {
+                program.write_bytes(text, &[0u8; 128]).unwrap();
+                text_filter.set(program, 0, text);
+                text_filter.set(program, 1, 64);
+                for (field, set) in [(0, HDI_FILTER | HDI_FORMAT), (9, 0), (10, filter)] {
+                    hditem.set(program, field, set);
+                }
+                assert_eq!(send(&ctx, program, header, HDM_GETITEMW, index, item), 1);
+                let (fmt, kind) = (hditem.get32(program, 5), hditem.get32(program, 9));
+                let value = match kind & 0xF {
+                    HDFT_ISNUMBER => (program.read_u32(filter).unwrap() as i32).to_string(),
+                    HDFT_ISDATE => {
+                        hditem.set(program, 10, text);
+                        send(&ctx, program, header, HDM_GETITEMW, index, item);
+                        let st = get_st(program, text);
+                        format!("{}-{:02}-{:02} {}", st[0], st[1], st[3], st[2])
+                    }
+                    _ => crate::win32::nt6::read_text(program, text, true),
+                };
+                (fmt, kind, value)
+            };
+            assert_eq!(read(&mut program, 0), (HDF_STRING | HDF_CHECKBOX | HDF_CHECKED, HDFT_ISSTRING, "abc".into()), "{ptr_size}");
+            assert_eq!(read(&mut program, 2).2, "2026-12-17 4", "{ptr_size}");
+            // "keep 1000", "timeout 1000": 0 changes nothing.
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETFILTERCHANGETIMEOUT, 0, 0), 1000, "{ptr_size}: keep");
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETFILTERCHANGETIMEOUT, 0, 300), 1000, "{ptr_size}: timeout");
+            // "dropdownrect 294 0 310 18", "overflowrect 1 384 40 400".
+            let r = 0x7_3300;
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETITEMDROPDOWNRECT, 2, r), 1, "{ptr_size}");
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, r), Some(Rect::new(294, 0, 310, 18)), "{ptr_size}: the drop-down part");
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETOVERFLOWRECT, 0, r), 1, "{ptr_size}");
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, r), Some(Rect::new(384, 40, 400, 58)), "{ptr_size}: the overflow button, on the screen");
+            // What the first screenshot showed: the checkbox ticked,
+            // "abc" in the first filter, a funnel on the second's button,
+            // the date in the third, the chevron; no drop-down arrow.
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert!(dark_pixels(&ctx, header, Rect::new(6, 4, 15, 13)) >= 10, "{ptr_size}: the checkbox ticked at first");
+            assert!(dark_pixels(&ctx, header, Rect::new(6, 22, 100, 34)) >= 10, "{ptr_size}: \"abc\" in the first filter");
+            assert!(dark_pixels(&ctx, header, Rect::new(206, 22, 218, 34)) >= 10, "{ptr_size}: the funnel on the second's button");
+            assert!(dark_pixels(&ctx, header, Rect::new(222, 22, 294, 34)) >= 10, "{ptr_size}: the date in the third filter");
+            assert!(dark_pixels(&ctx, header, Rect::new(346, 3, 358, 15)) >= 10, "{ptr_size}: the overflow button's chevron");
+            assert_eq!(dark_pixels(&ctx, header, Rect::new(296, 3, 309, 15)), 0, "{ptr_size}: no drop-down arrow");
+            program.take();
+
+            // The checkbox clicked: "stateicon 0 16576", no "click"; the
+            // program unticks it (HDM_SETITEM).
+            // (Not NM_RELEASEDCAPTURE nor NM_CUSTOMDRAW, which the program
+            // lets by.)
+            let click = |ctx: &ApiContext, program: &mut Program, x: i32, y: i32| {
+                send(ctx, program, header, 0x0201, 0, at(x, y));
+                send(ctx, program, header, 0x0202, 0, at(x, y));
+                program.take().into_iter().filter(|s| s.0 != -16 && s.0 != -12).collect::<Vec<_>>()
+            };
+            let set_format = |program: &mut Program, fmt: u32| {
+                hditem.set(program, 0, HDI_FORMAT);
+                hditem.set(program, 5, fmt);
+                assert_eq!(send(&ctx, program, header, HDM_SETITEMW, 0, item), 1);
+                program.take();
+            };
+            assert_eq!(click(&ctx, &mut program, 10, 8), vec![Seen(N_ITEMSTATEICONCLICK, 0, 16576, None)], "{ptr_size}");
+            set_format(&mut program, HDF_STRING | HDF_CHECKBOX);
+            // The first filter typed: "begin 0", "change 0 0 xy", "end 0".
+            assert_eq!(click(&ctx, &mut program, 60, 27), vec![Seen(N_BEGINFILTEREDIT, 0, -1, None)], "{ptr_size}");
+            let edit = with_header(&ctx, header, |hd| hd.filter_edit).expect("an edit").hwnd;
+            type_into(&ctx, edit, "xy");
+            send(&ctx, &mut program, edit, 0x0100, 0x0D, 0);
+            assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None), Seen(N_ENDFILTEREDIT, 0, -1, None)], "{ptr_size}");
+            assert_eq!(read(&mut program, 0), (HDF_STRING | HDF_CHECKBOX, HDFT_ISSTRING, "xy".into()), "{ptr_size}: change 0 0 xy");
+            // The second's button: "button 1 204 18 220", answered TRUE:
+            // "change 1 1 42".
+            program.answers.insert(N_FILTERBTNCLICK, 1);
+            assert_eq!(click(&ctx, &mut program, 212, 27), vec![Seen(N_FILTERBTNCLICK, 1, 204, Some("204 18 220 36".into())), Seen(N_FILTERCHANGE, 1, -1, None)], "{ptr_size}");
+            assert_eq!(read(&mut program, 1), (HDF_STRING | HDF_RIGHT, HDFT_ISNUMBER, "42".into()), "{ptr_size}: change 1 1 42");
+            // The third's date picker: "01", "05", "2027", Enter:
+            // "change 2 2 2027-01-05 2" (a Tuesday).
+            assert_eq!(click(&ctx, &mut program, 260, 27), vec![Seen(N_BEGINFILTEREDIT, 2, -1, None)], "{ptr_size}");
+            let picker = with_header(&ctx, header, |hd| hd.filter_edit).expect("a picker").hwnd;
+            for ch in "01052027".chars() {
+                send(&ctx, &mut program, picker, 0x0102, ch as u32, 0);
+            }
+            send(&ctx, &mut program, picker, 0x0100, 0x0D, 0);
+            assert_eq!(program.take().last(), Some(&Seen(N_ENDFILTEREDIT, 2, -1, None)), "{ptr_size}");
+            assert_eq!(read(&mut program, 2), (HDF_STRING | HDF_SPLITBUTTON, HDFT_ISDATE, "2027-01-05 2".into()), "{ptr_size}");
+            // The pointer on "Date": its drop-down arrow, the checkbox
+            // clear, "xy" in the filter (the second screenshot).
+            send(&ctx, &mut program, header, 0x0200, 0, at(300, 8));
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert!(dark_pixels(&ctx, header, Rect::new(296, 3, 309, 15)) >= 6, "{ptr_size}: the drop-down arrow");
+            assert_eq!(dark_pixels(&ctx, header, Rect::new(6, 4, 15, 13)), 0, "{ptr_size}: the checkbox cleared");
+            assert!(dark_pixels(&ctx, header, Rect::new(6, 22, 100, 34)) >= 5, "{ptr_size}: \"xy\" in the first filter");
+            // "dropdown 2", "overflow 3" (the program gives that item
+            // and the header the focus).
+            assert_eq!(click(&ctx, &mut program, 300, 8), vec![Seen(N_DROPDOWN, 2, -1, None)], "{ptr_size}");
+            assert_eq!(click(&ctx, &mut program, 352, 8), vec![Seen(N_OVERFLOWCLICK, 3, -1, None)], "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETFOCUSEDITEM, 0, 3), 1);
+            user::set_focus(&ctx, &mut program, header);
+            program.take();
+            // "key 3 37", "key 2 37", "key 1 37", then Space on the first:
+            // "key 0 32", "stateicon 0 16448" (the program ticks it
+            // again), and Escape: "key 0 27".
+            for vk in [0x25, 0x25, 0x25, 0x20] {
+                send(&ctx, &mut program, header, 0x0100, vk, 0);
+            }
+            assert_eq!(
+                program.take(),
+                vec![Seen(N_ITEMKEYDOWN, 3, 37, None), Seen(N_ITEMKEYDOWN, 2, 37, None), Seen(N_ITEMKEYDOWN, 1, 37, None), Seen(N_ITEMKEYDOWN, 0, 32, None), Seen(N_ITEMSTATEICONCLICK, 0, 16448, None)],
+                "{ptr_size}"
+            );
+            set_format(&mut program, HDF_STRING | HDF_CHECKBOX | HDF_CHECKED);
+            // The last screenshot: ticked again, the focus rectangle on
+            // the first item, left of its checkbox.
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert!(dark_pixels(&ctx, header, Rect::new(6, 4, 15, 13)) >= 10, "{ptr_size}: the checkbox ticked by Space");
+            assert!(dark_pixels(&ctx, header, Rect::new(3, 3, 4, 15)) >= 3, "{ptr_size}: the focus rectangle");
+            program.take();
+            send(&ctx, &mut program, header, 0x0100, 0x1B, 0);
+            assert_eq!(program.take(), vec![Seen(N_ITEMKEYDOWN, 0, 27, None)], "{ptr_size}");
+            // "final 0 16576 xy".
+            assert_eq!(read(&mut program, 0), (16576, HDFT_ISSTRING, "xy".into()), "{ptr_size}");
+        }
+    }
+
+    /// HEADERS.EXE's list view (scripts/guests/headers.c, #636): a report
+    /// list with LVS_EX_CHECKBOXES, "File" (150), "one" and "two", whose
+    /// header has HDS_CHECKBOXES and HDF_CHECKBOX on its title. The
+    /// title's checkbox clicked: the list keeps the click (no
+    /// "liststate": HDN_ITEMSTATEICONCLICK is not handed on), ticks both
+    /// items ("listitem 0", "listitem 1": LVN_ITEMCHANGED to state image
+    /// 2) and the checkbox ("listheader 16576"); "listchecked 2".
+    /// "editfilter 1": HDM_EDITFILTER on that header, which has no
+    /// filter row. Both layouts.
+    #[test]
+    fn headers_guests_list_ticks_every_item_from_its_headers_checkbox() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
+            fill(&ctx, &mut program, list, &[("File", 150)], &["one", "two"]);
+            let header = listview_proc(&ctx, &mut program, list, 0x101F, 0, 0);
+            assert_eq!(header, header_of(&ctx, list));
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style |= HDS_CHECKBOXES;
+            let item = 0x7_1000;
+            let hditem = crate::win32::x64::View::new(&program, &HDITEM, item);
+            hditem.set(&mut program, 0, HDI_FORMAT);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETITEMW, 0, item), 1);
+            let fmt = hditem.get32(&mut program, 5);
+            hditem.set(&mut program, 5, fmt | HDF_CHECKBOX);
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETITEMW, 0, item), 1);
+            assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 0, 0), 1, "{ptr_size}: editfilter 1");
+            user::set_focus(&ctx, &mut program, PARENT);
+            assert_eq!(with_header(&ctx, header, |hd| hd.filter_edit.is_some()), false, "{ptr_size}: the edit goes with the focus");
+            // Not ticked at first (the first screenshot).
+            let states = |program: &mut Program| (0..2).map(|i| listview_proc(&ctx, program, list, 0x102C, i, LVIS_STATEIMAGEMASK) >> 12).collect::<Vec<_>>();
+            assert_eq!(states(&mut program), [1, 1], "{ptr_size}");
+            program.seen.clear();
+            // The click at the window's (10, 88): the header's (10, 8).
+            send(&ctx, &mut program, header, 0x0201, 0, at(10, 8));
+            send(&ctx, &mut program, header, 0x0202, 0, at(10, 8));
+            let ticked: Vec<i32> = program.seen.iter().filter(|s| s.0 == LVN_ITEMCHANGED as i32).map(|s| s.1).collect();
+            assert_eq!(ticked, [0, 1], "{ptr_size}: listitem 0, listitem 1");
+            assert!(program.seen.iter().all(|s| s.0 != N_ITEMSTATEICONCLICK), "{ptr_size}: no liststate: {:?}", program.seen);
+            assert_eq!(states(&mut program), [2, 2], "{ptr_size}: listchecked 2");
+            hditem.set(&mut program, 0, HDI_FORMAT);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETITEMW, 0, item), 1);
+            assert_eq!(hditem.get32(&mut program, 5), 16576, "{ptr_size}: listheader 16576");
+        }
+    }
 }

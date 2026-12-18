@@ -32,7 +32,12 @@
  * "key ITEM VK" (HDN_ITEMKEYDOWN; Escape there closes it). A date filter
  * is written yyyy-mm-dd. At the end: "final FMT TEXT" (the first item's
  * format and filter), "listchecked N" (the list's items ticked) and
- * "listheader FMT" (its header's first item's format). */
+ * "listheader FMT" (its header's first item's format).
+ *
+ * What it writes on Windows is held by unit tests of OTW's header
+ * (crates/otw-win32-comctl/src/win32/comctl32.rs):
+ * headers_guests_header_tells_its_parent_what_windows_does and
+ * headers_guests_list_ticks_every_item_from_its_headers_checkbox. */
 #include "win.h"
 
 typedef struct { HWND hwndFrom; UINT_PTR idFrom; UINT code; } NMHDR;
