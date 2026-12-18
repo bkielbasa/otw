@@ -141,7 +141,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "_get_initial_narrow_environment" | "_get_initial_wide_environment" | "__p___argc" | "__p___argv"
         | "__p___wargv" | "__p__environ" | "__p__wenviron" | "__p__commode" | "__p__fmode" | "_fpreset"
-        | "_get_wide_winmain_command_line"
+        | "_get_wide_winmain_command_line" | "__p__acmdln" | "__p__wcmdln"
         | "_get_narrow_winmain_command_line" | "_initialize_narrow_environment" | "_initialize_wide_environment"
         | "_cexit" | "_c_exit" | "abort" | "terminate" | "_errno" | "__doserrno" | "_invalid_parameter_noinfo"
         | "_invalid_parameter_noinfo_noreturn" | "_purecall" | "localeconv" | "__pctype_func" | "___lc_codepage_func"
@@ -2439,6 +2439,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let slot = static_block(ctx, memory, name, size);
             let _ = memory.write_ptr(slot, table as u64);
             ok(slot as u64)
+        }
+        // The whole command line (MinGW's WinMain start-up reads it to
+        // find what follows the program's name).
+        "__p__acmdln" | "__p__wcmdln" => {
+            let wide = name == "__p__wcmdln";
+            let line = command_line(ctx, memory);
+            let text = runtime::static_text(ctx, memory, &line, wide);
+            ok(runtime::static_slot(ctx, memory, if wide { "wcmdln" } else { "acmdln" }, text as u64) as u64)
         }
         "__p__commode" => ok(static_block(ctx, memory, "commode", 4) as u64),
         // The default file mode (0: text), which MinGW's start-up sets.
@@ -4782,6 +4790,41 @@ mod tests {
         let tm = broken_down(951_782_400); // 2000-02-29 00:00:00
         assert_eq!(&tm[..8], &[0, 0, 0, 29, 1, 100, 2, 59]);
         assert_eq!(time_of(&tm), 951_782_400);
+    }
+
+    #[test]
+    fn the_whole_command_line_is_there_for_mingws_winmain_start_up() {
+        // llvm-mingw's WinMain start-up (UCRT) reads __p__acmdln to find
+        // what follows the program's name: without it a GUI program read
+        // a null pointer before WinMain (DROPTGT.EXE, #680).
+        #[derive(Default)]
+        struct Mem(std::collections::BTreeMap<u32, u8>);
+        impl GuestMemory for Mem {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+            }
+            fn write_bytes(&mut self, va: u32, data: &[u8]) -> Option<()> {
+                for (i, &b) in data.iter().enumerate() {
+                    self.0.insert(va + i as u32, b);
+                }
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+        }
+        let mut ctx = ApiContext::default();
+        ctx.shared.borrow().heap.add_range(0x10_0000, 0x1_0000);
+        let mut memory = Mem::default();
+        memory.write_bytes(0x2000, b"\"C:\\DROPTGT.EXE\" 10 20\0").unwrap();
+        ctx.command_line_va = 0x2000;
+        assert!(arg_count("__p__acmdln").is_some() && arg_count("__p__wcmdln").is_some());
+        let slot = call(&ctx, &mut memory, "__p__acmdln", &[]).unwrap().value as u32;
+        let text = memory.read_u32(slot).unwrap();
+        assert_eq!(read_cstr(&mut memory, text), b"\"C:\\DROPTGT.EXE\" 10 20");
+        let slot = call(&ctx, &mut memory, "__p__wcmdln", &[]).unwrap().value as u32;
+        let text = memory.read_u32(slot).unwrap();
+        assert_eq!(memory.read_bytes(text, 4).unwrap(), b"\"\0C\0");
     }
 
     #[test]
