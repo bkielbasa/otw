@@ -224,8 +224,13 @@ fn extents_and_placement_are_the_drawn_advances() {
     assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointW", &[hdc, 0x600, n, 0, 0, 0x800, 0x700]), 1);
     assert_eq!(i32s(&mut memory, 0x800, units.len()), sums);
     assert_eq!(i32s(&mut memory, 0x700, 2), [at, face().height]);
-    // GetCharacterPlacementW: lpDx per code unit (the pair's second
-    // none), lpCaretPos, and the extent it returns.
+    // GetCharacterPlacementW: lpDx per code unit and lpCaretPos of the
+    // face's own characters; those it lacks are blank and have no width
+    // (Windows, #852: `misc::raster_placement`), and the extent it
+    // returns is without them.
+    let own: Vec<i32> = units.iter().zip(&expected).map(|(&u, &a)| if bitmap_byte(u32::from(u)).is_some() { a } else { 0 }).collect();
+    let at: i32 = own.iter().sum();
+    assert!(at < sums[units.len() - 1]);
     let results = 0x900;
     let mut gcp = vec![0u8; 36];
     gcp[0..4].copy_from_slice(&36u32.to_le_bytes());
@@ -235,9 +240,23 @@ fn extents_and_placement_are_the_drawn_advances() {
     let _ = memory.write_bytes(results, &gcp);
     let value = gdi(&ctx, &mut memory, "GetCharacterPlacementW", &[hdc, 0x600, n, 0, results, 0]);
     assert_eq!(value, ((face().height as u32) << 16) | at as u32);
-    assert_eq!(i32s(&mut memory, 0xA00, units.len()), expected);
+    assert_eq!(i32s(&mut memory, 0xA00, units.len()), own);
     assert_eq!(i32s(&mut memory, 0xB00, units.len())[..2], [0, expected[0]]);
     assert_eq!(memory.read_u32(results + 32), Some(n));
+}
+
+/// GetGlyphIndicesW on a bitmap face (#852): Windows' System font gives
+/// "a zhe b" 97 65535 98 with GGI_MARK_NONEXISTING_GLYPHS (run
+/// 50334625634), a character's byte or "none".
+#[test]
+fn glyph_indices_of_a_bitmap_face_are_its_bytes() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    let n = wide(&mut memory, 0x600, "a\u{416}b\u{e9}\u{5e9}");
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphIndicesW", &[hdc, 0x600, n, 0x700, 1]), n);
+    let got: Vec<u16> = memory.read_bytes(0x700, n as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    assert_eq!(got, [97, 0xFFFF, 98, 233, 0xFFFF]);
 }
 
 #[test]

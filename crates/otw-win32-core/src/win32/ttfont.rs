@@ -1623,7 +1623,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some((font, attrs)) = dc_font(ctx, args[0]) else {
                 return Some(ApiOutcome::new(if name.starts_with("GetGlyphOutline") || name == "GetFontData" { GDI_ERROR } else { 0 }, count));
             };
-            font_call(memory, name, args, &font, &attrs, wide)
+            font_call(memory, name, args, &font, &attrs, wide, !is_truetype(ctx, args[0]))
         }
     };
     Some(ApiOutcome::new(value, count))
@@ -1664,7 +1664,7 @@ fn copy_out(memory: &mut dyn GuestMemory, va: u32, size: u32, bytes: &[u8]) -> u
     }
 }
 
-fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool) -> u32 {
+fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool, bitmap: bool) -> u32 {
     match name {
         "GetFontData" => {
             let (table, offset, va, size) = (args[1], args[2] as usize, args[3], args[4]);
@@ -1797,10 +1797,13 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
             } else {
                 unicode::ansi_to_wide(&memory.read_bytes(text, count as usize).unwrap_or_default()).into_iter().map(u32::from).collect()
             };
+            // A bitmap face's glyphs are its bytes (Windows, #852, run
+            // 50334625634, System font: "abc" 97 98 99, and with
+            // GGI_MARK_NONEXISTING_GLYPHS "a zhe b" 97 65535 98).
             let out: Vec<u8> = codes
                 .iter()
                 .flat_map(|&c| {
-                    let g = font.glyph(c);
+                    let g = if bitmap { bitmap_glyph_index(c) } else { font.glyph(c) };
                     // GGI_MARK_NONEXISTING_GLYPHS.
                     (if g == 0 && flags & 1 != 0 { 0xFFFF } else { g }).to_le_bytes()
                 })
@@ -1883,6 +1886,12 @@ pub fn is_truetype(ctx: &ApiContext, hdc: u32) -> bool {
     let shared = ctx.shared.borrow();
     let Some(dc) = shared.gdi.dcs.get(&hdc) else { return false };
     names_truetype(fonts::db(), &shared.ttfont, &shared.gdi.font(dc.attrs.font))
+}
+
+/// GetGlyphIndices on a bitmap face: the character's byte in the code
+/// page, 0 for a character the face lacks.
+pub fn bitmap_glyph_index(code: u32) -> u16 {
+    crate::win32::gdi::mixed::bitmap_byte(code).map_or(0, u16::from)
 }
 
 /// The DC's TrueType font when its LOGFONT names a TrueType family.

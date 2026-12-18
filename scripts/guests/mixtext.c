@@ -63,13 +63,13 @@ static Measures measure(HDC dc, const WCHAR *text, int *dx) {
     gcp.nGlyphs = n;
     DWORD placed = GetCharacterPlacementW(dc, text, n, 0, &gcp, 0);
     m.gcp_width = LOWORD(placed);
-    /* A TrueType font's characters it lacks (drawn in linked fonts):
+    /* The characters the font lacks (drawn in linked fonts):
      * GetCharacterPlacementW gives those the blank glyph and no width
-     * (Windows, #833), so its width is less than the extent. */
-    TEXTMETRICW tm;
+     * (Windows, #833; on a raster font too, #852: the System font's
+     * "a zhe b" is glyphs 97 32 98, lpDx 8 0 8), so its width is less
+     * than the extent. */
     WORD have[64];
-    GetTextMetricsW(dc, &tm);
-    if ((tm.tmPitchAndFamily & TMPF_TRUETYPE) && GetGlyphIndicesW(dc, text, n, have, GGI_MARK_NONEXISTING_GLYPHS) == (DWORD)n)
+    if (GetGlyphIndicesW(dc, text, n, have, GGI_MARK_NONEXISTING_GLYPHS) == (DWORD)n)
         for (int i = 0; i < n; i++)
             m.linked |= have[i] == 0xFFFF;
     for (int i = 0; i < n; i++)

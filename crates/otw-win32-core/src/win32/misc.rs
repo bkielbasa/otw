@@ -1201,9 +1201,11 @@ pub fn placed_text(units: &[u16], reorder: bool, shape: impl Fn(&[u16], Option<&
 /// GetCharacterPlacement as Windows' language pack answers it: the line
 /// shaped as ExtTextOut draws it on the DC. On a TrueType font every
 /// line is (Windows gives "abc" its glyphs and classes, and "office" in
-/// DejaVu Sans its ffi ligature, #833); on a bitmap face a line with a
-/// complex script (`lpk::needs_shaping`, or preset classes that reorder
-/// it), in the face's TrueType fallback (`gdi::mixed::line_on_dc`). The
+/// DejaVu Sans its ffi ligature, #833); on a bitmap face a wide line is
+/// the face's own characters in display order, the others blank
+/// (`raster_placement`, #852), and an ANSI one with a complex script
+/// (`lpk::needs_shaping`, or preset classes that reorder it) is shaped
+/// in the face's TrueType fallback (`gdi::mixed::line_on_dc`). The
 /// paragraph is right to left with the DC's TA_RTLREADING; with
 /// GCP_CLASSIN the preset classes are given to the bidi algorithm (and
 /// kept in lpClass); without GCP_REORDER the string is taken as in
@@ -1231,13 +1233,50 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
     let class_at = if results != 0 && flags & GCP_CLASSIN != 0 { crate::win32::x64::View::new(memory, &GCP_RESULTS, results).get32(memory, 5) } else { 0 };
     let preset: Option<Vec<u8>> = (class_at != 0).then(|| memory.read_bytes(class_at, units.len()).unwrap_or_default());
     let truetype = ttfont::truetype_dc(ctx, hdc);
-    if truetype.is_none() && !lpk::needs_shaping(units) && !preset.as_deref().is_some_and(lpk::classes_reorder) {
-        return None;
-    }
     let align = ctx.shared.borrow().gdi.dcs.get(&hdc)?.attrs.text_align;
     let rtl = align & lpk::TA_RTLREADING != 0;
     let reorder = flags & GCP_REORDER != 0;
     let (mut control, state) = gcp_shaping(flags);
+    if truetype.is_none() && wide {
+        // A bitmap face: its own characters, the others blank
+        // (`raster_placement`). The levels are those of the line as it
+        // is drawn.
+        use crate::win32::gdi::mixed;
+        let (_, face) = mixed::layout_on_dc_as(ctx, hdc, &[], false)?;
+        let place = |count: usize| -> lpk::Placement {
+            let text = &units[..count];
+            let how = lpk::Shaping { rtl, dx: None, classes: preset.as_deref().map(|p| &p[..count.min(p.len())]), control, state, force: false, hidden: None };
+            let levels = mixed::line_on_dc(ctx, hdc, text, &how).map(|line| line.levels).unwrap_or_default();
+            let advances = mixed::layout_on_dc_as(ctx, hdc, text, false).map(|(m, _)| m.unit_advances()).unwrap_or_default();
+            let mut placement = raster_placement(text, &levels, &advances, reorder);
+            // GCP_CLASSIN: a preset class stays as it was.
+            for (class, &given) in placement.classes.iter_mut().zip(preset.iter().flatten()) {
+                if given & 0x0F != 0 {
+                    *class = given & 0x0F;
+                }
+            }
+            placement
+        };
+        let mut count = units.len();
+        let mut placement = place(count);
+        if flags & GCP_MAXEXTENT != 0 && max_extent >= 0 {
+            // (The widths in the caller's order.)
+            let widths: Vec<i32> = placement.order.iter().map(|&v| placement.dx[v as usize]).collect();
+            let fit = character_placement(&widths, max_extent, flags).fit;
+            if fit < count {
+                count = fit;
+                placement = place(count);
+            }
+            if flags & GCP_JUSTIFY != 0 {
+                justify_raster(&mut placement, max_extent);
+            }
+        }
+        write_placement(memory, results, &placement, flags, units.len(), count, wide);
+        return Some(((face.height as u32) << 16) | (placement.width as u32 & 0xFFFF));
+    }
+    if truetype.is_none() && !lpk::needs_shaping(units) && !preset.as_deref().is_some_and(lpk::classes_reorder) {
+        return None;
+    }
     // lpGlyphs[0] in, with GCP_GLYPHSHAPE: GCPGLYPH_LINKBEFORE and
     // GCPGLYPH_LINKAFTER, the string joined to letters before and after
     // it (Windows, #833, run 50312675457, DejaVu Sans: a lone seen, 1377,
@@ -1308,7 +1347,18 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
             }
         }
     }
-    if results != 0 {
+    write_placement(memory, results, &placement, flags, units.len(), text.len(), wide);
+    Some(((height as u32) << 16) | (placement.width as u32 & 0xFFFF))
+}
+
+/// A placement into the caller's GCP_RESULTS: every array asked for (no
+/// more than nGlyphs in holds, 0: as many as there are), nGlyphs
+/// (`glyph_count`) and nMaxFit.
+fn write_placement(memory: &mut dyn GuestMemory, results: u32, placement: &crate::win32::lpk::Placement, flags: u32, length: usize, fit: usize, wide: bool) {
+    if results == 0 {
+        return;
+    }
+    {
         let view = crate::win32::x64::View::new(memory, &GCP_RESULTS, results);
         let field = |memory: &mut dyn GuestMemory, k: usize| view.get32(memory, k);
         // nGlyphs in: the arrays' size (0: as many as there are).
@@ -1332,10 +1382,9 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
         if glyph_at != 0 {
             let _ = memory.write_bytes(glyph_at, &placement.glyphs[..cap(placement.glyphs.len())].iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<u8>>());
         }
-        view.set(memory, 7, cap(glyph_count(flags, placement.glyphs.len(), units.len())) as u32);
-        view.set(memory, 8, text.len() as u32);
+        view.set(memory, 7, cap(glyph_count(flags, placement.glyphs.len(), length)) as u32);
+        view.set(memory, 8, fit as u32);
     }
-    Some(((height as u32) << 16) | (placement.width as u32 & 0xFFFF))
 }
 
 /// GCP_RESULTS' nGlyphs out: the glyphs' count with GCP_GLYPHSHAPE or
@@ -1362,6 +1411,111 @@ pub fn own_glyphs_only(line: &mut crate::win32::lpk::Line, blank: u16) {
             *w -= advance;
         }
     }
+}
+
+/// GetCharacterPlacementW on a bitmap face (#852), as Windows fills
+/// GCP_RESULTS on the System font (runs 50331373638 and 50334625634,
+/// scripts/windows-oracle/uspprobe.c's `gcp System ...` lines). `levels`:
+/// the units' bidi levels; `advances`: each unit's advance in the face.
+/// - A character the face has is its byte ("abc": glyphs 97 98 99, lpDx
+///   8 8 7); one it lacks — Hebrew, Arabic, Thai, Cyrillic's zhe, a han
+///   character, l with a stroke, a combining acute, RLM — is glyph 32 with
+///   no width ("a zhe b": 97 32 98, lpDx 8 0 8; shalom: 32 32 32 32, lpDx
+///   0 0 0 0, the extent 0 where GetTextExtentPoint32W gives 30).
+/// - With GCP_REORDER the glyphs are in display order by the line's
+///   levels and lpOrder is where each character went ("ab shalom cd":
+///   0 1 2 6 5 4 3 7 8 9; shalom alone 3 2 1 0); nothing is shaped.
+/// - lpClass: a character at an odd level is 2 with GCP_REORDER, a digit
+///   at level 2 (beside right-to-left text) 4 with it or without, the
+///   rest 1 ("shin lamed 12": 2 2 2 4 4, without GCP_REORDER 1 1 1 4 4;
+///   "a RLM b": 1 2 1).
+/// - lpCaretPos is the left edge of the character's glyph, or for a
+///   right-to-left one its right edge less one, not below 0 — and which
+///   it is Windows reads from lpClass at the *glyph's* index, not the
+///   character's ("shin lamed 12", glyphs 1 2 space lamed shin, lpDx
+///   8 8 4 0 0: carets 20 20 19 7 15 — the digits, whose glyphs stand
+///   where the classes say 2, their right edges, and the Hebrew letters,
+///   where they say 4, their left ones; "ab shalom cd": 0 8 16 19 19 19
+///   19 20 24 31; salam, all zero wide: 0 0 0 0).
+pub fn raster_placement(units: &[u16], levels: &[u8], advances: &[i32], reorder: bool) -> crate::win32::lpk::Placement {
+    use crate::win32::{gdi::mixed, lpk};
+    let n = units.len();
+    let level = |u: usize| levels.get(u).copied().unwrap_or(0);
+    let visual: Vec<usize> = if reorder { lpk::visual_units(units, levels) } else { (0..n).collect() };
+    let classes: Vec<u8> = (0..n)
+        .map(|u| {
+            if (0x30..=0x39).contains(&units[u]) && level(u) == 2 {
+                lpk::GCPCLASS_LOCALNUMBER
+            } else if reorder && level(u) % 2 == 1 {
+                lpk::GCPCLASS_HEBREW
+            } else {
+                lpk::GCPCLASS_LATIN
+            }
+        })
+        .collect();
+    let mut placement = lpk::Placement { out: Vec::with_capacity(n), order: vec![0; n], dx: Vec::with_capacity(n), carets: Vec::new(), classes, glyphs: Vec::with_capacity(n), width: 0 };
+    for (v, &u) in visual.iter().enumerate() {
+        placement.out.push(units[u]);
+        placement.order[u] = v as u32;
+        match mixed::bitmap_byte(u32::from(units[u])) {
+            Some(byte) => {
+                placement.glyphs.push(u16::from(byte));
+                placement.dx.push(advances.get(u).copied().unwrap_or(0));
+            }
+            None => {
+                placement.glyphs.push(0x20);
+                placement.dx.push(0);
+            }
+        }
+    }
+    raster_carets(&mut placement);
+    placement
+}
+
+/// `raster_placement`'s carets and width from its lpDx.
+fn raster_carets(placement: &mut crate::win32::lpk::Placement) {
+    let mut lefts = Vec::with_capacity(placement.dx.len());
+    let mut x = 0;
+    for &dx in &placement.dx {
+        lefts.push(x);
+        x += dx;
+    }
+    placement.width = x;
+    placement.carets = placement
+        .order
+        .iter()
+        .map(|&v| {
+            let v = v as usize;
+            if placement.classes.get(v) == Some(&crate::win32::lpk::GCPCLASS_HEBREW) { (lefts[v] + placement.dx[v] - 1).max(0) } else { lefts[v] }
+        })
+        .collect();
+}
+
+/// GCP_JUSTIFY on a bitmap face (#852), as Windows widens the System
+/// font's lines (runs 50331373638, 50334625634 and 50341476912):
+/// - a line with a character the face lacks, or with no space: every
+///   glyph but the last takes an even share of what is missing to
+///   `target`, a space and a blank glyph like a letter, the last ones
+///   one more when it does not divide ("abc" 40 wider is 28 28 7;
+///   shalom, 0 wide, to 70: 23 23 24 0; "salam alaykum" to 102:
+///   10 11 11 11 11 15 11 11 11 0, its space 4 and 11);
+/// - a line of the face's own characters with spaces: the spaces take
+///   it ("ab cd" 13 wider: 8 8 17 7 8), but not one that ends the line.
+///
+/// Windows stops widening a space about 18 wider and then widens every
+/// glyph ("ab cd" 40 wider: 13 13 28 13 8), and in a line with blank
+/// glyphs sooner ("ab shalom cd" to 109: 13 13 19 6 6 6 6 19 13 8):
+/// #865.
+pub fn justify_raster(placement: &mut crate::win32::lpk::Placement, target: i32) {
+    use crate::win32::lpk::{justified, JUSTIFY_BLANK, JUSTIFY_CHARACTER};
+    let extra = target - placement.width;
+    if extra <= 0 || placement.dx.is_empty() {
+        return;
+    }
+    let lacking = placement.out.iter().zip(&placement.glyphs).any(|(&unit, &glyph)| glyph == 0x20 && unit != 0x20);
+    let kinds: Vec<u8> = placement.out.iter().map(|&unit| if unit == 0x20 && !lacking { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER }).collect();
+    placement.dx = justified(&kinds, &[], &placement.dx, extra);
+    raster_carets(placement);
 }
 
 /// GCP_JUSTIFY of a plain line (a code unit per character, in display
@@ -2181,6 +2335,95 @@ mod tests {
         let mut p = character_placement(&[5, 5, 4, 5, 4], 100, GCP_MAXEXTENT);
         justify_placement(&mut p, &units, 30);
         assert_eq!((p.dx, p.fit, p.width), (vec![5, 5, 11, 5, 4], 5, 30));
+    }
+
+    /// GetCharacterPlacementW on a bitmap face (#852), the System font's
+    /// answers on Windows (runs 50331373638 and 50334625634, `gcp System
+    /// ...`): the face's own characters with their bytes and advances,
+    /// the others glyph 32 with no width, in display order with
+    /// GCP_REORDER.
+    #[test]
+    fn a_bitmap_faces_placement_blanks_what_the_face_lacks() {
+        let w = |t: &str| t.encode_utf16().collect::<Vec<u16>>();
+        // "ab shalom cd": System's a b c d are 8 8 7 8 wide, a space 4;
+        // the Hebrew letters at level 1 (their fallback's advances are
+        // not the face's).
+        let units = w("ab \u{5e9}\u{5dc}\u{5d5}\u{5dd} cd");
+        let levels = [0, 0, 0, 1, 1, 1, 1, 0, 0, 0];
+        let advances = [8, 8, 4, 9, 7, 6, 8, 4, 7, 8];
+        let p = raster_placement(&units, &levels, &advances, true);
+        assert_eq!(p.glyphs, [97, 98, 32, 32, 32, 32, 32, 32, 99, 100]);
+        assert_eq!(p.dx, [8, 8, 4, 0, 0, 0, 0, 4, 7, 8]);
+        assert_eq!(p.order, [0, 1, 2, 6, 5, 4, 3, 7, 8, 9]);
+        assert_eq!(p.carets, [0, 8, 16, 19, 19, 19, 19, 20, 24, 31]);
+        assert_eq!(p.classes, [1, 1, 1, 2, 2, 2, 2, 1, 1, 1]);
+        assert_eq!(p.out, w("ab \u{5dd}\u{5d5}\u{5dc}\u{5e9} cd"));
+        assert_eq!(p.width, 39);
+        // Without GCP_REORDER: as it stands, every class 1, left edges.
+        let p = raster_placement(&units, &levels, &advances, false);
+        assert_eq!(p.order, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(p.carets, [0, 8, 16, 20, 20, 20, 20, 20, 24, 31]);
+        assert_eq!(p.classes, [1; 10]);
+        assert_eq!(p.out, units);
+        // shalom alone: nothing wide, every caret 0.
+        let p = raster_placement(&units[3..7], &[1; 4], &advances[3..7], true);
+        assert_eq!((p.glyphs.clone(), p.dx.clone(), p.order.clone(), p.carets.clone(), p.width), (vec![32; 4], vec![0; 4], vec![3, 2, 1, 0], vec![0; 4], 0));
+        // "shin lamed 12": the digits (level 2) class 4; the carets take
+        // their side from the class at the glyph's place.
+        let units = w("\u{5e9}\u{5dc} 12");
+        let p = raster_placement(&units, &[1, 1, 1, 2, 2], &[9, 7, 4, 8, 8], true);
+        assert_eq!(p.glyphs, [49, 50, 32, 32, 32]);
+        assert_eq!(p.dx, [8, 8, 4, 0, 0]);
+        assert_eq!(p.order, [4, 3, 2, 0, 1]);
+        assert_eq!(p.classes, [2, 2, 2, 4, 4]);
+        assert_eq!(p.carets, [20, 20, 19, 7, 15]);
+        let p = raster_placement(&units, &[1, 1, 1, 2, 2], &[9, 7, 4, 8, 8], false);
+        assert_eq!((p.classes, p.carets), (vec![1, 1, 1, 4, 4], vec![0, 0, 0, 4, 12]));
+        // Not only complex scripts: zhe, a han character, l with a
+        // stroke, RLM (at level 1: class 2, its caret a right edge).
+        let p = raster_placement(&w("a\u{416}b"), &[0; 3], &[8, 11, 8], true);
+        assert_eq!((p.glyphs, p.dx, p.carets), (vec![97, 32, 98], vec![8, 0, 8], vec![0, 8, 8]));
+        let p = raster_placement(&w("a\u{e9}\u{142}b"), &[0; 4], &[8, 8, 4, 8], true);
+        assert_eq!((p.glyphs, p.dx, p.carets), (vec![97, 233, 32, 98], vec![8, 8, 0, 8], vec![0, 8, 16, 16]));
+        let p = raster_placement(&w("a\u{200f}b"), &[0, 1, 0], &[8, 0, 8], true);
+        assert_eq!((p.glyphs, p.classes, p.carets), (vec![97, 32, 98], vec![1, 2, 1], vec![0, 7, 8]));
+    }
+
+    /// GCP_JUSTIFY on the System font (#852, the same runs): every glyph
+    /// but the last widened evenly, blanks and spaces too.
+    #[test]
+    fn a_bitmap_faces_justify_widens_every_glyph_but_the_last() {
+        let w = |t: &str| t.encode_utf16().collect::<Vec<u16>>();
+        let mut p = raster_placement(&w("abc"), &[0; 3], &[8, 8, 7], false);
+        justify_raster(&mut p, 63);
+        assert_eq!((p.dx.clone(), p.carets.clone(), p.width), (vec![28, 28, 7], vec![0, 28, 56], 63));
+        // shalom to 70: 23 23 24 0, the carets right edges less one.
+        let mut p = raster_placement(&w("\u{5e9}\u{5dc}\u{5d5}\u{5dd}"), &[1; 4], &[9, 7, 6, 8], true);
+        justify_raster(&mut p, 70);
+        assert_eq!((p.dx.clone(), p.carets.clone(), p.width), (vec![23, 23, 24, 0], vec![69, 69, 45, 22], 70));
+        // "salam alaykum" to 102: the space (4) takes its 11 like a letter.
+        let units = w("\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64a}\u{643}\u{645}");
+        let mut p = raster_placement(&units, &[1; 10], &[0, 0, 0, 0, 4, 0, 0, 0, 0, 0], true);
+        justify_raster(&mut p, 102);
+        assert_eq!(p.dx, [10, 11, 11, 11, 11, 15, 11, 11, 11, 0]);
+        assert_eq!(p.carets, [101, 101, 90, 79, 68, 53, 42, 31, 20, 9]);
+        // A target that is no wider changes nothing.
+        let mut p = raster_placement(&w("abc"), &[0; 3], &[8, 8, 7], false);
+        justify_raster(&mut p, 20);
+        assert_eq!(p.dx, [8, 8, 7]);
+        // The face's own characters with a space (run 50341476912):
+        // "ab cd" 13 wider, the space takes it; "ab cd ef" 7 wider, 3
+        // and 4 (the same run: 8 8 7 7 8 8 8 4).
+        let mut p = raster_placement(&w("ab cd"), &[0; 5], &[8, 8, 4, 7, 8], true);
+        justify_raster(&mut p, 48);
+        assert_eq!((p.dx.clone(), p.carets.clone()), (vec![8, 8, 17, 7, 8], vec![0, 8, 16, 33, 40]));
+        let mut p = raster_placement(&w("ab cd ef"), &[0; 8], &[8, 8, 4, 7, 8, 4, 8, 4], true);
+        justify_raster(&mut p, 58);
+        assert_eq!(p.dx, [8, 8, 7, 7, 8, 8, 8, 4]);
+        // "abcd shin" 40 wider: no space, every glyph but the last.
+        let mut p = raster_placement(&w("abcd\u{5e9}"), &[0, 0, 0, 0, 1], &[8, 8, 7, 8, 9], true);
+        justify_raster(&mut p, 81);
+        assert_eq!((p.dx.clone(), p.carets.clone()), (vec![20, 20, 20, 21, 0], vec![0, 20, 40, 60, 80]));
     }
 
     /// nGlyphs and the glyphs of a linked font, as Windows reports them
