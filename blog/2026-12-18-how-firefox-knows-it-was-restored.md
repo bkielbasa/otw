@@ -1,7 +1,7 @@
 ---
 title: "How Firefox knows it was restored: SWP_FRAMECHANGED, not WM_SIZE, and the thread a window procedure runs on"
 date: 2026-12-18
-issue: [683]
+issue: [683, 713]
 tags: [firefox, user32, debugging, concurrency, emulation]
 description: "Restored from the taskbar, Firefox kept showing the frame from before it was minimized. It decides whether it is minimized only on a WM_WINDOWPOSCHANGED that carries SWP_FRAMECHANGED, by reading GetWindowPlacement. The first fix then crashed Gecko, because the restore ran Firefox's window procedure on the wrong thread. The crash was found by symbolicating a raw xul.dll offset with Mozilla's public symbol server."
 ---
@@ -181,6 +181,56 @@ After that, Firefox restored from the taskbar in every case tried in the
 VM (focused or not, maximized or not, with Notepad Next starting or in front),
 without a crash.
 
+## The same bug, one flag over
+
+The same day, a second crash came in with the same address,
+`xul.dll+0x8e8a3c`, `nsThread::DispatchToQueue` with a null `mEvents`.
+This time nothing had been minimized. Firefox's picture was dragged out of
+a page and dropped into another program (or onto the desktop), and the next
+key Firefox got, Win+R, killed it with exit code 253. Before the restore
+fix, the same steps stopped it on `MOZ_RELEASE_ASSERT(NS_IsMainThread())`
+instead. Without a drag first, Win+R was harmless.
+
+Win+R opens the shell's Run dialog, so Firefox loses the foreground. OTW
+told the program the way it had told it about the taskbar's activation: a
+flag in the process's window state, "this program was deactivated", taken
+by whichever thread looked for messages first. That thread then sent the
+active window `WM_NCACTIVATE`, `WM_ACTIVATE`, `WM_ACTIVATEAPP` and
+`WM_KILLFOCUS`, running Firefox's main window procedure on itself. The fix
+for activation had not touched it: activation and deactivation were two
+flags, and only one had been audited.
+
+Why did it take a drag to show? While Firefox is idle, its main thread
+sleeps in `MsgWaitForMultipleObjects`, which did not count the flag, so
+the main thread never took it. Without a drag, the flag was evidently
+taken by the main thread when it next woke for something else; after a
+drag, by another of Firefox's threads. We did not pin down which thread
+that was or what the drag left running; the point is that the code
+allowed it. A latent race like this needs only a change in timing to
+fire.
+
+```mermaid
+sequenceDiagram
+    participant S as Shell (Win+R)
+    participant Q as Firefox window state
+    participant W as Firefox worker thread
+    participant M as Firefox main thread
+    S->>Q: pending_deactivate = true
+    Note over M: asleep in MsgWaitForMultipleObjects<br/>(flag not counted, not woken)
+    W->>Q: PeekMessage: takes the flag (before)
+    W->>W: WM_ACTIVATE / WM_KILLFOCUS to the main window
+    Note over W: Gecko on a thread without an event queue: crash
+    Q-->>M: after: only the active window's thread takes it,<br/>and its wait wakes for it
+    M->>M: WM_ACTIVATE / WM_KILLFOCUS on the main thread
+```
+
+The fix is the same as before: the deactivation is taken only by the
+thread that owns the active window, counts as waiting input for that
+thread (so `MsgWaitForMultipleObjects` returns), and the desktop wakes the
+program's waits when it sets the flag. With it, Firefox took drops into
+another program and onto the desktop, then Win+R, typing and new tabs,
+without a crash.
+
 ## What to take from it
 
 - Firefox learns that it was minimized or restored only from a
@@ -195,6 +245,10 @@ without a crash.
   system starts itself (taskbar, activation). A bug here can stay hidden
   for a long time if the handler that runs on the wrong thread does
   nothing much. It shows up once the handler does real work.
+- When you find one piece of deferred work run on the wrong thread, look
+  for its siblings. Here activation was fixed and deactivation, a flag
+  right next to it, had the same bug, and it surfaced only when an
+  unrelated feature (a drag) changed which threads were awake.
 - When you have a raw offset in a Mozilla DLL, there is no need for a
   debugger or a symbol download: read the `RSDS` record from the PE and ask
   Mozilla's symbolication service.
