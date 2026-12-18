@@ -30,12 +30,22 @@
  * width, the caller's piDx, SSA_DZWG, numbers beside Hebrew at bidi
  * level 2, fOverrideDirection, fDigitSubstitute's Arabic digits, and the
  * System raster font, measured and drawn as TextOutW and DrawTextW.
+ * Then (#799): items through embeddings, overrides and isolates
+ * (RLE/RLO/RLI/FSI ... PDF/PDI), fNeutralOverride, fNumericOverride,
+ * fInvertPreBoundDir and fLinkStringBefore/After; ScriptShape's
+ * fInhibitSymSwap, fInhibitLigate, fDisplayZWG and fCharShape;
+ * ScriptBreak by its item's script; pbInClass; SSA_GCP and SSA_LAYOUTRTL;
+ * SSA_METAFILE on a memory DC and on a metafile DC (its EXTTEXTOUTW
+ * records counted); the item
+ * chain on the System raster font; and fDigitSubstitute in DejaVu Sans,
+ * which has the Arabic-Indic digits.
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
 #include <usp10.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 static int checks, failures;
 
@@ -55,7 +65,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 820
+#define H 1000
 
 static DWORD *bits_a, *bits_b;
 
@@ -600,6 +610,263 @@ static void controls(HDC dc, HDC ref, int y) {
     SelectObject(ref, old_b);
 }
 
+/* Each item's (position, level, fRTL, fOverrideDirection) printed. */
+static int items_of(const WCHAR *s, SCRIPT_CONTROL *c, SCRIPT_STATE *st, SCRIPT_ITEM *items, const char *what) {
+    int count = 0;
+    HRESULT hr = ScriptItemize(s, lstrlenW(s), 16, c, st, items, &count);
+    printf("items of %s: hr=%08lx", what, hr);
+    for (int i = 0; i < count; i++)
+        printf(" [%d level %d rtl %d override %d linkb %d linka %d]", items[i].iCharPos, items[i].a.s.uBidiLevel, items[i].a.fRTL,
+               items[i].a.s.fOverrideDirection, items[i].a.fLinkBefore, items[i].a.fLinkAfter);
+    printf("\n");
+    return count;
+}
+
+/* The level of the item character `cp` is in. */
+static int level_at(const SCRIPT_ITEM *items, int count, int cp) {
+    for (int i = count - 1; i >= 0; i--)
+        if (items[i].iCharPos <= cp)
+            return items[i].a.s.uBidiLevel;
+    return -1;
+}
+
+/* ScriptShape of `s` as one item of `a` on dc; the glyph count. */
+static int shape_one(HDC dc, const WCHAR *s, SCRIPT_ANALYSIS *a, WORD *glyphs, SCRIPT_VISATTR *va, HRESULT *hr_out) {
+    SCRIPT_CACHE sc = 0;
+    WORD clusters[32];
+    int ng = 0;
+    HRESULT hr = ScriptShape(dc, &sc, s, lstrlenW(s), 32, a, glyphs, clusters, va, &ng);
+    ScriptFreeCache(&sc);
+    if (hr_out)
+        *hr_out = hr;
+    return SUCCEEDED(hr) ? ng : -1;
+}
+
+static void issue799(HDC dc, HDC ref, int y) {
+    SCRIPT_ITEM items[16];
+    SCRIPT_CONTROL control = {0};
+    SCRIPT_STATE state = {0};
+    int count;
+    /* Embeddings, overrides, isolates. */
+    count = items_of(L"a\x202b" L"b\x202c" L"c", &control, &state, items, "a RLE b PDF c");
+    check(level_at(items, count, 2) == 2 && level_at(items, count, 4) == 0, "RLE embeds Latin at level 2", -3);
+    count = items_of(L"\x202e" L"abc\x202c", &control, &state, items, "RLO abc PDF");
+    {
+        int k = count - 1;
+        while (k > 0 && items[k].iCharPos > 1)
+            k--;
+        check(items[k].a.s.uBidiLevel == 1 && items[k].a.fRTL && items[k].a.s.fOverrideDirection, "RLO overrides Latin right to left", -3);
+    }
+    count = items_of(L"a \x2067" L"b\x2069 c", &control, &state, items, "a RLI b PDI c");
+    check(level_at(items, count, 3) == 2 && level_at(items, count, 6) == 0, "RLI isolates b at level 2", -3);
+    count = items_of(L"x\x2068\x05d0\x2069y", &control, &state, items, "x FSI alef PDI y");
+    check(level_at(items, count, 2) == 1 && level_at(items, count, 4) == 0, "FSI takes the Hebrew's direction", -3);
+    /* The control's overrides and bounds. */
+    count = items_of(L"\x05d0 \x05d1", &control, &state, items, "alef space bet");
+    check(level_at(items, count, 1) == 1, "a space between Hebrew letters is right to left", -3);
+    control.fNeutralOverride = 1;
+    count = items_of(L"\x05d0 \x05d1", &control, &state, items, "alef space bet (fNeutralOverride)");
+    check(level_at(items, count, 1) == 0, "fNeutralOverride: the space at the paragraph's direction", -3);
+    control.fNeutralOverride = 0;
+    control.fNumericOverride = 1;
+    count = items_of(L"\x05d0 12", &control, &state, items, "alef 12 (fNumericOverride)");
+    check(level_at(items, count, 2) == 0, "fNumericOverride: the digits at level 0", -3);
+    control.fNumericOverride = 0;
+    control.fInvertPreBoundDir = 1;
+    count = items_of(L"!\x05d0", &control, &state, items, "! alef (fInvertPreBoundDir)");
+    check(level_at(items, count, 0) == 1, "fInvertPreBoundDir: right to left before the string", -3);
+    control.fInvertPreBoundDir = 0;
+    control.fLinkStringBefore = 1;
+    control.fLinkStringAfter = 1;
+    count = items_of(L"ab \x0644", &control, &state, items, "ab lam (fLinkString*)");
+    check(count >= 2 && items[0].a.fLinkBefore && items[count - 1].a.fLinkAfter, "fLinkStringBefore/After link the end items", -3);
+    memset(&control, 0, sizeof control);
+    /* ScriptShape's state flags, in DejaVu Sans (Hebrew and Arabic). */
+    HFONT dejavu = font_of(L"DejaVu Sans", 24), tahoma = font_of(L"Tahoma", 24);
+    HGDIOBJ old = SelectObject(dc, dejavu);
+    WORD glyphs[32], cmap[4];
+    SCRIPT_VISATTR va[32];
+    SCRIPT_CACHE sc = 0;
+    HRESULT hr;
+    count = items_of(L"\x05d0(\x05d1", 0, 0, items, "alef ( bet");
+    ScriptGetCMap(dc, &sc, L"()", 2, 0, cmap);
+    SCRIPT_ANALYSIS a = items[0].a;
+    int ng = shape_one(dc, L"\x05d0(\x05d1", &a, glyphs, va, &hr);
+    printf("Hebrew bracket: hr=%08lx glyphs %d: %u %u %u, cmap ( %u ) %u\n", hr, ng, glyphs[0], glyphs[1], glyphs[2], cmap[0], cmap[1]);
+    check(ng == 3 && glyphs[1] == cmap[1], "a right-to-left bracket is mirrored", -3);
+    a.s.fInhibitSymSwap = 1;
+    ng = shape_one(dc, L"\x05d0(\x05d1", &a, glyphs, va, &hr);
+    printf("Hebrew bracket fInhibitSymSwap: glyphs %d: %u %u %u\n", ng, glyphs[0], glyphs[1], glyphs[2]);
+    check(ng == 3 && glyphs[1] == cmap[0], "fInhibitSymSwap keeps the bracket", -3);
+    /* fDisplayZWG: a ZWJ shown. */
+    SelectObject(dc, dejavu);
+    count = items_of(L"a\x200d" L"b", 0, 0, items, "a ZWJ b");
+    a = items[0].a;
+    ng = shape_one(dc, L"a\x200d" L"b", &a, glyphs, va, &hr);
+    int hidden = ng == 3 && va[1].fZeroWidth;
+    a.s.fDisplayZWG = 1;
+    ng = shape_one(dc, L"a\x200d" L"b", &a, glyphs, va, &hr);
+    printf("ZWJ: zero width %d, with fDisplayZWG %d\n", hidden, ng == 3 ? va[1].fZeroWidth : -1);
+    check(hidden && ng == 3 && !va[1].fZeroWidth, "fDisplayZWG shows a joiner", -3);
+    /* fCharShape: not implemented (MSDN): presentation forms as they are. */
+    count = items_of(L"\xfedf\xfe8e", 0, 0, items, "presentation forms");
+    a = items[0].a;
+    WORD g2[32];
+    ng = shape_one(dc, L"\xfedf\xfe8e", &a, glyphs, va, &hr);
+    a.s.fCharShape = 1;
+    int ng2 = shape_one(dc, L"\xfedf\xfe8e", &a, g2, va, &hr);
+    check(ng == ng2 && ng > 0 && !memcmp(glyphs, g2, ng * sizeof(WORD)), "fCharShape changes nothing", -3);
+    ScriptFreeCache(&sc);
+    /* fInhibitLigate: salam in Tahoma without its lam-alef. */
+    SelectObject(dc, tahoma);
+    count = items_of(L"\x0633\x0644\x0627\x0645", 0, 0, items, "salam");
+    a = items[0].a;
+    ng = shape_one(dc, L"\x0633\x0644\x0627\x0645", &a, glyphs, va, &hr);
+    a.s.fInhibitLigate = 1;
+    ng2 = shape_one(dc, L"\x0633\x0644\x0627\x0645", &a, glyphs, va, &hr);
+    printf("salam Tahoma: %d glyphs, fInhibitLigate %d\n", ng, ng2);
+    check(ng == 3 && ng2 == 4, "fInhibitLigate: no lam-alef", -3);
+    /* ScriptBreak by the item's script. */
+    {
+        SCRIPT_LOGATTR la[8];
+        const WCHAR *ksha = L"\x0915\x094d\x0937";
+        items_of(ksha, 0, 0, items, "ksha");
+        ScriptBreak(ksha, 3, &items[0].a, la);
+        printf("ksha ScriptBreak char stops %d%d%d\n", la[0].fCharStop, la[1].fCharStop, la[2].fCharStop);
+        check(la[0].fCharStop && !la[1].fCharStop && !la[2].fCharStop, "Devanagari ksha is one caret stop", -3);
+        const WCHAR *thai = L" \x0e34";
+        items_of(L"\x0e01", 0, 0, items, "Thai ko kai");
+        ScriptBreak(thai, 2, &items[0].a, la);
+        printf("Thai lone vowel ScriptBreak fInvalid %d\n", la[1].fInvalid);
+        check(la[1].fInvalid, "a Thai vowel with no consonant is invalid", -3);
+    }
+    /* fDigitSubstitute in DejaVu Sans: Arabic-Indic digits it has. */
+    SelectObject(dc, dejavu);
+    control.uDefaultLanguage = LANG_ARABIC;
+    state.fDigitSubstitute = 1;
+    count = items_of(L"abc 123", &control, &state, items, "abc 123 (Arabic digits, DejaVu Sans)");
+    if (count == 2) {
+        WORD latin[3];
+        ScriptGetCMap(dc, &sc, L"\x0661\x0662\x0663", 3, 0, cmap);
+        ScriptGetCMap(dc, &sc, L"123", 3, 0, latin);
+        a = items[1].a;
+        ng = shape_one(dc, L"123", &a, glyphs, va, &hr);
+        printf("DejaVu Arabic digits: glyphs %u %u %u, cmap U+0661.. %u %u %u, of 1 2 3 %u %u %u\n", glyphs[0], glyphs[1], glyphs[2], cmap[0], cmap[1], cmap[2], latin[0], latin[1], latin[2]);
+        check(ng == 3 && cmap[0] && glyphs[0] == cmap[0] && glyphs[2] == cmap[2] && glyphs[0] != latin[0], "DejaVu Sans shapes 123 as Arabic-Indic digits", -3);
+        ScriptFreeCache(&sc);
+    } else
+        check(0, "abc 123 is two items", -3);
+    SCRIPT_STRING_ANALYSIS ssa = analyse(dc, L"abc 123", 0, 0, &control, &state, 0, "DejaVu abc 123 Arabic digits");
+    if (ssa) {
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&ssa);
+    }
+    memset(&control, 0, sizeof control);
+    memset(&state, 0, sizeof state);
+    y += 30;
+    SelectObject(dc, old);
+    /* pbInClass: Latin letters as Hebrew. */
+    {
+        static const BYTE hebrew[3] = {2, 2, 2};
+        SCRIPT_STRING_ANALYSIS c = 0;
+        hr = ScriptStringAnalyse(dc, L"abc", 3, 32, -1, SSA_GLYPHS, 0, 0, 0, 0, 0, hebrew, &c);
+        int x = -1;
+        if (hr == S_OK) {
+            ScriptStringCPtoX(c, 0, FALSE, &x);
+            printf("pbInClass hebrew abc: width %ld, a's leading edge %d\n", ScriptString_pSize(c)->cx, x);
+            check(x == ScriptString_pSize(c)->cx, "pbInClass lays abc right to left", -3);
+            ScriptStringFree(&c);
+        } else
+            check(0, "ScriptStringAnalyse with pbInClass", -3);
+    }
+    /* SSA_GCP and SSA_LAYOUTRTL: accepted, the same string. */
+    ssa = analyse(dc, L"Plain text", SSA_GCP | SSA_LAYOUTRTL, 0, 0, 0, 0, "SSA_GCP | SSA_LAYOUTRTL");
+    check(width_of(ssa) == extent(ref, L"Plain text"), "SSA_GCP | SSA_LAYOUTRTL: the same width", -3);
+    ScriptStringFree(&ssa);
+    /* SSA_METAFILE on the memory DC: TextOutW's pixels. */
+    const WCHAR *meta = L"Metafile text";
+    ssa = analyse(dc, meta, SSA_METAFILE, 0, 0, 0, 0, "SSA_METAFILE");
+    if (ssa) {
+        check(ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE) == S_OK, "SSA_METAFILE ScriptStringOut", -3);
+        TextOutW(ref, 10, y, meta, lstrlenW(meta));
+        int same = same_rows(y, 30);
+        printf("SSA_METAFILE %s TextOutW\n", same ? "draws as" : "differs from");
+        check(same, "SSA_METAFILE draws TextOutW's pixels", -3);
+        ScriptStringFree(&ssa);
+    }
+    y += 30;
+    /* SSA_METAFILE on a metafile DC, played back. */
+    {
+        HDC emf = CreateEnhMetaFileW(ref, 0, 0, 0);
+        HFONT font = (HFONT)GetCurrentObject(dc, OBJ_FONT);
+        SelectObject(emf, font);
+        SetBkMode(emf, TRANSPARENT);
+        SCRIPT_STRING_ANALYSIS e = 0;
+        hr = ScriptStringAnalyse(emf, meta, lstrlenW(meta), 64, -1, SSA_GLYPHS | SSA_METAFILE, 0, 0, 0, 0, 0, 0, &e);
+        HRESULT out = E_FAIL;
+        if (hr == S_OK) {
+            out = ScriptStringOut(e, 10, y, 0, 0, 0, 0, FALSE);
+            ScriptStringFree(&e);
+        }
+        HENHMETAFILE h = CloseEnhMetaFile(emf);
+        UINT bytes = h ? GetEnhMetaFileBits(h, 0, 0) : 0;
+        int texts = 0;
+        if (bytes) {
+            BYTE *buf = malloc(bytes);
+            GetEnhMetaFileBits(h, bytes, buf);
+            for (UINT at = 0; at + 8 <= bytes;) {
+                DWORD type = *(DWORD *)(buf + at), size = *(DWORD *)(buf + at + 4);
+                if (type == EMR_EXTTEXTOUTW)
+                    texts++;
+                if (size < 8)
+                    break;
+                at += size;
+            }
+            free(buf);
+        }
+        printf("metafile DC SSA_METAFILE: analyse hr=%08lx out hr=%08lx, %u bytes, %d EXTTEXTOUTW records\n", hr, out, bytes, texts);
+        check(hr == S_OK && out == S_OK && texts >= 1, "SSA_METAFILE records ExtTextOutW", -3);
+        if (h)
+            DeleteEnhMetaFile(h);
+    }
+    /* The item chain on the System raster font. */
+    HGDIOBJ old_a = SelectObject(dc, GetStockObject(SYSTEM_FONT)), old_b = SelectObject(ref, GetStockObject(SYSTEM_FONT));
+    {
+        const WCHAR *sys = L"Raster chain";
+        int n = lstrlenW(sys), x = 10, total = 0, noglyph = 1;
+        count = items_of(sys, 0, 0, items, "Raster chain");
+        sc = 0;
+        for (int k = 0; k < count; k++) {
+            int start = items[k].iCharPos, len = items[k + 1].iCharPos - start, adv[32];
+            WORD cl[32];
+            GOFFSET off[32];
+            ABC abc;
+            hr = ScriptShape(dc, &sc, sys + start, len, 32, &items[k].a, glyphs, cl, va, &ng);
+            noglyph &= SUCCEEDED(hr) && items[k].a.fNoGlyphIndex && glyphs[0] == sys[start];
+            hr = ScriptPlace(dc, &sc, glyphs, ng, va, &items[k].a, adv, off, &abc);
+            ScriptTextOut(dc, &sc, x, y, 0, 0, &items[k].a, 0, 0, glyphs, ng, adv, 0, off);
+            for (int g = 0; g < ng; g++)
+                x += adv[g], total += adv[g];
+        }
+        LONG height = 0;
+        TEXTMETRICW tm;
+        GetTextMetricsW(ref, &tm);
+        ScriptCacheGetHeight(dc, &sc, &height);
+        ScriptFreeCache(&sc);
+        TextOutW(ref, 10, y, sys, n);
+        int same = same_rows(y, 30);
+        printf("Raster chain: fNoGlyphIndex %d, width %d (GetTextExtentPoint32W %d), height %ld (%ld), ScriptTextOut %s TextOutW\n", noglyph, total, extent(ref, sys), height,
+               tm.tmHeight, same ? "draws as" : "differs from");
+        check(noglyph, "ScriptShape on a raster font sets fNoGlyphIndex", -3);
+        check(total == extent(ref, sys) && height == tm.tmHeight, "the raster chain measures as GetTextExtentPoint32W", -3);
+        check(same, "the raster chain draws TextOutW's pixels", -3);
+    }
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+    DeleteObject(dejavu);
+    DeleteObject(tahoma);
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
     HDC a = dib(&bits_a), b = dib(&bits_b);
@@ -613,6 +880,7 @@ int main(void) {
     helpers();
     opentype(a);
     controls(a, b, 480);
+    issue799(a, b, 800);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;

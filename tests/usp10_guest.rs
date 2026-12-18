@@ -10,8 +10,12 @@
 //! pixels. Then (#795) an "&File" menu string in each SSA_HOTKEY mode
 //! against DrawTextW, SSA_FIT, piDx, SSA_DZWG, the item chain's
 //! SCRIPT_CONTROL and SCRIPT_STATE, and the System raster font against
-//! TextOutW. Exit code: the number of failed checks; each prints a FAIL
-//! line.
+//! TextOutW. Then (#799) items through bidi embeddings, overrides and
+//! isolates and SCRIPT_CONTROL's overrides and bounds, ScriptShape's
+//! SCRIPT_STATE flags, ScriptBreak by script, pbInClass, SSA_METAFILE
+//! (on a metafile DC too), the item chain on the System raster font and
+//! Arabic-Indic digits in DejaVu Sans. Exit code: the number of failed
+//! checks; each prints a FAIL line.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -67,6 +71,18 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             "piDx 20 30 40: hr=00000000 size 90x",
             "System font: ScriptStringOut draws as TextOutW",
             "System font SSA_HOTKEY draws as DrawTextW",
+            // #799.
+            "items of a RLE b PDF c: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0] [2 level 2",
+            "items of RLO abc PDF: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0] [1 level 1 rtl 1 override 1",
+            "items of a RLI b PDI c: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0] [3 level 2 rtl 0 override 0 linkb 0 linka 0] [4 level 0",
+            "Hebrew bracket fInhibitSymSwap: glyphs 3: 1320 11 1319",
+            "ZWJ: zero width 1, with fDisplayZWG 0",
+            "salam Tahoma: 3 glyphs, fInhibitLigate 4",
+            "ksha ScriptBreak char stops 100",
+            "Thai lone vowel ScriptBreak fInvalid 1",
+            "DejaVu Arabic digits: glyphs 1410 1411 1412, cmap U+0661.. 1410 1411 1412, of 1 2 3 20 21 22",
+            "SSA_METAFILE draws as TextOutW",
+            "Raster chain: fNoGlyphIndex 1, width 82 (GetTextExtentPoint32W 82), height 16 (16), ScriptTextOut draws as TextOutW",
         ] {
             assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }
