@@ -497,10 +497,14 @@ pub fn bar_rects(shared: &crate::win32::SharedState, hwnd: u32) -> Vec<Rect> {
         y += CAPTION_HEIGHT;
     }
     let mut x = frame;
+    // (Right to left in a mirrored window, #811.)
+    let rtl = user::rtl::mirrored(window);
+    let window_width = window.width;
     bar_widths(shared, &menu.items)
         .into_iter()
         .map(|width| {
-            let rect = Rect::new(wx + x, wy + y + 1, wx + x + width, wy + y + MENU_HEIGHT - 1);
+            let left = if rtl { window_width - x - width } else { x };
+            let rect = Rect::new(wx + left, wy + y + 1, wx + left + width, wy + y + MENU_HEIGHT - 1);
             x += width;
             rect
         })

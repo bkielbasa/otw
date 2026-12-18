@@ -5469,6 +5469,27 @@ fn message_box_owner(gui: &crate::win32::GuiState, owner: u32) -> (u32, u32) {
 }
 
 const MB_TASKMODAL: u32 = 0x2000;
+/// MessageBox's MB_RIGHT: the text right-justified.
+const MB_RIGHT: u32 = 0x0008_0000;
+/// MB_RTLREADING: the box mirrored and its text read right to left
+/// (Microsoft's "Window layout and mirroring": message boxes do not
+/// inherit a layout; MB_RTLREADING mirrors one).
+const MB_RTLREADING: u32 = 0x0010_0000;
+const WS_EX_RTLREADING: u32 = 0x2000;
+
+/// A message box's extended style: a modal frame, mirrored and right to
+/// left reading with MB_RTLREADING (#811).
+fn message_box_ex_style(kind: u32) -> u32 {
+    let mirrored = if kind & MB_RTLREADING != 0 { crate::win32::user::rtl::WS_EX_LAYOUTRTL | WS_EX_RTLREADING } else { 0 };
+    user::WS_EX_DLGMODALFRAME | mirrored
+}
+
+/// A message box's text control's style: SS_NOPREFIX, and SS_RIGHT with
+/// MB_RIGHT (#811).
+fn message_box_text_style(kind: u32) -> u32 {
+    const SS_RIGHT: u32 = 0x2;
+    WS_CHILD | WS_VISIBLE | 0x80 | if kind & MB_RIGHT != 0 { SS_RIGHT } else { 0 }
+}
 
 /// The windows an MB_TASKMODAL box with no owner disables while it is
 /// up, as on Windows: the calling thread's top-level windows that are
@@ -5626,7 +5647,7 @@ fn make_message_box(
         ctx,
         memory,
         CreateParams {
-            ex_style: user::WS_EX_DLGMODALFRAME,
+            ex_style: message_box_ex_style(kind),
             class: "#32770".into(),
             title: title.0,
             title_wide: title.1,
@@ -5659,7 +5680,7 @@ fn make_message_box(
             title: wide_title(text).0,
             title_wide: wide_title(text).1,
             wide,
-            style: WS_CHILD | WS_VISIBLE | 0x80,
+            style: message_box_text_style(kind),
             x: text_x,
             y: 16,
             width: text_w + 8,
@@ -7745,6 +7766,19 @@ mod tests {
             assert!(width <= label.width, "{line:?} {width} wide in a static {} wide", label.width);
             assert!(2 * height <= label.height, "two lines of {height} in a static {} high", label.height);
         }
+    }
+
+    #[test]
+    fn mb_rtlreading_mirrors_a_message_box_and_mb_right_justifies_its_text() {
+        // (#811: Microsoft's "Window layout and mirroring": MB_RTLREADING
+        // mirrors a message box; MB_RIGHT right-justifies its text.)
+        let layout_rtl = crate::win32::user::rtl::WS_EX_LAYOUTRTL;
+        assert_eq!(message_box_ex_style(0), user::WS_EX_DLGMODALFRAME);
+        assert_eq!(message_box_ex_style(MB_RTLREADING), user::WS_EX_DLGMODALFRAME | layout_rtl | WS_EX_RTLREADING);
+        assert_eq!(message_box_ex_style(MB_RIGHT) & layout_rtl, 0, "MB_RIGHT alone does not mirror it");
+        assert_eq!(message_box_text_style(0) & 0x3, 0, "SS_LEFT");
+        assert_eq!(message_box_text_style(MB_RIGHT) & 0x3, 0x2, "SS_RIGHT");
+        assert_ne!(message_box_text_style(MB_RIGHT) & 0x80, 0, "SS_NOPREFIX kept");
     }
 
     #[test]

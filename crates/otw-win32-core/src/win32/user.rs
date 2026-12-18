@@ -26,6 +26,9 @@ use crate::{
 
 pub const DESKTOP_HWND: u32 = 0x0000_0010;
 
+/// Mirrored windows' layout (#811).
+pub mod rtl;
+
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;
 pub const WS_CHILD: u32 = 0x4000_0000;
@@ -352,7 +355,12 @@ pub fn nc_insets_for(style: u32, ex_style: u32, menu: bool) -> (i32, i32, i32, i
     insets.2 += edge;
     insets.3 += edge;
     if style & WS_VSCROLL != 0 {
-        insets.2 += SCROLL_SIZE;
+        // (At the left of a mirrored window, #811.)
+        if rtl::scroll_bar_left(ex_style) {
+            insets.0 += SCROLL_SIZE;
+        } else {
+            insets.2 += SCROLL_SIZE;
+        }
     }
     if style & WS_HSCROLL != 0 {
         insets.3 += SCROLL_SIZE;
@@ -379,7 +387,8 @@ pub fn origin_in_top(gui: &GuiState, hwnd: u32) -> Option<(u32, i32, i32)> {
     let parent = gui.window(window.parent)?;
     let (top, px, py) = origin_in_top(gui, window.parent)?;
     let (l, t, _, _) = nc_insets(parent);
-    Some((top, px + l + window.x, py + t + window.y))
+    // (In a mirrored parent x is measured from its right edge, #811.)
+    Some((top, px + l + rtl::child_left(parent, window), py + t + window.y))
 }
 
 /// Screen position of a window's top-left corner.
@@ -573,7 +582,7 @@ pub fn child_at(gui: &GuiState, hwnd: u32, sx: i32, sy: i32) -> u32 {
                 continue;
             }
             let rect = Rect::sized(
-                cx + child_window.x,
+                cx + rtl::child_left(window, child_window),
                 cy + child_window.y,
                 child_window.width,
                 child_window.height,
@@ -662,8 +671,16 @@ pub fn shown_rects(window: &GuestWindow, width: i32, height: i32) -> Vec<Rect> {
 }
 
 /// Rectangles of the caption buttons in window coordinates:
-/// (close, maximize, minimize).
+/// (close, maximize, minimize). A mirrored window's are at its left, the
+/// close button leftmost (#811).
 pub fn caption_buttons(window: &GuestWindow) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
+    let (close, max, min) = caption_buttons_ltr(window);
+    let flip = |rect: Option<Rect>| rect.map(|r| rtl::window_rect_flip(window, r));
+    (flip(close), flip(max), flip(min))
+}
+
+/// [`caption_buttons`] as a window laid out left to right has them.
+fn caption_buttons_ltr(window: &GuestWindow) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
     if window.style & WS_CAPTION != WS_CAPTION || window.style & WS_SYSMENU == 0 {
         return (None, None, None);
     }
@@ -720,8 +737,10 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
             if min.is_some_and(|r| r.contains(x, y)) {
                 return HTMINBUTTON;
             }
+            // (The icon at a mirrored window's right, #811.)
+            let near = if rtl::mirrored(window) { window.width - 1 - x } else { x };
             if window.style & WS_SYSMENU != 0
-                && x < frame + 18
+                && near < frame + 18
                 && window.ex_style & WS_EX_TOOLWINDOW == 0
             {
                 return HTSYSMENU;
@@ -736,20 +755,11 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
         }
     }
     let (l, t, r, b) = nc_insets(window);
-    if scroll_style(window) & WS_VSCROLL != 0
-        && x >= window.width - r
-        && x < window.width - r + SCROLL_SIZE
-        && y >= t
-        && y < window.height - b
-    {
+    let (vertical, horizontal, _) = rtl::scroll_bar_rects(window, scroll_style(window));
+    if vertical.is_some_and(|rect| rect.contains(x, y)) {
         return HTVSCROLL;
     }
-    if scroll_style(window) & WS_HSCROLL != 0
-        && y >= window.height - b
-        && y < window.height - b + SCROLL_SIZE
-        && x >= l
-        && x < window.width - r
-    {
+    if horizontal.is_some_and(|rect| rect.contains(x, y)) {
         return HTHSCROLL;
     }
     if x >= l && y >= t && x < window.width - r && y < window.height - b {
@@ -1170,8 +1180,8 @@ fn hover_message(gui: &GuiState, hover: crate::win32::MouseHover) -> GuestMessag
     if hover.nonclient {
         GuestMessage { hwnd: hover.hwnd, message: WM_NCMOUSEHOVER, wparam: hover.hit as u32, lparam: make_long(hover.at.0, hover.at.1) }
     } else {
-        let (cx, cy) = client_screen_origin(gui, hover.hwnd);
-        GuestMessage { hwnd: hover.hwnd, message: WM_MOUSEHOVER, wparam: key_flags(gui), lparam: make_long(hover.at.0 - cx, hover.at.1 - cy) }
+        let (x, y) = rtl::screen_to_client(gui, hover.hwnd, hover.at.0, hover.at.1);
+        GuestMessage { hwnd: hover.hwnd, message: WM_MOUSEHOVER, wparam: key_flags(gui), lparam: make_long(x, y) }
     }
 }
 
@@ -1320,7 +1330,7 @@ pub fn caption_title(shared: &SharedState, window: &GuestWindow) -> Option<crate
     let frame = frame_width(window.style, window.ex_style);
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
     let text_x = if window.style & WS_SYSMENU != 0 && !tool { frame + 20 } else { frame + 3 };
-    let (close, max, min) = caption_buttons(window);
+    let (close, max, min) = caption_buttons_ltr(window);
     let limit = min.or(max).or(close).map(|r| r.left - 2).unwrap_or(window.width - frame);
     let room = limit - text_x;
     let line = FaceLine::new_in(shared, face, &units);
@@ -1393,6 +1403,10 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     with_painter(shared, hwnd, false, |p| {
         let (w, h) = (window.width, window.height);
         let frame = frame_width(window.style, window.ex_style);
+        // A mirrored window's non-client area is the mirror image of its
+        // parts' places (#811): x measured from its right edge.
+        let rtl = rtl::mirrored(&window);
+        let near = |x: i32, width: i32| if rtl { w - x - width } else { x };
         let mut y = 0;
         if frame >= 3 {
             // Flat and dark: a one-pixel outline (the accent while the
@@ -1421,21 +1435,22 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let text_color = if active { sys_color(9) } else { sys_color(19) };
             let mut text_x = frame + 3;
             if window.style & WS_SYSMENU != 0 && !tool {
+                let icon_x = near(frame + 2, 16);
                 match &class_icon {
                     Some(icon) => {
                         for (index, pixel) in icon.pixels.iter().enumerate() {
                             if let Some(rgb) = pixel {
                                 let (ix, iy) =
                                     (index as i32 % icon.width, index as i32 / icon.width);
-                                p.pixel(frame + 2 + ix, y + 1 + iy, *rgb);
+                                p.pixel(icon_x + ix, y + 1 + iy, *rgb);
                             }
                         }
                     }
-                    None => draw_small_icon(p, frame + 2, y + 1),
+                    None => draw_small_icon(p, icon_x, y + 1),
                 }
                 text_x = frame + 20;
             }
-            let (close, max, min) = caption_buttons(&window);
+            let (close, max, min) = caption_buttons_ltr(&window);
             let limit = min
                 .or(max)
                 .or(close)
@@ -1445,7 +1460,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let text_y = y + (caption - face.height) / 2;
             match caption_line {
                 Some(line) => {
-                    p.line_in(face, text_x, text_y, &line, text_color);
+                    let width = line.width(face);
+                    p.line_in(face, near(text_x, width), text_y, &line, text_color);
                 }
                 None => {
                     let title = &crate::win32::unicode::string_to_ansi(&window.title)[..];
@@ -1457,9 +1473,11 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                         shown.truncate(shown.len() - 3);
                         shown.extend_from_slice(b"...");
                     }
-                    p.text(text_x, text_y, &shown, text_color, false);
+                    // (Right-aligned beside a mirrored window's icon.)
+                    p.text(near(text_x, face.text_width(&shown)), text_y, &shown, text_color, false);
                 }
             }
+            let (close, max, min) = caption_buttons(&window);
             for (rect, glyph) in [
                 (close, 0u8),
                 (max, if window.maximized { 3 } else { 1 }),
@@ -1474,11 +1492,14 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         if has_menu_bar(&window) {
             let bar = Rect::new(frame, y, w - frame, y + MENU_HEIGHT);
             p.fill(bar, sys_color(4));
-            let mut x = frame + 6;
+            let mut next_x = frame + 6;
             let face = crate::win32::menu::menu_face();
             for (index, (item, label)) in menu_items.iter().zip(&menu_lines).enumerate() {
                 let width = label.width + 12;
-                let item_rect = Rect::new(x - 6, y + 1, x - 6 + width, y + MENU_HEIGHT - 1);
+                // (Right to left in a mirrored window, #811.)
+                let item_left = near(next_x - 6, width);
+                let item_rect = Rect::new(item_left, y + 1, item_left + width, y + MENU_HEIGHT - 1);
+                let x = item_left + 6;
                 let disabled = item.flags & 0x3 != 0;
                 let color = if hot == Some(index as i32) {
                     crate::win32::theme::rounded(p, item_rect, 2, crate::win32::theme::MENU_HOT);
@@ -1489,7 +1510,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                     sys_color(7)
                 };
                 crate::win32::menu::draw_menu_line(p, face, x, y + 3, label, color);
-                x += width;
+                next_x += width;
             }
             p.hline(frame, w - frame, y + MENU_HEIGHT - 1, crate::win32::theme::BORDER);
             y += MENU_HEIGHT;
@@ -1512,7 +1533,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             // Scroll bars run up to the grey line.
             let style = scroll_style(&window);
             if style & WS_VSCROLL != 0 {
-                p.vline(inside.right - 1, inside.top, inside.bottom, crate::win32::theme::SCROLL_TRACK);
+                let x = if rtl::scroll_bar_left(window.ex_style) { inside.left } else { inside.right - 1 };
+                p.vline(x, inside.top, inside.bottom, crate::win32::theme::SCROLL_TRACK);
             }
             if style & WS_HSCROLL != 0 {
                 p.hline(inside.left, inside.right, inside.bottom - 1, crate::win32::theme::SCROLL_TRACK);
@@ -1543,23 +1565,18 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 sys_color(20),
             );
         }
-        let (l, t, r, b) = nc_insets(&window);
-        let style = scroll_style(&window);
-        if style & WS_VSCROLL != 0 {
-            let rect = Rect::new(w - r, t, w - r + SCROLL_SIZE, h - b);
+        // (The vertical bar at a mirrored window's left, #811.)
+        let (vertical, horizontal, corner) = rtl::scroll_bar_rects(&window, scroll_style(&window));
+        if let Some(rect) = vertical {
             let (min, max, pos, page) = window.scroll[1];
             draw_scroll_bar(p, rect, true, min, max, pos, page);
         }
-        if style & WS_HSCROLL != 0 {
-            let rect = Rect::new(l, h - b, w - r, h - b + SCROLL_SIZE);
+        if let Some(rect) = horizontal {
             let (min, max, pos, page) = window.scroll[0];
             draw_scroll_bar(p, rect, false, min, max, pos, page);
         }
-        if style & WS_VSCROLL != 0 && style & WS_HSCROLL != 0 {
-            p.fill(
-                Rect::new(w - r, h - b, w - r + SCROLL_SIZE, h - b + SCROLL_SIZE),
-                crate::win32::theme::SCROLL_TRACK,
-            );
+        if let Some(rect) = corner {
+            p.fill(rect, crate::win32::theme::SCROLL_TRACK);
         }
     });
 }
@@ -2492,6 +2509,16 @@ const HCBT_SETFOCUS: u32 = 9;
 
 // ── Invalidation ─────────────────────────────────────────────────────────
 
+/// A rectangle a program gives in `hwnd`'s client coordinates
+/// (InvalidateRect's, ValidateRect's) in the device units the update
+/// region is kept in: mirrored for a mirrored window (#811).
+fn device_rect(gui: &GuiState, hwnd: u32, rect: Option<Rect>) -> Option<Rect> {
+    match (rect, gui.window(hwnd)) {
+        (Some(rect), Some(window)) => Some(rtl::client_rect_flip(window, rect.normalized())),
+        (rect, _) => rect,
+    }
+}
+
 /// Add `rect` (client coordinates, `None` = whole client) to the update
 /// region. Children overlapping the area are invalidated too unless the
 /// window clips its children.
@@ -2525,6 +2552,9 @@ pub fn invalidate(
         return;
     }
     if all_children || !clip_children {
+        let Some(parent) = gui.window(hwnd).cloned() else {
+            return;
+        };
         for child in children(gui, hwnd) {
             let Some(child_window) = gui.window(child) else {
                 continue;
@@ -2532,8 +2562,11 @@ pub fn invalidate(
             if !child_window.visible {
                 continue;
             }
+            // (Where it is in a mirrored parent, #811; the update regions
+            // are in device units.)
+            let child_x = rtl::child_left(&parent, child_window);
             let child_rect = Rect::sized(
-                child_window.x,
+                child_x,
                 child_window.y,
                 child_window.width,
                 child_window.height,
@@ -2543,7 +2576,7 @@ pub fn invalidate(
                 continue;
             }
             let (l, t, _, _) = nc_insets(child_window);
-            let local = overlap.offset(-child_window.x - l, -child_window.y - t);
+            let local = overlap.offset(-child_x - l, -child_window.y - t);
             if let Some(child_window) = gui.window_mut(child) {
                 child_window.nc_dirty = true;
             }
@@ -3061,6 +3094,9 @@ pub fn create_window(
         parent,
         ..
     } = params.clone();
+    // (After SetProcessDefaultLayout(LAYOUT_RTL) a window made with no
+    // parent or owner is mirrored, #811.)
+    let ex_style = rtl::with_process_layout(ex_style, parent, ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default());
     let (class_record, screen) = {
         let shared = ctx.shared.borrow();
         (find_class(&shared.gui, &class).cloned(), shared.gui.screen)
@@ -4872,8 +4908,7 @@ pub fn def_window_proc(
         WM_RBUTTONUP => {
             let (sx, sy) = {
                 let shared = ctx.shared.borrow();
-                let (cx, cy) = client_screen_origin(&shared.gui, hwnd);
-                (cx + lo(lparam), cy + hi(lparam))
+                rtl::client_to_screen(&shared.gui, hwnd, lo(lparam), hi(lparam))
             };
             send(ctx, memory, hwnd, WM_CONTEXTMENU, hwnd, make_long(sx, sy));
             0
@@ -4962,8 +4997,9 @@ pub fn begin_paint(
     };
     if ps != 0 {
         // PAINTSTRUCT in the process's layout: hdc, fErase, rcPaint, and
-        // the reserved rest zeroed.
-        let bounds = update.bounds();
+        // the reserved rest zeroed. (rcPaint in a mirrored window's own
+        // coordinates, #811.)
+        let bounds = ctx.shared.borrow().gui.window(hwnd).map_or(update.bounds(), |w| rtl::client_rect_flip(w, update.bounds()));
         let view = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, ps);
         view.set(memory, 0, hdc);
         view.set(memory, 1, (!erased) as u32);
@@ -5199,12 +5235,13 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 eprintln!("[input] button {:?} {} at {x},{y} -> {target:#x} {class:?} hit {hit} (captured {captured}, flags {flags:#x}, thread {})", button, if down { "down" } else { "up" }, memory.current_thread());
             }
             let mut message = if hit == HTCLIENT {
-                let (cx, cy) = client_screen_origin(&shared.gui, target);
+                // (A mirrored window's x from its right edge, #811.)
+                let (cx, cy) = rtl::screen_to_client(&shared.gui, target, x, y);
                 GuestMessage {
                     hwnd: target,
                     message: WM_MOUSEMOVE + msg_base,
                     wparam: flags,
-                    lparam: make_long(x - cx, y - cy),
+                    lparam: make_long(cx, cy),
                 }
             } else {
                 GuestMessage {
@@ -6412,6 +6449,8 @@ pub fn child_window_from_point(gui: &GuiState, parent: u32, x: i32, y: i32, flag
         if (flags & CWP_SKIPINVISIBLE != 0 && !w.visible) || (flags & CWP_SKIPDISABLED != 0 && w.disabled) || (flags & CWP_SKIPTRANSPARENT != 0 && w.ex_style & crate::win32::see_through::WS_EX_TRANSPARENT != 0) {
             continue;
         }
+        // (A mirrored parent's client x and its children's from its right
+        // edge, #811.)
         if Rect::sized(w.x, w.y, w.width, w.height).contains(x, y) {
             return child;
         }
@@ -6630,10 +6669,7 @@ pub fn drag_detect(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
             let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
-            position.and_then(|p| gui.queue.remove(p)).map(|m| {
-                let (cx, cy) = client_screen_origin(gui, m.hwnd);
-                (m.message, (cx + lo(m.lparam), cy + hi(m.lparam)))
-            })
+            position.and_then(|p| gui.queue.remove(p)).map(|m| (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam))))
         };
         let Some((message, point)) = queued else { break };
         match message {
@@ -6680,10 +6716,7 @@ pub fn next_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
             let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
-            position.and_then(|p| gui.queue.remove(p)).map(|m| {
-                let (cx, cy) = client_screen_origin(gui, m.hwnd);
-                (m.message, (cx + lo(m.lparam), cy + hi(m.lparam)))
-            })
+            position.and_then(|p| gui.queue.remove(p)).map(|m| (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam))))
         };
         match queued {
             Some((WM_MOUSEMOVE, (x, y))) => return Held::Move(x, y),
@@ -7195,22 +7228,9 @@ fn scroll_track(
         let shared = ctx.shared.borrow();
         let window = shared.gui.window(hwnd)?.clone();
         let (wx, wy) = window_screen_origin(&shared.gui, hwnd);
-        let (l, t, r, b) = nc_insets(&window);
-        let rect = if vertical {
-            Rect::new(
-                wx + window.width - r,
-                wy + t,
-                wx + window.width - r + SCROLL_SIZE,
-                wy + window.height - b,
-            )
-        } else {
-            Rect::new(
-                wx + l,
-                wy + window.height - b,
-                wx + window.width - r,
-                wy + window.height - b + SCROLL_SIZE,
-            )
-        };
+        // (The vertical one at a mirrored window's left, #811.)
+        let (column, row, _) = rtl::scroll_bar_rects(&window, scroll_style(&window));
+        let rect = if vertical { column } else { row }?.offset(wx, wy);
         Some((rect, window.scroll[vertical as usize]))
     };
     let Some((rect, (min, max, pos, page))) = geometry(ctx) else {
@@ -7738,6 +7758,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetDoubleClickTime"
         | "DestroyCaret"
         | "GetKBCodePage" => 0,
+        "SetProcessDefaultLayout" | "GetProcessDefaultLayout" => 1,
         "GetMessageA" => 4,
         "PeekMessageA" | "MsgWaitForMultipleObjects" => 5,
         "CreateWindowExA" => 12,
@@ -8708,31 +8729,38 @@ fn dispatch_call(
             let _ = write_rect(memory, args[1], rect);
             ok(1)
         }
+        // (A mirrored window's client x grows to the left from its client
+        // area's right edge, #811.)
         "ClientToScreen" | "ScreenToClient" => {
-            let (cx, cy) = client_screen_origin(&ctx.shared.borrow().gui, args[0]);
             let x = memory.read_u32(args[1]).unwrap_or(0) as i32;
             let y = memory.read_u32(args[1] + 4).unwrap_or(0) as i32;
+            let gui = &ctx.shared.borrow().gui;
             let (nx, ny) = if name == "ClientToScreen" {
-                (x + cx, y + cy)
+                rtl::client_to_screen(gui, args[0], x, y)
             } else {
-                (x - cx, y - cy)
+                rtl::screen_to_client(gui, args[0], x, y)
             };
             let _ = memory.write_u32(args[1], nx as u32);
             let _ = memory.write_u32(args[1] + 4, ny as u32);
             ok(1)
         }
+        // (Mirrored windows' x times -1, a RECT's left and right swapped,
+        // #811.)
         "MapWindowPoints" => {
-            let (fx, fy) = client_screen_origin(&ctx.shared.borrow().gui, args[0]);
-            let (tx, ty) = client_screen_origin(&ctx.shared.borrow().gui, args[1]);
-            let (dx, dy) = (fx - tx, fy - ty);
-            for index in 0..args[3].min(4096) {
-                let va = args[2] + index * 8;
-                let x = memory.read_u32(va).unwrap_or(0) as i32;
-                let y = memory.read_u32(va + 4).unwrap_or(0) as i32;
-                let _ = memory.write_u32(va, (x + dx) as u32);
-                let _ = memory.write_u32(va + 4, (y + dy) as u32);
+            let count = args[3].min(4096);
+            let mut points: Vec<(i32, i32)> = (0..count)
+                .map(|index| {
+                    let va = args[2] + index * 8;
+                    (memory.read_u32(va).unwrap_or(0) as i32, memory.read_u32(va + 4).unwrap_or(0) as i32)
+                })
+                .collect();
+            let result = rtl::map_points(&ctx.shared.borrow().gui, args[0], args[1], &mut points);
+            for (index, (x, y)) in points.into_iter().enumerate() {
+                let va = args[2] + index as u32 * 8;
+                let _ = memory.write_u32(va, x as u32);
+                let _ = memory.write_u32(va + 4, y as u32);
             }
-            ok(make_long(dx, dy))
+            ok(result)
         }
         "WindowFromPoint" => {
             let shared = ctx.shared.borrow();
@@ -8955,13 +8983,15 @@ fn dispatch_call(
                     invalidate_all(&mut shared.gui, top);
                 }
             } else {
+                let rect = device_rect(&shared.gui, args[0], rect);
                 invalidate(&mut shared.gui, args[0], rect, args[2] != 0, false);
             }
             ok(1)
         }
         "ValidateRect" => {
-            let rect = read_rect(memory, args[1]);
-            validate(&mut ctx.shared.borrow_mut().gui, args[0], rect);
+            let mut shared = ctx.shared.borrow_mut();
+            let rect = device_rect(&shared.gui, args[0], read_rect(memory, args[1]));
+            validate(&mut shared.gui, args[0], rect);
             ok(1)
         }
         "RedrawWindow" => {
@@ -8986,6 +9016,7 @@ fn dispatch_call(
             } else {
                 args[0]
             };
+            let rect = device_rect(&ctx.shared.borrow().gui, hwnd, rect);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 if flags & RDW_INVALIDATE != 0 {
@@ -9021,7 +9052,7 @@ fn dispatch_call(
                 .borrow()
                 .gui
                 .window(args[0])
-                .map(|w| w.update.bounds())
+                .map(|w| rtl::client_rect_flip(w, w.update.bounds()))
                 .unwrap_or_default();
             if args[1] != 0 {
                 let _ = write_rect(memory, args[1], bounds);
@@ -9502,6 +9533,28 @@ fn dispatch_call(
         "GetCursor" => ok(ctx.shared.borrow().gui.shown.cursor_handle()),
         "GetDoubleClickTime" => ok(500),
         "GetKBCodePage" => ok(437),
+        // SetProcessDefaultLayout(layout): 0 or LAYOUT_RTL, for the
+        // windows made afterwards with no parent or owner;
+        // GetProcessDefaultLayout(&layout) (#811).
+        "SetProcessDefaultLayout" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let set = rtl::set_process_layout(shared.ext.get_mut::<rtl::ProcessLayout>(), args[0]);
+            match set {
+                Ok(()) => ok(1),
+                Err(error) => {
+                    shared.last_error = error;
+                    ok(0)
+                }
+            }
+        }
+        "GetProcessDefaultLayout" => {
+            if args[0] == 0 {
+                ctx.shared.borrow_mut().last_error = 998; // ERROR_NOACCESS
+                return ok(0);
+            }
+            let layout = ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default();
+            ok(u32::from(memory.write_u32(args[0], layout.0).is_some()))
+        }
 
         // ── Caret ──
         "CreateCaret" => {
@@ -10112,6 +10165,15 @@ fn scroll_window(ctx: &ApiContext, hwnd: u32, dx: i32, dy: i32, rect: Option<Rec
     let Some(window) = shared.gui.window(hwnd).cloned() else {
         return;
     };
+    // A mirrored window's rectangle is mirrored on its surface and its
+    // content moves the other way there; its children's x (from its
+    // right edge) moves as asked (#811).
+    let child_dx = dx;
+    let (dx, rect) = if rtl::mirrored(&window) {
+        (-dx, rect.map(|r| rtl::client_rect_flip(&window, r.normalized())))
+    } else {
+        (dx, rect)
+    };
     let (cw, ch) = client_size(&window);
     let area = rect
         .unwrap_or(Rect::new(0, 0, cw, ch))
@@ -10119,7 +10181,7 @@ fn scroll_window(ctx: &ApiContext, hwnd: u32, dx: i32, dy: i32, rect: Option<Rec
     if rect.is_none() {
         for child in children(&shared.gui, hwnd) {
             if let Some(child_window) = shared.gui.window_mut(child) {
-                child_window.x += dx;
+                child_window.x += child_dx;
                 child_window.y += dy;
             }
         }
