@@ -50,7 +50,18 @@
 //! ScriptString_pSize is GetTextExtentPoint32W's width. On a DC with a
 //! raster font (System, MS Sans Serif: GDI's bitmap faces) the string
 //! functions measure and draw its characters in the bitmap face, as
-//! TextOutW does (`gdi::mixed`).
+//! TextOutW does (`gdi::mixed`); so does the item chain (#799), whose
+//! ScriptShape marks such an item fNoGlyphIndex and gives its characters.
+//!
+//! #799: Unicode's full bidi algorithm (`bidi`: embeddings, overrides,
+//! isolates and directional marks) for text that needs it, with
+//! SCRIPT_CONTROL's fNeutralOverride, fNumericOverride,
+//! fInvertPreBoundDir, fInvertPostBoundDir and fLinkStringBefore/After
+//! and ScriptStringAnalyse's pbInClass; SCRIPT_STATE's fInhibitSymSwap,
+//! fInhibitLigate and fDisplayZWG in ScriptShape (fCharShape, which
+//! Windows does not implement, read and ignored); ScriptBreak by its
+//! item's script; SSA_METAFILE (ExtTextOutW of the items' characters),
+//! SSA_GCP and SSA_LAYOUTRTL (nothing to change on OTW's DCs).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -87,6 +98,18 @@ pub const SSA_FALLBACK: u32 = 0x20;
 pub const SSA_BREAK: u32 = 0x40;
 pub const SSA_GLYPHS: u32 = 0x80;
 pub const SSA_RTL: u32 = 0x100;
+/// GetCharacterPlacement's conventions for missing glyphs and
+/// pwLogClust: arrays a string analysis keeps to itself (no ScriptString*
+/// call returns them), its glyphs already GDI's default glyph for a
+/// missing character; accepted, nothing to change (#799).
+pub const SSA_GCP: u32 = 0x200;
+/// ScriptStringOut writes each item with ExtTextOutW of its characters,
+/// not with glyphs (#799): what a metafile DC records as text.
+pub const SSA_METAFILE: u32 = 0x800;
+/// usp10.h: internal, for a mirrored DC (SetLayout's LAYOUT_RTL). OTW's
+/// DCs are never mirrored (SetLayout keeps left to right), so it
+/// changes nothing: accepted (#799).
+pub const SSA_LAYOUTRTL: u32 = 0x2000_0000;
 pub const SSA_HOTKEY: u32 = 0x400;
 pub const SSA_LINK: u32 = 0x1000;
 pub const SSA_HIDEHOTKEY: u32 = 0x2000;
@@ -543,6 +566,33 @@ impl Analysis {
     pub fn display_zwg(self) -> bool {
         self.0 & 1 << 26 != 0
     }
+    /// The state's fInhibitSymSwap: mirrored characters (brackets) are
+    /// not mirrored in a right-to-left run.
+    pub fn inhibit_sym_swap(self) -> bool {
+        self.0 & 1 << 22 != 0
+    }
+    /// The state's fCharShape, which Windows does not implement
+    /// (SCRIPT_STATE: "Not implemented"): read, and no different.
+    pub fn char_shape(self) -> bool {
+        self.0 & 1 << 23 != 0
+    }
+    /// The state's fInhibitLigate: no ligatures in Arabic or Hebrew.
+    pub fn inhibit_ligate(self) -> bool {
+        self.0 & 1 << 25 != 0
+    }
+    /// fLinkBefore and fLinkAfter: the item joins the text before or
+    /// after it.
+    pub fn link_before(self) -> bool {
+        self.0 & 1 << 12 != 0
+    }
+    pub fn link_after(self) -> bool {
+        self.0 & 1 << 13 != 0
+    }
+    /// The run's characters mirrored: right to left, fInhibitSymSwap
+    /// off.
+    pub fn mirrors(self) -> bool {
+        self.rtl() && !self.inhibit_sym_swap()
+    }
     /// Its glyphs run right to left (fRTL, not fLogicalOrder).
     pub fn reversed(self) -> bool {
         self.rtl() && !self.logical_order()
@@ -600,6 +650,34 @@ impl Controls {
     /// fContextDigits: digits in the language of the text before them.
     pub fn context_digits(&self) -> bool {
         self.control() & 1 << 16 != 0
+    }
+    /// fInvertPreBoundDir and fInvertPostBoundDir: the context before
+    /// (after) the string is the paragraph's opposite direction.
+    pub fn invert_pre_bound(&self) -> bool {
+        self.control() & 1 << 17 != 0
+    }
+    pub fn invert_post_bound(&self) -> bool {
+        self.control() & 1 << 18 != 0
+    }
+    /// fLinkStringBefore and fLinkStringAfter: the first item joins what
+    /// is before the string, the last what is after it.
+    pub fn link_string_before(&self) -> bool {
+        self.control() & 1 << 19 != 0
+    }
+    pub fn link_string_after(&self) -> bool {
+        self.control() & 1 << 20 != 0
+    }
+    /// fNeutralOverride and fNumericOverride: neutrals (numbers) strong in
+    /// their embedding's direction.
+    pub fn neutral_override(&self) -> bool {
+        self.control() & 1 << 21 != 0
+    }
+    pub fn numeric_override(&self) -> bool {
+        self.control() & 1 << 22 != 0
+    }
+    /// The options only Unicode's full algorithm (`bidi`) applies.
+    fn needs_full_bidi(&self) -> bool {
+        self.invert_pre_bound() || self.invert_post_bound() || self.neutral_override() || self.numeric_override()
     }
     /// fLegacyBidiClass: '+' and '-' are neutral.
     pub fn legacy_bidi_class(&self) -> bool {
@@ -709,6 +787,33 @@ pub fn itemize(text: &[u16], base_rtl: bool) -> Vec<Item> {
 /// digits of uDefaultLanguage's (or with fContextDigits the text
 /// before's) numeric script.
 pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
+    itemize_classes(text, controls, None)
+}
+
+/// `itemize_with`, the characters' bidi classes given as
+/// GetCharacterPlacement's (ScriptStringAnalyse's pbInClass, a GCPCLASS
+/// byte per character). Text with explicit embeddings, overrides,
+/// isolates or directional marks, the classes given, or SCRIPT_CONTROL's
+/// fNeutralOverride, fNumericOverride, fInvertPreBoundDir or
+/// fInvertPostBoundDir, is resolved by Unicode's full algorithm (`bidi`,
+/// #799); fLinkStringBefore and fLinkStringAfter set the first item's
+/// fLinkBefore and the last one's fLinkAfter.
+pub fn itemize_classes(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> Vec<Item> {
+    let mut items = itemize_inner(text, controls, classes);
+    if controls.link_string_before() {
+        if let Some(first) = items.first_mut() {
+            first.analysis = first.analysis.with(12, true);
+        }
+    }
+    if controls.link_string_after() {
+        if let Some(last) = items.last_mut() {
+            last.analysis = last.analysis.with(13, true);
+        }
+    }
+    items
+}
+
+fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> Vec<Item> {
     use script::*;
     let n = text.len();
     if n == 0 {
@@ -763,9 +868,33 @@ pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
     // numbers out.
     let mut levels: Option<Vec<u8>> = None;
     let mut layout_levels: Vec<u8> = Vec::new();
-    let mut overridden = false;
+    // Each character under an override (fOverrideDirection, LRO, RLO).
+    let mut overridden = vec![false; n];
     let mut strength: Vec<u8> = Vec::new();
-    if bidi {
+    let full = bidi && (bidi::has_explicit(text) || classes.is_some() || controls.needs_full_bidi());
+    if full {
+        // Unicode's full algorithm (#799).
+        let options = |over: bool| bidi::Options {
+            base: base_level,
+            legacy,
+            override_direction: over,
+            neutral_override: controls.neutral_override(),
+            numeric_override: controls.numeric_override(),
+            invert_pre: controls.invert_pre_bound(),
+            invert_post: controls.invert_post_bound(),
+            classes: classes.map(|c| c.iter().copied().chain(core::iter::repeat(0)).take(n).collect()),
+        };
+        let resolved = bidi::resolve(text, &options(controls.override_direction()));
+        let natural = if controls.override_direction() { bidi::resolve(text, &options(false)).levels } else { resolved.levels.clone() };
+        let computed = resolved.levels;
+        overridden = resolved.overridden;
+        let uniform = computed.iter().all(|&l| l == computed[0]);
+        if !(uniform && computed[0] & 1 == 0 && base_level & 1 == 0 && !force_levels) {
+            layout_levels = natural;
+            strength = resolved.strengths;
+            levels = Some(computed);
+        }
+    } else if bidi {
         let natural = {
             let mut l = analyzer::bidi_levels_with(text, base_level & 1 != 0, legacy);
             let raise = base_level & !1;
@@ -776,7 +905,7 @@ pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
             if !force_levels {
                 force_levels = natural[0] & 1 != 0 || natural.iter().any(|&l| l != natural[0]);
             }
-            overridden = true;
+            overridden = vec![true; n];
             vec![base_level; n]
         } else {
             natural.clone()
@@ -785,7 +914,11 @@ pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
         if !(uniform && computed[0] & 1 == 0 && base_level & 1 == 0 && !force_levels) {
             layout_levels = natural;
             strength = analyzer::bidi_strengths(text, legacy);
-            let mut levels_v = computed;
+            levels = Some(computed);
+        }
+    }
+    if let Some(mut levels_v) = levels.take() {
+        {
             // Punctuation between numbers joins them.
             let mut i = 1;
             while i + 1 < n {
@@ -817,7 +950,7 @@ pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
             for i in 0..n {
                 // Numbers the algorithm left at level 0 (or at the level
                 // above a right-to-left paragraph's) are at level 2.
-                if !overridden && (levels_v[i] == 0 || (base_level & 1 != 0 && levels_v[i] == base_level + 1)) && is_numeric(scripts[i]) {
+                if !overridden[i] && !controls.numeric_override() && (levels_v[i] == 0 || (base_level & 1 != 0 && levels_v[i] == base_level + 1)) && is_numeric(scripts[i]) {
                     levels_v[i] = 2;
                 }
                 // A joiner is as strong as what follows it.
@@ -874,7 +1007,7 @@ pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
         let mut a = Analysis(default_analysis(script).0 | flags);
         if let Some(levels) = &levels {
             let level = levels[at];
-            a = Analysis((a.0 & !(0x1F << 16 | 3 << 10)) | u32::from(level) << 16).with(10, odd(level)).with(21, overridden);
+            a = Analysis((a.0 & !(0x1F << 16 | 3 << 10)) | u32::from(level & 0x1F) << 16).with(10, odd(level)).with(21, overridden[at]);
             a = a.with(11, if is_numeric(script) { layout_rtl } else { odd(level) });
         }
         a
@@ -1030,7 +1163,7 @@ pub fn shape_logical(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of:
                 attrs.push(DIACRITIC);
                 continue;
             } else {
-                let code = if analysis.rtl() { analyzer::mirrored(code) } else { code };
+                let code = if analysis.mirrors() { analyzer::mirrored(code) } else { code };
                 cluster_of[at] = glyphs.len();
                 glyphs.push(glyph_of(at, code));
                 attrs.push(justify | CLUSTER_START);
@@ -1169,6 +1302,45 @@ pub fn script_break(text: &[u16]) -> Vec<u8> {
     out
 }
 
+const LA_INVALID: u8 = 16;
+
+/// Viramas (and Khmer's coeng, Myanmar's asat-virama, Sinhala's al-lakuna):
+/// the consonant after one is in its cluster.
+fn is_virama(code: u32) -> bool {
+    matches!(code, 0x094D | 0x09CD | 0x0A4D | 0x0ACD | 0x0B4D | 0x0BCD | 0x0C4D | 0x0CCD | 0x0D4D | 0x0DCA | 0x0E3A | 0x0F84 | 0x1039 | 0x17D2 | 0xA8C4)
+}
+
+/// ScriptBreak with its SCRIPT_ANALYSIS (#799): `script_break`, then
+/// the item's script's own rules. A script that needs caret information
+/// (SCRIPT_PROPERTIES::fNeedsCaretInfo: Thai, the Indic scripts...)
+/// stops the caret at its clusters alone, a consonant joined by a virama
+/// to the one before not a stop; one whose engine finds invalid
+/// sequences (fInvalidLogAttr) marks fInvalid on a combining mark with
+/// no letter to sit on (at the item's start, after a space or a
+/// non-letter).
+pub fn script_break_for(text: &[u16], analysis: Analysis) -> Vec<u8> {
+    let mut out = script_break(text);
+    let info = script_info(analysis.script());
+    let (caret, invalid) = (info.props[3] != 0, info.props[9] != 0);
+    if !caret && !invalid {
+        return out;
+    }
+    let points = analyzer::code_points(text);
+    for (k, &(at, code, _)) in points.iter().enumerate() {
+        let before = k.checked_sub(1).map(|p| points[p].1);
+        if caret && before.is_some_and(is_virama) && char::from_u32(code).is_some_and(char::is_alphabetic) {
+            out[at] &= !LA_CHAR_STOP;
+        }
+        if invalid && analyzer::is_mark(code) {
+            let base_ok = before.is_some_and(|b| analyzer::is_mark(b) || (char::from_u32(b).is_some_and(char::is_alphabetic) && !analyzer::is_whitespace(b)));
+            if !base_ok {
+                out[at] |= LA_INVALID;
+            }
+        }
+    }
+    out
+}
+
 /// ScriptJustify: `dx` (more or less width) shared among the blanks, or
 /// without blanks among the characters but the last; what is left over
 /// from an even share goes to the first.
@@ -1217,10 +1389,13 @@ pub fn tab_width(stops: &[i32], scale: i32, origin: i32, average: i32, x: i32) -
 
 // ── The process's state ──────────────────────────────────────────────────
 
-/// A SCRIPT_CACHE: the font it was made for.
+/// A SCRIPT_CACHE: the font it was made for, and when that is a raster
+/// font (GDI's bitmap faces) the DC it was made on, whose face measures
+/// its characters.
 #[derive(Clone)]
 struct Cache {
     font: Font,
+    raster_dc: Option<u32>,
 }
 
 /// A run of a string analysis: an item's glyphs, clusters, visual
@@ -1403,10 +1578,25 @@ fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64
         return Err(E_PENDING);
     }
     let (font, _) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
+    let raster_dc = (!ttfont::is_truetype(ctx, hdc)).then_some(hdc);
     let token = alloc(ctx, 16);
-    ctx.shared.borrow_mut().ext.get_mut::<State>().caches.insert(token, Cache { font: font.clone() });
+    ctx.shared.borrow_mut().ext.get_mut::<State>().caches.insert(token, Cache { font: font.clone(), raster_dc });
     write_ptr(memory, psc, u64::from(token));
     Ok(font)
+}
+
+/// The DC whose raster font (System, MS Sans Serif: a bitmap face) the
+/// item chain's calls measure and draw with (#799): `hdc` when its font
+/// is one, else (no DC given) the one the cache was made on, while it
+/// lives; None for a TrueType font.
+fn raster_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Option<u32> {
+    if hdc != 0 {
+        return (!ttfont::is_truetype(ctx, hdc)).then_some(hdc);
+    }
+    let token = if psc != 0 { read_ptr(memory, psc) as u32 } else { 0 };
+    let shared = ctx.shared.borrow();
+    let dc = shared.ext.get::<State>().caches.get(&token)?.raster_dc?;
+    shared.gdi.dcs.contains_key(&dc).then_some(dc)
 }
 
 /// SCRIPT_FONTPROPERTIES of a font: (wgBlank, wgDefault, wgInvalid,
@@ -1485,8 +1675,8 @@ pub fn apply_logical_widths(clusters_of: &[u16], advances: &mut [i32], reversed:
 /// items by `controls`; `dx` the caller's logical widths (piDx), and
 /// with SSA_FIT the width it is justified to.
 #[allow(clippy::too_many_arguments)]
-fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Controls, tabs: &(Vec<i32>, i32, i32), dx: Option<&[i32]>, req_width: i32) -> Result<StringAnalysis, u32> {
-    let items = itemize_with(&text, controls);
+fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Controls, tabs: &(Vec<i32>, i32, i32), dx: Option<&[i32]>, req_width: i32, classes: Option<&[u8]>) -> Result<StringAnalysis, u32> {
+    let items = itemize_classes(&text, controls, classes);
     let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false, hotkey: None, raster: None };
     let levels: Vec<u8> = analysis.items.iter().map(|it| it.analysis.level()).collect();
     analysis.visual = layout(&levels).0;
@@ -1684,7 +1874,10 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
     let controls = Controls { control: Some(given.control.unwrap_or(0)), state: Some((given.state.unwrap_or(0) & !0x1F) | level) };
     let tabs = read_tabdef(memory, tabdef);
     let dx = (a[9] != 0).then(|| read_i32s(memory, a[9], text.len()));
-    let mut analysis = match analyse(ctx, hdc, text.clone(), flags, &controls, &tabs, dx.as_deref(), req_width) {
+    // pbInClass: GetCharacterPlacement's class of each character, the
+    // bidi classes the items are made by (#799).
+    let classes = (a[11] != 0).then(|| read(memory, a[11], text.len()));
+    let mut analysis = match analyse(ctx, hdc, text.clone(), flags, &controls, &tabs, dx.as_deref(), req_width, classes.as_deref()) {
         Ok(analysis) => analysis,
         Err(hr) => return hr,
     };
@@ -1692,7 +1885,7 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
         let fits = fitting(&analysis, req_width);
         if fits < text.len() {
             text.truncate(fits.max(1));
-            analysis = match analyse(ctx, hdc, text, flags, &controls, &tabs, dx.as_deref(), req_width) {
+            analysis = match analyse(ctx, hdc, text, flags, &controls, &tabs, dx.as_deref(), req_width, classes.as_deref()) {
                 Ok(analysis) => analysis,
                 Err(hr) => return hr,
             };
@@ -1709,7 +1902,7 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
         let mut attrs = vec![0u8; n];
         for k in 0..analysis.items.len() {
             let (start, end) = (analysis.items[k].pos, analysis.item_end(k));
-            attrs[start..end].copy_from_slice(&script_break(&analysis.text[start..end]));
+            attrs[start..end].copy_from_slice(&script_break_for(&analysis.text[start..end], analysis.items[k].analysis));
         }
         write(memory, u64::from(block) + 16, &attrs);
     }
@@ -1822,6 +2015,64 @@ fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> Option<gfx::Rect> {
     Some(gfx::Rect::new(v[0], v[1], v[2], v[3]))
 }
 
+/// A string analysis' items as SSA_METAFILE writes them: from the left,
+/// each item's characters in visual order (a right-to-left item's
+/// reversed; a hidden hotkey prefix left out), each at its logical width.
+pub type TextRuns = Vec<(Vec<u16>, Vec<i32>)>;
+
+fn metafile_runs(s: &mut StringAnalysis) -> TextRuns {
+    let (hidden, _) = if s.flags & SSA_HOTKEYONLY != 0 { hotkey_prefixes(&s.text) } else { (vec![false; s.text.len()], None) };
+    s.visual
+        .iter()
+        .map(|&item| {
+            let start = s.items[item].pos;
+            let widths = s.item_widths(item);
+            let mut chars: Vec<(u16, i32)> = (0..widths.len()).filter(|&i| !hidden[start + i]).map(|i| (s.text[start + i], widths[i])).collect();
+            if s.items[item].analysis.reversed() {
+                chars.reverse();
+            }
+            chars.into_iter().unzip()
+        })
+        .collect()
+}
+
+/// ExtTextOutW(ETO_IGNORELANGUAGE) of each run from `x`, one call per
+/// run as SSA_METAFILE writes the items (#799), the DC's horizontal
+/// alignment already applied.
+#[allow(clippy::too_many_arguments)]
+fn write_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect_at: u64, attrs: &gdi::DcAttrs, runs: &TextRuns) -> bool {
+    const ETO_IGNORELANGUAGE: u32 = 0x1000;
+    let align = attrs.text_align;
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.text_align = align & 24;
+    }
+    let mut left = x;
+    let mut ok = true;
+    for (chars, widths) in runs {
+        if chars.is_empty() {
+            continue;
+        }
+        let size = (chars.len() * 2 + widths.len() * 4) as u32;
+        let block = alloc(ctx, size);
+        if block == 0 {
+            ok = false;
+            break;
+        }
+        write_u16s(memory, u64::from(block), chars);
+        let dx_at = block + chars.len() as u32 * 2;
+        write_i32s(memory, u64::from(dx_at), widths);
+        let args = [hdc, left as u32, y as u32, (options & (ETO_OPAQUE | ETO_CLIPPED)) | ETO_IGNORELANGUAGE, rect_at as u32, block, chars.len() as u32, dx_at];
+        let drawn = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName("ExtTextOutW".into()), &args, 0).is_some_and(|o| o.value != 0);
+        free(ctx, block);
+        ok &= drawn;
+        left += widths.iter().sum::<i32>();
+    }
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.text_align = align;
+    }
+    ok
+}
+
 /// The hotkey's underline in the visual glyphs: its left (from the
 /// string's) and width, the advances of the hotkey character's glyphs.
 pub fn hotkey_span(owners: &[usize], advances: &[i32], hotkey: usize) -> Option<(i32, i32)> {
@@ -1852,9 +2103,17 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         Some(_) => draw_raster(ctx, memory, hdc, left, y, options, rect, &codes[from..to], &advances[from..to]),
         None => draw_placed(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..to], &advances[from..to], &offsets[from..to]),
     };
-    // SSA_HOTKEYONLY: the underline alone.
-    if flags & SSA_HOTKEYONLY != SSA_HOTKEYONLY && !draw_part(memory, x, 0, glyphs.len()) {
-        return E_INVALIDARG;
+    // SSA_HOTKEYONLY: the underline alone; SSA_METAFILE: the items'
+    // characters through ExtTextOutW.
+    if flags & SSA_HOTKEYONLY != SSA_HOTKEYONLY {
+        if flags & SSA_METAFILE != 0 {
+            let Some(runs) = with_string(ctx, ssa, metafile_runs) else { return E_INVALIDARG };
+            if !write_runs(ctx, memory, hdc, start_x + shift, y, options, rect_at, &attrs, &runs) {
+                return E_INVALIDARG;
+            }
+        } else if !draw_part(memory, x, 0, glyphs.len()) {
+            return E_INVALIDARG;
+        }
     }
     // The hotkey's underline, as DrawText draws a prefixed character's:
     // a line of the text colour under its cell, a pixel below the
@@ -1977,7 +2236,16 @@ fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u3
     if clusters_at == 0 {
         return E_FAIL;
     }
-    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let mut analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    // A raster font has no glyph indices: ScriptShape says so in the
+    // item's fNoGlyphIndex (SCRIPT_ANALYSIS: "for bitmap, vector, and
+    // device fonts") and gives the characters.
+    if !analysis.no_glyph_index() && raster_dc(ctx, memory, hdc, psc).is_some() {
+        analysis = analysis.with(15, true);
+        if psa != 0 {
+            write_u32(memory, psa, analysis.0);
+        }
+    }
     let text = read_u16s(memory, chars, count as usize);
     let shaped = match shape_run(&font, &text, analysis, [0; 4], [0; 4], &[]) {
         Ok((shaped, _)) => shaped,
@@ -2021,12 +2289,19 @@ fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u3
     let visattrs = read_u16s(memory, visattrs_at, count);
     let (mut sum_a, mut sum_b, mut sum_c) = (0, 0, 0);
     let mut advances = Vec::with_capacity(count);
-    for (&glyph, &attr) in glyphs.iter().zip(&visattrs) {
+    // fNoGlyphIndex on a raster font: the characters' advances in its
+    // bitmap face, as GetTextExtentExPointW gives them.
+    let raster = if analysis.no_glyph_index() { raster_dc(ctx, memory, hdc, psc).and_then(|dc| gdi::mixed::advances_on_dc(ctx, dc, &glyphs)).map(|(a, _)| a) } else { None };
+    for (k, (&glyph, &attr)) in glyphs.iter().zip(&visattrs).enumerate() {
         if attr & ZERO_WIDTH != 0 {
             advances.push(0);
             continue;
         }
-        let (aw, bw, cw) = if analysis.no_glyph_index() { (0, char_advance(ctx, hdc, &font, glyph), 0) } else { glyph_abc(&font, glyph) };
+        let (aw, bw, cw) = match &raster {
+            Some(widths) => (0, widths.get(k).copied().unwrap_or(0), 0),
+            None if analysis.no_glyph_index() => (0, char_advance(ctx, hdc, &font, glyph), 0),
+            None => glyph_abc(&font, glyph),
+        };
         sum_a += aw;
         sum_b += bw;
         sum_c += cw;
@@ -2068,15 +2343,33 @@ fn code_at(text: &[u16], at: usize) -> u32 {
 fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, lang: opentype::Tag, ranges: &shaping::Ranges) -> Result<(Shaped, Vec<opentype::Glyph>), u32> {
     let logical = shape_logical(text, analysis, font.glyph(0x20), |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
     if analysis.no_glyph_index() {
-        return Ok((finish(logical, analysis), Vec::new()));
+        return Ok((display_zero_width(finish(logical, analysis), text, analysis, |c| c as u16), Vec::new()));
     }
     let t = tables(font);
     if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub) {
         return Err(shaping::USP_E_SCRIPT_NOT_IN_FONT);
     }
     let ids: Vec<u16> = logical.glyphs.iter().map(|g| g.glyph).collect();
-    let (run, glyphs) = shaping::substitute(t, shaping::tag_for(analysis, tag), lang, analysis.script(), text, ranges, &logical, &ids, 0);
-    Ok((finish(run, analysis), glyphs))
+    let (run, glyphs) = shaping::substitute_with(t, shaping::tag_for(analysis, tag), lang, analysis.script(), text, ranges, &logical, &ids, 0, shaping::Options::of(analysis));
+    Ok((display_zero_width(finish(run, analysis), text, analysis, |c| font.glyph(c)), glyphs))
+}
+
+/// SCRIPT_STATE's fDisplayZWG on a shaped run (#799): each zero-width
+/// character (a joiner, a control character; not a tab) shaped as its
+/// own glyph (`glyph_of` the character), visible and of its width.
+pub fn display_zero_width(mut shaped: Shaped, text: &[u16], analysis: Analysis, glyph_of: impl Fn(u32) -> u16) -> Shaped {
+    if !analysis.display_zwg() {
+        return shaped;
+    }
+    for (i, &unit) in text.iter().enumerate() {
+        let Some(&g) = shaped.clusters.get(i) else { continue };
+        let g = usize::from(g);
+        if g < shaped.glyphs.len() && shaped.visattrs[g] & ZERO_WIDTH != 0 && unit != 0x09 {
+            shaped.visattrs[g] &= !ZERO_WIDTH;
+            shaped.glyphs[g] = LinkedGlyph { font: 0, glyph: glyph_of(u32::from(unit)), visible: true };
+        }
+    }
+    shaped
 }
 
 /// A string analysis' run (glyphs of the DC's font and those linked to
@@ -2090,7 +2383,7 @@ fn shape_linked(fonts: &[Font], text: &[u16], analysis: Analysis, run: &Logical)
     let letter = (0..run.glyphs.len()).find(|&g| run.glyphs[g].visible && text[run.unit_of[g]] != 0x20);
     let k = letter.map_or(0, |g| run.glyphs[g].font);
     let font = fonts.get(k)?;
-    let rtl = analysis.rtl();
+    let rtl = analysis.mirrors();
     let mut ids = Vec::with_capacity(run.glyphs.len());
     for (g, linked) in run.glyphs.iter().enumerate() {
         if linked.font == k {
@@ -2111,7 +2404,7 @@ fn shape_linked(fonts: &[Font], text: &[u16], analysis: Analysis, run: &Logical)
     if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub) {
         return None;
     }
-    let (out, glyphs) = shaping::substitute(t, shaping::script_tag(analysis.script()), [0; 4], analysis.script(), text, &[], run, &ids, k);
+    let (out, glyphs) = shaping::substitute_with(t, shaping::script_tag(analysis.script()), [0; 4], analysis.script(), text, &[], run, &ids, k, shaping::Options::of(analysis));
     Some((out, glyphs, k))
 }
 
@@ -2476,7 +2769,12 @@ fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
     x += sx;
     y += sy;
     let rect = read_rect(memory, rect_at);
-    let drawn = if analysis.no_glyph_index() {
+    let drawn = if analysis.no_glyph_index() && raster_dc(ctx, memory, hdc, psc).is_some() {
+        // Characters in the DC's bitmap face, as ExtTextOutW draws them
+        // (#799): each at its advance.
+        let steps: Vec<i32> = dx.iter().step_by(2).copied().collect();
+        gdi::mixed::text_out(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &glyphs, Some(&steps)) != 0
+    } else if analysis.no_glyph_index() {
         // Characters, with the fonts linked to the DC's.
         let Some((base, attrs)) = ttfont::dc_font(ctx, hdc) else { return E_INVALIDARG };
         let linked = ttfont::link_on_dc(ctx, &attrs, &base, &glyphs);
@@ -2652,7 +2950,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(font) => {
-                    write_u32(memory, a[2], font.text_metrics().height as u32);
+                    // A raster font's: its bitmap face's cell.
+                    let raster = raster_dc(ctx, memory, a[0] as u32, a[1]).and_then(|dc| gdi::mixed::layout_on_dc(ctx, dc, &[])).map(|(_, face)| face.height);
+                    write_u32(memory, a[2], raster.unwrap_or(font.text_metrics().height) as u32);
                     u64::from(S_OK)
                 }
                 Err(hr) => u64::from(hr),
@@ -2739,7 +3039,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 u64::from(E_FAIL)
             } else {
                 let text = read_u16s(memory, a[0], len as usize);
-                write(memory, a[3], &script_break(&text));
+                let analysis = Analysis(if a[2] != 0 { read_u32(memory, a[2]) } else { 0 });
+                write(memory, a[3], &script_break_for(&text, analysis));
                 u64::from(S_OK)
             }
         }
@@ -2927,6 +3228,7 @@ impl crate::win32::dlls::Dll for Uniscribe {
 }
 
 mod arabic;
+pub mod bidi;
 pub mod opentype;
 pub mod shaping;
 
@@ -2934,3 +3236,5 @@ pub mod shaping;
 mod tests;
 #[cfg(test)]
 mod opentype_tests;
+#[cfg(test)]
+mod state_tests;

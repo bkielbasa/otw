@@ -122,6 +122,37 @@ pub type Ranges = [(usize, Vec<(Tag, u32)>)];
 /// them: the script's defaults everywhere (Arabic's forms where each
 /// letter takes them), then what each range turns on or off.
 pub fn plan(s: u16, text: &[u16], ranges: &Ranges) -> (Vec<(Tag, u32)>, Vec<u64>) {
+    plan_with(s, text, ranges, Options::default())
+}
+
+/// What an item's SCRIPT_ANALYSIS asks of shaping besides its script
+/// (#799): its first letter joined to one before it (fLinkBefore), its
+/// last to one after it (fLinkAfter), and SCRIPT_STATE's
+/// fInhibitLigate (no ligatures in Arabic or Hebrew).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub link_before: bool,
+    pub link_after: bool,
+    pub inhibit_ligate: bool,
+}
+
+impl Options {
+    pub fn of(analysis: Analysis) -> Self {
+        Self { link_before: analysis.0 & 1 << 12 != 0, link_after: analysis.0 & 1 << 13 != 0, inhibit_ligate: analysis.inhibit_ligate() }
+    }
+}
+
+/// The ligature features fInhibitLigate turns off.
+const LIGATURES: [Tag; 5] = [*b"rlig", *b"liga", *b"clig", *b"dlig", *b"hlig"];
+
+/// Whether fInhibitLigate applies to a script: "Arabic or Hebrew
+/// characters" (SCRIPT_STATE).
+fn ligates_inhibited(s: u16, options: Options) -> bool {
+    options.inhibit_ligate && (is_arabic(s) || matches!(s, script::HEBREW | script::HEBREW_CURRENCY | script::SYRIAC))
+}
+
+/// `plan` with an item's options.
+pub fn plan_with(s: u16, text: &[u16], ranges: &Ranges, options: Options) -> (Vec<(Tag, u32)>, Vec<u64>) {
     let mut features: Vec<(Tag, u32)> = Vec::new();
     let mut masks = vec![0u64; text.len()];
     let bit = |features: &mut Vec<(Tag, u32)>, tag: Tag, param: u32| -> Option<u64> {
@@ -133,13 +164,17 @@ pub fn plan(s: u16, text: &[u16], ranges: &Ranges) -> (Vec<(Tag, u32)>, Vec<u64>
             1 << (features.len() - 1)
         })
     };
+    let inhibit = ligates_inhibited(s, options);
     for &tag in default_gsub(s).iter().chain(default_gpos(s)) {
+        if inhibit && LIGATURES.contains(&tag) {
+            continue;
+        }
         if let Some(b) = bit(&mut features, tag, 1) {
             masks.iter_mut().for_each(|m| *m |= b);
         }
     }
     if is_arabic(s) {
-        let forms = arabic::forms(text);
+        let forms = arabic::forms_linked(text, options.link_before, options.link_after);
         for (k, form) in [Form::Isol, Form::Fina, Form::Medi, Form::Init].into_iter().enumerate() {
             if let Some(b) = bit(&mut features, FORMS[k], 1) {
                 for (m, f) in masks.iter_mut().zip(&forms) {
@@ -210,10 +245,16 @@ pub struct Tables<'a> {
 /// The result, and the glyphs GPOS is to place (logical order).
 #[allow(clippy::too_many_arguments)]
 pub fn substitute(tables: Tables, tag: Tag, lang: Tag, s: u16, text: &[u16], ranges: &Ranges, run: &Logical, ids: &[u16], font: usize) -> (Logical, Vec<Glyph>) {
+    substitute_with(tables, tag, lang, s, text, ranges, run, ids, font, Options::default())
+}
+
+/// `substitute` with an item's options.
+#[allow(clippy::too_many_arguments)]
+pub fn substitute_with(tables: Tables, tag: Tag, lang: Tag, s: u16, text: &[u16], ranges: &Ranges, run: &Logical, ids: &[u16], font: usize, options: Options) -> (Logical, Vec<Glyph>) {
     let gsub = Layout::gsub(tables.gsub);
     let gdef = Gdef(tables.gdef.unwrap_or(&[]));
     let mut engine = Engine::new(gsub, gdef);
-    let (features, masks) = plan(s, text, ranges);
+    let (features, masks) = plan_with(s, text, ranges, options);
     // Each glyph's cluster: the first code unit of its owner's.
     let mut first_unit = vec![usize::MAX; run.glyphs.len()];
     for (u, &g) in run.cluster_of.iter().enumerate() {

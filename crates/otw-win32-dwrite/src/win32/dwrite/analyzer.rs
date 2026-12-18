@@ -248,7 +248,7 @@ pub(super) fn script_properties(script: u16) -> (&'static [u8; 4], u32, u32, u32
 // ── Bidi levels (Unicode's algorithm for one paragraph, no embeddings) ──
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Bidi {
+pub(crate) enum Bidi {
     L,
     R,
     AL,
@@ -299,7 +299,7 @@ pub(crate) fn bidi_levels(text: &[u16], rtl: bool) -> Vec<u8> {
 
 /// A character's bidi class as Uniscribe's SCRIPT_CONTROL
 /// fLegacyBidiClass sees it: '+' and '-' neutral, not separators.
-fn bidi_class_as(code: u32, legacy: bool) -> Bidi {
+pub(crate) fn bidi_class_as(code: u32, legacy: bool) -> Bidi {
     match bidi_class(code) {
         Bidi::ES if legacy && matches!(code, 0x2B | 0x2D) => Bidi::ON,
         class => class,

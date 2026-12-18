@@ -60,7 +60,15 @@ pub enum Form {
 
 /// Each code unit's form (a surrogate pair's both units alike), from
 /// the joining types of the characters around it, marks skipped.
+#[cfg(test)]
 pub fn forms(text: &[u16]) -> Vec<Form> {
+    forms_linked(text, false, false)
+}
+
+/// `forms`, the text joined to a letter before it (SCRIPT_ANALYSIS'
+/// fLinkBefore) or after it (fLinkAfter), as a join-causing character
+/// there would join it.
+pub fn forms_linked(text: &[u16], link_before: bool, link_after: bool) -> Vec<Form> {
     let points = analyzer::code_points(text);
     let types: Vec<Joining> = points.iter().map(|&(_, code, _)| joining(code)).collect();
     let mut out = vec![Form::None; text.len()];
@@ -69,8 +77,9 @@ pub fn forms(text: &[u16]) -> Vec<Form> {
         if !matches!(t, Joining::R | Joining::D) {
             continue;
         }
-        let before = types[..k].iter().rev().find(|&&t| t != Joining::T);
-        let after = types[k + 1..].iter().find(|&&t| t != Joining::T);
+        let linked = |on: bool| if on { Some(&Joining::C) } else { None };
+        let before = types[..k].iter().rev().find(|&&t| t != Joining::T).or(linked(link_before));
+        let after = types[k + 1..].iter().find(|&&t| t != Joining::T).or(linked(link_after));
         // The letter before joins forward; the one after joins back.
         let joins_before = matches!(before, Some(Joining::D | Joining::C));
         let joins_after = t == Joining::D && matches!(after, Some(Joining::D | Joining::R | Joining::C));

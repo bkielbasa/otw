@@ -1,0 +1,558 @@
+//! Unicode's bidirectional algorithm (UAX #9) with the explicit
+//! formatting characters, for ScriptItemize (#799): embeddings and
+//! overrides (LRE, RLE, LRO, RLO, PDF: rules X1-X8), isolates (LRI, RLI,
+//! FSI, PDI: X5a-X6a), the level runs chained into isolating run
+//! sequences (X10, BD13) each resolved on its own with its sos and eos;
+//! and SCRIPT_CONTROL's options on it: fNeutralOverride and
+//! fNumericOverride (neutrals or numbers strong in their embedding's
+//! direction), fInvertPreBoundDir and fInvertPostBoundDir (the context
+//! before and after the string the paragraph's opposite), and
+//! ScriptStringAnalyse's pbInClass (GetCharacterPlacement's classes).
+//!
+//! Within a sequence the weak, neutral and implicit rules are the ones
+//! `analyzer::bidi_levels_with` applies to a whole paragraph (its W1,
+//! W4 and neutral quirks included), so text without explicit
+//! formatting gets the very levels it did.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::analyzer::{self, Bidi};
+
+/// A character's bidi class, the explicit formatting ones included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    L,
+    R,
+    AL,
+    EN,
+    ES,
+    ET,
+    AN,
+    CS,
+    NSM,
+    BN,
+    B,
+    S,
+    WS,
+    ON,
+    LRE,
+    LRO,
+    RLE,
+    RLO,
+    PDF,
+    LRI,
+    RLI,
+    FSI,
+    PDI,
+}
+
+use Class::*;
+
+/// The class of a character (`legacy`: SCRIPT_CONTROL's
+/// fLegacyBidiClass): the explicit formatting characters and the marks
+/// LRM, RLM and ALM by name, the rest as the analyzer classes them.
+pub fn class(code: u32, legacy: bool) -> Class {
+    match code {
+        0x202A => LRE,
+        0x202B => RLE,
+        0x202C => PDF,
+        0x202D => LRO,
+        0x202E => RLO,
+        0x2066 => LRI,
+        0x2067 => RLI,
+        0x2068 => FSI,
+        0x2069 => PDI,
+        0x200E => L,
+        0x200F => R,
+        0x061C => AL,
+        _ => match analyzer::bidi_class_as(code, legacy) {
+            Bidi::L => L,
+            Bidi::R => R,
+            Bidi::AL => AL,
+            Bidi::EN => EN,
+            Bidi::ES => ES,
+            Bidi::ET => ET,
+            Bidi::AN => AN,
+            Bidi::CS => CS,
+            Bidi::NSM => NSM,
+            Bidi::BN => BN,
+            Bidi::B => B,
+            Bidi::S => S,
+            Bidi::WS => WS,
+            Bidi::ON => ON,
+        },
+    }
+}
+
+/// GetCharacterPlacement's class of a character (GCPCLASS_*, the low
+/// bits of a pbInClass byte) as a bidi class; 0 (or another): its own.
+pub fn gcp_class(value: u8) -> Option<Class> {
+    Some(match value & 0x0F {
+        1 => L,
+        2 => R,
+        3 => ON,
+        4 => AN,
+        5 => EN,
+        6 => ET,
+        7 => ES,
+        8 => CS,
+        _ => return None,
+    })
+}
+
+const GCPCLASS_PREBOUNDLTR: u8 = 0x80;
+const GCPCLASS_PREBOUNDRTL: u8 = 0x40;
+const GCPCLASS_POSTBOUNDLTR: u8 = 0x20;
+const GCPCLASS_POSTBOUNDRTL: u8 = 0x10;
+
+/// What the levels are resolved with besides the text.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// The paragraph's embedding level.
+    pub base: u8,
+    /// fLegacyBidiClass.
+    pub legacy: bool,
+    /// SCRIPT_STATE's fOverrideDirection: the paragraph starts with an
+    /// override of its own direction (the explicit codes reset it).
+    pub override_direction: bool,
+    /// fNeutralOverride and fNumericOverride.
+    pub neutral_override: bool,
+    pub numeric_override: bool,
+    /// fInvertPreBoundDir and fInvertPostBoundDir.
+    pub invert_pre: bool,
+    pub invert_post: bool,
+    /// pbInClass: a GCPCLASS byte per code unit.
+    pub classes: Option<Vec<u8>>,
+}
+
+/// The resolved paragraph: each code unit's level, its strength as
+/// Uniscribe's itemizer reads it (2 strong, 1 weak, 0 neutral), and
+/// whether an override (fOverrideDirection, LRO or RLO) holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resolved {
+    pub levels: Vec<u8>,
+    pub strengths: Vec<u8>,
+    pub overridden: Vec<bool>,
+}
+
+/// The deepest embedding level (UAX #9's max_depth).
+const MAX_DEPTH: u8 = 125;
+
+fn odd(level: u8) -> bool {
+    level & 1 != 0
+}
+
+fn dir_of(level: u8) -> Class {
+    if odd(level) {
+        R
+    } else {
+        L
+    }
+}
+
+/// Whether text needs the full algorithm: it has an explicit formatting
+/// character or a directional mark.
+pub fn has_explicit(text: &[u16]) -> bool {
+    text.iter().any(|&u| matches!(u, 0x200E | 0x200F | 0x061C | 0x202A..=0x202E | 0x2066..=0x2069))
+}
+
+/// A strength as the itemizer reads it (Wine's `BIDI_GetStrengths`): the
+/// embeddings and overrides strong, PDF weak.
+fn strength(class: Class) -> u8 {
+    match class {
+        L | R | AL | LRE | LRO | RLE | RLO => 2,
+        EN | ES | ET | AN | CS | BN | PDF => 1,
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Entry {
+    level: u8,
+    /// The override's class (L or R), or None.
+    over: Option<Class>,
+    isolate: bool,
+}
+
+/// The levels of a paragraph.
+pub fn resolve(text: &[u16], options: &Options) -> Resolved {
+    let points = analyzer::code_points(text);
+    let n = points.len();
+    let base = options.base.min(MAX_DEPTH);
+    // The classes: the characters', or the caller's.
+    let mut types: Vec<Class> = points.iter().map(|&(_, code, _)| class(code, options.legacy)).collect();
+    let mut sos_given = None;
+    let mut eos_given = None;
+    if let Some(given) = &options.classes {
+        for (k, &(at, _, _)) in points.iter().enumerate() {
+            if let Some(c) = given.get(at).and_then(|&v| gcp_class(v)) {
+                types[k] = c;
+            }
+        }
+        let flags = |at: usize| given.get(at).copied().unwrap_or(0);
+        if let Some(&(first, _, _)) = points.first() {
+            let f = flags(first);
+            sos_given = if f & GCPCLASS_PREBOUNDRTL != 0 { Some(R) } else if f & GCPCLASS_PREBOUNDLTR != 0 { Some(L) } else { None };
+        }
+        if let Some(&(last, _, _)) = points.last() {
+            let f = flags(last);
+            eos_given = if f & GCPCLASS_POSTBOUNDRTL != 0 { Some(R) } else if f & GCPCLASS_POSTBOUNDLTR != 0 { Some(L) } else { None };
+        }
+    }
+    let original = types.clone();
+    let mut levels = vec![base; n];
+    let mut overridden = vec![false; n];
+
+    // BD9: each isolate initiator's matching PDI.
+    let mut matching: Vec<Option<usize>> = vec![None; n];
+    let mut matched_pdi = vec![false; n];
+    {
+        let mut open: Vec<usize> = Vec::new();
+        for i in 0..n {
+            match types[i] {
+                LRI | RLI | FSI => open.push(i),
+                PDI => {
+                    if let Some(start) = open.pop() {
+                        matching[start] = Some(i);
+                        matched_pdi[i] = true;
+                    }
+                }
+                B => open.clear(),
+                _ => {}
+            }
+        }
+    }
+    // P2, P3 for FSI: the first strong character up to its matching PDI
+    // (isolates inside skipped).
+    let first_strong_rtl = |from: usize, to: usize, types: &[Class]| -> bool {
+        let mut i = from;
+        while i < to {
+            match types[i] {
+                L => return false,
+                R | AL => return true,
+                LRI | RLI | FSI => {
+                    i = matching[i].unwrap_or(to);
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        false
+    };
+
+    // X1-X8.
+    let mut stack: Vec<Entry> = vec![Entry { level: base, over: None, isolate: false }];
+    if options.override_direction {
+        stack[0].over = Some(dir_of(base));
+    }
+    let (mut overflow_isolates, mut overflow_embeddings, mut valid_isolates) = (0usize, 0usize, 0usize);
+    for i in 0..n {
+        let top = *stack.last().unwrap();
+        match types[i] {
+            RLE | LRE | RLO | LRO => {
+                let rtl = matches!(types[i], RLE | RLO);
+                let level = if rtl { (top.level + 1) | 1 } else { (top.level + 2) & !1 };
+                levels[i] = top.level;
+                if level <= MAX_DEPTH && overflow_isolates == 0 && overflow_embeddings == 0 {
+                    let over = match types[i] {
+                        RLO => Some(R),
+                        LRO => Some(L),
+                        _ => None,
+                    };
+                    stack.push(Entry { level, over, isolate: false });
+                } else if overflow_isolates == 0 {
+                    overflow_embeddings += 1;
+                }
+            }
+            RLI | LRI | FSI => {
+                levels[i] = top.level;
+                if let Some(o) = top.over {
+                    overridden[i] = true;
+                    types[i] = o;
+                }
+                let end = matching[i].unwrap_or(n);
+                let rtl = match original[i] {
+                    RLI => true,
+                    LRI => false,
+                    _ => first_strong_rtl(i + 1, end, &original),
+                };
+                let level = if rtl { (top.level + 1) | 1 } else { (top.level + 2) & !1 };
+                if level <= MAX_DEPTH && overflow_isolates == 0 && overflow_embeddings == 0 {
+                    valid_isolates += 1;
+                    stack.push(Entry { level, over: None, isolate: true });
+                } else {
+                    overflow_isolates += 1;
+                }
+            }
+            PDI => {
+                if overflow_isolates > 0 {
+                    overflow_isolates -= 1;
+                } else if valid_isolates > 0 {
+                    overflow_embeddings = 0;
+                    while stack.last().is_some_and(|e| !e.isolate) {
+                        stack.pop();
+                    }
+                    stack.pop();
+                    valid_isolates -= 1;
+                }
+                let top = *stack.last().unwrap();
+                levels[i] = top.level;
+                if let Some(o) = top.over {
+                    overridden[i] = true;
+                    types[i] = o;
+                }
+            }
+            PDF => {
+                levels[i] = top.level;
+                if overflow_isolates > 0 {
+                } else if overflow_embeddings > 0 {
+                    overflow_embeddings -= 1;
+                } else if !top.isolate && stack.len() >= 2 {
+                    stack.pop();
+                }
+            }
+            B => levels[i] = base,
+            BN => levels[i] = top.level,
+            _ => {
+                levels[i] = top.level;
+                if let Some(o) = top.over {
+                    overridden[i] = true;
+                    types[i] = o;
+                }
+            }
+        }
+    }
+
+    // fNeutralOverride, fNumericOverride: strong in their embedding's
+    // direction.
+    for i in 0..n {
+        let t = types[i];
+        if (options.neutral_override && matches!(t, WS | ON | S)) || (options.numeric_override && matches!(t, EN | AN)) {
+            types[i] = dir_of(levels[i]);
+        }
+    }
+
+    // X9: the embeddings, overrides and BN are left out.
+    let removed = |t: Class| matches!(t, RLE | LRE | RLO | LRO | PDF | BN);
+    let live: Vec<usize> = (0..n).filter(|&i| !removed(original[i])).collect();
+
+    // X10: level runs, chained into isolating run sequences.
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for &i in &live {
+        match runs.last_mut() {
+            Some(run) if levels[*run.last().unwrap()] == levels[i] => run.push(i),
+            _ => runs.push(vec![i]),
+        }
+    }
+    let mut run_of = vec![usize::MAX; n];
+    for (r, run) in runs.iter().enumerate() {
+        for &i in run {
+            run_of[i] = r;
+        }
+    }
+    let mut sequences: Vec<Vec<usize>> = Vec::new();
+    let mut taken = vec![false; runs.len()];
+    for r in 0..runs.len() {
+        if taken[r] {
+            continue;
+        }
+        // A run starting with a matched PDI continues its initiator's.
+        if matched_pdi[runs[r][0]] {
+            let initiator = (0..runs[r][0]).rev().find(|&s| matching[s] == Some(runs[r][0]));
+            if initiator.is_some_and(|s| !removed(original[s])) {
+                continue;
+            }
+        }
+        let mut seq = Vec::new();
+        let mut cur = r;
+        loop {
+            taken[cur] = true;
+            seq.extend_from_slice(&runs[cur]);
+            let last = *runs[cur].last().unwrap();
+            match (matches!(original[last], LRI | RLI | FSI), matching[last]) {
+                (true, Some(pdi)) if run_of[pdi] != usize::MAX && !taken[run_of[pdi]] => cur = run_of[pdi],
+                _ => break,
+            }
+        }
+        sequences.push(seq);
+    }
+    // A sequence a PDI starts whose initiator was its own run's end but
+    // never reached (cannot happen) is still resolved.
+    for (r, run) in runs.iter().enumerate() {
+        if !taken[r] {
+            sequences.push(run.clone());
+        }
+    }
+
+    for seq in &sequences {
+        let first = seq[0];
+        let last = *seq.last().unwrap();
+        let level = levels[first];
+        let prev_level = live.iter().rev().find(|&&i| i < first).map(|&i| levels[i]);
+        let next_level = if matches!(original[last], LRI | RLI | FSI) { None } else { live.iter().find(|&&i| i > last).map(|&i| levels[i]) };
+        let at_start = prev_level.is_none();
+        let at_end = next_level.is_none() && !matches!(original[last], LRI | RLI | FSI);
+        let mut sos = dir_of(level.max(prev_level.unwrap_or(base)));
+        let mut eos = dir_of(level.max(next_level.unwrap_or(base)));
+        if at_start {
+            if options.invert_pre {
+                sos = if odd(base) { L } else { R };
+            }
+            if let Some(given) = sos_given {
+                sos = given;
+            }
+        }
+        if at_end {
+            if options.invert_post {
+                eos = if odd(base) { L } else { R };
+            }
+            if let Some(given) = eos_given {
+                eos = given;
+            }
+        }
+        resolve_sequence(seq, &mut types, &mut levels, level, sos, eos);
+    }
+
+    // The removed characters take the level of the character before them
+    // (the paragraph's at the start).
+    let mut level = base;
+    for i in 0..n {
+        if removed(original[i]) {
+            levels[i] = level;
+        } else {
+            level = levels[i];
+        }
+    }
+    // L1: separators, and whitespace, isolates and removed characters
+    // before them and at the end, at the paragraph's level.
+    let mut trailing = true;
+    for i in (0..n).rev() {
+        match original[i] {
+            B | S => {
+                levels[i] = base;
+                trailing = true;
+            }
+            WS | BN | LRE | RLE | LRO | RLO | PDF | LRI | RLI | FSI | PDI if trailing => levels[i] = base,
+            _ => trailing = false,
+        }
+    }
+    let mut out = Resolved::default();
+    for (k, &(_, _, units)) in points.iter().enumerate() {
+        let s = match options.classes.as_ref().and_then(|c| c.get(points[k].0)).and_then(|&v| gcp_class(v)) {
+            Some(c) => strength(c),
+            None => strength(original[k]),
+        };
+        for _ in 0..units {
+            out.levels.push(levels[k]);
+            out.strengths.push(s);
+            out.overridden.push(overridden[k]);
+        }
+    }
+    out
+}
+
+/// W1-W7, N1-N2 and I1-I2 over an isolating run sequence (indices of
+/// characters, in order) at `level`, as the analyzer resolves a whole
+/// paragraph.
+fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], level: u8, sos: Class, eos: Class) {
+    let e = dir_of(level);
+    // W1: a mark takes the type before it (neutral after a separator or
+    // an isolate's start or end).
+    let mut previous = sos;
+    for &i in seq {
+        if types[i] == NSM {
+            types[i] = if matches!(previous, B | S | WS | LRI | RLI | FSI | PDI) { ON } else { previous };
+        }
+        previous = types[i];
+    }
+    // W2, W3.
+    let mut strong = sos;
+    for &i in seq {
+        match types[i] {
+            L | R | AL => strong = types[i],
+            EN if strong == AL => types[i] = AN,
+            _ => {}
+        }
+    }
+    for &i in seq {
+        if types[i] == AL {
+            types[i] = R;
+        }
+    }
+    // W4.
+    for k in 1..seq.len().saturating_sub(1) {
+        let (a, i, b) = (types[seq[k - 1]], types[seq[k]], types[seq[k + 1]]);
+        if a == EN && b == EN && matches!(i, ES | CS) {
+            types[seq[k]] = EN;
+        } else if a == AN && b == AN && i == CS {
+            types[seq[k]] = AN;
+        }
+    }
+    // W5.
+    let mut k = 0;
+    while k < seq.len() {
+        if types[seq[k]] == ET {
+            let start = k;
+            while k < seq.len() && types[seq[k]] == ET {
+                k += 1;
+            }
+            let touches = (start > 0 && types[seq[start - 1]] == EN) || (k < seq.len() && types[seq[k]] == EN);
+            if touches {
+                for &i in &seq[start..k] {
+                    types[i] = EN;
+                }
+            }
+        } else {
+            k += 1;
+        }
+    }
+    // W6, W7.
+    for &i in seq {
+        if matches!(types[i], ES | ET | CS) {
+            types[i] = ON;
+        }
+    }
+    let mut strong = sos;
+    for &i in seq {
+        match types[i] {
+            L | R => strong = types[i],
+            EN if strong == L => types[i] = L,
+            _ => {}
+        }
+    }
+    // N1, N2: neutrals (the isolates' own characters among them).
+    let direction = |t: Class| match t {
+        L => Some(L),
+        R | EN | AN => Some(R),
+        _ => None,
+    };
+    let mut k = 0;
+    while k < seq.len() {
+        if direction(types[seq[k]]).is_none() {
+            let start = k;
+            while k < seq.len() && direction(types[seq[k]]).is_none() {
+                k += 1;
+            }
+            let before = if start == 0 { sos } else { direction(types[seq[start - 1]]).unwrap_or(e) };
+            let after = if k == seq.len() { eos } else { direction(types[seq[k]]).unwrap_or(e) };
+            let resolved = if before == after { before } else { e };
+            for &i in &seq[start..k] {
+                types[i] = resolved;
+            }
+        } else {
+            k += 1;
+        }
+    }
+    // I1, I2.
+    for &i in seq {
+        levels[i] = match (odd(level), types[i]) {
+            (false, R) => level + 1,
+            (false, AN | EN) => level + 2,
+            (true, L | EN | AN) => level + 1,
+            _ => level,
+        };
+    }
+}
