@@ -10,7 +10,6 @@
 # leaves: otw-win32-audio,otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-d3dcompiler,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-gfx3d,otw-win32-msi,otw-win32-net,otw-win32-shell
 #
 # test file	leaf crates ("-": the core only)	calls/functions per leaf (from the trace)
-alt_keys	otw-win32-comctl,otw-win32-crypto,otw-win32-dwrite,otw-win32-shell	comctl 359/8, crypto 23/9, dwrite 2/2, shell 9/9
 attrib_guest	-	not traced (scripts/guests/attrib.c, #772, #773): the core only (kernel32's file attributes, 8.3 names and file calls)
 charmsg_guest	-	not traced (scripts/guests/charmsg.c, #691): the core only (user32's messages and window procedures)
 collate_guest	-	not traced (scripts/guests/collate.c, #700): the core only (kernel32's CompareString, lstrcmp, LCMapString sort keys, FindNLSString; the C runtime's collation)
@@ -27,18 +26,12 @@ filedlg_guest	-	not traced (scripts/guests/filedlg.c, #740): the core only (comd
 firefox_start	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, com 6/3, crypto 30/3, dwrite 10417/74, gfx3d 6423/11, net 14430/40, shell 32/9
 headers_guest	otw-win32-comctl	not traced (scripts/guests/headers.c, #608): its header control and list view
 idlist_guest	-	not traced (scripts/guests/idlist.c, #663): shell32 ILCreateFromPathW, SHBindToParent, SHGetPathFromIDListW and IShellFolder in the core
-irfanview_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
-irfanview_x64_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 libreoffice_setup	otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-net,otw-win32-shell	msiexec not traced (LibreOffice 26.8.3's MSI through the built-in msiexec, #482: Windows Installer's engine and its cabinet unpacking); soffice.exe/soffice.bin to the Start Center: dwrite 1145/41, gdiplus 1/1, net 6/3, shell 4/2
 mixtext_guest	-	not traced (scripts/guests/mixtext.c, #708): gdi32 TextOutW, GetTextExtentPoint32W, GetCharacterPlacementW and user32 DrawTextW, TabbedTextOutW, GetTabbedTextExtentW (#719) in the core
 lvdrag_guest	otw-win32-comctl	not traced (scripts/guests/lvdrag.c, #741, #743): its list view selecting several items, LVN_BEGINDRAG / LVN_BEGINRDRAG, DragDetect in the core; a press right of a label on no item (#776)
 lvsort_guest	otw-win32-comctl	not traced (scripts/guests/lvsort.c, #712): its sorted list views and LVM_SORTITEMS(EX) callbacks
-notepadpp_folder	otw-win32-comctl,otw-win32-shell	not traced (#726): as notepadpp_setup, silently into a folder named in Polish and Japanese
-notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
 notepadpp_unicode	otw-win32-comctl,otw-win32-shell	not traced (#706): as notepadpp_setup, and the common item dialogs (shell)
-notepadpp_tooltips	otw-win32-comctl,otw-win32-shell	not traced (Notepad++ installed with /S, its toolbar tooltips, #729): as notepadpp_setup; comctl32 toolbar, rebar and tooltip
 olepic_guest	otw-win32-com	not traced (scripts/guests/olepic.c, #623, #625): oleaut32 CreateDispTypeInfo/CreateStdDispatch (the core), OleLoadPicture and IPicture in otw-win32-com
-paint_alloc	-	core only
 tvsort_guest	otw-win32-comctl	not traced (scripts/guests/tvsort.c, #724, #733, #734): its tree views sorted by TVM_SORTCHILDREN(CB) and TVI_SORT, callback texts (TVN_GETDISPINFO), dotted lines, colours, hidden selection, drop target, insertion mark, scroll bar (#746, #754, #755, #759)
 vlc_play	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 2606564/8, com 4/2, crypto 1030/1, gfx3d 35869/53, net 18/3, shell 126/9
 psheet_guest	otw-win32-comctl	not traced (scripts/guests/psheet.c, #732): a property sheet's tabs titled in Unicode (PSP_USETITLE, template captions), PSM_ADDPAGE/REMOVEPAGE, Ctrl+Tab, Ctrl+PgDn, a tab clicked, PSN_KILLACTIVE refused, PSM_CHANGED and Apply, PSN_APPLY on OK, a wizard's hidden tab control; its string table read whole by LoadStringW and FormatMessageW (#767); its tabs' page icons (#766)

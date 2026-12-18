@@ -8958,6 +8958,56 @@ mod tests {
     }
 
     #[test]
+    fn a_dialog_erases_with_the_brush_it_answers_wm_ctlcolordlg() {
+        // Notepad++'s installer (NSIS with Modern UI): its wizard pages
+        // answer WM_CTLCOLORDLG with a white brush, and DefDlgProc's
+        // WM_ERASEBKGND fills the dialog with it, not with the class's
+        // grey. A dialog that answers nothing leaves that to the class.
+        struct Page {
+            memory: Sparse,
+            brush: u32,
+            asked: Vec<(u32, u32, u32)>,
+        }
+        impl GuestMemory for Page {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.memory.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.memory.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.memory.write_u32(va, value)
+            }
+            fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+                assert_eq!(func, PROGRAM_PROC);
+                if args[1] == WM_CTLCOLORDLG {
+                    self.asked.push((args[0], args[2], args[3]));
+                    return Some(self.brush);
+                }
+                Some(0)
+            }
+        }
+        let ctx = with_controls();
+        let mut page = Page { memory: Sparse::default(), brush: 0, asked: Vec::new() };
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, class: "#32770".into(), wndproc: DEF_DLG_PROC, dlg_proc: PROGRAM_PROC, visible: true, width: 4, height: 3, ..Default::default() });
+        // A 4x3 memory bitmap that starts black, and a DC on it.
+        let target = ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(4, 3, 24), dib: None }));
+        let call = |memory: &mut Page, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+        let hdc = call(&mut page, "CreateCompatibleDC", &[0]);
+        call(&mut page, "SelectObject", &[hdc, target]);
+        page.brush = call(&mut page, "CreateSolidBrush", &[0x00FF_FFFF]);
+        assert_ne!(page.brush, 0);
+        assert_eq!(def_dlg_proc(&ctx, &mut page, 0x30, WM_ERASEBKGND, hdc, 0), 1, "erased");
+        assert_eq!(page.asked, [(0x30, hdc, 0x30)], "asked once: the DC and the dialog itself");
+        let pixels: Vec<Option<u32>> = {
+            let shared = ctx.shared.borrow();
+            let s = shared.gdi.bitmap_surface(target).unwrap();
+            (0..3).flat_map(|y| (0..4).map(move |x| (x, y))).map(|(x, y)| s.get(x, y)).collect()
+        };
+        assert_eq!(pixels, [Some(0xFFFFFF); 12], "the whole client area, in the dialog's brush");
+    }
+
+    #[test]
     fn mnemonics_skip_doubled_ampersands() {
         assert_eq!(mnemonic_of("Fish && &Chips"), Some('C'));
         assert_eq!(mnemonic_of("R&&D"), None);

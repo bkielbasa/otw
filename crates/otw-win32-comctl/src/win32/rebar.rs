@@ -3281,6 +3281,20 @@ mod tests {
     /// #792, as Wine's REBAR_Layout: RBN_HEIGHTCHANGE when the bar's
     /// height changes (its first band, a band that wraps to a new row),
     /// not when it stays.
+    /// Notepad++'s toolbar is a band's child: what it asks its parent (the
+    /// rebar) with WM_NOTIFY, its tooltip's TTN_GETDISPINFOW among it
+    /// (#729), the rebar passes on to its own parent as it came, and
+    /// gives the answer back.
+    #[test]
+    fn a_bands_childs_notification_goes_on_to_the_rebars_parent() {
+        const TTN_GETDISPINFOW: u32 = -530i32 as u32;
+        let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
+        crate::win32::x64::write_struct(&mut p, &crate::win32::x64::NMHDR, 0x2_6000, &[0x900, 41001, TTN_GETDISPINFOW]);
+        p.answers.push((TTN_GETDISPINFOW, 7));
+        assert_eq!(rebar_proc(&ctx, &mut p, hwnd, WM_NOTIFY, 41001, 0x2_6000), 7, "the parent's answer");
+        assert_eq!(p.seen, [(TTN_GETDISPINFOW, -1)], "told once, the structure as the child filled it");
+    }
+
     #[test]
     fn a_rebar_tells_its_parent_when_its_height_changes() {
         let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
