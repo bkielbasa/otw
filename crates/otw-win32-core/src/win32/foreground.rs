@@ -175,6 +175,15 @@ impl Kernel {
 /// of the test binary, and each such test would take it from the others
 /// (#413). Tests that only show windows need not hold it: they can take
 /// the foreground only while nobody running has it.
+///
+/// Holding it keeps the other tests that set the foreground away, not
+/// those that show windows: the rules do that, for a process the kernel
+/// knows and that runs (`Kernel::new_pid`). A pid a test made up is no
+/// process, so it counts as ended and the next window shown anywhere in
+/// the test binary takes the foreground from it (#874): [`set_by_user`]
+/// refuses one in a test. And once the window that had the foreground is
+/// hidden, minimized or destroyed, the next window shown takes it, so a
+/// test can say only that it is not that window's any more.
 #[cfg(test)]
 pub static TEST_FOREGROUND: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -195,6 +204,9 @@ pub fn take(pid: u32, hwnd: u32) -> bool {
 
 /// See [`Kernel::set_foreground`].
 pub fn set_by_user(pid: u32, hwnd: u32) {
+    // (A test's process must be one the kernel knows: `TEST_FOREGROUND`.)
+    #[cfg(test)]
+    assert!(pid == 0 || kobj::with(|k| k.processes.contains_key(&pid)), "process {pid:#x} is not one the kernel knows: any window shown takes the foreground from it (#874)");
     kobj::with(|k| k.set_foreground(pid, hwnd));
 }
 

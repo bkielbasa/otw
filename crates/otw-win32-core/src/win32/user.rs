@@ -15599,15 +15599,26 @@ mod tests {
         // #698: the shell gave the foreground back to the window that had
         // it before its Run box, a minimized one, and restored it.
         let _foreground = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let ctx = ApiContext::default();
+        // A process the kernel knows, so the foreground is its window's
+        // until that is minimized: one it does not know counts as ended,
+        // and the next window any other test shows takes the foreground
+        // from it (#874: an invented pid here, and now and then the
+        // foreground read below was another test's window).
+        let ctx = own_process();
+        let pid = ctx.shared.borrow().pid;
         framed_window(&ctx);
-        ctx.shared.borrow_mut().pid = 0x6980;
         let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
-        crate::win32::foreground::set_by_user(0x6980, 0x10);
+        let foreground = || {
+            let fg = crate::win32::foreground::current();
+            (fg.pid, fg.hwnd)
+        };
+        crate::win32::foreground::set_by_user(pid, 0x10);
+        assert_eq!(foreground(), (pid, 0x10));
         show_window(&ctx, &mut program, 0x10, 6);
-        let fg = crate::win32::foreground::current();
-        assert_eq!((fg.pid, fg.hwnd), (0x6980, 0));
-        crate::win32::foreground::set_by_user(0, 0);
+        // (No window has it then, so another test's may have taken it by
+        // now: only that it is not this one is this test's to say.)
+        assert_ne!(foreground(), (pid, 0x10));
+        end_process(&ctx);
     }
 
     #[test]
