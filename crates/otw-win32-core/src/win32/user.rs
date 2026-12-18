@@ -12949,6 +12949,50 @@ mod tests {
     }
 
     #[test]
+    fn another_thread_presents_a_dib_section_into_a_window_with_bitblt() {
+        // #462, #58: WPF draws a window's content on its render thread
+        // (wpfgfx's software renderer), not the thread that made the
+        // window, into a 32-bit DIB section whose fourth byte it leaves
+        // 0, and presents it with GetDC and BitBlt (SRCCOPY). The window
+        // then shows those pixels, opaque, and nothing of what is behind.
+        let (ctx, hwnd) = process_with_window("OTW_Presented_462", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut ui = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let mut render = Sparse(Default::default(), crate::win32::tid::new_thread(pid));
+        let api = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, m, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        api(&mut ui, "USER32.dll", "ShowWindow", &[hwnd, 5]);
+        let header: Vec<u8> = [40u32, 10, (-10i32) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        let _ = render.write_bytes(0x7000, &header);
+        let source = api(&mut render, "GDI32.dll", "CreateCompatibleDC", &[0]);
+        let section = api(&mut render, "GDI32.dll", "CreateDIBSection", &[source, 0x7000, 0, 0x7100, 0, 0]);
+        assert_ne!(section, 0);
+        let bits = render.read_u32(0x7100).unwrap();
+        // A white canvas, a red rectangle's corner, a blue and a lime
+        // pixel: 0x00RRGGBB, the fourth byte 0.
+        let mut picture = vec![0x00FF_FFFFu32; 100];
+        picture[0] = 0x00FF_0000;
+        picture[1] = 0x0000_00FF;
+        picture[12] = 0x0000_FF00;
+        let _ = render.write_bytes(bits, &picture.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<u8>>());
+        api(&mut render, "GDI32.dll", "SelectObject", &[source, section]);
+        let hdc = api(&mut render, "USER32.dll", "GetDC", &[hwnd]);
+        assert_ne!(hdc, 0, "a DC of another thread's window");
+        assert_eq!(api(&mut render, "GDI32.dll", "BitBlt", &[hdc, 0, 0, 10, 10, source, 0, 0, 0x00CC_0020]), 1);
+        assert_eq!(api(&mut render, "USER32.dll", "ReleaseDC", &[hwnd, hdc]), 1);
+        let shown = composed_over(&ctx, hwnd, 0x008080);
+        assert_eq!(shown, picture, "the section's pixels, none of the desktop behind");
+        // The next frame over it: one pixel changed (the label's digit),
+        // the rest as it was.
+        picture[55] = 0;
+        let _ = render.write_bytes(bits + 55 * 4, &[0, 0, 0, 0]);
+        let hdc = api(&mut render, "USER32.dll", "GetDC", &[hwnd]);
+        assert_eq!(api(&mut render, "GDI32.dll", "BitBlt", &[hdc, 5, 5, 1, 1, source, 5, 5, 0x00CC_0020]), 1);
+        api(&mut render, "USER32.dll", "ReleaseDC", &[hwnd, hdc]);
+        assert_eq!(composed_over(&ctx, hwnd, 0x008080), picture);
+        end_process(&ctx);
+    }
+
+    #[test]
     fn the_mouse_goes_through_a_layered_window_where_it_shows_nothing() {
         // Issue #337: "the areas of the window that are color-keyed or
         // whose alpha value is zero will let the mouse messages through".
@@ -14182,6 +14226,56 @@ mod tests {
             assert_eq!(call("GetActiveWindow", &[]), 0x1008);
         }
         assert_eq!(program.sent, [], "nothing sent to the window");
+    }
+
+    #[test]
+    fn scripted_keys_after_a_click_are_key_messages_and_translate_gives_their_characters() {
+        // #58: the WPF program's script clicks into its text box (WPF
+        // moves its own element focus; the one HWND keeps Win32's), types
+        // a, b and c, and closes the window with Escape; ILSpy's moves in
+        // its tree with Down and Right. Each key is WM_KEYDOWN and
+        // WM_KEYUP to the window with the focus; a letter's WM_CHAR comes
+        // only once TranslateMessage is given its WM_KEYDOWN (WPF's
+        // dispatcher loop does that), next in the queue, before the
+        // key-up. Escape as the script types it (`k 27`, no character)
+        // and the arrows are keys alone.
+        let ctx = windows_at(&[(0x1008, 40, 40, 400, 260)]);
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x1008;
+        ctx.shared.borrow_mut().gui.script = Some(["m 354 224", "d", "u", "k 65 a", "k 66 b", "k 67 c", "k 40", "k 39", "k 27"].map(String::from).into());
+        for _ in 0..9 {
+            assert!(feed_script(&ctx));
+        }
+        assert_eq!(ctx.shared.borrow().gui.script.as_ref().map(|s| s.len()), Some(0), "the whole script fed");
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        const MSG: u32 = 0x2000;
+        let mut taken = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut memory, 0, 0, 0, true, false) {
+            if ![WM_LBUTTONDOWN, WM_LBUTTONUP, WM_KEYDOWN, WM_KEYUP, WM_CHAR].contains(&m.message) {
+                continue;
+            }
+            let mut translated = None;
+            if m.message == WM_KEYDOWN {
+                write_message(&ctx, &mut memory, MSG, m);
+                translated = Some(dispatch(&ctx, &mut memory, &ImportName::ByName("TranslateMessage".into()), &[MSG], 0).unwrap().value);
+            }
+            let lparam = if matches!(m.message, WM_LBUTTONDOWN | WM_LBUTTONUP) { m.lparam } else { 0 };
+            taken.push((m.hwnd, m.message, m.wparam, lparam, translated));
+            assert!(taken.len() < 40, "{taken:x?}");
+        }
+        let at = make_long(314, 184);
+        let key = |vk: u32, ch: Option<char>| {
+            let mut messages = vec![(0x1008, WM_KEYDOWN, vk, 0, Some(ch.is_some() as u32))];
+            messages.extend(ch.map(|c| (0x1008, WM_CHAR, c as u32, 0, None)));
+            messages.push((0x1008, WM_KEYUP, vk, 0, None));
+            messages
+        };
+        let mut expected = vec![(0x1008, WM_LBUTTONDOWN, 0x01, at, None), (0x1008, WM_LBUTTONUP, 0, at, None)];
+        for (vk, ch) in [(0x41, Some('a')), (0x42, Some('b')), (0x43, Some('c')), (0x28, None), (0x27, None), (0x1B, None)] {
+            expected.extend(key(vk, ch));
+        }
+        assert_eq!(taken, expected, "(window, message, wParam, a click's lParam, TranslateMessage's answer)");
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0x1008, "the focus where it was");
     }
 
     #[test]
