@@ -1875,14 +1875,30 @@ pub fn send(
         }
         return 1;
     }
-    let proc_va = ctx.shared.borrow().gui.wndproc_for(hwnd);
+    deliver(ctx, memory, hwnd, msg, wparam, lparam, true)
+}
+
+/// A message to `hwnd`'s procedure: sent (`sent`: SendMessage, with the
+/// WH_CALLWNDPROC(RET) hooks, #793) or dispatched from the queue.
+fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32, sent: bool) -> u32 {
+    let (proc_va, hooks, foreign) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let gui = &mut shared.gui;
+        // (Another thread's message being delivered: this send is it.)
+        let foreign = gui.foreign_send != 0 && gui.foreign_send == memory.current_thread();
+        if foreign {
+            gui.foreign_send = 0;
+        }
+        (gui.wndproc_for(hwnd), sent && gui.hooks.iter().any(|h| matches!(h.kind, WH_CALLWNDPROC | WH_CALLWNDPROCRET)), foreign)
+    };
     if std::env::var_os("OTW_TRACE_MSG").is_some() {
         eprintln!("[msg] send {hwnd:#x} {msg:#06x} w={wparam:#x} l={lparam:#x} proc={proc_va:x?}");
     }
-    match proc_va {
-        Some(proc_va) => call_wndproc(ctx, memory, proc_va, hwnd, msg, wparam, lparam),
-        None => 0,
+    let Some(proc_va) = proc_va else { return 0 };
+    if hooks {
+        return send_hooked(ctx, memory, !foreign, hwnd, msg, wparam, lparam, |memory| call_wndproc(ctx, memory, proc_va, hwnd, msg, wparam, lparam));
     }
+    call_wndproc(ctx, memory, proc_va, hwnd, msg, wparam, lparam)
 }
 
 pub fn post(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) {
@@ -2033,9 +2049,12 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                     return crate::win32::dragdrop::serve(ctx, memory, entry.hwnd, entry.message, entry.wparam, lparam);
                 }
                 let args = [entry.hwnd, entry.message, entry.wparam, lparam];
-                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
+                ctx.shared.borrow_mut().gui.foreign_send = me;
+                let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
                     .map(|o| o.value)
-                    .unwrap_or(0)
+                    .unwrap_or(0);
+                ctx.shared.borrow_mut().gui.foreign_send = 0;
+                result
             });
             delivered = true;
             continue;
@@ -2043,9 +2062,12 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         let result = if is_window(ctx, entry.hwnd) {
             let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
             let args = [entry.hwnd, entry.message, entry.wparam, entry.lparam];
-            crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
+            ctx.shared.borrow_mut().gui.foreign_send = me;
+            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
                 .map(|o| o.value)
-                .unwrap_or(0)
+                .unwrap_or(0);
+            ctx.shared.borrow_mut().gui.foreign_send = 0;
+            result
         } else {
             0
         };
@@ -2159,7 +2181,7 @@ fn get_message_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, r
         crate::win32::nt6::message_taken(ctx, memory.current_thread());
     }
     if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
-        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, 0, u32::from(remove), msg);
+        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, u32::from(remove), msg);
     }
 }
 
@@ -2193,8 +2215,27 @@ pub fn class_extra(ctx: &ApiContext, hwnd: u32, index: u32, width: usize, new: O
     Some(u64::from_le_bytes(bytes))
 }
 
+/// Whether the calling thread has a hook of `kind` (its own or one for
+/// every thread): a cheap look before a hook's structure is made (#793).
+pub fn hooked(ctx: &ApiContext, memory: &dyn GuestMemory, kind: i32) -> bool {
+    let shared = ctx.shared.borrow();
+    let hooks = &shared.gui.hooks;
+    !hooks.is_empty() && {
+        let thread = memory.current_thread();
+        hooks.iter().any(|h| h.kind == kind && h.proc_va != 0 && (h.thread == 0 || h.thread == thread))
+    }
+}
+
+/// How deep hooks may be called inside each other on a thread (Windows
+/// stops somewhere about there; Wine at 25).
+const HOOK_DEPTH: usize = 25;
+
 /// Call the hook chain of `kind` starting after `after` (0 = from the top).
-fn call_hooks(
+/// Each hook gets its structures in its own form (#793): a Unicode one
+/// (SetWindowsHookExW) a CBT_CREATEWNDW and a message's text in UTF-16, an
+/// ANSI one the ANSI form with a W caller's text as its best fit (#788).
+#[allow(clippy::too_many_arguments)]
+fn call_hooks_from(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     kind: i32,
@@ -2206,7 +2247,11 @@ fn call_hooks(
     let thread = memory.current_thread();
     let hook = {
         let shared = ctx.shared.borrow();
-        // A hook set for one thread sees only that thread's calls.
+        if shared.gui.running_hooks.iter().filter(|r| r.thread == thread).count() >= HOOK_DEPTH {
+            return None;
+        }
+        // A hook set for one thread sees only that thread's calls; one
+        // unhooked while it runs (no procedure) is passed over.
         let hooks: Vec<GuestHook> = shared
             .gui
             .hooks
@@ -2224,26 +2269,208 @@ fn call_hooks(
                 .map(|p| p + 1)
                 .unwrap_or(hooks.len())
         };
-        hooks.get(start).copied()
+        hooks[start..].iter().find(|h| h.proc_va != 0).copied()
     };
     let hook = hook?;
-    let call = |memory: &mut dyn GuestMemory| {
+    let unicode = crate::win32::unicode::is_unicode_proc(ctx, hook.proc_va);
+    if std::env::var_os("OTW_TRACE_HOOKS").is_some() {
+        eprintln!("[hook] call {kind} {} code={code} w={wparam:#x} l={lparam:#x} proc={:#x}", if unicode { "W" } else { "A" }, hook.proc_va);
+    }
+    let running = crate::win32::RunningHook { thread, handle: hook.handle, kind, handed: lparam, original: lparam };
+    ctx.shared.borrow_mut().gui.running_hooks.push(running);
+    let call = |memory: &mut dyn GuestMemory, lparam: u32| {
+        if lparam != running.original {
+            if let Some(entry) = ctx.shared.borrow_mut().gui.running_hooks.iter_mut().rev().find(|r| r.thread == thread && r.handle == hook.handle) {
+                entry.handed = lparam;
+            }
+        }
         if ctx.shared.borrow().x64 {
             return crate::win32::x64::call_hook(ctx, memory, hook.proc_va, kind, code, wparam, lparam);
         }
         memory.call_guest(hook.proc_va, &[code, wparam, lparam])
     };
-    if kind == WH_CBT && code == HCBT_CREATEWND && lparam != 0 && !crate::win32::unicode::is_unicode_proc(ctx, hook.proc_va) {
-        // An ANSI hook gets a W caller's window name in its best fit
-        // (#788): CBT_CREATEWND's lpcs.
-        let cs = crate::win32::x64::View::new(memory, &crate::win32::x64::CBT_CREATEWND, lparam).get32(memory, 0);
-        return crate::win32::unicode::with_program_names(ctx, memory, cs, call);
+    let result = if kind == WH_CBT && code == HCBT_CREATEWND && lparam != 0 {
+        if unicode {
+            crate::win32::unicode::with_wide_create(ctx, memory, lparam, call)
+        } else {
+            // An ANSI hook gets a W caller's window name in its best fit
+            // (#788): CBT_CREATEWND's lpcs.
+            let cs = crate::win32::x64::View::new(memory, &crate::win32::x64::CBT_CREATEWND, lparam).get32(memory, 0);
+            crate::win32::unicode::with_program_names(ctx, memory, cs, |memory| call(memory, lparam))
+        }
+    } else if matches!(kind, WH_CALLWNDPROC | WH_CALLWNDPROCRET) && lparam != 0 {
+        message_hook(ctx, memory, unicode, kind == WH_CALLWNDPROCRET, lparam, call)
+    } else {
+        call(memory, lparam)
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    if let Some(index) = gui.running_hooks.iter().rposition(|r| r.thread == thread && r.handle == hook.handle) {
+        gui.running_hooks.remove(index);
     }
-    call(memory)
+    // Unhooked while it ran: gone once no thread is in it.
+    if !gui.running_hooks.iter().any(|r| r.handle == hook.handle) {
+        gui.hooks.retain(|h| h.handle != hook.handle || h.proc_va != 0);
+    }
+    result
+}
+
+/// Call the hook chain of `kind` from the top.
+fn call_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, code: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    call_hooks_from(ctx, memory, kind, 0, code, wparam, lparam)
+}
+
+/// A WH_CALLWNDPROC(RET) hook's call with the CWPSTRUCT (CWPRETSTRUCT
+/// when `done`) at `cwp`, in the process's layout: handed as it is when
+/// the hook's form of the message is the same, else a copy with the
+/// message's text converted (`unicode::hook_message`).
+fn message_hook(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    unicode: bool,
+    done: bool,
+    cwp: u32,
+    call: impl FnOnce(&mut dyn GuestMemory, u32) -> Option<u32>,
+) -> Option<u32> {
+    let layout = if done { crate::win32::x64::CWPRETSTRUCT } else { crate::win32::x64::CWPSTRUCT };
+    let first = usize::from(done);
+    let view = crate::win32::x64::View::new(memory, &layout, cwp);
+    let (lparam, wparam, msg, hwnd) =
+        (view.get32(memory, first), view.get32(memory, first + 1), view.get32(memory, first + 2), view.get32(memory, first + 3));
+    let mut result = None;
+    let mut call = Some(call);
+    crate::win32::unicode::hook_message(ctx, memory, unicode, done, hwnd, msg, wparam, lparam, |memory, w, l| {
+        let call = call.take().expect("called once");
+        if (w, l) == (wparam, lparam) {
+            result = call(memory, cwp);
+            return 0;
+        }
+        let size = layout.size(memory.ptr_size() == 8);
+        let copy = scratch(ctx, size);
+        if copy == 0 {
+            result = call(memory, cwp);
+            return 0;
+        }
+        let bytes = memory.read_bytes(cwp, size as usize).unwrap_or_else(|| vec![0; size as usize]);
+        let _ = memory.write_bytes(copy, &bytes);
+        let copied = crate::win32::x64::View::new(memory, &layout, copy);
+        if l != lparam {
+            copied.set(memory, first, l);
+        }
+        if w != wparam {
+            copied.set(memory, first + 1, w);
+        }
+        result = call(memory, copy);
+        free_scratch(ctx, copy);
+        0
+    });
+    result
+}
+
+/// WH_CALLWNDPROC and WH_CALLWNDPROCRET hooks around a message sent to
+/// `hwnd`'s procedure (`deliver`) (#793): as Windows' (Wine's
+/// call_window_proc), a CWPSTRUCT before (wParam: whether the calling
+/// thread sent it) and a CWPRETSTRUCT with the result after, for each
+/// SendMessage, OTW's own included, and not for a message dispatched from
+/// the queue. 64-bit values whole.
+#[allow(clippy::too_many_arguments)]
+fn send_hooked(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    sent_here: bool,
+    hwnd: u32,
+    msg: u32,
+    wparam: u32,
+    lparam: u32,
+    deliver: impl FnOnce(&mut dyn GuestMemory) -> u32,
+) -> u32 {
+    let (whole_w, whole_l) = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam);
+    let before = hooked(ctx, memory, WH_CALLWNDPROC);
+    if before {
+        let cwp = scratch(ctx, 64);
+        if cwp != 0 {
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::CWPSTRUCT, cwp);
+            view.set_wide(memory, 0, whole_l);
+            view.set_wide(memory, 1, whole_w);
+            view.set(memory, 2, msg);
+            view.set(memory, 3, hwnd);
+            call_hooks(ctx, memory, WH_CALLWNDPROC, HC_ACTION, u32::from(sent_here), cwp);
+            free_scratch(ctx, cwp);
+        }
+    }
+    let result = deliver(memory);
+    if hooked(ctx, memory, WH_CALLWNDPROCRET) {
+        let ret = scratch(ctx, 64);
+        if ret != 0 {
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::CWPRETSTRUCT, ret);
+            view.set_wide(memory, 0, crate::win32::x64::whole(ctx, result));
+            view.set_wide(memory, 1, whole_l);
+            view.set_wide(memory, 2, whole_w);
+            view.set(memory, 3, msg);
+            view.set(memory, 4, hwnd);
+            call_hooks(ctx, memory, WH_CALLWNDPROCRET, HC_ACTION, u32::from(sent_here), ret);
+            free_scratch(ctx, ret);
+        }
+    }
+    result
+}
+
+/// Whether the calling thread's WH_CBT hooks refuse `code` (one returned
+/// nonzero), as Windows asks them before HCBT_ACTIVATE, HCBT_SETFOCUS,
+/// HCBT_MINMAX, HCBT_SYSCOMMAND and HCBT_DESTROYWND (#793).
+pub fn cbt_refuses(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, wparam: u32, lparam: u32) -> bool {
+    hooked(ctx, memory, WH_CBT) && call_hooks(ctx, memory, WH_CBT, code, wparam, lparam).is_some_and(|r| r != 0)
+}
+
+/// CallNextHookEx(hook, code, wParam, lParam): the hooks after the one
+/// the calling thread is in, as Windows goes on (it ignores `hook`; OTW
+/// takes it only outside any hook). The structure the chain started with
+/// goes on when the hook hands on the copy it was given in its own form,
+/// what it changed in a CBT_CREATEWNDW copied over first (#793).
+fn call_next_hook(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
+    let (code, wparam, lparam) = (args[1], args[2], args[3]);
+    let thread = memory.current_thread();
+    let current = ctx.shared.borrow().gui.running_hooks.iter().rev().find(|r| r.thread == thread).copied();
+    let Some(current) = current else {
+        let kind = ctx.shared.borrow().gui.hooks.iter().find(|h| h.handle == args[0]).map(|h| h.kind)?;
+        return call_hooks_from(ctx, memory, kind, args[0], code, wparam, lparam);
+    };
+    if lparam == 0 || lparam != current.handed || current.handed == current.original {
+        return call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, lparam);
+    }
+    let text = match current.kind {
+        WH_CALLWNDPROC => Some((crate::win32::x64::CWPSTRUCT, 0)),
+        WH_CALLWNDPROCRET => Some((crate::win32::x64::CWPRETSTRUCT, 1)),
+        _ => None,
+    };
+    if let Some((layout, index)) = text {
+        let handed = crate::win32::x64::View::new(memory, &layout, current.handed).get32(memory, index);
+        let original = crate::win32::x64::View::new(memory, &layout, current.original).get32(memory, index);
+        return crate::win32::unicode::with_text_as(ctx, memory, handed, original, |memory| {
+            call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, current.original)
+        });
+    }
+    let create = current.kind == WH_CBT && code == HCBT_CREATEWND;
+    if create {
+        crate::win32::unicode::create_fields_back(memory, current.handed, current.original);
+    }
+    let result = call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, current.original);
+    if create {
+        crate::win32::unicode::create_fields_back(memory, current.original, current.handed);
+    }
+    result
 }
 
 const WH_CBT: i32 = 5;
+const WH_CALLWNDPROC: i32 = 4;
+const WH_CALLWNDPROCRET: i32 = 12;
+const HC_ACTION: u32 = 0;
+const HCBT_MINMAX: u32 = 1;
 const HCBT_CREATEWND: u32 = 3;
+const HCBT_DESTROYWND: u32 = 4;
+const HCBT_ACTIVATE: u32 = 5;
+const HCBT_SYSCOMMAND: u32 = 8;
+const HCBT_SETFOCUS: u32 = 9;
 
 // ── Invalidation ─────────────────────────────────────────────────────────
 
@@ -3012,7 +3239,7 @@ pub fn create_window(
     let cbt_view = crate::win32::x64::View::new(memory, &crate::win32::x64::CBT_CREATEWND, cbt);
     cbt_view.set(memory, 0, cs);
     cbt_view.set(memory, 1, 0);
-    if let Some(result) = call_hooks(ctx, memory, 5, 0, 3, hwnd, cbt) {
+    if let Some(result) = call_hooks(ctx, memory, WH_CBT, HCBT_CREATEWND, hwnd, cbt) {
         if result != 0 {
             destroy_window_record(ctx, hwnd);
             free_scratch(ctx, cs);
@@ -3330,6 +3557,20 @@ pub fn show_window(
     };
     let child = style & WS_CHILD != 0;
     let show = cmd != 0;
+    // HCBT_MINMAX (#793): minimizing, maximizing or restoring, as Wine's
+    // window_min_maximize; a WH_CBT hook may keep the window as it is
+    // (shown, if it was to be).
+    let min_max = match cmd {
+        2 | 6 | 7 | 11 | 3 => Some(cmd),
+        1 | 4 | 9 | 10 if minimized || maximized => Some(cmd),
+        _ => None,
+    };
+    if min_max.is_some_and(|how| cbt_refuses(ctx, memory, HCBT_MINMAX, hwnd, how)) {
+        if !was_visible {
+            show_window(ctx, memory, hwnd, 5);
+        }
+        return was_visible;
+    }
     match cmd {
         3 if !child && !maximized => {
             // SW_SHOWMAXIMIZED: fill the work area.
@@ -3612,6 +3853,17 @@ pub fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: 
         return;
     };
     let previous = ctx.shared.borrow().gui.active_hwnd;
+    // A WH_CBT hook may keep it from being activated (HCBT_ACTIVATE, #793):
+    // CBTACTIVATESTRUCT (whether by a click, the window active now).
+    if previous != top && hooked(ctx, memory, WH_CBT) {
+        let cbt = scratch(ctx, 16);
+        crate::win32::x64::write_struct(memory, &crate::win32::x64::CBTACTIVATESTRUCT, cbt, &[u32::from(how == 2), previous]);
+        let refused = cbt_refuses(ctx, memory, HCBT_ACTIVATE, top, cbt);
+        free_scratch(ctx, cbt);
+        if refused {
+            return;
+        }
+    }
     // A window on show takes the foreground too, as far as Windows' rules
     // let its process. One nobody can see never does (#135: WiX Burn's
     // "WixBurnMessageWindow" is a WS_VISIBLE popup of size 0 x 0, made by
@@ -3851,12 +4103,19 @@ pub fn set_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u
         if disabled {
             return 0;
         }
+        // A WH_CBT hook may keep the focus where it is (HCBT_SETFOCUS,
+        // #793).
+        if cbt_refuses(ctx, memory, HCBT_SETFOCUS, hwnd, previous) {
+            return 0;
+        }
         if ctx.shared.borrow().gui.active_hwnd != top {
             activate(ctx, memory, top, 1);
             if ctx.shared.borrow().gui.focus_hwnd == hwnd {
                 return previous;
             }
         }
+    } else if cbt_refuses(ctx, memory, HCBT_SETFOCUS, 0, previous) {
+        return 0;
     }
     focus_window(ctx, memory, hwnd)
 }
@@ -4384,6 +4643,8 @@ pub fn def_window_proc(
             0
         }
         WM_GETMINMAXINFO => 0,
+        // A WH_CBT hook may refuse it (HCBT_SYSCOMMAND, #793).
+        WM_SYSCOMMAND if cbt_refuses(ctx, memory, HCBT_SYSCOMMAND, wparam, lparam) => 0,
         WM_SYSCOMMAND => {
             match wparam & 0xFFF0 {
                 0xF060 => {
@@ -6153,14 +6414,8 @@ pub fn dispatch_message(
     if message.hwnd == 0 {
         return 0;
     }
-    let result = send(
-        ctx,
-        memory,
-        message.hwnd,
-        message.message,
-        message.wparam,
-        message.lparam,
-    );
+    // (Dispatched, not sent: no WH_CALLWNDPROC hooks, #793.)
+    let result = deliver(ctx, memory, message.hwnd, message.message, message.wparam, message.lparam, false);
     if message.message == crate::win32::kbdapi::WM_INPUTLANGCHANGEREQUEST {
         // Taken or refused: the desktop types in what it has now (#692).
         crate::win32::kbdapi::request_answered(ctx);
@@ -7876,7 +8131,13 @@ fn dispatch_call(
             };
             ok(create_window(ctx, memory, params))
         }
-        "DestroyWindow" => ok(destroy_window(ctx, memory, args[0]) as u32),
+        "DestroyWindow" => {
+            // A WH_CBT hook may keep it (HCBT_DESTROYWND, #793).
+            if is_window(ctx, args[0]) && cbt_refuses(ctx, memory, HCBT_DESTROYWND, args[0], 0) {
+                return ok(0);
+            }
+            ok(destroy_window(ctx, memory, args[0]) as u32)
+        }
         "ShowWindow" => ok(show_window(ctx, memory, args[0], args[1]) as u32),
         "IsWindow" => ok((is_window(ctx, args[0]) || window_owner(ctx, args[0]).0 != 0) as u32),
         "IsWindowVisible" => {
@@ -8917,6 +9178,9 @@ fn dispatch_call(
         }
         "GetMessageTime" => ok(ctx.shared.borrow().gui.message_time),
         "SetWindowsHookExA" => {
+            if std::env::var_os("OTW_TRACE_HOOKS").is_some() {
+                eprintln!("[hook] set {} proc={:#x} thread={}", a(0), args[1], args[3]);
+            }
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
             // (kind, procedure, module, thread id: 0 for all threads)
@@ -8929,31 +9193,27 @@ fn dispatch_call(
             ok(handle)
         }
         "UnhookWindowsHookEx" => {
-            ctx.shared
-                .borrow_mut()
-                .gui
-                .hooks
-                .retain(|h| h.handle != args[0]);
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            if !gui.hooks.iter().any(|h| h.handle == args[0] && h.proc_va != 0) {
+                // ERROR_INVALID_HOOK_HANDLE
+                drop(shared);
+                ctx.shared.borrow_mut().last_error = 1404;
+                return ok(0);
+            }
+            if gui.running_hooks.iter().any(|r| r.handle == args[0]) {
+                // Running: kept, passed over, until it returns (#793).
+                for hook in gui.hooks.iter_mut().filter(|h| h.handle == args[0]) {
+                    hook.proc_va = 0;
+                }
+            } else {
+                gui.hooks.retain(|h| h.handle != args[0]);
+            }
             ok(1)
         }
-        "CallNextHookEx" => {
-            let kind = ctx
-                .shared
-                .borrow()
-                .gui
-                .hooks
-                .iter()
-                .find(|h| h.handle == args[0])
-                .map(|h| h.kind);
-            match kind {
-                Some(kind) => ok(
-                    call_hooks(ctx, memory, kind, args[0], args[1], args[2], args[3]).unwrap_or(0),
-                ),
-                None => ok(0),
-            }
-        }
+        "CallNextHookEx" => ok(call_next_hook(ctx, memory, args).unwrap_or(0)),
         "CallMsgFilterA" => {
-            let result = call_hooks(ctx, memory, -1, 0, args[1], 0, args[0]).unwrap_or(0);
+            let result = call_hooks(ctx, memory, -1, args[1], 0, args[0]).unwrap_or(0);
             ok(result)
         }
         "SetTimer" => {

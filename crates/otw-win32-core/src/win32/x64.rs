@@ -234,6 +234,12 @@ pub const NMTOOLBAR: Layout = Layout::new(&[P, P, D, AlignP, D, AlignP, D, D, B,
 pub const TVITEM: Layout = Layout::new(&[D, P, D, D, P, D, D, D, D, P]);
 pub const PSHNOTIFY: Layout = Layout::new(&[P, P, D, P]);
 pub const CBT_CREATEWND: Layout = Layout::new(&[P, P]);
+/// CWPSTRUCT (lParam, wParam, message, hwnd) and CWPRETSTRUCT (lResult
+/// first), a WH_CALLWNDPROC(RET) hook's (#793).
+pub const CWPSTRUCT: Layout = Layout::new(&[P, P, D, P]);
+pub const CWPRETSTRUCT: Layout = Layout::new(&[P, P, P, D, P]);
+/// CBTACTIVATESTRUCT (fMouse, hWndActive), HCBT_ACTIVATE's (#793).
+pub const CBTACTIVATESTRUCT: Layout = Layout::new(&[D, P]);
 pub const EDITSTREAM: Layout = Layout::new(&[P, D, P]);
 
 /// Arguments passed by value as 64-bit quantities (two 32-bit arguments in

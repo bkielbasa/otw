@@ -862,9 +862,25 @@ pub struct KeyOrigin {
 pub struct GuestHook {
     pub handle: u32,
     pub kind: i32,
+    /// Its procedure (0: unhooked while it runs, kept until it returns so
+    /// the chain goes on past it, #793).
     pub proc_va: u32,
     /// The thread it hooks (0: every thread of the program).
     pub thread: u32,
+}
+
+/// A hook being called (#793): CallNextHookEx goes on from the calling
+/// thread's innermost one, as Windows' does (its hook handle argument is
+/// ignored), with the structure the chain was started with when the hook
+/// hands on the copy it was given in its own form (A or W).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunningHook {
+    pub thread: u32,
+    pub handle: u32,
+    pub kind: i32,
+    /// The lParam the hook was given, and the one the chain started with.
+    pub handed: u32,
+    pub original: u32,
 }
 
 /// A `SetTimer` registration.
@@ -968,6 +984,12 @@ pub struct GuiState {
     pub async_keys: Vec<u8>,
     pub capture: u32,
     pub hooks: Vec<GuestHook>,
+    /// The hooks being called now, innermost last (#793).
+    pub running_hooks: Vec<RunningHook>,
+    /// The thread delivering a message another thread (or process) sent
+    /// it: the WH_CALLWNDPROC hooks of the SendMessage it makes are told
+    /// the message is not the thread's own (#793).
+    pub foreign_send: u32,
     pub timers: Vec<GuestTimer>,
     pub menus: std::collections::HashMap<u32, GuestMenu>,
     pub next_menu: u32,
@@ -1137,6 +1159,8 @@ impl Default for GuiState {
             async_keys: vec![0; 256],
             capture: 0,
             hooks: Vec::new(),
+            running_hooks: Vec::new(),
+            foreign_send: 0,
             timers: Vec::new(),
             menus: std::collections::HashMap::new(),
             next_menu: 0x0000_6000,
