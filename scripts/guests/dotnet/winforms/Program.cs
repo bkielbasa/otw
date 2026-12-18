@@ -49,7 +49,13 @@
 //   - a TreeView with Sorted = true and one with a TreeViewNodeSorter,
 //     nodes added out of order before and after it is shown; the order
 //     the tree view itself keeps (TVM_GETNEXTITEM) and a click on a row
-//     (#724).
+//     (#724);
+//   - with "unicode" after the report's name, a second form instead
+//     (#717): a ToolStrip, a StatusStrip, a TreeView, a details
+//     ListView with its column titles, a custom-format date picker, and
+//     a raw status bar, toolbar and rebar (CreateWindowEx), all holding
+//     "Zażółć 😀 漢字": what their W messages give back goes to the
+//     report ("wtext NAME same|differs TEXT").
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -109,7 +115,9 @@ static class Program
             ApplicationConfiguration.Initialize();
             Log("started");
             UnicodeFiles();
-            Application.Run(new MainForm());
+            // #717: with "unicode" after the report, a form of common
+            // controls holding text past the code page.
+            Application.Run(args.Length > 1 && args[1] == "unicode" ? new UnicodeForm() : new MainForm());
             Log("closed");
             return 0;
         }
@@ -747,5 +755,208 @@ class MainForm : Form
         using (var text = new SolidBrush(e.ForeColor))
             e.Graphics.DrawString(name, e.Font, text, e.Bounds.X + 40, e.Bounds.Y + 3);
         e.DrawFocusRectangle();
+    }
+}
+
+/// #717: common controls holding text past the code page, and what their
+/// W messages give back.
+class UnicodeForm : Form
+{
+    const string Text1 = "Zażółć 😀 漢字";
+    const string Text2 = "Żółw ąę 😀 漢字.txt";
+    readonly ToolStrip strip = new ToolStrip();
+    readonly StatusStrip status = new StatusStrip();
+    readonly TreeView tree = new TreeView();
+    readonly ListView details = new ListView();
+    readonly DateTimePicker date = new DateTimePicker();
+    readonly Panel statusHost = new Panel();
+    readonly Panel toolHost = new Panel();
+    IntPtr rawStatus, rawTools, rawRebar;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct TVITEM { public uint mask; public IntPtr hItem; public uint state, stateMask; public IntPtr pszText; public int cchTextMax, iImage, iSelectedImage, cChildren; public IntPtr lParam; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LVITEM { public uint mask; public int iItem, iSubItem; public uint state, stateMask; public IntPtr pszText; public int cchTextMax, iImage; public IntPtr lParam; public int iIndent, iGroupId; public uint cColumns; public IntPtr puColumns, piColFmt; public int iGroup; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LVCOLUMN { public uint mask; public int fmt, cx; public IntPtr pszText; public int cchTextMax, iSubItem, iImage, iOrder, cxMin, cxDefault, cxIdeal; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct HDITEM { public uint mask; public int cxy; public IntPtr pszText, hbm; public int cchTextMax, fmt; public IntPtr lParam; public int iImage, iOrder; public uint type; public IntPtr pvFilter; public uint state; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct TBBUTTON { public int iBitmap, idCommand; public byte fsState, fsStyle; public IntPtr dwData, iString; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct TBBUTTONINFO { public uint cbSize, dwMask; public int idCommand, iImage; public byte fsState, fsStyle; public ushort cx; public IntPtr lParam, pszText; public int cchText; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct REBARBANDINFO { public uint cbSize, fMask, fStyle; public int clrFore, clrBack; public IntPtr lpText; public uint cch; public int iImage; public IntPtr hwndChild; public uint cxMinChild, cyMinChild, cx; public IntPtr hbmBack; public uint wID, cyChild, cyMaxChild, cyIntegral, cxIdeal; public IntPtr lParam; public uint cxHeader; public int l, t, r, b; public uint uChevronState; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateWindowEx(int exStyle, string className, string title, int style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, string lparam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int capacity);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref TVITEM lparam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref LVITEM lparam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref LVCOLUMN lparam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref HDITEM lparam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref TBBUTTON lparam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref TBBUTTONINFO lparam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref REBARBANDINFO lparam);
+    const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, CCS_NORESIZE = 0x4, CCS_NOPARENTALIGN = 0x8, CCS_NODIVIDER = 0x40;
+    const int TBSTYLE_LIST = 0x1000, TBSTYLE_FLAT = 0x800, BTNS_SHOWTEXT = 0x40, BTNS_AUTOSIZE = 0x10;
+
+    /// A buffer of 256 UTF-16 characters, zeroed.
+    static IntPtr Buffer()
+    {
+        var at = Marshal.AllocHGlobal(512);
+        for (int i = 0; i < 512; i++) Marshal.WriteByte(at, i, 0);
+        return at;
+    }
+
+    /// What a buffer holds, freed.
+    static string Take(IntPtr at)
+    {
+        var text = Marshal.PtrToStringUni(at);
+        Marshal.FreeHGlobal(at);
+        return text;
+    }
+
+    static void Check(string name, string got, string want) => Program.Log($"wtext {name} {(got == want ? "same" : "differs")} {got}");
+
+    public UnicodeForm()
+    {
+        Text = "OTW Unicode " + Text1;
+        StartPosition = FormStartPosition.Manual;
+        Location = new Point(40, 40);
+        ClientSize = new Size(640, 420);
+        strip.Items.Add(new ToolStripButton(Text1) { DisplayStyle = ToolStripItemDisplayStyle.Text, ToolTipText = Text2 });
+        status.Items.Add(new ToolStripStatusLabel(Text1));
+        tree.Location = new Point(10, 40);
+        tree.Size = new Size(200, 120);
+        var root = tree.Nodes.Add(Text1);
+        root.Nodes.Add(Text2);
+        root.Expand();
+        details.Location = new Point(220, 40);
+        details.Size = new Size(410, 120);
+        details.View = View.Details;
+        details.Columns.Add(Text1, 200);
+        details.Columns.Add("Kolumna ąę 漢", 180);
+        details.Items.Add(new ListViewItem(new[] { Text2, "漢字 ż 😀" }));
+        date.Location = new Point(10, 170);
+        date.Width = 300;
+        date.Format = DateTimePickerFormat.Custom;
+        date.CustomFormat = "'Zażółć 漢字' yyyy-MM-dd";
+        date.Value = new DateTime(2026, 12, 17);
+        statusHost.Location = new Point(10, 210);
+        statusHost.Size = new Size(620, 60);
+        toolHost.Location = new Point(10, 280);
+        toolHost.Size = new Size(620, 80);
+        Controls.AddRange(new Control[] { strip, status, tree, details, date, statusHost, toolHost });
+        KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+        KeyPreview = true;
+        Shown += (s, e) =>
+        {
+            Program.Log("shown");
+            // A raw status bar along its panel's bottom, two parts.
+            rawStatus = CreateWindowEx(0, "msctls_statusbar32", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, statusHost.Handle, (IntPtr)600, IntPtr.Zero, IntPtr.Zero);
+            var edges = Marshal.AllocHGlobal(8);
+            Marshal.WriteInt32(edges, 0, 300);
+            Marshal.WriteInt32(edges, 4, -1);
+            SendMessage(rawStatus, 0x404, (IntPtr)2, edges); // SB_SETPARTS
+            Marshal.FreeHGlobal(edges);
+            SendMessage(rawStatus, 0x40B, IntPtr.Zero, Text1); // SB_SETTEXTW
+            SendMessage(rawStatus, 0x40B, (IntPtr)1, "\t" + Text2);
+            // A raw toolbar with text buttons (TBSTYLE_LIST) in its panel:
+            // one names its text by a string pointer, one by TB_ADDSTRINGW's index.
+            rawTools = CreateWindowEx(0, "ToolbarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | TBSTYLE_FLAT | TBSTYLE_LIST, 0, 0, 620, 36, toolHost.Handle, (IntPtr)601, IntPtr.Zero, IntPtr.Zero);
+            SendMessage(rawTools, 0x41E, (IntPtr)Marshal.SizeOf<TBBUTTON>(), IntPtr.Zero); // TB_BUTTONSTRUCTSIZE
+            int index = (int)SendMessage(rawTools, 0x44D, IntPtr.Zero, Text2 + "\0"); // TB_ADDSTRINGW
+            var text = Marshal.StringToHGlobalUni(Text1);
+            var first = new TBBUTTON { iBitmap = -2, idCommand = 701, fsState = 4, fsStyle = (byte)(BTNS_SHOWTEXT | BTNS_AUTOSIZE), iString = text };
+            SendMessage(rawTools, 0x444, (IntPtr)1, ref first); // TB_ADDBUTTONSW
+            var second = new TBBUTTON { iBitmap = -2, idCommand = 702, fsState = 4, fsStyle = (byte)(BTNS_SHOWTEXT | BTNS_AUTOSIZE), iString = (IntPtr)index };
+            SendMessage(rawTools, 0x444, (IntPtr)1, ref second);
+            Marshal.FreeHGlobal(text);
+            // A raw rebar with one band named in Unicode.
+            rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 0, 40, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
+            var bandText = Marshal.StringToHGlobalUni(Text1);
+            var band = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x4 | 0x100, lpText = bandText, wID = 1 }; // RBBIM_TEXT, RBBIM_ID
+            SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref band); // RB_INSERTBANDW
+            Marshal.FreeHGlobal(bandText);
+            Report();
+        };
+    }
+
+    void Report()
+    {
+        // The tree's root (TVM_GETITEMW) and its child.
+        var root = tree.Nodes[0];
+        foreach (var (name, node, want) in new[] { ("tree0", root, Text1), ("tree1", root.Nodes[0], Text2) })
+        {
+            var item = new TVITEM { mask = 0x1 | 0x10, hItem = node.Handle, pszText = Buffer(), cchTextMax = 256 };
+            SendMessage(tree.Handle, 0x113E, IntPtr.Zero, ref item); // TVM_GETITEMW
+            Check(name, Take(item.pszText), want);
+        }
+        // The list's label and subitem (LVM_GETITEMTEXTW), its column
+        // titles (LVM_GETCOLUMNW) and its header's (HDM_GETITEMW).
+        foreach (var (name, sub, want) in new[] { ("item0", 0, Text2), ("item1", 1, "漢字 ż 😀") })
+        {
+            var item = new LVITEM { iSubItem = sub, pszText = Buffer(), cchTextMax = 256 };
+            SendMessage(details.Handle, 0x1073, IntPtr.Zero, ref item); // LVM_GETITEMTEXTW
+            Check(name, Take(item.pszText), want);
+        }
+        var header = SendMessage(details.Handle, 0x101F, IntPtr.Zero, IntPtr.Zero); // LVM_GETHEADER
+        for (int i = 0; i < 2; i++)
+        {
+            var column = new LVCOLUMN { mask = 0x4, pszText = Buffer(), cchTextMax = 256 };
+            SendMessage(details.Handle, 0x105F, (IntPtr)i, ref column); // LVM_GETCOLUMNW
+            Check($"column{i}", Take(column.pszText), details.Columns[i].Text);
+            var hd = new HDITEM { mask = 0x2, pszText = Buffer(), cchTextMax = 256 };
+            SendMessage(header, 0x120B, (IntPtr)i, ref hd); // HDM_GETITEMW
+            Check($"header{i}", Take(hd.pszText), details.Columns[i].Text);
+        }
+        // The raw status bar's parts (SB_GETTEXTW, SB_GETTEXTLENGTHW).
+        for (int i = 0; i < 2; i++)
+        {
+            var at = Buffer();
+            int got = (int)SendMessage(rawStatus, 0x40D, (IntPtr)i, at); // SB_GETTEXTW
+            int length = (int)SendMessage(rawStatus, 0x40C, (IntPtr)i, IntPtr.Zero) & 0xFFFF; // SB_GETTEXTLENGTHW
+            var want = i == 0 ? Text1 : "\t" + Text2;
+            Check($"status{i}", Take(at), want);
+            Program.Log($"slength{i} {got & 0xFFFF} {length} {want.Length}");
+        }
+        // The raw toolbar's buttons (TB_GETBUTTONTEXTW, TB_GETBUTTONINFOW).
+        foreach (var (name, command, want) in new[] { ("tool0", 701, Text1), ("tool1", 702, Text2) })
+        {
+            var at = Buffer();
+            int length = (int)SendMessage(rawTools, 0x44B, (IntPtr)command, at); // TB_GETBUTTONTEXTW
+            Check(name, Take(at), want);
+            Program.Log($"tlength {name} {length} {want.Length}");
+            var info = new TBBUTTONINFO { cbSize = (uint)Marshal.SizeOf<TBBUTTONINFO>(), dwMask = 0x2, pszText = Buffer(), cchText = 256 };
+            SendMessage(rawTools, 0x43F, (IntPtr)command, ref info); // TB_GETBUTTONINFOW
+            Check(name + "info", Take(info.pszText), want);
+        }
+        // The rebar's band (RB_GETBANDINFOW).
+        var band = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x4, lpText = Buffer(), cch = 256 };
+        SendMessage(rawRebar, 0x41C, IntPtr.Zero, ref band); // RB_GETBANDINFOW
+        Check("band", Take(band.lpText), Text1);
+        // The date picker's text (WM_GETTEXT).
+        var shown = new System.Text.StringBuilder(256);
+        GetWindowText(date.Handle, shown, 256);
+        Check("date", shown.ToString(), "Zażółć 漢字 2026-12-17");
+        var places = new (string, Control)[] { ("form", this), ("strip", strip), ("status", status), ("tree", tree), ("details", details), ("date", date), ("rawstatus", statusHost), ("rawtools", toolHost) };
+        foreach (var (name, control) in places)
+        {
+            var at = control.PointToScreen(Point.Empty);
+            Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
+        }
     }
 }
