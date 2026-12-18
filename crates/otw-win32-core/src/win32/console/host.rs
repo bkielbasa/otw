@@ -748,7 +748,7 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 return 0;
             }
             let (vk, scan, state) = with_view(ctx, hwnd, |v| v.last_key).unwrap_or_default();
-            let ch = crate::win32::unicode::char_unit(wparam);
+            let ch = crate::win32::unicode::char_unit_in(wparam, crate::win32::unicode::input_code_page(ctx));
             let vk = if vk == 0 { Key::char(ch).vk } else { vk };
             type_key(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state });
             0

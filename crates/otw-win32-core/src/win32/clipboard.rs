@@ -1007,7 +1007,8 @@ pub fn set_data(
                 let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
                 ctx.shared.borrow_mut().clipboard.entries.retain(|(f, _)| *f != ClipFormat::Standard(CF_UNICODETEXT));
                 ctx.shared.borrow_mut().clipboard.entries.push((ClipFormat::Standard(CF_UNICODETEXT), wide));
-                (ClipFormat::Standard(CF_TEXT), crate::win32::unicode::wide_to_ansi(&units))
+                let code_page = locale_code_page(&text_locale(ctx));
+                (ClipFormat::Standard(CF_TEXT), crate::win32::unicode::wide_to_cp(code_page, &units))
             }
             None => return false,
         },
@@ -1035,6 +1036,10 @@ pub fn set_data(
         clipboard.handles.insert(cf, handle);
         clipboard.rendering.is_some() || kept
     };
+    if is_text {
+        // (Text has a locale, #696.)
+        keep_locale(ctx);
+    }
     if rendering {
         // Data the owner promised: the contents did not change, they
         // arrived.
@@ -1046,6 +1051,33 @@ pub fn set_data(
         push_host(ctx, &bytes);
     }
     true
+}
+
+/// The locale of the clipboard's text (CF_LOCALE): the one stored, else
+/// the program's input language's, which is stored, as Windows stores it
+/// when the clipboard closes with text but no locale (#696). Returns it.
+fn text_locale(ctx: &ApiContext) -> Vec<u8> {
+    stored(ctx, &ClipFormat::Standard(CF_LOCALE)).unwrap_or_else(|| (crate::win32::kbdapi::layout(ctx) & 0xFFFF).to_le_bytes().to_vec())
+}
+
+/// Store the text's locale (`text_locale`) if none is: after the text.
+fn keep_locale(ctx: &ApiContext) {
+    let locale = text_locale(ctx);
+    let mut shared = ctx.shared.borrow_mut();
+    let entries = &mut shared.clipboard.entries;
+    if !entries.iter().any(|(f, _)| *f == ClipFormat::Standard(CF_LOCALE)) {
+        entries.push((ClipFormat::Standard(CF_LOCALE), locale));
+    }
+}
+
+/// The ANSI code page of a CF_LOCALE (an LCID): what text on the
+/// clipboard converts between CF_TEXT and CF_UNICODETEXT in, as Windows
+/// converts it (Windows-1250 for Polish's 0x0415, #696).
+pub fn locale_code_page(locale: &[u8]) -> u32 {
+    match locale.get(..4) {
+        Some(b) => crate::win32::unicode::code_page_of_language(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) & 0xFFFF),
+        None => crate::win32::unicode::ACP,
+    }
 }
 
 /// Put text on the clipboard directly (used by the EDIT control).
@@ -1064,6 +1096,16 @@ fn set_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &
     // (As one change: not as an empty clipboard first.)
     let open = std::mem::replace(&mut ctx.shared.borrow_mut().clipboard.open, owner.max(1));
     empty(ctx, memory);
+    // (The text's locale: the input language's, #696.)
+    let locale = text_locale(ctx);
+    let converted;
+    let text = match wide {
+        Some(units) => {
+            converted = crate::win32::unicode::wide_to_cp(locale_code_page(&locale), units);
+            &converted[..]
+        }
+        None => text,
+    };
     {
         let mut shared = ctx.shared.borrow_mut();
         let clipboard = &mut shared.clipboard;
@@ -1073,6 +1115,7 @@ fn set_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &
             clipboard.entries.push((ClipFormat::Standard(CF_UNICODETEXT), bytes));
         }
         clipboard.entries.push((ClipFormat::Standard(CF_TEXT), text.to_vec()));
+        clipboard.entries.push((ClipFormat::Standard(CF_LOCALE), locale));
         clipboard.owner = owner;
         clipboard.open = open;
         clipboard.dirty = false;
@@ -1092,7 +1135,8 @@ pub fn get_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<Vec<u8
     if let Some(text) = stored(ctx, &ClipFormat::Standard(CF_TEXT)) {
         return Some(text);
     }
-    stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)).map(|wide| crate::win32::unicode::wide_to_ansi(&units_of(&wide)))
+    let code_page = stored(ctx, &ClipFormat::Standard(CF_LOCALE)).map_or(crate::win32::unicode::ACP, |l| locale_code_page(&l));
+    stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)).map(|wide| crate::win32::unicode::wide_to_cp(code_page, &units_of(&wide)))
 }
 
 /// UTF-16 code units of stored bytes, up to the first NUL.
@@ -1108,7 +1152,8 @@ pub fn set_unicode_text(
     owner: u32,
     units: &[u16],
 ) {
-    set_texts(ctx, memory, owner, &crate::win32::unicode::wide_to_ansi(units), Some(units));
+    // (CF_TEXT in the code page of the input language, `set_texts`.)
+    set_texts(ctx, memory, owner, &[], Some(units));
 }
 
 /// Clipboard text as UTF-16 (the console's paste): the Unicode form when
@@ -1121,7 +1166,8 @@ pub fn get_unicode_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Optio
     if let Some(wide) = stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)) {
         return Some(units_of(&wide));
     }
-    stored(ctx, &ClipFormat::Standard(CF_TEXT)).map(|text| crate::win32::unicode::ansi_to_wide(&text))
+    let code_page = stored(ctx, &ClipFormat::Standard(CF_LOCALE)).map_or(crate::win32::unicode::ACP, |l| locale_code_page(&l));
+    stored(ctx, &ClipFormat::Standard(CF_TEXT)).map(|text| crate::win32::unicode::cp_to_wide(code_page, &text))
 }
 
 /// The bytes of memory format `cf` given what the clipboard stores
@@ -1129,19 +1175,21 @@ pub fn get_unicode_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Optio
 /// it: text with its terminating NUL in the code page or UTF-16 asked
 /// for, the locale of text, either DIB from the other.
 pub fn convert(cf: u32, stored: &dyn Fn(u32) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
-    use crate::win32::unicode::{ansi_to_wide, wide_to_ansi};
+    use crate::win32::unicode::{cp_to_wide, wide_to_cp};
+    // (Text converts in its locale's code page, #696.)
+    let code_page = || stored(CF_LOCALE).map_or(crate::win32::unicode::ACP, |l| locale_code_page(&l));
     Some(match cf {
         CF_UNICODETEXT => {
             let units = match stored(CF_UNICODETEXT) {
                 Some(wide) => units_of(&wide),
-                None => ansi_to_wide(&text_of(&stored(CF_TEXT)?)),
+                None => cp_to_wide(code_page(), &text_of(&stored(CF_TEXT)?)),
             };
             units.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect()
         }
         CF_TEXT | CF_OEMTEXT => {
             let text = match stored(CF_TEXT) {
                 Some(text) => text_of(&text),
-                None => wide_to_ansi(&units_of(&stored(CF_UNICODETEXT)?)),
+                None => wide_to_cp(code_page(), &units_of(&stored(CF_UNICODETEXT)?)),
             };
             text.into_iter().chain([0]).collect()
         }
@@ -2800,6 +2848,43 @@ mod tests {
         assert_eq!(seen.borrow().as_slice(), &[u64::from(WM_DESTROYCLIPBOARD)]);
     }
 
+    /// #696: text on the clipboard converts between CF_TEXT and
+    /// CF_UNICODETEXT in its locale's code page (Wine's
+    /// `get_format_codepage`); a program's text without a locale gets its
+    /// input language, as Windows sets CF_LOCALE when the clipboard
+    /// closes: Polish's CF_TEXT is Windows-1250.
+    #[test]
+    fn clipboard_text_converts_in_its_locales_code_page() {
+        let polish = 0x0415u32.to_le_bytes().to_vec();
+        let text = |id: u32| match id {
+            CF_TEXT => Some(b"\xB9\xBF\x80".to_vec()),
+            CF_LOCALE => Some(polish.clone()),
+            _ => None,
+        };
+        assert_eq!(convert(CF_UNICODETEXT, &text), Some(wide("ąż€")));
+        let unicode = |id: u32| match id {
+            CF_UNICODETEXT => Some(wide("ąż€")),
+            CF_LOCALE => Some(0x0419u32.to_le_bytes().to_vec()),
+            _ => None,
+        };
+        assert_eq!(convert(CF_TEXT, &unicode), Some(b"??\x88\0".to_vec()), "1251's euro is 0x88");
+        assert_eq!(locale_code_page(&polish), 1250);
+        assert_eq!(locale_code_page(&[]), 1252);
+        // Set by a program under the Polish layout.
+        let ctx = ApiContext::default();
+        let mut memory = Bytes(Default::default(), 4);
+        ctx.shared.borrow_mut().gui.keyboard_layout = 0x0415_0415;
+        set_unicode_text(&ctx, &mut memory, 0, &"zażółć".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(stored(&ctx, &ClipFormat::Standard(CF_TEXT)), Some(b"za\xBF\xF3\xB3\xE6".to_vec()));
+        assert_eq!(stored(&ctx, &ClipFormat::Standard(CF_LOCALE)), Some(polish.clone()));
+        set_text(&ctx, &mut memory, 0, b"\xB9");
+        assert_eq!(get_unicode_text(&ctx, &mut memory), Some(vec![0x0105]), "ą");
+        // Under US, Windows-1252.
+        ctx.shared.borrow_mut().gui.keyboard_layout = 0x0409_0409;
+        set_text(&ctx, &mut memory, 0, b"\xB9\x80");
+        assert_eq!(get_unicode_text(&ctx, &mut memory), Some(vec![0x00B9, 0x20AC]));
+    }
+
     #[test]
     fn format_names_come_back_in_either_character_set() {
         let ctx = ApiContext::default();
@@ -2815,7 +2900,9 @@ mod tests {
         assert_eq!(user32(&ctx, &mut memory, "GetUpdatedClipboardFormats", &[0x400, 2, 0x500]), 0);
         assert_eq!(memory.read_u32(0x500), Some(4));
         assert_eq!(user32(&ctx, &mut memory, "GetUpdatedClipboardFormats", &[0x400, 8, 0x500]), 1);
-        assert_eq!(memory.read_bytes(0x400, 16).unwrap(), [1u32, 7, 13, 16].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+        // (The text's locale is stored with it, before the formats made
+        // from it, as Wine's server adds it when the clipboard closes, #696.)
+        assert_eq!(memory.read_bytes(0x400, 16).unwrap(), [1u32, 16, 7, 13].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
     }
 
     #[test]

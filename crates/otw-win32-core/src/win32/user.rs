@@ -2775,6 +2775,8 @@ pub fn create_window(
         (owner, 0)
     };
 
+    // (An ANSI edit's text is in the input code page, #696.)
+    let input_code_page = crate::win32::unicode::input_code_page(ctx);
     let hwnd = {
         let mut shared = ctx.shared.borrow_mut();
         let hwnd = shared.new_hwnd();
@@ -2814,7 +2816,7 @@ pub fn create_window(
             disabled: style & WS_DISABLED != 0,
             nc_dirty: true,
             text: match (&title_units, is_edit) {
-                (Some(units), true) => crate::win32::unicode::ansi_per_unit(units),
+                (Some(units), true) => crate::win32::unicode::wide_to_cp(if params.wide { crate::win32::unicode::ACP } else { input_code_page }, units),
                 (None, true) => params.title.clone(),
                 _ => Vec::new(),
             },
@@ -2824,6 +2826,7 @@ pub fn create_window(
                     Some(units) if is_edit => units.clone(),
                     _ => Vec::new(),
                 },
+                code_page: if is_edit && !params.wide { input_code_page } else { 0 },
                 ..Default::default()
             },
             wide_created: params.wide,

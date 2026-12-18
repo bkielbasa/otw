@@ -1228,7 +1228,13 @@ impl EditFont {
             }
         };
         let letters: i32 = (b'a'..=b'z').chain(b'A'..=b'Z').map(|b| advances[b as usize]).sum();
-        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: truetype.is_some(), face, font: truetype }
+        // A bitmap face draws the code page only: the characters it lacks
+        // (Polish typed into Windows 95 Notepad, #696) come from the
+        // TrueType font GDI realizes for its LOGFONT (by pitch: Arial,
+        // Courier New), as a font linked to it.
+        let is_truetype = truetype.is_some();
+        let font = truetype.or_else(|| crate::win32::ttfont::Font::realize(&shared.ttfont, &shared.gdi.font(handle)));
+        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: is_truetype, face, font }
     }
 
     /// Where the pen goes after a byte: a tab to eight spaces.
@@ -1272,6 +1278,12 @@ impl EditFont {
         font.char_advance(code)
     }
 
+    /// Whether a bitmap face lacks a UTF-16 unit (the code page has no
+    /// byte for it) and the TrueType font standing in for it draws it.
+    pub(crate) fn lacks(&self, unit: u16) -> bool {
+        !self.truetype && self.font.is_some() && unit != u16::from(b'?') && crate::win32::unicode::ansi_byte(unit) == b'?'
+    }
+
     /// The width of units `from..to` of `units`.
     pub(crate) fn units_width(&self, units: &[u16], from: usize, to: usize) -> i32 {
         (from..to.min(units.len())).map(|index| self.unit_advance(units, index)).sum()
@@ -1282,17 +1294,54 @@ impl EditFont {
 /// `text` (#668): the UTF-16 text it keeps, unless something changed its
 /// ANSI text without it since (then that, through the code page).
 pub fn edit_units(w: &crate::win32::GuestWindow) -> Vec<u16> {
-    if w.control.wide.len() == w.text.len() && crate::win32::unicode::ansi_per_unit(&w.control.wide) == w.text {
+    let code_page = edit_code_page(w);
+    if w.control.wide.len() == w.text.len() && crate::win32::unicode::wide_to_cp(code_page, &w.control.wide) == w.text {
         w.control.wide.clone()
     } else {
-        crate::win32::unicode::ansi_to_wide(&w.text)
+        crate::win32::unicode::cp_to_wide(code_page, &w.text)
     }
 }
 
 /// Give an edit control `units` as its text (and their ANSI form).
 fn set_edit_units(w: &mut crate::win32::GuestWindow, units: Vec<u16>) {
-    w.text = crate::win32::unicode::ansi_per_unit(&units);
+    w.text = crate::win32::unicode::wide_to_cp(edit_code_page(w), &units);
     w.control.wide = units;
+}
+
+/// The code page of an edit control's ANSI text (what WM_GETTEXT,
+/// EM_GETLINE and EM_GETHANDLE give an ANSI program, and what its text
+/// is read in): an ANSI control's is the input code page it last typed in
+/// (Windows-1250 after Polish typing: Windows 95 Notepad saves ą as 0xB9,
+/// #696); a Unicode control's is the ANSI code page.
+pub(crate) fn edit_code_page(w: &crate::win32::GuestWindow) -> u32 {
+    match w.control.code_page {
+        0 => crate::win32::unicode::ACP,
+        _ if w.wide_created => crate::win32::unicode::ACP,
+        code_page => code_page,
+    }
+}
+
+/// An ANSI edit control takes the program's input code page (`code_page`)
+/// for its ANSI text: typed in it, or told by WM_INPUTLANGCHANGE (#696).
+/// Its UTF-16 text stays.
+fn edit_take_code_page(ctx: &ApiContext, hwnd: u32, code_page: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(w) = shared.gui.window_mut(hwnd) else {
+        return;
+    };
+    if w.wide_created || edit_code_page(w) == code_page {
+        return;
+    }
+    let units = edit_units(w);
+    w.control.code_page = code_page;
+    set_edit_units(w, units);
+}
+
+/// Text an edit control is given (WM_SETTEXT, EM_REPLACESEL, ...) as
+/// UTF-16: a W caller's whole (#668), else in the control's code page.
+fn edit_text_units(ctx: &ApiContext, hwnd: u32, ansi: &[u8]) -> Vec<u16> {
+    let code_page = ctx.shared.borrow().gui.window(hwnd).map_or(crate::win32::unicode::ACP, edit_code_page);
+    crate::win32::unicode::text_units_in(ctx, ansi, code_page)
 }
 
 /// Whether units `index` and `index + 1` are one character (a surrogate
@@ -1304,9 +1353,10 @@ fn pair_at(units: &[u16], index: usize) -> bool {
 /// The UTF-16 unit a WM_CHAR gives an edit control: its wParam, a UTF-16
 /// unit (a Unicode window's, and what OTW's keyboard gives), but 0x80 to
 /// 0x9F, which are no characters in Unicode, as the code page's bytes (an
-/// ANSI program's euro sign, its curly quotes).
-fn char_unit(wparam: u32) -> u16 {
-    crate::win32::unicode::char_unit(wparam)
+/// ANSI program's euro sign, its curly quotes); an ANSI control's bytes
+/// in the program's input code page (Polish's 0xB9 is ą, #696).
+fn char_unit(ctx: &ApiContext, hwnd: u32, wparam: u32) -> u16 {
+    crate::win32::unicode::window_char(ctx, hwnd, wparam)
 }
 
 /// The font an edit control draws its text with.
@@ -1502,6 +1552,7 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
             index = stop;
         }
     }
+    let mut lacking: Vec<(i32, i32, Vec<u16>, gfx::Rgb)> = Vec::new();
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(device, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
@@ -1513,10 +1564,17 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
             }
             if !font.truetype {
                 // The bitmap face, a character at a time (tabs to their
-                // stops; what the code page lacks as '?').
+                // stops); what the code page lacks from the TrueType font
+                // standing in for it, after (#696).
                 let mut pen = sx;
                 for (index, byte) in crate::win32::unicode::ansi_per_unit(run).into_iter().enumerate() {
-                    if byte != b'\t' {
+                    let unit = run[index];
+                    if font.lacks(unit) {
+                        if !(0xDC00..0xE000).contains(&unit) {
+                            let end = if (0xD800..0xDC00).contains(&unit) { (index + 2).min(run.len()) } else { index + 1 };
+                            lacking.push((*x + (pen - sx), *y, run[index..end].to_vec(), *rgb));
+                        }
+                    } else if byte != b'\t' {
                         gfx::draw_text(target, font.face, pen, sy, &[byte], *rgb, false);
                     }
                     pen += font.unit_advance(run, index);
@@ -1524,6 +1582,9 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
             }
         }
     });
+    for (x, y, piece, rgb) in &lacking {
+        crate::win32::ttfont::draw_text_at(ctx, memory, hdc, *x, *y, piece, gfx::rgb_to_colorref(*rgb));
+    }
     if font.truetype {
         // The TrueType face as ExtTextOut draws it, each piece of text
         // between tabs where it was measured.
@@ -1860,7 +1921,7 @@ fn edit_window_proc(
         WM_SETTEXT => {
             // (A W caller's text whole, #668.)
             let text = crate::kernel::memory::read_long_cstr(memory, lparam);
-            let units = crate::win32::unicode::wide_arg(ctx, &text).unwrap_or_else(|| crate::win32::unicode::ansi_to_wide(&text));
+            let units = edit_text_units(ctx, hwnd, &text);
             edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
             notify_parent(ctx, memory, hwnd, EN_CHANGE);
@@ -1942,7 +2003,9 @@ fn edit_window_proc(
             if readonly && wparam != 0x03 && wparam != 0x01 {
                 return 0;
             }
-            let ch = char_unit(wparam);
+            let ch = char_unit(ctx, hwnd, wparam);
+            // (An ANSI control's text in the code page typed in, #696.)
+            edit_take_code_page(ctx, hwnd, crate::win32::unicode::input_code_page(ctx));
             match ch {
                 0x08 => {
                     let empty_selection = ctx
@@ -2142,7 +2205,7 @@ fn edit_window_proc(
             let units = if wide {
                 crate::win32::unicode::read_long_wstr(memory, buffer)
             } else {
-                crate::win32::unicode::ansi_to_wide(&crate::kernel::memory::read_long_cstr(memory, buffer))
+                edit_text_units(ctx, hwnd, &crate::kernel::memory::read_long_cstr(memory, buffer))
             };
             edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
@@ -2167,7 +2230,7 @@ fn edit_window_proc(
         }
         0x00C2 => {
             let text = crate::kernel::memory::read_long_cstr(memory, lparam);
-            let units = crate::win32::unicode::wide_arg(ctx, &text).unwrap_or_else(|| crate::win32::unicode::ansi_to_wide(&text));
+            let units = edit_text_units(ctx, hwnd, &text);
             edit_replace(ctx, memory, hwnd, &units, true);
             0
         }
@@ -2424,6 +2487,11 @@ fn edit_window_proc(
         WM_ENABLE => {
             redraw(ctx, hwnd);
             0
+        }
+        crate::win32::kbdapi::WM_INPUTLANGCHANGE => {
+            // (An ANSI control's text in the new input code page, #696.)
+            edit_take_code_page(ctx, hwnd, crate::win32::unicode::input_code_page(ctx));
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
@@ -3745,7 +3813,7 @@ fn combo_proc(
             if window_style(ctx, hwnd) & 0x3 == 2 || window_style(ctx, hwnd) & 0x3 == 1 {
                 // A UTF-16 unit, as the edit takes it (#677); Backspace
                 // takes a surrogate pair whole.
-                let ch = char_unit(wparam);
+                let ch = char_unit(ctx, hwnd, wparam);
                 if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                     let mut units = edit_units(w);
                     if ch == 0x08 {
@@ -5269,7 +5337,7 @@ fn mnemonic_candidates(gui: &crate::win32::GuiState, parent: u32, out: &mut Vec<
 /// must press the one on show.
 fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, from: u32, ch: u32) -> bool {
     // (IsDialogMessageA's character is in the code page, #691.)
-    let ch = if ch > 0xFFFF { ch } else { u32::from(char_unit(ch)) };
+    let ch = if ch > 0xFFFF { ch } else { u32::from(char_unit(ctx, dialog, ch)) };
     let Some(wanted) = char::from_u32(ch).filter(|c| *c != '\0').and_then(|c| c.to_uppercase().next()) else {
         return false;
     };
@@ -6581,6 +6649,61 @@ mod tests {
         assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, expected);
     }
 
+    /// #696: an ANSI program's edit (Windows 95 Notepad's) typed in under
+    /// the Polish layout gets each letter as GetMessageA gave the loop, a
+    /// Windows-1250 byte, and keeps the letter (as Wine's EDIT converts
+    /// WM_CHAR with the input code page); its ANSI text is in 1250 (what
+    /// Notepad saves); its copy puts the letters whole on the clipboard
+    /// (CF_UNICODETEXT, what Notepad++ pastes), CF_TEXT in 1250 and
+    /// CF_LOCALE Polish. Switched back to US (WM_INPUTLANGCHANGE), its
+    /// ANSI text is 1252's again, its letters still kept; a Unicode edit's
+    /// ANSI text stays 1252.
+    #[test]
+    fn an_ansi_edit_types_in_the_input_languages_code_page() {
+        const WM_CHAR: u32 = 0x0102;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        ctx.shared.borrow_mut().gui.keyboard_layout = crate::win32::kbdlayout::POLISH.hkl();
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 200, 60, 0, b"");
+        let typed = "ążźęóńćł Ś€";
+        for c in typed.chars() {
+            let byte = crate::win32::unicode::ansi_char_in(c as u32, 1250);
+            edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, byte, 1);
+        }
+        assert_eq!(kept(&ctx, hwnd), typed);
+        let ansi = b"\xB9\xBF\x9F\xEA\xF3\xF1\xE6\xB3 \x8C\x80";
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, WM_GETTEXT, 100, 0x2_6000), ansi.len() as u32);
+        assert_eq!(read_cstr(&mut memory, 0x2_6000), ansi, "1250, as Notepad saves it");
+        // Notepad's file read back: WM_SETTEXT of those bytes.
+        let _ = memory.write_bytes(0x2_7000, &[&ansi[..], b"\0"].concat());
+        edit_proc(&ctx, &mut memory, hwnd, WM_SETTEXT, 0, 0x2_7000);
+        assert_eq!(kept(&ctx, hwnd), typed);
+        // Ctrl+A, Ctrl+C.
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B1, 0, u32::MAX);
+        edit_proc(&ctx, &mut memory, hwnd, 0x0301, 0, 0);
+        assert_eq!(crate::win32::clipboard::get_unicode_text(&ctx, &mut memory), Some(units(typed)), "whole");
+        assert_eq!(crate::win32::clipboard::get_text(&ctx, &mut memory), Some(ansi.to_vec()), "CF_TEXT in 1250");
+        let locale = crate::win32::clipboard::convert(crate::win32::clipboard::CF_LOCALE, &|cf| {
+            ctx.shared.borrow().clipboard.entries.iter().find(|(f, _)| *f == crate::win32::clipboard::ClipFormat::Standard(cf)).map(|(_, b)| b.clone())
+        });
+        assert_eq!(locale, Some(0x0415u32.to_le_bytes().to_vec()), "CF_LOCALE: Polish");
+        // US again: the letters stay; the ANSI text is 1252's.
+        ctx.shared.borrow_mut().gui.keyboard_layout = crate::win32::kbdlayout::HKL_US;
+        edit_proc(&ctx, &mut memory, hwnd, crate::win32::kbdapi::WM_INPUTLANGCHANGE, 0, crate::win32::kbdlayout::HKL_US);
+        assert_eq!(kept(&ctx, hwnd), typed);
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, WM_GETTEXT, 100, 0x2_6000), ansi.len() as u32);
+        assert_eq!(read_cstr(&mut memory, 0x2_6000), b"????\xF3??? ?\x80");
+        // A Unicode edit keeps 1252 for its ANSI text whatever the layout.
+        ctx.shared.borrow_mut().gui.keyboard_layout = crate::win32::kbdlayout::POLISH.hkl();
+        let wide = edit_with_font(&ctx, &mut memory, 0x4, 200, 60, 0, b"");
+        ctx.shared.borrow_mut().gui.window_mut(wide).unwrap().wide_created = true;
+        for c in "ą€".chars() {
+            edit_proc(&ctx, &mut memory, wide, WM_CHAR, c as u32, 1);
+        }
+        assert_eq!(kept(&ctx, wide), "ą€");
+        assert_eq!(ctx.shared.borrow().gui.window(wide).unwrap().text, b"?\x80");
+    }
+
     /// EM_GETLINE and EM_REPLACESEL from a W caller: UTF-16 whole.
     #[test]
     fn em_getline_and_em_replacesel_pass_unicode_text_whole() {
@@ -7154,6 +7277,42 @@ mod tests {
         }
         // No font: the System font, a bitmap face too (#549).
         assert!(!EditFont::of(&ctx.shared.borrow(), 0).truetype);
+    }
+
+    /// #696: an edit in a bitmap face (Windows 95 Notepad's System font)
+    /// holding a character its code page lacks (Polish typed under the
+    /// Polish layout) measures and draws it in the TrueType font standing
+    /// in for the face, not as '?'.
+    #[test]
+    fn a_bitmap_face_edit_draws_what_its_code_page_lacks_in_truetype() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let font = EditFont::of(&ctx.shared.borrow(), 0);
+        assert!(!font.truetype);
+        let Some(stand_in) = font.font.clone() else {
+            eprintln!("skipping: no TrueType font in the fonts folder");
+            return;
+        };
+        assert!(font.lacks(0x0105), "a with ogonek is not in Windows-1252");
+        assert!(!font.lacks(u16::from(b'a')) && !font.lacks(u16::from(b'?')) && !font.lacks(0x20AC));
+        assert_eq!(font.unit_advance(&[0x0105], 0), stand_in.char_advance(0x0105));
+        let paint = |memory: &mut Sparse, units: &[u16]| {
+            let hwnd = edit_with_font(&ctx, memory, 0x4, 60, 30, 0, b"x");
+            edit_set_text(&ctx, hwnd, units.to_vec());
+            let target = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(60, 30, 24), dib: None }));
+            let call = |memory: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+            let hdc = call(memory, "CreateCompatibleDC", &[0]);
+            call(memory, "SelectObject", &[hdc, target]);
+            edit_paint(&ctx, memory, hwnd, hdc);
+            let shared = ctx.shared.borrow();
+            let s = shared.gdi.bitmap_surface(target).unwrap();
+            (0..30).flat_map(|y| (0..60).map(move |x| (x, y))).map(|(x, y)| s.get(x, y).unwrap()).collect::<Vec<_>>()
+        };
+        let ogonek = paint(&mut memory, &[0x0105]);
+        let question = paint(&mut memory, &[u16::from(b'?')]);
+        let background = ogonek[ogonek.len() - 1];
+        assert!(ogonek.iter().any(|&p| p != background), "the a with ogonek is drawn");
+        assert_ne!(ogonek, question, "the a with ogonek is not drawn as '?'");
     }
 
     /// #481: an edit control in a TrueType font draws its text with that

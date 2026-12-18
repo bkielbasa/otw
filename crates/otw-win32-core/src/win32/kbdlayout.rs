@@ -234,29 +234,6 @@ pub const POLISH: Layout = Layout {
 };
 
 /// Every layout OTW has, in the order Settings lists them.
-/// Windows-1250's bytes for what the Polish layout types beyond ASCII.
-const CP1250: [(char, u8); 19] = [
-    ('€', 0x80),
-    ('Ś', 0x8C),
-    ('Ź', 0x8F),
-    ('ś', 0x9C),
-    ('ź', 0x9F),
-    ('Ł', 0xA3),
-    ('Ą', 0xA5),
-    ('Ż', 0xAF),
-    ('ł', 0xB3),
-    ('ą', 0xB9),
-    ('ż', 0xBF),
-    ('Ć', 0xC6),
-    ('Ę', 0xCA),
-    ('Ń', 0xD1),
-    ('Ó', 0xD3),
-    ('ć', 0xE6),
-    ('ę', 0xEA),
-    ('ń', 0xF1),
-    ('ó', 0xF3),
-];
-
 pub const LAYOUTS: &[&Layout] = &[&US, &UK, &GERMAN, &FRENCH, &POLISH];
 
 /// The HKL of US English, what a session without a choice has.
@@ -320,27 +297,17 @@ pub fn compose(accent: char, base: char) -> Option<char> {
 
 impl Layout {
     /// The ANSI code page of its language: what an ANSI window's WM_CHAR
-    /// is in (Windows-1250 for Polish, 1252 for the others).
+    /// is in (Windows-1250 for Polish, 1252 for the others), #696.
     pub fn code_page(&self) -> u32 {
-        if self.charset == 238 {
-            1250
-        } else {
-            1252
-        }
+        crate::win32::unicode::code_page_of_language(self.klid & 0xFFFF)
     }
 
     /// A typed character (UTF-16) as an ANSI window gets it on Windows
     /// while this layout is on: its byte in the layout's code page, `?`
-    /// without one (for #676, which converts WM_CHAR for ANSI windows).
+    /// without one (`unicode::ansi_char_in`, which GetMessageA and an ANSI
+    /// window procedure convert WM_CHAR with).
     pub fn ansi_char(&self, unit: u32) -> u32 {
-        // A byte stays a byte: a WM_CHAR a program posted with its own.
-        if unit <= 0xFF {
-            return unit;
-        }
-        if self.code_page() != 1250 {
-            return crate::win32::unicode::wide_to_ansi(&[unit as u16]).first().map_or(b'?', |b| *b) as u32;
-        }
-        CP1250.iter().find(|(c, _)| *c as u32 == unit).map(|(_, b)| *b as u32).unwrap_or(b'?' as u32)
+        crate::win32::unicode::ansi_char_in(unit, self.code_page())
     }
 
     pub fn hkl(&self) -> u32 {
@@ -688,11 +655,23 @@ mod tests {
         assert_eq!(GERMAN.ansi_char('ä' as u32), 0xE4);
         assert_eq!(GERMAN.ansi_char('ß' as u32), 0xDF);
         assert_eq!(GERMAN.ansi_char('ą' as u32), '?' as u32);
+        assert_eq!(GERMAN.ansi_char('€' as u32), 0x80, "1252's euro (#695)");
         for layout in LAYOUTS {
+            // WM_INPUTLANGCHANGE's character set is its code page's (#696).
+            assert_eq!(layout.charset, crate::win32::unicode::charset_of_code_page(layout.code_page()), "{}", layout.name);
             for &(_, plain, shifted) in layout.third {
-                // (OTW's 1252 has its ▼ where Windows has €.)
-                for c in [plain, shifted].into_iter().filter(|&c| c != '\0' && (c != '€' || layout.code_page() == 1250)) {
+                for c in [plain, shifted].into_iter().filter(|&c| c != '\0') {
                     assert_ne!(layout.ansi_char(c as u32), '?' as u32, "{} has a byte for {c}", layout.name);
+                }
+            }
+            // So does every key it types (both levels).
+            for scan in 0..0x60u8 {
+                for level in [Level::default(), Level { shift: true, ..Level::default() }] {
+                    if let Some(Typed::Char(c)) = layout.typed(scan, level) {
+                        if c as u32 >= 0x20 && c != '?' {
+                            assert_ne!(layout.ansi_char(c as u32), '?' as u32, "{} types {c}", layout.name);
+                        }
+                    }
                 }
             }
         }
