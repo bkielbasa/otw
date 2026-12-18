@@ -153,6 +153,8 @@ pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_LBUTTONDBLCLK: u32 = 0x0203;
 pub const WM_RBUTTONDOWN: u32 = 0x0204;
 pub const WM_RBUTTONUP: u32 = 0x0205;
+const WM_MBUTTONDOWN: u32 = 0x0207;
+const WM_MBUTTONDBLCLK: u32 = 0x0209;
 pub const WM_PARENTNOTIFY: u32 = 0x0210;
 pub const WM_ENTERMENULOOP: u32 = 0x0211;
 pub const WM_EXITMENULOOP: u32 = 0x0212;
@@ -6050,6 +6052,57 @@ pub fn next_raw_input_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, time
     }
 }
 
+fn right_button_up(gui: &GuiState) -> bool {
+    gui.keys[0x02] & 0x80 == 0
+}
+
+/// How far (each way, SM_CXDRAG and SM_CYDRAG) the pointer goes with a
+/// button held before a press is a drag.
+pub const DRAG_WIDTH: i32 = 4;
+pub const DRAG_HEIGHT: i32 = 4;
+
+/// DragDetect's loop (#742), for `button` (0 left, 1 right) pressed at
+/// screen point `at`: true once the pointer leaves the SM_CXDRAG x
+/// SM_CYDRAG rectangle around it with the button held; false when the
+/// button is let go (or another pressed), Esc is pressed, or the button is
+/// already up. As user32's (and comctl32's list view's own, for the right
+/// button), it takes the mouse input meanwhile: the release and the moves
+/// are never messages. Mouse messages already queued for the thread come
+/// first, as PeekMessage would give them.
+pub fn drag_detect(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32), button: u8) -> bool {
+    let near = |(x, y): (i32, i32)| (at.0 - DRAG_WIDTH..at.0 + DRAG_WIDTH).contains(&x) && (at.1 - DRAG_HEIGHT..at.1 + DRAG_HEIGHT).contains(&y);
+    let (up, downs) = if button == 1 { (WM_RBUTTONUP, [WM_LBUTTONDOWN, WM_MBUTTONDOWN]) } else { (WM_LBUTTONUP, [WM_RBUTTONDOWN, WM_MBUTTONDOWN]) };
+    let thread = memory.current_thread();
+    loop {
+        let queued = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
+            position.and_then(|p| gui.queue.remove(p)).map(|m| {
+                let (cx, cy) = client_screen_origin(gui, m.hwnd);
+                (m.message, (cx + lo(m.lparam), cy + hi(m.lparam)))
+            })
+        };
+        let Some((message, point)) = queued else { break };
+        match message {
+            WM_MOUSEMOVE if !near(point) => return true,
+            m if m == up || downs.contains(&m) => return false,
+            _ => {}
+        }
+    }
+    let stop: fn(&GuiState) -> bool = if button == 1 { right_button_up } else { left_button_up };
+    while let Some(event) = next_raw_input_by(ctx, memory, stop, None) {
+        match event {
+            RawInput::Move { x, y } if !near((x, y)) => return true,
+            RawInput::Button { button: b, down, .. } if b == button && !down => return false,
+            RawInput::Button { down: true, .. } => return false,
+            RawInput::Key { vk: 0x1B, down: true, .. } => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 fn next_raw_input_until(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -7017,6 +7070,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
             }
         }
         "MoveWindow" => 6,
+        // (hwnd, POINT by value).
+        "DragDetect" => 3,
         "SetWindowPos" => 7,
         "ScrollWindow" => 5,
         "LoadStringA" => 4,
@@ -8627,6 +8682,19 @@ fn dispatch_call(
         // foreground, which they may not here anyway.)
         "LockSetForegroundWindow" => ok(1),
         "GetCapture" => ok(ctx.shared.borrow().gui.capture),
+        // DragDetect(hwnd, POINT pt in screen coordinates): the window has
+        // the mouse while its loop runs; TRUE when the pointer left the
+        // drag rectangle with the left button held (#742).
+        "DragDetect" => {
+            ctx.shared.borrow_mut().gui.capture = args[0];
+            let dragged = drag_detect(ctx, memory, (a(1), a(2)), 0);
+            // ReleaseCapture's: the window hears it lost the mouse.
+            if args[0] != 0 && ctx.shared.borrow().gui.capture == args[0] {
+                ctx.shared.borrow_mut().gui.capture = 0;
+                send(ctx, memory, args[0], WM_CAPTURECHANGED, 0, 0);
+            }
+            ok(u32::from(dragged))
+        }
         "SetCapture" => {
             let mut shared = ctx.shared.borrow_mut();
             let previous = shared.gui.capture;
@@ -9609,7 +9677,8 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         60 => sh + 8,
         61 => sw + 8,
         62 => sh - TASKBAR_HEIGHT + 8,
-        68 | 69 => 4,
+        68 => DRAG_WIDTH,
+        69 => DRAG_HEIGHT,
         71 | 72 => 13,
         // The virtual screen (all monitors: the one): Firefox takes the
         // part of it no window covers for where its windows show, and with
@@ -11760,6 +11829,64 @@ mod tests {
         let font = api(&mut memory, "GDI32.dll", "GetStockObject", &[17]);
         assert_eq!(api(&mut memory, "GDI32.dll", "GetObjectA", &[font, 60, 0x5000]), 60);
         assert_eq!(ansi(&mut memory, 0x5000), (-11, 400, "MS Shell Dlg".to_string()));
+    }
+
+    /// #742: DragDetect(hwnd, pt) follows the mouse until the button is
+    /// let go (FALSE), Esc is pressed (FALSE) or the pointer leaves the
+    /// SM_CXDRAG x SM_CYDRAG rectangle around pt with the button held
+    /// (TRUE); it takes the input meanwhile, and lets the capture go.
+    #[test]
+    fn drag_detect_ends_with_the_release_esc_or_a_move_out_of_the_drag_rectangle() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, visible: true, style: WS_POPUP, x: 100, y: 100, width: 300, height: 200, ..Default::default() });
+        let mut memory = OnDesktop { memory: crate::win32::nt6::testing::Sparse::new(4), waits: 0 };
+        let mut call = |args: &[u32], input: &[RawInput], held: u32| {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.keys[0x01] = if held & 1 != 0 { 0x80 } else { 0 };
+                shared.gui.keys[0x02] = if held & 2 != 0 { 0x80 } else { 0 };
+                for event in input {
+                    shared.gui.push_input(*event);
+                }
+            }
+            let result = dispatch(&ctx, &mut memory, &ImportName::ByName("DragDetect".into()), args, 0).map(|o| o.value).unwrap();
+            let left = ctx.shared.borrow_mut().gui.input.drain(..).collect::<Vec<_>>();
+            (result, left)
+        };
+        assert_eq!(system_metric(68, 800, 600), 4, "SM_CXDRAG");
+        assert_eq!(system_metric(69, 800, 600), 4, "SM_CYDRAG");
+        let (move_to, up) = (|x, y| RawInput::Move { x, y }, |x, y| RawInput::Button { x, y, button: 0, down: false });
+        // The button already up (its release taken elsewhere): FALSE at once.
+        assert_eq!(call(&[0x10, 200, 150], &[], 0), (0, vec![]));
+        // Moves inside the rectangle, then the release: FALSE.
+        assert_eq!(call(&[0x10, 200, 150], &[move_to(203, 147), move_to(196, 153), up(196, 153)], 1), (0, vec![]));
+        // A move out of it: TRUE; the rest of the input is the program's.
+        assert_eq!(call(&[0x10, 200, 150], &[move_to(202, 150), move_to(204, 150), up(204, 150)], 1), (1, vec![up(204, 150)]));
+        assert_eq!(call(&[0x10, 200, 150], &[move_to(200, 145)], 1), (1, vec![]), "up and out");
+        // Esc: FALSE.
+        assert_eq!(call(&[0x10, 200, 150], &[RawInput::Key { vk: 0x1B, down: true, ch: None }, move_to(240, 150)], 1), (0, vec![move_to(240, 150)]));
+        // Another button pressed: FALSE.
+        assert_eq!(call(&[0x10, 200, 150], &[RawInput::Button { x: 200, y: 150, button: 1, down: true }], 1).0, 0);
+        assert_eq!(ctx.shared.borrow().gui.capture, 0, "the capture let go");
+        // A release already queued as a message comes first: taken, FALSE.
+        ctx.shared.borrow_mut().gui.queue.push_back(GuestMessage { hwnd: 0x10, message: WM_LBUTTONUP, wparam: 0, lparam: make_long(100, 50) });
+        assert_eq!(call(&[0x10, 200, 150], &[move_to(260, 150)], 1), (0, vec![move_to(260, 150)]));
+        assert!(ctx.shared.borrow().gui.queue.is_empty(), "the release is never a message");
+        // Queued moves (at client points), the second out of the
+        // rectangle: TRUE.
+        let (cx, cy) = client_screen_origin(&ctx.shared.borrow().gui, 0x10);
+        ctx.shared.borrow_mut().gui.queue.push_back(GuestMessage { hwnd: 0x10, message: WM_MOUSEMOVE, wparam: 1, lparam: make_long(201 - cx, 150 - cy) });
+        ctx.shared.borrow_mut().gui.queue.push_back(GuestMessage { hwnd: 0x10, message: WM_MOUSEMOVE, wparam: 1, lparam: make_long(230 - cx, 150 - cy) });
+        assert_eq!(call(&[0x10, 200, 150], &[], 1).0, 1);
+        assert!(ctx.shared.borrow().gui.queue.is_empty(), "both taken");
+        // The right button's loop (a list view's LVN_BEGINRDRAG).
+        let right_up = RawInput::Button { x: 200, y: 150, button: 1, down: false };
+        ctx.shared.borrow_mut().gui.keys[0x02] = 0x80;
+        ctx.shared.borrow_mut().gui.push_input(right_up);
+        assert!(!drag_detect(&ctx, &mut memory, (200, 150), 1));
+        ctx.shared.borrow_mut().gui.keys[0x02] = 0x80;
+        ctx.shared.borrow_mut().gui.push_input(move_to(200, 160));
+        assert!(drag_detect(&ctx, &mut memory, (200, 150), 1));
     }
 
     #[test]
