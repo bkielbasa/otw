@@ -993,11 +993,52 @@ pub const WM_MOUSELEAVE: u32 = 0x02A3;
 pub const WM_NCMOUSELEAVE: u32 = 0x02A2;
 pub const WM_MOUSEHOVER: u32 = 0x02A1;
 pub const WM_NCMOUSEHOVER: u32 = 0x02A0;
-/// HOVER_DEFAULT's time (SPI_GETMOUSEHOVERTIME), ms.
-const HOVER_TIME_DEFAULT: u32 = 400;
-/// Half of SM_CXMOUSEHOVER / SM_CYMOUSEHOVER (4): how far the pointer may
-/// wander while it rests.
-const HOVER_SLACK: i32 = 2;
+const SPI_GETMOUSEHOVERWIDTH: u32 = 0x62;
+const SPI_SETMOUSEHOVERWIDTH: u32 = 0x63;
+const SPI_GETMOUSEHOVERHEIGHT: u32 = 0x64;
+const SPI_SETMOUSEHOVERHEIGHT: u32 = 0x65;
+const SPI_GETMOUSEHOVERTIME: u32 = 0x66;
+const SPI_SETMOUSEHOVERTIME: u32 = 0x67;
+
+/// The hover rectangle and time (SPI_GETMOUSEHOVERWIDTH, HEIGHT, TIME;
+/// Windows' 4 x 4 pixels and 400 ms until a program sets others): what
+/// `TrackMouseEvent` TME_HOVER waits for. WinForms reads them
+/// (SystemInformation.MouseHoverTime / MouseHoverSize) for its own hover
+/// timers, and 0 there is an error (#757).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HoverSettings {
+    pub width: u32,
+    pub height: u32,
+    pub time: u32,
+}
+
+impl Default for HoverSettings {
+    fn default() -> Self {
+        Self { width: 4, height: 4, time: 400 }
+    }
+}
+
+/// SystemParametersInfo's hover actions: Some(answer) for one of them.
+fn hover_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, action: u32, value: u32, data: u32) -> Option<u32> {
+    let settings = gui.ext.get_mut::<HoverSettings>();
+    let field = match action {
+        SPI_GETMOUSEHOVERWIDTH | SPI_SETMOUSEHOVERWIDTH => &mut settings.width,
+        SPI_GETMOUSEHOVERHEIGHT | SPI_SETMOUSEHOVERHEIGHT => &mut settings.height,
+        SPI_GETMOUSEHOVERTIME | SPI_SETMOUSEHOVERTIME => &mut settings.time,
+        _ => return None,
+    };
+    if action & 1 != 0 {
+        // SET: uiParam is the new value (a time below the minimum,
+        // USER_TIMER_MINIMUM, is taken as it).
+        *field = if action == SPI_SETMOUSEHOVERTIME { value.max(10) } else { value };
+        return Some(1);
+    }
+    if data == 0 {
+        return Some(0);
+    }
+    let _ = memory.write_u32(data, *field);
+    Some(1)
+}
 
 fn post_leave(gui: &mut GuiState, hwnd: u32, nonclient: bool) {
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
@@ -1039,9 +1080,11 @@ pub fn mouse_left(gui: &mut GuiState, target: u32, client: bool) {
 fn pointer_moved(gui: &mut GuiState, target: u32, hit: i32, x: i32, y: i32, now: u64) {
     mouse_left(gui, target, hit == HTCLIENT);
     gui.pointer_over = Some((target, hit));
+    let settings = *gui.ext.get::<HoverSettings>();
+    let slack = ((settings.width / 2) as i32, (settings.height / 2) as i32);
     if let Some(hover) = &mut gui.mouse_hover {
         hover.hit = hit;
-        if (x - hover.at.0).abs() > HOVER_SLACK || (y - hover.at.1).abs() > HOVER_SLACK {
+        if (x - hover.at.0).abs() > slack.0 || (y - hover.at.1).abs() > slack.1 {
             hover.at = (x, y);
             hover.due = now + u64::from(hover.time);
         }
@@ -1216,8 +1259,9 @@ pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32
         }
     }
     if flags & TME_HOVER != 0 && over {
+        // HOVER_DEFAULT (and 0, as Wine has it): the system's hover time.
         let asked = memory.read_u32(va + time_at).unwrap_or(u32::MAX);
-        let time = if asked == u32::MAX { HOVER_TIME_DEFAULT } else { asked.max(1) };
+        let time = if asked == u32::MAX || asked == 0 { gui.ext.get::<HoverSettings>().time } else { asked };
         let hit = gui.pointer_over.map_or(if nonclient { 2 } else { HTCLIENT }, |(_, hit)| hit);
         gui.mouse_hover = Some(crate::win32::MouseHover { hwnd, nonclient, time, at: gui.cursor, hit, due: now + u64::from(time) });
     }
@@ -9133,6 +9177,9 @@ fn dispatch_call(
         "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),
         "GetSysColorBrush" => ok(SYSBRUSH_BASE + args[0].min(30) * 4),
         "SystemParametersInfoA" => {
+            if let Some(answer) = hover_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
+                return ok(answer);
+            }
             match args[0] {
                 0x30 => {
                     let (sw, sh) = ctx.shared.borrow().gui.screen;
@@ -13722,6 +13769,44 @@ mod tests {
         track_at(&ctx, &mut program, 0x11, 0x10, 0xFFFF_FFFF);
         pointer_left_program(&mut ctx.shared.borrow_mut().gui);
         assert_eq!(ctx.shared.borrow().gui.mouse_hover, None);
+    }
+
+    #[test]
+    fn the_hover_rectangle_and_time_are_the_systems_and_a_program_may_set_them() {
+        // #757: SPI_GETMOUSEHOVERWIDTH / HEIGHT / TIME gave 0 (WinForms'
+        // ToolStrip times its tooltips by SystemInformation.MouseHoverTime;
+        // a timer interval of 0 is an error). Windows' 4 x 4 and 400 ms.
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        let spi = |program: &mut DefProgram, action: u32, value: u32, data: u32| {
+            dispatch(&ctx, &mut program.memory, &ImportName::ByName("SystemParametersInfoA".into()), &[action, value, data, 0], 0).map(|o| o.value)
+        };
+        for (action, want) in [(0x62, 4), (0x64, 4), (0x66, 400)] {
+            program.memory.write_u32(0x2000, 0xAAAA).unwrap();
+            assert_eq!(spi(&mut program, action, 0, 0x2000), Some(1));
+            assert_eq!(program.memory.read_u32(0x2000), Some(want), "{action:#x}");
+        }
+        // HOVER_DEFAULT and 0 (as Wine takes it) are the system's time.
+        route_input(&ctx, &mut program, RawInput::Move { x: 400, y: 300 });
+        for asked in [0xFFFF_FFFF, 0] {
+            track_at(&ctx, &mut program, 0x01, 0x10, asked);
+            assert_eq!(ctx.shared.borrow().gui.mouse_hover.unwrap().time, 400);
+        }
+        // A program sets them (SPI_SETMOUSEHOVERTIME, WIDTH: uiParam).
+        assert_eq!(spi(&mut program, 0x67, 1000, 0), Some(1));
+        assert_eq!(spi(&mut program, 0x63, 20, 0), Some(1));
+        spi(&mut program, 0x66, 0, 0x2000);
+        assert_eq!(program.memory.read_u32(0x2000), Some(1000));
+        track_at(&ctx, &mut program, 0x01, 0x10, 0xFFFF_FFFF);
+        let hover = ctx.shared.borrow().gui.mouse_hover.unwrap();
+        assert_eq!(hover.time, 1000);
+        // Ten pixels across a 20-wide rectangle keep the wait; 2 down of
+        // its 4 too, 3 not.
+        pointer_moved(&mut ctx.shared.borrow_mut().gui, 0x10, HTCLIENT, hover.at.0 + 10, hover.at.1 + 2, hover.due - 10);
+        assert_eq!(ctx.shared.borrow().gui.mouse_hover.unwrap().due, hover.due);
+        pointer_moved(&mut ctx.shared.borrow_mut().gui, 0x10, HTCLIENT, hover.at.0, hover.at.1 + 3, hover.due - 10);
+        assert_eq!(ctx.shared.borrow().gui.mouse_hover.unwrap().due, hover.due - 10 + 1000);
     }
 
     #[test]
