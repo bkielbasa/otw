@@ -276,4 +276,102 @@ mod tests {
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }
+
+    /// A program's memory whose waits give the desktop its turn
+    /// (`on_pump`), as the User Account Control screen gets it while
+    /// msiexec waits for the answer.
+    struct Waiting<'a> {
+        memory: crate::win32::nt6::testing::Sparse,
+        on_pump: &'a mut dyn FnMut(),
+    }
+
+    impl GuestMemory for Waiting<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn pump(&mut self, _block: bool) {
+            (self.on_pump)();
+        }
+    }
+
+    /// #482, as LibreOffice's package was installed: `msiexec /i` on a
+    /// per-machine package from an administrator's unelevated session
+    /// asks the user first (User Account Control, for msiexec.exe and the
+    /// package). Declined, it ends with ERROR_INSTALL_USEREXIT and nothing
+    /// is installed; agreed, msiexec goes on elevated, installs the
+    /// package's files, caches the package and registers the product (what
+    /// Apps lists), and ends with 0. An elevated msiexec, and a package
+    /// asked for per user (ALLUSERS=""), ask nobody.
+    #[test]
+    fn msiexec_installs_a_per_machine_package_once_the_user_agrees_to_elevate() {
+        use super::super::testing::{package, PRODUCT};
+        use crate::win32::{
+            prompt,
+            security::{elevation::Answer, sid::Sid, token::Token},
+        };
+        let drive = crate::win32::crt::TestDir::drive("msiexec-run");
+        std::fs::write(drive.join("app.msi"), package(PRODUCT, "1.0", true)).unwrap();
+        prompt::attach_host();
+        let admin = |elevated: bool| Token::user("admin", Sid::parse("S-1-5-21-1-2-3-1000").unwrap(), true, "C:\\Users\\admin", elevated);
+        // Run msiexec with `line` as `token`, the user answering `answer`:
+        // its exit code, what the user was asked, and the token it ended with.
+        let run_as = |token: Token, line: &str, answer: Answer| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().token = token;
+            let mut asked = Vec::new();
+            let mut on_pump = || {
+                if let Some(request) = prompt::take_next() {
+                    prompt::answer_elevation(request.id, &answer);
+                    asked.push(request);
+                }
+            };
+            let mut memory = Waiting { memory: crate::win32::nt6::testing::Sparse::new(4), on_pump: &mut on_pump };
+            let code = run(&ctx, &mut memory, line);
+            let token = ctx.shared.borrow().token.clone();
+            (code, asked, token)
+        };
+        let runtime = drive.join("WINDOWS/SYSTEM/runtime.dll");
+        let cached = || std::fs::read_dir(drive.join("WINDOWS/Installer")).map(|d| d.flatten().count()).unwrap_or(0);
+        let registered = || crate::win32::registry::query(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{PRODUCT}"), "DisplayName");
+
+        // Declined: the user's exit, nothing installed.
+        let (code, asked, token) = run_as(admin(false), r#"msiexec /i "C:\app.msi""#, Answer::declined());
+        assert_eq!(code, ERROR_INSTALL_USEREXIT);
+        assert_eq!(asked.len(), 1, "asked once");
+        assert_eq!(asked[0].app_path, "C:\\app.msi");
+        assert!(matches!(&asked[0].kind, prompt::Kind::Elevation { user, admin: true, .. } if user == "admin"), "{:?}", asked[0].kind);
+        assert!(!token.elevated);
+        assert!(!runtime.exists() && cached() == 0 && registered().is_none(), "nothing was installed");
+
+        // Agreed: installed by an elevated msiexec.
+        let (code, asked, token) = run_as(admin(false), r#"msiexec /i "C:\app.msi""#, Answer::consent());
+        assert_eq!((code, asked.len()), (0, 1));
+        assert!(token.elevated && !token.virtualized);
+        assert_eq!(std::fs::read(&runtime).unwrap(), b"MZ v1.0");
+        assert_eq!(cached(), 1, "the package is cached in C:\\WINDOWS\\Installer");
+        assert!(registered().is_some(), "the product is registered for Apps");
+
+        // Removed by its product code, elevated already and quietly:
+        // nobody is asked.
+        let (code, asked, _) = run_as(admin(true), &format!("msiexec /x {PRODUCT} /quiet"), Answer::declined());
+        assert_eq!((code, asked.len()), (0, 0));
+        assert!(!runtime.exists() && registered().is_none(), "removed");
+
+        // Asked for per user (ALLUSERS=""): no administrator is needed,
+        // so nobody is asked.
+        let (_, asked, token) = run_as(admin(false), r#"msiexec /i "C:\app.msi" ALLUSERS="" /qn"#, Answer::declined());
+        assert!(asked.is_empty() && !token.elevated);
+
+        // No package to install: the usage box, and the error for it.
+        assert_eq!(run_as(admin(true), "msiexec /qn", Answer::declined()).0, ERROR_INVALID_COMMAND_LINE);
+    }
 }
