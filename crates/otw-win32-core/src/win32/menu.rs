@@ -2931,6 +2931,33 @@ mod tracking {
         dispatch(&ctx, &mut memory, "EndMenu", &[], 0);
         assert!(!ended(&ctx), "no menu is up");
     }
+    /// The MIRROR guest's `frame_checks` (#822; Windows Server 2022 and
+    /// 2025, run 50310332519): "a mirrored window's menu bar runs from
+    /// its right" (GetMenuItemRect: File in the window's right half,
+    /// Edit ending where File starts) and "its popup ends at its item's
+    /// right edge"; an unmirrored window's runs from its left.
+    #[test]
+    fn a_mirrored_windows_menu_bar_runs_from_its_right() {
+        const FRAMED: u32 = 0x00CF_0000; // WS_OVERLAPPEDWINDOW
+        let bar = |rtl: bool| {
+            let ctx = ApiContext::default();
+            let mut shared = ctx.shared.borrow_mut();
+            let items = vec![MenuItem { flags: MF_POPUP, text: text("&File"), submenu: 0x601, ..Default::default() }, MenuItem { flags: MF_POPUP, text: text("&Edit"), submenu: 0x602, ..Default::default() }];
+            shared.gui.menus.insert(0x600, GuestMenu { items, popup: false });
+            let ex_style = if rtl { user::rtl::WS_EX_LAYOUTRTL } else { 0 };
+            shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "MirrorCtl".into(), x: 120, y: 120, width: 300, height: 200, style: FRAMED, ex_style, menu: 0x600, visible: true, ..Default::default() });
+            (item_rect(&shared, 0x10, 0x600, 0).unwrap(), item_rect(&shared, 0x10, 0x600, 1).unwrap())
+        };
+        let (first, second) = bar(true);
+        assert!(first.right > 120 + 150 && first.right <= 420, "File at the window's right: {first:?}");
+        assert_eq!(second.right, first.left, "Edit to its left");
+        assert_eq!(bar_popup_left(true, first, 127) + 127, first.right, "File's popup ends at its right edge");
+        let (plain_first, plain_second) = bar(false);
+        assert!(plain_first.left >= 120 && plain_first.right < 120 + 150, "{plain_first:?}");
+        assert_eq!(plain_second.left, plain_first.right);
+        assert_eq!((first.width(), second.width()), (plain_first.width(), plain_second.width()));
+        assert_eq!(first.left - 120, 420 - plain_first.right, "the mirror image in the window");
+    }
 }
 
 #[cfg(test)]

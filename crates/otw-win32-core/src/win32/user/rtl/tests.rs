@@ -404,3 +404,27 @@ fn a_mirrored_windows_painter_draws_the_mirror_image_and_text_left_to_right() {
     assert_eq!(edges(ltr.device(Rect::new(10, 0, 30, 4))), (15, 3, 35, 7));
     assert_eq!(ltr.place(10, 16), 10);
 }
+
+/// The MIRROR guest's "a child keeps its place from the parent's right
+/// edge" (#822; Windows Server 2022 and 2025, run 50310332519): a child
+/// at x 10, 90 wide, of a mirrored window at 100, 400 wide, is at
+/// 400..490 on the screen; the parent made 420 wide with SWP_NOMOVE, the
+/// child is at 420..510, its own x unchanged (so no WM_MOVE tells it).
+#[test]
+fn a_mirrored_parents_child_keeps_its_place_from_the_right_edge_when_the_parent_is_resized() {
+    let mut gui = GuiState::default();
+    gui.windows.push(GuestWindow { hwnd: PARENT, x: 100, y: 100, width: 400, height: 300, style: WS_POPUP | WS_VISIBLE, ex_style: WS_EX_LAYOUTRTL, visible: true, ..Default::default() });
+    gui.windows.push(GuestWindow { hwnd: BUTTON, parent: PARENT, x: 10, y: 10, width: 90, height: 24, style: WS_CHILD | WS_VISIBLE, ex_style: WS_EX_LAYOUTRTL, visible: true, ..Default::default() });
+    let across = |gui: &GuiState| {
+        let rect = window_screen_rect(gui, BUTTON);
+        (rect.left, rect.right)
+    };
+    assert_eq!(across(&gui), (400, 490));
+    gui.window_mut(PARENT).unwrap().width = 420;
+    assert_eq!(across(&gui), (420, 510));
+    assert_eq!(gui.window(BUTTON).unwrap().x, 10);
+    // Back to 400 wide, at 90: it moves with the parent.
+    let parent = gui.window_mut(PARENT).unwrap();
+    (parent.x, parent.width) = (90, 400);
+    assert_eq!(across(&gui), (390, 480));
+}

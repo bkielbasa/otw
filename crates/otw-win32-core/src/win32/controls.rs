@@ -9743,6 +9743,38 @@ mod tests {
         assert_eq!(padding, [8, 8], "the kerned text's control and the plain one's");
     }
 
+    /// The MIRROR guest's dialog checks (scripts/guests/mirror.c,
+    /// `dialog_checks`, #811; Windows Server 2022 and 2025, runs
+    /// 50309224593 and 50310332519: "RTL dialog: LAYOUTRTL 1, its button
+    /// 1; ..."): a DLGTEMPLATEEX whose exStyle has WS_EX_LAYOUTRTL makes
+    /// a mirrored dialog whose controls are mirrored too; its button is
+    /// where the template puts it in the dialog's own mirrored
+    /// coordinates (MapDialogRect of 7, 7, 50 x 14), that far from the
+    /// client area's right edge on the screen.
+    #[test]
+    fn a_dlgtemplateexs_ws_ex_layoutrtl_mirrors_the_dialog_and_its_controls() {
+        let layout_rtl = crate::win32::user::rtl::WS_EX_LAYOUTRTL;
+        let ctx = with_dialog_procs();
+        let mut program = Program::default();
+        // WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME.
+        let mut template = dialog_template(0x90C8_0080, true, None);
+        template[8..12].copy_from_slice(&layout_rtl.to_le_bytes());
+        let (dialog, button) = make_dialog(&ctx, &mut program, &template);
+        let shared = ctx.shared.borrow();
+        let ex_style = |hwnd: u32| shared.gui.window(hwnd).unwrap().ex_style & layout_rtl;
+        assert_eq!((ex_style(dialog), ex_style(button)), (layout_rtl, layout_rtl), "the dialog and its button");
+        let base = dialog_base_units(&shared, dialog);
+        let (want, want_end) = (map_dialog_units(7, 7, base), map_dialog_units(57, 21, base));
+        // GetWindowRect, then MapWindowPoints(0, dialog, &rect, 2).
+        let on_screen = user::window_screen_rect(&shared.gui, button);
+        let mut points = [(on_screen.left, on_screen.top), (on_screen.right, on_screen.bottom)];
+        crate::win32::user::rtl::map_points(&shared.gui, 0, dialog, &mut points);
+        assert_eq!(points, [want, want_end], "where its template puts it, in mirrored coordinates");
+        // ClientToScreen(dialog, (0, 0)) is the client area's right edge.
+        let origin = crate::win32::user::rtl::client_to_screen(&shared.gui, dialog, 0, 0);
+        assert_eq!(origin.0 - on_screen.right, want.0, "its x measured from the dialog's right edge");
+    }
+
 }
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's

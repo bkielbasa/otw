@@ -17340,4 +17340,22 @@ mod tests {
         assert_eq!(super::string_table_entry(&block, 3), None, "past the block");
         assert_eq!(super::string_table_entry(&block[..9], 2), None, "cut short");
     }
+
+    /// The MIRROR guest's "MirrorCtl 0: WM_WINDOWPOSCHANGED 520,110
+    /// 200x100 flags 0815" (#844; Windows Server 2022 and 2025, run
+    /// 50324295889): MoveWindow of a framed top-level window to another
+    /// place, its size kept, is SetWindowPos with SWP_NOZORDER |
+    /// SWP_NOACTIVATE, and WM_WINDOWPOSCHANGED adds SWP_NOSIZE |
+    /// SWP_NOCLIENTSIZE for the size that stayed.
+    #[test]
+    fn move_window_of_a_framed_window_says_what_did_not_change() {
+        let ctx = ApiContext::default();
+        let mut program = pos_program(&ctx, true);
+        // WS_OVERLAPPEDWINDOW at 520,100, 200 x 100, shown.
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x30, class: "MirrorCtl".into(), style: FRAME_WINDOW, wndproc: PROGRAM_PROC, visible: true, x: 520, y: 100, width: 200, height: 100, ..Default::default() });
+        let moved = crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", &crate::kernel::pe::ImportName::ByName("MoveWindow".into()), &[0x30, 520, 110, 200, 100, 1], 0).map(|o| o.value);
+        assert_eq!(moved, Some(1));
+        let pos: Vec<_> = program.seen.iter().filter(|m| m.0 == WM_WINDOWPOSCHANGING || m.0 == WM_WINDOWPOSCHANGED).copied().collect();
+        assert_eq!(pos, [(WM_WINDOWPOSCHANGING, (520, 110, 200, 100), 0x14), (WM_WINDOWPOSCHANGED, (520, 110, 200, 100), 0x815)]);
+    }
 }

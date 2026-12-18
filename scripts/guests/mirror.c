@@ -30,6 +30,12 @@
  * It saves MIRROR.BMP beside itself: the mirrored memory DC's drawing on
  * top, the window's client area copied below it.
  * Exit code: the number of failed checks; each prints a FAIL line.
+ *
+ * No test runs it under OTW (#893): what it checks is held by unit tests,
+ * the DC sections ported as the_mirror_guests_* in the core's
+ * gdi/mirror/tests.rs, the windows' in user/rtl/tests.rs, controls.rs,
+ * menu.rs and user.rs, Uniscribe's in otw-win32-dwrite's usp10 tests.
+ * scripts/windows-oracle/guests.py runs it on Windows.
  */
 #include <windows.h>
 #include <commctrl.h>

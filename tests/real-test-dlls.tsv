@@ -13,7 +13,6 @@
 attrib_guest	-	not traced (scripts/guests/attrib.c, #772, #773): the core only (kernel32's file attributes, 8.3 names and file calls)
 charmsg_guest	-	not traced (scripts/guests/charmsg.c, #691): the core only (user32's messages and window procedures)
 collate_guest	-	not traced (scripts/guests/collate.c, #700): the core only (kernel32's CompareString, lstrcmp, LCMapString sort keys, FindNLSString; the C runtime's collation)
-mirror_guest	otw-win32-dwrite	not traced (scripts/guests/mirror.c, #805): gdi32's mirrored DCs (SetLayout, WS_EX_LAYOUTRTL windows' DCs) in the core, usp10's SSA_LAYOUTRTL (in otw-win32-dwrite); user32's mirrored windows, dialogs and message boxes in the core (#811)
 wctomb_guest	-	not traced (scripts/guests/wctomb.c, #707): the core only (kernel32's WideCharToMultiByte, user32's window text and clipboard)
 delaycb_guest	-	not traced (scripts/guests/delaycb.c, #519): the core only (user32's clipboard and messages between processes)
 dotnet_ilspy	otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-net	not traced (ILSpy 9.1, a real .NET 8 WPF program, #58): WIC (in otw-win32-gdiplus) for its bitmaps, DirectWrite for its text, BCrypt for its single-instance mutex name, urlmon for its pack URIs, COM/OLE by its runtime

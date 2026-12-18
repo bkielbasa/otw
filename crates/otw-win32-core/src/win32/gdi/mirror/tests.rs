@@ -1146,3 +1146,544 @@ mod blt863 {
         assert_eq!(blt(LAYOUT_RTL, (13, -3), (2, 6)), Some((18, vec![3 & 4, 5 & 6, 7 & 8])));
     }
 }
+
+// ---- The MIRROR guest's own drawing, at its own size (#893) -------------
+//
+// scripts/guests/mirror.c draws on 200 x 160 memory DCs and reads their
+// pixels; what follows is its `memory_dc_checks`, `text_checks`,
+// `text_detail`, `blit_detail`, `blit_more` and `text_more` on OTW's GDI
+// alone, with the same checks and the lines Windows Server 2022 and 2025
+// printed (the runs above and 50324295889, 50333635996).
+
+const GW: i32 = 200;
+const GH: i32 = 160;
+const GREY: u32 = 0x00C0_C0C0;
+/// The guest's RGBKCMY? as its DIB sections hold them.
+const COLOURS: [u32; 8] = [0xFF0000, 0x00FF00, 0x0000FF, 0x000000, 0x00FFFF, 0xFF00FF, 0xFFFF00, 0x808080];
+
+type Bits = crate::win32::gfx::Surface;
+
+/// The guest's `dib`: a white 200 x 160 memory DC, its background
+/// transparent; and its bitmap.
+fn guest_dc(ctx: &ApiContext, memory: &mut Sparse) -> (u32, u32) {
+    let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+    let bitmap = gdi(ctx, memory, "CreateBitmap", &[GW as u32, GH as u32, 1, 32, 0]);
+    gdi(ctx, memory, "SelectObject", &[hdc, bitmap]);
+    gdi(ctx, memory, "PatBlt", &[hdc, 0, 0, GW as u32, GH as u32, 0x00FF_0062]);
+    gdi(ctx, memory, "SetBkMode", &[hdc, 1]);
+    (hdc, bitmap)
+}
+
+/// The bitmap's pixels as they are in memory.
+fn bits(ctx: &ApiContext, bitmap: u32) -> Bits {
+    ctx.shared.borrow().gdi.bitmap_surface(bitmap).cloned().unwrap()
+}
+
+fn px(s: &Bits, x: i32, y: i32) -> u32 {
+    s.get(x, y).map_or(WHITE, |p| p & 0xFF_FFFF)
+}
+
+/// The guest's `strip`: a DC on a bitmap `width` x `height` of COLOURS,
+/// along x or along y.
+fn strip(ctx: &ApiContext, memory: &mut Sparse, width: i32, height: i32) -> u32 {
+    let mut surface = crate::win32::gfx::Surface::new(width, height, 32);
+    for i in 0..width.max(height) {
+        surface.put(if height == 1 { i } else { 0 }, if height == 1 { 0 } else { i }, COLOURS[i as usize]);
+    }
+    let bitmap = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Bitmap(crate::win32::gdi::Bitmap { surface, dib: None }));
+    let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+    gdi(ctx, memory, "SelectObject", &[hdc, bitmap]);
+    hdc
+}
+
+/// The guest's `inked`: row y's columns that are not white, as ranges.
+fn g_inked(s: &Bits, y: i32) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut x = 0;
+    while x < GW {
+        if px(s, x, y) == WHITE {
+            x += 1;
+            continue;
+        }
+        let start = x;
+        while x < GW && px(s, x, y) != WHITE {
+            x += 1;
+        }
+        out.push(format!("{start}-{}", x - 1));
+    }
+    out.join(",")
+}
+
+/// The guest's `span` (`colour` None) and `span_of`: the leftmost and
+/// rightmost columns of rows y0..y1 that are not white, or are `colour`.
+fn g_span(s: &Bits, y0: i32, y1: i32, colour: Option<u32>) -> (i32, i32) {
+    let hit = |x: i32| (y0..y1).any(|y| colour.map_or(px(s, x, y) != WHITE, |c| px(s, x, y) == c));
+    let columns: Vec<i32> = (0..GW).filter(|&x| hit(x)).collect();
+    (columns.first().copied().unwrap_or(GW), columns.last().copied().unwrap_or(-1))
+}
+
+/// The guest's `find_shift`: by how much rows y0..y1 of `a` are moved to
+/// give those of `b`; 9999 when they are not the same picture.
+fn g_find_shift(a: &Bits, b: &Bits, y0: i32, y1: i32) -> i32 {
+    let same = |dx: i32| (y0..y1).all(|y| (0..GW).all(|x| px(b, x, y) == if (0..GW).contains(&(x - dx)) { px(a, x - dx, y) } else { WHITE }));
+    if same(0) {
+        return 0;
+    }
+    (1..GW).flat_map(|dx| [dx, -dx]).find(|&dx| same(dx)).unwrap_or(9999)
+}
+
+fn letter(c: u32) -> char {
+    match c {
+        0xFF0000 => 'R',
+        0x00FF00 => 'G',
+        0x0000FF => 'B',
+        0 => 'K',
+        WHITE => '.',
+        0x00FFFF => 'C',
+        0xFF00FF => 'M',
+        0xFFFF00 => 'Y',
+        _ => '?',
+    }
+}
+
+/// The guest's `letters`: columns x0..x1 of row y, a letter a pixel.
+fn g_letters(s: &Bits, y: i32, x0: i32, x1: i32) -> String {
+    (x0..x1).map(|x| letter(px(s, x, y))).collect()
+}
+
+/// The guest's `painted`: where row y's pixels that are not white start,
+/// and what they are.
+fn g_painted(s: &Bits, y: i32) -> String {
+    match g_span(s, y, y + 1, None) {
+        (_, -1) => "nothing".into(),
+        (l, r) => format!("at {l} {}", g_letters(s, y, l, r + 1)),
+    }
+}
+
+/// The guest's `painted_column`.
+fn g_painted_column(s: &Bits, x: i32) -> String {
+    let rows: Vec<i32> = (0..GH).filter(|&y| px(s, x, y) != WHITE).collect();
+    match (rows.first(), rows.last()) {
+        (Some(&t), Some(&b)) => format!("at {t} {}", (t..=b).map(|y| letter(px(s, x, y))).collect::<String>()),
+        _ => "nothing".into(),
+    }
+}
+
+/// The guest's `profile`: the first column of rows 0..60 with a black
+/// pixel, then a digit a column (how many it has: 0-9, then a-z).
+fn g_profile(s: &Bits) -> String {
+    let (l, r) = g_span(s, 0, 60, Some(0));
+    if r < 0 {
+        return "nothing".into();
+    }
+    let digits: String = (l..=r).map(|x| char::from_digit((0..60).filter(|&y| px(s, x, y) == 0).count().min(35) as u32, 36).unwrap()).collect();
+    format!("{l} {digits}")
+}
+
+fn put_wide(memory: &mut Sparse, at: u32, text: &str) -> u32 {
+    let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let _ = memory.write_bytes(at, &units);
+    text.encode_utf16().count() as u32
+}
+
+fn put_rect(memory: &mut Sparse, at: u32, rect: [i32; 4]) -> u32 {
+    for (i, v) in rect.iter().enumerate() {
+        let _ = memory.write_u32(at + 4 * i as u32, *v as u32);
+    }
+    at
+}
+
+fn read_i32(memory: &mut Sparse, at: u32) -> i32 {
+    memory.read_u32(at).unwrap() as i32
+}
+
+/// The guest's `memory_dc_checks` (25 checks with what follows of
+/// `window_checks` elsewhere): the lines it prints are Windows'.
+#[test]
+fn the_mirror_guests_memory_dc_checks_hold() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (dc, bitmap) = guest_dc(&ctx, &mut memory);
+    assert_eq!(gdi(&ctx, &mut memory, "GetLayout", &[dc]), 0, "GetLayout: 0 at first");
+    // "SetLayout old 0, GetLayout 1, GetMapMode 8"
+    assert_eq!(gdi(&ctx, &mut memory, "SetLayout", &[dc, LAYOUT_RTL]), 0);
+    assert_eq!((gdi(&ctx, &mut memory, "GetLayout", &[dc]), gdi(&ctx, &mut memory, "GetMapMode", &[dc])), (1, 8));
+    gdi(&ctx, &mut memory, "GetViewportOrgEx", &[dc, 0x400]);
+    assert_eq!((read_i32(&mut memory, 0x400), read_i32(&mut memory, 0x404)), (0, 0), "the viewport origin reads back as set");
+    // "LPtoDP (0,0) (5,1): (199,0) (194,1)"
+    put_rect(&mut memory, 0x500, [0, 0, 5, 1]);
+    gdi(&ctx, &mut memory, "LPtoDP", &[dc, 0x500, 2]);
+    assert_eq!([0, 4, 8, 12].map(|o| read_i32(&mut memory, 0x500 + o)), [199, 0, 194, 1]);
+    gdi(&ctx, &mut memory, "DPtoLP", &[dc, 0x500, 2]);
+    assert_eq!([0, 4, 8, 12].map(|o| read_i32(&mut memory, 0x500 + o)), [0, 0, 5, 1], "DPtoLP undoes it");
+    // "SetPixel(0, 0): row 0 inked 199-199"
+    gdi(&ctx, &mut memory, "SetPixel", &[dc, 0, 0, 0xFF]);
+    assert_eq!(g_inked(&bits(&ctx, bitmap), 0), "199-199");
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 0, 0]), 0xFF, "GetPixel reads it back at logical 0");
+    // "LineTo 0..20: row 2 inked 180-199"
+    let pen = gdi(&ctx, &mut memory, "CreatePen", &[0, 1, 0xFF_0000]);
+    let old = gdi(&ctx, &mut memory, "SelectObject", &[dc, pen]);
+    gdi(&ctx, &mut memory, "MoveToEx", &[dc, 0, 2, 0]);
+    gdi(&ctx, &mut memory, "LineTo", &[dc, 20, 2]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, old]);
+    assert_eq!(g_inked(&bits(&ctx, bitmap), 2), "180-199");
+    // "FillRect [10, 40): row 5 inked 160-189"
+    let green = gdi(&ctx, &mut memory, "CreateSolidBrush", &[0x00A000]);
+    put_rect(&mut memory, 0x600, [10, 4, 40, 10]);
+    call(&ctx, &mut memory, "USER32.dll", "FillRect", &[dc, 0x600, green]);
+    assert_eq!(g_inked(&bits(&ctx, bitmap), 5), "160-189");
+    // "Rectangle [50, 90): row 15 inked 110-149"
+    let yellow = gdi(&ctx, &mut memory, "CreateSolidBrush", &[0x00DCFF]);
+    let old = gdi(&ctx, &mut memory, "SelectObject", &[dc, yellow]);
+    gdi(&ctx, &mut memory, "Rectangle", &[dc, 50, 12, 90, 20]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, old]);
+    assert_eq!(g_inked(&bits(&ctx, bitmap), 15), "110-149");
+    // "BitBlt to logical 0: device 196.. 000000 0000ff 00ff00 ff0000"
+    let src = strip(&ctx, &mut memory, 4, 1);
+    gdi(&ctx, &mut memory, "BitBlt", &[dc, 0, 22, 4, 1, src, 0, 0, 0x00CC_0020]);
+    assert_eq!(g_letters(&bits(&ctx, bitmap), 22, 196, 200), "KBGR", "BitBlt reflects the picture");
+    // "LAYOUT_BITMAPORIENTATIONPRESERVED: device 196.. 00ff00 0000ff 000000 ffffff"
+    gdi(&ctx, &mut memory, "SetLayout", &[dc, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED]);
+    gdi(&ctx, &mut memory, "BitBlt", &[dc, 0, 23, 4, 1, src, 0, 0, 0x00CC_0020]);
+    assert_eq!(g_letters(&bits(&ctx, bitmap), 23, 194, 200), ".RGBK.", "the flag keeps its orientation, ending at the mirrored point");
+    gdi(&ctx, &mut memory, "SetLayout", &[dc, LAYOUT_RTL]);
+    // "StretchBlt to logical [100, 140): device 60 is 000000, 99 is ff0000"
+    gdi(&ctx, &mut memory, "StretchBlt", &[dc, 100, 26, 40, 16, src, 0, 0, 4, 1, 0x00CC_0020]);
+    let s = bits(&ctx, bitmap);
+    assert_eq!((px(&s, 60, 30), px(&s, 99, 30), px(&s, 59, 30), px(&s, 100, 30)), (0, 0xFF0000, WHITE, WHITE), "StretchBlt reflects the picture");
+    // "GetClipBox after IntersectClipRect [0, 30): 0 84 30 90"
+    gdi(&ctx, &mut memory, "SaveDC", &[dc]);
+    gdi(&ctx, &mut memory, "IntersectClipRect", &[dc, 0, 84, 30, 90]);
+    gdi(&ctx, &mut memory, "GetClipBox", &[dc, 0x700]);
+    assert_eq!([0, 4, 8, 12].map(|o| read_i32(&mut memory, 0x700 + o)), [0, 84, 30, 90]);
+    // "FillRect clipped to [0, 30): row 86 inked 170-199"
+    put_rect(&mut memory, 0x600, [0, 84, GW, 90]);
+    call(&ctx, &mut memory, "USER32.dll", "FillRect", &[dc, 0x600, green]);
+    gdi(&ctx, &mut memory, "RestoreDC", &[dc, (-1i32) as u32]);
+    assert_eq!(g_inked(&bits(&ctx, bitmap), 86), "170-199");
+    assert_eq!(gdi(&ctx, &mut memory, "GetLayout", &[dc]), LAYOUT_RTL, "RestoreDC keeps the layout");
+}
+
+/// One of the guest's drawings (its `text_case`) on an unmirrored and
+/// on a mirrored DC in `font` (0: the System font): the black ink and
+/// all it painted on each, and the shift between the two pictures.
+struct TextCase {
+    un_ink: (i32, i32),
+    un_all: (i32, i32),
+    mi_ink: (i32, i32),
+    mi_all: (i32, i32),
+    shift: i32,
+}
+
+fn text_case(ctx: &ApiContext, memory: &mut Sparse, font: u32, draw: &dyn Fn(&ApiContext, &mut Sparse, u32, i32)) -> TextCase {
+    let (a, pa) = guest_dc(ctx, memory);
+    let (b, pb) = guest_dc(ctx, memory);
+    if font != 0 {
+        gdi(ctx, memory, "SelectObject", &[a, font]);
+        gdi(ctx, memory, "SelectObject", &[b, font]);
+    }
+    gdi(ctx, memory, "SetLayout", &[b, LAYOUT_RTL]);
+    draw(ctx, memory, a, 4);
+    draw(ctx, memory, b, 4);
+    let (sa, sb) = (bits(ctx, pa), bits(ctx, pb));
+    gdi(ctx, memory, "DeleteDC", &[a]);
+    gdi(ctx, memory, "DeleteDC", &[b]);
+    TextCase { un_ink: g_span(&sa, 0, 60, Some(0)), un_all: g_span(&sa, 0, 60, None), mi_ink: g_span(&sb, 0, 60, Some(0)), mi_all: g_span(&sb, 0, 60, None), shift: g_find_shift(&sa, &sb, 0, 60) }
+}
+
+const FIVE: u32 = 0x7000_1000;
+const PREFIXED: u32 = 0x7000_1100;
+
+fn draw_five(format: u32) -> impl Fn(&ApiContext, &mut Sparse, u32, i32) {
+    move |ctx, memory, dc, y| {
+        let rect = put_rect(memory, 0x600, [20, y, 120, y + 30]);
+        gdi(ctx, memory, "SetBkMode", &[dc, 2]);
+        gdi(ctx, memory, "SetBkColor", &[dc, GREY]);
+        // DT_SINGLELINE | DT_NOPREFIX
+        call(ctx, memory, "USER32.dll", "DrawTextW", &[dc, FIVE, 5, rect, 0x20 | 0x800 | format]);
+    }
+}
+
+/// The guest's `text_checks` and `text_detail` in a font: its 19 checks
+/// of where "Hi Lb" lands on a mirrored DC (#828).
+fn text_detail(ctx: &ApiContext, memory: &mut Sparse, face: &str, font: u32) {
+    const W: i32 = GW;
+    put_wide(memory, FIVE, "Hi Lb");
+    put_wide(memory, PREFIXED, "&Hi Lb");
+    let measure = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+    if font != 0 {
+        gdi(ctx, memory, "SelectObject", &[measure, font]);
+    }
+    gdi(ctx, memory, "GetTextExtentPoint32W", &[measure, FIVE, 5, 0x400]);
+    let cx = read_i32(memory, 0x400);
+    gdi(ctx, memory, "DeleteDC", &[measure]);
+    let case = |memory: &mut Sparse, draw: &dyn Fn(&ApiContext, &mut Sparse, u32, i32)| text_case(ctx, memory, font, draw);
+    // TextOut at x: the run ends at x's mirrored point.
+    let left = (W - 1 - 10 - cx) - 10;
+    let t = case(memory, &|ctx, memory, dc, y| {
+        gdi(ctx, memory, "TextOutW", &[dc, 10, y as u32, FIVE, 5]);
+    });
+    assert_eq!(t.shift, left, "{face}: TextOut's run ends at the mirrored point (text at the mirrored place, not reflected)");
+    let bearing = t.un_ink.0 - 10;
+    let t = case(memory, &|ctx, memory, dc, y| {
+        gdi(ctx, memory, "SetBkMode", &[dc, 2]);
+        gdi(ctx, memory, "SetBkColor", &[dc, GREY]);
+        gdi(ctx, memory, "TextOutW", &[dc, 10, y as u32, FIVE, 5]);
+    });
+    assert_eq!((t.mi_ink.0 - t.un_ink.0, t.mi_all), (left, (W - 1 - 10 - cx, W - 1 - 10)), "{face}: an opaque background covers the mirrored point too");
+    let aligned = |align: u32, x: i32| {
+        move |ctx: &ApiContext, memory: &mut Sparse, dc: u32, y: i32| {
+            gdi(ctx, memory, "SetTextAlign", &[dc, align]);
+            gdi(ctx, memory, "TextOutW", &[dc, x as u32, y as u32, FIVE, 5]);
+        }
+    };
+    assert_eq!(case(memory, &aligned(2, 100)).shift, (W - 1 - 100) - (100 - cx), "{face}: TA_RIGHT's run starts at the mirrored point");
+    assert_eq!(case(memory, &aligned(2, W)).shift, -1 - (W - cx), "{face}: TA_RIGHT at the width starts one left of the device (TA_RIGHT on a mirrored DC)");
+    let t = case(memory, &aligned(6, 100));
+    assert_eq!(t.mi_ink.0 - bearing, W - 1 - 100 - cx / 2, "{face}: TA_CENTER: the run starts half its width before the mirrored point");
+    let t = case(memory, &|ctx, memory, dc, y| {
+        gdi(ctx, memory, "MoveToEx", &[dc, 10, y as u32, 0]);
+        gdi(ctx, memory, "SetTextAlign", &[dc, 1]);
+        gdi(ctx, memory, "TextOutW", &[dc, 0, 0, FIVE, 5]);
+        gdi(ctx, memory, "GetCurrentPositionEx", &[dc, 0x480]);
+    });
+    assert_eq!((t.shift, read_i32(memory, 0x480)), (left, 10 + cx), "{face}: TA_UPDATECP moves the position by the width");
+    let t = case(memory, &|ctx, memory, dc, y| {
+        let rect = put_rect(memory, 0x600, [20, y, 80, y + 30]);
+        gdi(ctx, memory, "SetBkColor", &[dc, GREY]);
+        gdi(ctx, memory, "ExtTextOutW", &[dc, 30, y as u32, 2, rect, FIVE, 5, 0]);
+    });
+    assert_eq!((t.mi_all, t.mi_ink.0 - t.un_ink.0), ((W - 80, W - 20 - 1), (W - 1 - 30 - cx) - 30), "{face}: ETO_OPAQUE: the rectangle's mirror image, the text one left of its own");
+    let t = case(memory, &|ctx, memory, dc, y| {
+        let rect = put_rect(memory, 0x600, [20, y, 36, y + 30]);
+        gdi(ctx, memory, "ExtTextOutW", &[dc, 10, y as u32, 4, rect, FIVE, 5, 0]);
+    });
+    assert!(t.mi_ink.0 >= W - 36 && t.mi_ink.1 < W - 20 && t.mi_ink.1 >= t.mi_ink.0, "{face}: ETO_CLIPPED: clipped to the rectangle's mirror image: {:?}", t.mi_ink);
+    let t = case(memory, &|ctx, memory, dc, y| {
+        for i in 0..5 {
+            let _ = memory.write_u32(0x680 + 4 * i, 12);
+        }
+        gdi(ctx, memory, "ExtTextOutW", &[dc, 10, y as u32, 0, 0, FIVE, 5, 0x680]);
+    });
+    assert_eq!(t.shift, (W - 1 - 10 - 60) - 10, "{face}: ExtTextOut's widths: the run they make ends at the mirrored point");
+    let t = case(memory, &|ctx, memory, dc, y| {
+        call(ctx, memory, "USER32.dll", "TabbedTextOutW", &[dc, 10, y as u32, FIVE, 5, 0, 0, 0]);
+    });
+    assert_eq!(t.shift, left, "{face}: TabbedTextOut as TextOut");
+    // DrawText: the exact mirror image of an unmirrored DC's line.
+    assert_eq!(case(memory, &draw_five(0)).shift, W - cx - 2 * 20, "{face}: DrawText DT_LEFT: the line's exact mirror image, the background clipped to the rectangle");
+    for (format, what) in [(2, "DT_RIGHT"), (1, "DT_CENTER")] {
+        let t = case(memory, &draw_five(format));
+        let moved = W - cx - 2 * t.un_all.0;
+        assert_eq!((t.mi_ink.0 - t.un_ink.0, t.mi_all), (moved, (t.un_all.0 + moved, t.un_all.1 + moved + 1)), "{face}: DrawText {what}: the line's exact mirror image, its background one wider");
+    }
+    let t = case(memory, &|ctx, memory, dc, y| {
+        let rect = put_rect(memory, 0x600, [20, y, 120, y + 30]);
+        call(ctx, memory, "USER32.dll", "DrawTextW", &[dc, PREFIXED, 6, rect, 0x20]);
+    });
+    assert_eq!(t.shift, W - cx - 2 * 20, "{face}: DrawText's underlined prefix moves with its line");
+    let t = case(memory, &draw_five(0x100));
+    assert_eq!((t.mi_ink.0 - t.un_ink.0, t.mi_all), (W - cx - 2 * 20, (W - 20 - cx, W - 20)), "{face}: DrawText DT_NOCLIP: the background one wider");
+}
+
+#[test]
+fn the_mirror_guests_text_checks_hold_in_the_system_font() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    // GetStockObject(SYSTEM_FONT), as the guest.
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    text_detail(&ctx, &mut memory, "System", system);
+}
+
+/// The same in a TrueType font, as the guest's Arial (here DejaVu Sans:
+/// the checks are of where the run lies, whatever its width).
+#[test]
+fn the_mirror_guests_text_checks_hold_in_a_truetype_font() {
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        eprintln!("skipping: no DejaVu Sans");
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let mut logfont = vec![0u8; 60];
+    logfont[..4].copy_from_slice(&(-16i32).to_le_bytes());
+    logfont[16..20].copy_from_slice(&400i32.to_le_bytes());
+    logfont[26] = 3; // NONANTIALIASED_QUALITY
+    logfont[28..39].copy_from_slice(b"DejaVu Sans");
+    let _ = memory.write_bytes(0x200, &logfont);
+    let font = gdi(&ctx, &mut memory, "CreateFontIndirectA", &[0x200]);
+    text_detail(&ctx, &mut memory, "DejaVu Sans", font);
+}
+
+/// The guest's `blit_detail` (#828): the 24 columns from device 176 of
+/// each row it blits to a mirrored DC, without and with
+/// LAYOUT_BITMAPORIENTATIONPRESERVED (22 checks), and a mirrored source
+/// read by an unmirrored DC (6 checks).
+#[test]
+fn the_mirror_guests_blit_checks_hold() {
+    const SRCCOPY: u32 = 0x00CC_0020;
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (dc, bitmap) = guest_dc(&ctx, &mut memory);
+    let (plain, plain_bitmap) = guest_dc(&ctx, &mut memory);
+    let src = strip(&ctx, &mut memory, 4, 1);
+    let msrc = strip(&ctx, &mut memory, 8, 1);
+    // The four colours as a top-down 32-bit DIB, for the DIB calls.
+    let (info, dib_bits) = (0x800, 0x900);
+    for (offset, value) in [(0, 40), (4, 4), (8, -1i32 as u32), (12, 1 | 32 << 16)] {
+        let _ = memory.write_u32(info + offset, value);
+    }
+    for (i, colour) in COLOURS.iter().take(4).enumerate() {
+        let _ = memory.write_u32(dib_bits + 4 * i as u32, *colour);
+    }
+    let mut y = 0;
+    for preserved in [false, true] {
+        gdi(&ctx, &mut memory, "SetLayout", &[dc, LAYOUT_RTL | if preserved { LAYOUT_BITMAPORIENTATIONPRESERVED } else { 0 }]);
+        let row = |memory: &mut Sparse, y: &mut i32, what: &str, plain_row: &str, preserved_row: &str| {
+            let _ = memory;
+            assert_eq!(g_letters(&bits(&ctx, bitmap), *y, 176, 200), if preserved { preserved_row } else { plain_row }, "{}{what}", if preserved { "preserved " } else { "" });
+            *y += 1;
+        };
+        gdi(&ctx, &mut memory, "BitBlt", &[dc, 0, y as u32, 4, 1, src, 0, 0, SRCCOPY]);
+        row(&mut memory, &mut y, "BitBlt RGBK to 0", "....................KBGR", "...................RGBK.");
+        gdi(&ctx, &mut memory, "BitBlt", &[dc, 10, y as u32, 4, 1, src, 0, 0, SRCCOPY]);
+        row(&mut memory, &mut y, "BitBlt RGBK to 10", "..........KBGR..........", ".........RGBK...........");
+        gdi(&ctx, &mut memory, "StretchBlt", &[dc, 10, y as u32, 8, 1, src, 0, 0, 4, 1, SRCCOPY]);
+        row(&mut memory, &mut y, "StretchBlt RGBK to [10, 18)", "......KKBBGGRR..........", ".....RRGGBBKK...........");
+        gdi(&ctx, &mut memory, "PatBlt", &[dc, 10, y as u32, 4, 1, 0x42]);
+        row(&mut memory, &mut y, "PatBlt [10, 14)", "..........KKKK..........", "..........KKKK..........");
+        gdi(&ctx, &mut memory, "SetDIBitsToDevice", &[dc, 10, y as u32, 4, 1, 0, 0, 0, 1, dib_bits, info, 0]);
+        row(&mut memory, &mut y, "SetDIBitsToDevice RGBK to 10", "..........RGBK..........", "..........RGBK..........");
+        gdi(&ctx, &mut memory, "StretchDIBits", &[dc, 10, y as u32, 4, 1, 0, 0, 4, 1, dib_bits, info, 0, SRCCOPY]);
+        row(&mut memory, &mut y, "StretchDIBits RGBK to 10", "..........KBGR..........", "..........KBGR..........");
+        gdi(&ctx, &mut memory, "StretchDIBits", &[dc, 10, y as u32, 8, 1, 0, 0, 4, 1, dib_bits, info, 0, SRCCOPY]);
+        row(&mut memory, &mut y, "StretchDIBits RGBK to [10, 18)", "......KKBBGGRR..........", "......KKBBGGRR..........");
+        // From a mirrored source (RGBKCMY?, its logical 0 the grey).
+        gdi(&ctx, &mut memory, "SetLayout", &[msrc, LAYOUT_RTL]);
+        gdi(&ctx, &mut memory, "BitBlt", &[dc, 10, y as u32, 4, 1, msrc, 0, 0, SRCCOPY]);
+        row(&mut memory, &mut y, "BitBlt a mirrored RGBKCMY?'s [0, 4) to 10", "..........CMY?..........", "..........CMY?..........");
+        gdi(&ctx, &mut memory, "SetLayout", &[msrc, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED]);
+        gdi(&ctx, &mut memory, "BitBlt", &[dc, 10, y as u32, 4, 1, msrc, 0, 0, SRCCOPY]);
+        row(&mut memory, &mut y, "BitBlt a preserved mirrored RGBKCMY?'s [0, 4) to 10", "..........CMY?..........", "..........CMY?..........");
+    }
+    // A mirrored source read by an unmirrored DC.
+    let mut py = 0;
+    for preserved in [false, true] {
+        gdi(&ctx, &mut memory, "SetLayout", &[msrc, LAYOUT_RTL | if preserved { LAYOUT_BITMAPORIENTATIONPRESERVED } else { 0 }]);
+        gdi(&ctx, &mut memory, "BitBlt", &[plain, 0, py, 4, 1, msrc, 0, 0, SRCCOPY]);
+        assert_eq!(g_letters(&bits(&ctx, plain_bitmap), py as i32, 0, 8), "?YMC....", "a mirrored source's [0, 4) is its last four pixels, reflected");
+        gdi(&ctx, &mut memory, "BitBlt", &[plain, 0, py + 1, 4, 1, msrc, 1, 0, SRCCOPY]);
+        assert_eq!(g_letters(&bits(&ctx, plain_bitmap), py as i32 + 1, 0, 8), "YMCK....", "a mirrored source's [1, 5), reflected");
+        gdi(&ctx, &mut memory, "StretchBlt", &[plain, 0, py + 2, 8, 1, msrc, 0, 0, 4, 1, SRCCOPY]);
+        assert_eq!(g_letters(&bits(&ctx, plain_bitmap), py as i32 + 2, 0, 8), "??YYMMCC", "a mirrored source stretched, reflected");
+        py += 3;
+    }
+}
+
+/// The guest's `blit_more` (#842): StretchBlt and StretchDIBits with
+/// extents of either sign, the lines Windows Server 2022 and 2025
+/// printed (runs 50324295889 and 50333635996).
+#[test]
+fn the_mirror_guests_negative_extent_lines_are_windows() {
+    const SRCCOPY: u32 = 0x00CC_0020;
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (dc, bitmap) = guest_dc(&ctx, &mut memory);
+    let src = strip(&ctx, &mut memory, 8, 1);
+    // RGBKCMY? as a top-down DIB 8 x 1, as one 1 x 8, and bottom-up 1 x 8.
+    let (info, dib_bits, vinfo, upinfo, upbits) = (0x800, 0x900, 0xA00, 0xB00, 0xC00);
+    for (at, width, height) in [(info, 8, -1i32), (vinfo, 1, -8), (upinfo, 1, 8)] {
+        for (offset, value) in [(0, 40), (4, width), (8, height as u32), (12, 1 | 32 << 16)] {
+            let _ = memory.write_u32(at + offset, value);
+        }
+    }
+    for (i, colour) in COLOURS.iter().enumerate() {
+        let _ = memory.write_u32(dib_bits + 4 * i as u32, *colour);
+        let _ = memory.write_u32(upbits + 4 * (7 - i as u32), *colour);
+    }
+    let white = |memory: &mut Sparse| {
+        gdi(&ctx, memory, "PatBlt", &[dc, 0, 0, GW as u32, GH as u32, 0x00FF_0062]);
+    };
+    let preserved = LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED;
+    // Along x: (layout, DIB, destination start and extent, source start
+    // and extent, returned, painted).
+    for (layout, dib, to, from, returned, painted) in [
+        (0, false, (18, -8), (2, 4), 1, "at 11 MMCCKKBB"),
+        (0, false, (10, 8), (6, -4), 1, "at 10 YYMMCCKK"),
+        (0, false, (14, -4), (6, -4), 1, "at 10 BKCM"),
+        (0, false, (10, 4), (6, -4), 1, "at 10 YMCK"),
+        (LAYOUT_RTL, false, (18, -8), (2, 4), 1, "at 181 BBKKCCMM"),
+        (preserved, false, (14, -4), (2, 4), 1, "at 186 MCKB"),
+        (0, true, (18, -8), (6, -4), 1, "at 11 KKCCMMYY"),
+    ] {
+        white(&mut memory);
+        gdi(&ctx, &mut memory, "SetLayout", &[dc, layout]);
+        let (x, w, sx, sw) = (to.0 as u32, to.1 as u32, from.0 as u32, from.1 as u32);
+        let result = if dib { gdi(&ctx, &mut memory, "StretchDIBits", &[dc, x, 3, w, 1, sx, 0, sw, 1, dib_bits, info, 0, SRCCOPY]) } else { gdi(&ctx, &mut memory, "StretchBlt", &[dc, x, 3, w, 1, src, sx, 0, sw, 1, SRCCOPY]) };
+        assert_eq!((result, g_painted(&bits(&ctx, bitmap), 3).as_str()), (returned, painted), "layout {layout}, DIB {dib}: x {to:?} from {from:?}");
+    }
+    // Along y, StretchDIBits: "mirrored StretchDIBits y 10,8 from 6,-4:
+    // returned 8, at 10 YYMMCCKK", and from a bottom-up DIB unmirrored.
+    for (layout, dib_info, dib_at, column) in [(LAYOUT_RTL, vinfo, dib_bits, GW - 1 - 50), (0, upinfo, upbits, 50)] {
+        white(&mut memory);
+        gdi(&ctx, &mut memory, "SetLayout", &[dc, layout]);
+        let result = gdi(&ctx, &mut memory, "StretchDIBits", &[dc, 50, 10, 1, 8, 0, 6, 1, -4i32 as u32, dib_at, dib_info, 0, SRCCOPY]);
+        assert_eq!((result, g_painted_column(&bits(&ctx, bitmap), column).as_str()), (8, "at 10 YYMMCCKK"), "layout {layout}");
+    }
+    // "unmirrored StretchBlt x 14,-4 from 6,-4, heights 2 from 1: at 11 KCMY"
+    white(&mut memory);
+    gdi(&ctx, &mut memory, "SetLayout", &[dc, 0]);
+    gdi(&ctx, &mut memory, "StretchBlt", &[dc, 14, 3, -4i32 as u32, 2, src, 6, 0, -4i32 as u32, 1, SRCCOPY]);
+    assert_eq!(g_painted(&bits(&ctx, bitmap), 3), "at 11 KCMY");
+    // "unmirrored StretchBlt x 18,-8 y 13,-4 from x 2,4: rows at 10 MMMM;
+    // its first row at 11 MMCCKKBB"
+    white(&mut memory);
+    gdi(&ctx, &mut memory, "StretchBlt", &[dc, 18, 13, -8i32 as u32, -4i32 as u32, src, 2, 0, 4, 1, SRCCOPY]);
+    let s = bits(&ctx, bitmap);
+    assert_eq!((g_painted_column(&s, 12).as_str(), g_painted(&s, 10).as_str()), ("at 10 MMMM", "at 11 MMCCKKBB"));
+    // From a mirrored source: "mirrored StretchBlt x 10,8 from a mirrored
+    // source's 0,4: at 182 CCMMYY??" and, preserved, "at 181 ??YYMMCC".
+    gdi(&ctx, &mut memory, "SetLayout", &[src, LAYOUT_RTL]);
+    for (layout, painted) in [(LAYOUT_RTL, "at 182 CCMMYY??"), (preserved, "at 181 ??YYMMCC")] {
+        white(&mut memory);
+        gdi(&ctx, &mut memory, "SetLayout", &[dc, layout]);
+        gdi(&ctx, &mut memory, "StretchBlt", &[dc, 10, 3, 8, 1, src, 0, 0, 4, 1, SRCCOPY]);
+        assert_eq!(g_painted(&bits(&ctx, bitmap), 3), painted, "layout {layout}");
+    }
+}
+
+/// The guest's `text_more` (#843), the System font: a mirrored DC's
+/// text is a right-to-left paragraph ("Hi:" has its colon at the left;
+/// with TA_RTLREADING it reads left to right again), and lpDx's cells go
+/// with their characters. The lines are Windows' (runs 50324295889 and
+/// 50333635996).
+#[test]
+fn the_mirror_guests_run_pieces_are_windows() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (dc, bitmap) = guest_dc(&ctx, &mut memory);
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, system]);
+    gdi(&ctx, &mut memory, "SetLayout", &[dc, LAYOUT_RTL]);
+    let n = put_wide(&mut memory, FIVE, "Hi:");
+    let white = |memory: &mut Sparse| {
+        gdi(&ctx, memory, "PatBlt", &[dc, 0, 0, GW as u32, GH as u32, 0x00FF_0062]);
+    };
+    // "mirrored TextOutW at 10: 172 4400aa1111aa0099"
+    gdi(&ctx, &mut memory, "TextOutW", &[dc, 10, 4, FIVE, n]);
+    assert_eq!(g_profile(&bits(&ctx, bitmap)), "172 4400aa1111aa0099");
+    // "mirrored TA_RTLREADING at 10: 172 aa1111aa00990044"
+    white(&mut memory);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[dc, 256]);
+    gdi(&ctx, &mut memory, "TextOutW", &[dc, 10, 4, FIVE, n]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[dc, 0]);
+    assert_eq!(g_profile(&bits(&ctx, bitmap)), "172 aa1111aa00990044");
+    // "System mirrored ExtTextOutW "Hi " with 20s at 10: 150 aa1111aa00000000000099"
+    white(&mut memory);
+    let n = put_wide(&mut memory, FIVE, "Hi ");
+    for i in 0..3 {
+        let _ = memory.write_u32(0x680 + 4 * i, 20);
+    }
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[dc, 10, 4, 0, 0, FIVE, n, 0x680]);
+    assert_eq!(g_profile(&bits(&ctx, bitmap)), "150 aa1111aa00000000000099");
+}
