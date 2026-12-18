@@ -4543,8 +4543,9 @@ pub fn version_matches(memory: &mut dyn GuestMemory, args: &[u32], wide: bool, o
 
 /// CompareString, lstrcmp, LCMapString(LCMAP_SORTKEY), CompareStringOrdinal
 /// and FindNLSString as 32- and 64-bit programs call them (#700): what
-/// COLLATE.EXE and COLLATE32.EXE (scripts/guests/collate.c) check in the
-/// headless runner, without it.
+/// COLLATE.EXE and COLLATE32.EXE (scripts/guests/collate.c) check when
+/// they are run (on Windows too), without the programs: the
+/// `collate_guest_*` tests hold all of their tables.
 #[cfg(test)]
 mod nls_api_tests {
     #[allow(unused_imports)]
@@ -4719,5 +4720,323 @@ mod nls_api_tests {
             assert_eq!(call(x64, &ctx, &mut m, "FindNLSStringEx", &[0, 0x40_0000, 0, NEG, B, NEG, OUT, 0, 0, 0]) as u32, u32::MAX);
             assert_eq!(ctx.shared.borrow().last_error, 87);
         }
+    }
+
+    // COLLATE.EXE's tables (scripts/guests/collate.c), which it checks on
+    // Windows too: Wine's tests of these functions that pass on Windows
+    // (dlls/kernel32/tests/locale.c), Microsoft's examples of the flags
+    // and #700's. 368 checks a program; all of them are below, asked as
+    // a 32- and a 64-bit program asks.
+    use crate::win32::collate::nls::{
+        FIND_ENDSWITH, FIND_FROMEND, FIND_FROMSTART, FIND_STARTSWITH, LINGUISTIC_IGNORECASE, LINGUISTIC_IGNOREDIACRITIC, NORM_IGNORECASE,
+        NORM_IGNOREKANATYPE, NORM_IGNORENONSPACE, NORM_IGNORESYMBOLS, NORM_IGNOREWIDTH, NORM_LINGUISTIC_CASING, SORT_DIGITSASNUMBERS, SORT_STRINGSORT,
+    };
+    const LESS: u64 = 1;
+    const EQUAL: u64 = 2;
+    const GREATER: u64 = 3;
+    /// flags, a, its length (-1: to its NUL), b, its length, CSTR_*.
+    const PAIRS: &[(u32, &str, i32, &str, i32, u64)] = &[
+        (0, "EndDialog", -1, "_Property", -1, GREATER),
+        (0, "osp_vba.sreg0070", -1, "_IEWWBrowserComp", -1, GREATER),
+        (0, "r", -1, "\\", -1, GREATER),
+        (0, "osp_vba.sreg0031", -1, "OriginalDatabase", -1, GREATER),
+        (0, "AAA", -1, "aaa", -1, GREATER),
+        (0, "AAA", -1, "aab", -1, LESS),
+        (0, "AAA", -1, "Aab", -1, LESS),
+        (0, ".AAA", -1, "Aab", -1, LESS),
+        (0, ".AAA", -1, "A.ab", -1, LESS),
+        (0, "aa", -1, "AB", -1, LESS),
+        (0, "aa", -1, "Aab", -1, LESS),
+        (0, "aB", -1, "Aab", -1, GREATER),
+        (0, "Ba", -1, "bab", -1, LESS),
+        (0, "{100}{83}{71}{71}{71}", -1, "Global_DataAccess_JRO", -1, LESS),
+        (0, "a", -1, "{", -1, GREATER),
+        (0, "A", -1, "{", -1, GREATER),
+        (0, "3.5", 0, "4.0", -1, LESS),
+        (0, "3.5", -1, "4.0", -1, LESS),
+        (0, "3.520.4403.2", -1, "4.0.2927.10", -1, LESS),
+        // Hyphens and apostrophes: word sort leaves them to the end
+        (0, "-o", -1, "/m", -1, GREATER),
+        (0, "/m", -1, "-o", -1, LESS),
+        (SORT_STRINGSORT, "-o", -1, "/m", -1, LESS),
+        (SORT_STRINGSORT, "/m", -1, "-o", -1, GREATER),
+        (0, "'o", -1, "/m", -1, GREATER),
+        (SORT_STRINGSORT, "'o", -1, "/m", -1, LESS),
+        (0, "'o", -1, "-o", -1, LESS),
+        (SORT_STRINGSORT, "'o", -1, "-o", -1, LESS),
+        (0, "'", -1, "-", -1, LESS),
+        (0, "`o", -1, "/m", -1, GREATER),
+        (SORT_STRINGSORT, "`o", -1, "/m", -1, GREATER),
+        (0, "`o", -1, "-m", -1, LESS),
+        (SORT_STRINGSORT, "`o", -1, "-m", -1, GREATER),
+        (0, "co-op", -1, "coop", -1, GREATER),
+        (0, "co-op", -1, "cop", -1, LESS),
+        (SORT_STRINGSORT, "co-op", -1, "coop", -1, LESS),
+        (0, "don't", -1, "dont", -1, GREATER),
+        // Counted strings and NULs (nothing to sorting)
+        (0, "aLuZkUtZ", 8, "aLuZkUtZ", 9, EQUAL),
+        (0, "aLuZkUtZ", 7, "aLuZkUtZ\0A", 10, LESS),
+        (0, "a-", 3, "a\0", 3, GREATER),
+        (0, "a'", 3, "a\0", 3, GREATER),
+        (SORT_STRINGSORT, "a-", 3, "a\0", 3, GREATER),
+        (NORM_IGNORESYMBOLS, "a.", 3, "a\0", 3, EQUAL),
+        (NORM_IGNORESYMBOLS, "a ", 3, "a\0", 3, EQUAL),
+        (0, "a", 1, "a\0\0", 4, EQUAL),
+        (0, "a\0\0", 4, "a", 2, EQUAL),
+        (0, "a", 1, "a\0x", 4, LESS),
+        (0, "a\0x", 4, "a", 1, GREATER),
+        (0, "ABC\0\u{EE}", 3, "ABC\0\u{FF}", 3, EQUAL),
+        (0, "ABC\0\u{EE}", 5, "ABC\0\u{FF}", 3, GREATER),
+        (0, "ABC\0\u{EE}", 5, "ABC\0\u{FF}", 5, LESS),
+        // Accents beside their letters, composed or not
+        (0, "ABC\0\u{EE}", 4, "\u{C1}BC", 4, LESS),
+        (0, "ABC\0\u{EE}", 4, "A\u{301}BC", 5, LESS),
+        (0, "\u{C1}BC", 4, "A\u{301}BC", 5, EQUAL),
+        (NORM_IGNORENONSPACE, "ABC\0\u{EE}", 3, "\u{C1}BC", 4, EQUAL),
+        (NORM_IGNORENONSPACE, "ABC\0\u{EE}", 4, "A\u{301}BC", 5, EQUAL),
+        (0, "ABC\0\u{EE}", 4, "A\0BC", 4, EQUAL),
+        (0, "A\0BC", 4, "\u{C1}BC", 4, LESS),
+        (0, "\u{C9}clair", -1, "zebra", -1, LESS),
+        (NORM_IGNORECASE, "\u{C9}clair", -1, "zebra", -1, LESS),
+        (0, "resume", -1, "r\u{E9}sum\u{E9}", -1, LESS),
+        (0, "a b", -1, "\u{103} a", -1, GREATER),
+        (0, "a \u{103}", -1, "A a", -1, GREATER),
+        (0, "c", -1, "\u{109}", -1, LESS),
+        (0, "\u{C6}", -1, "AE", -1, EQUAL),
+        (LINGUISTIC_IGNOREDIACRITIC, "r\u{E9}sum\u{E9}", -1, "resume", -1, EQUAL),
+        (NORM_IGNORENONSPACE, "r\u{E9}sum\u{E9}", -1, "resume", -1, EQUAL),
+        // Case: small letters first, only where nothing else differs
+        (0, "a", -1, "A", -1, LESS),
+        (0, "z", -1, "Z", -1, LESS),
+        (0, "a", -1, "B", -1, LESS),
+        (NORM_IGNORECASE, "Salut", -1, "SaLuT", -1, EQUAL),
+        (NORM_IGNORECASE, "Salut", -1, "Salute", -1, LESS),
+        (NORM_IGNORECASE, "Salut", -1, "hola", -1, GREATER),
+        (NORM_IGNORECASE, "haha", -1, "hoho", 0, GREATER),
+        (NORM_IGNORECASE, "#", -1, ".", -1, LESS),
+        (NORM_IGNORECASE, "_", -1, ".", -1, GREATER),
+        (LINGUISTIC_IGNORECASE, "i", -1, "I", -1, EQUAL),
+        (NORM_IGNORECASE, "i", -1, "\u{130}", -1, LESS),
+        (NORM_IGNORECASE, "\u{130}", -1, "\u{131}", -1, GREATER),
+        (NORM_LINGUISTIC_CASING, "NULL", -1, "NULL", -1, EQUAL),
+        // Width and kana
+        (0, "R", -1, "\u{FF32}", -1, LESS),
+        (NORM_IGNOREWIDTH, "cat", -1, "\u{FF43}\u{FF41}\u{FF54}", -1, EQUAL),
+        (0, "\u{30D5}", -1, "\u{3075}", -1, LESS),
+        (NORM_IGNOREKANATYPE, "\u{30D5}", -1, "\u{3075}", -1, EQUAL),
+        (0, "\u{30BF}", -1, "\u{FF80}", -1, GREATER),
+        (NORM_IGNOREWIDTH, "\u{30BF}", -1, "\u{FF80}", -1, EQUAL),
+        (0, "\u{31FB}", -1, "\u{30E9}", -1, LESS),
+        (NORM_IGNORENONSPACE, "\u{31FB}", -1, "\u{30E9}", -1, EQUAL),
+        (0, "\u{30D3}", -1, "\u{30D4}", -1, LESS),
+        (0, "\u{305A} a", -1, "\u{30BA} A", -1, LESS),
+        (0, "\u{30B1}\u{30F6}", -1, "\u{FF79}\u{30B1}", -1, LESS),
+        (0, "\u{30A6}\u{30A8}", -1, "\u{FF73}\u{3048}", -1, LESS),
+        // Symbols and digits
+        (NORM_IGNORESYMBOLS, "a-b c.d", -1, "abcd", -1, EQUAL),
+        (0, "1230", -1, "321", -1, LESS),
+        (SORT_DIGITSASNUMBERS, "1230", -1, "321", -1, GREATER),
+        (SORT_DIGITSASNUMBERS, "file2", -1, "file10", -1, LESS),
+        (0, "file2", -1, "file10", -1, GREATER),
+        (0, "Stra\u{DF}e", -1, "Strasse", -1, EQUAL),
+    ];
+    const FINDS: &[(u32, &str, &str, i32, i32)] = &[
+        (FIND_FROMSTART, "SimpleSimple", "Simple", 0, 6),
+        (FIND_FROMEND, "SimpleSimple", "Simp", 6, 4),
+        (FIND_STARTSWITH, "SimpleSimple", "Simp", 0, 4),
+        (FIND_ENDSWITH, "SimpleSimple", "Simple", 6, 6),
+        (FIND_ENDSWITH, "SimpleSimple", "Simp", -1, -2),
+        (FIND_FROMSTART, "\u{1E69}ource", "s\u{323}\u{307}ource", 0, 6),
+        (FIND_FROMSTART, "abq\u{307}\u{323}uote\n", "q\u{323}\u{307}uote", 2, 7),
+        (FIND_STARTSWITH, "--Option", "--", 0, 2),
+        (FIND_ENDSWITH, "Option--", "--", 6, 2),
+        (FIND_FROMSTART, "----", "--", 0, 2),
+        (FIND_FROMEND, "----", "--", 2, 2),
+        (FIND_FROMSTART, "opt1--opt2--opt3", "--", 4, 2),
+        (FIND_FROMEND, "opt1--opt2--opt3", "--", 10, 2),
+        (FIND_FROMSTART, "x-oss-security", "x-oss-", 0, 6),
+        (FIND_FROMSTART, "x-oss-security", "-oss", 1, 4),
+        (FIND_FROMSTART, "x-oss-security", "-oss--", -1, -2),
+        (FIND_FROMEND, "x-oss-oss2", "-oss", 5, 4),
+        (FIND_FROMSTART | NORM_IGNORECASE, "Hello World", "WORLD", 6, 5),
+        (FIND_FROMSTART | NORM_IGNORENONSPACE, "caf\u{E9} noir", "cafe", 0, 4),
+    ];
+    /// A length as the program passes it.
+    fn len(n: i32) -> u64 {
+        n as u32 as u64
+    }
+
+    /// How the LCMAP_SORTKEY keys of the texts at A and B order, as
+    /// CSTR_*: the guest's key_order.
+    fn key_order(x64: bool, ctx: &ApiContext, m: &mut Sparse, flags: u32) -> u64 {
+        let key = |m: &mut Sparse, at: u64| {
+            let size = call(x64, ctx, m, "LCMapStringEx", &[0, (0x400 | flags) as u64, at, NEG, OUT, 512, 0, 0, 0]);
+            m.read_bytes(OUT as u32, size as usize).unwrap()
+        };
+        let (a, b) = (key(m, A), key(m, B));
+        match a.cmp(&b) {
+            core::cmp::Ordering::Less => LESS,
+            core::cmp::Ordering::Equal => EQUAL,
+            core::cmp::Ordering::Greater => GREATER,
+        }
+    }
+
+    #[test]
+    fn collate_guest_pairs_compare_as_on_windows() {
+        for x64 in [false, true] {
+            for &(flags, a, alen, b, blen, expected) in PAIRS {
+                let (ctx, mut m) = process(x64, a, b);
+                let what = format!("x64 {x64}: {flags:#x} {a:?} {alen} {b:?} {blen}");
+                ctx.shared.borrow_mut().last_error = 0xdead_beef;
+                assert_eq!(call(x64, &ctx, &mut m, "CompareStringW", &[0x400, flags as u64, A, len(alen), B, len(blen)]), expected, "CompareStringW {what}");
+                assert_eq!(call(x64, &ctx, &mut m, "CompareStringEx", &[0, flags as u64, A, len(alen), B, len(blen), 0, 0, 0]), expected, "CompareStringEx {what}");
+                if alen == -1 && blen == -1 {
+                    assert_eq!(key_order(x64, &ctx, &mut m, flags), expected, "sort keys {what}");
+                }
+            }
+            // A locale's name: the invariant one (L"") and en-US.
+            let (ctx, mut m) = process(x64, "a", "B");
+            m.write_bytes(0x4000, &[0, 0]).unwrap();
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringEx", &[0x4000, 0, A, NEG, B, NEG, 0, 0, 0]), LESS, "invariant");
+            let name: Vec<u8> = "en-US\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+            m.write_bytes(0x4000, &name).unwrap();
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringEx", &[0x4000, 0, A, NEG, B, NEG, 0, 0, 0]), LESS, "en-US");
+            // The keys with NORM_IGNORECASE.
+            let (ctx, mut m) = process(x64, "\u{E9}clair", "zebra");
+            assert_eq!(key_order(x64, &ctx, &mut m, NORM_IGNORECASE), LESS);
+            let (ctx, mut m) = process(x64, "ABC", "abc");
+            assert_eq!(key_order(x64, &ctx, &mut m, NORM_IGNORECASE), EQUAL);
+            // LCMapStringW(LCMAP_SORTKEY): the size asked for is the size
+            // given, the key ends with a 0.
+            let need = call(x64, &ctx, &mut m, "LCMapStringW", &[0x400, 0x400, B, NEG, 0, 0]);
+            assert_eq!(call(x64, &ctx, &mut m, "LCMapStringW", &[0x400, 0x400, B, NEG, OUT, 64]), need);
+            assert!(need > 0 && m.read_bytes(OUT as u32 + need as u32 - 1, 1).unwrap() == [0]);
+        }
+    }
+
+    #[test]
+    fn collate_guest_ansi_ordinal_and_lstrcmp_checks() {
+        for x64 in [false, true] {
+            let ansi = |flags: u64, a: &str, alen: i32, b: &str, blen: i32| {
+                let (ctx, mut m) = process(x64, a, b);
+                call(x64, &ctx, &mut m, "CompareStringA", &[0x800, flags, A + 0x800, len(alen), B + 0x800, len(blen)])
+            };
+            assert_eq!(ansi(0, "a", -1, "B", -1), LESS);
+            assert_eq!(ansi(0, "-o", -1, "/m", -1), GREATER);
+            assert_eq!(ansi(0, "a", 1, "a\0x", 4), LESS);
+            assert_eq!(ansi(0, "ABC\0\u{EE}", 5, "ABC\0\u{FF}", 5), LESS);
+            assert_eq!(ansi(0x4000_0000, "NULL", -1, "NULL", -1), EQUAL, "LOCALE_USE_CP_ACP");
+            assert_eq!(ansi(1, "\u{C9}clair", -1, "zebra", -1), LESS);
+
+            let lstr = |name: &str, a: Option<&str>, b: Option<&str>| {
+                let (ctx, mut m) = process(x64, a.unwrap_or(""), b.unwrap_or(""));
+                let narrow = if name.ends_with('A') { 0x800 } else { 0 };
+                let at = |text: Option<&str>, at: u64| if text.is_some() { at + narrow } else { 0 };
+                call(x64, &ctx, &mut m, name, &[at(a, A), at(b, B)]) as u32 as i32
+            };
+            for (name, a, b, expected) in [
+                ("lstrcmpW", Some("a"), Some("B"), -1),
+                ("lstrcmpW", Some("B"), Some("a"), 1),
+                ("lstrcmpW", Some("a"), Some("A"), -1),
+                ("lstrcmpW", Some("abc"), Some("abc"), 0),
+                ("lstrcmpW", Some("co-op"), Some("coop"), 1),
+                ("lstrcmpiW", Some("a"), Some("A"), 0),
+                ("lstrcmpiW", Some("a"), Some("B"), -1),
+                ("lstrcmpiW", Some("_"), Some("a"), -1),
+                ("lstrcmpiW", Some("\u{C9}clair"), Some("zebra"), -1),
+                ("lstrcmpW", None, None, 0),
+                ("lstrcmpW", Some(""), None, 1),
+                ("lstrcmpW", None, Some(""), -1),
+                ("lstrcmpA", Some("a"), Some("B"), -1),
+                ("lstrcmpA", Some(""), Some(""), 0),
+                ("lstrcmpA", Some(""), None, 1),
+                ("lstrcmpA", None, Some(""), -1),
+                ("lstrcmpiA", Some("#"), Some("."), -1),
+                ("lstrcmpiA", Some("a"), Some("B"), -1),
+                ("lstrcmpiA", Some("_"), Some("a"), -1),
+            ] {
+                assert_eq!(lstr(name, a, b), expected, "x64 {x64}: {name}({a:?}, {b:?})");
+            }
+
+            let ordinal = |a: &str, alen: i32, b: &str, blen: i32, ignore_case: u64| {
+                let (ctx, mut m) = process(x64, a, b);
+                call(x64, &ctx, &mut m, "CompareStringOrdinal", &[A, len(alen), B, len(blen), ignore_case])
+            };
+            assert_eq!(ordinal("test", -1, "TeSt", -1, 0), GREATER);
+            assert_eq!(ordinal("test", -1, "TeSt", -1, 1), EQUAL);
+            assert_eq!(ordinal("test", 3, "TeSt", -1, 1), LESS);
+            assert_eq!(ordinal("a\0a", 3, "a\0b", 3, 0), LESS);
+            assert_eq!(ordinal("bill's", -1, "bills", -1, 0), LESS);
+            assert_eq!(ordinal("coop", -1, "co-op", -1, 0), GREATER);
+            assert_eq!(ordinal("a", -1, "B", -1, 0), GREATER);
+            assert_eq!(ordinal("_", -1, "a", -1, 1), GREATER);
+            assert_eq!(ordinal("\u{102}", -1, "\u{201}", -1, 1), LESS);
+        }
+    }
+
+    /// strings_sorted of Wine's test_sorting: lstrcmpA, CompareStringA and
+    /// the sort keys all give it.
+    #[test]
+    fn collate_guest_strings_sort_the_same_three_ways() {
+        const STRINGS: [&str; 28] =
+            ["C", "\"", "9", "'", "}", "-", "7", "+", "`", "1", "a", "5", "\\", "8", "B", "3", "_", "6", "{", "2", "c", "4", "!", "0", "A", ":", "b", "."];
+        const SORTED: [&str; 28] =
+            ["'", "-", "!", "\"", ".", ":", "\\", "_", "`", "{", "}", "+", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "A", "b", "B", "c", "C"];
+        for x64 in [false, true] {
+            for how in ["lstrcmpA", "CompareStringA", "sort keys"] {
+                let mut strings = STRINGS;
+                strings.sort_by(|a, b| {
+                    let (ctx, mut m) = process(x64, a, b);
+                    let (a, b) = (A + 0x800, B + 0x800);
+                    let order = match how {
+                        "lstrcmpA" => call(x64, &ctx, &mut m, "lstrcmpA", &[a, b]) as u32 as i32,
+                        "CompareStringA" => call(x64, &ctx, &mut m, "CompareStringA", &[0, 0, a, NEG, b, NEG]) as i32 - 2,
+                        _ => {
+                            let key = |m: &mut Sparse, at: u64| {
+                                let size = call(x64, &ctx, m, "LCMapStringA", &[0, 0x400, at, NEG, OUT, 256]);
+                                m.read_bytes(OUT as u32, size as usize).unwrap()
+                            };
+                            let (ka, kb) = (key(&mut m, a), key(&mut m, b));
+                            ka.cmp(&kb) as i32
+                        }
+                    };
+                    order.cmp(&0)
+                });
+                assert_eq!(strings, SORTED, "x64 {x64}: sorted by {how}");
+            }
+        }
+    }
+
+    #[test]
+    fn collate_guest_finds() {
+        for x64 in [false, true] {
+            for (i, &(flags, source, value, expected, found)) in FINDS.iter().enumerate() {
+                let (ctx, mut m) = process(x64, source, value);
+                // The length is untouched where nothing is found.
+                m.write_u32(OUT as u32, -2i32 as u32).unwrap();
+                let at = call(x64, &ctx, &mut m, "FindNLSStringEx", &[0, flags as u64, A, NEG, B, NEG, OUT, 0, 0, 0]);
+                assert_eq!(at as u32 as i32, expected, "x64 {x64}: find {i}");
+                assert_eq!(m.read_u32(OUT as u32).unwrap() as i32, found, "x64 {x64}: find {i}'s length");
+            }
+            let (ctx, mut m) = process(x64, "Hello World", "world");
+            assert_eq!(call(x64, &ctx, &mut m, "FindNLSString", &[0x400, (FIND_FROMSTART | NORM_IGNORECASE) as u64, A, NEG, B, NEG, OUT]), 6);
+            assert_eq!(m.read_u32(OUT as u32), Some(5));
+        }
+    }
+
+    /// The C runtime in the "C" locale: code units.
+    #[test]
+    fn collate_guest_c_runtime_collation_is_code_units() {
+        let crt = |name: &str, a: &str, b: &str| {
+            let (ctx, mut m) = process(true, a, b);
+            let narrow = if name.contains("str") { 0x800 } else { 0 };
+            let outcome = crate::win32::ucrt::call(&ctx, &mut m, name, &[A + narrow, B + narrow]).unwrap_or_else(|| panic!("{name}"));
+            outcome.wide.unwrap_or(outcome.value as u64) as u32 as i32
+        };
+        assert!(crt("wcscoll", "a", "B") > 0);
+        assert!(crt("strcoll", "a", "B") > 0);
+        assert!(crt("_wcsicoll", "a", "B") < 0);
+        assert!(crt("_stricoll", "_", "a") < 0);
+        assert_eq!(crt("_wcsicoll", "ABC", "abc"), 0);
     }
 }

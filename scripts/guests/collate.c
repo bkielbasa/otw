@@ -8,7 +8,10 @@
  *
  * Built by scripts/build-collate-guest.sh with llvm-mingw. Each check
  * prints a line; a wrong one starts with FAIL. The exit code is the number
- * of wrong ones (tests/collate_guest.rs).
+ * of wrong ones. OTW's unit tests hold the same tables and ask the same
+ * functions without the program: `collate_guest_*` in
+ * crates/otw-win32-core/src/win32/unicode.rs (nls_api_tests). Keep the two
+ * alike.
  */
 #define _WIN32_WINNT 0x0A00
 #include <stdio.h>
