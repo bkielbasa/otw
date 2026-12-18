@@ -4,7 +4,8 @@
 //! and the file is on the disk by that name. Started with that file on
 //! its command line (#726), as a double-click on it and `notepad++.exe
 //! "C:\TEMP\Zażółć 漢字.txt"` typed in the command prompt start it, it
-//! opens it: its command line reaches it whole.
+//! opens it: its command line reaches it whole. A file named in Arabic
+//! opens the same way, its name in the title (#798).
 //!
 //! The installer is not distributed with OTW. Put
 //! `npp.8.9.9.1.Installer.exe` in the repository root or in
@@ -23,6 +24,8 @@ use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
 const SETUP: &str = "npp.8.9.9.1.Installer.exe";
 const PROGRAM: &str = "C:\\Program Files (x86)\\Notepad++\\notepad++.exe";
 const NAME: &str = "Zażółć 漢字.txt";
+/// A name in Arabic (#798): "salam".
+const ARABIC: &str = "سلام.txt";
 
 fn installer() -> Option<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -149,6 +152,15 @@ fn notepadpp_saves_and_opens_a_file_named_in_polish_and_japanese() {
     let (code, idle) = run(CMD, &format!("cmd.exe /c \"\"{PROGRAM}\" -multiInst -nosession \"{path}\"\""), &edit("z", "cmd"));
     let text = fs::read_to_string(drive.join("TEMP").join(NAME));
     assert_eq!(text.ok().as_deref(), Some("gesla zolwxyz"), "opened from the command prompt");
+    assert_eq!(idle, 0, "Alt+F4 ended Notepad++");
+    assert_eq!(code, 0);
+    // #798: a file named in Arabic, on its command line: Notepad++ opens
+    // it, its title bar showing the name joined and right to left (the
+    // shot "arabic").
+    let arabic = drive.join("TEMP").join(ARABIC);
+    fs::write(&arabic, "salam").unwrap();
+    let (code, idle) = run(PROGRAM, &format!("\"{PROGRAM}\" -multiInst -nosession \"C:\\TEMP\\{ARABIC}\""), &edit("!", "arabic"));
+    assert_eq!(fs::read_to_string(&arabic).ok().as_deref(), Some("salam!"), "opened by its Arabic name");
     assert_eq!(idle, 0, "Alt+F4 ended Notepad++");
     assert_eq!(code, 0);
     if !keep {
