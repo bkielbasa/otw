@@ -132,8 +132,18 @@ pub fn parse_faces(bytes: Vec<u8>) -> Vec<(Face, Arc<FaceData>)> {
 pub struct Font {
     pub face: Face,
     pub data: Arc<FaceData>,
-    /// The em, in logical units (a whole number).
+    /// The em, in logical units: a whole number, but for a cell height
+    /// (a positive LOGFONT height) in a font that allows fractions of a
+    /// pixel per em (`head` flag 3 clear: Selawik).
     pub ppem: f32,
+    /// Logical units per font unit as 16.16, as Windows keeps the size:
+    /// what TEXTMETRIC's values are scaled by. For a cell height it is
+    /// that height over the font's cell, and the em (rounded from it)
+    /// may be a little more or less than that.
+    pub metric: i32,
+    /// CLEARTYPE_NATURAL_QUALITY: advances are the design widths scaled,
+    /// not the ones the font's instructions give.
+    pub natural: bool,
     /// Horizontal stretch (a LOGFONT width).
     pub x_scale: f32,
     /// Italic asked of a face without it: slanted.
@@ -241,6 +251,8 @@ impl Font {
             face,
             data,
             ppem: 1.0,
+            metric: 0,
+            natural: lf.quality == 6,
             x_scale: 1.0,
             oblique: false,
             angle: (lf.escapement as f32 / 10.0).to_radians(),
@@ -257,11 +269,28 @@ impl Font {
         let (ascent, descent) = font.win_metrics();
         // As Windows: no height is 16 pixels of cell.
         let height = if lf.height == 0 { 16 } else { lf.height };
-        font.ppem = if height > 0 { (upem * height as f32 / (ascent + descent).max(1.0)).round() } else { -(height as f32) }.clamp(1.0, 16384.0);
+        // As Windows (measured: scripts/windows-oracle/fontadv.c, #888): a
+        // cell height is a scale, 16.16, of that height over the font's
+        // cell; the em is the font's units per em at that scale, rounded
+        // to a whole number when the font asks for whole sizes (`head`
+        // flag 3; a font with instructions does). TEXTMETRIC keeps the
+        // scale, so its height is the cell asked for even where the
+        // whole em is a little larger or smaller.
+        let fixed = |numerator: f32, denominator: f32| (numerator as f64 * 65536.0 / (denominator as f64).max(1.0) + 0.5) as i32;
+        if height > 0 {
+            font.metric = fixed(height as f32, ascent + descent);
+            let em = upem * font.metric as f32 / 65536.0;
+            let whole = font.table_u16(b"head", 16) & 8 != 0 || font.data.table(b"fpgm").is_some();
+            font.ppem = if whole { em.round() } else { em }.clamp(1.0, 16384.0);
+        } else {
+            font.ppem = (-(height as f32)).clamp(1.0, 16384.0);
+            font.metric = fixed(font.ppem, upem);
+        }
         // Where the font has a VDMX record for the size, Windows takes its
         // em and cell from there.
         if let Some((ppem, high, low)) = font.vdmx_record(height) {
             font.ppem = ppem as f32;
+            font.metric = fixed(font.ppem, upem);
             font.vdmx = Some((high, -low));
         }
         if lf.width != 0 {
@@ -288,6 +317,21 @@ impl Font {
 
     fn sx(&self, value: f32) -> i32 {
         (value * self.scale() * self.x_scale).round() as i32
+    }
+
+    /// A measure in font units at the size TEXTMETRIC is scaled by
+    /// (`metric`), rounded.
+    fn metric_units(&self, value: f32) -> i32 {
+        ((value as i64 * self.metric as i64 + 0x8000) >> 16) as i32
+    }
+
+    /// The same for a width, stretched as the font is.
+    fn metric_width(&self, value: f32) -> i32 {
+        if self.x_scale == 1.0 {
+            self.metric_units(value)
+        } else {
+            (value * self.metric as f32 / 65536.0 * self.x_scale).round() as i32
+        }
     }
 
     fn table_u16(&self, tag: &[u8; 4], at: usize) -> u16 {
@@ -326,13 +370,25 @@ impl Font {
         }
     }
 
-    /// The glyph's advance in whole logical units, as GDI rounds it (a
-    /// simulated bold one a unit wider).
+    /// The glyph's advance in whole logical units, as GDI gives it (a
+    /// simulated bold one a unit wider): the `hdmx` table's for the size,
+    /// else the one the font's instructions leave (`tthint`: a hinted
+    /// font's `T` at 16 pixels may be 9 where its design width scaled is
+    /// 9.77), else the design width scaled and rounded — as for a font
+    /// without instructions, a stretched one, and
+    /// CLEARTYPE_NATURAL_QUALITY (#888).
     pub fn advance(&self, glyph: u16) -> i32 {
         let bold = i32::from(self.bold);
-        if self.x_scale == 1.0 && !self.oblique {
-            if let Some(width) = self.hdmx(glyph) {
-                return width + bold;
+        if self.x_scale == 1.0 {
+            if !self.oblique {
+                if let Some(width) = self.hdmx(glyph) {
+                    return width + bold;
+                }
+            }
+            if !self.natural && self.ppem == self.ppem.round() {
+                if let Some(width) = self.data.hinted_advance(self.ppem as i32, glyph) {
+                    return width + bold;
+                }
             }
         }
         self.sx(self.data.horizontal(glyph).0 as f32) + bold
@@ -397,10 +453,10 @@ impl Font {
     pub fn text_metrics(&self) -> TextMetrics {
         let (ascent_units, descent_units) = self.win_metrics();
         let upem = self.upem();
-        let (ascent, descent) = self.vdmx.unwrap_or((self.sy(ascent_units), self.sy(descent_units)));
+        let (ascent, descent) = self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)));
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
         let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
-        let average = if self.has_os2() { self.sx(self.os2(2) as i16 as f32) } else { 0 };
+        let average = if self.has_os2() { self.metric_width(self.os2(2) as i16 as f32) } else { 0 };
         let head = |at| self.table_u16(b"head", at) as i16 as f32;
         let fixed = self.data.table(b"post").is_some_and(|t| be32(t, 12) != 0);
         let panose = |i: usize| self.data.table(b"OS/2").and_then(|t| t.get(32 + i).copied()).unwrap_or(0);
@@ -424,10 +480,12 @@ impl Font {
             height: ascent + descent,
             ascent,
             descent,
-            internal_leading: if self.vdmx.is_some() { ascent + descent - self.ppem as i32 } else { self.sy(ascent_units + descent_units - upem) },
-            external_leading: self.sy(gap).max(0),
+            // What the cell has over the em (measured: not the font's
+            // own difference scaled, which may round another way).
+            internal_leading: ascent + descent - self.metric_units(upem),
+            external_leading: self.metric_units(gap).max(0),
             average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 } + i32::from(self.bold),
-            max_width: self.sx(head(40) - head(36)) + i32::from(self.bold),
+            max_width: self.metric_width(head(40) - head(36)) + i32::from(self.bold),
             weight: if self.bold {
                 700
             } else if self.has_os2() {
@@ -1036,6 +1094,7 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
         return None;
     }
     font.ppem = base.ppem;
+    font.metric = (base.ppem as f64 * 65536.0 / font.upem().max(1.0) as f64 + 0.5) as i32;
     font.x_scale = base.x_scale;
     font.vdmx = None;
     Some(font)
@@ -2314,5 +2373,7 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
     }
 }
 
+#[cfg(test)]
+mod advance_tests;
 #[cfg(test)]
 mod tests;

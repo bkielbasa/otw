@@ -664,8 +664,9 @@ mod tests {
         let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();
         let expected: Vec<i32> = tabs.tabs.iter().map(|t| truetype.ansi_width(&unicode::wide_to_ansi(&t.text)) + 2 * PADDING).collect();
         assert_eq!(widths, expected);
-        // DejaVu Sans at 16: M 14, m 16, i 4, l 4.
-        assert_eq!(widths[1..], [14 + 32 + 2 * PADDING, 8 + 2 * PADDING]);
+        // DejaVu Sans at 16, as Windows hints it (#888): M 13, m 15, i 3,
+        // l 3.
+        assert_eq!(widths[1..], [13 + 30 + 2 * PADDING, 6 + 2 * PADDING]);
         ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = raster;
         let face = ctx.shared.borrow().gdi.font(raster).face();
         let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();

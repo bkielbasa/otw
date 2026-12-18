@@ -809,6 +809,9 @@ pub struct FaceData {
     /// face is (none: its default one), which `outline`, `horizontal`
     /// and `glyph_metrics` draw and measure at (#392).
     pub coords: Vec<f32>,
+    /// The font's programs run for a size, with the advances its glyph
+    /// programs gave so far (`hinted_advance`).
+    hints: Mutex<HashMap<i32, (Arc<crate::win32::tthint::Size>, HashMap<u16, Option<i32>>)>>,
 }
 
 impl FaceData {
@@ -865,6 +868,7 @@ impl FaceData {
             vertical_origin: ascent,
             advance_height: (ascent - descent).max(1) as u32,
             coords: Vec::new(),
+            hints: Mutex::new(HashMap::new()),
         }
     }
 
@@ -948,6 +952,54 @@ impl FaceData {
         let tsb = origin - y_max as i32;
         let bsb = y_min as i32 - (origin - height);
         [lsb, advance, rsb, tsb, height, bsb, origin]
+    }
+
+    /// The glyph's advance width in pixels at `ppem` pixels per em as the
+    /// font's own instructions leave it (`tthint`: what GDI measures);
+    /// None for a font without programs, a variable font's instance, or
+    /// a size at which the font turns its instructions off. Each size's
+    /// programs run once and each glyph's once.
+    pub fn hinted_advance(&self, ppem: i32, glyph: u16) -> Option<i32> {
+        use crate::win32::tthint;
+        let table = |tag: &[u8; 4]| self.table(tag).unwrap_or(&[]);
+        let (fpgm, prep, glyf) = (table(b"fpgm"), table(b"prep"), table(b"glyf"));
+        if (fpgm.is_empty() && prep.is_empty()) || glyf.is_empty() || !self.coords.is_empty() || !(1..=4096).contains(&ppem) {
+            return None;
+        }
+        let os2 = table(b"OS/2");
+        let source = tthint::Source {
+            upem: self.units_per_em as i32,
+            glyf,
+            loca: &self.loca,
+            advances: &self.advances,
+            bearings: &self.bearings,
+            cvt: table(b"cvt "),
+            fpgm,
+            prep,
+            maxp: table(b"maxp"),
+            typo: (be16(os2, 68) as i16 as i32, be16(os2, 70) as i16 as i32),
+        };
+        // Nothing runs with the cache locked; of two threads at the same
+        // size or glyph, the first to finish is kept.
+        let cached = self.hints.lock().expect("hint cache").get(&ppem).map(|(size, advances)| (size.clone(), advances.get(&glyph).copied()));
+        let size = match cached {
+            Some((_, Some(advance))) => return advance,
+            Some((size, None)) => size,
+            None => {
+                let size = Arc::new(tthint::Size::new(&source, ppem));
+                let mut cache = self.hints.lock().expect("hint cache");
+                // A program asking for many sizes (a zooming view) does not keep them all.
+                if cache.len() >= 64 {
+                    cache.clear();
+                }
+                cache.entry(ppem).or_insert((size, HashMap::new())).0.clone()
+            }
+        };
+        let advance = size.advance(&source, glyph);
+        if let Some((_, advances)) = self.hints.lock().expect("hint cache").get_mut(&ppem) {
+            advances.insert(glyph, advance);
+        }
+        advance
     }
 
     pub fn table(&self, tag: &[u8; 4]) -> Option<&[u8]> {

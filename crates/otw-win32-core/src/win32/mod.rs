@@ -67,6 +67,7 @@ pub mod emf;
 pub mod emfdc;
 pub mod wmf;
 pub mod ttfont;
+pub mod tthint;
 pub mod gfx;
 pub mod hash;
 pub mod see_through;

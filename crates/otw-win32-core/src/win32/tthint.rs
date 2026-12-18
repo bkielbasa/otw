@@ -1,0 +1,2010 @@
+//! The TrueType instruction interpreter, for what GDI takes from it: a
+//! glyph's advance width at a size (#888).
+//!
+//! A hinted font carries three programs: `fpgm` (functions), `prep` (run
+//! for each size: it scales and rounds the control values in `cvt `) and
+//! one per glyph, which moves the glyph's points onto the pixel grid. The
+//! glyph's origin and advance are two more points after its last (the
+//! phantom points), and the program may move those too. GDI's advance is
+//! the distance between them afterwards, in whole pixels: not the font's
+//! design width scaled and rounded, but what the font's own program
+//! decided for that size (DejaVu Sans at 16 pixels: `T` is 9, not the 10
+//! of 9.77; `i` 3, not 4; `m` 15, not 16). Windows measures every
+//! lfQuality but CLEARTYPE_NATURAL_QUALITY this way, ClearType included
+//! (its "compatible widths"), and ignores `gasp` for it.
+//!
+//! This is the interpreter as Windows' black-and-white rasteriser runs it
+//! (version 35 to GETINFO, moves along both axes, no ClearType
+//! exceptions), with the undocumented behaviour FreeType's authors
+//! recorded from Microsoft's (twilight points in MIRP, MSIRP and MIAP,
+//! IP with equal reference points, the cut-in only within a zone, ...).
+//! Numbers are 26.6 fixed point, unit vectors 2.14. A program that goes
+//! wrong (a bad opcode, a missing function, too many steps) stops; the
+//! points keep what it did until then, as in FreeType.
+//!
+//! Checked against Windows for the fonts OTW ships:
+//! `ttfont/testdata/fontadv-windows.txt` (scripts/windows-oracle/fontadv.c).
+
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+/// The tables of a face the interpreter reads.
+pub struct Source<'a> {
+    pub upem: i32,
+    pub glyf: &'a [u8],
+    /// Each glyph's offset in `glyf`, and one past the last.
+    pub loca: &'a [u32],
+    pub advances: &'a [u16],
+    pub bearings: &'a [i16],
+    pub cvt: &'a [u8],
+    pub fpgm: &'a [u8],
+    pub prep: &'a [u8],
+    pub maxp: &'a [u8],
+    /// OS/2's typographic ascender and descender (the vertical phantom
+    /// points of a font without vertical metrics).
+    pub typo: (i32, i32),
+}
+
+type Point = (i32, i32);
+
+const ON_CURVE: u8 = 1;
+const TOUCH_X: u8 = 0x08;
+const TOUCH_Y: u8 = 0x10;
+
+/// A program may not run longer than this many instructions.
+const STEP_LIMIT: u32 = 1_000_000;
+const CALL_DEPTH: usize = 64;
+const COMPONENT_DEPTH: u32 = 8;
+
+fn be16(bytes: &[u8], at: usize) -> u16 {
+    bytes.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]))
+}
+
+/// a × b / 65536, rounded (halves away from zero).
+fn mul_fix(a: i32, b: i32) -> i32 {
+    let ab = a as i64 * b as i64;
+    ((ab + 0x8000 - i64::from(ab < 0)) >> 16) as i32
+}
+
+/// a × b / c, rounded (halves away from zero).
+fn mul_div(a: i32, b: i32, c: i32) -> i32 {
+    let negative = (a < 0) ^ (b < 0) ^ (c < 0);
+    let (a, b, c) = ((a as i64).abs(), (b as i64).abs(), (c as i64).abs());
+    let d = if c > 0 { (a * b + (c >> 1)) / c } else { 0x7FFF_FFFF };
+    (if negative { -d } else { d }) as i32
+}
+
+/// a × b / c, cut off.
+fn mul_div_floor(a: i32, b: i32, c: i32) -> i32 {
+    let negative = (a < 0) ^ (b < 0) ^ (c < 0);
+    let (a, b, c) = ((a as i64).abs(), (b as i64).abs(), (c as i64).abs());
+    let d = if c > 0 { a * b / c } else { 0x7FFF_FFFF };
+    (if negative { -d } else { d }) as i32
+}
+
+/// a / b as 16.16, rounded.
+fn div_fix(a: i32, b: i32) -> i32 {
+    let negative = (a < 0) ^ (b < 0);
+    let (a, b) = ((a as i64).abs(), (b as i64).abs());
+    let q = if b > 0 { ((a << 16) + (b >> 1)) / b } else { 0x7FFF_FFFF };
+    (if negative { -q } else { q }) as i32
+}
+
+/// a × b / 16384, rounded: a length by a 2.14 component.
+fn mul_fix14(a: i32, b: i32) -> i32 {
+    let c = a as i64 * b as i64;
+    ((c + 0x2000 + (c >> 63)) >> 14) as i32
+}
+
+/// The dot product of a vector and a 2.14 unit vector.
+fn dot14(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
+    let c = ax as i64 * bx as i64 + ay as i64 * by as i64;
+    ((c + 0x2000 + (c >> 63)) >> 14) as i32
+}
+
+/// The unit vector along (x, y), in 2.14 (None: no direction).
+fn normalize(x: i32, y: i32) -> Option<Point> {
+    if x == 0 && y == 0 {
+        return None;
+    }
+    let (fx, fy) = (x as f64, y as f64);
+    let length = sqrt(fx * fx + fy * fy);
+    // To 16.16 first, then a quarter of it, cut off: as FreeType.
+    let unit = |v: f64| {
+        let scaled = v / length * 65536.0;
+        (if scaled < 0.0 { scaled - 0.5 } else { scaled + 0.5 }) as i64
+    };
+    Some(((unit(fx) / 4) as i32, (unit(fy) / 4) as i32))
+}
+
+/// A square root without the platform's (the kernel has no libm).
+fn sqrt(value: f64) -> f64 {
+    if value <= 0.0 {
+        return 0.0;
+    }
+    // Start near (half the exponent), then Newton's steps.
+    let bits = value.to_bits();
+    let exponent = ((bits >> 52) & 0x7FF) as i64 - 1023;
+    let mut guess = f64::from_bits((((exponent / 2 + 1023) as u64) << 52) | (bits & 0x000F_FFFF_FFFF_FFFF));
+    for _ in 0..64 {
+        let next = 0.5 * (guess + value / guess);
+        if next == guess {
+            break;
+        }
+        guess = next;
+    }
+    guess
+}
+
+#[derive(Clone, Default)]
+struct Zone {
+    /// The points as scaled, before the program.
+    org: Vec<Point>,
+    cur: Vec<Point>,
+    /// The points in font units.
+    orus: Vec<Point>,
+    flags: Vec<u8>,
+    /// Each contour's last point.
+    ends: Vec<u16>,
+}
+
+impl Zone {
+    fn sized(points: usize) -> Zone {
+        Zone { org: vec![(0, 0); points], cur: vec![(0, 0); points], orus: vec![(0, 0); points], flags: vec![0; points], ends: Vec::new() }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Def {
+    range: u8,
+    start: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Call {
+    range: u8,
+    ip: usize,
+    count: i32,
+    def: Def,
+}
+
+#[derive(Clone, Copy)]
+struct Gs {
+    rp0: usize,
+    rp1: usize,
+    rp2: usize,
+    dual: Point,
+    proj: Point,
+    free: Point,
+    loop_count: i32,
+    minimum_distance: i32,
+    round_state: u8,
+    auto_flip: bool,
+    control_value_cutin: i32,
+    single_width_cutin: i32,
+    single_width_value: i32,
+    delta_base: i32,
+    delta_shift: i32,
+    instruct_control: u8,
+    gep0: usize,
+    gep1: usize,
+    gep2: usize,
+}
+
+const X_AXIS: Point = (0x4000, 0);
+const Y_AXIS: Point = (0, 0x4000);
+
+const DEFAULT_GS: Gs = Gs {
+    rp0: 0,
+    rp1: 0,
+    rp2: 0,
+    dual: X_AXIS,
+    proj: X_AXIS,
+    free: X_AXIS,
+    loop_count: 1,
+    minimum_distance: 64,
+    round_state: 1,
+    auto_flip: true,
+    control_value_cutin: 68,
+    single_width_cutin: 0,
+    single_width_value: 0,
+    delta_base: 9,
+    delta_shift: 3,
+    instruct_control: 0,
+    gep0: 1,
+    gep1: 1,
+    gep2: 1,
+};
+
+const FPGM: u8 = 0;
+const PREP: u8 = 1;
+const GLYPH: u8 = 2;
+
+/// Why an instruction did not finish: the program ends (`Stop`: a bad
+/// opcode, a missing function, the stack full), or this instruction alone
+/// is left out (`Skip`: it named a point or zone that is not there; the
+/// interpreter is lenient there, as Microsoft's and FreeType's are).
+enum Halt {
+    Stop,
+    Skip,
+}
+use Halt::{Skip, Stop};
+
+struct Exec<'a> {
+    ppem: i32,
+    /// Font units to 26.6 for the control values (16.16).
+    font_scale: i32,
+    /// The same for the glyph's points: 1 for a composite, whose
+    /// "unscaled" points are its components' hinted ones.
+    scale: i32,
+    stack: Vec<i32>,
+    stack_limit: usize,
+    cvt: Vec<i32>,
+    storage: Vec<i32>,
+    fdefs: Vec<Option<Def>>,
+    idefs: Vec<(u8, Def)>,
+    gs: Gs,
+    /// The twilight zone and the glyph's.
+    zones: [Zone; 2],
+    code: [&'a [u8]; 3],
+    /// The program started (FPGM, PREP or GLYPH) and the one running.
+    started: u8,
+    range: u8,
+    ip: usize,
+    calls: Vec<Call>,
+    period: i32,
+    phase: i32,
+    threshold: i32,
+    f_dot_p: i32,
+    steps: u32,
+}
+
+impl<'a> Exec<'a> {
+    fn pop(&mut self) -> i32 {
+        self.stack.pop().unwrap_or(0)
+    }
+
+    fn push(&mut self, value: i32) -> Result<(), Halt> {
+        if self.stack.len() >= self.stack_limit {
+            return Err(Stop);
+        }
+        self.stack.push(value);
+        Ok(())
+    }
+
+    fn compute_funcs(&mut self) {
+        let (proj, free) = (self.gs.proj, self.gs.free);
+        self.f_dot_p = if free.0 == 0x4000 {
+            proj.0
+        } else if free.1 == 0x4000 {
+            proj.1
+        } else {
+            ((proj.0 as i64 * free.0 as i64 + proj.1 as i64 * free.1 as i64) >> 14) as i32
+        };
+        // Too small a product would throw points far away.
+        if self.f_dot_p.abs() < 0x400 {
+            self.f_dot_p = 0x4000;
+        }
+    }
+
+    fn project(&self, dx: i32, dy: i32) -> i32 {
+        dot14(dx, dy, self.gs.proj.0, self.gs.proj.1)
+    }
+
+    fn dual_project(&self, dx: i32, dy: i32) -> i32 {
+        dot14(dx, dy, self.gs.dual.0, self.gs.dual.1)
+    }
+
+    fn cur(&self, zone: usize, point: usize) -> Result<Point, Halt> {
+        self.zones[zone].cur.get(point).copied().ok_or(Skip)
+    }
+
+    fn org(&self, zone: usize, point: usize) -> Result<Point, Halt> {
+        self.zones[zone].org.get(point).copied().ok_or(Skip)
+    }
+
+    fn orus(&self, zone: usize, point: usize) -> Result<Point, Halt> {
+        self.zones[zone].orus.get(point).copied().ok_or(Skip)
+    }
+
+    fn has(&self, zone: usize, point: usize) -> bool {
+        point < self.zones[zone].cur.len()
+    }
+
+    /// Move a point along the freedom vector so that its projection
+    /// changes by `distance`.
+    fn move_point(&mut self, zone: usize, point: usize, distance: i32) -> Result<(), Halt> {
+        let (free, f_dot_p) = (self.gs.free, self.f_dot_p);
+        let z = &mut self.zones[zone];
+        let (Some(p), Some(flags)) = (z.cur.get_mut(point), z.flags.get_mut(point)) else { return Err(Skip) };
+        if free.0 != 0 {
+            p.0 = p.0.wrapping_add(mul_div(distance, free.0, f_dot_p));
+            *flags |= TOUCH_X;
+        }
+        if free.1 != 0 {
+            p.1 = p.1.wrapping_add(mul_div(distance, free.1, f_dot_p));
+            *flags |= TOUCH_Y;
+        }
+        Ok(())
+    }
+
+    /// The same for the point's original position (twilight points).
+    fn move_orig(&mut self, zone: usize, point: usize, distance: i32) -> Result<(), Halt> {
+        let (free, f_dot_p) = (self.gs.free, self.f_dot_p);
+        let p = self.zones[zone].org.get_mut(point).ok_or(Skip)?;
+        if free.0 != 0 {
+            p.0 = p.0.wrapping_add(mul_div(distance, free.0, f_dot_p));
+        }
+        if free.1 != 0 {
+            p.1 = p.1.wrapping_add(mul_div(distance, free.1, f_dot_p));
+        }
+        Ok(())
+    }
+
+    /// Shift a point of zone 2 by (dx, dy) where the freedom vector lets it.
+    fn move_zp2(&mut self, point: usize, dx: i32, dy: i32, touch: bool) -> Result<(), Halt> {
+        let free = self.gs.free;
+        let z = &mut self.zones[self.gs.gep2];
+        let (Some(p), Some(flags)) = (z.cur.get_mut(point), z.flags.get_mut(point)) else { return Err(Skip) };
+        if free.0 != 0 {
+            p.0 = p.0.wrapping_add(dx);
+            if touch {
+                *flags |= TOUCH_X;
+            }
+        }
+        if free.1 != 0 {
+            p.1 = p.1.wrapping_add(dy);
+            if touch {
+                *flags |= TOUCH_Y;
+            }
+        }
+        Ok(())
+    }
+
+    fn round_with(&self, state: u8, distance: i32) -> i32 {
+        let positive = distance >= 0;
+        let d = distance.wrapping_abs();
+        let value = match state {
+            // To half grid.
+            0 => (d & -64) + 32,
+            // To grid.
+            1 => d.wrapping_add(32) & -64,
+            // To double grid.
+            2 => d.wrapping_add(16) & -32,
+            // Down to grid.
+            3 => d & -64,
+            // Up to grid.
+            4 => d.wrapping_add(63) & -64,
+            // Super rounding.
+            6 => {
+                let v = (d.wrapping_sub(self.phase).wrapping_add(self.threshold)) & -self.period.max(1);
+                let v = v.wrapping_add(self.phase);
+                return if positive {
+                    if v < 0 {
+                        self.phase
+                    } else {
+                        v
+                    }
+                } else {
+                    // FreeType computes the negative case from the same
+                    // terms: -((threshold - phase - distance) & -period) - phase.
+                    let v = -((self.threshold.wrapping_sub(self.phase).wrapping_sub(distance)) & -self.period.max(1));
+                    let v = v.wrapping_sub(self.phase);
+                    if v > 0 {
+                        -self.phase
+                    } else {
+                        v
+                    }
+                };
+            }
+            7 => {
+                let period = self.period.max(1);
+                return if positive {
+                    let v = (distance.wrapping_sub(self.phase).wrapping_add(self.threshold)) / period * period + self.phase;
+                    if v < 0 {
+                        self.phase
+                    } else {
+                        v
+                    }
+                } else {
+                    let v = -((self.threshold.wrapping_sub(self.phase).wrapping_sub(distance)) / period * period) - self.phase;
+                    if v > 0 {
+                        -self.phase
+                    } else {
+                        v
+                    }
+                };
+            }
+            // Off.
+            _ => return distance,
+        };
+        if state == 0 {
+            // Half grid never rounds to nothing.
+            return if positive { value } else { -value };
+        }
+        if positive {
+            value.max(0)
+        } else {
+            (-value).min(0)
+        }
+    }
+
+    fn round(&self, distance: i32) -> i32 {
+        self.round_with(self.gs.round_state, distance)
+    }
+
+    fn set_super_round(&mut self, grid_period: i32, selector: i32) {
+        self.period = match selector & 0xC0 {
+            0 => grid_period / 2,
+            0x40 => grid_period,
+            0x80 => grid_period * 2,
+            _ => grid_period,
+        };
+        self.phase = match selector & 0x30 {
+            0 => 0,
+            0x10 => self.period / 4,
+            0x20 => self.period / 2,
+            _ => self.period * 3 / 4,
+        };
+        self.threshold = if selector & 0x0F == 0 { self.period - 1 } else { ((selector & 0x0F) - 4) * self.period / 8 };
+        self.period >>= 8;
+        self.phase >>= 8;
+        self.threshold >>= 8;
+    }
+
+    /// The length of the instruction at `ip`, its pushed bytes included.
+    fn length_at(&self, ip: usize) -> Result<usize, Halt> {
+        let code = self.code[self.range as usize];
+        let op = *code.get(ip).ok_or(Stop)?;
+        let length = match op {
+            0x40 => 2 + *code.get(ip + 1).ok_or(Stop)? as usize,
+            0x41 => 2 + 2 * *code.get(ip + 1).ok_or(Stop)? as usize,
+            0xB0..=0xB7 => 2 + (op - 0xB0) as usize,
+            0xB8..=0xBF => 3 + 2 * (op - 0xB8) as usize,
+            _ => 1,
+        };
+        if ip + length > code.len() {
+            return Err(Stop);
+        }
+        Ok(length)
+    }
+
+    /// Step to the next instruction; its opcode.
+    fn skip(&mut self) -> Result<u8, Halt> {
+        self.ip += self.length_at(self.ip)?;
+        self.length_at(self.ip)?;
+        Ok(self.code[self.range as usize][self.ip])
+    }
+
+    fn call(&mut self, def: Def, count: i32, back: usize) -> Result<(), Halt> {
+        if self.calls.len() >= CALL_DEPTH {
+            return Err(Stop);
+        }
+        self.calls.push(Call { range: self.range, ip: back, count, def });
+        self.range = def.range;
+        self.ip = def.start;
+        Ok(())
+    }
+
+    /// An instruction repeated SLOOP times needs that many points on the
+    /// stack (and `extra` values): without them it is left out.
+    fn loop_arguments(&mut self, extra: usize) -> Result<(), Halt> {
+        if self.stack.len() < self.gs.loop_count as usize + extra {
+            self.gs.loop_count = 1;
+            return Err(Skip);
+        }
+        Ok(())
+    }
+
+    /// How far zone `zp`'s reference point moved, along the freedom vector.
+    fn point_displacement(&self, op: u8) -> Result<(i32, i32, usize, usize), Halt> {
+        let (zone, point) = if op & 1 != 0 { (self.gs.gep0, self.gs.rp1) } else { (self.gs.gep1, self.gs.rp2) };
+        let (cur, org) = (self.cur(zone, point)?, self.org(zone, point)?);
+        let d = self.project(cur.0.wrapping_sub(org.0), cur.1.wrapping_sub(org.1));
+        Ok((mul_div(d, self.gs.free.0, self.f_dot_p), mul_div(d, self.gs.free.1, self.f_dot_p), zone, point))
+    }
+
+    fn run(&mut self, range: u8) -> Result<(), Halt> {
+        self.started = range;
+        self.range = range;
+        self.ip = 0;
+        self.calls.clear();
+        self.stack.clear();
+        self.gs.gep0 = 1;
+        self.gs.gep1 = 1;
+        self.gs.gep2 = 1;
+        self.gs.proj = X_AXIS;
+        self.gs.free = X_AXIS;
+        self.gs.dual = X_AXIS;
+        self.gs.round_state = 1;
+        self.gs.loop_count = 1;
+        self.compute_funcs();
+        loop {
+            let code = self.code[self.range as usize];
+            if self.ip >= code.len() {
+                return if self.calls.is_empty() { Ok(()) } else { Err(Stop) };
+            }
+            self.steps += 1;
+            if self.steps > STEP_LIMIT {
+                return Err(Stop);
+            }
+            let op = code[self.ip];
+            let length = self.length_at(self.ip)?;
+            let next = self.ip + length;
+            match self.step(op, next, code) {
+                // An instruction that jumps has set `self.ip`.
+                Ok(true) => {}
+                Ok(false) | Err(Skip) => self.ip = next,
+                Err(Stop) => return Err(Stop),
+            }
+        }
+    }
+
+    /// One instruction; whether it jumped.
+    fn step(&mut self, op: u8, next: usize, code: &[u8]) -> Result<bool, Halt> {
+        let mut jumped = false;
+        {
+            match op {
+                // SVTCA, SPVTCA, SFVTCA
+                0x00..=0x05 => {
+                    let axis = if op & 1 != 0 { X_AXIS } else { Y_AXIS };
+                    if op < 4 {
+                        self.gs.proj = axis;
+                        self.gs.dual = axis;
+                    }
+                    if op < 2 || op >= 4 {
+                        self.gs.free = axis;
+                    }
+                    self.compute_funcs();
+                }
+                // SPVTL, SFVTL
+                0x06..=0x09 => {
+                    let (top, under) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
+                    let (p1, p2) = (self.cur(self.gs.gep1, under)?, self.cur(self.gs.gep2, top)?);
+                    let (mut a, mut b) = (p1.0.wrapping_sub(p2.0), p1.1.wrapping_sub(p2.1));
+                    let mut perpendicular = op & 1 != 0;
+                    if a == 0 && b == 0 {
+                        a = 0x4000;
+                        perpendicular = false;
+                    }
+                    if perpendicular {
+                        (a, b) = (b.wrapping_neg(), a);
+                    }
+                    if let Some(v) = normalize(a, b) {
+                        if op < 8 {
+                            self.gs.proj = v;
+                            self.gs.dual = v;
+                        } else {
+                            self.gs.free = v;
+                        }
+                    }
+                    self.compute_funcs();
+                }
+                // SPVFS, SFVFS
+                0x0A | 0x0B => {
+                    let (y, x) = (self.pop() as i16 as i32, self.pop() as i16 as i32);
+                    if let Some(v) = normalize(x, y) {
+                        if op == 0x0A {
+                            self.gs.proj = v;
+                            self.gs.dual = v;
+                        } else {
+                            self.gs.free = v;
+                        }
+                    }
+                    self.compute_funcs();
+                }
+                // GPV, GFV
+                0x0C | 0x0D => {
+                    let v = if op == 0x0C { self.gs.proj } else { self.gs.free };
+                    self.push(v.0)?;
+                    self.push(v.1)?;
+                }
+                // SFVTPV
+                0x0E => {
+                    self.gs.free = self.gs.proj;
+                    self.compute_funcs();
+                }
+                // ISECT
+                0x0F => {
+                    let b1 = self.pop() as u32 as usize;
+                    let b0 = self.pop() as u32 as usize;
+                    let a1 = self.pop() as u32 as usize;
+                    let a0 = self.pop() as u32 as usize;
+                    let point = self.pop() as u32 as usize;
+                    let (pa0, pa1) = (self.cur(self.gs.gep1, a0)?, self.cur(self.gs.gep1, a1)?);
+                    let (pb0, pb1) = (self.cur(self.gs.gep0, b0)?, self.cur(self.gs.gep0, b1)?);
+                    let (dbx, dby) = (pb1.0.wrapping_sub(pb0.0), pb1.1.wrapping_sub(pb0.1));
+                    let (dax, day) = (pa1.0.wrapping_sub(pa0.0), pa1.1.wrapping_sub(pa0.1));
+                    let (dx, dy) = (pb0.0.wrapping_sub(pa0.0), pb0.1.wrapping_sub(pa0.1));
+                    let discriminant = mul_div(dax, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(day, dbx, 0x40));
+                    let dot = mul_div(dax, dbx, 0x40).wrapping_add(mul_div(day, dby, 0x40));
+                    let at = if 19 * (discriminant as i64).abs() > (dot as i64).abs() {
+                        let value = mul_div(dx, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(dy, dbx, 0x40));
+                        (pa0.0.wrapping_add(mul_div(value, dax, discriminant)), pa0.1.wrapping_add(mul_div(value, day, discriminant)))
+                    } else {
+                        // Nearly parallel: the middle of the four.
+                        (
+                            ((pa0.0 as i64 + pa1.0 as i64 + pb0.0 as i64 + pb1.0 as i64) / 4) as i32,
+                            ((pa0.1 as i64 + pa1.1 as i64 + pb0.1 as i64 + pb1.1 as i64) / 4) as i32,
+                        )
+                    };
+                    let z = &mut self.zones[self.gs.gep2];
+                    let (Some(p), Some(flags)) = (z.cur.get_mut(point), z.flags.get_mut(point)) else { return Err(Skip) };
+                    *p = at;
+                    *flags |= TOUCH_X | TOUCH_Y;
+                }
+                // SRP0, SRP1, SRP2
+                0x10 => self.gs.rp0 = self.pop() as u32 as usize,
+                0x11 => self.gs.rp1 = self.pop() as u32 as usize,
+                0x12 => self.gs.rp2 = self.pop() as u32 as usize,
+                // SZP0, SZP1, SZP2, SZPS
+                0x13..=0x16 => {
+                    let zone = self.pop();
+                    if !(0..=1).contains(&zone) {
+                        return Err(Skip);
+                    }
+                    let zone = zone as usize;
+                    if op == 0x13 || op == 0x16 {
+                        self.gs.gep0 = zone;
+                    }
+                    if op == 0x14 || op == 0x16 {
+                        self.gs.gep1 = zone;
+                    }
+                    if op == 0x15 || op == 0x16 {
+                        self.gs.gep2 = zone;
+                    }
+                }
+                // SLOOP
+                0x17 => {
+                    let count = self.pop();
+                    if count < 0 {
+                        return Err(Stop);
+                    }
+                    self.gs.loop_count = count.min(0xFFFF);
+                }
+                // RTG, RTHG
+                0x18 => self.gs.round_state = 1,
+                0x19 => self.gs.round_state = 0,
+                // SMD
+                0x1A => self.gs.minimum_distance = self.pop(),
+                // ELSE: the taken branch ended; skip to its EIF.
+                0x1B => {
+                    let mut depth = 1;
+                    while depth != 0 {
+                        match self.skip()? {
+                            0x58 => depth += 1,
+                            0x59 => depth -= 1,
+                            _ => {}
+                        }
+                    }
+                    self.ip += 1;
+                    jumped = true;
+                }
+                // JMPR
+                0x1C => {
+                    let offset = self.pop();
+                    if offset == 0 {
+                        return Err(Stop);
+                    }
+                    self.ip = (self.ip as i64 + offset as i64).try_into().map_err(|_| Stop)?;
+                    jumped = true;
+                }
+                // SCVTCI, SSWCI, SSW
+                0x1D => self.gs.control_value_cutin = self.pop(),
+                0x1E => self.gs.single_width_cutin = self.pop(),
+                0x1F => {
+                    let value = self.pop();
+                    self.gs.single_width_value = mul_fix(value, self.font_scale);
+                }
+                // DUP, POP, CLEAR, SWAP, DEPTH, CINDEX, MINDEX
+                0x20 => {
+                    let v = self.pop();
+                    self.push(v)?;
+                    self.push(v)?;
+                }
+                0x21 => {
+                    self.pop();
+                }
+                0x22 => self.stack.clear(),
+                0x23 => {
+                    let (b, a) = (self.pop(), self.pop());
+                    self.push(b)?;
+                    self.push(a)?;
+                }
+                0x24 => {
+                    let depth = self.stack.len() as i32;
+                    self.push(depth)?;
+                }
+                0x25 => {
+                    let index = self.pop();
+                    let v = if index <= 0 || index as usize > self.stack.len() { 0 } else { self.stack[self.stack.len() - index as usize] };
+                    self.push(v)?;
+                }
+                0x26 => {
+                    let index = self.pop();
+                    if index <= 0 || index as usize > self.stack.len() {
+                        return Err(Skip);
+                    }
+                    let at = self.stack.len() - index as usize;
+                    let v = self.stack.remove(at);
+                    self.stack.push(v);
+                }
+                // ALIGNPTS
+                0x27 => {
+                    let (p2, p1) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
+                    let (a, b) = (self.cur(self.gs.gep0, p2)?, self.cur(self.gs.gep1, p1)?);
+                    let distance = self.project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1)) / 2;
+                    self.move_point(self.gs.gep1, p1, distance)?;
+                    self.move_point(self.gs.gep0, p2, -distance)?;
+                }
+                // UTP
+                0x29 => {
+                    let point = self.pop() as u32 as usize;
+                    let mut mask = 0xFF;
+                    if self.gs.free.0 != 0 {
+                        mask &= !TOUCH_X;
+                    }
+                    if self.gs.free.1 != 0 {
+                        mask &= !TOUCH_Y;
+                    }
+                    *self.zones[self.gs.gep0].flags.get_mut(point).ok_or(Skip)? &= mask;
+                }
+                // LOOPCALL, CALL
+                0x2A | 0x2B => {
+                    let function = self.pop();
+                    let count = if op == 0x2A { self.pop() } else { 1 };
+                    let def = self.fdefs.get(function as u32 as usize).copied().flatten().ok_or(Stop)?;
+                    if count > 0 {
+                        self.call(def, count, next)?;
+                        jumped = true;
+                    }
+                }
+                // FDEF, IDEF
+                0x2C | 0x89 => {
+                    let number = self.pop();
+                    if self.started == GLYPH || !(0..=0xFFFF).contains(&number) {
+                        return Err(Stop);
+                    }
+                    let def = Def { range: self.range, start: next };
+                    if op == 0x2C {
+                        let number = number as usize;
+                        if self.fdefs.len() <= number {
+                            self.fdefs.resize(number + 1, None);
+                        }
+                        self.fdefs[number] = Some(def);
+                    } else {
+                        self.idefs.retain(|(opcode, _)| *opcode != number as u8);
+                        self.idefs.push((number as u8, def));
+                    }
+                    // Skip the body: definitions do not nest.
+                    loop {
+                        match self.skip()? {
+                            0x2C | 0x89 => return Err(Stop),
+                            0x2D => break,
+                            _ => {}
+                        }
+                    }
+                    self.ip += 1;
+                    jumped = true;
+                }
+                // ENDF
+                0x2D => {
+                    let mut call = self.calls.pop().ok_or(Stop)?;
+                    call.count -= 1;
+                    if call.count > 0 {
+                        self.ip = call.def.start;
+                        self.calls.push(call);
+                    } else {
+                        self.range = call.range;
+                        self.ip = call.ip;
+                    }
+                    jumped = true;
+                }
+                // MDAP
+                0x2E | 0x2F => {
+                    let point = self.pop() as u32 as usize;
+                    let p = self.cur(self.gs.gep0, point)?;
+                    let distance = if op & 1 != 0 {
+                        let current = self.project(p.0, p.1);
+                        self.round(current).wrapping_sub(current)
+                    } else {
+                        0
+                    };
+                    self.move_point(self.gs.gep0, point, distance)?;
+                    self.gs.rp0 = point;
+                    self.gs.rp1 = point;
+                }
+                // IUP
+                0x30 | 0x31 => self.interpolate_untouched(op & 1 != 0),
+                // SHP
+                0x32 | 0x33 => {
+                    self.loop_arguments(0)?;
+                    let (dx, dy, _, _) = self.point_displacement(op)?;
+                    for _ in 0..self.gs.loop_count {
+                        let point = self.pop() as u32 as usize;
+                        if self.has(self.gs.gep2, point) {
+                            self.move_zp2(point, dx, dy, true)?;
+                        }
+                    }
+                    self.gs.loop_count = 1;
+                }
+                // SHC, SHZ
+                0x34..=0x37 => {
+                    let argument = self.pop();
+                    let (dx, dy, zone, reference) = self.point_displacement(op)?;
+                    let z2 = self.gs.gep2;
+                    let points = self.zones[z2].cur.len();
+                    let (start, limit) = if op < 0x36 {
+                        let contours = if z2 == 0 { 1 } else { self.zones[z2].ends.len() };
+                        if argument < 0 || argument as usize >= contours {
+                            return Err(Skip);
+                        }
+                        let contour = argument as usize;
+                        let start = if contour == 0 { 0 } else { self.zones[z2].ends[contour - 1] as usize + 1 };
+                        (start, if z2 == 0 { points } else { self.zones[z2].ends[contour] as usize + 1 })
+                    } else {
+                        if !(0..=1).contains(&argument) {
+                            return Err(Skip);
+                        }
+                        // The glyph's own points, not its phantom points.
+                        (0, if z2 == 0 { points } else { self.zones[z2].ends.last().map_or(0, |&e| e as usize + 1) })
+                    };
+                    for point in start..limit.min(points) {
+                        if zone != z2 || reference != point {
+                            self.move_zp2(point, dx, dy, false)?;
+                        }
+                    }
+                }
+                // SHPIX
+                0x38 => {
+                    self.loop_arguments(1)?;
+                    let amount = self.pop();
+                    let (dx, dy) = (mul_fix14(amount, self.gs.free.0), mul_fix14(amount, self.gs.free.1));
+                    for _ in 0..self.gs.loop_count {
+                        let point = self.pop() as u32 as usize;
+                        if self.has(self.gs.gep2, point) {
+                            self.move_zp2(point, dx, dy, true)?;
+                        }
+                    }
+                    self.gs.loop_count = 1;
+                }
+                // IP
+                0x39 => {
+                    self.loop_arguments(0)?;
+                    let twilight = self.gs.gep0 == 0 || self.gs.gep1 == 0 || self.gs.gep2 == 0;
+                    let (rp1, rp2) = (self.gs.rp1, self.gs.rp2);
+                    let valid = self.has(self.gs.gep0, rp1) && self.has(self.gs.gep1, rp2);
+                    let base = |this: &Self, zone: usize, point: usize| if twilight { this.org(zone, point) } else { this.orus(zone, point) };
+                    let (org_base, cur_base, old_range, cur_range) = if valid {
+                        let (org_base, cur_base) = (base(self, self.gs.gep0, rp1)?, self.cur(self.gs.gep0, rp1)?);
+                        let (o2, c2) = (base(self, self.gs.gep1, rp2)?, self.cur(self.gs.gep1, rp2)?);
+                        (
+                            org_base,
+                            cur_base,
+                            self.dual_project(o2.0.wrapping_sub(org_base.0), o2.1.wrapping_sub(org_base.1)),
+                            self.project(c2.0.wrapping_sub(cur_base.0), c2.1.wrapping_sub(cur_base.1)),
+                        )
+                    } else {
+                        ((0, 0), (0, 0), 0, 0)
+                    };
+                    for _ in 0..self.gs.loop_count {
+                        let point = self.pop() as u32 as usize;
+                        if !valid || !self.has(self.gs.gep2, point) {
+                            continue;
+                        }
+                        let (o, c) = (base(self, self.gs.gep2, point)?, self.cur(self.gs.gep2, point)?);
+                        let org_dist = self.dual_project(o.0.wrapping_sub(org_base.0), o.1.wrapping_sub(org_base.1));
+                        let cur_dist = self.project(c.0.wrapping_sub(cur_base.0), c.1.wrapping_sub(cur_base.1));
+                        let new_dist = if org_dist == 0 {
+                            0
+                        } else if old_range != 0 {
+                            mul_div(org_dist, cur_range, old_range)
+                        } else {
+                            org_dist
+                        };
+                        self.move_point(self.gs.gep2, point, new_dist.wrapping_sub(cur_dist))?;
+                    }
+                    self.gs.loop_count = 1;
+                }
+                // MSIRP
+                0x3A | 0x3B => {
+                    let (distance, point) = (self.pop(), self.pop() as u32 as usize);
+                    let (z0, z1, rp0) = (self.gs.gep0, self.gs.gep1, self.gs.rp0);
+                    if !self.has(z1, point) || !self.has(z0, rp0) {
+                        return Err(Skip);
+                    }
+                    if z1 == 0 {
+                        // A twilight point is made at the reference point.
+                        let origin = self.org(z0, rp0)?;
+                        self.zones[z1].org[point] = origin;
+                        self.move_orig(z1, point, distance)?;
+                        let org = self.org(z1, point)?;
+                        self.zones[z1].cur[point] = org;
+                    }
+                    let (p, r) = (self.cur(z1, point)?, self.cur(z0, rp0)?);
+                    let current = self.project(p.0.wrapping_sub(r.0), p.1.wrapping_sub(r.1));
+                    self.move_point(z1, point, distance.wrapping_sub(current))?;
+                    self.gs.rp1 = self.gs.rp0;
+                    self.gs.rp2 = point;
+                    if op & 1 != 0 {
+                        self.gs.rp0 = point;
+                    }
+                }
+                // ALIGNRP
+                0x3C => {
+                    self.loop_arguments(0)?;
+                    for _ in 0..self.gs.loop_count {
+                        let point = self.pop() as u32 as usize;
+                        if !self.has(self.gs.gep1, point) || !self.has(self.gs.gep0, self.gs.rp0) {
+                            continue;
+                        }
+                        let (p, r) = (self.cur(self.gs.gep1, point)?, self.cur(self.gs.gep0, self.gs.rp0)?);
+                        let distance = self.project(p.0.wrapping_sub(r.0), p.1.wrapping_sub(r.1));
+                        self.move_point(self.gs.gep1, point, distance.wrapping_neg())?;
+                    }
+                    self.gs.loop_count = 1;
+                }
+                // RTDG
+                0x3D => self.gs.round_state = 2,
+                // MIAP
+                0x3E | 0x3F => {
+                    let (entry, point) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
+                    let z0 = self.gs.gep0;
+                    // The reference points are set even when the move is left out.
+                    self.gs.rp0 = point;
+                    self.gs.rp1 = point;
+                    if !self.has(z0, point) {
+                        return Err(Skip);
+                    }
+                    let mut distance = self.cvt.get(entry).copied().ok_or(Skip)?;
+                    if z0 == 0 {
+                        let at = (mul_fix14(distance, self.gs.free.0), mul_fix14(distance, self.gs.free.1));
+                        self.zones[0].org[point] = at;
+                        self.zones[0].cur[point] = at;
+                    }
+                    let p = self.cur(z0, point)?;
+                    let current = self.project(p.0, p.1);
+                    if op & 1 != 0 {
+                        if (distance.wrapping_sub(current)).wrapping_abs() > self.gs.control_value_cutin {
+                            distance = current;
+                        }
+                        distance = self.round(distance);
+                    }
+                    self.move_point(z0, point, distance.wrapping_sub(current))?;
+                }
+                // NPUSHB, PUSHB
+                0x40 | 0xB0..=0xB7 => {
+                    let first = if op == 0x40 { self.ip + 2 } else { self.ip + 1 };
+                    for at in first..next {
+                        self.push(code[at] as i32)?;
+                    }
+                }
+                // NPUSHW, PUSHW
+                0x41 | 0xB8..=0xBF => {
+                    let first = if op == 0x41 { self.ip + 2 } else { self.ip + 1 };
+                    for at in (first..next).step_by(2) {
+                        self.push(be16(code, at) as i16 as i32)?;
+                    }
+                }
+                // WS, RS
+                0x42 => {
+                    let (value, index) = (self.pop(), self.pop() as u32 as usize);
+                    if let Some(slot) = self.storage.get_mut(index) {
+                        *slot = value;
+                    }
+                }
+                0x43 => {
+                    let index = self.pop() as u32 as usize;
+                    let value = self.storage.get(index).copied().unwrap_or(0);
+                    self.push(value)?;
+                }
+                // WCVTP, WCVTF, RCVT
+                0x44 | 0x70 => {
+                    let (value, index) = (self.pop(), self.pop() as u32 as usize);
+                    let value = if op == 0x70 { mul_fix(value, self.font_scale) } else { value };
+                    if let Some(slot) = self.cvt.get_mut(index) {
+                        *slot = value;
+                    }
+                }
+                0x45 => {
+                    let index = self.pop() as u32 as usize;
+                    let value = self.cvt.get(index).copied().unwrap_or(0);
+                    self.push(value)?;
+                }
+                // GC
+                0x46 | 0x47 => {
+                    let point = self.pop() as u32 as usize;
+                    let value = if !self.has(self.gs.gep2, point) {
+                        0
+                    } else if op & 1 != 0 {
+                        let p = self.org(self.gs.gep2, point)?;
+                        self.dual_project(p.0, p.1)
+                    } else {
+                        let p = self.cur(self.gs.gep2, point)?;
+                        self.project(p.0, p.1)
+                    };
+                    self.push(value)?;
+                }
+                // SCFS
+                0x48 => {
+                    let (value, point) = (self.pop(), self.pop() as u32 as usize);
+                    let z2 = self.gs.gep2;
+                    let p = self.cur(z2, point)?;
+                    let current = self.project(p.0, p.1);
+                    self.move_point(z2, point, value.wrapping_sub(current))?;
+                    if z2 == 0 {
+                        let cur = self.cur(0, point)?;
+                        self.zones[0].org[point] = cur;
+                    }
+                }
+                // MD
+                0x49 | 0x4A => {
+                    let (k, l) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
+                    let (z0, z1) = (self.gs.gep0, self.gs.gep1);
+                    let distance = if !self.has(z0, l) || !self.has(z1, k) {
+                        0
+                    } else if op & 1 != 0 {
+                        let (a, b) = (self.cur(z0, l)?, self.cur(z1, k)?);
+                        self.project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1))
+                    } else if z0 == 0 || z1 == 0 {
+                        let (a, b) = (self.org(z0, l)?, self.org(z1, k)?);
+                        self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1))
+                    } else {
+                        let (a, b) = (self.orus(z0, l)?, self.orus(z1, k)?);
+                        mul_fix(self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1)), self.scale)
+                    };
+                    self.push(distance)?;
+                }
+                // MPPEM, MPS
+                0x4B | 0x4C => self.push(self.ppem)?,
+                // FLIPON, FLIPOFF
+                0x4D => self.gs.auto_flip = true,
+                0x4E => self.gs.auto_flip = false,
+                // DEBUG
+                0x4F => return Err(Stop),
+                // LT, LTEQ, GT, GTEQ, EQ, NEQ
+                0x50..=0x55 => {
+                    let (b, a) = (self.pop(), self.pop());
+                    let result = match op {
+                        0x50 => a < b,
+                        0x51 => a <= b,
+                        0x52 => a > b,
+                        0x53 => a >= b,
+                        0x54 => a == b,
+                        _ => a != b,
+                    };
+                    self.push(result as i32)?;
+                }
+                // ODD, EVEN
+                0x56 | 0x57 => {
+                    let value = self.pop();
+                    let odd = self.round(value) & 127 == 64;
+                    self.push((odd == (op == 0x56)) as i32)?;
+                }
+                // IF: a false one skips to its ELSE or EIF.
+                0x58 => {
+                    if self.pop() == 0 {
+                        let mut depth = 1;
+                        loop {
+                            match self.skip()? {
+                                0x58 => depth += 1,
+                                0x1B if depth == 1 => break,
+                                0x59 => {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        self.ip += 1;
+                        jumped = true;
+                    }
+                }
+                // EIF
+                0x59 => {}
+                // AND, OR, NOT
+                0x5A | 0x5B => {
+                    let (b, a) = (self.pop(), self.pop());
+                    self.push(if op == 0x5A { a != 0 && b != 0 } else { a != 0 || b != 0 } as i32)?;
+                }
+                0x5C => {
+                    let a = self.pop();
+                    self.push((a == 0) as i32)?;
+                }
+                // DELTAP1, DELTAP2, DELTAP3
+                0x5D | 0x71 | 0x72 => {
+                    for (point, amount) in self.deltas(if op == 0x5D { 0 } else if op == 0x71 { 16 } else { 32 }) {
+                        if self.has(self.gs.gep0, point) {
+                            self.move_point(self.gs.gep0, point, amount)?;
+                        }
+                    }
+                }
+                // DELTAC1, DELTAC2, DELTAC3
+                0x73..=0x75 => {
+                    for (entry, amount) in self.deltas((op - 0x73) as i32 * 16) {
+                        if let Some(slot) = self.cvt.get_mut(entry) {
+                            *slot = slot.wrapping_add(amount);
+                        }
+                    }
+                }
+                // SDB, SDS
+                0x5E => self.gs.delta_base = self.pop(),
+                0x5F => {
+                    let shift = self.pop();
+                    if !(0..=6).contains(&shift) {
+                        return Err(Stop);
+                    }
+                    self.gs.delta_shift = shift;
+                }
+                // ADD, SUB, DIV, MUL
+                0x60..=0x63 => {
+                    let (b, a) = (self.pop(), self.pop());
+                    let value = match op {
+                        0x60 => a.wrapping_add(b),
+                        0x61 => a.wrapping_sub(b),
+                        0x62 => {
+                            if b == 0 {
+                                return Err(Stop);
+                            }
+                            mul_div_floor(a, 64, b)
+                        }
+                        _ => mul_div(a, b, 64),
+                    };
+                    self.push(value)?;
+                }
+                // ABS, NEG, FLOOR, CEILING
+                0x64..=0x67 => {
+                    let a = self.pop();
+                    let value = match op {
+                        0x64 => a.wrapping_abs(),
+                        0x65 => a.wrapping_neg(),
+                        0x66 => a & -64,
+                        _ => a.wrapping_add(63) & -64,
+                    };
+                    self.push(value)?;
+                }
+                // ROUND, NROUND
+                0x68..=0x6F => {
+                    let a = self.pop();
+                    let value = if op < 0x6C { self.round(a) } else { a };
+                    self.push(value)?;
+                }
+                // SROUND, S45ROUND
+                0x76 | 0x77 => {
+                    let selector = self.pop();
+                    self.set_super_round(if op == 0x76 { 0x4000 } else { 0x2D41 }, selector);
+                    self.gs.round_state = if op == 0x76 { 6 } else { 7 };
+                }
+                // JROT, JROF
+                0x78 | 0x79 => {
+                    let (condition, offset) = (self.pop(), self.pop());
+                    if (condition != 0) == (op == 0x78) {
+                        if offset == 0 {
+                            return Err(Stop);
+                        }
+                        self.ip = (self.ip as i64 + offset as i64).try_into().map_err(|_| Stop)?;
+                        jumped = true;
+                    }
+                }
+                // ROFF, RUTG, RDTG
+                0x7A => self.gs.round_state = 5,
+                0x7C => self.gs.round_state = 4,
+                0x7D => self.gs.round_state = 3,
+                // SANGW, AA
+                0x7E | 0x7F => {
+                    self.pop();
+                }
+                // FLIPPT
+                0x80 => {
+                    self.loop_arguments(0)?;
+                    for _ in 0..self.gs.loop_count {
+                        let point = self.pop() as u32 as usize;
+                        if let Some(flags) = self.zones[self.gs.gep1].flags.get_mut(point) {
+                            *flags ^= ON_CURVE;
+                        }
+                    }
+                    self.gs.loop_count = 1;
+                }
+                // FLIPRGON, FLIPRGOFF
+                0x81 | 0x82 => {
+                    let (last, first) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
+                    let flags = &mut self.zones[self.gs.gep1].flags;
+                    if first < flags.len() && last < flags.len() {
+                        for point in first..=last {
+                            if op == 0x81 {
+                                flags[point] |= ON_CURVE;
+                            } else {
+                                flags[point] &= !ON_CURVE;
+                            }
+                        }
+                    }
+                }
+                // SCANCTRL, SCANTYPE: for the rasteriser, not for advances.
+                0x85 | 0x8D => {
+                    self.pop();
+                }
+                // SDPVTL
+                0x86 | 0x87 => {
+                    let (top, under) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
+                    let (z1, z2) = (self.gs.gep1, self.gs.gep2);
+                    let vector = |a: Point, b: Point| {
+                        let (mut x, mut y) = (a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1));
+                        let mut perpendicular = op & 1 != 0;
+                        if x == 0 && y == 0 {
+                            x = 0x4000;
+                            perpendicular = false;
+                        }
+                        if perpendicular {
+                            (x, y) = (y.wrapping_neg(), x);
+                        }
+                        normalize(x, y)
+                    };
+                    if let Some(v) = vector(self.org(z1, under)?, self.org(z2, top)?) {
+                        self.gs.dual = v;
+                    }
+                    if let Some(v) = vector(self.cur(z1, under)?, self.cur(z2, top)?) {
+                        self.gs.proj = v;
+                    }
+                    self.compute_funcs();
+                }
+                // GETINFO: the black-and-white rasteriser, version 35;
+                // not rotated, not stretched, no ClearType.
+                0x88 => {
+                    let selector = self.pop();
+                    self.push(if selector & 1 != 0 { 35 } else { 0 })?;
+                }
+                // ROLL
+                0x8A => {
+                    let (a, b, c) = (self.pop(), self.pop(), self.pop());
+                    self.push(b)?;
+                    self.push(a)?;
+                    self.push(c)?;
+                }
+                // MAX, MIN
+                0x8B | 0x8C => {
+                    let (b, a) = (self.pop(), self.pop());
+                    self.push(if op == 0x8B { a.max(b) } else { a.min(b) })?;
+                }
+                // INSTCTRL
+                0x8E => {
+                    let (selector, value) = (self.pop(), self.pop());
+                    if !(1..=3).contains(&selector) {
+                        return Err(Skip);
+                    }
+                    let flag = 1i32 << (selector - 1);
+                    if value != 0 && value != flag {
+                        return Err(Skip);
+                    }
+                    // Only `prep` may set it.
+                    if self.started == PREP && selector < 3 {
+                        self.gs.instruct_control = (self.gs.instruct_control & !(flag as u8)) | value as u8;
+                    }
+                }
+                // MDRP
+                0xC0..=0xDF => {
+                    let point = self.pop() as u32 as usize;
+                    let (z0, z1, rp0) = (self.gs.gep0, self.gs.gep1, self.gs.rp0);
+                    // The reference points are set even when the move is left out.
+                    self.gs.rp1 = rp0;
+                    self.gs.rp2 = point;
+                    if op & 16 != 0 {
+                        self.gs.rp0 = point;
+                    }
+                    if !self.has(z1, point) || !self.has(z0, rp0) {
+                        return Err(Skip);
+                    }
+                    let mut org_dist = if z0 == 0 || z1 == 0 {
+                        let (a, b) = (self.org(z1, point)?, self.org(z0, rp0)?);
+                        self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1))
+                    } else {
+                        let (a, b) = (self.orus(z1, point)?, self.orus(z0, rp0)?);
+                        mul_fix(self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1)), self.scale)
+                    };
+                    if (org_dist.wrapping_sub(self.gs.single_width_value)).wrapping_abs() < self.gs.single_width_cutin {
+                        org_dist = if org_dist >= 0 { self.gs.single_width_value } else { -self.gs.single_width_value };
+                    }
+                    let mut distance = if op & 4 != 0 { self.round(org_dist) } else { org_dist };
+                    if op & 8 != 0 {
+                        let minimum = self.gs.minimum_distance;
+                        if org_dist >= 0 {
+                            distance = distance.max(minimum);
+                        } else {
+                            distance = distance.min(-minimum);
+                        }
+                    }
+                    let (p, r) = (self.cur(z1, point)?, self.cur(z0, rp0)?);
+                    let current = self.project(p.0.wrapping_sub(r.0), p.1.wrapping_sub(r.1));
+                    self.move_point(z1, point, distance.wrapping_sub(current))?;
+                }
+                // MIRP
+                0xE0..=0xFF => {
+                    let (entry, point) = (self.pop(), self.pop() as u32 as usize);
+                    let (z0, z1, rp0) = (self.gs.gep0, self.gs.gep1, self.gs.rp0);
+                    // The reference points are set even when the move is left out.
+                    self.gs.rp1 = rp0;
+                    if op & 16 != 0 {
+                        self.gs.rp0 = point;
+                    }
+                    self.gs.rp2 = point;
+                    if !self.has(z1, point) || !self.has(z0, rp0) {
+                        return Err(Skip);
+                    }
+                    // Entry -1 is 0.
+                    let mut cvt_dist = if entry == -1 { 0 } else { self.cvt.get(entry as u32 as usize).copied().ok_or(Skip)? };
+                    if (cvt_dist.wrapping_sub(self.gs.single_width_value)).wrapping_abs() < self.gs.single_width_cutin {
+                        cvt_dist = if cvt_dist >= 0 { self.gs.single_width_value } else { -self.gs.single_width_value };
+                    }
+                    if z1 == 0 {
+                        // A twilight point is made that far from the reference point.
+                        let r = self.org(z0, rp0)?;
+                        let at = (r.0.wrapping_add(mul_fix14(cvt_dist, self.gs.free.0)), r.1.wrapping_add(mul_fix14(cvt_dist, self.gs.free.1)));
+                        self.zones[0].org[point] = at;
+                        self.zones[0].cur[point] = at;
+                    }
+                    let (po, ro) = (self.org(z1, point)?, self.org(z0, rp0)?);
+                    let org_dist = self.dual_project(po.0.wrapping_sub(ro.0), po.1.wrapping_sub(ro.1));
+                    let (pc, rc) = (self.cur(z1, point)?, self.cur(z0, rp0)?);
+                    let cur_dist = self.project(pc.0.wrapping_sub(rc.0), pc.1.wrapping_sub(rc.1));
+                    if self.gs.auto_flip && (org_dist ^ cvt_dist) < 0 {
+                        cvt_dist = cvt_dist.wrapping_neg();
+                    }
+                    let mut distance = if op & 4 != 0 {
+                        // The cut-in only between points of one zone.
+                        if z0 == z1 && (cvt_dist.wrapping_sub(org_dist)).wrapping_abs() > self.gs.control_value_cutin {
+                            cvt_dist = org_dist;
+                        }
+                        self.round(cvt_dist)
+                    } else {
+                        cvt_dist
+                    };
+                    if op & 8 != 0 {
+                        let minimum = self.gs.minimum_distance;
+                        if org_dist >= 0 {
+                            distance = distance.max(minimum);
+                        } else {
+                            distance = distance.min(-minimum);
+                        }
+                    }
+                    self.move_point(z1, point, distance.wrapping_sub(cur_dist))?;
+                }
+                // An instruction the font defined, else an error.
+                _ => {
+                    let def = self.idefs.iter().find(|(opcode, _)| *opcode == op).map(|&(_, def)| def).ok_or(Stop)?;
+                    self.call(def, 1, next)?;
+                    jumped = true;
+                }
+            }
+        }
+        Ok(jumped)
+    }
+
+    /// Pop a DELTA instruction's pairs; those for this size, as (point or
+    /// control value, amount). Windows reads the pairs from the lowest on
+    /// the stack up and expects them sorted by size: it halves its way
+    /// towards the first pair of this size (looking at the pair in the
+    /// middle of what is left), then goes pair by pair and stops at the
+    /// first one for a larger size. A list that is not sorted loses
+    /// pairs that FreeType, which applies every pair, does not: DejaVu
+    /// Sans Oblique's `l` has "16 then 14" for its advance, and at 14
+    /// pixels Windows leaves the advance alone; its `j` has "16, 15, 14,
+    /// 13", and Windows applies none of them at any size.
+    fn deltas(&mut self, base: i32) -> Vec<(usize, i32)> {
+        let count = self.pop().max(0) as usize;
+        let taken = (count * 2).min(self.stack.len() & !1);
+        let pairs = self.stack.split_off(self.stack.len() - taken);
+        if taken < count * 2 {
+            self.stack.clear();
+        }
+        let size = self.ppem - base - self.gs.delta_base;
+        let mut found = Vec::new();
+        if !(0..16).contains(&size) {
+            return found;
+        }
+        let mut first = 0;
+        let mut half = (pairs.len() >> 1) & !1;
+        while half > 2 {
+            if (pairs[first + half] & 0xF0) >> 4 < size {
+                first += half;
+            }
+            half = (half >> 1) & !1;
+        }
+        for pair in pairs[first..].chunks_exact(2) {
+            let (argument, target) = (pair[0], pair[1]);
+            let at = (argument & 0xF0) >> 4;
+            if at > size {
+                break;
+            }
+            if at == size {
+                let mut steps = (argument & 0xF) - 8;
+                if steps >= 0 {
+                    steps += 1;
+                }
+                found.push((target as u32 as usize, steps * (1 << (6 - self.gs.delta_shift))));
+            }
+        }
+        found
+    }
+
+    /// IUP: the points the program left alone follow their touched
+    /// neighbours on the contour.
+    fn interpolate_untouched(&mut self, x: bool) {
+        let mask = if x { TOUCH_X } else { TOUCH_Y };
+        let zone = &mut self.zones[1];
+        let get = |p: &Point| if x { p.0 } else { p.1 };
+        let orgs: Vec<i32> = zone.org.iter().map(get).collect();
+        let orus: Vec<i32> = zone.orus.iter().map(get).collect();
+        let mut curs: Vec<i32> = zone.cur.iter().map(get).collect();
+        let points = curs.len();
+        let mut point = 0usize;
+        for &end in &zone.ends {
+            let end = (end as usize).min(points.saturating_sub(1));
+            let first = point;
+            while point <= end && zone.flags[point] & mask == 0 {
+                point += 1;
+            }
+            if point <= end {
+                let first_touched = point;
+                let mut touched = point;
+                point += 1;
+                while point <= end {
+                    if zone.flags[point] & mask != 0 {
+                        interpolate(&orgs, &orus, &mut curs, touched + 1, point as isize - 1, touched, point);
+                        touched = point;
+                    }
+                    point += 1;
+                }
+                if touched == first_touched {
+                    let shift = curs[touched].wrapping_sub(orgs[touched]);
+                    if shift != 0 {
+                        for (i, value) in curs.iter_mut().enumerate().take(end + 1).skip(first) {
+                            if i != touched {
+                                *value = value.wrapping_add(shift);
+                            }
+                        }
+                    }
+                } else {
+                    interpolate(&orgs, &orus, &mut curs, touched + 1, end as isize, touched, first_touched);
+                    if first_touched > 0 {
+                        interpolate(&orgs, &orus, &mut curs, first, first_touched as isize - 1, touched, first_touched);
+                    }
+                }
+            }
+            point = point.max(end + 1);
+        }
+        for (p, value) in zone.cur.iter_mut().zip(curs) {
+            if x {
+                p.0 = value;
+            } else {
+                p.1 = value;
+            }
+        }
+    }
+}
+
+/// Points `first..=last` between two touched ones: outside them they
+/// shift with the nearer, between them they keep their share of the way.
+fn interpolate(orgs: &[i32], orus: &[i32], curs: &mut [i32], first: usize, last: isize, ref1: usize, ref2: usize) {
+    if last < first as isize || ref1 >= curs.len() || ref2 >= curs.len() {
+        return;
+    }
+    let last = (last as usize).min(curs.len() - 1);
+    let (mut ref1, mut ref2) = (ref1, ref2);
+    if orus[ref1] > orus[ref2] {
+        core::mem::swap(&mut ref1, &mut ref2);
+    }
+    let (orus1, orus2) = (orus[ref1], orus[ref2]);
+    let (org1, org2, cur1, cur2) = (orgs[ref1], orgs[ref2], curs[ref1], curs[ref2]);
+    let (delta1, delta2) = (cur1.wrapping_sub(org1), cur2.wrapping_sub(org2));
+    let flat = cur1 == cur2 || orus1 == orus2;
+    let mut scale = None;
+    for i in first..=last {
+        let x = orgs[i];
+        curs[i] = if x <= org1 {
+            x.wrapping_add(delta1)
+        } else if x >= org2 {
+            x.wrapping_add(delta2)
+        } else if flat {
+            cur1
+        } else {
+            let scale = *scale.get_or_insert_with(|| div_fix(cur2.wrapping_sub(cur1), orus2.wrapping_sub(orus1)));
+            cur1.wrapping_add(mul_fix(orus[i].wrapping_sub(orus1), scale))
+        };
+    }
+}
+
+/// A font's programs run for one size: what `fpgm` and `prep` left.
+pub struct Size {
+    ppem: i32,
+    scale: i32,
+    cvt: Vec<i32>,
+    storage: Vec<i32>,
+    fdefs: Vec<Option<Def>>,
+    idefs: Vec<(u8, Def)>,
+    gs: Gs,
+    twilight: Zone,
+    stack_limit: usize,
+    /// The glyph programs may run (`prep` ran and did not turn them off).
+    usable: bool,
+}
+
+/// A glyph loaded and hinted: its points and the four phantom points.
+struct Loaded {
+    points: Vec<Point>,
+    flags: Vec<u8>,
+    ends: Vec<u16>,
+    phantom: [Point; 4],
+}
+
+impl Size {
+    /// Run the font's `fpgm` and `prep` for `ppem` pixels per em.
+    pub fn new(source: &Source, ppem: i32) -> Size {
+        let scale = div_fix(ppem << 6, source.upem.max(1));
+        let entries = source.cvt.len() / 2;
+        let mut size = Size {
+            ppem,
+            scale,
+            cvt: (0..entries).map(|i| mul_fix(be16(source.cvt, i * 2) as i16 as i32, scale)).collect(),
+            storage: vec![0; be16(source.maxp, 18) as usize],
+            fdefs: Vec::new(),
+            idefs: Vec::new(),
+            gs: DEFAULT_GS,
+            twilight: Zone::sized(be16(source.maxp, 16) as usize + 4),
+            stack_limit: be16(source.maxp, 24) as usize + 32,
+            usable: false,
+        };
+        if source.glyf.is_empty() || !(1..=4096).contains(&ppem) {
+            return size;
+        }
+        let mut exec = size.exec(source, &[], Zone::default(), scale);
+        // A font program that stops early leaves the functions it defined.
+        let _ = exec.run(FPGM);
+        exec.gs = DEFAULT_GS;
+        let ran = exec.run(PREP).is_ok();
+        // The glyphs start from prep's graphics state, but for these.
+        exec.gs.dual = X_AXIS;
+        exec.gs.proj = X_AXIS;
+        exec.gs.free = X_AXIS;
+        exec.gs.rp0 = 0;
+        exec.gs.rp1 = 0;
+        exec.gs.rp2 = 0;
+        exec.gs.gep0 = 1;
+        exec.gs.gep1 = 1;
+        exec.gs.gep2 = 1;
+        exec.gs.loop_count = 1;
+        let Exec { cvt, storage, fdefs, idefs, gs, zones: [twilight, _], .. } = exec;
+        size.cvt = cvt;
+        size.storage = storage;
+        size.fdefs = fdefs;
+        size.idefs = idefs;
+        size.twilight = twilight;
+        size.usable = ran && gs.instruct_control & 1 == 0;
+        size.gs = if gs.instruct_control & 2 != 0 { Gs { instruct_control: gs.instruct_control, ..DEFAULT_GS } } else { gs };
+        size
+    }
+
+    fn exec<'a>(&self, source: &'a Source, glyph_code: &'a [u8], zone: Zone, scale: i32) -> Exec<'a> {
+        Exec {
+            ppem: self.ppem,
+            font_scale: self.scale,
+            scale,
+            stack: Vec::new(),
+            stack_limit: self.stack_limit,
+            cvt: self.cvt.clone(),
+            storage: self.storage.clone(),
+            fdefs: self.fdefs.clone(),
+            idefs: self.idefs.clone(),
+            gs: self.gs,
+            zones: [self.twilight.clone(), zone],
+            code: [source.fpgm, source.prep, glyph_code],
+            started: GLYPH,
+            range: GLYPH,
+            ip: 0,
+            calls: Vec::new(),
+            period: 64,
+            phase: 0,
+            threshold: 0,
+            f_dot_p: 0x4000,
+            steps: 0,
+        }
+    }
+
+    /// The glyph's advance width in pixels, as its program leaves it
+    /// (None: the font's programs do not run at this size).
+    pub fn advance(&self, source: &Source, glyph: u16) -> Option<i32> {
+        if !self.usable {
+            return None;
+        }
+        let loaded = self.load(source, glyph, 0)?;
+        Some((loaded.phantom[1].0.wrapping_sub(loaded.phantom[0].0).wrapping_add(32)) >> 6)
+    }
+
+    /// Run a glyph's program over its points (the phantom points last).
+    fn hint(&self, source: &Source, zone: &mut Zone, code: &[u8], composite: bool) {
+        let points = zone.cur.len();
+        zone.org = zone.cur.clone();
+        if composite {
+            zone.orus = zone.cur.clone();
+        }
+        // The origin and the advance start on whole pixels.
+        zone.cur[points - 4].0 = zone.cur[points - 4].0.wrapping_add(32) & -64;
+        zone.cur[points - 3].0 = zone.cur[points - 3].0.wrapping_add(32) & -64;
+        zone.cur[points - 2].1 = zone.cur[points - 2].1.wrapping_add(32) & -64;
+        zone.cur[points - 1].1 = zone.cur[points - 1].1.wrapping_add(32) & -64;
+        if code.is_empty() {
+            return;
+        }
+        let mut exec = self.exec(source, code, core::mem::take(zone), if composite { 0x10000 } else { self.scale });
+        // A program that stops on an error leaves what it did until then.
+        let _ = exec.run(GLYPH);
+        let [_, hinted] = exec.zones;
+        *zone = hinted;
+    }
+
+    fn load(&self, source: &Source, glyph: u16, depth: u32) -> Option<Loaded> {
+        let g = glyph as usize;
+        let (start, end) = (*source.loca.get(g)? as usize, *source.loca.get(g + 1)? as usize);
+        let advance = source.advances.get(g).copied().unwrap_or(0) as i32;
+        let bearing = source.bearings.get(g).copied().unwrap_or(0) as i32;
+        let data = if end > start { source.glyf.get(start..end)? } else { &[] };
+        let scale = |v: i32| mul_fix(v, self.scale);
+        let x_min = if data.len() >= 10 { be16(data, 2) as i16 as i32 } else { 0 };
+        let origin = x_min - bearing;
+        let units = [(origin, 0), (origin + advance, 0), (0, source.typo.0), (0, source.typo.1)];
+        let scaled = units.map(|(x, y)| (scale(x), scale(y)));
+        let contours = if data.len() >= 10 { be16(data, 0) as i16 } else { 0 };
+        if contours == 0 {
+            return Some(Loaded { points: Vec::new(), flags: Vec::new(), ends: Vec::new(), phantom: scaled });
+        }
+        if contours > 0 {
+            let contours = contours as usize;
+            let ends: Vec<u16> = (0..contours).map(|i| be16(data, 10 + i * 2)).collect();
+            let count = *ends.last()? as usize + 1;
+            let mut at = 10 + contours * 2;
+            let code_length = be16(data, at) as usize;
+            let code = data.get(at + 2..at + 2 + code_length)?;
+            at += 2 + code_length;
+            let mut flags = Vec::with_capacity(count + 4);
+            while flags.len() < count {
+                let flag = *data.get(at)?;
+                at += 1;
+                flags.push(flag);
+                if flag & 8 != 0 {
+                    let repeat = *data.get(at)?;
+                    at += 1;
+                    for _ in 0..repeat {
+                        if flags.len() < count {
+                            flags.push(flag);
+                        }
+                    }
+                }
+            }
+            let mut zone = Zone::sized(count + 4);
+            for (axis, short, same) in [(0, 2u8, 0x10u8), (1, 4, 0x20)] {
+                let mut value = 0i32;
+                for (i, &flag) in flags.iter().enumerate() {
+                    if flag & short != 0 {
+                        let byte = *data.get(at)? as i32;
+                        at += 1;
+                        value += if flag & same != 0 { byte } else { -byte };
+                    } else if flag & same == 0 {
+                        value += be16(data.get(at..at + 2)?, 0) as i16 as i32;
+                        at += 2;
+                    }
+                    if axis == 0 {
+                        zone.orus[i].0 = value;
+                    } else {
+                        zone.orus[i].1 = value;
+                    }
+                }
+            }
+            for (i, flag) in flags.iter().enumerate() {
+                zone.flags[i] = flag & ON_CURVE;
+            }
+            zone.orus[count..].copy_from_slice(&units);
+            for i in 0..count + 4 {
+                zone.cur[i] = (scale(zone.orus[i].0), scale(zone.orus[i].1));
+            }
+            zone.ends = ends;
+            self.hint(source, &mut zone, code, false);
+            let phantom = [zone.cur[count], zone.cur[count + 1], zone.cur[count + 2], zone.cur[count + 3]];
+            zone.cur.truncate(count);
+            zone.flags.truncate(count);
+            return Some(Loaded { points: zone.cur, flags: zone.flags, ends: zone.ends, phantom });
+        }
+        // A composite: its components, each hinted by its own program,
+        // placed, and then the composite's own program over them all.
+        if depth >= COMPONENT_DEPTH {
+            return None;
+        }
+        let mut zone = Zone::default();
+        let mut phantom = scaled;
+        let mut at = 10;
+        let mut instructions = false;
+        loop {
+            let flags = be16(data.get(at..at + 4)?, 0);
+            let component = be16(data, at + 2);
+            at += 4;
+            let (arg1, arg2) = if flags & 1 != 0 {
+                let args = (be16(data.get(at..at + 4)?, 0), be16(data, at + 2));
+                at += 4;
+                if flags & 2 != 0 {
+                    (args.0 as i16 as i32, args.1 as i16 as i32)
+                } else {
+                    (args.0 as i32, args.1 as i32)
+                }
+            } else {
+                let args = (*data.get(at)?, *data.get(at + 1)?);
+                at += 2;
+                if flags & 2 != 0 {
+                    (args.0 as i8 as i32, args.1 as i8 as i32)
+                } else {
+                    (args.0 as i32, args.1 as i32)
+                }
+            };
+            // The transform, 2.14 as 16.16: xx, yx, xy, yy.
+            let fixed = |at: usize| be16(data, at) as i16 as i32 * 4;
+            let mut matrix = [0x10000, 0, 0, 0x10000];
+            let has_scale = flags & (8 | 0x40 | 0x80) != 0;
+            if flags & 8 != 0 {
+                data.get(at..at + 2)?;
+                matrix = [fixed(at), 0, 0, fixed(at)];
+                at += 2;
+            } else if flags & 0x40 != 0 {
+                data.get(at..at + 4)?;
+                matrix = [fixed(at), 0, 0, fixed(at + 2)];
+                at += 4;
+            } else if flags & 0x80 != 0 {
+                data.get(at..at + 8)?;
+                matrix = [fixed(at), fixed(at + 2), fixed(at + 4), fixed(at + 6)];
+                at += 8;
+            }
+            let loaded = self.load(source, component, depth + 1)?;
+            // USE_MY_METRICS: the composite's origin and advance are this
+            // component's.
+            if flags & 0x200 != 0 {
+                phantom = loaded.phantom;
+            }
+            let base = zone.cur.len();
+            if !loaded.points.is_empty() {
+                let mut points = loaded.points;
+                if has_scale {
+                    for p in &mut points {
+                        *p = (mul_fix(p.0, matrix[0]).wrapping_add(mul_fix(p.1, matrix[2])), mul_fix(p.0, matrix[1]).wrapping_add(mul_fix(p.1, matrix[3])));
+                    }
+                }
+                let (dx, dy) = if flags & 2 == 0 {
+                    // The component's point arg2 lands on point arg1 of those before it.
+                    let (anchor, own) = (*zone.cur.get(arg1 as usize)?, *points.get(arg2 as usize)?);
+                    (anchor.0.wrapping_sub(own.0), anchor.1.wrapping_sub(own.1))
+                } else {
+                    let (mut x, mut y) = (arg1, arg2);
+                    if has_scale && flags & 0x800 != 0 {
+                        let hypot = |a: i32, b: i32| sqrt(a as f64 * a as f64 + b as f64 * b as f64) as i32;
+                        x = mul_fix(x, hypot(matrix[0], matrix[2]));
+                        y = mul_fix(y, hypot(matrix[3], matrix[1]));
+                    }
+                    let (mut x, mut y) = (scale(x), scale(y));
+                    // ROUND_XY_TO_GRID
+                    if flags & 4 != 0 {
+                        x = x.wrapping_add(32) & -64;
+                        y = y.wrapping_add(32) & -64;
+                    }
+                    (x, y)
+                };
+                for p in &mut points {
+                    *p = (p.0.wrapping_add(dx), p.1.wrapping_add(dy));
+                }
+                zone.cur.extend(points);
+                zone.flags.extend(loaded.flags.iter().map(|f| f & ON_CURVE));
+                zone.ends.extend(loaded.ends.iter().map(|&e| e.wrapping_add(base as u16)));
+            }
+            if flags & 0x100 != 0 {
+                instructions = true;
+            }
+            if flags & 0x20 == 0 {
+                break;
+            }
+        }
+        let code = if instructions {
+            let length = be16(data.get(at..at + 2)?, 0) as usize;
+            data.get(at + 2..at + 2 + length).unwrap_or(&[])
+        } else {
+            &[]
+        };
+        if !code.is_empty() {
+            let count = zone.cur.len();
+            zone.cur.extend(phantom);
+            zone.flags.extend([0; 4]);
+            zone.org = Vec::new();
+            zone.orus = Vec::new();
+            self.hint(source, &mut zone, code, true);
+            phantom = [zone.cur[count], zone.cur[count + 1], zone.cur[count + 2], zone.cur[count + 3]];
+            zone.cur.truncate(count);
+            zone.flags.truncate(count);
+        }
+        Some(Loaded { points: zone.cur, flags: zone.flags, ends: zone.ends, phantom })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The interpreter on a font made here: one triangle, 1024 units wide
+    //! of 2048 per em, whose program is the test's. Its points are 0 to
+    //! 2, its origin point 3 and its advance point 4. (The fonts OTW
+    //! ships are checked against Windows in `ttfont/advance_tests.rs`.)
+    use super::*;
+
+    const SHPIX: u8 = 0x38;
+    const DELTAP1: u8 = 0x5D;
+    const ADVANCE: u8 = 4;
+
+    /// A simple glyph: one contour of these points, and its program.
+    fn glyph(points: &[(i16, i16)], code: &[u8]) -> Vec<u8> {
+        let mut data = Vec::new();
+        let word = |data: &mut Vec<u8>, v: i16| data.extend(v.to_be_bytes());
+        word(&mut data, 1);
+        let x_min = points.iter().map(|p| p.0).min().unwrap();
+        for v in [x_min, 0, 0, 0, points.len() as i16 - 1, code.len() as i16] {
+            word(&mut data, v);
+        }
+        data.extend(code);
+        data.extend(points.iter().map(|_| 1u8));
+        let mut last = 0;
+        for p in points {
+            word(&mut data, p.0 - last);
+            last = p.0;
+        }
+        last = 0;
+        for p in points {
+            word(&mut data, p.1 - last);
+            last = p.1;
+        }
+        data
+    }
+
+    const TRIANGLE: [(i16, i16); 3] = [(100, 0), (900, 0), (500, 1400)];
+
+    /// The advance of the triangle with this program at `ppem`, in a font
+    /// with these `fpgm` and `prep`.
+    fn advance_in(fpgm: &[u8], prep: &[u8], code: &[u8], ppem: i32) -> Option<i32> {
+        let glyf = glyph(&TRIANGLE, code);
+        let loca = [0, glyf.len() as u32];
+        let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024], bearings: &[100], cvt: &[0, 100], fpgm, prep, maxp: &[], typo: (1500, -500) };
+        Size::new(&source, ppem).advance(&source, 0)
+    }
+
+    fn advance(code: &[u8], ppem: i32) -> i32 {
+        advance_in(&[], &[], code, ppem).unwrap()
+    }
+
+    #[test]
+    fn a_glyph_without_a_program_has_its_design_width_rounded() {
+        assert_eq!(advance(&[], 16), 8);
+        assert_eq!(advance(&[], 13), 7);
+        assert_eq!(advance(&[], 11), 6);
+    }
+
+    #[test]
+    fn a_program_moves_the_advance_point() {
+        // PUSHB[2] point, a pixel; SHPIX.
+        assert_eq!(advance(&[0xB1, ADVANCE, 64, SHPIX], 16), 9);
+        // The origin point the other way: wider too.
+        assert_eq!(advance(&[0xB1, 3, 64, SHPIX], 16), 7);
+        // Less than half a pixel is rounded away.
+        assert_eq!(advance(&[0xB1, ADVANCE, 31, SHPIX], 16), 8);
+        assert_eq!(advance(&[0xB1, ADVANCE, 32, SHPIX], 16), 9);
+    }
+
+    /// A DELTAP argument: a pixel less at `ppem` (delta base 9, shift 3).
+    fn less_at(ppem: u8) -> u8 {
+        (ppem - 9) << 4
+    }
+
+    #[test]
+    fn delta_pairs_sorted_by_size_apply_at_their_sizes() {
+        let code = [0xB4, less_at(14), ADVANCE, less_at(16), ADVANCE, 2, DELTAP1];
+        assert_eq!([13, 14, 15, 16].map(|ppem| advance(&code, ppem)), [7, 6, 8, 7]);
+    }
+
+    /// Windows stops at the first pair for a larger size (DejaVu Sans
+    /// Oblique's `l`: FreeType takes the pixel off at 14 as well).
+    #[test]
+    fn a_delta_pair_after_one_for_a_larger_size_is_not_applied() {
+        let code = [0xB4, less_at(16), ADVANCE, less_at(14), ADVANCE, 2, DELTAP1];
+        assert_eq!([14, 16].map(|ppem| advance(&code, ppem)), [7, 7]);
+    }
+
+    /// With four pairs or more Windows first halves its way into the
+    /// list, taking it for sorted: of "16, 15, 14, 13" (DejaVu Sans
+    /// Oblique's `j`) none is ever applied.
+    #[test]
+    fn a_long_delta_list_sorted_downwards_applies_nothing() {
+        let code = [0x40, 9, less_at(16), ADVANCE, less_at(15), ADVANCE, less_at(14), ADVANCE, less_at(13), ADVANCE, 4, DELTAP1];
+        assert_eq!([13, 14, 15, 16].map(|ppem| advance(&code, ppem)), [7, 7, 8, 8]);
+        let sorted = [0x40, 9, less_at(13), ADVANCE, less_at(14), ADVANCE, less_at(15), ADVANCE, less_at(16), ADVANCE, 4, DELTAP1];
+        assert_eq!([13, 14, 15, 16].map(|ppem| advance(&sorted, ppem)), [6, 6, 7, 7]);
+    }
+
+    #[test]
+    fn functions_of_the_font_program_are_called_from_a_glyph() {
+        // fpgm: PUSHB[0] 7 FDEF (PUSHB[2] point, two pixels; SHPIX) ENDF.
+        let fpgm = [0xB0, 7, 0x2C, 0xB1, ADVANCE, 128, SHPIX, 0x2D];
+        // PUSHB[0] 7 CALL; and LOOPCALL three times.
+        assert_eq!(advance_in(&fpgm, &[], &[0xB0, 7, 0x2B], 16), Some(10));
+        assert_eq!(advance_in(&fpgm, &[], &[0xB1, 3, 7, 0x2A], 16), Some(14));
+        // A function nobody defined stops the program; what it did stays.
+        assert_eq!(advance_in(&fpgm, &[], &[0xB1, ADVANCE, 64, SHPIX, 0xB0, 9, 0x2B, 0xB1, ADVANCE, 64, SHPIX], 16), Some(9));
+    }
+
+    #[test]
+    fn the_control_values_are_scaled_for_the_size() {
+        // PUSHB[1] point, entry 0 (100 units); MIAP without rounding: the
+        // advance point goes to 100 units from the origin, 50/64 at 16
+        // pixels, a pixel when rounded.
+        assert_eq!(advance(&[0xB1, ADVANCE, 0, 0x3E], 16), 1);
+        // At 64 pixels 100 units are 3.125 pixels.
+        assert_eq!(advance(&[0xB1, ADVANCE, 0, 0x3E], 64), 3);
+        // MPPEM, PUSHB[0] 16, GT, IF ... EIF: only above 16.
+        let above = [0x4B, 0xB0, 16, 0x52, 0x58, 0xB1, ADVANCE, 64, SHPIX, 0x59];
+        assert_eq!([16, 17].map(|ppem| advance(&above, ppem)), [8, 10]);
+    }
+
+    #[test]
+    fn prep_may_turn_the_glyph_programs_off() {
+        // PUSHB[1] 1 1 INSTCTRL: no instructions at this size.
+        assert_eq!(advance_in(&[], &[0xB1, 1, 1, 0x8E], &[0xB1, ADVANCE, 64, SHPIX], 16), None);
+        // MPPEM, PUSHB[0] 9, LT, IF ... EIF: only below 9 (Liberation Mono).
+        let small = [0x4B, 0xB0, 9, 0x50, 0x58, 0xB1, 1, 1, 0x8E, 0x59];
+        assert_eq!(advance_in(&[], &small, &[0xB1, ADVANCE, 64, SHPIX], 8), None);
+        assert_eq!(advance_in(&[], &small, &[0xB1, ADVANCE, 64, SHPIX], 9), Some(6));
+    }
+
+    /// DejaVu Serif's long s at 21 pixels gives SHZ a zone 18: that
+    /// instruction is left out and the program goes on.
+    #[test]
+    fn an_instruction_naming_what_is_not_there_is_left_out() {
+        assert_eq!(advance(&[0xB0, 18, 0x37, 0xB1, ADVANCE, 64, SHPIX], 16), 9);
+        // A point the glyph does not have.
+        assert_eq!(advance(&[0xB1, 40, 64, SHPIX, 0xB1, ADVANCE, 64, SHPIX], 16), 9);
+        // An opcode that is none stops the program.
+        assert_eq!(advance(&[0xB1, ADVANCE, 64, SHPIX, 0x28, 0xB1, ADVANCE, 64, SHPIX], 16), 9);
+        // A program that never ends is stopped.
+        assert_eq!(advance(&[0xB8, 0xFF, 0xFD, 0x1C], 16), 8);
+    }
+
+    #[test]
+    fn a_composite_takes_the_metrics_of_the_component_that_says_so() {
+        // Glyph 0: the triangle, its program a pixel wider. Glyph 1: it
+        // again, 300 units to the right, USE_MY_METRICS; glyph 2 without.
+        let first = glyph(&TRIANGLE, &[0xB1, ADVANCE, 64, SHPIX]);
+        let composite = |flags: u16| {
+            let mut data = vec![0xFF, 0xFF, 0, 100, 0, 0, 0, 0, 0, 0];
+            data.extend(flags.to_be_bytes());
+            data.extend([0, 0, 1, 44, 0, 0]);
+            data
+        };
+        let (second, third) = (composite(0x203), composite(0x003));
+        let mut glyf = first.clone();
+        glyf.extend(&second);
+        glyf.extend(&third);
+        let loca = [0, first.len() as u32, (first.len() + second.len()) as u32, glyf.len() as u32];
+        let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024, 2048, 2048], bearings: &[100, 100, 100], cvt: &[], fpgm: &[], prep: &[], maxp: &[], typo: (1500, -500) };
+        let size = Size::new(&source, 16);
+        assert_eq!([0, 1, 2].map(|g| size.advance(&source, g)), [Some(9), Some(9), Some(16)]);
+        // A glyph the font does not have.
+        assert_eq!(size.advance(&source, 3), None);
+    }
+
+    #[test]
+    fn fixed_point_rounds_halves_away_from_zero() {
+        assert_eq!((mul_fix(3, 0x8000), mul_fix(-3, 0x8000), mul_fix(1, 0x7FFF)), (2, -2, 0));
+        assert_eq!((mul_div(7, 1, 2), mul_div(-7, 1, 2), mul_div_floor(-7, 1, 2)), (4, -4, -3));
+        assert_eq!(div_fix(1, 3), 0x5555);
+        assert_eq!(normalize(3, 4), Some((0x2666, 0x3333)));
+        assert_eq!(normalize(0, -5), Some((0, -0x4000)));
+        assert_eq!(normalize(0, 0), None);
+        assert!((sqrt(25.0) - 5.0).abs() < 1e-12 && (sqrt(2.0) - 1.41421356237).abs() < 1e-9 && sqrt(0.0) == 0.0);
+    }
+}

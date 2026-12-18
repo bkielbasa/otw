@@ -42,6 +42,15 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           ./namedsec.exe *> out/namedsec.txt
           Get-ChildItem out
+      - name: Font advances (#888)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 fontadv.c gdi32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "fontadv.exe ..\..\fonts > out\fontadv.txt 2>&1"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

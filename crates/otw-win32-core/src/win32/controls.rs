@@ -7676,9 +7676,10 @@ mod tests {
         let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 300, 200, handle, b"Wil\r\nmm");
         no_border(&ctx, hwnd);
         let send = |memory: &mut Sparse, msg: u32, wparam: u32, lparam: u32| edit_proc(&ctx, memory, hwnd, msg, wparam, lparam);
-        // DejaVu Sans at 16 pixels: W 16, i 4, l 4, m 16; a-z A-Z average 9.
+        // DejaVu Sans at 16 pixels, as Windows hints it (#888): W 17,
+        // i 3, l 3, m 15; a-z A-Z average 10.
         let advance = |c: char| font.char_advance(c as u32);
-        assert_eq!((advance('W'), advance('i'), advance('l'), advance('m')), (16, 4, 4, 16));
+        assert_eq!((advance('W'), advance('i'), advance('l'), advance('m')), (17, 3, 3, 15));
         let average = ((b'a'..=b'z').chain(b'A'..=b'Z').map(|b| advance(b as char)).sum::<i32>() + 26) / 52;
         let margin = average / 2;
         assert_eq!(send(&mut memory, 0x00D4, 0, 0), make_long(margin, margin), "EM_GETMARGINS");
@@ -7690,11 +7691,11 @@ mod tests {
         assert_eq!(height, 19);
         // (At the top of an edit with no border, #844.)
         assert_eq!(pos(&mut memory, 0), (margin, 0));
-        assert_eq!(pos(&mut memory, 1), (margin + 16, 0));
+        assert_eq!(pos(&mut memory, 1), (margin + 17, 0));
         assert_eq!(pos(&mut memory, 2), (margin + 20, 0));
         // The second line, a cell lower; past the text: -1.
         assert_eq!(pos(&mut memory, 5), (margin, height));
-        assert_eq!(pos(&mut memory, 6), (margin + 16, height));
+        assert_eq!(pos(&mut memory, 6), (margin + 15, height));
         assert_eq!(send(&mut memory, 0x00D6, 7, 0), u32::MAX);
         // EM_CHARFROMPOS: the nearest character's boundary and its line.
         let hit = |memory: &mut Sparse, x: i32, y: i32| send(memory, 0x00D7, 0, make_long(x, y));
@@ -7702,7 +7703,7 @@ mod tests {
         assert_eq!(hit(&mut memory, margin + 9, 5), make_long(1, 0), "its right half");
         assert_eq!(hit(&mut memory, margin + 17, 5), make_long(1, 0));
         assert_eq!(hit(&mut memory, margin + 19, 5), make_long(2, 0));
-        assert_eq!(hit(&mut memory, margin + 23, 1 + height + 2), make_long(6, 1));
+        assert_eq!(hit(&mut memory, margin + 22, 1 + height + 2), make_long(6, 1));
         assert_eq!(hit(&mut memory, margin + 25, 1 + height + 2), make_long(7, 1));
         assert_eq!(hit(&mut memory, 290, 1 + height + 2), make_long(7, 1), "past the end of the line");
         // The caret after a click goes where EM_CHARFROMPOS says.

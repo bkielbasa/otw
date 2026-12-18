@@ -5779,7 +5779,7 @@ mod tests {
         assert_eq!(visible_rows(&ctx, hwnd), ((200 - header) / row) as usize);
         let text = put(&mut memory, 0x7_2000, b"Mmm");
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, text) as i32, font.ansi_width(b"Mmm"), "LVM_GETSTRINGWIDTHA");
-        assert_eq!(font.ansi_width(b"Mmm"), 14 + 2 * 16, "DejaVu Sans at 16: M 14, m 16");
+        assert_eq!(font.ansi_width(b"Mmm"), 13 + 2 * 15, "DejaVu Sans at 16, as Windows hints it (#888): M 13, m 15");
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, 0), 0);
         let il = font.ansi_width(b"il");
         use crate::win32::gfx::Rect;
