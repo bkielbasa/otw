@@ -1538,6 +1538,9 @@ pub struct ListView {
     items: Rows,
     ex_style: u32,
     top: usize,
+    /// A report view scrolled sideways: the pixels left of its client
+    /// area (its horizontal scroll bar's position, #881).
+    left: i32,
     /// Image lists: LVSIL_NORMAL, LVSIL_SMALL, LVSIL_STATE.
     images: [u32; 3],
     /// LVM_SETVIEW's view (LV_VIEW_*), over the style's.
@@ -1865,16 +1868,7 @@ fn pressed_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i3
     }
     let header = header_height(ctx, hwnd);
     let row_height = row_height(ctx, hwnd);
-    let (width, _) = client_size(ctx, hwnd);
-    let rows = visible_rows(ctx, hwnd);
     let (top, total) = with_list(ctx, hwnd, |list| (list.top, list.items.len()));
-    if total > rows && x >= width - crate::win32::user::SCROLL_SIZE {
-        // The scroll bar: arrows step, the track pages.
-        let step: isize = if y < header + 16 { -1 } else if y > header + (rows as i32 * row_height) - 16 { 1 } else if y < header + (rows as i32 * row_height) / 2 { -(rows as isize) } else { rows as isize };
-        with_list(ctx, hwnd, |list| list.top = (list.top as isize + step).clamp(0, (total - rows) as isize) as usize);
-        invalidate_control(ctx, hwnd);
-        return Pressed::Scrolled;
-    }
     if y < header {
         return Pressed::Scrolled;
     }
@@ -2565,8 +2559,11 @@ struct ReportLayout<'a> {
     formats: Vec<u32>,
     checkboxes: bool,
     image: Option<(i32, i32)>,
-    /// The client's width left of the scroll bar.
+    /// The client's width (its scroll bars are the window's own, outside
+    /// it: #881).
     list_width: i32,
+    /// The pixels scrolled out at the left.
+    left: i32,
 }
 
 /// The columns left to right (indices) and their formats, of `count`
@@ -2584,12 +2581,12 @@ impl ReportLayout<'_> {
     /// The layout of `columns` in order and left-aligned.
     #[cfg(test)]
     fn in_order(header: i32, row_height: i32, columns: &[(Vec<u16>, i32)], list_width: i32) -> ReportLayout<'_> {
-        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], checkboxes: false, image: None, list_width }
+        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], checkboxes: false, image: None, list_width, left: 0 }
     }
 
     /// Where column `sub` starts: the widths of those left of it.
     fn left_of(&self, sub: usize) -> i32 {
-        self.order.iter().take_while(|&&index| index != sub).map(|&index| self.columns.get(index).map_or(0, |c| c.1)).sum()
+        self.order.iter().take_while(|&&index| index != sub).map(|&index| self.columns.get(index).map_or(0, |c| c.1)).sum::<i32>() - self.left
     }
 
     /// Where the first column ends: the label's room.
@@ -2604,7 +2601,7 @@ impl ReportLayout<'_> {
         use crate::win32::gfx::Rect;
         let (y, height) = (self.header + row * self.row_height, self.row_height);
         // In the first column's cell, wherever it is (#605).
-        let mut x = if self.columns.is_empty() { 0 } else { self.left_of(0) } + 2;
+        let mut x = if self.columns.is_empty() { -self.left } else { self.left_of(0) } + 2;
         let state = self.checkboxes.then(|| Rect::sized(x, y + (height - 13) / 2, 13, 13));
         if self.checkboxes {
             x += 17;
@@ -2622,7 +2619,7 @@ impl ReportLayout<'_> {
         let text = Rect::new(x, y, x + (text_width + 4).min((end - x).max(0)), y + height);
         let select = Rect::new(icon.left, y, text.right, y + height);
         let right = if self.columns.is_empty() { self.list_width } else { self.columns.iter().map(|c| c.1).sum() };
-        ItemRects { bounds: Rect::new(0, y, right, y + height), icon, label, select, state, text }
+        ItemRects { bounds: Rect::new(-self.left, y, right - self.left, y + height), icon, label, select, state, text }
     }
 
     /// Column `sub`'s cell on row `row` (LVM_GETSUBITEMRECT).
@@ -2635,7 +2632,7 @@ impl ReportLayout<'_> {
 
     /// The column at x, if any.
     fn column_at(&self, x: i32) -> Option<usize> {
-        let mut left = 0;
+        let mut left = -self.left;
         for &index in &self.order {
             let width = self.columns.get(index)?.1;
             if x >= left && x < left + width {
@@ -2820,9 +2817,8 @@ fn icon_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view:
 
 /// A report view's layout, its columns `columns`.
 fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u16>, i32)]) -> ReportLayout<'a> {
-    let (ex_style, small, total) = with_list(ctx, hwnd, |list| (list.ex_style, list.images[1], list.items.len()));
-    let (width, _) = client_size(ctx, hwnd);
-    let list_width = if total > visible_rows(ctx, hwnd) { width - crate::win32::user::SCROLL_SIZE } else { width };
+    let (ex_style, small, left) = with_list(ctx, hwnd, |list| (list.ex_style, list.images[1], list.left));
+    let (list_width, _) = client_size(ctx, hwnd);
     let (order, formats) = column_order(ctx, hwnd, columns.len());
     ReportLayout {
         header: header_height(ctx, hwnd),
@@ -2833,6 +2829,7 @@ fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u16>, i32)]
         checkboxes: ex_style & LVS_EX_CHECKBOXES != 0,
         image: list_image(ctx, small, -1).0,
         list_width,
+        left,
     }
 }
 
@@ -3051,7 +3048,7 @@ fn title_texts(layout: &ReportLayout<'_>, font: &ListFont) -> Vec<ListText> {
     use crate::win32::{gdi::sys_color, gfx::Rect};
     let mut texts = Vec::new();
     if layout.header > 0 {
-        let mut x = 0;
+        let mut x = -layout.left;
         for &index in &layout.order {
             let (title, width) = &layout.columns[index];
             let clip = Rect::new(x, 0, (x + width - 4).min(layout.list_width), layout.header);
@@ -3356,9 +3353,9 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let rows = visible_rows(ctx, hwnd);
     // Only the rows shown are copied (a virtual list's others do not
     // exist), and the parent gives the texts it keeps itself.
-    let (columns_kept, top, total, mut shown, background) = with_list(ctx, hwnd, |list| {
+    let (columns_kept, top, mut shown, background) = with_list(ctx, hwnd, |list| {
         let shown: Vec<ListItem> = (list.top..(list.top + rows).min(list.items.len())).filter_map(|i| list.items.get(i)).collect();
-        (list.columns.clone(), list.top, list.items.len(), shown, list.bk_colour)
+        (list.columns.clone(), list.top, shown, list.bk_colour)
     });
     let columns = columns_kept.len().max(1);
     for (offset, item) in shown.iter_mut().enumerate() {
@@ -3376,7 +3373,6 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // Each row's small image, when the list has a small image list.
     let row_images: Vec<Option<crate::win32::icon::IconImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
-    let scrollbar = total > rows;
     let (header, row_height, list_width) = (layout.header, layout.row_height, layout.list_width);
     let client = Rect::new(0, 0, width, height);
     {
@@ -3389,7 +3385,7 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 None => p.fill(client, sys_color(5)),
             }
             // Column headers.
-            let mut x = 0;
+            let mut x = -layout.left;
             if header > 0 && own_titles {
                 for &index in &layout.order {
                     let column_width = columns_kept[index].1;
@@ -3502,13 +3498,6 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 ask(memory, CDDS_ITEMPOSTPAINT, rects.bounds, spec, 0);
             }
         }
-    }
-    if scrollbar {
-        let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, hwnd, true, |p| {
-            let bar = Rect::new(list_width, 0, width, height);
-            crate::win32::user::draw_scroll_bar(p, bar, true, 0, total.min(i32::MAX as usize) as i32 - 1, top.min(i32::MAX as usize) as i32, rows as u32);
-        });
     }
     if flags & CDRF_NOTIFYPOSTPAINT != 0 {
         ask(memory, CDDS_POSTPAINT, client, (0, 0, 0), 0);
@@ -3624,14 +3613,15 @@ fn layout_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         window.style = if overflow { window.style | bit } else { window.style & !bit };
     }
     let height = crate::win32::header::layout_height(ctx, header);
+    // As wide as the client area and what is scrolled out at its left,
+    // where it starts (#881: the list's bars are outside its client).
     let (width, _) = client_size(ctx, hwnd);
-    let scrolled = shown && report && with_list(ctx, hwnd, |list| list.items.len()) > visible_rows(ctx, hwnd);
-    let width = if scrolled { width - user::SCROLL_SIZE } else { width };
+    let left = if report { with_list(ctx, hwnd, |list| list.left) } else { 0 };
     let now = ctx.shared.borrow().gui.window(header).map(|w| (w.x, w.y, w.width, w.height, w.visible));
     let Some((x, y, w, h, visible)) = now else { return };
-    if (x, y, w, h) != (0, 0, width, height) {
+    if (x, y, w, h) != (-left, 0, width + left, height) {
         // SWP_NOZORDER | SWP_NOACTIVATE
-        user::set_window_pos(ctx, memory, header, 0, 0, 0, width, height, 0x4 | 0x10);
+        user::set_window_pos(ctx, memory, header, 0, -left, 0, width + left, height, 0x4 | 0x10);
     }
     if visible != shown {
         user::show_window(ctx, memory, header, if shown { 8 } else { 0 });
@@ -4288,6 +4278,74 @@ fn create_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 
 /// The SysListView32 window procedure (report view).
 pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let result = listview_proc_inner(ctx, memory, hwnd, msg, wparam, lparam);
+    // What may change the rows, the columns, the room or the place
+    // scrolled to: the scroll bars follow at once (#881), as a tree
+    // view's do (#759). Not WM_DESTROY and after, nor the paint.
+    let changes = matches!(msg, 0x0001 | 0x0005 | 0x0030 | 0x007D | 0x0114 | 0x0115 | 0x020A | 0x0100 | 0x004E | 0x000B | 0x0113 | 0x0201 | 0x0203)
+        || (0x1000..0x1100).contains(&msg) && !matches!(msg, 0x1004 | 0x1005 | 0x100E | 0x1027 | 0x1028 | 0x1032 | 0x102C | 0x104B | 0x1073 | 0x1038 | 0x1039);
+    if changes && user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd)) {
+        sync_list_scroll(ctx, memory, hwnd);
+    }
+    result
+}
+
+/// A report view's scroll bars are its window's own (#881: Windows
+/// Server 2022 and 2025, windows-oracle run 50393678413, core's
+/// testdata/frame883-windows.txt): WS_VSCROLL while its rows do not fit
+/// under the header, WS_HSCROLL while its columns are wider than its
+/// client area, each set and cleared as that changes (one may bring the
+/// other: it takes 17 pixels of the room), whatever the style it was
+/// made with said; none with LVS_NOSCROLL. The vertical bar counts rows
+/// (0 to the count less one, a page the rows that fit whole, the position
+/// the top row), the horizontal one pixels (0 to the columns' width less
+/// one, a page the client's width).
+fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    const LVS_NOSCROLL: u32 = 0x2000;
+    let Some((style, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
+        // The room without either bar.
+        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        (w.style, w.width - l - r, w.height - t - b)
+    }) else {
+        return;
+    };
+    if view_of(ctx, hwnd) != LVS_REPORT {
+        // (The other views do not scroll yet.)
+        return;
+    }
+    let (total, columns) = with_list(ctx, hwnd, |list| (list.items.len() as i32, list.columns.iter().map(|c| c.1).sum::<i32>()));
+    let (header, row) = (header_height(ctx, hwnd), row_height(ctx, hwnd).max(1));
+    let fit = |height: i32| ((height - header) / row).max(0);
+    let bar = user::SCROLL_SIZE;
+    let (vertical, horizontal) = if style & LVS_NOSCROLL != 0 {
+        (false, false)
+    } else {
+        let mut horizontal = columns > width;
+        let vertical = total > fit(height - if horizontal { bar } else { 0 });
+        if vertical && !horizontal {
+            horizontal = columns > width - bar;
+        }
+        (total > fit(height - if horizontal { bar } else { 0 }), horizontal)
+    };
+    user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
+    user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
+    let client = width - if vertical { bar } else { 0 };
+    let rows = fit(height - if horizontal { bar } else { 0 });
+    let (top, left) = with_list(ctx, hwnd, |list| {
+        list.top = list.top.min((total - rows.max(1)).max(0) as usize);
+        list.left = list.left.clamp(0, (columns - client).max(0));
+        (list.top as i32, list.left)
+    });
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        if style & LVS_NOSCROLL == 0 {
+            w.scroll[1] = (0, (total - 1).max(0), top, rows.min(total).max(1) as u32);
+            w.scroll[0] = (0, (columns - 1).max(0), left, columns.min(client).max(0) as u32);
+        }
+    }
+    layout_header(ctx, memory, hwnd);
+}
+
+fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let count = || with_list(ctx, hwnd, |list| list.items.len());
     // A virtual list (LVS_OWNERDATA) keeps no items, from the start.
     let owner_data = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_OWNERDATA != 0);
@@ -5072,6 +5130,50 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             with_list(ctx, hwnd, |list| {
                 let max = list.items.len().saturating_sub(rows) as i32;
                 list.top = (list.top as i32 - delta / 40).clamp(0, max) as usize;
+            });
+            invalidate_control(ctx, hwnd);
+            0
+        }
+        // WM_VSCROLL (#881: the window's own bar, as its arrows, track
+        // and thumb say): a line is a row, a page the rows that fit.
+        0x0115 if view_of(ctx, hwnd) == LVS_REPORT => {
+            let rows = visible_rows(ctx, hwnd) as i64;
+            with_list(ctx, hwnd, |list| {
+                let top = list.top as i64;
+                let max = (list.items.len() as i64 - rows).max(0);
+                let target = match wparam & 0xFFFF {
+                    0 => top - 1,
+                    1 => top + 1,
+                    2 => top - rows,
+                    3 => top + rows,
+                    4 | 5 => (wparam >> 16) as i64,
+                    6 => 0,
+                    7 => max,
+                    _ => top,
+                };
+                list.top = target.clamp(0, max) as usize;
+            });
+            invalidate_control(ctx, hwnd);
+            0
+        }
+        // WM_HSCROLL: pixels; a line is 6 of them (Windows': run
+        // 50393678413), a page the client's width.
+        0x0114 if view_of(ctx, hwnd) == LVS_REPORT => {
+            let (width, _) = client_size(ctx, hwnd);
+            with_list(ctx, hwnd, |list| {
+                let total: i32 = list.columns.iter().map(|c| c.1).sum();
+                let max = (total - width).max(0);
+                let target = match wparam & 0xFFFF {
+                    0 => list.left - 6,
+                    1 => list.left + 6,
+                    2 => list.left - width,
+                    3 => list.left + width,
+                    4 | 5 => (wparam >> 16) as i32,
+                    6 => 0,
+                    7 => max,
+                    _ => list.left,
+                };
+                list.left = target.clamp(0, max);
             });
             invalidate_control(ctx, hwnd);
             0
@@ -9907,6 +10009,131 @@ mod tests {
             assert_eq!(states(&mut program), vec![0x1000, 0x1000], "{ptr_size}: unticked");
             assert_eq!(with_header(&ctx, header, |hd| hd.items[0].fmt) & HDF_CHECKED, 0);
         }
+    }
+
+    /// #881 (Windows Server 2022 and 2025, windows-oracle run 50393678413
+    /// of scripts/windows-oracle/frame883.c): a report list view's scroll
+    /// bars are its window's own. 150 x 100 with WS_EX_CLIENTEDGE and a
+    /// column 100 wide, Windows fits 4 rows of 16 under a header of 19:
+    /// with 4 rows the style is 50000001 and the client 146 x 96, with 5
+    /// 50200001 and 129 x 96, SB_VERT 0..4 page 4; a column 300 wide adds
+    /// WS_HSCROLL (client 129 x 79, SB_HORZ 0..299 page 129, a line 6
+    /// pixels, a page 129), 130 wide too and 129 wide not; no rows, no
+    /// bar; LVS_NOSCROLL, never; WS_VSCROLL | WS_HSCROLL it was made with
+    /// go while nothing needs them.
+    #[test]
+    fn a_report_lists_scroll_bars_are_its_windows_own() {
+        const ORACLE: &str = include_str!("../../../otw-win32-core/src/win32/testdata/frame883-windows.txt");
+        for line in [
+            "  4 rows: style 50000001, client 146 x 96 at 2,2; SB_HORZ 1: 0..99 page 100 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..3 page 4 pos 0, bar 0 x 0 thumb 0..0 state 8000\n",
+            "  5 rows: style 50200001, client 129 x 96 at 2,2; SB_HORZ 1: 0..99 page 100 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..4 page 4 pos 0, bar 17 x 96 thumb 17..67 state 0\n",
+            "  after SB_LINEDOWN: style 50200001, client 129 x 96 at 2,2; SB_HORZ 1: 0..99 page 100 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..29 page 4 pos 1,",
+            "  after SB_PAGEDOWN: style 50200001, client 129 x 96 at 2,2; SB_HORZ 1: 0..99 page 100 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..29 page 4 pos 5,",
+            "  after SB_BOTTOM: style 50200001, client 129 x 96 at 2,2; SB_HORZ 1: 0..99 page 100 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..29 page 4 pos 26,",
+            "  column 300 wide: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..299 page 129 pos 0, bar 129 x 17 thumb 17..58 state 0; SB_VERT 1: 0..29 page 3 pos 0,",
+            "  after SB_LINERIGHT: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..299 page 129 pos 6,",
+            "  after SB_PAGERIGHT: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..299 page 129 pos 135,",
+            "  column 129 wide: style 50200001, client 129 x 96 at 2,2; SB_HORZ 1: 0..128 page 129 pos 0, bar 0 x 0",
+            "  column 130 wide: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..129 page 129 pos 0, bar 129 x 17",
+            "  no rows: style 50000001, client 146 x 96 at 2,2; SB_HORZ 1: 0..99 page 100 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..0 page 1 pos 0, bar 0 x 0",
+            "  LVS_NOSCROLL, 30 rows: style 50002001, client 146 x 96 at 2,2; SB_HORZ 0:",
+            "  made with WS_VSCROLL | WS_HSCROLL, empty: style 50000001, client 146 x 96 at 2,2;",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let (ctx, mut program, _) = program_list(4, LVS_REPORT);
+        let list_of = |program: &mut Program, style: u32| {
+            let params = user::CreateParams { class: "SysListView32".into(), style: 0x5000_0000 | LVS_REPORT | style, ex_style: user::WS_EX_CLIENTEDGE, parent: PARENT, x: 10, y: 10, width: 150, height: 100, ..Default::default() };
+            user::create_window(&ctx, program, params)
+        };
+        let list = list_of(&mut program, 0);
+        let bars = |list: u32| ctx.shared.borrow().gui.window(list).unwrap().style & (user::WS_VSCROLL | user::WS_HSCROLL);
+        let scroll = |list: u32, bar: usize| ctx.shared.borrow().gui.window(list).unwrap().scroll[bar];
+        let rows = |program: &mut Program, list: u32, from: u32, to: u32| {
+            for index in from..to {
+                insert_item(&ctx, program, list, Some("row"), index, 0, 0);
+            }
+        };
+        fill(&ctx, &mut program, list, &[("name", 100)], &[]);
+        let (header, row) = (header_height(&ctx, list), row_height(&ctx, list));
+        let fit = (96 - header) / row;
+        assert_eq!((bars(list), client_size(&ctx, list)), (0, (146, 96)), "empty");
+        assert_eq!((scroll(list, 1), scroll(list, 0)), ((0, 0, 0, 1), (0, 99, 0, 100)));
+        // As many rows as fit: no bar. One more: the bar, outside the
+        // client area, at once.
+        rows(&mut program, list, 0, fit as u32);
+        assert_eq!((bars(list), client_size(&ctx, list), scroll(list, 1)), (0, (146, 96), (0, fit - 1, 0, fit as u32)));
+        rows(&mut program, list, fit as u32, fit as u32 + 1);
+        assert_eq!((bars(list), client_size(&ctx, list), scroll(list, 1)), (user::WS_VSCROLL, (129, 96), (0, fit, 0, fit as u32)));
+        rows(&mut program, list, fit as u32 + 1, 30);
+        assert_eq!(scroll(list, 1), (0, 29, 0, fit as u32));
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1028, 0, 0), fit as u32, "LVM_GETCOUNTPERPAGE");
+        // The bar is the window's: the hit test's, GetScrollBarInfo's,
+        // and the header is as wide as the client area beside it.
+        {
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(list).unwrap();
+            assert_eq!(user::nc_hit_test(window, 150 - 2 - 8, 50), user::HTVSCROLL);
+            assert_eq!(user::nc_hit_test(window, 2 + 128, 50), user::HTCLIENT);
+            let header = shared.gui.window(header_of(&ctx, list)).unwrap();
+            assert_eq!((header.x, header.width), (0, 129));
+        }
+        let info = 0x7_0000;
+        program.write_u32(info, 60).unwrap();
+        assert_eq!(crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", &crate::kernel::pe::ImportName::ByName("GetScrollBarInfo".into()), &[list, 0xFFFF_FFFB, info], 0).unwrap().value, 1);
+        let field = |program: &mut Program, at: u32| program.read_u32(info + at).unwrap() as i32;
+        assert_eq!((field(&mut program, 12) - field(&mut program, 4), field(&mut program, 16) - field(&mut program, 8), field(&mut program, 20), field(&mut program, 32)), (17, 96, 17, 0), "17 x 96, its line button 17, there");
+        // WM_VSCROLL scrolls by rows and pages; the position is the top row.
+        let top = |program: &mut Program| listview_proc(&ctx, program, list, 0x1027, 0, 0) as i32;
+        listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+        assert_eq!((top(&mut program), scroll(list, 1).2), (1, 1), "SB_LINEDOWN");
+        listview_proc(&ctx, &mut program, list, 0x0115, 3, 0);
+        assert_eq!((top(&mut program), scroll(list, 1).2), (1 + fit, 1 + fit), "SB_PAGEDOWN");
+        listview_proc(&ctx, &mut program, list, 0x0115, 7, 0);
+        assert_eq!((top(&mut program), scroll(list, 1).2), (30 - fit, 30 - fit), "SB_BOTTOM");
+        listview_proc(&ctx, &mut program, list, 0x0115, 6, 0);
+        assert_eq!(top(&mut program), 0, "SB_TOP");
+        // A column wider than the client area: the horizontal bar, which
+        // takes 17 pixels of the rows' room.
+        listview_proc(&ctx, &mut program, list, 0x101E, 0, 300);
+        assert_eq!((bars(list), client_size(&ctx, list)), (user::WS_VSCROLL | user::WS_HSCROLL, (129, 79)));
+        assert_eq!((scroll(list, 0), scroll(list, 1)), ((0, 299, 0, 129), (0, 29, 0, ((79 - header) / row) as u32)));
+        listview_proc(&ctx, &mut program, list, 0x0114, 1, 0);
+        assert_eq!(scroll(list, 0).2, 6, "SB_LINERIGHT");
+        listview_proc(&ctx, &mut program, list, 0x0114, 3, 0);
+        assert_eq!(scroll(list, 0).2, 135, "SB_PAGERIGHT");
+        // The rows and the header are that far to the left.
+        let rect = 0x7_0100;
+        program.write_u32(rect, 0).unwrap();
+        listview_proc(&ctx, &mut program, list, 0x100E, 0, rect);
+        assert_eq!((program.read_u32(rect).unwrap() as i32, program.read_u32(rect + 8).unwrap() as i32), (-135, 300 - 135), "LVM_GETITEMRECT");
+        {
+            let shared = ctx.shared.borrow();
+            let header = shared.gui.window(header_of(&ctx, list)).unwrap();
+            assert_eq!((header.x, header.width), (-135, 129 + 135));
+        }
+        listview_proc(&ctx, &mut program, list, 0x0114, 7, 0);
+        assert_eq!(scroll(list, 0).2, 300 - 129, "SB_RIGHT: the last page");
+        listview_proc(&ctx, &mut program, list, 0x101E, 0, 129);
+        assert_eq!((bars(list), scroll(list, 0)), (user::WS_VSCROLL, (0, 128, 0, 129)), "as wide as the client: no bar, back at the left");
+        listview_proc(&ctx, &mut program, list, 0x101E, 0, 130);
+        assert_eq!((bars(list), scroll(list, 0)), (user::WS_VSCROLL | user::WS_HSCROLL, (0, 129, 0, 129)));
+        listview_proc(&ctx, &mut program, list, 0x101E, 0, 100);
+        // A taller window fits them all; no rows need no bar.
+        user::set_window_pos(&ctx, &mut program, list, 0, 10, 10, 150, 4 + header + 30 * row, 0x14);
+        assert_eq!((bars(list), client_size(&ctx, list).0), (0, 146), "made tall enough");
+        user::set_window_pos(&ctx, &mut program, list, 0, 10, 10, 150, 100, 0x14);
+        assert_eq!(bars(list), user::WS_VSCROLL);
+        listview_proc(&ctx, &mut program, list, 0x1009, 0, 0);
+        assert_eq!((bars(list), client_size(&ctx, list), scroll(list, 1)), (0, (146, 96), (0, 0, 0, 1)), "LVM_DELETEALLITEMS");
+        // LVS_NOSCROLL: never a bar.
+        let plain = list_of(&mut program, 0x2000);
+        fill(&ctx, &mut program, plain, &[("name", 300)], &[]);
+        rows(&mut program, plain, 0, 30);
+        assert_eq!((bars(plain), client_size(&ctx, plain)), (0, (146, 96)));
+        // The bars it was made with go while nothing needs them.
+        let made = list_of(&mut program, user::WS_VSCROLL | user::WS_HSCROLL);
+        assert_eq!((bars(made), client_size(&ctx, made)), (0, (146, 96)));
     }
 
     /// LVM_INSERTITEMW of `label` (None: LPSTR_TEXTCALLBACK) at `index`

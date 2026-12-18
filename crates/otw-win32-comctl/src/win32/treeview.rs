@@ -629,7 +629,14 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
 /// the bar out (#759).
 fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let total = with_tree(ctx, hwnd, |tree| rows(tree).len());
-    user::show_scroll_bar(ctx, memory, hwnd, 1, total > rows_that_fit(ctx, hwnd));
+    // (TVS_NOSCROLL: no bar, however many rows. And WS_HSCROLL the tree
+    // was made with goes, as WS_VSCROLL does while the rows fit: Windows
+    // keeps neither bit it has no use for, and OTW's tree does not
+    // scroll sideways. #881, run 50393678413.)
+    const TVS_NOSCROLL: u32 = 0x2000;
+    let no_scroll = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & TVS_NOSCROLL != 0);
+    user::show_scroll_bar(ctx, memory, hwnd, 0, false);
+    user::show_scroll_bar(ctx, memory, hwnd, 1, !no_scroll && total > rows_that_fit(ctx, hwnd));
     let visible = rows_that_fit(ctx, hwnd);
     let top = with_tree(ctx, hwnd, |tree| {
         tree.top = tree.top.min(total.saturating_sub(visible));
@@ -2508,6 +2515,74 @@ mod tests {
         assert!(count_in(&paint_of(&mut program), (0, 0, 200, 100), red) > 20, "after A2");
         program.send(0x1101, 0, a2);
         assert_eq!(count_in(&paint_of(&mut program), (0, 0, 200, 100), red), 0, "gone with A2");
+    }
+
+    /// #881 (windows-oracle run 50393678413): a tree view 150 x 100 with
+    /// WS_EX_CLIENTEDGE fits 5 rows of 18 on Windows: 5 items leave the
+    /// style 50000007 and the client 146 x 96, 6 make it 50200007 and 129
+    /// x 96 with SB_VERT 0..5 page 5 (the position the first row shown);
+    /// TVS_NOSCROLL never has a bar, and WS_VSCROLL | WS_HSCROLL the tree
+    /// was made with go while nothing needs them.
+    #[test]
+    fn a_trees_scroll_bar_is_its_windows_own_and_no_bar_is_kept_unneeded() {
+        const ORACLE: &str = include_str!("../../../otw-win32-core/src/win32/testdata/frame883-windows.txt");
+        for line in [
+            "  5 items: style 50000007, client 146 x 96 at 2,2;",
+            "  6 items: style 50200007, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..5 page 5 pos 0, bar 17 x 96 thumb 17..69 state 0\n",
+            "  after SB_LINEDOWN: style 50200007, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..29 page 5 pos 1,",
+            "  after SB_THUMBTRACK 10: style 50200007, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..29 page 5 pos 10,",
+            "  after SB_BOTTOM: style 50200007, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0, bar 0 x 0 thumb 0..0 state 8000; SB_VERT 1: 0..29 page 5 pos 25,",
+            "  TVS_NOSCROLL, 30 items: style 50002000, client 146 x 96 at 2,2;",
+            "  made with WS_VSCROLL | WS_HSCROLL, 2 items: style 50000000, client 146 x 96 at 2,2;",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let tree_of = |ctx: &ApiContext, style: u32| {
+            let window = ctx.shared.borrow_mut().gui.window_mut(0x300).map(|w| {
+                (w.width, w.height, w.style, w.ex_style) = (150, 100, style, user::WS_EX_CLIENTEDGE);
+            });
+            assert!(window.is_some());
+        };
+        let state = |ctx: &ApiContext| {
+            let shared = ctx.shared.borrow();
+            let w = shared.gui.window(0x300).unwrap();
+            (w.style & (user::WS_VSCROLL | user::WS_HSCROLL), w.scroll[1])
+        };
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        tree_of(&ctx, 0);
+        let fit = 96 / program.send(0x111C, 0, 0) as i32;
+        for _ in 0..fit {
+            program.insert(TVI_ROOT, TVI_LAST, "node", 0);
+        }
+        assert_eq!((state(&ctx).0, client_size(&ctx, 0x300)), (0, (146, 96)));
+        program.insert(TVI_ROOT, TVI_LAST, "node", 0);
+        assert_eq!((state(&ctx), client_size(&ctx, 0x300)), ((user::WS_VSCROLL, (0, fit, 0, fit as u32)), (129, 96)));
+        for _ in fit + 1..30 {
+            program.insert(TVI_ROOT, TVI_LAST, "node", 0);
+        }
+        program.send(0x0115, 1, 0);
+        assert_eq!(state(&ctx).1, (0, 29, 1, fit as u32), "SB_LINEDOWN");
+        program.send(0x0115, 5 | 10 << 16, 0);
+        assert_eq!(state(&ctx).1, (0, 29, 10, fit as u32), "SB_THUMBTRACK 10");
+        program.send(0x0115, 7, 0);
+        assert_eq!(state(&ctx).1, (0, 29, 30 - fit, fit as u32), "SB_BOTTOM");
+        // TVS_NOSCROLL.
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        tree_of(&ctx, 0x2000);
+        for _ in 0..30 {
+            program.insert(TVI_ROOT, TVI_LAST, "node", 0);
+        }
+        assert_eq!((state(&ctx).0, client_size(&ctx, 0x300)), (0, (146, 96)));
+        // Made with both bars, two items.
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        tree_of(&ctx, user::WS_VSCROLL | user::WS_HSCROLL);
+        for _ in 0..2 {
+            program.insert(TVI_ROOT, TVI_LAST, "node", 0);
+        }
+        assert_eq!((state(&ctx).0, client_size(&ctx, 0x300)), (0, (146, 96)));
     }
 
     /// #759, as Wine's TREEVIEW_UpdateScrollBars: the vertical scroll bar
