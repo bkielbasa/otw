@@ -64,6 +64,15 @@ jobs:
           cl /nologo /EHsc textanalyzer.cpp dwrite.lib
           if ($LASTEXITCODE) { exit 1 }
           ./textanalyzer.exe ../../fonts/LiberationSans-Regular.ttf *> out/textanalyzer.txt
+      - name: Uniscribe and GDI's complex text (#829)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 uspprobe.c usp10.lib gdi32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "uspprobe.exe ..\..\fonts > out\uspprobe.txt 2>&1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
