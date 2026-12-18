@@ -40,7 +40,8 @@ const TAB_HEIGHT: i32 = 20;
 
 #[derive(Clone, Debug, Default)]
 struct Tab {
-    text: Vec<u8>,
+    /// The label, as UTF-16 (a W program's names whole, #708).
+    text: Vec<u16>,
     image: i32,
     lparam: u64,
     state: u32,
@@ -85,11 +86,10 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let style = style(ctx, hwnd);
     let shared = ctx.shared.borrow();
     let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
-    let face = shared.gdi.font(font).face();
-    // A label in a TrueType font is as wide as GetTextExtentPoint32
-    // measures it in that font.
-    let truetype = crate::win32::ttfont::handle_font(&shared, font);
-    let label_width = |text: &[u8]| truetype.as_ref().map_or_else(|| face.text_width(text), |font| font.ansi_width(text));
+    // A label is as wide as GetTextExtentPoint32W measures it in the
+    // control's font (TrueType, or the bitmap face with what it lacks
+    // linked).
+    let label_width = |text: &[u16]| crate::win32::ttfont::font_text_width(ctx, font, text);
     let height = tab_height(tabs);
     let icon_width = shared.ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
     let mut x = 2;
@@ -111,14 +111,14 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
         .collect()
 }
 
-fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
     if va == 0 || va == u32::MAX {
         return Vec::new();
     }
     if wide {
-        unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+        unicode::read_wstr(memory, va)
     } else {
-        crate::win32::read_cstr(memory, va)
+        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
     }
 }
 
@@ -148,11 +148,11 @@ fn fill(memory: &mut dyn GuestMemory, tab: &Tab, info: u32, wide: bool) {
         let (buffer, capacity) = (v.get32(memory, 3), v.get32(memory, 4) as usize);
         if buffer != 0 && capacity > 0 {
             if wide {
-                let mut units = unicode::ansi_to_wide(&tab.text);
+                let mut units = tab.text.clone();
                 units.truncate(capacity - 1);
                 unicode::write_wide(memory, buffer, &units, true);
             } else {
-                let mut bytes = tab.text.clone();
+                let mut bytes = unicode::wide_to_ansi(&tab.text);
                 bytes.truncate(capacity - 1);
                 bytes.push(0);
                 let _ = memory.write_bytes(buffer, &bytes);
@@ -234,8 +234,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 p.hline(r.left + 2, r.right - 2, r.top, sys_color(20));
                 p.vline(r.left, r.top + 2, r.bottom, sys_color(20));
                 p.vline(r.right - 1, r.top + 2, r.bottom, sys_color(16));
-                if !owner_drawn && truetype.is_none() {
-                    p.text(label_x(tab, &r), r.top + 3, &tab.text, sys_color(18), false);
+                if !owner_drawn && truetype.is_none() && !crate::win32::ttfont::beyond_bitmap(&tab.text) {
+                    p.text(label_x(tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), sys_color(18), false);
                 }
             }
         });
@@ -250,7 +250,19 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
             let r = tab_rect(index, rect);
             let y = r.top + (r.height() - height) / 2;
-            crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), y, &unicode::ansi_to_wide(&tab.text), crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+            crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), y, &tab.text, crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+        }
+    } else if !owner_drawn {
+        // Labels in the bitmap face with characters it lacks: drawn as
+        // TextOutW draws them (`gdi::mixed`), where the face would be.
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = font;
+        }
+        for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
+            if crate::win32::ttfont::beyond_bitmap(&tab.text) {
+                let r = tab_rect(index, rect);
+                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), r.top + 3, &tab.text, crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+            }
         }
     }
     if style & TCS_OWNERDRAWFIXED != 0 && parent != 0 {
@@ -499,8 +511,8 @@ mod tests {
         ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), style: TCS_OWNERDRAWFIXED, ..Default::default() });
         let list = 0x00A1_0001;
         ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(list, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
-        let text = b"new 1".to_vec();
-        let label = ctx.shared.borrow().gdi.font(0).face().text_width(&text);
+        let text: Vec<u16> = "new 1".encode_utf16().collect();
+        let label = ctx.shared.borrow().gdi.font(0).face().text_width(b"new 1");
         let mut tabs = Tabs { padding: (16, 0), image_list: list, ..Tabs::default() };
         tabs.tabs.push(Tab { text: text.clone(), image: 0, ..Tab::default() });
         tabs.tabs.push(Tab { text, image: -1, ..Tab::default() });
@@ -525,21 +537,50 @@ mod tests {
         let (dejavu, raster) = (font("DejaVu Sans"), font("MS Sans Serif"));
         ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), font: dejavu, ..Default::default() });
         let mut tabs = Tabs::default();
-        for text in [&b"General"[..], b"Mmm", b"il"] {
-            tabs.tabs.push(Tab { text: text.to_vec(), image: -1, ..Tab::default() });
+        for text in ["General", "Mmm", "il"] {
+            tabs.tabs.push(Tab { text: text.encode_utf16().collect(), image: -1, ..Tab::default() });
         }
         let Some(truetype) = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).filter(|f| f.face.win_family == "DejaVu Sans") else {
             eprintln!("skipping: DejaVu Sans is not in the fonts folder");
             return;
         };
         let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();
-        let expected: Vec<i32> = tabs.tabs.iter().map(|t| truetype.ansi_width(&t.text) + 2 * PADDING).collect();
+        let expected: Vec<i32> = tabs.tabs.iter().map(|t| truetype.ansi_width(&unicode::wide_to_ansi(&t.text)) + 2 * PADDING).collect();
         assert_eq!(widths, expected);
         // DejaVu Sans at 16: M 14, m 16, i 4, l 4.
         assert_eq!(widths[1..], [14 + 32 + 2 * PADDING, 8 + 2 * PADDING]);
         ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = raster;
         let face = ctx.shared.borrow().gdi.font(raster).face();
         let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();
-        assert_eq!(widths, tabs.tabs.iter().map(|t| face.text_width(&t.text) + 2 * PADDING).collect::<Vec<_>>());
+        assert_eq!(widths, tabs.tabs.iter().map(|t| face.text_width(&unicode::wide_to_ansi(&t.text)) + 2 * PADDING).collect::<Vec<_>>());
+    }
+
+    /// #708: Notepad++ names its tabs with TCM_SETITEMW and reads them back
+    /// with TCM_GETITEMW to draw them itself: "Żółw ąę 😀 漢字.txt" comes
+    /// back whole, not through the code page; an ANSI reader gets the code
+    /// page's form. A tab is as wide as its label measures, the characters
+    /// a font lacks linked.
+    #[test]
+    fn a_tabs_unicode_label_comes_back_whole_and_is_measured_as_drawn() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let hwnd = 0x400;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), style: TCS_OWNERDRAWFIXED, ..Default::default() });
+        let name = "\u{17B}\u{F3}\u{142}w \u{105}\u{119} \u{1F600} \u{6F22}\u{5B57}.txt";
+        let units: Vec<u16> = name.encode_utf16().collect();
+        unicode::write_wide(&mut memory, 0x800, &units, true);
+        // TCITEM: mask TCIF_TEXT, pszText.
+        let _ = memory.write_u32(0x700, TCIF_TEXT);
+        let _ = memory.write_u32(0x70C, 0x800);
+        tab_proc(&ctx, &mut memory, hwnd, 0x133E, 0, 0x700); // TCM_INSERTITEMW
+        let _ = memory.write_u32(0x70C, 0x900);
+        let _ = memory.write_u32(0x710, 64);
+        tab_proc(&ctx, &mut memory, hwnd, 0x133C, 0, 0x700); // TCM_GETITEMW
+        assert_eq!(unicode::read_wstr(&mut memory, 0x900), units);
+        tab_proc(&ctx, &mut memory, hwnd, 0x1305, 0, 0x700); // TCM_GETITEMA
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x900), unicode::wide_to_ansi(&units));
+        let tabs = with_tabs(&ctx, hwnd, |t| t.clone());
+        let width = rects(&ctx, hwnd, &tabs)[0].width();
+        assert_eq!(width, crate::win32::ttfont::font_text_width(&ctx, 0, &units) + 2 * PADDING);
     }
 }
