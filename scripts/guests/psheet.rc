@@ -7,3 +7,28 @@ BEGIN
     102 L"日本語のテキスト"
     103 L"Emoji 😀 ✓"
 END
+
+/* PSHEET's menus (#771): item text past any code page, kept whole by
+ * LoadMenuW, LoadMenuA and LoadMenuIndirectW. */
+200 MENU
+BEGIN
+    POPUP "&Żółw"
+    BEGIN
+        MENUITEM "&Zażółć\tCtrl+Ż", 2001
+        MENUITEM "日本語(&J)", 2002
+        MENUITEM SEPARATOR
+        MENUITEM "Emoji 😀 ✓", 2003
+    END
+    POPUP "&Plik ✓"
+    BEGIN
+        MENUITEM "&Koniec", 2010
+    END
+END
+
+201 MENUEX
+BEGIN
+    POPUP "&Kanji 漢字", 0, 0, 0
+    BEGIN
+        MENUITEM "漢字 😀", 2101
+    END
+END

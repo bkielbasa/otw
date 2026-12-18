@@ -26,7 +26,19 @@
  * buffer), "loadstringptr N same|differs" (a buffer length of 0: a
  * pointer to the text in the resource), "loadstringmissing N" (an id
  * without a string), and "formatmessage N same|differs" (FormatMessageW
- * of a Polish string with a Japanese insert). */
+ * of a Polish string with a Japanese insert).
+ *
+ * Then its menus (psheet.rc, #771): resource 200 (MENU) loaded by
+ * LoadMenuW and LoadMenuA and 201 (MENUEX) by LoadMenuIndirectW, items
+ * added and changed by AppendMenuW, InsertMenuW, ModifyMenuW,
+ * InsertMenuItemW and SetMenuItemInfoW; each read back by GetMenuStringW
+ * or GetMenuItemInfoW: "menu WHAT N same|differs" (N: the length given);
+ * "menua WHAT N TEXT": GetMenuStringA's and GetMenuItemInfoA's code page
+ * form. A window "MENUTEST Żółw" shows menu 200 (with what was added) as
+ * its menu bar; it writes "command ID" for each WM_COMMAND and
+ * "menuchar CHAR FLAGS" (hex) for each WM_MENUCHAR, answering one from
+ * the menu bar (flags 0) MNC_EXECUTE of item 1 and one from a popup
+ * MNC_EXECUTE of item 0. Command 2010 closes it. */
 #include "win.h"
 
 typedef unsigned short WCHAR;
@@ -76,6 +88,47 @@ IMPORT HANDLE WINAPI GetStdHandle(DWORD);
 IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
 IMPORT int WINAPI LoadStringW(HINSTANCE, UINT, WCHAR *, int);
 IMPORT DWORD WINAPI FormatMessageW(DWORD, const void *, DWORD, DWORD, WCHAR *, DWORD, void *);
+typedef struct {
+    UINT cbSize, fMask, fType, fState, wID;
+    HMENU hSubMenu;
+    HANDLE hbmpChecked, hbmpUnchecked;
+    UINT_PTR dwItemData;
+    void *dwTypeData;
+    UINT cch;
+    HANDLE hbmpItem;
+} MENUITEMINFOW;
+typedef struct {
+    UINT style;
+    WNDPROC lpfnWndProc;
+    int cbClsExtra, cbWndExtra;
+    HINSTANCE hInstance;
+    HICON hIcon;
+    HCURSOR hCursor;
+    HBRUSH hbrBackground;
+    LPCWSTR lpszMenuName, lpszClassName;
+} WNDCLASSW;
+IMPORT HMENU WINAPI LoadMenuW(HINSTANCE, LPCWSTR);
+IMPORT HMENU WINAPI LoadMenuA(HINSTANCE, LPCSTR);
+IMPORT HMENU WINAPI LoadMenuIndirectW(const void *);
+IMPORT HMENU WINAPI GetSubMenu(HMENU, int);
+IMPORT int WINAPI GetMenuStringW(HMENU, UINT, WCHAR *, int, UINT);
+IMPORT int WINAPI GetMenuStringA(HMENU, UINT, char *, int, UINT);
+IMPORT BOOL WINAPI AppendMenuW(HMENU, UINT, UINT_PTR, LPCWSTR);
+IMPORT BOOL WINAPI InsertMenuW(HMENU, UINT, UINT, UINT_PTR, LPCWSTR);
+IMPORT BOOL WINAPI ModifyMenuW(HMENU, UINT, UINT, UINT_PTR, LPCWSTR);
+IMPORT BOOL WINAPI InsertMenuItemW(HMENU, UINT, BOOL, const MENUITEMINFOW *);
+IMPORT BOOL WINAPI SetMenuItemInfoW(HMENU, UINT, BOOL, const MENUITEMINFOW *);
+IMPORT BOOL WINAPI GetMenuItemInfoW(HMENU, UINT, BOOL, MENUITEMINFOW *);
+IMPORT BOOL WINAPI GetMenuItemInfoA(HMENU, UINT, BOOL, MENUITEMINFOW *);
+IMPORT HANDLE WINAPI FindResourceW(HMODULE, LPCWSTR, LPCWSTR);
+IMPORT HANDLE WINAPI LoadResource(HMODULE, HANDLE);
+IMPORT void *WINAPI LockResource(HANDLE);
+IMPORT WORD WINAPI RegisterClassW(const WNDCLASSW *);
+IMPORT HWND WINAPI CreateWindowExW(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, void *);
+IMPORT BOOL WINAPI GetMessageW(MSG *, HWND, UINT, UINT);
+IMPORT LRESULT WINAPI DispatchMessageW(const MSG *);
+IMPORT LRESULT WINAPI DefWindowProcW(HWND, UINT, WPARAM, LPARAM);
+IMPORT BOOL WINAPI DestroyWindow(HWND);
 #ifdef _WIN64
 IMPORT LONG_PTR WINAPI SetWindowLongPtrW(HWND, int, LONG_PTR);
 #else
@@ -362,8 +415,151 @@ static void strings_whole(HINSTANCE instance) {
     say_same("formatmessage", n, same(buffer, L"Błąd: 日本語のテキスト"));
 }
 
+#define MF_BYPOSITION 0x400
+#define MF_POPUP 0x10
+#define MIIM_ID 0x2
+#define MIIM_STRING 0x40
+#define WM_COMMAND 0x0111
+#define WM_MENUCHAR 0x0120
+#define ID(n) ((LPCWSTR)(UINT_PTR)(n))
+
+static void menu_same(const char *what, int n, const WCHAR *got, const WCHAR *expected) {
+    put("menu ");
+    put(what);
+    say_same("", n, n == length(expected) && same(got, expected));
+}
+
+/* GetMenuStringW of an item, against `expected`. */
+static void menu_text(const char *what, HMENU menu, UINT item, UINT flags, const WCHAR *expected) {
+    WCHAR buffer[64];
+    memset(buffer, 0xEE, sizeof buffer);
+    int n = GetMenuStringW(menu, item, buffer, 64, flags);
+    menu_same(what, n, buffer, expected);
+}
+
+/* GetMenuStringA of an item: the code page's form. */
+static void menu_text_a(const char *what, HMENU menu, UINT item) {
+    char buffer[64];
+    memset(buffer, 0, sizeof buffer);
+    int n = GetMenuStringA(menu, item, buffer, 64, 0);
+    put("menua ");
+    put(what);
+    put(" ");
+    put_int(n);
+    put(" ");
+    put(buffer);
+    flush();
+}
+
+static LRESULT WINAPI menu_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (msg == WM_COMMAND) {
+        say("command", (int)(wparam & 0xFFFF));
+        if ((wparam & 0xFFFF) == 2010) DestroyWindow(hwnd);
+        return 0;
+    }
+    if (msg == WM_MENUCHAR) {
+        static const char hex[] = "0123456789abcdef";
+        char text[12] = "menuchar ";
+        put(text);
+        for (int shift = 12; shift >= 0; shift -= 4) {
+            char c[2] = {hex[(wparam >> shift) & 0xF], 0};
+            put(c);
+        }
+        put(" ");
+        put_int((int)((wparam >> 16) & 0xFFFF));
+        flush();
+        /* From the bar: item 1 ("&Plik ✓"); from a popup: item 0. */
+        return (wparam >> 16) == 0 ? (2 << 16) | 1 : (2 << 16) | 0;
+    }
+    if (msg == WM_DESTROY) {
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+static void menus_whole(HINSTANCE instance) {
+    HMENU bar = LoadMenuW(instance, ID(200));
+    HMENU first = GetSubMenu(bar, 0);
+    menu_text("bar0", bar, 0, MF_BYPOSITION, L"&Żółw");
+    menu_text("bar1", bar, 1, MF_BYPOSITION, L"&Plik ✓");
+    menu_text("2001", bar, 2001, 0, L"&Zażółć\tCtrl+Ż");
+    menu_text("2002", bar, 2002, 0, L"日本語(&J)");
+    menu_text("2003", first, 2003, 0, L"Emoji 😀 ✓");
+    menu_text_a("2002", bar, 2002);
+    say("menulength", GetMenuStringW(bar, 2003, 0, 0, 0));
+    /* LoadMenuA: the resource is UTF-16, kept whole. */
+    HMENU by_a = LoadMenuA(instance, (LPCSTR)(UINT_PTR)200);
+    menu_text("loadmenua", by_a, 2001, 0, L"&Zażółć\tCtrl+Ż");
+    /* MENUEX by LoadMenuIndirectW. */
+    HANDLE found = FindResourceW(instance, ID(201), ID(4));
+    HMENU ex = found ? LoadMenuIndirectW(LockResource(LoadResource(instance, found))) : 0;
+    menu_text("menuex", ex, 0, MF_BYPOSITION, L"&Kanji 漢字");
+    menu_text("menuex2101", ex, 2101, 0, L"漢字 😀");
+    /* The W functions: whole. */
+    AppendMenuW(first, 0, 2004, L"Dodany ąę 😀");
+    menu_text("append", first, 2004, 0, L"Dodany ąę 😀");
+    InsertMenuW(first, 0, MF_BYPOSITION, 2005, L"Wstawiony 漢字");
+    menu_text("insert", first, 0, MF_BYPOSITION, L"Wstawiony 漢字");
+    ModifyMenuW(bar, 2003, 0, 2003, L"Zmieniony ✓ ż");
+    menu_text("modify", first, 2003, 0, L"Zmieniony ✓ ż");
+    MENUITEMINFOW info;
+    memset(&info, 0, sizeof info);
+    info.cbSize = sizeof info;
+    info.fMask = MIIM_ID | MIIM_STRING;
+    info.wID = 2006;
+    info.dwTypeData = L"Nowy ółę 日本";
+    InsertMenuItemW(first, 2004, 0, &info);
+    menu_text("insertitem", first, 2006, 0, L"Nowy ółę 日本");
+    memset(&info, 0, sizeof info);
+    info.cbSize = sizeof info;
+    info.fMask = MIIM_STRING;
+    info.dwTypeData = L"Ustawiony 😀";
+    SetMenuItemInfoW(bar, 2006, 0, &info);
+    menu_text("setitem", first, 2006, 0, L"Ustawiony 😀");
+    /* GetMenuItemInfoW: the length (no buffer), then the text. */
+    WCHAR buffer[64];
+    memset(&info, 0, sizeof info);
+    info.cbSize = sizeof info;
+    info.fMask = MIIM_STRING;
+    GetMenuItemInfoW(bar, 2006, 0, &info);
+    say("menuinfolength", (int)info.cch);
+    memset(buffer, 0xEE, sizeof buffer);
+    info.dwTypeData = buffer;
+    info.cch = 64;
+    GetMenuItemInfoW(bar, 2006, 0, &info);
+    menu_same("menuinfo", (int)info.cch, buffer, L"Ustawiony 😀");
+    char narrow[64];
+    memset(narrow, 0, sizeof narrow);
+    info.dwTypeData = narrow;
+    info.cch = 64;
+    GetMenuItemInfoA(bar, 2006, 0, &info);
+    put("menua menuinfo ");
+    put_int((int)info.cch);
+    put(" ");
+    put(narrow);
+    flush();
+
+    /* The menu bar, driven by keys (the test's script). */
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = menu_proc;
+    wc.hInstance = instance;
+    wc.hbrBackground = (HBRUSH)(UINT_PTR)6;
+    wc.lpszClassName = L"MENUTEST";
+    RegisterClassW(&wc);
+    CreateWindowExW(0, L"MENUTEST", L"MENUTEST Żółw", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, 500, 300, 0, bar, instance, 0);
+    MSG msg;
+    while (GetMessageW(&msg, 0, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    say("menuwindow done", 1);
+}
+
 void start(void) {
     strings_whole(GetModuleHandleA(0));
+    menus_whole(GetModuleHandleA(0));
     INITCOMMONCONTROLSEX icc = {sizeof icc, 0xFF};
     InitCommonControlsEx(&icc);
     HINSTANCE instance = GetModuleHandleA(0);

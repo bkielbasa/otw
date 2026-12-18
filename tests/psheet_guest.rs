@@ -10,6 +10,13 @@
 //! Apply; Enter is OK, PSN_APPLY with lParam TRUE to every page made. A
 //! wizard (PSH_WIZARD) has its tab control hidden.
 //!
+//! Its menus keep their items' text whole (#771): Polish, Japanese and
+//! an emoji from MENU and MENUEX resources and the W functions, read
+//! back by GetMenuStringW and GetMenuItemInfoW, the A functions' in the
+//! code page; a window shows them as its menu bar, opened by Alt+Ż and
+//! chosen by a Japanese item's mnemonic, a key no item has asked of the
+//! program by WM_MENUCHAR.
+//!
 //! First the program reads its string table (Polish, Japanese, an emoji)
 //! with LoadStringW, whole and not through the code page (#767), and the
 //! runner lists none of its imports as missing (SetWindowLongPtrW, served
@@ -54,12 +61,20 @@ fn a_property_sheet_shows_a_tab_for_each_page() {
         let _ = std::fs::remove_dir_all(&drive);
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
-        let shots: Vec<_> = ["first", "third", "back", "wizard"].iter().map(|s| drive.join(format!("{s}.ppm"))).collect();
+        let shots: Vec<_> = ["first", "third", "back", "wizard", "menubar", "menupopup", "menuplik"].iter().map(|s| drive.join(format!("{s}.ppm"))).collect();
         // Ctrl+Tab, Ctrl+PgDn, a click on the first tab (10, 10 in the
         // tab control, id 0x3020), Ctrl+Tab again (refused), Enter; then
         // the wizard, Escape.
+        // First the menu window: Alt+Ż opens "&Żółw", J chooses "日本語(&J)";
+        // Alt+Ł matches no item (WM_MENUCHAR: the program names "&Plik
+        // ✓"), X none in that popup (WM_MENUCHAR: "&Koniec"), which closes
+        // the window.
         let script = format!(
-            "f PSHEET 60; t 1; s {}; kd 17; k 9; ku 17; t 1; kd 17; k 34; ku 17; t 1; s {}; m #0x3020 10 10; d; u; t 1; kd 17; k 9; ku 17; t 1; s {}; k 13; t 2; f PSHEET 30; t 1; s {}; k 27; t 3",
+            "f MENUTEST 60; t 1; s {}; kd 18; k 0x5A ż; ku 18; t 1; s {}; k 0x4A j; t 1; kd 18; k 0x4C ł; ku 18; t 1; s {}; k 0x58 x; t 2; \
+             f PSHEET 60; t 1; s {}; kd 17; k 9; ku 17; t 1; kd 17; k 34; ku 17; t 1; s {}; m #0x3020 10 10; d; u; t 1; kd 17; k 9; ku 17; t 1; s {}; k 13; t 2; f PSHEET 30; t 1; s {}; k 27; t 3",
+            shots[4].display(),
+            shots[5].display(),
+            shots[6].display(),
             shots[0].display(),
             shots[1].display(),
             shots[2].display(),
@@ -101,6 +116,43 @@ fn a_property_sheet_shows_a_tab_for_each_page() {
             "{context}"
         );
         assert!(!context.contains("missing implementations"), "{context}");
+        // The menus whole (#771): from the MENU resource by LoadMenuW and
+        // LoadMenuA, the MENUEX one by LoadMenuIndirectW, and as the W
+        // functions set them; lengths in UTF-16 units; the A functions'
+        // the code page's, '?' for what it lacks.
+        let menus: Vec<&str> = lines.iter().copied().filter(|l| ["menu", "command"].iter().any(|w| l.starts_with(w))).collect();
+        assert_eq!(
+            menus,
+            [
+                "menu bar0 5 same",
+                "menu bar1 7 same",
+                "menu 2001 14 same",
+                "menu 2002 7 same",
+                "menu 2003 10 same",
+                "menua 2002 7 ???(&J)",
+                "menulength 10",
+                "menu loadmenua 14 same",
+                "menu menuex 9 same",
+                "menu menuex2101 5 same",
+                "menu append 12 same",
+                "menu insert 12 same",
+                "menu modify 13 same",
+                "menu insertitem 11 same",
+                "menu setitem 12 same",
+                "menuinfolength 12",
+                "menu menuinfo 12 same",
+                "menua menuinfo 12 Ustawiony ??",
+                // Alt+Ż, then J: "日本語(&J)".
+                "command 2002",
+                // Alt+Ł: no item's; WM_MENUCHAR with Ł as UTF-16 from the
+                // menu bar (flags 0), then X with MF_POPUP from "&Plik ✓".
+                "menuchar 0142 0",
+                "menuchar 0078 16",
+                "command 2010",
+                "menuwindow done 1",
+            ],
+            "{context}"
+        );
         // The events in order: what the sheet did, and when.
         let events: Vec<&str> = lines.iter().copied().filter(|l| ["init", "setactive", "killactive", "refused", "apply ", "result", "added", "removed", "tabs ", "tabtext", "tabshown", "applyenabled", "wizard"].iter().any(|w| l.starts_with(w))).collect();
         assert_eq!(
