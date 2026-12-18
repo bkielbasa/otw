@@ -1,7 +1,10 @@
 //! Notepad++ saves a document under a name the code page cannot say,
 //! "Zażółć 漢字.txt", and opens it again (#706): its common item dialog
 //! (IFileSaveDialog, IFileOpenDialog) hands the name to CreateFileW whole,
-//! and the file is on the disk by that name.
+//! and the file is on the disk by that name. Started with that file on
+//! its command line (#726), as a double-click on it and `notepad++.exe
+//! "C:\TEMP\Zażółć 漢字.txt"` typed in the command prompt start it, it
+//! opens it: its command line reaches it whole.
 //!
 //! The installer is not distributed with OTW. Put
 //! `npp.8.9.9.1.Installer.exe` in the repository root or in
@@ -128,6 +131,29 @@ fn notepadpp_saves_and_opens_a_file_named_in_polish_and_japanese() {
     let (code, idle) = run(PROGRAM, &format!("\"{PROGRAM}\" -multiInst -nosession"), &script);
     let text = fs::read_to_string(drive.join("TEMP").join(NAME));
     assert_eq!(text.ok().as_deref(), Some("gesla zolwx"), "opened by its name and saved in place");
+    assert_eq!(idle, 0, "Alt+F4 ended Notepad++");
+    assert_eq!(code, 0);
+
+    // #726: the file on its command line: Notepad++ opens it (its text
+    // gets "y" at its end and is saved in place).
+    let edit = |more: &str, shot_name: &str| {
+        format!(
+            "f Notepad++ 120; t 8; {}kd 0x11; k 0x23; ku 0x11; {}kd 0x11; k 0x53 #19; ku 0x11; t 4; kd 0x12; k 0x73; ku 0x12",
+            shot(shot_name),
+            typing(more),
+        )
+    };
+    let (code, idle) = run(PROGRAM, &format!("\"{PROGRAM}\" -multiInst -nosession \"{path}\""), &edit("y", "argument"));
+    let text = fs::read_to_string(drive.join("TEMP").join(NAME));
+    assert_eq!(text.ok().as_deref(), Some("gesla zolwxy"), "opened from its command line");
+    assert_eq!(idle, 0, "Alt+F4 ended Notepad++");
+    assert_eq!(code, 0);
+    // And typed in the command prompt: cmd starts it with CreateProcessW,
+    // the line whole.
+    const CMD: &str = "C:\\WINDOWS\\system32\\cmd.exe";
+    let (code, idle) = run(CMD, &format!("cmd.exe /c \"\"{PROGRAM}\" -multiInst -nosession \"{path}\"\""), &edit("z", "cmd"));
+    let text = fs::read_to_string(drive.join("TEMP").join(NAME));
+    assert_eq!(text.ok().as_deref(), Some("gesla zolwxyz"), "opened from the command prompt");
     assert_eq!(idle, 0, "Alt+F4 ended Notepad++");
     assert_eq!(code, 0);
     if !keep {

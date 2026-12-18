@@ -2996,6 +2996,32 @@ fn a_text_file_opens_in_the_program_the_user_chose() {
     assert_eq!(f.shell.take_launch().unwrap().path, "\\Program Files\\Editor\\EDIT.EXE");
 }
 
+/// #726, #728: a program installed into a folder named in Polish, whose
+/// association its installer wrote with RegSetValueExW (`"%1"`), opens a
+/// document named in Polish, Japanese and an emoji: a double-click and
+/// the Run box start it with both paths whole.
+#[test]
+fn a_document_named_in_any_language_opens_in_a_program_in_such_a_folder() {
+    let mut f = fixture("unicode-open");
+    let program = "C:\\Programy\\Żółw 漢字\\notepad++.exe";
+    std::fs::create_dir_all(disk(&f, "Programy/Żółw 漢字")).unwrap();
+    std::fs::write(disk(&f, "Programy/Żółw 漢字/notepad++.exe"), b"MZ").unwrap();
+    let classes = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+    crate::win32::registry::set_string(&format!("{classes}\\.txt"), "", b"Notepad++_file");
+    crate::win32::registry::set_string(&format!("{classes}\\Notepad++_file\\shell\\open\\command"), "", format!("\"{program}\" \"%1\"").as_bytes());
+    std::fs::create_dir_all(disk(&f, "Dane")).unwrap();
+    std::fs::write(disk(&f, "Dane/Zażółć 漢字 🐢.txt"), b"hi").unwrap();
+    f.shell.open_path(parse_path("C:\\Dane\\Zażółć 漢字 🐢.txt"), 0);
+    let launch = f.shell.take_launch().expect("it opens");
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\Programy\\Żółw 漢字\\notepad++.exe", "\"C:\\Dane\\Zażółć 漢字 🐢.txt\""));
+    // The command line it gets: the program quoted, the document whole.
+    assert_eq!(crate::shell::launch::command_line(&launch.name, &launch.arguments), "notepad++.exe \"C:\\Dane\\Zażółć 漢字 🐢.txt\"");
+    // Typed in the Run box.
+    run_dialog(&mut f, &format!("\"{program}\" \"C:\\Dane\\Zażółć 漢字 🐢.txt\""), Mods::default());
+    let launch = f.shell.take_launch().expect("it runs");
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\Programy\\Żółw 漢字\\notepad++.exe", "\"C:\\Dane\\Zażółć 漢字 🐢.txt\""));
+}
+
 #[test]
 fn apps_uninstall_the_users_programs_at_once_and_everyones_with_an_administrator() {
     let mut f = fixture("uninstall");
