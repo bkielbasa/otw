@@ -1,4 +1,4 @@
-//! The common controls (COMCTL32): `comctl32`, `commctrl`, `treeview`, `rebar`, `tabs`, `header`,
+//! The common controls (COMCTL32): `comctl32`, `listsort`, `commctrl`, `treeview`, `rebar`, `tabs`, `header`,
 //! `datetime`, `monthcal`, `updown`.
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
@@ -39,6 +39,7 @@ pub mod win32 {
     pub use otw_win32_core::win32::*;
 
     pub mod comctl32;
+    pub mod listsort;
     pub mod commctrl;
     pub mod imagelist_stream;
     pub mod treeview;

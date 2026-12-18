@@ -752,7 +752,7 @@ CRATES = [
     ("otw-win32-net", ["win32::inet", "win32::pac", "win32::winsock", "win32::ws2", "win32::firewall", "win32::nt6::winhttp", "win32::nt6::winhttp_requests",
                        "win32::nt6::inet", "win32::nt6::iphlp", "win32::nt6::dhcpcsvc", "win32::nt6::net", "win32::nt6::urlmon"]),
     ("otw-win32-crypto", ["win32::cryptapi", "win32::cryptkey", "win32::trust", "win32::nt6::wintrust", "win32::nt6::crypt"]),
-    ("otw-win32-comctl", ["win32::comctl32", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown"]),
+    ("otw-win32-comctl", ["win32::comctl32", "win32::listsort", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown"]),
     ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::webbrowser",
                          "win32::appassoc"]),
     ("otw-win32-com", ["win32::msxml", "win32::xml", "win32::taskschd", "win32::winrt", "win32::catmgr", "win32::netlistmgr", "win32::bindctx",

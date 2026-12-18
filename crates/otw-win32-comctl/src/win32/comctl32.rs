@@ -903,6 +903,10 @@ struct Rows {
     kept: Vec<ListItem>,
     /// LVS_OWNERDATA: the owner's row count, and the states not 0.
     virtual_rows: Option<(usize, std::collections::BTreeMap<usize, u32>)>,
+    /// Bumped whenever rows come, go or move: a sort that called the
+    /// program finds out whether the rows it sorted are still those
+    /// (#712).
+    generation: u64,
 }
 
 impl Rows {
@@ -974,6 +978,7 @@ impl Rows {
     /// Insert a row at `at` (at the end if past it); where it went. A
     /// virtual list's new row is its last, as on Windows.
     fn insert(&mut self, at: usize, item: ListItem) -> usize {
+        self.generation += 1;
         match &mut self.virtual_rows {
             Some((count, _)) => {
                 *count += 1;
@@ -989,6 +994,7 @@ impl Rows {
 
     /// Remove row `index`; the rows after it move up one.
     fn remove(&mut self, index: usize) -> bool {
+        self.generation += 1;
         match &mut self.virtual_rows {
             Some((count, states)) => {
                 if index >= *count {
@@ -1007,6 +1013,7 @@ impl Rows {
     }
 
     fn clear(&mut self) {
+        self.generation += 1;
         self.kept.clear();
         if let Some((count, states)) = &mut self.virtual_rows {
             *count = 0;
@@ -1017,6 +1024,7 @@ impl Rows {
     /// LVM_SETITEMCOUNT on a virtual list: `count` rows, the states of
     /// those past them gone.
     fn set_virtual_count(&mut self, count: usize) {
+        self.generation += 1;
         let (rows, states) = self.virtual_rows.get_or_insert_with(Default::default);
         *rows = count;
         let _ = states.split_off(&count);
@@ -1026,6 +1034,22 @@ impl Rows {
     /// Row `index` of a list that keeps its items, to change.
     fn kept_mut(&mut self, index: usize) -> Option<&mut ListItem> {
         if self.is_virtual() { None } else { self.kept.get_mut(index) }
+    }
+
+    /// The labels of a list that keeps its items (None: the parent's).
+    fn labels(&self) -> impl Iterator<Item = Option<&[u8]>> {
+        self.kept.iter().map(|item| (!item.is_callback(0)).then(|| item.texts.first().map_or(&[][..], |t| &t[..])))
+    }
+
+    /// Put the kept rows in `order` (row `i` becomes row `order[i]`'s),
+    /// which names each row once (#712).
+    fn reorder(&mut self, order: &[usize]) {
+        debug_assert_eq!(order.len(), self.kept.len());
+        let mut old: Vec<Option<ListItem>> = core::mem::take(&mut self.kept).into_iter().map(Some).collect();
+        self.kept = order.iter().filter_map(|&i| old.get_mut(i).and_then(Option::take)).collect();
+        // Anything not named stays, after (never so: `order` is whole).
+        self.kept.extend(old.into_iter().flatten());
+        self.generation += 1;
     }
 }
 
@@ -1054,6 +1078,9 @@ pub struct ListView {
     bk_colour: Option<u32>,
     text_colour: Option<u32>,
     text_bk_colour: Option<u32>,
+    /// An LVM_SORTITEMS(EX) calling the program (#712): another one
+    /// meanwhile fails.
+    sorting: bool,
 }
 
 /// A label edited in place (LVM_EDITLABEL): its Edit control and item;
@@ -1071,6 +1098,125 @@ impl ListView {
     fn is_subitem(&self, sub: usize) -> bool {
         sub == 0 || sub < self.columns.len()
     }
+
+    /// Rows moved: the label being edited and the item clicked again
+    /// follow their items (`new` gives a row's new index).
+    fn remap(&mut self, new: impl Fn(usize) -> usize) {
+        if let Some(edit) = &mut self.edit {
+            edit.item = new(edit.item);
+        }
+        if let Some((item, _)) = &mut self.slow_click {
+            *item = new(*item);
+        }
+    }
+}
+
+const LVS_SORTASCENDING: u32 = 0x10;
+const LVS_SORTDESCENDING: u32 = 0x20;
+const LVS_OWNERDRAWFIXED: u32 = 0x400;
+
+fn list_style(ctx: &ApiContext, hwnd: u32) -> u32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.style)
+}
+
+/// Whether a list keeps its items in its labels' order
+/// (LVS_SORTASCENDING, LVS_SORTDESCENDING; neither a virtual nor an
+/// LVS_OWNERDRAWFIXED one, as Wine's LISTVIEW_InsertItemT), and which way:
+/// Some(descending) (#712).
+fn label_order(ctx: &ApiContext, hwnd: u32) -> Option<bool> {
+    let style = list_style(ctx, hwnd);
+    (style & (LVS_SORTASCENDING | LVS_SORTDESCENDING) != 0 && style & (LVS_OWNERDATA | LVS_OWNERDRAWFIXED) == 0).then_some(style & LVS_SORTDESCENDING != 0)
+}
+
+/// Whether a list refuses a label the parent gives (LPSTR_TEXTCALLBACK):
+/// a sorted one does, its insert and its set failing (#712).
+fn refuses_callback_label(ctx: &ApiContext, hwnd: u32) -> bool {
+    list_style(ctx, hwnd) & (LVS_SORTASCENDING | LVS_SORTDESCENDING) != 0
+}
+
+/// Where row `i` is once row `from` moved to `to`.
+fn moved(i: usize, from: usize, to: usize) -> usize {
+    if i == from {
+        to
+    } else if from < to && i > from && i <= to {
+        i - 1
+    } else if to < from && i >= to && i < from {
+        i + 1
+    } else {
+        i
+    }
+}
+
+/// A sorted list's item `index`, its label changed, goes where an item
+/// inserted with that label would, among the others (#712).
+fn resort_label(ctx: &ApiContext, hwnd: u32, index: usize) {
+    let Some(descending) = label_order(ctx, hwnd) else { return };
+    with_list(ctx, hwnd, |list| {
+        if list.items.is_virtual() || index >= list.items.kept.len() {
+            return;
+        }
+        let item = list.items.kept.remove(index);
+        let label = item.texts.first().cloned().unwrap_or_default();
+        let to = crate::win32::listsort::sorted_place(list.items.labels(), &label, descending);
+        list.items.kept.insert(to, item);
+        if to != index {
+            list.items.generation += 1;
+            list.remap(|i| moved(i, index, to));
+        }
+    });
+}
+
+/// LVM_SORTITEMS(lParamSort, PFNLVCOMPARE) and LVM_SORTITEMSEX (#712):
+/// the program's `compare(a, b, lParamSort)` orders the items, given their
+/// lParams, or (`by_index`) their indexes as they were before the sort
+/// (Wine sorts a copy and the program may read the items by them, which
+/// stay where they were until the end). The items take their states
+/// (selection, focus) along. Fails for a virtual list, without a
+/// function, during another sort, when a call fails, and when the
+/// function changed the rows meanwhile; 1 or no item is sorted.
+fn sort_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, compare: u32, lparam_sort: u32, by_index: bool) -> u32 {
+    if compare == 0 {
+        return 0;
+    }
+    let Some((params, generation)) = with_list(ctx, hwnd, |list| {
+        (!list.items.is_virtual() && !list.sorting).then(|| (list.items.kept.iter().map(|item| item.lparam).collect::<Vec<u32>>(), list.items.generation))
+    }) else {
+        return 0;
+    };
+    if params.len() < 2 {
+        return 1;
+    }
+    with_list(ctx, hwnd, |list| list.sorting = true);
+    let x64 = memory.ptr_size() == 8;
+    let mut order: Vec<usize> = (0..params.len()).collect();
+    let sorted = crate::win32::listsort::merge_sort(&mut order, |a, b| {
+        let (a, b) = if by_index { (a as u32, b as u32) } else { (params[a], params[b]) };
+        let answer = if x64 {
+            memory.call_guest_at(u64::from(compare), &[u64::from(a), u64::from(b), u64::from(lparam_sort)]).map(|r| r as u32)
+        } else {
+            memory.call_guest(compare, &[a, b, lparam_sort])
+        };
+        answer.map(|r| r as i32).ok_or(())
+    });
+    // The program may have destroyed the list meanwhile.
+    if !is_window(ctx, hwnd) {
+        return 0;
+    }
+    let done = with_list(ctx, hwnd, |list| {
+        list.sorting = false;
+        if sorted.is_err() || list.items.generation != generation || list.items.kept.len() != order.len() {
+            return false;
+        }
+        list.items.reorder(&order);
+        let mut new = vec![0; order.len()];
+        for (to, &from) in order.iter().enumerate() {
+            new[from] = to;
+        }
+        list.remap(|i| new.get(i).copied().unwrap_or(i));
+        true
+    });
+    invalidate_control(ctx, hwnd);
+    u32::from(done)
 }
 
 fn with_list<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ListView) -> R) -> R {
@@ -2912,7 +3058,10 @@ fn end_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sav
         if let Some(text) = changed {
             // A virtual list's labels, and those the parent gives, are the
             // parent's to keep.
-            with_list(ctx, hwnd, |list| list.items.kept_mut(edit.item).filter(|item| !item.is_callback(0)).map(|item| item.set_text(0, Some(text))));
+            let set = with_list(ctx, hwnd, |list| list.items.kept_mut(edit.item).filter(|item| !item.is_callback(0)).map(|item| item.set_text(0, Some(text))));
+            if set.is_some() {
+                resort_label(ctx, hwnd, edit.item);
+            }
         }
     }
     with_list(ctx, hwnd, |list| list.edit = None);
@@ -2989,7 +3138,17 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let state = if mask & 8 != 0 { lvi(memory, lparam, 3) & state_mask } else { 0 };
             let item_lparam = if mask & 4 != 0 { lvi(memory, lparam, 8) } else { 0 };
             let image = if mask & LVIF_IMAGE != 0 { lvi(memory, lparam, 7) as i32 } else { -1 };
+            // A sorted list: no label the parent gives; the item goes
+            // where its label sorts (#712).
+            if mask & LVIF_TEXT != 0 && label.is_none() && refuses_callback_label(ctx, hwnd) {
+                return u32::MAX;
+            }
+            let order = label_order(ctx, hwnd);
             let at = with_list(ctx, hwnd, |list| {
+                let index = match (order, &label) {
+                    (Some(descending), Some(label)) if !list.items.is_virtual() => crate::win32::listsort::sorted_place(list.items.labels(), label, descending),
+                    _ => index,
+                };
                 let mut state = state;
                 if list.ex_style & LVS_EX_CHECKBOXES != 0 && state & LVIS_STATEIMAGEMASK == 0 {
                     state |= 1 << 12; // unchecked
@@ -3021,8 +3180,13 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 if mask & 1 != 0 && !with_list(ctx, hwnd, |list| list.is_subitem(sub)) {
                     return 0;
                 }
-                if mask & 1 != 0 {
-                    let value = item_text_or_callback(memory, lparam, wide);
+                let value = (mask & 1 != 0).then(|| item_text_or_callback(memory, lparam, wide));
+                // A sorted list's label is never the parent's (#712).
+                if sub == 0 && value.as_ref().is_some_and(Option::is_none) && refuses_callback_label(ctx, hwnd) {
+                    return 0;
+                }
+                let relabelled = sub == 0 && value.is_some();
+                if let Some(value) = value {
                     with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.set_text(sub, value)));
                 }
                 if mask & 4 != 0 {
@@ -3036,6 +3200,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 if mask & 8 != 0 {
                     let (state, state_mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
                     set_state(ctx, memory, hwnd, index, state, state_mask);
+                }
+                if relabelled {
+                    resort_label(ctx, hwnd, index);
                 }
                 invalidate_control(ctx, hwnd);
             } else {
@@ -3356,6 +3523,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x102E | 0x1074 => {
             let sub = lvi(memory, lparam, 2) as usize;
             let value = item_text_or_callback(memory, lparam, msg == 0x1074);
+            if sub == 0 && value.is_none() && refuses_callback_label(ctx, hwnd) {
+                return 0;
+            }
             let set = with_list(ctx, hwnd, |list| {
                 let column = list.is_subitem(sub);
                 match list.items.kept_mut(wparam as usize) {
@@ -3366,6 +3536,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     _ => false,
                 }
             });
+            if set && sub == 0 {
+                resort_label(ctx, hwnd, wparam as usize);
+            }
             invalidate_control(ctx, hwnd);
             u32::from(set)
         }
@@ -3460,13 +3633,13 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x1000 => with_list(ctx, hwnd, |list| list.bk_colour).unwrap_or_else(|| crate::win32::gfx::rgb_to_colorref(crate::win32::gdi::sys_color(5))),
         0x1023 => with_list(ctx, hwnd, |list| list.text_colour).unwrap_or(CLR_DEFAULT),
         0x1025 => with_list(ctx, hwnd, |list| list.text_bk_colour).unwrap_or(CLR_DEFAULT),
-        // LVM_REDRAWITEMS, LVM_UPDATE, LVM_SORTITEMS: accepted.
-        0x1015 | 0x102A | 0x1030 => {
-            if msg == 0x1015 || msg == 0x102A {
-                invalidate_control(ctx, hwnd);
-            }
+        // LVM_REDRAWITEMS, LVM_UPDATE: accepted.
+        0x1015 | 0x102A => {
+            invalidate_control(ctx, hwnd);
             1
         }
+        // LVM_SORTITEMS(lParamSort, compare), LVM_SORTITEMSEX (#712).
+        0x1030 | 0x1051 => sort_items(ctx, memory, hwnd, lparam, wparam, msg == 0x1051),
         // LVM_GETHEADER: the column header, made in report view (#534).
         0x101F => {
             if view_of(ctx, hwnd) == LVS_REPORT {
@@ -4368,11 +4541,20 @@ mod tests {
         /// The WM_VSCROLLs and WM_HSCROLLs seen: the message, wParam,
         /// lParam (an up-down's, #635).
         scrolls: Vec<(u32, u32, u32)>,
+        /// LVM_SORTITEMS(EX)'s calls of `COMPARE_PROC` (#712): its
+        /// arguments; it answers by `compare` (else 0) and fails (None)
+        /// from call `compare_fails_at` on.
+        compares: Vec<(u32, u32, u32)>,
+        compare: Option<fn(u32, u32, u32) -> i32>,
+        compare_fails_at: usize,
     }
+
+    /// A program's PFNLVCOMPARE (#712).
+    const COMPARE_PROC: u32 = 0x40_9800;
 
     impl Program {
         fn new(ptr_size: u32) -> Self {
-            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new() }
+            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX }
         }
 
         /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -4402,6 +4584,14 @@ mod tests {
             self.memory.ptr_size()
         }
         fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            if func == COMPARE_PROC {
+                assert_eq!(args.len(), 3, "compare(lParam1, lParam2, lParamSort)");
+                if self.compares.len() >= self.compare_fails_at {
+                    return None;
+                }
+                self.compares.push((args[0], args[1], args[2]));
+                return Some(self.compare.map_or(0, |f| f(args[0], args[1], args[2])) as u32);
+            }
             assert_eq!(func, PARENT_PROC);
             let (msg, wparam, lparam) = (args[1], args[2], args[3]);
             if msg == WM_COMMAND {
@@ -7639,6 +7829,306 @@ mod tests {
             send(&ctx, &mut program, header, 0x0201, 0, at(cx, cy));
             assert_eq!(states(&mut program), vec![0x1000, 0x1000], "{ptr_size}: unticked");
             assert_eq!(with_header(&ctx, header, |hd| hd.items[0].fmt) & HDF_CHECKED, 0);
+        }
+    }
+
+    /// LVM_INSERTITEMW of `label` (None: LPSTR_TEXTCALLBACK) at `index`
+    /// with an lParam and a state (#712); where it went.
+    fn insert_item(ctx: &ApiContext, program: &mut Program, list: u32, label: Option<&str>, index: u32, lparam: u32, state: u32) -> u32 {
+        use crate::win32::nt6::testing::wide;
+        let text = 0x6_C000 + 0x100 * (index % 16);
+        let va = match label {
+            Some(label) => {
+                program.write_bytes(text, &wide(label)).unwrap();
+                text
+            }
+            None => LPSTR_TEXTCALLBACK,
+        };
+        let item = 0x5_2000;
+        let _ = program.write_bytes(item, &[0; 0x60]);
+        let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVITEM, item);
+        for (field, value) in [(0, LVIF_TEXT | LVIF_PARAM | LVIF_STATE), (1, index), (3, state), (4, state), (5, va), (8, lparam)] {
+            view.set(program, field, value);
+        }
+        listview_proc(ctx, program, list, 0x104D, 0, item)
+    }
+
+    /// LVM_SETITEMTEXTW of item `index`'s subitem `sub` (#712).
+    fn set_item_text(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, sub: u32, label: Option<&str>) -> u32 {
+        use crate::win32::nt6::testing::wide;
+        let va = match label {
+            Some(label) => {
+                program.write_bytes(0x6_D000, &wide(label)).unwrap();
+                0x6_D000
+            }
+            None => LPSTR_TEXTCALLBACK,
+        };
+        let item = 0x5_2100;
+        let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVITEM, item);
+        for (field, value) in [(0, LVIF_TEXT), (2, sub), (5, va)] {
+            view.set(program, field, value);
+        }
+        listview_proc(ctx, program, list, 0x1074, index, item)
+    }
+
+    /// The items' labels and lParams, in their order.
+    fn rows(ctx: &ApiContext, list: u32) -> Vec<(String, u32)> {
+        with_list(ctx, list, |l| l.items.kept.iter().map(|i| (String::from_utf8_lossy(i.texts.first().map_or(&[][..], |t| &t[..])).into_owned(), i.lparam)).collect())
+    }
+
+    fn labels_of(ctx: &ApiContext, list: u32) -> Vec<String> {
+        rows(ctx, list).into_iter().map(|r| r.0).collect()
+    }
+
+    /// #712: LVS_SORTASCENDING puts each inserted item where lstrcmpW
+    /// orders its label (Windows' order: "apple" before "Apple" before
+    /// "banana", digits first), whatever iItem says, and answers where;
+    /// LVS_SORTDESCENDING the other way. Both layouts.
+    #[test]
+    fn a_sorted_list_inserts_in_its_labels_order() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SORTASCENDING);
+            let mut placed = Vec::new();
+            for (n, label) in ["pear", "Apple", "banana", "apple", "0", "cherry"].into_iter().enumerate() {
+                placed.push(insert_item(&ctx, &mut program, list, Some(label), 0, n as u32, 0));
+            }
+            assert_eq!(placed, vec![0, 0, 1, 0, 0, 4], "{ptr_size}");
+            assert_eq!(labels_of(&ctx, list), ["0", "apple", "Apple", "banana", "cherry", "pear"], "{ptr_size}");
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SORTDESCENDING);
+            for (n, label) in ["pear", "Apple", "banana", "apple", "0", "cherry"].into_iter().enumerate() {
+                insert_item(&ctx, &mut program, list, Some(label), n as u32, n as u32, 0);
+            }
+            assert_eq!(labels_of(&ctx, list), ["pear", "cherry", "banana", "Apple", "apple", "0"], "{ptr_size}");
+            // Both: descending.
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SORTASCENDING | LVS_SORTDESCENDING);
+            for label in ["a", "c", "b"] {
+                insert_item(&ctx, &mut program, list, Some(label), 0, 0, 0);
+            }
+            assert_eq!(labels_of(&ctx, list), ["c", "b", "a"], "{ptr_size}");
+        }
+    }
+
+    /// #712, Wine's test_sorting (passes on Windows): a list made sorted
+    /// after its items "B", "C", "A" keeps their order; "D" goes after
+    /// them all (each is below it), "0" first (before "B", the first not
+    /// below it). A virtual list and an LVS_OWNERDRAWFIXED one are not
+    /// sorted.
+    #[test]
+    fn a_list_sorted_later_scans_for_the_first_label_not_below() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            for (n, label) in ["B", "C", "A"].into_iter().enumerate() {
+                assert_eq!(insert_item(&ctx, &mut program, list, Some(label), n as u32, 0, 0), n as u32);
+            }
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().style |= LVS_SORTASCENDING;
+            assert_eq!(labels_of(&ctx, list), ["B", "C", "A"], "{ptr_size}: not sorted by the style");
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("D"), 0, 0, 0), 3, "{ptr_size}");
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("0"), 4, 0, 0), 0, "{ptr_size}");
+            assert_eq!(labels_of(&ctx, list), ["0", "B", "C", "A", "D"], "{ptr_size}");
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SORTASCENDING | LVS_OWNERDRAWFIXED);
+            for (n, label) in ["b", "a"].into_iter().enumerate() {
+                assert_eq!(insert_item(&ctx, &mut program, list, Some(label), n as u32, 0, 0), n as u32, "{ptr_size}: owner-drawn");
+            }
+        }
+    }
+
+    /// #712: a sorted list takes no label from its parent
+    /// (LPSTR_TEXTCALLBACK): LVM_INSERTITEM is -1, LVM_SETITEMTEXT and
+    /// LVM_SETITEM of the label FALSE; a subitem's may be. An unsorted list
+    /// takes it.
+    #[test]
+    fn a_sorted_list_refuses_a_callback_label() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SORTASCENDING);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &[]);
+            assert_eq!(insert_item(&ctx, &mut program, list, None, 0, 0, 0), u32::MAX, "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1004, 0, 0), 0);
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("x"), 0, 0, 0), 0);
+            assert_eq!(set_item_text(&ctx, &mut program, list, 0, 0, None), 0, "{ptr_size}");
+            let item = 0x5_2100;
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, item);
+            for (field, value) in [(0, LVIF_TEXT), (1, 0), (2, 0), (5, LPSTR_TEXTCALLBACK)] {
+                view.set(&mut program, field, value);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x104C, 0, item), 0, "{ptr_size}: LVM_SETITEMW");
+            assert_eq!(labels_of(&ctx, list), ["x"]);
+            assert_eq!(set_item_text(&ctx, &mut program, list, 0, 1, None), 1, "{ptr_size}: a subitem");
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            assert_eq!(insert_item(&ctx, &mut program, list, None, 0, 0, 0), 0, "{ptr_size}: unsorted");
+        }
+    }
+
+    /// #712: a sorted list kept sorted: an item whose label changes
+    /// (LVM_SETITEMTEXT, LVM_SETITEM) moves to where its label sorts, its
+    /// selection and focus with it; a subitem's text moves nothing.
+    #[test]
+    fn a_relabelled_item_moves_with_its_state() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SORTASCENDING);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &[]);
+            for (n, label) in ["a", "b", "c", "d"].into_iter().enumerate() {
+                insert_item(&ctx, &mut program, list, Some(label), n as u32, n as u32, if label == "b" { LVIS_SELECTED | LVIS_FOCUSED } else { 0 });
+            }
+            assert_eq!(set_item_text(&ctx, &mut program, list, 1, 0, Some("z")), 1);
+            assert_eq!(labels_of(&ctx, list), ["a", "c", "d", "z"], "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 2), 3, "{ptr_size}: the selection followed");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 1), 3, "{ptr_size}: the focus followed");
+            assert_eq!(set_item_text(&ctx, &mut program, list, 0, 1, Some("zzz")), 1);
+            assert_eq!(labels_of(&ctx, list), ["a", "c", "d", "z"], "{ptr_size}: a subitem");
+            // LVM_SETITEMW of the label: "0" first.
+            program.write_bytes(0x6_D100, &crate::win32::nt6::testing::wide("0")).unwrap();
+            let item = 0x5_2100;
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, item);
+            for (field, value) in [(0, LVIF_TEXT), (1, 3), (2, 0), (5, 0x6_D100)] {
+                view.set(&mut program, field, value);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x104C, 0, item), 1);
+            assert_eq!(rows(&ctx, list), [("0".to_string(), 1), ("a".to_string(), 0), ("c".to_string(), 2), ("d".to_string(), 3)], "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 2), 0, "{ptr_size}");
+            // Unsorted: the label changes in place.
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b"]);
+            set_item_text(&ctx, &mut program, list, 0, 0, Some("z"));
+            assert_eq!(labels_of(&ctx, list), ["z", "b"], "{ptr_size}");
+        }
+    }
+
+    /// #712: LVM_SORTITEMS calls the program's function with the items'
+    /// lParams and lParamSort, and orders them by its answers, stably
+    /// (equal ones keep their order); the selection and focus go with
+    /// their items. Both layouts.
+    #[test]
+    fn sortitems_orders_by_the_programs_function_on_lparams() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            for (n, (label, lparam)) in [("w", 30), ("x", 10), ("y", 20), ("z", 10)].into_iter().enumerate() {
+                insert_item(&ctx, &mut program, list, Some(label), n as u32, lparam, if label == "y" { LVIS_SELECTED | LVIS_FOCUSED } else { 0 });
+            }
+            program.take();
+            program.compare = Some(|a, b, _| a as i32 - b as i32);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0x77, COMPARE_PROC), 1, "{ptr_size}");
+            assert_eq!(labels_of(&ctx, list), ["x", "z", "y", "w"], "{ptr_size}");
+            assert!(!program.compares.is_empty());
+            assert!(program.compares.iter().all(|&(a, b, sort)| [10, 20, 30].contains(&a) && [10, 20, 30].contains(&b) && sort == 0x77), "{ptr_size}: {:?}", program.compares);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 2), 2, "{ptr_size}: selected");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 1), 2, "{ptr_size}: focused");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), 1);
+            assert!(program.take().is_empty(), "no notifications");
+            // Descending, by the same function turned round.
+            program.compare = Some(|a, b, _| b as i32 - a as i32);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 1);
+            assert_eq!(labels_of(&ctx, list), ["w", "y", "x", "z"], "{ptr_size}");
+        }
+    }
+
+    /// #712: LVM_SORTITEMSEX gives the program the items' indexes as they
+    /// were before the sort (the items stay there until it ends, so the
+    /// program may read them by those), not their lParams.
+    #[test]
+    fn sortitemsex_gives_the_function_indexes() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["d", "b", "a", "c"]);
+            // By the label's index into "dbac": index 0 is "d", ...
+            program.compare = Some(|a, b, _| {
+                let key = |i: u32| b"dbac"[i as usize] as i32;
+                key(a) - key(b)
+            });
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1051, 5, COMPARE_PROC), 1, "{ptr_size}");
+            assert_eq!(labels_of(&ctx, list), ["a", "b", "c", "d"], "{ptr_size}");
+            assert!(program.compares.iter().all(|&(a, b, sort)| a < 4 && b < 4 && a != b && sort == 5), "{ptr_size}: {:?}", program.compares);
+        }
+    }
+
+    /// #712: a sort survives the program's function: one that answers
+    /// "after" whatever it is asked ends after a bounded number of calls
+    /// with every item once; one whose call fails leaves the order and is
+    /// FALSE. No function, a virtual list and a sort during a sort are
+    /// FALSE; one item is sorted without a call.
+    #[test]
+    fn a_sort_survives_the_programs_function() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            let labels: Vec<String> = (0..50).map(|i| format!("{i:02}")).collect();
+            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+            fill(&ctx, &mut program, list, &[("Name", 100)], &refs);
+            program.compare = Some(|_, _, _| 1);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 1);
+            assert!(program.compares.len() <= 50 * 6, "{ptr_size}: {} calls", program.compares.len());
+            let mut after = labels_of(&ctx, list);
+            after.sort();
+            assert_eq!(after, labels, "{ptr_size}: each item once");
+            let before = labels_of(&ctx, list);
+            program.compares.clear();
+            program.compare = Some(|a, b, _| a as i32 - b as i32);
+            program.compare_fails_at = 3;
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 0, "{ptr_size}: a call failed");
+            assert_eq!(labels_of(&ctx, list), before, "{ptr_size}: kept");
+            program.compare_fails_at = usize::MAX;
+            assert!(!with_list(&ctx, list, |l| l.sorting), "the sort ended");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, 0), 0, "{ptr_size}: no function");
+            with_list(&ctx, list, |l| l.sorting = true);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 0, "{ptr_size}: during a sort");
+            with_list(&ctx, list, |l| l.sorting = false);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 1);
+            assert_eq!(labels_of(&ctx, list), labels, "{ptr_size}: sorted again");
+            // One item: TRUE, nothing asked.
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["one"]);
+            program.compare = Some(|_, _, _| panic!("not asked"));
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 1);
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_OWNERDATA);
+            listview_proc(&ctx, &mut program, list, 0x102F, 10, 0);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 0, "{ptr_size}: virtual");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1051, 0, COMPARE_PROC), 0, "{ptr_size}: virtual");
+        }
+    }
+
+    /// #712: rows that move take along the label being edited and the
+    /// item clicked again; a row's place after one moved.
+    #[test]
+    fn edits_follow_moved_rows() {
+        assert_eq!((0..5).map(|i| moved(i, 1, 3)).collect::<Vec<_>>(), [0, 3, 1, 2, 4]);
+        assert_eq!((0..5).map(|i| moved(i, 3, 1)).collect::<Vec<_>>(), [0, 2, 3, 1, 4]);
+        assert_eq!((0..3).map(|i| moved(i, 1, 1)).collect::<Vec<_>>(), [0, 1, 2]);
+        let mut list = ListView { edit: Some(LabelEdit { hwnd: 9, item: 2, ending: false }), slow_click: Some((0, true)), ..ListView::default() };
+        list.remap(|i| 3 - i);
+        assert_eq!((list.edit.unwrap().item, list.slow_click.unwrap().0), (1, 3));
+    }
+
+    /// #712: a program sorting on LVN_COLUMNCLICK marks the column with
+    /// HDF_SORTUP or HDF_SORTDOWN (HDM_SETITEM): the header draws the
+    /// arrow beside the title, its point up (rows widening downwards) or
+    /// down.
+    #[test]
+    fn the_header_draws_the_sort_arrow_its_way() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            for (fmt, up) in [(HDF_SORTUP, true), (HDF_SORTDOWN, false)] {
+                let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+                fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One"]);
+                let header = header_of(&ctx, list);
+                let item = 0x7_1000;
+                let hditem = crate::win32::x64::View::new(&program, &HDITEM, item);
+                for (field, value) in [(0, HDI_FORMAT), (5, HDF_STRING | fmt)] {
+                    hditem.set(&mut program, field, value);
+                }
+                assert_eq!(send(&ctx, &mut program, header, 0x120C, 0, item), 1, "HDM_SETITEMW");
+                header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+                let h = ListFont::of(&ctx, list).header_height();
+                let font = ListFont::of(&ctx, list);
+                let arrow = title_layout(crate::win32::gfx::Rect::new(0, 0, 100, h), fmt, font.width(b"Name"), None, 6).2.expect("an arrow");
+                let shadow = crate::win32::gdi::sys_color(16);
+                let middle = arrow.top + arrow.height() / 2;
+                // Its four rows about the middle (the header's edges above and below).
+                let widths: Vec<usize> = (middle - 3..middle + 3).map(|y| (arrow.left..arrow.right).filter(|&x| list_pixel(&ctx, header, x, y) == shadow).count()).filter(|&n| n > 0).collect();
+                assert_eq!(widths.len(), 4, "{ptr_size} {fmt:x}: {widths:?}");
+                let widening = widths.windows(2).all(|w| w[0] < w[1]);
+                let narrowing = widths.windows(2).all(|w| w[0] > w[1]);
+                assert!(if up { widening } else { narrowing }, "{ptr_size} {fmt:x}: {widths:?}");
+                // The list's column 1 has none.
+                assert_eq!(with_header(&ctx, header, |hd| hd.items[1].fmt) & (HDF_SORTUP | HDF_SORTDOWN), 0);
+            }
         }
     }
 }
