@@ -35,15 +35,15 @@ pub fn decode_byte(cp: u32, byte: u8) -> u16 {
     }
 }
 
-/// One character in code page `cp` (not UTF-8); `?` when it has none
-/// (Windows-1252: its best fit first, as Windows converts, #707, #777;
-/// the OEM code pages have no best fits OTW knows, #781).
+/// One character in code page `cp` (not UTF-8): its byte, else its best
+/// fit (Windows-1252 and the OEM code pages, as Windows converts, #707,
+/// #777, #781), else `?`.
 pub fn encode_unit(cp: u32, unit: u16) -> u8 {
     if unit < 0x80 {
         return unit as u8;
     }
     match cp {
-        _ if oem(cp) => crate::win32::unicode::cp_byte(cp, unit).unwrap_or(b'?'),
+        _ if oem(cp) => crate::win32::unicode::cp_fit_byte(cp, unit).unwrap_or(b'?'),
         28591 if unit <= 0xFF => unit as u8,
         20127 | 28591 => b'?',
         _ => crate::win32::unicode::cp_fit_byte(1252, unit).unwrap_or(b'?'),
@@ -101,8 +101,12 @@ mod tests {
         let mut pending = Vec::new();
         assert_eq!(decode(437, &[0xC9, 0xCD, 0xBB, b'a'], &mut pending), [0x2554, 0x2550, 0x2557, 0x61]);
         assert_eq!(encode(437, &[0x2554, 0x00E9, 0x4E00]), [0xC9, 0x82, b'?']);
-        // No best fit in 437 (#781): ż is '?', not 'z'.
-        assert_eq!(encode(437, &[0x017C]), [b'?']);
+        // Best fits as Windows' console gives them (#781): ż as 'z', ☺ as
+        // 0x01, ∞ as 850's '8'; still '?' for what has none (中, €).
+        assert_eq!(encode(437, &[0x017B, 0x00F3, 0x0142, 0x0077]), *b"Z\xA2lw");
+        assert_eq!(encode(437, &[0x263A, 0x20AC]), [0x01, b'?']);
+        assert_eq!(encode(850, &[0x221E]), *b"8");
+        assert_eq!(encode(866, &[0x017C, 0x0440]), [b'z', 0xE0]);
         // 852 and 866, the OEM code pages of Polish and Russian (#787).
         assert!(supported(852) && supported(866));
         assert_eq!(decode(852, &[0xBD, 0xA2, 0x88], &mut pending), [0x017B, 0x00F3, 0x0142]);

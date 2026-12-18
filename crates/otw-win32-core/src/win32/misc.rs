@@ -843,8 +843,8 @@ pub fn dispatch(
         }
         "BroadcastSystemMessage" => 1,
         "CharToOemW" => {
-            // In the OEM code page (#787).
-            let text = unicode::wide_to_cp(unicode::OEMCP, &unicode::read_wstr(memory, args[0]));
+            // In the OEM code page, best fits and '_' as Windows (#787, #781).
+            let text = unicode::wide_to_oem(&unicode::read_wstr(memory, args[0]));
             let _ = memory.write_bytes(args[1], &[text.as_slice(), &[0]].concat());
             1
         }

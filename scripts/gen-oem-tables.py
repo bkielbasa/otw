@@ -10,9 +10,9 @@ system, 850 in Western Europe, 852 in Central Europe, 866 for Cyrillic.
 Microsoft published their byte -> Unicode mappings as CPnnn.TXT in
 unicode.org's Public/MAPPINGS/VENDORS/MICSFT/PC. Their lower halves are
 ASCII (checked here); only 0x80-0xFF go into the generated file. Those
-files have no best fits (WindowsBestFit has none for the OEM code pages,
-#781), so a character a code page lacks becomes the default character.
-The raw files are not kept in the repository.
+files have no best fits (WindowsBestFit has none for the OEM code pages):
+those are measured on Windows instead, by scripts/gen-oem-bestfit.py
+(#781). The raw files are not kept in the repository.
 
 Source and license: generated from Microsoft's PC code page tables
 (CP437.TXT, CP850.TXT, CP852.TXT, CP866.TXT) published by Unicode, Inc. at

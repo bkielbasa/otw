@@ -22,6 +22,7 @@ use crate::platform::prelude::*;
 
 mod bestfit;
 mod oem;
+mod oem_bestfit;
 
 use crate::{
     kernel::pe::ImportName,
@@ -139,14 +140,17 @@ pub fn cp_to_wide(code_page: u32, bytes: &[u8]) -> Vec<u16> {
     bytes.iter().map(|&byte| cp_unit(code_page, byte)).collect()
 }
 
-/// The best-fit mappings of `code_page` (`upper_half`'s code pages). The
-/// OEM code pages have none OTW knows of (no published table, #781): a
-/// character they lack is the default character.
+/// The best-fit mappings of `code_page` (`upper_half`'s code pages): the
+/// ANSI ones from Microsoft's published tables, the OEM ones as measured
+/// on real Windows (no published table, #781).
 fn best_fits(code_page: u32) -> &'static [(u16, u8)] {
     match code_page {
         1250 => bestfit::BEST_FIT_1250,
         1251 => bestfit::BEST_FIT_1251,
-        437 | 850 | 852 | 866 => &[],
+        437 => oem_bestfit::BEST_FIT_437,
+        850 => oem_bestfit::BEST_FIT_850,
+        852 => oem_bestfit::BEST_FIT_852,
+        866 => oem_bestfit::BEST_FIT_866,
         _ => bestfit::BEST_FIT_1252,
     }
 }
@@ -286,10 +290,17 @@ pub fn code_page_of_language(langid: u32) -> u32 {
 }
 
 /// CharToOemA: ANSI text in the OEM code page, as Windows converts it
-/// (through UTF-16, a character the OEM code page lacks as the default
-/// character, #787).
+/// (through UTF-16, `wide_to_oem`, #787, #781).
 pub fn ansi_to_oem(bytes: &[u8]) -> Vec<u8> {
-    wide_to_cp(OEMCP, &cp_to_wide(ACP, bytes))
+    wide_to_oem(&cp_to_wide(ACP, bytes))
+}
+
+/// CharToOemW: UTF-16 text in the OEM code page. As measured on Windows
+/// (#781): a character the code page lacks is its best fit, as
+/// WideCharToMultiByte's, else '_' (not WideCharToMultiByte's '?': € and
+/// 中 are '_').
+pub fn wide_to_oem(units: &[u16]) -> Vec<u8> {
+    units.iter().map(|&unit| cp_fit_byte(OEMCP, unit).unwrap_or(b'_')).collect()
 }
 
 /// OemToCharA: OEM text in the ANSI code page (a character Windows-1252
@@ -3736,8 +3747,8 @@ mod tests {
     }
 
     /// #787: CP_OEMCP is 437 and the OEM code pages convert with their own
-    /// tables, not Windows-1252's; what they lack is the default character
-    /// (no best fits of theirs are published, #781).
+    /// tables, not Windows-1252's; what they lack is its best fit as
+    /// measured on Windows (#781), else the default character.
     #[test]
     fn oem_code_pages() {
         assert_eq!(named_code_page(1), OEMCP);
@@ -3761,12 +3772,14 @@ mod tests {
         assert_eq!(wide_to_multibyte(850, 0, &wide("Ø"), None), Ok((vec![0x9D], false)));
         assert_eq!(wide_to_multibyte(named_code_page(1), 0, &wide("é╔═╗"), None), Ok((b"\x82\xC9\xCD\xBB".to_vec(), false)));
         assert_eq!(wide_to_multibyte(852, 0, &wide("Żółw"), None), Ok((b"\xBD\xA2\x88w".to_vec(), false)));
-        // A character the code page lacks: the default character, "used",
-        // with no best fit (ż is no 'z' in 437, € no 0x80).
-        assert_eq!(wide_to_multibyte(437, 0, &wide("ż€"), None), Ok((b"??".to_vec(), true)));
-        assert_eq!(wide_to_multibyte(437, 0, &wide("ż"), Some(b'#')), Ok((b"#".to_vec(), true)));
+        // A character the code page lacks: its best fit (#781), else the
+        // default character, "used" (€ is in none of them).
+        assert_eq!(wide_to_multibyte(437, 0, &wide("ż€"), None), Ok((b"z?".to_vec(), true)));
+        assert_eq!(wide_to_multibyte(437, 0, &wide("ż"), Some(b'#')), Ok((b"z".to_vec(), false)));
+        assert_eq!(wide_to_multibyte(437, WC_NO_BEST_FIT_CHARS, &wide("ż"), Some(b'#')), Ok((b"#".to_vec(), true)));
+        assert_eq!(wide_to_multibyte(437, 0, &wide("中"), Some(b'#')), Ok((b"#".to_vec(), true)));
         // CharToOem and OemToChar.
-        assert_eq!(ansi_to_oem(b"caf\xE9 \x80"), b"caf\x82 ?");
+        assert_eq!(ansi_to_oem(b"caf\xE9 \x80"), b"caf\x82 _");
         assert_eq!(oem_to_ansi(b"caf\x82"), b"caf\xE9");
         // The OEM code page of a language (LOCALE_IDEFAULTCODEPAGE).
         assert_eq!(oem_code_page_of_language(0x0409), 437);
@@ -3774,6 +3787,51 @@ mod tests {
         assert_eq!(oem_code_page_of_language(0x0407), 850, "German");
         assert_eq!(oem_code_page_of_language(0x0415), 852, "Polish");
         assert_eq!(oem_code_page_of_language(0x0419), 866, "Russian");
+    }
+
+    /// #781: the OEM code pages' best fits, as WideCharToMultiByte gave them
+    /// on Windows Server 2022 (oem_bestfit.rs, scripts/gen-oem-bestfit.py).
+    #[test]
+    fn oem_code_pages_best_fit_as_windows_does() {
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+        let fit = |code_page, text: &str| wide_to_multibyte(code_page, 0, &wide(text), None);
+        // Polish letters: ż ł ć as z l c, Ż ó in 437/850 (ó is its own).
+        assert_eq!(fit(437, "Żółw"), Ok((b"Z\xA2lw".to_vec(), false)));
+        assert_eq!(fit(850, "zażółć"), Ok((b"zaz\xA2lc".to_vec(), false)));
+        assert_eq!(fit(866, "zażółć"), Ok((b"zazolc".to_vec(), false)), "866 has no ó either");
+        assert_eq!(fit(852, "zażółć"), Ok((b"za\xBE\xA2\x88\x86".to_vec(), false)), "852's own");
+        // Not only letters: ☺ as the byte its glyph is drawn for, ' — ＂ ©.
+        assert_eq!(fit(437, "☺\u{2018}\u{2014}＂©"), Ok((b"\x01`-\"c".to_vec(), false)));
+        assert_eq!(fit(850, "\u{2018}©"), Ok((b"'\xB8".to_vec(), false)), "850 has ©");
+        // Each code page its own: ∞ is 437's 0xEC, '8' in 850, none in 852.
+        assert_eq!(fit(437, "∞"), Ok((vec![0xEC], false)));
+        assert_eq!(fit(850, "∞"), Ok((b"8".to_vec(), false)));
+        assert_eq!(fit(852, "∞"), Ok((b"?".to_vec(), true)));
+        // ä is 866's 'a'; ¾ is 437's '_'; ¿ has none in 852.
+        assert_eq!(fit(866, "ä"), Ok((b"a".to_vec(), false)));
+        assert_eq!(fit(437, "¾"), Ok((b"_".to_vec(), false)));
+        assert_eq!(fit(852, "¿"), Ok((b"?".to_vec(), true)));
+        // No best fit with WC_NO_BEST_FIT_CHARS: the default character.
+        assert_eq!(wide_to_multibyte(437, WC_NO_BEST_FIT_CHARS, &wide("Żółw"), None), Ok((b"?\xA2?w".to_vec(), true)));
+        // CP_OEMCP is 437's.
+        assert_eq!(wide_to_multibyte(1, 0, &wide("ż"), None), Ok((b"z".to_vec(), false)));
+        // CharToOem best-fits the same, but what has none is '_' (€, the
+        // five bytes 1252 leaves undefined, 中), as Windows gives it; a
+        // '?' given stays '?'.
+        assert_eq!(wide_to_oem(&wide("Żółw ¾ ☺ € 中 ?")), b"Z\xA2lw _ \x01 _ _ ?");
+        assert_eq!(ansi_to_oem(b"\x80\x81\x8D\x8F\x90\x9D\x9A\xBE\xA9"), b"______s_c", "€, undefined, š ¾ ©");
+        // The tables: by unit, only characters the code page lacks, never
+        // to '?' (that is the default character, "used").
+        for (code_page, len) in [(437, 483), (850, 479), (852, 439), (866, 384)] {
+            let table = best_fits(code_page);
+            assert_eq!(table.len(), len, "{code_page}");
+            assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0), "{code_page}: sorted");
+            for &(unit, byte) in table {
+                assert_eq!(cp_byte(code_page, unit), None, "{code_page}: U+{unit:04X} is the code page's own");
+                assert_ne!(cp_unit(code_page, byte), unit);
+                assert_ne!(byte, b'?', "{code_page}: U+{unit:04X}");
+            }
+        }
     }
 
     /// #696: a character typed under the Polish layout reaches an ANSI
