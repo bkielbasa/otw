@@ -2321,7 +2321,10 @@ pub fn dispatch(
             let bytes: Vec<u8> = if args[0] == 65001 {
                 String::from_utf16_lossy(&units).into_bytes()
             } else {
-                crate::win32::unicode::wide_to_ansi(&units)
+                // (The code page asked for, without OTW's symbols, #695;
+                // a byte-order mark left out, as before.)
+                let units: Vec<u16> = units.into_iter().filter(|&unit| unit != 0xFEFF).collect();
+                crate::win32::unicode::wide_to_cp(crate::win32::unicode::named_code_page(args[0]), &units)
             };
             if args[5] == 0 {
                 return ok(bytes.len() as u32);

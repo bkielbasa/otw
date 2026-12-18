@@ -85,15 +85,15 @@ def dropped(font, ch, advance, cell, mono):
     return have is None or have[0] > full[0] + 1 or have[1] < full[1] - 1
 
 
-# Windows-1252 punctuation and letters in 0x8C-0x9F (0x80-0x8B hold OTW's
-# drawn symbols, see `unicode::SYMBOLS`); Latin-1 elsewhere.
+# Windows-1252, the ANSI code page programs get (#695): the euro, quotes,
+# dashes and letters in 0x80-0x9F; its five undefined bytes (0x81, 0x8D,
+# 0x8F, 0x90, 0x9D) as Latin-1's controls, which draw nothing. OTW's own
+# drawn symbols (`unicode::SYMBOLS`) are not in it.
 def glyph_char(code):
-    if 0x8C <= code <= 0x9F:
-        try:
-            return bytes([code]).decode("cp1252")
-        except UnicodeDecodeError:
-            pass
-    return bytes([code]).decode("latin-1")
+    try:
+        return bytes([code]).decode("cp1252")
+    except UnicodeDecodeError:
+        return bytes([code]).decode("latin-1")
 
 
 def face(path, cell, bold):

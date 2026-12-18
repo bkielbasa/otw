@@ -1626,9 +1626,17 @@ pub struct Glyph {
 }
 
 impl FontFace {
+    /// The glyph of a byte of the ANSI text OTW holds: Windows-1252's
+    /// (32-255), OTW's symbols (`unicode::SYMBOLS`, drawn after them), a
+    /// space for the other controls.
     pub fn glyph(&self, byte: u8) -> &Glyph {
-        let index = if byte < 32 { 0 } else { (byte - 32) as usize };
-        &self.glyphs[index.min(self.glyphs.len() - 1)]
+        let index = match byte {
+            32.. => (byte - 32) as usize,
+            _ if crate::win32::unicode::SYMBOL_BYTES.contains(&byte) => GLYPHS + usize::from(byte - crate::win32::unicode::SYMBOL_BYTES.start()),
+            _ => 0,
+        };
+        // (A face without the symbols draws them as spaces.)
+        self.glyphs.get(index).unwrap_or(&self.glyphs[0])
     }
 
     pub fn advance(&self, byte: u8) -> i32 {
@@ -1665,6 +1673,9 @@ impl FontFace {
 
 static FONT_BLOB: &[u8] = include_bytes!("../../../../binaries/fonts/OTWSANS.FNT");
 
+/// The glyphs a face's font file has: bytes 32-255 of Windows-1252.
+const GLYPHS: usize = 224;
+
 /// All faces of the built-in font, parsed once.
 pub fn font_faces() -> &'static [FontFace] {
     static FACES: OnceLock<Vec<FontFace>> = OnceLock::new();
@@ -1672,7 +1683,6 @@ pub fn font_faces() -> &'static [FontFace] {
         let mut faces = parse_font(FONT_BLOB);
         for face in &mut faces {
             draw_symbols(face);
-            draw_ellipsis(face);
             draw_underscore(face);
         }
         faces
@@ -1695,41 +1705,16 @@ fn draw_underscore(face: &mut FontFace) {
     }
 }
 
-/// The ellipsis (`unicode::MOVED`'s byte for U+2026): three of the face's
-/// full stops, side by side.
-fn draw_ellipsis(face: &mut FontFace) {
-    let Some(&(_, byte)) = crate::win32::unicode::MOVED.iter().find(|(c, _)| *c == 0x2026) else {
-        return;
-    };
-    let dot = face.glyph(b'.');
-    let (width, height) = (dot.advance, face.height);
-    let advance = width * 3;
-    let stride = (advance as usize).div_ceil(8);
-    let mut bits = vec![0u8; stride * height as usize];
-    for copy in 0..3 {
-        for y in 0..height {
-            for x in 0..width {
-                if face.pixel(b'.', x, y) {
-                    let at = copy * width + x;
-                    bits[y as usize * stride + at as usize / 8] |= 0x80 >> (at % 8);
-                }
-            }
-        }
-    }
-    let index = (byte - 32) as usize;
-    if index < face.glyphs.len() {
-        face.glyphs[index] = Glyph { advance, stride, bits };
-    }
-}
-
 /// Draw the symbols of `unicode::SYMBOLS` (triangles, crosses, plus signs)
-/// into the face's otherwise empty glyphs at their byte positions.
+/// as glyphs of their own after the code page's (`FontFace::glyph`): no
+/// character of Windows-1252 gives its place up for them (#695).
 fn draw_symbols(face: &mut FontFace) {
     let height = face.height.max(8);
     let size = ((height * 2) / 3) | 1; // odd, so shapes have a centre
     let advance = size + 3;
     let top = (face.ascent - size).max(0);
-    for (_, byte) in crate::win32::unicode::SYMBOLS {
+    face.glyphs.truncate(GLYPHS);
+    for (index, (unit, _)) in crate::win32::unicode::SYMBOLS.into_iter().enumerate() {
         let stride = (advance as usize).div_ceil(8);
         let mut bits = vec![0u8; stride * height as usize];
         let mut set = |x: i32, y: i32| {
@@ -1740,33 +1725,38 @@ fn draw_symbols(face: &mut FontFace) {
         let (left, middle) = (1, size / 2);
         for i in 0..size {
             for j in 0..size {
-                let on = match byte {
+                let on = match unit {
                     // ▼ and ▲: rows narrowing to a point.
-                    0x80 => i <= size / 2 && j >= i && j < size - i,
-                    0x81 => i >= size / 2 && j >= size - 1 - i && j <= i,
+                    0x25BC => i <= size / 2 && j >= i && j < size - i,
+                    0x25B2 => i >= size / 2 && j >= size - 1 - i && j <= i,
                     // ▶ and ◀.
-                    0x87 => j <= size / 2 && i >= j && i < size - j,
-                    0x88 => j >= size / 2 && i >= size - 1 - j && i <= j,
+                    0x25B6 => j <= size / 2 && i >= j && i < size - j,
+                    0x25C0 => j >= size / 2 && i >= size - 1 - j && i <= j,
                     // ●: a disc; ˄ and ˅: small chevrons.
-                    0x89 => (2 * i - (size - 1)).pow(2) + (2 * j - (size - 1)).pow(2) <= size * size,
-                    0x8A => i >= size / 3 && (j - middle).abs() == i - size / 3,
-                    0x8B => i <= 2 * size / 3 && (j - middle).abs() == 2 * size / 3 - i,
+                    0x25CF => (2 * i - (size - 1)).pow(2) + (2 * j - (size - 1)).pow(2) <= size * size,
+                    0x02C4 => i >= size / 3 && (j - middle).abs() == i - size / 3,
+                    0x02C5 => i <= 2 * size / 3 && (j - middle).abs() == 2 * size / 3 - i,
                     // ✕ (thin), ✖ and ❌ (heavy): two diagonals.
-                    0x82 => i == j || i + j == size - 1,
-                    0x83 | 0x84 => (i - j).abs() <= 1 || (i + j - (size - 1)).abs() <= 1,
-                    // ➕ and ＋: a cross.
-                    _ => (i - middle).abs() <= if byte == 0x85 { 1 } else { 0 } || (j - middle).abs() <= if byte == 0x85 { 1 } else { 0 },
+                    0x2715 => i == j || i + j == size - 1,
+                    0x2716 | 0x274C => (i - j).abs() <= 1 || (i + j - (size - 1)).abs() <= 1,
+                    // ➕ (heavy) and ＋: a cross.
+                    _ => {
+                        let half = if unit == 0x2795 { 1 } else { 0 };
+                        (i - middle).abs() <= half || (j - middle).abs() <= half
+                    }
                 };
                 if on {
-                    let row = if matches!(byte, 0x80 | 0x81) { top + i + size / 4 - if byte == 0x81 { size / 2 } else { 0 } } else { top + i };
+                    let row = match unit {
+                        0x25BC => top + i + size / 4,
+                        0x25B2 => top + i + size / 4 - size / 2,
+                        _ => top + i,
+                    };
                     set(left + j, row);
                 }
             }
         }
-        let index = (byte - 32) as usize;
-        if index < face.glyphs.len() {
-            face.glyphs[index] = Glyph { advance, stride, bits };
-        }
+        debug_assert_eq!(face.glyphs.len(), GLYPHS + index);
+        face.glyphs.push(Glyph { advance, stride, bits });
     }
 }
 
@@ -2187,14 +2177,35 @@ mod tests {
         assert!(region.contains(1, 5));
     }
 
+    /// #695: the font's 0x80-0x9F are Windows-1252's (the euro at 0x80,
+    /// the ellipsis at 0x85, Š at 0x8A), each with ink, and OTW's own
+    /// symbols are glyphs of their own at their control bytes: ▼ and ▲
+    /// are triangles, not the euro and a box.
     #[test]
-    fn every_face_draws_the_ellipsis_as_three_full_stops() {
+    fn every_face_has_windows_1252_and_the_symbols_apart() {
+        use crate::win32::unicode::SYMBOLS;
+        let lit = |face: &FontFace, byte: u8| (0..face.height).flat_map(|y| (0..face.advance(byte)).map(move |x| (x, y))).filter(|&(x, y)| face.pixel(byte, x, y)).count();
+        let rows = |face: &FontFace, byte: u8| (0..face.height).map(|y| (0..face.advance(byte)).filter(|&x| face.pixel(byte, x, y)).count()).collect::<Vec<_>>();
         for face in font_faces() {
-            let dot = face.advance(b'.');
-            assert_eq!(face.advance(0x8D), dot * 3);
-            let lit = |byte: u8, width: i32| (0..face.height).flat_map(|y| (0..width).map(move |x| (x, y))).filter(|&(x, y)| face.pixel(byte, x, y)).count();
-            assert!(lit(b'.', dot) > 0);
-            assert_eq!(lit(0x8D, dot * 3), lit(b'.', dot) * 3);
+            for byte in [0x80, 0x82, 0x84, 0x85, 0x86, 0x8A, 0x8C, 0x91, 0x93, 0x96, 0x99, 0x9A, 0x9F] {
+                assert!(lit(face, byte) > 0, "{}-pixel face: {byte:#x} has ink", face.height);
+            }
+            // The ellipsis is narrower than three full stops' worth of
+            // nothing: a glyph of the font's, not an empty one.
+            assert!(face.advance(0x85) >= face.advance(b'.'));
+            let (down, up) = (SYMBOLS[0].1, SYMBOLS[1].1);
+            assert_eq!((SYMBOLS[0].0, SYMBOLS[1].0), (0x25BC, 0x25B2));
+            let (down_rows, up_rows) = (rows(face, down), rows(face, up));
+            let inked = |r: &Vec<usize>| r.iter().copied().filter(|&n| n > 0).collect::<Vec<_>>();
+            let (d, u) = (inked(&down_rows), inked(&up_rows));
+            assert!(d.len() > 2 && d.windows(2).all(|w| w[0] >= w[1]) && d[0] > d[d.len() - 1], "{}: ▼ narrows downwards: {down_rows:?}", face.height);
+            assert!(u.windows(2).all(|w| w[0] <= w[1]) && u[0] < u[u.len() - 1], "{}: ▲ widens downwards: {up_rows:?}", face.height);
+            assert_ne!(rows(face, 0x80), down_rows, "the euro is not ▼");
+            for (_, byte) in SYMBOLS {
+                assert!(lit(face, byte) > 0 && !(0x80..=0xFF).contains(&byte), "{byte:#x}");
+            }
+            // Other controls draw nothing.
+            assert_eq!(lit(face, 0x01), 0);
         }
     }
 
@@ -2276,10 +2287,9 @@ mod tests {
         assert_eq!(regular.text_width(b"Cancel"), 33);
         let bold = pick_face(13, true);
         assert_eq!((bold.height, bold.ascent), (13, 11));
+        // (Windows-1252's 0x80-0x9F too, #695.)
         for byte in 0x20..=0xFFu8 {
-            if !(0x80..=0x8B).contains(&byte) && byte != 0x8D {
-                assert_eq!(bold.advance(byte), regular.advance(byte) + 1, "{byte:#x}");
-            }
+            assert_eq!(bold.advance(byte), regular.advance(byte) + 1, "{byte:#x}");
         }
         // Bold covers each regular pixel and the one to its right.
         for y in 0..13 {

@@ -9447,7 +9447,8 @@ pub fn write_message(
 /// character message's wParam in the code page for the A function, as
 /// UTF-16 for the W one (`wide`), #691.
 fn write_fetched(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, message: GuestMessage, wide: bool) {
-    let wparam = crate::win32::unicode::fetched_wparam(message.message, message.wparam, wide);
+    let code_page = crate::win32::unicode::input_code_page(ctx);
+    let wparam = crate::win32::unicode::fetched_wparam(message.message, message.wparam, wide, code_page);
     write_message(ctx, memory, va, GuestMessage { wparam, ..message });
 }
 

@@ -707,6 +707,10 @@ pub struct ControlState {
     /// the character), #668, #677. Stale (and not used) once `text` was
     /// changed without it: `controls::edit_units`.
     pub wide: Vec<u16>,
+    /// EDIT made by an ANSI function: the code page of its ANSI `text`
+    /// (the input code page it was last typed in; 0: the ANSI code page),
+    /// #696.
+    pub code_page: u32,
 }
 
 /// A classic Win32 `MSG` structure as the guest sees it.
@@ -4318,7 +4322,10 @@ mod kernel32_base {
                     let (units, valid) = if utf8 {
                         crate::win32::unicode::utf8_to_wide(&source)
                     } else {
-                        (crate::win32::unicode::ansi_to_wide(&source), true)
+                        // (The code page asked for: Windows-1252's 0x80 is
+                        // the euro, #695; 1250 and 1251 as themselves.)
+                        let code_page = crate::win32::unicode::named_code_page(args[0]);
+                        (crate::win32::unicode::cp_to_wide(code_page, &source), true)
                     };
                     let needed = units.len() as u32;
                     let capacity = args[5];

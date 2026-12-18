@@ -24,56 +24,186 @@ use crate::{
 
 // ── Text ─────────────────────────────────────────────────────────────────
 
-/// Symbols programs use as labels (menu bar buttons, arrows) that the
-/// built-in font draws in byte positions Latin-1 leaves to control
-/// characters: (character, byte).
-pub const SYMBOLS: [(u16, u8); 12] = [
-    (0x25BC, 0x80), // ▼
-    (0x25B2, 0x81), // ▲
-    (0x2715, 0x82), // ✕
-    (0x2716, 0x83), // ✖
-    (0x274C, 0x84), // ❌
-    (0x2795, 0x85), // ➕
-    (0xFF0B, 0x86), // ＋
-    (0x25B6, 0x87), // ▶
-    (0x25C0, 0x88), // ◀
-    (0x25CF, 0x89), // ●
-    (0x02C4, 0x8A), // ˄
-    (0x02C5, 0x8B), // ˅
+/// The ANSI code page (GetACP): Windows-1252, the code page of an
+/// English or Western European system. It stays so whatever layout is on:
+/// a layout's own code page is the input code page (`input_code_page`),
+/// which only typed characters follow (#696).
+pub const ACP: u32 = 1252;
+
+/// Windows-1252's characters at 0x80-0xFF, as MultiByteToWideChar gives
+/// them: its five undefined bytes (0x81, 0x8D, 0x8F, 0x90, 0x9D) as the
+/// controls of the same number, as Windows maps them (#695).
+const CP1252: [u16; 128] = [
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x00D0, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x00DE, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x00F0, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x00FE, 0x00FF,
 ];
 
-/// Windows-1252 characters in 0x8C-0x9F (the range below holds
-/// `SYMBOLS`): dashes, quotation marks and a few letters.
-pub const CP1252: [(u16, u8); 16] = [
-    (0x0152, 0x8C), // Œ
-    (0x017D, 0x8E), // Ž
-    (0x2018, 0x91), // ‘
-    (0x2019, 0x92), // ’
-    (0x201C, 0x93), // “
-    (0x201D, 0x94), // ”
-    (0x2022, 0x95), // •
-    (0x2013, 0x96), // –
-    (0x2014, 0x97), // —
-    (0x02DC, 0x98), // ˜
-    (0x2122, 0x99), // ™
-    (0x0161, 0x9A), // š
-    (0x203A, 0x9B), // ›
-    (0x0153, 0x9C), // œ
-    (0x017E, 0x9E), // ž
-    (0x0178, 0x9F), // Ÿ
+/// Windows-1250 (Central European: Polish, Czech, Hungarian, ...) at
+/// 0x80-0xFF.
+const CP1250: [u16; 128] = [
+    0x20AC, 0x0081, 0x201A, 0x0083, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x0088, 0x2030, 0x0160, 0x2039, 0x015A, 0x0164, 0x017D, 0x0179,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x0098, 0x2122, 0x0161, 0x203A, 0x015B, 0x0165, 0x017E, 0x017A,
+    0x00A0, 0x02C7, 0x02D8, 0x0141, 0x00A4, 0x0104, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x015E, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x017B,
+    0x00B0, 0x00B1, 0x02DB, 0x0142, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x0105, 0x015F, 0x00BB, 0x013D, 0x02DD, 0x013E, 0x017C,
+    0x0154, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0139, 0x0106, 0x00C7,
+    0x010C, 0x00C9, 0x0118, 0x00CB, 0x011A, 0x00CD, 0x00CE, 0x010E,
+    0x0110, 0x0143, 0x0147, 0x00D3, 0x00D4, 0x0150, 0x00D6, 0x00D7,
+    0x0158, 0x016E, 0x00DA, 0x0170, 0x00DC, 0x00DD, 0x0162, 0x00DF,
+    0x0155, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x013A, 0x0107, 0x00E7,
+    0x010D, 0x00E9, 0x0119, 0x00EB, 0x011B, 0x00ED, 0x00EE, 0x010F,
+    0x0111, 0x0144, 0x0148, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x00F7,
+    0x0159, 0x016F, 0x00FA, 0x0171, 0x00FC, 0x00FD, 0x0163, 0x02D9,
 ];
 
-/// Windows-1252 characters whose own byte `SYMBOLS` holds, at bytes
-/// Windows-1252 leaves undefined: the font draws them there. NSIS's
-/// "Browse…" buttons and the like keep their ellipsis.
-pub const MOVED: [(u16, u8); 1] = [
-    (0x2026, 0x8D), // …
+/// Windows-1251 (Cyrillic: Russian, Ukrainian, Bulgarian, ...) at
+/// 0x80-0xFF.
+const CP1251: [u16; 128] = [
+    0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
+    0x0452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x0098, 0x2122, 0x0459, 0x203A, 0x045A, 0x045C, 0x045B, 0x045F,
+    0x00A0, 0x040E, 0x045E, 0x0408, 0x00A4, 0x0490, 0x00A6, 0x00A7,
+    0x0401, 0x00A9, 0x0404, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x0407,
+    0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7,
+    0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457,
+    0x0410, 0x0411, 0x0412, 0x0413, 0x0414, 0x0415, 0x0416, 0x0417,
+    0x0418, 0x0419, 0x041A, 0x041B, 0x041C, 0x041D, 0x041E, 0x041F,
+    0x0420, 0x0421, 0x0422, 0x0423, 0x0424, 0x0425, 0x0426, 0x0427,
+    0x0428, 0x0429, 0x042A, 0x042B, 0x042C, 0x042D, 0x042E, 0x042F,
+    0x0430, 0x0431, 0x0432, 0x0433, 0x0434, 0x0435, 0x0436, 0x0437,
+    0x0438, 0x0439, 0x043A, 0x043B, 0x043C, 0x043D, 0x043E, 0x043F,
+    0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447,
+    0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
 ];
 
-/// Every character the ANSI code page has above Latin-1, with its byte.
-fn extra() -> impl Iterator<Item = &'static (u16, u8)> {
-    SYMBOLS.iter().chain(CP1252.iter()).chain(MOVED.iter())
+/// The upper half of a code page OTW has (1250, 1251; any other: 1252).
+fn upper_half(code_page: u32) -> &'static [u16; 128] {
+    match code_page {
+        1250 => &CP1250,
+        1251 => &CP1251,
+        _ => &CP1252,
+    }
 }
+
+/// A byte of `code_page` as UTF-16 (MultiByteToWideChar of one byte).
+pub fn cp_unit(code_page: u32, byte: u8) -> u16 {
+    match byte {
+        0..=0x7F => u16::from(byte),
+        _ => upper_half(code_page)[usize::from(byte - 0x80)],
+    }
+}
+
+/// The byte of `code_page` a UTF-16 unit is, if it has one.
+pub fn cp_byte(code_page: u32, unit: u16) -> Option<u8> {
+    match unit {
+        0..=0x7F => Some(unit as u8),
+        _ => upper_half(code_page).iter().position(|&c| c == unit).map(|index| 0x80 + index as u8),
+    }
+}
+
+/// Bytes of `code_page` as UTF-16.
+pub fn cp_to_wide(code_page: u32, bytes: &[u8]) -> Vec<u16> {
+    bytes.iter().map(|&byte| cp_unit(code_page, byte)).collect()
+}
+
+/// UTF-16 as bytes of `code_page`, one for each unit: '?' for a character
+/// it lacks (each half of a surrogate pair too).
+pub fn wide_to_cp(code_page: u32, units: &[u16]) -> Vec<u8> {
+    units.iter().map(|&unit| cp_byte(code_page, unit).unwrap_or(b'?')).collect()
+}
+
+/// The ANSI code page of a language (a LANGID, or an LCID's low word), as
+/// LOCALE_IDEFAULTANSICODEPAGE gives it: 1250 for Central European
+/// languages, 1251 for Cyrillic ones, 1252 for the rest OTW knows.
+pub fn code_page_of_language(langid: u32) -> u32 {
+    match langid & 0x3FF {
+        // Czech, Hungarian, Polish, Romanian, Croatian (and Serbian and
+        // Bosnian in Latin), Slovak, Albanian, Slovenian.
+        0x05 | 0x0E | 0x15 | 0x18 | 0x1A | 0x1B | 0x1C | 0x24 => 1250,
+        // Bulgarian, Russian, Ukrainian, Belarusian, Macedonian, Kazakh,
+        // Kyrgyz, Tatar, Mongolian.
+        0x02 | 0x19 | 0x22 | 0x23 | 0x2F | 0x3F | 0x40 | 0x44 | 0x50 => 1251,
+        _ => 1252,
+    }
+}
+
+/// The character set (LOGFONT, WM_INPUTLANGCHANGE) of a code page:
+/// EASTEUROPE_CHARSET (238) for 1250, RUSSIAN_CHARSET (204) for 1251,
+/// ANSI_CHARSET (0) for 1252.
+pub fn charset_of_code_page(code_page: u32) -> u32 {
+    match code_page {
+        1250 => 238,
+        1251 => 204,
+        _ => 0,
+    }
+}
+
+/// The code page a MultiByteToWideChar or WideCharToMultiByte call names:
+/// CP_ACP (0), CP_OEMCP (1), CP_THREAD_ACP (3) and code pages OTW lacks
+/// as the ANSI code page; 1250, 1251 and 1252 as themselves.
+pub fn named_code_page(code_page: u32) -> u32 {
+    match code_page {
+        1250 | 1251 | 1252 => code_page,
+        _ => ACP,
+    }
+}
+
+/// The code page of a character set (`charset_of_code_page`'s other way).
+pub fn code_page_of_charset(charset: u32) -> u32 {
+    match charset {
+        238 => 1250,
+        204 => 1251,
+        _ => ACP,
+    }
+}
+
+/// The code page a program's typed characters are in: its input
+/// language's (the keyboard layout's), as Windows converts WM_CHAR for an
+/// ANSI window (Wine's `get_input_codepage`, #696).
+pub fn input_code_page(ctx: &ApiContext) -> u32 {
+    code_page_of_language(crate::win32::kbdapi::layout(ctx) & 0xFFFF)
+}
+
+/// Symbols the shell and programs use as labels (Notepad++'s menu bar
+/// buttons, arrows): (character, byte). They are not in the code page
+/// (programs get Windows-1252 whole, #695): OTW keeps them, in text it
+/// holds as ANSI for itself (a menu's, a title, the shell's), at control
+/// bytes no text draws, and the built-in font draws them there.
+pub const SYMBOLS: [(u16, u8); 12] = [
+    (0x25BC, 0x0E), // ▼
+    (0x25B2, 0x0F), // ▲
+    (0x2715, 0x10), // ✕
+    (0x2716, 0x11), // ✖
+    (0x274C, 0x12), // ❌
+    (0x2795, 0x13), // ➕
+    (0xFF0B, 0x14), // ＋
+    (0x25B6, 0x15), // ▶
+    (0x25C0, 0x16), // ◀
+    (0x25CF, 0x17), // ●
+    (0x02C4, 0x18), // ˄
+    (0x02C5, 0x19), // ˅
+];
+
+/// The first and last byte `SYMBOLS` take.
+pub const SYMBOL_BYTES: core::ops::RangeInclusive<u8> = 0x0E..=0x19;
 
 /// MultiByteToWideChar's code page for UTF-8, and the flag that makes an
 /// invalid sequence an error (ERROR_NO_UNICODE_TRANSLATION) instead of
@@ -100,35 +230,44 @@ pub fn utf8_to_wide(bytes: &[u8]) -> (Vec<u16>, bool) {
     }
 }
 
+/// UTF-16 as the ANSI text OTW holds for itself (a W function's
+/// arguments to the A one, a menu's or window's text, the shell's): the
+/// code page, with `SYMBOLS` at their bytes, '?' for what it lacks; a
+/// byte-order mark left out. What a program is given converts with
+/// `wide_to_cp` instead.
 pub fn wide_to_ansi(units: &[u16]) -> Vec<u8> {
     units
         .iter()
         .filter(|&&unit| unit != 0xFEFF) // byte-order mark / zero-width no-break space
-        .map(|&unit| match unit {
-            0..=0xFF => unit as u8,
-            _ => extra().find(|(c, _)| *c == unit).map(|(_, b)| *b).unwrap_or_else(|| {
+        .map(|&unit| match held_byte(unit) {
+            Some(byte) => byte,
+            None => {
                 if std::env::var_os("OTW_TRACE_UNMAPPED").is_some() {
                     eprintln!("[unicode] no ANSI form for U+{unit:04X}");
                 }
                 b'?'
-            }),
+            }
         })
         .collect()
 }
 
+/// A unit's byte in the ANSI text OTW holds: the code page's, else a
+/// symbol's (`SYMBOLS`).
+fn held_byte(unit: u16) -> Option<u8> {
+    cp_byte(ACP, unit).or_else(|| SYMBOLS.iter().find(|(c, _)| *c == unit).map(|(_, b)| *b))
+}
+
 /// UTF-16 text as ANSI with one byte for each unit (a character the code
-/// page lacks, each half of a surrogate pair, a byte-order mark: '?'): an
-/// EDIT control's ANSI text, whose offsets are its UTF-16 text's (#668).
+/// page lacks, each half of a surrogate pair, a byte-order mark: '?'), as
+/// OTW holds it (`wide_to_ansi`): a list item's, what the built-in font
+/// draws of a control's text, whose offsets are its UTF-16 text's (#668).
 pub fn ansi_per_unit(units: &[u16]) -> Vec<u8> {
     units.iter().map(|&unit| ansi_byte(unit)).collect()
 }
 
-/// A UTF-16 unit's ANSI byte ('?' if the code page lacks it).
+/// A UTF-16 unit's byte in the ANSI text OTW holds ('?' if it has none).
 pub fn ansi_byte(unit: u16) -> u8 {
-    match unit {
-        0..=0xFF => unit as u8,
-        _ => extra().find(|(c, _)| *c == unit).map(|(_, b)| *b).unwrap_or(b'?'),
-    }
+    held_byte(unit).unwrap_or(b'?')
 }
 
 /// The UTF-16 unit a WM_CHAR's wParam is inside OTW: a UTF-16 unit (the
@@ -136,26 +275,57 @@ pub fn ansi_byte(unit: u16) -> u8 {
 /// characters in Unicode, as the code page's bytes (an ANSI program's
 /// euro sign, its curly quotes), #668, #676.
 pub fn char_unit(wparam: u32) -> u16 {
+    char_unit_in(wparam, ACP)
+}
+
+/// `char_unit` with the bytes in `code_page` (the input code page).
+pub fn char_unit_in(wparam: u32, code_page: u32) -> u16 {
     let unit = wparam as u16;
     if (0x80..=0x9F).contains(&unit) {
-        ansi_to_wide(&[unit as u8])[0]
+        cp_unit(code_page, unit as u8)
     } else {
         unit
     }
 }
 
+/// The UTF-16 unit of a character message an ANSI built-in control gets
+/// (an EDIT made by CreateWindowExA): a byte in the input code page
+/// `code_page` (what GetMessageA gave the program's loop: Polish's 0xB9
+/// is ą), a unit above 0xFF as it is (a W function's), as Wine's EDIT
+/// converts it (#696).
+pub fn ansi_window_char(wparam: u32, code_page: u32) -> u16 {
+    match wparam {
+        0x80..=0xFF => cp_unit(code_page, wparam as u8),
+        _ => wparam as u16,
+    }
+}
+
+/// The character in a WM_CHAR to built-in window `hwnd`: `ansi_window_char`
+/// for an ANSI one, `char_unit_in` for a Unicode one, in the program's
+/// input code page.
+pub fn window_char(ctx: &ApiContext, hwnd: u32, wparam: u32) -> u16 {
+    let code_page = input_code_page(ctx);
+    let wide = ctx.shared.borrow().gui.window(hwnd).is_none_or(|w| w.wide_created);
+    if wide {
+        char_unit_in(wparam, code_page)
+    } else {
+        ansi_window_char(wparam, code_page)
+    }
+}
+
 /// A message's wParam as a message loop's GetMessage or PeekMessage
-/// gives it: a character message's in the code page to the A function
-/// (U+2019 as 0x92, a character it lacks as '?') and as UTF-16 to the W
-/// one (an ANSI program's posted 0x92 as U+2019), as Windows converts it
-/// when the message is fetched (#691). Other messages keep theirs.
-pub fn fetched_wparam(msg: u32, wparam: u32, wide: bool) -> u32 {
+/// gives it: a character message's in the input code page `code_page` to
+/// the A function (U+2019 as 0x92, Polish's ą as 0xB9 in Windows-1250, a
+/// character it lacks as '?') and as UTF-16 to the W one (an ANSI
+/// program's posted 0x92 as U+2019), as Windows converts it when the
+/// message is fetched (#691, #696). Other messages keep theirs.
+pub fn fetched_wparam(msg: u32, wparam: u32, wide: bool, code_page: u32) -> u32 {
     if !is_char_message(msg) || wparam > 0xFFFF {
         wparam
     } else if wide {
-        u32::from(char_unit(wparam))
+        u32::from(char_unit_in(wparam, code_page))
     } else {
-        ansi_char(wparam)
+        ansi_char_in(wparam, code_page)
     }
 }
 
@@ -179,19 +349,33 @@ pub fn is_char_message(msg: u32) -> bool {
 }
 
 /// A character message's wParam as an ANSI window procedure gets it: the
-/// character in the code page, '?' if it lacks it (each half of a
+/// character in Windows-1252, '?' if it lacks it (each half of a
 /// surrogate pair too), as Windows converts it (#676).
 pub fn ansi_char(wparam: u32) -> u32 {
-    if wparam > 0xFFFF {
+    ansi_char_in(wparam, ACP)
+}
+
+/// `ansi_char` in `code_page`, the input code page: what Windows'
+/// WideCharToMultiByte(input code page) of the character gives (Wine's
+/// `map_wparam_WtoA`, #696). A byte stays a byte (a character a program
+/// posted with its own; the keyboard's below 0x100 are Latin-1's, which
+/// the layouts type only where their code page has them too: Polish's
+/// ó is 0xF3 in both).
+pub fn ansi_char_in(wparam: u32, code_page: u32) -> u32 {
+    if wparam > 0xFFFF || wparam < 0x80 {
         return wparam;
     }
-    u32::from(ansi_byte(char_unit(wparam)))
+    if wparam <= 0xFF {
+        // (A byte of the code page; 0x80-0x9F as one, the others too.)
+        return wparam;
+    }
+    u32::from(cp_byte(code_page, wparam as u16).unwrap_or(b'?'))
 }
 
 /// Whether `units` say more than their ANSI form `ansi` does (characters
 /// the code page lacks).
 fn says_more(ansi: &[u8], units: &[u16]) -> bool {
-    ansi_to_wide(ansi) != units
+    cp_to_wide(ACP, ansi) != units
 }
 
 /// The UTF-16 text a W function or message passes on as `ansi` to an
@@ -206,7 +390,13 @@ pub fn wide_arg(ctx: &ApiContext, ansi: &[u8]) -> Option<Vec<u16>> {
 /// The text `ansi` a window is given (WM_SETTEXT, LB_ADDSTRING...) as
 /// UTF-16: a W caller's whole (`wide_arg`), else through the code page.
 pub fn text_units(ctx: &ApiContext, ansi: &[u8]) -> Vec<u16> {
-    wide_arg(ctx, ansi).unwrap_or_else(|| ansi_to_wide(ansi))
+    text_units_in(ctx, ansi, ACP)
+}
+
+/// `text_units` with a program's text in `code_page` (an ANSI EDIT's,
+/// #696).
+pub fn text_units_in(ctx: &ApiContext, ansi: &[u8], code_page: u32) -> Vec<u16> {
+    wide_arg(ctx, ansi).unwrap_or_else(|| cp_to_wide(code_page, ansi))
 }
 
 /// A window's title (kept as a string) as UTF-16 with one unit for each
@@ -258,10 +448,16 @@ pub fn string_to_ansi(text: &str) -> Vec<u8> {
     wide_to_ansi(&text.encode_utf16().collect::<Vec<_>>())
 }
 
+/// The ANSI text OTW holds as UTF-16 (`wide_to_ansi`'s other way): the
+/// code page, with `SYMBOLS` at their bytes. A program's text converts
+/// with `cp_to_wide` instead.
 pub fn ansi_to_wide(bytes: &[u8]) -> Vec<u16> {
     bytes
         .iter()
-        .map(|&byte| extra().find(|(_, b)| *b == byte).map(|(c, _)| *c).unwrap_or(byte as u16))
+        .map(|&byte| match SYMBOL_BYTES.contains(&byte) {
+            true => SYMBOLS[usize::from(byte - SYMBOL_BYTES.start())].0,
+            false => cp_unit(ACP, byte),
+        })
         .collect()
 }
 
@@ -865,8 +1061,9 @@ pub fn convert_message(
     };
     let result = if to_wide && is_char_message(msg) {
         // A character an ANSI caller gave in the code page reaches a
-        // Unicode procedure as UTF-16 (#676); OTW's own are UTF-16 already.
-        call(memory, u32::from(char_unit(wparam)), lparam)
+        // Unicode procedure as UTF-16 (#676), in the input code page
+        // (#696); OTW's own are UTF-16 already.
+        call(memory, u32::from(char_unit_in(wparam, input_code_page(ctx))), lparam)
     } else if to_wide && msg == WM_MENUCHAR {
         call(memory, menuchar_wparam(wparam, true), lparam)
     } else if lparam >= 0x10000
@@ -957,10 +1154,10 @@ pub fn call_proc(
     lparam: u32,
 ) -> Option<u32> {
     if !is_unicode_proc(ctx, proc_va) {
-        // (A character in the code page, #676; WM_MENUCHAR's in its low
-        // word, #771.)
+        // (A character in the input code page, #676, #696; WM_MENUCHAR's
+        // in its low word, #771.)
         let wparam = if is_char_message(msg) {
-            ansi_char(wparam)
+            ansi_char_in(wparam, input_code_page(ctx))
         } else if msg == WM_MENUCHAR {
             menuchar_wparam(wparam, false)
         } else {
@@ -2174,7 +2371,7 @@ mod tests {
             // UTF-16 to a Unicode one.
             assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x92), 0x92);
             assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x92), 0x2019);
-            assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x80), 0x25BC, "OTW's symbol byte");
+            assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x80), 0x20AC, "Windows-1252's euro (#695)");
             // Latin-1 is itself either way; WM_SYSCHAR too.
             assert_eq!(got(&mut memory, 0x10, WM_SYSCHAR, 0xE9), 0xE9);
             assert_eq!(got(&mut memory, 0x14, WM_SYSCHAR, 0xE9), 0xE9);
@@ -2265,7 +2462,7 @@ mod tests {
                 assert_eq!(fetch(&mut memory, 0x14, WM_CHAR, 0xD83D, w), 0xD83D, "{w}");
                 // An ANSI program's byte, as UTF-16.
                 assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0x92, w), 0x2019, "{w}");
-                assert_eq!(fetch(&mut memory, 0x10, WM_SYSCHAR, 0x80, w), u32::from(ansi_to_wide(&[0x80])[0]), "{w}");
+                assert_eq!(fetch(&mut memory, 0x10, WM_SYSCHAR, 0x80, w), 0x20AC, "{w}: the euro (#695)");
                 assert_eq!(fetch(&mut memory, 0x10, WM_KEYDOWN, 0x92, w), 0x92, "{w}: no character");
             }
             // Posted: PostMessageA's byte to a GetMessageW loop, PostMessageW's
@@ -2419,18 +2616,174 @@ mod tests {
     }
 
     #[test]
-    fn text_converts_through_latin_1() {
-        assert_eq!(wide_to_ansi(&"Grüße €".encode_utf16().collect::<Vec<_>>()), b"Gr\xfc\xdfe ?");
+    fn text_converts_through_windows_1252() {
+        assert_eq!(wide_to_ansi(&"Grüße €".encode_utf16().collect::<Vec<_>>()), b"Gr\xfc\xdfe \x80");
         assert_eq!(ansi_to_wide(b"A\xe9"), vec![0x41, 0xE9]);
-        // The ellipsis of NSIS's "Browse…" keeps its character.
+        // The ellipsis of NSIS's "Browse…" is Windows-1252's 0x85 (#695).
         let browse: Vec<u16> = "Browse\u{2026}".encode_utf16().collect();
-        assert_eq!(wide_to_ansi(&browse), b"Browse\x8d");
+        assert_eq!(wide_to_ansi(&browse), b"Browse\x85");
         assert_eq!(ansi_to_wide(&wide_to_ansi(&browse)), browse);
         assert_eq!(logfont_a_to_w(&logfont_w_to_a(&{
             let mut font = vec![0u8; 92];
             font[28] = b'T';
             font
         }))[28..30], [b'T', 0]);
+    }
+
+    /// #695: programs get Windows-1252 whole: every byte of 0x80-0x9F is
+    /// its character (the five it leaves undefined as the controls of the
+    /// same number, as MultiByteToWideChar gives them) and back, through
+    /// every conversion a program meets: `ansi_byte`, `cp_to_wide`,
+    /// `char_unit`, a WM_CHAR to an ANSI procedure (`ansi_char`) and the
+    /// text OTW holds (`wide_to_ansi`/`ansi_to_wide`).
+    #[test]
+    fn programs_get_windows_1252_whole() {
+        let windows: [u16; 32] = [
+            0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+            0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+        ];
+        for (index, &unit) in windows.iter().enumerate() {
+            let byte = 0x80 + index as u8;
+            assert_eq!(cp_unit(ACP, byte), unit, "{byte:#x}");
+            assert_eq!(ansi_to_wide(&[byte]), [unit], "{byte:#x}");
+            assert_eq!(char_unit(u32::from(byte)), unit, "{byte:#x}");
+            assert_eq!(cp_byte(ACP, unit), Some(byte), "U+{unit:04X}");
+            assert_eq!(ansi_byte(unit), byte, "U+{unit:04X}");
+            assert_eq!(wide_to_ansi(&[unit]), [byte], "U+{unit:04X}");
+            assert_eq!(ansi_char(u32::from(unit)), u32::from(byte), "U+{unit:04X}");
+            assert_eq!(ansi_char(u32::from(byte)), u32::from(byte), "a byte stays");
+        }
+        assert_eq!(wide_to_cp(ACP, &"€ Šlep ‚quoted‘".encode_utf16().collect::<Vec<_>>()), b"\x80 \x8Alep \x82quoted\x91");
+        // OTW's symbols are no program's: '?' to one, a control byte in
+        // the text OTW holds, which comes back as the symbol.
+        for (unit, byte) in SYMBOLS {
+            assert!(SYMBOL_BYTES.contains(&byte) && byte < 0x20);
+            assert_eq!(cp_byte(ACP, unit), None);
+            assert_eq!(ansi_char(u32::from(unit)), u32::from(b'?'));
+            assert_eq!(wide_to_cp(ACP, &[unit]), b"?");
+            assert_eq!(wide_to_ansi(&[unit]), [byte]);
+            assert_eq!(ansi_to_wide(&[byte]), [unit]);
+            assert_eq!(cp_to_wide(ACP, &[byte]), [u16::from(byte)], "a program's control byte is itself");
+        }
+        assert_eq!(string_to_ansi("▼ ▲"), [0x0E, b' ', 0x0F]);
+        assert_eq!(ansi_to_string(&string_to_ansi("Files ▼ ✕")), "Files ▼ ✕");
+        // A W caller's symbol says more than its ANSI form: the UTF-16
+        // text goes along (`wide_arg`).
+        assert!(says_more(&wide_to_ansi(&[0x25BC]), &[0x25BC]));
+        assert!(!says_more(b"\x80", &[0x20AC]));
+    }
+
+    /// #696: Windows-1250 and 1251 as Windows has them, the code page of a
+    /// language and its character set (WM_INPUTLANGCHANGE's wParam).
+    #[test]
+    fn code_pages_of_input_languages() {
+        let polish: Vec<u16> = "ążźęóńćłĄŻŹĘÓŃĆŁśŚ€".encode_utf16().collect();
+        let bytes = wide_to_cp(1250, &polish);
+        assert_eq!(bytes, b"\xB9\xBF\x9F\xEA\xF3\xF1\xE6\xB3\xA5\xAF\x8F\xCA\xD3\xD1\xC6\xA3\x9C\x8C\x80");
+        assert_eq!(cp_to_wide(1250, &bytes), polish);
+        let russian: Vec<u16> = "Привет, мир ё Ё №".encode_utf16().collect();
+        let bytes = wide_to_cp(1251, &russian);
+        assert_eq!(&bytes[..6], b"\xCF\xF0\xE8\xE2\xE5\xF2");
+        assert_eq!(cp_to_wide(1251, &bytes), russian);
+        assert_eq!(wide_to_cp(1252, &polish[..2]), b"??", "1252 has no ą, ż");
+        for code_page in [1250, 1251, 1252] {
+            for byte in 0..=255u8 {
+                assert_eq!(cp_byte(code_page, cp_unit(code_page, byte)), Some(byte), "{code_page}: {byte:#x}");
+            }
+            assert_eq!(code_page_of_charset(charset_of_code_page(code_page)), code_page);
+        }
+        assert_eq!(code_page_of_language(0x0415), 1250, "Polish");
+        assert_eq!(code_page_of_language(0x0405), 1250, "Czech");
+        assert_eq!(code_page_of_language(0x0419), 1251, "Russian");
+        assert_eq!(code_page_of_language(0x0422), 1251, "Ukrainian");
+        assert_eq!(code_page_of_language(0x0409), 1252);
+        assert_eq!(code_page_of_language(0x0407), 1252, "German");
+        assert_eq!((charset_of_code_page(1250), charset_of_code_page(1251), charset_of_code_page(1252)), (238, 204, 0));
+        assert_eq!(named_code_page(0), ACP);
+        assert_eq!(named_code_page(1250), 1250);
+        assert_eq!(named_code_page(437), ACP);
+    }
+
+    /// #696: a character typed under the Polish layout reaches an ANSI
+    /// program in Windows-1250, as Windows (and Wine's
+    /// `map_wparam_WtoA`/`get_input_codepage`) converts it by the
+    /// thread's keyboard layout: GetMessageA gives ą as 0xB9 and ż as
+    /// 0xBF, an ANSI procedure gets them so, GetMessageW gives UTF-16; a
+    /// Unicode procedure gets the euro an ANSI program typed in 1250 as
+    /// U+20AC. Under a Western layout, Windows-1252 as before. GetACP
+    /// stays 1252.
+    #[test]
+    fn a_typed_character_is_in_the_input_languages_code_page() {
+        const ANSI: u32 = 0x40_1000;
+        const WIDE: u32 = 0x40_2000;
+        const WM_CHAR: u32 = 0x0102;
+        const MSG: u32 = 0x2_0000;
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x14, wndproc: WIDE, ..Default::default() });
+        }
+        mark_unicode(&ctx, WIDE);
+        let mut memory = crate::win32::nt6::testing::Calls::new(crate::win32::nt6::testing::Sparse::new(4));
+        let api = |memory: &mut crate::win32::nt6::testing::Calls, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).expect(name).value
+        };
+        let fetch = |memory: &mut crate::win32::nt6::testing::Calls, wparam: u32, how: &str| {
+            ctx.shared.borrow_mut().gui.posted.push_back(crate::win32::GuestMessage { hwnd: 0x10, message: WM_CHAR, wparam, lparam: 1 });
+            assert_eq!(api(memory, how, &[MSG, 0, 0, 0]), 1);
+            crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, MSG).get32(memory, 2)
+        };
+        let sent = |memory: &mut crate::win32::nt6::testing::Calls, hwnd: u32, wparam: u32| {
+            memory.calls.clear();
+            crate::win32::user::send(&ctx, memory, hwnd, WM_CHAR, wparam, 1);
+            memory.calls.pop().expect("the procedure is called").1[2] as u32
+        };
+        let polish = crate::win32::kbdlayout::POLISH.hkl();
+        ctx.shared.borrow_mut().gui.keyboard_layout = polish;
+        assert_eq!(input_code_page(&ctx), 1250);
+        for (c, byte) in [('ą', 0xB9), ('ż', 0xBF), ('ź', 0x9F), ('ł', 0xB3), ('ó', 0xF3), ('Ś', 0x8C), ('€', 0x80)] {
+            assert_eq!(fetch(&mut memory, c as u32, "GetMessageA"), byte, "{c}");
+            assert_eq!(fetch(&mut memory, c as u32, "GetMessageW"), c as u32, "{c}");
+            assert_eq!(sent(&mut memory, 0x10, c as u32), byte, "{c} to an ANSI procedure");
+        }
+        assert_eq!(fetch(&mut memory, 'ğ' as u32, "GetMessageA"), u32::from(b'?'), "none in 1250");
+        assert_eq!(sent(&mut memory, 0x14, 0x80), 0x20AC, "1250's euro to a Unicode procedure");
+        assert_eq!(sent(&mut memory, 0x14, 0x8C), 0x015A, "1250's Ś");
+        let acp = crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("GetACP".into()), &[], 0).unwrap().value;
+        assert_eq!(acp, 1252, "the system's, whatever the layout");
+        // Russian: 1251.
+        ctx.shared.borrow_mut().gui.keyboard_layout = 0x0419_0419;
+        assert_eq!(input_code_page(&ctx), 1251);
+        assert_eq!(fetch(&mut memory, 'ж' as u32, "GetMessageA"), 0xE6);
+        // Back to a Western layout: 1252, ą as '?'.
+        ctx.shared.borrow_mut().gui.keyboard_layout = crate::win32::kbdlayout::GERMAN.hkl();
+        assert_eq!(fetch(&mut memory, 'ą' as u32, "GetMessageA"), u32::from(b'?'));
+        assert_eq!(fetch(&mut memory, 'ä' as u32, "GetMessageA"), 0xE4);
+        assert_eq!(fetch(&mut memory, '€' as u32, "GetMessageA"), 0x80);
+    }
+
+    /// #695: MultiByteToWideChar and WideCharToMultiByte of the ANSI code
+    /// page are Windows-1252's (the euro, Š), of 1250 and 1251 those code
+    /// pages'; OTW's symbols are no characters of them.
+    #[test]
+    fn multi_byte_conversions_are_the_code_pages() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).expect(name).value
+        };
+        memory.write_bytes(0x1000, b"\x80\x8A\xB9\0").unwrap();
+        for (code_page, expected) in [(0, "€Š¹"), (1252, "€Š¹"), (1250, "€Šą"), (1251, "ЂЉ№")] {
+            assert_eq!(call(&mut memory, "MultiByteToWideChar", &[code_page, 0, 0x1000, u32::MAX, 0x2000, 16]), 4, "{code_page}");
+            let units = read_wstr(&mut memory, 0x2000);
+            assert_eq!(String::from_utf16_lossy(&units), expected, "{code_page}");
+        }
+        write_wide(&mut memory, 0x3000, &"€Šą▼".encode_utf16().collect::<Vec<_>>(), true);
+        for (code_page, expected) in [(0u32, &b"\x80\x8A??\0"[..]), (1250, b"\x80\x8A\xB9?\0")] {
+            assert_eq!(call(&mut memory, "WideCharToMultiByte", &[code_page, 0, 0x3000, u32::MAX, 0x4000, 16, 0, 0]), 5, "{code_page}");
+            assert_eq!(memory.read_bytes(0x4000, 5).unwrap(), expected, "{code_page}");
+        }
     }
 }
 
