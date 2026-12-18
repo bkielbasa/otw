@@ -21,10 +21,21 @@
  * LVN_BEGINRDRAG, NM_CLICK and NM_RCLICK with the items selected then;
  * Esc in the list ends it.
  *
+ * There too a drag on no item is the list's marquee (#764): it tells of
+ * LVN_MARQUEEBEGIN, and F5 in the list tells the items selected and the
+ * focused one (after a marquee, or keys: PgUp, PgDn, the arrows).
+ *
+ * With the word "virtual" its list is a virtual one (LVS_OWNERDATA) of
+ * 100 million rows (#765), their texts given on LVN_GETDISPINFO: it tells
+ * of LVN_ODSTATECHANGED (a range of rows) and of LVN_ITEMCHANGED of row
+ * -1 (all of them), Ctrl+A selects every row (LVM_SETITEMSTATE(-1), as
+ * 7-Zip's file manager does), and F5 tells how many are selected, the
+ * first ones and the focused one.
+ *
  * Command line: "X Y" places the window; then the words "exit", which
  * makes it end (ExitProcess, from another thread) three seconds into a
- * drag, to see that nothing of the drag stays on the screen, and
- * "begindrag".
+ * drag, to see that nothing of the drag stays on the screen,
+ * "begindrag" and "virtual".
  * What happened shows in the title and goes to the debugger. */
 #define COBJMACROS
 #include <windows.h>
@@ -36,7 +47,8 @@
 static HWND window, list;
 static WNDPROC list_proc;
 static POINT pressed;
-static BOOL armed, exit_in_drag, begin_drag;
+static BOOL armed, exit_in_drag, begin_drag, virtual_list;
+#define VIRTUAL_ROWS 100000000
 static int drags;
 static const WCHAR *files[] = {L"alpha.txt", L"beta.txt", L"gamma.txt", L"delta.txt"};
 #define FILES 4
@@ -249,10 +261,41 @@ static void selected(char *text, int size) {
     }
 }
 
+/* F5: what is selected and focused. */
+static void tell_selection(void) {
+    char text[160], items[64];
+    selected(items, sizeof items);
+    snprintf(text, sizeof text, "LVDRAG count %d %s focused %d", ListView_GetSelectedCount(list), items, ListView_GetNextItem(list, -1, LVNI_FOCUSED));
+    say(text);
+}
+
 static LRESULT notified(NMHDR *hdr) {
     char text[160], items[64];
     if (hdr->hwndFrom != list) return 0;
     switch (hdr->code) {
+    case LVN_MARQUEEBEGIN:
+        say("LVDRAG marquee");
+        return 0;
+    case LVN_ODSTATECHANGED: {
+        NMLVODSTATECHANGE *od = (NMLVODSTATECHANGE *)hdr;
+        snprintf(text, sizeof text, "LVDRAG od %d..%d new %x old %x", od->iFrom, od->iTo, od->uNewState, od->uOldState);
+        say(text);
+        return 0;
+    }
+    case LVN_ITEMCHANGED: {
+        NMLISTVIEW *nm = (NMLISTVIEW *)hdr;
+        if (nm->iItem == -1) {
+            snprintf(text, sizeof text, "LVDRAG all new %x old %x", nm->uNewState, nm->uOldState);
+            say(text);
+        }
+        return 0;
+    }
+    case LVN_GETDISPINFOW: {
+        NMLVDISPINFOW *info = (NMLVDISPINFOW *)hdr;
+        if ((info->item.mask & LVIF_TEXT) && info->item.cchTextMax >= 16) wsprintfW(info->item.pszText, L"row %d", info->item.iItem);
+        if (info->item.mask & LVIF_IMAGE) info->item.iImage = 0;
+        return 0;
+    }
     case LVN_BEGINDRAG:
     case LVN_BEGINRDRAG: {
         NMLISTVIEW *nm = (NMLISTVIEW *)hdr;
@@ -270,9 +313,13 @@ static LRESULT notified(NMHDR *hdr) {
         say(text);
         return hdr->code == NM_RCLICK; /* no context menu */
     }
-    case LVN_KEYDOWN:
-        if (((NMLVKEYDOWN *)hdr)->wVKey == VK_ESCAPE) DestroyWindow(window);
+    case LVN_KEYDOWN: {
+        WORD key = ((NMLVKEYDOWN *)hdr)->wVKey;
+        if (key == VK_ESCAPE) DestroyWindow(window);
+        if (key == VK_F5) tell_selection();
+        if (key == 'A' && GetKeyState(VK_CONTROL) < 0) ListView_SetItemState(list, -1, LVIS_SELECTED, LVIS_SELECTED);
         return 0;
+    }
     }
     return 0;
 }
@@ -314,6 +361,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command, int sh
     if (command && command[0]) sscanf(command, "%d %d %15s %15s", &x, &y, word, word2);
     exit_in_drag = lstrcmpiA(word, "exit") == 0 || lstrcmpiA(word2, "exit") == 0;
     begin_drag = lstrcmpiA(word, "begindrag") == 0 || lstrcmpiA(word2, "begindrag") == 0;
+    virtual_list = lstrcmpiA(word, "virtual") == 0 || lstrcmpiA(word2, "virtual") == 0;
+    if (virtual_list) begin_drag = TRUE;
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
@@ -324,14 +373,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command, int sh
     window = CreateWindowExW(0, L"LvDrag", L"LVDRAG", WS_OVERLAPPEDWINDOW | WS_VISIBLE, x ? x : 80, y ? y : 120, 360, 260, NULL, NULL, instance, NULL);
     RECT client;
     GetClientRect(window, &client);
-    list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SHOWSELALWAYS, 0, 0, client.right, client.bottom, window, (HMENU)1, instance, NULL);
+    list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SHOWSELALWAYS | (virtual_list ? LVS_OWNERDATA : 0), 0, 0, client.right, client.bottom, window, (HMENU)1, instance, NULL);
     HIMAGELIST images = ImageList_Create(16, 16, ILC_COLOR32 | ILC_MASK, 1, 1);
     HICON icon = (HICON)LoadImageW(NULL, (LPCWSTR)IDI_APPLICATION, IMAGE_ICON, 16, 16, LR_SHARED);
     ImageList_ReplaceIcon(images, -1, icon);
     ListView_SetImageList(list, images, LVSIL_SMALL);
     LVCOLUMNW column = {LVCF_TEXT | LVCF_WIDTH, 0, 200, (LPWSTR)L"Name"};
     SendMessageW(list, LVM_INSERTCOLUMNW, 0, (LPARAM)&column);
-    for (int i = 0; i < FILES; i++) {
+    if (virtual_list) ListView_SetItemCountEx(list, VIRTUAL_ROWS, LVSICF_NOINVALIDATEALL);
+    for (int i = 0; i < FILES && !virtual_list; i++) {
         LVITEMW item = {LVIF_TEXT | LVIF_IMAGE, i};
         item.pszText = (LPWSTR)files[i];
         item.iImage = 0;
@@ -339,7 +389,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command, int sh
     }
     if (!begin_drag) list_proc = (WNDPROC)SetWindowLongPtrW(list, GWLP_WNDPROC, (LONG_PTR)list_sub);
     SetFocus(list);
-    say(begin_drag ? "LVDRAG ready (LVN_BEGINDRAG)" : "LVDRAG ready");
+    say(virtual_list ? "LVDRAG ready (virtual)" : begin_drag ? "LVDRAG ready (LVN_BEGINDRAG)" : "LVDRAG ready");
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);

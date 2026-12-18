@@ -198,10 +198,13 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
     }
     // #741, #743: the small icons' list, its first item clicked, Shift+End
-    // and the first item dragged: ItemDrag with the three selected. (A
-    // program built before this has no such line.)
+    // and the first item dragged: ItemDrag with the selection kept. Its
+    // items are two across ("One", "Two" / "Three"), and Shift in an icon
+    // view selects the rectangle from the mark (#764, as Windows' and
+    // Wine's LISTVIEW_SetGroupSelection): "One" and "Three". (A program
+    // built before this has no such line.)
     if report.contains("itemdrag") {
-        assert!(lines.contains(&"itemdrag One Left 3"), "{report}");
+        assert!(lines.contains(&"itemdrag One Left 2"), "{report}");
     }
     // #706: System.IO makes, lists, moves, copies and reads back files
     // named in Polish, Japanese and an emoji, and they are on the disk by
