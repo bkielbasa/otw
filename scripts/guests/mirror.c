@@ -2924,6 +2924,723 @@ static void bar_checks(int mirrored) {
     ctl = 0;
 }
 
+/* ── Probes for #859 (scroll bars), #860 (the messages of a window made,
+ * shown and destroyed), #862 (an edit's border and margins) and #861 (a
+ * combo box's windows): printed, not checked. ── */
+static int probe_log;
+static HWND probe_top;
+
+static const char *probe_name(HWND hwnd) {
+    static char name[64];
+    WCHAR title[32] = {0};
+    GetWindowTextW(hwnd, title, 32);
+    sprintf(name, "%ls", title);
+    return name;
+}
+
+static LRESULT CALLBACK probe_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    /* (Not the messages GetWindowText itself sends for the name.) */
+    if (probe_log && msg != WM_GETTEXT && msg != WM_GETTEXTLENGTH) {
+        const char *n = probe_name(hwnd);
+        switch (msg) {
+        case WM_NCCREATE: {
+            /* (The title is not set yet: say it from the CREATESTRUCT.) */
+            printf("  %ls: WM_NCCREATE\n", ((CREATESTRUCTW *)lp)->lpszName);
+            break;
+        }
+        case WM_CREATE: printf("  %s: WM_CREATE\n", n); break;
+        case WM_SIZE: printf("  %s: WM_SIZE %d %dx%d\n", n, (int)wp, LOWORD(lp), HIWORD(lp)); break;
+        case WM_MOVE: printf("  %s: WM_MOVE %d,%d\n", n, (short)LOWORD(lp), (short)HIWORD(lp)); break;
+        case WM_SHOWWINDOW: printf("  %s: WM_SHOWWINDOW %d %d\n", n, (int)wp, (int)lp); break;
+        case WM_WINDOWPOSCHANGING: {
+            WINDOWPOS *pos = (WINDOWPOS *)lp;
+            printf("  %s: WM_WINDOWPOSCHANGING %dx%d flags %04x\n", n, pos->cx, pos->cy, pos->flags & 0xFFFF);
+            break;
+        }
+        case WM_WINDOWPOSCHANGED: {
+            WINDOWPOS *pos = (WINDOWPOS *)lp;
+            printf("  %s: WM_WINDOWPOSCHANGED %dx%d flags %04x\n", n, pos->cx, pos->cy, pos->flags & 0xFFFF);
+            break;
+        }
+        case WM_ACTIVATE: printf("  %s: WM_ACTIVATE %d\n", n, LOWORD(wp)); break;
+        case WM_NCACTIVATE: printf("  %s: WM_NCACTIVATE %d\n", n, (int)wp); break;
+        case WM_SETFOCUS: printf("  %s: WM_SETFOCUS\n", n); break;
+        case WM_KILLFOCUS: printf("  %s: WM_KILLFOCUS\n", n); break;
+        case WM_DESTROY: printf("  %s: WM_DESTROY (visible %d)\n", n, IsWindowVisible(hwnd)); break;
+        case WM_NCDESTROY: printf("  %s: WM_NCDESTROY\n", n); break;
+        case WM_PARENTNOTIFY: printf("  %s: WM_PARENTNOTIFY %d\n", n, LOWORD(wp)); break;
+        case WM_COMMAND: printf("  %s: WM_COMMAND id %d code %d\n", n, LOWORD(wp), HIWORD(wp)); break;
+        }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static INT_PTR CALLBACK probe_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_INITDIALOG: printf("  dialog: WM_INITDIALOG\n"); return TRUE;
+    case WM_SIZE: printf("  dialog: WM_SIZE %d\n", (int)wp); break;
+    case WM_MOVE: printf("  dialog: WM_MOVE\n"); break;
+    case WM_SHOWWINDOW: printf("  dialog: WM_SHOWWINDOW %d\n", (int)wp); break;
+    case WM_WINDOWPOSCHANGING: printf("  dialog: WM_WINDOWPOSCHANGING flags %04x\n", ((WINDOWPOS *)lp)->flags & 0xFFFF); break;
+    case WM_WINDOWPOSCHANGED: printf("  dialog: WM_WINDOWPOSCHANGED flags %04x\n", ((WINDOWPOS *)lp)->flags & 0xFFFF); break;
+    case WM_DESTROY: printf("  dialog: WM_DESTROY\n"); break;
+    }
+    return FALSE;
+}
+
+static HWND probe_window(const WCHAR *title, DWORD style, HWND parent) {
+    return CreateWindowExW(0, L"MirrorProbe", title, style, (style & WS_CHILD) ? 10 : 520, (style & WS_CHILD) ? 10 : 100, (style & WS_CHILD) ? 80 : 200, (style & WS_CHILD) ? 24 : 100, parent, 0, GetModuleHandleW(0), 0);
+}
+
+static void probe_states(const char *what, HWND hwnd, LONG object) {
+    SCROLLBARINFO info = {0};
+    info.cbSize = sizeof info;
+    BOOL ok = GetScrollBarInfo(hwnd, object, &info);
+    printf("  %s: %d, %ld x %ld, line button %d, thumb %d..%d, states %lx %lx %lx %lx %lx %lx\n", what, ok, info.rcScrollBar.right - info.rcScrollBar.left, info.rcScrollBar.bottom - info.rcScrollBar.top,
+           info.dxyLineButton, info.xyThumbTop, info.xyThumbBottom, info.rgstate[0], info.rgstate[1], info.rgstate[2], info.rgstate[3], info.rgstate[4], info.rgstate[5]);
+}
+
+static void probe_size(const char *what, HWND hwnd) {
+    RECT wr, cr, pr = {0};
+    GetWindowRect(hwnd, &wr);
+    GetClientRect(hwnd, &cr);
+    POINT origin = {0, 0};
+    ClientToScreen(hwnd, &origin);
+    HWND parent = GetAncestor(hwnd, GA_PARENT);
+    if (parent && parent != GetDesktopWindow())
+        GetWindowRect(parent, &pr);
+    printf("  %s: window %ld %ld %ld %ld (of its parent's window), client %ld x %ld at %ld,%ld in it, style %08lx, ex style %08lx\n", what, wr.left - pr.left, wr.top - pr.top, wr.right - pr.left, wr.bottom - pr.top,
+           cr.right, cr.bottom, origin.x - wr.left, origin.y - wr.top, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), (DWORD)GetWindowLongW(hwnd, GWL_EXSTYLE));
+}
+
+static void probe_scroll_bars(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    HWND top = probe_top;
+    printf(" system metrics:");
+    static const int metrics[] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 21, 30, 31, 32, 33, 45, 46, 49, 50, 54, 55, 71, 72};
+    for (int i = 0; i < (int)(sizeof metrics / sizeof *metrics); i++)
+        printf(" %d=%d", metrics[i], GetSystemMetrics(metrics[i]));
+    printf("\n scroll bars (#859):\n");
+    HWND both = CreateWindowExW(0, L"MirrorProbe", L"scrolled", WS_CHILD | WS_VISIBLE | WS_HSCROLL | WS_VSCROLL, 10, 40, 150, 100, top, 0, inst, 0);
+    SCROLLINFO si = {sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, 100, 10, 45, 0};
+    SetScrollInfo(both, SB_HORZ, &si, TRUE);
+    SetScrollInfo(both, SB_VERT, &si, TRUE);
+    probe_size("a child 150 x 100 with both bars", both);
+    probe_states("its horizontal bar", both, OBJID_HSCROLL);
+    BOOL r = EnableScrollBar(both, SB_HORZ, ESB_DISABLE_LTUP);
+    printf("  EnableScrollBar(SB_HORZ, ESB_DISABLE_LTUP): %d\n", r);
+    probe_states("the horizontal bar", both, OBJID_HSCROLL);
+    r = EnableScrollBar(both, SB_HORZ, ESB_DISABLE_LTUP);
+    printf("  the same again: %d\n", r);
+    r = EnableScrollBar(both, SB_HORZ, ESB_DISABLE_RTDN);
+    printf("  EnableScrollBar(SB_HORZ, ESB_DISABLE_RTDN): %d\n", r);
+    probe_states("the horizontal bar", both, OBJID_HSCROLL);
+    r = EnableScrollBar(both, SB_HORZ, ESB_ENABLE_BOTH);
+    printf("  EnableScrollBar(SB_HORZ, ESB_ENABLE_BOTH): %d\n", r);
+    probe_states("the horizontal bar", both, OBJID_HSCROLL);
+    r = EnableScrollBar(both, SB_HORZ, ESB_ENABLE_BOTH);
+    printf("  the same again: %d\n", r);
+    r = EnableScrollBar(both, SB_BOTH, ESB_DISABLE_BOTH);
+    printf("  EnableScrollBar(SB_BOTH, ESB_DISABLE_BOTH): %d\n", r);
+    probe_states("the horizontal bar", both, OBJID_HSCROLL);
+    probe_states("the vertical bar", both, OBJID_VSCROLL);
+    si.nPos = 20;
+    SetScrollInfo(both, SB_VERT, &si, TRUE);
+    probe_states("the vertical bar after SetScrollInfo (position 20)", both, OBJID_VSCROLL);
+    r = EnableScrollBar(both, SB_VERT, ESB_ENABLE_BOTH);
+    printf("  EnableScrollBar(SB_VERT, ESB_ENABLE_BOTH): %d\n", r);
+    probe_states("the vertical bar", both, OBJID_VSCROLL);
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_DISABLENOSCROLL;
+    si.nMax = 5;
+    SetScrollInfo(both, SB_VERT, &si, TRUE);
+    probe_states("the vertical bar 0..5, page 10, SIF_DISABLENOSCROLL", both, OBJID_VSCROLL);
+    probe_size("the child then", both);
+    si.nMax = 100;
+    SetScrollInfo(both, SB_VERT, &si, TRUE);
+    probe_states("the vertical bar 0..100 again", both, OBJID_VSCROLL);
+    si.fMask = SIF_RANGE | SIF_PAGE;
+    si.nMax = 5;
+    SetScrollInfo(both, SB_VERT, &si, TRUE);
+    probe_states("the vertical bar 0..5, page 10, no SIF_DISABLENOSCROLL", both, OBJID_VSCROLL);
+    probe_size("the child then", both);
+    DestroyWindow(both);
+
+    HWND bar = CreateWindowExW(0, L"SCROLLBAR", L"", WS_CHILD | WS_VISIBLE | SBS_VERT, 170, 40, 17, 100, top, 0, inst, 0);
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    si.nMax = 100;
+    si.nPos = 45;
+    SetScrollInfo(bar, SB_CTL, &si, TRUE);
+    r = EnableScrollBar(bar, SB_CTL, ESB_DISABLE_LTUP);
+    printf("  a scroll bar control: EnableScrollBar(SB_CTL, ESB_DISABLE_LTUP): %d, IsWindowEnabled %d\n", r, IsWindowEnabled(bar));
+    probe_states("it", bar, OBJID_CLIENT);
+    r = EnableScrollBar(bar, SB_CTL, ESB_DISABLE_BOTH);
+    printf("  EnableScrollBar(SB_CTL, ESB_DISABLE_BOTH): %d, IsWindowEnabled %d\n", r, IsWindowEnabled(bar));
+    probe_states("it", bar, OBJID_CLIENT);
+    r = EnableScrollBar(bar, SB_CTL, ESB_ENABLE_BOTH);
+    printf("  EnableScrollBar(SB_CTL, ESB_ENABLE_BOTH): %d, IsWindowEnabled %d\n", r, IsWindowEnabled(bar));
+    EnableWindow(bar, FALSE);
+    probe_states("it after EnableWindow(FALSE)", bar, OBJID_CLIENT);
+    DestroyWindow(bar);
+    static const struct {
+        const char *what;
+        DWORD style;
+    } bars[] = {{"SBS_VERT | SBS_RIGHTALIGN", SBS_VERT | SBS_RIGHTALIGN}, {"SBS_VERT | SBS_LEFTALIGN", SBS_VERT | SBS_LEFTALIGN}, {"SBS_HORZ | SBS_BOTTOMALIGN", SBS_HORZ | SBS_BOTTOMALIGN},
+                {"SBS_SIZEBOX | SBS_SIZEBOXBOTTOMRIGHTALIGN", SBS_SIZEBOX | SBS_SIZEBOXBOTTOMRIGHTALIGN}, {"SBS_SIZEGRIP | SBS_SIZEBOXBOTTOMRIGHTALIGN", SBS_SIZEGRIP | SBS_SIZEBOXBOTTOMRIGHTALIGN},
+                {"SBS_SIZEBOX | SBS_SIZEBOXTOPLEFTALIGN", SBS_SIZEBOX | SBS_SIZEBOXTOPLEFTALIGN}};
+    for (int i = 0; i < (int)(sizeof bars / sizeof *bars); i++) {
+        HWND b = CreateWindowExW(0, L"SCROLLBAR", L"", WS_CHILD | WS_VISIBLE | bars[i].style, 200, 40, 100, 100, top, 0, inst, 0);
+        char what[96];
+        sprintf(what, "a scroll bar control %s made 100 x 100 at 200,40", bars[i].what);
+        probe_size(what, b);
+        DestroyWindow(b);
+    }
+    /* Controls with bars. */
+    HWND list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT, 10, 150, 150, 100, top, 0, inst, 0);
+    for (int i = 0; i < 20; i++)
+        SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)L"item");
+    probe_size("a list box 150 x 100 (WS_EX_CLIENTEDGE, WS_VSCROLL, LBS_NOINTEGRALHEIGHT) with 20 items", list);
+    probe_states("its vertical bar", list, OBJID_VSCROLL);
+    RECT ir = {0};
+    SendMessageW(list, LB_GETITEMRECT, 0, (LPARAM)&ir);
+    printf("  LB_GETITEMRECT 0: %ld %ld %ld %ld, LB_GETITEMHEIGHT %d\n", ir.left, ir.top, ir.right, ir.bottom, (int)SendMessageW(list, LB_GETITEMHEIGHT, 0, 0));
+    SendMessageW(list, LB_RESETCONTENT, 0, 0);
+    SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)L"item");
+    probe_size("the same with one item", list);
+    DestroyWindow(list);
+    list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_DISABLENOSCROLL, 10, 150, 150, 100, top, 0, inst, 0);
+    SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)L"item");
+    probe_size("a LBS_DISABLENOSCROLL list box with one item", list);
+    probe_states("its vertical bar", list, OBJID_VSCROLL);
+    DestroyWindow(list);
+    list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL, 10, 150, 150, 100, top, 0, inst, 0);
+    probe_size("a list box 150 x 100 without LBS_NOINTEGRALHEIGHT", list);
+    DestroyWindow(list);
+    HWND edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"one\r\ntwo", WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE, 10, 150, 150, 100, top, 0, inst, 0);
+    probe_size("a multiline edit 150 x 100 (WS_EX_CLIENTEDGE, WS_VSCROLL | WS_HSCROLL)", edit);
+    RECT fmt = {0};
+    SendMessageW(edit, EM_GETRECT, 0, (LPARAM)&fmt);
+    printf("  its EM_GETRECT %ld %ld %ld %ld\n", fmt.left, fmt.top, fmt.right, fmt.bottom);
+    probe_states("its vertical bar", edit, OBJID_VSCROLL);
+    probe_states("its horizontal bar", edit, OBJID_HSCROLL);
+    DestroyWindow(edit);
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_REPORT, 10, 150, 150, 100, top, 0, inst, 0);
+    LVCOLUMNW col = {LVCF_TEXT | LVCF_WIDTH, 0, 60, (WCHAR *)L"A", 0, 0};
+    SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+    for (int i = 0; i < 30; i++) {
+        LVITEMW item = {LVIF_TEXT, i, 0, 0, 0, (WCHAR *)L"row", 0, 0, 0, 0};
+        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    }
+    spin(50);
+    probe_size("a report list view 150 x 100 (WS_EX_CLIENTEDGE) with 30 rows", lv);
+    probe_states("its vertical bar", lv, OBJID_VSCROLL);
+    DestroyWindow(lv);
+    HWND tv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE, 10, 150, 150, 100, top, 0, inst, 0);
+    for (int i = 0; i < 30; i++) {
+        TVINSERTSTRUCTW ins = {0};
+        ins.hParent = TVI_ROOT;
+        ins.hInsertAfter = TVI_LAST;
+        ins.item.mask = TVIF_TEXT;
+        ins.item.pszText = (WCHAR *)L"node";
+        SendMessageW(tv, TVM_INSERTITEMW, 0, (LPARAM)&ins);
+    }
+    spin(50);
+    probe_size("a tree view 150 x 100 (WS_EX_CLIENTEDGE) with 30 items", tv);
+    DestroyWindow(tv);
+    HWND ud = CreateWindowExW(0, UPDOWN_CLASSW, L"", WS_CHILD | WS_VISIBLE, 10, 150, 0, 0, top, 0, inst, 0);
+    probe_size("an up-down made 0 x 0", ud);
+    DestroyWindow(ud);
+    HWND buddy = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE, 10, 150, 80, 24, top, 0, inst, 0);
+    ud = CreateWindowExW(0, UPDOWN_CLASSW, L"", WS_CHILD | WS_VISIBLE | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT, 0, 0, 0, 0, top, 0, inst, 0);
+    probe_size("an up-down UDS_ALIGNRIGHT | UDS_AUTOBUDDY beside an edit 80 x 24 at 10,150", ud);
+    probe_size("the edit then", buddy);
+    DestroyWindow(ud);
+    DestroyWindow(buddy);
+}
+
+static void probe_messages(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    HWND top = probe_top;
+    printf(" the messages of windows made, shown and destroyed (#860):\n");
+    probe_log = 1;
+    printf(" a hidden child made:\n");
+    HWND w = probe_window(L"child", WS_CHILD, top);
+    printf(" ShowWindow(SW_SHOW):\n");
+    ShowWindow(w, SW_SHOW);
+    printf(" MoveWindow to 12,10, 90 x 24:\n");
+    MoveWindow(w, 12, 10, 90, 24, TRUE);
+    printf(" DestroyWindow:\n");
+    DestroyWindow(w);
+    printf(" a visible child made:\n");
+    w = probe_window(L"child", WS_CHILD | WS_VISIBLE, top);
+    printf(" ShowWindow(SW_HIDE):\n");
+    ShowWindow(w, SW_HIDE);
+    printf(" DestroyWindow (hidden):\n");
+    DestroyWindow(w);
+    static const struct {
+        const char *what;
+        DWORD style;
+        int show;
+    } tops[] = {{"WS_POPUP", WS_POPUP, SW_SHOW},
+                {"WS_POPUP | WS_CAPTION", WS_POPUP | WS_CAPTION, SW_SHOW},
+                {"WS_OVERLAPPEDWINDOW", WS_OVERLAPPEDWINDOW, SW_SHOW},
+                {"WS_OVERLAPPED (style 0)", 0, SW_SHOW},
+                {"WS_OVERLAPPEDWINDOW, shown with SW_SHOWNA", WS_OVERLAPPEDWINDOW, SW_SHOWNA},
+                {"WS_OVERLAPPEDWINDOW, shown with SW_SHOWNORMAL", WS_OVERLAPPEDWINDOW, SW_SHOWNORMAL},
+                {"WS_POPUP, shown with SW_SHOWNA", WS_POPUP, SW_SHOWNA}};
+    for (int i = 0; i < (int)(sizeof tops / sizeof *tops); i++) {
+        printf(" a hidden top-level window made, %s:\n", tops[i].what);
+        w = probe_window(L"top", tops[i].style, 0);
+        printf(" shown:\n");
+        ShowWindow(w, tops[i].show);
+        printf(" ShowWindow(SW_HIDE):\n");
+        ShowWindow(w, SW_HIDE);
+        printf(" ShowWindow(SW_SHOW) again:\n");
+        ShowWindow(w, SW_SHOW);
+        printf(" DestroyWindow:\n");
+        DestroyWindow(w);
+        SetForegroundWindow(top);
+        spin(50);
+    }
+    printf(" a visible WS_OVERLAPPEDWINDOW made:\n");
+    w = probe_window(L"top", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0);
+    printf(" DestroyWindow:\n");
+    DestroyWindow(w);
+    printf(" a visible WS_POPUP made:\n");
+    w = probe_window(L"top", WS_POPUP | WS_VISIBLE, 0);
+    printf(" DestroyWindow:\n");
+    DestroyWindow(w);
+    SetForegroundWindow(top);
+    spin(50);
+    printf(" a hidden WS_OVERLAPPEDWINDOW made, then MoveWindow to 520,110, 220 x 100:\n");
+    w = probe_window(L"top", WS_OVERLAPPEDWINDOW, 0);
+    MoveWindow(w, 520, 110, 220, 100, TRUE);
+    printf(" ShowWindow(SW_SHOW):\n");
+    ShowWindow(w, SW_SHOW);
+    printf(" DestroyWindow:\n");
+    DestroyWindow(w);
+    printf(" a hidden WS_OVERLAPPEDWINDOW made, then SetWindowPos(SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE):\n");
+    w = probe_window(L"top", WS_OVERLAPPEDWINDOW, 0);
+    SetWindowPos(w, 0, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    printf(" DestroyWindow:\n");
+    DestroyWindow(w);
+    printf(" a hidden WS_OVERLAPPEDWINDOW made, then SetWindowPos(SWP_SHOWWINDOW) to 520,110, 220 x 100:\n");
+    w = probe_window(L"top", WS_OVERLAPPEDWINDOW, 0);
+    SetWindowPos(w, 0, 520, 110, 220, 100, SWP_SHOWWINDOW | SWP_NOZORDER);
+    printf(" DestroyWindow:\n");
+    DestroyWindow(w);
+    SetForegroundWindow(top);
+    spin(50);
+    printf(" a hidden WS_OVERLAPPEDWINDOW made, then a visible child and a hidden child in it:\n");
+    w = probe_window(L"top", WS_OVERLAPPEDWINDOW, 0);
+    probe_window(L"child", WS_CHILD | WS_VISIBLE, w);
+    probe_window(L"hidden child", WS_CHILD, w);
+    printf(" ShowWindow(SW_SHOW) of the top-level window:\n");
+    ShowWindow(w, SW_SHOW);
+    printf(" DestroyWindow of the top-level window:\n");
+    DestroyWindow(w);
+    SetForegroundWindow(top);
+    spin(50);
+    printf(" a visible WS_POPUP owner and a visible WS_POPUP it owns; DestroyWindow of the owner:\n");
+    probe_log = 0;
+    w = probe_window(L"owner", WS_POPUP | WS_VISIBLE, 0);
+    CreateWindowExW(0, L"MirrorProbe", L"owned", WS_POPUP | WS_VISIBLE, 560, 120, 100, 50, w, 0, inst, 0);
+    probe_log = 1;
+    DestroyWindow(w);
+    probe_log = 0;
+    SetForegroundWindow(top);
+    spin(50);
+    printf(" a hidden modeless dialog made (CreateDialogIndirectParam, WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME):\n");
+    HWND dlg = CreateDialogIndirectParamW(inst, build_template(0, WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME, IDCANCEL), 0, probe_dialog_proc, 0);
+    printf(" ShowWindow(SW_SHOW):\n");
+    ShowWindow(dlg, SW_SHOW);
+    printf(" DestroyWindow:\n");
+    DestroyWindow(dlg);
+    SetForegroundWindow(top);
+    spin(50);
+}
+
+static void probe_edit(const char *what, DWORD ex_style, DWORD style, int width, int height, const WCHAR *face, int size) {
+    HWND e = CreateWindowExW(ex_style, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | style, 10, 10, width, height, probe_top, 0, GetModuleHandleW(0), 0);
+    HFONT f = 0;
+    if (face) {
+        f = font(face, size);
+        SendMessageW(e, WM_SETFONT, (WPARAM)f, TRUE);
+    }
+    HDC dc = GetDC(e);
+    HFONT old = (HFONT)SelectObject(dc, f ? f : (HFONT)GetStockObject(SYSTEM_FONT));
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    SIZE letters;
+    GetTextExtentPoint32W(dc, L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", 52, &letters);
+    // (gdi32's GetCharWidthInfo: the font's least left and right side
+    // bearings, which the edit's margins may come from.)
+    struct { INT lsb, rsb, unk; } bearings = {0, 0, 0};
+    BOOL (WINAPI *width_info)(HDC, void *) = (BOOL (WINAPI *)(HDC, void *))GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "GetCharWidthInfo");
+    BOOL has_bearings = width_info && width_info(dc, &bearings);
+    SIZE quoted = {0, 0};
+    GetTextExtentPoint32W(dc, L"'**'", 4, &quoted);
+    SelectObject(dc, old);
+    ReleaseDC(e, dc);
+    RECT rc, fmt = {0};
+    GetClientRect(e, &rc);
+    SendMessageW(e, EM_GETRECT, 0, (LPARAM)&fmt);
+    LRESULT margins = SendMessageW(e, EM_GETMARGINS, 0, 0), p0 = SendMessageW(e, EM_POSFROMCHAR, 0, 0), p3 = SendMessageW(e, EM_POSFROMCHAR, 3, 0);
+    printf("  %s, %d x %d", what, width, height);
+    if (face)
+        printf(", %ls %d", face, size);
+    printf(": style %08lx, ex style %08lx, client %ld x %ld, EM_GETRECT %ld %ld %ld %ld, EM_GETMARGINS %d %d, characters 0 and 3 at %d,%d and %d,%d; the font %ld high, average %ld, pitch and family %02x, a-zA-Z %ld wide\n",
+           (DWORD)GetWindowLongW(e, GWL_STYLE), (DWORD)GetWindowLongW(e, GWL_EXSTYLE), rc.right, rc.bottom, fmt.left, fmt.top, fmt.right, fmt.bottom, LOWORD(margins), HIWORD(margins), (short)LOWORD(p0),
+           (short)HIWORD(p0), (short)LOWORD(p3), (short)HIWORD(p3), tm.tmHeight, tm.tmAveCharWidth, tm.tmPitchAndFamily, letters.cx);
+    printf("   GetCharWidthInfo %d: %d %d %d; \"'**'\" %ld wide\n", has_bearings, bearings.lsb, bearings.rsb, bearings.unk, quoted.cx);
+    DestroyWindow(e);
+    if (f)
+        DeleteObject(f);
+}
+
+static void probe_margins(const char *what, HWND e) {
+    RECT fmt = {0};
+    SendMessageW(e, EM_GETRECT, 0, (LPARAM)&fmt);
+    LRESULT margins = SendMessageW(e, EM_GETMARGINS, 0, 0);
+    printf("  %s: EM_GETMARGINS %d %d, EM_GETRECT %ld %ld %ld %ld\n", what, LOWORD(margins), HIWORD(margins), fmt.left, fmt.top, fmt.right, fmt.bottom);
+}
+
+static void probe_edits(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    HWND top = probe_top;
+    printf(" edits (\"abcdef\", #862):\n");
+    probe_edit("no border", 0, ES_AUTOHSCROLL, 150, 24, 0, 0);
+    probe_edit("no border", 0, ES_AUTOHSCROLL, 150, 24, L"Arial", -16);
+    probe_edit("no border, multiline", 0, ES_MULTILINE, 150, 60, 0, 0);
+    probe_edit("WS_BORDER", 0, WS_BORDER | ES_AUTOHSCROLL, 150, 24, 0, 0);
+    probe_edit("WS_BORDER", 0, WS_BORDER | ES_AUTOHSCROLL, 150, 20, 0, 0);
+    probe_edit("WS_BORDER", 0, WS_BORDER | ES_AUTOHSCROLL, 150, 19, 0, 0);
+    probe_edit("WS_BORDER", 0, WS_BORDER | ES_AUTOHSCROLL, 150, 17, 0, 0);
+    probe_edit("WS_BORDER", 0, WS_BORDER | ES_AUTOHSCROLL, 150, 24, L"Arial", -16);
+    probe_edit("WS_BORDER, multiline", 0, WS_BORDER | ES_MULTILINE, 150, 60, 0, 0);
+    probe_edit("WS_BORDER, multiline, WS_VSCROLL", 0, WS_BORDER | ES_MULTILINE | WS_VSCROLL, 150, 60, 0, 0);
+    probe_edit("WS_BORDER | WS_EX_CLIENTEDGE", WS_EX_CLIENTEDGE, WS_BORDER | ES_AUTOHSCROLL, 150, 24, 0, 0);
+    probe_edit("WS_EX_STATICEDGE", WS_EX_STATICEDGE, ES_AUTOHSCROLL, 150, 24, 0, 0);
+    probe_edit("WS_EX_CLIENTEDGE", WS_EX_CLIENTEDGE, ES_AUTOHSCROLL, 150, 24, 0, 0);
+    static const struct {
+        const WCHAR *face;
+        int size;
+    } fonts[] = {{L"Arial", -16}, {L"Arial", -12}, {L"Arial", -24}, {L"Arial", -40}, {L"Tahoma", -11}, {L"Tahoma", -13}, {L"Segoe UI", -12}, {L"Courier New", -13}, {L"Times New Roman", -16},
+                 {L"MS Sans Serif", -11}, {L"Microsoft Sans Serif", -11}, {L"Microsoft Sans Serif", -16}, {L"Courier New", -24}, {L"Consolas", -13}, {L"Verdana", -11}, {L"Lucida Console", -12},
+                 {L"Segoe UI", -40}, {L"Georgia", -16}};
+    for (int i = 0; i < (int)(sizeof fonts / sizeof *fonts); i++)
+        probe_edit("WS_EX_CLIENTEDGE", WS_EX_CLIENTEDGE, ES_AUTOHSCROLL, 150, 24 + (fonts[i].size < -20 ? 30 : 0), fonts[i].face, fonts[i].size);
+    static const int widths[] = {60, 40, 36, 32, 31, 30, 29, 28, 24, 20, 12};
+    for (int i = 0; i < (int)(sizeof widths / sizeof *widths); i++)
+        probe_edit("WS_EX_CLIENTEDGE", WS_EX_CLIENTEDGE, ES_AUTOHSCROLL, widths[i], 24, L"Arial", -16);
+    HWND e = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 150, 24, top, 0, inst, 0);
+    HFONT arial = font(L"Arial", -16), big = font(L"Arial", -24);
+    probe_margins("a WS_EX_CLIENTEDGE edit 150 x 24, the System font", e);
+    SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN, MAKELONG(5, 9));
+    probe_margins("EM_SETMARGINS(EC_LEFTMARGIN, 5, 9)", e);
+    SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(EC_USEFONTINFO, EC_USEFONTINFO));
+    probe_margins("EM_SETMARGINS(EC_LEFTMARGIN | EC_RIGHTMARGIN, EC_USEFONTINFO twice)", e);
+    SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(5, 9));
+    SendMessageW(e, WM_SETFONT, (WPARAM)arial, TRUE);
+    probe_margins("EM_SETMARGINS(both, 5, 9), then WM_SETFONT Arial -16", e);
+    SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(5, 9));
+    probe_margins("EM_SETMARGINS(both, 5, 9)", e);
+    SendMessageW(e, EM_SETMARGINS, EC_USEFONTINFO, 0);
+    probe_margins("EM_SETMARGINS(EC_USEFONTINFO, 0)", e);
+    SendMessageW(e, EM_SETMARGINS, EC_RIGHTMARGIN, MAKELONG(5, 9));
+    probe_margins("EM_SETMARGINS(EC_RIGHTMARGIN, 5, 9)", e);
+    SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN, MAKELONG(EC_USEFONTINFO, 0));
+    probe_margins("EM_SETMARGINS(EC_LEFTMARGIN, EC_USEFONTINFO)", e);
+    SendMessageW(e, WM_SETFONT, (WPARAM)big, TRUE);
+    probe_margins("WM_SETFONT Arial -24", e);
+    SendMessageW(e, WM_SETFONT, 0, TRUE);
+    probe_margins("WM_SETFONT 0 (the System font)", e);
+    SendMessageW(e, WM_SETFONT, (WPARAM)arial, TRUE);
+    MoveWindow(e, 10, 10, 24, 24, TRUE);
+    probe_margins("WM_SETFONT Arial -16, then made 24 wide", e);
+    SendMessageW(e, WM_SETFONT, (WPARAM)arial, TRUE);
+    probe_margins("WM_SETFONT Arial -16 again", e);
+    MoveWindow(e, 10, 10, 150, 24, TRUE);
+    probe_margins("made 150 wide again", e);
+    DestroyWindow(e);
+    /* Bidi in an edit that reads right to left. */
+    static const WCHAR *const texts[] = {L"a.b.c.", L"(abc)", L"abc 12", L"12 abc", L"ab, cd", L"abc!?", L"-abc-"};
+    for (int i = 0; i < (int)(sizeof texts / sizeof *texts); i++) {
+        e = CreateWindowExW(WS_EX_CLIENTEDGE | WS_EX_RTLREADING, L"EDIT", texts[i], WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 150, 24, top, 0, inst, 0);
+        SendMessageW(e, WM_SETFONT, (WPARAM)arial, TRUE);
+        char what[64];
+        sprintf(what, "WS_EX_RTLREADING, Arial, \"%ls\"", texts[i]);
+        edit_sweep(what, e);
+        DestroyWindow(e);
+    }
+    e = CreateWindowExW(WS_EX_CLIENTEDGE | WS_EX_RTLREADING, L"EDIT", L"abcde.", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 150, 24, top, 0, inst, 0);
+    edit_sweep("WS_EX_RTLREADING, the System font, \"abcde.\"", e);
+    DestroyWindow(e);
+    e = CreateWindowExW(WS_EX_CLIENTEDGE | WS_EX_RTLREADING, L"EDIT", L"ab.\r\ncd!", WS_CHILD | WS_VISIBLE | ES_MULTILINE, 10, 10, 150, 60, top, 0, inst, 0);
+    SendMessageW(e, WM_SETFONT, (WPARAM)arial, TRUE);
+    edit_sweep("WS_EX_RTLREADING, multiline, Arial, \"ab.\\r\\ncd!\"", e);
+    DestroyWindow(e);
+    DeleteObject(arial);
+    DeleteObject(big);
+}
+
+static void probe_child(const char *what, HWND hwnd, HWND combo) {
+    if (!hwnd) {
+        printf("  %s: none\n", what);
+        return;
+    }
+    RECT wr, cr, br;
+    WCHAR cls[32] = {0}, parent[32] = L"none", text[32] = {0};
+    GetWindowRect(hwnd, &wr);
+    GetClientRect(hwnd, &cr);
+    GetWindowRect(combo, &br);
+    GetClassNameW(hwnd, cls, 32);
+    HWND p = GetParent(hwnd), anc = GetAncestor(hwnd, GA_PARENT);
+    if (anc)
+        GetClassNameW(anc, parent, 32);
+    GetWindowTextW(hwnd, text, 32);
+    printf("  %s: class %ls, style %08lx, ex style %08lx, id %d, at %ld %ld %ld %ld of the combo box's window, client %ld x %ld, GetParent is the combo box %d, GA_PARENT %ls (the desktop %d), GW_OWNER is the combo box %d, visible %d, "
+           "text \"%ls\", font is the combo box's %d\n",
+           what, cls, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), (DWORD)GetWindowLongW(hwnd, GWL_EXSTYLE), GetDlgCtrlID(hwnd), wr.left - br.left, wr.top - br.top, wr.right - br.left, wr.bottom - br.top, cr.right,
+           cr.bottom, p == combo, parent, anc == GetDesktopWindow(), GetWindow(hwnd, GW_OWNER) == combo, IsWindowVisible(hwnd), text,
+           SendMessageW(hwnd, WM_GETFONT, 0, 0) == SendMessageW(combo, WM_GETFONT, 0, 0));
+}
+
+static WNDPROC combo_edit_proc, combo_list_proc;
+static int combo_sub_log;
+
+static const char *message_name(UINT msg) {
+    static char other[16];
+    switch (msg) {
+    case WM_SETTEXT: return "WM_SETTEXT";
+    case WM_GETTEXT: return "WM_GETTEXT";
+    case WM_GETTEXTLENGTH: return "WM_GETTEXTLENGTH";
+    case WM_SETFONT: return "WM_SETFONT";
+    case WM_SETFOCUS: return "WM_SETFOCUS";
+    case WM_KILLFOCUS: return "WM_KILLFOCUS";
+    case WM_CHAR: return "WM_CHAR";
+    case WM_KEYDOWN: return "WM_KEYDOWN";
+    case WM_KEYUP: return "WM_KEYUP";
+    case WM_LBUTTONDOWN: return "WM_LBUTTONDOWN";
+    case WM_LBUTTONUP: return "WM_LBUTTONUP";
+    case WM_SHOWWINDOW: return "WM_SHOWWINDOW";
+    case WM_SIZE: return "WM_SIZE";
+    case WM_MOVE: return "WM_MOVE";
+    case WM_ENABLE: return "WM_ENABLE";
+    case WM_CAPTURECHANGED: return "WM_CAPTURECHANGED";
+    case EM_SETSEL: return "EM_SETSEL";
+    case EM_GETSEL: return "EM_GETSEL";
+    case EM_LIMITTEXT: return "EM_LIMITTEXT";
+    case EM_REPLACESEL: return "EM_REPLACESEL";
+    case LB_ADDSTRING: return "LB_ADDSTRING";
+    case LB_INSERTSTRING: return "LB_INSERTSTRING";
+    case LB_SETCURSEL: return "LB_SETCURSEL";
+    case LB_GETCURSEL: return "LB_GETCURSEL";
+    case LB_RESETCONTENT: return "LB_RESETCONTENT";
+    case LB_DELETESTRING: return "LB_DELETESTRING";
+    case LB_FINDSTRING: return "LB_FINDSTRING";
+    case LB_FINDSTRINGEXACT: return "LB_FINDSTRINGEXACT";
+    case LB_SELECTSTRING: return "LB_SELECTSTRING";
+    case LB_SETTOPINDEX: return "LB_SETTOPINDEX";
+    case LB_GETTEXT: return "LB_GETTEXT";
+    case LB_GETTEXTLEN: return "LB_GETTEXTLEN";
+    case LB_GETCOUNT: return "LB_GETCOUNT";
+    case LB_SETITEMDATA: return "LB_SETITEMDATA";
+    case LB_GETITEMDATA: return "LB_GETITEMDATA";
+    case LB_SETCARETINDEX: return "LB_SETCARETINDEX";
+    case LB_GETITEMHEIGHT: return "LB_GETITEMHEIGHT";
+    case LB_GETTOPINDEX: return "LB_GETTOPINDEX";
+    }
+    /* Left out: painting, the pointer, queries that differ by timing. */
+    if (msg == WM_PAINT || msg == WM_ERASEBKGND || msg == WM_NCPAINT || msg == WM_NCHITTEST || msg == WM_SETCURSOR || msg == WM_MOUSEMOVE || msg == WM_GETDLGCODE || msg == WM_WINDOWPOSCHANGING ||
+        msg == WM_WINDOWPOSCHANGED || msg == WM_NCCALCSIZE || msg == WM_TIMER || msg == WM_CTLCOLOREDIT || msg == WM_IME_SETCONTEXT || msg == WM_IME_NOTIFY || msg == WM_GETOBJECT || msg == WM_MOUSEACTIVATE ||
+        msg == WM_NCMOUSEMOVE || msg == WM_MOUSELEAVE || msg == WM_NCMOUSELEAVE || msg == 0x0128 /* WM_UPDATEUISTATE */ || msg == 0x0129 || msg == 0x0127 || msg == WM_PRINTCLIENT || msg == WM_CTLCOLORLISTBOX ||
+        msg == WM_SYNCPAINT || msg == WM_STYLECHANGING || msg == WM_STYLECHANGED || msg == WM_MOUSEWHEEL || msg == 0x00AE || msg == 0x0090 || msg == WM_CANCELMODE)
+        return 0;
+    sprintf(other, "%04x", msg);
+    return other;
+}
+
+static LRESULT CALLBACK combo_edit_sub(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    const char *name = message_name(msg);
+    if (combo_sub_log && name)
+        printf("    the edit: %s %lx\n", name, (unsigned long)wp);
+    return CallWindowProcW(combo_edit_proc, hwnd, msg, wp, lp);
+}
+
+static LRESULT CALLBACK combo_list_sub(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    const char *name = message_name(msg);
+    if (combo_sub_log && name)
+        printf("    the list: %s %lx\n", name, (unsigned long)wp);
+    return CallWindowProcW(combo_list_proc, hwnd, msg, wp, lp);
+}
+
+static void probe_combos(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    HWND top = probe_top;
+    printf(" combo boxes (150 x 120 at 10,150; #861):\n");
+    static const struct {
+        const char *what;
+        DWORD style;
+    } kinds[] = {{"CBS_DROPDOWN", CBS_DROPDOWN}, {"CBS_DROPDOWNLIST", CBS_DROPDOWNLIST}, {"CBS_SIMPLE", CBS_SIMPLE}, {"CBS_DROPDOWN | WS_VSCROLL | CBS_AUTOHSCROLL", CBS_DROPDOWN | WS_VSCROLL | CBS_AUTOHSCROLL},
+                 {"CBS_DROPDOWNLIST | WS_VSCROLL | CBS_SORT", CBS_DROPDOWNLIST | WS_VSCROLL | CBS_SORT}};
+    for (int i = 0; i < 5; i++) {
+        printf(" %s:\n", kinds[i].what);
+        HWND combo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | kinds[i].style, 10, 150, 150, 120, top, (HMENU)40, inst, 0);
+        COMBOBOXINFO info = {0};
+        info.cbSize = sizeof info;
+        GetComboBoxInfo(combo, &info);
+        probe_size("the combo box", combo);
+        probe_child("hwndItem", info.hwndItem, combo);
+        probe_child("hwndList", info.hwndList, combo);
+        combo_edit_proc = info.hwndItem ? (WNDPROC)SetWindowLongPtrW(info.hwndItem, GWLP_WNDPROC, (LONG_PTR)combo_edit_sub) : 0;
+        combo_list_proc = info.hwndList ? (WNDPROC)SetWindowLongPtrW(info.hwndList, GWLP_WNDPROC, (LONG_PTR)combo_list_sub) : 0;
+        combo_sub_log = 1;
+        probe_log = 1;
+        printf("   CB_ADDSTRING \"first\", \"second\", \"third\":\n");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"first");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"second");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"third");
+        printf("   CB_SETCURSEL 1:\n");
+        SendMessageW(combo, CB_SETCURSEL, 1, 0);
+        printf("   CB_GETCURSEL:\n");
+        int cur = (int)SendMessageW(combo, CB_GETCURSEL, 0, 0);
+        printf("   GetWindowText of the combo box:\n");
+        WCHAR text[32] = {0}, item_text[32] = {0};
+        GetWindowTextW(combo, text, 32);
+        combo_sub_log = 0;
+        if (info.hwndItem)
+            GetWindowTextW(info.hwndItem, item_text, 32);
+        printf("   so: CB_GETCURSEL %d, the combo box's text \"%ls\", the edit's \"%ls\", the list's LB_GETCOUNT %d, LB_GETCURSEL %d\n", cur, text, item_text, (int)SendMessageW(info.hwndList, LB_GETCOUNT, 0, 0),
+               (int)SendMessageW(info.hwndList, LB_GETCURSEL, 0, 0));
+        combo_sub_log = 1;
+        if (info.hwndItem) {
+            printf("   SetWindowText(the edit, \"typed\"):\n");
+            SetWindowTextW(info.hwndItem, L"typed");
+            combo_sub_log = 0;
+            GetWindowTextW(combo, text, 32);
+            printf("   so: the combo box's text \"%ls\", CB_GETCURSEL %d\n", text, (int)SendMessageW(combo, CB_GETCURSEL, 0, 0));
+            combo_sub_log = 1;
+            printf("   SetWindowText(the combo box, \"third\"):\n");
+            SetWindowTextW(combo, L"third");
+            combo_sub_log = 0;
+            GetWindowTextW(info.hwndItem, item_text, 32);
+            printf("   so: the edit's text \"%ls\", CB_GETCURSEL %d\n", item_text, (int)SendMessageW(combo, CB_GETCURSEL, 0, 0));
+            combo_sub_log = 1;
+            printf("   CB_SETEDITSEL 1..3:\n");
+            SendMessageW(combo, CB_SETEDITSEL, 0, MAKELPARAM(1, 3));
+            combo_sub_log = 0;
+            DWORD from = 0, to = 0;
+            SendMessageW(info.hwndItem, EM_GETSEL, (WPARAM)&from, (LPARAM)&to);
+            printf("   so: the edit's EM_GETSEL %lu..%lu\n", from, to);
+            combo_sub_log = 1;
+            printf("   CB_LIMITTEXT 4:\n");
+            SendMessageW(combo, CB_LIMITTEXT, 4, 0);
+            printf("   SetFocus(the combo box):\n");
+            SetFocus(combo);
+            combo_sub_log = 0;
+            printf("   so: the focus is the edit %d, the combo box %d\n", GetFocus() == info.hwndItem, GetFocus() == combo);
+            combo_sub_log = 1;
+            printf("   WM_CHAR 'x' sent to the edit:\n");
+            SendMessageW(info.hwndItem, WM_CHAR, 'x', 0);
+            combo_sub_log = 0;
+            GetWindowTextW(combo, text, 32);
+            printf("   so: the combo box's text \"%ls\"\n", text);
+            combo_sub_log = 1;
+        } else {
+            printf("   SetFocus(the combo box):\n");
+            SetFocus(combo);
+        }
+        printf("   LB_SETCURSEL 0 sent to the list:\n");
+        SendMessageW(info.hwndList, LB_SETCURSEL, 0, 0);
+        combo_sub_log = 0;
+        GetWindowTextW(combo, text, 32);
+        printf("   so: CB_GETCURSEL %d, the combo box's text \"%ls\"\n", (int)SendMessageW(combo, CB_GETCURSEL, 0, 0), text);
+        combo_sub_log = 1;
+        if (kinds[i].style & WS_VSCROLL) {
+            combo_sub_log = 0;
+            for (int n = 0; n < 30; n++)
+                SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"more");
+            combo_sub_log = 1;
+        }
+        if ((kinds[i].style & 3) != CBS_SIMPLE) {
+            printf("   CB_SHOWDROPDOWN TRUE:\n");
+            SendMessageW(combo, CB_SHOWDROPDOWN, TRUE, 0);
+            spin(200);
+            combo_sub_log = 0;
+            probe_child("hwndList, dropped", info.hwndList, combo);
+            probe_states("its vertical bar", info.hwndList, OBJID_VSCROLL);
+            RECT ir = {0};
+            SendMessageW(info.hwndList, LB_GETITEMRECT, 0, (LPARAM)&ir);
+            printf("   LB_GETITEMRECT 0: %ld %ld %ld %ld; CB_GETDROPPEDSTATE %d; the capture is the list %d, the combo box %d; the focus is the edit %d, the combo box %d, the list %d\n", ir.left, ir.top, ir.right,
+                   ir.bottom, (int)SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0), GetCapture() == info.hwndList, GetCapture() == combo, info.hwndItem && GetFocus() == info.hwndItem, GetFocus() == combo,
+                   GetFocus() == info.hwndList);
+            combo_sub_log = 1;
+            printf("   LB_SETCURSEL 2 sent to the list while dropped:\n");
+            SendMessageW(info.hwndList, LB_SETCURSEL, 2, 0);
+            printf("   CB_SHOWDROPDOWN FALSE:\n");
+            SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+            spin(100);
+            combo_sub_log = 0;
+            GetWindowTextW(combo, text, 32);
+            printf("   so: CB_GETCURSEL %d, the combo box's text \"%ls\"\n", (int)SendMessageW(combo, CB_GETCURSEL, 0, 0), text);
+            combo_sub_log = 1;
+        }
+        printf("   MoveWindow of the combo box to 10,150, 120 x 100:\n");
+        MoveWindow(combo, 10, 150, 120, 100, TRUE);
+        combo_sub_log = 0;
+        probe_size("the combo box", combo);
+        probe_child("hwndItem", info.hwndItem, combo);
+        probe_child("hwndList", info.hwndList, combo);
+        HFONT arial = font(L"Arial", -20);
+        combo_sub_log = 1;
+        printf("   WM_SETFONT Arial -20:\n");
+        SendMessageW(combo, WM_SETFONT, (WPARAM)arial, TRUE);
+        combo_sub_log = 0;
+        probe_size("the combo box", combo);
+        probe_child("hwndItem", info.hwndItem, combo);
+        probe_child("hwndList", info.hwndList, combo);
+        combo_sub_log = 1;
+        printf("   EnableWindow(the combo box, FALSE):\n");
+        EnableWindow(combo, FALSE);
+        combo_sub_log = 0;
+        printf("   so: the edit enabled %d, the list enabled %d\n", info.hwndItem ? IsWindowEnabled(info.hwndItem) : -1, IsWindowEnabled(info.hwndList));
+        combo_sub_log = 1;
+        printf("   DestroyWindow of the combo box:\n");
+        DestroyWindow(combo);
+        combo_sub_log = 0;
+        probe_log = 0;
+        printf("   so: the edit is a window %d, the list is a window %d\n", info.hwndItem ? IsWindow(info.hwndItem) : -1, IsWindow(info.hwndList));
+        DeleteObject(arial);
+    }
+}
+
+static void probes(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = probe_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"MirrorProbe";
+    wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    wc.hCursor = LoadCursor(0, IDC_ARROW);
+    RegisterClassW(&wc);
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES | ICC_UPDOWN_CLASS};
+    InitCommonControlsEx(&icc);
+    printf("probes (#859, #860, #862, #861): an unmirrored frameless window at 100,100, 400 x 300\n");
+    probe_top = CreateWindowExW(0, L"MirrorProbe", L"the window", WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, 100, 100, 400, 300, 0, 0, inst, 0);
+    SetForegroundWindow(probe_top);
+    spin(200);
+    probe_scroll_bars();
+    fflush(stdout);
+    probe_messages();
+    fflush(stdout);
+    probe_edits();
+    fflush(stdout);
+    probe_combos();
+    fflush(stdout);
+    DestroyWindow(probe_top);
+    probe_top = 0;
+}
+
 int main(int argc, char **argv) {
     /* "self": the program clicks and types for itself (on Windows, where
      * no test script does). */
@@ -2961,6 +3678,8 @@ int main(int argc, char **argv) {
     fflush(stdout);
     bar_checks(0);
     bar_checks(1);
+    fflush(stdout);
+    probes();
     GdiFlush();
     char path[MAX_PATH];
     GetModuleFileNameA(0, path, MAX_PATH);

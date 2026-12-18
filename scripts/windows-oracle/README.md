@@ -306,6 +306,24 @@ takes the width. The last run (50375896949): USP and USP32 494 checks,
 0 failed; LABELS 34 and LABELS6 35, 0 failed; MIRROR and MIRROR32 164,
 0 failed. Kashida is still not used: the rule fitted to the `sj` lines
 explains all but 26 of the 6000 random ones (#849, #833).
+Runs 50364178613, 50366315121 and 50367855888 (2026-12-18, Windows Server
+2025 and Server 2022, a trimmed copy of this workflow on branch `ci-859`,
+`guests.py REPO OUT MIRROR MIRROR32`) added the MIRROR guest's "probes"
+section, printed and not checked, for #859 to #862: the scroll bar
+metrics (17), EnableScrollBar's and SIF_DISABLENOSCROLL's states in
+GetScrollBarInfo, SBS_*ALIGN scroll bar controls, a list box's, a
+multiline edit's, a list view's and a tree view's bars, an up-down's
+width; every message of a child, a WS_POPUP and an overlapped window
+made, shown (SW_SHOW, SW_SHOWNA, SetWindowPos), hidden and destroyed,
+with an owned popup and a modeless dialog; an edit's formatting
+rectangle and margins by border, font (with gdi32's GetCharWidthInfo for
+each) and width, EM_SETMARGINS, and a right-to-left reading edit's
+character places and hit testing; a combo box's hwndItem and hwndList and
+the messages they get (subclassed) for the combo box's own. The first run
+stopped after the scroll bars (the probe's window procedure asked for the
+window's text while logging WM_GETTEXT); its scroll bar lines are the
+same in the later two. The 32- and 64-bit outputs and the two images'
+are the same in that section but for handles and pointers.
 Run 50361996015 (2026-12-18, Windows Server 2025 10.0.26100.34034 and
 Server 2022 10.0.20348.6019, `cl /nologo /W3 blt863.c gdi32.lib
 user32.lib`, run as `blt863.exe > blt863.txt` for x64 and x86, from a

@@ -237,6 +237,73 @@ fn mirrored_dcs_draw_the_mirror_image() {
             "after Right: popups [386..477, top 218] [300..392, top 200]; selected 611 of the submenu (flags 0080)",
             "after Left: popups [120..211, top 218] [208..300, top 200]; selected 611 of the submenu (flags 0080)",
             "after Escape: popups [300..392, top 200]; selected 1 of the popup (flags 0090)",
+            // #859 (runs 50364178613, 50366315121): scroll bars are 17 thick;
+            // EnableScrollBar, SIF_DISABLENOSCROLL and LBS_DISABLENOSCROLL in
+            // GetScrollBarInfo; SBS_*ALIGN controls; a list box's, an edit's
+            // and an up-down's.
+            "a child 150 x 100 with both bars: window 10 40 160 140 (of its parent's window), client 133 x 83 at 0,0 in it, style 50300000",
+            "the horizontal bar: 1, 133 x 17, line button 17, thumb 61..71, states 0 1 1 0 0 0",
+            "the horizontal bar: 1, 133 x 17, line button 17, thumb 61..71, states 1 1 1 0 1 1",
+            "the vertical bar after SetScrollInfo (position 20): 1, 17 x 83, line button 17, thumb 26..34, states 1 1 1 0 1 1",
+            "the vertical bar 0..5, page 10, SIF_DISABLENOSCROLL: 1, 17 x 83, line button 17, thumb 16..65, states 1 1 1 0 1 1",
+            "the vertical bar 0..100 again: 1, 17 x 83, line button 17, thumb 17..25, states 0 0 8000 0 0 0",
+            "EnableScrollBar(SB_CTL, ESB_DISABLE_BOTH): 8, IsWindowEnabled 0",
+            "EnableScrollBar(SB_CTL, ESB_ENABLE_BOTH): 1, IsWindowEnabled 1",
+            "a scroll bar control SBS_VERT | SBS_RIGHTALIGN made 100 x 100 at 200,40: window 283 40 300 140",
+            "a scroll bar control SBS_HORZ | SBS_BOTTOMALIGN made 100 x 100 at 200,40: window 200 123 300 140",
+            "a scroll bar control SBS_SIZEGRIP | SBS_SIZEBOXBOTTOMRIGHTALIGN made 100 x 100 at 200,40: window 283 123 300 140",
+            "a scroll bar control SBS_SIZEBOX | SBS_SIZEBOXTOPLEFTALIGN made 100 x 100 at 200,40: window 200 40 217 57",
+            "with 20 items: window 10 150 160 250 (of its parent's window), client 129 x 96 at 2,2 in it, style 50200100",
+            "LB_GETITEMRECT 0: 0 0 129 16, LB_GETITEMHEIGHT 16",
+            "its vertical bar: 1, 17 x 96, line button 17, thumb 16..78, states 1 1 1 0 1 1",
+            "its horizontal bar: 1, 129 x 17, line button 17, thumb 16..111, states 1 1 1 0 1 1",
+            "an up-down made 0 x 0: window 10 150 27 150",
+            "beside an edit 80 x 24 at 10,150: window 72 150 90 174 (of its parent's window), client 18 x 24",
+            // #860 (run 50366315121): a top-level window shown without
+            // activation, hidden while active, shown again above the window
+            // activated in its place; the next window's own pair. (Their
+            // order is the unit tests'.)
+            "top: WM_WINDOWPOSCHANGING 0x0 flags 0053",
+            "top: WM_WINDOWPOSCHANGED 200x100 flags 1857",
+            "top: WM_WINDOWPOSCHANGING 0x0 flags 0083",
+            "top: WM_WINDOWPOSCHANGED 200x100 flags 1887",
+            "top: WM_WINDOWPOSCHANGED 200x100 flags 1843",
+            "the window: WM_WINDOWPOSCHANGED 400x300 flags 1803",
+            "child: WM_WINDOWPOSCHANGED 90x24 flags 1897",
+            // #862 (runs 50366315121, 50367855888): an edit's formatting
+            // rectangle by its border, its WS_BORDER in its client area, a
+            // raster font's margins, a right-to-left reading edit's line.
+            "no border, 150 x 24: style 50000080, ex style 00000000, client 150 x 24, EM_GETRECT 0 0 150 16, EM_GETMARGINS 0 0, characters 0 and 3 at 0,0 and 23,0;",
+            "WS_BORDER, 150 x 24: style 50000080, ex style 00000000, client 150 x 24, EM_GETRECT 2 2 148 18, EM_GETMARGINS 0 0, characters 0 and 3 at 2,0 and 25,0;",
+            "WS_BORDER, 150 x 19: style 50000080, ex style 00000000, client 150 x 19, EM_GETRECT 2 0 148 16,",
+            "WS_BORDER, multiline, WS_VSCROLL, 150 x 60: style 50200004, ex style 00000000, client 133 x 60, EM_GETRECT 2 2 131 50,",
+            "WS_BORDER | WS_EX_CLIENTEDGE, 150 x 24: style 50800080, ex style 00000200, client 144 x 18, EM_GETRECT 1 1 143 17,",
+            "WS_EX_STATICEDGE, 150 x 24: style 50000080, ex style 00020000, client 148 x 22, EM_GETRECT 0 0 148 16,",
+            "EM_SETMARGINS(EC_LEFTMARGIN, 5, 9): EM_GETMARGINS 5 0, EM_GETRECT 6 1 145 17",
+            "EM_SETMARGINS(EC_LEFTMARGIN | EC_RIGHTMARGIN, EC_USEFONTINFO twice): EM_GETMARGINS 0 0, EM_GETRECT 1 1 145 17",
+            "WS_EX_RTLREADING, the System font, \"abcde.\": client 146 x 20, EM_GETRECT 1 1 145 17, EM_POSFROMCHAR 0..6: 5,0 13,0 21,0 28,0 36,0 44,0 -1,-1; EM_CHARFROMPOS from x: 0:6 4:5 6:0 9:1 17:2 25:3 32:4 40:5 45:0",
+            // #863 (run 50361996015; these lines 50333635996): BitBlt with a
+            // negative width, a reflected source partly outside its bitmap,
+            // shrinking in the default BLACKONWHITE mode.
+            "unmirrored BitBlt x 18,-8 from 0: returned 1, nothing",
+            "mirrored BitBlt x 18,-8 from 0: returned 1, at 188 R",
+            "unmirrored StretchBlt x 10,3 from 2,-6: returned 1, at 11 BK",
+            "unmirrored StretchBlt x 13,-3 from 2,6: returned 1, at 11 ?BK",
+            "unmirrored StretchBlt x 10,16 from 8,-8: returned 1, at 10 ??YYMMCCKKBBGG",
+            "mirrored StretchBlt x 10,8 from -1,4: returned 1, at 184 BBGGRR",
+            "mirrored StretchBlt x 10,8 from 6,4: returned 1, at 182 ??YY",
+            "mirrored StretchBlt x 10,3 from 2,-6: returned 1, at 188 RK",
+            "mirrored StretchBlt x 13,-3 from 2,6: returned 1, at 186 KB?",
+            "mirrored, preserved StretchBlt x 10,8 from -1,4: returned 1, at 183 RRGGBB",
+            // #864 (run 50333635996): the system menu in the menu bar's
+            // keyboard ring, the bar selected alone.
+            "opened: popups none; selected 0 of the menu bar (flags 0090)",
+            "after Right: popups none; selected 1 of the menu bar (flags 0090)",
+            "after Left: popups none; selected 0 of another menu (flags 2090)",
+            "after Right: popups none; selected 0 of another menu (flags 2090)",
+            "after Left: popups none; selected 1 of the menu bar (flags 0090)",
+            "; selected 61728 of another menu (flags 2083)",
+            ", menu another menu, popup window 0, bar focused 0, focused 0",
         ] {
             assert!(stdout.contains(want), "{exe}: no {want:?}:\n{stdout}");
         }
