@@ -671,8 +671,8 @@ pub struct GuestWindow {
     /// alpha 0 per pixel), found when it is painted or updated (#337).
     pub holes: Option<std::sync::Arc<see_through::Holes>>,
     /// The icons WM_SETICON gave it (ICON_SMALL's, ICON_BIG's; 0: none,
-    /// its class's): what the taskbar and Alt+Tab's switcher show it by
-    /// (`icon::of_window`, #870).
+    /// its class's): what its caption, the taskbar and Alt+Tab's switcher
+    /// show it by (`icon::of_window`, #870, #875).
     pub icon_small: u32,
     pub icon_big: u32,
 }
@@ -804,7 +804,11 @@ pub struct GuestClass {
     pub cls_extra: u32,
     pub wnd_extra: u32,
     pub instance: u32,
+    /// `hIcon`.
     pub icon: u32,
+    /// `hIconSm` (RegisterClassEx's, or SetClassLongPtr(GCLP_HICONSM)'s;
+    /// 0: none given, #875).
+    pub icon_small: u32,
     pub cursor: u32,
     pub background: u32,
     pub menu_name: u32,
@@ -812,6 +816,16 @@ pub struct GuestClass {
     /// The class's extra bytes (`cbClsExtra` of them, zeroed), read and
     /// written by Get/SetClassLong(Ptr) at a non-negative index (#308).
     pub extra: Vec<u8>,
+}
+
+impl GuestClass {
+    /// The class's small icon, as GetClassLongPtr(GCLP_HICONSM) and
+    /// GetClassInfoEx answer it (#875): `hIconSm`, else the one Windows
+    /// makes of `hIcon` when none was given (here `hIcon`'s own handle:
+    /// an icon keeps its small image with its large one).
+    pub fn small_icon(&self) -> u32 {
+        if self.icon_small != 0 { self.icon_small } else { self.icon }
+    }
 }
 
 /// One raw host input event, in desktop (screen) coordinates. USER converts

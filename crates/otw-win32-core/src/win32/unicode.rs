@@ -2444,7 +2444,9 @@ fn native(
                     -8 => class.menu_name,
                     -10 => class.background,
                     -12 => class.cursor,
-                    -14 | -34 => class.icon,
+                    -14 => class.icon,
+                    // GCLP_HICONSM (#875).
+                    -34 => class.small_icon(),
                     -16 => class.instance,
                     -18 => class.wnd_extra,
                     -20 => class.cls_extra,

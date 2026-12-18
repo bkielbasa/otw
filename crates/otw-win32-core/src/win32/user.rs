@@ -1444,15 +1444,9 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         .menu_bar_hot
         .filter(|(h, _)| *h == hwnd)
         .map(|(_, i)| i);
-    // The caption shows the window class's icon.
-    let class_icon = shared
-        .gui
-        .classes
-        .iter()
-        .find(|class| class.name.eq_ignore_ascii_case(&window.class))
-        .and_then(|class| shared.gui.small_icon(class.icon))
-        .filter(|icon| icon.width == 16 && icon.height == 16)
-        .cloned();
+    // The caption shows the window's own icon (#875): the one WM_SETICON
+    // gave it, else its class's, 16 pixels; else the generic one.
+    let own_icon = crate::win32::icon::of_window(&shared.gui, &window).map(|(small, _)| small);
     if window.nc_override.is_some() {
         // The program draws its own frame.
         return;
@@ -1495,7 +1489,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let mut text_x = frame + 3;
             if window.style & WS_SYSMENU != 0 && !tool {
                 let icon_x = near(frame + 2, 16);
-                match &class_icon {
+                match &own_icon {
                     Some(icon) => {
                         for (index, pixel) in icon.pixels.iter().enumerate() {
                             if let Some(rgb) = pixel {
@@ -8819,6 +8813,8 @@ fn dispatch_call(
             let background = field(memory, 7);
             let menu_name = field(memory, 8);
             let class_va = field(memory, 9);
+            // WNDCLASSEX's hIconSm (#875).
+            let icon_small = if name == "RegisterClassExA" { field(memory, 10) } else { 0 };
             let class_name = class_name_from(ctx, memory, class_va);
             let mut shared = ctx.shared.borrow_mut();
             if let Some(existing) = shared
@@ -8847,6 +8843,7 @@ fn dispatch_call(
                 wnd_extra,
                 instance,
                 icon,
+                icon_small,
                 cursor,
                 background,
                 menu_name,
@@ -8898,6 +8895,9 @@ fn dispatch_call(
                     ];
                     for (index, value) in values.iter().enumerate() {
                         view.set(memory, first + index, *value);
+                    }
+                    if name == "GetClassInfoExA" {
+                        view.set(memory, first + 10, class.small_icon());
                     }
                     // The procedure as the program gave it (#280).
                     view.set_code(ctx, memory, first + 1, class.wndproc);
@@ -10602,7 +10602,11 @@ fn dispatch_call(
             let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
             if name == "CreateIconIndirect" {
                 if let Some(image) = icon_indirect_image(ctx, memory, args[0]) {
-                    ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
+                    // An icon to draw, too (#875): Qt makes a window's
+                    // icons so and gives them with WM_SETICON.
+                    let mut shared = ctx.shared.borrow_mut();
+                    shared.gui.icons.insert(handle, crate::win32::icon::Icon::of_pointer(&image));
+                    shared.ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
                 }
             }
             ok(handle)

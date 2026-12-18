@@ -670,12 +670,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 -8 => &mut class.menu_name,
                 -10 => &mut class.background,
                 -12 => &mut class.cursor,
-                -14 | -34 => &mut class.icon,
+                -14 => &mut class.icon,
+                // GCLP_HICONSM: the one given, not the one made of hIcon.
+                -34 => &mut class.icon_small,
                 -24 => &mut class.wndproc,
                 -26 => &mut class.style,
                 _ => return ok(0),
             };
             let old = std::mem::replace(slot, args[2]);
+            if matches!(args[1] as i32, -14 | -34) && old != args[2] {
+                // The captions of the class's windows show it (#875).
+                for window in shared.gui.windows.iter_mut().filter(|w| w.class.eq_ignore_ascii_case(&class_name)) {
+                    window.nc_dirty = true;
+                }
+            }
             shared.gui.mark_dirty();
             ok(old)
         }

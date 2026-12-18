@@ -30,6 +30,17 @@ pub struct Icon {
     pub small: IconImage,
 }
 
+impl Icon {
+    /// The icon a mask and a colour bitmap make (CreateIconIndirect's
+    /// image, 0xAARRGGBB): one image, whatever its size, shown where it
+    /// is at least half opaque.
+    pub fn of_pointer(image: &crate::win32::cursor::PointerImage) -> Icon {
+        let pixels = image.pixels.iter().map(|&pixel| (pixel >> 24 >= 0x80).then_some(pixel & 0xFF_FFFF)).collect();
+        let image = IconImage { width: image.width, height: image.height, pixels };
+        Icon { large: image.clone(), small: image }
+    }
+}
+
 fn u16_at(bytes: &[u8], offset: usize) -> Option<u32> {
     Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?) as u32)
 }
@@ -464,8 +475,9 @@ pub const ICON_BIG: u32 = 1;
 pub const ICON_SMALL2: u32 = 2;
 
 /// `DefWindowProc`'s part in a window's own icons (#870): WM_SETICON keeps
-/// the icon given (ICON_SMALL's or ICON_BIG's) and answers the one it had;
-/// WM_GETICON answers it (ICON_SMALL2: the small one, else the class's).
+/// the icon given (ICON_SMALL's or ICON_BIG's) and answers the one it had,
+/// and the window's caption is drawn again with it (#875); WM_GETICON
+/// answers it (ICON_SMALL2: the small one, else the class's small one).
 /// None: another message.
 pub fn def_window_proc(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
     const WM_GETICON: u32 = 0x007F;
@@ -483,7 +495,8 @@ pub fn def_window_proc(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lpara
             _ => return Some(0),
         };
         let before = core::mem::replace(kept, lparam);
-        // (The taskbar shows it.)
+        // Its caption shows it (#875), and the taskbar.
+        window.nc_dirty |= before != lparam;
         gui.mark_dirty();
         return Some(before);
     }
@@ -492,25 +505,28 @@ pub fn def_window_proc(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lpara
         ICON_SMALL => window.icon_small,
         ICON_BIG => window.icon_big,
         ICON_SMALL2 if window.icon_small != 0 => window.icon_small,
-        ICON_SMALL2 => gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class)).map_or(0, |class| class.icon),
+        ICON_SMALL2 => gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class)).map_or(0, crate::win32::GuestClass::small_icon),
         _ => 0,
     })
 }
 
 /// A top-level window's own icon, small (16 pixels) and large (32), as
-/// the taskbar and Alt+Tab's switcher show it (#870): the one WM_SETICON
-/// gave it (the small one from ICON_SMALL's when there is one, the large
-/// one from ICON_BIG's; either from the other when only one was given),
-/// else its class's. None: it has none (the program's file's shows).
+/// its caption (the small one, #875), the taskbar and Alt+Tab's switcher
+/// show it (#870): the one WM_SETICON gave it (the small one from
+/// ICON_SMALL's when there is one, the large one from ICON_BIG's; either
+/// from the other when only one was given), else its class's (the small
+/// one from `hIconSm`, the large one from `hIcon`; either from the other
+/// likewise). None: it has none (the caption shows the generic icon, the
+/// taskbar the program's file's).
 pub fn of_window(gui: &crate::win32::GuiState, window: &crate::win32::GuestWindow) -> Option<(IconImage, IconImage)> {
     let image = |handle: u32| gui.icons.get(&handle).filter(|_| handle != 0);
-    let class = || gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class)).and_then(|class| image(class.icon));
     let (small, big) = (image(window.icon_small), image(window.icon_big));
     let (small, large) = match (small.or(big), big.or(small)) {
         (Some(small), Some(large)) => (small, large),
         _ => {
-            let class = class()?;
-            (class, class)
+            let class = gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class))?;
+            let (small, large) = (image(class.icon_small), image(class.icon));
+            (small.or(large)?, large.or(small)?)
         }
     };
     let sized = |image: &IconImage, other: &IconImage, size: i32| {
@@ -626,6 +642,190 @@ mod tests {
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);
         assert_eq!(user::def_window_proc(&ctx, &mut memory, 0x20, WM_SETICON, ICON_SMALL, 0x50_0001), 0);
         assert_eq!(user::def_window_proc(&ctx, &mut memory, 0x20, WM_GETICON, ICON_SMALL, 0), 0x50_0001);
+    }
+
+    /// #875: a window's caption shows the icon WM_SETICON gave it (VLC's
+    /// main window, a Qt one, has no class icon and sets its cone so), else
+    /// its class's small one, else its class's icon scaled, else the
+    /// generic one; and it is drawn again when the icon changes.
+    #[test]
+    fn a_caption_shows_the_windows_own_icon_and_is_drawn_again_when_it_changes() {
+        use crate::win32::user::{paint_nc, CAPTION_HEIGHT, WS_CAPTION, WS_SYSMENU, WS_VISIBLE};
+        const WM_SETICON: u32 = 0x0080;
+        const HWND: u32 = 0x20;
+        let (class_big, class_small, own_big, own_small): (Rgb, Rgb, Rgb, Rgb) = (0x12_34_56, 0x65_43_21, 0xAB_CD_EF, 0xFE_DC_BA);
+        let ctx = ApiContext::default();
+        let solid = |size: i32, color: Rgb| IconImage { width: size, height: size, pixels: vec![Some(color); (size * size) as usize] };
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.classes.push(crate::win32::GuestClass { name: "Main".into(), ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: HWND, class: "Main".into(), title: "Okno".into(), style: WS_CAPTION | WS_SYSMENU | WS_VISIBLE, visible: true, width: 300, height: 100, ..Default::default() });
+            // (One image only, 48 pixels, as CreateIconIndirect makes; and
+            // LoadImage's 16-pixel ones.)
+            shared.gui.icons.insert(0x50_0001, Icon { large: solid(48, class_big), small: solid(48, class_big) });
+            shared.gui.icons.insert(0x50_0002, Icon { large: solid(16, class_small), small: solid(16, class_small) });
+            shared.gui.icons.insert(0x50_0003, Icon { large: solid(32, own_big), small: solid(32, own_big) });
+            shared.gui.icons.insert(0x50_0004, Icon { large: solid(16, own_small), small: solid(16, own_small) });
+        }
+        // How many of the caption's pixels are each icon's colour: 16 by
+        // 16 of the one shown, none of the others.
+        let shown = || {
+            paint_nc(&mut ctx.shared.borrow_mut(), HWND);
+            let shared = ctx.shared.borrow();
+            let surface = shared.gdi.surfaces.get(&HWND).unwrap();
+            let caption: Vec<u32> = (0..CAPTION_HEIGHT + 4).flat_map(|y| (0..300).map(move |x| (x, y))).map(|(x, y)| surface.get(x, y).unwrap_or(0) & 0xFF_FFFF).collect();
+            [class_big, class_small, own_big, own_small].map(|color| caption.iter().filter(|&&pixel| pixel == color).count())
+        };
+        let class = |set: &dyn Fn(&mut crate::win32::GuestClass)| set(ctx.shared.borrow_mut().gui.classes.iter_mut().find(|c| c.name == "Main").unwrap());
+        let dirty = || core::mem::take(&mut ctx.shared.borrow_mut().gui.window_mut(HWND).unwrap().nc_dirty);
+        dirty();
+        // No icon at all: the generic one.
+        assert_eq!(shown(), [0, 0, 0, 0]);
+        // The class's hIcon alone, whatever its size: scaled to 16 pixels.
+        class(&|c| c.icon = 0x50_0001);
+        assert_eq!(shown(), [256, 0, 0, 0]);
+        // The class's hIconSm comes before its hIcon.
+        class(&|c| c.icon_small = 0x50_0002);
+        assert_eq!(shown(), [0, 256, 0, 0]);
+        // WM_SETICON(ICON_BIG): the window's own, scaled; the caption is
+        // to be drawn again.
+        assert_eq!(def_window_proc(&ctx, HWND, WM_SETICON, ICON_BIG, 0x50_0003), Some(0));
+        assert!(dirty(), "drawn again");
+        assert_eq!(shown(), [0, 0, 256, 0]);
+        // ICON_SMALL's comes before ICON_BIG's.
+        assert_eq!(def_window_proc(&ctx, HWND, WM_SETICON, ICON_SMALL, 0x50_0004), Some(0));
+        assert!(dirty());
+        assert_eq!(shown(), [0, 0, 0, 256]);
+        // The same one again: nothing to draw.
+        assert_eq!(def_window_proc(&ctx, HWND, WM_SETICON, ICON_SMALL, 0x50_0004), Some(0x50_0004));
+        assert!(!dirty());
+        // Both taken away: the class's again.
+        assert_eq!(def_window_proc(&ctx, HWND, WM_SETICON, ICON_SMALL, 0), Some(0x50_0004));
+        assert_eq!(def_window_proc(&ctx, HWND, WM_SETICON, ICON_BIG, 0), Some(0x50_0003));
+        assert!(dirty());
+        assert_eq!(shown(), [0, 256, 0, 0]);
+        // The taskbar and the switcher agree: the small one from hIconSm,
+        // the large one from hIcon; either from the other when alone.
+        let own = || {
+            let shared = ctx.shared.borrow();
+            of_window(&shared.gui, shared.gui.window(HWND).unwrap()).map(|(small, large)| ((small.width, small.pixels[0]), (large.width, large.pixels[0])))
+        };
+        assert_eq!(own(), Some(((16, Some(class_small)), (32, Some(class_big)))));
+        class(&|c| c.icon = 0);
+        assert_eq!(own(), Some(((16, Some(class_small)), (32, Some(class_small)))));
+        assert_eq!(shown(), [0, 256, 0, 0]);
+    }
+
+    /// #875: an icon made with CreateIconIndirect (as Qt makes a window's:
+    /// VLC's cone) has an image to draw, so the window it is given to
+    /// with WM_SETICON shows it.
+    #[test]
+    fn an_icon_made_with_create_icon_indirect_is_one_a_window_shows() {
+        use crate::kernel::pe::ImportName;
+        const WM_SETICON: u32 = 0x0080;
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut colour = gfx::Surface::new(2, 2, 32);
+        colour.alpha = true;
+        // (Premultiplied, as Windows keeps a bitmap with alpha.)
+        colour.pixels.copy_from_slice(&[0xFF11_2233, 0, 0x8040_2000, 0x4010_1010]);
+        let colour = gdi::insert_bitmap(&ctx, colour);
+        let mask = gdi::insert_bitmap(&ctx, gfx::Surface::new(2, 2, 1));
+        // ICONINFO { fIcon TRUE, hot spot, mask, colour }.
+        for (at, value) in [(0, 1), (4, 0), (8, 0), (12, mask), (16, colour)] {
+            let _ = memory.write_u32(0x1_0000 + at, value);
+        }
+        let handle = user::dispatch(&ctx, &mut memory, &ImportName::ByName("CreateIconIndirect".into()), &[0x1_0000], 0).unwrap().value;
+        assert_ne!(handle, 0);
+        // Shown where it is at least half opaque, in its own colours.
+        let made = ctx.shared.borrow().gui.icons.get(&handle).cloned().expect("an icon to draw");
+        assert_eq!((made.large.width, made.large.height), (2, 2));
+        assert_eq!(made.large.pixels, [Some(0x11_2233), None, Some(0x7F_3F00), None]);
+        assert_eq!(made.small, made.large);
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, class: "Qt5QWindowIcon".into(), ..Default::default() });
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_SETICON, ICON_BIG, handle), Some(0));
+        let shared = ctx.shared.borrow();
+        let (small, large) = of_window(&shared.gui, shared.gui.window(0x20).unwrap()).expect("the window's own icon");
+        assert_eq!((small.width, small.pixels[0], large.width, large.pixels[0]), (16, Some(0x11_2233), 32, Some(0x11_2233)));
+    }
+
+    /// #875: RegisterClassEx's hIconSm is kept: GetClassInfoEx,
+    /// GetClassLong(GCL_HICONSM) and WM_GETICON(ICON_SMALL2) answer it, or
+    /// (none given) the small one made of hIcon; SetClassLong changes
+    /// each, and the class's windows' captions are drawn again.
+    #[test]
+    fn a_classs_small_icon_is_kept_answered_and_changed() {
+        use crate::kernel::pe::ImportName;
+        const WM_GETICON: u32 = 0x007F;
+        const GCL_HICON: u32 = -14i32 as u32;
+        const GCL_HICONSM: u32 = -34i32 as u32;
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let user = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+            let args = crate::kernel::syscall::Args::narrow(args);
+            crate::kernel::syscall::SystemCalls::call(&ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value as u32
+        };
+        // WNDCLASSEXA (48 bytes): hIcon at 24, lpszClassName at 40, hIconSm
+        // at 44.
+        let register = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, at: u32, icon: u32, small: u32| {
+            let _ = memory.write_bytes(at + 0x100, &[name.as_bytes(), &[0]].concat());
+            for (offset, value) in [(0, 48), (8, 0x40_1000), (20, 0x40_0000), (24, icon), (40, at + 0x100), (44, small)] {
+                let _ = memory.write_u32(at + offset, value);
+            }
+            at + 0x100
+        };
+        let both = register(&mut memory, "Both", 0x1_0000, 0x50_0001, 0x50_0002);
+        assert_ne!(user(&mut memory, "RegisterClassExA", &[0x1_0000]), 0);
+        let big_only = register(&mut memory, "BigOnly", 0x2_0000, 0x50_0001, 0);
+        assert_ne!(user(&mut memory, "RegisterClassExA", &[0x2_0000]), 0);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, class: "Both".into(), ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, class: "BigOnly".into(), ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x31, class: "bigonly".into(), ..Default::default() });
+        }
+        let info = |memory: &mut crate::win32::nt6::testing::Sparse, name: u32| {
+            assert_eq!(user(memory, "GetClassInfoExA", &[0x40_0000, name, 0x3_0000]), 1);
+            (memory.read_u32(0x3_0000 + 24).unwrap(), memory.read_u32(0x3_0000 + 44).unwrap())
+        };
+        assert_eq!(info(&mut memory, both), (0x50_0001, 0x50_0002));
+        assert_eq!(info(&mut memory, big_only), (0x50_0001, 0x50_0001), "the small one made of hIcon");
+        assert_eq!(user(&mut memory, "GetClassLongA", &[0x20, GCL_HICON]), 0x50_0001);
+        assert_eq!(user(&mut memory, "GetClassLongA", &[0x20, GCL_HICONSM]), 0x50_0002);
+        assert_eq!(user(&mut memory, "GetClassLongW", &[0x30, GCL_HICONSM]), 0x50_0001);
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_GETICON, ICON_SMALL2, 0), Some(0x50_0002));
+        assert_eq!(def_window_proc(&ctx, 0x30, WM_GETICON, ICON_SMALL2, 0), Some(0x50_0001));
+        let dirty = |hwnd: u32| core::mem::take(&mut ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().nc_dirty);
+        for hwnd in [0x20, 0x30, 0x31] {
+            dirty(hwnd);
+        }
+        // SetClassLong(GCL_HICONSM): the one given before is answered (none
+        // here: the one made of hIcon was not given), the new one kept;
+        // hIcon stays. Each window of the class is drawn again.
+        assert_eq!(user(&mut memory, "SetClassLongA", &[0x30, GCL_HICONSM, 0x50_0003]), 0);
+        assert_eq!(user(&mut memory, "GetClassLongA", &[0x30, GCL_HICONSM]), 0x50_0003);
+        assert_eq!(user(&mut memory, "GetClassLongA", &[0x30, GCL_HICON]), 0x50_0001);
+        assert_eq!((dirty(0x20), dirty(0x30), dirty(0x31)), (false, true, true));
+        // Taken away: made of hIcon again.
+        assert_eq!(user(&mut memory, "SetClassLongA", &[0x30, GCL_HICONSM, 0]), 0x50_0003);
+        assert_eq!(user(&mut memory, "GetClassLongA", &[0x30, GCL_HICONSM]), 0x50_0001);
+        assert_eq!((dirty(0x20), dirty(0x30), dirty(0x31)), (false, true, true));
+        // SetClassLong(GCL_HICON): hIcon alone; a given hIconSm stays.
+        assert_eq!(user(&mut memory, "SetClassLongA", &[0x20, GCL_HICON, 0x50_0004]), 0x50_0001);
+        assert_eq!(info(&mut memory, both), (0x50_0004, 0x50_0002));
+        assert_eq!((dirty(0x20), dirty(0x30)), (true, false));
+        // The same one again: nothing to draw.
+        assert_eq!(user(&mut memory, "SetClassLongA", &[0x20, GCL_HICON, 0x50_0004]), 0x50_0004);
+        assert!(!dirty(0x20));
+        // RegisterClass (no Ex) has no hIconSm.
+        let _ = memory.write_bytes(0x4_0100, b"Plain\0");
+        for (offset, value) in [(4, 0x40_1000), (16, 0x40_0000), (20, 0x50_0001), (36, 0x4_0100)] {
+            let _ = memory.write_u32(0x4_0000 + offset, value);
+        }
+        // (Bytes past WNDCLASS's 40 are not its.)
+        let _ = memory.write_u32(0x4_0000 + 40, 0x50_0009);
+        assert_ne!(user(&mut memory, "RegisterClassA", &[0x4_0000]), 0);
+        assert_eq!(ctx.shared.borrow().gui.classes.iter().find(|c| c.name == "Plain").map(|c| (c.icon, c.icon_small)), Some((0x50_0001, 0)));
     }
 
     #[test]
