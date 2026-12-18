@@ -10,7 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::{
-    commctrl::ImageLists,
+    commctrl::{ImageLists, LabelFont},
     gdi::sys_color,
     gfx::Rect,
     icon::draw_image,
@@ -73,7 +73,7 @@ pub struct Band {
     lparam: u32,
     /// Its label (RBBIM_TEXT), as UTF-16 (a W program's whole, #717).
     text: Vec<u16>,
-    /// The label's width in `label_face`.
+    /// The label's width in the bar's font.
     text_width: i32,
     /// Its image in the bar's image list (RBBIM_IMAGE), -1 for none.
     image: i32,
@@ -95,11 +95,8 @@ pub struct Rebar {
     image_list: u32,
     /// Its images' size.
     image_size: (i32, i32),
-}
-
-/// The face a band's label is drawn in.
-fn label_face() -> &'static crate::win32::gfx::FontFace {
-    crate::win32::gfx::pick_face(13, false)
+    /// The labels' font (WM_SETFONT's, else the GUI face, #750).
+    font: LabelFont,
 }
 
 /// What a band's header holds (Wine's REBAR_ValidateBand, a horizontal
@@ -133,7 +130,7 @@ fn header(rebar: &Rebar, band: &Band) -> Header {
     }
     if text {
         width += band.text_width + POST_TEXT;
-        height = height.max(label_face().height);
+        height = height.max(rebar.font.height());
     }
     if (image || text) && !gripper {
         width += ALWAYS_SPACE;
@@ -307,13 +304,15 @@ fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     shared.gui.mark_dirty();
 }
 
-/// A label's width as drawn.
-fn text_width(ctx: &ApiContext, text: &[u16]) -> i32 {
-    if text.is_empty() {
-        return 0;
-    }
-    let face = label_face();
-    FaceLine::new(ctx, face, text).width(face)
+/// A label's width as drawn in `font`.
+fn text_width(ctx: &ApiContext, font: &LabelFont, text: &[u16]) -> i32 {
+    font.width(ctx, text)
+}
+
+/// Where a band's label goes in its text rectangle: DT_CENTER |
+/// DT_VCENTER | DT_SINGLELINE.
+fn label_origin(font: &LabelFont, text: Rect, width: i32) -> (i32, i32) {
+    (text.left + (text.width() - width) / 2, text.top + (text.height() - font.height()) / 2)
 }
 
 /// Where a band's header parts go (Wine's REBAR_CalcHorzBand): the
@@ -344,11 +343,19 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let rebar = with_rebar(ctx, hwnd, |r| r.clone());
     let width = ctx.shared.borrow().gui.window(hwnd).map(|w| w.width).unwrap_or(0);
     let placed = place(&rebar, width);
-    let face = label_face();
-    let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| p.header.text.then(|| FaceLine::new(ctx, face, &rebar.bands[p.index].text))).collect();
+    let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| if p.header.text { rebar.font.line(ctx, &rebar.bands[p.index].text) } else { None }).collect();
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| draw_headers(p, &rebar, &placed, &lines));
+    }
+    // Labels in a TrueType font, on the DC.
+    if matches!(rebar.font, LabelFont::TrueType { .. }) {
+        for placed in placed.iter().filter(|p| p.header.text) {
+            let band = &rebar.bands[placed.index];
+            let (_, _, text) = header_parts(&rebar, placed);
+            let (x, y) = label_origin(&rebar.font, text, band.text_width);
+            rebar.font.draw_on_dc(ctx, memory, hdc, x, y, &band.text, sys_color(18), text);
+        }
     }
     for placed in placed.iter().filter(|p| p.header.image) {
         let band = &rebar.bands[placed.index];
@@ -363,7 +370,6 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 }
 
 fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lines: &[Option<FaceLine>]) {
-    let face = label_face();
     for (placed, line) in placed.iter().zip(lines) {
         let (gripper, _, text) = header_parts(rebar, placed);
         if let Some(g) = gripper {
@@ -374,10 +380,9 @@ fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lin
             p.hline(g.left, g.right, g.bottom - 1, sys_color(16));
             p.vline(g.right - 1, g.top, g.bottom, sys_color(16));
         }
-        if let Some(line) = line {
+        if let (Some(line), LabelFont::Face(face)) = (line, &rebar.font) {
             // DT_CENTER | DT_VCENTER | DT_SINGLELINE, cut at the rectangle.
-            let x = text.left + (text.width() - line.width(face)) / 2;
-            let y = text.top + (text.height() - face.height) / 2;
+            let (x, y) = label_origin(&rebar.font, text, line.width(face));
             let saved = p.clip.clone();
             p.clip = saved.intersect_rect(&text.offset(p.ox, p.oy));
             p.line_in(face, x, y, line, sys_color(18));
@@ -392,7 +397,7 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         0x0401 | 0x040A => {
             let mut band = Band::new();
             apply(memory, &mut band, lparam, msg == 0x040A);
-            band.text_width = text_width(ctx, &band.text);
+            band.text_width = text_width(ctx, &with_rebar(ctx, hwnd, |r| r.font), &band.text);
             if band.child != 0 {
                 if let Some(child) = ctx.shared.borrow_mut().gui.window_mut(band.child) {
                     child.parent = hwnd;
@@ -416,7 +421,7 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             let band = with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).cloned());
             let Some(mut band) = band else { return 0 };
             apply(memory, &mut band, lparam, msg == 0x040B);
-            band.text_width = text_width(ctx, &band.text);
+            band.text_width = text_width(ctx, &with_rebar(ctx, hwnd, |r| r.font), &band.text);
             with_rebar(ctx, hwnd, |r| r.bands[wparam as usize] = band);
             layout(ctx, memory, hwnd);
             1
@@ -506,6 +511,25 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             1
         }
         0x0400..=0x04FF => 0,
+        // WM_SETFONT (REBAR_SetFont, #750): the bands' labels measured
+        // again in the font (0: the default), the headers and the bar's
+        // height following; WM_GETFONT gives it back (DefWindowProc).
+        user::WM_SETFONT => {
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            let font = LabelFont::of(ctx, wparam);
+            let texts: Vec<Vec<u16>> = with_rebar(ctx, hwnd, |r| {
+                r.font = font;
+                r.bands.iter().map(|b| b.text.clone()).collect()
+            });
+            let widths: Vec<i32> = texts.iter().map(|t| text_width(ctx, &font, t)).collect();
+            with_rebar(ctx, hwnd, |r| {
+                for (band, width) in r.bands.iter_mut().zip(widths) {
+                    band.text_width = width;
+                }
+            });
+            layout(ctx, memory, hwnd);
+            0
+        }
         user::WM_SIZE => {
             layout(ctx, memory, hwnd);
             0
@@ -619,7 +643,7 @@ mod tests {
     }
 
     fn width_of(ctx: &ApiContext, text: &str) -> i32 {
-        text_width(ctx, &text.encode_utf16().collect::<Vec<u16>>())
+        text_width(ctx, &LabelFont::default(), &text.encode_utf16().collect::<Vec<u16>>())
     }
 
     /// #731: a band's header (Wine's test_bandinfo): a lone band's label
@@ -709,10 +733,10 @@ mod tests {
         let mut rebar = Rebar::default();
         for text in ["Zażółć 😀 漢字", ""] {
             let units: Vec<u16> = text.encode_utf16().collect();
-            rebar.bands.push(Band { text_width: text_width(&ctx, &units), text: units, min_cy: 22, min_cx: 50, ..Band::new() });
+            rebar.bands.push(Band { text_width: text_width(&ctx, &LabelFont::default(), &units), text: units, min_cy: 22, min_cx: 50, ..Band::new() });
         }
         let placed = place(&rebar, 400);
-        let face = label_face();
+        let face = crate::win32::gfx::pick_face(13, false);
         let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| p.header.text.then(|| FaceLine::new(&ctx, face, &rebar.bands[p.index].text))).collect();
         let (w, h) = (400, 26);
         let mut surface = Surface::new(w, h, 32);
@@ -727,5 +751,32 @@ mod tests {
         let text = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == sys_color(18) & 0xFFFFFF).collect::<Vec<_>>();
         assert!(text.len() > 20, "the label drawn");
         assert!(text.iter().all(|&(x, _)| x >= 9 && x < header - 4), "inside its rectangle");
+    }
+
+    /// #750: WM_SETFONT gives the bar a font (REBAR_SetFont): WM_GETFONT
+    /// gives it back, the bands' labels are measured again in it, the
+    /// headers widen and the bar is as tall as a line of it; WM_SETFONT(0)
+    /// goes back to the GUI face.
+    #[test]
+    fn a_rebar_measures_its_labels_in_the_font_wm_setfont_gives() {
+        let (ctx, mut memory, hwnd) = bar();
+        insert(&ctx, &mut memory, hwnd, 0, "Address", 0, (100, 10));
+        let small = header_of(&ctx, &mut memory, hwnd, 0).0;
+        assert_eq!(small, 4 + width_of(&ctx, "Address") + 4);
+        let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"MS Sans Serif".to_vec() };
+        let big = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1);
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), big, "WM_GETFONT");
+        let face = ctx.shared.borrow().gdi.font(big).face();
+        let wide = FaceLine::new(&ctx, face, &"Address".encode_utf16().collect::<Vec<u16>>()).width(face);
+        assert!(wide > small - 8);
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0).0, 4 + wide + 4);
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x041B, 0, 0) as i32, face.height.max(10 + 2 * BORDER), "RB_GETBARHEIGHT");
+        rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, 0, 1);
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0).0, small, "the default again");
+        // A band added after WM_SETFONT is measured in the font.
+        rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1);
+        insert(&ctx, &mut memory, hwnd, RBBS_NOGRIPPER, "Address", 0, (10, 10));
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 1).0, 4 + wide + 4);
     }
 }

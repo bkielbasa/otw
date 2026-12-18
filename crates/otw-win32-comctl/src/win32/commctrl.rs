@@ -552,20 +552,114 @@ struct Metrics {
     bitmap: (i32, i32),
     /// The images in the default list (0: no list, or an empty one).
     images: usize,
-    /// A label line's height in `label_face`.
+    /// The labels' font (WM_SETFONT's, #750).
+    font: LabelFont,
+    /// A label line's height in it.
     text_height: i32,
 }
 
 impl Default for Metrics {
     fn default() -> Self {
-        Self { list: false, bitmap: (16, 15), images: 0, text_height: label_face().height }
+        Self { list: false, bitmap: (16, 15), images: 0, font: LabelFont::default(), text_height: label_face().height }
     }
 }
 
-/// The face a toolbar's labels are drawn in: the GUI font's (MS Sans
-/// Serif 8), with what it lacks linked (`ttfont::FaceLine`).
+/// The face a toolbar's labels are drawn in without WM_SETFONT: the GUI
+/// font's (MS Sans Serif 8), with what it lacks linked
+/// (`ttfont::FaceLine`).
 fn label_face() -> &'static crate::win32::gfx::FontFace {
     crate::win32::gfx::pick_face(13, false)
+}
+
+/// The font a control's labels (a toolbar's buttons, a rebar's band
+/// headers) are measured and drawn in (#750): the one WM_SETFONT gave it,
+/// as Wine's TOOLBAR_SetFont and REBAR_SetFont keep it, else the GUI
+/// face. A TrueType font is measured as GetTextExtentPoint32W measures it
+/// and drawn as ExtTextOutW draws it (on the paint DC, `draw_on_dc`); a
+/// raster one (MS Sans Serif, MS Shell Dlg) in OTW's bitmap face, with
+/// what that face lacks linked.
+#[derive(Clone, Copy)]
+pub(crate) enum LabelFont {
+    Face(&'static crate::win32::gfx::FontFace),
+    TrueType { handle: u32, height: i32 },
+}
+
+impl core::fmt::Debug for LabelFont {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Face(face) => write!(f, "Face({})", face.height),
+            Self::TrueType { handle, height } => write!(f, "TrueType({handle:#x}, {height})"),
+        }
+    }
+}
+
+impl Default for LabelFont {
+    fn default() -> Self {
+        Self::Face(label_face())
+    }
+}
+
+impl LabelFont {
+    /// The font of a WM_SETFONT handle (0: the default).
+    pub(crate) fn of(ctx: &ApiContext, handle: u32) -> Self {
+        if handle == 0 {
+            return Self::default();
+        }
+        let shared = ctx.shared.borrow();
+        match crate::win32::ttfont::handle_font(&shared, handle) {
+            Some(font) => Self::TrueType { handle, height: font.text_metrics().height },
+            None => Self::Face(shared.gdi.font(handle).face()),
+        }
+    }
+
+    /// The font of a window's WM_SETFONT.
+    pub(crate) fn of_window(ctx: &ApiContext, hwnd: u32) -> Self {
+        let handle = ctx.shared.borrow().gui.window(hwnd).map(|w| w.font).unwrap_or(0);
+        Self::of(ctx, handle)
+    }
+
+    /// A line's height (tmHeight).
+    pub(crate) fn height(&self) -> i32 {
+        match self {
+            Self::Face(face) => face.height,
+            Self::TrueType { height, .. } => *height,
+        }
+    }
+
+    /// The width of a line of text as drawn.
+    pub(crate) fn width(&self, ctx: &ApiContext, units: &[u16]) -> i32 {
+        if units.is_empty() {
+            return 0;
+        }
+        match self {
+            Self::Face(face) => crate::win32::ttfont::FaceLine::new(ctx, face, units).width(face),
+            Self::TrueType { handle, .. } => crate::win32::ttfont::font_text_width(ctx, *handle, units),
+        }
+    }
+
+    /// A line laid out for the painter (a bitmap face's); None for a
+    /// TrueType font, drawn on the DC.
+    pub(crate) fn line(&self, ctx: &ApiContext, units: &[u16]) -> Option<crate::win32::ttfont::FaceLine> {
+        match self {
+            Self::Face(face) => Some(crate::win32::ttfont::FaceLine::new(ctx, face, units)),
+            Self::TrueType { .. } => None,
+        }
+    }
+
+    /// Draw a line of a TrueType font on a paint DC at (x, y) in client
+    /// coordinates, cut at `clip`, in an RGB colour.
+    pub(crate) fn draw_on_dc(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], colour: Rgb, clip: Rect) {
+        let Self::TrueType { handle, .. } = self else { return };
+        let saved = {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return };
+            std::mem::replace(&mut dc.attrs.font, *handle)
+        };
+        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, x, y, units, crate::win32::gfx::rgb_to_colorref(colour), Some(clip));
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = saved;
+        }
+    }
 }
 
 /// A label as DrawText shows it without DT_NOPREFIX: each `&` taken out,
@@ -592,10 +686,9 @@ fn shown_label(text: &[u16], no_prefix: bool) -> Vec<u16> {
     out
 }
 
-/// The width of a label as drawn.
-fn label_width(ctx: &ApiContext, text: &[u16], no_prefix: bool) -> i32 {
-    let face = label_face();
-    crate::win32::ttfont::FaceLine::new(ctx, face, &shown_label(text, no_prefix)).width(face)
+/// The width of a label as drawn in `font`.
+fn label_width(ctx: &ApiContext, font: &LabelFont, text: &[u16], no_prefix: bool) -> i32 {
+    font.width(ctx, &shown_label(text, no_prefix))
 }
 
 /// Whether a button shows its label (Wine's TOOLBAR_MeasureString): text
@@ -652,22 +745,52 @@ fn measure_button(m: &Metrics, string: (i32, i32), has_bitmap: bool, valid_list:
     }
 }
 
-/// Size the buttons to their labels (TOOLBAR_CalcToolbar), as the
-/// toolbar does when buttons, strings, the image size, the text rows or
-/// the button width limits change. A toolbar without text keeps its
-/// size. Returns whether the size changed.
-fn calc(toolbar: &mut Toolbar, m: &Metrics) -> bool {
-    if !has_labels(toolbar) {
-        return false;
+/// The buttons' width as the labels and TB_SETBUTTONWIDTH's limits make
+/// it, and their height for labels `rows` lines tall.
+fn calc_size(toolbar: &Toolbar, m: &Metrics, rows: i32) -> (i32, i32) {
+    let mut string = calc_strings(toolbar, m);
+    if string.1 > 0 {
+        string.1 = m.text_height * rows.max(1);
     }
-    let (mut cx, cy) = measure_button(m, calc_strings(toolbar, m), true, m.images > 0);
+    let (mut cx, cy) = measure_button(m, string, true, m.images > 0);
     if toolbar.cx_min >= 0 && cx < toolbar.cx_min {
         cx = toolbar.cx_min;
     }
     if toolbar.cx_max > 0 && cx > toolbar.cx_max {
         cx = toolbar.cx_max;
     }
-    let old = std::mem::replace(&mut toolbar.button_size, (cx, cy));
+    (cx, cy)
+}
+
+/// How many lines the labels take (#750): one, or with TB_SETMAXTEXTROWS
+/// above 1 under the images, as many as the longest label wraps onto at
+/// word breaks in the buttons' width (DT_WORDBREAK), up to that many.
+fn text_rows(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics) -> i32 {
+    if toolbar.max_text_rows <= 1 || m.list {
+        return 1;
+    }
+    let room = calc_size(toolbar, m, 1).0 - 2 * EDGE;
+    toolbar
+        .buttons
+        .iter()
+        .filter(|b| shows_label(toolbar, b))
+        .map(|b| wrap_label(ctx, &m.font, &shown_label(&b.text, b.style & BTNS_NOPREFIX != 0), room, toolbar.max_text_rows).len() as i32)
+        .max()
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// Size the buttons to their labels (TOOLBAR_CalcToolbar), as the
+/// toolbar does when buttons, strings, the image size, the text rows,
+/// the font or the button width limits change; the labels `rows` lines
+/// tall. A toolbar without text keeps its size. Returns whether the size
+/// changed.
+fn calc(toolbar: &mut Toolbar, m: &Metrics, rows: i32) -> bool {
+    if !has_labels(toolbar) {
+        return false;
+    }
+    let size = calc_size(toolbar, m, rows);
+    let old = std::mem::replace(&mut toolbar.button_size, size);
     old != toolbar.button_size
 }
 
@@ -734,14 +857,17 @@ fn metrics(ctx: &ApiContext, hwnd: u32) -> Metrics {
         Some(l) if image_list != 0 => ((l.width, l.height), l.images.len()),
         _ => (bitmap, lists.get(&own_list).filter(|_| own_list != 0).map(|l| l.images.len()).unwrap_or(0)),
     };
-    Metrics { list, bitmap, images, ..Metrics::default() }
+    drop(shared);
+    let font = LabelFont::of_window(ctx, hwnd);
+    Metrics { list, bitmap, images, font, text_height: font.height() }
 }
 
 /// Measure the buttons' labels again (after a label or the buttons
 /// changed).
 fn measure_labels(ctx: &ApiContext, hwnd: u32) {
+    let font = LabelFont::of_window(ctx, hwnd);
     let texts: Vec<(Vec<u16>, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().map(|b| (b.text.clone(), b.style & BTNS_NOPREFIX != 0)).collect());
-    let widths: Vec<i32> = texts.iter().map(|(text, no_prefix)| if text.is_empty() { 0 } else { label_width(ctx, text, *no_prefix) }).collect();
+    let widths: Vec<i32> = texts.iter().map(|(text, no_prefix)| if text.is_empty() { 0 } else { label_width(ctx, &font, text, *no_prefix) }).collect();
     with_toolbar(ctx, hwnd, |t| {
         for (button, width) in t.buttons.iter_mut().zip(widths) {
             button.label_width = width;
@@ -753,7 +879,8 @@ fn measure_labels(ctx: &ApiContext, hwnd: u32) {
 /// follows a new button height.
 fn recalc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let m = metrics(ctx, hwnd);
-    if with_toolbar(ctx, hwnd, |t| calc(t, &m)) {
+    let rows = text_rows(ctx, &with_toolbar(ctx, hwnd, |t| t.clone()), &m);
+    if with_toolbar(ctx, hwnd, |t| calc(t, &m, rows)) {
         auto_size(ctx, memory, hwnd);
     }
     invalidate(ctx, hwnd);
@@ -876,10 +1003,17 @@ fn image_origin(toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect, ima
     (x + shift, rect.top + PAD.1 / 2 + shift)
 }
 
-/// A button's label laid out to draw: its line, origin, clip and state.
-struct Label {
-    line: crate::win32::ttfont::FaceLine,
+/// A line of a label laid out to draw: its text, its bitmap-face layout
+/// (None in a TrueType font) and its origin.
+struct LabelLine {
+    units: Vec<u16>,
+    line: Option<crate::win32::ttfont::FaceLine>,
     at: (i32, i32),
+}
+
+/// A button's label laid out to draw: its lines, clip and state.
+struct Label {
+    lines: Vec<LabelLine>,
     clip: Rect,
     /// TBSTATE_ENABLED off: embossed, white under grey.
     disabled: bool,
@@ -896,9 +1030,8 @@ struct Label {
 
 /// A label cut to `room` pixels with "..." after what fits
 /// (DT_END_ELLIPSIS); whole when it fits.
-fn fit_label(ctx: &ApiContext, text: &[u16], room: i32) -> Vec<u16> {
-    let face = label_face();
-    let width = |units: &[u16]| crate::win32::ttfont::FaceLine::new(ctx, face, units).width(face);
+fn fit_label(ctx: &ApiContext, font: &LabelFont, text: &[u16], room: i32) -> Vec<u16> {
+    let width = |units: &[u16]| font.width(ctx, units);
     if width(text) <= room {
         return text.to_vec();
     }
@@ -918,19 +1051,63 @@ fn fit_label(ctx: &ApiContext, text: &[u16], room: i32) -> Vec<u16> {
     dots
 }
 
-/// A button's label laid out in its rectangle (None: it shows none).
+/// A label on up to `rows` lines of `room` pixels (DrawText's
+/// DT_WORDBREAK | DT_END_ELLIPSIS, #750): words go onto a line while they
+/// fit, a word wider than the line has one of its own (cut where the
+/// button ends), and what is left past the last line is cut with "...".
+/// One row: the label on one line, cut with "...".
+fn wrap_label(ctx: &ApiContext, font: &LabelFont, text: &[u16], room: i32, rows: i32) -> Vec<Vec<u16>> {
+    if rows <= 1 {
+        return vec![fit_label(ctx, font, text, room)];
+    }
+    let space = u16::from(b' ');
+    let words: Vec<&[u16]> = text.split(|&u| u == space).filter(|w| !w.is_empty()).collect();
+    let mut lines: Vec<Vec<u16>> = Vec::new();
+    let mut current: Vec<u16> = Vec::new();
+    let mut taken = 0;
+    for word in &words {
+        let candidate: Vec<u16> = if current.is_empty() { word.to_vec() } else { current.iter().copied().chain([space]).chain(word.iter().copied()).collect() };
+        if current.is_empty() || font.width(ctx, &candidate) <= room {
+            current = candidate;
+        } else {
+            lines.push(std::mem::take(&mut current));
+            current = word.to_vec();
+        }
+        taken += 1;
+        if lines.len() as i32 == rows - 1 {
+            // The last line: the rest, cut with "..." when too long.
+            let rest: Vec<&[u16]> = core::iter::once(current.as_slice()).chain(words[taken..].iter().copied()).collect();
+            let rest: Vec<u16> = rest.join(&space);
+            lines.push(fit_label(ctx, font, &rest, room));
+            return lines;
+        }
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// A button's label laid out in its rectangle (None: it shows none): on
+/// up to TB_SETMAXTEXTROWS lines under the image (one beside it), in the
+/// toolbar's font.
 fn label_for(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect) -> Option<Label> {
     if rect.is_empty() || button.style & BTNS_SEP != 0 || !shows_label(toolbar, button) {
         return None;
     }
-    let face = label_face();
+    let rows = if m.list { 1 } else { toolbar.max_text_rows };
     let r = text_rect(toolbar, m, button, rect);
-    let shown = fit_label(ctx, &shown_label(&button.text, button.style & BTNS_NOPREFIX != 0), r.width());
-    let line = crate::win32::ttfont::FaceLine::new(ctx, face, &shown);
-    let at = text_origin(m, r, line.width(face));
+    let shown = shown_label(&button.text, button.style & BTNS_NOPREFIX != 0);
+    let lines = wrap_label(ctx, &m.font, &shown, r.width(), rows)
+        .into_iter()
+        .enumerate()
+        .map(|(n, units)| {
+            let (x, y) = text_origin(m, r, m.font.width(ctx, &units));
+            LabelLine { line: m.font.line(ctx, &units), units, at: (x, y + n as i32 * m.text_height) }
+        })
+        .collect();
     Some(Label {
-        line,
-        at,
+        lines,
         clip: r,
         disabled: button.state & TBSTATE_ENABLED == 0,
         indeterminate: button.state & TBSTATE_INDETERMINATE != 0,
@@ -946,23 +1123,53 @@ fn labels(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics, rects: &[Rect]) -> V
     toolbar.buttons.iter().zip(rects).map(|(button, rect)| label_for(ctx, toolbar, m, button, *rect)).collect()
 }
 
-/// Draw the labels (Wine's TOOLBAR_DrawString): button text, a disabled
-/// one embossed (white one pixel down and right, grey over it), an
-/// indeterminate one grey; each cut at its text rectangle.
-fn draw_labels(p: &mut user::Painter<'_>, labels: &[Option<Label>]) {
-    let face = label_face();
+/// The colour of a label's text (grey when disabled or indeterminate,
+/// else its own: button text or the parent's from NM_CUSTOMDRAW) and,
+/// when disabled and etched, of its embossed copy one pixel down and
+/// right (clrBtnHighlight).
+fn label_colours(label: &Label) -> (Rgb, Option<Rgb>) {
+    let colour = if label.disabled || label.indeterminate { sys_color(16) } else { label.colour };
+    (colour, (label.disabled && label.etched).then_some(label.highlight))
+}
+
+/// Draw the labels (Wine's TOOLBAR_DrawString) in a bitmap face: button
+/// text, a disabled one embossed (white one pixel down and right, grey
+/// over it), an indeterminate one grey; each cut at its text rectangle.
+fn draw_labels(p: &mut user::Painter<'_>, labels: &[Option<Label>], font: &LabelFont) {
+    let LabelFont::Face(face) = font else { return };
     for label in labels.iter().flatten() {
         let saved = p.clip.clone();
-        let (x, y) = label.at;
-        if label.disabled && label.etched {
-            // The white copy cut at the rectangle moved with it.
-            p.clip = saved.intersect_rect(&label.clip.offset(1, 1).offset(p.ox, p.oy));
-            p.line_in(face, x + 1, y + 1, &label.line, label.highlight);
+        let (colour, emboss) = label_colours(label);
+        for text in &label.lines {
+            let Some(line) = &text.line else { continue };
+            let (x, y) = text.at;
+            if let Some(white) = emboss {
+                // The white copy cut at the rectangle moved with it.
+                p.clip = saved.intersect_rect(&label.clip.offset(1, 1).offset(p.ox, p.oy));
+                p.line_in(face, x + 1, y + 1, line, white);
+            }
+            p.clip = saved.intersect_rect(&label.clip.offset(p.ox, p.oy));
+            p.line_in(face, x, y, line, colour);
+            p.clip = saved.clone();
         }
-        let colour = if label.disabled || label.indeterminate { sys_color(16) } else { label.colour };
-        p.clip = saved.intersect_rect(&label.clip.offset(p.ox, p.oy));
-        p.line_in(face, x, y, &label.line, colour);
-        p.clip = saved;
+    }
+}
+
+/// Draw the labels in a TrueType font on the paint DC, as
+/// `draw_labels` draws them in a bitmap face.
+fn draw_labels_on_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, labels: &[Option<Label>], font: &LabelFont) {
+    if !matches!(font, LabelFont::TrueType { .. }) {
+        return;
+    }
+    for label in labels.iter().flatten() {
+        let (colour, emboss) = label_colours(label);
+        for text in &label.lines {
+            let (x, y) = text.at;
+            if let Some(white) = emboss {
+                font.draw_on_dc(ctx, memory, hdc, x + 1, y + 1, &text.units, white, label.clip.offset(1, 1));
+            }
+            font.draw_on_dc(ctx, memory, hdc, x, y, &text.units, colour, label.clip);
+        }
     }
 }
 
@@ -1231,13 +1438,16 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 label.etched = flags & TBCDRF_NOETCHEDEFFECT == 0;
                 label
             });
+            let label = [label];
             {
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
                     draw_face(p, &toolbar, button, rect, state, flags, &colours, (flat, themed));
-                    draw_labels(p, &[label]);
+                    draw_labels(p, &label, &m.font);
                 });
             }
+            // A TrueType font's label on the DC (#750), in the same colours.
+            draw_labels_on_dc(ctx, memory, hdc, &label, &m.font);
             // The image through the DC: the disabled list's for a
             // disabled button, the hot list's for the hot one.
             if button.image >= 0 {
@@ -1413,6 +1623,15 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             0
         }
         0x0014 => 1,
+        // WM_SETFONT (TOOLBAR_SetFont, #750): the labels are measured
+        // again in the font (0: the default) and the buttons sized to
+        // them; WM_GETFONT gives it back (DefWindowProc keeps it).
+        user::WM_SETFONT => {
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            measure_labels(ctx, hwnd);
+            recalc(ctx, memory, hwnd);
+            0
+        }
         // WM_SIZE from the parent: follow it.
         0x0005 => {
             if style_of(ctx, hwnd) & (CCS_NORESIZE | CCS_NOPARENTALIGN) == 0 {
@@ -2703,7 +2922,7 @@ mod tests {
     }
 
     fn width_of(ctx: &ApiContext, text: &str) -> i32 {
-        label_width(ctx, &text.encode_utf16().collect::<Vec<u16>>(), false)
+        label_width(ctx, &LabelFont::default(), &text.encode_utf16().collect::<Vec<u16>>(), false)
     }
 
     /// #730: OtwForms' raw toolbar: TBSTYLE_LIST, no images (I_IMAGENONE),
@@ -2831,7 +3050,7 @@ mod tests {
         assert_eq!(shown_label(&units("End&"), false), units("End"));
         assert_eq!(shown_label(&units("&File"), true), units("&File"));
         let ctx = ApiContext::default();
-        assert_eq!(label_width(&ctx, &units("&File"), false), width_of(&ctx, "File"));
+        assert_eq!(label_width(&ctx, &LabelFont::default(), &units("&File"), false), width_of(&ctx, "File"));
     }
 
     /// #730: where a label and its image go (Wine's TOOLBAR_DrawButton):
@@ -2860,10 +3079,10 @@ mod tests {
         assert_eq!(text_rect(&toolbar, &under, &pressed, rect), r.offset(1, 1));
         // DT_END_ELLIPSIS.
         let long: Vec<u16> = "Properties of the selection".encode_utf16().collect();
-        let cut = fit_label(&ctx, &long, 40);
+        let cut = fit_label(&ctx, &LabelFont::default(), &long, 40);
         assert!(String::from_utf16_lossy(&cut).ends_with("...") && cut.len() < long.len(), "{}", String::from_utf16_lossy(&cut));
         assert!(width_of(&ctx, &String::from_utf16_lossy(&cut)) <= 40);
-        assert_eq!(fit_label(&ctx, &long, 1000), long);
+        assert_eq!(fit_label(&ctx, &LabelFont::default(), &long, 1000), long);
     }
 
     /// #730: the labels are drawn in button text; a disabled one
@@ -2876,18 +3095,18 @@ mod tests {
         let ctx = ApiContext::default();
         let face = label_face();
         let units: Vec<u16> = NAME.encode_utf16().collect();
-        let line = |ctx: &ApiContext| crate::win32::ttfont::FaceLine::new(ctx, face, &units);
-        let clip = Rect::new(4, 2, 4 + line(&ctx).width(face), 2 + face.height);
+        let line = |ctx: &ApiContext, at: (i32, i32)| vec![LabelLine { units: units.clone(), line: Some(crate::win32::ttfont::FaceLine::new(ctx, face, &units)), at }];
+        let clip = Rect::new(4, 2, 4 + crate::win32::ttfont::FaceLine::new(&ctx, face, &units).width(face), 2 + face.height);
         let labels = vec![
-            Some(Label { line: line(&ctx), at: (4, 2), clip, disabled: false, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
-            Some(Label { line: line(&ctx), at: (4, 22), clip: clip.offset(0, 20), disabled: true, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
-            Some(Label { line: line(&ctx), at: (4, 42), clip: Rect::new(4, 42, 20, 42 + face.height), disabled: false, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
+            Some(Label { lines: line(&ctx, (4, 2)), clip, disabled: false, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
+            Some(Label { lines: line(&ctx, (4, 22)), clip: clip.offset(0, 20), disabled: true, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
+            Some(Label { lines: line(&ctx, (4, 42)), clip: Rect::new(4, 42, 20, 42 + face.height), disabled: false, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
         ];
         let (w, h) = (clip.right + 40, 70);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![0x00C0C0C0; (w * h) as usize];
         let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
-        draw_labels(&mut p, &labels);
+        draw_labels(&mut p, &labels, &LabelFont::default());
         let count = |rows: std::ops::Range<i32>, cols: std::ops::Range<i32>, colour: u32| {
             rows.flat_map(|y| cols.clone().map(move |x| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == colour & 0xFFFFFF).count()
         };
@@ -2897,6 +3116,37 @@ mod tests {
         assert!(count(20..40, 0..w, sys_color(20)) > 5, "over white");
         assert_eq!(count(20..40, 0..w, sys_color(18)), 0);
         assert!(count(40..60, 0..20, sys_color(18)) > 0 && count(40..60, 20..w, sys_color(18)) == 0, "cut at its rectangle");
+    }
+
+    /// #750 with #751: the colours NM_CUSTOMDRAW gives (clrText,
+    /// clrBtnHighlight, TBCDRF_NOETCHEDEFFECT) apply to every line of a
+    /// wrapped label, and to a TrueType one drawn on the DC (both take
+    /// them from `label_colours`).
+    #[test]
+    fn custom_draw_colours_apply_to_every_line_of_a_label() {
+        use crate::win32::gfx::Region;
+        let ctx = ApiContext::default();
+        let face = label_face();
+        let units: Vec<u16> = NAME.encode_utf16().collect();
+        let width = crate::win32::ttfont::FaceLine::new(&ctx, face, &units).width(face);
+        let lines = (0..2).map(|n| LabelLine { units: units.clone(), line: Some(crate::win32::ttfont::FaceLine::new(&ctx, face, &units)), at: (4, 2 + n * face.height) }).collect();
+        let red: Rgb = 0x00FF_0000;
+        let label = Label { lines, clip: Rect::new(4, 2, 4 + width, 2 + 2 * face.height), disabled: false, indeterminate: false, colour: red, highlight: sys_color(20), etched: true };
+        assert_eq!(label_colours(&label), (red, None));
+        let (w, h) = (width + 8, 2 * face.height + 4);
+        let mut surface = Surface::new(w, h, 32);
+        surface.pixels = vec![0x00C0C0C0; (w * h) as usize];
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        draw_labels(&mut p, &[Some(label)], &LabelFont::default());
+        let count = |rows: std::ops::Range<i32>| rows.flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == red).count();
+        assert!(count(2..2 + face.height) > 10, "the first line in clrText");
+        assert!(count(2 + face.height..2 + 2 * face.height) > 10, "the second line in clrText");
+        // Disabled: grey, embossed in clrBtnHighlight unless
+        // TBCDRF_NOETCHEDEFFECT.
+        let blue: Rgb = 0x0000_00FF;
+        let disabled = |etched| Label { lines: Vec::new(), clip: Rect::new(0, 0, 0, 0), disabled: true, indeterminate: false, colour: red, highlight: blue, etched };
+        assert_eq!(label_colours(&disabled(true)), (sys_color(16), Some(blue)));
+        assert_eq!(label_colours(&disabled(false)), (sys_color(16), None));
     }
 
     // ── #751: the hot button and custom drawing ───────────────────────
@@ -3308,5 +3558,118 @@ mod tests {
         program.answers.insert(CDDS_ITEMPREPAINT, CDRF_SKIPDEFAULT);
         let s = program.paint(&ctx);
         assert_eq!(count(&s, open, sys_color(18)) + count(&s, save, 0xE0E0E0), 0, "neither drawn");
+    }
+
+    // ── #750: WM_SETFONT and text rows ───────────────────────────────
+
+    fn font(ctx: &ApiContext, face: &str, height: i32) -> u32 {
+        let lf = gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+        ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf))
+    }
+
+    /// #750: WM_SETFONT gives the toolbar a font: WM_GETFONT gives it
+    /// back, the labels are measured again in it and the buttons sized to
+    /// them (TOOLBAR_SetFont, TOOLBAR_CalcToolbar), a line as tall as the
+    /// font's; WM_SETFONT(0) goes back to the GUI face. A raster face
+    /// (MS Sans Serif at 24 pixels) is OTW's bitmap face of that size.
+    #[test]
+    fn a_toolbar_measures_its_labels_in_the_font_wm_setfont_gives() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(4, 0);
+        add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, "Properties"), (1, 2, 0, "Go")]);
+        let small = size_of_buttons(&ctx, &mut memory, hwnd);
+        assert_eq!(small, (PAD.0 + width_of(&ctx, "Properties"), 15 + PAD.1 + 1 + 13));
+        let big = font(&ctx, "MS Sans Serif", -24);
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1), 0);
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), big, "WM_GETFONT");
+        let face = ctx.shared.borrow().gdi.font(big).face();
+        assert!(face.height > 13, "a bigger face: {}", face.height);
+        let units: Vec<u16> = "Properties".encode_utf16().collect();
+        let wide = crate::win32::ttfont::FaceLine::new(&ctx, face, &units).width(face);
+        assert!(wide > small.0 - PAD.0);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + wide, 15 + PAD.1 + 1 + face.height));
+        let m = metrics(&ctx, hwnd);
+        assert_eq!(m.text_height, face.height);
+        let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
+        let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
+        let line = &labels[0].as_ref().unwrap().lines[0];
+        assert_eq!(line.units, units, "whole in the bigger button");
+        assert_eq!(line.line.as_ref().unwrap().width(face), wide, "laid out in the font's face");
+        toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, 0, 1);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), small, "the default again");
+    }
+
+    /// #750: a TrueType font (DejaVu Sans) measures a label as
+    /// GetTextExtentPoint32W does, a line as tall as its tmHeight, and its
+    /// labels are drawn on the DC (no bitmap-face layout).
+    #[test]
+    fn a_toolbar_in_a_truetype_font_measures_as_gdi_does() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(8, TBSTYLE_LIST);
+        let dejavu = font(&ctx, "DejaVu Sans", -20);
+        let Some(truetype) = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).filter(|f| f.face.win_family == "DejaVu Sans") else {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        };
+        toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, dejavu, 0);
+        add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_SHOWTEXT | BTNS_AUTOSIZE, NAME)]);
+        let units: Vec<u16> = NAME.encode_utf16().collect();
+        let width = crate::win32::ttfont::font_text_width(&ctx, dejavu, &units);
+        let height = truetype.text_metrics().height;
+        assert!(height > 13);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + LIST_GAP + width + PAD.0, height + PAD.1));
+        let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
+        let m = metrics(&ctx, hwnd);
+        let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
+        let line = &labels[0].as_ref().unwrap().lines[0];
+        assert!(line.line.is_none(), "drawn on the DC");
+        assert_eq!(line.units, units);
+    }
+
+    /// #750: DT_WORDBREAK: words go onto a line while they fit, the
+    /// last line takes the rest cut with "...", one row is the label on
+    /// one line.
+    #[test]
+    fn a_label_wraps_at_word_breaks_onto_its_rows() {
+        let ctx = ApiContext::default();
+        let font = LabelFont::default();
+        let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        let text = units("Open the selected file now");
+        let room = width_of(&ctx, "Open the");
+        let lines = wrap_label(&ctx, &font, &text, room, 2);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], units("Open the"));
+        let last = String::from_utf16_lossy(&lines[1]);
+        assert!(last.starts_with("sel") && last.ends_with("..."), "{last}");
+        assert!(width_of(&ctx, &last) <= room);
+        let lines = wrap_label(&ctx, &font, &text, room, 9);
+        assert_eq!(lines, vec![units("Open the"), units("selected"), units("file now")]);
+        assert_eq!(wrap_label(&ctx, &font, &units("Go"), room, 3), vec![units("Go")]);
+        assert_eq!(wrap_label(&ctx, &font, &text, 1000, 1), vec![text.clone()]);
+        assert_eq!(wrap_label(&ctx, &font, &text, room, 1), vec![fit_label(&ctx, &font, &text, room)]);
+    }
+
+    /// #750: TB_SETMAXTEXTROWS(2) with TB_SETBUTTONWIDTH's limit: a
+    /// label wider than the button wraps onto a second line under the
+    /// image, the buttons a line taller; one row again cuts it with "...".
+    #[test]
+    fn more_text_rows_wrap_a_label_and_make_the_buttons_taller() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(4, 0);
+        add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, "Open the selected file"), (1, 2, 0, "Go")]);
+        let cap = PAD.0 + width_of(&ctx, "Open the selected");
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, (cap as u32) << 16);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (cap, 15 + PAD.1 + 1 + 13), "one line, cut");
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 2, 0), 1, "TB_SETMAXTEXTROWS");
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43D, 0, 0), 2);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (cap, 15 + PAD.1 + 1 + 2 * 13), "two lines");
+        let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
+        let m = metrics(&ctx, hwnd);
+        let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
+        let first = labels[0].as_ref().unwrap();
+        let texts: Vec<String> = first.lines.iter().map(|l| String::from_utf16_lossy(&l.units)).collect();
+        assert_eq!(texts, ["Open the selected", "file"]);
+        assert_eq!(first.lines[1].at.1, first.lines[0].at.1 + 13, "a line below");
+        assert_eq!(labels[1].as_ref().unwrap().lines.len(), 1);
+        // Labels that fit stay on one line: the buttons one line tall.
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 0xFFFF | 0xFFFF << 16);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).1, 15 + PAD.1 + 1 + 13);
     }
 }
