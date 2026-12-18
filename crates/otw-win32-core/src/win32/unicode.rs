@@ -127,6 +127,36 @@ pub fn cp_unit(code_page: u32, byte: u8) -> u16 {
     }
 }
 
+/// MultiByteToWideChar's MB_USEGLYPHCHARS.
+pub const MB_USEGLYPHCHARS: u32 = 4;
+
+/// The characters an OEM code page's bytes 0x01-0x1F are drawn as (☺ ☻ ♥
+/// ... ▼; 0x7F is ⌂, `GLYPH_7F`): what MultiByteToWideChar gives for them
+/// with MB_USEGLYPHCHARS, the same in 437, 850, 852 and 866. Measured on
+/// Windows Server 2025 (10.0.26100.34034, windows-oracle run 50305170450,
+/// oemfit.py's M lines; the same on Server 2022), #826.
+const GLYPHS: [u16; 32] = [
+    0x0000, 0x263A, 0x263B, 0x2665, 0x2666, 0x2663, 0x2660, 0x2022, 0x25D8, 0x25CB, 0x25D9, 0x2642, 0x2640, 0x266A, 0x266B, 0x263C,
+    0x25BA, 0x25C4, 0x2195, 0x203C, 0x00B6, 0x00A7, 0x25AC, 0x21A8, 0x2191, 0x2193, 0x2192, 0x2190, 0x221F, 0x2194, 0x25B2, 0x25BC,
+];
+const GLYPH_7F: u16 = 0x2302;
+
+/// Whether `code_page` is one of the OEM code pages OTW has.
+fn is_oem(code_page: u32) -> bool {
+    matches!(code_page, 437 | 850 | 852 | 866)
+}
+
+/// A byte of `code_page` as UTF-16 with MB_USEGLYPHCHARS: an OEM code
+/// page's 0x01-0x1F and 0x7F as the characters they are drawn as
+/// (`GLYPHS`), every other byte (and code page) as `cp_unit` (#826).
+pub fn cp_glyph_unit(code_page: u32, byte: u8) -> u16 {
+    match byte {
+        0x01..=0x1F if is_oem(code_page) => GLYPHS[usize::from(byte)],
+        0x7F if is_oem(code_page) => GLYPH_7F,
+        _ => cp_unit(code_page, byte),
+    }
+}
+
 /// The byte of `code_page` a UTF-16 unit is, if it has one.
 pub fn cp_byte(code_page: u32, unit: u16) -> Option<u8> {
     match unit {
@@ -342,9 +372,29 @@ pub fn wide_to_oem(units: &[u16]) -> Vec<u8> {
 }
 
 /// OemToCharA: OEM text in the ANSI code page (a character Windows-1252
-/// lacks as its best fit: ╔ as '+').
+/// lacks as its best fit: ╔ as '+'). The control bytes stay themselves,
+/// but three whose glyphs Windows-1252 has or nearly has: 0x0F (☼) is ¤,
+/// 0x14 is ¶ and 0x15 is §; 0x07 (•) and 0x7F (⌂) stay. Every byte
+/// measured on Windows Server 2025 (10.0.26100.34034, windows-oracle run
+/// 50305170450, oemfit.py's chartooem.txt; the same on Server 2022), #826.
 pub fn oem_to_ansi(bytes: &[u8]) -> Vec<u8> {
-    wide_to_cp(ACP, &cp_to_wide(OEMCP, bytes))
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            0x0F => 0xA4,
+            0x14 => 0xB6,
+            0x15 => 0xA7,
+            _ => cp_fit_byte(ACP, cp_unit(OEMCP, byte)).unwrap_or(b'?'),
+        })
+        .collect()
+}
+
+/// OemToCharW: OEM text in UTF-16, the bytes 0x01-0x1F and 0x7F as the
+/// characters they are drawn as (☺ for 0x01, ⌂ for 0x7F), as
+/// MultiByteToWideChar with MB_USEGLYPHCHARS and as Windows gives them
+/// (`cp_glyph_unit`, #826).
+pub fn oem_to_wide(bytes: &[u8]) -> Vec<u16> {
+    bytes.iter().map(|&byte| cp_glyph_unit(OEMCP, byte)).collect()
 }
 
 /// The OEM code page of a language (LOCALE_IDEFAULTCODEPAGE): 852 for
@@ -3825,6 +3875,48 @@ mod tests {
         assert_eq!(oem_code_page_of_language(0x0407), 850, "German");
         assert_eq!(oem_code_page_of_language(0x0415), 852, "Polish");
         assert_eq!(oem_code_page_of_language(0x0419), 866, "Russian");
+    }
+
+    /// #826: OemToCharW and MultiByteToWideChar with MB_USEGLYPHCHARS give
+    /// an OEM code page's bytes 0x01-0x1F and 0x7F as the characters they
+    /// are drawn as; OemToCharA keeps them but three. As measured on
+    /// Windows Server 2025 (10.0.26100.34034, windows-oracle run
+    /// 50305170450: oemfit.py's cp437/850/852/866.txt M lines and
+    /// chartooem.txt C lines; the same on Server 2022 20348, run
+    /// 50303745427).
+    #[test]
+    fn oem_control_bytes_are_their_glyph_characters_as_windows_gives_them() {
+        // OemToCharW: ☺ ☻ ♥ ♦ ♣ ♠ • ... ▼ and ⌂.
+        assert_eq!(oem_to_wide(b"\x01\x02\x03\x04\x05\x06\x07"), [0x263A, 0x263B, 0x2665, 0x2666, 0x2663, 0x2660, 0x2022]);
+        assert_eq!(oem_to_wide(b"\x0F\x14\x15\x1E\x1F\x7F"), [0x263C, 0x00B6, 0x00A7, 0x25B2, 0x25BC, 0x2302]);
+        // Every other byte as the code page's: space, ~, Ç, é, ╔, 0xFF.
+        assert_eq!(oem_to_wide(b" ~\x80\x82\xC9\xFF"), [0x20, 0x7E, 0x00C7, 0x00E9, 0x2554, 0x00A0]);
+        let all: Vec<u8> = (1..=0xFF).collect();
+        let wide = oem_to_wide(&all);
+        for (&byte, &unit) in all.iter().zip(&wide) {
+            let glyph = matches!(byte, 0x01..=0x1F | 0x7F);
+            assert_eq!(unit != cp_unit(437, byte), glyph, "byte {byte:#04x}");
+            // (No glyph is a control character or another byte's own.)
+            assert!(!glyph || unit >= 0xA7, "byte {byte:#04x}");
+        }
+        // MB_USEGLYPHCHARS: the same glyphs in each OEM code page, none
+        // in an ANSI one.
+        for code_page in [437, 850, 852, 866] {
+            assert_eq!(cp_glyph_unit(code_page, 0x01), 0x263A, "{code_page}");
+            assert_eq!(cp_glyph_unit(code_page, 0x1B), 0x2190, "{code_page}");
+            assert_eq!(cp_glyph_unit(code_page, 0x7F), 0x2302, "{code_page}");
+            assert_eq!(cp_glyph_unit(code_page, 0x00), 0, "{code_page}");
+            assert_eq!(cp_glyph_unit(code_page, 0x80), cp_unit(code_page, 0x80), "{code_page}");
+        }
+        // OemToCharA: 0x0F (☼) as ¤, 0x14 as ¶, 0x15 as §; the other
+        // control bytes and 0x7F stay, 0x07 too though 1252 has •.
+        assert_eq!(oem_to_ansi(b"\x0F\x14\x15"), b"\xA4\xB6\xA7");
+        assert_eq!(oem_to_ansi(b"\x01\x07\x0E\x10\x13\x16\x1F\x7F"), b"\x01\x07\x0E\x10\x13\x16\x1F\x7F");
+        for byte in (1..=0x7Fu8).filter(|b| !matches!(b, 0x0F | 0x14 | 0x15)) {
+            assert_eq!(oem_to_ansi(&[byte]), [byte], "byte {byte:#04x}");
+        }
+        // The upper half through UTF-16, with best fits: é, ╔ as '+', ¥.
+        assert_eq!(oem_to_ansi(b"caf\x82\xC9\x9D"), b"caf\xE9+\xA5");
     }
 
     /// #781: the OEM code pages' best fits, as WideCharToMultiByte gave them

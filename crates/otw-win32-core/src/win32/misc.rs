@@ -850,7 +850,8 @@ pub fn dispatch(
         }
         "OemToCharW" => {
             let text = crate::win32::read_cstr(memory, args[0]);
-            unicode::write_wide(memory, args[1], &unicode::cp_to_wide(unicode::OEMCP, &text), true);
+            // (The control bytes as the characters they are drawn as, #826.)
+            unicode::write_wide(memory, args[1], &unicode::oem_to_wide(&text), true);
             1
         }
         "RegisterClipboardFormatW" => {

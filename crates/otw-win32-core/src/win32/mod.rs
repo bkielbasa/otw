@@ -4371,9 +4371,12 @@ mod kernel32_base {
                 if args[2] == 0 || args[3] == 0 {
                     ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                     ApiOutcome::new(0, count)
-                } else if utf8 && args[1] & !crate::win32::unicode::MB_ERR_INVALID_CHARS != 0 {
-                    // UTF-8 takes no flag but MB_ERR_INVALID_CHARS.
-                    ctx.shared.borrow_mut().last_error = 1004; // ERROR_INVALID_FLAGS
+                } else if args[1] & !0xF != 0 || (!utf8 && args[1] & 3 == 3) {
+                    // A flag there is not, or MB_PRECOMPOSED together with
+                    // MB_COMPOSITE in a code page (UTF-8 takes the four
+                    // flags, even those two together), as measured on
+                    // Windows (#826): ERROR_INVALID_FLAGS.
+                    ctx.shared.borrow_mut().last_error = 1004;
                     ApiOutcome::new(0, count)
                 } else {
                     // An explicit length converts exactly that many bytes (any
@@ -4394,7 +4397,13 @@ mod kernel32_base {
                         // (The code page asked for: Windows-1252's 0x80 is
                         // the euro, #695; 1250 and 1251 as themselves.)
                         let code_page = crate::win32::unicode::named_code_page(args[0]);
-                        (crate::win32::unicode::cp_to_wide(code_page, &source), true)
+                        if args[1] & crate::win32::unicode::MB_USEGLYPHCHARS != 0 {
+                            // An OEM code page's control bytes as the
+                            // characters they are drawn as (#826).
+                            (source.iter().map(|&byte| crate::win32::unicode::cp_glyph_unit(code_page, byte)).collect(), true)
+                        } else {
+                            (crate::win32::unicode::cp_to_wide(code_page, &source), true)
+                        }
                     };
                     let needed = units.len() as u32;
                     let capacity = args[5];
@@ -5138,11 +5147,48 @@ mod tests {
         assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x1000, u32::MAX, 0, 0]), 8);
         assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x1000, u32::MAX, 0x3000, 8]), 8);
         assert_eq!(super::GuestMemory::read_bytes(&mut memory, 0x3000, 4), Some(vec![b'{', 0, b'0', 0]));
-        // UTF-8 takes no flag but MB_ERR_INVALID_CHARS (#256).
+        // The flags, as WCTOMB.EXE measured them on Windows Server 2025
+        // (10.0.26100.34034, windows-oracle runs 50307884638 and
+        // 50309333321: mb-utf8-precomposed, -composite, -both, -glyphs,
+        // -errinvalid, -badflag and the mb-1252- ones), #826: UTF-8 takes
+        // MB_PRECOMPOSED, MB_COMPOSITE (both together too),
+        // MB_USEGLYPHCHARS and MB_ERR_INVALID_CHARS; a flag there is not
+        // is ERROR_INVALID_FLAGS.
         const MB_PRECOMPOSED: u32 = 1;
-        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, MB_PRECOMPOSED, 0x1000, u32::MAX, 0, 0]), 0);
+        for flags in [MB_PRECOMPOSED, 2, 3, 4, 8] {
+            assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, flags, 0x1000, u32::MAX, 0, 0]), 8, "{flags}");
+        }
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0x10, 0x1000, u32::MAX, 0, 0]), 0);
         assert_eq!(error(), 1004, "ERROR_INVALID_FLAGS");
-        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 8, 0x1000, u32::MAX, 0, 0]), 8);
+        // A code page takes each of them but not MB_PRECOMPOSED and
+        // MB_COMPOSITE together.
+        for flags in [MB_PRECOMPOSED, 2, 4, 8] {
+            assert_eq!(call(&mut memory, "MultiByteToWideChar", &[1252, flags, 0x1000, u32::MAX, 0, 0]), 8, "{flags}");
+        }
+        for flags in [3, 0x10] {
+            ctx.shared.borrow_mut().last_error = 0;
+            assert_eq!(call(&mut memory, "MultiByteToWideChar", &[1252, flags, 0x1000, u32::MAX, 0, 0]), 0, "{flags}");
+            assert_eq!(error(), 1004, "{flags}");
+        }
+        // MB_USEGLYPHCHARS: an OEM code page's control bytes as the
+        // characters they are drawn as (mb-437-glyphs, mb-oemcp-glyphs,
+        // mb-850-glyphs; with MB_PRECOMPOSED or MB_ERR_INVALID_CHARS
+        // too), not Windows-1252's or UTF-8's (mb-1252-glyphs,
+        // mb-utf8-glyphs).
+        let _ = super::GuestMemory::write_bytes(&mut memory, 0x6000, b"\x01\x07\x0F\x14\x15\x1F\x7F");
+        let glyphs: Vec<u8> = [0x263Au16, 0x2022, 0x263C, 0xB6, 0xA7, 0x25BC, 0x2302].iter().flat_map(|u| u.to_le_bytes()).collect();
+        let plain: Vec<u8> = [1u16, 7, 0x0F, 0x14, 0x15, 0x1F, 0x7F].iter().flat_map(|u| u.to_le_bytes()).collect();
+        for (code_page, flags, expected) in
+            [(437, 4, &glyphs), (1, 4, &glyphs), (850, 4, &glyphs), (437, 5, &glyphs), (437, 12, &glyphs), (437, 0, &plain), (1252, 4, &plain), (CP_UTF8, 4, &plain)]
+        {
+            assert_eq!(call(&mut memory, "MultiByteToWideChar", &[code_page, flags, 0x6000, 7, 0x7000, 16]), 7, "{code_page} {flags}");
+            assert_eq!(super::GuestMemory::read_bytes(&mut memory, 0x7000, 14).as_ref(), Some(expected), "{code_page} {flags}");
+        }
+        // OemToCharW the same (oemtocharw-glyphs).
+        let _ = super::GuestMemory::write_bytes(&mut memory, 0x6000, b"\x01\x07\x0F\x14\x15\x1F\x7F\x80\0");
+        let user = super::dispatch_with_memory(&ctx, &mut memory, "USER32.dll", &super::ImportName::ByName("OemToCharW".into()), &[0x6000, 0x7000], 0);
+        assert_eq!(user.map(|outcome| outcome.value), Some(1));
+        assert_eq!(super::GuestMemory::read_bytes(&mut memory, 0x7000, 18), Some([glyphs.as_slice(), &[0xC7, 0, 0, 0]].concat()));
         // An invalid sequence: U+FFFD, or with MB_ERR_INVALID_CHARS an
         // error (ERROR_NO_UNICODE_TRANSLATION).
         let _ = super::GuestMemory::write_bytes(&mut memory, 0x4000, b"a\xC3(b\0");
