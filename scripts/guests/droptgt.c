@@ -12,7 +12,12 @@
  *  - while the pointer rests within 24 pixels of its bottom edge, scrolls
  *    a line each DragOver (as list views and editors scroll while a drag
  *    is held at their edge: DoDragDrop repeats DragOver every 50 ms);
- *  - on Drop reads each file again and writes it to C:\DROPPED\.
+ *  - on Drop reads each file again and writes it to C:\DROPPED\;
+ *  - while a drag is over it, describes the drop on the data object
+ *    ("Copy to DROPTGT", CFSTR_DROPDESCRIPTION), as Explorer does: a
+ *    source that allows it shows that under the pointer (#710).
+ * Its window class's cursor is its own, from its resources (a red cross
+ * in a green ring, #709).
  * What it got shows in its window and title, and goes to the debugger
  * (OutputDebugString). */
 #define COBJMACROS
@@ -27,7 +32,23 @@ static char status[6][160];
 static int file_count;
 static WCHAR names[16][MAX_PATH];
 static IDropTargetHelper *helper;
-static UINT cf_descriptor, cf_contents;
+static UINT cf_descriptor, cf_contents, cf_description;
+
+/* Describe the drop on the data object (DROPIMAGE_INVALID: no description). */
+static void describe(IDataObject *data, DROPIMAGETYPE kind) {
+    FORMATETC format = {(CLIPFORMAT)cf_description, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium = {TYMED_HGLOBAL};
+    medium.hGlobal = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPDESCRIPTION));
+    DROPDESCRIPTION *d = GlobalLock(medium.hGlobal);
+    if (!d) return;
+    d->type = kind;
+    if (kind != DROPIMAGE_INVALID) {
+        lstrcpyW(d->szMessage, L"Copy to %1");
+        lstrcpyW(d->szInsert, L"DROPTGT");
+    }
+    GlobalUnlock(medium.hGlobal);
+    if (FAILED(IDataObject_SetData(data, &format, &medium, TRUE))) GlobalFree(medium.hGlobal);
+}
 
 static void say(int line, const char *text) {
     lstrcpynA(status[line], text, sizeof status[line]);
@@ -154,6 +175,7 @@ static HRESULT STDMETHODCALLTYPE t_over(IDropTarget *this, DWORD keys, POINTL at
         scrolled++;
         InvalidateRect(window, NULL, TRUE);
     }
+    if (t->data) describe(t->data, *effect ? DROPIMAGE_COPY : DROPIMAGE_INVALID);
     POINT s = {at.x, at.y};
     if (helper) IDropTargetHelper_DragOver(helper, &s, *effect);
     title();
@@ -163,6 +185,7 @@ static HRESULT STDMETHODCALLTYPE t_over(IDropTarget *this, DWORD keys, POINTL at
 static HRESULT STDMETHODCALLTYPE t_leave(IDropTarget *this) {
     Target *t = (Target *)this;
     if (helper) IDropTargetHelper_DragLeave(helper);
+    if (t->data) describe(t->data, DROPIMAGE_INVALID);
     if (t->data) IDataObject_Release(t->data);
     t->data = NULL;
     say(2, "left");
@@ -214,10 +237,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command, int sh
     OleInitialize(NULL);
     cf_descriptor = RegisterClipboardFormatA("FileGroupDescriptorW");
     cf_contents = RegisterClipboardFormatA("FileContents");
+    cf_description = RegisterClipboardFormatA("DropDescription");
     WNDCLASSA wc = {0};
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
-    wc.hCursor = LoadCursorA(NULL, (LPCSTR)IDC_ARROW);
+    wc.hCursor = LoadCursorA(instance, MAKEINTRESOURCEA(1));
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wc.lpszClassName = "DropTgt";
     RegisterClassA(&wc);
