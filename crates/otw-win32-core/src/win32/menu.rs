@@ -3486,7 +3486,7 @@ mod unicode_text {
                 shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: OWNER_PROC, menu: bar, visible: true, width: 300, height: 100, ..Default::default() });
                 shared.gui.unicode_procs.insert(OWNER_PROC);
             }
-            let tracker = super::Tracker { owner: 0x20, bar_hwnd: 0x20, bar_menu: bar, bar_hot: -1, stack: Vec::new(), notify: true, rtl: false };
+            let tracker = super::Tracker { owner: 0x20, bar_hwnd: 0x20, bar_menu: bar, bar_hot: -1, stack: Vec::new(), notify: true, rtl: false, sys_menu: 0 };
             let mut owner = Owner(memory, Vec::new());
             let id_at = |menu: u32, index: i32| ctx.shared.borrow().gui.menus[&menu].items[index as usize].id;
             use super::KeyChoice::Item;
