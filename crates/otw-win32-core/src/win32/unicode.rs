@@ -159,6 +159,19 @@ pub fn fetched_wparam(msg: u32, wparam: u32, wide: bool) -> u32 {
     }
 }
 
+/// WM_MENUCHAR: a character typed in a menu that matched no item's
+/// mnemonic, in the low word of its wParam.
+pub const WM_MENUCHAR: u32 = 0x0120;
+
+/// WM_MENUCHAR's wParam as a window procedure gets it: the character (low
+/// word) as UTF-16 to a Unicode one (`wide`), in the code page to an ANSI
+/// one, the menu's flags (high word) as they are (#771).
+pub fn menuchar_wparam(wparam: u32, wide: bool) -> u32 {
+    let unit = wparam & 0xFFFF;
+    let converted = if wide { u32::from(char_unit(unit)) } else { ansi_char(unit) };
+    (wparam & 0xFFFF_0000) | converted
+}
+
 /// WM_CHAR, WM_DEADCHAR, WM_SYSCHAR and WM_SYSDEADCHAR: the messages
 /// whose wParam is a character.
 pub fn is_char_message(msg: u32) -> bool {
@@ -513,7 +526,6 @@ fn plan(name: &str) -> Option<Plan> {
         "LoadCursorFromFileW" => Wrap("LoadCursorFromFileA", &[In(0)]),
         "LoadBitmapW" => Wrap("LoadBitmapA", &[In(1)]),
         "LoadImageW" => Wrap("LoadImageA", &[In(1)]),
-        "LoadMenuW" => Wrap("LoadMenuA", &[In(1)]),
         "LoadAcceleratorsW" => Wrap("LoadAcceleratorsA", &[In(1)]),
         "DrawTextW" => Wrap("DrawTextA", &[Counted(1, 2)]),
         "DrawTextExW" => Wrap("DrawTextExA", &[Counted(1, 2)]),
@@ -526,7 +538,6 @@ fn plan(name: &str) -> Option<Plan> {
         "PostThreadMessageW" => Wrap("PostThreadMessageA", &[]),
         "IsDialogMessageW" => Wrap("IsDialogMessageA", &[]),
         "GetWindowLongW" => Wrap("GetWindowLongA", &[]),
-        "GetMenuStringW" => Wrap("GetMenuStringA", &[Out(2, 3)]),
         "CopyAcceleratorTableW" => Wrap("CopyAcceleratorTableA", &[]),
         "TranslateAcceleratorW" => Wrap("TranslateAcceleratorA", &[]),
         "CharNextW" | "CharPrevW" => Native(if name == "CharNextW" { 1 } else { 2 }),
@@ -534,11 +545,11 @@ fn plan(name: &str) -> Option<Plan> {
         "SetWindowLongW" | "CallWindowProcW" | "DefWindowProcW" | "SendMessageW" | "SendDlgItemMessageW"
         | "RegisterClassW" | "RegisterClassExW" | "GetClassInfoW" | "GetClassInfoExW" | "CreateDialogIndirectParamW"
         | "SetWindowsHookExW" | "SystemParametersInfoW" | "GrayStringW" | "GetClassLongW" | "GetClassLongA"
-        | "FindWindowExW" | "FindWindowExA" | "SetMenuItemInfoW" | "MonitorFromWindow" | "GetMonitorInfoW"
+        | "FindWindowExW" | "FindWindowExA" | "MonitorFromWindow" | "GetMonitorInfoW"
         | "GetMonitorInfoA" | "CopyIcon" | "DefDlgProcW" | "DialogBoxIndirectParamW" => Native(match name {
             "CallWindowProcW" | "SendDlgItemMessageW" | "CreateDialogIndirectParamW" | "DialogBoxIndirectParamW" => 5,
             "DefWindowProcW" | "SendMessageW" | "SetWindowsHookExW" | "SystemParametersInfoW" | "FindWindowExW"
-            | "FindWindowExA" | "SetMenuItemInfoW" | "DefDlgProcW" => 4,
+            | "FindWindowExA" | "DefDlgProcW" => 4,
             "SetWindowLongW" | "GetClassInfoW" | "GetClassInfoExW" => 3,
             "GrayStringW" => 9,
             "GetClassLongW" | "GetClassLongA" | "MonitorFromWindow" | "GetMonitorInfoW" | "GetMonitorInfoA" => 2,
@@ -856,6 +867,8 @@ pub fn convert_message(
         // A character an ANSI caller gave in the code page reaches a
         // Unicode procedure as UTF-16 (#676); OTW's own are UTF-16 already.
         call(memory, u32::from(char_unit(wparam)), lparam)
+    } else if to_wide && msg == WM_MENUCHAR {
+        call(memory, menuchar_wparam(wparam, true), lparam)
     } else if lparam >= 0x10000
         && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | EM_REPLACESEL)
             || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
@@ -944,8 +957,15 @@ pub fn call_proc(
     lparam: u32,
 ) -> Option<u32> {
     if !is_unicode_proc(ctx, proc_va) {
-        // (A character in the code page, #676.)
-        let wparam = if is_char_message(msg) { ansi_char(wparam) } else { wparam };
+        // (A character in the code page, #676; WM_MENUCHAR's in its low
+        // word, #771.)
+        let wparam = if is_char_message(msg) {
+            ansi_char(wparam)
+        } else if msg == WM_MENUCHAR {
+            menuchar_wparam(wparam, false)
+        } else {
+            wparam
+        };
         return call_proc_as_is(ctx, memory, proc_va, hwnd, msg, wparam, lparam);
     }
     let mut result = None;
@@ -1705,38 +1725,6 @@ fn native(
             };
             let title = text(args[3]);
             crate::win32::user::find_any_window(ctx, args[0], args[1], class.as_deref(), title.as_deref())
-        }
-        "SetMenuItemInfoW" => {
-            // MENUITEMINFOW in the process's layout: fMask, fState, wID, dwTypeData.
-            let mask = crate::win32::xp_user::mii(memory, args[3], 1);
-            let state = crate::win32::xp_user::mii(memory, args[3], 3);
-            let id = crate::win32::xp_user::mii(memory, args[3], 4);
-            let text_va = crate::win32::xp_user::mii(memory, args[3], 9);
-            let text = (mask & 0x50 != 0 && text_va >= 0x10000).then(|| wide_to_ansi(&read_wstr(memory, text_va)));
-            let mut shared = ctx.shared.borrow_mut();
-            let item = shared.gui.menus.get_mut(&args[0]).and_then(|menu| {
-                if args[2] != 0 {
-                    menu.items.get_mut(args[1] as usize)
-                } else {
-                    menu.items.iter_mut().find(|item| item.id == args[1])
-                }
-            });
-            match item {
-                Some(item) => {
-                    if let Some(text) = text {
-                        item.text = text;
-                    }
-                    if mask & 1 != 0 {
-                        item.flags = (item.flags & !0x8B) | (state & 0x8B);
-                    }
-                    if mask & 2 != 0 {
-                        item.id = id;
-                    }
-                    shared.gui.mark_dirty();
-                    1
-                }
-                None => 0,
-            }
         }
         "MonitorFromWindow" => 0x0001_0001,
         "GetMonitorInfoW" | "GetMonitorInfoA" => {

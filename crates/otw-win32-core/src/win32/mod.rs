@@ -858,7 +858,8 @@ pub struct GuestTimer {
 pub struct MenuItem {
     pub flags: u32,
     pub id: u32,
-    pub text: Vec<u8>,
+    /// The item's text, UTF-16 (#771).
+    pub text: Vec<u16>,
     pub submenu: u32,
 }
 

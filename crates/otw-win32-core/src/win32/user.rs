@@ -1351,6 +1351,9 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     } else {
         Vec::new()
     };
+    // The menu bar's labels, laid out before painting: whole, what the
+    // menu's face lacks in linked fonts (#771).
+    let menu_lines = crate::win32::menu::bar_lines(shared, &menu_items);
     let hot = shared
         .gui
         .menu_bar_hot
@@ -1456,24 +1459,20 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let bar = Rect::new(frame, y, w - frame, y + MENU_HEIGHT);
             p.fill(bar, sys_color(4));
             let mut x = frame + 6;
-            for (index, item) in menu_items.iter().enumerate() {
-                let label = item
-                    .text
-                    .split(|b| *b == b'\t')
-                    .next()
-                    .unwrap_or(&[])
-                    .to_vec();
-                let width = text_width(&label) + 12;
+            let face = crate::win32::menu::menu_face();
+            for (index, (item, label)) in menu_items.iter().zip(&menu_lines).enumerate() {
+                let width = label.width + 12;
                 let item_rect = Rect::new(x - 6, y + 1, x - 6 + width, y + MENU_HEIGHT - 1);
                 let disabled = item.flags & 0x3 != 0;
-                if hot == Some(index as i32) {
+                let color = if hot == Some(index as i32) {
                     crate::win32::theme::rounded(p, item_rect, 2, crate::win32::theme::MENU_HOT);
-                    p.mnemonic_text(x, y + 3, &label, sys_color(7));
+                    sys_color(7)
                 } else if disabled {
-                    p.mnemonic_text(x, y + 3, &label, crate::win32::theme::TEXT_DISABLED);
+                    crate::win32::theme::TEXT_DISABLED
                 } else {
-                    p.mnemonic_text(x, y + 3, &label, sys_color(7));
-                }
+                    sys_color(7)
+                };
+                crate::win32::menu::draw_menu_line(p, face, x, y + 3, label, color);
                 x += width;
             }
             p.hline(frame, w - frame, y + MENU_HEIGHT - 1, crate::win32::theme::BORDER);
@@ -5866,7 +5865,7 @@ fn debug_windows(ctx: &ApiContext) {
             let items: Vec<String> = menu
                 .items
                 .iter()
-                .map(|item| format!("{}#{:x}{}", String::from_utf8_lossy(&item.text), item.id, if item.submenu != 0 { format!(">{:#x}", item.submenu) } else { String::new() }))
+                .map(|item| format!("{}#{:x}{}", String::from_utf16_lossy(&item.text), item.id, if item.submenu != 0 { format!(">{:#x}", item.submenu) } else { String::new() }))
                 .collect();
             eprintln!("[menu] {handle:#x} {items:?}");
         }
@@ -6782,6 +6781,19 @@ pub fn res_name(memory: &mut dyn GuestMemory, va: u32) -> ResName {
         }
     }
     ResName::Name(String::from_utf8_lossy(&text).to_ascii_uppercase())
+}
+
+/// `res_name` of a W function's name (UTF-16): an ID (`MAKEINTRESOURCE`
+/// or "#123") or a name.
+pub fn res_name_wide(memory: &mut dyn GuestMemory, va: u32) -> ResName {
+    if va < 0x10000 {
+        return ResName::Id(va);
+    }
+    let text = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va));
+    if let Some(id) = text.strip_prefix('#').and_then(|digits| digits.parse::<u32>().ok()) {
+        return ResName::Id(id);
+    }
+    ResName::Name(text.to_uppercase())
 }
 
 /// Find a resource: returns (data VA, size).

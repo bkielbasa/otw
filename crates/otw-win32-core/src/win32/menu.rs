@@ -10,7 +10,7 @@ use crate::{
     win32::gdi::sys_color,
     win32::gfx::Rect,
     win32::user::{
-        self, ensure_surface, frame_width, has_menu_bar, make_long, send, text_width, with_painter,
+        self, ensure_surface, frame_width, has_menu_bar, make_long, send, with_painter,
         Painter, ResName, CAPTION_HEIGHT, MENU_HEIGHT, WM_COMMAND, WS_CAPTION, WS_POPUP,
     },
     win32::{
@@ -82,7 +82,8 @@ pub fn load_menu_template(
     root
 }
 
-fn read_wide(memory: &mut dyn GuestMemory, cursor: &mut u32) -> Vec<u8> {
+/// A MENU or MENUEX resource's item text: UTF-16, kept whole (#771).
+fn read_wide(memory: &mut dyn GuestMemory, cursor: &mut u32) -> Vec<u16> {
     let mut text: Vec<u16> = Vec::new();
     for _ in 0..512 {
         let unit = memory
@@ -95,7 +96,141 @@ fn read_wide(memory: &mut dyn GuestMemory, cursor: &mut u32) -> Vec<u8> {
         }
         text.push(unit);
     }
-    crate::win32::unicode::wide_to_ansi(&text)
+    text
+}
+
+// ── Item text ────────────────────────────────────────────────────────────
+//
+// A menu keeps its items' text in UTF-16, as Windows does (#771): whole
+// from a resource and from the W functions. The A functions convert at
+// their edge: a program's in the code page, OTW's own calls
+// (`dispatch_with_memory`) in UTF-8, as the A file functions take paths
+// (#706).
+
+/// The text an A function was given, as the menu keeps it.
+fn text_from_a(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: &[u8]) -> Vec<u16> {
+    if crate::win32::crt::paths_utf8(ctx, memory) {
+        String::from_utf8_lossy(bytes).encode_utf16().collect()
+    } else {
+        crate::win32::unicode::ansi_to_wide(bytes)
+    }
+}
+
+/// An item's text as an A function gives it.
+fn text_to_a(ctx: &ApiContext, memory: &dyn GuestMemory, units: &[u16]) -> Vec<u8> {
+    if crate::win32::crt::paths_utf8(ctx, memory) {
+        String::from_utf16_lossy(units).into_bytes()
+    } else {
+        crate::win32::unicode::wide_to_ansi(units)
+    }
+}
+
+/// An item's text split at its first tab: the label, and the
+/// accelerator's text after it (drawn right of the labels).
+fn split_tab(text: &[u16]) -> (&[u16], Option<&[u16]>) {
+    match text.iter().position(|&u| u == u16::from(b'\t')) {
+        Some(at) => (&text[..at], Some(&text[at + 1..])),
+        None => (text, None),
+    }
+}
+
+/// The character an item's `&` marks (its mnemonic): the one after the
+/// first `&` that is not a doubled `&&`, as Windows finds the item a key
+/// chooses (Wine's MENU_FindItemByKey).
+pub fn mnemonic_of(text: &[u16]) -> Option<u16> {
+    let amp = u16::from(b'&');
+    let mut at = 0;
+    while at + 1 < text.len() {
+        if text[at] == amp {
+            if text[at + 1] != amp {
+                return Some(text[at + 1]);
+            }
+            at += 2;
+        } else {
+            at += 1;
+        }
+    }
+    None
+}
+
+/// Whether a typed character is a mnemonic's: compared without case.
+fn same_key(a: u16, b: u16) -> bool {
+    use crate::win32::unicode::case_map;
+    a == b || case_map(a, true) == case_map(b, true)
+}
+
+/// A label with `&` mnemonics without them (`&&` as one `&`), and which
+/// of its code units are underlined.
+fn strip_mnemonics(text: &[u16]) -> (Vec<u16>, Vec<usize>) {
+    let amp = u16::from(b'&');
+    let mut shown = Vec::with_capacity(text.len());
+    let mut marked = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        if text[at] == amp && at + 1 < text.len() {
+            if text[at + 1] != amp {
+                marked.push(shown.len());
+            }
+            shown.push(text[at + 1]);
+            at += 2;
+        } else {
+            shown.push(text[at]);
+            at += 1;
+        }
+    }
+    (shown, marked)
+}
+
+/// A menu label laid out to draw: in the menu's face, what that lacks in
+/// the fonts linked to it (`ttfont::FaceLine`, as a caption's title is,
+/// #727), with where its mnemonics' underlines go.
+pub struct MenuLine {
+    pub line: crate::win32::ttfont::FaceLine,
+    /// Each underline's x from the label's start, and its width.
+    pub underlines: Vec<(i32, i32)>,
+    pub width: i32,
+}
+
+/// The face menus are drawn in.
+pub fn menu_face() -> &'static crate::win32::gfx::FontFace {
+    crate::win32::gfx::pick_face(13, false)
+}
+
+/// `label` (text with `&` mnemonics) laid out in `face`.
+pub fn menu_line(shared: &crate::win32::SharedState, face: &crate::win32::gfx::FontFace, label: &[u16]) -> MenuLine {
+    use crate::win32::ttfont::FaceLine;
+    let (shown, marked) = strip_mnemonics(label);
+    let line = FaceLine::new_in(shared, face, &shown);
+    let advances: Vec<i32> = match &line {
+        FaceLine::Bytes(bytes) => bytes.iter().map(|&b| face.advance(b)).collect(),
+        FaceLine::Mixed(mixed) => mixed.unit_advances(),
+    };
+    let underlines = marked
+        .iter()
+        .filter(|&&unit| unit < advances.len())
+        .map(|&unit| (advances[..unit].iter().sum(), advances[unit]))
+        .collect();
+    MenuLine { width: line.width(face), line, underlines }
+}
+
+/// Draw a label laid out by `menu_line`, its top-left at (x, y).
+pub fn draw_menu_line(p: &mut Painter<'_>, face: &crate::win32::gfx::FontFace, x: i32, y: i32, line: &MenuLine, color: crate::win32::gfx::Rgb) {
+    p.line_in(face, x, y, &line.line, color);
+    for &(at, width) in &line.underlines {
+        p.hline(x + at, x + at + width, y + face.ascent + 1, color);
+    }
+}
+
+/// The width of each menu bar item: its label's and a margin.
+fn bar_widths(shared: &crate::win32::SharedState, items: &[MenuItem]) -> Vec<i32> {
+    let face = menu_face();
+    items.iter().map(|item| menu_line(shared, face, split_tab(&item.text).0).width + 12).collect()
+}
+
+/// The menu bar items' labels laid out to draw, and their widths.
+pub fn bar_lines(shared: &crate::win32::SharedState, items: &[MenuItem]) -> Vec<MenuLine> {
+    let face = menu_face();
+    items.iter().map(|item| menu_line(shared, face, split_tab(&item.text).0)).collect()
 }
 
 /// MENUEX items: { type, state, ID (DWORDs), flags (WORD), text (UTF-16,
@@ -200,6 +335,12 @@ pub fn load_menu(
     name_va: u32,
 ) -> u32 {
     let name = user::res_name(memory, name_va);
+    load_menu_named(ctx, memory, instance, name)
+}
+
+/// LoadMenuA and LoadMenuW: the resource's text is UTF-16 either way, and
+/// the menu keeps it whole (#771).
+fn load_menu_named(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name: ResName) -> u32 {
     match user::find_resource_any(ctx, memory, instance, &ResName::Id(4), &name) {
         Some((va, _)) => load_menu_template(ctx, memory, va),
         None => 0,
@@ -307,14 +448,14 @@ fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
         return menu;
     }
     let menu = new_menu(ctx, true);
-    let items: [(&[u8], u32); 7] = [
-        (b"&Restore", 0xF120),
-        (b"&Move", 0xF010),
-        (b"&Size", 0xF000),
-        (b"Mi&nimize", 0xF020),
-        (b"Ma&ximize", 0xF030),
-        (b"", 0),
-        (b"&Close\tAlt+F4", 0xF060),
+    let items: [(&str, u32); 7] = [
+        ("&Restore", 0xF120),
+        ("&Move", 0xF010),
+        ("&Size", 0xF000),
+        ("Mi&nimize", 0xF020),
+        ("Ma&ximize", 0xF030),
+        ("", 0),
+        ("&Close\tAlt+F4", 0xF060),
     ];
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -323,7 +464,7 @@ fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
             m.items.push(MenuItem {
                 flags: if id == 0 { MF_SEPARATOR } else { 0 },
                 id,
-                text: text.to_vec(),
+                text: text.encode_utf16().collect(),
                 submenu: 0,
             });
         }
@@ -337,7 +478,8 @@ fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
 // ── Layout and rendering ─────────────────────────────────────────────────
 
 /// Screen rectangles of the menu bar items of `hwnd`.
-pub fn bar_rects(gui: &crate::win32::GuiState, hwnd: u32) -> Vec<Rect> {
+pub fn bar_rects(shared: &crate::win32::SharedState, hwnd: u32) -> Vec<Rect> {
+    let gui = &shared.gui;
     let Some(window) = gui.window(hwnd) else {
         return Vec::new();
     };
@@ -354,11 +496,9 @@ pub fn bar_rects(gui: &crate::win32::GuiState, hwnd: u32) -> Vec<Rect> {
         y += CAPTION_HEIGHT;
     }
     let mut x = frame;
-    menu.items
-        .iter()
-        .map(|item| {
-            let label = item.text.split(|b| *b == b'\t').next().unwrap_or(&[]);
-            let width = text_width(label) + 12;
+    bar_widths(shared, &menu.items)
+        .into_iter()
+        .map(|width| {
             let rect = Rect::new(wx + x, wy + y + 1, wx + x + width, wy + y + MENU_HEIGHT - 1);
             x += width;
             rect
@@ -373,15 +513,27 @@ struct PopupLayout {
     accel_x: i32,
 }
 
-fn popup_layout(menu: &GuestMenu) -> PopupLayout {
+/// A popup's items' labels and accelerator texts laid out to draw.
+type PopupLines = Vec<(MenuLine, Option<MenuLine>)>;
+
+fn popup_lines(shared: &crate::win32::SharedState, menu: &GuestMenu) -> PopupLines {
+    let face = menu_face();
+    menu.items
+        .iter()
+        .map(|item| {
+            let (label, accel) = split_tab(&item.text);
+            (menu_line(shared, face, label), accel.map(|accel| menu_line(shared, face, accel)))
+        })
+        .collect()
+}
+
+fn popup_layout(shared: &crate::win32::SharedState, menu: &GuestMenu) -> PopupLayout {
     let mut label_width = 0;
     let mut accel_width = 0;
-    for item in &menu.items {
-        let mut parts = item.text.splitn(2, |b| *b == b'\t');
-        let label = parts.next().unwrap_or(&[]);
-        label_width = label_width.max(text_width(label));
-        if let Some(accel) = parts.next() {
-            accel_width = accel_width.max(text_width(accel));
+    for (label, accel) in popup_lines(shared, menu) {
+        label_width = label_width.max(label.width);
+        if let Some(accel) = accel {
+            accel_width = accel_width.max(accel.width);
         }
     }
     let gap = if accel_width > 0 { 24 } else { 0 };
@@ -405,12 +557,13 @@ fn popup_layout(menu: &GuestMenu) -> PopupLayout {
     }
 }
 
-fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, layout: &PopupLayout, hot: i32) {
+fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLines, layout: &PopupLayout, hot: i32) {
     use crate::win32::theme;
     let full = Rect::new(0, 0, layout.width, layout.height);
     p.fill(full, sys_color(4));
     p.outline(full, theme::BORDER);
-    for (index, (item, row)) in menu.items.iter().zip(&layout.rows).enumerate() {
+    let face = menu_face();
+    for (index, ((item, row), (label, accel))) in menu.items.iter().zip(&layout.rows).zip(lines).enumerate() {
         if item.flags & MF_SEPARATOR != 0 {
             let y = row.top + row.height() / 2;
             p.hline(row.left + 4, row.right - 4, y, theme::BORDER);
@@ -422,9 +575,6 @@ fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, layout: &PopupLayout, hot: 
         if highlighted {
             theme::rounded(p, *row, 2, theme::MENU_HOT);
         }
-        let mut parts = item.text.splitn(2, |b| *b == b'\t');
-        let label = parts.next().unwrap_or(&[]).to_vec();
-        let accel = parts.next().map(|a| a.to_vec());
         let ty = row.top + 2;
         if item.flags & MF_CHECKED != 0 {
             let cx = row.left + 6;
@@ -439,9 +589,9 @@ fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, layout: &PopupLayout, hot: 
         }
         {
             let color = if disabled { theme::TEXT_DISABLED } else { text_color };
-            p.mnemonic_text(row.left + 17, ty, &label, color);
-            if let Some(accel) = &accel {
-                p.mnemonic_text(layout.accel_x - 3, ty, accel, color);
+            draw_menu_line(p, face, row.left + 17, ty, label, color);
+            if let Some(accel) = accel {
+                draw_menu_line(p, face, layout.accel_x - 3, ty, accel, color);
             }
         }
         if item.flags & MF_POPUP != 0 {
@@ -481,8 +631,9 @@ fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
         .cloned()
         .unwrap_or_default();
     let mut shared = ctx.shared.borrow_mut();
+    let lines = popup_lines(&shared, &menu);
     with_painter(&mut shared, popup.hwnd, false, |p| {
-        draw_popup(p, &menu, &popup.layout, popup.hot)
+        draw_popup(p, &menu, &lines, &popup.layout, popup.hot)
     });
 }
 
@@ -575,7 +726,7 @@ fn open_popup(
         .get(&menu)
         .cloned()
         .unwrap_or_default();
-    let layout = popup_layout(&menu_record);
+    let layout = popup_layout(&ctx.shared.borrow(), &menu_record);
     let (sw, sh) = ctx.shared.borrow().gui.screen;
     let mut px = x;
     let mut py = y;
@@ -645,7 +796,7 @@ fn open_bar_item(
 ) {
     close_to(ctx, tracker, 0);
     set_bar_hot(ctx, tracker, index);
-    let rects = bar_rects(&ctx.shared.borrow().gui, tracker.bar_hwnd);
+    let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
     let item = ctx
         .shared
         .borrow()
@@ -780,24 +931,62 @@ fn step_hot(ctx: &ApiContext, menu: u32, current: i32, delta: i32) -> i32 {
     current
 }
 
-fn mnemonic_index(ctx: &ApiContext, menu: u32, ch: u8) -> Option<i32> {
-    let items = ctx
-        .shared
-        .borrow()
-        .gui
-        .menus
-        .get(&menu)
-        .map(|m| m.items.clone())
-        .unwrap_or_default();
-    let ch = ch.to_ascii_lowercase();
+/// The first item of `items` whose mnemonic is `key` (any case, any
+/// character: "&Żółw" is Alt+Ż's, #771).
+fn mnemonic_position(items: &[MenuItem], key: u16) -> Option<i32> {
     items
         .iter()
-        .position(|item| {
-            let text = &item.text;
-            text.windows(2)
-                .any(|w| w[0] == b'&' && w[1].to_ascii_lowercase() == ch)
-        })
+        .position(|item| mnemonic_of(&item.text).is_some_and(|m| same_key(m, key)))
         .map(|p| p as i32)
+}
+
+fn mnemonic_index(ctx: &ApiContext, menu: u32, key: u16) -> Option<i32> {
+    let shared = ctx.shared.borrow();
+    mnemonic_position(shared.gui.menus.get(&menu).map_or(&[][..], |m| &m.items[..]), key)
+}
+
+/// What a character typed in a menu chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyChoice {
+    /// The item at this index: carried out (`true`) or only selected.
+    Item(i32, bool),
+    /// The menu closes.
+    Close,
+    /// Nothing (Windows beeps).
+    Nothing,
+}
+
+use crate::win32::unicode::WM_MENUCHAR;
+
+/// The owner's answer to WM_MENUCHAR for a menu of `count` items:
+/// MNC_EXECUTE (2) and MNC_SELECT (3) name an item, MNC_CLOSE (1) closes
+/// the menu, MNC_IGNORE (0) does nothing.
+fn menuchar_choice(answer: u32, count: usize) -> KeyChoice {
+    let index = answer & 0xFFFF;
+    match answer >> 16 {
+        2 | 3 if (index as usize) < count => KeyChoice::Item(index as i32, answer >> 16 == 2),
+        1 => KeyChoice::Close,
+        _ => KeyChoice::Nothing,
+    }
+}
+
+/// The item of `menu` a typed character chooses: the one whose mnemonic it
+/// is, else the one the owner names when asked by WM_MENUCHAR (the
+/// character in the low word, as UTF-16 to a Unicode window and in the
+/// code page to an ANSI one; the menu's flags, MF_POPUP or 0 for a menu
+/// bar, in the high word), as Windows asks (Wine's MENU_FindItemByKey).
+fn item_by_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker, menu: u32, key: u16) -> KeyChoice {
+    if let Some(index) = mnemonic_index(ctx, menu, key) {
+        return KeyChoice::Item(index, true);
+    }
+    if !tracker.notify {
+        return KeyChoice::Nothing;
+    }
+    let popup = menu != tracker.bar_menu;
+    let count = ctx.shared.borrow().gui.menus.get(&menu).map_or(0, |m| m.items.len());
+    let flags = if popup { MF_POPUP } else { 0 };
+    let answer = send(ctx, memory, tracker.owner, WM_MENUCHAR, u32::from(key) | (flags << 16), menu);
+    menuchar_choice(answer, count)
 }
 
 /// Run the modal menu loop. Returns the chosen command id, or 0.
@@ -845,7 +1034,7 @@ fn menu_loop(
                     }
                 }
                 if !handled && tracker.bar_hwnd != 0 && (button_down || !tracker.stack.is_empty()) {
-                    let rects = bar_rects(&ctx.shared.borrow().gui, tracker.bar_hwnd);
+                    let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
                     if let Some(index) = rects.iter().position(|r| r.contains(x, y)) {
                         if index as i32 != tracker.bar_hot {
                             open_bar_item(ctx, memory, tracker, index as i32);
@@ -863,7 +1052,7 @@ fn menu_loop(
                     continue;
                 }
                 if tracker.bar_hwnd != 0 {
-                    let rects = bar_rects(&ctx.shared.borrow().gui, tracker.bar_hwnd);
+                    let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
                     if let Some(index) = rects.iter().position(|r| r.contains(x, y)) {
                         if index as i32 == tracker.bar_hot && !tracker.stack.is_empty() {
                             break;
@@ -995,9 +1184,10 @@ fn menu_loop(
                         }
                     }
                     _ => {
-                        if let Some(ch) = ch.and_then(|c| u8::try_from(c).ok()) {
-                            if depth == 0 {
-                                if let Some(index) = mnemonic_index(ctx, tracker.bar_menu, ch) {
+                        if let Some(ch) = ch.and_then(|c| u16::try_from(c).ok()).filter(|&c| c >= 0x20) {
+                            let menu = if depth == 0 { tracker.bar_menu } else { tracker.stack[depth - 1].menu };
+                            match item_by_key(ctx, memory, tracker, menu, ch) {
+                                KeyChoice::Item(index, _) if depth == 0 => {
                                     open_bar_item(ctx, memory, tracker, index);
                                     if !tracker.stack.is_empty() {
                                         let menu = tracker.stack[0].menu;
@@ -1005,17 +1195,17 @@ fn menu_loop(
                                         set_popup_hot(ctx, memory, tracker, 0, hot);
                                     }
                                 }
-                            } else {
-                                let menu = tracker.stack[depth - 1].menu;
-                                if let Some(index) = mnemonic_index(ctx, menu, ch) {
+                                KeyChoice::Item(index, execute) => {
                                     set_popup_hot(ctx, memory, tracker, depth - 1, index);
-                                    if let Some(item) = selectable(ctx, menu, index) {
+                                    if let Some(item) = selectable(ctx, menu, index).filter(|_| execute) {
                                         if item.flags & MF_POPUP == 0 {
                                             result = item.id;
                                             break;
                                         }
                                     }
                                 }
+                                KeyChoice::Close => break,
+                                KeyChoice::Nothing => {}
                             }
                         }
                     }
@@ -1051,7 +1241,7 @@ pub fn track_menu_bar(
     if menu == 0 {
         return;
     }
-    let rects = bar_rects(&ctx.shared.borrow().gui, hwnd);
+    let rects = bar_rects(&ctx.shared.borrow(), hwnd);
     let Some(index) = rects.iter().position(|r| r.contains(x, y)) else {
         return;
     };
@@ -1090,16 +1280,6 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
     if menu == 0 {
         return;
     }
-    let start = if ch != 0 {
-        match mnemonic_index(ctx, menu, ch as u8) {
-            Some(index) => Some(index),
-            None => return,
-        }
-    } else {
-        None
-    };
-    send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
-    send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
     let mut tracker = Tracker {
         owner: hwnd,
         bar_hwnd: hwnd,
@@ -1108,6 +1288,19 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
         stack: Vec::new(),
         notify: true,
     };
+    // The character of Alt+letter: UTF-16 from a Unicode window's
+    // WM_SYSCHAR, the code page's from an ANSI one's.
+    let start = if ch != 0 {
+        let key = crate::win32::unicode::char_unit(ch);
+        match item_by_key(ctx, memory, &tracker, menu, key) {
+            KeyChoice::Item(index, _) => Some(index),
+            _ => return,
+        }
+    } else {
+        None
+    };
+    send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
+    send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
     match start {
         Some(index) => {
             open_bar_item(ctx, memory, &mut tracker, index);
@@ -1179,7 +1372,7 @@ fn track_popup(
     }
     let layout = {
         let shared = ctx.shared.borrow();
-        popup_layout(&shared.gui.menus.get(&menu).cloned().unwrap_or_default())
+        popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default())
     };
     let screen = ctx.shared.borrow().gui.screen;
     let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, flags);
@@ -1282,13 +1475,209 @@ fn translate_accelerator(
     0
 }
 
+// ── Item text in and out ─────────────────────────────────────────────────
+
+/// A string a menu function was given: UTF-16 from a W function, else as
+/// `text_from_a` takes it.
+fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+    if wide {
+        crate::win32::unicode::read_wstr(memory, va)
+    } else {
+        let bytes = read_cstr(memory, va);
+        text_from_a(ctx, memory, &bytes)
+    }
+}
+
+/// Give an item's text to a buffer of `capacity` characters at `buffer`,
+/// as GetMenuString and GetMenuItemInfo do: UTF-16 to a W caller, as
+/// `text_to_a` makes it to an A one, cut to the buffer with its NUL. No
+/// buffer (or no room): nothing written. Returns the characters written,
+/// or the text's length in the caller's characters when nothing was, and
+/// whether it was written.
+fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16], buffer: u32, capacity: u32, wide: bool) -> (u32, bool) {
+    if wide {
+        if buffer == 0 || capacity == 0 {
+            return (units.len() as u32, false);
+        }
+        let n = units.len().min(capacity as usize - 1);
+        crate::win32::unicode::write_wide(memory, buffer, &units[..n], true);
+        (n as u32, true)
+    } else {
+        let bytes = text_to_a(ctx, memory, units);
+        if buffer == 0 || capacity == 0 {
+            return (bytes.len() as u32, false);
+        }
+        let n = bytes.len().min(capacity as usize - 1);
+        let _ = write_cstr(memory, buffer, &bytes[..n]);
+        (n as u32, true)
+    }
+}
+
+// ── MENUITEMINFO ─────────────────────────────────────────────────────────
+
+const MIIM_STATE: u32 = 0x1;
+const MIIM_ID: u32 = 0x2;
+const MIIM_SUBMENU: u32 = 0x4;
+const MIIM_CHECKMARKS: u32 = 0x8;
+const MIIM_TYPE: u32 = 0x10;
+const MIIM_DATA: u32 = 0x20;
+const MIIM_STRING: u32 = 0x40;
+const MIIM_FTYPE: u32 = 0x100;
+
+/// An item's type flags (MFT_*: bitmap, owner-drawn, separator, breaks,
+/// radio check, right-justified) and state flags (MFS_*).
+const TYPE_FLAGS: u32 = 0x800 | 0x200 | 0x100 | 0x4 | 0x20 | 0x40 | 0x4000;
+const STATE_FLAGS: u32 = 0x3 | 0x8 | 0x80 | 0x1000;
+
+/// MENUITEMINFO field `index` in the process's layout: cbSize, fMask,
+/// fType, fState, wID, hSubMenu, hbmpChecked, hbmpUnchecked, dwItemData,
+/// dwTypeData, cch, hbmpItem.
+fn mii(memory: &mut dyn GuestMemory, info: u32, index: usize) -> u32 {
+    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).get32(memory, index)
+}
+
+fn set_mii(memory: &mut dyn GuestMemory, info: u32, index: usize, value: u32) {
+    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).set(memory, index, value);
+}
+
+/// The text a MENUITEMINFO sets: with MIIM_STRING, or MIIM_TYPE of a
+/// string item (MFT_STRING).
+fn info_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32, mask: u32, kind: u32, wide: bool) -> Option<Vec<u16>> {
+    let string = mask & MIIM_STRING != 0 || (mask & MIIM_TYPE != 0 && kind & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0);
+    let va = mii(memory, info, 9);
+    (string && va >= 0x10000).then(|| read_text(ctx, memory, va, wide))
+}
+
+/// InsertMenuItem(menu, item, by position, MENUITEMINFO*): an item of the
+/// info's type, state, ID or submenu and text, before the item named (at
+/// the end when there is none).
+fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    let info = args[3];
+    let mask = mii(memory, info, 1);
+    let kind = if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 { mii(memory, info, 2) } else { 0 };
+    let state = if mask & MIIM_STATE != 0 { mii(memory, info, 3) } else { 0 };
+    let id = if mask & MIIM_ID != 0 { mii(memory, info, 4) } else { 0 };
+    let submenu = if mask & MIIM_SUBMENU != 0 { mii(memory, info, 5) } else { 0 };
+    let text = info_text(ctx, memory, info, mask, kind, wide);
+    let mut flags = (kind & TYPE_FLAGS) | (state & STATE_FLAGS);
+    if submenu != 0 {
+        flags |= MF_POPUP;
+    }
+    if text.is_none() && flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 {
+        flags |= MF_SEPARATOR; // nothing to show: a separator
+    }
+    let item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu };
+    let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
+    let location = locate(ctx, args[0], args[1], by);
+    let mut shared = ctx.shared.borrow_mut();
+    let (target, index) = location.unwrap_or((args[0], usize::MAX));
+    let Some(record) = shared.gui.menus.get_mut(&target) else { return 0 };
+    let at = index.min(record.items.len());
+    record.items.insert(at, item);
+    shared.gui.mark_dirty();
+    1
+}
+
+/// SetMenuItemInfo(menu, item, by position, MENUITEMINFO*): the item
+/// named (by command, in submenus too) takes what the mask says.
+fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    let info = args[3];
+    let mask = mii(memory, info, 1);
+    let kind = mii(memory, info, 2);
+    let state = mii(memory, info, 3);
+    let id = mii(memory, info, 4);
+    let submenu = mii(memory, info, 5);
+    let text = info_text(ctx, memory, info, mask, kind, wide);
+    let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
+    let Some((menu, index)) = locate(ctx, args[0], args[1], by) else { return 0 };
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(item) = shared.gui.menus.get_mut(&menu).and_then(|m| m.items.get_mut(index)) else { return 0 };
+    if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 {
+        item.flags = (item.flags & !TYPE_FLAGS) | (kind & TYPE_FLAGS);
+    }
+    if let Some(text) = text {
+        item.text = text;
+    }
+    if mask & MIIM_STATE != 0 {
+        item.flags = (item.flags & !STATE_FLAGS) | (state & STATE_FLAGS);
+    }
+    if mask & MIIM_ID != 0 {
+        item.id = id;
+    }
+    if mask & MIIM_SUBMENU != 0 {
+        item.submenu = submenu;
+        if submenu != 0 {
+            item.flags |= MF_POPUP;
+        } else {
+            item.flags &= !MF_POPUP;
+        }
+    }
+    // A menu bar's item changed: its frame is drawn again.
+    if let Some(owner) = shared.gui.windows.iter().find(|w| w.menu == menu).map(|w| w.hwnd) {
+        if let Some(w) = shared.gui.window_mut(owner) {
+            w.nc_dirty = true;
+        }
+    }
+    shared.gui.mark_dirty();
+    1
+}
+
+/// GetMenuItemInfo(menu, item, by position, MENUITEMINFO*): what the mask
+/// asks for. The text (MIIM_STRING, or MIIM_TYPE of a string item) goes
+/// to dwTypeData, cut to cch characters with its NUL, whole to a W
+/// caller and in the code page to an A one; cch becomes the characters
+/// given, or the text's length in the caller's characters when there is
+/// no buffer (#771).
+fn get_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
+    let item = locate(ctx, args[0], args[1], by).and_then(|(menu, index)| ctx.shared.borrow().gui.menus.get(&menu).and_then(|m| m.items.get(index).cloned()));
+    let Some(item) = item else { return 0 };
+    let info = args[3];
+    let mask = mii(memory, info, 1);
+    let kind = item.flags & TYPE_FLAGS;
+    let state = item.flags & STATE_FLAGS;
+    if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 {
+        set_mii(memory, info, 2, kind);
+    }
+    if mask & MIIM_STATE != 0 {
+        set_mii(memory, info, 3, state);
+    }
+    if mask & MIIM_ID != 0 {
+        set_mii(memory, info, 4, item.id);
+    }
+    if mask & MIIM_SUBMENU != 0 {
+        set_mii(memory, info, 5, item.submenu);
+    }
+    if mask & MIIM_CHECKMARKS != 0 {
+        set_mii(memory, info, 6, 0);
+        set_mii(memory, info, 7, 0);
+    }
+    if mask & MIIM_DATA != 0 {
+        set_mii(memory, info, 8, 0);
+    }
+    if mask & (MIIM_TYPE | MIIM_STRING) != 0 {
+        if kind & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 {
+            let (va, capacity) = (mii(memory, info, 9), mii(memory, info, 10));
+            let (count, _) = give_text(ctx, memory, &item.text, va, capacity, wide);
+            set_mii(memory, info, 10, count);
+        } else {
+            set_mii(memory, info, 10, 0);
+        }
+    }
+    1
+}
+
 // ── API surface ──────────────────────────────────────────────────────────
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CreateMenu" | "CreatePopupMenu" | "GetMenuCheckMarkDimensions" => 0,
         "DestroyMenu" | "GetMenu" | "GetMenuItemCount" | "DrawMenuBar" | "IsMenu"
-        | "LoadMenuIndirectA" => 1,
+        | "LoadMenuIndirectA" | "LoadMenuIndirectW" => 1,
+        "LoadMenuW" => 2,
+        "AppendMenuW" | "InsertMenuItemA" | "InsertMenuItemW" | "SetMenuItemInfoA" | "SetMenuItemInfoW"
+        | "GetMenuItemInfoA" | "GetMenuItemInfoW" => 4,
+        "InsertMenuW" | "ModifyMenuW" | "GetMenuStringW" => 5,
         "SetMenu"
         | "GetSubMenu"
         | "GetMenuItemID"
@@ -1337,7 +1726,11 @@ pub fn dispatch(
         "CreateMenu" => ok(new_menu(ctx, false)),
         "CreatePopupMenu" => ok(new_menu(ctx, true)),
         "LoadMenuA" => ok(load_menu(ctx, memory, args[0], args[1])),
-        "LoadMenuIndirectA" => ok(load_menu_template(ctx, memory, args[0])),
+        "LoadMenuW" => {
+            let name = user::res_name_wide(memory, args[1]);
+            ok(load_menu_named(ctx, memory, args[0], name))
+        }
+        "LoadMenuIndirectA" | "LoadMenuIndirectW" => ok(load_menu_template(ctx, memory, args[0])),
         "DestroyMenu" => {
             let mut shared = ctx.shared.borrow_mut();
             fn remove(gui: &mut crate::win32::GuiState, menu: u32, depth: usize) {
@@ -1452,20 +1845,14 @@ pub fn dispatch(
                 ok(item.flags & 0xFFFF)
             }
         }
-        "GetMenuStringA" => {
+        "GetMenuStringA" | "GetMenuStringW" => {
             let Some((menu, index)) = locate(ctx, args[0], args[1], args[4]) else {
                 return ok(0);
             };
             let text = ctx.shared.borrow().gui.menus[&menu].items[index]
                 .text
                 .clone();
-            if args[2] == 0 {
-                return ok(text.len() as u32);
-            }
-            let mut text = text;
-            text.truncate(args[3].saturating_sub(1) as usize);
-            let _ = write_cstr(memory, args[2], &text);
-            ok(text.len() as u32)
+            ok(give_text(ctx, memory, &text, args[2], args[3], name.ends_with('W')).0)
         }
         "CheckMenuItem" | "EnableMenuItem" => {
             let Some((menu, index)) = locate(ctx, args[0], args[1], args[2]) else {
@@ -1519,14 +1906,16 @@ pub fn dispatch(
             ok(1)
         }
         "HiliteMenuItem" => ok(1),
-        "AppendMenuA" | "InsertMenuA" | "ModifyMenuA" => {
-            let (menu, position, flags, id, data) = if name == "AppendMenuA" {
+        "AppendMenuA" | "InsertMenuA" | "ModifyMenuA" | "AppendMenuW" | "InsertMenuW" | "ModifyMenuW" => {
+            let (menu, position, flags, id, data) = if name.starts_with("AppendMenu") {
                 (args[0], u32::MAX, args[1] | MF_BYPOSITION, args[2], args[3])
             } else {
                 (args[0], args[1], args[2], args[3], args[4])
             };
-            let text = if flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 && data != 0 {
-                read_cstr(memory, data)
+            // The item's text: whole from a W function, through the code
+            // page from a program's A one (#771).
+            let text = if flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 && data >= 0x10000 {
+                read_text(ctx, memory, data, name.ends_with('W'))
             } else {
                 Vec::new()
             };
@@ -1536,17 +1925,13 @@ pub fn dispatch(
                 text,
                 submenu: if flags & MF_POPUP != 0 { id } else { 0 },
             };
-            if name == "ModifyMenuA" {
+            if name.starts_with("ModifyMenu") {
                 let Some((target, index)) = locate(ctx, menu, position, flags) else {
                     return ok(0);
                 };
-                ctx.shared
-                    .borrow_mut()
-                    .gui
-                    .menus
-                    .get_mut(&target)
-                    .unwrap()
-                    .items[index] = item;
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.menus.get_mut(&target).unwrap().items[index] = item;
+                shared.gui.mark_dirty();
                 return ok(1);
             }
             let location = if position == u32::MAX {
@@ -1584,6 +1969,9 @@ pub fn dispatch(
             }
             ok(1)
         }
+        "InsertMenuItemA" | "InsertMenuItemW" => ok(insert_menu_item(ctx, memory, args, name.ends_with('W'))),
+        "SetMenuItemInfoA" | "SetMenuItemInfoW" => ok(set_menu_item_info(ctx, memory, args, name.ends_with('W'))),
+        "GetMenuItemInfoA" | "GetMenuItemInfoW" => ok(get_menu_item_info(ctx, memory, args, name.ends_with('W'))),
         "SetMenuItemBitmaps" => ok(1),
         "GetMenuCheckMarkDimensions" => ok(make_long(13, 13)),
         "TrackPopupMenu" | "TrackPopupMenuEx" => {
@@ -1674,7 +2062,7 @@ mod by_command {
         const NEW: u32 = 41001;
         {
             let mut shared = ctx.shared.borrow_mut();
-            let item = |flags: u32, id: u32, text: &str, submenu: u32| MenuItem { flags, id, text: text.as_bytes().to_vec(), submenu };
+            let item = |flags: u32, id: u32, text: &str, submenu: u32| MenuItem { flags, id, text: text.encode_utf16().collect(), submenu };
             shared.gui.menus.insert(FILE, GuestMenu { items: vec![item(0, NEW, "&New\tCtrl+N", 0), item(0, 41002, "&Open", 0)], popup: true });
             shared.gui.menus.insert(BAR, GuestMenu { items: vec![item(super::MF_POPUP, FILE, "&File", FILE), item(0, NEW, "+", 0), item(0, FILE, "same as a handle", 0)], popup: false });
         }
@@ -1685,5 +2073,308 @@ mod by_command {
         assert_eq!(text(&mut memory, NEW), "&New\tCtrl+N", "File's, before the bar's own");
         assert_eq!(text(&mut memory, 41002), "&Open");
         assert_eq!(text(&mut memory, FILE), "same as a handle", "an item's id before a popup's handle");
+    }
+}
+
+#[cfg(test)]
+mod unicode_text {
+    //! #771: a menu keeps its items' text in UTF-16, whole from a MENU or
+    //! MENUEX resource and from the W functions; the A functions convert
+    //! at their edge (a program's in the code page, OTW's own in UTF-8).
+    use crate::kernel::memory::GuestMemory;
+    use crate::kernel::pe::ImportName;
+    use crate::win32::nt6::testing::Sparse;
+    use crate::win32::unicode::{read_wstr, write_wide};
+    use crate::win32::{ApiContext, GuestMenu, MenuItem};
+
+    const BASE: u32 = 0x40_0000;
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    fn push_text(data: &mut Vec<u8>, text: &str) {
+        for unit in units(text).into_iter().chain([0]) {
+            data.extend(unit.to_le_bytes());
+        }
+    }
+
+    /// A MENU template: "&Plik" { "&Żółw\tCtrl+Ż" (101), "日本語 😀" (102) },
+    /// "&Ędycja" { "Emoji 😀 ✓" (201) }.
+    fn menu_template() -> Vec<u8> {
+        let mut data = vec![0, 0, 0, 0];
+        let item = |data: &mut Vec<u8>, flags: u16, id: Option<u16>, text: &str| {
+            data.extend(flags.to_le_bytes());
+            if let Some(id) = id {
+                data.extend(id.to_le_bytes());
+            }
+            push_text(data, text);
+        };
+        item(&mut data, 0x10, None, "&Plik");
+        item(&mut data, 0, Some(101), "&Żółw\tCtrl+Ż");
+        item(&mut data, 0x80, Some(102), "日本語 😀");
+        item(&mut data, 0x10 | 0x80, None, "&Ędycja");
+        item(&mut data, 0x80, Some(201), "Emoji 😀 ✓");
+        data
+    }
+
+    /// A MENUEX template: "&Żółw" { "漢字 😀" (301) }.
+    fn menuex_template() -> Vec<u8> {
+        let mut data = Vec::new();
+        data.extend(1u16.to_le_bytes());
+        data.extend(4u16.to_le_bytes());
+        data.extend(0u32.to_le_bytes());
+        let item = |data: &mut Vec<u8>, id: u32, flags: u16, text: &str| {
+            data.extend(0u32.to_le_bytes());
+            data.extend(0u32.to_le_bytes());
+            data.extend(id.to_le_bytes());
+            data.extend(flags.to_le_bytes());
+            push_text(data, text);
+            while data.len() % 4 != 0 {
+                data.push(0);
+            }
+        };
+        item(&mut data, 0, 0x01 | 0x80, "&Żółw");
+        data.extend(0u32.to_le_bytes()); // the popup's help ID
+        item(&mut data, 301, 0x80, "漢字 😀");
+        data
+    }
+
+    /// A call as OTW's own code makes it (A text in UTF-8), or as the
+    /// program's (A text in the code page).
+    fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32], program: bool) -> u32 {
+        let name = ImportName::ByName(name.into());
+        if program {
+            let _code_page = crate::win32::crt::PathText::code_page(ctx, memory.current_thread());
+            crate::win32::dispatch_forwarded(ctx, memory, "USER32.dll", &name, args, 0).unwrap().value
+        } else {
+            crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, args, 0).unwrap().value
+        }
+    }
+
+    fn string_w(ctx: &ApiContext, memory: &mut Sparse, menu: u32, item: u32, flags: u32) -> (u32, Vec<u16>) {
+        let _ = memory.write_bytes(0x19000, &[0; 256]);
+        let n = call(ctx, memory, "GetMenuStringW", &[menu, item, 0x19000, 100, flags], true);
+        (n, read_wstr(memory, 0x19000))
+    }
+
+    fn string_a(ctx: &ApiContext, memory: &mut Sparse, menu: u32, item: u32, flags: u32) -> (u32, Vec<u8>) {
+        let _ = memory.write_bytes(0x19000, &[0; 256]);
+        let n = call(ctx, memory, "GetMenuStringA", &[menu, item, 0x19000, 100, flags], true);
+        (n, crate::win32::read_cstr(memory, 0x19000))
+    }
+
+    #[test]
+    fn a_menu_resource_is_loaded_whole_by_load_menu_w_and_a() {
+        for ptr_size in [4, 8] {
+            for loader in ["LoadMenuW", "LoadMenuA", "LoadMenuW by name"] {
+                let ctx = ApiContext::default();
+                let mut memory = Sparse::new(ptr_size);
+                crate::win32::user::resource_module(&mut memory, BASE, 4, 100, &menu_template());
+                let menu = if loader == "LoadMenuW by name" {
+                    write_wide(&mut memory, 0x18000, &units("#100"), true);
+                    call(&ctx, &mut memory, "LoadMenuW", &[BASE, 0x18000], true)
+                } else {
+                    call(&ctx, &mut memory, loader, &[BASE, 100], true)
+                };
+                assert_ne!(menu, 0, "{loader} {ptr_size}");
+                let context = format!("{loader} {ptr_size}");
+                // GetMenuStringW: whole, the length in UTF-16 units (the
+                // emoji is two).
+                assert_eq!(string_w(&ctx, &mut memory, menu, 101, 0), (12, units("&Żółw\tCtrl+Ż")), "{context}");
+                assert_eq!(string_w(&ctx, &mut memory, menu, 102, 0), (6, units("日本語 😀")), "{context}");
+                assert_eq!(string_w(&ctx, &mut memory, menu, 201, 0), (10, units("Emoji 😀 ✓")), "{context}");
+                assert_eq!(string_w(&ctx, &mut memory, menu, 1, 0x400), (7, units("&Ędycja")), "{context}: a popup by position");
+                // GetMenuStringA of the program: the code page's form
+                // ('?' for what it lacks), its length in bytes.
+                assert_eq!(string_a(&ctx, &mut memory, menu, 101, 0), (12, b"&?\xF3?w\tCtrl+?".to_vec()), "{context}");
+                assert_eq!(string_a(&ctx, &mut memory, menu, 102, 0).1, b"??? ??", "{context}: one '?' a UTF-16 unit");
+                // No buffer: the length, in each side's characters.
+                assert_eq!(call(&ctx, &mut memory, "GetMenuStringW", &[menu, 102, 0, 0, 0], true), 6, "{context}");
+                assert_eq!(call(&ctx, &mut memory, "GetMenuStringA", &[menu, 102, 0, 0, 0], true), 6, "{context}");
+                // Cut to the buffer, with its NUL.
+                let _ = memory.write_bytes(0x19000, &[0xFF; 16]);
+                assert_eq!(call(&ctx, &mut memory, "GetMenuStringW", &[menu, 101, 0x19000, 4, 0], true), 3, "{context}");
+                assert_eq!(memory.read_bytes(0x19000, 8).unwrap(), [b'&', 0, 0x7B, 0x01, 0xF3, 0, 0, 0], "{context}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_menuex_template_is_loaded_whole_by_load_menu_indirect() {
+        for name in ["LoadMenuIndirectW", "LoadMenuIndirectA"] {
+            let ctx = ApiContext::default();
+            let mut memory = Sparse::new(4);
+            let _ = memory.write_bytes(0x18000, &menuex_template());
+            let menu = call(&ctx, &mut memory, name, &[0x18000], true);
+            assert_eq!(string_w(&ctx, &mut memory, menu, 0, 0x400), (5, units("&Żółw")), "{name}");
+            assert_eq!(string_w(&ctx, &mut memory, menu, 301, 0), (5, units("漢字 😀")), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_w_functions_keep_text_whole_and_the_a_ones_convert_at_their_edge() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let menu = call(&ctx, &mut memory, "CreatePopupMenu", &[], true);
+        write_wide(&mut memory, 0x18000, &units("Zażółć 😀"), true);
+        assert_eq!(call(&ctx, &mut memory, "AppendMenuW", &[menu, 0, 1, 0x18000], true), 1);
+        write_wide(&mut memory, 0x18100, &units("日本語"), true);
+        assert_eq!(call(&ctx, &mut memory, "InsertMenuW", &[menu, 0, 0x400, 2, 0x18100], true), 1);
+        // A program's A text is in the code page (0xE9: é).
+        let _ = memory.write_bytes(0x18200, b"caf\xE9\0");
+        assert_eq!(call(&ctx, &mut memory, "AppendMenuA", &[menu, 0, 3, 0x18200], true), 1);
+        // OTW's own A text is UTF-8.
+        let _ = memory.write_bytes(0x18300, "Żółw\0".as_bytes());
+        assert_eq!(call(&ctx, &mut memory, "AppendMenuA", &[menu, 0, 4, 0x18300], false), 1);
+        assert_eq!(string_w(&ctx, &mut memory, menu, 1, 0).1, units("Zażółć 😀"));
+        assert_eq!(string_w(&ctx, &mut memory, menu, 0, 0x400).1, units("日本語"), "inserted first");
+        assert_eq!(string_w(&ctx, &mut memory, menu, 3, 0).1, units("café"));
+        assert_eq!(string_w(&ctx, &mut memory, menu, 4, 0).1, units("Żółw"));
+        // OTW's own GetMenuStringA: UTF-8, its length in bytes.
+        let _ = memory.write_bytes(0x19000, &[0; 32]);
+        assert_eq!(call(&ctx, &mut memory, "GetMenuStringA", &[menu, 4, 0x19000, 32, 0], false), "Żółw".len() as u32);
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x19000), "Żółw".as_bytes());
+        // ModifyMenuW: whole.
+        write_wide(&mut memory, 0x18400, &units("Ędycja ✓"), true);
+        assert_eq!(call(&ctx, &mut memory, "ModifyMenuW", &[menu, 3, 0, 3, 0x18400], true), 1);
+        assert_eq!(string_w(&ctx, &mut memory, menu, 3, 0).1, units("Ędycja ✓"));
+    }
+
+    #[test]
+    fn menu_item_info_sets_and_gives_text_whole_with_cch_in_each_sides_units() {
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = Sparse::new(ptr_size);
+            let bar = call(&ctx, &mut memory, "CreateMenu", &[], true);
+            let file = call(&ctx, &mut memory, "CreatePopupMenu", &[], true);
+            const INFO: u32 = 0x17000;
+            let fill = |memory: &mut Sparse, mask: u32, id: u32, submenu: u32, text: u32, cch: u32| {
+                let _ = memory.write_bytes(INFO, &[0; 80]);
+                for (index, value) in [(0, if ptr_size == 8 { 80 } else { 48 }), (1, mask), (4, id), (5, submenu), (9, text), (10, cch)] {
+                    super::set_mii(memory, INFO, index, value);
+                }
+            };
+            // InsertMenuItemW: a popup "&Plik ✓" on the bar, "Zażółć 😀" in it.
+            write_wide(&mut memory, 0x18000, &units("&Plik ✓"), true);
+            fill(&mut memory, super::MIIM_STRING | super::MIIM_SUBMENU, 0, file, 0x18000, 0);
+            assert_eq!(call(&ctx, &mut memory, "InsertMenuItemW", &[bar, 0, 1, INFO], true), 1);
+            write_wide(&mut memory, 0x18100, &units("Zażółć 😀"), true);
+            fill(&mut memory, super::MIIM_STRING | super::MIIM_ID, 7, 0, 0x18100, 0);
+            assert_eq!(call(&ctx, &mut memory, "InsertMenuItemW", &[file, 0, 1, INFO], true), 1);
+            // GetMenuItemInfoW by command through the bar (in its popup):
+            // no buffer, the length in units; a buffer, whole; a short one,
+            // cut with its NUL, cch the units given.
+            fill(&mut memory, super::MIIM_STRING, 0, 0, 0, 0);
+            assert_eq!(call(&ctx, &mut memory, "GetMenuItemInfoW", &[bar, 7, 0, INFO], true), 1);
+            assert_eq!(super::mii(&mut memory, INFO, 10), 9, "{ptr_size}");
+            fill(&mut memory, super::MIIM_STRING, 0, 0, 0x19000, 10);
+            assert_eq!(call(&ctx, &mut memory, "GetMenuItemInfoW", &[bar, 7, 0, INFO], true), 1);
+            assert_eq!((super::mii(&mut memory, INFO, 10), read_wstr(&mut memory, 0x19000)), (9, units("Zażółć 😀")), "{ptr_size}");
+            fill(&mut memory, super::MIIM_STRING, 0, 0, 0x19100, 4);
+            call(&ctx, &mut memory, "GetMenuItemInfoW", &[bar, 7, 0, INFO], true);
+            assert_eq!((super::mii(&mut memory, INFO, 10), read_wstr(&mut memory, 0x19100)), (3, units("Zaż")), "{ptr_size}");
+            // GetMenuItemInfoA of the program: the code page's form.
+            fill(&mut memory, super::MIIM_STRING, 0, 0, 0x19200, 32);
+            call(&ctx, &mut memory, "GetMenuItemInfoA", &[bar, 7, 0, INFO], true);
+            assert_eq!(crate::win32::read_cstr(&mut memory, 0x19200), b"Za?\xF3?? ??", "{ptr_size}");
+            assert_eq!(super::mii(&mut memory, INFO, 10), 9);
+            // SetMenuItemInfoW by command, in the popup: whole.
+            write_wide(&mut memory, 0x18200, &units("漢字 ✓"), true);
+            fill(&mut memory, super::MIIM_STRING, 0, 0, 0x18200, 0);
+            assert_eq!(call(&ctx, &mut memory, "SetMenuItemInfoW", &[bar, 7, 0, INFO], true), 1);
+            assert_eq!(string_w(&ctx, &mut memory, file, 7, 0).1, units("漢字 ✓"));
+            // The bar's popup by position.
+            assert_eq!(string_w(&ctx, &mut memory, bar, 0, 0x400).1, units("&Plik ✓"));
+            assert_eq!(super::locate(&ctx, bar, 0, 0x400).map(|(m, i)| ctx.shared.borrow().gui.menus[&m].items[i].submenu), Some(file));
+        }
+    }
+
+    #[test]
+    fn a_mnemonic_is_any_character_matched_without_case() {
+        let item = |text: &str| MenuItem { text: units(text), ..MenuItem::default() };
+        let items = [item("&Plik"), item("&&Nie && to"), item("&Żółw"), item("日本語(&J)"), item("&Ędycja")];
+        assert_eq!(super::mnemonic_of(&units("&&a &b")), Some(u16::from(b'b')), "a doubled & is no mnemonic");
+        assert_eq!(super::mnemonic_of(&units("koniec&")), None);
+        let key = |c: char| c as u16;
+        assert_eq!(super::mnemonic_position(&items, key('p')), Some(0));
+        assert_eq!(super::mnemonic_position(&items, key('ż')), Some(2), "a Polish key, lower case");
+        assert_eq!(super::mnemonic_position(&items, key('Ż')), Some(2));
+        assert_eq!(super::mnemonic_position(&items, key('ę')), Some(4));
+        assert_eq!(super::mnemonic_position(&items, key('j')), Some(3));
+        assert_eq!(super::mnemonic_position(&items, key('n')), None, "&&N is no mnemonic");
+        // Stripped for drawing: && as &, the mnemonics' units marked.
+        assert_eq!(super::strip_mnemonics(&units("&&a &Żółw")), (units("&a Żółw"), vec![3]));
+    }
+
+    #[test]
+    fn wm_menuchar_answers_choose_close_or_ignore() {
+        use super::KeyChoice::*;
+        assert_eq!(super::menuchar_choice(0x0002_0001, 3), Item(1, true), "MNC_EXECUTE");
+        assert_eq!(super::menuchar_choice(0x0003_0002, 3), Item(2, false), "MNC_SELECT");
+        assert_eq!(super::menuchar_choice(0x0002_0005, 3), Nothing, "past the items");
+        assert_eq!(super::menuchar_choice(0x0001_0000, 3), Close, "MNC_CLOSE");
+        assert_eq!(super::menuchar_choice(0, 3), Nothing, "MNC_IGNORE");
+        // The character to an ANSI window in the code page, to a Unicode
+        // one as UTF-16; the flags kept.
+        use crate::win32::unicode::menuchar_wparam;
+        assert_eq!(menuchar_wparam(0x0010_00E9, false), 0x0010_00E9, "é: in the code page");
+        assert_eq!(menuchar_wparam(0x0010_017B, false), 0x0010_003F, "Ż: '?'");
+        assert_eq!(menuchar_wparam(0x0010_65E5, false), 0x0010_003F, "日: '?'");
+        assert_eq!(menuchar_wparam(0x0010_017B, true), 0x0010_017B);
+    }
+
+    /// The menu bar and a popup draw a label past the code page with its
+    /// own glyphs (the face's, the rest linked), measured as drawn, its
+    /// mnemonic underlined under its character; the code page's labels as
+    /// before.
+    #[test]
+    fn menu_labels_past_the_code_page_are_drawn_with_their_own_glyphs() {
+        use crate::win32::ttfont::FaceLine;
+        let db = crate::win32::fonts::db();
+        if !["DejaVu Sans", "Droid Sans Fallback", "Noto Emoji"].iter().all(|f| db.family_index(f).is_some()) {
+            eprintln!("skipping: the fonts folder lacks OTW's linked fonts");
+            return;
+        }
+        let ctx = ApiContext::default();
+        let face = super::menu_face();
+        {
+            let shared = ctx.shared.borrow();
+            let plain = super::menu_line(&shared, face, &units("Zapisz &jako"));
+            assert!(matches!(plain.line, FaceLine::Bytes(_)));
+            assert_eq!(plain.underlines, vec![(face.text_width(b"Zapisz "), face.advance(b'j'))]);
+            assert_eq!(plain.width, face.text_width(b"Zapisz jako"));
+            let polish = super::menu_line(&shared, face, &units("Plik &Żółw 日本語 😀"));
+            let FaceLine::Mixed(mixed) = &polish.line else { panic!("linked") };
+            assert_eq!(mixed.units, units("Plik Żółw 日本語 😀").len(), "whole");
+            let advances = mixed.unit_advances();
+            assert_eq!(polish.underlines, vec![(advances[..5].iter().sum(), advances[5])], "under Ż");
+            assert_eq!(polish.width, mixed.width());
+        }
+        // The bar: a window with a menu bar of one label.
+        let shot = |label: &str| {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.menus.insert(0x6000, GuestMenu { items: vec![MenuItem { flags: 0, id: 1, text: units(label), submenu: 0 }], popup: false });
+            shared.gui.windows.retain(|w| w.hwnd != 0x20);
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, menu: 0x6000, style: crate::win32::user::WS_CAPTION | crate::win32::user::WS_VISIBLE, visible: true, width: 300, height: 100, ..Default::default() });
+            crate::win32::user::paint_nc(&mut shared, 0x20);
+            let rects = super::bar_rects(&shared, 0x20);
+            let surface = shared.gdi.surfaces.get(&0x20).unwrap();
+            let pixels: Vec<u32> = (0..60).flat_map(|y| (0..300).map(move |x| (x, y))).map(|(x, y)| surface.get(x, y).unwrap_or(0)).collect();
+            (pixels, rects[0].width())
+        };
+        let name = "&Żółw 漢字";
+        let (whole, width) = shot(name);
+        let (code_page, _) = shot(&crate::win32::unicode::ansi_to_string(&crate::win32::unicode::wide_to_ansi(&units(name))));
+        assert_ne!(whole, code_page, "drawn with its own glyphs, not '?'");
+        let measured = super::menu_line(&ctx.shared.borrow(), face, &units(name)).width;
+        assert_eq!(width, measured + 12, "the bar's item as wide as its label is drawn");
+        // A popup: as wide as its widest label, drawn whole.
+        let menu = GuestMenu { items: vec![MenuItem { text: units("日本語のテキスト\tCtrl+Ż"), id: 1, ..Default::default() }], popup: true };
+        let shared = ctx.shared.borrow();
+        let lines = super::popup_lines(&shared, &menu);
+        let layout = super::popup_layout(&shared, &menu);
+        assert_eq!(layout.width, 3 + 20 + lines[0].0.width + 24 + lines[0].1.as_ref().unwrap().width + 20 + 3);
+        assert!(matches!(lines[0].1.as_ref().unwrap().line, FaceLine::Mixed(_)), "the accelerator's Ż linked too");
     }
 }

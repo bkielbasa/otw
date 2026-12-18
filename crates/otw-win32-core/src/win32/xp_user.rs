@@ -72,11 +72,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "MapVirtualKeyExW" | "MapVirtualKeyExA" | "GetKeyNameTextW" | "GetKeyNameTextA" | "AttachThreadInput"
         | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" => 3,
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo"
-        | "DrawFrameControl" | "AppendMenuW" | "GetSystemPaletteEntries"
-        | "GetMenuItemInfoW" | "GetMenuItemInfoA" | "DragQueryFileW" | "DragQueryFileA"
-        | "InsertMenuItemA" | "InsertMenuItemW" | "SetMenuItemInfoA" | "MessageBoxW" => 4,
+        | "DrawFrameControl" | "GetSystemPaletteEntries"
+        | "DragQueryFileW" | "DragQueryFileA" | "MessageBoxW" => 4,
         "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
-        "InsertMenuW" | "ModifyMenuW" | "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
+        "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
         | "SHGetFileInfoW" | "SHGetFileInfoA" => 5,
         "SendMessageCallbackW" | "SendMessageCallbackA" => 6,
         _ => return None,
@@ -194,13 +193,6 @@ fn key_name(scan: u32, extended: bool) -> String {
             }
         }
     }
-}
-
-/// MF_ flags of a menu item to MENUITEMINFO type and state.
-fn item_type_state(flags: u32) -> (u32, u32) {
-    let kind = flags & (0x800 | 0x200 | 0x100 | 0x4 | 0x20 | 0x40 | 0x4000);
-    let state = flags & (0x3 | 0x8 | 0x80 | 0x1000);
-    (kind, state)
 }
 
 /// A colour DrawFrameControl fills with: a system colour's, or its own.
@@ -567,138 +559,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     match name {
-        // ── Menus ──
-        "AppendMenuW" | "InsertMenuW" | "ModifyMenuW" => {
-            // The item is a string unless the flags make it a bitmap,
-            // owner-drawn item or separator.
-            let (flags_index, item_index) = if name == "AppendMenuW" { (1, 3) } else { (2, 4) };
-            let mut a_args = args[..count].to_vec();
-            let string = args[flags_index] & (0x4 | 0x100 | 0x800) == 0 && args[item_index] >= 0x10000;
-            let temp = if string {
-                let text = wide_text(memory, args[item_index]);
-                temp_string(ctx, memory, &text)
-            } else {
-                0
-            };
-            if string {
-                a_args[item_index] = temp;
-            }
-            let result = call(ctx, memory, "USER32.dll", &name.replace('W', "A"), &a_args);
-            free(ctx, temp);
-            ok(result)
-        }
-        "InsertMenuItemA" | "InsertMenuItemW" => {
-            // InsertMenuItem(menu, item, by position, MENUITEMINFO*): as
-            // InsertMenu with the item's type, state, ID or submenu, text.
-            let info = args[3];
-            let mask = mii(memory, info, 1);
-            let kind = if mask & 0x110 != 0 { mii(memory, info, 2) } else { 0 };
-            let state = if mask & 1 != 0 { mii(memory, info, 3) } else { 0 };
-            let id = if mask & 2 != 0 { mii(memory, info, 4) } else { 0 };
-            let submenu = if mask & 4 != 0 { mii(memory, info, 5) } else { 0 };
-            let data = mii(memory, info, 9);
-            let mut flags = (kind | state) & !0x10 | if args[2] != 0 { 0x400 } else { 0 };
-            if submenu != 0 {
-                flags |= 0x10; // MF_POPUP
-            }
-            let textual = flags & 0x904 == 0 && mask & 0x50 != 0 && data >= 0x10000;
-            let text = if textual {
-                let text = if name.ends_with('W') { wide_text(memory, data) } else { read_cstr(memory, data) };
-                temp_string(ctx, memory, &text)
-            } else {
-                0
-            };
-            if !textual && flags & 0x904 == 0 {
-                flags |= 0x800; // nothing to show: a separator
-            }
-            let item_id = if submenu != 0 { submenu } else { id };
-            let result = call(ctx, memory, "USER32.dll", "InsertMenuA", &[args[0], args[1], flags, item_id, text]);
-            free(ctx, text);
-            ok(result)
-        }
-        "SetMenuItemInfoA" => {
-            let mask = mii(memory, args[3], 1);
-            let state = mii(memory, args[3], 3);
-            let id = mii(memory, args[3], 4);
-            let submenu = mii(memory, args[3], 5);
-            let text_va = mii(memory, args[3], 9);
-            let text = (mask & 0x50 != 0 && text_va >= 0x10000).then(|| read_cstr(memory, text_va));
-            let mut shared = ctx.shared.borrow_mut();
-            let item = shared.gui.menus.get_mut(&args[0]).and_then(|menu| {
-                if args[2] != 0 {
-                    menu.items.get_mut(args[1] as usize)
-                } else {
-                    menu.items.iter_mut().find(|item| item.id == args[1])
-                }
-            });
-            let Some(item) = item else { return ok(0) };
-            if let Some(text) = text {
-                item.text = text;
-            }
-            if mask & 1 != 0 {
-                item.flags = (item.flags & !0x108B) | (state & 0x108B);
-            }
-            if mask & 2 != 0 {
-                item.id = id;
-            }
-            if mask & 4 != 0 {
-                item.submenu = submenu;
-                if submenu != 0 {
-                    item.flags |= 0x10;
-                }
-            }
-            shared.gui.mark_dirty();
-            ok(1)
-        }
-        "GetMenuItemInfoW" | "GetMenuItemInfoA" => {
-            // GetMenuItemInfo(menu, item, by position, MENUITEMINFO*)
-            let item = {
-                let shared = ctx.shared.borrow();
-                shared.gui.menus.get(&args[0]).and_then(|menu| {
-                    if args[2] != 0 {
-                        menu.items.get(args[1] as usize).cloned()
-                    } else {
-                        menu.items.iter().find(|item| item.id == args[1]).cloned()
-                    }
-                })
-            };
-            let Some(item) = item else { return ok(0) };
-            let info = args[3];
-            let mask = mii(memory, info, 1);
-            let (kind, state) = item_type_state(item.flags);
-            if mask & (0x10 | 0x100) != 0 {
-                set_mii(memory, info, 2, kind);
-            }
-            if mask & 0x1 != 0 {
-                set_mii(memory, info, 3, state);
-            }
-            if mask & 0x2 != 0 {
-                set_mii(memory, info, 4, item.id);
-            }
-            if mask & 0x4 != 0 {
-                set_mii(memory, info, 5, item.submenu);
-            }
-            if mask & 0x8 != 0 {
-                set_mii(memory, info, 6, 0);
-                set_mii(memory, info, 7, 0);
-            }
-            if mask & 0x20 != 0 {
-                set_mii(memory, info, 8, 0);
-            }
-            if mask & (0x10 | 0x40) != 0 && kind & 0x904 == 0 {
-                let (va, capacity) = (mii(memory, info, 9), mii(memory, info, 10));
-                if va != 0 && capacity > 0 {
-                    let n = item.text.len().min(capacity as usize - 1);
-                    if name.ends_with('W') {
-                        unicode::write_wide(memory, va, &unicode::ansi_to_wide(&item.text[..n]), true);
-                    } else {
-                        let _ = memory.write_bytes(va, &[&item.text[..n], b"\0"].concat());
-                    }
-                }
-                set_mii(memory, info, 10, item.text.len() as u32);
-            }
-            ok(1)
-        }
         "GetMenuItemRect" | "GetMenuBarInfo" => ok(0),
         "wsprintfW" | "wvsprintfW" => {
             // %s and %c are wide here and %S/%C narrow: swap them for the
@@ -1663,13 +1523,3 @@ mod tests {
     }
 }
 
-/// MENUITEMINFO field `index` in the process's layout: cbSize, fMask,
-/// fType, fState, wID, hSubMenu, hbmpChecked, hbmpUnchecked, dwItemData,
-/// dwTypeData, cch, hbmpItem.
-pub(crate) fn mii(memory: &mut dyn GuestMemory, info: u32, index: usize) -> u32 {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).get32(memory, index)
-}
-
-fn set_mii(memory: &mut dyn GuestMemory, info: u32, index: usize, value: u32) {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).set(memory, index, value);
-}
