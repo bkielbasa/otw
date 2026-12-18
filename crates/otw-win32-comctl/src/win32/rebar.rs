@@ -21,6 +21,13 @@
 //! its parent RBN_HEIGHTCHANGE when its height changes, and RB_SIZETORECT
 //! and RBS_AUTOSIZE (RBN_AUTOSIZE) break rows and grow
 //! RBBS_VARIABLEHEIGHT bands to fill a height (#792).
+//!
+//! Each layout tells the parent RBN_CHILDSIZE for every band's child
+//! (which may change where it goes; a combo box keeps its height) and
+//! RBN_AUTOBREAK before a band goes to a new row because it does not fit
+//! (the parent may keep it in its row). A chevron is drawn hot under the
+//! pointer and pushed while RBN_CHEVRONPUSHED is handled, the theme's
+//! RP_CHEVRON in a themed bar, which also draws its top edge (#800).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -51,6 +58,11 @@ const NMREBAR: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::D, F
 const NMREBARCHEVRON: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::D, F::P, F::A(4), F::P]);
 /// NMRBAUTOSIZE: the NMHDR, fChanged, rcTarget, rcActual.
 const NMRBAUTOSIZE: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::A(4), F::A(4)]);
+/// NMREBARCHILDSIZE: the NMHDR, uBand, wID, rcChild, rcBand.
+const NMREBARCHILDSIZE: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::D, F::A(4), F::A(4)]);
+/// NMREBARAUTOBREAK: the NMHDR, uBand, wID, lParam, uMsg, fStyleCurrent,
+/// fAutoBreak.
+const NMREBARAUTOBREAK: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::D, F::P, F::D, F::D, F::D]);
 
 const RBBIM_STYLE: u32 = 0x1;
 const RBBIM_COLORS: u32 = 0x2;
@@ -150,8 +162,10 @@ pub const RBN_LAYOUTCHANGED: u32 = -833i32 as u32;
 pub const RBN_AUTOSIZE: u32 = -834i32 as u32;
 pub const RBN_BEGINDRAG: u32 = -835i32 as u32;
 pub const RBN_ENDDRAG: u32 = -836i32 as u32;
+pub const RBN_CHILDSIZE: u32 = -839i32 as u32;
 pub const RBN_CHEVRONPUSHED: u32 = -841i32 as u32;
 pub const RBN_MINMAX: u32 = -852i32 as u32;
+pub const RBN_AUTOBREAK: u32 = -853i32 as u32;
 /// NMREBAR's dwMask: which of wID, fStyle and lParam it holds.
 const RBNM_ID: u32 = 1;
 const RBNM_STYLE: u32 = 2;
@@ -162,6 +176,11 @@ pub const RBHT_CAPTION: u32 = 2;
 pub const RBHT_CLIENT: u32 = 3;
 pub const RBHT_GRABBER: u32 = 4;
 pub const RBHT_CHEVRON: u32 = 8;
+// RBHT_SPLITTER (0x10) is never answered: Microsoft's RBHITTESTINFO page
+// says only "the point was in the rebar band's splitter", no rebar style
+// or band style documented for comctl32 6 gives a band a splitter, and
+// Wine's rebar.c has none to follow (#800). The theme's RP_SPLITTER parts
+// are drawn by nothing here either.
 
 const WM_NOTIFY: u32 = 0x004E;
 const WM_SETCURSOR: u32 = 0x0020;
@@ -171,6 +190,7 @@ const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_LBUTTONDBLCLK: u32 = 0x0203;
 const WM_CAPTURECHANGED: u32 = 0x0215;
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 #[derive(Clone, Debug, Default)]
 pub struct Band {
@@ -217,6 +237,9 @@ pub struct Band {
     min_height: i32,
     /// Its row's height before it (cyRowSoFar, for RB_SIZETORECT).
     row_so_far: i32,
+    /// The last layout started a row with it because it did not fit
+    /// (an automatic break, RBN_AUTOBREAK).
+    auto_break: bool,
 }
 
 impl Band {
@@ -270,6 +293,13 @@ pub struct Rebar {
     drag: Option<Drag>,
     /// The bar is sizing itself: its WM_SIZE is not laid out again.
     resizing: bool,
+    /// The band whose chevron is hot (the pointer over it, Wine's
+    /// DRAW_CHEVRONHOT) and the one whose chevron is pushed while its
+    /// RBN_CHEVRONPUSHED is handled (DRAW_CHEVRONPUSHED).
+    chevron_hot: Option<usize>,
+    chevron_pushed: Option<usize>,
+    /// The message the bar is handling: NMREBARAUTOBREAK's uMsg.
+    message: u32,
 }
 
 impl Default for Rebar {
@@ -287,6 +317,9 @@ impl Default for Rebar {
             notify: 0,
             drag: None,
             resizing: false,
+            chevron_hot: None,
+            chevron_pushed: None,
+            message: 0,
         }
     }
 }
@@ -587,7 +620,15 @@ fn set_heights(rebar: &mut Rebar, bands: &[usize], top: i32) -> i32 {
 /// bottom, each as tall as its tallest band with RBS_VARHEIGHT, else all
 /// as tall as the tallest of all. With RBS_BANDBORDERS 2 pixels between
 /// bands and between rows. The bands' height.
+#[cfg(test)]
 fn relayout(rebar: &mut Rebar, width: i32) -> i32 {
+    relayout_keeping(rebar, width, &[])
+}
+
+/// `relayout`, the bands `kept` (whose RBN_AUTOBREAK the parent
+/// refused) left in their row when they do not fit; each band's
+/// `auto_break` says whether it starts a row only because it did not.
+fn relayout_keeping(rebar: &mut Rebar, width: i32, kept: &[usize]) -> i32 {
     let sep = sep_width(rebar);
     let visible = rebar.visible();
     for &i in &visible {
@@ -601,14 +642,18 @@ fn relayout(rebar: &mut Rebar, width: i32) -> i32 {
     let mut rows: Vec<Vec<usize>> = Vec::new();
     let mut x_min = 0;
     for &i in &visible {
-        let band = &rebar.bands[i];
-        if rows.last().is_some_and(|row| !row.is_empty()) && (band.style & RBBS_BREAK != 0 || x_min + band.min_band > width) {
+        let (style, min_band) = (rebar.bands[i].style, rebar.bands[i].min_band);
+        let started = rows.last().is_some_and(|row| !row.is_empty());
+        let forced = style & RBBS_BREAK != 0;
+        let auto = started && !forced && x_min + min_band > width && !kept.contains(&i);
+        rebar.bands[i].auto_break = auto;
+        if started && (forced || auto) {
             rows.push(Vec::new());
             x_min = 0;
         } else {
             x_min += sep;
         }
-        x_min += band.min_band;
+        x_min += min_band;
         if rows.is_empty() {
             rows.push(Vec::new());
         }
@@ -856,13 +901,27 @@ fn notify_target(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
 /// Send the bar's parent WM_NOTIFY with a structure of `size` bytes, its
 /// NMHDR filled and the rest by `fill`; the answer.
 fn send_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, size: u32, fill: impl FnOnce(&mut dyn GuestMemory, u32)) -> u32 {
+    send_notify_reading(ctx, memory, hwnd, code, size, fill, |_, _| ()).map_or(0, |(result, ())| result)
+}
+
+/// `send_notify`, then `read` the structure as the parent left it
+/// (None: nobody to tell).
+fn send_notify_reading<R>(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    code: u32,
+    size: u32,
+    fill: impl FnOnce(&mut dyn GuestMemory, u32),
+    read: impl FnOnce(&mut dyn GuestMemory, u32) -> R,
+) -> Option<(u32, R)> {
     let (parent, id) = notify_target(ctx, hwnd);
     if parent == 0 {
-        return 0;
+        return None;
     }
     let block = user::scratch(ctx, size);
     if block == 0 {
-        return 0;
+        return None;
     }
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let view = View::new(memory, &crate::win32::x64::NMHDR, block);
@@ -871,8 +930,9 @@ fn send_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: 
     view.set(memory, 2, code);
     fill(memory, block);
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    let read = read(memory, block);
     user::free_scratch(ctx, block);
-    result
+    Some((result, read))
 }
 
 /// An NMREBAR notification about band `band` (None: uBand -1), with
@@ -1041,14 +1101,48 @@ fn parts(rebar: &Rebar, placed: &Placed) -> Parts {
     }
 }
 
-/// Move the visible bands' children where their bands' parts say.
+/// Move the visible bands' children where their bands' parts say
+/// (Wine's REBAR_MoveChildWindows): RBN_CHILDSIZE first for each, even
+/// when it does not move, with the child's rectangle (which the parent
+/// may change) and the band's past its header; a combo box (or
+/// ComboBoxEx) kept as tall as it is and centred in its rectangle.
 fn move_children(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let rebar = with_rebar(ctx, hwnd, |r| r.clone());
     for placed in placed(&rebar) {
         let band = &rebar.bands[placed.index];
         if band.child != 0 {
-            let c = parts(&rebar, &placed).child;
-            user::set_window_pos(ctx, memory, band.child, 0, c.left, c.top, c.width().max(0), c.height().max(0), 0x4 | 0x10);
+            let mut c = parts(&rebar, &placed).child;
+            let mut past_header = placed.rect;
+            if rebar.vertical() {
+                past_header.top += placed.header.width;
+            } else {
+                past_header.left += placed.header.width;
+            }
+            let size = NMREBARCHILDSIZE.size(memory.ptr_size() == 8);
+            let fill = |memory: &mut dyn GuestMemory, block: u32| {
+                let v = View::new(memory, &NMREBARCHILDSIZE, block);
+                v.set(memory, 4, placed.index as u32);
+                v.set(memory, 5, band.id);
+                let _ = crate::win32::gdi::write_rect(memory, v.at(6), c);
+                let _ = crate::win32::gdi::write_rect(memory, v.at(7), past_header);
+            };
+            let read = |memory: &mut dyn GuestMemory, block: u32| {
+                let at = View::new(memory, &NMREBARCHILDSIZE, block).at(6);
+                crate::win32::gdi::read_rect(memory, at)
+            };
+            if let Some((_, Some(changed))) = send_notify_reading(ctx, memory, hwnd, RBN_CHILDSIZE, size, fill, read) {
+                c = changed;
+            }
+            let combo = ctx.shared.borrow().gui.window(band.child).map(|w| (w.class.eq_ignore_ascii_case("ComboBox") || w.class.eq_ignore_ascii_case("ComboBoxEx32"), w.height));
+            match combo {
+                Some((true, height)) => {
+                    let top = (c.top + c.bottom - height) / 2;
+                    user::set_window_pos(ctx, memory, band.child, 0, c.left, top, c.width().max(0), height, 0x4 | 0x10);
+                }
+                _ => {
+                    user::set_window_pos(ctx, memory, band.child, 0, c.left, c.top, c.width().max(0), c.height().max(0), 0x4 | 0x10);
+                }
+            }
         }
     }
     let mut shared = ctx.shared.borrow_mut();
@@ -1072,12 +1166,8 @@ fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
         window.nc_override = (style & WS_BORDER != 0).then_some((EDGE, EDGE, EDGE, EDGE));
     }
-    let (old, new) = with_rebar(ctx, hwnd, |r| {
-        let old = r.calc;
-        let height = if r.bands.is_empty() { r.rows = 0; old.1 } else { relayout(r, width) };
-        r.calc = (width, height);
-        (old.1, height)
-    });
+    let old = with_rebar(ctx, hwnd, |r| r.calc.1);
+    let new = lay_out_breaks(ctx, memory, hwnd, width);
     move_children(ctx, memory, hwnd);
     force_resize(ctx, memory, hwnd);
     if old != new {
@@ -1086,6 +1176,63 @@ fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             auto_size(ctx, memory, hwnd, false);
         }
     }
+}
+
+/// Lay the bands out `width` wide, asking the parent with RBN_AUTOBREAK
+/// (comctl32 6) before each break that appears because a band does not
+/// fit: one the last layout did not make already. A band whose
+/// fAutoBreak the parent clears stays in its row, and the bar is laid
+/// out again. The bands' height.
+fn lay_out_breaks(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, width: i32) -> i32 {
+    let before: Vec<bool> = with_rebar(ctx, hwnd, |r| r.bands.iter().map(|b| b.auto_break).collect());
+    let mut asked = Vec::new();
+    let mut kept = Vec::new();
+    loop {
+        let (height, breaks) = with_rebar(ctx, hwnd, |r| {
+            let height = if r.bands.is_empty() {
+                r.rows = 0;
+                r.calc.1
+            } else {
+                relayout_keeping(r, width, &kept)
+            };
+            r.calc = (width, height);
+            (height, (0..r.bands.len()).filter(|&i| r.bands[i].auto_break).collect::<Vec<usize>>())
+        });
+        let mut again = false;
+        for i in breaks {
+            if asked.contains(&i) || before.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            asked.push(i);
+            if !notify_auto_break(ctx, memory, hwnd, i) {
+                kept.push(i);
+                again = true;
+                break;
+            }
+        }
+        if !again {
+            return height;
+        }
+    }
+}
+
+/// RBN_AUTOBREAK about band `index`: its wID, lParam and style, the
+/// message the bar is handling, fAutoBreak TRUE; whether the parent
+/// left it so.
+fn notify_auto_break(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> bool {
+    let Some((band, message)) = with_rebar(ctx, hwnd, |r| r.bands.get(index).cloned().map(|b| (b, r.message))) else { return true };
+    let size = NMREBARAUTOBREAK.size(memory.ptr_size() == 8);
+    let fill = |memory: &mut dyn GuestMemory, block: u32| {
+        let v = View::new(memory, &NMREBARAUTOBREAK, block);
+        v.set(memory, 4, index as u32);
+        v.set(memory, 5, band.id);
+        v.set(memory, 6, band.lparam);
+        v.set(memory, 7, message);
+        v.set(memory, 8, band.style);
+        v.set(memory, 9, 1);
+    };
+    let read = |memory: &mut dyn GuestMemory, block: u32| View::new(memory, &NMREBARAUTOBREAK, block).get32(memory, 9) != 0;
+    send_notify_reading(ctx, memory, hwnd, RBN_AUTOBREAK, size, fill, read).is_none_or(|(_, allowed)| allowed)
 }
 
 /// The bar's client height in the layout's direction.
@@ -1525,13 +1672,17 @@ fn release_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 }
 
 /// RBN_CHEVRONPUSHED (Wine's REBAR_PushChevron): the band, its wID and
-/// lParam, the chevron's rectangle and `lparam`.
+/// lParam, the chevron's rectangle and `lparam`; the chevron drawn
+/// pushed (at once) while the parent handles it, as before after.
 fn push_chevron(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, lparam: u32) -> bool {
     let rebar = with_rebar(ctx, hwnd, |r| r.clone());
     let Some(band) = rebar.bands.get(index) else { return false };
     let chevron = placed(&rebar).into_iter().find(|p| p.index == index).and_then(|p| parts(&rebar, &p).chevron).unwrap_or_default();
     let size = NMREBARCHEVRON.size(memory.ptr_size() == 8);
     let (id, band_lparam) = (band.id, band.lparam);
+    with_rebar(ctx, hwnd, |r| r.chevron_pushed = Some(index));
+    redraw(ctx, hwnd);
+    user::update_window(ctx, memory, hwnd);
     send_notify(ctx, memory, hwnd, RBN_CHEVRONPUSHED, size, |memory, block| {
         let v = View::new(memory, &NMREBARCHEVRON, block);
         v.set(memory, 4, index as u32);
@@ -1540,7 +1691,32 @@ fn push_chevron(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
         let _ = crate::win32::gdi::write_rect(memory, v.at(7), chevron);
         v.set(memory, 8, lparam);
     });
+    with_rebar(ctx, hwnd, |r| r.chevron_pushed = None);
+    redraw(ctx, hwnd);
     true
+}
+
+/// The bar drawn again (its background too).
+fn redraw(ctx: &ApiContext, hwnd: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    user::invalidate(&mut shared.gui, hwnd, None, true, false);
+    shared.gui.mark_dirty();
+}
+
+/// The pointer at client point `at` without a drag (Wine's
+/// REBAR_MouseMove): a chevron under it is hot (drawn raised) and the bar
+/// watches for the pointer leaving (WM_MOUSELEAVE); the one before is
+/// not.
+fn hover(ctx: &ApiContext, hwnd: u32, at: (i32, i32)) {
+    let (flags, band) = hit_at(ctx, hwnd, at);
+    let new = band.filter(|_| flags == RBHT_CHEVRON);
+    let old = with_rebar(ctx, hwnd, |r| core::mem::replace(&mut r.chevron_hot, new));
+    if new.is_some() {
+        ctx.shared.borrow_mut().gui.mouse_leave = hwnd;
+    }
+    if old != new {
+        redraw(ctx, hwnd);
+    }
 }
 
 /// A label's width as drawn in `font`.
@@ -1590,16 +1766,48 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     draw_frame(ctx, hwnd);
 }
 
-/// WS_BORDER's frame (Wine's REBAR_NCPaint: DrawEdge EDGE_ETCHED).
+/// What the bar's frame is (Wine's REBAR_NCPaint), in its window's
+/// coordinates: WS_BORDER's etched edge (DrawEdge EDGE_ETCHED, BF_RECT);
+/// else a themed bar's top edge (DrawThemeEdge BDR_RAISEDINNER, BF_TOP:
+/// one line, as OTW's theme draws edges); else nothing. Without
+/// CCS_NODIVIDER the bar sits 2 pixels below where it would (Wine's
+/// REBAR_ForceResize): that "two-pixel highlight" of Microsoft's
+/// CCS_NODIVIDER is the parent's, outside the bar's window, whose client
+/// area is all of it (Wine's test_resize), so the bar draws no divider.
+fn frame(style: u32, themed: bool, (w, h): (i32, i32)) -> Vec<(Rect, Rgb)> {
+    let (shadow, light) = (sys_color(COLOR_BTNSHADOW), sys_color(COLOR_BTNHIGHLIGHT));
+    if style & WS_BORDER != 0 {
+        // EDGE_ETCHED: the shadow, then the highlight inside it, on all
+        // four sides.
+        return vec![
+            (Rect::new(0, 0, w - 1, 1), shadow),
+            (Rect::new(0, 0, 1, h - 1), shadow),
+            (Rect::new(1, 1, w - 2, 2), light),
+            (Rect::new(1, 1, 2, h - 2), light),
+            (Rect::new(0, h - 1, w, h), light),
+            (Rect::new(w - 1, 0, w, h), light),
+            (Rect::new(1, h - 2, w - 1, h - 1), shadow),
+            (Rect::new(w - 2, 1, w - 1, h - 1), shadow),
+        ];
+    }
+    if themed {
+        return vec![(Rect::new(0, 0, w, 1), crate::win32::uxtheme::look::LINE)];
+    }
+    Vec::new()
+}
+
 fn draw_frame(ctx: &ApiContext, hwnd: u32) {
     let Some((style, w, h)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.width, w.height)) else { return };
-    if style & WS_BORDER == 0 {
+    let themed = ctx.shared.borrow().uxtheme.window_themed(hwnd);
+    let lines = frame(style, themed, (w, h));
+    if lines.is_empty() {
         return;
     }
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, false, |p| {
-        let (shadow, light) = (sys_color(COLOR_BTNSHADOW), sys_color(COLOR_BTNHIGHLIGHT));
-        p.edge(Rect::new(0, 0, w, h), shadow, light, light, shadow);
+        for (r, c) in &lines {
+            p.fill(*r, *c);
+        }
     });
 }
 
@@ -1623,11 +1831,7 @@ fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lin
             p.vline(g.right - 1, g.top, g.bottom, sys_color(16));
         }
         if let Some(c) = parts.chevron {
-            let colour = sys_color(COLOR_WINDOWFRAME);
-            let (x, y) = (c.left + 2, c.top + 10);
-            p.hline(x, x + 5, y, colour);
-            p.hline(x + 1, x + 4, y + 1, colour);
-            p.hline(x + 2, x + 3, y + 2, colour);
+            draw_chevron(p, c, chevron_state(rebar, placed.index), themed);
         }
         if let (Some(line), LabelFont::Face(face)) = (line, &rebar.font) {
             // DT_CENTER | DT_VCENTER | DT_SINGLELINE, cut at the rectangle.
@@ -1638,6 +1842,50 @@ fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lin
             p.clip = saved;
         }
     }
+}
+
+/// A chevron's state, as the theme's RP_CHEVRON numbers them:
+/// CHEVS_NORMAL, CHEVS_HOT (the pointer over it), CHEVS_PRESSED (its
+/// RBN_CHEVRONPUSHED being handled).
+fn chevron_state(rebar: &Rebar, index: usize) -> i32 {
+    if rebar.chevron_pushed == Some(index) {
+        3
+    } else if rebar.chevron_hot == Some(index) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Draw a chevron (Wine's REBAR_DrawChevron): a themed bar's is the
+/// theme's RP_CHEVRON in its state; else the arrow (REBAR_DrawFlatChevron),
+/// on a raised edge when hot, on a sunken one and a pixel down and right
+/// when pushed (DrawEdge BDR_RAISEDINNER, BDR_SUNKENOUTER, BF_MIDDLE).
+fn draw_chevron(p: &mut user::Painter<'_>, c: Rect, state: i32, themed: bool) {
+    use crate::win32::uxtheme::look;
+    if let Some(chevron_look) = themed.then(|| look::look(look::Class::Rebar, 4, state)).flatten() {
+        crate::win32::uxtheme::draw::draw(p, &chevron_look, c);
+        return;
+    }
+    let (shadow, light) = (sys_color(COLOR_BTNSHADOW), sys_color(COLOR_BTNHIGHLIGHT));
+    let (top_left, bottom_right) = match state {
+        3 => (shadow, light),
+        2 => (light, shadow),
+        _ => (0, 0),
+    };
+    if state != 1 {
+        p.fill(c, sys_color(COLOR_BTNFACE));
+        p.hline(c.left, c.right - 1, c.top, top_left);
+        p.vline(c.left, c.top, c.bottom - 1, top_left);
+        p.hline(c.left, c.right, c.bottom - 1, bottom_right);
+        p.vline(c.right - 1, c.top, c.bottom, bottom_right);
+    }
+    let colour = sys_color(COLOR_WINDOWFRAME);
+    let nudge = i32::from(state == 3);
+    let (x, y) = (c.left + 2 + nudge, c.top + 10 + nudge);
+    p.hline(x, x + 5, y, colour);
+    p.hline(x + 1, x + 4, y + 1, colour);
+    p.hline(x + 2, x + 3, y + 2, colour);
 }
 
 /// A mouse message's client point.
@@ -1658,7 +1906,22 @@ fn drag_point(ctx: &ApiContext, hwnd: u32, lparam: u32) -> (i32, i32) {
     }
 }
 
+/// The rebar's window procedure; the message is kept while it is
+/// handled (NMREBARAUTOBREAK's uMsg).
 pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let known = |ctx: &ApiContext| ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.contains_key(&hwnd);
+    if msg == user::WM_DESTROY || !(known(ctx) || (0x0400..=0x04FF).contains(&msg)) {
+        return handle(ctx, memory, hwnd, msg, wparam, lparam);
+    }
+    let outer = with_rebar(ctx, hwnd, |r| core::mem::replace(&mut r.message, msg));
+    let result = handle(ctx, memory, hwnd, msg, wparam, lparam);
+    if known(ctx) {
+        with_rebar(ctx, hwnd, |r| r.message = outer);
+    }
+    result
+}
+
+fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
         // RB_INSERTBANDA/W (index, info)
         0x0401 | 0x040A => {
@@ -1946,7 +2209,18 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             0
         }
         WM_MOUSEMOVE => {
-            drag_to(ctx, memory, hwnd, point(lparam), true);
+            if with_rebar(ctx, hwnd, |r| r.drag.is_some()) {
+                drag_to(ctx, memory, hwnd, point(lparam), true);
+            } else {
+                hover(ctx, hwnd, point(lparam));
+            }
+            0
+        }
+        // WM_MOUSELEAVE (Wine's REBAR_MouseLeave): no chevron hot.
+        WM_MOUSELEAVE => {
+            if with_rebar(ctx, hwnd, |r| r.chevron_hot.take()).is_some() {
+                redraw(ctx, hwnd);
+            }
             0
         }
         WM_LBUTTONUP => {
@@ -2560,12 +2834,23 @@ mod tests {
     /// notifications: (code, uBand of NMREBAR or NMREBARCHEVRON, else
     /// -1); RBN_CHEVRONPUSHED's rectangle and RBN_AUTOSIZE's
     /// (fChanged, rcTarget, rcActual). It answers `answers`' codes.
+    /// #800: RBN_CHILDSIZE's (uBand, wID, rcChild, rcBand), its rcChild
+    /// changed to `child_rect` when given; RBN_AUTOBREAK's (uBand, wID,
+    /// uMsg, fStyleCurrent, fAutoBreak), fAutoBreak cleared for the wIDs
+    /// in `refuse`; whose chevron the bar drew pushed during
+    /// RBN_CHEVRONPUSHED (read from `shared`).
     struct Recorder {
         memory: crate::win32::nt6::testing::Sparse,
         seen: Vec<(u32, i32)>,
         chevron: Option<Rect>,
         autosize: Option<(u32, Rect, Rect)>,
         answers: Vec<(u32, u32)>,
+        child_sizes: Vec<(u32, u32, Rect, Rect)>,
+        child_rect: Option<Rect>,
+        breaks: Vec<(u32, u32, u32, u32, u32)>,
+        refuse: Vec<u32>,
+        shared: Option<std::rc::Rc<core::cell::RefCell<crate::win32::SharedState>>>,
+        pushed: Option<Option<usize>>,
     }
 
     impl Recorder {
@@ -2599,7 +2884,30 @@ mod tests {
                 RBN_CHEVRONPUSHED => {
                     let v = View::new(&self.memory, &NMREBARCHEVRON, lparam);
                     self.chevron = crate::win32::gdi::read_rect(self, v.at(7));
+                    if let Some(shared) = &self.shared {
+                        self.pushed = shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.get(&0x801).map(|r| r.chevron_pushed);
+                    }
                     v.get32(self, 4) as i32
+                }
+                RBN_CHILDSIZE => {
+                    let v = View::new(&self.memory, &NMREBARCHILDSIZE, lparam);
+                    let (band, id) = (v.get32(self, 4), v.get32(self, 5));
+                    let (child, rect) = (crate::win32::gdi::read_rect(self, v.at(6)).unwrap(), crate::win32::gdi::read_rect(self, v.at(7)).unwrap());
+                    self.child_sizes.push((band, id, child, rect));
+                    if let Some(new) = self.child_rect {
+                        let _ = crate::win32::gdi::write_rect(self, v.at(6), new);
+                    }
+                    // Kept out of `seen`, which the drag tests compare whole.
+                    return Some(0);
+                }
+                RBN_AUTOBREAK => {
+                    let v = View::new(&self.memory, &NMREBARAUTOBREAK, lparam);
+                    let values = (v.get32(self, 4), v.get32(self, 5), v.get32(self, 7), v.get32(self, 8), v.get32(self, 9));
+                    self.breaks.push(values);
+                    if self.refuse.contains(&values.1) {
+                        v.set(self, 9, 0);
+                    }
+                    return Some(0);
                 }
                 RBN_AUTOSIZE => {
                     let v = View::new(&self.memory, &NMRBAUTOSIZE, lparam);
@@ -2625,7 +2933,19 @@ mod tests {
             shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
             shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: WS_CHILD_VISIBLE | style, x: at.0, y: at.1, width: size.0, height: size.1, visible: true, class: "ReBarWindow32".into(), ..Default::default() });
         }
-        let memory = Recorder { memory: crate::win32::nt6::testing::Sparse::new(4), seen: Vec::new(), chevron: None, autosize: None, answers: Vec::new() };
+        let memory = Recorder {
+            memory: crate::win32::nt6::testing::Sparse::new(4),
+            seen: Vec::new(),
+            chevron: None,
+            autosize: None,
+            answers: Vec::new(),
+            child_sizes: Vec::new(),
+            child_rect: None,
+            breaks: Vec::new(),
+            refuse: Vec::new(),
+            shared: Some(ctx.shared.clone()),
+            pushed: None,
+        };
         (ctx, memory, hwnd)
     }
 
@@ -3052,5 +3372,177 @@ mod tests {
 
     fn placed_of(rebar: &Rebar) -> Vec<Placed> {
         placed(rebar)
+    }
+
+    // ── #800: RBN_CHILDSIZE, RBN_AUTOBREAK, the chevron's states, the frame ──
+
+    fn child_window(ctx: &ApiContext, hwnd: u32, class: &str, height: i32) {
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, parent: 0x800, style: 0x4000_0000, width: 10, height, visible: true, class: class.into(), ..Default::default() });
+    }
+
+    fn window_of(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
+        ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height)).unwrap()
+    }
+
+    /// #800, as Wine's REBAR_MoveChildWindows: each layout tells the
+    /// parent RBN_CHILDSIZE for every band's child, even when nothing
+    /// moved: uBand, wID, the child's rectangle and the band's past its
+    /// header. The child goes where the parent leaves rcChild.
+    #[test]
+    fn a_bands_child_goes_where_rbn_childsize_leaves_it() {
+        let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
+        let child = 0x900;
+        child_window(&ctx, child, "Static", 10);
+        add(&ctx, &mut p, hwnd, 0, "Aa", 0, (0, 20), 150, 0, 1);
+        add(&ctx, &mut p, hwnd, 0, "", child, (50, 20), 0, 0, 7);
+        let rebar = with_rebar(&ctx, hwnd, |r| r.clone());
+        let band = &placed(&rebar)[1];
+        let c = parts(&rebar, band).child;
+        let past = Rect::new(band.rect.left + band.header.width, band.rect.top, band.rect.right, band.rect.bottom);
+        assert!(band.header.width > 0);
+        assert_eq!(p.child_sizes.last(), Some(&(1, 7, c, past)));
+        assert_eq!(window_of(&ctx, child), (c.left, c.top, c.width(), c.height()));
+        let sent = p.child_sizes.len();
+        rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
+        assert_eq!(p.child_sizes.len(), sent + 1, "again though nothing moved");
+        p.child_rect = Some(Rect::new(200, 4, 300, 18));
+        rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
+        assert_eq!(window_of(&ctx, child), (200, 4, 100, 14), "the parent's rectangle");
+        // A bar without children tells nothing.
+        let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
+        add(&ctx, &mut p, hwnd, 0, "Aa", 0, (0, 20), 150, 0, 1);
+        assert!(p.child_sizes.is_empty());
+        // A CCS_VERT bar's band past its header is below it.
+        let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER | CCS_VERT, (0, 0), (30, 300));
+        child_window(&ctx, child, "Static", 10);
+        add(&ctx, &mut p, hwnd, 0, "Aa", child, (20, 50), 0, 0, 3);
+        let rebar = with_rebar(&ctx, hwnd, |r| r.clone());
+        let band = &placed(&rebar)[0];
+        let (_, _, _, rect) = p.child_sizes.last().copied().unwrap();
+        assert_eq!(rect, Rect::new(band.rect.left, band.rect.top + band.header.width, band.rect.right, band.rect.bottom));
+    }
+
+    /// #800, as Wine's REBAR_MoveChildWindows: a combo box (or
+    /// ComboBoxEx) in a band keeps its own height, centred in the child's
+    /// rectangle.
+    #[test]
+    fn a_combo_box_in_a_band_keeps_its_height_centred() {
+        for class in ["ComboBox", "ComboBoxEx32"] {
+            let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
+            let child = 0x900;
+            child_window(&ctx, child, class, 21);
+            add(&ctx, &mut p, hwnd, 0, "", child, (100, 40), 0, 0, 1);
+            let (_, _, c, _) = p.child_sizes.last().copied().unwrap();
+            assert_eq!(c.height(), 40);
+            assert_eq!(window_of(&ctx, child), (c.left, (c.top + c.bottom - 21) / 2, c.width(), 21), "{class}");
+        }
+    }
+
+    /// #800: RBN_AUTOBREAK (comctl32 6) before a break appears because a
+    /// band does not fit: uBand, wID, the message that laid the bar out,
+    /// the band's style, fAutoBreak TRUE. Not again while the break
+    /// stays, nor for RBBS_BREAK; again when it comes back. Cleared by
+    /// the parent, the band stays in its row.
+    #[test]
+    fn a_break_that_appears_is_told_with_rbn_autobreak() {
+        let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
+        add(&ctx, &mut p, hwnd, 0, "", 0, (200, 20), 0, 0, 1);
+        add(&ctx, &mut p, hwnd, 0, "", 0, (250, 20), 0, 0, 2);
+        assert_eq!(p.breaks, [(1, 2, 0x040A, 0, 1)], "RB_INSERTBANDW broke the row");
+        assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x040D, 0, 0), 2);
+        rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
+        assert_eq!(p.breaks.len(), 1, "the break is there already");
+        // Wide enough: one row; narrow again: the break comes back.
+        ctx.shared.borrow_mut().gui.window_mut(0x800).unwrap().width = 600;
+        rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
+        assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x040D, 0, 0), 1);
+        ctx.shared.borrow_mut().gui.window_mut(0x800).unwrap().width = 400;
+        rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
+        assert_eq!(p.breaks.last(), Some(&(1, 2, user::WM_SIZE, 0, 1)));
+        // Refused: the third band stays in the second row, shrunk.
+        p.refuse = vec![3];
+        add(&ctx, &mut p, hwnd, 0, "", 0, (200, 20), 0, 0, 3);
+        assert_eq!(p.breaks.last(), Some(&(2, 3, 0x040A, 0, 1)));
+        assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x040D, 0, 0), 2);
+        assert_eq!(with_rebar(&ctx, hwnd, |r| (r.bands[1].row, r.bands[2].row)), (1, 1));
+        // RBBS_BREAK's row is the program's: nothing asked.
+        let asked = p.breaks.len();
+        add(&ctx, &mut p, hwnd, RBBS_BREAK, "", 0, (20, 20), 0, 0, 4);
+        assert_eq!(p.breaks.len(), asked + 1, "only the third band, refused again");
+        assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x040D, 0, 0), 3);
+    }
+
+    /// #800, as Wine's REBAR_MouseMove, REBAR_MouseLeave and
+    /// REBAR_PushChevron: the chevron under the pointer is hot and the bar
+    /// watches for the pointer leaving; elsewhere, or once it left, none
+    /// is. Pressed, it is drawn pushed while RBN_CHEVRONPUSHED is handled
+    /// and not after.
+    #[test]
+    fn a_chevron_is_hot_under_the_pointer_and_pushed_while_handled() {
+        let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
+        let child = 0x900;
+        child_window(&ctx, child, "Static", 10);
+        add(&ctx, &mut p, hwnd, 0, "Aa", 0, (0, 20), 300, 0, 1);
+        add(&ctx, &mut p, hwnd, RBBS_USECHEVRON, "", child, (50, 20), 0, 300, 2);
+        let hot = |ctx: &ApiContext| with_rebar(ctx, hwnd, |r| r.chevron_hot);
+        mouse(&ctx, &mut p, hwnd, WM_MOUSEMOVE, (392, 12));
+        assert_eq!(hot(&ctx), Some(1));
+        assert_eq!(ctx.shared.borrow().gui.mouse_leave, hwnd, "WM_MOUSELEAVE wanted");
+        mouse(&ctx, &mut p, hwnd, WM_MOUSEMOVE, (350, 12));
+        assert_eq!(hot(&ctx), None, "over the child");
+        mouse(&ctx, &mut p, hwnd, WM_MOUSEMOVE, (392, 12));
+        rebar_proc(&ctx, &mut p, hwnd, WM_MOUSELEAVE, 0, 0);
+        assert_eq!(hot(&ctx), None, "the pointer left");
+        mouse(&ctx, &mut p, hwnd, WM_LBUTTONDOWN, (392, 12));
+        assert_eq!(p.seen.last(), Some(&(RBN_CHEVRONPUSHED, 1)));
+        assert_eq!(p.pushed, Some(Some(1)), "pushed while the parent handles it");
+        assert_eq!(with_rebar(&ctx, hwnd, |r| r.chevron_pushed), None, "and not after");
+        // RB_PUSHCHEVRON too.
+        p.pushed = None;
+        assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x042B, 1, 0), 1);
+        assert_eq!(p.pushed, Some(Some(1)));
+    }
+
+    /// #800, as Wine's REBAR_DrawChevron: unthemed, the arrow alone;
+    /// hot, on a raised edge (highlight above and left, shadow below and
+    /// right); pushed, on a sunken one and a pixel down and right. Themed,
+    /// the theme's RP_CHEVRON in its state.
+    #[test]
+    fn a_chevron_is_drawn_in_its_state() {
+        use crate::win32::gfx::Region;
+        let back = 0x12_3456;
+        let draw = |state: i32, themed: bool| {
+            let (w, h) = (10, 24);
+            let mut surface = Surface::new(w, h, 32);
+            surface.pixels = vec![back; (w * h) as usize];
+            let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+            draw_chevron(&mut p, Rect::new(0, 0, 10, 20), state, themed);
+            surface.pixels.iter().map(|p| p & 0xFF_FFFF).collect::<Vec<u32>>()
+        };
+        let at = |px: &[u32], x: usize, y: usize| px[y * 10 + x];
+        let (frame, face) = (sys_color(COLOR_WINDOWFRAME) & 0xFF_FFFF, sys_color(COLOR_BTNFACE) & 0xFF_FFFF);
+        let (shadow, light) = (sys_color(COLOR_BTNSHADOW) & 0xFF_FFFF, sys_color(COLOR_BTNHIGHLIGHT) & 0xFF_FFFF);
+        let normal = draw(1, false);
+        assert_eq!([at(&normal, 0, 0), at(&normal, 2, 10), at(&normal, 6, 10), at(&normal, 4, 12)], [back, frame, frame, frame]);
+        let hot = draw(2, false);
+        assert_eq!([at(&hot, 0, 0), at(&hot, 9, 19), at(&hot, 1, 1), at(&hot, 2, 10)], [light, shadow, face, frame]);
+        let pushed = draw(3, false);
+        assert_eq!([at(&pushed, 0, 0), at(&pushed, 9, 19), at(&pushed, 2, 10), at(&pushed, 3, 11), at(&pushed, 5, 13)], [shadow, light, face, frame, frame]);
+        let themed: Vec<u32> = (1..=3).map(|state| at(&draw(state, true), 5, 3)).collect();
+        assert_eq!(themed[0], back, "normal: the arrow only");
+        assert!(themed[1] != back && themed[2] != back && themed[1] != themed[2], "hot and pressed faces: {themed:x?}");
+    }
+
+    /// #800, as Wine's REBAR_NCPaint: WS_BORDER's etched frame; without
+    /// it a themed bar's top edge (DrawThemeEdge BF_TOP); an unthemed bar
+    /// draws nothing, CCS_NODIVIDER or not (its divider's 2 pixels are
+    /// above its window).
+    #[test]
+    fn a_rebars_frame_is_its_border_or_its_themed_top_edge() {
+        let (shadow, light) = (sys_color(COLOR_BTNSHADOW), sys_color(COLOR_BTNHIGHLIGHT));
+        let border = frame(WS_BORDER, true, (100, 30));
+        assert!(border.contains(&(Rect::new(0, 0, 99, 1), shadow)) && border.contains(&(Rect::new(0, 29, 100, 30), light)), "{border:?}");
+        assert_eq!(frame(0, true, (100, 30)), [(Rect::new(0, 0, 100, 1), crate::win32::uxtheme::look::LINE)]);
+        assert!(frame(0, false, (100, 30)).is_empty() && frame(CCS_NODIVIDER, false, (100, 30)).is_empty());
     }
 }
