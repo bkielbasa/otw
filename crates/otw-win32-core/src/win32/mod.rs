@@ -3512,6 +3512,14 @@ pub fn dispatch_forwarded(
                 return Some(ApiOutcome::new(value, 4));
             }
         }
+        // The program's own SendMessage to a handle that names no window
+        // (#855): 0 and ERROR_INVALID_WINDOW_HANDLE, as measured on
+        // Windows (sendmsg.c). A send of OTW's own to a window that went
+        // leaves the program's last error alone.
+        if matches!(text.as_str(), "SendMessageA" | "SendMessageW" | "SendNotifyMessageA" | "SendNotifyMessageW") && args.len() >= 4 && !crt::paths_utf8(ctx, memory) && user::names_no_window(ctx, args[0]) {
+            ctx.shared.borrow_mut().last_error = xmsg::ERROR_INVALID_WINDOW_HANDLE;
+            return Some(ApiOutcome::new(0, 4));
+        }
         // With a time limit (#846), or without waiting (#847).
         if (text == "SendMessageTimeoutA" || text == "SendMessageTimeoutW") && args.len() >= 7 {
             if let Some(value) = user::send_timeout_across_threads(ctx, memory, text.ends_with('W'), &args[..7]) {

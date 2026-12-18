@@ -3763,6 +3763,13 @@ pub fn is_window(ctx: &ApiContext, hwnd: u32) -> bool {
     hwnd == DESKTOP_HWND || ctx.shared.borrow().gui.window(hwnd).is_some()
 }
 
+/// Whether `hwnd` names no window at all: not one of this process, not
+/// another process's, not the desktop, and not HWND_BROADCAST (0xFFFF,
+/// or -1 as Windows also takes it).
+pub fn names_no_window(ctx: &ApiContext, hwnd: u32) -> bool {
+    hwnd != HWND_BROADCAST && hwnd != u32::MAX && !is_window(ctx, hwnd) && crate::win32::xmsg::other_process(ctx, hwnd).is_none()
+}
+
 /// The process and thread a window belongs to ((0, 0): no such window).
 /// Another process's window is known by its process only (its thread is
 /// given as 1, the first).

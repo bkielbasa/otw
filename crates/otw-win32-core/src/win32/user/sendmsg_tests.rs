@@ -145,8 +145,10 @@ impl Program {
     fn api(&mut self, name: &'static str, args: &[u64]) -> u64 {
         let ctx = self.ctx.clone();
         let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+        // (The program's own call, also from inside a call of OTW's.)
+        let _program = crate::win32::crt::PathText::code_page(&ctx, self.thread);
         let outcome = crate::win32::x64::with_whole(&ctx, args, || {
-            crate::win32::dispatch_with_memory(&ctx, self, "USER32.dll", ImportName::named(name), &narrow, 0)
+            crate::win32::dispatch_forwarded(&ctx, self, "USER32.dll", ImportName::named(name), &narrow, 0)
         });
         // (The newer functions are reached another way.)
         let outcome = outcome.or_else(|| crate::win32::nt6::call(&ctx, self, name, args)).or_else(|| crate::win32::procs::api::call(&ctx, self, name, args));
@@ -654,6 +656,8 @@ fn a_receiver_that_goes(ptr: u32) {
     p.plain("destroys", WR, M_DESTROY, 0);
     let there = p.api("IsWindow", &[u64::from(WR)]);
     p.line(format!("destroys: IsWindow={there}"));
+    // #855: no such window, ERROR_INVALID_WINDOW_HANDLE from both.
+    p.plain("destroyed", WR, M_PROBE, 0);
     p.timed("destroyed", WR, M_PROBE, 0, 0, 1000);
     let mut ours = senders(p.lines());
     // Its thread leaves inside the procedure (ExitThread): the message
