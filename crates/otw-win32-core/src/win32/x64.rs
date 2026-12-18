@@ -1397,7 +1397,7 @@ mod tests {
         #[test]
         fn a_hook_above_4_gib_is_kept_whole() {
             let (ctx, mut memory) = memory();
-            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[3, HIGH, 0, 0]), 0);
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[3, HIGH, 0x40_0000, 0]), 0);
             let kept = ctx.shared.borrow().gui.hooks.last().unwrap().proc_va;
             assert_eq!(reaches(&ctx, &mut memory, kept.into()), HIGH);
         }
@@ -1738,8 +1738,8 @@ mod tests {
         fn a_hook_handed_on_gets_the_parameters_whole() {
             let (ctx, mut memory) = memory();
             const WH_CALLWNDPROC: u64 = 4;
-            let lower = call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[WH_CALLWNDPROC, 0x0040_A000, 0, 0]);
-            let upper = call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[WH_CALLWNDPROC, 0x0040_B000, 0, 0]);
+            let lower = call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[WH_CALLWNDPROC, 0x0040_A000, 0x40_0000, 0]);
+            let upper = call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[WH_CALLWNDPROC, 0x0040_B000, 0x40_0000, 0]);
             assert!(lower != 0 && upper != 0);
             call(&ctx, &mut memory, "USER32.dll", "CallNextHookEx", &[upper, 0, WPARAM, LPARAM]);
             assert_eq!(memory.calls.last().cloned(), Some((0x0040_A000, vec![0, WPARAM, LPARAM])));

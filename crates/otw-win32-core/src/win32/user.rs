@@ -1927,7 +1927,7 @@ fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
     }
     let Some(proc_va) = proc_va else { return 0 };
     if hooks {
-        return send_hooked(ctx, memory, !foreign, hwnd, msg, wparam, lparam, |memory| call_wndproc(ctx, memory, proc_va, hwnd, msg, wparam, lparam));
+        return send_hooked(ctx, memory, foreign, hwnd, msg, wparam, lparam, |memory| call_wndproc(ctx, memory, proc_va, hwnd, msg, wparam, lparam));
     }
     call_wndproc(ctx, memory, proc_va, hwnd, msg, wparam, lparam)
 }
@@ -2403,16 +2403,19 @@ fn message_hook(
 }
 
 /// WH_CALLWNDPROC and WH_CALLWNDPROCRET hooks around a message sent to
-/// `hwnd`'s procedure (`deliver`) (#793): as Windows' (Wine's
-/// call_window_proc), a CWPSTRUCT before (wParam: whether the calling
-/// thread sent it) and a CWPRETSTRUCT with the result after, for each
-/// SendMessage, OTW's own included, and not for a message dispatched from
-/// the queue. 64-bit values whole.
+/// `hwnd`'s procedure (`deliver`) (#793): a CWPSTRUCT before and a
+/// CWPRETSTRUCT with the result after, for each SendMessage, OTW's own
+/// included, and not for a message dispatched from the queue. 64-bit
+/// values whole. The hooks' wParam is 1 for a message another thread
+/// sent (`foreign`) and 0 for the thread's own: the opposite of what
+/// Microsoft's documentation says, as measured on Windows Server 2025
+/// and 2022 (WCTOMB.EXE's cwp-sent-here and cwp-other-thread-wparam,
+/// windows-oracle runs 50305170450 and 50307884638; #825).
 #[allow(clippy::too_many_arguments)]
 fn send_hooked(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    sent_here: bool,
+    foreign: bool,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -2429,7 +2432,7 @@ fn send_hooked(
             view.set_wide(memory, 1, whole_w);
             view.set(memory, 2, msg);
             view.set(memory, 3, hwnd);
-            call_hooks(ctx, memory, WH_CALLWNDPROC, HC_ACTION, u32::from(sent_here), cwp);
+            call_hooks(ctx, memory, WH_CALLWNDPROC, HC_ACTION, u32::from(foreign), cwp);
             free_scratch(ctx, cwp);
         }
     }
@@ -2443,11 +2446,41 @@ fn send_hooked(
             view.set_wide(memory, 2, whole_w);
             view.set(memory, 3, msg);
             view.set(memory, 4, hwnd);
-            call_hooks(ctx, memory, WH_CALLWNDPROCRET, HC_ACTION, u32::from(sent_here), ret);
+            call_hooks(ctx, memory, WH_CALLWNDPROCRET, HC_ACTION, u32::from(foreign), ret);
             free_scratch(ctx, ret);
         }
     }
     result
+}
+
+/// Why SetWindowsHookEx refuses a hook of `kind` for `thread` (0: every
+/// thread) with `module`, called on thread `current`: the error, as
+/// Windows gives it (Server 2025 10.0.26100.34034, WCTOMB.EXE in the
+/// windows-oracle runs 50307884638 and 50309333321, each kind of hook
+/// from WH_MSGFILTER to WH_MOUSE_LL but the journal ones; #825):
+/// - a thread there is not: ERROR_INVALID_PARAMETER;
+/// - WH_KEYBOARD_LL, WH_MOUSE_LL and WH_SYSMSGFILTER for one thread:
+///   ERROR_GLOBAL_ONLY_HOOK;
+/// - any other kind for every thread with no module:
+///   ERROR_HOOK_NEEDS_HMOD (the low-level ones need none: they are
+///   called in the thread that set them).
+///
+/// (There the program's own module was refused for every thread as no
+/// module is, which is not understood: OTW takes any module, #835.)
+fn hook_refused(ctx: &ApiContext, kind: i32, module: u32, thread: u32, current: u32) -> Option<u32> {
+    const WH_SYSMSGFILTER: i32 = 6;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    const ERROR_HOOK_NEEDS_HMOD: u32 = 1428;
+    const ERROR_GLOBAL_ONLY_HOOK: u32 = 1429;
+    let low_level = matches!(kind, crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL);
+    if thread != 0 {
+        let exists = thread == current || crate::win32::tid::alive(thread) || crate::win32::sync::thread_exists(ctx, thread);
+        if !exists {
+            return Some(ERROR_INVALID_PARAMETER);
+        }
+        return (low_level || kind == WH_SYSMSGFILTER).then_some(ERROR_GLOBAL_ONLY_HOOK);
+    }
+    (!low_level && module == 0).then_some(ERROR_HOOK_NEEDS_HMOD)
 }
 
 /// Whether the calling thread's WH_CBT hooks refuse `code` (one returned
@@ -2461,7 +2494,15 @@ pub fn cbt_refuses(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, wp
 /// the calling thread is in, as Windows goes on (it ignores `hook`; OTW
 /// takes it only outside any hook). The structure the chain started with
 /// goes on when the hook hands on the copy it was given in its own form,
-/// what it changed in a CBT_CREATEWNDW copied over first (#793).
+/// what it changed in a CBT_CREATEWNDW copied over first (#793). A
+/// message's text (WH_CALLWNDPROC, WH_CALLWNDPROCRET) is converted along
+/// the chain, as Windows converts it: after an ANSI hook, the next hooks
+/// get what the code page kept of a W sender's text (a Unicode hook
+/// after it Żółw as "Zólw" in UTF-16), while a Unicode hook first gets
+/// it whole and the window always does. Measured on Windows Server 2025
+/// (10.0.26100.34034, WCTOMB.EXE's cwp-a-first-* and cwp-w-first-* lines,
+/// windows-oracle run 50307884638; cwp-w-settext the same on Server
+/// 2022, run 50303745427), #825.
 fn call_next_hook(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
     let (code, wparam, lparam) = (args[1], args[2], args[3]);
     let thread = memory.current_thread();
@@ -2488,9 +2529,16 @@ fn call_next_hook(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) 
     if let Some((layout, index)) = text {
         let handed = crate::win32::x64::View::new(memory, &layout, current.handed).get32(memory, index);
         let original = crate::win32::x64::View::new(memory, &layout, current.original).get32(memory, index);
-        return crate::win32::unicode::with_text_as(ctx, memory, handed, original, |memory| {
-            call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, current.original)
-        });
+        let ansi = {
+            let shared = ctx.shared.borrow();
+            shared.gui.hooks.iter().find(|h| h.handle == current.handle).is_some_and(|h| h.proc_va != 0 && !shared.gui.unicode_procs.contains(&h.proc_va))
+        };
+        if ansi && handed != original {
+            // An ANSI hook hands on the text it was given, in the code
+            // page: that is all the hooks after it get.
+            return crate::win32::unicode::with_text_alone(ctx, || call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, current.handed));
+        }
+        return call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, current.original);
     }
     let create = current.kind == WH_CBT && code == HCBT_CREATEWND;
     if create {
@@ -9331,9 +9379,13 @@ fn dispatch_call(
             if std::env::var_os("OTW_TRACE_HOOKS").is_some() {
                 eprintln!("[hook] set {} proc={:#x} thread={}", a(0), args[1], args[3]);
             }
+            // (kind, procedure, module, thread id: 0 for all threads)
+            if let Some(error) = hook_refused(ctx, a(0), args[2], args[3], memory.current_thread()) {
+                ctx.shared.borrow_mut().last_error = error;
+                return ok(0);
+            }
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
-            // (kind, procedure, module, thread id: 0 for all threads)
             shared.gui.hooks.push(GuestHook {
                 handle,
                 kind: a(0),
