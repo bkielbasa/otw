@@ -3123,6 +3123,107 @@ pub fn label_edit_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     }
 }
 
+/// LVM_CREATEDRAGIMAGE.
+const LVM_CREATEDRAGIMAGE: u32 = 0x1021;
+/// The registered message the source helper sends a window for its drag
+/// image (DI_GETDRAGIMAGE).
+const DI_GETDRAGIMAGE: &str = "ShellGetDragImage";
+/// How opaque the image of dragged items is: translucent, as Windows
+/// shows a list view's.
+const DRAG_ALPHA: u32 = 0xC0;
+
+/// What of item `index` a drag image shows, in the list's client
+/// coordinates: its image and its label's text, as the list shows them.
+fn drag_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Vec<crate::win32::gfx::Rect> {
+    let Some(rects) = item_rects(ctx, memory, hwnd, index) else { return Vec::new() };
+    let (width, height) = client_size(ctx, hwnd);
+    let client = crate::win32::gfx::Rect::new(0, 0, width, height);
+    [rects.icon, rects.text].into_iter().map(|r| r.intersect(&client)).filter(|r| !r.is_empty()).collect()
+}
+
+/// The pixels of `parts` (client coordinates) as the list shows them,
+/// each `alpha` opaque and the rest see-through: the box they are in,
+/// and its pixels (0xAARRGGBB, straight alpha), read by `at`.
+fn drag_pixels(parts: &[crate::win32::gfx::Rect], alpha: u32, at: impl Fn(i32, i32) -> Option<u32>) -> Option<(crate::win32::gfx::Rect, Vec<u32>)> {
+    let first = *parts.first()?;
+    let bounds = parts.iter().fold(first, |b, r| b.union(r));
+    let (w, h) = (bounds.width(), bounds.height());
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let mut pixels = vec![0u32; (w * h) as usize];
+    for part in parts {
+        for y in part.top..part.bottom {
+            for x in part.left..part.right {
+                if let Some(colour) = at(x, y) {
+                    pixels[((y - bounds.top) * w + x - bounds.left) as usize] = alpha << 24 | colour & 0xFF_FFFF;
+                }
+            }
+        }
+    }
+    Some((bounds, pixels))
+}
+
+/// The list's pixels at (x, y) of its client area, as it last drew
+/// them (its pending paint done first).
+fn drawn_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parts: &[crate::win32::gfx::Rect], alpha: u32) -> Option<(crate::win32::gfx::Rect, Vec<u32>)> {
+    user::update_window(ctx, memory, hwnd);
+    let shared = ctx.shared.borrow();
+    let (top, ox, oy, _) = user::dc_geometry(&shared.gui, hwnd, true)?;
+    let surface = shared.gdi.surfaces.get(&top)?;
+    drag_pixels(parts, alpha, |x, y| surface.get(x + ox, y + oy))
+}
+
+/// DI_GETDRAGIMAGE: the SHDRAGIMAGE at `info` (size, offset of the
+/// pointer in it, a 32-bit bitmap with alpha, colour key) filled with the
+/// image of the selected items, the pointer where it is over them.
+/// Nonzero when it was.
+fn shell_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, info: u32) -> u32 {
+    if info == 0 {
+        return 0;
+    }
+    let selected: Vec<usize> = with_list(ctx, hwnd, |list| list.items.states().into_iter().filter(|(_, s)| s & LVIS_SELECTED != 0).map(|(i, _)| i).collect());
+    let parts: Vec<_> = selected.into_iter().flat_map(|index| drag_parts(ctx, memory, hwnd, index)).collect();
+    let Some((bounds, pixels)) = drawn_pixels(ctx, memory, hwnd, &parts, DRAG_ALPHA) else { return 0 };
+    // Where the pointer is in the image.
+    let (cx, cy) = ctx.shared.borrow().gui.cursor;
+    let (sx, sy) = user::client_screen_origin(&ctx.shared.borrow().gui, hwnd);
+    let offset = ((cx - sx - bounds.left).clamp(0, bounds.width() - 1), (cy - sy - bounds.top).clamp(0, bounds.height() - 1));
+    let premultiplied = pixels.iter().map(|&p| premultiply(p)).collect();
+    let surface = crate::win32::gfx::Surface { width: bounds.width(), height: bounds.height(), bits_per_pixel: 32, pixels: premultiplied, alpha: true, drawn: None };
+    let bitmap = crate::win32::gdi::insert_bitmap(ctx, surface);
+    let size = memory.ptr_size();
+    for (at, value) in [(0, bounds.width()), (4, bounds.height()), (8, offset.0), (12, offset.1)] {
+        let _ = memory.write_u32(info + at, value as u32);
+    }
+    let _ = memory.write_ptr(info + 16, u64::from(bitmap));
+    let _ = memory.write_u32(info + 16 + size, 0xFFFF_FFFF);
+    1
+}
+
+/// 0xAARRGGBB with straight alpha, premultiplied (a DIB's for AlphaBlend).
+fn premultiply(p: u32) -> u32 {
+    let a = p >> 24;
+    let ch = |shift: u32| ((p >> shift & 0xFF) * a / 255) << shift;
+    a << 24 | ch(16) | ch(8) | ch(0)
+}
+
+/// LVM_CREATEDRAGIMAGE: an image list with item `index`'s image and
+/// label as the list draws them (see-through around them), and its upper
+/// left, in the list's client coordinates, at `at` (a POINT).
+fn create_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, at: u32) -> u32 {
+    let parts = drag_parts(ctx, memory, hwnd, index);
+    let Some((bounds, pixels)) = drawn_pixels(ctx, memory, hwnd, &parts, 0xFF) else { return 0 };
+    let image = crate::win32::icon::IconImage { width: bounds.width(), height: bounds.height(), pixels: pixels.iter().map(|&p| (p >> 24 != 0).then_some(p & 0xFF_FFFF)).collect() };
+    let mut list = crate::win32::commctrl::ImageList::new(bounds.width(), bounds.height(), 0x21, 1, 1);
+    list.push(vec![image]);
+    if at != 0 {
+        let _ = memory.write_u32(at, bounds.left as u32);
+        let _ = memory.write_u32(at + 4, bounds.top as u32);
+    }
+    crate::win32::commctrl::add_image_list(ctx, list)
+}
+
 /// The SysListView32 window procedure (report view).
 pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let count = || with_list(ctx, hwnd, |list| list.items.len());
@@ -3696,8 +3797,15 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
             send_header(ctx, memory, header, crate::win32::header::HDM_GETFOCUSEDITEM, 0, 0)
         }
+        // LVM_CREATEDRAGIMAGE(item, &upper left): an image list of the
+        // item's icon and label as the list draws them (#723).
+        LVM_CREATEDRAGIMAGE => create_drag_image(ctx, memory, hwnd, wparam as usize, lparam),
         // LVM_GETIMAGELIST and the rest: none.
         0x1000..=0x10FF => 0,
+        // DI_GETDRAGIMAGE ("ShellGetDragImage", from the source helper's
+        // InitializeFromWindow): comctl32 v6 fills the SHDRAGIMAGE with
+        // the image of its selected items (#723).
+        m if m >= 0xC000 && m == crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, DI_GETDRAGIMAGE) => shell_drag_image(ctx, memory, hwnd, lparam),
         0x000F => {
             paint_list(ctx, memory, hwnd);
             0
@@ -5673,6 +5781,70 @@ mod tests {
         let mut shared = ctx.shared.borrow_mut();
         let (ox, oy) = user::with_painter(&mut shared, list, true, |p| (p.ox, p.oy)).unwrap();
         shared.gdi.surfaces.get(&PARENT).and_then(|s| s.get(x + ox, y + oy)).unwrap()
+    }
+
+    /// #723: DI_GETDRAGIMAGE ("ShellGetDragImage", as the source
+    /// helper's InitializeFromWindow sends it) fills the SHDRAGIMAGE with
+    /// a 32-bit bitmap of the selected items' images and labels as the
+    /// list draws them, translucent, see-through between them, the
+    /// pointer's place in it; with nothing selected, nothing. Both
+    /// layouts.
+    #[test]
+    fn a_list_answers_the_shells_drag_image_with_its_selected_items() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One", "Two", "Three"]);
+            let message = crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, "ShellGetDragImage");
+            let info = 0x7_8000;
+            assert_eq!(send(&ctx, &mut program, list, message, 0, info), 0, "{ptr_size}: nothing selected");
+            with_list(&ctx, list, |l| {
+                l.items.set_state(0, LVIS_SELECTED);
+                l.items.set_state(2, LVIS_SELECTED);
+            });
+            invalidate_control(&ctx, list);
+            let (first, last) = (item_rects(&ctx, &mut program, list, 0).unwrap().text, item_rects(&ctx, &mut program, list, 2).unwrap().text);
+            // The pointer on the first label, two pixels in.
+            let (sx, sy) = user::client_screen_origin(&ctx.shared.borrow().gui, list);
+            ctx.shared.borrow_mut().gui.cursor = (sx + first.left + 2, sy + first.top + 2);
+            assert_eq!(send(&ctx, &mut program, list, message, 0, info), 1, "{ptr_size}");
+            let word = |program: &mut Program, at: u32| program.read_u32(info + at).unwrap() as i32;
+            let bounds = first.union(&last);
+            assert_eq!((word(&mut program, 0), word(&mut program, 4)), (bounds.width(), bounds.height()), "{ptr_size}: the box of both");
+            assert_eq!((word(&mut program, 8), word(&mut program, 12)), (first.left + 2 - bounds.left, 2), "{ptr_size}: the pointer's place");
+            let bitmap = program.read_ptr(info + 16).unwrap() as u32;
+            assert_eq!(program.read_u32(info + 16 + ptr_size).unwrap(), 0xFFFF_FFFF, "no colour key");
+            let image = crate::win32::gdi::bitmap_argb(&ctx, &mut program, bitmap).expect("a bitmap");
+            assert!(image.alpha && image.bits_per_pixel == 32);
+            // Each pixel of a label as the list shows it, translucent.
+            for (x, y) in [(first.left + 1, first.top + 1), (last.left + 3, last.bottom - 2)] {
+                let drawn = list_pixel(&ctx, list, x, y);
+                let got = image.get(x - bounds.left, y - bounds.top).unwrap();
+                assert_eq!(got >> 24, DRAG_ALPHA, "{ptr_size}");
+                assert_eq!(got & 0xFF_FFFF, premultiply(DRAG_ALPHA << 24 | drawn) & 0xFF_FFFF, "{ptr_size}: ({x}, {y})");
+            }
+            // The row between (not selected): see-through.
+            let middle = item_rects(&ctx, &mut program, list, 1).unwrap().text;
+            assert_eq!(image.get(middle.left + 2 - bounds.left, middle.top + 2 - bounds.top), Some(0), "{ptr_size}");
+        }
+    }
+
+    /// #723: LVM_CREATEDRAGIMAGE: an image list of one image, the item's
+    /// label as the list draws it, and its upper left in the list.
+    #[test]
+    fn a_list_makes_a_drag_image_of_an_item() {
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+        fill(&ctx, &mut program, list, &[("Name", 100)], &["One", "Two"]);
+        listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+        let text = item_rects(&ctx, &mut program, list, 1).unwrap().text;
+        let handle = listview_proc(&ctx, &mut program, list, LVM_CREATEDRAGIMAGE, 1, 0x7_9000);
+        assert_ne!(handle, 0);
+        assert_eq!((program.read_u32(0x7_9000).unwrap() as i32, program.read_u32(0x7_9004).unwrap() as i32), (text.left, text.top));
+        let lists = ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().clone();
+        let images = &lists[&handle].images;
+        assert_eq!(images.len(), 1);
+        assert_eq!((images[0].width, images[0].height), (text.width(), text.height()));
+        assert_eq!(images[0].pixels[(images[0].width + 1) as usize], Some(list_pixel(&ctx, list, text.left + 1, text.top + 1)));
+        assert_eq!(listview_proc(&ctx, &mut program, list, LVM_CREATEDRAGIMAGE, 9, 0), 0, "no such item");
     }
 
     fn lv_cd(stage: u32, item: i32, rect: (i32, i32, i32, i32), state: u32, lparam: u32, sub: Option<u32>) -> Seen {
