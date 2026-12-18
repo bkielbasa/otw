@@ -774,7 +774,7 @@ pub struct Receiving {
     pub remote: u64,
     /// InSendMessageEx's answer: ISMEX_SEND, ISMEX_NOTIFY or
     /// ISMEX_CALLBACK, with ISMEX_REPLIED once the sender has its result
-    /// (ReplyMessage).
+    /// (ReplyMessage) or has stopped waiting (SendMessageTimeout).
     pub flags: u32,
 }
 
@@ -3443,7 +3443,12 @@ pub fn dispatch_forwarded(
                 return Some(ApiOutcome::new(value, 4));
             }
         }
-        // Without waiting (#847).
+        // With a time limit (#846), or without waiting (#847).
+        if (text == "SendMessageTimeoutA" || text == "SendMessageTimeoutW") && args.len() >= 7 {
+            if let Some(value) = user::send_timeout_across_threads(ctx, memory, text.ends_with('W'), &args[..7]) {
+                return Some(ApiOutcome::new(value, 7));
+            }
+        }
         if (text == "SendNotifyMessageA" || text == "SendNotifyMessageW") && args.len() >= 4 && user::notify_across_threads(ctx, memory, text.ends_with('W'), &args[..4]) {
             return Some(ApiOutcome::new(1, 4));
         }
@@ -4866,16 +4871,22 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         },
         // SendMessageTimeout(window, message, wParam, lParam, flags,
         // timeout, &result): nonzero when answered in time.
-        _ => match xmsg::send(ctx, memory, target, wide, message, Some(args[5])) {
+        // (A timeout of 0 is no limit, as measured on Windows: #846.)
+        _ => match xmsg::send(ctx, memory, target, wide, message, Some(args[5]).filter(|&ms| ms != 0)) {
             Sent::Answered(value) => {
-                if args[6] != 0 {
-                    let _ = memory.write_u32(args[6], value);
-                }
+                user::write_send_result(memory, args[6], u64::from(value));
                 Some(ApiOutcome::new(1, count))
             }
             Sent::Again => Some(ApiOutcome::new(0, count)),
-            Sent::TimedOut => fail(xmsg::ERROR_TIMEOUT, 0),
-            Sent::NoWindow => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
+            // (The result is 0 when the call fails, as on Windows.)
+            Sent::TimedOut => {
+                user::write_send_result(memory, args[6], 0);
+                fail(xmsg::ERROR_TIMEOUT, 0)
+            }
+            Sent::NoWindow => {
+                user::write_send_result(memory, args[6], 0);
+                fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0)
+            }
         },
     }
 }

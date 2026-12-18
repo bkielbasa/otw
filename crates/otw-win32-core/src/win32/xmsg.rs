@@ -10,7 +10,8 @@
 //! the answer, delivering what is sent to its own windows meanwhile (two
 //! processes sending to each other do not lock up), until the answer
 //! comes (the procedure's result, or what it gave ReplyMessage: #847),
-//! the other process ends, or its timeout passes.
+//! the other process ends, or its timeout passes (0: none); a message
+//! given up on is not delivered if it was not begun (#846).
 //!
 //! Messages that carry a pointer have what it points to copied into the
 //! receiving process (`marshal`): WM_COPYDATA's data, WM_SETTEXT's text;
@@ -404,6 +405,17 @@ pub fn reply_now(ctx: &ApiContext, id: u64, result: u32) -> bool {
     let Some((from, thread)) = waiting else { return false };
     answer(from, thread, id, Reply { result, data: None });
     true
+}
+
+/// Whether the sender of message `id` gave up on it (SendMessageTimeout's
+/// time passed, #846) before this process carried it out: it is not
+/// delivered then, as Windows takes such a message back.
+pub fn given_up(ctx: &ApiContext, id: u64) -> bool {
+    let gone = kobj::with(|k| k.abandoned.remove(&id));
+    if gone {
+        ctx.shared.borrow_mut().gui.remote.remove(&id);
+    }
+    gone
 }
 
 /// Hand the sender its answer and wake it (unless it stopped waiting).

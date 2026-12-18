@@ -2012,7 +2012,13 @@ fn sent_wake_key(thread: u32) -> u32 {
 
 /// How long a sender waits for the receiving thread to come and fetch its
 /// message before delivering it itself (a receiver that never pumps, or
-/// one that cannot run until the sender returns).
+/// one that cannot run until the sender returns). SendMessage only, and
+/// OTW's own rule: Windows waits for good (sendmsg.c, #846: 7 s for a
+/// thread that did not look for 7 s), and never runs a procedure on the
+/// sender's thread. Kept since the Notepad++ installer's commit that
+/// introduced sends across threads (abb0f9c0): a program whose receiver
+/// never comes goes on instead of standing still. SendMessageTimeout
+/// does not use it.
 const SEND_PATIENCE_MS: u64 = 5000;
 
 #[cfg(test)]
@@ -2040,69 +2046,80 @@ pub const ISMEX_NOTIFY: u32 = 0x2;
 pub const ISMEX_CALLBACK: u32 = 0x4;
 pub const ISMEX_REPLIED: u32 = 0x8;
 
+const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+const ERROR_TIMEOUT: u32 = 1460;
+
+/// How a message sent to a window of another thread ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Crossed {
+    /// The window's thread carried it out (or answered it with
+    /// ReplyMessage): the result, whole.
+    Answered(u64),
+    /// SendMessageTimeout gave up, with this last error (None: left as it
+    /// was).
+    GaveUp(Option<u32>),
+    /// The thread came off the CPU: the call is made again when it is
+    /// back, and finds its message on its way.
+    Again,
+}
+
 /// SendMessageA/W to a window of another thread: as on Windows, the window
 /// procedure runs on the window's own thread, when its message loop next
-/// looks for messages, while the sender waits (for the procedure's
-/// result, or what it gives ReplyMessage: #847). None when the window is
-/// the caller's own (or any thread's): the caller delivers it at once.
+/// looks for messages, while the sender waits. None when the window is the
+/// caller's own (or any thread's): the caller delivers it at once.
 pub fn send_across_threads(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     wide: bool,
     args: &[u32],
 ) -> Option<u32> {
-    let (hwnd, message, wparam, lparam) = (args[0], args[1], args[2], args[3]);
-    let me = memory.current_thread();
-    let mine = |s: &crate::win32::SentMessage| s.from == me && s.hwnd == hwnd && s.message == message && s.callback.is_none() && !s.notify;
-    let owner = match other_thread_of(ctx, hwnd, me) {
-        Some(owner) => owner,
-        // The call made again for a message on its way, its window or
-        // the window's thread gone meanwhile.
-        None => ctx.shared.borrow().gui.sent.iter().find(|s| mine(s)).map(|s| s.to)?,
+    Some(match cross(ctx, memory, wide, args, None)? {
+        // (A 64-bit procedure's result goes back whole.)
+        Crossed::Answered(whole) => crate::win32::x64::give_back(ctx, whole),
+        Crossed::GaveUp(_) | Crossed::Again => 0,
+    })
+}
+
+/// SendMessageTimeoutA/W(window, message, wParam, lParam, flags, ms,
+/// &result) to a window of another thread (#846), as measured on Windows
+/// (scripts/windows-oracle/sendmsg.c, testdata/sendmsg-windows.txt): the
+/// window's thread carries it out, never the sender; after `ms` (0: no
+/// limit) the sender has 0 and ERROR_TIMEOUT, and the message is taken
+/// back if the window's thread had not begun it (begun, it goes on, its
+/// result dropped). SMTO_ABORTIFHUNG: 0 at once, the last error as it was,
+/// for a thread that is not responding as the message is sent.
+/// SMTO_NOTIMEOUTIFNOTHUNG: no limit while the thread responds.
+/// SMTO_BLOCK: what other threads send to the sender waits meanwhile.
+/// SMTO_ERRORONEXIT: 0 and ERROR_INVALID_WINDOW_HANDLE, not 1 with a
+/// result of 0, when the window or its thread goes while the sender waits.
+/// `*result` is 0 whenever the call fails. None when the window is the
+/// caller's own: the caller delivers it at once.
+pub fn send_timeout_across_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> Option<u32> {
+    let crossed = cross(ctx, memory, wide, &args[..4], Some((args[4], args[5])))?;
+    let (value, result) = match crossed {
+        Crossed::Answered(whole) => (1, whole),
+        Crossed::GaveUp(error) => {
+            if let Some(error) = error {
+                ctx.shared.borrow_mut().last_error = error;
+            }
+            (0, 0)
+        }
+        Crossed::Again => return Some(0),
     };
-    // A 64-bit program's parameters, whole: the window's thread hands them
-    // to the procedure, long after this call's own arguments are gone.
-    let (whole_w, whole_l) = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
-    loop {
-        // Messages other threads send to this one's windows meanwhile.
-        deliver_sent(ctx, memory);
-        // The call is made again after the thread came off the CPU: its
-        // message is already on its way.
-        let entry = ctx.shared.borrow().gui.sent.iter().find(|s| mine(s)).copied();
-        let Some(entry) = entry else {
-            {
-                let mut shared = ctx.shared.borrow_mut();
-                let since = shared.ticks();
-                shared.gui.next_sent += 1;
-                let id = shared.gui.next_sent;
-                shared.gui.sent.push(crate::win32::SentMessage { id, from: me, to: owner, hwnd, message, wparam, lparam, wide, whole: (whole_w, whole_l, 0), since, ..Default::default() });
-            }
-            crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
-            continue;
-        };
-        if let Some(result) = entry.result {
-            ctx.shared.borrow_mut().gui.sent.retain(|s| s.id != entry.id);
-            // (A 64-bit procedure's result goes back whole.)
-            return Some(if entry.whole.2 as u32 == result { crate::win32::x64::give_back(ctx, entry.whole.2) } else { result });
-        }
-        let waited = ctx.shared.borrow().ticks().saturating_sub(entry.since);
-        if !entry.taken && waited >= send_patience() {
-            take_back(ctx, entry.id);
-            if std::env::var_os("OTW_TRACE_MSG").is_some() {
-                eprintln!("[msg] thread {owner} did not fetch {message:#x} for {hwnd:#x}: thread {me} delivers it");
-            }
-            ctx.shared.borrow_mut().gui.sending_here = me;
-            let name = if wide { "SendMessageW" } else { "SendMessageA" };
-            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), args, 0)
-                .map(|o| o.value)
-                .unwrap_or(0);
-            ctx.shared.borrow_mut().gui.sending_here = 0;
-            return Some(result);
-        }
-        if crate::win32::sync::nap(ctx, memory, sent_wake_key(me), 20) == crate::win32::sync::Nap::OffCpu {
-            // The call is made again when the thread is back on the CPU.
-            return Some(0);
-        }
+    write_send_result(memory, args[6], result);
+    Some(value)
+}
+
+/// SendMessageTimeout's `*lpdwResult`, a DWORD_PTR: all eight bytes of a
+/// 64-bit program's (#839).
+pub fn write_send_result(memory: &mut dyn GuestMemory, at: u32, result: u64) {
+    if at == 0 {
+        return;
+    }
+    if memory.ptr_size() == 8 {
+        let _ = memory.write_bytes(at, &result.to_le_bytes());
+    } else {
+        let _ = memory.write_u32(at, result as u32);
     }
 }
 
@@ -2139,17 +2156,117 @@ fn other_thread_of(ctx: &ApiContext, hwnd: u32, me: u32) -> Option<u32> {
     (owner != 0 && owner != me && !crate::win32::sync::thread_ended(ctx, owner)).then_some(owner)
 }
 
-/// The sender takes its message `id` away: it is not delivered.
+/// The sender takes its message `id` away (its time is up, or the
+/// window's thread is gone): one not begun is not delivered; one being
+/// carried out goes on, told that nobody waits (ISMEX_REPLIED).
 fn take_back(ctx: &ApiContext, id: u64) {
-    ctx.shared.borrow_mut().gui.sent.retain(|s| s.id != id);
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    gui.sent.retain(|s| s.id != id);
+    for receiving in gui.receiving.iter_mut().filter(|r| r.id == id) {
+        receiving.flags |= ISMEX_REPLIED;
+    }
+}
+
+/// A message to a window of another thread, waited for: SendMessage
+/// (`limit` None) or SendMessageTimeout (its flags and milliseconds).
+fn cross(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], limit: Option<(u32, u32)>) -> Option<Crossed> {
+    let (hwnd, message, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+    let me = memory.current_thread();
+    let mine = |s: &crate::win32::SentMessage| s.from == me && s.hwnd == hwnd && s.message == message && s.callback.is_none() && !s.notify;
+    let owner = match other_thread_of(ctx, hwnd, me) {
+        Some(owner) => owner,
+        // The call made again for a message on its way, its window or
+        // the window's thread gone meanwhile.
+        None => ctx.shared.borrow().gui.sent.iter().find(|s| mine(s)).map(|s| s.to)?,
+    };
+    let (flags, timeout) = limit.unwrap_or((0, 0));
+    // A 64-bit program's parameters, whole: the window's thread hands them
+    // to the procedure, long after this call's own arguments are gone.
+    let (whole_w, whole_l) = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
+    let hung = |ctx: &ApiContext| crate::win32::procs::own_window_hung(ctx, owner);
+    loop {
+        // SMTO_ERRORONEXIT: the window went with the message not begun
+        // (before a thread answers 0 for the window that is no more).
+        if flags & SMTO_ERRORONEXIT != 0 && !is_window(ctx, hwnd) {
+            let unbegun = ctx.shared.borrow().gui.sent.iter().find(|s| mine(s) && !s.taken && s.result.is_none()).map(|s| s.id);
+            if let Some(id) = unbegun {
+                take_back(ctx, id);
+                return Some(Crossed::GaveUp(Some(ERROR_INVALID_WINDOW_HANDLE)));
+            }
+        }
+        // Messages other threads send to this one's windows meanwhile
+        // (not with SMTO_BLOCK).
+        if flags & SMTO_BLOCK == 0 {
+            deliver_sent(ctx, memory);
+        }
+        // The call is made again after the thread came off the CPU: its
+        // message is already on its way.
+        let entry = ctx.shared.borrow().gui.sent.iter().find(|s| mine(s)).copied();
+        let Some(entry) = entry else {
+            if limit.is_some() && flags & SMTO_ABORTIFHUNG != 0 && hung(ctx) {
+                return Some(Crossed::GaveUp(None));
+            }
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let since = shared.ticks();
+                shared.gui.next_sent += 1;
+                let id = shared.gui.next_sent;
+                shared.gui.sent.push(crate::win32::SentMessage { id, from: me, to: owner, hwnd, message, wparam, lparam, wide, whole: (whole_w, whole_l, 0), since, ..Default::default() });
+            }
+            crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+            continue;
+        };
+        let waited = ctx.shared.borrow().ticks().saturating_sub(entry.since);
+        if let Some(result) = entry.result {
+            ctx.shared.borrow_mut().gui.sent.retain(|s| s.id != entry.id);
+            // (Windows leaves ERROR_TIMEOUT behind when the answer came
+            // after the time SMTO_NOTIMEOUTIFNOTHUNG let pass.)
+            if timeout != 0 && waited >= u64::from(timeout) && flags & SMTO_NOTIMEOUTIFNOTHUNG != 0 {
+                ctx.shared.borrow_mut().last_error = ERROR_TIMEOUT;
+            }
+            return Some(Crossed::Answered(if entry.whole.2 as u32 == result { entry.whole.2 } else { u64::from(result) }));
+        }
+        // The window's thread is gone, or the window with its message
+        // not begun: nothing is left to wait for.
+        let gone = crate::win32::sync::thread_ended(ctx, owner) || (!entry.taken && !is_window(ctx, hwnd));
+        if gone && (limit.is_some() || entry.taken) {
+            take_back(ctx, entry.id);
+            return Some(if flags & SMTO_ERRORONEXIT != 0 { Crossed::GaveUp(Some(ERROR_INVALID_WINDOW_HANDLE)) } else { Crossed::Answered(0) });
+        }
+        if limit.is_some() {
+            if timeout != 0 && waited >= u64::from(timeout) && (flags & SMTO_NOTIMEOUTIFNOTHUNG == 0 || hung(ctx)) {
+                take_back(ctx, entry.id);
+                return Some(Crossed::GaveUp(Some(ERROR_TIMEOUT)));
+            }
+        } else if !entry.taken && (gone || waited >= send_patience()) {
+            // SendMessage (not on Windows, which waits for good): the
+            // sender carries it out itself.
+            take_back(ctx, entry.id);
+            if std::env::var_os("OTW_TRACE_MSG").is_some() {
+                eprintln!("[msg] thread {owner} did not fetch {message:#x} for {hwnd:#x}: thread {me} delivers it");
+            }
+            ctx.shared.borrow_mut().gui.sending_here = me;
+            let name = if wide { "SendMessageW" } else { "SendMessageA" };
+            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), args, 0)
+                .map(|o| o.value)
+                .unwrap_or(0);
+            ctx.shared.borrow_mut().gui.sending_here = 0;
+            return Some(Crossed::Answered(crate::win32::x64::result_whole(ctx, result)));
+        }
+        let nap = if limit.is_some() && timeout != 0 { u64::from(timeout).saturating_sub(waited).clamp(1, 20) as u32 } else { 20 };
+        if crate::win32::sync::nap(ctx, memory, sent_wake_key(me), nap) == crate::win32::sync::Nap::OffCpu {
+            return Some(Crossed::Again);
+        }
+    }
 }
 
 /// InSendMessageEx: how the message this thread is carrying out came from
 /// another thread or process (#847), as measured on Windows (sendmsg.c):
 /// ISMEX_SEND (SendMessage, SendMessageTimeout), ISMEX_NOTIFY
 /// (SendNotifyMessage) or ISMEX_CALLBACK (SendMessageCallback), with
-/// ISMEX_REPLIED once the sender has its result (ReplyMessage); 0
-/// (ISMEX_NOSEND) otherwise. What the procedure sends to its
+/// ISMEX_REPLIED once the sender has its result (ReplyMessage) or stopped
+/// waiting; 0 (ISMEX_NOSEND) otherwise. What the procedure sends to its
 /// own thread's windows, and the posted messages it dispatches meanwhile,
 /// see the same answer.
 pub fn in_send_message_ex(ctx: &ApiContext, thread: u32) -> u32 {
@@ -2160,7 +2277,7 @@ pub fn in_send_message_ex(ctx: &ApiContext, thread: u32) -> u32 {
 /// is carrying out has `result` now, and goes on, while the procedure
 /// does too (its own return value is then dropped). TRUE for a message of
 /// another thread or process answered so; FALSE for one answered already
-/// and outside any such message. A
+/// (or whose sender stopped waiting) and outside any such message. A
 /// SendNotifyMessage one has nobody to answer: TRUE each time, as Windows
 /// says.
 pub fn reply_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, result: u64) -> u32 {
@@ -2241,6 +2358,11 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
             }
         };
         if entry.remote != 0 {
+            // Its sender gave up on it before it was begun (#846).
+            if crate::win32::xmsg::given_up(ctx, entry.remote) {
+                done(ctx);
+                continue;
+            }
             // From another process: its data copied in, its answer sent back.
             let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
             crate::win32::xmsg::deliver(ctx, memory, entry.remote, entry.message, entry.lparam, &mut |ctx, memory, lparam| {
@@ -2283,8 +2405,8 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         let whole = if ctx.shared.borrow().x64 { crate::win32::x64::result_whole(ctx, result) } else { u64::from(result) };
         done(ctx);
         // The sender has the procedure's result, unless ReplyMessage gave
-        // it one already (#847) or nobody waits for one
-        // (SendNotifyMessage).
+        // it one already (#847), nobody waits for one (SendNotifyMessage)
+        // or the sender took its message back (#846).
         let waiting = {
             let mut shared = ctx.shared.borrow_mut();
             let sent = &mut shared.gui.sent;

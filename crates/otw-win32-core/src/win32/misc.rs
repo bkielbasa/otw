@@ -920,18 +920,21 @@ pub fn dispatch(
         "DdeConnect" | "DdeClientTransaction" | "DdeCreateDataHandle" | "DdeGetData"
         | "DdeNameService" | "DdeQueryStringA" | "DdeQueryStringW" => 0,
         "SendMessageTimeoutA" | "SendMessageTimeoutW" => {
-            // (window, message, wParam, lParam, flags, timeout, &result)
+            // (window, message, wParam, lParam, flags, timeout, &result),
+            // to a window of the caller's own thread (another thread's:
+            // `user::send_timeout_across_threads`): carried out at once.
+            // No such window: 0, ERROR_INVALID_WINDOW_HANDLE and a
+            // result of 0, as on Windows (#846).
+            if args[0] != 0xFFFF && !crate::win32::user::is_window(ctx, args[0]) {
+                crate::win32::user::write_send_result(memory, args[6], 0);
+                ctx.shared.borrow_mut().last_error = 1400;
+                return Some(ApiOutcome::new(0, 7));
+            }
             let send = if name.ends_with('W') { "SendMessageW" } else { "SendMessageA" };
             let result = call(ctx, memory, "USER32.dll", send, &args[..4]);
-            if args[6] != 0 {
-                if memory.ptr_size() == 8 {
-                    // A DWORD_PTR: all eight bytes, the procedure's result
-                    // whole (#839).
-                    let _ = memory.write_bytes(args[6], &crate::win32::x64::result_whole(ctx, result).to_le_bytes());
-                } else {
-                    let _ = memory.write_u32(args[6], result);
-                }
-            }
+            // A DWORD_PTR: the procedure's result whole (#839).
+            let whole = if memory.ptr_size() == 8 { crate::win32::x64::result_whole(ctx, result) } else { u64::from(result) };
+            crate::win32::user::write_send_result(memory, args[6], whole);
             1
         }
         "ShowWindowAsync" => call(ctx, memory, "USER32.dll", "ShowWindow", &args[..2]),

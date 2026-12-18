@@ -1,4 +1,4 @@
-//! Messages sent between threads, against what Windows does (#847):
+//! Messages sent between threads, against what Windows does (#846, #847):
 //! `testdata/sendmsg-windows.txt` is what scripts/windows-oracle/sendmsg.c
 //! printed on Windows Server 2025 (10.0.26100.34034, windows-oracle run
 //! 50331415695, the 64-bit build; the 32-bit one printed the same but for
@@ -42,7 +42,8 @@ const WR: u32 = 0x200;
 /// Where a thread's `*lpdwResult` and MSG are.
 const RESULT: u32 = 0x9000;
 const MSG: u32 = 0xA000;
-/// A while that passes, and a time limit that does not.
+/// A time limit that passes (`PASS` later), and one that does not.
+const SHORT: u32 = 5;
 const PASS: u64 = 12;
 const LONG: u32 = 600_000;
 
@@ -379,6 +380,14 @@ impl Program {
         self.send(call, shown_ms, &[&|p: &mut Program| p.looks(RECEIVER)]);
     }
 
+    /// SendMessageTimeout to a receiver that looks for messages only
+    /// after the time limit (if any) has passed.
+    fn timed_late(&mut self, name: &'static str, message: u32, flags: u32, shown_ms: u32) {
+        let call = Call { name, hwnd: WR, message, wparam: 0, limit: Some((flags, if shown_ms == 0 { 0 } else { SHORT })), begun: false, quiet: name.is_empty() };
+        self.send(call, shown_ms, &[&|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS)), &|p: &mut Program| p.looks(RECEIVER)]);
+        self.looks(RECEIVER);
+    }
+
     /// The three ways of sending that do not wait.
     fn unwaited(&mut self, name: &'static str, hwnd: u32, message: u32) {
         self.thread = SENDER;
@@ -398,6 +407,10 @@ impl Program {
         self.looks(RECEIVER);
         self.line(format!("{name}: returned {sent}"));
         self.looks(SENDER);
+    }
+
+    fn not_responding(&self, hung: bool) {
+        self.ctx.shared.borrow().procs.heartbeat.set_unanswered(hung);
     }
 
     fn lines(&self) -> Vec<String> {
@@ -420,6 +433,11 @@ fn oracle(section: &str, ptr: u32) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// The oracle's lines that the sender itself printed.
+fn senders(lines: Vec<String>) -> Vec<String> {
+    lines.into_iter().filter(|line| !line.starts_with(' ')).collect()
 }
 
 fn same(ours: Vec<String>, windows: Vec<String>) {
@@ -483,9 +501,226 @@ fn a_procedure_is_told_how_another_threads_message_was_sent_and_may_reply_early(
     another_threads_window(8);
 }
 
-/// #847: a message from another process is told of as another thread's
-/// is (ISMEX_SEND, ISMEX_NOTIFY; a posted one is no sent message), and
-/// ReplyMessage answers its sender early.
+fn sending_back(ptr: u32) {
+    let mut p = Program::new(ptr);
+    p.plain("sending back", WR, M_BACK, 0);
+    p.timed("sending back", WR, M_BACK, 0, 0, 3000);
+    p.timed("sending back", WR, M_BACK, 0, SMTO_BLOCK, 3000);
+    p.line("sending back: the sender looks for messages".into());
+    p.looks(SENDER);
+    same(p.lines(), oracle("the receiver sends back to the sender's window while the sender waits", ptr));
+    assert!(p.ctx.shared.borrow().gui.sent.is_empty());
+}
+
+/// #846: a waiting sender carries out what is sent to its own windows,
+/// but not with SMTO_BLOCK: the message sent back then runs out of time
+/// and is taken back (the sender does not get it later either).
+#[test]
+fn smto_block_keeps_other_threads_messages_from_the_waiting_sender() {
+    sending_back(4);
+    sending_back(8);
+}
+
+fn a_receiver_that_does_not_look(ptr: u32) {
+    let mut p = Program::new(ptr);
+    for flags in [0, SMTO_BLOCK, SMTO_ABORTIFHUNG, SMTO_NOTIMEOUTIFNOTHUNG, SMTO_ERRORONEXIT] {
+        p.timed_late("not looking", M_PROBE, flags, 300);
+        p.line("not looking: the receiver looks again".into());
+    }
+    p.timed_late("not looking", M_PROBE, 0, 0);
+    p.line("not looking: the receiver looks again".into());
+    p.timed_late("not looking", M_REPLY, 0, 300);
+    p.line("not looking: the receiver looks again".into());
+    p.line("not looking: SendMessageTimeout twice, 300 ms each, then SendNotifyMessage and PostMessage".into());
+    for message in [M_PROBE, M_SLOW] {
+        let call = Call { name: "", hwnd: WR, message, wparam: 0, limit: Some((0, SHORT)), begun: false, quiet: true };
+        p.send(call, 300, &[&|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS))]);
+    }
+    p.api("SendNotifyMessageW", &[u64::from(WR), u64::from(M_PROBE), 0, 0]);
+    p.api("PostMessageW", &[u64::from(WR), u64::from(M_PROBE), 0, 0]);
+    p.looks(RECEIVER);
+    p.line("not looking: the receiver looks again".into());
+    same(p.lines(), oracle("the receiver does not look for messages for 1500 ms", ptr));
+    assert!(p.ctx.shared.borrow().gui.sent.is_empty());
+
+    // The same when the receiver is inside a window procedure meanwhile.
+    let mut p = Program::new(ptr);
+    p.timed_late("busy procedure", M_PROBE, 0, 300);
+    p.timed_late("busy procedure", M_PROBE, SMTO_NOTIMEOUTIFNOTHUNG, 300);
+    same(p.lines(), oracle("the receiver is busy inside a window procedure for 1500 ms", ptr));
+}
+
+/// #846: SendMessageTimeout to a window whose thread does not look for
+/// messages in time gives 0, ERROR_TIMEOUT and a result of 0, with any
+/// flag but SMTO_NOTIMEOUTIFNOTHUNG, and the message is taken back: the
+/// receiver never gets it. A limit of 0 is no limit, and so is any limit
+/// with SMTO_NOTIMEOUTIFNOTHUNG while the thread responds (the answer
+/// then comes with ERROR_TIMEOUT left behind). OTW waited as SendMessage
+/// does, answered 1 whatever happened, and after 5 s the sender carried
+/// the message out itself.
+#[test]
+fn send_message_timeout_gives_up_on_a_thread_that_does_not_look_and_takes_its_message_back() {
+    a_receiver_that_does_not_look(4);
+    a_receiver_that_does_not_look(8);
+}
+
+fn a_slow_procedure(ptr: u32) {
+    let mut p = Program::new(ptr);
+    let call = Call { name: "slow procedure", hwnd: WR, message: M_SLOW, wparam: 1500, limit: Some((0, SHORT)), begun: false, quiet: false };
+    p.send(call, 300, &[&|p: &mut Program| p.looks(RECEIVER)]);
+    let call = Call { limit: Some((SMTO_NOTIMEOUTIFNOTHUNG, SHORT)), ..call };
+    p.send(call, 300, &[&|p: &mut Program| p.looks(RECEIVER)]);
+    same(p.lines(), oracle("the receiver takes the message and its procedure takes 1500 ms", ptr));
+    let shared = p.ctx.shared.borrow();
+    assert!(shared.gui.receiving.is_empty() && shared.gui.sent.is_empty());
+}
+
+/// #846: a message its receiver has begun goes on when the sender's time
+/// is up; its procedure then sees ISMEX_REPLIED, its ReplyMessage is
+/// refused and its result goes nowhere.
+#[test]
+fn a_message_being_carried_out_goes_on_after_its_sender_gave_up() {
+    a_slow_procedure(4);
+    a_slow_procedure(8);
+}
+
+fn a_thread_that_does_not_respond(ptr: u32) {
+    let hung = |p: &mut Program, name: &'static str| {
+        let hung = p.api("IsHungAppWindow", &[u64::from(WR)]);
+        p.line(format!("{name}: IsHungAppWindow={hung}"));
+    };
+    // Waiting in GetMessage is responding, however long.
+    let mut p = Program::new(ptr);
+    p.looks(RECEIVER);
+    crate::win32::procs::waits(&p.ctx, RECEIVER);
+    hung(&mut p, "idle 6 s");
+    p.timed("idle 6 s", WR, M_PROBE, 0, SMTO_ABORTIFHUNG, 1000);
+    same(p.lines(), oracle("the receiver idle (in GetMessage) for 6 s", ptr));
+
+    let mut p = Program::new(ptr);
+    p.not_responding(true);
+    hung(&mut p, "not responding");
+    p.timed_late("not responding", M_PROBE, SMTO_ABORTIFHUNG, 1000);
+    p.timed_late("not responding", M_PROBE, 0, 300);
+    p.timed_late("not responding", M_PROBE, SMTO_NOTIMEOUTIFNOTHUNG, 300);
+    p.timed_late("not responding", M_PROBE, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 300);
+    p.timed_late("not responding", M_PROBE, SMTO_ABORTIFHUNG, 0);
+    p.not_responding(false);
+    p.looks(RECEIVER);
+    p.line("not responding: the receiver looks again".into());
+    same(p.lines(), oracle("the receiver has not looked for messages for 6 s (of 10 s)", ptr));
+
+    // SMTO_NOTIMEOUTIFNOTHUNG waits past its limit until the thread stops
+    // responding; SMTO_ABORTIFHUNG asks only as the message is sent.
+    let mut p = Program::new(ptr);
+    let pass: &dyn Fn(&mut Program) = &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS));
+    let stops: &dyn Fn(&mut Program) = &|p: &mut Program| p.not_responding(true);
+    let call = Call { name: "stops responding", hwnd: WR, message: M_PROBE, wparam: 0, limit: Some((SMTO_NOTIMEOUTIFNOTHUNG, SHORT)), begun: false, quiet: false };
+    p.send(call, 300, &[pass, stops]);
+    p.not_responding(false);
+    p.looks(RECEIVER);
+    p.line("stops responding: the receiver looks again".into());
+    let call = Call { limit: Some((SMTO_ABORTIFHUNG, 60)), ..call };
+    p.send(call, 7000, &[stops, &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(90))]);
+    p.not_responding(false);
+    p.looks(RECEIVER);
+    p.line("stops responding: the receiver looks again".into());
+    same(p.lines(), oracle("the receiver stops looking for 9 s as the message is sent", ptr));
+
+    let mut p = Program::new(ptr);
+    p.not_responding(true);
+    hung(&mut p, "procedure not responding");
+    p.timed_late("procedure not responding", M_PROBE, SMTO_ABORTIFHUNG, 1000);
+    same(p.lines(), oracle("the receiver busy inside a window procedure for 6 s (of 8 s)", ptr));
+}
+
+/// #846: SMTO_ABORTIFHUNG gives 0 at once, the last error left as it
+/// was, for a thread that is not responding as the message is sent (and
+/// only then; a thread waiting in GetMessage responds);
+/// SMTO_NOTIMEOUTIFNOTHUNG's wait ends when the thread stops responding.
+#[test]
+fn smto_abortifhung_and_notimeoutifnothung_ask_whether_the_thread_responds() {
+    a_thread_that_does_not_respond(4);
+    a_thread_that_does_not_respond(8);
+}
+
+fn a_receiver_that_goes(ptr: u32) {
+    let mut windows = senders(oracle("the receiver's procedure destroys its window, or its thread leaves inside it", ptr));
+    // (SendMessage to a window that is no more does not set
+    // ERROR_INVALID_WINDOW_HANDLE yet: #855.)
+    assert_eq!(windows[3..5], ["destroyed: SendMessage", "destroyed: returned 0, error 1400"]);
+    windows.drain(3..5);
+    let mut p = Program::new(ptr);
+    p.plain("destroys", WR, M_DESTROY, 0);
+    let there = p.api("IsWindow", &[u64::from(WR)]);
+    p.line(format!("destroys: IsWindow={there}"));
+    p.timed("destroyed", WR, M_PROBE, 0, 0, 1000);
+    let mut ours = senders(p.lines());
+    // Its thread leaves inside the procedure (ExitThread): the message
+    // was begun and is never answered. (Windows destroys the windows of a
+    // thread that ends; OTW does not yet, #856: the test takes it away.)
+    let ended = |p: &mut Program| {
+        crate::win32::sync::new_thread_handle(&p.ctx, RECEIVER);
+        crate::win32::sync::thread_exited(&p.ctx, RECEIVER, 3);
+    };
+    let gone = |p: &mut Program| {
+        let mut shared = p.ctx.shared.borrow_mut();
+        shared.gui.windows.retain(|w| w.hwnd != WR);
+    };
+    let limits = [None, Some((0, LONG)), Some((SMTO_ERRORONEXIT, LONG))];
+    for limit in limits {
+        let mut p = Program::new(ptr);
+        let call = Call { name: "leaves inside", hwnd: WR, message: M_PROBE, wparam: 0, limit, begun: false, quiet: false };
+        p.send(call, 3000, &[&|p: &mut Program| {
+            p.ctx.shared.borrow_mut().gui.sent[0].taken = true;
+            ended(p);
+            gone(p);
+        }]);
+        let there = p.api("IsWindow", &[u64::from(WR)]);
+        p.line(format!("leaves inside: IsWindow={there}"));
+        ours.extend(senders(p.lines()));
+    }
+    same(ours, windows);
+
+    // It leaves (its windows go with it), or destroys its window, with
+    // the message not begun.
+    let windows = senders(oracle("the receiver leaves, or destroys its window, 800 ms later without looking for messages", ptr));
+    let mut ours = Vec::new();
+    for name in ["leaves", "destroys unlooked"] {
+        for limit in limits {
+            let mut p = Program::new(ptr);
+            let call = Call { name, hwnd: WR, message: M_PROBE, wparam: 0, limit, begun: false, quiet: false };
+            p.send(call, 3000, &[&|p: &mut Program| {
+                if name == "leaves" {
+                    ended(p);
+                }
+                gone(p);
+            }]);
+            let there = p.api("IsWindow", &[u64::from(WR)]);
+            p.line(format!("{name}: IsWindow={there}"));
+            assert!(p.ctx.shared.borrow().gui.sent.is_empty());
+            ours.extend(senders(p.lines()));
+        }
+    }
+    same(ours, windows);
+}
+
+/// #846: when the window or its thread goes while the sender waits,
+/// SendMessage gives 0, SendMessageTimeout 1 with a result of 0, and
+/// with SMTO_ERRORONEXIT 0 and ERROR_INVALID_WINDOW_HANDLE; a window
+/// that is no more: 0 and ERROR_INVALID_WINDOW_HANDLE from both. (A
+/// thread leaving inside the procedure left OTW's sender waiting for
+/// good.)
+#[test]
+fn a_sender_is_let_go_when_the_window_or_its_thread_goes() {
+    a_receiver_that_goes(4);
+    a_receiver_that_goes(8);
+}
+
+/// #847, #846: a message from another process is told of as another
+/// thread's is (ISMEX_SEND, ISMEX_NOTIFY; a posted one is no sent
+/// message), ReplyMessage answers its sender early, and one whose
+/// sender's time ran out before the receiver began it is not delivered.
 #[test]
 fn another_processs_messages_are_told_of_and_replied_to_as_another_threads() {
     use crate::win32::kobj;
@@ -541,6 +776,29 @@ fn another_processs_messages_are_told_of_and_replied_to_as_another_threads() {
         }
     }
     same(sender.lines(), windows);
+
+    // #846: a time limit of 0 is none; one that passes takes the message
+    // back, also when the receiving process has it in hand already.
+    let before = sender.lines().len();
+    let pass: &dyn Fn(&mut Program) = &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS));
+    let taken_in: &dyn Fn(&mut Program) = &|_: &mut Program| {
+        let receiver = receiver.borrow();
+        crate::win32::xmsg::take(&receiver.ctx);
+        assert_eq!(receiver.ctx.shared.borrow().gui.sent.len(), 1, "in the receiving process's hands");
+    };
+    sender.send(call("no limit", M_PROBE, Some((0, 0))), 0, &[pass, looks]);
+    sender.send(call("a limit", M_PROBE, Some((0, SHORT))), 300, &[taken_in, pass]);
+    looks(&mut sender);
+    assert_eq!(
+        sender.lines()[before..],
+        [
+            "no limit: SendMessageTimeout SMTO_NORMAL 0 ms",
+            "  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1",
+            "no limit: returned 1, error 57005, result 0x1111",
+            "a limit: SendMessageTimeout SMTO_NORMAL 300 ms",
+            "a limit: returned 0, error 1460, result 0",
+        ]
+    );
     assert!(receiver.borrow().ctx.shared.borrow().gui.receiving.is_empty());
     kobj::with(|k| {
         k.end(receiver_pid, 0);
