@@ -10,7 +10,7 @@
 
 use otw_vm::shell::{Key, Mods};
 use otw_vm::win32::kbdlayout::{self, Level, Typed};
-use otw_vm::win32::KeyOrigin;
+use otw_vm::win32::{KeyOrigin, RawInput};
 
 pub const VK_CAPITAL: u32 = 0x14;
 pub const VK_NUMLOCK: u32 = 0x90;
@@ -249,6 +249,51 @@ impl Keyboard {
         })
     }
 
+    /// The key of virtual key `vk` (its set 1 scan code, extended or
+    /// not): where a program's SendInput or keybd_event names a key the
+    /// keyboard has, the desktop carries it out as that key (#831).
+    /// VK_SHIFT, VK_CONTROL and VK_MENU are the left keys; the arrows and
+    /// the block above them the grey ones (the keypad's give the same
+    /// keys only with Num Lock off). None: no key gives it now (VK_PACKET,
+    /// a keypad digit with Num Lock off, a key the keyboard has not).
+    pub fn key_of(&self, vk: u32) -> Option<(u8, bool)> {
+        let vk = vk & 0xFF;
+        Some(match vk {
+            0x10 | 0xA0 => (0x2A, false),
+            0xA1 => (0x36, false),
+            0x11 | 0xA2 => (0x1D, false),
+            0xA3 => (0x1D, true),
+            0x12 | 0xA4 => (0x38, false),
+            0xA5 => (0x38, true),
+            0x5B => (0x5B, true),
+            0x5C => (0x5C, true),
+            0 | 0xE7 => return None,
+            _ => {
+                let grey = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E);
+                return [grey, !grey].into_iter().find_map(|extended| (1..0x80u8).find(|&scan| self.virtual_key(scan, extended) == Some(vk)).map(|scan| (scan, extended)));
+            }
+        })
+    }
+
+    /// What the desktop does with an event a program made (SendInput,
+    /// keybd_event, mouse_event), #831. On Windows it goes through the
+    /// raw input thread as the keyboard's and the mouse's do: after the
+    /// low-level hooks (which see it marked injected) the Win key opens
+    /// Start, Alt+Tab switches windows, a click over the taskbar presses
+    /// its button. So a key the keyboard has is carried out as that key,
+    /// a mouse event as the mouse's; only what has no key goes straight
+    /// to the program with the keyboard.
+    pub fn injected(&self, event: &RawInput) -> Injected {
+        match *event {
+            RawInput::Key { vk, down, .. } => match self.key_of(vk) {
+                Some((scan, extended)) => Injected::Key { code: scan | if down { 0 } else { 0x80 }, extended },
+                None => Injected::Program,
+            },
+            RawInput::Move { .. } | RawInput::Button { .. } | RawInput::Wheel { .. } => Injected::Mouse,
+            RawInput::Layout { .. } => Injected::Program,
+        }
+    }
+
     /// The shell's key for a key.
     pub fn shell_key(&self, scan: u8, extended: bool) -> Option<Key> {
         // The keypad without Num Lock: the navigation keys.
@@ -373,6 +418,18 @@ impl Keyboard {
             _ => Some(ch),
         }
     }
+}
+
+/// How the desktop carries out an event a program made
+/// (`Keyboard::injected`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Injected {
+    /// As the keyboard's key with this scan code byte (0x80: let go).
+    Key { code: u8, extended: bool },
+    /// As the mouse's.
+    Mouse,
+    /// To the program with the keyboard, as it is.
+    Program,
 }
 
 /// What the logo key, or a key pressed while it is held, comes to.
@@ -504,6 +561,71 @@ mod tests {
         assert_eq!((sided(0x1E, false), sided(0x4B, true)), (Some(0x41), Some(0x25)));
         // Without a side for whoever asks so.
         assert_eq!((k.virtual_key(0x36, false), k.virtual_key(0x1D, true), k.virtual_key(0x38, true), k.virtual_key(0x5C, true)), (Some(0x10), Some(0x11), Some(0x12), Some(0x5B)));
+    }
+
+    /// #831: what a program types and clicks (SendInput, keybd_event,
+    /// mouse_event) is carried out as the keyboard's and the mouse's: the
+    /// Win key alone comes to Start, Alt+Tab to the shell's Tab with Alt
+    /// held, Win+R to its shortcut; a click is the mouse's (the taskbar's
+    /// when over it); KEYEVENTF_UNICODE's characters have no key and go
+    /// to the program.
+    #[test]
+    fn what_a_program_types_and_clicks_is_the_keyboards_and_the_mouses() {
+        let mut k = Keyboard::default();
+        let mut logo = LogoKey::default();
+        let key = |vk: u32, down: bool| RawInput::Key { vk, down, ch: None, origin: None };
+        // The desktop's steps for an injected key (`Desktop::injected`).
+        let mut typed = |k: &mut Keyboard, vk: u32, down: bool| match k.injected(&key(vk, down)) {
+            Injected::Key { code, extended } => {
+                let (scan, released) = (code & 0x7F, code & 0x80 != 0);
+                k.key(scan, extended, released);
+                Some((logo.key(k, scan, extended, released), k.shell_key(scan, extended), k.mods))
+            }
+            _ => None,
+        };
+        // VK_LWIN down and up: Start.
+        assert_eq!(typed(&mut k, 0x5B, true).map(|t| t.0), Some(Logo::Swallow));
+        assert_eq!(typed(&mut k, 0x5B, false).map(|t| t.0), Some(Logo::Start));
+        // Win+R.
+        typed(&mut k, 0x5C, true);
+        assert_eq!(typed(&mut k, 0x52, true).map(|t| t.0), Some(Logo::Shortcut(Key::Char('r'))));
+        typed(&mut k, 0x52, false);
+        assert_eq!(typed(&mut k, 0x5C, false).map(|t| t.0), Some(Logo::Swallow));
+        // Alt+Tab: Tab for the shell with Alt held.
+        typed(&mut k, 0x12, true);
+        let (logo_says, shell_key, mods) = typed(&mut k, 0x09, true).unwrap();
+        assert_eq!((logo_says, shell_key, mods.alt, mods.ctrl), (Logo::Pass, Some(Key::Tab), true, false));
+        typed(&mut k, 0x09, false);
+        typed(&mut k, 0x12, false);
+        assert!(!k.mods.alt);
+
+        // Each key the keyboard has, by its own scan code.
+        let of = |vk| k.key_of(vk);
+        assert_eq!((of(0x10), of(0xA0), of(0xA1)), (Some((0x2A, false)), Some((0x2A, false)), Some((0x36, false))));
+        assert_eq!((of(0x11), of(0xA3), of(0x12), of(0xA5)), (Some((0x1D, false)), Some((0x1D, true)), Some((0x38, false)), Some((0x38, true))));
+        assert_eq!((of(0x41), of(0x0D), of(0x1B), of(0x20), of(0x70)), (Some((0x1E, false)), Some((0x1C, false)), Some((0x01, false)), Some((0x39, false)), Some((0x3B, false))));
+        assert_eq!((of(0x25), of(0x2E), of(0x24), of(0x2C), of(0x5D)), (Some((0x4B, true)), Some((0x53, true)), Some((0x47, true)), Some((0x37, true)), Some((0x5D, true))), "the grey keys");
+        assert_eq!(of(0x67), None, "a keypad digit with Num Lock off");
+        let mut num = Keyboard::default();
+        num.key(NUM_LOCK, false, false);
+        assert_eq!(num.key_of(0x67), Some((0x47, false)));
+        assert_eq!((of(0xE7), of(0), of(0xB3)), (None, None, None), "no key: VK_PACKET, a media key");
+        // Every key comes back as itself.
+        for extended in [false, true] {
+            for scan in 1..0x80u8 {
+                if let Some(vk) = k.sided_key(scan, extended) {
+                    let (back, back_extended) = k.key_of(vk).unwrap_or_else(|| panic!("no key for {vk:#x}"));
+                    assert_eq!(k.sided_key(back, back_extended), Some(vk), "{scan:#x} {extended}");
+                }
+            }
+        }
+
+        assert_eq!(k.injected(&key(0x41, false)), Injected::Key { code: 0x9E, extended: false });
+        assert_eq!(k.injected(&RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None }), Injected::Program);
+        assert_eq!(k.injected(&RawInput::Button { x: 20, y: 590, button: 0, down: true }), Injected::Mouse);
+        assert_eq!(k.injected(&RawInput::Move { x: 1, y: 2 }), Injected::Mouse);
+        assert_eq!(k.injected(&RawInput::Wheel { x: 1, y: 2, delta: 120, horizontal: false }), Injected::Mouse);
+        assert_eq!(k.injected(&RawInput::Layout { hkl: 0x409, flags: 0, from: 0 }), Injected::Program);
     }
 
     fn press(keyboard: &mut Keyboard, scan: u8) -> bool {

@@ -339,22 +339,32 @@ pub enum Injected {
     Mouse { dx: i32, dy: i32, data: u32, flags: u32 },
 }
 
+/// The events `inputs` make (each with its time and dwExtraInfo), with
+/// what the low-level hooks and a desktop are told of each: injected, and
+/// for a relative mouse move how far it goes (a desktop moves its own
+/// pointer by that, #831).
+pub fn injected_inputs(gui: &GuiState, inputs: &[(Injected, u32, u64)]) -> Vec<(RawInput, crate::win32::llhook::Info)> {
+    inputs
+        .iter()
+        .flat_map(|&(input, time, extra)| {
+            let info = crate::win32::llhook::Info { injected: true, time, extra, ..Default::default() };
+            let by = match input {
+                // MOUSEEVENTF_MOVE without MOUSEEVENTF_ABSOLUTE.
+                Injected::Mouse { dx, dy, flags, .. } if flags & 0x8001 == 1 => Some((dx, dy)),
+                _ => None,
+            };
+            injected_events(gui, input).into_iter().map(move |event| (event, crate::win32::llhook::Info { by: by.filter(|_| matches!(event, RawInput::Move { .. })), ..info }))
+        })
+        .collect()
+}
+
 /// Type the events a program made (SendInput, keybd_event, mouse_event)
 /// as the keyboard's and the mouse's: the low-level hooks see them with
 /// their INJECTED flags, time and dwExtraInfo first (#803). With a
-/// desktop they go to it, which routes them as the hardware's (to the
-/// foreground program); else into this process's input.
+/// desktop they go to it, which carries them out as the hardware's (the
+/// shell's keys and clicks too, #831); else into this process's input.
 pub fn inject(ctx: &ApiContext, inputs: &[(Injected, u32, u64)]) {
-    let events: Vec<(RawInput, crate::win32::llhook::Info)> = {
-        let shared = ctx.shared.borrow();
-        inputs
-            .iter()
-            .flat_map(|&(input, time, extra)| {
-                let info = crate::win32::llhook::Info { injected: true, time, extra, key: None };
-                injected_events(&shared.gui, input).into_iter().map(move |event| (event, info))
-            })
-            .collect()
-    };
+    let events = injected_inputs(&ctx.shared.borrow().gui, inputs);
     if events.is_empty() {
         return;
     }
@@ -799,6 +809,19 @@ mod tests {
         assert_eq!(absolute, vec![RawInput::Move { x: 400, y: 300 }, RawInput::Wheel { x: 400, y: 300, delta: -120, horizontal: false }]);
         let unicode = injected_events(&gui, Injected::Key { vk: 0, scan: 0x17C, flags: 4 });
         assert_eq!(unicode, vec![RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None }]);
+        // #831: what the hooks and a desktop are told: injected, the time
+        // and dwExtraInfo, and how far a relative move goes (the move
+        // alone, not the click with it; not a move to a point).
+        let told = injected_inputs(&gui, &[(Injected::Mouse { dx: 5, dy: -5, data: 0, flags: 0x1 | 0x8 }, 7, 0x99), (Injected::Mouse { dx: 32768, dy: 32768, data: 0, flags: 0x8001 }, 0, 0)]);
+        let info = crate::win32::llhook::Info { injected: true, time: 7, extra: 0x99, ..Default::default() };
+        assert_eq!(
+            told,
+            vec![
+                (RawInput::Move { x: 15, y: 15 }, crate::win32::llhook::Info { by: Some((5, -5)), ..info }),
+                (RawInput::Button { x: 15, y: 15, button: 1, down: true }, info),
+                (RawInput::Move { x: 400, y: 300 }, crate::win32::llhook::Info { injected: true, ..Default::default() }),
+            ]
+        );
         // #830: KEYEVENTF_EXTENDEDKEY makes VK_CONTROL, VK_MENU and
         // VK_SHIFT the right key's; a side named stays.
         let vks = |vk: u16, flags: u32| match injected_events(&gui, Injected::Key { vk, scan: 0, flags })[..] {

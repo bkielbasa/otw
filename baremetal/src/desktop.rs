@@ -101,12 +101,15 @@ static NOTICES: otw_vm::platform::sync::Mutex<Vec<(String, String)>> = otw_vm::p
 #[derive(Clone, Copy, Debug)]
 enum HeldEvent {
     /// Input for a program (by the desktop's id; None: as
-    /// `route_to_program` finds it): SendInput's, the shell's pastes.
+    /// `route_to_program` finds it): the shell's pastes, what SendInput
+    /// typed without a key (KEYEVENTF_UNICODE).
     Program(Option<u64>, RawInput),
     /// A key from the keyboard (its scan code byte), before the desktop
     /// decided anything about it: the shell's shortcuts and the Win key
-    /// go past the hooks too, as on Windows.
-    Key { code: u8, extended: bool },
+    /// go past the hooks too, as on Windows. `injected`: one a program
+    /// typed (SendInput, keybd_event), carried out as the keyboard's
+    /// (#831).
+    Key { code: u8, extended: bool, injected: bool },
     /// The mouse's, one event each (`llhook::report_events`), before
     /// the shell or a program has it: taskbar clicks too. A relative
     /// move with how far it goes: from where the pointer is when its
@@ -832,17 +835,13 @@ impl Desktop {
         self.follow_screen();
         self.follow_foreground();
         settle_owed((self.width, self.height));
-        // What programs typed and clicked (SendInput), as the keyboard's
-        // and the mouse's (#803); then the input the hooks let go.
-        for (event, info) in llhook::take_injected() {
-            if let RawInput::Move { x, y } = event {
-                self.input.pointer = (x.clamp(0, self.width - 1), y.clamp(0, self.height - 1));
-                self.dirty = true;
-            }
-            self.to_programs(None, event, info);
-        }
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
+        // What programs typed and clicked (SendInput), as the keyboard's
+        // and the mouse's (#803, #831); then the input the hooks let go.
+        for (event, info) in llhook::take_injected() {
+            self.dirty |= self.injected(event, info);
+        }
         self.dirty |= self.release_held();
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
             self.dirty |= self.handle(byte);
@@ -1505,7 +1504,8 @@ impl Desktop {
                     self.route(id, event);
                     false
                 }
-                HeldEvent::Key { code, extended } => self.key_now(code, extended),
+                HeldEvent::Key { code, extended, injected: false } => self.key_now(code, extended),
+                HeldEvent::Key { code, extended, injected: true } => self.injected_key(code, extended),
                 HeldEvent::Mouse(event, _) => self.mouse_event(event),
             };
             self.hooks_asked.set(false);
@@ -1747,6 +1747,16 @@ impl Desktop {
                 self.pointer_now(x, y, if down { buttons | bit } else { buttons & !bit }, 0, 0)
             }
             RawInput::Wheel { x, y, delta, horizontal } => {
+                // (Part of a notch, as SendInput may turn it: the
+                // program's under the pointer as it is; the shell's lists
+                // scroll by notches.)
+                if delta % WHEEL_DELTA != 0 {
+                    let changed = self.pointer_now(x, y, buttons, 0, 0);
+                    if !self.shell_owns_screen() && self.over_program(x, y) {
+                        self.to_program(event);
+                    }
+                    return changed;
+                }
                 let notches = delta / WHEEL_DELTA;
                 if horizontal {
                     self.pointer_now(x, y, buttons, 0, notches)
@@ -1962,7 +1972,54 @@ impl Desktop {
         // (The hooks get the left or right Shift, Ctrl, Alt and logo key
         // and the key's own scan code, #830.)
         let event = self.input.keyboard.sided_key(scan, extended).map(|vk| (RawInput::Key { vk, down: !released, ch: None, origin: None }, Info { key: Some((scan, extended)), ..Info::default() }));
-        if self.hold(HeldEvent::Key { code, extended }, event) {
+        if self.hold(HeldEvent::Key { code, extended, injected: false }, event) {
+            return false;
+        }
+        self.key_now(code, extended)
+    }
+
+    /// An event a program made (SendInput, keybd_event, mouse_event),
+    /// #831: as on Windows it is the keyboard's or the mouse's from here
+    /// on. The low-level hooks are asked first (they see it marked
+    /// injected, with its time and dwExtraInfo), then the desktop
+    /// carries it out as it does the hardware's: the Win key opens Start,
+    /// the shell's shortcuts are the shell's, a click over the taskbar
+    /// presses its button, and the rest reaches the program in front
+    /// (`keymap::injected` says which). Whether the screen changed.
+    fn injected(&mut self, event: RawInput, info: Info) -> bool {
+        match self.input.keyboard.injected(&event) {
+            crate::keymap::Injected::Key { code, extended } => {
+                if self.hold(HeldEvent::Key { code, extended, injected: true }, Some((event, info))) {
+                    return false;
+                }
+                self.injected_key(code, extended)
+            }
+            crate::keymap::Injected::Mouse => {
+                let mut event = event;
+                // (A move to its point, or by its delta from where the
+                // pointer is then; a click or the wheel where the pointer
+                // is, as the mouse's own.)
+                if self.hold(HeldEvent::Mouse(event, info.by), Some((event, info))) {
+                    return false;
+                }
+                llhook::place(&mut event, info.by, self.input.pointer, (self.width, self.height));
+                self.mouse_event(event)
+            }
+            crate::keymap::Injected::Program => {
+                self.to_programs(None, event, info);
+                false
+            }
+        }
+    }
+
+    /// A key a program typed, carried out as the keyboard's. Ctrl+Alt+Del
+    /// is the keyboard's alone (no program can type Windows' secure
+    /// attention sequence): typed, its Del is a key for the program with
+    /// the keyboard.
+    fn injected_key(&mut self, code: u8, extended: bool) -> bool {
+        let mods = self.input.keyboard.mods;
+        if code & 0x7F == 0x53 && mods.ctrl && mods.alt {
+            self.to_program(RawInput::Key { vk: 0x2E, down: code & 0x80 == 0, ch: None, origin: None });
             return false;
         }
         self.key_now(code, extended)

@@ -71,6 +71,11 @@ pub struct Info {
     /// producer knows them (the keyboard's keys); None: those of the
     /// virtual key in the layout.
     pub key: Option<(u8, bool)>,
+    /// A mouse move made relative to the pointer (SendInput's without
+    /// MOUSEEVENTF_ABSOLUTE): how far. The event's own point is from the
+    /// cursor as the program that made it last saw it; a desktop moves
+    /// its pointer by this instead ([`place`], #831).
+    pub by: Option<(i32, i32)>,
 }
 
 /// A low-level hook of a thread of some process.
@@ -1120,7 +1125,7 @@ mod tests {
     fn the_structures_carry_flags_time_and_extra_info() {
         let _desktop = TestDesktop::new();
         let mut r = Registry::default();
-        let injected = Info { injected: true, time: 0, extra: 0x1234_5678_9ABC, key: None };
+        let injected = Info { injected: true, time: 0, extra: 0x1234_5678_9ABC, ..Info::default() };
         let (kind, wparam, fields) = describe(&mut r, &key(0x41, false), injected, 777).unwrap();
         assert_eq!((kind, wparam), (WH_KEYBOARD_LL, crate::win32::user::WM_KEYUP));
         assert_eq!(fields, vec![0x41, 0x1E, u64::from(LLKHF_UP | LLKHF_INJECTED), 777, 0x1234_5678_9ABC]);
