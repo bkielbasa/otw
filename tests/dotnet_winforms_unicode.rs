@@ -179,6 +179,20 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     let first = changed(TOOL_POINT.0 - 30, TOOL_POINT.0 + 30, TOOL_POINT.1 - 10, TOOL_POINT.1 + 10);
     let second = changed(button1[0], button1[2], button1[1], button1[3]);
     assert!(first > 300 && second == 0, "the hot button ({first} pixels changed, {second} beside it)\n{report}");
+    // #769: the raw toolbar is transparent (TBSTYLE_TRANSPARENT): its
+    // panel's colour (WinForms paints it on WM_PRINTCLIENT) shows beside
+    // and under its buttons; its second button is marked (TB_MARKBUTTON,
+    // TB_ISBUTTONHIGHLIGHTED): its label on the highlight colour.
+    assert!(report.lines().any(|l| l == "tmark 1 1"), "{report}");
+    let tools = value("rawtools");
+    let colour = |x0: i32, x1: i32, y0: i32, y1: i32, c: u32| (y0..y1).flat_map(|y| (x0..x1).map(move |x| (y * width + x) as usize)).filter(|&i| before[i] == c).count();
+    let beside = colour(button1[2] + 10, tools[0] + 600, tools[1] + 2, tools[1] + 44, 0xC8E6FF);
+    assert!(beside > 150 * 40, "the panel's colour beside the buttons ({beside} pixels)\n{report}");
+    let around = colour(button0[0], button0[2], button0[1], button0[1] + 3, 0xC8E6FF);
+    assert!(around > 100, "and round the first button's label ({around} pixels)\n{report}");
+    let marked = colour(button1[0], button1[2], button1[1], button1[3], 0x0078D7);
+    assert!(marked > 500, "the marked button's label on the highlight ({marked} pixels)\n{report}");
+    assert_eq!(colour(button0[0], button0[2], button0[1], button0[3], 0x0078D7), 0, "the first not marked\n{report}");
 }
 
 /// Where the pointer rests on the ToolStrip's button (the strip along the

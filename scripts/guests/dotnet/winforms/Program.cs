@@ -868,7 +868,10 @@ class UnicodeForm : Form
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref RECT lparam);
     /// The raw toolbar's and rebar's font (#750): Segoe UI at 14 points.
     readonly IntPtr bigFont = new Font("Segoe UI", 14f).ToHfont();
-    const int TBSTYLE_LIST = 0x1000, TBSTYLE_FLAT = 0x800, BTNS_SHOWTEXT = 0x40, BTNS_AUTOSIZE = 0x10;
+    const int TBSTYLE_LIST = 0x1000, TBSTYLE_FLAT = 0x800, TBSTYLE_TRANSPARENT = 0x8000, BTNS_SHOWTEXT = 0x40, BTNS_AUTOSIZE = 0x10;
+    /// The raw toolbar's panel colour, which shows through the toolbar
+    /// (TBSTYLE_TRANSPARENT, #769).
+    public static readonly Color ToolHostColour = Color.FromArgb(0xC8, 0xE6, 0xFF);
 
     /// A buffer of 256 UTF-16 characters, zeroed.
     static IntPtr Buffer()
@@ -917,6 +920,7 @@ class UnicodeForm : Form
         statusHost.Size = new Size(620, 60);
         toolHost.Location = new Point(10, 280);
         toolHost.Size = new Size(620, 96);
+        toolHost.BackColor = ToolHostColour;
         Controls.AddRange(new Control[] { strip, status, tree, details, date, statusHost, toolHost });
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
         KeyPreview = true;
@@ -934,7 +938,8 @@ class UnicodeForm : Form
             SendMessage(rawStatus, 0x40B, (IntPtr)1, "\t" + Text2);
             // A raw toolbar with text buttons (TBSTYLE_LIST) in its panel:
             // one names its text by a string pointer, one by TB_ADDSTRINGW's index.
-            rawTools = CreateWindowEx(0, "ToolbarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | TBSTYLE_FLAT | TBSTYLE_LIST, 0, 0, 620, 46, toolHost.Handle, (IntPtr)601, IntPtr.Zero, IntPtr.Zero);
+            // #769: transparent: its panel's colour shows round its buttons.
+            rawTools = CreateWindowEx(0, "ToolbarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TRANSPARENT, 0, 0, 620, 46, toolHost.Handle, (IntPtr)601, IntPtr.Zero, IntPtr.Zero);
             // #750: the toolbar and the rebar in a big font (WM_SETFONT).
             SendMessage(rawTools, 0x30, bigFont, (IntPtr)1);
             SendMessage(rawTools, 0x41E, (IntPtr)Marshal.SizeOf<TBBUTTON>(), IntPtr.Zero); // TB_BUTTONSTRUCTSIZE
@@ -945,6 +950,8 @@ class UnicodeForm : Form
             var second = new TBBUTTON { iBitmap = -2, idCommand = 702, fsState = 4, fsStyle = (byte)(BTNS_SHOWTEXT | BTNS_AUTOSIZE), iString = (IntPtr)index };
             SendMessage(rawTools, 0x444, (IntPtr)1, ref second);
             Marshal.FreeHGlobal(text);
+            // #769: the second button marked (TB_MARKBUTTON).
+            Program.Log($"tmark {(int)SendMessage(rawTools, 0x406, (IntPtr)702, (IntPtr)1)} {(int)SendMessage(rawTools, 0x40E, (IntPtr)702, IntPtr.Zero)}");
             // A raw rebar with one band named in Unicode.
             rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 0, 50, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
             SendMessage(rawRebar, 0x30, bigFont, (IntPtr)1);
