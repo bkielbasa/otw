@@ -4,6 +4,13 @@
  * on its own give: GetWindowTextA of a window CreateWindowExW titled, and
  * the CF_TEXT the clipboard makes of CF_UNICODETEXT (#707).
  *
+ * #716: the names A file functions give in the code page (a character it
+ * lacks as its best fit), as Windows converts them: the test puts this
+ * program in C:\OTW\Żółw with a file zażółć.txt; it goes there with
+ * SetCurrentDirectoryW and reports GetModuleFileNameA,
+ * QueryFullProcessImageNameA, GetCurrentDirectoryA, GetFullPathNameA and
+ * FindFirstFileA (bytes), and FindFirstFileW (UTF-16 units, whole).
+ *
  * A line for each case: "NAME ret=R err=E used=U bytes=XX XX ..." (R the
  * function's result, E GetLastError, U what lpUsedDefaultChar was set to,
  * or '-' without one, the bytes it wrote in hex). At the end "done". */
@@ -27,6 +34,15 @@ IMPORT HANDLE WINAPI GetClipboardData(UINT);
 IMPORT HANDLE WINAPI GlobalAlloc(UINT, UINT_PTR);
 IMPORT void *WINAPI GlobalLock(HANDLE);
 IMPORT BOOL WINAPI GlobalUnlock(HANDLE);
+IMPORT DWORD WINAPI GetModuleFileNameA(HMODULE, char *, DWORD);
+IMPORT HANDLE WINAPI GetCurrentProcess(void);
+IMPORT BOOL WINAPI QueryFullProcessImageNameA(HANDLE, DWORD, char *, DWORD *);
+IMPORT BOOL WINAPI SetCurrentDirectoryW(LPCWSTR);
+IMPORT DWORD WINAPI GetCurrentDirectoryA(DWORD, char *);
+IMPORT DWORD WINAPI GetFullPathNameA(LPCSTR, DWORD, char *, char **);
+IMPORT HANDLE WINAPI FindFirstFileA(LPCSTR, void *);
+IMPORT HANDLE WINAPI FindFirstFileW(LPCWSTR, void *);
+IMPORT BOOL WINAPI FindClose(HANDLE);
 
 #define CP_UTF8 65001
 #define WC_DISCARDNS 0x10
@@ -180,6 +196,36 @@ void start(void) {
         if (data) GlobalUnlock(data);
         CloseClipboard();
     }
+    /* #716: A file names in the code page, W ones whole. */
+    static const WCHAR folder[] = {'C', ':', '\\', 'O', 'T', 'W', '\\', 0x17B, 0xF3, 0x142, 'w', 0};
+    static const WCHAR pattern_w[] = {'*', '.', 't', 'x', 't', 0};
+    char name[300];
+    memset(name, 0, sizeof name);
+    DWORD n = GetModuleFileNameA(0, name, sizeof name);
+    report("module-a", (int)n, 0, 0, 0, name, (int)n);
+    memset(name, 0, sizeof name);
+    DWORD size = sizeof name;
+    BOOL ok = QueryFullProcessImageNameA(GetCurrentProcess(), 0, name, &size);
+    report("image-a", ok ? (int)size : -1, 0, 0, 0, name, ok ? (int)size : 0);
+    SetCurrentDirectoryW(folder);
+    memset(name, 0, sizeof name);
+    n = GetCurrentDirectoryA(sizeof name, name);
+    report("curdir-a", (int)n, 0, 0, 0, name, (int)n);
+    memset(name, 0, sizeof name);
+    n = GetFullPathNameA("a.txt", sizeof name, name, 0);
+    report("fullpath-a", (int)n, 0, 0, 0, name, (int)n);
+    static BYTE find[600];
+    HANDLE search = FindFirstFileA("*.txt", find);
+    n = 0;
+    while (search != (HANDLE)-1 && find[44 + n]) n++;
+    report("find-a", search != (HANDLE)-1, 0, 0, 0, (const char *)find + 44, (int)n);
+    if (search != (HANDLE)-1) FindClose(search);
+    memset(find, 0, sizeof find);
+    search = FindFirstFileW(pattern_w, find);
+    n = 0;
+    while (search != (HANDLE)-1 && (find[44 + 2 * n] || find[45 + 2 * n])) n++;
+    report("find-w", search != (HANDLE)-1, 0, 0, 0, (const char *)find + 44, (int)(2 * n));
+    if (search != (HANDLE)-1) FindClose(search);
     put("done");
     flush();
     ExitProcess(0);

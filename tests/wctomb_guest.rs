@@ -8,6 +8,9 @@
 //! ∞ as '8' in 1252), unless WC_NO_BEST_FIT_CHARS; lpUsedDefaultChar says
 //! whether the default character was put in; UTF-8 takes only
 //! WC_ERR_INVALID_CHARS; too small a buffer is ERROR_INSUFFICIENT_BUFFER.
+//! The program runs from C:\OTW\Żółw, with a file zażółć.txt there: the A
+//! file functions give their names in the code page, Żółw as Zólw and
+//! zażółć as zazólc, as Windows does; FindFirstFileW the name whole (#716).
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -20,11 +23,13 @@ const WCTOMB32_EXE: &[u8] = include_bytes!("../binaries/guests/WCTOMB32.EXE");
 fn wide_char_to_multi_byte_best_fits_as_windows_does() {
     for (exe, bytes) in [("WCTOMB.EXE", WCTOMB_EXE), ("WCTOMB32.EXE", WCTOMB32_EXE)] {
         let drive = test_dir::TestDir::new(&format!("wctomb-{exe}"));
-        std::fs::create_dir_all(drive.join("OTW")).unwrap();
-        std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
+        let folder = drive.join("OTW").join("Żółw");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(exe), bytes).unwrap();
+        std::fs::write(folder.join("zażółć.txt"), b"x").unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
-            .arg(drive.join("OTW").join(exe))
+            .arg(folder.join(exe))
             .env("OTW_DRIVE_C", &drive)
             .env("OTW_HOST_CLIPBOARD", "0")
             .output()
@@ -33,6 +38,8 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
         let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| l.contains(" ret=") || *l == "done").collect();
+        // Windows-1252 bytes in hex, as the program reports them.
+        let hex = |text: &str| text.chars().map(|c| format!("{:02x}", c as u32)).collect::<Vec<_>>().join(" ");
         let expected = [
             // Zażółć in the ANSI code page: ż ł ć as their best fits.
             "acp ret=7 err=0 used=0 bytes=5a 61 7a f3 6c 63 00",
@@ -68,6 +75,13 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             // What Windows converts for an ANSI program on its own.
             "getwindowtexta ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",
             "cf_text ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",
+            // #716: C:\OTW\Zólw\WCTOMB.EXE and its folder, best fits.
+            &format!("module-a ret={} err=0 used=- bytes={}", 12 + exe.len(), hex(&format!("C:\\OTW\\Zólw\\{exe}"))),
+            &format!("image-a ret={} err=0 used=- bytes={}", 12 + exe.len(), hex(&format!("C:\\OTW\\Zólw\\{exe}"))),
+            &format!("curdir-a ret=11 err=0 used=- bytes={}", hex("C:\\OTW\\Zólw")),
+            &format!("fullpath-a ret=17 err=0 used=- bytes={}", hex("C:\\OTW\\Zólw\\a.txt")),
+            &format!("find-a ret=1 err=0 used=- bytes={}", hex("zazólc.txt")),
+            &format!("find-w ret=1 err=0 used=- bytes={}", "zażółć.txt".encode_utf16().flat_map(u16::to_le_bytes).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")),
             "done",
         ];
         assert_eq!(lines, expected, "{context}");
