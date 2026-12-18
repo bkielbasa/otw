@@ -102,6 +102,17 @@ fn font_dirs_for(named: Option<Vec<PathBuf>>, own: PathBuf) -> Vec<PathBuf> {
     named.unwrap_or_else(|| vec![own])
 }
 
+/// Whether the runner (`otw-vm --run`) keeps an OTW_FONT_DIRS its
+/// environment set, given OTW_HOST_FONT_DIRS: only when that is "1", as
+/// `scripts/cargo.sh` does for tests. The build hosts' nix shell names
+/// the host's DejaVu and Liberation alone there; a runner started in it
+/// read those and none of OTW's set, so no Droid Sans Fallback to link
+/// to, and every Chinese or Japanese character was a box (#774), while
+/// the same program under `cargo.sh test` drew them.
+pub fn runner_keeps_font_dirs(host_font_dirs: Option<&str>) -> bool {
+    host_font_dirs == Some("1")
+}
+
 fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>, depth: usize) {
     if depth > 8 {
         return;
@@ -1508,6 +1519,42 @@ mod tests {
         // Segoe UI, what Windows 10 programs ask for, is Selawik there.
         let segoe = db.families.iter().find(|f| f.name == "Segoe UI").expect("Segoe UI stands in");
         assert!(segoe.faces.iter().all(|&i| db.faces[i].family == "Selawik"), "{:?}", segoe.faces);
+    }
+
+    #[test]
+    fn the_runner_reads_otws_own_fonts_unless_told_to_keep_the_hosts() {
+        // #774: `otw-vm --run` in the build hosts' nix shell read only its
+        // OTW_FONT_DIRS (DejaVu and Liberation): a Latin face linked to no
+        // font with 漢字 in it, and Notepad++'s caption, tab and menus had
+        // boxes for them. The runner drops that, as scripts/cargo.sh does.
+        assert!(!runner_keeps_font_dirs(None));
+        assert!(!runner_keeps_font_dirs(Some("0")));
+        assert!(!runner_keeps_font_dirs(Some("")));
+        assert!(runner_keeps_font_dirs(Some("1")));
+
+        let own = own_fonts_dir();
+        let scratch = crate::win32::crt::TestDir::new("host-fonts").kept();
+        std::fs::create_dir_all(&scratch).unwrap();
+        for file in ["DejaVuSans.ttf", "LiberationSans-Regular.ttf"] {
+            std::fs::copy(own.join(file), scratch.join(file)).unwrap();
+        }
+        // Whether a linked font of a Latin face has the character.
+        let linked_has = |db: &FontDb, code: u32| {
+            crate::win32::fontlink::links("Liberation Sans", false).into_iter().any(|name| {
+                db.family_index(name)
+                    .and_then(|f| db.best_match(f, 400, 5, 0))
+                    .is_some_and(|face| crate::win32::fontlink::covers(name, &db.face_data(face), code))
+            })
+        };
+        let host = FontDb::load(&font_dirs_for(Some(vec![scratch.clone()]), own.clone()));
+        let otw = FontDb::load(&font_dirs_for(None, own));
+        for code in [0x6F22, 0x5B57, 0x30D5] {
+            assert!(!linked_has(&host, code), "{code:X}: the host's two families have no CJK");
+            assert!(linked_has(&otw, code), "{code:X}: OTW's set links it to Droid Sans Fallback");
+        }
+        // What was right in the same runs: Polish in the face itself.
+        assert!(host.face_data(host.family_index("Liberation Sans").and_then(|f| host.best_match(f, 400, 5, 0)).unwrap()).glyph_index(0x105) != 0);
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]

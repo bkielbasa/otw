@@ -38,6 +38,10 @@ static HEAP: otw_vm::kernel::contain::host::HostHeap = otw_vm::kernel::contain::
 
 fn main() -> ExitCode {
     otw_vm::kernel::contain::host::install();
+    // OTW's own fonts, whatever the host's shell names (#389, #774).
+    if !win32::fonts::runner_keeps_font_dirs(env::var("OTW_HOST_FONT_DIRS").ok().as_deref()) {
+        env::remove_var("OTW_FONT_DIRS");
+    }
     let args: Vec<String> = env::args().skip(1).collect();
     let list_imports = args.iter().any(|arg| arg == "--list-imports");
     let run_guest = args.iter().any(|arg| arg == "--run");

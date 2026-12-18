@@ -78,9 +78,11 @@ Bare metal reads `C:\WINDOWS\FONTS`. The runner on a host (tests,
 fonts, so text is laid out alike everywhere and a click a test makes on a
 menu or dialog lands on the same item on every host (#389). A test that
 wants other fonts sets `OTW_FONT_DIRS` (folders, `:`-separated) before the
-first text is drawn. `scripts/cargo.sh` drops an `OTW_FONT_DIRS` the
-environment set (mini2's nix shell names DejaVu and Liberation only);
-`OTW_HOST_FONT_DIRS=1` keeps it.
+first text is drawn. `scripts/cargo.sh` and the runner itself (`otw-vm`
+started on its own) drop an `OTW_FONT_DIRS` the environment set (the build
+hosts' nix shell names DejaVu and Liberation only: a runner that read
+those had no Droid Sans Fallback to link to, and drew Chinese and Japanese
+as boxes, #774); `OTW_HOST_FONT_DIRS=1` keeps it.
 
 OTW writes the result into
 `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes`
