@@ -3163,8 +3163,63 @@ fn hook_refused(ctx: &ApiContext, kind: i32, proc: u32, module: u32, thread: u32
 /// ERROR_INVALID_PARAMETER; PostThreadMessage FALSE with
 /// ERROR_INVALID_THREAD_ID; GetKeyboardLayout and GetThreadDesktop 0, the
 /// last error left as it was.
+///
+/// And the same for a thread that runs but has made no USER call (#879:
+/// the file's "a running thread that made no USER call" lines): it has
+/// no message queue, so there is nothing to post to, attach, hook or ask
+/// about. A thread makes its first such call in [`made_call`].
 pub fn no_such_thread(ctx: &ApiContext, thread: u32, current: u32) -> bool {
-    thread != 0 && thread != current && !crate::win32::tid::alive(thread) && !crate::win32::sync::thread_exists(ctx, thread)
+    if thread == 0 || thread == current {
+        return false;
+    }
+    if crate::win32::tid::made_no_user_call(thread) {
+        // (But not a thread that has a window, however it came by it.)
+        return !ctx.shared.borrow().gui.windows.iter().any(|window| window.thread == thread);
+    }
+    !crate::win32::tid::alive(thread) && !crate::win32::sync::thread_exists(ctx, thread)
+}
+
+/// `thread` calls `name` of `dll`: with its first call into USER or GDI
+/// it becomes a GUI thread (`tid::became_gui`), as on Windows, where a
+/// thread gets its message queue with its first call into win32k
+/// (PeekMessage, GetMessage, CreateWindow, IsGUIThread(TRUE), ...).
+/// Calls that never get there do not make it one: the DLLs without
+/// windows ([`PLAIN_DLLS`]) and USER32's plain user-mode code (text and
+/// rectangle helpers). Any other DLL's call counts, for what it does
+/// with windows underneath (COM's apartments, common controls, dialogs):
+/// better a thread taken for a GUI thread a call early than a message
+/// refused to one that has a queue.
+pub fn made_call(ctx: &ApiContext, thread: u32, dll: &str, name: &ImportName) {
+    // (The last thread marked: most calls are the same thread's again.)
+    if ctx.shared.borrow().gui.gui_thread_seen == thread || !makes_gui_thread(dll, name) {
+        return;
+    }
+    crate::win32::tid::became_gui(thread);
+    ctx.shared.borrow_mut().gui.gui_thread_seen = thread;
+}
+
+/// DLLs whose calls never reach USER or GDI (lower case, without `.dll`;
+/// a name that starts with one of the prefixes).
+const PLAIN_DLLS: [&str; 15] = [
+    "kernel32", "kernelbase", "ntdll", "advapi32", "msvcrt", "msvcr", "msvcp", "vcruntime", "ucrtbase", "api-ms-win-crt", "api-ms-win-core", "ws2_32", "wsock32", "bcrypt", "version",
+];
+
+/// Whether a call of `name` in `dll` gives its thread a message queue
+/// ([`made_call`]).
+pub fn makes_gui_thread(dll: &str, name: &ImportName) -> bool {
+    let dll = crate::win32::AsciiLower::new(dll);
+    let dll = dll.as_str();
+    if PLAIN_DLLS.iter().any(|plain| dll.starts_with(plain)) {
+        return false;
+    }
+    if dll != "user32.dll" && dll != "user32" {
+        return true;
+    }
+    // USER32's code that stays in user mode.
+    !name.as_str().is_some_and(|name| {
+        ["wsprintf", "wvsprintf", "Char", "IsChar", "LoadString", "OemTo"].iter().any(|prefix| name.starts_with(prefix))
+            || matches!(name, "SetRect" | "SetRectEmpty" | "CopyRect" | "InflateRect" | "OffsetRect" | "IntersectRect" | "UnionRect" | "SubtractRect" | "IsRectEmpty" | "EqualRect" | "PtInRect")
+    })
 }
 
 /// Whether the calling thread's WH_CBT hooks refuse `code` (one returned
@@ -3938,6 +3993,9 @@ pub fn create_window(
             Some((ansi, units)) if *ansi == params.title => Some(units.clone()),
             _ => None,
         });
+        // (A window's thread is a GUI thread, whoever made the window
+        // for it: #879.)
+        crate::win32::tid::became_gui(memory.current_thread());
         let window = GuestWindow {
             hwnd,
             thread: memory.current_thread(),
@@ -10550,7 +10608,13 @@ fn dispatch_call(
             // A thread of another process (thread ids are system-wide):
             // into that thread's queue there (`xmsg::take`).
             let me = ctx.shared.borrow().pid;
-            if let Some(pid) = crate::win32::tid::process_of(args[0]).filter(|&pid| pid != me) {
+            // (One that has made no USER call has no queue yet, #879.)
+            let other = crate::win32::tid::process_of(args[0]).filter(|&pid| pid != me);
+            if other.is_some() && crate::win32::tid::made_no_user_call(args[0]) {
+                ctx.shared.borrow_mut().last_error = 1444; // ERROR_INVALID_THREAD_ID
+                return ok(0);
+            }
+            if let Some(pid) = other {
                 let message = crate::win32::xmsg::Message { id: 0, high: (0, 0), from: me, thread: args[0], hwnd: 0, message: args[1], wparam: args[2], lparam: args[3], wide: false, kind: crate::win32::xmsg::Kind::Posted, data: None };
                 crate::win32::xmsg::deliver_to(pid, message);
                 return ok(1);

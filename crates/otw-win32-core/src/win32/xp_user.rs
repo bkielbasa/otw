@@ -774,7 +774,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // or never was, a detach of threads not attached): FALSE and
         // ERROR_INVALID_PARAMETER, as measured on Windows (#873).
         "AttachThreadInput" => {
-            let done = crate::win32::kobj::with(|k| k.attach_input(args[0], args[1], args[2] != 0));
+            // (A thread that has made no USER call has no queue to
+            // attach, either way round: #879.)
+            let current = memory.current_thread();
+            let queues = !crate::win32::user::no_such_thread(ctx, args[0], current) && !crate::win32::user::no_such_thread(ctx, args[1], current);
+            let done = queues && crate::win32::kobj::with(|k| k.attach_input(args[0], args[1], args[2] != 0));
             if !done {
                 ctx.shared.borrow_mut().last_error = 87;
             }

@@ -5535,6 +5535,12 @@ mod tests {
         let ((a, a_main), (b, _, b_worker)) = two_processes(alice());
         let mut memory = Flat(vec![0; 0x100], a_main, 0);
         let name = crate::kernel::pe::ImportName::ByName("PostThreadMessageA".into());
+        // The worker has made no USER call yet: it has no queue to post
+        // to (#879), ERROR_INVALID_THREAD_ID.
+        let posted = crate::win32::user::dispatch(&a, &mut memory, &name, &[b_worker, 0x8001, 7, 9], 0).unwrap().value;
+        assert_eq!((posted, a.shared.borrow().last_error), (0, 1444));
+        // It looked for messages (PeekMessage): a GUI thread.
+        crate::win32::user::made_call(&b, b_worker, "USER32.dll", &crate::kernel::pe::ImportName::ByName("PeekMessageA".into()));
         let posted = crate::win32::user::dispatch(&a, &mut memory, &name, &[b_worker, 0x8001, 7, 9], 0).unwrap().value;
         assert_eq!(posted, 1);
         assert!(a.shared.borrow().gui.thread_posted.is_empty(), "not the poster's own queue");

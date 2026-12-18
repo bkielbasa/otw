@@ -468,27 +468,25 @@ fn calls_that_name_a_thread_that_ended_or_never_was() {
     }
     p.thread = main;
     calls_naming(&mut p, "the calling thread", main, main);
-    for (running, ended, window) in [("a running thread with a window", "a thread with a window that ended", true), ("", "a thread that made no USER call and ended", false)] {
+    for (running, ended, window) in [("a running thread with a window", "a thread with a window that ended", true), ("a running thread that made no USER call", "a thread that made no USER call and ended", false)] {
         let worker = crate::win32::tid::new_thread(pid);
         crate::win32::sync::new_thread_handle(&p.ctx, worker);
         if window {
             p.window(A, worker, 0, 0, 0);
-            calls_naming(&mut p, running, worker, main);
         }
+        // (#879: one that runs and has made no USER call has no message
+        // queue, and is answered as one that ended.)
+        calls_naming(&mut p, running, worker, main);
         crate::win32::sync::thread_exited(&p.ctx, worker, 0);
         p.looks(main);
         calls_naming(&mut p, ended, worker, main);
     }
     calls_naming(&mut p, "a thread that never was", 0x7FFF_0000, main);
     crate::win32::tid::thread_ended(main);
-    // Not compared: a running thread that has made no USER call (it has
-    // no message queue on Windows and is answered like one that ended;
-    // OTW knows no such state). A running thread's windows are counted
-    // with the two input-method windows Windows gives each thread: here
-    // each has the one it made.
+    // A running thread's windows are counted with the two input-method
+    // windows Windows gives each thread: here each has the one it made.
     let windows: Vec<String> = oracle("calls that name a thread")
         .into_iter()
-        .filter(|line| !line.starts_with("a running thread that made no USER call:"))
         .map(|line| match line.rsplit_once(", ") {
             Some((before, count)) if line.contains("EnumThreadWindows=") && count != "0 windows" => format!("{before}, 1 windows"),
             _ => line,

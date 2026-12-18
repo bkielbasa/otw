@@ -1047,6 +1047,9 @@ pub struct CrtGlobals {
 /// Observable state of the emulated window system.
 #[derive(Debug)]
 pub struct GuiState {
+    /// The thread `user::made_call` last made a GUI thread (0: none): it
+    /// need not be told again.
+    pub gui_thread_seen: u32,
     pub windows: Vec<GuestWindow>,
     pub classes: Vec<GuestClass>,
     pub queue: VecDeque<GuestMessage>,
@@ -1278,6 +1281,7 @@ pub struct GuiState {
 impl Default for GuiState {
     fn default() -> Self {
         Self {
+            gui_thread_seen: 0,
             windows: Vec::new(),
             classes: Vec::new(),
             queue: VecDeque::new(),
@@ -2321,6 +2325,8 @@ impl ApiContext {
         let (dll, name) = (resolved.dll(), resolved.name());
         // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
         let name = ole::import_as_named(dll, name);
+        // Its first call into USER or GDI makes the thread a GUI thread (#879).
+        user::made_call(self, memory.current_thread(), dll, name);
         // A file call's disk work may run without the process's lock (`slow`).
         let _file_call = name.as_str().and_then(slow::file_call);
         // Now and then the process tells the others about itself (`procs`).
@@ -3496,6 +3502,8 @@ pub fn dispatch_forwarded(
 ) -> Option<ApiOutcome> {
     let dll = api_set_host(dll).unwrap_or(dll);
     let name = ole::import_as_named(dll, name);
+    // (OTW's own call for the thread counts as the thread's, #879.)
+    user::made_call(ctx, memory.current_thread(), dll, name);
     // Fault injection for testing error paths: OTW_FAIL_API=Name=value.
     if let Some(value) = fail_api::injected(fail_api::from_env(), name) {
         if let Some(count) = arg_count(dll, name) {

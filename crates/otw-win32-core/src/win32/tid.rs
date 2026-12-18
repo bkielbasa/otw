@@ -21,7 +21,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicU32, Ordering},
         Mutex, MutexGuard, OnceLock,
@@ -44,6 +44,11 @@ struct Registry {
     threads: HashMap<u32, u32>,
     /// Each process's first thread.
     first: HashMap<u32, u32>,
+    /// The live threads that have made no USER or GDI call yet: on
+    /// Windows such a thread has no message queue and is no GUI thread,
+    /// and the calls that name a thread answer as for one that never was
+    /// (#879). A thread is one from when it is made until `became_gui`.
+    plain: HashSet<u32>,
 }
 
 fn registry() -> MutexGuard<'static, Registry> {
@@ -54,8 +59,25 @@ fn registry() -> MutexGuard<'static, Registry> {
 /// A new thread of process `pid`: its id.
 pub fn new_thread(pid: u32) -> u32 {
     let id = next_id();
-    registry().threads.insert(id, pid);
+    let mut registry = registry();
+    registry.threads.insert(id, pid);
+    registry.plain.insert(id);
     id
+}
+
+/// Thread `id` made a call that gives a thread its message queue (on
+/// Windows its first call into win32k: PeekMessage, GetMessage,
+/// CreateWindow, IsGUIThread(TRUE), any USER or GDI call that is not
+/// plain user-mode code): a GUI thread from here on.
+pub fn became_gui(id: u32) {
+    registry().plain.remove(&id);
+}
+
+/// Whether thread `id` runs and has made no such call yet: a thread
+/// without a message queue (#879). Not one that ended or never was, nor
+/// one the registry was never told of.
+pub fn made_no_user_call(id: u32) -> bool {
+    registry().plain.contains(&id)
 }
 
 /// A first thread of its own for process `pid`, given out now (the id
@@ -74,6 +96,7 @@ pub fn first_thread_anew(pid: u32) -> u32 {
     let mut registry = registry();
     registry.first.insert(pid, id);
     registry.threads.insert(id, pid);
+    registry.plain.insert(id);
     id
 }
 
@@ -88,6 +111,7 @@ pub fn first_thread(pid: u32) -> u32 {
     let id = next_id();
     registry.first.insert(pid, id);
     registry.threads.insert(id, pid);
+    registry.plain.insert(id);
     id
 }
 
@@ -103,13 +127,17 @@ pub fn alive(id: u32) -> bool {
 
 /// Thread `id` ended.
 pub fn thread_ended(id: u32) {
-    registry().threads.remove(&id);
+    let mut registry = registry();
+    registry.threads.remove(&id);
+    registry.plain.remove(&id);
 }
 
 /// Process `pid` ended: so did its threads.
 pub fn process_ended(pid: u32) {
     let mut registry = registry();
-    registry.threads.retain(|_, owner| *owner != pid);
+    let Registry { threads, plain, .. } = &mut *registry;
+    plain.retain(|id| threads.get(id) != Some(&pid));
+    threads.retain(|_, owner| *owner != pid);
     registry.first.remove(&pid);
 }
 
@@ -173,6 +201,29 @@ mod tests {
         assert_eq!(process_of(earlier), Some(pid), "the earlier one's thread runs on");
         assert_eq!(process_of(later), Some(pid));
         process_ended(pid);
+    }
+
+    /// #879: a thread has made no USER call from when it is made (a
+    /// process's first thread too) until it is told it became a GUI
+    /// thread; one that ended, one of a process that ended and an id the
+    /// registry never had are not such threads.
+    #[test]
+    fn a_thread_has_made_no_user_call_until_it_becomes_a_gui_thread() {
+        let pid = next_id();
+        let (first, worker, other) = (first_thread(pid), new_thread(pid), new_thread(pid));
+        assert!(made_no_user_call(first) && made_no_user_call(worker) && made_no_user_call(other));
+        became_gui(worker);
+        became_gui(worker);
+        assert!(!made_no_user_call(worker) && alive(worker));
+        assert!(made_no_user_call(first) && made_no_user_call(other));
+        thread_ended(other);
+        assert!(!made_no_user_call(other));
+        let anew = first_thread_anew(pid);
+        assert!(made_no_user_call(anew));
+        process_ended(pid);
+        assert!(!made_no_user_call(first) && !made_no_user_call(anew));
+        assert!(!made_no_user_call(0x7FFF_0000), "an id that never was");
+        became_gui(0x7FFF_0000);
     }
 
     #[test]
