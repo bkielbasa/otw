@@ -43,11 +43,13 @@ const LPSTR_TEXTCALLBACK: u32 = u32::MAX;
 const I_CALLBACK: i32 = -1;
 
 const TVIS_SELECTED: u32 = 0x2;
+const TVIS_DROPHILITED: u32 = 0x8;
 const TVIS_EXPANDED: u32 = 0x20;
 
 const TVS_HASBUTTONS: u32 = 0x1;
 const TVS_HASLINES: u32 = 0x2;
 const TVS_LINESATROOT: u32 = 0x4;
+const TVS_SHOWSELALWAYS: u32 = 0x20;
 const TVS_NONEVENHEIGHT: u32 = 0x4000;
 
 const WM_NOTIFY: u32 = 0x4E;
@@ -128,6 +130,12 @@ pub struct TreeView {
     bk_color: Option<u32>,
     text_color: Option<u32>,
     insert_mark_color: Option<u32>,
+    /// TVM_SETINSERTMARK's item (0: none) and whether the mark goes after
+    /// it (#755).
+    insert_mark: u32,
+    insert_after: bool,
+    /// The drop target (TVM_SELECTITEM TVGN_DROPHILITE, #754).
+    drop: u32,
     /// Incremental search (#733): what was typed, when the last key came
     /// (ms) and the one character typed over and over (0: not so).
     search: Vec<u16>,
@@ -530,6 +538,7 @@ fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32
         }
     });
     notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, action, 0, handle);
+    sync_scroll(ctx, memory, hwnd);
     invalidate(ctx, hwnd);
     1
 }
@@ -546,6 +555,24 @@ fn delete(tree: &mut TreeView, handle: u32) {
     if tree.selected == handle {
         tree.selected = 0;
     }
+    if tree.insert_mark == handle {
+        tree.insert_mark = 0;
+    }
+    if tree.drop == handle {
+        tree.drop = 0;
+    }
+}
+
+/// Whether an item is on a row: its ancestors all expanded.
+fn shown(tree: &TreeView, handle: u32) -> bool {
+    let mut up = tree.items.get(&handle).map_or(0, |i| i.parent);
+    while let Some(item) = tree.items.get(&up) {
+        if item.state & TVIS_EXPANDED == 0 {
+            return false;
+        }
+        up = item.parent;
+    }
+    tree.items.contains_key(&handle)
 }
 
 /// Hit-test a client point: (item, TVHT_* flags).
@@ -595,6 +622,11 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
 
 /// Show the vertical scroll bar while the rows overflow the window, and
 /// keep its range, page and position in step with the first visible row.
+/// As Wine's TREEVIEW_UpdateScrollBars, at once when the rows or the
+/// window change (an insert, a delete, an expand or collapse, an item's
+/// state, the row height, the font, the image lists, WM_SIZE), not at the
+/// next paint: GetClientRect right after filling a tree already leaves
+/// the bar out (#759).
 fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let total = with_tree(ctx, hwnd, |tree| rows(tree).len());
     user::show_scroll_bar(ctx, memory, hwnd, 1, total > rows_that_fit(ctx, hwnd));
@@ -707,6 +739,39 @@ fn draw_lines(p: &mut user::Painter<'_>, tree: &TreeView, style: u32, (handle, d
     }
 }
 
+/// A label's background (None: the tree's, not filled) and its text's
+/// colour, as Wine's TREEVIEW_DrawItem: the drop target
+/// (TVIS_DROPHILITED) and the selection of a tree with the focus in
+/// COLOR_HIGHLIGHT and COLOR_HIGHLIGHTTEXT; the selection of an
+/// unfocused tree on COLOR_BTNFACE in the tree's text colour, but only
+/// with TVS_SHOWSELALWAYS: without it, like any other item (#754).
+fn label_colors(tree: &TreeView, state: u32, focused: bool, style: u32) -> (Option<u32>, u32) {
+    let dropped = state & TVIS_DROPHILITED != 0;
+    let selected = state & TVIS_SELECTED != 0 && (focused || style & TVS_SHOWSELALWAYS != 0);
+    if dropped || (selected && focused) {
+        (Some(sys_color(13)), sys_color(14))
+    } else if selected {
+        (Some(sys_color(15)), tree.fore())
+    } else {
+        (None, tree.fore())
+    }
+}
+
+/// The insertion mark (#755), as Wine's TREEVIEW_DrawItem draws it with a
+/// 2-pixel pen: a line at `y` (its row's top + 1 before the item, its
+/// bottom - 1 after it) from 2 left of the label to 2 right of its text,
+/// and a tick 7 high at each end, like an I-beam on its side.
+fn draw_insert_mark(p: &mut user::Painter<'_>, label_left: i32, label_right: i32, y: i32, color: u32) {
+    // Wine: left = textOffset - 2, right = textOffset + textWidth + 2,
+    // the label being textWidth + 4 wide.
+    let (left, right) = (label_left - 2, label_right - 2);
+    // A 2-pixel pen covers the row above its line and the line's own.
+    p.fill(Rect::new(left - 1, y - 1, right + 1, y + 1), color);
+    for x in [left, right] {
+        p.fill(Rect::new(x - 1, y - 3, x + 1, y + 4), color);
+    }
+}
+
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     sync_scroll(ctx, memory, hwnd);
     let style = style(ctx, hwnd);
@@ -734,6 +799,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // The labels shown measured first: linking fonts reads the shared
     // state the painter holds (#717).
     let label_widths: HashMap<u32, i32> = rows.iter().skip(tree.top).take(visible).map(|&(handle, _)| (handle, font.width(&tree.items[&handle].text))).collect();
+    let mut mark = None;
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
@@ -751,21 +817,20 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     images.push((tree.normal_images, index, image, y + image_top));
                 }
                 let label = Rect::new(text, y, text + label_widths[&handle] + 4, y + row_height);
-                let selected = item.state & TVIS_SELECTED != 0;
-                if selected {
-                    p.fill(label, if focused { sys_color(13) } else { sys_color(15) });
+                let (back, color) = label_colors(&tree, item.state, focused, style);
+                if let Some(back) = back {
+                    p.fill(label, back);
                 }
                 // The label, in the tree's font (a TrueType one with its
-                // face, #525), after the rest; the selection's colours are
-                // the system's whatever the tree's (Wine's
-                // TREEVIEW_DrawItem, #746).
-                let color = match (selected, focused) {
-                    (true, true) => sys_color(14),
-                    (true, false) => sys_color(18),
-                    _ => tree.fore(),
-                };
+                // face, #525), after the rest.
                 let clip = Rect::new(text, y, width.max(label.right), y + row_height);
                 texts.push(ListText { x: text + 2, y: font.text_top(y, row_height), text: item.text.clone(), clip, color });
+                if handle == tree.insert_mark {
+                    mark = Some((label, y));
+                }
+            }
+            if let Some((label, y)) = mark {
+                draw_insert_mark(p, label.left, label.right, if tree.insert_after { y + row_height - 1 } else { y + 1 }, chosen(tree.insert_mark_color, 18));
             }
         });
     }
@@ -996,6 +1061,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 list.insert(position.unwrap_or(usize::MAX).min(list.len()), handle);
                 handle
             });
+            // A new row: the scroll bar may be due (#759).
+            if handle != 0 && with_tree(ctx, hwnd, |tree| shown(tree, handle)) {
+                sync_scroll(ctx, memory, hwnd);
+            }
             invalidate(ctx, hwnd);
             handle
         }
@@ -1007,10 +1076,13 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     tree.roots.clear();
                     tree.selected = 0;
                     tree.top = 0;
+                    tree.insert_mark = 0;
+                    tree.drop = 0;
                 } else {
                     delete(tree, lparam);
                 }
             });
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             1
         }
@@ -1065,6 +1137,8 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 let slot = if wparam == 2 { &mut tree.state_images } else { &mut tree.normal_images };
                 std::mem::replace(slot, lparam)
             });
+            // (The rows' height follows the images.)
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             old
         }
@@ -1104,6 +1178,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                         _ => 0,
                     }
                 }
+                8 => tree.drop,
                 9 => tree.selected,
                 _ => 0,
             }
@@ -1116,6 +1191,20 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 with_tree(ctx, hwnd, |tree| {
                     if let Some(row) = rows(tree).iter().position(|r| r.0 == lparam) {
                         tree.top = row;
+                    }
+                });
+                sync_scroll(ctx, memory, hwnd);
+                invalidate(ctx, hwnd);
+            } else if wparam == 8 {
+                // TVGN_DROPHILITE (Wine's TREEVIEW_DoSelectItem): the
+                // drop target, drawn highlighted; 0 for none (#754).
+                with_tree(ctx, hwnd, |tree| {
+                    if let Some(item) = tree.items.get_mut(&tree.drop) {
+                        item.state &= !TVIS_DROPHILITED;
+                    }
+                    tree.drop = if tree.items.contains_key(&lparam) { lparam } else { 0 };
+                    if let Some(item) = tree.items.get_mut(&lparam) {
+                        item.state |= TVIS_DROPHILITED;
                     }
                 });
                 invalidate(ctx, hwnd);
@@ -1143,6 +1232,8 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             };
             apply_item(memory, &mut item, lparam, msg == 0x113F);
             with_tree(ctx, hwnd, |tree| tree.items.insert(handle, item));
+            // (TVIS_EXPANDED may have changed the rows.)
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             1
         }
@@ -1176,6 +1267,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     }
                 }
             });
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             1
         }
@@ -1240,8 +1332,36 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x111F => with_tree(ctx, hwnd, |tree| tree.bk_color.unwrap_or(CLR_NONE)),
         0x1120 => with_tree(ctx, hwnd, |tree| tree.text_color.unwrap_or(CLR_NONE)),
         0x1126 => with_tree(ctx, hwnd, |tree| tree.insert_mark_color.unwrap_or_else(default_insert_mark)),
+        // TVM_SETINSERTMARK (fAfter, item; 0 takes it away, as
+        // Microsoft's docs say): drawn by paint in the insertion mark
+        // colour (#755). FALSE for an item that is not there.
+        0x111A => {
+            let known = with_tree(ctx, hwnd, |tree| {
+                let known = lparam == 0 || tree.items.contains_key(&lparam);
+                if known {
+                    (tree.insert_mark, tree.insert_after) = (lparam, wparam != 0);
+                }
+                known
+            });
+            if known {
+                invalidate(ctx, hwnd);
+            }
+            u32::from(known)
+        }
         // TVM_SETTOOLTIPS, ...
         0x1118 | 0x1119 | 0x110F | 0x1116 => 0,
+        // The window's size or its font: the scroll bar at once, as Wine's
+        // TREEVIEW_Size and TREEVIEW_SetFont (#759).
+        user::WM_SIZE => {
+            sync_scroll(ctx, memory, hwnd);
+            invalidate(ctx, hwnd);
+            0
+        }
+        user::WM_SETFONT => {
+            let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            sync_scroll(ctx, memory, hwnd);
+            result
+        }
         user::WM_PAINT => {
             paint(ctx, memory, hwnd);
             0
@@ -2221,10 +2341,10 @@ mod tests {
     /// #746, as Wine's treeview.c draws a coloured tree: TVM_SETBKCOLOR's
     /// colour behind the rows and inside the buttons, TVM_SETTEXTCOLOR's
     /// for the labels and the +/- signs, the dotted lines and the boxes'
-    /// edges in the line colour still; a selected item in the system's
-    /// colours (focused: COLOR_HIGHLIGHT and COLOR_HIGHLIGHTTEXT, else
-    /// COLOR_BTNFACE and COLOR_BTNTEXT) whatever the tree's; -1 brings
-    /// the system's back.
+    /// edges in the line colour still; a selected item, focused, in the
+    /// system's COLOR_HIGHLIGHT and COLOR_HIGHLIGHTTEXT whatever the
+    /// tree's, else (TVS_SHOWSELALWAYS) on COLOR_BTNFACE in the tree's
+    /// text colour (#754); -1 brings the system's back.
     #[test]
     fn a_tree_paints_in_the_colours_it_was_given() {
         let ctx = ApiContext::default();
@@ -2233,7 +2353,7 @@ mod tests {
         {
             let gui = &mut ctx.shared.borrow_mut().gui;
             let tree = gui.window_mut(program.hwnd).unwrap();
-            (tree.style, tree.visible) = (0x4000_0000 | TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT, true);
+            (tree.style, tree.visible) = (0x4000_0000 | TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT | TVS_SHOWSELALWAYS, true);
             gui.window_mut(PARENT).unwrap().visible = true;
         }
         let (_, a1, _, _) = lines_tree(&mut program);
@@ -2259,6 +2379,7 @@ mod tests {
         program.send(0x110B, 9, a1);
         let s = painted(&mut program);
         assert!(in_rect(&s, (38, 16, 50, 32), sys_color(15)) > 20, "unfocused: COLOR_BTNFACE");
+        assert!(in_rect(&s, (38, 16, 50, 32), text) > 5, "in the tree's text colour");
         ctx.shared.borrow_mut().gui.focus_hwnd = program.hwnd;
         let s = painted(&mut program);
         assert!(in_rect(&s, (38, 16, 50, 32), sys_color(13)) > 20, "focused: COLOR_HIGHLIGHT");
@@ -2291,5 +2412,142 @@ mod tests {
             }
         }
         assert_eq!(at(&s, 9, 16), sys_color(17), "the lines");
+    }
+
+    /// The program's tree in its window (`PARENT`), visible, in `style`
+    /// (WS_CHILD added), with `lines_tree`'s items.
+    fn painted_tree(ctx: &ApiContext, style: u32) -> (Program<'_>, (u32, u32, u32, u32)) {
+        let mut program = Program::new(ctx, 4);
+        program.parented(false);
+        {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            let tree = gui.window_mut(program.hwnd).unwrap();
+            (tree.style, tree.visible) = (0x4000_0000 | style, true);
+            gui.window_mut(PARENT).unwrap().visible = true;
+        }
+        let items = lines_tree(&mut program);
+        (program, items)
+    }
+
+    /// The tree painted: its window's surface.
+    fn paint_of(program: &mut Program) -> crate::win32::gfx::Surface {
+        program.send(user::WM_PAINT, 0, 0);
+        program.ctx.shared.borrow().gdi.surfaces[&PARENT].clone()
+    }
+
+    fn count_in(s: &crate::win32::gfx::Surface, (x0, y0, x1, y1): (i32, i32, i32, i32), color: u32) -> usize {
+        (x0..x1).flat_map(|x| (y0..y1).map(move |y| (x, y))).filter(|&(x, y)| at(s, x, y) == color).count()
+    }
+
+    /// #754, as Wine's TREEVIEW_DrawItem: without TVS_SHOWSELALWAYS an
+    /// unfocused tree draws its selected item like the others (WinForms'
+    /// HideSelection, the default); focused, in COLOR_HIGHLIGHT. The drop
+    /// target (TVM_SELECTITEM TVGN_DROPHILITE, given back by
+    /// TVM_GETNEXTITEM TVGN_DROPHILITE) is highlighted focused or not;
+    /// TVGN_DROPHILITE with 0 takes it away.
+    #[test]
+    fn an_unfocused_tree_hides_its_selection_without_tvs_showselalways() {
+        let ctx = ApiContext::default();
+        let (mut program, (_, a1, a2, _)) = painted_tree(&ctx, TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT);
+        program.send(0x110B, 9, a1);
+        let s = paint_of(&mut program);
+        let a1_row = (38, 16, 60, 32);
+        let (face, highlight) = (sys_color(15), sys_color(13));
+        assert_eq!((count_in(&s, a1_row, face), count_in(&s, a1_row, highlight)), (0, 0), "unfocused: not shown");
+        assert!(count_in(&s, a1_row, sys_color(8)) > 5, "A1's label in COLOR_WINDOWTEXT");
+        assert_eq!(at(&s, 43, 17), sys_color(5), "on the window's colour");
+        ctx.shared.borrow_mut().gui.focus_hwnd = program.hwnd;
+        let s = paint_of(&mut program);
+        assert!(count_in(&s, a1_row, highlight) > 20, "focused: COLOR_HIGHLIGHT");
+        // The drop target, unfocused.
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0;
+        assert_eq!(program.send(0x110B, 8, a2), 1);
+        assert_eq!(program.send(0x110A, 8, 0), a2, "TVGN_DROPHILITE");
+        assert_eq!(program.send(0x1127, a2, TVIS_DROPHILITED), TVIS_DROPHILITED);
+        let s = paint_of(&mut program);
+        let a2_row = (38, 32, 60, 48);
+        assert!(count_in(&s, a2_row, highlight) > 20, "the drop target: COLOR_HIGHLIGHT");
+        assert!(count_in(&s, a2_row, sys_color(14)) > 5, "in COLOR_HIGHLIGHTTEXT");
+        assert_eq!(count_in(&s, a1_row, highlight), 0, "the selection still hidden");
+        program.send(0x110B, 8, 0);
+        assert_eq!((program.send(0x110A, 8, 0), program.send(0x1127, a2, TVIS_DROPHILITED)), (0, 0));
+        let s = paint_of(&mut program);
+        assert_eq!(count_in(&s, a2_row, highlight), 0, "no drop target");
+    }
+
+    /// #755: TVM_SETINSERTMARK draws the insertion mark as Wine's
+    /// TREEVIEW_DrawItem: in TVM_SETINSERTMARKCOLOR's colour (black until
+    /// set), 2 pixels thick, across the item's label from 2 left of it at
+    /// its row's top + 1 (fAfter FALSE: y 16 and 17 of A1's row 16..32)
+    /// or its bottom - 1 (TRUE: 30 and 31), with a tick 7 high at each
+    /// end. lParam 0 takes it away; an item that is not there is FALSE;
+    /// a deleted item takes its mark along.
+    #[test]
+    fn the_insertion_mark_is_drawn_before_or_after_its_item() {
+        let ctx = ApiContext::default();
+        let (mut program, (_, a1, a2, _)) = painted_tree(&ctx, TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT);
+        let (red, window) = (0xFF0000, sys_color(5));
+        // A1's label from x 42 (its text at 44): the mark from x 40.
+        assert_eq!(program.send(0x111A, 0, a1), 1, "before A1");
+        let s = paint_of(&mut program);
+        assert_eq!((at(&s, 45, 16), at(&s, 45, 17), at(&s, 45, 15)), (0, 0, window), "a black line at A1's top");
+        assert_eq!((at(&s, 40, 14), at(&s, 40, 20), at(&s, 39, 17), at(&s, 40, 21), at(&s, 40, 13)), (0, 0, 0, window, window), "the left tick");
+        program.send(0x1125, 0, crate::win32::gfx::rgb_to_colorref(red));
+        assert_eq!(program.send(0x111A, 1, a1), 1, "after A1");
+        let s = paint_of(&mut program);
+        assert_eq!((at(&s, 45, 30), at(&s, 45, 31), at(&s, 45, 32)), (red, red, window), "a red line at A1's bottom");
+        assert_eq!(count_in(&s, (30, 14, 120, 22), red), 0, "none at its top");
+        // The right tick: 2 right of A1's text.
+        let right = (42..120).rev().find(|&x| at(&s, x, 28) == red).expect("the right tick");
+        assert!((50..80).contains(&right), "the right tick at {right}");
+        assert_eq!((at(&s, right, 34), at(&s, right, 35), at(&s, right + 1, 31)), (red, window, window));
+        assert_eq!(program.send(0x111A, 0, 0x7777), 0, "no such item");
+        assert_eq!(program.send(0x111A, 0, 0), 1, "away");
+        assert_eq!(count_in(&paint_of(&mut program), (0, 0, 200, 100), red), 0, "no mark");
+        program.send(0x111A, 1, a2);
+        assert!(count_in(&paint_of(&mut program), (0, 0, 200, 100), red) > 20, "after A2");
+        program.send(0x1101, 0, a2);
+        assert_eq!(count_in(&paint_of(&mut program), (0, 0, 200, 100), red), 0, "gone with A2");
+    }
+
+    /// #759, as Wine's TREEVIEW_UpdateScrollBars: the vertical scroll bar
+    /// comes and goes as soon as the rows outgrow the window or fit it
+    /// again (an insert, an expand, a collapse, a delete, WM_SIZE), so the
+    /// client area (GetClientRect) leaves it out before any paint.
+    #[test]
+    fn the_scroll_bar_follows_the_rows_at_once() {
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        let hwnd = program.hwnd;
+        let width = || client_size(&ctx, hwnd).0;
+        let barred = || ctx.shared.borrow().gui.window(hwnd).unwrap().style & user::WS_VSCROLL != 0;
+        let row = program.send(0x111C, 0, 0) as i32;
+        let fit = 300 / row;
+        let parent = program.insert(TVI_ROOT, TVI_LAST, "parent", 0);
+        for i in 1..fit {
+            program.insert(TVI_ROOT, TVI_LAST, &format!("item {i}"), 0);
+        }
+        assert_eq!((width(), barred()), (200, false), "{fit} rows fit");
+        // Children of a collapsed item add no rows.
+        let child = program.insert(parent, TVI_LAST, "child", 0);
+        assert_eq!(width(), 200, "a hidden child");
+        program.send(0x1102, 2, parent);
+        assert_eq!((width(), barred()), (200 - user::SCROLL_SIZE, true), "expanded: one row too many");
+        program.send(0x1102, 1, parent);
+        assert_eq!(width(), 200, "collapsed");
+        let last = program.insert(TVI_ROOT, TVI_LAST, "one more", 0);
+        assert_eq!(width(), 200 - user::SCROLL_SIZE, "inserted");
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().scroll[1], (0, fit, 0, fit as u32), "range, position, page");
+        program.send(0x1101, 0, last);
+        assert_eq!(width(), 200, "deleted");
+        program.send(0x1102, 2, parent);
+        assert_eq!(width(), 200 - user::SCROLL_SIZE);
+        // A taller window: the rows fit again.
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().height = 300 + row;
+        program.send(user::WM_SIZE, 0, 0);
+        assert_eq!(width(), 200, "resized");
+        program.send(0x1101, 0, child);
+        program.send(0x1101, 0, TVI_ROOT);
+        assert_eq!(width(), 200, "emptied");
     }
 }
