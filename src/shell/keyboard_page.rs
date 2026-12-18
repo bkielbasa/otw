@@ -8,6 +8,11 @@
 //! keyboard, Up and Down are the window's (the sections), as on the other
 //! pages. Each button says which layout it is for ("Move Polish
 //! (Programmers) up"), so a screen reader needs nothing more.
+//!
+//! The user's layouts are a list that scrolls when there are more than
+//! fit (#711): the wheel over the page scrolls it, and the keyboard brings
+//! the row it moves to into sight; the rest of the page stays where it
+//! is, inside the window.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -24,7 +29,16 @@ use crate::win32::theme;
 use crate::win32::user::Painter;
 
 const ROW_H: i32 = 34;
+/// A row of the user's layouts and the gap after it.
+const ROW_PITCH: i32 = ROW_H + 2;
 const SWITCH_W: i32 = 120;
+/// Where the list of the user's layouts starts, below the page's top.
+const LIST_TOP: i32 = 80;
+/// What comes after the list: "Add a layout", its row, "Switching", the
+/// logo key's line and the three switches.
+const BELOW_LIST: i32 = 10 + 22 + ROW_PITCH + 10 + 22 + 26 + 3 * 32;
+/// The line under a list that scrolls, saying which rows are in sight.
+const NOTE_H: i32 = 20;
 
 /// What the page asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,11 +77,65 @@ pub struct Page {
     /// The layout "Add a layout" shows (its HKL); the first of the others
     /// when it is none of them.
     pub pick: Option<u32>,
+    /// The first of the user's layouts in sight, when not all fit (#711).
+    pub first: usize,
 }
 
 impl Page {
     pub fn new(rect: Rect, prefs: Prefs) -> Self {
-        Self { rect, prefs, focus: Focus::default(), pick: None }
+        Self { rect, prefs, focus: Focus::default(), pick: None, first: 0 }
+    }
+
+    /// How many of the user's layouts are in sight: all when they fit,
+    /// else as many as leave room for the rest of the page and the line
+    /// that says which are shown (at least one).
+    pub fn visible_rows(&self) -> usize {
+        let count = self.prefs.layouts.len();
+        let room = self.rect.height() - LIST_TOP - BELOW_LIST;
+        if count as i32 * ROW_PITCH <= room {
+            return count;
+        }
+        (((room - NOTE_H) / ROW_PITCH).max(1) as usize).min(count)
+    }
+
+    /// The first of the user's layouts in sight (`first`, kept in the
+    /// list when it got shorter).
+    fn first_row(&self) -> usize {
+        self.first.min(self.prefs.layouts.len() - self.visible_rows())
+    }
+
+    /// The list scrolls: not all the user's layouts fit.
+    fn scrolls(&self) -> bool {
+        self.visible_rows() < self.prefs.layouts.len()
+    }
+
+    /// The row of the user's layouts a part is in, if it is in one.
+    fn row_of(&self, part: Part) -> Option<usize> {
+        match part {
+            Part::Row(hkl) | Part::Up(hkl) | Part::Down(hkl) | Part::Remove(hkl) => self.prefs.layouts.iter().position(|&l| l == hkl),
+            _ => None,
+        }
+    }
+
+    /// The wheel over the page: the list, `lines` rows (up for positive).
+    pub fn wheel(&mut self, lines: i32) {
+        let max = self.prefs.layouts.len().saturating_sub(self.visible_rows());
+        self.first = (self.first_row() as i32 - lines).clamp(0, max as i32) as usize;
+    }
+
+    /// Scroll the list so the part with the keyboard is in sight.
+    fn show_focus(&mut self) {
+        let Some(row) = self.focus.id.and_then(|part| self.row_of(part)) else {
+            return;
+        };
+        let (first, rows) = (self.first_row(), self.visible_rows().max(1));
+        self.first = if row < first {
+            row
+        } else if row >= first + rows {
+            row + 1 - rows
+        } else {
+            first
+        };
     }
 
     /// The layouts to add, and which of them "Add a layout" shows.
@@ -77,8 +145,15 @@ impl Page {
         (others, at)
     }
 
-    /// The page's parts, where they are, in reading order.
+    /// The page's parts in sight, where they are, in reading order.
     pub fn items(&self) -> Vec<Item<Part>> {
+        let (first, rows) = (self.first_row(), self.visible_rows());
+        self.all_items().into_iter().filter(|item| self.row_of(item.id).is_none_or(|row| row >= first && row < first + rows)).collect()
+    }
+
+    /// All the page's parts (the user's layouts out of sight too, where
+    /// they would be), in reading order: what the keyboard goes through.
+    pub fn all_items(&self) -> Vec<Item<Part>> {
         let r = self.rect;
         let (left, right) = (r.left + 18, r.right - 18);
         let mut items = Vec::new();
@@ -89,9 +164,11 @@ impl Page {
         };
         let mut y = r.top + 58;
         text(&mut items, Rect::sized(left, y, right - left, 18), "Your keyboard layouts (you start with the first)");
-        y += 22;
+        let list_top = r.top + LIST_TOP;
         let count = self.prefs.layouts.len();
+        let first = self.first_row();
         for (index, &hkl) in self.prefs.layouts.iter().enumerate() {
+            let y = list_top + (index as i32 - first as i32) * ROW_PITCH;
             let layout = kbdlayout::of(hkl);
             let row = Rect::sized(left, y, right - left, ROW_H);
             items.push(Item::new(Part::Row(hkl), row, Role::Text, format!("{}, {}", layout.name, layout.language), format!("{} of {count}", index + 1)));
@@ -102,7 +179,10 @@ impl Page {
             items.push(Item::new(Part::Up(hkl), up, Role::Button, format!("Move {} up", layout.name), "").disabled(index == 0));
             items.push(Item::new(Part::Down(hkl), down, Role::Button, format!("Move {} down", layout.name), "").disabled(index + 1 == count));
             items.push(Item::new(Part::Remove(hkl), remove, Role::Button, format!("Remove {}", layout.name), "").disabled(count < 2));
-            y += ROW_H + 2;
+        }
+        y = list_top + self.visible_rows() as i32 * ROW_PITCH;
+        if self.scrolls() {
+            y += NOTE_H;
         }
         y += 10;
         text(&mut items, Rect::sized(left, y, right - left, 18), "Add a layout");
@@ -187,8 +267,9 @@ impl Page {
         self.prefs = prefs.clone();
         if self.focus.id.is_some() {
             self.focus.id = Some(then);
-            let items = self.items();
+            let items = self.all_items();
             self.focus.settle(&items);
+            self.show_focus();
         }
         Outcome::Changed(prefs)
     }
@@ -211,17 +292,19 @@ impl Page {
         if key == Key::Escape || (self.focus.id.is_none() && matches!(key, Key::Up | Key::Down)) {
             return Outcome::Nothing;
         }
-        let items = self.items();
-        match panel::key(&items, &mut self.focus, key, mods) {
+        let items = self.all_items();
+        let outcome = match panel::key(&items, &mut self.focus, key, mods) {
             KeyAct::Moved => Outcome::Redraw,
             KeyAct::Activate(part) => self.activate(part),
             _ => Outcome::Nothing,
-        }
+        };
+        self.show_focus();
+        outcome
     }
 
     /// What a screen reader says for what has the keyboard.
     pub fn spoken(&self) -> Option<String> {
-        let items = self.items();
+        let items = self.all_items();
         self.focus.item(&items).map(panel::describe)
     }
 
@@ -268,6 +351,13 @@ impl Page {
                     p.utext(ir.left, ir.top, &item.name, if heading { theme::TEXT } else { theme::TEXT_DIM }, heading);
                 }
             }
+        }
+        // Which of the user's layouts are in sight, under the list.
+        if self.scrolls() {
+            let (first, rows, count) = (self.first_row(), self.visible_rows(), list.len());
+            let y = r.top + LIST_TOP + rows as i32 * ROW_PITCH + 2;
+            let note = format!("{}-{} of {count} (the wheel or the keyboard scrolls)", first + 1, first + rows);
+            p.utext(left, y, &fit(&note, right - left), theme::TEXT_DIM, false);
         }
         if let Some(item) = items.iter().find(|i| Some(i.id) == focused) {
             panel::ring(p, item.rect, s);
@@ -398,6 +488,78 @@ mod tests {
         let full = Page::new(page.rect, all);
         assert!(!full.items().iter().any(|i| matches!(i.id, Part::Add(_) | Part::Prev | Part::Next)));
         assert!(page.items().iter().all(|i| i.rect.bottom <= page.rect.bottom), "six layouts fit");
+    }
+
+    #[test]
+    fn every_layout_added_scrolls_the_list_and_keeps_every_part_inside_the_page() {
+        // #711: all the layouts OTW has: more than fit. The list scrolls;
+        // the rest stays in the window, and the keyboard reaches every
+        // part, each in sight and inside the page when it has it.
+        let all = Prefs { layouts: kbdlayout::LAYOUTS.iter().map(|l| l.hkl()).collect(), ..Prefs::default() };
+        let count = all.layouts.len();
+        let mut page = Page::new(Rect::sized(200, 50, 640, 530), all);
+        let rows = page.visible_rows();
+        assert!(rows >= 3 && rows < count, "{rows} of {count}");
+        let inside = |page: &Page, r: Rect| r.left >= page.rect.left && r.right <= page.rect.right && r.top >= page.rect.top && r.bottom <= page.rect.bottom;
+        let in_sight = |page: &Page| page.items().iter().all(|i| inside(page, i.rect));
+        assert!(in_sight(&page));
+        assert_eq!(page.items().iter().filter(|i| matches!(i.id, Part::Row(_))).count(), rows);
+        for part in [Part::AltShift, Part::CtrlShift, Part::PerWindow] {
+            assert!(page.items().iter().any(|i| i.id == part), "{part:?} in sight");
+        }
+        // Tab through it all, round.
+        let none = Mods::default();
+        let mut seen = Vec::new();
+        for _ in 0..4 * count + 8 {
+            page.key(Key::Tab, none);
+            let id = page.focus.id.expect("a part");
+            let item = page.items().into_iter().find(|i| i.id == id).unwrap_or_else(|| panic!("{id:?} in sight"));
+            assert!(inside(&page, item.rect), "{id:?} at {:?}", item.rect);
+            seen.push(id);
+            assert!(in_sight(&page));
+        }
+        for &hkl in &page.prefs.layouts {
+            assert!(seen.contains(&Part::Remove(hkl)), "{hkl:#x}");
+        }
+        assert!(seen.contains(&Part::PerWindow));
+        // The last layout's row, then up by the arrows to the first.
+        let last = *page.prefs.layouts.last().unwrap();
+        page.focus.id = Some(Part::Up(last));
+        page.key(Key::Left, none);
+        page.key(Key::Right, none);
+        assert_eq!(page.first_row(), count - rows, "the end in sight");
+        for _ in 0..count {
+            page.key(Key::Up, none);
+        }
+        assert_eq!(page.first_row(), 0, "back to the top");
+        let top = kbdlayout::of(page.prefs.layouts[0]).name;
+        assert!(page.spoken().is_some_and(|s| s.contains(top)), "{:?}", page.spoken());
+        // The wheel, over the page.
+        page.wheel(-3);
+        assert_eq!(page.first_row(), 3);
+        page.wheel(-100);
+        assert_eq!(page.first_row(), count - rows);
+        // A click on a row scrolled into sight: its Remove; the list gets
+        // shorter and stays full.
+        let (x, y) = center(rect(&page, Part::Remove(last)));
+        assert!(matches!(page.click(x, y), Outcome::Changed(_)));
+        assert_eq!(page.prefs.layouts.len(), count - 1);
+        assert_eq!(page.first_row(), count - 1 - page.visible_rows());
+        assert_eq!(page.items().iter().filter(|i| matches!(i.id, Part::Row(_))).count(), page.visible_rows());
+        assert!(in_sight(&page));
+        page.wheel(100);
+        assert_eq!(page.first_row(), 0);
+        // Added back with the mouse: it is in sight, at the end.
+        page.focus = Focus::default();
+        page.pick = Some(last);
+        let (x, y) = center(rect(&page, Part::Add(last)));
+        assert!(matches!(page.click(x, y), Outcome::Changed(_)));
+        assert!(page.items().iter().any(|i| i.id == Part::Row(last)), "scrolled to it");
+        // It paints, the line under the list included, inside the page.
+        let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0 });
+        assert_eq!(surface.get(page.rect.left + 2, page.rect.bottom - 2), Some(theme::SURFACE));
     }
 
     #[test]

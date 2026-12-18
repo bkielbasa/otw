@@ -4582,6 +4582,11 @@ impl Shell {
             window.wheel(lines);
             return true;
         }
+        // Settings -> Keyboard: the user's layouts (#711).
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Keyboard).and_then(|w| w.keyboard.as_mut()).filter(|p| p.rect.contains(x, y)) {
+            page.wheel(lines);
+            return true;
+        }
         if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Apps).and_then(|w| w.apps.as_mut()).filter(|p| p.rect.contains(x, y)) {
             page.wheel(lines);
             return true;
