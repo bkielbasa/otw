@@ -66,7 +66,13 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
     let units = |memory: &mut dyn GuestMemory, va: u32| unicode::read_wstr(memory, va);
     Some(match name {
         "PathIsURLW" => u64::from(p(0) != 0 && scheme(&text(memory, p(0))).is_some()),
+        // CompareStringW's order in the user's locale (the I ones without
+        // case; the N ones on the first `len` characters at most), -1 0 1;
+        // -2 for a NULL string, as Windows' (#700).
         "StrCmpW" | "StrCmpIW" | "StrCmpNW" | "StrCmpNIW" => {
+            if p(0) == 0 || p(1) == 0 {
+                return Some((-2i64) as u64);
+            }
             let (mut x, mut y) = (units(memory, p(0)), units(memory, p(1)));
             if name.starts_with("StrCmpN") {
                 let n = p(2) as i32;
@@ -76,11 +82,8 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
                 x.truncate(n as usize);
                 y.truncate(n as usize);
             }
-            if name.contains('I') {
-                x = x.into_iter().map(|u| unicode::case_map(u, false)).collect();
-                y = y.into_iter().map(|u| unicode::case_map(u, false)).collect();
-            }
-            match x.cmp(&y) {
+            let flags = if name.contains('I') { crate::win32::collate::nls::NORM_IGNORECASE } else { 0 };
+            match crate::win32::collate::nls::compare(&x, &y, flags) {
                 core::cmp::Ordering::Less => u32::MAX as u64 | 0xFFFF_FFFF_0000_0000,
                 core::cmp::Ordering::Equal => 0,
                 core::cmp::Ordering::Greater => 1,
@@ -476,6 +479,27 @@ mod tests {
         assert_eq!(cmp("Żółw.txt", "zebra.txt"), 1);
         assert_eq!(cmp("README", "readme"), 0);
         assert_eq!(arg_count("StrCmpLogicalW"), Some(2));
+    }
+
+    /// #700: StrCmpW, StrCmpIW and the N ones compare as CompareStringW
+    /// (Windows' shlwapi): "a" before "B", É with E, "co-op" after "coop".
+    #[test]
+    fn str_cmp_compares_as_compare_string() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut cmp = |name: &str, a: &str, b: &str, n: u64| {
+            unicode::write_wide(&mut memory, 0x1000, &a.encode_utf16().collect::<Vec<_>>(), true);
+            unicode::write_wide(&mut memory, 0x2000, &b.encode_utf16().collect::<Vec<_>>(), true);
+            call(&ctx, &mut memory, name, &[0x1000, 0x2000, n]).unwrap() as u32 as i32
+        };
+        assert_eq!(cmp("StrCmpW", "a", "B", 0), -1);
+        assert_eq!(cmp("StrCmpW", "a", "A", 0), -1);
+        assert_eq!(cmp("StrCmpIW", "a", "A", 0), 0);
+        assert_eq!(cmp("StrCmpIW", "\u{C9}clair", "zebra", 0), -1);
+        assert_eq!(cmp("StrCmpW", "co-op", "coop", 0), 1);
+        assert_eq!(cmp("StrCmpNW", "abcX", "abcY", 3), 0);
+        assert_eq!(cmp("StrCmpNIW", "ABCx", "abcy", 4), -1);
+        assert_eq!(call(&ctx, &mut crate::win32::nt6::testing::Sparse::new(4), "StrCmpW", &[0, 0x2000]).unwrap() as u32 as i32, -2, "NULL");
     }
 
     #[test]
