@@ -49,17 +49,20 @@ static int same_w(const WCHAR *a, const WCHAR *b) {
 static const WCHAR TURTLE[] = {0x17B, 0xF3, 0x142, 'w', '.', 't', 'x', 't', 0};
 
 static void narrow(int argc, char **argv) {
-    check(argc == 5);                               /* 1, 6, 11 */
+    check(argc == 5);                               /* 1, 7 */
     check(argc >= 1 && same(argv[0], "C:\\OTW\\ARGV32.EXE"));
     check(argc >= 2 && same(argv[1], "a b"));
     check(argc >= 4 && same(argv[2], "c\"d") && same(argv[3], "e\\\\"));
     check(argc == 5 && argv[5] == 0);
+    /* In the code page as GetCommandLineA gives it, the best fits of what
+       Windows-1252 lacks (#777): "Z\xF3lw.txt", not "?\xF3?w.txt". */
+    check(argc >= 5 && same(argv[4], "Z\xF3lw.txt")); /* 6, 12 */
 }
 
 static void wide(int argc, WCHAR **argv) {
     static const WCHAR program[] = {'C', ':', '\\', 'O', 'T', 'W', '\\', 'A', 'R', 'G', 'V', '3', '2', '.', 'E', 'X', 'E', 0};
     static const WCHAR ab[] = {'a', ' ', 'b', 0};
-    check(argc == 5);                               /* 16, 21 */
+    check(argc == 5);                               /* 13, 18 */
     check(argc >= 1 && same_w(argv[0], program));
     check(argc >= 2 && same_w(argv[1], ab));
     check(argc >= 5 && same_w(argv[4], TURTLE));

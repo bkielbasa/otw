@@ -73,6 +73,8 @@ fn id_lists_resolve_through_shbindtoparent_and_shgetpathfromidlist() {
             "ok: GetCommandLineW names the file whole",
             "ok: the file the command line names opens",
             "ok: GetCommandLineA: the code page's form",
+            // #777: the C run-time's narrow argv in the same form (best fits).
+            "ok: the C run-time's argv: GetCommandLineA's form",
             "open: 0 failed",
             "ok: CreateProcessW: the child opens the file its command line names",
             // #728: the registry and an INI file keep the path whole.

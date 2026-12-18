@@ -376,7 +376,7 @@ static void unicode_names(void) {
 /* #726: a file named on the command line (`open FILE`), as a program
  * started to open a document gets it: whole from GetCommandLineW. */
 #define CMD_FILE L"C:\\OTW\\IDLTEST\\Za\u017C\u00F3\u0142\u0107 \u6F22\u5B57 \U0001F422.txt"
-static int open_named(void) {
+static int open_named(int argc, char **argv) {
     int count = 0;
     WCHAR **args = CommandLineToArgvW(GetCommandLineW(), &count);
     char shown[MAX_PATH * 3] = "";
@@ -396,6 +396,11 @@ static int open_named(void) {
     lstrcpynA(ansi, GetCommandLineA(), sizeof ansi);
     WideCharToMultiByte(CP_ACP, 0, GetCommandLineW(), -1, expected, sizeof expected, NULL, NULL);
     check(strcmp(ansi, expected) == 0 && strchr(ansi, '?') != NULL, "GetCommandLineA: the code page's form");
+    /* #777: the C run-time's narrow argv is the same form, best fits
+       ("Zaz\xF3lc" for "Za\u017C\u00F3\u0142\u0107" in Windows-1252) and '?'. */
+    if (args && count > 2)
+        WideCharToMultiByte(CP_ACP, 0, args[2], -1, expected, sizeof expected, NULL, NULL);
+    check(argc == 3 && strcmp(argv[2], expected) == 0 && strstr(argv[2], "Zaz") != NULL, "the C run-time's argv: GetCommandLineA's form");
     LocalFree(args);
     say("open: %d failed", failures);
     return failures;
@@ -542,7 +547,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "test") == 0)
         return test();
     if (argc > 1 && strcmp(argv[1], "open") == 0)
-        return open_named();
+        return open_named(argc, argv);
     char me[MAX_PATH];
     GetModuleFileNameA(NULL, me, MAX_PATH);
     always_link = strstr(me, "IDLINK") || strstr(me, "idlink");
