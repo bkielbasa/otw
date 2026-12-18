@@ -1557,9 +1557,17 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(device, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
         for (x, y, run, rgb, selected) in &runs {
-            let (sx, sy) = dctx.pt(*x, *y);
+            // (In a mirrored window a line ends at the mirrored point, its
+            // characters left to right, as ExtTextOut draws it, its
+            // selected and unselected pieces in their order: from that
+            // point it ran off the edit's right edge, #811.)
+            let width = font.units_width(run, 0, run.len());
+            let line = runs.iter().filter(|r| r.1 == *y);
+            let line_x = line.clone().map(|r| r.0).min().unwrap_or(*x);
+            let line_end = line.map(|r| r.0 + font.units_width(&r.2, 0, r.2.len())).max().unwrap_or(*x + width);
+            let (line_left, sy) = dctx.text_left(line_x, *y, 0, line_end - line_x);
+            let sx = line_left + (*x - line_x);
             if *selected {
-                let width = font.units_width(run, 0, run.len());
                 target.fill_rect(Rect::new(sx, sy, sx + width, sy + font.height), &gfx::Fill::Solid(sys_color(13)), gfx::R2_COPYPEN, (0, 0), dctx.mono);
             }
             if !font.truetype {
@@ -7321,6 +7329,51 @@ mod tests {
         let background = ogonek[ogonek.len() - 1];
         assert!(ogonek.iter().any(|&p| p != background), "the a with ogonek is drawn");
         assert_ne!(ogonek, question, "the a with ogonek is not drawn as '?'");
+    }
+
+    /// #811: an edit in a bitmap face on a mirrored DC (a mirrored
+    /// window's) draws its line where ExtTextOut draws it: the
+    /// unmirrored picture moved to the mirrored place, its selected "a"
+    /// still before "b", not run off its right edge.
+    #[test]
+    fn a_mirrored_edit_draws_its_line_at_the_mirrored_place_in_order() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let (w, h) = (60, 20);
+        let paint = |memory: &mut Sparse, layout: u32| {
+            let hwnd = edit_with_font(&ctx, memory, 0, w, h, 0, b"ab");
+            ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.control.anchor = 0;
+                window.control.caret = 1;
+            }
+            let target = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(w, h, 24), dib: None }));
+            let call = |memory: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+            let hdc = call(memory, "CreateCompatibleDC", &[0]);
+            call(memory, "SelectObject", &[hdc, target]);
+            call(memory, "SetLayout", &[hdc, layout]);
+            edit_paint(&ctx, memory, hwnd, hdc);
+            let shared = ctx.shared.borrow();
+            let s = shared.gdi.bitmap_surface(target).unwrap();
+            (0..h).map(|y| (0..w).map(|x| s.get(x, y).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        let plain = paint(&mut memory, 0);
+        let mirrored = paint(&mut memory, 1);
+        let background = plain[h as usize - 1][w as usize - 1];
+        let columns = |picture: &[Vec<gfx::Rgb>]| -> Vec<i32> { (0..w).filter(|&x| picture.iter().any(|row| row[x as usize] != background)).collect() };
+        let (ink, mirrored_ink) = (columns(&plain), columns(&mirrored));
+        let (first, last) = (ink[0], *ink.last().unwrap());
+        assert!(last < w / 2, "unmirrored at the left: {ink:?}");
+        // The run [m, m + width) is the device's [w - m - width, w - m).
+        let margin = first;
+        let shift = mirrored_ink[0] - first;
+        assert!(mirrored_ink[0] > w / 2, "mirrored at the right: {mirrored_ink:?}");
+        assert_eq!(*mirrored_ink.last().unwrap(), last + shift);
+        for (y, row) in plain.iter().enumerate() {
+            for x in first..=last {
+                assert_eq!(row[x as usize], mirrored[y][(x + shift) as usize], "the same picture moved ({x}, {y}), margin {margin}");
+            }
+        }
     }
 
     /// #481: an edit control in a TrueType font draws its text with that

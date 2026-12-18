@@ -2949,7 +2949,10 @@ pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x
         let device_clip = clip.map(|r| target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)));
         let clip = device_clip.unwrap_or_else(|| target.clip.clone());
         let mut sub = Target { surface: target.surface, clip: &clip };
-        let (sx, sy) = dctx.pt(x, y);
+        // (On a mirrored DC the run ends at the mirrored point, as
+        // ExtTextOut's, #811: from it, it ran off the DC's right edge.)
+        let width = dctx.face.text_width(&bytes) + dctx.attrs.char_extra * bytes.len() as i32;
+        let (sx, sy) = dctx.text_left(x, y, 0, width);
         text_run(&mut sub, dctx, sx, sy, &bytes, None, None);
     });
 }
@@ -3160,7 +3163,8 @@ pub fn draw_text_wide(
     let clip = (format & DT_NOCLIP == 0).then_some(rect);
     let mut line_y = y;
     for (line, underline) in &lines {
-        let x = x_of(font.width(ctx, line));
+        let line_width = font.width(ctx, line);
+        let x = x_of(line_width);
         text_line_dir(ctx, memory, hdc, x, line_y, line, clip, format & DT_RTLREADING != 0);
         if let Some((left, width)) = underline.and_then(|p| underline_at(line, p)) {
             with_dc(ctx, memory, hdc, |target, dctx| {
@@ -3169,7 +3173,11 @@ pub fn draw_text_wide(
                     None => target.clip.clone(),
                 };
                 let mut sub = Target { surface: target.surface, clip: &device_clip };
-                let (sx, sy) = dctx.pt(x + left, line_y + ascent + 1);
+                // (Under the letter where a mirrored DC draws it: its
+                // glyphs are not reflected, the line's run starts at its
+                // device left, #811.)
+                let (run_left, sy) = dctx.text_left(x, line_y + ascent + 1, 0, line_width);
+                let sx = run_left + left;
                 for px in sx..sx + width {
                     sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
                 }

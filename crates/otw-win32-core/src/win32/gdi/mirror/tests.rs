@@ -401,3 +401,63 @@ fn rectangles_and_regions_map_to_their_mirror_image_and_back() {
     let (x, _) = crate::win32::gdipath::to_device(&attrs, 10.0, 0.0);
     assert_eq!(x, 89.0);
 }
+
+/// #811: DrawText in a bitmap face (what a button, a label and an edit
+/// in the System font draw with) on a mirrored DC: its line is where
+/// TextOut puts it, not run off the DC's right edge from the mirrored
+/// point; DT_RIGHT at the device's left; a prefix's underline under its
+/// letter.
+#[test]
+fn draw_text_in_a_bitmap_face_lays_its_line_out_mirrored() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let _ = memory.write_bytes(0x300, b"Hi");
+    let _ = memory.write_bytes(0x320, b"&Hi");
+    for (at, value) in [(0x600, 0), (0x604, 0), (0x608, W2), (0x60C, H2)] {
+        let _ = memory.write_u32(at, value as u32);
+    }
+    let mirrored = |ctx: &ApiContext, memory: &mut Sparse| {
+        let hdc = text_dc(ctx, memory);
+        gdi(ctx, memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+        hdc
+    };
+    const DT_RIGHT: u32 = 0x2;
+    const DT_SINGLELINE: u32 = 0x20;
+    // DT_LEFT: TextOut's TA_LEFT at logical 0, the device's right.
+    let by_text_out = mirrored(&ctx, &mut memory);
+    gdi(&ctx, &mut memory, "TextOutA", &[by_text_out, 0, 0, 0x300, 2]);
+    let expected = text_shot(&ctx, &mut memory, by_text_out);
+    let left = mirrored(&ctx, &mut memory);
+    call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[left, 0x300, 2, 0x600, DT_SINGLELINE]);
+    let shot = text_shot(&ctx, &mut memory, left);
+    assert_eq!(columns(&shot), columns(&expected));
+    assert_eq!(shot, expected);
+    assert!(columns(&shot).1 >= (W2 - 3) as usize, "at the right: {:?}", columns(&shot));
+    // DT_RIGHT: an unmirrored DC's DT_LEFT picture.
+    let plain = text_dc(&ctx, &mut memory);
+    call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[plain, 0x300, 2, 0x600, DT_SINGLELINE]);
+    let right = mirrored(&ctx, &mut memory);
+    call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[right, 0x300, 2, 0x600, DT_SINGLELINE | DT_RIGHT]);
+    assert_eq!(text_shot(&ctx, &mut memory, right), text_shot(&ctx, &mut memory, plain));
+    // "&Hi": the underline under the H: the unmirrored picture (line and
+    // underline) moved to the mirrored place, not reflected.
+    let plain_prefixed = text_dc(&ctx, &mut memory);
+    call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[plain_prefixed, 0x320, 3, 0x600, DT_SINGLELINE]);
+    let unmirrored = text_shot(&ctx, &mut memory, plain_prefixed);
+    gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[plain_prefixed, 0x300, 2, 0x400]);
+    let width = i32::from_le_bytes(memory.read_bytes(0x400, 4).unwrap().try_into().unwrap());
+    let shift = (W2 - width) as usize;
+    let moved: Vec<Vec<u32>> = unmirrored
+        .iter()
+        .map(|row| {
+            let mut out = vec![WHITE; W2 as usize];
+            for (x, &p) in row.iter().enumerate().take(width as usize) {
+                out[x + shift] = p;
+            }
+            out
+        })
+        .collect();
+    let prefixed = mirrored(&ctx, &mut memory);
+    call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[prefixed, 0x320, 3, 0x600, DT_SINGLELINE]);
+    assert_eq!(text_shot(&ctx, &mut memory, prefixed), moved);
+}
