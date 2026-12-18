@@ -2006,30 +2006,6 @@ fn sent_wake_key(thread: u32) -> u32 {
     0xFFFF_0000 | (thread & 0xFFFF)
 }
 
-/// How long a sender waits for the receiving thread to come and fetch its
-/// message before delivering it itself (a receiver that never pumps, or
-/// one that cannot run until the sender returns). SendMessage only, and
-/// OTW's own rule: Windows waits for good (sendmsg.c, #846: 7 s for a
-/// thread that did not look for 7 s), and never runs a procedure on the
-/// sender's thread. Kept since the Notepad++ installer's commit that
-/// introduced sends across threads (abb0f9c0): a program whose receiver
-/// never comes goes on instead of standing still. SendMessageTimeout
-/// does not use it.
-const SEND_PATIENCE_MS: u64 = 5000;
-
-#[cfg(test)]
-std::thread_local! {
-    /// A test's own patience (to see what happens when it runs out).
-    static TEST_PATIENCE: std::cell::Cell<u64> = const { std::cell::Cell::new(SEND_PATIENCE_MS) };
-}
-
-fn send_patience() -> u64 {
-    #[cfg(test)]
-    return TEST_PATIENCE.with(|p| p.get());
-    #[cfg(not(test))]
-    SEND_PATIENCE_MS
-}
-
 /// SendMessageTimeout's flags.
 pub const SMTO_BLOCK: u32 = 0x0001;
 pub const SMTO_ABORTIFHUNG: u32 = 0x0002;
@@ -2144,7 +2120,7 @@ pub fn notify_across_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
 fn other_thread_of(ctx: &ApiContext, hwnd: u32, me: u32) -> Option<u32> {
     let owner = {
         let shared = ctx.shared.borrow();
-        if hwnd == 0xFFFF || shared.gui.sending_here == me {
+        if hwnd == 0xFFFF {
             return None;
         }
         shared.gui.window(hwnd).map(|w| w.thread).unwrap_or(0)
@@ -2226,29 +2202,23 @@ fn cross(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32
         // The window's thread is gone, or the window with its message
         // not begun: nothing is left to wait for.
         let gone = crate::win32::sync::thread_ended(ctx, owner) || (!entry.taken && !is_window(ctx, hwnd));
-        if gone && (limit.is_some() || entry.taken) {
+        if gone {
             take_back(ctx, entry.id);
             return Some(if flags & SMTO_ERRORONEXIT != 0 { Crossed::GaveUp(Some(ERROR_INVALID_WINDOW_HANDLE)) } else { Crossed::Answered(0) });
         }
-        if limit.is_some() {
-            if timeout != 0 && waited >= u64::from(timeout) && (flags & SMTO_NOTIMEOUTIFNOTHUNG == 0 || hung(ctx)) {
-                take_back(ctx, entry.id);
-                return Some(Crossed::GaveUp(Some(ERROR_TIMEOUT)));
-            }
-        } else if !entry.taken && (gone || waited >= send_patience()) {
-            // SendMessage (not on Windows, which waits for good): the
-            // sender carries it out itself.
+        // SendMessage waits for good, as Windows does (#858: sendmsg.c's
+        // 7 s for a thread that did not look for 7 s); the procedure
+        // never runs on the sender's thread.
+        if limit.is_some() && timeout != 0 && waited >= u64::from(timeout) && (flags & SMTO_NOTIMEOUTIFNOTHUNG == 0 || hung(ctx)) {
             take_back(ctx, entry.id);
-            if std::env::var_os("OTW_TRACE_MSG").is_some() {
-                eprintln!("[msg] thread {owner} did not fetch {message:#x} for {hwnd:#x}: thread {me} delivers it");
-            }
-            ctx.shared.borrow_mut().gui.sending_here = me;
-            let name = if wide { "SendMessageW" } else { "SendMessageA" };
-            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), args, 0)
-                .map(|o| o.value)
-                .unwrap_or(0);
-            ctx.shared.borrow_mut().gui.sending_here = 0;
-            return Some(Crossed::Answered(crate::win32::x64::result_whole(ctx, result)));
+            return Some(Crossed::GaveUp(Some(ERROR_TIMEOUT)));
+        }
+        // The process is ending (ended from outside while its thread
+        // waits here, #858): no wait holds from now on, so the call gives
+        // way instead of going round for good with the process's lock.
+        if memory.stopping() {
+            take_back(ctx, entry.id);
+            return Some(Crossed::Answered(0));
         }
         let nap = if limit.is_some() && timeout != 0 { u64::from(timeout).saturating_sub(waited).clamp(1, 20) as u32 } else { 20 };
         if crate::win32::sync::nap(ctx, memory, sent_wake_key(me), nap) == crate::win32::sync::Nap::OffCpu {

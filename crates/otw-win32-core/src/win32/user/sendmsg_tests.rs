@@ -1149,23 +1149,57 @@ fn a_sender_is_let_go_when_another_processs_window_thread_or_process_goes() {
     a_receiver_in_another_process_that_goes(8);
 }
 
-/// SendMessage itself (not SendMessageTimeout) keeps OTW's own rule, which
-/// is not Windows' (sendmsg.c: a SendMessage to a thread that does not
-/// look for 7 s comes back after 7 s with the procedure's result): while
-/// the receiver has not begun the message the sender waits, however much
-/// of a SendMessageTimeout's limit that would be, and after
-/// SEND_PATIENCE_MS it carries the message out itself.
+/// #858: SendMessage to a window of a thread that does not look for
+/// messages waits for good, as on Windows (sendmsg.c: 7 s for a thread
+/// that did not look for 7 s, the procedure run by the window's thread);
+/// the sender never carries the message out itself. (OTW's sender did,
+/// after 5 s.) What it is sent meanwhile it carries out, and it is let go
+/// when the window's thread ends.
 #[test]
-fn send_message_still_waits_and_then_delivers_itself() {
+fn send_message_waits_for_a_thread_that_does_not_look_however_long() {
+    let windows = oracle("SendMessage waits for a receiver that does not look for 7 s", 4);
+    let mut p = Program::new(4);
+    p.looks(SENDER);
+    let beat = p.ctx.shared.borrow().procs.heartbeat.clone();
+    let looked = beat.pump(SENDER).expect("the sender looked for messages");
+    p.line("not looking for 7 s: SendMessage".into());
+    let mut call = Call { name: "not looking for 7 s", hwnd: WR, message: M_PROBE, wparam: 0, limit: None, begun: false, quiet: false };
+    assert_eq!(p.attempt(&mut call), None);
+    // (There is no time after which the sender does anything else.)
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(PASS));
+        assert_eq!(p.attempt(&mut call), None, "no time limit");
+        assert!(p.lines().len() == 1, "nobody carried it out: {:?}", p.lines());
+    }
+    // The waiting sender neither looks nor waits for messages: five
+    // seconds on its windows are not responding, so the desktop offers to
+    // close the program and Task Manager ends it without asking it.
+    assert_eq!(beat.pump(SENDER), Some(looked), "waiting in SendMessage is no look for messages");
+    assert!(!looked.waiting && beat.hung(SENDER, looked.at + crate::win32::procs::HUNG_AFTER_US));
+    p.looks(RECEIVER);
+    let outcome = p.attempt(&mut call).expect("answered");
+    p.returned(&call, outcome);
+    same(p.lines(), windows);
+    assert!(p.ctx.shared.borrow().gui.sent.is_empty());
+
+    // The window's thread ends without ever looking: 0, the last error
+    // as it was.
     let mut p = Program::new(4);
     let mut call = Call { name: "plain", hwnd: WR, message: M_PROBE, wparam: 0, limit: None, begun: false, quiet: false };
     assert_eq!(p.attempt(&mut call), None);
-    std::thread::sleep(std::time::Duration::from_millis(PASS));
-    assert_eq!(p.attempt(&mut call), None, "no time limit");
+    crate::win32::sync::new_thread_handle(&p.ctx, RECEIVER);
+    crate::win32::sync::thread_exited(&p.ctx, RECEIVER, 0);
+    assert_eq!(p.attempt(&mut call), Some((0, 0xDEAD, None)));
     assert!(p.lines().is_empty());
-    // Its patience over.
-    TEST_PATIENCE.with(|patience| patience.set(PASS));
-    assert_eq!(p.attempt(&mut call), Some((0x1111, 0xDEAD, None)));
-    assert_eq!(p.lines(), ["  receiver: M_PROBE InSendMessage=0 InSendMessageEx=0"], "on the sender's thread: no sent message");
+
+    // The program is ended while its thread waits (Task Manager, or
+    // "Close the program" on its window that does not respond): the call
+    // gives way at once; it used to end with the sender's patience.
+    let mut p = Program::new(4);
+    let mut call = Call { name: "plain", hwnd: WR, message: M_PROBE, wparam: 0, limit: None, begun: false, quiet: false };
+    assert_eq!(p.attempt(&mut call), None);
+    p.ending = true;
+    assert_eq!(p.attempt(&mut call), Some((0, 0xDEAD, None)));
+    assert!(p.lines().is_empty());
     assert!(p.ctx.shared.borrow().gui.sent.is_empty());
 }

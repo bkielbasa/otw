@@ -1060,9 +1060,6 @@ pub struct GuiState {
     /// Messages this process's threads sent to other processes and wait
     /// for.
     pub remote_sends: Vec<crate::win32::xmsg::Pending>,
-    /// The thread delivering a sent message itself (its receiver never
-    /// came to fetch it).
-    pub sending_here: u32,
     /// Hooks other threads set for a thread that ended since (#856):
     /// UnhookWindowsHookEx refuses each once, without an error code, as
     /// measured on Windows (threadend.c).
@@ -1265,7 +1262,6 @@ impl Default for GuiState {
             receiving: Vec::new(),
             remote: HashMap::new(),
             remote_sends: Vec::new(),
-            sending_here: 0,
             dead_hooks: Vec::new(),
             input: VecDeque::new(),
             input_since: None,

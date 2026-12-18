@@ -216,6 +216,7 @@ ScriptItemize around digits with fDigitSubstitute and fNumericOverride
 position (`letter`), ScriptJustify, SSA_FIT and GCP_KASHIDA of 60 words
 (`kashida`; not yet used: #849, #833). The last run's USP and USP32:
 470 checks, 0 failed.
+look (so does OTW since #858).
 Runs 50343613390, 50344331842 and 50344909612 (2026-12-18, Windows Server
 2025 10.0.26100.34034, `cl /nologo /W3 threadend.c user32.lib` and
 `cl /nologo /W3 sendmsg.c user32.lib`, run as `threadend.exe > threadend.txt`
