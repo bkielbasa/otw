@@ -56,6 +56,9 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
     Some(match ordinal {
         16 => "CreateUpDownControl",
         17 => "InitCommonControls",
+        // (Version 6's task dialog, #887.)
+        344 => "TaskDialog",
+        345 => "TaskDialogIndirect",
         410 => "SetWindowSubclass",
         411 => "GetWindowSubclass",
         412 => "RemoveWindowSubclass",
@@ -4172,6 +4175,25 @@ mod tests {
         assert_eq!(metrics(&ctx, hwnd).font.width(&ctx, &units), drawn);
         add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_SHOWTEXT | BTNS_AUTOSIZE, "AVATAR To office")]);
         assert_eq!(with_toolbar(&ctx, hwnd, |t| t.buttons[0].label_width), drawn);
+    }
+
+    /// #887, as Windows (LABELS6 guest, run 50394543470): BCM_GETIDEALSIZE
+    /// measures a button's label as DT_CALCRECT does, kerned: "AVATAR To
+    /// office" in DejaVu Sans 16, 128 wide where GetTextExtentPoint32W
+    /// gives 136, makes a push button 136 x 27 and a check box 148 x 21.
+    #[test]
+    fn bcm_getidealsize_measures_a_kerned_label_as_dt_calcrect() {
+        let ctx = ApiContext::default();
+        let dejavu = font(&ctx, "DejaVu Sans", -16);
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        for (hwnd, style, size) in [(0x900, 0x0, (136, 27)), (0x904, 0x3, (148, 21)), (0x908, 0x3 | 0x1000, (154, 27))] {
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Button".into(), style: user::WS_CHILD | style, title: "AVATAR To office".into(), font: dejavu, width: 50, height: 20, ..Default::default() });
+            assert_eq!(crate::win32::controls::button_ideal_size(&ctx, hwnd), Some(size), "style {style:#x}");
+        }
     }
 
     /// #886, as Windows (LABELS and LABELS6 guests, run 50394543470,

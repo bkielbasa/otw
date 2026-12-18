@@ -51,6 +51,7 @@ pub mod win32 {
     pub mod monthcal;
     pub mod updown;
     pub mod tooltips;
+    pub mod taskdialog;
 
     // What the core's `win32` imports for its children (`super::...`).
     #[allow(unused_imports)]

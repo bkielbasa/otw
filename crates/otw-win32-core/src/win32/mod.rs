@@ -2831,6 +2831,8 @@ pub const BUILTIN_PROCS: &[&str] = &[
     "OTW_TooltipSubclassProc",
     // OLE's clipboard window (#669).
     "OTW_OleClipboardProc",
+    // COMCTL32's task dialog (#887).
+    "OTW_TaskDialogProc",
 ];
 
 /// Rust-backed COM methods (stdcall, `this` first) exposed through vtables.
@@ -4484,7 +4486,7 @@ mod kernel32_base {
                     let dll = crate::win32::kernel32::process_module_name(ctx, args[0])?;
                     // Functions of Rust-backed DLLs by name, or "#ordinal".
                     let name = requested.clone().unwrap_or_else(|| format!("#{}", args[1]));
-                    if !crate::win32::kernel32::exports(dll, &name) {
+                    if !crate::win32::kernel32::exports(dll, &name) || !crate::win32::module::comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
                         return None;
                     }
                     let dll = api_set_host(dll).unwrap_or(dll);

@@ -696,6 +696,43 @@ fn radio_group(ctx: &ApiContext, parent: u32, hwnd: u32) -> Vec<u32> {
     siblings[start..end].to_vec()
 }
 
+/// BCM_GETIDEALSIZE.
+const BCM_GETIDEALSIZE: u32 = 0x1601;
+
+/// BCM_GETIDEALSIZE's answer (#887): the size a button fits its label
+/// in, of comctl32 version 6's button only (version 5's answers 0 and
+/// leaves the SIZE alone). Windows' (LABELS6 guest, run 50394543470, in
+/// DejaVu Sans 16 and 24, lines of 19 and 28, a label DT_CALCRECT
+/// measures 150 and 229 wide, "0" 10 and 15): a push button is its label
+/// and 8 each way (158 x 27, 237 x 36); a check box or a radio button
+/// its label and 2, the 13 of its mark and half a "0" wide, a line and 2
+/// high (170 x 21, 251 x 30); a BS_PUSHLIKE one both (176 x 27, 257 x
+/// 36); a three-state box, a group box and any button without a label
+/// the size it has.
+pub fn button_ideal_size(ctx: &ApiContext, hwnd: u32) -> Option<(i32, i32)> {
+    if !crate::win32::uxtheme::themed(ctx) {
+        return None;
+    }
+    let window = ctx.shared.borrow().gui.window(hwnd).cloned()?;
+    let units = without_mnemonic(&crate::win32::unicode::title_units(&window.title));
+    let (kind, push_like) = (window.style & 0xF, window.style & 0x1000 != 0);
+    let mark = matches!(kind, 2 | 3 | 4 | 9);
+    if units.is_empty() || !(mark || matches!(kind, 0 | 1)) {
+        return Some(client_size(&window));
+    }
+    let hdc = ctx.shared.borrow_mut().gdi.new_dc(gdi::DcTarget::Memory);
+    select_font(ctx, hwnd, hdc);
+    let (width, line) = label_extent(ctx, hdc, &units);
+    let zero = units_extent(ctx, hdc, &[u16::from(b'0')]).0;
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    let beside = 13 + zero / 2;
+    Some(match (mark, push_like) {
+        (false, _) => (width + 8, line + 8),
+        (true, true) => (width + 8 + beside, line + 8),
+        (true, false) => (width + 2 + beside, (line + 2).max(13)),
+    })
+}
+
 fn button_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -706,6 +743,14 @@ fn button_proc(
 ) -> u32 {
     let kind = window_style(ctx, hwnd) & 0xF;
     match msg {
+        BCM_GETIDEALSIZE => match button_ideal_size(ctx, hwnd).filter(|_| lparam != 0) {
+            Some((cx, cy)) => {
+                let _ = memory.write_u32(lparam, cx as u32);
+                let _ = memory.write_u32(lparam + 4, cy as u32);
+                1
+            }
+            None => 0,
+        },
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -5689,7 +5734,7 @@ fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
 
 /// Break lines longer than `max_width` at spaces (or anywhere, for one
 /// overlong word).
-fn wrap_text(width: impl Fn(&[u16]) -> i32, text: &[u16], max_width: i32) -> Vec<u16> {
+pub fn wrap_text(width: impl Fn(&[u16]) -> i32, text: &[u16], max_width: i32) -> Vec<u16> {
     let (newline, space) = (u16::from(b'\n'), u16::from(b' '));
     let mut out = Vec::with_capacity(text.len());
     for (index, line) in text.split(|u| *u == newline).enumerate() {
@@ -7617,6 +7662,62 @@ mod tests {
         let (zhe, question) = (x(&mut memory, 1) - x(&mut memory, 0), font.char_advance(u32::from('?')));
         assert_eq!(zhe, font.char_advance(0x416), "Ж measured as itself");
         assert_ne!(zhe, question);
+    }
+
+    /// #887, as Windows (LABELS6 guest, run 50394543470, "nnnnn mm
+    /// nnnnnn" in DejaVu Sans 16 and 24: 150 and 229 wide, lines of 19
+    /// and 28): BCM_GETIDEALSIZE of comctl32 version 6's button. A push
+    /// button 158 x 27 and 237 x 36; a check box and a radio button 170
+    /// x 21 and 251 x 30; a BS_PUSHLIKE check box 176 x 27 and 257 x 36;
+    /// a three-state box, a group box and a button without a label the
+    /// size they have. Version 5's button answers 0 and leaves the SIZE
+    /// alone.
+    #[test]
+    fn bcm_getidealsize_fits_a_button_to_its_label() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        if dejavu(&ctx).is_none() {
+            return;
+        }
+        let button = |style: u32, title: &str, height: i32| {
+            let hwnd = 0x900 + ctx.shared.borrow().gui.windows.len() as u32 * 4;
+            let font = font_handle(&ctx, "DejaVu Sans", height);
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Button".into(), style: WS_CHILD | style, title: title.into(), font, width: 50, height: 20, ..Default::default() });
+            hwnd
+        };
+        const PLAIN: &str = "nnnnn mm nnnnnn";
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        // (style, at 16 pixels, at 24.)
+        for (style, small, big) in [
+            (0x0, (158, 27), (237, 36)),
+            (0x1, (158, 27), (237, 36)),
+            (0x3, (170, 21), (251, 30)),
+            (0x2, (170, 21), (251, 30)),
+            (0x9, (170, 21), (251, 30)),
+            (0x3 | 0x1000, (176, 27), (257, 36)),
+            (0x6, (50, 20), (50, 20)),
+            (0x7, (50, 20), (50, 20)),
+        ] {
+            assert_eq!(button_ideal_size(&ctx, button(style, PLAIN, -16)), Some(small), "style {style:#x}");
+            assert_eq!(button_ideal_size(&ctx, button(style, PLAIN, -24)), Some(big), "style {style:#x} at 24");
+            assert_eq!(button_ideal_size(&ctx, button(style, "", -16)), Some((50, 20)), "style {style:#x} without a label");
+        }
+        // (The kerned label, where Uniscribe shapes the line: COMCTL's
+        // `bcm_getidealsize_measures_a_kerned_label_as_dt_calcrect`.)
+        assert_eq!(button_ideal_size(&ctx, button(0, "&nnnnn mm nnnnnn", -16)), Some((158, 27)), "the mnemonic's mark is not measured");
+        // The message: the SIZE written, 1; version 5: nothing, 0.
+        let push = button(0, PLAIN, -16);
+        let size = 0x7_8000;
+        memory.write_u32(size, 60);
+        memory.write_u32(size + 4, 0);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BCM_GETIDEALSIZE, 0, size), 1);
+        assert_eq!((memory.read_u32(size), memory.read_u32(size + 4)), (Some(158), Some(27)));
+        assert_eq!(button_proc(&ctx, &mut memory, push, BCM_GETIDEALSIZE, 0, 0), 0, "no SIZE");
+        ctx.shared.borrow_mut().uxtheme.themed = false;
+        memory.write_u32(size, 60);
+        memory.write_u32(size + 4, 0);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BCM_GETIDEALSIZE, 0, size), 0, "version 5");
+        assert_eq!((memory.read_u32(size), memory.read_u32(size + 4)), (Some(60), Some(0)));
     }
 
     fn dejavu(ctx: &ApiContext) -> Option<(u32, crate::win32::ttfont::Font)> {

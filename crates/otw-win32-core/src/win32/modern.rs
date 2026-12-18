@@ -35,7 +35,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SendInput" => 3,
         "keybd_event" => 4,
         "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
-        "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
+        "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
         "SystemParametersInfoForDpi" | "SetCoalescableTimer" => 5,
@@ -97,7 +97,6 @@ pub fn is_os(feature: u32, windows_95: bool, x64: bool) -> bool {
 /// Ordinal-only COMCTL32 exports (version 6).
 pub fn comctl32_ordinal(ordinal: u16) -> Option<&'static str> {
     Some(match ordinal {
-        345 => "TaskDialogIndirect",
         380 => "LoadIconMetric",
         381 => "LoadIconWithScaleDown",
         _ => return None,
@@ -859,15 +858,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let out = if name == "LoadIconMetric" { args[3] } else { args[4] };
             let _ = memory.write_ptr(out, u64::from(icon));
             ok(if icon != 0 { S_OK } else { E_FAIL })
-        }
-        // TaskDialogIndirect(config, &button, &radio, &verified): OK.
-        "TaskDialogIndirect" => {
-            for (va, value) in [(args[1], 1), (args[2], 0), (args[3], 0)] {
-                if va != 0 {
-                    let _ = memory.write_u32(va, value);
-                }
-            }
-            ok(S_OK)
         }
         // ── SHELL32, IMM32, WININET, network ──
         // SHParseDisplayName(name, bind context, &pidl, sfgaoIn,

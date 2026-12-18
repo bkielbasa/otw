@@ -559,6 +559,14 @@ fn read_dll(host: &std::path::Path) -> Option<(std::sync::Arc<Vec<u8>>, Option<S
     Some((bytes, identity))
 }
 
+/// Whether the comctl32 a process has (version 6 with the common
+/// controls manifest, `version_6`, else version 5) exports `name` (an
+/// ordinal as `#n`): TaskDialog (344) and TaskDialogIndirect (345) are
+/// version 6's alone. Any other DLL's or name's: yes.
+pub fn comctl32_exports(dll: &str, name: &str, version_6: bool) -> bool {
+    version_6 || !dll.eq_ignore_ascii_case("comctl32.dll") || !matches!(name, "TaskDialog" | "TaskDialogIndirect" | "#344" | "#345")
+}
+
 /// An export of a genuine module, following forwarders.
 pub fn proc_address(
     ctx: &ApiContext,
@@ -578,6 +586,12 @@ pub fn proc_address(
             ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
         };
         if !kernel32::exports(dll, &name) {
+            return None;
+        }
+        // The task dialog is comctl32 version 6's alone (#887): a program
+        // without that manifest gets version 5, which has neither export
+        // (Windows, LABELS guests, run 50394543470).
+        if !comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
             return None;
         }
         // KERNELBASE's functions are KERNEL32's (the same thunks).
@@ -662,6 +676,20 @@ mod tests {
         fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
             None
         }
+    }
+
+    /// #887, as Windows (LABELS and LABELS6 guests, run 50394543470):
+    /// GetProcAddress finds TaskDialog and TaskDialogIndirect in comctl32
+    /// version 6 and in version 5 neither, by name or by ordinal.
+    #[test]
+    fn the_task_dialog_is_comctl32_version_6s_alone() {
+        for name in ["TaskDialog", "TaskDialogIndirect", "#344", "#345"] {
+            assert!(comctl32_exports("COMCTL32.dll", name, true), "{name}");
+            assert!(!comctl32_exports("comctl32.dll", name, false), "{name}");
+            assert!(comctl32_exports("USER32.dll", name, false), "{name}: another DLL's");
+        }
+        assert!(comctl32_exports("COMCTL32.dll", "InitCommonControlsEx", false));
+        assert!(comctl32_exports("COMCTL32.dll", "#17", false));
     }
 
     #[test]

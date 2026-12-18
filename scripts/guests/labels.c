@@ -18,9 +18,9 @@
  * controls). Every check is what Windows does (scripts/windows-oracle/
  * guests.py runs both there). Exit code: the number of failed checks.
  * "labels X" as the first argument runs only the parts whose letters
- * are in X (c controls, m menu, b message box). No test runs it under
- * OTW (#893): otw-win32-comctl's the_labels_guests_checks_hold_* unit
- * tests hold its checks. */
+ * are in X (c controls, m menu, b message box, t task dialog). No test
+ * runs it under OTW (#893): otw-win32-comctl's
+ * the_labels_guests_checks_hold_* unit tests hold its checks. */
 #include <windows.h>
 #include <commctrl.h>
 #include <stdio.h>
@@ -185,6 +185,14 @@ static void width(const char *what, int of_kerned, int of_plain, int expect) {
     width_in(what, of_kerned, of_plain, kerned, plain, expect);
 }
 
+/* What a control adds to its text: the width it works out for the plain
+ * text less that text (the plain text is as wide either way). */
+static void padding(const char *what, int of_plain, int expect) {
+    char line[160];
+    sprintf(line, "%s is its text and %d wide", what, expect);
+    check(of_plain - plain.extent == expect, line);
+}
+
 static HWND child(const WCHAR *cls, const WCHAR *text, DWORD style, int x, int y, int w, int h) {
     HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, top, 0, inst, 0);
     if (c)
@@ -206,6 +214,198 @@ static int rect_width(HWND hwnd, UINT msg, WPARAM wp, RECT *rc) {
     if (!SendMessageW(hwnd, msg, wp, (LPARAM)rc))
         return -1;
     return rc->right - rc->left;
+}
+
+/* A number a control works out: what Windows gives. */
+static void equal(const char *what, int got, int expect) {
+    char line[200];
+    sprintf(line, "%s is %d (got %d)", what, expect, got);
+    check(got == expect, line);
+}
+
+/* A font's line height. */
+static int line_of(HFONT f) {
+    TEXTMETRICW tm;
+    HDC dc = GetDC(top);
+    HGDIOBJ old = SelectObject(dc, f);
+    GetTextMetricsW(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(top, dc);
+    return tm.tmHeight;
+}
+
+/* The sizes controls work out from their font and text (#885, #886,
+ * #887): printed, and checked against what Windows gives. */
+static void probes(HWND status, int v6) {
+    TEXTMETRICW tm;
+    HDC dc = GetDC(top);
+    HGDIOBJ old = SelectObject(dc, font);
+    GetTextMetricsW(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(top, dc);
+    printf("the font: height %ld, ascent %ld, average width %ld\n", tm.tmHeight, tm.tmAscent, tm.tmAveCharWidth);
+    {
+        RECT w, part = {0};
+        int borders[3] = {0};
+        GetWindowRect(status, &w);
+        SendMessageW(status, SB_GETRECT, 0, (LPARAM)&part);
+        SendMessageW(status, SB_GETBORDERS, 0, (LPARAM)borders);
+        printf("the status bar: %ld high, part 0 (%ld,%ld)-(%ld,%ld), borders %d %d %d\n", w.bottom - w.top, part.left, part.top, part.right, part.bottom, borders[0], borders[1], borders[2]);
+        equal("a status bar's height in its font, a line and 7 (4 in version 6)", w.bottom - w.top, tm.tmHeight + (v6 ? 4 : 7));
+    }
+    /* BCM_GETIDEALSIZE of each kind of button, in two fonts. */
+    {
+        LOGFONTW lf;
+        memset(&lf, 0, sizeof lf);
+        lf.lfHeight = -24;
+        wcscpy(lf.lfFaceName, L"DejaVu Sans");
+        HFONT big = CreateFontIndirectW(&lf);
+        TEXT bp = measure(big, PLAIN);
+        static const struct { const char *name; DWORD style; } kinds[] = {{"push", BS_PUSHBUTTON}, {"default push", BS_DEFPUSHBUTTON}, {"check box", BS_AUTOCHECKBOX}, {"radio", BS_AUTORADIOBUTTON}, {"3-state", BS_AUTO3STATE},
+                                                                         {"group", BS_GROUPBOX},  {"push-like check", BS_AUTOCHECKBOX | BS_PUSHLIKE}, {"multiline push", BS_PUSHBUTTON | BS_MULTILINE}};
+        for (unsigned k = 0; k < sizeof kinds / sizeof kinds[0]; k++) {
+            HWND b = CreateWindowExW(0, L"BUTTON", PLAIN, WS_CHILD | kinds[k].style, 0, 0, 50, 20, top, 0, inst, 0);
+            SIZE s = {-1, -1}, e = {-1, -1}, g = {-1, -1}, w = {60, 0};
+            SendMessageW(b, WM_SETFONT, (WPARAM)font, TRUE);
+            LRESULT r = SendMessageW(b, BCM_GETIDEALSIZE, 0, (LPARAM)&s);
+            SendMessageW(b, WM_SETFONT, (WPARAM)big, TRUE);
+            SendMessageW(b, BCM_GETIDEALSIZE, 0, (LPARAM)&g);
+            SendMessageW(b, BCM_GETIDEALSIZE, 0, (LPARAM)&w);
+            SetWindowTextW(b, L"");
+            SendMessageW(b, BCM_GETIDEALSIZE, 0, (LPARAM)&e);
+            printf("BCM_GETIDEALSIZE, %s: returned %d; %ld x %ld (text %d); at 24 pixels %ld x %ld (text %d); given cx 60: %ld x %ld; without text %ld x %ld\n", kinds[k].name, (int)r, s.cx, s.cy, plain.calc, g.cx, g.cy,
+                   bp.calc, w.cx, w.cy, e.cx, e.cy);
+            if (!v6) {
+                equal("BCM_GETIDEALSIZE of version 5's button", (int)r, 0);
+                check(s.cx == -1 && s.cy == -1, "version 5's button leaves BCM_GETIDEALSIZE's SIZE alone");
+            } else {
+                /* A push button: its text and 8 each way; a check box or
+                 * a radio button: its text and 2, its mark's 13 and half
+                 * a "0", a line and 2 high; a push-like one both; a
+                 * three-state box and a group box: the size they have. */
+                int mark = k == 2 || k == 3 || k == 6, push = k < 2 || k == 6, own = k == 4 || k == 5;
+                int zero = measure(font, L"0").extent, big_zero = measure(big, L"0").extent;
+                equal("BCM_GETIDEALSIZE of version 6's button", (int)r, 1);
+                if (k < 7) {
+                    equal(kinds[k].name, s.cx, own ? 50 : plain.calc + (push ? 8 : 2) + (mark ? 13 + zero / 2 : 0));
+                    equal(kinds[k].name, s.cy, own ? 20 : tm.tmHeight + (push ? 8 : 2));
+                    equal(kinds[k].name, g.cx, own ? 50 : bp.calc + (push ? 8 : 2) + (mark ? 13 + big_zero / 2 : 0));
+                    equal(kinds[k].name, g.cy, own ? 20 : line_of(big) + (push ? 8 : 2));
+                    check(e.cx == 50 && e.cy == 20, "a button without text: BCM_GETIDEALSIZE is the size it has");
+                }
+            }
+            DestroyWindow(b);
+        }
+        DeleteObject(big);
+    }
+    /* A fitted column in lists of two widths, with a border and without. */
+    for (int k = 0; k < 4; k++) {
+        int wide = k & 1 ? 300 : 205;
+        HWND l = CreateWindowExW(0, WC_LISTVIEWW, 0, WS_CHILD | LVS_REPORT | (k & 2 ? WS_BORDER : 0), 0, 0, wide, 60, top, 0, inst, 0);
+        SendMessageW(l, WM_SETFONT, (WPARAM)font, TRUE);
+        LVCOLUMNW col = {LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM};
+        col.pszText = (WCHAR *)PLAIN;
+        col.cx = 30;
+        SendMessageW(l, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+        LVITEMW item = {LVIF_TEXT};
+        item.pszText = (WCHAR *)L"x";
+        SendMessageW(l, LVM_INSERTITEMW, 0, (LPARAM)&item);
+        if (k == 0) {
+            /* How narrow a fitted column gets. */
+            static const WCHAR *const texts[] = {L"", L"x", L"nn", L"nnn"};
+            for (int t = 0; t < 4; t++) {
+                item.pszText = (WCHAR *)texts[t];
+                SendMessageW(l, LVM_SETITEMTEXTW, 0, (LPARAM)&item);
+                SendMessageW(l, LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE);
+                int text = (int)SendMessageW(l, LVM_GETSTRINGWIDTHW, 0, (LPARAM)texts[t]), fitted = (int)SendMessageW(l, LVM_GETCOLUMNWIDTH, 0, 0);
+                printf("LVSCW_AUTOSIZE of \"%ls\" (%d wide): %d\n", texts[t], text, fitted);
+                /* Its text and 8; no narrower than 25 in version 6. */
+                equal("a column fitted to a short text", fitted, v6 && text + 8 < 25 ? 25 : text + 8);
+            }
+            item.pszText = (WCHAR *)L"x";
+            SendMessageW(l, LVM_SETITEMTEXTW, 0, (LPARAM)&item);
+        }
+        RECT rc;
+        GetClientRect(l, &rc);
+        SendMessageW(l, LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE_USEHEADER);
+        int only = (int)SendMessageW(l, LVM_GETCOLUMNWIDTH, 0, 0);
+        SendMessageW(l, LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE);
+        int items = (int)SendMessageW(l, LVM_GETCOLUMNWIDTH, 0, 0);
+        col.iSubItem = 1;
+        col.pszText = (WCHAR *)KERNED;
+        SendMessageW(l, LVM_INSERTCOLUMNW, 1, (LPARAM)&col);
+        SendMessageW(l, LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE_USEHEADER);
+        int first = (int)SendMessageW(l, LVM_GETCOLUMNWIDTH, 0, 0);
+        SendMessageW(l, LVM_SETCOLUMNWIDTH, 1, LVSCW_AUTOSIZE_USEHEADER);
+        int last = (int)SendMessageW(l, LVM_GETCOLUMNWIDTH, 1, 0);
+        SendMessageW(l, LVM_SETCOLUMNWIDTH, 1, LVSCW_AUTOSIZE);
+        int last_items = (int)SendMessageW(l, LVM_GETCOLUMNWIDTH, 1, 0);
+        SendMessageW(l, LVM_SETCOLUMNWIDTH, 0, 40);
+        SendMessageW(l, LVM_SETCOLUMNWIDTH, 1, LVSCW_AUTOSIZE_USEHEADER);
+        int narrow = (int)SendMessageW(l, LVM_GETCOLUMNWIDTH, 1, 0);
+        printf("LVSCW_AUTOSIZE_USEHEADER, a list %d wide (client %ld)%s: its only column %d (LVSCW_AUTOSIZE %d); of two, the first %d (header text %d), then the last %d (LVSCW_AUTOSIZE of an empty subitem %d); "
+               "the last after a first 40 wide %d (header text %d)\n",
+               wide, rc.right, k & 2 ? " with a border" : "", only, items, first, plain.extent, last, last_items, narrow, kerned.extent);
+        /* The only (the last) column: the rest of the list's window, its
+         * border included; another: its header's text and 12; the last
+         * no narrower than that. An empty subitem column: 12 (25 in
+         * version 6). */
+        equal("the only column fitted to its header", only, wide);
+        equal("a column fitted to its header", first, plain.extent + 12);
+        equal("the last column fitted to its header", last, wide - first > kerned.extent + 12 ? wide - first : kerned.extent + 12);
+        equal("the last column fitted to its header after one 40 wide", narrow, wide - 40);
+        equal("a column fitted to its item \"x\"", items, v6 ? 25 : measure(font, L"x").extent + 8);
+        equal("a column fitted to empty subitems", last_items, v6 ? 25 : 12);
+        DestroyWindow(l);
+    }
+    /* A TBSTYLE_LIST toolbar's text buttons with and without images. */
+    for (int k = 0; k < 4; k++) {
+        HWND bar = CreateWindowExW(0, TOOLBARCLASSNAMEW, 0, WS_CHILD | TBSTYLE_LIST | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 0, 0, 600, 40, top, 0, inst, 0);
+        SendMessageW(bar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+        SendMessageW(bar, WM_SETFONT, (WPARAM)font, TRUE);
+        HIMAGELIST images = 0;
+        if (k & 1) {
+            images = ImageList_Create(16, 16, ILC_COLOR32, 1, 1);
+            HBITMAP bmp = CreateBitmap(16, 16, 1, 32, 0);
+            ImageList_Add(images, bmp, 0);
+            DeleteObject(bmp);
+            SendMessageW(bar, TB_SETIMAGELIST, 0, (LPARAM)images);
+        }
+        TBBUTTON buttons[3];
+        memset(buttons, 0, sizeof buttons);
+        for (int n = 0; n < 3; n++) {
+            buttons[n].iBitmap = k & 2 ? 0 : I_IMAGENONE;
+            buttons[n].idCommand = 200 + n;
+            buttons[n].fsState = TBSTATE_ENABLED;
+            buttons[n].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE | (n < 2 ? BTNS_SHOWTEXT : 0);
+            buttons[n].iString = (INT_PTR)(n == 1 ? L"x" : PLAIN);
+        }
+        SendMessageW(bar, TB_ADDBUTTONSW, 3, (LPARAM)buttons);
+        SendMessageW(bar, TB_AUTOSIZE, 0, 0);
+        RECT a = {0}, b = {0}, c = {0};
+        SIZE x = {0, 0};
+        HDC bdc = GetDC(bar);
+        HGDIOBJ was = SelectObject(bdc, font);
+        GetTextExtentPoint32W(bdc, L"x", 1, &x);
+        SelectObject(bdc, was);
+        ReleaseDC(bar, bdc);
+        SendMessageW(bar, TB_GETITEMRECT, 0, (LPARAM)&a);
+        SendMessageW(bar, TB_GETITEMRECT, 1, (LPARAM)&b);
+        SendMessageW(bar, TB_GETITEMRECT, 2, (LPARAM)&c);
+        DWORD size = (DWORD)SendMessageW(bar, TB_GETBUTTONSIZE, 0, 0), pad = (DWORD)SendMessageW(bar, TB_GETPADDING, 0, 0);
+        printf("a list toolbar, %s, its buttons' image %s: a text button %ld x %ld (text %d), \"x\" %ld (text %ld), one without BTNS_SHOWTEXT %ld; TB_GETBUTTONSIZE %d x %d, TB_GETPADDING %d x %d\n",
+               k & 1 ? "a 16 x 16 image list" : "no image list", k & 2 ? "0" : "I_IMAGENONE", a.right - a.left, a.bottom - a.top, plain.extent, b.right - b.left, x.cx, c.right - c.left, (int)LOWORD(size), (int)HIWORD(size),
+               (int)LOWORD(pad), (int)HIWORD(pad));
+        /* A button whose image is I_IMAGENONE: its text and 11; one with
+         * an image (an image list or none): 31; TB_GETBUTTONSIZE: 27. */
+        equal("a list toolbar's text button", a.right - a.left, plain.extent + (k & 2 ? 31 : 11));
+        equal("a list toolbar's button \"x\"", b.right - b.left, x.cx + (k & 2 ? 31 : 11));
+        equal("a list toolbar's button height", a.bottom - a.top, tm.tmHeight + 6);
+        equal("a list toolbar's TB_GETBUTTONSIZE", (int)LOWORD(size), plain.extent + 27);
+        DestroyWindow(bar);
+        if (images)
+            ImageList_Destroy(images);
+    }
 }
 
 static void controls(int v6) {
@@ -375,7 +575,8 @@ static void controls(int v6) {
         width("a tab's width", a.right - a.left, b.right - b.left, v6 ? DRAW : TEXTOUT);
     }
     label("a header item", window_ink(header, 2, 2, 298, -2), v6 ? DRAW : TEXTOUT);
-    label("a status bar's text", window_ink(status, 2, 2, -24, -1), 0);
+    /* (#885) In the font WM_SETFONT gave it. */
+    label("a status bar's text", window_ink(status, 2, 2, -24, -1), v6 ? DRAW : TEXTOUT);
     {
         RECT hr = {0}, ir = {0}, sr = {0};
         HWND lh = (HWND)SendMessageW(lv, LVM_GETHEADER, 0, 0);
@@ -404,6 +605,9 @@ static void controls(int v6) {
             small_label[k] = lr.right - lr.left;
         }
         width("a column fitted to its items (LVSCW_AUTOSIZE)", fitted[0], fitted[1], TEXTOUT);
+        padding("a column fitted to its items (LVSCW_AUTOSIZE)", fitted[1], 8);
+        padding("a list-mode item's label (LVIR_LABEL)", list_label[1], 12);
+        padding("a small-icon item's label (LVIR_LABEL)", small_label[1], 4);
         width("a column fitted to its header (LVSCW_AUTOSIZE_USEHEADER)", with_header[0], with_header[1], 0);
         width("a list-mode item's label (LVIR_LABEL)", list_label[0], list_label[1], DRAW);
         width("a small-icon item's label (LVIR_LABEL)", small_label[0], small_label[1], DRAW);
@@ -425,6 +629,8 @@ static void controls(int v6) {
         SendMessageW(bar, TB_GETITEMRECT, 1, (LPARAM)&b);
         label("a toolbar button's text", window_ink(bar, a.left + 2, a.top + 2, a.right - 2, a.bottom - 2), DRAW);
         width("a toolbar button's width", a.right - a.left, b.right - b.left, DRAW);
+        /* (#886) A TBSTYLE_LIST button without an image (I_IMAGENONE). */
+        padding("a list toolbar's button without an image", b.right - b.left, 11);
     }
     {
         RECT a = {0}, b = {0};
@@ -437,21 +643,37 @@ static void controls(int v6) {
         spin(300);
         GetWindowRect(tip, &b);
         printf("a tool tip: visible %d\n", IsWindowVisible(tip));
-        label("a tool tip's text", ink, 0);
-        width("a tool tip's width", a.right - a.left, b.right - b.left, 0);
+        /* (#885) In the font WM_SETFONT gave it. */
+        label("a tool tip's text", ink, v6 ? DRAW : TEXTOUT);
+        width("a tool tip's width", a.right - a.left, b.right - b.left, v6 ? DRAW : TEXTOUT);
+        padding("a tool tip", b.right - b.left, v6 ? 13 : 6);
+        {
+            RECT m = {0}, adj = {100, 100, 200, 120};
+            DWORD bubble = (DWORD)SendMessageW(tip, TTM_GETBUBBLESIZE, 0, (LPARAM)&tool);
+            SendMessageW(tip, TTM_GETMARGIN, 0, (LPARAM)&m);
+            SendMessageW(tip, TTM_ADJUSTRECT, TRUE, (LPARAM)&adj);
+            printf("a tool tip: %ld high, TTM_GETBUBBLESIZE %d x %d, TTM_GETMARGIN %ld %ld %ld %ld, TTM_ADJUSTRECT of (100,100)-(200,120) (%ld,%ld)-(%ld,%ld)\n", b.bottom - b.top, (int)LOWORD(bubble), (int)HIWORD(bubble), m.left,
+                   m.top, m.right, m.bottom, adj.left, adj.top, adj.right, adj.bottom);
+            equal("a tool tip's height, a line and 4 (5 in version 6)", b.bottom - b.top, line_of(font) + (v6 ? 5 : 4));
+            check(adj.left == (v6 ? 94 : 97) && adj.top == 98 && adj.right == (v6 ? 205 : 202) && adj.bottom == 121, "TTM_ADJUSTRECT of (100,100)-(200,120)");
+        }
         SendMessageW(tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&tool);
     }
     if (v6) {
+        /* (#887) */
         SIZE a = {0, 0}, b = {0, 0};
         SendMessageW(push, BCM_GETIDEALSIZE, 0, (LPARAM)&a);
         SetWindowTextW(push, PLAIN);
         SendMessageW(push, BCM_GETIDEALSIZE, 0, (LPARAM)&b);
-        width("a push button's ideal size (BCM_GETIDEALSIZE)", a.cx, b.cx, 0);
+        width("a push button's ideal size (BCM_GETIDEALSIZE)", a.cx, b.cx, DRAW);
+        padding("a push button's ideal size (BCM_GETIDEALSIZE)", b.cx, 8);
         SendMessageW(checkbox, BCM_GETIDEALSIZE, 0, (LPARAM)&a);
         SetWindowTextW(checkbox, PLAIN);
         SendMessageW(checkbox, BCM_GETIDEALSIZE, 0, (LPARAM)&b);
-        width("a check box's ideal size (BCM_GETIDEALSIZE)", a.cx, b.cx, 0);
+        width("a check box's ideal size (BCM_GETIDEALSIZE)", a.cx, b.cx, DRAW);
+        padding("a check box's ideal size (BCM_GETIDEALSIZE)", b.cx, 20);
     }
+    probes(status, v6);
     (void)c;
     (void)rc;
 }
@@ -535,6 +757,183 @@ static void message_box(void) {
         printf("a message box's text control: not seen\n");
 }
 
+/* The task dialog (#887; comctl32 version 6): what its two calls return
+ * for the button pressed, the radio button chosen and the verification
+ * box, and what its callback is told. Driven by its own messages
+ * (TDM_CLICK_BUTTON and the like) from a timer. */
+typedef HRESULT(WINAPI *TASKDIALOG)(HWND, HINSTANCE, PCWSTR, PCWSTR, PCWSTR, TASKDIALOG_COMMON_BUTTON_FLAGS, PCWSTR, int *);
+typedef HRESULT(WINAPI *TASKDIALOGINDIRECT)(const TASKDIALOGCONFIG *, int *, int *, BOOL *);
+
+static int task_step, task_ticks, task_refused;
+static char task_seen[400];
+
+static BOOL CALLBACK task_child(HWND hwnd, LPARAM lp) {
+    WCHAR cls[64], text[64];
+    RECT r;
+    (void)lp;
+    GetClassNameW(hwnd, cls, 64);
+    GetWindowTextW(hwnd, text, 64);
+    GetWindowRect(hwnd, &r);
+    printf("  a child: class \"%ls\", id %d, text \"%ls\", %ld x %ld, style %08lx\n", cls, GetDlgCtrlID(hwnd), text, r.right - r.left, r.bottom - r.top, (long)GetWindowLongW(hwnd, GWL_STYLE));
+    return TRUE;
+}
+
+static void CALLBACK task_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
+    (void)hwnd;
+    (void)msg;
+    (void)id;
+    (void)time;
+    HWND box = FindWindowW(0, L"LabelsTask");
+    if (!box)
+        return;
+    if (task_ticks++ == 0) {
+        WCHAR cls[64];
+        RECT r;
+        GetClassNameW(box, cls, 64);
+        GetWindowRect(box, &r);
+        printf("task dialog %d: class \"%ls\", %ld x %ld, style %08lx, ex style %08lx\n", task_step, cls, r.right - r.left, r.bottom - r.top, (long)GetWindowLongW(box, GWL_STYLE), (long)GetWindowLongW(box, GWL_EXSTYLE));
+        EnumChildWindows(box, task_child, 0);
+    }
+    if (task_ticks > 6) {
+        /* Still there: end it whatever it is. */
+        PostMessageW(box, TDM_CLICK_BUTTON, IDCANCEL, 0);
+        PostMessageW(box, TDM_CLICK_BUTTON, IDOK, 0);
+        return;
+    }
+    switch (task_step) {
+    case 0:
+        PostMessageW(box, TDM_CLICK_BUTTON, IDNO, 0);
+        break;
+    case 1:
+        /* Closed by its title bar; then by its button. */
+        PostMessageW(box, task_ticks == 1 ? WM_CLOSE : TDM_CLICK_BUTTON, task_ticks == 1 ? 0 : IDOK, 0);
+        break;
+    case 2:
+        PostMessageW(box, WM_CLOSE, 0, 0);
+        break;
+    case 3:
+        if (task_ticks == 1) {
+            SendMessageW(box, TDM_CLICK_VERIFICATION, TRUE, FALSE);
+            SendMessageW(box, TDM_CLICK_RADIO_BUTTON, 200, 0);
+        }
+        /* The second custom button (the callback refuses it once). */
+        PostMessageW(box, TDM_CLICK_BUTTON, 101, 0);
+        break;
+    case 5:
+        /* A button that is not there. */
+        PostMessageW(box, TDM_CLICK_BUTTON, 555, 0);
+        break;
+    default:
+        PostMessageW(box, TDM_CLICK_BUTTON, IDOK, 0);
+    }
+}
+
+static HRESULT CALLBACK task_callback(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, LONG_PTR data) {
+    char one[40];
+    (void)hwnd;
+    (void)lp;
+    sprintf(one, " %u(%d)", msg, (int)wp);
+    if (data == 77 && strlen(task_seen) + strlen(one) < sizeof task_seen && msg != TDN_TIMER)
+        strcat(task_seen, one);
+    if (msg == TDN_BUTTON_CLICKED && wp == 101 && !task_refused++)
+        return S_FALSE;
+    return S_OK;
+}
+
+static void task_dialog(HMODULE comctl) {
+    TASKDIALOG simple = (TASKDIALOG)(void *)GetProcAddress(comctl, "TaskDialog");
+    TASKDIALOGINDIRECT indirect = (TASKDIALOGINDIRECT)(void *)GetProcAddress(comctl, "TaskDialogIndirect");
+    if (!simple || !indirect) {
+        printf("the task dialog: not exported\n");
+        return;
+    }
+    int button = -1, radio = -1;
+    BOOL verified = -1;
+    HRESULT hr;
+    UINT_PTR id = SetTimer(0, 0, 300, task_timer);
+    task_step = 0, task_ticks = 0;
+    hr = simple(0, 0, L"LabelsTask", L"The main instruction", L"The content of the dialog.", TDCBF_YES_BUTTON | TDCBF_NO_BUTTON, TD_WARNING_ICON, &button);
+    printf("TaskDialog, Yes and No, No pressed: %08lx, button %d\n", (long)hr, button);
+    if (!task_ticks) {
+        /* Where nobody can press a button (OTW's headless runner) the
+         * dialog is not shown and answers with its defaults, as a
+         * message box there: what needs no dialog is still checked. */
+        TASKDIALOGCONFIG none;
+        printf("the task dialog: not seen\n");
+        KillTimer(0, id);
+        check(hr == S_OK && button == IDYES, "a TaskDialog nobody sees answers with its default button");
+        memset(&none, 0, sizeof none);
+        none.cbSize = sizeof none - 4;
+        button = -1;
+        hr = indirect(&none, &button, 0, 0);
+        check(hr == E_INVALIDARG && button == 0, "TaskDialogIndirect with a wrong cbSize is E_INVALIDARG, its button 0");
+        check(indirect(0, &button, 0, 0) == E_INVALIDARG, "TaskDialogIndirect without a configuration is E_INVALIDARG");
+        return;
+    }
+    check(hr == S_OK && button == IDNO, "TaskDialog returns the button pressed (IDNO)");
+    task_step = 1, task_ticks = 0, button = -1;
+    hr = simple(0, 0, L"LabelsTask", L"The main instruction", 0, 0, 0, &button);
+    printf("TaskDialog, no buttons named, closed: %08lx, button %d after %d ticks\n", (long)hr, button, task_ticks);
+    check(hr == S_OK && button == IDOK, "a TaskDialog with no buttons named has OK");
+    task_step = 2, task_ticks = 0, button = -1;
+    hr = simple(0, 0, L"LabelsTask", L"The main instruction", 0, TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON, 0, &button);
+    printf("TaskDialog, OK and Cancel, closed: %08lx, button %d after %d ticks\n", (long)hr, button, task_ticks);
+    check(hr == S_OK && button == IDCANCEL && task_ticks == 1, "closing a TaskDialog with a Cancel button is IDCANCEL");
+
+    static const TASKDIALOG_BUTTON buttons[] = {{100, L"The first"}, {101, L"The second"}}, radios[] = {{200, L"One"}, {201, L"Two"}};
+    TASKDIALOGCONFIG config;
+    memset(&config, 0, sizeof config);
+    config.cbSize = sizeof config;
+    config.pszWindowTitle = L"LabelsTask";
+    config.pszMainInstruction = L"The main instruction";
+    config.pszContent = L"The content of the dialog.";
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.cButtons = 2;
+    config.pButtons = buttons;
+    config.nDefaultButton = 101;
+    config.cRadioButtons = 2;
+    config.pRadioButtons = radios;
+    config.nDefaultRadioButton = 201;
+    config.pszVerificationText = L"Do not ask again";
+    config.pfCallback = task_callback;
+    config.lpCallbackData = 77;
+    task_step = 3, task_ticks = 0, button = -1;
+    hr = indirect(&config, &button, &radio, &verified);
+    printf("TaskDialogIndirect, two buttons, two radio buttons and a verification box: %08lx, button %d, radio %d, verified %d after %d ticks; the callback saw%s\n", (long)hr, button, radio, verified, task_ticks,
+           task_seen);
+    check(hr == S_OK && button == 101 && radio == 200 && verified == TRUE, "TaskDialogIndirect returns the button, the radio button and the verification box");
+    check(task_ticks == 2, "a callback's S_FALSE to TDN_BUTTON_CLICKED keeps the dialog open");
+    /* (Windows tells of the radio button TDM_CLICK_RADIO_BUTTON presses
+     * twice, and of the default one as the dialog is made.) */
+    check(!strcmp(task_seen, " 7(0) 0(0) 6(201) 8(1) 6(200) 6(200) 2(101) 2(101) 5(0)"), "the callback's notifications in Windows' order");
+    check(strstr(task_seen, " 0(0)") != 0, "the callback is told TDN_CREATED");
+    check(strstr(task_seen, " 8(1)") != 0 && strstr(task_seen, " 6(200)") != 0 && strstr(task_seen, " 2(101)") != 0, "the callback is told of the verification box, the radio button and the button");
+    {
+        size_t n = strlen(task_seen);
+        check(n >= 5 && !strcmp(task_seen + n - 5, " 5(0)"), "the callback's last word is TDN_DESTROYED");
+    }
+    /* Without the results asked for; the default radio button. */
+    config.pfCallback = 0;
+    task_step = 4, task_ticks = 0, radio = -1, verified = -1;
+    config.dwFlags = TDF_VERIFICATION_FLAG_CHECKED;
+    config.dwCommonButtons = TDCBF_OK_BUTTON;
+    hr = indirect(&config, 0, &radio, &verified);
+    printf("TaskDialogIndirect, nothing pressed but OK: %08lx, radio %d, verified %d\n", (long)hr, radio, verified);
+    check(hr == S_OK && radio == 201 && verified == TRUE, "the default radio button and TDF_VERIFICATION_FLAG_CHECKED are what an untouched dialog returns");
+    config.cbSize = sizeof config - 4;
+    button = -1;
+    hr = indirect(&config, &button, 0, 0);
+    printf("TaskDialogIndirect, a wrong cbSize: %08lx, button %d\n", (long)hr, button);
+    check(hr == E_INVALIDARG && button == 0, "TaskDialogIndirect with a wrong cbSize is E_INVALIDARG, its button 0");
+    hr = indirect(0, &button, 0, 0);
+    check(hr == E_INVALIDARG, "TaskDialogIndirect without a configuration is E_INVALIDARG");
+    task_step = 5, task_ticks = 0, button = -1;
+    hr = simple(0, 0, L"LabelsTask", L"The main instruction", 0, TDCBF_OK_BUTTON, 0, &button);
+    printf("TaskDialog, TDM_CLICK_BUTTON of an id no button has: %08lx, button %d after %d ticks\n", (long)hr, button, task_ticks);
+    check(hr == S_OK && button == 555 && task_ticks == 1, "TDM_CLICK_BUTTON of an id no button has ends the dialog with that id");
+    KillTimer(0, id);
+}
+
 /* A guest that hangs says where: the output is unbuffered and this ends it. */
 static DWORD WINAPI watchdog(void *arg) {
     (void)arg;
@@ -545,7 +944,7 @@ static DWORD WINAPI watchdog(void *arg) {
 }
 
 int main(int argc, char **argv) {
-    const char *parts = argc > 1 ? argv[1] : "cmb";
+    const char *parts = argc > 1 ? argv[1] : "cmbt";
     setvbuf(stdout, NULL, _IONBF, 0);
     CloseHandle(CreateThread(0, 0, watchdog, 0, 0, 0));
     WCHAR path[MAX_PATH];
@@ -564,7 +963,10 @@ int main(int argc, char **argv) {
 #else
     int v6 = 0;
 #endif
-    printf("labels: pointer size %d, fonts added %d, comctl32 version %d (TaskDialog exported: %d)\n", (int)sizeof(void *), added, v6 ? 6 : 5, comctl && GetProcAddress(comctl, "TaskDialog") != 0);
+    int task = comctl && GetProcAddress(comctl, "TaskDialog") != 0, indirect = comctl && GetProcAddress(comctl, "TaskDialogIndirect") != 0;
+    printf("labels: pointer size %d, fonts added %d, comctl32 version %d (TaskDialog exported: %d, TaskDialogIndirect: %d)\n", (int)sizeof(void *), added, v6 ? 6 : 5, task, indirect);
+    /* (#887) Only version 6 has the task dialog. */
+    check(task == v6 && indirect == v6, "comctl32 exports TaskDialog and TaskDialogIndirect in version 6 only");
     LOGFONTW lf;
     memset(&lf, 0, sizeof lf);
     lf.lfHeight = -16;
@@ -614,6 +1016,8 @@ int main(int argc, char **argv) {
         menu_bar();
     if (strchr(parts, 'b'))
         message_box();
+    if (strchr(parts, 't') && v6)
+        task_dialog(comctl);
     DestroyWindow(top);
     printf("%d checks, %d failed\n", checks, failures);
     fflush(stdout);

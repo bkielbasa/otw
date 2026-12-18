@@ -5362,20 +5362,26 @@ impl crate::win32::dlls::Dll for CommonControls {
     }
 
     fn ordinal_arg_count(&self, dll: &str, ordinal: u16) -> crate::win32::dlls::Answer<usize> {
-        crate::win32::commctrl::ordinal_name(dll, ordinal).map(crate::win32::commctrl::arg_count)
+        crate::win32::commctrl::ordinal_name(dll, ordinal).map(|named| crate::win32::commctrl::arg_count(named).or_else(|| crate::win32::taskdialog::arg_count(named)))
     }
 
     fn ordinal_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, ordinal: u16, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
-        crate::win32::commctrl::ordinal_name(dll, ordinal).map(|named| crate::win32::commctrl::dispatch(ctx, memory, named, args))
+        crate::win32::commctrl::ordinal_name(dll, ordinal).map(|named| match crate::win32::taskdialog::arg_count(named) {
+            Some(_) => crate::win32::taskdialog::dispatch(ctx, memory, named, args),
+            None => crate::win32::commctrl::dispatch(ctx, memory, named, args),
+        })
     }
 
     fn named32_arg_count(&self, _dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
-        arg_count(name).or_else(|| crate::win32::commctrl::arg_count(name)).map(Some)
+        arg_count(name).or_else(|| crate::win32::commctrl::arg_count(name)).or_else(|| crate::win32::taskdialog::arg_count(name)).map(Some)
     }
 
     fn named32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
         if arg_count(name).is_some() {
             return Some(dispatch(ctx, memory, name, args));
+        }
+        if crate::win32::taskdialog::arg_count(name).is_some() {
+            return Some(crate::win32::taskdialog::dispatch(ctx, memory, name, args));
         }
         crate::win32::commctrl::arg_count(name).is_some().then(|| crate::win32::commctrl::dispatch(ctx, memory, name, args))
     }
@@ -5384,6 +5390,7 @@ impl crate::win32::dlls::Dll for CommonControls {
         use crate::win32::{commctrl, rebar, treeview};
         Some(match proc_name {
             "OTW_PropSheetProc" => sheet_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_TaskDialogProc" => crate::win32::taskdialog::task_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TabProc" => tab_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_ListViewProc" => listview_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_HeaderProc" => crate::win32::header::header_proc(ctx, memory, hwnd, msg, wparam, lparam),
