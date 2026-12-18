@@ -15,16 +15,17 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use super::form::{self, BUTTON_H, SWITCH_H, SWITCH_W};
 use super::icons::{self, Builtin};
 use super::notice::{App, AppPrefs, Prefs};
 use super::panel::{self, Focus, Item, KeyAct, Role};
-use super::{bytes, fit, settings::Section, Key, Mods};
+use super::{fit, settings::Section, Key, Mods};
 use crate::win32::clock::format::ClockFormat;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 /// "Show notifications for", in seconds (Windows' choices).
 pub const DURATIONS: [u64; 6] = [5, 7, 15, 30, 60, 300];
@@ -126,7 +127,7 @@ impl Page {
         y += ROW + 10;
         let label = "Turn on by itself from";
         switch(&mut items, Id::Scheduled, y, label, p.scheduled, p.on);
-        let mut x = left + SWITCH_W + 10 + text_width(&bytes(label)) + 10;
+        let mut x = left + SWITCH_W + 10 + glyphs::width(label) + 10;
         for end in [false, true] {
             let minute = if end { p.hours.to } else { p.hours.from };
             items.push(Item::new(Id::Arrow(end, false), Rect::sized(x, y - 1, ARROW_W, BUTTON_H - 1), Role::Button, if end { "End earlier" } else { "Start earlier" }, "").disabled(!p.on || !p.scheduled));
@@ -138,7 +139,7 @@ impl Page {
             items.push(Item::new(Id::Arrow(end, true), Rect::sized(x, y - 1, ARROW_W, BUTTON_H - 1), Role::Button, if end { "End later" } else { "Start later" }, "").disabled(!p.on || !p.scheduled));
             x += ARROW_W + 12;
             if !end {
-                x += text_width(b"to") + 10;
+                x += glyphs::width("to") + 10;
             }
         }
         y += ROW + 10;
@@ -149,7 +150,7 @@ impl Page {
         let mut x = left;
         for (i, seconds) in DURATIONS.iter().enumerate() {
             let label = duration_text(*seconds);
-            let w = text_width(&bytes(&label)) + 20;
+            let w = glyphs::width(&label) + 20;
             let chosen = p.seconds == *seconds;
             let mut item = Item::new(Id::Duration(i as u8), Rect::sized(x, y, w, BUTTON_H), Role::Toggle, format!("Show notifications for {label}"), if chosen { "chosen" } else { "" });
             item.tab_stop = chosen || (!DURATIONS.contains(&p.seconds) && i == 0);
@@ -162,8 +163,8 @@ impl Page {
             let i = i as u16;
             let enabled = p.on && prefs.enabled;
             let mut chip_x = right - 3 * (CHIP_W + 6) + 6;
-            let switch_x = chip_x - 24 - SWITCH_W - 10 - text_width(b"Off");
-            items.push(Item::new(Id::AppOn(i), Rect::sized(switch_x, row_y + (APP_ROW - 4 - SWITCH_H) / 2, SWITCH_W + 10 + text_width(b"Off"), SWITCH_H), Role::Switch, app.name.clone(), on(prefs.enabled)).disabled(!p.on));
+            let switch_x = chip_x - 24 - SWITCH_W - 10 - glyphs::width("Off");
+            items.push(Item::new(Id::AppOn(i), Rect::sized(switch_x, row_y + (APP_ROW - 4 - SWITCH_H) / 2, SWITCH_W + 10 + glyphs::width("Off"), SWITCH_H), Role::Switch, app.name.clone(), on(prefs.enabled)).disabled(!p.on));
             for (id, name, state) in [(Id::AppBanners(i), "Cards", prefs.banners), (Id::AppSound(i), "Sound", prefs.sound), (Id::AppPriority(i), "Priority", prefs.priority)] {
                 let words = format!("{name} for {}", app.name);
                 items.push(Item::new(id, Rect::sized(chip_x, row_y + (APP_ROW - 4 - BUTTON_H) / 2, CHIP_W, BUTTON_H), Role::Toggle, words, on(state)).disabled(!enabled));
@@ -270,8 +271,8 @@ impl Page {
         let r = self.rect;
         p.fill(r, theme::SURFACE);
         let (left, top, width) = (self.left(), self.top(), self.right() - self.left());
-        p.text(left, top, &bytes(Section::Notifications.title()), theme::TEXT, true);
-        p.text(left, top + 18, &fit(Section::Notifications.summary(), width), theme::TEXT_DIM, false);
+        p.utext(left, top, Section::Notifications.title(), theme::TEXT, true);
+        p.utext(left, top + 18, &fit(Section::Notifications.summary(), width), theme::TEXT_DIM, false);
         let items = self.items();
         for item in &items {
             let on = item.state == "On";
@@ -280,9 +281,9 @@ impl Page {
                 Id::AppOn(_) => form::switch(p, item.rect, on, item.enabled, &item.state),
                 Id::Time(_) => {
                     theme::rounded_box(p, item.rect, 3, theme::WELL, theme::BORDER);
-                    let w = text_width(&bytes(&item.state));
+                    let w = glyphs::width(&item.state);
                     let colour = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
-                    p.text(item.rect.left + (item.rect.width() - w) / 2, item.rect.top + (item.rect.height() - 13) / 2, &bytes(&item.state), colour, false);
+                    p.utext(item.rect.left + (item.rect.width() - w) / 2, item.rect.top + (item.rect.height() - 13) / 2, &item.state, colour, false);
                 }
                 Id::Arrow(_, later) => form::button(p, item.rect, if later { "+" } else { "-" }, false, item.enabled),
                 Id::Duration(i) => form::choice(p, item.rect, &duration_text(DURATIONS[i as usize]), item.state == "chosen", item.enabled),
@@ -294,24 +295,24 @@ impl Page {
         }
         // "to" between the two times.
         if let (Some(from), Some(_)) = (items.iter().find(|i| i.id == Id::Arrow(false, true)), items.iter().find(|i| i.id == Id::Arrow(true, false))) {
-            p.text(from.rect.right + 12, from.rect.top + (from.rect.height() - 13) / 2, b"to", theme::TEXT, false);
+            p.utext(from.rect.right + 12, from.rect.top + (from.rect.height() - 13) / 2, "to", theme::TEXT, false);
         }
         if let Some(first) = items.iter().find(|i| i.id == Id::Duration(0)) {
-            p.text(left, first.rect.top - 20, b"Show notifications for", theme::TEXT, false);
+            p.utext(left, first.rect.top - 20, "Show notifications for", theme::TEXT, false);
         }
         let heading = self.apps_top();
-        p.text(left, heading, b"Notifications from these senders", theme::TEXT, true);
+        p.utext(left, heading, "Notifications from these senders", theme::TEXT, true);
         for (i, (app, _)) in self.apps.iter().enumerate().skip(self.first).take(self.visible_rows()) {
             let row = Rect::sized(left, heading + 24 + (i - self.first) as i32 * APP_ROW, width, APP_ROW - 4);
             theme::rounded_box(p, row, 4, theme::WELL, theme::BORDER);
             let glyph = if app.own() { if app.id == super::notice::BLUETOOTH { Builtin::Bluetooth } else { Builtin::Update } } else { Builtin::Program };
             icons::draw(p, &icons::builtin(glyph), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
             let name_w = items.iter().find(|it| it.id == Id::AppOn(i as u16)).map_or(width, |it| it.rect.left - row.left - 44);
-            p.text(row.left + 32, row.top + (row.height() - 13) / 2, &fit(&app.name, name_w), theme::TEXT, false);
+            p.utext(row.left + 32, row.top + (row.height() - 13) / 2, &fit(&app.name, name_w), theme::TEXT, false);
         }
         let hidden = self.apps.len().saturating_sub(self.first + self.visible_rows());
         if hidden > 0 {
-            p.text(left, heading + 24 + self.visible_rows() as i32 * APP_ROW, &fit(&format!("and {hidden} more (the wheel or the keyboard scrolls)"), width), theme::TEXT_DIM, false);
+            p.utext(left, heading + 24 + self.visible_rows() as i32 * APP_ROW, &fit(&format!("and {hidden} more (the wheel or the keyboard scrolls)"), width), theme::TEXT_DIM, false);
         }
         if let Some(item) = self.focus.ring.then(|| self.focus.item(&items)).flatten() {
             panel::ring(p, item.rect, panel::Scale::NORMAL);

@@ -1310,4 +1310,57 @@ mod tests {
         let empty = Panel::new((1024, 768), Scale::NORMAL, None, true, 0);
         draw(&empty, &mut surface);
     }
+
+    #[test]
+    fn an_items_polish_letters_and_emoji_are_drawn_as_themselves_not_question_marks() {
+        // #686: Firefox's copy of "Zażółć gęślą jaźń 😀" was kept whole but
+        // drawn "Za?ó?? g??l? ja?? ??": the panel drew through the ANSI code
+        // page.
+        let painted = |copied: &str| {
+            let mut h = History::default();
+            let id = match h.observe(&text(copied), "Firefox", 100) {
+                Observed::New(id) => id,
+                other => panic!("{other:?}"),
+            };
+            let p = panel(&h);
+            let mut surface = crate::win32::gfx::Surface::new(1024, 768, 24);
+            {
+                let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+                let mut painter = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+                p.paint(&mut painter, &h, &|_| icons::builtin(icons::Builtin::TextDocument));
+            }
+            let (_, row) = p.row_rects()[0];
+            (surface, row, h.get(id).unwrap().title())
+        };
+        let polish = "Za\u{17C}\u{F3}\u{142}\u{107} g\u{119}\u{15B}l\u{105} ja\u{17A}\u{144} \u{1F600}";
+        let (surface, row, title) = painted(polish);
+        assert_eq!(title, polish, "the item keeps the text whole");
+        let (question, _, _) = painted("Za?\u{F3}?? g??l? ja?? ??");
+        // The title's line: where the row draws it (see `paint_row`).
+        let s = Scale::NORMAL;
+        let left = row.left + s.px(6) + s.px(THUMB) + s.px(10);
+        let top = row.top + s.px(8);
+        let width = crate::shell::glyphs::width_sized(polish, false, s.text(14));
+        let height = crate::win32::user::face_height(s.text(14), false);
+        let strip = Rect::new(left, top, left + width, top + height);
+        let pixels = |surface: &crate::win32::gfx::Surface| {
+            (strip.top..strip.bottom).flat_map(|y| (strip.left..strip.right).map(move |x| (x, y))).map(|(x, y)| surface.get(x, y)).collect::<Vec<_>>()
+        };
+        assert_ne!(pixels(&surface), pixels(&question), "not the question marks of the ANSI code page");
+        // And it is exactly the title drawn as Unicode: drawn again over its
+        // background, nothing changes.
+        let background = surface.get(strip.right + 2, strip.top).unwrap();
+        let mut again = surface.clone();
+        {
+            let clip = crate::win32::gfx::Region::from_rect(again.bounds());
+            let mut painter = Painter { surface: &mut again, clip, ox: 0, oy: 0 };
+            painter.fill(strip, background);
+            panel::text(&mut painter, left, top, polish, theme::TEXT, false, 14, s);
+        }
+        assert_eq!(pixels(&again), pixels(&surface));
+        // The emoji, at the end, has ink.
+        let emoji_left = left + crate::shell::glyphs::width_sized("Za\u{17C}\u{F3}\u{142}\u{107} g\u{119}\u{15B}l\u{105} ja\u{17A}\u{144} ", false, s.text(14));
+        let ink = (strip.top..strip.bottom).flat_map(|y| (emoji_left..strip.right).map(move |x| (x, y))).filter(|&(x, y)| surface.get(x, y) != Some(background)).count();
+        assert!(ink > 20, "the emoji is drawn: {ink}");
+    }
 }

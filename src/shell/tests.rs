@@ -5933,7 +5933,7 @@ fn run_edit(shell: &Shell) -> &Edit {
 /// Where the boundary before byte `n` of `text` is in a box drawn with
 /// `look`.
 fn x_at(look: &Look, text: &str, n: usize) -> i32 {
-    look.x + crate::win32::user::text_width_sized(&bytes(&text[..n]), false, look.size)
+    look.x + glyphs::width_sized(&text[..n], false, look.size)
 }
 
 fn drag(shell: &mut Shell, from: (i32, i32), to: (i32, i32)) {
@@ -6873,4 +6873,89 @@ fn a_scrap_is_named_after_its_first_words_and_saved_as_notepad_reads_it() {
     assert_eq!(dragfiles::scrap_name("   "), "Text Scrap");
     assert_eq!(dragfiles::text_file("a\nb\r\nc"), b"a\r\nb\r\nc");
     assert_eq!(dragfiles::text_file("caf\u{e9}"), b"caf\xe9");
+}
+
+/// Whether the text drawn at `(x, y)` (13 pixels) is `text` drawn as
+/// Unicode: drawn again over its background, nothing changes, and it is
+/// not what the ANSI code page made of it ('?' for each character it
+/// lacks) drawn there.
+fn shows_as_unicode(surface: &Surface, x: i32, y: i32, text: &str, colour: crate::win32::gfx::Rgb) -> bool {
+    shows_as_unicode_in(surface, x, y, text, colour, false)
+}
+
+/// `shows_as_unicode`, regular or bold.
+fn shows_as_unicode_in(surface: &Surface, x: i32, y: i32, text: &str, colour: crate::win32::gfx::Rgb, bold: bool) -> bool {
+    let strip = Rect::new(x, y, x + glyphs::width_sized(text, bold, 13), y + 13);
+    let background = surface.get(strip.right + 1, strip.top).unwrap();
+    let pixels = |s: &Surface| (strip.top..strip.bottom).flat_map(|y| (strip.left..strip.right).map(move |x| (x, y))).map(|(x, y)| s.get(x, y)).collect::<Vec<_>>();
+    let redrawn = |text: &str| {
+        let mut again = surface.clone();
+        let clip = Region::from_rect(again.bounds());
+        let mut p = Painter { surface: &mut again, clip, ox: 0, oy: 0 };
+        p.fill(strip, background);
+        p.utext(x, y, text, colour, bold);
+        pixels(&again)
+    };
+    let ansi = crate::win32::unicode::ansi_to_string(&crate::win32::unicode::string_to_ansi(text));
+    pixels(surface) == redrawn(text) && pixels(surface) != redrawn(&ansi)
+}
+
+#[test]
+fn a_windows_polish_title_shows_in_its_taskbar_button() {
+    // #686: the taskbar drew a title through the ANSI code page.
+    let f = fixture("polish-task");
+    let label = "\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt";
+    let mut surface = Surface::new(1024, 700, 24);
+    // (A program's window, not the one in use: the shell has the keyboard.)
+    let tasks = [Task { label: label.into(), active: true, flashing: false, program: "NOTEPAD.EXE".into() }];
+    for layer in [Layer::Background, Layer::Foreground, Layer::Top] {
+        f.shell.paint(&mut surface, layer, &tasks);
+    }
+    let rect = f.shell.task_rects(1)[0];
+    assert!(shows_as_unicode(&surface, rect.left + 29, rect.top + (rect.height() - 13) / 2, label, theme::TEXT_DIM));
+}
+
+#[test]
+fn a_files_polish_name_shows_in_the_folder_window() {
+    // #686: "Żółw ąę.txt" was "?ó?w ??.txt" in the folder window.
+    let mut f = fixture("polish-file");
+    let name = "\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt";
+    std::fs::write(f.root.join("C").join(name), b"hi").unwrap();
+    f.shell.explore(Vec::new());
+    let mut surface = Surface::new(1024, 700, 24);
+    for layer in [Layer::Background, Layer::Foreground, Layer::Top] {
+        f.shell.paint(&mut surface, layer, &[]);
+    }
+    let e = f.shell.explorer.as_ref().unwrap();
+    let index = e.entries.iter().position(|entry| entry.name == name).expect("the file is listed by its name");
+    assert!(index >= e.scroll, "listed on the first page");
+    let rows = f.shell.rows_rect(e);
+    let top = rows.top + (index - e.scroll) as i32 * ROW_HEIGHT;
+    assert!(shows_as_unicode(&surface, rows.left + 23, top + 2, name, theme::TEXT));
+}
+
+#[test]
+fn a_polish_file_name_shows_in_the_file_conflict_dialog() {
+    // #686 with #664: the compare view drew file names through the ANSI
+    // code page.
+    let mut f = fixture("polish-conflict");
+    let name = "\u{17B}\u{F3}\u{142}w.txt";
+    std::fs::write(disk(&f, &format!("My Documents/{name}")), b"new").unwrap();
+    std::fs::create_dir_all(disk(&f, "My Documents/Sub")).unwrap();
+    std::fs::write(disk(&f, &format!("My Documents/Sub/{name}")), b"old").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    drag_row(&mut f, name, "Sub", true);
+    assert_eq!(f.shell.dialog.as_ref().unwrap().lines[1], format!("The destination already has a file named \"{name}\""));
+    let (links, _) = f.shell.conflict_rects().unwrap();
+    click(&mut f.shell, center(links[2]));
+    assert_eq!(f.shell.dialog_title(), Some("1 File Conflict"));
+    let mut surface = Surface::new(1024, 700, 24);
+    for layer in [Layer::Background, Layer::Foreground, Layer::Top] {
+        f.shell.paint(&mut surface, layer, &[]);
+    }
+    let (_, rows) = f.shell.conflict_rects().unwrap();
+    let (_, new, old) = rows[0];
+    for rect in [new, old] {
+        assert!(shows_as_unicode_in(&surface, rect.left + 28, rect.top + 5, name, theme::TEXT, true), "{rect:?}");
+    }
 }

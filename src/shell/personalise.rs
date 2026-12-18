@@ -12,13 +12,14 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use super::icons::{self, Builtin};
 use super::volume::{Entry, VolPath};
-use super::{bytes, fit, with_clip, Key, Mods};
+use super::{fit, with_clip, Key, Mods};
 use crate::win32::gfx::{Rect, Surface};
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 use crate::win32::wallpaper::{Fit, Wallpaper, COLOURS, FITS, PRESETS};
 
 const BUTTON_H: i32 = 23;
@@ -289,8 +290,8 @@ impl Page {
         if let Some(chooser) = &self.chooser {
             return self.paint_chooser(p, chooser);
         }
-        p.text(left, top, b"Personalisation", theme::TEXT, true);
-        p.text(left, top + 18, &fit("The desktop's background: one of OTW's, or a picture of yours.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Personalisation", theme::TEXT, true);
+        p.utext(left, top + 18, &fit("The desktop's background: one of OTW's, or a picture of yours.", width), theme::TEXT_DIM, false);
         // The preview, framed like a screen.
         let preview = self.preview_rect();
         theme::outline(p, preview.inflate(1, 1), theme::BORDER);
@@ -300,18 +301,18 @@ impl Page {
         }
         // The picture.
         let info = preview.right + 18;
-        p.text(info, preview.top, b"Picture", theme::TEXT, true);
+        p.utext(info, preview.top, "Picture", theme::TEXT, true);
         let name = if self.wallpaper.image.is_empty() { "None".to_string() } else { self.wallpaper.image.clone() };
-        p.text(info, preview.top + 18, &fit(&name, r.right - 18 - info), theme::TEXT_DIM, false);
+        p.utext(info, preview.top + 18, &fit(&name, r.right - 18 - info), theme::TEXT_DIM, false);
         paint_button(p, self.browse_rect(), "Browse...", true);
         if !self.wallpaper.image.is_empty() {
             paint_button(p, self.remove_rect(), "Remove", false);
         }
         if let Some(message) = &self.message {
-            p.text(info, self.browse_rect().bottom + 12, &fit(message, r.right - 18 - info), theme::TEXT_DIM, false);
+            p.utext(info, self.browse_rect().bottom + 12, &fit(message, r.right - 18 - info), theme::TEXT_DIM, false);
         }
         // OTW's backgrounds.
-        p.text(left, self.presets_top() - 20, b"Backgrounds", theme::TEXT, true);
+        p.utext(left, self.presets_top() - 20, "Backgrounds", theme::TEXT, true);
         for (index, preset) in PRESETS.iter().enumerate() {
             let Some(tile) = self.preset_rect(index) else { continue };
             for y in tile.top..tile.bottom {
@@ -322,11 +323,11 @@ impl Page {
             theme::outline(p, tile, theme::BORDER);
         }
         // How the picture fits.
-        p.text(left, self.fits_top() - 20, b"Fit", theme::TEXT, true);
+        p.utext(left, self.fits_top() - 20, "Fit", theme::TEXT, true);
         for fit_mode in FITS {
             paint_choice(p, self.fit_rect(fit_mode), fit_mode.label(), self.wallpaper.fit == fit_mode);
         }
-        p.text(left, self.colours_top() - 20, b"Colour round the picture", theme::TEXT, true);
+        p.utext(left, self.colours_top() - 20, "Colour round the picture", theme::TEXT, true);
         for (index, &colour) in COLOURS.iter().enumerate() {
             let Some(swatch) = self.colour_rect(index) else { continue };
             p.fill(swatch, colour);
@@ -340,9 +341,9 @@ impl Page {
     fn paint_chooser(&self, p: &mut Painter<'_>, chooser: &Chooser) {
         let (left, top) = (self.left(), self.top());
         let width = self.rect.right - 18 - left;
-        p.text(left, top, b"Choose a picture", theme::TEXT, true);
-        p.text(left, top + 18, &fit("BMP, PNG and JPEG pictures, and folders.", width), theme::TEXT_DIM, false);
-        p.text(left, top + 40, &fit(&chooser.title, width - 90), theme::TEXT, false);
+        p.utext(left, top, "Choose a picture", theme::TEXT, true);
+        p.utext(left, top + 18, &fit("BMP, PNG and JPEG pictures, and folders.", width), theme::TEXT_DIM, false);
+        p.utext(left, top + 40, &fit(&chooser.title, width - 90), theme::TEXT, false);
         if chooser.can_go_up {
             paint_button(p, self.up_rect(), "Up", false);
         }
@@ -351,14 +352,14 @@ impl Page {
         theme::outline(p, list, theme::BORDER);
         with_clip(p, list, |p| {
             if chooser.entries.is_empty() {
-                p.text(list.left + 10, list.top + 6, b"No pictures or folders here.", theme::TEXT_DIM, false);
+                p.utext(list.left + 10, list.top + 6, "No pictures or folders here.", theme::TEXT_DIM, false);
             }
             for index in chooser.scroll..chooser.entries.len() {
                 let Some(row) = self.entry_rect(index) else { break };
                 let entry = &chooser.entries[index];
                 let icon = if entry.is_dir { Builtin::Folder } else { Builtin::Picture };
                 icons::draw(p, &icons::builtin(icon), row.left + 6, row.top + 3, 16, false);
-                p.text(row.left + 28, row.top + (ROW - 13) / 2, &fit(&entry.name, row.width() - 34), theme::TEXT, false);
+                p.utext(row.left + 28, row.top + (ROW - 13) / 2, &fit(&entry.name, row.width() - 34), theme::TEXT, false);
             }
         });
         paint_button(p, self.cancel_rect(), "Cancel", false);
@@ -381,8 +382,8 @@ fn paint_button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool) {
     } else {
         theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
     }
-    let text = bytes(label);
-    p.text(rect.left + (rect.width() - text_width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+    let text = String::from(label);
+    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
 }
 
 /// One of a row of choices, the chosen one marked.
@@ -392,8 +393,8 @@ fn paint_choice(p: &mut Painter<'_>, rect: Rect, label: &str, chosen: bool) {
     } else {
         theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
     }
-    let text = bytes(label);
-    p.text(rect.left + (rect.width() - text_width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, theme::TEXT, chosen);
+    let text = String::from(label);
+    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, theme::TEXT, chosen);
 }
 
 // ── The shell's side ─────────────────────────────────────────────────────

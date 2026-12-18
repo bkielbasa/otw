@@ -547,13 +547,16 @@ impl Launcher {
         let title_size = if answer { 16 } else { 14 };
         let title_y = rect.top + s.px(if entry.subtitle.is_empty() { 14 } else { 5 });
         let title = panel::fit(&entry.title, room, answer, title_size, s);
-        // The letters that matched, in the accent.
+        // The letters that matched, in the accent (`positions` are byte
+        // offsets of the title; a grapheme is drawn whole).
         let mut x = left;
-        for (k, ch) in title.chars().enumerate() {
-            let piece = ch.to_string();
-            let hit = positions.contains(&k) && title.len() == entry.title.len();
+        let mut at = 0;
+        for piece in crate::shell::glyphs::graphemes(&title) {
+            let range = at..at + piece.len();
+            at = range.end;
+            let hit = title.len() == entry.title.len() && positions.iter().any(|k| range.contains(k));
             let colour = if hit { if selected { 0xFFFFFF } else { theme::ACCENT } } else { theme::TEXT };
-            x += panel::text(p, x, title_y, &piece, colour, hit || answer, title_size, s);
+            x += panel::text(p, x, title_y, piece, colour, hit || answer, title_size, s);
         }
         if !entry.subtitle.is_empty() {
             let sub = panel::fit(&entry.subtitle, room, false, 12, s);

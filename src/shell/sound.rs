@@ -19,14 +19,15 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use super::icons::{self, Builtin};
-use super::{bytes, fit, Key, Mods, Shell, TRAY_SLOT};
+use super::{fit, Key, Mods, Shell, TRAY_SLOT};
 use crate::audio::mixer::{self, Mixer};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 const ROW: i32 = 40;
 const SLIDER_W: i32 = 240;
@@ -193,33 +194,33 @@ impl Page {
         let r = self.rect;
         p.fill(r, theme::SURFACE);
         let (left, top) = (r.left + 18, r.top + 14);
-        p.text(left, top, b"Sound", theme::TEXT, true);
-        p.text(left, top + 18, &fit("How loud the computer and each program play.", r.right - 18 - left), theme::TEXT_DIM, false);
+        p.utext(left, top, "Sound", theme::TEXT, true);
+        p.utext(left, top + 18, &fit("How loud the computer and each program play.", r.right - 18 - left), theme::TEXT_DIM, false);
         let output = match output {
             Some(card) => format!("Output: speakers on the {card} sound card"),
             None => "Output: no sound card this computer drives (sound plays silently)".to_owned(),
         };
-        p.text(left, top + 44, &fit(&output, r.right - 18 - left), theme::TEXT, false);
+        p.utext(left, top + 44, &fit(&output, r.right - 18 - left), theme::TEXT, false);
         for (index, row) in rows.iter().enumerate() {
             if index == 1 {
-                p.text(left, self.row_top(1) - 26, b"Programs", theme::TEXT, true);
+                p.utext(left, self.row_top(1) - 26, "Programs", theme::TEXT, true);
             }
             let y = self.row_top(index);
             if y + ROW > r.bottom {
                 break;
             }
             let color = if row.playing { theme::TEXT } else { theme::TEXT_DIM };
-            p.text(left, y + 2, &fit(&row.label, 140), color, index == self.focus);
+            p.utext(left, y + 2, &fit(&row.label, 140), color, index == self.focus);
             let slider = self.slider_rect(index);
             paint_slider(p, slider, row.volume, row.muted, index == self.focus);
-            p.text(slider.right + 10, y + 2, &bytes(&percent(row.volume)), theme::TEXT_DIM, false);
+            p.utext(slider.right + 10, y + 2, &percent(row.volume), theme::TEXT_DIM, false);
             let mute = self.mute_rect(index);
             theme::rounded_box(p, mute, 4, if row.muted { theme::ACCENT_STRONG } else { theme::RAISED }, theme::BORDER);
-            let label: &[u8] = if row.muted { b"Muted" } else { b"Mute" };
-            p.text(mute.left + (mute.width() - text_width(label)) / 2, mute.top + (mute.height() - 13) / 2, label, theme::TEXT, false);
+            let label = if row.muted { "Muted" } else { "Mute" };
+            p.utext(mute.left + (mute.width() - glyphs::width(label)) / 2, mute.top + (mute.height() - 13) / 2, label, theme::TEXT, false);
         }
         if rows.len() == 1 {
-            p.text(left, self.row_top(1), b"No program is playing sound.", theme::TEXT_DIM, false);
+            p.utext(left, self.row_top(1), "No program is playing sound.", theme::TEXT_DIM, false);
         }
     }
 }

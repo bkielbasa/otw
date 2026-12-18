@@ -32,6 +32,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use std::time::{Duration, Instant};
 
@@ -619,7 +620,7 @@ impl Shell {
             return None;
         }
         let chevron = self.chevron_rect()?;
-        let width = HINT_TEXT.iter().map(|l| crate::win32::user::text_width(&super::bytes(l))).max().unwrap_or(0) + 24;
+        let width = HINT_TEXT.iter().map(|l| glyphs::width(l)).max().unwrap_or(0) + 24;
         let height = 16 * HINT_TEXT.len() as i32 + 14;
         let left = (chevron.left + chevron.width() / 2 - 24).clamp(4, (self.screen.0 - width - 4).max(4));
         Some(Rect::sized(left, self.screen.1 - TASKBAR_HEIGHT - 10 - height, width, height))
@@ -702,7 +703,7 @@ impl Shell {
         if let Some(rect) = self.hint_rect() {
             theme::rounded_box(p, rect, 6, theme::RAISED, theme::ACCENT);
             for (n, line) in HINT_TEXT.iter().enumerate() {
-                p.text(rect.left + 12, rect.top + 7 + 16 * n as i32, &super::bytes(line), theme::TEXT, false);
+                p.utext(rect.left + 12, rect.top + 7 + 16 * n as i32, line, theme::TEXT, false);
             }
             // Pointing down at ^.
             if let Some(chevron) = self.chevron_rect() {

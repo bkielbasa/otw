@@ -9,12 +9,13 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
-use super::{bytes, fit, paint_edit_box, wrap, Edit, Key, Mods};
+use super::{fit, paint_edit_box, wrap, Edit, Key, Mods};
 use crate::win32::gfx::Rect;
 use crate::win32::prompt;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -113,10 +114,10 @@ impl Screen {
             lines.push((line, theme::TEXT, true));
         }
         lines.push((String::new(), theme::TEXT, false));
-        lines.push((String::from_utf8_lossy(&fit(&self.app_name, width)).into_owned(), theme::TEXT, true));
+        lines.push((fit(&self.app_name, width), theme::TEXT, true));
         lines.push((format!("Verified publisher: {}", if self.publisher.is_empty() { "Unknown" } else { &self.publisher }), theme::TEXT_DIM, false));
         lines.push(("File origin: Hard drive on this computer".into(), theme::TEXT_DIM, false));
-        lines.push((String::from_utf8_lossy(&fit(&format!("Program location: {}", self.app_path), width)).into_owned(), theme::TEXT_DIM, false));
+        lines.push((fit(&format!("Program location: {}", self.app_path), width), theme::TEXT_DIM, false));
         if self.mode == Mode::Credentials {
             lines.push((String::new(), theme::TEXT, false));
             lines.push(("To continue, enter an admin user name and password.".into(), theme::TEXT, false));
@@ -228,11 +229,11 @@ impl Screen {
         let header = Rect::new(card.left + 1, card.top + 1, card.right - 1, card.top + HEADER);
         theme::rounded(p, header, 7, theme::ACCENT_STRONG);
         p.fill(Rect::new(header.left, header.bottom - 8, header.right, header.bottom), theme::ACCENT_STRONG);
-        p.text(card.left + 24, card.top + 10, b"User Account Control", 0xFFFFFF, true);
+        p.utext(card.left + 24, card.top + 10, "User Account Control", 0xFFFFFF, true);
         let inner = card.left + 24;
         let width = CARD_WIDTH - 48;
         for (index, (line, color, bold)) in self.lines().iter().enumerate() {
-            p.text(inner, card.top + HEADER + 16 + index as i32 * 15, &bytes(line), *color, *bold);
+            p.utext(inner, card.top + HEADER + 16 + index as i32 * 15, line, *color, *bold);
         }
         for (index, (name, rect)) in self.admins.iter().zip(&layout.tiles).enumerate() {
             if index == self.selected {
@@ -240,16 +241,16 @@ impl Screen {
             } else {
                 theme::rounded_box(p, *rect, 4, theme::RAISED, theme::BORDER);
             }
-            p.text(rect.left + 10, rect.top + 7, &bytes(name), theme::TEXT, false);
-            let note = bytes("Administrator");
-            p.text(rect.right - 8 - text_width(&note), rect.top + 7, &note, theme::TEXT_DIM, false);
+            p.utext(rect.left + 10, rect.top + 7, name, theme::TEXT, false);
+            let note = String::from("Administrator");
+            p.utext(rect.right - 8 - glyphs::width(&note), rect.top + 7, &note, theme::TEXT_DIM, false);
         }
         if let Some(field) = layout.field {
-            p.text(field.left, field.top - 16, b"Password", theme::TEXT_DIM, false);
+            p.utext(field.left, field.top - 16, "Password", theme::TEXT_DIM, false);
             paint_edit_box(p, field, &self.password, false);
             if let Some(error) = &self.error {
                 for (i, line) in wrap(error, width).iter().take(2).enumerate() {
-                    p.text(inner, field.bottom + 6 + 14 * i as i32, &bytes(line), 0xFF7B72, false);
+                    p.utext(inner, field.bottom + 6 + 14 * i as i32, line, 0xFF7B72, false);
                 }
             }
         }
@@ -263,8 +264,8 @@ impl Screen {
             } else {
                 theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
             }
-            let text = bytes(label);
-            p.text(rect.left + (rect.width() - text_width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+            let text = String::from(label);
+            p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
         }
     }
 }

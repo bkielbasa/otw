@@ -494,7 +494,7 @@ fn row_lines(n: &Notice, width: i32, scale: Scale) -> Vec<String> {
     if lines.len() > 3 {
         lines.truncate(3);
         let last = lines.pop().unwrap_or_default();
-        lines.push(panel::fit(&format!("{last}..."), width, false, TEXT, scale));
+        lines.push(panel::fit(&format!("{last}\u{2026}"), width, false, TEXT, scale));
     }
     lines
 }

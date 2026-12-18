@@ -14,14 +14,15 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use super::icons::{self, Builtin};
-use super::{about, account, apps, bluetooth, bytes, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Edit, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, apps, bluetooth, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Edit, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use std::time::Instant;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 const WIDTH: i32 = 840;
 const HEIGHT: i32 = 560;
@@ -456,7 +457,7 @@ impl Window {
                 theme::rounded(p, row, 4, theme::SELECTION);
             }
             icons::draw(p, &icons::builtin(section.icon()), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
-            p.text(row.left + 32, row.top + (row.height() - 13) / 2, &bytes(section.title()), theme::TEXT, section == self.section);
+            p.utext(row.left + 32, row.top + (row.height() - 13) / 2, section.title(), theme::TEXT, section == self.section);
         }
         match self.section {
             Section::Users if self.users.is_some() => self.users.as_ref().expect("open").paint(p),
@@ -484,14 +485,14 @@ impl Window {
         let c = self.content_rect();
         p.fill(c, theme::SURFACE);
         let (left, top) = (c.left + 18, c.top + 14);
-        p.text(left, top, &bytes(section.title()), theme::TEXT, true);
-        p.text(left, top + 18, &fit(section.summary(), c.right - 18 - left), theme::TEXT_DIM, false);
-        p.text(left, top + 44, b"Changing these settings needs an administrator's permission.", theme::TEXT, false);
+        p.utext(left, top, section.title(), theme::TEXT, true);
+        p.utext(left, top + 18, &fit(section.summary(), c.right - 18 - left), theme::TEXT_DIM, false);
+        p.utext(left, top + 44, "Changing these settings needs an administrator's permission.", theme::TEXT, false);
         let button = self.unlock_rect();
         theme::rounded(p, button, 4, theme::ACCENT_STRONG);
         icons::draw(p, &icons::builtin(Builtin::Shield), button.left + 8, button.top + (button.height() - 16) / 2, 16, false);
-        let label = b"Change settings";
-        p.text(button.left + 30 + (button.width() - 30 - 8 - text_width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
+        let label = "Change settings";
+        p.utext(button.left + 30 + (button.width() - 30 - 8 - glyphs::width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
     }
 }
 

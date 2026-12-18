@@ -92,7 +92,7 @@ fn text_lines(notice: &Notice, width: i32, scale: Scale) -> Vec<String> {
     if lines.len() > 2 {
         lines.truncate(2);
         let last = lines.pop().unwrap_or_default();
-        lines.push(panel::fit(&format!("{last}..."), width, false, TEXT, scale));
+        lines.push(panel::fit(&format!("{last}\u{2026}"), width, false, TEXT, scale));
     }
     lines
 }

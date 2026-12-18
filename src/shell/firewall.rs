@@ -11,13 +11,14 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use super::volume::{parse_path, Volume};
-use super::{bytes, fit, paint_edit_box, with_clip, Edit, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{fit, paint_edit_box, with_clip, Edit, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::firewall::{program_name, Action, Direction, Policy, Rule};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 const WIDTH: i32 = 600;
 const HEIGHT: i32 = 470;
@@ -504,7 +505,7 @@ impl Panel {
         }
         let (left, right, top) = (self.left(), self.right(), self.top());
         let settings = self.policy.settings;
-        p.text(left, top, b"OTW Firewall", theme::TEXT, true);
+        p.utext(left, top, "OTW Firewall", theme::TEXT, true);
         let status = if !settings.enabled {
             "Off: programs on other computers can reach every program here."
         } else if settings.block_all_inbound {
@@ -512,7 +513,7 @@ impl Panel {
         } else {
             "On: other computers reach only the programs you allow."
         };
-        p.text(left, top + 18, &bytes(status), if settings.enabled { theme::TEXT_DIM } else { theme::CLOSE_PRESSED }, false);
+        p.utext(left, top + 18, status, if settings.enabled { theme::TEXT_DIM } else { theme::CLOSE_PRESSED }, false);
         for (setting, label) in [
             (Setting::Enabled, "Firewall"),
             (Setting::BlockAllInbound, "Block all incoming connections"),
@@ -520,18 +521,18 @@ impl Panel {
         ] {
             let switch = self.switch_rect(setting);
             let enabled = setting == Setting::Enabled || settings.enabled;
-            p.text(left, switch.top + 2, &bytes(label), if enabled { theme::TEXT } else { theme::TEXT_DISABLED }, false);
+            p.utext(left, switch.top + 2, label, if enabled { theme::TEXT } else { theme::TEXT_DISABLED }, false);
             paint_switch(p, switch, self.setting(setting), enabled);
         }
         let list = self.list_rect();
-        p.text(left, list.top - 38, b"Rules", theme::TEXT, true);
+        p.utext(left, list.top - 38, "Rules", theme::TEXT, true);
         let columns = self.columns();
         for (x, title) in columns.iter().zip(["Program", "Direction", "Action", "On"]) {
-            p.text(*x, list.top - 18, title.as_bytes(), theme::TEXT_DIM, false);
+            p.utext(*x, list.top - 18, title, theme::TEXT_DIM, false);
         }
         theme::rounded_box(p, list.inflate(1, 1), 3, theme::WELL, theme::BORDER);
         if self.policy.rules.is_empty() {
-            p.text(left + 8, list.top + 6, b"No rules yet. Programs are asked about when they first accept connections.", theme::TEXT_DIM, false);
+            p.utext(left + 8, list.top + 6, "No rules yet. Programs are asked about when they first accept connections.", theme::TEXT_DIM, false);
         }
         with_clip(p, list, |p| {
             for index in self.scroll..self.policy.rules.len() {
@@ -542,7 +543,7 @@ impl Panel {
             }
         });
         if let Some(error) = &self.error {
-            p.text(left, self.bottom_bar_top() - 17, &fit(error, right - left), 0xFF6B6B, false);
+            p.utext(left, self.bottom_bar_top() - 17, &fit(error, right - left), 0xFF6B6B, false);
         }
         match &self.adding {
             Some(adding) => {
@@ -550,7 +551,7 @@ impl Panel {
                     Action::Allow => "Program to allow:",
                     Action::Block => "Program to block:",
                 };
-                p.text(left, self.bottom_bar_top() + 5, label.as_bytes(), theme::TEXT, false);
+                p.utext(left, self.bottom_bar_top() + 5, label, theme::TEXT, false);
                 paint_edit_box(p, self.edit_rect(), &adding.edit, false);
                 paint_button(p, self.add_rect(), "Add", true);
                 paint_button(p, self.cancel_rect(), "Cancel", false);
@@ -574,17 +575,17 @@ impl Panel {
             None if rule.name.is_empty() => "Any program".into(),
             None => format!("Any program  ({})", rule.name),
         };
-        p.text(columns[0], y, &fit(&program, columns[1] - columns[0] - 10), color, false);
-        let direction: &[u8] = match rule.direction {
-            Direction::In => b"Incoming",
-            Direction::Out => b"Outgoing",
+        p.utext(columns[0], y, &fit(&program, columns[1] - columns[0] - 10), color, false);
+        let direction: &str = match rule.direction {
+            Direction::In => "Incoming",
+            Direction::Out => "Outgoing",
         };
-        p.text(columns[1], y, direction, color, false);
-        let (action, action_color): (&[u8], _) = match rule.action {
-            Action::Allow => (b"Allow", if rule.enabled { 0x6FD08C } else { theme::TEXT_DISABLED }),
-            Action::Block => (b"Block", if rule.enabled { 0xFF6B6B } else { theme::TEXT_DISABLED }),
+        p.utext(columns[1], y, direction, color, false);
+        let (action, action_color): (&str, _) = match rule.action {
+            Action::Allow => ("Allow", if rule.enabled { 0x6FD08C } else { theme::TEXT_DISABLED }),
+            Action::Block => ("Block", if rule.enabled { 0xFF6B6B } else { theme::TEXT_DISABLED }),
         };
-        p.text(columns[2], y, action, action_color, false);
+        p.utext(columns[2], y, action, action_color, false);
         if let Some(toggle) = self.toggle_rect(index) {
             paint_switch(p, toggle, rule.enabled, true);
         }
@@ -615,9 +616,9 @@ fn paint_button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool) {
     } else {
         theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
     }
-    let text = bytes(label);
-    let width = text_width(&text);
-    p.text(rect.left + (rect.width() - width) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+    let text = String::from(label);
+    let width = glyphs::width(&text);
+    p.utext(rect.left + (rect.width() - width) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
 }
 
 #[cfg(test)]

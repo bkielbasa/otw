@@ -10,9 +10,10 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::Draw;
 
 use super::super::panel::{self, Scale};
-use super::super::{bytes, fit, form, Key, Mods};
+use super::super::{fit, form, Key, Mods};
 use super::model::{MAX_ITEMS, MAX_PINNED};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -100,20 +101,20 @@ impl Page {
         let left = self.left();
         let top = r.top + 14;
         let width = r.right - 18 - left;
-        p.text(left, top, b"Clipboard", theme::TEXT, true);
-        p.text(left, top + 18, &fit("Clipboard history (Win+V), and clearing what was copied.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Clipboard", theme::TEXT, true);
+        p.utext(left, top + 18, &fit("Clipboard history (Win+V), and clearing what was copied.", width), theme::TEXT_DIM, false);
         let switch = self.switch_rect();
         let words = switch.left - 10 - left;
-        p.text(left, switch.top - 4, b"Clipboard history", theme::TEXT, false);
-        p.text(left, switch.top + 12, &fit("Keep what you copy, to paste it again later. Press Win+V to see it.", words), theme::TEXT_DIM, false);
+        p.utext(left, switch.top - 4, "Clipboard history", theme::TEXT, false);
+        p.utext(left, switch.top + 12, &fit("Keep what you copy, to paste it again later. Press Win+V to see it.", words), theme::TEXT_DIM, false);
         panel::switch(p, switch, self.on, true, if self.on { "On" } else { "Off" }, Scale::NORMAL);
         if self.focus == 0 {
             panel::ring(p, switch, Scale::NORMAL);
         }
         let clear = self.clear_rect();
         let words = clear.left - 10 - left;
-        p.text(left, clear.top - 4, b"Clear clipboard data", theme::TEXT, false);
-        p.text(left, clear.top + 12, &fit("Clear what is on the clipboard and every item not pinned.", words), theme::TEXT_DIM, false);
+        p.utext(left, clear.top - 4, "Clear clipboard data", theme::TEXT, false);
+        p.utext(left, clear.top + 12, &fit("Clear what is on the clipboard and every item not pinned.", words), theme::TEXT_DIM, false);
         form::button(p, clear, "Clear", false, true);
         if self.focus == 1 {
             panel::ring(p, clear, Scale::NORMAL);
@@ -126,7 +127,7 @@ impl Page {
         y += 8;
         p.hline(left, r.right - 18, y, theme::BORDER);
         y += 12;
-        p.text(left, y, b"What is kept", theme::TEXT, true);
+        p.utext(left, y, "What is kept", theme::TEXT, true);
         y += 20;
         let (items, pinned) = self.kept;
         let lines = [
@@ -138,7 +139,7 @@ impl Page {
         ];
         for line in lines {
             for piece in panel::wrap(&line, width, panel::TEXT, Scale::NORMAL) {
-                p.text(left, y, &bytes(&piece), theme::TEXT_DIM, false);
+                p.utext(left, y, &piece, theme::TEXT_DIM, false);
                 y += 17;
             }
             y += 3;

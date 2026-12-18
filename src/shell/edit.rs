@@ -12,13 +12,14 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use core::cell::{Cell, RefCell};
 
-use super::{bytes, launcher, paste_text, with_clip, Key, Mods};
+use super::{launcher, paste_text, with_clip, Key, Mods};
 use crate::win32::gfx::{Rect, Region, Rgb, Surface};
 use crate::win32::theme;
-use crate::win32::user::{face_height, text_width_sized, Painter};
+use crate::win32::user::{face_height, Painter};
 
 /// What a password box shows for each character.
 const BULLET: char = '\u{2022}';
@@ -324,12 +325,14 @@ impl Edit {
         self.anchor = start;
     }
 
+    /// The grapheme boundary before `at`: an arrow, Backspace and Delete
+    /// step over a letter with its accents or an emoji whole (#686).
     fn prev(&self, at: usize) -> usize {
-        self.text[..at].char_indices().last().map_or(0, |(i, _)| i)
+        glyphs::prev_boundary(&self.text, at)
     }
 
     fn next(&self, at: usize) -> usize {
-        self.text[at..].chars().next().map_or(at, |c| at + c.len_utf8())
+        glyphs::next_boundary(&self.text, at)
     }
 
     /// Ctrl+Left: back over spaces, then to the start of the word (or run
@@ -509,7 +512,7 @@ impl Edit {
     /// How wide the text up to `at` is drawn.
     fn width_to(&self, at: usize, size: i32) -> i32 {
         let shown = self.shown();
-        text_width_sized(&bytes(&shown[..self.shown_at(at)]), false, size)
+        glyphs::width_sized(&shown[..self.shown_at(at)], false, size)
     }
 
     /// The scroll that keeps the caret in view (as little as can be, and
@@ -532,17 +535,19 @@ impl Edit {
         look.x + self.width_to(self.caret, look.size) - self.scroll.get()
     }
 
-    /// The character boundary nearest `x` (screen) in a box drawn so.
+    /// The grapheme boundary nearest `x` (screen) in a box drawn so.
     pub fn hit(&self, look: &Look, x: i32) -> usize {
         let target = x - look.x + self.scroll.get();
         let shown = self.shown();
         let mut best = (0usize, target.abs());
-        for (i, c) in shown.char_indices() {
+        let mut end = 0;
+        for cluster in glyphs::graphemes(&shown) {
+            end += cluster.len();
             // (Measured as drawn: a whole prefix, not glyph by glyph.)
-            let at = text_width_sized(&bytes(&shown[..i + c.len_utf8()]), false, look.size);
+            let at = glyphs::width_sized(&shown[..end], false, look.size);
             let distance = (at - target).abs();
             if distance < best.1 {
-                best = (i + c.len_utf8(), distance);
+                best = (end, distance);
             }
         }
         self.text_at(best.0)
@@ -613,14 +618,14 @@ impl Edit {
         with_clip(p, look.area(), |p| {
             let (start, end) = if focused { self.selection() } else { (self.caret, self.caret) };
             let (start, end) = (self.shown_at(start), self.shown_at(end));
-            let w = |s: &str| text_width_sized(&bytes(s), false, size);
+            let w = |s: &str| glyphs::width_sized(s, false, size);
             let (x0, x1) = (x + w(&shown[..start]), x + w(&shown[..end]));
             if end > start {
                 p.fill(Rect::new(x0, y, x1, y + h), theme::SELECTION);
             }
-            p.text_sized(x, y, &bytes(&shown[..start]), colour, false, size);
-            p.text_sized(x0, y, &bytes(&shown[start..end]), SELECTED_TEXT, false, size);
-            p.text_sized(x1, y, &bytes(&shown[end..]), colour, false, size);
+            p.utext_sized(x, y, &shown[..start], colour, false, size);
+            p.utext_sized(x0, y, &shown[start..end], SELECTED_TEXT, false, size);
+            p.utext_sized(x1, y, &shown[end..], colour, false, size);
             if focused {
                 // Windows' caret: a line as wide as the system's (1 pixel
                 // at 100 %), the text's height.
@@ -783,7 +788,7 @@ mod tests {
         assert_eq!(e.shown(), "\u{2022}".repeat(5));
         assert_eq!(e.spoken(), "5 characters, all selected");
         let look = Look { x: 0, y: 0, width: 200, size: 13 };
-        let dot = text_width_sized(&bytes("\u{2022}"), false, 13);
+        let dot = glyphs::width_sized("\u{2022}", false, 13);
         assert_eq!(e.hit(&look, dot * 2), 2, "the third dot is the third character");
         e.press(&look, dot * 2, false, true);
         assert!(e.all_selected(), "a double click: all of it");
@@ -793,7 +798,7 @@ mod tests {
     fn a_press_puts_the_caret_at_the_nearest_boundary_and_a_drag_selects() {
         let look = Look { x: 100, y: 10, width: 300, size: 13 };
         let mut e = Edit::new("copy that", false);
-        let at = |n: usize| 100 + text_width_sized(&bytes(&"copy that"[..n]), false, 13);
+        let at = |n: usize| 100 + glyphs::width_sized(&"copy that"[..n], false, 13);
         e.press(&look, at(2) + 1, false, false);
         assert_eq!((e.caret(), e.has_selection()), (2, false));
         e.drag(&look, at(7) - 1);
@@ -834,7 +839,7 @@ mod tests {
     #[test]
     fn a_long_text_scrolls_to_keep_the_caret_in_view() {
         let text = "C:\\Program Files\\Some Long Folder\\Another Folder\\program.exe";
-        let full = text_width_sized(&bytes(text), false, 13);
+        let full = glyphs::width_sized(text, false, 13);
         let look = Look { x: 0, y: 0, width: 100, size: 13 };
         let mut surface = crate::win32::gfx::Surface::new(200, 30, 32);
         let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
@@ -843,7 +848,7 @@ mod tests {
         assert_eq!(e.scroll.get(), full + 1 - 100, "the end in view");
         // A press at the box's left edge lands where the text shows there.
         let at = e.hit(&look, 0);
-        assert!(at > 0 && text_width_sized(&bytes(&text[..at]), false, 13) >= full - 110);
+        assert!(at > 0 && glyphs::width_sized(&text[..at], false, 13) >= full - 110);
         e.key(Key::Home, Mods::default());
         e.paint(&mut p, &look, theme::TEXT, true);
         assert_eq!(e.scroll.get(), 0);
@@ -862,7 +867,7 @@ mod tests {
         let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
         let mut e = Edit::new("select me", false);
         e.select(0, 6);
-        let w = text_width_sized(b"select", false, 13);
+        let w = glyphs::width_sized("select", false, 13);
         {
             let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
             e.paint(&mut p, &look, theme::TEXT, true);
@@ -897,7 +902,7 @@ mod tests {
             (surface, drawn)
         };
         let (on_surface, on) = paint(&e);
-        let x = 4 + text_width_sized(b"ab", false, 13);
+        let x = 4 + glyphs::width_sized("ab", false, 13);
         let h = face_height(13, false);
         assert!(on.on);
         assert_eq!(on.rect(), Rect::new(x, 3, x + 1, 4 + h + 1));

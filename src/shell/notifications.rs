@@ -23,6 +23,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use std::time::Instant;
 
@@ -653,10 +654,10 @@ impl Shell {
         let count = self.notify.board.unseen();
         if count > 0 {
             let label = if count > 99 { "99+".to_owned() } else { count.to_string() };
-            let w = crate::win32::user::text_width_sized(&super::bytes(&label), true, 11) + 6;
+            let w = glyphs::width_sized(&label, true, 11) + 6;
             let badge = Rect::sized((x + 16 - w / 2).min(rect.right - w), rect.top, w.max(12), 12);
             theme::rounded(p, badge, 6, theme::ACCENT_STRONG);
-            p.text_sized(badge.left + (badge.width() - w + 6) / 2, badge.top, &super::bytes(&label), 0xFFFFFF, true, 11);
+            p.utext_sized(badge.left + (badge.width() - w + 6) / 2, badge.top, &label, 0xFFFFFF, true, 11);
         }
     }
 

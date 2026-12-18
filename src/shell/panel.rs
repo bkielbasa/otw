@@ -26,11 +26,12 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
-use super::{bytes, Key, Mods};
+use super::{Key, Mods};
 use crate::win32::gfx::{Rect, Rgb};
 use crate::win32::theme;
-use crate::win32::user::{text_width_sized, Painter};
+use crate::win32::user::Painter;
 
 /// The gap between a panel and the screen's edges and the taskbar, at
 /// 100 %.
@@ -447,39 +448,24 @@ pub const ERROR: Rgb = 0xFF8A80;
 
 /// Text at the panel's scale (`size` at 100 %). Returns its width.
 pub fn text(p: &mut Painter<'_>, x: i32, y: i32, text: &str, color: Rgb, bold: bool, size: i32, scale: Scale) -> i32 {
-    p.text_sized(x, y, &bytes(text), color, bold, scale.text(size))
+    p.utext_sized(x, y, text, color, bold, scale.text(size))
 }
 
 pub fn width(text: &str, bold: bool, size: i32, scale: Scale) -> i32 {
-    text_width_sized(&bytes(text), bold, scale.text(size))
+    glyphs::width_sized(text, bold, scale.text(size))
 }
 
-/// `text` cut to `max` pixels, with "..." when it was.
+/// `text` cut to `max` pixels, whole graphemes, with "…" when it was.
 pub fn fit(text: &str, max: i32, bold: bool, size: i32, scale: Scale) -> String {
-    if width(text, bold, size, scale) <= max {
-        return text.to_owned();
-    }
-    let mut cut = text.to_owned();
-    while !cut.is_empty() && width(&format!("{cut}..."), bold, size, scale) > max {
-        cut.pop();
-    }
-    format!("{cut}...")
+    glyphs::fit_by(text, max, |t| width(t, bold, size, scale))
 }
 
-/// `text` broken into lines of at most `max` pixels, at spaces.
+/// `text` broken into lines of at most `max` pixels, at spaces (a word
+/// too long for a line between graphemes).
 pub fn wrap(text: &str, max: i32, size: i32, scale: Scale) -> Vec<String> {
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let candidate = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
-        if !line.is_empty() && width(&candidate, false, size, scale) > max {
-            lines.push(core::mem::replace(&mut line, word.to_owned()));
-        } else {
-            line = candidate;
-        }
-    }
-    if !line.is_empty() {
-        lines.push(line);
+    let mut lines = glyphs::wrap_by(text, max, |t| width(t, false, size, scale));
+    if lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
     }
     lines
 }

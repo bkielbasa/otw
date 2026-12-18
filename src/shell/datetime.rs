@@ -16,10 +16,11 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use super::clock::{find_places, OtherClock, Place, Prefs, MAX_CLOCKS};
 use super::form::{self, BUTTON_H, FIELD_H, SWITCH_H};
-use super::{bytes, fit, with_clip, Edit, Key, Mods};
+use super::{fit, with_clip, Edit, Key, Mods};
 use crate::win32::clock::calendar::WeekRule;
 use crate::win32::clock::format::{self as clock_format, ClockFormat, ORDERS};
 use crate::win32::clock::{sntp, zone, SystemTime, Zone};
@@ -539,7 +540,7 @@ impl Page {
         p.fill(r, theme::SURFACE);
         let (left, top) = (self.left(), self.top());
         let column = self.column();
-        p.text(left, r.top + 14, b"Date and time", theme::TEXT, true);
+        p.utext(left, r.top + 14, "Date and time", theme::TEXT, true);
         if !self.unlocked && self.tab == Tab::DateTime {
             form::unlock_button(p, self.unlock_rect());
         }
@@ -550,17 +551,17 @@ impl Page {
             Tab::DateTime => "The clock, the time zone, and how the time is written.",
             Tab::Calendar => "The taskbar's clock, the calendar's weeks, and clocks for other places.",
         };
-        p.text(left, r.top + 32, &fit(about, r.right - 18 - left - 160), theme::TEXT_DIM, false);
+        p.utext(left, r.top + 32, &fit(about, r.right - 18 - left - 160), theme::TEXT_DIM, false);
         if self.tab == Tab::Calendar {
             return self.paint_calendar(p);
         }
         // The time now.
         let now = self.now;
         let time = self.format.time_seconds(now.hour as i32, now.minute as i32, now.second as i32);
-        p.text(left, top + 50, &bytes(&time), theme::TEXT, true);
+        p.utext(left, top + 50, &time, theme::TEXT, true);
         let date = self.format.long_date(now.weekday as usize, now.day as i32, (now.month as usize).saturating_sub(1), now.year as i32);
-        p.text(left, top + 68, &fit(&date, column), theme::TEXT, false);
-        p.text(left, top + 86, &fit(&self.zone.display, column), theme::TEXT_DIM, false);
+        p.utext(left, top + 68, &fit(&date, column), theme::TEXT, false);
+        p.utext(left, top + 86, &fit(&self.zone.display, column), theme::TEXT_DIM, false);
         // From the network.
         form::switch(p, self.automatic_rect(), self.automatic, self.unlocked, AUTOMATIC);
         let status = &self.status;
@@ -576,7 +577,7 @@ impl Page {
         form::note(p, left, self.automatic_top() + SWITCH_H + 8, column, &line, failed);
         form::button(p, self.sync_rect(), "Sync now", false, self.unlocked);
         // By hand.
-        p.text(left, self.manual_top() - 20, b"Set the date and time", theme::TEXT, true);
+        p.utext(left, self.manual_top() - 20, "Set the date and time", theme::TEXT, true);
         let manual = self.manual();
         form::field(p, self.date_rect(), &self.date, self.focus == Some(Field::Date), manual);
         form::field(p, self.time_rect(), &self.time, self.focus == Some(Field::Time), manual);
@@ -585,16 +586,16 @@ impl Page {
             form::note(p, left, self.date_rect().bottom + 8, column, message, *failed);
         }
         // How it is written.
-        p.text(left, self.format_top() - 20, b"Clock", theme::TEXT, true);
+        p.utext(left, self.format_top() - 20, "Clock", theme::TEXT, true);
         form::choice(p, self.hours_rect(false), "24-hour", !self.format.twelve_hour, true);
         form::choice(p, self.hours_rect(true), "12-hour", self.format.twelve_hour, true);
-        p.text(left, self.order_rect(0).top - 20, b"Date format", theme::TEXT, true);
+        p.utext(left, self.order_rect(0).top - 20, "Date format", theme::TEXT, true);
         for (index, order) in ORDERS.iter().enumerate() {
             form::choice(p, self.order_rect(index), order.example(), self.format.order == *order, true);
         }
         // The zone.
         let right = self.right_left();
-        p.text(right, top + 50, b"Time zone", theme::TEXT, true);
+        p.utext(right, top + 50, "Time zone", theme::TEXT, true);
         let list = self.list_rect();
         p.fill(list, theme::WELL);
         theme::outline(p, list, theme::BORDER);
@@ -607,7 +608,7 @@ impl Page {
                     p.fill(row, if self.unlocked { theme::SELECTION } else { theme::SELECTION_INACTIVE });
                 }
                 let colour = if self.unlocked || chosen { theme::TEXT } else { theme::TEXT_DIM };
-                p.text(row.left + 6, row.top + (ROW - 13) / 2, &fit(&zone.display, row.width() - 12), colour, chosen);
+                p.utext(row.left + 6, row.top + (ROW - 13) / 2, &fit(&zone.display, row.width() - 12), colour, chosen);
             }
         });
         let has = self.zone.tzi.has_daylight();
@@ -807,16 +808,16 @@ impl Page {
         let top = self.calendar_top();
         let column = self.column();
         // The taskbar's clock.
-        p.text(left, top, b"Taskbar clock", theme::TEXT, true);
+        p.utext(left, top, "Taskbar clock", theme::TEXT, true);
         form::switch(p, self.show_date_rect(), self.prefs.date, true, SHOW_DATE);
         form::switch(p, self.seconds_rect(), self.prefs.seconds, true, SECONDS);
         // The calendar's weeks.
-        p.text(left, top + 92, b"Calendar", theme::TEXT, true);
-        p.text(left, top + 114, b"First day of the week", theme::TEXT_DIM, false);
+        p.utext(left, top + 92, "Calendar", theme::TEXT, true);
+        p.utext(left, top + 114, "First day of the week", theme::TEXT_DIM, false);
         for (index, (day, label)) in FIRST_DAYS.iter().enumerate() {
             form::choice(p, self.first_day_rect(index), label, self.format.first_day == *day, true);
         }
-        p.text(left, top + 166, b"Week 1 of the year", theme::TEXT_DIM, false);
+        p.utext(left, top + 166, "Week 1 of the year", theme::TEXT_DIM, false);
         for (index, (rule, label)) in WEEK_RULES.iter().enumerate() {
             form::choice(p, self.week_rule_rect(index), label, self.format.week_rule == *rule, true);
         }
@@ -831,7 +832,7 @@ impl Page {
         form::note(p, left, self.week_numbers_rect().bottom + 8, column, &note, false);
         // Other clocks.
         let right = self.right_left();
-        p.text(right, top, b"Other clocks", theme::TEXT, true);
+        p.utext(right, top, "Other clocks", theme::TEXT, true);
         form::note(p, right, top + 18, self.rect.right - 18 - right, "Up to three, in the clock's panel and its tip.", false);
         for (index, other) in self.prefs.clocks.iter().enumerate() {
             let name = self.clock_name_rect(index);
@@ -842,7 +843,7 @@ impl Page {
             let zone = crate::win32::clock::zone::find(&other.zone).map(|z| super::clock::zone_offset(&z.display)).unwrap_or_default();
             let remove = self.remove_rect(index);
             let room = remove.left - 8 - (name.right + 8);
-            p.text(name.right + 8, name.top + 5, &fit(&zone, room), theme::TEXT_DIM, false);
+            p.utext(name.right + 8, name.top + 5, &fit(&zone, room), theme::TEXT_DIM, false);
             form::button(p, remove, "Remove", false, true);
         }
         form::button(p, self.add_rect(), "Add a clock", false, self.prefs.clocks.len() < MAX_CLOCKS);
@@ -850,7 +851,7 @@ impl Page {
             let find = self.find_rect();
             form::field(p, find, &adding.find, true, true);
             if adding.find.text.is_empty() {
-                p.text(find.left + 8, find.top + 5, b"Type a city or a time zone", theme::TEXT_DIM, false);
+                p.utext(find.left + 8, find.top + 5, "Type a city or a time zone", theme::TEXT_DIM, false);
             }
             let list = self.places_rect();
             p.fill(list, theme::WELL);
@@ -859,10 +860,10 @@ impl Page {
                 for index in adding.scroll..adding.places.len() {
                     let Some(row) = self.place_rect(index) else { break };
                     let place = &adding.places[index];
-                    let offset = bytes(&place.offset);
-                    let offset_w = crate::win32::user::text_width(&offset);
-                    p.text(row.left + 6, row.top + (ROW - 13) / 2, &fit(&place.name, row.width() - offset_w - 24), theme::TEXT, false);
-                    p.text(row.right - 6 - offset_w, row.top + (ROW - 13) / 2, &offset, theme::TEXT_DIM, false);
+                    let offset = String::from(&place.offset);
+                    let offset_w = glyphs::width(&offset);
+                    p.utext(row.left + 6, row.top + (ROW - 13) / 2, &fit(&place.name, row.width() - offset_w - 24), theme::TEXT, false);
+                    p.utext(row.right - 6 - offset_w, row.top + (ROW - 13) / 2, &offset, theme::TEXT_DIM, false);
                 }
             });
             if adding.places.is_empty() {

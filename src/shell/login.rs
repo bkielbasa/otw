@@ -8,12 +8,13 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
-use super::{bytes, paint_edit_box, Edit, Key, Mods};
+use super::{paint_edit_box, Edit, Key, Mods};
 use crate::win32::gfx::Rect;
 use crate::win32::security::accounts;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -254,9 +255,9 @@ impl Login {
         let card = layout.card;
         theme::rounded_box(p, card, 8, theme::SURFACE, theme::BORDER);
         let (inner, width) = (card.left + 24, CARD_WIDTH - 48);
-        p.text(inner, card.top + 24, &bytes(self.title()), theme::TEXT, true);
+        p.utext(inner, card.top + 24, self.title(), theme::TEXT, true);
         for (i, line) in super::wrap(&self.subtitle(), width).iter().take(2).enumerate() {
-            p.text(inner, card.top + 24 + 22 + i as i32 * 14, &bytes(line), theme::TEXT_DIM, false);
+            p.utext(inner, card.top + 24 + 22 + i as i32 * 14, line, theme::TEXT_DIM, false);
         }
         for (index, (user, rect)) in self.users.iter().zip(&layout.tiles).enumerate() {
             let selected = index == self.selected;
@@ -268,34 +269,34 @@ impl Login {
             // The user's initial in a small badge.
             let badge = Rect::sized(rect.left + 6, rect.top + 5, 20, 20);
             theme::rounded(p, badge, 10, if selected { theme::ACCENT_STRONG } else { theme::BORDER });
-            let initial = bytes(&user.name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default());
-            p.text(badge.left + (20 - text_width(&initial)) / 2, badge.top + 3, &initial, theme::TEXT, true);
-            p.text(rect.left + 34, rect.top + 8, &bytes(&user.name), theme::TEXT, false);
+            let initial = String::from(&user.name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default());
+            p.utext(badge.left + (20 - glyphs::width(&initial)) / 2, badge.top + 3, &initial, theme::TEXT, true);
+            p.utext(rect.left + 34, rect.top + 8, &user.name, theme::TEXT, false);
             if user.admin {
-                let note = bytes("Administrator");
-                p.text(rect.right - 8 - text_width(&note), rect.top + 8, &note, theme::TEXT_DIM, false);
+                let note = String::from("Administrator");
+                p.utext(rect.right - 8 - glyphs::width(&note), rect.top + 8, &note, theme::TEXT_DIM, false);
             }
         }
         for (index, ((label, rect), edit)) in self.labels().iter().zip(&layout.fields).zip(&self.fields).enumerate() {
-            p.text(rect.left, rect.top - 16, &bytes(label), theme::TEXT_DIM, false);
+            p.utext(rect.left, rect.top - 16, label, theme::TEXT_DIM, false);
             if index == self.focus {
                 paint_edit_box(p, *rect, edit, false);
             } else {
                 theme::rounded_box(p, *rect, 3, theme::WELL, theme::BORDER);
-                p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&edit.shown()), theme::TEXT, false);
+                p.utext(rect.left + 5, rect.top + (rect.height() - 13) / 2, &edit.shown(), theme::TEXT, false);
             }
         }
         if let Some(error) = &self.error {
             for (i, line) in super::wrap(error, width).iter().take(2).enumerate() {
-                p.text(inner, layout.button.top - 38 + 14 * i as i32, &bytes(line), 0xFF7B72, false);
+                p.utext(inner, layout.button.top - 38 + 14 * i as i32, line, 0xFF7B72, false);
             }
         }
         theme::rounded(p, layout.button, 4, theme::ACCENT_STRONG);
-        let label = bytes(self.button_label());
-        p.text(layout.button.left + (BUTTON_WIDTH - text_width(&label)) / 2, layout.button.top + 6, &label, 0xFFFFFF, false);
+        let label = String::from(self.button_label());
+        p.utext(layout.button.left + (BUTTON_WIDTH - glyphs::width(&label)) / 2, layout.button.top + 6, &label, 0xFFFFFF, false);
         theme::rounded_box(p, layout.shut_down, 4, theme::RAISED, theme::BORDER);
-        let label = bytes("Shut down");
-        p.text(layout.shut_down.left + (layout.shut_down.width() - text_width(&label)) / 2, layout.shut_down.top + 7, &label, theme::TEXT, false);
+        let label = String::from("Shut down");
+        p.utext(layout.shut_down.left + (layout.shut_down.width() - glyphs::width(&label)) / 2, layout.shut_down.top + 7, &label, theme::TEXT, false);
     }
 }
 

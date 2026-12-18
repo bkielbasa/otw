@@ -30,19 +30,20 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use std::time::{Duration, Instant};
 
 use super::icons::{self, Builtin};
 use super::volume::{join, parse_path, VolPath, Volume};
-use super::{bytes, fit, wrap, Key, Mods};
+use super::{fit, wrap, Key, Mods};
 use crate::update::boot::{self, Notice};
 use crate::update::check::{self, Installed, Offer, Saved};
 use crate::update::manifest::{self, Manifest, Part};
 use crate::update::{self as releases, APP_CENTER, KERNEL};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 /// Where updates are downloaded to (everyone may write there: what is
 /// found there is trusted only once checked).
@@ -751,9 +752,9 @@ impl Page {
         p.fill(r, theme::SURFACE);
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
-        p.text(left, top, b"Updates", theme::TEXT, true);
-        p.text(left, top + 18, &fit("New versions of OTW and the App Center, from OTW's releases.", width), theme::TEXT_DIM, false);
-        p.text(left, top + 44, &fit(&v.headline, width), theme::TEXT, true);
+        p.utext(left, top, "Updates", theme::TEXT, true);
+        p.utext(left, top + 18, &fit("New versions of OTW and the App Center, from OTW's releases.", width), theme::TEXT_DIM, false);
+        p.utext(left, top + 44, &fit(&v.headline, width), theme::TEXT, true);
         if let Some((done, total)) = v.progress {
             let bar = Rect::sized(left, top + 64, (width - 130).max(60), 8);
             theme::rounded(p, bar, 3, theme::WELL);
@@ -761,61 +762,61 @@ impl Page {
             if filled > 0 {
                 theme::rounded(p, Rect::sized(bar.left, bar.top, filled.max(6), bar.height()), 3, theme::ACCENT);
             }
-            p.text(left, top + 78, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
+            p.utext(left, top + 78, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
         } else {
-            p.text(left, top + 70, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
+            p.utext(left, top + 70, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
         }
         let check = self.check_rect();
         theme::rounded_box(p, check, 4, if v.can_check { theme::RAISED } else { theme::WELL }, theme::BORDER);
-        let label = b"Check now";
-        p.text(check.left + (check.width() - text_width(label)) / 2, check.top + 5, label, if v.can_check { theme::TEXT } else { theme::TEXT_DISABLED }, false);
+        let label = "Check now";
+        p.utext(check.left + (check.width() - glyphs::width(label)) / 2, check.top + 5, label, if v.can_check { theme::TEXT } else { theme::TEXT_DISABLED }, false);
         let mut y = self.rows_top();
         for (name, installed, size) in &v.rows {
             icons::draw(p, &icons::builtin(Builtin::Update), left, y + 1, 16, false);
-            p.text(left + 24, y + 2, &bytes(name), theme::TEXT, true);
-            p.text(left + 200, y + 2, &fit(installed, 152), theme::TEXT_DIM, false);
-            p.text(left + 360, y + 2, &bytes(size), theme::TEXT_DIM, false);
+            p.utext(left + 24, y + 2, name, theme::TEXT, true);
+            p.utext(left + 200, y + 2, &fit(installed, 152), theme::TEXT_DIM, false);
+            p.utext(left + 360, y + 2, size, theme::TEXT_DIM, false);
             y += ROW;
         }
         if let Some(action) = v.action {
             let button = self.action_rect();
             theme::rounded(p, button, 4, theme::ACCENT_STRONG);
-            let (label, shield): (&[u8], bool) = match action {
-                Action::Install => (b"Download and install", true),
-                Action::Restart => (b"Restart now", false),
-                Action::CheckNow => (b"Check now", false),
+            let (label, shield): (&str, bool) = match action {
+                Action::Install => ("Download and install", true),
+                Action::Restart => ("Restart now", false),
+                Action::CheckNow => ("Check now", false),
             };
-            let mut x = button.left + (button.width() - text_width(label)) / 2;
+            let mut x = button.left + (button.width() - glyphs::width(label)) / 2;
             if shield {
                 icons::draw(p, &icons::builtin(Builtin::Shield), button.left + 8, button.top + (button.height() - 16) / 2, 16, false);
-                x = button.left + 30 + (button.width() - 30 - 8 - text_width(label)) / 2;
+                x = button.left + 30 + (button.width() - 30 - 8 - glyphs::width(label)) / 2;
             }
-            p.text(x, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
+            p.utext(x, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
             y = button.bottom + 8;
         }
         if let Some(note) = &v.admin_note {
-            p.text(left, y, &fit(note, width), theme::TEXT_DIM, false);
+            p.utext(left, y, &fit(note, width), theme::TEXT_DIM, false);
             y += 18;
         }
         if let Some(message) = &v.message {
             for line in wrap(message, width) {
-                p.text(left, y, &bytes(&line), theme::TEXT, false);
+                p.utext(left, y, &line, theme::TEXT, false);
                 y += 16;
             }
         }
         if let Some(title) = &v.notes_title {
             y += 10;
-            p.text(left, y, &fit(title, width), theme::TEXT, true);
+            p.utext(left, y, &fit(title, width), theme::TEXT, true);
             y += 20;
             for line in wrap(&v.notes, width) {
                 if y + 16 > r.bottom - 24 {
                     break;
                 }
-                p.text(left, y, &bytes(&line), theme::TEXT_DIM, false);
+                p.utext(left, y, &line, theme::TEXT_DIM, false);
                 y += 16;
             }
             if !v.notes_url.is_empty() && y + 16 <= r.bottom - 4 {
-                p.text(left, y + 4, &fit(&format!("All the notes: {}", v.notes_url), width), theme::ACCENT, false);
+                p.utext(left, y + 4, &fit(&format!("All the notes: {}", v.notes_url), width), theme::ACCENT, false);
             }
         }
     }

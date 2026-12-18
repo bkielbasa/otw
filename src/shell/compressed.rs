@@ -6,6 +6,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use std::time::{Duration, Instant};
 
@@ -331,7 +332,7 @@ impl Shell {
         Self::paint_frame(p, r, caption, &job.title, None, true, &[]);
         let verb = if job.title.starts_with("Compressing") { "Compressing" } else { "Extracting" };
         let line = fit(&format!("{verb} {}", job.current), WIDTH - 32);
-        p.text(r.left + 16, r.top + 3 + CAPTION + 12, &line, theme::TEXT, false);
+        p.utext(r.left + 16, r.top + 3 + CAPTION + 12, &line, theme::TEXT, false);
         let bar = Rect::new(r.left + 16, r.top + 3 + CAPTION + 34, r.right - 16, r.top + 3 + CAPTION + 48);
         theme::rounded_box(p, bar, 3, theme::WELL, theme::BORDER);
         let filled = (bar.width() - 4) * job.permille() as i32 / 1000;
@@ -339,11 +340,11 @@ impl Shell {
             p.fill(Rect::new(bar.left + 2, bar.top + 2, bar.left + 2 + filled, bar.bottom - 2), theme::ACCENT);
         }
         let amount = format!("{} of {}", super::about::size_text(job.done.min(job.total)), super::about::size_text(job.total));
-        p.text(r.left + 16, bar.bottom + 8, &bytes(&amount), theme::TEXT_DIM, false);
+        p.utext(r.left + 16, bar.bottom + 8, &amount, theme::TEXT_DIM, false);
         if let Some(button) = self.job_cancel_rect() {
             theme::rounded_box(p, button, 4, theme::RAISED, theme::BORDER);
-            let label = b"Cancel";
-            p.text(button.left + (button.width() - text_width(label)) / 2, button.top + 5, label, theme::TEXT, false);
+            let label = "Cancel";
+            p.utext(button.left + (button.width() - glyphs::width(label)) / 2, button.top + 5, label, theme::TEXT, false);
         }
     }
 }

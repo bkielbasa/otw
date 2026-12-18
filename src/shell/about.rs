@@ -6,8 +6,9 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::Draw;
 
-use super::{bytes, fit, wrap};
+use super::{fit, wrap};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -68,17 +69,17 @@ impl Page {
         let r = self.rect;
         p.fill(r, theme::SURFACE);
         let (left, top) = (r.left + 18, r.top + 14);
-        p.text(left, top, b"About", theme::TEXT, true);
-        p.text(left, top + 18, b"This computer, and the version of OTW it runs.", theme::TEXT_DIM, false);
-        p.text(left, top + 40, &bytes(&version()), theme::TEXT, true);
+        p.utext(left, top, "About", theme::TEXT, true);
+        p.utext(left, top + 18, "This computer, and the version of OTW it runs.", theme::TEXT_DIM, false);
+        p.utext(left, top + 40, &version(), theme::TEXT, true);
         for (index, (label, value)) in self.rows.iter().enumerate() {
             let y = self.row_top(index);
             if y + ROW > r.bottom {
                 break;
             }
-            p.text(left, y, &fit(label, LABEL - 8), theme::TEXT_DIM, false);
+            p.utext(left, y, &fit(label, LABEL - 8), theme::TEXT_DIM, false);
             for (line, text) in self.value_lines(value).iter().enumerate() {
-                p.text(left + LABEL, y + line as i32 * (ROW - 6), &bytes(text), theme::TEXT, false);
+                p.utext(left + LABEL, y + line as i32 * (ROW - 6), text, theme::TEXT, false);
             }
         }
     }

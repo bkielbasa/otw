@@ -293,7 +293,7 @@ impl Shell {
                     // Where a program found on the drive lives.
                     (Some(path), Source::Drive) if path.len() > 1 => {
                         let folder = &path[path.len() - 2];
-                        item.accel(&String::from_utf8_lossy(&super::fit(folder, 90)))
+                        item.accel(&super::fit(folder, 90))
                     }
                     _ => item,
                 }

@@ -14,10 +14,11 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use super::form::{self, BUTTON_H, SWITCH_H};
 use super::icons::{self, Builtin};
-use super::{bytes, fit, settings::Section, Key, Mods, Shell, TRAY_SLOT};
+use super::{fit, settings::Section, Key, Mods, Shell, TRAY_SLOT};
 use crate::platform::bluetooth::{self, Address, DeviceKind, DeviceStatus, Prompt, Request, Status};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -356,31 +357,31 @@ impl Page {
         let r = self.rect;
         p.fill(r, theme::SURFACE);
         let (left, top, width) = (self.left(), self.top(), self.width());
-        p.text(left, top, &bytes(Section::Bluetooth.title()), theme::TEXT, true);
-        p.text(left, top + 18, &fit(Section::Bluetooth.summary(), width), theme::TEXT_DIM, false);
+        p.utext(left, top, Section::Bluetooth.title(), theme::TEXT, true);
+        p.utext(left, top + 18, &fit(Section::Bluetooth.summary(), width), theme::TEXT_DIM, false);
         let status = &self.status;
         if !status.present {
-            p.text(left, top + 44, b"No Bluetooth adapter was found.", theme::TEXT, false);
-            p.text(left, top + 62, &fit("Plug in a USB Bluetooth adapter to use Bluetooth keyboards and mice.", width), theme::TEXT_DIM, false);
+            p.utext(left, top + 44, "No Bluetooth adapter was found.", theme::TEXT, false);
+            p.utext(left, top + 62, &fit("Plug in a USB Bluetooth adapter to use Bluetooth keyboards and mice.", width), theme::TEXT_DIM, false);
             return;
         }
         let adapter = if status.adapter.is_empty() { status.address.text() } else { format!("{} ({})", status.adapter, status.address.text()) };
-        p.text(left, top + 44, b"Adapter", theme::TEXT_DIM, false);
-        p.text(left + 80, top + 44, &fit(&adapter, width - 80), theme::TEXT, false);
+        p.utext(left, top + 44, "Adapter", theme::TEXT_DIM, false);
+        p.utext(left + 80, top + 44, &fit(&adapter, width - 80), theme::TEXT, false);
         form::switch(p, self.power_rect(), status.powered, true, if status.powered { "On" } else { "Off" });
         form::button(p, self.scan_rect(), if status.scanning { "Stop" } else { "Scan" }, !status.scanning, status.powered);
         if status.scanning {
             let scan = self.scan_rect();
-            let text = b"Looking for devices...";
-            p.text(scan.left - 12 - crate::win32::user::text_width(text), scan.top + (scan.height() - 13) / 2, text, theme::TEXT_DIM, false);
+            let text = "Looking for devices...";
+            p.utext(scan.left - 12 - glyphs::width(text), scan.top + (scan.height() - 13) / 2, text, theme::TEXT_DIM, false);
         }
         if let Some(message) = &status.message {
             form::note(p, left, self.message_top(), width, message, false);
         }
         if let (Some(panel), Some(prompt)) = (self.prompt_rect(), &status.prompt) {
             theme::rounded_box(p, panel, 6, theme::RAISED, theme::ACCENT_STRONG);
-            p.text(panel.left + 12, panel.top + 10, b"Pairing", theme::TEXT, true);
-            p.text(panel.left + 12, panel.top + 28, &fit(&prompt_text(prompt), panel.width() - 24), theme::TEXT, false);
+            p.utext(panel.left + 12, panel.top + 10, "Pairing", theme::TEXT, true);
+            p.utext(panel.left + 12, panel.top + 28, &fit(&prompt_text(prompt), panel.width() - 24), theme::TEXT, false);
             for &(label, answer) in prompt_buttons(prompt) {
                 if let Some(button) = self.answer_rect(answer) {
                     form::button(p, button, label, answer || prompt_buttons(prompt).len() == 1, true);
@@ -389,10 +390,10 @@ impl Page {
         }
         form::switch(p, self.notices_rect(), self.notices, true, NOTICES);
         let list = self.list_top();
-        p.text(left, list, b"Devices", theme::TEXT, true);
+        p.utext(left, list, "Devices", theme::TEXT, true);
         if self.devices.is_empty() {
             let hint = if status.powered { "None yet: press Scan, and put the device in pairing mode." } else { "Turn Bluetooth on to find devices." };
-            p.text(left, list + 24, &fit(hint, width), theme::TEXT_DIM, false);
+            p.utext(left, list + 24, &fit(hint, width), theme::TEXT_DIM, false);
             return;
         }
         for (index, device) in self.devices.iter().enumerate() {
@@ -403,13 +404,13 @@ impl Page {
             let text_width = row.width() - 24 - ACTION_W;
             icons::draw(p, &icons::builtin(kind_icon(device.kind)), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
             let text_width = text_width - 24;
-            p.text(row.left + 34, row.top + 4, &fit(&device_name(device), text_width), theme::TEXT, device.connected);
+            p.utext(row.left + 34, row.top + 4, &fit(&device_name(device), text_width), theme::TEXT, device.connected);
             let mut detail = format!("{} - {}", device.kind.label(), device_state(device));
             if let Some(battery) = battery_text(device) {
                 detail = format!("{detail} - {battery}");
             }
             let colour = if battery_low(device) { super::panel::ERROR } else { theme::TEXT_DIM };
-            p.text(row.left + 34, row.top + 20, &fit(&detail, text_width), colour, false);
+            p.utext(row.left + 34, row.top + 20, &fit(&detail, text_width), colour, false);
             if let (Some(button), Some(action)) = (self.action_rect(index), action(device)) {
                 let (label, enabled) = match action {
                     Action::Remove => ("Remove", true),
@@ -421,7 +422,7 @@ impl Page {
         let hidden = self.devices.len().saturating_sub(self.visible_rows());
         if hidden > 0 {
             let more = format!("and {hidden} more {}", if hidden == 1 { "device" } else { "devices" });
-            p.text(left, self.list_top() + 24 + self.visible_rows() as i32 * ROW, &fit(&more, width), theme::TEXT_DIM, false);
+            p.utext(left, self.list_top() + 24 + self.visible_rows() as i32 * ROW, &fit(&more, width), theme::TEXT_DIM, false);
         }
     }
 }

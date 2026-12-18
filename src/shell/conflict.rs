@@ -17,12 +17,13 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::volume::VolPath;
-use super::{bytes, fit, with_clip};
+use super::{fit, with_clip};
 use crate::win32::clock::format::ClockFormat;
 use crate::win32::gfx::Rect;
 use crate::win32::security::Token;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::shell::glyphs::{self, Draw};
+use crate::win32::user::Painter;
 
 /// The height of a command link ("Replace the file in the destination").
 pub const LINK: i32 = 40;
@@ -290,7 +291,7 @@ impl Ask {
                         theme::rounded_box(p, rect, 4, theme::RAISED, theme::ACCENT);
                     }
                     glyph(p, index, rect.left + 10, rect.top + (rect.height() - 14) / 2);
-                    p.mnemonic_text(rect.left + 36, rect.top + (rect.height() - 13) / 2, &bytes(label), theme::TEXT);
+                    p.umnemonic(rect.left + 36, rect.top + (rect.height() - 13) / 2, label, theme::TEXT);
                 }
             }
             Some(rows) => {
@@ -301,7 +302,7 @@ impl Ask {
                 for (rect, label, ticked) in [(all_new, from, rows.iter().all(|r| r.0)), (all_old, to, rows.iter().all(|r| r.1))] {
                     tick(p, rect.left, rect.top + (rect.height() - 14) / 2, ticked);
                     with_clip(p, rect, |p| {
-                        p.text(rect.left + 22, rect.top + (rect.height() - 13) / 2, &fit(&label, rect.width() - 24), theme::TEXT, true);
+                        p.utext(rect.left + 22, rect.top + (rect.height() - 13) / 2, &fit(&label, rect.width() - 24), theme::TEXT, true);
                     });
                 }
                 for (index, new, old) in self.row_rects(left, top, right) {
@@ -312,15 +313,15 @@ impl Ask {
                         theme::rounded_box(p, rect, 4, if ticked { theme::SELECTION } else { theme::RAISED }, theme::BORDER);
                         tick(p, rect.left + 6, rect.top + 6, ticked);
                         with_clip(p, rect.inflate(-2, 0), |p| {
-                            p.text(rect.left + 28, rect.top + 5, &fit(name, rect.width() - 34), theme::TEXT, true);
-                            p.text(rect.left + 28, rect.top + 23, &fit(&said, rect.width() - 34), theme::TEXT_DIM, false);
+                            p.utext(rect.left + 28, rect.top + 5, &fit(name, rect.width() - 34), theme::TEXT, true);
+                            p.utext(rect.left + 28, rect.top + 23, &fit(&said, rect.width() - 34), theme::TEXT_DIM, false);
                         });
                     }
                 }
                 if rows.len() > VISIBLE {
                     let shown = format!("{}-{} of {}", self.scroll + 1, (self.scroll + VISIBLE).min(rows.len()), rows.len());
                     let y = top + HEADING + VISIBLE as i32 * ROW - 2;
-                    p.text(right - text_width(&bytes(&shown)), y, &bytes(&shown), theme::TEXT_DIM, false);
+                    p.utext(right - glyphs::width(&shown), y, &shown, theme::TEXT_DIM, false);
                 }
             }
         }

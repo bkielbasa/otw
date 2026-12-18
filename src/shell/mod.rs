@@ -13,6 +13,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use glyphs::Draw;
 
 pub mod about;
 pub mod activation;
@@ -35,6 +36,7 @@ pub mod edit;
 pub mod elevate;
 pub mod firewall;
 mod form;
+pub mod glyphs;
 pub mod icons;
 pub mod launch;
 pub mod launcher;
@@ -87,7 +89,7 @@ use crate::{
     win32::security::{self, access, elevation, AccountType, Accounts, FileOp, Token},
     win32::gfx::{Rect, Region, Surface},
     win32::theme,
-    win32::user::{self, text_width, Painter},
+    win32::user::{self, Painter},
 };
 use crate::win32::cursor::{self, Shape};
 use compressed::zip_entries;
@@ -121,8 +123,8 @@ fn terminal_path() -> VolPath {
 }
 
 /// Width of bold text (the clock).
-fn gfx_bold_width(text: &[u8]) -> i32 {
-    crate::win32::gfx::pick_face(13, true).text_width(text)
+fn gfx_bold_width(text: &str) -> i32 {
+    glyphs::width_sized(text, true, 13)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -795,10 +797,6 @@ fn paste_text() -> Option<String> {
     launcher::clipboard_text()
 }
 
-fn bytes(text: &str) -> Vec<u8> {
-    crate::win32::unicode::string_to_ansi(text)
-}
-
 fn stem(name: &str) -> &str {
     name.rsplit_once('.')
         .map(|(stem, _)| stem)
@@ -806,40 +804,15 @@ fn stem(name: &str) -> &str {
         .unwrap_or(name)
 }
 
-/// Split text into lines that fit `width` pixels.
+/// Split text into lines that fit `width` pixels (at spaces; a word too
+/// long for a line between graphemes).
 fn wrap(text: &str, width: i32) -> Vec<String> {
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split(' ') {
-            let candidate = if line.is_empty() {
-                word.to_string()
-            } else {
-                format!("{line} {word}")
-            };
-            if text_width(&bytes(&candidate)) > width && !line.is_empty() {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_string();
-            } else {
-                line = candidate;
-            }
-        }
-        lines.push(line);
-    }
-    lines
+    text.split('\n').flat_map(|paragraph| glyphs::wrap(paragraph, width)).collect()
 }
 
-/// Truncate text to `width` pixels with an ellipsis.
-fn fit(text: &str, width: i32) -> Vec<u8> {
-    let mut shown = bytes(text);
-    if text_width(&shown) <= width {
-        return shown;
-    }
-    while !shown.is_empty() && text_width(&shown) + text_width(b"...") > width {
-        shown.pop();
-    }
-    shown.extend_from_slice(b"...");
-    shown
+/// Cut text to `width` pixels, whole graphemes, with "…" when it was.
+fn fit(text: &str, width: i32) -> String {
+    glyphs::fit(text, width)
 }
 
 fn type_name(entry: &Entry) -> String {
@@ -1929,7 +1902,7 @@ impl Shell {
             ask.width()
         } else if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
             440
-        } else if text_width(&bytes(text)) > 600 {
+        } else if glyphs::width(text) > 600 {
             420
         } else {
             340
@@ -3332,13 +3305,9 @@ impl Shell {
         let mut lines = wrap(label, CELL_WIDTH - 6);
         if lines.len() > 2 {
             lines.truncate(2);
-            let last = fit(&format!("{}...", lines[1]), CELL_WIDTH - 6);
-            lines[1] = String::from_utf8_lossy(&last).into_owned();
+            lines[1] = fit(&format!("{}\u{2026}", lines[1]), CELL_WIDTH - 6);
         }
-        lines
-            .into_iter()
-            .map(|line| String::from_utf8_lossy(&fit(&line, CELL_WIDTH - 6)).into_owned())
-            .collect()
+        lines.into_iter().map(|line| fit(&line, CELL_WIDTH - 6)).collect()
     }
 
     fn caption_rect(e: &Explorer) -> Rect {
@@ -3395,7 +3364,7 @@ impl Shell {
         BAR_MENUS
             .iter()
             .map(|label| {
-                let width = text_width(&crate::win32::unicode::string_to_ansi(label)) + 12;
+                let width = glyphs::mnemonic_width(label) + 12;
                 let rect = Rect::new(x, top + 1, x + width, top + MENU_BAR - 1);
                 x += width;
                 rect
@@ -3540,8 +3509,8 @@ impl Shell {
         let prefs = self.clock_prefs();
         let widest = crate::win32::clock::SystemTime { year: 2026, month: 5, weekday: 3, day: 30, hour: 18, minute: 58, second: 58, millis: 0 };
         let shown = clock::taskbar_clock(&widest, &format, &prefs, self.clock_height());
-        let time = gfx_bold_width(&bytes(&shown.time.replace(|c: char| c.is_ascii_digit(), "8")));
-        let date = shown.date.map_or(0, |date| text_width(b"Wed 30 May").max(text_width(&bytes(&date))));
+        let time = gfx_bold_width(&String::from(&shown.time.replace(|c: char| c.is_ascii_digit(), "8")));
+        let date = shown.date.map_or(0, |date| glyphs::width("Wed 30 May").max(glyphs::width(&date)));
         match (shown.two_lines, date) {
             (_, 0) => time + 16,
             (true, date) => time.max(date) + 16,
@@ -3654,7 +3623,7 @@ impl Shell {
             DialogKind::Prompt(request) => request
                 .choices
                 .iter()
-                .map(|label| text_width(&bytes(label)) + 28)
+                .map(|label| glyphs::width(label) + 28)
                 .max()
                 .unwrap_or(75)
                 .max(75),
@@ -3822,7 +3791,7 @@ impl Shell {
     }
 
     fn rename_rect(&self, rename: &Rename) -> Option<Rect> {
-        let width = text_width(&bytes(&rename.edit.text)) + 8;
+        let width = glyphs::width(&rename.edit.text) + 8;
         match rename.place {
             Place::Explorer => {
                 let e = self.explorer.as_ref()?;
@@ -5190,13 +5159,13 @@ impl Shell {
                 continue;
             }
             for (line_index, line) in lines.iter().enumerate() {
-                let text = bytes(line);
-                let width = text_width(&text);
+                let text = String::from(line);
+                let width = glyphs::width(&text);
                 let x = cell.left + (CELL_WIDTH - width) / 2;
                 let y = cell.top + 38 + line_index as i32 * 13;
                 // A shadow keeps labels readable on any background.
-                p.text(x + 1, y + 1, &text, 0x000000, false);
-                p.text(x, y, &text, theme::TEXT, false);
+                p.utext(x + 1, y + 1, &text, 0x000000, false);
+                p.utext(x, y, &text, theme::TEXT, false);
             }
         }
         if let Some(rename) = self.rename.as_ref().filter(|r| r.place == Place::Desktop) {
@@ -5243,7 +5212,7 @@ impl Shell {
             .min()
             .unwrap_or(caption.right);
         let shown = fit(title, limit - text_x - 6);
-        p.text(
+        p.utext(
             text_x,
             caption.top + (caption.height() - 13) / 2,
             &shown,
@@ -5292,10 +5261,10 @@ impl Shell {
             if hot_bar == Some(index) {
                 theme::rounded(p, *rect, 3, theme::MENU_HOT);
             }
-            p.mnemonic_text(
+            p.umnemonic(
                 rect.left + 6,
                 rect.top + 2,
-                &crate::win32::unicode::string_to_ansi(label),
+                label,
                 theme::TEXT,
             );
         }
@@ -5314,7 +5283,7 @@ impl Shell {
             p.pixel(ax + i, ay + i, arrow);
         }
         p.vline(ax, ay, ay + 11, arrow);
-        p.text(r.left + 40, up.top + 4, b"Address", theme::TEXT_DIM, false);
+        p.utext(r.left + 40, up.top + 4, "Address", theme::TEXT_DIM, false);
         let address = Self::address_rect(e);
         theme::rounded_box(p, address, 3, theme::WELL, theme::BORDER);
         let address_text = volume.map(|v| v.guest_path(&e.path)).unwrap_or_default();
@@ -5331,10 +5300,10 @@ impl Shell {
                 16,
                 false,
             );
-            p.text(
+            p.utext(
                 address.left + 24,
                 address.top + 4,
-                &bytes(&address_text),
+                &address_text,
                 theme::TEXT,
                 false,
             );
@@ -5357,10 +5326,10 @@ impl Shell {
                 if index > 0 {
                     p.vline(left, header.top + 3, header.bottom - 3, theme::BORDER);
                 }
-                p.text(
+                p.utext(
                     left + 6,
                     header.top + 2,
-                    &crate::win32::unicode::string_to_ansi(label),
+                    label,
                     theme::TEXT_DIM,
                     false,
                 );
@@ -5401,20 +5370,20 @@ impl Shell {
                 }
                 let name = fit(&entry.name, name_width - 26);
                 if !renaming {
-                    p.text(rows.left + 23, top + 2, &name, theme::TEXT, false);
+                    p.utext(rows.left + 23, top + 2, &name, theme::TEXT, false);
                 }
                 let dim = if selected { theme::TEXT } else { theme::TEXT_DIM };
                 if !entry.is_dir {
-                    let size = bytes(&size_text(entry.size));
-                    p.text(
-                        rows.left + name_width + 74 - text_width(&size),
+                    let size = String::from(&size_text(entry.size));
+                    p.utext(
+                        rows.left + name_width + 74 - glyphs::width(&size),
                         top + 2,
                         &size,
                         dim,
                         false,
                     );
                 }
-                p.text(
+                p.utext(
                     rows.left + name_width + 86,
                     top + 2,
                     &fit(&type_name(entry), rows.right - rows.left - name_width - 90),
@@ -5479,19 +5448,19 @@ impl Shell {
             count_text
         };
         with_clip(p, left.inflate(-2, -1), |p| {
-            p.text(
+            p.utext(
                 left.left + 6,
                 left.top + 2,
-                &bytes(&count_text),
+                &count_text,
                 theme::TEXT_DIM,
                 false,
             );
         });
         with_clip(p, right.inflate(-2, -1), |p| {
-            p.text(
+            p.utext(
                 right.left + 6,
                 right.top + 2,
-                &bytes(&size),
+                &size,
                 theme::TEXT_DIM,
                 false,
             );
@@ -5531,20 +5500,20 @@ impl Shell {
         let clock_rect = self.clock_rect();
         let format = self.clock_format();
         let shown = clock::taskbar_clock(&local, &format, &self.clock_prefs(), clock_rect.height());
-        let time = bytes(&shown.time);
+        let time = String::from(&shown.time);
         if shown.two_lines {
-            let date = bytes(shown.date.as_deref().unwrap_or_default());
+            let date = String::from(shown.date.as_deref().unwrap_or_default());
             let top = clock_rect.top + (clock_rect.height() - 2 * clock::TASKBAR_LINE) / 2;
             let right = clock_rect.right - 8;
-            p.text(right - text_width(&time), top, &time, theme::TEXT, true);
-            p.text(right - text_width(&date), top + clock::TASKBAR_LINE, &date, theme::TEXT_DIM, false);
+            p.utext(right - glyphs::width(&time), top, &time, theme::TEXT, true);
+            p.utext(right - glyphs::width(&date), top + clock::TASKBAR_LINE, &date, theme::TEXT_DIM, false);
         } else {
             let y = clock_rect.top + (clock_rect.height() - 13) / 2;
-            let time_x = clock_rect.right - 8 - text_width(&time);
-            p.text(time_x, y, &time, theme::TEXT, true);
+            let time_x = clock_rect.right - 8 - glyphs::width(&time);
+            p.utext(time_x, y, &time, theme::TEXT, true);
             if let Some(date) = &shown.date {
-                let date = bytes(date);
-                p.text(time_x - 10 - text_width(&date), y, &date, theme::TEXT_DIM, false);
+                let date = String::from(date);
+                p.utext(time_x - 10 - glyphs::width(&date), y, &date, theme::TEXT_DIM, false);
             }
         }
 
@@ -5589,14 +5558,14 @@ impl Shell {
         };
         if let (false, Some((x, _))) = (tip.is_empty(), at) {
             // A line each.
-            let lines: Vec<Vec<u8>> = tip.split('\n').map(bytes).collect();
-            let width = lines.iter().map(|l| text_width(l)).max().unwrap_or(0) + 16;
+            let lines: Vec<&str> = tip.split('\n').collect();
+            let width = lines.iter().map(|l| glyphs::width(l)).max().unwrap_or(0) + 16;
             let height = 23 + 16 * (lines.len() as i32 - 1);
             let left = (x - width / 2).clamp(2, self.screen.0 - width - 2);
             let rect = Rect::sized(left, tip_top - 7 - height, width, height);
             theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
             for (n, line) in lines.iter().enumerate() {
-                p.text(rect.left + 8, rect.top + 5 + 16 * n as i32, line, theme::TEXT, false);
+                p.utext(rect.left + 8, rect.top + 5 + 16 * n as i32, line, theme::TEXT, false);
             }
         }
         self.paint_overflow_over(p);
@@ -5622,10 +5591,10 @@ impl Shell {
         for (dx, dy) in [(0, 0), (6, 0), (0, 6), (6, 6)] {
             p.fill(Rect::sized(gx + dx, gy + dy, 5, 5), theme::ACCENT);
         }
-        p.text(
+        p.utext(
             start.left + 28,
             start.top + (start.height() - 13) / 2,
-            b"Menu",
+            "Menu",
             theme::TEXT,
             true,
         );
@@ -5691,7 +5660,7 @@ impl Shell {
                 false,
             );
             with_clip(p, rect.inflate(-3, 0), |p| {
-                p.text(
+                p.utext(
                     rect.left + 29,
                     rect.top + (rect.height() - 13) / 2,
                     &fit(label, rect.width() - 36),
@@ -5725,18 +5694,18 @@ impl Shell {
             let icon = self.icon_for(&program, false, 32, 0).0;
             icons::draw(p, &icon, row.left + 6, row.top + (row.height() - 32) / 2, 32, false);
             with_clip(p, row.inflate(-2, 0), |p| {
-                p.text(row.left + 48, row.top + (row.height() - 13) / 2, &bytes(&choice.name), theme::TEXT, index == chooser.selected);
+                p.utext(row.left + 48, row.top + (row.height() - 13) / 2, &choice.name, theme::TEXT, index == chooser.selected);
             });
         }
         let check = chooser.always_rect(left, top, right);
         let tick = Rect::sized(check.left, check.top + (check.height() - 14) / 2, 14, 14);
         if chooser.always {
             theme::rounded(p, tick, 3, theme::ACCENT_STRONG);
-            p.text(tick.left + 3, tick.top, b"x", 0xFFFFFF, true);
+            p.utext(tick.left + 3, tick.top, "x", 0xFFFFFF, true);
         } else {
             theme::rounded_box(p, tick, 3, theme::WELL, theme::BORDER);
         }
-        p.mnemonic_text(tick.right + 8, check.top + (check.height() - 13) / 2, &bytes(&chooser.always_label()), theme::TEXT);
+        p.umnemonic(tick.right + 8, check.top + (check.height() - 13) / 2, &chooser.always_label(), theme::TEXT);
     }
 
     fn paint_dialog(&self, p: &mut Painter<'_>, dialog: &Dialog) {
@@ -5761,7 +5730,7 @@ impl Shell {
                 (true, _) if line.starts_with("Name: ") || line.starts_with("Path: ") => (theme::TEXT_DIM, false),
                 _ => (theme::TEXT, false),
             };
-            p.text(r.left + 16, y, &bytes(line), color, bold);
+            p.utext(r.left + 16, y, line, color, bold);
             y += 15;
         }
         if prompt {
@@ -5770,7 +5739,7 @@ impl Shell {
         }
         if let DialogKind::Run(run) = &dialog.kind {
             let rect = Self::dialog_edit_rect(dialog);
-            p.mnemonic_text(r.left + 16, rect.top + 4, b"&Open:", theme::TEXT);
+            p.umnemonic(r.left + 16, rect.top + 4, "&Open:", theme::TEXT);
             paint_edit_box(p, rect, &run.edit, false);
         }
         if let DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. } = &dialog.kind {
@@ -5784,8 +5753,8 @@ impl Shell {
             ask.paint(p, left, top, right);
         }
         for (index, (button, rect)) in Self::dialog_buttons(dialog).into_iter().enumerate() {
-            let label = bytes(&Self::button_label(dialog, button));
-            let label = label.as_slice();
+            let label = Self::button_label(dialog, button);
+            let label = label.as_str();
             // The default button is the accent; the others are quiet (a
             // Continue that waits for choices, greyed).
             let waiting = matches!(&dialog.kind, DialogKind::Conflict(ask) if button == DialogButton::Ok && !ask.can_continue());
@@ -5802,13 +5771,13 @@ impl Shell {
             } else {
                 theme::rounded_box(p, rect, 4, fill, theme::BORDER);
             }
-            let width = text_width(label);
+            let width = glyphs::mnemonic_width(label);
             let mut x = rect.left + (rect.width() - width) / 2;
             if matches!(&dialog.kind, DialogKind::Confirm(Confirmed::Elevate(..))) && button == DialogButton::Yes {
                 icons::draw(p, &icons::builtin(Builtin::Shield), rect.left + 8, rect.top + (rect.height() - 16) / 2, 16, false);
                 x = rect.left + 28 + (rect.width() - 28 - 6 - width) / 2;
             }
-            p.mnemonic_text(x, rect.top + 5, label, text);
+            p.umnemonic(x, rect.top + 5, label, text);
         }
         // The Run dialog's suggestions, over what is under its box.
         if let DialogKind::Run(run) = &dialog.kind {
@@ -5821,7 +5790,7 @@ impl Shell {
                         p.fill(row.inflate(-1, 0), theme::SELECTION);
                     }
                     with_clip(p, row.inflate(-2, 0), |p| {
-                        p.text(row.left + 5, row.top + 2, &bytes(text), theme::TEXT, false);
+                        p.utext(row.left + 5, row.top + 2, text, theme::TEXT, false);
                     });
                 }
             }

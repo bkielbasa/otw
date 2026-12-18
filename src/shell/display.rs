@@ -13,14 +13,15 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use std::time::{Duration, Instant};
 
-use super::{bytes, fit, with_clip, Key, Mods};
+use super::{fit, with_clip, Key, Mods};
 use crate::win32::adapter::{Mode, Takes};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 /// How long the question waits before the old mode comes back.
 pub const CONFIRM_SECONDS: u64 = 15;
@@ -300,14 +301,14 @@ impl Page {
         p.fill(r, theme::SURFACE);
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
-        p.text(left, top, b"Display", theme::TEXT, true);
-        p.text(left, top + 18, &fit(&format!("Adapter: {}", self.adapter), width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Display", theme::TEXT, true);
+        p.utext(left, top + 18, &fit(&format!("Adapter: {}", self.adapter), width), theme::TEXT_DIM, false);
         let how = match self.takes {
             Takes::Now => "A new resolution shows at once; you are asked whether to keep it.",
             Takes::NextStart => "This display changes resolution when OTW next starts.",
         };
-        p.text(left, top + 36, &fit(how, width), theme::TEXT_DIM, false);
-        p.text(left, top + 70, b"Screen resolution", theme::TEXT, true);
+        p.utext(left, top + 36, &fit(how, width), theme::TEXT_DIM, false);
+        p.utext(left, top + 70, "Screen resolution", theme::TEXT, true);
         let list = self.list_rect();
         theme::rounded_box(p, list.inflate(1, 1), 3, theme::WELL, theme::BORDER);
         with_clip(p, list, |p| {
@@ -319,7 +320,7 @@ impl Page {
                 if index == self.selected {
                     p.fill(row, theme::SELECTION);
                 }
-                p.text(row.left + 8, row.top + (ROW - 13) / 2, &bytes(&mode.label()), theme::TEXT, false);
+                p.utext(row.left + 8, row.top + (ROW - 13) / 2, &mode.label(), theme::TEXT, false);
                 let note = if mode == self.current {
                     "current"
                 } else if self.saved == Some(mode) {
@@ -328,21 +329,21 @@ impl Page {
                     ""
                 };
                 if !note.is_empty() {
-                    let note = bytes(note);
-                    p.text(row.right - 8 - text_width(&note), row.top + (ROW - 13) / 2, &note, theme::TEXT_DIM, false);
+                    let note = String::from(note);
+                    p.utext(row.right - 8 - glyphs::width(&note), row.top + (ROW - 13) / 2, &note, theme::TEXT_DIM, false);
                 }
             }
         });
         paint_button(p, self.apply_rect(), "Apply", true, false);
         if let Some(message) = &self.message {
-            p.text(left, self.apply_rect().bottom + 12, &fit(message, width), theme::TEXT_DIM, false);
+            p.utext(left, self.apply_rect().bottom + 12, &fit(message, width), theme::TEXT_DIM, false);
         }
         if let Some(confirm) = &self.confirm {
             let c = self.confirm_rect();
             theme::rounded_box(p, c, 6, theme::RAISED, theme::ACCENT);
-            p.text(c.left + 16, c.top + 14, b"Keep these display settings?", theme::TEXT, true);
+            p.utext(c.left + 16, c.top + 14, "Keep these display settings?", theme::TEXT, true);
             let text = format!("Going back to {} in {} seconds.", confirm.previous.label(), confirm.left);
-            p.text(c.left + 16, c.top + 36, &fit(&text, c.width() - 32), theme::TEXT_DIM, false);
+            p.utext(c.left + 16, c.top + 36, &fit(&text, c.width() - 32), theme::TEXT_DIM, false);
             paint_button(p, self.keep_rect(), "Keep changes", false, confirm.keep_focused);
             paint_button(p, self.revert_rect(), "Revert", true, !confirm.keep_focused);
         }
@@ -358,8 +359,8 @@ fn paint_button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool, foc
     if focused {
         theme::outline(p, rect.inflate(2, 2), theme::ACCENT);
     }
-    let text = bytes(label);
-    p.text(rect.left + (rect.width() - text_width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+    let text = String::from(label);
+    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
 }
 
 #[cfg(test)]

@@ -22,18 +22,19 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use super::form::{self, BUTTON_H};
 use super::icons::{self, Builtin};
-use super::{about::size_text, bytes, fit, Button, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about::size_text, fit, Button, Key, Mods, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::platform::load;
 use crate::win32::gfx::Rect;
 use crate::win32::procs::{self, Info};
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 const WIDTH: i32 = 760;
 const HEIGHT: i32 = 500;
@@ -539,11 +540,11 @@ impl Window {
         let top = inner.top + BUTTON_H + 14;
         let graph_h = ((inner.bottom - top - 90) / 2).max(40);
         let cpu = Rect::new(inner.left, top + 18, inner.right, top + 18 + graph_h);
-        p.text(inner.left, top, &bytes(&format!("CPU   {:.0}%   ({} processors)", m.cpu, m.cpus)), theme::TEXT, true);
+        p.utext(inner.left, top, &format!("CPU   {:.0}%   ({} processors)", m.cpu, m.cpus), theme::TEXT, true);
         graph(p, cpu, &self.cpu_history, theme::ACCENT);
         let mem_top = cpu.bottom + 14;
         let memory = Rect::new(inner.left, mem_top + 18, inner.right, mem_top + 18 + graph_h);
-        p.text(inner.left, mem_top, &bytes(&format!("Memory   {} of {} in use", size_text(m.memory_used), size_text(m.memory_total))), theme::TEXT, true);
+        p.utext(inner.left, mem_top, &format!("Memory   {} of {} in use", size_text(m.memory_used), size_text(m.memory_total)), theme::TEXT, true);
         graph(p, memory, &self.memory_history, 0xB070FF);
         let seconds = m.uptime.as_secs();
         let uptime = format!("{}:{:02}:{:02}:{:02}", seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
@@ -558,8 +559,8 @@ impl Window {
         let column = (inner.width() / facts.len() as i32).max(80);
         for (i, (label, value)) in facts.iter().enumerate() {
             let x = inner.left + i as i32 * column;
-            p.text(x, y, &bytes(label), theme::TEXT_DIM, false);
-            p.text(x, y + 16, &bytes(value), theme::TEXT, true);
+            p.utext(x, y, label, theme::TEXT_DIM, false);
+            p.utext(x, y + 16, value, theme::TEXT, true);
         }
     }
 }
@@ -575,8 +576,8 @@ fn push(history: &mut VecDeque<f32>, value: f32) {
 fn cell(p: &mut Painter<'_>, rect: Rect, text: &str, colour: u32, right: bool, bold: bool) {
     let width = rect.width() - 12;
     let shown = fit(text, width);
-    let x = if right { rect.right - 6 - text_width(&shown) } else { rect.left + 6 };
-    p.text(x, rect.top + (rect.height() - 13) / 2, &shown, colour, bold);
+    let x = if right { rect.right - 6 - glyphs::width(&shown) } else { rect.left + 6 };
+    p.utext(x, rect.top + (rect.height() - 13) / 2, &shown, colour, bold);
 }
 
 /// A graph of percentages, the newest at the right.
@@ -682,7 +683,7 @@ pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &Ghost) {
     // (The program's icon at its left stays.)
     p.fill(Rect::new(bar.left + 19, bar.top, bar.right, bar.bottom), theme::CAPTION_INACTIVE);
     let title = if window.title.is_empty() { String::from("(Not responding)") } else { format!("{} (Not responding)", window.title) };
-    p.text(bar.left + 20, bar.top + (CAPTION_HEIGHT - 13) / 2, &fit(&title, bar.width() - 24), theme::CAPTION_TEXT_ACTIVE, false);
+    p.utext(bar.left + 20, bar.top + (CAPTION_HEIGHT - 13) / 2, &fit(&title, bar.width() - 24), theme::CAPTION_TEXT_ACTIVE, false);
 }
 
 // ── The shell's side ─────────────────────────────────────────────────────

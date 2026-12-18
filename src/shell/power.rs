@@ -9,11 +9,12 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
-use super::{bytes, Key, Mods};
+use super::{Key, Mods};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 /// What ends the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,9 +174,9 @@ impl Screen {
         let (card, rects) = self.layout(screen);
         theme::rounded_box(p, card, 8, theme::SURFACE, theme::BORDER);
         let (title, lines) = self.lines();
-        p.text(card.left + 24, card.top + 24, &bytes(&title), theme::TEXT, true);
+        p.utext(card.left + 24, card.top + 24, &title, theme::TEXT, true);
         for (i, line) in lines.iter().enumerate() {
-            p.text(card.left + 24, card.top + 24 + 26 + i as i32 * 16, &bytes(line), theme::TEXT_DIM, false);
+            p.utext(card.left + 24, card.top + 24 + 26 + i as i32 * 16, line, theme::TEXT_DIM, false);
         }
         for (index, ((label, choice), rect)) in self.buttons().iter().zip(&rects).enumerate() {
             let strong = matches!(choice, Choice::Force | Choice::ShutDown) || (index == 0 && matches!(self, Screen::Blocked { .. }));
@@ -184,8 +185,7 @@ impl Screen {
             } else {
                 theme::rounded_box(p, *rect, 4, theme::RAISED, theme::BORDER);
             }
-            let label = bytes(label);
-            p.text(rect.left + (rect.width() - text_width(&label)) / 2, rect.top + 8, &label, if strong { 0xFFFFFF } else { theme::TEXT }, false);
+            p.utext(rect.left + (rect.width() - glyphs::width(label)) / 2, rect.top + 8, label, if strong { 0xFFFFFF } else { theme::TEXT }, false);
         }
     }
 }

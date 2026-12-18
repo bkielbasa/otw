@@ -6,11 +6,12 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
 use crate::{
     win32::gfx::Rect,
     win32::theme,
-    win32::user::{text_width, text_width_in, Painter},
+    win32::user::Painter,
 };
 
 use super::{
@@ -222,9 +223,9 @@ fn label_x(style: Style) -> i32 {
 /// A label's width (its `&`s not drawn) in the menu's face.
 fn width_of(text: &str, scale: Scale) -> i32 {
     if scale == Scale::NORMAL {
-        return text_width(text.as_bytes());
+        return glyphs::mnemonic_width(text);
     }
-    text_width_in(crate::win32::gfx::pick_face(scale.text(13), false), text.as_bytes())
+    glyphs::mnemonic_width_in(crate::win32::gfx::pick_face(scale.text(13), false), text)
 }
 
 impl Level {
@@ -627,23 +628,6 @@ impl Menu {
     }
 }
 
-/// A label without its `&` mnemonic marks (`&&` is a literal `&`).
-fn plain_label(label: &[u8]) -> Vec<u8> {
-    let mut plain = Vec::with_capacity(label.len());
-    let mut bytes = label.iter().copied().peekable();
-    while let Some(byte) = bytes.next() {
-        if byte == b'&' {
-            if bytes.peek() == Some(&b'&') {
-                bytes.next();
-                plain.push(b'&');
-            }
-        } else {
-            plain.push(byte);
-        }
-    }
-    plain
-}
-
 /// Draw every open level of a menu.
 pub fn paint(p: &mut Painter<'_>, menu: &Menu) {
     for (index, level) in menu.levels.iter().enumerate() {
@@ -676,14 +660,13 @@ fn paint_search(p: &mut Painter<'_>, rect: Rect, query: &str) {
     }
     let x = rect.left + 30;
     let y = rect.top + (rect.height() - 13) / 2;
-    let text = super::bytes(query);
     if query.is_empty() {
-        p.text(x, y, b"Type to search", theme::TEXT_DIM, false);
+        p.utext(x, y, "Type to search", theme::TEXT_DIM, false);
         p.vline(x - 1, y - 1, y + 14, theme::TEXT);
     } else {
         let shown = super::fit(query, rect.width() - 40);
-        p.text(x, y, &shown, theme::TEXT, false);
-        let caret = x + text_width(&shown).min(text_width(&text));
+        p.utext(x, y, &shown, theme::TEXT, false);
+        let caret = x + glyphs::width(&shown).min(glyphs::width(query));
         p.vline(caret + 1, y - 1, y + 14, theme::TEXT);
     }
 }
@@ -732,22 +715,22 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
         }
         let text_x = full.left + label_x(level.style);
         let text_y = row.top + (row.height() - 13) / 2;
-        let label = super::bytes(&item.label);
+        let label = &item.label;
         if item.default && item.enabled {
             // Default items (the double-click action) are bold.
-            p.text(text_x, text_y, &plain_label(&label), color, true);
+            p.utext(text_x, text_y, &glyphs::plain(label), color, true);
         } else if level.style == Style::Start {
             // Typing searches here, so letters are not shortcuts: no
             // underlines.
-            p.text(text_x, text_y, &plain_label(&label), color, false);
+            p.utext(text_x, text_y, &glyphs::plain(label), color, false);
         } else {
-            p.mnemonic_text(text_x, text_y, &label, color);
+            p.umnemonic(text_x, text_y, label, color);
         }
         if !item.accel.is_empty() {
-            p.text(
+            p.utext(
                 full.left + level.accel_x,
                 text_y,
-                item.accel.as_bytes(),
+                &item.accel,
                 if item.enabled {
                     theme::TEXT_DIM
                 } else {
@@ -780,9 +763,9 @@ fn paint_scaled_level(p: &mut Painter<'_>, level: &Level) {
         }
         let color = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
         let text_y = row.top + (row.height() - face.height) / 2;
-        p.mnemonic_text_in(face, full.left + s.px(label_x(level.style)), text_y, &super::bytes(&item.label), color);
+        p.umnemonic_in(face, full.left + s.px(label_x(level.style)), text_y, &item.label, color);
         if !item.accel.is_empty() {
-            p.text_in(face, full.left + level.accel_x, text_y, item.accel.as_bytes(), if item.enabled { theme::TEXT_DIM } else { theme::TEXT_DISABLED });
+            p.utext_in(face, full.left + level.accel_x, text_y, &item.accel, if item.enabled { theme::TEXT_DIM } else { theme::TEXT_DISABLED });
         }
     }
 }
@@ -839,9 +822,9 @@ mod tests {
 
     #[test]
     fn plain_labels_drop_mnemonic_marks() {
-        assert_eq!(plain_label(b"Sh&ut Down..."), b"Shut Down...");
-        assert_eq!(plain_label(b"Tom && Jerry"), b"Tom & Jerry");
-        assert_eq!(plain_label(b"&"), b"");
+        assert_eq!(glyphs::plain("Sh&ut Down..."), "Shut Down...");
+        assert_eq!(glyphs::plain("Tom && Jerry"), "Tom & Jerry");
+        assert_eq!(glyphs::plain("&"), "");
     }
 
     #[test]

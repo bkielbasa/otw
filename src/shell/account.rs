@@ -11,12 +11,13 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::{self, Draw};
 
-use super::{bytes, fit, paint_edit_box, Edit, Key, Mods};
+use super::{fit, paint_edit_box, Edit, Key, Mods};
 use crate::win32::gfx::Rect;
 use crate::win32::security::accounts::Accounts;
 use crate::win32::theme;
-use crate::win32::user::{text_width, Painter};
+use crate::win32::user::Painter;
 
 const FIELD_H: i32 = 23;
 const BUTTON_H: i32 = 23;
@@ -173,37 +174,37 @@ impl Page {
         p.fill(r, theme::SURFACE);
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
-        p.text(left, top, b"Your account", theme::TEXT, true);
-        p.text(left, top + 18, b"Who you are on this computer, and your password.", theme::TEXT_DIM, false);
+        p.utext(left, top, "Your account", theme::TEXT, true);
+        p.utext(left, top + 18, "Who you are on this computer, and your password.", theme::TEXT_DIM, false);
         // No account pictures: the name's first letter on the accent.
         let picture = self.picture_rect();
         theme::rounded(p, picture, PICTURE / 2, theme::ACCENT_STRONG);
-        let initial = bytes(&self.name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default());
-        p.text(picture.left + (PICTURE - text_width(&initial)) / 2, picture.top + (PICTURE - 13) / 2, &initial, 0xFFFFFF, true);
-        p.text(picture.right + 16, picture.top + 12, &fit(&self.name, width - PICTURE - 16), theme::TEXT, true);
+        let initial = String::from(&self.name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default());
+        p.utext(picture.left + (PICTURE - glyphs::width(&initial)) / 2, picture.top + (PICTURE - 13) / 2, &initial, 0xFFFFFF, true);
+        p.utext(picture.right + 16, picture.top + 12, &fit(&self.name, width - PICTURE - 16), theme::TEXT, true);
         let kind = if self.admin { "Administrator" } else { "Standard user" };
-        p.text(picture.right + 16, picture.top + 30, kind.as_bytes(), theme::TEXT_DIM, false);
+        p.utext(picture.right + 16, picture.top + 30, kind, theme::TEXT_DIM, false);
         let form = self.form_top();
-        p.text(left, form, b"Change your password", theme::TEXT, true);
+        p.utext(left, form, "Change your password", theme::TEXT, true);
         for (index, label) in ["Current password", "New password", "Confirm new password"].iter().enumerate() {
             let rect = self.field_rect(index);
-            p.text(left, rect.top + 5, label.as_bytes(), theme::TEXT_DIM, false);
+            p.utext(left, rect.top + 5, label, theme::TEXT_DIM, false);
             if self.focus == index {
                 paint_edit_box(p, rect, &self.fields[index], false);
             } else {
                 theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
-                p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&self.fields[index].shown()), theme::TEXT, false);
+                p.utext(rect.left + 5, rect.top + (rect.height() - 13) / 2, &self.fields[index].shown(), theme::TEXT, false);
             }
         }
         let button = self.change_rect();
         theme::rounded(p, button, 4, theme::ACCENT_STRONG);
-        let label = b"Change password";
-        p.text(button.left + (button.width() - text_width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
+        let label = "Change password";
+        p.utext(button.left + (button.width() - glyphs::width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
         let note_y = button.bottom + 14;
         if let Some(error) = &self.error {
-            p.text(left, note_y, &fit(error, width), 0xFF6B6B, false);
+            p.utext(left, note_y, &fit(error, width), 0xFF6B6B, false);
         } else if let Some(done) = &self.done {
-            p.text(left, note_y, &fit(done, width), theme::TEXT_DIM, false);
+            p.utext(left, note_y, &fit(done, width), theme::TEXT_DIM, false);
         }
     }
 }

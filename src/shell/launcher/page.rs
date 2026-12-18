@@ -30,7 +30,8 @@ use super::model::Hotkey;
 use super::prefs::{self, Part, CUSTOM, ENGINES, PARTS};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use crate::win32::user::{text_width_sized, Painter};
+use crate::shell::glyphs::{self, Draw};
+use crate::win32::user::Painter;
 
 /// What has the keyboard on the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +145,7 @@ impl Page {
         let names = engine_names();
         let gap = 6;
         let n = names.len() as i32;
-        let needs: Vec<i32> = names.iter().map(|name| text_width_sized(short(name).as_bytes(), true, 13) + 16).collect();
+        let needs: Vec<i32> = names.iter().map(|name| glyphs::width_sized(short(name), true, 13) + 16).collect();
         let spare = ((self.right() - self.left()) - gap * (n - 1) - needs.iter().sum::<i32>()).max(0) / n;
         let mut x = self.left();
         needs
@@ -458,20 +459,20 @@ impl Page {
                 panel::ring(p, rect, Scale::NORMAL);
             }
         };
-        p.text(left, top, b"Launcher", theme::TEXT, true);
-        p.text(left, top + 18, &fit("Search programs, files, settings and more from any program, like Raycast.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Launcher", theme::TEXT, true);
+        p.utext(left, top + 18, &fit("Search programs, files, settings and more from any program, like Raycast.", width), theme::TEXT_DIM, false);
 
         // The shortcut.
         let field = self.shortcut_rect();
         let words = field.left - 10 - left;
-        p.text(left, field.top - 4, b"Shortcut", theme::TEXT, false);
-        p.text(left, field.top + 12, &fit("Opens the launcher from anywhere.", words), theme::TEXT_DIM, false);
+        p.utext(left, field.top - 4, "Shortcut", theme::TEXT, false);
+        p.utext(left, field.top + 12, &fit("Opens the launcher from anywhere.", words), theme::TEXT_DIM, false);
         if self.recording {
             theme::rounded_box(p, field, 4, theme::SELECTION, theme::ACCENT);
-            p.text(field.left + 8, field.top + 5, &fit("Press the new keys...", field.width() - 16), theme::TEXT, false);
+            p.utext(field.left + 8, field.top + 5, &fit("Press the new keys...", field.width() - 16), theme::TEXT, false);
         } else {
             theme::rounded_box(p, field, 4, theme::WELL, theme::BORDER);
-            p.text(field.left + 8, field.top + 5, &fit(&self.hotkey.label(), field.width() - 16), theme::TEXT, true);
+            p.utext(field.left + 8, field.top + 5, &fit(&self.hotkey.label(), field.width() - 16), theme::TEXT, true);
         }
         ring(p, field, self.focus == Focus::Shortcut);
         form::button(p, self.reset_rect(), "Alt+Space", false, self.hotkey != Hotkey::ALT_SPACE);
@@ -492,8 +493,8 @@ impl Page {
         // The search engine.
         let et = self.engine_top();
         p.hline(left, right, et - 6, theme::BORDER);
-        p.text(left, et + 2, b"Search the web with", theme::TEXT, false);
-        p.text(left, et + 18, &fit("The launcher's last row, for anything; nothing is sent until you pick it.", width), theme::TEXT_DIM, false);
+        p.utext(left, et + 2, "Search the web with", theme::TEXT, false);
+        p.utext(left, et + 18, &fit("The launcher's last row, for anything; nothing is sent until you pick it.", width), theme::TEXT_DIM, false);
         let chosen = self.engine_index();
         for (i, (rect, name)) in self.engine_rects().into_iter().zip(engine_names()).enumerate() {
             form::choice(p, rect, short(name), i == chosen, true);
@@ -517,8 +518,8 @@ impl Page {
         // The parts of the results.
         let pt = self.parts_top();
         p.hline(left, right, pt - 6, theme::BORDER);
-        p.text(left, pt + 2, b"Show in the results", theme::TEXT, false);
-        p.text(left, pt + 18, &fit("Turn off what you never look for there; \"bin\" and \"clip\" always work.", width), theme::TEXT_DIM, false);
+        p.utext(left, pt + 2, "Show in the results", theme::TEXT, false);
+        p.utext(left, pt + 18, &fit("Turn off what you never look for there; \"bin\" and \"clip\" always work.", width), theme::TEXT_DIM, false);
         for (i, rect) in self.part_rects().into_iter().enumerate() {
             let (part, _, title, _) = PARTS[i];
             form::switch(p, rect, !self.hidden.contains(&part), true, title);
@@ -530,12 +531,12 @@ impl Page {
         p.hline(left, right, ht - 6, theme::BORDER);
         let clear = self.clear_rect();
         let words = if self.undo.is_some() { self.undo_rect().left } else { clear.left } - 10 - left;
-        p.text(left, ht + 2, b"What it learned", theme::TEXT, false);
+        p.utext(left, ht + 2, "What it learned", theme::TEXT, false);
         let about = match &self.cleared {
             Some(done) => done.clone(),
             None => format!("{}: what you chose for what you typed, put first next time.", picks_text(self.picks)),
         };
-        p.text(left, ht + 18, &fit(&about, words), theme::TEXT_DIM, false);
+        p.utext(left, ht + 18, &fit(&about, words), theme::TEXT_DIM, false);
         form::button(p, clear, "Clear history", false, self.picks > 0);
         ring(p, clear, self.focus == Focus::Clear);
         if self.undo.is_some() {
@@ -714,7 +715,7 @@ mod tests {
             }
             // The chosen engine is drawn bold: DuckDuckGo's name was clipped.
             for (rect, name) in page.engine_rects().iter().zip(engine_names()) {
-                assert!(text_width_sized(short(name).as_bytes(), true, 13) + 8 <= rect.width(), "{name} in {rect:?}");
+                assert!(glyphs::width_sized(short(name), true, 13) + 8 <= rect.width(), "{name} in {rect:?}");
             }
             let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());

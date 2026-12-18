@@ -13,11 +13,12 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+use crate::shell::glyphs::Draw;
 
 use super::icons::{self, Bitmap, Builtin};
 use super::notify_settings::{file_name, Store};
 use super::panel::{self, Scale};
-use super::{bytes, fit, Key, Mods, Shell};
+use super::{fit, Key, Mods, Shell};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -169,19 +170,19 @@ impl Page {
         p.fill(r, theme::SURFACE);
         let (left, top) = (r.left + 18, r.top + 14);
         let width = r.right - 18 - left;
-        p.text(left, top, b"Taskbar", theme::TEXT, true);
-        p.text(left, top + 18, &fit("Which programs' icons show in the notification area.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Taskbar", theme::TEXT, true);
+        p.utext(left, top + 18, &fit("Which programs' icons show in the notification area.", width), theme::TEXT_DIM, false);
         let all = self.show_all_rect();
-        p.text(left, all.top + 5, &fit("Always show all icons on the taskbar", all.left - 10 - left), theme::TEXT, false);
+        p.utext(left, all.top + 5, &fit("Always show all icons on the taskbar", all.left - 10 - left), theme::TEXT, false);
         panel::switch(p, all, self.show_all, true, on_off(self.show_all), Scale::NORMAL);
         if self.focus == 0 {
             panel::ring(p, all, Scale::NORMAL);
         }
-        p.text(left, top + 84, b"Other system tray icons", theme::TEXT, true);
+        p.utext(left, top + 84, "Other system tray icons", theme::TEXT, true);
         let note = if self.show_all { "Every icon shows on the taskbar while the switch above is on." } else { "On: the icon shows on the taskbar. Off: it waits behind ^ (show hidden icons)." };
-        p.text(left, top + 102, &fit(note, width), theme::TEXT_DIM, false);
+        p.utext(left, top + 102, &fit(note, width), theme::TEXT_DIM, false);
         if self.rows.is_empty() {
-            p.text(left, self.first_row_top() + 4, &fit("No program has shown an icon in the notification area yet.", width), theme::TEXT_DIM, false);
+            p.utext(left, self.first_row_top() + 4, &fit("No program has shown an icon in the notification area yet.", width), theme::TEXT_DIM, false);
             return;
         }
         for (index, row) in self.rows.iter().enumerate() {
@@ -190,8 +191,8 @@ impl Page {
             icons::draw(p, &icon, rect.left + 4, rect.top + (rect.height() - 16) / 2, 16, false);
             let text_w = switch.left - 10 - (rect.left + 30);
             let color = if self.show_all { theme::TEXT_DIM } else { theme::TEXT };
-            p.text(rect.left + 30, rect.top + 2, &fit(&row.name, text_w), color, false);
-            p.text(rect.left + 30, rect.top + 19, &fit(&row.detail, text_w), theme::TEXT_DIM, false);
+            p.utext(rect.left + 30, rect.top + 2, &fit(&row.name, text_w), color, false);
+            p.utext(rect.left + 30, rect.top + 19, &fit(&row.detail, text_w), theme::TEXT_DIM, false);
             panel::switch(p, switch, row.promoted || self.show_all, !self.show_all, on_off(row.promoted || self.show_all), Scale::NORMAL);
             if self.focus == index + 1 {
                 panel::ring(p, switch, Scale::NORMAL);
@@ -199,7 +200,7 @@ impl Page {
         }
         if self.scroll + self.visible() < self.rows.len() {
             let more = format!("{} more (Tab goes on)", self.rows.len() - self.scroll - self.visible());
-            p.text(left, r.bottom - 20, &bytes(&more), theme::TEXT_DIM, false);
+            p.utext(left, r.bottom - 20, &more, theme::TEXT_DIM, false);
         }
     }
 }
