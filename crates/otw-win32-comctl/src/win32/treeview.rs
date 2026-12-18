@@ -56,9 +56,18 @@ pub struct TreeItem {
     image: i32,
     selected_image: i32,
     state: u32,
-    lparam: u32,
+    /// The program's lParam, pointer-sized (a 64-bit program's in full,
+    /// #724: TVM_SORTCHILDRENCB hands it back).
+    lparam: u64,
     /// cChildren: whether it shows a button though it has no children yet.
     has_children: bool,
+}
+
+impl TreeItem {
+    /// Its text as UTF-16, as the sorts compare it (#724).
+    fn wide_text(&self) -> Vec<u16> {
+        unicode::ansi_to_wide(&self.text)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -76,6 +85,9 @@ pub struct TreeView {
     /// The item height TVM_SETITEMHEIGHT gave; 0 while it follows the
     /// font and the images.
     item_height: i32,
+    /// A TVM_SORTCHILDRENCB calling the program (#724): another sort
+    /// meanwhile fails.
+    sorting: bool,
 }
 
 fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
@@ -125,7 +137,7 @@ fn apply_item(memory: &mut dyn GuestMemory, item: &mut TreeItem, va: u32, wide: 
         item.has_children = v.get32(memory, 8) != 0;
     }
     if mask & TVIF_PARAM != 0 {
-        item.lparam = v.get32(memory, 9);
+        item.lparam = v.get(memory, 9);
     }
 }
 
@@ -160,7 +172,7 @@ fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeItem, va: u3
         v.set(memory, 8, u32::from(item.has_children || !item.children.is_empty()));
     }
     if mask & TVIF_PARAM != 0 {
-        v.set(memory, 9, item.lparam);
+        v.set_wide(memory, 9, item.lparam);
     }
 }
 
@@ -483,6 +495,87 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     user::free_scratch(ctx, ps);
 }
 
+/// Where TVI_SORT puts an item labelled `new` among siblings labelled
+/// `siblings` (in their order), as Wine's TREEVIEW_InsertItemT: before
+/// the first that lstrcmpW puts after it, after the first equal one, else
+/// last (#700, #724).
+fn sorted_place(siblings: impl IntoIterator<Item = Vec<u16>>, new: &[u16]) -> usize {
+    for (i, sibling) in siblings.into_iter().enumerate() {
+        match crate::win32::collate::nls::compare(new, &sibling, 0) {
+            core::cmp::Ordering::Less => return i,
+            core::cmp::Ordering::Equal => return i + 1,
+            core::cmp::Ordering::Greater => {}
+        }
+    }
+    usize::MAX
+}
+
+/// TVM_SORTCHILDREN and TVM_SORTCHILDRENCB (#724): order `parent`'s
+/// children (0 or TVI_ROOT: the top items), stably, by their texts as
+/// lstrcmpiW compares them (Wine's TREEVIEW_SortOnName; its tests show
+/// Windows keeping "I1" before "i1") or, given `by` (lpfnCompare,
+/// lParam), by the program's `compare(lParam1, lParam2, lParamSort)` on
+/// their lParams, pointer-sized. Only the children: Windows ignores
+/// fRecurse (Wine's tests: the grandchildren keep their order). Items are
+/// handles, so the selection, the caret, the expanded state and the
+/// children go along with their items; the first visible row stays (as
+/// Wine keeps the visible order). FALSE for an item that is not there or
+/// has no children, during another sort, when a call fails and when the
+/// function changed the children meanwhile (the order is then kept);
+/// TRUE otherwise, one child included.
+fn sort_children(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parent: u32, by: Option<(u64, u64)>) -> u32 {
+    let parent = if parent == TVI_ROOT { 0 } else { parent };
+    let children = |tree: &TreeView| if parent == 0 { Some(tree.roots.clone()) } else { tree.items.get(&parent).map(|i| i.children.clone()) };
+    let Some((before, keys, params)) = with_tree(ctx, hwnd, |tree| {
+        let list = children(tree).filter(|list| !list.is_empty() && !tree.sorting)?;
+        let item = |h: &u32| tree.items.get(h);
+        let keys: Vec<_> = if by.is_none() { list.iter().map(|h| crate::win32::collate::nls::sort_key(&item(h).map(TreeItem::wide_text).unwrap_or_default(), crate::win32::collate::nls::NORM_IGNORECASE)).collect() } else { Vec::new() };
+        let params: Vec<u64> = list.iter().map(|h| item(h).map_or(0, |i| i.lparam)).collect();
+        Some((list, keys, params))
+    }) else {
+        return 0;
+    };
+    if before.len() < 2 {
+        return 1;
+    }
+    let mut order: Vec<usize> = (0..before.len()).collect();
+    let sorted = match by {
+        None => crate::win32::listsort::merge_sort::<()>(&mut order, |a, b| Ok(keys[a].cmp(&keys[b]) as i32)),
+        Some((compare, lparam_sort)) => {
+            with_tree(ctx, hwnd, |tree| tree.sorting = true);
+            let x64 = memory.ptr_size() == 8;
+            let sorted = crate::win32::listsort::merge_sort(&mut order, |a, b| {
+                // The answer is an int, in EAX.
+                let answer = if x64 {
+                    memory.call_guest_at(compare, &[params[a], params[b], lparam_sort]).map(|r| r as u32)
+                } else {
+                    memory.call_guest(compare as u32, &[params[a] as u32, params[b] as u32, lparam_sort as u32])
+                };
+                answer.map(|r| r as i32).ok_or(())
+            });
+            // The program may have destroyed the tree meanwhile.
+            if ctx.shared.borrow().gui.window(hwnd).is_none() {
+                return 0;
+            }
+            with_tree(ctx, hwnd, |tree| tree.sorting = false);
+            sorted
+        }
+    };
+    let done = with_tree(ctx, hwnd, |tree| {
+        if sorted.is_err() || children(tree).as_ref() != Some(&before) {
+            return false;
+        }
+        let list: Vec<u32> = order.iter().map(|&i| before[i]).collect();
+        match tree.items.get_mut(&parent) {
+            Some(item) => item.children = list,
+            None => tree.roots = list,
+        }
+        true
+    });
+    invalidate(ctx, hwnd);
+    u32::from(done)
+}
+
 pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
         // TVM_INSERTITEMA/W: TVINSERTSTRUCT { parent, insert after, TVITEM }
@@ -502,20 +595,18 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 }
                 let handle = tree.next;
                 tree.next += 1;
-                let text = item.text.clone();
+                let text = item.wide_text();
                 tree.items.insert(handle, item);
                 let siblings = if parent == 0 { tree.roots.clone() } else { tree.items[&parent].children.clone() };
                 let position = match after {
                     TVI_FIRST => 0,
                     TVI_LAST => siblings.len(),
-                    // Before the first sibling that sorts after it as
-                    // lstrcmpW orders them (Windows' order: "a" before
-                    // "B", case only where nothing else differs, #700).
-                    TVI_SORT => {
-                        let key = |t: &[u8]| crate::win32::collate::nls::sort_key(&unicode::ansi_to_wide(t), 0);
-                        let new = key(&text);
-                        siblings.iter().position(|s| tree.items.get(s).is_some_and(|i| key(&i.text) > new)).unwrap_or(siblings.len())
-                    }
+                    // TVI_SORT, as Wine's TREEVIEW_InsertItemT: past
+                    // the siblings lstrcmpW puts before it, then before
+                    // the first it puts after it, or after the first
+                    // equal one (Windows' order: "a" before "B", case
+                    // only where nothing else differs, #700, #724).
+                    TVI_SORT => sorted_place(siblings.iter().map(|s| tree.items.get(s).map(TreeItem::wide_text).unwrap_or_default()), &text),
                     other => siblings.iter().position(|&s| s == other).map(|i| i + 1).unwrap_or(siblings.len()),
                 };
                 let list = if parent == 0 { &mut tree.roots } else { &mut tree.items.get_mut(&parent).expect("checked").children };
@@ -696,19 +787,22 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             invalidate(ctx, hwnd);
             1
         }
-        // TVM_SORTCHILDREN
-        0x1113 => {
-            with_tree(ctx, hwnd, |tree| {
-                let mut list = if lparam == 0 || lparam == TVI_ROOT { tree.roots.clone() } else { tree.items.get(&lparam).map(|i| i.children.clone()).unwrap_or_default() };
-                list.sort_by_key(|h| tree.items.get(h).map(|i| i.text.to_ascii_lowercase()).unwrap_or_default());
-                if lparam == 0 || lparam == TVI_ROOT {
-                    tree.roots = list;
-                } else if let Some(item) = tree.items.get_mut(&lparam) {
-                    item.children = list;
-                }
-            });
-            invalidate(ctx, hwnd);
-            1
+        // TVM_SORTCHILDREN(fRecurse, hItem): by the children's texts;
+        // TVM_SORTCHILDRENCB(fRecurse, TVSORTCB): by the program's
+        // function (#724).
+        0x1113 => sort_children(ctx, memory, hwnd, lparam, None),
+        0x1115 => {
+            if lparam == 0 {
+                return 0;
+            }
+            // TVSORTCB: hParent, lpfnCompare, lParam (pointer-sized).
+            let size = memory.ptr_size();
+            let field = |memory: &mut dyn GuestMemory, i: u32| memory.read_ptr(lparam + i * size).unwrap_or(0);
+            let (parent, compare, lparam_sort) = (field(memory, 0), field(memory, 1), field(memory, 2));
+            if compare == 0 {
+                return 0;
+            }
+            sort_children(ctx, memory, hwnd, parent as u32, Some((compare, lparam_sort)))
         }
         // TVM_GETITEMHEIGHT
         0x111C => item_height(ctx, hwnd) as u32,
@@ -993,5 +1087,352 @@ mod tests {
         // -1: the font's again.
         assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x111B, u32::MAX, 0), 30);
         assert_eq!(height(&mut memory), 22);
+    }
+
+    /// A program whose tree view sorts (#724): its memory in either
+    /// layout, and its comparison function at `COMPARE`, which records
+    /// its arguments, answers by `answer` and fails from call
+    /// `fails_at` on; at call `meanwhile_at` it does `meanwhile` to the
+    /// tree.
+    struct Program<'a> {
+        memory: Sparse,
+        ptr_size: u32,
+        ctx: &'a ApiContext,
+        hwnd: u32,
+        calls: Vec<(u64, u64, u64)>,
+        answer: fn(u64, u64, u64) -> i32,
+        fails_at: usize,
+        meanwhile_at: usize,
+        meanwhile: Meanwhile,
+        /// What a sort from inside the function answered.
+        inner: Option<u32>,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Meanwhile {
+        Nothing,
+        SortAgain(u32),
+        Delete(u32),
+        Insert(u32),
+        Destroy,
+    }
+
+    const COMPARE: u32 = 0x40_1000;
+
+    impl<'a> Program<'a> {
+        fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
+            let hwnd = 0x300;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
+            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None }
+        }
+
+        fn send(&mut self, msg: u32, wparam: u32, lparam: u32) -> u32 {
+            let (ctx, hwnd) = (self.ctx, self.hwnd);
+            treeview_proc(ctx, self, hwnd, msg, wparam, lparam)
+        }
+
+        /// TVM_INSERTITEMA of `text` with `lparam` under `parent` after
+        /// `after`.
+        fn insert(&mut self, parent: u32, after: u32, text: &str, lparam: u64) -> u32 {
+            let (block, label) = (0x1_0000, 0x2_0000);
+            self.write_bytes(label, &[text.as_bytes(), b"\0"].concat());
+            let size = self.ptr_size;
+            self.write_ptr(block, u64::from(parent));
+            self.write_ptr(block + size, u64::from(after));
+            let item = View::new(self, &TVITEM, block + 2 * size);
+            item.set(self, 0, TVIF_TEXT | TVIF_PARAM);
+            item.set(self, 4, label);
+            item.set_wide(self, 9, lparam);
+            self.send(0x1100, 0, block)
+        }
+
+        /// TVM_SORTCHILDRENCB of `parent`'s children with lParamSort.
+        fn sort_cb(&mut self, parent: u32, lparam_sort: u64) -> u32 {
+            let block = 0x1_1000;
+            let size = self.ptr_size;
+            self.write_ptr(block, u64::from(parent));
+            self.write_ptr(block + size, u64::from(COMPARE));
+            self.write_ptr(block + 2 * size, lparam_sort);
+            self.send(0x1115, 0, block)
+        }
+
+        /// The texts of `parent`'s children (0: the top items), in order.
+        fn names(&self, parent: u32) -> Vec<String> {
+            with_tree(self.ctx, self.hwnd, |tree| {
+                let list = if parent == 0 { tree.roots.clone() } else { tree.items[&parent].children.clone() };
+                list.iter().map(|h| String::from_utf8_lossy(&tree.items[h].text).into_owned()).collect()
+            })
+        }
+
+        fn called(&mut self, args: [u64; 3]) -> Option<u32> {
+            if self.calls.len() >= self.fails_at {
+                return None;
+            }
+            self.calls.push((args[0], args[1], args[2]));
+            if self.calls.len() == self.meanwhile_at {
+                match self.meanwhile {
+                    Meanwhile::Nothing => {}
+                    Meanwhile::SortAgain(parent) => {
+                        let answer = self.send(0x1113, 0, parent);
+                        self.inner = Some(answer);
+                    }
+                    Meanwhile::Delete(item) => {
+                        self.send(0x1101, 0, item);
+                    }
+                    Meanwhile::Insert(parent) => {
+                        self.insert(parent, TVI_LAST, "new", 0);
+                    }
+                    Meanwhile::Destroy => {
+                        self.send(user::WM_DESTROY, 0, 0);
+                        let hwnd = self.hwnd;
+                        self.ctx.shared.borrow_mut().gui.windows.retain(|w| w.hwnd != hwnd);
+                    }
+                }
+            }
+            Some((self.answer)(args[0], args[1], args[2]) as u32)
+        }
+    }
+
+    impl GuestMemory for Program<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.ptr_size
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(self.ptr_size, 4, "a 32-bit call");
+            assert_eq!((func, args.len()), (COMPARE, 3), "compare(lParam1, lParam2, lParamSort)");
+            self.called([args[0], args[1], args[2]].map(u64::from))
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            assert_eq!(self.ptr_size, 8, "a 64-bit call");
+            assert_eq!((func, args.len()), (u64::from(COMPARE), 3), "compare(lParam1, lParam2, lParamSort)");
+            self.called([args[0], args[1], args[2]]).map(u64::from)
+        }
+    }
+
+    /// Wine's fill_treeview_sort_test: "root" with "Wasp" (its children
+    /// "Vacuum", "Ocelot") and "Caribou" ("Newspaper", "Litter bin").
+    fn fill_sort_test(program: &mut Program) -> (u32, u32, u32) {
+        program.send(0x1101, 0, 0);
+        let root = program.insert(TVI_ROOT, TVI_LAST, "root", 0);
+        let wasp = program.insert(root, TVI_LAST, "Wasp", 0);
+        let caribou = program.insert(root, TVI_LAST, "Caribou", 0);
+        program.insert(wasp, TVI_LAST, "Vacuum", 0);
+        program.insert(wasp, TVI_LAST, "Ocelot", 0);
+        program.insert(caribou, TVI_LAST, "Newspaper", 0);
+        program.insert(caribou, TVI_LAST, "Litter bin", 0);
+        (root, wasp, caribou)
+    }
+
+    /// #724, Wine's test_TVM_SORTCHILDREN (it passes on Windows): an
+    /// empty tree and an item without children are FALSE; NULL and
+    /// TVI_ROOT sort the top items (one here: TRUE, nothing moves); an
+    /// item's children are sorted by lstrcmpiW, stably ("I1" stays before
+    /// "i1"), and only they: fRecurse changes nothing, the grandchildren
+    /// keep their order. One child is TRUE; an unknown item FALSE. Both
+    /// layouts.
+    #[test]
+    fn sortchildren_orders_the_children_by_lstrcmpi() {
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            assert_eq!(program.send(0x1113, 0, 0), 0, "{ptr_size}: empty");
+            assert_eq!(program.send(0x1113, 0, TVI_ROOT), 0, "{ptr_size}: empty");
+            let root = program.insert(TVI_ROOT, TVI_LAST, "root", 0);
+            assert_eq!(program.send(0x1113, 0, root), 0, "{ptr_size}: no children");
+            assert_eq!(program.send(0x1113, 1, root), 0, "{ptr_size}: no children");
+            let all = |program: &Program, root: u32, wasp: u32, caribou: u32| [program.names(0), program.names(root), program.names(wasp), program.names(caribou)].concat().join(",");
+            for (wparam, lparam) in [(0, 0), (0, TVI_ROOT), (1, 0), (1, TVI_ROOT)] {
+                let (root, wasp, caribou) = fill_sort_test(&mut program);
+                assert_eq!(program.send(0x1113, wparam, lparam), 1, "{ptr_size}: {wparam} {lparam:x}");
+                assert_eq!(all(&program, root, wasp, caribou), "root,Wasp,Caribou,Vacuum,Ocelot,Newspaper,Litter bin", "{ptr_size}: {wparam} {lparam:x}");
+            }
+            for wparam in [0, 1] {
+                let (root, wasp, caribou) = fill_sort_test(&mut program);
+                assert_eq!(program.send(0x1113, wparam, root), 1, "{ptr_size}");
+                assert_eq!(all(&program, root, wasp, caribou), "root,Caribou,Wasp,Vacuum,Ocelot,Newspaper,Litter bin", "{ptr_size}: fRecurse {wparam}: the children only");
+            }
+            program.send(0x1101, 0, 0);
+            let root = program.insert(TVI_ROOT, TVI_LAST, "root", 0);
+            for text in ["I1", "i1"] {
+                program.insert(root, TVI_LAST, text, 0);
+            }
+            assert_eq!(program.send(0x1113, 1, root), 1);
+            assert_eq!(program.names(root), ["I1", "i1"], "{ptr_size}: equal ignoring case, kept");
+            for text in ["pear", "Apple", "banana", "apple", "0", "cherry", "coop", "co-op"] {
+                program.insert(TVI_ROOT, TVI_LAST, text, 0);
+            }
+            assert_eq!(program.send(0x1113, 0, TVI_ROOT), 1);
+            assert_eq!(program.names(0), ["0", "Apple", "apple", "banana", "cherry", "coop", "co-op", "pear", "root"], "{ptr_size}: Windows' order");
+            let one = program.insert(TVI_ROOT, TVI_LAST, "one", 0);
+            program.insert(one, TVI_LAST, "only", 0);
+            assert_eq!(program.send(0x1113, 0, one), 1, "{ptr_size}: one child");
+            assert_eq!(program.send(0x1113, 0, 0x7777), 0, "{ptr_size}: no such item");
+        }
+    }
+
+    /// #724: a sort moves items, not their states: the caret (selected
+    /// item), an expanded item with its children shown under it, and the
+    /// first visible row stay with their items and places.
+    #[test]
+    fn the_caret_and_the_expanded_items_follow_their_items() {
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            let pear = program.insert(TVI_ROOT, TVI_LAST, "pear", 1);
+            let fig = program.insert(TVI_ROOT, TVI_LAST, "fig", 2);
+            let apple = program.insert(TVI_ROOT, TVI_LAST, "apple", 3);
+            let seed = program.insert(pear, TVI_LAST, "seed", 4);
+            program.send(0x1102, 2, pear);
+            assert_eq!(program.send(0x110B, 9, fig), 1);
+            let rows_now = |program: &Program| with_tree(program.ctx, program.hwnd, |tree| rows(tree));
+            assert_eq!(rows_now(&program), [(pear, 0), (seed, 1), (fig, 0), (apple, 0)]);
+            assert_eq!(program.send(0x1113, 0, TVI_ROOT), 1);
+            assert_eq!(rows_now(&program), [(apple, 0), (fig, 0), (pear, 0), (seed, 1)], "{ptr_size}: pear expanded, its child under it");
+            assert_eq!(program.send(0x110A, 9, 0), fig, "{ptr_size}: the caret");
+            assert_eq!(program.send(0x1127, fig, TVIS_SELECTED), TVIS_SELECTED);
+            assert_eq!(program.send(0x1127, pear, TVIS_EXPANDED), TVIS_EXPANDED);
+            // By the program's function, the other way round.
+            program.answer = |a, b, _| b as i32 - a as i32;
+            assert_eq!(program.sort_cb(TVI_ROOT, 0), 1);
+            assert_eq!(rows_now(&program), [(apple, 0), (fig, 0), (pear, 0), (seed, 1)], "{ptr_size}: lParams 3, 2, 1 down");
+            program.answer = |a, b, _| a as i32 - b as i32;
+            assert_eq!(program.sort_cb(0, 0), 1);
+            assert_eq!(rows_now(&program), [(pear, 0), (seed, 1), (fig, 0), (apple, 0)], "{ptr_size}");
+            assert_eq!(program.send(0x110A, 9, 0), fig, "{ptr_size}: the caret");
+        }
+    }
+
+    /// #724, Wine's TREEVIEW_InsertItemT: TVI_SORT walks the siblings in
+    /// their order and goes before the first lstrcmpW puts after the new
+    /// one, or after the first equal one (not after all of them).
+    #[test]
+    fn tvi_sort_goes_after_the_first_equal_sibling() {
+        let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        let place = |siblings: &[&str], new: &str| sorted_place(siblings.iter().map(|s| wide(s)), &wide(new));
+        assert_eq!(place(&["b", "a", "b"], "b"), 1);
+        assert_eq!(place(&["c", "a"], "b"), 0, "before the first after it, unsorted or not");
+        assert_eq!(place(&["a", "b"], "c"), usize::MAX, "last");
+        assert_eq!(place(&["Apple", "apple"], "apple"), 0, "lstrcmpW: \"apple\" before \"Apple\"");
+        assert_eq!(place(&[], "x"), usize::MAX);
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            for (text, lparam) in [("b", 1), ("a", 2), ("b", 3)] {
+                program.insert(TVI_ROOT, TVI_LAST, text, lparam);
+            }
+            program.insert(TVI_ROOT, TVI_SORT, "b", 4);
+            let params = with_tree(&ctx, program.hwnd, |tree| tree.roots.iter().map(|h| tree.items[h].lparam).collect::<Vec<_>>());
+            assert_eq!(params, [1, 4, 2, 3], "{ptr_size}");
+        }
+    }
+
+    /// #724: TVM_SORTCHILDRENCB calls the program's function with two
+    /// children's lParams and lParamSort, in full in a 64-bit process,
+    /// and orders them by its answers, stably; an item's children as the
+    /// top items. TVM_GETITEM gives the lParam back in full.
+    #[test]
+    fn sortchildrencb_orders_by_the_programs_function() {
+        for ptr_size in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            // Above 4 GiB in a 64-bit process.
+            let high = if ptr_size == 8 { 1u64 << 33 } else { 0 };
+            let sort = if ptr_size == 8 { 0x1_0000_0005 } else { 5 };
+            let parent = program.insert(TVI_ROOT, TVI_LAST, "parent", 0);
+            for (text, key) in [("w", 30), ("x", 10), ("y", 20), ("z", 10)] {
+                program.insert(parent, TVI_LAST, text, high | key);
+            }
+            program.answer = |a, b, _| (a as u32) as i32 - (b as u32) as i32;
+            assert_eq!(program.sort_cb(parent, sort), 1, "{ptr_size}");
+            assert_eq!(program.names(parent), ["x", "z", "y", "w"], "{ptr_size}");
+            assert!(!program.calls.is_empty());
+            assert!(program.calls.iter().all(|&(a, b, s)| [10, 20, 30].map(|k| high | k).contains(&a) && [10, 20, 30].map(|k| high | k).contains(&b) && s == sort), "{ptr_size}: {:x?}", program.calls);
+            // TVM_GETITEMA with TVIF_PARAM.
+            let first = program.send(0x110A, 4, parent);
+            let item = 0x1_2000;
+            let view = View::new(&program, &TVITEM, item);
+            view.set(&mut program, 0, TVIF_PARAM);
+            view.set(&mut program, 1, first);
+            assert_eq!(program.send(0x110C, 0, item), 1);
+            assert_eq!(view.get(&mut program, 9), high | 10, "{ptr_size}");
+            // The top items.
+            program.insert(TVI_ROOT, TVI_LAST, "top", 0);
+            program.answer = |a, b, _| (b as u32) as i32 - (a as u32) as i32;
+            program.calls.clear();
+            assert_eq!(program.sort_cb(TVI_ROOT, 0), 1);
+            assert_eq!(program.calls.len(), 1, "{ptr_size}: two top items, one question");
+        }
+    }
+
+    /// #724: a sort survives the program's function: one answering
+    /// "after" whatever it is asked ends in a bounded number of calls with
+    /// every child once; a call that fails keeps the order (FALSE); no
+    /// TVSORTCB, no function and an unknown parent are FALSE without a
+    /// call. A sort from inside the function fails (the outer one goes
+    /// on); deleting or adding a child, or destroying the tree,
+    /// meanwhile makes the sort FALSE with the tree as the program left
+    /// it.
+    #[test]
+    fn a_sort_survives_the_programs_function() {
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            let parent = program.insert(TVI_ROOT, TVI_LAST, "parent", 0);
+            let labels: Vec<String> = (0..50).map(|i| format!("{i:02}")).collect();
+            let children: Vec<u32> = labels.iter().enumerate().map(|(i, label)| program.insert(parent, TVI_LAST, label, i as u64)).collect();
+            program.answer = |_, _, _| 1;
+            assert_eq!(program.sort_cb(parent, 0), 1);
+            assert!(program.calls.len() <= 50 * 6, "{ptr_size}: {} calls", program.calls.len());
+            let mut after = program.names(parent);
+            after.sort();
+            assert_eq!(after, labels, "{ptr_size}: each child once");
+            let before = program.names(parent);
+            program.calls.clear();
+            program.answer = |a, b, _| a as i32 - b as i32;
+            program.fails_at = 3;
+            assert_eq!(program.sort_cb(parent, 0), 0, "{ptr_size}: a call failed");
+            assert_eq!(program.names(parent), before, "{ptr_size}: kept");
+            program.fails_at = usize::MAX;
+            assert_eq!(program.sort_cb(parent, 0), 1, "{ptr_size}: the sort ended");
+            assert_eq!(program.names(parent), labels, "{ptr_size}");
+            program.calls.clear();
+            assert_eq!(program.send(0x1115, 0, 0), 0, "{ptr_size}: no TVSORTCB");
+            assert_eq!(program.sort_cb(0x7777, 0), 0, "{ptr_size}: no such parent");
+            let block = 0x1_1000;
+            let size = program.ptr_size;
+            program.write_ptr(block, u64::from(parent));
+            program.write_ptr(block + size, 0);
+            assert_eq!(program.send(0x1115, 0, block), 0, "{ptr_size}: no function");
+            assert!(program.calls.is_empty());
+            // A sort from inside: FALSE; the outer one sorts.
+            program.answer = |a, b, _| b as i32 - a as i32;
+            (program.meanwhile_at, program.meanwhile) = (2, Meanwhile::SortAgain(parent));
+            assert_eq!(program.sort_cb(parent, 0), 1, "{ptr_size}");
+            assert_eq!(program.inner, Some(0), "{ptr_size}: a sort during a sort");
+            assert_eq!(program.names(parent).first().map(String::as_str), Some("49"));
+            // Deleting a child meanwhile.
+            program.calls.clear();
+            (program.meanwhile_at, program.meanwhile) = (3, Meanwhile::Delete(children[7]));
+            let before: Vec<String> = program.names(parent).into_iter().filter(|l| l != "07").collect();
+            assert_eq!(program.sort_cb(parent, 0), 0, "{ptr_size}: the children changed");
+            assert_eq!(program.names(parent), before, "{ptr_size}: as the program left them");
+            program.calls.clear();
+            (program.meanwhile_at, program.meanwhile) = (3, Meanwhile::Insert(parent));
+            assert_eq!(program.sort_cb(parent, 0), 0, "{ptr_size}: a child added");
+            assert_eq!(program.names(parent).last().map(String::as_str), Some("new"));
+            program.calls.clear();
+            (program.meanwhile_at, program.meanwhile) = (3, Meanwhile::Destroy);
+            assert_eq!(program.sort_cb(parent, 0), 0, "{ptr_size}: destroyed");
+            assert!(!ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.contains_key(&program.hwnd), "{ptr_size}: nothing left of it");
+        }
     }
 }
