@@ -19,7 +19,17 @@
  * code checked (0x15 in German, 0x2C in QWERTY layouts).
  * #692: F2 makes the window refuse the user's switches (returning 0
  * without DefWindowProc) and F2 again take them: a refused switch leaves
- * its layout, and what its keys type, as they were. */
+ * its layout, and what its keys type, as they were.
+ * #702: refusing, it is slow to answer (300 ms), so keys typed right after
+ * the switch are queued behind the request; they must still type in its
+ * own layout. The tests type only Z (scan 0x2C) while it refuses a switch
+ * to German, which would make it y: a y then fails check 42.
+ * #701: GetKeyNameText names keys in the layout's language (German Ctrl:
+ * Strg, the dead acute: Akut-Akzent; OTW's own words for them, so checks
+ * 31 and 32 check OTW's names, not Windows') and the keypad's decimal key
+ * types ','.
+ * #693: more layouts: Polish (214), Spanish, Czech and Russian load with
+ * Windows' HKLs, and a key of each types its letter. */
 #include "win.h"
 
 typedef struct { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore, fIncUpdate; BYTE rgbReserved[32]; } PAINTSTRUCT;
@@ -44,6 +54,7 @@ IMPORT UINT WINAPI MapVirtualKeyExA(UINT, UINT, HKL);
 IMPORT UINT WINAPI MapVirtualKeyA(UINT, UINT);
 IMPORT int WINAPI ToAsciiEx(UINT, UINT, const BYTE *, WORD *, UINT, HKL);
 IMPORT int WINAPI GetKeyNameTextA(LONG, char *, int);
+IMPORT void WINAPI Sleep(DWORD);
 
 #define WM_KEYDOWN 0x0100
 #define WM_CHAR 0x0102
@@ -129,7 +140,12 @@ static LRESULT WINAPI proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
             user_switches++;
             add_line(refuse_user ? "WM_INPUTLANGCHANGEREQUEST refused" : "WM_INPUTLANGCHANGEREQUEST flags/HKL", wparam, (UINT_PTR)lparam);
         }
-        if (reject || (checks_done && refuse_user)) return 0;
+        if (reject) return 0;
+        if (checks_done && refuse_user) {
+            /* Slow to answer: keys typed meanwhile queue behind it. */
+            Sleep(300);
+            return 0;
+        }
         break;
     case WM_INPUTLANGCHANGE:
         changes++;
@@ -139,6 +155,8 @@ static LRESULT WINAPI proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         break;
     case WM_CHAR:
         add_line("WM_CHAR / layout now", wparam, (UINT_PTR)GetKeyboardLayout(0));
+        /* Refusing German: the Y/Z key typed is the program's own z. */
+        if (refuse_user && checks_done) check(42, wparam != 'y' && wparam != 'Y');
         return 0;
     case WM_KEYDOWN:
         if (wparam == VK_ESCAPE) {
@@ -153,10 +171,12 @@ static LRESULT WINAPI proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         add_line("WM_KEYDOWN vk/lParam", wparam, (UINT_PTR)lparam);
         /* Refusing: still the layout it had. */
         if (refuse_user) check(41, GetKeyboardLayout(0) == refusing_in);
-        /* A Z: where the layout has it. */
+        /* A Z: where the layout has it (Polish (214) is QWERTZ too). */
         if (wparam == 'Z') {
             UINT_PTR scan = ((UINT_PTR)lparam >> 16) & 0xFF;
-            check(40, scan == ((((UINT_PTR)GetKeyboardLayout(0) & 0xFFFF) == 0x407) ? 0x15 : 0x2C));
+            HKL now = GetKeyboardLayout(0);
+            /* German has it at 0x15 (QWERTZ); every layout where it says. */
+            check(40, scan == MapVirtualKeyExA('Z', 0, now) && (((UINT_PTR)now & 0xFFFF) != 0x407 || scan == 0x15));
         }
         return 0;
     case WM_PAINT: {
@@ -257,6 +277,26 @@ static void checks(void) {
     int name_length = GetKeyNameTextA(0x1A << 16, key_name, sizeof key_name);
     check(29, name_length == 1);
     add_line("German key 1A name / length", (BYTE)key_name[0], (UINT_PTR)name_length);
+    /* #701: key names in German, the keypad's decimal key a comma. */
+    name_length = GetKeyNameTextA(0x1D << 16, key_name, sizeof key_name);
+    check(31, name_length == 4 && key_name[0] == 'S' && key_name[1] == 't' && key_name[2] == 'r' && key_name[3] == 'g');
+    name_length = GetKeyNameTextA(0x0D << 16, key_name, sizeof key_name);
+    check(32, name_length == 11 && key_name[0] == 'A' && key_name[3] == 't' && key_name[4] == '-');
+    add_line("German key 0D name / length", (BYTE)key_name[0], (UINT_PTR)name_length);
+    check(33, MapVirtualKeyExA(0x6E, MAPVK_VK_TO_CHAR, german) == ',');
+    memset(state, 0, sizeof state);
+    check(34, ToUnicodeEx(0x6E, 0x53, state, out, 4, 0, german) == 1 && out[0] == ',');
+    /* #693: the new layouts, with Windows' HKLs. */
+    HKL polish214 = LoadKeyboardLayoutA("00010415", 0);
+    check(35, (DWORD)(UINT_PTR)polish214 == 0xF0070415);
+    check(36, ToUnicodeEx(0xDB, 0x1A, state, out, 4, 0, polish214) == 1 && out[0] == 0x17C);
+    HKL spanish = LoadKeyboardLayoutA("0000040A", 0);
+    check(37, (UINT_PTR)spanish == 0x040A0C0A && (WORD)VkKeyScanExW(0xF1, spanish) == 0xC0);
+    HKL czech = LoadKeyboardLayoutA("00000405", 0);
+    check(38, ToUnicodeEx('3', 0x04, state, out, 4, 0, czech) == 1 && out[0] == 0x161);
+    HKL russian = LoadKeyboardLayoutA("00000419", 0);
+    check(39, (UINT_PTR)russian == 0x04190419 && ToUnicodeEx('Q', 0x10, state, out, 4, 0, russian) == 1 && out[0] == 0x439);
+    add_line("Polish 214 / Russian HKL", (UINT_PTR)polish214 >> 16, (UINT_PTR)russian);
     /* Back to how it started. */
     ActivateKeyboardLayout(start, 0);
     check(16, GetKeyboardLayout(0) == start);
