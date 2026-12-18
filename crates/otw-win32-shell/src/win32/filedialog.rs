@@ -49,10 +49,14 @@ const IID_ISHELL_ITEM: [u8; 16] = [0x1E, 0x6D, 0x82, 0x43, 0x18, 0xE7, 0xEE, 0x4
 const IID_ISHELL_ITEM_ARRAY: [u8; 16] = [0x6D, 0xA7, 0x3E, 0xB6, 0x85, 0x1F, 0x6F, 0x45, 0xA1, 0x9C, 0x48, 0x15, 0x9E, 0xFA, 0x85, 0x8B];
 
 // FILEOPENDIALOGOPTIONS that have the same bit in OPENFILENAME.Flags:
-// overwrite prompt, no change of directory, path and file must exist,
-// create prompt, no read-only return, no test file, show hidden.
-const SHARED_OPTIONS: u32 = 0x2 | 0x8 | 0x800 | 0x1000 | 0x2000 | 0x8000 | 0x1_0000 | 0x1000_0000;
+// overwrite prompt, no change of directory, no validation, several
+// files (FOS_ALLOWMULTISELECT), path and file must exist, create prompt,
+// no read-only return, no test file, show hidden.
+const SHARED_OPTIONS: u32 = 0x2 | 0x8 | 0x100 | 0x200 | 0x800 | 0x1000 | 0x2000 | 0x8000 | 0x1_0000 | 0x1000_0000;
 const OFN_EXPLORER: u32 = 0x8_0000;
+/// The item dialogs have no "Open as read-only" box.
+const OFN_HIDEREADONLY: u32 = 0x4;
+const FOS_ALLOWMULTISELECT: u32 = 0x200;
 /// The options a new dialog has (as on Windows).
 const SAVE_OPTIONS: u32 = 0x2 | 0x8 | 0x800 | 0x8000;
 const OPEN_OPTIONS: u32 = 0x8 | 0x800 | 0x1000;
@@ -218,6 +222,8 @@ pub struct Dialog {
     title: String,
     default_extension: String,
     result: Option<String>,
+    /// Every file chosen (several with FOS_ALLOWMULTISELECT): GetResults.
+    results: Vec<String>,
     /// Custom controls' states by control ID: check buttons (0 or 1),
     /// selected items, control states.
     checks: Vec<(u32, u32)>,
@@ -438,7 +444,22 @@ pub fn filter_block(types: &[(String, String)]) -> Vec<u16> {
 
 /// The `OPENFILENAME.Flags` for dialog options.
 pub fn ofn_flags(options: u32) -> u32 {
-    (options & SHARED_OPTIONS) | OFN_EXPLORER
+    (options & SHARED_OPTIONS) | OFN_EXPLORER | OFN_HIDEREADONLY
+}
+
+/// The paths lpstrFile holds after the dialog: one path; or, several
+/// files chosen, the folder then the names, each NUL-terminated, then an
+/// empty string.
+pub fn chosen_paths(units: &[u16]) -> Vec<String> {
+    let strings: Vec<String> = units.split(|&u| u == 0).take_while(|s| !s.is_empty()).map(String::from_utf16_lossy).collect();
+    match strings.as_slice() {
+        [] => Vec::new(),
+        [one] => vec![one.clone()],
+        [folder, names @ ..] => names
+            .iter()
+            .map(|name| if folder.ends_with('\\') { format!("{folder}{name}") } else { format!("{folder}\\{name}") })
+            .collect(),
+    }
 }
 
 /// `IModalWindow::Show`: run the classic dialog and keep the result.
@@ -454,10 +475,12 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
     };
     temps.push(ofn);
     let _ = memory.write_bytes(ofn, &vec![0; size as usize]);
-    const FILE_CHARS: u32 = 1024;
-    let file = ctx.shared.borrow_mut().heap.alloc(FILE_CHARS * 2).unwrap_or(0);
+    // Room for many names when several may be chosen.
+    let multi = dialog.options & FOS_ALLOWMULTISELECT != 0;
+    let file_chars: u32 = if multi { 32_768 } else { 1024 };
+    let file = ctx.shared.borrow_mut().heap.alloc(file_chars * 2).unwrap_or(0);
     temps.push(file);
-    let initial: Vec<u16> = dialog.file_name.encode_utf16().take(FILE_CHARS as usize - 1).collect();
+    let initial: Vec<u16> = dialog.file_name.encode_utf16().take(file_chars as usize - 1).collect();
     unicode::write_wide(memory, file, &initial, true);
     let view = crate::win32::x64::View::new(memory, &layout, ofn);
     view.set(memory, 0, size);
@@ -471,7 +494,7 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
         view.set(memory, 6, dialog.type_index.max(1));
     }
     view.set(memory, 7, file);
-    view.set(memory, 8, FILE_CHARS);
+    view.set(memory, 8, file_chars);
     if let Some(folder) = dialog.folder.as_ref().or(dialog.default_folder.as_ref()) {
         let va = temp_string(ctx, memory, &mut temps, folder);
         view.set(memory, 11, va);
@@ -488,11 +511,20 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
     let name = ImportName::ByName(if dialog.save { "GetSaveFileNameW" } else { "GetOpenFileNameW" }.into());
     let chosen = crate::win32::dispatch_with_memory(ctx, memory, "COMDLG32.dll", &name, &[ofn], 0).map(|o| o.value).unwrap_or(0);
     let result = if chosen != 0 {
-        let path = read_string(memory, file);
+        let units: Vec<u16> = memory
+            .read_bytes(file, file_chars as usize * 2)
+            .unwrap_or_default()
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        // (Without several, only the one path: the buffer's rest is old.)
+        let paths = if multi { chosen_paths(&units) } else { vec![read_string(memory, file)] };
+        let path = paths.first().cloned().unwrap_or_default();
         let type_index = view.get32(memory, 6);
         if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object) {
             dialog.file_name = file_part(&path).to_owned();
             dialog.result = Some(path);
+            dialog.results = paths;
             if type_index != 0 {
                 dialog.type_index = type_index;
             }
@@ -671,7 +703,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             },
             "GetResults" | "GetSelectedItems" => match dialog.result {
                 Some(path) => {
-                    let array = new_object(ctx, memory, ARRAY_METHODS, Object::Items(vec![path], 1)).unwrap_or(0);
+                    let paths = if dialog.results.is_empty() { vec![path] } else { dialog.results.clone() };
+                    let array = new_object(ctx, memory, ARRAY_METHODS, Object::Items(paths, 1)).unwrap_or(0);
                     let _ = memory.write_ptr(args[1], u64::from(array));
                     ok(S_OK)
                 }
@@ -816,7 +849,43 @@ mod tests {
     fn options_carry_over_to_open_file_name_flags() {
         // Overwrite prompt, no change of directory, path must exist, plus
         // the Explorer-style dialog; picking folders (0x20) has no flag.
-        assert_eq!(ofn_flags(0x2 | 0x8 | 0x800 | 0x20), 0x2 | 0x8 | 0x800 | OFN_EXPLORER);
+        assert_eq!(ofn_flags(0x2 | 0x8 | 0x800 | 0x20), 0x2 | 0x8 | 0x800 | OFN_EXPLORER | OFN_HIDEREADONLY);
+        // #740: several files, file must exist, no validation, create
+        // prompt carry over too.
+        assert_eq!(ofn_flags(0x200 | 0x1000 | 0x100 | 0x2000), 0x200 | 0x1000 | 0x100 | 0x2000 | OFN_EXPLORER | OFN_HIDEREADONLY);
+    }
+
+    /// What lpstrFile holds after the classic dialog: one path, or the
+    /// folder and several names (a drive's root keeps its backslash).
+    #[test]
+    fn several_chosen_files_are_their_folder_joined_with_each_name() {
+        let units = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0, 0]).collect() };
+        assert_eq!(chosen_paths(&units("C:\\Docs\\a.txt")), ["C:\\Docs\\a.txt"]);
+        assert_eq!(chosen_paths(&units("C:\\Docs\0a.txt\0Żaba.txt")), ["C:\\Docs\\a.txt", "C:\\Docs\\Żaba.txt"]);
+        assert_eq!(chosen_paths(&units("C:\\\0a.txt\0b.txt")), ["C:\\a.txt", "C:\\b.txt"]);
+        assert_eq!(chosen_paths(&[0, 0]), Vec::<String>::new());
+    }
+
+    /// GetResults gives every file chosen, GetResult the first.
+    #[test]
+    fn get_results_gives_every_file_chosen() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        assert_eq!(create(&ctx, &mut memory, false, &IID_IFILE_OPEN_DIALOG, OUT), S_OK);
+        let dialog = memory.read_u32(OUT).unwrap();
+        if let Some(Object::Dialog(d, _)) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&dialog) {
+            d.result = Some("C:\\Docs\\a.txt".into());
+            d.results = vec!["C:\\Docs\\a.txt".into(), "C:\\Docs\\b.txt".into()];
+        }
+        assert_eq!(call(&ctx, &mut memory, "FileDialog_GetResults", &[dialog, OUT]), S_OK);
+        let array = memory.read_u32(OUT).unwrap();
+        call(&ctx, &mut memory, "ShellItemArray_GetCount", &[array, OUT]);
+        assert_eq!(memory.read_u32(OUT), Some(2));
+        call(&ctx, &mut memory, "ShellItemArray_GetItemAt", &[array, 1, OUT]);
+        let item = memory.read_u32(OUT).unwrap();
+        call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[item, SIGDN_FILESYSPATH, OUT]);
+        let text = memory.read_u32(OUT).unwrap();
+        assert_eq!(read_string(&mut memory, text), "C:\\Docs\\b.txt");
     }
 
     /// Guest memory anywhere in the address space.
