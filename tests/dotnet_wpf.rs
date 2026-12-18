@@ -115,9 +115,18 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     let clicked = shots.join("dotnet-wpf-clicked.ppm");
     let spaced = shots.join("dotnet-wpf-space.ppm");
     let typed = shots.join("dotnet-wpf-typed.ppm");
-    for path in [&shot, &clicked, &spaced, &typed] {
+    // A step out of time ends the script there (OTW_INPUT_FAIL_FAST, #745):
+    // its screenshots are taken at once, its keys dropped. The program
+    // ends only through the last of them (Escape closes its window), so
+    // the runner writes the step to `failed` (OTW_INPUT_FAIL_FILE) and
+    // the test fails as soon as it is there, naming it, rather than
+    // waiting out the 900 s it gives the program to end (#758).
+    let failed = shots.join("dotnet-wpf-failed.txt");
+    for path in [&shot, &clicked, &spaced, &typed, &failed] {
         let _ = fs::remove_file(path);
     }
+    std::env::set_var("OTW_INPUT_FAIL_FAST", "1");
+    std::env::set_var("OTW_INPUT_FAIL_FILE", &failed);
     std::env::set_var(
         "OTW_INPUT",
         format!(
@@ -143,7 +152,17 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
         let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt").as_bytes(), shared).unwrap();
         let _ = exited.send(vm.run().map(|e| e.exit_code).map_err(|e| format!("{e:?}")));
     });
-    let exit = exit.recv_timeout(std::time::Duration::from_secs(900));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(900);
+    let exit = loop {
+        match exit.recv_timeout(std::time::Duration::from_millis(250)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if std::time::Instant::now() < deadline => {}
+            other => break other,
+        }
+        if let Ok(step) = fs::read_to_string(&failed) {
+            let report = fs::read_to_string(drive.join("TEMP/report.txt")).unwrap_or_default();
+            panic!("the script's step `{}` ran out of time: the script ended there (OTW_INPUT_FAIL_FAST) and the program, which ends only through its last keys, was not waited for; screenshots in {}\nreport:\n{report}", step.trim(), shots.display());
+        }
+    };
     let report = fs::read_to_string(drive.join("TEMP/report.txt")).unwrap_or_default();
     eprintln!("report:\n{report}");
     // It ends on its own once its window has closed, with Main's 0.
