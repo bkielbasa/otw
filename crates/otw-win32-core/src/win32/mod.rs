@@ -765,6 +765,9 @@ pub struct SentMessage {
     pub callback: Option<(u32, u64)>,
     /// Sent with SendNotifyMessage: nobody waits for its result (#847).
     pub notify: bool,
+    /// The WM_NCDESTROY of a window whose parent's thread ended (#856):
+    /// the window is gone once its own thread has carried it out.
+    pub destroys: bool,
 }
 
 /// A message from another thread (or process) that a thread is carrying
@@ -1060,6 +1063,10 @@ pub struct GuiState {
     /// The thread delivering a sent message itself (its receiver never
     /// came to fetch it).
     pub sending_here: u32,
+    /// Hooks other threads set for a thread that ended since (#856):
+    /// UnhookWindowsHookEx refuses each once, without an error code, as
+    /// measured on Windows (threadend.c).
+    pub dead_hooks: Vec<u32>,
     /// Raw host input waiting to be turned into messages.
     pub input: VecDeque<RawInput>,
     /// When `input` last went from empty to not (how long input waits
@@ -1259,6 +1266,7 @@ impl Default for GuiState {
             remote: HashMap::new(),
             remote_sends: Vec::new(),
             sending_here: 0,
+            dead_hooks: Vec::new(),
             input: VecDeque::new(),
             input_since: None,
             held: VecDeque::new(),

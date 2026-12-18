@@ -332,6 +332,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                         remote: message.id,
                         // (A marker: InSendMessageEx says ISMEX_CALLBACK.)
                         callback: (message.kind == Kind::Callback).then_some((0, 0)),
+                        destroys: false,
                     });
                 }
             }

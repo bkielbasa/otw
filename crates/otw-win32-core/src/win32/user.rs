@@ -31,6 +31,8 @@ pub mod rtl;
 pub mod scrollinfo;
 #[cfg(test)]
 mod sendmsg_tests;
+#[cfg(test)]
+mod threadend_tests;
 
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;
@@ -2414,6 +2416,10 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         // What a 64-bit procedure answered, whole.
         let whole = if ctx.shared.borrow().x64 { crate::win32::x64::result_whole(ctx, result) } else { u64::from(result) };
         done(ctx);
+        // Its parent's thread ended (#856): WM_NCDESTROY was all it got.
+        if entry.destroys {
+            destroy_window_record(ctx, entry.hwnd);
+        }
         // The sender has the procedure's result, unless ReplyMessage gave
         // it one already (#847), nobody waits for one (SendNotifyMessage)
         // or the sender took its message back (#846).
@@ -2506,6 +2512,7 @@ pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
                 since,
                 remote: 0,
                 callback: Some((callback, data)),
+                destroys: false,
             });
             drop(shared);
             crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
@@ -3853,6 +3860,194 @@ fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     // Its notification-area icons go with it.
     shared.gui.forget_tray_window(hwnd);
     shared.gui.mark_dirty();
+}
+
+/// Thread `thread` ended (#856): its windows are destroyed, as measured
+/// on Windows (scripts/windows-oracle/threadend.c, testdata/
+/// threadend-windows.txt; the same for a thread that returns, calls
+/// ExitThread or is ended with TerminateThread). No window of the thread
+/// gets a message (no WM_DESTROY, no WM_NCDESTROY, and no WM_PARENTNOTIFY
+/// for its child of another thread's window): they are gone at once, the
+/// messages posted to them with them. Another thread's child of one of
+/// them gets WM_NCDESTROY alone, when its own thread next looks for
+/// messages, and is gone then; another thread's popup one of them owned
+/// stays, owned by nobody. The hooks the thread set go (and those set for
+/// it), its timers, the caret, the capture and the focus if they were
+/// its windows'; when its window was the active one, another is
+/// activated by that window's own thread when it next looks. Senders
+/// waiting for its windows are let go (`cross`), and what it was sending
+/// is taken back.
+pub fn thread_ended(ctx: &ApiContext, thread: u32) {
+    let pid = ctx.shared.borrow().pid;
+    let (own, orphans, senders, afar) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let main = shared.main_thread;
+        let gui = &mut shared.gui;
+        let of_thread = |w: &GuestWindow| w.thread == thread || (w.thread == 0 && thread == main);
+        let own: Vec<u32> = gui.windows.iter().filter(|w| of_thread(w)).map(|w| w.hwnd).collect();
+        let mut afar: Vec<u64> = Vec::new();
+        // Hooks: its own are gone (UnhookWindowsHookEx: no such hook);
+        // one being called goes when it returns (#793).
+        let running: Vec<u32> = gui.running_hooks.iter().map(|r| r.handle).collect();
+        let mut dead = Vec::new();
+        gui.hooks.retain_mut(|h| {
+            if h.owner == thread && h.thread != thread {
+                if running.contains(&h.handle) {
+                    h.proc_va = 0;
+                    return true;
+                }
+                return false;
+            }
+            if h.thread == thread && h.thread != 0 {
+                if h.owner != thread {
+                    dead.push(h.handle);
+                }
+                return false;
+            }
+            true
+        });
+        gui.dead_hooks.extend(dead);
+        gui.timers.retain(|t| t.thread != thread || t.thread == 0);
+        gui.thread_posted.retain(|(t, _)| *t != thread);
+        // Other processes' messages it was carrying out, or was to
+        // (#857): their senders are told that nothing answers.
+        afar.extend(gui.receiving.iter().filter(|r| r.thread == thread && r.remote != 0).map(|r| r.remote));
+        afar.extend(gui.sent.iter().filter(|s| s.remote != 0 && s.from == 0 && own.contains(&s.hwnd)).map(|s| s.remote));
+        gui.sent.retain(|s| !(s.remote != 0 && s.from == 0 && own.contains(&s.hwnd)));
+        // (Its own SendMessageCallback ones to other processes.)
+        gui.sent.retain(|s| !(s.remote != 0 && s.from == thread));
+        gui.receiving.retain(|r| r.thread != thread);
+        // What it was sending: one not begun is not delivered, one being
+        // carried out goes on (ISMEX_REPLIED).
+        let sending: Vec<u64> = gui.sent.iter().filter(|s| s.from == thread && s.remote == 0).map(|s| s.id).collect();
+        gui.sent.retain(|s| !(sending.contains(&s.id) && !s.taken));
+        gui.sent.retain(|s| !(s.from == thread && s.remote == 0 && s.taken && (s.notify || s.callback.is_some())));
+        for receiving in gui.receiving.iter_mut().filter(|r| sending.contains(&r.id)) {
+            receiving.flags |= ISMEX_REPLIED;
+        }
+        // What was sent to its windows without waiting goes; who waits
+        // is woken and finds the thread gone (`cross`).
+        gui.sent.retain(|s| !(s.to == thread && s.remote == 0 && (s.notify || s.callback.is_some()) && !s.destroys));
+        let senders: Vec<u32> = gui.sent.iter().filter(|s| s.to == thread && s.remote == 0).map(|s| s.from).collect();
+        if own.is_empty() {
+            (own, Vec::new(), senders, afar)
+        } else {
+            // Other threads' windows inside its windows (deepest first),
+            // and other threads' popups its windows own.
+            let mut orphans: Vec<(u32, u32)> = Vec::new();
+            let mut stack: Vec<u32> = own.clone();
+            while let Some(parent) = stack.pop() {
+                for kid in gui.windows.iter().filter(|w| w.parent == parent && w.style & WS_CHILD != 0) {
+                    if !own.contains(&kid.hwnd) && !orphans.iter().any(|(h, _)| *h == kid.hwnd) {
+                        orphans.push((kid.hwnd, if kid.thread == 0 { main } else { kid.thread }));
+                        stack.push(kid.hwnd);
+                    }
+                }
+            }
+            orphans.reverse();
+            for window in gui.windows.iter_mut() {
+                if own.contains(&window.owner) && !own.contains(&window.hwnd) {
+                    window.owner = 0;
+                }
+                if orphans.iter().any(|(h, _)| *h == window.hwnd) {
+                    window.visible = false;
+                }
+            }
+            (own, orphans, senders, afar)
+        }
+    };
+    for id in afar {
+        crate::win32::xmsg::receiver_gone(ctx, id);
+    }
+    // (What it sent to other processes and waited for.)
+    let pending: Vec<crate::win32::xmsg::Pending> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let (gone, kept) = std::mem::take(&mut shared.gui.remote_sends).into_iter().partition(|p| p.thread == thread);
+        shared.gui.remote_sends = kept;
+        gone
+    };
+    for sent in pending {
+        crate::win32::xmsg::abandon(sent.target, sent.id);
+    }
+    for from in senders {
+        crate::win32::sync::wake(ctx, sent_wake_key(from), true);
+    }
+    if own.is_empty() {
+        return;
+    }
+    if std::env::var_os("OTW_TRACE_THREADS").is_some() || std::env::var_os("OTW_TRACE_MSG").is_some() {
+        eprintln!("[thread] thread {thread} ended: its windows {own:x?} are destroyed");
+    }
+    // The window activated in place of one of its windows.
+    let next = {
+        let shared = ctx.shared.borrow();
+        let gui = &shared.gui;
+        let active = gui.active_hwnd;
+        if active != 0 && (own.contains(&active) || own.iter().any(|&h| is_descendant(gui, active, h))) {
+            Some(other_window_but(gui, &own, &orphans))
+        } else {
+            None
+        }
+    };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let gui = &mut shared.gui;
+        let inside = |gui: &GuiState, hwnd: u32| hwnd != 0 && (own.contains(&hwnd) || own.iter().any(|&h| is_descendant(gui, hwnd, h)));
+        if inside(gui, gui.capture) {
+            gui.capture = 0;
+        }
+        if inside(gui, gui.focus_hwnd) {
+            gui.focus_hwnd = 0;
+        }
+        if own.contains(&gui.main_hwnd) {
+            gui.main_hwnd = 0;
+        }
+        if let Some(next) = next {
+            gui.active_hwnd = 0;
+            gui.pending_activate = next;
+            gui.pending_restore = false;
+        }
+        if gui.pending_activate.is_some_and(|h| own.contains(&h)) {
+            gui.pending_activate = None;
+        }
+        // Another thread's child gets its WM_NCDESTROY from its thread.
+        for &(hwnd, to) in &orphans {
+            gui.next_sent += 1;
+            let id = gui.next_sent;
+            gui.sent.push(crate::win32::SentMessage { id, from: 0, to, hwnd, message: WM_NCDESTROY, notify: true, destroys: true, ..Default::default() });
+        }
+    }
+    for &hwnd in &own {
+        crate::win32::clipboard::owner_window_gone(ctx, hwnd);
+        let top = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & WS_CHILD == 0);
+        destroy_window_record(ctx, hwnd);
+        if top {
+            crate::win32::foreground::window_gone(pid, hwnd);
+        }
+    }
+    if !orphans.is_empty() || next.is_some() {
+        crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+    }
+}
+
+/// The topmost window that can be activated and is none of `own` nor of
+/// `orphans` (see [`thread_ended`]).
+fn other_window_but(gui: &GuiState, own: &[u32], orphans: &[(u32, u32)]) -> Option<u32> {
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+    gui.windows
+        .iter()
+        .rev()
+        .find(|w| {
+            !own.contains(&w.hwnd)
+                && !orphans.iter().any(|(o, _)| *o == w.hwnd)
+                && (w.parent == 0 || w.style & WS_CHILD == 0)
+                && w.visible
+                && !w.minimized
+                && !w.disabled
+                && w.ex_style & WS_EX_NOACTIVATE == 0
+                && w.class != "#32768"
+        })
+        .map(|w| w.hwnd)
 }
 
 /// A destroyed window's messages leave its thread's queue, as Windows
@@ -8793,6 +8988,11 @@ fn dispatch_call(
             if is_window(ctx, args[0]) && cbt_refuses(ctx, memory, HCBT_DESTROYWND, args[0], 0) {
                 return ok(0);
             }
+            // No such window (its thread ended, #856; destroyed before).
+            if names_no_window(ctx, args[0]) {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                return ok(0);
+            }
             ok(destroy_window(ctx, memory, args[0]) as u32)
         }
         "ShowWindow" => ok(show_window(ctx, memory, args[0], args[1]) as u32),
@@ -9822,6 +10022,12 @@ fn dispatch_call(
                 crate::win32::xmsg::deliver_to(pid, message);
                 return ok(1);
             }
+            // A thread of this process that ended (#856):
+            // ERROR_INVALID_THREAD_ID.
+            if crate::win32::sync::thread_ended(ctx, args[0]) {
+                ctx.shared.borrow_mut().last_error = 1444;
+                return ok(0);
+            }
             if crate::win32::sync::thread_exists(ctx, args[0]) {
                 let message = GuestMessage { hwnd: 0, message: args[1], wparam: args[2], lparam: args[3] };
                 ctx.shared.borrow_mut().gui.thread_posted.push_back((args[0], message));
@@ -9880,6 +10086,12 @@ fn dispatch_call(
         "UnhookWindowsHookEx" => {
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
+            // A hook for a thread that ended since: refused, the last
+            // error left as it was (#856, threadend.c).
+            if let Some(index) = gui.dead_hooks.iter().position(|&h| h == args[0]) {
+                gui.dead_hooks.swap_remove(index);
+                return ok(0);
+            }
             if !gui.hooks.iter().any(|h| h.handle == args[0] && h.proc_va != 0) {
                 // ERROR_INVALID_HOOK_HANDLE
                 drop(shared);
@@ -9927,6 +10139,11 @@ fn dispatch_call(
             ok(crate::win32::x64::give_back(ctx, id))
         }
         "KillTimer" => {
+            // The timer of a window that is no more (#856).
+            if args[0] != 0 && names_no_window(ctx, args[0]) {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                return ok(0);
+            }
             let id = crate::win32::x64::whole(ctx, args[1]);
             let mut shared = ctx.shared.borrow_mut();
             let before = shared.gui.timers.len();

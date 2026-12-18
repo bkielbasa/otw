@@ -1,0 +1,103 @@
+pointer size 8
+the main thread's window in front: foreground WM
+# the worker's own windows: A, its child C, its owned popup P, the message-only O
+returns: at once: IsWindow(A)=0 IsWindow(C)=0 IsWindow(P)=0 IsWindow(O)=0
+  WM on the main thread: WM_ACTIVATEAPP 1
+  WM on the main thread: WM_NCACTIVATE 1
+  WM on the main thread: WM_ACTIVATE 1, the other none
+  WM on the main thread: WM_SETFOCUS from none
+returns: after the main thread looked: IsWindow(A)=0 IsWindow(C)=0 IsWindow(P)=0 IsWindow(O)=0
+returns: GetWindowThreadProcessId(A)=0, error 1400
+returns: SendMessage(A)=0, error 1400
+returns: PostMessage(A)=0, error 1400
+returns: SendNotifyMessage(A)=0, error 1400
+returns: KillTimer(A)=0, error 1400
+returns: PostThreadMessage(the worker)=0, error 1444
+returns: EnumThreadWindows(the worker)=1, error 87, 0 windows
+returns: DestroyWindow(A)=0, error 1400
+ExitThread: at once: IsWindow(A)=0 IsWindow(C)=0 IsWindow(P)=0 IsWindow(O)=0
+  WM on the main thread: WM_ACTIVATEAPP 1
+  WM on the main thread: WM_NCACTIVATE 1
+  WM on the main thread: WM_ACTIVATE 1, the other none
+  WM on the main thread: WM_SETFOCUS from none
+ExitThread: after the main thread looked: IsWindow(A)=0 IsWindow(C)=0 IsWindow(P)=0 IsWindow(O)=0
+ExitThread: GetWindowThreadProcessId(A)=0, error 1400
+ExitThread: SendMessage(A)=0, error 1400
+ExitThread: PostMessage(A)=0, error 1400
+ExitThread: SendNotifyMessage(A)=0, error 1400
+ExitThread: KillTimer(A)=0, error 1400
+ExitThread: PostThreadMessage(the worker)=0, error 1444
+ExitThread: EnumThreadWindows(the worker)=1, error 87, 0 windows
+ExitThread: DestroyWindow(A)=0, error 1400
+TerminateThread: at once: IsWindow(A)=0 IsWindow(C)=0 IsWindow(P)=0 IsWindow(O)=0
+  WM on the main thread: WM_ACTIVATEAPP 1
+  WM on the main thread: WM_NCACTIVATE 1
+  WM on the main thread: WM_ACTIVATE 1, the other none
+  WM on the main thread: WM_SETFOCUS from none
+TerminateThread: after the main thread looked: IsWindow(A)=0 IsWindow(C)=0 IsWindow(P)=0 IsWindow(O)=0
+TerminateThread: GetWindowThreadProcessId(A)=0, error 1400
+TerminateThread: SendMessage(A)=0, error 1400
+TerminateThread: PostMessage(A)=0, error 1400
+TerminateThread: SendNotifyMessage(A)=0, error 1400
+TerminateThread: KillTimer(A)=0, error 1400
+TerminateThread: PostThreadMessage(the worker)=0, error 1444
+TerminateThread: EnumThreadWindows(the worker)=1, error 87, 0 windows
+TerminateThread: DestroyWindow(A)=0, error 1400
+# windows across threads: the main thread's child MC and owned popup MP of the worker's A; the worker's child TC and owned popup TP of the main thread's WM
+returns: at once: IsWindow(A)=0 IsWindow(MC)=1 IsWindow(MP)=1 IsWindow(TC)=0 IsWindow(TP)=0
+  MC on the main thread: WM_NCDESTROY
+returns: after the main thread looked: IsWindow(A)=0 IsWindow(MC)=0 IsWindow(MP)=1 IsWindow(TC)=0 IsWindow(TP)=0
+  MP on the main thread: WM_DESTROY
+  MP on the main thread: WM_NCDESTROY
+ExitThread: at once: IsWindow(A)=0 IsWindow(MC)=1 IsWindow(MP)=1 IsWindow(TC)=0 IsWindow(TP)=0
+  MC on the main thread: WM_NCDESTROY
+ExitThread: after the main thread looked: IsWindow(A)=0 IsWindow(MC)=0 IsWindow(MP)=1 IsWindow(TC)=0 IsWindow(TP)=0
+  MP on the main thread: WM_DESTROY
+  MP on the main thread: WM_NCDESTROY
+TerminateThread: at once: IsWindow(A)=0 IsWindow(MC)=1 IsWindow(MP)=1 IsWindow(TC)=0 IsWindow(TP)=0
+  MC on the main thread: WM_NCDESTROY
+TerminateThread: after the main thread looked: IsWindow(A)=0 IsWindow(MC)=0 IsWindow(MP)=1 IsWindow(TC)=0 IsWindow(TP)=0
+  MP on the main thread: WM_DESTROY
+  MP on the main thread: WM_NCDESTROY
+# hooks
+returns: before: the worker's hooks for the main thread: set 1 and 1, called 1 and 1 times; the main thread's for the worker: set 1
+returns: after: the worker's hooks called 0 and 0 times
+returns: UnhookWindowsHookEx(the worker's WH_GETMESSAGE for the main thread)=0, error 1404
+returns: UnhookWindowsHookEx(the worker's WH_CALLWNDPROC for the main thread)=0, error 1404
+returns: UnhookWindowsHookEx(the main thread's for the worker)=0, error 57005
+ExitThread: before: the worker's hooks for the main thread: set 1 and 1, called 1 and 1 times; the main thread's for the worker: set 1
+ExitThread: after: the worker's hooks called 0 and 0 times
+ExitThread: UnhookWindowsHookEx(the worker's WH_GETMESSAGE for the main thread)=0, error 1404
+ExitThread: UnhookWindowsHookEx(the worker's WH_CALLWNDPROC for the main thread)=0, error 1404
+ExitThread: UnhookWindowsHookEx(the main thread's for the worker)=0, error 57005
+TerminateThread: before: the worker's hooks for the main thread: set 1 and 1, called 1 and 1 times; the main thread's for the worker: set 1
+TerminateThread: after: the worker's hooks called 0 and 0 times
+TerminateThread: UnhookWindowsHookEx(the worker's WH_GETMESSAGE for the main thread)=0, error 1404
+TerminateThread: UnhookWindowsHookEx(the worker's WH_CALLWNDPROC for the main thread)=0, error 1404
+TerminateThread: UnhookWindowsHookEx(the main thread's for the worker)=0, error 57005
+# the foreground, the active window, the focus and the capture
+returns: before, on the worker: foreground A, active A, focus C, capture A
+returns: at once: foreground none, the main thread's active none, focus none, capture none
+  WM on the main thread: WM_ACTIVATEAPP 1
+  WM on the main thread: WM_NCACTIVATE 1
+  WM on the main thread: WM_ACTIVATE 1, the other none
+  WM on the main thread: WM_SETFOCUS from none
+returns: after the main thread looked: foreground WM, the main thread's active WM, focus WM, capture none
+returns: the main thread's window asked to the front: foreground WM
+ExitThread: before, on the worker: foreground A, active A, focus C, capture A
+ExitThread: at once: foreground none, the main thread's active none, focus none, capture none
+  WM on the main thread: WM_ACTIVATEAPP 1
+  WM on the main thread: WM_NCACTIVATE 1
+  WM on the main thread: WM_ACTIVATE 1, the other none
+  WM on the main thread: WM_SETFOCUS from none
+ExitThread: after the main thread looked: foreground WM, the main thread's active WM, focus WM, capture none
+ExitThread: the main thread's window asked to the front: foreground WM
+TerminateThread: before, on the worker: foreground A, active A, focus C, capture A
+TerminateThread: at once: foreground none, the main thread's active none, focus none, capture none
+  WM on the main thread: WM_ACTIVATEAPP 1
+  WM on the main thread: WM_NCACTIVATE 1
+  WM on the main thread: WM_ACTIVATE 1, the other none
+  WM on the main thread: WM_SETFOCUS from none
+TerminateThread: after the main thread looked: foreground WM, the main thread's active WM, focus WM, capture none
+TerminateThread: the main thread's window asked to the front: foreground WM
+done

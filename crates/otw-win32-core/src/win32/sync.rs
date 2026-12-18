@@ -1622,6 +1622,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     // So are the ones other processes share that it held (their waiters,
     // in every process, are woken).
     crate::win32::kobj::with(|k| k.abandon(|owner, _| owner == thread));
+    // Its windows are destroyed, its hooks and timers go (#856).
+    crate::win32::user::thread_ended(ctx, thread);
     // What only its wait held goes.
     sweep(ctx);
 }

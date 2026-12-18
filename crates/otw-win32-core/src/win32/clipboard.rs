@@ -553,10 +553,19 @@ pub fn window_destroyed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
         }
         crate::win32::user::send(ctx, memory, hwnd, WM_RENDERALLFORMATS, 0, 0);
     }
+    drop(system);
+    owner_window_gone(ctx, hwnd);
+}
+
+/// The window `hwnd` is gone without a word (its thread ended, #856): if
+/// it owned the clipboard nobody does now, and what it promised and did
+/// not render is gone.
+pub fn owner_window_gone(ctx: &ApiContext, hwnd: u32) {
+    let system = ctx.shared.borrow().clipboard.system.clone();
     let mut shared = ctx.shared.borrow_mut();
     let local = &mut shared.clipboard;
     system.with(|s| {
-        if s.owner != hwnd {
+        if hwnd == 0 || s.owner != hwnd {
             return;
         }
         s.owner = 0;

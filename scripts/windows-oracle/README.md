@@ -23,6 +23,8 @@ compare with it.
 | `guests.py` | OTW's own guest programs from `binaries/guests` (WCTOMB, ARGV32, MIRROR, USP, HOOKS), run as their tests run them under OTW, each with a time limit: exit code and output, to compare with what the tests in `tests/` expect (#781). USP gets `fonts/DejaVuSans.ttf` and `fonts/Carlito-Regular.ttf` beside it and loads them (AddFontResourceExW), so its glyph numbers are the same fonts' on Windows and OTW (#829). `HOOKS.EXE inject` drives itself there (SendInput works on the runner's session): what a WH_KEYBOARD_LL hook, the window and GetKeyState/GetAsyncKeyState get for 61 KEYBDINPUTs (#840) | not kept: differences are filed as issues; the lines are in `tests/hooks_guest.rs` and `inputhook.rs`'s tests |
 | `uspprobe.c` | Uniscribe and GDI's complex text, printed for a few fonts (Tahoma, Segoe UI, the System font, and OTW's DejaVu Sans, Carlito, Caladea and Liberation Sans loaded from `fonts/`): ScriptItemize(OpenType)'s items through bidi controls, ScriptShape/Place(OpenType) with tags and feature ranges, the SCRIPT_STATE flags, ScriptBreak of Thai, digit substitution, ScriptJustify and SSA_FIT, SSA_HOTKEY's edges and underline, the edges and hits inside clusters, kashida; TextOutW of bidi controls, ETO_RTLREADING/TA_RTLREADING/DT_RTLREADING of Latin text, ETO_PDY, DrawTextW's prefix underline and kerning, and GetCharacterPlacementW with each GCP_ flag, on a raster font too (#829, #816, #817, #833, #853, #850, #852, #851, #849) | inline, in the tests of `crates/otw-win32-dwrite/src/win32/usp10*` and `crates/otw-win32-core/src/win32/{lpk,misc}.rs`, each citing its run |
 | `sendmsg.c` | messages between threads: SendMessageTimeout's return value, last error, result and when it comes back, with each SMTO flag, to a thread that is idle, does not look for messages (in its loop, in a procedure, begun on the message), is not responding, leaves or destroys its window; what becomes of a message whose sender gave up; InSendMessage, InSendMessageEx and ReplyMessage inside each kind of message (SendMessage, SendMessageTimeout, SendNotifyMessage, SendMessageCallback, PostMessage; same thread, another thread, another process), before and after a reply, and in messages nested in a sent one (#846, #847) | `crates/otw-win32-core/src/win32/testdata/sendmsg-windows.txt`, compared line by line in `user/sendmsg_tests.rs` |
+| `sendmsg.c` run as `sendmsg.exe process` | the same to a window of another process, more of it (#857): SendMessageTimeout's flags to a receiver that does not look, is not responding, has begun the message, sends back; the receiver's thread or whole process ending (a third process, `sendmsg.exe victim`) with the message begun or not; wParam, lParam and results wider than 32 bits with each way of sending; a window that is no more | `crates/otw-win32-core/src/win32/testdata/sendmsg-process-windows.txt` (compared in `user/sendmsg_tests.rs`) |
+| `threadend.c` | what becomes of a thread's windows when it ends (returns, ExitThread, TerminateThread; #856): which are still windows (its own top-level, child, owned and message-only ones; another thread's child and owned popup of its window; its child and owned popup of another thread's window), every WM_DESTROY, WM_NCDESTROY, WM_PARENTNOTIFY, activation, focus and capture message any procedure got and on which thread, what the calls naming such a window or thread answer, the hooks it set and those set for it, and the foreground, active, focus and capture windows afterwards | `crates/otw-win32-core/src/win32/testdata/threadend-windows.txt` (compared in `user/threadend_tests.rs`) |
 
 ## Running it
 
@@ -214,3 +216,25 @@ ScriptItemize around digits with fDigitSubstitute and fNumericOverride
 position (`letter`), ScriptJustify, SSA_FIT and GCP_KASHIDA of 60 words
 (`kashida`; not yet used: #849, #833). The last run's USP and USP32:
 470 checks, 0 failed.
+Runs 50343613390, 50344331842 and 50344909612 (2026-12-18, Windows Server
+2025 10.0.26100.34034, `cl /nologo /W3 threadend.c user32.lib` and
+`cl /nologo /W3 sendmsg.c user32.lib`, run as `threadend.exe > threadend.txt`
+and `sendmsg.exe process > sendmsg-process.txt 2> ms.txt` for x64 and x86
+(`ilammy/msvc-dev-cmd` with each `arch`), from a workflow of its own on
+branch `ci-856`): #856 and #857. The third's 64-bit output is kept; the
+32-bit one is the same but for the high halves. threadend.txt was the
+same in all three. In the first, sendmsg.c's sender waited for the
+receiver after each call of the "not responding" section (its lines were
+of a receiver that was free again); in the second the receiving process's
+first thread had no window and looked for no messages, in the third it
+did, as in the other mode: the same lines. What it settled: a thread's
+windows are destroyed when it ends, however it ends, without a message to
+any of them; another thread's child of one gets WM_NCDESTROY alone when
+its thread next looks, another thread's owned popup stays; the thread's
+hooks go; another thread's window is activated when it looks. To another
+process's window SendMessageTimeout's time limit, SMTO_BLOCK and
+SMTO_ERRORONEXIT work as between threads, but a thread that is not
+responding (IsHungAppWindow TRUE) counted as responding for
+SMTO_ABORTIFHUNG (which waited its whole time: ERROR_TIMEOUT) and
+SMTO_NOTIMEOUTIFNOTHUNG (which waited until the thread looked again),
+unlike for a window of the sender's own process (run 50331415695).

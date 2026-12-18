@@ -702,8 +702,8 @@ fn a_receiver_that_goes(ptr: u32) {
     p.timed("destroyed", WR, M_PROBE, 0, 0, 1000);
     let mut ours = senders(p.lines());
     // Its thread leaves inside the procedure (ExitThread): the message
-    // was begun and is never answered. (Windows destroys the windows of a
-    // thread that ends; OTW does not yet, #856: the test takes it away.)
+    // was begun and is never answered. The thread's windows go with it
+    // (#856).
     let ended = |p: &mut Program| {
         crate::win32::sync::new_thread_handle(&p.ctx, RECEIVER);
         crate::win32::sync::thread_exited(&p.ctx, RECEIVER, 3);
@@ -719,7 +719,6 @@ fn a_receiver_that_goes(ptr: u32) {
         p.send(call, 3000, &[&|p: &mut Program| {
             p.ctx.shared.borrow_mut().gui.sent[0].taken = true;
             ended(p);
-            gone(p);
         }]);
         let there = p.api("IsWindow", &[u64::from(WR)]);
         p.line(format!("leaves inside: IsWindow={there}"));
@@ -738,8 +737,9 @@ fn a_receiver_that_goes(ptr: u32) {
             p.send(call, 3000, &[&|p: &mut Program| {
                 if name == "leaves" {
                     ended(p);
+                } else {
+                    gone(p);
                 }
-                gone(p);
             }]);
             let there = p.api("IsWindow", &[u64::from(WR)]);
             p.line(format!("{name}: IsWindow={there}"));
