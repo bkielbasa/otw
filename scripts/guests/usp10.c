@@ -25,6 +25,11 @@
  * It saves the picture as USP10.BMP beside itself (top: ScriptStringOut
  * with fallback fonts; then the item chain in the DC's font alone, a
  * character it lacks drawn as the default glyph; then the OpenType rows).
+ * Below them (#795): an "&File" menu string in each SSA_HOTKEY mode
+ * (DrawTextW's prefix underline), SSA_FIT to a wider and a narrower
+ * width, the caller's piDx, SSA_DZWG, numbers beside Hebrew at bidi
+ * level 2, fOverrideDirection, fDigitSubstitute's Arabic digits, and the
+ * System raster font, measured and drawn as TextOutW and DrawTextW.
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
@@ -50,7 +55,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 480
+#define H 820
 
 static DWORD *bits_a, *bits_b;
 
@@ -391,6 +396,207 @@ static void helpers(void) {
     check(ScriptApplyDigitSubstitution(&sds, &control, &state) == S_OK, "ScriptApplyDigitSubstitution", -1);
 }
 
+/* A string's analysis on `dc` with these flags, the caller's control,
+ * state and widths; its size printed. */
+static SCRIPT_STRING_ANALYSIS analyse(HDC dc, const WCHAR *s, DWORD flags, int width, SCRIPT_CONTROL *control, SCRIPT_STATE *state, const int *dx, const char *what) {
+    int n = lstrlenW(s);
+    SCRIPT_STRING_ANALYSIS ssa = 0;
+    HRESULT hr = ScriptStringAnalyse(dc, s, n, n * 2 + 16, -1, SSA_GLYPHS | flags, width, control, state, dx, 0, 0, &ssa);
+    check(hr == S_OK && ssa, what, -1);
+    if (hr != S_OK)
+        return 0;
+    const SIZE *size = ScriptString_pSize(ssa);
+    int widths[64] = {0};
+    ScriptStringGetLogicalWidths(ssa, widths);
+    printf("%s: hr=%08lx size %ldx%ld out chars %d widths", what, hr, size->cx, size->cy, *ScriptString_pcOutChars(ssa));
+    for (int k = 0; k < n && k < 64; k++)
+        printf(" %d", widths[k]);
+    printf("\n");
+    return ssa;
+}
+
+static int width_of(SCRIPT_STRING_ANALYSIS ssa) {
+    return ssa ? ScriptString_pSize(ssa)->cx : -1;
+}
+
+static int extent(HDC dc, const WCHAR *s) {
+    SIZE ext;
+    GetTextExtentPoint32W(dc, s, lstrlenW(s), &ext);
+    return ext.cx;
+}
+
+/* Rows y..y+h of the first picture with any ink (not white). */
+static int inked_rows(int y, int h) {
+    int rows = 0;
+    for (int r = y; r < y + h; r++)
+        for (int c = 0; c < W; c++)
+            if ((bits_a[r * W + c] & 0xFFFFFF) != 0xFFFFFF) {
+                rows++;
+                break;
+            }
+    return rows;
+}
+
+/* SSA_HOTKEY, SSA_HIDEHOTKEY and SSA_HOTKEYONLY on a menu string, SSA_FIT
+ * to a wider and a narrower width, the caller's piDx, SSA_DZWG, numbers
+ * at bidi level 2, fOverrideDirection and fDigitSubstitute, and the
+ * System raster font. */
+static void controls(HDC dc, HDC ref, int y) {
+    RECT r;
+    /* "&File": the '&' hidden, the F underlined as DrawText underlines it. */
+    static const DWORD modes[] = {0, SSA_HOTKEY, SSA_HIDEHOTKEY, SSA_HOTKEYONLY};
+    static const char *names[] = {"none", "SSA_HOTKEY", "SSA_HIDEHOTKEY", "SSA_HOTKEYONLY"};
+    int file = extent(ref, L"File"), amp_file = extent(ref, L"&File");
+    for (int m = 0; m < 4; m++) {
+        char what[64];
+        sprintf(what, "hotkey %s", names[m]);
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, L"&File", modes[m], 0, 0, 0, 0, what);
+        if (!ssa)
+            continue;
+        int cx = width_of(ssa), x0 = 0, x1 = 0;
+        ScriptStringCPtoX(ssa, 1, FALSE, &x0);
+        ScriptStringCPtoX(ssa, 1, TRUE, &x1);
+        printf("%s: F at %d-%d\n", what, x0, x1);
+        check(cx == (m ? file : amp_file), m ? "a hotkey string is as wide as the text without '&'" : "without SSA_HOTKEY the '&' is drawn", -1);
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        if (m == 1) {
+            SetRect(&r, 10, y, 300, y + 30);
+            DrawTextW(ref, L"&File", -1, &r, DT_SINGLELINE | DT_NOCLIP | DT_LEFT | DT_TOP);
+            int same = same_rows(y, 30);
+            printf("%s %s DrawTextW\n", what, same ? "draws as" : "differs from");
+            check(same, "SSA_HOTKEY draws DrawTextW's prefix underline", -1);
+        } else if (m == 2) {
+            TextOutW(ref, 10, y, L"File", 4);
+            int same = same_rows(y, 30);
+            printf("%s %s TextOutW of File\n", what, same ? "draws as" : "differs from");
+            check(same, "SSA_HIDEHOTKEY draws the text without '&'", -1);
+        } else if (m == 3) {
+            int rows = inked_rows(y, 30);
+            printf("%s: %d inked rows\n", what, rows);
+            check(rows >= 1 && rows <= 2, "SSA_HOTKEYONLY draws the underline alone", -1);
+        } else {
+            TextOutW(ref, 10, y, L"&File", 5);
+        }
+        ScriptStringFree(&ssa);
+        y += 30;
+    }
+    /* SSA_FIT: justified to 40 pixels more, and to 10 less. */
+    const WCHAR *fit = L"Fit this line";
+    int natural = extent(ref, fit);
+    SCRIPT_STRING_ANALYSIS ssa = analyse(dc, fit, SSA_FIT, natural + 40, 0, 0, 0, "SSA_FIT wide");
+    check(width_of(ssa) == natural + 40, "SSA_FIT widens to iReqWidth", -1);
+    if (ssa) {
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&ssa);
+    }
+    y += 30;
+    ssa = analyse(dc, fit, SSA_FIT, natural - 10, 0, 0, 0, "SSA_FIT narrow");
+    check(width_of(ssa) == natural - 10, "SSA_FIT narrows to iReqWidth", -1);
+    if (ssa) {
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&ssa);
+    }
+    y += 30;
+    /* piDx: the caller's logical widths. */
+    static const int given[] = {20, 30, 40};
+    ssa = analyse(dc, L"abc", 0, 0, 0, 0, given, "piDx 20 30 40");
+    if (ssa) {
+        int widths[3] = {0}, x = 0;
+        ScriptStringGetLogicalWidths(ssa, widths);
+        ScriptStringCPtoX(ssa, 2, FALSE, &x);
+        check(width_of(ssa) == 90 && widths[0] == 20 && widths[1] == 30 && widths[2] == 40 && x == 50, "piDx gives the widths", -1);
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&ssa);
+    }
+    y += 30;
+    /* SSA_DZWG: a zero-width joiner shown. */
+    ssa = analyse(dc, L"a\x200d" L"b", 0, 0, 0, 0, 0, "ZWJ");
+    int plain = width_of(ssa);
+    ScriptStringFree(&ssa);
+    ssa = analyse(dc, L"a\x200d" L"b", SSA_DZWG, 0, 0, 0, 0, "ZWJ SSA_DZWG");
+    printf("SSA_DZWG: %d without, %d with\n", plain, width_of(ssa));
+    check(plain == extent(ref, L"ab"), "a joiner has no width", -1);
+    ScriptStringFree(&ssa);
+    /* The item chain's controls: numbers at level 2 beside Hebrew,
+     * fOverrideDirection, fDigitSubstitute in Arabic. */
+    SCRIPT_ITEM items[16];
+    SCRIPT_CONTROL control = {0};
+    SCRIPT_STATE state = {0};
+    int count = 0;
+    const WCHAR *heb = L"\x05e9 123.";
+    struct { SCRIPT_CONTROL *c; SCRIPT_STATE *s; const char *what; } runs[] = {
+        {0, 0, "no control"}, {&control, &state, "control"}, {&control, &state, "override"}};
+    for (int k = 0; k < 3; k++) {
+        if (k == 2)
+            state.fOverrideDirection = 1;
+        ScriptItemize(heb, 6, 16, runs[k].c, runs[k].s, items, &count);
+        printf("items of hebrew 123. (%s):", runs[k].what);
+        for (int i = 0; i < count; i++)
+            printf(" [%d script %d level %d rtl %d layoutrtl %d override %d]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel,
+                   items[i].a.fRTL, items[i].a.fLayoutRTL, items[i].a.s.fOverrideDirection);
+        printf("\n");
+        if (k == 1)
+            check(count == 3 && items[1].iCharPos == 2 && items[1].a.s.uBidiLevel == 2 && !items[1].a.fRTL && items[1].a.fLayoutRTL &&
+                  items[2].a.s.uBidiLevel == 0, "numbers beside Hebrew at level 2", -1);
+        if (k == 2)
+            check(count == 3 && items[0].a.s.uBidiLevel == 0 && !items[0].a.fRTL && items[0].a.s.fOverrideDirection && items[1].a.fLayoutRTL,
+                  "fOverrideDirection keeps the paragraph's level", -1);
+    }
+    state.fOverrideDirection = 0;
+    control.uDefaultLanguage = LANG_ARABIC;
+    state.fDigitSubstitute = 1;
+    ScriptItemize(L"abc 123", 7, 16, &control, &state, items, &count);
+    printf("items of abc 123 (Arabic digits):");
+    for (int i = 0; i < count; i++)
+        printf(" [%d script %d level %d digitsubst %d]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel, items[i].a.s.fDigitSubstitute);
+    printf("\n");
+    if (count == 2) {
+        SCRIPT_CACHE sc = 0;
+        WORD glyphs[8], clusters[8], cmap[3];
+        SCRIPT_VISATTR va[8];
+        int ng = 0;
+        HRESULT hr = ScriptShape(dc, &sc, L"123", 3, 8, &items[1].a, glyphs, clusters, va, &ng);
+        ScriptGetCMap(dc, &sc, L"\x0661\x0662\x0663", 3, 0, cmap);
+        printf("Arabic digits: ScriptShape hr=%08lx glyphs %u %u %u, cmap of U+0661.. %u %u %u\n", hr, glyphs[0], glyphs[1], glyphs[2], cmap[0], cmap[1], cmap[2]);
+        check(hr == S_OK && glyphs[0] == cmap[0] && glyphs[2] == cmap[2], "fDigitSubstitute shapes Arabic digits", -1);
+        ScriptFreeCache(&sc);
+    }
+    ssa = analyse(dc, L"abc 123", SSA_FALLBACK, 0, &control, &state, 0, "abc 123 with Arabic digits");
+    if (ssa) {
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&ssa);
+    }
+    y += 30;
+    /* The System raster font: measured and drawn as TextOutW. */
+    HGDIOBJ old_a = SelectObject(dc, GetStockObject(SYSTEM_FONT)), old_b = SelectObject(ref, GetStockObject(SYSTEM_FONT));
+    const WCHAR *sys = L"System font &Ok";
+    ssa = analyse(dc, sys, 0, 0, 0, 0, 0, "System font");
+    TEXTMETRICW tm;
+    GetTextMetricsW(ref, &tm);
+    check(width_of(ssa) == extent(ref, sys) && ssa && ScriptString_pSize(ssa)->cy == tm.tmHeight, "the System font is measured as GetTextExtentPoint32W", -1);
+    if (ssa) {
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        TextOutW(ref, 10, y, sys, lstrlenW(sys));
+        int same = same_rows(y, 30);
+        printf("System font: ScriptStringOut %s TextOutW\n", same ? "draws as" : "differs from");
+        check(same, "the System font draws TextOutW's pixels", -1);
+        ScriptStringFree(&ssa);
+    }
+    y += 30;
+    ssa = analyse(dc, sys, SSA_HOTKEY, 0, 0, 0, 0, "System font SSA_HOTKEY");
+    if (ssa) {
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        SetRect(&r, 10, y, 400, y + 30);
+        DrawTextW(ref, sys, -1, &r, DT_SINGLELINE | DT_NOCLIP | DT_LEFT | DT_TOP);
+        int same = same_rows(y, 30);
+        printf("System font SSA_HOTKEY %s DrawTextW\n", same ? "draws as" : "differs from");
+        check(same, "the System font's hotkey draws as DrawTextW", -1);
+        ScriptStringFree(&ssa);
+    }
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
     HDC a = dib(&bits_a), b = dib(&bits_b);
@@ -403,6 +609,7 @@ int main(void) {
         chain_line(a, b, i, 156 + i * 34);
     helpers();
     opentype(a);
+    controls(a, b, 480);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;

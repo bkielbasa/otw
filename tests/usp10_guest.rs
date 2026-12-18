@@ -7,7 +7,10 @@
 //! GetTextExtentPoint32W's, its logical widths and CPtoX edges must add
 //! up to it, XtoCP past its end must be its length, and ScriptStringOut
 //! (ScriptTextOut for text the font has) must draw TextOutW's very
-//! pixels. Exit code: the number of failed checks; each prints a FAIL
+//! pixels. Then (#795) an "&File" menu string in each SSA_HOTKEY mode
+//! against DrawTextW, SSA_FIT, piDx, SSA_DZWG, the item chain's
+//! SCRIPT_CONTROL and SCRIPT_STATE, and the System raster font against
+//! TextOutW. Exit code: the number of failed checks; each prints a FAIL
 //! line.
 
 #[path = "common/test_dir.rs"]
@@ -55,6 +58,17 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             "AV ScriptPlaceOpenType kern off hr=00000000 advances 19 18",
         ] {
             assert!(stdout.contains(want), "{exe}: no {want:?}:\n{stdout}");
+        }
+        // #795: the hotkey modes, SSA_FIT, piDx and the System raster font.
+        for line in [
+            "hotkey SSA_HOTKEY draws as DrawTextW",
+            "hotkey SSA_HIDEHOTKEY draws as TextOutW of File",
+            "hotkey SSA_HOTKEYONLY: 1 inked rows",
+            "piDx 20 30 40: hr=00000000 size 90x",
+            "System font: ScriptStringOut draws as TextOutW",
+            "System font SSA_HOTKEY draws as DrawTextW",
+        ] {
+            assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }
         let failed: Vec<&str> = stdout.lines().filter(|l| l.starts_with("FAIL")).collect();
         assert!(failed.is_empty(), "{exe}: {failed:#?}");
