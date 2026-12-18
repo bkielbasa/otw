@@ -36,7 +36,12 @@
 //     (#626); and a raw msctls_updown32 beside an EDIT, both made with
 //     CreateWindowEx (WinForms' NumericUpDown is its own control): its
 //     buddy shows the value, its arrows step it, the form hears
-//     UDN_DELTAPOS and WM_VSCROLL (#635).
+//     UDN_DELTAPOS and WM_VSCROLL (#635);
+//   - a Label, a Button, a ListBox and a ComboBox holding Polish text
+//     and an emoji, as the form's title does (#677): what GetWindowTextW,
+//     LB_GETTEXT and CB_GETLBTEXT give back goes to the report beside
+//     the text given, and where the list and combo box are with the
+//     widths GDI measures for their texts.
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -152,6 +157,16 @@ class MainForm : Form
     int clicks;
     // #635: a raw up-down control and its buddy.
     IntPtr upDown, upDownEdit;
+    // #677: Unicode text in a label, a button, a list box, a combo box and
+    // the title.
+    const string Polish = "Zażółć gęślą jaźń 😀";
+    readonly Label uLabel = new Label();
+    readonly Button uButton = new Button();
+    readonly ListBox uList = new ListBox();
+    readonly ComboBox uCombo = new ComboBox();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, System.Text.StringBuilder lparam);
+    const int LB_GETTEXT = 0x189, CB_GETLBTEXT = 0x148;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr CreateWindowEx(int exStyle, string className, string title, int style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
@@ -183,7 +198,7 @@ class MainForm : Form
 
     public MainForm()
     {
-        Text = "OTW WinForms";
+        Text = "OTW WinForms " + Polish;
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
         ClientSize = new Size(960, 560);
@@ -396,7 +411,23 @@ class MainForm : Form
         month.DateChanged += (s, e) => Program.Log($"mchange {e.Start:yyyy-MM-dd} {e.End:yyyy-MM-dd}");
         month.DateSelected += (s, e) => Program.Log($"mselect {e.Start:yyyy-MM-dd} {e.End:yyyy-MM-dd}");
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month });
+        // #677: below the raw up-down.
+        uLabel.Location = new Point(730, 300);
+        uLabel.Size = new Size(220, 20);
+        uLabel.Text = Polish;
+        uButton.Location = new Point(730, 324);
+        uButton.Size = new Size(220, 28);
+        uButton.Text = Polish;
+        uList.Location = new Point(730, 360);
+        uList.Size = new Size(220, 60);
+        uList.Items.AddRange(new object[] { Polish, "Żółw i gęś" });
+        uCombo.Location = new Point(730, 430);
+        uCombo.Width = 220;
+        uCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        uCombo.Items.AddRange(new object[] { Polish, "Źdźbło" });
+        uCombo.SelectedIndex = 0;
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month, uLabel, uButton, uList, uCombo });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -514,6 +545,31 @@ class MainForm : Form
             Program.Log($"mhit {mhit.Time:yyyy-MM-dd} {(int)mhit.HitArea}");
             Program.Log($"dtext {date.Value:yyyy-MM-dd} {time.Value:HH:mm:ss} {month.SelectionStart:yyyy-MM-dd} {month.SelectionEnd:yyyy-MM-dd}");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
+            // #677: the Unicode text as Windows gives it back, and where
+            // the list's and combo's text is with its width in their font.
+            var got = new System.Text.StringBuilder(256);
+            foreach (var (name, hwnd) in new[] { ("form", Handle), ("ulabel", uLabel.Handle), ("ubutton", uButton.Handle), ("ucombo", uCombo.Handle) })
+            {
+                got.Clear();
+                GetWindowText(hwnd, got, 256);
+                Program.Log($"wtext {name} {(got.ToString() == (name == "form" ? Text : Polish) ? "same" : "differs")} {got}");
+            }
+            for (int i = 0; i < uList.Items.Count; i++)
+            {
+                got.Clear();
+                SendMessage(uList.Handle, LB_GETTEXT, (IntPtr)i, got);
+                Program.Log($"wtext ulist{i} {(got.ToString() == (string)uList.Items[i] ? "same" : "differs")} {got}");
+            }
+            got.Clear();
+            SendMessage(uCombo.Handle, CB_GETLBTEXT, (IntPtr)1, got);
+            Program.Log($"wtext ucombo1 {(got.ToString() == (string)uCombo.Items[1] ? "same" : "differs")} {got}");
+            foreach (var (name, control, text) in new (string, Control, string)[] { ("ulist", uList, Polish), ("ucombo", uCombo, Polish), ("ulabel", uLabel, Polish) })
+            {
+                var at = control.PointToScreen(Point.Empty);
+                // (Its width whole, without the emoji, and as the code
+                // page's '?'s would be.)
+                Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height} {Measured(text, control.Font)} {Measured(text.Replace(" 😀", ""), control.Font)} {Measured("Za?ó?? g??l? ja?? ??", control.Font)}");
+            }
         };
     }
 

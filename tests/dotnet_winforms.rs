@@ -265,6 +265,35 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
             assert!(label > 3, "tab {i}'s label is drawn in it ({label} dark pixels)");
         }
     }
+    // #677: Polish text and an emoji in the form's title, a Label, a
+    // Button, a ListBox's items and a ComboBox's come back whole through
+    // GetWindowTextW, LB_GETTEXT and CB_GETLBTEXT; the list box draws its
+    // first item, and the combo box its field, as wide as GDI measures the
+    // text in their font (the emoji perhaps in colour, not dark), not as
+    // wide as the code page's '?'s. (A program built before these were
+    // added has none.)
+    let unicode: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("wtext ")).collect();
+    if !unicode.is_empty() {
+        assert_eq!(unicode.len(), 7, "{report}");
+        for line in &unicode {
+            assert!(line.split(' ').nth(1) == Some("same"), "{line}: {report}");
+        }
+        assert!(unicode.contains(&"form same OTW WinForms Zażółć gęślą jaźń 😀"), "{report}");
+        assert!(unicode.contains(&"ulist1 same Żółw i gęś"), "{report}");
+        let measured = |name: &str| {
+            lines.iter().find_map(|line| {
+                let numbers: Vec<i32> = line.strip_prefix(name)?.strip_prefix(' ')?.split(' ').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+                <[i32; 7]>::try_from(numbers).ok()
+            })
+        };
+        let dark = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80);
+        for (name, left) in [("ulist", 2), ("ucombo", 4)] {
+            let [x, y, w, h, whole, plain, questions] = measured(name).unwrap_or_else(|| panic!("{name}: {report}"));
+            let rows = if name == "ulist" { y..y + 16 } else { y + 3..y + h - 3 };
+            let end = (x + left..x + w - 20).rev().find(|&cx| rows.clone().any(|cy| dark(cx, cy))).unwrap_or(0) - x - left;
+            assert!((plain - 4..=whole).contains(&end), "{name}: its text ends {end} pixels in; measured {plain} (without the emoji), {whole} (with it), {questions} as '?'s: {report}");
+        }
+    }
     // #525: the list views in Segoe UI measure and draw with it. The
     // small icons' labels are their text's measured width and the same
     // margin; the details view's rows are as high as the text at least
