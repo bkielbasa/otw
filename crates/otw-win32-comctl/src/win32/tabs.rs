@@ -219,8 +219,11 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         (font, crate::win32::ttfont::handle_font(&shared, font))
     };
     let owner_drawn = style & TCS_OWNERDRAWFIXED != 0;
-    // Where each label goes: after the padding and the image.
-    let label_x = |tab: &Tab, r: &Rect| r.left + tabs.padding.0 + if tabs.image_list != 0 && tab.image >= 0 { 20 } else { 0 };
+    // Each tab's image (#766): its padding in, in the middle of the tab's
+    // height; the label after it and one more padding.
+    let images: Vec<Option<crate::win32::icon::IconImage>> = tabs.tabs.iter().map(|tab| tab_image(ctx, &tabs, tab)).collect();
+    let icon_width = crate::win32::comctl32::list_image(ctx, tabs.image_list, -1).0.map_or(16, |(w, _)| w);
+    let label_x = |tab: &Tab, r: &Rect| r.left + tabs.padding.0 + if tabs.image_list != 0 && tab.image >= 0 { icon_width + tabs.padding.0 } else { 0 };
     let tab_rect = |index: usize, rect: &Rect| if index as i32 == tabs.current { Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 1) } else { *rect };
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -234,6 +237,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 p.hline(r.left + 2, r.right - 2, r.top, sys_color(20));
                 p.vline(r.left, r.top + 2, r.bottom, sys_color(20));
                 p.vline(r.right - 1, r.top + 2, r.bottom, sys_color(16));
+                if let (false, Some(image)) = (owner_drawn, &images[index]) {
+                    crate::win32::comctl32::paint_image(p, r.left + tabs.padding.0, r.top + (r.height() - image.height) / 2, image);
+                }
                 if !owner_drawn && truetype.is_none() && !crate::win32::ttfont::beyond_bitmap(&tab.text) {
                     p.text(label_x(tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), sys_color(18), false);
                 }
@@ -286,6 +292,14 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     user::free_scratch(ctx, ps);
 }
 
+/// The image a tab shows: its iImage of the control's image list.
+fn tab_image(ctx: &ApiContext, tabs: &Tabs, tab: &Tab) -> Option<crate::win32::icon::IconImage> {
+    if tabs.image_list == 0 || tab.image < 0 {
+        return None;
+    }
+    crate::win32::comctl32::list_image(ctx, tabs.image_list, tab.image).1
+}
+
 /// Select a tab as a click does: TCN_SELCHANGING (which may refuse), then
 /// TCN_SELCHANGE.
 fn click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32) {
@@ -329,6 +343,18 @@ pub fn insert_tab(ctx: &ApiContext, hwnd: u32, at: usize, text: Vec<u16>) {
     invalidate(ctx, hwnd);
 }
 
+/// Give the control image list `list` (TCM_SETIMAGELIST) and each tab
+/// its image, by `images` in tab order (TCITEM.iImage, -1: none; #766).
+pub fn set_images(ctx: &ApiContext, hwnd: u32, list: u32, images: &[i32]) {
+    with_tabs(ctx, hwnd, |t| {
+        t.image_list = list;
+        for (tab, &image) in t.tabs.iter_mut().zip(images) {
+            tab.image = image;
+        }
+    });
+    invalidate(ctx, hwnd);
+}
+
 /// Take tab `at` out, as TCM_DELETEITEM does.
 pub fn delete_tab(ctx: &ApiContext, hwnd: u32, at: usize) {
     with_tabs(ctx, hwnd, |t| {
@@ -364,6 +390,17 @@ pub fn select_tab(ctx: &ApiContext, hwnd: u32, index: usize) {
 /// The tabs' labels, left to right.
 pub fn tab_texts(ctx: &ApiContext, hwnd: u32) -> Vec<Vec<u16>> {
     with_tabs(ctx, hwnd, |t| t.tabs.iter().map(|tab| tab.text.clone()).collect())
+}
+
+/// Each tab's image (TCITEM.iImage, -1: none) and the image list.
+pub fn tab_images(ctx: &ApiContext, hwnd: u32) -> (u32, Vec<i32>) {
+    with_tabs(ctx, hwnd, |t| (t.image_list, t.tabs.iter().map(|tab| tab.image).collect()))
+}
+
+/// Each tab's rectangle in the control's client area.
+pub fn tab_rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
+    let tabs = with_tabs(ctx, hwnd, |t| t.clone());
+    rects(ctx, hwnd, &tabs)
 }
 
 /// The selected tab (-1: none).

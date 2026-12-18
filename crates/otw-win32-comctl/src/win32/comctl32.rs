@@ -67,6 +67,10 @@ const PSH_WIZARD_LITE: u32 = 0x0040_0000;
 const PSH_AEROWIZARD: u32 = 0x4000;
 
 const PSP_DLGINDIRECT: u32 = 0x1;
+/// The page's tab shows an icon (#766): PSP_USEHICON's hIcon, or
+/// PSP_USEICONID's pszIcon, an icon resource of the page's module.
+const PSP_USEHICON: u32 = 0x2;
+const PSP_USEICONID: u32 = 0x4;
 /// The page's tab is titled by pszTitle (a string or a string resource's
 /// id), not by its template's caption.
 const PSP_USETITLE: u32 = 0x8;
@@ -115,6 +119,9 @@ pub struct Page {
     /// Its tab's title (#732): PSP_USETITLE's pszTitle, else its
     /// template's caption; UTF-16, a W program's whole.
     title: Vec<u16>,
+    /// Its tab's icon (#766), small (SM_CXSMICON): PSP_USEHICON's or
+    /// PSP_USEICONID's.
+    icon: Option<crate::win32::icon::IconImage>,
     template: u32,
     dlg_proc: u32,
     /// Resource id of the page's template (for PSN_WIZNEXT jumps).
@@ -142,6 +149,9 @@ pub struct Sheet {
     /// The pages that sent PSM_CHANGED since the last apply: Apply is
     /// enabled while there are some.
     changed: Vec<u32>,
+    /// The image list of the pages' icons given to the tab control
+    /// (#766; 0: no page has one yet).
+    images: u32,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -285,7 +295,66 @@ fn load_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, psp: u32, wide: boo
     let parsed = controls::parse_template(memory, template);
     let title_va = rd(memory, copy + psp_field(ctx, 5));
     let title = page_title(ctx, memory, flags, instance, title_va, parsed.as_ref(), wide);
-    Some(Page { handle: psp, psp: copy, title, template, dlg_proc, resource_id, hwnd: 0 })
+    let icon_va = rd(memory, copy + psp_field(ctx, 4));
+    let icon = page_icon(ctx, memory, flags, instance, icon_va, wide);
+    Some(Page { handle: psp, psp: copy, title, icon, template, dlg_proc, resource_id, hwnd: 0 })
+}
+
+/// The small icon of a page's tab (#766), as Wine's
+/// PROPSHEET_CollectPageInfo: PSP_USEHICON's hIcon, or PSP_USEICONID's
+/// pszIcon (an icon resource's id or name) loaded from the page's module
+/// at SM_CXSMICON; None without either, or when there is no such icon.
+fn page_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, instance: u32, icon: u32, wide: bool) -> Option<crate::win32::icon::IconImage> {
+    const SMALL: i32 = 16;
+    if flags & PSP_USEHICON != 0 {
+        return crate::win32::icon::icon_image(ctx, icon, SMALL);
+    }
+    if flags & PSP_USEICONID == 0 || icon == 0 {
+        return None;
+    }
+    let name = if icon < 0x10000 { ResName::Id(icon) } else { ResName::Name(String::from_utf16_lossy(&text(memory, icon, wide)).to_ascii_uppercase()) };
+    let module = if instance != 0 { instance } else { ctx.image_base };
+    crate::win32::icon::load(ctx, memory, module, &name, SMALL)
+}
+
+/// Give the sheet's tab control the pages' icons (#766): an image list of
+/// small icons, one for each page that has one in page order, and each
+/// such page's tab its image (TCITEM.iImage); the others none. Nothing
+/// while no page has an icon.
+fn set_tab_icons(ctx: &ApiContext, sheet_hwnd: u32) {
+    let Some((tabs, icons, images)) = with_sheet(ctx, sheet_hwnd, |s| (s.tabs, s.pages.iter().map(|p| p.icon.clone()).collect::<Vec<_>>(), s.images)) else {
+        return;
+    };
+    if tabs == 0 || images == 0 && icons.iter().all(Option::is_none) {
+        return;
+    }
+    let images = if images != 0 {
+        images
+    } else {
+        // ImageList_Create(SM_CXSMICON, SM_CYSMICON, ILC_COLOR, 1, 1).
+        let list = crate::win32::commctrl::add_image_list(ctx, crate::win32::commctrl::ImageList::new(16, 16, 0, 1, 1));
+        with_sheet(ctx, sheet_hwnd, |s| s.images = list);
+        list
+    };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(list) = shared.ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&images) {
+            list.clear();
+            list.push(icons.iter().flatten().cloned().collect());
+        }
+    }
+    let mut next = 0;
+    let indices: Vec<i32> = icons
+        .iter()
+        .map(|icon| match icon {
+            Some(_) => {
+                next += 1;
+                next - 1
+            }
+            None => -1,
+        })
+        .collect();
+    crate::win32::tabs::set_images(ctx, tabs, images, &indices);
 }
 
 /// A DLGTEMPLATE for the sheet frame (so the program's sheet callback can
@@ -514,7 +583,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
     let modeless = flags & PSH_MODELESS != 0;
     frame.style &= !0x1000_0000; // shown once the first page is ready
     let proc_va = ctx.builtin_proc("OTW_PropSheetProc");
-    let sheet = Sheet { wizard, wide, instance, pages, current: usize::MAX, page_x, page_y, page_at: (0, 0), tabs: 0, changed: Vec::new() };
+    let sheet = Sheet { wizard, wide, instance, pages, current: usize::MAX, page_x, page_y, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
     // The sheet is registered before WM_INITDIALOG reaches its procedure.
     ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(0, sheet);
     let hwnd = controls::create_dialog_from(ctx, memory, instance, &frame, parent, proc_va, 0);
@@ -537,7 +606,11 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         return hwnd;
     }
     let result = controls::run_modal_for(ctx, memory, hwnd, parent);
-    ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.remove(&hwnd);
+    let sheet = ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.remove(&hwnd);
+    if let Some(sheet) = sheet {
+        // ImageList_Destroy of the pages' icons (Wine's PROPSHEET_CleanUp).
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().remove(&sheet.images);
+    }
     result
 }
 
@@ -574,6 +647,10 @@ fn lay_out_tabs(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32,
         });
         return;
     }
+    // The pages' icons before the tabs are measured: an image widens its
+    // tab (#766).
+    with_sheet(ctx, sheet_hwnd, |s| s.tabs = tabs);
+    set_tab_icons(ctx, sheet_hwnd);
     let (page_w, page_h) = controls::map_dialog_units(page_cx, page_cy, units);
     let (left, top, right, bottom) = crate::win32::tabs::frame_insets(ctx, tabs);
     // SWP_NOZORDER | SWP_NOACTIVATE.
@@ -887,6 +964,7 @@ fn add_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, han
     };
     if tabs != 0 {
         crate::win32::tabs::insert_tab(ctx, tabs, index, title);
+        set_tab_icons(ctx, sheet_hwnd);
     }
     true
 }
@@ -924,6 +1002,7 @@ fn remove_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, 
     }
     if sheet.tabs != 0 {
         crate::win32::tabs::delete_tab(ctx, sheet.tabs, index);
+        set_tab_icons(ctx, sheet_hwnd);
     }
     sync_tab(ctx, sheet_hwnd);
     true
@@ -10132,6 +10211,11 @@ mod tests {
     /// tab control at (10, 10) and OK, Cancel, Apply (disabled) below,
     /// pages titled A, B, C whose windows exist (0x601...), laid out.
     fn sheet_with_tabs(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+        sheet_with_tab_icons(ctx, memory, [None, None, None])
+    }
+
+    /// `sheet_with_tabs` whose pages have `icons`.
+    fn sheet_with_tab_icons(ctx: &ApiContext, memory: &mut Sparse, icons: [Option<crate::win32::icon::IconImage>; 3]) -> u32 {
         let sheet = 0x500;
         {
             let mut shared = ctx.shared.borrow_mut();
@@ -10148,8 +10232,8 @@ mod tests {
                 shared.gui.windows.push(page);
             }
         }
-        let pages = ["A", "B", "C"].iter().enumerate().map(|(n, t)| Page { handle: 0x7000 + n as u32, psp: 0, title: units(t), template: 0, dlg_proc: 0, resource_id: 0, hwnd: 0x601 + n as u32 }).collect();
-        let state = Sheet { wizard: false, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new() };
+        let pages = ["A", "B", "C"].iter().enumerate().map(|(n, t)| Page { handle: 0x7000 + n as u32, psp: 0, title: units(t), icon: icons[n].clone(), template: 0, dlg_proc: 0, resource_id: 0, hwnd: 0x601 + n as u32 }).collect();
+        let state = Sheet { wizard: false, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
         ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(sheet, state);
         lay_out_tabs(ctx, memory, sheet, (140, 100));
         sheet
@@ -10184,6 +10268,69 @@ mod tests {
         drop(shared);
         let state = sheet_state(&ctx, sheet);
         assert_eq!((state.page_at, state.tabs), ((10 + left, 10 + top), 0x510));
+    }
+
+    /// #766: a page's PSP_USEHICON icon is its tab's, made small
+    /// (SM_CXSMICON); PSP_USEICONID's comes from the page's module (none
+    /// here); without either, none.
+    #[test]
+    fn a_pages_icon_is_its_hicon_or_its_icon_resource() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let large = crate::win32::icon::IconImage { width: 32, height: 32, pixels: vec![Some(0xFF0000); 32 * 32] };
+        ctx.shared.borrow_mut().gui.icons.insert(0x50_0007, crate::win32::icon::Icon { large: large.clone(), small: large });
+        let icon = page_icon(&ctx, &mut memory, PSP_USEHICON, 0, 0x50_0007, true).expect("PSP_USEHICON");
+        assert_eq!((icon.width, icon.height), (16, 16));
+        assert_eq!(page_icon(&ctx, &mut memory, 0, 0, 0x50_0007, true), None, "no flag: no icon");
+        assert_eq!(page_icon(&ctx, &mut memory, PSP_USEHICON, 0, 0x50_0008, true), None, "no such icon");
+        assert_eq!(page_icon(&ctx, &mut memory, PSP_USEICONID, 0, 101, true), None, "no such resource");
+    }
+
+    /// #766: the sheet gives its tab control an image list of the pages'
+    /// small icons, in page order, and each such page's tab its image
+    /// (the others none, as Wine's PROPSHEET_CreateTabControl); a tab
+    /// with an image is wider by the image and a padding and draws it
+    /// left of its title. PSM_ADDPAGE and PSM_REMOVEPAGE keep them in
+    /// step; a sheet whose pages have none has no image list.
+    #[test]
+    fn a_sheets_tabs_show_their_pages_icons() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        sheet_with_tabs(&ctx, &mut memory);
+        assert_eq!(crate::win32::tabs::tab_images(&ctx, 0x510), (0, vec![-1, -1, -1]), "no icons: no image list");
+        let plain = crate::win32::tabs::tab_rects(&ctx, 0x510);
+
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let icon = |colour: u32| Some(crate::win32::icon::IconImage { width: 16, height: 16, pixels: vec![Some(colour); 256] });
+        let sheet = sheet_with_tab_icons(&ctx, &mut memory, [None, icon(0xFF0000), icon(0x0000FF)]);
+        let (list, images) = crate::win32::tabs::tab_images(&ctx, 0x510);
+        assert_ne!(list, 0);
+        assert_eq!(images, vec![-1, 0, 1]);
+        assert_eq!(sheet_state(&ctx, sheet).images, list);
+        assert_eq!(tab_proc(&ctx, &mut memory, 0x510, 0x1302, 0, 0), list, "TCM_GETIMAGELIST");
+        let kept = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map(|l| (l.width, l.height, l.images.len()));
+        assert_eq!(kept, Some((16, 16, 2)));
+        let rects = crate::win32::tabs::tab_rects(&ctx, 0x510);
+        assert_eq!(rects[0].width(), plain[0].width(), "A has no image");
+        assert_eq!(rects[1].width(), plain[1].width() + 16 + 6, "B: its image and a padding");
+        // Drawn: B's red icon a padding into its tab, in the middle of its height.
+        tab_proc(&ctx, &mut memory, 0x510, 0x000F, 0, 0);
+        let pixel = |x: i32, y: i32| {
+            let mut shared = ctx.shared.borrow_mut();
+            let (ox, oy) = user::with_painter(&mut shared, 0x510, true, |p| (p.ox, p.oy)).unwrap();
+            shared.gdi.surfaces.get(&sheet).and_then(|s| s.get(x + ox, y + oy)).unwrap()
+        };
+        let b = rects[1];
+        let top = b.top + (b.height() - 16) / 2;
+        assert_eq!(pixel(b.left + 6 + 8, top + 8), 0xFF0000, "B's icon");
+        assert_eq!(pixel(rects[2].left + 6 + 8, top + 8), 0x0000FF, "C's icon");
+        assert_ne!(pixel(rects[0].left + 6 + 8, top + 8), 0xFF0000);
+        // PSM_REMOVEPAGE of B: C's image is the first.
+        sheet_proc(&ctx, &mut memory, sheet, 0x466, 1, 0);
+        assert_eq!(crate::win32::tabs::tab_images(&ctx, 0x510), (list, vec![-1, 0]));
+        let kept = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map(|l| l.images[0].pixels[0]);
+        assert_eq!(kept, Some(Some(0x0000FF)));
     }
 
     /// #732: PSM_SETCURSEL shows a page and selects its tab; a tab
