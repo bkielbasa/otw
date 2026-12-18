@@ -1466,3 +1466,77 @@ fn mixtext_lines_measure_alike_in_every_text_function() {
         }
     }
 }
+
+/// What DWBIDI.EXE drew (scripts/guests/dwbidi.c; #808, #813): a line
+/// put in display order by AnalyzeBidi's resolved levels (rule L2: from
+/// the highest level down to the lowest odd one every run at that level
+/// or above reversed, brackets at odd levels mirrored, the format
+/// characters left out) and drawn as it stands
+/// (ExtTextOutW(ETO_IGNORELANGUAGE)) is, pixel for pixel, GDI's
+/// ExtTextOutW of the logical text (ETO_RTLREADING for a right-to-left
+/// paragraph), which goes through Uniscribe's itemizer. In DejaVu Sans
+/// at 20 pixels, for the guest's lines without Arabic (GDI shapes it) or
+/// isolates (Uniscribe has them); "abc !" right to left is not among
+/// them (the guest left it out too).
+#[test]
+fn analyze_bidis_order_draws_as_gdi_draws_the_logical_text() {
+    const LINES: [(&str, &str, bool); 11] = [
+        ("Hebrew ! RLM ltr", "\u{5d0}\u{5d1}\u{5d2}!\u{200f}", false),
+        ("Hebrew ! ltr", "\u{5d0}\u{5d1}\u{5d2}!", false),
+        ("abc ! LRM rtl", "abc!\u{200e}", true),
+        ("a RLE b c PDF d ltr", "a\u{202b}b c\u{202c}d", false),
+        ("x RLO abc PDF y ltr", "x\u{202e}abc\u{202c}y", false),
+        ("Hebrew LRE Hebrew 1 PDF rtl", "\u{5d0}\u{202a}\u{5d1} 1\u{202c}", true),
+        ("LRE a b PDF ltr", "\u{202a}ab\u{202c}", false),
+        ("a RLE PDF b rtl", "a\u{202b}\u{202c}b", true),
+        ("a (b Hebrew) Hebrew ltr", "a (b \u{5d0}) \u{5d1}", false),
+        ("AB(CD[&ef]!)gh rtl", "\u{5d0}\u{5d1}(\u{5d2}\u{5d3}[&ef]!)gh", true),
+        ("Hebrew (Hebrew) abc ltr", "\u{5d0} (\u{5d1}) abc", false),
+    ];
+    fn visual(text: &[u16], levels: &[u8]) -> Vec<u16> {
+        let mut order: Vec<usize> = (0..text.len()).collect();
+        let high = levels.iter().copied().max().unwrap_or(0);
+        let low_odd = levels.iter().copied().filter(|l| l & 1 == 1).min().unwrap_or(255);
+        let mut level = high;
+        while level >= low_odd && level > 0 {
+            let mut i = 0;
+            while i < order.len() {
+                if levels[order[i]] < level {
+                    i += 1;
+                    continue;
+                }
+                let mut j = i;
+                while j < order.len() && levels[order[j]] >= level {
+                    j += 1;
+                }
+                order[i..j].reverse();
+                i = j;
+            }
+            level -= 1;
+        }
+        let is_format = |c: u16| matches!(c, 0x200e | 0x200f | 0x061c | 0x202a..=0x202e | 0x2066..=0x2069);
+        let mirrored = |c: u16| match c as u8 as char {
+            _ if c > 0x7f => c,
+            '(' => u16::from(b')'),
+            ')' => u16::from(b'('),
+            '[' => u16::from(b']'),
+            ']' => u16::from(b'['),
+            _ => c,
+        };
+        order.iter().filter(|&&i| !is_format(text[i])).map(|&i| if levels[i] & 1 == 1 { mirrored(text[i]) } else { text[i] }).collect()
+    }
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    for (name, text, rtl) in LINES {
+        let Some((a, b)) = pair(&ctx, &mut memory, "DejaVu Sans", 20) else { return };
+        let units = w(text);
+        let levels = analyzer::bidi_resolve(&units, rtl, false).levels;
+        let shown = visual(&units, &levels);
+        let _ = memory.write_bytes(0x1000, &shown.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[a, 4, 8, ETO_IGNORELANGUAGE, 0, 0x1000, shown.len() as u32, 0]);
+        let len = put(&mut memory, 0x1000, text);
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[b, 4, 8, if rtl { ETO_RTLREADING } else { 0 }, 0, 0x1000, len, 0]);
+        let pa = pixels(&ctx, &mut memory, a);
+        assert!(inked(&pa), "{name}");
+        assert!(pa == pixels(&ctx, &mut memory, b), "{name}: AnalyzeBidi's order {shown:04x?} does not draw as ExtTextOutW of the logical text");
+    }
+}

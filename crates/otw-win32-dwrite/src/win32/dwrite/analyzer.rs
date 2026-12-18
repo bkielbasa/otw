@@ -1611,6 +1611,69 @@ mod tests {
         }
     }
 
+    /// The lines of DWBIDI.EXE and DWBIDI32.EXE (scripts/guests/dwbidi.c;
+    /// #808, #813): name, text, right to left, and every code unit's
+    /// explicit and resolved level as digits. Windows' answers (run
+    /// 50305170450 for the strings asked there, Wine's test_AnalyzeBidi
+    /// for the rest). The last field: the guest also drew the line in
+    /// AnalyzeBidi's order beside GDI's ExtTextOutW of the logical text
+    /// (`usp10::gdi_tests::analyze_bidis_order_draws_as_gdi_draws_the_logical_text`).
+    const DWBIDI_LINES: [(&str, &str, bool, &str, &str, bool); 16] = [
+        // #808: RLM after "!" holds it with the Hebrew before it.
+        ("Hebrew ! RLM ltr", "\u{5d0}\u{5d1}\u{5d2}!\u{200f}", false, "00000", "11111", true),
+        ("Hebrew ! ltr", "\u{5d0}\u{5d1}\u{5d2}!", false, "0000", "1110", true),
+        // LRM after "!" holds it with the Latin before it.
+        ("abc ! LRM rtl", "abc!\u{200e}", true, "11111", "22222", true),
+        ("abc ! rtl", "abc!", true, "1111", "2221", false),
+        // ALM: Arabic, so the digits after it are Arabic numbers.
+        ("ALM 12 ltr", "\u{61c}12", false, "000", "122", false),
+        // Embeddings and overrides (X1-X8).
+        ("a RLE b c PDF d ltr", "a\u{202b}b c\u{202c}d", false, "0111110", "0022220", true),
+        ("x RLO abc PDF y ltr", "x\u{202e}abc\u{202c}y", false, "0111110", "0011110", true),
+        ("Hebrew LRE Hebrew 1 PDF rtl", "\u{5d0}\u{202a}\u{5d1} 1\u{202c}", true, "122222", "113344", true),
+        // Wine's test_AnalyzeBidi, as Windows answers it.
+        ("LRE a b PDF ltr", "\u{202a}ab\u{202c}", false, "2222", "0222", true),
+        ("a RLE PDF b rtl", "a\u{202b}\u{202c}b", true, "1331", "2222", true),
+        ("RLI a b PDI ltr", "\u{2067}ab\u{2069}", false, "0000", "0000", false),
+        ("a RLI b PDI c ltr", "a \u{2067}b\u{2069} c", false, "0000000", "0000000", false),
+        // #813: paired brackets take the direction of what they hold.
+        ("a (b Hebrew) Hebrew ltr", "a (b \u{5d0}) \u{5d1}", false, "000000000", "000001001", true),
+        ("AB(CD[&ef]!)gh rtl", "\u{5d0}\u{5d1}(\u{5d2}\u{5d3}[&ef]!)gh", true, "11111111111111", "11111112211122", true),
+        ("Arabic book(s) rtl", "\u{627}\u{644} book(s)", true, "1111111111", "1112222222", false),
+        ("Hebrew (Hebrew) abc ltr", "\u{5d0} (\u{5d1}) abc", false, "000000000", "111110000", true),
+    ];
+
+    /// What DWBIDI.EXE (64-bit) and DWBIDI32.EXE checked of AnalyzeBidi:
+    /// each of its lines analysed whole through a program's source and
+    /// sink succeeds, and the SetBidiLevel calls give every code unit the
+    /// explicit and resolved level Windows gives it; "a RLE PDF b" right
+    /// to left is told as the three runs the old test looked for.
+    #[test]
+    fn dwbidi_lines_get_windows_levels_in_32_and_64_bit_programs() {
+        let ctx = ApiContext::default();
+        for ptr_size in [4, 8] {
+            for (name, text, rtl, explicit, resolved, _) in DWBIDI_LINES {
+                let mut m = Program::new(ptr_size, text);
+                m.rtl = rtl;
+                let analyzer = analyzer(&ctx, &mut m);
+                let n = m.text.len();
+                assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeBidi", &[analyzer, u64::from(SOURCE), 0, n as u64, u64::from(SINK)]), S_OK, "{ptr_size}: {name}");
+                let (mut got_explicit, mut got_resolved) = (vec![b'?'; n], vec![b'?'; n]);
+                for heard in &m.heard {
+                    let Heard::Bidi(at, length, e, r) = *heard else { panic!("{name}: {heard:?}") };
+                    assert!((at + length) as usize <= n, "{name}: {heard:?}");
+                    got_explicit[at as usize..(at + length) as usize].fill(b'0' + e as u8);
+                    got_resolved[at as usize..(at + length) as usize].fill(b'0' + r as u8);
+                }
+                assert_eq!(String::from_utf8(got_explicit).unwrap(), explicit, "{ptr_size}: {name}: explicit levels");
+                assert_eq!(String::from_utf8(got_resolved).unwrap(), resolved, "{ptr_size}: {name}: resolved levels");
+                if name == "a RLE PDF b rtl" {
+                    assert_eq!(m.heard, [Heard::Bidi(0, 1, 1, 2), Heard::Bidi(1, 2, 3, 2), Heard::Bidi(3, 1, 1, 2)], "{ptr_size}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn number_substitution_tells_the_sink_only_of_substituting_methods() {
         let ctx = ApiContext::default();

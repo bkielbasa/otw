@@ -18,7 +18,12 @@
  * right.
  *
  * Exit code: the number of failed checks; each prints a FAIL line.
- * Built by scripts/build-dwbidi-guest.sh; run by tests/dwbidi_guest.rs.
+ * Built by scripts/build-dwbidi-guest.sh; a program to run by hand
+ * (`otw-vm --run`) and on Windows. OTW's tests hold its lines without it:
+ * dwrite/analyzer.rs's dwbidi_lines_get_windows_levels_in_32_and_64_bit_programs
+ * and usp10/gdi_tests.rs's
+ * analyze_bidis_order_draws_as_gdi_draws_the_logical_text
+ * (crates/otw-win32-dwrite/src/win32).
  */
 #define COBJMACROS
 #include <windows.h>
