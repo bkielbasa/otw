@@ -83,11 +83,25 @@ impl<'a> Win32Host<'a> {
         self.scratch + offset
     }
 
-    fn put_path(&mut self, offset: u32, path: &str) -> u32 {
+    /// A path for an A function: in the code page, NUL-terminated.
+    fn put_ansi_path(&mut self, offset: u32, path: &str) -> u32 {
         let mut bytes = crate::win32::unicode::string_to_ansi(path);
         bytes.truncate(0x3FF);
         bytes.push(0);
         let va = self.at(offset);
+        let _ = self.memory.write_bytes(va, &bytes);
+        va
+    }
+
+    /// A path for a W function: UTF-16, whole (#706: cmd's file commands
+    /// call the W functions, as Windows' cmd does, so names the code page
+    /// lacks keep their characters).
+    fn put_path(&mut self, offset: u32, path: &str) -> u32 {
+        let mut units: Vec<u16> = path.encode_utf16().collect();
+        units.truncate(0x1FF);
+        units.push(0);
+        let va = self.at(offset);
+        let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
         let _ = self.memory.write_bytes(va, &bytes);
         va
     }
@@ -151,20 +165,21 @@ impl<'a> Win32Host<'a> {
     fn find(&mut self, pattern: &str) -> Result<Vec<DirEntry>, Error> {
         let path = self.put_path(0, pattern);
         let data = self.at(0x800);
-        let find = self.api("FindFirstFileA", &[path, data]);
+        let find = self.api("FindFirstFileW", &[path, data]);
         if find == u32::MAX {
             return Err(self.error());
         }
         let mut out = Vec::new();
         loop {
-            let bytes = self.memory.read_bytes(data, 320).unwrap_or_default();
-            // (cmd's own commands never take "." and "..".)
-            let name = bytes.get(44..).unwrap_or_default();
-            let dot = matches!(&name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())], b"." | b"..");
-            if bytes.len() == 320 && !dot {
-                out.push(find_entry(&bytes));
+            let bytes = self.memory.read_bytes(data, FIND_DATA_W).unwrap_or_default();
+            if bytes.len() == FIND_DATA_W {
+                let entry = find_entry(&bytes);
+                // (cmd's own commands never take "." and "..".)
+                if entry.name != "." && entry.name != ".." {
+                    out.push(entry);
+                }
             }
-            if self.api("FindNextFileA", &[find, data]) == 0 {
+            if self.api("FindNextFileW", &[find, data]) == 0 {
                 break;
             }
         }
@@ -267,16 +282,19 @@ pub fn stamp_of(filetime: u64) -> Stamp {
     }
 }
 
-/// A WIN32_FIND_DATAA as a directory entry.
+/// A WIN32_FIND_DATAW's size: cFileName (260 characters) at 44 and
+/// cAlternateFileName (14) after it.
+const FIND_DATA_W: usize = 44 + 2 * (260 + 14);
+
+/// A WIN32_FIND_DATAW as a directory entry.
 fn find_entry(bytes: &[u8]) -> DirEntry {
     let u32_at = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     let name_at = |from: usize, len: usize| {
-        let raw = &bytes[from..from + len];
-        let end = raw.iter().position(|&b| b == 0).unwrap_or(len);
-        crate::win32::unicode::ansi_to_string(&raw[..end])
+        let units: Vec<u16> = bytes[from..from + 2 * len].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        String::from_utf16_lossy(&units)
     };
     let write = u32_at(20) as u64 | (u32_at(24) as u64) << 32;
-    let short = name_at(304, 14);
+    let short = name_at(44 + 520, 14);
     DirEntry {
         name: name_at(44, 260),
         short_name: (!short.is_empty()).then_some(short),
@@ -297,12 +315,13 @@ impl Host for Win32Host<'_> {
     }
 
     fn current_directory(&mut self) -> String {
-        crate::win32::unicode::ansi_to_string(&self.ctx.shared.borrow().current_dir)
+        // (OTW keeps it in UTF-8, #706.)
+        String::from_utf8_lossy(&self.ctx.shared.borrow().current_dir).into_owned()
     }
 
     fn current_directory_changed(&mut self, path: &str) {
         let va = self.put_path(0, path);
-        self.api("SetCurrentDirectoryA", &[va]);
+        self.api("SetCurrentDirectoryW", &[va]);
     }
 
     fn now(&mut self) -> Stamp {
@@ -326,7 +345,7 @@ impl Host for Win32Host<'_> {
         if trimmed.len() <= 2 {
             // A drive's root.
             let va = self.put_path(0, &format!("{trimmed}\\"));
-            let attributes = self.api("GetFileAttributesA", &[va]);
+            let attributes = self.api("GetFileAttributesW", &[va]);
             if attributes == u32::MAX {
                 return Err(Error::PathNotFound);
             }
@@ -353,34 +372,34 @@ impl Host for Win32Host<'_> {
 
     fn create_dir(&mut self, path: &str) -> Result<(), Error> {
         let va = self.put_path(0, path);
-        if self.api("CreateDirectoryA", &[va, 0]) != 0 { Ok(()) } else { Err(self.error()) }
+        if self.api("CreateDirectoryW", &[va, 0]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
     fn remove_dir(&mut self, path: &str) -> Result<(), Error> {
         let va = self.put_path(0, path);
-        if self.api("RemoveDirectoryA", &[va]) != 0 { Ok(()) } else { Err(self.error()) }
+        if self.api("RemoveDirectoryW", &[va]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
     fn remove_file(&mut self, path: &str) -> Result<(), Error> {
         let va = self.put_path(0, path);
-        if self.api("DeleteFileA", &[va]) != 0 { Ok(()) } else { Err(self.error()) }
+        if self.api("DeleteFileW", &[va]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
         let a = self.put_path(0, from);
         let b = self.put_path(0x400, to);
-        if self.api("MoveFileA", &[a, b]) != 0 { Ok(()) } else { Err(self.error()) }
+        if self.api("MoveFileW", &[a, b]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
     fn copy_file(&mut self, from: &str, to: &str) -> Result<(), Error> {
         let a = self.put_path(0, from);
         let b = self.put_path(0x400, to);
-        if self.api("CopyFileA", &[a, b, 0]) != 0 { Ok(()) } else { Err(self.error()) }
+        if self.api("CopyFileW", &[a, b, 0]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
     fn set_attributes(&mut self, path: &str, attributes: u32) -> Result<(), Error> {
         let va = self.put_path(0, path);
-        if self.api("SetFileAttributesA", &[va, attributes]) != 0 { Ok(()) } else { Err(self.error()) }
+        if self.api("SetFileAttributesW", &[va, attributes]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
     fn console_size(&mut self) -> (usize, usize) {
@@ -424,7 +443,7 @@ impl Host for Win32Host<'_> {
     }
 
     fn volume(&mut self, drive: char) -> Option<Volume> {
-        let root = self.put_path(0, &format!("{drive}:\\"));
+        let root = self.put_ansi_path(0, &format!("{drive}:\\"));
         let (label, serial) = (self.at(0x400), self.at(0x800));
         if self.api("GetVolumeInformationA", &[root, label, 64, serial, 0, 0, 0, 0]) == 0 {
             return None;
@@ -432,7 +451,7 @@ impl Host for Win32Host<'_> {
         let label = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(self.memory, label));
         let serial = self.memory.read_u32(serial).unwrap_or(0);
         let free = self.at(0x800);
-        let root = self.put_path(0, &format!("{drive}:\\"));
+        let root = self.put_ansi_path(0, &format!("{drive}:\\"));
         let free_bytes = if self.api("GetDiskFreeSpaceExA", &[root, free, free + 8, free + 16]) != 0 {
             self.memory.read_u64(free).unwrap_or(0)
         } else {
@@ -454,7 +473,7 @@ impl Host for Win32Host<'_> {
             OpenMode::Write => (GENERIC_WRITE, 2), // CREATE_ALWAYS
             OpenMode::Append => (GENERIC_WRITE, 4), // OPEN_ALWAYS
         };
-        let handle = self.api("CreateFileA", &[va, access, 3, sa, disposition, 0x80, 0]);
+        let handle = self.api("CreateFileW", &[va, access, 3, sa, disposition, 0x80, 0]);
         if handle == u32::MAX || handle == 0 {
             return Err(self.error());
         }
@@ -623,7 +642,7 @@ impl Host for Win32Host<'_> {
     }
 
     fn start(&mut self, info: &StartInfo) -> Result<Process, Error> {
-        let program = self.put_path(0, info.program);
+        let program = self.put_ansi_path(0, info.program);
         let line = {
             let mut bytes = crate::win32::unicode::string_to_ansi(info.command_line);
             bytes.truncate(0x7FFE);
@@ -632,7 +651,7 @@ impl Host for Win32Host<'_> {
             let _ = self.memory.write_bytes(va, &bytes);
             va
         };
-        let directory = self.put_path(0x400, info.directory);
+        let directory = self.put_ansi_path(0x400, info.directory);
         // The environment block: `name=value` strings, then an empty one.
         let environment = {
             let mut block = Vec::new();
@@ -671,7 +690,7 @@ impl Host for Win32Host<'_> {
         // program: SHELLEXECUTEINFOA in the process's own layout.
         let file = self.put_text(0x4000, info.file, 0x4000);
         let parameters = if info.parameters.is_empty() { 0 } else { self.put_text(0x8000, info.parameters, 0x4000) };
-        let directory = self.put_path(0x400, info.directory);
+        let directory = self.put_ansi_path(0x400, info.directory);
         let at = self.at(0xB00);
         let layout = &crate::win32::x64::SHELLEXECUTEINFO;
         let size = layout.size(self.memory.ptr_size() == 8);
@@ -797,6 +816,35 @@ mod tests {
             host.write(write, b"hello\r\n").unwrap();
             host.close(write);
             assert_eq!(host.read_line(read).unwrap().as_deref(), Some("hello"));
+        }
+    }
+
+    #[test]
+    fn cmd_s_file_commands_keep_names_the_code_page_lacks() {
+        // #706: `dir` on bare metal listed "Zażółć 漢字.txt" as
+        // "Za?ó?? ??.txt" once the A functions gave names in the code page;
+        // cmd's host calls the W functions, as Windows' cmd does.
+        for (ctx, mut memory) in [crate::win32::nt6::testing::x64(), crate::win32::nt6::testing::x86()] {
+            let width = memory.ptr_size();
+            let root = crate::win32::crt::TestDir::drive(&format!("cmdhost-unicode-{width}")).kept();
+            ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+            let mut host = Win32Host::new(&ctx, &mut memory);
+            host.create_dir("C:\\Zażółć 漢字").unwrap();
+            let file = host.open("C:\\Zażółć 漢字\\gęś 🐢.txt", OpenMode::Write).unwrap();
+            host.close(file);
+            assert!(root.join("Zażółć 漢字/gęś 🐢.txt").is_file());
+            let listed: Vec<String> = host.list_dir("C:\\Zażółć 漢字").unwrap().into_iter().map(|e| e.name).collect();
+            assert_eq!(listed, ["gęś 🐢.txt"]);
+            host.rename("C:\\Zażółć 漢字\\gęś 🐢.txt", "C:\\Zażółć 漢字\\Żółw.txt").unwrap();
+            host.copy_file("C:\\Zażółć 漢字\\Żółw.txt", "C:\\Zażółć 漢字\\コピー.txt").unwrap();
+            assert!(host.metadata("C:\\Zażółć 漢字\\コピー.txt").is_ok());
+            host.current_directory_changed("C:\\Zażółć 漢字");
+            assert_eq!(host.current_directory(), "C:\\Zażółć 漢字");
+            host.remove_file("C:\\Zażółć 漢字\\Żółw.txt").unwrap();
+            host.remove_file("C:\\Zażółć 漢字\\コピー.txt").unwrap();
+            host.current_directory_changed("C:\\");
+            host.remove_dir("C:\\Zażółć 漢字").unwrap();
+            assert!(!root.join("Zażółć 漢字").exists());
         }
     }
 
@@ -1009,14 +1057,23 @@ mod tests {
 
     #[test]
     fn find_data_entries() {
-        let mut bytes = vec![0u8; 320];
+        // A WIN32_FIND_DATAW (#706): its names in UTF-16, whole.
+        let wide = |text: &str| -> Vec<u8> { text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() };
+        let mut bytes = vec![0u8; FIND_DATA_W];
         bytes[0] = 0x20;
         bytes[32..36].copy_from_slice(&1234u32.to_le_bytes());
-        bytes[44..53].copy_from_slice(b"FILE.TXT\0");
+        let name = wide("FILE.TXT");
+        bytes[44..44 + name.len()].copy_from_slice(&name);
         let entry = find_entry(&bytes);
         assert_eq!(entry.name, "FILE.TXT");
         assert_eq!(entry.meta.size, 1234);
         assert_eq!(entry.meta.attributes, attr::ARCHIVE);
         assert_eq!(entry.short_name, None);
+        let (name, short) = (wide("Żółw 🐢.txt"), wide("OW~1.TXT"));
+        bytes[44..44 + name.len()].copy_from_slice(&name);
+        bytes[564..564 + short.len()].copy_from_slice(&short);
+        let entry = find_entry(&bytes);
+        assert_eq!(entry.name, "Żółw 🐢.txt");
+        assert_eq!(entry.short_name.as_deref(), Some("OW~1.TXT"));
     }
 }
