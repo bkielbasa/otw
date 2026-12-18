@@ -1,9 +1,9 @@
 ---
 title: "A timed-out SendMessageTimeout takes its message back: what Windows does with messages between threads, measured"
 date: 2026-12-18
-issue: [846, 847]
+issue: [846, 847, 857, 871]
 tags: [user32, concurrency, testing, emulation]
-description: "What happens to a window message when SendMessageTimeout gives up? Not what most code assumes: Windows withdraws it, a timeout of 0 means no timeout, SMTO_ABORTIFHUNG fails without setting an error, and InSendMessage stays TRUE after ReplyMessage. A two-thread C program run on a real Windows machine, and the rules it printed."
+description: "What happens to a window message when SendMessageTimeout gives up? Not what most code assumes: Windows withdraws it, a timeout of 0 means no timeout, SMTO_ABORTIFHUNG fails without setting an error, and InSendMessage stays TRUE after ReplyMessage. And a hung thread is not hung for SendMessageTimeout while its process is still starting. A small C program run on a real Windows machine, and the rules it printed."
 ---
 
 `SendMessage` to a window of another thread is a remote procedure call: the
@@ -165,6 +165,115 @@ the procedure keeps running; the procedure's own return value goes
 nowhere, and a `SendMessageCallback` callback receives the reply value
 too.
 
+## The same thread, hung for one caller and not for another
+
+The receiver so far was a thread of the sender's own process. Moving it
+to a second process changed nothing about time limits, `SMTO_BLOCK` or
+`SMTO_ERRORONEXIT`, but the two "hung" flags stopped working. The
+receiving thread had been in `Sleep` for 6 s, and the sender asked first:
+
+```
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+```
+
+`IsHungAppWindow` says the window is hung. `SMTO_ABORTIFHUNG` does not
+abort: it waits its whole second and reports a timeout.
+`SMTO_NOTIMEOUTIFNOTHUNG` does not give up on the hung thread: it waits
+the remaining seconds until the thread looks again. Three runs, x64 and
+x86, the same lines. The obvious conclusion, and the one first written
+down here, was "from another process a hung thread counts as
+responding".
+
+It is wrong, and it was a later test that showed it. A program that
+broadcasts to the windows of two processes, and on the side sends to one
+window of a thread that had slept 6 s, printed for every pairing of
+asking and receiving thread (own process, other process, first thread,
+second thread):
+
+```
+the sender asks about the other process's first thread: IsHungAppWindow(QV)=1
+the sender asks about the other process's first thread, to QV alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the sender asks about the other process's first thread, to QV alone: returned 0, error 57005, result 0, at once
+the sender asks about the other process's first thread, to QV alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+the sender asks about the other process's first thread, to QV alone: returned 0, error 1460, result 0, at the timeout
+```
+
+Hung, across processes, exactly as within one. Two programs, the same
+calls, opposite answers; so the difference had to be in something
+neither program printed. The first program got a numeric argument whose
+bits each switched on one suspect, and the CI job ran it once per
+combination:
+
+| what was changed in the first program | still "responding"? |
+| --- | --- |
+| a registered message instead of `WM_APP + n`; 300 ms instead of 1000 | yes |
+| other sends to the window before (it had been busy, slow, timed out) | yes |
+| the asking process has a visible window and a message loop | yes |
+| the receiving thread's window is shown | yes |
+| the receiving process's first thread shows its window with `SW_SHOWNA` | yes |
+| ... and waits once in `GetMessage(&msg, 0, WM_TIMER, WM_TIMER)` | yes |
+| the receiving process's first thread creates a `WS_VISIBLE` window, calls `SetForegroundWindow` on it and waits in a plain `GetMessage` loop for 300 ms | **no: hung** |
+
+With the last change alone the first program printed the second one's
+answers:
+
+```
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+```
+
+The receiving process of the first program was a test program in the
+purest sense: its first thread made a window nobody ever saw and then sat
+in `MsgWaitForMultipleObjects` and `PeekMessage`. My reading is that
+Windows takes such a process for one that has not finished starting (the
+state behind the arrow-with-hourglass cursor), and that
+`SendMessageTimeout` from another process does not call a starting
+process hung, whatever its threads do and for however long.
+`IsHungAppWindow` makes no such allowance, which is why the two
+disagreed; neither does a sender inside the process itself, which is why
+the two-thread program of the first sections, just as windowless, saw
+the flags work. The measurements do not say which of the three
+ingredients of the last row is the one that counts; they say that a
+window shown without activation and a filtered `GetMessage` are not
+enough.
+
+```mermaid
+stateDiagram-v2
+    note left of Starting: as another process sees the receiver
+    [*] --> Starting: process creates its first window
+    Starting --> Started: first thread shows and activates a window,<br/>waits for a message
+    state Starting {
+        [*] --> s1
+        s1: thread silent for 5 s<br/>IsHungAppWindow = TRUE<br/>SMTO_ABORTIFHUNG waits the whole limit (ERROR_TIMEOUT)<br/>SMTO_NOTIMEOUTIFNOTHUNG waits for good
+    }
+    state Started {
+        [*] --> s2
+        s2: thread silent for 5 s<br/>IsHungAppWindow = TRUE<br/>SMTO_ABORTIFHUNG returns 0 at once, no error<br/>SMTO_NOTIMEOUTIFNOTHUNG gives up at the limit
+    }
+```
+
+Two things follow for anyone outside this project. A watchdog that pings
+a worker process with `SMTO_ABORTIFHUNG` and a long limit, counting on
+the flag to keep it from blocking, blocks for the whole limit if the
+worker hangs before it ever showed a window; with
+`SMTO_NOTIMEOUTIFNOTHUNG` it blocks for as long as the worker does. And a
+test helper process is not a small application: the first program's
+result was reproducible on every run and on both architectures, and was
+still a fact about the test program. What exposed it was a second
+program built for another question that happened to overlap; what
+explained it was changing one thing per run until the output flipped.
+
 ## What the emulator did, and does now
 
 OTW implemented `SendMessageTimeout` as `SendMessage` plus storing the
@@ -198,3 +307,6 @@ measurement cannot.
 - A timeout of 0 is infinite.
 - For behaviour the documentation leaves open, a 400-line C program on a
   CI runner is cheaper than an argument, and its output is a test.
+- A measurement is of the program that made it. When two measurements of
+  "the same" call disagree, bisect the programs: one switch per run until
+  the answer flips.
