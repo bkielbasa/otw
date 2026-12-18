@@ -4,7 +4,10 @@
 //! process's layout. A band's header (its gripper, image and label, as
 //! Wine's rebar.c measures them) comes before its child (#731). Each
 //! band's background is its colour (clrBack, the bar's RB_SETBKCOLOR by
-//! default) or its bitmap (hbmBack), its label in clrFore (#779).
+//! default) or its bitmap (hbmBack), its label in clrFore (#779). Bands
+//! go in rows (RBBS_BREAK, or when the next does not fit), all as tall
+//! as the tallest unless RBS_VARHEIGHT; RBS_BANDBORDERS leaves 2 pixels
+//! between bands and rows and draws etched lines there (#790).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -42,6 +45,8 @@ const RBBIM_ID: u32 = 0x100;
 const RBBIM_IDEALSIZE: u32 = 0x200;
 const RBBIM_LPARAM: u32 = 0x400;
 const RBBIM_HEADERSIZE: u32 = 0x800;
+/// The band starts a new row.
+const RBBS_BREAK: u32 = 0x1;
 const RBBS_FIXEDSIZE: u32 = 0x2;
 const RBBS_HIDDEN: u32 = 0x8;
 /// The band's bitmap is tiled from the band's corner, not the bar's, so
@@ -72,6 +77,16 @@ const POST_TEXT: i32 = 4;
 
 /// Space around a band's child.
 const BORDER: i32 = 2;
+
+/// The bar's styles: rows of their own heights; etched lines between
+/// bands and rows.
+const RBS_VARHEIGHT: u32 = 0x200;
+const RBS_BANDBORDERS: u32 = 0x400;
+/// The space a separator takes between bands and between rows (Wine's
+/// SEP_WIDTH_SIZE).
+const SEP_WIDTH_SIZE: i32 = 2;
+const COLOR_BTNSHADOW: u32 = 16;
+const COLOR_BTNHIGHLIGHT: u32 = 20;
 
 #[derive(Clone, Debug, Default)]
 pub struct Band {
@@ -119,11 +134,13 @@ pub struct Rebar {
     /// after take (CLR_NONE: the system's).
     back: u32,
     text: u32,
+    /// The window's style (RBS_*), taken again each time the bar is used.
+    style: u32,
 }
 
 impl Default for Rebar {
     fn default() -> Self {
-        Self { bands: Vec::new(), image_list: 0, image_size: (0, 0), font: LabelFont::default(), back: CLR_NONE, text: CLR_NONE }
+        Self { bands: Vec::new(), image_list: 0, image_size: (0, 0), font: LabelFont::default(), back: CLR_NONE, text: CLR_NONE, style: 0 }
     }
 }
 
@@ -192,7 +209,9 @@ fn erase(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let placed = place(&rebar, width);
     let parts = {
         let shared = ctx.shared.borrow();
-        background(&rebar, &placed, (width, height), themed, &|bitmap| shared.gdi.bitmap_surface(bitmap).map(bitmap_fill))
+        let mut parts = background(&rebar, &placed, (width, height), themed, &|bitmap| shared.gdi.bitmap_surface(bitmap).map(bitmap_fill));
+        parts.extend(separators(&rebar, &placed, width, themed).into_iter().map(|(r, c)| (r, Fill::Solid(c), (0, 0))));
+        parts
     };
     let drawn = crate::win32::gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         for (rect, fill, origin) in &parts {
@@ -260,34 +279,121 @@ fn lead(header: &Header) -> i32 {
     header.width.max(BORDER)
 }
 
-/// A laid-out band: its index, rectangle, and header.
+/// A laid-out band: its index, rectangle, header, and row.
 struct Placed {
     index: usize,
     rect: Rect,
     header: Header,
+    row: usize,
 }
 
-/// The visible bands left to right in a bar `width` wide, the last taking
-/// the rest of the width.
+/// The space between bands and rows: 2 pixels with RBS_BANDBORDERS.
+fn sep_width(rebar: &Rebar) -> i32 {
+    if rebar.style & RBS_BANDBORDERS != 0 { SEP_WIDTH_SIZE } else { 0 }
+}
+
+/// A band's height: its child's with the border, or its header's.
+fn band_height(band: &Band, header: &Header) -> i32 {
+    (band.min_cy + 2 * BORDER).max(header.height)
+}
+
+/// The visible bands in a bar `width` wide (Wine's REBAR_Layout): a band
+/// starts a new row with RBBS_BREAK or when the row's bands at their
+/// smallest and it would not fit; in a row left to right, the last
+/// taking the rest of the width; rows top to bottom, each as tall as its
+/// tallest band with RBS_VARHEIGHT, else all as tall as the tallest of
+/// all. With RBS_BANDBORDERS 2 pixels between bands and between rows.
 fn place(rebar: &Rebar, width: i32) -> Vec<Placed> {
-    let bar_height = height(rebar);
-    let shown: Vec<usize> = (0..rebar.bands.len()).filter(|&i| visible(&rebar.bands[i])).collect();
-    let mut left = 0;
-    let mut placed = Vec::new();
-    for (n, &index) in shown.iter().enumerate() {
+    let sep = sep_width(rebar);
+    // Divide the rows: (index, header, wanted width) per band.
+    let mut rows: Vec<Vec<(usize, Header, i32)>> = Vec::new();
+    let mut x_min = 0;
+    for index in (0..rebar.bands.len()).filter(|&i| visible(&rebar.bands[i])) {
         let band = &rebar.bands[index];
         let header = header(rebar, band);
+        let smallest = band.min_cx + lead(&header) + BORDER;
         let wanted = band.cx.max(band.ideal).max(band.min_cx) + lead(&header) + BORDER;
-        let band_width = if n + 1 == shown.len() { (width - left).max(wanted.min(width - left)) } else { wanted };
-        placed.push(Placed { index, rect: Rect::new(left, 0, left + band_width, bar_height), header });
-        left += band_width;
+        if rows.last().is_some_and(|row| !row.is_empty()) && (band.style & RBBS_BREAK != 0 || x_min + smallest > width) {
+            rows.push(Vec::new());
+            x_min = 0;
+        } else {
+            x_min += sep;
+        }
+        x_min += smallest;
+        if rows.is_empty() {
+            rows.push(Vec::new());
+        }
+        rows.last_mut().unwrap().push((index, header, wanted));
+    }
+    let row_height = |row: &[(usize, Header, i32)]| row.iter().map(|(i, h, _)| band_height(&rebar.bands[*i], h)).max().unwrap_or(0);
+    let tallest = rows.iter().map(|row| row_height(row)).max().unwrap_or(0);
+    let mut placed = Vec::new();
+    let mut top = 0;
+    for (n, row) in rows.iter().enumerate() {
+        let height = if rebar.style & RBS_VARHEIGHT != 0 { row_height(row) } else { tallest };
+        let mut left = 0;
+        for (k, &(index, header, wanted)) in row.iter().enumerate() {
+            let band_width = if k + 1 == row.len() { (width - left).max(wanted.min(width - left)) } else { wanted };
+            placed.push(Placed { index, rect: Rect::new(left, top, left + band_width, top + height), header, row: n });
+            left += band_width + sep;
+        }
+        top += height + sep;
     }
     placed
 }
 
+/// The etched lines of a bar with RBS_BANDBORDERS, in its client
+/// coordinates (Wine's REBAR_EraseBkGnd, DrawEdge EDGE_ETCHED): below
+/// each row across the bar (BF_BOTTOM), and left of each band not at the
+/// bar's left edge (BF_RIGHT), the shadow then the highlight. A themed
+/// bar's (DrawThemeEdge RP_BAND) is one line, as OTW's theme draws
+/// edges. Each: a rectangle and its colour.
+fn separators(rebar: &Rebar, placed: &[Placed], width: i32, themed: bool) -> Vec<(Rect, Rgb)> {
+    if rebar.style & RBS_BANDBORDERS == 0 {
+        return Vec::new();
+    }
+    let (shadow, light) = (sys_color(COLOR_BTNSHADOW), sys_color(COLOR_BTNHIGHLIGHT));
+    let mut lines = Vec::new();
+    let mut row = None;
+    for p in placed {
+        let r = p.rect;
+        if row != Some(p.row) {
+            row = Some(p.row);
+            let y = r.bottom + SEP_WIDTH_SIZE;
+            if themed {
+                lines.push((Rect::new(r.left, y - 1, width, y), crate::win32::uxtheme::look::LINE_HOT));
+            } else {
+                lines.push((Rect::new(r.left, y - 2, width, y - 1), shadow));
+                lines.push((Rect::new(r.left, y - 1, width, y), light));
+            }
+        }
+        if r.left > 0 {
+            let x = r.left;
+            if themed {
+                lines.push((Rect::new(x - 1, r.top, x, r.bottom), crate::win32::uxtheme::look::LINE_HOT));
+            } else {
+                lines.push((Rect::new(x - 2, r.top, x - 1, r.bottom), shadow));
+                lines.push((Rect::new(x - 1, r.top, x, r.bottom), light));
+            }
+        }
+    }
+    lines
+}
+
+fn window_width(ctx: &ApiContext, hwnd: u32) -> i32 {
+    ctx.shared.borrow().gui.window(hwnd).map(|w| w.width).unwrap_or(0)
+}
+
+/// The bar's state, its style (RBS_BANDBORDERS, RBS_VARHEIGHT) the
+/// window's as it is now.
 fn with_rebar<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Rebar) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
-    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.entry(hwnd).or_default())
+    let style = shared.gui.window(hwnd).map(|w| w.style);
+    let rebar = shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.entry(hwnd).or_default();
+    if let Some(style) = style {
+        rebar.style = style;
+    }
+    f(rebar)
 }
 
 /// Read a REBARBANDINFO's fields its mask names into `band`.
@@ -388,10 +494,10 @@ fn visible(band: &Band) -> bool {
     band.style & RBBS_HIDDEN == 0
 }
 
-/// The bar's height: the tallest visible band, its child's or its
-/// header's.
-fn height(rebar: &Rebar) -> i32 {
-    rebar.bands.iter().filter(|b| visible(b)).map(|b| (b.min_cy + 2 * BORDER).max(header(rebar, b).height)).max().unwrap_or(0)
+/// The bar's height in a bar `width` wide: its rows' and the space
+/// between them.
+fn height(rebar: &Rebar, width: i32) -> i32 {
+    place(rebar, width).iter().map(|p| p.rect.bottom).max().unwrap_or(0)
 }
 
 /// Lay the bands out left to right, the last taking the rest of the width;
@@ -406,9 +512,10 @@ fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         }
     };
     let width = ctx.shared.borrow().gui.window(parent).map(|w| user::client_size(w).0).unwrap_or(0);
-    let bar_height = height(&rebar);
+    let placed = place(&rebar, width);
+    let bar_height = placed.iter().map(|p| p.rect.bottom).max().unwrap_or(0);
     user::set_window_pos(ctx, memory, hwnd, 0, x, y, width, bar_height, 0x4 | 0x10); // NOZORDER | NOACTIVATE
-    for placed in place(&rebar, width) {
+    for placed in placed {
         let band = &rebar.bands[placed.index];
         if band.child != 0 {
             let lead = lead(&placed.header);
@@ -418,7 +525,8 @@ fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 band.child,
                 0,
                 placed.rect.left + lead,
-                BORDER,
+                // Centred in its band (Wine's REBAR_CalcHorzBand).
+                placed.rect.top + (placed.rect.height() - band.min_cy) / 2,
                 (placed.rect.width() - lead - BORDER).max(0),
                 band.min_cy,
                 0x4 | 0x10,
@@ -472,7 +580,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| if p.header.text { rebar.font.line(ctx, &rebar.bands[p.index].text) } else { None }).collect();
     {
         let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, hwnd, true, |p| draw_headers(p, &rebar, &placed, &lines));
+        let themed = shared.uxtheme.window_themed(hwnd);
+        user::with_painter(&mut shared, hwnd, true, |p| draw_headers(p, &rebar, &placed, &lines, themed));
     }
     // Labels in a TrueType font, on the DC.
     if matches!(rebar.font, LabelFont::TrueType { .. }) {
@@ -495,10 +604,16 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     user::free_scratch(ctx, ps);
 }
 
-fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lines: &[Option<FaceLine>]) {
+/// A themed bar's gripper is the theme's (Wine's REBAR_DrawGripper:
+/// DrawThemeBackground RP_GRIPPER), else a raised edge.
+fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lines: &[Option<FaceLine>], themed: bool) {
+    use crate::win32::uxtheme::look;
     for (placed, line) in placed.iter().zip(lines) {
         let (gripper, _, text) = header_parts(rebar, placed);
-        if let Some(g) = gripper {
+        // RP_GRIPPER.
+        if let Some((g, gripper_look)) = gripper.zip(themed.then(|| look::look(look::Class::Rebar, 1, 0)).flatten()) {
+            crate::win32::uxtheme::draw::draw(p, &gripper_look, g);
+        } else if let Some(g) = gripper {
             // DrawEdge(BDR_RAISEDINNER, BF_RECT | BF_MIDDLE).
             p.fill(g, sys_color(15));
             p.hline(g.left, g.right - 1, g.top, sys_color(20));
@@ -567,9 +682,20 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         // RB_GETBANDCOUNT
         0x040C => with_rebar(ctx, hwnd, |r| r.bands.len() as u32),
         // RB_GETROWCOUNT
-        0x040D => u32::from(with_rebar(ctx, hwnd, |r| r.bands.iter().any(visible))),
-        // RB_GETROWHEIGHT, RB_GETBARHEIGHT
-        0x040E | 0x041B => with_rebar(ctx, hwnd, |r| height(r) as u32),
+        0x040D => {
+            let width = window_width(ctx, hwnd);
+            with_rebar(ctx, hwnd, |r| place(r, width).last().map_or(0, |p| p.row as u32 + 1))
+        }
+        // RB_GETROWHEIGHT (index): the height of the band's row.
+        0x040E => {
+            let width = window_width(ctx, hwnd);
+            with_rebar(ctx, hwnd, |r| place(r, width).iter().find(|p| p.index == wparam as usize).map_or(0, |p| p.rect.height() as u32))
+        }
+        // RB_GETBARHEIGHT
+        0x041B => {
+            let width = window_width(ctx, hwnd);
+            with_rebar(ctx, hwnd, |r| height(r, width) as u32)
+        }
         // RB_IDTOINDEX
         0x0410 => with_rebar(ctx, hwnd, |r| r.bands.iter().position(|b| b.id == wparam).map(|i| i as u32).unwrap_or(u32::MAX)),
         // RB_SHOWBAND (index, show)
@@ -639,11 +765,18 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         // RB_MAXIMIZEBAND, RB_MINIMIZEBAND, RB_SETPARENT, ...
         0x041E | 0x041F | 0x0407 => 1,
         // RB_GETBANDBORDERS (index, RECT*): the space around the child,
-        // the header's on the left.
+        // the header's on the left; with RBS_BANDBORDERS cxHeader + 4 on
+        // the left, 1 above and below, as Windows (Wine's
+        // REBAR_GetBandBorders).
         0x0422 => {
-            let lead = with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).map(|b| lead(&header(r, b))));
-            let Some(lead) = lead else { return 0 };
-            let _ = crate::win32::gdi::write_rect(memory, lparam, Rect::new(lead, BORDER, BORDER, BORDER));
+            let borders = with_rebar(ctx, hwnd, |r| {
+                r.bands.get(wparam as usize).map(|b| {
+                    let header = header(r, b);
+                    if r.style & RBS_BANDBORDERS != 0 { Rect::new(header.width + 4, 1, 0, 1) } else { Rect::new(lead(&header), BORDER, BORDER, BORDER) }
+                })
+            });
+            let Some(borders) = borders else { return 0 };
+            let _ = crate::win32::gdi::write_rect(memory, lparam, borders);
             1
         }
         0x0400..=0x04FF => 0,
@@ -667,6 +800,11 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             0
         }
         user::WM_SIZE => {
+            layout(ctx, memory, hwnd);
+            0
+        }
+        // A new style (RBS_BANDBORDERS, RBS_VARHEIGHT): laid out again.
+        user::WM_STYLECHANGED => {
             layout(ctx, memory, hwnd);
             0
         }
@@ -889,7 +1027,7 @@ mod tests {
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![sys_color(15); (w * h) as usize];
         let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
-        draw_headers(&mut p, &rebar, &placed, &lines);
+        draw_headers(&mut p, &rebar, &placed, &lines, false);
         let at = |x: i32, y: i32| surface.pixels[(y * w + x) as usize] & 0xFFFFFF;
         assert_eq!((at(2, 2), at(4, 23)), (sys_color(20) & 0xFFFFFF, sys_color(16) & 0xFFFFFF), "the first gripper's edges");
         let second = placed[1].rect.left;
@@ -1085,9 +1223,166 @@ mod tests {
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![sys_color(15); (w * h) as usize];
         let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
-        draw_headers(&mut p, &rebar, &placed, &lines);
+        draw_headers(&mut p, &rebar, &placed, &lines, false);
         let count = |r: Rect, c: u32| (r.left..r.right).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == c).count();
         assert!(count(placed[0].rect, 0xC00000) > 20, "the first in its colour");
         assert!(count(placed[1].rect, sys_color(18) & 0xFFFFFF) > 20 && count(placed[1].rect, 0xC00000) == 0, "the second in the button text");
+    }
+
+    // ── #790: rows and band borders ──────────────────────────────────
+
+    /// Fixed bands (no grippers) of the given minimum sizes and styles.
+    fn bands(style: u32, sizes: &[(i32, i32, u32)]) -> Rebar {
+        let mut rebar = Rebar { style, ..Rebar::default() };
+        for &(min_cx, min_cy, band_style) in sizes {
+            rebar.bands.push(Band { min_cx, min_cy, style: band_style | RBBS_FIXEDSIZE, ..Band::new() });
+        }
+        rebar
+    }
+
+    fn rects(rebar: &Rebar, width: i32) -> Vec<(usize, Rect)> {
+        place(rebar, width).iter().map(|p| (p.row, p.rect)).collect()
+    }
+
+    /// #790, as Wine's REBAR_Layout: RBBS_BREAK starts a new row; with
+    /// RBS_BANDBORDERS 2 pixels between bands and between rows; the last
+    /// band of each row to the bar's end; rows all as tall as the
+    /// tallest band, each its own with RBS_VARHEIGHT.
+    #[test]
+    fn bands_go_in_rows_with_space_for_their_borders() {
+        let sizes = [(100, 20, 0), (100, 20, 0), (50, 10, RBBS_BREAK)];
+        // 100 + the border either side.
+        let w = 104;
+        assert_eq!(rects(&bands(0, &sizes), 400), [(0, Rect::new(0, 0, w, 24)), (0, Rect::new(w, 0, 400, 24)), (1, Rect::new(0, 24, 400, 48))], "no borders");
+        let bordered = bands(RBS_BANDBORDERS, &sizes);
+        assert_eq!(rects(&bordered, 400), [(0, Rect::new(0, 0, w, 24)), (0, Rect::new(w + 2, 0, 400, 24)), (1, Rect::new(0, 26, 400, 50))]);
+        assert_eq!(height(&bordered, 400), 50);
+        let varying = bands(RBS_BANDBORDERS | RBS_VARHEIGHT, &sizes);
+        assert_eq!(rects(&varying, 400)[2], (1, Rect::new(0, 26, 400, 40)), "its own height");
+        assert_eq!(height(&varying, 400), 40);
+        // A hidden band breaks nothing.
+        let mut hidden = bands(0, &[(100, 20, 0), (50, 10, RBBS_BREAK | RBBS_HIDDEN), (50, 10, 0)]);
+        assert_eq!(place(&hidden, 400).iter().map(|p| p.row).collect::<Vec<_>>(), [0, 0]);
+        hidden.bands[1].style &= !RBBS_HIDDEN;
+        assert_eq!(place(&hidden, 400).iter().map(|p| p.row).collect::<Vec<_>>(), [0, 1, 1]);
+    }
+
+    /// #790: a band that does not fit beside the row's bands at their
+    /// smallest (cxMinChild, the header and the border, the 2 pixels
+    /// between with RBS_BANDBORDERS) starts a new row (Wine's soft
+    /// break).
+    #[test]
+    fn a_band_that_does_not_fit_goes_to_the_next_row() {
+        let rows = |style: u32, width: i32| place(&bands(style, &[(150, 20, 0), (150, 20, 0), (150, 20, 0)]), width).iter().map(|p| p.row).collect::<Vec<_>>();
+        assert_eq!(rows(0, 462), [0, 0, 0], "154 x 3 fits");
+        assert_eq!(rows(0, 461), [0, 0, 1]);
+        // 2 + 154 + 2 + 154, then 154: Wine counts the 2 before the
+        // first row's first band, not before the band it checks.
+        assert_eq!(rows(RBS_BANDBORDERS, 466), [0, 0, 0]);
+        assert_eq!(rows(RBS_BANDBORDERS, 465), [0, 0, 1]);
+        assert_eq!(rows(0, 200), [0, 1, 2], "one a row");
+    }
+
+    /// #790, as Wine's REBAR_EraseBkGnd: with RBS_BANDBORDERS an etched
+    /// line (DrawEdge EDGE_ETCHED: the shadow, then the highlight) below
+    /// each row across the bar and left of each band not at the left
+    /// edge, in the 2 pixels the layout leaves; themed, one line in the
+    /// theme's; none without the style.
+    #[test]
+    fn a_bar_with_band_borders_draws_etched_lines_between_bands_and_rows() {
+        let sizes = [(100, 20, 0), (100, 20, 0), (50, 10, RBBS_BREAK)];
+        let rebar = bands(RBS_BANDBORDERS, &sizes);
+        let placed = place(&rebar, 400);
+        let (shadow, light, line) = (sys_color(16), sys_color(20), crate::win32::uxtheme::look::LINE_HOT);
+        assert_eq!(
+            separators(&rebar, &placed, 400, false),
+            [
+                (Rect::new(0, 24, 400, 25), shadow),
+                (Rect::new(0, 25, 400, 26), light),
+                (Rect::new(104, 0, 105, 24), shadow),
+                (Rect::new(105, 0, 106, 24), light),
+                (Rect::new(0, 50, 400, 51), shadow),
+                (Rect::new(0, 51, 400, 52), light),
+            ]
+        );
+        assert_eq!(separators(&rebar, &placed, 400, true), [(Rect::new(0, 25, 400, 26), line), (Rect::new(105, 0, 106, 24), line), (Rect::new(0, 51, 400, 52), line)], "themed");
+        let plain = bands(0, &sizes);
+        assert!(separators(&plain, &place(&plain, 400), 400, false).is_empty(), "no RBS_BANDBORDERS");
+    }
+
+    /// #790 through the messages: a bar with RBS_BANDBORDERS lays its
+    /// bands out in two rows (RB_GETROWCOUNT, RB_GETROWHEIGHT,
+    /// RB_GETBARHEIGHT, RB_GETRECT, the child centred in its row), its
+    /// WM_ERASEBKGND draws the lines between them, and RB_GETBANDBORDERS
+    /// gives Windows' cxHeader + 4, 1, 0, 1. Taking the style off
+    /// (WM_STYLECHANGED) lays it out again without them.
+    #[test]
+    fn a_rebar_with_band_borders_draws_them_between_its_rows_and_bands() {
+        use crate::win32::gdi::DcTarget;
+        let (ctx, mut memory, hwnd) = bar();
+        let child = 0x900;
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().style = 0x5000_0000 | RBS_BANDBORDERS | RBS_VARHEIGHT;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: child, parent: 0x800, style: 0x4000_0000, width: 10, height: 10, visible: true, ..Default::default() });
+        insert(&ctx, &mut memory, hwnd, RBBS_FIXEDSIZE, "", 0, (100, 20));
+        insert(&ctx, &mut memory, hwnd, RBBS_FIXEDSIZE, "", 0, (100, 20));
+        insert(&ctx, &mut memory, hwnd, RBBS_FIXEDSIZE | RBBS_BREAK, "", child, (50, 30));
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x040D, 0, 0), 2, "RB_GETROWCOUNT");
+        assert_eq!((rebar_proc(&ctx, &mut memory, hwnd, 0x040E, 0, 0), rebar_proc(&ctx, &mut memory, hwnd, 0x040E, 2, 0)), (24, 34), "RB_GETROWHEIGHT");
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x041B, 0, 0), 24 + 2 + 34, "RB_GETBARHEIGHT");
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| w.height), Some(60), "the bar sized to its rows");
+        rebar_proc(&ctx, &mut memory, hwnd, 0x0409, 1, 0x2_5000);
+        assert_eq!(crate::win32::gdi::read_rect(&mut memory, 0x2_5000), Some(Rect::new(106, 0, 400, 24)), "RB_GETRECT");
+        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.y, w.height)), Some((BORDER, 26 + 2, 30)), "the child in the second row");
+        rebar_proc(&ctx, &mut memory, hwnd, 0x0422, 0, 0x2_5000);
+        assert_eq!(crate::win32::gdi::read_rect(&mut memory, 0x2_5000), Some(Rect::new(4, 1, 0, 1)), "RB_GETBANDBORDERS");
+        user::ensure_surface(&mut ctx.shared.borrow_mut(), 0x800);
+        let erase = |memory: &mut crate::win32::nt6::testing::Sparse| {
+            let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Window { hwnd, client: true, paint: None });
+            assert_eq!(rebar_proc(&ctx, memory, hwnd, user::WM_ERASEBKGND, hdc, 0), 1);
+            ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+            ctx.shared.borrow().gdi.surfaces[&0x800].clone()
+        };
+        let s = erase(&mut memory);
+        let at = |s: &Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+        let (face, shadow, light) = (sys_color(15), sys_color(16), sys_color(20));
+        assert_eq!([at(&s, 103, 10), at(&s, 104, 10), at(&s, 105, 10), at(&s, 106, 10)], [face, shadow, light, face], "between the first row's bands");
+        assert_eq!([at(&s, 50, 23), at(&s, 50, 24), at(&s, 300, 25), at(&s, 50, 26)], [face, shadow, light, face], "below the first row");
+        assert_eq!(at(&s, 1, 40), face, "nothing left of the second row");
+        // Without the style: laid out again, the bands side by side.
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().style = 0x5000_0000;
+        rebar_proc(&ctx, &mut memory, hwnd, user::WM_STYLECHANGED, (-16i32) as u32, 0);
+        rebar_proc(&ctx, &mut memory, hwnd, 0x0409, 1, 0x2_5000);
+        assert_eq!(crate::win32::gdi::read_rect(&mut memory, 0x2_5000).map(|r| r.left), Some(104));
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x041B, 0, 0), 34 + 34, "rows of the tallest's height, none between");
+        rebar_proc(&ctx, &mut memory, hwnd, 0x0422, 0, 0x2_5000);
+        assert_eq!(memory.read_u32(0x2_5000), Some(BORDER as u32), "RB_GETBANDBORDERS' left as before");
+        let s = erase(&mut memory);
+        assert_eq!([at(&s, 104, 10), at(&s, 105, 10), at(&s, 50, 24), at(&s, 50, 25)], [face; 4], "no lines");
+    }
+
+    /// #790, as Wine's REBAR_DrawGripper: a themed bar's gripper is the
+    /// theme's (RP_GRIPPER: dots), not the raised edge.
+    #[test]
+    fn a_themed_bars_gripper_is_the_themes() {
+        use crate::win32::gfx::Region;
+        let mut rebar = Rebar::default();
+        for _ in 0..2 {
+            rebar.bands.push(Band { min_cy: 22, min_cx: 50, ..Band::new() });
+        }
+        let placed = place(&rebar, 400);
+        assert!(placed[0].header.gripper);
+        let (w, h) = (400, 26);
+        let draw = |themed: bool| {
+            let mut surface = Surface::new(w, h, 32);
+            surface.pixels = vec![sys_color(15); (w * h) as usize];
+            let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+            draw_headers(&mut p, &rebar, &placed, &[None, None], themed);
+            let count = |c: u32| (0..10).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFF_FFFF == c).count();
+            (count(sys_color(20)), count(crate::win32::uxtheme::look::LINE_HOT))
+        };
+        let (light, dots) = draw(false);
+        assert!(light > 10 && dots == 0, "the raised edge: {light} {dots}");
+        let (light, dots) = draw(true);
+        assert!(light == 0 && dots > 8, "the theme's dots: {light} {dots}");
     }
 }
