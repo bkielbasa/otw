@@ -738,3 +738,59 @@ fn a_prefix_underline_follows_the_mirrored_run() {
     }).collect();
     assert_eq!(text_shot(&ctx, &mut memory, mirrored), moved);
 }
+
+/// #843: a mirrored DC's text is a right-to-left paragraph: what has no
+/// direction of its own (a trailing space, a colon) goes to the left of
+/// the letters, with lpDx's cells too. Windows Server 2022 and 2025
+/// (the MIRROR guest's runs 50324295889 and 50333635996), the System
+/// font on a DC 200 wide, the first inked column: "Hi" (14 wide) at
+/// logical 10 is at 176, "Hi " (18) at 176 too and " Hi" at 172; with
+/// TA_RTLREADING (left to right again) "Hi " at 172 and " Hi" at 176;
+/// "Hi " in cells of 20 at 150.
+#[test]
+fn a_mirrored_dcs_text_is_a_right_to_left_paragraph() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let _ = memory.write_bytes(0x100, b"DISPLAY\0");
+    let screen = gdi(&ctx, &mut memory, "CreateDCA", &[0x100, 0, 0, 0]);
+    let hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[screen]);
+    let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[screen, 200, 20]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, bitmap]);
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, system]);
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+    let first = |memory: &mut Sparse, text: &str, align: u32, cells: bool| {
+        gdi(&ctx, memory, "SetLayout", &[hdc, 0]);
+        gdi(&ctx, memory, "PatBlt", &[hdc, 0, 0, 200, 20, 0x00FF_0062]);
+        gdi(&ctx, memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+        gdi(&ctx, memory, "SetTextAlign", &[hdc, align]);
+        let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = memory.write_bytes(0x7000_0200, &units);
+        let _ = memory.write_bytes(0x7000_0300, &[20u32, 20, 20].iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>());
+        let length = text.len() as u32;
+        if cells {
+            gdi(&ctx, memory, "ExtTextOutW", &[hdc, 10, 2, 0, 0, 0x7000_0200, length, 0x7000_0300]);
+        } else {
+            gdi(&ctx, memory, "TextOutW", &[hdc, 10, 2, 0x7000_0200, length]);
+        }
+        gdi(&ctx, memory, "SetLayout", &[hdc, 0]);
+        let found = (0..200u32).find(|&x| (0..20u32).any(|y| gdi(&ctx, memory, "GetPixel", &[hdc, x, y]) != WHITE));
+        gdi(&ctx, memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+        found
+    };
+    const TA_RTLREADING: u32 = 0x100;
+    assert_eq!(first(&mut memory, "Hi", 0, false), Some(176));
+    assert_eq!(first(&mut memory, "Hi ", 0, false), Some(176), "the space at the left of the letters");
+    assert_eq!(first(&mut memory, " Hi", 0, false), Some(172));
+    assert_eq!(first(&mut memory, "Hi ", TA_RTLREADING, false), Some(172), "left to right again");
+    assert_eq!(first(&mut memory, " Hi", TA_RTLREADING, false), Some(176));
+    assert_eq!(first(&mut memory, "Hi ", 0, true), Some(150), "the space's cell at the left");
+    // TextOutA too.
+    let _ = memory.write_bytes(0x7000_0200, b"Hi ");
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, 0]);
+    gdi(&ctx, &mut memory, "PatBlt", &[hdc, 0, 0, 200, 20, 0x00FF_0062]);
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[hdc, 0]);
+    gdi(&ctx, &mut memory, "TextOutA", &[hdc, 10, 2, 0x7000_0200, 3]);
+    assert_eq!(inked(&row(&ctx, &mut memory, hdc, 8, 200)).first(), Some(&176));
+}

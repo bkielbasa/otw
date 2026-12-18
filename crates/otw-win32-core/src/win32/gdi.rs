@@ -17,6 +17,7 @@ use std::collections::HashMap;
 pub mod mirror;
 pub mod mixed;
 pub mod printer;
+pub mod rtlrun;
 
 use crate::{
     kernel::pe::ImportName,
@@ -2958,6 +2959,12 @@ pub fn text_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
 /// DT_RTLREADING: its lines drawn as ExtTextOut with ETO_RTLREADING).
 #[allow(clippy::too_many_arguments)]
 pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>, rtl: bool) {
+    // (A mirrored DC's line is a right-to-left paragraph, and
+    // DT_RTLREADING turns it back: `rtlrun`, #843.)
+    let mirrored = ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.mirrored());
+    let reordered = rtlrun::line(mirrored, rtl, units);
+    let rtl = rtl && !(mirrored && rtlrun::simple(units));
+    let units = reordered.as_deref().unwrap_or(units);
     if let Some((_, mut attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
         // From the cell's top left, the current position left alone.
         attrs.text_align = 0;

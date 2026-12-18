@@ -3517,6 +3517,12 @@ pub fn dispatch_forwarded(
             return Some(ApiOutcome::new(1, 4));
         }
     }
+    // Text on a mirrored DC: its paragraph is right to left (#843).
+    let rewritten = name
+        .as_str()
+        .filter(|text| dll.eq_ignore_ascii_case("gdi32.dll") && matches!(*text, "TextOutA" | "TextOutW" | "ExtTextOutA" | "ExtTextOutW"))
+        .and_then(|text| gdi::rtlrun::rewrite(ctx, memory, text, args));
+    let args = rewritten.as_ref().map_or(args, |call| call.args.as_slice());
     if let ImportName::ByName(text) = name {
         if clock::api::arg_count(text).is_some() {
             return clock::api::dispatch(ctx, memory, text, args);
