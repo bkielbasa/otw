@@ -4,8 +4,13 @@
 //! The analyses (script, bidi levels, line breakpoints, number
 //! substitution) read the program's IDWriteTextAnalysisSource and tell its
 //! IDWriteTextAnalysisSink; GetGlyphs shapes simply, a glyph per
-//! character from the font's cmap (no GSUB), and the placements are the
-//! font's advances with its `kern` table's pairs (no GPOS). The values
+//! character from the font's cmap, and the placements are the font's
+//! advances with its `kern` table's pairs. A run of a complex script
+//! (Arabic, Hebrew, the Indic scripts, combining marks: what GDI's text
+//! hands Uniscribe, `win32::lpk`) is shaped by Uniscribe's OpenType
+//! engine instead (#798): GSUB's joining forms and ligatures in
+//! GetGlyphs, GPOS's kerning and marks on their bases in
+//! GetGlyphPlacements. The values
 //! follow what Windows 11's DirectWrite answers for the same strings and
 //! font (scripts/windows-oracle/textanalyzer.cpp, run 49656817041): its
 //! script numbers, the bits it sets in the shaping properties, the
@@ -672,6 +677,87 @@ pub(super) fn shape(text: &[u16], rtl: bool, glyph_of: impl Fn(u32) -> u16) -> S
     shaped
 }
 
+/// The Uniscribe script whose OpenType features a run of a complex
+/// script takes (`win32::lpk::needs_shaping`): its first character of a
+/// complex script, else Latin (combining marks on Latin letters); None
+/// for a run GDI would not shape.
+fn complex_script(text: &[u16]) -> Option<u16> {
+    use crate::win32::usp10::{self, script};
+    if !crate::win32::lpk::needs_shaping(text) {
+        return None;
+    }
+    let mut i = 0;
+    while i < text.len() {
+        let (s, units) = usp10::char_script(text, i);
+        if usp10::is_complex_script(s) && !matches!(s, script::DIACRITICAL | script::CONTROL | script::HANGUL | script::SURROGATES) {
+            return Some(s);
+        }
+        i += units;
+    }
+    Some(script::LATIN)
+}
+
+/// GetGlyphs of a run of a complex script (`complex_script`) in a face:
+/// simple shaping then the script's GSUB features (Arabic's joining
+/// forms, lam-alef, the font's ligatures), the glyphs in logical order;
+/// and the glyphs as GPOS places them. None when the run needs no
+/// shaping or the face has no OpenType layout for it.
+pub(super) fn shape_open_type(data: &crate::win32::fonts::FaceData, text: &[u16], rtl: bool) -> Option<(Shaped, Vec<crate::win32::usp10::opentype::Glyph>, u16)> {
+    use crate::win32::{ttfont::LinkedGlyph, usp10::{self, shaping}};
+    let s = complex_script(text)?;
+    let tables = shaping::Tables { gsub: data.table(b"GSUB"), gpos: data.table(b"GPOS"), gdef: data.table(b"GDEF") };
+    if tables.gsub.is_none() && tables.gpos.is_none() {
+        return None;
+    }
+    if !shaping::script_in_font(s, text, |c| data.glyph_index(c), tables.gsub) {
+        return None;
+    }
+    let analysis = usp10::Analysis::new(s, rtl, u8::from(rtl));
+    let logical = usp10::shape_logical(text, analysis, data.glyph_index(0x20), |_, code| LinkedGlyph { font: 0, glyph: data.glyph_index(code), visible: true });
+    let ids: Vec<u16> = logical.glyphs.iter().map(|g| g.glyph).collect();
+    let (run, buf) = shaping::substitute(tables, shaping::script_tag(s), [0; 4], s, text, &[], &logical, &ids, 0);
+    let mut shaped = Shaped { clusters: run.cluster_of.iter().map(|&c| c as u16).collect(), text_props: vec![0; text.len()], ..Shaped::default() };
+    shaped.glyphs = run.glyphs.iter().map(|g| g.glyph).collect();
+    // Uniscribe's SCRIPT_VISATTR bits are DirectWrite's glyph
+    // properties' (justification, cluster start, diacritic, zero width).
+    shaped.glyph_props = run.attrs.iter().map(|&a| (a & 0x7F) | MAPPED).collect();
+    for u in 0..text.len() {
+        if shaped.clusters.get(u + 1) != Some(&shaped.clusters[u]) {
+            shaped.text_props[u] = CAN_BREAK_SHAPING_AFTER | if text[u] == 0x20 { SHAPED_ALONE } else { 0 };
+        }
+    }
+    Some((shaped, buf, s))
+}
+
+/// GetGlyphPlacements of a run of a complex script, in design units:
+/// each glyph's advance (logical order) with GPOS's kerning, an attached
+/// mark's none, and its offset (along the run's direction, up) that puts
+/// it on its anchor. None when the glyphs are not what `shape_open_type`
+/// makes of the text (the program's own), or the face has no GPOS.
+pub(super) fn place_open_type(data: &crate::win32::fonts::FaceData, text: &[u16], rtl: bool, glyphs: &[u16], props: &[u16], advance: impl Fn(u16) -> i32) -> Option<(Vec<i32>, Vec<(i32, i32)>)> {
+    use crate::win32::usp10::shaping;
+    let (shaped, buf, s) = shape_open_type(data, text, rtl)?;
+    if shaped.glyphs != glyphs || buf.len() != glyphs.len() {
+        return None;
+    }
+    let tables = shaping::Tables { gsub: data.table(b"GSUB"), gpos: data.table(b"GPOS"), gdef: data.table(b"GDEF") };
+    tables.gpos?;
+    let positions = shaping::position(tables, shaping::script_tag(s), [0; 4], shaping::default_gpos(s), &buf);
+    let n = glyphs.len();
+    // Uniscribe's placements work in visual order (a right-to-left run's
+    // from its right).
+    let v = |l: usize| if rtl { n - 1 - l } else { l };
+    let mut visual = vec![0; n];
+    for l in 0..n {
+        visual[v(l)] = if props.get(l).is_some_and(|&p| zero_width(p)) { 0 } else { advance(glyphs[l]) };
+    }
+    let offsets = shaping::placements(&positions, &buf, rtl, &mut visual, (1.0, 1.0));
+    let advances = (0..n).map(|l| visual[v(l)]).collect();
+    // DirectWrite's advanceOffset goes the run's way.
+    let offsets = (0..n).map(|l| (if rtl { -offsets[v(l)].0 } else { offsets[v(l)].0 }, offsets[v(l)].1)).collect();
+    Some((advances, offsets))
+}
+
 /// Whether a glyph of these DWRITE_SHAPING_GLYPH_PROPERTIES takes no
 /// room: the zero-width space's, a combining mark's.
 pub(super) fn zero_width(props: u16) -> bool {
@@ -1021,7 +1107,10 @@ fn get_glyphs(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 
         return E_INVALIDARG;
     }
     let text = read_u16s(memory, arg(1), length);
-    let shaped = shape(&text, rtl, |c| data.glyph_index(c));
+    let shaped = match shape_open_type(&data, &text, rtl) {
+        Some((shaped, ..)) => shaped,
+        None => shape(&text, rtl, |c| data.glyph_index(c)),
+    };
     if trace() {
         eprintln!("[dwrite] GetGlyphs {} units -> {} glyphs (room for {most})", text.len(), shaped.glyphs.len());
     }
@@ -1062,7 +1151,15 @@ fn placements(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], gdi: bo
     let props = read_u16s(memory, arg(6), count);
     let kern = data.table(b"kern").unwrap_or(&[]);
     let metric = if sideways { 4 } else { 1 };
-    let design = design_advances(&glyphs, &props, |g| data.glyph_metrics_at(g, &coords)[metric], |l, r| if sideways { 0 } else { kern_adjustment(kern, l, r) });
+    // A run of a complex script: GPOS (the text, its length, and the
+    // run's direction before the em size's arguments).
+    let rtl = at(memory, after + 1) as u32 != 0;
+    let text = if arg(1) != 0 && !sideways { read_u16s(memory, arg(1), (arg(4) as u32).min(1 << 24)) } else { Vec::new() };
+    let open_type = place_open_type(&data, &text, rtl, &glyphs, &props, |g| data.glyph_metrics_at(g, &coords)[metric]);
+    let (design, design_offsets) = match open_type {
+        Some((advances, offsets)) => (advances, offsets),
+        None => (design_advances(&glyphs, &props, |g| data.glyph_metrics_at(g, &coords)[metric], |l, r| if sideways { 0 } else { kern_adjustment(kern, l, r) }), Vec::new()),
+    };
     let advances: Vec<f32> = if gdi {
         // The transform's vertical scale (a DWRITE_MATRIX's m21, m22).
         let scale = if transform == 0 {
@@ -1083,6 +1180,12 @@ fn placements(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], gdi: bo
     let _ = memory.write_bytes_at(advances_out, &bytes);
     if offsets_out != 0 {
         let _ = memory.fill_bytes_at(offsets_out, 0, count as usize * 8);
+        if design_offsets.iter().any(|&o| o != (0, 0)) {
+            // DWRITE_GLYPH_OFFSET: advanceOffset, ascenderOffset, in DIPs.
+            let scale = em / f32::from(data.units_per_em.max(1));
+            let bytes: Vec<u8> = design_offsets.iter().flat_map(|&(du, dv)| [(du as f32 * scale).to_le_bytes(), (dv as f32 * scale).to_le_bytes()].concat()).collect();
+            let _ = memory.write_bytes_at(offsets_out, &bytes);
+        }
     }
     S_OK
 }
@@ -1219,6 +1322,48 @@ mod tests {
         assert_eq!(emoji.glyphs[2..], [3, 0, 3, 36]);
         assert_eq!(emoji.glyph_props[0], 0x112);
         assert_eq!(emoji.glyph_props[1], 0x120, "the accent: a diacritic, not a cluster's start");
+    }
+
+    fn dejavu() -> crate::win32::fonts::FaceData {
+        let path = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/DejaVuSans.ttf"));
+        crate::win32::fonts::FaceData::parse(std::sync::Arc::new(std::fs::read(path).unwrap()), 0)
+    }
+
+    /// GetGlyphs of Arabic shapes it (#798): salam in DejaVu Sans is
+    /// seen's initial form, lam-alef one ligature (lam and alef its
+    /// cluster), meem, in the text's order.
+    #[test]
+    fn arabic_runs_take_their_joining_forms_and_ligatures() {
+        let data = dejavu();
+        let (shaped, _, script) = shape_open_type(&data, &units("سلام"), true).expect("shaped");
+        assert_eq!(script, crate::win32::usp10::script::ARABIC);
+        assert_eq!(shaped.glyphs, [5293, 5366, 1390]);
+        assert_eq!(shaped.clusters, [0, 1, 1, 2]);
+        assert!(shaped.glyph_props.iter().all(|&p| p & CLUSTER_START != 0 && p & MAPPED != 0));
+        // Lam may not end a shaping run inside the ligature; alef may.
+        assert_eq!(shaped.text_props[1] & CAN_BREAK_SHAPING_AFTER, 0);
+        assert_eq!(shaped.text_props[2] & CAN_BREAK_SHAPING_AFTER, CAN_BREAK_SHAPING_AFTER);
+        // The simple shaping's a glyph per letter.
+        assert_eq!(shape(&units("سلام"), true, |c| data.glyph_index(c)).glyphs.len(), 4);
+        // Latin needs none: GetGlyphs keeps a glyph per character.
+        assert!(shape_open_type(&data, &units("office"), false).is_none());
+    }
+
+    /// GetGlyphPlacements puts a combining acute on its base by GPOS: no
+    /// advance, an offset back and up; the glyphs a program made itself
+    /// keep the plain advances.
+    #[test]
+    fn a_combining_mark_is_placed_on_its_base() {
+        let data = dejavu();
+        let text = units("a\u{301}");
+        let (shaped, ..) = shape_open_type(&data, &text, false).expect("shaped");
+        assert_eq!(shaped.glyphs, [68, 690]);
+        let advance = |g: u16| data.glyph_metrics(g)[1];
+        let (advances, offsets) = place_open_type(&data, &text, false, &shaped.glyphs, &shaped.glyph_props, advance).expect("placed");
+        assert_eq!(advances, [advance(68), 0]);
+        // The mark's anchor (-512, 1147) on the base's (586, 1147).
+        assert_eq!(offsets, [(0, 0), (586 + 512 - advance(68), 0)]);
+        assert!(place_open_type(&data, &text, false, &[68, 68], &shaped.glyph_props, advance).is_none());
     }
 
     fn advances_at(data: &crate::win32::fonts::FaceData, text: &str, em: f32) -> Vec<f32> {
