@@ -40,9 +40,14 @@ struct Input8042 {
     altgr_ctrl: bool,
     /// Ctrl+Alt+Del, by the keys as pressed: no hook takes it (#814).
     secure: crate::keymap::SecureAttention,
-    /// Where the pointer and the buttons will be once the mouse's held
-    /// events went (the next report moves on from there, #814).
-    held_pointer: Option<((i32, i32), u8)>,
+    /// The buttons as the mice's last report had them: a report's
+    /// buttons that differ went down or up. (`buttons` follows the
+    /// events carried out: one a hook refused never happened, #814.)
+    reported_buttons: u8,
+    /// Where a tablet's last report put the pointer: its next one moves
+    /// it only to another point (while input is held the pointer itself
+    /// is behind, #832).
+    reported_at: Option<(i32, i32)>,
 }
 
 /// A program on the desktop: its windows, and where its input goes.
@@ -102,9 +107,11 @@ enum HeldEvent {
     /// decided anything about it: the shell's shortcuts and the Win key
     /// go past the hooks too, as on Windows.
     Key { code: u8, extended: bool },
-    /// The mouse's, one event each (`llhook::pointer_events`), before
-    /// the shell or a program has it: taskbar clicks too.
-    Mouse(RawInput),
+    /// The mouse's, one event each (`llhook::report_events`), before
+    /// the shell or a program has it: taskbar clicks too. A relative
+    /// move with how far it goes: from where the pointer is when its
+    /// turn comes (`llhook::place`, #832).
+    Mouse(RawInput, Option<(i32, i32)>),
 }
 
 static HELD: otw_vm::platform::sync::Mutex<llhook::Held<HeldEvent>> = otw_vm::platform::sync::Mutex::new(llhook::Held::new());
@@ -429,7 +436,8 @@ pub fn run(system: &System) -> ! {
             altgr_ctrl: false,
             extended: false,
             secure: crate::keymap::SecureAttention::default(),
-            held_pointer: None,
+            reported_buttons: 0,
+            reported_at: None,
         },
         frame: Surface::new(width as i32, height as i32, 24),
         background: Surface::new(width as i32, height as i32, 24),
@@ -1463,18 +1471,26 @@ impl Desktop {
         }
         let mut changed = false;
         loop {
+            // (What was held before it is carried out by now: a mouse
+            // event's point is settled from where the pointer is, and the
+            // hooks are asked about that, #832.)
+            let (pointer, screen) = (self.input.pointer, (self.width, self.height));
             let next = {
                 let mut held = HELD.lock().unwrap();
-                let next = held.next(otw_vm::win32::clock::uptime_ms());
+                let next = held.next_placed(otw_vm::win32::clock::uptime_ms(), |item, asked| {
+                    if let HeldEvent::Mouse(event, by) = item {
+                        llhook::place(event, *by, pointer, screen);
+                        if let Some(asked) = asked {
+                            *asked = *event;
+                        }
+                    }
+                });
                 if held.is_empty() {
                     HOLDING.store(false, Ordering::Release);
                 }
                 next
             };
             let Some((item, verdict)) = next else {
-                if !HOLDING.load(Ordering::Acquire) {
-                    self.input.held_pointer = None;
-                }
                 return changed;
             };
             if trace_hooks() && verdict == llhook::Verdict::Refused {
@@ -1490,7 +1506,7 @@ impl Desktop {
                     false
                 }
                 HeldEvent::Key { code, extended } => self.key_now(code, extended),
-                HeldEvent::Mouse(event) => self.mouse_event(event),
+                HeldEvent::Mouse(event, _) => self.mouse_event(event),
             };
             self.hooks_asked.set(false);
         }
@@ -1643,16 +1659,14 @@ impl Desktop {
                         if (r.wheel != 0 || r.pan != 0 || r.buttons != self.input.buttons) && trace() {
                             log!("OTW kernel: [input] PS/2 mouse packet {:02x?}: {r:?}", self.input.mouse.packet());
                         }
-                        let (x, y) = self.pointer_base();
-                        self.pointer(x + r.dx, y + r.dy, r.buttons, r.wheel, r.pan)
+                        self.pointer_by(r.dx, r.dy, r.buttons, r.wheel, r.pan)
                     }
                     None => false,
                 }
             }
             // USB mice and tablets (`crate::usb`).
             Input::Pointer { dx, dy, wheel, pan, buttons } => {
-                let (x, y) = self.pointer_base();
-                self.pointer(x + dx, y + dy, buttons, wheel, pan)
+                self.pointer_by(dx, dy, buttons, wheel, pan)
             }
             Input::Tablet { x, y, wheel, pan, buttons } => {
                 let scale = |v: u16, size: i32| (v as i64 * (size as i64 - 1) / 0x7FFF) as i32;
@@ -1666,35 +1680,59 @@ impl Desktop {
         }
     }
 
-    /// Where a relative move goes on from: the pointer, or where the
-    /// held moves take it (#814).
-    fn pointer_base(&self) -> (i32, i32) {
-        self.input.held_pointer.map_or(self.input.pointer, |(at, _)| at)
+    /// A mouse's report: the pointer moved by (dx, dy), with `flags`'
+    /// buttons down, the wheel turned.
+    fn pointer_by(&mut self, dx: i32, dy: i32, flags: u8, wheel: i32, pan: i32) -> bool {
+        self.mouse_report(Err((dx, dy)), flags, wheel, pan)
     }
 
-    /// The mouse's report: the pointer at (x, y) (kept on the screen)
-    /// with `flags`' buttons down (bit 0 left, 1 right, 2 middle), the
-    /// wheel turned `wheel` notches (away from the user) and `pan` to the
-    /// right. With a WH_MOUSE_LL hook (or input held) each of its events
-    /// is held until the hooks let it go, before the shell or a program
-    /// has it (#814): a click on the taskbar goes past them too.
+    /// A tablet's report: the pointer at (x, y).
     fn pointer(&mut self, x: i32, y: i32, flags: u8, wheel: i32, pan: i32) -> bool {
-        let (x, y) = (x.clamp(0, self.width - 1), y.clamp(0, self.height - 1));
+        self.mouse_report(Ok((x, y)), flags, wheel, pan)
+    }
+
+    /// The mouse's report: the pointer at a point (Ok) or moved by a
+    /// delta (Err), kept on the screen, with `flags`' buttons down (bit 0
+    /// left, 1 right, 2 middle), the wheel turned `wheel` notches (away
+    /// from the user) and `pan` to the right. With a WH_MOUSE_LL hook (or
+    /// input held) each of its events is held until the hooks let it go,
+    /// before the shell or a program has it (#814): a click on the
+    /// taskbar goes past them too. A relative move is held as its delta
+    /// and placed when its turn comes: one a hook refused does not move
+    /// the ones after it (#832).
+    fn mouse_report(&mut self, to: Result<(i32, i32), (i32, i32)>, flags: u8, wheel: i32, pan: i32) -> bool {
+        let flags = flags & 7;
+        let (width, height) = (self.width, self.height);
+        let clamp = move |x: i32, y: i32| (x.clamp(0, width - 1), y.clamp(0, height - 1));
+        let pointer = self.input.pointer;
+        // The buttons this report changed, on the buttons as they are.
+        let changed_buttons = flags ^ core::mem::replace(&mut self.input.reported_buttons, flags);
+        let buttons = (self.input.buttons & !changed_buttons) | (flags & changed_buttons);
+        let reported_at = self.input.reported_at.take();
         if !HOLDING.load(Ordering::Acquire) && !llhook::active(llhook::WH_MOUSE_LL) {
-            return self.pointer_now(x, y, flags, wheel, pan);
+            let (x, y) = match to {
+                Ok((x, y)) => (x, y),
+                Err((dx, dy)) => (pointer.0 + dx, pointer.1 + dy),
+            };
+            return self.pointer_now(x, y, buttons, wheel, pan);
         }
-        let (from, before) = self.input.held_pointer.unwrap_or((self.input.pointer, self.input.buttons));
+        let (at, moved, by) = match to {
+            Ok((x, y)) => {
+                let at = clamp(x, y);
+                self.input.reported_at = Some(at);
+                // (The pointer may be behind while input is held: the
+                // tablet's own last point says whether it moved.)
+                (at, reported_at.map_or(at != pointer, |before| before != at), None)
+            }
+            Err((dx, dy)) => (clamp(pointer.0 + dx, pointer.1 + dy), (dx, dy) != (0, 0), Some((dx, dy))),
+        };
         let mut changed = false;
-        let mut held = false;
-        for event in llhook::pointer_events(from, before, (x, y), flags & 7, wheel, pan) {
-            if self.hold(HeldEvent::Mouse(event), Some((event, Info::default()))) {
-                held = true;
-            } else {
+        for mut event in llhook::report_events(at, moved, changed_buttons, flags, wheel, pan) {
+            let by = by.filter(|_| matches!(event, RawInput::Move { .. }));
+            if !self.hold(HeldEvent::Mouse(event, by), Some((event, Info::default()))) {
+                llhook::place(&mut event, by, self.input.pointer, (self.width, self.height));
                 changed |= self.mouse_event(event);
             }
-        }
-        if held {
-            self.input.held_pointer = Some(((x, y), flags & 7));
         }
         changed
     }

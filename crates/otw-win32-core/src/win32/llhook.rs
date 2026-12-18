@@ -766,6 +766,20 @@ impl<T> Held<T> {
     /// asking): Pass, it goes on; Refused, it is gone. None: it still
     /// waits (and the rest behind it), or nothing is held.
     pub fn next(&mut self, now_ms: u64) -> Option<(T, Verdict)> {
+        self.next_placed(now_ms, |_, _| {})
+    }
+
+    /// [`Held::next`], with `place` called once for each item when its
+    /// turn comes, before the hooks are asked about it: everything held
+    /// before it was carried out or dropped by then, so what depends on
+    /// that is settled here, in the item and in the event the hooks see
+    /// (a mouse event's point, [`place`], #832).
+    pub fn next_placed(&mut self, now_ms: u64, place: impl FnOnce(&mut T, Option<&mut RawInput>)) -> Option<(T, Verdict)> {
+        // (No asking under way: the first look at this item.)
+        if self.asking.is_none() {
+            let (item, event) = self.queue.front_mut()?;
+            place(item, event.as_mut().map(|(event, _)| event));
+        }
         let &(_, event) = self.queue.front()?;
         let asking = self.asking.take().or_else(|| event.and_then(|(event, info)| ask(&event, info, 0, now_ms)));
         let verdict = match asking {
@@ -788,13 +802,19 @@ impl<T> Held<T> {
 /// 2 middle; the wheel turned `wheel` notches, `pan` to the right): one
 /// event each, the move first, as Windows' mouse input makes them.
 pub fn pointer_events(from: (i32, i32), before: u8, to: (i32, i32), flags: u8, wheel: i32, pan: i32) -> Vec<RawInput> {
-    let (x, y) = to;
+    report_events(to, to != from, flags ^ before, flags, wheel, pan)
+}
+
+/// A mouse report's events at `at`: the move if it `moved`, the buttons
+/// that `changed` (as `flags` has them now), the wheel.
+pub fn report_events(at: (i32, i32), moved: bool, changed: u8, flags: u8, wheel: i32, pan: i32) -> Vec<RawInput> {
+    let (x, y) = at;
     let mut events = Vec::new();
-    if to != from {
+    if moved {
         events.push(RawInput::Move { x, y });
     }
     for (bit, button) in [(1u8, 0u8), (2, 1), (4, 2)] {
-        if (flags ^ before) & bit != 0 {
+        if changed & bit != 0 {
             events.push(RawInput::Button { x, y, button, down: flags & bit != 0 });
         }
     }
@@ -804,6 +824,27 @@ pub fn pointer_events(from: (i32, i32), before: u8, to: (i32, i32), flags: u8, w
         }
     }
     events
+}
+
+/// A held mouse event's point, settled when its turn comes (#832): with
+/// the pointer at `pointer` then, on a screen of `screen`'s size. A
+/// relative move goes `by` from where the pointer is (kept on the
+/// screen), not from where the moves held before it would have taken it:
+/// one of those a hook refused never happened, as on Windows, where the
+/// mouse's next report moves on from the pointer. A button or the wheel
+/// happens where the pointer is. A move to a point (a tablet's,
+/// SendInput's: `by` None) keeps it.
+pub fn place(event: &mut RawInput, by: Option<(i32, i32)>, pointer: (i32, i32), screen: (i32, i32)) {
+    match event {
+        RawInput::Move { x, y } => {
+            if let Some((dx, dy)) = by {
+                *x = (pointer.0 + dx).clamp(0, (screen.0 - 1).max(0));
+                *y = (pointer.1 + dy).clamp(0, (screen.1 - 1).max(0));
+            }
+        }
+        RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => (*x, *y) = pointer,
+        RawInput::Key { .. } | RawInput::Layout { .. } => {}
+    }
 }
 
 /// The process's input held while the hooks are asked (the headless
@@ -1178,10 +1219,116 @@ mod tests {
         assert!(!any(), "the late hook is removed");
     }
 
+    /// #832: a hook that refuses some of the mouse's moves (one that
+    /// keeps the pointer out of a region). The moves held behind a
+    /// refused one go on from where the pointer is when their turn
+    /// comes, as if the refused one never happened; the hook is asked
+    /// about that point; a click behind it happens where the pointer is.
+    #[test]
+    fn held_moves_behind_a_refused_one_go_on_from_where_the_pointer_is() {
+        let _desktop = TestDesktop::new();
+        register(7, 70, 0x100, WH_MOUSE_LL, 1000);
+        let screen = (800, 600);
+        let mut pointer = (100, 100);
+        let mut held: Held<(RawInput, Option<(i32, i32)>)> = Held::new();
+        // Three reports while the hook is asked about the first: 10 right
+        // each, as the desktop holds them (the point is the pointer's
+        // then, moved by the report; settled later), the last with a
+        // press of the left button.
+        for (by, pressed) in [((10, 0), false), ((10, 0), false), ((10, 5), true)] {
+            for event in report_events((pointer.0 + by.0, pointer.1 + by.1), true, u8::from(pressed), u8::from(pressed), 0, 0) {
+                held.push((event, matches!(event, RawInput::Move { .. }).then_some(by)), Some((event, Info::default())));
+            }
+        }
+        // The desktop's look: each item placed when its turn comes, the
+        // hook asked about it there; `answers` by the point it is asked
+        // about (nonzero: refused).
+        let mut asked = Vec::new();
+        let mut done = Vec::new();
+        let mut now = 0;
+        while !held.is_empty() {
+            now += 1;
+            let next = held.next_placed(now, |item, event| {
+                place(&mut item.0, item.1, pointer, screen);
+                *event.expect("the hook is asked") = item.0;
+            });
+            match next {
+                Some(((event, _), verdict)) => {
+                    if verdict == Verdict::Pass {
+                        if let RawInput::Move { x, y } | RawInput::Button { x, y, .. } = event {
+                            pointer = (x, y);
+                        }
+                    }
+                    done.push((event, verdict));
+                }
+                None => with(|r| {
+                    for q in r.requests.iter_mut().filter(|q| q.answer.is_none()) {
+                        let (x, y) = (q.fields[0] as i32, q.fields[1] as i32);
+                        if !asked.contains(&(q.id, x, y)) {
+                            asked.push((q.id, x, y));
+                        }
+                        // The hook keeps the pointer left of x = 115.
+                        q.answer = Some(u32::from(q.wparam == crate::win32::user::WM_MOUSEMOVE && x > 115));
+                    }
+                }),
+            }
+        }
+        let points: Vec<(i32, i32)> = asked.iter().map(|&(_, x, y)| (x, y)).collect();
+        assert_eq!(points, [(110, 100), (120, 100), (120, 105), (110, 100)], "each asked about where it would take the pointer from where it is");
+        assert_eq!(
+            done,
+            [
+                (RawInput::Move { x: 110, y: 100 }, Verdict::Pass),
+                (RawInput::Move { x: 120, y: 100 }, Verdict::Refused),
+                (RawInput::Move { x: 120, y: 105 }, Verdict::Refused),
+                (RawInput::Button { x: 110, y: 100, button: 0, down: true }, Verdict::Pass),
+            ]
+        );
+        assert_eq!(pointer, (110, 100), "the pointer never jumped");
+    }
+
+    /// A refused move in the middle: the one after it is let go and
+    /// moves the pointer by its own delta only (it used to land where
+    /// both would have taken it, #832). Moves are kept on the screen; a
+    /// move to a point (a tablet's, SendInput's) keeps its point, and
+    /// the wheel turns where the pointer is.
+    #[test]
+    fn a_held_event_is_placed_when_its_turn_comes() {
+        let screen = (800, 600);
+        let mut event = RawInput::Move { x: 130, y: 100 };
+        place(&mut event, Some((10, -3)), (110, 100), screen);
+        assert_eq!(event, RawInput::Move { x: 120, y: 97 }, "by its own delta from the pointer");
+        place(&mut event, Some((-500, 900)), (110, 100), screen);
+        assert_eq!(event, RawInput::Move { x: 0, y: 599 }, "kept on the screen");
+        let mut to = RawInput::Move { x: 400, y: 300 };
+        place(&mut to, None, (110, 100), screen);
+        assert_eq!(to, RawInput::Move { x: 400, y: 300 });
+        let mut wheel = RawInput::Wheel { x: 400, y: 300, delta: 120, horizontal: false };
+        place(&mut wheel, None, (110, 100), screen);
+        assert_eq!(wheel, RawInput::Wheel { x: 110, y: 100, delta: 120, horizontal: false });
+        let mut typed = key(0x41, true);
+        place(&mut typed, Some((1, 1)), (110, 100), screen);
+        assert_eq!(typed, key(0x41, true));
+
+        // `next_placed` places an item once, on its first look.
+        let _desktop = TestDesktop::new();
+        register(7, 70, 0x100, WH_MOUSE_LL, 1000);
+        let mut held: Held<u32> = Held::new();
+        held.push(0, Some((RawInput::Move { x: 1, y: 1 }, Info::default())));
+        held.push(0, None);
+        for now in 0..3 {
+            assert_eq!(held.next_placed(now, |looks, _| *looks += 1), None);
+        }
+        with(|r| r.requests[0].answer = Some(0));
+        assert_eq!(held.next_placed(3, |looks, _| *looks += 1), Some((1, Verdict::Pass)));
+        assert_eq!(held.next_placed(3, |looks, event| *looks += 1 + u32::from(event.is_none())), Some((2, Verdict::Pass)), "one no hook is asked about");
+    }
+
     #[test]
     fn a_mouse_report_is_one_event_each_for_the_hooks() {
         let _desktop = TestDesktop::new();
         assert_eq!(pointer_events((5, 5), 0, (5, 5), 0, 0, 0), vec![]);
+        assert_eq!(report_events((5, 5), true, 0b010, 0, 0, 0), vec![RawInput::Move { x: 5, y: 5 }, RawInput::Button { x: 5, y: 5, button: 1, down: false }]);
         assert_eq!(
             pointer_events((5, 5), 0b001, (7, 9), 0b110, -1, 2),
             vec![
