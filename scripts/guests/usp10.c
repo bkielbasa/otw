@@ -1,0 +1,249 @@
+/* USP.EXE / USP32.EXE: Uniscribe (#718) — Polish, Japanese and emoji
+ * through ScriptStringAnalyse(SSA_GLYPHS | SSA_FALLBACK) and
+ * ScriptStringOut, and through the item chain ScriptItemize,
+ * ScriptShape, ScriptPlace and ScriptTextOut, on a 32-bit DIB section.
+ *
+ * For each line it prints the items (position, script, direction), the
+ * glyph counts, the size, every character's CPtoX edges and XtoCP at a
+ * few points, and checks what Windows guarantees: the string's width is
+ * GetTextExtentPoint32W's (the same fonts, linked per character), the
+ * logical widths add up to it, the last character's trailing edge is the
+ * width, XtoCP past the end is the character count, and ScriptStringOut
+ * draws the very pixels TextOutW draws. Then ScriptBreak, ScriptIsComplex,
+ * ScriptGetProperties, ScriptLayout, ScriptGetFontProperties,
+ * ScriptCacheGetHeight and ScriptFreeCache.
+ *
+ * It saves the picture as USP10.BMP beside itself (upper half:
+ * ScriptStringOut with fallback fonts; lower half: the item chain in the
+ * DC's font alone, a character it lacks drawn as the default glyph).
+ * Exit code: the number of failed checks; each prints a FAIL line.
+ */
+#include <windows.h>
+#include <usp10.h>
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+static void check(int ok, const char *what, int line) {
+    checks++;
+    if (!ok) {
+        failures++;
+        printf("FAIL line %d: %s\n", line, what);
+    }
+}
+
+static const WCHAR *lines[] = {
+    L"Zażółć gęślą jaźń",
+    L"日本語のテキスト",
+    L"Emoji \xD83D\xDE00\xD83D\xDC4D ok",
+    L"Żółw 漢字 \xD83D\xDE00",
+};
+#define LINES (sizeof lines / sizeof lines[0])
+#define W 640
+#define H 300
+
+static DWORD *bits_a, *bits_b;
+
+static HDC dib(DWORD **bits) {
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = W;
+    bi.bmiHeader.biHeight = -H;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    HDC dc = CreateCompatibleDC(0);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)bits, 0, 0);
+    SelectObject(dc, bmp);
+    PatBlt(dc, 0, 0, W, H, WHITENESS);
+    SetBkMode(dc, TRANSPARENT);
+    return dc;
+}
+
+static void save(const char *path, const DWORD *bits) {
+    BITMAPFILEHEADER fh = {0};
+    BITMAPINFOHEADER ih = {0};
+    ih.biSize = sizeof ih;
+    ih.biWidth = W;
+    ih.biHeight = -H;
+    ih.biPlanes = 1;
+    ih.biBitCount = 32;
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof fh + sizeof ih;
+    fh.bfSize = fh.bfOffBits + W * H * 4;
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return;
+    fwrite(&fh, sizeof fh, 1, f);
+    fwrite(&ih, sizeof ih, 1, f);
+    fwrite(bits, 4, W * H, f);
+    fclose(f);
+}
+
+/* The rows y..y+h of both pictures alike. */
+static int same_rows(int y, int h) {
+    return memcmp(bits_a + y * W, bits_b + y * W, (size_t)h * W * 4) == 0;
+}
+
+static void string_line(HDC dc, HDC ref, int i, int y) {
+    const WCHAR *s = lines[i];
+    int n = lstrlenW(s);
+    SCRIPT_STRING_ANALYSIS ssa = 0;
+    HRESULT hr = ScriptStringAnalyse(dc, s, n, n * 2 + 16, -1, SSA_GLYPHS | SSA_FALLBACK, 0, 0, 0, 0, 0, 0, &ssa);
+    printf("line %d: ScriptStringAnalyse hr=%08lx\n", i, hr);
+    check(hr == S_OK && ssa, "ScriptStringAnalyse", i);
+    if (hr != S_OK)
+        return;
+    const SIZE *size = ScriptString_pSize(ssa);
+    const int *out = ScriptString_pcOutChars(ssa);
+    SIZE ext;
+    GetTextExtentPoint32W(ref, s, n, &ext);
+    printf("line %d: size %ldx%ld, out chars %d, GetTextExtentPoint32W %ldx%ld\n", i, size->cx, size->cy, *out, ext.cx, ext.cy);
+    check(size->cx == ext.cx, "width is GetTextExtentPoint32W's", i);
+    check(*out == n, "pcOutChars", i);
+    printf("line %d: CPtoX", i);
+    int last = -1, monotonic = 1;
+    for (int cp = 0; cp < n; cp++) {
+        int lead = 0, trail = 0;
+        ScriptStringCPtoX(ssa, cp, FALSE, &lead);
+        ScriptStringCPtoX(ssa, cp, TRUE, &trail);
+        printf(" %d:%d-%d", cp, lead, trail);
+        if (lead < last || trail < lead)
+            monotonic = 0;
+        last = lead;
+        if (cp == n - 1)
+            check(trail == size->cx, "last trailing edge is the width", i);
+    }
+    printf("\n");
+    check(monotonic, "CPtoX grows left to right", i);
+    int xs[] = {-1, 0, size->cx / 2, size->cx - 1, size->cx, size->cx + 5};
+    printf("line %d: XtoCP", i);
+    for (int k = 0; k < 6; k++) {
+        int cp = 0, trailing = 0;
+        ScriptStringXtoCP(ssa, xs[k], &cp, &trailing);
+        printf(" %d->%d,%d", xs[k], cp, trailing);
+        if (k == 0)
+            check(cp == -1 && trailing == 1, "XtoCP before the start", i);
+        if (k == 4)
+            check(cp == n && trailing == 0, "XtoCP past the end", i);
+    }
+    printf("\n");
+    int widths[64] = {0}, sum = 0;
+    ScriptStringGetLogicalWidths(ssa, widths);
+    for (int k = 0; k < n; k++)
+        sum += widths[k];
+    check(sum == size->cx, "logical widths add up to the width", i);
+    ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+    TextOutW(ref, 10, y, s, n);
+    int same = same_rows(y, 30);
+    printf("line %d: ScriptStringOut %s TextOutW\n", i, same ? "draws as" : "differs from");
+    check(same, "ScriptStringOut draws TextOutW's pixels", i);
+    check(ScriptStringFree(&ssa) == S_OK, "ScriptStringFree", i);
+}
+
+static void chain_line(HDC dc, HDC ref, int i, int y) {
+    const WCHAR *s = lines[i];
+    int n = lstrlenW(s), count = 0;
+    SCRIPT_ITEM items[32];
+    HRESULT hr = ScriptItemize(s, n, 32, 0, 0, items, &count);
+    check(hr == S_OK, "ScriptItemize", i);
+    printf("line %d: %d items:", i, count);
+    for (int k = 0; k < count; k++)
+        printf(" [%d script %d%s]", items[k].iCharPos, items[k].a.eScript, items[k].a.fRTL ? " rtl" : "");
+    printf("\n");
+    check(items[count].iCharPos == n, "the item after the last", i);
+    SCRIPT_CACHE sc = 0;
+    int x = 10, total = 0, glyph_total = 0, missing = 0;
+    for (int k = 0; k < count; k++) {
+        int start = items[k].iCharPos, len = items[k + 1].iCharPos - start;
+        WORD glyphs[128], clusters[64];
+        SCRIPT_VISATTR va[128];
+        int ng = 0, adv[128];
+        GOFFSET off[128];
+        ABC abc;
+        hr = ScriptShape(dc, &sc, s + start, len, 128, &items[k].a, glyphs, clusters, va, &ng);
+        printf("line %d item %d: ScriptShape hr=%08lx glyphs %d:", i, k, hr, ng);
+        for (int g = 0; g < ng; g++) {
+            printf(" %u", glyphs[g]);
+            missing += glyphs[g] == 0;
+        }
+        printf("\n");
+        if (FAILED(hr))
+            continue;
+        hr = ScriptPlace(dc, &sc, glyphs, ng, va, &items[k].a, adv, off, &abc);
+        check(hr == S_OK, "ScriptPlace", i);
+        int w = 0;
+        for (int g = 0; g < ng; g++)
+            w += adv[g];
+        check(w == abc.abcA + (int)abc.abcB + abc.abcC, "advances add up to the ABC", i);
+        int cpx = 0, cp = 0, tr = 0;
+        ScriptCPtoX(len - 1, TRUE, len, ng, clusters, va, adv, &items[k].a, &cpx);
+        check(cpx == w, "ScriptCPtoX of the run's end", i);
+        ScriptXtoCP(w, len, ng, clusters, va, adv, &items[k].a, &cp, &tr);
+        check(cp == len && tr == 0, "ScriptXtoCP past the run", i);
+        hr = ScriptTextOut(dc, &sc, x, y, 0, 0, &items[k].a, 0, 0, glyphs, ng, adv, 0, off);
+        check(hr == S_OK, "ScriptTextOut", i);
+        x += w;
+        total += w;
+        glyph_total += ng;
+    }
+    printf("line %d: chain glyphs %d, default glyphs %d, width %d\n", i, glyph_total, missing, total);
+    if (i == 0) {
+        /* Polish: Segoe UI has every letter: the chain's width is
+         * GetTextExtentPoint32W's, and its pixels TextOutW's. */
+        SIZE ext;
+        GetTextExtentPoint32W(ref, s, n, &ext);
+        check(total == ext.cx && missing == 0, "Polish chain width is GetTextExtentPoint32W's", i);
+        TextOutW(ref, 10, y, s, n);
+        check(same_rows(y, 30), "ScriptTextOut draws TextOutW's pixels", i);
+    }
+    if (i == 1)
+        check(missing > 0, "Japanese without fallback: default glyphs", i);
+    LONG height = 0;
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    check(ScriptCacheGetHeight(dc, &sc, &height) == S_OK && height == tm.tmHeight, "ScriptCacheGetHeight", i);
+    SCRIPT_FONTPROPERTIES fp = {sizeof fp};
+    check(ScriptGetFontProperties(dc, &sc, &fp) == S_OK && fp.wgDefault == 0, "ScriptGetFontProperties", i);
+    ScriptFreeCache(&sc);
+    check(sc == 0, "ScriptFreeCache", i);
+}
+
+static void helpers(void) {
+    SCRIPT_LOGATTR la[16];
+    const WCHAR *hw = L"Hello world";
+    SCRIPT_ANALYSIS sa = {0};
+    check(ScriptBreak(hw, 11, &sa, la) == S_OK, "ScriptBreak", -1);
+    printf("ScriptBreak(\"Hello world\"): soft %d%d white %d\n", la[5].fSoftBreak, la[6].fSoftBreak, la[5].fWhiteSpace);
+    check(!la[5].fSoftBreak && la[6].fSoftBreak && la[5].fWhiteSpace && la[6].fWordStop, "a break after the space", -1);
+    check(ScriptIsComplex(L"Zażółć", 6, SIC_COMPLEX) == S_FALSE, "Polish is not complex", -1);
+    check(ScriptIsComplex(L"\x05e9\x05dc\x05d5\x05dd", 4, SIC_COMPLEX) == S_OK, "Hebrew is complex", -1);
+    const SCRIPT_PROPERTIES **props = 0;
+    int nprops = 0;
+    check(ScriptGetProperties(&props, &nprops) == S_OK && nprops > 10 && props && props[0], "ScriptGetProperties", -1);
+    printf("ScriptGetProperties: %d scripts\n", nprops);
+    BYTE levels[] = {0, 1, 1, 0};
+    int v2l[4], l2v[4];
+    check(ScriptLayout(4, levels, v2l, l2v) == S_OK && v2l[1] == 2 && v2l[2] == 1 && l2v[0] == 0, "ScriptLayout", -1);
+    SCRIPT_DIGITSUBSTITUTE sds;
+    check(ScriptRecordDigitSubstitution(0x409, &sds) == S_OK && sds.DigitSubstitute == SCRIPT_DIGITSUBSTITUTE_NONE, "ScriptRecordDigitSubstitution", -1);
+    SCRIPT_CONTROL control = {0};
+    SCRIPT_STATE state = {0};
+    check(ScriptApplyDigitSubstitution(&sds, &control, &state) == S_OK, "ScriptApplyDigitSubstitution", -1);
+}
+
+int main(void) {
+    printf("pointer size %d\n", (int)sizeof(void *));
+    HDC a = dib(&bits_a), b = dib(&bits_b);
+    HFONT font = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+    SelectObject(a, font);
+    SelectObject(b, font);
+    for (int i = 0; i < (int)LINES; i++)
+        string_line(a, b, i, 6 + i * 34);
+    for (int i = 0; i < (int)LINES; i++)
+        chain_line(a, b, i, 156 + i * 34);
+    helpers();
+    save("USP10.BMP", bits_a);
+    printf("%d checks, %d failed\n", checks, failures);
+    return failures;
+}
