@@ -2911,6 +2911,94 @@ mod unicode_paths {
         });
     }
 
+    /// IDLIST.EXE and IDLIST32.EXE's `unicode_files` (scripts/guests/idlist.c,
+    /// #706) step by step, without the programs: a file named in Polish, a
+    /// folder in Polish and Japanese made the current one, a file named
+    /// with an emoji written relative to it, found by pattern, sized,
+    /// renamed to a Japanese name, copied back, read by its name in other
+    /// capitals, a DLL named with an emoji found by LoadLibraryExW, the
+    /// folder's name to an A caller, and all of it deleted.
+    #[test]
+    fn idlist_guest_unicode_files_steps() {
+        const ZOLW: &str = "Żółw ąę.txt";
+        const UNI_DIR: &str = "C:\\OTW\\IDLTEST\\Zażółć 漢字";
+        const UNI_FILE: &str = "gęślą 🐢.txt";
+        const UNI_MOVED: &str = "コピー.txt";
+        const DLL: &str = "🐢 żółw.dll";
+        const TEXT: &[u8] = "Zażółć".as_bytes();
+        both(|mut p| {
+            std::fs::create_dir_all(p.root.join("OTW/IDLTEST")).unwrap();
+            let write_file = |p: &mut Program, path: &str, text: &[u8]| {
+                let path = p.wide(ARG, path);
+                let file = p.kernel32("CreateFileW", &[path, 0x4000_0000, 0, 0, 2, 0x80, 0]);
+                assert_ne!(file, u32::MAX, "CreateFileW: error {}", p.error());
+                let _ = p.memory.write_bytes(ARG2, text);
+                assert_eq!(p.kernel32("WriteFile", &[file, ARG2, text.len() as u32, OUT, 0]), 1);
+                assert_eq!(p.memory.read_u32(OUT), Some(text.len() as u32));
+                p.kernel32("CloseHandle", &[file]);
+            };
+            let attributes = |p: &mut Program, path: &str| {
+                let path = p.wide(ARG, path);
+                p.kernel32("GetFileAttributesW", &[path])
+            };
+            write_file(&mut p, &format!("C:\\OTW\\IDLTEST\\{ZOLW}"), b"x");
+            assert!(p.find_wide("C:\\OTW\\IDLTEST\\*").contains(&ZOLW.to_string()), "FindFirstFileW lists it whole");
+            let folder = p.wide(ARG, UNI_DIR);
+            assert_eq!(p.kernel32("CreateDirectoryW", &[folder, 0]), 1);
+            assert_eq!(attributes(&mut p, UNI_DIR), 0x10, "GetFileAttributesW of the folder");
+            let folder = p.wide(ARG, UNI_DIR);
+            assert_eq!(p.kernel32("SetCurrentDirectoryW", &[folder]), 1);
+            let length = p.kernel32("GetCurrentDirectoryW", &[260, OUT]);
+            assert_eq!((p.read_wide(OUT).as_str(), length), (UNI_DIR, UNI_DIR.encode_utf16().count() as u32));
+            // An emoji's name, relative to the folder.
+            write_file(&mut p, UNI_FILE, TEXT);
+            let name = p.wide(ARG, UNI_FILE);
+            let length = p.kernel32("GetFullPathNameW", &[name, 260, OUT, OUT + 0x1000]);
+            let whole = format!("{UNI_DIR}\\{UNI_FILE}");
+            assert_eq!((p.read_wide(OUT), length), (whole.clone(), whole.encode_utf16().count() as u32));
+            let part = p.memory.read_u32(OUT + 0x1000).unwrap();
+            assert_eq!(p.read_wide(part), UNI_FILE);
+            assert!(p.find_wide(&format!("{UNI_DIR}\\*.txt")).contains(&UNI_FILE.to_string()));
+            assert!(p.find_wide("?ę*").contains(&UNI_FILE.to_string()), "'?' in a pattern is one character");
+            let name = p.wide(ARG, UNI_FILE);
+            assert_eq!(p.kernel32("GetFileAttributesExW", &[name, 0, OUT]), 1);
+            assert_eq!(p.memory.read_u32(OUT + 32), Some(10), "GetFileAttributesExW: its size");
+            // MoveFileW to a Japanese name, CopyFileW back.
+            let (from, to) = (p.wide(ARG, UNI_FILE), p.wide(ARG2, UNI_MOVED));
+            assert_eq!(p.kernel32("MoveFileW", &[from, to]), 1, "error {}", p.error());
+            assert_eq!(attributes(&mut p, UNI_FILE), u32::MAX);
+            assert_ne!(attributes(&mut p, UNI_MOVED), u32::MAX, "it is there by its new name only");
+            let (from, to) = (p.wide(ARG, UNI_MOVED), p.wide(ARG2, UNI_FILE));
+            assert_eq!(p.kernel32("CopyFileW", &[from, to, 1]), 1, "error {}", p.error());
+            // Read back by its name in other capitals.
+            let upper = p.wide(ARG, "コピー.TXT");
+            let file = p.kernel32("CreateFileW", &[upper, 0x8000_0000, 1, 0, 3, 0, 0]);
+            assert_ne!(file, u32::MAX, "error {}", p.error());
+            assert_eq!(p.kernel32("ReadFile", &[file, OUT, 31, OUT + 0x100, 0]), 1);
+            assert_eq!(p.memory.read_u32(OUT + 0x100), Some(10));
+            assert_eq!(p.memory.read_bytes(OUT, 10).unwrap(), TEXT, "CreateFileW reads it back");
+            p.kernel32("CloseHandle", &[file]);
+            // A DLL named with an emoji is found by its name (this one is
+            // no program: ERROR_BAD_EXE_FORMAT, not ERROR_MOD_NOT_FOUND).
+            std::fs::write(p.root.join("OTW/IDLTEST/Zażółć 漢字").join(DLL), b"not a program").unwrap();
+            let dll = p.wide(ARG, DLL);
+            assert_eq!(p.kernel32("LoadLibraryExW", &[dll, 0, 2]), 0);
+            assert_eq!(p.error(), 193, "LoadLibraryExW finds a DLL named with an emoji");
+            // An A caller: '?' for what the code page lacks.
+            assert!(p.kernel32("GetCurrentDirectoryA", &[260, OUT]) > 0);
+            assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"C:\\OTW\\IDLTEST\\Zaz\xF3lc ??");
+            for name in [UNI_FILE, UNI_MOVED, DLL] {
+                let name = p.wide(ARG, name);
+                assert_eq!(p.kernel32("DeleteFileW", &[name]), 1, "DeleteFileW: error {}", p.error());
+            }
+            let out = p.wide(ARG, "C:\\OTW");
+            assert_eq!(p.kernel32("SetCurrentDirectoryW", &[out]), 1);
+            let folder = p.wide(ARG, UNI_DIR);
+            assert_eq!(p.kernel32("RemoveDirectoryW", &[folder]), 1, "error {}", p.error());
+            assert_eq!(attributes(&mut p, UNI_DIR), u32::MAX, "the folder is gone");
+        });
+    }
+
     #[test]
     fn an_a_program_gives_and_gets_paths_in_its_code_page() {
         both(|mut p| {

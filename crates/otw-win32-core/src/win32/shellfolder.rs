@@ -1020,6 +1020,92 @@ mod tests {
         }
     }
 
+    /// IDLIST.EXE and IDLIST32.EXE's shell checks (scripts/guests/idlist.c
+    /// `test`, #663 and #703), without the programs, for "a.txt" and for a
+    /// name the code page cannot say: ILCreateFromPathW's list resolves
+    /// with SHGetPathFromIDListW; SHBindToParent gives the file's folder
+    /// and the list's last item, which that folder names by its path (for
+    /// parsing) and by its name (in the folder); a drive's parent is the
+    /// desktop and its last item the list itself; another interface is
+    /// E_NOINTERFACE; SHParseDisplayName's and
+    /// IShellFolder::ParseDisplayName's lists resolve to the same path.
+    /// With 4- and 8-byte pointers.
+    #[test]
+    fn idlist_guest_checks_lists_resolve_through_their_parent_folder() {
+        use crate::win32::nt6::testing::Sparse;
+        const NAME: u32 = 0x1000;
+        const IID: u32 = 0x2000;
+        const OUT: u32 = 0x3000;
+        const LAST: u32 = 0x3010;
+        const STRRET: u32 = 0x4000;
+        const TEXT: u32 = 0x5000;
+        // What a STRRET says, wide or in the code page.
+        fn strret(memory: &mut Sparse, ptr: u32) -> String {
+            match memory.read_u32(STRRET) {
+                Some(0) => {
+                    let text = memory.read_u32(STRRET + ptr).unwrap();
+                    String::from_utf16_lossy(&unicode::read_wstr(memory, text))
+                }
+                Some(2) => unicode::ansi_to_string(&read_cstr(memory, STRRET + ptr)),
+                other => panic!("STRRET type {other:?}"),
+            }
+        }
+        for ptr in [4u32, 8] {
+            let drive = crate::win32::crt::TestDir::drive(&format!("idlist-{ptr}"));
+            ::std::fs::create_dir_all(drive.join("OTW/IDLTEST")).unwrap();
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = ptr == 8;
+            let mut memory = Sparse::new(ptr);
+            memory.write_bytes(IID, &IID_ISHELLFOLDER).unwrap();
+            memory.write_bytes(IID + 0x100, &guid(0x122)).unwrap(); // IID_IDropTarget
+            let path_of = |memory: &mut Sparse, pidl: u32| {
+                let wide = crate::win32::unicode::dispatch(&ctx, memory, "shell32.dll", "SHGetPathFromIDListW", &[pidl, TEXT], 0);
+                assert_eq!(wide.map(|o| o.value), Some(1));
+                String::from_utf16_lossy(&unicode::read_wstr(memory, TEXT))
+            };
+            for name in ["a.txt", "Żółw ąę.txt"] {
+                ::std::fs::write(drive.join("OTW/IDLTEST").join(name), b"x").unwrap();
+                let path = format!("C:\\OTW\\IDLTEST\\{name}");
+                unicode::write_wide(&mut memory, NAME, &path.encode_utf16().collect::<Vec<_>>(), true);
+                let full = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathW", &[NAME]).unwrap().value;
+                assert_ne!(full, 0, "ILCreateFromPathW");
+                assert_eq!(path_of(&mut memory, full), path, "{ptr}-byte pointers");
+                // SHBindToParent of a file: its folder, and the last item.
+                assert_eq!(bind_to_parent(&ctx, &mut memory, full, IID, OUT, LAST), S_OK, "SHBindToParent of a file");
+                let (folder, last) = (memory.read_u32(OUT).unwrap(), memory.read_u32(LAST).unwrap());
+                assert!(folder != 0 && last > full, "{folder:#x} {last:#x}");
+                assert_eq!(ctx.shared.borrow().shell_folders.get(&folder).map(|f| f.path.to_ascii_uppercase()), Some("C:\\OTW\\IDLTEST".to_string()));
+                let size = memory.read_bytes(last, 2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]]))).unwrap();
+                assert_eq!(memory.read_bytes(last + size, 2).unwrap(), [0, 0], "the last item is the list's last");
+                // The parent folder names it: its path for parsing
+                // (SHGDN_FORPARSING), its name in the folder (SHGDN_INFOLDER).
+                assert_eq!(dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[folder, last, 0x8000, STRRET]).unwrap().value, S_OK);
+                assert!(strret(&mut memory, ptr).eq_ignore_ascii_case(&path), "{:?}", strret(&mut memory, ptr));
+                assert_eq!(dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[folder, last, 1, STRRET]).unwrap().value, S_OK);
+                assert_eq!(strret(&mut memory, ptr), name);
+                // Another interface of the parent.
+                assert_eq!(bind_to_parent(&ctx, &mut memory, full, IID + 0x100, OUT, LAST), E_NOINTERFACE, "SHBindToParent for another interface");
+                // SHParseDisplayName and the desktop's ParseDisplayName.
+                assert_eq!(memory.write_ptr(OUT, 0), Some(()));
+                let parsed = crate::win32::modern::dispatch(&ctx, &mut memory, "SHParseDisplayName", &[NAME, 0, OUT, 0, 0]).unwrap().value;
+                assert_eq!(parsed, S_OK, "SHParseDisplayName");
+                let parsed = memory.read_u32(OUT).unwrap();
+                assert_eq!(path_of(&mut memory, parsed), path, "SHParseDisplayName's list");
+                let desktop = desktop(&ctx, &mut memory);
+                assert_eq!(dispatch(&ctx, &mut memory, "ShellFolder_ParseDisplayName", &[desktop, 0, 0, NAME, 0, OUT, 0]).unwrap().value, S_OK);
+                let parsed = memory.read_u32(OUT).unwrap();
+                assert_eq!(path_of(&mut memory, parsed), path, "ParseDisplayName's list");
+            }
+            // A drive: the desktop is its parent, the list its last item.
+            unicode::write_wide(&mut memory, NAME, &"C:\\".encode_utf16().collect::<Vec<_>>(), true);
+            let list = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathW", &[NAME]).unwrap().value;
+            assert_eq!(bind_to_parent(&ctx, &mut memory, list, IID, OUT, LAST), S_OK);
+            let folder = memory.read_u32(OUT).unwrap();
+            assert_eq!(ctx.shared.borrow().shell_folders.get(&folder).map(|f| f.path.clone()), Some(String::new()), "the desktop");
+            assert_eq!(memory.read_u32(LAST), Some(list));
+        }
+    }
+
     #[test]
     fn paths_and_items_round_trip() {
         let list = path_items("", "C:\\").unwrap();

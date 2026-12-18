@@ -20,7 +20,13 @@
  *                     DROPEFFECT_LINK. A click reads the clipboard.
  *
  * Every line goes to the console, the window and C:\OTW\IDLIST.LOG, in
- * UTF-8 (names the code page cannot say, #703). */
+ * UTF-8 (names the code page cannot say, #703).
+ *
+ * OTW's unit tests of what `test` checks, without the program:
+ * `idlist_guest_checks_lists_resolve_through_their_parent_folder`
+ * (crates/otw-win32-core/src/win32/shellfolder.rs),
+ * `idlist_guest_unicode_files_steps` (crt.rs), and the command line's,
+ * registry's and INI file's in sync.rs, registry.rs and profile.rs. */
 #define COBJMACROS
 #include <windows.h>
 #include <ole2.h>
