@@ -45,7 +45,11 @@
 //   - a ListView with Sorting = Ascending (LVS_SORTASCENDING), its items
 //     added out of order, and a ListView sorted on a column click by a
 //     ListViewItemSorter (ListView.Sort: LVM_SORTITEMS with WinForms'
-//     callback), by name and then by size (#712).
+//     callback), by name and then by size (#712);
+//   - a TreeView with Sorted = true and one with a TreeViewNodeSorter,
+//     nodes added out of order before and after it is shown; the order
+//     the tree view itself keeps (TVM_GETNEXTITEM) and a click on a row
+//     (#724).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -160,6 +164,8 @@ class MainForm : Form
     readonly MonthCalendar month = new MonthCalendar();
     readonly ListView sorted = new ListView();
     readonly ListView sortable = new ListView();
+    readonly TreeView sortedTree = new TreeView();
+    readonly TreeView sorterTree = new TreeView();
     int clicks;
     // #635: a raw up-down control and its buddy.
     IntPtr upDown, upDownEdit;
@@ -462,7 +468,21 @@ class MainForm : Form
             Program.Log($"lvsort {e.Column} {(descending ? 1 : 0)}: {string.Join(" ", names)} selected {selected}");
         };
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month, uLabel, uButton, uList, uCombo, sorted, sortable });
+        // #724: a tree WinForms keeps sorted (Sorted = true: by the
+        // culture's order of the texts), and one sorted by a
+        // TreeViewNodeSorter.
+        sortedTree.Location = new Point(250, 500);
+        sortedTree.Size = new Size(220, 55);
+        sortedTree.Sorted = true;
+        sortedTree.HideSelection = false;
+        foreach (var name in new[] { "pear", "Apple", "banana", "apple", "0" }) sortedTree.Nodes.Add(name);
+        sortedTree.AfterSelect += (s, e) => Program.Log("tvselect " + e.Node.Text);
+        sorterTree.Location = new Point(490, 480);
+        sorterTree.Size = new Size(220, 75);
+        sorterTree.TreeViewNodeSorter = new NodeSorter();
+        foreach (var name in new[] { "ccc", "a", "dddd", "bb" }) sorterTree.Nodes.Add(name);
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month, uLabel, uButton, uList, uCombo, sorted, sortable, sortedTree, sorterTree });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -492,10 +512,23 @@ class MainForm : Form
             var order = new System.Collections.Generic.List<string>();
             foreach (ListViewItem item in sorted.Items) order.Add(item.Text);
             Program.Log("sortedlist " + string.Join(" ", order));
+            // #724: the trees' top items in the tree views' own order,
+            // before and after more are added; the selection on banana.
+            Program.Log("tvsorted " + NativeOrder(sortedTree));
+            Program.Log("tvsorter " + NativeOrder(sorterTree));
+            foreach (TreeNode node in sortedTree.Nodes)
+                if (node.Text == "banana") sortedTree.SelectedNode = node;
+            sortedTree.Nodes.Add("cherry");
+            sorterTree.Nodes.Add("ee");
+            Program.Log("tvsorted " + NativeOrder(sortedTree));
+            Program.Log("tvsorter " + NativeOrder(sorterTree));
+            var caret = SendMessage(sortedTree.Handle, TVM_GETNEXTITEM, (IntPtr)9, IntPtr.Zero);
+            Program.Log("tvcaret " + (TreeNode.FromHandle(sortedTree, caret)?.Text ?? "none") + " " + sortedTree.ItemHeight);
+            sortedTree.TopNode = sortedTree.Nodes[0];
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured), ("fullrow", fullrow), ("date", date), ("time", time), ("month", month), ("sortable", sortable) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured), ("fullrow", fullrow), ("date", date), ("time", time), ("month", month), ("sortable", sortable), ("sortedtree", sortedTree), ("sortertree", sorterTree) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -627,6 +660,28 @@ class MainForm : Form
             Program.Log($"udscroll {w & 0xFFFF} {(short)(w >> 16)}");
         }
         base.WndProc(ref m);
+    }
+
+    const int TVM_GETNEXTITEM = 0x110A;
+
+    /// #724: a tree's top items in the order the tree view keeps them
+    /// (TVM_GETNEXTITEM: TVGN_ROOT, then TVGN_NEXT).
+    static string NativeOrder(TreeView tree)
+    {
+        var names = new System.Collections.Generic.List<string>();
+        for (var item = SendMessage(tree.Handle, TVM_GETNEXTITEM, IntPtr.Zero, IntPtr.Zero); item != IntPtr.Zero; item = SendMessage(tree.Handle, TVM_GETNEXTITEM, (IntPtr)1, item))
+            names.Add(TreeNode.FromHandle(tree, item)?.Text ?? "?");
+        return string.Join(" ", names);
+    }
+
+    /// #724: orders nodes by their texts' lengths, then ordinally.
+    sealed class NodeSorter : System.Collections.IComparer
+    {
+        public int Compare(object a, object b)
+        {
+            string x = ((TreeNode)a).Text, y = ((TreeNode)b).Text;
+            return x.Length != y.Length ? x.Length.CompareTo(y.Length) : string.CompareOrdinal(x, y);
+        }
     }
 
     /// #712: orders a list's rows by a column, its text (Name) or its

@@ -109,6 +109,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let month_shot = drive.join("month.ppm");
     let updown_shot = drive.join("updown.ppm");
     let sort_shot = drive.join("sort.ppm");
+    let tree_shot = drive.join("tree.ppm");
     // The form at (40, 40) (StartPosition.Manual): its button at
     // (54, 302) on the screen, 100 x 30, the ListView's first item at
     // (136, 74). Two clicks on the button, one on the first item, then
@@ -134,7 +135,9 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // client area at (774, 142)) clicked at (113, 100) in it, a
     // screenshot, Right. Escape closes the form. Before the month
     // calendar, the sortable list's titles (#712; its client area at
-    // (776, 484)): "Name" twice, "Size" once, a screenshot.
+    // (776, 484)): "Name" twice, "Size" once, a screenshot; then the
+    // sorted tree's second row (#724; its client area at (296, 564), rows
+    // 18 high), a screenshot.
     let script = format!(
         "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
          p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; \
@@ -144,6 +147,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
          m 914 83; d; u; t 2; s {}; m 887 195; d; u; t 2; m 914 108; d; u; t 1; m 784 113; d; u; t 1; \
          m 846 330; d; u; t 1; m 846 330; d; u; t 1; m 846 342; d; u; t 1; s {}; \
          m 816 492; d; u; t 2; m 816 492; d; u; t 2; m 936 492; d; u; t 2; s {}; \
+         m 330 591; d; u; t 2; s {}; \
          m 887 242; d; u; t 2; s {}; k 39; t 1; k 27; t 30",
         shot.display(),
         list_shot.display(),
@@ -154,6 +158,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         date_shot.display(),
         updown_shot.display(),
         sort_shot.display(),
+        tree_shot.display(),
         month_shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
@@ -168,7 +173,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // folder.
     if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
         let _ = fs::create_dir_all(&keep);
-        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot, &date_shot, &month_shot, &updown_shot, &sort_shot] {
+        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot, &date_shot, &month_shot, &updown_shot, &sort_shot, &tree_shot] {
             let _ = fs::copy(file, Path::new(&keep).join(file.file_name().unwrap()));
         }
         let _ = fs::write(Path::new(&keep).join("report.txt"), &report);
@@ -547,6 +552,23 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         "lvsort 0 0: Alpha beta gamma selected gamma 2",
         "lvsort 0 1: gamma beta Alpha selected gamma 0",
         "lvsort 1 0: beta gamma Alpha selected gamma 1",
+    ] {
+        assert!(lines.contains(&expected), "{expected:?} in {report}");
+    }
+    // #724: Sorted = true and a TreeViewNodeSorter: the tree views keep
+    // the nodes in the order WinForms gave them (the program's invariant
+    // globalization compares ordinally: "Apple" before "apple"; by
+    // length), nodes added later included; the selection stays on
+    // banana; a click on the second row selects the node drawn there
+    // (WinForms hears TVN_SELCHANGEDW).
+    assert_eq!(places.get("sortedtree").map(|p| (p[0], p[1])), Some((296, 564)), "the script clicks the sorted tree there: {report}");
+    for expected in [
+        "tvsorted 0 Apple apple banana pear",
+        "tvsorter a bb ccc dddd",
+        "tvsorted 0 Apple apple banana cherry pear",
+        "tvsorter a bb ee ccc dddd",
+        "tvcaret banana 18",
+        "tvselect Apple",
     ] {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
     }
