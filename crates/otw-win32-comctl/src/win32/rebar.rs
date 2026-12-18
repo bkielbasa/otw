@@ -25,6 +25,7 @@ const REBARBANDINFO: Layout = Layout::sized(&[
 ]);
 
 const RBBIM_STYLE: u32 = 0x1;
+const RBBIM_TEXT: u32 = 0x4;
 const RBBIM_CHILD: u32 = 0x10;
 const RBBIM_CHILDSIZE: u32 = 0x20;
 const RBBIM_SIZE: u32 = 0x40;
@@ -46,6 +47,8 @@ pub struct Band {
     ideal: i32,
     id: u32,
     lparam: u32,
+    /// Its label (RBBIM_TEXT), as UTF-16 (a W program's whole, #717).
+    text: Vec<u16>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -59,9 +62,19 @@ fn with_rebar<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Rebar) -> R) -
 }
 
 /// Read a REBARBANDINFO's fields its mask names into `band`.
-fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32) {
+fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32, wide: bool) {
     let v = View::new(memory, &REBARBANDINFO, info);
     let mask = v.get32(memory, 1);
+    if mask & RBBIM_TEXT != 0 {
+        let at = v.get32(memory, 5);
+        band.text = if at < 0x10000 {
+            Vec::new()
+        } else if wide {
+            crate::win32::unicode::read_wstr(memory, at)
+        } else {
+            crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, at))
+        };
+    }
     if mask & RBBIM_STYLE != 0 {
         band.style = v.get32(memory, 2);
     }
@@ -87,9 +100,23 @@ fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32) {
 }
 
 /// Fill a REBARBANDINFO from `band`, as its mask asks.
-fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32) {
+fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32, wide: bool) {
     let v = View::new(memory, &REBARBANDINFO, info);
     let mask = v.get32(memory, 1);
+    // The label into lpText's cch characters: UTF-16 for W, the code
+    // page's for A.
+    let (at, capacity) = (v.get32(memory, 5), v.get32(memory, 6) as usize);
+    if mask & RBBIM_TEXT != 0 && at != 0 && capacity > 0 {
+        if wide {
+            let count = band.text.len().min(capacity - 1);
+            crate::win32::unicode::write_wide(memory, at, &band.text[..count], true);
+        } else {
+            let mut bytes = crate::win32::unicode::wide_to_ansi(&band.text);
+            bytes.truncate(capacity - 1);
+            bytes.push(0);
+            let _ = memory.write_bytes(at, &bytes);
+        }
+    }
     for (bit, index, value) in [
         (RBBIM_STYLE, 2, band.style),
         (RBBIM_CHILD, 8, band.child),
@@ -159,7 +186,7 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         // RB_INSERTBANDA/W (index, info)
         0x0401 | 0x040A => {
             let mut band = Band::default();
-            apply(memory, &mut band, lparam);
+            apply(memory, &mut band, lparam, msg == 0x040A);
             if band.child != 0 {
                 if let Some(child) = ctx.shared.borrow_mut().gui.window_mut(band.child) {
                     child.parent = hwnd;
@@ -182,7 +209,7 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         0x0406 | 0x040B => {
             let band = with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).cloned());
             let Some(mut band) = band else { return 0 };
-            apply(memory, &mut band, lparam);
+            apply(memory, &mut band, lparam, msg == 0x040B);
             with_rebar(ctx, hwnd, |r| r.bands[wparam as usize] = band);
             layout(ctx, memory, hwnd);
             1
@@ -190,7 +217,7 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         // RB_GETBANDINFOW/A
         0x041C | 0x041D => match with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).cloned()) {
             Some(band) => {
-                fill(memory, &band, lparam);
+                fill(memory, &band, lparam, msg == 0x041C);
                 1
             }
             None => 0,
@@ -273,5 +300,45 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             if parent != 0 { user::send(ctx, memory, parent, msg, wparam, lparam) } else { 0 }
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    /// #717: a band's label (RBBIM_TEXT) kept as UTF-16: RB_GETBANDINFOW
+    /// gives a W program's text back whole, RB_GETBANDINFOA in the code
+    /// page's form, cut to cch. REBARBANDINFO in the process's layout.
+    #[test]
+    fn a_bands_label_comes_back_whole() {
+        use crate::win32::unicode;
+        for ptr in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+            let hwnd = 0x600;
+            let units: Vec<u16> = "Zażółć 😀 漢字".encode_utf16().collect();
+            unicode::write_wide(&mut memory, 0x2_2000, &units, true);
+            let info = 0x2_1000;
+            let v = View::new(&memory, &REBARBANDINFO, info);
+            for (field, value) in [(0, REBARBANDINFO.size(ptr == 8)), (1, RBBIM_TEXT | RBBIM_ID), (5, 0x2_2000), (13, 7)] {
+                v.set(&mut memory, field, value);
+            }
+            assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x040A, u32::MAX, info), 1, "RB_INSERTBANDW");
+            for (field, value) in [(1, RBBIM_TEXT), (5, 0x2_3000), (6, 64)] {
+                v.set(&mut memory, field, value);
+            }
+            assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x041C, 0, info), 1, "RB_GETBANDINFOW");
+            assert_eq!(unicode::read_wstr(&mut memory, 0x2_3000), units, "{ptr}");
+            rebar_proc(&ctx, &mut memory, hwnd, 0x041D, 0, info);
+            assert_eq!(crate::win32::read_cstr(&mut memory, 0x2_3000), unicode::wide_to_ansi(&units));
+            v.set(&mut memory, 6, 4);
+            rebar_proc(&ctx, &mut memory, hwnd, 0x041C, 0, info);
+            assert_eq!(unicode::read_wstr(&mut memory, 0x2_3000), units[..3], "cut to cch");
+        }
     }
 }

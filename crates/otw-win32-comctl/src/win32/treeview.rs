@@ -68,7 +68,8 @@ const CLR_DEFAULT: u32 = 0xFF00_0000;
 pub struct TreeItem {
     parent: u32,
     children: Vec<u32>,
-    text: Vec<u8>,
+    /// Its text, as UTF-16 (a W program's whole, #717).
+    text: Vec<u16>,
     image: i32,
     selected_image: i32,
     state: u32,
@@ -86,7 +87,7 @@ pub struct TreeItem {
 impl TreeItem {
     /// Its text as UTF-16, as the sorts compare it (#724).
     fn wide_text(&self) -> Vec<u16> {
-        unicode::ansi_to_wide(&self.text)
+        self.text.clone()
     }
 
     /// Make `bit` (TVIF_*) a callback, or not (#733).
@@ -141,11 +142,11 @@ fn style(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0)
 }
 
-fn text_of(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
+fn text_of(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
     if wide {
-        unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+        unicode::read_wstr(memory, va)
     } else {
-        crate::win32::read_cstr(memory, va)
+        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
     }
 }
 
@@ -270,11 +271,15 @@ fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeItem, va: u3
         let buffer = v.get32(memory, 4);
         let capacity = v.get32(memory, 5) as usize;
         if buffer != 0 && capacity > 0 {
-            let count = item.text.len().min(capacity - 1);
+            // UTF-16 for W, the code page's for A, cut to the buffer.
             if wide {
-                unicode::write_wide(memory, buffer, &unicode::ansi_to_wide(&item.text[..count]), true);
+                let count = item.text.len().min(capacity - 1);
+                unicode::write_wide(memory, buffer, &item.text[..count], true);
             } else {
-                let _ = memory.write_bytes(buffer, &[&item.text[..count], b"\0"].concat());
+                let mut bytes = unicode::wide_to_ansi(&item.text);
+                bytes.truncate(capacity - 1);
+                bytes.push(0);
+                let _ = memory.write_bytes(buffer, &bytes);
             }
         }
     }
@@ -509,21 +514,26 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
     if let Some(handle) = with_tree(ctx, hwnd, |tree| rows(tree).get((y / row_height) as usize + tree.top).map(|r| r.0)) {
         dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
     }
-    with_tree(ctx, hwnd, |tree| {
+    // (The label measured with the tree let go: linking fonts reads the
+    // shared state.)
+    let found = with_tree(ctx, hwnd, |tree| {
         let rows = rows(tree);
         let row = (y / row_height) as usize + tree.top;
-        let Some(&(handle, depth)) = rows.get(row) else {
-            return (0, 0x1);
-        };
-        let (button, state, image, text) = layout(tree, style, depth);
-        let label_end = text + font.width(&tree.items[&handle].text) + 4;
+        let &(handle, depth) = rows.get(row)?;
+        Some((handle, layout(tree, style, depth), tree.items[&handle].text.clone(), tree.indent, tree.state_images, tree.normal_images))
+    });
+    let Some((handle, (button, state, image, text), label, indent, state_images, normal_images)) = found else {
+        return (0, 0x1);
+    };
+    let label_end = text + font.width(&label) + 4;
+    {
         let flags = if x < button.max(0) {
             0x8 // TVHT_ONITEMINDENT
-        } else if x < button + tree.indent && style & TVS_HASBUTTONS != 0 && x < state {
+        } else if x < button + indent && style & TVS_HASBUTTONS != 0 && x < state {
             0x10 // TVHT_ONITEMBUTTON
-        } else if tree.state_images != 0 && x >= state && x < state + 16 {
+        } else if state_images != 0 && x >= state && x < state + 16 {
             0x40 // TVHT_ONITEMSTATEICON
-        } else if tree.normal_images != 0 && x >= image && x < image + 16 {
+        } else if normal_images != 0 && x >= image && x < image + 16 {
             0x2 // TVHT_ONITEMICON
         } else if x >= text && x < label_end {
             0x4 // TVHT_ONITEMLABEL
@@ -533,7 +543,7 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
             0x8
         };
         (handle, flags)
-    })
+    }
 }
 
 /// Show the vertical scroll bar while the rows overflow the window, and
@@ -673,6 +683,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (state_top, image_top) = (image_top(tree.state_images), image_top(tree.normal_images));
     let mut images = Vec::new();
     let mut texts = Vec::new();
+    // The labels shown measured first: linking fonts reads the shared
+    // state the painter holds (#717).
+    let label_widths: HashMap<u32, i32> = rows.iter().skip(tree.top).take(visible).map(|&(handle, _)| (handle, font.width(&tree.items[&handle].text))).collect();
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
@@ -689,7 +702,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     let index = if item.state & TVIS_SELECTED != 0 { item.selected_image } else { item.image };
                     images.push((tree.normal_images, index, image, y + image_top));
                 }
-                let label = Rect::new(text, y, text + font.width(&item.text) + 4, y + row_height);
+                let label = Rect::new(text, y, text + label_widths[&handle] + 4, y + row_height);
                 let selected = item.state & TVIS_SELECTED != 0;
                 if selected {
                     p.fill(label, if focused { sys_color(13) } else { sys_color(15) });
@@ -965,8 +978,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 let depth = rows[row].1;
                 let y = (row as i32 - tree.top as i32) * row_height;
                 let (_, _, _, text) = layout(tree, style, depth);
-                let end = text + font.width(&tree.items[&handle].text) + 4;
-                Some(if wparam != 0 { (text, y, end, y + row_height) } else { (0, y, width, y + row_height) })
+                Some((text, y, tree.items[&handle].text.clone()))
+            });
+            // (Measured with the tree let go.)
+            let found = found.map(|(text, y, label)| {
+                let end = text + font.width(&label) + 4;
+                if wparam != 0 { (text, y, end, y + row_height) } else { (0, y, width, y + row_height) }
             });
             match found {
                 Some((l, t, r, b)) => {
@@ -1306,9 +1323,8 @@ mod tests {
         }
         let mut shared = ctx.shared.borrow_mut();
         let tree = &shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views[&hwnd];
-        let texts: Vec<Vec<u8>> = tree.roots.iter().map(|r| tree.items[r].text.clone()).collect();
-        let expected: [&[u8]; 7] = [b"_x", b"a", b"A", b"B", b"\xC9cole", b"egg", b"zebra"];
-        assert_eq!(texts, expected.map(<[u8]>::to_vec));
+        let texts: Vec<String> = tree.roots.iter().map(|r| String::from_utf16_lossy(&tree.items[r].text)).collect();
+        assert_eq!(texts, ["_x", "a", "A", "B", "\u{C9}cole", "egg", "zebra"]);
     }
 
     /// #525: a tree view given a TrueType font with WM_SETFONT measures
@@ -1574,7 +1590,7 @@ mod tests {
         fn names(&self, parent: u32) -> Vec<String> {
             with_tree(self.ctx, self.hwnd, |tree| {
                 let list = if parent == 0 { tree.roots.clone() } else { tree.items[&parent].children.clone() };
-                list.iter().map(|h| String::from_utf8_lossy(&tree.items[h].text).into_owned()).collect()
+                list.iter().map(|h| String::from_utf16_lossy(&tree.items[h].text)).collect()
             })
         }
 
@@ -1962,7 +1978,7 @@ mod tests {
             assert_eq!(program.asked, [(TVN_GETDISPINFOA, a, TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN), (TVN_GETDISPINFOA, b, TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN)], "{ptr_size}");
             let tree = with_tree(&ctx, program.hwnd, |tree| tree.clone());
             assert!(tree.items[&a].has_children && !tree.items[&b].has_children, "{ptr_size}");
-            assert_eq!((tree.items[&a].text.as_slice(), tree.items[&a].image, tree.items[&b].text.as_slice()), (&b"folder"[..], 5, &b""[..]), "{ptr_size}");
+            assert_eq!((String::from_utf16_lossy(&tree.items[&a].text), tree.items[&a].image, String::from_utf16_lossy(&tree.items[&b].text)), ("folder".to_string(), 5, String::new()), "{ptr_size}");
         }
     }
 

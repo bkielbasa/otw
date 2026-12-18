@@ -21,7 +21,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::{
-    comctl32::{ListFont, ListText},
+    comctl32::{units, ListFont, ListText},
     gdi::sys_color,
     gfx::Rect,
     monthcal::{self, date_of, read_st, with_date, write_st, St},
@@ -409,6 +409,17 @@ fn wide(ctx: &ApiContext, hwnd: u32) -> bool {
     crate::win32::controls::notifies_wide(ctx, parent)
 }
 
+/// A string of an A or W message: UTF-16, or the code page's.
+fn read_string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+    if va == 0 {
+        String::new()
+    } else if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    } else {
+        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, va))
+    }
+}
+
 fn encode(text: &str, wide: bool) -> Vec<u8> {
     if wide {
         text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
@@ -482,7 +493,7 @@ fn callback_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lett
             if at == 0 {
                 String::new()
             } else {
-                crate::win32::nt6::read_text(memory, at, wide)
+                read_string(memory, at, wide)
             }
         },
     )
@@ -546,7 +557,7 @@ pub fn parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Parts
     let mut x = left;
     for field in &fields {
         let (text, asked) = if field.kind == Kind::Callback { callback_text(ctx, memory, hwnd, &field.text, &st) } else { (format_field(ctx, field, &st), 0) };
-        let w = font.width(text.as_bytes()).max(asked);
+        let w = font.width(&units(&text)).max(asked);
         spans.push((x, x + w));
         x += w;
         texts.push(text);
@@ -939,7 +950,9 @@ fn begin_user_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
     }
     let parts = parts(ctx, memory, hwnd);
     let r = parts.text_rect;
-    let params = user::CreateParams { class: "Edit".into(), title: parts.texts.concat().into_bytes(), style: 0x5000_0080, x: r.left, y: 1, width: r.width().max(1), height: (r.height() - 2).max(1), parent: hwnd, ..Default::default() };
+    // (Its text whole, #717.)
+    let typed = units(&parts.texts.concat());
+    let params = user::CreateParams { class: "Edit".into(), title: crate::win32::unicode::wide_to_ansi(&typed), title_wide: Some(typed), style: 0x5000_0080, x: r.left, y: 1, width: r.width().max(1), height: (r.height() - 2).max(1), parent: hwnd, ..Default::default() };
     let edit = user::create_window(ctx, memory, params);
     if edit == 0 {
         return;
@@ -964,7 +977,7 @@ pub fn end_user_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     if edit == 0 {
         return;
     }
-    let text = ctx.shared.borrow().gui.window(edit).map(|w| String::from_utf8_lossy(&w.text).into_owned()).unwrap_or_default();
+    let text = ctx.shared.borrow().gui.window(edit).map(|w| String::from_utf16_lossy(&crate::win32::controls::edit_units(w))).unwrap_or_default();
     if ctx.shared.borrow().gui.focus_hwnd == edit {
         user::set_focus(ctx, memory, hwnd);
     }
@@ -1126,7 +1139,8 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         DTM_SETRANGE => set_range(ctx, memory, hwnd, wparam, lparam),
         // DTM_SETFORMAT(0, picture): NULL the style's again.
         DTM_SETFORMATA | DTM_SETFORMATW => {
-            let format = (lparam != 0).then(|| crate::win32::nt6::read_text(memory, lparam, msg == DTM_SETFORMATW));
+            // (An A picture through the code page.)
+            let format = (lparam != 0).then(|| read_string(memory, lparam, msg == DTM_SETFORMATW));
             with_picker(ctx, hwnd, |p| {
                 p.format = format;
                 p.selected = None;
@@ -1496,7 +1510,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             highlight = Some(Rect::new(a, top, b, top + text_h));
         }
         let color = if grey { sys_color(17) } else if selected { sys_color(14) } else { sys_color(8) };
-        texts.push(ListText { x: a, y: top, text: text.as_bytes().to_vec(), clip: Rect::new(a, 0, b.min(parts.text_rect.right), height), color });
+        texts.push(ListText { x: a, y: top, text: units(text), clip: Rect::new(a, 0, b.min(parts.text_rect.right), height), color });
     }
     {
         let mut shared = ctx.shared.borrow_mut();

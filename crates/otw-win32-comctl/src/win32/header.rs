@@ -280,7 +280,8 @@ const WM_NOTIFY: u32 = 0x004E;
 /// One item (a column's title).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeaderItem {
-    pub text: Vec<u8>,
+    /// Its title, as UTF-16 (a W program's whole, #717).
+    pub text: Vec<u16>,
     pub width: i32,
     pub fmt: u32,
     pub lparam: u32,
@@ -299,7 +300,8 @@ pub struct HeaderItem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Filter {
     pub kind: u32,
-    pub text: Vec<u8>,
+    /// A string's text, as UTF-16.
+    pub text: Vec<u16>,
     pub number: i32,
     /// A SYSTEMTIME's eight words.
     pub date: [u16; 8],
@@ -323,13 +325,13 @@ impl Filter {
 
     /// What its cell shows: the text, the number, the date (yyyy-mm-dd);
     /// nothing without a value.
-    pub fn shown(&self) -> Vec<u8> {
+    pub fn shown(&self) -> Vec<u16> {
         if !self.has_value() {
             return Vec::new();
         }
         match self.kind & 0xF {
-            HDFT_ISNUMBER => format!("{}", self.number).into_bytes(),
-            HDFT_ISDATE => format!("{:04}-{:02}-{:02}", self.date[0], self.date[1], self.date[3]).into_bytes(),
+            HDFT_ISNUMBER => format!("{}", self.number).encode_utf16().collect(),
+            HDFT_ISDATE => format!("{:04}-{:02}-{:02}", self.date[0], self.date[1], self.date[3]).encode_utf16().collect(),
             _ => self.text.clone(),
         }
     }
@@ -337,12 +339,12 @@ impl Filter {
     /// What its cell shows on the screen: a date in the locale's short
     /// date, as the date picker that edits it shows it (#626); the rest
     /// as `shown`.
-    pub fn shown_in(&self, ctx: &ApiContext) -> Vec<u8> {
+    pub fn shown_in(&self, ctx: &ApiContext) -> Vec<u16> {
         if self.kind & 0xF != HDFT_ISDATE || !self.has_value() {
             return self.shown();
         }
         let short = crate::win32::monthcal::locale(ctx, 0x1F);
-        crate::win32::datetime::format_fields(ctx, &crate::win32::datetime::parse_format(&short), &self.date).into_bytes()
+        crate::win32::datetime::format_fields(ctx, &crate::win32::datetime::parse_format(&short), &self.date).encode_utf16().collect()
     }
 
     /// A date typed as yyyy-mm-dd (or with '/' or '.'): a SYSTEMTIME's
@@ -367,9 +369,10 @@ impl Filter {
     /// digits, an optional sign); none when empty or not a number. A date
     /// (yyyy-mm-dd, #619): none when empty, kept as it was while it is
     /// not a whole date yet.
-    pub fn typed(&self, text: &[u8]) -> Filter {
+    pub fn typed(&self, text: &[u16]) -> Filter {
         let kind = self.kind & !HDFT_HASNOVALUE;
-        let trimmed = core::str::from_utf8(text).unwrap_or("").trim();
+        let typed = String::from_utf16_lossy(text);
+        let trimmed = typed.trim();
         match kind {
             HDFT_ISNUMBER => match trimmed.parse::<i32>() {
                 Ok(number) => Filter { kind, number, ..Filter::default() },
@@ -844,7 +847,8 @@ fn notify_plain(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code:
 #[derive(Clone, Debug, Default)]
 pub struct Change {
     pub mask: u32,
-    pub text: Option<Vec<u8>>,
+    /// The title, as UTF-16.
+    pub text: Option<Vec<u16>>,
     pub width: i32,
     pub fmt: u32,
     pub lparam: u32,
@@ -870,10 +874,8 @@ impl Change {
             // kept.
             if at < 0x10000 || at == CALLBACK {
                 Vec::new()
-            } else if wide {
-                unicode::wide_to_ansi(&unicode::read_wstr(memory, at))
             } else {
-                crate::win32::read_cstr(memory, at)
+                read_units(memory, at, wide)
             }
         });
         let filter = (mask & HDI_FILTER != 0).then(|| {
@@ -945,19 +947,51 @@ impl Change {
         view.set(memory, HDI_F_STATE, self.state);
         if let Some(text) = &self.text {
             let at = va + size;
-            if wide {
-                unicode::write_wide(memory, at, &unicode::ansi_to_wide(text), true);
+            let length = if wide {
+                unicode::write_wide(memory, at, text, true);
+                text.len()
             } else {
-                let _ = memory.write_bytes(at, &[text.as_slice(), b"\0"].concat());
-            }
+                let bytes = unicode::wide_to_ansi(text);
+                let _ = memory.write_bytes(at, &[bytes.as_slice(), b"\0"].concat());
+                bytes.len()
+            };
             view.set(memory, HDI_F_TEXT, at);
-            view.set(memory, HDI_F_CCH, text.len() as u32 + 1);
+            view.set(memory, HDI_F_CCH, length as u32 + 1);
         }
     }
 
     /// How much room `write` needs.
     pub fn room(&self, x64: bool) -> u32 {
+        // (An ANSI form is never longer than two bytes a unit.)
         HDITEM.size(x64) + 2 * (self.text.as_ref().map_or(0, |t| t.len() as u32) + 1)
+    }
+}
+
+/// A string of an A or W message as UTF-16: a W program's whole, an A
+/// one's through the code page (#717).
+fn read_units(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+    if va < 0x10000 {
+        Vec::new()
+    } else if wide {
+        unicode::read_wstr(memory, va)
+    } else {
+        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
+    }
+}
+
+/// Text into an A or W message's buffer of `capacity` characters, cut to
+/// it: UTF-16 for W, the code page's for A.
+fn write_units(memory: &mut dyn GuestMemory, va: u32, capacity: usize, text: &[u16], wide: bool) {
+    if va == 0 || capacity == 0 {
+        return;
+    }
+    if wide {
+        unicode::write_wide(memory, va, &text[..text.len().min(capacity - 1)], true);
+    } else {
+        let mut bytes = unicode::wide_to_ansi(text);
+        bytes.truncate(capacity - 1);
+        bytes.push(0);
+        let _ = memory.write_bytes(va, &bytes);
     }
 }
 
@@ -982,13 +1016,7 @@ fn read_filter(memory: &mut dyn GuestMemory, kind: u32, at: u32, wide: bool) -> 
         }
         _ => {
             let text = View::new(memory, &HDTEXTFILTER, at).get32(memory, 0);
-            filter.text = if text < 0x10000 {
-                Vec::new()
-            } else if wide {
-                unicode::wide_to_ansi(&unicode::read_wstr(memory, text))
-            } else {
-                crate::win32::read_cstr(memory, text)
-            };
+            filter.text = read_units(memory, text, wide);
         }
     }
     filter
@@ -1018,14 +1046,7 @@ fn write_filter(memory: &mut dyn GuestMemory, view: &View, filter: &Filter, wide
         _ => {
             let text_filter = View::new(memory, &HDTEXTFILTER, at);
             let (buffer, capacity) = (text_filter.get32(memory, 0), text_filter.get32(memory, 1));
-            if buffer != 0 && capacity > 0 {
-                let count = filter.text.len().min(capacity as usize - 1);
-                if wide {
-                    unicode::write_wide(memory, buffer, &unicode::ansi_to_wide(&filter.text[..count]), true);
-                } else {
-                    let _ = memory.write_bytes(buffer, &[&filter.text[..count], b"\0"].concat());
-                }
-            }
+            write_units(memory, buffer, capacity as usize, &filter.text, wide);
         }
     }
 }
@@ -1039,14 +1060,7 @@ fn get_item(memory: &mut dyn GuestMemory, va: u32, item: &HeaderItem, order: usi
     }
     if mask & HDI_TEXT != 0 {
         let (at, capacity) = (view.get32(memory, HDI_F_TEXT), view.get32(memory, HDI_F_CCH));
-        if at != 0 && capacity > 0 {
-            let count = item.text.len().min(capacity as usize - 1);
-            if wide {
-                unicode::write_wide(memory, at, &unicode::ansi_to_wide(&item.text[..count]), true);
-            } else {
-                let _ = memory.write_bytes(at, &[&item.text[..count], b"\0"].concat());
-            }
-        }
+        write_units(memory, at, capacity as usize, &item.text, wide);
     }
     if mask & HDI_FORMAT != 0 {
         view.set(memory, HDI_F_FMT, item.fmt);
@@ -1658,9 +1672,10 @@ fn take_typed_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
     // A date's picker (#626): its date as yyyy-mm-dd, none unchecked.
     let text = if crate::win32::datetime::is_date_picker(ctx, edit.hwnd) {
         let (st, valid) = crate::win32::datetime::with_picker(ctx, edit.hwnd, |p| (p.st, p.valid));
-        if valid { format!("{:04}-{:02}-{:02}", st[0], st[1], st[3]).into_bytes() } else { Vec::new() }
+        if valid { format!("{:04}-{:02}-{:02}", st[0], st[1], st[3]).encode_utf16().collect() } else { Vec::new() }
     } else {
-        let Some(text) = ctx.shared.borrow().gui.window(edit.hwnd).map(|w| w.text.clone()) else { return false };
+        // (What was typed whole, #717.)
+        let Some(text) = ctx.shared.borrow().gui.window(edit.hwnd).map(crate::win32::controls::edit_units) else { return false };
         text
     };
     let changed = with_header(ctx, hwnd, |h| {
@@ -1699,7 +1714,8 @@ pub fn begin_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let number = if filter.kind & 0xF == HDFT_ISNUMBER { 0x2000 } else { 0 };
     let params = user::CreateParams {
         class: "Edit".into(),
-        title: filter.shown(),
+        title: unicode::wide_to_ansi(&filter.shown()),
+        title_wide: Some(filter.shown()),
         style: 0x5000_0000 | 0x80 | number,
         x: cell.left + 2,
         y: cell.top + 2,
@@ -1834,13 +1850,7 @@ pub fn display_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
     let mask = view.get32(memory, NMHDI_MASK);
     if item.callback & HDI_TEXT != 0 {
         let at = view.get32(memory, NMHDI_TEXT);
-        item.text = if at < 0x10000 || at == CALLBACK {
-            Vec::new()
-        } else if wide {
-            unicode::wide_to_ansi(&unicode::read_wstr(memory, at))
-        } else {
-            crate::win32::read_cstr(memory, at)
-        };
+        item.text = if at < 0x10000 || at == CALLBACK { Vec::new() } else { read_units(memory, at, wide) };
     }
     if item.callback & HDI_IMAGE != 0 {
         item.image = view.get32(memory, NMHDI_IMAGE) as i32;
@@ -2069,7 +2079,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // (a funnel) at its right.
     if let Some(top) = bar {
         let full = header.rects(height);
-        let cells: Vec<(Rect, Rect, Vec<u8>)> = header
+        let cells: Vec<(Rect, Rect, Vec<u16>)> = header
             .order
             .iter()
             .map(|&index| {
@@ -2195,6 +2205,7 @@ fn draw_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
+    use crate::win32::comctl32::units;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
@@ -2202,7 +2213,7 @@ mod tests {
     fn header_of(widths: &[i32]) -> Header {
         let mut header = Header::default();
         for (i, &width) in widths.iter().enumerate() {
-            header.insert(i, HeaderItem { text: format!("C{i}").into_bytes(), width, ..HeaderItem::default() }, None);
+            header.insert(i, HeaderItem { text: units(&format!("C{i}")), width, ..HeaderItem::default() }, None);
         }
         header
     }

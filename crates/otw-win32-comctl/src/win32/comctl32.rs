@@ -181,15 +181,22 @@ fn psh_field(ctx: &ApiContext, index: u32) -> u32 {
     sheet_field(ctx, index, true)
 }
 
-fn text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
+/// A string argument of an A or W function or message as UTF-16: a W
+/// program's whole, an A one's through the code page (#717).
+fn text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
     if va < 0x10000 {
         return Vec::new();
     }
     if wide {
-        unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+        unicode::read_wstr(memory, va)
     } else {
-        crate::win32::read_cstr(memory, va)
+        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
     }
+}
+
+/// A Rust string as UTF-16.
+pub(crate) fn units(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
 }
 
 /// Build a page from a PROPSHEETPAGE in guest memory.
@@ -207,7 +214,7 @@ fn load_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, psp: u32, wide: boo
         let resource = if name < 0x10000 {
             ResName::Id(name)
         } else {
-            ResName::Name(String::from_utf8_lossy(&text(memory, name, wide)).to_ascii_uppercase())
+            ResName::Name(String::from_utf16_lossy(&text(memory, name, wide)).to_ascii_uppercase())
         };
         let (va, _) = user::find_resource_any(ctx, memory, instance, &ResName::Id(5), &resource)?;
         (va, if name < 0x10000 { name } else { 0 })
@@ -239,7 +246,14 @@ fn frame_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: &Dialog
     }
     push16(&mut bytes, 0); // menu
     push16(&mut bytes, 0); // class
-    push_text(&mut bytes, &frame.title);
+    if frame.title_wide.is_empty() {
+        push_text(&mut bytes, &frame.title);
+    } else {
+        for &unit in &frame.title_wide {
+            push16(&mut bytes, unit);
+        }
+        push16(&mut bytes, 0);
+    }
     if let Some(font) = &frame.font {
         push16(&mut bytes, font.point_size);
         push_text(&mut bytes, &font.face);
@@ -291,9 +305,10 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
     let parent = rd(memory, header + psh_field(ctx, 2));
     let instance = rd(memory, header + psh_field(ctx, 3));
     let caption_va = rd(memory, header + psh_field(ctx, 5));
+    // (A resource string's id below 0x10000: none.)
     let mut caption = text(memory, caption_va, wide);
     if flags & PSH_PROPTITLE != 0 {
-        caption = [b"Properties for ".as_slice(), &caption].concat();
+        caption = [units("Properties for "), caption].concat();
     }
     let count = rd(memory, header + psh_field(ctx, 6)).min(64);
     let start = rd(memory, header + psh_field(ctx, 7));
@@ -414,8 +429,9 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         cx: width,
         cy: height,
         class: None,
-        title: caption,
-        title_wide: Vec::new(),
+        // The caption as given (#717): a W program's whole.
+        title: unicode::wide_to_ansi(&caption),
+        title_wide: caption,
         font,
         items,
     };
@@ -720,7 +736,7 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             let label = text(memory, lparam, msg == 0x479);
             let item = controls::dialog_item_of(ctx, hwnd, ID_FINISH);
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(item) {
-                window.title = crate::win32::unicode::ansi_to_string(&label);
+                window.title = String::from_utf16_lossy(&label);
             }
             set_button(ctx, memory, hwnd, ID_BACK, false, false);
             set_button(ctx, memory, hwnd, ID_NEXT, false, false);
@@ -731,7 +747,7 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         0x46F | 0x478 => {
             let title = text(memory, lparam, msg == 0x478);
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                window.title = crate::win32::unicode::ansi_to_string(&title);
+                window.title = String::from_utf16_lossy(&title);
                 window.nc_dirty = true;
             }
             answer(0)
@@ -852,8 +868,9 @@ const LPSTR_TEXTCALLBACK: u32 = u32::MAX;
 
 #[derive(Clone, Debug, Default)]
 struct ListItem {
-    /// Text of the item and its subitems.
-    texts: Vec<Vec<u8>>,
+    /// Text of the item and its subitems, as UTF-16 (a W program's
+    /// whole, #717).
+    texts: Vec<Vec<u16>>,
     /// Which of them the parent gives when asked (LVN_GETDISPINFO): bit
     /// `n` for subitem `n`. Subitems never given a text are asked for too,
     /// as Windows does.
@@ -868,7 +885,7 @@ struct ListItem {
 
 impl ListItem {
     /// Set subitem `sub`'s text, or make the parent give it (None).
-    fn set_text(&mut self, sub: usize, value: Option<Vec<u8>>) {
+    fn set_text(&mut self, sub: usize, value: Option<Vec<u16>>) {
         if self.texts.len() <= sub {
             self.texts.resize(sub + 1, Vec::new());
         }
@@ -1037,7 +1054,7 @@ impl Rows {
     }
 
     /// The labels of a list that keeps its items (None: the parent's).
-    fn labels(&self) -> impl Iterator<Item = Option<&[u8]>> {
+    fn labels(&self) -> impl Iterator<Item = Option<&[u16]>> {
         self.kept.iter().map(|item| (!item.is_callback(0)).then(|| item.texts.first().map_or(&[][..], |t| &t[..])))
     }
 
@@ -1057,7 +1074,8 @@ impl Rows {
 /// view or as icons (large, small, a list), with its image lists.
 #[derive(Clone, Debug, Default)]
 pub struct ListView {
-    columns: Vec<(Vec<u8>, i32)>,
+    /// The columns' titles (UTF-16) and widths.
+    columns: Vec<(Vec<u16>, i32)>,
     items: Rows,
     ex_style: u32,
     top: usize,
@@ -1235,14 +1253,14 @@ fn with_list<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ListView) -> R)
 }
 
 /// Read an LVITEM's text (pszText at 20), in either character set.
-fn item_text(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u8>> {
+fn item_text(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u16>> {
     let va = lvi(memory, item, 5);
     (va >= 0x10000 && va != LPSTR_TEXTCALLBACK).then(|| text(memory, va, wide))
 }
 
 /// An LVITEM's text as the list keeps it: `None` for LPSTR_TEXTCALLBACK
 /// (the parent gives it when asked), else the text (empty without one).
-fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u8>> {
+fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u16>> {
     if lvi(memory, item, 5) == LPSTR_TEXTCALLBACK {
         None
     } else {
@@ -1252,7 +1270,7 @@ fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u32, wide: bool) ->
 
 /// Subitem `sub` of item `index`'s text: kept, or asked of the parent
 /// (LVN_GETDISPINFO, in the parent's character set).
-fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize) -> Vec<u8> {
+fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize) -> Vec<u16> {
     let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
         return Vec::new();
     };
@@ -1306,20 +1324,24 @@ fn set_lvi(memory: &mut dyn GuestMemory, item: u32, index: usize, value: u32) {
     crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).set(memory, index, value);
 }
 
-/// Write `value` into a caller buffer of `capacity` characters.
-fn put_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, value: &[u8], wide: bool) -> u32 {
+/// Write `value` into a caller buffer of `capacity` characters: UTF-16
+/// for a W caller, the code page's for an A one; the characters written.
+fn put_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, value: &[u16], wide: bool) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
-    let count = value.len().min(capacity as usize - 1);
     if wide {
-        unicode::write_wide(memory, va, &unicode::ansi_to_wide(&value[..count]), true);
+        let count = value.len().min(capacity as usize - 1);
+        unicode::write_wide(memory, va, &value[..count], true);
+        count as u32
     } else {
-        let mut bytes = value[..count].to_vec();
+        let mut bytes = unicode::wide_to_ansi(value);
+        bytes.truncate(capacity as usize - 1);
+        let count = bytes.len();
         bytes.push(0);
         let _ = memory.write_bytes(va, &bytes);
+        count as u32
     }
-    count as u32
 }
 
 /// Tell the parent about a list view event (WM_NOTIFY with NMLISTVIEW).
@@ -1487,6 +1509,8 @@ const TRAILING_HEADER_PADDING: i32 = 11;
 /// GetTextExtentPoint32 measures it and ExtTextOut draws it; else OTW's
 /// bitmap face, as before. The tree view's too.
 pub(crate) struct ListFont {
+    /// (To lay out text past the fonts', with the fonts linked to them.)
+    ctx: ApiContext,
     handle: u32,
     truetype: Option<crate::win32::ttfont::Font>,
 }
@@ -1501,19 +1525,33 @@ impl ListFont {
     pub(crate) fn of_handle(ctx: &ApiContext, handle: u32) -> Self {
         let shared = ctx.shared.borrow();
         let truetype = if handle == 0 { None } else { crate::win32::ttfont::handle_font(&shared, handle) };
-        Self { handle, truetype }
+        Self { ctx: ctx.clone(), handle, truetype }
     }
 
     pub(crate) fn handle(&self) -> u32 {
         self.handle
     }
 
-    /// Text's width, as GetTextExtentPoint32 measures it in the font.
-    pub(crate) fn width(&self, text: &[u8]) -> i32 {
+    /// Text's width, as GetTextExtentPoint32W measures it in the font:
+    /// what it lacks in the fonts linked to it (#717).
+    pub(crate) fn width(&self, text: &[u16]) -> i32 {
         match &self.truetype {
-            Some(font) => font.ansi_width(text),
-            None => user::text_width(text),
+            Some(font) => crate::win32::ttfont::truetype_text_width(&self.ctx, self.handle, font, text),
+            None => match self.face_line(text) {
+                crate::win32::ttfont::FaceLine::Bytes(bytes) => user::text_width(&bytes),
+                line => line.width(Self::face()),
+            },
         }
+    }
+
+    /// The bitmap face text is drawn in without a TrueType font.
+    pub(crate) fn face() -> &'static crate::win32::gfx::FontFace {
+        crate::win32::gfx::pick_face(13, false)
+    }
+
+    /// Text laid out in the bitmap face (`face`).
+    pub(crate) fn face_line(&self, text: &[u16]) -> crate::win32::ttfont::FaceLine {
+        crate::win32::ttfont::FaceLine::new(&self.ctx, Self::face(), text)
     }
 
     /// The font's cell height (tmHeight).
@@ -1567,7 +1605,7 @@ impl ListFont {
 
     /// Text cut to `room` pixels with an ellipsis at its end when it is
     /// wider, as a column's text is (DrawText's DT_END_ELLIPSIS).
-    pub(crate) fn fit(&self, text: &[u8], room: i32) -> Vec<u8> {
+    pub(crate) fn fit(&self, text: &[u16], room: i32) -> Vec<u16> {
         ellipsize(text, room, |t| self.width(t))
     }
 }
@@ -1575,13 +1613,15 @@ impl ListFont {
 /// `text` as it fits in `room` pixels, measured by `width`: all of it,
 /// or as much as fits before "...", or "..." alone (clipped where it is
 /// drawn) when nothing does (DT_END_ELLIPSIS).
-fn ellipsize(text: &[u8], room: i32, width: impl Fn(&[u8]) -> i32) -> Vec<u8> {
+/// (Cut between characters: never inside a surrogate pair.)
+fn ellipsize(text: &[u16], room: i32, width: impl Fn(&[u16]) -> i32) -> Vec<u16> {
     if width(text) <= room {
         return text.to_vec();
     }
-    let dots = width(b"...");
-    let kept = (0..text.len()).rev().find(|&n| width(&text[..n]) + dots <= room).unwrap_or(0);
-    [&text[..kept], b"..."].concat()
+    let dots = units("...");
+    let dots_width = width(&dots);
+    let kept = (0..text.len()).rev().filter(|&n| !(0xDC00..0xE000).contains(&text[n])).find(|&n| width(&text[..n]) + dots_width <= room).unwrap_or(0);
+    [&text[..kept], &dots[..]].concat()
 }
 
 /// A text a list draws in its TrueType font after painting the rest:
@@ -1589,7 +1629,8 @@ fn ellipsize(text: &[u8], room: i32, width: impl Fn(&[u8]) -> i32) -> Vec<u8> {
 pub(crate) struct ListText {
     pub(crate) x: i32,
     pub(crate) y: i32,
-    pub(crate) text: Vec<u8>,
+    /// UTF-16, drawn with the fonts linked to the list's (#717).
+    pub(crate) text: Vec<u16>,
     pub(crate) clip: crate::win32::gfx::Rect,
     pub(crate) color: u32,
 }
@@ -1603,8 +1644,7 @@ fn draw_list_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, fon
         dc.attrs.font = font.handle;
     }
     for text in texts {
-        let units = unicode::ansi_to_wide(&text.text);
-        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, text.x, text.y, &units, crate::win32::gfx::rgb_to_colorref(text.color), Some(text.clip));
+        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, text.x, text.y, &text.text, crate::win32::gfx::rgb_to_colorref(text.color), Some(text.clip));
     }
 }
 
@@ -1653,7 +1693,7 @@ impl ItemRects {
 struct ReportLayout<'a> {
     header: i32,
     row_height: i32,
-    columns: &'a [(Vec<u8>, i32)],
+    columns: &'a [(Vec<u16>, i32)],
     /// The columns left to right, by index (the header's order, #605).
     order: Vec<usize>,
     /// Each column's format (LVCFMT_LEFT, LVCFMT_RIGHT, LVCFMT_CENTER,
@@ -1679,7 +1719,7 @@ fn column_order(ctx: &ApiContext, hwnd: u32, count: usize) -> (Vec<usize>, Vec<u
 impl ReportLayout<'_> {
     /// The layout of `columns` in order and left-aligned.
     #[cfg(test)]
-    fn in_order(header: i32, row_height: i32, columns: &[(Vec<u8>, i32)], list_width: i32) -> ReportLayout<'_> {
+    fn in_order(header: i32, row_height: i32, columns: &[(Vec<u16>, i32)], list_width: i32) -> ReportLayout<'_> {
         ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], checkboxes: false, image: None, list_width }
     }
 
@@ -1746,7 +1786,7 @@ impl ReportLayout<'_> {
     /// (#606): by its column's format, left (6 in from the cell's left),
     /// right (6 in from its right) or in the middle, cut with an ellipsis
     /// to the room; the text shown, its left and its clip.
-    fn subitem_text(&self, font: &ListFont, row: i32, sub: usize, text: &[u8]) -> Option<(i32, Vec<u8>, crate::win32::gfx::Rect)> {
+    fn subitem_text(&self, font: &ListFont, row: i32, sub: usize, text: &[u16]) -> Option<(i32, Vec<u16>, crate::win32::gfx::Rect)> {
         let cell = self.cell(row, sub)?;
         let clip = crate::win32::gfx::Rect::new(cell.left, cell.top, (cell.right - 2).min(self.list_width), cell.bottom);
         let room = cell.width() - 12;
@@ -1857,7 +1897,7 @@ fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, row: i32) -
 
 /// An icon view's items: their labels (asked of the parent when it keeps
 /// them), images and states.
-fn icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Vec<(Vec<u8>, i32, u32)> {
+fn icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Vec<(Vec<u16>, i32, u32)> {
     let count = with_list(ctx, hwnd, |list| list.items.len());
     let mut items = Vec::new();
     for index in 0..count {
@@ -1915,7 +1955,7 @@ fn icon_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view:
 }
 
 /// A report view's layout, its columns `columns`.
-fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u8>, i32)]) -> ReportLayout<'a> {
+fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u16>, i32)]) -> ReportLayout<'a> {
     let (ex_style, small, total) = with_list(ctx, hwnd, |list| (list.ex_style, list.images[1], list.items.len()));
     let (width, _) = client_size(ctx, hwnd);
     let list_width = if total > visible_rows(ctx, hwnd) { width - crate::win32::user::SCROLL_SIZE } else { width };
@@ -2073,12 +2113,15 @@ pub(crate) fn draw_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     if font.truetype.is_some() {
         return draw_list_texts(ctx, memory, hdc, font, texts);
     }
+    // Laid out in the face first, what it lacks linked (#717).
+    let lines: Vec<crate::win32::ttfont::FaceLine> = texts.iter().map(|text| font.face_line(&text.text)).collect();
+    let face = ListFont::face();
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
-        for text in texts {
+        for (text, line) in texts.iter().zip(&lines) {
             let narrowed = p.clip.intersect_rect(&text.clip.offset(p.ox, p.oy));
             let saved = std::mem::replace(&mut p.clip, narrowed);
-            p.text(text.x, text.y, &text.text, text.color, false);
+            p.line_in(face, text.x, text.y, line, text.color);
             p.clip = saved;
         }
     });
@@ -2086,7 +2129,7 @@ pub(crate) fn draw_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 
 /// An icon view's labels: each in its label's rectangle, a little in
 /// from its left, in the middle (#525).
-fn icon_texts(font: &ListFont, items: &[(Vec<u8>, ItemRects, bool)], focused: bool) -> Vec<ListText> {
+fn icon_texts(font: &ListFont, items: &[(Vec<u16>, ItemRects, bool)], focused: bool) -> Vec<ListText> {
     use crate::win32::gdi::sys_color;
     items
         .iter()
@@ -2937,7 +2980,7 @@ fn forward_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmh
 /// LVN_ENDLABELEDIT): its lParam and state, and `text` (None: a NULL
 /// pszText, an edit cancelled or unchanged), in the parent's character
 /// set; the parent's answer.
-fn notify_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (wide_code, ansi_code): (u32, u32), index: usize, text: Option<&[u8]>) -> u32 {
+fn notify_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (wide_code, ansi_code): (u32, u32), index: usize, text: Option<&[u16]>) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return 0,
@@ -3002,7 +3045,9 @@ fn begin_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
     // agrees.
     let params = user::CreateParams {
         class: "Edit".into(),
-        title: text.clone(),
+        // (The label whole, #717.)
+        title: unicode::wide_to_ansi(&text),
+        title_wide: Some(text.clone()),
         style: 0x4000_0000 | 0x0080_0000 | 0x80,
         x: label.left,
         y: label.top - 1,
@@ -3057,7 +3102,7 @@ fn end_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sav
         _ => None,
     });
     let Some(edit) = edit else { return false };
-    let typed = save.then(|| ctx.shared.borrow().gui.window(edit.hwnd).map(|w| w.text.clone())).flatten();
+    let typed = save.then(|| ctx.shared.borrow().gui.window(edit.hwnd).map(crate::win32::controls::edit_units)).flatten();
     let current = display_text(ctx, memory, hwnd, edit.item, 0);
     let changed = typed.filter(|text| *text != current);
     let taken = notify_label(ctx, memory, hwnd, (LVN_ENDLABELEDITW, LVN_ENDLABELEDITA), edit.item, changed.as_deref()) != 0;
@@ -3556,8 +3601,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { continue };
                 let found = match &wanted_text {
                     Some(wanted) => {
-                        let label = display_text(ctx, memory, hwnd, index, 0).to_ascii_lowercase();
-                        let wanted = wanted.to_ascii_lowercase();
+                        // (Case ignored, past ASCII too.)
+                        let label = String::from_utf16_lossy(&display_text(ctx, memory, hwnd, index, 0)).to_lowercase();
+                        let wanted = String::from_utf16_lossy(wanted).to_lowercase();
                         if flags & LVFI_PARTIAL != 0 { label.starts_with(&wanted) } else { label == wanted }
                     }
                     None => flags & LVFI_PARAM != 0 && item.lparam == wanted_param,
@@ -4230,11 +4276,11 @@ mod tests {
     fn callback_texts_are_kept_apart() {
         let mut item = ListItem::default();
         item.set_text(0, None);
-        item.set_text(2, Some(b"size".to_vec()));
+        item.set_text(2, Some(units("size")));
         assert!(item.is_callback(0));
         assert!(!item.is_callback(2));
-        assert_eq!(item.texts[2], b"size");
-        item.set_text(0, Some(b"name".to_vec()));
+        assert_eq!(item.texts[2], &units("size")[..]);
+        item.set_text(0, Some(units("name")));
         assert!(!item.is_callback(0));
         // A subitem never given a text is asked for, as on Windows.
         assert!(item.is_callback(1));
@@ -4261,7 +4307,7 @@ mod tests {
             memory.write_u32(item + offset, value);
         }
         listview_proc(&ctx, &mut memory, hwnd, 0x1007, 0, item);
-        assert_eq!(display_text(&ctx, &mut memory, hwnd, 1, 0), b"7-Zip");
+        assert_eq!(display_text(&ctx, &mut memory, hwnd, 1, 0), &units("7-Zip")[..]);
     }
 
     #[test]
@@ -4419,11 +4465,11 @@ mod tests {
     #[test]
     fn ellipsize_keeps_what_fits_before_the_dots() {
         // Every character 5 wide: "..." is 15.
-        let width = |t: &[u8]| 5 * t.len() as i32;
-        assert_eq!(ellipsize(b"abcdef", 30, width), b"abcdef", "it fits");
-        assert_eq!(ellipsize(b"abcdef", 29, width), b"ab...", "two and the dots in 29");
-        assert_eq!(ellipsize(b"abcdef", 10, width), b"...", "nothing fits before the dots");
-        assert_eq!(ellipsize(b"", 0, width), b"");
+        let width = |t: &[u16]| 5 * t.len() as i32;
+        assert_eq!(ellipsize(&units("abcdef"), 30, width), &units("abcdef")[..], "it fits");
+        assert_eq!(ellipsize(&units("abcdef"), 29, width), &units("ab...")[..], "two and the dots in 29");
+        assert_eq!(ellipsize(&units("abcdef"), 10, width), &units("...")[..], "nothing fits before the dots");
+        assert_eq!(ellipsize(&units(""), 0, width), &units("")[..]);
     }
 
     /// #525: a report view given a TrueType font (WinForms' Segoe UI)
@@ -4526,26 +4572,26 @@ mod tests {
     fn column_texts_are_cut_with_an_ellipsis_to_their_column() {
         let ctx = ApiContext::default();
         let Some((handle, truetype)) = dejavu(&ctx) else { return };
-        let columns: Vec<(Vec<u8>, i32)> = vec![(b"A very long title".to_vec(), 70), (b"Size".to_vec(), 60)];
+        let columns: Vec<(Vec<u16>, i32)> = vec![(units("A very long title"), 70), (units("Size"), 60)];
         let mut item = ListItem::default();
-        item.set_text(0, Some(b"Wide name that does not fit".to_vec()));
-        item.set_text(1, Some(b"Mmmmmmmmm".to_vec()));
+        item.set_text(0, Some(units("Wide name that does not fit")));
+        item.set_text(1, Some(units("Mmmmmmmmm")));
         let mut short = ListItem::default();
-        short.set_text(0, Some(b"il".to_vec()));
-        short.set_text(1, Some(b"12".to_vec()));
-        for font in [ListFont { handle, truetype: Some(truetype.clone()) }, ListFont { handle: 0, truetype: None }] {
+        short.set_text(0, Some(units("il")));
+        short.set_text(1, Some(units("12")));
+        for font in [ListFont { ctx: ctx.clone(), handle, truetype: Some(truetype.clone()) }, ListFont { ctx: ctx.clone(), handle: 0, truetype: None }] {
             let layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &columns, 300);
             let texts = report_texts(&layout, &font, &[item.clone(), short.clone()], false, true);
-            let shown: Vec<&[u8]> = texts.iter().map(|t| &t.text[..]).collect();
+            let shown: Vec<&[u16]> = texts.iter().map(|t| &t.text[..]).collect();
             assert_eq!(texts.len(), 2 + 2 + 2, "two titles, two rows of two");
             for text in &texts {
-                assert!(font.width(&text.text) <= text.clip.right - text.x || text.text == b"...", "{:?} fits its column", String::from_utf8_lossy(&text.text));
+                assert!(font.width(&text.text) <= text.clip.right - text.x || text.text == units("..."), "{:?} fits its column", String::from_utf16_lossy(&text.text));
             }
             for cut in [0, 2, 3] {
-                assert!(shown[cut].ends_with(b"...") && shown[cut].len() > 3, "{:?} is cut", String::from_utf8_lossy(shown[cut]));
+                assert!(shown[cut].ends_with(&units("...")) && shown[cut].len() > 3, "{:?} is cut", String::from_utf16_lossy(shown[cut]));
             }
-            assert_eq!(&shown[1..2], [&b"Size"[..]]);
-            assert_eq!(&shown[4..], [&b"il"[..], b"12"]);
+            assert_eq!(&shown[1..2], [&units("Size")[..]]);
+            assert_eq!(&shown[4..], [&units("il")[..], &units("12")[..]]);
             // Each text in its own column, its rows a row apart.
             assert_eq!((texts[2].clip.left, texts[2].clip.right, texts[3].clip.left, texts[3].clip.right), (2, 68, 70, 128));
             assert_eq!(texts[4].clip.top - texts[2].clip.top, layout.row_height);
@@ -4561,7 +4607,7 @@ mod tests {
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();
         let Some((handle, font)) = dejavu(&ctx) else { return };
-        let list_font = ListFont { handle, truetype: Some(font.clone()) };
+        let list_font = ListFont { ctx: ctx.clone(), handle, truetype: Some(font.clone()) };
         let target = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Bitmap(crate::win32::gdi::Bitmap { surface: crate::win32::gfx::Surface::new(120, 40, 24), dib: None }));
         let call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
         let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
@@ -4569,8 +4615,8 @@ mod tests {
         call(&mut memory, "PatBlt", &[hdc, 0, 0, 120, 40, 0x00FF_0062]); // WHITENESS
         use crate::win32::gfx::Rect;
         let texts = [
-            ListText { x: 2, y: 2, text: b"Mmm".to_vec(), clip: Rect::new(0, 0, 120, 20), color: 0 },
-            ListText { x: 2, y: 21, text: b"Mmm".to_vec(), clip: Rect::new(0, 20, 20, 40), color: 0 },
+            ListText { x: 2, y: 2, text: units("Mmm"), clip: Rect::new(0, 0, 120, 20), color: 0 },
+            ListText { x: 2, y: 21, text: units("Mmm"), clip: Rect::new(0, 20, 20, 40), color: 0 },
         ];
         draw_list_texts(&ctx, &mut memory, hdc, &list_font, &texts);
         let shared = ctx.shared.borrow();
@@ -4615,7 +4661,7 @@ mod tests {
     const PARENT_PROC: u32 = 0x40_9000;
     const PARENT: u32 = 0x100;
     /// OTW's procedures' addresses here.
-    const PROCS: [(u32, &str); 9] = [
+    const PROCS: [(u32, &str); 10] = [
         (0x7000_0300, "OTW_ListViewProc"),
         (0x7000_0304, "OTW_HeaderProc"),
         (0x7000_0308, "OTW_EditProc"),
@@ -4625,6 +4671,7 @@ mod tests {
         (0x7000_0318, "OTW_UpDownProc"),
         (0x7000_031C, "OTW_UpDownBuddyProc"),
         (0x7000_0320, "OTW_SubclassProc"),
+        (0x7000_0324, "OTW_TreeViewProc"),
     ];
 
     /// A notification as the parent read it: its code, then for
@@ -5155,7 +5202,7 @@ mod tests {
             hditem.set(&mut program, field, value);
         }
         assert_eq!(send(&ctx, &mut program, header, 0x120C, 1, item), 1, "HDM_SETITEMW");
-        assert_eq!(with_list(&ctx, list, |l| l.columns[1].0.clone()), b"Bytes");
+        assert_eq!(with_list(&ctx, list, |l| l.columns[1].0.clone()), &units("Bytes")[..]);
         assert_eq!(crate::win32::header::with_header(&ctx, header, |h| h.items[1].fmt) & crate::win32::header::HDF_SORTUP, crate::win32::header::HDF_SORTUP);
         // LVM_SETCOLUMNW: the header's title.
         program.write_bytes(0x7_2100, &wide("Größe")).unwrap();
@@ -5194,7 +5241,7 @@ mod tests {
 
     /// The text an item's label has now.
     fn label(ctx: &ApiContext, program: &mut Program, list: u32, index: usize) -> String {
-        String::from_utf8(display_text(ctx, program, list, index, 0)).unwrap()
+        String::from_utf16(&display_text(ctx, program, list, index, 0)).unwrap()
     }
 
     fn type_into(ctx: &ApiContext, edit: u32, text: &str) {
@@ -5549,21 +5596,21 @@ mod tests {
     #[test]
     fn report_cells_follow_their_columns_alignment() {
         let ctx = ApiContext::default();
-        let columns: Vec<(Vec<u8>, i32)> = vec![(b"Name".to_vec(), 100), (b"Size".to_vec(), 80), (b"Kind".to_vec(), 90)];
+        let columns: Vec<(Vec<u16>, i32)> = vec![(units("Name"), 100), (units("Size"), 80), (units("Kind"), 90)];
         let mut item = ListItem::default();
-        item.set_text(0, Some(b"a.txt".to_vec()));
-        item.set_text(1, Some(b"12 KB".to_vec()));
-        item.set_text(2, Some(b"Text".to_vec()));
-        let mut fonts = vec![ListFont { handle: 0, truetype: None }];
+        item.set_text(0, Some(units("a.txt")));
+        item.set_text(1, Some(units("12 KB")));
+        item.set_text(2, Some(units("Text")));
+        let mut fonts = vec![ListFont { ctx: ctx.clone(), handle: 0, truetype: None }];
         if let Some((handle, truetype)) = dejavu(&ctx) {
-            fonts.push(ListFont { handle, truetype: Some(truetype) });
+            fonts.push(ListFont { ctx: ctx.clone(), handle, truetype: Some(truetype) });
         }
         for font in fonts {
             let mut layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &columns, 400);
             layout.formats = vec![LVCFMT_RIGHT, LVCFMT_RIGHT, LVCFMT_CENTER];
             let texts = report_texts(&layout, &font, std::slice::from_ref(&item), false, false);
             let x: Vec<i32> = texts.iter().map(|t| t.x).collect();
-            let (size, kind) = (font.width(b"12 KB"), font.width(b"Text"));
+            let (size, kind) = (font.width(&units("12 KB")), font.width(&units("Text")));
             assert_eq!(x, vec![4, 180 - 6 - size, 180 + 6 + (90 - 12 - kind) / 2], "left (the first column), right, centre");
             // Moved: Kind first (0..90), Name, then Size (190..270).
             layout.order = vec![2, 0, 1];
@@ -5571,11 +5618,11 @@ mod tests {
             let x: Vec<i32> = texts.iter().map(|t| t.x).collect();
             assert_eq!(x, vec![94, 270 - 6 - size, 6 + (90 - 12 - kind) / 2]);
             // Too narrow: cut to the room, still against the right.
-            let narrow: Vec<(Vec<u8>, i32)> = vec![(b"Name".to_vec(), 100), (b"Size".to_vec(), 40)];
+            let narrow: Vec<(Vec<u16>, i32)> = vec![(units("Name"), 100), (units("Size"), 40)];
             let mut layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &narrow, 400);
             layout.formats = vec![0, LVCFMT_RIGHT];
-            let (at, shown, clip) = layout.subitem_text(&font, 0, 1, b"1234567 KB").unwrap();
-            assert!(shown.ends_with(b"...") && font.width(&shown) <= 40 - 12, "{:?}", String::from_utf8_lossy(&shown));
+            let (at, shown, clip) = layout.subitem_text(&font, 0, 1, &units("1234567 KB")).unwrap();
+            assert!(shown.ends_with(&units("...")) && font.width(&shown) <= 40 - 12, "{:?}", String::from_utf16_lossy(&shown));
             assert_eq!((at + font.width(&shown), clip.left, clip.right), (140 - 6, 100, 138));
         }
     }
@@ -5734,7 +5781,7 @@ mod tests {
                 crate::win32::header::header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
                 assert_eq!(program.take().iter().filter(|s| s.0 == -309).count(), 0, "kept");
                 let kept = crate::win32::header::with_header(&ctx, header, |h| h.items[1].clone());
-                assert_eq!((kept.text.as_slice(), kept.image, kept.callback), (&b"Octets"[..], 2, 0));
+                assert_eq!((kept.text.as_slice(), kept.image, kept.callback), (&units("Octets")[..], 2, 0));
             }
         }
     }
@@ -5942,7 +5989,7 @@ mod tests {
                 with_list(&ctx, list, |l| {
                     let mut item = l.items.get(row).unwrap();
                     for (index, text) in texts.iter().enumerate() {
-                        item.set_text(index, Some(text.as_bytes().to_vec()));
+                        item.set_text(index, Some(units(text)));
                     }
                     *l.items.kept_mut(row).unwrap() = item;
                 });
@@ -6044,7 +6091,7 @@ mod tests {
             fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One", "Two"]);
             with_list(&ctx, list, |l| {
                 let mut item = l.items.get(1).unwrap();
-                item.set_text(1, Some(b"34".to_vec()));
+                item.set_text(1, Some(units("34")));
                 *l.items.kept_mut(1).unwrap() = item;
                 l.items.set_state(1, LVIS_SELECTED);
             });
@@ -6181,7 +6228,7 @@ mod tests {
             listview_proc(&ctx, &mut program, list, 0x100E, 0, 0x7_5000);
             assert_eq!(crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap().top, 2 * h);
             // Drawn: a filter's text in its field, the funnel.
-            with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: b"abc".to_vec(), ..Filter::default() });
+            with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: units("abc"), ..Filter::default() });
             header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
             use crate::win32::gfx::Rect;
             assert!(dark_pixels(&ctx, header, Rect::new(4, h + 4, 84 - 4, 2 * h - 4)) > 5, "the filter's text");
@@ -6423,7 +6470,7 @@ mod tests {
         for ptr_size in [4, 8] {
             let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_FILTERBAR);
             let h = ListFont::of(&ctx, list).header_height();
-            with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: b"abc".to_vec(), ..Filter::default() });
+            with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: units("abc"), ..Filter::default() });
             send(&ctx, &mut program, header, 0x0201, 0, at(50, h + 3));
             let edit = with_header(&ctx, header, |hd| hd.filter_edit).expect("an edit").hwnd;
             let window = ctx.shared.borrow().gui.window(edit).cloned().unwrap();
@@ -6439,14 +6486,14 @@ mod tests {
             assert_eq!(program.take(), vec![]);
             header_proc(&ctx, &mut program, header, 0x0113, 0x4846, 0);
             assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None)]);
-            assert_eq!(with_header(&ctx, header, |hd| hd.items[0].filter.text.clone()), b"abcd");
+            assert_eq!(with_header(&ctx, header, |hd| hd.items[0].filter.text.clone()), &units("abcd")[..]);
             assert!(ctx.shared.borrow().gui.timers.iter().all(|t| t.hwnd != header));
             // Enter: what was typed kept.
             type_into(&ctx, edit, "xyz");
             send(&ctx, &mut program, edit, 0x0100, 0x0D, 0);
             assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None), Seen(N_ENDFILTEREDIT, 0, -1, None)], "{ptr_size}");
             assert!(ctx.shared.borrow().gui.window(edit).is_none(), "the edit gone");
-            assert_eq!(with_header(&ctx, header, |hd| (hd.items[0].filter.text.clone(), hd.filter_edit)), (b"xyz".to_vec(), None));
+            assert_eq!(with_header(&ctx, header, |hd| (hd.items[0].filter.text.clone(), hd.filter_edit)), (units("xyz"), None));
             // HDM_EDITFILTER; Escape drops what was typed.
             assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 1, 0), 1);
             let edit = with_header(&ctx, header, |hd| hd.filter_edit).unwrap().hwnd;
@@ -6540,27 +6587,27 @@ mod tests {
     fn typed_filters_take_their_type() {
         use crate::win32::header::*;
         let string = Filter::default();
-        assert_eq!(string.typed(b"ab").text, b"ab");
-        assert!(string.typed(b"").has_no_value());
+        assert_eq!(string.typed(&units("ab")).text, &units("ab")[..]);
+        assert!(string.typed(&units("")).has_no_value());
         let number = Filter { kind: HDFT_ISNUMBER | HDFT_HASNOVALUE, ..Filter::default() };
-        assert_eq!((number.typed(b" -7").kind, number.typed(b" -7").number), (HDFT_ISNUMBER, -7));
-        assert_eq!(number.typed(b"x").kind, HDFT_ISNUMBER | HDFT_HASNOVALUE);
-        assert_eq!(number.typed(b"12").shown(), b"12");
+        assert_eq!((number.typed(&units(" -7")).kind, number.typed(&units(" -7")).number), (HDFT_ISNUMBER, -7));
+        assert_eq!(number.typed(&units("x")).kind, HDFT_ISNUMBER | HDFT_HASNOVALUE);
+        assert_eq!(number.typed(&units("12")).shown(), &units("12")[..]);
         let date = Filter { kind: HDFT_ISDATE, date: [2026, 12, 4, 17, 0, 0, 0, 0], ..Filter::default() };
-        assert_eq!(date.typed(b"x"), date);
-        assert_eq!(date.shown(), b"2026-12-17");
+        assert_eq!(date.typed(&units("x")), date);
+        assert_eq!(date.shown(), &units("2026-12-17")[..]);
         // #626: drawn in the locale's short date, as its picker shows it.
-        assert_eq!(date.shown_in(&ApiContext::default()), b"12/17/2026");
-        assert_eq!(number.typed(b"12").shown_in(&ApiContext::default()), b"12");
+        assert_eq!(date.shown_in(&ApiContext::default()), &units("12/17/2026")[..]);
+        assert_eq!(number.typed(&units("12")).shown_in(&ApiContext::default()), &units("12")[..]);
         assert_eq!(date.cleared().kind, HDFT_ISDATE | HDFT_HASNOVALUE);
         // #619: a date typed: a whole one (a Thursday), none when empty,
         // as it was while half typed or not a date.
-        assert_eq!(date.typed(b"2026-12-17"), date);
-        assert_eq!(date.typed(b"2027/1/5").date, [2027, 1, 2, 5, 0, 0, 0, 0]);
-        assert_eq!(date.typed(b"2024-02-29").date[2], 4);
-        assert_eq!(date.typed(b"2025-02-29"), date, "not a date");
-        assert_eq!(date.typed(b"2027-1"), date, "half typed");
-        assert!(date.typed(b"").has_no_value());
+        assert_eq!(date.typed(&units("2026-12-17")), date);
+        assert_eq!(date.typed(&units("2027/1/5")).date, [2027, 1, 2, 5, 0, 0, 0, 0]);
+        assert_eq!(date.typed(&units("2024-02-29")).date[2], 4);
+        assert_eq!(date.typed(&units("2025-02-29")), date, "not a date");
+        assert_eq!(date.typed(&units("2027-1")), date, "half typed");
+        assert!(date.typed(&units("")).has_no_value());
     }
 
     // ── List view split-button columns and column overflow (#627) ──
@@ -6821,7 +6868,7 @@ mod tests {
             assert_eq!(send(&ctx, &mut program, dtp, DTM_GETMONTHCAL, 0, 0), 0, "{ptr_size}: not dropped down");
             assert_eq!(send(&ctx, &mut program, dtp, DTM_GETIDEALSIZE, 0, 0x7_7500), 1);
             let (cx, cy) = (program.read_u32(0x7_7500).unwrap() as i32, program.read_u32(0x7_7504).unwrap() as i32);
-            assert!(cx > ListFont::of(&ctx, dtp).width(b"12/17/2026") + 17 && cy >= ListFont::of(&ctx, dtp).text_height(), "{ptr_size}: {cx} x {cy}");
+            assert!(cx > ListFont::of(&ctx, dtp).width(&units("12/17/2026")) + 17 && cy >= ListFont::of(&ctx, dtp).text_height(), "{ptr_size}: {cx} x {cy}");
             assert_eq!(program.take(), vec![]);
         }
     }
@@ -8058,7 +8105,7 @@ mod tests {
 
     /// The items' labels and lParams, in their order.
     fn rows(ctx: &ApiContext, list: u32) -> Vec<(String, u32)> {
-        with_list(ctx, list, |l| l.items.kept.iter().map(|i| (String::from_utf8_lossy(i.texts.first().map_or(&[][..], |t| &t[..])).into_owned(), i.lparam)).collect())
+        with_list(ctx, list, |l| l.items.kept.iter().map(|i| (String::from_utf16_lossy(i.texts.first().map_or(&[][..], |t| &t[..])), i.lparam)).collect())
     }
 
     fn labels_of(ctx: &ApiContext, list: u32) -> Vec<String> {
@@ -8345,7 +8392,7 @@ mod tests {
                 header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
                 let h = ListFont::of(&ctx, list).header_height();
                 let font = ListFont::of(&ctx, list);
-                let arrow = title_layout(crate::win32::gfx::Rect::new(0, 0, 100, h), fmt, font.width(b"Name"), None, 6).2.expect("an arrow");
+                let arrow = title_layout(crate::win32::gfx::Rect::new(0, 0, 100, h), fmt, font.width(&"Name".encode_utf16().collect::<Vec<_>>()), None, 6).2.expect("an arrow");
                 let shadow = crate::win32::gdi::sys_color(16);
                 let middle = arrow.top + arrow.height() / 2;
                 // Its four rows about the middle (the header's edges above and below).
@@ -8357,6 +8404,172 @@ mod tests {
                 // The list's column 1 has none.
                 assert_eq!(with_header(&ctx, header, |hd| hd.items[1].fmt) & (HDF_SORTUP | HDF_SORTDOWN), 0);
             }
+        }
+    }
+
+    /// #717: a W program's names past the code page ("Żółw ąę 😀 漢字",
+    /// WinForms' ListView and ColumnHeader) come back whole from the W
+    /// messages (LVM_GETITEMTEXTW, LVM_GETCOLUMNW, the header's
+    /// HDM_GETITEMW) and in the code page's form from the A ones; a
+    /// label is as wide as GetTextExtentPoint32W measures it
+    /// (LVM_GETSTRINGWIDTHW) and is drawn with its own glyphs, not the
+    /// code page's '?'. Both layouts, the bitmap face and a TrueType font.
+    #[test]
+    fn a_lists_names_and_titles_past_the_code_page_come_back_whole_and_are_drawn() {
+        use crate::win32::nt6::testing::wide;
+        let (name, title) = ("Żółw ąę 😀 漢字.txt", "Zażółć 😀 漢字");
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[(title, 150), ("Size", 60)], &[name]);
+            let (item, buffer) = (0x7_0000, 0x7_1000);
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, item);
+            for (field, value) in [(2, 0), (5, buffer), (6, 64)] {
+                view.set(&mut program, field, value);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1073, 0, item), units(name).len() as u32, "{ptr_size}: LVM_GETITEMTEXTW");
+            assert_eq!(unicode::read_wstr(&mut program, buffer), units(name));
+            let ansi = unicode::wide_to_ansi(&units(name));
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x102D, 0, item), ansi.len() as u32, "LVM_GETITEMTEXTA");
+            assert_eq!(crate::win32::read_cstr(&mut program, buffer), ansi);
+            // The column's title, and the header's.
+            let column = 0x7_2000;
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVCOLUMN, column);
+            for (field, value) in [(0, 4), (3, buffer), (4, 64)] {
+                view.set(&mut program, field, value);
+            }
+            listview_proc(&ctx, &mut program, list, 0x105F, 0, column);
+            assert_eq!(unicode::read_wstr(&mut program, buffer), units(title), "{ptr_size}: LVM_GETCOLUMNW");
+            listview_proc(&ctx, &mut program, list, 0x1019, 0, column);
+            assert_eq!(crate::win32::read_cstr(&mut program, buffer), unicode::wide_to_ansi(&units(title)), "LVM_GETCOLUMNA");
+            let header = header_of(&ctx, list);
+            // HDITEM: mask, cxy, pszText, hbm, cchTextMax.
+            let hd = 0x7_3000;
+            let (text_at, cch_at) = if ptr_size == 8 { (8, 24) } else { (8, 16) };
+            for (offset, value) in [(0, 2), (text_at, buffer), (cch_at, 64)] {
+                let _ = program.write_u32(hd + offset, value);
+            }
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x120B, 0, hd);
+            assert_eq!(unicode::read_wstr(&mut program, buffer), units(title), "{ptr_size}: HDM_GETITEMW");
+            crate::win32::header::header_proc(&ctx, &mut program, header, 0x1203, 0, hd);
+            assert_eq!(crate::win32::read_cstr(&mut program, buffer), unicode::wide_to_ansi(&units(title)), "HDM_GETITEMA");
+            // Measured as drawn.
+            program.write_bytes(0x7_4000, &wide(name)).unwrap();
+            let measured = listview_proc(&ctx, &mut program, list, 0x1057, 0, 0x7_4000) as i32;
+            assert_eq!(measured, ListFont::of(&ctx, list).width(&units(name)), "LVM_GETSTRINGWIDTHW");
+            // Drawn with its glyphs (the bitmap face, what it lacks
+            // linked): unlike the code page's '?'s.
+            let Some((dejavu, truetype)) = dejavu(&ctx) else { return };
+            {
+                let font = 0;
+                let (h, r) = (ListFont::of(&ctx, list).header_height(), row_height(&ctx, list));
+                let shot = |ctx: &ApiContext, program: &mut Program| {
+                    listview_proc(ctx, program, list, 0x000F, 0, 0);
+                    (0..r).flat_map(|y| (0..150).map(move |x| (x, h + y))).map(|(x, y)| list_pixel(ctx, list, x, y)).collect::<Vec<u32>>()
+                };
+                let whole = shot(&ctx, &mut program);
+                with_list(&ctx, list, |l| l.items.kept_mut(0).unwrap().set_text(0, Some(unicode::ansi_to_wide(&ansi))));
+                let code_page = shot(&ctx, &mut program);
+                with_list(&ctx, list, |l| l.items.kept_mut(0).unwrap().set_text(0, Some(units(name))));
+                assert_ne!(whole, code_page, "{ptr_size}, font {font:#x}: the label drawn whole");
+                assert!(whole.iter().filter(|&&p| p & 0xFF < 0x80).count() > 20, "it has ink");
+            }
+            // In a TrueType font: measured with the fonts linked to it,
+            // its own advances where it has the characters.
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().font = dejavu;
+            let measured = listview_proc(&ctx, &mut program, list, 0x1057, 0, 0x7_4000) as i32;
+            assert_eq!(measured, crate::win32::ttfont::font_text_width(&ctx, dejavu, &units(name)), "{ptr_size}: in DejaVu Sans");
+            let polish = units("Zażółć");
+            assert_eq!(ListFont::of(&ctx, list).width(&polish), polish.iter().map(|&u| truetype.char_advance(u32::from(u))).sum::<i32>());
+        }
+    }
+
+    /// #717: a property sheet's caption from a W program is the frame's
+    /// title whole (the dialog template's UTF-16 title), and PSM_SETTITLEW
+    /// keeps it so.
+    #[test]
+    fn a_property_sheets_frame_title_keeps_w_text() {
+        let caption = "Właściwości 漢字";
+        let units = units(caption);
+        let frame = DialogTemplate { style: 0x80C8_0000, ex_style: 0, x: 0, y: 0, cx: 100, cy: 50, class: None, title: unicode::wide_to_ansi(&units), title_wide: units.clone(), font: None, items: Vec::new() };
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let block = frame_template(&ctx, &mut memory, &frame);
+        let parsed = controls::parse_template(&mut memory, block).expect("the frame's template");
+        assert_eq!(parsed.title_wide, units, "the frame's template title whole");
+        // PSM_SETTITLEW: the frame's title as given.
+        let hwnd = 0x500;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, ..Default::default() });
+        unicode::write_wide(&mut memory, 0x2_9000, &units, true);
+        sheet_proc(&ctx, &mut memory, hwnd, 0x478, 0, 0x2_9000);
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().title, caption);
+    }
+
+    /// #717: a tree's items named past the code page (WinForms'
+    /// TreeView: TVM_INSERTITEMW) come back whole from TVM_GETITEMW, in
+    /// the code page's form from TVM_GETITEMA; the label's rectangle
+    /// (TVM_GETITEMRECT) is as wide as it measures, and it is drawn with
+    /// its own glyphs (measured before painting: linking fonts reads the
+    /// state the painter holds). Both layouts.
+    #[test]
+    fn a_trees_names_past_the_code_page_come_back_whole_and_are_drawn() {
+        use crate::win32::{nt6::testing::wide, treeview::treeview_proc};
+        let name = "Żółw ąę 😀 漢字.txt";
+        for ptr_size in [4u32, 8] {
+            let (ctx, mut program, _) = program_list(ptr_size, LVS_REPORT);
+            let params = user::CreateParams { class: "SysTreeView32".into(), style: 0x5000_0000, parent: PARENT, y: 210, width: 300, height: 80, ..Default::default() };
+            let tree = user::create_window(&ctx, &mut program, params);
+            assert_ne!(tree, 0);
+            let put_ptr = |program: &mut Program, va: u32, value: u32| {
+                if ptr_size == 8 {
+                    let _ = program.write_u64(va, value as i32 as i64 as u64);
+                } else {
+                    let _ = program.write_u32(va, value);
+                }
+            };
+            // TVINSERTSTRUCTW: TVI_ROOT, TVI_LAST, a TVITEMW with TVIF_TEXT.
+            let (insert, text) = (0x7_0000, 0x7_1000);
+            program.write_bytes(text, &wide(name)).unwrap();
+            put_ptr(&mut program, insert, 0xFFFF_0000);
+            put_ptr(&mut program, insert + ptr_size, 0xFFFF_0002);
+            let item_va = insert + 2 * ptr_size;
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::TVITEM, item_va);
+            view.set(&mut program, 0, 1);
+            view.set(&mut program, 4, text);
+            let item = treeview_proc(&ctx, &mut program, tree, 0x1132, 0, insert);
+            assert_ne!(item, 0, "{ptr_size}");
+            // TVM_GETITEMW and A: TVIF_TEXT | TVIF_HANDLE.
+            let (get, buffer) = (0x7_2000, 0x7_3000);
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::TVITEM, get);
+            for (field, value) in [(0, 0x11), (1, item), (4, buffer), (5, 64)] {
+                view.set(&mut program, field, value);
+            }
+            treeview_proc(&ctx, &mut program, tree, 0x113E, 0, get);
+            assert_eq!(unicode::read_wstr(&mut program, buffer), units(name), "{ptr_size}: TVM_GETITEMW");
+            treeview_proc(&ctx, &mut program, tree, 0x110C, 0, get);
+            let ansi = unicode::wide_to_ansi(&units(name));
+            assert_eq!(crate::win32::read_cstr(&mut program, buffer), ansi, "TVM_GETITEMA");
+            // TVM_GETITEMRECT (text only): the label's width and 4.
+            let rect = 0x7_4000;
+            put_ptr(&mut program, rect, item);
+            assert_eq!(treeview_proc(&ctx, &mut program, tree, 0x1104, 1, rect), 1);
+            let (left, right) = (program.read_u32(rect).unwrap() as i32, program.read_u32(rect + 8).unwrap() as i32);
+            assert_eq!(right - left, ListFont::of(&ctx, tree).width(&units(name)) + 4);
+            // Drawn whole: unlike the code page's form.
+            if dejavu(&ctx).is_none() {
+                continue;
+            }
+            let shot = |ctx: &ApiContext, program: &mut Program| {
+                treeview_proc(ctx, program, tree, 0x000F, 0, 0);
+                (0..16).flat_map(|y| (0..250).map(move |x| (x, y))).map(|(x, y)| list_pixel(ctx, tree, x, y)).collect::<Vec<u32>>()
+            };
+            let whole = shot(&ctx, &mut program);
+            program.write_bytes(text, &[&ansi[..], b"\0"].concat()).unwrap();
+            for (field, value) in [(0, 0x11), (1, item), (4, text)] {
+                view.set(&mut program, field, value);
+            }
+            treeview_proc(&ctx, &mut program, tree, 0x110D, 0, get); // TVM_SETITEMA
+            let code_page = shot(&ctx, &mut program);
+            assert_ne!(whole, code_page, "{ptr_size}: the label drawn whole");
         }
     }
 }

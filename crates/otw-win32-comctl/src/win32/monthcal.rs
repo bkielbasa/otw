@@ -30,7 +30,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{
     clock::calendar::Date,
-    comctl32::{ListFont, ListText},
+    comctl32::{units, ListFont, ListText},
     gdi::sys_color,
     gfx::Rect,
     user,
@@ -647,8 +647,8 @@ impl Geometry {
 /// The calendar's geometry in its font and style, for a client `size`.
 pub fn geometry(ctx: &ApiContext, hwnd: u32, size: Option<(i32, i32)>) -> Geometry {
     let font = ListFont::of(ctx, hwnd);
-    let names = (0..7).map(|d| font.width(day_name(ctx, d).as_bytes())).max().unwrap_or(0);
-    Geometry::new(font.width(b"00"), names, font.text_height(), style_of(ctx, hwnd), size.unwrap_or_else(|| client_size(ctx, hwnd)))
+    let names = (0..7).map(|d| font.width(&units(&day_name(ctx, d)))).max().unwrap_or(0);
+    Geometry::new(font.width(&units("00")), names, font.text_height(), style_of(ctx, hwnd), size.unwrap_or_else(|| client_size(ctx, hwnd)))
 }
 
 /// The short name of a day (0 Sunday) a calendar shows over its column:
@@ -659,9 +659,9 @@ fn day_name(ctx: &ApiContext, weekday: u8) -> String {
 }
 
 /// The "Today:" text: the word and today's short date.
-fn today_text(ctx: &ApiContext, today: &St) -> Vec<u8> {
+fn today_text(ctx: &ApiContext, today: &St) -> Vec<u16> {
     let date = crate::win32::datetime::format_fields(ctx, &crate::win32::datetime::parse_format(&locale(ctx, 0x1F)), today);
-    format!("Today: {date}").into_bytes()
+    units(&format!("Today: {date}"))
 }
 
 /// Today as the calendar has it.
@@ -708,7 +708,7 @@ pub fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Hit {
                 let font = ListFont::of(ctx, hwnd);
                 let (year, month) = cal.month(index);
                 let name = crate::win32::clock::format::month_name(month);
-                let (nw, yw, space) = (font.width(name.as_bytes()), font.width(format!("{year}").as_bytes()), font.width(b" "));
+                let (nw, yw, space) = (font.width(&units(&name)), font.width(&units(&format!("{year}"))), font.width(&units(" ")));
                 let left = title.left + (title.width() - nw - space - yw) / 2;
                 if (left..left + nw).contains(&x) {
                     MCHT_TITLEMONTH
@@ -1580,7 +1580,7 @@ fn grid_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: 
         MCGIP_FOOTER => g.today_rect().map(|r| {
             let today = today_of(ctx, hwnd);
             let day = date_of(&today);
-            (r, day.map(|d| (d, d)), String::from_utf8_lossy(&today_text(ctx, &today)).into_owned(), false)
+            (r, day.map(|d| (d, d)), String::from_utf16_lossy(&today_text(ctx, &today)), false)
         }),
         MCGIP_CALENDAR if calendar => Some((g.month_rect(index), Some(cal.calendar_range(index)), cal.title_text(index), false)),
         MCGIP_CALENDARHEADER if calendar => Some((g.title(index), Some(cal.calendar_range(index)), cal.title_text(index), false)),
@@ -1657,7 +1657,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (sel_lo, sel_hi) = (date_of(&cal.sel.0).unwrap_or_default(), date_of(&cal.sel.1).unwrap_or_default());
     let mut texts: Vec<ListText> = Vec::new();
     let mut bold: Vec<ListText> = Vec::new();
-    let centred = |text: Vec<u8>, cell: Rect, color: u32| ListText { x: cell.left + (cell.width() - font.width(&text)) / 2, y: font.text_top(cell.top, cell.height()), clip: cell, text, color };
+    let centred = |text: Vec<u16>, cell: Rect, color: u32| ListText { x: cell.left + (cell.width() - font.width(&text)) / 2, y: font.text_top(cell.top, cell.height()), clip: cell, text, color };
     let mut fills: Vec<(Rect, u32)> = vec![(Rect::new(0, 0, width, height), colour(MCSC_BACKGROUND))];
     let mut frames: Vec<Rect> = Vec::new();
     let mut lines: Vec<(i32, i32, i32)> = Vec::new();
@@ -1665,7 +1665,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let m = g.month_rect(index);
         fills.push((Rect::new(m.left, m.top + 2 * g.cell.1, m.right, m.bottom), colour(MCSC_MONTHBK)));
         let (year, month) = cal.month(index);
-        texts.push(centred(cal.title_text(index).into_bytes(), g.title(index), colour(MCSC_TEXT)));
+        texts.push(centred(cal.title_text(index).encode_utf16().collect(), g.title(index), colour(MCSC_TEXT)));
         // The year, decade and century views (#633): twelve cells, the
         // selection's filled, today's framed, those outside in grey.
         if cal.view != MCMV_MONTH {
@@ -1679,14 +1679,14 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     frames.push(cell);
                 }
                 let color = if outside || (!cal.in_range(lo) && !cal.in_range(hi)) { colour(MCSC_TRAILINGTEXT) } else { colour(MCSC_TEXT) };
-                texts.push(centred(label.into_bytes(), cell, color));
+                texts.push(centred(label.encode_utf16().collect(), cell, color));
             }
             continue;
         }
         for col in 0..7 {
             let weekday = (week_start + col as u8) % 7;
             let cell = g.day_cell(index, -1, col);
-            texts.push(centred(day_name(ctx, weekday).into_bytes(), cell, colour(MCSC_TEXT)));
+            texts.push(centred(day_name(ctx, weekday).encode_utf16().collect(), cell, colour(MCSC_TEXT)));
         }
         lines.push((m.left + g.weeks, m.right, m.top + 3 * g.cell.1 - 1));
         let start = cal.grid_start(index, week_start);
@@ -1695,7 +1695,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 let first = start.add_days(i64::from(row) * 7);
                 let (week, _) = crate::win32::clock::calendar::Weeks::ISO.number(first);
                 let cell = Rect::sized(m.left, m.top + (3 + row) * g.cell.1, g.weeks, g.cell.1);
-                texts.push(centred(format!("{week}").into_bytes(), cell, colour(MCSC_TRAILINGTEXT)));
+                texts.push(centred(format!("{week}").encode_utf16().collect(), cell, colour(MCSC_TRAILINGTEXT)));
             }
             for col in 0..7 {
                 let date = start.add_days(i64::from(row * 7 + col));
@@ -1712,7 +1712,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     frames.push(cell);
                 }
                 let color = if other || !cal.in_range(date) { colour(MCSC_TRAILINGTEXT) } else { colour(MCSC_TEXT) };
-                let text = centred(format!("{}", date.day).into_bytes(), cell, color);
+                let text = centred(format!("{}", date.day).encode_utf16().collect(), cell, color);
                 // A bold day (MCN_GETDAYSTATE): its month's bit.
                 let slot = (date.year * 12 + date.month) - (cal.first.0 * 12 + cal.first.1) + 1;
                 let state = usize::try_from(slot).ok().and_then(|s| cal.day_states.get(s)).copied().unwrap_or(0);

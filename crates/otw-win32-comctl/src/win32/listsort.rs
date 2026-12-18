@@ -21,15 +21,16 @@ use crate::platform::prelude::*;
 
 use core::cmp::Ordering;
 
-use crate::win32::{collate::nls, unicode};
+use crate::win32::collate::nls;
 
 /// textcmpWT of Wine's list view: how an item's label (None: the parent
-/// gives it, LPSTR_TEXTCALLBACK) compares with a new one, -1, 0 or 1. A
-/// label the parent gives sorts before every other.
-pub fn label_cmp(item: Option<&[u8]>, new: &[u8]) -> i32 {
+/// gives it, LPSTR_TEXTCALLBACK) compares with a new one, -1, 0 or 1;
+/// labels are UTF-16, as the list keeps them (#717). A label the parent
+/// gives sorts before every other.
+pub fn label_cmp(item: Option<&[u16]>, new: &[u16]) -> i32 {
     match item {
         None => -1,
-        Some(item) => match nls::compare(&unicode::ansi_to_wide(item), &unicode::ansi_to_wide(new), 0) {
+        Some(item) => match nls::compare(item, new, 0) {
             Ordering::Less => -1,
             Ordering::Equal => 0,
             Ordering::Greater => 1,
@@ -40,7 +41,7 @@ pub fn label_cmp(item: Option<&[u8]>, new: &[u8]) -> i32 {
 /// Where a sorted list puts an item labelled `new` among items with
 /// `labels` (in their order): before the first whose label compares at
 /// or after it (`descending`: at or before it), else last.
-pub fn sorted_place<'a>(labels: impl IntoIterator<Item = Option<&'a [u8]>>, new: &[u8], descending: bool) -> usize {
+pub fn sorted_place<'a>(labels: impl IntoIterator<Item = Option<&'a [u16]>>, new: &[u16], descending: bool) -> usize {
     let mut place = 0;
     for label in labels {
         let order = label_cmp(label, new);
@@ -105,13 +106,25 @@ mod tests {
     /// label the parent gives before all.
     #[test]
     fn labels_compare_as_lstrcmpw() {
-        assert_eq!(label_cmp(Some(b"a"), b"B"), -1);
-        assert_eq!(label_cmp(Some(b"B"), b"a"), 1);
-        assert_eq!(label_cmp(Some(b"a"), b"A"), -1);
-        assert_eq!(label_cmp(Some(b"0"), b"A"), -1);
-        assert_eq!(label_cmp(Some(b"same"), b"same"), 0);
-        assert_eq!(label_cmp(Some(b"co-op"), b"coop"), 1, "a hyphen weighs least, after the letters");
-        assert_eq!(label_cmp(None, b""), -1);
+        let cmp = |item: Option<&str>, new: &str| label_cmp(item.map(w).as_deref(), &w(new));
+        assert_eq!(cmp(Some("a"), "B"), -1);
+        assert_eq!(cmp(Some("B"), "a"), 1);
+        assert_eq!(cmp(Some("a"), "A"), -1);
+        assert_eq!(cmp(Some("0"), "A"), -1);
+        assert_eq!(cmp(Some("same"), "same"), 0);
+        assert_eq!(cmp(Some("co-op"), "coop"), 1, "a hyphen weighs least, after the letters");
+        assert_eq!(cmp(None, ""), -1);
+    }
+
+    /// UTF-16 of `text`.
+    fn w(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    /// `new`'s place among `labels` (None: the parent gives it).
+    fn place(labels: &[Option<&str>], new: &str, descending: bool) -> usize {
+        let labels: Vec<Option<Vec<u16>>> = labels.iter().map(|l| l.map(w)).collect();
+        sorted_place(labels.iter().map(|l| l.as_deref()), &w(new), descending)
     }
 
     /// #712, Wine's test_sorting (passes on Windows): items "B", "C", "A"
@@ -120,23 +133,23 @@ mod tests {
     /// not below it).
     #[test]
     fn a_new_label_goes_before_the_first_not_below_it() {
-        let labels: [&[u8]; 3] = [b"B", b"C", b"A"];
-        assert_eq!(sorted_place(labels.iter().map(|l| Some(*l)), b"D", false), 3);
-        assert_eq!(sorted_place(labels.iter().map(|l| Some(*l)), b"0", false), 0);
+        let labels = [Some("B"), Some("C"), Some("A")];
+        assert_eq!(place(&labels, "D", false), 3);
+        assert_eq!(place(&labels, "0", false), 0);
         // Sorted: among equals the new one goes first.
-        let sorted: [&[u8]; 4] = [b"apple", b"Banana", b"cherry", b"cherry"];
-        assert_eq!(sorted_place(sorted.iter().map(|l| Some(*l)), b"banana", false), 1, "\"banana\" before \"Banana\"");
-        assert_eq!(sorted_place(sorted.iter().map(|l| Some(*l)), b"cherry", false), 2);
-        assert_eq!(sorted_place(sorted.iter().map(|l| Some(*l)), b"zebra", false), 4);
+        let sorted = [Some("apple"), Some("Banana"), Some("cherry"), Some("cherry")];
+        assert_eq!(place(&sorted, "banana", false), 1, "\"banana\" before \"Banana\"");
+        assert_eq!(place(&sorted, "cherry", false), 2);
+        assert_eq!(place(&sorted, "zebra", false), 4);
         // Descending: before the first at or below it.
-        let down: [&[u8]; 3] = [b"pear", b"fig", b"apple"];
-        assert_eq!(sorted_place(down.iter().map(|l| Some(*l)), b"kiwi", true), 1);
-        assert_eq!(sorted_place(down.iter().map(|l| Some(*l)), b"fig", true), 1);
-        assert_eq!(sorted_place(down.iter().map(|l| Some(*l)), b"zz", true), 0);
+        let down = [Some("pear"), Some("fig"), Some("apple")];
+        assert_eq!(place(&down, "kiwi", true), 1);
+        assert_eq!(place(&down, "fig", true), 1);
+        assert_eq!(place(&down, "zz", true), 0);
         // A label the parent gives: passed going up, stopped at going down.
-        assert_eq!(sorted_place([None, Some(&b"m"[..])], b"a", false), 1);
-        assert_eq!(sorted_place([None, Some(&b"m"[..])], b"a", true), 0);
-        assert_eq!(sorted_place([], b"a", false), 0);
+        assert_eq!(place(&[None, Some("m")], "a", false), 1);
+        assert_eq!(place(&[None, Some("m")], "a", true), 0);
+        assert_eq!(place(&[], "a", false), 0);
     }
 
     /// #712: the sort is stable and orders by the answers.

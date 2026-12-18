@@ -342,7 +342,8 @@ struct Button {
     state: u8,
     style: u8,
     data: u32,
-    text: Vec<u8>,
+    /// Its label, as UTF-16 (a W program's whole, #717).
+    text: Vec<u16>,
 }
 
 #[derive(Clone, Debug)]
@@ -358,7 +359,8 @@ pub struct Toolbar {
     ex_style: u32,
     parent: u32,
     pressed: Option<usize>,
-    strings: Vec<Vec<u8>>,
+    /// TB_ADDSTRING's strings, as UTF-16.
+    strings: Vec<Vec<u16>>,
     indent: i32,
 }
 
@@ -397,17 +399,52 @@ fn button_size(memory: &dyn GuestMemory) -> u32 {
     if memory.ptr_size() == 8 { 32 } else { 20 }
 }
 
-fn read_button(memory: &mut dyn GuestMemory, va: u32, wide: bool, strings: &[Vec<u8>]) -> Button {
+/// TBBUTTONINFO: cbSize, dwMask, idCommand, iImage, fsState, fsStyle, cx,
+/// lParam, pszText, cchText.
+const TBBUTTONINFO: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::*;
+    crate::win32::x64::Layout::new(&[D, D, D, D, B, B, W, P, P, D])
+};
+
+/// A string argument of an A or W message as UTF-16 (none below 0x10000).
+fn read_units(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+    if va < 0x10000 {
+        Vec::new()
+    } else if wide {
+        unicode::read_wstr(memory, va)
+    } else {
+        unicode::ansi_to_wide(&read_cstr(memory, va))
+    }
+}
+
+/// Text into an A or W message's buffer of `capacity` characters, cut to
+/// it: UTF-16 for W, the code page's for A. Returns the characters
+/// written (without the NUL).
+fn write_units(memory: &mut dyn GuestMemory, va: u32, capacity: usize, text: &[u16], wide: bool) -> usize {
+    if va == 0 || capacity == 0 {
+        return 0;
+    }
+    if wide {
+        let count = text.len().min(capacity - 1);
+        unicode::write_wide(memory, va, &text[..count], true);
+        count
+    } else {
+        let mut bytes = unicode::wide_to_ansi(text);
+        bytes.truncate(capacity - 1);
+        let count = bytes.len();
+        bytes.push(0);
+        let _ = memory.write_bytes(va, &bytes);
+        count
+    }
+}
+
+fn read_button(memory: &mut dyn GuestMemory, va: u32, wide: bool, strings: &[Vec<u16>]) -> Button {
     let v = crate::win32::x64::View::new(memory, &TBBUTTON, va);
     let string = v.get32(memory, 6);
     let (image, command, state, style, data) =
         (v.get32(memory, 0), v.get32(memory, 1), v.get32(memory, 2) as u8, v.get32(memory, 3) as u8, v.get32(memory, 5));
     let text = if string >= 0x10000 {
-        if wide {
-            unicode::wide_to_ansi(&unicode::read_wstr(memory, string))
-        } else {
-            read_cstr(memory, string)
-        }
+        read_units(memory, string, wide)
     } else {
         strings.get(string as usize).cloned().unwrap_or_default()
     };
@@ -823,11 +860,20 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             if wparam == 0 && lparam >= 0x10000 {
                 let mut va = lparam;
                 loop {
-                    let text = if wide { unicode::wide_to_ansi(&unicode::read_wstr(memory, va)) } else { read_cstr(memory, va) };
-                    if text.is_empty() {
+                    // (Each string's length in its own characters.)
+                    let (text, length) = if wide {
+                        let units = unicode::read_wstr(memory, va);
+                        let length = units.len() as u32 * 2;
+                        (units, length)
+                    } else {
+                        let bytes = read_cstr(memory, va);
+                        let length = bytes.len() as u32;
+                        (unicode::ansi_to_wide(&bytes), length)
+                    };
+                    if text.is_empty() || added.len() >= 1024 {
                         break;
                     }
-                    va += (text.len() as u32 + 1) * if wide { 2 } else { 1 };
+                    va += length + if wide { 2 } else { 1 };
                     added.push(text);
                 }
             }
@@ -911,7 +957,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // TB_GETBUTTONINFOW/A, TB_SETBUTTONINFOW/A
         0x43F | 0x441 | 0x440 | 0x442 => {
             let wide = msg == 0x43F || msg == 0x440;
-            let mask = memory.read_u32(lparam + 4).unwrap_or(0);
+            // (In the process's layout: lParam and pszText pointer-sized.)
+            let info = crate::win32::x64::View::new(memory, &TBBUTTONINFO, lparam);
+            let mask = info.get32(memory, 1);
             let index = if mask & 0x8000_0000 != 0 { Some(wparam as usize) } else { index_of(ctx, hwnd, wparam) };
             let Some(index) = index.filter(|i| with_toolbar(ctx, hwnd, |t| *i < t.buttons.len())) else {
                 return u32::MAX;
@@ -919,45 +967,36 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             if msg == 0x43F || msg == 0x441 {
                 let button = with_toolbar(ctx, hwnd, |t| t.buttons[index].clone());
                 if mask & 0x20 != 0 {
-                    let _ = memory.write_u32(lparam + 8, button.command);
+                    info.set(memory, 2, button.command);
                 }
                 if mask & 0x1 != 0 {
-                    let _ = memory.write_u32(lparam + 12, button.image as u32);
+                    info.set(memory, 3, button.image as u32);
                 }
                 if mask & 0x4 != 0 {
-                    let _ = memory.write_bytes(lparam + 16, &[button.state]);
+                    info.set(memory, 4, button.state as u32);
                 }
                 if mask & 0x8 != 0 {
-                    let _ = memory.write_bytes(lparam + 17, &[button.style]);
+                    info.set(memory, 5, button.style as u32);
                 }
                 if mask & 0x40 != 0 {
-                    let width = with_toolbar(ctx, hwnd, |t| button_width(t, &button)) as u16;
-                    let _ = memory.write_bytes(lparam + 18, &width.to_le_bytes());
+                    let width = with_toolbar(ctx, hwnd, |t| button_width(t, &button));
+                    info.set(memory, 6, width as u32);
                 }
                 if mask & 0x10 != 0 {
-                    let _ = memory.write_u32(lparam + 20, button.data);
+                    info.set(memory, 7, button.data);
                 }
                 if mask & 0x2 != 0 {
-                    let (va, capacity) = (memory.read_u32(lparam + 24).unwrap_or(0), memory.read_u32(lparam + 28).unwrap_or(0));
-                    if va != 0 && capacity > 0 {
-                        let count = button.text.len().min(capacity as usize - 1);
-                        if wide {
-                            unicode::write_wide(memory, va, &unicode::ansi_to_wide(&button.text[..count]), true);
-                        } else {
-                            let _ = memory.write_bytes(va, &[&button.text[..count], b"\0"].concat());
-                        }
-                    }
+                    let (va, capacity) = (info.get32(memory, 8), info.get32(memory, 9));
+                    write_units(memory, va, capacity as usize, &button.text, wide);
                 }
                 index as u32
             } else {
-                let command = memory.read_u32(lparam + 8).unwrap_or(0);
-                let image = memory.read_u32(lparam + 12).unwrap_or(0) as i32;
-                let flags = memory.read_bytes(lparam + 16, 2).unwrap_or_else(|| vec![0, 0]);
-                let data = memory.read_u32(lparam + 20).unwrap_or(0);
-                let text_va = memory.read_u32(lparam + 24).unwrap_or(0);
-                let text = (mask & 0x2 != 0 && text_va >= 0x10000).then(|| {
-                    if wide { unicode::wide_to_ansi(&unicode::read_wstr(memory, text_va)) } else { read_cstr(memory, text_va) }
-                });
+                let command = info.get32(memory, 2);
+                let image = info.get32(memory, 3) as i32;
+                let flags = [info.get32(memory, 4) as u8, info.get32(memory, 5) as u8];
+                let data = info.get32(memory, 7);
+                let text_va = info.get32(memory, 8);
+                let text = (mask & 0x2 != 0 && text_va >= 0x10000).then(|| read_units(memory, text_va, wide));
                 with_toolbar(ctx, hwnd, |t| {
                     let button = &mut t.buttons[index];
                     if mask & 0x20 != 0 {
@@ -982,6 +1021,30 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 invalidate(ctx, hwnd);
                 1
             }
+        }
+        // TB_GETBUTTONTEXTA/W(command, buffer): the label's length in the
+        // message's characters (-1 for no such button); the label into
+        // the buffer when one is given.
+        0x42D | 0x44B => {
+            let Some(index) = index_of(ctx, hwnd, wparam) else { return u32::MAX };
+            let text = with_toolbar(ctx, hwnd, |t| t.buttons[index].text.clone());
+            let wide = msg == 0x44B;
+            let length = if wide { text.len() } else { unicode::wide_to_ansi(&text).len() };
+            if lparam != 0 {
+                write_units(memory, lparam, length + 1, &text, wide);
+            }
+            length as u32
+        }
+        // TB_GETSTRINGA/W(MAKEWPARAM(capacity, index), buffer): a string
+        // TB_ADDSTRING added; its length, -1 for none.
+        0x45C | 0x45B => {
+            let Some(text) = with_toolbar(ctx, hwnd, |t| t.strings.get((wparam >> 16) as usize).cloned()) else { return u32::MAX };
+            let wide = msg == 0x45B;
+            let capacity = (wparam & 0xFFFF) as usize;
+            if lparam != 0 && capacity > 0 {
+                return write_units(memory, lparam, capacity, &text, wide) as u32;
+            }
+            if wide { text.len() as u32 } else { unicode::wide_to_ansi(&text).len() as u32 }
         }
         // TB_GETHOTITEM, TB_SETHOTITEM
         0x447 => u32::MAX,
@@ -1045,9 +1108,11 @@ const STATUS_HEIGHT: i32 = 20;
 pub struct StatusBar {
     /// Right edges of the parts (-1: to the end).
     parts: Vec<i32>,
-    texts: HashMap<u32, (Vec<u8>, u32)>,
+    /// Each part's text, as UTF-16 (a W program's whole, #717), and its
+    /// SBT_* flags.
+    texts: HashMap<u32, (Vec<u16>, u32)>,
     simple: bool,
-    simple_text: Vec<u8>,
+    simple_text: Vec<u16>,
 }
 
 fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut StatusBar) -> R) -> R {
@@ -1093,15 +1158,23 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let status = with_status(ctx, hwnd, |s| s.clone());
     let (width, height) = client(ctx, hwnd);
     let grip = style_of(ctx, hwnd) & SBARS_SIZEGRIP != 0;
+    // Each part's text laid out in the face, the characters it lacks
+    // linked as TextOutW draws them (#717): a tab centres the text after
+    // it, two tabs right-align it.
+    let face = crate::win32::gfx::pick_face(13, false);
+    let parts: Vec<(u32, usize, crate::win32::ttfont::FaceLine)> = (0..rects.len())
+        .map(|index| {
+            let (text, flags) = if status.simple { (status.simple_text.clone(), 0) } else { status.texts.get(&(index as u32)).cloned().unwrap_or_default() };
+            let tabs = text.iter().take_while(|&&u| u == u16::from(b'\t')).count();
+            let shown: Vec<u16> = text[tabs..].iter().map(|&u| if u == u16::from(b'\t') { u16::from(b' ') } else { u }).collect();
+            (flags, tabs, crate::win32::ttfont::FaceLine::new(ctx, face, &shown))
+        })
+        .collect();
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
         p.fill(Rect::new(0, 0, width, height), sys_color(15));
-        for (index, rect) in rects.iter().enumerate() {
-            let (text, flags) = if status.simple {
-                (status.simple_text.clone(), 0)
-            } else {
-                status.texts.get(&(index as u32)).cloned().unwrap_or_default()
-            };
+        for (rect, (flags, tabs, line)) in rects.iter().zip(&parts) {
+            let (flags, tabs) = (*flags, *tabs);
             if flags & SBT_NOBORDERS == 0 {
                 p.hline(rect.left, rect.right, rect.top, sys_color(16));
                 p.vline(rect.left, rect.top, rect.bottom, sys_color(16));
@@ -1111,10 +1184,7 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             if flags & SBT_OWNERDRAW != 0 {
                 continue;
             }
-            // A tab centres the text after it, two tabs right-align it.
-            let tabs = text.iter().take_while(|&&b| b == b'\t').count();
-            let shown: Vec<u8> = text[tabs..].iter().map(|&b| if b == b'\t' { b' ' } else { b }).collect();
-            let text_width = user::text_width(&shown);
+            let text_width = line.width(face);
             let x = match tabs {
                 0 => rect.left + 4,
                 1 => rect.left + (rect.width() - text_width) / 2,
@@ -1122,7 +1192,7 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             };
             let saved = p.clip.clone();
             p.clip = p.clip.intersect_rect(&rect.inflate(-1, -1).offset(p.ox, p.oy));
-            p.text(x, rect.top + 2, &shown, sys_color(18), false);
+            p.line_in(face, x, rect.top + 2, line, sys_color(18));
             p.clip = saved;
         }
         if grip {
@@ -1144,13 +1214,13 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 }
 
 pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let read_text = |memory: &mut dyn GuestMemory, va: u32, wide: bool| -> Vec<u8> {
+    let read_text = |memory: &mut dyn GuestMemory, va: u32, wide: bool| -> Vec<u16> {
         if va < 0x10000 {
             Vec::new()
         } else if wide {
-            unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+            unicode::read_wstr(memory, va)
         } else {
-            read_cstr(memory, va)
+            unicode::ansi_to_wide(&read_cstr(memory, va))
         }
     };
     match msg {
@@ -1172,9 +1242,9 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             0
         }
         0x0014 => 1,
-        // WM_SETTEXT sets part 0.
+        // WM_SETTEXT sets part 0 (a W caller's text whole).
         0x000C => {
-            let text = read_cstr(memory, lparam);
+            let text = unicode::text_units(ctx, &read_cstr(memory, lparam));
             with_status(ctx, hwnd, |s| s.texts.insert(0, (text, 0)));
             invalidate(ctx, hwnd);
             1
@@ -1193,22 +1263,29 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             invalidate(ctx, hwnd);
             1
         }
-        // SB_GETTEXTA/W: length in the low word, flags in the high word.
+        // SB_GETTEXTA/W: length in the low word (UTF-16 units for W,
+        // the code page's bytes for A), flags in the high word.
         0x402 | 0x40D => {
             let (text, flags) = with_status(ctx, hwnd, |s| s.texts.get(&(wparam & 0xFF)).cloned().unwrap_or_default());
-            if lparam != 0 {
-                if msg == 0x40D {
-                    unicode::write_wide(memory, lparam, &unicode::ansi_to_wide(&text), true);
-                } else {
-                    let _ = memory.write_bytes(lparam, &[&text[..], b"\0"].concat());
+            let length = if msg == 0x40D {
+                if lparam != 0 {
+                    unicode::write_wide(memory, lparam, &text, true);
                 }
-            }
-            text.len() as u32 | (flags << 16)
+                text.len()
+            } else {
+                let bytes = unicode::wide_to_ansi(&text);
+                if lparam != 0 {
+                    let _ = memory.write_bytes(lparam, &[&bytes[..], b"\0"].concat());
+                }
+                bytes.len()
+            };
+            (length as u32 & 0xFFFF) | (flags << 16)
         }
         // SB_GETTEXTLENGTHA/W
         0x403 | 0x40C => {
             let (text, flags) = with_status(ctx, hwnd, |s| s.texts.get(&(wparam & 0xFF)).cloned().unwrap_or_default());
-            text.len() as u32 | (flags << 16)
+            let length = if msg == 0x40C { text.len() } else { unicode::wide_to_ansi(&text).len() };
+            (length as u32 & 0xFFFF) | (flags << 16)
         }
         // SB_SETPARTS(count, edges)
         0x404 => {
@@ -1480,13 +1557,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "CreateStatusWindowW" | "CreateStatusWindowA" => {
             // CreateStatusWindow(style, text, parent, id)
-            let text = if args[1] < 0x10000 {
-                Vec::new()
-            } else if name.ends_with('W') {
-                unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1]))
-            } else {
-                read_cstr(memory, args[1])
-            };
+            let text = read_units(memory, args[1], name.ends_with('W'));
             let hwnd = create_window(ctx, memory, "msctls_statusbar32", &[], args[0], args[2], args[3]);
             if hwnd != 0 && !text.is_empty() {
                 with_status(ctx, hwnd, |s| s.texts.insert(0, (text, 0)));
@@ -1607,5 +1678,115 @@ mod tests {
         assert_eq!(rects[2], Rect::new(31, 2, 54, 24));
         // The fourth does not fit and starts a second row.
         assert_eq!(rects[3], Rect::new(0, 24, 23, 46));
+    }
+
+    const NAME: &str = "Zażółć 😀 漢字";
+
+    /// #717: a status bar keeps a W program's text whole (Notepad++'s
+    /// SB_SETTEXTW, WM_SETTEXT from SetWindowTextW): SB_GETTEXTW gives it
+    /// back with its length in UTF-16 units, SB_GETTEXTA and
+    /// SB_GETTEXTLENGTHA the code page's form and its bytes; an A
+    /// program's text goes through the code page. Both layouts.
+    #[test]
+    fn a_status_bar_keeps_w_text_whole() {
+        for ptr in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+            let hwnd = 0x400;
+            let units: Vec<u16> = NAME.encode_utf16().collect();
+            let ansi = unicode::wide_to_ansi(&units);
+            unicode::write_wide(&mut memory, 0x2_1000, &units, true);
+            assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x40B, 1 | 0x100, 0x2_1000), 1, "SB_SETTEXTW");
+            let got = status_proc(&ctx, &mut memory, hwnd, 0x40D, 1, 0x2_2000);
+            assert_eq!(got, units.len() as u32 | 0x100 << 16, "{ptr}: the length in units, SBT_NOBORDERS");
+            assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), units);
+            assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x40C, 1, 0) & 0xFFFF, units.len() as u32, "SB_GETTEXTLENGTHW");
+            assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x402, 1, 0x2_3000) & 0xFFFF, ansi.len() as u32, "SB_GETTEXTA");
+            assert_eq!(read_cstr(&mut memory, 0x2_3000), ansi);
+            assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x403, 1, 0) & 0xFFFF, ansi.len() as u32, "SB_GETTEXTLENGTHA");
+            // An A program's text through the code page.
+            let _ = memory.write_bytes(0x2_1100, b"Caf\xe9\0");
+            status_proc(&ctx, &mut memory, hwnd, 0x401, 0, 0x2_1100);
+            status_proc(&ctx, &mut memory, hwnd, 0x40D, 0, 0x2_2000);
+            assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), unicode::ansi_to_wide(b"Caf\xe9"));
+            // WM_SETTEXT from a W caller: part 0 whole.
+            let _ = memory.write_bytes(0x2_1200, &[&ansi[..], b"\0"].concat());
+            ctx.shared.borrow_mut().gui.wide_arg = Some((ansi.clone(), units.clone()));
+            status_proc(&ctx, &mut memory, hwnd, 0x000C, 0, 0x2_1200);
+            ctx.shared.borrow_mut().gui.wide_arg = None;
+            status_proc(&ctx, &mut memory, hwnd, 0x40D, 0, 0x2_2000);
+            assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), units, "{ptr}: WM_SETTEXTW's text whole");
+        }
+    }
+
+    /// #717: a status bar's part is drawn whole: its text laid out in the
+    /// face with what the face lacks linked (`ttfont::FaceLine`), not
+    /// through the code page, and centred by that width after a tab.
+    #[test]
+    fn a_status_bars_parts_are_laid_out_past_the_code_page() {
+        let ctx = ApiContext::default();
+        let face = crate::win32::gfx::pick_face(13, false);
+        let units: Vec<u16> = NAME.encode_utf16().collect();
+        let line = crate::win32::ttfont::FaceLine::new(&ctx, face, &units);
+        assert!(matches!(line, crate::win32::ttfont::FaceLine::Mixed(_)), "laid out past the code page");
+        let plain = crate::win32::ttfont::FaceLine::new(&ctx, face, &unicode::ansi_to_wide(b"Ready"));
+        assert_eq!(plain.width(face), face.text_width(b"Ready"));
+    }
+
+    /// #717: a toolbar keeps its buttons' labels as UTF-16: a TBBUTTON's
+    /// iString (a string, or an index of TB_ADDSTRINGW's), TB_SETBUTTONINFOW;
+    /// TB_GETBUTTONTEXTW, TB_GETBUTTONINFOW and TB_GETSTRINGW give them
+    /// back whole, the A messages in the code page's form, with lengths in
+    /// their own characters. TBBUTTONINFO in the process's layout (its
+    /// lParam and pszText pointer-sized). Both layouts.
+    #[test]
+    fn a_toolbar_keeps_w_labels_whole() {
+        for ptr in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+            let hwnd = 0x500;
+            let units: Vec<u16> = NAME.encode_utf16().collect();
+            let other: Vec<u16> = "Żółw ąę.txt".encode_utf16().collect();
+            let ansi = unicode::wide_to_ansi(&units);
+            // TB_ADDSTRINGW: two strings, double-NUL ended.
+            let strings: Vec<u16> = units.iter().chain([&0]).chain(other.iter()).chain([&0, &0]).copied().collect();
+            unicode::write_wide(&mut memory, 0x2_1000, &strings, false);
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x44D, 0, 0x2_1000), 0, "the first string's index");
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x45B, 64 | 1 << 16, 0x2_1800), other.len() as u32, "{ptr}: TB_GETSTRINGW");
+            assert_eq!(unicode::read_wstr(&mut memory, 0x2_1800), other);
+            // TB_ADDBUTTONSW: one by a string pointer, one by index 1.
+            unicode::write_wide(&mut memory, 0x2_1400, &units, true);
+            let size = button_size(&memory);
+            for (index, (command, string)) in [(701u32, 0x2_1400u32), (702, 1)].into_iter().enumerate() {
+                let at = 0x2_2000 + index as u32 * size;
+                crate::win32::x64::write_struct(&mut memory, &TBBUTTON, at, &[u32::MAX - 1, command, TBSTATE_ENABLED as u32, 0, 0, 0, string]);
+            }
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x444, 2, 0x2_2000), 1);
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x44B, 701, 0x2_3000), units.len() as u32, "{ptr}: TB_GETBUTTONTEXTW");
+            assert_eq!(unicode::read_wstr(&mut memory, 0x2_3000), units);
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x44B, 702, 0), other.len() as u32, "the length alone");
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x42D, 701, 0x2_3000), ansi.len() as u32, "TB_GETBUTTONTEXTA");
+            assert_eq!(read_cstr(&mut memory, 0x2_3000), ansi);
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x44B, 799, 0x2_3000), u32::MAX, "no such button");
+            // TB_GETBUTTONINFOW (TBIF_TEXT | TBIF_COMMAND | TBIF_LPARAM).
+            let info = 0x2_4000;
+            let view = crate::win32::x64::View::new(&memory, &TBBUTTONINFO, info);
+            for (field, value) in [(0, TBBUTTONINFO.size(ptr == 8)), (1, 0x2 | 0x20 | 0x10), (8, 0x2_5000), (9, 64)] {
+                view.set(&mut memory, field, value);
+            }
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x43F, 702, info);
+            assert_eq!((unicode::read_wstr(&mut memory, 0x2_5000), view.get32(&mut memory, 2)), (other.clone(), 702), "{ptr}: TB_GETBUTTONINFOW");
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x441, 702, info);
+            assert_eq!(read_cstr(&mut memory, 0x2_5000), unicode::wide_to_ansi(&other), "TB_GETBUTTONINFOA");
+            // TB_SETBUTTONINFOW: a new label and lParam where a 64-bit
+            // process has them.
+            unicode::write_wide(&mut memory, 0x2_5800, &units, true);
+            for (field, value) in [(1, 0x2 | 0x10), (7, 0x1234), (8, 0x2_5800)] {
+                view.set(&mut memory, field, value);
+            }
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x440, 702, info);
+            let button = with_toolbar(&ctx, hwnd, |t| t.buttons[1].clone());
+            assert_eq!((button.text, button.data), (units.clone(), 0x1234), "{ptr}: TB_SETBUTTONINFOW");
+        }
     }
 }
