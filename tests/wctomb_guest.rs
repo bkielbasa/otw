@@ -11,6 +11,9 @@
 //! The program runs from C:\OTW\Żółw, with a file zażółć.txt there: the A
 //! file functions give their names in the code page, Żółw as Zólw and
 //! zażółć as zazólc, as Windows does; FindFirstFileW the name whole (#716).
+//! The A environment functions read and give text in the code page with
+//! best fits (#783); GetLocaleInfoA converts in the locale's own code page
+//! (#782).
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -82,6 +85,22 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             &format!("fullpath-a ret=17 err=0 used=- bytes={}", hex("C:\\OTW\\Zólw\\a.txt")),
             &format!("find-a ret=1 err=0 used=- bytes={}", hex("zazólc.txt")),
             &format!("find-w ret=1 err=0 used=- bytes={}", "zażółć.txt".encode_utf16().flat_map(u16::to_le_bytes).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")),
+            // #783: OTWÉ=café set in 1252 bytes, read whole by the W
+            // function and as the bytes by the A one; Żółw set by the W
+            // function, its best fit to the A one and in an expansion.
+            "setenv-a ret=1 err=0 used=- bytes=",
+            "getenv-w ret=4 err=0 used=- bytes=63 00 61 00 66 00 e9 00",
+            "getenv-a ret=4 err=0 used=- bytes=63 61 66 e9",
+            "getenv-a-fit ret=4 err=0 used=- bytes=5a f3 6c 77",
+            "expand-a ret=10 err=0 used=- bytes=63 61 66 e9 2d 5a f3 6c 77",
+            // #782: zł in 1250, its best fit in 1252; русский in 1251,
+            // '?' in 1252.
+            "locale-pl-currency ret=3 err=0 used=- bytes=7a b3",
+            "locale-pl-currency-acp ret=3 err=0 used=- bytes=7a 6c",
+            "locale-pl-acp ret=5 err=0 used=- bytes=31 32 35 30",
+            "locale-ru-name ret=8 err=0 used=- bytes=f0 f3 f1 f1 ea e8 e9",
+            "locale-ru-name-acp ret=8 err=0 used=- bytes=3f 3f 3f 3f 3f 3f 3f",
+            "locale-ru-acp ret=5 err=0 used=- bytes=31 32 35 31",
             "done",
         ];
         assert_eq!(lines, expected, "{context}");

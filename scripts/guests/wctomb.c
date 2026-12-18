@@ -11,6 +11,12 @@
  * QueryFullProcessImageNameA, GetCurrentDirectoryA, GetFullPathNameA and
  * FindFirstFileA (bytes), and FindFirstFileW (UTF-16 units, whole).
  *
+ * #783: the A environment functions read a program's names and values in
+ * the code page (OTWÉ=café as 1252 bytes) and give values there, a
+ * character it lacks as its best fit. #782: GetLocaleInfoA gives a
+ * locale's text in that locale's own code page (1250 for Polish, 1251 for
+ * Russian), in the ANSI one with LOCALE_USE_CP_ACP.
+ *
  * A line for each case: "NAME ret=R err=E used=U bytes=XX XX ..." (R the
  * function's result, E GetLastError, U what lpUsedDefaultChar was set to,
  * or '-' without one, the bytes it wrote in hex). At the end "done". */
@@ -43,6 +49,12 @@ IMPORT DWORD WINAPI GetFullPathNameA(LPCSTR, DWORD, char *, char **);
 IMPORT HANDLE WINAPI FindFirstFileA(LPCSTR, void *);
 IMPORT HANDLE WINAPI FindFirstFileW(LPCWSTR, void *);
 IMPORT BOOL WINAPI FindClose(HANDLE);
+IMPORT BOOL WINAPI SetEnvironmentVariableA(LPCSTR, LPCSTR);
+IMPORT BOOL WINAPI SetEnvironmentVariableW(LPCWSTR, LPCWSTR);
+IMPORT DWORD WINAPI GetEnvironmentVariableA(LPCSTR, char *, DWORD);
+IMPORT DWORD WINAPI GetEnvironmentVariableW(LPCWSTR, WCHAR *, DWORD);
+IMPORT DWORD WINAPI ExpandEnvironmentStringsA(LPCSTR, char *, DWORD);
+IMPORT int WINAPI GetLocaleInfoA(DWORD, DWORD, char *, int);
 
 #define CP_UTF8 65001
 #define WC_DISCARDNS 0x10
@@ -226,6 +238,41 @@ void start(void) {
     while (search != (HANDLE)-1 && (find[44 + 2 * n] || find[45 + 2 * n])) n++;
     report("find-w", search != (HANDLE)-1, 0, 0, 0, (const char *)find + 44, (int)(2 * n));
     if (search != (HANDLE)-1) FindClose(search);
+    /* #783: environment variables through the code page. */
+    static const WCHAR e_name[] = {'O', 'T', 'W', 0xC9, 0};
+    static const WCHAR pl_name[] = {'O', 'T', 'W', 'P', 'L', 0};
+    static const WCHAR turtle[] = {0x17B, 0xF3, 0x142, 'w', 0};
+    WCHAR wide_value[32];
+    memset(wide_value, 0, sizeof wide_value);
+    SetLastError(0);
+    ok = SetEnvironmentVariableA("OTW\xC9", "caf\xE9");
+    report("setenv-a", ok, GetLastError(), 0, 0, "", 0);
+    n = GetEnvironmentVariableW(e_name, wide_value, 32);
+    report("getenv-w", (int)n, 0, 0, 0, (const char *)wide_value, (int)(2 * n));
+    memset(name, 0, sizeof name);
+    n = GetEnvironmentVariableA("OTW\xC9", name, sizeof name);
+    report("getenv-a", (int)n, 0, 0, 0, name, (int)n);
+    SetEnvironmentVariableW(pl_name, turtle);
+    memset(name, 0, sizeof name);
+    n = GetEnvironmentVariableA("OTWPL", name, sizeof name);
+    report("getenv-a-fit", (int)n, 0, 0, 0, name, (int)n);
+    memset(name, 0, sizeof name);
+    n = ExpandEnvironmentStringsA("%OTW\xC9%-%OTWPL%", name, sizeof name);
+    report("expand-a", (int)n, 0, 0, 0, name, n ? (int)n - 1 : 0);
+    /* #782: GetLocaleInfoA in the locale's own code page. */
+    static const struct { const char *name; DWORD lcid, type; } locales[] = {
+        {"locale-pl-currency", 0x415, 0x14},
+        {"locale-pl-currency-acp", 0x415, 0x40000014},
+        {"locale-pl-acp", 0x415, 0x1004},
+        {"locale-ru-name", 0x419, 0x04},
+        {"locale-ru-name-acp", 0x419, 0x40000004},
+        {"locale-ru-acp", 0x419, 0x1004},
+    };
+    for (int i = 0; i < (int)(sizeof locales / sizeof locales[0]); i++) {
+        memset(name, 0, sizeof name);
+        int got = GetLocaleInfoA(locales[i].lcid, locales[i].type, name, sizeof name);
+        report(locales[i].name, got, 0, 0, 0, name, got ? got - 1 : 0);
+    }
     put("done");
     flush();
     ExitProcess(0);

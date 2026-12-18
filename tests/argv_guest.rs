@@ -4,8 +4,11 @@
 //! `__argv` and `__wargv`, as MinGW's and older Visual C++'s start-up code
 //! does, and checks that they are the command line split as the C
 //! run-time splits it (quotes, backslashes before a quote), not the whole
-//! line as `argv[0]`. Exit code: 0, else 100 * the first failed check +
-//! the number failed.
+//! line as `argv[0]`. It then converts wide text in the C locale
+//! (setlocale; wcstombs, printf's `%ls`: "C" fails past U+00FF, ".ACP"
+//! best-fits, #782) and reads a variable `_putenv` set in the code page
+//! with getenv, `_wgetenv` and GetEnvironmentVariableW (#783). Exit code:
+//! 0, else 100 * the first failed check + the number failed.
 
 use std::{cell::RefCell, rc::Rc};
 

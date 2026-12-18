@@ -5,7 +5,13 @@
  * __wargv. tests/argv_guest.rs starts it with
  *   "C:\OTW\ARGV32.EXE" "a b" c\"d e\\ Żółw.txt
  * It ends with 0 when every check passed, else 100 * (the first failed
- * check) + the number failed. */
+ * check) + the number failed.
+ *
+ * #782: wcstombs and printf's %ls convert in the C locale (setlocale): in
+ * "C" a character past U+00FF fails (-1), in ".ACP" it is its best fit in
+ * Windows-1252, in ".1250" Polish's own bytes. #783: _putenv's text in
+ * the code page reaches getenv as it was, _wgetenv and
+ * GetEnvironmentVariableW whole. */
 #include "win.h"
 
 typedef unsigned short WCHAR;
@@ -17,6 +23,13 @@ IMPORT int __cdecl __wgetmainargs(int *, WCHAR ***, WCHAR ***, int, STARTUPINFO_
 IMPORT extern int __argc;
 IMPORT extern char **__argv;
 IMPORT extern WCHAR **__wargv;
+IMPORT char *__cdecl setlocale(int, const char *);
+IMPORT unsigned int __cdecl wcstombs(char *, const WCHAR *, unsigned int);
+IMPORT int __cdecl printf(const char *, ...);
+IMPORT int __cdecl _putenv(const char *);
+IMPORT char *__cdecl getenv(const char *);
+IMPORT WCHAR *__cdecl _wgetenv(const WCHAR *);
+IMPORT DWORD WINAPI GetEnvironmentVariableW(const WCHAR *, WCHAR *, DWORD);
 
 static int failed, first, number;
 
@@ -69,6 +82,35 @@ static void wide(int argc, WCHAR **argv) {
     check(argc == 5 && argv[5] == 0);
 }
 
+/* "café" */
+static const WCHAR CAFE[] = {'c', 'a', 'f', 0xE9, 0};
+
+static void locale(void) {
+    char out[32];
+    check(same(setlocale(0, 0), "C"));                        /* 23 */
+    /* "C": Ż is past U+00FF. */
+    check(wcstombs(out, TURTLE, sizeof out) == (unsigned int)-1);
+    check(printf("%ls\n", TURTLE) == -1);
+    check(wcstombs(out, CAFE, sizeof out) == 4 && same(out, "caf\xE9"));
+    /* The ANSI code page: best fits. */
+    check(same(setlocale(0, ".ACP"), "English_United States.1252"));
+    check(wcstombs(out, TURTLE, sizeof out) == 8 && same(out, "Z\xF3lw.txt"));
+    check(printf("%ls\n", TURTLE) == 9);
+    /* Polish's code page. */
+    check(same(setlocale(0, ".1250"), "English_United States.1250"));
+    check(wcstombs(out, TURTLE, sizeof out) == 8 && same(out, "\xAF\xF3\xB3w.txt"));
+    check(same(setlocale(0, "C"), "C"));                      /* 32 */
+}
+
+static void environment(void) {
+    static const WCHAR name[] = {'O', 'T', 'W', 'C', 'A', 'F', 'E', 0};
+    static WCHAR value[16];
+    check(_putenv("OTWCAFE=caf\xE9") == 0);                 /* 33 */
+    check(same(getenv("OTWCAFE"), "caf\xE9"));
+    check(same_w(_wgetenv(name), CAFE));
+    check(GetEnvironmentVariableW(name, value, 16) == 4 && same_w(value, CAFE)); /* 36 */
+}
+
 void start(void) {
     STARTUPINFO_CRT info = {0};
     int argc = 0;
@@ -81,5 +123,7 @@ void start(void) {
     __wgetmainargs(&argc, &wargv, &wenv, 0, &info);
     wide(argc, wargv);
     wide(__argc, __wargv);
+    locale();
+    environment();
     ExitProcess(failed ? 100 * first + failed : 0);
 }
