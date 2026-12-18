@@ -3049,6 +3049,9 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 || ipc::arg_count(text).is_some()
                 || seh64::arg_count(text).is_some()
                 || x64::x64_only(text).is_some()
+                // 64-bit functions served under their 32-bit names
+                // (SetWindowLongPtrW by SetWindowLongW, #768).
+                || x64::aliased(text).is_some_and(|served| has_implementation(dll, &ImportName::named(served)))
                 || (mscoree::is_mscoree(dll) && mscoree::arg_count(name).is_some())
                 || (msvcrt::is_msvcrt(dll) && (msvcrt64::arg_count(text).is_some() || msvcrt::data_import(text).is_some()))
         })
@@ -4881,6 +4884,20 @@ mod tests {
             assert!(super::has_implementation("ntdll.dll", &ImportName::ByName(name.into())), "{name}");
             assert!(super::has_implementation("KERNEL32.dll", &ImportName::ByName(name.into())), "{name}");
         }
+    }
+
+    #[test]
+    fn functions_64_bit_programs_call_by_another_name_are_implemented() {
+        // x64 serves SetWindowLongPtrW by SetWindowLongW: the runner's
+        // "missing implementations" line must not list it (#768).
+        use crate::kernel::pe::ImportName;
+        for name in [
+            "GetWindowLongPtrW", "GetWindowLongPtrA", "SetWindowLongPtrW", "SetWindowLongPtrA",
+            "GetClassLongPtrW", "GetClassLongPtrA", "SetClassLongPtrW", "SetClassLongPtrA",
+        ] {
+            assert!(super::has_implementation("USER32.dll", &ImportName::ByName(name.into())), "{name}");
+        }
+        assert!(!super::has_implementation("USER32.dll", &ImportName::ByName("SetWindowLongPtrX".into())));
     }
 
     #[test]

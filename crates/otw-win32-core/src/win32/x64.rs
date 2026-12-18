@@ -687,8 +687,9 @@ fn alias(name: &str) -> &str {
     aliased(name).unwrap_or(name)
 }
 
-/// The function a 64-bit one is served by under another name (`alias`).
-fn aliased(name: &str) -> Option<&'static str> {
+/// The function a 64-bit one is served by under another name (`alias`);
+/// `win32::has_implementation` asks it too (#768).
+pub(crate) fn aliased(name: &str) -> Option<&'static str> {
     Some(match name {
         "GetWindowLongPtrW" => "GetWindowLongW",
         "GetWindowLongPtrA" => "GetWindowLongA",
