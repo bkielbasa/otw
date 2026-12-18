@@ -84,6 +84,14 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     for file in ["vlc.exe", "libvlc.dll", "libvlccore.dll", "plugins/gui/libqt_plugin.dll", "uninstall.exe"] {
         assert!(install.join(file).is_file(), "{file} was not installed");
     }
+    // NSIS sets each file it extracts to the times it was packed with
+    // (SetDateSave, through SetFileTime, #738): dated when VLC was built,
+    // not when it was installed.
+    let day_ago = std::time::SystemTime::now() - Duration::from_secs(86_400);
+    for file in ["vlc.exe", "libvlc.dll"] {
+        let written = fs::metadata(install.join(file)).and_then(|m| m.modified()).unwrap();
+        assert!(written < day_ago, "{file} is dated {written:?}, when it was installed, not built");
+    }
     // The installer ran vlc-cache-gen.exe (64-bit, linked without
     // relocations at 0x1_4000_0000: #129), which wrote the plugin cache.
     let cache = install.join("plugins/plugins.dat");

@@ -229,8 +229,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (file, &io status, information, length, class): a rename (10,
         // FILE_RENAME_INFORMATION) moves the file the handle was opened
-        // on; the rest is not done through here.
+        // on; FILE_BASIC_INFORMATION (4) sets its times (#738); the rest
+        // is not done through here.
         "NtSetInformationFile" => {
+            if p(4) == 4 {
+                if p(3) < 40 {
+                    return done(0xC000_0004); // STATUS_INFO_LENGTH_MISMATCH
+                }
+                return done(match crate::win32::kernel32::set_basic_information(ctx, memory, p(0), p(2)) {
+                    Ok(()) => STATUS_SUCCESS,
+                    Err(6) => STATUS_INVALID_HANDLE,
+                    Err(87) => STATUS_INVALID_PARAMETER,
+                    Err(_) => STATUS_ACCESS_DENIED,
+                });
+            }
             if p(4) != 10 {
                 return done(STATUS_INVALID_INFO_CLASS);
             }

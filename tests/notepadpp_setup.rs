@@ -80,6 +80,14 @@ fn notepadpp_installs_and_finish_closes_setup() {
     for file in ["notepad++.exe", "change.log", "langs.model.xml", "stylers.model.xml"] {
         assert!(install.join(file).is_file(), "{file} was not installed");
     }
+    // NSIS sets each file it extracts to the times it was packed with
+    // (SetDateSave, through SetFileTime, #738): dated when Notepad++ was
+    // built, not when it was installed.
+    let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+    for file in ["notepad++.exe", "change.log"] {
+        let written = fs::metadata(install.join(file)).and_then(|m| m.modified()).unwrap();
+        assert!(written < day_ago, "{file} is dated {written:?}, when it was installed, not built");
+    }
     // Settings' Apps page lists it, to uninstall; its programs can open
     // text files.
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");

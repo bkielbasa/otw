@@ -395,45 +395,98 @@ pub fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
 }
 
 /// A host file given times as FILETIMEs (None leaves one as it is), so
+/// `metadata_times` reads them back (`set_file_times`). False if the file
+/// could not be opened or its times set.
+pub fn set_host_times(host: &std::path::Path, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
+    std::fs::OpenOptions::new().write(true).open(host).is_ok_and(|file| set_file_times(&file, created, accessed, written))
+}
+
+/// An open file given times as FILETIMEs (None leaves one as it is), so
 /// `metadata_times` reads them back: the access and write times on every
 /// host, the creation time where the host lets it be set (macOS; Linux
-/// keeps a birth time no call sets). False if the file could not be
-/// opened or the host has no such time. Bare metal: the drive keeps no times
-/// that can be set yet, false.
-pub fn set_host_times(host: &std::path::Path, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
-    #[cfg(feature = "std")]
-    {
-        const EPOCH: u64 = 116_444_736_000_000_000; // 1970 in FILETIME units
-        let time = |filetime: u64| {
-            let span = |units: u64| ::std::time::Duration::new(units / 10_000_000, (units % 10_000_000) as u32 * 100);
-            match filetime.checked_sub(EPOCH) {
-                Some(after) => ::std::time::UNIX_EPOCH.checked_add(span(after)),
-                None => ::std::time::UNIX_EPOCH.checked_sub(span(EPOCH - filetime)),
-            }
-        };
-        let mut times = ::std::fs::FileTimes::new();
-        if let Some(at) = accessed {
-            let Some(at) = time(at) else { return false };
-            times = times.set_accessed(at);
+/// keeps a birth time no call sets, and it is left). On bare metal the
+/// drive keeps them as its file system can (FAT32: the write time to 2
+/// seconds, the creation time to 10 ms, the access date). False if the
+/// times could not be set.
+pub fn set_file_times(file: &std::fs::File, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
+    const EPOCH: u64 = 116_444_736_000_000_000; // 1970 in FILETIME units
+    let time = |filetime: u64| {
+        let span = |units: u64| std::time::Duration::new(units / 10_000_000, (units % 10_000_000) as u32 * 100);
+        match filetime.checked_sub(EPOCH) {
+            Some(after) => std::time::UNIX_EPOCH.checked_add(span(after)),
+            None => std::time::UNIX_EPOCH.checked_sub(span(EPOCH - filetime)),
         }
-        if let Some(at) = written {
-            let Some(at) = time(at) else { return false };
-            times = times.set_modified(at);
-        }
-        #[cfg(target_os = "macos")]
-        if let Some(at) = created {
-            use ::std::os::macos::fs::FileTimesExt;
-            let Some(at) = time(at) else { return false };
-            times = times.set_created(at);
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = created;
-        ::std::fs::OpenOptions::new().write(true).open(host).and_then(|file| file.set_times(times)).is_ok()
+    };
+    if created.or(accessed).or(written).is_none() {
+        return true;
+    }
+    let mut times = std::fs::FileTimes::new();
+    if let Some(at) = accessed {
+        let Some(at) = time(at) else { return false };
+        times = times.set_accessed(at);
+    }
+    if let Some(at) = written {
+        let Some(at) = time(at) else { return false };
+        times = times.set_modified(at);
+    }
+    #[cfg(all(feature = "std", target_os = "macos"))]
+    if let Some(at) = created {
+        use ::std::os::macos::fs::FileTimesExt;
+        let Some(at) = time(at) else { return false };
+        times = times.set_created(at);
     }
     #[cfg(not(feature = "std"))]
-    {
-        let _ = (host, created, accessed, written);
-        false
+    if let Some(at) = created {
+        let Some(at) = time(at) else { return false };
+        times = times.set_created(at);
+    }
+    #[cfg(all(feature = "std", not(target_os = "macos")))]
+    if created.is_some() && accessed.or(written).is_none() {
+        // (Nothing this host can set: done, as Wine does.)
+        return true;
+    }
+    file.set_times(times).is_ok()
+}
+
+/// FILE_BASIC_INFORMATION (FILE_BASIC_INFO) at `info` applied to the
+/// file open as `handle` (`set_handle_times`): its creation, access and
+/// write times; its change time and attributes are not kept.
+pub fn set_basic_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info: u32) -> Result<(), u32> {
+    let created = read_filetime(memory, info);
+    let accessed = read_filetime(memory, info + 8);
+    let written = read_filetime(memory, info + 16);
+    set_handle_times(ctx, handle, created, accessed, written)
+}
+
+/// The time FILE_BASIC_INFORMATION (SetFileTime, NtSetInformationFile,
+/// SetFileInformationByHandle) gives to set: None for 0 (leave it), -1
+/// (leave it; Windows also stops the handle's later operations changing
+/// it) and -2 (leave it; they change it again); Err for another negative
+/// one (STATUS_INVALID_PARAMETER).
+pub fn time_to_set(value: u64) -> Result<Option<u64>, ()> {
+    match value as i64 {
+        0 | -1 | -2 => Ok(None),
+        v if v < 0 => Err(()),
+        _ => Ok(Some(value)),
+    }
+}
+
+/// Set the times of the file open as `handle` (FILETIMEs as
+/// FILE_BASIC_INFORMATION gives them, `time_to_set`): Ok, or the Win32
+/// error (ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER,
+/// ERROR_ACCESS_DENIED).
+pub fn set_handle_times(ctx: &ApiContext, handle: u32, created: u64, accessed: u64, written: u64) -> Result<(), u32> {
+    let (Ok(created), Ok(accessed), Ok(written)) = (time_to_set(created), time_to_set(accessed), time_to_set(written)) else {
+        return Err(87); // ERROR_INVALID_PARAMETER
+    };
+    let shared = ctx.shared.borrow();
+    let Some(file) = shared.files.get(&handle) else {
+        return Err(6); // ERROR_INVALID_HANDLE
+    };
+    if set_file_times(file, created, accessed, written) {
+        Ok(())
+    } else {
+        Err(5) // ERROR_ACCESS_DENIED
     }
 }
 
@@ -1571,10 +1624,20 @@ pub fn dispatch(
                 }
             }
         }
-        "GetFileTime" | "SetFileTime" => {
-            if name == "SetFileTime" {
-                return ok(1);
+        // (file, &creation, &access, &write): NULL or a zero time leaves
+        // one, as FILE_BASIC_INFORMATION's 0 (`time_to_set`, #738).
+        "SetFileTime" => {
+            let time = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { 0 } else { read_filetime(memory, va) };
+            let (created, accessed, written) = (time(memory, args[1]), time(memory, args[2]), time(memory, args[3]));
+            match set_handle_times(ctx, args[0], created, accessed, written) {
+                Ok(()) => ok(1),
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
             }
+        }
+        "GetFileTime" => {
             let metadata = ctx
                 .shared
                 .borrow()
@@ -2399,6 +2462,85 @@ mod tests {
         // No such file: false.
         assert!(!set_host_times(&dir.join("none.doc"), None, Some(READ), None));
         let _ = ::std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_file_time_sets_what_get_file_time_and_find_first_file_read_back() {
+        // #738: SetFileTime returned TRUE and did nothing, so an installer's
+        // extracted files (7-Zip, NSIS set each one's times) were all dated
+        // when they were written. 32- and 64-bit programs alike.
+        for x64 in [false, true] {
+            let root = crate::win32::crt::TestDir::drive("set-file-time");
+            let (ctx, mut m) = if x64 { crate::win32::nt6::testing::x64() } else { crate::win32::nt6::testing::x86() };
+            let k = |m: &mut crate::win32::nt6::testing::Sparse, name: &'static str, args: &[u32]| {
+                if name == "SetFileInformationByHandle" {
+                    let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+                    return crate::win32::nt::call(&ctx, m, name, &wide).unwrap().value;
+                }
+                crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", crate::win32::ImportName::named(name), args, 0)
+                    .unwrap_or_else(|| panic!("{name}"))
+                    .value
+            };
+            m.write_bytes(0x2000, b"C:\\setup.dat\0").unwrap();
+            // CreateFileA(name, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL), a write.
+            let file = k(&mut m, "CreateFileA", &[0x2000, 0x4000_0000, 0, 0, 2, 0, 0]);
+            assert_ne!(file, u32::MAX);
+            m.write_bytes(0x2100, b"payload").unwrap();
+            assert_eq!(k(&mut m, "WriteFile", &[file, 0x2100, 7, 0x2180, 0]), 1);
+            // 2012, to the 100 ns (read after written: Linux's relatime
+            // leaves such an access time).
+            const ACCESSED: u64 = 0x01CD_4059_0423_8000 + 7_654_321;
+            const WRITTEN: u64 = 0x01CD_3F8F_D9A2_0000 + 1_234_567;
+            let put = |m: &mut crate::win32::nt6::testing::Sparse, at: u32, value: u64| m.write_bytes(at, &value.to_le_bytes()).unwrap();
+            put(&mut m, 0x2200, ACCESSED);
+            put(&mut m, 0x2208, WRITTEN);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0x2200, 0x2208]), 1, "x64 {x64}");
+            let times = |m: &mut crate::win32::nt6::testing::Sparse| {
+                assert_eq!(k(m, "GetFileTime", &[file, 0x2300, 0x2308, 0x2310]), 1);
+                let read = |m: &mut crate::win32::nt6::testing::Sparse, at: u32| u64::from_le_bytes(m.read_bytes(at, 8).unwrap().try_into().unwrap());
+                (read(m, 0x2308), read(m, 0x2310))
+            };
+            assert_eq!(times(&mut m), (ACCESSED, WRITTEN));
+            // NULL, 0 and -1 (0xFFFFFFFF'FFFFFFFF) leave a time as it is.
+            put(&mut m, 0x2220, 0);
+            put(&mut m, 0x2228, u64::MAX);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0x2220, 0x2228]), 1);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0, 0]), 1);
+            assert_eq!(times(&mut m), (ACCESSED, WRITTEN));
+            // Another negative time: ERROR_INVALID_PARAMETER.
+            put(&mut m, 0x2228, 0x8000_0000_0000_0000);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0, 0x2228]), 0);
+            assert_eq!(crate::win32::nt6::testing::last_error(&ctx), 87);
+            assert_eq!(times(&mut m), (ACCESSED, WRITTEN));
+            // SetFileInformationByHandle(FileBasicInfo): the same times.
+            let mut basic = [0u8; 40];
+            basic[16..24].copy_from_slice(&(WRITTEN + 10_000_000).to_le_bytes());
+            m.write_bytes(0x2400, &basic).unwrap();
+            assert_eq!(k(&mut m, "SetFileInformationByHandle", &[file, 0, 0x2400, 40]), 1);
+            assert_eq!(times(&mut m), (ACCESSED, WRITTEN + 10_000_000));
+            assert_eq!(k(&mut m, "SetFileInformationByHandle", &[file, 0, 0x2400, 36]), 0, "too short");
+            assert_eq!(k(&mut m, "CloseHandle", &[file]), 1);
+            // Closed: the times stay, and a search lists them.
+            assert_eq!(metadata_times(&::std::fs::metadata(root.join("setup.dat")).unwrap()).2, WRITTEN + 10_000_000);
+            assert_ne!(k(&mut m, "FindFirstFileA", &[0x2000, 0x3000]), u32::MAX);
+            let found = m.read_bytes(0x3000, 28).unwrap();
+            assert_eq!(u64::from_le_bytes(found[12..20].try_into().unwrap()), ACCESSED);
+            assert_eq!(u64::from_le_bytes(found[20..28].try_into().unwrap()), WRITTEN + 10_000_000);
+            // A handle that is none: ERROR_INVALID_HANDLE.
+            assert_eq!(k(&mut m, "SetFileTime", &[0x7777, 0, 0, 0x2208]), 0);
+            assert_eq!(crate::win32::nt6::testing::last_error(&ctx), 6);
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            drop(root);
+        }
+    }
+
+    #[test]
+    fn basic_information_times_are_left_or_refused_as_windows_does() {
+        assert_eq!(time_to_set(0), Ok(None));
+        assert_eq!(time_to_set(u64::MAX), Ok(None), "-1");
+        assert_eq!(time_to_set(u64::MAX - 1), Ok(None), "-2");
+        assert_eq!(time_to_set(0x8000_0000_0000_0000), Err(()));
+        assert_eq!(time_to_set(1), Ok(Some(1)));
     }
 
     #[test]

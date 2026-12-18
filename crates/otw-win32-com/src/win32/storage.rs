@@ -1085,6 +1085,8 @@ const STGM_FAILIFTHERE: u32 = 0;
 /// How much of a stream goes to the destination's Write at a time.
 const COPY_CHUNK: usize = 0x1000;
 
+const STGM_SHARE_DENY_WRITE: u32 = 0x20;
+
 /// One of the program's methods called with `name` as a wide string and
 /// a pointer for what it makes: (its HRESULT, what it made).
 fn call_making(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, slot: u32, name: &str, args: impl Fn(u32, u32) -> Vec<u32>) -> (u32, u32) {
@@ -1256,7 +1258,7 @@ pub fn api_args(name: &str) -> Option<usize> {
         | "CreateILockBytesOnHGlobal"
         | "WriteFmtUserTypeStg"
         | "ReadFmtUserTypeStg" => 3,
-        "StgCreateDocfileOnILockBytes" | "StgCreateDocfile" => 4,
+        "StgCreateDocfileOnILockBytes" | "StgCreateDocfile" | "StgSetTimes" => 4,
         "StgOpenStorageOnILockBytes" | "StgOpenStorage" => 6,
         _ => return None,
     })
@@ -1548,6 +1550,26 @@ pub fn dispatch(
             }
             out(memory, args[3], storage);
             ok(S_OK)
+        }
+        // StgSetTimes(name, &creation, &access, &modification): as ole32
+        // does it, the compound file opened to write (READWRITE,
+        // SHARE_DENY_WRITE) and its root's SetElementTimes(NULL): the
+        // file's own times, which Stat and GetFileTime give (#738).
+        "StgSetTimes" => {
+            fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+                dispatch(ctx, memory, name, args, args.len()).map_or(E_OUTOFMEMORY, |o| o.value)
+            }
+            let hr = with_scratch(ctx, 8, |slot| {
+                let hr = own(ctx, memory, "StgOpenStorage", &[args[0], 0, STGM_READWRITE | STGM_SHARE_DENY_WRITE, 0, 0, slot]);
+                if hr != S_OK {
+                    return hr;
+                }
+                let storage = memory.read_ptr(slot).unwrap_or(0) as u32;
+                let hr = own(ctx, memory, "Stg_SetElementTimes", &[storage, 0, args[1], args[2], args[3]]);
+                own(ctx, memory, "Stg_Release", &[storage]);
+                hr
+            });
+            ok(hr.unwrap_or(E_OUTOFMEMORY))
         }
         // StgIsStorageILockBytes(lockbytes), StgIsStorageFile(name): S_OK
         // if they hold a compound file, else S_FALSE.
@@ -4123,7 +4145,10 @@ mod hglobal_tests {
             let (created, accessed, written) = crate::win32::kernel32::metadata_times(&metadata);
             assert_eq!(ole(ctx, m, x64, "Stg_Stat", &[storage, STATS, 1]), S_OK);
             let stat = read_stat(m, x64, STATS);
-            assert_eq!((stat.ctime, stat.atime, stat.mtime), (created, accessed, written), "x64 {x64}");
+            // (Its access time: the file's as Stat finds it; macOS's APFS
+            // moves it on as Stat reads the file.)
+            assert_eq!((stat.ctime, stat.mtime), (created, written), "x64 {x64}");
+            assert!(stat.atime >= accessed, "x64 {x64}");
             assert!(written > crate::win32::clock::now_filetime() - 36_000_000_000, "written now");
             assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
             let _ = std::fs::remove_file(drive.join("times.doc"));
@@ -4314,5 +4339,43 @@ mod hglobal_tests {
                 assert_eq!(ole(ctx, m, x64, name, &[object]), 0, "{name}");
             }
         }
+    }
+
+    #[test]
+    fn stg_set_times_sets_a_compound_files_own_times() {
+        // #738: as ole32's StgSetTimes, StgOpenStorage(READWRITE) and the
+        // root's SetElementTimes(NULL); OLEPIC sets OPEN.DOC's.
+        const WRITTEN: u64 = 0x01C2_FB39_9702_1940; // 2003-04-05 06:07:08.5
+        const READ: u64 = 0x01DD_78D7_7871_AB40; // 2026-11-20 10:11:12.5
+        let drive = crate::win32::crt::TestDir::drive("stg-set-times").kept();
+        std::fs::write(drive.join("plain.txt"), b"no compound file").unwrap();
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            let path = named(m, NAME2, "C:\\stg.doc");
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfile", &[path, STGM_RW_CREATE, 0, OUT]), S_OK);
+            let doc = out(m);
+            put_stream(ctx, m, x64, doc, "Data", b"data");
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[doc]), 0);
+            m.write_u64(TIMES as u32, READ).unwrap();
+            m.write_u64(TIMES as u32 + 8, WRITTEN).unwrap();
+            assert_eq!(ole(ctx, m, x64, "StgSetTimes", &[path, 0, TIMES, TIMES + 8]), S_OK, "x64 {x64}");
+            let host = || crate::win32::kernel32::metadata_times(&std::fs::metadata(drive.join("stg.doc")).unwrap());
+            assert_eq!(host().2, WRITTEN);
+            // Still the document, which Stat dates as the file.
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorage", &[path, 0, STGM_READ_EXCL, 0, 0, OUT]), S_OK);
+            let doc = out(m);
+            assert_eq!(get_stream(ctx, m, x64, doc, "Data"), Ok(b"data".to_vec()));
+            assert_eq!(ole(ctx, m, x64, "Stg_Stat", &[doc, STATS, 1]), S_OK);
+            assert_eq!(read_stat(m, x64, STATS).mtime, WRITTEN);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[doc]), 0);
+            // Not a compound file, none: as StgOpenStorage answers.
+            let plain = named(m, NAME, "C:\\plain.txt");
+            assert_eq!(ole(ctx, m, x64, "StgSetTimes", &[plain, 0, 0, TIMES + 8]), STG_E_FILEALREADYEXISTS);
+            let none = named(m, NAME, "C:\\none.doc");
+            assert_eq!(ole(ctx, m, x64, "StgSetTimes", &[none, 0, 0, TIMES + 8]), STG_E_FILENOTFOUND);
+            let _ = std::fs::remove_file(drive.join("stg.doc"));
+        }
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     }
 }

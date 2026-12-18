@@ -816,8 +816,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "SetThreadAffinityMask" => ok(1),
         "SetThreadInformation" | "HeapSetInformation" | "SetDefaultDllDirectories"
-        | "SetHandleInformation" | "SetFileInformationByHandle"
+        | "SetHandleInformation"
         | "EnumSystemLocalesEx" => ok(1),
+        // (file, class, buffer, size): FileBasicInfo (0) sets the file's
+        // times (#738); the rest is taken as done.
+        "SetFileInformationByHandle" => {
+            if p(1) != 0 {
+                return ok(1);
+            }
+            if p(3) < 40 {
+                set_error(ctx, 24); // ERROR_BAD_LENGTH
+                return ok(0);
+            }
+            match crate::win32::kernel32::set_basic_information(ctx, memory, p(0), p(2)) {
+                Ok(()) => ok(1),
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
+            }
+        }
         // (wait[, completion event]): the wait's thread stops (see `waits`),
         // in 32-bit processes too (#237): Firefox's launcher unregisters its
         // wait on the browser process with an event (#207).
