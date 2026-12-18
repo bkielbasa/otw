@@ -1248,7 +1248,7 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
             let how = lpk::Shaping { rtl, dx: None, classes: preset.as_deref().map(|p| &p[..count.min(p.len())]), control, state, force: false, hidden: None };
             let levels = mixed::line_on_dc(ctx, hdc, text, &how).map(|line| line.levels).unwrap_or_default();
             let advances = mixed::layout_on_dc_as(ctx, hdc, text, false).map(|(m, _)| m.unit_advances()).unwrap_or_default();
-            let mut placement = raster_placement(text, &levels, &advances, reorder);
+            let mut placement = raster_placement_in(text, &levels, &advances, reorder, &|byte| Some(face.advance(byte)));
             // GCP_CLASSIN: a preset class stays as it was.
             for (class, &given) in placement.classes.iter_mut().zip(preset.iter().flatten()) {
                 if given & 0x0F != 0 {
@@ -1437,7 +1437,24 @@ pub fn own_glyphs_only(line: &mut crate::win32::lpk::Line, blank: u16) {
 ///   where the classes say 2, their right edges, and the Hebrew letters,
 ///   where they say 4, their left ones; "ab shalom cd": 0 8 16 19 19 19
 ///   19 20 24 31; salam, all zero wide: 0 0 0 0).
+/// - A letter and one combining mark after it are the glyph of their
+///   precomposed character when the face has it (#869, run 50362900312,
+///   `gcp System marks ...` lines): 'a' + U+0301 is glyph 225 alone, as
+///   wide as that glyph (`composed` gives a byte's advance), both
+///   characters' lpOrder its index and their carets its left ("e acute
+///   b": glyphs 233 98, lpOrder 0 0 1, lpDx 8 8, carets 0 0 8; "b a
+///   acute": 98 225, 0 1 1, carets 0 8 8; Y + U+0308 is glyph 159).
+///   lpOutString keeps both characters. Not with a second mark after it
+///   ("a acute acute": 97 32 32), nor a pair with no such character in
+///   the face (a ogonek, x acute, 1 acute, zhe acute: the letter's glyph
+///   and a blank one), nor across a ZWJ.
 pub fn raster_placement(units: &[u16], levels: &[u8], advances: &[i32], reorder: bool) -> crate::win32::lpk::Placement {
+    raster_placement_in(units, levels, advances, reorder, &|_| None)
+}
+
+/// `raster_placement` in a face: `composed` is the advance of a byte's
+/// glyph (None: the letter's own advance stands for it).
+pub fn raster_placement_in(units: &[u16], levels: &[u8], advances: &[i32], reorder: bool, composed: &dyn Fn(u8) -> Option<i32>) -> crate::win32::lpk::Placement {
     use crate::win32::{gdi::mixed, lpk};
     let n = units.len();
     let level = |u: usize| levels.get(u).copied().unwrap_or(0);
@@ -1454,9 +1471,31 @@ pub fn raster_placement(units: &[u16], levels: &[u8], advances: &[i32], reorder:
         })
         .collect();
     let mut placement = lpk::Placement { out: Vec::with_capacity(n), order: vec![0; n], dx: Vec::with_capacity(n), carets: Vec::new(), classes, glyphs: Vec::with_capacity(n), width: 0 };
-    for (v, &u) in visual.iter().enumerate() {
+    let mark = |u: usize| units.get(u).is_some_and(|&unit| (0x0300..=0x036F).contains(&unit));
+    // The precomposed character's byte of a letter and the one mark
+    // after it, the two side by side as they are drawn.
+    let pair = |at: usize| -> Option<u8> {
+        let (&u, &next) = (visual.get(at)?, visual.get(at + 1)?);
+        if next != u + 1 || !mark(next) || mark(u) || mark(next + 1) {
+            return None;
+        }
+        mixed::bitmap_byte(u32::from(units[u]))?;
+        mixed::bitmap_byte(u32::from(crate::win32::unicode::compose(units[u], units[next])?))
+    };
+    let mut at = 0;
+    while at < visual.len() {
+        let (u, v) = (visual[at], placement.glyphs.len());
         placement.out.push(units[u]);
         placement.order[u] = v as u32;
+        at += 1;
+        if let Some(byte) = pair(at - 1) {
+            placement.out.push(units[u + 1]);
+            placement.order[u + 1] = v as u32;
+            placement.glyphs.push(u16::from(byte));
+            placement.dx.push(composed(byte).unwrap_or_else(|| advances.get(u).copied().unwrap_or(0)));
+            at += 1;
+            continue;
+        }
         match mixed::bitmap_byte(u32::from(units[u])) {
             Some(byte) => {
                 placement.glyphs.push(u16::from(byte));
@@ -2388,6 +2427,50 @@ mod tests {
         assert_eq!((p.glyphs, p.dx, p.carets), (vec![97, 233, 32, 98], vec![8, 8, 0, 8], vec![0, 8, 16, 16]));
         let p = raster_placement(&w("a\u{200f}b"), &[0, 1, 0], &[8, 0, 8], true);
         assert_eq!((p.glyphs, p.classes, p.carets), (vec![97, 32, 98], vec![1, 2, 1], vec![0, 7, 8]));
+    }
+
+    /// A letter and its one mark are the precomposed character's glyph
+    /// on a bitmap face (#869, run 50362900312, uspprobe's `gcp System
+    /// marks ...` lines).
+    #[test]
+    fn a_bitmap_faces_placement_composes_a_letter_and_its_mark() {
+        let w = |t: &str| t.encode_utf16().collect::<Vec<u16>>();
+        // The composed glyphs' widths in the System font.
+        let composed = |byte: u8| Some(if byte == 0x9F || byte == 0x9A { 4 } else if byte == 231 { 7 } else { 8 });
+        let place = |text: &str, advances: &[i32]| {
+            let units = w(text);
+            let p = raster_placement_in(&units, &vec![0; units.len()], advances, true, &composed);
+            assert_eq!(p.out, units, "{text:?}: lpOutString keeps the characters");
+            (p.glyphs, p.order, p.dx, p.carets, p.width)
+        };
+        assert_eq!(place("a\u{301}", &[8, 0]), (vec![225], vec![0, 0], vec![8], vec![0, 0], 8));
+        assert_eq!(place("e\u{301}b", &[8, 0, 8]), (vec![233, 98], vec![0, 0, 1], vec![8, 8], vec![0, 0, 8], 16));
+        assert_eq!(place("ba\u{301}", &[8, 8, 0]), (vec![98, 225], vec![0, 1, 1], vec![8, 8], vec![0, 8, 8], 16));
+        assert_eq!(place("a\u{301}e\u{301}", &[8, 0, 8, 0]), (vec![225, 233], vec![0, 0, 1, 1], vec![8, 8], vec![0, 0, 8, 8], 16));
+        assert_eq!(place("a\u{301} b", &[8, 0, 4, 8]), (vec![225, 32, 98], vec![0, 0, 1, 2], vec![8, 4, 8], vec![0, 0, 8, 12], 20));
+        // The composed glyph's own width: Y diaeresis (0x9F) 4 where Y
+        // is 10, c cedilla 7.
+        assert_eq!(place("Y\u{308}", &[10, 0]), (vec![159], vec![0, 0], vec![4], vec![0, 0], 4));
+        assert_eq!(place("s\u{30c}", &[7, 0]), (vec![154], vec![0, 0], vec![4], vec![0, 0], 4));
+        assert_eq!(place("c\u{327}", &[7, 0]).0, [231]);
+        assert_eq!(place("A\u{30a}", &[9, 0]).0, [197]);
+        assert_eq!(place("n\u{303}", &[8, 0]).0, [241]);
+        // Two marks, a pair with no character in the face, a mark alone
+        // or after a space, a digit, a character the face lacks, and a
+        // ZWJ between: nothing composed, the mark a blank glyph.
+        assert_eq!(place("a\u{301}\u{301}", &[8, 0, 0]), (vec![97, 32, 32], vec![0, 1, 2], vec![8, 0, 0], vec![0, 8, 8], 8));
+        assert_eq!(place("a\u{302}\u{301}", &[8, 0, 0]).0, [97, 32, 32]);
+        assert_eq!(place("a\u{328}", &[8, 0]), (vec![97, 32], vec![0, 1], vec![8, 0], vec![0, 8], 8));
+        assert_eq!(place("x\u{301}", &[8, 0]).0, [120, 32]);
+        assert_eq!(place("\u{301}", &[0]), (vec![32], vec![0], vec![0], vec![0], 0));
+        assert_eq!(place(" \u{301}", &[4, 0]), (vec![32, 32], vec![0, 1], vec![4, 0], vec![0, 4], 4));
+        assert_eq!(place("1\u{301}", &[8, 0]).0, [49, 32]);
+        assert_eq!(place("\u{416}\u{301}", &[0, 0]).0, [32, 32]);
+        assert_eq!(place("a\u{200d}\u{301}", &[8, 0, 0]).0, [97, 32, 32]);
+        // Without a face to ask, the letter's width.
+        assert_eq!(raster_placement(&w("a\u{301}"), &[0; 2], &[8, 0], false).dx, [8]);
+        // nGlyphs: the glyphs with GCP_GLYPHSHAPE, the characters without.
+        assert_eq!((glyph_count(GCP_GLYPHSHAPE, 1, 2), glyph_count(0, 1, 2)), (1, 2));
     }
 
     /// GCP_JUSTIFY on the System font (#852, the same runs): every glyph
