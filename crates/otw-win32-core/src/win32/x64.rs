@@ -563,6 +563,16 @@ pub fn message_params(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam
     narrow
 }
 
+/// A message's wParam and lParam as the 64-bit program's call in progress
+/// gave them (its arguments hold the message, wParam and lParam side by
+/// side), whole: what a message sent to another thread's window takes
+/// along (#839). Unlike `message_params`, no message in flight is taken.
+pub fn relayed_params(ctx: &ApiContext, msg: u32, wparam: u32, lparam: u32) -> (u64, u64) {
+    let shared = ctx.shared.borrow();
+    let relayed = shared.wide_data.args.windows(3).find(|w| w[0] == u64::from(msg) && w[1] as u32 == wparam && w[2] as u32 == lparam);
+    relayed.map_or((u64::from(wparam), u64::from(lparam)), |w| (w[1], w[2]))
+}
+
 /// A message the subsystem made up for a 64-bit program with a value that
 /// does not fit (a WM_TIMER whose id is a pointer, #307): in flight, as if
 /// posted, so that the program retrieves and dispatches it whole. Noted
@@ -589,7 +599,6 @@ fn sends_message(name: &str) -> Option<bool> {
     match name {
         "PostMessageA" | "PostMessageW" | "PostThreadMessageA" | "PostThreadMessageW" | "SendNotifyMessageA"
         | "SendNotifyMessageW" => Some(true),
-        // (A 64-bit program's SendMessageCallback is delivered in the call.)
         "SendMessageA" | "SendMessageW" | "SendMessageTimeoutA" | "SendMessageTimeoutW" | "SendMessageCallbackA"
         | "SendMessageCallbackW" => Some(false),
         _ => None,

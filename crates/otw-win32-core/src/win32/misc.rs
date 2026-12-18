@@ -924,7 +924,13 @@ pub fn dispatch(
             let send = if name.ends_with('W') { "SendMessageW" } else { "SendMessageA" };
             let result = call(ctx, memory, "USER32.dll", send, &args[..4]);
             if args[6] != 0 {
-                let _ = memory.write_u32(args[6], result);
+                if memory.ptr_size() == 8 {
+                    // A DWORD_PTR: all eight bytes, the procedure's result
+                    // whole (#839).
+                    let _ = memory.write_bytes(args[6], &crate::win32::x64::result_whole(ctx, result).to_le_bytes());
+                } else {
+                    let _ = memory.write_u32(args[6], result);
+                }
             }
             1
         }

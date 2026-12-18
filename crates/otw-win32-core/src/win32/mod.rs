@@ -742,6 +742,9 @@ pub struct SentMessage {
     pub taken: bool,
     /// What the window procedure returned, once delivered.
     pub result: Option<u32>,
+    /// A 64-bit program's wParam and lParam and, once delivered, its
+    /// result, whole (#839): the values above are their low halves.
+    pub whole: (u64, u64, u64),
     /// When it was sent (ticks).
     pub since: u64,
     /// Sent by another process: its id there (see `xmsg`), 0 otherwise.

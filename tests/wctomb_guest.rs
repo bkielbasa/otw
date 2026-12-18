@@ -384,17 +384,6 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "cwpret-other-thread-wparam ret=1 err=0 used=- bytes=",
             "done",
         ];
-        // Not Windows' lines, #839: in a 64-bit program OTW's sender calls
-        // another thread's window procedure itself, on its own thread,
-        // so the window's thread's hooks are not called (0 calls, no
-        // wParam seen). Windows printed the three lines above for both.
-        let mut expected = expected.map(str::to_string);
-        if exe == "WCTOMB.EXE" {
-            for (name, value) in [("cwp-other-thread", 0), ("cwp-other-thread-wparam", -1), ("cwpret-other-thread-wparam", -1)] {
-                let line = expected.iter_mut().find(|line| line.starts_with(&format!("{name} "))).expect(name);
-                *line = format!("{name} ret={value} err=0 used=- bytes=");
-            }
-        }
         assert_eq!(lines, expected, "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }

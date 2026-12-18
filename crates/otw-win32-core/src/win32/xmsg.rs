@@ -305,6 +305,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                         wide: message.wide,
                         taken: false,
                         result: None,
+                        whole: (u64::from(message.wparam), u64::from(message.lparam), 0),
                         since: now,
                         remote: message.id,
                         callback: None,

@@ -2027,7 +2027,7 @@ pub fn send_across_threads(
     let me = memory.current_thread();
     {
         let shared = ctx.shared.borrow();
-        if hwnd == 0xFFFF || shared.x64 || shared.gui.sending_here == me {
+        if hwnd == 0xFFFF || shared.gui.sending_here == me {
             return None;
         }
         let owner = shared.gui.window(hwnd).map(|w| w.thread).unwrap_or(0);
@@ -2035,6 +2035,9 @@ pub fn send_across_threads(
             return None;
         }
     }
+    // A 64-bit program's parameters, whole: the window's thread hands them
+    // to the procedure, long after this call's own arguments are gone.
+    let (whole_w, whole_l) = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
     let owner = ctx.shared.borrow().gui.window(hwnd).map(|w| w.thread).unwrap_or(0);
     if crate::win32::sync::thread_ended(ctx, owner) {
         return None;
@@ -2053,7 +2056,9 @@ pub fn send_across_threads(
                     let entry = sent[index];
                     if let Some(result) = entry.result {
                         sent.remove(index);
-                        return Some(result);
+                        drop(shared);
+                        // (A 64-bit procedure's result goes back whole.)
+                        return Some(if entry.whole.2 as u32 == result { crate::win32::x64::give_back(ctx, entry.whole.2) } else { result });
                     }
                     if !entry.taken && now.saturating_sub(entry.since) >= SEND_PATIENCE_MS {
                         sent.remove(index);
@@ -2072,6 +2077,7 @@ pub fn send_across_threads(
                         wide,
                         taken: false,
                         result: None,
+                        whole: (whole_w, whole_l, 0),
                         since: now,
                         remote: 0,
                         callback: None,
@@ -2155,16 +2161,22 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
             let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
             let args = [entry.hwnd, entry.message, entry.wparam, entry.lparam];
             ctx.shared.borrow_mut().gui.foreign_send = me;
-            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
-                .map(|o| o.value)
-                .unwrap_or(0);
+            // (As the sender's call in progress would relay them: a 64-bit
+            // program's parameters reach the procedure and the hooks whole.)
+            let relayed = [u64::from(entry.hwnd), u64::from(entry.message), entry.whole.0, entry.whole.1];
+            let result = crate::win32::x64::with_whole(ctx, &relayed, || {
+                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0).map(|o| o.value).unwrap_or(0)
+            });
             ctx.shared.borrow_mut().gui.foreign_send = 0;
             result
         } else {
             0
         };
+        // What a 64-bit procedure answered, whole.
+        let whole = if ctx.shared.borrow().x64 { crate::win32::x64::result_whole(ctx, result) } else { u64::from(result) };
         if let Some(slot) = ctx.shared.borrow_mut().gui.sent.iter_mut().find(|s| **s == entry) {
             slot.result = Some(result);
+            slot.whole.2 = whole;
         }
         crate::win32::sync::wake(ctx, sent_wake_key(entry.from), true);
         if entry.callback.is_some() {
@@ -2200,13 +2212,9 @@ pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
         return 0;
     };
     let me = memory.current_thread();
+    let (whole_w, whole_l) = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
     for target in targets {
-        let owner = {
-            let shared = ctx.shared.borrow();
-            // (A 64-bit program's messages to other threads' windows are
-            // delivered by the sender, as SendMessage's are.)
-            if shared.x64 { 0 } else { shared.gui.window(target).map_or(0, |w| w.thread) }
-        };
+        let owner = ctx.shared.borrow().gui.window(target).map_or(0, |w| w.thread);
         if owner != 0 && owner != me && !crate::win32::sync::thread_ended(ctx, owner) {
             let mut shared = ctx.shared.borrow_mut();
             let since = shared.ticks();
@@ -2219,6 +2227,7 @@ pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
                 wide,
                 taken: false,
                 result: None,
+                whole: (whole_w, whole_l, 0),
                 since,
                 remote: 0,
                 callback: Some((callback, data)),
@@ -2257,7 +2266,7 @@ pub fn send_callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         };
         let Some(entry) = answered else { return called };
         let (callback, data) = entry.callback.unwrap_or_default();
-        call_send_callback(memory, callback, entry.hwnd, entry.message, data, u64::from(entry.result.unwrap_or(0)));
+        call_send_callback(memory, callback, entry.hwnd, entry.message, data, entry.whole.2);
         called = true;
     }
 }
@@ -11036,7 +11045,7 @@ mod tests {
     }
 
     fn sent(from: u32, hwnd: u32, message: u32, wparam: u32) -> SentMessage {
-        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0, remote: 0, callback: None }
+        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, whole: (u64::from(wparam), 0, 0), since: 0, remote: 0, callback: None }
     }
 
     /// Two processes: one with a progress bar made by its thread 2, in
@@ -12378,6 +12387,174 @@ mod tests {
         let mut memory = Sparse(Default::default(), 3);
         assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 40, 0]), Some(7));
         assert!(ctx.shared.borrow().gui.sent.is_empty());
+    }
+
+    /// A 64-bit program's threads, one on the CPU at a time (`thread`):
+    /// a thread that waits comes off it (the call is made again when it
+    /// is back), and each call into the program is noted with the thread
+    /// it ran on: a window procedure's four arguments, or a hook's code,
+    /// wParam and the wParam and lParam of the structure it was handed.
+    struct Threads64 {
+        memory: crate::win32::nt6::testing::Sparse,
+        thread: u32,
+        calls: Vec<(u32, u32, Vec<u64>)>,
+    }
+
+    const USER_MESSAGE: u32 = 0x400;
+    const PROC_2: u32 = 0x0040_2000;
+    const PROC_3: u32 = 0x0040_3000;
+    const CWP_HOOK: u32 = 0x0040_4000;
+    const RET_HOOK: u32 = 0x0040_5000;
+    /// What PROC_2 answers: a value that does not fit 32 bits.
+    const ANSWER_2: u64 = 0x0000_7FF6_0000_0042;
+
+    impl GuestMemory for Threads64 {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+        fn suspend_thread(&mut self) -> bool {
+            true
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.call_guest_wide(func as u32, args)
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            let noted = match func {
+                CWP_HOOK | RET_HOOK => {
+                    let layout = if func == CWP_HOOK { crate::win32::x64::CWPSTRUCT } else { crate::win32::x64::CWPRETSTRUCT };
+                    let first = usize::from(func == RET_HOOK);
+                    let view = crate::win32::x64::View::new(self, &layout, args[2] as u32);
+                    vec![args[0], args[1], view.get(self, first + 1), view.get(self, first)]
+                }
+                _ => args.to_vec(),
+            };
+            self.calls.push((self.thread, func, noted));
+            Some(match func {
+                PROC_2 => ANSWER_2,
+                PROC_3 => 7,
+                _ => 0,
+            })
+        }
+    }
+
+    /// #839: a 64-bit program's SendMessage to a window of another thread
+    /// was carried out by the sender, on its own thread (so the window's
+    /// thread's WH_CALLWNDPROC hooks never ran: WCTOMB.EXE's
+    /// cwp-other-thread lines, 0 calls where Windows made 1, oracle run
+    /// 50309333321). As on Windows and in a 32-bit program, the sender
+    /// waits, the window's thread calls the procedure and its hooks
+    /// (wParam 1) when it next looks for messages, a message sent back to
+    /// the waiting sender meanwhile is carried out by it, and the
+    /// parameters and the result cross whole.
+    #[test]
+    fn a_64_bit_programs_message_to_another_threads_window_runs_on_that_thread() {
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = true;
+            for (hwnd, thread, wndproc) in [(0x300, 2, PROC_2), (0x400, 3, PROC_3)] {
+                shared.gui.windows.push(GuestWindow { hwnd, thread, wndproc, ..Default::default() });
+            }
+            for (handle, kind, proc_va) in [(0x51, WH_CALLWNDPROC, CWP_HOOK), (0x52, WH_CALLWNDPROCRET, RET_HOOK)] {
+                shared.gui.hooks.push(crate::win32::GuestHook { handle, kind, proc_va, thread: 2, owner: 2 });
+            }
+        }
+        let mut threads = Threads64 { memory: crate::win32::nt6::testing::Sparse::new(8), thread: 3, calls: Vec::new() };
+        const MESSAGE: u32 = USER_MESSAGE + 9;
+        const W: u64 = 0x0000_0001_0000_0005;
+        const L: u64 = 0x0000_7FF6_1234_5678;
+        let send = |threads: &mut Threads64, hwnd: u32, message: u32, wparam: u64, lparam: u64| {
+            let whole = [u64::from(hwnd), u64::from(message), wparam, lparam];
+            crate::win32::x64::with_whole(&ctx, &whole, || {
+                let narrow = [hwnd, message, wparam as u32, lparam as u32];
+                crate::win32::dispatch_with_memory(&ctx, threads, "USER32.dll", ImportName::named("SendMessageW"), &narrow, 0).map(|o| o.value)
+            })
+        };
+        // Thread 3 sends to thread 2's window: nothing is called; it waits
+        // off the CPU, and thread 2 has a message to look for.
+        assert_eq!(send(&mut threads, 0x300, MESSAGE, W, L), Some(0));
+        assert!(threads.calls.is_empty(), "the sender calls nothing: {:x?}", threads.calls);
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, 2));
+        // Thread 2 sends one back. A sender carries out what was sent to
+        // it first: thread 3's message runs on thread 2, between thread
+        // 2's hooks (wParam 1: another thread's), whole. Then it waits.
+        threads.thread = 2;
+        assert_eq!(send(&mut threads, 0x400, MESSAGE + 1, 1, 2), Some(0));
+        assert_eq!(
+            threads.calls,
+            [
+                (2, CWP_HOOK, vec![0, 1, W, L]),
+                (2, PROC_2, vec![0x300, u64::from(MESSAGE), W, L]),
+                (2, RET_HOOK, vec![0, 1, W, L]),
+            ]
+        );
+        threads.calls.clear();
+        // Thread 3's call made again: still in its SendMessage, it
+        // carries out the one sent back, on thread 3 (no hook of thread
+        // 2's), and has its own answer, whole.
+        threads.thread = 3;
+        assert_eq!(send(&mut threads, 0x300, MESSAGE, W, L), Some(ANSWER_2 as u32));
+        assert_eq!(crate::win32::x64::result_whole(&ctx, ANSWER_2 as u32), ANSWER_2);
+        assert_eq!(threads.calls, [(3, PROC_3, vec![0x400, u64::from(MESSAGE + 1), 1, 2])]);
+        threads.calls.clear();
+        // Thread 2's call made again: its answer.
+        threads.thread = 2;
+        assert_eq!(send(&mut threads, 0x400, MESSAGE + 1, 1, 2), Some(7));
+        assert!(threads.calls.is_empty());
+        assert!(ctx.shared.borrow().gui.sent.is_empty());
+        threads.thread = 3;
+        // A window of its own: at once, with no hook of thread 2's.
+        assert_eq!(send(&mut threads, 0x400, MESSAGE, 0, 0), Some(7));
+        assert_eq!(threads.calls, [(3, PROC_3, vec![0x400, u64::from(MESSAGE), 0, 0])]);
+    }
+
+    /// #839: SendMessageCallback and SendMessageTimeout of a 64-bit
+    /// program go to the window's thread too; SendMessageTimeout's result
+    /// is a DWORD_PTR, written whole.
+    #[test]
+    fn a_64_bit_programs_callback_and_timeout_sends_run_on_the_windows_thread() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x300, thread: 2, wndproc: PROC_2, ..Default::default() });
+        let mut threads = Threads64 { memory: crate::win32::nt6::testing::Sparse::new(8), thread: 3, calls: Vec::new() };
+        assert_eq!(send_message_callback(&ctx, &mut threads, true, &[0x300, USER_MESSAGE, 1, 2, SEND_CALLBACK, 0x77]), 1);
+        assert!(threads.calls.is_empty(), "not by the sender");
+        threads.thread = 2;
+        assert!(deliver_sent(&ctx, &mut threads));
+        assert_eq!(threads.calls, [(2, PROC_2, vec![0x300, u64::from(USER_MESSAGE), 1, 2])]);
+        threads.calls.clear();
+        // The sender is called back with the whole result when it looks.
+        threads.thread = 3;
+        assert!(send_callbacks(&ctx, &mut threads));
+        assert_eq!(threads.calls, [(3, SEND_CALLBACK, vec![0x300, u64::from(USER_MESSAGE), 0x77, ANSWER_2])]);
+        threads.calls.clear();
+        // SendMessageTimeout(window, message, wParam, lParam, flags, ms, &result).
+        const RESULT: u32 = 0x9000;
+        let _ = threads.write_bytes(RESULT, &[0xEE; 8]);
+        let timeout = |threads: &mut Threads64| {
+            let args = [0x300, USER_MESSAGE + 1, 3, 4, 0, 1000, RESULT];
+            crate::win32::dispatch_with_memory(&ctx, threads, "USER32.dll", ImportName::named("SendMessageTimeoutW"), &args, 0).map(|o| o.value)
+        };
+        timeout(&mut threads);
+        assert!(threads.calls.is_empty(), "not by the sender");
+        threads.thread = 2;
+        assert!(deliver_sent(&ctx, &mut threads));
+        assert_eq!(threads.calls, [(2, PROC_2, vec![0x300, u64::from(USER_MESSAGE + 1), 3, 4])]);
+        threads.thread = 3;
+        assert_eq!(timeout(&mut threads), Some(1));
+        assert_eq!(threads.read_bytes(RESULT, 8).unwrap(), ANSWER_2.to_le_bytes());
     }
 
     #[test]
