@@ -66,6 +66,7 @@ pub mod settings;
 pub mod setup;
 pub mod sound;
 pub mod startup;
+pub mod switcher;
 pub mod taskbar;
 pub mod taskmgr;
 mod tasks;
@@ -175,7 +176,7 @@ pub enum Button {
 }
 
 /// A program's taskbar button, supplied by the window system.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Task {
     pub label: String,
     pub active: bool,
@@ -184,6 +185,11 @@ pub struct Task {
     pub flashing: bool,
     /// File name of the program the window belongs to, for its icon.
     pub program: String,
+    /// Its process and window, which Alt+Tab's switcher knows it by
+    /// (`switcher`, #841).
+    pub window: (u32, u32),
+    /// It is minimized (its button is there, its window is not).
+    pub minimized: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -642,6 +648,8 @@ pub struct Shell {
     cliphist: clip_history::State,
     /// Keyboard layouts: the user's, the one on, switching (#505).
     layouts: layouts::State,
+    /// Alt+Tab: the windows as last used, and its switcher (#841).
+    switcher: switcher::State,
 }
 
 /// The shell's windows that can be resized.
@@ -901,6 +909,7 @@ impl Shell {
             screenshots: screenshots::State::default(),
             cliphist: clip_history::State::default(),
             layouts: layouts::State::default(),
+            switcher: switcher::State::default(),
             running: Vec::new(),
             quit: false,
             settings: None,
@@ -5138,6 +5147,8 @@ impl Shell {
                 self.paint_capture(&mut p);
                 // Win+Space's list of layouts, while the logo key is held.
                 self.paint_layout_switcher(&mut p);
+                // Alt+Tab's windows, while Alt is held.
+                self.paint_switcher(&mut p);
             }
         }
     }
@@ -5714,13 +5725,18 @@ impl Shell {
 
     /// Icon of the running program, found on the volume by file name.
     fn program_icon(&self, name: &str) -> Bitmap {
+        self.program_icon_sized(name, 16)
+    }
+
+    /// The same, `size` pixels (Alt+Tab's switcher shows them larger).
+    fn program_icon_sized(&self, name: &str, size: i32) -> Bitmap {
         let path = join(&parse_path(setup::WINDOWS), name);
         let path = if self.volume.as_ref().is_some_and(|v| v.exists(&path)) {
             path
         } else {
             vec![name.to_string()]
         };
-        self.icon_for(&path, false, 16, 0).0
+        self.icon_for(&path, false, size, 0).0
     }
 
     /// The URL chooser's programs (their icons and names, the one chosen

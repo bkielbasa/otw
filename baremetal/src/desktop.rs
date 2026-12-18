@@ -34,6 +34,8 @@ struct Input8042 {
     keyboard: crate::keymap::Keyboard,
     /// The logo key: Start alone, the shell's shortcuts with a key.
     logo: crate::keymap::LogoKey,
+    /// Alt+Tab: which keys are the switcher's (#841).
+    alt_tab: crate::keymap::AltTab,
     extended: bool,
     /// The right Alt went down as AltGr: programs got a Ctrl with it,
     /// which goes up with it (#505).
@@ -436,6 +438,7 @@ pub fn run(system: &System) -> ! {
             mouse: crate::ps2mouse::Packets::new(io::ps2_mouse_id()),
             keyboard: crate::keymap::Keyboard::default(),
             logo: crate::keymap::LogoKey::default(),
+            alt_tab: crate::keymap::AltTab::default(),
             altgr_ctrl: false,
             extended: false,
             secure: crate::keymap::SecureAttention::default(),
@@ -1220,7 +1223,7 @@ impl Desktop {
                 let its_tasks: Vec<Task> = otw_vm::win32::user::taskbar_windows(&shared.gui)
                     .map(|w| {
                         let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
-                        Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: r.name.clone() }
+                        Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: r.name.clone(), window: (shared.pid, w.hwnd), minimized: w.minimized }
                     })
                     .collect();
                 let mut its_shots: Vec<Shot> = Vec::new();
@@ -1319,6 +1322,11 @@ impl Desktop {
         copy_uncovered(frame, &self.background, &covered);
         let t3 = apic::now_us();
         self.shell.set_full_screen(front_full && !hidden);
+        // Alt+Tab's switcher follows the windows and the one in use (not
+        // while a screen hides them: their order is kept for after it).
+        if !hidden {
+            self.shell.observe_tasks(&tasks);
+        }
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
         // The text box caret as this frame shows it, to blink (#647).
@@ -2101,6 +2109,37 @@ impl Desktop {
         // Ctrl+Shift+Esc opens Task Manager, whoever has the keyboard.
         if scan == 0x01 && mods.ctrl && mods.shift {
             return !released && self.shell.key(Key::Escape, mods);
+        }
+        // Alt+Tab is the system's, whoever has the keyboard (#841): the
+        // switcher shows while Alt is held and takes every key; letting
+        // Alt go brings the window picked to the front.
+        match self.input.alt_tab.key(&self.input.keyboard, scan, extended, released, self.shell.switcher_allowed()) {
+            crate::keymap::Switch::Pass => {}
+            crate::keymap::Switch::Swallow => return false,
+            crate::keymap::Switch::Tab { back } => {
+                // The program that had the keyboard saw Alt (and Shift)
+                // go down: they come up for it now, with a key between
+                // so Alt alone does not open its menu bar.
+                if !self.shell.switcher_open() && self.has_programs() && !self.shell.wants_keyboard() {
+                    for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
+                        self.to_program(RawInput::Key { vk, down, ch: None, origin: None });
+                    }
+                }
+                let changed = self.shell.switcher_tab(back);
+                if !self.shell.switcher_open() {
+                    self.input.alt_tab.closed();
+                }
+                return changed;
+            }
+            crate::keymap::Switch::Move(key) => return self.shell.switcher_key(key),
+            crate::keymap::Switch::Cancel => return self.shell.switcher_cancel(),
+            crate::keymap::Switch::Commit => {
+                let shown = self.shell.switcher_open();
+                if let Some((pid, hwnd)) = self.shell.switcher_commit() {
+                    self.switch_to(pid, hwnd);
+                }
+                return shown;
+            }
         }
         // The launcher's shortcut (Alt+Space unless the user chose other
         // keys, #589) is the shell's, whoever has the keyboard. The program

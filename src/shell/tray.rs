@@ -143,6 +143,9 @@ impl Shell {
         if let Some(words) = self.layout_switcher_spoken() {
             return Some(words);
         }
+        if let Some(words) = self.switcher_spoken() {
+            return Some(words);
+        }
         if let Some(words) = self.field_menu_spoken() {
             return Some(words);
         }

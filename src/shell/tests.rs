@@ -250,6 +250,7 @@ fn only_the_front_window_in_use_is_marked_on_the_taskbar() {
         active: true,
         flashing: false,
         program: String::new(),
+        window: (0, 0), minimized: false,
     };
     let tasks = [task("Back"), task("Front")];
     let mut surface = Surface::new(1024, 700, 24);
@@ -894,6 +895,7 @@ fn programs_get_the_keyboard_only_when_focused() {
         active: true,
         flashing: false,
         program: "NOTEPAD.EXE".into(),
+        window: (0, 0), minimized: false,
     }];
     let button = f.shell.task_rects(1)[0];
     let (x, y) = center(button);
@@ -918,6 +920,7 @@ fn every_layer_paints() {
                 active: false,
                 flashing: false,
                 program: "MSPAINT.EXE".into(),
+                window: (0, 0), minimized: false,
             }],
         );
     }
@@ -1410,7 +1413,7 @@ fn the_background_has_no_taskbar() {
     // buttons are taken with the windows, after the background).
     let mut f = fixture("background-tasks");
     f.shell.explore(parse_path(setup::WINDOWS));
-    let task = |label: &str, active| Task { label: label.into(), active, flashing: false, program: "VLC.EXE".into() };
+    let task = |label: &str, active| Task { label: label.into(), active, flashing: false, program: "VLC.EXE".into(), window: (0, 0), minimized: false };
     let mut without = Surface::new(1024, 700, 24);
     f.shell.paint(&mut without, Layer::Background, &[]);
     let mut with = Surface::new(1024, 700, 24);
@@ -7341,7 +7344,7 @@ fn a_windows_polish_title_shows_in_its_taskbar_button() {
     let label = "\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt";
     let mut surface = Surface::new(1024, 700, 24);
     // (A program's window, not the one in use: the shell has the keyboard.)
-    let tasks = [Task { label: label.into(), active: true, flashing: false, program: "NOTEPAD.EXE".into() }];
+    let tasks = [Task { label: label.into(), active: true, flashing: false, program: "NOTEPAD.EXE".into(), window: (0, 0), minimized: false }];
     for layer in [Layer::Background, Layer::Foreground, Layer::Top] {
         f.shell.paint(&mut surface, layer, &tasks);
     }
@@ -7557,4 +7560,149 @@ fn the_log_on_screen_has_the_last_users_layouts_and_switches_them() {
     assert_eq!(f.shell.keyboard_layout(), HKL_US);
     assert!(f.shell.login_shown(), "still there");
     end_accounts();
+}
+
+// ── Alt+Tab's switcher (#841) ────────────────────────────────────────────
+
+fn switcher_task(label: &str, hwnd: u32, active: bool) -> Task {
+    Task { label: label.into(), active, flashing: false, program: "NOTEPAD.EXE".into(), window: (7, hwnd), minimized: false }
+}
+
+#[test]
+fn alt_tab_switches_between_the_taskbars_windows() {
+    // What the bare-metal desktop does (`Desktop::draw`, `key_event`): it
+    // lists the windows each frame, and gives the shell Alt+Tab's keys.
+    let mut f = fixture("switcher");
+    f.shell.focus_program();
+    // Two programs' windows, the second in front; a third minimized
+    // (still listed: its taskbar button is there).
+    let tasks = [switcher_task("Notes", 0x10, true), switcher_task("Prompt", 0x20, true), switcher_task("Minimized", 0x30, false)];
+    f.shell.observe_tasks(&tasks);
+    assert!(f.shell.switcher_allowed() && !f.shell.switcher_open());
+    assert_eq!(f.shell.switcher_spoken(), None);
+    // Alt+Tab: the switcher shows, the window used before picked.
+    assert!(f.shell.switcher_tab(false));
+    assert!(f.shell.switcher_open());
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Notes, 2 of 3"));
+    // Let go at once: that window (the desktop brings it to the front).
+    assert_eq!(f.shell.switcher_commit(), Some((7, 0x10)));
+    assert!(!f.shell.switcher_open());
+    assert_eq!(f.shell.switcher_commit(), None);
+    // It is in front now; Alt+Tab, Tab: on to the minimized one.
+    let tasks = [switcher_task("Prompt", 0x20, true), switcher_task("Minimized", 0x30, false), switcher_task("Notes", 0x10, true)];
+    f.shell.observe_tasks(&tasks);
+    f.shell.switcher_tab(false);
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Prompt, 2 of 3"));
+    assert!(f.shell.switcher_tab(false));
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Minimized, 3 of 3"));
+    // Shift+Tab and the arrows move; Esc gives up: nothing to switch to.
+    assert!(f.shell.switcher_tab(true));
+    assert!(f.shell.switcher_key(Key::Right) && f.shell.switcher_key(Key::Home) && !f.shell.switcher_key(Key::Home));
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Notes, 1 of 3"));
+    assert!(f.shell.switcher_cancel());
+    assert_eq!(f.shell.switcher_commit(), None);
+    f.shell.switcher_tab(false);
+    f.shell.switcher_tab(false);
+    assert_eq!(f.shell.switcher_commit(), Some((7, 0x30)), "the minimized window: the desktop brings it back");
+    // The window in use is minimized (nothing is in use then): it goes
+    // behind the others, so Alt+Tab picks the one used before it, not
+    // the one just put away.
+    let tasks = [switcher_task("Prompt", 0x20, true), switcher_task("Notes", 0x10, true), switcher_task("Minimized", 0x30, true)];
+    f.shell.observe_tasks(&tasks);
+    let mut put_away = tasks.clone();
+    put_away[2] = Task { active: false, minimized: true, ..put_away[2].clone() };
+    f.shell.focus_desktop();
+    f.shell.observe_tasks(&put_away);
+    f.shell.switcher_tab(false);
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Notes, 1 of 3"));
+    f.shell.switcher_tab(true);
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Minimized, 3 of 3"));
+    f.shell.switcher_cancel();
+    f.shell.focus_program();
+
+    // The shell's folder window is one of them: picked, it comes to the
+    // front here (brought back if minimized), not through the desktop.
+    f.shell.explore(parse_path(setup::WINDOWS));
+    let tasks = [switcher_task("Prompt", 0x20, true)];
+    f.shell.observe_tasks(&tasks);
+    assert!(f.shell.foreground_explorer());
+    f.shell.switcher_tab(false);
+    assert_eq!(f.shell.switcher_commit(), Some((7, 0x20)));
+    assert!(!f.shell.foreground_explorer(), "the program has the keyboard");
+    f.shell.observe_tasks(&tasks);
+    f.shell.explorer.as_mut().unwrap().minimized = true;
+    f.shell.switcher_tab(false);
+    assert_eq!(f.shell.switcher_commit(), None);
+    assert!(f.shell.foreground_explorer() && !f.shell.explorer.as_ref().unwrap().minimized);
+
+    // No windows at all: nothing shows.
+    let mut none = fixture("switcher-none");
+    none.shell.observe_tasks(&[]);
+    assert!(!none.shell.switcher_tab(false));
+    assert!(!none.shell.switcher_open());
+    // Not on the log-on screen.
+    none.shell.login = Some(login::Login::setup());
+    assert!(!none.shell.switcher_allowed());
+}
+
+#[test]
+fn the_switcher_shows_each_window_with_its_icon_and_title_and_marks_the_one_picked() {
+    const NOTES: &str = "Zapiski \u{17C}";
+    let mut f = fixture("switcher-paint");
+    f.shell.focus_program();
+    let tasks = [switcher_task(NOTES, 0x10, true), switcher_task("\u{17B}\u{F3}\u{142}w - Prompt", 0x20, true), switcher_task("Minimized", 0x30, false)];
+    f.shell.observe_tasks(&tasks);
+    let paint = |shell: &Shell| {
+        let mut surface = Surface::new(1024, 700, 24);
+        shell.paint(&mut surface, Layer::Top, &tasks);
+        surface
+    };
+    let without = paint(&f.shell);
+    f.shell.switcher_tab(false);
+    let shown = paint(&f.shell);
+    // In the middle of the screen, above the taskbar; the rest as before.
+    let s = panel::Scale::NORMAL;
+    let rect = switcher::rect(3, (1024, 700), TASKBAR_HEIGHT, s);
+    assert_eq!(rect.left + rect.right, 1024);
+    // (Above the taskbar: its clock may tick between two paints.)
+    for y in 0..700 - TASKBAR_HEIGHT {
+        for x in 0..1024 {
+            let same = without.get(x, y) == shown.get(x, y);
+            assert!(same || rect.contains(x, y), "changed outside the switcher at {x},{y}");
+        }
+    }
+    assert_eq!(shown.get(rect.left + 20, rect.top + 4), Some(panel::FACE));
+    // Most recently used first: Prompt (in use), Notes (picked), then
+    // the minimized one. The picked cell is filled and has its bar; its
+    // title is bold and white, the others' dim; each has its icon.
+    let cell = |index| switcher::cell(rect, index, 3, s).inflate(-3, -3);
+    let title_at = |index: usize, label: &str, bold: bool| {
+        let c = cell(index);
+        (c.left + (c.width() - glyphs::width_sized(label, bold, 13)) / 2, c.top + 10 + 32 + 8)
+    };
+    assert_eq!(shown.get(cell(1).left + 6, cell(1).top + 6), Some(theme::SELECTION));
+    assert_eq!(shown.get(cell(0).left + 6, cell(0).top + 6), Some(panel::FACE));
+    let mid = cell(1).left + cell(1).width() / 2;
+    assert_eq!(shown.get(mid, cell(1).bottom - 3), Some(panel::ON_TEXT), "the bar under the picked one");
+    let (x, y) = title_at(1, NOTES, true);
+    assert!(shows_as_unicode_in(&shown, x, y, NOTES, panel::ON_TEXT, true));
+    let polish = "\u{17B}\u{F3}\u{142}w - Prompt";
+    let (x, y) = title_at(0, polish, false);
+    assert!(shows_as_unicode(&shown, x, y, polish, panel::DIM));
+    let icon_changed = |index: usize| {
+        let c = cell(index);
+        let (left, top) = (c.left + (c.width() - 32) / 2, c.top + 10);
+        (top..top + 32).any(|y| (left..left + 32).any(|x| shown.get(x, y) != Some(if index == 1 { theme::SELECTION } else { panel::FACE })))
+    };
+    assert!(icon_changed(0) && icon_changed(1) && icon_changed(2));
+    // Tab: the next cell is the picked one, and the line under the cells
+    // has its whole title.
+    f.shell.switcher_tab(false);
+    let next = paint(&f.shell);
+    assert_eq!(next.get(cell(2).left + 6, cell(2).top + 6), Some(theme::SELECTION));
+    assert_eq!(next.get(cell(1).left + 6, cell(1).top + 6), Some(panel::FACE));
+    // Let go: gone.
+    f.shell.switcher_commit();
+    let gone = paint(&f.shell);
+    assert!((rect.top..rect.bottom).all(|y| (rect.left..rect.right).all(|x| gone.get(x, y) == without.get(x, y))));
 }
