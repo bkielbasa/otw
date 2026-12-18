@@ -2801,6 +2801,39 @@ mod tests {
         assert_eq!(*seen.borrow(), Some(50 | (50 << 32)), "POINTL {{ 50, 50 }} packed");
     }
 
+    /// What Qt 6's editor does when text is dragged inside it (NotepadNext,
+    /// 64-bit, #516): its source goes on (S_OK) while the button is held
+    /// and drops when QueryContinueDrag's keys come without it; its own
+    /// window's target answers each call with a move. DoDragDrop's effect
+    /// is then the move, by which Qt takes the text out of where it was.
+    #[test]
+    fn a_64_bit_program_dragging_inside_its_own_window_is_told_its_target_moved() {
+        let log = Log::default();
+        let ctx = process(&[RawInput::Move { x: 56, y: 50 }, RawInput::Move { x: 70, y: 51 }, RawInput::Button { x: 70, y: 51, button: 0, down: false }]);
+        let mut memory = guest(8, &log, vec![S_OK, S_OK, S_OK, DRAGDROP_S_DROP], MOVE, S_OK, None, 0);
+        assert_eq!(drag(&ctx, &mut memory, COPY | MOVE), (DRAGDROP_S_DROP, MOVE));
+        assert_eq!(
+            calls(&log),
+            [
+                ("QueryContinueDrag", MK_LBUTTON),
+                ("DragEnter", COPY | MOVE),
+                ("GiveFeedback", MOVE),
+                ("DragOver", COPY | MOVE),
+                ("GiveFeedback", MOVE),
+                ("QueryContinueDrag", MK_LBUTTON),
+                ("DragOver", COPY | MOVE),
+                ("GiveFeedback", MOVE),
+                ("QueryContinueDrag", MK_LBUTTON),
+                ("DragOver", COPY | MOVE),
+                ("GiveFeedback", MOVE),
+                // The button let go: the source drops.
+                ("QueryContinueDrag", 0),
+                ("Drop", COPY | MOVE),
+            ]
+        );
+        assert!(!ctx.shared.borrow().gui.shown.in_drag());
+    }
+
     #[test]
     fn a_window_that_takes_files_the_old_way_gets_them_dropped() {
         // No drop target, DragAcceptFiles: a drag carrying CF_HDROP is a
