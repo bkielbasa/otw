@@ -1,0 +1,120 @@
+//! A .NET 8 WinForms program's common controls keep W text past the code
+//! page (#717): OtwForms (scripts/guests/dotnet/winforms) run with
+//! `unicode` shows a ToolStrip, StatusStrip, TreeView, ListView with
+//! columns and a custom-format DateTimePicker, and raw status bar,
+//! toolbar and rebar controls, all holding "Zażółć 😀 漢字", in a window
+//! titled so (#727). It reads every text back through the W messages and
+//! reports any that changed. Its own process: the test sets the OTW_*
+//! variables the runner reads.
+//!
+//! The program is built, not kept in the repository (see
+//! tests/dotnet_winforms.rs); without it and without a .NET SDK the test
+//! says "skipping" and passes.
+
+#[path = "common/stubs.rs"]
+mod stubs;
+
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+
+const APP: &str = "OtwForms";
+
+/// The published program's folder, built if it is not there and an SDK is.
+fn program_folder() -> Option<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let folder = std::env::var_os("OTW_DOTNET_GUESTS").map(PathBuf::from).unwrap_or_else(|| root.join("target/dotnet")).join(APP);
+    if !folder.join(format!("{APP}.exe")).is_file() {
+        let built = std::process::Command::new("bash").arg(root.join("scripts/build-dotnet-guests.sh")).status().is_ok_and(|s| s.success());
+        if !built || !folder.join(format!("{APP}.exe")).is_file() {
+            eprintln!("skipping: {APP} is not built and there is no .NET SDK to build it");
+            return None;
+        }
+    }
+    Some(folder)
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// #717: the same program's second form (with "unicode" after the
+/// report's name) holds "Zażółć 😀 漢字" in a ToolStrip, a StatusStrip, a
+/// TreeView, a details ListView and its column titles, a custom-format
+/// date picker, and a raw status bar, toolbar and rebar. What each
+/// control's W messages give back is the text given, whole (the report's
+/// "wtext NAME same ..."), and the controls draw it with linked fonts:
+/// the screenshot is kept with OTW_WINFORMS_SHOTS.
+#[test]
+#[ignore = "runs a .NET 8 WinForms program (CoreCLR's JIT under the emulator): slow; `make test-real`"]
+fn a_winforms_programs_common_controls_keep_unicode_text() {
+    let Some(folder) = program_folder() else {
+        return;
+    };
+    let _stubs = stubs::Watch::start();
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(900));
+        eprintln!("did not finish in 15 minutes");
+        std::process::exit(1);
+    });
+    let drive = std::env::temp_dir().join(format!("otw-dotnet-winforms-unicode-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(drive.join("TEMP")).unwrap();
+    copy_folder(&folder, &drive.join(APP));
+    // The linked fonts (Droid Sans Fallback, Noto Emoji) where they are:
+    // OTW_FONT_DIRS as given, else the repository's fonts folder.
+    if std::env::var_os("OTW_FONT_DIRS").is_none() {
+        let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+        std::env::set_var("OTW_FONT_DIRS", &fonts);
+    }
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    std::env::set_var("OTW_IDLE_EXIT", "120");
+    let shot = drive.join("unicode.ppm");
+    std::env::set_var("OTW_INPUT", format!("f OTW 300; t 4; s {}; k 27; t 30", shot.display()));
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    NestedLauncher::new().install(&shared);
+    let program = format!("C:\\{APP}\\{APP}.exe");
+    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt unicode").as_bytes(), shared).unwrap();
+    let exit = vm.run().expect("it exits cleanly").exit_code;
+
+    let report = fs::read_to_string(drive.join("TEMP/report.txt")).expect("the program's report");
+    if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
+        let _ = fs::create_dir_all(&keep);
+        let _ = fs::copy(&shot, Path::new(&keep).join("unicode.ppm"));
+        let _ = fs::write(Path::new(&keep).join("unicode-report.txt"), &report);
+    }
+    assert!(!report.contains("exception"), "{report}");
+    assert_eq!(exit, 0, "{report}");
+    let checked: Vec<&str> = report.lines().filter(|l| l.starts_with("wtext ")).collect();
+    for name in ["tree0", "tree1", "item0", "item1", "column0", "column1", "header0", "header1", "status0", "status1", "tool0", "tool0info", "tool1", "tool1info", "band", "date"] {
+        let line = checked.iter().find(|l| l.split(' ').nth(1) == Some(name)).unwrap_or_else(|| panic!("{name} in {report}"));
+        assert_eq!(line.split(' ').nth(2), Some("same"), "{line}\n{report}");
+    }
+    // The W lengths count UTF-16 units: SB_GETTEXTW's and
+    // SB_GETTEXTLENGTHW's, TB_GETBUTTONTEXTW's.
+    for line in report.lines().filter(|l| l.starts_with("slength") || l.starts_with("tlength")) {
+        let numbers: Vec<&str> = line.split(' ').collect();
+        let n = numbers.len();
+        assert!(numbers[n - 1] == numbers[n - 2], "{line}");
+    }
+    assert!(shot.is_file(), "the screenshot");
+}
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;
