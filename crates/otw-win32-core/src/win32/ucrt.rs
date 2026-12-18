@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod io;
+pub mod locale;
 mod process;
 pub mod runtime;
 pub mod x86;
@@ -92,6 +93,9 @@ pub struct State {
     umask: u32,
     /// The streams `_popen` made and the process handle of each (`process`).
     popen: HashMap<u32, u32>,
+    /// setlocale's locales (`locale`): LC_CTYPE converts wide text to
+    /// narrow (#782).
+    pub(crate) locales: locale::Locales,
 }
 
 /// The maths functions and how many arguments each takes: their
@@ -277,7 +281,16 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32) {
     }
 }
 
-fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {
+/// EILSEQ: a character the locale cannot convert.
+pub(crate) const EILSEQ: u32 = 42;
+
+/// How the C locale converts wide text to narrow now (setlocale's
+/// LC_CTYPE, #782).
+pub(crate) fn crt_ctype(ctx: &ApiContext) -> locale::Ctype {
+    state(ctx, |s| s.locales.ctype())
+}
+
+pub(crate) fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {
     let block = errno_block(ctx, memory);
     let _ = memory.write_u32(block, value);
 }
@@ -774,8 +787,12 @@ const FLOAT_PRECISION_LARGEST: usize = u16::MAX as usize;
 
 /// Format `format` (code units; `wide` says whether the output is wide)
 /// with arguments from `va`. `legacy_wide` makes %s and %c mean wide in a
-/// wide format, as in the Microsoft C library by default.
-fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy_wide: bool) -> Vec<u16> {
+/// wide format, as in the Microsoft C library by default. Narrow output
+/// has a wide string or character (`%ls`, `%lc`) in the C locale's
+/// LC_CTYPE (`ctype`): one it cannot convert ends it, Err with what was
+/// made until then (printf gives -1, #782). The narrow output's units
+/// are its bytes as `unicode::ansi_to_wide` gives them.
+fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy_wide: bool, ctype: locale::Ctype) -> Result<Vec<u16>, Vec<u16>> {
     let slot = memory.ptr_size();
     let mut args = VaList { at: va, slot };
     let mut out: Vec<u16> = Vec::new();
@@ -960,8 +977,17 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                     Some(w) => w,
                     None => (conversion == b'C') != (wide && legacy_wide),
                 };
-                let unit = if is_wide { value as u16 } else { unicode::ansi_to_wide(&[value as u8]).first().copied().unwrap_or(0) };
-                pad(&mut out, &[unit], width, left, None);
+                let units = if !is_wide {
+                    unicode::ansi_to_wide(&[value as u8])
+                } else if wide {
+                    vec![value as u16]
+                } else {
+                    match ctype.narrow(&[value as u16]) {
+                        Ok(bytes) => unicode::ansi_to_wide(&bytes),
+                        Err(_) => return Err(out),
+                    }
+                };
+                pad(&mut out, &units, width, left, None);
             }
             b's' | b'S' | b'Z' => {
                 let pointer = args.next(memory, slot);
@@ -971,6 +997,20 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                 };
                 let mut text: Vec<u16> = if pointer == 0 {
                     ascii("(null)")
+                } else if is_wide && !wide {
+                    // (The precision counts the bytes.)
+                    match ctype.narrow(&wstr(memory, pointer)) {
+                        Ok(mut bytes) => {
+                            if let Some(p) = precision {
+                                bytes.truncate(p);
+                            }
+                            unicode::ansi_to_wide(&bytes)
+                        }
+                        Err(before) => {
+                            out.extend(unicode::ansi_to_wide(&before));
+                            return Err(out);
+                        }
+                    }
                 } else if is_wide {
                     match precision {
                         Some(p) => {
@@ -1002,7 +1042,7 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
             other => out.push(other as u16),
         }
     }
-    out
+    Ok(out)
 }
 
 fn output_for(out: &[u16], wide: bool) -> Vec<u16> {
@@ -2379,7 +2419,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // `_seh_filter_dll` filters only C++ exceptions, which raise no
         // signal: it always searches on.
         "_seh_filter_exe" => ok(runtime::exception_filter(ctx, memory, p(0), arg(1)).unwrap_or(0) as u32 as u64),
-        "___mb_cur_max_func" => ok(1),
+        "___mb_cur_max_func" => ok(u64::from(crt_ctype(ctx).max_bytes())),
         "__p___argc" => {
             let (_, argc) = argv(ctx, memory, false);
             let block = static_block(ctx, memory, "argc_slot", 4);
@@ -2836,7 +2876,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_mbsinc" => ok(arg(0) + 1),
         "_mbsdec" => ok(if arg(1) > arg(0) { arg(1) - 1 } else { 0 }),
         "wcstombs" => {
-            let text = unicode::wide_to_ansi(&wstr(memory, arg(1)));
+            // In the C locale's LC_CTYPE; a character it cannot say:
+            // -1 and EILSEQ (#782).
+            let Ok(text) = crt_ctype(ctx).narrow(&wstr(memory, arg(1))) else {
+                set_errno(ctx, memory, EILSEQ);
+                return signed(-1);
+            };
             if p(0) == 0 {
                 return ok(text.len() as u64);
             }
@@ -3112,9 +3157,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(0)
         }
-        // ── Locale: the "C" locale ──
-        "setlocale" => ok(static_cstr(ctx, memory, b"C") as u64),
-        "_wsetlocale" => ok(static_wstr(ctx, memory, &ascii("C")) as u64),
+        // ── Locale: "C" until the program sets another (`locale`, #782) ──
+        "setlocale" | "_wsetlocale" => {
+            let wide = name == "_wsetlocale";
+            let asked = (p(1) != 0).then(|| if wide { String::from_utf16_lossy(&wstr(memory, arg(1))) } else { String::from_utf8_lossy(&cstr(memory, arg(1))).into_owned() });
+            match state(ctx, |s| s.locales.set(p(0), asked.as_deref())) {
+                Some(text) if wide => ok(static_wstr(ctx, memory, &ascii(&text)) as u64),
+                Some(text) => ok(static_cstr(ctx, memory, text.as_bytes()) as u64),
+                None => ok(0),
+            }
+        }
         "_create_locale" => {
             let block = alloc(ctx, 64);
             let _ = memory.write_bytes(block, &[0u8; 64]);
@@ -3702,7 +3754,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(c as u64)
         }
         "fputc" | "fputwc" => {
-            let bytes = if name == "fputwc" { unicode::wide_to_ansi(&[p(0) as u16]) } else { vec![p(0) as u8] };
+            // A wide character in the C locale; one it cannot convert:
+            // WEOF and EILSEQ (#782).
+            let bytes = if name == "fputwc" {
+                match crt_ctype(ctx).narrow(&[p(0) as u16]) {
+                    Ok(bytes) => bytes,
+                    Err(_) => {
+                        set_errno(ctx, memory, EILSEQ);
+                        return ok(0xFFFF);
+                    }
+                }
+            } else {
+                vec![p(0) as u8]
+            };
             match stream_write(ctx, arg(1), &bytes) {
                 Some(_) => {
                     // The next ones to this stream may go without the lock.
@@ -3793,7 +3857,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let snprintf_s = name.contains("vsn");
             let (max_count, fmt_at, va_at) = if snprintf_s { (arg(3), 4, 6) } else { (TRUNCATE, 3, 5) };
             let fmt = read_format(memory, arg(fmt_at), wide);
-            let text = output_for(&format(memory, &fmt, p(va_at), wide, options & 4 != 0), wide);
+            // (A wide character the locale cannot convert: -1, and the
+            // buffer with what came before it, #782.)
+            let (text, failed) = match format(memory, &fmt, p(va_at), wide, options & 4 != 0, crt_ctype(ctx)) {
+                Ok(text) => (output_for(&text, wide), false),
+                Err(before) => (output_for(&before, wide), true),
+            };
+            if failed {
+                set_errno(ctx, memory, EILSEQ);
+                if buffer != 0 && capacity > 0 {
+                    let kept = text.len().min(capacity as usize - 1);
+                    write_units(memory, buffer, &text[..kept], wide, true);
+                }
+                return signed(-1);
+            }
             let n = text.len() as u64;
             if trace_printf() {
                 eprintln!("[printf] {name} cap {capacity} fmt {:?} -> {:?}", String::from_utf16_lossy(&fmt), String::from_utf16_lossy(&text));
@@ -3842,8 +3919,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         | "__stdio_common_vfwprintf_s" => {
             let wide = name.contains("vfw");
             let fmt = read_format(memory, arg(2), wide);
-            let text = format(memory, &fmt, p(4), wide, arg(0) & 4 != 0);
-            let bytes = unicode::wide_to_ansi(&text);
+            // Narrow output's units are its bytes already; a wide one's
+            // go to the narrow stream in the C locale (#782). A character
+            // it cannot convert: what came before it, then -1.
+            let (text, mut failed) = match format(memory, &fmt, p(4), wide, arg(0) & 4 != 0, crt_ctype(ctx)) {
+                Ok(text) => (text, false),
+                Err(before) => (before, true),
+            };
+            let bytes = if wide {
+                match crt_ctype(ctx).narrow(&text) {
+                    Ok(bytes) => bytes,
+                    Err(before) => {
+                        failed = true;
+                        before
+                    }
+                }
+            } else {
+                unicode::wide_to_ansi(&text)
+            };
+            if failed {
+                let _ = stream_write(ctx, arg(1), &bytes);
+                set_errno(ctx, memory, EILSEQ);
+                return signed(-1);
+            }
             if trace_printf() {
                 eprintln!("[printf] {name} fmt {:?} -> {:?}", String::from_utf16_lossy(&fmt), String::from_utf16_lossy(&text));
             }
@@ -4716,7 +4814,7 @@ mod tests {
         memory.write_bytes(216, &120u64.to_le_bytes()).unwrap();
         let fmt: Vec<u16> = "[%s %ld]: %s|%5.2f".encode_utf16().collect();
         memory.write_bytes(224, &2.5f64.to_bits().to_le_bytes()).unwrap();
-        let out = format(&mut memory, &fmt, 200, false, false);
+        let out = format(&mut memory, &fmt, 200, false, false, locale::Ctype::C).unwrap();
         assert_eq!(String::from_utf16_lossy(&out), "[Parent 1]: hello| 2.50");
     }
 
@@ -4728,18 +4826,18 @@ mod tests {
         memory.write_bytes(200, &0x7FFF_FFFFu64.to_le_bytes()).unwrap();
         memory.write_bytes(208, &1u64.to_le_bytes()).unwrap();
         let fmt: Vec<u16> = "%*d".encode_utf16().collect();
-        assert_eq!(format(&mut memory, &fmt, 200, false, false).len(), PRINTF_LARGEST);
+        assert_eq!(format(&mut memory, &fmt, 200, false, false, locale::Ctype::C).unwrap().len(), PRINTF_LARGEST);
         memory.write_bytes(208, &1.5f64.to_bits().to_le_bytes()).unwrap();
         let fmt: Vec<u16> = "%.*f".encode_utf16().collect();
-        assert_eq!(format(&mut memory, &fmt, 200, false, false).len(), 2 + FLOAT_PRECISION_LARGEST);
+        assert_eq!(format(&mut memory, &fmt, 200, false, false, locale::Ctype::C).unwrap().len(), 2 + FLOAT_PRECISION_LARGEST);
         let fmt: Vec<u16> = "%.*d".encode_utf16().collect();
-        assert_eq!(format(&mut memory, &fmt, 200, false, false).len(), PRINTF_LARGEST);
+        assert_eq!(format(&mut memory, &fmt, 200, false, false, locale::Ctype::C).unwrap().len(), PRINTF_LARGEST);
         let fmt: Vec<u16> = "%999999999999999999999999999999d".encode_utf16().collect();
-        assert_eq!(format(&mut memory, &fmt, 208, false, false).len(), PRINTF_LARGEST);
+        assert_eq!(format(&mut memory, &fmt, 208, false, false, locale::Ctype::C).unwrap().len(), PRINTF_LARGEST);
         // An ordinary width as it was.
         let fmt: Vec<u16> = "%5d".encode_utf16().collect();
         memory.write_bytes(208, &42u64.to_le_bytes()).unwrap();
-        assert_eq!(String::from_utf16_lossy(&format(&mut memory, &fmt, 208, false, false)), "   42");
+        assert_eq!(String::from_utf16_lossy(&format(&mut memory, &fmt, 208, false, false, locale::Ctype::C).unwrap()), "   42");
     }
 
     #[test]

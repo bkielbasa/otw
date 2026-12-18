@@ -299,7 +299,22 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let mut text: Vec<u16> = if to_wide {
                 unicode::ansi_to_wide(&cstr(memory, arg(3)))
             } else {
-                unicode::wide_to_ansi(&wstr(memory, arg(3))).into_iter().map(u16::from).collect()
+                // In the C locale (#782): a character it cannot convert
+                // before `most` bytes is EILSEQ, the destination emptied.
+                match crt_ctype(ctx).narrow(&wstr(memory, arg(3))) {
+                    Ok(bytes) => bytes.into_iter().map(u16::from).collect(),
+                    Err(before) if limit != TRUNCATE && before.len() as u64 >= limit => before.into_iter().map(u16::from).collect(),
+                    Err(_) => {
+                        if destination != 0 && capacity > 0 {
+                            write_units(memory, destination, &[], false, true);
+                        }
+                        if out != 0 {
+                            let _ = memory.write_ptr(out, 0);
+                        }
+                        set_errno(ctx, memory, EILSEQ);
+                        return ok(u64::from(EILSEQ));
+                    }
+                }
             };
             if limit != TRUNCATE {
                 text.truncate(limit as usize);
@@ -437,6 +452,84 @@ mod tests {
         assert_eq!(value(&ctx, &mut m, "wcsxfrm", &[0x7000, 0x6000, 8]), 2);
         assert_eq!(wstr(&mut m, 0x7000), "zy".encode_utf16().collect::<Vec<_>>());
         assert_eq!(value(&ctx, &mut m, "wcsxfrm", &[0, 0x6000, 0]), 2);
+    }
+
+    fn put_wide(m: &mut Sparse, va: u32, text: &str) -> u64 {
+        unicode::write_wide(m, va, &text.encode_utf16().collect::<Vec<_>>(), true);
+        u64::from(va)
+    }
+
+    fn errno(ctx: &ApiContext, m: &mut Sparse) -> u32 {
+        let block = value(ctx, m, "_errno", &[]) as u32;
+        m.read_u32(block).unwrap()
+    }
+
+    /// `name(args)` after `setlocale(LC_ALL, locale)`: what setlocale gave.
+    fn set_locale(ctx: &ApiContext, m: &mut Sparse, locale: &[u8]) -> Vec<u8> {
+        m.write_bytes(0x9000, &[locale, &[0]].concat()).unwrap();
+        let name = value(ctx, m, "setlocale", &[0, 0x9000]);
+        assert_ne!(name, 0, "{locale:?}");
+        cstr(m, name)
+    }
+
+    /// #782: wcstombs, wcstombs_s and `%ls` in a narrow printf convert in
+    /// the C locale's LC_CTYPE, as Microsoft's C run-time does: in "C" a
+    /// character past U+00FF fails (-1, EILSEQ), in a code page locale it
+    /// is its best fit, and one with none fails.
+    #[test]
+    fn wide_text_goes_narrow_in_the_c_locale() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let turtle = put_wide(&mut m, 0x1000, "\u{17B}\u{F3}\u{142}w");
+        let beetle = put_wide(&mut m, 0x1100, "\u{436}\u{443}\u{43A}");
+        let latin = put_wide(&mut m, 0x1200, "caf\u{E9}");
+        let name = value(&ctx, &mut m, "setlocale", &[0, 0]);
+        assert_eq!(cstr(&mut m, name), b"C");
+        // "C": Latin-1 passes, Ż fails.
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0x2000, latin, 64]), 4);
+        assert_eq!(cstr(&mut m, 0x2000), b"caf\xE9");
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0x2000, turtle, 64]), u64::MAX);
+        assert_eq!(errno(&ctx, &mut m), EILSEQ);
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0, turtle, 0]), u64::MAX, "the length it needs: none");
+        assert_eq!(value(&ctx, &mut m, "wcstombs_s", &[0x3000, 0x2000, 64, turtle, TRUNCATE]), u64::from(EILSEQ));
+        assert_eq!(cstr(&mut m, 0x2000), b"", "the destination emptied");
+        // `%ls`: -1, the buffer with what came before.
+        m.write_bytes(0x4000, b"[%ls]\0").unwrap();
+        m.write_ptr(0x5000, turtle).unwrap();
+        assert_eq!(value(&ctx, &mut m, "__stdio_common_vsprintf", &[0, 0x6000, 64, 0x4000, 0, 0x5000]), u64::MAX);
+        assert_eq!(cstr(&mut m, 0x6000), b"[");
+        assert_eq!(value(&ctx, &mut m, "___mb_cur_max_func", &[]), 1);
+
+        // The user's code page: best fits.
+        assert_eq!(set_locale(&ctx, &mut m, b".ACP"), b"English_United States.1252");
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0, turtle, 0]), 4);
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0x2000, turtle, 64]), 4);
+        assert_eq!(cstr(&mut m, 0x2000), b"Z\xF3lw");
+        assert_eq!(value(&ctx, &mut m, "wcstombs_s", &[0x3000, 0x2000, 64, turtle, TRUNCATE]), 0);
+        assert_eq!(m.read_ptr(0x3000), Some(5));
+        assert_eq!(value(&ctx, &mut m, "__stdio_common_vsprintf", &[0, 0x6000, 64, 0x4000, 0, 0x5000]), 6);
+        assert_eq!(cstr(&mut m, 0x6000), b"[Z\xF3lw]");
+        // Cyrillic has no best fit in 1252.
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0x2000, beetle, 64]), u64::MAX);
+        m.write_ptr(0x5000, beetle).unwrap();
+        assert_eq!(value(&ctx, &mut m, "__stdio_common_vsprintf", &[0, 0x6000, 64, 0x4000, 0, 0x5000]), u64::MAX);
+
+        // Another code page: its own bytes.
+        assert_eq!(set_locale(&ctx, &mut m, b".1251"), b"English_United States.1251");
+        assert_eq!(value(&ctx, &mut m, "__stdio_common_vsprintf", &[0, 0x6000, 64, 0x4000, 0, 0x5000]), 5);
+        assert_eq!(cstr(&mut m, 0x6000), b"[\xE6\xF3\xEA]");
+        assert_eq!(set_locale(&ctx, &mut m, b"Polish"), b"Polish_Poland.1250");
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0x2000, turtle, 64]), 4);
+        assert_eq!(cstr(&mut m, 0x2000), b"\xAF\xF3\xB3w");
+        assert_eq!(set_locale(&ctx, &mut m, b".UTF8"), b"English_United States.utf8");
+        assert_eq!(value(&ctx, &mut m, "___mb_cur_max_func", &[]), 4);
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0x2000, turtle, 64]), 7);
+        // Back to "C".
+        assert_eq!(set_locale(&ctx, &mut m, b"C"), b"C");
+        assert_eq!(value(&ctx, &mut m, "wcstombs", &[0x2000, turtle, 64]), u64::MAX);
+        // A name it does not know: NULL.
+        m.write_bytes(0x9000, b"Klingon\0").unwrap();
+        assert_eq!(value(&ctx, &mut m, "setlocale", &[0, 0x9000]), 0);
     }
 }
 

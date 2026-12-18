@@ -74,8 +74,18 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             } else {
                 arg(1)
             };
-            match stream_write(ctx, file, &unicode::wide_to_ansi(&text)) {
-                Some(_) => ok(0),
+            // In the C locale: a character it cannot convert ends it,
+            // what came before written, WEOF and EILSEQ (#782).
+            let (bytes, failed) = match crt_ctype(ctx).narrow(&text) {
+                Ok(bytes) => (bytes, false),
+                Err(before) => (before, true),
+            };
+            match stream_write(ctx, file, &bytes) {
+                Some(_) if !failed => ok(0),
+                Some(_) => {
+                    set_errno(ctx, memory, EILSEQ);
+                    ok(WEOF)
+                }
                 None => ok(WEOF),
             }
         }
