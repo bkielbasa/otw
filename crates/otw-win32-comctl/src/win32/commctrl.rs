@@ -338,6 +338,7 @@ const BTNS_NOPREFIX: u8 = 0x20;
 const BTNS_SHOWTEXT: u8 = 0x40;
 const BTNS_WHOLEDROPDOWN: u8 = 0x80;
 const TBSTATE_INDETERMINATE: u8 = 0x10;
+const TBSTYLE_FLAT: u32 = 0x800;
 const TBSTYLE_LIST: u32 = 0x1000;
 const TBSTYLE_EX_DRAWDDARROWS: u32 = 0x1;
 const TBSTYLE_EX_MIXEDBUTTONS: u32 = 0x8;
@@ -353,6 +354,50 @@ const EDGE: i32 = 2;
 /// I_IMAGECALLBACK: the parent names the image.
 const I_IMAGECALLBACK: i32 = -1;
 const TBN_DROPDOWN: u32 = -710i32 as u32;
+/// The hot button is to change (NMTBHOTITEM); a non-zero answer keeps it.
+const TBN_HOTITEMCHANGE: u32 = -713i32 as u32;
+/// NMTBHOTITEM's dwFlags: why the hot button changes.
+const HICF_OTHER: u32 = 0x0;
+const HICF_MOUSE: u32 = 0x1;
+const HICF_ENTERING: u32 = 0x10;
+const HICF_LEAVING: u32 = 0x20;
+/// NMTBHOTITEM: NMHDR (a structure of its own), idOld, idNew, dwFlags.
+const NMTBHOTITEM: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::*;
+    crate::win32::x64::Layout::new(&[P, P, D, AlignP, D, D, D])
+};
+/// NMTBCUSTOMDRAW: NMCUSTOMDRAW (fields 0 to 9), hbrMonoDither,
+/// hbrLines, hpenLines, clrText, clrMark, clrTextHighlight, clrBtnFace,
+/// clrBtnHighlight, clrHighlightHotTrack, rcText, nStringBkMode,
+/// nHLStringBkMode, iListGap.
+const NMTBCUSTOMDRAW: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::*;
+    crate::win32::x64::Layout::new(&[P, P, D, AlignP, D, P, A(4), P, D, P, P, P, P, D, D, D, D, D, D, A(4), D, D, D])
+};
+const TBCD_TEXT: usize = 13;
+const TBCD_MARK: usize = 14;
+const TBCD_TEXT_HIGHLIGHT: usize = 15;
+const TBCD_BTNFACE: usize = 16;
+const TBCD_BTNHIGHLIGHT: usize = 17;
+const TBCD_HOTTRACK: usize = 18;
+const TBCD_RCTEXT: usize = 19;
+const TBCD_STRINGBKMODE: usize = 20;
+const TBCD_HLSTRINGBKMODE: usize = 21;
+/// The toolbar's own NM_CUSTOMDRAW answers (high word): no edges around
+/// buttons, the hot button in clrHighlightHotTrack with clrTextHighlight
+/// text, no shift of a pressed one's image and label, no marked look, a
+/// disabled label not embossed, no themed background.
+const TBCDRF_NOEDGES: u32 = 0x1_0000;
+const TBCDRF_HILITEHOTTRACK: u32 = 0x2_0000;
+const TBCDRF_NOOFFSET: u32 = 0x4_0000;
+const TBCDRF_NOETCHEDEFFECT: u32 = 0x10_0000;
+const TBCDRF_NOBACKGROUND: u32 = 0x40_0000;
+/// NMCUSTOMDRAW's uItemState bits a toolbar sets.
+const CDIS_SELECTED: u32 = 0x1;
+const CDIS_DISABLED: u32 = 0x4;
+const CDIS_CHECKED: u32 = 0x8;
+const CDIS_HOT: u32 = 0x40;
+const CDIS_INDETERMINATE: u32 = 0x100;
 const CCS_NORESIZE: u32 = 0x4;
 const CCS_NOPARENTALIGN: u32 = 0x8;
 const CCS_NODIVIDER: u32 = 0x40;
@@ -395,6 +440,12 @@ pub struct Toolbar {
     /// TB_SETBUTTONWIDTH's limits (-1: none).
     cx_min: i32,
     cx_max: i32,
+    /// The hot button (under the pointer in a flat or themed toolbar,
+    /// or TB_SETHOTITEM's), by index (#751).
+    hot: Option<usize>,
+    /// TB_SETANCHORHIGHLIGHT: the hot button stays when the pointer
+    /// leaves the buttons.
+    anchor: bool,
 }
 
 impl Default for Toolbar {
@@ -415,6 +466,8 @@ impl Default for Toolbar {
             max_text_rows: 1,
             cx_min: -1,
             cx_max: -1,
+            hot: None,
+            anchor: false,
         }
     }
 }
@@ -832,6 +885,13 @@ struct Label {
     disabled: bool,
     /// TBSTATE_INDETERMINATE: grey.
     indeterminate: bool,
+    /// Its colour when enabled (button text, or the parent's clrText,
+    /// clrTextHighlight for a hot button with TBCDRF_HILITEHOTTRACK).
+    colour: Rgb,
+    /// The white of a disabled one's embossing (clrBtnHighlight), and
+    /// whether it is embossed at all (not with TBCDRF_NOETCHEDEFFECT).
+    highlight: Rgb,
+    etched: bool,
 }
 
 /// A label cut to `room` pixels with "..." after what fits
@@ -858,30 +918,32 @@ fn fit_label(ctx: &ApiContext, text: &[u16], room: i32) -> Vec<u16> {
     dots
 }
 
-/// The labels the toolbar's buttons show, laid out.
-fn labels(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics, rects: &[Rect]) -> Vec<Option<Label>> {
+/// A button's label laid out in its rectangle (None: it shows none).
+fn label_for(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect) -> Option<Label> {
+    if rect.is_empty() || button.style & BTNS_SEP != 0 || !shows_label(toolbar, button) {
+        return None;
+    }
     let face = label_face();
-    toolbar
-        .buttons
-        .iter()
-        .zip(rects)
-        .map(|(button, rect)| {
-            if rect.is_empty() || button.style & BTNS_SEP != 0 || !shows_label(toolbar, button) {
-                return None;
-            }
-            let r = text_rect(toolbar, m, button, *rect);
-            let shown = fit_label(ctx, &shown_label(&button.text, button.style & BTNS_NOPREFIX != 0), r.width());
-            let line = crate::win32::ttfont::FaceLine::new(ctx, face, &shown);
-            let at = text_origin(m, r, line.width(face));
-            Some(Label {
-                line,
-                at,
-                clip: r,
-                disabled: button.state & TBSTATE_ENABLED == 0,
-                indeterminate: button.state & TBSTATE_INDETERMINATE != 0,
-            })
-        })
-        .collect()
+    let r = text_rect(toolbar, m, button, rect);
+    let shown = fit_label(ctx, &shown_label(&button.text, button.style & BTNS_NOPREFIX != 0), r.width());
+    let line = crate::win32::ttfont::FaceLine::new(ctx, face, &shown);
+    let at = text_origin(m, r, line.width(face));
+    Some(Label {
+        line,
+        at,
+        clip: r,
+        disabled: button.state & TBSTATE_ENABLED == 0,
+        indeterminate: button.state & TBSTATE_INDETERMINATE != 0,
+        colour: sys_color(18),
+        highlight: sys_color(20),
+        etched: true,
+    })
+}
+
+/// The labels the toolbar's buttons show, laid out.
+#[cfg(test)]
+fn labels(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics, rects: &[Rect]) -> Vec<Option<Label>> {
+    toolbar.buttons.iter().zip(rects).map(|(button, rect)| label_for(ctx, toolbar, m, button, *rect)).collect()
 }
 
 /// Draw the labels (Wine's TOOLBAR_DrawString): button text, a disabled
@@ -892,27 +954,227 @@ fn draw_labels(p: &mut user::Painter<'_>, labels: &[Option<Label>]) {
     for label in labels.iter().flatten() {
         let saved = p.clip.clone();
         let (x, y) = label.at;
-        if label.disabled {
+        if label.disabled && label.etched {
             // The white copy cut at the rectangle moved with it.
             p.clip = saved.intersect_rect(&label.clip.offset(1, 1).offset(p.ox, p.oy));
-            p.line_in(face, x + 1, y + 1, &label.line, sys_color(20));
+            p.line_in(face, x + 1, y + 1, &label.line, label.highlight);
         }
-        let colour = if label.disabled || label.indeterminate { sys_color(16) } else { sys_color(18) };
+        let colour = if label.disabled || label.indeterminate { sys_color(16) } else { label.colour };
         p.clip = saved.intersect_rect(&label.clip.offset(p.ox, p.oy));
         p.line_in(face, x, y, &label.line, colour);
         p.clip = saved;
     }
 }
 
+/// What a toolbar draws a button with: the colours the parent may change
+/// at CDDS_ITEMPREPAINT (as COLORREFs) and the text rectangle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ItemColours {
+    text: u32,
+    mark: u32,
+    text_highlight: u32,
+    face: u32,
+    highlight: u32,
+    hot_track: u32,
+}
+
+impl Default for ItemColours {
+    /// Wine's TOOLBAR_DrawButton: button text, highlight, highlight text,
+    /// face and highlight; no hot-track colour.
+    fn default() -> Self {
+        let colorref = |index| crate::win32::gfx::rgb_to_colorref(sys_color(index));
+        Self { text: colorref(18), mark: colorref(13), text_highlight: colorref(14), face: colorref(15), highlight: colorref(20), hot_track: 0 }
+    }
+}
+
+/// A toolbar's NM_CUSTOMDRAW (#751): one NMTBCUSTOMDRAW in the process's
+/// layout, sent to the toolbar's notify window.
+struct CustomDraw {
+    block: u32,
+    hwnd: u32,
+    parent: u32,
+    id: u32,
+    hdc: u32,
+}
+
+impl CustomDraw {
+    fn new(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) -> Option<Self> {
+        let (parent, id) = notify_parent(ctx, hwnd);
+        if parent == 0 {
+            return None;
+        }
+        let block = user::scratch(ctx, NMTBCUSTOMDRAW.size(memory.ptr_size() == 8));
+        (block != 0).then_some(Self { block, hwnd, parent, id, hdc })
+    }
+
+    /// Ask the parent at `stage` of `rect`: the whole toolbar's (all else
+    /// zero, as Wine sends it), or a button's (`item`: its command, CDIS_*
+    /// state, dwData, text rectangle and colours). Its answer, and the
+    /// colours and text rectangle as it left them.
+    fn ask(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: Option<(u32, u32, u32, Rect, ItemColours)>) -> (u32, ItemColours, Rect) {
+        use crate::win32::header::{NMCD_HDC, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE, NM_CUSTOMDRAW};
+        let size = NMTBCUSTOMDRAW.size(memory.ptr_size() == 8);
+        let _ = memory.write_bytes(self.block, &vec![0u8; size as usize]);
+        let view = crate::win32::x64::View::new(memory, &NMTBCUSTOMDRAW, self.block);
+        for (field, value) in [(0, self.hwnd), (1, self.id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, self.hdc)] {
+            view.set(memory, field, value);
+        }
+        let _ = gdi::write_rect(memory, view.at(NMCD_RECT), rect);
+        let (text_rect, colours) = match item {
+            Some((command, state, data, text_rect, c)) => {
+                for (field, value) in [
+                    (NMCD_ITEM, command),
+                    (NMCD_STATE, state),
+                    (NMCD_LPARAM, data),
+                    (TBCD_TEXT, c.text),
+                    (TBCD_MARK, c.mark),
+                    (TBCD_TEXT_HIGHLIGHT, c.text_highlight),
+                    (TBCD_BTNFACE, c.face),
+                    (TBCD_BTNHIGHLIGHT, c.highlight),
+                    (TBCD_HOTTRACK, c.hot_track),
+                    // TRANSPARENT, OPAQUE.
+                    (TBCD_STRINGBKMODE, 1),
+                    (TBCD_HLSTRINGBKMODE, 2),
+                ] {
+                    view.set(memory, field, value);
+                }
+                let _ = gdi::write_rect(memory, view.at(TBCD_RCTEXT), text_rect);
+                (text_rect, c)
+            }
+            None => (Rect::new(0, 0, 0, 0), ItemColours::default()),
+        };
+        let answer = user::send(ctx, memory, self.parent, WM_NOTIFY, self.id, self.block);
+        if item.is_none() {
+            return (answer, colours, text_rect);
+        }
+        let colours = ItemColours {
+            text: view.get32(memory, TBCD_TEXT),
+            mark: view.get32(memory, TBCD_MARK),
+            text_highlight: view.get32(memory, TBCD_TEXT_HIGHLIGHT),
+            face: view.get32(memory, TBCD_BTNFACE),
+            highlight: view.get32(memory, TBCD_BTNHIGHLIGHT),
+            hot_track: view.get32(memory, TBCD_HOTTRACK),
+        };
+        let text_rect = gdi::read_rect(memory, view.at(TBCD_RCTEXT)).unwrap_or(text_rect);
+        (answer, colours, text_rect)
+    }
+
+    fn end(self, ctx: &ApiContext) {
+        user::free_scratch(ctx, self.block);
+    }
+}
+
+/// A button's NMCUSTOMDRAW uItemState (Wine's TOOLBAR_TranslateState).
+fn item_state(button: &Button, hot: bool) -> u32 {
+    let mut state = 0;
+    if button.state & TBSTATE_CHECKED != 0 {
+        state |= CDIS_CHECKED;
+    }
+    if button.state & TBSTATE_PRESSED != 0 {
+        state |= CDIS_SELECTED;
+    }
+    if button.state & TBSTATE_ENABLED == 0 {
+        state |= CDIS_DISABLED;
+    }
+    if button.state & TBSTATE_INDETERMINATE != 0 {
+        state |= CDIS_INDETERMINATE;
+    }
+    if hot {
+        state |= CDIS_HOT;
+    }
+    state
+}
+
+/// The theme's TP_BUTTON state for a button's CDIS_* state (Wine's
+/// TOOLBAR_DrawButton): disabled, pressed, checked (hot or not), hot,
+/// normal.
+fn theme_state(state: u32) -> i32 {
+    if state & CDIS_DISABLED != 0 {
+        4
+    } else if state & CDIS_SELECTED != 0 {
+        3
+    } else if state & CDIS_CHECKED != 0 {
+        if state & CDIS_HOT != 0 { 6 } else { 5 }
+    } else if state & CDIS_HOT != 0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// Whether the toolbar tracks a hot button: a flat one (TBSTYLE_FLAT) or
+/// any in a themed program (Wine: `GetWindowTheme`).
+fn tracks_hot(ctx: &ApiContext, hwnd: u32) -> bool {
+    style_of(ctx, hwnd) & TBSTYLE_FLAT != 0 || ctx.shared.borrow().uxtheme.themed
+}
+
+/// Draw a button's face and frame (Wine's TOOLBAR_DrawButton and
+/// TOOLBAR_DrawFrame): the checked pattern (the face colour) when not
+/// hot; TBCDRF_HILITEHOTTRACK's hot colour; then, themed, the theme's
+/// button in its state, else a sunken edge when pressed or checked and a
+/// raised one (BDR_RAISEDINNER) when hot in a flat toolbar; the
+/// drop-down arrow.
+#[allow(clippy::too_many_arguments)]
+fn draw_face(p: &mut user::Painter<'_>, toolbar: &Toolbar, button: &Button, rect: Rect, state: u32, flags: u32, colours: &ItemColours, look: (bool, bool)) {
+    let (flat, themed) = look;
+    let hot = state & CDIS_HOT != 0;
+    if state & (CDIS_CHECKED | CDIS_INDETERMINATE) != 0 && !hot && !themed {
+        // The face colour the parent gave, else the light pattern.
+        let face = crate::win32::gfx::colorref_to_rgb(colours.face);
+        p.fill(rect.inflate(-1, -1), if colours.face == ItemColours::default().face { 0xE0E0E0 } else { face });
+    }
+    if hot && flags & TBCDRF_HILITEHOTTRACK != 0 {
+        p.fill(rect, crate::win32::gfx::colorref_to_rgb(colours.hot_track));
+    }
+    if themed {
+        if flags & TBCDRF_NOBACKGROUND == 0 {
+            use crate::win32::uxtheme::look;
+            let part = if has_arrow(toolbar, button) { 3 } else { 1 };
+            if let Some(found) = look::look(look::Class::Toolbar, part, theme_state(state)) {
+                crate::win32::uxtheme::draw::draw(p, &found, rect);
+            }
+        }
+    } else if flags & TBCDRF_NOEDGES == 0 {
+        if state & (CDIS_SELECTED | CDIS_CHECKED) != 0 {
+            p.edge(rect, sys_color(16), sys_color(16), sys_color(20), sys_color(20));
+        } else if hot && flat {
+            let (white, shadow) = (crate::win32::gfx::colorref_to_rgb(colours.highlight), sys_color(16));
+            p.hline(rect.left, rect.right - 1, rect.top, white);
+            p.vline(rect.left, rect.top, rect.bottom - 1, white);
+            p.hline(rect.left, rect.right, rect.bottom - 1, shadow);
+            p.vline(rect.right - 1, rect.top, rect.bottom, shadow);
+        }
+    }
+    if has_arrow(toolbar, button) {
+        let ax = rect.right - DROPDOWN_ARROW + 3;
+        let ay = rect.top + rect.height() / 2 - 1;
+        for i in 0..3 {
+            p.hline(ax + i, ax + 5 - i, ay + i, if button.state & TBSTATE_ENABLED != 0 { 0 } else { sys_color(16) });
+        }
+    }
+}
+
+/// Paint the toolbar (Wine's TOOLBAR_Refresh): the background and
+/// divider, then the parent custom-draws (NM_CUSTOMDRAW, #751): the
+/// whole first (CDDS_PREPAINT; CDRF_SKIPDEFAULT draws no buttons); with
+/// CDRF_NOTIFYITEMDRAW each button but separators (CDDS_ITEMPREPAINT,
+/// NMTBCUSTOMDRAW: its command, state, dwData, colours and text
+/// rectangle), drawn in the colours it leaves and as its TBCDRF_* answer
+/// says, or not at all (CDRF_SKIPDEFAULT); CDDS_ITEMPOSTPAINT and
+/// CDDS_POSTPAINT when asked for. The hot button (#751) is raised in a
+/// flat toolbar, in the theme's hot state when themed, and shows its
+/// image from the hot list.
 fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    use crate::win32::header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT};
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let toolbar = with_toolbar(ctx, hwnd, |t| t.clone());
     let rects = rects(ctx, hwnd);
     let m = metrics(ctx, hwnd);
-    let labels = labels(ctx, &toolbar, &m, &rects);
     let (width, height) = client(ctx, hwnd);
     let divider = style_of(ctx, hwnd) & CCS_NODIVIDER == 0;
+    let flat = style_of(ctx, hwnd) & TBSTYLE_FLAT != 0;
+    let themed = ctx.shared.borrow().uxtheme.themed;
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
@@ -921,55 +1183,167 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 p.hline(0, width, 0, sys_color(16));
                 p.hline(0, width, 1, sys_color(20));
             }
-            for (button, rect) in toolbar.buttons.iter().zip(&rects) {
-                if rect.is_empty() {
-                    continue;
-                }
-                if button.style & BTNS_SEP != 0 {
+        });
+    }
+    let draw = CustomDraw::new(ctx, memory, hwnd, hdc);
+    let client = Rect::new(0, 0, width, height);
+    let base = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, client, None).0);
+    if base & CDRF_SKIPDEFAULT == 0 {
+        for (index, (button, rect)) in toolbar.buttons.iter().zip(&rects).enumerate() {
+            let rect = *rect;
+            if rect.is_empty() {
+                continue;
+            }
+            if button.style & BTNS_SEP != 0 {
+                // Separators are not custom-drawn.
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| {
                     let x = rect.left + rect.width() / 2 - 1;
                     p.vline(x, rect.top + 1, rect.bottom - 1, sys_color(16));
                     p.vline(x + 1, rect.top + 1, rect.bottom - 1, sys_color(20));
-                    continue;
-                }
-                let down = button.state & (TBSTATE_PRESSED | TBSTATE_CHECKED) != 0;
-                if button.state & TBSTATE_CHECKED != 0 {
-                    p.fill(rect.inflate(-1, -1), 0xE0E0E0);
-                }
-                if down {
-                    p.edge(*rect, sys_color(16), sys_color(16), sys_color(20), sys_color(20));
-                }
-                if has_arrow(&toolbar, button) {
-                    let ax = rect.right - DROPDOWN_ARROW + 3;
-                    let ay = rect.top + rect.height() / 2 - 1;
-                    for i in 0..3 {
-                        p.hline(ax + i, ax + 5 - i, ay + i, if button.state & TBSTATE_ENABLED != 0 { 0 } else { sys_color(16) });
-                    }
+                });
+                continue;
+            }
+            let hot = toolbar.hot == Some(index) && (flat || themed);
+            let state = item_state(button, hot);
+            let mut colours = ItemColours::default();
+            let mut flags = 0;
+            let mut item_answer = 0;
+            let mut text_rect = text_rect(&toolbar, &m, button, rect);
+            if let Some(draw) = draw.as_ref().filter(|_| base & CDRF_NOTIFYITEMDRAW != 0) {
+                let (answer, given, given_rect) = draw.ask(ctx, memory, CDDS_ITEMPREPAINT, rect, Some((button.command, state, button.data, text_rect, colours)));
+                item_answer = answer & 0xFFFF;
+                flags = answer & 0xFFFF_0000;
+                colours = given;
+                // Only its right and bottom may change (Wine).
+                text_rect = Rect::new(text_rect.left, text_rect.top, given_rect.right, given_rect.bottom);
+            }
+            if item_answer & CDRF_SKIPDEFAULT != 0 {
+                continue;
+            }
+            // TBCDRF_NOOFFSET: a pressed or checked button's label and
+            // image stay where they are.
+            let placed = if flags & TBCDRF_NOOFFSET != 0 { Button { state: button.state & !(TBSTATE_PRESSED | TBSTATE_CHECKED), ..button.clone() } } else { button.clone() };
+            let label = label_for(ctx, &toolbar, &m, &placed, rect).map(|mut label| {
+                label.clip = Rect::new(label.clip.left, label.clip.top, label.clip.right.min(text_rect.right), label.clip.bottom.min(text_rect.bottom));
+                label.colour = crate::win32::gfx::colorref_to_rgb(if hot && flags & TBCDRF_HILITEHOTTRACK != 0 { colours.text_highlight } else { colours.text });
+                label.highlight = crate::win32::gfx::colorref_to_rgb(colours.highlight);
+                label.etched = flags & TBCDRF_NOETCHEDEFFECT == 0;
+                label
+            });
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| {
+                    draw_face(p, &toolbar, button, rect, state, flags, &colours, (flat, themed));
+                    draw_labels(p, &[label]);
+                });
+            }
+            // The image through the DC: the disabled list's for a
+            // disabled button, the hot list's for the hot one.
+            if button.image >= 0 {
+                let enabled = button.state & TBSTATE_ENABLED != 0;
+                let list = if !enabled && toolbar.disabled_list != 0 {
+                    toolbar.disabled_list
+                } else if hot && toolbar.hot_list != 0 {
+                    toolbar.hot_list
+                } else if toolbar.image_list != 0 {
+                    toolbar.image_list
+                } else {
+                    toolbar.own_list
+                };
+                let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).and_then(|l| l.images.get(button.image as usize).cloned());
+                if let Some(image) = image {
+                    let (x, y) = image_origin(&toolbar, &m, &placed, rect, (image.width, image.height));
+                    draw_image(ctx, memory, hdc, x, y, &image, None, !enabled && list != toolbar.disabled_list);
                 }
             }
-            draw_labels(p, &labels);
-        });
+            if let Some(draw) = draw.as_ref().filter(|_| item_answer & CDRF_NOTIFYPOSTPAINT != 0) {
+                draw.ask(ctx, memory, CDDS_ITEMPOSTPAINT, rect, Some((button.command, state, button.data, text_rect, colours)));
+            }
+        }
+        if let Some(draw) = draw.as_ref().filter(|_| base & CDRF_NOTIFYPOSTPAINT != 0) {
+            draw.ask(ctx, memory, CDDS_POSTPAINT, client, None);
+        }
     }
-    // Images through the DC.
-    for (button, rect) in toolbar.buttons.iter().zip(&rects) {
-        if rect.is_empty() || button.style & BTNS_SEP != 0 || button.image < 0 {
-            continue;
-        }
-        let enabled = button.state & TBSTATE_ENABLED != 0;
-        let list = if !enabled && toolbar.disabled_list != 0 {
-            toolbar.disabled_list
-        } else if toolbar.image_list != 0 {
-            toolbar.image_list
-        } else {
-            toolbar.own_list
-        };
-        let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).and_then(|l| l.images.get(button.image as usize).cloned());
-        if let Some(image) = image {
-            let (x, y) = image_origin(&toolbar, &m, button, *rect, (image.width, image.height));
-            draw_image(ctx, memory, hdc, x, y, &image, None, !enabled && list != toolbar.disabled_list);
-        }
+    if let Some(draw) = draw {
+        draw.end(ctx);
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// The button at (`x`, `y`) of the toolbar's client area that can be hot:
+/// not a separator, not hidden (Wine's TOOLBAR_InternalHitTest).
+fn button_at(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Option<usize> {
+    let rects = rects(ctx, hwnd);
+    with_toolbar(ctx, hwnd, |t| {
+        t.buttons.iter().zip(&rects).position(|(b, r)| !r.is_empty() && r.contains(x, y) && b.state & TBSTATE_HIDDEN == 0).filter(|&i| t.buttons[i].style & BTNS_SEP == 0)
+    })
+}
+
+/// Make button `new` hot (None: none), as Wine's TOOLBAR_SetHotItemEx:
+/// the parent is told first (TBN_HOTITEMCHANGE with NMTBHOTITEM: the old
+/// and new commands, `reason` with HICF_ENTERING when none was hot,
+/// HICF_LEAVING when none will be) and may refuse (a non-zero answer); a
+/// disabled button is never hot. The two buttons are drawn again.
+fn set_hot(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, new: Option<usize>, reason: u32) {
+    let (old, old_id, new_id, enabled) = with_toolbar(ctx, hwnd, |t| {
+        let command = |i: Option<usize>| i.and_then(|i| t.buttons.get(i)).map_or(0, |b| b.command);
+        (t.hot, command(t.hot), command(new), new.and_then(|i| t.buttons.get(i)).is_some_and(|b| b.state & TBSTATE_ENABLED != 0))
+    });
+    if old == new {
+        return;
+    }
+    let mut flags = reason;
+    if old.is_none() {
+        flags |= HICF_ENTERING;
+    }
+    if new.is_none() {
+        flags |= HICF_LEAVING;
+    }
+    let (parent, id) = notify_parent(ctx, hwnd);
+    let refused = parent != 0 && {
+        let block = user::scratch(ctx, 48);
+        let _ = memory.write_bytes(block, &[0u8; 48]);
+        let view = crate::win32::x64::View::new(memory, &NMTBHOTITEM, block);
+        for (field, value) in [(0, hwnd), (1, id), (2, TBN_HOTITEMCHANGE), (4, old_id), (5, new_id), (6, flags)] {
+            view.set(memory, field, value);
+        }
+        let answer = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+        user::free_scratch(ctx, block);
+        answer != 0
+    };
+    if refused {
+        return;
+    }
+    with_toolbar(ctx, hwnd, |t| t.hot = new.filter(|_| enabled));
+    invalidate(ctx, hwnd);
+}
+
+/// The pointer moved over the toolbar (Wine's TOOLBAR_MouseMove): the
+/// button under it is hot in a flat or themed toolbar (with anchor
+/// highlighting only another button, not none), and the toolbar watches
+/// for the pointer leaving (TrackMouseEvent TME_LEAVE) to make none hot.
+fn mouse_moved(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) {
+    let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+    if ctx.shared.borrow().gui.mouse_leave != hwnd {
+        // TRACKMOUSEEVENT { cbSize, TME_LEAVE, hwndTrack, 0 }.
+        let block = user::scratch(ctx, 32);
+        let _ = memory.write_bytes(block, &[0u8; 32]);
+        let size = if memory.ptr_size() == 8 { 24 } else { 16 };
+        let _ = memory.write_u32(block, size);
+        let _ = memory.write_u32(block + 4, 2);
+        let _ = memory.write_u32(block + 8, hwnd);
+        user::track_mouse_event(ctx, memory, block);
+        user::free_scratch(ctx, block);
+    }
+    if !tracks_hot(ctx, hwnd) {
+        return;
+    }
+    let hit = button_at(ctx, hwnd, x, y);
+    if !with_toolbar(ctx, hwnd, |t| t.anchor) || hit.is_some() {
+        set_hot(ctx, memory, hwnd, hit, HICF_MOUSE);
+    }
 }
 
 fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: u32, info: u32) -> u32 {
@@ -1051,6 +1425,19 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             invalidate(ctx, hwnd);
             0
         }
+        // WM_MOUSEMOVE: the button under the pointer is hot (#751).
+        0x0200 => {
+            mouse_moved(ctx, memory, hwnd, lparam);
+            0
+        }
+        // WM_MOUSELEAVE: none is hot, unless anchored (Wine's
+        // TOOLBAR_LeaveNotify).
+        0x02A3 => {
+            if with_toolbar(ctx, hwnd, |t| t.hot.is_some() && !t.anchor) {
+                set_hot(ctx, memory, hwnd, None, HICF_MOUSE);
+            }
+            0
+        }
         // WM_LBUTTONDOWN / DBLCLK: press a button.
         0x0201 | 0x0203 => {
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
@@ -1077,16 +1464,16 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     (0, hwnd),
                     (1, id),
                     (2, TBN_DROPDOWN),
-                    (3, button.command),
-                    (5, button.image as u32),
-                    (6, button.command),
-                    (7, button.state as u32),
-                    (8, button.style as u32),
-                    (9, button.data),
+                    (4, button.command),
+                    (6, button.image as u32),
+                    (7, button.command),
+                    (8, button.state as u32),
+                    (9, button.style as u32),
+                    (10, button.data),
                 ] {
                     view.set(memory, index, value);
                 }
-                let _ = gdi::write_rect(memory, view.at(13), r);
+                let _ = gdi::write_rect(memory, view.at(14), r);
                 with_toolbar(ctx, hwnd, |t| t.buttons[index].state |= TBSTATE_PRESSED);
                 invalidate(ctx, hwnd);
                 user::send(ctx, memory, parent, WM_NOTIFY, id, block);
@@ -1189,9 +1576,12 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             };
             with_toolbar(ctx, hwnd, |t| {
                 let at = if msg == 0x414 || msg == 0x444 { t.buttons.len() } else { (wparam as usize).min(t.buttons.len()) };
+                let count = new.len();
                 for (offset, button) in new.into_iter().enumerate() {
                     t.buttons.insert(at + offset, button);
                 }
+                // The hot button stays the same button.
+                t.hot = t.hot.map(|h| if h >= at { h + count } else { h });
             });
             // Labels size the buttons (TOOLBAR_InternalInsertButtonsT).
             measure_labels(ctx, hwnd);
@@ -1202,7 +1592,19 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         // TB_DELETEBUTTON
         0x416 => {
-            let removed = with_toolbar(ctx, hwnd, |t| (wparam as usize) < t.buttons.len() && { t.buttons.remove(wparam as usize); true });
+            let removed = with_toolbar(ctx, hwnd, |t| {
+                let index = wparam as usize;
+                if index >= t.buttons.len() {
+                    return false;
+                }
+                t.buttons.remove(index);
+                t.hot = t.hot.and_then(|h| match h.cmp(&index) {
+                    std::cmp::Ordering::Less => Some(h),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(h - 1),
+                });
+                true
+            });
             invalidate(ctx, hwnd);
             u32::from(removed)
         }
@@ -1319,7 +1721,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             old
         }
         0x431 => with_toolbar(ctx, hwnd, |t| t.image_list),
-        0x434 => with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.hot_list, lparam)),
+        0x434 => {
+            let old = with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.hot_list, lparam));
+            invalidate(ctx, hwnd);
+            old
+        }
         0x435 => with_toolbar(ctx, hwnd, |t| t.hot_list),
         0x436 => with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.disabled_list, lparam)),
         0x437 => with_toolbar(ctx, hwnd, |t| t.disabled_list),
@@ -1446,9 +1852,28 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             }
             if wide { text.len() as u32 } else { unicode::wide_to_ansi(&text).len() as u32 }
         }
-        // TB_GETHOTITEM, TB_SETHOTITEM
-        0x447 => u32::MAX,
-        0x448 => u32::MAX,
+        // TB_GETHOTITEM: the hot button's index (-1 for none, and always
+        // in a toolbar neither flat nor themed, as Wine has it).
+        0x447 => match with_toolbar(ctx, hwnd, |t| t.hot) {
+            Some(index) if tracks_hot(ctx, hwnd) => index as u32,
+            _ => u32::MAX,
+        },
+        // TB_SETHOTITEM(index), TB_SETHOTITEM2(index, HICF_* flags): the
+        // previous hot button's index (-1: none); an index past the
+        // buttons changes nothing, a negative one makes none hot.
+        0x448 | 0x45E => {
+            let (old, count) = with_toolbar(ctx, hwnd, |t| (t.hot, t.buttons.len()));
+            let index = wparam as i32;
+            if index >= 0 && index as usize >= count {
+                return old.map_or(u32::MAX, |i| i as u32);
+            }
+            let reason = if msg == 0x45E { lparam } else { HICF_OTHER };
+            set_hot(ctx, memory, hwnd, usize::try_from(index).ok(), reason);
+            old.map_or(u32::MAX, |i| i as u32)
+        }
+        // TB_SETANCHORHIGHLIGHT (the old setting), TB_GETANCHORHIGHLIGHT.
+        0x449 => u32::from(with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.anchor, wparam != 0))),
+        0x44A => u32::from(with_toolbar(ctx, hwnd, |t| t.anchor)),
         // TB_GETMAXSIZE
         0x453 => {
             let rects = rects(ctx, hwnd);
@@ -2454,9 +2879,9 @@ mod tests {
         let line = |ctx: &ApiContext| crate::win32::ttfont::FaceLine::new(ctx, face, &units);
         let clip = Rect::new(4, 2, 4 + line(&ctx).width(face), 2 + face.height);
         let labels = vec![
-            Some(Label { line: line(&ctx), at: (4, 2), clip, disabled: false, indeterminate: false }),
-            Some(Label { line: line(&ctx), at: (4, 22), clip: clip.offset(0, 20), disabled: true, indeterminate: false }),
-            Some(Label { line: line(&ctx), at: (4, 42), clip: Rect::new(4, 42, 20, 42 + face.height), disabled: false, indeterminate: false }),
+            Some(Label { line: line(&ctx), at: (4, 2), clip, disabled: false, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
+            Some(Label { line: line(&ctx), at: (4, 22), clip: clip.offset(0, 20), disabled: true, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
+            Some(Label { line: line(&ctx), at: (4, 42), clip: Rect::new(4, 42, 20, 42 + face.height), disabled: false, indeterminate: false, colour: sys_color(18), highlight: sys_color(20), etched: true }),
         ];
         let (w, h) = (clip.right + 40, 70);
         let mut surface = Surface::new(w, h, 32);
@@ -2472,5 +2897,416 @@ mod tests {
         assert!(count(20..40, 0..w, sys_color(20)) > 5, "over white");
         assert_eq!(count(20..40, 0..w, sys_color(18)), 0);
         assert!(count(40..60, 0..20, sys_color(18)) > 0 && count(40..60, 20..w, sys_color(18)) == 0, "cut at its rectangle");
+    }
+
+    // ── #751: the hot button and custom drawing ───────────────────────
+
+    /// The program's window that holds the toolbar, and its procedure.
+    const TB_PARENT: u32 = 0x600;
+    const TB_PARENT_PROC: u32 = 0x40_6000;
+    const TB_HWND: u32 = 0x700;
+
+    /// What the program's window procedure saw: TBN_HOTITEMCHANGE's idOld,
+    /// idNew and dwFlags; NM_CUSTOMDRAW's stage, dwItemSpec, uItemState,
+    /// rectangle and lItemlParam, and at a button's CDDS_ITEMPREPAINT the
+    /// colours, text rectangle and background modes it was given.
+    struct TbProgram {
+        memory: crate::win32::nt6::testing::Sparse,
+        ptr_size: u32,
+        hot: Vec<(u32, u32, u32)>,
+        refuse_hot: bool,
+        drawn: Vec<(u32, u32, u32, Rect, u32)>,
+        given: Vec<(ItemColours, Rect, u32, u32)>,
+        /// NM_CUSTOMDRAW's answers by stage, and colours it sets at
+        /// CDDS_ITEMPREPAINT: (field, COLORREF).
+        answers: HashMap<u32, u32>,
+        colours: Vec<(usize, u32)>,
+    }
+
+    impl TbProgram {
+        fn parent_proc(&mut self, msg: u32, lparam: u32) -> u32 {
+            if msg != WM_NOTIFY {
+                return 0;
+            }
+            use crate::win32::header::{NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE};
+            let code = crate::win32::x64::View::new(self, &crate::win32::x64::NMHDR, lparam).get32(self, 2);
+            if code == TBN_HOTITEMCHANGE {
+                let view = crate::win32::x64::View::new(self, &NMTBHOTITEM, lparam);
+                let seen = (view.get32(self, 4), view.get32(self, 5), view.get32(self, 6));
+                self.hot.push(seen);
+                return u32::from(self.refuse_hot);
+            }
+            if code != crate::win32::header::NM_CUSTOMDRAW {
+                return 0;
+            }
+            let view = crate::win32::x64::View::new(self, &NMTBCUSTOMDRAW, lparam);
+            let stage = view.get32(self, NMCD_STAGE);
+            let rect = gdi::read_rect(self, view.at(NMCD_RECT)).unwrap();
+            let seen = (stage, view.get32(self, NMCD_ITEM), view.get32(self, NMCD_STATE), rect, view.get32(self, NMCD_LPARAM));
+            self.drawn.push(seen);
+            if stage == crate::win32::header::CDDS_ITEMPREPAINT {
+                let colours = ItemColours {
+                    text: view.get32(self, TBCD_TEXT),
+                    mark: view.get32(self, TBCD_MARK),
+                    text_highlight: view.get32(self, TBCD_TEXT_HIGHLIGHT),
+                    face: view.get32(self, TBCD_BTNFACE),
+                    highlight: view.get32(self, TBCD_BTNHIGHLIGHT),
+                    hot_track: view.get32(self, TBCD_HOTTRACK),
+                };
+                let text_rect = gdi::read_rect(self, view.at(TBCD_RCTEXT)).unwrap();
+                let modes = (view.get32(self, TBCD_STRINGBKMODE), view.get32(self, TBCD_HLSTRINGBKMODE));
+                self.given.push((colours, text_rect, modes.0, modes.1));
+                for (field, value) in self.colours.clone() {
+                    view.set(self, field, value);
+                }
+            }
+            self.answers.get(&stage).copied().unwrap_or(0)
+        }
+
+        fn send(&mut self, ctx: &ApiContext, msg: u32, wparam: u32, lparam: u32) -> u32 {
+            toolbar_proc(ctx, self, TB_HWND, msg, wparam, lparam)
+        }
+
+        /// WM_MOUSEMOVE to (x, y) of the toolbar.
+        fn move_to(&mut self, ctx: &ApiContext, x: i32, y: i32) {
+            self.send(ctx, 0x0200, 0, (x as u32 & 0xFFFF) | ((y as u32) << 16));
+        }
+
+        fn hot_item(&mut self, ctx: &ApiContext) -> i32 {
+            self.send(ctx, 0x447, 0, 0) as i32
+        }
+
+        /// The toolbar painted: its window's surface.
+        fn paint(&mut self, ctx: &ApiContext) -> Surface {
+            self.send(ctx, 0x000F, 0, 0);
+            ctx.shared.borrow().gdi.surfaces[&TB_PARENT].clone()
+        }
+
+        fn rect_of(&mut self, ctx: &ApiContext, index: u32) -> Rect {
+            assert_eq!(self.send(ctx, 0x41D, index, 0x2_8000), 1, "TB_GETITEMRECT {index}");
+            gdi::read_rect(self, 0x2_8000).unwrap()
+        }
+    }
+
+    impl GuestMemory for TbProgram {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.ptr_size
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(func, TB_PARENT_PROC);
+            Some(self.parent_proc(args[1], args[3]))
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            assert_eq!(func, u64::from(TB_PARENT_PROC));
+            Some(u64::from(self.parent_proc(args[1] as u32, args[3] as u32)))
+        }
+    }
+
+    /// A toolbar of `style` in the program's window, both visible, with
+    /// buttons (image, command, state, style, label, dwData).
+    fn hot_toolbar(ptr_size: u32, style: u32, buttons: &[(i32, u32, u8, u8, &str, u32)]) -> (ApiContext, TbProgram) {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = ptr_size == 8;
+        {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            gui.windows.push(crate::win32::GuestWindow { hwnd: TB_PARENT, wndproc: TB_PARENT_PROC, class: "Program".into(), width: 640, height: 200, visible: true, ..Default::default() });
+            gui.windows.push(crate::win32::GuestWindow {
+                hwnd: TB_HWND,
+                parent: TB_PARENT,
+                class: "ToolbarWindow32".into(),
+                style: 0x5000_0000 | style | CCS_NORESIZE | CCS_NODIVIDER,
+                width: 600,
+                height: 40,
+                visible: true,
+                ..Default::default()
+            });
+        }
+        let mut program = TbProgram {
+            memory: crate::win32::nt6::testing::Sparse::new(ptr_size),
+            ptr_size,
+            hot: Vec::new(),
+            refuse_hot: false,
+            drawn: Vec::new(),
+            given: Vec::new(),
+            answers: HashMap::new(),
+            colours: Vec::new(),
+        };
+        let size = button_size(&program);
+        for (n, (image, command, state, style, text, data)) in buttons.iter().enumerate() {
+            let text_at = 0x3_0000 + n as u32 * 0x100;
+            let units: Vec<u16> = text.encode_utf16().collect();
+            unicode::write_wide(&mut program, text_at, &units, true);
+            let string = if text.is_empty() { u32::MAX } else { text_at };
+            crate::win32::x64::write_struct(&mut program, &TBBUTTON, 0x2_2000 + n as u32 * size, &[*image as u32, *command, *state as u32, *style as u32, 0, *data, string]);
+        }
+        assert_eq!(program.send(&ctx, 0x444, buttons.len() as u32, 0x2_2000), 1, "TB_ADDBUTTONSW");
+        (ctx, program)
+    }
+
+    const HOT_BUTTONS: [(i32, u32, u8, u8, &str, u32); 4] = [
+        (0, 101, TBSTATE_ENABLED, 0, "", 0x11),
+        (0, 0, 0, BTNS_SEP, "", 0),
+        (1, 103, 0, 0, "", 0x33),
+        (2, 104, TBSTATE_ENABLED, 0, "", 0x44),
+    ];
+
+    fn centre(r: Rect) -> (i32, i32) {
+        (r.left + r.width() / 2, r.top + r.height() / 2)
+    }
+
+    /// #751, as Wine's TOOLBAR_MouseMove and TOOLBAR_SetHotItemEx: in a
+    /// flat toolbar the button under the pointer is hot, the parent told
+    /// first (TBN_HOTITEMCHANGE: the old and new commands, HICF_MOUSE with
+    /// HICF_ENTERING from none, HICF_LEAVING to none); a separator is no
+    /// button, a disabled one is told but never hot; the toolbar watches
+    /// the pointer leave (TME_LEAVE) and WM_MOUSELEAVE makes none hot.
+    /// The parent may refuse. Both layouts.
+    #[test]
+    fn a_flat_toolbar_makes_the_button_under_the_pointer_hot() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut program) = hot_toolbar(ptr, TBSTYLE_FLAT, &HOT_BUTTONS);
+            let rects: Vec<Rect> = (0..4).map(|i| program.rect_of(&ctx, i)).collect();
+            assert_eq!(program.hot_item(&ctx), -1);
+            let (x, y) = centre(rects[0]);
+            program.move_to(&ctx, x, y);
+            assert_eq!(program.hot_item(&ctx), 0, "{ptr}");
+            assert_eq!(program.hot, [(0, 101, HICF_MOUSE | HICF_ENTERING)], "{ptr}");
+            assert_eq!(ctx.shared.borrow().gui.mouse_leave, TB_HWND, "it watches the pointer leave");
+            // The same button again: nothing new.
+            program.move_to(&ctx, x + 1, y);
+            assert_eq!(program.hot.len(), 1);
+            // Over the separator: none.
+            let (x, y) = centre(rects[1]);
+            program.move_to(&ctx, x, y);
+            assert_eq!((program.hot_item(&ctx), program.hot[1]), (-1, (101, 0, HICF_MOUSE | HICF_LEAVING)), "{ptr}");
+            // The disabled button: told, not hot.
+            let (x, y) = centre(rects[2]);
+            program.move_to(&ctx, x, y);
+            assert_eq!((program.hot_item(&ctx), program.hot[2]), (-1, (0, 103, HICF_MOUSE | HICF_ENTERING)), "{ptr}");
+            let (x, y) = centre(rects[3]);
+            program.move_to(&ctx, x, y);
+            assert_eq!(program.hot_item(&ctx), 3);
+            // The pointer leaves.
+            program.send(&ctx, 0x02A3, 0, 0);
+            assert_eq!((program.hot_item(&ctx), *program.hot.last().unwrap()), (-1, (104, 0, HICF_MOUSE | HICF_LEAVING)), "{ptr}");
+            // The parent refuses: none stays.
+            program.refuse_hot = true;
+            program.move_to(&ctx, x, y);
+            assert_eq!(program.hot_item(&ctx), -1, "refused");
+        }
+    }
+
+    /// #751: a toolbar neither flat nor themed has no hot button
+    /// (TB_GETHOTITEM -1, nothing told) but still watches the pointer
+    /// leave; a themed program's toolbar has one, flat or not.
+    #[test]
+    fn only_a_flat_or_themed_toolbar_has_a_hot_button() {
+        let (ctx, mut program) = hot_toolbar(4, 0, &HOT_BUTTONS);
+        let (x, y) = centre(program.rect_of(&ctx, 0));
+        program.move_to(&ctx, x, y);
+        assert_eq!((program.hot_item(&ctx), program.hot.len()), (-1, 0));
+        assert_eq!(ctx.shared.borrow().gui.mouse_leave, TB_HWND);
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        program.move_to(&ctx, x, y);
+        assert_eq!(program.hot_item(&ctx), 0, "themed");
+    }
+
+    /// #751, as Wine's TOOLBAR_SetHotItem: TB_SETHOTITEM gives the old hot
+    /// index (-1: none) and tells the parent (HICF_OTHER); an index past
+    /// the buttons changes nothing; -1 makes none hot. TB_SETHOTITEM2
+    /// takes the reason. With anchor highlighting (TB_SETANCHORHIGHLIGHT)
+    /// the hot button stays when the pointer leaves the buttons. Buttons
+    /// inserted or deleted before it keep it on the same button.
+    #[test]
+    fn tb_sethotitem_and_anchor_highlighting() {
+        let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT, &HOT_BUTTONS);
+        assert_eq!(program.send(&ctx, 0x448, 3, 0) as i32, -1, "none was hot");
+        assert_eq!((program.hot_item(&ctx), program.hot[0]), (3, (0, 104, HICF_OTHER | HICF_ENTERING)));
+        assert_eq!(program.send(&ctx, 0x448, 9, 0), 3, "past the buttons: the hot one");
+        assert_eq!(program.hot_item(&ctx), 3);
+        assert_eq!(program.send(&ctx, 0x45E, 0, HICF_MOUSE), 3, "TB_SETHOTITEM2");
+        assert_eq!(program.hot[1], (104, 101, HICF_MOUSE));
+        // A button inserted before it, then deleted.
+        crate::win32::x64::write_struct(&mut program, &TBBUTTON, 0x2_2000, &[0, 99, TBSTATE_ENABLED as u32, 0, 0, 0, u32::MAX]);
+        program.send(&ctx, 0x443, 0, 0x2_2000);
+        assert_eq!(program.hot_item(&ctx), 1, "the same button");
+        program.send(&ctx, 0x416, 0, 0);
+        assert_eq!(program.hot_item(&ctx), 0);
+        assert_eq!(program.send(&ctx, 0x448, u32::MAX, 0), 0);
+        assert_eq!(program.hot_item(&ctx), -1);
+        // Anchored: the separator and leaving keep it.
+        assert_eq!(program.send(&ctx, 0x449, 1, 0), 0, "TB_SETANCHORHIGHLIGHT");
+        assert_eq!(program.send(&ctx, 0x44A, 0, 0), 1);
+        let rects: Vec<Rect> = (0..2).map(|i| program.rect_of(&ctx, i)).collect();
+        let (x, y) = centre(rects[0]);
+        program.move_to(&ctx, x, y);
+        let (x, y) = centre(rects[1]);
+        program.move_to(&ctx, x, y);
+        program.send(&ctx, 0x02A3, 0, 0);
+        assert_eq!(program.hot_item(&ctx), 0, "anchored");
+    }
+
+    fn pixel(s: &Surface, x: i32, y: i32) -> u32 {
+        s.get(x, y).unwrap() & 0xFF_FFFF
+    }
+
+    fn count(s: &Surface, r: Rect, colour: u32) -> usize {
+        (r.left..r.right).flat_map(|x| (r.top..r.bottom).map(move |y| (x, y))).filter(|&(x, y)| pixel(s, x, y) == colour).count()
+    }
+
+    /// An image list of `colours.len()` 16 x 15 images, each one colour.
+    fn solid_list(ctx: &ApiContext, colours: &[u32]) -> u32 {
+        let mut list = ImageList::new(16, 15, 0, 4, 4);
+        list.push(colours.iter().map(|&c| IconImage { width: 16, height: 15, pixels: vec![Some(c); 16 * 15] }).collect());
+        add_image_list(ctx, list)
+    }
+
+    /// #751, as Wine's TOOLBAR_DrawFrame: a flat toolbar's hot button is
+    /// raised (BDR_RAISEDINNER: white top and left, shadow bottom and
+    /// right), the others flat; its image comes from the hot list
+    /// (TB_SETHOTIMAGELIST). Themed, the hot button is the theme's
+    /// TP_BUTTON in TS_HOT.
+    #[test]
+    fn the_hot_button_is_raised_and_shows_its_hot_image() {
+        let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT, &HOT_BUTTONS);
+        let (normal, hot) = (solid_list(&ctx, &[0x0000FF, 0x0000FF, 0x0000FF]), solid_list(&ctx, &[0xFF0000, 0xFF0000, 0xFF0000]));
+        program.send(&ctx, 0x430, 0, normal);
+        program.send(&ctx, 0x434, 0, hot);
+        let r = program.rect_of(&ctx, 0);
+        let s = program.paint(&ctx);
+        assert_eq!((pixel(&s, r.left, r.top), pixel(&s, r.right - 1, r.bottom - 1)), (sys_color(15), sys_color(15)), "not hot: flat");
+        let (cx, cy) = centre(r);
+        assert_eq!(pixel(&s, cx, cy), 0x0000FF, "its image");
+        program.move_to(&ctx, cx, cy);
+        let s = program.paint(&ctx);
+        assert_eq!((pixel(&s, r.left, r.top + 3), pixel(&s, r.left + 3, r.top)), (sys_color(20), sys_color(20)), "white top and left");
+        assert_eq!((pixel(&s, r.right - 1, r.top + 3), pixel(&s, r.left + 3, r.bottom - 1)), (sys_color(16), sys_color(16)), "shadow right and bottom");
+        assert_eq!(pixel(&s, cx, cy), 0xFF0000, "the hot image");
+        let other = program.rect_of(&ctx, 3);
+        assert_eq!(pixel(&s, centre(other).0, centre(other).1), 0x0000FF, "the others' images");
+        // Themed: the theme's hot button under the image.
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let s = program.paint(&ctx);
+        use crate::win32::uxtheme::look;
+        let mut want = Surface::new(r.width(), r.height(), 32);
+        let mut p = user::Painter { surface: &mut want, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, r.width(), r.height())), ox: 0, oy: 0 };
+        p.fill(Rect::new(0, 0, r.width(), r.height()), sys_color(15));
+        crate::win32::uxtheme::draw::draw(&mut p, &look::look(look::Class::Toolbar, 1, 2).unwrap(), Rect::new(0, 0, r.width(), r.height()));
+        for (x, y) in [(1, r.height() / 2), (r.width() / 2, 1), (2, 2), (r.width() - 2, r.height() - 2)] {
+            assert_eq!(pixel(&s, r.left + x, r.top + y), pixel(&want, x, y), "the theme's at {x}, {y}");
+        }
+        assert_ne!(pixel(&want, 2, 2), sys_color(15), "the theme's hot look shows");
+    }
+
+    /// #751, as Wine's TOOLBAR_Refresh and TOOLBAR_DrawButton: painting
+    /// asks the parent NM_CUSTOMDRAW with an NMTBCUSTOMDRAW: the whole
+    /// (CDDS_PREPAINT, the client rectangle, nothing else); answered
+    /// CDRF_NOTIFYITEMDRAW, each button but separators (CDDS_ITEMPREPAINT:
+    /// its rectangle, command, CDIS_* state and dwData, the system's
+    /// colours, its text rectangle, TRANSPARENT and OPAQUE); post-paints
+    /// when asked for; a skipped button (CDRF_SKIPDEFAULT) gets none.
+    /// Both layouts.
+    #[test]
+    fn a_toolbar_asks_its_parent_to_custom_draw() {
+        use crate::win32::header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT};
+        assert_eq!((NMTBCUSTOMDRAW.size(false), NMTBCUSTOMDRAW.size(true)), (112, 160));
+        assert_eq!((NMTBHOTITEM.size(false), NMTBHOTITEM.size(true)), (24, 40));
+        for ptr in [4u32, 8] {
+            let mut buttons = HOT_BUTTONS;
+            buttons[3].2 |= TBSTATE_CHECKED;
+            let (ctx, mut program) = hot_toolbar(ptr, TBSTYLE_FLAT, &buttons);
+            let rects: Vec<Rect> = (0..4).map(|i| program.rect_of(&ctx, i)).collect();
+            let (x, y) = centre(rects[0]);
+            program.move_to(&ctx, x, y);
+            program.paint(&ctx);
+            assert_eq!(program.drawn, [(CDDS_PREPAINT, 0, 0, Rect::new(0, 0, 600, 40), 0)], "{ptr}: the whole only");
+            program.drawn.clear();
+            program.answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT);
+            program.answers.insert(CDDS_ITEMPREPAINT, CDRF_NOTIFYPOSTPAINT);
+            program.paint(&ctx);
+            let client = Rect::new(0, 0, 600, 40);
+            assert_eq!(
+                program.drawn,
+                [
+                    (CDDS_PREPAINT, 0, 0, client, 0),
+                    (CDDS_ITEMPREPAINT, 101, CDIS_HOT, rects[0], 0x11),
+                    (CDDS_ITEMPOSTPAINT, 101, CDIS_HOT, rects[0], 0x11),
+                    (CDDS_ITEMPREPAINT, 103, CDIS_DISABLED, rects[2], 0x33),
+                    (CDDS_ITEMPOSTPAINT, 103, CDIS_DISABLED, rects[2], 0x33),
+                    (CDDS_ITEMPREPAINT, 104, CDIS_CHECKED, rects[3], 0x44),
+                    (CDDS_ITEMPOSTPAINT, 104, CDIS_CHECKED, rects[3], 0x44),
+                    (CDDS_POSTPAINT, 0, 0, client, 0),
+                ],
+                "{ptr}"
+            );
+            let (colours, text_rect, mode, hl_mode) = program.given[0];
+            assert_eq!(colours, ItemColours::default(), "{ptr}");
+            assert_eq!(colours.text, crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+            assert_eq!((mode, hl_mode), (1, 2), "TRANSPARENT, OPAQUE");
+            assert!(rects[0].contains(text_rect.left, text_rect.top), "{text_rect:?} in {:?}", rects[0]);
+            program.drawn.clear();
+            program.answers.insert(CDDS_ITEMPREPAINT, CDRF_SKIPDEFAULT | CDRF_NOTIFYPOSTPAINT);
+            program.paint(&ctx);
+            assert!(program.drawn.iter().all(|d| d.0 != CDDS_ITEMPOSTPAINT), "skipped: no post-paint");
+        }
+    }
+
+    /// #751: what the parent answers changes the drawing: CDRF_SKIPDEFAULT
+    /// at CDDS_PREPAINT draws no buttons (the checked one's pattern gone)
+    /// and asks no more; at CDDS_ITEMPREPAINT that button alone; its
+    /// clrText colours the label; TBCDRF_HILITEHOTTRACK fills the hot
+    /// button with clrHighlightHotTrack and writes its label in
+    /// clrTextHighlight; TBCDRF_NOEDGES leaves the hot button flat; a
+    /// changed clrBtnFace is the checked button's face.
+    #[test]
+    fn custom_draw_answers_change_how_buttons_are_drawn() {
+        use crate::win32::gfx::rgb_to_colorref;
+        use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT};
+        let buttons = [(-2, 1, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0), (-2, 2, TBSTATE_ENABLED | TBSTATE_CHECKED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Save", 0)];
+        let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT | TBSTYLE_LIST, &buttons);
+        let (open, save) = (program.rect_of(&ctx, 0), program.rect_of(&ctx, 1));
+        let s = program.paint(&ctx);
+        assert!(count(&s, open, sys_color(18)) > 10, "its label in button text");
+        assert!(count(&s, save, 0xE0E0E0) > 50, "the checked one's pattern");
+        program.answers.insert(CDDS_PREPAINT, CDRF_SKIPDEFAULT | CDRF_NOTIFYITEMDRAW);
+        let s = program.paint(&ctx);
+        assert_eq!((count(&s, open, sys_color(18)), count(&s, save, 0xE0E0E0)), (0, 0), "no buttons drawn");
+        assert_eq!(program.drawn.iter().filter(|d| d.0 == CDDS_ITEMPREPAINT).count(), 0, "nor asked about");
+        program.answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+        // clrText and clrBtnFace.
+        program.colours = vec![(TBCD_TEXT, rgb_to_colorref(0xCC0000)), (TBCD_BTNFACE, rgb_to_colorref(0x00CC00))];
+        let s = program.paint(&ctx);
+        assert!(count(&s, open, 0xCC0000) > 10 && count(&s, open, sys_color(18)) == 0, "the parent's text colour");
+        assert!(count(&s, save, 0x00CC00) > 50, "the parent's face colour");
+        // TBCDRF_HILITEHOTTRACK on the hot button.
+        let (x, y) = centre(open);
+        program.move_to(&ctx, x, y);
+        program.colours = vec![(TBCD_HOTTRACK, rgb_to_colorref(0x0000CC)), (TBCD_TEXT_HIGHLIGHT, rgb_to_colorref(0xFFFF00))];
+        program.answers.insert(CDDS_ITEMPREPAINT, TBCDRF_HILITEHOTTRACK);
+        let s = program.paint(&ctx);
+        assert!(count(&s, open, 0x0000CC) > 50, "clrHighlightHotTrack behind it");
+        assert!(count(&s, open, 0xFFFF00) > 10, "its label in clrTextHighlight");
+        assert_eq!(count(&s, save, 0x0000CC), 0, "only the hot one");
+        // TBCDRF_NOEDGES: no raised frame.
+        program.colours.clear();
+        program.answers.insert(CDDS_ITEMPREPAINT, 0);
+        let s = program.paint(&ctx);
+        assert_eq!(pixel(&s, open.right - 1, open.top + 3), sys_color(16), "raised");
+        program.answers.insert(CDDS_ITEMPREPAINT, TBCDRF_NOEDGES);
+        let s = program.paint(&ctx);
+        assert_eq!(pixel(&s, open.right - 1, open.top + 3), sys_color(15), "TBCDRF_NOEDGES");
+        // CDRF_SKIPDEFAULT for a button: it alone is not drawn.
+        program.answers.insert(CDDS_ITEMPREPAINT, CDRF_SKIPDEFAULT);
+        let s = program.paint(&ctx);
+        assert_eq!(count(&s, open, sys_color(18)) + count(&s, save, 0xE0E0E0), 0, "neither drawn");
     }
 }

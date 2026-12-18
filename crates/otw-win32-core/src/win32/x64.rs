@@ -227,7 +227,10 @@ pub const LVCOLUMN: Layout = Layout::new(&[D, D, D, P, D, D, D, D, D, D, D]);
 /// bytes on 64-bit, #532), iItem, iSubItem, uNewState, uOldState,
 /// uChanged, ptAction, lParam.
 pub const NMLISTVIEW: Layout = Layout::new(&[P, P, D, AlignP, D, D, D, D, D, D, D, P]);
-pub const NMTOOLBAR: Layout = Layout::new(&[P, P, D, D, AlignP, D, D, B, B, P, P, D, P, A(4)]);
+/// NMTOOLBAR: its NMHDR a structure of its own (iItem after its 24 bytes
+/// on 64-bit, as NMLISTVIEW's), iItem, TBBUTTON (iBitmap, idCommand,
+/// fsState, fsStyle, dwData, iString), cchText, pszText, rcButton.
+pub const NMTOOLBAR: Layout = Layout::new(&[P, P, D, AlignP, D, AlignP, D, D, B, B, P, P, D, P, A(4)]);
 pub const TVITEM: Layout = Layout::new(&[D, P, D, D, P, D, D, D, D, P]);
 pub const PSHNOTIFY: Layout = Layout::new(&[P, P, D, P]);
 pub const CBT_CREATEWND: Layout = Layout::new(&[P, P]);
@@ -1148,6 +1151,7 @@ mod tests {
             (PROCESS_INFORMATION, 16, 24),
             (DRAWITEMSTRUCT, 48, 64),
             (OPENFILENAME, 88, 152),
+            (NMTOOLBAR, 60, 96),
         ] {
             assert_eq!((layout.size(false), layout.size(true)), (x86, x64), "{layout:?}");
         }
