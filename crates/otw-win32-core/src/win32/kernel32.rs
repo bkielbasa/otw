@@ -380,7 +380,7 @@ fn read_filetime(memory: &mut dyn GuestMemory, va: u32) -> u64 {
 /// write time from GetFileAttributesEx and again from
 /// GetFileInformationByHandle, and refuses the file as changed when they
 /// differ.
-pub(crate) fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
+pub fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
     let convert = |time: std::io::Result<std::time::SystemTime>| {
         time.ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
