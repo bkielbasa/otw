@@ -248,9 +248,10 @@ unit test checks that `fonts/` holds exactly the manifest's files.
 * `crates/otw-win32-core/src/win32/gdi/mixed/tests.rs`: a bitmap face's
   line with Polish letters, an emoji and Han characters (each character's
   font, the face's own pixels around the linked ones, lpDx, the extents
-  and DrawTextW); `tests/mixtext_guest.rs`, `make test-real`: MIXTEXT.EXE
-  (`scripts/guests/mixtext.c`) checks every measure of such lines agrees,
-  in a bitmap and a TrueType font.
+  and DrawTextW); `mixtext_lines_measure_alike_in_every_text_function` in
+  `crates/otw-win32-dwrite/src/win32/usp10/gdi_tests.rs` makes the checks
+  of MIXTEXT.EXE (`scripts/guests/mixtext.c`, a program to run by hand):
+  every measure of such lines agrees, in a bitmap and a TrueType font.
 * `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
   `crates/otw-win32-dwrite/src/win32/dwrite.rs`: the font each character comes from, in GDI and in
   DirectWrite's MapCharacters; `src/win32/registry.rs`: SystemLink.

@@ -25,7 +25,6 @@ firefox_start	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,ot
 headers_guest	otw-win32-comctl	not traced (scripts/guests/headers.c, #608): its header control and list view
 idlist_guest	-	not traced (scripts/guests/idlist.c, #663): shell32 ILCreateFromPathW, SHBindToParent, SHGetPathFromIDListW and IShellFolder in the core
 libreoffice_setup	otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-net,otw-win32-shell	msiexec not traced (LibreOffice 26.8.3's MSI through the built-in msiexec, #482: Windows Installer's engine and its cabinet unpacking); soffice.exe/soffice.bin to the Start Center: dwrite 1145/41, gdiplus 1/1, net 6/3, shell 4/2
-mixtext_guest	-	not traced (scripts/guests/mixtext.c, #708): gdi32 TextOutW, GetTextExtentPoint32W, GetCharacterPlacementW and user32 DrawTextW, TabbedTextOutW, GetTabbedTextExtentW (#719) in the core
 lvdrag_guest	otw-win32-comctl	not traced (scripts/guests/lvdrag.c, #741, #743): its list view selecting several items, LVN_BEGINDRAG / LVN_BEGINRDRAG, DragDetect in the core; a press right of a label on no item (#776)
 lvsort_guest	otw-win32-comctl	not traced (scripts/guests/lvsort.c, #712): its sorted list views and LVM_SORTITEMS(EX) callbacks
 notepadpp_unicode	otw-win32-comctl,otw-win32-shell	not traced (#706): as notepadpp_setup, and the common item dialogs (shell)

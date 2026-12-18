@@ -1349,3 +1349,120 @@ fn a_controls_draw_text_line_is_kerned_and_the_tabbed_functions_are_it() {
     assert_eq!(crate::win32::controls::label_extent(&ctx, raster, &units).0, ttfont::wide_text_width(&ctx, raster, &units));
     assert!(!core_gdi::draw_text_line_as_set(&ctx, &mut memory, raster, 4, 8, &units, None));
 }
+
+/// What `MIXTEXT.EXE test` checked (scripts/guests/mixtext.c; #708,
+/// #719), with the same calls on a memory DC, as a 32- and a 64-bit
+/// process: in the stock System font, "Segoe UI" (-16) and "MS Shell
+/// Dlg" (-11) each of its four lines is as wide for
+/// GetTextExtentPoint32W, GetTextExtentExPointW (its last sum; all of
+/// it fits) and DrawTextW's DT_CALCRECT; GetCharacterPlacementW's lpDx
+/// (in the process's GCP_RESULTS) adds up to the width it returns, which
+/// is the extent, or less where the font lacks a character of the line
+/// (those have no width there, #833, #852: the shaper's line, so the
+/// test is here and not beside the core's `gdi::mixed` tests); and the tabbed line's
+/// GetTabbedTextExtentW and TabbedTextOutW are its pieces' extents at
+/// the tab stops 90 and 180, one line high.
+#[test]
+fn mixtext_lines_measure_alike_in_every_text_function() {
+    if ["Segoe UI", "DejaVu Sans", "Droid Sans Fallback", "Noto Emoji"].iter().any(|f| crate::win32::fonts::db().family_index(f).is_none()) {
+        return;
+    }
+    let call = |ctx: &ApiContext, memory: &mut Sparse, dll: &str, name: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(ctx, memory, dll, &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name} handled")).value
+    };
+    let gdi = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| call(ctx, memory, "GDI32.dll", name, args);
+    let wide = put;
+    const TEXTS: [&str; 4] = ["Plain ASCII: Hello", "Żółw ąę 😀 漢字", "Żółw ąę.txt", "box \u{E123} here"];
+    const PIECES: [&str; 3] = ["Żółw", "😀 漢字", "x"];
+    const STOPS: [i32; 2] = [90, 180];
+    for ptr_size in [4u32, 8] {
+        // (Text and buffers above 64K: below it a W function takes a
+        // pointer for an atom.)
+        let (ctx, mut memory) = if ptr_size == 8 { crate::win32::nt6::testing::x64() } else { crate::win32::nt6::testing::x86() };
+        let user = |memory: &mut Sparse, name: &str, args: &[u32]| call(&ctx, memory, "USER32.dll", name, args);
+        let hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[hdc, 64, 64]);
+        gdi(&ctx, &mut memory, "SelectObject", &[hdc, bitmap]);
+        let create = |memory: &mut Sparse, height: i32, name: &str| {
+            wide(memory, 0x2_0200, &format!("{name}\0"));
+            // FW_NORMAL, DEFAULT_CHARSET.
+            gdi(&ctx, memory, "CreateFontW", &[height as u32, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, 0x2_0200])
+        };
+        let fonts = [
+            ("System", gdi(&ctx, &mut memory, "GetStockObject", &[13])),
+            ("Segoe UI", create(&mut memory, -16, "Segoe UI")),
+            ("MS Shell Dlg", create(&mut memory, -11, "MS Shell Dlg")),
+        ];
+        for (font, handle) in fonts {
+            assert_ne!(handle, 0, "{font}");
+            gdi(&ctx, &mut memory, "SelectObject", &[hdc, handle]);
+            let extent_of = |memory: &mut Sparse, text: &str| {
+                let n = wide(memory, 0x2_0800, text);
+                assert_eq!(gdi(&ctx, memory, "GetTextExtentPoint32W", &[hdc, 0x2_0800, n, 0x2_0700]), 1);
+                let size = i32s(memory, 0x2_0700, 2);
+                (size[0], size[1])
+            };
+            for (index, text) in TEXTS.iter().enumerate() {
+                let what = format!("{ptr_size}: {font} line {index}");
+                let (extent, _) = extent_of(&mut memory, text);
+                assert!(extent > 0, "{what}");
+                let n = wide(&mut memory, 0x2_0600, text);
+                // GetTextExtentExPointW with room for all of it.
+                assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointW", &[hdc, 0x2_0600, n, 100_000, 0x2_0780, 0x2_1000, 0x2_0700]), 1, "{what}");
+                assert_eq!(i32s(&mut memory, 0x2_0780, 1), [n as i32], "{what}: all of it fits");
+                assert_eq!(i32s(&mut memory, 0x2_1000, n as usize)[n as usize - 1], extent, "{what}: GetTextExtentExPointW's last sum");
+                // GetCharacterPlacementW: lpDx and nGlyphs where the
+                // process's GCP_RESULTS has them.
+                let results = 0x2_0900;
+                let wide_pointers = ptr_size == 8;
+                let size = crate::win32::misc::GCP_RESULTS.size(wide_pointers);
+                let mut gcp = vec![0u8; size as usize];
+                gcp[0..4].copy_from_slice(&(size as u32).to_le_bytes());
+                let (dx_at, count_at) = if wide_pointers { (24, 56) } else { (12, 28) };
+                gcp[dx_at..dx_at + 4].copy_from_slice(&0x2_2000u32.to_le_bytes());
+                gcp[count_at..count_at + 4].copy_from_slice(&n.to_le_bytes());
+                let _ = memory.write_bytes(results, &gcp);
+                let _ = memory.write_bytes(0x2_2000, &vec![0u8; n as usize * 4]);
+                let placed = gdi(&ctx, &mut memory, "GetCharacterPlacementW", &[hdc, 0x2_0600, n, 0, results, 0]);
+                let (gcp_width, gcp_sum) = ((placed & 0xFFFF) as i32, i32s(&mut memory, 0x2_2000, n as usize).iter().sum::<i32>());
+                assert_eq!(gdi(&ctx, &mut memory, "GetGlyphIndicesW", &[hdc, 0x2_0600, n, 0x2_3000, 1]), n, "{what}");
+                let linked = memory.read_bytes(0x2_3000, n as usize * 2).unwrap().chunks_exact(2).any(|c| c == [0xFF, 0xFF]);
+                assert_eq!(gcp_sum, gcp_width, "{what}: lpDx adds up to the width returned");
+                if linked {
+                    assert!(gcp_width < extent, "{what}: what the font lacks has no width in GetCharacterPlacementW: {gcp_width} of {extent}");
+                } else {
+                    assert_eq!(gcp_width, extent, "{what}: GetCharacterPlacementW");
+                }
+                // The lines the fonts lack something of, and those they
+                // have whole.
+                match index {
+                    0 => assert!(!linked, "{what}"),
+                    1 | 3 => assert!(linked, "{what}"),
+                    _ => {}
+                }
+                // DrawTextW(DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX).
+                let rect: Vec<u8> = [0i32, 0, 1000, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+                let _ = memory.write_bytes(0x2_0980, &rect);
+                user(&mut memory, "DrawTextW", &[hdc, 0x2_0600, n, 0x2_0980, 0xC20]);
+                let rect = i32s(&mut memory, 0x2_0980, 4);
+                assert_eq!(rect[2] - rect[0], extent, "{what}: DT_CALCRECT");
+            }
+            // The tabbed line: each piece after a tab at the first stop
+            // past the end of the one before.
+            let what = format!("{ptr_size}: {font} tabbed");
+            let mut want = 0;
+            for (i, piece) in PIECES.iter().enumerate() {
+                if i > 0 {
+                    want = if want < STOPS[0] { STOPS[0] } else { STOPS[1] };
+                }
+                want += extent_of(&mut memory, piece).0;
+            }
+            let (_, height) = extent_of(&mut memory, "X");
+            let n = wide(&mut memory, 0x2_0600, &PIECES.join("\t"));
+            let _ = memory.write_bytes(0x2_0780, &[STOPS[0].to_le_bytes(), STOPS[1].to_le_bytes()].concat());
+            let extent = user(&mut memory, "GetTabbedTextExtentW", &[hdc, 0x2_0600, n, 2, 0x2_0780]);
+            assert_eq!(((extent & 0xFFFF) as i32, (extent >> 16) as i32), (want, height), "{what}: GetTabbedTextExtentW");
+            assert_eq!(user(&mut memory, "TabbedTextOutW", &[hdc, 0, 0, 0x2_0600, n, 2, 0x2_0780, 0]), extent, "{what}: TabbedTextOutW");
+        }
+    }
+}

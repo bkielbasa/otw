@@ -19,6 +19,10 @@
  *                      GetTabbedTextExtentW and TabbedTextOutW against
  *                      its pieces' extents), printing ok / FAILED
  *   MIXTEXT.EXE        the window, to look at
+ *
+ * A program to run by hand (`otw-vm --run`, a VM). OTW's tests make the
+ * same checks without it: mixtext_lines_measure_alike_in_every_text_function
+ * in crates/otw-win32-dwrite/src/win32/usp10/gdi_tests.rs.
  */
 #include <windows.h>
 #include <stdio.h>
