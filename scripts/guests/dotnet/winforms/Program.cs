@@ -812,7 +812,7 @@ class UnicodeForm : Form
     readonly Panel toolHost = new Panel();
     // #729: a WinForms ToolTip (tooltips_class32, TTF_SUBCLASS) on the tree.
     readonly ToolTip tips = new ToolTip();
-    IntPtr rawStatus, rawTools, rawRebar;
+    IntPtr rawStatus, rawTools, rawRebar, bandTools;
 
     [StructLayout(LayoutKind.Sequential)]
     struct TVITEM { public uint mask; public IntPtr hItem; public uint state, stateMask; public IntPtr pszText; public int cchTextMax, iImage, iSelectedImage, cChildren; public IntPtr lParam; }
@@ -852,6 +852,12 @@ class UnicodeForm : Form
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref REBARBANDINFO lparam);
     const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, CCS_NORESIZE = 0x4, CCS_NOPARENTALIGN = 0x8, CCS_NODIVIDER = 0x40;
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+    [DllImport("user32.dll")]
+    static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("gdi32.dll")]
+    static extern IntPtr CreateBitmap(int width, int height, uint planes, uint bitsPerPixel, int[] bits);
     [DllImport("user32.dll")]
     static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")]
@@ -872,6 +878,9 @@ class UnicodeForm : Form
     /// The raw toolbar's panel colour, which shows through the toolbar
     /// (TBSTYLE_TRANSPARENT, #769).
     public static readonly Color ToolHostColour = Color.FromArgb(0xC8, 0xE6, 0xFF);
+    /// The rebar's text and background colours (COLORREFs, #779): dark
+    /// red, orange.
+    const int BandText = 0x0000C0, BandBack = 0x0078C8FF;
 
     /// A buffer of 256 UTF-16 characters, zeroed.
     static IntPtr Buffer()
@@ -954,11 +963,35 @@ class UnicodeForm : Form
             Program.Log($"tmark {(int)SendMessage(rawTools, 0x406, (IntPtr)702, (IntPtr)1)} {(int)SendMessage(rawTools, 0x40E, (IntPtr)702, IntPtr.Zero)}");
             // A raw rebar with one band named in Unicode.
             rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 0, 50, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
+            // #779: unthemed, so that its bands' colours show (a themed
+            // rebar draws the theme's background instead).
+            SetWindowTheme(rawRebar, "", "");
             SendMessage(rawRebar, 0x30, bigFont, (IntPtr)1);
+            // #779: its first band's label in the bar's text colour (RB_SETTEXTCOLOR).
+            Program.Log($"rtextold {(int)SendMessage(rawRebar, 0x415, IntPtr.Zero, (IntPtr)BandText)}");
             var bandText = Marshal.StringToHGlobalUni(Text1);
             var band = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x4 | 0x100, lpText = bandText, wID = 1 }; // RBBIM_TEXT, RBBIM_ID
             SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref band); // RB_INSERTBANDW
             Marshal.FreeHGlobal(bandText);
+            // #779, #780: a second band in the bar's background colour
+            // (RB_SETBKCOLOR) holding a flat toolbar, which Windows makes
+            // transparent: the band's colour shows round its button. A
+            // third band tiled with a bitmap (hbmBack, RBBS_FIXEDBMP).
+            // Both fixed (RBBS_FIXEDSIZE): the first keeps no gripper.
+            SendMessage(rawRebar, 0x413, IntPtr.Zero, (IntPtr)BandBack); // RB_SETBKCOLOR
+            bandTools = CreateWindowEx(0, "ToolbarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | TBSTYLE_FLAT | TBSTYLE_LIST, 0, 0, 120, 24, rawRebar, (IntPtr)603, IntPtr.Zero, IntPtr.Zero);
+            Program.Log($"tflat {((GetWindowLong(bandTools, -16) & TBSTYLE_TRANSPARENT) != 0 ? 1 : 0)}");
+            SendMessage(bandTools, 0x41E, (IntPtr)Marshal.SizeOf<TBBUTTON>(), IntPtr.Zero); // TB_BUTTONSTRUCTSIZE
+            var abText = Marshal.StringToHGlobalUni("Ab");
+            var ab = new TBBUTTON { iBitmap = -2, idCommand = 711, fsState = 4, fsStyle = (byte)(BTNS_SHOWTEXT | BTNS_AUTOSIZE), iString = abText };
+            SendMessage(bandTools, 0x444, (IntPtr)1, ref ab); // TB_ADDBUTTONSW
+            Marshal.FreeHGlobal(abText);
+            var toolBand = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x1 | 0x10 | 0x20 | 0x100, fStyle = 0x2, hwndChild = bandTools, cxMinChild = 120, cyMinChild = 24, wID = 2 }; // RBBIM_STYLE, CHILD, CHILDSIZE, ID; RBBS_FIXEDSIZE
+            SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref toolBand);
+            var tiles = new int[64];
+            for (int i = 0; i < 64; i++) tiles[i] = ((i % 8) + (i / 8)) % 2 == 0 ? 0xFF0000 : 0x0000FF;
+            var bitmapBand = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x1 | 0x20 | 0x80 | 0x100, fStyle = 0x2 | 0x20, hbmBack = CreateBitmap(8, 8, 1, 32, tiles), cxMinChild = 60, cyMinChild = 24, wID = 3 }; // RBBIM_BACKGROUND; RBBS_FIXEDBMP
+            SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref bitmapBand);
             Report();
         };
     }
@@ -1045,6 +1078,22 @@ class UnicodeForm : Form
         var headerInfo = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x800 }; // RBBIM_HEADERSIZE
         SendMessage(rawRebar, 0x41C, IntPtr.Zero, ref headerInfo);
         Program.Log($"rheader {headerInfo.cxHeader} {(int)SendMessage(rawRebar, 0x41B, IntPtr.Zero, IntPtr.Zero)}");
+        // #779: the bands' colours (RB_GETBANDINFOW's RBBIM_COLORS) and
+        // where they are on the screen (RB_GETRECT), the band's toolbar's
+        // button (TB_GETITEMRECT).
+        GetWindowRect(rawRebar, out var bar);
+        for (int i = 0; i < 3; i++)
+        {
+            var colours = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x2 };
+            SendMessage(rawRebar, 0x41C, (IntPtr)i, ref colours);
+            var rect = new RECT();
+            SendMessage(rawRebar, 0x409, (IntPtr)i, ref rect); // RB_GETRECT
+            Program.Log($"rband{i} {bar.Left + rect.Left} {bar.Top + rect.Top} {bar.Left + rect.Right} {bar.Top + rect.Bottom} {colours.clrFore} {colours.clrBack}");
+        }
+        GetWindowRect(bandTools, out var inBand);
+        var abRect = new RECT();
+        SendMessage(bandTools, 0x41D, IntPtr.Zero, ref abRect);
+        Program.Log($"fbutton {inBand.Left + abRect.Left} {inBand.Top + abRect.Top} {inBand.Left + abRect.Right} {inBand.Top + abRect.Bottom} {inBand.Right} {inBand.Bottom}");
         // The date picker's text (WM_GETTEXT).
         var shown = new System.Text.StringBuilder(256);
         GetWindowText(date.Handle, shown, 256);

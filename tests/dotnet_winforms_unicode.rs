@@ -5,7 +5,9 @@
 //! toolbar and rebar controls, all holding "Zażółć 😀 漢字", in a window
 //! titled so (#727). It reads every text back through the W messages and
 //! reports any that changed. The raw toolbar and rebar are given Segoe
-//! UI 14 with WM_SETFONT and measure their labels in it (#750). Its own process: the test sets the OTW_*
+//! UI 14 with WM_SETFONT and measure their labels in it (#750). The rebar
+//! draws its bands' colours and bitmap round a flat toolbar in one (#779,
+//! #780). Its own process: the test sets the OTW_*
 //! variables the runner reads.
 //!
 //! The program is built, not kept in the repository (see
@@ -193,6 +195,22 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     let marked = colour(button1[0], button1[2], button1[1], button1[3], 0x0078D7);
     assert!(marked > 500, "the marked button's label on the highlight ({marked} pixels)\n{report}");
     assert_eq!(colour(button0[0], button0[2], button0[1], button0[3], 0x0078D7), 0, "the first not marked\n{report}");
+    // #779, #780: the raw rebar (themed off) draws its bands' colours: the
+    // first band's label in the bar's text colour (RB_SETTEXTCOLOR, dark
+    // red), the second band in its background colour (RB_SETBKCOLOR,
+    // orange) round the flat toolbar it holds, which Windows made
+    // transparent; the third tiled with its red and blue bitmap.
+    assert!(report.lines().any(|l| l == "rtextold -1") && report.lines().any(|l| l == "tflat 1"), "{report}");
+    let (band0, band1, band2, inner) = (value("rband0"), value("rband1"), value("rband2"), value("fbutton"));
+    assert_eq!((band0[4], band1[4], band1[5]), (0xC0, 0xC0, 0x0078_C8FF), "the bands' colours\n{report}");
+    let red_label = colour(band0[0], band0[2], band0[1], band0[3], 0xC00000);
+    assert!(red_label > 20, "the first band's label in the bar's text colour ({red_label} pixels)\n{report}");
+    let round = colour(inner[2] + 2, inner[4], inner[1], inner[3], 0xFFC878);
+    assert!(round > 15 * (inner[3] - inner[1]) as usize, "the band's colour beside the toolbar's button ({round} pixels)\n{report}");
+    let band = colour(band1[0], band1[2], band1[1], band1[3], 0xFFC878);
+    assert!(band > 400, "and round the toolbar ({band} pixels)\n{report}");
+    let (red, blue) = (colour(band2[0], band2[2], band2[1], band2[3], 0xFF0000), colour(band2[0], band2[2], band2[1], band2[3], 0x0000FF));
+    assert!(red > 200 && blue > 200, "the third band's bitmap ({red} red, {blue} blue pixels)\n{report}");
 }
 
 /// Where the pointer rests on the ToolStrip's button (the strip along the
