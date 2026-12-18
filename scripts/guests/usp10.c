@@ -55,6 +55,15 @@
  * ExtTextOutW(ETO_GLYPH_INDEX) against TextOutW; ExtTextOutW with
  * ETO_PDY pairs against lpDx; and ScriptStringOut of Arabic on the System
  * raster font against TextOutW.
+ * Last (#819, #820): GetCharacterPlacementW with GCP_CLASSIN (preset
+ * classes, GCPCLASS_PREBOUNDRTL) against ScriptStringAnalyse's pbInClass
+ * and ScriptStringCPtoX; GCP_GLYPHSHAPE without GCP_REORDER of salam
+ * in display order against the reordered call's glyphs; GCP_JUSTIFY with
+ * GCP_MAXEXTENT of Hebrew and Latin with a trailing space; a Hebrew point
+ * with and without GCP_DIACRITIC; DrawTextW's prefix underline of
+ * "&shalom" (Tahoma, with and without DT_RTLREADING, and the System
+ * font) under shin, the rightmost glyph; and ExtTextOutW(ETO_PDY) on the
+ * System font with a rise after the second character.
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
@@ -81,7 +90,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 1480
+#define H 1800
 
 static DWORD *bits_a, *bits_b;
 
@@ -1139,6 +1148,219 @@ static void issue809(HDC dc, HDC ref, int y) {
     SelectObject(ref, old_b);
 }
 
+/* GetCharacterPlacementW of `s` with these flags (and these preset
+ * classes with GCP_CLASSIN): its outputs printed under `what`. */
+static DWORD gcp_of(HDC dc, const WCHAR *s, int n, int max, DWORD flags, const char *preset, GCP_RESULTSW *gcp, WCHAR *out, UINT *order, int *dx, int *carets, char *classes, WCHAR *glyphs, const char *what) {
+    memset(gcp, 0, sizeof *gcp);
+    gcp->lStructSize = sizeof *gcp;
+    gcp->lpOutString = out;
+    gcp->lpOrder = order;
+    gcp->lpDx = dx;
+    gcp->lpCaretPos = carets;
+    gcp->lpClass = classes;
+    gcp->lpGlyphs = glyphs;
+    gcp->nGlyphs = 32;
+    memset(classes, 0, 32);
+    if (preset)
+        memcpy(classes, preset, n);
+    memset(glyphs, 0, 64);
+    DWORD placed = GetCharacterPlacementW(dc, s, n, max, gcp, flags);
+    printf("%s: width %lu nGlyphs %u nMaxFit %d order", what, placed & 0xFFFF, gcp->nGlyphs, gcp->nMaxFit);
+    for (int i = 0; i < n; i++)
+        printf(" %u", order[i]);
+    printf(" dx");
+    for (UINT g = 0; g < gcp->nGlyphs && g < 32; g++)
+        printf(" %d", dx[g]);
+    printf(" carets");
+    for (int i = 0; i < n; i++)
+        printf(" %d", carets[i]);
+    printf(" classes");
+    for (int i = 0; i < n; i++)
+        printf(" %d", (unsigned char)classes[i]);
+    printf(" glyphs");
+    for (UINT g = 0; g < gcp->nGlyphs && g < 32; g++)
+        printf(" %u", glyphs[g]);
+    printf(" out");
+    for (int i = 0; i < n; i++)
+        printf(" %04x", out[i]);
+    printf("\n");
+    return placed;
+}
+
+/* ScriptStringAnalyse(SSA_FALLBACK, as GDI's text takes the linked
+ * fonts) with pbInClass: each character's leading edge
+ * (ScriptStringCPtoX), printed; 1 when GetCharacterPlacementW's
+ * lpCaretPos is the same. */
+static int ssa_carets_are(HDC dc, const WCHAR *s, int n, const char *classes, const int *carets, const char *what) {
+    SCRIPT_STRING_ANALYSIS ssa = 0;
+    BYTE in[32];
+    memcpy(in, classes, n);
+    HRESULT hr = ScriptStringAnalyse(dc, s, n, n * 2 + 16, -1, SSA_GLYPHS | SSA_FALLBACK, 0, 0, 0, 0, 0, in, &ssa);
+    if (hr != S_OK || !ssa) {
+        printf("%s: ScriptStringAnalyse hr=%08lx\n", what, hr);
+        return 0;
+    }
+    int same = 1;
+    printf("%s: ScriptStringCPtoX", what);
+    for (int i = 0; i < n; i++) {
+        int x = -1;
+        ScriptStringCPtoX(ssa, i, FALSE, &x);
+        printf(" %d", x);
+        same &= x == carets[i];
+    }
+    ScriptStringFree(&ssa);
+    printf(" (GetCharacterPlacementW's lpCaretPos %s)\n", same ? "the same" : "differs");
+    return same;
+}
+
+/* The columns of row `row` where the two pictures differ: the first and
+ * last (-1: none). */
+static void differing(int row, int *first, int *last) {
+    *first = *last = -1;
+    for (int c = 0; c < W; c++)
+        if (bits_a[row * W + c] != bits_b[row * W + c]) {
+            if (*first < 0)
+                *first = c;
+            *last = c;
+        }
+}
+
+static void issue819(HDC dc, HDC ref, int y) {
+    WCHAR out[32], glyphs[32];
+    UINT order[32];
+    int dx[32], carets[32];
+    char classes[32];
+    GCP_RESULTSW gcp;
+    HFONT tahoma = font_of(L"Tahoma", 24);
+    HGDIOBJ old_a = SelectObject(dc, tahoma), old_b = SelectObject(ref, tahoma);
+    /* GCP_CLASSIN: "ab" given GCPCLASS_HEBREW, so the line is all right
+     * to left; then "! shin lamed" with GCPCLASS_PREBOUNDRTL. */
+    static const WCHAR ab_heb[] = L"ab \x05e9\x05dc";
+    static const char ab_classes[] = {GCPCLASS_HEBREW, GCPCLASS_HEBREW, 0, 0, 0};
+    gcp_of(dc, ab_heb, 5, 0, GCP_REORDER | GCP_CLASSIN, ab_classes, &gcp, out, order, dx, carets, classes, glyphs, "CLASSIN ab shin lamed");
+    check(order[0] == 4 && order[4] == 0, "GCP_CLASSIN: Latin given GCPCLASS_HEBREW is right to left", -6);
+    check(classes[0] == GCPCLASS_HEBREW && classes[1] == GCPCLASS_HEBREW, "GCP_CLASSIN: the preset classes stay", -6);
+    check(ssa_carets_are(dc, ab_heb, 5, ab_classes, carets, "pbInClass ab shin lamed"), "GCP_CLASSIN places the carets as pbInClass", -6);
+    static const WCHAR bang[] = L"! \x05e9\x05dc";
+    static const char none[] = {0, 0, 0, 0};
+    static const char bound[] = {GCPCLASS_PREBOUNDRTL, 0, 0, 0};
+    gcp_of(dc, bang, 4, 0, GCP_REORDER, 0, &gcp, out, order, dx, carets, classes, glyphs, "! shin lamed");
+    int plain_bang = order[0];
+    check(ssa_carets_are(dc, bang, 4, none, carets, "pbInClass none ! shin lamed"), "GetCharacterPlacementW places the carets as ScriptStringAnalyse", -6);
+    gcp_of(dc, bang, 4, 0, GCP_REORDER | GCP_CLASSIN, bound, &gcp, out, order, dx, carets, classes, glyphs, "CLASSIN PREBOUNDRTL ! shin lamed");
+    printf("'!' at %d, with GCPCLASS_PREBOUNDRTL at %u\n", plain_bang, order[0]);
+    check(plain_bang == 0 && order[0] == 3, "GCPCLASS_PREBOUNDRTL binds the leading neutral right to left", -6);
+    check(ssa_carets_are(dc, bang, 4, bound, carets, "pbInClass PREBOUNDRTL ! shin lamed"), "GCPCLASS_PREBOUNDRTL places the carets as pbInClass", -6);
+    /* GCP_GLYPHSHAPE without GCP_REORDER: salam already in display
+     * order is joined as salam reordered is. */
+    static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
+    WCHAR shaped[32];
+    int shaped_n;
+    gcp_of(dc, salam, 4, 0, GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE, 0, &gcp, out, order, dx, carets, classes, glyphs, "salam REORDER GLYPHSHAPE LIGATE");
+    WCHAR visual[4] = {out[0], out[1], out[2], out[3]};
+    shaped_n = gcp.nGlyphs;
+    memcpy(shaped, glyphs, sizeof shaped);
+    gcp_of(dc, visual, 4, 0, GCP_GLYPHSHAPE, 0, &gcp, out, order, dx, carets, classes, glyphs, "salam in display order GLYPHSHAPE");
+    int same_glyphs = (int)gcp.nGlyphs == shaped_n && memcmp(shaped, glyphs, shaped_n * 2) == 0;
+    printf("salam GCP_GLYPHSHAPE without GCP_REORDER: glyphs %s the reordered call's, out %s the input\n", same_glyphs ? "are" : "differ from", memcmp(out, visual, 8) == 0 ? "is" : "is not");
+    check(same_glyphs, "GCP_GLYPHSHAPE without GCP_REORDER joins display-order text", -6);
+    check(memcmp(out, visual, 8) == 0, "without GCP_REORDER lpOutString is the string", -6);
+    ExtTextOutW(dc, 10, y, ETO_GLYPH_INDEX, 0, glyphs, gcp.nGlyphs, dx);
+    TextOutW(ref, 10, y, salam, 4);
+    int same = same_rows(y, 30);
+    printf("salam display order: ExtTextOutW(ETO_GLYPH_INDEX) of GCP_GLYPHSHAPE's glyphs %s TextOutW\n", same ? "draws as" : "differs from");
+    check(same, "GCP_GLYPHSHAPE's glyphs of display-order text draw as TextOutW", -6);
+    y += 34;
+    /* GCP_JUSTIFY with GCP_MAXEXTENT: the trailing space dropped, the
+     * line widened to nMaxExtent. */
+    static const WCHAR olam[] = L"\x05e9\x05dc\x05d5\x05dd \x05e2\x05d5\x05dc\x05dd ";
+    int target = extent(ref, L"\x05e9\x05dc\x05d5\x05dd \x05e2\x05d5\x05dc\x05dd") + 21;
+    DWORD placed = gcp_of(dc, olam, 10, target, GCP_REORDER | GCP_JUSTIFY | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "JUSTIFY shalom olam");
+    int sum = 0;
+    for (UINT g = 0; g < gcp.nGlyphs; g++)
+        sum += dx[g];
+    printf("JUSTIFY shalom olam: target %d, lpDx sum %d, width %lu, nMaxFit %d\n", target, sum, placed & 0xFFFF, gcp.nMaxFit);
+    check(sum == target && (int)(placed & 0xFFFF) == target, "GCP_JUSTIFY widens lpDx to nMaxExtent", -6);
+    check(gcp.nMaxFit == 9, "GCP_JUSTIFY drops the trailing space", -6);
+    ExtTextOutW(dc, 10, y, ETO_IGNORELANGUAGE, 0, out, gcp.nMaxFit, dx);
+    static const WCHAR latin[] = L"ab cd ef ";
+    target = extent(ref, L"ab cd ef") + 13;
+    placed = gcp_of(dc, latin, 9, target, GCP_JUSTIFY | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "JUSTIFY ab cd ef");
+    sum = 0;
+    for (int i = 0; i < gcp.nMaxFit; i++)
+        sum += dx[i];
+    printf("JUSTIFY ab cd ef: target %d, lpDx sum %d, width %lu, nMaxFit %d\n", target, sum, placed & 0xFFFF, gcp.nMaxFit);
+    check(sum == target && gcp.nMaxFit == 8, "GCP_JUSTIFY of Latin widens lpDx to nMaxExtent", -6);
+    ExtTextOutW(dc, 330, y, 0, 0, latin, gcp.nMaxFit, dx);
+    y += 34;
+    /* GCP_DIACRITIC: shin with a dagesh, lamed. */
+    static const WCHAR pointed[] = L"\x05e9\x05bc\x05dc";
+    gcp_of(dc, pointed, 3, 0, GCP_REORDER, 0, &gcp, out, order, dx, carets, classes, glyphs, "shin dagesh lamed");
+    int dagesh = dx[order[1]];
+    gcp_of(dc, pointed, 3, 0, GCP_REORDER | GCP_DIACRITIC, 0, &gcp, out, order, dx, carets, classes, glyphs, "shin dagesh lamed DIACRITIC");
+    printf("dagesh's lpDx %d, with GCP_DIACRITIC %d\n", dagesh, dx[order[1]]);
+    check(dagesh == 0, "without GCP_DIACRITIC a diacritic is zero-width", -6);
+    /* #820: DrawTextW's prefix underline under shin, the rightmost glyph
+     * of "&shalom", with and without DT_RTLREADING. */
+    TEXTMETRICW tm;
+    for (int k = 0; k < 3; k++) {
+        static const char *names[] = {"Tahoma &shalom", "Tahoma &shalom DT_RTLREADING", "System &shalom"};
+        if (k == 2) {
+            SelectObject(dc, GetStockObject(SYSTEM_FONT));
+            SelectObject(ref, GetStockObject(SYSTEM_FONT));
+        }
+        GetTextMetricsW(ref, &tm);
+        UINT rtl = k == 1 ? DT_RTLREADING : 0;
+        RECT r;
+        SetRect(&r, 10, y, 400, y + 30);
+        DrawTextW(dc, L"&\x05e9\x05dc\x05d5\x05dd", 5, &r, DT_SINGLELINE | DT_NOCLIP | rtl);
+        DrawTextW(ref, L"\x05e9\x05dc\x05d5\x05dd", 4, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX | rtl);
+        int first, last;
+        differing(y + tm.tmAscent + 1, &first, &last);
+        int width = extent(ref, L"\x05e9\x05dc\x05d5\x05dd"), shin = extent(ref, L"\x05e9");
+        printf("%s: underline %d..%d, shin %d..%d\n", names[k], first, last, 10 + width - shin, 10 + width - 1);
+        check(first == 10 + width - shin && last == 10 + width - 1, "DrawTextW's prefix underline is under shin, the rightmost glyph", -7);
+        /* The rest alike: the underline row aside. */
+        check(same_rows(y, tm.tmAscent + 1), "DrawTextW of &shalom draws shalom", -7);
+        PatBlt(ref, 0, y, W, 30, WHITENESS);
+        y += 30;
+    }
+    /* ETO_PDY on the System font: a rise of 5 after the second character
+     * lifts the rest, as TextOutW of the pieces there draws them. */
+    static const WCHAR *pdy_texts[] = {L"abcd", L"ab\x0416\x0416"};
+    static const char *pdy_names[] = {"System abcd", "System ab zhe zhe"};
+    for (int k = 0; k < 2; k++) {
+        const WCHAR *s = pdy_texts[k];
+        int fit = 0, ext[8], pairs[16];
+        SIZE size;
+        GetTextExtentExPointW(ref, s, 4, 0, &fit, ext, &size);
+        for (int i = 0; i < 4; i++) {
+            pairs[i * 2] = ext[i] - (i ? ext[i - 1] : 0);
+            pairs[i * 2 + 1] = i == 1 ? 5 : 0;
+        }
+        ExtTextOutW(dc, 10, y + 6, ETO_PDY, 0, s, 4, pairs);
+        TextOutW(ref, 10, y + 6, s, 2);
+        TextOutW(ref, 10 + ext[1], y + 1, s + 2, 2);
+        int same = same_rows(y, 30);
+        printf("%s: ExtTextOutW(ETO_PDY) with a rise %s TextOutW of the pieces\n", pdy_names[k], same ? "draws as" : "differs from");
+        check(same, "ETO_PDY's rise on a bitmap face lifts the rest", -7);
+        y += 30;
+    }
+    /* Hebrew on the System font with a rise after final mem, the
+     * leftmost glyph: the rest drawn higher (drawn only). */
+    int fit = 0, ext[8], pairs[16];
+    SIZE size;
+    GetTextExtentExPointW(ref, L"\x05e9\x05dc\x05d5\x05dd", 4, 0, &fit, ext, &size);
+    for (int i = 0; i < 4; i++) {
+        pairs[i * 2] = ext[i] - (i ? ext[i - 1] : 0);
+        pairs[i * 2 + 1] = i == 3 ? 5 : 0;
+    }
+    ExtTextOutW(dc, 10, y + 6, ETO_PDY, 0, L"\x05e9\x05dc\x05d5\x05dd", 4, pairs);
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+    DeleteObject(tahoma);
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
     HDC a = dib(&bits_a), b = dib(&bits_b);
@@ -1156,6 +1378,7 @@ int main(void) {
     gdi_complex(a, b, 900);
     issue806(a, 1110);
     issue809(a, b, 1230);
+    issue819(a, b, 1440);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;

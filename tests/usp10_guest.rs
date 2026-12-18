@@ -21,8 +21,12 @@
 //! DT_RTLREADING against TextOutW with TA_RTLREADING,
 //! GetCharacterPlacementW's reordered and shaped glyphs drawn against
 //! TextOutW, ETO_PDY against lpDx, and (#810) ScriptStringOut of Arabic
-//! on the System raster font against TextOutW. Exit code: the number of
-//! failed checks; each prints a FAIL line.
+//! on the System raster font against TextOutW. Then (#819)
+//! GetCharacterPlacementW's GCP_CLASSIN against pbInClass, GCP_GLYPHSHAPE
+//! of display-order text, GCP_JUSTIFY and GCP_DIACRITIC, and (#820)
+//! DrawTextW's prefix underline in a right-to-left line and ETO_PDY's
+//! rises on the System font. Exit code: the number of failed checks;
+//! each prints a FAIL line.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -117,6 +121,23 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             // #810: Arabic on the System raster font shaped.
             "System salam: ScriptStringOut draws as TextOutW",
             "System ab salam.txt: ScriptStringOut draws as TextOutW",
+            // #819: GetCharacterPlacementW's preset classes, display-order
+            // shaping, justification and diacritics.
+            "CLASSIN ab shin lamed: width 64 nGlyphs 5 nMaxFit 5 order 4 3 2 1 0",
+            "pbInClass ab shin lamed: ScriptStringCPtoX 64 51 38 31 14 (GetCharacterPlacementW's lpCaretPos the same)",
+            "'!' at 0, with GCPCLASS_PREBOUNDRTL at 3",
+            "salam GCP_GLYPHSHAPE without GCP_REORDER: glyphs are the reordered call's, out is the input",
+            "salam display order: ExtTextOutW(ETO_GLYPH_INDEX) of GCP_GLYPHSHAPE's glyphs draws as TextOutW",
+            "JUSTIFY shalom olam: target 134, lpDx sum 134, width 134, nMaxFit 9",
+            "JUSTIFY ab cd ef: target 98, lpDx sum 98, width 98, nMaxFit 8",
+            "dagesh's lpDx 0, with GCP_DIACRITIC 9",
+            // #820: DrawTextW's prefix underline under shin; ETO_PDY's
+            // rises on the System font.
+            "Tahoma &shalom: underline 47..63, shin 47..63",
+            "Tahoma &shalom DT_RTLREADING: underline 47..63, shin 47..63",
+            "System &shalom: underline 33..43, shin 33..43",
+            "System abcd: ExtTextOutW(ETO_PDY) with a rise draws as TextOutW of the pieces",
+            "System ab zhe zhe: ExtTextOutW(ETO_PDY) with a rise draws as TextOutW of the pieces",
         ] {
             assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }
