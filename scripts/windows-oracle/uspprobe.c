@@ -1287,6 +1287,25 @@ static void third(HFONT tahoma, HFONT dejavu, HFONT system_font, HFONT carlito) 
             gcp_wide(what, texts[k], n, extent(texts[k], n) - 5, GCP_REORDER | GCP_MAXEXTENT);
         }
     }
+    /* GCP_JUSTIFY on a raster font, lines of several kinds (#852). */
+    {
+        static const WCHAR *texts[] = {L"ab cd", L"ab cd ef", L"a b", L"ab \x05e9\x05dc", L"\x05e9\x05dc cd", L"ab\x05e9\x05dc" L"cd", L"ab \x05e9\x05dc\x05d5\x05dd cd", L"a\x0416 b", L"\x0416\x0416 \x0416\x0416",
+                                       L"\x05e9\x05dc \x05d5\x05dd", L"a \x05e9 b", L"ab 12", L"a\x200f" L"b", L"a\x200f\x200f" L"b", L"ab\x200f" L"cd", L"abcd\x05e9", L"\x05e9" L"abcd"};
+        static const char *names[] = {"ab cd", "ab cd ef", "a b", "ab shin lamed", "shin lamed cd", "ab shin lamed cd (no spaces)", "ab shalom cd", "a zhe b (space after zhe)", "zhe zhe zhe zhe", "shin lamed vav mem",
+                                      "a shin b", "ab 12", "a RLM b", "a RLM RLM b", "ab RLM cd", "abcd shin", "shin abcd"};
+        static const int extras[] = {1, 7, 13, 40, 100};
+        for (int k = 0; k < 17; k++) {
+            int n = lstrlenW(texts[k]);
+            for (int e = 0; e < 5; e++) {
+                char what[96];
+                sprintf(what, "System justify %s +%d", names[k], extras[e]);
+                gcp_wide(what, texts[k], n, extent(texts[k], n) + extras[e], GCP_REORDER | GCP_JUSTIFY | GCP_MAXEXTENT);
+            }
+            char what[96];
+            sprintf(what, "System justify %s +40 without REORDER", names[k]);
+            gcp_wide(what, texts[k], n, extent(texts[k], n) + 40, GCP_JUSTIFY | GCP_MAXEXTENT);
+        }
+    }
     /* Items around digits and the Arabic letter mark. */
     static const WCHAR *digit_texts[] = {L"abc 123", L"123", L"123 abc", L"abc 123 def", L"\x05d0 123", L"\x05d0 12", L"12 \x05d0", L"\x05d0 12 \x05d1", L"a 12", L"12$", L"$12", L"12 34", L"a 12$", L"12.5",
                                          L"12%", L"\x05d0 12$", L"\x05d0" L"12", L"12", L"1", L"\x05d0\x061c" L"12", L"\x061c", L"\x0633\x061c", L"a\x061c" L"b", L"\x0633 12", L"\x0633" L"12", L"12 \x0633",
