@@ -5118,3 +5118,460 @@ mod nls_api_tests {
         assert_eq!(crt("_wcsicoll", "ABC", "abc"), 0);
     }
 }
+
+/// WCTOMB.EXE and WCTOMB32.EXE's conversions (scripts/guests/wctomb.c;
+/// #707, #781, #787, #823, #826) line by line, without the programs:
+/// every WideCharToMultiByte, MultiByteToWideChar, CharToOem and OemToChar
+/// call the guest makes, as a 32- and a 64-bit program makes it, saying
+/// what the guest says. The lines are what Windows prints for the same
+/// program (scripts/windows-oracle/guests.py).
+#[cfg(test)]
+mod wctomb_guest {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::{nt6::testing::Sparse, ApiContext, GuestMemory};
+
+    const CP_UTF8: u32 = 65001;
+    const WC_DISCARDNS: u32 = 0x10;
+    const WC_SEPCHARS: u32 = 0x20;
+    const WC_DEFAULTCHAR: u32 = 0x40;
+    const WC_ERR_INVALID_CHARS: u32 = 0x80;
+    const WC_COMPOSITECHECK: u32 = 0x200;
+    const WC_NO_BEST_FIT_CHARS: u32 = 0x400;
+
+    /// The guest's calls, in its order.
+    enum Step {
+        /// convert(name, code page, flags, text, units, room, default
+        /// character, whether lpUsedDefaultChar is asked for).
+        Convert(&'static str, u32, u32, &'static [u16], i32, u32, Option<u8>, bool),
+        /// composite(name, code page, text, units): WC_COMPOSITECHECK with
+        /// each way of treating a pair it cannot compose, without best
+        /// fits and with them, the default character '#'.
+        Composite(&'static str, u32, &'static [u16], i32),
+    }
+    use Step::{Composite, Convert};
+
+    const POLISH: &[u16] = &[0x5A, 0x61, 0x17C, 0xF3, 0x142, 0x107, 0];
+    const FITS: &[u16] = &[0x105, 0x221E, 0xFF02, 0x440, 0x4E2D, 0];
+    const INVERTED: &[u16] = &[0xBF, 0];
+    const QUESTION: &[u16] = &[b'?' as u16, 0];
+    const UMLAUT: &[u16] = &[0xE4, 0x440, 0];
+    const E_ACUTE: &[u16] = &[b'e' as u16, 0x301, 0];
+    const Z_DOT: &[u16] = &[b'z' as u16, 0x307, b'x' as u16, 0];
+    const LONE: &[u16] = &[b'a' as u16, 0xD800, b'b' as u16, 0];
+    const EMOJI: &[u16] = &[0xD83D, 0xDE00, 0];
+    const I_BREVE: &[u16] = &[0x438, 0x306, b'x' as u16, 0];
+    const Q_ACUTE: &[u16] = &[b'q' as u16, 0x301, b'x' as u16, 0];
+    const TWO_MARKS: &[u16] = &[b'e' as u16, 0x301, 0x302, b'x' as u16, 0];
+    const LONE_MARK: &[u16] = &[0x301, b'x' as u16, 0];
+    const E_ACUTE_X: &[u16] = &[b'e' as u16, 0x301, b'x' as u16, 0];
+    const A_TWO: &[u16] = &[b'a' as u16, 0x302, 0x301, b'x' as u16, 0];
+    const TWO_LONE: &[u16] = &[0x301, 0x302, b'x' as u16, 0];
+    const DIGIT_MARK: &[u16] = &[b'1' as u16, 0x301, 0x301, b'x' as u16, 0];
+    const BOX: &[u16] = &[0xE9, 0x2554, 0x2550, 0x2557, 0];
+    const O_SLASH: &[u16] = &[0xD8, 0];
+    const TURTLE_W: &[u16] = &[0x17B, 0xF3, 0x142, b'w' as u16, 0];
+    const HAN: &[u16] = &[0x4E2D, 0];
+    const FITS_850: &[u16] = &[0x221E, 0x263A, 0x2018, 0];
+    const OEM_W: &[u16] = &[0x17B, 0x20AC, 0x4E2D, b'?' as u16, 0];
+    const STEPS: &[Step] = &[
+        Convert("acp", 0, 0, POLISH, -1, 64, None, true),
+        Convert("1252", 1252, 0, FITS, -1, 64, None, true),
+        Convert("1252-nobestfit", 1252, WC_NO_BEST_FIT_CHARS, FITS, -1, 64, None, true),
+        Convert("1252-default", 1252, WC_NO_BEST_FIT_CHARS, FITS, -1, 64, Some(b'*'), true),
+        Convert("1252-fit-default", 1252, 0, FITS, -1, 64, Some(b'*'), true),
+        Convert("1252-fit-only", 1252, 0, POLISH, 6, 64, None, true),
+        Convert("1252-question", 1252, 0, QUESTION, 1, 64, None, true),
+        Convert("1250", 1250, 0, POLISH, -1, 64, None, true),
+        Convert("1250-inverted", 1250, 0, INVERTED, 1, 64, None, true),
+        Convert("1250-inverted-default", 1250, 0, INVERTED, 1, 64, Some(b'#'), true),
+        Convert("1251", 1251, 0, UMLAUT, 2, 64, None, true),
+        Convert("1252-sep", 1252, 0, E_ACUTE, 2, 64, None, true),
+        Convert("1252-composite", 1252, WC_COMPOSITECHECK, E_ACUTE, 2, 64, None, true),
+        Convert("1252-composite-fit", 1252, WC_COMPOSITECHECK, Z_DOT, 3, 64, None, true),
+        Convert("1252-composite-sepchars", 1252, WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS | WC_SEPCHARS, Z_DOT, 3, 64, None, true),
+        Convert("1252-composite-discardns", 1252, WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS | WC_DISCARDNS, Z_DOT, 3, 64, None, true),
+        Convert("1252-composite-defaultchar", 1252, WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS | WC_DEFAULTCHAR, Z_DOT, 3, 64, Some(b'#'), true),
+        Convert("1252-surrogates", 1252, 0, EMOJI, 2, 64, None, true),
+        Convert("1252-size", 1252, 0, POLISH, -1, 0, None, true),
+        Convert("1252-small", 1252, 0, POLISH, -1, 3, None, true),
+        Convert("1252-badflag", 1252, 0x100, POLISH, -1, 64, None, false),
+        Convert("1252-errinvalid", 1252, WC_ERR_INVALID_CHARS, POLISH, -1, 64, None, false),
+        Convert("utf8", CP_UTF8, 0, POLISH, -1, 64, None, false),
+        Convert("utf8-lone", CP_UTF8, 0, LONE, 3, 64, None, false),
+        Convert("utf8-lone-err", CP_UTF8, WC_ERR_INVALID_CHARS, LONE, 3, 64, None, false),
+        Convert("utf8-nobestfit", CP_UTF8, WC_NO_BEST_FIT_CHARS, POLISH, -1, 64, None, false),
+        Convert("utf8-used", CP_UTF8, 0, LONE, 3, 64, None, true),
+        Convert("utf8-small", CP_UTF8, 0, POLISH, -1, 3, None, false),
+        Composite("eacute", 1252, E_ACUTE_X, 3),
+        Composite("zdot", 1252, Z_DOT, 3),
+        Composite("ibreve", 1252, I_BREVE, 3),
+        Composite("qacute", 1252, Q_ACUTE, 3),
+        Composite("two", 1252, TWO_MARKS, 4),
+        Composite("lone", 1252, LONE_MARK, 2),
+        Composite("ibreve-1251", 1251, I_BREVE, 3),
+        Composite("zdot-437", 437, Z_DOT, 3),
+        Composite("atwo", 1252, A_TWO, 4),
+        Composite("twolone", 1252, TWO_LONE, 3),
+        Composite("digit", 1252, DIGIT_MARK, 4),
+        Convert("1252-sepchars-alone", 1252, WC_SEPCHARS, Z_DOT, 3, 64, Some(b'#'), true),
+        Convert("1252-discardns-alone", 1252, WC_DISCARDNS, Z_DOT, 3, 64, Some(b'#'), true),
+        Convert("1252-defaultchar-alone", 1252, WC_DEFAULTCHAR, Z_DOT, 3, 64, Some(b'#'), true),
+        Convert("1252-sep-discard", 1252, WC_COMPOSITECHECK | WC_SEPCHARS | WC_DISCARDNS, Z_DOT, 3, 64, Some(b'#'), true),
+        Convert("437-errinvalid", 437, WC_ERR_INVALID_CHARS, POLISH, -1, 64, None, false),
+        Convert("1250-errinvalid", 1250, WC_ERR_INVALID_CHARS, POLISH, -1, 64, None, false),
+        Convert("acp-errinvalid", 0, WC_ERR_INVALID_CHARS, POLISH, -1, 64, None, false),
+        Convert("oemcp-errinvalid", 1, WC_ERR_INVALID_CHARS, POLISH, -1, 64, None, false),
+        Convert("1252-errinvalid-nobestfit", 1252, WC_ERR_INVALID_CHARS | WC_NO_BEST_FIT_CHARS, POLISH, -1, 64, None, false),
+        Convert("utf8-errinvalid", CP_UTF8, WC_ERR_INVALID_CHARS, POLISH, -1, 64, None, false),
+        Convert("utf8-composite", CP_UTF8, WC_COMPOSITECHECK, E_ACUTE, 2, 64, None, false),
+        Convert("utf8-sepchars", CP_UTF8, WC_SEPCHARS, E_ACUTE, 2, 64, None, false),
+        Convert("utf8-discardns", CP_UTF8, WC_DISCARDNS, E_ACUTE, 2, 64, None, false),
+        Convert("utf8-defaultchar", CP_UTF8, WC_DEFAULTCHAR, E_ACUTE, 2, 64, None, false),
+        Convert("utf8-composite-discardns", CP_UTF8, WC_COMPOSITECHECK | WC_DISCARDNS, E_ACUTE, 2, 64, None, false),
+        Convert("utf8-badflag", CP_UTF8, 0x100, POLISH, -1, 64, None, false),
+        Convert("utf8-nobestfit-lone", CP_UTF8, WC_NO_BEST_FIT_CHARS, LONE, 3, 64, None, false),
+        Convert("utf8-nobestfit-lone-err", CP_UTF8, WC_NO_BEST_FIT_CHARS | WC_ERR_INVALID_CHARS, LONE, 3, 64, None, false),
+        Convert("utf8-default", CP_UTF8, 0, LONE, 3, 64, Some(b'#'), true),
+        Convert("437", 437, 0, BOX, 4, 64, None, true),
+        Convert("oemcp", 1, 0, BOX, 4, 64, None, true),
+        Convert("850", 850, 0, O_SLASH, 1, 64, None, true),
+        Convert("852", 852, 0, TURTLE_W, 4, 64, None, true),
+        Convert("437-missing", 437, 0, HAN, 1, 64, None, true),
+        Convert("437-fit", 437, 0, TURTLE_W, 4, 64, None, true),
+        Convert("866-fit", 866, 0, TURTLE_W, 4, 64, None, true),
+        Convert("850-fit", 850, 0, FITS_850, 3, 64, None, true),
+        Convert("437-nobestfit", 437, WC_NO_BEST_FIT_CHARS, TURTLE_W, 4, 64, None, true),
+    ];
+    const EXPECTED: &[&str] = &[
+        "acp ret=7 err=0 used=0 bytes=5a 61 7a f3 6c 63 00",
+        "1252 ret=6 err=0 used=1 bytes=61 38 22 3f 3f 00",
+        "1252-nobestfit ret=6 err=0 used=1 bytes=3f 3f 3f 3f 3f 00",
+        "1252-default ret=6 err=0 used=1 bytes=2a 2a 2a 2a 2a 00",
+        "1252-fit-default ret=6 err=0 used=1 bytes=61 38 22 2a 2a 00",
+        "1252-fit-only ret=6 err=0 used=0 bytes=5a 61 7a f3 6c 63",
+        "1252-question ret=1 err=0 used=0 bytes=3f",
+        "1250 ret=7 err=0 used=0 bytes=5a 61 bf f3 b3 e6 00",
+        "1250-inverted ret=1 err=0 used=1 bytes=3f",
+        "1250-inverted-default ret=1 err=0 used=1 bytes=23",
+        "1251 ret=2 err=0 used=0 bytes=61 f0",
+        "1252-sep ret=2 err=0 used=0 bytes=65 b4",
+        "1252-composite ret=1 err=0 used=0 bytes=e9",
+        "1252-composite-fit ret=2 err=0 used=0 bytes=7a 78",
+        "1252-composite-sepchars ret=2 err=0 used=1 bytes=3f 78",
+        "1252-composite-discardns ret=2 err=0 used=1 bytes=3f 78",
+        "1252-composite-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "1252-surrogates ret=2 err=0 used=1 bytes=3f 3f",
+        "1252-size ret=7 err=0 used=0 bytes=",
+        "1252-small ret=0 err=122 used=0 bytes=5a 61 7a",
+        "1252-badflag ret=0 err=1004 used=- bytes=",
+        "1252-errinvalid ret=0 err=1004 used=- bytes=",
+        "utf8 ret=11 err=0 used=- bytes=5a 61 c5 bc c3 b3 c5 82 c4 87 00",
+        "utf8-lone ret=5 err=0 used=- bytes=61 ef bf bd 62",
+        "utf8-lone-err ret=0 err=1113 used=- bytes=",
+        "utf8-nobestfit ret=11 err=0 used=- bytes=5a 61 c5 bc c3 b3 c5 82 c4 87 00",
+        "utf8-used ret=5 err=0 used=1 bytes=61 ef bf bd 62",
+        "utf8-small ret=0 err=122 used=- bytes=5a 61 00",
+        "cc-eacute-nobestfit ret=2 err=0 used=0 bytes=e9 78",
+        "cc-eacute-nobestfit-sepchars ret=2 err=0 used=0 bytes=e9 78",
+        "cc-eacute-nobestfit-discardns ret=2 err=0 used=0 bytes=e9 78",
+        "cc-eacute-nobestfit-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+        "cc-eacute ret=2 err=0 used=0 bytes=e9 78",
+        "cc-eacute-sepchars ret=2 err=0 used=0 bytes=e9 78",
+        "cc-eacute-discardns ret=2 err=0 used=0 bytes=e9 78",
+        "cc-eacute-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+        "cc-zdot-nobestfit ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot-nobestfit-discardns ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot ret=2 err=0 used=0 bytes=7a 78",
+        "cc-zdot-sepchars ret=2 err=0 used=0 bytes=7a 78",
+        "cc-zdot-discardns ret=2 err=0 used=0 bytes=7a 78",
+        "cc-zdot-defaultchar ret=2 err=0 used=0 bytes=7a 78",
+        "cc-ibreve-nobestfit ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve-nobestfit-discardns ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve-sepchars ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve-discardns ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-qacute-nobestfit ret=3 err=0 used=1 bytes=71 23 78",
+        "cc-qacute-nobestfit-sepchars ret=3 err=0 used=1 bytes=71 23 78",
+        "cc-qacute-nobestfit-discardns ret=2 err=0 used=0 bytes=71 78",
+        "cc-qacute-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-qacute ret=3 err=0 used=0 bytes=71 b4 78",
+        "cc-qacute-sepchars ret=3 err=0 used=0 bytes=71 b4 78",
+        "cc-qacute-discardns ret=2 err=0 used=0 bytes=71 78",
+        "cc-qacute-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-two-nobestfit ret=3 err=0 used=1 bytes=e9 23 78",
+        "cc-two-nobestfit-sepchars ret=3 err=0 used=1 bytes=e9 23 78",
+        "cc-two-nobestfit-discardns ret=2 err=0 used=0 bytes=e9 78",
+        "cc-two-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-two ret=3 err=0 used=0 bytes=e9 5e 78",
+        "cc-two-sepchars ret=3 err=0 used=0 bytes=e9 5e 78",
+        "cc-two-discardns ret=2 err=0 used=0 bytes=e9 78",
+        "cc-two-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-lone-nobestfit ret=2 err=0 used=1 bytes=23 78",
+        "cc-lone-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+        "cc-lone-nobestfit-discardns ret=1 err=0 used=0 bytes=78",
+        "cc-lone-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-lone ret=2 err=0 used=0 bytes=b4 78",
+        "cc-lone-sepchars ret=2 err=0 used=0 bytes=b4 78",
+        "cc-lone-discardns ret=1 err=0 used=0 bytes=78",
+        "cc-lone-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-ibreve-1251-nobestfit ret=2 err=0 used=0 bytes=e9 78",
+        "cc-ibreve-1251-nobestfit-sepchars ret=2 err=0 used=0 bytes=e9 78",
+        "cc-ibreve-1251-nobestfit-discardns ret=2 err=0 used=0 bytes=e9 78",
+        "cc-ibreve-1251-nobestfit-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+        "cc-ibreve-1251 ret=2 err=0 used=0 bytes=e9 78",
+        "cc-ibreve-1251-sepchars ret=2 err=0 used=0 bytes=e9 78",
+        "cc-ibreve-1251-discardns ret=2 err=0 used=0 bytes=e9 78",
+        "cc-ibreve-1251-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+        "cc-zdot-437-nobestfit ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot-437-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot-437-nobestfit-discardns ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot-437-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-zdot-437 ret=2 err=0 used=0 bytes=7a 78",
+        "cc-zdot-437-sepchars ret=2 err=0 used=0 bytes=7a 78",
+        "cc-zdot-437-discardns ret=2 err=0 used=0 bytes=7a 78",
+        "cc-zdot-437-defaultchar ret=2 err=0 used=0 bytes=7a 78",
+        "cc-atwo-nobestfit ret=3 err=0 used=1 bytes=e2 23 78",
+        "cc-atwo-nobestfit-sepchars ret=3 err=0 used=1 bytes=e2 23 78",
+        "cc-atwo-nobestfit-discardns ret=2 err=0 used=0 bytes=e2 78",
+        "cc-atwo-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-atwo ret=3 err=0 used=0 bytes=e2 b4 78",
+        "cc-atwo-sepchars ret=3 err=0 used=0 bytes=e2 b4 78",
+        "cc-atwo-discardns ret=2 err=0 used=0 bytes=e2 78",
+        "cc-atwo-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-twolone-nobestfit ret=3 err=0 used=1 bytes=23 23 78",
+        "cc-twolone-nobestfit-sepchars ret=3 err=0 used=1 bytes=23 23 78",
+        "cc-twolone-nobestfit-discardns ret=1 err=0 used=0 bytes=78",
+        "cc-twolone-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-twolone ret=3 err=0 used=0 bytes=b4 5e 78",
+        "cc-twolone-sepchars ret=3 err=0 used=0 bytes=b4 5e 78",
+        "cc-twolone-discardns ret=1 err=0 used=0 bytes=78",
+        "cc-twolone-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-digit-nobestfit ret=4 err=0 used=1 bytes=31 23 23 78",
+        "cc-digit-nobestfit-sepchars ret=4 err=0 used=1 bytes=31 23 23 78",
+        "cc-digit-nobestfit-discardns ret=2 err=0 used=0 bytes=31 78",
+        "cc-digit-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "cc-digit ret=4 err=0 used=0 bytes=31 b4 b4 78",
+        "cc-digit-sepchars ret=4 err=0 used=0 bytes=31 b4 b4 78",
+        "cc-digit-discardns ret=2 err=0 used=0 bytes=31 78",
+        "cc-digit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+        "1252-sepchars-alone ret=0 err=1004 used=7 bytes=",
+        "1252-discardns-alone ret=0 err=1004 used=7 bytes=",
+        "1252-defaultchar-alone ret=0 err=1004 used=7 bytes=",
+        "1252-sep-discard ret=2 err=0 used=0 bytes=7a 78",
+        "437-errinvalid ret=0 err=1004 used=- bytes=",
+        "1250-errinvalid ret=0 err=1004 used=- bytes=",
+        "acp-errinvalid ret=0 err=1004 used=- bytes=",
+        "oemcp-errinvalid ret=0 err=1004 used=- bytes=",
+        "1252-errinvalid-nobestfit ret=0 err=1004 used=- bytes=",
+        "utf8-errinvalid ret=11 err=0 used=- bytes=5a 61 c5 bc c3 b3 c5 82 c4 87 00",
+        "utf8-composite ret=3 err=0 used=- bytes=65 cc 81",
+        "utf8-sepchars ret=3 err=0 used=- bytes=65 cc 81",
+        "utf8-discardns ret=3 err=0 used=- bytes=65 cc 81",
+        "utf8-defaultchar ret=3 err=0 used=- bytes=65 cc 81",
+        "utf8-composite-discardns ret=3 err=0 used=- bytes=65 cc 81",
+        "utf8-badflag ret=0 err=1004 used=- bytes=",
+        "utf8-nobestfit-lone ret=5 err=0 used=- bytes=61 ef bf bd 62",
+        "utf8-nobestfit-lone-err ret=0 err=1113 used=- bytes=",
+        "utf8-default ret=5 err=0 used=1 bytes=61 ef bf bd 62",
+        "437 ret=4 err=0 used=0 bytes=82 c9 cd bb",
+        "oemcp ret=4 err=0 used=0 bytes=82 c9 cd bb",
+        "850 ret=1 err=0 used=0 bytes=9d",
+        "852 ret=4 err=0 used=0 bytes=bd a2 88 77",
+        "437-missing ret=1 err=0 used=1 bytes=3f",
+        "437-fit ret=4 err=0 used=0 bytes=5a a2 6c 77",
+        "866-fit ret=4 err=0 used=0 bytes=5a 6f 6c 77",
+        "850-fit ret=3 err=0 used=0 bytes=38 01 27",
+        "437-nobestfit ret=4 err=0 used=1 bytes=3f a2 3f 77",
+        "mb-oemcp ret=4 err=0 used=- bytes=e9 00 54 25 50 25 57 25",
+        "mb-437 ret=4 err=0 used=- bytes=a5 00 61 25 02 25 88 25",
+        "mb-850 ret=4 err=0 used=- bytes=d8 00 c1 00 02 25 88 25",
+        "mb-852 ret=3 err=0 used=- bytes=7b 01 f3 00 42 01",
+        "mb-866 ret=3 err=0 used=- bytes=1f 04 40 04 38 04",
+        "getoemcp ret=437 err=0 used=- bytes=",
+        "chartooem ret=4 err=0 used=- bytes=63 61 66 82",
+        "oemtochar ret=4 err=0 used=- bytes=63 61 66 e9",
+        "chartooem-fit ret=3 err=0 used=- bytes=5f 73 a8",
+        "chartooemw ret=4 err=0 used=- bytes=5a 5f 5f 3f",
+        "oemtochar-glyphs ret=8 err=0 used=- bytes=01 07 a4 b6 a7 1f 7f c7",
+        "oemtocharw-glyphs ret=8 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23 c7 00",
+        "chartooem-controls ret=8 err=0 used=- bytes=01 07 0f 14 15 1f 7f 5f",
+        "mb-437-glyphs ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+        "mb-oemcp-glyphs ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+        "mb-850-glyphs ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+        "mb-1252-glyphs ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-437-glyphs-precomposed ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+        "mb-437-glyphs-errinvalid ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+        "mb-utf8-glyphs ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-utf8-precomposed ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-utf8-composite ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-utf8-both ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-utf8-badflag ret=0 err=1004 used=- bytes=",
+        "mb-utf8-errinvalid ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-1252-precomposed ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-1252-composite ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+        "mb-1252-both ret=0 err=1004 used=- bytes=",
+        "mb-1252-badflag ret=0 err=1004 used=- bytes=",
+        "mb-1252-errinvalid ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+    ];
+
+    const TEXT: u32 = 0x1000;
+    const DEFAULT: u32 = 0x1800;
+    const USED: u32 = 0x1900;
+    const OUT: u32 = 0x2000;
+
+    struct Guest {
+        ctx: ApiContext,
+        m: Sparse,
+        x64: bool,
+        lines: Vec<String>,
+    }
+
+    impl Guest {
+        fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
+            let import = ImportName::ByName(name.into());
+            let args = if self.x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
+            SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+        }
+
+        /// SetLastError(0), a call, GetLastError: as the guest does.
+        fn call_clean(&mut self, dll: &str, name: &str, args: &[u32]) -> (u32, u32) {
+            self.call("KERNEL32.dll", "SetLastError", &[0]);
+            let value = self.call(dll, name, args);
+            (value, self.call("KERNEL32.dll", "GetLastError", &[]))
+        }
+
+        fn report(&mut self, name: &str, ret: i32, err: u32, used: Option<u32>, bytes: &[u8]) {
+            let used = used.map_or("-".to_string(), |used| used.to_string());
+            let bytes: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            self.lines.push(format!("{name} ret={ret} err={err} used={used} bytes={}", bytes.join(" ")));
+        }
+
+        /// `count` bytes of the output, zeroed first by `clear`.
+        fn out(&mut self, count: usize) -> Vec<u8> {
+            self.m.read_bytes(OUT, count).unwrap()
+        }
+
+        fn clear(&mut self) {
+            self.m.write_bytes(OUT, &[0; 64]).unwrap();
+        }
+
+        fn convert(&mut self, name: &str, cp: u32, flags: u32, text: &[u16], units: i32, size: u32, default: Option<u8>, ask_used: bool) {
+            let wide: Vec<u8> = text.iter().flat_map(|u| u.to_le_bytes()).collect();
+            self.m.write_bytes(TEXT, &wide).unwrap();
+            self.clear();
+            self.m.write_u32(USED, 7).unwrap();
+            if let Some(default) = default {
+                self.m.write_bytes(DEFAULT, &[default, 0]).unwrap();
+            }
+            let args = [cp, flags, TEXT, units as u32, if size != 0 { OUT } else { 0 }, size, if default.is_some() { DEFAULT } else { 0 }, if ask_used { USED } else { 0 }];
+            let (ret, err) = self.call_clean("KERNEL32.dll", "WideCharToMultiByte", &args);
+            let ret = ret as i32;
+            let used = ask_used.then(|| self.m.read_u32(USED).unwrap());
+            let count = if ret != 0 { if size != 0 { ret as usize } else { 0 } } else if size <= 8 { size as usize } else { 0 };
+            let bytes = self.out(count);
+            self.report(name, ret, err, used, &bytes);
+        }
+
+        fn multi_byte(&mut self, name: &str, cp: u32, flags: u32, bytes: &[u8]) {
+            self.m.write_bytes(TEXT, &[bytes, &[0]].concat()).unwrap();
+            self.clear();
+            let (got, err) = self.call_clean("KERNEL32.dll", "MultiByteToWideChar", &[cp, flags, TEXT, bytes.len() as u32, OUT, 16]);
+            let got = got as i32;
+            let units = self.out(2 * got as usize);
+            self.report(name, got, err, None, &units);
+        }
+
+        /// CharToOemA, OemToCharA, CharToOemW or OemToCharW of `source`
+        /// (its bytes, a NUL after them): `count` bytes of what it gave.
+        fn oem(&mut self, name: &str, function: &str, source: &[u8], ret: i32, count: usize) {
+            self.m.write_bytes(TEXT, &[source, &[0, 0]].concat()).unwrap();
+            self.clear();
+            self.call("USER32.dll", function, &[TEXT, OUT]);
+            let bytes = self.out(count);
+            self.report(name, ret, 0, None, &bytes);
+        }
+    }
+
+    #[test]
+    fn wctomb_guest_lines_conversions() {
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            let mut guest = Guest { ctx, m: Sparse::new(if x64 { 8 } else { 4 }), x64, lines: Vec::new() };
+            for step in STEPS {
+                match *step {
+                    Convert(name, cp, flags, text, units, size, default, ask_used) => guest.convert(name, cp, flags, text, units, size, default, ask_used),
+                    Composite(name, cp, text, units) => {
+                        for fit in [false, true] {
+                            for (mode, way) in [("", 0), ("-sepchars", WC_SEPCHARS), ("-discardns", WC_DISCARDNS), ("-defaultchar", WC_DEFAULTCHAR)] {
+                                let name = format!("cc-{name}{}{mode}", if fit { "" } else { "-nobestfit" });
+                                let flags = WC_COMPOSITECHECK | way | if fit { 0 } else { WC_NO_BEST_FIT_CHARS };
+                                guest.convert(&name, cp, flags, text, units, 64, Some(b'#'), true);
+                            }
+                        }
+                    }
+                }
+            }
+            // é ╔ ═ ╗; ¥ ╡ │ █ in 437, Ø Á │ █ in 850; Żół; При.
+            for (name, cp, bytes) in [
+                ("mb-oemcp", 1, &b"\x82\xC9\xCD\xBB"[..]),
+                ("mb-437", 437, b"\x9D\xB5\xB3\xDB"),
+                ("mb-850", 850, b"\x9D\xB5\xB3\xDB"),
+                ("mb-852", 852, b"\xBD\xA2\x88"),
+                ("mb-866", 866, b"\x8F\xE0\xA8"),
+            ] {
+                guest.multi_byte(name, cp, 0, bytes);
+            }
+            let oemcp = guest.call("KERNEL32.dll", "GetOEMCP", &[]) as i32;
+            guest.report("getoemcp", oemcp, 0, None, &[]);
+            guest.oem("chartooem", "CharToOemA", b"caf\xE9", 4, 4);
+            guest.oem("oemtochar", "OemToCharA", b"caf\x82", 4, 4);
+            // € š ¿ and Ż € 中 ?: best fits, '_' where none.
+            guest.oem("chartooem-fit", "CharToOemA", b"\x80\x9A\xBF", 3, 3);
+            let wide: Vec<u8> = OEM_W.iter().flat_map(|u| u.to_le_bytes()).collect();
+            guest.oem("chartooemw", "CharToOemW", &wide[..wide.len() - 2], 4, 4);
+            // #826: the bytes with glyphs (☺ • ☼ ¶ § ▼ ⌂) and Ç.
+            const GLYPHS: &[u8] = b"\x01\x07\x0F\x14\x15\x1F\x7F\x80";
+            guest.oem("oemtochar-glyphs", "OemToCharA", GLYPHS, 8, 8);
+            guest.oem("oemtocharw-glyphs", "OemToCharW", GLYPHS, 8, 16);
+            guest.oem("chartooem-controls", "CharToOemA", GLYPHS, 8, 8);
+            for (name, cp, flags) in [
+                ("mb-437-glyphs", 437, 4),
+                ("mb-oemcp-glyphs", 1, 4),
+                ("mb-850-glyphs", 850, 4),
+                ("mb-1252-glyphs", 1252, 4),
+                ("mb-437-glyphs-precomposed", 437, 5),
+                ("mb-437-glyphs-errinvalid", 437, 12),
+                ("mb-utf8-glyphs", CP_UTF8, 4),
+                // MultiByteToWideChar's other flags, in UTF-8 and in 1252:
+                // MB_PRECOMPOSED, MB_COMPOSITE, both, one there is not.
+                ("mb-utf8-precomposed", CP_UTF8, 1),
+                ("mb-utf8-composite", CP_UTF8, 2),
+                ("mb-utf8-both", CP_UTF8, 3),
+                ("mb-utf8-badflag", CP_UTF8, 0x10),
+                ("mb-utf8-errinvalid", CP_UTF8, 8),
+                ("mb-1252-precomposed", 1252, 1),
+                ("mb-1252-composite", 1252, 2),
+                ("mb-1252-both", 1252, 3),
+                ("mb-1252-badflag", 1252, 0x10),
+                ("mb-1252-errinvalid", 1252, 8),
+            ] {
+                guest.multi_byte(name, cp, flags, &GLYPHS[..7]);
+            }
+            for (got, expected) in guest.lines.iter().zip(EXPECTED) {
+                assert_eq!(got, expected, "x64 {x64}");
+            }
+            assert_eq!(guest.lines.len(), EXPECTED.len(), "x64 {x64}");
+        }
+    }
+}

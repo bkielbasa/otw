@@ -54,7 +54,13 @@
  *
  * A line for each case: "NAME ret=R err=E used=U bytes=XX XX ..." (R the
  * function's result, E GetLastError, U what lpUsedDefaultChar was set to,
- * or '-' without one, the bytes it wrote in hex). At the end "done". */
+ * or '-' without one, the bytes it wrote in hex). At the end "done".
+ *
+ * OTW's unit tests of the same lines, without the program: the
+ * conversions in `wctomb_guest_lines_conversions`
+ * (crates/otw-win32-core/src/win32/unicode.rs, which holds the lines up
+ * to mb-1252-errinvalid), the rest in the tests of unicode.rs, crt.rs,
+ * modern.rs, clipboard.rs and procs/tests.rs that cite this program. */
 #include "win.h"
 
 typedef unsigned short WCHAR;
