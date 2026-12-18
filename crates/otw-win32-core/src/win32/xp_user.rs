@@ -132,6 +132,8 @@ const KEYS: &[(u32, u32, &str)] = &[
     (0x6B, 0x4E, "Num +"),
     (0x6D, 0x4A, "Num -"),
     (0x6F, 0x35, "Num /"),
+    // After Delete, which has the same scan code (extended): VK_DECIMAL.
+    (0x6E, 0x53, "Num Del"),
     (0xBA, 0x27, ";"),
     (0xBB, 0x0D, "="),
     (0xBC, 0x33, ","),
@@ -1199,6 +1201,10 @@ mod tests {
                 assert_eq!(scan_of(vk), scan);
             }
         }
+        // The keypad's decimal key (VK_DECIMAL with Num Lock on) carries
+        // its scan code in key messages; the scan code still means Delete.
+        assert_eq!(scan_of(0x6E), 0x53);
+        assert_eq!(vk_of(0x53), 0x2E);
     }
 
     #[test]
