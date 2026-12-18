@@ -360,45 +360,99 @@ pub const JUSTIFY_ARABIC_NORMAL: u8 = 7;
 /// Glyphs from left to right (their uJustification, whether they are
 /// zero-width, their advances) made `dx` wider or narrower: Uniscribe's
 /// ScriptJustify and SSA_FIT, and GetCharacterPlacement's GCP_JUSTIFY.
-/// As Windows shares it (measured, #829 and #833, Windows 10.0.26100,
-/// runs 50305170450, 50312675457 and 50315332375, Segoe UI, Tahoma and
-/// DejaVu Sans):
+/// As Windows shares it (measured, #829, #833 and #865, Windows
+/// 10.0.26100, runs 50305170450, 50312675457, 50315332375 and
+/// 50362900312: Segoe UI, Tahoma, DejaVu Sans and the System font, and
+/// ScriptJustify alone over made-up glyphs, uspprobe's `sj` lines, every
+/// one of whose 2750 wider lines of blanks and characters this gives):
 /// - more width goes to the blanks, but not to one that is the last
 ///   glyph ("ab cd ef" 13 wider: 6 and 7 to the spaces; "ab cd ef " the
-///   same, the last space as it was);
-/// - with no such blank, to every character glyph but the last
-///   ("abcdef" 13 wider: 14 15 13 15 14 8 becomes 16 17 16 18 17 8;
-///   Hebrew, whose space is a character like its letters: "shalom"
-///   15 6 12 16 becomes 19 10 17 16), and Arabic letters take none
-///   (GetCharacterPlacement leaves salam alone as it is; ScriptJustify
-///   would stretch its kashida points, which OTW does not: #833);
-/// - less width is taken from every glyph ("ab cd ef" 5 narrower: its
-///   last five glyphs one less);
-/// - what an even share leaves over goes to the last takers.
+///   same, the last space as it was), what an even share leaves over to
+///   the last of them;
+/// - a blank takes at most three times the average advance of the
+///   glyphs before the last (those of no class and zero-width ones not
+///   counted, the average rounded down: 7 0-class 2, 7, 14, a blank of
+///   10 and a last glyph made 57 wider has the average 9 of four
+///   glyphs and gives 7 7 8 and the blank 35; run 50375119556, the USP
+///   guest's made-up lines): past that, when the line has character glyphs too,
+///   every blank has that much and the rest goes to every taker, blank
+///   and character, but the last glyph ("ab cd" of 8 8 4 7 8 made 40
+///   wider: the average 6, the space 18, then 22 over four takers:
+///   13 13 28 13 8). A rest under a quarter of the average (rounded)
+///   for each character first gives the last characters one each of
+///   what does not divide among the characters, and the takers the
+///   rest;
+/// - with no blank, to every character glyph but the last ("abcdef" 13
+///   wider: 14 15 13 15 14 8 becomes 16 17 16 18 17 8; Hebrew, whose
+///   space is a character like its letters: "shalom" 15 6 12 16
+///   becomes 19 10 17 16);
+/// - a glyph of no class (SCRIPT_JUSTIFY_NONE: a mark, which OTW has as
+///   a zero-width character) takes none, and Arabic letters none here
+///   (ScriptJustify stretches their kashida points, which OTW does not:
+///   #833);
+/// - less width is taken from every glyph, the last and those of no
+///   class too, what does not divide from the last ones ("ab cd ef" 5
+///   narrower: its last five glyphs one less), and an advance may go
+///   under 0; a single glyph, or a line whose first glyph has no class,
+///   is left as it is.
 pub fn justified(kinds: &[u8], zero_width: &[bool], advances: &[i32], dx: i32) -> Vec<i32> {
     let mut out = advances.to_vec();
     let n = kinds.len().min(out.len());
     let zero = |i: usize| zero_width.get(i).copied().unwrap_or(false);
-    let takers: Vec<usize> = if dx > 0 {
-        let blanks: Vec<usize> = (0..n.saturating_sub(1)).filter(|&i| matches!(kinds[i], JUSTIFY_BLANK | JUSTIFY_ARABIC_BLANK)).collect();
-        if blanks.is_empty() {
-            (0..n.saturating_sub(1)).filter(|&i| kinds[i] == JUSTIFY_CHARACTER && !zero(i)).collect()
-        } else {
-            blanks
+    // (A mark is SCRIPT_JUSTIFY_NONE on Windows.)
+    let class = |i: usize| if zero(i) && kinds[i] == JUSTIFY_CHARACTER { 0 } else { kinds[i] };
+    // `amount` shared evenly among `takers`, the last ones one more.
+    fn share(out: &mut [i32], takers: &[usize], amount: i32) {
+        let count = takers.len() as i32;
+        let (each, rest) = (amount / count, (amount % count) as usize);
+        for (k, &i) in takers.iter().enumerate() {
+            out[i] += each + i32::from(takers.len() - k <= rest);
         }
-    } else {
-        (0..n).filter(|&i| !zero(i)).collect()
-    };
-    if takers.is_empty() || dx == 0 {
+    }
+    if dx == 0 || n == 0 {
         return out;
     }
-    let count = takers.len() as i32;
-    let each = dx / count;
-    let rest = (dx - each * count).unsigned_abs() as usize;
-    for (k, &i) in takers.iter().enumerate() {
-        let extra = if takers.len() - k <= rest { dx.signum() } else { 0 };
-        out[i] = (out[i] + each + extra).max(0);
+    if dx < 0 {
+        if n >= 2 && class(0) != 0 {
+            let all: Vec<usize> = (0..n).collect();
+            let mut less = vec![0; n];
+            share(&mut less, &all, -dx);
+            for (o, l) in out.iter_mut().zip(less) {
+                *o -= l;
+            }
+        }
+        return out;
     }
+    let takers: Vec<usize> = (0..n - 1).filter(|&i| matches!(class(i), JUSTIFY_BLANK | JUSTIFY_ARABIC_BLANK | JUSTIFY_CHARACTER)).collect();
+    let blanks: Vec<usize> = takers.iter().copied().filter(|&i| class(i) != JUSTIFY_CHARACTER).collect();
+    let characters: Vec<usize> = takers.iter().copied().filter(|&i| class(i) == JUSTIFY_CHARACTER).collect();
+    if takers.is_empty() {
+        return out;
+    }
+    let mut rest = dx;
+    if !blanks.is_empty() {
+        let counted: Vec<i32> = (0..n - 1).filter(|&i| !zero(i) && kinds[i] != 0).map(|i| advances[i]).collect();
+        let average = if counted.is_empty() { 0 } else { counted.iter().sum::<i32>().max(0) / counted.len() as i32 };
+        let limit = 3 * average;
+        if characters.is_empty() || dx <= limit * blanks.len() as i32 {
+            share(&mut out, &blanks, dx);
+            return out;
+        }
+        for &b in &blanks {
+            out[b] += limit;
+        }
+        rest = dx - limit * blanks.len() as i32;
+        let count = characters.len() as i32;
+        if rest / count < (average + 2) / 4 {
+            let odd = rest % count;
+            share(&mut out, &takers, rest - odd);
+            for &i in &characters[characters.len() - odd as usize..] {
+                out[i] += 1;
+            }
+            return out;
+        }
+    }
+    share(&mut out, &takers, rest);
     out
 }
 
@@ -728,6 +782,61 @@ mod tests {
         assert_eq!(j(&[7, 7, 7], &[14, 17, 24], 20), [14, 17, 24]);
         assert_eq!(justified(&[2, 2, 2], &[false, true, false], &[5, 0, 5], 4), [9, 0, 5]);
         assert_eq!(j(&latin("ab"), &[5, 5], 0), [5, 5]);
+    }
+
+    /// A blank is widened to three times the average advance, then
+    /// every glyph but the last (#865: ScriptJustify alone over made-up
+    /// glyphs, run 50362900312, uspprobe's `sj` lines; and the System
+    /// font's GCP_JUSTIFY, runs 50334625634 and 50341476912).
+    #[test]
+    fn justified_widens_a_blank_to_its_limit_then_every_taker() {
+        let j = |kinds: &[u8], advances: &[i32], dx: i32| justified(kinds, &[], advances, dx);
+        // "ab cd" in the System font, 8 8 4 7 8: the average of the first
+        // four is 6, the space's limit 18.
+        let ab_cd = [2, 2, 4, 2, 2];
+        assert_eq!(j(&ab_cd, &[8, 8, 4, 7, 8], 13), [8, 8, 17, 7, 8]);
+        assert_eq!(j(&ab_cd, &[8, 8, 4, 7, 8], 18), [8, 8, 22, 7, 8]);
+        // One past it: the space 18, and the one left is under a quarter
+        // of the average for each of the three characters, so the last
+        // character has it.
+        assert_eq!(j(&ab_cd, &[8, 8, 4, 7, 8], 19), [8, 8, 22, 8, 8]);
+        assert_eq!(j(&ab_cd, &[8, 8, 4, 7, 8], 40), [13, 13, 28, 13, 8]);
+        // Ten-wide glyphs "aa a aa a", the limit 30 a blank.
+        let line = [2, 2, 4, 2, 4, 2, 2, 4, 2];
+        let tens = [10; 9];
+        assert_eq!(j(&line, &tens, 60), [10, 10, 30, 10, 30, 10, 10, 30, 10]);
+        // "aa a aa": 60 goes to the two blanks; 62 leaves 2 for the
+        // four characters before the last, under 3 each: the last two
+        // one each; 66 leaves 6, still under 3 each: 6 % 4 = 2 to the
+        // last two characters and 4 over the six takers, the last four.
+        assert_eq!(j(&line[..7], &tens[..7], 60), [10, 10, 40, 10, 40, 10, 10]);
+        assert_eq!(j(&line[..7], &tens[..7], 62), [10, 10, 40, 11, 40, 11, 10]);
+        assert_eq!(j(&line[..7], &tens[..7], 66), [10, 10, 41, 12, 41, 12, 10]);
+        // 3 for each of the four characters and over: evenly to the six
+        // takers, the last ones first.
+        assert_eq!(j(&line[..7], &tens[..7], 73), [12, 12, 42, 12, 42, 13, 10]);
+        // A glyph of no class takes nothing when the line widens, and is
+        // counted in the average; one flagged zero-width is not counted.
+        assert_eq!(j(&[2, 0, 4, 2, 2], &[10, 10, 10, 10, 10], 50), [16, 10, 47, 17, 10]);
+        assert_eq!(justified(&[2, 2, 4, 2, 2], &[false, true, false, false, false], &[12, 0, 12, 12, 12], 50), [16, 0, 53, 17, 12]);
+        // Glyphs the font lacks (0 wide) are characters: "ab shalom cd"
+        // in the System font to 109, and Arabic "salam alaykum" to 102.
+        assert_eq!(j(&[2, 2, 4, 2, 2, 2, 2, 4, 2, 2], &[8, 8, 4, 0, 0, 0, 0, 4, 7, 8], 70), [13, 13, 19, 6, 6, 6, 6, 19, 13, 8]);
+        assert_eq!(j(&[2, 2, 2, 2, 2, 4, 2, 2, 2, 2], &[0, 0, 0, 0, 0, 4, 0, 0, 0, 0], 98), [10, 11, 11, 11, 11, 15, 11, 11, 11, 0]);
+    }
+
+    /// Narrower: every glyph gives, a mark and the last one too, and
+    /// none is kept at 0 (#865, run 50362900312, `sj` lines).
+    #[test]
+    fn justified_narrows_every_glyph_and_not_a_line_that_starts_with_no_class() {
+        let j = |kinds: &[u8], advances: &[i32], dx: i32| justified(kinds, &[], advances, dx);
+        assert_eq!(j(&[2, 0, 4, 2], &[10, 0, 10, 10], -6), [9, -1, 8, 8]);
+        assert_eq!(j(&[2, 2], &[1, 1], -5), [-1, -2]);
+        assert_eq!(j(&[7, 7, 1, 7], &[10, 10, 10, 10], -4), [9, 9, 9, 9]);
+        // One glyph, or no class on the first: as it was.
+        assert_eq!(j(&[2], &[10], -4), [10]);
+        assert_eq!(j(&[0, 2, 2], &[10, 10, 10], -4), [10, 10, 10]);
+        assert_eq!(justified(&[2, 2, 2], &[true, false, false], &[0, 10, 10], -4), [0, 10, 10]);
     }
 
     /// GCP_JUSTIFY on a line: the glyphs' advances and their clusters'

@@ -994,11 +994,17 @@ fn fit_justifies_and_pidx_sets_the_widths() {
     // The last four glyphs a pixel less each.
     let own: Vec<i32> = "Fit this line".chars().map(|c| font.char_advance(c as u32)).collect();
     assert_eq!(widths.iter().zip(&own).map(|(w, o)| o - w).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1]);
-    // The blanks take it.
+    // 40 wider: the blanks take three times the average advance each,
+    // and every glyph but the last shares the rest (#865, `lpk::justified`).
     assert_eq!(usp(&ctx, &mut memory, "ScriptStringGetLogicalWidths", &[wide, 0xA00]), S_OK);
-    let (font, _) = ttfont::dc_font(&ctx, hdc).unwrap();
-    assert_eq!(memory.read_u32(0xA00).unwrap() as i32, font.char_advance('F' as u32));
-    assert_eq!(memory.read_u32(0xA00 + 3 * 4).unwrap() as i32, font.char_advance(' ' as u32) + 20);
+    let widths: Vec<i32> = (0..len).map(|i| memory.read_u32(0xA00 + i * 4).unwrap() as i32).collect();
+    let limit = 3 * (own[..12].iter().sum::<i32>() / 12);
+    assert!(2 * limit < 40, "the blanks' limit {limit} is under what is asked");
+    let wider = crate::win32::lpk::justified(&[2, 2, 2, 4, 2, 2, 2, 2, 4, 2, 2, 2, 2], &[], &own, 40);
+    assert_eq!(widths, wider);
+    assert_eq!(widths.iter().sum::<i32>(), natural + 40);
+    let letters: i32 = [0, 1, 2, 4, 5, 6, 7, 9, 10, 11].iter().map(|&i| widths[i] - own[i]).sum();
+    assert!(widths[3] - own[3] >= limit && letters > 0 && widths[12] == own[12], "{widths:?} from {own:?}");
     // piDx: the caller's widths.
     let len = put_text(&mut memory, 0x1000, "abc");
     for (i, v) in [20u32, 30, 40].iter().enumerate() {
@@ -1112,4 +1118,36 @@ fn signs_beside_numbers_and_substituted_digits_are_windows_items() {
     let substitute_rtl = Controls { control: Some(0x0C01), state: Some(1 << 8 | 1) };
     assert_eq!(item_places("123", substitute_rtl), [(0, 2, false, true)]);
     assert_eq!(item_places("abc 123", substitute_rtl), [(0, 2, false, false), (4, 2, false, false)]);
+}
+/// #865: ScriptJustify's S_FALSE (`justify_does_nothing`), and the
+/// blanks' limit from the average of the glyphs that have a class, as
+/// the USP guest's made-up lines gave them on Windows (run 50375119556).
+#[test]
+fn script_justify_says_s_false_when_no_glyph_takes_the_width() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let mut call = |classes: &[u16], advances: &[i32], dx: i32| {
+        for (i, (c, a)) in classes.iter().zip(advances).enumerate() {
+            let _ = memory.write_bytes(0x1000 + i as u32 * 2, &c.to_le_bytes());
+            let _ = memory.write_u32(0x1100 + i as u32 * 4, *a as u32);
+        }
+        // (psva, piAdvance, cGlyphs, iDx, iMinKashida, piJustify)
+        let hr = usp(&ctx, &mut memory, "ScriptJustify", &[0x1000, 0x1100, classes.len() as u32, dx as u32, 1, 0x1200]);
+        let out: Vec<i32> = (0..classes.len() as u32).map(|i| memory.read_u32(0x1200 + i * 4).unwrap() as i32).collect();
+        (hr, out)
+    };
+    assert_eq!(call(&[0, 4], &[10, 10], 147), (S_FALSE, vec![10, 10]));
+    assert_eq!(call(&[0, 0, 2], &[16, 10, 13], 21), (S_FALSE, vec![16, 10, 13]));
+    assert_eq!(call(&[0, 2, 2, 4, 2], &[10, 10, 10, 10, 10], -24), (S_FALSE, vec![10, 10, 10, 10, 10]));
+    assert_eq!(call(&[0, 4], &[4, 13], -5), (S_FALSE, vec![4, 13]));
+    // A zero-width character is of no class.
+    assert_eq!(call(&[2 | ZERO_WIDTH, 2], &[0, 8], 5), (S_FALSE, vec![0, 8]));
+    // One glyph alone: S_OK, and as it was.
+    assert_eq!(call(&[2], &[8], 1), (S_OK, vec![8]));
+    assert_eq!(call(&[2, 2], &[8, 8], 3), (S_OK, vec![11, 8]));
+    assert_eq!(call(&[2, 2], &[8, 8], -3), (S_OK, vec![7, 6]));
+    // The limit: three times the average of the glyphs before the last
+    // that have a class (7, 7, 14 and 10: 9), not of the 2 with none.
+    assert_eq!(call(&[2, 0, 2, 2, 4, 2], &[7, 2, 7, 14, 10, 12], 57), (S_OK, vec![14, 2, 14, 22, 45, 12]));
+    assert_eq!(call(&[2, 0, 2, 4, 2, 2, 2, 2, 4], &[5, 6, 9, 20, 12, 18, 1, 19, 20], 94), (S_OK, vec![13, 6, 17, 64, 20, 26, 10, 28, 20]));
+    assert_eq!(call(&[2, 0, 4, 4, 2, 0, 4], &[11, 3, 3, 5, 15, 8, 10], 48), (S_OK, vec![11, 3, 27, 29, 15, 8, 10]));
 }

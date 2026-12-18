@@ -1491,29 +1491,30 @@ fn raster_carets(placement: &mut crate::win32::lpk::Placement) {
         .collect();
 }
 
-/// GCP_JUSTIFY on a bitmap face (#852), as Windows widens the System
-/// font's lines (runs 50331373638, 50334625634 and 50341476912):
-/// - a line with a character the face lacks, or with no space: every
-///   glyph but the last takes an even share of what is missing to
-///   `target`, a space and a blank glyph like a letter, the last ones
-///   one more when it does not divide ("abc" 40 wider is 28 28 7;
-///   shalom, 0 wide, to 70: 23 23 24 0; "salam alaykum" to 102:
-///   10 11 11 11 11 15 11 11 11 0, its space 4 and 11);
-/// - a line of the face's own characters with spaces: the spaces take
-///   it ("ab cd" 13 wider: 8 8 17 7 8), but not one that ends the line.
-///
-/// Windows stops widening a space about 18 wider and then widens every
-/// glyph ("ab cd" 40 wider: 13 13 28 13 8), and in a line with blank
-/// glyphs sooner ("ab shalom cd" to 109: 13 13 19 6 6 6 6 19 13 8):
-/// #865.
+/// GCP_JUSTIFY on a bitmap face (#852, #865), as Windows widens the
+/// System font's lines (runs 50331373638, 50334625634 and 50341476912):
+/// `lpk::justified`'s rule, a space a blank and every other glyph a
+/// character, the blank glyph of a character the face lacks too:
+/// - the spaces take what is missing to `target`, but not one that ends
+///   the line ("ab cd" 13 wider: 8 8 17 7 8), each up to three times the
+///   average advance of the glyphs before the last; then every glyph
+///   but the last widens ("ab cd" 40 wider: 13 13 28 13 8). Blank
+///   glyphs, 0 wide, bring the average down and the limit with it
+///   ("ab shalom cd" to 109: 13 13 19 6 6 6 6 19 13 8; "salam alaykum"
+///   to 102, the average 0: 10 11 11 11 11 15 11 11 11 0, its space 4
+///   and 11);
+/// - with no space every glyph but the last takes an even share, the
+///   last ones one more when it does not divide ("abc" 40 wider is
+///   28 28 7; shalom, 0 wide, to 70: 23 23 24 0).
 pub fn justify_raster(placement: &mut crate::win32::lpk::Placement, target: i32) {
     use crate::win32::lpk::{justified, JUSTIFY_BLANK, JUSTIFY_CHARACTER};
     let extra = target - placement.width;
     if extra <= 0 || placement.dx.is_empty() {
         return;
     }
-    let lacking = placement.out.iter().zip(&placement.glyphs).any(|(&unit, &glyph)| glyph == 0x20 && unit != 0x20);
-    let kinds: Vec<u8> = placement.out.iter().map(|&unit| if unit == 0x20 && !lacking { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER }).collect();
+    // (By glyph: a space's is glyph 32 with a width, a character the
+    // face lacks glyph 32 with none.)
+    let kinds: Vec<u8> = placement.glyphs.iter().zip(&placement.dx).map(|(&glyph, &dx)| if glyph == 0x20 && dx != 0 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER }).collect();
     placement.dx = justified(&kinds, &[], &placement.dx, extra);
     raster_carets(placement);
 }

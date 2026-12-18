@@ -1735,6 +1735,28 @@ pub fn justify(visattrs: &[u16], advances: &[i32], dx: i32) -> Vec<i32> {
     crate::win32::lpk::justified(&kinds, &zero, advances, dx)
 }
 
+/// Whether ScriptJustify answers S_FALSE and leaves the advances as they
+/// were: of two glyphs or more, made wider with no glyph before the last
+/// that takes width (a blank, a character that is not zero-width), or
+/// made narrower when the first glyph is of no class. Lines with Arabic
+/// letters' classes are not judged here (their kashida: #833).
+/// (Windows, #865: run 50362900312, uspprobe's `sj` lines, all 4666
+/// without an Arabic class; run 50375119556, the USP guest's made-up
+/// lines: "0 4" 147 wider and "0 2 2 4 ..." 24 narrower are S_FALSE,
+/// one glyph alone S_OK.)
+pub fn justify_does_nothing(visattrs: &[u16], dx: i32) -> bool {
+    let class = |a: u16| if a & ZERO_WIDTH != 0 && a & 0xF == 2 { 0 } else { a & 0xF };
+    let n = visattrs.len();
+    if n < 2 || dx == 0 || visattrs.iter().any(|&a| a & 0xF >= 7) {
+        return false;
+    }
+    if dx > 0 {
+        !visattrs[..n - 1].iter().any(|&a| matches!(class(a), 1 | 2 | 4))
+    } else {
+        class(visattrs[0]) == 0
+    }
+}
+
 /// The width a tab takes at `x` (SSA_TAB, SCRIPT_TABDEF): to the next of
 /// the tab stops (`stops`, in average character widths, or quarters of
 /// `scale` when it is not 0) after the origin, or every 8 average
@@ -3888,7 +3910,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let visattrs = read_u16s(memory, a[0], glyphs);
             let advances = read_i32s(memory, a[1], glyphs);
             write_i32s(memory, a[5], &justify(&visattrs, &advances, int(a[3])));
-            u64::from(S_OK)
+            u64::from(if justify_does_nothing(&visattrs, int(a[3])) { S_FALSE } else { S_OK })
         }
         // (locale, SCRIPT_DIGITSUBSTITUTE*)
         "ScriptRecordDigitSubstitution" => {
