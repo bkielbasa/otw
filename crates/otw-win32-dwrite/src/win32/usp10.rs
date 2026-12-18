@@ -24,9 +24,18 @@
 //! punctuation, spaces kept with the item before them, a control
 //! character an item of its own; right-to-left text (Hebrew, Arabic) by
 //! its bidi levels (`analyzer::bidi_levels`), its items laid out by
-//! ScriptLayout. Shaping is simple: a glyph per character from the
-//! font's cmap (no GSUB/GPOS), a combining mark in the cluster before it,
-//! a right-to-left item's glyphs reversed with mirrored brackets.
+//! ScriptLayout. Shaping starts with a glyph per character from the
+//! font's cmap, a combining mark in the cluster before it, a
+//! right-to-left item's glyphs reversed with mirrored brackets; then
+//! OpenType (#794, `shaping` over `opentype`): the script's GSUB
+//! features (Arabic's joining forms from Unicode's joining types,
+//! `ccmp`, `rlig`, `liga`...) and its GPOS ones (`kern`, `mark`,
+//! `mkmk`), a complex script the font cannot draw
+//! USP_E_SCRIPT_NOT_IN_FONT. The OpenType calls: ScriptShapeOpenType and
+//! ScriptPlaceOpenType (features per range of characters),
+//! ScriptGetFontScriptTags, ScriptGetFontLanguageTags,
+//! ScriptGetFontFeatureTags, ScriptGetFontAlternateGlyphs,
+//! ScriptSubstituteSingleGlyph and ScriptPositionSingleGlyph.
 //!
 //! Glyphs come from the DC's font (as GDI realises it for TrueType,
 //! `ttfont::dc_font`), a character it lacks the default glyph 0 (drawn as
@@ -45,6 +54,7 @@ use std::collections::HashMap;
 
 use super::dwrite::analyzer;
 use crate::kernel::pe::ImportName;
+use shaping::{Logical, Tables};
 use crate::win32::{
     gdi::{self, LogFont},
     gfx,
@@ -633,17 +643,25 @@ pub struct Shaped {
 /// right-to-left run); a combining mark a glyph of the cluster of the
 /// character before it; a control character, tab or joiner the blank
 /// glyph, of no width. With fNoGlyphIndex the glyphs are the code units.
-pub fn shape(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Shaped {
+pub fn shape(text: &[u16], analysis: Analysis, blank: u16, glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Shaped {
+    finish(shape_logical(text, analysis, blank, glyph_of), analysis)
+}
+
+/// Simple shaping in logical order (`shape` before a right-to-left run
+/// is turned round).
+pub fn shape_logical(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
     let control = analysis.script() == script::CONTROL;
     // The glyphs in logical order, and the logical glyph each code unit's
     // cluster starts at.
     let mut glyphs: Vec<LinkedGlyph> = Vec::with_capacity(text.len());
     let mut attrs: Vec<u16> = Vec::with_capacity(text.len());
+    let mut unit_of: Vec<usize> = Vec::with_capacity(text.len());
     let mut cluster_of = vec![0usize; text.len()];
     let blank_glyph = |glyph: u16| LinkedGlyph { font: 0, glyph, visible: false };
     if analysis.no_glyph_index() {
         for (i, &unit) in text.iter().enumerate() {
             cluster_of[i] = i;
+            unit_of.push(i);
             let justify = if unit == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
             if is_joiner(unit) {
                 glyphs.push(blank_glyph(0x20));
@@ -658,6 +676,7 @@ pub fn shape(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of: impl Fn
             let unit = text[at];
             let justify = if code == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
             let zero = is_joiner(unit) || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || code >= 0x1C)) || unit == 0x09;
+            unit_of.push(at);
             if zero {
                 cluster_of[at] = glyphs.len();
                 glyphs.push(blank_glyph(blank));
@@ -682,15 +701,21 @@ pub fn shape(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of: impl Fn
             }
         }
     }
+    Logical { glyphs, attrs, unit_of, cluster_of }
+}
+
+/// A run's glyphs in the order Uniscribe gives them: a right-to-left
+/// run's from its right, a cluster naming its rightmost glyph (its first
+/// character's).
+pub fn finish(run: Logical, analysis: Analysis) -> Shaped {
+    let Logical { mut glyphs, mut attrs, cluster_of, .. } = run;
     let m = glyphs.len();
     if !analysis.reversed() {
         return Shaped { glyphs, clusters: cluster_of.iter().map(|&c| c as u16).collect(), visattrs: attrs };
     }
-    // Right to left: the glyphs from the right; a cluster names its
-    // rightmost glyph (its first character's).
     glyphs.reverse();
     attrs.reverse();
-    let clusters = cluster_of.iter().map(|&c| (m - 1 - c) as u16).collect();
+    let clusters = cluster_of.iter().map(|&c| (m - 1 - c.min(m.saturating_sub(1))) as u16).collect();
     Shaped { glyphs, clusters, visattrs: attrs }
 }
 
@@ -865,6 +890,8 @@ struct Cache {
 struct RunGlyphs {
     shaped: Shaped,
     advances: Vec<i32>,
+    /// Each glyph's GOFFSET (GPOS: marks on their bases).
+    offsets: Vec<(i32, i32)>,
 }
 
 /// A SCRIPT_STRING_ANALYSIS.
@@ -1099,18 +1126,30 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, base_rtl: boo
     for (k, item) in analysis.items.iter().enumerate() {
         let end = analysis.items.get(k + 1).map_or(text.len(), |it| it.pos);
         let piece = &text[item.pos..end];
-        let shaped = shape(piece, item.analysis, blank, |at, code| match glyph_at.get(&(item.pos + at)) {
+        let logical = shape_logical(piece, item.analysis, blank, |at, code| match glyph_at.get(&(item.pos + at)) {
             // A mirrored bracket of a right-to-left run: the font's.
             Some(g) if g.font == 0 && item.analysis.rtl() => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
             Some(g) => *g,
             None => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
         });
+        let opentype = shape_linked(&analysis.fonts, piece, item.analysis, &logical);
+        let (shaped, glyphs, k) = match opentype {
+            Some((run, glyphs, k)) => (finish(run, item.analysis), glyphs, k),
+            None => (finish(logical, item.analysis), Vec::new(), 0),
+        };
         let mut advances: Vec<i32> = shaped
             .glyphs
             .iter()
             .zip(&shaped.visattrs)
             .map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { analysis.fonts[g.font].advance(g.glyph) })
             .collect();
+        let offsets = if glyphs.len() == advances.len() {
+            let font = &analysis.fonts[k];
+            let positions = shaping::position(tables(font), shaping::script_tag(item.analysis.script()), [0; 4], shaping::default_gpos(item.analysis.script()), &glyphs);
+            shaping::placements(&positions, &glyphs, item.analysis.reversed(), &mut advances, font_scale(font))
+        } else {
+            vec![(0, 0); advances.len()]
+        };
         // SSA_TAB: a tab to the next tab stop.
         if flags & SSA_TAB != 0 {
             for (i, &unit) in piece.iter().enumerate() {
@@ -1122,7 +1161,7 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, base_rtl: boo
             }
         }
         x += advances.iter().sum::<i32>();
-        analysis.runs.push(RunGlyphs { shaped, advances });
+        analysis.runs.push(RunGlyphs { shaped, advances, offsets });
     }
     analysis.size = (analysis.width(), base.text_metrics().height);
     Ok(analysis)
@@ -1208,8 +1247,8 @@ fn with_string<R>(ctx: &ApiContext, ssa: u64, f: impl FnOnce(&mut StringAnalysis
 
 /// The glyphs of a string analysis in visual order, with their advances
 /// and the character each is of.
-fn visual_glyphs(analysis: &StringAnalysis) -> (Vec<LinkedGlyph>, Vec<i32>, Vec<usize>) {
-    let (mut glyphs, mut advances, mut owners) = (Vec::new(), Vec::new(), Vec::new());
+fn visual_glyphs(analysis: &StringAnalysis) -> (Vec<LinkedGlyph>, Vec<i32>, Vec<(i32, i32)>, Vec<usize>) {
+    let (mut glyphs, mut advances, mut offsets, mut owners) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &item in &analysis.visual {
         let run = &analysis.runs[item];
         let reversed = analysis.items[item].analysis.reversed();
@@ -1221,9 +1260,10 @@ fn visual_glyphs(analysis: &StringAnalysis) -> (Vec<LinkedGlyph>, Vec<i32>, Vec<
         }
         glyphs.extend(run.shaped.glyphs.iter().zip(&run.shaped.visattrs).map(|(g, &attr)| LinkedGlyph { visible: g.visible && attr & ZERO_WIDTH == 0, ..*g }));
         advances.extend_from_slice(&run.advances);
+        offsets.extend_from_slice(&run.offsets);
         owners.extend(owner);
     }
-    (glyphs, advances, owners)
+    (glyphs, advances, offsets, owners)
 }
 
 /// Glyphs of `fonts` drawn on the DC at (x, y) with these advances, as
@@ -1233,6 +1273,35 @@ fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32
     let Some((_, attrs)) = ttfont::dc_font(ctx, hdc) else { return false };
     let run = ttfont::layout_linked(fonts, &attrs, x, y, glyphs, Some(dx), true);
     ttfont::draw_run(ctx, memory, hdc, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &run) != 0
+}
+
+/// ExtTextOutW's ETO_PDY pairs (y up) for glyphs with these advances
+/// and GOFFSETs (dv up), `dir` -1 for glyphs drawn from the right; and
+/// how far the first glyph moves from the origin (x, and y down).
+pub fn offset_dx(advances: &[i32], offsets: &[(i32, i32)], dir: i32) -> ((i32, i32), Vec<i32>) {
+    let count = advances.len();
+    let mut dx = vec![0i32; count * 2];
+    let mut start = (0, 0);
+    for i in 0..count {
+        dx[i * 2] = advances[i];
+        let (du, dv) = offsets.get(i).copied().unwrap_or((0, 0));
+        if i == 0 {
+            start = (du * dir, -dv);
+        } else {
+            dx[(i - 1) * 2] += du * dir;
+            dx[(i - 1) * 2 + 1] += dv;
+        }
+        dx[i * 2] -= du * dir;
+        dx[i * 2 + 1] -= dv;
+    }
+    (start, dx)
+}
+
+/// Placed glyphs drawn from (x, y): their advances and GOFFSETs.
+#[allow(clippy::too_many_arguments)]
+fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, fonts: &[Font], glyphs: &[LinkedGlyph], advances: &[i32], offsets: &[(i32, i32)]) -> bool {
+    let ((sx, sy), dx) = offset_dx(advances, offsets, 1);
+    draw(ctx, memory, hdc, x + sx, y + sy, options, rect, fonts, glyphs, &dx)
 }
 
 fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> Option<gfx::Rect> {
@@ -1246,18 +1315,17 @@ fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> Option<gfx::Rect> {
 #[allow(clippy::too_many_arguments)]
 fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (ssa, x, y, options, rect_at, min_sel, max_sel, disabled) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32, a[4], a[5] as u32 as i32, a[6] as u32 as i32, a[7] != 0);
-    let Some(Some((hdc, fonts, glyphs, advances, owners))) = with_string(ctx, ssa, |s| {
+    let Some(Some((hdc, fonts, glyphs, advances, offsets, owners))) = with_string(ctx, ssa, |s| {
         (s.flags & SSA_GLYPHS != 0).then(|| {
-            let (glyphs, advances, owners) = visual_glyphs(s);
-            (s.hdc, s.fonts.clone(), glyphs, advances, owners)
+            let (glyphs, advances, offsets, owners) = visual_glyphs(s);
+            (s.hdc, s.fonts.clone(), glyphs, advances, offsets, owners)
         })
     }) else {
         return E_INVALIDARG;
     };
     let rect = read_rect(memory, rect_at);
-    let dx: Vec<i32> = advances.iter().flat_map(|&a| [a, 0]).collect();
     let saved = ttfont::dc_font(ctx, hdc).map(|(_, attrs)| attrs);
-    if !draw(ctx, memory, hdc, x, y, options, rect, &fonts, &glyphs, &dx) {
+    if !draw_placed(ctx, memory, hdc, x, y, options, rect, &fonts, &glyphs, &advances, &offsets) {
         return E_INVALIDARG;
     }
     // The selection over it, in the highlight colours.
@@ -1294,7 +1362,7 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         while g < glyphs.len() && selected[g] {
             g += 1;
         }
-        draw(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..g], &dx[from * 2..g * 2]);
+        draw_placed(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..g], &advances[from..g], &offsets[from..g]);
         left += advances[from..g].iter().sum::<i32>();
     }
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
@@ -1351,7 +1419,10 @@ fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u3
     }
     let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
     let text = read_u16s(memory, chars, count as usize);
-    let shaped = shape(&text, analysis, font.glyph(0x20), |_, code| LinkedGlyph { font: 0, glyph: font.glyph(code), visible: true });
+    let shaped = match shape_run(&font, &text, analysis, [0; 4], [0; 4], &[]) {
+        Ok((shaped, _)) => shaped,
+        Err(hr) => return hr,
+    };
     if shaped.glyphs.len() > max_glyphs as usize {
         return E_OUTOFMEMORY;
     }
@@ -1401,12 +1472,421 @@ fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u3
         sum_c += cw;
         advances.push(aw + bw + cw);
     }
+    let before: i32 = advances.iter().sum();
+    let offsets = place_run(&font, &glyphs, &visattrs, analysis, [0; 4], [0; 4], shaping::default_gpos(analysis.script()), &mut advances);
+    sum_b += advances.iter().sum::<i32>() - before;
     write_i32s(memory, advances_at, &advances);
-    write(memory, offsets_at, &vec![0u8; count * 8]);
+    write_i32s(memory, offsets_at, &offsets.iter().flat_map(|&(du, dv)| [du, dv]).collect::<Vec<i32>>());
     if abc_at != 0 {
         write_i32s(memory, abc_at, &[sum_a, sum_b, sum_c]);
     }
     S_OK
+}
+
+// ── OpenType shaping ─────────────────────────────────────────────────────
+
+/// A font's OpenType tables.
+fn tables(font: &Font) -> Tables<'_> {
+    Tables { gsub: font.data.table(b"GSUB"), gpos: font.data.table(b"GPOS"), gdef: font.data.table(b"GDEF") }
+}
+
+/// Logical units per font unit, across and up.
+fn font_scale(font: &Font) -> (f32, f32) {
+    let s = font.ppem / font.upem();
+    (s * font.x_scale, s)
+}
+
+/// The code point at a code unit.
+fn code_at(text: &[u16], at: usize) -> u32 {
+    analyzer::code_points(&text[at.min(text.len())..]).first().map_or(0, |p| p.1)
+}
+
+/// ScriptShapeOpenType's shaping of a run in a font: a glyph per
+/// character, then the script's (and the ranges') GSUB features; the
+/// glyphs in Uniscribe's order, and in logical order for GPOS.
+/// USP_E_SCRIPT_NOT_IN_FONT for a complex script the font cannot draw.
+fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, lang: opentype::Tag, ranges: &shaping::Ranges) -> Result<(Shaped, Vec<opentype::Glyph>), u32> {
+    let logical = shape_logical(text, analysis, font.glyph(0x20), |_, code| LinkedGlyph { font: 0, glyph: font.glyph(code), visible: true });
+    if analysis.no_glyph_index() {
+        return Ok((finish(logical, analysis), Vec::new()));
+    }
+    let t = tables(font);
+    if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub) {
+        return Err(shaping::USP_E_SCRIPT_NOT_IN_FONT);
+    }
+    let ids: Vec<u16> = logical.glyphs.iter().map(|g| g.glyph).collect();
+    let (run, glyphs) = shaping::substitute(t, shaping::tag_for(analysis, tag), lang, analysis.script(), text, ranges, &logical, &ids, 0);
+    Ok((finish(run, analysis), glyphs))
+}
+
+/// A string analysis' run (glyphs of the DC's font and those linked to
+/// it) shaped in the one font its letters are of, if that font has them
+/// all: the run, its glyphs for GPOS and the font. Glyphs GSUB leaves
+/// alone stay in their own fonts (a space of the DC's font stays its).
+fn shape_linked(fonts: &[Font], text: &[u16], analysis: Analysis, run: &Logical) -> Option<(Logical, Vec<opentype::Glyph>, usize)> {
+    if analysis.no_glyph_index() || run.glyphs.is_empty() {
+        return None;
+    }
+    let letter = (0..run.glyphs.len()).find(|&g| run.glyphs[g].visible && text[run.unit_of[g]] != 0x20);
+    let k = letter.map_or(0, |g| run.glyphs[g].font);
+    let font = fonts.get(k)?;
+    let rtl = analysis.rtl();
+    let mut ids = Vec::with_capacity(run.glyphs.len());
+    for (g, linked) in run.glyphs.iter().enumerate() {
+        if linked.font == k {
+            ids.push(linked.glyph);
+            continue;
+        }
+        let code = if linked.visible { code_at(text, run.unit_of[g]) } else { 0x20 };
+        let code = if rtl { analyzer::mirrored(code) } else { code };
+        match font.glyph(code) {
+            0 if linked.visible => return None,
+            id => ids.push(id),
+        }
+    }
+    let t = tables(font);
+    if t.gsub.is_none() && t.gpos.is_none() {
+        return None;
+    }
+    if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub) {
+        return None;
+    }
+    let (out, glyphs) = shaping::substitute(t, shaping::script_tag(analysis.script()), [0; 4], analysis.script(), text, &[], run, &ids, k);
+    Some((out, glyphs, k))
+}
+
+/// ScriptPlaceOpenType's GPOS: glyphs and attributes in Uniscribe's
+/// order, their advances grown by it; their GOFFSETs.
+#[allow(clippy::too_many_arguments)]
+fn place_run(font: &Font, glyphs: &[u16], visattrs: &[u16], analysis: Analysis, tag: opentype::Tag, lang: opentype::Tag, features: &[opentype::Tag], advances: &mut [i32]) -> Vec<(i32, i32)> {
+    let n = glyphs.len().min(advances.len());
+    if analysis.no_glyph_index() || n == 0 {
+        return vec![(0, 0); advances.len()];
+    }
+    let t = tables(font);
+    let gdef = opentype::Gdef(t.gdef.unwrap_or(&[]));
+    let reversed = analysis.reversed();
+    let buf: Vec<opentype::Glyph> = (0..n)
+        .map(|l| {
+            let v = if reversed { n - 1 - l } else { l };
+            let id = glyphs[v];
+            let mark = visattrs.get(v).is_some_and(|&a| a & DIACRITIC != 0);
+            let class = match gdef.class(id) {
+                0 if mark => opentype::MARK,
+                0 => opentype::BASE,
+                c => c,
+            };
+            opentype::Glyph { id, cluster: l, class, ..Default::default() }
+        })
+        .collect();
+    let positions = shaping::position(t, shaping::tag_for(analysis, tag), lang, features, &buf);
+    let mut offsets = shaping::placements(&positions, &buf, reversed, &mut advances[..n], font_scale(font));
+    offsets.resize(advances.len(), (0, 0));
+    offsets
+}
+
+/// TEXTRANGE_PROPERTIES of ScriptShapeOpenType and ScriptPlaceOpenType:
+/// each range's length and its OPENTYPE_FEATURE_RECORDs.
+fn read_ranges(memory: &mut dyn GuestMemory, lengths: u64, properties: u64, count: i32) -> Vec<(usize, Vec<(opentype::Tag, u32)>)> {
+    if lengths == 0 || properties == 0 || count <= 0 {
+        return Vec::new();
+    }
+    let ptr = u64::from(memory.ptr_size());
+    (0..count.min(256) as u64)
+        .map(|i| {
+            let length = read_u32(memory, lengths + 4 * i) as i32;
+            let props = read_ptr(memory, properties + ptr * i);
+            let records = if props != 0 {
+                let at = read_ptr(memory, props);
+                let n = (read_u32(memory, props + ptr) as i32).clamp(0, 64) as u64;
+                (0..n).map(|k| (read_u32(memory, at + 8 * k).to_le_bytes(), read_u32(memory, at + 8 * k + 4))).collect()
+            } else {
+                Vec::new()
+            };
+            (length.max(0) as usize, records)
+        })
+        .collect()
+}
+
+/// An OPENTYPE_TAG (its first letter in the low byte).
+fn tag(value: u64) -> opentype::Tag {
+    (value as u32).to_le_bytes()
+}
+
+fn tag_value(tag: opentype::Tag) -> u32 {
+    u32::from_le_bytes(tag)
+}
+
+/// ScriptShapeOpenType(hdc, psc, psa, tagScript, tagLangSys,
+/// rcRangeChars, rpRangeProperties, cRanges, pwcChars, cChars,
+/// cMaxGlyphs, pwLogClust, pCharProps, pwOutGlyphs, pOutGlyphProps,
+/// pcGlyphs).
+fn script_shape_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (hdc, psc, psa, script, lang) = (a[0] as u32, a[1], a[2], tag(a[3]), tag(a[4]));
+    let (chars, count, max_glyphs, clusters_at, props_at, glyphs_at, glyph_props_at, count_at) = (a[8], a[9] as u32 as i32, a[10] as u32 as i32, a[11], a[12], a[13], a[14], a[15]);
+    if glyph_props_at == 0 || count_at == 0 || count < 0 || chars == 0 {
+        return E_INVALIDARG;
+    }
+    if count > max_glyphs {
+        return E_OUTOFMEMORY;
+    }
+    let font = match cache_font(ctx, memory, hdc, psc) {
+        Ok(font) => font,
+        Err(hr) => return hr,
+    };
+    if clusters_at == 0 {
+        return E_FAIL;
+    }
+    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let text = read_u16s(memory, chars, count as usize);
+    let ranges = read_ranges(memory, a[5], a[6], a[7] as u32 as i32);
+    let shaped = match shape_run(&font, &text, analysis, script, lang, &ranges) {
+        Ok((shaped, _)) => shaped,
+        Err(hr) => return hr,
+    };
+    if shaped.glyphs.len() > max_glyphs as usize {
+        return E_OUTOFMEMORY;
+    }
+    write_u16s(memory, glyphs_at, &shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>());
+    write_u16s(memory, clusters_at, &shaped.clusters);
+    // SCRIPT_GLYPHPROP: the SCRIPT_VISATTR and a reserved WORD.
+    write_u16s(memory, glyph_props_at, &shaped.visattrs.iter().flat_map(|&v| [v, 0]).collect::<Vec<u16>>());
+    // SCRIPT_CHARPROP: fCanGlyphAlone, set for none.
+    write_u16s(memory, props_at, &vec![0u16; text.len()]);
+    write_u32(memory, count_at, shaped.glyphs.len() as u32);
+    S_OK
+}
+
+/// ScriptPlaceOpenType(hdc, psc, psa, tagScript, tagLangSys,
+/// rcRangeChars, rpRangeProperties, cRanges, pwcChars, pwLogClust,
+/// pCharProps, cChars, pwGlyphs, pGlyphProps, cGlyphs, piAdvance,
+/// pGoffset, pABC): a feature a range turns on everywhere, one every
+/// range turns off nowhere.
+fn script_place_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (hdc, psc, psa, script, lang) = (a[0] as u32, a[1], a[2], tag(a[3]), tag(a[4]));
+    let (glyphs_at, props_at, count, advances_at, offsets_at, abc_at) = (a[12], a[13], a[14] as u32 as i32, a[15], a[16], a[17]);
+    if props_at == 0 || advances_at == 0 {
+        return E_INVALIDARG;
+    }
+    if offsets_at == 0 {
+        return E_FAIL;
+    }
+    let font = match cache_font(ctx, memory, hdc, psc) {
+        Ok(font) => font,
+        Err(hr) => return hr,
+    };
+    let count = count.max(0) as usize;
+    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let glyphs = read_u16s(memory, glyphs_at, count);
+    let visattrs: Vec<u16> = read_u16s(memory, props_at, count * 2).chunks(2).map(|c| c[0]).collect();
+    let ranges = read_ranges(memory, a[5], a[6], a[7] as u32 as i32);
+    let mut features: Vec<opentype::Tag> = shaping::default_gpos(analysis.script()).to_vec();
+    for (_, records) in &ranges {
+        for &(t, param) in records {
+            if param != 0 && !features.contains(&t) {
+                features.push(t);
+            }
+        }
+    }
+    if !ranges.is_empty() {
+        features.retain(|&t| !ranges.iter().all(|(_, records)| records.iter().any(|&(r, p)| r == t && p == 0)));
+    }
+    let mut advances = Vec::with_capacity(count);
+    let (mut sum_a, mut sum_b, mut sum_c) = (0, 0, 0);
+    for (&glyph, &attr) in glyphs.iter().zip(&visattrs) {
+        if attr & ZERO_WIDTH != 0 {
+            advances.push(0);
+            continue;
+        }
+        let (aw, bw, cw) = if analysis.no_glyph_index() { (0, char_advance(ctx, hdc, &font, glyph), 0) } else { glyph_abc(&font, glyph) };
+        sum_a += aw;
+        sum_b += bw;
+        sum_c += cw;
+        advances.push(aw + bw + cw);
+    }
+    let before: i32 = advances.iter().sum();
+    let offsets = place_run(&font, &glyphs, &visattrs, analysis, script, lang, &features, &mut advances);
+    sum_b += advances.iter().sum::<i32>() - before;
+    write_i32s(memory, advances_at, &advances);
+    write_i32s(memory, offsets_at, &offsets.iter().flat_map(|&(du, dv)| [du, dv]).collect::<Vec<i32>>());
+    if abc_at != 0 {
+        write_i32s(memory, abc_at, &[sum_a, sum_b, sum_c]);
+    }
+    S_OK
+}
+
+/// A font's script tag for `psa` and `asked`: the asked one, else the
+/// analysis' script's, else none (all of them).
+fn asked_script(memory: &mut dyn GuestMemory, psa: u64, asked: opentype::Tag) -> opentype::Tag {
+    if asked != [0; 4] {
+        return asked;
+    }
+    if psa == 0 {
+        return [0; 4];
+    }
+    shaping::script_tag(Analysis(read_u32(memory, psa)).script())
+}
+
+/// Tags out to (max, &tags, &count): E_OUTOFMEMORY when they do not fit.
+fn write_tags(memory: &mut dyn GuestMemory, tags: &[opentype::Tag], max: i32, tags_at: u64, count_at: u64) -> u32 {
+    let fits = tags.len().min(max.max(0) as usize);
+    write_i32s(memory, tags_at, &tags[..fits].iter().map(|&t| tag_value(t) as i32).collect::<Vec<i32>>());
+    write_u32(memory, count_at, tags.len() as u32);
+    if tags.len() > max.max(0) as usize {
+        E_OUTOFMEMORY
+    } else {
+        S_OK
+    }
+}
+
+/// The OpenType calls but shaping and placing: their result, or None
+/// for another name.
+fn open_type_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u32> {
+    let int = |v: u64| v as u32 as i32;
+    let hdc = a[0] as u32;
+    let font = |memory: &mut dyn GuestMemory| cache_font(ctx, memory, hdc, a[1]);
+    let both = |font: &Font, f: &dyn Fn(opentype::Layout) -> Vec<opentype::Tag>| {
+        let t = tables(font);
+        let mut tags = f(opentype::Layout::gsub(t.gsub));
+        for extra in f(opentype::Layout::gpos(t.gpos)) {
+            if !tags.contains(&extra) {
+                tags.push(extra);
+            }
+        }
+        tags
+    };
+    // The script a font uses for a tag (falling back as shaping does).
+    let resolve = |layout: opentype::Layout, script: opentype::Tag| layout.find_script(&[script]);
+    Some(match name {
+        // (hdc, psc, psa, cMaxTags, pScriptTags, pcTags)
+        "ScriptGetFontScriptTags" => {
+            if a[4] == 0 || a[5] == 0 || int(a[3]) <= 0 {
+                return Some(E_INVALIDARG);
+            }
+            let font = match font(memory) {
+                Ok(font) => font,
+                Err(hr) => return Some(hr),
+            };
+            let tags = both(&font, &|l| l.scripts());
+            let wanted = asked_script(memory, a[2], [0; 4]);
+            if wanted != [0; 4] {
+                if !tags.contains(&wanted) {
+                    return Some(shaping::USP_E_SCRIPT_NOT_IN_FONT);
+                }
+                write_tags(memory, &[wanted], int(a[3]), a[4], a[5])
+            } else {
+                write_tags(memory, &tags, int(a[3]), a[4], a[5])
+            }
+        }
+        // (hdc, psc, psa, tagScript, cMaxTags, pLangsysTags, pcTags)
+        "ScriptGetFontLanguageTags" => {
+            if a[5] == 0 || a[6] == 0 || int(a[4]) <= 0 {
+                return Some(E_INVALIDARG);
+            }
+            let font = match font(memory) {
+                Ok(font) => font,
+                Err(hr) => return Some(hr),
+            };
+            let script = asked_script(memory, a[2], tag(a[3]));
+            let tags = both(&font, &|l| resolve(l, script).map(|s| l.languages(s)).unwrap_or_default());
+            write_tags(memory, &tags, int(a[4]), a[5], a[6])
+        }
+        // (hdc, psc, psa, tagScript, tagLangSys, cMaxTags, pFeatureTags,
+        // pcTags)
+        "ScriptGetFontFeatureTags" => {
+            if a[6] == 0 || a[7] == 0 || int(a[5]) <= 0 {
+                return Some(E_INVALIDARG);
+            }
+            let font = match font(memory) {
+                Ok(font) => font,
+                Err(hr) => return Some(hr),
+            };
+            let (script, lang) = (asked_script(memory, a[2], tag(a[3])), tag(a[4]));
+            let tags = both(&font, &|l| resolve(l, script).map(|s| l.features(s, lang)).unwrap_or_default());
+            write_tags(memory, &tags, int(a[5]), a[6], a[7])
+        }
+        // (hdc, psc, psa, tagScript, tagLangSys, tagFeature, wGlyphId,
+        // cMaxAlternates, pAlternateGlyphs, pcAlternates): the glyph,
+        // then its alternates.
+        "ScriptGetFontAlternateGlyphs" => {
+            if a[8] == 0 || a[9] == 0 || int(a[7]) <= 0 {
+                return Some(E_INVALIDARG);
+            }
+            let font = match font(memory) {
+                Ok(font) => font,
+                Err(hr) => return Some(hr),
+            };
+            let (script, lang, feature, glyph) = (asked_script(memory, a[2], tag(a[3])), tag(a[4]), tag(a[5]), a[6] as u16);
+            let gsub = opentype::Layout::gsub(tables(&font).gsub);
+            let mut out = vec![glyph];
+            if let Some(s) = resolve(gsub, script) {
+                out.extend(opentype::alternates(gsub, &gsub.lookups(s, lang, feature), glyph));
+            }
+            let fits = out.len().min(int(a[7]) as usize);
+            write_u16s(memory, a[8], &out[..fits]);
+            write_u32(memory, a[9], out.len() as u32);
+            if out.len() > fits {
+                E_OUTOFMEMORY
+            } else {
+                S_OK
+            }
+        }
+        // (hdc, psc, psa, tagScript, tagLangSys, tagFeature, lParameter,
+        // wGlyphId, pwOutGlyphId)
+        "ScriptSubstituteSingleGlyph" => {
+            if a[8] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            let font = match font(memory) {
+                Ok(font) => font,
+                Err(hr) => return Some(hr),
+            };
+            let (script, lang, feature, param, glyph) = (asked_script(memory, a[2], tag(a[3])), tag(a[4]), tag(a[5]), a[6] as u32, a[7] as u16);
+            let t = tables(&font);
+            let gsub = opentype::Layout::gsub(t.gsub);
+            let mut out = glyph;
+            if let (Some(s), true) = (resolve(gsub, script), param != 0) {
+                let lookups: Vec<(u16, u64, u32)> = gsub.lookups(s, lang, feature).into_iter().map(|l| (l, 1, param)).collect();
+                let mut engine = opentype::Engine::new(gsub, opentype::Gdef(t.gdef.unwrap_or(&[])));
+                let mut buf = vec![opentype::Glyph { id: glyph, mask: 1, class: engine.class(glyph, opentype::BASE), ..Default::default() }];
+                engine.substitute(&mut buf, &lookups);
+                out = buf.first().map_or(glyph, |g| g.id);
+            }
+            write_u16s(memory, a[8], &[out]);
+            S_OK
+        }
+        // (hdc, psc, psa, tagScript, tagLangSys, tagFeature, lParameter,
+        // wGlyphId, iAdvance, GOFFSET (two slots), piOutAdvance,
+        // pOutGoffset)
+        "ScriptPositionSingleGlyph" => {
+            if a[11] == 0 || a[12] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            let font = match font(memory) {
+                Ok(font) => font,
+                Err(hr) => return Some(hr),
+            };
+            let (script, lang, feature, param, glyph) = (asked_script(memory, a[2], tag(a[3])), tag(a[4]), tag(a[5]), a[6] as u32, a[7] as u16);
+            let (mut advance, mut du, mut dv) = (int(a[8]), int(a[9]), int(a[10]));
+            if param != 0 {
+                let t = tables(&font);
+                let gdef = opentype::Gdef(t.gdef.unwrap_or(&[]));
+                let buf = [opentype::Glyph { id: glyph, mask: 1, class: match gdef.class(glyph) {
+                    0 => opentype::BASE,
+                    c => c,
+                }, ..Default::default() }];
+                let p = shaping::position(t, script, lang, &[feature], &buf)[0];
+                let (sx, sy) = font_scale(&font);
+                advance += (p.x_advance as f32 * sx).round() as i32;
+                du += (p.x_offset as f32 * sx).round() as i32;
+                dv += (p.y_offset as f32 * sy).round() as i32;
+            }
+            write_u32(memory, a[11], advance as u32);
+            write_i32s(memory, a[12], &[du, dv]);
+            S_OK
+        }
+        _ => return None,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1432,20 +1912,9 @@ fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
         dir = -1;
     }
     // ExtTextOut's ETO_PDY pairs, the glyph offsets moved into them.
-    let mut dx = vec![0i32; count * 2];
-    for i in 0..count {
-        dx[i * 2] = advances[i];
-        let (du, dv) = offsets[i];
-        if i == 0 {
-            x += du * dir;
-            y += dv;
-        } else {
-            dx[(i - 1) * 2] += du * dir;
-            dx[(i - 1) * 2 + 1] += dv;
-        }
-        dx[i * 2] -= du * dir;
-        dx[i * 2 + 1] -= dv;
-    }
+    let ((sx, sy), dx) = offset_dx(&advances, &offsets, dir);
+    x += sx;
+    y += sy;
     let rect = read_rect(memory, rect_at);
     let drawn = if analysis.no_glyph_index() {
         // Characters, with the fonts linked to the DC's.
@@ -1480,17 +1949,39 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ScriptStringOut" => 8,
         "ScriptPlace" | "ScriptCPtoX" | "ScriptXtoCP" => 9,
         "ScriptShape" => 10,
-        "ScriptStringAnalyse" => 13,
+        "ScriptStringAnalyse" | "ScriptPositionSingleGlyph" => 13,
         "ScriptTextOut" => 14,
+        "ScriptGetFontScriptTags" => 6,
+        "ScriptGetFontLanguageTags" => 7,
+        "ScriptGetFontFeatureTags" => 8,
+        "ScriptSubstituteSingleGlyph" => 9,
+        "ScriptGetFontAlternateGlyphs" => 10,
+        "ScriptShapeOpenType" => 16,
+        "ScriptPlaceOpenType" => 18,
         _ => return None,
     })
+}
+
+/// The arguments of each function for a 64-bit caller: a GOFFSET by
+/// value is one.
+pub fn arg_count64(name: &str) -> Option<usize> {
+    match name {
+        "ScriptPositionSingleGlyph" => Some(12),
+        _ => arg_count(name),
+    }
 }
 
 /// A call, its arguments whole (a 32-bit caller's widened): its result.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let mut a = args.to_vec();
-    a.resize(count.max(14), 0);
+    // A 64-bit caller passes ScriptPositionSingleGlyph's GOFFSET whole,
+    // in one argument: as two, as a 32-bit caller's.
+    if name == "ScriptPositionSingleGlyph" && memory.ptr_size() == 8 && a.len() >= 10 {
+        let goffset = a[9];
+        a.splice(9..10, [goffset & 0xFFFF_FFFF, goffset >> 32]);
+    }
+    a.resize(count.max(18), 0);
     let int = |v: u64| v as u32 as i32;
     let value: u64 = match name {
         "ScriptStringAnalyse" => u64::from(string_analyse(ctx, memory, &a)),
@@ -1578,6 +2069,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "ScriptShape" => u64::from(script_shape(ctx, memory, &a)),
         "ScriptPlace" => u64::from(script_place(ctx, memory, &a)),
         "ScriptTextOut" => u64::from(script_text_out(ctx, memory, &a)),
+        "ScriptShapeOpenType" => u64::from(script_shape_open_type(ctx, memory, &a)),
+        "ScriptPlaceOpenType" => u64::from(script_place_open_type(ctx, memory, &a)),
+        "ScriptGetFontScriptTags" | "ScriptGetFontLanguageTags" | "ScriptGetFontFeatureTags" | "ScriptGetFontAlternateGlyphs" | "ScriptSubstituteSingleGlyph" | "ScriptPositionSingleGlyph" => {
+            u64::from(open_type_call(ctx, memory, name, &a).unwrap_or(E_INVALIDARG))
+        }
         // (&cache)
         "ScriptFreeCache" => {
             if a[0] != 0 {
@@ -1862,7 +2358,7 @@ impl crate::win32::dlls::Dll for Uniscribe {
     }
 
     fn arg_count64(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
-        is_usp10(dll).then(|| name.as_str().and_then(arg_count))
+        is_usp10(dll).then(|| name.as_str().and_then(arg_count64))
     }
 
     fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -1870,5 +2366,11 @@ impl crate::win32::dlls::Dll for Uniscribe {
     }
 }
 
+mod arabic;
+pub mod opentype;
+pub mod shaping;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod opentype_tests;

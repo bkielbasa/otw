@@ -1,0 +1,354 @@
+//! OpenType shaping of Uniscribe's runs (#794): which features a script
+//! takes by default (Microsoft's script development specifications for
+//! OpenType fonts: the standard scripts' `ccmp`, `locl`, `rlig`, `liga`,
+//! `clig`, `calt` and `kern`, `mark`, `mkmk`; Arabic's joining forms and
+//! `rlig`), the features a program asks for per range of characters
+//! (ScriptShapeOpenType's TEXTRANGE_PROPERTIES), GSUB over a run shaped
+//! a glyph per character, and GPOS turned into Uniscribe's advances and
+//! GOFFSETs in visual order.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::arabic::{self, Form};
+use super::opentype::{Engine, Gdef, Glyph, Layout, Position, Tag, BASE, MARK};
+use super::{script, Analysis, CLUSTER_START, DIACRITIC, ZERO_WIDTH};
+use crate::win32::ttfont::LinkedGlyph;
+
+/// ScriptShape's answer for a complex script the font cannot draw.
+pub const USP_E_SCRIPT_NOT_IN_FONT: u32 = 0x8004_0200;
+
+/// The OpenType script tag of a Uniscribe script (0: none of its own).
+pub fn script_tag(s: u16) -> Tag {
+    use script::*;
+    *match s {
+        LATIN | NUMERIC | PUNCTUATION | PUNCTUATION2 | NUMERIC2 | DIACRITICAL | VIETNAMESE_CURRENCY => b"latn",
+        ARABIC | ARABIC_NUMERIC | PERSIAN => b"arab",
+        HEBREW | HEBREW_CURRENCY => b"hebr",
+        SYRIAC => b"syrc",
+        THAANA => b"thaa",
+        GREEK => b"grek",
+        CYRILLIC => b"cyrl",
+        ARMENIAN => b"armn",
+        GEORGIAN => b"geor",
+        SINHALA => b"sinh",
+        TIBETAN => b"tibt",
+        PHAGS_PA => b"phag",
+        THAI | THAI_NUMERIC | THAI_CURRENCY => b"thai",
+        LAO | LAO_NUMERIC => b"lao ",
+        DEVANAGARI | DEVANAGARI_NUMERIC => b"deva",
+        BENGALI | BENGALI_NUMERIC | BENGALI_CURRENCY => b"beng",
+        GURMUKHI | GURMUKHI_NUMERIC => b"guru",
+        GUJARATI | GUJARATI_NUMERIC | GUJARATI_CURRENCY => b"gujr",
+        ORIYA | ORIYA_NUMERIC => b"orya",
+        TAMIL | TAMIL_NUMERIC => b"taml",
+        TELUGU | TELUGU_NUMERIC => b"telu",
+        KANNADA | KANNADA_NUMERIC => b"knda",
+        MALAYALAM | MALAYALAM_NUMERIC => b"mlym",
+        MYANMAR | MYANMAR_NUMERIC => b"mymr",
+        TAI_LE => b"tale",
+        NEW_TAI_LUE | NEW_TAI_LUE_NUMERIC => b"talu",
+        KHMER | KHMER_NUMERIC => b"khmr",
+        CJK_HAN | IDEOGRAPH => b"hani",
+        BOPOMOFO => b"bopo",
+        KANA => b"kana",
+        HANGUL => b"hang",
+        YI => b"yi  ",
+        ETHIOPIC => b"ethi",
+        MONGOLIAN | MONGOLIAN_NUMERIC => b"mong",
+        TIFINAGH => b"tfng",
+        NKO => b"nko ",
+        VAI | VAI_NUMERIC => b"vai ",
+        CHEROKEE => b"cher",
+        CANADIAN => b"cans",
+        OGHAM => b"ogam",
+        RUNIC => b"runr",
+        BRAILLE => b"brai",
+        DESERET => b"dsrt",
+        OSMANYA | OSMANYA_NUMERIC => b"osma",
+        MATHALPHA => b"math",
+        _ => &[0; 4],
+    }
+}
+
+/// Whether a script is joined as Arabic is.
+pub fn is_arabic(s: u16) -> bool {
+    matches!(s, script::ARABIC | script::ARABIC_NUMERIC | script::PERSIAN | script::NKO)
+}
+
+const FORMS: [Tag; 4] = [*b"isol", *b"fina", *b"medi", *b"init"];
+
+/// The GSUB features a script takes by default, in order (the joining
+/// forms aside).
+pub fn default_gsub(s: u16) -> &'static [Tag] {
+    const ARABIC: [Tag; 6] = [*b"ccmp", *b"locl", *b"rlig", *b"calt", *b"liga", *b"mset"];
+    const STANDARD: [Tag; 6] = [*b"ccmp", *b"locl", *b"rlig", *b"liga", *b"clig", *b"calt"];
+    if is_arabic(s) {
+        &ARABIC
+    } else {
+        &STANDARD
+    }
+}
+
+/// The GPOS features a script takes by default.
+pub fn default_gpos(s: u16) -> &'static [Tag] {
+    const ARABIC: [Tag; 4] = [*b"curs", *b"kern", *b"mark", *b"mkmk"];
+    const STANDARD: [Tag; 6] = [*b"kern", *b"mark", *b"mkmk", *b"dist", *b"abvm", *b"blwm"];
+    if is_arabic(s) {
+        &ARABIC
+    } else {
+        &STANDARD
+    }
+}
+
+/// Scripts whose letters need a shaping engine: a font without them
+/// gives USP_E_SCRIPT_NOT_IN_FONT, as Windows does.
+fn needs_engine(s: u16) -> bool {
+    use script::*;
+    matches!(
+        s,
+        ARABIC | HEBREW | SYRIAC | THAANA | NKO | SINHALA | TIBETAN | PHAGS_PA | THAI | LAO | DEVANAGARI | BENGALI | GURMUKHI | GUJARATI | ORIYA | TAMIL | TELUGU | KANNADA | MALAYALAM | MYANMAR | TAI_LE | NEW_TAI_LUE | KHMER | MONGOLIAN
+    )
+}
+
+/// Features a program asks for, per range of characters: each range's
+/// length and its (feature, parameter: 0 off, 1 on or the first
+/// alternate, n the nth).
+pub type Ranges = [(usize, Vec<(Tag, u32)>)];
+
+/// The features to apply (tag, alternate) and each code unit's mask of
+/// them: the script's defaults everywhere (Arabic's forms where each
+/// letter takes them), then what each range turns on or off.
+pub fn plan(s: u16, text: &[u16], ranges: &Ranges) -> (Vec<(Tag, u32)>, Vec<u64>) {
+    let mut features: Vec<(Tag, u32)> = Vec::new();
+    let mut masks = vec![0u64; text.len()];
+    let bit = |features: &mut Vec<(Tag, u32)>, tag: Tag, param: u32| -> Option<u64> {
+        if let Some(k) = features.iter().position(|f| f.0 == tag) {
+            return Some(1 << k);
+        }
+        (features.len() < 64).then(|| {
+            features.push((tag, param.max(1)));
+            1 << (features.len() - 1)
+        })
+    };
+    for &tag in default_gsub(s).iter().chain(default_gpos(s)) {
+        if let Some(b) = bit(&mut features, tag, 1) {
+            masks.iter_mut().for_each(|m| *m |= b);
+        }
+    }
+    if is_arabic(s) {
+        let forms = arabic::forms(text);
+        for (k, form) in [Form::Isol, Form::Fina, Form::Medi, Form::Init].into_iter().enumerate() {
+            if let Some(b) = bit(&mut features, FORMS[k], 1) {
+                for (m, f) in masks.iter_mut().zip(&forms) {
+                    if *f == form {
+                        *m |= b;
+                    }
+                }
+            }
+        }
+    }
+    let mut at = 0;
+    for (count, records) in ranges {
+        let end = (at + count).min(text.len());
+        for &(tag, param) in records {
+            let Some(b) = bit(&mut features, tag, param) else { continue };
+            for m in &mut masks[at..end] {
+                if param == 0 {
+                    *m &= !b;
+                } else {
+                    *m |= b;
+                }
+            }
+        }
+        at = end;
+    }
+    (features, masks)
+}
+
+/// A run's glyphs in logical order as simple shaping makes them, and
+/// what complex shaping makes of them: the glyphs, each glyph's visual
+/// attributes and the code unit it was made from, and each code unit's
+/// glyph (the first of its cluster).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Logical {
+    pub glyphs: Vec<LinkedGlyph>,
+    pub attrs: Vec<u16>,
+    pub unit_of: Vec<usize>,
+    pub cluster_of: Vec<usize>,
+}
+
+/// The lookups of these features (each with the mask of the features it
+/// is in), in the lookup list's order.
+fn lookups(table: &Layout, tag: Tag, lang: Tag, features: &[(Tag, u32)]) -> Vec<(u16, u64, u32)> {
+    let mut out: Vec<(u16, u64, u32)> = Vec::new();
+    for (k, &(feature, param)) in features.iter().enumerate() {
+        for index in table.lookups(tag, lang, feature) {
+            match out.iter_mut().find(|l| l.0 == index) {
+                Some(l) => l.1 |= 1 << k,
+                None => out.push((index, 1 << k, param)),
+            }
+        }
+    }
+    out.sort_by_key(|l| l.0);
+    out
+}
+
+/// The OpenType tables shaping reads.
+#[derive(Clone, Copy, Default)]
+pub struct Tables<'a> {
+    pub gsub: Option<&'a [u8]>,
+    pub gpos: Option<&'a [u8]>,
+    pub gdef: Option<&'a [u8]>,
+}
+
+/// GSUB over a run: `ids` are its glyphs in the font the tables are of
+/// (`font`, among the run's fonts), `run` as simple shaping made it.
+/// Glyphs GSUB leaves alone keep what they were; the rest are `font`'s.
+/// The result, and the glyphs GPOS is to place (logical order).
+#[allow(clippy::too_many_arguments)]
+pub fn substitute(tables: Tables, tag: Tag, lang: Tag, s: u16, text: &[u16], ranges: &Ranges, run: &Logical, ids: &[u16], font: usize) -> (Logical, Vec<Glyph>) {
+    let gsub = Layout::gsub(tables.gsub);
+    let gdef = Gdef(tables.gdef.unwrap_or(&[]));
+    let mut engine = Engine::new(gsub, gdef);
+    let (features, masks) = plan(s, text, ranges);
+    // Each glyph's cluster: the first code unit of its owner's.
+    let mut first_unit = vec![usize::MAX; run.glyphs.len()];
+    for (u, &g) in run.cluster_of.iter().enumerate() {
+        if g < first_unit.len() {
+            first_unit[g] = first_unit[g].min(u);
+        }
+    }
+    let mut buf: Vec<Glyph> = (0..run.glyphs.len())
+        .map(|g| {
+            let unit = run.unit_of[g];
+            let owner = run.cluster_of.get(unit).copied().unwrap_or(g);
+            let cluster = first_unit.get(owner).copied().filter(|&c| c != usize::MAX).unwrap_or(unit);
+            let fallback = if run.attrs[g] & DIACRITIC != 0 { MARK } else { BASE };
+            Glyph { id: ids[g], cluster, mask: masks.get(unit).copied().unwrap_or(0), class: engine.class(ids[g], fallback), data: g as u32, ..Glyph::default() }
+        })
+        .collect();
+    let script = gsub.find_script(&[tag]);
+    if let Some(script) = script {
+        let lookups = lookups(&gsub, script, lang, &features);
+        engine.substitute(&mut buf, &lookups);
+    }
+    (rebuild(run, ids, font, &buf, text.len()), buf)
+}
+
+/// A run's glyphs, attributes and clusters after GSUB.
+fn rebuild(run: &Logical, ids: &[u16], font: usize, buf: &[Glyph], units: usize) -> Logical {
+    let mut out = Logical::default();
+    for (k, g) in buf.iter().enumerate() {
+        let from = g.data as usize;
+        let was = run.glyphs[from];
+        out.glyphs.push(if g.id == ids[from] { was } else { LinkedGlyph { font, glyph: g.id, visible: was.visible } });
+        let first = k == 0 || buf[k - 1].cluster != g.cluster;
+        let justify = run.attrs[from] & 0xF;
+        let zero = run.attrs[from] & ZERO_WIDTH;
+        out.attrs.push(if first {
+            (if justify == 0 { super::JUSTIFY_CHARACTER } else { justify }) | CLUSTER_START | zero
+        } else if g.class == MARK || run.attrs[from] & DIACRITIC != 0 {
+            DIACRITIC | zero
+        } else {
+            justify | zero
+        });
+        out.unit_of.push(run.unit_of[from]);
+    }
+    out.cluster_of = (0..units)
+        .map(|u| {
+            // The cluster this unit is in: the last that starts at or
+            // before it.
+            let start = buf.iter().map(|g| g.cluster).filter(|&c| c <= u).max();
+            start.and_then(|c| buf.iter().position(|g| g.cluster == c)).unwrap_or(0)
+        })
+        .collect();
+    out
+}
+
+/// GPOS over glyphs in logical order: each one's placement, in font
+/// units.
+pub fn position(tables: Tables, tag: Tag, lang: Tag, features: &[Tag], buf: &[Glyph]) -> Vec<Position> {
+    let gpos = Layout::gpos(tables.gpos);
+    let gdef = Gdef(tables.gdef.unwrap_or(&[]));
+    let mut positions = vec![Position::default(); buf.len()];
+    let Some(script) = gpos.find_script(&[tag]) else { return positions };
+    let records: Vec<(Tag, u32)> = features.iter().map(|&t| (t, 1)).collect();
+    let lookups: Vec<(u16, u64)> = lookups(&gpos, script, lang, &records).into_iter().map(|(i, m, _)| (i, m)).collect();
+    let all: Vec<Glyph> = buf.iter().map(|g| Glyph { mask: u64::MAX, ..*g }).collect();
+    Engine::new(gpos, gdef).position(&all, &mut positions, &lookups);
+    positions
+}
+
+/// Placements (logical order, font units) as Uniscribe gives them:
+/// `advances` (visual order, logical units) grown by them, an attached
+/// mark's advance none, and each glyph's GOFFSET (visual order; dv up)
+/// that puts it where its anchors say. `scale`: logical units per font
+/// unit, across and up.
+pub fn placements(positions: &[Position], buf: &[Glyph], reversed: bool, advances: &mut [i32], scale: (f32, f32)) -> Vec<(i32, i32)> {
+    let n = advances.len().min(positions.len());
+    let v = |l: usize| if reversed { n - 1 - l } else { l };
+    let x = |value: i32| (value as f32 * scale.0).round() as i32;
+    let y = |value: i32| (value as f32 * scale.1).round() as i32;
+    for l in 0..n {
+        let p = &positions[l];
+        if p.attach.is_some() && buf.get(l).is_some_and(|g| g.class == MARK) {
+            advances[v(l)] = 0;
+        } else {
+            advances[v(l)] += x(p.x_advance);
+        }
+    }
+    // Each glyph's pen position, from the run's left.
+    let mut pen = vec![0; n];
+    let mut at = 0;
+    for (k, p) in pen.iter_mut().enumerate() {
+        *p = at;
+        at += advances[k];
+    }
+    let mut absolute = vec![(0, 0); n];
+    let mut offsets = vec![(0, 0); advances.len()];
+    for l in 0..n {
+        let p = &positions[l];
+        let (dx, dy) = (x(p.x_offset), y(p.y_offset));
+        absolute[l] = match p.attach {
+            Some(base) if base < l => (absolute[base].0 + dx, absolute[base].1 + dy),
+            _ => (pen[v(l)] + dx, dy),
+        };
+        offsets[v(l)] = (absolute[l].0 - pen[v(l)], absolute[l].1);
+    }
+    offsets
+}
+
+/// Whether a font can draw a run of a complex script (ScriptShape's
+/// USP_E_SCRIPT_NOT_IN_FONT when not): some of its letters are in the
+/// font and, for Arabic, the font's GSUB has its joining forms.
+pub fn script_in_font(s: u16, text: &[u16], glyph: impl Fn(u32) -> u16, gsub: Option<&[u8]>) -> bool {
+    if !needs_engine(s) {
+        return true;
+    }
+    let letters: Vec<u32> = super::analyzer::code_points(text)
+        .into_iter()
+        .map(|(_, c, _)| c)
+        .filter(|&c| char::from_u32(c).is_some_and(|ch| ch.is_alphabetic()) && !super::analyzer::is_mark(c))
+        .collect();
+    if !letters.is_empty() && letters.iter().all(|&c| glyph(c) == 0) {
+        return false;
+    }
+    if s == script::ARABIC && !letters.is_empty() {
+        let table = Layout::gsub(gsub);
+        let Some(script) = table.find_script(&[script_tag(s)]) else { return false };
+        return [*b"init", *b"medi", *b"fina", *b"rlig"].iter().any(|&f| !table.lookups(script, [0; 4], f).is_empty());
+    }
+    true
+}
+
+/// The script tag shaping uses: the caller's, else the analysis'.
+pub fn tag_for(analysis: Analysis, asked: Tag) -> Tag {
+    if asked != [0; 4] {
+        asked
+    } else {
+        script_tag(analysis.script())
+    }
+}
