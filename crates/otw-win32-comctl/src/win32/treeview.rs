@@ -63,6 +63,8 @@ const TVN_GETDISPINFOA: u32 = (-403i32) as u32;
 const TVN_GETDISPINFOW: u32 = (-452i32) as u32;
 /// TVM_SETLINECOLOR's "the system's" (COLOR_GRAYTEXT).
 const CLR_DEFAULT: u32 = 0xFF00_0000;
+/// TVM_SETBKCOLOR's and TVM_SETTEXTCOLOR's "the system's" (-1, #746).
+const CLR_NONE: u32 = u32::MAX;
 
 #[derive(Clone, Debug, Default)]
 pub struct TreeItem {
@@ -121,11 +123,56 @@ pub struct TreeView {
     /// TVM_SETLINECOLOR's colour (a COLORREF); None: COLOR_GRAYTEXT
     /// (#734).
     line_color: Option<u32>,
+    /// TVM_SETBKCOLOR's, TVM_SETTEXTCOLOR's and TVM_SETINSERTMARKCOLOR's
+    /// colours as given (COLORREFs); None: -1, the system's (#746).
+    bk_color: Option<u32>,
+    text_color: Option<u32>,
+    insert_mark_color: Option<u32>,
     /// Incremental search (#733): what was typed, when the last key came
     /// (ms) and the one character typed over and over (0: not so).
     search: Vec<u16>,
     search_at: u64,
     search_char: u16,
+}
+
+impl TreeView {
+    /// What the rows are drawn on: TVM_SETBKCOLOR's colour, else
+    /// COLOR_WINDOW (#746).
+    fn back(&self) -> u32 {
+        chosen(self.bk_color, 5)
+    }
+
+    /// The labels and the button signs: TVM_SETTEXTCOLOR's colour, else
+    /// COLOR_WINDOWTEXT (#746).
+    fn fore(&self) -> u32 {
+        chosen(self.text_color, 8)
+    }
+}
+
+/// A colour the program set (a COLORREF), as a pixel; the system colour
+/// `index` while it set none, or a special one (-1, CLR_DEFAULT).
+fn chosen(color: Option<u32>, index: u32) -> u32 {
+    match color {
+        Some(c) if c >> 24 == 0 => crate::win32::gfx::colorref_to_rgb(c),
+        _ => sys_color(index),
+    }
+}
+
+/// TVM_SETBKCOLOR, TVM_SETTEXTCOLOR, TVM_SETINSERTMARKCOLOR (#746): keep
+/// `color` (-1: back to the system's), redraw if it changed and give the
+/// old one (`unset` while it was the system's: -1, or the insertion
+/// mark's black).
+fn set_color(ctx: &ApiContext, hwnd: u32, color: u32, field: fn(&mut TreeView) -> &mut Option<u32>, unset: u32) -> u32 {
+    let old = with_tree(ctx, hwnd, |tree| std::mem::replace(field(tree), (color != CLR_NONE).then_some(color)));
+    if old != (color != CLR_NONE).then_some(color) {
+        invalidate(ctx, hwnd);
+    }
+    old.unwrap_or(unset)
+}
+
+/// The insertion mark's colour until the program sets one: COLOR_BTNTEXT.
+fn default_insert_mark() -> u32 {
+    crate::win32::gfx::rgb_to_colorref(sys_color(18))
 }
 
 fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
@@ -648,14 +695,15 @@ fn draw_lines(p: &mut user::Painter<'_>, tree: &TreeView, style: u32, (handle, d
         crate::win32::uxtheme::draw::draw(p, &look, boxed);
         return;
     }
-    p.fill(boxed, sys_color(5));
+    // Inside, the tree's background; the sign in its text colour (#746).
+    p.fill(boxed, tree.back());
     p.hline(boxed.left, boxed.right, boxed.top, line);
     p.hline(boxed.left, boxed.right, boxed.bottom - 1, line);
     p.vline(boxed.left, boxed.top, boxed.bottom, line);
     p.vline(boxed.right - 1, boxed.top, boxed.bottom, line);
-    p.hline(x - 2, x + 3, y, sys_color(8));
+    p.hline(x - 2, x + 3, y, tree.fore());
     if !expanded {
-        p.vline(x, y - 2, y + 3, sys_color(8));
+        p.vline(x, y - 2, y + 3, tree.fore());
     }
 }
 
@@ -689,7 +737,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
-            p.fill(Rect::new(0, 0, width, height), sys_color(5));
+            p.fill(Rect::new(0, 0, width, height), tree.back());
             for (row, &(handle, depth)) in rows.iter().enumerate().skip(tree.top).take(visible) {
                 let item = &tree.items[&handle];
                 let y = (row - tree.top) as i32 * row_height;
@@ -708,8 +756,14 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     p.fill(label, if focused { sys_color(13) } else { sys_color(15) });
                 }
                 // The label, in the tree's font (a TrueType one with its
-                // face, #525), after the rest.
-                let color = if selected && focused { sys_color(14) } else { sys_color(8) };
+                // face, #525), after the rest; the selection's colours are
+                // the system's whatever the tree's (Wine's
+                // TREEVIEW_DrawItem, #746).
+                let color = match (selected, focused) {
+                    (true, true) => sys_color(14),
+                    (true, false) => sys_color(18),
+                    _ => tree.fore(),
+                };
                 let clip = Rect::new(text, y, width.max(label.right), y + row_height);
                 texts.push(ListText { x: text + 2, y: font.text_top(y, row_height), text: item.text.clone(), clip, color });
             }
@@ -1177,8 +1231,17 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             letter_key(ctx, memory, hwnd, wparam, now);
             0
         }
-        // TVM_SETBKCOLOR, TVM_SETTEXTCOLOR, TVM_SETTOOLTIPS, ...
-        0x111D | 0x111E | 0x1118 | 0x1119 | 0x110F | 0x1116 => 0,
+        // TVM_SETBKCOLOR, TVM_SETTEXTCOLOR, TVM_SETINSERTMARKCOLOR and
+        // their GETs: -1 while the system's (#746); the insertion mark's
+        // is black (COLOR_BTNTEXT) until set.
+        0x111D => set_color(ctx, hwnd, lparam, |tree| &mut tree.bk_color, CLR_NONE),
+        0x111E => set_color(ctx, hwnd, lparam, |tree| &mut tree.text_color, CLR_NONE),
+        0x1125 => set_color(ctx, hwnd, lparam, |tree| &mut tree.insert_mark_color, default_insert_mark()),
+        0x111F => with_tree(ctx, hwnd, |tree| tree.bk_color.unwrap_or(CLR_NONE)),
+        0x1120 => with_tree(ctx, hwnd, |tree| tree.text_color.unwrap_or(CLR_NONE)),
+        0x1126 => with_tree(ctx, hwnd, |tree| tree.insert_mark_color.unwrap_or_else(default_insert_mark)),
+        // TVM_SETTOOLTIPS, ...
+        0x1118 | 0x1119 | 0x110F | 0x1116 => 0,
         user::WM_PAINT => {
             paint(ctx, memory, hwnd);
             0
@@ -2130,6 +2193,83 @@ mod tests {
         let s = drawn(&program, TVS_HASBUTTONS | TVS_LINESATROOT, false);
         assert_eq!((at(&s, 9, 16), at(&s, 9, 20)), (0xFFFFFF, 0xFFFFFF), "no lines");
         assert_eq!((at(&s, 5, 4), at(&s, 13, 12), at(&s, 7, 8)), (sys_color(17), sys_color(17), 0x000000), "A's box at the row's middle");
+    }
+
+    /// #746: TVM_SETBKCOLOR and TVM_SETTEXTCOLOR keep their colours,
+    /// TVM_GETBKCOLOR and TVM_GETTEXTCOLOR return them (-1 while the
+    /// system's), each SET the old one, -1 back to the system's; so does
+    /// TVM_SETINSERTMARKCOLOR (black until set).
+    #[test]
+    fn the_colour_messages_keep_and_return_the_colours() {
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        for (set, get) in [(0x111D, 0x111F), (0x111E, 0x1120)] {
+            assert_eq!(program.send(get, 0, 0), CLR_NONE, "{set:x}: the system's at first");
+            assert_eq!(program.send(set, 0, 0x0040_2010), CLR_NONE, "{set:x}");
+            assert_eq!(program.send(get, 0, 0), 0x0040_2010, "{set:x}");
+            assert_eq!(program.send(set, 0, 0x00FF_FFFF), 0x0040_2010, "{set:x}: the old one");
+            assert_eq!(program.send(set, 0, CLR_NONE), 0x00FF_FFFF, "{set:x}");
+            assert_eq!(program.send(get, 0, 0), CLR_NONE, "{set:x}: the system's again");
+        }
+        assert_eq!(program.send(0x1126, 0, 0), 0, "TVM_GETINSERTMARKCOLOR: black");
+        assert_eq!(program.send(0x1125, 0, 0x0000_00FF), 0);
+        assert_eq!(program.send(0x1126, 0, 0), 0x0000_00FF);
+        assert_eq!(program.send(0x1125, 0, CLR_NONE), 0x0000_00FF);
+        assert_eq!(program.send(0x1126, 0, 0), 0);
+    }
+
+    /// #746, as Wine's treeview.c draws a coloured tree: TVM_SETBKCOLOR's
+    /// colour behind the rows and inside the buttons, TVM_SETTEXTCOLOR's
+    /// for the labels and the +/- signs, the dotted lines and the boxes'
+    /// edges in the line colour still; a selected item in the system's
+    /// colours (focused: COLOR_HIGHLIGHT and COLOR_HIGHLIGHTTEXT, else
+    /// COLOR_BTNFACE and COLOR_BTNTEXT) whatever the tree's; -1 brings
+    /// the system's back.
+    #[test]
+    fn a_tree_paints_in_the_colours_it_was_given() {
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        program.parented(false);
+        {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            let tree = gui.window_mut(program.hwnd).unwrap();
+            (tree.style, tree.visible) = (0x4000_0000 | TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT, true);
+            gui.window_mut(PARENT).unwrap().visible = true;
+        }
+        let (_, a1, _, _) = lines_tree(&mut program);
+        let (back, text) = (0x102040, 0xFFFF00);
+        program.send(0x111D, 0, crate::win32::gfx::rgb_to_colorref(back));
+        program.send(0x111E, 0, crate::win32::gfx::rgb_to_colorref(text));
+        let painted = |program: &mut Program| {
+            program.send(user::WM_PAINT, 0, 0);
+            ctx.shared.borrow().gdi.surfaces[&PARENT].clone()
+        };
+        let in_rect = |s: &crate::win32::gfx::Surface, (x0, y0, x1, y1): (i32, i32, i32, i32), color: u32| {
+            (x0..x1).flat_map(|x| (y0..y1).map(move |y| (x, y))).filter(|&(x, y)| at(s, x, y) == color).count()
+        };
+        let s = painted(&mut program);
+        assert_eq!((at(&s, 150, 200), at(&s, 199, 299)), (back, back), "behind the rows");
+        assert!(in_rect(&s, (19, 0, 40, 16), text) > 5, "A's label in the text colour");
+        assert_eq!(in_rect(&s, (19, 0, 40, 16), 0x000000), 0, "no black text");
+        // A's box at (5, 6), a minus; A2's at (24, 38), a plus.
+        assert_eq!((at(&s, 5, 6), at(&s, 6, 7), at(&s, 6, 10), at(&s, 7, 10), at(&s, 9, 8)), (sys_color(17), back, back, text, back), "A's button");
+        assert_eq!((at(&s, 24, 38), at(&s, 28, 40), at(&s, 26, 42), at(&s, 25, 39)), (sys_color(17), text, text, back), "A2's button");
+        assert_eq!((at(&s, 9, 16), at(&s, 9, 17)), (sys_color(17), back), "the dotted lines in the line colour");
+        // A1 selected: unfocused, then focused.
+        program.send(0x110B, 9, a1);
+        let s = painted(&mut program);
+        assert!(in_rect(&s, (38, 16, 50, 32), sys_color(15)) > 20, "unfocused: COLOR_BTNFACE");
+        ctx.shared.borrow_mut().gui.focus_hwnd = program.hwnd;
+        let s = painted(&mut program);
+        assert!(in_rect(&s, (38, 16, 50, 32), sys_color(13)) > 20, "focused: COLOR_HIGHLIGHT");
+        assert!(in_rect(&s, (38, 16, 50, 32), sys_color(14)) > 5, "COLOR_HIGHLIGHTTEXT");
+        assert_eq!(in_rect(&s, (38, 16, 50, 32), text), 0, "not the tree's text colour");
+        // Back to the system's.
+        program.send(0x111D, 0, CLR_NONE);
+        program.send(0x111E, 0, CLR_NONE);
+        let s = painted(&mut program);
+        assert_eq!((at(&s, 150, 200), at(&s, 6, 7), at(&s, 7, 10)), (sys_color(5), sys_color(5), sys_color(8)), "the system's again");
+        assert!(in_rect(&s, (19, 0, 40, 16), sys_color(8)) > 5, "A's label in COLOR_WINDOWTEXT");
     }
 
     /// #734: in a themed program (comctl32 6) the buttons are the theme's
