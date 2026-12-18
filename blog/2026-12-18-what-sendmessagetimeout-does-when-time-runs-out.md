@@ -243,16 +243,39 @@ process hung, whatever its threads do and for however long.
 `IsHungAppWindow` makes no such allowance, which is why the two
 disagreed; neither does a sender inside the process itself, which is why
 the two-thread program of the first sections, just as windowless, saw
-the flags work. The measurements do not say which of the three
-ingredients of the last row is the one that counts; they say that a
-window shown without activation and a filtered `GetMessage` are not
-enough.
+the flags work.
+
+The last row changed three things at once, so the next runs changed one
+at a time, and added the one suspect no flag could switch on: time.
+
+| what the receiving process did before it was asked | still "starting"? |
+| --- | --- |
+| nothing | yes |
+| waited in `GetMessage`, for one message or for any | yes |
+| showed a window without activating it (`SW_SHOWNA`, or `WS_EX_NOACTIVATE` with `SW_SHOWNOACTIVATE`), with or without the `GetMessage` wait | yes |
+| created a `WS_VISIBLE` window (which activates it), nothing else | **no** |
+| the same from a thread that is not the first | **no** |
+| kept its window hidden and called `SetActiveWindow` on it | **no** |
+| nothing, asked 26.3 s, 28.4 s, 29.4 s, 30.4 s after it was created | yes |
+| nothing, asked 31.4 s after it was created | **no** |
+| nothing for 36 s, or took a message every half second for 36 s | **no** |
+
+So the start ends when a window of the process is activated, whichever
+thread owns it and whether or not anyone can see it; visibility is not
+the point, and neither is `SetForegroundWindow` or waiting for messages.
+Failing that it ends by itself, between 30.4 s and 31.4 s after the
+process was created, however busy or idle the process was meanwhile.
+`WaitForInputIdle`, the documented way to ask whether a process has
+finished starting, was no help: for this receiver it returned
+`WAIT_FAILED` with `ERROR_NOT_GUI_PROCESS` in every variant, before and
+after the flip, so it does not read the same state.
 
 ```mermaid
 stateDiagram-v2
     note left of Starting: as another process sees the receiver
-    [*] --> Starting: process creates its first window
-    Starting --> Started: first thread shows and activates a window,<br/>waits for a message
+    [*] --> Starting: process is created
+    Starting --> Started: a window of the process is activated<br/>(any thread, shown or hidden)
+    Starting --> Started: about 31 s have passed
     state Starting {
         [*] --> s1
         s1: thread silent for 5 s<br/>IsHungAppWindow = TRUE<br/>SMTO_ABORTIFHUNG waits the whole limit (ERROR_TIMEOUT)<br/>SMTO_NOTIMEOUTIFNOTHUNG waits for good
@@ -266,7 +289,8 @@ stateDiagram-v2
 Two things follow for anyone outside this project. A watchdog that pings
 a worker process with `SMTO_ABORTIFHUNG` and a long limit, counting on
 the flag to keep it from blocking, blocks for the whole limit if the
-worker hangs before it ever showed a window; with
+worker hangs in its first half minute without having activated a
+window (a windowless or message-only worker never does); with
 `SMTO_NOTIMEOUTIFNOTHUNG` it blocks for as long as the worker does. And a
 test helper process is not a small application: the first program's
 result was reproducible on every run and on both architectures, and was
