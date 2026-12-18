@@ -14,11 +14,15 @@
 //! headless runner's script before its events reach the program's input,
 //! SendInput before its events are typed. It starts an [`Asking`] (None
 //! without a hook of the event's kind: the input goes on at once), and
-//! [`poll`]s it while the hook threads answer: each thread with hooks of
-//! the kind is asked in turn, the most recently hooked first, through a
-//! request its message loop takes ([`serve`], from `user::deliver_sent`)
-//! and calls its own hook chain with. Input behind a held event waits
-//! behind it.
+//! [`poll`]s it while the hook threads answer. The chain is one across
+//! threads and processes, the most recently hooked thread first (#815):
+//! the first thread gets a request its message loop takes ([`serve`],
+//! from `user::deliver_sent`) and calls its own hook chain with; the
+//! CallNextHookEx of its last hook asks the next thread the same way and
+//! waits for its answer ([`hand_on`]), which comes back as
+//! CallNextHookEx's. A hook that answers without calling it ends the
+//! chain: the threads after it are not asked, and its answer is the
+//! event's (nonzero: gone). Input behind a held event waits behind it.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -87,11 +91,21 @@ struct Request {
     kind: i32,
     wparam: u32,
     fields: Vec<u64>,
+    /// The threads after this one in the chain (#815): its last hook's
+    /// CallNextHookEx asks them, in turn.
+    rest: Vec<(u32, u32)>,
     /// The process asking (0: the desktop, which looks each step), woken
-    /// when the answer comes.
+    /// when the answer comes, and its thread (0: the desktop's, or a
+    /// thread polling from its message loop).
     asker: u32,
+    asker_thread: u32,
     taken: bool,
     answer: Option<u32>,
+    /// Its thread asks the threads after it (CallNextHookEx at the end
+    /// of its own chain): its time is not up while it waits for them,
+    /// and what it asks is kept here (a call made again after the
+    /// thread came off the CPU goes on with it).
+    onward: Option<Box<Asking>>,
 }
 
 #[derive(Debug, Default)]
@@ -253,7 +267,8 @@ pub fn thread_ended(pid: u32, thread: u32) {
     }
     with(|r| {
         r.hooks.retain(|h| !(h.pid == pid && h.thread == thread));
-        r.requests.retain(|q| !(q.pid == pid && q.thread == thread && q.answer.is_none()));
+        // (And what it asked the threads after it, #815.)
+        r.requests.retain(|q| !(q.pid == pid && q.thread == thread && q.answer.is_none()) && !(q.asker == pid && q.asker_thread == thread));
     });
 }
 
@@ -363,6 +378,7 @@ pub struct Asking {
     /// The request out now, and when its time is up.
     current: Option<(u64, u64)>,
     asker: u32,
+    asker_thread: u32,
 }
 
 /// How the hooks answered.
@@ -393,14 +409,27 @@ pub fn ask(event: &RawInput, info: Info, asker: u32, now_ms: u64) -> Option<Aski
                 steps.push((h.pid, h.thread));
             }
         }
-        (!steps.is_empty()).then_some(Asking { kind, wparam, fields, steps, at: 0, current: None, asker })
+        (!steps.is_empty()).then_some(Asking { kind, wparam, fields, steps, at: 0, current: None, asker, asker_thread: 0 })
     })
 }
 
-/// Go on asking: the answer of the thread asked now, or the next thread's
-/// request out. A thread that let its time pass is passed over and its
-/// hooks of the kind removed, as Windows 7 on does.
+/// Go on asking: the chain's answer once the thread asked now gave it
+/// (its own hooks', and through its CallNextHookEx the later threads',
+/// #815), or the next thread's request out when it let its time pass:
+/// a late thread is passed over and its hooks of the kind removed, as
+/// Windows 7 on does. Its time is not up while it waits in
+/// CallNextHookEx for the threads after it (they have their own).
 pub fn poll(asking: &mut Asking, now_ms: u64) -> Verdict {
+    match answer(asking, now_ms) {
+        None => Verdict::Pending,
+        Some(0) => Verdict::Pass,
+        Some(_) => Verdict::Refused,
+    }
+}
+
+/// [`poll`]'s answer itself: None while it waits, 0 once no thread was
+/// left to ask.
+fn answer(asking: &mut Asking, now_ms: u64) -> Option<u32> {
     loop {
         if let Some((id, deadline)) = asking.current {
             enum Now {
@@ -408,33 +437,47 @@ pub fn poll(asking: &mut Asking, now_ms: u64) -> Verdict {
                 Late,
                 Wait,
             }
+            let (pid, thread) = asking.steps[asking.at];
+            let kind = asking.kind;
             let now = with(|r| {
                 let Some(at) = r.requests.iter().position(|q| q.id == id) else { return Now::Late };
                 if let Some(answer) = r.requests[at].answer {
                     r.requests.remove(at);
                     return Now::Answer(answer);
                 }
+                if r.requests[at].onward.is_some() {
+                    // Waiting for the threads after it: its own time
+                    // starts again once they answered.
+                    let timeout = r.hooks.iter().filter(|h| h.pid == pid && h.thread == thread && h.kind == kind).map(|h| h.timeout_ms).min();
+                    asking.current = Some((id, now_ms + u64::from(timeout.unwrap_or(DEFAULT_TIMEOUT_MS))));
+                    return Now::Wait;
+                }
                 if now_ms >= deadline {
                     r.requests.remove(at);
-                    let (pid, thread) = asking.steps[asking.at];
-                    let kind = asking.kind;
                     r.hooks.retain(|h| !(h.pid == pid && h.thread == thread && h.kind == kind));
                     return Now::Late;
                 }
                 Now::Wait
             });
             match now {
-                Now::Answer(0) | Now::Late => {
+                Now::Answer(answer) => {
+                    asking.current = None;
+                    return Some(answer);
+                }
+                Now::Late => {
+                    if trace() {
+                        eprintln!("[hook] low-level {kind} on thread {thread} of {pid} late: passed over, removed");
+                    }
                     asking.current = None;
                     asking.at += 1;
                 }
-                Now::Answer(_) => return Verdict::Refused,
-                Now::Wait => return Verdict::Pending,
+                Now::Wait => return None,
             }
             continue;
         }
         let Some(&(pid, thread)) = asking.steps.get(asking.at) else {
-            return Verdict::Pass;
+            // No thread left: the chain's end answers 0.
+            return Some(0);
         };
         let started = with(|r| {
             let timeout = r.hooks.iter().filter(|h| h.pid == pid && h.thread == thread && h.kind == asking.kind).map(|h| h.timeout_ms).min()?;
@@ -447,9 +490,12 @@ pub fn poll(asking: &mut Asking, now_ms: u64) -> Verdict {
                 kind: asking.kind,
                 wparam: asking.wparam,
                 fields: asking.fields.clone(),
+                rest: asking.steps[asking.at + 1..].to_vec(),
                 asker: asking.asker,
+                asker_thread: asking.asker_thread,
                 taken: false,
                 answer: None,
+                onward: None,
             });
             Some((id, now_ms + u64::from(timeout)))
         });
@@ -458,7 +504,7 @@ pub fn poll(asking: &mut Asking, now_ms: u64) -> Verdict {
                 asking.current = Some(current);
                 // Its thread waiting for messages takes the request.
                 crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_MESSAGES);
-                return Verdict::Pending;
+                return None;
             }
             // Unhooked (or gone) since: passed over.
             None => asking.at += 1,
@@ -466,10 +512,26 @@ pub fn poll(asking: &mut Asking, now_ms: u64) -> Verdict {
     }
 }
 
+fn trace() -> bool {
+    std::env::var_os("OTW_TRACE_HOOKS").is_some()
+}
+
 /// The asking was given up (its process ends): its request goes.
 pub fn abandon(asking: &Asking) {
     if let Some((id, _)) = asking.current {
-        with(|r| r.requests.retain(|q| q.id != id));
+        with(|r| drop_request(r, id));
+    }
+}
+
+/// Request `id` goes, and what its thread asks the threads after it.
+fn drop_request(r: &mut Registry, id: u64) {
+    let mut ids = vec![id];
+    while let Some(id) = ids.pop() {
+        let Some(at) = r.requests.iter().position(|q| q.id == id) else { continue };
+        let request = r.requests.remove(at);
+        if let Some((onward, _)) = request.onward.and_then(|a| a.current) {
+            ids.push(onward);
+        }
     }
 }
 
@@ -530,9 +592,112 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) -> u3
     if std::env::var_os("OTW_TRACE_HOOKS").is_some() {
         eprintln!("[hook] low-level {} w={:#x} {:?} on thread {}", request.kind, request.wparam, request.fields, request.thread);
     }
-    let answer = crate::win32::user::call_hooks(ctx, memory, request.kind, 0, request.wparam, at).unwrap_or(0);
+    // (No hook of the kind left here: the threads after it, #815.)
+    let answer = crate::win32::user::call_hooks(ctx, memory, request.kind, 0, request.wparam, at)
+        .or_else(|| hand_on(ctx, memory, request.kind, request.wparam, at))
+        .unwrap_or(0);
     crate::win32::user::free_scratch(ctx, at);
     answer
+}
+
+/// The wake-up key of a thread waiting in CallNextHookEx for the threads
+/// after it (above every user-mode address).
+fn hand_on_key(thread: u32) -> u32 {
+    0xFFFE_0000 | (thread & 0xFFFF)
+}
+
+/// How long a thread waiting for the threads after it naps between looks
+/// (their answers come from other processes, which cannot wake it).
+const HAND_ON_NAP_MS: u32 = 2;
+
+/// CallNextHookEx past the calling thread's last low-level hook of
+/// `kind` (#815): when the thread answers a request ([`serve`]), the
+/// threads after it in the chain are asked in turn, as the desktop asks
+/// the first (each within its own LowLevelHooksTimeout, a late one passed
+/// over and its hooks removed), with the structure at `lparam` as the
+/// hook handed it on, and the calling thread waits for their answer,
+/// which CallNextHookEx returns. None outside such a request, or with no
+/// thread after it: the chain ends here (CallNextHookEx returns 0).
+pub fn hand_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, wparam: u32, lparam: u32) -> Option<u32> {
+    if !pending() {
+        return None;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let thread = memory.current_thread();
+    let fields = match lparam {
+        0 => None,
+        at => {
+            let layout = if kind == WH_KEYBOARD_LL { KBDLLHOOKSTRUCT } else { MSLLHOOKSTRUCT };
+            let view = crate::win32::x64::View::new(memory, &layout, at);
+            let count = if kind == WH_KEYBOARD_LL { 5 } else { 6 };
+            Some((0..count).map(|index| if index == count - 1 { view.get(memory, index) } else { u64::from(view.get32(memory, index)) }).collect::<Vec<u64>>())
+        }
+    };
+    loop {
+        match onward(pid, thread, kind, wparam, fields.as_deref(), crate::win32::clock::uptime_ms()) {
+            Onward::Alone => return None,
+            Onward::Answer(answer) => {
+                if trace() {
+                    eprintln!("[hook] low-level {kind} on thread {thread}: the threads after it answered {answer:#x}");
+                }
+                return Some(answer);
+            }
+            Onward::Wait => {}
+        }
+        if let crate::win32::sync::Nap::OffCpu = crate::win32::sync::nap(ctx, memory, hand_on_key(thread), HAND_ON_NAP_MS) {
+            // The call is made again when the thread is back on the CPU,
+            // and goes on with what `onward` keeps.
+            return Some(0);
+        }
+    }
+}
+
+/// Where [`hand_on`] stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Onward {
+    /// Not answering a request, or no thread after it: the chain ends.
+    Alone,
+    /// The threads after it answered this (0 when none was left to ask,
+    /// or nobody waits for the calling thread's answer any more).
+    Answer(u32),
+    Wait,
+}
+
+/// One look of [`hand_on`]'s for `thread` of `pid`: the request it
+/// answers now (the latest, should one have come while it was in a hook)
+/// asks the threads after it, kept in the request (`onward`: its time is
+/// not up meanwhile, and a call made again goes on with it).
+fn onward(pid: u32, thread: u32, kind: i32, wparam: u32, fields: Option<&[u64]>, now_ms: u64) -> Onward {
+    let started = with(|r| {
+        let q = r
+            .requests
+            .iter_mut()
+            .filter(|q| q.pid == pid && q.thread == thread && q.kind == kind && q.taken && q.answer.is_none() && !q.rest.is_empty())
+            .max_by_key(|q| q.id)?;
+        let fields = fields.map_or_else(|| q.fields.clone(), <[u64]>::to_vec);
+        let steps = q.rest.clone();
+        let asking = q.onward.get_or_insert_with(|| Box::new(Asking { kind, wparam, fields, steps, at: 0, current: None, asker: pid, asker_thread: thread }));
+        Some((q.id, (**asking).clone()))
+    });
+    let Some((parent, mut asking)) = started else { return Onward::Alone };
+    let result = answer(&mut asking, now_ms);
+    let waited_for = with(|r| match r.requests.iter_mut().find(|q| q.id == parent) {
+        Some(q) => {
+            q.onward = if result.is_some() { None } else { Some(Box::new(asking.clone())) };
+            true
+        }
+        None => false,
+    });
+    match result {
+        Some(answer) => Onward::Answer(answer),
+        None if waited_for => Onward::Wait,
+        None => {
+            // Nobody waits for this thread's answer any more (its asker
+            // gone): neither for theirs.
+            abandon(&asking);
+            Onward::Answer(0)
+        }
+    }
 }
 
 /// The process's input held while the hooks are asked (the headless
@@ -625,11 +790,12 @@ mod tests {
         assert_eq!(ask(&RawInput::Move { x: 1, y: 2 }, Info::default(), 1, 0), None);
     }
 
-    /// Each thread with hooks of the kind is asked in turn, the most
-    /// recently hooked first; a nonzero answer ends it (refused), zeros
-    /// let it go on.
+    /// The thread hooked last is asked first, its request carrying the
+    /// threads after it (#815); its answer is the event's: a hook that
+    /// answers 0 without CallNextHookEx lets it go without the threads
+    /// after it hearing of it, a nonzero one drops it.
     #[test]
-    fn threads_are_asked_newest_first_until_one_refuses() {
+    fn the_newest_thread_is_asked_and_its_answer_is_the_chains() {
         let _desktop = TestDesktop::new();
         register(7, 70, 0x100, WH_KEYBOARD_LL, 1000);
         register(8, 80, 0x200, WH_KEYBOARD_LL, 1000);
@@ -638,25 +804,124 @@ mod tests {
         let mut asking = ask(&key(0x41, true), Info::default(), 0, 5).expect("hooked");
         assert_eq!(asking.steps, vec![(8, 80), (7, 70)]);
         assert_eq!(poll(&mut asking, 5), Verdict::Pending);
-        // The request waits for thread 80 of process 8.
+        // The request waits for thread 80 of process 8, thread 70 after it.
         let first = with(|r| r.requests.clone());
         assert_eq!((first.len(), first[0].pid, first[0].thread, first[0].wparam), (1, 8, 80, crate::win32::user::WM_KEYDOWN));
+        assert_eq!(first[0].rest, vec![(7, 70)]);
         assert_eq!(poll(&mut asking, 6), Verdict::Pending);
         with(|r| r.requests[0].answer = Some(0));
-        assert_eq!(poll(&mut asking, 7), Verdict::Pending, "then thread 70");
-        let second = with(|r| r.requests.clone());
-        assert_eq!((second.len(), second[0].thread), (1, 70));
-        with(|r| r.requests[0].answer = Some(1));
-        assert_eq!(poll(&mut asking, 8), Verdict::Refused);
+        assert_eq!(poll(&mut asking, 7), Verdict::Pass, "0 without CallNextHookEx: thread 70 is not asked");
         assert!(with(|r| r.requests.is_empty()));
 
-        // All zero: it goes on.
         let mut asking = ask(&key(0x41, false), Info::default(), 0, 9).unwrap();
-        for _ in 0..2 {
-            assert_eq!(poll(&mut asking, 9), Verdict::Pending);
-            with(|r| r.requests[0].answer = Some(0));
-        }
-        assert_eq!(poll(&mut asking, 10), Verdict::Pass);
+        assert_eq!(poll(&mut asking, 9), Verdict::Pending);
+        with(|r| r.requests[0].answer = Some(1));
+        assert_eq!(poll(&mut asking, 10), Verdict::Refused);
+        assert!(with(|r| r.requests.is_empty()));
+    }
+
+    /// The thread answering a request takes it (as `serve` does).
+    fn take(pid: u32, thread: u32) {
+        with(|r| r.requests.iter_mut().filter(|q| q.pid == pid && q.thread == thread).for_each(|q| q.taken = true));
+    }
+
+    fn answer_for(thread: u32, answer: u32) {
+        with(|r| r.requests.iter_mut().filter(|q| q.thread == thread).for_each(|q| q.answer = Some(answer)));
+    }
+
+    /// CallNextHookEx past the last hook of a thread asks the next
+    /// thread (with the structure as the hook handed it on) and returns
+    /// its answer, which the hook may keep or change (#815).
+    #[test]
+    fn call_next_hook_at_a_threads_end_asks_the_next_thread_and_returns_its_answer() {
+        let _desktop = TestDesktop::new();
+        register(7, 70, 0x100, WH_KEYBOARD_LL, 1000);
+        register(8, 80, 0x200, WH_KEYBOARD_LL, 1000);
+        let mut asking = ask(&key(0x58, true), Info::default(), 0, 0).unwrap();
+        assert_eq!(poll(&mut asking, 0), Verdict::Pending);
+        // Outside a request (or with no thread after it): the chain ends.
+        assert_eq!(onward(7, 70, WH_KEYBOARD_LL, 0x100, None, 0), Onward::Alone);
+        take(8, 80);
+        let handed: Vec<u64> = vec![0x58, 0x2D, 0, 1, 0x1234];
+        assert_eq!(onward(8, 80, WH_KEYBOARD_LL, 0x100, Some(&handed), 1), Onward::Wait);
+        let second = with(|r| r.requests.iter().find(|q| q.thread == 70).cloned()).expect("thread 70 asked");
+        assert_eq!((second.pid, second.fields.clone(), second.rest.clone(), second.asker, second.asker_thread), (7, handed, vec![], 8, 80));
+        assert!(waits_for(7, 70));
+        // Thread 80 waits in CallNextHookEx: its time is not up, past it.
+        assert_eq!(poll(&mut asking, 1000), Verdict::Pending);
+        assert!(active(WH_KEYBOARD_LL) && with(|r| r.hooks.len()) == 2, "nobody removed");
+        assert_eq!(onward(8, 80, WH_KEYBOARD_LL, 0x100, None, 1000), Onward::Wait, "the call made again goes on");
+        assert_eq!(with(|r| r.requests.len()), 2, "thread 70 is not asked twice");
+        take(7, 70);
+        // Thread 70 has nobody after it.
+        assert_eq!(onward(7, 70, WH_KEYBOARD_LL, 0x100, None, 1000), Onward::Alone);
+        answer_for(70, 1);
+        assert_eq!(onward(8, 80, WH_KEYBOARD_LL, 0x100, None, 1000), Onward::Answer(1));
+        // Thread 80's hook changes the answer: the key goes on.
+        assert_eq!(poll(&mut asking, 1001), Verdict::Pending);
+        answer_for(80, 0);
+        assert_eq!(poll(&mut asking, 1002), Verdict::Pass);
+        assert!(with(|r| r.requests.is_empty()));
+        // Its own time starts again once the threads after it answered.
+        let mut asking = ask(&key(0x59, true), Info::default(), 0, 6000).unwrap();
+        assert_eq!(poll(&mut asking, 6000), Verdict::Pending);
+        take(8, 80);
+        assert_eq!(onward(8, 80, WH_KEYBOARD_LL, 0x100, None, 6000), Onward::Wait);
+        assert_eq!(poll(&mut asking, 6900), Verdict::Pending);
+        take(7, 70);
+        answer_for(70, 0);
+        assert_eq!(onward(8, 80, WH_KEYBOARD_LL, 0x100, None, 6950), Onward::Answer(0));
+        assert_eq!(poll(&mut asking, 7899), Verdict::Pending);
+        assert_eq!(poll(&mut asking, 7900), Verdict::Pending, "late: passed over for thread 70");
+        assert!(with(|r| r.hooks.iter().all(|h| h.thread != 80)), "and removed");
+        answer_for(70, 0);
+        assert_eq!(poll(&mut asking, 7901), Verdict::Pass);
+    }
+
+    /// A thread after it that lets its time pass is passed over (and its
+    /// hooks removed) for the one after that; with none left the answer
+    /// is 0. A thread ending while it waits takes its requests along.
+    #[test]
+    fn a_late_thread_down_the_chain_is_passed_over_for_the_next() {
+        let _desktop = TestDesktop::new();
+        register(6, 60, 0x10, WH_MOUSE_LL, 1000);
+        register(7, 70, 0x100, WH_MOUSE_LL, 300);
+        register(8, 80, 0x200, WH_MOUSE_LL, 1000);
+        let mut asking = ask(&RawInput::Button { x: 1, y: 2, button: 0, down: true }, Info::default(), 0, 0).unwrap();
+        assert_eq!(asking.steps, vec![(8, 80), (7, 70), (6, 60)]);
+        assert_eq!(poll(&mut asking, 0), Verdict::Pending);
+        take(8, 80);
+        assert_eq!(onward(8, 80, WH_MOUSE_LL, 0x201, None, 0), Onward::Wait);
+        assert_eq!(onward(8, 80, WH_MOUSE_LL, 0x201, None, 299), Onward::Wait);
+        assert_eq!(onward(8, 80, WH_MOUSE_LL, 0x201, None, 300), Onward::Wait, "70 late: 60 asked");
+        assert!(with(|r| r.hooks.iter().all(|h| h.thread != 70)));
+        let third = with(|r| r.requests.iter().find(|q| q.thread == 60).cloned()).expect("thread 60 asked");
+        assert_eq!(third.rest, vec![]);
+        assert_eq!(onward(8, 80, WH_MOUSE_LL, 0x201, None, 1300), Onward::Answer(0), "60 late too: none left");
+        assert!(with(|r| r.requests.len()) == 1 && !active_thread(60));
+
+        answer_for(80, 0);
+        assert_eq!(poll(&mut asking, 1301), Verdict::Pass);
+        // Thread 80 ends while it waits: what it asked goes too.
+        thread_ended(8, 80);
+        register(6, 60, 0x10, WH_MOUSE_LL, 1000);
+        register(8, 80, 0x200, WH_MOUSE_LL, 1000);
+        let mut asking = ask(&RawInput::Move { x: 1, y: 2 }, Info::default(), 0, 2000).unwrap();
+        assert_eq!(poll(&mut asking, 2000), Verdict::Pending);
+        take(8, 80);
+        assert_eq!(onward(8, 80, WH_MOUSE_LL, 0x200, None, 2000), Onward::Wait);
+        assert_eq!(with(|r| r.requests.len()), 2);
+        thread_ended(8, 80);
+        assert!(with(|r| r.requests.is_empty()));
+        assert_eq!(poll(&mut asking, 2001), Verdict::Pending, "on to thread 60");
+        // The desktop giving up drops the requests down the chain too.
+        take(6, 60);
+        abandon(&asking);
+        assert!(with(|r| r.requests.is_empty()));
+    }
+
+    fn active_thread(thread: u32) -> bool {
+        with(|r| r.hooks.iter().any(|h| h.thread == thread))
     }
 
     /// LowLevelHooksTimeout: a thread that does not answer in time is

@@ -2470,6 +2470,13 @@ fn call_next_hook(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) 
         let kind = ctx.shared.borrow().gui.hooks.iter().find(|h| h.handle == args[0]).map(|h| h.kind)?;
         return call_hooks_from(ctx, memory, kind, args[0], code, wparam, lparam);
     };
+    // A low-level chain is one across threads and processes (#815): past
+    // the thread's last hook, the next thread's are asked, and their
+    // answer is this call's.
+    if matches!(current.kind, crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL) {
+        return call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, lparam)
+            .or_else(|| crate::win32::llhook::hand_on(ctx, memory, current.kind, wparam, lparam));
+    }
     if lparam == 0 || lparam != current.handed || current.handed == current.original {
         return call_hooks_from(ctx, memory, current.kind, current.handle, code, wparam, lparam);
     }
