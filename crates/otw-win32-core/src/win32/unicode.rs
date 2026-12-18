@@ -19,7 +19,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{dispatch_with_memory, read_cstr, ApiContext, ApiOutcome, GuestMemory},
+    win32::{collate, dispatch_with_memory, read_cstr, ApiContext, ApiOutcome, GuestMemory},
 };
 
 // ── Text ─────────────────────────────────────────────────────────────────
@@ -978,6 +978,58 @@ pub fn case_map(unit: u16, upper: bool) -> u16 {
     mapped.map(|c| c as u32).filter(|&c| c < 0x10000).unwrap_or(unit as u32) as u16
 }
 
+const ERROR_INVALID_FLAGS: u32 = 1004;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+pub const LCMAP_SORTKEY: u32 = 0x400;
+
+/// CompareStringEx: CSTR_LESS_THAN (1), CSTR_EQUAL (2) or
+/// CSTR_GREATER_THAN (3) in Windows' linguistic order with `flags`; 0 with
+/// ERROR_INVALID_FLAGS or ERROR_INVALID_PARAMETER (a NULL string) (#700).
+pub fn compare_string(ctx: &ApiContext, flags: u32, a: Option<&[u16]>, b: Option<&[u16]>) -> u32 {
+    if flags & !collate::nls::COMPARE_FLAGS != 0 {
+        set_last_error(ctx, ERROR_INVALID_FLAGS);
+        return 0;
+    }
+    let (Some(a), Some(b)) = (a, b) else {
+        set_last_error(ctx, ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    (collate::nls::compare(a, b, flags) as i32 + 2) as u32
+}
+
+/// lstrcmp(i)W/A: -1, 0 or 1 as CompareString with `flags`; a NULL
+/// string is before every other one, and two are equal.
+pub fn lstrcmp(a: u32, b: u32, mut read: impl FnMut(u32) -> Vec<u16>, flags: u32) -> u32 {
+    match (a, b) {
+        (0, 0) => 0,
+        (0, _) => u32::MAX,
+        (_, 0) => 1,
+        _ => {
+            let (a, b) = (read(a), read(b));
+            collate::nls::compare(&a, &b, flags) as i32 as u32
+        }
+    }
+}
+
+/// LCMapString(LCMAP_SORTKEY) of `text` into `buffer` (`capacity` bytes):
+/// the key's length in bytes with its last 0, or that needed when
+/// `capacity` is 0; 0 and ERROR_INSUFFICIENT_BUFFER when it does not fit.
+pub fn give_sort_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u16], flags: u32, buffer: u32, capacity: u32) -> u32 {
+    let flags = flags & collate::nls::COMPARE_FLAGS;
+    let key = collate::nls::sort_key(text, flags);
+    let bytes = key.bytes();
+    if capacity == 0 {
+        return bytes.len() as u32;
+    }
+    if (capacity as usize) < bytes.len() {
+        set_last_error(ctx, ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    let _ = memory.write_bytes(buffer, bytes);
+    bytes.len() as u32
+}
+
 /// A counted UTF-16 argument (`-1` = NUL-terminated).
 fn counted(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
     if count as i32 >= 0 {
@@ -1013,17 +1065,11 @@ fn native(
     let mut temps = Temps::default();
     let value = match name {
         // ── KERNEL32 ──
+        // CompareStringW's order in the user's locale (lstrcmpiW without
+        // case): -1, 0, 1; NULL before any string (#700).
         "lstrcmpW" | "lstrcmpiW" => {
-            let (mut a, mut b) = (read_wstr(memory, args[0]), read_wstr(memory, args[1]));
-            if name == "lstrcmpiW" {
-                a = a.into_iter().map(|u| case_map(u, false)).collect();
-                b = b.into_iter().map(|u| case_map(u, false)).collect();
-            }
-            match a.cmp(&b) {
-                std::cmp::Ordering::Less => u32::MAX,
-                std::cmp::Ordering::Equal => 0,
-                std::cmp::Ordering::Greater => 1,
-            }
+            let flags = if name == "lstrcmpiW" { collate::nls::NORM_IGNORECASE } else { 0 };
+            lstrcmp(args[0], args[1], |va| read_wstr(memory, va), flags)
         }
         "lstrcpyW" => {
             let text = read_wstr(memory, args[1]);
@@ -1148,19 +1194,20 @@ fn native(
             write_version_info(memory, args[0], &compat_version(ctx), name == "GetVersionExW");
             1
         }
+        // (locale, flags, string, count, string, count): Windows'
+        // linguistic order (win32::collate::nls), CSTR_LESS_THAN (1),
+        // CSTR_EQUAL or CSTR_GREATER_THAN; 0 with the last error for flags
+        // it does not take or a NULL string (#700).
         "CompareStringW" => {
-            let ignore_case = args[1] & 1 != 0;
-            let mut a = counted(memory, args[2], args[3]);
-            let mut b = counted(memory, args[4], args[5]);
-            if ignore_case {
-                a = a.into_iter().map(|u| case_map(u, false)).collect();
-                b = b.into_iter().map(|u| case_map(u, false)).collect();
-            }
-            match a.cmp(&b) {
-                std::cmp::Ordering::Less => 1,
-                std::cmp::Ordering::Equal => 2,
-                std::cmp::Ordering::Greater => 3,
-            }
+            let text = |memory: &mut dyn GuestMemory, va: u32, count: u32| (va != 0).then(|| counted(memory, va, count));
+            let (a, b) = (text(memory, args[2], args[3]), text(memory, args[4], args[5]));
+            compare_string(ctx, args[1], a.as_deref(), b.as_deref())
+        }
+        // LCMAP_SORTKEY: the key's bytes (their count, the last one 0;
+        // the count needed for a capacity of 0) (#700).
+        "LCMapStringW" if args[1] & LCMAP_SORTKEY != 0 => {
+            let text = counted(memory, args[2], args[3]);
+            give_sort_key(ctx, memory, &text, args[1], args[4], args[5])
         }
         "LCMapStringW" => {
             let mut text = counted(memory, args[2], args[3]);
@@ -1192,24 +1239,21 @@ fn native(
                 ansi_to_wide(&bytes)
             };
             match name {
+                // As CompareStringW, on the texts in the ANSI code page; a
+                // NUL in a counted one counts for nothing, as in the wide
+                // one. SORT_DIGITSASNUMBERS is the W function's only.
                 "CompareStringA" => {
-                    let ignore_case = args[1] & 1 != 0;
-                    let mut a = narrow(memory, args[2], args[3]);
-                    let mut b = narrow(memory, args[4], args[5]);
-                    // A NUL ends a counted string too.
-                    for text in [&mut a, &mut b] {
-                        if let Some(end) = text.iter().position(|&u| u == 0) {
-                            text.truncate(end);
-                        }
-                        if ignore_case {
-                            *text = text.iter().map(|&u| case_map(u, false)).collect();
-                        }
+                    if args[1] & collate::nls::SORT_DIGITSASNUMBERS != 0 {
+                        set_last_error(ctx, ERROR_INVALID_FLAGS);
+                        return ok(0);
                     }
-                    match a.cmp(&b) {
-                        std::cmp::Ordering::Less => 1,
-                        std::cmp::Ordering::Equal => 2,
-                        std::cmp::Ordering::Greater => 3,
-                    }
+                    let a = (args[2] != 0).then(|| narrow(memory, args[2], args[3]));
+                    let b = (args[4] != 0).then(|| narrow(memory, args[4], args[5]));
+                    compare_string(ctx, args[1], a.as_deref(), b.as_deref())
+                }
+                "LCMapStringA" if args[1] & LCMAP_SORTKEY != 0 => {
+                    let text = narrow(memory, args[2], args[3]);
+                    give_sort_key(ctx, memory, &text, args[1], args[4], args[5])
                 }
                 "LCMapStringA" => {
                     let mut text = narrow(memory, args[2], args[3]);
@@ -2448,4 +2492,185 @@ pub fn version_matches(memory: &mut dyn GuestMemory, args: &[u32], wide: bool, o
         ok &= compare(1, read(memory, 26 + csd, 1) as u64, condition(0x80));
     }
     ok
+}
+
+/// CompareString, lstrcmp, LCMapString(LCMAP_SORTKEY), CompareStringOrdinal
+/// and FindNLSString as 32- and 64-bit programs call them (#700): what
+/// COLLATE.EXE and COLLATE32.EXE (scripts/guests/collate.c) check in the
+/// headless runner, without it.
+#[cfg(test)]
+mod nls_api_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use crate::kernel::pe::ImportName;
+    use crate::win32::nt6::testing::{call32, Sparse};
+    use crate::win32::{ApiContext, GuestMemory};
+
+    const A: u64 = 0x1000;
+    const B: u64 = 0x2000;
+    const OUT: u64 = 0x3000;
+
+    /// A 32- or 64-bit process with `a` and `b` written at A and B (UTF-16
+    /// with a NUL, and in ANSI 0x100 after).
+    fn process(x64: bool, a: &str, b: &str) -> (ApiContext, Sparse) {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = x64;
+        let mut m = Sparse::new(if x64 { 8 } else { 4 });
+        for (at, text) in [(A, a), (B, b)] {
+            let wide: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            m.write_bytes(at as u32, &wide).unwrap();
+            let narrow: Vec<u8> = text.chars().map(|c| c as u32 as u8).chain([0]).collect();
+            m.write_bytes(at as u32 + 0x800, &narrow).unwrap();
+        }
+        (ctx, m)
+    }
+
+    fn call(x64: bool, ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]) -> u64 {
+        if x64 {
+            let call = crate::kernel::syscall::Args::new(args.to_vec(), true);
+            let outcome = crate::win32::x64::call(ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), &call, 0).unwrap_or_else(|| panic!("{name}"));
+            outcome.wide.unwrap_or(outcome.value as u64)
+        } else {
+            let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+            call32(ctx, m, "KERNEL32.dll", name, &narrow)
+        }
+    }
+
+    fn compare_w(x64: bool, flags: u64, a: &str, b: &str) -> u64 {
+        let (ctx, mut m) = process(x64, a, b);
+        call(x64, &ctx, &mut m, "CompareStringW", &[0x400, flags, A, u32::MAX as u64, B, u32::MAX as u64])
+    }
+
+    const NEG: u64 = u32::MAX as u64;
+
+    #[test]
+    fn compare_string_w_and_ex_in_windows_order() {
+        for x64 in [false, true] {
+            assert_eq!(compare_w(x64, 0, "a", "B"), 1, "x64 {x64}");
+            assert_eq!(compare_w(x64, 0, "AAA", "aaa"), 3);
+            assert_eq!(compare_w(x64, 1, "\u{C9}clair", "zebra"), 1, "NORM_IGNORECASE: É with E");
+            assert_eq!(compare_w(x64, 0, "co-op", "coop"), 3);
+            assert_eq!(compare_w(x64, 0x1000, "co-op", "coop"), 1, "SORT_STRINGSORT");
+            assert_eq!(compare_w(x64, 8, "file2", "file10"), 1, "SORT_DIGITSASNUMBERS");
+            assert_eq!(compare_w(x64, 2, "r\u{E9}sum\u{E9}", "resume"), 2, "NORM_IGNORENONSPACE");
+            assert_eq!(compare_w(x64, 4, "a-b c", "abc"), 2, "NORM_IGNORESYMBOLS");
+            assert_eq!(compare_w(x64, 0x2_0000, "cat", "\u{FF43}\u{FF41}\u{FF54}"), 2, "NORM_IGNOREWIDTH");
+            assert_eq!(compare_w(x64, 0x1_0000, "\u{30d5}", "\u{3075}"), 2, "NORM_IGNOREKANATYPE");
+            assert_eq!(compare_w(x64, 0x10, "i", "I"), 2, "LINGUISTIC_IGNORECASE");
+            assert_eq!(compare_w(x64, 0x20, "\u{E1}", "a"), 2, "LINGUISTIC_IGNOREDIACRITIC");
+            assert_eq!(compare_w(x64, 0x800_0000, "NULL", "NULL"), 2, "NORM_LINGUISTIC_CASING");
+            // Counted, with NULs that count for nothing.
+            let (ctx, mut m) = process(x64, "a\0x", "a");
+            m.write_bytes(A as u32, &[b'a', 0, 0, 0, b'x', 0]).unwrap();
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringW", &[0x400, 0, A, 3, B, 1]), 3);
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringW", &[0x400, 0, A, 2, B, 1]), 2);
+            // CompareStringEx: a locale name.
+            let (ctx, mut m) = process(x64, "a", "B");
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringEx", &[0, 0, A, NEG, B, NEG, 0, 0, 0]), 1);
+        }
+    }
+
+    #[test]
+    fn flags_it_does_not_take_and_null_strings_fail() {
+        for x64 in [false, true] {
+            let (ctx, mut m) = process(x64, "a", "b");
+            ctx.shared.borrow_mut().last_error = 0xdead;
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringW", &[0x400, 0x100, A, NEG, B, NEG]), 0, "LCMAP_LOWERCASE");
+            assert_eq!(ctx.shared.borrow().last_error, 1004);
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringW", &[0x400, 0, 0, NEG, B, NEG]), 0);
+            assert_eq!(ctx.shared.borrow().last_error, 87);
+            ctx.shared.borrow_mut().last_error = 0xdead;
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringW", &[0x400, 8, A, NEG, A, NEG]), 2, "SORT_DIGITSASNUMBERS");
+            assert_eq!(ctx.shared.borrow().last_error, 0xdead, "kept");
+            // CompareStringA: no SORT_DIGITSASNUMBERS.
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringA", &[0x400, 8, A + 0x800, NEG, A + 0x800, NEG]), 0);
+            assert_eq!(ctx.shared.borrow().last_error, 1004);
+        }
+    }
+
+    #[test]
+    fn compare_string_a_and_lstrcmp() {
+        for x64 in [false, true] {
+            let (ctx, mut m) = process(x64, "a", "B");
+            let (a, b) = (A + 0x800, B + 0x800);
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringA", &[0x400, 0, a, NEG, b, NEG]), 1);
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringA", &[0x400, 0x4000_0000, a, NEG, b, NEG]), 1, "LOCALE_USE_CP_ACP");
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpW", &[A, B]) as u32 as i32, -1);
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpW", &[B, A]) as u32, 1);
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpA", &[a, b]) as u32 as i32, -1);
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpiW", &[A, A]) as u32, 0);
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpW", &[0, 0]) as u32, 0, "NULL and NULL");
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpW", &[A, 0]) as u32, 1);
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpA", &[0, a]) as u32 as i32, -1);
+            let (ctx, mut m) = process(x64, "#", ".");
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpiA", &[A + 0x800, B + 0x800]) as u32 as i32, -1, "# before .");
+            let (ctx, mut m) = process(x64, "_", "a");
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpiA", &[A + 0x800, B + 0x800]) as u32 as i32, -1, "symbols before letters");
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpiW", &[A, B]) as u32 as i32, -1);
+            let (ctx, mut m) = process(x64, "\u{C9}clair", "zebra");
+            assert_eq!(call(x64, &ctx, &mut m, "lstrcmpiW", &[A, B]) as u32 as i32, -1);
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringA", &[0x400, 1, A + 0x800, NEG, B + 0x800, NEG]), 1, "É in ANSI");
+        }
+    }
+
+    #[test]
+    fn compare_string_ordinal_stays_code_units() {
+        for x64 in [false, true] {
+            let (ctx, mut m) = process(x64, "a", "B");
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringOrdinal", &[A, NEG, B, NEG, 0]), 3, "a after B");
+            let (ctx, mut m) = process(x64, "_", "a");
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringOrdinal", &[A, NEG, B, NEG, 1]), 3, "_ after A");
+            let (ctx, mut m) = process(x64, "test", "TeSt");
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringOrdinal", &[A, NEG, B, NEG, 1]), 2);
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringOrdinal", &[A, NEG, B, NEG, 0]), 3);
+            let (ctx, mut m) = process(x64, "co-op", "coop");
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringOrdinal", &[B, NEG, A, NEG, 0]), 3, "coop after co-op");
+            let (ctx, mut m) = process(x64, "\u{DF}", "SS");
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringOrdinal", &[A, NEG, B, NEG, 1]), 3, "ß stays itself");
+            assert_eq!(call(x64, &ctx, &mut m, "CompareStringOrdinal", &[0, 0, B, NEG, 0]), 0);
+            assert_eq!(ctx.shared.borrow().last_error, 87);
+        }
+    }
+
+    #[test]
+    fn sort_keys_as_lcmapstring_gives_them() {
+        for x64 in [false, true] {
+            let (ctx, mut m) = process(x64, "abc", "ABC");
+            let need = call(x64, &ctx, &mut m, "LCMapStringW", &[0x400, 0x400, A, NEG, OUT, 0]);
+            assert_eq!(need, 14, "three letters, the levels' ends and the 0");
+            assert_eq!(call(x64, &ctx, &mut m, "LCMapStringW", &[0x400, 0x400, A, NEG, OUT, 64]), need);
+            assert_eq!(m.read_bytes(OUT as u32, need as usize).unwrap(), crate::win32::collate::nls::sort_key(&[0x61, 0x62, 0x63], 0).bytes());
+            assert_eq!(call(x64, &ctx, &mut m, "LCMapStringW", &[0x400, 0x400, A, NEG, OUT, 2]), 0, "too small");
+            assert_eq!(ctx.shared.borrow().last_error, 122);
+            // NORM_IGNORECASE: "ABC"'s key is "abc"'s.
+            let lower = call(x64, &ctx, &mut m, "LCMapStringW", &[0x400, 0x401, A, NEG, OUT, 64]);
+            let key = m.read_bytes(OUT as u32, lower as usize).unwrap();
+            assert_eq!(call(x64, &ctx, &mut m, "LCMapStringW", &[0x400, 0x401, B, NEG, OUT, 64]), lower);
+            assert_eq!(m.read_bytes(OUT as u32, lower as usize).unwrap(), key);
+            // The ANSI one and LCMapStringEx give the same bytes.
+            assert_eq!(call(x64, &ctx, &mut m, "LCMapStringA", &[0x400, 0x400, A + 0x800, NEG, OUT, 64]), need);
+            assert_eq!(call(x64, &ctx, &mut m, "LCMapStringEx", &[0, 0x400, A, NEG, OUT, 64, 0, 0, 0]), need);
+        }
+    }
+
+    #[test]
+    fn find_nls_string_finds_linguistically() {
+        for x64 in [false, true] {
+            let (ctx, mut m) = process(x64, "x-oss-security", "-oss");
+            let at = call(x64, &ctx, &mut m, "FindNLSStringEx", &[0, 0x40_0000, A, NEG, B, NEG, OUT, 0, 0, 0]);
+            assert_eq!(at, 1);
+            assert_eq!(m.read_u32(OUT as u32), Some(4));
+            let (ctx, mut m) = process(x64, "\u{1e69}ource", "s\u{323}\u{307}ource");
+            assert_eq!(call(x64, &ctx, &mut m, "FindNLSStringEx", &[0, 0x40_0000, A, NEG, B, NEG, OUT, 0, 0, 0]), 0);
+            assert_eq!(m.read_u32(OUT as u32), Some(6), "the length in the source");
+            let (ctx, mut m) = process(x64, "Hello World", "world");
+            assert_eq!(call(x64, &ctx, &mut m, "FindNLSString", &[0x400, 0x40_0001, A, NEG, B, NEG, OUT]), 6);
+            assert_eq!(call(x64, &ctx, &mut m, "FindNLSString", &[0x400, 0x40_0000, A, NEG, B, NEG, OUT]) as u32, u32::MAX);
+            assert_eq!(call(x64, &ctx, &mut m, "FindNLSStringEx", &[0, 0x40_0000, 0, NEG, B, NEG, OUT, 0, 0, 0]) as u32, u32::MAX);
+            assert_eq!(ctx.shared.borrow().last_error, 87);
+        }
+    }
 }

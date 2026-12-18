@@ -15,8 +15,6 @@ use crate::win32::{ApiContext, GuestMemory};
 const FIND_STARTSWITH: u32 = 0x0010_0000;
 const FIND_ENDSWITH: u32 = 0x0020_0000;
 const FIND_FROMEND: u32 = 0x0080_0000;
-const NORM_IGNORECASE: u32 = 0x1;
-const LINGUISTIC_IGNORECASE: u32 = 0x10;
 const CAL_RETURN_NUMBER: u32 = 0x2000_0000;
 const CAL_GREGORIAN: u32 = 1;
 const ENUM_ALL_CALENDARS: u32 = 0xFFFF_FFFF;
@@ -27,6 +25,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NormalizeString" | "FindStringOrdinal" => 6,
         "ResolveLocaleName" | "GetNLSVersionEx" => 3,
         "FindNLSStringEx" => 10,
+        "FindNLSString" => 7,
         "GetCalendarInfoEx" => 7,
         "EnumCalendarInfoExEx" => 6,
         "EnumTimeFormatsEx" => 4,
@@ -165,24 +164,30 @@ fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer:
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
-        "FindNLSStringEx" => {
-            // (locale, flags, source, source length, value, value length,
-            // &found length, version, reserved, sort handle)
+        // (locale, flags, source, source length, value, value length,
+        // &found length, version, reserved, sort handle) and FindNLSString
+        // (LCID, flags, source, length, value, length, &found length): the
+        // first (or last) place where a stretch of the source compares
+        // equal to the value in Windows' linguistic order with the flags
+        // (#700): -1 when none, and with ERROR_INVALID_PARAMETER for a NULL
+        // or empty string.
+        "FindNLSStringEx" | "FindNLSString" => {
             let flags = p(1);
-            let source = units(memory, p(2), p(3) as i32);
-            let value = units(memory, p(4), p(5) as i32);
-            let ignore_case = flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE) != 0;
-            match find(&source, &value, flags, ignore_case) {
-                Some(at) => {
+            let (source_len, value_len) = (p(3) as i32, p(5) as i32);
+            if p(2) == 0 || source_len == 0 || source_len < -1 || p(4) == 0 || value_len == 0 || value_len < -1 {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return Some(u32::MAX as u64);
+            }
+            let source = units(memory, p(2), source_len);
+            let value = units(memory, p(4), value_len);
+            match crate::win32::collate::nls::find(&source, &value, flags) {
+                Some((at, length)) => {
                     if p(6) != 0 {
-                        let _ = memory.write_u32(p(6), value.len() as u32);
+                        let _ = memory.write_u32(p(6), length as u32);
                     }
                     at as u64
                 }
-                None => {
-                    ctx.shared.borrow_mut().last_error = 0;
-                    u32::MAX as u64 // -1
-                }
+                None => u32::MAX as u64, // -1
             }
         }
         "FindStringOrdinal" => {

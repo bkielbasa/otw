@@ -124,8 +124,15 @@ fn write_wide(memory: &mut dyn GuestMemory, va: u32, text: &[u16]) {
     unicode::write_wide(memory, va, text, true);
 }
 
-fn lower(unit: u16) -> u16 {
-    char::from_u32(unit as u32).map(|c| c.to_lowercase().next().unwrap_or(c) as u32 as u16).unwrap_or(unit)
+/// A unit's simple upper case (one unit for one: "ß" stays), as
+/// RtlUpcaseUnicodeChar gives it.
+fn simple_upper(unit: u16) -> u16 {
+    let Some(c) = char::from_u32(unit as u32) else { return unit };
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(u), None) if (u as u32) < 0x10000 => u as u32 as u16,
+        _ => unit,
+    }
 }
 
 /// One-time initialisation of a 64-bit program: the function and its
@@ -311,18 +318,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetDateFormatEx" => ok(call(ctx, memory, "KERNEL32.dll", "GetDateFormatW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
         "GetTimeFormatEx" => ok(call(ctx, memory, "KERNEL32.dll", "GetTimeFormatW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
+        // (string, count, string, count, ignore case): code units, without
+        // case by their simple upper case (RtlUpcaseUnicodeChar: "_" after
+        // "a"); 0 and ERROR_INVALID_PARAMETER for a NULL string.
         "CompareStringOrdinal" => {
+            if args[0] == 0 || args[2] == 0 {
+                set_error(ctx, 87);
+                return ok(0);
+            }
             let mut a = counted(memory, args[0], args[1]);
             let mut b = counted(memory, args[2], args[3]);
             if args[4] != 0 {
-                a = a.into_iter().map(lower).collect();
-                b = b.into_iter().map(lower).collect();
+                a = a.into_iter().map(simple_upper).collect();
+                b = b.into_iter().map(simple_upper).collect();
             }
-            ok(match a.cmp(&b) {
-                std::cmp::Ordering::Less => 1,
-                std::cmp::Ordering::Equal => 2,
-                std::cmp::Ordering::Greater => 3,
-            })
+            ok((a.cmp(&b) as i32 + 2) as u32)
         }
         "GetProductInfo" => {
             let _ = memory.write_u32(args[4], 0x30); // PRODUCT_PROFESSIONAL

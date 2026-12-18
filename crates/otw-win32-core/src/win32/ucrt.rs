@@ -166,7 +166,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" | "_msize" | "_ctime64" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
         | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp" | "strcoll" | "wcscoll"
-        | "_wcsicmp" | "strnlen" | "wcsnlen" | "__strncnt" | "strcpy" | "wcscpy" | "strcat" | "strcspn" | "strspn"
+        | "_stricoll" | "_wcsicoll" | "_wcsicmp" | "strnlen" | "wcsnlen" | "__strncnt" | "strcpy" | "wcscpy" | "strcat" | "strcspn" | "strspn"
         | "strpbrk" | "wcspbrk" | "_towlower_l" | "_towupper_l" | "_gmtime64_s" | "_localtime64_s" | "setlocale"
         | "_wsetlocale" | "_create_locale" | "_putenv_s" | "_wputenv_s" | "fopen" | "_wfopen"
         | "fputc" | "fputs" | "fputwc" | "fgetpos" | "fsetpos" | "ungetc" | "ungetwc" | "setbuf" | "ftell"
@@ -180,7 +180,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_recalloc" | "strcpy_s" | "wcscpy_s" | "strcat_s" | "wcscat_s" | "strncmp" | "wcsncmp" | "_strnicmp"
         | "_wcsnicmp" | "strncpy" | "wcsncpy" | "strncat" | "strtol" | "strtoul" | "strtoll" | "strtoull"
         | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull" | "_wcstoui64" | "_i64toa" | "_ui64toa" | "wcstombs"
-        | "wcstok_s" | "_wcsicmp_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
+        | "wcstok_s" | "_wcsicmp_l" | "_strcoll_l" | "_wcscoll_l" | "_stricoll_l" | "_wcsicoll_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
         | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr" | "_swab"
         | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
         | "_wassert" | "_controlfp_s" | "lldiv" | "imaxdiv" | "_mbsdec"
@@ -2643,11 +2643,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(length as u64)
         }
         // strcoll and wcscoll compare as strcmp does in the "C" locale
-        // (Lua's table.sort with Notepad Next's language list).
-        "strcmp" | "wcscmp" | "_stricmp" | "_wcsicmp" | "_wcsicmp_l" | "strcoll" | "wcscoll" => {
+        // (Lua's table.sort with Notepad Next's language list), and
+        // _stricoll and _wcsicoll as _stricmp (#700): the C runtime's
+        // locale stays "C" here, whose collation is code units, not
+        // CompareString's order.
+        "strcmp" | "wcscmp" | "_stricmp" | "_wcsicmp" | "_wcsicmp_l" | "strcoll" | "wcscoll" | "_stricoll" | "_wcsicoll"
+        | "_strcoll_l" | "_wcscoll_l" | "_stricoll_l" | "_wcsicoll_l" => {
             let wide = name.starts_with('w') || name.starts_with("_w");
             let (x, y) = (units_at(memory, arg(0), wide), units_at(memory, arg(1), wide));
-            signed(compare_units(&x, &y, name.contains("icmp")) as i64)
+            signed(compare_units(&x, &y, name.contains("icmp") || name.contains("icoll")) as i64)
         }
         "strncmp" | "wcsncmp" | "_strnicmp" | "_wcsnicmp" => {
             let wide = name.starts_with('w') || name.starts_with("_w");

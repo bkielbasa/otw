@@ -4235,15 +4235,12 @@ mod kernel32_base {
                     ApiOutcome::new(0, count)
                 }
             }
-            "lstrcmpA" => {
-                let left = read_cstr(memory, args[0]);
-                let right = read_cstr(memory, args[1]);
-                ApiOutcome::new(cstr_cmp(&left, &right) as u32, count)
-            }
-            "lstrcmpiA" => {
-                let left = read_cstr(memory, args[0]).to_ascii_lowercase();
-                let right = read_cstr(memory, args[1]).to_ascii_lowercase();
-                ApiOutcome::new(cstr_cmp(&left, &right) as u32, count)
+            // CompareStringA's order (lstrcmpiA without case), -1 0 1, a
+            // NULL before every string (#700).
+            "lstrcmpA" | "lstrcmpiA" => {
+                let flags = if name == "lstrcmpiA" { collate::nls::NORM_IGNORECASE } else { 0 };
+                let read = |va: u32| unicode::ansi_to_wide(&read_cstr(memory, va));
+                ApiOutcome::new(unicode::lstrcmp(args[0], args[1], read, flags), count)
             }
 
             "GetLocaleInfoA" => ApiOutcome::new(modern::get_locale_info(ctx, memory, args[1], args[2], args[3], false), count),
