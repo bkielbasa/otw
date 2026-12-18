@@ -15,6 +15,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::fold::{self, Fold};
 use super::panel::{self, Focus, Item, Point, Role, TEXT};
 use super::quick::{Id, Outcome, Quick, View};
 use super::settings::Section;
@@ -170,24 +171,26 @@ pub struct Place {
 }
 
 /// The places the zones name that `filter` finds (in the place's name,
-/// the zone's name or its offset; any case; all when it is empty): those
-/// whose name starts with it first, then those whose name has it, then
-/// the rest of their zones, each by name.
+/// the zone's name or its offset; without case or accents, `fold`; all
+/// when it is empty): those whose name starts with it first, then those
+/// whose name has it, then the rest of their zones, each by name; with
+/// accents before without.
 pub fn find_places(filter: &str) -> Vec<Place> {
-    let filter = filter.trim().to_ascii_lowercase();
+    let filter = filter.trim();
     let mut all: Vec<Place> = Vec::new();
     for zone in zone::zones() {
         let offset = zone_offset(&zone.display);
         for name in places(&zone.display) {
-            let found = filter.is_empty() || [name.as_str(), zone.key.as_str(), zone.display.as_str()].iter().any(|t| t.to_ascii_lowercase().contains(&filter));
+            let found = filter.is_empty() || [name.as_str(), zone.key.as_str(), zone.display.as_str()].iter().any(|t| fold::contains(t, filter).is_some());
             if found {
                 all.push(Place { name, zone: zone.key.clone(), offset: offset.clone() });
             }
         }
     }
     let rank = |p: &Place| {
-        let name = p.name.to_ascii_lowercase();
-        (!name.starts_with(&filter), !name.contains(&filter), name)
+        let start = fold::starts_with(&p.name, filter);
+        let within = fold::contains(&p.name, filter);
+        (start.is_none(), within.is_none(), start.or(within), fold::key(&p.name, Fold::Case))
     };
     all.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.zone.cmp(&b.zone)));
     all
@@ -1457,6 +1460,11 @@ pub(crate) mod tests {
         }
         assert!(find_places("UTC").iter().any(|p| p.name == "Coordinated Universal Time" && p.zone == "UTC"));
         assert!(find_places("zzzz").is_empty());
+        // #690: without case for all of Unicode, and without accents (the
+        // zones' names are written without them).
+        assert_eq!(find_places("Bogotá")[0].name, "Bogota");
+        assert_eq!(find_places("SÃO TOMÉ")[0].name, "Sao Tome");
+        assert_eq!(find_places("asunción")[0].name, "Asuncion");
         assert_eq!(place_of(&find("GMT Standard Time").unwrap()), "London");
     }
 

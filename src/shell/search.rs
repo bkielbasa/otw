@@ -11,6 +11,7 @@ use crate::platform::prelude::*;
 use std::collections::HashSet;
 
 use super::{
+    fold::{self, Fold},
     icons::{self, Builtin},
     popup::{Command, Item},
     volume::{extension, join, path_text, VolPath},
@@ -47,34 +48,46 @@ pub struct Candidate {
 
 /// How well `name` matches what was typed, lower is better: the whole
 /// name, its start, the start of a later word, anywhere, every typed word
-/// somewhere, the typed letters in order. `None` when it does not match.
+/// somewhere, the typed letters in order (0, 2, ... 10); each just below
+/// itself without accents (1, 3, ... 11: "zolw" for "Żółw" is 1). Case is
+/// ignored for all of Unicode (`fold`). `None` when it does not match.
 pub fn match_rank(query: &str, name: &str) -> Option<u32> {
-    let query = query.trim().to_ascii_lowercase();
+    let query = query.trim();
     if query.is_empty() {
         return None;
     }
-    let name = name.to_ascii_lowercase();
+    let strict = (fold::key(query, Fold::Case), fold::key(name, Fold::Case));
+    if let Some(rank) = rank_folded(&strict.0, &strict.1) {
+        return Some(2 * rank);
+    }
+    let loose = (fold::key(query, Fold::Loose), fold::key(name, Fold::Loose));
+    if loose == strict {
+        return None;
+    }
+    rank_folded(&loose.0, &loose.1).map(|rank| 2 * rank + 1)
+}
+
+fn rank_folded(query: &str, name: &str) -> Option<u32> {
     if name == query {
         return Some(0);
     }
-    if name.starts_with(&query) {
+    if name.starts_with(query) {
         return Some(1);
     }
-    let bytes = name.as_bytes();
     if name
-        .match_indices(&query)
-        .any(|(at, _)| at > 0 && !bytes[at - 1].is_ascii_alphanumeric())
+        .match_indices(query)
+        .any(|(at, _)| name[..at].chars().next_back().is_some_and(|c| !c.is_alphanumeric()))
     {
         return Some(2);
     }
-    if name.contains(&query) {
+    if name.contains(query) {
         return Some(3);
     }
     let words: Vec<&str> = query.split_whitespace().collect();
     if words.len() > 1 && words.iter().all(|word| name.contains(word)) {
         return Some(4);
     }
-    if query.len() >= 2 && !query.contains(' ') {
+    if query.chars().count() >= 2 && !query.contains(' ') {
         let mut letters = name.chars();
         if query.chars().all(|c| letters.any(|n| n == c)) {
             return Some(5);
@@ -91,11 +104,11 @@ pub fn find<'a>(candidates: &'a [Candidate], query: &str) -> Vec<&'a Candidate> 
         .filter_map(|c| match_rank(query, &c.name).map(|rank| (rank, c)))
         .collect();
     found.sort_by(|(ra, a), (rb, b)| {
-        (ra, a.source, a.name.len(), a.name.to_ascii_lowercase()).cmp(&(
+        (ra, a.source, a.name.len(), fold::key(&a.name, Fold::Case)).cmp(&(
             rb,
             b.source,
             b.name.len(),
-            b.name.to_ascii_lowercase(),
+            fold::key(&b.name, Fold::Case),
         ))
     });
     found
@@ -325,17 +338,38 @@ mod tests {
     #[test]
     fn ranks_whole_names_then_starts_then_words_then_anywhere() {
         assert_eq!(match_rank("notepad", "Notepad"), Some(0));
-        assert_eq!(match_rank("note", "Notepad"), Some(1));
-        assert_eq!(match_rank("pad", "Word Pad"), Some(2));
-        assert_eq!(match_rank("explorer", "Internet-Explorer"), Some(2));
-        assert_eq!(match_rank("pad", "Notepad"), Some(3));
-        assert_eq!(match_rank("paint brush", "Brush Paint"), Some(4));
-        assert_eq!(match_rank("ffx", "Firefox"), Some(5));
+        assert_eq!(match_rank("note", "Notepad"), Some(2));
+        assert_eq!(match_rank("pad", "Word Pad"), Some(4));
+        assert_eq!(match_rank("explorer", "Internet-Explorer"), Some(4));
+        assert_eq!(match_rank("pad", "Notepad"), Some(6));
+        assert_eq!(match_rank("paint brush", "Brush Paint"), Some(8));
+        assert_eq!(match_rank("ffx", "Firefox"), Some(10));
         assert_eq!(match_rank("zz", "Firefox"), None);
         assert_eq!(match_rank("  ", "Firefox"), None);
-        assert_eq!(match_rank(" FIRE ", "firefox"), Some(1));
+        assert_eq!(match_rank(" FIRE ", "firefox"), Some(2));
         // A single letter does not match letters scattered in a name.
         assert_eq!(match_rank("x", "Paint"), None);
+    }
+
+    #[test]
+    fn case_is_ignored_for_all_of_unicode_and_accents_rank_below() {
+        assert_eq!(match_rank("żółw", "Żółw ąę"), Some(2));
+        assert_eq!(match_rank("ŁÓDŹ", "Łódź"), Some(0));
+        assert_eq!(match_rank("strasse", "Straße"), Some(0));
+        assert_eq!(match_rank("école", "ÉCOLE"), Some(0));
+        assert_eq!(match_rank("ąę", "Żółw ąę"), Some(4));
+        // Without accents: each class just below itself.
+        assert_eq!(match_rank("zolw", "Żółw ąę"), Some(3));
+        assert_eq!(match_rank("lodz", "Łódź"), Some(1));
+        assert_eq!(match_rank("zl", "Żółw"), Some(11));
+        let candidates = vec![candidate("Zolwik", Source::Drive), candidate("Żółw", Source::Drive)];
+        let names: Vec<&str> = find(&candidates, "żółw").iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Żółw", "Zolwik"]);
+        let names: Vec<&str> = find(&candidates, "zolw").iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Żółw", "Zolwik"], "the whole name without accents beats a start");
+        let candidates = vec![candidate("Żółwik", Source::Drive), candidate("Zolwik", Source::Drive)];
+        let names: Vec<&str> = find(&candidates, "zolw").iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Zolwik", "Żółwik"], "a start beats the same start without accents");
     }
 
     #[test]

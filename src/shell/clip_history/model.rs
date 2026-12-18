@@ -13,6 +13,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::super::fold::{self, Fold};
 use super::super::icons::Bitmap;
 use crate::win32::clipboard::{self as clip, ClipFormat, CF_DIB, CF_DIBV5, CF_HDROP, CF_TEXT, CF_UNICODETEXT};
 
@@ -492,10 +493,12 @@ impl Item {
     }
 
     /// Whether every word of `query` is in its text, its program's name
-    /// or its kind, without case.
+    /// or its kind, without case or accents (`shell::fold`: "zolw" finds
+    /// "Żółw", "strasse" "Straße").
     pub fn matches(&self, query: &str) -> bool {
-        let haystack = format!("{}\n{}\n{}", self.text, self.source, self.content.word()).to_lowercase();
-        query.split_whitespace().all(|word| haystack.contains(&word.to_lowercase()))
+        let haystack = format!("{}\n{}\n{}", self.text, self.source, self.content.word());
+        let (case, loose) = (fold::key(&haystack, Fold::Case), fold::key(&haystack, Fold::Loose));
+        query.split_whitespace().all(|word| case.contains(&fold::key(word, Fold::Case)) || loose.contains(&fold::key(word, Fold::Loose)))
     }
 
     /// The formats for "Paste as plain text": the text alone.
@@ -981,6 +984,18 @@ mod tests {
         history.pin(id, true).unwrap();
         let back = decode(&encode(&[history.get(id).unwrap()]));
         assert_eq!(back[0].formats(), copy);
+    }
+
+    #[test]
+    fn search_ignores_case_for_all_of_unicode_and_accents() {
+        let mut history = History::default();
+        let Observed::New(a) = history.observe(&text("Żółw ąę — notatka"), "Notepad", 1) else { panic!() };
+        let Observed::New(b) = history.observe(&text("Straße 5"), "Notepad", 2) else { panic!() };
+        let Observed::New(c) = history.observe(&text("ÉCOLE normale"), "Notepad", 3) else { panic!() };
+        for (query, id) in [("żółw", a), ("ŻÓŁW", a), ("zolw", a), ("ĄĘ", a), ("strasse", b), ("STRASSE", b), ("école", c), ("ecole", c), ("ecole normale", c)] {
+            assert_eq!(history.find(query, Filter::All).1, vec![id], "{query}");
+        }
+        assert!(history.find("zolwik", Filter::All).1.is_empty());
     }
 
     #[test]

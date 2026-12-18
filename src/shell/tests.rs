@@ -6959,3 +6959,30 @@ fn a_polish_file_name_shows_in_the_file_conflict_dialog() {
         assert!(shows_as_unicode_in(&surface, rect.left + 28, rect.top + 5, name, theme::TEXT, true), "{rect:?}");
     }
 }
+
+#[test]
+fn typing_a_letter_in_the_folder_window_finds_names_without_case_or_accents() {
+    // #690: the type-ahead compared with ASCII case only, so "z" never
+    // reached "Żółw" and "e" never "ÉCOLE".
+    let mut f = fixture("polish-typeahead");
+    std::fs::create_dir_all(disk(&f, "My Documents/Search")).unwrap();
+    for name in ["\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt", "Stra\u{DF}e.txt", "\u{C9}COLE.doc", "notes.txt"] {
+        std::fs::write(disk(&f, &format!("My Documents/Search/{name}")), b"hi").unwrap();
+    }
+    f.shell.explore(parse_path("\\My Documents\\Search"));
+    let notes = row_at(&f.shell, "notes.txt");
+    click(&mut f.shell, notes);
+    let selected = |f: &Fixture| f.shell.selected_path(Place::Explorer).and_then(|p| p.last().cloned());
+    press(&mut f.shell, Key::Char('z'));
+    assert_eq!(selected(&f).as_deref(), Some("\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt"));
+    press(&mut f.shell, Key::Char('e'));
+    assert_eq!(selected(&f).as_deref(), Some("\u{C9}COLE.doc"));
+    press(&mut f.shell, Key::Char('S'));
+    assert_eq!(selected(&f).as_deref(), Some("Stra\u{DF}e.txt"));
+    // A letter no name starts with leaves the selection.
+    press(&mut f.shell, Key::Char('q'));
+    assert_eq!(selected(&f).as_deref(), Some("Stra\u{DF}e.txt"));
+    // A typed Polish letter (a Polish keyboard) finds its name too.
+    press(&mut f.shell, Key::Char('\u{17C}'));
+    assert_eq!(selected(&f).as_deref(), Some("\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt"));
+}

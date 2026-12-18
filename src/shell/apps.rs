@@ -26,6 +26,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
+use super::fold;
 use super::form::{self, BUTTON_H, FIELD_H};
 use super::icons::{self, Bitmap, Builtin};
 use super::{about::size_text, fit, Edit, Key, Mods};
@@ -260,13 +261,14 @@ impl Page {
         }
     }
 
-    /// The programs shown: those the search finds, in the order chosen.
+    /// The programs shown: those the search finds (in their name or
+    /// publisher, without case or accents: `fold`), in the order chosen.
     pub fn shown(&self) -> Vec<&App> {
-        let query = self.search.text.trim().to_ascii_lowercase();
+        let query = self.search.text.trim();
         let mut list: Vec<&App> = self
             .apps
             .iter()
-            .filter(|a| query.is_empty() || a.name.to_ascii_lowercase().contains(&query) || a.publisher.to_ascii_lowercase().contains(&query))
+            .filter(|a| query.is_empty() || fold::contains(&a.name, query).is_some() || fold::contains(&a.publisher, query).is_some())
             .collect();
         match self.sort {
             Sort::Name => list.sort_by_key(|a| a.name.to_ascii_lowercase()),
@@ -1066,6 +1068,24 @@ mod tests {
         page.click(x, y);
         page.key(Key::Char('M'), Mods::default());
         assert_eq!(names(&page), ["gamma"]);
+    }
+
+    #[test]
+    fn the_search_ignores_case_for_all_of_unicode_and_accents() {
+        let mut page = Page::new(Rect::sized(200, 50, 640, 500));
+        let mut zolw = app("Żółw Notatnik", None, None);
+        zolw.publisher = "Łódź Software".into();
+        page.apps = vec![zolw, app("ÉCOLE Suite", None, None), app("Straße Maps", None, None), app("Notepad", None, None)];
+        let found = |page: &mut Page, query: &str| {
+            page.search.text = query.into();
+            page.shown().iter().map(|a| a.name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(found(&mut page, "żółw"), ["Żółw Notatnik"]);
+        assert_eq!(found(&mut page, "zolw"), ["Żółw Notatnik"]);
+        assert_eq!(found(&mut page, "LODZ"), ["Żółw Notatnik"], "by its publisher");
+        assert_eq!(found(&mut page, "école"), ["ÉCOLE Suite"]);
+        assert_eq!(found(&mut page, "strasse"), ["Straße Maps"]);
+        assert_eq!(found(&mut page, "notat"), ["Żółw Notatnik"]);
     }
 
     #[test]
