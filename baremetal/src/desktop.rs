@@ -1016,7 +1016,7 @@ impl Desktop {
             return;
         }
         for (vk, down, ch) in [(VK_CONTROL, true, None), (VK_V, true, Some(0x16)), (VK_V, false, None), (VK_CONTROL, false, None)] {
-            self.to_program(RawInput::Key { vk, down, ch });
+            self.to_program(RawInput::Key { vk, down, ch, origin: None });
         }
     }
 
@@ -1368,7 +1368,7 @@ impl Desktop {
         let handled = self.shell.key(key, mods);
         if program_had_it {
             for (vk, down) in otw_vm::shell::launcher::keys_after_shortcut(mods, self.shell.wants_keyboard()) {
-                self.to_program(RawInput::Key { vk, down, ch: None });
+                self.to_program(RawInput::Key { vk, down, ch: None, origin: None });
             }
         }
         handled
@@ -1774,7 +1774,7 @@ impl Desktop {
         if let Some(key) = launcher_key {
             if self.has_programs() && !self.shell.wants_keyboard() {
                 for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
-                    self.to_program(RawInput::Key { vk, down, ch: None });
+                    self.to_program(RawInput::Key { vk, down, ch: None, origin: None });
                 }
             }
             return self.shell.key(key, mods);
@@ -1782,7 +1782,7 @@ impl Desktop {
         // A program's drag hears Esc, Ctrl, Shift and Alt (#516).
         if let Some(id) = drag_program() {
             if let Some(vk) = self.input.keyboard.virtual_key(scan, extended) {
-                self.to_program_id(id, RawInput::Key { vk, down: !released, ch: None });
+                self.to_program_id(id, RawInput::Key { vk, down: !released, ch: None, origin: None });
             }
             return false;
         }
@@ -1808,19 +1808,23 @@ impl Desktop {
                 let altgr_key = scan == 0x38 && extended;
                 if altgr_key && !released && self.input.keyboard.right_alt_is_altgr() {
                     self.input.altgr_ctrl = true;
-                    self.to_program(RawInput::Key { vk: 0x11, down: true, ch: None });
+                    self.to_program(RawInput::Key { vk: 0x11, down: true, ch: None, origin: None });
                 }
                 // A dead key types nothing yet; one the next key does not
                 // go with types before it (VK_PACKET, as SendInput's
                 // characters come).
                 let typing = if released { crate::keymap::Typing::default() } else { self.input.keyboard.typing(scan, extended) };
                 if let Some(before) = typing.before {
-                    self.to_program(RawInput::Key { vk: 0xE7, down: true, ch: Some(before) });
-                    self.to_program(RawInput::Key { vk: 0xE7, down: false, ch: None });
+                    self.to_program(RawInput::Key { vk: 0xE7, down: true, ch: Some(before), origin: None });
+                    self.to_program(RawInput::Key { vk: 0xE7, down: false, ch: None, origin: None });
                 }
-                self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch });
+                // Where it came from: a program that refused a switch and
+                // has another layout when it takes it types it in its own
+                // (#702).
+                let origin = self.input.keyboard.origin(scan, extended);
+                self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch, origin });
                 if altgr_key && released && core::mem::take(&mut self.input.altgr_ctrl) {
-                    self.to_program(RawInput::Key { vk: 0x11, down: false, ch: None });
+                    self.to_program(RawInput::Key { vk: 0x11, down: false, ch: None, origin: None });
                 }
                 if !released && crate::profile::on() {
                     self.key_at.get_or_insert(apic::now_us());

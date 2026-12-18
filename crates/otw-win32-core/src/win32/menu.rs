@@ -1084,7 +1084,7 @@ fn menu_loop(
                     break;
                 }
             }
-            RawInput::Key { vk, down: true, ch } => {
+            RawInput::Key { vk, down: true, ch, .. } => {
                 let depth = tracker.stack.len();
                 match vk {
                     0x1B => {

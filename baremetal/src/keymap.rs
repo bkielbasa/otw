@@ -10,6 +10,7 @@
 
 use otw_vm::shell::{Key, Mods};
 use otw_vm::win32::kbdlayout::{self, Level, Typed};
+use otw_vm::win32::KeyOrigin;
 
 pub const VK_CAPITAL: u32 = 0x14;
 pub const VK_NUMLOCK: u32 = 0x90;
@@ -313,6 +314,17 @@ impl Keyboard {
             Some(composed) => Typing { before: None, ch: Some(composed as u32) },
             None => Typing { before: Some(accent as u32), ch: Some(c as u32) },
         }
+    }
+
+    /// Where a key's virtual key and character come from, for a program
+    /// that may have another layout when it takes the key (#702): a key of
+    /// the main block or the keypad (not extended), the modifiers held and
+    /// the layout it was translated in.
+    pub fn origin(&self, scan: u8, extended: bool) -> Option<KeyOrigin> {
+        if extended || (self.layout().virtual_key(scan).is_none() && scan != 0x53) {
+            return None;
+        }
+        Some(KeyOrigin { hkl: self.layout().hkl(), scan, shift: self.mods.shift, ctrl: self.mods.ctrl, altgr: self.altgr(), caps: self.locks.caps })
     }
 
     /// The character (WM_CHAR) a key going down gives a program.
@@ -634,6 +646,20 @@ mod tests {
         assert_eq!(k.character(0x53, false), Some(',' as u32));
         k.layout = 0;
         assert_eq!(k.character(0x53, false), Some('.' as u32));
+    }
+
+    #[test]
+    fn a_key_says_where_it_came_from() {
+        // #702: the key, the modifiers and the layout, for a program that
+        // has another layout when it takes the key.
+        let mut k = Keyboard { layout: kbdlayout::POLISH.hkl(), ..Keyboard::default() };
+        k.key(0x2A, false, false);
+        k.key(0x38, true, false);
+        let origin = k.origin(0x1E, false).unwrap();
+        assert_eq!(origin, KeyOrigin { hkl: kbdlayout::POLISH.hkl(), scan: 0x1E, shift: true, ctrl: false, altgr: true, caps: false });
+        assert_eq!(k.origin(0x48, true), None, "an arrow: every layout's");
+        assert_eq!(k.origin(0x3B, false), None, "F1");
+        assert_eq!(k.origin(0x53, false).map(|o| o.scan), Some(0x53), "the keypad's decimal key");
     }
 
     #[test]

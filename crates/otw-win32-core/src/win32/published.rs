@@ -749,25 +749,25 @@ mod tests {
         assert!(!owed.any());
         owed.push_input(RawInput::Move { x: 1, y: 1 });
         owed.push_input(RawInput::Move { x: 2, y: 2 });
-        owed.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61) });
+        owed.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61), origin: None });
         owed.push_input(RawInput::Move { x: 3, y: 3 });
         assert!(owed.has_input() && owed.any());
         assert_eq!(
             owed.take_input(),
-            vec![RawInput::Move { x: 2, y: 2 }, RawInput::Key { vk: 0x41, down: true, ch: Some(0x61) }, RawInput::Move { x: 3, y: 3 }],
+            vec![RawInput::Move { x: 2, y: 2 }, RawInput::Key { vk: 0x41, down: true, ch: Some(0x61), origin: None }, RawInput::Move { x: 3, y: 3 }],
             "a move replaces the move before it"
         );
         assert!(!owed.any());
         // Full: moves go first, keys stay.
         owed.push_input(RawInput::Move { x: 0, y: 0 });
         for i in 0..OWED_INPUT as u32 {
-            owed.push_input(RawInput::Key { vk: i, down: true, ch: None });
+            owed.push_input(RawInput::Key { vk: i, down: true, ch: None, origin: None });
         }
         let input = owed.take_input();
         assert_eq!(input.len(), OWED_INPUT);
         assert!(input.iter().all(|e| matches!(e, RawInput::Key { .. })), "the move made room");
         for i in 0..=OWED_INPUT as u32 {
-            owed.push_input(RawInput::Key { vk: i, down: true, ch: None });
+            owed.push_input(RawInput::Key { vk: i, down: true, ch: None, origin: None });
         }
         assert_eq!(owed.take_input().len(), OWED_INPUT, "bounded");
         owed.screen.store(true, Ordering::Release);
@@ -783,10 +783,10 @@ mod tests {
         use crate::win32::RawInput;
         let owed = Owed::default();
         owed.push_input(RawInput::Move { x: 1, y: 1 });
-        owed.push_input(RawInput::Key { vk: 0x41, down: true, ch: None });
+        owed.push_input(RawInput::Key { vk: 0x41, down: true, ch: None, origin: None });
         owed.pointer_left();
         assert!(owed.any() && owed.left.load(Ordering::Acquire));
-        assert_eq!(owed.take_input(), vec![RawInput::Key { vk: 0x41, down: true, ch: None }]);
+        assert_eq!(owed.take_input(), vec![RawInput::Key { vk: 0x41, down: true, ch: None, origin: None }]);
         assert!(owed.any(), "the leave is owed");
         owed.push_input(RawInput::Move { x: 2, y: 2 });
         assert!(!owed.left.load(Ordering::Acquire), "back over it");

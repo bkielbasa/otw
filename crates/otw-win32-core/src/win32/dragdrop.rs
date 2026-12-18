@@ -2769,7 +2769,7 @@ mod tests {
         // The source sees Esc pressed, and the key state without the
         // button once it is let go.
         let log = Log::default();
-        let ctx = process(&[RawInput::Key { vk: 0x10, down: true, ch: None }, RawInput::Key { vk: 0x1B, down: true, ch: None }]);
+        let ctx = process(&[RawInput::Key { vk: 0x10, down: true, ch: None, origin: None }, RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None }]);
         let mut memory = guest(4, &log, vec![S_OK, S_OK, DRAGDROP_S_CANCEL], COPY, S_OK, None, 0);
         drag(&ctx, &mut memory, COPY);
         let asked: Vec<u32> = calls(&log).iter().filter(|c| c.0 == "QueryContinueDrag").map(|c| c.1).collect();
@@ -3185,7 +3185,7 @@ mod tests {
         // a program whose input ends (it is exiting): the drag image and
         // the drag's pointer go, and the program's own pointer is back.
         let ends: [(&str, Vec<RawInput>, Vec<u32>, u32); 4] = [
-            ("Esc", vec![RawInput::Key { vk: 0x1B, down: true, ch: None }], vec![S_OK, DRAGDROP_S_CANCEL], COPY),
+            ("Esc", vec![RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None }], vec![S_OK, DRAGDROP_S_CANCEL], COPY),
             ("a target that refuses", moves(1), vec![S_OK, DRAGDROP_S_DROP], DROPEFFECT_NONE),
             ("the source cancels", moves(1), vec![S_OK, DRAGDROP_S_CANCEL], COPY),
             ("no more input", Vec::new(), Vec::new(), COPY),

@@ -53,11 +53,12 @@ fn key(program: &Program, vk: u32, ch: Option<u32>) {
     shared
         .gui
         .input
-        .push_back(RawInput::Key { vk, down: true, ch });
+        .push_back(RawInput::Key { vk, down: true, ch, origin: None });
     shared.gui.input.push_back(RawInput::Key {
         vk,
         down: false,
         ch: None,
+        origin: None,
     });
 }
 
@@ -67,7 +68,7 @@ fn hold(program: &Program, vk: u32, down: bool) {
         .borrow_mut()
         .gui
         .input
-        .push_back(RawInput::Key { vk, down, ch: None });
+        .push_back(RawInput::Key { vk, down, ch: None, origin: None });
 }
 
 fn type_text(session: &Session, program: &Program, text: &str) {

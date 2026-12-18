@@ -794,10 +794,14 @@ pub enum RawInput {
         down: bool,
     },
     /// Virtual key transition plus an optional translated character.
+    /// `origin`: the key and the layout the desktop translated it in, for
+    /// a program whose layout is another one by the time it takes it
+    /// (#702).
     Key {
         vk: u32,
         down: bool,
         ch: Option<u32>,
+        origin: Option<KeyOrigin>,
     },
     /// The mouse wheel turned with the pointer at (x, y): `delta` in
     /// WHEEL_DELTA (120) units a notch, positive away from the user (or to
@@ -833,6 +837,24 @@ pub struct MouseHover {
     pub hit: i32,
     /// When the message is due (ticks).
     pub due: u64,
+}
+
+/// Where a typed key's virtual key and character came from (#702): the
+/// key (a set 1 scan code of the main block or the keypad, not extended),
+/// the modifiers that chose its character, and the layout the desktop
+/// translated it in. The desktop types ahead in the layout the user
+/// switched to; a program that refused the switch has its own layout when
+/// it takes the key, and the key is translated again in that one, as
+/// Windows translates each key on the program's thread with its layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyOrigin {
+    pub hkl: u32,
+    pub scan: u8,
+    pub shift: bool,
+    pub ctrl: bool,
+    /// AltGr (or Ctrl+Alt) in a layout that has it.
+    pub altgr: bool,
+    pub caps: bool,
 }
 
 /// A `SetWindowsHookExA` registration.
@@ -5129,8 +5151,8 @@ mod tests {
         // program's queue: from when the queue stopped being empty to when
         // the program took the event.
         let mut gui = GuiState::default();
-        gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61) });
-        gui.push_input(RawInput::Key { vk: 0x41, down: false, ch: None });
+        gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61), origin: None });
+        gui.push_input(RawInput::Key { vk: 0x41, down: false, ch: None, origin: None });
         assert!(gui.input_since.is_some());
         let _ = input_delay_take();
         std::thread::sleep(std::time::Duration::from_millis(2));

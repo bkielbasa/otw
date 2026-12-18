@@ -404,6 +404,43 @@ pub fn key_lparam_in(hkl: u32, vk: u32) -> u32 {
     }
 }
 
+/// A key the desktop translated in another layout than the program's
+/// (`origin.hkl`: it typed ahead in the layout the user switched to, and
+/// the program refused the switch, #702), translated again in the
+/// program's layout `hkl`, as Windows translates each key on the
+/// program's thread: its virtual key where `hkl` has the key, and (going
+/// down) the character it types there at the same level. Keys the desktop
+/// did not translate from the main block (VK_PACKET, Enter) stay.
+pub fn retype(hkl: u32, origin: crate::win32::KeyOrigin, vk: u32, down: bool, ch: Option<u32>) -> (u32, Option<u32>) {
+    let layout = kbdlayout::of(hkl);
+    let typed_in = kbdlayout::of(origin.hkl);
+    // The keypad's decimal key with Num Lock: the layout's character.
+    if vk == 0x6E && origin.scan == 0x53 {
+        return (vk, ch.map(|_| layout.decimal() as u32));
+    }
+    if typed_in.virtual_key(origin.scan) != Some(vk) {
+        return (vk, ch);
+    }
+    let Some(new_vk) = layout.virtual_key(origin.scan) else {
+        return (vk, ch);
+    };
+    if !down {
+        return (new_vk, None);
+    }
+    // Ctrl and a letter: its control character (not AltGr's).
+    if origin.ctrl && !origin.altgr && (0x41..=0x5A).contains(&new_vk) {
+        return (new_vk, Some(new_vk - 0x40));
+    }
+    let level = kbdlayout::Level { shift: origin.shift, altgr: origin.altgr, caps: origin.caps };
+    let ch = match layout.typed(origin.scan, level) {
+        Some(kbdlayout::Typed::Char(c)) => Some(c as u32),
+        // A dead key types nothing itself (the accent it leaves is not
+        // carried to the next key: those come from the desktop again).
+        Some(kbdlayout::Typed::Dead(_)) | None => None,
+    };
+    (new_vk, ch)
+}
+
 /// `ToUnicodeEx`'s answer (and ToAscii's before its code page): the
 /// characters key `vk` types with `state` in `hkl`, the program's pending
 /// dead key (`pending`, 0 for none) taken into account and kept, as
@@ -699,6 +736,33 @@ mod tests {
         assert_eq!(translate(intl, 0x53, 0x1F, &plain, &mut pending), (vec!['\'' as u16, 's' as u16], 2));
         translate(intl, 0xDE, 0x28, &plain, &mut pending);
         assert_eq!(translate(intl, 0x20, 0x39, &plain, &mut pending), (vec!['\'' as u16], 1));
+    }
+
+    #[test]
+    fn a_key_typed_ahead_in_another_layout_is_typed_again_in_the_programs() {
+        // #702: the desktop translated scan 0x2C in German (Y); the
+        // program kept Polish (Programmers): it is Z there.
+        let origin = |scan: u8, shift: bool| crate::win32::KeyOrigin { hkl: GERMAN.hkl(), scan, shift, ..Default::default() };
+        assert_eq!(retype(POLISH.hkl(), origin(0x2C, false), 0x59, true, Some('y' as u32)), (0x5A, Some('z' as u32)));
+        assert_eq!(retype(POLISH.hkl(), origin(0x2C, true), 0x59, true, Some('Y' as u32)), (0x5A, Some('Z' as u32)));
+        assert_eq!(retype(POLISH.hkl(), origin(0x2C, false), 0x59, false, None), (0x5A, None), "its release");
+        // German ü (VK_OEM_1) is [ in Polish (Programmers).
+        assert_eq!(retype(POLISH.hkl(), origin(0x1A, false), 0xBA, true, Some('ü' as u32)), (0xDB, Some('[' as u32)));
+        // A German dead key is a character elsewhere, and back.
+        assert_eq!(retype(POLISH.hkl(), origin(0x0D, false), 0xDD, true, None), (0xBB, Some('=' as u32)));
+        let from_polish = crate::win32::KeyOrigin { hkl: POLISH.hkl(), scan: 0x0D, ..Default::default() };
+        assert_eq!(retype(GERMAN.hkl(), from_polish, 0xBB, true, Some('=' as u32)), (0xDD, None), "´ waits");
+        // AltGr: Polish ą typed ahead, German has nothing at AltGr+A.
+        let altgr = crate::win32::KeyOrigin { hkl: POLISH.hkl(), scan: 0x1E, altgr: true, ..Default::default() };
+        assert_eq!(retype(GERMAN.hkl(), altgr, 0x41, true, Some('ą' as u32)), (0x41, None));
+        // Ctrl+Y in German is Ctrl+Z in Polish.
+        let ctrl = crate::win32::KeyOrigin { hkl: GERMAN.hkl(), scan: 0x2C, ctrl: true, ..Default::default() };
+        assert_eq!(retype(POLISH.hkl(), ctrl, 0x59, true, Some(0x19)), (0x5A, Some(0x1A)));
+        // The keypad's decimal key: the program's separator.
+        let decimal = crate::win32::KeyOrigin { hkl: kbdlayout::HKL_US, scan: 0x53, ..Default::default() };
+        assert_eq!(retype(GERMAN.hkl(), decimal, 0x6E, true, Some('.' as u32)), (0x6E, Some(',' as u32)));
+        // Not the key the desktop's layout has there (VK_PACKET): as it is.
+        assert_eq!(retype(POLISH.hkl(), origin(0x2C, false), 0xE7, true, Some('x' as u32)), (0xE7, Some('x' as u32)));
     }
 
     #[test]
