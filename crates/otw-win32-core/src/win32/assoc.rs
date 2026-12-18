@@ -726,7 +726,7 @@ pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8
         // `%ComSpec%` (#659: a 32-bit program's is SysWOW64's cmd).
         Some((program, arguments)) if program == COMSPEC && is_batch(&text) => {
             let shell = crate::win32::env::get(ctx, "ComSpec").filter(|shell| !shell.trim().is_empty()).unwrap_or(program);
-            (crate::win32::unicode::string_to_ansi(&shell), arguments.into_bytes())
+            (shell.into_bytes(), arguments.into_bytes())
         }
         Some((program, arguments)) => (program.into_bytes(), arguments.into_bytes()),
         None => (file.to_vec(), parameters.to_vec()),

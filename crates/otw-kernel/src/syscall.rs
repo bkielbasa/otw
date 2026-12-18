@@ -284,6 +284,14 @@ pub trait ImportPolicy {
     fn data_import(&self, _dll: &str, _name: &ImportName) -> Option<DataImport> {
         None
     }
+
+    /// Text (the command line, the program's path) in the form a narrow
+    /// (`char`) string of the program has: the ANSI code page on Windows,
+    /// whose wide (UTF-16) form is the text whole (#726). UTF-8 unless the
+    /// subsystem says otherwise.
+    fn narrow(&self, text: &str) -> Vec<u8> {
+        text.as_bytes().to_vec()
+    }
 }
 
 /// A variable a DLL exports, as the loader places it: one pointer-sized

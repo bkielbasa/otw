@@ -1467,6 +1467,10 @@ pub struct SharedState {
     pub dynamic_index: HashMap<(String, String), usize>,
     /// UTF-16 strings handed out once per process (GetCommandLineW).
     pub wide_strings: HashMap<String, u32>,
+    /// The process's command line whole (GetCommandLineW's, #726); the
+    /// code page's form of it is at `ApiContext::command_line_va`. Empty
+    /// for code run without an image (that form is then all there is).
+    pub command_line: String,
     /// The program's SetUnhandledExceptionFilter function.
     pub unhandled_filter: u64,
     /// The process's error mode (SetErrorMode): SEM_NOGPFAULTERRORBOX
@@ -1630,6 +1634,7 @@ impl Default for SharedState {
             current_thread: 1,
             fs_redirection_off: Default::default(),
             utf8_paths: Vec::new(),
+            command_line: String::new(),
             main_thread: 1,
             stubbed: Default::default(),
             code_thunks: Default::default(),
@@ -1873,6 +1878,7 @@ impl ApiContext {
             shared.borrow_mut().heap.reserve(start, end);
         }
         shared.borrow_mut().x64 = image.main().is64;
+        shared.borrow_mut().command_line = image.command_line.clone();
         shared.borrow_mut().arm64 = image.main().is_arm64();
         shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
@@ -2524,6 +2530,28 @@ impl ImportPolicy for Win32Imports {
     fn data_import(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::DataImport> {
         msvcrt::is_msvcrt(dll).then(|| msvcrt::data_import(name.as_str()?)).flatten()
     }
+
+    /// The command line's narrow form: the ANSI code page's, '?' for what
+    /// it lacks, as GetCommandLineA gives it on Windows (#726).
+    fn narrow(&self, text: &str) -> Vec<u8> {
+        unicode::string_to_ansi(text)
+    }
+}
+
+/// The process's command line whole (UTF-16 on Windows, GetCommandLineW's):
+/// as it was started with, or, without one (code run without an image),
+/// the code page's form at `command_line_va` (#726).
+pub fn command_line_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> String {
+    let whole = ctx.shared.borrow().command_line.clone();
+    if !whole.is_empty() || ctx.command_line_va == 0 {
+        return whole;
+    }
+    unicode::ansi_to_string(&read_cstr(memory, ctx.command_line_va))
+}
+
+/// [`command_line_text`] in UTF-16.
+pub fn command_line_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u16> {
+    command_line_text(ctx, memory).encode_utf16().collect()
 }
 
 /// Rust-backed window procedures that get guest-callable thunk addresses.
@@ -4462,6 +4490,8 @@ mod shell32 {
                 let (verb, file, parameters, directory) = (read(memory, args[1]), read(memory, args[2]), read(memory, args[3]), read(memory, args[4]));
                 // (The file and the folder: paths, from the code page, #706.)
                 let (file, directory) = (crate::win32::crt::path_in(ctx, memory, file), crate::win32::crt::path_in(ctx, memory, directory));
+                // (The parameters as the child's command line is kept: UTF-8, #726.)
+                let parameters = crate::win32::crt::path_in(ctx, memory, parameters);
                 if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
                     // A folder: the shell's folder window (#122).
                     return Some(ApiOutcome::new(42, count));

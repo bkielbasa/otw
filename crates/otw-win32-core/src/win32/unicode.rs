@@ -1199,10 +1199,8 @@ fn native(
                 units.len() as u32
             }
         }
-        "GetCommandLineW" => {
-            let va = ctx.command_line_va;
-            cached_wide(ctx, memory, "command line", |memory| ansi_to_wide(&read_cstr(memory, va)))
-        }
+        // The line whole, not its code-page form (#726).
+        "GetCommandLineW" => cached_wide(ctx, memory, "command line", |memory| crate::win32::command_line_wide(ctx, memory)),
         "GetEnvironmentStringsW" => {
             let mut units: Vec<u16> = Vec::new();
             for entry in crate::win32::env::block(ctx) {
@@ -1929,8 +1927,8 @@ fn native(
             // (The file and the folder are paths: UTF-8, whole, #706.)
             let file = String::from_utf16_lossy(&read_wstr(memory, args[2]));
             let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
-            let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
-            let parameters = read(memory, args[3]);
+            // (The parameters too: the program's command line whole, #726.)
+            let parameters = if args[3] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[3])) };
             let directory = if args[4] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[4])) };
             // A folder: the shell's folder window (#122).
             if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {

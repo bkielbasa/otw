@@ -18,7 +18,7 @@ use crate::win32::cmd::host::{attr, DirEntry, Error, Handle, Host, Metadata, Ope
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 /// Where the calls keep their strings and structures (allocated once).
-const SCRATCH: u32 = 0x1_0000;
+const SCRATCH: u32 = 0x2_0000;
 
 pub struct Win32Host<'a> {
     ctx: &'a ApiContext,
@@ -32,6 +32,7 @@ const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const STARTF_USESTDHANDLES: u32 = 0x100;
 const CREATE_NEW_CONSOLE: u32 = 0x10;
+const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
 const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
 
 impl<'a> Win32Host<'a> {
@@ -50,17 +51,6 @@ impl<'a> Win32Host<'a> {
     fn api_in(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
         let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), self.x64());
         SystemCalls::call(self.ctx, self.memory, dll, &ImportName::ByName(name.into()), &args, 0).map(|o| o.value).unwrap_or(0)
-    }
-
-    /// Text in the ANSI code page, NUL-terminated, at scratch `offset`
-    /// (at most `room` bytes).
-    fn put_text(&mut self, offset: u32, text: &str, room: usize) -> u32 {
-        let mut bytes = crate::win32::unicode::string_to_ansi(text);
-        bytes.truncate(room - 1);
-        bytes.push(0);
-        let va = self.at(offset);
-        let _ = self.memory.write_bytes(va, &bytes);
-        va
     }
 
     /// A 64-bit command prompt (#535): its structures have the 64-bit
@@ -99,6 +89,18 @@ impl<'a> Win32Host<'a> {
     fn put_path(&mut self, offset: u32, path: &str) -> u32 {
         let mut units: Vec<u16> = path.encode_utf16().collect();
         units.truncate(0x1FF);
+        units.push(0);
+        let va = self.at(offset);
+        let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+        let _ = self.memory.write_bytes(va, &bytes);
+        va
+    }
+
+    /// Text for a W function: UTF-16, whole, NUL-terminated, at scratch
+    /// `offset` (at most `room` characters).
+    fn put_wide(&mut self, offset: u32, text: &str, room: usize) -> u32 {
+        let mut units: Vec<u16> = text.encode_utf16().collect();
+        units.truncate(room - 1);
         units.push(0);
         let va = self.at(offset);
         let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
@@ -642,39 +644,37 @@ impl Host for Win32Host<'_> {
     }
 
     fn start(&mut self, info: &StartInfo) -> Result<Process, Error> {
-        let program = self.put_ansi_path(0, info.program);
-        let line = {
-            let mut bytes = crate::win32::unicode::string_to_ansi(info.command_line);
-            bytes.truncate(0x7FFE);
-            bytes.push(0);
-            let va = self.at(0x4000);
+        // CreateProcessW, as Windows' cmd starts programs: the program,
+        // its command line, folder and environment whole, so that a
+        // Unicode path argument reaches the program as typed (#726).
+        let program = self.put_path(0, info.program);
+        let line = self.put_wide(0x4000, info.command_line, 0x4000);
+        let directory = self.put_path(0x400, info.directory);
+        // The environment block: `name=value` strings, then an empty one.
+        let environment = {
+            let mut units: Vec<u16> = Vec::new();
+            for (name, value) in info.environment {
+                units.extend(format!("{name}={value}").encode_utf16());
+                units.push(0);
+            }
+            units.truncate(0x7FF0);
+            units.extend([0, 0]);
+            let va = self.at(0xC000);
+            let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
             let _ = self.memory.write_bytes(va, &bytes);
             va
         };
-        let directory = self.put_ansi_path(0x400, info.directory);
-        // The environment block: `name=value` strings, then an empty one.
-        let environment = {
-            let mut block = Vec::new();
-            for (name, value) in info.environment {
-                block.extend(crate::win32::unicode::string_to_ansi(&format!("{name}={value}")));
-                block.push(0);
-            }
-            block.push(0);
-            block.truncate(0x7FF0);
-            let va = self.at(0xC000);
-            let _ = self.memory.write_bytes(va, &block);
-            va
-        };
-        // STARTUPINFOA with the standard handles and the title of the new
+        // STARTUPINFOW with the standard handles and the title of the new
         // console window (lpTitle), in the process's layout (#535: a
         // 64-bit command prompt's are at other offsets, 8 bytes wide).
-        let title = info.title.map(|title| self.put_text(0xC00, title, 0x400));
+        let title = info.title.map(|title| self.put_wide(0xC00, title, 0x100));
         let startup = self.at(0xA00);
         let handles = (!info.new_console).then(|| [info.stdin, info.stdout, info.stderr].map(|h| h.0 as u32));
         write_startup_info(self.memory, startup, handles, title);
         let process_info = self.at(0xA80);
-        let flags = if info.new_console { CREATE_NEW_CONSOLE } else { 0 };
-        let made = self.api("CreateProcessA", &[program, line, 0, 0, 1, flags, environment, directory, startup, process_info]);
+        // (CREATE_UNICODE_ENVIRONMENT: the block is UTF-16.)
+        let flags = if info.new_console { CREATE_NEW_CONSOLE } else { 0 } | CREATE_UNICODE_ENVIRONMENT;
+        let made = self.api("CreateProcessW", &[program, line, 0, 0, 1, flags, environment, directory, startup, process_info]);
         if made == 0 {
             return Err(self.error());
         }
@@ -687,10 +687,11 @@ impl Host for Win32Host<'_> {
 
     fn shell_open(&mut self, info: &OpenInfo) -> Result<Option<Process>, Error> {
         // ShellExecuteEx, as Windows' cmd hands `start` what is not a
-        // program: SHELLEXECUTEINFOA in the process's own layout.
-        let file = self.put_text(0x4000, info.file, 0x4000);
-        let parameters = if info.parameters.is_empty() { 0 } else { self.put_text(0x8000, info.parameters, 0x4000) };
-        let directory = self.put_ansi_path(0x400, info.directory);
+        // program: SHELLEXECUTEINFOW in the process's own layout, the
+        // file and its parameters whole (#726).
+        let file = self.put_wide(0x4000, info.file, 0x2000);
+        let parameters = if info.parameters.is_empty() { 0 } else { self.put_wide(0x8000, info.parameters, 0x2000) };
+        let directory = self.put_path(0x400, info.directory);
         let at = self.at(0xB00);
         let layout = &crate::win32::x64::SHELLEXECUTEINFO;
         let size = layout.size(self.memory.ptr_size() == 8);
@@ -702,7 +703,7 @@ impl Host for Win32Host<'_> {
         view.set(self.memory, 5, parameters);
         view.set(self.memory, 6, directory);
         view.set(self.memory, 7, 1); // SW_SHOWNORMAL
-        if self.api_in("SHELL32.dll", "ShellExecuteExA", &[at]) == 0 {
+        if self.api_in("SHELL32.dll", "ShellExecuteExW", &[at]) == 0 {
             return Err(self.error());
         }
         let process = view.get32(self.memory, 14);
@@ -751,7 +752,7 @@ pub fn arguments(line: &str) -> &str {
 
 /// `CMD.EXE`'s program.
 pub fn program(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> ApiOutcome {
-    let line = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, ctx.command_line_va));
+    let line = crate::win32::command_line_text(ctx, memory);
     let pid = ctx.shared.borrow().pid;
     crate::win32::console::set_internal(pid);
     let code = {

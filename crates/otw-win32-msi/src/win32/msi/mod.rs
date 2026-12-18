@@ -59,7 +59,7 @@ static JOBS: [jobs::Api; 4] = [
 ];
 
 fn msiexec(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> ApiOutcome {
-    let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
+    let line = crate::win32::command_line_text(ctx, memory);
     let code = msiexec::run(ctx, memory, &line);
     ApiOutcome { value: 0, wide: None, arg_count: 0, exit_code: Some(code) }
 }

@@ -77,7 +77,8 @@ fn place_data_imports(
     let (main, dlls) = modules.split_first_mut().ok_or(ImageError::CommandLineOutsideImage)?;
     let base = main.image.image_base;
     let pointer = if main.image.is64 { 8u32 } else { 4 };
-    let mut at = (command_line_va + command_line.len() as u32 + 1 + 15) & !15;
+    let narrow_line = policy.narrow(command_line);
+    let mut at = (command_line_va + narrow_line.len() as u32 + 1 + 15) & !15;
     let mut put = |memory: &mut Vec<u8>, bytes: &[u8]| -> u32 {
         let va = at;
         let offset = (va - base) as usize;
@@ -101,7 +102,7 @@ fn place_data_imports(
         let bytes: Vec<u8> = if wide {
             program.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
         } else {
-            program.bytes().chain([0]).collect()
+            policy.narrow(program).into_iter().chain([0]).collect()
         };
         put(memory, &bytes)
     };
@@ -159,7 +160,11 @@ pub struct Image {
     /// Module zero is the executable that starts execution.
     pub modules: Vec<MappedModule>,
     pub iat: Iat,
+    /// The command line in its narrow form (`ImportPolicy::narrow`: the
+    /// code page), as GetCommandLineA gives it.
     pub command_line_va: u32,
+    /// The command line whole, as GetCommandLineW gives it (#726).
+    pub command_line: String,
 }
 
 impl Image {
@@ -181,12 +186,16 @@ impl Image {
         let cmd_offset = command_line_va
             .checked_sub(image_base)
             .ok_or(ImageError::CommandLineOutsideImage)? as usize;
-        let cmd_size = command_line.len() + 1;
+        // The narrow form (the code page's: a character it lacks is '?'),
+        // as a program's GetCommandLineA and `_acmdln` read it; the wide
+        // form is the line whole (#726).
+        let narrow = policy.narrow(command_line);
+        let cmd_size = narrow.len() + 1;
         if modules[0].memory.len() < cmd_offset + cmd_size {
             modules[0].memory.resize(cmd_offset + cmd_size, 0);
         }
-        modules[0].memory[cmd_offset..cmd_offset + cmd_size]
-            .copy_from_slice(format!("{command_line}\0").as_bytes());
+        modules[0].memory[cmd_offset..cmd_offset + narrow.len()].copy_from_slice(&narrow);
+        modules[0].memory[cmd_offset + narrow.len()] = 0;
 
         let mut entries = result.iat.entries.clone();
         place_data_imports(&mut modules, &entries, policy, command_line_va, command_line)?;
@@ -207,6 +216,7 @@ impl Image {
             modules,
             iat: Iat::from_entries(entries),
             command_line_va,
+            command_line: command_line.to_owned(),
         })
     }
 
@@ -274,8 +284,14 @@ mod tests {
                 "_wpgmptr" => Some(DataImport::WideProgramPath),
                 "_sys_errlist" => Some(DataImport::Strings(&["No error", "Operation not permitted"])),
                 "_sys_nerr" => Some(DataImport::Value(2)),
+                "_pgmptr" => Some(DataImport::ProgramPath),
                 _ => None,
             }
+        }
+
+        /// A code page of ASCII alone: '?' for any other character.
+        fn narrow(&self, text: &str) -> Vec<u8> {
+            text.chars().map(|c| if c.is_ascii() { c as u8 } else { b'?' }).collect()
         }
     }
 
@@ -327,6 +343,42 @@ mod tests {
         assert_eq!(program_of("C:\\A.EXE -x"), "C:\\A.EXE");
         // A function keeps its slot.
         assert_eq!(read(m, base, base + 0x110), function_slot);
+    }
+
+    /// The command line is kept whole for the wide (UTF-16) readers and in
+    /// the code page's form for the narrow ones (#726): a path argument
+    /// with characters the code page lacks reaches a W program whole.
+    #[test]
+    fn the_command_line_is_whole_in_utf16_and_in_the_code_page_narrow() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../binaries/guests/HELLO.EXE")).unwrap();
+        let image = PeImage::parse(bytes).unwrap();
+        let line = "\"C:\\Żółw\\app.exe\" \"C:\\Dane\\Zażółć 漢字 🐢.txt\"";
+        let loaded = Image::load(vec![("HELLO.EXE".into(), image)], line, &Variables, &[]).unwrap();
+        assert_eq!(loaded.command_line, line, "whole, for GetCommandLineW");
+        let main = &loaded.modules[0];
+        let at = (loaded.command_line_va - main.image.image_base) as usize;
+        let narrow = main.memory[at..].split(|&b| b == 0).next().unwrap();
+        assert_eq!(narrow, b"\"C:\\???w\\app.exe\" \"C:\\Dane\\Za???? ?? ?.txt\"", "the code page's form at the narrow pointer");
+
+        // The variables: `_wcmdln` whole, `_acmdln` and `_pgmptr` narrow.
+        let memory = loader::map_image("HELLO.EXE", &main.image).unwrap();
+        let base = main.image.image_base;
+        let mut main = MappedModule { name: "HELLO.EXE".into(), image: main.image.clone(), memory };
+        let entry = |name: &str, slot: u32, thunk: u32| IatEntry { dll: "MSVCRT.dll".into(), name: ImportName::ByName(name.into()), slot_va: base + slot, thunk_va: thunk };
+        let entries = [entry("_wcmdln", 0x104, 2), entry("_pgmptr", 0x108, 3), entry("_wpgmptr", 0x10C, 4)];
+        let command_line_va = base + main.memory.len() as u32;
+        main.memory.resize(main.memory.len() + 0x100, 0);
+        place_data_imports(std::slice::from_mut(&mut main), &entries, &Variables, command_line_va, line).unwrap();
+        let m = &main.memory;
+        let wide = |va: u32| {
+            let at = (va - base) as usize;
+            let units: Vec<u16> = m[at..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            String::from_utf16(&units).unwrap()
+        };
+        assert_eq!(wide(read(m, base, read(m, base, base + 0x104))), line);
+        assert_eq!(wide(read(m, base, read(m, base, base + 0x10C))), "C:\\Żółw\\app.exe");
+        let program = (read(m, base, read(m, base, base + 0x108)) - base) as usize;
+        assert_eq!(m[program..].split(|&b| b == 0).next().unwrap(), b"C:\\???w\\app.exe");
     }
 
     #[test]

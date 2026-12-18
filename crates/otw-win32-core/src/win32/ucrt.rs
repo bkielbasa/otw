@@ -1829,8 +1829,9 @@ pub fn split_command_line(line: &[u16]) -> Vec<Vec<u16>> {
     args
 }
 
+/// The command line whole; the narrow `argv` is its code-page form (#726).
 fn command_line(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u16> {
-    unicode::ansi_to_wide(&read_cstr(memory, ctx.command_line_va))
+    crate::win32::command_line_wide(ctx, memory)
 }
 
 /// argv (and argc) in guest memory, wide or narrow.

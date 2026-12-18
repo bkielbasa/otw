@@ -584,7 +584,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ctx.shared.borrow_mut().pending_token = Some(token);
             let create = if wide { "CreateProcessW" } else { "CreateProcessA" };
             let name = crate::kernel::pe::ImportName::ByName(create.into());
-            let value = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &name, &args[1..11], 0).map_or(0, |o| o.value);
+            // (The program's own arguments passed on: an A call's text in
+            // the code page, #726.)
+            let value = crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &name, &args[1..11], 0).map_or(0, |o| o.value);
             // Not taken when it failed early.
             ctx.shared.borrow_mut().pending_token = None;
             value

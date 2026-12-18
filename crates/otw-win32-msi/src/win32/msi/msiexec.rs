@@ -152,7 +152,7 @@ fn after_program(line: &str) -> &str {
 /// (#535). `None` when there is no package file to read (a product code,
 /// no such file, not a package).
 pub fn package_is64(command_line: &[u8], directory: &[u8]) -> Option<bool> {
-    let line = crate::win32::unicode::ansi_to_string(command_line);
+    let line = String::from_utf8_lossy(command_line).into_owned();
     let command = parse(after_program(&line))?;
     if command.target.starts_with('{') {
         return None;

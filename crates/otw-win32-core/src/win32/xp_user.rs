@@ -976,6 +976,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 (_, false) => crate::win32::crt::path_in(ctx, memory, bytes),
             };
             let (file, directory) = (path(memory, file_va, file), path(memory, directory_va, directory));
+            // The parameters too: the program's command line whole (#726).
+            let params = path(memory, params_va, params);
             // SEE_MASK_IDLIST (or INVOKEIDLIST) without a file: the item
             // is lpIDList's.
             let file = if file.is_empty() && info.get32(memory, 1) & 0x4 != 0 {

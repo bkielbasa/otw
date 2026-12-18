@@ -471,7 +471,7 @@ pub fn publish(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 pub fn describe(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
     let (working_set, private) = crate::win32::vmem::working_set_size(ctx, memory);
     let main = String::from_utf8_lossy(&crate::win32::kernel32::module_path(ctx, 0)).into_owned();
-    let command_line = if ctx.command_line_va != 0 { String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned() } else { String::new() };
+    let command_line = crate::win32::command_line_text(ctx, memory);
     let mut shared = ctx.shared.borrow_mut();
     let started = shared.started.elapsed().as_micros() as i64;
     let created = *shared.procs.created.get_or_insert_with(|| crate::win32::clock::now_us() - started);

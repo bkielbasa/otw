@@ -740,7 +740,7 @@ pub fn builtin_program_for(path: &[u8], command_line: &[u8], directory: &[u8], b
 /// (its CLSIDs, #681) would land in the 64-bit view. On Windows such a
 /// DLL is only ever run by NT's rundll32 and regsvr32, under WOW64.
 fn loads_dll_for_nt(file: &str, command_line: &[u8], directory: &[u8]) -> bool {
-    let line = crate::win32::unicode::ansi_to_string(command_line);
+    let line = String::from_utf8_lossy(command_line).into_owned();
     let dlls = if file.eq_ignore_ascii_case("RUNDLL32.EXE") {
         rundll32_dll(&line).into_iter().collect()
     } else if file.eq_ignore_ascii_case("REGSVR32.EXE") {
@@ -809,7 +809,7 @@ pub fn builtin_is64(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: b
             return false;
         }
         if file.eq_ignore_ascii_case("RUNDLL32.EXE") {
-            let line = crate::win32::unicode::ansi_to_string(command_line);
+            let line = String::from_utf8_lossy(command_line).into_owned();
             return rundll32_dll(&line).and_then(|dll| dll_is64(&dll, directory)) != Some(false);
         }
         return crate::win32::dlls::registry::builtin_is64(&file, command_line, directory) != Some(false);
@@ -817,7 +817,7 @@ pub fn builtin_is64(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: b
     if !file.eq_ignore_ascii_case("REGSVR32.EXE") {
         return false;
     }
-    let line = crate::win32::unicode::ansi_to_string(command_line);
+    let line = String::from_utf8_lossy(command_line).into_owned();
     crate::win32::regsvr32::dlls_named(&line).iter().any(|dll| dll_is64(dll, directory) == Some(true))
 }
 
@@ -825,7 +825,7 @@ pub fn builtin_is64(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: b
 /// as Windows Installer's custom action server, `msiexec -Embedding ...`
 /// (`msi::server`, #660).
 pub fn is_custom_action_server(command_line: &[u8]) -> bool {
-    let line = crate::win32::unicode::ansi_to_string(command_line);
+    let line = String::from_utf8_lossy(command_line).into_owned();
     let line = line.trim_start();
     let rest = match line.strip_prefix('"') {
         Some(quoted) => quoted.split_once('"').map_or("", |(_, rest)| rest),

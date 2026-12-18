@@ -431,7 +431,7 @@ fn register_class(ctx: &ApiContext) {
 /// `CONHOST.EXE <console>`: show the console in a window until its last
 /// process ends.
 pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
-    let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
+    let line = crate::win32::command_line_text(ctx, memory);
     let Some(console) = line.split_whitespace().last().and_then(|id| id.parse::<u32>().ok()) else { return 1 };
     let me = ctx.shared.borrow().pid;
     let known = super::with(|s| match s.consoles.get_mut(&console) {

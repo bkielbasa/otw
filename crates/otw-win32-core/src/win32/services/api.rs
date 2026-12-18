@@ -236,7 +236,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let value = match name {
         "OTW_Sc" => {
-            let line = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, ctx.command_line_va));
+            let line = crate::win32::command_line_text(ctx, memory);
             let code = sc::run(ctx, memory, &line);
             crate::win32::registry::flush();
             return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) });
@@ -675,7 +675,7 @@ fn launch(ctx: &ApiContext, program: &str, line: &str) -> Result<u32, u32> {
         ..Default::default()
     };
     ctx.shared.borrow_mut().pending_token = Some(local_system());
-    let started = launcher.start(ctx, &path, &crate::win32::unicode::string_to_ansi(line), b"C:\\WINDOWS\\SYSTEM", options);
+    let started = launcher.start(ctx, &path, line.as_bytes(), b"C:\\WINDOWS\\SYSTEM", options);
     ctx.shared.borrow_mut().pending_token = None;
     match started {
         Ok(child) => {

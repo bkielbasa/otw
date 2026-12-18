@@ -345,8 +345,8 @@ fn wide_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> WideGlobals {
     if current.command_line != 0 {
         return current;
     }
-    let ansi = crate::win32::read_cstr(memory, ctx.command_line_va);
-    let units: Vec<u16> = crate::win32::unicode::ansi_to_wide(&ansi).into_iter().chain([0]).collect();
+    // The line whole (#726).
+    let units: Vec<u16> = crate::win32::command_line_wide(ctx, memory).into_iter().chain([0]).collect();
     let globals = {
         let mut shared = ctx.shared.borrow_mut();
         let text = shared.bump_alloc(units.len() as u32 * 2);
@@ -458,12 +458,12 @@ pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> O
                 list
             }
             DataImport::ProgramPath | DataImport::WideProgramPath | DataImport::WideCommandLine => {
-                let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
+                let line = crate::win32::command_line_text(ctx, memory);
                 let program = crate::kernel::image::program_of(&line);
                 let bytes: Vec<u8> = if matches!(data, DataImport::WideProgramPath) {
                     program.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
                 } else {
-                    program.bytes().chain([0]).collect()
+                    crate::win32::unicode::string_to_ansi(program).into_iter().chain([0]).collect()
                 };
                 let text = alloc(bytes.len() as u32);
                 memory.write_bytes(text, &bytes)?;

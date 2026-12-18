@@ -202,7 +202,8 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         }
         "__p__acmdln" | "__p__wcmdln" => {
             let wide = name == "__p__wcmdln";
-            let line = unicode::ansi_to_wide(&crate::win32::read_cstr(memory, ctx.command_line_va));
+            // (Whole; the narrow one in the code page, #726.)
+            let line = crate::win32::command_line_wide(ctx, memory);
             let key = if wide { "msvcrt64_wcmdln" } else { "msvcrt64_acmdln" };
             let text = ucrt::static_text(ctx, memory, &line, wide);
             ok(ucrt::static_slot(ctx, memory, key, text as u64) as u64)
