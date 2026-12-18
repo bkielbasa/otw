@@ -48,6 +48,9 @@
 //! GetFileAttributesEx and kept on the host's files. Exit code: the number
 //! of failed checks.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
 const OLEPIC32_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC32.EXE");
 
@@ -55,8 +58,7 @@ const OLEPIC32_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC32.EXE");
 #[ignore = "runs a guest program in the headless runner: `make test-real`"]
 fn float_results_and_loaded_pictures_as_on_windows() {
     for (exe, bytes, pointer) in [("OLEPIC.EXE", OLEPIC_EXE, 8), ("OLEPIC32.EXE", OLEPIC32_EXE, 4)] {
-        let drive = std::env::temp_dir().join(format!("otw-olepic-{}-{exe}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drive);
+        let drive = test_dir::TestDir::new(&format!("olepic-{exe}"));
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))

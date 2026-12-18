@@ -11,6 +11,9 @@
 //! `NotepadNext-v0.14-Installer.exe` in the repository root or in
 //! `binaries/apps/` to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -54,8 +57,7 @@ fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
         eprintln!("the installer did not finish in 15 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-notepadnext-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("notepadnext");
     fs::create_dir_all(&drive).unwrap();
     accounts(&drive);
     std::env::set_var("OTW_DRIVE_C", &drive);

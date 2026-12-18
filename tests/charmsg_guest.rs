@@ -10,6 +10,9 @@
 //! page lacks, as '?'; the W functions UTF-16; a procedure gets its own
 //! form whatever the loop had.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 const CHARMSG_EXE: &[u8] = include_bytes!("../binaries/guests/CHARMSG.EXE");
 const CHARMSG32_EXE: &[u8] = include_bytes!("../binaries/guests/CHARMSG32.EXE");
 
@@ -17,8 +20,7 @@ const CHARMSG32_EXE: &[u8] = include_bytes!("../binaries/guests/CHARMSG32.EXE");
 #[ignore = "runs a guest program in the headless runner: `make test-real`"]
 fn a_message_loop_gets_typed_characters_in_its_functions_form() {
     for (exe, bytes) in [("CHARMSG.EXE", CHARMSG_EXE), ("CHARMSG32.EXE", CHARMSG32_EXE)] {
-        let drive = std::env::temp_dir().join(format!("otw-charmsg-{}-{exe}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drive);
+        let drive = test_dir::TestDir::new(&format!("charmsg-{exe}"));
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         // ’ é ż, four times.

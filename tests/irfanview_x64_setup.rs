@@ -11,6 +11,9 @@
 //! The installer is not distributed with OTW. Put `iview476_x64_setup.exe` in
 //! the repository root or in `binaries/apps/` to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 #[path = "common/irfanview.rs"]
@@ -60,8 +63,7 @@ fn irfanview_64_installs_and_shows_a_picture() {
     };
     // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
     let _stubs = stubs::Watch::start();
-    let drive = std::env::temp_dir().join(format!("otw-irfanview64-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("irfanview64");
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_IDLE_EXIT", "3");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");

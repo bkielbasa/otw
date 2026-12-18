@@ -14,6 +14,9 @@
 //! Firefox is not distributed with OTW. Put its program folder in
 //! `binaries/apps/`, or name it in `OTW_FIREFOX_DIR`, to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -52,8 +55,7 @@ fn firefox_is_a_browser_default_apps_offers_and_chooses() {
     let Some(folder) = firefox() else {
         return;
     };
-    let drive = std::env::temp_dir().join(format!("otw-firefox-default-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox-default");
     let program = drive.join("Program Files/Mozilla Firefox");
     copy_dir(&folder, &program);
     let log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("firefox_default_browser.log");

@@ -14,6 +14,9 @@
 //! The package is not distributed with OTW. Put `ie5setup.zip` in the
 //! repository root or in `binaries/apps/` to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -80,8 +83,7 @@ fn ie5_installs_and_shows_a_page() {
     };
     // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
     let _stubs = stubs::Watch::start();
-    let drive = std::env::temp_dir().join(format!("otw-ie5-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("ie5");
     fs::create_dir_all(drive.join("IE5")).unwrap();
     unzip(&fs::read(zip).unwrap(), &drive.join("IE5"));
     std::env::set_var("OTW_DRIVE_C", &drive);

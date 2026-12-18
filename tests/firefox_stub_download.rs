@@ -20,6 +20,9 @@
 //! `binaries/apps/` (or in the folder of the `Firefox Setup.exe` that
 //! `OTW_FIREFOX_SETUP` names) to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -188,8 +191,7 @@ fn the_stub_installer_downloads_verifies_and_installs_firefox() {
         return;
     };
     let _stubs = stubs::Watch::start();
-    let drive = std::env::temp_dir().join(format!("otw-firefox-stub-dl-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox-stub-dl");
     std::fs::create_dir_all(drive.join("ProgramData/OTW")).unwrap();
     std::fs::copy(&stub, drive.join(STUB)).unwrap();
     std::fs::write(drive.join("ProgramData/OTW/ca-certificates.crt"), include_bytes!("../crates/otw-win32-net/src/win32/inet/testdata/ca.pem")).unwrap();
@@ -225,7 +227,7 @@ fn the_stub_installer_downloads_verifies_and_installs_firefox() {
     // unpack for about four minutes under this runner, and the stub gave
     // up just before the install was done; since #147 it takes under a
     // minute (`firefox_sfx_speed.rs`).
-    let (watched, size, drive_dir) = (seen.clone(), full.len() as u64, drive.clone());
+    let (watched, size, drive_dir) = (seen.clone(), full.len() as u64, drive.to_path_buf());
     std::thread::spawn(move || {
         let start = std::time::Instant::now();
         let mut downloaded_to: Option<PathBuf> = None;

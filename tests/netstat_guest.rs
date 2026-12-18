@@ -11,13 +11,15 @@
 //! host's) counts as reaching the internet; without one, nothing is
 //! connected and nothing costs anything known.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 const NETSTAT_EXE: &[u8] = include_bytes!("../binaries/guests/NETSTAT.EXE");
 const NETSTAT32_EXE: &[u8] = include_bytes!("../binaries/guests/NETSTAT32.EXE");
 
 #[test]
 fn programs_read_connectivity_and_cost_and_hear_of_a_change() {
-    let drive = std::env::temp_dir().join(format!("otw-netstat-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("netstat");
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
     std::fs::write(drive.join("OTW/NETSTAT.EXE"), NETSTAT_EXE).unwrap();
     std::fs::write(drive.join("OTW/NETSTAT32.EXE"), NETSTAT32_EXE).unwrap();

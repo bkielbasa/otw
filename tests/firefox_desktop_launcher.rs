@@ -18,6 +18,9 @@
 //! Firefox is not distributed with OTW. Put its program folder in
 //! `binaries/apps/`, or name it in `OTW_FIREFOX_DIR`, to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -106,8 +109,7 @@ fn proxy(seen: Arc<Mutex<Vec<String>>>) -> u16 {
 #[ignore = "runs Firefox's desktop launcher (a real program); `make test-real`"]
 fn the_desktop_launcher_downloads_the_installer_asynchronously_and_starts_it() {
     let Some(launcher) = launcher() else { return };
-    let drive = std::env::temp_dir().join(format!("otw-desktop-launcher-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("desktop-launcher");
     std::fs::create_dir_all(drive.join("ProgramData/OTW")).unwrap();
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
     std::fs::copy(&launcher, drive.join("OTW/desktop-launcher.exe")).unwrap();

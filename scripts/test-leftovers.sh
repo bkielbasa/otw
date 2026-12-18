@@ -17,7 +17,7 @@ CARGO="${CARGO:-$ROOT/scripts/cargo.sh}"
 # Build first, with the usual TMPDIR: rustc and build scripts use it too.
 "$CARGO" test --no-run "$@" || exit $?
 
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/otw-leftovers-XXXXXX")"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/otw-leftovers.XXXXXX")"
 TMPDIR="$scratch" "$CARGO" test --no-fail-fast "$@"
 status=$?
 

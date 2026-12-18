@@ -12,6 +12,9 @@
 //! `OTW_FIREFOX_SETUP`, or put it in the repository root or in
 //! `binaries/apps/`. `OTW_SFX_BOUND` (seconds) overrides the bound.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     path::PathBuf,
@@ -79,8 +82,7 @@ fn firefox_setup_unpacks_well_within_the_stub_installers_wait() {
         return;
     };
     let bound = std::env::var("OTW_SFX_BOUND").ok().and_then(|s| s.parse().ok()).map(Duration::from_secs).unwrap_or(BOUND);
-    let drive = std::env::temp_dir().join(format!("otw-firefox-sfx-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox-sfx");
     std::fs::create_dir_all(&drive).unwrap();
     std::fs::copy(&setup, drive.join(NAME)).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);

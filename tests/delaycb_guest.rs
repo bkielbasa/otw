@@ -10,6 +10,9 @@
 //! WM_DESTROY, and a third process finds the rest there, nobody owning
 //! the clipboard. Exit code: the number of failed checks.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 const DELAYCB_EXE: &[u8] = include_bytes!("../binaries/guests/DELAYCB.EXE");
 const DELAYCB32_EXE: &[u8] = include_bytes!("../binaries/guests/DELAYCB32.EXE");
 
@@ -17,8 +20,7 @@ const DELAYCB32_EXE: &[u8] = include_bytes!("../binaries/guests/DELAYCB32.EXE");
 #[ignore = "runs a guest program in the headless runner: `make test-real`"]
 fn another_process_asks_the_owner_for_a_promised_format() {
     for (exe, bytes, pointer) in [("DELAYCB.EXE", DELAYCB_EXE, 8), ("DELAYCB32.EXE", DELAYCB32_EXE, 4)] {
-        let drive = std::env::temp_dir().join(format!("otw-delaycb-{}-{exe}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drive);
+        let drive = test_dir::TestDir::new(&format!("delaycb-{exe}"));
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))

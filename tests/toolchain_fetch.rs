@@ -8,6 +8,9 @@
 //!   one file and unpacked over each other, which Windows refused ("Can't
 //!   unlink already-existing object").
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -86,9 +89,8 @@ fn stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip
 }
 
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("otw-unzip-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+fn scratch(tag: &str) -> test_dir::TestDir {
+    let dir = test_dir::TestDir::new(&format!("unzip-{tag}"));
     fs::create_dir_all(&dir).unwrap();
     dir
 }

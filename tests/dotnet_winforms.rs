@@ -17,6 +17,9 @@
 //! Without it and without a .NET SDK to build it, the test says
 //! "skipping" and passes.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -90,8 +93,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         eprintln!("did not finish in 15 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-dotnet-winforms-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("dotnet-winforms");
     fs::create_dir_all(drive.join("TEMP")).unwrap();
     copy_folder(&folder, &drive.join(APP));
     let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));

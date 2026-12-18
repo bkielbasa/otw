@@ -14,6 +14,9 @@
 //! highest registered minor of the major asked for, and the newest
 //! version for 0xFFFF.0xFFFF.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::path::Path;
 
 const NTPROBE_DLL: &[u8] = include_bytes!("../binaries/guests/NTPROBE.DLL");
@@ -32,9 +35,8 @@ fn with_versions(dll: &[u8], major: u16) -> Vec<u8> {
 
 /// A drive with the built-in rundll32's placeholder, NTPROBE.DLL and its
 /// Windows 95 copy OLDPROBE.DLL in `C:\OTW`.
-fn drive(tag: &str) -> std::path::PathBuf {
-    let drive = std::env::temp_dir().join(format!("otw-ntprobe-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+fn drive(tag: &str) -> test_dir::TestDir {
+    let drive = test_dir::TestDir::new(&format!("ntprobe-{tag}"));
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
     std::fs::create_dir_all(drive.join("WINDOWS/SYSTEM")).unwrap();
     std::fs::write(drive.join("WINDOWS/SYSTEM/RUNDLL32.EXE"), b"").unwrap();

@@ -2,6 +2,9 @@
 //! open it, and have genuine Notepad (started by the shell with the
 //! document's path) edit and save it on drive C:.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::{cell::RefCell, fs, rc::Rc};
@@ -21,8 +24,7 @@ fn a_document_created_in_explorer_opens_and_saves_in_notepad() {
     if !common::have(common::NOTEPAD) {
         return;
     }
-    let root = std::env::temp_dir().join(format!("otw-shell-e2e-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let root = test_dir::TestDir::new("shell-e2e");
     let drive = root.join("C");
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_IDLE_EXIT", "3");

@@ -11,14 +11,16 @@
 //! one too (#671). Each failed
 //! check is a bit of its exit code and a line of its output.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::fs;
 
 const UCRT32_EXE: &[u8] = include_bytes!("../binaries/guests/UCRT32.EXE");
 
 #[test]
 fn a_32_bit_program_on_the_universal_c_runtime_runs_its_checks() {
-    let drive = std::env::temp_dir().join(format!("otw-ucrt32-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("ucrt32");
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/UCRT32.EXE"), UCRT32_EXE).unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))

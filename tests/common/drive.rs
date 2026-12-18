@@ -7,13 +7,18 @@
 //! at once, 75 of 100 processes failed that way (#180).
 //!
 //! [`own`] makes `$TMPDIR/otw-TAG-PID`, empty, points `OTW_DRIVE_C` at it
-//! and removes it when the process exits. `OTW_DRIVE_C` is the process's,
+//! and removes it when the process exits (kept with `OTW_KEEP_TEST_DIRS=1`;
+//! a killed process's is swept by a later one: `test_dir.rs`, #747).
+//! `OTW_DRIVE_C` is the process's,
 //! so the tests of one test binary share the drive: call [`own`] at the
 //! start of each of them (the first call makes it, the others wait for it).
 //!
 //! Include it with `#[path = "common/drive.rs"] mod drive;`.
 
 #![allow(dead_code)]
+
+#[path = "test_dir.rs"]
+pub mod test_dir;
 
 use std::{
     path::{Path, PathBuf},
@@ -30,26 +35,16 @@ pub fn own(tag: &str) -> &'static Path {
         // A process with the same id may have left one (killed by a
         // timeout before it could remove it).
         let _ = std::fs::remove_dir_all(&drive);
+        // Removed as the process exits (libtest's `exit`, or `main`
+        // returning, runs the C library's exit handlers).
+        test_dir::remove_at_exit(drive.clone());
         std::fs::create_dir_all(&drive).unwrap_or_else(|e| panic!("make {}: {e}", drive.display()));
         std::env::set_var("OTW_DRIVE_C", &drive);
-        extern "C" {
-            fn atexit(callback: extern "C" fn()) -> std::os::raw::c_int;
-        }
-        // SAFETY: atexit is the C library's; `remove` does not unwind.
-        unsafe { atexit(remove) };
         drive
     })
 }
 
 /// Where the drive of test file `tag` in process `pid` is.
 pub fn path(tag: &str, pid: u32) -> PathBuf {
-    std::env::temp_dir().join(format!("otw-{tag}-{pid}"))
-}
-
-/// Remove the drive (as the process exits: libtest's `exit`, or `main`
-/// returning, runs the C library's exit handlers).
-extern "C" fn remove() {
-    if let Some(drive) = DRIVE.get() {
-        let _ = std::fs::remove_dir_all(drive);
-    }
+    test_dir::path(tag, pid)
 }

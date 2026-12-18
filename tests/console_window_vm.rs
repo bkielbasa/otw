@@ -2,6 +2,9 @@
 //! headless runner too: the window of the console host (CONHOST.EXE) is
 //! made while the console lives.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -22,8 +25,7 @@ const HELLO_EXE: &[u8] = include_bytes!("../binaries/guests/HELLO.EXE");
 
 #[test]
 fn a_console_started_with_start_gets_its_window_on_the_headless_runner() {
-    let drive = std::env::temp_dir().join(format!("otw-console-window-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("console-window");
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/HELLO.EXE"), HELLO_EXE).unwrap();
     fs::write(drive.join("OTW/TEST.BAT"), "@echo off\r\nstart \"Second\" C:\\OTW\\HELLO.EXE\r\nexit /b 0\r\n").unwrap();

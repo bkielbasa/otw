@@ -19,6 +19,9 @@
 #[path = "common/stubs.rs"]
 mod stubs;
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -135,7 +138,7 @@ fn libreoffice_installs_through_msiexec_and_shows_its_start_center() {
     // OTW_LIBREOFFICE_DRIVE keeps the installed drive there (to start
     // LibreOffice from it afterwards).
     let keep = std::env::var_os("OTW_LIBREOFFICE_DRIVE").map(PathBuf::from);
-    let drive = keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("otw-libreoffice-{}", std::process::id())));
+    let drive = test_dir::TestDir::users_or_new(keep.clone(), "libreoffice");
     let _ = fs::remove_dir_all(&drive);
     fs::create_dir_all(&drive).unwrap();
     accounts(&drive);

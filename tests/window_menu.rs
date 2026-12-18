@@ -2,6 +2,9 @@
 //! the caption icon and Alt+Space open it, its commands maximize, restore,
 //! move and minimize the window.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::{cell::RefCell, fs, rc::Rc};
@@ -40,10 +43,8 @@ fn window_menu_maximizes_restores_moves_and_minimizes() {
     }
     std::env::set_var("OTW_IDLE_EXIT", "3");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    std::env::set_var(
-        "OTW_DRIVE_C",
-        std::env::temp_dir().join(format!("otw-winmenu-{}", std::process::id())),
-    );
+    let drive = test_dir::TestDir::new("winmenu");
+    std::env::set_var("OTW_DRIVE_C", &drive);
     const ALT_SPACE: &str = "kd 0x12; k 0x20 #32; ku 0x12; w 1";
 
     // The caption icon opens the window menu; X maximizes.

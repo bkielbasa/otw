@@ -7,6 +7,9 @@
 //! an updater's elevated helper does, and tries what a standard user's
 //! program may do with it.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::path::Path;
 
 use otw_vm::win32::security::{store, AccountType, Accounts};
@@ -44,8 +47,7 @@ fn run(drive: &Path, user: &str, elevated: bool, args: &str) -> String {
 #[test]
 fn a_folder_for_administrators_stays_theirs_after_a_restart_and_a_rename() {
     let _one = DRIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let drive = std::env::temp_dir().join(format!("otw-acl-restart-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("acl-restart");
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
     std::fs::create_dir_all(drive.join("ProgramData")).unwrap();
     std::fs::write(drive.join("OTW/ACLTEST.EXE"), ACLTEST_EXE).unwrap();
@@ -100,8 +102,7 @@ fn an_installers_grant_label_and_descriptors_show_and_hold_as_on_windows() {
     // keeps it and adds Users, who may then write there; a sandbox's
     // folder labelled Low by name keeps its label; NtCreateFile's
     // descriptor is the new file's; all of it after OTW starts again.
-    let drive = std::env::temp_dir().join(format!("otw-acl-452-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("acl-452");
     for folder in ["OTW", "ProgramData", "Program Files", "Users/bob/AppData/Local"] {
         std::fs::create_dir_all(drive.join(folder)).unwrap();
     }

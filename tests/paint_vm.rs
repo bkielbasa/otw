@@ -1,6 +1,9 @@
 //! End-to-end check of the genuine Windows 95 Paint (MSPAINT.EXE + MFC 3.0)
 //! running on the Rust USER32/GDI32 layers, driven by scripted input.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::fs;
@@ -34,7 +37,7 @@ fn genuine_paint_starts_draws_and_exits() {
         ),
     );
     std::env::set_var("OTW_IDLE_EXIT", "3");
-    let drive = std::env::temp_dir().join(format!("otw-paint-test-{}", std::process::id()));
+    let drive = test_dir::TestDir::new("paint-test");
     std::env::set_var("OTW_DRIVE_C", &drive);
 
     let vm = Vm::with_modules(vec![

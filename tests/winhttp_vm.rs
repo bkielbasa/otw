@@ -15,6 +15,9 @@
 //! proxy resolver (WinHttpCreateProxyResolver, WinHttpGetProxyForUrlEx,
 //! WinHttpGetProxyResult, #639).
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
@@ -241,8 +244,7 @@ fn a_program_fetches_pages_synchronously_and_asynchronously_directly_and_through
     let script = format!("function FindProxyForURL(url, host) {{ return host == 'www.winhttp-test.example' ? 'PROXY 127.0.0.1:{proxy_port}; DIRECT' : 'DIRECT'; }}");
     serve(scripts, Arc::new(Mutex::new(Vec::new())), move |_, _| script.clone());
 
-    let drive = std::env::temp_dir().join(format!("otw-winhttp-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("winhttp");
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
     std::fs::create_dir_all(drive.join("ProgramData/OTW")).unwrap();
     std::fs::write(drive.join("ProgramData/OTW/ca-certificates.crt"), include_bytes!("../crates/otw-win32-net/src/win32/inet/testdata/ca.pem")).unwrap();

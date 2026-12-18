@@ -3,6 +3,9 @@
 //! console control handlers last-to-first on a separate guest thread (#48),
 //! where a handler may wait for the thread it interrupted (#245).
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -72,8 +75,7 @@ fn spawn_console_vm(program: &'static [u8], cmdline: &'static [u8]) -> (u32, mps
 
 #[test]
 fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
-    let drive = std::env::temp_dir().join(format!("otw-ctrlc-vm-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("ctrlc-vm");
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/CTRLC.EXE"), CTRLC_EXE).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);

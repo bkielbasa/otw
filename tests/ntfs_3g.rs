@@ -7,6 +7,9 @@
 // ntfs-3g and FUSE are Unix tools; this test also makes Unix symlinks.
 #![cfg(unix)]
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -62,9 +65,8 @@ impl Drop for Mount {
     }
 }
 
-fn workdir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("otw-ntfs-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn workdir(tag: &str) -> test_dir::TestDir {
+    let dir = test_dir::TestDir::new(&format!("ntfs-{tag}"));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

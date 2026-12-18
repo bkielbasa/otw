@@ -3,6 +3,9 @@
 //! parts, signed by the script, checked by `otw_vm::update::manifest`.
 //! Skipped where openssl or python3 is missing.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,13 +15,8 @@ fn have(tool: &str) -> bool {
     Command::new(tool).arg("--version").output().is_ok_and(|o| o.status.success()) || Command::new(tool).arg("version").output().is_ok_and(|o| o.status.success())
 }
 
-struct Temp(PathBuf);
-
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+/// The test's folder, removed when it ends (passed or failed).
+struct Temp(test_dir::TestDir);
 
 fn run(command: &mut Command) {
     let output = command.output().expect("runs");
@@ -40,8 +38,7 @@ fn the_generator_makes_manifests_the_verifier_accepts() {
         eprintln!("skipping: openssl or python3 missing");
         return;
     }
-    let dir = Temp(std::env::temp_dir().join(format!("otw-release-{}", std::process::id())));
-    let _ = std::fs::remove_dir_all(&dir.0);
+    let dir = Temp(test_dir::TestDir::new("release"));
     let assets = dir.0.join("dist");
     std::fs::create_dir_all(&assets).unwrap();
     let (key, public) = key_pair(&dir.0);
@@ -129,8 +126,7 @@ fn the_generator_refuses_unsafe_names() {
         eprintln!("skipping: openssl or python3 missing");
         return;
     }
-    let dir = Temp(std::env::temp_dir().join(format!("otw-release-bad-{}", std::process::id())));
-    let _ = std::fs::remove_dir_all(&dir.0);
+    let dir = Temp(test_dir::TestDir::new("release-bad"));
     std::fs::create_dir_all(&dir.0).unwrap();
     let (key, _) = key_pair(&dir.0);
     std::fs::write(dir.0.join("k.efi"), b"k").unwrap();

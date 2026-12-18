@@ -18,6 +18,9 @@
 //! `Mozilla Firefox` folder, win64, as an installation leaves it) in
 //! `binaries/apps/`, or name it in `OTW_FIREFOX_DIR`, to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -70,8 +73,7 @@ fn firefox_cdm_process_gets_its_app_container_profile_and_namespace() {
     let Some(folder) = firefox() else {
         return;
     };
-    let drive = std::env::temp_dir().join(format!("otw-firefox-cdm-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox-cdm");
     let program = drive.join("Program Files/Mozilla Firefox");
     copy_dir(&folder, &program);
     // An account to run as, as the "Welcome to OTW" screen makes it.

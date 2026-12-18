@@ -25,6 +25,9 @@
 //! Without it and without a .NET SDK to build it, the test says "skipping"
 //! and passes.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -89,8 +92,7 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
         return;
     };
     std::env::set_var("OTW_STUB_MISSING", "1");
-    let drive = std::env::temp_dir().join(format!("otw-dotnet-wpf-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("dotnet-wpf");
     fs::create_dir_all(drive.join("TEMP")).unwrap();
     copy_folder(&folder, &drive.join(APP));
     let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));

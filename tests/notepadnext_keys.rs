@@ -11,6 +11,9 @@
 //! `binaries/apps/` to run this test. `OTW_TEST_DRIVE` names a drive C:
 //! folder to keep between runs (the installers run only once into it).
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -87,10 +90,9 @@ fn notepadnext_saves_on_ctrl_s_and_closes_on_alt_f4() {
         std::process::exit(1);
     });
     let (drive, keep) = match std::env::var_os("OTW_TEST_DRIVE") {
-        Some(path) => (PathBuf::from(path), true),
+        Some(path) => (test_dir::TestDir::users(PathBuf::from(path)), true),
         None => {
-            let path = std::env::temp_dir().join(format!("otw-notepadnext-keys-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
+            let path = test_dir::TestDir::new("notepadnext-keys");
             (path, false)
         }
     };

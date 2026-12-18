@@ -43,6 +43,9 @@
 //! (`<OutputType>WinExe</OutputType>`, `<TargetFramework>net48</TargetFramework>`,
 //! `<UseWindowsForms>true</UseWindowsForms>`, AnyCPU.)
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -103,7 +106,7 @@ fn a_net_framework_winforms_form_shows_takes_enter_and_closes() {
         eprintln!("did not finish in 10 minutes");
         std::process::exit(1);
     });
-    let shots = std::env::temp_dir().join(format!("otw-netfx48-winforms-{}", std::process::id()));
+    let shots = test_dir::TestDir::new("netfx48-winforms");
     fs::create_dir_all(&shots).unwrap();
     let (before, after) = (shots.join("before.ppm"), shots.join("after.ppm"));
     let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));

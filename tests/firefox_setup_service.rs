@@ -24,6 +24,9 @@
 #[path = "common/stubs.rs"]
 mod stubs;
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{cell::RefCell, fs, path::{Path, PathBuf}, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -121,9 +124,8 @@ fn firefox_installs_its_maintenance_service_and_registers_its_proxy() {
         std::process::exit(1);
     });
     // Under target/tmp, to look at after a failure.
-    let drive = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("otw-firefox-service-{}", std::process::id()));
+    let drive = test_dir::TestDir::at(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("otw-firefox-service-{}", std::process::id())));
     eprintln!("drive C: {}", drive.display());
-    let _ = fs::remove_dir_all(&drive);
     fs::create_dir_all(&drive).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_IDLE_EXIT", "30");

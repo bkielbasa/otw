@@ -18,6 +18,9 @@
 //! Firefox is not distributed with OTW. Put its program folder in
 //! `binaries/apps/`, or name it in `OTW_FIREFOX_DIR`, to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -121,8 +124,7 @@ fn push_server(seen: Arc<Mutex<Vec<String>>>) -> u16 {
 #[ignore = "runs Firefox's notification helper (a real program); `make test-real`"]
 fn the_notification_helper_says_hello_over_a_websocket_and_starts_firefox_on_a_notification() {
     let Some(firefox) = firefox_dir() else { return };
-    let drive = std::env::temp_dir().join(format!("otw-notification-helper-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("notification-helper");
     let program = drive.join("Program Files/Mozilla Firefox");
     std::fs::create_dir_all(&program).unwrap();
     std::fs::create_dir_all(drive.join("ProgramData/OTW")).unwrap();

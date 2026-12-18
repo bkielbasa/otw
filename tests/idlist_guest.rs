@@ -12,6 +12,9 @@
 //! checks. (Run without `test`, the guest is a drop target that logs what
 //! the shell's drag and clipboard carry: the desktop check of #663.)
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 const IDLIST_EXE: &[u8] = include_bytes!("../binaries/guests/IDLIST.EXE");
 const IDLIST32_EXE: &[u8] = include_bytes!("../binaries/guests/IDLIST32.EXE");
 
@@ -19,8 +22,7 @@ const IDLIST32_EXE: &[u8] = include_bytes!("../binaries/guests/IDLIST32.EXE");
 #[ignore = "runs a guest program in the headless runner: `make test-real`"]
 fn id_lists_resolve_through_shbindtoparent_and_shgetpathfromidlist() {
     for (exe, bytes) in [("IDLIST.EXE", IDLIST_EXE), ("IDLIST32.EXE", IDLIST32_EXE)] {
-        let drive = std::env::temp_dir().join(format!("otw-idlist-{}-{exe}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drive);
+        let drive = test_dir::TestDir::new(&format!("idlist-{exe}"));
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))

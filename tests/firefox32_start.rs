@@ -13,6 +13,9 @@
 //! Firefox` program folder in `OTW_FIREFOX32_DIR`, or have one in
 //! `~/otw-assets/C32/Program Files`, to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -55,8 +58,7 @@ fn firefox32_shows_its_window_and_keeps_running() {
     let Some(folder) = firefox32() else {
         return;
     };
-    let drive = std::env::temp_dir().join(format!("otw-firefox32-start-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox32-start");
     let program = drive.join("Program Files/Mozilla Firefox");
     copy_dir(&folder, &program);
     fs::create_dir_all(drive.join("profile")).unwrap();

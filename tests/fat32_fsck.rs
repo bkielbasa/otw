@@ -2,6 +2,9 @@
 //! made by mkfs.fat, changed by OTW's writer, is clean to fsck.fat and
 //! reads back the same after mounting again. Skipped without dosfstools.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -28,7 +31,7 @@ fn written_volumes_pass_fsck() {
         eprintln!("no mkfs.fat/fsck.fat: skipped");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("otw-fat32-fsck-{}", std::process::id()));
+    let dir = test_dir::TestDir::new("fat32-fsck");
     std::fs::create_dir_all(&dir).unwrap();
     let volume = Arc::new(MemoryVolume::new(fresh_volume(&dir, &mkfs)));
     let fs = Fat32FileSystem::from_volume(volume.clone()).unwrap();

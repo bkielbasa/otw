@@ -14,6 +14,9 @@
 //! Without it and without a .NET SDK to build it, the test says
 //! "skipping" and passes.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -65,8 +68,7 @@ fn exceptions_thrown_in_finally_blocks_while_unwinding_behave_as_on_windows() {
         eprintln!("did not finish in 10 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-dotnet-eh-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("dotnet-eh");
     fs::create_dir_all(drive.join("TEMP")).unwrap();
     copy_folder(&folder, &drive.join(APP));
     std::env::set_var("OTW_DRIVE_C", &drive);

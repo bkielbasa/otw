@@ -23,6 +23,9 @@
 //! archive.mozilla.org/pub/firefox/releases/161.0.1/update/win64/en-US/) in
 //! `OTW_FIREFOX_UPDATE` (or `binaries/apps/`).
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -88,8 +91,7 @@ fn stage(tag: &str, unelevated: bool, staged: bool) -> Option<Staged> {
         eprintln!("skipping: the update is for Firefox 161.0");
         return None;
     }
-    let drive = std::env::temp_dir().join(format!("otw-firefox-update-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new(&format!("firefox-update-{tag}"));
     let program = drive.join("Program Files/Mozilla Firefox");
     copy_dir(&folder, &program);
     let patch = drive.join("updates/0");

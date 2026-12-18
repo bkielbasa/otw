@@ -10,6 +10,9 @@
 //! Without it and without a .NET SDK to build it, the test says
 //! "skipping" and passes.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -61,8 +64,7 @@ fn objects_keep_their_contents_while_threads_allocate_and_the_gc_runs() {
         eprintln!("did not finish in 15 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-dotnet-gcstress-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("dotnet-gcstress");
     fs::create_dir_all(drive.join("TEMP")).unwrap();
     copy_folder(&folder, &drive.join(APP));
     std::env::set_var("OTW_DRIVE_C", &drive);

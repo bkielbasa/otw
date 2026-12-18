@@ -97,16 +97,6 @@ fn task_xml(drive: &Path) -> Option<String> {
     Some(otw_vm::win32::xml::decode(&bytes))
 }
 
-/// A folder of the test's own, removed when the test ends (passed or
-/// failed).
-struct Folder(PathBuf);
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 /// Run the agent with `arguments` in the headless runner on `drive`,
 /// until `done` or four minutes; whether `done` came.
 ///
@@ -167,9 +157,9 @@ fn firefox_default_browser_agent_registers_and_removes_its_task() {
     let Some(folder) = firefox() else {
         return;
     };
-    let drive = Folder(std::env::temp_dir().join(format!("otw-firefox-tasks-{}", std::process::id())));
-    let drive = &drive.0;
-    let _ = fs::remove_dir_all(drive);
+    // Removed when the test ends (passed or failed).
+    let drive = drive::test_dir::TestDir::new("firefox-tasks");
+    let drive = drive.path();
     copy_dir(&folder, &drive.join("Program Files/Mozilla Firefox"));
 
     assert!(agent(drive, &format!("register-task {AUMID}"), "firefox_tasks_register.log", || task_xml(drive).is_some()), "no task was registered");

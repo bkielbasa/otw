@@ -7,6 +7,9 @@
 //! second finds it): the request must reach the proxy the script named,
 //! as a proxy request for the whole URL.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
@@ -62,8 +65,7 @@ fn programs_get_the_proxy_a_script_picks_and_go_through_it() {
     );
     serve(scripts, fetched.clone(), move |_| script.clone());
 
-    let drive = std::env::temp_dir().join(format!("otw-pac-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("pac");
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
     std::fs::write(drive.join("OTW/PAC.EXE"), PAC_EXE).unwrap();
     std::fs::write(drive.join("OTW/PAC32.EXE"), PAC32_EXE).unwrap();
@@ -112,8 +114,7 @@ fn programs_ask_dhcps_client_for_each_cards_options() {
     // on the stack by value). The runner's card has no DHCP options: each
     // call succeeds with nothing in it (the options themselves are pinned
     // by dhcpcsvc's unit tests and were checked in a VM).
-    let drive = std::env::temp_dir().join(format!("otw-pac-dhcp-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("pac-dhcp");
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
     std::fs::write(drive.join("OTW/PAC.EXE"), PAC_EXE).unwrap();
     std::fs::write(drive.join("OTW/PAC32.EXE"), PAC32_EXE).unwrap();

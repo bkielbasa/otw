@@ -2,6 +2,9 @@
 //! scripted input. Runs sequentially in one test because the scripting
 //! switches are process-wide environment variables.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::{cell::RefCell, fs, rc::Rc};
@@ -78,7 +81,7 @@ fn clipboard_and_edit_colors_work_in_notepad_and_paint() {
     }
     std::env::set_var("OTW_IDLE_EXIT", "3");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    let drive = std::env::temp_dir().join(format!("otw-clip-test-{}", std::process::id()));
+    let drive = test_dir::TestDir::new("clip-test");
     std::env::set_var("OTW_DRIVE_C", &drive);
     let shared = Rc::new(RefCell::new(SharedState::default()));
 

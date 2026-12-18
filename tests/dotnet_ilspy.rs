@@ -13,6 +13,9 @@
 //! build hosts, `~/otw-assets/installers`). Without it the test says
 //! "skipping" and passes.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -117,8 +120,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
         return;
     };
     std::env::set_var("OTW_STUB_MISSING", "1");
-    let drive = std::env::temp_dir().join(format!("otw-dotnet-ilspy-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("dotnet-ilspy");
     fs::create_dir_all(drive.join("TEMP")).unwrap();
     unzip(&fs::read(zip).unwrap(), &drive.join("ILSpy"));
     let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));

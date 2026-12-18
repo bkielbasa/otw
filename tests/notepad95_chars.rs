@@ -4,6 +4,9 @@
 //! (made by CreateWindowExA) holds that: the ż is not kept behind the '?'
 //! as a Unicode program's would be.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::{cell::RefCell, fs, rc::Rc};
@@ -17,7 +20,8 @@ fn notepad_gets_typed_characters_in_its_code_page() {
     }
     std::env::set_var("OTW_IDLE_EXIT", "3");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    std::env::set_var("OTW_DRIVE_C", std::env::temp_dir().join(format!("otw-np95chars-{}", std::process::id())));
+    let drive = test_dir::TestDir::new("np95chars");
+    std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_INPUT", "w 2; k 0 #8217; k 0 #233; k 0 #380; w 2");
     let bytes = fs::read(format!("{}/binaries/win95/NOTEPAD.EXE", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let shared = Rc::new(RefCell::new(SharedState::default()));

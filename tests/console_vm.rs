@@ -2,6 +2,9 @@
 //! a batch file with a pipe and a redirection, and a program it starts
 //! (HELLO.EXE, a console program) writing to the same console.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{cell::RefCell, fs, rc::Rc};
 
 use otw_vm::{
@@ -40,8 +43,7 @@ fn a_batch_file_runs_in_a_64_bit_command_prompt() {
 
 fn batch_file_runs(x64: bool) {
     let _one = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let drive = std::env::temp_dir().join(format!("otw-console-vm-{}-{x64}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new(&format!("console-vm-{x64}"));
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/HELLO.EXE"), HELLO_EXE).unwrap();
     fs::write(drive.join("OTW/TEST.BAT"), BATCH).unwrap();
@@ -93,8 +95,7 @@ fn choice_pause_and_timeout_take_a_key_without_enter() {
     // file runs, with no Enter anywhere: `choice` takes the `b`, `pause`
     // the `x` and `timeout` the `q`, long before its 30 seconds.
     let _one = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let drive = std::env::temp_dir().join(format!("otw-console-keys-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("console-keys");
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/TEST.BAT"), KEYS_BATCH).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);
@@ -149,8 +150,7 @@ fn a_32_bit_command_prompt_starts_the_kind_its_redirector_shows() {
     // SysWOW64's again (it sees SysWOW64 as System32); the one it starts
     // through Sysnative sees the 64-bit System32.
     let _one = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let drive = std::env::temp_dir().join(format!("otw-console-wow64-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("console-wow64");
     for dir in ["OTW", "WINDOWS/SysWOW64", "WINDOWS/system32"] {
         fs::create_dir_all(drive.join(dir)).unwrap();
     }

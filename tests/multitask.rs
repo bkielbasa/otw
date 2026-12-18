@@ -2,6 +2,9 @@
 //! keeps its own windows and text, the clipboard is shared between them, and
 //! one exiting leaves the others running.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::fs;
@@ -91,8 +94,7 @@ fn programs_run_side_by_side_and_share_the_clipboard() {
         return;
     }
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    let root = std::env::temp_dir().join(format!("otw-multitask-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let root = test_dir::TestDir::new("multitask");
     std::env::set_var("OTW_DRIVE_C", root.join("C"));
     let volume = Volume::Host(root.join("C"));
     setup::install(&volume, setup::default_source().as_deref()).unwrap();

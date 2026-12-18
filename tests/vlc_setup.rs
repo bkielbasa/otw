@@ -12,6 +12,9 @@
 #[path = "common/stubs.rs"]
 mod stubs;
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::{
     cell::RefCell,
     fs,
@@ -67,9 +70,7 @@ fn vlc_installs_silently_and_shows_its_main_window() {
         eprintln!("did not finish in 20 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::var_os("OTW_TEST_DRIVE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("otw-vlc-{}", std::process::id())));
+    let drive = test_dir::TestDir::users_or_new(std::env::var_os("OTW_TEST_DRIVE").map(PathBuf::from), "vlc");
     let _ = fs::remove_dir_all(&drive);
     fs::create_dir_all(&drive).unwrap();
     accounts(&drive);

@@ -30,6 +30,9 @@
 //! (https://download.mozilla.org/?product=firefox-stub&os=win&lang=en-US)
 //! in the repository root or in `binaries/apps/` to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -56,8 +59,7 @@ fn the_stub_installer_runs_its_script_to_the_end() {
     };
     // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
     let _stubs = stubs::Watch::start();
-    let drive = std::env::temp_dir().join(format!("otw-firefox-stub-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox-stub");
     std::fs::create_dir_all(&drive).unwrap();
     std::fs::copy(&installer, drive.join(NAME)).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);

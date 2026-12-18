@@ -8,6 +8,9 @@
 //! The installer is not distributed with OTW: put `vlc-3.0.24-win64.exe` in
 //! the repository root or `binaries/apps/` (or set OTW_VLC_SETUP).
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -181,7 +184,7 @@ fn vlc_plays_a_short_clip_and_reports_a_broken_one() {
         std::process::exit(1);
     });
     let keep = std::env::var_os("OTW_TEST_DRIVE").map(PathBuf::from);
-    let drive = keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("otw-vlc-play-{}", std::process::id())));
+    let drive = test_dir::TestDir::users_or_new(keep.clone(), "vlc-play");
     if keep.is_none() {
         let _ = fs::remove_dir_all(&drive);
     }
@@ -280,7 +283,7 @@ fn vlc_plays_a_1080p_clip() {
         std::process::exit(1);
     });
     let keep = std::env::var_os("OTW_TEST_DRIVE").map(PathBuf::from);
-    let drive = keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("otw-vlc-1080-{}", std::process::id())));
+    let drive = test_dir::TestDir::users_or_new(keep.clone(), "vlc-1080");
     if keep.is_none() {
         let _ = fs::remove_dir_all(&drive);
     }
@@ -432,20 +435,13 @@ fn a_picture_shown_again_is_not_a_new_one() {
 }
 
 /// A folder of this test's own in the temporary directory, removed after.
-struct Scratch(PathBuf);
+struct Scratch(test_dir::TestDir);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("otw-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
+        let path = test_dir::TestDir::new(name);
         fs::create_dir_all(&path).unwrap();
         Scratch(path)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

@@ -6,6 +6,9 @@
 
 #![allow(dead_code)]
 
+#[path = "test_dir.rs"]
+pub mod test_dir;
+
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -45,7 +48,7 @@ pub fn run(path: &str, command_line: &str, input: &str) -> u32 {
 /// unelevated, agreeing to elevate the installers), the settings both
 /// tests run with, and whether it is kept between runs
 /// (OTW_NOTEPADNEXT_DRIVE). None when the installers are missing.
-pub fn installed(name: &str) -> Option<(PathBuf, bool)> {
+pub fn installed(name: &str) -> Option<(test_dir::TestDir, bool)> {
     let (Some(redist), Some(setup)) = (find(REDIST), find(SETUP)) else {
         return None;
     };
@@ -56,7 +59,7 @@ pub fn installed(name: &str) -> Option<(PathBuf, bool)> {
     });
     // OTW_NOTEPADNEXT_DRIVE: a drive kept between runs (installed once).
     let kept = std::env::var_os("OTW_NOTEPADNEXT_DRIVE").map(PathBuf::from);
-    let drive = kept.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("otw-notepadnext-{name}-{}", std::process::id())));
+    let drive = test_dir::TestDir::users_or_new(kept.clone(), &format!("notepadnext-{name}"));
     if kept.is_none() {
         let _ = fs::remove_dir_all(&drive);
     }

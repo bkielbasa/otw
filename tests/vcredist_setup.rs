@@ -19,6 +19,9 @@
 //! (from https://aka.ms/vs/17/release/vc_redist.x64.exe) in the
 //! repository root or in `binaries/apps/` to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -101,8 +104,7 @@ fn vcredist_installs_is_found_installed_and_uninstalls() {
         eprintln!("the installer did not finish in 10 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-vcredist-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("vcredist");
     fs::create_dir_all(&drive).unwrap();
     accounts(&drive);
     std::env::set_var("OTW_DRIVE_C", &drive);

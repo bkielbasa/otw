@@ -15,6 +15,9 @@
 //! `binaries/apps/` to run this test. `OTW_TEST_DRIVE` names a drive C:
 //! folder to keep between runs (the installer runs only once into it).
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -35,16 +38,15 @@ fn find(name: &str) -> Option<PathBuf> {
     found
 }
 
-fn drive(name: &str) -> (PathBuf, bool) {
+fn drive(name: &str) -> (test_dir::TestDir, bool) {
     match std::env::var_os("OTW_TEST_DRIVE") {
         Some(path) => {
             let path = PathBuf::from(path);
             fs::create_dir_all(&path).unwrap();
-            (path, true)
+            (test_dir::TestDir::users(path), true)
         }
         None => {
-            let path = std::env::temp_dir().join(format!("otw-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
+            let path = test_dir::TestDir::new(name);
             fs::create_dir_all(&path).unwrap();
             (path, false)
         }

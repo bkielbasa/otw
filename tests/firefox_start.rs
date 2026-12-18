@@ -21,6 +21,9 @@
 //! `Mozilla Firefox` folder, win64, as an installation leaves it) in
 //! `binaries/apps/`, or name it in `OTW_FIREFOX_DIR`, to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -65,8 +68,7 @@ fn firefox_starts_without_new_missing_functions() {
     let Some(folder) = firefox() else {
         return;
     };
-    let drive = std::env::temp_dir().join(format!("otw-firefox-start-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox-start");
     let program = drive.join("Program Files/Mozilla Firefox");
     copy_dir(&folder, &program);
     fs::create_dir_all(drive.join("profile")).unwrap();

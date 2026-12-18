@@ -20,6 +20,9 @@
 //! full installer, win64, from https://www.mozilla.org/firefox/all/) in the
 //! repository root or in `binaries/apps/` to run this test.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -57,8 +60,7 @@ fn firefox_installs_for_a_signed_in_account_from_its_downloads() {
         eprintln!("the installer did not finish in 30 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-firefox-account-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = test_dir::TestDir::new("firefox-account");
     fs::create_dir_all(&drive).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_IDLE_EXIT", "30");

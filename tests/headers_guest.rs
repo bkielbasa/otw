@@ -16,6 +16,9 @@
 //! ticks its checkbox with Space, and closes with Escape on the header;
 //! it looks at the screen as it goes.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::path::Path;
 
 const HEADERS_EXE: &[u8] = include_bytes!("../binaries/guests/HEADERS.EXE");
@@ -51,8 +54,7 @@ fn dark(path: &Path, (x0, y0, x1, y1): (i32, i32, i32, i32)) -> usize {
 #[ignore = "drives a program's header by the mouse in the headless runner, with waits: `make test-real`"]
 fn a_programs_header_filters_and_checkboxes_work_by_the_mouse() {
     for (exe, bytes) in [("HEADERS.EXE", HEADERS_EXE), ("HEADERS32.EXE", HEADERS32_EXE)] {
-        let drive = std::env::temp_dir().join(format!("otw-headers-{}-{exe}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drive);
+        let drive = test_dir::TestDir::new(&format!("headers-{exe}"));
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let (first, mid, last) = (drive.join("first.ppm"), drive.join("mid.ppm"), drive.join("last.ppm"));

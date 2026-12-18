@@ -3,6 +3,9 @@
 //! files to C: (replacing OTW's own with --replace) without losing what
 //! was written there.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -40,8 +43,7 @@ fn run(command: &mut Command) -> String {
 #[test]
 fn a_rebuilt_image_keeps_drive_c() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let dir = std::env::temp_dir().join(format!("otw-disk-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = test_dir::TestDir::new("disk-test");
     let (esp, seed, own) = (dir.join("esp"), dir.join("seed"), dir.join("own"));
     write(&esp.join("EFI/BOOT/BOOTX64.EFI"), "kernel 1");
     write(&seed.join("Program Files/App/app.exe"), "app 1");

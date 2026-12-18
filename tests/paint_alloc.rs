@@ -12,6 +12,9 @@
 //! value is pinned by the unit test
 //! `a_24_bit_section_takes_no_room_for_the_colours_its_header_leaves_as_it_was`.)
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::fs;
@@ -37,7 +40,7 @@ fn paint_asks_for_no_block_the_bare_metal_heap_cannot_give() {
     if !common::have(common::PAINT) {
         return;
     }
-    let drive = std::env::temp_dir().join(format!("otw-paint-alloc-{}", std::process::id()));
+    let drive = test_dir::TestDir::new("paint-alloc");
     std::env::set_var("OTW_DRIVE_C", &drive);
     // Start, draw a stroke (the picture's section is drawn on), end.
     std::env::set_var("OTW_INPUT", "w 2; m 120 100; d; m 160 140; u; w 2");

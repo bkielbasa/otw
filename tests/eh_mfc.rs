@@ -2,6 +2,9 @@
 //! a COleException through a rethrowing catch block to its command handler,
 //! which reports the error, and Paint keeps running.
 
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
 mod common;
 
 use std::fs;
@@ -26,7 +29,7 @@ fn paint_recovers_from_an_mfc_exception() {
         return;
     }
     let shot = std::env::temp_dir().join(format!("otw-eh-mfc-{}.ppm", std::process::id()));
-    let drive = std::env::temp_dir().join(format!("otw-eh-mfc-{}", std::process::id()));
+    let drive = test_dir::TestDir::new("eh-mfc");
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_IDLE_EXIT", "3");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
