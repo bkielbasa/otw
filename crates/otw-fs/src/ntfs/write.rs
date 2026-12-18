@@ -1179,6 +1179,29 @@ impl NtfsFileSystem {
         self.free_file(&inode)
     }
 
+    /// Set the read-only, hidden, system and archive attributes of the
+    /// file or directory at `path` (`SETTABLE_ATTRIBUTES` of
+    /// `attributes`; its others stay) in its $STANDARD_INFORMATION and
+    /// its names' copies in the directory, as SetFileAttributes does.
+    pub fn set_attributes(&self, path: &str, attributes: u32) -> Result<(), NtfsError> {
+        use super::SETTABLE_ATTRIBUTES;
+        if normalize_path(path).is_empty() {
+            return Ok(());
+        }
+        self.change(|_| {
+            let found = self.find_for_change(path)?;
+            let mut image = self.image(found.inode.number)?;
+            self.touch(&mut image, false, SETTABLE_ATTRIBUTES, attributes & SETTABLE_ATTRIBUTES)?;
+            let flags = image.get(ATTR_STANDARD_INFORMATION, &[]).and_then(Attr::resident).and_then(|v| u32_at(v, 0x20).ok()).unwrap_or(0);
+            self.store(&image)?;
+            for mut name in self.names_in(&found.inode, found.parent.number, &found.name) {
+                name.flags = (name.flags & (FILE_NAME_INDEX_PRESENT | super::FILE_ATTRIBUTE_DIRECTORY)) | (flags & !super::FILE_ATTRIBUTE_DIRECTORY);
+                self.update_key(found.parent.number, found.inode.file_ref(), &name)?;
+            }
+            Ok(())
+        })
+    }
+
     /// Move or rename `from` to `to`, replacing a file there.
     pub fn rename(&self, from: &str, to: &str) -> Result<(), NtfsError> {
         self.change(|state| {

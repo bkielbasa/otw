@@ -122,6 +122,11 @@ impl core::fmt::Display for Fat32Error {
 
 impl core::error::Error for Fat32Error {}
 
+/// The attributes of an entry's byte a program sets (SetFileAttributes):
+/// read-only, hidden, system, archive. (Not the directory and volume
+/// label bits, which say what the entry is.)
+pub const KEPT_ATTRIBUTES: u8 = 0x27;
+
 /// One decoded directory entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fat32Entry {

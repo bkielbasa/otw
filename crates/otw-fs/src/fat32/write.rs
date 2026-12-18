@@ -15,7 +15,6 @@ use crate::platform::prelude::*;
 
 use alloc::{
     collections::BTreeMap,
-    format,
     string::{String, ToString},
     vec,
     vec::Vec,
@@ -227,35 +226,29 @@ fn exact_short_name(name: &str) -> Option<[u8; 11]> {
     Some(raw)
 }
 
-/// The short name for `name` that no entry in `taken` has: `BASE~N.EXT`.
+/// The short name for `name` that no entry in `taken` has: the name in
+/// capitals when it is 8.3 in any case (`ReadMe.txt` is `README.TXT`),
+/// else `BASE~N.EXT` as `filesystem::short_names` makes it on a drive
+/// that keeps none (one generator for both: what a program is told a
+/// file's 8.3 name is on the host is what it would be here).
 fn generated_short_name(name: &str, taken: &[[u8; 11]]) -> Result<[u8; 11], Fat32Error> {
-    let clean = |part: &str| -> Vec<u8> {
-        part.chars()
-            .filter(|c| *c != ' ' && *c != '.')
-            .map(|c| {
-                let c = c.to_ascii_uppercase();
-                if c.is_ascii() && short_char(c as u8) {
-                    c as u8
-                } else {
-                    b'_'
-                }
-            })
-            .collect()
-    };
-    let trimmed = name.trim_start_matches('.');
-    let (base, extension) = match trimmed.rfind('.') {
-        Some(dot) => (clean(&trimmed[..dot]), clean(&trimmed[dot + 1..])),
-        None => (clean(trimmed), Vec::new()),
-    };
-    let base = if base.is_empty() { b"FILE".to_vec() } else { base };
-    for n in 1..1_000_000u32 {
-        let tail = format!("~{n}");
-        let keep = base.len().min(8 - tail.len());
+    let raw_of = |short: &str| -> [u8; 11] {
+        let (base, extension) = short.split_once('.').unwrap_or((short, ""));
         let mut raw = [b' '; 11];
-        raw[..keep].copy_from_slice(&base[..keep]);
-        raw[keep..keep + tail.len()].copy_from_slice(tail.as_bytes());
-        let ext = extension.len().min(3);
-        raw[8..8 + ext].copy_from_slice(&extension[..ext]);
+        raw[..base.len().min(8)].copy_from_slice(&base.as_bytes()[..base.len().min(8)]);
+        raw[8..8 + extension.len().min(3)].copy_from_slice(&extension.as_bytes()[..extension.len().min(3)]);
+        raw
+    };
+    if crate::filesystem::fits_short(name) {
+        let raw = raw_of(&name.to_ascii_uppercase());
+        if !taken.contains(&raw) {
+            return Ok(raw);
+        }
+    }
+    let (base, extension) = crate::filesystem::short_basis(name);
+    let base = if base.is_empty() { "FILE".to_string() } else { base };
+    for n in 1..1_000_000u32 {
+        let raw = raw_of(&crate::filesystem::numbered_short_name(&base, &extension, n));
         if !taken.contains(&raw) {
             return Ok(raw);
         }
@@ -799,6 +792,24 @@ impl Fat32FileSystem {
         self.volume.flush()
     }
 
+    /// Set the read-only, hidden, system and archive bits of the entry
+    /// at `path` (`KEPT_ATTRIBUTES` of `attributes`; what says it is a
+    /// directory stays), as SetFileAttributes does. The root has no
+    /// entry, and nothing to set.
+    pub fn set_attributes(&self, path: &str, attributes: u8) -> Result<(), Fat32Error> {
+        use crate::fat32::KEPT_ATTRIBUTES;
+        let state = self.lock_writer()?;
+        if normalize_path(path).is_empty() {
+            return Ok(());
+        }
+        let found = self.find(path)?;
+        let chain = self.cluster_chain(found.parent)?;
+        let mut short = self.read_slot(&chain, found.place.slot)?;
+        short[11] = (short[11] & !KEPT_ATTRIBUTES) | (attributes & KEPT_ATTRIBUTES);
+        self.write_slots(&state, &chain, found.place.slot, &[short])?;
+        self.volume.flush()
+    }
+
     /// Make a directory at `path` (its parent must be there).
     pub fn create_dir(&self, path: &str) -> Result<(), Fat32Error> {
         let mut state = self.lock_writer()?;
@@ -1061,6 +1072,31 @@ mod tests {
         assert_eq!(read_only.set_times("/HELLO.TXT", None, None, Some(written)), Err(Fat32Error::ReadOnly));
     }
 
+    /// SetFileAttributes on FAT (#773): read-only, hidden, system and
+    /// archive in the entry's attribute byte; a directory stays one; kept
+    /// when the file is replaced, renamed or the volume mounted again.
+    #[test]
+    fn attributes_are_set_in_the_entry() {
+        let (volume, fs) = writable(test_image());
+        fs.write_file("/Documents/Read only.txt", b"r").unwrap();
+        assert_eq!(fs.entry("/Documents/Read only.txt").unwrap().attributes, 0x20, "archive: new");
+        fs.set_attributes("/Documents/Read only.txt", 0x01 | 0x02 | 0x10 | 0x08).unwrap();
+        assert_eq!(fs.entry("/Documents/READON~1.TXT").unwrap().attributes, 0x03, "not a directory or a label because it was asked");
+        fs.create_dir("/Documents/Folder").unwrap();
+        fs.set_attributes("/Documents/Folder", 0x04).unwrap();
+        assert_eq!(fs.entry("/Documents/Folder").unwrap().attributes, 0x14);
+        // Written again: changed (archive), read-only as it was.
+        fs.write_file("/Documents/Read only.txt", b"again").unwrap();
+        assert_eq!(fs.entry("/Documents/Read only.txt").unwrap().attributes, 0x23);
+        fs.rename("/Documents/Read only.txt", "/Documents/Folder/Moved.txt").unwrap();
+        let again = Fat32FileSystem::new(volume.image()).unwrap();
+        assert_eq!(again.entry("/Documents/Folder/Moved.txt").unwrap().attributes, 0x23);
+        assert_eq!(fs.set_attributes("/", 0x01), Ok(()), "the root has no entry");
+        assert!(matches!(fs.set_attributes("/Documents/None.txt", 0), Err(Fat32Error::NotFound(_))));
+        let read_only = Fat32FileSystem::new(test_image()).unwrap();
+        assert_eq!(read_only.set_attributes("/HELLO.TXT", 1), Err(Fat32Error::ReadOnly));
+    }
+
     #[test]
     fn short_names() {
         assert_eq!(&exact_short_name("README.TXT").unwrap(), b"README  TXT");
@@ -1070,7 +1106,17 @@ mod tests {
         let taken = [*b"FIREFO~1EXE"];
         assert_eq!(&generated_short_name("Firefox Setup 140.exe", &taken).unwrap(), b"FIREFO~2EXE");
         assert_eq!(&generated_short_name(".hidden", &[]).unwrap(), b"HIDDEN~1   ");
-        assert_eq!(&generated_short_name("żółw.txt", &[]).unwrap(), b"___W~1  TXT");
+        // Diacritics their base letters, as the host's 8.3 names have them
+        // (`filesystem::short_names`, #772).
+        assert_eq!(&generated_short_name("żółw.txt", &[]).unwrap(), b"ZOLW~1  TXT");
+        assert_eq!(&generated_short_name("Zażółć gęślą.txt", &[]).unwrap(), b"ZAZOLC~1TXT");
+        // An 8.3 name in other case is its own short name, in capitals,
+        // unless that is taken.
+        assert_eq!(&generated_short_name("ReadMe.txt", &[]).unwrap(), b"README  TXT");
+        assert_eq!(&generated_short_name("readme.txt", &[*b"README  TXT"]).unwrap(), b"README~1TXT");
+        // Past ~9 the name gives up a character for the number.
+        let taken: Vec<[u8; 11]> = (1..=9).map(|n| { let mut raw = *b"LONGNA~1TXT"; raw[7] = b'0' + n; raw }).collect();
+        assert_eq!(&generated_short_name("Long name.txt", &taken).unwrap(), b"LONGN~10TXT");
     }
 
     #[test]

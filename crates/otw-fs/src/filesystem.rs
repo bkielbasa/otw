@@ -50,7 +50,7 @@ pub fn fits_short(name: &str) -> bool {
 /// A character as an 8.3 name holds it: capitals, a letter with a
 /// diacritic its base letter (as a code page's best fit gives it: Ż is
 /// Z), a space or a dot none, anything else not allowed `_`.
-fn short_char(c: char) -> Option<char> {
+pub(crate) fn short_char(c: char) -> Option<char> {
     let base = match c.to_lowercase().next().unwrap_or(c) {
         'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ą' | 'ă' | 'ā' => 'a',
         'ć' | 'č' | 'ç' => 'c',
@@ -76,6 +76,27 @@ fn short_char(c: char) -> Option<char> {
     }
 }
 
+/// What an 8.3 name of the long name `name` is made of: its name's
+/// characters and up to three of its extension's, as 8.3 names hold them
+/// ([`short_char`]); a name with no extension (or only a leading dot,
+/// `.hidden`) is all name.
+pub fn short_basis(name: &str) -> (String, String) {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.trim_start_matches('.').is_empty() => (stem, ext),
+        _ => (name, ""),
+    };
+    (stem.chars().filter_map(short_char).collect(), ext.chars().filter_map(short_char).take(3).collect())
+}
+
+/// The `n`th 8.3 name of a basis ([`short_basis`]): up to six of its
+/// name's characters (fewer as the number grows), `~n`, its extension.
+pub fn numbered_short_name(stem: &str, ext: &str, n: u32) -> String {
+    let tail = format!("~{n}");
+    let keep = 8usize.saturating_sub(tail.len()).min(6);
+    let base: String = stem.chars().take(keep).collect();
+    if ext.is_empty() { format!("{base}{tail}") } else { format!("{base}{tail}.{ext}") }
+}
+
 /// The 8.3 names NTFS gives the names of one folder, in their order:
 /// None for a name that is one itself ([`fits_short`]); else up to six
 /// characters of its name, `~` and a number, and up to three of its
@@ -84,26 +105,33 @@ fn short_char(c: char) -> Option<char> {
 /// counts in the order the files were made, which a drive kept on
 /// another file system does not know).
 pub fn short_names(names: &[&str]) -> Vec<Option<String>> {
+    short_names_beside(names, &[])
+}
+
+/// [`short_names`] for a folder whose drive keeps some 8.3 names itself
+/// (FAT's, NTFS's DOS names): `kept[i]` is the one the drive keeps for
+/// `names[i]` (empty, or missing: none). A kept name other than the long
+/// one is the entry's; the others are made as [`short_names`] makes
+/// them, around the kept ones.
+pub fn short_names_beside(names: &[&str], kept: &[&str]) -> Vec<Option<String>> {
+    let kept_of = |i: usize| kept.get(i).copied().filter(|k| !k.is_empty());
     let mut order: Vec<usize> = (0..names.len()).collect();
     order.sort_by_cached_key(|&i| names[i].to_lowercase());
     let mut taken: Vec<String> = names.iter().filter(|n| fits_short(n)).map(|n| n.to_ascii_uppercase()).collect();
+    taken.extend((0..names.len()).filter_map(kept_of).map(str::to_ascii_uppercase));
     let mut out = vec![None; names.len()];
     for i in order {
         let name = names[i];
         if fits_short(name) {
             continue;
         }
-        let (stem, ext) = match name.rsplit_once('.') {
-            Some((stem, ext)) if !stem.trim_start_matches('.').is_empty() => (stem, ext),
-            _ => (name, ""),
-        };
-        let stem: String = stem.chars().filter_map(short_char).collect();
-        let ext: String = ext.chars().filter_map(short_char).take(3).collect();
+        if let Some(own) = kept_of(i) {
+            out[i] = Some(own.to_string());
+            continue;
+        }
+        let (stem, ext) = short_basis(name);
         for n in 1u32.. {
-            let tail = format!("~{n}");
-            let keep = 8usize.saturating_sub(tail.len()).min(6);
-            let base: String = stem.chars().take(keep).collect();
-            let alias = if ext.is_empty() { format!("{base}{tail}") } else { format!("{base}{tail}.{ext}") };
+            let alias = numbered_short_name(&stem, &ext, n);
             if !taken.contains(&alias) {
                 taken.push(alias.clone());
                 out[i] = Some(alias);
@@ -128,6 +156,10 @@ pub struct FsEntry {
     pub created_ms: u64,
     /// When it was last opened (Unix seconds; 0: not known).
     pub accessed: u64,
+    /// FILE_ATTRIBUTE_* flags as the file system keeps them (FAT's
+    /// attribute byte, NTFS's $STANDARD_INFORMATION): read-only, hidden,
+    /// system, archive; 0: none kept.
+    pub attributes: u32,
 }
 
 /// What went wrong, as far as a program can tell.
@@ -221,6 +253,12 @@ pub trait FileSystem: Send + Sync {
     fn set_times(&self, path: &str, _created_ms: Option<u64>, _accessed_ms: Option<u64>, _written_ms: Option<u64>) -> Result<(), FsError> {
         Err(FsError { kind: FsErrorKind::Other, message: format!("setting the times of {path} is not supported on {}", self.kind()) })
     }
+    /// Set the entry's read-only, hidden, system and archive attributes
+    /// (FILE_ATTRIBUTE_*; the others it has stay), as far as the file
+    /// system keeps them.
+    fn set_attributes(&self, path: &str, _attributes: u32) -> Result<(), FsError> {
+        Err(FsError { kind: FsErrorKind::Other, message: format!("setting the attributes of {path} is not supported on {}", self.kind()) })
+    }
 }
 
 impl FileSystem for Fat32FileSystem {
@@ -279,6 +317,10 @@ impl FileSystem for Fat32FileSystem {
     fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> Result<(), FsError> {
         Ok(Fat32FileSystem::set_times(self, path, created_ms, accessed_ms, written_ms)?)
     }
+
+    fn set_attributes(&self, path: &str, attributes: u32) -> Result<(), FsError> {
+        Ok(Fat32FileSystem::set_attributes(self, path, attributes as u8)?)
+    }
 }
 
 fn fat32_entry(e: crate::fat32::Fat32Entry) -> FsEntry {
@@ -290,11 +332,20 @@ fn fat32_entry(e: crate::fat32::Fat32Entry) -> FsEntry {
         accessed: e.accessed,
         name: e.name,
         short_name: e.short_name,
+        attributes: u32::from(e.attributes & crate::fat32::KEPT_ATTRIBUTES),
     }
 }
 
 fn ntfs_entry(e: crate::ntfs::NtfsEntry) -> FsEntry {
-    FsEntry { directory: e.directory, size: e.size, modified: e.modified, name: e.name, short_name: e.short_name, ..FsEntry::default() }
+    FsEntry {
+        directory: e.directory,
+        size: e.size,
+        modified: e.modified,
+        attributes: e.attributes & crate::ntfs::SETTABLE_ATTRIBUTES,
+        name: e.name,
+        short_name: e.short_name,
+        ..FsEntry::default()
+    }
 }
 
 impl FileSystem for NtfsFileSystem {
@@ -344,6 +395,10 @@ impl FileSystem for NtfsFileSystem {
 
     fn rename(&self, from: &str, to: &str) -> Result<(), FsError> {
         Ok(NtfsFileSystem::rename(self, from, to)?)
+    }
+
+    fn set_attributes(&self, path: &str, attributes: u32) -> Result<(), FsError> {
+        Ok(NtfsFileSystem::set_attributes(self, path, attributes)?)
     }
 }
 
@@ -405,6 +460,23 @@ mod tests {
     use super::*;
     use crate::fat32::MemoryVolume;
     use alloc::sync::Arc;
+
+    /// A drive that keeps 8.3 names (FAT's, NTFS's DOS names) has them
+    /// taken as they are (#772); the names it keeps none for are made
+    /// around them, as `short_names` makes them.
+    #[test]
+    fn kept_8_3_names_are_the_entries_own() {
+        let names = ["Long File Name.txt", "Long File Other.txt", "Program Files", "readme.txt"];
+        let kept = ["LONGFI~2.TXT", "", "PROGRA~1", "README.TXT"];
+        let short = short_names_beside(&names, &kept);
+        let short: Vec<Option<&str>> = short.iter().map(|s| s.as_deref()).collect();
+        assert_eq!(short, [Some("LONGFI~2.TXT"), Some("LONGFI~1.TXT"), Some("PROGRA~1"), None]);
+        // `short_basis` and `numbered_short_name`, which FAT makes its own
+        // with: past ~9 a character gives way.
+        assert_eq!(short_basis(".profile settings"), ("PROFILESETTINGS".into(), String::new()));
+        assert_eq!(short_basis("archive.tar.gz"), ("ARCHIVETAR".into(), "GZ".into()));
+        assert_eq!(numbered_short_name("ARCHIVETAR", "GZ", 12), "ARCHI~12.GZ");
+    }
 
     /// 8.3 names (#748): a name that is one keeps it; a long one gets six
     /// characters, ~N and three of its extension, capitals, diacritics

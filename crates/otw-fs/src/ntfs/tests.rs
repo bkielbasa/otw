@@ -1126,3 +1126,30 @@ impl NtfsFileSystem {
         Ok(number)
     }
 }
+
+/// SetFileAttributes on NTFS (#773): read-only, hidden, system and
+/// archive in $STANDARD_INFORMATION and the directory's copies of the
+/// names; a directory stays one; kept when the volume is mounted again
+/// and when the file is renamed.
+#[test]
+fn attributes_are_set_and_kept() {
+    use crate::ntfs::{FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM};
+    let (volume, fs) = fresh();
+    fs.write_file("/Read only.txt", b"r").unwrap();
+    fs.create_dir("/Folder").unwrap();
+    assert_eq!(fs.entry("/Read only.txt").unwrap().attributes, FILE_ATTRIBUTE_ARCHIVE);
+    fs.set_attributes("/Read only.txt", FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN).unwrap();
+    fs.set_attributes("/Folder", FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_DIRECTORY).unwrap();
+    let again = reopen(&volume);
+    assert_eq!(again.entry("/Read only.txt").unwrap().attributes, FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN);
+    assert_eq!(again.entry("/READON~1.TXT").unwrap().attributes, FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN, "by its 8.3 name");
+    let listed = again.list("/").unwrap();
+    let folder = listed.iter().find(|e| e.name == "Folder").unwrap();
+    assert_eq!(folder.attributes, FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_DIRECTORY);
+    assert!(folder.directory);
+    fs.rename("/Read only.txt", "/Folder/Moved.txt").unwrap();
+    assert_eq!(fs.entry("/Folder/Moved.txt").unwrap().attributes, FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN);
+    fs.set_attributes("/Folder/Moved.txt", 0).unwrap();
+    assert_eq!(fs.entry("/Folder/Moved.txt").unwrap().attributes, 0);
+    assert!(matches!(fs.set_attributes("/None.txt", 0), Err(NtfsError::NotFound(_))));
+}
