@@ -1198,12 +1198,14 @@ fn times_are_set_and_kept() {
     assert_eq!(key("LONGFI~1.TXT").modified, changed, "written now");
     let renamed = key("Renamed Folder");
     assert_eq!([renamed.created, renamed.modified, renamed.accessed], [created, written, accessed]);
-    // Through the FileSystem trait (Unix milliseconds, as the kernel
-    // gives them), and what it reads back.
+    // Through the FileSystem trait (FILETIMEs, as the kernel gives them,
+    // #778), and what it reads back: to the 100 ns.
     let own = &fs;
     let fs: &dyn crate::filesystem::FileSystem = own;
-    fs.set_times("/Renamed Folder", Some(1_600_000_000_123), Some(1_600_000_001_000), Some(1_600_000_002_000)).unwrap();
+    let (created, accessed, written) = (nt_time_ms(1_600_000_000_123) + 4567, nt_time_ms(1_600_000_001_000) + 1, nt_time_ms(1_600_000_002_000) + 9_999);
+    fs.set_times("/Renamed Folder", Some(created), Some(accessed), Some(written)).unwrap();
     let info = fs.info("/Renamed Folder").unwrap();
-    assert_eq!((info.created_ms, info.accessed, info.modified), (1_600_000_000_123, 1_600_000_001, 1_600_000_002));
-    assert_eq!(own.entry("/Renamed Folder").unwrap().nt_times[0], nt_time_ms(1_600_000_000_123));
+    assert_eq!((info.created, info.accessed, info.written), (created, accessed, written));
+    let entry = own.entry("/Renamed Folder").unwrap();
+    assert_eq!([entry.nt_times[0], entry.nt_times[1], entry.nt_times[3]], [created, written, accessed]);
 }

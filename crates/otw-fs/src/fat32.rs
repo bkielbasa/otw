@@ -149,6 +149,18 @@ impl Fat32Entry {
     pub fn is_directory(&self) -> bool {
         self.attributes & 0x10 != 0
     }
+
+    /// Its creation, last access and last write times as FILETIMEs (100
+    /// ns since 1601; 0: not said), as exact as FAT keeps them.
+    pub fn file_times(&self) -> (u64, u64, u64) {
+        use crate::platform::filetime;
+        let known = |time: u64, to: fn(u64) -> u64| if time == 0 { 0 } else { to(time) };
+        (
+            known(self.created_ms, filetime::from_unix_ms),
+            known(self.accessed, filetime::from_unix_seconds),
+            known(self.modified, filetime::from_unix_seconds),
+        )
+    }
 }
 
 #[derive(Clone, Copy)]

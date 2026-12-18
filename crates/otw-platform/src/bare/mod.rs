@@ -21,13 +21,14 @@ pub struct FileInfo {
     pub name: String,
     pub directory: bool,
     pub size: u64,
-    /// Seconds since 1970.
-    pub modified: u64,
-    /// When it was made: milliseconds since 1970 (0: not known, taken as
-    /// `modified`).
-    pub created_ms: u64,
-    /// When it was last opened: seconds since 1970 (0: not known, taken
-    /// as `modified`).
+    /// When it was last written: a FILETIME (100 ns since 1601, see
+    /// `filetime`), to what its drive keeps (NTFS: the 100 ns; FAT: 2
+    /// seconds).
+    pub written: u64,
+    /// When it was made: a FILETIME (0: not known, taken as `written`).
+    pub created: u64,
+    /// When it was last opened: a FILETIME (0: not known, taken as
+    /// `written`).
     pub accessed: u64,
     /// The 8.3 name FAT keeps beside a long one (empty if none is known):
     /// paths may name the entry by it.
@@ -94,10 +95,10 @@ pub trait System: Send + Sync {
     fn create_dir(&self, path: &str) -> bool;
     fn remove(&self, path: &str) -> bool;
     fn rename(&self, from: &str, to: &str) -> bool;
-    /// Set the times of the file or directory at `path` (milliseconds
-    /// since 1970; None leaves one), as far as its drive keeps them;
+    /// Set the times of the file or directory at `path` (FILETIMEs, see
+    /// `filetime`; None leaves one), as far as its drive keeps them;
     /// whether they were.
-    fn set_times(&self, _path: &str, _created_ms: Option<u64>, _accessed_ms: Option<u64>, _written_ms: Option<u64>) -> bool {
+    fn set_times(&self, _path: &str, _created: Option<u64>, _accessed: Option<u64>, _written: Option<u64>) -> bool {
         false
     }
     /// Set the read-only, hidden, system and archive attributes
@@ -429,15 +430,14 @@ pub mod time {
         pub fn checked_sub(&self, d: Duration) -> Option<SystemTime> {
             self.0.checked_sub(d).map(SystemTime)
         }
-        pub(crate) fn from_unix(seconds: u64) -> SystemTime {
-            SystemTime(Duration::from_secs(seconds))
+        /// A FILETIME's time, to the 100 ns (1970 for one before it: the
+        /// system keeps no earlier time).
+        pub(crate) fn from_filetime(filetime: u64) -> SystemTime {
+            SystemTime(crate::filetime::since_unix(filetime).unwrap_or(Duration::ZERO))
         }
-        pub(crate) fn from_unix_ms(ms: u64) -> SystemTime {
-            SystemTime(Duration::from_millis(ms))
-        }
-        /// Milliseconds since 1970 (0 for before it).
-        pub(crate) fn unix_ms(&self) -> u64 {
-            self.0.as_millis() as u64
+        /// The time as a FILETIME (100 ns since 1601).
+        pub(crate) fn filetime(&self) -> u64 {
+            crate::filetime::from_unix(self.0)
         }
     }
 

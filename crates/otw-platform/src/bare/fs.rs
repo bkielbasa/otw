@@ -159,28 +159,26 @@ impl Metadata {
     pub fn file_type(&self) -> FileType {
         FileType { directory: self.info.directory }
     }
-    /// Modified, made, last opened (seconds, milliseconds, seconds since
-    /// 1970); one the drive does not say: the modification time.
+    /// Written, made, last opened (FILETIMEs, to what the drive keeps);
+    /// one the drive does not say: the write time.
     fn times(&self) -> (u64, u64, u64) {
-        let (mut modified, created_ms, accessed) = match &self.times_of {
-            Some((path, _)) => system().info(path).map_or((self.info.modified, 0, 0), |i| (i.modified, i.created_ms, i.accessed)),
-            None => (self.info.modified, self.info.created_ms, self.info.accessed),
+        let (mut written, created, accessed) = match &self.times_of {
+            Some((path, _)) => system().info(path).map_or((self.info.written, 0, 0), |i| (i.written, i.created, i.accessed)),
+            None => (self.info.written, self.info.created, self.info.accessed),
         };
         if self.times_of.as_ref().is_some_and(|(_, dirty)| *dirty) {
-            modified = system().unix_time();
+            written = crate::filetime::from_unix_us(system().unix_time_us());
         }
-        let created_ms = if created_ms == 0 { modified * 1000 } else { created_ms };
-        let accessed = if accessed == 0 { modified } else { accessed };
-        (modified, created_ms, accessed)
+        (written, crate::filetime::or(created, written), crate::filetime::or(accessed, written))
     }
     pub fn modified(&self) -> io::Result<SystemTime> {
-        Ok(SystemTime::from_unix(self.times().0))
+        Ok(SystemTime::from_filetime(self.times().0))
     }
     pub fn created(&self) -> io::Result<SystemTime> {
-        Ok(SystemTime::from_unix_ms(self.times().1))
+        Ok(SystemTime::from_filetime(self.times().1))
     }
     pub fn accessed(&self) -> io::Result<SystemTime> {
-        Ok(SystemTime::from_unix(self.times().2))
+        Ok(SystemTime::from_filetime(self.times().2))
     }
     /// Read-only: the drive's FILE_ATTRIBUTE_READONLY (a file's: a
     /// directory's says nothing about writing in it).
@@ -372,7 +370,7 @@ impl File {
                 name: file.path.file_name().map(|n| n.to_string_lossy().into()).unwrap_or_default(),
                 directory: file.directory,
                 size,
-                modified: system().unix_time(),
+                written: crate::filetime::from_unix_us(system().unix_time_us()),
                 ..super::FileInfo::default()
             },
             times_of: Some((file.path.as_str().into(), dirty)),
@@ -384,9 +382,9 @@ impl File {
     pub fn set_times(&self, times: FileTimes) -> io::Result<()> {
         let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         file.flush()?;
-        let ms = |time: Option<SystemTime>| time.map(|t| t.unix_ms());
+        let filetime = |time: Option<SystemTime>| time.map(|t| t.filetime());
         system()
-            .set_times(file.path.as_str(), ms(times.created), ms(times.accessed), ms(times.modified))
+            .set_times(file.path.as_str(), filetime(times.created), filetime(times.accessed), filetime(times.modified))
             .then_some(())
             .ok_or_else(|| Error::from(ErrorKind::Unsupported))
     }

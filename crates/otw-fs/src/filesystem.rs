@@ -150,12 +150,13 @@ pub struct FsEntry {
     pub short_name: String,
     pub directory: bool,
     pub size: u64,
-    /// When it was last written (Unix seconds; 0: not known).
-    pub modified: u64,
-    /// When it was made (Unix milliseconds; 0: not known).
-    pub created_ms: u64,
-    /// When it was last opened (Unix seconds; 0: not known).
+    /// When it was made, last opened and last written: FILETIMEs (100 ns
+    /// since 1601, `platform::filetime`; 0: not known), as exact as the
+    /// file system keeps them (NTFS: the 100 ns; FAT: 10 ms, a day, 2
+    /// seconds).
+    pub created: u64,
     pub accessed: u64,
+    pub written: u64,
     /// FILE_ATTRIBUTE_* flags as the file system keeps them (FAT's
     /// attribute byte, NTFS's $STANDARD_INFORMATION): read-only, hidden,
     /// system, archive; 0: none kept.
@@ -248,9 +249,11 @@ pub trait FileSystem: Send + Sync {
     fn create_dir(&self, path: &str) -> Result<(), FsError>;
     fn remove(&self, path: &str) -> Result<(), FsError>;
     fn rename(&self, from: &str, to: &str) -> Result<(), FsError>;
-    /// Set the entry's times (Unix milliseconds; None leaves one), as far
-    /// as the file system keeps them.
-    fn set_times(&self, path: &str, _created_ms: Option<u64>, _accessed_ms: Option<u64>, _written_ms: Option<u64>) -> Result<(), FsError> {
+    /// Set the entry's times (FILETIMEs: 100 ns since 1601; None leaves
+    /// one), as far as the file system keeps them: NTFS to the 100 ns,
+    /// FAT as Windows' FAT driver does (the creation time down to 10 ms,
+    /// the access date, the write time up to 2 seconds).
+    fn set_times(&self, path: &str, _created: Option<u64>, _accessed: Option<u64>, _written: Option<u64>) -> Result<(), FsError> {
         Err(FsError { kind: FsErrorKind::Other, message: format!("setting the times of {path} is not supported on {}", self.kind()) })
     }
     /// Set the entry's read-only, hidden, system and archive attributes
@@ -314,8 +317,8 @@ impl FileSystem for Fat32FileSystem {
         Ok(Fat32FileSystem::rename(self, from, to)?)
     }
 
-    fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> Result<(), FsError> {
-        Ok(Fat32FileSystem::set_times(self, path, created_ms, accessed_ms, written_ms)?)
+    fn set_times(&self, path: &str, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> Result<(), FsError> {
+        Ok(Fat32FileSystem::set_times(self, path, created, accessed, written)?)
     }
 
     fn set_attributes(&self, path: &str, attributes: u32) -> Result<(), FsError> {
@@ -324,12 +327,13 @@ impl FileSystem for Fat32FileSystem {
 }
 
 fn fat32_entry(e: crate::fat32::Fat32Entry) -> FsEntry {
+    let (created, accessed, written) = e.file_times();
     FsEntry {
         directory: e.is_directory(),
         size: e.size as u64,
-        modified: e.modified,
-        created_ms: e.created_ms,
-        accessed: e.accessed,
+        created,
+        accessed,
+        written,
         name: e.name,
         short_name: e.short_name,
         attributes: u32::from(e.attributes & crate::fat32::KEPT_ATTRIBUTES),
@@ -340,9 +344,9 @@ fn ntfs_entry(e: crate::ntfs::NtfsEntry) -> FsEntry {
     FsEntry {
         directory: e.directory,
         size: e.size,
-        modified: e.modified,
-        created_ms: crate::ntfs::unix_ms(e.nt_times[0]),
-        accessed: e.accessed,
+        created: e.nt_times[0],
+        written: e.nt_times[1],
+        accessed: e.nt_times[3],
         attributes: e.attributes & crate::ntfs::SETTABLE_ATTRIBUTES,
         name: e.name,
         short_name: e.short_name,
@@ -402,9 +406,8 @@ impl FileSystem for NtfsFileSystem {
         Ok(NtfsFileSystem::set_attributes(self, path, attributes)?)
     }
 
-    fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> Result<(), FsError> {
-        let nt = |ms: Option<u64>| ms.map(crate::ntfs::nt_time_ms);
-        Ok(NtfsFileSystem::set_times(self, path, nt(created_ms), nt(written_ms), nt(accessed_ms))?)
+    fn set_times(&self, path: &str, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> Result<(), FsError> {
+        Ok(NtfsFileSystem::set_times(self, path, created, written, accessed)?)
     }
 }
 
@@ -536,22 +539,38 @@ mod tests {
         assert!(mount(Arc::new(MemoryVolume::new(vec![0u8; 4096]))).is_err());
     }
 
+    /// Times set through the interface (FILETIMEs) and listed back, as
+    /// exact as each file system keeps them (#778): FAT to its 10 ms
+    /// creation time, access date and 2-second write time; NTFS to the
+    /// 100 ns, also through `list`.
     #[test]
     fn times_set_through_the_interface_are_listed_where_the_file_system_keeps_them() {
+        use crate::platform::filetime::{from_unix_ms, from_unix_seconds};
+        // 2001-02-03 04:05:07.8901234, 2002-03-04 13:13:20.0000567,
+        // 2003-04-05 06:07:08.5000089.
+        let created = from_unix_ms(981_173_107_890) + 1234;
+        let accessed = from_unix_ms(1_015_250_000_000) + 567;
+        let written = from_unix_ms(1_049_522_828_500) + 89;
         let fat = mount(Arc::new(MemoryVolume::new(crate::fat32::tests::test_image()))).unwrap();
         fat.write_file("/A.TXT", b"a").unwrap();
-        fat.set_times("/A.TXT", Some(981_173_107_890), Some(1_015_250_000_000), Some(1_049_522_828_500)).unwrap();
+        fat.set_times("/A.TXT", Some(created), Some(accessed), Some(written)).unwrap();
         let entry = fat.info("/A.TXT").unwrap();
-        assert_eq!((entry.created_ms, entry.accessed, entry.modified), (981_173_107_890, 1_015_200_000, 1_049_522_830));
+        assert_eq!(
+            (entry.created, entry.accessed, entry.written),
+            (from_unix_ms(981_173_107_890), from_unix_seconds(1_015_200_000), from_unix_seconds(1_049_522_830))
+        );
         assert_eq!(fat.list("/").unwrap().into_iter().find(|e| e.name == "A.TXT").unwrap(), entry);
-        // NTFS keeps them to the 100 ns (#753): the milliseconds given.
         let ntfs = crate::ntfs::tests::mounted(crate::ntfs::tests::Format::default()).0.image();
         let ntfs = mount(Arc::new(MemoryVolume::new(ntfs))).unwrap();
         ntfs.write_file("/a.txt", b"a").unwrap();
-        ntfs.set_times("/a.txt", Some(981_173_107_890), Some(1_015_250_000_000), Some(1_049_522_828_500)).unwrap();
+        ntfs.set_times("/a.txt", Some(created), Some(accessed), Some(written)).unwrap();
         let entry = ntfs.info("/a.txt").unwrap();
-        assert_eq!((entry.created_ms, entry.accessed, entry.modified), (981_173_107_890, 1_015_250_000, 1_049_522_828));
+        assert_eq!((entry.created, entry.accessed, entry.written), (created, accessed, written));
         assert_eq!(ntfs.list("/").unwrap().into_iter().find(|e| e.name == "a.txt").unwrap(), entry);
+        // One left stays as it was.
+        ntfs.set_times("/a.txt", None, None, Some(written + 1)).unwrap();
+        let again = ntfs.info("/a.txt").unwrap();
+        assert_eq!((again.created, again.accessed, again.written), (created, accessed, written + 1));
     }
 
     #[test]

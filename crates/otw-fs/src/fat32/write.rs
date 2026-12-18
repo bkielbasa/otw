@@ -10,6 +10,7 @@
 
 #[allow(unused_imports)]
 use crate::platform as std;
+use crate::platform::filetime;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
@@ -179,24 +180,27 @@ pub(super) fn entry_times(raw: &[u8]) -> (u64, u64) {
 }
 
 /// FAT's own times for the ones Windows' FAT driver (fastfat) stores, from
-/// Unix milliseconds: the last write time rounded up to its 2 seconds
-/// (FatNtTimeToFatTime with rounding), the creation time down to its
-/// 10 ms (date, time and the 10 ms units past an even second), the last
-/// access time's date alone. Before 1980 is 1980-01-01.
-pub(super) fn fat_write_time(ms: u64) -> (u16, u16) {
-    fat_time(ms.div_ceil(2000) * 2)
+/// FILETIMEs (100 ns since 1601): the last write time rounded up to its 2
+/// seconds (FatNtTimeToFatTime with rounding: a time 100 ns past an even
+/// second is the next one), the creation time down to its 10 ms (date,
+/// time and the 10 ms units past an even second), the last access time's
+/// date alone. Before 1980 is 1980-01-01.
+pub(super) fn fat_write_time(filetime: u64) -> (u16, u16) {
+    let after = filetime.saturating_sub(filetime::UNIX_EPOCH);
+    fat_time(after.div_ceil(2 * filetime::PER_SECOND) * 2)
 }
 
-pub(super) fn fat_creation_time(ms: u64) -> (u16, u16, u8) {
-    let seconds = ms / 1000;
+pub(super) fn fat_creation_time(filetime: u64) -> (u16, u16, u8) {
+    let after = filetime.saturating_sub(filetime::UNIX_EPOCH);
+    let seconds = after / filetime::PER_SECOND;
     let (date, time) = fat_time(seconds);
     // (Clamped to 1980 or 2107: no part-second past it.)
-    let tenths = if unix_time(date, time) == seconds - seconds % 2 { (seconds % 2 * 100 + ms % 1000 / 10) as u8 } else { 0 };
+    let tenths = if unix_time(date, time) == seconds - seconds % 2 { (seconds % 2 * 100 + after % filetime::PER_SECOND / 100_000) as u8 } else { 0 };
     (date, time, tenths)
 }
 
-pub(super) fn fat_access_date(ms: u64) -> u16 {
-    fat_time(ms / 1000).0
+pub(super) fn fat_access_date(filetime: u64) -> u16 {
+    fat_time(filetime.saturating_sub(filetime::UNIX_EPOCH) / filetime::PER_SECOND).0
 }
 
 /// Characters a short name may hold besides letters and digits.
@@ -762,11 +766,11 @@ impl Fat32FileSystem {
         Ok(())
     }
 
-    /// Set the times of the file or directory at `path` (Unix
-    /// milliseconds; None leaves one as it is) in its directory entry, as
+    /// Set the times of the file or directory at `path` (FILETIMEs: 100
+    /// ns since 1601; None leaves one as it is) in its directory entry, as
     /// FAT keeps them (`fat_write_time`, `fat_creation_time`,
     /// `fat_access_date`). The root has no entry, and no times to set.
-    pub fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> Result<(), Fat32Error> {
+    pub fn set_times(&self, path: &str, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> Result<(), Fat32Error> {
         let state = self.lock_writer()?;
         if normalize_path(path).is_empty() {
             return Ok(());
@@ -774,17 +778,17 @@ impl Fat32FileSystem {
         let found = self.find(path)?;
         let chain = self.cluster_chain(found.parent)?;
         let mut short = self.read_slot(&chain, found.place.slot)?;
-        if let Some(ms) = created_ms {
-            let (date, time, tenths) = fat_creation_time(ms);
+        if let Some(at) = created {
+            let (date, time, tenths) = fat_creation_time(at);
             short[13] = tenths;
             short[14..16].copy_from_slice(&time.to_le_bytes());
             short[16..18].copy_from_slice(&date.to_le_bytes());
         }
-        if let Some(ms) = accessed_ms {
-            short[18..20].copy_from_slice(&fat_access_date(ms).to_le_bytes());
+        if let Some(at) = accessed {
+            short[18..20].copy_from_slice(&fat_access_date(at).to_le_bytes());
         }
-        if let Some(ms) = written_ms {
-            let (date, time) = fat_write_time(ms);
+        if let Some(at) = written {
+            let (date, time) = fat_write_time(at);
             short[22..24].copy_from_slice(&time.to_le_bytes());
             short[24..26].copy_from_slice(&date.to_le_bytes());
         }
@@ -1014,28 +1018,33 @@ mod tests {
 
     #[test]
     fn times_are_kept_as_windows_fat_driver_keeps_them() {
+        let ms = filetime::from_unix_ms;
         // 2026-11-27 13:45:57.123 UTC.
-        let ms = 1_795_787_157_123;
+        let at = ms(1_795_787_157_123);
         // The write time rounded up to its 2 seconds: 13:45:58.
-        assert_eq!(fat_write_time(ms), fat_time(1_795_787_158));
-        assert_eq!(fat_write_time(1_795_787_158_000), fat_time(1_795_787_158), "an even second stays");
-        assert_eq!(fat_write_time(1_795_787_158_001), fat_time(1_795_787_160));
+        assert_eq!(fat_write_time(at), fat_time(1_795_787_158));
+        assert_eq!(fat_write_time(ms(1_795_787_158_000)), fat_time(1_795_787_158), "an even second stays");
+        assert_eq!(fat_write_time(ms(1_795_787_158_001)), fat_time(1_795_787_160));
+        assert_eq!(fat_write_time(ms(1_795_787_158_000) + 1), fat_time(1_795_787_160), "100 ns past it: the next (#778)");
         // The creation time down to 10 ms: 13:45:56 and 112 units of 10 ms.
-        let (date, time, tenths) = fat_creation_time(ms);
+        let (date, time, tenths) = fat_creation_time(at);
         assert_eq!((date, time), fat_time(1_795_787_156));
         assert_eq!(tenths, 112);
-        assert_eq!(fat_creation_time(1_795_787_156_999).2, 99);
+        assert_eq!(fat_creation_time(ms(1_795_787_156_999)).2, 99);
+        assert_eq!(fat_creation_time(ms(1_795_787_157_130) - 1).2, 112, "100 ns short of 113: 112 (#778)");
         // The access time: its day.
-        assert_eq!(fat_access_date(ms), fat_time(1_795_787_157).0);
-        assert_eq!(unix_time(fat_access_date(ms), 0), 1_795_737_600);
-        // Before FAT's 1980: 1980-01-01, no part-second.
-        assert_eq!(fat_creation_time(5_000), (0x21, 0, 0));
+        assert_eq!(fat_access_date(at), fat_time(1_795_787_157).0);
+        assert_eq!(unix_time(fat_access_date(at), 0), 1_795_737_600);
+        // Before FAT's 1980 (and before 1970): 1980-01-01, no part-second.
+        assert_eq!(fat_creation_time(ms(5_000)), (0x21, 0, 0));
+        assert_eq!(fat_creation_time(12_345), (0x21, 0, 0));
+        assert_eq!(fat_write_time(12_345), (0x21, 0));
         // Read back from an entry.
         let mut raw = [0u8; 32];
         raw[13] = tenths;
         raw[14..16].copy_from_slice(&time.to_le_bytes());
         raw[16..18].copy_from_slice(&date.to_le_bytes());
-        raw[18..20].copy_from_slice(&fat_access_date(ms).to_le_bytes());
+        raw[18..20].copy_from_slice(&fat_access_date(at).to_le_bytes());
         assert_eq!(entry_times(&raw), (1_795_787_157_120, 1_795_737_600));
         assert_eq!(entry_times(&[0u8; 32]), (0, 0), "no times said");
     }
@@ -1045,19 +1054,27 @@ mod tests {
         let (volume, mut fs) = writable(test_image());
         fs.set_clock(|| 1_795_787_158);
         fs.write_file("/Documents/Extracted file.txt", b"7-Zip wrote this").unwrap();
-        // 2001-02-03 04:05:07.890, 2002-03-04 (any hour), 2003-04-05 06:07:08.5.
-        let created = 981_173_107_890;
-        let accessed = 1_015_250_000_000;
-        let written = 1_049_522_828_500;
+        // 2001-02-03 04:05:07.8901234, 2002-03-04 (any hour),
+        // 2003-04-05 06:07:08.5 (FILETIMEs).
+        let created = filetime::from_unix_ms(981_173_107_890) + 1234;
+        let accessed = filetime::from_unix_ms(1_015_250_000_000);
+        let written = filetime::from_unix_ms(1_049_522_828_500);
         fs.set_times("/Documents/extracted FILE.txt", Some(created), Some(accessed), Some(written)).unwrap();
         let entry = fs.entry("/Documents/Extracted file.txt").unwrap();
         assert_eq!(entry.created_ms, 981_173_107_890);
         assert_eq!(entry.accessed, 1_015_200_000);
         assert_eq!(entry.modified, 1_049_522_830, "rounded up to its 2 seconds");
+        // As FILETIMEs (#778), what the kernel gives programs.
+        assert_eq!(
+            entry.file_times(),
+            (filetime::from_unix_ms(981_173_107_890), filetime::from_unix_seconds(1_015_200_000), filetime::from_unix_seconds(1_049_522_830))
+        );
+        let unsaid = crate::fat32::Fat32Entry { created_ms: 0, accessed: 0, modified: 0, ..entry.clone() };
+        assert_eq!(unsaid.file_times(), (0, 0, 0), "a time not said stays 0, not 1970");
         assert_eq!(entry.size, 16, "the rest of the entry as it was");
         assert_eq!(fs.read_file("/Documents/Extracted file.txt").unwrap(), b"7-Zip wrote this");
         // None leaves a time; the volume holds it when mounted again.
-        fs.set_times("/Documents/Extracted file.txt", None, None, Some(1_100_000_000_000)).unwrap();
+        fs.set_times("/Documents/Extracted file.txt", None, None, Some(filetime::from_unix_seconds(1_100_000_000))).unwrap();
         let again = Fat32FileSystem::new(volume.image()).unwrap();
         let listed = again.list("/Documents").unwrap().into_iter().find(|e| e.name == "Extracted file.txt").unwrap();
         assert_eq!((listed.created_ms, listed.accessed, listed.modified), (981_173_107_890, 1_015_200_000, 1_100_000_000));

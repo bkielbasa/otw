@@ -10,9 +10,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use otw_vm::fat32::Fat32FileSystem;
+use otw_vm::fat32::{Fat32Entry, Fat32FileSystem};
 use otw_vm::filesystem::{FileSystem, FsEntry};
-use otw_vm::platform::{FileInfo, System};
+use otw_vm::platform::{filetime, FileInfo, System};
 
 use crate::sync::SpinLock;
 use crate::{apic, io, log};
@@ -116,16 +116,34 @@ fn split_other(path: &str) -> Option<(u8, String)> {
     Some((letter, parts.join("/")))
 }
 
+/// An entry of another drive as the library sees it: its times FILETIMEs
+/// as exact as its file system keeps them (NTFS: 100 ns, #778); a write
+/// time not known is `boot` (a FILETIME).
 fn file_info(entry: FsEntry, boot: u64) -> FileInfo {
     FileInfo {
         name: entry.name,
         directory: entry.directory,
         size: entry.size,
-        modified: if entry.modified != 0 { entry.modified } else { boot },
-        created_ms: entry.created_ms,
+        written: filetime::or(entry.written, boot),
+        created: entry.created,
         accessed: entry.accessed,
         short_name: entry.short_name,
         attributes: entry.attributes,
+    }
+}
+
+/// An entry of drive C: (FAT32) as the library sees it (`file_info`).
+fn fat_info(entry: Fat32Entry, boot: u64) -> FileInfo {
+    let (created, accessed, written) = entry.file_times();
+    FileInfo {
+        directory: entry.is_directory(),
+        size: entry.size as u64,
+        written: filetime::or(written, boot),
+        created,
+        accessed,
+        attributes: u32::from(entry.attributes & otw_vm::fat32::KEPT_ATTRIBUTES),
+        name: entry.name,
+        short_name: entry.short_name,
     }
 }
 
@@ -194,41 +212,28 @@ impl Kernel {
     fn volume_list(&self, path: &str) -> Option<Vec<FileInfo>> {
         let drive = self.drive.as_ref()?;
         let entries = drive.list(path).ok()?;
-        Some(
-            entries
-                .into_iter()
-                .filter(|e| e.name != "." && e.name != "..")
-                .map(|e| FileInfo {
-                    directory: e.is_directory(),
-                    size: e.size as u64,
-                    name: e.name,
-                    modified: if e.modified != 0 { e.modified } else { self.boot_unix_time },
-                    created_ms: e.created_ms,
-                    accessed: e.accessed,
-                    attributes: u32::from(e.attributes & otw_vm::fat32::KEPT_ATTRIBUTES),
-                    short_name: e.short_name,
-                })
-                .collect(),
-        )
+        Some(entries.into_iter().filter(|e| e.name != "." && e.name != "..").map(|e| fat_info(e, self.boot_filetime())).collect())
     }
 
     fn volume_info(&self, path: &str) -> Option<FileInfo> {
         if path.is_empty() {
-            return Some(FileInfo { name: String::new(), directory: true, size: 0, modified: self.boot_unix_time, ..FileInfo::default() });
+            return Some(FileInfo { name: String::new(), directory: true, size: 0, written: self.boot_filetime(), ..FileInfo::default() });
         }
         // The entry alone, not its directory listed (#93: a file in
         // IndexedDB's folder of thousands).
         let entry = self.drive.as_ref()?.entry(path).ok()?;
-        Some(FileInfo {
-            directory: entry.is_directory(),
-            size: entry.size as u64,
-            name: entry.name,
-            modified: if entry.modified != 0 { entry.modified } else { self.boot_unix_time },
-            created_ms: entry.created_ms,
-            accessed: entry.accessed,
-            attributes: u32::from(entry.attributes & otw_vm::fat32::KEPT_ATTRIBUTES),
-            short_name: entry.short_name,
-        })
+        Some(fat_info(entry, self.boot_filetime()))
+    }
+
+    /// When the kernel started, as a FILETIME: the write time of what
+    /// says none.
+    fn boot_filetime(&self) -> u64 {
+        filetime::from_unix_seconds(self.boot_unix_time)
+    }
+
+    /// Now, as a FILETIME.
+    fn now_filetime(&self) -> u64 {
+        filetime::from_unix_us(self.unix_time_us())
     }
 }
 
@@ -400,7 +405,7 @@ impl System for Kernel {
 
     fn info(&self, path: &str) -> Option<FileInfo> {
         if let Some((fs, rest)) = self.other(path) {
-            return fs.info(&rest).ok().map(|e| file_info(e, self.boot_unix_time));
+            return fs.info(&rest).ok().map(|e| file_info(e, self.boot_filetime()));
         }
         let path = on_drive(path)?;
         if let Some(entry) = self.files.lock().get(&key(&path)) {
@@ -408,19 +413,19 @@ impl System for Kernel {
                 name: name.clone(),
                 directory: false,
                 size: data.len() as u64,
-                modified: self.unix_time(),
+                written: self.now_filetime(),
                 ..FileInfo::default()
             });
         }
         if self.directories.lock().contains(&key(&path)) {
-            return Some(FileInfo { name: name(&path).to_string(), directory: true, size: 0, modified: self.unix_time(), ..FileInfo::default() });
+            return Some(FileInfo { name: name(&path).to_string(), directory: true, size: 0, written: self.now_filetime(), ..FileInfo::default() });
         }
         self.volume_info(&path)
     }
 
     fn list(&self, path: &str) -> Option<Vec<FileInfo>> {
         if let Some((fs, rest)) = self.other(path) {
-            return fs.list(&rest).ok().map(|entries| entries.into_iter().map(|e| file_info(e, self.boot_unix_time)).collect());
+            return fs.list(&rest).ok().map(|entries| entries.into_iter().map(|e| file_info(e, self.boot_filetime())).collect());
         }
         let path = on_drive(path)?;
         let k = key(&path);
@@ -436,13 +441,13 @@ impl System for Kernel {
             let short = &p[prefix.len()..];
             entries.retain(|e| !e.name.eq_ignore_ascii_case(short));
             if let Some((name, data)) = entry {
-                entries.push(FileInfo { name: name.clone(), directory: false, size: data.len() as u64, modified: self.unix_time(), ..FileInfo::default() });
+                entries.push(FileInfo { name: name.clone(), directory: false, size: data.len() as u64, written: self.now_filetime(), ..FileInfo::default() });
             }
         }
         for p in self.directories.lock().iter().filter(|p| direct(p)) {
             let short = &p[prefix.len()..];
             if !entries.iter().any(|e| e.name.eq_ignore_ascii_case(short)) {
-                entries.push(FileInfo { name: short.to_string(), directory: true, size: 0, modified: self.unix_time(), ..FileInfo::default() });
+                entries.push(FileInfo { name: short.to_string(), directory: true, size: 0, written: self.now_filetime(), ..FileInfo::default() });
             }
         }
         Some(entries)
@@ -488,15 +493,15 @@ impl System for Kernel {
         true
     }
 
-    fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> bool {
+    fn set_times(&self, path: &str, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
         if let Some((fs, rest)) = self.other(path) {
-            return Self::other_result("setting times of", path, fs.set_times(&rest, created_ms, accessed_ms, written_ms));
+            return Self::other_result("setting times of", path, fs.set_times(&rest, created, accessed, written));
         }
         let Some(path) = on_drive(path) else { return false };
         // (Files kept in memory over a drive that cannot be written keep
         // no times.)
         match self.writable_drive() {
-            Some(drive) => drive.set_times(&path, created_ms, accessed_ms, written_ms).map_or_else(|e| note_failure("setting times of", &path, e), |()| true),
+            Some(drive) => drive.set_times(&path, created, accessed, written).map_or_else(|e| note_failure("setting times of", &path, e), |()| true),
             None => false,
         }
     }
