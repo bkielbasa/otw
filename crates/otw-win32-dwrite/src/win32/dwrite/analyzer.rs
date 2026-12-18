@@ -329,7 +329,9 @@ pub(crate) fn bidi_strengths(text: &[u16], legacy: bool) -> Vec<u8> {
 /// the embeddings and overrides by rules X1-X8 (#808), paired brackets
 /// by rule N0 (#813); the isolates neutral, as Windows' DirectWrite has
 /// them. Text without those gets the levels Unicode's weak, neutral and
-/// implicit rules give the whole paragraph, as before.
+/// implicit rules give the whole paragraph, as before. All of it is what
+/// Windows answered (#818: the oracle's lines in
+/// `bidi_runs_with_marks_embeddings_and_brackets_are_windows`).
 pub(crate) fn bidi_resolve(text: &[u16], rtl: bool, legacy: bool) -> super::bidi::Resolved {
     let options = super::bidi::Options { base: u8::from(rtl), legacy, brackets: true, direct_write: true, ..Default::default() };
     super::bidi::resolve(text, &options)
@@ -1063,7 +1065,8 @@ fn placements(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], gdi: bo
 mod tests {
     //! The expected values are what Windows 11's DirectWrite answered for
     //! the same strings and LiberationSans (fonts/), recorded by
-    //! scripts/windows-oracle/textanalyzer.cpp (run 49656817041).
+    //! scripts/windows-oracle/textanalyzer.cpp (run 49656817041; the
+    //! AnalyzeBidi lines of #818's strings: run 50305170450).
     use super::*;
     use crate::win32::nt6::testing::Sparse;
 
@@ -1129,6 +1132,73 @@ mod tests {
         assert_eq!(bidi_runs("\u{391}\u{3B2}\u{3B3} \u{416}\u{436} \u{627}\u{644}", true), [(0, 6, 2), (6, 3, 1)]);
         assert_eq!(bidi_runs("\u{AD}\u{200B}\u{A0} \u{2028}z", true), [(0, 5, 1), (5, 1, 2)]);
         assert_eq!(bidi_runs("e\u{301} \u{1F600} A", true), [(0, 7, 2)]);
+    }
+
+    /// AnalyzeBidi's runs as the oracle prints them: (first unit, units,
+    /// explicit level, resolved level), a run per pair of levels.
+    fn bidi_level_runs(text: &str, rtl: bool) -> Vec<(usize, usize, u8, u8)> {
+        let resolved = bidi_resolve(&units(text), rtl, false);
+        let mut runs: Vec<(usize, usize, u8, u8)> = Vec::new();
+        for (i, (&level, &explicit)) in resolved.levels.iter().zip(&resolved.explicit).enumerate() {
+            match runs.last_mut() {
+                Some(run) if (run.2, run.3) == (explicit, level) => run.1 += 1,
+                _ => runs.push((i, 1, explicit, level)),
+            }
+        }
+        runs
+    }
+
+    /// Windows-oracle data (#818): every `bidi START LENGTH explicit=E
+    /// resolved=R` line scripts/windows-oracle/textanalyzer.cpp printed
+    /// on Windows Server 2025 (10.0.26100.34034), run 50305170450 of
+    /// 2026-12-18 (https://github.com/bkielbasa/otw/actions/runs/50305170450),
+    /// per text and paragraph direction. It settles what Wine's tests
+    /// left open: LRO and RLO report the level they start, like LRE and
+    /// RLE, and resolve to the level before them; LRM, RLM and ALM are
+    /// strong; the isolates are neutrals; and DirectWrite does pair
+    /// brackets (rule N0: without it "a (b HEBREW) HEBREW" would end
+    /// 1 1 1 left to right, and Windows answers 1 0 0 1).
+    #[test]
+    fn bidi_runs_with_marks_embeddings_and_brackets_are_windows() {
+        type Runs = &'static [(usize, usize, u8, u8)];
+        let measured: &[(&str, Runs, Runs)] = &[
+            ("Hello from WPF", &[(0, 14, 0, 0)], &[(0, 14, 1, 2)]),
+            ("Clicks: 0", &[(0, 9, 0, 0)], &[(0, 9, 1, 2)]),
+            ("a b\r\nc\td", &[(0, 8, 0, 0)], &[(0, 3, 1, 2), (3, 2, 1, 1), (5, 1, 1, 2), (6, 1, 1, 1), (7, 1, 1, 2)]),
+            ("abc 123 \u{5E9}\u{5DC}\u{5D5}\u{5DD}!", &[(0, 8, 0, 0), (8, 4, 0, 1), (12, 1, 0, 0)], &[(0, 7, 1, 2), (7, 6, 1, 1)]),
+            ("\u{65E5}\u{672C}\u{8A9E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}.", &[(0, 8, 0, 0)], &[(0, 7, 1, 2), (7, 1, 1, 1)]),
+            ("x-y (z) \"q\", 3.5%", &[(0, 17, 0, 0)], &[(0, 17, 1, 2)]),
+            ("e\u{301} \u{1F600} A", &[(0, 7, 0, 0)], &[(0, 7, 1, 2)]),
+            ("\u{391}\u{3B2}\u{3B3} \u{416}\u{436} \u{627}\u{644}", &[(0, 7, 0, 0), (7, 2, 0, 1)], &[(0, 6, 1, 2), (6, 3, 1, 1)]),
+            ("\u{AD}\u{200B}\u{A0} \u{2028}z", &[(0, 6, 0, 0)], &[(0, 5, 1, 1), (5, 1, 1, 2)]),
+            // HEBREW ! RLM; abc ! LRM; ALM 1 2.
+            ("\u{5D0}\u{5D1}\u{5D2}!\u{200F}", &[(0, 5, 0, 1)], &[(0, 5, 1, 1)]),
+            ("abc!\u{200E}", &[(0, 5, 0, 0)], &[(0, 5, 1, 2)]),
+            ("\u{61C}12", &[(0, 1, 0, 1), (1, 2, 0, 2)], &[(0, 1, 1, 1), (1, 2, 1, 2)]),
+            // a RLE b c PDF d.
+            ("a\u{202B}b c\u{202C}d", &[(0, 1, 0, 0), (1, 1, 1, 0), (2, 4, 1, 2), (6, 1, 0, 0)], &[(0, 1, 1, 2), (1, 1, 3, 2), (2, 4, 3, 4), (6, 1, 1, 2)]),
+            // x RLO abc PDF y.
+            ("x\u{202E}abc\u{202C}y", &[(0, 1, 0, 0), (1, 1, 1, 0), (2, 4, 1, 1), (6, 1, 0, 0)], &[(0, 1, 1, 2), (1, 1, 3, 2), (2, 4, 3, 3), (6, 1, 1, 2)]),
+            // HEBREW LRE HEBREW 1 PDF: the PDF at the end keeps its level.
+            ("\u{5D0}\u{202A}\u{5D1} 1\u{202C}", &[(0, 1, 0, 1), (1, 1, 2, 1), (2, 2, 2, 3), (4, 2, 2, 4)], &[(0, 1, 1, 1), (1, 1, 2, 1), (2, 2, 2, 3), (4, 2, 2, 4)]),
+            // a RLI b PDI c: one neutral run.
+            ("a \u{2067}b\u{2069} c", &[(0, 7, 0, 0)], &[(0, 7, 1, 2)]),
+            // Paired brackets (N0).
+            ("a (b \u{5D0}) \u{5D1}", &[(0, 5, 0, 0), (5, 1, 0, 1), (6, 2, 0, 0), (8, 1, 0, 1)], &[(0, 1, 1, 2), (1, 2, 1, 1), (3, 1, 1, 2), (4, 5, 1, 1)]),
+            ("\u{5D0}\u{5D1}(\u{5D2}\u{5D3}[&ef]!)gh", &[(0, 2, 0, 1), (2, 1, 0, 0), (3, 2, 0, 1), (5, 9, 0, 0)], &[(0, 7, 1, 1), (7, 2, 1, 2), (9, 3, 1, 1), (12, 2, 1, 2)]),
+            ("\u{627}\u{644} book(s)", &[(0, 2, 0, 1), (2, 8, 0, 0)], &[(0, 3, 1, 1), (3, 7, 1, 2)]),
+            ("", &[], &[]),
+        ];
+        let mut wrong = Vec::new();
+        for &(text, ltr, rtl) in measured {
+            for (direction, want) in [(false, ltr), (true, rtl)] {
+                let got = bidi_level_runs(text, direction);
+                if got != want {
+                    wrong.push(format!("{:04x?} rtl {direction}: OTW {got:?}, Windows {want:?}", units(text)));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

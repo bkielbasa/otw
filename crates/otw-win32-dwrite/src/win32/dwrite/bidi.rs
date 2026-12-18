@@ -25,7 +25,12 @@
 //! test_AnalyzeBidi, which pass on Windows) show: the isolates are
 //! neutrals there ("RLI a b PDI" all at level 0, explicit levels too),
 //! and an embedding code at the end keeps the level before it ("LRE a b
-//! PDF": 0 2 2 2).
+//! PDF": 0 2 2 2). Measured on Windows itself (#818,
+//! scripts/windows-oracle/textanalyzer.cpp, run 50305170450; the lines
+//! are in the analyzer's tests): the same, and that DirectWrite pairs
+//! brackets (N0) although it has no isolates, that LRO and RLO report
+//! the level they start as LRE and RLE do, and that LRM, RLM and ALM
+//! are strong.
 
 #[allow(unused_imports)]
 use crate::platform as std;

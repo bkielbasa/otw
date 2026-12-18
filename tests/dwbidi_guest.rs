@@ -6,7 +6,9 @@
 //! brackets (rule N0), check every code unit's explicit and resolved
 //! level, order each line by them and check that GDI's TextOutW of the
 //! logical text draws the same pixels. Exit code: the number of failed
-//! checks; each prints a FAIL line.
+//! checks; each prints a FAIL line. The levels it expects for the
+//! strings Windows was asked (#818, windows-oracle run 50305170450) are
+//! the ones Windows answered; the analyzer's unit tests hold those lines.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
