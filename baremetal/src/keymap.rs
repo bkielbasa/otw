@@ -370,6 +370,37 @@ pub enum Logo {
     Shortcut(Key),
 }
 
+/// Ctrl+Alt+Del, the secure attention sequence, as the keys are pressed
+/// (before any program's low-level hook is asked about them, #814): as on
+/// Windows, no hook can take it, nor the Ctrl or Alt a hook swallowed, so
+/// the keys are followed as they are, not as the programs saw them. The
+/// Del of the sequence (the grey one or the keypad's) goes up unseen too.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SecureAttention {
+    ctrl: [bool; 2],
+    alt: [bool; 2],
+    del: bool,
+}
+
+impl SecureAttention {
+    /// A key as it was pressed: whether it is the sequence's (its Del
+    /// going down with Ctrl and Alt held, or that Del going up).
+    pub fn key(&mut self, scan: u8, extended: bool, released: bool) -> bool {
+        let side = usize::from(extended);
+        match scan {
+            0x1D => self.ctrl[side] = !released,
+            0x38 => self.alt[side] = !released,
+            0x53 if released => return core::mem::take(&mut self.del),
+            0x53 if self.ctrl.contains(&true) && self.alt.contains(&true) => {
+                self.del = true;
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
 /// The logo key, as Windows has it: alone, it opens the Start menu when
 /// it is let go; with another key (Win+A, Win+B, Win+Alt+D) it is a
 /// shortcut, and the menu does not open. Programs see neither.
@@ -422,6 +453,23 @@ fn keypad_index(scan: u8) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ctrl+Alt+Del is followed by the keys as pressed (#814): either
+    /// Ctrl and Alt, the grey Del or the keypad's; its Del's release is
+    /// the sequence's too; Del alone, or after the modifiers went up, not.
+    #[test]
+    fn secure_attention_follows_the_keys_as_pressed() {
+        let mut sas = SecureAttention::default();
+        assert!(!sas.key(0x53, true, false) && !sas.key(0x53, true, true), "Del alone");
+        assert!(!sas.key(0x1D, false, false) && !sas.key(0x38, true, false));
+        assert!(sas.key(0x53, true, false), "right Alt, left Ctrl, grey Del");
+        assert!(sas.key(0x53, true, true), "its release");
+        assert!(sas.key(0x53, false, false), "the keypad's Del");
+        sas.key(0x1D, false, true);
+        assert!(sas.key(0x53, false, true), "released after Ctrl: still the sequence's");
+        assert!(!sas.key(0x53, false, false), "Alt alone");
+        assert!(!sas.key(0x53, false, true));
+    }
 
     fn press(keyboard: &mut Keyboard, scan: u8) -> bool {
         let changed = keyboard.key(scan, false, false);

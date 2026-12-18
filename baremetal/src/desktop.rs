@@ -38,6 +38,11 @@ struct Input8042 {
     /// The right Alt went down as AltGr: programs got a Ctrl with it,
     /// which goes up with it (#505).
     altgr_ctrl: bool,
+    /// Ctrl+Alt+Del, by the keys as pressed: no hook takes it (#814).
+    secure: crate::keymap::SecureAttention,
+    /// Where the pointer and the buttons will be once the mouse's held
+    /// events went (the next report moves on from there, #814).
+    held_pointer: Option<((i32, i32), u8)>,
 }
 
 /// A program on the desktop: its windows, and where its input goes.
@@ -86,15 +91,23 @@ static UPDATER_RUNNING: core::sync::atomic::AtomicBool = core::sync::atomic::Ato
 /// Messages to show (title, text): how programs ended.
 static NOTICES: otw_vm::platform::sync::Mutex<Vec<(String, String)>> = otw_vm::platform::sync::Mutex::new(Vec::new());
 
-/// Input held while the low-level hooks are asked about it (#803): each
-/// event with the program it goes to (None: as `to_program` finds it),
-/// and the asking about the first.
-struct HeldInput {
-    queue: alloc::collections::VecDeque<(Option<u64>, RawInput, Info)>,
-    asking: Option<llhook::Asking>,
+/// What waits while the low-level hooks are asked about it (#803,
+/// #814), in order.
+#[derive(Clone, Copy, Debug)]
+enum HeldEvent {
+    /// Input for a program (by the desktop's id; None: as
+    /// `route_to_program` finds it): SendInput's, the shell's pastes.
+    Program(Option<u64>, RawInput),
+    /// A key from the keyboard (its scan code byte), before the desktop
+    /// decided anything about it: the shell's shortcuts and the Win key
+    /// go past the hooks too, as on Windows.
+    Key { code: u8, extended: bool },
+    /// The mouse's, one event each (`llhook::pointer_events`), before
+    /// the shell or a program has it: taskbar clicks too.
+    Mouse(RawInput),
 }
-static HELD: otw_vm::platform::sync::Mutex<HeldInput> =
-    otw_vm::platform::sync::Mutex::new(HeldInput { queue: alloc::collections::VecDeque::new(), asking: None });
+
+static HELD: otw_vm::platform::sync::Mutex<llhook::Held<HeldEvent>> = otw_vm::platform::sync::Mutex::new(llhook::Held::new());
 
 /// Whether `HELD` has input (a look without its lock).
 static HOLDING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
@@ -320,6 +333,10 @@ pub struct Desktop {
     pointer_program: core::cell::Cell<Option<u64>>,
     /// When the last step began (OTW_PROFILE).
     last_step: u64,
+    /// The event the desktop carries out now went past the low-level
+    /// hooks already (#814): the input it makes for programs goes to them
+    /// at once.
+    hooks_asked: core::cell::Cell<bool>,
     /// When a key went to a program that no frame has shown since
     /// (OTW_PROFILE).
     key_at: Option<u64>,
@@ -411,6 +428,8 @@ pub fn run(system: &System) -> ! {
             logo: crate::keymap::LogoKey::default(),
             altgr_ctrl: false,
             extended: false,
+            secure: crate::keymap::SecureAttention::default(),
+            held_pointer: None,
         },
         frame: Surface::new(width as i32, height as i32, 24),
         background: Surface::new(width as i32, height as i32, 24),
@@ -433,6 +452,7 @@ pub fn run(system: &System) -> ! {
         program_pressed: false,
         pointer_program: core::cell::Cell::new(None),
         last_step: 0,
+        hooks_asked: core::cell::Cell::new(false),
         key_at: None,
         ending: None,
         delayed: None,
@@ -813,12 +833,14 @@ impl Desktop {
             }
             self.to_programs(None, event, info);
         }
-        self.release_held();
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
+        self.dirty |= self.release_held();
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
             self.dirty |= self.handle(byte);
         }
+        // (The hooks asked about what came at once.)
+        self.dirty |= self.release_held();
         self.dirty |= self.shell.clock_changed();
         static LAST_REPORT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
         // The status and profile reports run on a task of their own
@@ -1382,8 +1404,14 @@ impl Desktop {
     /// asks every program's WH_KEYBOARD_LL or WH_MOUSE_LL hooks (on the
     /// threads that set them, `llhook`) before the event is anyone's,
     /// holding it (and the input after it) meanwhile; a refused one is
-    /// gone for everyone. Without such a hook it goes at once.
+    /// gone for everyone. Without such a hook it goes at once, and so
+    /// does what the desktop makes of an event that went past the hooks
+    /// already (the keyboard's and the mouse's, #814).
     fn to_programs(&self, id: Option<u64>, event: RawInput, info: Info) {
+        if self.hooks_asked.get() {
+            self.route(id, event);
+            return;
+        }
         // (No hook and nothing held: one look at two counters.)
         if !llhook::hooked(&event) && !HOLDING.load(Ordering::Acquire) {
             self.route(id, event);
@@ -1391,15 +1419,31 @@ impl Desktop {
         }
         {
             let mut held = HELD.lock().unwrap();
-            HOLDING.store(true, Ordering::Release);
-            if held.queue.is_empty() && !llhook::hooked(&event) {
+            if !held.must_hold(Some(&event)) {
                 drop(held);
                 self.route(id, event);
                 return;
             }
-            held.queue.push_back((id, event, info));
+            held.push(HeldEvent::Program(id, event), Some((event, info)));
+            HOLDING.store(true, Ordering::Release);
         }
-        self.release_held();
+        // (Let go at the desktop's next look, `release_held`.)
+    }
+
+    /// Hold an event of the keyboard's or the mouse's (`event`: what the
+    /// hooks are asked about, None: nothing) while the hooks are asked,
+    /// or while input is held before it. Whether it was held.
+    fn hold(&self, item: HeldEvent, event: Option<RawInput>) -> bool {
+        if !HOLDING.load(Ordering::Acquire) && !event.as_ref().is_some_and(llhook::hooked) {
+            return false;
+        }
+        let mut held = HELD.lock().unwrap();
+        if !held.must_hold(event.as_ref()) {
+            return false;
+        }
+        held.push(item, event.map(|event| (event, Info::default())));
+        HOLDING.store(true, Ordering::Release);
+        true
     }
 
     fn route(&self, id: Option<u64>, event: RawInput) {
@@ -1410,40 +1454,44 @@ impl Desktop {
     }
 
     /// The held input the hooks have answered for (or whose time is up),
-    /// in order, routed or dropped; the first still waiting holds the rest.
-    fn release_held(&self) {
+    /// in order, carried out or dropped; the first still waiting holds the
+    /// rest. Whether the screen changed.
+    fn release_held(&mut self) -> bool {
         if !HOLDING.load(Ordering::Acquire) {
-            return;
+            return false;
         }
+        let mut changed = false;
         loop {
-            let (id, event, verdict) = {
+            let next = {
                 let mut held = HELD.lock().unwrap();
-                let Some(&(id, event, info)) = held.queue.front() else {
+                let next = held.next(otw_vm::win32::clock::uptime_ms());
+                if held.is_empty() {
                     HOLDING.store(false, Ordering::Release);
-                    return;
-                };
-                let now = otw_vm::win32::clock::uptime_ms();
-                let asking = held.asking.take().or_else(|| llhook::ask(&event, info, 0, now));
-                let verdict = match asking {
-                    None => llhook::Verdict::Pass,
-                    Some(mut asking) => {
-                        let verdict = llhook::poll(&mut asking, now);
-                        if verdict == llhook::Verdict::Pending {
-                            held.asking = Some(asking);
-                            return;
-                        }
-                        verdict
-                    }
-                };
-                held.queue.pop_front();
-                (id, event, verdict)
+                }
+                next
+            };
+            let Some((item, verdict)) = next else {
+                if !HOLDING.load(Ordering::Acquire) {
+                    self.input.held_pointer = None;
+                }
+                return changed;
             };
             if trace_hooks() && verdict == llhook::Verdict::Refused {
-                log!("OTW kernel: [input] {event:?} refused by a low-level hook");
+                log!("OTW kernel: [input] {item:?} refused by a low-level hook");
             }
-            if verdict == llhook::Verdict::Pass {
-                self.route(id, event);
+            if verdict != llhook::Verdict::Pass {
+                continue;
             }
+            self.hooks_asked.set(true);
+            changed |= match item {
+                HeldEvent::Program(id, event) => {
+                    self.route(id, event);
+                    false
+                }
+                HeldEvent::Key { code, extended } => self.key_now(code, extended),
+                HeldEvent::Mouse(event) => self.mouse_event(event),
+            };
+            self.hooks_asked.set(false);
         }
     }
 
@@ -1594,14 +1642,17 @@ impl Desktop {
                         if (r.wheel != 0 || r.pan != 0 || r.buttons != self.input.buttons) && trace() {
                             log!("OTW kernel: [input] PS/2 mouse packet {:02x?}: {r:?}", self.input.mouse.packet());
                         }
-                        let (x, y) = self.input.pointer;
+                        let (x, y) = self.pointer_base();
                         self.pointer(x + r.dx, y + r.dy, r.buttons, r.wheel, r.pan)
                     }
                     None => false,
                 }
             }
             // USB mice and tablets (`crate::usb`).
-            Input::Pointer { dx, dy, wheel, pan, buttons } => self.pointer(self.input.pointer.0 + dx, self.input.pointer.1 + dy, buttons, wheel, pan),
+            Input::Pointer { dx, dy, wheel, pan, buttons } => {
+                let (x, y) = self.pointer_base();
+                self.pointer(x + dx, y + dy, buttons, wheel, pan)
+            }
             Input::Tablet { x, y, wheel, pan, buttons } => {
                 let scale = |v: u16, size: i32| (v as i64 * (size as i64 - 1) / 0x7FFF) as i32;
                 self.pointer(scale(x, width), scale(y, height), buttons, wheel, pan)
@@ -1614,10 +1665,64 @@ impl Desktop {
         }
     }
 
+    /// Where a relative move goes on from: the pointer, or where the
+    /// held moves take it (#814).
+    fn pointer_base(&self) -> (i32, i32) {
+        self.input.held_pointer.map_or(self.input.pointer, |(at, _)| at)
+    }
+
+    /// The mouse's report: the pointer at (x, y) (kept on the screen)
+    /// with `flags`' buttons down (bit 0 left, 1 right, 2 middle), the
+    /// wheel turned `wheel` notches (away from the user) and `pan` to the
+    /// right. With a WH_MOUSE_LL hook (or input held) each of its events
+    /// is held until the hooks let it go, before the shell or a program
+    /// has it (#814): a click on the taskbar goes past them too.
+    fn pointer(&mut self, x: i32, y: i32, flags: u8, wheel: i32, pan: i32) -> bool {
+        let (x, y) = (x.clamp(0, self.width - 1), y.clamp(0, self.height - 1));
+        if !HOLDING.load(Ordering::Acquire) && !llhook::active(llhook::WH_MOUSE_LL) {
+            return self.pointer_now(x, y, flags, wheel, pan);
+        }
+        let (from, before) = self.input.held_pointer.unwrap_or((self.input.pointer, self.input.buttons));
+        let mut changed = false;
+        let mut held = false;
+        for event in llhook::pointer_events(from, before, (x, y), flags & 7, wheel, pan) {
+            if self.hold(HeldEvent::Mouse(event), Some(event)) {
+                held = true;
+            } else {
+                changed |= self.mouse_event(event);
+            }
+        }
+        if held {
+            self.input.held_pointer = Some(((x, y), flags & 7));
+        }
+        changed
+    }
+
+    /// One event of the mouse's, once the hooks let it go (#814).
+    fn mouse_event(&mut self, event: RawInput) -> bool {
+        let buttons = self.input.buttons;
+        match event {
+            RawInput::Move { x, y } => self.pointer_now(x, y, buttons, 0, 0),
+            RawInput::Button { x, y, button, down } => {
+                let bit = 1u8 << button.min(2);
+                self.pointer_now(x, y, if down { buttons | bit } else { buttons & !bit }, 0, 0)
+            }
+            RawInput::Wheel { x, y, delta, horizontal } => {
+                let notches = delta / WHEEL_DELTA;
+                if horizontal {
+                    self.pointer_now(x, y, buttons, 0, notches)
+                } else {
+                    self.pointer_now(x, y, buttons, notches, 0)
+                }
+            }
+            RawInput::Key { .. } | RawInput::Layout { .. } => false,
+        }
+    }
+
     /// The pointer is at (x, y) (kept on the screen) with `flags`' buttons
     /// down (bit 0 left, 1 right, 2 middle), the wheel turned `wheel`
     /// notches (away from the user) and `pan` to the right.
-    fn pointer(&mut self, x: i32, y: i32, flags: u8, wheel: i32, pan: i32) -> bool {
+    fn pointer_now(&mut self, x: i32, y: i32, flags: u8, wheel: i32, pan: i32) -> bool {
         let (width, height) = (self.width, self.height);
         let input = &mut self.input;
         let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
@@ -1796,19 +1901,40 @@ impl Desktop {
         true
     }
 
-    /// A scan code byte (set 1) from a keyboard; then the layout switch
-    /// it asked for, if it did, before the next key.
+    /// A scan code byte (set 1) from a keyboard. With a WH_KEYBOARD_LL
+    /// hook (or input held) it is held until the hooks let it go, before
+    /// the desktop decides anything about it (#814): a hook sees the Win
+    /// key and the shell's shortcuts, and may swallow them. Ctrl+Alt+Del
+    /// is the system's at once, past every hook, as on Windows.
     fn key(&mut self, code: u8) -> bool {
-        let changed = self.key_event(code);
-        self.apply_layout_switch() || changed
-    }
-
-    fn key_event(&mut self, code: u8) -> bool {
         let extended = core::mem::take(&mut self.input.extended);
         // The PS/2 keyboard's answers to the lights' command, not keys.
         if !extended && matches!(code, 0xFA | 0xFE) {
             return false;
         }
+        let released = code & 0x80 != 0;
+        let scan = code & 0x7F;
+        if self.input.secure.key(scan, extended, released) {
+            if !released {
+                self.shell.security_options();
+            }
+            return !released;
+        }
+        let event = self.input.keyboard.virtual_key(scan, extended).map(|vk| RawInput::Key { vk, down: !released, ch: None, origin: None });
+        if self.hold(HeldEvent::Key { code, extended }, event) {
+            return false;
+        }
+        self.key_now(code, extended)
+    }
+
+    /// A key, carried out; then the layout switch it asked for, if it
+    /// did, before the next key.
+    fn key_now(&mut self, code: u8, extended: bool) -> bool {
+        let changed = self.key_event(code, extended);
+        self.apply_layout_switch() || changed
+    }
+
+    fn key_event(&mut self, code: u8, extended: bool) -> bool {
         let released = code & 0x80 != 0;
         let scan = code & 0x7F;
         // Keys type in the layout of what has the keyboard.

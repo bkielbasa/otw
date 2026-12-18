@@ -700,6 +700,90 @@ fn onward(pid: u32, thread: u32, kind: i32, wparam: u32, fields: Option<&[u64]>,
     }
 }
 
+/// Input held while the low-level hooks are asked about it, in order
+/// (the bare-metal desktop's, #803, #814): each item with the event the
+/// hooks see (None: one they are not asked about, which waits only for
+/// the input before it). The desktop holds the hardware's events here
+/// before it decides anything about them, the shell's own shortcuts
+/// included, as Windows' raw input thread asks the hooks before its hot
+/// keys, Alt+Tab or the Win key are looked at: a refused event is gone
+/// for the shell too. A hung hook holds it no longer than its
+/// LowLevelHooksTimeout ([`poll`]).
+#[derive(Debug)]
+pub struct Held<T> {
+    queue: alloc::collections::VecDeque<(T, Option<(RawInput, Info)>)>,
+    asking: Option<Asking>,
+}
+
+impl<T> Default for Held<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> Held<T> {
+    pub const fn new() -> Self {
+        Held { queue: alloc::collections::VecDeque::new(), asking: None }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    /// Whether input with `event` must wait here: input is held before
+    /// it, or a hook is to be asked about it.
+    pub fn must_hold(&self, event: Option<&RawInput>) -> bool {
+        !self.queue.is_empty() || event.is_some_and(hooked)
+    }
+
+    pub fn push(&mut self, item: T, event: Option<(RawInput, Info)>) {
+        self.queue.push_back((item, event));
+    }
+
+    /// The first item, once the hooks answered for it (or it needed no
+    /// asking): Pass, it goes on; Refused, it is gone. None: it still
+    /// waits (and the rest behind it), or nothing is held.
+    pub fn next(&mut self, now_ms: u64) -> Option<(T, Verdict)> {
+        let &(_, event) = self.queue.front()?;
+        let asking = self.asking.take().or_else(|| event.and_then(|(event, info)| ask(&event, info, 0, now_ms)));
+        let verdict = match asking {
+            None => Verdict::Pass,
+            Some(mut asking) => match poll(&mut asking, now_ms) {
+                Verdict::Pending => {
+                    self.asking = Some(asking);
+                    return None;
+                }
+                verdict => verdict,
+            },
+        };
+        let (item, _) = self.queue.pop_front()?;
+        Some((item, verdict))
+    }
+}
+
+/// What the hooks see of a mouse report (the pointer moved from `from`
+/// to `to`, the buttons from `before` to `flags`: bit 0 left, 1 right,
+/// 2 middle; the wheel turned `wheel` notches, `pan` to the right): one
+/// event each, the move first, as Windows' mouse input makes them.
+pub fn pointer_events(from: (i32, i32), before: u8, to: (i32, i32), flags: u8, wheel: i32, pan: i32) -> Vec<RawInput> {
+    let (x, y) = to;
+    let mut events = Vec::new();
+    if to != from {
+        events.push(RawInput::Move { x, y });
+    }
+    for (bit, button) in [(1u8, 0u8), (2, 1), (4, 2)] {
+        if (flags ^ before) & bit != 0 {
+            events.push(RawInput::Button { x, y, button, down: flags & bit != 0 });
+        }
+    }
+    for (notches, horizontal) in [(wheel, false), (pan, true)] {
+        if notches != 0 {
+            events.push(RawInput::Wheel { x, y, delta: notches * crate::win32::user::WHEEL_DELTA, horizontal });
+        }
+    }
+    events
+}
+
 /// The process's input held while the hooks are asked (the headless
 /// runner's script, SendInput without a desktop): asked about in order,
 /// one at a time as the program's input runs out, each into the input
@@ -992,6 +1076,64 @@ mod tests {
         assert_eq!(fields, vec![50, 60, 0xFF88_0000, u64::from(LLMHF_INJECTED), 9, 0x1234_5678_9ABC]);
         let (_, wparam, fields) = describe(&mut r, &RawInput::Button { x: 1, y: 2, button: 1, down: true }, Info::default(), 9).unwrap();
         assert_eq!((wparam, fields[3]), (0x0204, 0));
+    }
+
+    /// The desktop's held input (#814): without hooks it goes at once;
+    /// with one, the keyboard's event waits for the hook's answer and the
+    /// input behind it (a move no hook is asked about) waits behind it; a
+    /// refused one is gone, for the shell too.
+    #[test]
+    fn held_input_waits_for_the_hooks_in_order() {
+        let _desktop = TestDesktop::new();
+        let mut held: Held<&str> = Held::new();
+        let win = key(0x5B, true);
+        assert!(!held.must_hold(Some(&win)) && !held.must_hold(None));
+        held.push("start", Some((win, Info::default())));
+        assert_eq!(held.next(0), Some(("start", Verdict::Pass)));
+        assert_eq!(held.next(0), None);
+
+        register(7, 70, 0x100, WH_KEYBOARD_LL, 1000);
+        assert!(held.must_hold(Some(&win)));
+        let click = RawInput::Button { x: 10, y: 760, button: 0, down: true };
+        assert!(!held.must_hold(Some(&click)), "no mouse hook");
+        held.push("win down", Some((win, Info::default())));
+        assert!(held.must_hold(Some(&click)) && held.must_hold(None), "behind held input");
+        held.push("taskbar click", Some((click, Info::default())));
+        held.push("unasked", None);
+        assert_eq!(held.next(0), None, "the hook is asked");
+        assert_eq!(held.next(1), None);
+        let request = with(|r| r.requests.clone());
+        assert_eq!((request.len(), request[0].fields[0]), (1, 0x5B));
+        // The hook swallows the Win key: the shell never sees it.
+        with(|r| r.requests[0].answer = Some(1));
+        assert_eq!(held.next(2), Some(("win down", Verdict::Refused)));
+        assert_eq!(held.next(2), Some(("taskbar click", Verdict::Pass)));
+        assert_eq!(held.next(2), Some(("unasked", Verdict::Pass)));
+        assert!(held.is_empty());
+
+        // A hung hook holds the input no longer than its timeout.
+        held.push("win up", Some((key(0x5B, false), Info::default())));
+        assert_eq!(held.next(10), None);
+        assert_eq!(held.next(1009), None);
+        assert_eq!(held.next(1010), Some(("win up", Verdict::Pass)));
+        assert!(!any(), "the late hook is removed");
+    }
+
+    #[test]
+    fn a_mouse_report_is_one_event_each_for_the_hooks() {
+        let _desktop = TestDesktop::new();
+        assert_eq!(pointer_events((5, 5), 0, (5, 5), 0, 0, 0), vec![]);
+        assert_eq!(
+            pointer_events((5, 5), 0b001, (7, 9), 0b110, -1, 2),
+            vec![
+                RawInput::Move { x: 7, y: 9 },
+                RawInput::Button { x: 7, y: 9, button: 0, down: false },
+                RawInput::Button { x: 7, y: 9, button: 1, down: true },
+                RawInput::Button { x: 7, y: 9, button: 2, down: true },
+                RawInput::Wheel { x: 7, y: 9, delta: -120, horizontal: false },
+                RawInput::Wheel { x: 7, y: 9, delta: 240, horizontal: true },
+            ]
+        );
     }
 
     #[test]
