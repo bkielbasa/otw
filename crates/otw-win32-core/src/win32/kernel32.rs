@@ -405,9 +405,9 @@ pub fn set_host_times(host: &std::path::Path, created: Option<u64>, accessed: Op
 /// `metadata_times` reads them back: the access and write times on every
 /// host, the creation time where the host lets it be set (macOS; Linux
 /// keeps a birth time no call sets, and it is left). On bare metal the
-/// drive keeps them as its file system can (FAT32: the write time to 2
-/// seconds, the creation time to 10 ms, the access date). False if the
-/// times could not be set.
+/// drive keeps them as its file system can (NTFS: to the 100 ns; FAT32:
+/// the write time to 2 seconds, the creation time to 10 ms, the access
+/// date; #778). False if the times could not be set.
 pub fn set_file_times(file: &std::fs::File, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
     const EPOCH: u64 = 116_444_736_000_000_000; // 1970 in FILETIME units
     let time = |filetime: u64| {
@@ -2645,7 +2645,7 @@ mod tests {
     }
 
     /// SetFileTime(-1) on a handle (#752): its own writes leave the time
-    /// as it was, through GetFileTime, GetFileInformationByHandle and
+    /// as it was, through GetFileTime, GetFileInformationByHandle(Ex) and
     /// after it closes; -2 lets them change it again; another handle's
     /// writes are not held.
     #[test]
@@ -2654,7 +2654,7 @@ mod tests {
             let root = crate::win32::crt::TestDir::drive("keep-file-time");
             let (ctx, mut m) = if x64 { crate::win32::nt6::testing::x64() } else { crate::win32::nt6::testing::x86() };
             let k = |m: &mut crate::win32::nt6::testing::Sparse, name: &'static str, args: &[u32]| {
-                if name == "GetFileInformationByHandle" {
+                if name.starts_with("GetFileInformationByHandle") {
                     let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
                     return crate::win32::nt::call(&ctx, m, name, &wide).unwrap().value;
                 }
@@ -2681,6 +2681,9 @@ mod tests {
             assert_eq!(read(&mut m, 0x2310), WRITTEN);
             assert_eq!(k(&mut m, "GetFileInformationByHandle", &[file, 0x2400]), 1);
             assert_eq!(read(&mut m, 0x2400 + 20), WRITTEN, "ftLastWriteTime");
+            // FileBasicInfo: the same write (and change) time (#778).
+            assert_eq!(k(&mut m, "GetFileInformationByHandleEx", &[file, 0, 0x2500, 40]), 1);
+            assert_eq!((read(&mut m, 0x2500 + 16), read(&mut m, 0x2500 + 24)), (WRITTEN, WRITTEN), "LastWriteTime, ChangeTime");
             assert_eq!(k(&mut m, "CloseHandle", &[file]), 1);
             assert_eq!(host(), WRITTEN, "nor did closing");
             assert!(ctx.shared.borrow().kept_times.is_empty(), "gone with the handle");

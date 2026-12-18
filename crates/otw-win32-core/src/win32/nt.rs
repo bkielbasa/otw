@@ -1648,18 +1648,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 6);
                 return ok(0);
             };
-            let filetime = |time: std::io::Result<std::time::SystemTime>| {
-                time.ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_nanos() as u64 / 100 + 116_444_736_000_000_000)
-                    .unwrap_or(116_444_736_000_000_000)
-            };
             let attributes = crate::win32::fileattr::of_handle(ctx, p(0), &metadata);
             let mut bytes = Vec::new();
             match p(1) {
                 0 => {
-                    let modified = filetime(metadata.modified());
-                    for value in [filetime(metadata.created()), filetime(metadata.accessed()), modified, modified] {
+                    // (The times every call reports, with those the handle
+                    // keeps after a -1: #752, #778.)
+                    let (created, accessed, written) = crate::win32::kernel32::handle_times(ctx, p(0), &metadata);
+                    for value in [created, accessed, written, written] {
                         bytes.extend_from_slice(&value.to_le_bytes());
                     }
                     bytes.extend_from_slice(&attributes.to_le_bytes());
