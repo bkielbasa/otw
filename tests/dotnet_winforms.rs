@@ -35,6 +35,9 @@ use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
 
 const APP: &str = "OtwForms";
 
+/// A path the code page cannot say, on the program's command line (#726).
+const UNICODE_ARGUMENT: &str = "C:\\TEMP\\Zażółć 漢字 😀";
+
 /// The published program's folder, built if it is not there and an SDK is.
 fn program_folder() -> Option<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -170,7 +173,9 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let program = format!("C:\\{APP}\\{APP}.exe");
-    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt").as_bytes(), shared).unwrap();
+    // (#726: its second argument a path named in Polish, Japanese and an
+    // emoji, which it gets whole.)
+    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt \"{UNICODE_ARGUMENT}\"").as_bytes(), shared).unwrap();
     let exit = vm.run().expect("it exits cleanly").exit_code;
 
     let report = fs::read_to_string(drive.join("TEMP/report.txt")).expect("the program's report");
@@ -197,6 +202,16 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let folder = drive.join("TEMP/Zażółć 漢字");
         assert_eq!(fs::read_to_string(folder.join("Żółw.txt")).unwrap(), "Zażółć gęślą jaźń");
         assert!(folder.join("kopia ę.txt").is_file());
+    }
+    // #726, #728: the path on its command line reaches it whole (Main's
+    // args, Environment.GetCommandLineArgs, Environment.CommandLine), and
+    // the registry gives back what it set whole. (A program built before
+    // this has no such lines.)
+    if let Some(line) = lines.iter().find_map(|line| line.strip_prefix("uniargs ")) {
+        assert_eq!(line, format!("{UNICODE_ARGUMENT}|{UNICODE_ARGUMENT}|whole"), "{report}");
+    }
+    if let Some(line) = lines.iter().find_map(|line| line.strip_prefix("uniregistry ")) {
+        assert_eq!(line, format!("{UNICODE_ARGUMENT}|Żółw,漢字,😀|Żółw 漢字"), "{report}");
     }
     // Where each control is on the screen: (x, y, width, height).
     let places: HashMap<&str, [i32; 4]> = lines

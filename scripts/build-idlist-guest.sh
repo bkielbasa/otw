@@ -13,7 +13,7 @@ source "$ROOT/scripts/toolchain.sh"
 ensure_llvm_mingw
 
 mkdir -p "$OUT"
-libs=(-lole32 -lshell32 -luser32 -lgdi32 -luuid)
+libs=(-lole32 -lshell32 -luser32 -lgdi32 -luuid -ladvapi32)
 "$MINGW/bin/x86_64-w64-mingw32-clang" -O1 -Wall -Wl,--subsystem,console \
   -o "$OUT/IDLIST.EXE" "$ROOT/scripts/guests/idlist.c" "${libs[@]}"
 "$MINGW/bin/i686-w64-mingw32-clang" -O1 -Wall -Wl,--subsystem,console \

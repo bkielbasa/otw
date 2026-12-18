@@ -7,7 +7,13 @@
  * shell extensions do.
  *
  *   IDLIST.EXE test   checks ILCreateFromPathW, SHBindToParent and
- *                     GetDisplayNameOf without the shell (headless runner)
+ *                     GetDisplayNameOf without the shell (headless runner),
+ *                     Unicode names in the file functions (#706), a
+ *                     Unicode path on a command line (#726) and in the
+ *                     registry and INI files (#728)
+ *   IDLIST.EXE open FILE
+ *                     opens FILE as its command line names it (#726):
+ *                     GetCommandLineW and CommandLineToArgvW whole
  *   IDLIST.EXE        a window that takes drops: DragOver answers as
  *                     Explorer's targets do (Alt or Ctrl+Shift: link,
  *                     else copy); named IDLINK.EXE it always asks for
@@ -367,6 +373,131 @@ static void unicode_names(void) {
     ILFree(full);
 }
 
+/* #726: a file named on the command line (`open FILE`), as a program
+ * started to open a document gets it: whole from GetCommandLineW. */
+#define CMD_FILE L"C:\\OTW\\IDLTEST\\Za\u017C\u00F3\u0142\u0107 \u6F22\u5B57 \U0001F422.txt"
+static int open_named(void) {
+    int count = 0;
+    WCHAR **args = CommandLineToArgvW(GetCommandLineW(), &count);
+    char shown[MAX_PATH * 3] = "";
+    if (args && count > 2)
+        utf8(args[2], shown, sizeof shown);
+    say("open: %s", shown);
+    check(args && count == 3 && lstrcmpW(args[2], CMD_FILE) == 0, "GetCommandLineW names the file whole");
+    HANDLE file = args && count > 2 ? CreateFileW(args[2], GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL) : INVALID_HANDLE_VALUE;
+    char bytes[16] = "";
+    DWORD read = 0;
+    if (file != INVALID_HANDLE_VALUE) {
+        ReadFile(file, bytes, sizeof bytes - 1, &read, NULL);
+        CloseHandle(file);
+    }
+    check(read == 5 && memcmp(bytes, "hello", 5) == 0, "the file the command line names opens");
+    char ansi[MAX_PATH * 2], expected[MAX_PATH * 2];
+    lstrcpynA(ansi, GetCommandLineA(), sizeof ansi);
+    WideCharToMultiByte(CP_ACP, 0, GetCommandLineW(), -1, expected, sizeof expected, NULL, NULL);
+    check(strcmp(ansi, expected) == 0 && strchr(ansi, '?') != NULL, "GetCommandLineA: the code page's form");
+    LocalFree(args);
+    say("open: %d failed", failures);
+    return failures;
+}
+
+/* #726: CreateProcessW of this program with a Unicode path argument: the
+ * child opens the file (`open_named`). */
+static void unicode_command_line(void) {
+    check(write_file(CMD_FILE, "hello"), "CreateFileW of the file to open");
+    WCHAR self[MAX_PATH], line[MAX_PATH * 2];
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    wsprintfW(line, L"\"%s\" open \"%s\"", self, CMD_FILE);
+    STARTUPINFOW si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 99;
+    if (CreateProcessW(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 60000);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    check(code == 0, "CreateProcessW: the child opens the file its command line names");
+    DeleteFileW(CMD_FILE);
+}
+
+/* #728: strings the W registry functions set come back whole. */
+#define REG_KEY L"Software\\OTW IDLIST\\\u017B\u00F3\u0142w \u6F22\u5B57"
+#define REG_PATH L"C:\\Programy\\Za\u017C\u00F3\u0142\u0107 \u6F22\u5B57 \U0001F422"
+static void unicode_registry(void) {
+    HKEY key;
+    check(RegCreateKeyExW(HKEY_CURRENT_USER, REG_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL) == ERROR_SUCCESS, "RegCreateKeyExW of a Unicode name");
+    DWORD size = (lstrlenW(REG_PATH) + 1) * 2;
+    check(RegSetValueExW(key, L"\u015Acie\u017Cka", 0, REG_SZ, (const BYTE *)REG_PATH, size) == ERROR_SUCCESS, "RegSetValueExW of a Unicode path");
+    static const WCHAR multi[] = L"\u017B\u00F3\u0142w\0\u6F22\u5B57\0\U0001F422\0";
+    check(RegSetValueExW(key, L"Lista", 0, REG_MULTI_SZ, (const BYTE *)multi, sizeof multi) == ERROR_SUCCESS, "RegSetValueExW of a REG_MULTI_SZ");
+    /* (A name the code page has, for the A view below: an A caller
+       cannot name "\u015Acie\u017Cka", its form in the code page is "?cie?ka".) */
+    check(RegSetValueExW(key, L"Folder", 0, REG_SZ, (const BYTE *)REG_PATH, size) == ERROR_SUCCESS, "RegSetValueExW under a plain name");
+    RegCloseKey(key);
+    check(RegOpenKeyExW(HKEY_CURRENT_USER, REG_KEY, 0, KEY_READ, &key) == ERROR_SUCCESS, "RegOpenKeyExW by the Unicode name");
+    WCHAR text[MAX_PATH];
+    DWORD type = 0;
+    size = sizeof text;
+    check(RegQueryValueExW(key, L"\u015ACIE\u017BKA", NULL, &type, (BYTE *)text, &size) == ERROR_SUCCESS && type == REG_SZ
+              && size == (DWORD)(lstrlenW(REG_PATH) + 1) * 2 && lstrcmpW(text, REG_PATH) == 0,
+          "RegQueryValueExW gives the path whole");
+    WCHAR list[64];
+    size = sizeof list;
+    check(RegQueryValueExW(key, L"Lista", NULL, &type, (BYTE *)list, &size) == ERROR_SUCCESS && type == REG_MULTI_SZ
+              && size == sizeof multi && memcmp(list, multi, sizeof multi) == 0,
+          "RegQueryValueExW gives the REG_MULTI_SZ whole");
+    char ansi[MAX_PATH], expected[MAX_PATH];
+    WideCharToMultiByte(CP_ACP, 0, REG_PATH, -1, expected, sizeof expected, NULL, NULL);
+    WCHAR value_name[64];
+    DWORD value_length = 64;
+    size = sizeof text;
+    int listed = 0;
+    for (DWORD i = 0; RegEnumValueW(key, i, value_name, &value_length, NULL, &type, (BYTE *)text, &size) == ERROR_SUCCESS; i++) {
+        listed |= lstrcmpW(value_name, L"\u015Acie\u017Cka") == 0 && value_length == 7;
+        value_length = 64;
+        size = sizeof text;
+    }
+    check(listed, "RegEnumValueW names the value whole");
+    RegCloseKey(key);
+    HKEY parent;
+    int found_key = 0;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\OTW IDLIST", 0, KEY_READ, &parent) == ERROR_SUCCESS) {
+        WCHAR sub[64];
+        DWORD sub_length = 64;
+        for (DWORD i = 0; RegEnumKeyExW(parent, i, sub, &sub_length, NULL, NULL, NULL, NULL) == ERROR_SUCCESS; i++) {
+            found_key |= lstrcmpW(sub, L"\u017B\u00F3\u0142w \u6F22\u5B57") == 0;
+            sub_length = 64;
+        }
+        RegCloseKey(parent);
+    }
+    check(found_key, "RegEnumKeyExW names the key whole");
+    /* The A view: the code page's form of the path. */
+    check(RegOpenKeyExW(HKEY_CURRENT_USER, REG_KEY, 0, KEY_READ, &key) == ERROR_SUCCESS, "RegOpenKeyExW again");
+    size = sizeof ansi;
+    check(RegQueryValueExA(key, "Folder", NULL, &type, (BYTE *)ansi, &size) == ERROR_SUCCESS && strcmp(ansi, expected) == 0 && strchr(ansi, '?') != NULL
+              && size == strlen(expected) + 1,
+          "RegQueryValueExA gives it in the code page");
+    RegCloseKey(key);
+    check(RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\OTW IDLIST") == ERROR_SUCCESS, "RegDeleteTreeW");
+}
+
+/* #728: strings the W profile functions write come back whole. */
+#define INI_FILE L"C:\\OTW\\IDLTEST\\\u017C\u00F3\u0142w.ini"
+static void unicode_ini(void) {
+    check(WritePrivateProfileStringW(L"Ostatnie \u6F22\u5B57", L"Plik1", REG_PATH, INI_FILE), "WritePrivateProfileStringW of a Unicode path");
+    check(WritePrivateProfileStringW(L"Ostatnie \u6F22\u5B57", L"\u015Acie\u017Cka", L"\U0001F422", INI_FILE), "WritePrivateProfileStringW of a Unicode key");
+    WCHAR text[MAX_PATH];
+    DWORD length = GetPrivateProfileStringW(L"Ostatnie \u6F22\u5B57", L"Plik1", L"", text, MAX_PATH, INI_FILE);
+    check(length == (DWORD)lstrlenW(REG_PATH) && lstrcmpW(text, REG_PATH) == 0, "GetPrivateProfileStringW gives the path whole");
+    length = GetPrivateProfileStringW(L"OSTATNIE \u6F22\u5B57", L"\u015ACIE\u017BKA", L"", text, MAX_PATH, INI_FILE);
+    check(lstrcmpW(text, L"\U0001F422") == 0, "GetPrivateProfileStringW by the names in other capitals");
+    WCHAR section[MAX_PATH];
+    length = GetPrivateProfileSectionW(L"Ostatnie \u6F22\u5B57", section, MAX_PATH, INI_FILE);
+    check(length > 6 && memcmp(section, L"Plik1=", 12) == 0 && lstrcmpW(section + 6, REG_PATH) == 0, "GetPrivateProfileSectionW gives the lines whole");
+    check(DeleteFileW(INI_FILE), "DeleteFileW of the INI file");
+}
+
 static int test(void) {
     CreateDirectoryA("C:\\OTW\\IDLTEST", NULL);
     HANDLE file = CreateFileA("C:\\OTW\\IDLTEST\\a.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
@@ -397,6 +528,9 @@ static int test(void) {
     ILFree(full);
     unicode_files();
     unicode_names();
+    unicode_command_line();
+    unicode_registry();
+    unicode_ini();
     say("%d failed", failures);
     return failures;
 }
@@ -407,6 +541,8 @@ int main(int argc, char **argv) {
     cf_effect = RegisterClipboardFormatA("Preferred DropEffect");
     if (argc > 1 && strcmp(argv[1], "test") == 0)
         return test();
+    if (argc > 1 && strcmp(argv[1], "open") == 0)
+        return open_named();
     char me[MAX_PATH];
     GetModuleFileNameA(NULL, me, MAX_PATH);
     always_link = strstr(me, "IDLINK") || strstr(me, "idlink");

@@ -102,6 +102,27 @@ static class Program
         Log("unifile " + listed + " " + File.ReadAllText(moved) + " " + File.Exists(file) + " " + string.Join("|", Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal)));
     }
 
+    /// #726, #728: a path named in Polish, Japanese and an emoji, given on
+    /// the command line (the test passes it as the second argument), as
+    /// Main's args and Environment.GetCommandLineArgs have it; and kept in
+    /// the registry (RegSetValueExW, RegQueryValueExW) and read back.
+    static void UnicodeArgumentsAndRegistry(string[] args)
+    {
+        if (Report == null || args.Length < 2) return;
+        string[] all = Environment.GetCommandLineArgs();
+        Log("uniargs " + args[1] + "|" + (all.Length > 2 ? all[2] : "") + "|" + (Environment.CommandLine.Contains(args[1]) ? "whole" : "not whole"));
+        using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\OtwForms\\Żółw 漢字"))
+        {
+            key.SetValue("Ścieżka", args[1]);
+            key.SetValue("Lista", new[] { "Żółw", "漢字", "😀" }, Microsoft.Win32.RegistryValueKind.MultiString);
+        }
+        using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\OtwForms\\Żółw 漢字"))
+        {
+            Log("uniregistry " + key?.GetValue("Ścieżka") + "|" + string.Join(",", (string[])key?.GetValue("Lista") ?? new string[0]) + "|" + string.Join(",", Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\OtwForms")?.GetSubKeyNames() ?? new string[0]));
+        }
+        Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("Software\\OtwForms", false);
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -116,8 +137,11 @@ static class Program
             Log("started");
             UnicodeFiles();
             // #717: with "unicode" after the report, a form of common
-            // controls holding text past the code page.
-            Application.Run(args.Length > 1 && args[1] == "unicode" ? new UnicodeForm() : new MainForm());
+            // controls holding text past the code page; otherwise the
+            // argument is a Unicode path to keep (#726, #728).
+            bool unicodeForm = args.Length > 1 && args[1] == "unicode";
+            if (!unicodeForm) UnicodeArgumentsAndRegistry(args);
+            Application.Run(unicodeForm ? new UnicodeForm() : new MainForm());
             Log("closed");
             return 0;
         }

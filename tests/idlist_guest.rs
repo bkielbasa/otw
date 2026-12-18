@@ -8,7 +8,10 @@
 //! SHParseDisplayName and IShellFolder::ParseDisplayName, for a name the
 //! code page cannot say, "Żółw ąę.txt", which it makes with CreateFileW;
 //! and (#706) makes, lists, renames, copies, reads, loads and deletes
-//! files and a folder named in Polish, Japanese and an emoji. Exit code: the number of failed
+//! files and a folder named in Polish, Japanese and an emoji; (#726)
+//! starts itself with CreateProcessW to open a file named so on its
+//! command line; and (#728) keeps such a path in the registry and an INI
+//! file with the W functions. Exit code: the number of failed
 //! checks. (Run without `test`, the guest is a drop target that logs what
 //! the shell's drag and clipboard carry: the desktop check of #663.)
 
@@ -64,6 +67,23 @@ fn id_lists_resolve_through_shbindtoparent_and_shgetpathfromidlist() {
             "ok: GetDisplayNameOf in its folder: the Unicode name",
             "ok: SHParseDisplayName's list resolves to the Unicode path",
             "ok: ParseDisplayName's list resolves to the Unicode path",
+            // #726: the child started with CreateProcessW opens the file
+            // its command line names, whole.
+            "open: C:\\OTW\\IDLTEST\\Zażółć 漢字 🐢.txt",
+            "ok: GetCommandLineW names the file whole",
+            "ok: the file the command line names opens",
+            "ok: GetCommandLineA: the code page's form",
+            "open: 0 failed",
+            "ok: CreateProcessW: the child opens the file its command line names",
+            // #728: the registry and an INI file keep the path whole.
+            "ok: RegQueryValueExW gives the path whole",
+            "ok: RegQueryValueExW gives the REG_MULTI_SZ whole",
+            "ok: RegEnumValueW names the value whole",
+            "ok: RegEnumKeyExW names the key whole",
+            "ok: RegQueryValueExA gives it in the code page",
+            "ok: GetPrivateProfileStringW gives the path whole",
+            "ok: GetPrivateProfileStringW by the names in other capitals",
+            "ok: GetPrivateProfileSectionW gives the lines whole",
             "0 failed",
         ] {
             assert!(stdout.contains(line), "{exe}: {line:?} not in\n{stdout}");
