@@ -75,6 +75,12 @@
  * mark's fZeroWidth and fDiacritic; and GetCharacterPlacementW on the
  * System font (the characters it lacks blank and of no width); and
  * (#851) the items of signs beside numbers and of substituted digits.
+ * Last (#865, #869, #867, #868): ScriptJustify past the blanks' limit
+ * against the measured rule written out here, over made-up lines too,
+ * and GCP_JUSTIFY on the System font by the same rule; a letter and its
+ * mark as the precomposed glyph in GetCharacterPlacementW on the System
+ * font; fNumericOverride's items; and the items of letters with a
+ * combining mark.
  * The fonts with glyph numbers printed (DejaVu Sans, Carlito) are OTW's
  * own files, loaded from beside the program, so that Windows
  * (scripts/windows-oracle/guests.py) and OTW shape the same fonts; every
@@ -1781,6 +1787,238 @@ static void issue853(HDC dc, HDC ref, int y) {
     DeleteObject(dejavu);
 }
 
+/* #865: how ScriptJustify shares `dx` among glyphs of classes
+ * SCRIPT_JUSTIFY_NONE (0), CHARACTER (2) and BLANK (4), as measured on
+ * Windows (oracle run 50362900312, uspprobe's `sj` lines): written out
+ * here to hold ScriptJustify and GCP_JUSTIFY to it. `flags`: 1 for a
+ * glyph with fZeroWidth. */
+static void share(int *out, const int *takers, int count, int amount) {
+    for (int k = 0; k < count; k++)
+        out[takers[k]] += amount / count + (count - k <= amount % count);
+}
+
+static void justify_rule(const int *cls, const int *zero, const int *adv, int n, int dx, int *out) {
+    int takers[32], blanks[32], chars[32], nt = 0, nb = 0, nc = 0;
+    for (int i = 0; i < n; i++)
+        out[i] = adv[i];
+    if (dx == 0 || n == 0)
+        return;
+    if (dx < 0) {
+        int all[32], less[32] = {0};
+        if (n < 2 || cls[0] == 0)
+            return;
+        for (int i = 0; i < n; i++)
+            all[i] = i;
+        share(less, all, n, -dx);
+        for (int i = 0; i < n; i++)
+            out[i] -= less[i];
+        return;
+    }
+    for (int i = 0; i < n - 1; i++) {
+        if (cls[i] == 4)
+            takers[nt++] = blanks[nb++] = i;
+        else if (cls[i] == 2)
+            takers[nt++] = chars[nc++] = i;
+    }
+    if (!nt)
+        return;
+    if (nb) {
+        int sum = 0, counted = 0;
+        for (int i = 0; i < n - 1; i++)
+            if (!zero[i] && cls[i] != 0) {
+                sum += adv[i];
+                counted++;
+            }
+        int average = counted ? sum / counted : 0, limit = 3 * average;
+        if (!nc || dx <= limit * nb) {
+            share(out, blanks, nb, dx);
+            return;
+        }
+        for (int k = 0; k < nb; k++)
+            out[blanks[k]] += limit;
+        dx -= limit * nb;
+        if (dx / nc < (average + 2) / 4) {
+            int odd = dx % nc;
+            share(out, takers, nt, dx - odd);
+            for (int k = nc - odd; k < nc; k++)
+                out[chars[k]]++;
+            return;
+        }
+    }
+    share(out, takers, nt, dx);
+}
+
+static int justified_as_the_rule(const int *cls, const int *adv, int n, int dx, const char *what) {
+    SCRIPT_VISATTR va[32];
+    int got[32], want[32], zero[32] = {0}, same = 1;
+    memset(va, 0, sizeof va);
+    for (int i = 0; i < n; i++) {
+        va[i].uJustification = cls[i];
+        va[i].fClusterStart = 1;
+    }
+    HRESULT hr = ScriptJustify(va, adv, n, dx, 1, got);
+    justify_rule(cls, zero, adv, n, dx, want);
+    for (int i = 0; i < n; i++)
+        same &= got[i] == want[i];
+    /* S_FALSE and the advances as they were when there is nothing to
+     * do for two glyphs or more: no glyph before the last takes width,
+     * or narrower and the first glyph is of no class. */
+    HRESULT expected = S_OK;
+    {
+        int takers = 0;
+        for (int i = 0; i < n - 1; i++)
+            takers += cls[i] == 2 || cls[i] == 4;
+        if (n >= 2 && (dx > 0 ? !takers : cls[0] == 0))
+            expected = S_FALSE;
+    }
+    if (!same || hr != expected) {
+        printf("ScriptJustify %s by %d: hr=%08lx", what, dx, hr);
+        for (int i = 0; i < n; i++)
+            printf(" %d:%d>%d(%d)", cls[i], adv[i], got[i], want[i]);
+        printf("\n");
+    }
+    return same && hr == expected;
+}
+
+/* #865 (justification past the blanks' limit), #869 (a raster font's
+ * precomposed glyphs), #867 (fNumericOverride's items), #868 (letters
+ * with a mark are an item). */
+static void issue865(HDC dc) {
+    /* "ab cd" as the System font has it. */
+    static const int ab_cd[] = {2, 2, 4, 2, 2}, widths[] = {8, 8, 4, 7, 8};
+    static const int steps[] = {13, 18, 19, 40, -7};
+    int all = 1;
+    for (int k = 0; k < 5; k++)
+        all &= justified_as_the_rule(ab_cd, widths, 5, steps[k], "ab cd");
+    check(all, "ScriptJustify widens a blank to three times the average advance, then every glyph but the last", -11);
+    {
+        SCRIPT_VISATTR va[5];
+        int got[5];
+        memset(va, 0, sizeof va);
+        for (int i = 0; i < 5; i++) {
+            va[i].uJustification = ab_cd[i];
+            va[i].fClusterStart = 1;
+        }
+        ScriptJustify(va, widths, 5, 40, 1, got);
+        printf("ScriptJustify ab cd by 40: %d %d %d %d %d\n", got[0], got[1], got[2], got[3], got[4]);
+        check(got[0] == 13 && got[1] == 13 && got[2] == 28 && got[3] == 13 && got[4] == 8, "ab cd of 8 8 4 7 8 made 40 wider is 13 13 28 13 8", -11);
+        ScriptJustify(va, widths, 2, -20, 1, got);
+        check(got[0] == -2 && got[1] == -2, "a narrower line's advances go under 0", -11);
+    }
+    /* Made-up lines. */
+    unsigned seed = 865;
+    int wrong = 0;
+    for (int line = 0; line < 400; line++) {
+        static const int kinds[] = {2, 2, 2, 4, 4, 0};
+        int cls[9], adv[9], n, dx;
+        seed = seed * 1103515245u + 12345u;
+        n = 2 + (seed >> 16) % 8;
+        for (int i = 0; i < n; i++) {
+            seed = seed * 1103515245u + 12345u;
+            cls[i] = kinds[(seed >> 16) % 6];
+            adv[i] = line % 3 == 0 ? 10 : 1 + (seed >> 20) % 20;
+        }
+        seed = seed * 1103515245u + 12345u;
+        dx = line % 5 == 4 ? -1 - (int)((seed >> 16) % 30) : 1 + (int)((seed >> 16) % 150);
+        wrong += !justified_as_the_rule(cls, adv, n, dx, "a made-up line");
+    }
+    printf("ScriptJustify: %d of 400 made-up lines not as the rule\n", wrong);
+    check(wrong == 0, "ScriptJustify shares the width among blanks and characters by the measured rule", -11);
+    /* GCP_JUSTIFY on the System font is the same rule. */
+    {
+        WCHAR out[32], glyphs[32];
+        UINT order[32];
+        int dx[32], carets[32], cls[32], adv[32], zero[32] = {0}, want[32];
+        char classes[32];
+        GCP_RESULTSW gcp;
+        HGDIOBJ old = SelectObject(dc, GetStockObject(SYSTEM_FONT));
+        static const WCHAR *texts[] = {L"ab cd", L"ab cd", L"ab cd ef", L"ab \x05e9\x05dc\x05d5\x05dd cd", L"a b c d e f"};
+        static const int more[] = {13, 40, 90, 70, 200};
+        all = 1;
+        for (int k = 0; k < 5; k++) {
+            const WCHAR *s = texts[k];
+            int n = lstrlenW(s), total = 0, same = 1;
+            for (int i = 0; i < n; i++) {
+                int byte = s[i] < 0x100;
+                adv[i] = byte ? extent(dc, (WCHAR[]){s[i], 0}) : 0;
+                cls[i] = s[i] == ' ' ? 4 : 2;
+                total += adv[i];
+            }
+            justify_rule(cls, zero, adv, n, more[k], want);
+            gcp_of(dc, s, n, total + more[k], GCP_JUSTIFY | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "System JUSTIFY past the limit");
+            for (int i = 0; i < n; i++)
+                same &= dx[i] == want[i];
+            if (!same) {
+                printf("  the rule:");
+                for (int i = 0; i < n; i++)
+                    printf(" %d", want[i]);
+                printf("\n");
+            }
+            all &= same;
+        }
+        check(all, "GCP_JUSTIFY on a raster font widens its spaces to the limit, then every glyph but the last", -11);
+        /* #869: a letter and its one mark are the precomposed glyph. */
+        static const WCHAR e_acute_b[] = L"e\x0301" L"b", two_marks[] = L"a\x0301\x0301", ogonek[] = L"a\x0328";
+        int e_acute = extent(dc, L"\x00e9"), b = extent(dc, L"b"), a = extent(dc, L"a");
+        gcp_of(dc, e_acute_b, 3, 0, GCP_REORDER | GCP_GLYPHSHAPE, 0, &gcp, out, order, dx, carets, classes, glyphs, "System e acute b GLYPHSHAPE");
+        check(gcp.nGlyphs == 2 && glyphs[0] == 0xe9 && glyphs[1] == 'b', "a raster font's letter and mark are the precomposed character's glyph", -11);
+        check(order[0] == 0 && order[1] == 0 && order[2] == 1 && dx[0] == e_acute && dx[1] == b && carets[0] == 0 && carets[1] == 0 && carets[2] == e_acute,
+              "both characters are at that glyph, as wide as it", -11);
+        check(out[0] == 'e' && out[1] == 0x0301 && out[2] == 'b', "lpOutString keeps the letter and the mark", -11);
+        gcp_of(dc, e_acute_b, 3, 0, 0, 0, &gcp, out, order, dx, carets, classes, glyphs, "System e acute b");
+        check(gcp.nGlyphs == 3 && glyphs[0] == 0xe9 && glyphs[1] == 'b' && order[1] == 0 && order[2] == 1, "without GCP_GLYPHSHAPE nGlyphs is the string's length, the glyphs the same", -11);
+        gcp_of(dc, two_marks, 3, 0, GCP_REORDER | GCP_GLYPHSHAPE, 0, &gcp, out, order, dx, carets, classes, glyphs, "System a acute acute");
+        check(gcp.nGlyphs == 3 && glyphs[0] == 'a' && glyphs[1] == 32 && glyphs[2] == 32 && dx[0] == a && dx[1] == 0, "a letter with two marks is not composed", -11);
+        gcp_of(dc, ogonek, 2, 0, GCP_REORDER | GCP_GLYPHSHAPE, 0, &gcp, out, order, dx, carets, classes, glyphs, "System a ogonek");
+        check(gcp.nGlyphs == 2 && glyphs[0] == 'a' && glyphs[1] == 32, "nor a pair whose character the font lacks", -11);
+        SelectObject(dc, old);
+    }
+    /* #868: letters with a combining mark are an item, the letters after
+     * the mark the next one. */
+    {
+        SCRIPT_ITEM items[17];
+        int count = items_of(L"abx\x0301" L"cd", 0, 0, items, "abx acute cd");
+        check(count == 2 && items[1].iCharPos == 4, "the letters up to a mark are an item, those after it the next", -11);
+        count = items_of(L"ab x\x0301 cd", 0, 0, items, "ab x-acute cd");
+        check(count == 3 && items[1].iCharPos == 3 && items[2].iCharPos == 6, "a word with a mark is an item between its neighbours", -11);
+        count = items_of(L"a\x0301 b\x0301", 0, 0, items, "a-acute b-acute");
+        check(count == 1, "two words with marks are one item", -11);
+        count = items_of(L"a\x0301" L"b\x0301" L"c", 0, 0, items, "a acute b acute c");
+        check(count == 2 && items[1].iCharPos == 4, "the item runs to the last mark", -11);
+        count = items_of(L"12a\x0301", 0, 0, items, "12 a acute");
+        check(count == 2 && items[1].iCharPos == 2, "digits before the letter are not in it", -11);
+        count = items_of(L"ab \x00e9 cd", 0, 0, items, "ab e-acute cd");
+        check(count == 1, "a precomposed letter is no such item", -11);
+    }
+    /* #867: fNumericOverride's digits are letters of their embedding's
+     * direction: at paragraph level 1 an item at level 1, right to left,
+     * with the space beside them; a sign between them is not theirs;
+     * Arabic-Indic digits stay numbers. */
+    {
+        SCRIPT_ITEM items[17];
+        SCRIPT_CONTROL control = {0};
+        SCRIPT_STATE state = {0};
+        control.fNumericOverride = 1;
+        state.uBidiLevel = 1;
+        int count = items_of(L"abc 123", &control, &state, items, "abc 123 (fNumericOverride, level 1)");
+        check(count == 2 && items[0].a.s.uBidiLevel == 2 && items[1].iCharPos == 3 && items[1].a.s.uBidiLevel == 1 && items[1].a.fRTL,
+              "fNumericOverride in a right-to-left paragraph: the space and the digits one item at level 1", -11);
+        count = items_of(L"123 abc", &control, &state, items, "123 abc (fNumericOverride, level 1)");
+        check(count == 2 && items[0].a.s.uBidiLevel == 1 && items[0].a.fRTL && items[1].iCharPos == 4 && items[1].a.s.uBidiLevel == 2, "the digits take the space after them", -11);
+        count = items_of(L"12.5", &control, &state, items, "12.5 (fNumericOverride, level 1)");
+        check(count == 3 && items[2].a.s.uBidiLevel == 1, "a separator between overridden digits is an item of its own", -11);
+        count = items_of(L"\x0633 12", &control, &state, items, "seen 12 (fNumericOverride, level 1)");
+        check(count == 1, "the digits are in an Arabic letter's item", -11);
+        count = items_of(L"\x0661\x0662", &control, &state, items, "Arabic-Indic 12 (fNumericOverride, level 1)");
+        check(count == 1 && items[0].a.s.uBidiLevel == 2 && !items[0].a.fRTL, "Arabic-Indic digits stay a number at level 2", -11);
+        state.uBidiLevel = 0;
+        count = items_of(L"\x05d0 12", &control, &state, items, "alef 12 (fNumericOverride, level 0)");
+        check(count == 2 && items[1].iCharPos == 1 && items[1].a.s.uBidiLevel == 0, "after Hebrew in a left-to-right paragraph: the space and the digits one item at level 0", -11);
+        count = items_of(L"abc 123", &control, &state, items, "abc 123 (fNumericOverride, level 0)");
+        check(count == 2 && items[1].iCharPos == 4, "a left-to-right line keeps its number item", -11);
+    }
+}
+
 /* The fonts OTW ships, beside the program (the checks that print glyph
  * numbers use them, so Windows and OTW shape the same font files). */
 static void load_fonts(void) {
@@ -1816,6 +2054,7 @@ int main(void) {
     issue819(a, b, 1440);
     issue816(a, b, 1735);
     issue853(a, b, 1800);
+    issue865(a);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;
