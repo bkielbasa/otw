@@ -153,7 +153,7 @@ impl SystemClipboard {
         let messages = shell_messages(previous, &listeners, viewer, crate::win32::kobj::window_process);
         for &(pid, hwnd, message, kind) in &messages {
             use crate::win32::xmsg::{deliver_to, Message};
-            deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd, message, wparam: 0, lparam: 0, wide: true, kind, data: None });
+            deliver_to(pid, Message { id: 0, high: (0, 0), from: 0, thread: 0, hwnd, message, wparam: 0, lparam: 0, wide: true, kind, data: None });
         }
         let told = |hwnd: u32| messages.iter().any(|m| m.1 == hwnd);
         self.with(|s| {
@@ -196,7 +196,7 @@ impl ShellAsk {
             ClipFormat::Standard(cf) => (*cf, None),
             ClipFormat::Named(name) => (0xC000, Some(name.as_bytes().to_vec())),
         };
-        let id = deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd: owner, message: WM_RENDERFORMAT, wparam, lparam: 0, wide: true, kind: Kind::Sent, data });
+        let id = deliver_to(pid, Message { id: 0, high: (0, 0), from: 0, thread: 0, hwnd: owner, message: WM_RENDERFORMAT, wparam, lparam: 0, wide: true, kind: Kind::Sent, data });
         if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
             eprintln!("[clipboard] the shell asks {owner:#x} of process {pid:#x} to render {format:?}");
         }

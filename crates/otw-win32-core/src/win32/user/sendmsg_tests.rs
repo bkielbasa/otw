@@ -23,6 +23,9 @@ use crate::win32::nt6::testing::Sparse;
 use crate::win32::GuestWindow;
 
 const ORACLE: &str = include_str!("../testdata/sendmsg-windows.txt");
+/// `sendmsg.exe process` (#857): to a window of another process
+/// (windows-oracle run 50344909612, the 64-bit build).
+const ORACLE_PROCESS: &str = include_str!("../testdata/sendmsg-process-windows.txt");
 
 const WM_APP: u32 = 0x8000;
 const M_PROBE: u32 = WM_APP + 10;
@@ -30,7 +33,10 @@ const M_REPLY: u32 = WM_APP + 11;
 const M_SLOW: u32 = WM_APP + 12;
 const M_NEST: u32 = WM_APP + 13;
 const M_BACK: u32 = WM_APP + 14;
+const M_EXITTHREAD: u32 = WM_APP + 15;
 const M_DESTROY: u32 = WM_APP + 16;
+const M_WIDE: u32 = WM_APP + 18;
+const M_EXITPROCESS: u32 = WM_APP + 19;
 
 const PROC: u32 = 0x0040_1000;
 const CALLBACK: u32 = 0x0040_2000;
@@ -81,6 +87,10 @@ struct Program {
     errors: std::collections::BTreeMap<u32, u32>,
     /// The window procedure's window of this program that is "the sender's".
     ws: u32,
+    /// The program in another process whose call waits for this one.
+    peer: Option<Rc<RefCell<Program>>>,
+    /// The process was ended from outside: its waits give way.
+    ending: bool,
 }
 
 impl GuestMemory for Program {
@@ -98,6 +108,9 @@ impl GuestMemory for Program {
     }
     fn current_thread(&self) -> u32 {
         self.thread
+    }
+    fn stopping(&self) -> bool {
+        self.ending
     }
     /// A thread that waits comes off the CPU: its call is made again.
     fn suspend_thread(&mut self) -> bool {
@@ -126,7 +139,7 @@ impl Program {
                 shared.gui.windows.push(GuestWindow { hwnd, thread, wndproc: PROC, ..Default::default() });
             }
         }
-        Program { ctx, bytes: Sparse::new(ptr), ptr, thread: SENDER, lines: Rc::default(), pending: None, errors: Default::default(), ws: WS }
+        Program { ctx, bytes: Sparse::new(ptr), ptr, thread: SENDER, lines: Rc::default(), pending: None, errors: Default::default(), ws: WS, peer: None, ending: false }
     }
 
     fn high(&self) -> u64 {
@@ -167,7 +180,7 @@ impl Program {
 
     fn guest(&mut self, func: u32, args: &[u64]) -> Option<u64> {
         match func {
-            PROC => Some(self.procedure(args[0] as u32, args[1] as u32, args[2])),
+            PROC => Some(self.procedure(args[0] as u32, args[1] as u32, args[2], args[3])),
             CALLBACK => {
                 let state = self.state();
                 self.line(format!("  callback: message {:#x} data {} result {} {state}", args[1] as u32 - WM_APP, hex(args[2]), hex(args[3])));
@@ -178,7 +191,7 @@ impl Program {
     }
 
     /// sendmsg.c's window procedure.
-    fn procedure(&mut self, hwnd: u32, message: u32, wparam: u64) -> u64 {
+    fn procedure(&mut self, hwnd: u32, message: u32, wparam: u64, lparam: u64) -> u64 {
         let who = if hwnd == self.ws { "sender's window" } else { "receiver" };
         let high = self.high();
         match message {
@@ -232,7 +245,8 @@ impl Program {
                 // To the sender's window, which waits for this very
                 // message: it carries it out meanwhile, unless it said
                 // SMTO_BLOCK, and then this one's time passes.
-                let mut back = Call { name: "", hwnd: self.ws, message: M_PROBE, wparam: 0, limit: Some((0, 40)), begun: false, quiet: true };
+                let to = if wparam != 0 { wparam as u32 } else { self.ws };
+                let mut back = Call { name: "", hwnd: to, message: M_PROBE, wparam: 0, limit: Some((0, 40)), begun: false, quiet: true };
                 let mut outcome = self.attempt(&mut back);
                 if outcome.is_none() {
                     self.resume_sender();
@@ -242,6 +256,29 @@ impl Program {
                 let (sent, error, result) = outcome.expect("answered or timed out");
                 self.line(format!("  {who}: sending back returned {sent}, error {error}, result {}", hex(result.unwrap_or(0xBAD))));
                 0x7777
+            }
+            M_WIDE => {
+                let state = self.state();
+                self.line(format!("  {who}: M_WIDE wParam {} lParam {} {state}", hex(wparam), hex(lparam)));
+                0x1111 | high
+            }
+            // (The thread, or the whole process, ends inside the
+            // procedure, which never returns: the other process's message
+            // it is carrying out is never answered.)
+            M_EXITTHREAD => {
+                let state = self.state();
+                self.line(format!("  {who}: M_EXITTHREAD {state}, leaves"));
+                crate::win32::sync::new_thread_handle(&self.ctx, RECEIVER);
+                crate::win32::sync::thread_exited(&self.ctx, RECEIVER, 3);
+                0
+            }
+            M_EXITPROCESS => {
+                let state = self.state();
+                self.line(format!("  {who}: M_EXITPROCESS {state}, its process ends"));
+                let pid = self.ctx.shared.borrow().pid;
+                self.ctx.shared.borrow_mut().gui.remote.clear();
+                crate::win32::kobj::with(|k| k.end(pid, 5));
+                0
             }
             M_DESTROY => {
                 let state = self.state();
@@ -302,6 +339,10 @@ impl Program {
     /// The sender's call in progress, made again on its thread from
     /// inside the receiver's procedure: whether it came back.
     fn resume_sender(&mut self) -> bool {
+        // (The sender is a program in another process.)
+        if let Some(peer) = self.peer.clone() {
+            return peer.borrow_mut().resume_sender();
+        }
         let Some(mut call) = self.pending.take() else { return false };
         let running = std::mem::replace(&mut self.thread, SENDER);
         let outcome = self.attempt(&mut call);
@@ -423,12 +464,16 @@ impl Program {
 /// The oracle's lines under the heading `section`, as a program of
 /// `ptr`-byte pointers printed them, without when each call came back.
 fn oracle(section: &str, ptr: u32) -> Vec<String> {
-    let lines: Vec<&str> = ORACLE.lines().skip_while(|line| *line != format!("# {section}")).skip(1).take_while(|line| !line.starts_with('#') && *line != "done").collect();
+    oracle_of(ORACLE, section, ptr)
+}
+
+fn oracle_of(file: &str, section: &str, ptr: u32) -> Vec<String> {
+    let lines: Vec<&str> = file.lines().skip_while(|line| *line != format!("# {section}")).skip(1).take_while(|line| !line.starts_with('#') && *line != "done").collect();
     assert!(!lines.is_empty(), "no section {section:?}");
     lines
         .into_iter()
         .map(|line| {
-            let line = if ptr == 4 { line.replace("0x10000", "0x") } else { line.to_string() };
+            let line = if ptr == 4 { line.replace("0x10000000", "0x").replace("0x10000", "0x") } else { line.to_string() };
             match line.rsplit_once(", ") {
                 Some((before, _when)) if line.contains(": returned ") && line.contains(", error ") && !line.starts_with(' ') => before.to_string(),
                 _ => line,
@@ -647,11 +692,7 @@ fn smto_abortifhung_and_notimeoutifnothung_ask_whether_the_thread_responds() {
 }
 
 fn a_receiver_that_goes(ptr: u32) {
-    let mut windows = senders(oracle("the receiver's procedure destroys its window, or its thread leaves inside it", ptr));
-    // (SendMessage to a window that is no more does not set
-    // ERROR_INVALID_WINDOW_HANDLE yet: #855.)
-    assert_eq!(windows[3..5], ["destroyed: SendMessage", "destroyed: returned 0, error 1400"]);
-    windows.drain(3..5);
+    let windows = senders(oracle("the receiver's procedure destroys its window, or its thread leaves inside it", ptr));
     let mut p = Program::new(ptr);
     p.plain("destroys", WR, M_DESTROY, 0);
     let there = p.api("IsWindow", &[u64::from(WR)]);
@@ -721,93 +762,391 @@ fn a_sender_is_let_go_when_the_window_or_its_thread_goes() {
     a_receiver_that_goes(8);
 }
 
-/// #847, #846: a message from another process is told of as another
-/// thread's is (ISMEX_SEND, ISMEX_NOTIFY; a posted one is no sent
-/// message), ReplyMessage answers its sender early, and one whose
-/// sender's time ran out before the receiver began it is not delivered.
-#[test]
-fn another_processs_messages_are_told_of_and_replied_to_as_another_threads() {
-    use crate::win32::kobj;
-    let (receiver_pid, sender_pid) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
-    let hwnd = kobj::window_slot(receiver_pid) << kobj::HWND_SLOT_SHIFT | 0x1000;
-    // The receiving process: its window on thread RECEIVER.
-    let mut receiver = Program::new(4);
-    {
-        let mut shared = receiver.ctx.shared.borrow_mut();
-        shared.pid = receiver_pid;
-        shared.gui.windows.retain(|w| w.hwnd == WS);
-        shared.gui.windows.push(GuestWindow { hwnd, thread: RECEIVER, wndproc: PROC, ..Default::default() });
-    }
-    kobj::with(|k| k.add_window(hwnd, receiver_pid));
-    // The sending one: no window of its own.
-    let mut sender = Program::new(4);
-    sender.ctx.shared.borrow_mut().pid = sender_pid;
-    sender.ctx.shared.borrow_mut().gui.windows.clear();
-    sender.lines = receiver.lines.clone();
-    let receiver = RefCell::new(&mut receiver);
-    let looks: &dyn Fn(&mut Program) = &|_: &mut Program| receiver.borrow_mut().looks(RECEIVER);
-    let call = |name: &'static str, message: u32, limit: Option<(u32, u32)>| Call { name, hwnd, message, wparam: 0, limit, begun: false, quiet: false };
+/// Two programs, each a process: the sender (a window of its own, `ws`)
+/// and the receiver, whose window `hwnd` is on its thread RECEIVER.
+struct Pair {
+    sender: Rc<RefCell<Program>>,
+    receiver: Program,
+    hwnd: u32,
+    pids: (u32, u32),
+}
 
-    sender.send(call("another process, M_PROBE", M_PROBE, None), 0, &[looks]);
-    sender.send(call("another process, M_PROBE", M_PROBE, Some((0, LONG))), 2000, &[looks]);
-    sender.line("another process, M_PROBE: SendNotifyMessage".into());
-    let sent = sender.api("SendNotifyMessageW", &[u64::from(hwnd), u64::from(M_PROBE), 0, 0]);
-    looks(&mut sender);
-    sender.line(format!("another process, M_PROBE: returned {sent}"));
-    sender.line("another process, M_PROBE: PostMessage".into());
-    let sent = sender.api("PostMessageW", &[u64::from(hwnd), u64::from(M_PROBE), 0, 0]);
-    looks(&mut sender);
-    sender.line(format!("another process, M_PROBE: returned {sent}"));
-    sender.send(call("another process, M_REPLY", M_REPLY, None), 0, &[looks]);
-    sender.line("another process, M_REPLY: SendNotifyMessage".into());
-    let sent = sender.api("SendNotifyMessageW", &[u64::from(hwnd), u64::from(M_REPLY), 0, 0]);
-    looks(&mut sender);
-    sender.line(format!("another process, M_REPLY: returned {sent}"));
-    sender.send(call("another process, M_NEST", M_NEST, None), 0, &[looks]);
-
-    // Windows' lines, less the SendMessageCallback cases (OTW has none to
-    // another process's window, and the results cross as 32 bits: #857).
-    let mut windows = Vec::new();
-    let mut callback = false;
-    for line in oracle("from another process", 4) {
-        if !line.starts_with(' ') && line.ends_with(": SendMessageCallback") {
-            callback = true;
-        } else if !line.starts_with(' ') && !line.contains(": returned ") {
-            callback = false;
+impl Pair {
+    fn new(ptr: u32) -> Self {
+        use crate::win32::kobj;
+        let (receiver_pid, sender_pid) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let hwnd = kobj::window_slot(receiver_pid) << kobj::HWND_SLOT_SHIFT | 0x1000;
+        let ws = kobj::window_slot(sender_pid) << kobj::HWND_SLOT_SHIFT | 0x1000;
+        let mut receiver = Program::new(ptr);
+        {
+            let mut shared = receiver.ctx.shared.borrow_mut();
+            shared.pid = receiver_pid;
+            shared.gui.windows.clear();
+            shared.gui.windows.push(GuestWindow { hwnd, thread: RECEIVER, wndproc: PROC, ..Default::default() });
         }
-        if !callback {
-            windows.push(line);
+        receiver.ws = 0;
+        let mut sender = Program::new(ptr);
+        {
+            let mut shared = sender.ctx.shared.borrow_mut();
+            shared.pid = sender_pid;
+            shared.gui.windows.clear();
+            shared.gui.windows.push(GuestWindow { hwnd: ws, thread: SENDER, wndproc: PROC, ..Default::default() });
+        }
+        sender.ws = ws;
+        sender.lines = receiver.lines.clone();
+        kobj::with(|k| {
+            k.add_window(hwnd, receiver_pid);
+            k.add_window(ws, sender_pid);
+        });
+        let sender = Rc::new(RefCell::new(sender));
+        receiver.peer = Some(sender.clone());
+        Pair { sender, receiver, hwnd, pids: (receiver_pid, sender_pid) }
+    }
+
+    fn line(&self, text: &str) {
+        self.receiver.lines.borrow_mut().push(text.into());
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.receiver.lines()
+    }
+
+    fn call(&self, name: &'static str, message: u32, wparam: u32, limit: Option<(u32, u32)>) -> Call {
+        Call { name, hwnd: self.hwnd, message, wparam, limit, begun: false, quiet: false }
+    }
+
+    /// The sender makes `call`; while it waits, each of `steps` happens in
+    /// the receiving process, the call made again after each (or from
+    /// inside the receiver's procedure), until it has come back.
+    fn across(&mut self, mut call: Call, shown_ms: u32, steps: &[&dyn Fn(&mut Program)]) {
+        {
+            let mut sender = self.sender.borrow_mut();
+            sender.thread = SENDER;
+            sender.header(&call, shown_ms);
+            match sender.attempt(&mut call) {
+                Some(outcome) => return sender.returned(&call, outcome),
+                None => sender.pending = Some(call),
+            }
+        }
+        for step in steps {
+            step(&mut self.receiver);
+            let mut sender = self.sender.borrow_mut();
+            if sender.pending.is_none() || sender.resume_own() {
+                return;
+            }
+        }
+        panic!("{} is still waiting", call.name);
+    }
+
+    /// A call of the sender's that does not wait: what it returned and
+    /// the last error it left.
+    fn sender_api(&self, name: &'static str, args: &[u64]) -> (u64, u32) {
+        let mut sender = self.sender.borrow_mut();
+        sender.thread = SENDER;
+        sender.ctx.shared.borrow_mut().last_error = 0xDEAD;
+        let value = sender.api(name, args);
+        let error = sender.ctx.shared.borrow().last_error;
+        (value, error)
+    }
+
+    /// SendNotifyMessage, SendMessageCallback and (`post`) PostMessage of
+    /// `message` with `wparam` and `lparam`, as sendmsg.c's child makes them.
+    fn unwaited(&mut self, name: &str, message: u32, wparam: u64, lparam: u64, post_last: bool) {
+        let (hwnd, number) = (u64::from(self.hwnd), u64::from(message));
+        let high = self.receiver.high();
+        let post = |t: &mut Pair| {
+            t.line(&format!("{name}: PostMessage"));
+            let sent = t.sender_api("PostMessageW", &[hwnd, number, wparam, lparam]).0;
+            t.receiver.looks(RECEIVER);
+            t.line(&format!("{name}: returned {sent}"));
+        };
+        self.line(&format!("{name}: SendNotifyMessage"));
+        let sent = self.sender_api("SendNotifyMessageW", &[hwnd, number, wparam, lparam]).0;
+        self.receiver.looks(RECEIVER);
+        self.line(&format!("{name}: returned {sent}"));
+        self.line(&format!("{name}: SendMessageCallback"));
+        let sent = self.sender_api("SendMessageCallbackW", &[hwnd, number, wparam, lparam, u64::from(CALLBACK), 0x1234 | high]).0;
+        self.receiver.looks(RECEIVER);
+        self.sender.borrow_mut().looks(SENDER);
+        self.line(&format!("{name}: returned {sent}; the sender looks for messages"));
+        if post_last {
+            post(self);
         }
     }
-    same(sender.lines(), windows);
+
+    fn end(self) {
+        crate::win32::kobj::with(|k| {
+            k.end(self.pids.0, 0);
+            k.end(self.pids.1, 0);
+        });
+    }
+}
+
+impl Program {
+    /// `resume_sender` for a sender that has a peer of its own.
+    fn resume_own(&mut self) -> bool {
+        let peer = self.peer.take();
+        let back = self.resume_sender();
+        self.peer = peer;
+        back
+    }
+}
+
+fn looks_step() -> &'static dyn Fn(&mut Program) {
+    &|receiver: &mut Program| receiver.looks(RECEIVER)
+}
+
+fn pass_step() -> &'static dyn Fn(&mut Program) {
+    &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS))
+}
+
+fn another_process(ptr: u32) {
+    let mut t = Pair::new(ptr);
+    let looks = looks_step();
+    t.across(t.call("another process, M_PROBE", M_PROBE, 0, None), 0, &[looks]);
+    t.across(t.call("another process, M_PROBE", M_PROBE, 0, Some((0, LONG))), 2000, &[looks]);
+    t.unwaited("another process, M_PROBE", M_PROBE, 0, 0, true);
+    t.across(t.call("another process, M_REPLY", M_REPLY, 0, None), 0, &[looks]);
+    t.unwaited("another process, M_REPLY", M_REPLY, 0, 0, false);
+    t.across(t.call("another process, M_NEST", M_NEST, 0, None), 0, &[looks]);
+    same(t.lines(), oracle("from another process", ptr));
 
     // #846: a time limit of 0 is none; one that passes takes the message
     // back, also when the receiving process has it in hand already.
-    let before = sender.lines().len();
-    let pass: &dyn Fn(&mut Program) = &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS));
-    let taken_in: &dyn Fn(&mut Program) = &|_: &mut Program| {
-        let receiver = receiver.borrow();
+    let before = t.lines().len();
+    let taken_in: &dyn Fn(&mut Program) = &|receiver: &mut Program| {
         crate::win32::xmsg::take(&receiver.ctx);
         assert_eq!(receiver.ctx.shared.borrow().gui.sent.len(), 1, "in the receiving process's hands");
     };
-    sender.send(call("no limit", M_PROBE, Some((0, 0))), 0, &[pass, looks]);
-    sender.send(call("a limit", M_PROBE, Some((0, SHORT))), 300, &[taken_in, pass]);
-    looks(&mut sender);
+    t.across(t.call("no limit", M_PROBE, 0, Some((0, 0))), 0, &[pass_step(), looks]);
+    t.across(t.call("a limit", M_PROBE, 0, Some((0, SHORT))), 300, &[taken_in, pass_step()]);
+    t.receiver.looks(RECEIVER);
+    let wide = if ptr == 8 { "0x100001111" } else { "0x1111" };
     assert_eq!(
-        sender.lines()[before..],
+        t.lines()[before..],
         [
-            "no limit: SendMessageTimeout SMTO_NORMAL 0 ms",
-            "  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1",
-            "no limit: returned 1, error 57005, result 0x1111",
-            "a limit: SendMessageTimeout SMTO_NORMAL 300 ms",
-            "a limit: returned 0, error 1460, result 0",
+            "no limit: SendMessageTimeout SMTO_NORMAL 0 ms".to_string(),
+            "  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1".to_string(),
+            format!("no limit: returned 1, error 57005, result {wide}"),
+            "a limit: SendMessageTimeout SMTO_NORMAL 300 ms".to_string(),
+            "a limit: returned 0, error 1460, result 0".to_string(),
         ]
     );
-    assert!(receiver.borrow().ctx.shared.borrow().gui.receiving.is_empty());
-    kobj::with(|k| {
-        k.end(receiver_pid, 0);
-        k.end(sender_pid, 0);
-    });
+    assert!(t.receiver.ctx.shared.borrow().gui.receiving.is_empty());
+    t.end();
+}
+
+/// #847, #846, #857: a message from another process is told of as another
+/// thread's is (ISMEX_SEND, ISMEX_NOTIFY, ISMEX_CALLBACK; a posted one is
+/// no sent message), ReplyMessage answers its sender early,
+/// SendMessageCallback's callback gets the result (or ReplyMessage's
+/// value) when the sender next looks for messages, a 64-bit program's
+/// results cross whole, and a message whose sender's time ran out before
+/// the receiver began it is not delivered. (SendMessageCallback to
+/// another process's window failed, and the results crossed as 32 bits.)
+#[test]
+fn another_processs_messages_are_told_of_and_replied_to_as_another_threads() {
+    another_process(4);
+    another_process(8);
+}
+
+fn process_oracle(section: &str, ptr: u32) -> Vec<String> {
+    oracle_of(ORACLE_PROCESS, &format!("from another process: {section}"), ptr)
+}
+
+fn receivers(lines: Vec<String>) -> Vec<String> {
+    lines.into_iter().filter(|line| line.starts_with(' ')).collect()
+}
+
+fn flags_to_another_process(ptr: u32) {
+    let looks = looks_step();
+    let pass = pass_step();
+    // The receiver does not look for messages until the time has passed.
+    let mut t = Pair::new(ptr);
+    for flags in [0, SMTO_BLOCK, SMTO_ABORTIFHUNG, SMTO_NOTIMEOUTIFNOTHUNG, SMTO_ERRORONEXIT] {
+        t.across(t.call("not looking", M_PROBE, 0, Some((flags, SHORT))), 300, &[pass, looks]);
+        t.receiver.looks(RECEIVER);
+        t.line("not looking: the receiver looks again");
+    }
+    t.across(t.call("not looking", M_PROBE, 0, Some((0, 0))), 0, &[pass, looks]);
+    t.line("not looking: the receiver looks again");
+    same(t.lines(), process_oracle("the receiver does not look for messages for 1500 ms", ptr));
+    t.end();
+
+    // A message begun when its sender's time runs out: ISMEX_REPLIED.
+    // (sendmsg.c's sender waited for the receiver before it printed.)
+    let mut t = Pair::new(ptr);
+    t.across(t.call("slow procedure", M_SLOW, 1500, Some((0, SHORT))), 300, &[looks]);
+    t.across(t.call("slow procedure", M_SLOW, 1500, Some((SMTO_NOTIMEOUTIFNOTHUNG, SHORT))), 300, &[looks]);
+    let windows = process_oracle("the receiver takes the message and its procedure takes 1500 ms", ptr);
+    same(senders(t.lines()), senders(windows.clone()));
+    same(receivers(t.lines()), receivers(windows));
+    assert!(t.receiver.ctx.shared.borrow().gui.receiving.is_empty());
+    t.end();
+
+    // A thread of another process that is not responding counts as
+    // responding for SMTO_ABORTIFHUNG and SMTO_NOTIMEOUTIFNOTHUNG.
+    let mut t = Pair::new(ptr);
+    let hung = |t: &mut Pair| {
+        let hung = t.sender_api("IsHungAppWindow", &[u64::from(t.hwnd)]).0;
+        t.line(&format!("not responding: IsHungAppWindow={hung}"));
+    };
+    t.receiver.looks(RECEIVER);
+    t.receiver.not_responding(true);
+    hung(&mut t);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, SHORT))), 1000, &[pass]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((0, SHORT))), 300, &[pass]);
+    let free: &dyn Fn(&mut Program) = &|receiver: &mut Program| {
+        receiver.not_responding(false);
+        receiver.looks(RECEIVER);
+    };
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_NOTIMEOUTIFNOTHUNG, SHORT))), 300, &[pass, free]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, LONG))), 300, &[looks]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, LONG))), 1000, &[looks]);
+    hung(&mut t);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, 0))), 0, &[looks]);
+    t.line("not responding: the receiver looks again");
+    same(t.lines(), process_oracle("the receiver has not looked for messages for 6 s (of 12 s)", ptr));
+    t.end();
+
+    // SMTO_BLOCK: what the receiver sends back waits, and runs out of time.
+    let mut t = Pair::new(ptr);
+    let ws = t.sender.borrow().ws;
+    t.across(t.call("sending back", M_BACK, ws, None), 0, &[looks]);
+    t.across(t.call("sending back", M_BACK, ws, Some((0, LONG))), 3000, &[looks]);
+    t.across(t.call("sending back", M_BACK, ws, Some((SMTO_BLOCK, LONG))), 3000, &[looks]);
+    t.line("sending back: the sender looks for messages");
+    t.sender.borrow_mut().looks(SENDER);
+    same(t.lines(), process_oracle("the receiver sends back to the sender's window while the sender waits", ptr));
+    t.end();
+}
+
+/// #857: SendMessageTimeout's flags to a window of another process, as
+/// measured on Windows (`sendmsg.exe process`): the time limit holds with
+/// every flag but SMTO_NOTIMEOUTIFNOTHUNG, which keeps none; a message
+/// begun when its sender's time ran out sees ISMEX_REPLIED and its
+/// ReplyMessage is refused; SMTO_BLOCK keeps what the receiver sends back
+/// from the waiting sender; and a thread that is not responding still
+/// counts as responding from another process. (OTW ignored the flags.)
+#[test]
+fn send_message_timeouts_flags_hold_for_another_processs_window() {
+    flags_to_another_process(4);
+    flags_to_another_process(8);
+}
+
+fn wide_values_to_another_process(ptr: u32) {
+    let mut t = Pair::new(ptr);
+    let high = t.receiver.high();
+    let (hwnd, w, l) = (u64::from(t.hwnd), 0x5 | high, 0x6 | high);
+    // A call the sender waits in, made again until it has come back.
+    let waited = |t: &mut Pair, name: &'static str, args: &[u64]| loop {
+        let value = t.sender_api(name, args).0;
+        let waits = {
+            let sender = t.sender.borrow();
+            let shared = sender.ctx.shared.borrow();
+            shared.gui.remote_sends.iter().any(|p| p.thread == SENDER)
+        };
+        if !waits {
+            break value;
+        }
+        t.receiver.looks(RECEIVER);
+    };
+    t.line("wide: SendMessage");
+    let answer = waited(&mut t, "SendMessageW", &[hwnd, u64::from(M_WIDE), w, l]);
+    t.line(&format!("wide: returned {}", hex(answer)));
+    t.line("wide: SendMessageTimeout");
+    let answer = waited(&mut t, "SendMessageTimeoutW", &[hwnd, u64::from(M_WIDE), w, l, 0, 2000, u64::from(RESULT)]);
+    let bytes = t.sender.borrow_mut().bytes.read_bytes(RESULT, ptr as usize).unwrap();
+    let result = bytes.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte));
+    t.line(&format!("wide: returned {answer}, result {}", hex(result)));
+    t.unwaited("wide", M_WIDE, w, l, true);
+    same(t.lines(), process_oracle("values wider than 32 bits", ptr));
+    t.end();
+}
+
+/// #857: a 64-bit program's wParam, lParam and result reach another
+/// process's window, and come back, whole, however the message is sent
+/// (they crossed narrowed to 32 bits).
+#[test]
+fn values_wider_than_32_bits_cross_to_another_process_whole() {
+    wide_values_to_another_process(4);
+    wide_values_to_another_process(8);
+}
+
+fn a_receiver_in_another_process_that_goes(ptr: u32) {
+    let looks = looks_step();
+    let limits = [None, Some((0, LONG)), Some((SMTO_ERRORONEXIT, LONG))];
+    // Inside the procedure.
+    let mut ours = Vec::new();
+    for (name, message) in [("thread leaves inside", M_EXITTHREAD), ("process ends inside", M_EXITPROCESS)] {
+        for limit in limits {
+            let mut t = Pair::new(ptr);
+            t.across(t.call(name, message, 0, limit), 3000, &[looks]);
+            let there = t.sender_api("IsWindow", &[u64::from(t.hwnd)]).0;
+            t.line(&format!("{name}: IsWindow={there}"));
+            ours.extend(t.lines());
+            t.end();
+        }
+    }
+    same(ours, process_oracle("the receiver's thread or process ends inside the procedure", ptr));
+
+    // Without having looked for the message.
+    let mut ours = Vec::new();
+    for name in ["thread leaves", "process ends"] {
+        for limit in limits {
+            let mut t = Pair::new(ptr);
+            let leaves: &dyn Fn(&mut Program) = &|receiver: &mut Program| {
+                if name == "thread leaves" {
+                    receiver.line("  receiver: leaves without looking for messages".into());
+                    crate::win32::sync::new_thread_handle(&receiver.ctx, RECEIVER);
+                    crate::win32::sync::thread_exited(&receiver.ctx, RECEIVER, 0);
+                } else {
+                    receiver.line("  receiver: its process ends without looking for messages".into());
+                    let pid = receiver.ctx.shared.borrow().pid;
+                    crate::win32::kobj::with(|k| k.end(pid, 5));
+                }
+            };
+            t.across(t.call(name, M_PROBE, 0, limit), 3000, &[leaves]);
+            let there = t.sender_api("IsWindow", &[u64::from(t.hwnd)]).0;
+            t.line(&format!("{name}: IsWindow={there}"));
+            ours.extend(t.lines());
+            t.end();
+        }
+    }
+    same(ours, process_oracle("the receiver's thread or process ends 800 ms later without looking for messages", ptr));
+
+    // A window of a process that ended.
+    let mut t = Pair::new(ptr);
+    let pid = t.pids.0;
+    crate::win32::kobj::with(|k| k.end(pid, 0));
+    let (hwnd, probe) = (u64::from(t.hwnd), u64::from(M_PROBE));
+    t.across(t.call("gone", M_PROBE, 0, None), 0, &[]);
+    t.across(t.call("gone", M_PROBE, 0, Some((0, LONG))), 1000, &[]);
+    for (name, args) in [("SendNotifyMessage", vec![hwnd, probe, 0, 0]), ("SendMessageCallback", vec![hwnd, probe, 0, 0, u64::from(CALLBACK), 0]), ("PostMessage", vec![hwnd, probe, 0, 0])] {
+        let api = match name {
+            "SendNotifyMessage" => "SendNotifyMessageW",
+            "SendMessageCallback" => "SendMessageCallbackW",
+            _ => "PostMessageW",
+        };
+        let (sent, error) = t.sender_api(api, &args);
+        t.line(&format!("gone: {name} returned {sent}, error {error}"));
+    }
+    same(t.lines(), process_oracle("a window that is no more", ptr));
+    t.end();
+}
+
+/// #857: when the window's thread, or its whole process, ends while a
+/// sender in another process waits (the message begun or not),
+/// SendMessage gives 0 with the last error as it was, SendMessageTimeout
+/// 1 with a result of 0, and with SMTO_ERRORONEXIT 0 and
+/// ERROR_INVALID_WINDOW_HANDLE; a window that is no more: 0 and
+/// ERROR_INVALID_WINDOW_HANDLE from every way of sending. (OTW gave
+/// ERROR_INVALID_WINDOW_HANDLE whatever the flag, and a sender whose
+/// receiver's thread ended waited for good.)
+#[test]
+fn a_sender_is_let_go_when_another_processs_window_thread_or_process_goes() {
+    a_receiver_in_another_process_that_goes(4);
+    a_receiver_in_another_process_that_goes(8);
 }
 
 /// SendMessage itself (not SendMessageTimeout) keeps OTW's own rule, which

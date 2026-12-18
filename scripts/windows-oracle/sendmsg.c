@@ -8,6 +8,15 @@
  * milliseconds. It starts itself once more (`sendmsg.exe child HWND`) for
  * the messages from another process.
  *
+ *     sendmsg.exe process > sendmsg-process.txt 2> ms.txt
+ *
+ * (#857) only the cases of another process's window, more of them (kept as
+ * testdata/sendmsg-process-windows.txt): SendMessageTimeout's flags to a
+ * receiver in another process that does not look, is not responding, has
+ * begun the message, sends back, and whose thread or whole process ends
+ * (`sendmsg.exe victim`: a process of its own with the window, started
+ * for each such case); wParam, lParam and results wider than 32 bits.
+ *
  * The main thread ("the sender") has a window and sends to the window of
  * a second thread ("the receiver"), which is idle, does not look for
  * messages for a while (in its loop, or inside a window procedure), is
@@ -41,8 +50,10 @@
 #define M_EXITTHREAD (WM_APP + 15)
 #define M_DESTROY (WM_APP + 16)
 #define M_BUSY (WM_APP + 17)   /* posted: a procedure busy for wParam ms */
+#define M_WIDE (WM_APP + 18)   /* print wParam and lParam whole */
+#define M_EXITPROCESS (WM_APP + 19)
 #define TM_BUSY (WM_APP + 20)  /* thread message: no looking for messages for wParam ms */
-#define TM_LEAVE (WM_APP + 21) /* after wParam ms: lParam 0 return, 1 destroy the window, wait, return */
+#define TM_LEAVE (WM_APP + 21) /* after wParam ms: lParam 0 return, 1 destroy the window, wait, return, 2 ExitProcess */
 #define TM_QUIT (WM_APP + 22)
 
 #ifdef _WIN64
@@ -55,6 +66,7 @@ static CRITICAL_SECTION lock;
 static HWND ws; /* the sender's window */
 static HWND quiet; /* another process's receiver: its lines come before the sender's own */
 static HANDLE started, handled, after_reply;
+static const wchar_t *title = L"receiver";
 
 /* One line, written whole (two processes write to one stdout). */
 static void out(const char *format, ...)
@@ -131,7 +143,8 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         LRESULT sent;
         DWORD error;
         SetLastError(0xDEAD);
-        sent = SendMessageTimeoutW(ws, M_PROBE, 0, 0, SMTO_NORMAL, 500, &result);
+        /* (wParam: the window of another process to send back to.) */
+        sent = SendMessageTimeoutW(wparam ? (HWND)wparam : ws, M_PROBE, 0, 0, SMTO_NORMAL, 500, &result);
         error = GetLastError();
         out("  %s: sending back returned %d, error %lu, result %#Ix", who, (int)sent, (unsigned long)error, result);
         return 0x7777;
@@ -147,6 +160,12 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         SetEvent(started);
         Sleep((DWORD)wparam);
         return 0;
+    case M_WIDE:
+        out("  %s: M_WIDE wParam %#Ix lParam %#Ix %s", who, (DWORD_PTR)wparam, (DWORD_PTR)lparam, state());
+        return 0x1111 | HIGH;
+    case M_EXITPROCESS:
+        out("  %s: M_EXITPROCESS %s, its process ends", who, state());
+        ExitProcess(5);
     }
     return DefWindowProcW(hwnd, message, wparam, lparam);
 }
@@ -161,7 +180,7 @@ static DWORD WINAPI receiver_thread(void *param)
 {
     struct receiver *r = param;
     MSG msg;
-    r->hwnd = CreateWindowExW(0, L"otw-sendmsg", L"receiver", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, GetModuleHandleW(0), 0);
+    r->hwnd = CreateWindowExW(0, L"otw-sendmsg", title, WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, GetModuleHandleW(0), 0);
     PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
     SetEvent(r->ready);
     while (GetMessageW(&msg, 0, 0, 0) > 0) {
@@ -173,6 +192,10 @@ static DWORD WINAPI receiver_thread(void *param)
         if (!msg.hwnd && msg.message == TM_LEAVE) {
             SetEvent(started);
             Sleep((DWORD)msg.wParam);
+            if (msg.lParam == 2) {
+                out("  receiver: its process ends without looking for messages");
+                ExitProcess(5);
+            }
             if (msg.lParam == 1) {
                 DestroyWindow(r->hwnd);
                 out("  receiver: destroyed its window without looking for messages");
@@ -375,6 +398,200 @@ static int child(HWND hwnd)
     return 0;
 }
 
+/* The receiver (thread `tid` of another process) stops looking for `ms`. */
+static void busy_from_afar(DWORD tid, DWORD ms)
+{
+    PostThreadMessageW(tid, TM_BUSY, ms, 0);
+    Sleep(150);
+}
+
+/* A process of its own with a receiver: its window and thread. */
+static HANDLE spawn_victim(HWND *hwnd, DWORD *tid)
+{
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    char path[MAX_PATH], command[MAX_PATH + 40];
+    HANDLE up = CreateEventA(0, TRUE, FALSE, "otw-sendmsg-victim");
+    ResetEvent(up);
+    GetModuleFileNameA(0, path, MAX_PATH);
+    sprintf(command, "\"%s\" victim", path);
+    *hwnd = 0;
+    *tid = 0;
+    if (!CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+        out("victim: not started, error %lu", (unsigned long)GetLastError());
+        CloseHandle(up);
+        return 0;
+    }
+    WaitForSingleObject(up, 10000);
+    CloseHandle(up);
+    CloseHandle(pi.hThread);
+    *hwnd = FindWindowW(L"otw-sendmsg", L"victim");
+    *tid = GetWindowThreadProcessId(*hwnd, 0);
+    return pi.hProcess;
+}
+
+static void end_victim(HANDLE process)
+{
+    if (!process)
+        return;
+    TerminateProcess(process, 0);
+    WaitForSingleObject(process, 5000);
+    CloseHandle(process);
+}
+
+static int victim(void)
+{
+    struct receiver r = {0};
+    HANDLE up;
+    title = L"victim";
+    start(&r);
+    up = OpenEventA(EVENT_MODIFY_STATE, FALSE, "otw-sendmsg-victim");
+    SetEvent(up);
+    /* (The process outlives its receiver's thread by a while.) */
+    WaitForSingleObject(r.thread, 30000);
+    Sleep(1500);
+    return 0;
+}
+
+/* #857: to the window `hwnd` (thread `tid`) of the process that started
+ * this one, and to victims' windows. */
+static int child2(HWND hwnd, DWORD tid)
+{
+    static const UINT flags[] = {SMTO_NORMAL, SMTO_BLOCK, SMTO_ABORTIFHUNG, SMTO_NOTIMEOUTIFNOTHUNG, SMTO_ERRORONEXIT};
+    struct receiver none = {0};
+    DWORD_PTR result;
+    LRESULT answer;
+    BOOL sent;
+    MSG msg;
+    int i, kind;
+    none.hwnd = quiet = hwnd;
+    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
+    ws = CreateWindowExW(0, L"otw-sendmsg", L"sender", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, GetModuleHandleW(0), 0);
+
+    out("pointer size %d", (int)sizeof(void *));
+    out("# from another process: the receiver does not look for messages for 1500 ms");
+    for (i = 0; i < 5; i++) {
+        busy_from_afar(tid, 1500);
+        timed("not looking", hwnd, M_PROBE, 0, flags[i], 300, 1350);
+        settle(&none);
+        out("not looking: the receiver looks again");
+    }
+    busy_from_afar(tid, 1500);
+    timed("not looking", hwnd, M_PROBE, 0, SMTO_NORMAL, 0, 1350);
+    settle(&none);
+    out("not looking: the receiver looks again");
+
+    out("# from another process: the receiver takes the message and its procedure takes 1500 ms");
+    timed("slow procedure", hwnd, M_SLOW, 1500, SMTO_NORMAL, 300, 1500);
+    settle(&none);
+    timed("slow procedure", hwnd, M_SLOW, 1500, SMTO_NOTIMEOUTIFNOTHUNG, 300, 1500);
+    settle(&none);
+
+    out("# from another process: the receiver has not looked for messages for 6 s (of 12 s)");
+    busy_from_afar(tid, 12000);
+    Sleep(6000);
+    out("not responding: IsHungAppWindow=%d", (int)IsHungAppWindow(hwnd));
+    /* (No waiting for the receiver after each call here.) */
+    quiet = 0;
+    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG, 1000, 5850);
+    timed("not responding", hwnd, M_PROBE, 0, SMTO_NORMAL, 300, 4850);
+    timed("not responding", hwnd, M_PROBE, 0, SMTO_NOTIMEOUTIFNOTHUNG, 300, 4550);
+    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 300, 4250);
+    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG, 1000, 3950);
+    out("not responding: IsHungAppWindow=%d", (int)IsHungAppWindow(hwnd));
+    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG, 0, 2950);
+    quiet = hwnd;
+    settle(&none);
+    out("not responding: the receiver looks again");
+
+    out("# from another process: the receiver sends back to the sender's window while the sender waits");
+    plain("sending back", hwnd, M_BACK, (WPARAM)ws, 0);
+    timed("sending back", hwnd, M_BACK, (WPARAM)ws, SMTO_NORMAL, 3000, 0);
+    timed("sending back", hwnd, M_BACK, (WPARAM)ws, SMTO_BLOCK, 3000, 0);
+    out("sending back: the sender looks for messages");
+    pump();
+    settle(&none);
+
+    out("# from another process: values wider than 32 bits");
+    out("wide: SendMessage");
+    answer = SendMessageW(hwnd, M_WIDE, (WPARAM)(0x5 | HIGH), (LPARAM)(0x6 | HIGH));
+    out("wide: returned %#Ix", (DWORD_PTR)answer);
+    out("wide: SendMessageTimeout");
+    result = 0xBAD;
+    answer = SendMessageTimeoutW(hwnd, M_WIDE, (WPARAM)(0x5 | HIGH), (LPARAM)(0x6 | HIGH), SMTO_NORMAL, 2000, &result);
+    out("wide: returned %d, result %#Ix", (int)answer, result);
+    out("wide: SendNotifyMessage");
+    sent = SendNotifyMessageW(hwnd, M_WIDE, (WPARAM)(0x5 | HIGH), (LPARAM)(0x6 | HIGH));
+    settle(&none);
+    out("wide: returned %d", (int)sent);
+    out("wide: SendMessageCallback");
+    sent = SendMessageCallbackW(hwnd, M_WIDE, (WPARAM)(0x5 | HIGH), (LPARAM)(0x6 | HIGH), callback, 0x1234 | HIGH);
+    settle(&none);
+    out("wide: returned %d; the sender looks for messages", (int)sent);
+    Sleep(200);
+    pump();
+    out("wide: PostMessage");
+    sent = PostMessageW(hwnd, M_WIDE, (WPARAM)(0x5 | HIGH), (LPARAM)(0x6 | HIGH));
+    Sleep(200);
+    settle(&none);
+    out("wide: returned %d", (int)sent);
+
+    quiet = 0;
+    out("# from another process: the receiver's thread or process ends inside the procedure");
+    for (kind = 0; kind < 2; kind++) {
+        const char *name = kind ? "process ends inside" : "thread leaves inside";
+        UINT message = kind ? M_EXITPROCESS : M_EXITTHREAD;
+        for (i = 0; i < 3; i++) {
+            HWND window;
+            DWORD thread;
+            HANDLE process = spawn_victim(&window, &thread);
+            if (i == 0)
+                plain(name, window, message, 0, 0);
+            else
+                timed(name, window, message, 0, i == 1 ? SMTO_NORMAL : SMTO_ERRORONEXIT, 3000, 0);
+            out("%s: IsWindow=%d", name, (int)IsWindow(window));
+            end_victim(process);
+        }
+    }
+    out("# from another process: the receiver's thread or process ends 800 ms later without looking for messages");
+    for (kind = 0; kind < 2; kind++) {
+        const char *name = kind ? "process ends" : "thread leaves";
+        for (i = 0; i < 3; i++) {
+            HWND window;
+            DWORD thread;
+            HANDLE process = spawn_victim(&window, &thread);
+            PostThreadMessageW(thread, TM_LEAVE, 800, kind ? 2 : 0);
+            Sleep(150);
+            if (i == 0)
+                plain(name, window, M_PROBE, 0, 650);
+            else
+                timed(name, window, M_PROBE, 0, i == 1 ? SMTO_NORMAL : SMTO_ERRORONEXIT, 3000, 650);
+            out("%s: IsWindow=%d", name, (int)IsWindow(window));
+            end_victim(process);
+        }
+    }
+    out("# from another process: a window that is no more");
+    {
+        HWND window;
+        DWORD thread;
+        HANDLE process = spawn_victim(&window, &thread);
+        end_victim(process);
+        plain("gone", window, M_PROBE, 0, 0);
+        timed("gone", window, M_PROBE, 0, SMTO_NORMAL, 1000, 0);
+        SetLastError(0xDEAD);
+        sent = SendNotifyMessageW(window, M_PROBE, 0, 0);
+        out("gone: SendNotifyMessage returned %d, error %lu", (int)sent, (unsigned long)GetLastError());
+        SetLastError(0xDEAD);
+        sent = SendMessageCallbackW(window, M_PROBE, 0, 0, callback, 0);
+        out("gone: SendMessageCallback returned %d, error %lu", (int)sent, (unsigned long)GetLastError());
+        SetLastError(0xDEAD);
+        sent = PostMessageW(window, M_PROBE, 0, 0);
+        out("gone: PostMessage returned %d, error %lu", (int)sent, (unsigned long)GetLastError());
+    }
+    out("done");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     WNDCLASSW cls = {0};
@@ -382,9 +599,6 @@ int main(int argc, char **argv)
     int i;
 
     InitializeCriticalSection(&lock);
-    if (argc == 3 && !strcmp(argv[1], "child"))
-        return child((HWND)(ULONG_PTR)_strtoui64(argv[2], NULL, 16));
-
     cls.lpfnWndProc = proc;
     cls.hInstance = GetModuleHandleW(0);
     cls.lpszClassName = L"otw-sendmsg";
@@ -392,6 +606,34 @@ int main(int argc, char **argv)
     started = CreateEventW(0, FALSE, FALSE, 0);
     handled = CreateEventW(0, FALSE, FALSE, 0);
     after_reply = CreateEventW(0, FALSE, FALSE, 0);
+    if (argc == 3 && !strcmp(argv[1], "child"))
+        return child((HWND)(ULONG_PTR)_strtoui64(argv[2], NULL, 16));
+    if (argc == 4 && !strcmp(argv[1], "child2"))
+        return child2((HWND)(ULONG_PTR)_strtoui64(argv[2], NULL, 16), (DWORD)strtoul(argv[3], NULL, 10));
+    if (argc == 2 && !strcmp(argv[1], "victim"))
+        return victim();
+    if (argc == 2 && !strcmp(argv[1], "process")) {
+        STARTUPINFOA si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        char path[MAX_PATH], command[MAX_PATH + 60];
+        /* (As in the other mode: the first thread has a window and looks
+         * for messages, so the process is past its start for Windows.) */
+        ws = CreateWindowExW(0, L"otw-sendmsg", L"sender", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, cls.hInstance, 0);
+        start(&r);
+        pump();
+        GetModuleFileNameA(0, path, MAX_PATH);
+        sprintf(command, "\"%s\" child2 %Ix %lu", path, (ULONG_PTR)r.hwnd, (unsigned long)r.id);
+        if (CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+            while (MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, 180000, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+                pump();
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+        } else {
+            out("another process: not started, error %lu", (unsigned long)GetLastError());
+        }
+        return 0;
+    }
+
     ws = CreateWindowExW(0, L"otw-sendmsg", L"sender", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, cls.hInstance, 0);
     start(&r);
 

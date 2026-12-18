@@ -42,7 +42,7 @@ impl Desk {
 impl Messenger for Desk {
     fn send(&mut self, pid: u32, hwnd: u32, message: u32, wparam: u32, lparam: u32) -> u64 {
         self.say(format!("send {message:#x} to {hwnd:#x} ({wparam:#x}, {lparam:#x})"));
-        let message = xmsg::Message { id: 0, from: 0, thread: 0, hwnd, message, wparam, lparam, wide: false, kind: xmsg::Kind::Sent, data: None };
+        let message = xmsg::Message { id: 0, high: (0, 0), from: 0, thread: 0, hwnd, message, wparam, lparam, wide: false, kind: xmsg::Kind::Sent, data: None };
         xmsg::deliver_to(pid, message)
     }
     fn answer(&mut self, id: u64) -> Option<u32> {

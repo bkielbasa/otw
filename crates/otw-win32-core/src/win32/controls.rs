@@ -7318,7 +7318,7 @@ mod tests {
         write_wide(&mut sender, 0x5000, POLISH_TITLE);
         let mut read = |at: u32, len: u32| sender.read_bytes(at, len as usize);
         for wide in [true, false] {
-            let message = |msg: u32, wparam: u32, data| Message { id: 0, from: other, thread: 1, hwnd, message: msg, wparam, lparam: 0x6000, wide, kind: Kind::Sent, data };
+            let message = |msg: u32, wparam: u32, data| Message { id: 0, high: (0, 0), from: other, thread: 1, hwnd, message: msg, wparam, lparam: 0x6000, wide, kind: Kind::Sent, data };
             if wide {
                 let data = xmsg::marshal(WM_SETTEXT, 0, 0x5000, true, false, &mut read);
                 let id = xmsg::deliver_to(owner, message(WM_SETTEXT, 0, data));

@@ -365,6 +365,7 @@ pub fn ask_to_close(pid: u32) -> bool {
             pid,
             crate::win32::xmsg::Message {
                 id: 0,
+                high: (0, 0),
                 from: 0,
                 thread: 0,
                 hwnd: window.hwnd,

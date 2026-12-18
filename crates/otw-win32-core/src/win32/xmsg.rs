@@ -47,6 +47,9 @@ pub enum Kind {
     Sent,
     /// SendNotifyMessage (and broadcasts): delivered as sent, not waited for.
     Notify,
+    /// SendMessageCallback (#857): delivered as sent, its answer taken
+    /// by the sender when it next looks for messages.
+    Callback,
     /// PostMessage: into the window's thread's queue.
     Posted,
     /// Not a message: another process's `SetForegroundWindow` of the
@@ -65,6 +68,8 @@ pub struct Message {
     pub message: u32,
     pub wparam: u32,
     pub lparam: u32,
+    /// The high halves of a 64-bit sender's wParam and lParam (#857).
+    pub high: (u32, u32),
     pub wide: bool,
     pub kind: Kind,
     /// What `lparam` points to, copied (see [`marshal`]).
@@ -74,6 +79,11 @@ pub struct Message {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reply {
     pub result: u32,
+    /// The high half of a 64-bit procedure's result (#857).
+    pub high: u32,
+    /// No answer: the window, or its thread, went with the message
+    /// waiting or being carried out (#857).
+    pub gone: bool,
     /// What the receiver left in a buffer the sender gave (WM_GETTEXT).
     pub data: Option<Vec<u8>>,
 }
@@ -225,9 +235,13 @@ pub fn take(ctx: &ApiContext) -> bool {
     if arrived.is_empty() {
         return false;
     }
+    // A 64-bit program's posted values wider than 32 bits (#857).
+    let mut wide_posts: Vec<(u32, u32, u64, u64)> = Vec::new();
     let mut shared = ctx.shared.borrow_mut();
+    let x64 = shared.x64;
     let now = shared.ticks();
     for mut message in arrived {
+        let whole = if x64 { (u64::from(message.high.0) << 32 | u64::from(message.wparam), u64::from(message.high.1) << 32 | u64::from(message.lparam)) } else { (u64::from(message.wparam), u64::from(message.lparam)) };
         // The shell's ask (clipboard history, #670) for a format rendered
         // meanwhile (another process asked first): not rendered again.
         if message.message == WM_RENDERFORMAT && message.from == 0 && message.kind == Kind::Sent {
@@ -288,12 +302,13 @@ pub fn take(ctx: &ApiContext) -> bool {
                 let targets: Vec<u32> = targets.into_iter().filter(|&hwnd| shared.gui.window(hwnd).is_some()).collect();
                 for hwnd in targets {
                     shared.gui.posted.push_back(crate::win32::GuestMessage { hwnd, message: message.message, wparam: message.wparam, lparam: message.lparam });
+                    wide_posts.push((hwnd, message.message, whole.0, whole.1));
                 }
             }
-            Kind::Sent | Kind::Notify => {
+            Kind::Sent | Kind::Notify | Kind::Callback => {
                 for (index, hwnd) in targets.into_iter().enumerate() {
                     // Only the first copy of a waited-for message answers.
-                    let answers = message.kind == Kind::Sent && index == 0;
+                    let answers = message.kind != Kind::Notify && index == 0;
                     shared.gui.remote.insert(
                         message.id,
                         Incoming { from: message.from, thread: message.thread, data: message.data.clone(), answers },
@@ -312,14 +327,19 @@ pub fn take(ctx: &ApiContext) -> bool {
                         wide: message.wide,
                         taken: false,
                         result: None,
-                        whole: (u64::from(message.wparam), u64::from(message.lparam), 0),
+                        whole: (whole.0, whole.1, 0),
                         since: now,
                         remote: message.id,
-                        callback: None,
+                        // (A marker: InSendMessageEx says ISMEX_CALLBACK.)
+                        callback: (message.kind == Kind::Callback).then_some((0, 0)),
                     });
                 }
             }
         }
+    }
+    drop(shared);
+    for (hwnd, message, wparam, lparam) in wide_posts {
+        crate::win32::x64::in_flight(ctx, hwnd, message, wparam, lparam);
     }
     true
 }
@@ -356,8 +376,9 @@ pub fn answer_key(thread: u32) -> u32 {
 /// Deliver a message another process sent to a window of this one, on
 /// the window's thread: its data copied in, the window procedure called
 /// (`call(lparam)`), the answer (and a buffer to copy back) handed to the
-/// sender. Returns the window procedure's result.
-pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message: u32, lparam: u32, call: &mut dyn FnMut(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> u32 {
+/// sender. `call` gives the window procedure's result, whole, or None
+/// when the window is no more. Returns the result.
+pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message: u32, lparam: u32, call: &mut dyn FnMut(&ApiContext, &mut dyn GuestMemory, u32) -> Option<u64>) -> u64 {
     // (Kept while the procedure runs: ReplyMessage answers it early.)
     let incoming = ctx.shared.borrow().gui.remote.get(&id).cloned().unwrap_or_default();
     let mut block = 0;
@@ -386,15 +407,36 @@ pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message:
     // procedure's own result is dropped.
     let unanswered = ctx.shared.borrow_mut().gui.remote.remove(&id).is_some_and(|i| i.answers);
     if unanswered {
-        answer(incoming.from, incoming.thread, id, Reply { result, data: back });
+        let reply = match result {
+            Some(whole) => Reply { result: whole as u32, high: (whole >> 32) as u32, gone: false, data: back },
+            None => Reply { gone: true, ..Reply::default() },
+        };
+        answer(incoming.from, incoming.thread, id, reply);
     }
-    result
+    result.unwrap_or(0)
+}
+
+/// The thread carrying out (or due to carry out) another process's
+/// message `id` ended, its windows with it (#857): the sender is told
+/// that nothing answers.
+pub fn receiver_gone(ctx: &ApiContext, id: u64) {
+    let incoming = ctx.shared.borrow_mut().gui.remote.remove(&id);
+    if let Some(incoming) = incoming.filter(|i| i.answers) {
+        answer(incoming.from, incoming.thread, id, Reply { gone: true, ..Reply::default() });
+    }
+}
+
+/// Whether the sender of the message `id` this process is carrying out
+/// stopped waiting for it (#857): InSendMessageEx says ISMEX_REPLIED
+/// then, and ReplyMessage is refused.
+pub fn sender_gave_up(id: u64) -> bool {
+    kobj::with(|k| k.abandoned.contains(&id))
 }
 
 /// ReplyMessage inside another process's message `id` (#847): its sender
 /// has `result` now, while the procedure goes on. Whether it was waiting
 /// for one still.
-pub fn reply_now(ctx: &ApiContext, id: u64, result: u32) -> bool {
+pub fn reply_now(ctx: &ApiContext, id: u64, result: u64) -> bool {
     let waiting = {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.remote.get_mut(&id).filter(|i| i.answers).map(|incoming| {
@@ -403,7 +445,10 @@ pub fn reply_now(ctx: &ApiContext, id: u64, result: u32) -> bool {
         })
     };
     let Some((from, thread)) = waiting else { return false };
-    answer(from, thread, id, Reply { result, data: None });
+    if sender_gave_up(id) {
+        return false;
+    }
+    answer(from, thread, id, Reply { result: result as u32, high: (result >> 32) as u32, gone: false, data: None });
     true
 }
 
@@ -427,6 +472,8 @@ fn answer(from: u32, thread: u32, id: u64, reply: Reply) {
         }
     });
     kobj::wake(from, kobj::KEY_WAKE | answer_key(thread) as u64);
+    // (A SendMessageCallback sender takes it when it looks for messages.)
+    kobj::wake(from, kobj::KEY_MESSAGES);
 }
 
 /// Take the answer to message `id`, if it came.
@@ -473,9 +520,13 @@ pub fn process_ended(k: &mut kobj::Kernel, pid: u32) {
 /// How a send to another process ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sent {
-    Answered(u32),
+    /// The procedure's result (or what it gave ReplyMessage), whole.
+    Answered(u64),
     /// The window's process is gone (or never was).
     NoWindow,
+    /// The window, its thread or its process went while the sender
+    /// waited (#857).
+    Gone,
     TimedOut,
     /// The thread came off the CPU: the call is made again later (and
     /// finds its message on its way).
@@ -493,6 +544,26 @@ pub fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: b
 /// clipboard format carries its name, since atom numbers are each
 /// process's own, and the receiver finds its own number for it (`take`).
 pub fn send_carrying(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4], timeout: Option<u32>, carried: Option<Vec<u8>>) -> Sent {
+    send_with(ctx, memory, target, wide, args, 0, timeout, carried)
+}
+
+/// SendMessageTimeout's flags, as `user` has them.
+const SMTO_BLOCK: u32 = 0x0001;
+const SMTO_NOTIMEOUTIFNOTHUNG: u32 = 0x0008;
+
+/// `send_carrying` with SendMessageTimeout's `flags` (#857), as measured
+/// on Windows from another process (sendmsg.c `process`, testdata/
+/// sendmsg-process-windows.txt): SMTO_BLOCK keeps what is sent to the
+/// waiting thread from it meanwhile; SMTO_NOTIMEOUTIFNOTHUNG keeps no
+/// time at all (an answer that comes after the time leaves ERROR_TIMEOUT
+/// behind). Unlike for a window of the sender's own process, a thread of
+/// another process that has not looked for messages for 5 s
+/// (IsHungAppWindow TRUE) counted as responding for both hung flags in
+/// every run (three, 64- and 32-bit): SMTO_ABORTIFHUNG waited its whole
+/// time and gave ERROR_TIMEOUT, SMTO_NOTIMEOUTIFNOTHUNG waited until the
+/// thread looked again. So SMTO_ABORTIFHUNG changes nothing here.
+#[allow(clippy::too_many_arguments)]
+pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4], flags: u32, timeout: Option<u32>, carried: Option<Vec<u8>>) -> Sent {
     let [hwnd, message, wparam, lparam] = args;
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
@@ -510,12 +581,12 @@ pub fn send_carrying(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32
                 Some(carried) => Some(carried),
                 None => marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize)),
             };
-            let id = deliver_to(target, Message { id: 0, from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
+            let id = deliver_to(target, Message { id: 0, high: high_halves(ctx, message, wparam, lparam), from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
             if trace() {
                 eprintln!("[xmsg {me:#x}] thread {thread} sends {message:#x} to {hwnd:#x} of process {target:#x} (id {id})");
             }
             let since = ctx.shared.borrow().ticks();
-            let pending = Pending { thread, hwnd, message, id, since };
+            let pending = Pending { target, thread, hwnd, message, id, since };
             ctx.shared.borrow_mut().gui.remote_sends.push(pending);
             pending
         }
@@ -523,22 +594,33 @@ pub fn send_carrying(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32
     let finish = |ctx: &ApiContext| ctx.shared.borrow_mut().gui.remote_sends.retain(|p| p.id != pending.id);
     loop {
         // What is sent to this thread's windows meanwhile (perhaps by the
-        // very window it waits for) is delivered.
-        crate::win32::user::deliver_sent(ctx, memory);
+        // very window it waits for) is delivered, but not with SMTO_BLOCK.
+        if flags & SMTO_BLOCK == 0 {
+            crate::win32::user::deliver_sent(ctx, memory);
+        }
+        let waited = ctx.shared.borrow().ticks().saturating_sub(pending.since);
         if let Some(reply) = take_answer(pending.id) {
             finish(ctx);
+            if reply.gone {
+                return Sent::Gone;
+            }
             if let Some(data) = reply.data.filter(|_| lparam != 0) {
                 let _ = memory.write_bytes(lparam, &data);
             }
-            return Sent::Answered(reply.result);
+            if flags & SMTO_NOTIMEOUTIFNOTHUNG != 0 && timeout.is_some_and(|limit| waited >= limit as u64) {
+                ctx.shared.borrow_mut().last_error = ERROR_TIMEOUT;
+            }
+            return Sent::Answered(u64::from(reply.high) << 32 | u64::from(reply.result));
         }
-        if !kobj::with(|k| k.answers(target)) {
+        // Its process ended, or its window went (its thread ended) with
+        // the message still waiting for the process to take it in.
+        let gone = kobj::with(|k| !k.answers(target) || (k.window_process(hwnd) != Some(target) && k.inbox.get(&target).is_some_and(|inbox| inbox.iter().any(|m| m.id == pending.id))));
+        if gone {
             finish(ctx);
             abandon(target, pending.id);
-            return Sent::NoWindow;
+            return Sent::Gone;
         }
-        let waited = ctx.shared.borrow().ticks().saturating_sub(pending.since);
-        if timeout.is_some_and(|limit| waited >= limit as u64) {
+        if timeout.is_some_and(|limit| waited >= limit as u64) && flags & SMTO_NOTIMEOUTIFNOTHUNG == 0 {
             finish(ctx);
             abandon(target, pending.id);
             return Sent::TimedOut;
@@ -555,9 +637,45 @@ pub fn send_carrying(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32
     }
 }
 
+/// The high halves of the wParam and lParam of the 64-bit program's call
+/// in progress (0 for a 32-bit one).
+fn high_halves(ctx: &ApiContext, message: u32, wparam: u32, lparam: u32) -> (u32, u32) {
+    let (w, l) = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
+    ((w >> 32) as u32, (l >> 32) as u32)
+}
+
+/// SendMessageCallback to the window `hwnd` of process `target` (#857):
+/// the message goes as a sent one that nobody waits for; its id, for the
+/// sender to take the answer by when it next looks for messages
+/// (`user::send_callbacks`). None: the process is gone.
+pub fn send_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4]) -> Option<u64> {
+    let [hwnd, message, wparam, lparam] = args;
+    if !kobj::with(|k| k.answers(target)) {
+        return None;
+    }
+    let me = ctx.shared.borrow().pid;
+    let thread = memory.current_thread();
+    let x64 = memory.ptr_size() == 8;
+    let data = marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize));
+    Some(deliver_to(target, Message { id: 0, high: high_halves(ctx, message, wparam, lparam), from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Callback, data }))
+}
+
+/// The process `thread` waits for an answer from to `message` for
+/// `hwnd`, if it does.
+pub fn waited_for(ctx: &ApiContext, thread: u32, hwnd: u32, message: u32) -> Option<u32> {
+    ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.thread == thread && p.hwnd == hwnd && p.message == message).map(|p| p.target)
+}
+
+/// Whether process `pid` still runs (its windows can answer).
+pub fn answers(pid: u32) -> bool {
+    kobj::with(|k| k.answers(pid))
+}
+
 /// A message this process's thread sent to another process and waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pending {
+    /// The process it went to.
+    pub target: u32,
     pub thread: u32,
     pub hwnd: u32,
     pub message: u32,
@@ -571,7 +689,7 @@ pub struct Pending {
 pub fn activate_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, hwnd: u32, taken: bool) {
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
-    deliver_to(target, Message { id: 0, from: me, thread, hwnd, message: 0, wparam: taken as u32, lparam: 0, wide: false, kind: Kind::Activate, data: None });
+    deliver_to(target, Message { id: 0, high: (0, 0), from: me, thread, hwnd, message: 0, wparam: taken as u32, lparam: 0, wide: false, kind: Kind::Activate, data: None });
 }
 
 /// PostMessage (`kind` Posted) or SendNotifyMessage to a window of process
@@ -614,7 +732,7 @@ pub fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Option<u32>,
         if trace() {
             eprintln!("[xmsg {me:#x}] {kind:?} {message:#x} to {hwnd:#x} of process {pid:#x}");
         }
-        deliver_to(pid, Message { id: 0, from: me, thread, hwnd, message, wparam, lparam, wide, kind, data: data.clone() });
+        deliver_to(pid, Message { id: 0, high: high_halves(ctx, message, wparam, lparam), from: me, thread, hwnd, message, wparam, lparam, wide, kind, data: data.clone() });
     }
     Ok(())
 }
@@ -733,8 +851,8 @@ mod tests {
 
     #[test]
     fn an_answer_reaches_its_sender_once() {
-        answer(0x7001, 1, 0xABC0_0001, Reply { result: 0x666, data: None });
-        assert_eq!(take_answer(0xABC0_0001), Some(Reply { result: 0x666, data: None }));
+        answer(0x7001, 1, 0xABC0_0001, Reply { result: 0x666, ..Reply::default() });
+        assert_eq!(take_answer(0xABC0_0001), Some(Reply { result: 0x666, ..Reply::default() }));
         assert_eq!(take_answer(0xABC0_0001), None);
     }
 
@@ -743,7 +861,7 @@ mod tests {
         kobj::with(|k| {
             k.abandoned.insert(0xABC0_0002);
         });
-        answer(0x7001, 1, 0xABC0_0002, Reply { result: 1, data: None });
+        answer(0x7001, 1, 0xABC0_0002, Reply { result: 1, ..Reply::default() });
         assert_eq!(take_answer(0xABC0_0002), None);
     }
 }

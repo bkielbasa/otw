@@ -4937,7 +4937,13 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         let _ = xmsg::post(ctx, memory, None, kind, wide, message);
         return None;
     }
-    let target = xmsg::other_process(ctx, hwnd)?;
+    // (Or the call made again for a message on its way to a window that
+    // went meanwhile: its thread ended, #857.)
+    let target = match xmsg::other_process(ctx, hwnd) {
+        Some(target) => target,
+        None if name.starts_with("SendMessage") => xmsg::waited_for(ctx, memory.current_thread(), hwnd, args[1])?,
+        None => return None,
+    };
     match name {
         "PostMessageA" | "PostMessageW" => match xmsg::post(ctx, memory, Some(target), Kind::Posted, wide, message) {
             Ok(()) => Some(ApiOutcome::new(1, count)),
@@ -4947,26 +4953,36 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             Ok(()) => Some(ApiOutcome::new(1, count)),
             Err(code) => fail(code, 0),
         },
+        // (As measured on Windows, sendmsg.c `process`, #857: when the
+        // window, its thread or its process goes while the sender waits,
+        // SendMessage gives 0 and leaves the last error alone.)
         "SendMessageA" | "SendMessageW" => match xmsg::send(ctx, memory, target, wide, message, None) {
-            Sent::Answered(value) => Some(ApiOutcome::new(value, count)),
-            Sent::Again => Some(ApiOutcome::new(0, count)),
+            Sent::Answered(whole) => Some(ApiOutcome::new(crate::win32::x64::give_back(ctx, whole), count)),
+            Sent::Again | Sent::Gone => Some(ApiOutcome::new(0, count)),
             Sent::NoWindow | Sent::TimedOut => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
         },
         // SendMessageTimeout(window, message, wParam, lParam, flags,
         // timeout, &result): nonzero when answered in time.
         // (A timeout of 0 is no limit, as measured on Windows: #846.)
-        _ => match xmsg::send(ctx, memory, target, wide, message, Some(args[5]).filter(|&ms| ms != 0)) {
-            Sent::Answered(value) => {
-                user::write_send_result(memory, args[6], u64::from(value));
+        _ => match xmsg::send_with(ctx, memory, target, wide, message, args[4], Some(args[5]).filter(|&ms| ms != 0), None) {
+            Sent::Answered(whole) => {
+                user::write_send_result(memory, args[6], whole);
                 Some(ApiOutcome::new(1, count))
             }
             Sent::Again => Some(ApiOutcome::new(0, count)),
+            // The window, its thread or its process went meanwhile: 1
+            // with a result of 0; with SMTO_ERRORONEXIT 0 and
+            // ERROR_INVALID_WINDOW_HANDLE.
+            Sent::Gone if args[4] & user::SMTO_ERRORONEXIT == 0 => {
+                user::write_send_result(memory, args[6], 0);
+                Some(ApiOutcome::new(1, count))
+            }
             // (The result is 0 when the call fails, as on Windows.)
             Sent::TimedOut => {
                 user::write_send_result(memory, args[6], 0);
                 fail(xmsg::ERROR_TIMEOUT, 0)
             }
-            Sent::NoWindow => {
+            Sent::NoWindow | Sent::Gone => {
                 user::write_send_result(memory, args[6], 0);
                 fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0)
             }

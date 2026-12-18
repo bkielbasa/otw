@@ -832,7 +832,7 @@ impl Wire for Xmsg {
         use crate::win32::xmsg::{deliver_to, Kind, Message};
         let bytes = payload.encode();
         let kind = if answered { Kind::Sent } else { Kind::Notify };
-        deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd, message, wparam: bytes.len() as u32, lparam: 1, wide: true, kind, data: Some(bytes) })
+        deliver_to(pid, Message { id: 0, high: (0, 0), from: 0, thread: 0, hwnd, message, wparam: bytes.len() as u32, lparam: 1, wide: true, kind, data: Some(bytes) })
     }
     fn answer(&mut self, id: u64) -> Option<u32> {
         crate::win32::xmsg::take_answer(id).map(|reply| reply.result)
@@ -1624,7 +1624,7 @@ fn send_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, hwnd: u
     if !crate::win32::kobj::with(|k| k.answers(pid)) {
         return None;
     }
-    let id = deliver_to(pid, Message { id: 0, from: me, thread, hwnd, message, wparam: bytes.len() as u32, lparam: 1, wide: true, kind: Kind::Sent, data: Some(bytes) });
+    let id = deliver_to(pid, Message { id: 0, high: (0, 0), from: me, thread, hwnd, message, wparam: bytes.len() as u32, lparam: 1, wide: true, kind: Kind::Sent, data: Some(bytes) });
     let mut since = crate::win32::clock::uptime_us();
     loop {
         crate::win32::user::deliver_sent(ctx, memory);

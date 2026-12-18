@@ -862,7 +862,7 @@ impl Shell {
 fn close_window(pid: u32, hwnd: u32) {
     use crate::win32::xmsg::{deliver_to, Kind as MessageKind, Message};
     const WM_CLOSE: u32 = 0x0010;
-    deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd, message: WM_CLOSE, wparam: 0, lparam: 0, wide: true, kind: MessageKind::Posted, data: None });
+    deliver_to(pid, Message { id: 0, high: (0, 0), from: 0, thread: 0, hwnd, message: WM_CLOSE, wparam: 0, lparam: 0, wide: true, kind: MessageKind::Posted, data: None });
 }
 
 #[cfg(test)]
