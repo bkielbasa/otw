@@ -30,12 +30,8 @@ fn a_programs_hooks_drive_the_file_dialogs_as_on_windows() {
         let drive = std::env::temp_dir().join(format!("otw-filedlg-{}-{exe}", std::process::id()));
         let _ = std::fs::remove_dir_all(&drive);
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
-        // A read-only file (OTW keeps no attributes of its own).
-        std::fs::create_dir_all(drive.join("FDTEST")).unwrap();
-        std::fs::write(drive.join("FDTEST").join("ro.txt"), b"x").unwrap();
-        let mut permissions = std::fs::metadata(drive.join("FDTEST").join("ro.txt")).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(drive.join("FDTEST").join("ro.txt"), permissions).unwrap();
+        // (The guest makes its ro.txt read-only itself: SetFileAttributesA,
+        // #773.)
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")

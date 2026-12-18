@@ -12,6 +12,7 @@
 # test file	leaf crates ("-": the core only)	calls/functions per leaf (from the trace)
 alt_keys	otw-win32-comctl,otw-win32-crypto,otw-win32-dwrite,otw-win32-shell	comctl 359/8, crypto 23/9, dwrite 2/2, shell 9/9
 angle_real	otw-win32-d3dcompiler,otw-win32-gfx3d	not traced (needs ANGLE's DLLs): d3d11 and d3dcompiler by its source
+attrib_guest	-	not traced (scripts/guests/attrib.c, #772, #773): the core only (kernel32's file attributes, 8.3 names and file calls)
 charmsg_guest	-	not traced (scripts/guests/charmsg.c, #691): the core only (user32's messages and window procedures)
 collate_guest	-	not traced (scripts/guests/collate.c, #700): the core only (kernel32's CompareString, lstrcmp, LCMapString sort keys, FindNLSString; the C runtime's collation)
 delaycb_guest	-	not traced (scripts/guests/delaycb.c, #519): the core only (user32's clipboard and messages between processes)

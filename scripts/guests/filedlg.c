@@ -794,8 +794,7 @@ void start(void) {
     make_file("C:\\FDTEST\\c.log");
     make_file("C:\\FDTEST\\busy.txt");
     make_file("C:\\FDTEST\\my file.txt");
-    /* (OTW keeps no attributes: the test made ro.txt read-only on its
-     * drive.) */
+    /* Read-only: SetFileAttributesA (#773). */
     make_new_file("C:\\FDTEST\\ro.txt");
     SetFileAttributesA("C:\\FDTEST\\ro.txt", 1);
     SetCurrentDirectoryA("C:\\");
