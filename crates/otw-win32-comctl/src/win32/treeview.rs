@@ -31,11 +31,22 @@ const TVIF_PARAM: u32 = 0x4;
 const TVIF_STATE: u32 = 0x8;
 const TVIF_SELECTEDIMAGE: u32 = 0x20;
 const TVIF_CHILDREN: u32 = 0x40;
+/// In TVN_GETDISPINFO's answer: keep what it gave, ask no more.
+const TVIF_DI_SETITEM: u32 = 0x1000;
+/// What an item may leave to its parent (#733): pszText
+/// LPSTR_TEXTCALLBACK (or NULL), iImage and iSelectedImage
+/// I_IMAGECALLBACK, cChildren I_CHILDRENCALLBACK.
+const CALLBACK_MASK_ALL: u32 = TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_CHILDREN;
+/// LPSTR_TEXTCALLBACK's low half (it is (LPSTR)-1 in either layout).
+const LPSTR_TEXTCALLBACK: u32 = u32::MAX;
+/// I_IMAGECALLBACK and I_CHILDRENCALLBACK.
+const I_CALLBACK: i32 = -1;
 
 const TVIS_SELECTED: u32 = 0x2;
 const TVIS_EXPANDED: u32 = 0x20;
 
 const TVS_HASBUTTONS: u32 = 0x1;
+const TVS_HASLINES: u32 = 0x2;
 const TVS_LINESATROOT: u32 = 0x4;
 const TVS_NONEVENHEIGHT: u32 = 0x4000;
 
@@ -47,6 +58,11 @@ const TVN_SELCHANGEDA: u32 = (-402i32) as u32;
 const TVN_ITEMEXPANDINGA: u32 = (-405i32) as u32;
 const TVN_ITEMEXPANDEDA: u32 = (-406i32) as u32;
 const TVN_KEYDOWN: u32 = (-412i32) as u32;
+/// TVN_GETDISPINFOA; the W code (-452) for a Unicode parent.
+const TVN_GETDISPINFOA: u32 = (-403i32) as u32;
+const TVN_GETDISPINFOW: u32 = (-452i32) as u32;
+/// TVM_SETLINECOLOR's "the system's" (COLOR_GRAYTEXT).
+const CLR_DEFAULT: u32 = 0xFF00_0000;
 
 #[derive(Clone, Debug, Default)]
 pub struct TreeItem {
@@ -61,12 +77,25 @@ pub struct TreeItem {
     lparam: u64,
     /// cChildren: whether it shows a button though it has no children yet.
     has_children: bool,
+    /// What the parent gives when asked (TVN_GETDISPINFO, #733): the
+    /// TVIF_TEXT, TVIF_IMAGE, TVIF_SELECTEDIMAGE and TVIF_CHILDREN
+    /// that were callbacks; the fields above keep its last answer.
+    callback: u32,
 }
 
 impl TreeItem {
     /// Its text as UTF-16, as the sorts compare it (#724).
     fn wide_text(&self) -> Vec<u16> {
         unicode::ansi_to_wide(&self.text)
+    }
+
+    /// Make `bit` (TVIF_*) a callback, or not (#733).
+    fn set_callback(&mut self, bit: u32, on: bool) {
+        if on {
+            self.callback |= bit;
+        } else {
+            self.callback &= !bit;
+        }
     }
 }
 
@@ -88,6 +117,14 @@ pub struct TreeView {
     /// A TVM_SORTCHILDRENCB calling the program (#724): another sort
     /// meanwhile fails.
     sorting: bool,
+    /// TVM_SETLINECOLOR's colour (a COLORREF); None: COLOR_GRAYTEXT
+    /// (#734).
+    line_color: Option<u32>,
+    /// Incremental search (#733): what was typed, when the last key came
+    /// (ms) and the one character typed over and over (0: not so).
+    search: Vec<u16>,
+    search_at: u64,
+    search_char: u16,
 }
 
 fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
@@ -119,26 +156,105 @@ fn apply_item(memory: &mut dyn GuestMemory, item: &mut TreeItem, va: u32, wide: 
     // pszText, cchTextMax, iImage, iSelectedImage, cChildren, lParam.
     let v = View::new(memory, &TVITEM, va);
     let mask = v.get32(memory, 0);
+    // A callback (LPSTR_TEXTCALLBACK, I_IMAGECALLBACK,
+    // I_CHILDRENCALLBACK) is asked of the parent when needed; anything
+    // else ends one (#733).
     if mask & TVIF_TEXT != 0 {
         let text = v.get32(memory, 4);
-        item.text = if text >= 0x10000 && text != u32::MAX { text_of(memory, text, wide) } else { Vec::new() };
+        // A NULL pszText is a callback too (Wine's tests: on Windows).
+        item.set_callback(TVIF_TEXT, text == 0 || text == LPSTR_TEXTCALLBACK);
+        item.text = if text >= 0x10000 && text != LPSTR_TEXTCALLBACK { text_of(memory, text, wide) } else { Vec::new() };
     }
     if mask & TVIF_IMAGE != 0 {
         item.image = v.get32(memory, 6) as i32;
+        item.set_callback(TVIF_IMAGE, item.image == I_CALLBACK);
     }
     if mask & TVIF_SELECTEDIMAGE != 0 {
         item.selected_image = v.get32(memory, 7) as i32;
+        item.set_callback(TVIF_SELECTEDIMAGE, item.selected_image == I_CALLBACK);
     }
     if mask & TVIF_STATE != 0 {
         let state_mask = v.get32(memory, 3);
         item.state = (item.state & !state_mask) | (v.get32(memory, 2) & state_mask);
     }
     if mask & TVIF_CHILDREN != 0 {
-        item.has_children = v.get32(memory, 8) != 0;
+        let children = v.get32(memory, 8) as i32;
+        item.set_callback(TVIF_CHILDREN, children == I_CALLBACK);
+        item.has_children = children != 0 && children != I_CALLBACK;
     }
     if mask & TVIF_PARAM != 0 {
         item.lparam = v.get(memory, 9);
     }
+}
+
+/// Ask the parent for what an item leaves to it (TVN_GETDISPINFO, #733),
+/// as Wine's TREEVIEW_UpdateDispInfo: those of `mask` (TVIF_*) that are
+/// callbacks, in an NMTVDISPINFO with the item's handle, state and
+/// lParam and a buffer of 260 characters for the text. The answer is
+/// kept: the text (in the buffer or where pszText points, read as UTF-16
+/// if the parent changed the code to TVN_GETDISPINFOW), the images,
+/// cChildren, a state it gives (TVIF_STATE with its stateMask); with
+/// TVIF_DI_SETITEM they stop being callbacks.
+fn dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, mask: u32) {
+    let Some(item) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned()) else { return };
+    let mask = mask & item.callback;
+    if mask == 0 {
+        return;
+    }
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return,
+    };
+    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    const CAPACITY: u32 = 260;
+    let header = NMHDR.size(memory.ptr_size() == 8);
+    let size = header + TVITEM.size(memory.ptr_size() == 8);
+    let block = ctx.shared.borrow_mut().heap.alloc(size + 2 * CAPACITY).unwrap_or(0);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0; (size + 2 * CAPACITY) as usize]);
+    let nmhdr = View::new(memory, &NMHDR, block);
+    for (index, value) in [hwnd, id, notify_code(TVN_GETDISPINFOA, wide)].into_iter().enumerate() {
+        nmhdr.set(memory, index, value);
+    }
+    let tv = View::new(memory, &TVITEM, block + header);
+    let children = if item.callback & TVIF_CHILDREN != 0 { I_CALLBACK as u32 } else { u32::from(item.has_children || !item.children.is_empty()) };
+    for (index, value) in [(0, mask), (1, handle), (2, item.state), (4, block + size), (5, CAPACITY), (6, item.image as u32), (7, item.selected_image as u32), (8, children)] {
+        tv.set(memory, index, value);
+    }
+    tv.set_wide(memory, 9, item.lparam);
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    let answer = tv.get32(memory, 0);
+    let text_va = tv.get32(memory, 4);
+    let wide_answer = wide || nmhdr.get32(memory, 2) == TVN_GETDISPINFOW;
+    let text = if text_va >= 0x10000 && text_va != LPSTR_TEXTCALLBACK { text_of(memory, text_va, wide_answer) } else { Vec::new() };
+    let (state, state_mask) = (tv.get32(memory, 2), tv.get32(memory, 3));
+    let (image, selected_image, children) = (tv.get32(memory, 6) as i32, tv.get32(memory, 7) as i32, tv.get32(memory, 8) as i32);
+    ctx.shared.borrow_mut().heap.free(block);
+    with_tree(ctx, hwnd, |tree| {
+        let Some(item) = tree.items.get_mut(&handle) else { return };
+        // TVM_SETITEM from the parent meanwhile may have ended some.
+        let mask = mask & item.callback;
+        if mask & TVIF_TEXT != 0 {
+            item.text = text;
+        }
+        if mask & TVIF_IMAGE != 0 {
+            item.image = image;
+        }
+        if mask & TVIF_SELECTEDIMAGE != 0 {
+            item.selected_image = selected_image;
+        }
+        if mask & TVIF_CHILDREN != 0 {
+            item.has_children = children != 0 && children != I_CALLBACK;
+        }
+        if answer & TVIF_STATE != 0 {
+            item.state = (item.state & !state_mask) | (state & state_mask);
+        }
+        if answer & TVIF_DI_SETITEM != 0 {
+            item.callback &= !answer;
+        }
+    });
 }
 
 /// Fill a TVITEM from an item, as its mask asks.
@@ -203,9 +319,16 @@ fn rows(tree: &TreeView) -> Vec<(u32, i32)> {
     out
 }
 
-/// Where a row's parts start: (button, state image, image, text).
+/// Whether the top items have lines and buttons too: TVS_LINESATROOT
+/// with TVS_HASLINES or TVS_HASBUTTONS (Wine's "lar").
+fn lines_at_root(style: u32) -> bool {
+    style & TVS_LINESATROOT != 0 && style & (TVS_HASLINES | TVS_HASBUTTONS) != 0
+}
+
+/// Where a row's parts start: (button, state image, image, text). The
+/// button's column (its lines, its button) is `indent` wide from there.
 fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
-    let root_offset = if style & TVS_LINESATROOT != 0 { 1 } else { 0 };
+    let root_offset = i32::from(lines_at_root(style));
     let base = (depth + root_offset) * tree.indent;
     let button = base - tree.indent;
     let mut x = base + 2;
@@ -374,7 +497,7 @@ fn delete(tree: &mut TreeView, handle: u32) {
 }
 
 /// Hit-test a client point: (item, TVHT_* flags).
-fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
+fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
     let style = style(ctx, hwnd);
     let (width, height) = client_size(ctx, hwnd);
     if x < 0 || y < 0 || x >= width || y >= height {
@@ -382,6 +505,10 @@ fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
     }
     let font = ListFont::of(ctx, hwnd);
     let row_height = item_height(ctx, hwnd);
+    // The label's width is its text's: the parent's, for a callback.
+    if let Some(handle) = with_tree(ctx, hwnd, |tree| rows(tree).get((y / row_height) as usize + tree.top).map(|r| r.0)) {
+        dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
+    }
     with_tree(ctx, hwnd, |tree| {
         let rows = rows(tree);
         let row = (y / row_height) as usize + tree.top;
@@ -439,17 +566,105 @@ fn state_image(state: u32) -> Option<i32> {
     (index > 0).then_some(index as i32)
 }
 
+/// Draw a dotted line as a cosmetic PS_ALTERNATE pen does: every other
+/// pixel from (x0, y0), the first included, towards (x1, y1), which is
+/// not; horizontal or vertical (#734).
+fn dotted(p: &mut user::Painter<'_>, (x0, y0): (i32, i32), (x1, y1): (i32, i32), color: u32) {
+    let (dx, dy) = ((x1 - x0).signum(), (y1 - y0).signum());
+    let (mut x, mut y) = (x0, y0);
+    while (x, y) != (x1, y1) {
+        p.pixel(x, y, color);
+        for _ in 0..2 {
+            if (x, y) != (x1, y1) {
+                (x, y) = (x + dx, y + dy);
+            }
+        }
+    }
+}
+
+/// The lines and the button of the row of `handle` at `depth`, from `top`
+/// `row_height` high, as Wine's TREEVIEW_DrawItemLines draws them like
+/// Windows (#734): none for a top item but with TVS_LINESATROOT. With
+/// TVS_HASLINES, dotted in the line colour: from the label's column left
+/// to the middle of the button's, at the row's middle rounded to a dot;
+/// up to the row's top unless it is the very first item; down past its
+/// bottom while a sibling follows; and down through the row in each
+/// ancestor's column whose own sibling follows. The +/- button over
+/// them (TVS_HASBUTTONS, an item with children or cChildren), 9 x 9: the
+/// theme's glyph in a themed program, else a box in the line colour.
+fn draw_lines(p: &mut user::Painter<'_>, tree: &TreeView, style: u32, (handle, depth): (u32, i32), top: i32, row_height: i32, themed: bool) {
+    let lar = lines_at_root(style);
+    if !lar && depth == 0 {
+        return;
+    }
+    let Some(item) = tree.items.get(&handle) else { return };
+    let line = tree.line_color.map_or(sys_color(17), crate::win32::gfx::colorref_to_rgb);
+    let siblings = |item: &TreeItem, handle: u32| {
+        let list = if item.parent == 0 { &tree.roots } else { tree.items.get(&item.parent).map_or(&tree.roots, |p| &p.children) };
+        let at = list.iter().position(|&h| h == handle).unwrap_or(0);
+        (at > 0, at + 1 < list.len())
+    };
+    let column = |depth: i32| layout(tree, style, depth).0;
+    let x = column(depth) + tree.indent / 2;
+    let mut y = top + row_height / 2;
+    let bottom = top + row_height;
+    if style & TVS_HASLINES != 0 {
+        // On a dot (Wine: +2, not +1, matches Windows pixel for pixel).
+        y = (y + 2) & !1;
+        dotted(p, (column(depth) + tree.indent, y), (x - 1, y), line);
+        let (before, after) = siblings(item, handle);
+        if before || item.parent != 0 {
+            dotted(p, (x, top), (x, y), line);
+        }
+        if after {
+            dotted(p, (x, y), (x, bottom + 1), line);
+        }
+        let (mut up, mut up_depth) = (item.parent, depth - 1);
+        while let Some(ancestor) = tree.items.get(&up) {
+            if siblings(ancestor, up).1 && (lar || up_depth > 0) {
+                let ax = column(up_depth) + tree.indent / 2;
+                dotted(p, (ax, top), (ax, bottom + 1), line);
+            }
+            (up, up_depth) = (ancestor.parent, up_depth - 1);
+        }
+    }
+    if style & TVS_HASBUTTONS == 0 || !(item.has_children || !item.children.is_empty()) {
+        return;
+    }
+    let boxed = Rect::sized(x - 4, y - 4, 9, 9);
+    let expanded = item.state & TVIS_EXPANDED != 0;
+    // TVP_GLYPH: GLPS_CLOSED 1, GLPS_OPENED 2.
+    if let Some(look) = themed.then(|| crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::TreeView, 2, if expanded { 2 } else { 1 })).flatten() {
+        crate::win32::uxtheme::draw::draw(p, &look, boxed);
+        return;
+    }
+    p.fill(boxed, sys_color(5));
+    p.hline(boxed.left, boxed.right, boxed.top, line);
+    p.hline(boxed.left, boxed.right, boxed.bottom - 1, line);
+    p.vline(boxed.left, boxed.top, boxed.bottom, line);
+    p.vline(boxed.right - 1, boxed.top, boxed.bottom, line);
+    p.hline(x - 2, x + 3, y, sys_color(8));
+    if !expanded {
+        p.vline(x, y - 2, y + 3, sys_color(8));
+    }
+}
+
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     sync_scroll(ctx, memory, hwnd);
+    let style = style(ctx, hwnd);
+    let (width, height) = client_size(ctx, hwnd);
+    let row_height = item_height(ctx, hwnd);
+    let visible = (height / row_height).max(1) as usize;
+    // What the rows shown leave to the parent, asked first (#733).
+    for handle in with_tree(ctx, hwnd, |tree| rows(tree).iter().skip(tree.top).take(visible).map(|r| r.0).collect::<Vec<_>>()) {
+        dispinfo(ctx, memory, hwnd, handle, CALLBACK_MASK_ALL);
+    }
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let tree = with_tree(ctx, hwnd, |tree| tree.clone());
-    let style = style(ctx, hwnd);
-    let (width, height) = client_size(ctx, hwnd);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    let themed = ctx.shared.borrow().uxtheme.themed;
     let rows = rows(&tree);
-    let row_height = item_height(ctx, hwnd);
-    let visible = (height / row_height).max(1) as usize;
     let font = ListFont::of(ctx, hwnd);
     let image_top = |list: u32| {
         let height = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map_or(16, |l| l.height);
@@ -465,20 +680,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             for (row, &(handle, depth)) in rows.iter().enumerate().skip(tree.top).take(visible) {
                 let item = &tree.items[&handle];
                 let y = (row - tree.top) as i32 * row_height;
-                let (button, state, image, text) = layout(&tree, style, depth);
-                let has_children = item.has_children || !item.children.is_empty();
-                if style & TVS_HASBUTTONS != 0 && has_children && button >= 0 {
-                    let boxed = Rect::sized(button + tree.indent / 2 - 4, y + (row_height - 8) / 2, 9, 9);
-                    p.fill(boxed, 0xFFFFFF);
-                    p.hline(boxed.left, boxed.right - 1, boxed.top, 0x808080);
-                    p.hline(boxed.left, boxed.right - 1, boxed.bottom - 1, 0x808080);
-                    p.vline(boxed.left, boxed.top, boxed.bottom - 1, 0x808080);
-                    p.vline(boxed.right - 1, boxed.top, boxed.bottom - 1, 0x808080);
-                    p.hline(boxed.left + 2, boxed.right - 2, boxed.top + 4, 0x000000);
-                    if item.state & TVIS_EXPANDED == 0 {
-                        p.vline(boxed.left + 4, boxed.top + 2, boxed.bottom - 2, 0x000000);
-                    }
-                }
+                let (_, state, image, text) = layout(&tree, style, depth);
+                draw_lines(p, &tree, style, (handle, depth), y, row_height, themed);
                 if let (true, Some(index)) = (tree.state_images != 0, state_image(item.state)) {
                     images.push((tree.state_images, index, state, y + state_top));
                 }
@@ -541,6 +744,12 @@ fn sorted_place(siblings: impl IntoIterator<Item = Vec<u16>>, new: &[u16]) -> us
 fn sort_children(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parent: u32, by: Option<(u64, u64)>) -> u32 {
     let parent = if parent == TVI_ROOT { 0 } else { parent };
     let children = |tree: &TreeView| if parent == 0 { Some(tree.roots.clone()) } else { tree.items.get(&parent).map(|i| i.children.clone()) };
+    // By their texts: a callback's asked of the parent (#733).
+    if by.is_none() {
+        for child in with_tree(ctx, hwnd, |tree| children(tree).filter(|_| !tree.sorting)).unwrap_or_default() {
+            dispinfo(ctx, memory, hwnd, child, TVIF_TEXT);
+        }
+    }
     let Some((before, keys, params)) = with_tree(ctx, hwnd, |tree| {
         let list = children(tree).filter(|list| !list.is_empty() && !tree.sorting)?;
         let item = |h: &u32| tree.items.get(h);
@@ -591,6 +800,80 @@ fn sort_children(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, pare
     u32::from(done)
 }
 
+/// Keys typed within this many ms of each other make one search.
+const KEY_DELAY: u64 = 450;
+
+/// A character typed at `now` (ms): select the next row whose text
+/// starts with what was typed, as Wine's TREEVIEW_ProcessLetterKeys
+/// (#733). Characters typed quickly add up ("ki" finds "kiwi"), a pause
+/// starts again; a search of one character starts after the selection,
+/// a longer one at it, wrapping round; the same character over and over
+/// steps through the rows starting with it. Case is ignored; texts are
+/// as shown (a callback's asked of the parent). Letters, digits and
+/// punctuation only.
+fn letter_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u32, now: u64) {
+    let printable = char::from_u32(ch).is_some_and(|c| c.is_alphanumeric() || ".`!@#$%^&*()-_+=\\]}[{/?><,~".contains(c));
+    if ch == 0 || ch > 0xFFFF || !printable {
+        return;
+    }
+    let ch = ch as u16;
+    let (selected, rows, query, repeated) = with_tree(ctx, hwnd, |tree| {
+        let quick = now.abs_diff(tree.search_at) < KEY_DELAY && !tree.search.is_empty();
+        tree.search_at = now;
+        let repeated = if quick {
+            if tree.search.len() < 260 {
+                tree.search.push(ch);
+            }
+            if tree.search_char != ch {
+                tree.search_char = 0;
+            }
+            tree.search_char != 0
+        } else {
+            tree.search_char = ch;
+            tree.search = vec![ch];
+            false
+        };
+        (tree.selected, rows(tree).into_iter().map(|r| r.0).collect::<Vec<_>>(), tree.search.clone(), repeated)
+    });
+    let fold = |c: u16| char::from_u32(u32::from(c)).map_or(u32::from(c), |c| c.to_lowercase().next().map_or(c as u32, |l| l as u32));
+    let starts = |text: &[u16], with: &[u16]| text.len() >= with.len() && text.iter().zip(with).all(|(&a, &b)| fold(a) == fold(b));
+    let end = rows.iter().position(|&h| h == selected);
+    let mut at = match end {
+        Some(i) if query.len() == 1 => i + 1,
+        Some(i) => i,
+        None => 0,
+    };
+    let mut found = None;
+    loop {
+        if at >= rows.len() {
+            match end {
+                Some(e) if e != 0 => at = 0,
+                _ => break,
+            }
+        }
+        let handle = rows[at];
+        dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
+        let text = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(TreeItem::wide_text).unwrap_or_default());
+        if starts(&text, &query) {
+            found = Some(handle);
+            break;
+        }
+        // The same key again: the next row starting with it, unless a
+        // longer match comes.
+        if repeated && found.is_none() && handle != selected && starts(&text, &query[..1]) {
+            found = Some(handle);
+        }
+        at += 1;
+        if end.map_or(at >= rows.len(), |e| at == e) {
+            break;
+        }
+    }
+    if let Some(handle) = found {
+        select(ctx, memory, hwnd, handle, 2); // TVC_BYKEYBOARD
+        treeview_proc(ctx, memory, hwnd, 0x1114, 0, handle);
+    }
+}
+
 pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
         // TVM_INSERTITEMA/W: TVINSERTSTRUCT { parent, insert after, TVITEM }
@@ -604,28 +887,46 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             apply_item(memory, &mut item, lparam + 2 * size, wide);
             let parent = if parent == TVI_ROOT { 0 } else { parent };
             item.parent = parent;
-            let handle = with_tree(ctx, hwnd, |tree| {
-                if parent != 0 && !tree.items.contains_key(&parent) {
-                    return 0;
-                }
+            let siblings = |tree: &TreeView| if parent == 0 { Some(tree.roots.clone()) } else { tree.items.get(&parent).map(|p| p.children.clone()) };
+            let Some(handle) = with_tree(ctx, hwnd, |tree| {
+                siblings(tree)?;
                 let handle = tree.next;
                 tree.next += 1;
-                let text = item.wide_text();
                 tree.items.insert(handle, item);
-                let siblings = if parent == 0 { tree.roots.clone() } else { tree.items[&parent].children.clone() };
-                let position = match after {
-                    TVI_FIRST => 0,
-                    TVI_LAST => siblings.len(),
-                    // TVI_SORT, as Wine's TREEVIEW_InsertItemT: past
-                    // the siblings lstrcmpW puts before it, then before
-                    // the first it puts after it, or after the first
-                    // equal one (Windows' order: "a" before "B", case
-                    // only where nothing else differs, #700, #724).
-                    TVI_SORT => sorted_place(siblings.iter().map(|s| tree.items.get(s).map(TreeItem::wide_text).unwrap_or_default()), &text),
-                    other => siblings.iter().position(|&s| s == other).map(|i| i + 1).unwrap_or(siblings.len()),
-                };
+                Some(handle)
+            }) else {
+                return 0;
+            };
+            let position = match after {
+                TVI_FIRST => Some(0),
+                TVI_LAST => None,
+                // TVI_SORT, as Wine's TREEVIEW_InsertItemT: past the
+                // siblings lstrcmpW puts before it, then before the
+                // first it puts after it, or after the first equal one
+                // (Windows' order: "a" before "B", case only where
+                // nothing else differs, #700, #724); the texts of
+                // callbacks asked of the parent, its own first, the
+                // siblings' as compared (#733).
+                TVI_SORT => {
+                    dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
+                    let text = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(TreeItem::wide_text).unwrap_or_default());
+                    let list = with_tree(ctx, hwnd, |tree| siblings(tree).unwrap_or_default());
+                    let texts = list.iter().map(|&s| {
+                        dispinfo(ctx, memory, hwnd, s, TVIF_TEXT);
+                        with_tree(ctx, hwnd, |tree| tree.items.get(&s).map(TreeItem::wide_text).unwrap_or_default())
+                    });
+                    Some(sorted_place(texts, &text))
+                }
+                other => with_tree(ctx, hwnd, |tree| siblings(tree).and_then(|list| list.iter().position(|&s| s == other)).map(|i| i + 1)),
+            };
+            let handle = with_tree(ctx, hwnd, |tree| {
+                // The parent may have gone meanwhile (a callback).
+                if !tree.items.contains_key(&handle) || siblings(tree).is_none() {
+                    tree.items.remove(&handle);
+                    return 0;
+                }
                 let list = if parent == 0 { &mut tree.roots } else { &mut tree.items.get_mut(&parent).expect("checked").children };
-                list.insert(position.min(list.len()), handle);
+                list.insert(position.unwrap_or(usize::MAX).min(list.len()), handle);
                 handle
             });
             invalidate(ctx, hwnd);
@@ -651,6 +952,9 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_GETITEMRECT (wParam: text only; lParam: in item, out RECT)
         0x1104 => {
             let handle = memory.read_ptr(lparam).unwrap_or(0) as u32;
+            if wparam != 0 {
+                dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
+            }
             let style = style(ctx, hwnd);
             let (width, _) = client_size(ctx, hwnd);
             let font = ListFont::of(ctx, hwnd);
@@ -749,7 +1053,9 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // TVM_GETITEMA/W
         0x110C | 0x113E => {
-            let handle = View::new(memory, &TVITEM, lparam).get32(memory, 1);
+            let view = View::new(memory, &TVITEM, lparam);
+            let (handle, mask) = (view.get32(memory, 1), view.get32(memory, 0));
+            dispinfo(ctx, memory, hwnd, handle, mask);
             match with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned()) {
                 Some(item) => {
                     write_item(memory, handle, &item, lparam, msg == 0x113E);
@@ -774,7 +1080,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_HITTEST: TVHITTESTINFO { POINT, flags, item }
         0x1111 => {
             let (x, y) = (rd(memory, lparam) as i32, rd(memory, lparam + 4) as i32);
-            let (item, flags) = hit_test(ctx, hwnd, x, y);
+            let (item, flags) = hit_test(ctx, memory, hwnd, x, y);
             let _ = memory.write_u32(lparam + 8, flags);
             // hItem is pointer-sized, aligned after flags.
             let _ = memory.write_ptr(lparam + if memory.ptr_size() == 8 { 16 } else { 12 }, u64::from(item));
@@ -841,6 +1147,19 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // TVM_GETITEMSTATE (item, mask)
         0x1127 => with_tree(ctx, hwnd, |tree| tree.items.get(&wparam).map(|i| i.state & lparam).unwrap_or(0)),
+        // TVM_SETLINECOLOR: the old colour back; TVM_GETLINECOLOR (#734).
+        0x1128 => {
+            let old = with_tree(ctx, hwnd, |tree| std::mem::replace(&mut tree.line_color, (lparam != CLR_DEFAULT).then_some(lparam)));
+            invalidate(ctx, hwnd);
+            old.unwrap_or(CLR_DEFAULT)
+        }
+        0x1129 => with_tree(ctx, hwnd, |tree| tree.line_color.unwrap_or(CLR_DEFAULT)),
+        // WM_CHAR: incremental search (#733).
+        0x0102 => {
+            let now = ctx.shared.borrow().ticks();
+            letter_key(ctx, memory, hwnd, wparam, now);
+            0
+        }
         // TVM_SETBKCOLOR, TVM_SETTEXTCOLOR, TVM_SETTOOLTIPS, ...
         0x111D | 0x111E | 0x1118 | 0x1119 | 0x110F | 0x1116 => 0,
         user::WM_PAINT => {
@@ -875,7 +1194,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         user::WM_LBUTTONDOWN | user::WM_LBUTTONDBLCLK => {
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
             user::set_focus(ctx, memory, hwnd);
-            let (item, flags) = hit_test(ctx, hwnd, x, y);
+            let (item, flags) = hit_test(ctx, memory, hwnd, x, y);
             if item != 0 {
                 if flags & 0x10 != 0 || msg == user::WM_LBUTTONDBLCLK {
                     expand(ctx, memory, hwnd, item, 3);
@@ -1028,8 +1347,8 @@ mod tests {
         };
         let (left, right) = text_rect(&mut memory);
         assert_eq!(right - left, truetype.ansi_width(b"Mmm") + 4);
-        assert_eq!(hit_test(&ctx, hwnd, right - 2, 5), (item, 0x4), "TVHT_ONITEMLABEL");
-        assert_eq!(hit_test(&ctx, hwnd, right + 1, 5), (item, 0x20), "TVHT_ONITEMRIGHT");
+        assert_eq!(hit_test(&ctx, &mut memory, hwnd, right - 2, 5), (item, 0x4), "TVHT_ONITEMLABEL");
+        assert_eq!(hit_test(&ctx, &mut memory, hwnd, right + 1, 5), (item, 0x20), "TVHT_ONITEMRIGHT");
         ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = raster;
         let (left, right) = text_rect(&mut memory);
         assert_eq!(right - left, user::text_width(b"Mmm") + 4);
@@ -1097,7 +1416,7 @@ mod tests {
         memory.write_u32(rect, second);
         assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x1104, 0, rect), 1, "TVM_GETITEMRECT");
         assert_eq!((memory.read_u32(rect + 4).unwrap(), memory.read_u32(rect + 12).unwrap()), (30, 60));
-        assert_eq!(hit_test(&ctx, hwnd, 30, 35).0, second);
+        assert_eq!(hit_test(&ctx, &mut memory, hwnd, 30, 35).0, second);
         assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x1110, 0, 0), 100 / 30);
         // -1: the font's again.
         assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x111B, u32::MAX, 0), 30);
@@ -1121,7 +1440,17 @@ mod tests {
         meanwhile: Meanwhile,
         /// What a sort from inside the function answered.
         inner: Option<u32>,
+        /// The TVN_GETDISPINFOs its window (`PARENT`) was sent: the code,
+        /// the item and the mask (#733).
+        asked: Vec<(u32, u32, u32)>,
+        /// Its answers by item: the text, iImage, cChildren and whether
+        /// to add TVIF_DI_SETITEM.
+        answers: HashMap<u32, (&'static str, i32, i32, bool)>,
     }
+
+    /// The program's window that holds the tree, and its procedure.
+    const PARENT: u32 = 0x200;
+    const PARENT_PROC: u32 = 0x40_2000;
 
     #[derive(Clone, Copy)]
     enum Meanwhile {
@@ -1138,7 +1467,77 @@ mod tests {
         fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
             let hwnd = 0x300;
             ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
-            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None }
+            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new() }
+        }
+
+        /// Put the tree in the program's window, whose procedure is a
+        /// Unicode one or not (#733).
+        fn parented(&mut self, wide: bool) {
+            let mut shared = self.ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, class: "Program".into(), width: 400, height: 400, ..Default::default() });
+            shared.gui.window_mut(self.hwnd).unwrap().parent = PARENT;
+            if wide {
+                shared.gui.unicode_procs.insert(PARENT_PROC);
+            }
+        }
+
+        /// The program's window procedure: TVN_GETDISPINFO answered by
+        /// `answers`, in the character set of its code.
+        fn parent_proc(&mut self, msg: u32, lparam: u32) -> u32 {
+            if msg != WM_NOTIFY {
+                return 0;
+            }
+            let x64 = self.ptr_size == 8;
+            let code = View::new(self, &NMHDR, lparam).get32(self, 2);
+            if code != TVN_GETDISPINFOA && code != TVN_GETDISPINFOW {
+                return 0;
+            }
+            let item = View::new(self, &TVITEM, lparam + NMHDR.size(x64));
+            let (mask, handle) = (item.get32(self, 0), item.get32(self, 1));
+            self.asked.push((code, handle, mask));
+            let Some(&(text, image, children, keep)) = self.answers.get(&handle) else { return 0 };
+            if mask & TVIF_TEXT != 0 {
+                let (buffer, capacity) = (item.get32(self, 4), item.get32(self, 5));
+                assert!(capacity as usize > text.len());
+                let bytes = if code == TVN_GETDISPINFOW { crate::win32::nt6::testing::wide(text) } else { [text.as_bytes(), b"\0"].concat() };
+                self.write_bytes(buffer, &bytes);
+            }
+            item.set(self, 6, image as u32);
+            item.set(self, 8, children as u32);
+            if keep {
+                item.set(self, 0, mask | TVIF_DI_SETITEM);
+            }
+            0
+        }
+
+        /// TVM_INSERTITEMA of an item whose text, image and children are
+        /// the parent's to give (LPSTR_TEXTCALLBACK, I_IMAGECALLBACK,
+        /// I_CHILDRENCALLBACK), under `parent` after `after`.
+        fn insert_callback(&mut self, parent: u32, after: u32) -> u32 {
+            let block = 0x1_0000;
+            let size = self.ptr_size;
+            self.write_ptr(block, u64::from(parent));
+            self.write_ptr(block + size, u64::from(after));
+            let item = View::new(self, &TVITEM, block + 2 * size);
+            item.set(self, 0, TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN);
+            item.set_wide(self, 4, u64::MAX >> (64 - 8 * size));
+            item.set(self, 6, I_CALLBACK as u32);
+            item.set(self, 8, I_CALLBACK as u32);
+            self.send(0x1100, 0, block)
+        }
+
+        /// TVM_GETITEMA/W of `mask` of an item: its text, iImage and
+        /// cChildren.
+        fn get(&mut self, handle: u32, mask: u32, wide: bool) -> (String, i32, i32) {
+            let (block, buffer) = (0x1_2000, 0x1_3000);
+            self.write_bytes(buffer, &[0; 64]);
+            let item = View::new(self, &TVITEM, block);
+            for (field, value) in [(0, mask), (1, handle), (4, buffer), (5, 32), (6, 0), (8, 0)] {
+                item.set(self, field, value);
+            }
+            assert_eq!(self.send(if wide { 0x113E } else { 0x110C }, 0, block), 1);
+            let text = if wide { String::from_utf16_lossy(&unicode::read_wstr(self, buffer)) } else { String::from_utf8_lossy(&crate::win32::read_cstr(self, buffer)).into_owned() };
+            (text, item.get32(self, 6) as i32, item.get32(self, 8) as i32)
         }
 
         fn send(&mut self, msg: u32, wparam: u32, lparam: u32) -> u32 {
@@ -1222,11 +1621,17 @@ mod tests {
             self.ptr_size
         }
         fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            if func == PARENT_PROC {
+                return Some(self.parent_proc(args[1], args[3]));
+            }
             assert_eq!(self.ptr_size, 4, "a 32-bit call");
             assert_eq!((func, args.len()), (COMPARE, 3), "compare(lParam1, lParam2, lParamSort)");
             self.called([args[0], args[1], args[2]].map(u64::from))
         }
         fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            if func == u64::from(PARENT_PROC) {
+                return Some(u64::from(self.parent_proc(args[1] as u32, args[3] as u32)));
+            }
             assert_eq!(self.ptr_size, 8, "a 64-bit call");
             assert_eq!((func, args.len()), (u64::from(COMPARE), 3), "compare(lParam1, lParam2, lParamSort)");
             self.called([args[0], args[1], args[2]]).map(u64::from)
@@ -1464,5 +1869,271 @@ mod tests {
         for code in [NM_CLICK, NM_DBLCLK, TVN_KEYDOWN] {
             assert_eq!(notify_code(code, true), code);
         }
+    }
+
+    /// #733, Wine's test_callback: an item inserted with
+    /// LPSTR_TEXTCALLBACK (or a NULL pszText) has the text its parent
+    /// gives when asked, TVN_GETDISPINFOA to an ANSI window, W to a
+    /// Unicode one, with TVIF_TEXT and the item: TVM_GETITEM(A/W)
+    /// returns it, TVM_SORTCHILDREN and TVI_SORT order by it (the
+    /// inserted item's asked first). Asked each time, until the answer
+    /// says TVIF_DI_SETITEM; a text set later is the item's own. Both
+    /// layouts.
+    #[test]
+    fn callback_texts_are_asked_of_the_parent() {
+        for ptr_size in [4, 8] {
+            for wide in [false, true] {
+                let ctx = ApiContext::default();
+                let mut program = Program::new(&ctx, ptr_size);
+                program.parented(wide);
+                let code = if wide { TVN_GETDISPINFOW } else { TVN_GETDISPINFOA };
+                let items: Vec<u32> = (0..3).map(|_| program.insert_callback(TVI_ROOT, TVI_LAST)).collect();
+                for (&item, text) in items.iter().zip(["pear", "Apple", "banana"]) {
+                    program.answers.insert(item, (text, 0, 0, false));
+                }
+                let case = format!("{ptr_size} {wide}");
+                assert_eq!(program.get(items[0], TVIF_TEXT, wide).0, "pear", "{case}");
+                assert_eq!(program.asked, [(code, items[0], TVIF_TEXT)], "{case}");
+                assert_eq!(program.get(items[0], TVIF_TEXT, !wide).0, "pear", "{case}: the other kind of TVM_GETITEM");
+                assert_eq!(program.asked.len(), 2, "{case}: asked again");
+                // An item with its own text is not asked about.
+                let own = program.insert(TVI_ROOT, TVI_LAST, "cherry", 0);
+                program.asked.clear();
+                assert_eq!(program.get(own, TVIF_TEXT, wide).0, "cherry", "{case}");
+                assert!(program.asked.is_empty(), "{case}");
+                assert_eq!(program.send(0x1113, 0, TVI_ROOT), 1, "{case}");
+                assert_eq!(program.names(0), ["Apple", "banana", "cherry", "pear"], "{case}: sorted by the parent's texts");
+                assert_eq!(program.asked.iter().filter(|a| a.2 == TVIF_TEXT).count(), 3, "{case}: each callback asked");
+                // TVI_SORT: the new item's text, then its siblings' until
+                // its place.
+                let next = program.ctx.shared.borrow().gui.ext.get::<crate::win32::comctl32::Controls>().tree_views[&program.hwnd].next;
+                program.answers.insert(next, ("avocado", 0, 0, false));
+                program.asked.clear();
+                assert_eq!(program.insert_callback(TVI_ROOT, TVI_SORT), next, "{case}");
+                assert_eq!(program.names(0), ["Apple", "avocado", "banana", "cherry", "pear"], "{case}");
+                let asked: Vec<u32> = program.asked.iter().map(|a| a.1).collect();
+                assert_eq!(asked, [next, items[1], items[2]], "{case}: stops at its place");
+                // TVIF_DI_SETITEM: kept, asked no more.
+                program.answers.insert(items[0], ("plum", 0, 0, true));
+                program.asked.clear();
+                assert_eq!(program.get(items[0], TVIF_TEXT, wide).0, "plum", "{case}");
+                program.answers.insert(items[0], ("other", 0, 0, true));
+                assert_eq!(program.get(items[0], TVIF_TEXT, wide).0, "plum", "{case}");
+                assert_eq!(program.asked.len(), 1, "{case}: once");
+                // A text of its own set (TVM_SETITEMA) ends the callback;
+                // NULL starts one.
+                let set = |program: &mut Program, item: u32, text: u32| {
+                    let block = 0x1_4000;
+                    let view = View::new(program, &TVITEM, block);
+                    for (field, value) in [(0, TVIF_TEXT), (1, item), (4, text)] {
+                        view.set(program, field, value);
+                    }
+                    program.write_bytes(0x1_5000, b"fig\0");
+                    assert_eq!(program.send(0x110D, 0, block), 1);
+                };
+                set(&mut program, items[1], 0x1_5000);
+                program.asked.clear();
+                assert_eq!(program.get(items[1], TVIF_TEXT, wide).0, "fig", "{case}");
+                assert!(program.asked.is_empty(), "{case}");
+                set(&mut program, items[1], 0);
+                assert_eq!(program.get(items[1], TVIF_TEXT, wide).0, "Apple", "{case}: NULL is a callback");
+            }
+        }
+    }
+
+    /// #733: I_IMAGECALLBACK and I_CHILDRENCALLBACK are asked with
+    /// TVIF_IMAGE and TVIF_CHILDREN: TVM_GETITEM returns the answers;
+    /// painting asks the rows shown for all their callbacks at once
+    /// (TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE... as callbacks are)
+    /// and a cChildren of 1 shows a button though there are no children.
+    /// A parent that does not answer leaves an empty text and no button.
+    #[test]
+    fn image_and_children_callbacks_are_asked_too() {
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            program.parented(false);
+            let (a, b) = (program.insert_callback(TVI_ROOT, TVI_LAST), program.insert_callback(TVI_ROOT, TVI_LAST));
+            program.answers.insert(a, ("folder", 5, 1, false));
+            assert_eq!(program.get(a, TVIF_IMAGE | TVIF_CHILDREN, false), (String::new(), 5, 1), "{ptr_size}");
+            assert_eq!(program.asked, [(TVN_GETDISPINFOA, a, TVIF_IMAGE | TVIF_CHILDREN)], "{ptr_size}");
+            program.asked.clear();
+            program.send(user::WM_PAINT, 0, 0);
+            assert_eq!(program.asked, [(TVN_GETDISPINFOA, a, TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN), (TVN_GETDISPINFOA, b, TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN)], "{ptr_size}");
+            let tree = with_tree(&ctx, program.hwnd, |tree| tree.clone());
+            assert!(tree.items[&a].has_children && !tree.items[&b].has_children, "{ptr_size}");
+            assert_eq!((tree.items[&a].text.as_slice(), tree.items[&a].image, tree.items[&b].text.as_slice()), (&b"folder"[..], 5, &b""[..]), "{ptr_size}");
+        }
+    }
+
+    /// #733, Wine's TREEVIEW_ProcessLetterKeys: typed characters select
+    /// the next row (expanded children included) whose text starts with
+    /// them, case ignored, a callback's text asked; quick ones add up, a
+    /// pause starts again; one character searches after the selection
+    /// and wraps round; the same one typed quickly steps through the rows
+    /// starting with it; a space is not searched for.
+    #[test]
+    fn typed_characters_select_the_row_they_start() {
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        program.parented(false);
+        let fruit = program.insert(TVI_ROOT, TVI_LAST, "Fruit", 0);
+        let kiwi = program.insert(fruit, TVI_LAST, "kiwi", 0);
+        let kaki = program.insert_callback(fruit, TVI_LAST);
+        program.answers.insert(kaki, ("Kaki", 0, 0, false));
+        let keel = program.insert(TVI_ROOT, TVI_LAST, "keel", 0);
+        program.send(0x1102, 2, fruit);
+        let hwnd = program.hwnd;
+        let caret = |program: &mut Program| program.send(0x110A, 9, 0);
+        let key = |program: &mut Program, ch: u8, at: u64| letter_key(&ctx, program, hwnd, u32::from(ch), at);
+        key(&mut program, b'k', 1000);
+        assert_eq!(caret(&mut program), kiwi, "the first k");
+        key(&mut program, b'k', 2000);
+        assert_eq!(caret(&mut program), kaki, "the next k, after a pause: the parent's text");
+        key(&mut program, b'K', 3000);
+        assert_eq!(caret(&mut program), keel);
+        key(&mut program, b'k', 4000);
+        assert_eq!(caret(&mut program), kiwi, "round again");
+        key(&mut program, b'k', 4100);
+        assert_eq!(caret(&mut program), kaki, "k k quickly: the next k");
+        key(&mut program, b'f', 5000);
+        key(&mut program, b'r', 5100);
+        assert_eq!(caret(&mut program), fruit, "fr");
+        key(&mut program, b'k', 6000);
+        key(&mut program, b'e', 6100);
+        assert_eq!(caret(&mut program), keel, "ke");
+        key(&mut program, b' ', 7000);
+        key(&mut program, b'z', 8000);
+        assert_eq!(caret(&mut program), keel, "nothing starts with z");
+    }
+
+    /// The rows of the program's tree drawn by `draw_lines` (rows 16
+    /// high) on a white surface 120 x 100.
+    fn drawn(program: &Program, style: u32, themed: bool) -> crate::win32::gfx::Surface {
+        let tree = with_tree(program.ctx, program.hwnd, |tree| tree.clone());
+        let mut surface = crate::win32::gfx::Surface::new(120, 100, 32);
+        let mut p = user::Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 120, 100)), ox: 0, oy: 0 };
+        p.fill(Rect::new(0, 0, 120, 100), 0xFFFFFF);
+        for (row, &shown) in rows(&tree).iter().enumerate() {
+            draw_lines(&mut p, &tree, style, shown, row as i32 * 16, 16, themed);
+        }
+        surface
+    }
+
+    fn at(surface: &crate::win32::gfx::Surface, x: i32, y: i32) -> u32 {
+        surface.get(x, y).unwrap() & 0xFF_FFFF
+    }
+
+    /// "A" (expanded: "A1", "A2" with a child, collapsed) and "B".
+    fn lines_tree(program: &mut Program) -> (u32, u32, u32, u32) {
+        let a = program.insert(TVI_ROOT, TVI_LAST, "A", 0);
+        let a1 = program.insert(a, TVI_LAST, "A1", 0);
+        let a2 = program.insert(a, TVI_LAST, "A2", 0);
+        program.insert(a2, TVI_LAST, "A2a", 0);
+        let b = program.insert(TVI_ROOT, TVI_LAST, "B", 0);
+        program.send(0x1102, 2, a);
+        (a, a1, a2, b)
+    }
+
+    /// #734, as Windows draws them (Wine's TREEVIEW_DrawItemLines, its
+    /// pixels checked against native): TVS_HASLINES joins the rows with
+    /// dotted lines, every other pixel, in COLOR_GRAYTEXT, at the middle
+    /// of each row rounded to a dot (row 0..16: y 10) from the label's
+    /// column (x 19 at the top) left to the button's middle (x 9); the
+    /// column of a parent whose sibling follows runs on through its
+    /// children's rows; the first item has no line above it, the last
+    /// none below. TVS_HASBUTTONS: a 9 x 9 box over them in the line
+    /// colour, white inside, a black minus (expanded) or plus.
+    #[test]
+    fn lines_join_the_rows_dotted_as_on_windows() {
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        lines_tree(&mut program);
+        let style = TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT;
+        let s = drawn(&program, style, false);
+        let (line, white, black) = (sys_color(17), 0xFFFFFF, 0x000000);
+        // A's column from A1's row down to B's: dots on even rows.
+        for y in 16..58 {
+            assert_eq!(at(&s, 9, y), if y % 2 == 0 { line } else { white }, "x 9, y {y}");
+        }
+        // B's line in: x 19 to 9, on odd x, at y 58; nothing below.
+        for x in 8..22 {
+            assert_eq!(at(&s, x, 58), if (9..=19).contains(&x) && x % 2 == 1 { line } else { white }, "B's row, x {x}");
+        }
+        assert_eq!((at(&s, 9, 60), at(&s, 9, 62)), (white, white), "B is the last");
+        // A1's: its own column (x 28) from its row's top down to A2's.
+        for y in 16..=32 {
+            assert_eq!(at(&s, 28, y), if y % 2 == 0 { line } else { white }, "x 28, y {y}");
+        }
+        for x in 28..=38 {
+            assert_eq!(at(&s, x, 26), if x % 2 == 0 { line } else { white }, "A1's row, x {x}");
+        }
+        // A's button over its lines: 9 x 9 at (5, 6), a minus; nothing
+        // above it (the first item).
+        for i in 0..9 {
+            for (x, y) in [(5 + i, 6), (5 + i, 14), (5, 6 + i), (13, 6 + i)] {
+                assert_eq!(at(&s, x, y), line, "A's box at {x}, {y}");
+            }
+        }
+        assert_eq!((at(&s, 7, 10), at(&s, 11, 10), at(&s, 6, 10), at(&s, 9, 8)), (black, black, white, white), "a minus");
+        assert_eq!((at(&s, 9, 4), at(&s, 9, 2)), (white, white), "nothing above the first item");
+        // A2's: a plus at (24, 38), its sign's middle at (28, 42).
+        assert_eq!((at(&s, 24, 38), at(&s, 32, 46), at(&s, 28, 40), at(&s, 28, 44), at(&s, 26, 42)), (line, line, black, black, black), "a plus");
+        // A2's child is not shown (collapsed): no row 5.
+        assert_eq!(at(&s, 9, 66), white);
+    }
+
+    /// #734: TVM_SETLINECOLOR colours the lines and the boxes and returns
+    /// the old colour (CLR_DEFAULT at first, again after CLR_DEFAULT);
+    /// TVM_SETINDENT moves each column (indent 30: A1's at x 45); without
+    /// TVS_LINESATROOT the top items have neither lines nor buttons (A1's
+    /// column is then x 9), without TVS_HASLINES only the buttons, at the
+    /// rows' middles (row 0..16: y 8).
+    #[test]
+    fn the_line_colour_the_indent_and_the_styles_shape_the_lines() {
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        lines_tree(&mut program);
+        let all = TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT;
+        assert_eq!(program.send(0x1129, 0, 0), CLR_DEFAULT);
+        assert_eq!(program.send(0x1128, 0, 0x0000FF), CLR_DEFAULT, "TVM_SETLINECOLOR: red");
+        assert_eq!(program.send(0x1129, 0, 0), 0x0000FF);
+        let s = drawn(&program, all, false);
+        assert_eq!((at(&s, 9, 16), at(&s, 5, 6)), (0xFF0000, 0xFF0000), "red lines and boxes");
+        assert_eq!(program.send(0x1128, 0, CLR_DEFAULT), 0x0000FF);
+        assert_eq!(program.send(0x1129, 0, 0), CLR_DEFAULT);
+        program.send(0x1107, 30, 0);
+        let s = drawn(&program, all, false);
+        assert_eq!((at(&s, 15, 16), at(&s, 45, 16), at(&s, 9, 16)), (sys_color(17), sys_color(17), 0xFFFFFF), "indent 30");
+        let s = drawn(&program, TVS_HASLINES | TVS_HASBUTTONS, false);
+        program.send(0x1107, 19, 0);
+        let s19 = drawn(&program, TVS_HASLINES | TVS_HASBUTTONS, false);
+        assert_eq!(at(&s19, 9, 16), sys_color(17), "A1's column at the left");
+        assert_eq!((at(&s19, 5, 6), at(&s19, 9, 10)), (0xFFFFFF, 0xFFFFFF), "no box, no line for A");
+        assert_eq!(at(&s, 15, 16), sys_color(17), "indent 30 without TVS_LINESATROOT");
+        let s = drawn(&program, TVS_HASBUTTONS | TVS_LINESATROOT, false);
+        assert_eq!((at(&s, 9, 16), at(&s, 9, 20)), (0xFFFFFF, 0xFFFFFF), "no lines");
+        assert_eq!((at(&s, 5, 4), at(&s, 13, 12), at(&s, 7, 8)), (sys_color(17), sys_color(17), 0x000000), "A's box at the row's middle");
+    }
+
+    /// #734: in a themed program (comctl32 6) the buttons are the theme's
+    /// TVP_GLYPH, closed or opened, over the same dotted lines.
+    #[test]
+    fn a_themed_tree_wears_the_themes_glyphs() {
+        use crate::win32::uxtheme::look;
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        lines_tree(&mut program);
+        let s = drawn(&program, TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT, true);
+        for (state, (x, y)) in [(2, (5, 6)), (1, (24, 38))] {
+            let mut glyph = crate::win32::gfx::Surface::new(9, 9, 32);
+            let mut p = user::Painter { surface: &mut glyph, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 9, 9)), ox: 0, oy: 0 };
+            p.fill(Rect::new(0, 0, 9, 9), 0xFFFFFF);
+            crate::win32::uxtheme::draw::draw(&mut p, &look::look(look::Class::TreeView, 2, state).unwrap(), Rect::new(0, 0, 9, 9));
+            for (i, j) in (0..9).flat_map(|i| (0..9).map(move |j| (i, j))) {
+                assert_eq!(at(&s, x + i, y + j), at(&glyph, i, j), "state {state} at {i}, {j}");
+            }
+        }
+        assert_eq!(at(&s, 9, 16), sys_color(17), "the lines");
     }
 }
