@@ -1,0 +1,294 @@
+/* IDLIST.EXE: a program that takes the shell's items as Explorer's
+ * clients do, by their ID lists (#663): `Shell IDList Array`
+ * (CFSTR_SHELLIDLIST, a CIDA) from a drag dropped on its window or from
+ * the clipboard, each item's list combined with its folder's
+ * (ILCombine) and resolved with SHGetPathFromIDListW, and with
+ * SHBindToParent + IShellFolder::GetDisplayNameOf, as file dialogs and
+ * shell extensions do.
+ *
+ *   IDLIST.EXE test   checks ILCreateFromPathW, SHBindToParent and
+ *                     GetDisplayNameOf without the shell (headless runner)
+ *   IDLIST.EXE        a window that takes drops: DragOver answers as
+ *                     Explorer's targets do (Alt or Ctrl+Shift: link,
+ *                     else copy); named IDLINK.EXE it always asks for
+ *                     DROPEFFECT_LINK. A click reads the clipboard.
+ *
+ * Every line goes to the console, the window and C:\OTW\IDLIST.LOG. */
+#define COBJMACROS
+#include <windows.h>
+#include <ole2.h>
+#include <shlobj.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#define LINES 18
+static HWND window;
+static char lines[LINES][160];
+static int line_count;
+static int always_link;
+static UINT cf_idlist, cf_effect;
+static int failures;
+
+static void say(const char *format, ...) {
+    char text[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    printf("%s\n", text);
+    fflush(stdout);
+    FILE *log = fopen("C:\\OTW\\IDLIST.LOG", "a");
+    if (log) {
+        fprintf(log, "%s\n", text);
+        fclose(log);
+    }
+    if (line_count == LINES) {
+        memmove(lines[0], lines[1], sizeof lines[0] * (LINES - 1));
+        line_count--;
+    }
+    snprintf(lines[line_count++], sizeof lines[0], "%s", text);
+    if (window)
+        InvalidateRect(window, NULL, TRUE);
+}
+
+/* A STRRET as text (its three kinds). */
+static void strret_text(STRRET *s, LPCITEMIDLIST item, char *out, int size) {
+    switch (s->uType) {
+    case STRRET_WSTR:
+        WideCharToMultiByte(CP_ACP, 0, s->pOleStr, -1, out, size, NULL, NULL);
+        CoTaskMemFree(s->pOleStr);
+        break;
+    case STRRET_OFFSET:
+        snprintf(out, size, "%s", (const char *)item + s->uOffset);
+        break;
+    case STRRET_CSTR:
+        snprintf(out, size, "%s", s->cStr);
+        break;
+    default:
+        snprintf(out, size, "(STRRET type %u)", s->uType);
+    }
+}
+
+/* An absolute ID list resolved both ways. */
+static void resolve(const char *label, LPITEMIDLIST full) {
+    WCHAR wide[MAX_PATH];
+    char path[MAX_PATH * 2] = "(none)", parsing[MAX_PATH * 2] = "(none)", name[MAX_PATH] = "(none)";
+    if (SHGetPathFromIDListW(full, wide))
+        WideCharToMultiByte(CP_ACP, 0, wide, -1, path, sizeof path, NULL, NULL);
+    IShellFolder *folder = NULL;
+    LPCITEMIDLIST last = NULL;
+    HRESULT hr = SHBindToParent(full, &IID_IShellFolder, (void **)&folder, &last);
+    if (hr == S_OK && folder) {
+        STRRET s;
+        if (IShellFolder_GetDisplayNameOf(folder, last, SHGDN_FORPARSING, &s) == S_OK)
+            strret_text(&s, last, parsing, sizeof parsing);
+        if (IShellFolder_GetDisplayNameOf(folder, last, SHGDN_INFOLDER, &s) == S_OK)
+            strret_text(&s, last, name, sizeof name);
+        IShellFolder_Release(folder);
+    }
+    say("%s path %s; SHBindToParent 0x%lx, parsing %s, name %s", label, path, (unsigned long)hr, parsing, name);
+}
+
+/* The items of a CIDA. */
+static void resolve_cida(const char *what, const CIDA *cida) {
+    say("%s: Shell IDList Array of %u items", what, cida->cidl);
+    LPCITEMIDLIST parent = (LPCITEMIDLIST)((const BYTE *)cida + cida->aoffset[0]);
+    for (UINT i = 0; i < cida->cidl && i < 8; i++) {
+        LPCITEMIDLIST child = (LPCITEMIDLIST)((const BYTE *)cida + cida->aoffset[i + 1]);
+        LPITEMIDLIST full = ILCombine(parent, child);
+        char label[32];
+        snprintf(label, sizeof label, "  item %u:", i);
+        resolve(label, full);
+        ILFree(full);
+    }
+}
+
+/* What a data object offers: its ID lists, its CF_HDROP. */
+static void read_data(const char *what, IDataObject *data) {
+    FORMATETC format = {(CLIPFORMAT)cf_idlist, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium;
+    if (IDataObject_GetData(data, &format, &medium) == S_OK) {
+        CIDA *cida = GlobalLock(medium.hGlobal);
+        if (cida)
+            resolve_cida(what, cida);
+        GlobalUnlock(medium.hGlobal);
+        ReleaseStgMedium(&medium);
+    } else {
+        say("%s: no Shell IDList Array", what);
+    }
+    format.cfFormat = CF_HDROP;
+    if (IDataObject_GetData(data, &format, &medium) == S_OK) {
+        WCHAR first[MAX_PATH] = L"";
+        UINT count = DragQueryFileW((HDROP)medium.hGlobal, 0xFFFFFFFF, NULL, 0);
+        DragQueryFileW((HDROP)medium.hGlobal, 0, first, MAX_PATH);
+        say("%s: CF_HDROP of %u, first %ls", what, count, first);
+        ReleaseStgMedium(&medium);
+    }
+    format.cfFormat = (CLIPFORMAT)cf_effect;
+    if (IDataObject_GetData(data, &format, &medium) == S_OK) {
+        DWORD *effect = GlobalLock(medium.hGlobal);
+        say("%s: Preferred DropEffect %lu", what, effect ? (unsigned long)*effect : 0ul);
+        GlobalUnlock(medium.hGlobal);
+        ReleaseStgMedium(&medium);
+    }
+}
+
+/* ── The drop target ─────────────────────────────────────────────────── */
+
+typedef struct { IDropTarget target; LONG refs; DWORD last; } Target;
+
+static HRESULT STDMETHODCALLTYPE t_query(IDropTarget *this, REFIID iid, void **out) {
+    if (IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IDropTarget)) {
+        *out = this;
+        IDropTarget_AddRef(this);
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE t_addref(IDropTarget *this) { return InterlockedIncrement(&((Target *)this)->refs); }
+static ULONG STDMETHODCALLTYPE t_release(IDropTarget *this) { return InterlockedDecrement(&((Target *)this)->refs); }
+
+/* What this target does: link when asked to (IDLINK.EXE), or with Alt or
+ * Ctrl+Shift; else copy. */
+static DWORD choose(DWORD keys, DWORD allowed) {
+    DWORD wanted = DROPEFFECT_COPY;
+    if (always_link || (keys & MK_ALT) || ((keys & MK_CONTROL) && (keys & MK_SHIFT)))
+        wanted = DROPEFFECT_LINK;
+    return wanted & allowed;
+}
+
+static HRESULT STDMETHODCALLTYPE t_enter(IDropTarget *this, IDataObject *data, DWORD keys, POINTL at, DWORD *effect) {
+    FORMATETC format = {(CLIPFORMAT)cf_idlist, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    int idlist = IDataObject_QueryGetData(data, &format) == S_OK;
+    format.cfFormat = CF_HDROP;
+    int hdrop = IDataObject_QueryGetData(data, &format) == S_OK;
+    DWORD allowed = *effect;
+    *effect = choose(keys, allowed);
+    ((Target *)this)->last = *effect;
+    say("DragEnter: keys 0x%lx, allowed %lu, Shell IDList Array %s, CF_HDROP %s: %lu", (unsigned long)keys, (unsigned long)allowed,
+        idlist ? "yes" : "no", hdrop ? "yes" : "no", (unsigned long)*effect);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE t_over(IDropTarget *this, DWORD keys, POINTL at, DWORD *effect) {
+    *effect = choose(keys, *effect);
+    if (*effect != ((Target *)this)->last)
+        say("DragOver: keys 0x%lx: %lu", (unsigned long)keys, (unsigned long)*effect);
+    ((Target *)this)->last = *effect;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE t_leave(IDropTarget *this) {
+    say("DragLeave");
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE t_drop(IDropTarget *this, IDataObject *data, DWORD keys, POINTL at, DWORD *effect) {
+    DWORD allowed = *effect;
+    *effect = choose(keys, allowed);
+    say("Drop: keys 0x%lx, allowed %lu: effect %lu", (unsigned long)keys, (unsigned long)allowed, (unsigned long)*effect);
+    read_data("drop", data);
+    return S_OK;
+}
+
+static IDropTargetVtbl target_vtbl = {t_query, t_addref, t_release, t_enter, t_over, t_leave, t_drop};
+static Target target = {{&target_vtbl}, 1, 0};
+
+static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        for (int i = 0; i < line_count; i++)
+            TextOutA(dc, 6, 4 + i * 18, lines[i], (int)strlen(lines[i]));
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        IDataObject *data = NULL;
+        if (OleGetClipboard(&data) == S_OK && data) {
+            read_data("clipboard", data);
+            IDataObject_Release(data);
+        } else {
+            say("clipboard: nothing");
+        }
+        return 0;
+    }
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(hwnd, message, wparam, lparam);
+}
+
+/* ── Without the shell ───────────────────────────────────────────────── */
+
+static void check(int ok, const char *what) {
+    say("%s: %s", ok ? "ok" : "FAILED", what);
+    failures += !ok;
+}
+
+static int test(void) {
+    CreateDirectoryA("C:\\OTW\\IDLTEST", NULL);
+    HANDLE file = CreateFileA("C:\\OTW\\IDLTEST\\a.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    CloseHandle(file);
+    LPITEMIDLIST full = ILCreateFromPathW(L"C:\\OTW\\IDLTEST\\a.txt");
+    check(full != NULL, "ILCreateFromPathW");
+    resolve("a.txt:", full);
+    IShellFolder *folder = NULL;
+    LPCITEMIDLIST last = NULL;
+    check(SHBindToParent(full, &IID_IShellFolder, (void **)&folder, &last) == S_OK && folder && last, "SHBindToParent of a file");
+    if (folder) {
+        STRRET s;
+        char text[MAX_PATH * 2] = "";
+        check(IShellFolder_GetDisplayNameOf(folder, last, SHGDN_FORPARSING, &s) == S_OK, "GetDisplayNameOf");
+        strret_text(&s, last, text, sizeof text);
+        check(_stricmp(text, "C:\\OTW\\IDLTEST\\a.txt") == 0, "the parent folder names the file by its path");
+        check(ILGetNext(last) == NULL || ILGetNext(last)->mkid.cb == 0, "the last item is the list's last");
+        IShellFolder_Release(folder);
+    }
+    LPITEMIDLIST drive = ILCreateFromPathW(L"C:\\");
+    folder = NULL;
+    last = NULL;
+    check(SHBindToParent(drive, &IID_IShellFolder, (void **)&folder, &last) == S_OK && folder && last == drive, "SHBindToParent of a drive: the desktop");
+    if (folder)
+        IShellFolder_Release(folder);
+    check(SHBindToParent(full, &IID_IDropTarget, (void **)&folder, &last) == E_NOINTERFACE, "SHBindToParent for another interface");
+    ILFree(drive);
+    ILFree(full);
+    say("%d failed", failures);
+    return failures;
+}
+
+int main(int argc, char **argv) {
+    OleInitialize(NULL);
+    cf_idlist = RegisterClipboardFormatA("Shell IDList Array");
+    cf_effect = RegisterClipboardFormatA("Preferred DropEffect");
+    if (argc > 1 && strcmp(argv[1], "test") == 0)
+        return test();
+    char me[MAX_PATH];
+    GetModuleFileNameA(NULL, me, MAX_PATH);
+    always_link = strstr(me, "IDLINK") || strstr(me, "idlink");
+    WNDCLASSA wc = {0};
+    wc.lpfnWndProc = proc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.hCursor = LoadCursorA(NULL, (LPCSTR)IDC_ARROW);
+    wc.lpszClassName = "IdList";
+    RegisterClassA(&wc);
+    window = CreateWindowA("IdList", always_link ? "IDLINK: drop here (asks for a link)" : "IDLIST: drop here, click to read the clipboard",
+                           WS_OVERLAPPEDWINDOW | WS_VISIBLE, 380, 60, 620, 380, NULL, NULL, wc.hInstance, NULL);
+    say("%s ready", always_link ? "IDLINK" : "IDLIST");
+    HRESULT hr = RegisterDragDrop(window, &target.target);
+    say("RegisterDragDrop 0x%lx", (unsigned long)hr);
+    MSG msg;
+    while (GetMessageA(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    RevokeDragDrop(window);
+    OleUninitialize();
+    return 0;
+}

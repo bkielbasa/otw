@@ -38,6 +38,7 @@ fonts_vm	-	core only
 gdiblt_vm	-	core only
 gdiplus_vm	otw-win32-gdiplus	gdiplus 78678/138
 headers_guest	otw-win32-comctl	not traced (scripts/guests/headers.c, #608): its header control and list view
+idlist_guest	-	not traced (scripts/guests/idlist.c, #663): shell32 ILCreateFromPathW, SHBindToParent, SHGetPathFromIDListW and IShellFolder in the core
 ie5_setup	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-msi,otw-win32-net,otw-win32-shell	com 268/14, comctl 20/5, crypto 32/4, msi 560/17, net 27/17, shell 6/6
 irfanview_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 irfanview_x64_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
