@@ -1134,6 +1134,16 @@ fn refuses_callback_label(ctx: &ApiContext, hwnd: u32) -> bool {
     list_style(ctx, hwnd) & (LVS_SORTASCENDING | LVS_SORTDESCENDING) != 0
 }
 
+/// Whether LVM_INSERTITEM takes an LVITEM at `item` (its iItem `index`,
+/// its iSubItem `sub`), as Wine's LISTVIEW_InsertItemT and its tests
+/// (#725): a virtual list takes any (the item goes last); no LVITEM and a
+/// subitem fail (-1, Windows' too in Wine's test_create); a negative
+/// index fails unless the list puts the item where its label sorts
+/// (`sorted`); an index past the end is the end.
+fn insert_index_valid(virtual_list: bool, sorted: bool, item: u32, index: i32, sub: u32) -> bool {
+    virtual_list || (item != 0 && sub == 0 && (index >= 0 || sorted))
+}
+
 /// Where row `i` is once row `from` moved to `to`.
 fn moved(i: usize, from: usize, to: usize) -> usize {
     if i == from {
@@ -3144,6 +3154,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 return u32::MAX;
             }
             let order = label_order(ctx, hwnd);
+            if !insert_index_valid(owner_data, order.is_some(), lparam, index as i32, lvi(memory, lparam, 2)) {
+                return u32::MAX;
+            }
             let at = with_list(ctx, hwnd, |list| {
                 let index = match (order, &label) {
                     (Some(descending), Some(label)) if !list.items.is_virtual() => crate::win32::listsort::sorted_place(list.items.labels(), label, descending),
@@ -8082,6 +8095,49 @@ mod tests {
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x1030, 0, COMPARE_PROC), 0, "{ptr_size}: virtual");
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x1051, 0, COMPARE_PROC), 0, "{ptr_size}: virtual");
         }
+    }
+
+    /// #725: LVM_INSERTITEM's index, as Wine's LISTVIEW_InsertItemT and
+    /// its tests: a negative iItem fails (-1) in an unsorted list and
+    /// changes nothing; in a sorted one the label decides; past the end
+    /// is the end; a subitem (iSubItem 1, Wine's test_create, Windows'
+    /// too) and no LVITEM fail; a virtual list takes any index, last.
+    #[test]
+    fn insertitem_refuses_a_negative_index_in_an_unsorted_list() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b"]);
+            for index in [u32::MAX, -5i32 as u32, i32::MIN as u32] {
+                assert_eq!(insert_item(&ctx, &mut program, list, Some("neg"), index, 0, 0), u32::MAX, "{ptr_size}: {index}");
+            }
+            assert_eq!(labels_of(&ctx, list), ["a", "b"], "{ptr_size}: nothing added");
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("far"), 100, 0, 0), 2, "{ptr_size}: past the end, last");
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("mid"), 1, 0, 0), 1);
+            assert_eq!(labels_of(&ctx, list), ["a", "mid", "b", "far"], "{ptr_size}");
+            // iSubItem 1: -1.
+            let item = 0x5_2000;
+            crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, item).set(&mut program, 2, 1);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x104D, 0, item), u32::MAX, "{ptr_size}: a subitem");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x104D, 0, 0), u32::MAX, "{ptr_size}: no LVITEM");
+            assert_eq!(labels_of(&ctx, list).len(), 4);
+            // Sorted: the label places it, iItem -1 included.
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SORTASCENDING);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &[]);
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("m"), u32::MAX, 0, 0), 0, "{ptr_size}");
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("a"), u32::MAX, 0, 0), 0, "{ptr_size}");
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("z"), -7i32 as u32, 0, 0), 2, "{ptr_size}");
+            assert_eq!(labels_of(&ctx, list), ["a", "m", "z"], "{ptr_size}");
+            // Virtual: any index, counted last.
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_OWNERDATA);
+            listview_proc(&ctx, &mut program, list, 0x102F, 3, 0);
+            assert_eq!(insert_item(&ctx, &mut program, list, Some("v"), u32::MAX, 0, 0), 3, "{ptr_size}: virtual");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1004, 0, 0), 4);
+        }
+        assert!(insert_index_valid(false, false, 0x1000, 0, 0));
+        assert!(!insert_index_valid(false, false, 0x1000, -1, 0));
+        assert!(insert_index_valid(false, true, 0x1000, -1, 0));
+        assert!(!insert_index_valid(false, true, 0x1000, -1, 2));
+        assert!(insert_index_valid(true, false, 0, -1, 1));
     }
 
     /// #712: rows that move take along the label being edited and the
