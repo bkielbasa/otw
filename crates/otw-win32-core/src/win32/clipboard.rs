@@ -2619,7 +2619,7 @@ mod tests {
             self.0.write_u32(va, value)
         }
         fn ptr_size(&self) -> u32 {
-            4
+            self.0 .1
         }
         fn suspend_thread(&mut self) -> bool {
             true
@@ -2813,6 +2813,117 @@ mod tests {
         end(&other);
         end(&owner2);
         end(&other2);
+    }
+
+    /// DELAYCB.EXE and DELAYCB32.EXE (scripts/guests/delaycb.c, #519) step
+    /// by step, without the program or its two child processes: the owner
+    /// promises Unicode text and a format of its own; a second process
+    /// finds both (and CF_TEXT) there and its GetClipboardData asks the
+    /// owner for the text alone, once; the owner destroys its window and
+    /// renders its own format on WM_RENDERALLFORMATS, which comes once and
+    /// before WM_DESTROY; a third process finds both there and nobody
+    /// owning the clipboard. In a 32- and a 64-bit process.
+    #[test]
+    fn delaycb_guest_steps_promise_paste_elsewhere_and_the_owner_going() {
+        use std::{cell::RefCell, rc::Rc};
+        const TEXT: &str = "Za\u{17C}\u{F3}\u{142}\u{107} \u{1F600} delayed";
+        const AT_THE_END: &[u8] = b"rendered at the end\0";
+        for ptr_size in [4, 8] {
+            let (owner, other, hwnd) = owner_and_other();
+            owner.shared.borrow_mut().x64 = ptr_size == 8;
+            other.shared.borrow_mut().x64 = ptr_size == 8;
+            let custom = id_of(&owner, &ClipFormat::Named("DELAYCB custom".into()));
+            // (asked for the text, the custom format, others, WM_RENDERALLFORMATS)
+            let asked: Rc<RefCell<[u32; 4]>> = Rc::default();
+            let messages: Rc<RefCell<Vec<u64>>> = Rc::default();
+            let (counts, log, me) = (asked.clone(), messages.clone(), owner.clone());
+            let mut memory = Guest::new(ptr_size, move |bytes, _, args| {
+                log.borrow_mut().push(args[1]);
+                if args[1] == u64::from(WM_RENDERFORMAT) {
+                    if args[2] == u64::from(CF_UNICODETEXT) {
+                        counts.borrow_mut()[0] += 1;
+                        let handle = global(&me, bytes, &wide(TEXT));
+                        user32(&me, bytes, "SetClipboardData", &[CF_UNICODETEXT, handle]);
+                    } else if args[2] == u64::from(custom) {
+                        counts.borrow_mut()[1] += 1;
+                        let handle = global(&me, bytes, b"custom data\0");
+                        user32(&me, bytes, "SetClipboardData", &[custom, handle]);
+                    } else {
+                        counts.borrow_mut()[2] += 1;
+                    }
+                } else if args[1] == u64::from(WM_RENDERALLFORMATS) {
+                    counts.borrow_mut()[3] += 1;
+                    if user32(&me, bytes, "OpenClipboard", &[args[0] as u32]) != 0 {
+                        if user32(&me, bytes, "GetClipboardOwner", &[]) == args[0] as u32 {
+                            let handle = global(&me, bytes, AT_THE_END);
+                            user32(&me, bytes, "SetClipboardData", &[custom, handle]);
+                        }
+                        user32(&me, bytes, "CloseClipboard", &[]);
+                    }
+                }
+                0
+            });
+            assert_eq!(user32(&owner, &mut memory, "OpenClipboard", &[hwnd]), 1);
+            user32(&owner, &mut memory, "EmptyClipboard", &[]);
+            user32(&owner, &mut memory, "SetClipboardData", &[CF_UNICODETEXT, 0]);
+            user32(&owner, &mut memory, "SetClipboardData", &[custom, 0]);
+            user32(&owner, &mut memory, "CloseClipboard", &[]);
+            // "promised: 1 1, owner mine: yes, rendered so far: 0"
+            assert_eq!(user32(&owner, &mut memory, "IsClipboardFormatAvailable", &[CF_UNICODETEXT]), 1);
+            assert_eq!(user32(&owner, &mut memory, "IsClipboardFormatAvailable", &[custom]), 1);
+            assert_eq!(user32(&owner, &mut memory, "GetClipboardOwner", &[]), hwnd);
+            assert_eq!(*asked.borrow(), [0, 0, 0, 0], "rendered before anyone asked");
+
+            // "paste": the second process.
+            let their_custom = id_of(&other, &ClipFormat::Named("DELAYCB custom".into()));
+            let mut paste = OffCpu(Bytes(Default::default(), ptr_size));
+            assert_eq!(user32(&other, &mut paste, "IsClipboardFormatAvailable", &[CF_UNICODETEXT]), 1);
+            assert_eq!(user32(&other, &mut paste, "IsClipboardFormatAvailable", &[CF_TEXT]), 1);
+            assert_eq!(user32(&other, &mut paste, "IsClipboardFormatAvailable", &[their_custom]), 1);
+            assert_eq!(user32(&other, &mut paste, "OpenClipboard", &[0]), 1);
+            // (Its thread waits; the owner, looking for messages, renders.)
+            assert_eq!(user32(&other, &mut paste, "GetClipboardData", &[CF_UNICODETEXT]), 0);
+            assert!(crate::win32::user::deliver_sent(&owner, &mut memory));
+            let handle = user32(&other, &mut paste, "GetClipboardData", &[CF_UNICODETEXT]);
+            assert_eq!(wide_at(&mut paste, handle), TEXT, "pointer size {ptr_size}");
+            let handle = user32(&other, &mut paste, "GetClipboardData", &[CF_TEXT]);
+            let ansi = paste.read_bytes(handle, 32).unwrap();
+            let ansi = &ansi[..ansi.iter().position(|&b| b == 0).unwrap()];
+            assert!(ansi.starts_with(b"Za") && ansi.ends_with(b" delayed"), "{ansi:x?}");
+            user32(&other, &mut paste, "CloseClipboard", &[]);
+            // "asked for the text 1 time(s), the custom format 0, others 0"
+            assert_eq!(*asked.borrow(), [1, 0, 0, 0]);
+
+            // DestroyWindow: "WM_DESTROY: WM_RENDERALLFORMATS came first:
+            // yes", "WM_RENDERALLFORMATS: 1".
+            messages.borrow_mut().clear();
+            assert!(crate::win32::user::destroy_window(&owner, &mut memory, hwnd));
+            let seen = messages.borrow().clone();
+            let at = |m: u32| seen.iter().position(|&x| x == u64::from(m));
+            assert!(at(WM_RENDERALLFORMATS).is_some() && at(WM_RENDERALLFORMATS) < at(crate::win32::user::WM_DESTROY), "{seen:x?}");
+            assert_eq!(*asked.borrow(), [1, 0, 0, 1]);
+
+            // "after": a third process. Nobody owns the clipboard; what the
+            // owner rendered as it went and what it rendered when asked
+            // are there.
+            let third = ApiContext::default();
+            third.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+            third.shared.borrow_mut().x64 = ptr_size == 8;
+            third.shared.borrow_mut().clipboard.system = owner.shared.borrow().clipboard.system.clone();
+            let third_custom = id_of(&third, &ClipFormat::Named("DELAYCB custom".into()));
+            let mut after = Bytes(Default::default(), ptr_size);
+            assert_eq!(user32(&third, &mut after, "GetClipboardOwner", &[]), 0);
+            assert_eq!(user32(&third, &mut after, "OpenClipboard", &[0]), 1);
+            let handle = user32(&third, &mut after, "GetClipboardData", &[third_custom]);
+            assert_ne!(handle, 0);
+            assert_eq!(after.read_bytes(handle, AT_THE_END.len()).unwrap(), AT_THE_END);
+            let handle = user32(&third, &mut after, "GetClipboardData", &[CF_UNICODETEXT]);
+            assert_eq!(wide_at(&mut after, handle), TEXT);
+            user32(&third, &mut after, "CloseClipboard", &[]);
+            end(&owner);
+            end(&other);
+            end(&third);
+        }
     }
 
     #[test]

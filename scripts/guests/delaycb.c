@@ -11,7 +11,11 @@
  * nobody owning the clipboard. Exit code: the number of failed checks.
  * "DELAYCB.EXE hold" promises the text and keeps its window up, its title
  * counting the owner's WM_RENDERFORMATs: clipboard history's asks (#670),
- * on the desktop. */
+ * on the desktop.
+ *
+ * OTW's unit test of the same steps, without the program:
+ * `delaycb_guest_steps_promise_paste_elsewhere_and_the_owner_going` in
+ * crates/otw-win32-core/src/win32/clipboard.rs. Keep the two alike. */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
