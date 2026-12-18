@@ -803,6 +803,21 @@ impl Painter<'_> {
         gfx::draw_text(&mut target, face, x + ox, y + oy, text, color, false)
     }
 
+    /// A line of UTF-16 text laid out in `face` (`ttfont::FaceLine`): the
+    /// face's own glyphs, and TrueType's for what it lacks. Returns the
+    /// advance.
+    pub fn line_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, line: &crate::win32::ttfont::FaceLine, color: Rgb) -> i32 {
+        match line {
+            crate::win32::ttfont::FaceLine::Bytes(bytes) => self.text_in(face, x, y, bytes, color),
+            crate::win32::ttfont::FaceLine::Mixed(mixed) => {
+                let (ox, oy) = (self.ox, self.oy);
+                let mut target = self.target();
+                crate::win32::gdi::mixed::draw(&mut target, face, mixed, x + ox, y + oy, &mixed.advances, color, true);
+                mixed.width()
+            }
+        }
+    }
+
     /// Text in the face nearest `height` pixels (a heading, or text at a
     /// larger scale). Returns the advance.
     pub fn text_sized(&mut self, x: i32, y: i32, text: &[u8], color: Rgb, bold: bool, height: i32) -> i32 {

@@ -1808,6 +1808,47 @@ pub fn font_text_width(ctx: &ApiContext, handle: u32, units: &[u16]) -> i32 {
     face.text_width(&unicode::wide_to_ansi(units))
 }
 
+/// A line of a control's UTF-16 text in one of OTW's bitmap faces, laid
+/// out before the control paints (laying it out reads the font state a
+/// painter holds borrowed): the face's bytes when it has every character,
+/// else the face with what it lacks linked per character (`gdi::mixed`),
+/// as TextOutW draws it (#717).
+pub enum FaceLine {
+    Bytes(Vec<u8>),
+    Mixed(gdi::mixed::Mixed),
+}
+
+impl FaceLine {
+    /// `units` in `face`.
+    pub fn new(ctx: &ApiContext, face: &crate::win32::gfx::FontFace, units: &[u16]) -> Self {
+        if !beyond_bitmap(units) {
+            return Self::Bytes(unicode::wide_to_ansi(units));
+        }
+        let lf = LogFont { height: face.height, width: 0, escapement: 0, weight: if face.bold { 700 } else { 400 }, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() };
+        Self::Mixed(gdi::mixed::layout(ctx, face, &lf, 0, units))
+    }
+
+    /// Its width in `face` (what it was laid out in).
+    pub fn width(&self, face: &crate::win32::gfx::FontFace) -> i32 {
+        match self {
+            Self::Bytes(bytes) => face.text_width(bytes),
+            Self::Mixed(mixed) => mixed.width(),
+        }
+    }
+}
+
+/// The width of a control's UTF-16 text in TrueType `font` (its
+/// handle `handle`): each character's advance when the font has them all
+/// (no shared state read), else with the fonts linked to it, as
+/// GetTextExtentPoint32W measures it (#717).
+pub fn truetype_text_width(ctx: &ApiContext, handle: u32, font: &Font, units: &[u16]) -> i32 {
+    let points = fontlink::code_points(units);
+    if points.iter().all(|&(_, code)| font.glyph(code) != 0) {
+        return points.iter().map(|&(_, code)| font.char_advance(code)).sum();
+    }
+    font_text_width(ctx, handle, units)
+}
+
 /// The TrueType font a GDI font handle's LOGFONT names
 /// (`names_truetype`), for a control drawing in it; None when the font
 /// keeps OTW's bitmap faces.

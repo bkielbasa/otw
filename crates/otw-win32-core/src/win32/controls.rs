@@ -1281,7 +1281,7 @@ impl EditFont {
 /// An edit control's text as UTF-16, one unit for each byte of its ANSI
 /// `text` (#668): the UTF-16 text it keeps, unless something changed its
 /// ANSI text without it since (then that, through the code page).
-pub(crate) fn edit_units(w: &crate::win32::GuestWindow) -> Vec<u16> {
+pub fn edit_units(w: &crate::win32::GuestWindow) -> Vec<u16> {
     if w.control.wide.len() == w.text.len() && crate::win32::unicode::ansi_per_unit(&w.control.wide) == w.text {
         w.control.wide.clone()
     } else {

@@ -360,3 +360,44 @@ fn wide_text_the_face_has_is_drawn_as_its_ansi_text() {
     gdi(&ctx, &mut memory, "TextOutA", &[hdc, 2, 2, 0x680, bytes.len() as u32]);
     assert!(shot(&ctx, &mut memory, hdc) == drawn);
 }
+
+/// #717: a control's text laid out before it paints
+/// (`ttfont::FaceLine`) and drawn through its painter: what the face
+/// has stays bytes, text past it is laid out as TextOutW lays it out
+/// (as wide as GetTextExtentPoint32W measures it in a DC with the same
+/// face) and inks its own glyphs, not the face's '?'.
+#[test]
+fn a_controls_line_past_the_face_is_drawn_as_textoutw_draws_it() {
+    use crate::win32::{gfx::{Region, Surface}, ttfont::FaceLine, user::Painter};
+    if !linked_fonts_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let face = crate::win32::gfx::pick_face(13, false);
+    let plain: Vec<u16> = "Okno".encode_utf16().collect();
+    assert!(matches!(FaceLine::new(&ctx, face, &plain), FaceLine::Bytes(ref b) if b == b"Okno"));
+    let units: Vec<u16> = "Zażółć 😀 漢字".encode_utf16().collect();
+    let line = FaceLine::new(&ctx, face, &units);
+    let FaceLine::Mixed(mixed) = &line else { panic!("laid out with linked fonts") };
+    let lf = LogFont { height: face.height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() };
+    assert_eq!(line.width(face), layout(&ctx, face, &lf, 0, &units).width());
+    assert_eq!(mixed.pieces.len(), "Zażółć 😀 漢字".chars().count());
+    // Drawn: the CJK characters ink their own glyphs, unlike '?'.
+    let draw = |line: &FaceLine| {
+        let mut surface = Surface::new(W, H, 24);
+        surface.pixels.iter_mut().for_each(|p| *p = 0xFFFFFF);
+        let mut p = Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, W, H)), ox: 0, oy: 0 };
+        let advance = p.line_in(face, 0, 0, line, 0x000000);
+        (advance, surface.pixels.clone())
+    };
+    let (advance, pixels) = draw(&line);
+    assert_eq!(advance, line.width(face));
+    let question = FaceLine::new(&ctx, face, &unicode::ansi_to_wide(&unicode::wide_to_ansi(&units)));
+    assert!(matches!(question, FaceLine::Bytes(_)), "the code page's form is the face's");
+    let (_, code_page) = draw(&question);
+    assert_ne!(pixels, code_page, "drawn whole, not through the code page");
+    // The CJK pair's columns have ink.
+    let start: i32 = mixed.advances[..mixed.advances.len() - 2].iter().sum();
+    let cjk: Vec<u32> = (0..H).flat_map(|y| (start..start + mixed.advances[mixed.advances.len() - 2]).map(move |x| (y, x))).map(|(y, x)| pixels[(y * W + x) as usize]).collect();
+    assert!(inked(&cjk) > 10, "漢 is drawn");
+}
