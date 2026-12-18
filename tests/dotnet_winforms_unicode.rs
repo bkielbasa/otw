@@ -99,14 +99,18 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     let strip_shot = drive.join("strip-tip.ppm");
     let tip_shot = drive.join("tip.ppm");
     let hot_shot = drive.join("hot.ppm");
+    // #791: then the drag rebar's third band is dragged by its label up
+    // into the first row, and the first band's label double-clicked.
+    let drag_shot = drive.join("drag.ppm");
     std::env::set_var(
         "OTW_INPUT",
         format!(
-            "f OTW 300; t 4; s {}; {}; {}; {}; k 27; t 30",
+            "f OTW 300; t 4; s {}; {}; {}; {}; {}; k 27; t 30",
             shot.display(),
             tooltip::hover(STRIP_POINT, &strip_shot),
             tooltip::hover(TREE_POINT, &tip_shot),
-            tooltip::hover(TOOL_POINT, &hot_shot)
+            tooltip::hover(TOOL_POINT, &hot_shot),
+            drag_steps(&drag_shot)
         ),
     );
     let shared = Rc::new(RefCell::new(SharedState::default()));
@@ -122,6 +126,7 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
         let _ = fs::copy(&tip_shot, Path::new(&keep).join("unicode-tip.ppm"));
         let _ = fs::copy(&strip_shot, Path::new(&keep).join("unicode-strip-tip.ppm"));
         let _ = fs::copy(&hot_shot, Path::new(&keep).join("unicode-hot.ppm"));
+        let _ = fs::copy(&drag_shot, Path::new(&keep).join("unicode-drag.ppm"));
         let _ = fs::write(Path::new(&keep).join("unicode-report.txt"), &report);
     }
     assert!(!report.contains("exception"), "{report}");
@@ -226,6 +231,46 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     assert_eq!([at(band2[0] - 2, mid), at(band2[0] - 1, mid)], [0xA0A0A0, 0xFFFFFF], "and the next\n{report}");
     assert_eq!([at(band3[0] + 40, band0[3]), at(band3[2] - 5, band0[3] + 1)], [0xA0A0A0, 0xFFFFFF], "the line below the first row\n{report}");
     assert!(band3[3] - band3[1] < band0[3] - band0[1], "the second row its own height: {band3:?} {band0:?}\n{report}");
+    // #791: the drag rebar's third band ("Cc", RBBS_BREAK) on a second
+    // row; RB_HITTEST finds the first band's gripper (RBHT_GRABBER) and
+    // label (RBHT_CAPTION), the second band's child area (RBHT_CLIENT).
+    // Dragged by its label up into the first row: RBN_BEGINDRAG (band
+    // 2), RBN_HEIGHTCHANGE (one row now), RBN_LAYOUTCHANGED, RBN_ENDDRAG
+    // (its new index); one row of three, its RBBS_BREAK gone. The double
+    // click on the first band's label (RBS_DBLCLKTOGGLE): RBN_MINMAX,
+    // RBN_LAYOUTCHANGED.
+    let lines: Vec<&str> = report.lines().collect();
+    assert!(lines.contains(&"dstart rows 2") && lines.contains(&"dend rows 1"), "{report}");
+    assert!(lines.contains(&"dstart band 2 0 26 620 50 C 1"), "{report}");
+    for line in ["dstart hit 3 10 4 0 0", "dstart hit 12 10 2 0 0", "dstart hit 300 10 3 1 1"] {
+        assert!(lines.contains(&line), "{line}\n{report}");
+    }
+    let notes: Vec<&str> = lines.iter().copied().filter(|l| l.starts_with("rbn ")).collect();
+    let after = notes.iter().position(|l| *l == "rbn -835 2").unwrap_or_else(|| panic!("RBN_BEGINDRAG\n{report}"));
+    let ended = notes.iter().position(|l| l.starts_with("rbn -836 ")).unwrap_or_else(|| panic!("RBN_ENDDRAG\n{report}"));
+    assert_eq!(&notes[after..=ended], ["rbn -835 2", "rbn -831", "rbn -833", notes[ended]], "{report}");
+    assert_eq!(&notes[ended + 1..], ["rbn -852", "rbn -833"], "the double click\n{report}");
+    let moved: Vec<Vec<&str>> = lines.iter().filter_map(|l| l.strip_prefix("dend band ")).map(|l| l.split(' ').collect()).collect();
+    assert!(moved.len() == 3 && moved.iter().all(|b| b[2] == "0" && b[6] == "0"), "one row, no breaks: {moved:?}\n{report}");
+    let mut ids: Vec<&str> = moved.iter().map(|b| b[5]).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["A", "B", "C"], "{report}");
+}
+
+/// The drag rebar's client origin on the screen (its panel at (54, 342),
+/// the bar 140 below its top).
+const DRAG_BAR: (i32, i32) = (54, 482);
+
+/// #791: script steps that press on the drag rebar's third band's label
+/// (its second row), drag it up and right into the first row past the
+/// second band, let go, double-click the first band's label and keep
+/// the screen in `shot`.
+fn drag_steps(shot: &Path) -> String {
+    let (x, y) = DRAG_BAR;
+    format!(
+        "m {} {}; t 1; d; m {} {}; m {} {}; m {} {}; m {} {}; t 1; u; t 1; m {} {}; d; u; d; u; t 1; s {}",
+        x + 14, y + 38, x + 18, y + 34, x + 150, y + 22, x + 300, y + 12, x + 400, y + 10, x + 14, y + 12, shot.display()
+    )
 }
 
 /// Where the pointer rests on the ToolStrip's button (the strip along the

@@ -60,7 +60,12 @@
 //     ListView with its column titles, a custom-format date picker, and
 //     a raw status bar, toolbar and rebar (CreateWindowEx), all holding
 //     "Zażółć 😀 漢字": what their W messages give back goes to the
-//     report ("wtext NAME same|differs TEXT").
+//     report ("wtext NAME same|differs TEXT"). A second raw rebar
+//     (#791) has three movable bands in two rows: the notifications it
+//     sends ("rbn CODE BAND") and, when the form closes, where its bands
+//     are ("dband N ...") and what RB_HITTEST finds ("dhit X Y FLAGS
+//     BAND"), after the test drags its third band up into the first row
+//     and double-clicks the first band's label (RBS_DBLCLKTOGGLE).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -799,6 +804,25 @@ class MainForm : Form
 
 /// #717: common controls holding text past the code page, and what their
 /// W messages give back.
+/// A panel that writes the rebar notifications its rebar sends it to
+/// the report (#791): "rbn CODE BAND" (BAND for an NMREBAR's).
+class NotifyPanel : Panel
+{
+    public static IntPtr Watched;
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x4E && Watched != IntPtr.Zero && Marshal.ReadIntPtr(m.LParam) == Watched)
+        {
+            int code = Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size);
+            // NMREBAR's uBand after the NMHDR (padded to a pointer) and dwMask.
+            int hdr = IntPtr.Size == 8 ? 24 : 12;
+            bool nmrebar = code == -835 || code == -836;
+            Program.Log(nmrebar ? $"rbn {code} {Marshal.ReadInt32(m.LParam, hdr + 4)}" : $"rbn {code}");
+        }
+        base.WndProc(ref m);
+    }
+}
+
 class UnicodeForm : Form
 {
     const string Text1 = "Zażółć 😀 漢字";
@@ -809,10 +833,10 @@ class UnicodeForm : Form
     readonly ListView details = new ListView();
     readonly DateTimePicker date = new DateTimePicker();
     readonly Panel statusHost = new Panel();
-    readonly Panel toolHost = new Panel();
+    readonly Panel toolHost = new NotifyPanel();
     // #729: a WinForms ToolTip (tooltips_class32, TTF_SUBCLASS) on the tree.
     readonly ToolTip tips = new ToolTip();
-    IntPtr rawStatus, rawTools, rawRebar, bandTools;
+    IntPtr rawStatus, rawTools, rawRebar, bandTools, dragRebar;
 
     [StructLayout(LayoutKind.Sequential)]
     struct TVITEM { public uint mask; public IntPtr hItem; public uint state, stateMask; public IntPtr pszText; public int cchTextMax, iImage, iSelectedImage, cChildren; public IntPtr lParam; }
@@ -851,7 +875,7 @@ class UnicodeForm : Form
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref TBBUTTONINFO lparam);
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref REBARBANDINFO lparam);
-    const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, CCS_NORESIZE = 0x4, CCS_NOPARENTALIGN = 0x8, CCS_NODIVIDER = 0x40, RBS_VARHEIGHT = 0x200, RBS_BANDBORDERS = 0x400;
+    const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, CCS_NORESIZE = 0x4, CCS_NOPARENTALIGN = 0x8, CCS_NODIVIDER = 0x40, RBS_VARHEIGHT = 0x200, RBS_BANDBORDERS = 0x400, RBS_DBLCLKTOGGLE = 0x8000;
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
     [DllImport("user32.dll")]
@@ -872,6 +896,10 @@ class UnicodeForm : Form
     static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref RECT lparam);
+    [StructLayout(LayoutKind.Sequential)]
+    struct RBHITTESTINFO { public int x, y; public uint flags; public int iBand; }
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref RBHITTESTINFO lparam);
     /// The raw toolbar's and rebar's font (#750): Segoe UI at 14 points.
     readonly IntPtr bigFont = new Font("Segoe UI", 14f).ToHfont();
     const int TBSTYLE_LIST = 0x1000, TBSTYLE_FLAT = 0x800, TBSTYLE_TRANSPARENT = 0x8000, BTNS_SHOWTEXT = 0x40, BTNS_AUTOSIZE = 0x10;
@@ -905,7 +933,7 @@ class UnicodeForm : Form
         Text = "OTW Unicode " + Text1;
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(640, 456);
+        ClientSize = new Size(640, 560);
         strip.Items.Add(new ToolStripButton(Text1) { DisplayStyle = ToolStripItemDisplayStyle.Text, ToolTipText = Text2 });
         status.Items.Add(new ToolStripStatusLabel(Text1));
         tree.Location = new Point(10, 40);
@@ -928,7 +956,7 @@ class UnicodeForm : Form
         statusHost.Location = new Point(10, 210);
         statusHost.Size = new Size(620, 60);
         toolHost.Location = new Point(10, 280);
-        toolHost.Size = new Size(620, 132);
+        toolHost.Size = new Size(620, 236);
         toolHost.BackColor = ToolHostColour;
         Controls.AddRange(new Control[] { strip, status, tree, details, date, statusHost, toolHost });
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
@@ -964,7 +992,7 @@ class UnicodeForm : Form
             // A raw rebar with one band named in Unicode. #790: etched
             // lines between its bands and rows (RBS_BANDBORDERS), rows of
             // their own heights (RBS_VARHEIGHT).
-            rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | RBS_VARHEIGHT | RBS_BANDBORDERS, 0, 50, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
+            rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | RBS_VARHEIGHT | RBS_BANDBORDERS, 0, 50, 620, 82, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
             // #779: unthemed, so that its bands' colours show (a themed
             // rebar draws the theme's background instead).
             SetWindowTheme(rawRebar, "", "");
@@ -1000,8 +1028,45 @@ class UnicodeForm : Form
             var rowBand = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x1 | 0x4 | 0x20 | 0x100, fStyle = 0x1 | 0x2 | 0x80, lpText = rowText, cxMinChild = 0, cyMinChild = 20, wID = 4 }; // RBBS_BREAK | RBBS_FIXEDSIZE | RBBS_GRIPPERALWAYS
             SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref rowBand);
             Marshal.FreeHGlobal(rowText);
+            // #791: a rebar whose bands are dragged: three movable bands
+            // ("Aa", "Bb", "Cc" on a row of its own), unthemed, a
+            // double click on a header toggling it (RBS_DBLCLKTOGGLE).
+            dragRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | RBS_VARHEIGHT | RBS_BANDBORDERS | RBS_DBLCLKTOGGLE, 0, 140, 620, 90, toolHost.Handle, (IntPtr)604, IntPtr.Zero, IntPtr.Zero);
+            SetWindowTheme(dragRebar, "", "");
+            NotifyPanel.Watched = dragRebar;
+            foreach (var (label, style) in new[] { ("Aa", 0u), ("Bb", 0u), ("Cc", 1u) }) // RBBS_BREAK
+            {
+                var at = Marshal.StringToHGlobalUni(label);
+                var info = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x1 | 0x4 | 0x20 | 0x100, fStyle = style, lpText = at, cxMinChild = 60, cyMinChild = 20, wID = (uint)label[0] };
+                SendMessage(dragRebar, 0x40A, (IntPtr)(-1), ref info);
+                Marshal.FreeHGlobal(at);
+            }
+            DragReport("dstart");
+            FormClosing += (_, _) => DragReport("dend");
             Report();
         };
+    }
+
+    /// #791: the drag rebar's rows (RB_GETROWCOUNT), its bands' places
+    /// (RB_GETRECT, the bar's client coordinates, wID) and what
+    /// RB_HITTEST finds at points on its first row.
+    void DragReport(string name)
+    {
+        Program.Log($"{name} rows {(int)SendMessage(dragRebar, 0x40D, IntPtr.Zero, IntPtr.Zero)}");
+        for (int i = 0; i < 3; i++)
+        {
+            var rect = new RECT();
+            SendMessage(dragRebar, 0x409, (IntPtr)i, ref rect); // RB_GETRECT
+            var id = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x100 | 0x1 };
+            SendMessage(dragRebar, 0x41C, (IntPtr)i, ref id);
+            Program.Log($"{name} band {i} {rect.Left} {rect.Top} {rect.Right} {rect.Bottom} {(char)id.wID} {id.fStyle}");
+        }
+        foreach (var x in new[] { 3, 12, 100, 300 })
+        {
+            var hit = new RBHITTESTINFO { x = x, y = 10 };
+            int band = (int)SendMessage(dragRebar, 0x408, IntPtr.Zero, ref hit); // RB_HITTEST
+            Program.Log($"{name} hit {x} 10 {hit.flags} {hit.iBand} {band}");
+        }
     }
 
     void Report()
