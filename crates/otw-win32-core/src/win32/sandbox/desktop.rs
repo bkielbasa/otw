@@ -357,7 +357,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
         }
         "GetThreadDesktop" => {
-            // (thread id): this process's threads.
+            // (thread id): this process's threads. One that ended or
+            // never was is on none (#873): 0, the last error as it was.
+            if crate::win32::user::no_such_thread(ctx, p(0), thread) {
+                return ok(0);
+            }
             let thread = if p(0) == 0 { thread } else { p(0) };
             ok(with(|r| {
                 let desktop = thread_desktop(r, me, thread);

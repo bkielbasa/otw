@@ -121,6 +121,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     match name {
         // (thread): every thread of a program has its layout.
+        // A thread that ended or never was has none (#873): 0, the last
+        // error left as it was.
+        "GetKeyboardLayout" if crate::win32::user::no_such_thread(ctx, args[0], memory.current_thread()) => ok(0),
         "GetKeyboardLayout" => ok(layout(ctx)),
         // (count, HKL array): the count when 0 or no array.
         "GetKeyboardLayoutList" => {

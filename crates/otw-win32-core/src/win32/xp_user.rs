@@ -766,7 +766,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             unicode::write_wide(memory, args[0], &units, false);
             ok(args[1])
         }
-        "AttachThreadInput" => ok(crate::win32::kobj::with(|k| k.attach_input(args[0], args[1], args[2] != 0)) as u32),
+        // (attach, to, on). Refused (the same thread twice, one that ended
+        // or never was, a detach of threads not attached): FALSE and
+        // ERROR_INVALID_PARAMETER, as measured on Windows (#873).
+        "AttachThreadInput" => {
+            let done = crate::win32::kobj::with(|k| k.attach_input(args[0], args[1], args[2] != 0));
+            if !done {
+                ctx.shared.borrow_mut().last_error = 87;
+            }
+            ok(done as u32)
+        }
         "RegisterHotKey" | "UnregisterHotKey" | "SetWindowContextHelpId" => ok(1),
         "TrackMouseEvent" => ok(crate::win32::user::track_mouse_event(ctx, memory, args[0])),
         "GetWindowContextHelpId" => ok(0),

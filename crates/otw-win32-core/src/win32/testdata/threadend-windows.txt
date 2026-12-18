@@ -100,4 +100,66 @@ TerminateThread: at once: foreground none, the main thread's active none, focus 
   WM on the main thread: WM_SETFOCUS from none
 TerminateThread: after the main thread looked: foreground WM, the main thread's active WM, focus WM, capture none
 TerminateThread: the main thread's window asked to the front: foreground WM
+# calls that name a thread
+the calling thread: EnumThreadWindows=1, error 57005, 3 windows
+the calling thread: GetGUIThreadInfo=1, error 57005
+the calling thread: PostThreadMessage=1, error 57005
+the calling thread: AttachThreadInput(the main thread, it, TRUE)=0, error 87
+the calling thread: AttachThreadInput(it, the main thread, TRUE)=0, error 87
+the calling thread: AttachThreadInput(the main thread, it, FALSE) when not attached=0, error 87
+the calling thread: GetKeyboardLayout=the caller's, error 57005
+the calling thread: SetWindowsHookEx(WH_GETMESSAGE)=a hook, error 57005
+the calling thread: SetWindowsHookEx(WH_KEYBOARD)=a hook, error 57005
+the calling thread: GetThreadDesktop=the caller's, error 57005
+a running thread with a window: EnumThreadWindows=1, error 57005, 2 windows
+a running thread with a window: GetGUIThreadInfo=1, error 57005
+a running thread with a window: PostThreadMessage=1, error 57005
+a running thread with a window: AttachThreadInput(the main thread, it, TRUE)=1, error 57005
+a running thread with a window: AttachThreadInput(the main thread, it, FALSE)=1, error 57005
+a running thread with a window: AttachThreadInput(it, the main thread, TRUE)=1, error 57005
+a running thread with a window: AttachThreadInput(the main thread, it, FALSE) when not attached=0, error 87
+a running thread with a window: GetKeyboardLayout=the caller's, error 57005
+a running thread with a window: SetWindowsHookEx(WH_GETMESSAGE)=a hook, error 57005
+a running thread with a window: SetWindowsHookEx(WH_KEYBOARD)=a hook, error 57005
+a running thread with a window: GetThreadDesktop=the caller's, error 57005
+a thread with a window that ended: EnumThreadWindows=1, error 87, 0 windows
+a thread with a window that ended: GetGUIThreadInfo=0, error 87
+a thread with a window that ended: PostThreadMessage=0, error 1444
+a thread with a window that ended: AttachThreadInput(the main thread, it, TRUE)=0, error 87
+a thread with a window that ended: AttachThreadInput(it, the main thread, TRUE)=0, error 87
+a thread with a window that ended: AttachThreadInput(the main thread, it, FALSE) when not attached=0, error 87
+a thread with a window that ended: GetKeyboardLayout=0, error 57005
+a thread with a window that ended: SetWindowsHookEx(WH_GETMESSAGE)=0, error 87
+a thread with a window that ended: SetWindowsHookEx(WH_KEYBOARD)=0, error 87
+a thread with a window that ended: GetThreadDesktop=0, error 57005
+a running thread that made no USER call: EnumThreadWindows=1, error 87, 0 windows
+a running thread that made no USER call: GetGUIThreadInfo=0, error 87
+a running thread that made no USER call: PostThreadMessage=0, error 1444
+a running thread that made no USER call: AttachThreadInput(the main thread, it, TRUE)=0, error 87
+a running thread that made no USER call: AttachThreadInput(it, the main thread, TRUE)=0, error 87
+a running thread that made no USER call: AttachThreadInput(the main thread, it, FALSE) when not attached=0, error 87
+a running thread that made no USER call: GetKeyboardLayout=0, error 57005
+a running thread that made no USER call: SetWindowsHookEx(WH_GETMESSAGE)=0, error 87
+a running thread that made no USER call: SetWindowsHookEx(WH_KEYBOARD)=0, error 87
+a running thread that made no USER call: GetThreadDesktop=0, error 57005
+a thread that made no USER call and ended: EnumThreadWindows=1, error 87, 0 windows
+a thread that made no USER call and ended: GetGUIThreadInfo=0, error 87
+a thread that made no USER call and ended: PostThreadMessage=0, error 1444
+a thread that made no USER call and ended: AttachThreadInput(the main thread, it, TRUE)=0, error 87
+a thread that made no USER call and ended: AttachThreadInput(it, the main thread, TRUE)=0, error 87
+a thread that made no USER call and ended: AttachThreadInput(the main thread, it, FALSE) when not attached=0, error 87
+a thread that made no USER call and ended: GetKeyboardLayout=0, error 57005
+a thread that made no USER call and ended: SetWindowsHookEx(WH_GETMESSAGE)=0, error 87
+a thread that made no USER call and ended: SetWindowsHookEx(WH_KEYBOARD)=0, error 87
+a thread that made no USER call and ended: GetThreadDesktop=0, error 57005
+a thread that never was: EnumThreadWindows=1, error 87, 0 windows
+a thread that never was: GetGUIThreadInfo=0, error 87
+a thread that never was: PostThreadMessage=0, error 1444
+a thread that never was: AttachThreadInput(the main thread, it, TRUE)=0, error 87
+a thread that never was: AttachThreadInput(it, the main thread, TRUE)=0, error 87
+a thread that never was: AttachThreadInput(the main thread, it, FALSE) when not attached=0, error 87
+a thread that never was: GetKeyboardLayout=0, error 57005
+a thread that never was: SetWindowsHookEx(WH_GETMESSAGE)=0, error 87
+a thread that never was: SetWindowsHookEx(WH_KEYBOARD)=0, error 87
+a thread that never was: GetThreadDesktop=0, error 57005
 done

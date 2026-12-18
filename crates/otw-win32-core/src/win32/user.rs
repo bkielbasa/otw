@@ -2825,11 +2825,8 @@ fn hook_refused(ctx: &ApiContext, kind: i32, proc: u32, module: u32, thread: u32
     if !(-1..=crate::win32::llhook::WH_MOUSE_LL).contains(&kind) {
         return Some(ERROR_INVALID_HOOK_FILTER);
     }
-    if thread != 0 {
-        let exists = thread == current || crate::win32::tid::alive(thread) || crate::win32::sync::thread_exists(ctx, thread);
-        if !exists {
-            return Some(ERROR_INVALID_PARAMETER);
-        }
+    if no_such_thread(ctx, thread, current) {
+        return Some(ERROR_INVALID_PARAMETER);
     }
     if proc == 0 {
         return Some(ERROR_INVALID_FILTER_PROC);
@@ -2838,6 +2835,20 @@ fn hook_refused(ctx: &ApiContext, kind: i32, proc: u32, module: u32, thread: u32
         return (low_level || kind == WH_SYSMSGFILTER).then_some(ERROR_GLOBAL_ONLY_HOOK);
     }
     (!low_level && (module == 0 || own_exe)).then_some(ERROR_HOOK_NEEDS_HMOD)
+}
+
+/// Whether `thread` names no thread that runs (#873): one that ended, or
+/// an id no thread ever had (0 is the calling thread, `current`). What
+/// the calls that take a thread id answer for one, as measured on Windows
+/// (scripts/windows-oracle/threadend.c, "calls that name a thread"; the
+/// same for a thread that ended and an id that never was):
+/// EnumThreadWindows TRUE, no window, ERROR_INVALID_PARAMETER;
+/// GetGUIThreadInfo, AttachThreadInput and SetWindowsHookEx FALSE with
+/// ERROR_INVALID_PARAMETER; PostThreadMessage FALSE with
+/// ERROR_INVALID_THREAD_ID; GetKeyboardLayout and GetThreadDesktop 0, the
+/// last error left as it was.
+pub fn no_such_thread(ctx: &ApiContext, thread: u32, current: u32) -> bool {
+    thread != 0 && thread != current && !crate::win32::tid::alive(thread) && !crate::win32::sync::thread_exists(ctx, thread)
 }
 
 /// Whether the calling thread's WH_CBT hooks refuse `code` (one returned
@@ -9142,6 +9153,13 @@ fn dispatch_call(
             ok(thread)
         }
         "EnumWindows" | "EnumChildWindows" | "EnumThreadWindows" => {
+            // A thread that ended or never was (#873): TRUE, no window,
+            // ERROR_INVALID_PARAMETER.
+            if name == "EnumThreadWindows" && no_such_thread(ctx, args[0], memory.current_thread()) {
+                ctx.shared.borrow_mut().last_error = 87;
+                return ok(1);
+            }
+            let asked = if args[0] == 0 { memory.current_thread() } else { args[0] };
             let (proc_va, lparam, list) = {
                 let shared = ctx.shared.borrow();
                 match name {
@@ -9176,7 +9194,7 @@ fn dispatch_call(
                             .windows
                             .iter()
                             .rev()
-                            .filter(|w| w.style & WS_CHILD == 0)
+                            .filter(|w| w.style & WS_CHILD == 0 && (w.thread == 0 || w.thread == asked) && crate::win32::tid::process_of(asked).is_none_or(|pid| pid == shared.pid))
                             .map(|w| w.hwnd)
                             .collect(),
                     ),
@@ -9992,9 +10010,9 @@ fn dispatch_call(
                 crate::win32::xmsg::deliver_to(pid, message);
                 return ok(1);
             }
-            // A thread of this process that ended (#856):
-            // ERROR_INVALID_THREAD_ID.
-            if crate::win32::sync::thread_ended(ctx, args[0]) {
+            // A thread of this process that ended (#856), or an id no
+            // thread has (#873): ERROR_INVALID_THREAD_ID.
+            if crate::win32::sync::thread_ended(ctx, args[0]) || no_such_thread(ctx, args[0], memory.current_thread()) {
                 ctx.shared.borrow_mut().last_error = 1444;
                 return ok(0);
             }

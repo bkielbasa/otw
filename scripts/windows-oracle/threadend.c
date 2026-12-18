@@ -22,7 +22,12 @@
  * - hooks: one the worker set for the main thread, one the main thread
  *   set for the worker (still called? UnhookWindowsHookEx?);
  * - the foreground, active, focus and capture windows when the thread
- *   that had them ends.
+ *   that had them ends;
+ * - #873: what the calls that take a thread id (EnumThreadWindows,
+ *   GetGUIThreadInfo, PostThreadMessage, AttachThreadInput,
+ *   GetKeyboardLayout, SetWindowsHookEx, GetThreadDesktop) answer for the
+ *   calling thread, a running thread with a window, one that made no USER
+ *   call, each of those ended, and an id no thread ever had.
  */
 #define _WIN32_WINNT 0x0601
 #include <windows.h>
@@ -407,6 +412,134 @@ static void run(void)
     CloseHandle(thread);
 }
 
+/* #873: what the calls that take a thread id answer for `tid`. */
+static void calls_naming(const char *who, DWORD tid)
+{
+    GUITHREADINFO info;
+    DWORD error;
+    BOOL ok;
+    HKL layout;
+    HHOOK hook;
+    HDESK desk;
+
+    count_thread_windows = 0;
+    SetLastError(0xDEAD);
+    ok = EnumThreadWindows(tid, count_window, 0);
+    error = GetLastError();
+    out("%s: EnumThreadWindows=%d, error %lu, %d windows", who, (int)ok, (unsigned long)error, count_thread_windows);
+
+    memset(&info, 0, sizeof info);
+    info.cbSize = sizeof info;
+    SetLastError(0xDEAD);
+    ok = GetGUIThreadInfo(tid, &info);
+    error = GetLastError();
+    out("%s: GetGUIThreadInfo=%d, error %lu", who, (int)ok, (unsigned long)error);
+
+    SetLastError(0xDEAD);
+    ok = PostThreadMessageW(tid, M_PING, 0, 0);
+    error = GetLastError();
+    out("%s: PostThreadMessage=%d, error %lu", who, (int)ok, (unsigned long)error);
+
+    SetLastError(0xDEAD);
+    ok = AttachThreadInput(main_tid, tid, TRUE);
+    error = GetLastError();
+    out("%s: AttachThreadInput(the main thread, it, TRUE)=%d, error %lu", who, (int)ok, (unsigned long)error);
+    if (ok) {
+        SetLastError(0xDEAD);
+        ok = AttachThreadInput(main_tid, tid, FALSE);
+        error = GetLastError();
+        out("%s: AttachThreadInput(the main thread, it, FALSE)=%d, error %lu", who, (int)ok, (unsigned long)error);
+    }
+    SetLastError(0xDEAD);
+    ok = AttachThreadInput(tid, main_tid, TRUE);
+    error = GetLastError();
+    out("%s: AttachThreadInput(it, the main thread, TRUE)=%d, error %lu", who, (int)ok, (unsigned long)error);
+    if (ok)
+        AttachThreadInput(tid, main_tid, FALSE);
+    SetLastError(0xDEAD);
+    ok = AttachThreadInput(main_tid, tid, FALSE);
+    error = GetLastError();
+    out("%s: AttachThreadInput(the main thread, it, FALSE) when not attached=%d, error %lu", who, (int)ok, (unsigned long)error);
+
+    SetLastError(0xDEAD);
+    layout = GetKeyboardLayout(tid);
+    error = GetLastError();
+    out("%s: GetKeyboardLayout=%s, error %lu", who, !layout ? "0" : layout == GetKeyboardLayout(0) ? "the caller's" : "another", (unsigned long)error);
+
+    SetLastError(0xDEAD);
+    hook = SetWindowsHookExW(WH_GETMESSAGE, idle_hook, 0, tid);
+    error = GetLastError();
+    out("%s: SetWindowsHookEx(WH_GETMESSAGE)=%s, error %lu", who, hook ? "a hook" : "0", (unsigned long)error);
+    if (hook)
+        UnhookWindowsHookEx(hook);
+    SetLastError(0xDEAD);
+    hook = SetWindowsHookExW(WH_KEYBOARD, idle_hook, 0, tid);
+    error = GetLastError();
+    out("%s: SetWindowsHookEx(WH_KEYBOARD)=%s, error %lu", who, hook ? "a hook" : "0", (unsigned long)error);
+    if (hook)
+        UnhookWindowsHookEx(hook);
+
+    SetLastError(0xDEAD);
+    desk = GetThreadDesktop(tid);
+    error = GetLastError();
+    out("%s: GetThreadDesktop=%s, error %lu", who, !desk ? "0" : desk == GetThreadDesktop(main_tid) ? "the caller's" : "another", (unsigned long)error);
+}
+
+static DWORD WINAPI window_thread(void *param)
+{
+    HANDLE *events = param;
+    MSG msg;
+    HWND hwnd = CreateWindowExW(0, L"otw-threadend", L"w", WS_OVERLAPPEDWINDOW, 20, 20, 200, 150, 0, 0, GetModuleHandleW(0), 0);
+    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
+    SetEvent(events[0]);
+    while (MsgWaitForMultipleObjects(1, &events[1], FALSE, 20000, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+        while (PeekMessageW(&msg, 0, 0, 0, PM_REMOVE))
+            DispatchMessageW(&msg);
+    (void)hwnd;
+    return 0;
+}
+
+/* (No USER call at all: the thread has no message queue.) */
+static DWORD WINAPI plain_thread(void *param)
+{
+    HANDLE *events = param;
+    SetEvent(events[0]);
+    WaitForSingleObject(events[1], 20000);
+    return 0;
+}
+
+static void thread_calls(void)
+{
+    HANDLE events[2], thread;
+    DWORD tid, never;
+    int kind;
+    events[0] = CreateEventW(0, TRUE, FALSE, 0);
+    events[1] = CreateEventW(0, TRUE, FALSE, 0);
+    calls_naming("the calling thread", main_tid);
+    for (kind = 0; kind < 2; kind++) {
+        ResetEvent(events[0]);
+        ResetEvent(events[1]);
+        thread = CreateThread(0, 0, kind ? plain_thread : window_thread, events, 0, &tid);
+        wait_pumping(events[0]);
+        calls_naming(kind ? "a running thread that made no USER call" : "a running thread with a window", tid);
+        SetEvent(events[1]);
+        WaitForSingleObject(thread, 10000);
+        pump(100);
+        calls_naming(kind ? "a thread that made no USER call and ended" : "a thread with a window that ended", tid);
+        CloseHandle(thread);
+    }
+    /* An id no thread has (ids are multiples of 4): the first such above this one. */
+    for (never = 0x7FFF0000; ; never += 4) {
+        HANDLE probe = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, never);
+        if (!probe)
+            break;
+        CloseHandle(probe);
+    }
+    calls_naming("a thread that never was", never);
+    CloseHandle(events[0]);
+    CloseHandle(events[1]);
+}
+
 int main(void)
 {
     static const char *const scenarios[] = {
@@ -439,6 +572,8 @@ int main(void)
         for (way = 0; way < WAYS; way++)
             run();
     }
+    out("# calls that name a thread");
+    thread_calls();
     out("done");
     return 0;
 }

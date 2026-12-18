@@ -212,6 +212,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(1) == 0 || memory.read_u32(p(1)) != Some(size) {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
+            // A thread that ended or never was (#873).
+            if crate::win32::user::no_such_thread(ctx, p(0), memory.current_thread()) {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
             let (active, focus, capture, caret, menu) = {
                 let shared = ctx.shared.borrow();
                 let gui = &shared.gui;

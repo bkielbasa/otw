@@ -28,6 +28,8 @@ const PROC: u32 = 0x0040_1000;
 const GET_HOOK: u32 = 0x0040_2000;
 const CALL_HOOK: u32 = 0x0040_3000;
 const IDLE_HOOK: u32 = 0x0040_4000;
+/// EnumThreadWindows' callback: it counts.
+const COUNT: u32 = 0x0040_5000;
 const MAIN: u32 = 1;
 const WORKER: u32 = 2;
 const MSG: u32 = 0xA000;
@@ -65,6 +67,8 @@ struct Program {
     lines: Rc<RefCell<Vec<String>>>,
     /// How often the worker's two hooks saw M_PING.
     hook_calls: (u32, u32),
+    /// The windows EnumThreadWindows called back for.
+    counted: u32,
 }
 
 impl GuestMemory for Program {
@@ -101,6 +105,10 @@ impl GuestMemory for Program {
                 Some(0)
             }
             IDLE_HOOK => Some(0),
+            COUNT => {
+                self.counted += 1;
+                Some(1)
+            }
             _ => None,
         }
     }
@@ -118,7 +126,7 @@ impl Program {
     fn new() -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().main_thread = MAIN;
-        let mut p = Program { ctx, bytes: Sparse::new(4), thread: MAIN, lines: Rc::default(), hook_calls: (0, 0) };
+        let mut p = Program { ctx, bytes: Sparse::new(4), thread: MAIN, lines: Rc::default(), hook_calls: (0, 0), counted: 0 };
         p.window(WM, MAIN, 0, 0, 0);
         p
     }
@@ -142,6 +150,8 @@ impl Program {
         let outcome = crate::win32::dispatch_forwarded(&ctx, self, "USER32.dll", ImportName::named(name), args, 0);
         let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
         let outcome = outcome.or_else(|| crate::win32::nt6::call(&ctx, self, name, &wide)).or_else(|| crate::win32::procs::api::call(&ctx, self, name, &wide));
+        // (Desktops are the sandbox's.)
+        let outcome = outcome.or_else(|| crate::win32::sandbox::call(&ctx, self, "USER32.dll", name, &wide));
         let value = outcome.unwrap_or_else(|| panic!("{name} not handled")).value;
         let error = ctx.shared.borrow().last_error;
         (value, error)
@@ -261,15 +271,17 @@ fn a_threads_windows_are_destroyed_without_a_message_when_it_ends() {
         p.line(format!("{way}: KillTimer(A)={ok}, error {error}"));
         let (ok, error) = p.api("PostThreadMessageW", &[WORKER, M_PING, 0, 0]);
         p.line(format!("{way}: PostThreadMessage(the worker)={ok}, error {error}"));
+        // (#873: TRUE, no window, ERROR_INVALID_PARAMETER.)
+        p.counted = 0;
+        let (ok, error) = p.api("EnumThreadWindows", &[WORKER, COUNT, 0]);
+        let counted = p.counted;
+        p.line(format!("{way}: EnumThreadWindows(the worker)={ok}, error {error}, {counted} windows"));
         let (ok, error) = p.api("DestroyWindow", &[A]);
         p.line(format!("{way}: DestroyWindow(A)={ok}, error {error}"));
         assert_eq!(p.ctx.shared.borrow().gui.active_hwnd, WM);
         ours.extend(p.lines());
     }
-    // (Not compared: EnumThreadWindows of a thread that ended, TRUE with
-    // ERROR_INVALID_PARAMETER on Windows.)
-    let windows: Vec<String> = oracle("the worker's own windows").into_iter().filter(|line| !line.contains("EnumThreadWindows")).collect();
-    same(ours, windows);
+    same(ours, oracle("the worker's own windows"));
 }
 
 /// #856: across threads. Another thread's child of a window whose thread
@@ -384,4 +396,103 @@ fn another_threads_window_is_activated_when_the_active_windows_thread_ends() {
     // own SetForegroundWindow afterwards.)
     let windows: Vec<String> = oracle("the foreground").into_iter().filter(|line| !line.contains("before, on the worker") && !line.contains("asked to the front")).collect();
     same(ours, windows);
+}
+
+/// threadend.c's `calls_naming`: what each call that takes a thread id
+/// answers for `tid`, asked by the thread `main`.
+fn calls_naming(p: &mut Program, who: &str, tid: u32, main: u32) {
+    const INFO: u32 = 0xB000;
+    p.counted = 0;
+    let (ok, error) = p.api("EnumThreadWindows", &[tid, COUNT, 0]);
+    let counted = p.counted;
+    p.line(format!("{who}: EnumThreadWindows={ok}, error {error}, {counted} windows"));
+    let _ = p.bytes.write_u32(INFO, 48);
+    let (ok, error) = p.api("GetGUIThreadInfo", &[tid, INFO]);
+    p.line(format!("{who}: GetGUIThreadInfo={ok}, error {error}"));
+    let (ok, error) = p.api("PostThreadMessageW", &[tid, M_PING, 0, 0]);
+    p.line(format!("{who}: PostThreadMessage={ok}, error {error}"));
+    let (ok, error) = p.api("AttachThreadInput", &[main, tid, 1]);
+    p.line(format!("{who}: AttachThreadInput(the main thread, it, TRUE)={ok}, error {error}"));
+    if ok != 0 {
+        let (ok, error) = p.api("AttachThreadInput", &[main, tid, 0]);
+        p.line(format!("{who}: AttachThreadInput(the main thread, it, FALSE)={ok}, error {error}"));
+    }
+    let (ok, error) = p.api("AttachThreadInput", &[tid, main, 1]);
+    p.line(format!("{who}: AttachThreadInput(it, the main thread, TRUE)={ok}, error {error}"));
+    if ok != 0 {
+        p.api("AttachThreadInput", &[tid, main, 0]);
+    }
+    let (ok, error) = p.api("AttachThreadInput", &[main, tid, 0]);
+    p.line(format!("{who}: AttachThreadInput(the main thread, it, FALSE) when not attached={ok}, error {error}"));
+    let own = p.api("GetKeyboardLayout", &[0]).0;
+    let (layout, error) = p.api("GetKeyboardLayout", &[tid]);
+    let which = |value: u32, own: u32| if value == 0 { "0" } else if value == own { "the caller's" } else { "another" };
+    p.line(format!("{who}: GetKeyboardLayout={}, error {error}", which(layout, own)));
+    for (kind, name) in [(3, "WH_GETMESSAGE"), (2, "WH_KEYBOARD")] {
+        let (hook, error) = p.api("SetWindowsHookExW", &[kind, IDLE_HOOK, 0, tid]);
+        p.line(format!("{who}: SetWindowsHookEx({name})={}, error {error}", if hook != 0 { "a hook" } else { "0" }));
+        if hook != 0 {
+            p.api("UnhookWindowsHookEx", &[hook]);
+        }
+    }
+    let own = p.api("GetThreadDesktop", &[main]).0;
+    let (desktop, error) = p.api("GetThreadDesktop", &[tid]);
+    p.line(format!("{who}: GetThreadDesktop={}, error {error}", which(desktop, own)));
+}
+
+/// #873: the calls that take a thread id, for a thread that ended and
+/// for an id no thread ever had (Windows answers both alike):
+/// EnumThreadWindows says TRUE, calls back for no window and leaves
+/// ERROR_INVALID_PARAMETER; GetGUIThreadInfo, AttachThreadInput (either
+/// way round) and SetWindowsHookEx fail with ERROR_INVALID_PARAMETER,
+/// PostThreadMessage with ERROR_INVALID_THREAD_ID; GetKeyboardLayout and
+/// GetThreadDesktop give 0 and leave the last error alone. For the
+/// calling thread and another running one they answer; AttachThreadInput
+/// of a thread to itself, and a detach of threads not attached, are
+/// refused with ERROR_INVALID_PARAMETER. (OTW's EnumThreadWindows listed
+/// every thread's windows for any id, GetGUIThreadInfo, GetKeyboardLayout
+/// and GetThreadDesktop answered for any id, PostThreadMessage to an id
+/// that never was went to the process's queue, and AttachThreadInput
+/// left no error.)
+#[test]
+fn calls_that_name_a_thread_that_ended_or_never_was() {
+    let mut p = Program::new();
+    // (Thread ids of the system's registry: AttachThreadInput joins
+    // threads the system knows.)
+    let pid = p.ctx.shared.borrow().pid;
+    let main = crate::win32::tid::new_thread(pid);
+    {
+        let mut shared = p.ctx.shared.borrow_mut();
+        shared.main_thread = main;
+        shared.gui.window_mut(WM).unwrap().thread = main;
+    }
+    p.thread = main;
+    calls_naming(&mut p, "the calling thread", main, main);
+    for (running, ended, window) in [("a running thread with a window", "a thread with a window that ended", true), ("", "a thread that made no USER call and ended", false)] {
+        let worker = crate::win32::tid::new_thread(pid);
+        crate::win32::sync::new_thread_handle(&p.ctx, worker);
+        if window {
+            p.window(A, worker, 0, 0, 0);
+            calls_naming(&mut p, running, worker, main);
+        }
+        crate::win32::sync::thread_exited(&p.ctx, worker, 0);
+        p.looks(main);
+        calls_naming(&mut p, ended, worker, main);
+    }
+    calls_naming(&mut p, "a thread that never was", 0x7FFF_0000, main);
+    crate::win32::tid::thread_ended(main);
+    // Not compared: a running thread that has made no USER call (it has
+    // no message queue on Windows and is answered like one that ended;
+    // OTW knows no such state). A running thread's windows are counted
+    // with the two input-method windows Windows gives each thread: here
+    // each has the one it made.
+    let windows: Vec<String> = oracle("calls that name a thread")
+        .into_iter()
+        .filter(|line| !line.starts_with("a running thread that made no USER call:"))
+        .map(|line| match line.rsplit_once(", ") {
+            Some((before, count)) if line.contains("EnumThreadWindows=") && count != "0 windows" => format!("{before}, 1 windows"),
+            _ => line,
+        })
+        .collect();
+    same(p.lines(), windows);
 }
