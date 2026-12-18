@@ -2937,6 +2937,8 @@ mod tests {
         raiser: u64,
         raised: bool,
         filters: Vec<u64>,
+        /// A filter's answer is EXCEPTION_CONTINUE_SEARCH for this code.
+        declines: Vec<(u64, u32)>,
     }
 
     const NESTED_HANDLER: u64 = BASE + 0x8000;
@@ -2994,7 +2996,7 @@ mod tests {
                 let record = self.read_u64(args[0] as u32).unwrap() as u32;
                 let code = self.read_u32(record).unwrap();
                 self.ran.push((func, code));
-                1
+                u64::from(!self.declines.contains(&(func, code)))
             } else {
                 self.ran.push((func, 0));
                 if func == self.raiser && !self.raised {
@@ -3126,6 +3128,102 @@ mod tests {
         assert_eq!(memory.contexts[..4], [middle, outer, outer + 0x30, inner]);
         assert_eq!(memory.contexts[4..], [middle, outer, outer + 0x30, inner, middle, outer]);
         let resumed = memory.resumed.expect("resumes at the __except block");
+        assert_eq!((resumed.rip, resumed.gpr[4], resumed.gpr[0]), (BASE + 0x1080, outer, E2 as u64));
+        assert!(ctx.shared.borrow().seh.collided.is_empty() && ctx.shared.borrow().seh.boundaries.is_empty());
+    }
+
+    /// The stack of `collided_program`: `outer` called `middle` at RVA
+    /// 0x1015, which called `inner` at 0x2015, which is in RaiseException
+    /// (E1), called at 0x3015. The stack pointers of the three.
+    fn collided_stack(memory: &mut Nested) -> (u64, u64, u64) {
+        let inner = 0x0080_0000u64;
+        let (middle, outer) = (inner + 0x30, inner + 0x60);
+        memory.write_u64(inner as u32 + 0x28, BASE + 0x2015).unwrap();
+        memory.write_u64(middle as u32 + 0x28, BASE + 0x1015).unwrap();
+        memory.write_u64(outer as u32 + 0x28, 0).unwrap();
+        memory.write_u64(inner as u32 - 8, BASE + 0x3015).unwrap();
+        memory.regs.gpr[4] = inner - 8;
+        (inner, middle, outer)
+    }
+
+    fn raise_e1(memory: &mut Nested) -> ApiContext {
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+        let outcome = call(&ctx, memory, "RaiseException", &[E1 as u64, 0, 0, 0]).unwrap();
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = None);
+        assert_eq!(outcome.exit_code, None);
+        ctx
+    }
+
+    /// What a .NET 8 program whose finally blocks throw ran through
+    /// (OtwEh's scenario "two", `ri1m1Ai2BY2nk` on Windows, #437): the
+    /// frame whose finally A raises E2 while E1 unwinds has an __except of
+    /// its own round its finally blocks, which had declined E1 and takes
+    /// E2. The walk for E2 goes on in that frame past A: its filter is
+    /// asked (not the outer one again), B runs once, and the program goes
+    /// on at that frame's __except block; E1's unwind to the outer one
+    /// never ends.
+    #[test]
+    fn a_frame_takes_the_exception_its_own_finally_raised_while_unwinding() {
+        let mut memory = Nested::default();
+        let (a, b, inner_filter, outer_filter) = (BASE + 0x8400, BASE + 0x8500, BASE + 0x8600, BASE + 0x8100);
+        x64_image(
+            &mut memory,
+            &[
+                (0x1000, 0x1100, &[CScope { begin: 0x1010, end: 0x1020, handler: 0x8100, jump: 0x1080 }]),
+                (0x2000, 0x2100, &[]),
+                (
+                    0x3000,
+                    0x3100,
+                    &[
+                        CScope { begin: 0x3010, end: 0x3020, handler: 0x8400, jump: 0 },
+                        CScope { begin: 0x3008, end: 0x3030, handler: 0x8500, jump: 0 },
+                        CScope { begin: 0x3004, end: 0x3040, handler: 0x8600, jump: 0x3080 },
+                    ],
+                ),
+            ],
+        );
+        memory.raiser = a;
+        memory.filters = vec![outer_filter, inner_filter];
+        memory.declines = vec![(inner_filter, E1)];
+        let (inner, _, _) = collided_stack(&mut memory);
+        let ctx = raise_e1(&mut memory);
+        assert_eq!(memory.ran, vec![(inner_filter, E1), (outer_filter, E1), (a, 0), (inner_filter, E2), (b, 0)], "i1 m1 A i2 B, as on Windows");
+        let resumed = memory.resumed.expect("resumes at the inner __except block");
+        assert_eq!((resumed.rip, resumed.gpr[4], resumed.gpr[0]), (BASE + 0x3080, inner, E2 as u64));
+        assert!(ctx.shared.borrow().seh.collided.is_empty() && ctx.shared.borrow().seh.boundaries.is_empty());
+    }
+
+    /// OtwEh's scenario "three" (`rm1BAm2CX2` on Windows, #437): E2 is
+    /// raised by a finally of a frame further out than the one that raised
+    /// E1. The frame E1's unwind has already left (its finally B ran) is
+    /// not visited again, neither by E2's dispatch nor by its unwind; the
+    /// finally C beyond runs once, and the outer __except gets E2.
+    #[test]
+    fn an_exception_raised_in_an_outer_frames_finally_does_not_visit_the_frames_already_unwound() {
+        let mut memory = Nested::default();
+        let (a, b, c, filter) = (BASE + 0x8400, BASE + 0x8500, BASE + 0x8300, BASE + 0x8100);
+        x64_image(
+            &mut memory,
+            &[
+                (
+                    0x1000,
+                    0x1100,
+                    &[CScope { begin: 0x1010, end: 0x1020, handler: 0x8300, jump: 0 }, CScope { begin: 0x1008, end: 0x1030, handler: 0x8100, jump: 0x1080 }],
+                ),
+                (0x2000, 0x2100, &[CScope { begin: 0x2010, end: 0x2020, handler: 0x8400, jump: 0 }]),
+                (0x3000, 0x3100, &[CScope { begin: 0x3010, end: 0x3020, handler: 0x8500, jump: 0 }]),
+            ],
+        );
+        memory.raiser = a;
+        memory.filters = vec![filter];
+        let (inner, _, outer) = collided_stack(&mut memory);
+        let ctx = raise_e1(&mut memory);
+        assert_eq!(memory.ran, vec![(filter, E1), (b, 0), (a, 0), (filter, E2), (c, 0)], "m1 B A m2 C, as on Windows");
+        let visits: Vec<u32> = memory.handled.iter().filter(|(frame, _, _)| *frame == inner).map(|&(_, flags, _)| flags).collect();
+        assert_eq!(visits, [0, EH_UNWINDING], "the innermost frame: E1's dispatch and E1's unwind, nothing of E2");
+        let resumed = memory.resumed.expect("resumes at the outer __except block");
         assert_eq!((resumed.rip, resumed.gpr[4], resumed.gpr[0]), (BASE + 0x1080, outer, E2 as u64));
         assert!(ctx.shared.borrow().seh.collided.is_empty() && ctx.shared.borrow().seh.boundaries.is_empty());
     }

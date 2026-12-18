@@ -5285,6 +5285,47 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 1);
     }
 
+    /// A callback the system made at stack pointer `started` (its frame
+    /// below that, the sentinel as its return address) that stops at the
+    /// sentinel: with the stack pointer still at or below `started` it
+    /// returned; above it, the program left it by a jump and has now
+    /// returned from an outer callback, which goes on with every register
+    /// as it is. CoreCLR does that after each `catch`: it restores the
+    /// catching frame's registers itself from inside the handler
+    /// RtlUnwindEx called, and the stale inner level then resumed at
+    /// 0xBAD0 (a .NET 8 program whose finally blocks throw, #437); 32-bit
+    /// programs do it with `longjmp`.
+    #[test]
+    fn a_callback_ending_above_where_it_started_is_an_outer_ones_return() {
+        let started = 0x0080_0000u32;
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let registers = [(Reg::RBX, 0x1111_2222_3333_4444u64), (Reg::RBP, 0x0080_0400), (Reg::R12, 0xCCCC), (Reg::R15, 0xFFFF_0000_0000_000F), (Reg::RAX, 7)];
+        for (register, value) in registers {
+            uc.reg_write(register, value).unwrap();
+        }
+        // Returned from its own frame: at most back where it started.
+        for rsp in [started - 0x88 + 8, started] {
+            uc.reg_write(Reg::RSP, u64::from(rsp)).unwrap();
+            assert!(left_callback64(&uc, started).is_none(), "rsp {rsp:#x}");
+        }
+        // In an outer frame: that callback returns, with these registers.
+        uc.reg_write(Reg::RSP, u64::from(started) + 0x230).unwrap();
+        let (resume, full) = left_callback64(&uc, started).expect("left");
+        assert_eq!(resume, memory::Resume { eip: SENTINEL_BASE, esp: started + 0x230, ebp: 0x0080_0400, regs: None });
+        let full = full.expect("a 64-bit thread's every register");
+        assert_eq!((full.gpr[3], full.gpr[4], full.gpr[5], full.gpr[12], full.gpr[15], full.gpr[0]), (0x1111_2222_3333_4444, u64::from(started) + 0x230, 0x0080_0400, 0xCCCC, 0xFFFF_0000_0000_000F, 7));
+
+        // A 32-bit callback: the registers a longjmp restores.
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        for (register, value) in [(Reg::EAX, 1u64), (Reg::EBX, 2), (Reg::ECX, 3), (Reg::EDX, 4), (Reg::ESI, 5), (Reg::EDI, 6), (Reg::EBP, 0x0080_0100)] {
+            uc.reg_write(register, value).unwrap();
+        }
+        uc.reg_write(Reg::ESP, u64::from(started)).unwrap();
+        assert!(left_callback(&uc, started).is_none());
+        uc.reg_write(Reg::ESP, u64::from(started) + 0x40).unwrap();
+        assert_eq!(left_callback(&uc, started), Some(memory::Resume { eip: SENTINEL_BASE, esp: started + 0x40, ebp: 0x0080_0100, regs: Some([1, 2, 3, 4, 5, 6]) }));
+    }
+
     /// An engine with code at 0x1000: `add rax, 1` four times, `nop`
     /// (hooked, at `HOOKED`), `add rax, 1` eight times; and at 0x2000 code
     /// the hook runs nested: 64 times `add rbx, 1`, a block of its own each

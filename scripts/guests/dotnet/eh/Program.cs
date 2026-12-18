@@ -13,7 +13,9 @@
 //   n, k  code after the inner / outer try
 // prints "name: letters", and the program exits with 0 when each matched
 // what Windows does, else 100 * (the first that did not) + the number that
-// did not (tests/dotnet_eh.rs). The scenarios match scripts/guests/collided.c,
+// did not (run it by hand: `otw-vm C:\OtwEh\OtwEh.exe --run`; the unwinder's
+// part of each is pinned by the collided-unwind unit tests of
+// crates/otw-win32-core/src/win32/seh64.rs). The scenarios match scripts/guests/collided.c,
 // plus WPF's trigger: a culture invariant globalization does not have.
 using System;
 using System.Globalization;
