@@ -1085,3 +1085,43 @@ fn a_fonts_empty_missing_glyph_is_drawn_as_a_box() {
     let width = i32s(&mut memory, 0x700, 1)[0];
     assert!(x0 >= 4 && x1 < 4 + width.max(1), "{x0}..{x1} in {width}");
 }
+
+/// #719: in a TrueType font TabbedTextOutW and GetTabbedTextExtentW take
+/// each piece's width from the font and the fonts linked to it, as
+/// GetTextExtentPoint32W does, with the tab stops given.
+#[test]
+fn tabbed_text_w_measures_pieces_in_the_truetype_font_with_its_tab_stops() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -11, "DejaVu Sans");
+    let line = "Za\u{17C}\u{F3}\u{142}\u{107}\t\u{6F22}\tx";
+    let n = wide(&mut memory, 0x600, line);
+    let widths: Vec<i32> = line
+        .split('\t')
+        .map(|piece| {
+            let k = wide(&mut memory, 0x800, piece);
+            gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x800, k, 0x700]);
+            i32s(&mut memory, 0x700, 1)[0]
+        })
+        .collect();
+    let height = dc_font(&ctx, hdc).unwrap().0.text_metrics().height;
+    // Two tab stops: 40, 52 (past them: 8 on).
+    let _ = memory.write_bytes(0x780, &[40i32.to_le_bytes(), 52i32.to_le_bytes()].concat());
+    let (offsets, width) = crate::win32::user::tab_offsets(&widths, &[40, 52]);
+    let extent = user(&ctx, &mut memory, "GetTabbedTextExtentW", &[hdc, 0x600, n, 2, 0x780]);
+    assert_eq!((extent & 0xFFFF, extent >> 16), (width as u32, height as u32), "{widths:?} at {offsets:?}");
+    assert_eq!(user(&ctx, &mut memory, "TabbedTextOutW", &[hdc, 0, 0, 0x600, n, 2, 0x780, 0]), extent);
+    assert!(inked(&ctx, &mut memory, hdc).is_some());
+}
+
+#[test]
+fn tab_offsets_go_to_the_next_stop_past_the_text_before() {
+    use crate::win32::user::tab_offsets;
+    assert_eq!(tab_offsets(&[10, 70, 5], &[]), (vec![0, 64, 192], 197));
+    assert_eq!(tab_offsets(&[10, 5], &[30]), (vec![0, 30], 35));
+    assert_eq!(tab_offsets(&[10, 5, 5], &[20, 22]), (vec![0, 20, 25 + 8], 38));
+    assert_eq!(tab_offsets(&[7], &[]), (vec![0], 7));
+}

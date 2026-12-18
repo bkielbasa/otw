@@ -401,3 +401,57 @@ fn a_controls_line_past_the_face_is_drawn_as_textoutw_draws_it() {
     let cjk: Vec<u32> = (0..H).flat_map(|y| (start..start + mixed.advances[mixed.advances.len() - 2]).map(move |x| (y, x))).map(|(y, x)| pixels[(y * W + x) as usize]).collect();
     assert!(inked(&cjk) > 10, "漢 is drawn");
 }
+
+/// #719: TabbedTextOutW and GetTabbedTextExtentW lay out each piece
+/// between tabs as TextOutW and GetTextExtentPoint32W do (the face for
+/// what it has, the rest linked), not through the code page; the A
+/// forms keep the code page's text. 32- and 64-bit processes alike.
+#[test]
+fn tabbed_text_w_measures_and_draws_its_pieces_as_text_out_w() {
+    if !linked_fonts_present() {
+        return;
+    }
+    for ptr_size in [4, 8] {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(ptr_size);
+        let hdc = system_dc(&ctx, &mut memory);
+        let user = |memory: &mut Sparse, name: &str, args: &[u32]| call(&ctx, memory, "USER32.dll", name, args);
+        let line = "Za\u{17C}\u{F3}\u{142}\u{107}\t\u{1F600} \u{6F22}\u{5B57}\tx";
+        let n = wide(&mut memory, 0x600, line);
+        // Each piece measured alone; pieces after a tab at the next
+        // multiple of 64 (no tab stops given).
+        let widths: Vec<i32> = line
+            .split('\t')
+            .map(|piece| {
+                let k = wide(&mut memory, 0x800, piece);
+                gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x800, k, 0x700]);
+                i32s(&mut memory, 0x700, 1)[0]
+            })
+            .collect();
+        let (offsets, width) = crate::win32::user::tab_offsets(&widths, &[]);
+        assert_eq!(offsets, [0, 64, 128], "{widths:?}");
+        let height = face().height;
+        let extent = user(&mut memory, "GetTabbedTextExtentW", &[hdc, 0x600, n, 0, 0]);
+        assert_eq!((extent & 0xFFFF, extent >> 16), (width as u32, height as u32));
+        // Through the code page 😀 and 漢字 are '?'s, of another width.
+        let bytes = unicode::wide_to_ansi(&line.encode_utf16().collect::<Vec<_>>());
+        let _ = memory.write_bytes(0x680, &bytes);
+        let ansi = user(&mut memory, "GetTabbedTextExtentA", &[hdc, 0x680, bytes.len() as u32, 0, 0]);
+        let ansi_widths: Vec<i32> = bytes.split(|&b| b == b'\t').map(|piece| face().text_width(piece)).collect();
+        assert_eq!(ansi & 0xFFFF, crate::win32::user::tab_offsets(&ansi_widths, &[]).1 as u32, "the A form keeps the code page's text");
+        assert_ne!(ansi_widths[1], widths[1]);
+        // Drawn: each piece where TextOutW draws it alone.
+        assert_eq!(user(&mut memory, "TabbedTextOutW", &[hdc, 2, 4, 0x600, n, 0, 0, 0]), extent);
+        let drawn = shot(&ctx, &mut memory, hdc);
+        white(&ctx, &mut memory, hdc);
+        for (piece, offset) in line.split('\t').zip(&offsets) {
+            let k = wide(&mut memory, 0x800, piece);
+            gdi(&ctx, &mut memory, "TextOutW", &[hdc, (2 + offset) as u32, 4, 0x800, k]);
+        }
+        assert!(shot(&ctx, &mut memory, hdc) == drawn, "{ptr_size}: TabbedTextOutW draws as TextOutW");
+        // 漢 is drawn, not '?': its columns differ from the A form's.
+        white(&ctx, &mut memory, hdc);
+        user(&mut memory, "TabbedTextOutA", &[hdc, 2, 4, 0x680, bytes.len() as u32, 0, 0, 0]);
+        assert!(shot(&ctx, &mut memory, hdc) != drawn);
+    }
+}

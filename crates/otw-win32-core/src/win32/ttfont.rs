@@ -1932,6 +1932,15 @@ pub fn wide_advances(ctx: &ApiContext, hdc: u32, units: &[u16], wide: bool) -> O
     gdi::mixed::advances_on_dc(ctx, hdc, units)
 }
 
+/// The width of wide text on a DC, as GetTextExtentPoint32W measures it
+/// and TextOutW draws it.
+pub fn wide_text_width(ctx: &ApiContext, hdc: u32, units: &[u16]) -> i32 {
+    match wide_advances(ctx, hdc, units, true) {
+        Some((advances, _)) => advances.iter().sum(),
+        None => gdi::text_extent(ctx, hdc, &unicode::wide_to_ansi(units)).0,
+    }
+}
+
 fn i32s(memory: &mut dyn GuestMemory, va: u32, count: usize) -> Vec<i32> {
     memory.read_bytes(va, count * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
@@ -2099,6 +2108,34 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             }
             let height = gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]);
             Some(ApiOutcome::new(height as u32, if name == "DrawTextExW" { 6 } else { 5 }))
+        }
+        // TabbedTextOutW(dc, x, y, text, length, tab count, tabs, origin),
+        // GetTabbedTextExtentW(dc, text, length, tab count, tabs): each
+        // piece between tabs drawn and measured as TextOutW and
+        // GetTextExtentPoint32W do it (the DC's TrueType font and the
+        // fonts linked to it, or its bitmap face with TrueType for what it
+        // lacks), not through the code page (#719).
+        "TabbedTextOutW" | "GetTabbedTextExtentW" if args.len() >= if name == "TabbedTextOutW" { 8 } else { 5 } => {
+            let out = name == "TabbedTextOutW";
+            let hdc = args[0];
+            // A metafile DC records its runs through the A function.
+            if crate::win32::emfdc::is_recording(ctx, hdc) {
+                return None;
+            }
+            let (text_va, length, count, tabs_va) = if out { (args[3], args[4], args[5], args[6]) } else { (args[1], args[2], args[3], args[4]) };
+            let units = read_u16s(memory, text_va, (length as i32).clamp(0, 8192) as u32);
+            let tabs = crate::win32::user::tab_stops(memory, count, tabs_va);
+            let pieces: Vec<&[u16]> = units.split(|&u| u == u16::from(b'\t')).collect();
+            let widths: Vec<i32> = pieces.iter().map(|piece| wide_text_width(ctx, hdc, piece)).collect();
+            let (offsets, width) = crate::win32::user::tab_offsets(&widths, &tabs);
+            let (_, height) = gdi::text_extent(ctx, hdc, b"X");
+            if out {
+                let (x, y) = (args[1] as i32, args[2] as i32);
+                for (offset, piece) in offsets.iter().zip(&pieces) {
+                    gdi::text_line(ctx, memory, hdc, x + offset, y, piece, None);
+                }
+            }
+            Some(ApiOutcome::new(crate::win32::user::make_long(width, height), if out { 8 } else { 5 }))
         }
         _ => None,
     }

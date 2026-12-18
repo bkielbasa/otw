@@ -198,6 +198,36 @@ pub fn hi(value: u32) -> i32 {
     (value >> 16) as u16 as i16 as i32
 }
 
+/// TabbedTextOut's and GetTabbedTextExtent's tab stops: `count` of them
+/// at `va` (none: every 64 pixels; one: every that many).
+pub fn tab_stops(memory: &mut dyn GuestMemory, count: u32, va: u32) -> Vec<i32> {
+    (0..count.min(64)).map(|i| memory.read_u32(va + i * 4).unwrap_or(0) as i32).collect()
+}
+
+/// Where each tab-separated piece of a line goes, from the pieces'
+/// widths and the tab stops (`tab_stops`): each piece after a tab starts
+/// at the next stop past the end of the one before; and the line's
+/// width. TabbedTextOutA and W, GetTabbedTextExtentA and W share it.
+pub fn tab_offsets(widths: &[i32], tabs: &[i32]) -> (Vec<i32>, i32) {
+    let mut x = 0;
+    let mut offsets = Vec::with_capacity(widths.len());
+    for (index, width) in widths.iter().enumerate() {
+        if index > 0 {
+            x = if tabs.is_empty() {
+                (x / 64 + 1) * 64
+            } else if tabs.len() == 1 {
+                let step = tabs[0].max(1);
+                (x / step + 1) * step
+            } else {
+                tabs.iter().copied().find(|t| *t > x).unwrap_or(x + 8)
+            };
+        }
+        offsets.push(x);
+        x += width;
+    }
+    (offsets, x)
+}
+
 pub fn make_long(low: i32, high: i32) -> u32 {
     (low as u16 as u32) | ((high as u16 as u32) << 16)
 }
@@ -8759,27 +8789,12 @@ fn dispatch_call(
             let text = memory
                 .read_bytes(text_va, length.max(0) as usize)
                 .unwrap_or_default();
-            let tabs: Vec<i32> = (0..tab_count.min(64))
-                .map(|i| memory.read_u32(tabs_va + i * 4).unwrap_or(0) as i32)
-                .collect();
+            let tabs = tab_stops(memory, tab_count, tabs_va);
             let (_, height) = gdi::text_extent(ctx, hdc, b"X");
-            let mut x = 0;
-            let mut segments = Vec::new();
-            for (index, part) in text.split(|b| *b == b'\t').enumerate() {
-                if index > 0 {
-                    let stop = if tabs.is_empty() {
-                        (x / 64 + 1) * 64
-                    } else if tabs.len() == 1 {
-                        let step = tabs[0].max(1);
-                        (x / step + 1) * step
-                    } else {
-                        tabs.iter().copied().find(|t| *t > x).unwrap_or(x + 8)
-                    };
-                    x = stop;
-                }
-                segments.push((x, part.to_vec()));
-                x += gdi::text_extent(ctx, hdc, part).0;
-            }
+            let pieces: Vec<&[u8]> = text.split(|b| *b == b'\t').collect();
+            let widths: Vec<i32> = pieces.iter().map(|part| gdi::text_extent(ctx, hdc, part).0).collect();
+            let (offsets, x) = tab_offsets(&widths, &tabs);
+            let segments: Vec<(i32, Vec<u8>)> = offsets.into_iter().zip(pieces).map(|(at, part)| (at, part.to_vec())).collect();
             if name == "TabbedTextOutA" && crate::win32::emfdc::is_recording(ctx, hdc) {
                 // On a metafile DC each run is an ExtTextOut, as Windows
                 // draws it (#359).

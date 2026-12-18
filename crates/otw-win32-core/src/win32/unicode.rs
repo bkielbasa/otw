@@ -519,6 +519,7 @@ fn plan(name: &str) -> Option<Plan> {
         "DrawTextW" => Wrap("DrawTextA", &[Counted(1, 2)]),
         "DrawTextExW" => Wrap("DrawTextExA", &[Counted(1, 2)]),
         "TabbedTextOutW" => Wrap("TabbedTextOutA", &[Counted(3, 4)]),
+        "GetTabbedTextExtentW" => Wrap("GetTabbedTextExtentA", &[Counted(1, 2)]),
         "GetMessageW" => Wrap("GetMessageA", &[]),
         "PeekMessageW" => Wrap("PeekMessageA", &[]),
         "DispatchMessageW" => Wrap("DispatchMessageA", &[]),
@@ -2412,14 +2413,14 @@ mod tests {
             "GetWindowTextW", "GetWindowTextLengthW", "GetClassNameW", "SetDlgItemTextW", "GetDlgItemTextW", "SetPropW",
             "GetPropW", "RemovePropW", "UnregisterClassW", "RegisterWindowMessageW", "FindWindowW", "WinHelpW",
             "LoadIconW", "LoadCursorW", "LoadBitmapW", "LoadStringW", "DrawTextW", "DrawTextExW", "TabbedTextOutW",
-            "GetMessageW", "PeekMessageW", "DispatchMessageW", "PostMessageW", "IsDialogMessageW", "GetWindowLongW",
+            "GetTabbedTextExtentW", "GetMessageW", "PeekMessageW", "DispatchMessageW", "PostMessageW", "IsDialogMessageW", "GetWindowLongW",
             "RealChildWindowFromPoint", "TextOutW", "GetTextExtentPoint32W", "CreateDCW",
         ];
         let dll_of = |name: &str| {
             if ["TextOutW", "GetTextExtentPoint32W", "CreateDCW"].contains(&name) {
                 "GDI32.dll"
             } else if name.starts_with("Get") && ["GetMessageW", "GetWindowTextW", "GetWindowTextLengthW", "GetClassNameW", "GetDlgItemTextW", "GetPropW", "GetWindowLongW"].contains(&name)
-                || ["CreateWindowExW", "SetWindowTextW", "SetDlgItemTextW", "SetPropW", "RemovePropW", "UnregisterClassW", "RegisterWindowMessageW", "MessageBoxW", "FindWindowW", "WinHelpW", "LoadIconW", "LoadCursorW", "LoadBitmapW", "LoadStringW", "DrawTextW", "DrawTextExW", "TabbedTextOutW", "PeekMessageW", "DispatchMessageW", "PostMessageW", "IsDialogMessageW", "RealChildWindowFromPoint"].contains(&name)
+                || ["CreateWindowExW", "SetWindowTextW", "SetDlgItemTextW", "SetPropW", "RemovePropW", "UnregisterClassW", "RegisterWindowMessageW", "MessageBoxW", "FindWindowW", "WinHelpW", "LoadIconW", "LoadCursorW", "LoadBitmapW", "LoadStringW", "DrawTextW", "DrawTextExW", "TabbedTextOutW", "GetTabbedTextExtentW", "PeekMessageW", "DispatchMessageW", "PostMessageW", "IsDialogMessageW", "RealChildWindowFromPoint"].contains(&name)
             {
                 "USER32.dll"
             } else {
