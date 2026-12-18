@@ -29,7 +29,6 @@ dotnet_winforms_unicode	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win3
 dotnet_wpf	otw-win32-com,otw-win32-dwrite	not traced (a .NET 8 WPF program, #58, #439): DirectWrite's fonts and text analyzer for all its text, COM/OLE by its runtime; wpfgfx's software renderer over the core's GDI
 filedlg_guest	-	not traced (scripts/guests/filedlg.c, #740): the core only (comdlg32's file dialogs, user32's dialogs and messages)
 firefox_start	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, com 6/3, crypto 30/3, dwrite 10417/74, gfx3d 6423/11, net 14430/40, shell 32/9
-fonts_vm	-	core only
 gdiplus_vm	otw-win32-gdiplus	gdiplus 78678/138
 headers_guest	otw-win32-comctl	not traced (scripts/guests/headers.c, #608): its header control and list view
 idlist_guest	-	not traced (scripts/guests/idlist.c, #663): shell32 ILCreateFromPathW, SHBindToParent, SHGetPathFromIDListW and IShellFolder in the core

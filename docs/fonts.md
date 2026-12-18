@@ -239,9 +239,9 @@ unit test checks that `fonts/` holds exactly the manifest's files.
 * `src/win32/ttfont/tests.rs`, `make test-real`: every font of the set as
   fetched parses in OTW's TrueType code, and GDI and DirectWrite select the
   stand-ins, with their glyphs and advance widths.
-* `tests/fonts_vm.rs`, `make test-real`: FONTS.EXE
-  (`scripts/guests/fonts.c`) draws a line in each face as TrueType glyphs,
-  and no character lacks a glyph; its CJK lines and a "Segoe UI" line with
+* `ttfont/tests.rs`'s FONTS.EXE tests (unit tests): each line of FONTS.EXE
+  (`scripts/guests/fonts.c`) draws in its face as TrueType glyphs, and no
+  character lacks a glyph; its CJK lines and a "Segoe UI" line with
   Chinese, Korean and an emoji, drawn by character, take what the face
   lacks from the linked fonts, and each such character draws as itself,
   not as the missing glyph.

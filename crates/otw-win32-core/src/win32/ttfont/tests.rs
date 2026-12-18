@@ -1137,3 +1137,114 @@ fn tab_offsets_go_to_the_next_stop_past_the_text_before() {
     assert_eq!(tab_offsets(&[10, 5, 5], &[20, 22]), (vec![0, 20, 25 + 8], 38));
     assert_eq!(tab_offsets(&[7], &[]), (vec![0], 7));
 }
+
+// ── FONTS.EXE's lines (scripts/guests/fonts.c, #107; #893) ──────────────
+
+/// FONTS.EXE's lines: face, weight, charset, text, drawn by character.
+const GUEST_LINES: &[(&str, u32, u32, &str, bool)] = &[
+    ("Arial", 400, 1, "Arial: The quick brown fox jumps over the lazy dog", false),
+    ("Times New Roman", 400, 1, "Times New Roman: The quick brown fox jumps over", false),
+    ("Courier New", 400, 1, "Courier New: The quick brown fox jumps", false),
+    ("Calibri", 400, 1, "Calibri: The quick brown fox jumps over the lazy dog", false),
+    ("Calibri", 700, 1, "Calibri Bold: The quick brown fox jumps over", false),
+    ("Cambria", 400, 1, "Cambria: The quick brown fox jumps over the lazy dog", false),
+    ("Georgia", 400, 1, "Georgia: The quick brown fox jumps over the lazy dog", false),
+    ("Segoe UI", 400, 1, "Segoe UI: The quick brown fox jumps over the lazy dog", false),
+    ("Segoe UI Semibold", 400, 1, "Segoe UI Semibold: The quick brown fox jumps over", false),
+    ("Segoe UI Light", 400, 1, "Segoe UI Light: The quick brown fox jumps over", false),
+    ("Tahoma", 400, 1, "Tahoma: The quick brown fox jumps over the lazy dog", false),
+    ("MS Shell Dlg 2", 400, 1, "MS Shell Dlg 2: OK  Cancel  Apply  Help", false),
+    ("Verdana", 400, 1, "Verdana: The quick brown fox jumps over", false),
+    ("Consolas", 400, 1, "Consolas: for (int i = 0; i < 10; i++) {}", false),
+    ("Lucida Console", 400, 1, "Lucida Console: C:\\WINDOWS\\FONTS> dir", false),
+    ("Symbol", 400, 2, "abgdepqSW \u{A5} \u{B3} \u{B9}", false),
+    ("Wingdings", 400, 2, "\u{FC} \u{FE} \u{6C} \u{6E} \u{A7} \u{D8} \u{E0} \u{E8}", false),
+    ("MS Gothic", 400, 1, "MS Gothic: \u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}", true),
+    ("SimSun", 400, 1, "SimSun: \u{4E2D}\u{6587}\u{6587}\u{672C}", true),
+    ("Malgun Gothic", 400, 1, "Malgun Gothic: \u{D55C}\u{AD6D}\u{C5B4} \u{D14D}\u{C2A4}\u{D2B8}", true),
+    ("Segoe UI Emoji", 400, 1, "\u{263A}\u{2600}\u{2665}\u{2708}\u{260E}\u{26A1}\u{2615}\u{231B}", false),
+    ("DejaVu Sans", 400, 1, "DejaVu Sans: \u{391}\u{3B8}\u{3BD}\u{3B1} \u{41C}\u{43E}\u{441}\u{43A}\u{432}\u{430} \u{5E9}\u{5DC}\u{5D5}\u{5DD} \u{2211}\u{221A}\u{221E}", false),
+    ("Segoe UI", 400, 1, "Segoe UI: \u{4E2D}\u{6587}, \u{D55C}\u{AD6D}\u{C5B4} and \u{1F600} in one line", true),
+];
+
+/// A 760 by 28 white bitmap in a memory DC with FONTS.EXE's font of this
+/// face selected: CreateFontW(-20, ..., CLEARTYPE_QUALITY, face).
+fn guest_line_dc(ctx: &ApiContext, memory: &mut Sparse, face: &str, weight: u32, charset: u32) -> (u32, u32) {
+    let _ = memory.write_bytes(0x100, b"DISPLAY\0");
+    let screen = gdi(ctx, memory, "CreateDCA", &[0x100, 0, 0, 0]);
+    let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[screen]);
+    let bitmap = gdi(ctx, memory, "CreateCompatibleBitmap", &[screen, 760, 28]);
+    gdi(ctx, memory, "SelectObject", &[hdc, bitmap]);
+    gdi(ctx, memory, "PatBlt", &[hdc, 0, 0, 760, 28, 0x00FF_0062]);
+    gdi(ctx, memory, "SetBkMode", &[hdc, 1]);
+    gdi(ctx, memory, "SetTextColor", &[hdc, 0]);
+    wide(memory, 0x200, face);
+    let font = gdi(ctx, memory, "CreateFontW", &[(-20i32) as u32, 0, 0, 0, weight, 0, 0, 0, charset, 0, 0, 5, 0, 0x200]);
+    assert_ne!(font, 0, "{face}");
+    gdi(ctx, memory, "SelectObject", &[hdc, font]);
+    (hdc, bitmap)
+}
+
+/// Which of the bitmap's pixels are dark (each channel under 0x80).
+fn dark_pixels(ctx: &ApiContext, bitmap: u32) -> Vec<bool> {
+    let shared = ctx.shared.borrow();
+    let surface = shared.gdi.bitmap_surface(bitmap).unwrap();
+    surface.pixels.iter().map(|&p| (p >> 16 & 0xFF) < 0x80 && (p >> 8 & 0xFF) < 0x80 && (p & 0xFF) < 0x80).collect()
+}
+
+#[test]
+fn every_line_of_the_fonts_guest_has_its_glyphs_and_draws_in_the_font_standing_in() {
+    // What FONTS.EXE's exit code and its real-program test held: with OTW's
+    // set of fonts no line drawn by glyph index lacks a glyph, every line
+    // has ink, and GetGlyphIndicesW marks the last line's Chinese, Korean
+    // and emoji (7 code units) missing: linking is for drawing; the
+    // face's own gaps stay its own.
+    fetched_fonts();
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    for (i, &(face, weight, charset, text, by_char)) in GUEST_LINES.iter().enumerate() {
+        let (hdc, bitmap) = guest_line_dc(&ctx, &mut memory, face, weight, charset);
+        let n = wide(&mut memory, 0x600, text);
+        assert_eq!(gdi(&ctx, &mut memory, "GetGlyphIndicesW", &[hdc, 0x600, n, 0x1000, 1]), n, "{face}");
+        let glyphs = memory.read_bytes(0x1000, n as usize * 2).unwrap();
+        let gaps = glyphs.chunks_exact(2).filter(|g| g == &[0xFF, 0xFF]).count();
+        if by_char {
+            assert_eq!(gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 12, 0, 0, 0, 0x600, n, 0]), 1, "{face}");
+            if i == GUEST_LINES.len() - 1 {
+                assert_eq!(gaps, 7, "Selawik has no Chinese, Korean or emoji of its own");
+            }
+        } else {
+            assert_eq!(gaps, 0, "line {i} ({face}): characters without a glyph");
+            assert_eq!(gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 12, 0, ETO_GLYPH_INDEX, 0, 0x1000, n, 0]), 1, "{face}");
+        }
+        let count = dark_pixels(&ctx, bitmap).iter().filter(|&&d| d).count();
+        assert!(count > 30, "line {i} ({face}): {count} dark pixels");
+    }
+}
+
+#[test]
+fn the_fonts_guests_linked_characters_draw_and_not_as_the_missing_glyph() {
+    // FONTS.EXE's last row: 中, 文, 한, 국, 어 and 😀 one by one in
+    // "Segoe UI" (Selawik, Latin alone), then Selawik's missing glyph by
+    // its index (empty: its .notdef has no outline). Each character
+    // drew, and not as the missing glyph: from a linked font.
+    fetched_fonts();
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (hdc, bitmap) = guest_line_dc(&ctx, &mut memory, "Segoe UI", 400, 1);
+    let cell = |memory: &mut Sparse, draw: &dyn Fn(&mut Sparse) -> u32| {
+        gdi(&ctx, memory, "PatBlt", &[hdc, 0, 0, 760, 28, 0x00FF_0062]);
+        assert_eq!(draw(memory), 1);
+        dark_pixels(&ctx, bitmap)
+    };
+    let _ = memory.write_bytes(0x1000, &[0, 0]);
+    let notdef = cell(&mut memory, &|memory| gdi(&ctx, memory, "ExtTextOutW", &[hdc, 0, 0, ETO_GLYPH_INDEX, 0, 0x1000, 1, 0]));
+    for character in ["\u{4E2D}", "\u{6587}", "\u{D55C}", "\u{AD6D}", "\u{C5B4}", "\u{1F600}"] {
+        let ink = cell(&mut memory, &|memory| {
+            let n = wide(memory, 0x600, character);
+            gdi(&ctx, memory, "ExtTextOutW", &[hdc, 0, 0, 0, 0, 0x600, n, 0])
+        });
+        assert!(ink.iter().filter(|&&d| d).count() > 20, "{character} drew");
+        assert_ne!(ink, notdef, "{character} is not the missing glyph");
+    }
+}
