@@ -498,6 +498,7 @@ fn plan(name: &str) -> Option<Plan> {
         "WinHelpW" => Wrap("WinHelpA", &[In(1)]),
         "LoadIconW" => Wrap("LoadIconA", &[In(1)]),
         "LoadCursorW" => Wrap("LoadCursorA", &[In(1)]),
+        "LoadCursorFromFileW" => Wrap("LoadCursorFromFileA", &[In(0)]),
         "LoadBitmapW" => Wrap("LoadBitmapA", &[In(1)]),
         "LoadImageW" => Wrap("LoadImageA", &[In(1)]),
         "LoadMenuW" => Wrap("LoadMenuA", &[In(1)]),

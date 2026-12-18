@@ -4047,7 +4047,14 @@ pub fn def_window_proc(
             if parent != 0 && send(ctx, memory, parent, WM_SETCURSOR, wparam, lparam) != 0 {
                 return 1;
             }
-            default_set_cursor(&mut ctx.shared.borrow_mut().gui, hwnd, lo(lparam)) as u32
+            let set = default_set_cursor(&mut ctx.shared.borrow_mut().gui, hwnd, lo(lparam));
+            // A class cursor the program made or loaded shows its image
+            // (#709).
+            let handle = ctx.shared.borrow().gui.shown.cursor_handle();
+            if let Some(image) = cursor_image(ctx, handle) {
+                ctx.shared.borrow().gui.shown.set_cursor_image(handle, Some(image));
+            }
+            set as u32
         }
         WM_ACTIVATE => {
             if lo(wparam) != 0 && hi(wparam) == 0 {
@@ -6928,6 +6935,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
                 1
             }
         }
+        "CreateCursor" => 7,
+        "LoadCursorFromFileA" => 1,
         _ => return None,
     })
 }
@@ -6939,6 +6948,54 @@ struct CursorImages(std::collections::HashMap<u32, std::sync::Arc<crate::win32::
 /// The image of cursor `handle` the program made, if it has one.
 pub fn cursor_image(ctx: &ApiContext, handle: u32) -> Option<std::sync::Arc<crate::win32::cursor::PointerImage>> {
     ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.get(&handle).cloned()
+}
+
+/// Keep `image` as the program's cursor `handle`'s: SetCursor (and a
+/// class cursor over its window) shows it (#709).
+pub fn remember_cursor_image(ctx: &ApiContext, handle: u32, image: crate::win32::cursor::PointerImage) {
+    ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
+}
+
+/// A new cursor handle with `image` (None: an image OTW could not read,
+/// shown as the arrow).
+fn new_cursor(ctx: &ApiContext, image: Option<crate::win32::cursor::PointerImage>) -> u32 {
+    let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
+    if let Some(image) = image {
+        remember_cursor_image(ctx, handle, image);
+    }
+    handle
+}
+
+/// The image of cursor resource `name` of module `instance` (#709):
+/// its `RT_GROUP_CURSOR`'s image for a 32-pixel cursor, an `RT_CURSOR`
+/// of its hot spot (two WORDs) and a DIB.
+fn cursor_resource_image(memory: &mut dyn GuestMemory, instance: u32, name: &ResName) -> Option<crate::win32::cursor::PointerImage> {
+    let (group_va, group_size) = find_resource(memory, instance, &ResName::Id(12), name)?;
+    let group = memory.read_bytes(group_va, group_size.min(4096) as usize)?;
+    let id = crate::win32::cursor::pick_cursor(&group, 32)?;
+    let (va, size) = find_resource(memory, instance, &ResName::Id(1), &ResName::Id(id))?;
+    let data = memory.read_bytes(va, size.min(0x40_0000) as usize)?;
+    let hot = (u16::from_le_bytes([*data.first()?, *data.get(1)?]) as i32, u16::from_le_bytes([*data.get(2)?, *data.get(3)?]) as i32);
+    crate::win32::cursor::PointerImage::from_cursor_dib(data.get(4..)?, hot)
+}
+
+/// LoadCursorFromFile, LoadImage(IMAGE_CURSOR, LR_LOADFROMFILE): a
+/// `.cur` or `.ani` file's cursor (an animated one's first frame); 0 when
+/// there is no such file or it is not a cursor (#709).
+fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u32) -> u32 {
+    let path = read_cstr(memory, path_va);
+    let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok());
+    let Some(bytes) = bytes else {
+        ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
+        return 0;
+    };
+    match crate::win32::cursor::PointerImage::from_cursor_file(&bytes) {
+        Some(image) => new_cursor(ctx, Some(image)),
+        None => {
+            ctx.shared.borrow_mut().last_error = 13; // ERROR_INVALID_DATA
+            0
+        }
+    }
 }
 
 /// The image an ICONINFO at `info` makes (CreateIconIndirect): its
@@ -8731,6 +8788,14 @@ fn dispatch_call(
             ok(copied as u32)
         }
         "LoadCursorA" => {
+            // A cursor of the program's own resources shows its image
+            // (#709).
+            if args[0] != 0 {
+                let name = res_name(memory, args[1]);
+                if let Some(image) = cursor_resource_image(memory, args[0], &name) {
+                    return ok(new_cursor(ctx, Some(image)));
+                }
+            }
             // The system cursors (IDC_ARROW, IDC_SIZEWE and so on): one
             // shared handle each.
             if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
@@ -8754,6 +8819,17 @@ fn dispatch_call(
                 // IMAGE_ICON
                 return ok(load_icon(ctx, memory, args[0], args[1]));
             }
+            // IMAGE_CURSOR from a .cur or .ani file, or the program's
+            // resources (#709).
+            if args[2] == 2 && args[5] & 0x10 != 0 {
+                return ok(load_cursor_file(ctx, memory, args[1]));
+            }
+            if args[2] == 2 && args[0] != 0 {
+                let name = res_name(memory, args[1]);
+                if let Some(image) = cursor_resource_image(memory, args[0], &name) {
+                    return ok(new_cursor(ctx, Some(image)));
+                }
+            }
             // IMAGE_CURSOR: the system's OCR_* cursors.
             if args[2] == 2 && args[5] & 0x10 == 0 {
                 if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
@@ -8768,6 +8844,21 @@ fn dispatch_call(
         "DestroyCursor" | "DestroyIcon" => {
             ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.remove(&args[0]);
             ok(1)
+        }
+        "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, args[0])),
+        "CreateCursor" => {
+            // (instance, x hot spot, y, width, height, AND plane, XOR
+            // plane): monochrome, rows padded to a WORD (#709).
+            let (width, height) = (a(3), a(4));
+            let plane = (width.clamp(0, 256) as usize).div_ceil(16) * 2 * height.clamp(0, 256) as usize;
+            let and = memory.read_bytes(args[5], plane).unwrap_or_default();
+            let xor = memory.read_bytes(args[6], plane).unwrap_or_default();
+            let image = crate::win32::cursor::PointerImage::from_planes(width, height, &and, &xor, (a(1), a(2)));
+            if image.is_none() {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return ok(0);
+            }
+            ok(new_cursor(ctx, image))
         }
         "CreateIcon" | "CreateIconIndirect" => {
             let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
@@ -10821,6 +10912,111 @@ mod tests {
         call(&mut memory, "SetCursor", &[we]);
         call(&mut memory, "GetCursorInfo", &[0x500]);
         assert_eq!([memory.read_u32(0x504), memory.read_u32(0x508), memory.read_u32(0x50C), memory.read_u32(0x510)], [Some(1), Some(we), Some(12), Some(34)]);
+    }
+
+    /// A 2 x 2 cursor DIB, 32 bits with alpha: top row red and
+    /// see-through, bottom row blue and green (rows bottom-up).
+    fn cursor_dib() -> Vec<u8> {
+        let mut dib = Vec::new();
+        for value in [40u32, 2, 4] {
+            dib.extend_from_slice(&value.to_le_bytes());
+        }
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&32u16.to_le_bytes());
+        dib.extend_from_slice(&[0; 24]);
+        for bgra in [[0xFF, 0, 0, 0xFF], [0, 0xFF, 0, 0xFF], [0, 0, 0xFF, 0xFF], [0, 0, 0, 0]] {
+            dib.extend_from_slice(&bgra);
+        }
+        dib.extend_from_slice(&[0; 8]);
+        dib
+    }
+
+    #[test]
+    fn a_program_s_own_cursors_show_their_image() {
+        // #709: cursors of a program's resources (LoadCursor, LoadImage
+        // IMAGE_CURSOR) and CreateCursor's show their own image and hot
+        // spot, set or as a window class's cursor, not the arrow.
+        use crate::kernel::pe::ImportName;
+        use crate::win32::cursor::Shape;
+        use crate::win32::GuestClass;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        // RT_CURSOR 5: its hot spot (1, 0), then the DIB; RT_GROUP_CURSOR
+        // 101 names it (width 2, height 4: twice, as the format has it).
+        let mut cursor = vec![1, 0, 0, 0];
+        cursor.extend(cursor_dib());
+        let mut group = vec![0, 0, 2, 0, 1, 0];
+        for value in [2u16, 4, 1, 32] {
+            group.extend_from_slice(&value.to_le_bytes());
+        }
+        group.extend_from_slice(&(cursor.len() as u32).to_le_bytes());
+        group.extend_from_slice(&5u16.to_le_bytes());
+        let file = crate::kernel::resources::testing::image_with(false, &[(1, 5, cursor), (12, 101, group)]);
+        // Mapped: the headers, then its one section at RVA 0x1000.
+        const MODULE: u32 = 0x40_0000;
+        memory.write_bytes(MODULE, &file[..0x200]);
+        memory.write_bytes(MODULE + 0x1000, &file[0x200..]);
+        let loaded = call(&mut memory, "LoadCursorA", &[MODULE, 101]);
+        let image = cursor_image(&ctx, loaded).expect("its image");
+        assert_eq!((image.width, image.height, image.hot), (2, 2, (1, 0)));
+        assert_eq!(image.pixels, [0xFFFF_0000, 0, 0xFF00_00FF, 0xFF00_FF00]);
+        call(&mut memory, "SetCursor", &[loaded]);
+        assert_eq!(ctx.shared.borrow().gui.shown.pointer().image.as_deref(), Some(&*image));
+        // LoadImage(IMAGE_CURSOR) of the resource: the same image.
+        let image_handle = call(&mut memory, "LoadImageA", &[MODULE, 101, 2, 0, 0, 0]);
+        assert_eq!(cursor_image(&ctx, image_handle).as_deref(), Some(&*image));
+        // A name the module has no cursor of: a handle as before, the arrow.
+        let missing = call(&mut memory, "LoadCursorA", &[MODULE, 102]);
+        assert_ne!(missing, 0);
+        assert!(cursor_image(&ctx, missing).is_none());
+        // The system's cursors stay the shared handles.
+        assert_eq!(call(&mut memory, "LoadCursorA", &[0, crate::win32::cursor::IDC_ARROW]), Shape::Arrow.handle());
+        // CreateCursor: 16 x 2, monochrome planes of a WORD a row. Row 0:
+        // pixel 0 black (AND 0, XOR 0), 1 white (0/1), the rest
+        // see-through (1/0); row 1: pixel 0 inverted (1/1), shown black.
+        memory.write_bytes(0x700, &[0x3F, 0xFF, 0xFF, 0xFF]);
+        memory.write_bytes(0x710, &[0x40, 0x00, 0x80, 0x00]);
+        let created = call(&mut memory, "CreateCursor", &[MODULE, 3, 1, 16, 2, 0x700, 0x710]);
+        let image = cursor_image(&ctx, created).expect("CreateCursor's image");
+        assert_eq!((image.width, image.height, image.hot), (16, 2, (3, 1)));
+        assert_eq!(&image.pixels[..3], [0xFF00_0000, 0xFFFF_FFFF, 0]);
+        assert_eq!(&image.pixels[16..18], [0xFF00_0000, 0]);
+        assert_eq!(call(&mut memory, "CreateCursor", &[MODULE, 0, 0, 0, 2, 0x700, 0x710]), 0, "no size");
+        // A window class's cursor shows its image over the client area.
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.classes.push(GuestClass { name: "Pencil".into(), cursor: loaded, ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: 0x300, class: "Pencil".into(), width: 300, height: 200, ..Default::default() });
+        }
+        call(&mut memory, "SetCursor", &[Shape::Hand.handle()]);
+        assert_eq!(def_window_proc(&ctx, &mut memory, 0x300, WM_SETCURSOR, 0x300, make_long(HTCLIENT, WM_MOUSEMOVE as i32)), 1);
+        let pointer = ctx.shared.borrow().gui.shown.pointer();
+        assert_eq!(pointer.image.map(|i| i.hot), Some((1, 0)));
+    }
+
+    #[test]
+    fn a_cursor_file_loads_with_its_image() {
+        // #709: LoadCursorFromFile and LoadImage(IMAGE_CURSOR,
+        // LR_LOADFROMFILE) of a .cur file.
+        use crate::kernel::pe::ImportName;
+        let root = crate::win32::crt::TestDir::drive("cursor-file");
+        let ctx = ApiContext::default();
+        let dib = cursor_dib();
+        let mut file = vec![0, 0, 2, 0, 1, 0, 2, 2, 0, 0, 1, 0, 0, 0];
+        file.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+        file.extend_from_slice(&22u32.to_le_bytes());
+        file.extend(dib);
+        std::fs::write(root.join("pen.cur"), &file).unwrap();
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        memory.write_bytes(0x800, b"C:\\pen.cur\0");
+        let loaded = call(&mut memory, "LoadCursorFromFileA", &[0x800]);
+        assert_eq!(cursor_image(&ctx, loaded).map(|i| (i.width, i.hot)), Some((2, (1, 0))));
+        let image = call(&mut memory, "LoadImageA", &[0, 0x800, 2, 0, 0, 0x10]);
+        assert_eq!(cursor_image(&ctx, image).map(|i| i.pixels.clone()), Some(vec![0xFFFF_0000, 0, 0xFF00_00FF, 0xFF00_FF00]));
+        memory.write_bytes(0x900, b"C:\\none.cur\0");
+        assert_eq!(call(&mut memory, "LoadCursorFromFileA", &[0x900]), 0);
     }
 
     #[test]

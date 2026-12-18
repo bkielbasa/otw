@@ -350,6 +350,182 @@ impl PointerImage {
     }
 }
 
+impl PointerImage {
+    /// A cursor resource's image (an `RT_CURSOR` one after its hot spot,
+    /// a `.cur` file's, CreateIconFromResourceEx's) with `hot` at the
+    /// pointer, as Windows draws it (#709): a PNG, or a DIB twice as tall
+    /// as the cursor, its XOR colours above its AND mask. A 32-bit one
+    /// with alpha by its alpha (straight, as resources keep it); else
+    /// opaque where the mask is 0, see-through where it is 1 and the
+    /// colour 0, and the pixels that invert the screen (mask 1, a colour)
+    /// shown black, as [`PointerImage::from_icon`] does.
+    pub fn from_cursor_dib(dib: &[u8], hot: (i32, i32)) -> Option<PointerImage> {
+        if crate::win32::png::is_png(dib) {
+            let image = crate::win32::png::decode(dib)?;
+            let (width, height) = (image.width as i32, image.height as i32);
+            if !(1..=256).contains(&width) || !(1..=256).contains(&height) {
+                return None;
+            }
+            let pixels = image.pixels.iter().map(|&[r, g, b, a]| match a {
+                0 => 0,
+                a => (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32,
+            });
+            return Some(PointerImage { width, height, hot, pixels: pixels.collect() });
+        }
+        let u16_at = |at: usize| dib.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        let u32_at = |at: usize| dib.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+        let header = u32_at(0)?;
+        let width = u32_at(4)? as i32;
+        let height = (u32_at(8)? as u32 as i32) / 2;
+        let bits = u16_at(14)?;
+        if header < 12 || !(1..=256).contains(&width) || !(1..=256).contains(&height) || !matches!(bits, 1 | 4 | 8 | 24 | 32) {
+            return None;
+        }
+        let colours = match bits {
+            1 | 4 | 8 => match u32_at(32).unwrap_or(0) {
+                0 => 1 << bits,
+                n => n.min(256),
+            },
+            _ => 0,
+        };
+        let (w, h) = (width as usize, height as usize);
+        let xor = header + colours * 4;
+        let xor_stride = (w * bits).div_ceil(32) * 4;
+        let and = xor + xor_stride * h;
+        let and_stride = w.div_ceil(32) * 4;
+        // (The XOR rows must be there; a mask cut short is opaque.)
+        dib.get(xor..and)?;
+        let colour = |x: usize, row: usize| -> Option<u32> {
+            let line = xor + row * xor_stride;
+            match bits {
+                1 | 4 | 8 => {
+                    let bit = x * bits;
+                    let byte = *dib.get(line + bit / 8)? as usize;
+                    let index = (byte >> (8 - bits - bit % 8)) & ((1 << bits) - 1);
+                    let entry = header + index * 4;
+                    Some((*dib.get(entry + 2)? as u32) << 16 | (*dib.get(entry + 1)? as u32) << 8 | *dib.get(entry)? as u32)
+                }
+                _ => {
+                    let at = line + x * (bits / 8);
+                    let alpha = if bits == 32 { *dib.get(at + 3)? as u32 } else { 0 };
+                    Some(alpha << 24 | (*dib.get(at + 2)? as u32) << 16 | (*dib.get(at + 1)? as u32) << 8 | *dib.get(at)? as u32)
+                }
+            }
+        };
+        let alpha = bits == 32 && (0..h).any(|row| (0..w).any(|x| colour(x, row).is_some_and(|c| c >> 24 != 0)));
+        let mut pixels = Vec::with_capacity(w * h);
+        for y in 0..h {
+            // Bottom-up rows.
+            let row = h - 1 - y;
+            for x in 0..w {
+                let c = colour(x, row).unwrap_or(0);
+                let masked = dib.get(and + row * and_stride + x / 8).is_some_and(|&b| b >> (7 - x % 8) & 1 != 0);
+                pixels.push(match (alpha, masked, c & 0xFF_FFFF) {
+                    (true, _, _) if c >> 24 == 0 => 0,
+                    (true, _, _) => c,
+                    (false, false, rgb) => 0xFF00_0000 | rgb,
+                    (false, true, 0) => 0,
+                    (false, true, _) => 0xFF00_0000,
+                });
+            }
+        }
+        Some(PointerImage { width, height, hot, pixels })
+    }
+
+    /// CreateCursor's image: monochrome AND and XOR planes, each row
+    /// padded to a WORD (#709), as [`PointerImage::from_icon`] reads a
+    /// mask: AND 0 / XOR 0 black, 0/1 white, 1/0 see-through, 1/1 (the
+    /// screen inverted) black.
+    pub fn from_planes(width: i32, height: i32, and: &[u8], xor: &[u8], hot: (i32, i32)) -> Option<PointerImage> {
+        if !(1..=256).contains(&width) || !(1..=256).contains(&height) {
+            return None;
+        }
+        let stride = (width as usize).div_ceil(16) * 2;
+        let bit = |plane: &[u8], x: i32, y: i32| plane.get(y as usize * stride + x as usize / 8).is_some_and(|&b| b >> (7 - x % 8) & 1 != 0);
+        let mut pixels = Vec::with_capacity((width * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                pixels.push(match (bit(and, x, y), bit(xor, x, y)) {
+                    (true, false) => 0,
+                    (false, true) => 0xFFFF_FFFF,
+                    _ => 0xFF00_0000,
+                });
+            }
+        }
+        Some(PointerImage { width, height, hot, pixels })
+    }
+
+    /// The first image of a `.cur` file, or of an animated cursor's
+    /// (`.ani`, RIFF `ACON`) first frame (#709).
+    pub fn from_cursor_file(bytes: &[u8]) -> Option<PointerImage> {
+        if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"ACON") {
+            return first_ani_frame(bytes.get(12..)?).and_then(PointerImage::from_cursor_file);
+        }
+        let u16_at = |at: usize| bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        let u32_at = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+        // ICONDIR { reserved, type (2: a cursor; 1: an icon), count }.
+        let (kind, count) = (u16_at(2)?, u16_at(4)?);
+        if u16_at(0)? != 0 || !matches!(kind, 1 | 2) || count == 0 {
+            return None;
+        }
+        // The entry closest to 32 pixels, the most colours on a tie.
+        let entry = (0..count.min(64))
+            .map(|index| 6 + index * 16)
+            .filter(|&at| bytes.len() >= at + 16)
+            .min_by_key(|&at| {
+                let side = match bytes[at] {
+                    0 => 256,
+                    n => n as i32,
+                };
+                ((side - 32).abs(), u32::MAX - u32_at(at + 8).map_or(0, |n| n as u32))
+            })?;
+        let hot = if kind == 2 { (u16_at(entry + 4)? as i32, u16_at(entry + 6)? as i32) } else { (bytes[entry] as i32 / 2, bytes[entry + 1] as i32 / 2) };
+        let (size, offset) = (u32_at(entry + 8)?, u32_at(entry + 12)?);
+        let image = bytes.get(offset..offset.checked_add(size)?.min(bytes.len()))?;
+        PointerImage::from_cursor_dib(image, hot)
+    }
+}
+
+/// The `RT_CURSOR` id of a cursor group (`RT_GROUP_CURSOR`: a
+/// `GRPICONDIR` whose entries give a width and twice the height in
+/// WORDs) whose image Windows takes for a `size`-pixel cursor: the
+/// closest size, the most colours on a tie (#709).
+pub fn pick_cursor(group: &[u8], size: i32) -> Option<u32> {
+    let u16_at = |at: usize| group.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32);
+    let count = u16_at(4)? as usize;
+    (0..count.min(64))
+        .map(|index| 6 + index * 14)
+        .filter(|&at| group.len() >= at + 14)
+        .min_by_key(|&at| {
+            let width = u16_at(at).unwrap_or(0) as i32;
+            let bits = u16_at(at + 6).unwrap_or(0);
+            ((width - size).abs(), u32::MAX - bits)
+        })
+        .and_then(|at| u16_at(at + 12))
+}
+
+/// The first `icon` chunk of an animated cursor's chunks (after RIFF
+/// `ACON`): its first frame, a `.cur` file.
+fn first_ani_frame(mut chunks: &[u8]) -> Option<&[u8]> {
+    while chunks.len() >= 8 {
+        let id = &chunks[..4];
+        let size = u32::from_le_bytes([chunks[4], chunks[5], chunks[6], chunks[7]]) as usize;
+        let body = chunks.get(8..8 + size.min(chunks.len() - 8))?;
+        if id == b"icon" {
+            return Some(body);
+        }
+        if id == b"LIST" && body.len() >= 4 {
+            if let Some(frame) = first_ani_frame(&body[4..]) {
+                return Some(frame);
+            }
+        }
+        // Chunks are WORD-aligned.
+        let next = 8 + size + (size & 1);
+        chunks = chunks.get(next..)?;
+    }
+    None
+}
+
 /// A premultiplied 0xAARRGGBB pixel with straight alpha.
 fn unpremultiply(pixel: u32) -> u32 {
     let alpha = pixel >> 24;
@@ -988,5 +1164,97 @@ mod tests {
         // Hidden: nothing but the drag image.
         let hidden = Pointer { shape: Shape::Hidden, image: None, drag: None };
         assert_eq!(hidden.bounds((5, 5)), (5, 5, 5, 5));
+    }
+
+    /// A 2 x 2 monochrome cursor DIB (1 bit, black and white palette),
+    /// XOR rows then AND rows, bottom-up. Top row: black (AND 0, XOR 0),
+    /// white (0/1); bottom row: see-through (1/0), inverted (1/1).
+    fn mono_dib() -> Vec<u8> {
+        let mut dib = Vec::new();
+        for value in [40u32, 2, 4] {
+            dib.extend_from_slice(&value.to_le_bytes());
+        }
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&[0; 24]);
+        dib.extend_from_slice(&[0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0]);
+        // XOR: bottom row (0, 1), top row (0, 1); AND: bottom (1, 1), top (0, 0).
+        dib.extend_from_slice(&[0x40, 0, 0, 0, 0x40, 0, 0, 0]);
+        dib.extend_from_slice(&[0xC0, 0, 0, 0, 0x00, 0, 0, 0]);
+        dib
+    }
+
+    #[test]
+    fn a_monochrome_cursor_resource_shows_black_white_and_see_through() {
+        // #709: a cursor resource's DIB, as Windows draws it (the pixels
+        // that invert the screen shown black, as from_icon does).
+        let image = PointerImage::from_cursor_dib(&mono_dib(), (1, 1)).unwrap();
+        assert_eq!((image.width, image.height, image.hot), (2, 2, (1, 1)));
+        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0xFF00_0000]);
+        // Cut short or not a DIB: none.
+        assert!(PointerImage::from_cursor_dib(&mono_dib()[..48], (0, 0)).is_none());
+        assert!(PointerImage::from_cursor_dib(&[0; 8], (0, 0)).is_none());
+    }
+
+    #[test]
+    fn cursor_files_and_animated_cursors_give_their_first_image() {
+        // #709: a .cur file (ICONDIR of type 2, the hot spot in each
+        // entry), and a .ani file's first frame (RIFF ACON, LIST fram,
+        // icon chunks that are .cur files).
+        let dib = mono_dib();
+        let mut cur = vec![0, 0, 2, 0, 1, 0, 2, 2, 0, 0, 1, 0, 0, 0];
+        cur.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+        cur.extend_from_slice(&22u32.to_le_bytes());
+        cur.extend_from_slice(&dib);
+        let image = PointerImage::from_cursor_file(&cur).unwrap();
+        assert_eq!((image.width, image.hot), (2, (1, 0)));
+        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0xFF00_0000]);
+        let chunk = |id: &[u8], body: &[u8]| {
+            let mut c = id.to_vec();
+            c.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            c.extend_from_slice(body);
+            if body.len() % 2 == 1 {
+                c.push(0);
+            }
+            c
+        };
+        let mut second = cur.clone();
+        second[10] = 0; // another hot spot: the first frame's is used
+        let mut frames = b"fram".to_vec();
+        frames.extend(chunk(b"icon", &cur));
+        frames.extend(chunk(b"icon", &second));
+        let mut body = b"ACON".to_vec();
+        body.extend(chunk(b"anih", &[0; 36]));
+        body.extend(chunk(b"LIST", b"INFOx"));
+        body.extend(chunk(b"LIST", &frames));
+        let ani = chunk(b"RIFF", &body);
+        assert_eq!(PointerImage::from_cursor_file(&ani).map(|i| i.hot), Some((1, 0)));
+        assert!(PointerImage::from_cursor_file(b"RIFF\x04\x00\x00\x00ACON").is_none());
+        assert!(PointerImage::from_cursor_file(b"not a cursor").is_none());
+    }
+
+    #[test]
+    fn a_cursor_group_gives_the_image_closest_to_the_cursor_size() {
+        // GRPCURSORDIR entries: width, height (twice), planes, bits,
+        // bytes, RT_CURSOR id; 32 pixels wins, the most colours on a tie.
+        let mut group = vec![0, 0, 2, 0, 3, 0];
+        for (side, bits, id) in [(16u16, 1u16, 1u16), (32, 1, 2), (32, 32, 3)] {
+            for value in [side, side * 2, 1, bits] {
+                group.extend_from_slice(&value.to_le_bytes());
+            }
+            group.extend_from_slice(&0u32.to_le_bytes());
+            group.extend_from_slice(&id.to_le_bytes());
+        }
+        assert_eq!(pick_cursor(&group, 32), Some(3));
+        assert_eq!(pick_cursor(&group, 16), Some(1));
+        assert_eq!(pick_cursor(&group[..6], 32), None);
+    }
+
+    #[test]
+    fn create_cursor_planes_are_read_a_word_a_row() {
+        // 3 x 1: AND 0b001, XOR 0b010 -> black, white, see-through.
+        let image = PointerImage::from_planes(3, 1, &[0x20, 0], &[0x40, 0], (2, 0)).unwrap();
+        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0]);
+        assert!(PointerImage::from_planes(0, 1, &[], &[], (0, 0)).is_none());
     }
 }

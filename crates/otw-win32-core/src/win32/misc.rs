@@ -880,7 +880,16 @@ pub fn dispatch(
             // A cursor's image (fIcon FALSE) has its hotspot, two WORDs,
             // in front of the DIB.
             let (bits, size) = if args[2] == 0 { (args[0].wrapping_add(4), args[1].saturating_sub(4)) } else { (args[0], args[1]) };
-            icon_from_resource(ctx, memory, bits, size, (cx, cy), flags)
+            let handle = icon_from_resource(ctx, memory, bits, size, (cx, cy), flags);
+            // A cursor shows its image with its hot spot when set (#709).
+            if handle != 0 && args[2] == 0 {
+                let hot = memory.read_bytes(args[0], 4).map_or((0, 0), |h| (u16::from_le_bytes([h[0], h[1]]) as i32, u16::from_le_bytes([h[2], h[3]]) as i32));
+                let image = memory.read_bytes(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::cursor::PointerImage::from_cursor_dib(&dib, hot));
+                if let Some(image) = image {
+                    crate::win32::user::remember_cursor_image(ctx, handle, image);
+                }
+            }
+            handle
         }
         "WaitForInputIdle" => 0,
         "CoGetInterfaceAndReleaseStream" => {
@@ -1436,6 +1445,11 @@ mod tests {
         memory.write_bytes(0x804, &dib).unwrap();
         let cursor = dispatch(&ctx, &mut memory, "CreateIconFromResourceEx", &[0x800, dib.len() as u32 + 4, 0, 0x0003_0000, 0, 0, 0]).unwrap().value;
         assert_eq!(ctx.shared.borrow().gui.icons.get(&cursor).map(|i| i.large.pixels.clone()), Some(vec![Some(0xFF0000), None, Some(0x0000FF), Some(0x00FF00)]));
+        // Set, it shows its image with its hot spot (#709); an icon has none.
+        let image = crate::win32::user::cursor_image(&ctx, cursor).expect("the cursor's image");
+        assert_eq!((image.width, image.height, image.hot), (2, 2, (1, 1)));
+        assert_eq!(image.pixels, [0xFFFF_0000, 0, 0xFF00_00FF, 0xFF00_FF00]);
+        assert!(crate::win32::user::cursor_image(&ctx, handle).is_none());
     }
 
     #[test]
