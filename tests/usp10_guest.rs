@@ -69,7 +69,7 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             assert!(stdout.contains(&format!("line {line}: chain glyphs")), "{exe} line {line}:\n{stdout}");
         }
         // What the guest prints is what Windows prints (#829: the oracle's
-        // run 50343763129 passes every one of the 470 checks, and the lines below with
+        // run 50343763129 passes every one of its checks (470 then; 494 in run 50375896949), and the lines below with
         // glyph numbers are the same there: DejaVu Sans and Carlito are
         // loaded from beside the program on both). Lines with pixel
         // widths are OTW's own rasterizer's (Windows hints DejaVu Sans'
