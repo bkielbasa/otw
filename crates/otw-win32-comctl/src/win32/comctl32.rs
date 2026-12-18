@@ -11401,4 +11401,254 @@ mod tests {
     fn the_labels_guests_checks_hold_in_comctl32_version_6() {
         assert!(labels_guest(true).is_none_or(|checks| checks == 34));
     }
+
+    ::std::thread_local! {
+        /// The list a test's PFNLVCOMPARE reaches from inside the sort
+        /// (LVSORT's callbacks send it messages), and its calls so far.
+        static SORTED_LIST: core::cell::RefCell<Option<(ApiContext, u32)>> = const { core::cell::RefCell::new(None) };
+        static SORT_CALLS: core::cell::Cell<i32> = const { core::cell::Cell::new(0) };
+    }
+
+    /// Send the list being sorted a message from inside its sort's
+    /// callback, with memory of the callback's own.
+    fn from_the_callback<R>(f: impl FnOnce(&ApiContext, &mut Program, u32) -> R) -> R {
+        let (ctx, list) = SORTED_LIST.with(|s| s.borrow().clone()).expect("a list being sorted");
+        let ptr_size = if ctx.shared.borrow().x64 { 8 } else { 4 };
+        f(&ctx, &mut Program::new(ptr_size), list)
+    }
+
+    /// One more call of the callback; how many so far.
+    fn sort_call() -> i32 {
+        SORT_CALLS.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        })
+    }
+
+    /// What LVSORT.EXE and LVSORT32.EXE (scripts/guests/lvsort.c, #712,
+    /// #725) print of their sorted lists and of callbacks that do not
+    /// order, line by line as on Windows: where each item of an
+    /// LVS_SORTASCENDING and an LVS_SORTDESCENDING list went and their
+    /// order, a callback label refused, a renamed item moved; a sort by
+    /// "always after" and one by a running counter keeping all 20 items;
+    /// a sort from inside a sort failing; a sort whose callback deleted
+    /// an item failing, the item gone; LVM_INSERTITEM's indexes. Both
+    /// layouts.
+    #[test]
+    fn lvsorts_lists_sort_and_survive_their_callbacks_as_on_windows() {
+        const FRUIT: [&str; 6] = ["pear", "Apple", "banana", "apple", "0", "cherry"];
+        for ptr_size in [4, 8] {
+            // "asc 0 0 1 0 0 4: 0 apple Apple banana cherry pear"
+            let (ctx, mut program, ascending) = program_list(ptr_size, LVS_LIST | LVS_SORTASCENDING);
+            let placed: Vec<u32> = FRUIT.iter().enumerate().map(|(n, label)| insert_item(&ctx, &mut program, ascending, Some(label), 0, n as u32, 0)).collect();
+            assert_eq!(placed, [0, 0, 1, 0, 0, 4], "{ptr_size}");
+            assert_eq!(labels_of(&ctx, ascending), ["0", "apple", "Apple", "banana", "cherry", "pear"], "{ptr_size}");
+            // "desc 0 1 1 3 4 1: pear cherry banana Apple apple 0"
+            let (dctx, mut dprogram, descending) = program_list(ptr_size, LVS_LIST | LVS_SORTDESCENDING);
+            let placed: Vec<u32> = FRUIT.iter().enumerate().map(|(n, label)| insert_item(&dctx, &mut dprogram, descending, Some(label), 0, n as u32, 0)).collect();
+            assert_eq!(placed, [0, 1, 1, 3, 4, 1], "{ptr_size}");
+            assert_eq!(labels_of(&dctx, descending), ["pear", "cherry", "banana", "Apple", "apple", "0"], "{ptr_size}");
+            // "callback -1 6"
+            assert_eq!(insert_item(&ctx, &mut program, ascending, None, 0, 9, 0), u32::MAX, "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, ascending, 0x1004, 0, 0), 6, "{ptr_size}");
+            // "relabel 0 apple Apple cherry pear zucchini"
+            set_item_text(&ctx, &mut program, ascending, 3, 0, Some("zucchini"));
+            assert_eq!(labels_of(&ctx, ascending), ["0", "apple", "Apple", "cherry", "pear", "zucchini"], "{ptr_size}");
+            // "sortedinsert 4: 0 apple Apple cherry kiwi pear zucchini"
+            assert_eq!(insert_item(&ctx, &mut program, ascending, Some("kiwi"), u32::MAX, 0, 0), 4, "{ptr_size}");
+            assert_eq!(labels_of(&ctx, ascending), ["0", "apple", "Apple", "cherry", "kiwi", "pear", "zucchini"], "{ptr_size}");
+
+            // The hidden list of 20 items, lParams 0..20.
+            let (ctx, mut program, chaos) = program_list(ptr_size, LVS_REPORT);
+            for i in 0..20 {
+                assert_eq!(insert_item(&ctx, &mut program, chaos, Some("x"), i, i, 0), i);
+            }
+            SORTED_LIST.with(|s| *s.borrow_mut() = Some((ctx.clone(), chaos)));
+            let count_and_sum = |ctx: &ApiContext| {
+                let rows = rows(ctx, chaos);
+                (rows.len(), rows.iter().map(|r| r.1).sum::<u32>())
+            };
+            // "always 1 20 190"
+            program.compare = Some(|_, _, _| 1);
+            assert_eq!(listview_proc(&ctx, &mut program, chaos, 0x1030, 0, COMPARE_PROC), 1, "{ptr_size}: always");
+            assert_eq!(count_and_sum(&ctx), (20, 190), "{ptr_size}: always");
+            // "random 1 20 190": LVM_SORTITEMSEX, by a running counter.
+            SORT_CALLS.with(|c| c.set(0));
+            program.compare = Some(|_, _, _| sort_call() % 3 - 1);
+            assert_eq!(listview_proc(&ctx, &mut program, chaos, 0x1051, 0, COMPARE_PROC), 1, "{ptr_size}: random");
+            assert_eq!(count_and_sum(&ctx), (20, 190), "{ptr_size}: random");
+            // "nested 1 0 20": the first call sorts the list again.
+            SORT_CALLS.with(|c| c.set(-2));
+            program.compare = Some(|a, b, _| {
+                if SORT_CALLS.with(|c| c.get()) == -2 {
+                    let inner = from_the_callback(|ctx, memory, list| {
+                        memory.compare = Some(|_, _, _| 1);
+                        listview_proc(ctx, memory, list, 0x1030, 0, COMPARE_PROC)
+                    });
+                    SORT_CALLS.with(|c| c.set(inner as i32));
+                }
+                a as i32 - b as i32
+            });
+            assert_eq!(listview_proc(&ctx, &mut program, chaos, 0x1030, 0, COMPARE_PROC), 1, "{ptr_size}: nested");
+            assert_eq!(SORT_CALLS.with(|c| c.get()), 0, "{ptr_size}: the sort inside failed");
+            assert_eq!(rows(&ctx, chaos).iter().map(|r| r.1).collect::<Vec<_>>(), (0..20).collect::<Vec<_>>(), "{ptr_size}: nested, by lParam");
+            // "deleting 0 19": the third call deletes item 0.
+            SORT_CALLS.with(|c| c.set(0));
+            program.compare = Some(|a, b, _| {
+                if sort_call() == 3 {
+                    from_the_callback(|ctx, memory, list| listview_proc(ctx, memory, list, 0x1008, 0, 0));
+                }
+                a as i32 - b as i32
+            });
+            assert_eq!(listview_proc(&ctx, &mut program, chaos, 0x1030, 0, COMPARE_PROC), 0, "{ptr_size}: deleting");
+            assert_eq!(listview_proc(&ctx, &mut program, chaos, 0x1004, 0, 0), 19, "{ptr_size}: deleting");
+            assert!(!with_list(&ctx, chaos, |l| l.sorting), "{ptr_size}: the sort ended");
+            SORTED_LIST.with(|s| *s.borrow_mut() = None);
+
+            // "insert 0 -1 1 -1 1: a mid far"
+            let (ctx, mut program, plain) = program_list(ptr_size, LVS_REPORT);
+            let mut results = vec![insert_item(&ctx, &mut program, plain, Some("a"), 0, 0, 0), insert_item(&ctx, &mut program, plain, Some("neg"), u32::MAX, 0, 0), insert_item(&ctx, &mut program, plain, Some("far"), 100, 0, 0)];
+            let item = 0x5_2000;
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, item);
+            for (field, value) in [(0, LVIF_TEXT), (1, 0), (2, 1)] {
+                view.set(&mut program, field, value);
+            }
+            results.push(listview_proc(&ctx, &mut program, plain, 0x104D, 0, item));
+            results.push(insert_item(&ctx, &mut program, plain, Some("mid"), 1, 0, 0));
+            assert_eq!(results.iter().map(|&r| r as i32).collect::<Vec<_>>(), [0, -1, 1, -1, 1], "{ptr_size}");
+            assert_eq!(labels_of(&ctx, plain), ["a", "mid", "far"], "{ptr_size}");
+        }
+    }
+
+    /// LVSORT's report list of files (scripts/guests/lvsort.c, #712), its
+    /// column titles clicked as the real-program test clicked them:
+    /// "Name" twice (LVM_SORTITEMS: the callback gets the lParams and
+    /// compares the names without case, up and then down), "Size" once
+    /// (LVM_SORTITEMSEX: it gets the indexes and reads the sizes back
+    /// from the list with LVM_GETITEMTEXT, inside the sort). Each click
+    /// is LVN_COLUMNCLICK of its column; the orders are Windows'; the
+    /// selection stays on "alpha.exe", whose row alone is highlighted;
+    /// the column marked with HDF_SORTUP or HDF_SORTDOWN (HDM_GETITEM,
+    /// HDM_SETITEM, the right-aligned "Size" staying so) has the sort
+    /// arrow, the other none. Both layouts.
+    #[test]
+    fn lvsorts_files_sort_by_the_column_clicked_as_on_windows() {
+        use crate::win32::gdi::sys_color;
+        use crate::win32::header::*;
+        const FILES: [(&str, &str); 5] = [("readme.txt", "1200"), ("Zeta.dll", "40"), ("alpha.exe", "99000"), ("Beta.ini", "5"), ("gamma", "640")];
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, files) = program_list(ptr_size, LVS_REPORT | 0x8);
+            // "Name" (150 wide) and "Size" (100, right-aligned).
+            for (index, (title, width, fmt)) in [("Name", 150, 0), ("Size", 100, 1)].into_iter().enumerate() {
+                program.write_bytes(0x6_0000, &crate::win32::nt6::testing::wide(title)).unwrap();
+                let column = 0x5_0000;
+                let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVCOLUMN, column);
+                for (field, value) in [(0, 0x7), (1, fmt), (2, width), (3, 0x6_0000)] {
+                    view.set(&mut program, field, value);
+                }
+                assert_eq!(listview_proc(&ctx, &mut program, files, 0x1061, index as u32, column), index as u32);
+            }
+            for (i, (name, size)) in FILES.iter().enumerate() {
+                assert_eq!(insert_item(&ctx, &mut program, files, Some(name), i as u32, i as u32, 0), i as u32);
+                assert_eq!(set_item_text(&ctx, &mut program, files, i as u32, 1, Some(size)), 1);
+            }
+            set_item_state(&ctx, &mut program, files, 2, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            ctx.shared.borrow_mut().gui.focus_hwnd = files;
+            let header = header_of(&ctx, files);
+            SORTED_LIST.with(|s| *s.borrow_mut() = Some((ctx.clone(), files)));
+
+            // The column whose title is clicked at x, as the parent hears.
+            let click = |ctx: &ApiContext, program: &mut Program, x: i32| {
+                program.take();
+                send(ctx, program, header, 0x0201, 0, at(x, 8));
+                send(ctx, program, header, 0x0202, 0, at(x, 8));
+                let seen = program.take();
+                assert_eq!(seen.first(), Some(&Seen(LVN_COLUMNCLICK as i32, -1, if x < 150 { 0 } else { 1 }, None)), "{ptr_size}: {seen:?}");
+                seen[0].2 as u32
+            };
+            // The guest's mark_column: HDM_GETITEMW, the arrows cleared,
+            // this column's set, HDM_SETITEMW.
+            let mark = |ctx: &ApiContext, program: &mut Program, column: u32, up: bool| {
+                for i in 0..2 {
+                    let item = 0x7_1000;
+                    let hditem = crate::win32::x64::View::new(program, &HDITEM, item);
+                    hditem.set(program, 0, HDI_FORMAT);
+                    assert_eq!(send(ctx, program, header, 0x120B, i, item), 1, "HDM_GETITEMW");
+                    let mut fmt = hditem.get32(program, 5) & !(HDF_SORTUP | HDF_SORTDOWN);
+                    if i == column {
+                        fmt |= if up { HDF_SORTUP } else { HDF_SORTDOWN };
+                    }
+                    hditem.set(program, 5, fmt);
+                    assert_eq!(send(ctx, program, header, 0x120C, i, item), 1, "HDM_SETITEMW");
+                }
+            };
+            // What the screenshots showed: the selected row alone
+            // highlighted, and the arrow beside the marked title alone.
+            let look = |ctx: &ApiContext, program: &mut Program, selected: usize, arrows: [u32; 2]| {
+                assert_eq!(selection(ctx, program, files), (vec![selected], Some(selected)), "{ptr_size}: the selection stays on its item");
+                assert_eq!(labels_of(ctx, files)[selected], "alpha.exe", "{ptr_size}");
+                listview_proc(ctx, program, files, 0x000F, 0, 0);
+                header_proc(ctx, program, header, 0x000F, 0, 0);
+                let (h, r) = (ListFont::of(ctx, files).header_height(), row_height(ctx, files));
+                for row in 0..5 {
+                    assert_eq!(list_pixel(ctx, files, 4, h + r * row as i32 + 1) == sys_color(13), row == selected, "{ptr_size}: row {row} highlighted");
+                }
+                let font = ListFont::of(ctx, files);
+                for (column, (title, left, right)) in [("Name", 0, 150), ("Size", 150, 250)].into_iter().enumerate() {
+                    let fmt = with_header(ctx, header, |hd| hd.items[column].fmt);
+                    assert_eq!(fmt, HDF_STRING | arrows[column] | if column == 1 { HDF_RIGHT } else { 0 }, "{ptr_size}: column {column}'s format");
+                    // Where the arrow is when there is one.
+                    let arrow = title_layout(crate::win32::gfx::Rect::new(left, 0, right, h), HDF_SORTUP | (fmt & HDF_JUSTIFYMASK), font.width(&units(title)), None, 6).2.expect("an arrow's place");
+                    // Its rows about the middle (the header's edges are above and below).
+                    let middle = arrow.top + arrow.height() / 2;
+                    let grey = (middle - 3..middle + 3).flat_map(|y| (arrow.left..arrow.right).map(move |x| (x, y))).filter(|&(x, y)| list_pixel(ctx, header, x, y) == sys_color(16)).count();
+                    assert_eq!(grey > 0, arrows[column] != 0, "{ptr_size}: column {column}'s arrow, {grey} pixels");
+                }
+            };
+            let by_name: fn(u32, u32, u32) -> i32 = |a, b, way| {
+                let name = |i: u32| units(FILES[i as usize].0);
+                way as i32 * crate::win32::collate::nls::compare(&name(a), &name(b), 1) as i32
+            };
+            // By index: the sizes read back from the list, mid-sort.
+            let by_size: fn(u32, u32, u32) -> i32 = |a, b, _| {
+                let size = |index: u32| {
+                    from_the_callback(|ctx, memory, list| {
+                        let (item, buffer) = (0x7_0000, 0x7_1000);
+                        let view = crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item);
+                        for (field, value) in [(2, 1), (5, buffer), (6, 16)] {
+                            view.set(memory, field, value);
+                        }
+                        listview_proc(ctx, memory, list, 0x1073, index, item);
+                        String::from_utf16_lossy(&unicode::read_wstr(memory, buffer)).parse::<i32>().expect("a size")
+                    })
+                };
+                (size(a) - size(b)).signum()
+            };
+
+            look(&ctx, &mut program, 2, [0, 0]);
+            // "sorted 0 1 1: alpha.exe Beta.ini gamma readme.txt Zeta.dll"
+            assert_eq!(click(&ctx, &mut program, 60), 0);
+            program.compare = Some(by_name);
+            assert_eq!(listview_proc(&ctx, &mut program, files, 0x1030, 1, COMPARE_PROC), 1, "{ptr_size}");
+            mark(&ctx, &mut program, 0, true);
+            assert_eq!(labels_of(&ctx, files), ["alpha.exe", "Beta.ini", "gamma", "readme.txt", "Zeta.dll"], "{ptr_size}");
+            look(&ctx, &mut program, 0, [HDF_SORTUP, 0]);
+            // "sorted 0 -1 1: Zeta.dll readme.txt gamma Beta.ini alpha.exe"
+            assert_eq!(click(&ctx, &mut program, 60), 0);
+            assert_eq!(listview_proc(&ctx, &mut program, files, 0x1030, -1i32 as u32, COMPARE_PROC), 1, "{ptr_size}");
+            mark(&ctx, &mut program, 0, false);
+            assert_eq!(labels_of(&ctx, files), ["Zeta.dll", "readme.txt", "gamma", "Beta.ini", "alpha.exe"], "{ptr_size}");
+            look(&ctx, &mut program, 4, [HDF_SORTDOWN, 0]);
+            // "sorted 1 1 1: Beta.ini Zeta.dll gamma readme.txt alpha.exe"
+            assert_eq!(click(&ctx, &mut program, 200), 1);
+            program.compare = Some(by_size);
+            program.compares.clear();
+            assert_eq!(listview_proc(&ctx, &mut program, files, 0x1051, files, COMPARE_PROC), 1, "{ptr_size}");
+            assert!(program.compares.iter().all(|&(a, b, sort)| a < 5 && b < 5 && sort == files), "{ptr_size}: indexes and lParamSort: {:?}", program.compares);
+            mark(&ctx, &mut program, 1, true);
+            assert_eq!(labels_of(&ctx, files), ["Beta.ini", "Zeta.dll", "gamma", "readme.txt", "alpha.exe"], "{ptr_size}");
+            look(&ctx, &mut program, 4, [0, HDF_SORTUP]);
+            SORTED_LIST.with(|s| *s.borrow_mut() = None);
+        }
+    }
 }

@@ -22,7 +22,6 @@ headers_guest	otw-win32-comctl	not traced (scripts/guests/headers.c, #608): its 
 idlist_guest	-	not traced (scripts/guests/idlist.c, #663): shell32 ILCreateFromPathW, SHBindToParent, SHGetPathFromIDListW and IShellFolder in the core
 libreoffice_setup	otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-net,otw-win32-shell	msiexec not traced (LibreOffice 26.8.3's MSI through the built-in msiexec, #482: Windows Installer's engine and its cabinet unpacking); soffice.exe/soffice.bin to the Start Center: dwrite 1145/41, gdiplus 1/1, net 6/3, shell 4/2
 lvdrag_guest	otw-win32-comctl	not traced (scripts/guests/lvdrag.c, #741, #743): its list view selecting several items, LVN_BEGINDRAG / LVN_BEGINRDRAG, DragDetect in the core; a press right of a label on no item (#776)
-lvsort_guest	otw-win32-comctl	not traced (scripts/guests/lvsort.c, #712): its sorted list views and LVM_SORTITEMS(EX) callbacks
 notepadpp_unicode	otw-win32-comctl,otw-win32-shell	not traced (#706): as notepadpp_setup, and the common item dialogs (shell)
 tvsort_guest	otw-win32-comctl	not traced (scripts/guests/tvsort.c, #724, #733, #734): its tree views sorted by TVM_SORTCHILDREN(CB) and TVI_SORT, callback texts (TVN_GETDISPINFO), dotted lines, colours, hidden selection, drop target, insertion mark, scroll bar (#746, #754, #755, #759)
 vlc_play	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 2606564/8, com 4/2, crypto 1030/1, gfx3d 35869/53, net 18/3, shell 126/9

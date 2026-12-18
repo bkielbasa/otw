@@ -30,7 +30,12 @@
  *   as on Windows), "far" at 100 (last), a subitem (iSubItem 1: -1) and
  *   "mid" at 1, and the ascending list "kiwi" at -1 (placed by its
  *   label): "insert R R R R R: NAMES" and "sortedinsert R: NAMES" (#725).
- * Escape (on the list or its header) closes it: "final NAMES". */
+ * Escape (on the list or its header) closes it: "final NAMES".
+ *
+ * What it writes on Windows is held by unit tests of OTW's list view
+ * (crates/otw-win32-comctl/src/win32/comctl32.rs):
+ * lvsorts_lists_sort_and_survive_their_callbacks_as_on_windows and
+ * lvsorts_files_sort_by_the_column_clicked_as_on_windows. */
 #include "win.h"
 
 typedef struct { HWND hwndFrom; UINT_PTR idFrom; UINT code; } NMHDR;
