@@ -686,6 +686,9 @@ pub struct ControlState {
     /// its bytes; empty: the ANSI text is all), #677.
     pub items: Vec<(Vec<u8>, u32, Vec<u16>)>,
     pub selected: i32,
+    /// LISTBOX with LBS_MULTIPLESEL or LBS_EXTENDEDSEL: the items
+    /// selected, in order (`selected` is then the caret item).
+    pub marked: Vec<usize>,
     pub top: i32,
     pub limit: u32,
     pub modified: bool,
@@ -4639,7 +4642,7 @@ mod comdlg32 {
                 let _ = write_cstr(memory, args[1], &title);
                 ApiOutcome::new(title.len() as u32, count)
             }
-            "CommDlgExtendedError" => ApiOutcome::new(0, count),
+            "CommDlgExtendedError" => ApiOutcome::new(crate::win32::filedlg::extended_error(_ctx), count),
             _ => return None,
         };
         Some(outcome)

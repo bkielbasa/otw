@@ -488,7 +488,13 @@ pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32,
             py + parent.height - pb,
         ));
         clip = shaped(clip, parent, px, py);
-        // Ancestors with WS_CLIPSIBLINGS also hide siblings above them.
+        // Ancestors with WS_CLIPSIBLINGS also hide siblings above them
+        // (as Windows' visible region of a child is inside its parent's):
+        // a file dialog's template, below its standard controls, does not
+        // paint over them with its own controls (#740).
+        if parent.style & WS_CHILD != 0 && parent.style & WS_CLIPSIBLINGS != 0 {
+            clip = without_siblings_above(gui, parent, clip)?;
+        }
         current = parent;
     }
     if client && window.style & WS_CLIPCHILDREN != 0 {
@@ -509,25 +515,26 @@ pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32,
         }
     }
     if window.style & WS_CHILD != 0 && window.style & WS_CLIPSIBLINGS != 0 {
-        let siblings = children(gui, window.parent);
-        let position = siblings.iter().position(|s| *s == hwnd).unwrap_or(0);
-        for sibling in &siblings[position + 1..] {
-            let Some(sibling_window) = gui.window(*sibling) else {
-                continue;
-            };
-            if !sibling_window.visible {
-                continue;
-            }
-            let (_, sx, sy) = origin_in_top(gui, *sibling)?;
-            clip = clip.subtract_rect(&Rect::sized(
-                sx,
-                sy,
-                sibling_window.width,
-                sibling_window.height,
-            ));
-        }
+        clip = without_siblings_above(gui, window, clip)?;
     }
     Some((top, ox, oy, clip))
+}
+
+/// `clip` less the visible siblings above `window` (WS_CLIPSIBLINGS).
+fn without_siblings_above(gui: &GuiState, window: &GuestWindow, mut clip: Region) -> Option<Region> {
+    let siblings = children(gui, window.parent);
+    let position = siblings.iter().position(|s| *s == window.hwnd).unwrap_or(0);
+    for sibling in &siblings[position + 1..] {
+        let Some(sibling_window) = gui.window(*sibling) else {
+            continue;
+        };
+        if !sibling_window.visible {
+            continue;
+        }
+        let (_, sx, sy) = origin_in_top(gui, *sibling)?;
+        clip = clip.subtract_rect(&Rect::sized(sx, sy, sibling_window.width, sibling_window.height));
+    }
+    Some(clip)
 }
 
 /// Deepest visible child of `hwnd` under the screen point, or `hwnd`.
@@ -2610,6 +2617,21 @@ pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inde
         free_scratch(ctx, block);
     }
     Some(old)
+}
+
+/// RegisterWindowMessage (and RegisterClipboardFormat): one atom per
+/// name without case; the first registration's spelling is the one
+/// GetClipboardFormatName gives back (#520).
+pub fn register_message(ctx: &ApiContext, name: &str) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let index = match shared.gui.atoms.iter().position(|a| a.eq_ignore_ascii_case(name)) {
+        Some(index) => index,
+        None => {
+            shared.gui.atoms.push(name.to_string());
+            shared.gui.atoms.len() - 1
+        }
+    };
+    0xC000 + index as u32
 }
 
 /// Allocate a scratch block of guest memory for message structures.
@@ -9051,18 +9073,8 @@ fn dispatch_call(
         "WinHelpA" => ok(u32::from(args[2] == 2)),
         "GetShellWindow" => ok(0),
         "RegisterWindowMessageA" | "RegisterClipboardFormatA" => {
-            // One atom per name without case; the first registration's
-            // spelling is the one GetClipboardFormatName gives back (#520).
             let text = String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned();
-            let mut shared = ctx.shared.borrow_mut();
-            let index = match shared.gui.atoms.iter().position(|a| a.eq_ignore_ascii_case(&text)) {
-                Some(index) => index,
-                None => {
-                    shared.gui.atoms.push(text);
-                    shared.gui.atoms.len() - 1
-                }
-            };
-            ok(0xC000 + index as u32)
+            ok(register_message(ctx, &text))
         }
 
         // ── Strings ──
@@ -11337,6 +11349,34 @@ mod tests {
         // made later goes to the bottom of its siblings.
         gui.windows = vec![child(0x30, 0x10), child(0x20, 0x10), child(0x21, 0x20), GuestWindow { hwnd: 0x10, ..Default::default() }];
         assert_eq!(paint_order(&gui), vec![0x10, 0x20, 0x21, 0x30]);
+    }
+
+    /// #740: IrfanView's Open dialog template, a child dialog covering
+    /// the whole file dialog below its standard controls. With
+    /// WS_CLIPSIBLINGS the template's own controls do not paint over the
+    /// standard ones above it either: a child draws inside its parent's
+    /// visible region, as on Windows.
+    #[test]
+    fn a_child_of_a_clipsiblings_window_does_not_paint_over_its_parents_siblings_above() {
+        let mut gui = SharedState::default().gui;
+        let window = |hwnd, parent, style, (x, y, width, height)| GuestWindow { hwnd, parent, style, x, y, width, height, visible: true, ..Default::default() };
+        gui.windows = vec![
+            // The template (bottom), and its stc32 static over its top.
+            window(0x20, 0x10, WS_CHILD | WS_CLIPSIBLINGS, (0, 0, 200, 200)),
+            window(0x21, 0x20, WS_CHILD, (0, 0, 200, 100)),
+            // A standard control above the template.
+            window(0x30, 0x10, WS_CHILD, (10, 10, 50, 20)),
+            window(0x10, 0, WS_POPUP, (0, 0, 200, 200)),
+        ];
+        for hwnd in [0x20, 0x21] {
+            let (_, _, _, clip) = dc_geometry(&gui, hwnd, true).unwrap();
+            assert!(!clip.contains(20, 15), "{hwnd:#x} paints over the control above its parent");
+            assert!(clip.contains(5, 5) && clip.contains(100, 50));
+        }
+        // Without WS_CLIPSIBLINGS, as before.
+        gui.windows[0].style = WS_CHILD;
+        let (_, _, _, clip) = dc_geometry(&gui, 0x21, true).unwrap();
+        assert!(clip.contains(20, 15));
     }
 
     #[test]

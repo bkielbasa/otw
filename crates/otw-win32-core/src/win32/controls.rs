@@ -2519,6 +2519,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
     let face = control_face(ctx, hwnd);
     let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
     let height = lb_item_height(&window);
+    let multi = lb_multi(&window);
     let truetype = control_truetype(ctx, hwnd);
     // The items a TrueType font draws once the rows are: (top, text,
     // colour); UTF-16, a Unicode program's whole (#677).
@@ -2548,7 +2549,8 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
                 break;
             }
             let (sx, sy) = dctx.pt(0, y);
-            let selected = index as i32 == window.control.selected;
+            let caret = index as i32 == window.control.selected;
+            let selected = if multi { window.control.marked.contains(&index) } else { caret };
             if selected {
                 target.fill_rect(
                     Rect::new(sx, sy, sx + cw, sy + height),
@@ -2564,7 +2566,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             } else {
                 gfx::draw_text(target, face, sx + 2, sy, text, color, false);
             }
-            if selected && focused {
+            if caret && (selected || multi) && focused {
                 let mut painter = Painter {
                     surface: target.surface,
                     clip: target.clip.clone(),
@@ -2667,6 +2669,9 @@ fn list_message(
                 w.control.items.len()
             };
             w.control.items.insert(index, (text, data, wide));
+            for marked in w.control.marked.iter_mut().filter(|m| **m >= index) {
+                *marked += 1;
+            }
             drop(shared);
             redraw(ctx, hwnd);
             index as u32
@@ -2678,6 +2683,11 @@ fn list_message(
                 w.control.items.remove(wparam as usize);
                 if w.control.selected >= w.control.items.len() as i32 {
                     w.control.selected = -1;
+                }
+                let gone = wparam as usize;
+                w.control.marked.retain(|&m| m != gone);
+                for marked in w.control.marked.iter_mut().filter(|m| **m > gone) {
+                    *marked -= 1;
                 }
                 let n = w.control.items.len() as u32;
                 drop(shared);
@@ -2691,6 +2701,7 @@ fn list_message(
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.items.clear();
                 w.control.selected = -1;
+                w.control.marked.clear();
                 w.control.top = 0;
             }
             redraw(ctx, hwnd);
@@ -2704,6 +2715,9 @@ fn list_message(
                 return Some(err);
             }
             w.control.selected = index;
+            if lb_multi(w) {
+                w.control.marked = if index >= 0 { vec![index as usize] } else { Vec::new() };
+            }
             if !is_combo_window(w) {
                 let (_, ch) = client_size(w);
                 let visible = (ch / lb_item_height(w)).max(1);
@@ -2726,9 +2740,21 @@ fn list_message(
                 index as u32
             }
         }
+        // LB_SETSEL (select?, index; -1: every item): a list of several
+        // selected items marks or unmarks it.
         0x0185 => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                if wparam != 0 {
+                let count = w.control.items.len();
+                if lb_multi(w) {
+                    let range = if lparam as i32 == -1 { 0..count } else { (lparam as usize).min(count)..(lparam as usize + 1).min(count) };
+                    if range.is_empty() {
+                        return Some(err);
+                    }
+                    mark_items(w, range, wparam != 0);
+                    if lparam as i32 != -1 {
+                        w.control.selected = lparam as i32;
+                    }
+                } else if wparam != 0 {
                     w.control.selected = lparam as i32;
                 }
             }
@@ -2740,7 +2766,52 @@ fn list_message(
             .borrow()
             .gui
             .window(hwnd)
-            .map(|w| (w.control.selected == wparam as i32) as u32)?,
+            .map(|w| if lb_multi(w) { u32::from(w.control.marked.contains(&(wparam as usize))) } else { (w.control.selected == wparam as i32) as u32 })?,
+        // LB_GETSELITEMS (room, int array): the selected items in order.
+        0x0191 => {
+            let marked = ctx.shared.borrow().gui.window(hwnd).filter(|w| lb_multi(w)).map(|w| w.control.marked.clone());
+            match marked {
+                Some(mut marked) => {
+                    marked.sort_unstable();
+                    marked.truncate(wparam as usize);
+                    for (i, &item) in marked.iter().enumerate() {
+                        let _ = memory.write_u32(lparam + i as u32 * 4, item as u32);
+                    }
+                    marked.len() as u32
+                }
+                None => err,
+            }
+        }
+        // LB_SELITEMRANGE (select?, first | last << 16) and
+        // LB_SELITEMRANGEEX (first, last; last before first unmarks).
+        0x019B | 0x0183 => {
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(hwnd)?;
+            if !lb_multi(w) {
+                return Some(err);
+            }
+            let (select, first, last) = if lb_msg == 0x019B {
+                (wparam != 0, lparam & 0xFFFF, lparam >> 16)
+            } else {
+                (wparam <= lparam, wparam.min(lparam), wparam.max(lparam))
+            };
+            let count = w.control.items.len();
+            mark_items(w, (first as usize).min(count)..(last as usize + 1).min(count), select);
+            drop(shared);
+            redraw(ctx, hwnd);
+            0
+        }
+        // LB_GETCARETINDEX, LB_SETCARETINDEX.
+        0x019F => ctx.shared.borrow().gui.window(hwnd).map(|w| w.control.selected as u32)?,
+        0x019E => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                if (wparam as usize) < w.control.items.len() {
+                    w.control.selected = wparam as i32;
+                }
+            }
+            redraw(ctx, hwnd);
+            0
+        }
         0x0188 => ctx
             .shared
             .borrow()
@@ -2824,7 +2895,7 @@ fn list_message(
             .borrow()
             .gui
             .window(hwnd)
-            .map(|w| (w.control.selected >= 0) as u32)?,
+            .map(|w| if lb_multi(w) { w.control.marked.len() as u32 } else { (w.control.selected >= 0) as u32 })?,
         0x0199 => ctx
             .shared
             .borrow()
@@ -3036,6 +3107,53 @@ pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
     w.combo || is_combo_class(&w.class)
 }
 
+const LBS_MULTIPLESEL: u32 = 0x8;
+const LBS_EXTENDEDSEL: u32 = 0x800;
+
+/// A list box whose items are selected several at once
+/// (LBS_MULTIPLESEL, LBS_EXTENDEDSEL): `control.marked` holds them.
+pub fn lb_multi(w: &crate::win32::GuestWindow) -> bool {
+    !is_combo_window(w) && w.class.eq_ignore_ascii_case("ListBox") && w.style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) != 0
+}
+
+/// Mark (or unmark) the items in `range` of a list of several selected.
+fn mark_items(w: &mut crate::win32::GuestWindow, range: core::ops::Range<usize>, select: bool) {
+    for item in range {
+        let at = w.control.marked.iter().position(|&m| m == item);
+        match (select, at) {
+            (true, None) => w.control.marked.push(item),
+            (false, Some(at)) => {
+                w.control.marked.remove(at);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A click on item `index` of a list of several selected, with Ctrl
+/// and Shift as `keys` (MK_*) say: LBS_MULTIPLESEL toggles it;
+/// LBS_EXTENDEDSEL selects it alone, toggles it with Ctrl, or the items
+/// from the anchor to it with Shift.
+fn lb_multi_click(w: &mut crate::win32::GuestWindow, index: usize, keys: u32) {
+    const MK_SHIFT: u32 = 0x4;
+    const MK_CONTROL: u32 = 0x8;
+    let anchor = w.control.anchor.min(w.control.items.len().saturating_sub(1));
+    if w.style & LBS_EXTENDEDSEL != 0 && keys & MK_SHIFT != 0 {
+        if keys & MK_CONTROL == 0 {
+            w.control.marked.clear();
+        }
+        mark_items(w, anchor.min(index)..anchor.max(index) + 1, true);
+    } else if w.style & LBS_EXTENDEDSEL != 0 && keys & MK_CONTROL == 0 {
+        w.control.marked = vec![index];
+        w.control.anchor = index;
+    } else {
+        let marked = w.control.marked.contains(&index);
+        mark_items(w, index..index + 1, !marked);
+        w.control.anchor = index;
+    }
+    w.control.selected = index as i32;
+}
+
 fn listbox_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -3089,7 +3207,21 @@ fn listbox_proc(
                 .map(|w| w.control.items.len() as i32)
                 .unwrap_or(0);
             if index >= 0 && index < count {
-                list_message(ctx, memory, hwnd, 0x0186, index as u32, 0, true);
+                let multi = {
+                    let mut shared = ctx.shared.borrow_mut();
+                    match shared.gui.window_mut(hwnd).filter(|w| lb_multi(w)) {
+                        Some(w) => {
+                            lb_multi_click(w, index as usize, wparam);
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if multi {
+                    redraw(ctx, hwnd);
+                } else {
+                    list_message(ctx, memory, hwnd, 0x0186, index as u32, 0, true);
+                }
                 if window_style(ctx, hwnd) & 0x1 != 0 {
                     notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
                     if msg == WM_LBUTTONDBLCLK {
@@ -4163,6 +4295,15 @@ pub fn def_dlg_proc(
         }
         // A leaf's dialog (the color dialog).
         WM_COMMAND if crate::win32::dlls::registry::dialog_command(ctx, &mut *memory, hwnd, lo(wparam) as u32, hi(wparam) as u32) => 0,
+        // WM_SIZE: a sizable file dialog places its controls anew.
+        0x0005 if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
+            crate::win32::filedlg::resized(ctx, memory, hwnd, wparam);
+            0
+        }
+        // CDM_*: a file dialog's hook asks it.
+        0x0464..=0x046A if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
+            crate::win32::filedlg::custom_message(ctx, memory, hwnd, msg, wparam, lparam).unwrap_or(0)
+        }
         WM_COMMAND if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
             crate::win32::filedlg::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
             0
@@ -5116,10 +5257,7 @@ fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
 
 /// Break lines longer than `max_width` at spaces (or anywhere, for one
 /// overlong word).
-fn wrap_text(face: &gfx::FontFace, text: &[u16], max_width: i32) -> Vec<u16> {
-    // (Measured a unit a character, in the code page's form: what the
-    // bitmap face has.)
-    let width = |units: &[u16]| face.text_width(&crate::win32::unicode::ansi_per_unit(units));
+fn wrap_text(width: impl Fn(&[u16]) -> i32, text: &[u16], max_width: i32) -> Vec<u16> {
     let (newline, space) = (u16::from(b'\n'), u16::from(b' '));
     let mut out = Vec::with_capacity(text.len());
     for (index, line) in text.split(|u| *u == newline).enumerate() {
@@ -5319,15 +5457,26 @@ fn make_message_box(
     wide: bool,
     buttons: &[(u32, &[u8])],
 ) -> Option<(u32, u32)> {
-    let face = gfx::pick_face(13, false);
+    // The text is measured in the font it is drawn in: the common
+    // dialogs' (`use_shell_font`), TrueType where there is such a face;
+    // measured in a bitmap face, a wider TrueType line wrapped inside its
+    // static and the lines past its height were cut off ("Do you want to
+    // replace it?" gone, #740).
+    let font = shell_dialog_font(ctx);
+    let hdc = ctx.shared.borrow_mut().gdi.new_dc(gdi::DcTarget::Memory);
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.font = font;
+    }
+    let extent = |units: &[u16]| units_extent(ctx, hdc, units);
     // Long lines wrap at word boundaries, as Windows wraps message text
     // to about five eighths of the screen.
     let max_width = (ctx.shared.borrow().gui.screen.0 * 5 / 8).max(200);
-    let wrapped = wrap_text(&face, text, max_width);
+    let wrapped = wrap_text(|units| extent(units).0, text, max_width);
     let text = wrapped.as_slice();
     let lines: Vec<&[u16]> = text.split(|u| *u == u16::from(b'\n')).collect();
-    let text_w = lines.iter().map(|l| face.text_width(&crate::win32::unicode::ansi_per_unit(l))).max().unwrap_or(0);
-    let text_h = face.height * lines.len() as i32;
+    let text_w = lines.iter().map(|l| extent(l).0).max().unwrap_or(0);
+    let text_h = extent(&[u16::from(b'X')]).1.max(1) * lines.len() as i32;
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
     let icon = message_box_icon(kind).is_some();
     let button_row = buttons.len() as i32 * 81 - 6;
     let client_w = (text_w + if icon { 60 } else { 24 } + 12)
@@ -7269,6 +7418,35 @@ mod tests {
         }
     }
 
+    /// #740: a message box is as wide and high as its text in the font
+    /// it is drawn in (the common dialogs' TrueType font where there is
+    /// one): every line shows, none wraps again inside its static.
+    #[test]
+    fn a_message_box_fits_its_text_in_its_own_font() {
+        let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let mut memory = Sparse::default();
+        let text: Vec<u16> = "three.txt already exists.\nDo you want to replace it?".encode_utf16().collect();
+        let (dialog, _) = make_message_box(&ctx, &mut memory, (0, 0), &text, &[], 0x34, true, &[(6, b"&Yes"), (7, b"&No")]).unwrap();
+        use_shell_font(&ctx, dialog);
+        let label = ctx.shared.borrow().gui.windows.iter().find(|w| w.parent == dialog && w.class == "Static" && w.style & 0x3 == 0).cloned().unwrap();
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(gdi::DcTarget::Memory);
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = label.font;
+        }
+        for line in ["three.txt already exists.", "Do you want to replace it?"] {
+            let units: Vec<u16> = line.encode_utf16().collect();
+            let (width, height) = units_extent(&ctx, hdc, &units);
+            assert!(width <= label.width, "{line:?} {width} wide in a static {} wide", label.width);
+            assert!(2 * height <= label.height, "two lines of {height} in a static {} high", label.height);
+        }
+    }
+
     #[test]
     fn message_boxes_show_the_icon_their_type_names() {
         // Issue #97: MB_ICONSTOP and the others left the icon's room empty.
@@ -7609,6 +7787,84 @@ mod tests {
         // A click in the second row of 20 pixels picks the second item.
         listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0, 25 << 16 | 5);
         assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0188, 0, 0), 1);
+    }
+
+    /// LBS_EXTENDEDSEL (#740: the file dialog's list with
+    /// OFN_ALLOWMULTISELECT): a click selects one item, Ctrl+click adds
+    /// or removes one, Shift+click the items from the anchor; LB_SETSEL,
+    /// LB_GETSEL, LB_GETSELCOUNT, LB_GETSELITEMS and LB_SELITEMRANGE(EX)
+    /// as Windows has them. LBS_MULTIPLESEL: a click toggles. Items
+    /// inserted or deleted keep the selection on the same items.
+    #[test]
+    fn a_list_box_selects_several_items_with_ctrl_and_shift() {
+        let ctx = ApiContext::default();
+        let mut program = DrawItems::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd: 0x30,
+            parent: 0x20,
+            class: "ListBox".into(),
+            style: WS_CHILD | LBS_EXTENDEDSEL | 0x40,
+            width: 100,
+            height: 200,
+            visible: true,
+            ..Default::default()
+        });
+        listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+        listbox_proc(&ctx, &mut program, 0x30, 0x01A0, 0, 20);
+        for (i, text) in [&b"a\0"[..], b"b\0", b"c\0", b"d\0", b"e\0"].iter().enumerate() {
+            program.memory.write_bytes(0x1000 + i as u32 * 16, text).unwrap();
+            listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 0x1000 + i as u32 * 16);
+        }
+        let row = |i: u32| (i * 20 + 5) << 16 | 5;
+        let selected = |program: &mut DrawItems| {
+            let count = listbox_proc(&ctx, program, 0x30, 0x0190, 0, 0);
+            let got = listbox_proc(&ctx, program, 0x30, 0x0191, 10, 0x2000);
+            assert_eq!(count, got);
+            (0..got).map(|i| program.memory.read_u32(0x2000 + i * 4).unwrap()).collect::<Vec<u32>>()
+        };
+        listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0, row(1));
+        assert_eq!(selected(&mut program), [1]);
+        listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0x8, row(3)); // MK_CONTROL
+        assert_eq!(selected(&mut program), [1, 3]);
+        listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0x4, row(4)); // MK_SHIFT: from the anchor (3)
+        assert_eq!(selected(&mut program), [3, 4]);
+        listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0x8, row(4));
+        assert_eq!(selected(&mut program), [3]);
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0187, 3, 0), 1, "LB_GETSEL");
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x019F, 0, 0), 4, "LB_GETCARETINDEX: the last clicked");
+        listbox_proc(&ctx, &mut program, 0x30, 0x0185, 1, u32::MAX); // LB_SETSEL every item
+        assert_eq!(selected(&mut program), [0, 1, 2, 3, 4]);
+        listbox_proc(&ctx, &mut program, 0x30, 0x019B, 0, 3 << 16 | 1); // LB_SELITEMRANGE off 1..=3
+        assert_eq!(selected(&mut program), [0, 4]);
+        listbox_proc(&ctx, &mut program, 0x30, 0x0183, 2, 1); // LB_SELITEMRANGEEX backwards: off
+        listbox_proc(&ctx, &mut program, 0x30, 0x0183, 1, 2); // on
+        assert_eq!(selected(&mut program), [0, 1, 2, 4]);
+        listbox_proc(&ctx, &mut program, 0x30, 0x0182, 1, 0); // LB_DELETESTRING b
+        assert_eq!(selected(&mut program), [0, 1, 3], "c and e moved up");
+        program.memory.write_bytes(0x1100, b"z\0").unwrap();
+        listbox_proc(&ctx, &mut program, 0x30, 0x0181, 0, 0x1100); // LB_INSERTSTRING at 0
+        assert_eq!(selected(&mut program), [1, 2, 4]);
+        listbox_proc(&ctx, &mut program, 0x30, 0x0184, 0, 0); // LB_RESETCONTENT
+        assert_eq!(selected(&mut program), Vec::<u32>::new());
+
+        // LBS_MULTIPLESEL: each click toggles its item.
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(0x30) {
+            w.style = WS_CHILD | LBS_MULTIPLESEL | 0x40;
+        }
+        for (i, text) in [&b"a\0"[..], b"b\0", b"c\0"].iter().enumerate() {
+            program.memory.write_bytes(0x1000 + i as u32 * 16, text).unwrap();
+            listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 0x1000 + i as u32 * 16);
+        }
+        for i in [0, 2, 0] {
+            listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0, row(i));
+        }
+        assert_eq!(selected(&mut program), [2]);
+        // A list of one selection has none of these.
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(0x30) {
+            w.style = WS_CHILD | 0x40;
+        }
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0191, 10, 0x2000), u32::MAX);
     }
 
     #[test]
