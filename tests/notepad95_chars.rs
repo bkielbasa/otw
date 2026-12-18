@@ -3,6 +3,12 @@
 //! 0x92, 0xE9 and '?' (1252 lacks ż), as Windows does, and its EDIT
 //! (made by CreateWindowExA) holds that: the ż is not kept behind the '?'
 //! as a Unicode program's would be.
+//!
+//! Under the Polish layout (#696) it gets them in Windows-1250, the code
+//! page of the input language, as Windows converts WM_CHAR for an ANSI
+//! window: "ążźł€" as 0xB9, 0xBF, 0x9F, 0xB3 and 0x80; its EDIT keeps the
+//! letters (they reach the clipboard whole) and its ANSI text, what
+//! Notepad saves, is those 1250 bytes.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -18,19 +24,31 @@ fn notepad_gets_typed_characters_in_its_code_page() {
     if !common::have(common::NOTEPAD) {
         return;
     }
+    // (One test: the runs share the process's environment.)
+    // US English: Windows-1252.
+    let (text, wide) = run("w 2; k 0 #8217; k 0 #233; k 0 #380; w 2", "us");
+    assert_eq!(text, [0x92, 0xE9, b'?'], "{text:x?}");
+    assert!(!wide.contains(&0x017C), "no ż behind the '?': {wide:x?}");
+    // Polish: Windows-1250, the letters kept.
+    let (text, wide) = run("w 2; l 0x04150415; w 1; k 0 #261; k 0 #380; k 0 #378; k 0 #322; k 0 #8364; w 2", "pl");
+    assert_eq!(text, [0xB9, 0xBF, 0x9F, 0xB3, 0x80], "{text:x?}");
+    assert_eq!(String::from_utf16_lossy(&wide), "ążźł€");
+}
+
+/// Run Notepad with `input` typed: its EDIT's ANSI text and its UTF-16 text.
+fn run(input: &str, tag: &str) -> (Vec<u8>, Vec<u16>) {
     std::env::set_var("OTW_IDLE_EXIT", "3");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    let drive = test_dir::TestDir::new("np95chars");
+    let drive = test_dir::TestDir::new(&format!("np95chars-{tag}"));
     std::env::set_var("OTW_DRIVE_C", &drive);
-    std::env::set_var("OTW_INPUT", "w 2; k 0 #8217; k 0 #233; k 0 #380; w 2");
+    std::env::set_var("OTW_INPUT", input);
     let bytes = fs::read(format!("{}/binaries/win95/NOTEPAD.EXE", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let shared = Rc::new(RefCell::new(SharedState::default()));
     let vm = Vm::with_modules_shared(vec![("NOTEPAD.EXE".into(), PeImage::parse(bytes).unwrap())], shared.clone(), "NOTEPAD.EXE".into()).unwrap();
     assert_eq!(vm.run().expect("Notepad exits cleanly").exit_code, 0);
     let state = shared.borrow();
     let edit = state.gui.windows.iter().find(|w| w.class.eq_ignore_ascii_case("Edit")).expect("Notepad's EDIT");
-    assert_eq!(edit.text, [0x92, 0xE9, b'?'], "{:x?}", edit.text);
-    assert!(!edit.control.wide.contains(&0x017C), "no ż behind the '?': {:x?}", edit.control.wide);
+    (edit.text.clone(), edit.control.wide.clone())
 }
 
 /// The bare-metal kernel's heap refuses a block too large to give, where
