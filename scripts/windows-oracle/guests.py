@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run OTW's own guest programs (binaries/guests) on real Windows and keep
-what they print, to compare with what OTW's tests expect of them. Runs in
+what they print, to compare with what OTW's unit tests hold of them. Runs in
 the windows-oracle workflow (windows-oracle.yml and README.md here):
 
     python scripts/windows-oracle/guests.py REPO_DIR OUT_DIR [NAME...]
 
-Each guest runs as its test in tests/ runs it under OTW (the same folder
+Each guest runs as OTW ran it in the headless runner (GUESTS: the same folder
 layout and command line), with a time limit (LIMIT); OUT_DIR/NAME.txt gets its
 exit code and its standard output and error. A guest that fails or hangs
 is recorded, not fatal: the step always succeeds. With NAMEs, only those
@@ -18,8 +18,8 @@ import subprocess
 import sys
 
 # (output name, program, folder under C:\, command line or None for just
-# the program, extra files to put beside it). HOOKS waits for input OTW's
-# test types (OTW_INPUT); here it gets none, so it runs into its time limit.
+# the program, extra files to put beside it). HOOKS waits for typed input (under
+# OTW: OTW_INPUT's script); here it gets none, so it runs into its time limit.
 # MIRROR clicks and types for itself when told "self" (SendInput works in
 # the runner's session) and saves pictures of the screen (MIRROR-*.BMP).
 # USP loads the fonts OTW ships from beside itself, so Windows and OTW
