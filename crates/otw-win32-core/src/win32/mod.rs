@@ -3535,25 +3535,28 @@ mod msvcrt20 {
             return current;
         }
 
-        let globals = {
+        // The arguments split as the C run-time does (#756), each in the
+        // code page.
+        let line = crate::win32::command_line_wide(ctx, memory);
+        let (globals, count) = {
             let mut shared = ctx.shared.borrow_mut();
+            let narrow = |arg: &[u16]| crate::win32::unicode::wide_to_ansi(arg).into_iter().chain([0]).collect();
+            let (argv, count) = crate::win32::msvcrt::argument_list(&mut shared, memory, &line, narrow);
             let globals = CrtGlobals {
                 initialized: true,
                 argc: shared.bump_alloc(4),
                 argv_slot: shared.bump_alloc(4),
-                argv: shared.bump_alloc(8),
+                argv,
                 command_line: shared.bump_alloc(4),
                 commode: shared.bump_alloc(4),
                 fmode: shared.bump_alloc(4),
                 rand_state: 1,
             };
             shared.crt = globals;
-            globals
+            (globals, count)
         };
 
-        let _ = memory.write_u32(globals.argc, 1);
-        let _ = memory.write_u32(globals.argv, ctx.command_line_va);
-        let _ = memory.write_u32(globals.argv.wrapping_add(4), 0);
+        let _ = memory.write_u32(globals.argc, count);
         let _ = memory.write_u32(globals.argv_slot, globals.argv);
         let _ = memory.write_u32(globals.command_line, ctx.command_line_va);
         let _ = memory.write_u32(globals.commode, 0x4000);
@@ -3659,7 +3662,8 @@ mod msvcrt20 {
             "__p__commode" => ApiOutcome::cdecl(globals.commode),
             "__p__fmode" => ApiOutcome::cdecl(globals.fmode),
             "__getmainargs" => {
-                let _ = memory.write_u32(args[0], 1);
+                let argc = memory.read_u32(globals.argc).unwrap_or(1);
+                let _ = memory.write_u32(args[0], argc);
                 let _ = memory.write_u32(args[1], globals.argv);
                 let _ = memory.write_u32(args[2], 0);
                 ApiOutcome::cdecl(0)

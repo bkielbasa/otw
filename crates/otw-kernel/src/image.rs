@@ -92,10 +92,26 @@ fn place_data_imports(
     let word = |value: u32| -> Vec<u8> { (value as u64).to_le_bytes()[..pointer as usize].to_vec() };
     let wide: Vec<u8> = command_line.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
     let wide_va = put(&mut main.memory, &wide);
-    let list = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, first: Option<u32>| {
-        let mut bytes = first.map(word).unwrap_or_default();
+    let list = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, items: &[u32]| {
+        let mut bytes: Vec<u8> = items.iter().flat_map(|&item| word(item)).collect();
         bytes.extend(word(0));
         put(memory, &bytes)
+    };
+    // A C program's arguments, split as its run-time splits them (#756).
+    let arguments = c_arguments(&command_line.encode_utf16().collect::<Vec<u16>>());
+    let argument_list = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, wide: bool| {
+        let texts: Vec<u32> = arguments
+            .iter()
+            .map(|arg| {
+                let bytes: Vec<u8> = if wide {
+                    arg.iter().copied().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
+                } else {
+                    policy.narrow(&String::from_utf16_lossy(arg)).into_iter().chain([0]).collect()
+                };
+                put(memory, &bytes)
+            })
+            .collect();
+        list(memory, put, &texts)
     };
     let program = program_of(command_line);
     let program_va = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, wide: bool| {
@@ -113,9 +129,10 @@ fn place_data_imports(
             DataImport::Value(value) => value,
             DataImport::CommandLine => command_line_va,
             DataImport::WideCommandLine => wide_va,
-            DataImport::Arguments => list(&mut main.memory, &mut put, Some(command_line_va)),
-            DataImport::WideArguments => list(&mut main.memory, &mut put, Some(wide_va)),
-            DataImport::EmptyList => list(&mut main.memory, &mut put, None),
+            DataImport::Arguments => argument_list(&mut main.memory, &mut put, false),
+            DataImport::WideArguments => argument_list(&mut main.memory, &mut put, true),
+            DataImport::ArgumentCount => arguments.len() as u32,
+            DataImport::EmptyList => list(&mut main.memory, &mut put, &[]),
             DataImport::Strings(strings) => {
                 let mut bytes = Vec::new();
                 for text in strings {
@@ -154,6 +171,96 @@ pub fn program_of(command_line: &str) -> &str {
         Some(rest) => rest.split('"').next().unwrap_or(""),
         None => line.split([' ', '\t']).next().unwrap_or(""),
     }
+}
+
+/// A command line split into a C program's `argv` as Microsoft's C
+/// run-time start-up code does (MSVCRT, the UCRT; "Parsing C
+/// command-line arguments"):
+/// - `argv[0]`, the program, ends at the first space or tab outside
+///   quotes; its quotes are dropped and backslashes are kept as they are.
+///   It is always there, empty for an empty line.
+/// - The others are separated by spaces and tabs. A quoted part keeps its
+///   spaces; `2n` backslashes before a quote are `n` backslashes and the
+///   quote opens or closes a quoted part, `2n + 1` of them are `n` and a
+///   literal quote; backslashes elsewhere are literal. Two quotes inside a
+///   quoted part are one literal quote, and the part goes on (`a"b"" c d`
+///   is one argument, `ab" c d`). An unclosed quoted part runs to the end.
+pub fn c_arguments(line: &[u16]) -> Vec<Vec<u16>> {
+    split_arguments(line, false)
+}
+
+/// A command line split as CommandLineToArgvW does: as [`c_arguments`],
+/// except that two quotes inside a quoted part are a literal quote that
+/// also ends it (`a"b"" c d` is `ab"`, `c` and `d`).
+pub fn shell_arguments(line: &[u16]) -> Vec<Vec<u16>> {
+    split_arguments(line, true)
+}
+
+fn split_arguments(line: &[u16], pair_closes: bool) -> Vec<Vec<u16>> {
+    const QUOTE: u16 = b'"' as u16;
+    const BACKSLASH: u16 = b'\\' as u16;
+    let blank = |c: u16| c == u16::from(b' ') || c == u16::from(b'\t');
+    let mut args = Vec::new();
+    // argv[0]: quotes only group.
+    let mut i = 0;
+    let mut program = Vec::new();
+    let mut quoted = false;
+    while i < line.len() && (quoted || !blank(line[i])) {
+        if line[i] == QUOTE {
+            quoted = !quoted;
+        } else {
+            program.push(line[i]);
+        }
+        i += 1;
+    }
+    args.push(program);
+    loop {
+        while i < line.len() && blank(line[i]) {
+            i += 1;
+        }
+        if i >= line.len() {
+            break;
+        }
+        let mut arg = Vec::new();
+        let mut quoted = false;
+        while i < line.len() && (quoted || !blank(line[i])) {
+            match line[i] {
+                BACKSLASH => {
+                    let start = i;
+                    while i < line.len() && line[i] == BACKSLASH {
+                        i += 1;
+                    }
+                    let n = i - start;
+                    if line.get(i) == Some(&QUOTE) {
+                        arg.extend(core::iter::repeat_n(BACKSLASH, n / 2));
+                        if n % 2 == 1 {
+                            arg.push(QUOTE);
+                            i += 1;
+                        }
+                    } else {
+                        arg.extend(core::iter::repeat_n(BACKSLASH, n));
+                    }
+                }
+                QUOTE if quoted && line.get(i + 1) == Some(&QUOTE) => {
+                    arg.push(QUOTE);
+                    i += 2;
+                    if pair_closes {
+                        quoted = false;
+                    }
+                }
+                QUOTE => {
+                    quoted = !quoted;
+                    i += 1;
+                }
+                c => {
+                    arg.push(c);
+                    i += 1;
+                }
+            }
+        }
+        args.push(arg);
+    }
+    args
 }
 
 pub struct Image {
@@ -280,7 +387,8 @@ mod tests {
                 "_acmdln" => Some(DataImport::CommandLine),
                 "_wcmdln" => Some(DataImport::WideCommandLine),
                 "__argv" => Some(DataImport::Arguments),
-                "__argc" => Some(DataImport::Value(1)),
+                "__argc" => Some(DataImport::ArgumentCount),
+                "__wargv" => Some(DataImport::WideArguments),
                 "_wpgmptr" => Some(DataImport::WideProgramPath),
                 "_sys_errlist" => Some(DataImport::Strings(&["No error", "Operation not permitted"])),
                 "_sys_nerr" => Some(DataImport::Value(2)),
@@ -332,9 +440,17 @@ mod tests {
         let at = (wide - base) as usize;
         let units: Vec<u16> = m[at..at + 2 * text.len()].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16(&units).unwrap(), text);
+        // `__argv` and `__argc`: the line split as a C program's run-time
+        // splits it (#756).
         let argv = read(m, base, read(m, base, base + 0x108));
-        assert_eq!((read(m, base, argv), read(m, base, argv + 4)), (command_line_va, 0));
-        assert_eq!(read(m, base, read(m, base, base + 0x10C)), 1);
+        let narrow = |va: u32| {
+            let at = (va - base) as usize;
+            m[at..].split(|&b| b == 0).next().unwrap().to_vec()
+        };
+        assert_eq!(narrow(read(m, base, argv)), b"C:\\SETUP.EXE");
+        assert_eq!(narrow(read(m, base, argv + 4)), b"/S");
+        assert_eq!(read(m, base, argv + 8), 0);
+        assert_eq!(read(m, base, read(m, base, base + 0x10C)), 2);
         // The program's path, without its quotes.
         let program = read(m, base, read(m, base, base + 0x114));
         let at = (program - base) as usize;
@@ -365,7 +481,7 @@ mod tests {
         let base = main.image.image_base;
         let mut main = MappedModule { name: "HELLO.EXE".into(), image: main.image.clone(), memory };
         let entry = |name: &str, slot: u32, thunk: u32| IatEntry { dll: "MSVCRT.dll".into(), name: ImportName::ByName(name.into()), slot_va: base + slot, thunk_va: thunk };
-        let entries = [entry("_wcmdln", 0x104, 2), entry("_pgmptr", 0x108, 3), entry("_wpgmptr", 0x10C, 4)];
+        let entries = [entry("_wcmdln", 0x104, 2), entry("_pgmptr", 0x108, 3), entry("_wpgmptr", 0x10C, 4), entry("__wargv", 0x110, 5), entry("__argv", 0x114, 6)];
         let command_line_va = base + main.memory.len() as u32;
         main.memory.resize(main.memory.len() + 0x100, 0);
         place_data_imports(std::slice::from_mut(&mut main), &entries, &Variables, command_line_va, line).unwrap();
@@ -379,6 +495,57 @@ mod tests {
         assert_eq!(wide(read(m, base, read(m, base, base + 0x10C))), "C:\\Żółw\\app.exe");
         let program = (read(m, base, read(m, base, base + 0x108)) - base) as usize;
         assert_eq!(m[program..].split(|&b| b == 0).next().unwrap(), b"C:\\???w\\app.exe");
+        // `__wargv`: each argument whole; `__argv`: each in the code page.
+        let wargv = read(m, base, read(m, base, base + 0x110));
+        assert_eq!(wide(read(m, base, wargv)), "C:\\Żółw\\app.exe");
+        assert_eq!(wide(read(m, base, wargv + 4)), "C:\\Dane\\Zażółć 漢字 🐢.txt");
+        assert_eq!(read(m, base, wargv + 8), 0);
+        let argv = read(m, base, read(m, base, base + 0x114));
+        let second = (read(m, base, argv + 4) - base) as usize;
+        assert_eq!(m[second..].split(|&b| b == 0).next().unwrap(), b"C:\\Dane\\Za???? ?? ?.txt");
+    }
+
+    fn split(line: &str, shell: bool) -> Vec<String> {
+        let units: Vec<u16> = line.encode_utf16().collect();
+        let args = if shell { shell_arguments(&units) } else { c_arguments(&units) };
+        args.iter().map(|a| String::from_utf16(a).unwrap()).collect()
+    }
+
+    /// The table of Microsoft's "Parsing C command-line arguments": what
+    /// MSVCRT's and the UCRT's start-up code give `main` (#756).
+    #[test]
+    fn a_c_programs_arguments_split_as_microsofts_run_time_splits_them() {
+        let cases: [(&str, &[&str]); 6] = [
+            (r#""a b c" d e"#, &["a b c", "d", "e"]),
+            (r#""ab\"c" "\\" d"#, &["ab\"c", "\\", "d"]),
+            (r#"a\\\b d"e f"g h"#, &["a\\\\\\b", "de fg", "h"]),
+            (r#"a\\\"b c d"#, &["a\\\"b", "c", "d"]),
+            (r#"a\\\\"b c" d e"#, &["a\\\\b c", "d", "e"]),
+            (r#"a"b"" c d"#, &["ab\" c d"]),
+        ];
+        for (line, want) in cases {
+            let args = split(&format!("app.exe {line}"), false);
+            assert_eq!(args[0], "app.exe");
+            assert_eq!(&args[1..], want, "{line}");
+        }
+        // argv[0], the program: quotes group, backslashes are as they are.
+        assert_eq!(split(r#""C:\Program Files\app\" x"#, false), ["C:\\Program Files\\app\\", "x"]);
+        assert_eq!(split(r#"C:\a"b c"\d.exe  "y z"	w"#, false), ["C:\\ab c\\d.exe", "y z", "w"]);
+        // It is always there; trailing blanks make no argument; an empty
+        // quoted part is an empty argument; an unclosed one runs on.
+        assert_eq!(split("", false), [""]);
+        assert_eq!(split("app.exe  ", false), ["app.exe"]);
+        assert_eq!(split(r#"app.exe "" x"#, false), ["app.exe", "", "x"]);
+        assert_eq!(split(r#"app.exe "a b"#, false), ["app.exe", "a b"]);
+    }
+
+    /// CommandLineToArgvW differs in one rule: two quotes inside a quoted
+    /// part are a quote that ends it.
+    #[test]
+    fn command_line_to_argv_w_ends_a_quoted_part_at_two_quotes() {
+        assert_eq!(split(r#"app.exe a"b"" c d"#, true), ["app.exe", "ab\"", "c", "d"]);
+        assert_eq!(split(r#"app.exe a"b"" c d"#, false), ["app.exe", "ab\" c d"]);
+        assert_eq!(split(r#""C:\x y\app.exe" "a b" c\"d"#, true), ["C:\\x y\\app.exe", "a b", "c\"d"]);
     }
 
     #[test]

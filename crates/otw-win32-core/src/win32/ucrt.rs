@@ -1774,59 +1774,10 @@ fn error_text(code: u32) -> &'static str {
 
 // ── Program arguments ────────────────────────────────────────────────────
 
-/// Split a command line as the C library does.
+/// Split a command line as the C library does
+/// ([`c_arguments`](crate::kernel::image::c_arguments)).
 pub fn split_command_line(line: &[u16]) -> Vec<Vec<u16>> {
-    let mut args = Vec::new();
-    let mut i = 0;
-    let quote = b'"' as u16;
-    let backslash = b'\\' as u16;
-    loop {
-        while i < line.len() && (line[i] == b' ' as u16 || line[i] == b'\t' as u16) {
-            i += 1;
-        }
-        if i >= line.len() {
-            break;
-        }
-        let mut arg = Vec::new();
-        let mut quoted = false;
-        while i < line.len() {
-            let c = line[i];
-            if (c == b' ' as u16 || c == b'\t' as u16) && !quoted {
-                break;
-            }
-            if c == backslash {
-                let mut n = 0;
-                while i < line.len() && line[i] == backslash {
-                    n += 1;
-                    i += 1;
-                }
-                if i < line.len() && line[i] == quote {
-                    arg.extend(std::iter::repeat_n(backslash, n / 2));
-                    if n % 2 == 1 {
-                        arg.push(quote);
-                        i += 1;
-                    }
-                } else {
-                    arg.extend(std::iter::repeat_n(backslash, n));
-                }
-                continue;
-            }
-            if c == quote {
-                if quoted && line.get(i + 1) == Some(&quote) {
-                    arg.push(quote);
-                    i += 2;
-                    continue;
-                }
-                quoted = !quoted;
-                i += 1;
-                continue;
-            }
-            arg.push(c);
-            i += 1;
-        }
-        args.push(arg);
-    }
-    args
+    crate::kernel::image::c_arguments(line)
 }
 
 /// The command line whole; the narrow `argv` is its code-page form (#726).

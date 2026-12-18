@@ -151,7 +151,7 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         "__wgetmainargs" => {
             // (&argc, &wargv, &wenviron, expand wildcards, &startup info)
             let globals = wide_globals(ctx, memory);
-            let _ = memory.write_u32(args[0], 1);
+            let _ = memory.write_u32(args[0], globals.argc);
             let _ = memory.write_u32(args[1], globals.argv);
             let _ = memory.write_u32(args[2], globals.environment_block);
             ok(0)
@@ -332,8 +332,10 @@ fn printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Printf, fixed: &
 pub struct WideGlobals {
     /// `wchar_t *_wcmdln`'s address.
     pub command_line: u32,
-    /// `{ command line, NULL }`: the arguments.
+    /// The arguments, split as a C program has them (#756), then NULL.
     pub argv: u32,
+    /// How many.
+    pub argc: u32,
     /// `{ NULL }`: the environment (programs ask the system for it).
     pub environment_block: u32,
     /// The address of a pointer to it (`__winitenv`).
@@ -346,27 +348,51 @@ fn wide_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> WideGlobals {
         return current;
     }
     // The line whole (#726).
-    let units: Vec<u16> = crate::win32::command_line_wide(ctx, memory).into_iter().chain([0]).collect();
+    let line = crate::win32::command_line_wide(ctx, memory);
+    let wide = |units: &[u16]| -> Vec<u8> { units.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect() };
     let globals = {
         let mut shared = ctx.shared.borrow_mut();
-        let text = shared.bump_alloc(units.len() as u32 * 2);
+        let bytes = wide(&line);
+        let text = shared.bump_alloc(bytes.len() as u32);
+        let _ = memory.write_bytes(text, &bytes);
+        let argv = argument_list(&mut shared, memory, &line, wide);
         let globals = WideGlobals {
             command_line: shared.bump_alloc(4),
-            argv: shared.bump_alloc(8),
+            argv: argv.0,
+            argc: argv.1,
             environment_block: shared.bump_alloc(4),
             environment: shared.bump_alloc(4),
         };
-        let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-        let _ = memory.write_bytes(text, &bytes);
         let _ = memory.write_u32(globals.command_line, text);
-        let _ = memory.write_u32(globals.argv, text);
-        let _ = memory.write_u32(globals.argv + 4, 0);
         let _ = memory.write_u32(globals.environment_block, 0);
         let _ = memory.write_u32(globals.environment, globals.environment_block);
         shared.msvcrt = globals;
         globals
     };
     globals
+}
+
+/// A 32-bit program's arguments as its C run-time splits command line
+/// `line` (#756): each in the form `form` gives (its bytes with the
+/// ending NUL), in a list ended by NULL. The list's address and its
+/// length.
+pub(crate) fn argument_list(
+    shared: &mut crate::win32::SharedState,
+    memory: &mut dyn GuestMemory,
+    line: &[u16],
+    form: impl Fn(&[u16]) -> Vec<u8>,
+) -> (u32, u32) {
+    let arguments = crate::kernel::image::c_arguments(line);
+    let pointer = memory.ptr_size();
+    let list = shared.bump_alloc((arguments.len() as u32 + 1) * pointer);
+    for (index, arg) in arguments.iter().enumerate() {
+        let bytes = form(arg);
+        let text = shared.bump_alloc(bytes.len() as u32);
+        let _ = memory.write_bytes(text, &bytes);
+        let _ = memory.write_ptr(list + index as u32 * pointer, u64::from(text));
+    }
+    let _ = memory.write_ptr(list + arguments.len() as u32 * pointer, 0);
+    (list, arguments.len() as u32)
 }
 
 /// MSVCRT's helpers that are not functions with arguments on the stack but
@@ -442,11 +468,15 @@ pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> O
             DataImport::CommandLine => ctx.command_line_va,
             DataImport::WideArguments => wide_globals(ctx, memory).argv,
             DataImport::EmptyList => wide_globals(ctx, memory).environment_block,
-            DataImport::Arguments => {
-                let list = alloc(2 * pointer);
-                memory.write_ptr(list, u64::from(ctx.command_line_va))?;
-                memory.write_ptr(list + pointer, 0)?;
-                list
+            DataImport::Arguments | DataImport::ArgumentCount => {
+                let line = crate::win32::command_line_wide(ctx, memory);
+                let narrow = |arg: &[u16]| crate::win32::unicode::wide_to_ansi(arg).into_iter().chain([0]).collect();
+                let (list, count) = argument_list(&mut ctx.shared.borrow_mut(), memory, &line, narrow);
+                if let DataImport::ArgumentCount = data {
+                    count
+                } else {
+                    list
+                }
             }
             DataImport::Strings(strings) => {
                 let list = alloc(strings.len() as u32 * pointer);
@@ -493,7 +523,7 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         "_wcmdln" => DataImport::WideCommandLine,
         "__argv" => DataImport::Arguments,
         "__wargv" => DataImport::WideArguments,
-        "__argc" => DataImport::Value(1),
+        "__argc" => DataImport::ArgumentCount,
         // 0: files open in the default (text) mode.
         "_fmode" | "_commode" | "_adjust_fdiv" | "__mb_cur_max" => DataImport::Value(if name == "__mb_cur_max" { 1 } else { 0 }),
         "_environ" | "_wenviron" | "__initenv" | "__winitenv" => DataImport::EmptyList,
@@ -639,7 +669,7 @@ mod tests {
 
     #[test]
     fn exported_variables() {
-        assert_eq!(data_import("__argc"), Some(DataImport::Value(1)));
+        assert_eq!(data_import("__argc"), Some(DataImport::ArgumentCount));
         assert_eq!(data_import("_fmode"), Some(DataImport::Value(0)));
         assert_eq!(data_import("_wcmdln"), Some(DataImport::WideCommandLine));
         assert_eq!(data_import("printf"), None);
@@ -732,11 +762,18 @@ mod tests {
         let acmdln = variable(&ctx, &mut m, "_acmdln").unwrap();
         assert_eq!(m.read_u32(acmdln), Some(0x100));
         assert_eq!(variable(&ctx, &mut m, "_acmdln"), Some(acmdln));
+        // `__argc` and `__argv`: the line split as the C run-time does
+        // (#756), not the whole line as one argument.
         let argc = variable(&ctx, &mut m, "__argc").unwrap();
-        assert_eq!(m.read_u32(argc), Some(1));
+        assert_eq!(m.read_u32(argc), Some(2));
         let at = variable(&ctx, &mut m, "__argv").unwrap();
         let argv = m.read_u32(at).unwrap();
-        assert_eq!((m.read_u32(argv), m.read_u32(argv + 4)), (Some(0x100), Some(0)));
+        let arg = |m: &mut Sparse, i: u32| {
+            let text = m.read_u32(argv + 4 * i).unwrap();
+            crate::win32::read_cstr(m, text)
+        };
+        assert_eq!((arg(&mut m, 0), arg(&mut m, 1)), (b"C:\\Firefox Setup.exe".to_vec(), b"/S".to_vec()));
+        assert_eq!(m.read_u32(argv + 8), Some(0));
         let at = variable(&ctx, &mut m, "_pgmptr").unwrap();
         let pgmptr = m.read_u32(at).unwrap();
         assert_eq!(crate::win32::read_cstr(&mut m, pgmptr), b"C:\\Firefox Setup.exe");

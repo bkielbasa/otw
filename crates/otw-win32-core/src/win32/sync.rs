@@ -7853,6 +7853,44 @@ mod unicode_command_lines {
         assert_eq!(p.narrow_list(list, n)[2], unicode::string_to_ansi("/D=C:\\Programy\\Żółw"));
     }
 
+    /// A 32-bit `wmain`/`main` program built against msvcrt.dll (MinGW,
+    /// older Visual C++) gets its arguments split, not the whole line as
+    /// `argv[0]` (#756): `__wgetmainargs` whole, `__getmainargs`,
+    /// `__p___argc`/`__p___argv` and the variables `__argc`, `__argv`,
+    /// `__wargv` the same, the narrow ones in the code page.
+    #[test]
+    fn msvcrt_s_wgetmainargs_gives_a_32_bit_program_its_arguments_whole() {
+        let mut p = Program::started_with("wmain", false, LINE);
+        let want = ["C:\\Programy\\Żółw\\app.exe", "C:\\Dane\\Zażółć 漢字 🐢.txt", "/D=C:\\Programy\\Żółw"];
+        let (argc, argv, env) = (OUT, OUT + 4, OUT + 8);
+        assert_eq!(p.call("msvcrt.dll", "__wgetmainargs", &[argc, argv, env, 0, OUT + 12]), 0);
+        let n = p.memory.read_u32(argc).unwrap();
+        assert_eq!(n, 3);
+        let list = p.ptr(argv);
+        assert_eq!(p.wide_list(list, n), want);
+        assert_eq!(p.ptr(list + 12), 0, "ended by NULL");
+        let narrow: Vec<Vec<u8>> = want.iter().map(|a| unicode::string_to_ansi(a)).collect();
+        assert_eq!(p.call("msvcrt.dll", "__getmainargs", &[argc + 0x40, argv + 0x40, env + 0x40, 0, OUT + 0x50]), 0);
+        assert_eq!(p.memory.read_u32(argc + 0x40), Some(3));
+        let list = p.ptr(argv + 0x40);
+        assert_eq!(p.narrow_list(list, 3), narrow);
+        // The same list through __p___argc and __p___argv.
+        let count = p.call("msvcrt.dll", "__p___argc", &[]);
+        assert_eq!(p.memory.read_u32(count), Some(3));
+        let slot = p.call("msvcrt.dll", "__p___argv", &[]);
+        assert_eq!(p.ptr(slot), list);
+        // The variables, as GetProcAddress finds them.
+        let variable = |p: &mut Program, name: &str| {
+            let at = crate::win32::msvcrt::variable(&p.ctx, &mut p.memory, name).unwrap();
+            p.ptr(at)
+        };
+        assert_eq!(variable(&mut p, "__argc"), 3);
+        let list = variable(&mut p, "__argv");
+        assert_eq!(p.narrow_list(list, 3), narrow);
+        let list = variable(&mut p, "__wargv");
+        assert_eq!(p.wide_list(list, 3), want);
+    }
+
     #[test]
     fn without_a_whole_line_the_code_page_form_is_read() {
         // Code run without an image (no line kept whole): its narrow line.

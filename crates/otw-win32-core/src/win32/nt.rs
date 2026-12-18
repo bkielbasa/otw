@@ -2197,7 +2197,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CommandLineToArgvW" => {
             // (line, &count): one block of pointers then the strings.
             let line = unicode::read_wstr(memory, p(0));
-            let args = crate::win32::ucrt::split_command_line(&line);
+            // An empty line is the program's own path.
+            let args = if line.is_empty() {
+                let own = crate::win32::command_line_text(ctx, memory);
+                vec![crate::kernel::image::program_of(&own).encode_utf16().collect()]
+            } else {
+                crate::kernel::image::shell_arguments(&line)
+            };
             let table = (args.len() as u32 + 1) * size;
             let total = table + args.iter().map(|a| a.len() as u32 * 2 + 2).sum::<u32>();
             let block = alloc(ctx, total);

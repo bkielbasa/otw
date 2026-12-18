@@ -304,10 +304,14 @@ pub enum DataImport {
     CommandLine,
     /// The command line in UTF-16.
     WideCommandLine,
-    /// `{ command line, NULL }`.
+    /// The command line's arguments as a C program has them
+    /// ([`c_arguments`](super::image::c_arguments)), narrow, then NULL
+    /// (`__argv`).
     Arguments,
-    /// `{ wide command line, NULL }`.
+    /// The same in UTF-16 (`__wargv`).
     WideArguments,
+    /// How many there are (`__argc`).
+    ArgumentCount,
     /// `{ NULL }`: an empty list of strings.
     EmptyList,
     /// The program's path (the command line's first argument; a pointer
