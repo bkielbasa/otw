@@ -6638,6 +6638,19 @@ mod tests {
         assert!(is_window_unicode(&ctx, ansi_edit));
     }
 
+    /// #729: DefWindowProc answers WM_NOTIFYFORMAT as the window takes its
+    /// text (NFR_UNICODE or NFR_ANSI): a tooltip asks its tools' windows
+    /// which TTN_GETDISPINFO to send.
+    #[test]
+    fn def_window_proc_answers_notifyformat_by_the_windows_character_set() {
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let wide_edit = made(&ctx, &mut memory, true, "Edit", "", 0);
+        let ansi_edit = made(&ctx, &mut memory, false, "Edit", "", 0);
+        assert_eq!(crate::win32::user::def_window_proc(&ctx, &mut memory, wide_edit, 0x0055, 0, 3), 2);
+        assert_eq!(crate::win32::user::def_window_proc(&ctx, &mut memory, ansi_edit, 0x0055, 0, 3), 1);
+    }
+
     const POLISH_TITLE: &str = "Zażółć gęślą jaźń 😀";
 
     /// #677: a window's title and a static's or button's text given by a

@@ -227,9 +227,15 @@ fn call_level(
     if let Some(subclasses) = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) {
         subclasses.active.push(level.unwrap_or(0));
     }
-    // OTW's own subclass procedures (an up-down's buddy, #635).
-    if ctx.procs.get(&proc_va).is_some_and(|name| name == "OTW_UpDownBuddyProc") {
-        let result = crate::win32::updown::buddy_proc(ctx, memory, hwnd, msg, wparam, lparam, data as u32);
+    // OTW's own subclass procedures (an up-down's buddy, #635; a
+    // tooltip's TTF_SUBCLASS, #729).
+    let own = ctx.procs.get(&proc_va).filter(|name| matches!(name.as_str(), "OTW_UpDownBuddyProc" | "OTW_TooltipSubclassProc")).cloned();
+    if let Some(name) = own {
+        let result = if name == "OTW_UpDownBuddyProc" {
+            crate::win32::updown::buddy_proc(ctx, memory, hwnd, msg, wparam, lparam, data as u32)
+        } else {
+            crate::win32::tooltips::subclass_proc(ctx, memory, hwnd, msg, wparam, lparam, data as u32)
+        };
         if let Some(subclasses) = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) {
             subclasses.active.pop();
         }
@@ -1012,6 +1018,10 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
 }
 
 pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // Its tooltip (TBSTYLE_TOOLTIPS, #729).
+    if let Some(answer) = crate::win32::tooltips::toolbar_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     let wide_text = matches!(msg, 0x444 | 0x443 | 0x43F | 0x440 | 0x44D | 0x44B);
     match msg {
         0x0001 => {
@@ -1471,6 +1481,25 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
     }
 }
 
+/// A toolbar's buttons as its tooltip sees them (#729): command, place,
+/// dwData, label and styles.
+pub fn tip_buttons(ctx: &ApiContext, hwnd: u32) -> Vec<crate::win32::tooltips::TipButton> {
+    let rects = rects(ctx, hwnd);
+    with_toolbar(ctx, hwnd, |t| {
+        t.buttons
+            .iter()
+            .zip(rects)
+            .map(|(b, rect)| crate::win32::tooltips::TipButton { command: b.command, separator: b.style & BTNS_SEP != 0, rect, data: b.data, label: b.text.clone(), style: b.style, ex_style: t.ex_style })
+            .collect()
+    })
+}
+
+/// Where a toolbar's notifications go (TB_SETPARENT's window, else its
+/// parent) and its id.
+pub fn toolbar_notify_target(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
+    notify_parent(ctx, hwnd)
+}
+
 /// The checkable buttons in the same group as `index`.
 fn group_of(toolbar: &Toolbar, index: usize) -> Vec<usize> {
     let in_group = |b: &Button| b.style & BTNS_GROUP != 0 && b.style & BTNS_CHECK != 0;
@@ -1610,7 +1639,26 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     user::free_scratch(ctx, ps);
 }
 
+/// A status bar's parts as its tooltip sees them (#729): each one's
+/// rectangle and text.
+pub fn status_parts(ctx: &ApiContext, hwnd: u32) -> Vec<(Rect, Vec<u16>)> {
+    let rects = status_rects(ctx, hwnd);
+    let status = with_status(ctx, hwnd, |s| s.clone());
+    rects
+        .into_iter()
+        .enumerate()
+        .map(|(index, rect)| {
+            let text = if status.simple { status.simple_text.clone() } else { status.texts.get(&(index as u32)).map(|t| t.0.clone()).unwrap_or_default() };
+            (rect, text)
+        })
+        .collect()
+}
+
 pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // Its tooltip (SBT_TOOLTIPS, #729).
+    if let Some(answer) = crate::win32::tooltips::status_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     let read_text = |memory: &mut dyn GuestMemory, va: u32, wide: bool| -> Vec<u16> {
         if va < 0x10000 {
             Vec::new()

@@ -3969,6 +3969,11 @@ pub fn def_window_proc(
         return result;
     }
     match msg {
+        // WM_NOTIFYFORMAT: as the window takes its text (Wine's
+        // DefWindowProc): a tooltip asks its tools' windows (#729).
+        0x0055 => {
+            if crate::win32::misc::is_window_unicode(ctx, hwnd) { 2 } else { 1 }
+        }
         WM_NCCREATE => {
             if lparam != 0 {
                 let title_va = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get32(memory, 9);

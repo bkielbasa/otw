@@ -1,0 +1,2579 @@
+//! COMCTL32's tooltip control (tooltips_class32, TOOLTIPS_CLASS, #729): a
+//! topmost popup that shows a line or a few of text about the "tool" the
+//! pointer rests on.
+//!
+//! A program adds tools (TTM_ADDTOOLA/W): a rectangle of a window, or a
+//! whole window (TTF_IDISHWND), with text kept here as UTF-16 (an A
+//! message's through the code page), a string resource, or asked for
+//! when shown (LPSTR_TEXTCALLBACK: TTN_GETDISPINFOA/W to the tool's
+//! window, in the character set its WM_NOTIFYFORMAT answered, then to its
+//! parent if that gave nothing). The tooltip sees the pointer through the
+//! mouse messages relayed to it (TTM_RELAYEVENT, or its own subclass of
+//! the tool's window with TTF_SUBCLASS): resting on a tool for the
+//! initial delay shows it below the pointer (TTN_SHOW first), moving
+//! off it, a click or the autopop delay hides it (TTN_POP). A tracking
+//! tooltip (TTF_TRACK) shows where TTM_TRACKPOSITION says while
+//! TTM_TRACKACTIVATE holds it. TTM_SETMAXTIPWIDTH breaks its text into
+//! lines between words; TTS_BALLOON draws it as a balloon with a stem.
+//!
+//! A toolbar with TBSTYLE_TOOLTIPS and a status bar with SBT_TOOLTIPS make
+//! their own tooltip (`toolbar_message`, `status_message`): a tool for
+//! each button or part, its text asked of the toolbar's or status bar's
+//! parent (TTN_GETDISPINFO with the button's command).
+//!
+//! What the messages answer, the structure sizes it takes, the delays,
+//! where it shows and how big it is are Windows' as Wine's tests find
+//! them (dlls/comctl32/tests/tooltips.c), the behaviour Wine's
+//! tooltips.c and toolbar.c.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::{
+    gdi::sys_color,
+    gfx::{self, Rect, Region},
+    ttfont::FaceLine,
+    unicode, user,
+    x64::{Layout, View, F},
+    ApiContext, GuestMemory,
+};
+
+pub const TTM_ACTIVATE: u32 = 0x401;
+pub const TTM_SETDELAYTIME: u32 = 0x403;
+pub const TTM_ADDTOOLA: u32 = 0x404;
+pub const TTM_DELTOOLA: u32 = 0x405;
+pub const TTM_NEWTOOLRECTA: u32 = 0x406;
+pub const TTM_RELAYEVENT: u32 = 0x407;
+pub const TTM_GETTOOLINFOA: u32 = 0x408;
+pub const TTM_SETTOOLINFOA: u32 = 0x409;
+pub const TTM_HITTESTA: u32 = 0x40A;
+pub const TTM_GETTEXTA: u32 = 0x40B;
+pub const TTM_UPDATETIPTEXTA: u32 = 0x40C;
+pub const TTM_GETTOOLCOUNT: u32 = 0x40D;
+pub const TTM_ENUMTOOLSA: u32 = 0x40E;
+pub const TTM_GETCURRENTTOOLA: u32 = 0x40F;
+pub const TTM_WINDOWFROMPOINT: u32 = 0x410;
+pub const TTM_TRACKACTIVATE: u32 = 0x411;
+pub const TTM_TRACKPOSITION: u32 = 0x412;
+pub const TTM_SETTIPBKCOLOR: u32 = 0x413;
+pub const TTM_SETTIPTEXTCOLOR: u32 = 0x414;
+pub const TTM_GETDELAYTIME: u32 = 0x415;
+pub const TTM_GETTIPBKCOLOR: u32 = 0x416;
+pub const TTM_GETTIPTEXTCOLOR: u32 = 0x417;
+pub const TTM_SETMAXTIPWIDTH: u32 = 0x418;
+pub const TTM_GETMAXTIPWIDTH: u32 = 0x419;
+pub const TTM_SETMARGIN: u32 = 0x41A;
+pub const TTM_GETMARGIN: u32 = 0x41B;
+pub const TTM_POP: u32 = 0x41C;
+pub const TTM_UPDATE: u32 = 0x41D;
+pub const TTM_GETBUBBLESIZE: u32 = 0x41E;
+pub const TTM_ADJUSTRECT: u32 = 0x41F;
+pub const TTM_SETTITLEA: u32 = 0x420;
+pub const TTM_SETTITLEW: u32 = 0x421;
+pub const TTM_POPUP: u32 = 0x422;
+pub const TTM_GETTITLE: u32 = 0x423;
+pub const TTM_ADDTOOLW: u32 = 0x432;
+pub const TTM_DELTOOLW: u32 = 0x433;
+pub const TTM_NEWTOOLRECTW: u32 = 0x434;
+pub const TTM_GETTOOLINFOW: u32 = 0x435;
+pub const TTM_SETTOOLINFOW: u32 = 0x436;
+pub const TTM_HITTESTW: u32 = 0x437;
+pub const TTM_GETTEXTW: u32 = 0x438;
+pub const TTM_UPDATETIPTEXTW: u32 = 0x439;
+pub const TTM_ENUMTOOLSW: u32 = 0x43A;
+pub const TTM_GETCURRENTTOOLW: u32 = 0x43B;
+
+pub const TTF_IDISHWND: u32 = 0x1;
+pub const TTF_CENTERTIP: u32 = 0x2;
+pub const TTF_SUBCLASS: u32 = 0x10;
+pub const TTF_TRACK: u32 = 0x20;
+pub const TTF_ABSOLUTE: u32 = 0x80;
+pub const TTF_TRANSPARENT: u32 = 0x100;
+pub const TTF_DI_SETITEM: u32 = 0x8000;
+
+pub const TTS_ALWAYSTIP: u32 = 0x1;
+pub const TTS_NOPREFIX: u32 = 0x2;
+pub const TTS_BALLOON: u32 = 0x40;
+
+pub const TTDT_AUTOMATIC: u32 = 0;
+pub const TTDT_RESHOW: u32 = 1;
+pub const TTDT_AUTOPOP: u32 = 2;
+pub const TTDT_INITIAL: u32 = 3;
+
+pub const TTN_GETDISPINFOA: u32 = -520i32 as u32;
+pub const TTN_GETDISPINFOW: u32 = -530i32 as u32;
+pub const TTN_SHOW: u32 = -521i32 as u32;
+pub const TTN_POP: u32 = -522i32 as u32;
+/// NM_TOOLTIPSCREATED: a control made its tooltip (NMTOOLTIPSCREATED).
+pub const NM_TOOLTIPSCREATED: u32 = -19i32 as u32;
+/// TBN_GETINFOTIPA/W: a toolbar asks its parent for a button's tip first.
+pub const TBN_GETINFOTIPA: u32 = -718i32 as u32;
+pub const TBN_GETINFOTIPW: u32 = -719i32 as u32;
+
+/// SB_SETTIPTEXTA/W, SB_GETTIPTEXTA/W: a status bar part's tip.
+pub const SB_SETTIPTEXTA: u32 = 0x410;
+pub const SB_SETTIPTEXTW: u32 = 0x411;
+pub const SB_GETTIPTEXTA: u32 = 0x412;
+pub const SB_GETTIPTEXTW: u32 = 0x413;
+/// SB_GETTOOLTIPS? No such message: a status bar's tooltip is its own.
+pub const SBT_TOOLTIPS: u32 = 0x800;
+pub const TBSTYLE_TOOLTIPS: u32 = 0x100;
+const TB_GETTOOLTIPS: u32 = 0x423;
+const TB_SETTOOLTIPS: u32 = 0x424;
+const TBSTYLE_EX_MIXEDBUTTONS: u32 = 0x8;
+const BTNS_SHOWTEXT: u8 = 0x40;
+
+const WM_NOTIFY: u32 = 0x004E;
+const WM_NOTIFYFORMAT: u32 = 0x0055;
+const NF_QUERY: u32 = 3;
+const NFR_ANSI: u32 = 1;
+const NFR_UNICODE: u32 = 2;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_BORDER: u32 = 0x0080_0000;
+const WS_DLGFRAME: u32 = 0x0040_0000;
+const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
+const WS_EX_TOOLWINDOW: u32 = 0x80;
+const HWND_TOPMOST: u32 = 0xFFFF_FFFF;
+const SWP_NOSIZE: u32 = 0x1;
+const SWP_NOMOVE: u32 = 0x2;
+const SWP_NOZORDER: u32 = 0x4;
+const SWP_NOACTIVATE: u32 = 0x10;
+const SWP_SHOWWINDOW: u32 = 0x40;
+const SWP_HIDEWINDOW: u32 = 0x80;
+const HTTRANSPARENT: u32 = -1i32 as u32;
+
+/// The timers: the initial delay, autopop, and the check that the
+/// pointer is still on the tool shown.
+const TIMER_SHOW: u64 = 1;
+const TIMER_POP: u64 = 2;
+const TIMER_LEAVE: u64 = 3;
+
+/// GetDoubleClickTime: the delays follow from it (TTDT_AUTOMATIC).
+const DOUBLE_CLICK_TIME: u32 = 500;
+
+/// From the window's edge to the text, plain and as a balloon.
+pub const NORMAL_TEXT_MARGIN: i32 = 2;
+pub const BALLOON_TEXT_MARGIN: i32 = NORMAL_TEXT_MARGIN + 8;
+const BALLOON_ROUNDEDNESS: i32 = 20;
+pub const BALLOON_STEMHEIGHT: i32 = 13;
+const BALLOON_STEMWIDTH: i32 = 10;
+const BALLOON_STEMINDENT: i32 = 20;
+const BALLOON_TITLE_TEXT_SPACING: i32 = 8;
+/// The ANSI text TTM_GETTEXTA and TTM_ENUMTOOLSA give: 80 bytes at most.
+const MAX_TEXT_SIZE_A: usize = 80;
+/// INFOTIPSIZE: the longest tip text.
+const INFOTIPSIZE: usize = 1024;
+
+/// TTTOOLINFO: cbSize, uFlags, hwnd, uId, rect, hinst, lpszText, lParam,
+/// lpReserved.
+pub const TOOLINFO: Layout = Layout::new(&[F::D, F::D, F::P, F::P, F::A(4), F::P, F::P, F::P, F::P]);
+const TI_SIZE: usize = 0;
+const TI_FLAGS: usize = 1;
+const TI_HWND: usize = 2;
+const TI_ID: usize = 3;
+const TI_RECT: usize = 4;
+const TI_HINST: usize = 5;
+const TI_TEXT: usize = 6;
+const TI_LPARAM: usize = 7;
+#[cfg(test)]
+const TI_RESERVED: usize = 8;
+
+/// TTTOOLINFO_V1_SIZE (to lpszText), _V2_SIZE (lParam), _V3_SIZE (all).
+pub fn v1_size(x64: bool) -> u32 {
+    if x64 { 56 } else { 40 }
+}
+pub fn v2_size(x64: bool) -> u32 {
+    if x64 { 64 } else { 44 }
+}
+pub fn v3_size(x64: bool) -> u32 {
+    TOOLINFO.size(x64)
+}
+
+/// TTHITTESTINFO: hwnd, pt, then a TTTOOLINFO.
+const HITTESTINFO: Layout = Layout::new(&[F::P, F::D, F::D, F::AlignP, F::D]);
+
+/// NMTTDISPINFOA/W: NMHDR, lpszText, szText[80], hinst, uFlags, lParam.
+pub const DISPINFO_A: Layout = Layout::new(&[F::P, F::P, F::D, F::P, F::Bytes(80), F::P, F::D, F::P]);
+pub const DISPINFO_W: Layout = Layout::new(&[F::P, F::P, F::D, F::P, F::Bytes(160), F::P, F::D, F::P]);
+pub const DI_CODE: usize = 2;
+pub const DI_TEXT: usize = 3;
+pub const DI_SZTEXT: usize = 4;
+pub const DI_HINST: usize = 5;
+pub const DI_FLAGS: usize = 6;
+pub const DI_LPARAM: usize = 7;
+
+/// NMTBGETINFOTIP: NMHDR, pszText, cchTextMax, iItem, lParam.
+const GETINFOTIP: Layout = Layout::new(&[F::P, F::P, F::D, F::P, F::D, F::D, F::P]);
+/// NMTOOLTIPSCREATED: NMHDR, hwndToolTips.
+const TOOLTIPSCREATED: Layout = Layout::new(&[F::P, F::P, F::D, F::P]);
+
+/// What a tool's text is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TipText {
+    #[default]
+    None,
+    /// LPSTR_TEXTCALLBACK: asked for when shown.
+    Callback,
+    /// A string resource of the tool's hinst.
+    Resource(u32),
+    Units(Vec<u16>),
+}
+
+/// A tool.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tool {
+    pub flags: u32,
+    /// TTF_SUBCLASS and TTF_IDISHWND as added: the subclass made then.
+    pub internal: u32,
+    pub hwnd: u32,
+    pub id: u64,
+    pub rect: Rect,
+    pub hinst: u32,
+    pub text: TipText,
+    pub lparam: u64,
+    /// TTN_GETDISPINFOW (the tool's window answered NFR_UNICODE), else A.
+    pub wide: bool,
+}
+
+impl Tool {
+    /// The window the tool is (TTF_IDISHWND) or is in.
+    pub fn window(&self) -> u32 {
+        if self.flags & TTF_IDISHWND != 0 { self.id as u32 } else { self.hwnd }
+    }
+}
+
+/// A tooltip's state.
+#[derive(Clone, Debug)]
+pub struct Tooltip {
+    pub tools: Vec<Tool>,
+    pub active: bool,
+    pub tracking: bool,
+    /// TTM_SETMAXTIPWIDTH (-1: one line).
+    pub max_width: i32,
+    /// The tool under the pointer at the last mouse move.
+    pub tool: Option<usize>,
+    /// The tool shown.
+    pub current: Option<usize>,
+    pub track_tool: Option<usize>,
+    pub reshow: u32,
+    pub autopop: u32,
+    pub initial: u32,
+    pub margin: Rect,
+    /// COLORREFs.
+    pub back: u32,
+    pub fore: u32,
+    pub track_pos: (i32, i32),
+    /// The text shown.
+    pub text: Vec<u16>,
+    pub title: Vec<u16>,
+    pub title_icon: u32,
+    /// The balloon is below its tool (its stem at the top).
+    pub below: bool,
+    /// The balloon's stem's tip, from the window's left.
+    pub stem: i32,
+    pub font: u32,
+}
+
+impl Default for Tooltip {
+    fn default() -> Self {
+        let mut tip = Self {
+            tools: Vec::new(),
+            active: true,
+            tracking: false,
+            max_width: -1,
+            tool: None,
+            current: None,
+            track_tool: None,
+            reshow: 0,
+            autopop: 0,
+            initial: 0,
+            margin: Rect::default(),
+            back: gfx::rgb_to_colorref(sys_color(24)),
+            fore: gfx::rgb_to_colorref(sys_color(23)),
+            track_pos: (0, 0),
+            text: Vec::new(),
+            title: Vec::new(),
+            title_icon: 0,
+            below: true,
+            stem: 0,
+            font: 0,
+        };
+        tip.set_delay(TTDT_AUTOMATIC, 0);
+        tip
+    }
+}
+
+impl Tooltip {
+    /// TTM_SETDELAYTIME: TTDT_AUTOMATIC sets all three from one (the
+    /// reshow a fifth, autopop ten times); a negative time is the default.
+    pub fn set_delay(&mut self, which: u32, time: i32) {
+        match which {
+            TTDT_AUTOMATIC => {
+                let time = if time <= 0 { DOUBLE_CLICK_TIME as i32 } else { time };
+                self.reshow = (time / 5) as u32;
+                self.autopop = (time * 10) as u32;
+                self.initial = time as u32;
+            }
+            TTDT_RESHOW => self.reshow = if time < 0 { DOUBLE_CLICK_TIME / 5 } else { time as u32 },
+            TTDT_AUTOPOP => self.autopop = if time < 0 { DOUBLE_CLICK_TIME * 10 } else { time as u32 },
+            TTDT_INITIAL => self.initial = if time < 0 { DOUBLE_CLICK_TIME } else { time as u32 },
+            _ => {}
+        }
+    }
+
+    /// TTM_GETDELAYTIME (TTDT_AUTOMATIC gives the initial), -1 for another.
+    pub fn delay(&self, which: u32) -> u32 {
+        match which {
+            TTDT_RESHOW => self.reshow,
+            TTDT_AUTOPOP => self.autopop,
+            TTDT_INITIAL | TTDT_AUTOMATIC => self.initial,
+            _ => u32::MAX,
+        }
+    }
+
+    /// The tool a TTTOOLINFO names: by window and id, else (TTF_IDISHWND)
+    /// by id alone.
+    pub fn find(&self, hwnd: u32, id: u64) -> Option<usize> {
+        self.tools
+            .iter()
+            .position(|t| t.flags & TTF_IDISHWND == 0 && t.hwnd == hwnd && t.id == id)
+            .or_else(|| self.tools.iter().position(|t| t.flags & TTF_IDISHWND != 0 && t.id == id))
+    }
+
+    /// The tool at (x, y) of window `hwnd`'s client area: a rectangle of
+    /// it, else the window itself (TTF_IDISHWND).
+    pub fn tool_at(&self, hwnd: u32, x: i32, y: i32) -> Option<usize> {
+        self.tools
+            .iter()
+            .position(|t| t.flags & TTF_IDISHWND == 0 && t.hwnd == hwnd && t.rect.contains(x, y))
+            .or_else(|| self.tools.iter().position(|t| t.flags & TTF_IDISHWND != 0 && t.id as u32 == hwnd))
+    }
+
+    /// A tool gone: the indexes after it one less, its own none.
+    fn remove(&mut self, index: usize) -> Tool {
+        let tool = self.tools.remove(index);
+        let shift = |slot: &mut Option<usize>| {
+            *slot = match *slot {
+                Some(i) if i == index => None,
+                Some(i) if i > index => Some(i - 1),
+                other => other,
+            }
+        };
+        shift(&mut self.tool);
+        shift(&mut self.track_tool);
+        shift(&mut self.current);
+        tool
+    }
+}
+
+/// The tooltips a control made itself (a toolbar's, a status bar's) and
+/// what SB_SETTIPTEXT gave a status bar's parts.
+#[derive(Clone, Debug, Default)]
+pub struct ControlTip {
+    pub tip: u32,
+    pub texts: std::collections::HashMap<u32, Vec<u16>>,
+}
+
+pub fn with_tip<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Tooltip) -> R) -> R {
+    let mut shared = ctx.shared.borrow_mut();
+    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tooltips.entry(hwnd).or_default())
+}
+
+pub fn is_tooltip(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.ext.find::<crate::win32::comctl32::Controls>().is_some_and(|c| c.tooltips.contains_key(&hwnd))
+}
+
+fn control_tip(ctx: &ApiContext, control: u32) -> Option<ControlTip> {
+    ctx.shared.borrow().gui.ext.find::<crate::win32::comctl32::Controls>().and_then(|c| c.control_tips.get(&control).cloned())
+}
+
+fn with_control_tip<R>(ctx: &ApiContext, control: u32, f: impl FnOnce(&mut ControlTip) -> R) -> R {
+    let mut shared = ctx.shared.borrow_mut();
+    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().control_tips.entry(control).or_default())
+}
+
+fn exists(ctx: &ApiContext, hwnd: u32) -> bool {
+    hwnd != 0 && ctx.shared.borrow().gui.window(hwnd).is_some()
+}
+
+fn style_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.style)
+}
+
+fn set_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, id: u64, interval: u32) {
+    let thread = memory.current_thread();
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.timers.retain(|t| !(t.hwnd == hwnd && t.id == id));
+    let due = shared.ticks() + u64::from(interval);
+    shared.gui.timers.push(crate::win32::GuestTimer { hwnd, thread, id, interval, proc_va: 0, due });
+}
+
+fn kill_timer(ctx: &ApiContext, hwnd: u32, id: u64) {
+    ctx.shared.borrow_mut().gui.timers.retain(|t| !(t.hwnd == hwnd && t.id == id));
+}
+
+/// Whether the tooltip's timer `id` runs (for the tests).
+pub fn has_timer(ctx: &ApiContext, hwnd: u32, id: u64) -> bool {
+    ctx.shared.borrow().gui.timers.iter().any(|t| t.hwnd == hwnd && t.id == id)
+}
+
+/// LPSTR_TEXTCALLBACK in the process's pointer size.
+fn callback_ptr(x64: bool) -> u64 {
+    if x64 { u64::MAX } else { u64::from(u32::MAX) }
+}
+
+/// A text pointer as a tool's text: none, the callback, a resource id
+/// (below 0x10000), else the string (W or A).
+fn text_of(memory: &mut dyn GuestMemory, raw: u64, wide: bool) -> TipText {
+    let x64 = memory.ptr_size() == 8;
+    if raw == 0 {
+        TipText::None
+    } else if raw == callback_ptr(x64) {
+        TipText::Callback
+    } else if raw < 0x10000 {
+        TipText::Resource(raw as u32)
+    } else if wide {
+        TipText::Units(unicode::read_wstr(memory, raw as u32))
+    } else {
+        TipText::Units(unicode::ansi_to_wide(&crate::win32::read_cstr(memory, raw as u32)))
+    }
+}
+
+/// A TTTOOLINFO's size and the tool it describes (the text read only
+/// when its size has lpszText, lParam when it has that).
+fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (u32, Tool) {
+    let x64 = memory.ptr_size() == 8;
+    let view = View::new(memory, &TOOLINFO, va);
+    let size = view.get32(memory, TI_SIZE);
+    let rect = crate::win32::gdi::read_rect(memory, view.at(TI_RECT)).unwrap_or_default();
+    let mut tool = Tool {
+        flags: view.get32(memory, TI_FLAGS),
+        hwnd: view.get32(memory, TI_HWND),
+        id: view.get(memory, TI_ID),
+        rect,
+        hinst: view.get32(memory, TI_HINST),
+        ..Tool::default()
+    };
+    if size >= v1_size(x64) {
+        let raw = view.get(memory, TI_TEXT);
+        tool.text = text_of(memory, raw, wide);
+    }
+    if size >= v2_size(x64) {
+        tool.lparam = view.get(memory, TI_LPARAM);
+    }
+    (size, tool)
+}
+
+/// The tool given back in a TTTOOLINFO (Wine's TOOLTIPS_CopyInfoT): its
+/// text copied into lpszText's buffer if there is one (an ANSI one 80
+/// bytes at most), a callback, resource id or none given as that;
+/// lParam with a size that has it; lpReserved left alone.
+fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool) {
+    let x64 = memory.ptr_size() == 8;
+    let view = View::new(memory, &TOOLINFO, va);
+    let size = view.get32(memory, TI_SIZE);
+    view.set(memory, TI_FLAGS, tool.flags);
+    view.set(memory, TI_HWND, tool.hwnd);
+    view.set_wide(memory, TI_ID, tool.id);
+    let _ = crate::win32::gdi::write_rect(memory, view.at(TI_RECT), tool.rect);
+    view.set(memory, TI_HINST, tool.hinst);
+    let buffer = view.get(memory, TI_TEXT);
+    if buffer != 0 {
+        match &tool.text {
+            TipText::None => view.set(memory, TI_TEXT, 0),
+            TipText::Callback => view.set_wide(memory, TI_TEXT, callback_ptr(x64)),
+            TipText::Resource(id) => view.set(memory, TI_TEXT, *id),
+            TipText::Units(units) => write_text(memory, buffer as u32, units, wide),
+        }
+    }
+    if size >= v2_size(x64) {
+        view.set_wide(memory, TI_LPARAM, tool.lparam);
+    }
+}
+
+/// Text into a TTTOOLINFO's buffer: a W one whole, an A one through the
+/// code page, 80 bytes at most (no terminator when it is cut there).
+fn write_text(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool) {
+    if wide {
+        unicode::write_wide(memory, va, units, true);
+    } else {
+        let mut bytes = unicode::wide_to_ansi(units);
+        bytes.push(0);
+        bytes.truncate(MAX_TEXT_SIZE_A);
+        let _ = memory.write_bytes(va, &bytes);
+    }
+}
+
+/// A string resource (LoadStringW), empty if there is none.
+fn load_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hinst: u32, id: u32) -> Vec<u16> {
+    let capacity = INFOTIPSIZE as u32;
+    let buffer = user::scratch(ctx, capacity * 2);
+    if buffer == 0 {
+        return Vec::new();
+    }
+    let _ = memory.write_bytes(buffer, &[0, 0]);
+    let name = crate::kernel::pe::ImportName::ByName("LoadStringW".into());
+    let length = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, &[hinst, id & 0xFFFF, buffer, capacity], 0).map_or(0, |o| o.value);
+    let text = if length == 0 { Vec::new() } else { unicode::read_wstr(memory, buffer) };
+    user::free_scratch(ctx, buffer);
+    text
+}
+
+/// The text TTN_GETDISPINFO left: a resource of its hinst, none, or the
+/// string lpszText points at (szText in it, or the program's own).
+fn dispinfo_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, wide: bool) -> (TipText, Vec<u16>) {
+    let view = View::new(memory, if wide { &DISPINFO_W } else { &DISPINFO_A }, block);
+    let raw = view.get(memory, DI_TEXT);
+    let hinst = view.get32(memory, DI_HINST);
+    match text_of(memory, raw, wide) {
+        TipText::Resource(id) => {
+            let text = load_string(ctx, memory, hinst, id);
+            (TipText::Resource(id), text)
+        }
+        TipText::Units(units) => {
+            let units: Vec<u16> = units.into_iter().take(INFOTIPSIZE - 1).collect();
+            (TipText::Units(units.clone()), units)
+        }
+        // (A callback again: Wine's "recursive text callback", nothing.)
+        other => (other, Vec::new()),
+    }
+}
+
+/// An NMTTDISPINFO in guest memory, zeroed, its lpszText at its szText.
+fn new_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, id: u64, code: u32, flags: u32, lparam: u64, wide: bool) -> u32 {
+    let layout = if wide { &DISPINFO_W } else { &DISPINFO_A };
+    let size = layout.size(memory.ptr_size() == 8);
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let view = View::new(memory, layout, block);
+    view.set(memory, 0, from);
+    view.set_wide(memory, 1, id);
+    view.set(memory, DI_CODE, code);
+    let text = view.at(DI_SZTEXT);
+    view.set(memory, DI_TEXT, text);
+    view.set(memory, DI_FLAGS, flags);
+    view.set_wide(memory, DI_LPARAM, lparam);
+    block
+}
+
+/// TTN_GETDISPINFOA/W for a callback tool, sent to the tool's window, and
+/// to its parent if that left no text (as native comctl32 does): the
+/// text; with TTF_DI_SETITEM the tool keeps it.
+fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Vec<u16> {
+    let Some(tool) = with_tip(ctx, hwnd, |t| t.tools.get(index).cloned()) else { return Vec::new() };
+    let wide = tool.wide;
+    let code = if wide { TTN_GETDISPINFOW } else { TTN_GETDISPINFOA };
+    let block = new_dispinfo(ctx, memory, hwnd, tool.id, code, tool.flags, tool.lparam, wide);
+    if block == 0 {
+        return Vec::new();
+    }
+    user::send(ctx, memory, tool.hwnd, WM_NOTIFY, tool.id as u32, block);
+    let (kept, mut text) = dispinfo_text(ctx, memory, block, wide);
+    let layout = if wide { &DISPINFO_W } else { &DISPINFO_A };
+    let view = View::new(memory, layout, block);
+    if view.get32(memory, DI_FLAGS) & TTF_DI_SETITEM != 0 && matches!(kept, TipText::Resource(_) | TipText::Units(_)) {
+        let hinst = view.get32(memory, DI_HINST);
+        with_tip(ctx, hwnd, |t| {
+            if let Some(tool) = t.tools.get_mut(index) {
+                tool.text = match &kept {
+                    TipText::Resource(_) => {
+                        tool.hinst = hinst;
+                        kept.clone()
+                    }
+                    _ => {
+                        tool.hinst = 0;
+                        TipText::Units(text.clone())
+                    }
+                };
+            }
+        });
+    }
+    if text.is_empty() {
+        let parent = {
+            let shared = ctx.shared.borrow();
+            shared.gui.window(tool.hwnd).map_or(0, |w| if w.parent != 0 { w.parent } else { w.owner })
+        };
+        if parent != 0 {
+            user::send(ctx, memory, parent, WM_NOTIFY, tool.id as u32, block);
+            text = dispinfo_text(ctx, memory, block, wide).1;
+        }
+    }
+    user::free_scratch(ctx, block);
+    text
+}
+
+/// The text a tool shows (Wine's TOOLTIPS_GetTipText): its own, a
+/// resource, or asked for; cut at a tab unless TTS_NOPREFIX.
+pub fn tip_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Vec<u16> {
+    let Some(tool) = with_tip(ctx, hwnd, |t| t.tools.get(index).cloned()) else { return Vec::new() };
+    let mut text = match &tool.text {
+        TipText::None => Vec::new(),
+        TipText::Resource(id) => load_string(ctx, memory, tool.hinst, *id),
+        TipText::Callback => get_dispinfo(ctx, memory, hwnd, index),
+        TipText::Units(units) => units.iter().copied().take(INFOTIPSIZE - 1).collect(),
+    };
+    if style_of(ctx, hwnd) & TTS_NOPREFIX == 0 {
+        if let Some(tab) = text.iter().position(|&u| u == u16::from(b'\t')) {
+            text.truncate(tab);
+        }
+    }
+    text
+}
+
+/// The lines DrawText makes of a tip (DT_EXTERNALLEADING, DT_WORDBREAK
+/// with a width): broken at each line feed (a carriage return before it
+/// dropped), and with `max_width` between words where a line would be
+/// wider (a word wider alone stays whole); '&' prefixes taken out unless
+/// `no_prefix` ("&&" is one '&').
+pub fn tip_lines(text: &[u16], width_of: &mut dyn FnMut(&[u16]) -> i32, max_width: Option<i32>, no_prefix: bool) -> Vec<Vec<u16>> {
+    let amp = u16::from(b'&');
+    let mut shown = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if !no_prefix && text[i] == amp {
+            i += 1;
+            if i < text.len() {
+                shown.push(text[i]);
+            }
+        } else {
+            shown.push(text[i]);
+        }
+        i += 1;
+    }
+    let mut lines = Vec::new();
+    for paragraph in shown.split(|&u| u == u16::from(b'\n')) {
+        let paragraph: &[u16] = match paragraph.last() {
+            Some(&u) if u == u16::from(b'\r') => &paragraph[..paragraph.len() - 1],
+            _ => paragraph,
+        };
+        let Some(max) = max_width else {
+            lines.push(paragraph.to_vec());
+            continue;
+        };
+        let mut line: Vec<u16> = Vec::new();
+        for word in paragraph.split(|&u| u == u16::from(b' ')) {
+            if line.is_empty() {
+                line.extend_from_slice(word);
+                continue;
+            }
+            let mut candidate = line.clone();
+            candidate.push(u16::from(b' '));
+            candidate.extend_from_slice(word);
+            if width_of(&candidate) <= max {
+                line = candidate;
+            } else {
+                lines.push(core::mem::take(&mut line));
+                line.extend_from_slice(word);
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// The face a tip is drawn in (the status font's size) and its title's.
+fn faces() -> (&'static gfx::FontFace, &'static gfx::FontFace) {
+    (gfx::pick_face(13, false), gfx::pick_face(13, true))
+}
+
+/// A tip's text laid out: its lines in the face, the text's width and
+/// height (DrawText's DT_CALCRECT).
+fn layout_text(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> (Vec<FaceLine>, i32, i32) {
+    let (face, _) = faces();
+    let (max_width, no_prefix) = (with_tip(ctx, hwnd, |t| t.max_width), style_of(ctx, hwnd) & TTS_NOPREFIX != 0);
+    let mut width_of = |units: &[u16]| FaceLine::new(ctx, face, units).width(face);
+    let lines = tip_lines(text, &mut width_of, (max_width > -1).then_some(max_width), no_prefix);
+    let laid: Vec<FaceLine> = lines.iter().map(|l| FaceLine::new(ctx, face, l)).collect();
+    let width = laid.iter().map(|l| l.width(face)).max().unwrap_or(0);
+    (laid, width, lines.len() as i32 * face.height)
+}
+
+/// The tip's client size for its text (Wine's TOOLTIPS_CalcTipSize): the
+/// text and the margins; a balloon's (or a titled one's) wider margins,
+/// its title above and room for its stem.
+pub fn tip_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let (text, title, margin) = with_tip(ctx, hwnd, |t| (t.text.clone(), t.title.clone(), t.margin));
+    let (_, width, height) = layout_text(ctx, hwnd, &text);
+    let balloon = style_of(ctx, hwnd) & TTS_BALLOON != 0;
+    if balloon || !title.is_empty() {
+        let (_, bold) = faces();
+        let (title_w, title_h) = if title.is_empty() { (0, 0) } else { (FaceLine::new(ctx, bold, &title).width(bold), bold.height + BALLOON_TITLE_TEXT_SPACING) };
+        (
+            width.max(title_w) + 2 * BALLOON_TEXT_MARGIN + margin.left + margin.right,
+            title_h + height + 2 * BALLOON_TEXT_MARGIN + margin.top + margin.bottom + BALLOON_STEMHEIGHT,
+        )
+    } else {
+        (width + 2 * NORMAL_TEXT_MARGIN + margin.left + margin.right, height + 2 * NORMAL_TEXT_MARGIN + margin.top + margin.bottom)
+    }
+}
+
+/// A tool's rectangle on the screen.
+fn tool_screen_rect(ctx: &ApiContext, tool: &Tool) -> Rect {
+    let shared = ctx.shared.borrow();
+    if tool.flags & TTF_IDISHWND != 0 {
+        return user::window_screen_rect(&shared.gui, tool.id as u32);
+    }
+    let (x, y) = user::client_screen_origin(&shared.gui, tool.hwnd);
+    tool.rect.offset(x, y)
+}
+
+/// The work area (the screen above the taskbar).
+fn work_area(ctx: &ApiContext) -> Rect {
+    let (w, h) = ctx.shared.borrow().gui.screen;
+    Rect::new(0, 0, w, h - user::TASKBAR_HEIGHT)
+}
+
+/// Where a tip of `size` (its window's) shows for `tool` (Wine's
+/// TOOLTIPS_Show): a tracking one at the track position (centred on it
+/// with TTF_CENTERTIP; not on the tool unless TTF_ABSOLUTE); else centred
+/// below the tool with TTF_CENTERTIP, or 20 pixels below the pointer;
+/// kept inside the work area, above the tool when it would go past its
+/// bottom. Also whether a balloon is below, and its stem's x on the
+/// screen.
+#[allow(clippy::too_many_arguments)]
+pub fn placement(tool: &Tool, tool_rect: Rect, size: (i32, i32), track: Option<(i32, i32)>, cursor: (i32, i32), balloon: bool, work: Rect, screen_height: i32) -> (Rect, bool, i32) {
+    let (cx, cy) = size;
+    let (mut left, mut top, below, stem);
+    if let (Some((tx, ty)), true) = (track, tool.flags & TTF_TRACK != 0) {
+        left = tx;
+        top = ty;
+        stem = tx;
+        if tool.flags & TTF_CENTERTIP != 0 {
+            left -= cx / 2;
+            if !balloon {
+                top -= cy / 2;
+            }
+        }
+        below = ty + cy <= screen_height;
+        if !below {
+            top -= cy;
+        }
+        if tool.flags & TTF_ABSOLUTE == 0 {
+            if balloon {
+                left -= BALLOON_STEMINDENT;
+            } else if left + cx > tool_rect.left && left < tool_rect.right && top + cy > tool_rect.top && top < tool_rect.bottom {
+                // Smart placement: beside the tool, not on it.
+                left = tool_rect.right;
+            }
+        }
+    } else if tool.flags & TTF_CENTERTIP != 0 {
+        left = (tool_rect.left + tool_rect.right - cx) / 2;
+        if balloon {
+            stem = tool_rect.left + tool_rect.width() / 2;
+            if tool_rect.bottom + cy > screen_height {
+                top = tool_rect.top - cy;
+                below = false;
+            } else {
+                top = tool_rect.bottom;
+                below = true;
+            }
+            left = (left - BALLOON_STEMINDENT).max(0);
+        } else {
+            top = tool_rect.bottom + 2;
+            below = true;
+            stem = 0;
+        }
+    } else {
+        left = cursor.0;
+        top = cursor.1;
+        stem = left;
+        if balloon {
+            if top - cy >= 0 {
+                top -= cy;
+                below = false;
+            } else {
+                below = true;
+                top += 20;
+            }
+            left = (left - BALLOON_STEMINDENT).max(0);
+        } else {
+            top += 20;
+            below = true;
+        }
+    }
+    let mut rect = Rect::sized(left, top, cx, cy);
+    if rect.right > work.right {
+        rect.left -= rect.right - work.right + 2;
+        rect.right = work.right - 2;
+    }
+    if rect.left < work.left {
+        rect.left = work.left;
+    }
+    if rect.bottom > work.bottom {
+        rect.bottom = tool_rect.top - 2;
+        rect.top = rect.bottom - cy;
+    }
+    (Rect::sized(rect.left, rect.top, cx, cy), below, stem)
+}
+
+/// A balloon's window region (Wine's): a rounded rectangle, its stem a
+/// triangle out of the top (below its tool) or the bottom, pointing at
+/// `stem` from the window's left.
+pub fn balloon_region(width: i32, height: i32, below: bool, stem: i32) -> Region {
+    let (body_top, body_bottom) = if below { (BALLOON_STEMHEIGHT, height) } else { (0, height - BALLOON_STEMHEIGHT) };
+    let mut region = Region::round_rect(0, body_top, width, body_bottom, BALLOON_ROUNDEDNESS, BALLOON_ROUNDEDNESS);
+    // The stem's base and tip.
+    let (base_x, base_y, tip_y) = if below {
+        let mut b0 = BALLOON_STEMINDENT.max(stem - BALLOON_STEMWIDTH / 2);
+        if b0 + BALLOON_STEMWIDTH > width - BALLOON_STEMINDENT {
+            b0 = width - BALLOON_STEMINDENT - BALLOON_STEMWIDTH;
+        }
+        (b0, BALLOON_STEMHEIGHT, 0)
+    } else {
+        let mut b0 = BALLOON_STEMINDENT.max(stem - BALLOON_STEMWIDTH / 2);
+        if b0 + BALLOON_STEMWIDTH > width - BALLOON_STEMINDENT {
+            b0 = width - BALLOON_STEMINDENT - BALLOON_STEMWIDTH;
+        }
+        (b0, height - BALLOON_STEMHEIGHT, height)
+    };
+    let rows = (base_y - tip_y).abs();
+    for step in 0..rows {
+        // From the tip (step 0) to the base.
+        let y = if below { tip_y + step } else { tip_y - 1 - step };
+        let along = step + 1;
+        let l = stem + (base_x - stem) * along / rows;
+        let r = stem + (base_x + BALLOON_STEMWIDTH - stem) * along / rows;
+        let (l, r) = (l.min(r), l.max(r).max(l.min(r) + 1));
+        region = region.union_rect(&Rect::new(l, y, r, y + 1));
+    }
+    region
+}
+
+/// Show the tip of the tool under the pointer, or (`track`) the tracking
+/// tool (Wine's TOOLTIPS_Show): its text got, nothing without any; sized
+/// and placed, TTN_SHOW sent to the tool's window (which may move it),
+/// then shown topmost without activating; the autopop and leave timers
+/// started for a tip that is not tracking.
+pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, track: bool) {
+    let index = with_tip(ctx, hwnd, |t| if track { t.track_tool } else { t.tool });
+    let Some(index) = index else { return };
+    let previous = with_tip(ctx, hwnd, |t| {
+        let previous = t.current;
+        if !track {
+            t.current = t.tool;
+        }
+        previous
+    });
+    let text = tip_text(ctx, memory, hwnd, index);
+    trace(format_args!("{hwnd:#x} show tool {index}: {:?}", String::from_utf16_lossy(&text)));
+    if text.is_empty() {
+        with_tip(ctx, hwnd, |t| t.current = previous);
+        return;
+    }
+    let Some(tool) = with_tip(ctx, hwnd, |t| {
+        t.text = text.clone();
+        t.tools.get(index).cloned()
+    }) else {
+        return;
+    };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let shown = &mut shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tips_shown;
+        if shown.last() != Some(&text) {
+            if shown.len() >= 16 {
+                shown.remove(0);
+            }
+            shown.push(text.clone());
+        }
+    }
+    let (cx, cy) = tip_size(ctx, hwnd);
+    let (style, ex_style) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.style, w.ex_style));
+    let balloon = style & TTS_BALLOON != 0;
+    let tool_rect = tool_screen_rect(ctx, &tool);
+    let (cursor, screen_height) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.cursor, shared.gui.screen.1)
+    };
+    let track_pos = with_tip(ctx, hwnd, |t| t.track_pos);
+    let (rect, below, stem) = placement(&tool, tool_rect, (cx, cy), track.then_some(track_pos), cursor, balloon, work_area(ctx), screen_height);
+    // AdjustWindowRectEx: the border round the text.
+    let (l, t, r, b) = user::nc_insets_for(style, ex_style, false);
+    let window = Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b);
+    with_tip(ctx, hwnd, |t| {
+        t.below = below;
+        t.stem = stem - window.left;
+    });
+    if balloon {
+        let region = balloon_region(window.width(), window.height(), below, stem - window.left);
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.region = Some(region);
+        }
+    }
+    user::set_window_pos(ctx, memory, hwnd, 0, window.left, window.top, window.width(), window.height(), SWP_NOZORDER | SWP_NOACTIVATE);
+    notify(ctx, memory, hwnd, &tool, TTN_SHOW);
+    user::set_window_pos(ctx, memory, hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::invalidate(&mut shared.gui, hwnd, None, true, false);
+        shared.gui.mark_dirty();
+    }
+    user::update_window(ctx, memory, hwnd);
+    if !track {
+        let (autopop, reshow) = with_tip(ctx, hwnd, |t| (t.autopop, t.reshow));
+        set_timer(ctx, memory, hwnd, TIMER_POP, autopop);
+        set_timer(ctx, memory, hwnd, TIMER_LEAVE, reshow);
+    }
+}
+
+/// TTN_SHOW or TTN_POP (an NMHDR) to the tool's window.
+fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, tool: &Tool, code: u32) -> u32 {
+    let size = crate::win32::x64::NMHDR.size(memory.ptr_size() == 8);
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let view = View::new(memory, &crate::win32::x64::NMHDR, block);
+    view.set(memory, 0, hwnd);
+    view.set_wide(memory, 1, tool.id);
+    view.set(memory, 2, code);
+    let result = user::send(ctx, memory, tool.hwnd, WM_NOTIFY, tool.id as u32, block);
+    user::free_scratch(ctx, block);
+    result
+}
+
+/// Hide the tip shown (Wine's TOOLTIPS_Hide): TTN_POP to its tool's
+/// window, then hidden.
+pub fn hide(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some(tool) = with_tip(ctx, hwnd, |t| t.current.and_then(|i| t.tools.get(i).cloned())) else {
+        return;
+    };
+    kill_timer(ctx, hwnd, TIMER_POP);
+    notify(ctx, memory, hwnd, &tool, TTN_POP);
+    with_tip(ctx, hwnd, |t| t.current = None);
+    user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_HIDEWINDOW | SWP_NOACTIVATE);
+}
+
+/// Hide a tracking tip (TTN_POP to its tool's window).
+fn track_hide(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some(tool) = with_tip(ctx, hwnd, |t| t.track_tool.and_then(|i| t.tools.get(i).cloned())) else {
+        return;
+    };
+    notify(ctx, memory, hwnd, &tool, TTN_POP);
+    user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_HIDEWINDOW | SWP_NOACTIVATE);
+}
+
+/// OTW_TRACE_TOOLTIPS: what tooltips are asked and do.
+fn trace(what: core::fmt::Arguments) {
+    if std::env::var_os("OTW_TRACE_TOOLTIPS").is_some() {
+        eprintln!("[tooltip] {what}");
+    }
+}
+
+/// The window under a screen point (WindowFromPoint).
+fn window_from_point(ctx: &ApiContext, x: i32, y: i32) -> u32 {
+    let shared = ctx.shared.borrow();
+    match user::top_level_at(&shared.gui, x, y) {
+        Some(top) => user::child_at(&shared.gui, top, x, y),
+        None => 0,
+    }
+}
+
+/// The tool under the pointer now (Wine's TOOLTIPS_CheckTool); with
+/// `show_test` and without TTS_ALWAYSTIP, only one in the active window.
+fn check_tool(ctx: &ApiContext, hwnd: u32, show_test: bool) -> Option<usize> {
+    let (x, y) = ctx.shared.borrow().gui.cursor;
+    let under = window_from_point(ctx, x, y);
+    if under == 0 {
+        return None;
+    }
+    let (ox, oy) = user::client_screen_origin(&ctx.shared.borrow().gui, under);
+    let index = with_tip(ctx, hwnd, |t| t.tool_at(under, x - ox, y - oy))?;
+    if style_of(ctx, hwnd) & TTS_ALWAYSTIP == 0 && show_test {
+        let window = with_tip(ctx, hwnd, |t| t.tools[index].window());
+        let shared = ctx.shared.borrow();
+        let active = shared.gui.active_hwnd;
+        if active == 0 || (window != active && !user::is_descendant(&shared.gui, window, active)) {
+            return None;
+        }
+    }
+    Some(index)
+}
+
+/// A mouse message relayed (TTM_RELAYEVENT, the subclass): a button
+/// hides the tip; a move onto a tool starts the initial delay (the
+/// reshow delay from another tool, the tip of that one hidden), off all
+/// tools hides it, on the tool shown starts autopop again (Wine's
+/// TOOLTIPS_RelayEvent).
+pub fn relay(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, from: u32, msg: u32, lparam: u32) {
+    match msg {
+        // WM_LBUTTONDOWN/UP, WM_MBUTTONDOWN/UP, WM_RBUTTONDOWN/UP.
+        0x0201 | 0x0202 | 0x0207 | 0x0208 | 0x0204 | 0x0205 => hide(ctx, memory, hwnd),
+        WM_MOUSEMOVE => {
+            let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+            let (old, new, current, active, initial, reshow, autopop) = with_tip(ctx, hwnd, |t| {
+                let old = t.tool;
+                t.tool = t.tool_at(from, x, y);
+                (old, t.tool, t.current, t.active, t.initial, t.reshow, t.autopop)
+            });
+            trace(format_args!("{hwnd:#x} relay move {from:#x} ({x},{y}): tool {old:?} -> {new:?}, active {active}"));
+            if new != old {
+                if new.is_none() {
+                    hide(ctx, memory, hwnd);
+                    kill_timer(ctx, hwnd, TIMER_LEAVE);
+                } else if old.is_none() {
+                    if active {
+                        set_timer(ctx, memory, hwnd, TIMER_SHOW, initial);
+                    }
+                } else {
+                    hide(ctx, memory, hwnd);
+                    kill_timer(ctx, hwnd, TIMER_LEAVE);
+                    if active {
+                        set_timer(ctx, memory, hwnd, TIMER_SHOW, reshow);
+                    }
+                }
+            } else if current.is_some() {
+                set_timer(ctx, memory, hwnd, TIMER_POP, autopop);
+            } else if new.is_some() && active {
+                // The last try showed nothing: try again.
+                set_timer(ctx, memory, hwnd, TIMER_SHOW, initial);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// WM_TIMER: the initial delay over, show the tool if the pointer is
+/// still on it; autopop hides; the leave check hides the tip when the
+/// pointer went off its tool (Wine's TOOLTIPS_Timer).
+fn timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, id: u64) {
+    match id {
+        TIMER_SHOW => {
+            kill_timer(ctx, hwnd, TIMER_SHOW);
+            let old = with_tip(ctx, hwnd, |t| t.tool);
+            let now = check_tool(ctx, hwnd, true);
+            with_tip(ctx, hwnd, |t| t.tool = now);
+            trace(format_args!("{hwnd:#x} show timer: tool {old:?} -> {now:?}"));
+            if now == old {
+                show(ctx, memory, hwnd, false);
+            }
+        }
+        TIMER_POP => hide(ctx, memory, hwnd),
+        TIMER_LEAVE => {
+            let old = with_tip(ctx, hwnd, |t| t.tool);
+            let now = check_tool(ctx, hwnd, false);
+            let (active, reshow) = with_tip(ctx, hwnd, |t| {
+                t.tool = now;
+                (t.active, t.reshow)
+            });
+            if now != old {
+                if now.is_none() {
+                    hide(ctx, memory, hwnd);
+                    kill_timer(ctx, hwnd, TIMER_LEAVE);
+                } else if old.is_some() {
+                    hide(ctx, memory, hwnd);
+                    kill_timer(ctx, hwnd, TIMER_LEAVE);
+                    if active {
+                        set_timer(ctx, memory, hwnd, TIMER_SHOW, reshow);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// TTF_SUBCLASS's subclass of a tool's window: its mouse messages
+/// relayed to the tooltip `tip`, then on.
+pub fn subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32, tip: u32) -> u32 {
+    match msg {
+        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0207 | 0x0208 | 0x0204 | 0x0205 if is_tooltip(ctx, tip) => relay(ctx, memory, tip, hwnd, msg, lparam),
+        // WM_NCDESTROY: the subclass goes.
+        0x0082 => {
+            crate::win32::commctrl::remove_subclass(ctx, hwnd, ctx.builtin_proc("OTW_TooltipSubclassProc"), 1);
+        }
+        _ => {}
+    }
+    crate::win32::commctrl::def_subclass_proc(ctx, memory, hwnd, msg, wparam, lparam)
+}
+
+fn subclass(ctx: &ApiContext, tool: &Tool, tip: u32) {
+    let thunk = ctx.builtin_proc("OTW_TooltipSubclassProc");
+    let window = tool.window();
+    if thunk != 0 && exists(ctx, window) {
+        crate::win32::commctrl::set_subclass(ctx, window, thunk, 1, u64::from(tip));
+    }
+}
+
+fn unsubclass(ctx: &ApiContext, tool: &Tool) {
+    if tool.internal & TTF_SUBCLASS == 0 {
+        return;
+    }
+    let window = if tool.internal & TTF_IDISHWND != 0 { tool.id as u32 } else { tool.hwnd };
+    if exists(ctx, window) {
+        crate::win32::commctrl::remove_subclass(ctx, window, ctx.builtin_proc("OTW_TooltipSubclassProc"), 1);
+    }
+}
+
+/// TTM_ADDTOOLA/W: a W TTTOOLINFO past the V3 size refused; its window
+/// subclassed with TTF_SUBCLASS; asked WM_NOTIFYFORMAT for the character
+/// set of its TTN_GETDISPINFO (no answer: as the window takes its text).
+pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> u32 {
+    if va == 0 {
+        return 0;
+    }
+    let x64 = memory.ptr_size() == 8;
+    let (size, mut tool) = read_tool(memory, va, wide);
+    if wide && size > v3_size(x64) {
+        return 0;
+    }
+    tool.internal = tool.flags & (TTF_SUBCLASS | TTF_IDISHWND);
+    if tool.internal & TTF_SUBCLASS != 0 {
+        subclass(ctx, &tool, hwnd);
+    }
+    let format = if exists(ctx, tool.hwnd) { user::send(ctx, memory, tool.hwnd, WM_NOTIFYFORMAT, hwnd, NF_QUERY) } else { 0 };
+    tool.wide = match format {
+        NFR_UNICODE => true,
+        NFR_ANSI => false,
+        _ => crate::win32::misc::is_window_unicode(ctx, tool.hwnd),
+    };
+    with_tip(ctx, hwnd, |t| t.tools.push(tool));
+    1
+}
+
+/// TTM_DELTOOLA/W: the tip hidden first, the subclass undone.
+fn del_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> u32 {
+    if va == 0 {
+        return 0;
+    }
+    let x64 = memory.ptr_size() == 8;
+    let (size, info) = read_tool(memory, va, wide);
+    if wide && size > v2_size(x64) && size != v3_size(x64) {
+        return 0;
+    }
+    let Some(index) = with_tip(ctx, hwnd, |t| t.find(info.hwnd, info.id)) else { return 0 };
+    hide(ctx, memory, hwnd);
+    let tool = with_tip(ctx, hwnd, |t| t.remove(index));
+    unsubclass(ctx, &tool);
+    0
+}
+
+/// A TTTOOLINFO's tool: the index of the one it names (size checked),
+/// what it says, and whether its size has lParam.
+fn named(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> Option<(usize, Tool, bool)> {
+    if va == 0 {
+        return None;
+    }
+    let x64 = memory.ptr_size() == 8;
+    let (size, info) = read_tool(memory, va, wide);
+    if size < v1_size(x64) {
+        return None;
+    }
+    with_tip(ctx, hwnd, |t| t.find(info.hwnd, info.id)).map(|i| (i, info, size >= v2_size(x64)))
+}
+
+/// The tooltip's procedure.
+pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let wide = matches!(msg, TTM_ADDTOOLW..=TTM_GETCURRENTTOOLW | TTM_SETTITLEW);
+    match msg {
+        // WM_NCCREATE: a popup with a border (none as a balloon), a tool
+        // window.
+        0x0081 => {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                if let Some(w) = shared.gui.window_mut(hwnd) {
+                    let mut style = (w.style & !(WS_CHILD | WS_BORDER | WS_DLGFRAME)) | WS_POPUP | WS_BORDER | WS_CLIPSIBLINGS;
+                    if style & TTS_BALLOON != 0 {
+                        style &= !WS_BORDER;
+                    }
+                    w.style = style;
+                    w.ex_style |= WS_EX_TOOLWINDOW;
+                    w.nc_dirty = true;
+                }
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_CREATE: hidden, the defaults.
+        0x0001 => {
+            with_tip(ctx, hwnd, |t| *t = Tooltip::default());
+            user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_HIDEWINDOW | SWP_NOACTIVATE);
+            0
+        }
+        // WM_DESTROY: the subclasses undone.
+        0x0002 => {
+            for id in [TIMER_SHOW, TIMER_POP, TIMER_LEAVE] {
+                kill_timer(ctx, hwnd, id);
+            }
+            let tools = with_tip(ctx, hwnd, |t| core::mem::take(&mut t.tools));
+            for tool in &tools {
+                unsubclass(ctx, tool);
+            }
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tooltips.remove(&hwnd);
+            0
+        }
+        0x000F | 0x0318 => {
+            paint(ctx, memory, hwnd);
+            0
+        }
+        // WM_ERASEBKGND: the background is painted with the text.
+        0x0014 => 1,
+        // WM_SETFONT, WM_GETFONT.
+        0x0030 => {
+            with_tip(ctx, hwnd, |t| t.font = wparam);
+            0
+        }
+        0x0031 => with_tip(ctx, hwnd, |t| t.font),
+        // WM_GETTEXT, WM_GETTEXTLENGTH: the text shown.
+        0x000D => {
+            if wparam == 0 || lparam == 0 {
+                return 0;
+            }
+            let bytes = unicode::wide_to_ansi(&with_tip(ctx, hwnd, |t| t.text.clone()));
+            let n = bytes.len().min(wparam as usize - 1);
+            let _ = memory.write_bytes(lparam, &[&bytes[..n], b"\0"].concat());
+            n as u32
+        }
+        0x000E => unicode::wide_to_ansi(&with_tip(ctx, hwnd, |t| t.text.clone())).len() as u32,
+        // The mouse on the tip itself hides it.
+        0x0200..=0x0209 => {
+            hide(ctx, memory, hwnd);
+            0
+        }
+        // WM_NCHITTEST: through a TTF_TRANSPARENT tool's tip.
+        0x0084 => {
+            let transparent = with_tip(ctx, hwnd, |t| {
+                let index = if t.tracking { t.track_tool } else { t.tool };
+                index.and_then(|i| t.tools.get(i)).is_some_and(|tool| tool.flags & TTF_TRANSPARENT != 0)
+            });
+            if transparent { HTTRANSPARENT } else { user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam) }
+        }
+        // WM_NOTIFYFORMAT: Wine's tooltip answers nothing.
+        WM_NOTIFYFORMAT => 0,
+        // WM_TIMER.
+        0x0113 => {
+            timer(ctx, memory, hwnd, u64::from(wparam));
+            0
+        }
+        TTM_ACTIVATE => {
+            let current = with_tip(ctx, hwnd, |t| {
+                t.active = wparam != 0;
+                t.current
+            });
+            if wparam == 0 && current.is_some() {
+                hide(ctx, memory, hwnd);
+            }
+            0
+        }
+        TTM_ADDTOOLA | TTM_ADDTOOLW => add_tool(ctx, memory, hwnd, lparam, wide),
+        TTM_DELTOOLA | TTM_DELTOOLW => del_tool(ctx, memory, hwnd, lparam, wide),
+        TTM_ENUMTOOLSA | TTM_ENUMTOOLSW => {
+            if lparam == 0 || memory.read_u32(lparam).unwrap_or(0) < v1_size(memory.ptr_size() == 8) {
+                return 0;
+            }
+            match with_tip(ctx, hwnd, |t| t.tools.get(wparam as usize).cloned()) {
+                Some(tool) => {
+                    write_tool(memory, lparam, &tool, wide);
+                    1
+                }
+                None => 0,
+            }
+        }
+        TTM_GETCURRENTTOOLA | TTM_GETCURRENTTOOLW => {
+            let current = with_tip(ctx, hwnd, |t| t.current.and_then(|i| t.tools.get(i).cloned()));
+            if lparam != 0 {
+                if memory.read_u32(lparam).unwrap_or(0) < v1_size(memory.ptr_size() == 8) {
+                    return 0;
+                }
+                if let Some(tool) = &current {
+                    write_tool(memory, lparam, tool, wide);
+                }
+            }
+            u32::from(current.is_some())
+        }
+        TTM_GETTOOLINFOA | TTM_GETTOOLINFOW => match named(ctx, memory, hwnd, lparam, wide) {
+            Some((index, info, _)) => {
+                let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
+                write_tool(memory, lparam, &tool, wide);
+                // (The hwnd asked with stays.)
+                View::new(memory, &TOOLINFO, lparam).set(memory, TI_HWND, info.hwnd);
+                1
+            }
+            None => 0,
+        },
+        TTM_SETTOOLINFOA | TTM_SETTOOLINFOW => {
+            let Some((index, info, has_lparam)) = named(ctx, memory, hwnd, lparam, wide) else { return 0 };
+            let current = with_tip(ctx, hwnd, |t| {
+                let tool = &mut t.tools[index];
+                tool.flags = info.flags;
+                tool.hwnd = info.hwnd;
+                tool.id = info.id;
+                tool.rect = info.rect;
+                tool.hinst = info.hinst;
+                tool.text = info.text.clone();
+                if has_lparam {
+                    tool.lparam = info.lparam;
+                }
+                t.current
+            });
+            if current == Some(index) {
+                let text = tip_text(ctx, memory, hwnd, index);
+                if text.is_empty() {
+                    hide(ctx, memory, hwnd);
+                } else {
+                    show(ctx, memory, hwnd, false);
+                }
+            }
+            0
+        }
+        TTM_GETTEXTA | TTM_GETTEXTW => {
+            let Some((index, _, _)) = named(ctx, memory, hwnd, lparam, wide) else { return 0 };
+            if with_tip(ctx, hwnd, |t| t.tools[index].text == TipText::None) {
+                return 0;
+            }
+            let buffer = View::new(memory, &TOOLINFO, lparam).get32(memory, TI_TEXT);
+            if buffer == 0 {
+                return 0;
+            }
+            let text = tip_text(ctx, memory, hwnd, index);
+            write_text(memory, buffer, &text, wide);
+            0
+        }
+        TTM_UPDATETIPTEXTA | TTM_UPDATETIPTEXTW => {
+            let Some((index, info, _)) = named(ctx, memory, hwnd, lparam, wide) else { return 0 };
+            let (current, active, tracking) = with_tip(ctx, hwnd, |t| {
+                let tool = &mut t.tools[index];
+                tool.hinst = info.hinst;
+                tool.text = info.text.clone();
+                (t.current, t.active, t.tracking)
+            });
+            if current.is_some() {
+                if active {
+                    show(ctx, memory, hwnd, false);
+                } else if tracking {
+                    show(ctx, memory, hwnd, true);
+                }
+            }
+            0
+        }
+        TTM_NEWTOOLRECTA | TTM_NEWTOOLRECTW => {
+            if let Some((index, info, _)) = named(ctx, memory, hwnd, lparam, wide) {
+                with_tip(ctx, hwnd, |t| t.tools[index].rect = info.rect);
+            }
+            0
+        }
+        TTM_GETTOOLCOUNT => with_tip(ctx, hwnd, |t| t.tools.len() as u32),
+        TTM_HITTESTA | TTM_HITTESTW => {
+            if lparam == 0 {
+                return 0;
+            }
+            let view = View::new(memory, &HITTESTINFO, lparam);
+            let (target, x, y, ti) = (view.get32(memory, 0), view.get32(memory, 1) as i32, view.get32(memory, 2) as i32, view.at(4));
+            let Some(index) = with_tip(ctx, hwnd, |t| t.tool_at(target, x, y)) else { return 0 };
+            if memory.read_u32(ti).unwrap_or(0) >= v1_size(memory.ptr_size() == 8) {
+                let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
+                write_tool(memory, ti, &tool, wide);
+            }
+            1
+        }
+        TTM_RELAYEVENT => {
+            if lparam != 0 {
+                let view = View::new(memory, &crate::win32::x64::MSG, lparam);
+                let (from, message, l) = (view.get32(memory, 0), view.get32(memory, 1), view.get32(memory, 3));
+                relay(ctx, memory, hwnd, from, message, l);
+            }
+            0
+        }
+        TTM_WINDOWFROMPOINT => {
+            if lparam == 0 {
+                return 0;
+            }
+            let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
+            window_from_point(ctx, x, y)
+        }
+        TTM_TRACKACTIVATE => {
+            if wparam != 0 {
+                let Some((index, _, _)) = named(ctx, memory, hwnd, lparam, false) else { return 0 };
+                with_tip(ctx, hwnd, |t| {
+                    t.track_tool = Some(index);
+                    t.tracking = true;
+                });
+                show(ctx, memory, hwnd, true);
+            } else {
+                track_hide(ctx, memory, hwnd);
+                with_tip(ctx, hwnd, |t| {
+                    t.tracking = false;
+                    t.track_tool = None;
+                });
+            }
+            0
+        }
+        TTM_TRACKPOSITION => {
+            let tracking = with_tip(ctx, hwnd, |t| {
+                t.track_pos = ((lparam & 0xFFFF) as i32, (lparam >> 16) as i32);
+                t.tracking
+            });
+            if tracking {
+                show(ctx, memory, hwnd, true);
+            }
+            0
+        }
+        TTM_SETDELAYTIME => {
+            with_tip(ctx, hwnd, |t| t.set_delay(wparam, (lparam & 0xFFFF) as i16 as i32));
+            0
+        }
+        TTM_GETDELAYTIME => with_tip(ctx, hwnd, |t| t.delay(wparam)),
+        TTM_SETMAXTIPWIDTH => with_tip(ctx, hwnd, |t| core::mem::replace(&mut t.max_width, lparam as i32)) as u32,
+        TTM_GETMAXTIPWIDTH => with_tip(ctx, hwnd, |t| t.max_width) as u32,
+        TTM_SETTIPBKCOLOR => {
+            with_tip(ctx, hwnd, |t| t.back = wparam);
+            0
+        }
+        TTM_SETTIPTEXTCOLOR => {
+            with_tip(ctx, hwnd, |t| t.fore = wparam);
+            0
+        }
+        TTM_GETTIPBKCOLOR => with_tip(ctx, hwnd, |t| t.back),
+        TTM_GETTIPTEXTCOLOR => with_tip(ctx, hwnd, |t| t.fore),
+        TTM_SETMARGIN => {
+            if let Some(rect) = (lparam != 0).then(|| crate::win32::gdi::read_rect(memory, lparam)).flatten() {
+                with_tip(ctx, hwnd, |t| t.margin = rect);
+            }
+            0
+        }
+        TTM_GETMARGIN => {
+            if lparam != 0 {
+                let margin = with_tip(ctx, hwnd, |t| t.margin);
+                let _ = crate::win32::gdi::write_rect(memory, lparam, margin);
+            }
+            0
+        }
+        TTM_POP => {
+            hide(ctx, memory, hwnd);
+            0
+        }
+        // TTM_POPUP: the tip of the tool under the pointer, at once.
+        TTM_POPUP => {
+            let now = check_tool(ctx, hwnd, false);
+            if now.is_some() {
+                with_tip(ctx, hwnd, |t| t.tool = now);
+                show(ctx, memory, hwnd, false);
+            }
+            0
+        }
+        TTM_UPDATE => {
+            if with_tip(ctx, hwnd, |t| t.current.is_some()) {
+                user::update_window(ctx, memory, hwnd);
+            }
+            0
+        }
+        TTM_GETBUBBLESIZE => {
+            if named(ctx, memory, hwnd, lparam, false).is_none() {
+                return 0;
+            }
+            let (w, h) = tip_size(ctx, hwnd);
+            (w as u32 & 0xFFFF) | ((h as u32 & 0xFFFF) << 16)
+        }
+        // TTM_ADJUSTRECT(text rect to window rect, or back).
+        TTM_ADJUSTRECT => {
+            let Some(mut rect) = (lparam != 0).then(|| crate::win32::gdi::read_rect(memory, lparam)).flatten() else { return 0 };
+            let sign = if wparam != 0 { 1 } else { -1 };
+            let (balloon, margin, titled) = (style_of(ctx, hwnd) & TTS_BALLOON != 0, with_tip(ctx, hwnd, |t| t.margin), with_tip(ctx, hwnd, |t| !t.title.is_empty()));
+            let m = if balloon || titled { BALLOON_TEXT_MARGIN } else { NORMAL_TEXT_MARGIN };
+            rect.left -= sign * (m + margin.left);
+            rect.top -= sign * (m + margin.top);
+            rect.right += sign * (m + margin.right);
+            rect.bottom += sign * (m + margin.bottom);
+            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            1
+        }
+        TTM_SETTITLEA | TTM_SETTITLEW => {
+            let title = if lparam < 0x10000 {
+                Vec::new()
+            } else if wide {
+                unicode::read_wstr(memory, lparam)
+            } else {
+                unicode::ansi_to_wide(&crate::win32::read_cstr(memory, lparam))
+            };
+            with_tip(ctx, hwnd, |t| {
+                t.title = title;
+                t.title_icon = wparam;
+            });
+            1
+        }
+        // TTM_GETTITLE(0, TTGETTITLE { dwSize, uTitleBitmap, cch, pszTitle }).
+        TTM_GETTITLE => {
+            if lparam == 0 {
+                return 0;
+            }
+            let layout = Layout::new(&[F::D, F::D, F::D, F::P]);
+            let view = View::new(memory, &layout, lparam);
+            let (title, icon) = with_tip(ctx, hwnd, |t| (t.title.clone(), t.title_icon));
+            view.set(memory, 1, icon);
+            let (cch, at) = (view.get32(memory, 2) as usize, view.get32(memory, 3));
+            if at != 0 && cch > 0 {
+                let n = title.len().min(cch - 1);
+                unicode::write_wide(memory, at, &title[..n], true);
+            }
+            0
+        }
+        0x0400..=0x04FF => 0,
+        _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+/// WM_PAINT: the background in its colour (a balloon's region framed),
+/// a title in bold, the text's lines in the face with the fonts linked to
+/// it for what it lacks.
+fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let ps = user::scratch(ctx, 80);
+    let hdc = user::begin_paint(ctx, memory, hwnd, ps);
+    let tip = with_tip(ctx, hwnd, |t| t.clone());
+    let balloon = style_of(ctx, hwnd) & TTS_BALLOON != 0;
+    let (lines, _, _) = layout_text(ctx, hwnd, &tip.text);
+    let (face, bold) = faces();
+    let title = (!tip.title.is_empty()).then(|| FaceLine::new(ctx, bold, &tip.title));
+    let (width, height, region) = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map_or((0, 0, None), |w| {
+            let (cw, ch) = user::client_size(w);
+            (cw, ch, w.region.clone())
+        })
+    };
+    let (back, fore) = (gfx::colorref_to_rgb(tip.back), gfx::colorref_to_rgb(tip.fore));
+    let mut shared = ctx.shared.borrow_mut();
+    user::with_painter(&mut shared, hwnd, true, |p| {
+        p.fill(Rect::new(0, 0, width, height), back);
+        let mut text = Rect::new(0, 0, width, height);
+        if balloon || title.is_some() {
+            let m = BALLOON_TEXT_MARGIN;
+            text = Rect::new(m + tip.margin.left, m + tip.margin.top, width - m - tip.margin.right, height - m - tip.margin.bottom);
+            if balloon && tip.below {
+                text.top += BALLOON_STEMHEIGHT;
+            }
+            if let Some(title) = &title {
+                p.line_in(bold, text.left, text.top, title, fore);
+                text.top += bold.height + BALLOON_TITLE_TEXT_SPACING;
+            }
+        } else {
+            let m = NORMAL_TEXT_MARGIN;
+            text = Rect::new(text.left + m + tip.margin.left, text.top + m + tip.margin.top, text.right - m - tip.margin.right, text.bottom - m - tip.margin.bottom);
+        }
+        for (i, line) in lines.iter().enumerate() {
+            p.line_in(face, text.left, text.top + i as i32 * face.height, line, fore);
+        }
+        // A balloon's frame: its region's edge (the default frame is the
+        // window's rectangle).
+        if let (true, Some(region)) = (balloon, &region) {
+            let frame = sys_color(6);
+            for y in 0..height {
+                for x in 0..width {
+                    if region.contains(x, y) && [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].iter().any(|&(a, b)| !region.contains(a, b)) {
+                        p.pixel(x, y, frame);
+                    }
+                }
+            }
+        }
+    });
+    drop(shared);
+    user::end_paint(ctx, hwnd, hdc);
+    user::free_scratch(ctx, ps);
+}
+
+// ── The tooltips controls make themselves ───────────────────────────────
+
+/// A control's own tooltip (Wine's TOOLBAR_TooltipCreateControl, the
+/// status bar's): a popup owned by the control, NM_TOOLTIPSCREATED to the
+/// control's parent.
+fn create_control_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, control: u32, notify_to: u32, id: u32) -> u32 {
+    let params = user::CreateParams { class: "tooltips_class32".into(), style: WS_POPUP, parent: control, wide: true, ..Default::default() };
+    let tip = user::create_window(ctx, memory, params);
+    if tip == 0 {
+        return 0;
+    }
+    with_control_tip(ctx, control, |c| c.tip = tip);
+    if exists(ctx, notify_to) {
+        let size = TOOLTIPSCREATED.size(memory.ptr_size() == 8);
+        let block = user::scratch(ctx, size);
+        if block != 0 {
+            let view = View::new(memory, &TOOLTIPSCREATED, block);
+            for (field, value) in [control, id, NM_TOOLTIPSCREATED, tip].into_iter().enumerate() {
+                view.set(memory, field, value);
+            }
+            user::send(ctx, memory, notify_to, WM_NOTIFY, id, block);
+            user::free_scratch(ctx, block);
+        }
+    }
+    tip
+}
+
+/// The control's tools as its parts or buttons now are: (id, rect) each,
+/// a callback; the others gone.
+fn sync_tools(ctx: &ApiContext, tip: u32, control: u32, wanted: &[(u32, Rect)]) {
+    if !is_tooltip(ctx, tip) {
+        return;
+    }
+    with_tip(ctx, tip, |t| {
+        let mut index = 0;
+        while index < t.tools.len() {
+            let tool = &t.tools[index];
+            if tool.hwnd == control && tool.flags & TTF_IDISHWND == 0 && !wanted.iter().any(|&(id, _)| u64::from(id) == tool.id) {
+                t.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+        for &(id, rect) in wanted {
+            match t.find(control, u64::from(id)) {
+                Some(i) => t.tools[i].rect = rect,
+                None => t.tools.push(Tool { hwnd: control, id: u64::from(id), rect, text: TipText::Callback, wide: true, ..Tool::default() }),
+            }
+        }
+    });
+}
+
+/// The mouse message relayed to a control's tooltip, as its TTM_RELAYEVENT.
+fn relay_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tip: u32, control: u32, msg: u32, lparam: u32) {
+    if is_tooltip(ctx, tip) {
+        relay(ctx, memory, tip, control, msg, lparam);
+    }
+}
+
+/// TTN_GETDISPINFOW from a control's tooltip, forwarded to the control's
+/// parent (Wine's TOOLBAR_TTGetDispInfo's last resort): TTN_GETDISPINFOW
+/// to a Unicode parent and, if it gave no text, TTN_GETDISPINFOA; to an
+/// ANSI parent only the A one, its text brought back as UTF-16. Returns
+/// the parent's answer.
+fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, block: u32) -> u32 {
+    let x64 = memory.ptr_size() == 8;
+    let view = View::new(memory, &DISPINFO_W, block);
+    let id = view.get(memory, 1);
+    let mut answer = 0;
+    if crate::win32::controls::notifies_wide(ctx, parent) || crate::win32::misc::is_window_unicode(ctx, parent) {
+        answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block);
+        let raw = view.get(memory, DI_TEXT);
+        if raw != 0 && (raw < 0x10000 || memory.read_bytes(raw as u32, 2).is_some_and(|b| b != [0, 0])) {
+            return answer;
+        }
+    }
+    let (from, hinst, flags, lparam) = (view.get32(memory, 0), view.get32(memory, DI_HINST), view.get32(memory, DI_FLAGS), view.get(memory, DI_LPARAM));
+    let a = new_dispinfo(ctx, memory, from, id, TTN_GETDISPINFOA, flags, lparam, false);
+    if a == 0 {
+        return answer;
+    }
+    let av = View::new(memory, &DISPINFO_A, a);
+    av.set(memory, DI_HINST, hinst);
+    answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, a);
+    let (hinst, flags, lparam) = (av.get32(memory, DI_HINST), av.get32(memory, DI_FLAGS), av.get(memory, DI_LPARAM));
+    view.set(memory, DI_HINST, hinst);
+    view.set(memory, DI_FLAGS, flags);
+    view.set_wide(memory, DI_LPARAM, lparam);
+    let raw = av.get(memory, DI_TEXT);
+    if raw != 0 && raw < 0x10000 {
+        view.set(memory, DI_TEXT, raw as u32);
+    } else if raw != 0 && raw != callback_ptr(x64) {
+        let units = unicode::ansi_to_wide(&crate::win32::read_cstr(memory, raw as u32));
+        if !units.is_empty() {
+            set_dispinfo_text(ctx, memory, block, &units);
+        }
+    }
+    user::free_scratch(ctx, a);
+    answer
+}
+
+/// Text into an NMTTDISPINFOW: in its szText if it fits, else in a block
+/// of the control's (kept until the next).
+fn set_dispinfo_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, units: &[u16]) {
+    let view = View::new(memory, &DISPINFO_W, block);
+    if units.len() < 80 {
+        let at = view.at(DI_SZTEXT);
+        unicode::write_wide(memory, at, units, true);
+        view.set(memory, DI_TEXT, at);
+        return;
+    }
+    let long = user::scratch(ctx, (units.len() as u32 + 1) * 2);
+    if long != 0 {
+        unicode::write_wide(memory, long, units, true);
+        view.set(memory, DI_TEXT, long);
+        // Freed when the next one is made (the tip copies it at once).
+        let mut shared = ctx.shared.borrow_mut();
+        let old = core::mem::replace(&mut shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tip_text_block, long);
+        drop(shared);
+        user::free_scratch(ctx, old);
+    }
+}
+
+/// What a toolbar does about its tooltip (TBSTYLE_TOOLTIPS), before its
+/// own procedure: made at the first mouse move over it (or TB_GETTOOLTIPS)
+/// with a tool for each button, the mouse messages relayed to it, its
+/// TTN_GETDISPINFO answered (Wine's TOOLBAR_TTGetDispInfo: TBN_GETINFOTIP,
+/// a hidden label with TBSTYLE_EX_MIXEDBUTTONS, else the parent asked);
+/// WM_NOTIFYFORMAT from it answered Unicode. Some(answer) when the
+/// message is taken.
+pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
+    let wants = style_of(ctx, hwnd) & TBSTYLE_TOOLTIPS != 0;
+    match msg {
+        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 => {
+            let tip = if tip == 0 && wants && msg == WM_MOUSEMOVE { create_toolbar_tip(ctx, memory, hwnd) } else { tip };
+            trace(format_args!("toolbar {hwnd:#x} mouse {msg:#x} {lparam:#x}: tip {tip:#x}"));
+            if tip != 0 {
+                sync_toolbar(ctx, tip, hwnd);
+                relay_to(ctx, memory, tip, hwnd, msg, lparam);
+            }
+            None
+        }
+        WM_NOTIFYFORMAT if tip != 0 && wparam == tip => Some(NFR_UNICODE),
+        WM_NOTIFY if lparam != 0 => {
+            let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
+            let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
+            if tip == 0 || from != tip {
+                return None;
+            }
+            match code {
+                TTN_GETDISPINFOW => Some(toolbar_dispinfo(ctx, memory, hwnd, lparam)),
+                TTN_GETDISPINFOA | TTN_SHOW | TTN_POP => Some(0),
+                _ => None,
+            }
+        }
+        TB_GETTOOLTIPS => Some(if tip == 0 && wants { create_toolbar_tip(ctx, memory, hwnd) } else { tip }),
+        TB_SETTOOLTIPS => {
+            trace(format_args!("toolbar {hwnd:#x} TB_SETTOOLTIPS {wparam:#x}"));
+            with_control_tip(ctx, hwnd, |c| c.tip = wparam);
+            Some(0)
+        }
+        // WM_DESTROY: its tooltip goes with it.
+        0x0002 => {
+            drop_control_tip(ctx, memory, hwnd, tip);
+            None
+        }
+        _ => None,
+    }
+}
+
+fn drop_control_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, control: u32, tip: u32) {
+    ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().control_tips.remove(&control);
+    if exists(ctx, tip) {
+        user::destroy_window(ctx, memory, tip);
+    }
+}
+
+fn create_toolbar_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
+    let (parent, id) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
+    let tip = create_control_tip(ctx, memory, hwnd, parent, id);
+    if tip != 0 {
+        sync_toolbar(ctx, tip, hwnd);
+    }
+    tip
+}
+
+fn sync_toolbar(ctx: &ApiContext, tip: u32, hwnd: u32) {
+    let wanted: Vec<(u32, Rect)> = crate::win32::commctrl::tip_buttons(ctx, hwnd).into_iter().filter(|b| !b.separator).map(|b| (b.command, b.rect)).collect();
+    sync_tools(ctx, tip, hwnd, &wanted);
+}
+
+/// A toolbar's answer to its tooltip's TTN_GETDISPINFOW for button
+/// `idFrom`: the parent's TBN_GETINFOTIP, else a label not shown
+/// (TBSTYLE_EX_MIXEDBUTTONS without BTNS_SHOWTEXT), else the parent's
+/// TTN_GETDISPINFO.
+fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
+    let view = View::new(memory, &DISPINFO_W, block);
+    let command = view.get32(memory, 1);
+    let buttons = crate::win32::commctrl::tip_buttons(ctx, hwnd);
+    let Some(button) = buttons.iter().find(|b| b.command == command && !b.separator) else { return 0 };
+    let (parent, id) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
+    if !exists(ctx, parent) {
+        return 0;
+    }
+    // TBN_GETINFOTIPA/W(pszText, cchTextMax, iItem, lParam).
+    let wide = crate::win32::controls::notifies_wide(ctx, parent) || crate::win32::misc::is_window_unicode(ctx, parent);
+    let x64 = memory.ptr_size() == 8;
+    let size = GETINFOTIP.size(x64);
+    let capacity = INFOTIPSIZE as u32;
+    let info = user::scratch(ctx, size + capacity * 2 + 2);
+    if info != 0 {
+        let _ = memory.write_bytes(info, &vec![0u8; (size + capacity * 2 + 2) as usize]);
+        let text = info + size;
+        let iv = View::new(memory, &GETINFOTIP, info);
+        for (field, value) in [(0, hwnd), (1, id), (2, if wide { TBN_GETINFOTIPW } else { TBN_GETINFOTIPA }), (3, text), (4, capacity), (5, command), (6, button.data)] {
+            iv.set(memory, field, value);
+        }
+        user::send(ctx, memory, parent, WM_NOTIFY, id, info);
+        let at = iv.get32(memory, 3);
+        let units = if at == 0 {
+            Vec::new()
+        } else if wide {
+            unicode::read_wstr(memory, at)
+        } else {
+            unicode::ansi_to_wide(&crate::win32::read_cstr(memory, at))
+        };
+        user::free_scratch(ctx, info);
+        if !units.is_empty() {
+            set_dispinfo_text(ctx, memory, block, &units);
+            return 0;
+        }
+    }
+    if button.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 && button.style & BTNS_SHOWTEXT == 0 && !button.label.is_empty() {
+        set_dispinfo_text(ctx, memory, block, &button.label);
+        return 0;
+    }
+    forward_dispinfo(ctx, memory, parent, block)
+}
+
+/// A toolbar button as its tooltip sees it.
+#[derive(Clone, Debug, Default)]
+pub struct TipButton {
+    pub command: u32,
+    pub separator: bool,
+    pub rect: Rect,
+    pub data: u32,
+    pub label: Vec<u16>,
+    pub style: u8,
+    pub ex_style: u32,
+}
+
+/// What a status bar does about its tooltip (SBT_TOOLTIPS), before its
+/// own procedure: made with it, a tool for each part, the mouse relayed;
+/// SB_SETTIPTEXT and SB_GETTIPTEXT keep a part's tip; a part shows its
+/// tip when its text does not fit (or it has none), the parent asked
+/// (TTN_GETDISPINFO) when no tip was set.
+pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
+    match msg {
+        // WM_CREATE: its tooltip, with SBT_TOOLTIPS.
+        0x0001 => {
+            if tip == 0 && style_of(ctx, hwnd) & SBT_TOOLTIPS != 0 {
+                let (parent, id) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.parent, w.id));
+                create_control_tip(ctx, memory, hwnd, parent, id);
+            }
+            None
+        }
+        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 if tip != 0 => {
+            let wanted: Vec<(u32, Rect)> = crate::win32::commctrl::status_parts(ctx, hwnd).into_iter().enumerate().map(|(i, (rect, _))| (i as u32, rect)).collect();
+            sync_tools(ctx, tip, hwnd, &wanted);
+            relay_to(ctx, memory, tip, hwnd, msg, lparam);
+            None
+        }
+        WM_NOTIFYFORMAT if tip != 0 && wparam == tip => Some(NFR_UNICODE),
+        WM_NOTIFY if lparam != 0 && tip != 0 => {
+            let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
+            let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
+            if from != tip {
+                return None;
+            }
+            match code {
+                TTN_GETDISPINFOW => Some(status_dispinfo(ctx, memory, hwnd, lparam)),
+                TTN_GETDISPINFOA | TTN_SHOW | TTN_POP => Some(0),
+                _ => None,
+            }
+        }
+        SB_SETTIPTEXTA | SB_SETTIPTEXTW => {
+            let text = if lparam < 0x10000 {
+                Vec::new()
+            } else if msg == SB_SETTIPTEXTW {
+                unicode::read_wstr(memory, lparam)
+            } else {
+                unicode::ansi_to_wide(&crate::win32::read_cstr(memory, lparam))
+            };
+            with_control_tip(ctx, hwnd, |c| c.texts.insert(wparam & 0xFFFF, text));
+            Some(0)
+        }
+        // SB_GETTIPTEXTA/W(MAKEWPARAM(part, capacity), buffer).
+        SB_GETTIPTEXTA | SB_GETTIPTEXTW => {
+            let (part, capacity) = (wparam & 0xFFFF, (wparam >> 16) as usize);
+            let text = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()).unwrap_or_default();
+            if lparam != 0 && capacity > 0 {
+                if msg == SB_GETTIPTEXTW {
+                    let n = text.len().min(capacity - 1);
+                    unicode::write_wide(memory, lparam, &text[..n], true);
+                } else {
+                    let bytes = unicode::wide_to_ansi(&text);
+                    let n = bytes.len().min(capacity - 1);
+                    let _ = memory.write_bytes(lparam, &[&bytes[..n], b"\0"].concat());
+                }
+            }
+            Some(0)
+        }
+        0x0002 => {
+            drop_control_tip(ctx, memory, hwnd, tip);
+            None
+        }
+        _ => None,
+    }
+}
+
+/// A status bar's answer to its tooltip for part `idFrom`: nothing while
+/// the part's text fits; else the tip SB_SETTIPTEXT gave, or the parent's
+/// TTN_GETDISPINFO.
+fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
+    let view = View::new(memory, &DISPINFO_W, block);
+    let part = view.get32(memory, 1);
+    let parts = crate::win32::commctrl::status_parts(ctx, hwnd);
+    let Some((rect, text)) = parts.get(part as usize) else { return 0 };
+    let (face, _) = faces();
+    let shown: Vec<u16> = text.iter().copied().filter(|&u| u != u16::from(b'\t')).collect();
+    let fits = !shown.is_empty() && FaceLine::new(ctx, face, &shown).width(face) <= rect.width() - 8;
+    if fits {
+        return 0;
+    }
+    if let Some(tip) = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()).filter(|t| !t.is_empty()) {
+        set_dispinfo_text(ctx, memory, block, &tip);
+        return 0;
+    }
+    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+    if !exists(ctx, parent) {
+        return 0;
+    }
+    forward_dispinfo(ctx, memory, parent, block)
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::nt6::testing::Sparse;
+
+    const PARENT: u32 = 0x100;
+    const PARENT_PROC: u32 = 0x40_9000;
+    const PROCS: [(u32, &str); 5] = [
+        (0x7000_0400, "OTW_TooltipProc"),
+        (0x7000_0404, "OTW_TooltipSubclassProc"),
+        (0x7000_0408, "OTW_SubclassProc"),
+        (0x7000_040C, "OTW_ToolbarProc"),
+        (0x7000_0410, "OTW_StatusProc"),
+    ];
+
+    /// A program whose window (`PARENT`, its client at the screen's
+    /// (100, 100)) records the notifications it is sent: (window, code,
+    /// idFrom); answers WM_NOTIFYFORMAT with `format` and TTN_GETDISPINFO
+    /// with `reply` (and `reply_flags`), TBN_GETINFOTIP with `info_tip`.
+    struct Program {
+        memory: Sparse,
+        seen: Vec<(u32, u32, u32)>,
+        format: u32,
+        reply: Option<String>,
+        reply_flags: u32,
+        info_tip: Option<String>,
+    }
+
+    impl Program {
+        fn new(ptr_size: u32) -> Self {
+            Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None }
+        }
+
+        fn codes(&self) -> Vec<u32> {
+            self.seen.iter().map(|s| s.1).collect()
+        }
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(func, PARENT_PROC);
+            let (hwnd, msg, lparam) = (args[0], args[1], args[3]);
+            if msg == WM_NOTIFYFORMAT {
+                return Some(self.format);
+            }
+            if msg != WM_NOTIFY {
+                return Some(0);
+            }
+            let view = View::new(&self.memory, &crate::win32::x64::NMHDR, lparam);
+            let (code, id) = (view.get32(self, 2), view.get32(self, 1));
+            self.seen.push((hwnd, code, id));
+            match code {
+                TTN_GETDISPINFOA | TTN_GETDISPINFOW => {
+                    let wide = code == TTN_GETDISPINFOW;
+                    if let Some(text) = self.reply.clone() {
+                        let d = View::new(&self.memory, if wide { &DISPINFO_W } else { &DISPINFO_A }, lparam);
+                        let at = d.get32(self, DI_TEXT);
+                        crate::win32::nt6::write_text(self, at, &text, wide);
+                        let flags = d.get32(self, DI_FLAGS);
+                        let extra = self.reply_flags;
+                        d.set(self, DI_FLAGS, flags | extra);
+                    }
+                }
+                TBN_GETINFOTIPA | TBN_GETINFOTIPW => {
+                    if let Some(text) = self.info_tip.clone() {
+                        let d = View::new(&self.memory, &GETINFOTIP, lparam);
+                        let at = d.get32(self, 3);
+                        crate::win32::nt6::write_text(self, at, &text, code == TBN_GETINFOTIPW);
+                    }
+                }
+                _ => {}
+            }
+            Some(0)
+        }
+    }
+
+    /// A context whose OTW procedures are reachable, the program's
+    /// top-level window active, its procedure W when `wide`.
+    fn program(ptr_size: u32, wide: bool) -> (ApiContext, Program) {
+        let ctx = ApiContext {
+            builtin: std::rc::Rc::new(PROCS.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            procs: std::rc::Rc::new(PROCS.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            ..ApiContext::default()
+        };
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = ptr_size == 8;
+            shared.gui.screen = (1024, 768);
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, x: 100, y: 100, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+            shared.gui.active_hwnd = PARENT;
+            if wide {
+                shared.gui.unicode_procs.insert(PARENT_PROC);
+            }
+        }
+        (ctx, Program::new(ptr_size))
+    }
+
+    fn create_tip(ctx: &ApiContext, p: &mut Program, style: u32) -> u32 {
+        let params = user::CreateParams { class: "tooltips_class32".into(), style: WS_POPUP | style, parent: PARENT, ..Default::default() };
+        let tip = user::create_window(ctx, p, params);
+        assert_ne!(tip, 0);
+        tip
+    }
+
+    const TI: u32 = 0x2_0000;
+    const BUF: u32 = 0x2_1000;
+    const TEXT: u32 = 0x2_2000;
+
+    /// A TTTOOLINFO at `TI` of `size` bytes (0: the whole V3).
+    #[allow(clippy::too_many_arguments)]
+    fn info(p: &mut Program, size: u32, flags: u32, hwnd: u32, id: u64, rect: Rect, text: u64, lparam: u32) {
+        let x64 = p.ptr_size() == 8;
+        let _ = p.write_bytes(TI, &[0u8; 80]);
+        let view = View::new(p, &TOOLINFO, TI);
+        view.set(p, TI_SIZE, if size == 0 { v3_size(x64) } else { size });
+        view.set(p, TI_FLAGS, flags);
+        view.set(p, TI_HWND, hwnd);
+        view.set_wide(p, TI_ID, id);
+        let _ = crate::win32::gdi::write_rect(p, view.at(TI_RECT), rect);
+        view.set_wide(p, TI_TEXT, text);
+        view.set(p, TI_LPARAM, lparam);
+        view.set_wide(p, TI_RESERVED, 0xDEAD_BEEF);
+    }
+
+    fn text_at(p: &mut Program, va: u32, text: &str, wide: bool) -> u64 {
+        crate::win32::nt6::write_text(p, va, text, wide);
+        u64::from(va)
+    }
+
+    fn send(ctx: &ApiContext, p: &mut Program, tip: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+        user::send(ctx, p, tip, msg, wparam, lparam)
+    }
+
+    /// TTM_GETTEXTA/W of tool (hwnd, id) into `BUF`.
+    fn get_text(ctx: &ApiContext, p: &mut Program, tip: u32, hwnd: u32, id: u64, wide: bool) -> String {
+        let _ = p.write_bytes(BUF, &[0u8; 512]);
+        info(p, 0, 0, hwnd, id, Rect::default(), u64::from(BUF), 0);
+        send(ctx, p, tip, if wide { TTM_GETTEXTW } else { TTM_GETTEXTA }, 0, TI);
+        crate::win32::nt6::read_text(p, BUF, wide)
+    }
+
+    const TOOL: Rect = Rect::new(10, 10, 60, 30);
+
+    /// #729: tools are kept and given back as Wine's test_gettext and
+    /// test_ttm_gettoolinfo find them: TTM_GETTEXT gives a tool's text (cut
+    /// at a tab unless TTS_NOPREFIX), TTM_GETTOOLINFO its lParam and a
+    /// callback tool's LPSTR_TEXTCALLBACK, TTM_ENUMTOOLS by index,
+    /// TTM_DELTOOL takes it away; W text whole past the code page.
+    #[test]
+    fn tools_are_kept_and_given_back() {
+        for ptr in [4, 8] {
+            let (ctx, mut p) = program(ptr, false);
+            let tip = create_tip(&ctx, &mut p, 0);
+            let x64 = ptr == 8;
+            let t = text_at(&mut p, TEXT, "testtip", false);
+            info(&mut p, 0, 0, 0, 0x1235_ABCD, TOOL, t, 0x1ABE_11ED);
+            assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI), 1);
+            assert_eq!(get_text(&ctx, &mut p, tip, 0, 0x1235_ABCD, false), "testtip");
+            assert_eq!(send(&ctx, &mut p, tip, 0x000E, 0, 0), 0, "WM_GETTEXTLENGTH: nothing shown");
+            // TTM_GETTOOLINFOA: lParam, and the text into the buffer.
+            info(&mut p, 0, 0, 0, 0x1235_ABCD, Rect::default(), u64::from(BUF), 0);
+            assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLINFOA, 0, TI), 1);
+            let view = View::new(&p, &TOOLINFO, TI);
+            assert_eq!(view.get(&mut p, TI_LPARAM), 0x1ABE_11ED);
+            assert_eq!(crate::win32::gdi::read_rect(&mut p, view.at(TI_RECT)), Some(TOOL));
+            assert_eq!(view.get(&mut p, TI_RESERVED), 0xDEAD_BEEF, "lpReserved left alone");
+            assert_eq!(crate::win32::nt6::read_text(&mut p, BUF, false), "testtip");
+            // Text with a tab: cut there, whole with TTS_NOPREFIX.
+            let t = text_at(&mut p, TEXT, "testtip\ttest2", false);
+            info(&mut p, 0, 0, 0, 0x1235_ABCE, TOOL, t, 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+            assert_eq!(get_text(&ctx, &mut p, tip, 0, 0x1235_ABCE, false), "testtip");
+            ctx.shared.borrow_mut().gui.window_mut(tip).unwrap().style |= TTS_NOPREFIX;
+            assert_eq!(get_text(&ctx, &mut p, tip, 0, 0x1235_ABCE, false), "testtip\ttest2");
+            // A W tool: its text whole through the W messages, through the
+            // code page through the A ones.
+            let t = text_at(&mut p, TEXT, "Zażółć 😀 漢字", true);
+            info(&mut p, 0, 0, PARENT, 7, TOOL, t, 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI);
+            assert_eq!(get_text(&ctx, &mut p, tip, PARENT, 7, true), "Zażółć 😀 漢字");
+            assert_eq!(get_text(&ctx, &mut p, tip, PARENT, 7, false).chars().count(), "Zażółć ".chars().count() + 2 + 1 + 2);
+            // A callback tool: TTM_GETTOOLINFO gives LPSTR_TEXTCALLBACK;
+            // TTM_GETTEXT asks its window, in A (it answers NFR_ANSI).
+            p.format = NFR_ANSI;
+            info(&mut p, 0, 0, PARENT, 8, TOOL, callback_ptr(x64), 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+            info(&mut p, 0, 0, PARENT, 8, Rect::default(), u64::from(BUF), 0);
+            send(&ctx, &mut p, tip, TTM_GETTOOLINFOA, 0, TI);
+            assert_eq!(View::new(&p, &TOOLINFO, TI).get(&mut p, TI_TEXT), callback_ptr(x64));
+            p.reply = Some("callback".into());
+            assert_eq!(get_text(&ctx, &mut p, tip, PARENT, 8, false), "callback");
+            assert_eq!(p.seen.last(), Some(&(PARENT, TTN_GETDISPINFOA, 8)));
+            // TTM_ENUMTOOLS by index; TTM_DELTOOL; the count.
+            assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 4);
+            info(&mut p, 0, 0, 0, 0, Rect::default(), 0, 0);
+            assert_eq!(send(&ctx, &mut p, tip, TTM_ENUMTOOLSA, 2, TI), 1);
+            assert_eq!(View::new(&p, &TOOLINFO, TI).get(&mut p, TI_ID), 7);
+            assert_eq!(send(&ctx, &mut p, tip, TTM_ENUMTOOLSA, 4, TI), 0);
+            info(&mut p, 0, 0, 0, 0x1235_ABCD, Rect::default(), 0, 0);
+            send(&ctx, &mut p, tip, TTM_DELTOOLA, 0, TI);
+            assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 3, "{ptr}-byte pointers");
+        }
+    }
+
+    /// #729: the structure sizes taken (Wine's test_ttm_gettoolinfo): any
+    /// A size adds; a W one past the V3 size does not; TTM_DELTOOLW with a
+    /// size between V2 and V3 deletes nothing. The ANSI text given back
+    /// is 80 bytes at most (test_longtextA), the W one whole.
+    #[test]
+    fn tool_info_sizes_and_long_text_are_windows() {
+        let (ctx, mut p) = program(4, false);
+        let tip = create_tip(&ctx, &mut p, 0);
+        info(&mut p, v1_size(false) - 1, 0, 0, 0x1234_ABCD, TOOL, 0, 0);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI), 1);
+        send(&ctx, &mut p, tip, TTM_DELTOOLA, 0, TI);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 0);
+        info(&mut p, v3_size(false) + 1, 0, 0, 0x1234_ABCD, TOOL, 0, 0);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), 0, "past V3");
+        info(&mut p, v2_size(false) + 1, 0, 0, 0x1234_ABCD, TOOL, 0, 0);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), 1);
+        send(&ctx, &mut p, tip, TTM_DELTOOLW, 0, TI);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 1, "TTM_DELTOOLW with a size past V2");
+        info(&mut p, v2_size(false), 0, 0, 0x1234_ABCD, TOOL, 0, 0);
+        send(&ctx, &mut p, tip, TTM_DELTOOLW, 0, TI);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 0);
+        let long = "According to MSDN, TTM_ENUMTOOLS claims that TOOLINFO's lpszText is maximum 80 characters long.";
+        let t = text_at(&mut p, TEXT, long, false);
+        info(&mut p, 0, 0, 0, 1, TOOL, t, 0);
+        send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+        let _ = p.write_bytes(BUF, &[0u8; 512]);
+        info(&mut p, 0, 0, 0, 0, Rect::default(), u64::from(BUF), 0);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_ENUMTOOLSA, 0, TI), 1);
+        assert_eq!(crate::win32::nt6::read_text(&mut p, BUF, false).len(), 80);
+        let _ = p.write_bytes(BUF, &[0u8; 512]);
+        info(&mut p, 0, 0, 0, 0, Rect::default(), u64::from(BUF), 0);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_ENUMTOOLSW, 0, TI), 1);
+        assert_eq!(crate::win32::nt6::read_text(&mut p, BUF, true), long);
+    }
+
+    /// #729: TTN_GETDISPINFO in the character set the tool's window
+    /// answered WM_NOTIFYFORMAT in (none: as its procedure takes text);
+    /// with TTF_DI_SETITEM the tool keeps the text and asks no more.
+    #[test]
+    fn a_callback_asks_in_the_windows_character_set() {
+        let (ctx, mut p) = program(4, true);
+        let tip = create_tip(&ctx, &mut p, 0);
+        p.reply = Some("Żółw 漢字".into());
+        info(&mut p, 0, 0, PARENT, 1, TOOL, callback_ptr(false), 0);
+        send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI);
+        assert_eq!(p.seen, vec![], "WM_NOTIFYFORMAT is no notification");
+        assert_eq!(get_text(&ctx, &mut p, tip, PARENT, 1, true), "Żółw 漢字");
+        assert_eq!(p.codes(), vec![TTN_GETDISPINFOW], "a W window not answering: W");
+        p.format = NFR_ANSI;
+        p.reply = Some("ansi".into());
+        info(&mut p, 0, 0, PARENT, 2, TOOL, callback_ptr(false), 0);
+        send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI);
+        p.reply_flags = TTF_DI_SETITEM;
+        assert_eq!(get_text(&ctx, &mut p, tip, PARENT, 2, true), "ansi");
+        assert_eq!(p.codes()[1], TTN_GETDISPINFOA);
+        p.seen.clear();
+        assert_eq!(get_text(&ctx, &mut p, tip, PARENT, 2, true), "ansi");
+        assert!(p.seen.is_empty(), "kept with TTF_DI_SETITEM");
+    }
+
+    /// #729: Windows' delays (TTM_SETDELAYTIME, Wine's): the initial delay
+    /// the double-click time, reshow a fifth, autopop ten times; all from
+    /// one with TTDT_AUTOMATIC, a negative time the default again;
+    /// TTDT_AUTOMATIC reads the initial. TTM_SETMAXTIPWIDTH gives the old.
+    #[test]
+    fn delays_and_the_maximum_width_are_windows() {
+        let (ctx, mut p) = program(4, false);
+        let tip = create_tip(&ctx, &mut p, 0);
+        let delays = |ctx: &ApiContext, p: &mut Program| [TTDT_INITIAL, TTDT_RESHOW, TTDT_AUTOPOP, TTDT_AUTOMATIC].map(|d| send(ctx, p, tip, TTM_GETDELAYTIME, d, 0));
+        assert_eq!(delays(&ctx, &mut p), [500, 100, 5000, 500]);
+        send(&ctx, &mut p, tip, TTM_SETDELAYTIME, TTDT_AUTOMATIC, 1000);
+        assert_eq!(delays(&ctx, &mut p), [1000, 200, 10000, 1000]);
+        send(&ctx, &mut p, tip, TTM_SETDELAYTIME, TTDT_INITIAL, 0xFFFF);
+        assert_eq!(delays(&ctx, &mut p)[0], 500, "-1: the default");
+        send(&ctx, &mut p, tip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 30);
+        assert_eq!(delays(&ctx, &mut p)[2], 30);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_SETMAXTIPWIDTH, 0, 150) as i32, -1);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_GETMAXTIPWIDTH, 0, 0), 150);
+    }
+
+    /// The pointer moved to the parent's client (x, y): the cursor there,
+    /// and the move relayed (TTM_RELAYEVENT's MSG).
+    fn hover(ctx: &ApiContext, p: &mut Program, tip: u32, x: i32, y: i32) {
+        ctx.shared.borrow_mut().gui.cursor = (100 + x, 100 + y);
+        let msg = 0x2_3000;
+        crate::win32::x64::write_struct(p, &crate::win32::x64::MSG, msg, &[PARENT, WM_MOUSEMOVE, 0, (x as u32 & 0xFFFF) | ((y as u32) << 16)]);
+        send(ctx, p, tip, TTM_RELAYEVENT, 0, msg);
+    }
+
+    fn visible(ctx: &ApiContext, hwnd: u32) -> bool {
+        ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.visible)
+    }
+
+    /// #729: resting on a tool shows its tip after the initial delay:
+    /// TTN_SHOW to the tool's window, then topmost and visible 20 pixels
+    /// below the pointer, sized for its text, not activated; a move on the
+    /// tool keeps it, off every tool hides it (TTN_POP); a click and the
+    /// autopop delay hide it too.
+    #[test]
+    fn resting_on_a_tool_shows_its_tip_and_leaving_hides_it() {
+        let (ctx, mut p) = program(4, false);
+        let tip = create_tip(&ctx, &mut p, 0);
+        assert!(!visible(&ctx, tip), "hidden as made");
+        let t = text_at(&mut p, TEXT, "Open a file", false);
+        info(&mut p, 0, 0, PARENT, 5, TOOL, t, 0);
+        send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+        hover(&ctx, &mut p, tip, 20, 20);
+        assert!(has_timer(&ctx, tip, TIMER_SHOW), "the initial delay");
+        assert!(!visible(&ctx, tip));
+        send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        assert!(visible(&ctx, tip), "shown after it");
+        assert_eq!(p.seen, vec![(PARENT, TTN_SHOW, 5)]);
+        let (x, y, width, height, ex, active) = {
+            let shared = ctx.shared.borrow();
+            let w = shared.gui.window(tip).unwrap();
+            (w.x, w.y, w.width, w.height, w.ex_style, shared.gui.active_hwnd)
+        };
+        assert_eq!((x, y), (120 - 1, 120 + 20 - 1), "below the pointer, its border round the text");
+        let (face, _) = faces();
+        assert_eq!((width, height), (face.text_width(b"Open a file") + 2 * NORMAL_TEXT_MARGIN + 2, face.height + 2 * NORMAL_TEXT_MARGIN + 2));
+        assert!(ex & crate::win32::user::WS_EX_TOPMOST != 0 && ex & WS_EX_TOOLWINDOW != 0);
+        assert_eq!(active, PARENT, "not activated");
+        assert_eq!(send(&ctx, &mut p, tip, TTM_GETCURRENTTOOLA, 0, 0), 1);
+        let mut buffer = [0u8; 32];
+        let _ = p.write_bytes(BUF, &buffer);
+        assert_eq!(send(&ctx, &mut p, tip, 0x000D, 32, BUF), 11, "WM_GETTEXT: the text shown");
+        buffer.copy_from_slice(&p.read_bytes(BUF, 32).unwrap());
+        assert_eq!(&buffer[..11], b"Open a file");
+        // A move on it: autopop starts again; off it: hidden.
+        hover(&ctx, &mut p, tip, 25, 20);
+        assert!(visible(&ctx, tip) && has_timer(&ctx, tip, TIMER_POP));
+        hover(&ctx, &mut p, tip, 200, 200);
+        assert!(!visible(&ctx, tip), "hidden off the tool");
+        assert_eq!(p.codes(), vec![TTN_SHOW, TTN_POP]);
+        assert_eq!(send(&ctx, &mut p, tip, TTM_GETCURRENTTOOLA, 0, 0), 0);
+        // Again; a click hides it.
+        hover(&ctx, &mut p, tip, 20, 20);
+        send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        assert!(visible(&ctx, tip));
+        let msg = 0x2_3000;
+        crate::win32::x64::write_struct(&mut p, &crate::win32::x64::MSG, msg, &[PARENT, 0x0201, 1, 20 | (20 << 16)]);
+        send(&ctx, &mut p, tip, TTM_RELAYEVENT, 0, msg);
+        assert!(!visible(&ctx, tip), "a click hides it");
+        // Again; autopop hides it.
+        hover(&ctx, &mut p, tip, 200, 200);
+        hover(&ctx, &mut p, tip, 20, 20);
+        send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        assert!(visible(&ctx, tip));
+        send(&ctx, &mut p, tip, 0x0113, TIMER_POP as u32, 0);
+        assert!(!visible(&ctx, tip), "autopop");
+        // The pointer gone before the delay ended: nothing shown.
+        hover(&ctx, &mut p, tip, 200, 200);
+        hover(&ctx, &mut p, tip, 20, 20);
+        ctx.shared.borrow_mut().gui.cursor = (900, 700);
+        send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        assert!(!visible(&ctx, tip));
+        // What showed is kept, once a row, the tooltip gone too.
+        user::destroy_window(&ctx, &mut p, tip);
+        let shown = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tips_shown.clone();
+        assert_eq!(shown, vec!["Open a file".encode_utf16().collect::<Vec<u16>>()]);
+    }
+
+    /// #729: a tooltip without TTS_ALWAYSTIP shows only for a tool in the
+    /// active window; TTM_ACTIVATE(FALSE) shows none; a tool without text
+    /// shows nothing.
+    #[test]
+    fn only_an_active_windows_tools_show_unless_always() {
+        for (style, active, activated, text, shows) in [
+            (0, 0, true, "tip", false),
+            (TTS_ALWAYSTIP, 0, true, "tip", true),
+            (0, PARENT, false, "tip", false),
+            (0, PARENT, true, "", false),
+        ] {
+            let (ctx, mut p) = program(4, false);
+            let tip = create_tip(&ctx, &mut p, style);
+            ctx.shared.borrow_mut().gui.active_hwnd = active;
+            let t = text_at(&mut p, TEXT, text, false);
+            info(&mut p, 0, 0, PARENT, 5, TOOL, t, 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+            send(&ctx, &mut p, tip, TTM_ACTIVATE, u32::from(activated), 0);
+            hover(&ctx, &mut p, tip, 20, 20);
+            assert_eq!(has_timer(&ctx, tip, TIMER_SHOW), activated, "the initial delay only while active");
+            if activated {
+                send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+            }
+            assert_eq!(visible(&ctx, tip), shows, "{style:#x} {active:#x} {activated} {text:?}");
+        }
+    }
+
+    /// #729: TTF_SUBCLASS: the tool's window's own mouse messages reach
+    /// the tooltip (a subclass of it), and the subclass goes with the tool.
+    #[test]
+    fn a_subclassing_tool_sees_its_windows_mouse() {
+        let (ctx, mut p) = program(4, false);
+        let tip = create_tip(&ctx, &mut p, 0);
+        let t = text_at(&mut p, TEXT, "whole window", false);
+        info(&mut p, 0, TTF_SUBCLASS | TTF_IDISHWND, PARENT, u64::from(PARENT), Rect::default(), t, 0);
+        send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+        assert_eq!(ctx.shared.borrow().gui.window(PARENT).unwrap().wndproc, 0x7000_0408, "subclassed");
+        ctx.shared.borrow_mut().gui.cursor = (150, 150);
+        user::send(&ctx, &mut p, PARENT, WM_MOUSEMOVE, 0, 50 | (50 << 16));
+        assert!(has_timer(&ctx, tip, TIMER_SHOW), "the move reached it");
+        send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        assert!(visible(&ctx, tip));
+        info(&mut p, 0, 0, PARENT, u64::from(PARENT), Rect::default(), 0, 0);
+        send(&ctx, &mut p, tip, TTM_DELTOOLA, 0, TI);
+        assert!(!visible(&ctx, tip), "hidden as its tool goes");
+        assert_eq!(ctx.shared.borrow().gui.window(PARENT).unwrap().wndproc, PARENT_PROC, "the subclass gone");
+    }
+
+    /// #729: a tracking tip (Wine's test_track): TTF_TRACK | TTF_ABSOLUTE
+    /// shows at TTM_TRACKPOSITION's point, follows it, and goes with
+    /// TTM_TRACKACTIVATE(FALSE); without TTF_ABSOLUTE it is moved off its
+    /// tool.
+    #[test]
+    fn a_tracking_tip_goes_where_it_is_put() {
+        for absolute in [true, false] {
+            let (ctx, mut p) = program(4, false);
+            let tip = create_tip(&ctx, &mut p, 0);
+            let t = text_at(&mut p, TEXT, "tracked", false);
+            let flags = TTF_TRACK | if absolute { TTF_ABSOLUTE } else { 0 };
+            info(&mut p, 0, flags, PARENT, 9, Rect::new(-100, -100, 100, 100), t, 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 10 | (10 << 16));
+            info(&mut p, 0, 0, PARENT, 9, Rect::default(), 0, 0);
+            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 1, TI);
+            assert!(visible(&ctx, tip));
+            let (x, y) = ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y)).unwrap();
+            if absolute {
+                assert_eq!((x, y), (9, 9), "at the point, the border outside it");
+                send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 300 | (200 << 16));
+                assert_eq!(ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y)), Some((299, 199)));
+            } else {
+                assert!((x - 10).abs() > 2, "moved off its tool: {x}");
+            }
+            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 0, TI);
+            assert!(!visible(&ctx, tip));
+            assert_eq!(p.codes(), vec![TTN_SHOW, TTN_SHOW, TTN_POP][if absolute { 0.. } else { 1.. }].to_vec());
+        }
+    }
+
+    /// #729: DrawText's lines: at line feeds always, between words where
+    /// a maximum width says (a long word whole), '&' prefixes out unless
+    /// TTS_NOPREFIX.
+    #[test]
+    fn a_tip_breaks_into_lines() {
+        let mut width = |u: &[u16]| u.len() as i32 * 10;
+        let lines = |t: &str, max: Option<i32>, no_prefix: bool, width: &mut dyn FnMut(&[u16]) -> i32| -> Vec<String> {
+            tip_lines(&t.encode_utf16().collect::<Vec<_>>(), width, max, no_prefix).iter().map(|l| String::from_utf16_lossy(l)).collect()
+        };
+        assert_eq!(lines("one two three", None, false, &mut width), ["one two three"]);
+        assert_eq!(lines("one\r\ntwo", None, false, &mut width), ["one", "two"]);
+        assert_eq!(lines("one two three", Some(70), false, &mut width), ["one two", "three"]);
+        assert_eq!(lines("unbreakable a", Some(50), false, &mut width), ["unbreakable", "a"]);
+        assert_eq!(lines("&Save && go", None, false, &mut width), ["Save & go"]);
+        assert_eq!(lines("&Save", None, true, &mut width), ["&Save"]);
+    }
+
+    /// #729: TTM_SETMAXTIPWIDTH makes the tip as many lines high as its
+    /// text breaks into, no wider than its widest; a balloon (TTS_BALLOON)
+    /// has its wider margins and room for its stem.
+    #[test]
+    fn the_tip_is_sized_for_its_lines() {
+        let (ctx, mut p) = program(4, false);
+        let tip = create_tip(&ctx, &mut p, 0);
+        let (face, _) = faces();
+        with_tip(&ctx, tip, |t| t.text = "one two three four".encode_utf16().collect());
+        let one = tip_size(&ctx, tip);
+        assert_eq!(one, (face.text_width(b"one two three four") + 4, face.height + 4));
+        send(&ctx, &mut p, tip, TTM_SETMAXTIPWIDTH, 0, face.text_width(b"one two three") as u32);
+        assert_eq!(tip_size(&ctx, tip), (face.text_width(b"one two three") + 4, 2 * face.height + 4));
+        let balloon = create_tip(&ctx, &mut p, TTS_BALLOON);
+        assert_eq!(ctx.shared.borrow().gui.window(balloon).unwrap().style & WS_BORDER, 0, "a balloon frames its region itself");
+        with_tip(&ctx, balloon, |t| t.text = "one".encode_utf16().collect());
+        assert_eq!(tip_size(&ctx, balloon), (face.text_width(b"one") + 2 * BALLOON_TEXT_MARGIN, face.height + 2 * BALLOON_TEXT_MARGIN + BALLOON_STEMHEIGHT));
+    }
+
+    /// #729: where a tip goes: 20 pixels below the pointer, kept left of
+    /// the work area's right edge, above its tool when it would go past
+    /// the work area's bottom; centred below the tool with TTF_CENTERTIP.
+    #[test]
+    fn a_tip_stays_on_the_screen() {
+        let work = Rect::new(0, 0, 1024, 740);
+        let tool = Tool::default();
+        let rect = Rect::new(100, 100, 200, 120);
+        assert_eq!(placement(&tool, rect, (50, 20), None, (150, 110), false, work, 768).0, Rect::sized(150, 130, 50, 20));
+        assert_eq!(placement(&tool, rect, (50, 20), None, (1000, 110), false, work, 768).0.right, 1022);
+        let low = Rect::new(100, 720, 200, 740);
+        assert_eq!(placement(&tool, low, (50, 20), None, (150, 730), false, work, 768).0, Rect::sized(150, 698, 50, 20), "above its tool");
+        let centred = Tool { flags: TTF_CENTERTIP, ..Tool::default() };
+        assert_eq!(placement(&centred, rect, (50, 20), None, (0, 0), false, work, 768).0, Rect::sized(125, 122, 50, 20));
+    }
+
+    /// #729: a shown tip is painted in COLOR_INFOBK with its text in
+    /// COLOR_INFOTEXT, past the code page too (linked fonts); a balloon
+    /// is a rounded region with its stem pointing at the pointer.
+    #[test]
+    fn a_tip_paints_its_text_on_infobk() {
+        let (ctx, mut p) = program(4, true);
+        let tip = create_tip(&ctx, &mut p, 0);
+        let t = text_at(&mut p, TEXT, "Zażółć 漢字", true);
+        info(&mut p, 0, 0, PARENT, 5, TOOL, t, 0);
+        send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI);
+        hover(&ctx, &mut p, tip, 20, 20);
+        send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        paint(&ctx, &mut p, tip);
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(tip).unwrap();
+        let surface = &shared.gdi.surfaces[&tip];
+        let (back, fore) = (sys_color(24), sys_color(23));
+        let pixels: Vec<u32> = (1..window.height - 1).flat_map(|y| (1..window.width - 1).map(move |x| (x, y))).filter_map(|(x, y)| surface.get(x, y)).collect();
+        assert!(pixels.iter().filter(|&&c| c == back).count() > pixels.len() / 2, "on COLOR_INFOBK");
+        assert!(pixels.iter().filter(|&&c| c == fore).count() > 20, "its text in COLOR_INFOTEXT");
+        drop(shared);
+        let region = balloon_region(120, 60, true, 30);
+        assert!(region.contains(30, 0), "the stem's tip at the top");
+        assert!(!region.contains(0, BALLOON_STEMHEIGHT), "a rounded corner");
+        assert!(region.contains(60, 40) && !region.contains(100, 2));
+        let region = balloon_region(120, 60, false, 30);
+        assert!(region.contains(30, 59), "the stem's tip at the bottom");
+    }
+
+    /// A toolbar (TBSTYLE_TOOLTIPS) in the program's window, with buttons
+    /// of commands 101 and 102.
+    fn toolbar(ctx: &ApiContext, p: &mut Program) -> u32 {
+        let params = user::CreateParams { class: "ToolbarWindow32".into(), style: 0x5000_0000 | TBSTYLE_TOOLTIPS, parent: PARENT, width: 300, height: 30, ..Default::default() };
+        let bar = user::create_window(ctx, p, params);
+        assert_ne!(bar, 0);
+        let buttons = 0x2_4000;
+        for (i, command) in [101u32, 102].iter().enumerate() {
+            let at = buttons + 20 * i as u32;
+            for (offset, value) in [(0, i as u32), (4, *command), (8, 0x04), (12, 0x5555), (16, 0)] {
+                let _ = p.write_u32(at + offset, value);
+            }
+        }
+        user::send(ctx, p, bar, 0x414, 2, buttons);
+        bar
+    }
+
+    /// #729: a toolbar with TBSTYLE_TOOLTIPS makes its tooltip at the
+    /// first mouse move (NM_TOOLTIPSCREATED to its parent, TB_GETTOOLTIPS
+    /// gives it) with a tool for each button, and asks an ANSI parent
+    /// TTN_GETDISPINFOA with the button's command for its text.
+    #[test]
+    fn a_toolbars_tooltip_asks_its_parent_for_the_buttons_text() {
+        let (ctx, mut p) = program(4, false);
+        let bar = toolbar(&ctx, &mut p);
+        assert_eq!(user::send(&ctx, &mut p, bar, TB_GETTOOLTIPS, 0, 0) != 0, true);
+        let tip = user::send(&ctx, &mut p, bar, TB_GETTOOLTIPS, 0, 0);
+        assert!(is_tooltip(&ctx, tip));
+        assert_eq!(p.codes(), vec![NM_TOOLTIPSCREATED]);
+        assert_eq!(with_tip(&ctx, tip, |t| t.tools.iter().map(|t| t.id).collect::<Vec<_>>()), vec![101, 102]);
+        let second = crate::win32::commctrl::tip_buttons(&ctx, bar)[1].rect;
+        let (x, y) = (second.left + 3, second.top + 3);
+        let origin = user::client_screen_origin(&ctx.shared.borrow().gui, bar);
+        ctx.shared.borrow_mut().gui.cursor = (origin.0 + x, origin.1 + y);
+        user::send(&ctx, &mut p, bar, WM_MOUSEMOVE, 0, x as u32 | ((y as u32) << 16));
+        assert!(has_timer(&ctx, tip, TIMER_SHOW));
+        p.reply = Some("Save".into());
+        user::send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        assert!(visible(&ctx, tip));
+        assert!(p.seen.contains(&(PARENT, TBN_GETINFOTIPA, 0)), "TBN_GETINFOTIP first: {:?}", p.seen);
+        assert!(p.seen.contains(&(PARENT, TTN_GETDISPINFOA, 102)), "{:?}", p.seen);
+        assert_eq!(with_tip(&ctx, tip, |t| String::from_utf16_lossy(&t.text)), "Save");
+    }
+
+    /// #729: to a Unicode parent the toolbar's tooltip asks
+    /// TBN_GETINFOTIPW, whose text it takes whole; TB_SETTOOLTIPS sets it.
+    #[test]
+    fn a_toolbars_unicode_parent_gives_the_tip_whole() {
+        let (ctx, mut p) = program(4, true);
+        let bar = toolbar(&ctx, &mut p);
+        let tip = user::send(&ctx, &mut p, bar, TB_GETTOOLTIPS, 0, 0);
+        p.info_tip = Some("Żółw 😀 漢字".into());
+        let first = crate::win32::commctrl::tip_buttons(&ctx, bar)[0].rect;
+        let origin = user::client_screen_origin(&ctx.shared.borrow().gui, bar);
+        ctx.shared.borrow_mut().gui.cursor = (origin.0 + first.left + 2, origin.1 + first.top + 2);
+        user::send(&ctx, &mut p, bar, WM_MOUSEMOVE, 0, (first.left + 2) as u32 | (((first.top + 2) as u32) << 16));
+        user::send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        assert_eq!(with_tip(&ctx, tip, |t| String::from_utf16_lossy(&t.text)), "Żółw 😀 漢字");
+        assert!(!p.codes().contains(&TTN_GETDISPINFOW), "TBN_GETINFOTIPW was enough");
+        assert_eq!(user::send(&ctx, &mut p, bar, TB_SETTOOLTIPS, 0x1234, 0), 0);
+        assert_eq!(user::send(&ctx, &mut p, bar, TB_GETTOOLTIPS, 0, 0), 0x1234);
+    }
+
+    /// #729: a status bar with SBT_TOOLTIPS: SB_SETTIPTEXTW and
+    /// SB_GETTIPTEXTW keep a part's tip whole; it shows for a part whose
+    /// text does not fit, not for one whose text does.
+    #[test]
+    fn a_status_bars_part_shows_its_tip_when_cut() {
+        let (ctx, mut p) = program(4, true);
+        let params = user::CreateParams { class: "msctls_statusbar32".into(), style: 0x5000_0000 | SBT_TOOLTIPS, parent: PARENT, ..Default::default() };
+        let bar = user::create_window(&ctx, &mut p, params);
+        let tip = control_tip(&ctx, bar).map(|c| c.tip).unwrap();
+        assert!(is_tooltip(&ctx, tip));
+        let edges = 0x2_5000;
+        let _ = p.write_u32(edges, 40);
+        let _ = p.write_u32(edges + 4, -1i32 as u32);
+        user::send(&ctx, &mut p, bar, 0x404, 2, edges);
+        for (part, text) in [(0, "A long part's text that cannot fit"), (1, "ok")] {
+            let at = text_at(&mut p, TEXT + 0x100 * part, text, true) as u32;
+            user::send(&ctx, &mut p, bar, 0x40B, part, at);
+            let at = text_at(&mut p, TEXT + 0x400 + 0x100 * part, "Pełny tekst 漢字", true) as u32;
+            user::send(&ctx, &mut p, bar, SB_SETTIPTEXTW, part, at);
+        }
+        let _ = p.write_bytes(BUF, &[0u8; 128]);
+        user::send(&ctx, &mut p, bar, SB_GETTIPTEXTW, 64 << 16, BUF);
+        assert_eq!(crate::win32::nt6::read_text(&mut p, BUF, true), "Pełny tekst 漢字");
+        let parts = crate::win32::commctrl::status_parts(&ctx, bar);
+        let origin = user::client_screen_origin(&ctx.shared.borrow().gui, bar);
+        for (part, shows) in [(0usize, true), (1, false)] {
+            let r = parts[part].0;
+            let (x, y) = (r.left + 5, r.top + 5);
+            ctx.shared.borrow_mut().gui.cursor = (origin.0 + x, origin.1 + y);
+            user::send(&ctx, &mut p, bar, WM_MOUSEMOVE, 0, x as u32 | ((y as u32) << 16));
+            user::send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+            assert_eq!(visible(&ctx, tip), shows, "part {part}");
+            if shows {
+                assert_eq!(with_tip(&ctx, tip, |t| String::from_utf16_lossy(&t.text)), "Pełny tekst 漢字");
+                hide(&ctx, &mut p, tip);
+            }
+        }
+    }
+
+    /// #729: NMTTDISPINFOA/W and TTTOOLINFO in both layouts.
+    #[test]
+    fn the_structures_are_laid_out_as_windows_does() {
+        assert_eq!((v1_size(false), v2_size(false), v3_size(false)), (40, 44, 48));
+        assert_eq!((v1_size(true), v2_size(true), v3_size(true)), (56, 64, 72));
+        assert_eq!((DISPINFO_A.size(false), DISPINFO_W.size(false)), (108, 188));
+        assert_eq!((DISPINFO_A.size(true), DISPINFO_W.size(true)), (136, 216));
+        assert_eq!(GETINFOTIP.size(true), 48);
+    }
+}
