@@ -6788,6 +6788,66 @@ fn esc_cancels_the_shells_drag_of_files() {
     assert!(disk(&f, "WINDOWS/Desktop/note.txt").exists());
 }
 
+/// #705: Paste shortcut, in the folder window's Edit menu and the
+/// background menus of the folder window and the desktop, makes
+/// shortcuts to the files copied, named as a link drop names them;
+/// greyed with no files on the clipboard or after Cut, as in Explorer.
+#[test]
+fn paste_shortcut_makes_shortcuts_to_copied_files() {
+    use crate::win32::clipboard::{ClipFormat, CF_HDROP};
+    let mut f = fixture("paste-shortcut");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    std::fs::create_dir_all(disk(&f, "Temp")).unwrap();
+    std::fs::write(disk(&f, "Temp/a.txt"), b"a").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let item = |items: Vec<popup::Item>| items.into_iter().find(|i| i.label == "Paste &shortcut").map(|i| i.enabled);
+    // Nothing on the clipboard: there, greyed.
+    crate::shell::launcher::copy_text("hello");
+    assert_eq!(item(f.shell.bar_items(1)), Some(false), "Edit menu");
+    assert_eq!(item(f.shell.context_items(Place::Desktop)), Some(false));
+    // Copy, then Paste shortcut from the desktop's menu.
+    f.shell.select_name(Place::Explorer, "note.txt");
+    ctrl(&mut f.shell, 'c');
+    assert_eq!(item(f.shell.bar_items(1)), Some(true));
+    assert_eq!(item(f.shell.context_items(Place::Desktop)), Some(true));
+    click(&mut f.shell, (900, 600));
+    right_click(&mut f.shell, (900, 600));
+    click_item(&mut f.shell, "Paste shortcut");
+    assert_eq!(shortcut_at(&f, "WINDOWS/Desktop/note.txt - Shortcut.lnk"), ("C:\\My Documents\\note.txt".into(), "C:\\My Documents".into()));
+    // Again: numbered; the clipboard keeps the files.
+    f.shell.execute(Command::PasteShortcut, Place::Desktop);
+    assert!(disk(&f, "WINDOWS/Desktop/note.txt - Shortcut (2).lnk").exists());
+    // In the folder window (its Edit menu), beside the file.
+    f.shell.execute(Command::PasteShortcut, Place::Explorer);
+    assert_eq!(shortcut_at(&f, "My Documents/note.txt - Shortcut.lnk").0, "C:\\My Documents\\note.txt");
+    assert!(disk(&f, "My Documents/note.txt").exists());
+    // After Cut: greyed, and nothing made.
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    f.shell.select_name(Place::Explorer, "note.txt");
+    ctrl(&mut f.shell, 'x');
+    assert_eq!(item(f.shell.bar_items(1)), Some(false));
+    f.shell.execute(Command::PasteShortcut, Place::Desktop);
+    assert!(!disk(&f, "WINDOWS/Desktop/note.txt - Shortcut (3).lnk").exists());
+    // A program's files (CF_HDROP, no Preferred DropEffect): shortcuts.
+    clipboard().replace_from_shell(vec![(ClipFormat::Standard(CF_HDROP), crate::win32::clipboard::dropfiles(&["C:\\Temp\\a.txt"], (0, 0), false))]);
+    assert!(f.shell.can_paste_shortcut());
+    f.shell.execute(Command::PasteShortcut, Place::Desktop);
+    assert_eq!(shortcut_at(&f, "WINDOWS/Desktop/a.txt - Shortcut.lnk").0, "C:\\Temp\\a.txt");
+    // Files no longer there: nothing to make shortcuts to.
+    std::fs::remove_file(disk(&f, "Temp/a.txt")).unwrap();
+    assert!(!f.shell.can_paste_shortcut());
+    // What the clipboard's effect allows.
+    let entries = |effect: u32| {
+        let mut e = crate::win32::dragdrop::file_entries(&["C:\\x.txt"]);
+        e.push((ClipFormat::Named(dragfiles::PREFERRED_DROP_EFFECT.into()), effect.to_le_bytes().to_vec()));
+        e
+    };
+    assert_eq!(dragfiles::link_files_of(&entries(5)), Some(vec!["C:\\x.txt".to_string()]), "copy | link");
+    assert_eq!(dragfiles::link_files_of(&entries(4)), Some(vec!["C:\\x.txt".to_string()]), "link");
+    assert_eq!(dragfiles::link_files_of(&entries(2)), None, "move");
+    assert_eq!(dragfiles::link_files_of(&[]), None);
+}
+
 /// Drag item `name` of the folder window onto its row `onto`, with Ctrl
 /// held to copy.
 fn drag_row(f: &mut Fixture, name: &str, onto: &str, copy: bool) {

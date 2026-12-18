@@ -2717,7 +2717,7 @@ impl Shell {
         // Inside a ZIP file nothing changes: only opening, copying and
         // extracting.
         let in_zip = place == Place::Explorer && self.zip_view().is_some();
-        if in_zip && matches!(command, Command::NewFolder | Command::NewTextDocument | Command::Delete | Command::Rename | Command::Cut | Command::Paste | Command::Properties | Command::CompressZip) {
+        if in_zip && matches!(command, Command::NewFolder | Command::NewTextDocument | Command::Delete | Command::Rename | Command::Cut | Command::Paste | Command::PasteShortcut | Command::Properties | Command::CompressZip) {
             return;
         }
         match command {
@@ -2744,6 +2744,7 @@ impl Shell {
                 }
             }
             Command::Paste => self.paste(place),
+            Command::PasteShortcut => self.paste_shortcuts(place),
             Command::Properties => self.properties(place),
             Command::Refresh => self.refresh(),
             Command::SelectAll => self.select_all(place),
@@ -3009,6 +3010,7 @@ impl Shell {
                 Item::command("&Paste", Command::Paste)
                     .enabled(self.can_paste() && writable)
                     .accel("Ctrl+V"),
+                Item::command("Paste &shortcut", Command::PasteShortcut).enabled(self.can_paste_shortcut() && writable),
                 Item::separator(),
                 Item::command("Select &All", Command::SelectAll).accel("Ctrl+A"),
             ],
@@ -3117,6 +3119,7 @@ impl Shell {
                     Item::command("R&efresh", Command::Refresh),
                     Item::separator(),
                     Item::command("&Paste", Command::Paste).enabled(self.can_paste() && writable),
+                    Item::command("Paste &shortcut", Command::PasteShortcut).enabled(self.can_paste_shortcut() && writable),
                     Item::separator(),
                     self.new_submenu(place),
                     Item::separator(),

@@ -24,7 +24,8 @@
 //! `SHGetPathFromIDList` or `SHBindToParent`. A link drop (Alt, or
 //! Ctrl+Shift, held; or a source that allows only linking) makes
 //! shortcuts where it lands, named as Windows 10's Explorer names them:
-//! `X - Shortcut.lnk` ([`shortcut_stem`]).
+//! `X - Shortcut.lnk` ([`shortcut_stem`]); so does Paste shortcut, of
+//! files copied (#705).
 //!
 //! Esc ends the drag with nothing dropped, as Explorer's drag loop does
 //! (#704): the program it was over hears DragLeave, the pointer is the
@@ -822,6 +823,37 @@ impl Shell {
         self.clip_is_ours() || super::clipboard().with(|c| c.entries.iter().any(|(f, _)| *f == ClipFormat::Standard(CF_HDROP)))
     }
 
+    /// The files Paste shortcut makes shortcuts to (#705): those on the
+    /// clipboard when its `Preferred DropEffect` allows a link (Copy's
+    /// does, Cut's does not: Explorer greys the item then) and they are
+    /// on a disk (not items of a ZIP file the shell copied).
+    pub(super) fn shortcut_sources(&self) -> Option<Vec<VolPath>> {
+        if self.clip_is_ours() && self.clip.as_ref().is_some_and(|c| c.zip.is_some()) {
+            return None;
+        }
+        let names = super::clipboard().with(|c| link_files_of(&c.entries))?;
+        let paths = self.existing_paths(&names);
+        (!paths.is_empty()).then_some(paths)
+    }
+
+    /// Whether Paste shortcut has anything to make shortcuts to.
+    pub(super) fn can_paste_shortcut(&self) -> bool {
+        self.shortcut_sources().is_some()
+    }
+
+    /// Paste shortcut in the folder window or on the desktop (#705):
+    /// shortcuts to the clipboard's files, named as a link drop names
+    /// them (`X - Shortcut.lnk`, [`Shell::shortcuts`]); the clipboard
+    /// keeps them.
+    pub(super) fn paste_shortcuts(&mut self, place: Place) {
+        if !self.place_writable(place) {
+            return;
+        }
+        let (Some(dir), Some(paths)) = (self.place_dir(place), self.shortcut_sources()) else { return };
+        let sources = self.shortcuts(&dir, &paths);
+        self.transfer(Transfer { sources, cut: false, dir, done: Done::Nothing, drop: None });
+    }
+
     /// The clipboard's files pasted into `dir`: moved after Cut (and then
     /// the clipboard emptied, as Explorer does), copied otherwise.
     pub(super) fn paste_files(&mut self, dir: VolPath) {
@@ -854,6 +886,19 @@ pub(super) fn clipboard_files_of(entries: &[(ClipFormat, Vec<u8>)]) -> Option<(V
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .unwrap_or(DROPEFFECT_COPY);
     Some((names, effect & DROPEFFECT_MOVE != 0 && effect & DROPEFFECT_COPY == 0))
+}
+
+/// The files of clipboard contents a shortcut may be made to: all of
+/// them unless a `Preferred DropEffect` says no link (Cut's move).
+pub(super) fn link_files_of(entries: &[(ClipFormat, Vec<u8>)]) -> Option<Vec<String>> {
+    let names = dragdrop::files_of(entries);
+    let effect = entries
+        .iter()
+        .find(|(f, _)| *f == ClipFormat::Named(PREFERRED_DROP_EFFECT.into()))
+        .and_then(|(_, bytes)| bytes.get(..4))
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .unwrap_or(DROPEFFECT_LINK);
+    (!names.is_empty() && effect & DROPEFFECT_LINK != 0).then_some(names)
 }
 
 /// What Windows 10's Explorer calls a shortcut to an item named `name`:

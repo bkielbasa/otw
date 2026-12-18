@@ -36,6 +36,8 @@ pub enum Command {
     Cut,
     Copy,
     Paste,
+    /// Shortcuts to the files on the clipboard, made here (#705).
+    PasteShortcut,
     Properties,
     Refresh,
     SelectAll,
