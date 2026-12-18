@@ -2887,8 +2887,9 @@ pub fn text_run_rising(
         None => face.text_width(text) + ctx.attrs.char_extra * text.len() as i32,
     };
     if ctx.attrs.bk_mode == 2 && opaque_rect.is_none() {
+        // (One wider on a mirrored DC, as Windows: #828.)
         target.fill_rect(
-            Rect::new(x, y, x + width, y + face.height),
+            Rect::new(x, y, x + width + mirror::opaque_extra(&ctx.attrs), y + face.height),
             &Fill::Solid(ctx.bk_color()),
             gfx::R2_COPYPEN,
             (0, 0),
@@ -3218,10 +3219,13 @@ pub fn draw_text_wide(
         return total_height;
     }
     let clip = (format & DT_NOCLIP == 0).then_some(rect);
+    // (On a mirrored DC a line is the exact mirror image of an unmirrored
+    // DC's, where TextOut alone is one to the left: as Windows, #828.)
+    let mirror_shift = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| mirror::draw_text_shift(&dc.attrs));
     let mut line_y = y;
     for (line, underline) in &lines {
         let line_width = font.width(ctx, line);
-        let x = x_of(line_width);
+        let x = x_of(line_width) + mirror_shift;
         text_line_dir(ctx, memory, hdc, x, line_y, line, clip, format & DT_RTLREADING != 0);
         if let Some((left, width)) = underline.and_then(|p| underline_at(line, p)) {
             with_dc(ctx, memory, hdc, |target, dctx| {
@@ -5279,6 +5283,7 @@ pub fn dispatch(
                 (sx, sy, sw, sh),
                 (rop >> 16) as u8,
                 Select::All,
+                name == "BitBlt",
             );
             ok(1)
         }
@@ -5290,7 +5295,7 @@ pub fn dispatch(
             let (hdc, x, y, w, h, src_dc, sx, sy, mask, rop4) = (args[0], a(1), a(2), a(3), a(4), args[5], a(6), a(7), args[8], args[11]);
             let (fore, back) = ((rop4 >> 16) as u8, (rop4 >> 24) as u8);
             let select = if mask == 0 { Select::All } else { Select::Mask { bitmap: mask, x: a(9), y: a(10), background: back } };
-            ok(blit_dcs(ctx, memory, hdc, (x, y, w, h), src_dc, (sx, sy, w, h), fore, select) as u32)
+            ok(blit_dcs(ctx, memory, hdc, (x, y, w, h), src_dc, (sx, sy, w, h), fore, select, true) as u32)
         }
         // PlgBlt(dest, POINT[3], src, sx, sy, w, h, mask, mx, my).
         "PlgBlt" => {
@@ -5309,7 +5314,7 @@ pub fn dispatch(
                 return ok(0);
             }
             let key = colorref_to_rgb(args[10] & 0xFF_FFFF);
-            ok(blit_dcs(ctx, memory, args[0], (a(1), a(2), a(3), a(4)), args[5], (a(6), a(7), a(8), a(9)), 0xCC, Select::Transparent(key)) as u32)
+            ok(blit_dcs(ctx, memory, args[0], (a(1), a(2), a(3), a(4)), args[5], (a(6), a(7), a(8), a(9)), 0xCC, Select::Transparent(key), false) as u32)
         }
         // GdiAlphaBlend (MSIMG32's AlphaBlend)(dest, x, y, w, h, src, sx,
         // sy, sw, sh, BLENDFUNCTION): the source stretched onto the
@@ -5392,8 +5397,11 @@ pub fn dispatch(
                 let (dw, dh) = (dctx.attrs.scale_x(w), dctx.attrs.scale_x(h));
                 let fill = dctx.fill.clone();
                 let params = BlitParams {
-                    // (Mirrored and reflected on a mirrored DC, #805.)
-                    dest: dctx.blit_rect(x, y, dw, dh),
+                    // (Mirrored and reflected on a mirrored DC, #805;
+                    // SetDIBitsToDevice's picture is not reflected, and
+                    // LAYOUT_BITMAPORIENTATIONPRESERVED changes neither:
+                    // as Windows, #828.)
+                    dest: if name == "SetDIBitsToDevice" { dctx.blit_rect_unreflected(x, y, dw, dh) } else { dctx.blit_rect(x, y, dw, dh) },
                     src_x: sx,
                     src_y: sy,
                     src_width: sw,
@@ -5842,7 +5850,8 @@ pub fn dispatch(
 
 /// `BitBlt`/`StretchBlt` between two DCs; with `select`, `MaskBlt`'s
 /// mask (a bitmap handle, its (x, y) and the background operation) or
-/// `TransparentBlt`'s colour.
+/// `TransparentBlt`'s colour. `bit_blt`: BitBlt (or MaskBlt), not a
+/// stretching call.
 #[allow(clippy::too_many_arguments)]
 fn blit_dcs(
     ctx: &ApiContext,
@@ -5853,6 +5862,7 @@ fn blit_dcs(
     src: (i32, i32, i32, i32),
     rop: u8,
     select: Select,
+    bit_blt: bool,
 ) -> bool {
     let mask = match select {
         Select::Mask { bitmap, .. } => match mask_surface(memory, ctx, bitmap) {
@@ -5867,8 +5877,12 @@ fn blit_dcs(
     with_two_surfaces(ctx, memory, hdc, uses_source.then_some(src_dc), src, |surface, clip, dst, source| {
         let (x, y, w, h) = dest;
         let (dw, dh) = (dst.attrs.scale_x(w), dst.attrs.scale_x(h));
-        // (On a mirrored DC, mirrored and the picture reflected: #805.)
-        let dest_rect = dst.blit_rect(x, y, dw, dh);
+        // (On a mirrored DC, mirrored and the picture reflected, #805;
+        // kept as it is with LAYOUT_BITMAPORIENTATIONPRESERVED, which
+        // BitBlt from a mirrored DC ignores and StretchBlt does not: as
+        // Windows, #828.)
+        let source_mirrored = bit_blt && source.as_ref().is_some_and(|(_, info)| info.attrs.mirrored());
+        let dest_rect = dst.blit_dest(x, y, dw, dh, source_mirrored);
         let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match source {
             Some((surface, info)) => {
                 let from = info.blit_rect(src.0, src.1, info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));

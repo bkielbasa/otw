@@ -380,28 +380,48 @@ fn ssa_layoutrtl_orders_mixed_text_as_ssa_rtl_does() {
     assert!(both == plain, "with SSA_RTL: left to right");
 }
 
+/// #805, and as Windows draws it (#828: the MIRROR guest on Windows
+/// Server 2022 and 2025, runs 50310332519 and 50311576625): the string
+/// is not reflected, drawn where TextOut puts a run (from TA_RIGHT's
+/// point at the DC's width it is the unmirrored picture one to the
+/// left). The selection's rectangle is not over the selected characters:
+/// it is where an unmirrored DC has it from the reference point,
+/// mirrored as a rectangle ([2, 7) at 19..52 unmirrored was 147..180 of
+/// 200 mirrored), and off the DC from TA_RIGHT's point at its width.
 #[test]
-fn script_string_out_on_a_mirrored_dc_draws_the_string_and_its_selection_unreflected() {
+fn script_string_out_on_a_mirrored_dc_draws_the_string_unreflected_and_its_selection_at_the_mirror_image() {
     if !segoe_present() {
         return;
     }
     let (ctx, mut memory) = crate::win32::nt6::testing::x86();
     let len = put_text(&mut memory, 0x1000, "Hello world");
-    // Unmirrored at 0 with TA_LEFT; mirrored at 320 with TA_RIGHT (its
-    // logical right end is the device's left edge): one picture.
-    let plain = dc(&ctx, &mut memory, "Segoe UI");
-    let ssa = analyse(&ctx, &mut memory, plain, len, 0, 0);
-    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 0, 8, 0, 0, 2, 7, 0]), S_OK);
-    let expected = pixels(&ctx, &mut memory, plain);
-    let mirrored = dc(&ctx, &mut memory, "Segoe UI");
-    gdi(&ctx, &mut memory, "SetLayout", &[mirrored, 1]);
-    gdi(&ctx, &mut memory, "SetTextAlign", &[mirrored, 2]);
-    let ssa = analyse(&ctx, &mut memory, mirrored, len, 0, 0);
-    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 320, 8, 0, 0, 2, 7, 0]), S_OK);
-    gdi(&ctx, &mut memory, "SetLayout", &[mirrored, 0]);
-    let got = pixels(&ctx, &mut memory, mirrored);
+    let highlight = gfx::rgb_to_colorref(gdi::sys_color(13));
+    let span = |shot: &[u32]| {
+        let xs: Vec<usize> = shot.iter().enumerate().filter(|(_, &p)| p == highlight).map(|(i, _)| i % 320).collect();
+        xs.iter().min().copied().zip(xs.iter().max().copied())
+    };
+    let drawn = |memory: &mut Sparse, layout: u32, align: u32, x: u32, selection: (u32, u32)| {
+        let hdc = dc(&ctx, memory, "Segoe UI");
+        gdi(&ctx, memory, "SetLayout", &[hdc, layout]);
+        gdi(&ctx, memory, "SetTextAlign", &[hdc, align]);
+        let ssa = analyse(&ctx, memory, hdc, len, 0, 0);
+        assert_eq!(usp(&ctx, memory, "ScriptStringOut", &[ssa, x, 8, 0, 0, selection.0, selection.1, 0]), S_OK);
+        gdi(&ctx, memory, "SetLayout", &[hdc, 0]);
+        pixels(&ctx, memory, hdc)
+    };
+    // The string alone: unmirrored at 0; mirrored with TA_RIGHT at 319,
+    // whose mirrored point is the device's 0: one picture.
+    let expected = drawn(&mut memory, 0, 0, 0, (0, 0));
     assert!(expected.iter().any(|&p| p != 0xFFFFFF));
-    assert!(got == expected, "the same picture: glyphs and highlight not reflected");
+    assert!(drawn(&mut memory, 1, 2, 319, (0, 0)) == expected, "the same picture: not reflected");
+    // The selection.
+    let (left, right) = span(&drawn(&mut memory, 0, 0, 0, (2, 7))).expect("highlighted");
+    assert!(left > 0 && right > left);
+    let mirrored = drawn(&mut memory, 1, 0, 0, (2, 7));
+    assert_eq!(span(&mirrored), Some((319 - right, 319 - left)), "the unmirrored rectangle's mirror image");
+    assert_eq!(span(&drawn(&mut memory, 1, 2, 320, (2, 7))), None, "from the point at the DC's width: off it");
+    assert_eq!(selection_span(0, 19, 34), (19, 53));
+    assert_eq!(selection_span(200, 19, 34), (219, 253), "whatever the alignment");
 }
 
 #[test]

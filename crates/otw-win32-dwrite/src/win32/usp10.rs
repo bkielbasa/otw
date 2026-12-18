@@ -139,6 +139,13 @@ pub fn part_left(mirrored: bool, left: i32, total: i32, offset: i32, width: i32)
         left + offset
     }
 }
+/// The logical x span of ScriptStringOut's selection rectangle on a
+/// mirrored DC, for a selected part `offset` from the string's visual
+/// left and `width` wide: from the reference point `x` as on an
+/// unmirrored DC with TA_LEFT, whatever the alignment (#828).
+pub fn selection_span(x: i32, offset: i32, width: i32) -> (i32, i32) {
+    (x + offset, x + offset + width)
+}
 pub const SSA_HOTKEY: u32 = 0x400;
 pub const SSA_LINK: u32 = 0x1000;
 pub const SSA_HIDEHOTKEY: u32 = 0x2000;
@@ -2312,13 +2319,14 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         6 => -total / 2,
         _ => 0,
     };
-    let draw_part = |memory: &mut dyn GuestMemory, left: i32, from: usize, to: usize| match raster {
+    let draw_in = |memory: &mut dyn GuestMemory, left: i32, from: usize, to: usize, options: u32, rect: Option<gfx::Rect>| match raster {
         Some(_) => {
             let laid = RasterLine { fonts: &fonts, outline, glyphs: &glyphs[from..to], codes: &codes[from..to], advances: &advances[from..to], offsets: &offsets[from..to] };
             draw_raster(ctx, memory, hdc, left, y, options, rect, &laid)
         }
         None => draw_placed(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..to], &advances[from..to], &offsets[from..to]),
     };
+    let draw_part = |memory: &mut dyn GuestMemory, left: i32, from: usize, to: usize| draw_in(memory, left, from, to, options, rect);
     // SSA_HOTKEYONLY: the underline alone; SSA_METAFILE: the items'
     // characters through ExtTextOutW.
     if flags & SSA_HOTKEYONLY != SSA_HOTKEYONLY {
@@ -2374,9 +2382,23 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
             if !disabled {
                 dc.attrs.text_color = gfx::rgb_to_colorref(gdi::sys_color(14));
             }
-            dc.attrs.text_align = attrs.text_align & 24;
+            // (A mirrored DC's string is drawn again whole, below.)
+            dc.attrs.text_align = if attrs.mirrored() { attrs.text_align } else { attrs.text_align & 24 };
         }
     }
+    // The selection's rows: the string's cell.
+    let (cell_top, cell_bottom) = {
+        let (ascent, height) = match raster {
+            Some(ascent) => (ascent, with_string(ctx, ssa, |s| s.size.1).unwrap_or(0)),
+            None => (font.text_metrics().ascent, font.text_metrics().height),
+        };
+        let top = match attrs.text_align & 24 {
+            24 => y - ascent,
+            8 => y - height,
+            _ => y,
+        };
+        (top, top + height)
+    };
     let mut g = 0;
     let mut offset = 0;
     while g < glyphs.len() {
@@ -2390,8 +2412,27 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
             g += 1;
         }
         let width = advances[from..g].iter().sum::<i32>();
-        // (On a mirrored DC its visual left is the string's logical right, #805.)
-        draw_part(memory, part_left(attrs.mirrored(), start_x + shift, total, offset, width), from, g);
+        if attrs.mirrored() {
+            // As Windows draws it (#828, run 50311576625: [2, 7) of a
+            // string at 0 is highlighted at 19..52 unmirrored and at
+            // 147..180 of 200 mirrored, while the mirrored string is at
+            // 120..197; from TA_RIGHT's point at 200 nothing is
+            // highlighted): the selection's rectangle is where an
+            // unmirrored DC has it from the reference point, whatever
+            // the alignment, mirrored as a rectangle; the string, drawn
+            // where a mirrored DC draws it, shows through it in the
+            // highlight's colours. Not over the selected characters.
+            let (left, right) = selection_span(start_x, offset, width);
+            let mut cell = gfx::Rect::new(left, cell_top, right, cell_bottom);
+            if let Some(r) = rect.filter(|_| options & ETO_CLIPPED != 0) {
+                cell = gfx::Rect::new(cell.left.max(r.left), cell.top.max(r.top), cell.right.min(r.right), cell.bottom.min(r.bottom));
+            }
+            if cell.left < cell.right && cell.top < cell.bottom {
+                draw_in(memory, x, 0, glyphs.len(), ETO_OPAQUE | ETO_CLIPPED, Some(cell));
+            }
+        } else {
+            draw_part(memory, part_left(false, start_x + shift, total, offset, width), from, g);
+        }
         offset += width;
     }
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {

@@ -1,5 +1,11 @@
 //! Mirrored DCs (#805): what the MIRROR guest saw drawn on a mirrored
 //! memory DC and on a WS_EX_LAYOUTRTL window's DC, pinned on OTW alone.
+//!
+//! Where text and bitmaps go is as Windows puts them (#828): the MIRROR
+//! guest's output on Windows Server 2022 (10.0.20348.6019) and Server
+//! 2025 (10.0.26100.34034), 32- and 64-bit alike, GitHub Actions runs
+//! 50309224593, 50310332519 and 50311576625 of bkielbasa/otw ("the
+//! runs" below).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -176,6 +182,12 @@ fn source(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
     hdc
 }
 
+/// The runs: BitBlt and StretchBlt cover the mirror image of their
+/// rectangle and reflect the picture ("RGBK" to [10, 14) of 200 is
+/// "KBGR" at 186..189). With LAYOUT_BITMAPORIENTATIONPRESERVED and an
+/// unmirrored source the picture is kept and ends at the mirrored point,
+/// one left of the mirror image ("RGBK" at 185..188; stretched to
+/// [10, 18) "RRGGBBKK" at 181..188).
 #[test]
 fn bitblt_reflects_the_picture_unless_its_orientation_is_preserved() {
     let ctx = ApiContext::default();
@@ -184,10 +196,10 @@ fn bitblt_reflects_the_picture_unless_its_orientation_is_preserved() {
     let hdc = memory_dc(&ctx, &mut memory, W);
     gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL]);
     gdi(&ctx, &mut memory, "BitBlt", &[hdc, 1, 0, 4, 1, src, 0, 0, 0x00CC_0020]);
-    assert_eq!(&row(&ctx, &mut memory, hdc, 0, W)[10..16], [WHITE, 4, 3, 2, 1, WHITE], "mirrored and reflected");
+    assert_eq!(&row(&ctx, &mut memory, hdc, 0, W)[10..16], [WHITE, 4, 3, 2, 1, WHITE], "the mirror image [11, 15), reflected");
     gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED]);
     gdi(&ctx, &mut memory, "BitBlt", &[hdc, 1, 1, 4, 1, src, 0, 0, 0x00CC_0020]);
-    assert_eq!(&row(&ctx, &mut memory, hdc, 1, W)[10..16], [WHITE, 1, 2, 3, 4, WHITE], "mirrored, not reflected");
+    assert_eq!(&row(&ctx, &mut memory, hdc, 1, W)[9..16], [WHITE, 1, 2, 3, 4, WHITE, WHITE], "not reflected, ending at the mirrored point 14");
     // StretchBlt twice as wide: reflected.
     gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL]);
     gdi(&ctx, &mut memory, "StretchBlt", &[hdc, 0, 2, 8, 1, src, 0, 0, 4, 1, 0x00CC_0020]);
@@ -196,6 +208,38 @@ fn bitblt_reflects_the_picture_unless_its_orientation_is_preserved() {
     gdi(&ctx, &mut memory, "SetLayout", &[src, LAYOUT_RTL]);
     gdi(&ctx, &mut memory, "BitBlt", &[hdc, 0, 3, 4, 1, src, 0, 0, 0x00CC_0020]);
     assert_eq!(&row(&ctx, &mut memory, hdc, 3, W)[12..16], [1, 2, 3, 4]);
+}
+
+/// The runs: a preserved StretchBlt from an unmirrored DC is not
+/// reflected and ends at the mirrored point; the flag does nothing to a
+/// BitBlt from a mirrored DC ("CMY?" at 186..189 with and without it),
+/// but a StretchBlt from a mirrored DC does follow it ("??YYMMCC" at
+/// 181..188 with it, "CCMMYY??" at 182..189 without); the flag on the
+/// source never matters.
+#[test]
+fn the_preserved_orientation_is_the_destinations_and_not_for_a_bitblt_from_a_mirrored_dc() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let src = source(&ctx, &mut memory);
+    let hdc = memory_dc(&ctx, &mut memory, W);
+    let preserved = LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED;
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, preserved]);
+    gdi(&ctx, &mut memory, "StretchBlt", &[hdc, 0, 0, 8, 1, src, 0, 0, 4, 1, 0x00CC_0020]);
+    assert_eq!(&row(&ctx, &mut memory, hdc, 0, W)[6..16], [WHITE, 1, 1, 2, 2, 3, 3, 4, 4, WHITE], "[7, 15): ending at the mirrored point 15");
+    // The flag on the source alone: as without it.
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+    gdi(&ctx, &mut memory, "SetLayout", &[src, LAYOUT_BITMAPORIENTATIONPRESERVED]);
+    gdi(&ctx, &mut memory, "BitBlt", &[hdc, 0, 1, 4, 1, src, 0, 0, 0x00CC_0020]);
+    assert_eq!(&row(&ctx, &mut memory, hdc, 1, W)[11..16], [WHITE, 4, 3, 2, 1]);
+    // A mirrored source: BitBlt ignores the destination's flag...
+    gdi(&ctx, &mut memory, "SetLayout", &[src, LAYOUT_RTL]);
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, preserved]);
+    gdi(&ctx, &mut memory, "BitBlt", &[hdc, 0, 2, 4, 1, src, 0, 0, 0x00CC_0020]);
+    assert_eq!(&row(&ctx, &mut memory, hdc, 2, W)[11..16], [WHITE, 1, 2, 3, 4], "reflected twice, the mirror image");
+    // ... StretchBlt does not: the source's reflected picture kept, one
+    // to the left.
+    gdi(&ctx, &mut memory, "StretchBlt", &[hdc, 0, 3, 8, 1, src, 0, 0, 4, 1, 0x00CC_0020]);
+    assert_eq!(&row(&ctx, &mut memory, hdc, 3, W)[6..16], [WHITE, 4, 4, 3, 3, 2, 2, 1, 1, WHITE]);
 }
 
 #[test]
@@ -227,6 +271,18 @@ fn stretch_di_bits_is_mirrored_and_reflected() {
     let _ = memory.write_bytes(0x900, &[0xFF, 0, 0, 0, 0, 0xFF, 0, 0]);
     gdi(&ctx, &mut memory, "StretchDIBits", &[hdc, 0, 0, 2, 1, 0, 0, 2, 1, 0x900, 0x800, 0, 0x00CC_0020]);
     assert_eq!(&row(&ctx, &mut memory, hdc, 0, W)[13..16], [WHITE, 0xFF00, 0xFF_0000], "green, then blue at the right");
+    // The runs: LAYOUT_BITMAPORIENTATIONPRESERVED changes nothing for
+    // StretchDIBits ("KBGR" at 186..189 with and without it).
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED]);
+    gdi(&ctx, &mut memory, "StretchDIBits", &[hdc, 0, 1, 2, 1, 0, 0, 2, 1, 0x900, 0x800, 0, 0x00CC_0020]);
+    assert_eq!(&row(&ctx, &mut memory, hdc, 1, W)[13..16], [WHITE, 0xFF00, 0xFF_0000]);
+    // SetDIBitsToDevice covers the mirror image and never reflects
+    // ("RGBK" at 186..189, with the flag and without).
+    for (y, layout) in [(2, LAYOUT_RTL), (3, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED)] {
+        gdi(&ctx, &mut memory, "SetLayout", &[hdc, layout]);
+        gdi(&ctx, &mut memory, "SetDIBitsToDevice", &[hdc, 1, y, 2, 1, 0, 0, 0, 1, 0x900, 0x800, 0]);
+        assert_eq!(&row(&ctx, &mut memory, hdc, y as i32, W)[12..16], [WHITE, 0xFF_0000, 0xFF00, WHITE], "blue, then green, at [13, 15)");
+    }
 }
 
 /// The System font's "Hi" drawn on a W2 x H2 DC at x, as it is in memory.
@@ -256,8 +312,28 @@ fn columns(shot: &[Vec<u32>]) -> (usize, usize) {
     (*all.iter().min().unwrap(), *all.iter().max().unwrap())
 }
 
+/// `shot` moved `by` columns (what leaves the picture is lost).
+fn moved(shot: &[Vec<u32>], by: i32) -> Vec<Vec<u32>> {
+    shot.iter()
+        .map(|row| {
+            let mut out = vec![WHITE; row.len()];
+            for (x, &p) in row.iter().enumerate() {
+                let to = x as i32 + by;
+                if (0..row.len() as i32).contains(&to) {
+                    out[to as usize] = p;
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// The runs: a run an unmirrored DC puts at logical [l, l + w) is the
+/// device's [W - 1 - l - w, W - 1 - l): it *ends at l's mirrored point*,
+/// one to the left of the mirror image (TextOutW at 10 of 200, 37 wide:
+/// 153..189; TA_RIGHT at 200 starts at -1, its first column lost).
 #[test]
-fn text_is_drawn_left_to_right_where_the_mirrored_run_lies() {
+fn text_is_drawn_left_to_right_ending_at_the_mirrored_point() {
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);
     let _ = memory.write_bytes(0x300, b"Hi");
@@ -267,27 +343,27 @@ fn text_is_drawn_left_to_right_where_the_mirrored_run_lies() {
     let expected = text_shot(&ctx, &mut memory, plain);
     gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[plain, 0x300, 2, 0x400]);
     let width = i32::from_le_bytes(memory.read_bytes(0x400, 4).unwrap().try_into().unwrap());
-    // Mirrored, TA_LEFT at logical x = 5: the run is logical [5, 5 + width),
-    // the device's [W2 - 5 - width, W2 - 5), its glyphs not reflected.
-    let mirrored = text_dc(&ctx, &mut memory);
-    gdi(&ctx, &mut memory, "SetLayout", &[mirrored, LAYOUT_RTL]);
-    gdi(&ctx, &mut memory, "TextOutA", &[mirrored, 5, 0, 0x300, 2]);
-    let shot = text_shot(&ctx, &mut memory, mirrored);
-    let shift = (W2 - 5 - width) as usize;
-    let moved: Vec<Vec<u32>> = expected.iter().map(|row| {
-        let mut out = vec![WHITE; W2 as usize];
-        for (x, &p) in row.iter().enumerate().take(width as usize) {
-            out[x + shift] = p;
-        }
-        out
-    }).collect();
-    assert_eq!(shot, moved, "the same picture, at the mirrored place");
-    // TA_RIGHT at logical W2 ends the run at logical W2: device [0, width).
-    let right = text_dc(&ctx, &mut memory);
-    gdi(&ctx, &mut memory, "SetLayout", &[right, LAYOUT_RTL]);
-    gdi(&ctx, &mut memory, "SetTextAlign", &[right, 2]);
-    gdi(&ctx, &mut memory, "TextOutA", &[right, W2 as u32, 0, 0x300, 2]);
-    assert_eq!(text_shot(&ctx, &mut memory, right), expected);
+    let drawn = |memory: &mut Sparse, align: u32, x: i32| {
+        let hdc = text_dc(&ctx, memory);
+        gdi(&ctx, memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+        gdi(&ctx, memory, "SetTextAlign", &[hdc, align]);
+        gdi(&ctx, memory, "TextOutA", &[hdc, x as u32, 0, 0x300, 2]);
+        text_shot(&ctx, memory, hdc)
+    };
+    // TA_LEFT at logical 5: [W2 - 1 - 5 - width, W2 - 1 - 5), not reflected.
+    assert_eq!(drawn(&mut memory, 0, 5), moved(&expected, W2 - 1 - 5 - width), "the same picture, ending at the mirrored point");
+    // TA_RIGHT starts the run at the mirrored point: at W2 - 1 the
+    // device's 0, at W2 the device's -1.
+    assert_eq!(drawn(&mut memory, 2, W2 - 1), expected);
+    assert_eq!(drawn(&mut memory, 2, W2), moved(&expected, -1));
+    // TA_CENTER: half the width (rounded down) before the mirrored point
+    // (widths 37 and 34 at 100 of 200 start at 81 and 82; 11 at 94).
+    assert_eq!(drawn(&mut memory, 6, 40), moved(&expected, W2 - 1 - 40 - width / 2));
+    assert_eq!(mirrored_run_left(6, 99, 37), 81);
+    assert_eq!(mirrored_run_left(6, 99, 34), 82);
+    assert_eq!(mirrored_run_left(6, 99, 11), 94);
+    assert_eq!(mirrored_run_left(0, 189, 37), 152, "TA_LEFT at 10: ink from 153 with the bearing");
+    assert_eq!(mirrored_run_left(2, -1, 37), -1, "TA_RIGHT at 200");
     // TA_UPDATECP moves the current position forward in logical units.
     let update = text_dc(&ctx, &mut memory);
     gdi(&ctx, &mut memory, "SetLayout", &[update, LAYOUT_RTL]);
@@ -296,6 +372,41 @@ fn text_is_drawn_left_to_right_where_the_mirrored_run_lies() {
     gdi(&ctx, &mut memory, "TextOutA", &[update, 0, 0, 0x300, 2]);
     gdi(&ctx, &mut memory, "GetCurrentPositionEx", &[update, 0x480]);
     assert_eq!(i32::from_le_bytes(memory.read_bytes(0x480, 4).unwrap().try_into().unwrap()), 3 + width);
+}
+
+/// The runs: an OPAQUE background is one wider than its run, covering
+/// the mirrored point too (TextOutW at 10, 37 wide: 152..189 of 200,
+/// where the run is 152..188); ETO_OPAQUE's rectangle is a rectangle,
+/// the mirror image ([20, 80) is 120..179).
+#[test]
+fn an_opaque_background_covers_the_mirrored_point_and_an_eto_rectangle_is_the_mirror_image() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let _ = memory.write_bytes(0x300, b"Hi");
+    let background = |memory: &mut Sparse, layout: u32| {
+        let hdc = text_dc(&ctx, memory);
+        gdi(&ctx, memory, "SetLayout", &[hdc, layout]);
+        gdi(&ctx, memory, "SetBkMode", &[hdc, 2]);
+        gdi(&ctx, memory, "SetBkColor", &[hdc, 0x00FF_FF00]);
+        gdi(&ctx, memory, "TextOutA", &[hdc, 5, 0, 0x300, 2]);
+        gdi(&ctx, memory, "GetTextExtentPoint32A", &[hdc, 0x300, 2, 0x400]);
+        let width = i32::from_le_bytes(memory.read_bytes(0x400, 4).unwrap().try_into().unwrap());
+        (columns(&text_shot(&ctx, memory, hdc)), width as usize)
+    };
+    let ((left, right), width) = background(&mut memory, 0);
+    assert_eq!((left, right), (5, 5 + width - 1), "unmirrored: its run");
+    let ((left, right), width) = background(&mut memory, LAYOUT_RTL);
+    let w2 = W2 as usize;
+    assert_eq!((left, right), (w2 - 1 - 5 - width, w2 - 1 - 5), "the run and the mirrored point");
+    // ExtTextOut(ETO_OPAQUE) with no text: [2, 6) fills [W2 - 6, W2 - 2).
+    let hdc = text_dc(&ctx, &mut memory);
+    gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL]);
+    gdi(&ctx, &mut memory, "SetBkColor", &[hdc, 0x00FF_FF00]);
+    for (at, value) in [(0x600, 2), (0x604, 0), (0x608, 6), (0x60C, 3)] {
+        let _ = memory.write_u32(at, value);
+    }
+    gdi(&ctx, &mut memory, "ExtTextOutA", &[hdc, 0, 0, 2, 0x600, 0x300, 0, 0]);
+    assert_eq!(columns(&text_shot(&ctx, &mut memory, hdc)), (w2 - 6, w2 - 3));
 }
 
 #[test]
@@ -328,7 +439,9 @@ fn truetype_text_is_not_reflected_either() {
     gdi(&ctx, &mut memory, "SelectObject", &[mirrored, tt]);
     gdi(&ctx, &mut memory, "SetLayout", &[mirrored, LAYOUT_RTL]);
     gdi(&ctx, &mut memory, "SetTextAlign", &[mirrored, 2]); // TA_RIGHT
-    gdi(&ctx, &mut memory, "TextOutW", &[mirrored, W2 as u32, 0, 0x300, 2]);
+    // (At W2 - 1: its mirrored point is the device's 0, where TA_RIGHT
+    // starts the run, #828.)
+    gdi(&ctx, &mut memory, "TextOutW", &[mirrored, (W2 - 1) as u32, 0, 0x300, 2]);
     let shot = text_shot(&ctx, &mut memory, mirrored);
     assert_eq!(columns(&shot), columns(&expected));
     assert_eq!(shot, expected, "'L' then 'b', as unmirrored");
@@ -367,14 +480,14 @@ fn a_layoutrtl_windows_dc_is_mirrored_in_its_client_width_and_its_children_inher
 #[test]
 fn the_text_frame_moves_the_point_to_the_mirrored_one_and_back() {
     let mut attrs = DcAttrs { layout: LAYOUT_RTL, layout_width: 100, ..DcAttrs::default() };
-    assert_eq!(attrs.text_point(10, 7), (90, 7), "device 89 + 1, unmirrored");
-    assert_eq!(attrs.text_point(90, 7), (10, 7), "its own inverse");
+    assert_eq!(attrs.text_point(10, 7), (89, 7), "the mirrored point's device x, unmirrored");
+    assert_eq!(attrs.text_point(89, 7), (10, 7), "its own inverse");
     attrs.window_org = (3, 0);
     attrs.viewport_org = (5, 0);
     let (x, _) = attrs.text_point(10, 0);
     let mut ltr = attrs.clone();
     ltr.layout = 0;
-    assert_eq!(ltr.lp_to_dp(x, 0).0, attrs.lp_to_dp(10, 0).0 + 1);
+    assert_eq!(ltr.lp_to_dp(x, 0).0, attrs.lp_to_dp(10, 0).0);
     let (frame, fx, fy) = attrs.text_frame(10, 0);
     assert!(!frame.mirrored());
     assert_eq!((fx, fy), (x, 0));
@@ -403,10 +516,13 @@ fn rectangles_and_regions_map_to_their_mirror_image_and_back() {
 }
 
 /// #811: DrawText in a bitmap face (what a button, a label and an edit
-/// in the System font draw with) on a mirrored DC: its line is where
-/// TextOut puts it, not run off the DC's right edge from the mirrored
-/// point; DT_RIGHT at the device's left; a prefix's underline under its
-/// letter.
+/// in the System font draw with) on a mirrored DC: its line is not run
+/// off the DC's right edge from the mirrored point; DT_RIGHT at the
+/// device's left; a prefix's underline under its letter. And #828, the
+/// runs: DrawText's line is the exact mirror image of an unmirrored
+/// DC's, one to the right of where TextOut at the rectangle's left puts
+/// it (DT_LEFT in [20, 120) of 200, 37 wide: 143..179, TextOut at 20:
+/// 142..178).
 #[test]
 fn draw_text_in_a_bitmap_face_lays_its_line_out_mirrored() {
     let ctx = ApiContext::default();
@@ -423,9 +539,10 @@ fn draw_text_in_a_bitmap_face_lays_its_line_out_mirrored() {
     };
     const DT_RIGHT: u32 = 0x2;
     const DT_SINGLELINE: u32 = 0x20;
-    // DT_LEFT: TextOut's TA_LEFT at logical 0, the device's right.
+    // DT_LEFT: the device's right, one right of TextOut's TA_LEFT at
+    // logical 0 (TextOut's at -1).
     let by_text_out = mirrored(&ctx, &mut memory);
-    gdi(&ctx, &mut memory, "TextOutA", &[by_text_out, 0, 0, 0x300, 2]);
+    gdi(&ctx, &mut memory, "TextOutA", &[by_text_out, (-1i32) as u32, 0, 0x300, 2]);
     let expected = text_shot(&ctx, &mut memory, by_text_out);
     let left = mirrored(&ctx, &mut memory);
     call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[left, 0x300, 2, 0x600, DT_SINGLELINE]);

@@ -8,10 +8,33 @@
 //! area, its bitmap's); the mapping's origins and extents read back as
 //! set, GetMapMode says MM_ANISOTROPIC for MM_TEXT. A rectangle
 //! `[left, right)` covers the device's `[width - right, width - left)`,
-//! the mirror image of its pixels. Text is not mirrored: its glyphs are
-//! drawn left to right where the mirrored run lies (TA_LEFT and TA_RIGHT
-//! swap). BitBlt and StretchBlt reflect the picture, unless
-//! LAYOUT_BITMAPORIENTATIONPRESERVED.
+//! the mirror image of its pixels.
+//!
+//! Text and bitmaps as Windows draws them (#828: the MIRROR guest on
+//! Windows Server 2022, 10.0.20348.6019, and Server 2025,
+//! 10.0.26100.34034; GitHub Actions runs 50305170450 and 50309224593 of
+//! bkielbasa/otw). They are placed by the mirrored *point*, not by the
+//! mirror image of their pixels, which is one further right:
+//!
+//! - Text is not reflected: its glyphs are drawn left to right, and the
+//!   run that an unmirrored DC puts at logical `[l, l + w)` (TA_LEFT at
+//!   `l`, TA_RIGHT at `l + w`, TA_CENTER about its middle) is the
+//!   device's `[width - 1 - l - w, width - 1 - l)`: it ends at `l`'s
+//!   mirrored point, one to the left of the mirror image. An OPAQUE
+//!   background is one wider, `[width - 1 - l - w, width - l)`: it
+//!   covers the mirrored point too. ETO_OPAQUE's and ETO_CLIPPED's
+//!   rectangle is a rectangle: the mirror image.
+//! - DrawText (user32) makes up for it: its line is the exact mirror
+//!   image of an unmirrored DC's (TextOut one further right), clipped to
+//!   its rectangle.
+//! - BitBlt, StretchBlt and StretchDIBits cover the mirror image and
+//!   reflect the picture. SetDIBitsToDevice covers it and does not
+//!   reflect. With LAYOUT_BITMAPORIENTATIONPRESERVED BitBlt and
+//!   StretchBlt *from an unmirrored DC* keep the picture as it is, at
+//!   `[width - 1 - x - w, width - 1 - x)` (ending at the mirrored point,
+//!   like text); the flag changes nothing else: not StretchDIBits, not
+//!   SetDIBitsToDevice, not a blit from a mirrored DC, and nothing when
+//!   it is the source's.
 
 use crate::platform as std;
 #[allow(unused_imports)]
@@ -174,11 +197,12 @@ impl DcAttrs {
     }
 
     /// The DC as text is laid out on it, and the reference point `(x, y)`
-    /// in it: a mirrored DC's text is drawn left to right where its run
-    /// lies mirrored. That is the DC unmirrored with TA_LEFT and TA_RIGHT
-    /// swapped, the point (and the current position) moved to where the
-    /// mirrored one is: logical `[x, x + w)` covers what the mirrored DC
-    /// covers, the device's `[width - x - w, width - x)` in MM_TEXT.
+    /// in it: a mirrored DC's text is drawn left to right, its run
+    /// ending (TA_LEFT) or starting (TA_RIGHT) at the mirrored point.
+    /// That is the DC unmirrored with TA_LEFT and TA_RIGHT swapped, the
+    /// point (and the current position) moved to the mirrored one:
+    /// logical `[x, x + w)` covers the device's
+    /// `[width - 1 - x - w, width - 1 - x)` in MM_TEXT (#828).
     pub fn text_frame(&self, x: i32, y: i32) -> (DcAttrs, i32, i32) {
         if !self.mirrored() {
             return (self.clone(), x, y);
@@ -193,7 +217,7 @@ impl DcAttrs {
 
     /// A point of a mirrored DC as [`text_frame`](Self::text_frame) moves
     /// it: the unmirrored DC's point whose device x is the mirrored
-    /// one's plus one (its own inverse).
+    /// one's (its own inverse).
     pub fn text_point(&self, x: i32, y: i32) -> (i32, i32) {
         if !self.mirrored() {
             return (x, y);
@@ -201,31 +225,26 @@ impl DcAttrs {
         let mut ltr = self.clone();
         ltr.layout &= !LAYOUT_RTL;
         if ltr.map_mode == 1 && ltr.world == super::IDENTITY {
-            // (Exact: x' - org = width - (x - org).)
+            // (Exact: x' - org = width - 1 - (x - org).)
             let (dx, _) = ltr.lp_to_dp(x, y);
-            return (x + self.layout_width - 2 * dx, y);
+            return (x + self.layout_width - 1 - 2 * dx, y);
         }
         let (dx, dy) = ltr.lp_to_dp(x, y);
-        ltr.dp_to_lp(self.layout_width - dx, dy)
+        ltr.dp_to_lp(self.layout_width - 1 - dx, dy)
     }
 }
 
 impl DrawCtx {
     /// Where a run of text `width` device units wide starts on the
     /// surface (its left edge) and its reference y, for the reference
-    /// point `(x, y)` aligned by `align` (SetTextAlign's bits): on a
-    /// mirrored DC TA_LEFT ends the run at the mirrored point and
-    /// TA_RIGHT starts it there.
+    /// point `(x, y)` aligned by `align` (SetTextAlign's bits). On a
+    /// mirrored DC (as Windows, #828) TA_LEFT ends the run at the
+    /// mirrored point and TA_RIGHT starts it there: one to the left of
+    /// the mirror image of the unmirrored run.
     pub fn text_left(&self, x: i32, y: i32, align: u32, width: i32) -> (i32, i32) {
         let (sx, sy) = self.pt(x, y);
         if self.attrs.mirrored() {
-            // The run covers [sx + 1 - width, sx + 1) for TA_LEFT.
-            let x = match flip_align(align) & TA_CENTER {
-                TA_RIGHT => sx + 1 - width,
-                TA_CENTER => sx + 1 - width / 2,
-                _ => sx + 1,
-            };
-            return (x, sy);
+            return (mirrored_run_left(align, sx, width), sy);
         }
         let x = match align & TA_CENTER {
             TA_RIGHT => sx - width,
@@ -236,20 +255,65 @@ impl DrawCtx {
     }
 
     /// The surface rectangle a blit's destination (or source) `(x, y)`
-    /// and device extent `(w, h)` covers, as BitBlt takes it: on a
-    /// mirrored DC the rectangle is mirrored, and so is its picture (a
-    /// negative width) unless LAYOUT_BITMAPORIENTATIONPRESERVED.
+    /// and device extent `(w, h)` covers: on a mirrored DC the mirror
+    /// image, its picture reflected (a negative width).
     pub fn blit_rect(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
         let (dx, dy) = self.pt(x, y);
         if !self.attrs.mirrored() {
             return Rect::new(dx, dy, dx + w, dy + h);
         }
-        if self.attrs.layout & LAYOUT_BITMAPORIENTATIONPRESERVED != 0 {
-            Rect::new(dx + 1 - w, dy, dx + 1, dy + h)
+        Rect::new(dx + 1, dy, dx + 1 - w, dy + h)
+    }
+
+    /// [`blit_rect`](Self::blit_rect) with the picture as it is: what
+    /// SetDIBitsToDevice covers (never reflected, whatever the layout).
+    pub fn blit_rect_unreflected(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
+        let rect = self.blit_rect(x, y, w, h);
+        if self.attrs.mirrored() {
+            Rect::new(rect.right, rect.top, rect.left, rect.bottom)
         } else {
-            Rect::new(dx + 1, dy, dx + 1 - w, dy + h)
+            rect
         }
     }
+
+    /// The destination of BitBlt and StretchBlt from another DC
+    /// (`source_mirrored`: that one is mirrored). With
+    /// LAYOUT_BITMAPORIENTATIONPRESERVED and an unmirrored source the
+    /// picture is kept as it is and ends at the mirrored point, one to
+    /// the left of the mirror image; otherwise [`blit_rect`](Self::blit_rect).
+    pub fn blit_dest(&self, x: i32, y: i32, w: i32, h: i32, source_mirrored: bool) -> Rect {
+        if self.attrs.mirrored() && self.attrs.layout & LAYOUT_BITMAPORIENTATIONPRESERVED != 0 && !source_mirrored {
+            let (dx, dy) = self.pt(x, y);
+            return Rect::new(dx - w, dy, dx, dy + h);
+        }
+        self.blit_rect(x, y, w, h)
+    }
+}
+
+/// The device left of a run `width` wide on a mirrored DC whose reference
+/// point's mirrored device x is `sx`: TA_LEFT's run is `[sx - width, sx)`,
+/// TA_RIGHT's `[sx, sx + width)`, TA_CENTER's starts `width / 2` before
+/// the point (Windows: widths 11, 15, 37 and 10, 14, 26, 28, 34 at
+/// logical 100 of 200 start at 94, 92, 81 and 94, 92, 86, 85, 82).
+pub fn mirrored_run_left(align: u32, sx: i32, width: i32) -> i32 {
+    match align & TA_CENTER {
+        TA_RIGHT => sx,
+        TA_CENTER => sx - width / 2,
+        _ => sx - width,
+    }
+}
+
+/// How much wider an OPAQUE background is than its run on a mirrored DC:
+/// one device unit at the right (it covers the mirrored point too).
+pub fn opaque_extra(attrs: &DcAttrs) -> i32 {
+    i32::from(attrs.mirrored())
+}
+
+/// How far (logical units) DrawText moves its line on a mirrored DC so
+/// that it is the exact mirror image of an unmirrored DC's: TextOut alone
+/// puts it one to the left.
+pub fn draw_text_shift(attrs: &DcAttrs) -> i32 {
+    -i32::from(attrs.mirrored())
 }
 
 #[cfg(test)]

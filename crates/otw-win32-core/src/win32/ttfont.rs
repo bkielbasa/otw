@@ -1334,8 +1334,17 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
             target.fill_rect(device, &crate::win32::gfx::Fill::Solid(dctx.bk_color()), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
         } else if dctx.attrs.bk_mode == 2 {
             if let Some((l, t, r, b, _)) = run.cell {
-                let cell = crate::win32::gfx::Rect::new(l + ox, t + oy, r + ox, b + oy);
-                target.fill_rect(cell, &crate::win32::gfx::Fill::Solid(dctx.bk_color()), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
+                // (One wider on a mirrored DC, as Windows: #828.)
+                // ETO_CLIPPED clips it with the glyphs (DrawText's
+                // DT_LEFT box on a mirrored DC ends at its rectangle).
+                let mut cell = crate::win32::gfx::Rect::new(l + ox, t + oy, r + ox + gdi::mirror::opaque_extra(&dctx.attrs), b + oy);
+                if let Some(r) = rect.filter(|_| options & ETO_CLIPPED != 0) {
+                    let to = dctx.rect(r.left, r.top, r.right, r.bottom);
+                    cell = crate::win32::gfx::Rect::new(cell.left.max(to.left), cell.top.max(to.top), cell.right.min(to.right), cell.bottom.min(to.bottom));
+                }
+                if cell.left < cell.right && cell.top < cell.bottom {
+                    target.fill_rect(cell, &crate::win32::gfx::Fill::Solid(dctx.bk_color()), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
+                }
             }
         }
         let clip = match rect.filter(|_| options & ETO_CLIPPED != 0) {
@@ -1962,6 +1971,9 @@ pub fn draw_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x:
         (saved, dc.attrs.clone())
     };
     let ((color, mode, align), attrs) = saved;
+    // (On a mirrored DC at the exact mirror image, as DrawText puts a
+    // control's text there: #828.)
+    let x = x + gdi::mirror::draw_text_shift(&attrs);
     if is_truetype(ctx, hdc) {
         let options = if clip.is_some() { ETO_CLIPPED } else { 0 };
         text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
