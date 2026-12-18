@@ -111,6 +111,17 @@ impl Keyboard {
         false
     }
 
+    /// Type in layout `hkl` from now on. A dead key's accent waiting in
+    /// the layout before is dropped: a program that refused the switch
+    /// typed that dead key again in its own layout, where its accent
+    /// waits for the next key if it is a dead key there too (#715).
+    pub fn set_layout(&mut self, hkl: u32) {
+        if hkl != self.layout {
+            self.dead = None;
+        }
+        self.layout = hkl;
+    }
+
     /// The layout keys type in.
     pub fn layout(&self) -> &'static kbdlayout::Layout {
         kbdlayout::of(if self.layout == 0 { kbdlayout::HKL_US } else { self.layout })
@@ -646,6 +657,20 @@ mod tests {
         assert_eq!(k.character(0x53, false), Some(',' as u32));
         k.layout = 0;
         assert_eq!(k.character(0x53, false), Some('.' as u32));
+    }
+
+    #[test]
+    fn a_dead_key_waiting_in_one_layout_is_dropped_in_another() {
+        // #715: German ^ waits; the user switches to Polish (Programmers):
+        // its next key types alone (the program that refused the switch
+        // keeps the accent itself), and the same layout again keeps it.
+        let mut k = Keyboard { layout: kbdlayout::GERMAN.hkl(), ..Keyboard::default() };
+        assert_eq!(k.typing(0x29, false), Typing { before: None, ch: None });
+        k.set_layout(kbdlayout::GERMAN.hkl());
+        assert!(k.dead_pending(), "the same layout");
+        k.set_layout(kbdlayout::POLISH.hkl());
+        assert!(!k.dead_pending());
+        assert_eq!(k.typing(0x12, false), Typing { before: None, ch: Some('e' as u32) });
     }
 
     #[test]

@@ -1098,6 +1098,10 @@ pub struct GuiState {
     /// waiting for the next key (0: none), as Windows keeps it for a
     /// thread (#694).
     pub dead_key: u16,
+    /// The accent of a dead key the desktop typed ahead in a layout the
+    /// program refused, typed again in its own (`kbdapi::retype`),
+    /// waiting for its next key (0: none), #715.
+    pub retyped_dead: u16,
     /// The windows' geometry as last published for other processes
     /// (`embed::publish`).
     pub published: Vec<(u32, embed::Geometry)>,
@@ -1183,6 +1187,7 @@ impl Default for GuiState {
             alt_alone: false,
             keyboard_layout: 0,
             dead_key: 0,
+            retyped_dead: 0,
             published: Vec::new(),
         }
     }

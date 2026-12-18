@@ -101,6 +101,8 @@ pub const SC_CLOSE: u32 = 0xF060;
 pub const CS_NOCLOSE: u32 = 0x0200;
 pub const WM_SYSKEYUP: u32 = 0x0105;
 pub const WM_SYSCHAR: u32 = 0x0106;
+pub const WM_DEADCHAR: u32 = 0x0103;
+pub const WM_SYSDEADCHAR: u32 = 0x0107;
 pub const WM_INITDIALOG: u32 = 0x0110;
 pub const WM_COMMAND: u32 = 0x0111;
 pub const WM_SYSCOMMAND: u32 = 0x0112;
@@ -4917,9 +4919,19 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 0 => crate::win32::kbdlayout::current(),
                 hkl => hkl,
             };
-            let (vk, ch) = match origin {
-                Some(origin) if origin.hkl != hkl => crate::win32::kbdapi::retype(hkl, origin, vk, down, ch),
-                _ => (vk, ch),
+            // A dead key there leaves its accent for the next key, which
+            // takes it even when the desktop types in the program's layout
+            // again by then (#715).
+            let (vk, chars, dead) = match origin {
+                Some(origin) if origin.hkl != hkl || shared.gui.retyped_dead != 0 => {
+                    let mut pending = shared.gui.retyped_dead;
+                    let typed = crate::win32::kbdapi::retype(hkl, origin, vk, down, ch, &mut pending);
+                    shared.gui.retyped_dead = pending;
+                    // The desktop's accent of a dead key typed again here.
+                    let Some(typed) = typed else { return false };
+                    (typed.vk, typed.chars, typed.dead)
+                }
+                _ => (vk, ch.into_iter().collect(), None),
             };
             let vk = vk & 0xFF;
             // The keyboard's state now; GetKeyState's follows when the
@@ -4966,8 +4978,8 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 lparam,
             });
             if down {
-                if let Some(ch) = ch {
-                    let char_message = if sys { WM_SYSCHAR } else { WM_CHAR };
+                let char_message = if sys { WM_SYSCHAR } else { WM_CHAR };
+                for ch in chars {
                     shared.gui.pending_chars.push_back(GuestMessage {
                         hwnd: target,
                         message: char_message,
@@ -4975,10 +4987,35 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                         lparam,
                     });
                 }
+                // A dead key: WM_DEADCHAR (WM_SYSDEADCHAR) with its accent.
+                if let Some(accent) = dead {
+                    shared.gui.pending_chars.push_back(GuestMessage { hwnd: target, message: if sys { WM_SYSDEADCHAR } else { WM_DEADCHAR }, wparam: accent, lparam });
+                }
             }
             true
         }
     }
+}
+
+/// TranslateMessage's work for a key message of `hwnd` (with `lparam`, its
+/// scan code; None: any key of the window's): the characters the key
+/// typed, next in the queue: one, or a dead key's accent and the
+/// character that did not go with it (#715). Whether there were any.
+pub fn post_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: Option<u32>) -> bool {
+    let same = |m: &GuestMessage, lparam: Option<u32>| m.hwnd == hwnd && lparam.is_none_or(|l| m.lparam & 0x00FF_0000 == l & 0x00FF_0000);
+    let Some(position) = gui.pending_chars.iter().position(|m| same(m, lparam)) else {
+        return false;
+    };
+    let first = gui.pending_chars.remove(position).expect("found");
+    let mut chars = vec![first];
+    // The key's others: right behind it, from the same key.
+    while gui.pending_chars.get(position).is_some_and(|m| same(m, Some(chars[0].lparam))) {
+        chars.push(gui.pending_chars.remove(position).expect("found"));
+    }
+    for message in chars.into_iter().rev() {
+        gui.posted.push_front(message);
+    }
+    true
 }
 
 // ── Message retrieval ────────────────────────────────────────────────────
@@ -8682,12 +8719,7 @@ fn dispatch_call(
             let message = read_message(memory, args[0]);
             if message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN {
                 let mut shared = ctx.shared.borrow_mut();
-                let position = shared.gui.pending_chars.iter().position(|m| {
-                    m.hwnd == message.hwnd && m.lparam & 0x00FF_0000 == message.lparam & 0x00FF_0000
-                });
-                if let Some(position) = position {
-                    let char_message = shared.gui.pending_chars.remove(position).unwrap();
-                    shared.gui.posted.push_front(char_message);
+                if post_key_chars(&mut shared.gui, message.hwnd, Some(message.lparam)) {
                     return ok(1);
                 }
             }
@@ -12636,6 +12668,67 @@ mod tests {
         let key = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYDOWN, true, false).unwrap();
         assert_eq!((key.wparam, key.lparam >> 16 & 0xFF), (0x59, 0x15));
         assert_eq!(ctx.shared.borrow().gui.pending_chars.back().map(|m| m.wparam), Some('y' as u32));
+    }
+
+    #[test]
+    fn a_dead_key_typed_ahead_before_a_refusal_carries_its_accent() {
+        // #715: a German program; the user switches to Polish (Programmers)
+        // and types scan 0x0D ('=' in Polish, the dead ´ in German) and e
+        // at once; the program refuses. As on Windows, where its thread
+        // translates both in German: WM_DEADCHAR ´, then WM_CHAR é.
+        use crate::win32::kbdapi::{request_flags, VK_PACKET, WM_INPUTLANGCHANGEREQUEST};
+        use crate::win32::kbdlayout::{GERMAN, POLISH};
+        use crate::win32::KeyOrigin;
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        ctx.shared.borrow_mut().gui.keyboard_layout = GERMAN.hkl();
+        let flags = request_flags(POLISH.hkl(), false);
+        let ahead = |scan: u8| Some(KeyOrigin { hkl: POLISH.hkl(), scan, ..KeyOrigin::default() });
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.shown.set_layout(POLISH.hkl());
+            shared.gui.push_input(RawInput::Layout { hkl: POLISH.hkl(), flags, from: GERMAN.hkl() });
+            for (vk, scan, ch) in [(0xBB, 0x0D, '='), (0x45, 0x12, 'e')] {
+                shared.gui.push_input(RawInput::Key { vk, down: true, ch: Some(ch as u32), origin: ahead(scan) });
+                shared.gui.push_input(RawInput::Key { vk, down: false, ch: None, origin: ahead(scan) });
+            }
+        }
+        let request = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
+        assert_eq!(request.message, WM_INPUTLANGCHANGEREQUEST);
+        dispatch_message(&ctx, &mut program, request);
+        assert_eq!(crate::win32::kbdapi::layout(&ctx), GERMAN.hkl(), "refused");
+        let mut keys = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false) {
+            keys.push((m.message, m.wparam));
+        }
+        assert_eq!(keys, [(WM_KEYDOWN, 0xDD), (WM_KEYUP, 0xDD), (WM_KEYDOWN, 0x45), (WM_KEYUP, 0x45)], "German's keys");
+        let chars: Vec<(u32, u32)> = ctx.shared.borrow().gui.pending_chars.iter().map(|m| (m.message, m.wparam)).collect();
+        assert_eq!(chars, [(WM_DEADCHAR, '´' as u32), (WM_CHAR, 'é' as u32)]);
+        assert_eq!(ctx.shared.borrow().gui.retyped_dead, 0, "taken");
+        // ´ typed ahead, then x after the refusal (the desktop types in
+        // German again, and held no accent of its own): ´ and x, both from
+        // the one TranslateMessage of x's key.
+        ctx.shared.borrow_mut().gui.pending_chars.clear();
+        let german = Some(KeyOrigin { hkl: GERMAN.hkl(), scan: 0x2D, ..KeyOrigin::default() });
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.push_input(RawInput::Key { vk: 0xBB, down: true, ch: Some('=' as u32), origin: ahead(0x0D) });
+            // The accent of a dead key the desktop held in Polish: gone.
+            shared.gui.push_input(RawInput::Key { vk: VK_PACKET, down: true, ch: Some('~' as u32), origin: ahead(0) });
+            shared.gui.push_input(RawInput::Key { vk: 0x58, down: true, ch: Some('x' as u32), origin: german });
+        }
+        while fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false).is_some() {}
+        let chars: Vec<(u32, u32)> = ctx.shared.borrow().gui.pending_chars.iter().map(|m| (m.message, m.wparam)).collect();
+        assert_eq!(chars, [(WM_DEADCHAR, '´' as u32), (WM_CHAR, '´' as u32), (WM_CHAR, 'x' as u32)]);
+        let mut shared = ctx.shared.borrow_mut();
+        let x = shared.gui.pending_chars[1].lparam;
+        shared.gui.pending_chars.pop_front();
+        shared.gui.posted.clear();
+        assert!(post_key_chars(&mut shared.gui, 0x12, Some(x)));
+        let posted: Vec<u32> = shared.gui.posted.iter().map(|m| m.wparam).collect();
+        assert_eq!(posted, ['´' as u32, 'x' as u32], "in order");
+        assert!(shared.gui.pending_chars.is_empty());
     }
 
     #[test]

@@ -5102,15 +5102,7 @@ fn translate_and_dispatch(
 ) {
     if message.message == WM_KEYDOWN || message.message == user::WM_SYSKEYDOWN {
         let mut shared = ctx.shared.borrow_mut();
-        if let Some(position) = shared
-            .gui
-            .pending_chars
-            .iter()
-            .position(|m| m.hwnd == message.hwnd)
-        {
-            let ch = shared.gui.pending_chars.remove(position).unwrap();
-            shared.gui.posted.push_front(ch);
-        }
+        user::post_key_chars(&mut shared.gui, message.hwnd, None);
     }
     user::dispatch_message(ctx, memory, message);
 }

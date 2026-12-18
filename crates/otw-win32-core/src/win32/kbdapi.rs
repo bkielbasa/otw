@@ -404,41 +404,89 @@ pub fn key_lparam_in(hkl: u32, vk: u32) -> u32 {
     }
 }
 
+/// The virtual key of characters typed without a key (SendInput's
+/// KEYEVENTF_UNICODE; the desktop's accent of a dead key).
+pub const VK_PACKET: u32 = 0xE7;
+
+/// What a key the desktop typed ahead in another layout types in the
+/// program's (`retype`): its virtual key, the characters it types
+/// (WM_CHAR each: one, or a dead key's accent and the character that did
+/// not go with it) and the accent of a dead key, which types WM_DEADCHAR
+/// and waits for the next key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Retyped {
+    pub vk: u32,
+    pub chars: Vec<u32>,
+    pub dead: Option<u32>,
+}
+
+impl Retyped {
+    fn key(vk: u32, ch: Option<u32>) -> Option<Self> {
+        Some(Self { vk, chars: ch.into_iter().collect(), dead: None })
+    }
+}
+
 /// A key the desktop translated in another layout than the program's
 /// (`origin.hkl`: it typed ahead in the layout the user switched to, and
 /// the program refused the switch, #702), translated again in the
 /// program's layout `hkl`, as Windows translates each key on the
 /// program's thread: its virtual key where `hkl` has the key, and (going
 /// down) the character it types there at the same level. Keys the desktop
-/// did not translate from the main block (VK_PACKET, Enter) stay.
-pub fn retype(hkl: u32, origin: crate::win32::KeyOrigin, vk: u32, down: bool, ch: Option<u32>) -> (u32, Option<u32>) {
+/// did not translate from the main block (Enter) stay.
+///
+/// A dead key there leaves its accent in `pending` (the program's, as
+/// Windows keeps it for the thread) and the next key typed takes it: é
+/// for ´ then e, both when they do not go together, as TranslateMessage
+/// gives them (#715). The accent of a dead key the desktop held, which it
+/// types (VK_PACKET) before a key that did not go with it, is the refused
+/// layout's: that dead key was typed again here too, so it is dropped
+/// (None).
+pub fn retype(hkl: u32, origin: crate::win32::KeyOrigin, vk: u32, down: bool, ch: Option<u32>, pending: &mut u16) -> Option<Retyped> {
     let layout = kbdlayout::of(hkl);
     let typed_in = kbdlayout::of(origin.hkl);
+    if vk == VK_PACKET {
+        return if origin.hkl == hkl { Retyped::key(vk, ch) } else { None };
+    }
     // The keypad's decimal key with Num Lock: the layout's character.
     if vk == 0x6E && origin.scan == 0x53 {
-        return (vk, ch.map(|_| layout.decimal() as u32));
+        return Retyped::key(vk, ch.map(|_| layout.decimal() as u32));
     }
     if typed_in.virtual_key(origin.scan) != Some(vk) {
-        return (vk, ch);
+        return Retyped::key(vk, ch);
     }
     let Some(new_vk) = layout.virtual_key(origin.scan) else {
-        return (vk, ch);
+        return Retyped::key(vk, ch);
     };
     if !down {
-        return (new_vk, None);
+        return Retyped::key(new_vk, None);
     }
     // Ctrl and a letter: its control character (not AltGr's).
     if origin.ctrl && !origin.altgr && (0x41..=0x5A).contains(&new_vk) {
-        return (new_vk, Some(new_vk - 0x40));
+        return Retyped::key(new_vk, Some(new_vk - 0x40));
     }
     let level = kbdlayout::Level { shift: origin.shift, altgr: origin.altgr, caps: origin.caps };
-    let ch = match layout.typed(origin.scan, level) {
-        Some(kbdlayout::Typed::Char(c)) => Some(c as u32),
-        // A dead key types nothing itself (the accent it leaves is not
-        // carried to the next key: those come from the desktop again).
-        Some(kbdlayout::Typed::Dead(_)) | None => None,
-    };
-    (new_vk, ch)
+    let accent = *pending;
+    match layout.typed(origin.scan, level) {
+        Some(kbdlayout::Typed::Char(c)) if accent != 0 && !c.is_control() => {
+            *pending = 0;
+            match char::from_u32(u32::from(accent)).and_then(|a| layout.compose(a, c)) {
+                Some(one) => Retyped::key(new_vk, Some(one as u32)),
+                None => Some(Retyped { vk: new_vk, chars: vec![u32::from(accent), c as u32], dead: None }),
+            }
+        }
+        Some(kbdlayout::Typed::Char(c)) => Retyped::key(new_vk, Some(c as u32)),
+        // A dead key: its accent waits for the next key.
+        Some(kbdlayout::Typed::Dead(a)) if accent == 0 => {
+            *pending = a as u16;
+            Some(Retyped { vk: new_vk, chars: Vec::new(), dead: Some(a as u32) })
+        }
+        // A second one: both accents, none waits (as ToUnicode).
+        Some(kbdlayout::Typed::Dead(a)) => {
+            *pending = 0;
+            Some(Retyped { vk: new_vk, chars: vec![u32::from(accent), a as u32], dead: None })
+        }
+        None => Retyped::key(new_vk, None),
+    }
 }
 
 /// `ToUnicodeEx`'s answer (and ToAscii's before its code page): the
@@ -743,15 +791,19 @@ mod tests {
         // #702: the desktop translated scan 0x2C in German (Y); the
         // program kept Polish (Programmers): it is Z there.
         let origin = |scan: u8, shift: bool| crate::win32::KeyOrigin { hkl: GERMAN.hkl(), scan, shift, ..Default::default() };
+        let retype = |hkl: u32, origin: crate::win32::KeyOrigin, vk: u32, down: bool, ch: Option<u32>| {
+            let mut pending = 0;
+            let typed = retype(hkl, origin, vk, down, ch, &mut pending).expect("typed");
+            assert!(typed.chars.len() <= 1 && typed.dead.is_none() && pending == 0, "{typed:?}");
+            (typed.vk, typed.chars.first().copied())
+        };
         assert_eq!(retype(POLISH.hkl(), origin(0x2C, false), 0x59, true, Some('y' as u32)), (0x5A, Some('z' as u32)));
         assert_eq!(retype(POLISH.hkl(), origin(0x2C, true), 0x59, true, Some('Y' as u32)), (0x5A, Some('Z' as u32)));
         assert_eq!(retype(POLISH.hkl(), origin(0x2C, false), 0x59, false, None), (0x5A, None), "its release");
         // German ü (VK_OEM_1) is [ in Polish (Programmers).
         assert_eq!(retype(POLISH.hkl(), origin(0x1A, false), 0xBA, true, Some('ü' as u32)), (0xDB, Some('[' as u32)));
-        // A German dead key is a character elsewhere, and back.
+        // A German dead key is a character elsewhere.
         assert_eq!(retype(POLISH.hkl(), origin(0x0D, false), 0xDD, true, None), (0xBB, Some('=' as u32)));
-        let from_polish = crate::win32::KeyOrigin { hkl: POLISH.hkl(), scan: 0x0D, ..Default::default() };
-        assert_eq!(retype(GERMAN.hkl(), from_polish, 0xBB, true, Some('=' as u32)), (0xDD, None), "´ waits");
         // AltGr: Polish ą typed ahead, German has nothing at AltGr+A.
         let altgr = crate::win32::KeyOrigin { hkl: POLISH.hkl(), scan: 0x1E, altgr: true, ..Default::default() };
         assert_eq!(retype(GERMAN.hkl(), altgr, 0x41, true, Some('ą' as u32)), (0x41, None));
@@ -761,8 +813,50 @@ mod tests {
         // The keypad's decimal key: the program's separator.
         let decimal = crate::win32::KeyOrigin { hkl: kbdlayout::HKL_US, scan: 0x53, ..Default::default() };
         assert_eq!(retype(GERMAN.hkl(), decimal, 0x6E, true, Some('.' as u32)), (0x6E, Some(',' as u32)));
-        // Not the key the desktop's layout has there (VK_PACKET): as it is.
-        assert_eq!(retype(POLISH.hkl(), origin(0x2C, false), 0xE7, true, Some('x' as u32)), (0xE7, Some('x' as u32)));
+        // Not the key the desktop's layout has there: as it is.
+        assert_eq!(retype(POLISH.hkl(), origin(0x1C, false), 0x0D, true, Some(13)), (0x0D, Some(13)), "Enter");
+    }
+
+    #[test]
+    fn a_dead_key_typed_ahead_leaves_its_accent_for_the_programs_next_key() {
+        // #715: a German program, Polish (Programmers) typed ahead and
+        // refused: scan 0x0D is '=' in Polish, the dead ´ in German; e then
+        // takes it, as TranslateMessage on the program's thread gives
+        // WM_DEADCHAR ´ and WM_CHAR é.
+        let polish = |scan: u8, shift: bool| crate::win32::KeyOrigin { hkl: POLISH.hkl(), scan, shift, ..Default::default() };
+        let mut pending = 0;
+        let dead = retype(GERMAN.hkl(), polish(0x0D, false), 0xBB, true, Some('=' as u32), &mut pending);
+        assert_eq!(dead, Some(Retyped { vk: 0xDD, chars: vec![], dead: Some('´' as u32) }));
+        assert_eq!(pending, '´' as u16, "it waits");
+        // Its release and Shift leave it waiting.
+        assert_eq!(retype(GERMAN.hkl(), polish(0x0D, false), 0xBB, false, None, &mut pending).map(|r| r.vk), Some(0xDD));
+        assert_eq!(pending, '´' as u16);
+        let e = retype(GERMAN.hkl(), polish(0x12, false), 0x45, true, Some('e' as u32), &mut pending);
+        assert_eq!(e, Some(Retyped { vk: 0x45, chars: vec!['é' as u32], dead: None }));
+        assert_eq!(pending, 0);
+        // Shift+E: É.
+        retype(GERMAN.hkl(), polish(0x0D, false), 0xBB, true, None, &mut pending);
+        let big = retype(GERMAN.hkl(), polish(0x12, true), 0x45, true, Some('E' as u32), &mut pending);
+        assert_eq!(big.map(|r| r.chars), Some(vec!['É' as u32]));
+        // ´ then x: both, as Windows types them.
+        retype(GERMAN.hkl(), polish(0x0D, false), 0xBB, true, None, &mut pending);
+        let x = retype(GERMAN.hkl(), polish(0x2D, false), 0x58, true, Some('x' as u32), &mut pending);
+        assert_eq!(x.map(|r| r.chars), Some(vec!['´' as u32, 'x' as u32]));
+        assert_eq!(pending, 0);
+        // A key of the program's own layout after the refusal (the desktop
+        // types in German again) still takes a waiting accent.
+        retype(GERMAN.hkl(), polish(0x0D, false), 0xBB, true, None, &mut pending);
+        let german = crate::win32::KeyOrigin { hkl: GERMAN.hkl(), scan: 0x12, ..Default::default() };
+        assert_eq!(retype(GERMAN.hkl(), german, 0x45, true, Some('e' as u32), &mut pending).map(|r| r.chars), Some(vec!['é' as u32]));
+        // A Polish dead key is the program's character: the accent the
+        // desktop held of it (typed before a key that did not go with it,
+        // VK_PACKET) is dropped; its own layout's is kept.
+        assert_eq!(retype(GERMAN.hkl(), polish(0, false), VK_PACKET, true, Some('~' as u32), &mut pending), None);
+        let packet = crate::win32::KeyOrigin { hkl: GERMAN.hkl(), ..Default::default() };
+        assert_eq!(retype(GERMAN.hkl(), packet, VK_PACKET, true, Some('^' as u32), &mut pending).map(|r| r.chars), Some(vec!['^' as u32]));
+        // From German to Polish: ´ is '=' there.
+        let from_german = crate::win32::KeyOrigin { hkl: GERMAN.hkl(), scan: 0x0D, ..Default::default() };
+        assert_eq!(retype(POLISH.hkl(), from_german, 0xDD, true, None, &mut pending).map(|r| r.chars), Some(vec!['=' as u32]));
     }
 
     #[test]

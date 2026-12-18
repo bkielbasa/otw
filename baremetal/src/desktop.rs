@@ -16,7 +16,7 @@ use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::{Pointer, Shape};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::{shown_rects, top_level_at, WHEEL_DELTA, WS_CHILD};
-use otw_vm::win32::{RawInput, SharedState};
+use otw_vm::win32::{KeyOrigin, RawInput, SharedState};
 
 use crate::io::{self, Input};
 use crate::{apic, log, System};
@@ -1680,7 +1680,7 @@ impl Desktop {
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] keyboard layout {:#010x} ({:?})", switch.hkl, switch.scope);
         }
-        self.input.keyboard.layout = switch.hkl;
+        self.input.keyboard.set_layout(switch.hkl);
         self.dirty = true;
         true
     }
@@ -1702,7 +1702,8 @@ impl Desktop {
         let scan = code & 0x7F;
         // Keys type in the layout of what has the keyboard.
         if !released {
-            self.input.keyboard.layout = self.typing_layout();
+            let layout = self.typing_layout();
+            self.input.keyboard.set_layout(layout);
         }
         if self.input.keyboard.key(scan, extended, released) {
             set_lights(self.input.keyboard.locks);
@@ -1814,9 +1815,13 @@ impl Desktop {
                 // go with types before it (VK_PACKET, as SendInput's
                 // characters come).
                 let typing = if released { crate::keymap::Typing::default() } else { self.input.keyboard.typing(scan, extended) };
+                // (In the layout of the dead key: a program that refused
+                // it typed the dead key again in its own and drops this,
+                // #715.)
                 if let Some(before) = typing.before {
-                    self.to_program(RawInput::Key { vk: 0xE7, down: true, ch: Some(before), origin: None });
-                    self.to_program(RawInput::Key { vk: 0xE7, down: false, ch: None, origin: None });
+                    let origin = Some(KeyOrigin { hkl: self.input.keyboard.layout().hkl(), ..KeyOrigin::default() });
+                    self.to_program(RawInput::Key { vk: 0xE7, down: true, ch: Some(before), origin });
+                    self.to_program(RawInput::Key { vk: 0xE7, down: false, ch: None, origin });
                 }
                 // Where it came from: a program that refused a switch and
                 // has another layout when it takes it types it in its own
