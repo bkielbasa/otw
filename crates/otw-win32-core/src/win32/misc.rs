@@ -1210,38 +1210,57 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
     } else {
         None
     };
-    let pattern = if flags & FROM_STRING != 0 {
+    // The message as UTF-16 for FormatMessageW, whole (a W module's
+    // message table or string past the code page, #767); for
+    // FormatMessageA, its bytes one per unit.
+    let bytes = |bytes: Vec<u8>| -> Vec<u16> {
         if wide {
-            crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, args[1]))
+            crate::win32::unicode::ansi_to_wide(&bytes)
         } else {
-            crate::win32::read_cstr(memory, args[1])
+            bytes.into_iter().map(u16::from).collect()
+        }
+    };
+    let pattern: Vec<u16> = if flags & FROM_STRING != 0 {
+        if wide {
+            crate::win32::unicode::read_wstr(memory, args[1])
+        } else {
+            bytes(crate::win32::read_cstr(memory, args[1]))
         }
     } else if let Some(units) = table {
-        crate::win32::unicode::wide_to_ansi(&units)
+        if wide {
+            units
+        } else {
+            bytes(crate::win32::unicode::wide_to_ansi(&units))
+        }
     } else if flags & FROM_SYSTEM != 0 || flags & FROM_HMODULE == 0 {
         match system_message(args[2]) {
-            Some(message) => format!("{message}\r\n").into_bytes(),
-            None => format!("Error {}.\r\n", args[2]).into_bytes(),
+            Some(message) => bytes(format!("{message}\r\n").into_bytes()),
+            None => bytes(format!("Error {}.\r\n", args[2]).into_bytes()),
         }
     } else {
         ctx.shared.borrow_mut().last_error = 317; // ERROR_MR_MID_NOT_FOUND
         return 0;
     };
-    let mut text = Vec::new();
+    let ascii = |unit: u16| u8::try_from(unit).ok().filter(u8::is_ascii);
+    let mut text: Vec<u16> = Vec::new();
     let mut index = 0;
     while index < pattern.len() {
-        let byte = pattern[index];
-        if byte == b'%' && flags & IGNORE_INSERTS == 0 && index + 1 < pattern.len() {
-            let digits: Vec<u8> = pattern[index + 1..].iter().take_while(|b| b.is_ascii_digit()).copied().collect();
+        let unit = pattern[index];
+        if unit == u16::from(b'%') && flags & IGNORE_INSERTS == 0 && index + 1 < pattern.len() {
+            let digits: Vec<u8> = pattern[index + 1..].iter().map_while(|&u| ascii(u).filter(u8::is_ascii_digit)).collect();
             if !digits.is_empty() {
                 let number: u32 = String::from_utf8_lossy(&digits).parse().unwrap_or(1);
                 index += 1 + digits.len();
+                // %0: the message ends here, without a line break.
+                if number == 0 {
+                    break;
+                }
                 // An optional printf format such as !ls! or !d! (the
                 // default is !s!).
                 let mut spec = b"s".to_vec();
-                if pattern.get(index) == Some(&b'!') {
-                    if let Some(end) = pattern[index + 1..].iter().position(|&b| b == b'!') {
-                        spec = pattern[index + 1..index + 1 + end].to_vec();
+                if pattern.get(index) == Some(&u16::from(b'!')) {
+                    if let Some(end) = pattern[index + 1..].iter().position(|&u| u == u16::from(b'!')) {
+                        spec = pattern[index + 1..index + 1 + end].iter().map(|&u| ascii(u).unwrap_or(b'?')).collect();
                         index += end + 2;
                     }
                 }
@@ -1258,22 +1277,27 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
                     let list = memory.read_u32(args[6]).unwrap_or(0);
                     memory.read_u32(list + (number - 1) * 4).unwrap_or(0)
                 };
+                // A wide string inserted as it is into a wide message.
+                if wide && slot != 0 && matches!(spec.as_slice(), b"ls" | b"ws") {
+                    text.extend(crate::win32::unicode::read_wstr(memory, slot));
+                    continue;
+                }
                 let format = [b"%".as_slice(), &spec].concat();
-                text.extend(crate::win32::controls::format_printf(memory, &format, &[slot], None));
+                text.extend(bytes(crate::win32::controls::format_printf(memory, &format, &[slot], None)));
                 continue;
             }
             match pattern[index + 1] {
-                b'n' => text.extend_from_slice(b"\r\n"),
+                unit if unit == u16::from(b'n') => text.extend([u16::from(b'\r'), u16::from(b'\n')]),
                 other => text.push(other),
             }
             index += 2;
             continue;
         }
-        text.push(byte);
+        text.push(unit);
         index += 1;
     }
     if wide {
-        let mut units = crate::win32::unicode::ansi_to_wide(&text);
+        let mut units = text;
         let length = units.len() as u32;
         units.push(0);
         let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
@@ -1290,6 +1314,7 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         }
         return length;
     }
+    let mut text: Vec<u8> = text.into_iter().map(|unit| unit as u8).collect();
     let length = text.len() as u32;
     text.push(0);
     if flags & ALLOCATE_BUFFER != 0 {
@@ -1540,6 +1565,47 @@ mod tests {
         assert_eq!(String::from_utf16(&table_message(&table, 0x10).unwrap()).unwrap(), "Hi %1");
         assert_eq!(String::from_utf16(&table_message(&table, 0x11).unwrap()).unwrap(), "Zażółć");
         assert_eq!(table_message(&table, 0x12), None);
+    }
+
+    /// #767: FormatMessageW keeps a W message whole: its own string, a
+    /// module's message table entry and the wide strings inserted, text
+    /// past the code page included; FormatMessageA's bytes stay as they are.
+    #[test]
+    fn format_message_w_keeps_text_past_the_code_page() {
+        const FROM_STRING: u32 = 0x400;
+        const FROM_HMODULE: u32 = 0x800;
+        const ARGUMENT_ARRAY: u32 = 0x2000;
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let read = |memory: &mut Small, va: u32, length: u32| -> String {
+            let units: Vec<u16> = memory.read_bytes(va, length as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            String::from_utf16(&units).unwrap()
+        };
+        // FROM_STRING, %1 a wide string, %2 a number.
+        crate::win32::unicode::write_wide(&mut memory, 0x100, &"Zażółć %1 (%2!d!)%n%0 cut".encode_utf16().collect::<Vec<_>>(), true);
+        crate::win32::unicode::write_wide(&mut memory, 0x300, &"漢字 😀".encode_utf16().collect::<Vec<_>>(), true);
+        let _ = memory.write_u32(0x380, 0x300);
+        let _ = memory.write_u32(0x384, 42);
+        let length = format_message(&ctx, &mut memory, &[FROM_STRING | ARGUMENT_ARRAY, 0x100, 0, 0, 0x400, 200, 0x380], true);
+        assert_eq!(read(&mut memory, 0x400, length), "Zażółć 漢字 😀 (42)\r\n", "%0 ends it");
+        // A module's message table (RT_MESSAGETABLE, 11), its UTF-16 entry.
+        let mut table = Vec::new();
+        for value in [1u32, 0x10, 0x10, 16] {
+            table.extend_from_slice(&value.to_le_bytes());
+        }
+        let text: Vec<u8> = "Błąd: %1\0\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        table.extend_from_slice(&((text.len() + 4) as u16).to_le_bytes());
+        table.extend_from_slice(&[1, 0]);
+        table.extend_from_slice(&text);
+        crate::win32::user::resource_module(&mut memory, 0x40_0000, 11, 1, &table);
+        let length = format_message(&ctx, &mut memory, &[FROM_HMODULE | ARGUMENT_ARRAY, 0x40_0000, 0x10, 0, 0x600, 200, 0x380], true);
+        assert_eq!(read(&mut memory, 0x600, length), "Błąd: 漢字 😀");
+        // FormatMessageA: the code page's bytes, as given.
+        let _ = memory.write_bytes(0x800, b"Caf\xE9 \x80 %1!s!\0");
+        let _ = memory.write_bytes(0x900, b"\xE9t\xE9\0");
+        let _ = memory.write_u32(0x980, 0x900);
+        let length = format_message(&ctx, &mut memory, &[FROM_STRING | ARGUMENT_ARRAY, 0x800, 0, 0, 0xa00, 200, 0x980], false);
+        assert_eq!(memory.read_bytes(0xa00, length as usize + 1).unwrap(), b"Caf\xE9 \x80 \xE9t\xE9\0");
     }
 
     fn id(text: &str) -> Vec<u8> {
