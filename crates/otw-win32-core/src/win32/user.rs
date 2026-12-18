@@ -12993,6 +12993,43 @@ mod tests {
     }
 
     #[test]
+    fn a_popup_shown_without_activating_leaves_the_keys_with_the_window_under_it() {
+        // #58: a WPF menu or drop-down (ILSpy's File menu) is a window of
+        // its own, an owned WS_POPUP with WS_EX_NOACTIVATE that WPF shows
+        // with SW_SHOWNA. The main window stays active and keeps the
+        // focus, so Escape goes to it (WPF closes the menu from there).
+        let (ctx, main) = process_with_window("OTW_MenuOwner_58", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let api = |m: &mut Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, m, "USER32.dll", &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        api(&mut m, "MoveWindow", &[main, 10, 10, 200, 100, 0]);
+        api(&mut m, "ShowWindow", &[main, 5]);
+        api(&mut m, "SetFocus", &[main]);
+        assert_eq!((api(&mut m, "GetActiveWindow", &[]), api(&mut m, "GetFocus", &[])), (main, main));
+        const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+        const WS_EX_TOOLWINDOW: u32 = 0x80;
+        let params = CreateParams { ex_style: WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, class: "OTW_MenuOwner_58".into(), style: WS_POPUP, parent: main, x: 15, y: 30, width: 60, height: 50, ..CreateParams::default() };
+        let popup = create_window(&ctx, &mut m, params);
+        assert_ne!(popup, 0);
+        api(&mut m, "ShowWindow", &[popup, 8]);
+        assert_eq!(api(&mut m, "IsWindowVisible", &[popup]), 1);
+        assert_eq!((api(&mut m, "GetActiveWindow", &[]), api(&mut m, "GetFocus", &[])), (main, main), "SW_SHOWNA: still the main window's");
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.push_input(RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None, given: None });
+            shared.gui.push_input(RawInput::Key { vk: 0x1B, down: false, ch: None, origin: None, given: None });
+        }
+        // (The windows' WM_PAINT, never answered here, is left waiting.)
+        let mut taken = Vec::new();
+        for _ in 0..4 {
+            let Some(message) = fetch_message(&ctx, &mut m, 0, WM_KEYDOWN, WM_KEYUP, true, false) else { break };
+            taken.push((message.hwnd, message.message, message.wparam));
+        }
+        assert_eq!(taken, [(main, WM_KEYDOWN, 0x1B), (main, WM_KEYUP, 0x1B)]);
+        end_process(&ctx);
+    }
+
+    #[test]
     fn the_mouse_goes_through_a_layered_window_where_it_shows_nothing() {
         // Issue #337: "the areas of the window that are color-keyed or
         // whose alpha value is zero will let the mouse messages through".

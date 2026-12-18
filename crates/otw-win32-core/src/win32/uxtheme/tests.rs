@@ -273,6 +273,22 @@ fn theme_names_and_documentation() {
     assert_eq!(ux(&ctx, &mut memory, "GetThemeDocumentationProperty", &[file, property, 0xA00, 64]), E_PROP_ID_UNSUPPORTED);
 }
 
+/// #480, #58: WPF picks its styles by the theme's file name and colour
+/// scheme (SystemResources: IsThemeActive, then GetCurrentThemeName): the
+/// stem "Aero" with "NormalColor" is Aero2 on Windows 8 and later, what
+/// ILSpy is drawn in; any other name would be the classic styles.
+#[test]
+fn wpf_is_told_the_theme_is_aero_in_its_normal_colour() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "GetCurrentThemeName", &[0x200, 260, 0x600, 260, 0, 0]), S_OK, "no size name asked for");
+    let file = String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x200));
+    let stem = file.rsplit('\\').next().and_then(|name| name.strip_suffix(".msstyles"));
+    assert_eq!(stem, Some("Aero"), "{file}");
+    assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x600)), "NormalColor");
+}
+
 /// A memory DC with a 40x30 top-down 32-bit DIB section; its bits' VA.
 fn dib_dc(ctx: &ApiContext, memory: &mut Sparse) -> (u32, u32) {
     let header: Vec<u8> = [40u32, 40, (-30i32) as u32]
