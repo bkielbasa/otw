@@ -325,6 +325,46 @@ mod tests {
     }
 
     #[test]
+    fn move_file_ex_until_reboot_records_the_move_and_touches_nothing() {
+        // NSIS's uninstaller (Firefox's helper.exe, run from its copy in
+        // TEMP) asks for that copy and its folder to go at the next start:
+        // MoveFileEx(path, NULL, MOVEFILE_DELAY_UNTIL_REBOOT). The call
+        // succeeds, the file stays until then, and NSIS does not fall back
+        // to writing WININIT.INI (which it does when the call fails).
+        use crate::win32::GuestMemory;
+        let drive = drive("api");
+        let root = &drive.0;
+        std::fs::create_dir_all(root.join("TEMP/~nsuA.tmp")).unwrap();
+        std::fs::write(root.join("TEMP/~nsuA.tmp/Un_A.exe"), b"copy").unwrap();
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        ctx.shared.borrow_mut().token = Token::legacy();
+        let mut call = |name: &str, from: &str, flags: u32| {
+            let wide = name.ends_with('W');
+            let bytes: Vec<u8> = if wide { from.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() } else { [from.as_bytes(), &[0]].concat() };
+            let _ = m.write_bytes(0x2_0000, &bytes);
+            ctx.shared.borrow_mut().last_error = 0;
+            let import = crate::kernel::pe::ImportName::ByName(name.into());
+            let value = crate::win32::dispatch_with_memory(&ctx, &mut m, "KERNEL32.dll", &import, &[0x2_0000, 0, flags], 0).unwrap().value;
+            (value, ctx.shared.borrow().last_error)
+        };
+        assert_eq!(call("MoveFileExW", "C:\\TEMP\\~nsuA.tmp\\Un_A.exe", MOVEFILE_DELAY_UNTIL_REBOOT), (1, 0));
+        assert_eq!(call("MoveFileExA", "C:\\TEMP\\~nsuA.tmp", MOVEFILE_DELAY_UNTIL_REBOOT), (1, 0));
+        let froms: Vec<String> = pending().iter().map(|o| String::from_utf8_lossy(&o.from).into_owned()).collect();
+        assert_eq!(froms, ["C:\\TEMP\\~nsuA.tmp\\Un_A.exe", "C:\\TEMP\\~nsuA.tmp"]);
+        assert!(pending().iter().all(|o| o.to.is_none()), "deletions");
+        assert!(root.join("TEMP/~nsuA.tmp/Un_A.exe").is_file(), "not yet");
+        assert!(!root.join("WINDOWS/WININIT.INI").exists());
+        // The next start: the file, then its folder.
+        let report = carry_out();
+        assert!(report.failed.is_empty(), "{report:?}");
+        assert!(pending().is_empty());
+        assert!(!root.join("TEMP/~nsuA.tmp").exists());
+        // An unelevated administrator is refused, as on Windows.
+        ctx.shared.borrow_mut().token = user(true, false);
+        assert_eq!(call("MoveFileExW", "C:\\TEMP\\x", MOVEFILE_DELAY_UNTIL_REBOOT), (0, ACCESS_DENIED));
+    }
+
+    #[test]
     fn the_next_start_carries_them_out_and_clears_them() {
         let drive = drive("carry");
         let root = &drive.0;

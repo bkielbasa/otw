@@ -662,6 +662,31 @@ fn set_service_status_reads_service_status() {
     assert_eq!((s.state, s.checkpoint, s.wait_hint, s.pid), (SERVICE_START_PENDING, 1, 3000, pid));
 }
 
+#[test]
+fn a_service_that_stops_with_an_error_keeps_its_exit_code() {
+    // Mozilla's maintenance service, started with no command (`sc start
+    // MozillaMaintenance`), reports SERVICE_STOPPED with
+    // ERROR_INVALID_FUNCTION through SetServiceStatus: the service is
+    // stopped, and its exit code is what QueryServiceStatus and `sc
+    // query` then show ("Incorrect function").
+    let _drive = drive("stopcode");
+    create(&service("StopSvc")).unwrap();
+    let (ctx, mut m) = process(local_system(), 8);
+    let pid = ctx.shared.borrow().pid;
+    let Begin::Start(_) = begin_start("StopSvc", (1, 1), &[]).unwrap() else { panic!() };
+    started("StopSvc", pid);
+    connect(pid).unwrap();
+    let name = put_wide(&mut m, 0x1000, "StopSvc");
+    let handle = call(&ctx, &mut m, "RegisterServiceCtrlHandlerW", &[name, 0x401000]);
+    assert_ne!(handle, 0);
+    // SERVICE_STATUS: type, state, accepted, exit codes, checkpoint, hint.
+    let words: Vec<u8> = [0x10u32, SERVICE_STOPPED, 0, 1, 0, 0, 0].iter().flat_map(|w| w.to_le_bytes()).collect();
+    let _ = m.write_bytes(0x2000, &words);
+    assert_eq!(call(&ctx, &mut m, "SetServiceStatus", &[handle, 0x2000]), 1);
+    let s = status("StopSvc");
+    assert_eq!((s.state, s.win32_exit_code), (SERVICE_STOPPED, 1), "{s:?}");
+}
+
 // ── sc ──
 
 #[test]
