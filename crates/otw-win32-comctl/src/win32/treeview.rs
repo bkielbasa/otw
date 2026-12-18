@@ -508,10 +508,14 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 let position = match after {
                     TVI_FIRST => 0,
                     TVI_LAST => siblings.len(),
-                    TVI_SORT => siblings
-                        .iter()
-                        .position(|s| tree.items.get(s).is_some_and(|i| i.text.to_ascii_lowercase() > text.to_ascii_lowercase()))
-                        .unwrap_or(siblings.len()),
+                    // Before the first sibling that sorts after it as
+                    // lstrcmpW orders them (Windows' order: "a" before
+                    // "B", case only where nothing else differs, #700).
+                    TVI_SORT => {
+                        let key = |t: &[u8]| crate::win32::collate::nls::sort_key(&unicode::ansi_to_wide(t), 0);
+                        let new = key(&text);
+                        siblings.iter().position(|s| tree.items.get(s).is_some_and(|i| key(&i.text) > new)).unwrap_or(siblings.len())
+                    }
                     other => siblings.iter().position(|&s| s == other).map(|i| i + 1).unwrap_or(siblings.len()),
                 };
                 let list = if parent == 0 { &mut tree.roots } else { &mut tree.items.get_mut(&parent).expect("checked").children };
@@ -852,6 +856,31 @@ mod tests {
         fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
             self.write_bytes(va, &value.to_le_bytes())
         }
+    }
+
+    /// #700: TVI_SORT puts an item before the first sibling lstrcmpW puts
+    /// after it, in Windows' order: "a" before "B" (case only where
+    /// nothing else differs), an accented letter beside its letter.
+    #[test]
+    fn tvi_sort_inserts_in_lstrcmp_order() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = 0x300;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 100, ..Default::default() });
+        let insert = 0x1_0000;
+        let added: [&[u8]; 7] = [b"zebra", b"B", b"\xC9cole", b"a", b"A", b"egg", b"_x"];
+        for text in added {
+            memory.write_bytes(0x2_0000, &[text, b"\0"].concat());
+            for (offset, value) in [(0, TVI_ROOT), (4, TVI_SORT), (8, TVIF_TEXT), (8 + 16, 0x2_0000)] {
+                memory.write_u32(insert + offset, value);
+            }
+            assert_ne!(treeview_proc(&ctx, &mut memory, hwnd, 0x1100, 0, insert), 0);
+        }
+        let mut shared = ctx.shared.borrow_mut();
+        let tree = &shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views[&hwnd];
+        let texts: Vec<Vec<u8>> = tree.roots.iter().map(|r| tree.items[r].text.clone()).collect();
+        let expected: [&[u8]; 7] = [b"_x", b"a", b"A", b"B", b"\xC9cole", b"egg", b"zebra"];
+        assert_eq!(texts, expected.map(<[u8]>::to_vec));
     }
 
     /// #525: a tree view given a TrueType font with WM_SETFONT measures

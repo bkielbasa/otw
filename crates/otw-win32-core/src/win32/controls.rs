@@ -2612,11 +2612,14 @@ fn list_message(
             let index = if lb_msg == 0x0181 && wparam as i32 >= 0 {
                 (wparam as usize).min(w.control.items.len())
             } else if sorted {
-                w.control
-                    .items
-                    .iter()
-                    .position(|(t, _, _)| t.to_ascii_lowercase() > text.to_ascii_lowercase())
-                    .unwrap_or(w.control.items.len())
+                // After the items that sort before it or with it, as
+                // CompareStringW(NORM_IGNORECASE) orders them (Windows'
+                // list box; "a" before "B", "É" with "E", #700), on the
+                // item's whole UTF-16 text (#677).
+                let units = |t: &[u8], wide: &[u16]| if wide.is_empty() { crate::win32::unicode::ansi_to_wide(t) } else { wide.to_vec() };
+                let key = |u: Vec<u16>| crate::win32::collate::nls::sort_key(&u, crate::win32::collate::nls::NORM_IGNORECASE);
+                let new = key(units(&text, &wide));
+                w.control.items.iter().position(|(t, _, u)| key(units(t, u)) > new).unwrap_or(w.control.items.len())
             } else {
                 w.control.items.len()
             };
@@ -8130,6 +8133,25 @@ mod tests {
                 assert!((left + width - 4..=left + width).contains(&end), "{face}: {name}'s text ends at {end}, {width} pixels from {left}");
             }
         }
+    }
+
+    /// #700: a sorted list box (LBS_SORT) puts each LB_ADDSTRING where
+    /// Windows' does, in CompareStringW(NORM_IGNORECASE)'s order: symbols
+    /// before letters, "a" before "B", an accented letter beside its
+    /// letter, hyphens counting last; after the items equal to it.
+    #[test]
+    fn a_sorted_list_box_sorts_as_compare_string() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, class: "ListBox".into(), style: WS_CHILD | 0x2 | 0x40, width: 100, height: 100, visible: true, ..Default::default() });
+        let added: [&[u8]; 11] = [b"file2", b"B", b"\xC9cole", b"_a", b"co-op", b"a", b"coop", b"file10", b"Ecole", b"egg", b"A"];
+        for text in added {
+            memory.write_bytes(0x1000, &[text, b"\0"].concat()).unwrap();
+            listbox_proc(&ctx, &mut memory, 0x30, 0x0180, 0, 0x1000); // LB_ADDSTRING
+        }
+        let items: Vec<Vec<u8>> = ctx.shared.borrow().gui.window(0x30).unwrap().control.items.iter().map(|(t, _, _)| t.clone()).collect();
+        let expected: [&[u8]; 11] = [b"_a", b"a", b"A", b"B", b"coop", b"co-op", b"Ecole", b"\xC9cole", b"egg", b"file10", b"file2"];
+        assert_eq!(items, expected.map(<[u8]>::to_vec));
     }
 
     /// #557, #558: WinForms' ComboBox is a window of its own class
