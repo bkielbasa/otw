@@ -16,6 +16,11 @@
 //! Times with parts of a second read back to the 100 ns (#778): a host
 //! drive keeps them so (on the bare-metal kernel NTFS does; FAT rounds
 //! them as Windows' FAT driver does, pinned by otw-fs's FAT tests).
+//! Times before 1970 (1965, and 1601-01-01 as far as the host's file
+//! system keeps it) and 1979-12-31 read back as set (#784): a host drive
+//! keeps them (on the bare-metal kernel NTFS does; FAT refuses one before
+//! 1980 with ERROR_INVALID_PARAMETER and sets 1979-12-31 as 1980-01-01,
+//! as Windows' FAT driver does, pinned by otw-fs's FAT tests).
 
 const ATTRIB_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB.EXE");
 const ATTRIB32_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB32.EXE");
@@ -97,8 +102,40 @@ const EXPECTED: &[&str] = &[
     "times sub-ex-written 01cd4af3460073e3",
     "times sub-ex-created 01cbaa29b7b17d07",
     "times sub-ex-accessed 01cd571c75c0b43f",
+    "times y1965-set 1",
+    "times y1965-created 0198990b3a637687",
+    "times y1965-written 0198990b3a637687",
+    "times y1965-find 0198990b3a637687",
+    "times y1965-ex 0198990b3a637687",
+    "times y1601-set 1",
+    "times y1601-written FIRST",
+    "times y1601-find FIRST",
+    "times y1601-ex FIRST",
+    "times y1979-set 1",
+    "times y1979-written 01a8e73b4ca0a000",
+    "times y1979-find 01a8e73b4ca0a000",
+    "times y1979-ex 01a8e73b4ca0a000",
     "end done 0",
 ];
+
+/// What the host's file system makes of 1601-01-01 00:00:00.0000001 as
+/// a file's write time, as a FILETIME (ext4 keeps nothing before 1901
+/// and sets its first second; tmpfs keeps it); None if it refuses it.
+fn host_first_time(folder: &std::path::Path) -> Option<u64> {
+    const EPOCH: u64 = 116_444_736_000_000_000;
+    let probe = folder.join("first-time.probe");
+    std::fs::write(&probe, b"x").unwrap();
+    let file = std::fs::OpenOptions::new().write(true).open(&probe).unwrap();
+    let first = std::time::UNIX_EPOCH.checked_sub(std::time::Duration::new((EPOCH - 1) / 10_000_000, ((EPOCH - 1) % 10_000_000) as u32 * 100))?;
+    let set = file.set_times(std::fs::FileTimes::new().set_modified(first));
+    let got = std::fs::metadata(&probe).unwrap().modified().unwrap();
+    let _ = std::fs::remove_file(&probe);
+    set.ok()?;
+    Some(match got.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => EPOCH + (after.as_nanos() / 100) as u64,
+        Err(before) => EPOCH - before.duration().as_nanos().div_ceil(100) as u64,
+    })
+}
 
 #[test]
 #[ignore = "runs a guest program in the headless runner: `make test-real`"]
@@ -108,6 +145,7 @@ fn a_program_keeps_attributes_and_finds_8_3_names() {
         let _ = std::fs::remove_dir_all(&drive);
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
+        let first = host_first_time(&drive);
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
             .arg(drive.join("OTW").join(exe))
@@ -123,8 +161,11 @@ fn a_program_keeps_attributes_and_finds_8_3_names() {
         let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| ["attr ", "short ", "pattern ", "times ", "end "].iter().any(|c| l.starts_with(c))).collect();
         // (Linux keeps a birth time no call sets: macOS and Windows set it.)
         let settable = |l: &&str| cfg!(target_os = "macos") || !(l.starts_with("times ") && l.contains("-created "));
-        let expected: Vec<&str> = EXPECTED.iter().copied().filter(settable).collect();
-        let lines: Vec<&str> = lines.into_iter().filter(settable).collect();
+        // (1601 as the host keeps it; not looked at if it keeps none.)
+        let in_1601 = |l: &&str| first.is_some() || !l.starts_with("times y1601-");
+        let first = format!("{:016x}", first.unwrap_or(0));
+        let expected: Vec<String> = EXPECTED.iter().copied().filter(settable).filter(in_1601).map(|l| l.replace("FIRST", &first)).collect();
+        let lines: Vec<&str> = lines.into_iter().filter(settable).filter(in_1601).collect();
         assert_eq!(lines, expected, "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }

@@ -20,7 +20,12 @@
  *          GetFileInformationByHandle, FindFirstFile and
  *          GetFileAttributesExW as the drive keeps them (#778): all of
  *          them on NTFS and a host drive, on FAT the creation time to 10
- *          ms, the access date and the write time rounded up to 2 s.
+ *          ms, the access date and the write time rounded up to 2 s;
+ *          times before 1970 (1965, 1601-01-01) and on 1979-12-31
+ *          (#784): NTFS keeps them, FAT refuses one before 1980
+ *          (ERROR_INVALID_PARAMETER, the file's times kept) and sets
+ *          1979-12-31 as 1980-01-01, a host drive as the host keeps
+ *          them.
  *
  * pattern and times run again on drive D: when there is one (an NTFS
  * drive on the bare-metal kernel), their lines as d-pattern, d-times.
@@ -331,6 +336,49 @@ static void case_pattern(const char *root, const char *name) {
 #define SUB_ACCESSED (ACCESSED + 9876543ULL)
 #define SUB_WRITTEN (WRITTEN + 15555555ULL)
 
+/* Before 1970 (#784): 1965-06-15 12:00:00.1234567, 1601-01-01
+ * 00:00:00.0000001 (the first time a FILETIME names: 0 is "leave it"),
+ * and 1979-12-31 12:00, which Windows' FAT driver sets as 1980-01-01
+ * 00:00 (any earlier time it refuses: ERROR_INVALID_PARAMETER). */
+#define OLD_WRITTEN 0x0198990b3a637687ULL
+#define FIRST 1ULL
+#define DEC_1979 0x01a8e73b4ca0a000ULL
+
+/* A time set on an open file, read back through GetFileTime, and
+ * through FindFirstFile and GetFileAttributesExW once closed: its
+ * write time, or "kept" for the one it had (a time refused). */
+static void say_old(const char *root, const char *word, unsigned long long created, unsigned long long written) {
+    char path[300], line[40];
+    join(path, root, "\\ATTRTEST\\old.txt");
+    make_file(path);
+    HANDLE file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 3, 0, 3, 0x80, 0);
+    unsigned long long before[3] = {0, 0, 0}, got[3] = {0, 0, 0};
+    GetFileTime(file, &before[0], &before[1], &before[2]);
+    join(line, word, "-set");
+    say_result(line, SetFileTime(file, created ? &created : 0, 0, &written));
+    GetFileTime(file, &got[0], &got[1], &got[2]);
+    join(line, word, "-created");
+    if (created) {
+        if (got[0] == before[0]) say_text(line, "kept"); else say64(line, got[0]);
+    }
+    join(line, word, "-written");
+    if (got[2] == before[2]) say_text(line, "kept"); else say64(line, got[2]);
+    CloseHandle(file);
+    BYTE find[600];
+    HANDLE search = FindFirstFileA(path, find);
+    join(line, word, "-find");
+    if (search != INVALID && u64_at(find + 20) == before[2]) say_text(line, "kept"); else say64(line, search == INVALID ? 0 : u64_at(find + 20));
+    if (search != INVALID) FindClose(search);
+    WCHAR wide[MAXW];
+    BYTE data[40];
+    widen(path, wide);
+    memset(data, 0, sizeof data);
+    GetFileAttributesExW(wide, 0, data);
+    join(line, word, "-ex");
+    if (u64_at(data + 20) == before[2]) say_text(line, "kept"); else say64(line, u64_at(data + 20));
+    DeleteFileA(path);
+}
+
 /* A file's times as FindFirstFile and GetFileAttributesExW give them. */
 static void say_listed(const char *word_find, const char *word_ex, const char *path) {
     BYTE find[600];
@@ -416,6 +464,10 @@ static void case_times(const char *root, const char *name) {
     GetFileAttributesExW(wide, 0, data);
     say64("sub-ex-created", u64_at(data + 4));
     say64("sub-ex-accessed", u64_at(data + 12));
+    /* Before 1970 and in 1601 (#784); 1979-12-31 (FAT's edge). */
+    say_old(root, "y1965", OLD_WRITTEN, OLD_WRITTEN);
+    say_old(root, "y1601", 0, FIRST);
+    say_old(root, "y1979", 0, DEC_1979);
 }
 
 void start(void) {
