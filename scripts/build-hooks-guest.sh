@@ -2,7 +2,8 @@
 # Build HOOKS.EXE (scripts/guests/hooks.c), a 64-bit program that
 # reports which keyboard, mouse, CBT and message filter hooks typed keys,
 # clicks and the system's modal loops go past (#801, #802), and
-# HOOKS32.EXE, the same 32-bit, into ${1:-$ROOT/binaries/guests}:
+# HOOKS32.EXE, the same 32-bit ("HOOKS.EXE two" and its "watch" process:
+# other threads' and programs' low-level hooks, #803), into ${1:-$ROOT/binaries/guests}:
 # llvm-mingw's clang, no C library.
 set -euo pipefail
 

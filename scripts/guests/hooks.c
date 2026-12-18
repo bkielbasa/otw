@@ -23,7 +23,25 @@
  * CODE MSG WPARAM" (WH_MSGFILTER, key presses and left button messages),
  * "llkey MSG VK" and "llmouse MSG" (key presses, right button presses),
  * "wnd-..." (the window procedure), "msgbox N", "popup N", "moved LEFT",
- * "vscroll-end" and "done". All numbers in hex. */
+ * "vscroll-end" and "done". All numbers in hex.
+ *
+ * "HOOKS.EXE two" (#803): the low-level hooks of other threads and
+ * programs see the input of a window they do not own. A popup window
+ * "HOOKS2" (100,100 300x200) with no hooks of its own has the focus;
+ * another process ("HOOKS.EXE watch", no window) sets WH_KEYBOARD_LL and
+ * WH_MOUSE_LL, then a second thread of this one sets WH_KEYBOARD_LL (so
+ * it is asked first). Each hook is called on the thread that set it:
+ *   thread:  "thr-llkey MSG VK" for presses; refuses R (nobody else
+ *            sees it)
+ *   watch:   "bg-llkey VK FLAGS EXTRA" for presses (FLAGS: LLKHF_INJECTED
+ *            0x10, LLKHF_ALTDOWN, LLKHF_EXTENDED), refuses X; on S it
+ *            sleeps 1.5 s, longer than LowLevelHooksTimeout: the key goes
+ *            on after 1 s, the hook is removed ("bg-late", and it ends);
+ *            "bg-llmouse MSG FLAGS EXTRA" for right button presses
+ * The window: "wnd-key VK", "wnd-char C", "wnd-rbutton"; on I it types J
+ * with SendInput (dwExtraInfo 0x5a5a), K with keybd_event (0x77) and
+ * clicks the right button with mouse_event (0x99): the hooks see them
+ * injected. Q ends it ("done", after "bg-done" of the watcher). */
 #include "win.h"
 
 typedef LRESULT(WINAPI *HOOKPROC)(int, WPARAM, LPARAM);
@@ -58,6 +76,18 @@ IMPORT BOOL WINAPI DestroyMenu(HMENU);
 IMPORT LRESULT WINAPI SendMessageA(HWND, UINT, WPARAM, LPARAM);
 IMPORT BOOL WINAPI GetWindowRect(HWND, RECT *);
 IMPORT int WINAPI SetScrollRange(HWND, int, int, int, BOOL);
+IMPORT LPCSTR WINAPI GetCommandLineA(void);
+IMPORT DWORD WINAPI GetModuleFileNameA(HMODULE, char *, DWORD);
+IMPORT BOOL WINAPI CreateProcessA(LPCSTR, char *, void *, void *, BOOL, DWORD, void *, LPCSTR, void *, void *);
+IMPORT HANDLE WINAPI CreateThread(void *, UINT_PTR, DWORD(WINAPI *)(void *), void *, DWORD, DWORD *);
+IMPORT HANDLE WINAPI CreateEventA(void *, BOOL, BOOL, LPCSTR);
+IMPORT HANDLE WINAPI OpenEventA(DWORD, BOOL, LPCSTR);
+IMPORT BOOL WINAPI SetEvent(HANDLE);
+IMPORT DWORD WINAPI WaitForSingleObject(HANDLE, DWORD);
+IMPORT void WINAPI Sleep(DWORD);
+IMPORT UINT WINAPI SendInput(UINT, void *, int);
+IMPORT void WINAPI keybd_event(BYTE, BYTE, DWORD, UINT_PTR);
+IMPORT void WINAPI mouse_event(DWORD, DWORD, DWORD, DWORD, UINT_PTR);
 
 #define WS_POPUP 0x80000000
 #define WS_VSCROLL 0x00200000
@@ -82,6 +112,8 @@ IMPORT int WINAPI SetScrollRange(HWND, int, int, int, BOOL);
 #define HCBT_KEYSKIPPED 7
 #define TPM_RETURNCMD 0x0100
 #define SB_VERT 1
+#define TRUE 1
+#define FALSE 0
 
 void *memset(void *d, int c, UINT_PTR n) {
     BYTE *p = d;
@@ -201,8 +233,172 @@ static LRESULT WINAPI proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     return DefWindowProcA(hwnd, msg, wparam, lparam);
 }
 
+/* ── "two" and "watch" (#803) ───────────────────────────────────────── */
+
+typedef struct {
+    WORD wVk, wScan;
+    DWORD dwFlags, time;
+    UINT_PTR dwExtraInfo;
+} KEYBDINPUT;
+typedef struct {
+    LONG dx, dy;
+    DWORD mouseData, dwFlags, time;
+    UINT_PTR dwExtraInfo;
+} MOUSEINPUT;
+typedef struct {
+    DWORD type;
+    union {
+        MOUSEINPUT mi;
+        KEYBDINPUT ki;
+    } u;
+} INPUT;
+typedef struct {
+    HANDLE hProcess, hThread;
+    DWORD dwProcessId, dwThreadId;
+} PROCESS_INFORMATION;
+
+#define KEYEVENTF_KEYUP 2
+#define MOUSEEVENTF_RIGHTDOWN 0x8
+#define MOUSEEVENTF_RIGHTUP 0x10
+
+static int has_word(const char *line, const char *word) {
+    for (; *line; line++) {
+        const char *a = line, *b = word;
+        while (*b && *a == *b) a++, b++;
+        if (!*b) return 1;
+    }
+    return 0;
+}
+
+static LRESULT WINAPI watch_keyboard(int code, WPARAM wparam, LPARAM lparam) {
+    const KBDLLHOOKSTRUCT *hook = (const KBDLLHOOKSTRUCT *)lparam;
+    if (code >= 0 && !(hook->flags & 0x80)) {
+        say("bg-llkey", 3, hook->vkCode, hook->flags, hook->dwExtraInfo);
+        if (hook->vkCode == 'X') return 1;
+        if (hook->vkCode == 'S') {
+            /* Past LowLevelHooksTimeout: the key goes on without us. */
+            Sleep(1500);
+            say("bg-late", 0, 0, 0, 0);
+            PostQuitMessage(0);
+        }
+    }
+    return CallNextHookEx(0, code, wparam, lparam);
+}
+
+static LRESULT WINAPI watch_mouse(int code, WPARAM wparam, LPARAM lparam) {
+    const MSLLHOOKSTRUCT *hook = (const MSLLHOOKSTRUCT *)lparam;
+    if (code >= 0 && wparam == WM_RBUTTONDOWN) say("bg-llmouse", 3, wparam, hook->flags, hook->dwExtraInfo);
+    return CallNextHookEx(0, code, wparam, lparam);
+}
+
+/* The watcher: another program's hooks, no window. */
+static void watch(HINSTANCE instance) {
+    int set = (SetWindowsHookExA(WH_KEYBOARD_LL, watch_keyboard, instance, 0) != 0) +
+              (SetWindowsHookExA(WH_MOUSE_LL, watch_mouse, instance, 0) != 0);
+    say("bg-hooks", 1, (UINT_PTR)set, 0, 0);
+    SetEvent(OpenEventA(0x1F0003, FALSE, "OtwHooksWatching"));
+    MSG msg;
+    while (GetMessageA(&msg, 0, 0, 0) > 0) DispatchMessageA(&msg);
+    say("bg-done", 0, 0, 0, 0);
+    ExitProcess(0);
+}
+
+static HANDLE thread_ready;
+
+static LRESULT WINAPI thread_keyboard(int code, WPARAM wparam, LPARAM lparam) {
+    const KBDLLHOOKSTRUCT *hook = (const KBDLLHOOKSTRUCT *)lparam;
+    if (code >= 0 && !(hook->flags & 0x80)) {
+        say("thr-llkey", 2, wparam, hook->vkCode, 0);
+        if (hook->vkCode == 'R') return 1;
+    }
+    return CallNextHookEx(0, code, wparam, lparam);
+}
+
+/* A second thread of this program: its hook is called here. */
+static DWORD WINAPI hook_thread(void *instance) {
+    say("thr-hooks", 1, SetWindowsHookExA(WH_KEYBOARD_LL, thread_keyboard, (HINSTANCE)instance, 0) != 0, 0, 0);
+    SetEvent(thread_ready);
+    MSG msg;
+    while (GetMessageA(&msg, 0, 0, 0) > 0) DispatchMessageA(&msg);
+    return 0;
+}
+
+static LRESULT WINAPI two_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    switch (msg) {
+    case WM_KEYDOWN:
+        say("wnd-key", 1, wparam, 0, 0);
+        if (wparam == 'I') {
+            INPUT in[2];
+            memset(in, 0, sizeof in);
+            in[0].type = in[1].type = 1;
+            in[0].u.ki.wVk = in[1].u.ki.wVk = 'J';
+            in[1].u.ki.dwFlags = KEYEVENTF_KEYUP;
+            in[0].u.ki.dwExtraInfo = in[1].u.ki.dwExtraInfo = 0x5a5a;
+            say("sendinput", 1, SendInput(2, in, sizeof(INPUT)), 0, 0);
+            keybd_event('K', 0, 0, 0x77);
+            keybd_event('K', 0, KEYEVENTF_KEYUP, 0x77);
+            mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0x99);
+            mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0x99);
+        }
+        if (wparam == 'Q') PostQuitMessage(0);
+        return 0;
+    case WM_CHAR:
+        say("wnd-char", 1, wparam, 0, 0);
+        return 0;
+    case WM_RBUTTONDOWN:
+        say("wnd-rbutton", 0, 0, 0, 0);
+        return 0;
+    case WM_DESTROY:
+        return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wparam, lparam);
+}
+
+static void two(HINSTANCE instance) {
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = two_proc;
+    wc.hInstance = instance;
+    wc.lpszClassName = "OtwHooks2";
+    RegisterClassA(&wc);
+    window = CreateWindowExA(0, "OtwHooks2", "HOOKS2", WS_POPUP | WS_VISIBLE, 100, 100, 300, 200, 0, 0, instance, 0);
+    SetFocus(window);
+    /* The watcher first, then this program's second thread: the
+     * thread's hook is the later one, asked first. */
+    HANDLE watching = CreateEventA(0, TRUE, FALSE, "OtwHooksWatching");
+    char exe[260], line[300];
+    GetModuleFileNameA(0, exe, sizeof exe);
+    int n = 0;
+    line[n++] = '"';
+    for (const char *p = exe; *p; p++) line[n++] = *p;
+    const char *rest = "\" watch";
+    while (*rest) line[n++] = *rest++;
+    line[n] = 0;
+    BYTE startup[104];
+    memset(startup, 0, sizeof startup);
+    *(DWORD *)startup = sizeof(void *) == 8 ? 104 : 68;
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessA(exe, line, 0, 0, FALSE, 0, 0, 0, startup, &pi)) say("no-watcher", 0, 0, 0, 0);
+    WaitForSingleObject(watching, 10000);
+    thread_ready = CreateEventA(0, TRUE, FALSE, 0);
+    DWORD id;
+    CreateThread(0, 0, hook_thread, instance, 0, &id);
+    WaitForSingleObject(thread_ready, 10000);
+    MSG msg;
+    while (GetMessageA(&msg, 0, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    WaitForSingleObject(pi.hProcess, 10000);
+    say("done", 0, 0, 0, 0);
+    ExitProcess(0);
+}
+
 void start(void) {
     HINSTANCE instance = GetModuleHandleA(0);
+    const char *command = GetCommandLineA();
+    if (has_word(command, " watch")) watch(instance);
+    if (has_word(command, " two")) two(instance);
     WNDCLASSA wc;
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = proc;
