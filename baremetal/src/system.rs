@@ -125,6 +125,7 @@ fn file_info(entry: FsEntry, boot: u64) -> FileInfo {
         created_ms: entry.created_ms,
         accessed: entry.accessed,
         short_name: entry.short_name,
+        attributes: entry.attributes,
     }
 }
 
@@ -204,6 +205,7 @@ impl Kernel {
                     modified: if e.modified != 0 { e.modified } else { self.boot_unix_time },
                     created_ms: e.created_ms,
                     accessed: e.accessed,
+                    attributes: u32::from(e.attributes & otw_vm::fat32::KEPT_ATTRIBUTES),
                     short_name: e.short_name,
                 })
                 .collect(),
@@ -224,6 +226,7 @@ impl Kernel {
             modified: if entry.modified != 0 { entry.modified } else { self.boot_unix_time },
             created_ms: entry.created_ms,
             accessed: entry.accessed,
+            attributes: u32::from(entry.attributes & otw_vm::fat32::KEPT_ATTRIBUTES),
             short_name: entry.short_name,
         })
     }
@@ -494,6 +497,19 @@ impl System for Kernel {
         // no times.)
         match self.writable_drive() {
             Some(drive) => drive.set_times(&path, created_ms, accessed_ms, written_ms).map_or_else(|e| note_failure("setting times of", &path, e), |()| true),
+            None => false,
+        }
+    }
+
+    fn set_attributes(&self, path: &str, attributes: u32) -> bool {
+        if let Some((fs, rest)) = self.other(path) {
+            return Self::other_result("setting attributes of", path, fs.set_attributes(&rest, attributes));
+        }
+        let Some(path) = on_drive(path) else { return false };
+        // (Files kept in memory over a drive that cannot be written keep
+        // no attributes.)
+        match self.writable_drive() {
+            Some(drive) => drive.set_attributes(&path, attributes as u8).map_or_else(|e| note_failure("setting attributes of", &path, e), |()| true),
             None => false,
         }
     }

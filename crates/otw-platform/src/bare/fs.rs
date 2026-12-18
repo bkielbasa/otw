@@ -182,8 +182,19 @@ impl Metadata {
     pub fn accessed(&self) -> io::Result<SystemTime> {
         Ok(SystemTime::from_unix(self.times().2))
     }
+    /// Read-only: the drive's FILE_ATTRIBUTE_READONLY (a file's: a
+    /// directory's says nothing about writing in it).
     pub fn permissions(&self) -> Permissions {
-        Permissions { readonly: false }
+        Permissions { readonly: !self.info.directory && self.attributes() & 1 != 0 }
+    }
+    /// The FILE_ATTRIBUTE_* flags the drive keeps (not `std`'s): read-only,
+    /// hidden, system, archive (0: none). An open file's are looked up on
+    /// its drive when asked for, as its times are.
+    pub fn attributes(&self) -> u32 {
+        match &self.times_of {
+            Some((path, _)) => system().info(path).map_or(0, |i| i.attributes),
+            None => self.info.attributes,
+        }
     }
 }
 
@@ -208,8 +219,23 @@ pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     metadata(path)
 }
 
-pub fn set_permissions(_path: impl AsRef<Path>, _permissions: Permissions) -> io::Result<()> {
-    Ok(())
+/// Read-only on or off: the drive's FILE_ATTRIBUTE_READONLY, its other
+/// attributes kept.
+pub fn set_permissions(path: impl AsRef<Path>, permissions: Permissions) -> io::Result<()> {
+    let attributes = metadata(&path)?.attributes();
+    set_attributes(path, (attributes & !1) | u32::from(permissions.readonly))
+}
+
+/// Set the FILE_ATTRIBUTE_* flags the drive keeps (read-only, hidden,
+/// system, archive) of the file or directory at `path` (not `std`'s).
+pub fn set_attributes(path: impl AsRef<Path>, attributes: u32) -> io::Result<()> {
+    if system().set_attributes(text(&path), attributes) {
+        Ok(())
+    } else if system().info(text(&path)).is_none() {
+        Err(not_found())
+    } else {
+        Err(Error::from(ErrorKind::Unsupported))
+    }
 }
 
 pub struct DirEntry {

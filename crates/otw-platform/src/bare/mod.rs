@@ -32,6 +32,9 @@ pub struct FileInfo {
     /// The 8.3 name FAT keeps beside a long one (empty if none is known):
     /// paths may name the entry by it.
     pub short_name: String,
+    /// FILE_ATTRIBUTE_* flags the drive keeps for it (FAT's attribute
+    /// byte, NTFS's): read-only, hidden, system, archive; 0: none.
+    pub attributes: u32,
 }
 
 /// What the kernel provides. Paths are `/`-separated and absolute.
@@ -95,6 +98,12 @@ pub trait System: Send + Sync {
     /// since 1970; None leaves one), as far as its drive keeps them;
     /// whether they were.
     fn set_times(&self, _path: &str, _created_ms: Option<u64>, _accessed_ms: Option<u64>, _written_ms: Option<u64>) -> bool {
+        false
+    }
+    /// Set the read-only, hidden, system and archive attributes
+    /// (FILE_ATTRIBUTE_*) of the file or directory at `path`, as far as
+    /// its drive keeps them; whether they were.
+    fn set_attributes(&self, _path: &str, _attributes: u32) -> bool {
         false
     }
     /// Run `f` on a thread of its own (a kernel task), which may run on
