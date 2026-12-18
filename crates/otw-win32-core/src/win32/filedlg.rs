@@ -43,6 +43,9 @@ use crate::win32::{read_cstr, ApiContext, GuestMemory};
 pub const FILE_EDIT_ID: u32 = 0x480;
 /// The file list (lst1).
 pub const FILE_LIST_ID: u32 = 0x460;
+/// An old-style template's folder list (lst2) and the folder's name (stc1).
+pub const FOLDER_LIST_ID: u32 = 0x461;
+pub const FOLDER_TEXT_ID: u32 = 0x440;
 /// The folder combo, "Look in" (cmb2), and its label (stc4).
 pub const LOOK_IN_ID: u32 = 0x471;
 const LOOK_IN_LABEL_ID: u32 = 0x443;
@@ -73,6 +76,8 @@ pub const OFN_EXTENSIONDIFFERENT: u32 = 0x400;
 pub const OFN_PATHMUSTEXIST: u32 = 0x800;
 pub const OFN_FILEMUSTEXIST: u32 = 0x1000;
 pub const OFN_CREATEPROMPT: u32 = 0x2000;
+pub const OFN_SHAREAWARE: u32 = 0x4000;
+pub const OFN_NOREADONLYRETURN: u32 = 0x8000;
 pub const OFN_EXPLORER: u32 = 0x8_0000;
 pub const OFN_ENABLESIZING: u32 = 0x80_0000;
 
@@ -82,6 +87,7 @@ pub const OFN_ENABLESIZING: u32 = 0x80_0000;
 pub const CDN_INITDONE: u32 = -601i32 as u32;
 pub const CDN_SELCHANGE: u32 = -602i32 as u32;
 pub const CDN_FOLDERCHANGE: u32 = -603i32 as u32;
+pub const CDN_SHAREVIOLATION: u32 = -604i32 as u32;
 pub const CDN_FILEOK: u32 = -606i32 as u32;
 pub const CDN_TYPECHANGE: u32 = -607i32 as u32;
 /// CDM_*: what a hook asks the dialog (WM_USER + 100 on).
@@ -101,6 +107,11 @@ pub const FNERR_BUFFERTOOSMALL: u32 = 0x3003;
 const FILEOKSTRING: &str = "commdlg_FileNameOK";
 const LBSELCHSTRING: &str = "commdlg_LBSelChangedNotify";
 const HELPMSGSTRING: &str = "commdlg_help";
+const SHAREVISTRING: &str = "commdlg_ShareViolation";
+/// A hook's answer to a sharing violation: the warning (and the dialog
+/// stays up), or the name taken without it (OFN_SHARENOWARN,
+/// OFN_SHAREFALLTHROUGH).
+const OFN_SHAREWARN: u32 = 0;
 
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
@@ -118,6 +129,8 @@ const EM_SETSEL: u32 = 0x00B1;
 const BM_SETCHECK: u32 = 0x00F1;
 const LBS_NOTIFY: u32 = 0x1;
 const LBS_EXTENDEDSEL: u32 = 0x800;
+/// LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE (and CBS_'s, the same bits).
+const OWNER_DRAWN: u32 = 0x30;
 const MB_OK_WARNING: u32 = 0x30;
 const MB_YESNO_WARNING: u32 = 0x34;
 const IDYES: u32 = 6;
@@ -197,6 +210,53 @@ impl Choice {
     }
 }
 
+/// What an item dialog (the shell's IFileOpenDialog and
+/// IFileSaveDialog, which run this dialog) is told while it is up, to
+/// call its IFileDialogEvents (#749).
+#[derive(Debug)]
+pub enum Event<'a> {
+    /// The dialog is about to show this folder: an answer other than 0
+    /// keeps the folder it has (OnFolderChanging failing).
+    FolderChanging(&'a str),
+    /// It shows another folder (and first as it comes up).
+    FolderChange,
+    SelectionChange,
+    /// Another file type is chosen (and first as it comes up, when there
+    /// are types).
+    TypeChange,
+    /// The files are chosen (lpstrFile written): an answer other than 0
+    /// keeps the dialog up, nothing chosen (OnFileOk not S_OK).
+    FileOk(&'a Choice),
+    /// Save As over this file (OFN_OVERWRITEPROMPT): 0 asks as usual, 1
+    /// replaces it without asking, 2 keeps the dialog up
+    /// (FDE_OVERWRITE_RESPONSE).
+    Overwrite(&'a str),
+    /// This file is open elsewhere without sharing (no OFN_SHAREAWARE):
+    /// 0 says so and the dialog stays, 1 takes it, 2 keeps the dialog up
+    /// without a word (FDE_SHAREVIOLATION_RESPONSE).
+    ShareViolation(&'a str),
+}
+
+/// Who hears a dialog's [`Event`]s: called with the key it was given
+/// ([`listen`]), the dialog's window and the event; its answer as each
+/// event says.
+pub type Listener = fn(&ApiContext, &mut dyn GuestMemory, u32, u32, &Event<'_>) -> u32;
+
+/// Listeners for the dialogs to come, by their OPENFILENAME.
+#[derive(Debug, Default)]
+struct Listeners(std::collections::HashMap<u32, (Listener, u32)>);
+
+/// Have `listener` (with `key`) hear the dialog the OPENFILENAME at `ofn`
+/// is shown for, the next GetOpenFileName / GetSaveFileName of it.
+pub fn listen(ctx: &ApiContext, ofn: u32, listener: Listener, key: u32) {
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.insert(ofn, (listener, key));
+}
+
+/// No one to hear the dialog of `ofn` any more (it was not shown).
+pub fn unlisten(ctx: &ApiContext, ofn: u32) {
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&ofn);
+}
+
 /// A dialog's state while it is up.
 #[derive(Clone, Debug, Default)]
 struct State {
@@ -230,6 +290,13 @@ struct State {
     /// The dialog's size as its controls were last placed for
     /// (OFN_ENABLESIZING).
     size: (i32, i32),
+    /// An old-style template's dialog (Windows 3.1's): files in lst1,
+    /// folders and drives in lst2, drives in cmb2, the folder in stc1.
+    split: bool,
+    /// lst2's folders (and drives), as its items are.
+    folders: Vec<String>,
+    /// Who hears what happens (an item dialog, #749).
+    listener: Option<(Listener, u32)>,
 }
 
 /// The file dialogs up, by window.
@@ -430,6 +497,16 @@ pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wi
     let view = View::new(memory, &OPENFILENAME, ofn);
     let (file, max_file, title, max_title) = (view.get32(memory, 7), view.get32(memory, 8), view.get32(memory, 9), view.get32(memory, 10));
     let flags = view.get32(memory, 13);
+    // Several files in the old style: a name (or folder) with a space is
+    // given as its 8.3 name, as Windows gives it, so that spaces only
+    // separate the names (#748).
+    let short;
+    let choice = if choice.paths.len() > 1 && !explorer(flags) {
+        short = Choice { paths: choice.paths.iter().map(|p| short_path(ctx, p)).collect(), ..choice.clone() };
+        &short
+    } else {
+        choice
+    };
     let text = file_text(choice, flags);
     let several = choice.paths.len() > 1;
     // (Offsets of the folder's end, or the one path's name and
@@ -547,6 +624,42 @@ pub fn join(folder: &str, name: &str) -> String {
         }
     }
     format!("{drive}:\\{}", parts.join("\\"))
+}
+
+/// `path` with each component that has a space in it as its 8.3 name
+/// (`C:\Moje pliki\a b.txt` is `C:\MOJEPL~1\AB~1.TXT`); one the drive
+/// does not have stays.
+fn short_path(ctx: &ApiContext, path: &str) -> String {
+    let Some((drive, rest)) = path.split_once(':') else {
+        return path.to_string();
+    };
+    let mut folder = format!("{drive}:\\");
+    let mut shown = format!("{drive}:");
+    for part in rest.split('\\').filter(|p| !p.is_empty()) {
+        let short = if part.contains(' ') { short_alias(ctx, &folder, part) } else { None };
+        shown = format!("{shown}\\{}", short.as_deref().unwrap_or(part));
+        folder = join(&folder, part);
+    }
+    if shown.len() == 2 {
+        shown.push('\\');
+    }
+    shown
+}
+
+/// The 8.3 name of `name` in `folder`: the one its drive keeps (FAT's),
+/// else the one NTFS would give it among the folder's names
+/// (`otw_fs::filesystem::short_names`, which `crt` finds files by
+/// too); None for a name that is one itself, or not there.
+fn short_alias(ctx: &ApiContext, folder: &str, name: &str) -> Option<String> {
+    let entries: Vec<_> = std::fs::read_dir(host_folder(ctx, folder)?).ok()?.filter_map(Result::ok).collect();
+    let names: Vec<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let index = names.iter().position(|n| otw_fs::filesystem::same_name(n, name))?;
+    #[cfg(not(feature = "std"))]
+    if !entries[index].short_name().is_empty() {
+        return Some(entries[index].short_name().to_string());
+    }
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    otw_fs::filesystem::short_names(&refs).swap_remove(index)
 }
 
 /// The folder a path names its file in (None: a bare name).
@@ -760,7 +873,11 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) ->
     };
     let (dialog, edit) = open(ctx, memory, request, owner_top)?;
     user::show_window(ctx, memory, dialog, 5);
+    announce(ctx, memory, dialog);
+    // File name has the focus, its text selected (typing replaces it),
+    // also when a listener named the file as the dialog came up.
     user::set_focus(ctx, memory, edit);
+    user::send(ctx, memory, edit, EM_SETSEL, 0, u32::MAX);
     let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
     let choice = finish(ctx, dialog);
     user::destroy_window(ctx, memory, dialog);
@@ -768,6 +885,20 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) ->
         user::activate(ctx, memory, owner_top, 1);
     }
     choice.filter(|_| result == 1)
+}
+
+/// The dialog is up: its listener hears of its folder (OnFolderChanging,
+/// OnFolderChange) and, when it has types, of its type (OnTypeChange),
+/// as Windows' item dialogs tell their events as they come up.
+pub fn announce(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
+    let Some((folder, types)) = with_state(ctx, dialog, |s| (s.folder.clone(), !s.filter.is_empty())) else {
+        return;
+    };
+    tell(ctx, memory, dialog, &Event::FolderChanging(&folder));
+    tell(ctx, memory, dialog, &Event::FolderChange);
+    if types {
+        tell(ctx, memory, dialog, &Event::TypeChange);
+    }
 }
 
 /// The text of a window as UTF-16 for `CreateParams`: the ANSI form a
@@ -795,52 +926,19 @@ fn first_folder(ctx: &ApiContext, request: &Request) -> String {
 /// Make the dialog (not shown yet): its window and its File name edit.
 /// With a hook or template of the program's (Explorer-style), its
 /// dialog goes inside and gets WM_INITDIALOG, then CDN_INITDONE,
-/// CDN_FOLDERCHANGE and CDN_SELCHANGE; an old-style hook is the
-/// dialog's own procedure and gets WM_INITDIALOG. None when the
-/// template cannot be found (CommDlgExtendedError says so).
+/// CDN_FOLDERCHANGE and CDN_SELCHANGE; an old-style template (Windows
+/// 3.1's look) is the whole dialog, its standard controls found by
+/// their ids; an old-style hook is the dialog's own procedure and gets
+/// WM_INITDIALOG. None when the template cannot be found
+/// (CommDlgExtendedError says so).
 pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32) -> Option<(u32, u32)> {
     let caption = request.caption.clone().unwrap_or_else(|| if request.save { "Save As" } else { "Open" }.into());
     let folder = first_folder(ctx, request);
     let name = file_part(&request.file).to_string();
     let flags = request.flags;
+    let split = !request.explorer() && flags & (OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
+    let listener = (request.ofn != 0).then(|| ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&request.ofn)).flatten();
 
-    // Rows: Look in; the list; File name and Open; the type and Cancel;
-    // Read only and Help when either is shown.
-    let third_row = flags & OFN_HIDEREADONLY == 0 || flags & OFN_SHOWHELP != 0;
-    // OFN_ENABLESIZING (an Explorer-style dialog's): a sizing border.
-    let sizing = if request.explorer() && flags & OFN_ENABLESIZING != 0 { user::WS_THICKFRAME } else { 0 };
-    let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME | sizing;
-    let (cw, ch) = (346, if third_row { 290 } else { 264 });
-    let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
-    let (sw, sh) = ctx.shared.borrow().gui.screen;
-    let (w, h) = (cw + l + r, ch + t + b);
-    let (title, title_wide) = titled(&caption);
-    let dialog = user::create_window(
-        ctx,
-        memory,
-        CreateParams {
-            ex_style: user::WS_EX_DLGMODALFRAME,
-            class: "#32770".into(),
-            title,
-            title_wide,
-            style,
-            x: ((sw - w) / 2).max(0),
-            y: ((sh - h) / 2).max(0),
-            width: w,
-            height: h,
-            parent: owner_top,
-            wide: request.wide,
-            ..CreateParams::default()
-        },
-    );
-    if dialog == 0 {
-        return None;
-    }
-    // DLGWINDOWEXTRA: DWLP_MSGRESULT, DWLP_DLGPROC, DWLP_USER.
-    let extra = if ctx.shared.borrow().x64 { 48 } else { 12 };
-    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
-        window.extra.resize(extra, 0);
-    }
     let (filter, custom_filter) = match &request.custom_filter {
         Some(custom) => ([vec![custom.clone()], request.filter.clone()].concat(), true),
         None => (request.filter.clone(), false),
@@ -862,61 +960,58 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         // A pattern in lpstrFile ("*.txt", Windows 95 Notepad's) lists
         // what it matches, as Wine's FILEDLG95_FILETYPE_Init does.
         typed_patterns: name.contains(['*', '?']).then(|| name.clone()),
+        split,
+        listener,
         ..State::default()
     };
     let types_shown: Vec<String> = state.filter.iter().map(|(d, _)| d.clone()).collect();
     let index = state.filter_index;
-    ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.insert(dialog, state);
-    let child = |memory: &mut dyn GuestMemory, class: &str, text: &str, style: u32, (x, y, width, height): (i32, i32, i32, i32), id: u32| {
-        let (title, title_wide) = titled(text);
-        user::create_window(
-            ctx,
-            memory,
-            CreateParams {
-                ex_style: if class == "Edit" || class == "ListBox" { user::WS_EX_CLIENTEDGE } else { 0 },
-                class: class.into(),
-                title,
-                title_wide,
-                style: WS_CHILD | WS_VISIBLE | style,
-                x,
-                y,
-                width,
-                height,
-                parent: dialog,
-                menu: id,
-                wide: request.wide,
-                ..CreateParams::default()
-            },
-        )
+    // An old-style template shows the type's patterns in File name when
+    // no name is given (Wine's FD31_WMInitDialog).
+    let name = if split && name.is_empty() { type_patterns(&state) } else { name };
+
+    let dialog = if split {
+        match template_dialog(ctx, memory, request, owner_top, &caption) {
+            Ok(dialog) => dialog,
+            Err(code) => {
+                set_extended_error(ctx, code);
+                return None;
+            }
+        }
+    } else {
+        standard_dialog(ctx, memory, request, owner_top, &caption)
     };
-    child(memory, "Static", "Look &in:", 0, (8, 12, 58, 16), LOOK_IN_LABEL_ID);
-    // CBS_DROPDOWNLIST | WS_VSCROLL.
-    child(memory, "ComboBox", "", WS_TABSTOP | 0x3 | user::WS_VSCROLL, (70, 8, 268, 220), LOOK_IN_ID);
-    let several = if flags & OFN_ALLOWMULTISELECT != 0 { LBS_EXTENDEDSEL } else { 0 };
-    child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, (8, 36, 330, 156), FILE_LIST_ID);
-    child(memory, "Static", "File &name:", 0, (8, 204, 86, 16), FILE_LABEL_ID);
-    let edit = child(memory, "Edit", &name, WS_TABSTOP | 0x80, (98, 200, 158, 22), FILE_EDIT_ID);
-    child(memory, "Button", if request.save { "&Save" } else { "&Open" }, WS_TABSTOP | 1, (263, 199, 75, 23), 1);
-    let label = if request.save { "Save as &type:" } else { "Files of &type:" };
-    child(memory, "Static", label, 0, (8, 234, 86, 16), TYPE_LABEL_ID);
-    let types = child(memory, "ComboBox", "", WS_TABSTOP | 0x3 | user::WS_VSCROLL, (98, 230, 158, 160), TYPE_ID);
-    child(memory, "Button", "Cancel", WS_TABSTOP, (263, 229, 75, 23), 2);
-    if flags & OFN_HIDEREADONLY == 0 {
-        // BS_AUTOCHECKBOX, ticked with OFN_READONLY.
-        let check = child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, (98, 260, 158, 18), READ_ONLY_ID);
+    if dialog == 0 {
+        return None;
+    }
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.insert(dialog, state);
+    let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
+    set_file_name(ctx, dialog, &name);
+    let check = controls::dialog_item_of(ctx, dialog, READ_ONLY_ID);
+    if check != 0 {
         user::send(ctx, memory, check, BM_SETCHECK, u32::from(flags & OFN_READONLY != 0), 0);
     }
-    if flags & OFN_SHOWHELP != 0 {
-        child(memory, "Button", "&Help", WS_TABSTOP, (263, 259, 75, 23), HELP_ID);
+    if split {
+        // The template's Read only box and Help as the flags have them.
+        if flags & OFN_HIDEREADONLY != 0 && check != 0 {
+            user::show_window(ctx, memory, check, 0);
+        }
+        let help = controls::dialog_item_of(ctx, dialog, HELP_ID);
+        if flags & OFN_SHOWHELP == 0 && help != 0 {
+            user::show_window(ctx, memory, help, 0);
+        }
     }
+    let types = controls::dialog_item_of(ctx, dialog, TYPE_ID);
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(types) {
         window.control.items = types_shown.iter().map(|d| controls::list_item(d.encode_utf16().collect(), 0)).collect();
     }
-    if !types_shown.is_empty() {
+    if !types_shown.is_empty() && types != 0 {
         user::send(ctx, memory, types, CB_SETCURSEL, index - 1, 0);
     }
     fill_list(ctx, memory, dialog);
-    controls::use_shell_font(ctx, dialog);
+    if !split {
+        controls::use_shell_font(ctx, dialog);
+    }
 
     if request.explorer() && flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0 {
         match custom_dialog(ctx, memory, request, dialog) {
@@ -960,12 +1055,163 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     Some((dialog, edit))
 }
 
+/// OTW's own dialog: Look in, the list (folders and files), File name,
+/// the types, Open and Cancel, Read only and Help.
+fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32, caption: &str) -> u32 {
+    let flags = request.flags;
+    // Rows: Look in; the list; File name and Open; the type and Cancel;
+    // Read only and Help when either is shown.
+    let third_row = flags & OFN_HIDEREADONLY == 0 || flags & OFN_SHOWHELP != 0;
+    // OFN_ENABLESIZING (an Explorer-style dialog's): a sizing border.
+    let sizing = if request.explorer() && flags & OFN_ENABLESIZING != 0 { user::WS_THICKFRAME } else { 0 };
+    let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME | sizing;
+    let (cw, ch) = (346, if third_row { 290 } else { 264 });
+    let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
+    let (sw, sh) = ctx.shared.borrow().gui.screen;
+    let (w, h) = (cw + l + r, ch + t + b);
+    let (title, title_wide) = titled(caption);
+    let dialog = user::create_window(
+        ctx,
+        memory,
+        CreateParams {
+            ex_style: user::WS_EX_DLGMODALFRAME,
+            class: "#32770".into(),
+            title,
+            title_wide,
+            style,
+            x: ((sw - w) / 2).max(0),
+            y: ((sh - h) / 2).max(0),
+            width: w,
+            height: h,
+            parent: owner_top,
+            wide: request.wide,
+            ..CreateParams::default()
+        },
+    );
+    if dialog == 0 {
+        return 0;
+    }
+    // DLGWINDOWEXTRA: DWLP_MSGRESULT, DWLP_DLGPROC, DWLP_USER.
+    let extra = if ctx.shared.borrow().x64 { 48 } else { 12 };
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
+        window.extra.resize(extra, 0);
+    }
+    let child = |memory: &mut dyn GuestMemory, class: &str, text: &str, style: u32, (x, y, width, height): (i32, i32, i32, i32), id: u32| {
+        let (title, title_wide) = titled(text);
+        user::create_window(
+            ctx,
+            memory,
+            CreateParams {
+                ex_style: if class == "Edit" || class == "ListBox" { user::WS_EX_CLIENTEDGE } else { 0 },
+                class: class.into(),
+                title,
+                title_wide,
+                style: WS_CHILD | WS_VISIBLE | style,
+                x,
+                y,
+                width,
+                height,
+                parent: dialog,
+                menu: id,
+                wide: request.wide,
+                ..CreateParams::default()
+            },
+        )
+    };
+    child(memory, "Static", "Look &in:", 0, (8, 12, 58, 16), LOOK_IN_LABEL_ID);
+    // CBS_DROPDOWNLIST | WS_VSCROLL.
+    child(memory, "ComboBox", "", WS_TABSTOP | 0x3 | user::WS_VSCROLL, (70, 8, 268, 220), LOOK_IN_ID);
+    let several = if flags & OFN_ALLOWMULTISELECT != 0 { LBS_EXTENDEDSEL } else { 0 };
+    child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, (8, 36, 330, 156), FILE_LIST_ID);
+    child(memory, "Static", "File &name:", 0, (8, 204, 86, 16), FILE_LABEL_ID);
+    child(memory, "Edit", "", WS_TABSTOP | 0x80, (98, 200, 158, 22), FILE_EDIT_ID);
+    child(memory, "Button", if request.save { "&Save" } else { "&Open" }, WS_TABSTOP | 1, (263, 199, 75, 23), 1);
+    let label = if request.save { "Save as &type:" } else { "Files of &type:" };
+    child(memory, "Static", label, 0, (8, 234, 86, 16), TYPE_LABEL_ID);
+    child(memory, "ComboBox", "", WS_TABSTOP | 0x3 | user::WS_VSCROLL, (98, 230, 158, 160), TYPE_ID);
+    child(memory, "Button", "Cancel", WS_TABSTOP, (263, 229, 75, 23), 2);
+    if flags & OFN_HIDEREADONLY == 0 {
+        // BS_AUTOCHECKBOX, ticked with OFN_READONLY.
+        child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, (98, 260, 158, 18), READ_ONLY_ID);
+    }
+    if flags & OFN_SHOWHELP != 0 {
+        child(memory, "Button", "&Help", WS_TABSTOP, (263, 259, 75, 23), HELP_ID);
+    }
+    dialog
+}
+
+/// The program's template (OFN_ENABLETEMPLATE: lpTemplateName in
+/// hInstance; OFN_ENABLETEMPLATEHANDLE: hInstance is the template), None
+/// without either; Err with CommDlgExtendedError's code.
+fn program_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) -> Result<Option<DialogTemplate>, u32> {
+    let flags = request.flags;
+    if flags & OFN_ENABLETEMPLATEHANDLE != 0 {
+        return controls::parse_template(memory, request.instance).map(Some).ok_or(CDERR_LOADRESFAILURE);
+    }
+    if flags & OFN_ENABLETEMPLATE == 0 {
+        return Ok(None);
+    }
+    let name = if request.template < 0x10000 {
+        user::ResName::Id(request.template)
+    } else if request.wide {
+        let text = String::from_utf16_lossy(&unicode::read_wstr(memory, request.template));
+        match text.strip_prefix('#').and_then(|id| id.parse().ok()) {
+            Some(id) => user::ResName::Id(id),
+            None => user::ResName::Name(text.to_ascii_uppercase()),
+        }
+    } else {
+        user::res_name(memory, request.template)
+    };
+    let (va, _) = user::find_resource_any(ctx, memory, request.instance, &user::ResName::Id(5), &name).ok_or(CDERR_FINDRESFAILURE)?;
+    controls::parse_template(memory, va).map(Some).ok_or(CDERR_LOADRESFAILURE)
+}
+
+/// An old-style template's dialog (OFN_ENABLETEMPLATE without
+/// OFN_EXPLORER, Windows 3.1's look): the whole dialog, made from the
+/// program's template, its standard controls found by their ids (lst1
+/// the files, lst2 the folders, cmb1 the types, cmb2 the drives, edt1
+/// File name, stc1 the folder) as Wine's filedlg31.c finds them. The
+/// lists and the drives Windows draws itself (owner-drawn in the
+/// template) show their text here; lst1 takes several files with
+/// OFN_ALLOWMULTISELECT.
+fn template_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32, caption: &str) -> Result<u32, u32> {
+    let mut template = program_template(ctx, memory, request)?.ok_or(CDERR_FINDRESFAILURE)?;
+    for item in &mut template.items {
+        match item.id {
+            FILE_LIST_ID | FOLDER_LIST_ID => {
+                item.style = (item.style & !OWNER_DRAWN) | LBS_NOTIFY;
+                if item.id == FILE_LIST_ID && request.flags & OFN_ALLOWMULTISELECT != 0 {
+                    item.style |= LBS_EXTENDEDSEL;
+                }
+            }
+            LOOK_IN_ID => item.style &= !OWNER_DRAWN,
+            _ => {}
+        }
+    }
+    template.style = (template.style | WS_POPUP) & !(WS_CHILD | WS_VISIBLE);
+    let (title, title_wide) = titled(caption);
+    template.title = title;
+    template.title_wide = title_wide.unwrap_or_default();
+    let dialog = controls::create_dialog_from(ctx, memory, request.instance, &template, owner_top, 0, request.ofn);
+    if dialog != 0 && request.wide {
+        // (Made with no procedure of the program's yet: a W caller's
+        // windows are Unicode ones.)
+        let mut shared = ctx.shared.borrow_mut();
+        let windows: Vec<u32> = std::iter::once(dialog).chain(user::children(&shared.gui, dialog)).collect();
+        for hwnd in windows {
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.wide_created = true;
+            }
+        }
+    }
+    Ok(dialog)
+}
+
 /// The program's dialog inside an Explorer-style one: from its template
-/// (OFN_ENABLETEMPLATE: lpTemplateName in hInstance;
-/// OFN_ENABLETEMPLATEHANDLE: hInstance is the template) or an empty one
-/// for a hook alone, the hook its procedure, WM_INITDIALOG's lParam the
-/// OPENFILENAME; its controls placed as Windows places them
-/// (`arrange`). Err with CommDlgExtendedError's code.
+/// (`program_template`) or an empty one for a hook alone, the hook its
+/// procedure, WM_INITDIALOG's lParam the OPENFILENAME; its controls
+/// placed as Windows places them (`arrange`). Err with
+/// CommDlgExtendedError's code.
 fn custom_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, dialog: u32) -> Result<u32, u32> {
     let flags = request.flags;
     let hook = if flags & OFN_ENABLEHOOK != 0 { request.hook } else { 0 };
@@ -973,37 +1219,19 @@ fn custom_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Reque
         unicode::mark_unicode(ctx, hook);
     }
     let given = flags & (OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
-    let mut template = if flags & OFN_ENABLETEMPLATEHANDLE != 0 {
-        controls::parse_template(memory, request.instance).ok_or(CDERR_LOADRESFAILURE)?
-    } else if flags & OFN_ENABLETEMPLATE != 0 {
-        let name = if request.template < 0x10000 {
-            user::ResName::Id(request.template)
-        } else if request.wide {
-            let text = String::from_utf16_lossy(&unicode::read_wstr(memory, request.template));
-            match text.strip_prefix('#').and_then(|id| id.parse().ok()) {
-                Some(id) => user::ResName::Id(id),
-                None => user::ResName::Name(text.to_ascii_uppercase()),
-            }
-        } else {
-            user::res_name(memory, request.template)
-        };
-        let (va, _) = user::find_resource_any(ctx, memory, request.instance, &user::ResName::Id(5), &name).ok_or(CDERR_FINDRESFAILURE)?;
-        controls::parse_template(memory, va).ok_or(CDERR_LOADRESFAILURE)?
-    } else {
-        DialogTemplate {
-            style: WS_CHILD | WS_CLIPSIBLINGS | DS_CONTROL | DS_3DLOOK,
-            ex_style: 0,
-            x: 0,
-            y: 0,
-            cx: 0,
-            cy: 0,
-            class: None,
-            title: Vec::new(),
-            title_wide: Vec::new(),
-            font: None,
-            items: Vec::new(),
-        }
-    };
+    let mut template = program_template(ctx, memory, request)?.unwrap_or(DialogTemplate {
+        style: WS_CHILD | WS_CLIPSIBLINGS | DS_CONTROL | DS_3DLOOK,
+        ex_style: 0,
+        x: 0,
+        y: 0,
+        cx: 0,
+        cy: 0,
+        class: None,
+        title: Vec::new(),
+        title_wide: Vec::new(),
+        font: None,
+        items: Vec::new(),
+    });
     // A child of the dialog, shown once its controls are placed.
     // Below the standard controls, it does not paint over them
     // (IrfanView's covers the whole dialog, #740).
@@ -1139,8 +1367,22 @@ pub fn resized(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wpar
 /// Tell the program's dialog (an Explorer-style hook's) of `code`
 /// (CDN_*) with WM_NOTIFY and an OFNOTIFY pointing to the OPENFILENAME:
 /// its answer (DWL_MSGRESULT), 0 without one.
+/// The listener (an item dialog's) told of the folder, the selection
+/// or the type as well.
 fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, code: u32) -> u32 {
-    let Some((custom, ofn)) = with_state(ctx, dialog, |s| (s.custom, s.ofn)) else {
+    match code {
+        CDN_FOLDERCHANGE => tell(ctx, memory, dialog, &Event::FolderChange),
+        CDN_SELCHANGE => tell(ctx, memory, dialog, &Event::SelectionChange),
+        CDN_TYPECHANGE => tell(ctx, memory, dialog, &Event::TypeChange),
+        _ => 0,
+    };
+    notify_file(ctx, memory, dialog, code, None)
+}
+
+/// [`notify`]'s WM_NOTIFY, OFNOTIFY.pszFile `file` (in the dialog's
+/// kind of text) if given: CDN_SHAREVIOLATION's file.
+fn notify_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, code: u32, file: Option<&str>) -> u32 {
+    let Some((custom, ofn, wide)) = with_state(ctx, dialog, |s| (s.custom, s.ofn, s.wide)) else {
         return 0;
     };
     if custom == 0 {
@@ -1149,7 +1391,12 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, code: u32
     // OFNOTIFY: NMHDR (hwndFrom, idFrom, code), lpOFN, pszFile.
     let ptr = memory.ptr_size();
     let (size, ofn_at) = if ptr == 8 { (40, 24) } else { (20, 12) };
-    let block = user::scratch(ctx, size);
+    let text: Vec<u8> = match file {
+        Some(file) if wide => file.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect(),
+        Some(file) => [crate::win32::crt::path_out(ctx, memory, file.as_bytes()), vec![0]].concat(),
+        None => Vec::new(),
+    };
+    let block = user::scratch(ctx, size + text.len() as u32);
     if block == 0 {
         return 0;
     }
@@ -1157,9 +1404,22 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, code: u32
     let _ = memory.write_ptr(block, u64::from(dialog));
     let _ = memory.write_u32(block + 2 * ptr, code);
     let _ = memory.write_ptr(block + ofn_at, u64::from(ofn));
+    if !text.is_empty() {
+        let _ = memory.write_bytes(block + size, &text);
+        let _ = memory.write_ptr(block + ofn_at + ptr, u64::from(block + size));
+    }
     let answer = user::send(ctx, memory, custom, WM_NOTIFY, 0, block);
     user::free_scratch(ctx, block);
     answer
+}
+
+/// Tell the dialog's listener (an item dialog's, #749) of `event`: its
+/// answer, 0 without one.
+fn tell(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, event: &Event<'_>) -> u32 {
+    let Some(Some((listener, key))) = with_state(ctx, dialog, |s| s.listener) else {
+        return 0;
+    };
+    listener(ctx, memory, key, dialog, event)
 }
 
 /// The id of a registered message (RegisterWindowMessage).
@@ -1169,10 +1429,14 @@ fn registered(ctx: &ApiContext, name: &str) -> u32 {
 
 /// List the folder the dialog is in, and show it in Look in.
 fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
-    let Some((folder, patterns)) = with_state(ctx, dialog, |s| (s.folder.clone(), patterns(s))) else {
+    let Some((folder, patterns, split)) = with_state(ctx, dialog, |s| (s.folder.clone(), patterns(s), s.split)) else {
         return;
     };
     let entries = folder_entries(ctx, &folder, &patterns);
+    if split {
+        fill_split(ctx, memory, dialog, &folder, entries);
+        return;
+    }
     let list = controls::dialog_item_of(ctx, dialog, FILE_LIST_ID);
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(list) {
         window.control.items = entries.iter().map(|e| controls::list_item(shown(e).encode_utf16().collect(), u32::from(e.1))).collect();
@@ -1193,15 +1457,82 @@ fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     }
 }
 
-/// Go into `folder`: list it, File name emptied, the hook told.
-fn enter_folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, folder: String) {
+/// An old-style template's lists (Windows 3.1's, as DlgDirList fills
+/// them): lst1 the files, lst2 the folders (`[..]`, `[name]`) then the
+/// drives (`[-c-]`), cmb2 the drives (`c:`), stc1 the folder in small
+/// letters.
+fn fill_split(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, folder: &str, entries: Vec<(String, bool)>) {
+    let (folders, files): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| e.1);
+    let drives: Vec<char> = look_in_entries(ctx, folder).0.into_iter().filter(|(_, path)| path.len() == 3).filter_map(|(_, path)| path.chars().next()).collect();
+    let mut folder_items: Vec<(String, String)> = folders.iter().map(|(name, _)| (format!("[{name}]"), join(folder, name))).collect();
+    folder_items.extend(drives.iter().map(|d| (format!("[-{}-]", d.to_ascii_lowercase()), format!("{d}:\\"))));
+    let set_items = |hwnd: u32, items: Vec<String>| {
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            window.control.items = items.iter().map(|t| controls::list_item(t.encode_utf16().collect(), 0)).collect();
+            window.control.selected = -1;
+            window.control.marked.clear();
+            window.control.top = 0;
+        }
+        user::invalidate(&mut ctx.shared.borrow_mut().gui, hwnd, None, true, false);
+    };
+    let list = controls::dialog_item_of(ctx, dialog, FILE_LIST_ID);
+    set_items(list, files.iter().map(|(name, _)| name.clone()).collect());
+    let folder_list = controls::dialog_item_of(ctx, dialog, FOLDER_LIST_ID);
+    set_items(folder_list, folder_items.iter().map(|(text, _)| text.clone()).collect());
+    let combo = controls::dialog_item_of(ctx, dialog, LOOK_IN_ID);
+    set_items(combo, drives.iter().map(|d| format!("{}:", d.to_ascii_lowercase())).collect());
+    let current = folder.chars().next().map(|c| c.to_ascii_uppercase());
+    if let Some(index) = drives.iter().position(|&d| Some(d) == current) {
+        user::send(ctx, memory, combo, CB_SETCURSEL, index as u32, 0);
+    }
     with_state(ctx, dialog, |s| {
+        s.entries = files;
+        s.folders = folder_items.into_iter().map(|(_, path)| path).collect();
+        s.look_in = drives.iter().map(|d| format!("{d}:\\")).collect();
+    });
+    if controls::dialog_item_of(ctx, dialog, FOLDER_TEXT_ID) != 0 {
+        let units: Vec<u8> = folder.to_lowercase().encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let block = user::scratch(ctx, units.len() as u32);
+        if block != 0 {
+            let _ = memory.write_bytes(block, &units);
+            let name = crate::kernel::pe::ImportName::ByName("SetDlgItemTextW".into());
+            let _ = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, &[dialog, FOLDER_TEXT_ID, block], 0);
+            user::free_scratch(ctx, block);
+        }
+    }
+}
+
+/// Go into `folder`: list it, File name emptied (an old-style
+/// template's showing the type's patterns), the hook told. The listener
+/// may keep the dialog where it is (OnFolderChanging).
+fn enter_folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, folder: String) {
+    if tell(ctx, memory, dialog, &Event::FolderChanging(&folder)) != 0 {
+        return;
+    }
+    let name = with_state(ctx, dialog, |s| {
         s.folder = folder;
         s.typed_patterns = None;
-    });
-    set_file_name(ctx, dialog, "");
+        if s.split {
+            type_patterns(s)
+        } else {
+            String::new()
+        }
+    })
+    .unwrap_or_default();
+    set_file_name(ctx, dialog, &name);
     fill_list(ctx, memory, dialog);
     notify(ctx, memory, dialog, CDN_FOLDERCHANGE);
+}
+
+/// The folder a dialog shows.
+pub fn folder(ctx: &ApiContext, dialog: u32) -> Option<String> {
+    with_state(ctx, dialog, |s| s.folder.clone())
+}
+
+/// The file type a dialog has chosen (nFilterIndex: from 1, 0 the custom
+/// filter); None without types.
+pub fn type_index(ctx: &ApiContext, dialog: u32) -> Option<u32> {
+    with_state(ctx, dialog, |s| filter_index_out(s)).flatten()
 }
 
 /// What File name holds, as text.
@@ -1210,7 +1541,17 @@ pub fn file_name(ctx: &ApiContext, dialog: u32) -> String {
     ctx.shared.borrow().gui.window(edit).map(|w| String::from_utf16_lossy(&controls::edit_units(w))).unwrap_or_default()
 }
 
-fn set_file_name(ctx: &ApiContext, dialog: u32, text: &str) {
+/// Put `text` in File name (IFileDialog::SetFileName while it is up).
+/// File name says `text` while the dialog is up, all of it selected (as
+/// SetWindowText on the item dialog's File name combo box selects it):
+/// IFileDialog::SetFileName from an event sink. Typing replaces it.
+pub fn name_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, text: &str) {
+    set_file_name(ctx, dialog, text);
+    let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
+    user::send(ctx, memory, edit, EM_SETSEL, 0, u32::MAX);
+}
+
+pub fn set_file_name(ctx: &ApiContext, dialog: u32, text: &str) {
     let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
     controls::edit_set_text(ctx, edit, text.encode_utf16().collect());
     user::invalidate(&mut ctx.shared.borrow_mut().gui, edit, None, true, false);
@@ -1280,6 +1621,15 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: 
             }
             None => {}
         },
+        // An old-style template's folders and drives.
+        (FOLDER_LIST_ID, LBN_DBLCLK) => {
+            let list = controls::dialog_item_of(ctx, dialog, FOLDER_LIST_ID);
+            let selected = ctx.shared.borrow().gui.window(list).map_or(-1, |w| w.control.selected);
+            let target = usize::try_from(selected).ok().and_then(|i| with_state(ctx, dialog, |s| s.folders.get(i).cloned()).flatten());
+            if let Some(folder) = target {
+                enter_folder(ctx, memory, dialog, folder);
+            }
+        }
         (TYPE_ID, CBN_SELCHANGE) => {
             let types = controls::dialog_item_of(ctx, dialog, TYPE_ID);
             let index = user::send(ctx, memory, types, CB_GETCURSEL, 0, 0);
@@ -1366,6 +1716,9 @@ pub fn accept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
                 return;
             }
         }
+        if !paths.iter().all(|p| may_take(ctx, memory, dialog, &state, p)) {
+            return;
+        }
         conclude(ctx, memory, dialog, paths, false);
         return;
     }
@@ -1420,10 +1773,20 @@ pub fn accept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
         ask(ctx, memory, dialog, &text, MB_OK_WARNING);
         return;
     }
+    if !may_take(ctx, memory, dialog, &state, &path) {
+        return;
+    }
+    // (An item dialog's listener may answer for the user: OnOverwrite.)
     if save && flags & OFN_OVERWRITEPROMPT != 0 && exists(ctx, &path) {
-        let text = format!("{name} already exists.\nDo you want to replace it?");
-        if ask(ctx, memory, dialog, &text, MB_YESNO_WARNING) != IDYES {
-            return;
+        match tell(ctx, memory, dialog, &Event::Overwrite(&path)) {
+            1 => {}
+            2 => return,
+            _ => {
+                let text = format!("{name} already exists.\nDo you want to replace it?");
+                if ask(ctx, memory, dialog, &text, MB_YESNO_WARNING) != IDYES {
+                    return;
+                }
+            }
         }
     }
     if !save && flags & OFN_CREATEPROMPT != 0 && !exists(ctx, &path) {
@@ -1433,6 +1796,66 @@ pub fn accept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
         }
     }
     conclude(ctx, memory, dialog, vec![path], extension_different);
+}
+
+/// Whether the host file behind `path` is read-only.
+fn read_only(ctx: &ApiContext, path: &str) -> bool {
+    host_folder(ctx, path).and_then(|p| std::fs::metadata(p).ok()).is_some_and(|m| !m.is_dir() && m.permissions().readonly())
+}
+
+/// Whether `path` is a file open elsewhere that an open of it (for
+/// reading, and writing too to save over it) would be refused: a
+/// sharing violation.
+fn in_use(ctx: &ApiContext, path: &str, save: bool) -> bool {
+    use crate::win32::shares::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+    let Some(host) = host_folder(ctx, path).filter(|p| p.is_file()) else {
+        return false;
+    };
+    let uses = FILE_SHARE_READ | if save { FILE_SHARE_WRITE } else { 0 };
+    crate::win32::shares::with(|s| s.check(&host.to_string_lossy(), uses, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)).is_err()
+}
+
+/// Whether `path` may be chosen, as Windows has it (#748): with
+/// OFN_NOREADONLYRETURN not a read-only file ("This file is set to
+/// read-only."); without OFN_SHAREAWARE not a file open elsewhere
+/// without sharing ("This file is in use."), unless the hook takes it
+/// (CDN_SHAREVIOLATION, or SHAREVISTRING to an old-style hook,
+/// answering OFN_SHARENOWARN or OFN_SHAREFALLTHROUGH) or the listener
+/// does (OnShareViolation: FDESVR_ACCEPT; FDESVR_REFUSE keeps the
+/// dialog up without a word). Else the dialog stays up.
+fn may_take(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, state: &State, path: &str) -> bool {
+    let name = file_part(path);
+    if state.flags & OFN_NOREADONLYRETURN != 0 && read_only(ctx, path) {
+        let text = format!("{name}\nThis file is set to read-only.\nTry again with a different file name.");
+        ask(ctx, memory, dialog, &text, MB_OK_WARNING);
+        return false;
+    }
+    if state.flags & OFN_SHAREAWARE != 0 || !in_use(ctx, path, state.save) {
+        return true;
+    }
+    let answer = if state.listener.is_some() {
+        match tell(ctx, memory, dialog, &Event::ShareViolation(path)) {
+            2 => return false,
+            answer => answer,
+        }
+    } else if state.custom != 0 {
+        notify_file(ctx, memory, dialog, CDN_SHAREVIOLATION, Some(path))
+    } else if state.old_hook != 0 {
+        // (lpstrFile names the file.)
+        if state.ofn != 0 {
+            let _ = write_choice(ctx, memory, state.ofn, state.wide, &Choice::one(path, None));
+        }
+        let message = registered(ctx, SHAREVISTRING);
+        unicode::call_proc(ctx, memory, state.old_hook, dialog, message, 0, state.ofn).unwrap_or(0)
+    } else {
+        OFN_SHAREWARN
+    };
+    if answer != OFN_SHAREWARN {
+        return true;
+    }
+    let text = format!("{name}\nThis file is in use.\nEnter a new name or close the file that's open in another program.");
+    ask(ctx, memory, dialog, &text, MB_OK_WARNING);
+    false
 }
 
 /// The files are chosen: written into the OPENFILENAME (too small an
@@ -1460,6 +1883,10 @@ fn conclude(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, paths: 
             controls::end_dialog_with(ctx, dialog, 0);
             return;
         }
+    }
+    // An item dialog's OnFileOk, while the dialog is up (#749).
+    if tell(ctx, memory, dialog, &Event::FileOk(&choice)) != 0 {
+        return;
     }
     if state.custom != 0 && notify(ctx, memory, dialog, CDN_FILEOK) != 0 {
         return;
@@ -1497,6 +1924,15 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
             put(memory, &path)
         }
         CDM_GETFOLDERPATH => put(memory, &state.folder),
+        // The folder's item ID list (the shell's, as SHGetPathFromIDList
+        // reads it), copied when it fits in `wparam` bytes: its size.
+        CDM_GETFOLDERIDLIST => {
+            let list = [crate::win32::shellfolder::path_items("", &state.folder).unwrap_or_default(), vec![0, 0]].concat();
+            if lparam != 0 && list.len() as u32 <= wparam {
+                let _ = memory.write_bytes(lparam, &list);
+            }
+            list.len() as u32
+        }
         CDM_SETCONTROLTEXT => {
             let name = crate::kernel::pe::ImportName::ByName(if state.wide { "SetDlgItemTextW" } else { "SetDlgItemTextA" }.into());
             let _ = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, &[dialog, wparam, lparam], 0);
@@ -1515,7 +1951,7 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
             1
         }
         // An old-style dialog has no file path to give nor controls to
-        // hide; no item ID lists here.
+        // hide.
         CDM_HIDECONTROL => 0,
         _ => u32::MAX,
     })
@@ -2659,5 +3095,435 @@ mod tests {
         let request = Request { flags: OFN_EXPLORER | OFN_ENABLETEMPLATE, template: 1234, instance: 0x40_0000, ..Request::default() };
         assert_eq!(open(&ctx, &mut memory, &request, 0), None);
         assert_eq!(extended_error(&ctx), CDERR_FINDRESFAILURE);
+    }
+
+    /// Whether the dialog is still up (no EndDialog yet).
+    fn still_up(ctx: &ApiContext, dialog: u32) -> bool {
+        ctx.shared.borrow().gui.window(dialog).unwrap().dlg_result.is_none()
+    }
+
+    /// #748: OFN_NOREADONLYRETURN refuses a read-only file ("This file is
+    /// set to read-only.") and the dialog stays up, Open and Save As;
+    /// without it the file is chosen.
+    #[test]
+    fn a_read_only_file_is_refused_with_noreadonlyreturn() {
+        let (ctx, drive) = context();
+        let mut memory = Memory::new(4);
+        let file = drive.join("Dokumenty").join("Żaba.txt");
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions).unwrap();
+        assert!(read_only(&ctx, "C:\\Dokumenty\\Żaba.txt"));
+        assert!(!read_only(&ctx, "C:\\Dokumenty\\obraz.bmp"));
+        for save in [false, true] {
+            for (flags, chosen) in [(OFN_NOREADONLYRETURN, false), (0, true)] {
+                let request = Request { wide: true, save, file: "C:\\Dokumenty\\".into(), flags: flags | OFN_EXPLORER, ..Request::default() };
+                let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+                set_file_name(&ctx, dialog, "Żaba.txt");
+                accept(&ctx, &mut memory, dialog);
+                assert_eq!(!still_up(&ctx, dialog), chosen, "save {save} flags {flags:#x}");
+                // Another file is taken.
+                if !chosen {
+                    set_file_name(&ctx, dialog, "obraz.bmp");
+                    accept(&ctx, &mut memory, dialog);
+                    assert_eq!(finish(&ctx, dialog).unwrap().paths, ["C:\\Dokumenty\\obraz.bmp"]);
+                }
+            }
+        }
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&file, permissions).unwrap();
+    }
+
+    /// #748: a file another handle has open without sharing (a sharing
+    /// violation) is "in use" and the dialog stays up, unless
+    /// OFN_SHAREAWARE; an Explorer-style hook is asked first
+    /// (CDN_SHAREVIOLATION, OFNOTIFY.pszFile the file) and takes it with
+    /// OFN_SHARENOWARN; an old-style hook gets SHAREVISTRING, lpstrFile
+    /// the file, and takes it with OFN_SHAREFALLTHROUGH.
+    #[test]
+    fn a_file_open_elsewhere_is_in_use_unless_shareaware() {
+        let (ctx, _drive) = context();
+        let mut memory = Memory::new(4);
+        let host = host_folder(&ctx, "C:\\Dokumenty\\Żaba.txt").unwrap().to_string_lossy().into_owned();
+        // Another process has it open, sharing nothing.
+        let owner = (0x7_1748, 0x44);
+        crate::win32::shares::with(|s| s.open(&host, owner, crate::win32::shares::FILE_SHARE_READ, 0)).unwrap();
+        assert!(in_use(&ctx, "C:\\Dokumenty\\Żaba.txt", false));
+        assert!(!in_use(&ctx, "C:\\Dokumenty\\obraz.bmp", false));
+        for (flags, chosen) in [(0, false), (OFN_SHAREAWARE, true)] {
+            let request = Request { wide: true, file: "C:\\Dokumenty\\".into(), flags: flags | OFN_EXPLORER, ..Request::default() };
+            let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+            set_file_name(&ctx, dialog, "Żaba.txt");
+            accept(&ctx, &mut memory, dialog);
+            assert_eq!(!still_up(&ctx, dialog), chosen, "flags {flags:#x}");
+        }
+
+        // An Explorer-style hook: refuses (OFN_SHAREWARN) once, then
+        // takes it (OFN_SHARENOWARN).
+        ofn(&mut memory, true, "", "C:\\Dokumenty", 1);
+        set_flags(&mut memory, OFN_EXPLORER | OFN_ENABLEHOOK | OFN_HIDEREADONLY);
+        View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        {
+            let (ctx, seen) = (ctx.clone(), seen.clone());
+            memory.hook = Some(Box::new(move |memory: &mut Memory, [hwnd, msg, _wparam, lparam]| {
+                if msg != WM_NOTIFY || notify_code(memory, lparam) != CDN_SHAREVIOLATION {
+                    return 0;
+                }
+                let file = memory.read_u32(lparam + 16).unwrap();
+                seen.borrow_mut().push(read_text(memory, file, true));
+                let answer = if seen.borrow().len() == 1 { OFN_SHAREWARN } else { 1 };
+                controls::set_msg_result(&ctx, hwnd, answer);
+                1
+            }));
+        }
+        let request = read_request(&ctx, &mut memory, OFN, false, true);
+        let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+        set_file_name(&ctx, dialog, "Żaba.txt");
+        accept(&ctx, &mut memory, dialog);
+        assert!(still_up(&ctx, dialog), "OFN_SHAREWARN: the warning, the dialog stays");
+        accept(&ctx, &mut memory, dialog);
+        assert_eq!(finish(&ctx, dialog).unwrap().paths, ["C:\\Dokumenty\\Żaba.txt"], "OFN_SHARENOWARN takes it");
+        assert_eq!(*seen.borrow(), ["C:\\Dokumenty\\Żaba.txt", "C:\\Dokumenty\\Żaba.txt"]);
+
+        // An old-style hook: SHAREVISTRING, lpstrFile the file.
+        ofn(&mut memory, false, "", "C:\\Dokumenty", 1);
+        set_flags(&mut memory, OFN_ENABLEHOOK | OFN_HIDEREADONLY);
+        View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+        let share = user::register_message(&ctx, SHAREVISTRING);
+        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        {
+            let heard = heard.clone();
+            memory.hook = Some(Box::new(move |memory: &mut Memory, [_hwnd, msg, _wparam, lparam]| {
+                if msg != share {
+                    return 0;
+                }
+                heard.borrow_mut().push((lparam, read_text(memory, FILE, false)));
+                2
+            }));
+        }
+        let request = read_request(&ctx, &mut memory, OFN, false, false);
+        let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+        set_file_name(&ctx, dialog, "Żaba.txt");
+        accept(&ctx, &mut memory, dialog);
+        assert_eq!(finish(&ctx, dialog).unwrap().paths, ["C:\\Dokumenty\\Żaba.txt"], "OFN_SHAREFALLTHROUGH takes it");
+        let named = unicode::ansi_to_string(&crate::win32::crt::path_out(&ctx, &memory, "C:\\Dokumenty\\Żaba.txt".as_bytes()));
+        assert_eq!(*heard.borrow(), [(OFN, named)]);
+        crate::win32::shares::with(|s| s.release(owner.0, None));
+    }
+
+    /// #748: CDM_GETFOLDERIDLIST gives the folder's item ID list (the
+    /// shell's, which SHGetPathFromIDList reads back), its size, copied
+    /// only when it fits.
+    #[test]
+    fn a_hook_gets_the_folders_item_id_list() {
+        let (ctx, _drive) = context();
+        let mut memory = Memory::new(4);
+        let request = Request { wide: true, file: "C:\\Dokumenty\\Żółw\\".into(), flags: OFN_EXPLORER, ..Request::default() };
+        let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+        let size = custom_message(&ctx, &mut memory, dialog, CDM_GETFOLDERIDLIST, 0, BUFFER).unwrap();
+        assert!(size > 2);
+        assert_eq!(memory.read_bytes(BUFFER, 4).unwrap(), [0; 4], "too small: nothing copied");
+        assert_eq!(custom_message(&ctx, &mut memory, dialog, CDM_GETFOLDERIDLIST, size, BUFFER), Some(size));
+        assert_eq!(crate::win32::shellfolder::pidl_path(&mut memory, BUFFER).as_deref(), Some("C:\\Dokumenty\\Żółw"));
+    }
+
+    /// An old-style DLGTEMPLATE at TEMPLATE (a popup, Windows 3.1's
+    /// controls by their ids): edt1, lst1 and lst2 owner-drawn as
+    /// Windows' own, stc1, cmb1, cmb2, OK, Cancel, chx1, and a static of
+    /// the program's (0x500).
+    fn old_template(memory: &mut Memory) {
+        let items: [(u16, u16, u32, (i16, i16, i16, i16)); 10] = [
+            (0x81, FILE_EDIT_ID as u16, WS_TABSTOP, (6, 16, 90, 12)),
+            (0x83, FILE_LIST_ID as u16, LBS_NOTIFY | 0x10 | 0x40 | user::WS_VSCROLL, (6, 32, 90, 68)),
+            (0x82, FOLDER_TEXT_ID as u16, 0, (110, 18, 92, 9)),
+            (0x83, FOLDER_LIST_ID as u16, LBS_NOTIFY | 0x10 | 0x40 | user::WS_VSCROLL, (110, 32, 92, 68)),
+            (0x85, TYPE_ID as u16, 0x3 | user::WS_VSCROLL, (6, 114, 90, 36)),
+            (0x85, LOOK_IN_ID as u16, 0x3 | 0x10 | 0x200 | user::WS_VSCROLL, (110, 114, 92, 68)),
+            (0x80, 1, WS_TABSTOP | 1, (208, 6, 50, 14)),
+            (0x80, 2, WS_TABSTOP, (208, 24, 50, 14)),
+            (0x80, READ_ONLY_ID as u16, 0x3, (208, 68, 50, 12)),
+            (0x82, 0x500, 0, (6, 140, 60, 10)),
+        ];
+        let mut bytes = Vec::new();
+        bytes.extend((WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU).to_le_bytes());
+        bytes.extend(0u32.to_le_bytes());
+        bytes.extend((items.len() as u16).to_le_bytes());
+        for v in [0i16, 0, 264, 160] {
+            bytes.extend(v.to_le_bytes());
+        }
+        bytes.extend([0u8; 6]); // menu, class, title
+        for (class, id, style, (x, y, cx, cy)) in items {
+            while bytes.len() % 4 != 0 {
+                bytes.push(0);
+            }
+            bytes.extend((WS_CHILD | WS_VISIBLE | style).to_le_bytes());
+            bytes.extend(0u32.to_le_bytes());
+            for v in [x, y, cx, cy] {
+                bytes.extend(v.to_le_bytes());
+            }
+            bytes.extend(id.to_le_bytes());
+            bytes.extend([0xFF, 0xFF]);
+            bytes.extend(class.to_le_bytes());
+            bytes.extend([0, 0, 0, 0]); // no text, no creation data
+        }
+        memory.write_bytes(TEMPLATE, &bytes);
+    }
+
+    /// The items of the list or combo `id` of `dialog`.
+    fn items_of(ctx: &ApiContext, dialog: u32, id: u32) -> Vec<String> {
+        let list = controls::dialog_item_of(ctx, dialog, id);
+        ctx.shared.borrow().gui.window(list).unwrap().control.items.iter().map(|i| String::from_utf16_lossy(&controls::item_units(i))).collect()
+    }
+
+    /// #748: an old-style template (OFN_ENABLETEMPLATEHANDLE and a hook
+    /// without OFN_EXPLORER) is the whole dialog, as on Windows 3.1 and in Wine's
+    /// filedlg31.c: its controls found by their ids, lst1 the files, lst2
+    /// the folders and drives, cmb2 the drives, stc1 the folder, edt1 the
+    /// type's patterns; owner-drawn lists show their text; a folder
+    /// double-clicked in lst2 is gone into; a file picked in lst1 is
+    /// chosen. The old-style hook is its procedure as before.
+    #[test]
+    fn an_old_style_template_is_the_whole_dialog() {
+        let (ctx, _drive) = context();
+        let mut memory = Memory::new(4);
+        old_template(&mut memory);
+        ofn(&mut memory, true, "", "C:\\Dokumenty", 2);
+        // (A template handle is old style with a hook, as in Wine's
+        // is_win16_looks.)
+        set_flags(&mut memory, OFN_ENABLETEMPLATEHANDLE | OFN_ENABLEHOOK | OFN_HIDEREADONLY);
+        View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 2, TEMPLATE);
+        View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+        let inits = std::rc::Rc::new(std::cell::Cell::new(0));
+        {
+            let inits = inits.clone();
+            memory.hook = Some(Box::new(move |_memory: &mut Memory, [_hwnd, msg, _wparam, lparam]| {
+                if msg == user::WM_INITDIALOG && lparam == OFN {
+                    inits.set(inits.get() + 1);
+                }
+                0
+            }));
+        }
+        let request = read_request(&ctx, &mut memory, OFN, false, true);
+        assert!(!request.explorer());
+        let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+        assert_ne!(controls::dialog_item_of(&ctx, dialog, 0x500), 0, "the template's own static is the dialog's");
+        assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().dlg_proc, HOOK, "the hook is its procedure");
+        assert_eq!(inits.get(), 1, "WM_INITDIALOG once, with the OPENFILENAME");
+        assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().title, "Open");
+        assert_eq!(items_of(&ctx, dialog, FILE_LIST_ID), ["notatki.TXT", "obraz.bmp", "Żaba.txt", "Zażółć gęślą.txt"]);
+        let folders = items_of(&ctx, dialog, FOLDER_LIST_ID);
+        assert_eq!(folders[..3], ["[..]", "[Żółw]", "[-c-]"]);
+        assert!(items_of(&ctx, dialog, LOOK_IN_ID).contains(&"c:".to_string()));
+        assert_eq!(items_of(&ctx, dialog, TYPE_ID), ["Pliki tekstowe — ż", "Wszystkie pliki"]);
+        assert_eq!(file_name(&ctx, dialog), "*.*", "File name shows the type's patterns");
+        let text = controls::dialog_item_of(&ctx, dialog, FOLDER_TEXT_ID);
+        assert_eq!(ctx.shared.borrow().gui.window(text).unwrap().title, "c:\\dokumenty");
+        let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
+        assert_eq!(ctx.shared.borrow().gui.window(list).unwrap().style & OWNER_DRAWN, 0, "drawn as text");
+        let check = controls::dialog_item_of(&ctx, dialog, READ_ONLY_ID);
+        assert!(!ctx.shared.borrow().gui.window(check).unwrap().visible, "OFN_HIDEREADONLY hides chx1");
+
+        // Into [Żółw] and back up.
+        let folder_list = controls::dialog_item_of(&ctx, dialog, FOLDER_LIST_ID);
+        user::send(&ctx, &mut memory, folder_list, 0x0186, 1, 0);
+        command(&ctx, &mut memory, dialog, FOLDER_LIST_ID, LBN_DBLCLK);
+        assert_eq!(folder(&ctx, dialog).as_deref(), Some("C:\\Dokumenty\\Żółw"));
+        assert!(items_of(&ctx, dialog, FILE_LIST_ID).is_empty());
+        user::send(&ctx, &mut memory, folder_list, 0x0186, 0, 0);
+        command(&ctx, &mut memory, dialog, FOLDER_LIST_ID, LBN_DBLCLK);
+        assert_eq!(folder(&ctx, dialog).as_deref(), Some("C:\\Dokumenty"));
+
+        // Żaba.txt picked in lst1.
+        user::send(&ctx, &mut memory, list, 0x0186, 2, 0);
+        command(&ctx, &mut memory, dialog, FILE_LIST_ID, LBN_SELCHANGE);
+        assert_eq!(file_name(&ctx, dialog), "Żaba.txt");
+        accept(&ctx, &mut memory, dialog);
+        assert_eq!(finish(&ctx, dialog).unwrap().paths, ["C:\\Dokumenty\\Żaba.txt"]);
+        assert_eq!(read_back(&mut memory, FILE, true), "C:\\Dokumenty\\Żaba.txt");
+    }
+
+    /// #748: several files in the old style come back space-separated
+    /// with a name (or folder) that has a space as its 8.3 name, as
+    /// Windows gives them; the program opens them by those names.
+    #[test]
+    fn several_files_in_the_old_style_have_8_3_names_for_names_with_spaces() {
+        let (ctx, drive) = context();
+        std::fs::create_dir_all(drive.join("Moje pliki")).unwrap();
+        for name in ["a b.txt", "c.txt"] {
+            std::fs::write(drive.join("Moje pliki").join(name), b"x").unwrap();
+        }
+        for (wide, folder, names, expected) in [
+            (true, "C:\\Dokumenty", ["obraz.bmp", "Zażółć gęślą.txt"], "C:\\Dokumenty obraz.bmp ZAZOLC~1.TXT"),
+            (false, "C:\\Moje pliki", ["a b.txt", "c.txt"], "C:\\MOJEPL~1 AB~1.TXT c.txt"),
+        ] {
+            let mut memory = Memory::new(4);
+            ofn(&mut memory, wide, "", folder, 2);
+            set_flags(&mut memory, OFN_ALLOWMULTISELECT | OFN_HIDEREADONLY);
+            let request = read_request(&ctx, &mut memory, OFN, false, wide);
+            let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+            set_file_name(&ctx, dialog, &names.map(|n| format!("\"{n}\"")).join(" "));
+            accept(&ctx, &mut memory, dialog);
+            assert_eq!(finish(&ctx, dialog).map(|c| c.paths.len()), Some(2), "the choice keeps the long names");
+            assert_eq!(read_back(&mut memory, FILE, wide), expected);
+            assert_eq!(field(&mut memory, 14) as usize, expected.find(' ').unwrap() + 1, "nFileOffset past the short folder");
+            // Each name, short, is the file.
+            let mut parts = expected.split(' ');
+            let short_folder = parts.next().unwrap();
+            for (part, long) in parts.zip(names) {
+                let host = crate::win32::crt::host_path_in(&ctx, format!("{short_folder}\\{part}").as_bytes()).unwrap();
+                assert_eq!(host.file_name().unwrap().to_string_lossy(), long);
+                assert!(host.is_file());
+            }
+        }
+    }
+
+    thread_local! {
+        /// What the test's listener heard, and how it answers.
+        static HEARD: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+        static ANSWERS: std::cell::RefCell<Vec<(&'static str, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// A listener (an item dialog's) that notes each event, answering as
+    /// ANSWERS says for its kind (once each), else 0.
+    fn listener(_ctx: &ApiContext, _memory: &mut dyn GuestMemory, key: u32, _dialog: u32, event: &Event<'_>) -> u32 {
+        let (kind, said) = match event {
+            Event::FolderChanging(folder) => ("FolderChanging", format!("FolderChanging {folder}")),
+            Event::FolderChange => ("FolderChange", "FolderChange".to_string()),
+            Event::SelectionChange => ("SelectionChange", "SelectionChange".to_string()),
+            Event::TypeChange => ("TypeChange", "TypeChange".to_string()),
+            Event::FileOk(choice) => ("FileOk", format!("FileOk {}", choice.paths.join("|"))),
+            Event::Overwrite(path) => ("Overwrite", format!("Overwrite {path}")),
+            Event::ShareViolation(path) => ("ShareViolation", format!("ShareViolation {path}")),
+        };
+        HEARD.with(|h| h.borrow_mut().push(format!("{key} {said}")));
+        ANSWERS.with(|a| {
+            let mut answers = a.borrow_mut();
+            answers.iter().position(|(k, _)| *k == kind).map_or(0, |i| answers.remove(i).1)
+        })
+    }
+
+    fn heard() -> Vec<String> {
+        HEARD.with(|h| std::mem::take(&mut *h.borrow_mut()))
+    }
+
+    /// #749: the item dialog's listener hears the dialog while it is up:
+    /// its folder and type as it comes up, a type chosen, a selection, a
+    /// folder it may refuse to go into (OnFolderChanging), and the files
+    /// chosen, refusing them once (OnFileOk not S_OK): the dialog stays up
+    /// for another choice.
+    #[test]
+    fn an_item_dialogs_listener_hears_the_dialog_while_it_is_up() {
+        let (ctx, _drive) = context();
+        let mut memory = Memory::new(4);
+        ofn(&mut memory, true, "", "C:\\Dokumenty", 1);
+        set_flags(&mut memory, OFN_EXPLORER | OFN_HIDEREADONLY);
+        heard();
+        listen(&ctx, OFN, listener, 7);
+        let request = read_request(&ctx, &mut memory, OFN, false, true);
+        let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+        announce(&ctx, &mut memory, dialog);
+        assert_eq!(heard(), ["7 FolderChanging C:\\Dokumenty", "7 FolderChange", "7 TypeChange"]);
+
+        let types = controls::dialog_item_of(&ctx, dialog, TYPE_ID);
+        user::send(&ctx, &mut memory, types, CB_SETCURSEL, 1, 0);
+        command(&ctx, &mut memory, dialog, TYPE_ID, CBN_SELCHANGE);
+        assert_eq!(type_index(&ctx, dialog), Some(2));
+        let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
+        user::send(&ctx, &mut memory, list, 0x0186, 4, 0);
+        command(&ctx, &mut memory, dialog, FILE_LIST_ID, LBN_SELCHANGE);
+        assert_eq!(heard(), ["7 TypeChange", "7 SelectionChange"]);
+
+        // Into Żółw: refused once, then gone into.
+        ANSWERS.with(|a| a.borrow_mut().push(("FolderChanging", 1)));
+        set_file_name(&ctx, dialog, "Żółw");
+        accept(&ctx, &mut memory, dialog);
+        assert_eq!(folder(&ctx, dialog).as_deref(), Some("C:\\Dokumenty"), "OnFolderChanging refused it");
+        set_file_name(&ctx, dialog, "Żółw");
+        accept(&ctx, &mut memory, dialog);
+        assert_eq!(folder(&ctx, dialog).as_deref(), Some("C:\\Dokumenty\\Żółw"));
+        set_file_name(&ctx, dialog, "..");
+        accept(&ctx, &mut memory, dialog);
+        assert_eq!(
+            heard(),
+            [
+                "7 FolderChanging C:\\Dokumenty\\Żółw",
+                "7 FolderChanging C:\\Dokumenty\\Żółw",
+                "7 FolderChange",
+                "7 FolderChanging C:\\Dokumenty",
+                "7 FolderChange"
+            ]
+        );
+
+        // OnFileOk refuses once: the dialog stays up, lpstrFile already
+        // written; then it is chosen.
+        ANSWERS.with(|a| a.borrow_mut().push(("FileOk", 1)));
+        set_file_name(&ctx, dialog, "Żaba.txt");
+        accept(&ctx, &mut memory, dialog);
+        assert!(still_up(&ctx, dialog), "OnFileOk refused it");
+        assert_eq!(read_back(&mut memory, FILE, true), "C:\\Dokumenty\\Żaba.txt");
+        set_file_name(&ctx, dialog, "obraz.bmp");
+        accept(&ctx, &mut memory, dialog);
+        assert_eq!(finish(&ctx, dialog).unwrap().paths, ["C:\\Dokumenty\\obraz.bmp"]);
+        assert_eq!(heard(), ["7 FileOk C:\\Dokumenty\\Żaba.txt", "7 FileOk C:\\Dokumenty\\obraz.bmp"]);
+    }
+
+    /// #749: a name a sink gives while the dialog is up (Notepad++'s
+    /// OnTypeChange calls SetFileName as Save As comes up) is all
+    /// selected, so the name typed next replaces it rather than going in
+    /// front of it ("C:\\TEMP\\x.txtnew 2.txt").
+    #[test]
+    fn a_name_given_while_the_dialog_is_up_is_selected() {
+        let (ctx, _drive) = context();
+        let mut memory = Memory::new(4);
+        ofn(&mut memory, true, "", "C:\\Dokumenty", 1);
+        set_flags(&mut memory, OFN_EXPLORER | OFN_HIDEREADONLY);
+        let request = read_request(&ctx, &mut memory, OFN, true, true);
+        let (dialog, edit) = open(&ctx, &mut memory, &request, 0).unwrap();
+        name_file(&ctx, &mut memory, dialog, "new 2.txt");
+        let selection = user::send(&ctx, &mut memory, edit, 0x00B0, 0, 0);
+        assert_eq!((selection & 0xFFFF, selection >> 16), (0, 9), "all of it selected");
+    }
+
+    /// #749: Save As over a file asks the listener first (OnOverwrite):
+    /// FDEOR_REFUSE keeps the dialog up, FDEOR_ACCEPT takes it without
+    /// asking, FDEOR_DEFAULT asks as usual; a file in use asks it too
+    /// (OnShareViolation): FDESVR_REFUSE keeps the dialog up without a
+    /// word, FDESVR_ACCEPT takes it.
+    #[test]
+    fn an_item_dialogs_listener_answers_for_overwriting_and_sharing() {
+        let (ctx, _drive) = context();
+        let mut memory = Memory::new(4);
+        let host = host_folder(&ctx, "C:\\Dokumenty\\notatki.TXT").unwrap().to_string_lossy().into_owned();
+        let owner = (0x7_1749, 0x48);
+        crate::win32::shares::with(|s| s.open(&host, owner, crate::win32::shares::FILE_SHARE_READ, 0)).unwrap();
+        for (kind, answer, name, up) in [
+            ("Overwrite", 2, "Żaba.txt", true),
+            ("Overwrite", 1, "Żaba.txt", false),
+            ("Overwrite", 0, "Żaba.txt", false),
+            ("ShareViolation", 2, "notatki.TXT", true),
+            ("ShareViolation", 1, "notatki.TXT", false),
+        ] {
+            ofn(&mut memory, true, "", "C:\\Dokumenty", 2);
+            set_flags(&mut memory, OFN_EXPLORER | OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT);
+            heard();
+            listen(&ctx, OFN, listener, 9);
+            ANSWERS.with(|a| *a.borrow_mut() = vec![(kind, answer)]);
+            let request = read_request(&ctx, &mut memory, OFN, kind == "Overwrite", true);
+            let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+            set_file_name(&ctx, dialog, name);
+            accept(&ctx, &mut memory, dialog);
+            assert_eq!(still_up(&ctx, dialog), up, "{kind} {answer}");
+            let path = format!("C:\\Dokumenty\\{name}");
+            let mut expected = vec![format!("9 {kind} {path}")];
+            if !up {
+                expected.push(format!("9 FileOk {path}"));
+            }
+            assert_eq!(heard(), expected, "{kind} {answer}");
+            finish(&ctx, dialog);
+        }
+        crate::win32::shares::with(|s| s.release(owner.0, None));
     }
 }
