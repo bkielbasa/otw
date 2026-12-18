@@ -41,7 +41,11 @@
 //     and an emoji, as the form's title does (#677): what GetWindowTextW,
 //     LB_GETTEXT and CB_GETLBTEXT give back goes to the report beside
 //     the text given, and where the list and combo box are with the
-//     widths GDI measures for their texts.
+//     widths GDI measures for their texts;
+//   - a ListView with Sorting = Ascending (LVS_SORTASCENDING), its items
+//     added out of order, and a ListView sorted on a column click by a
+//     ListViewItemSorter (ListView.Sort: LVM_SORTITEMS with WinForms'
+//     callback), by name and then by size (#712).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -154,6 +158,8 @@ class MainForm : Form
     readonly DateTimePicker date = new DateTimePicker();
     readonly DateTimePicker time = new DateTimePicker();
     readonly MonthCalendar month = new MonthCalendar();
+    readonly ListView sorted = new ListView();
+    readonly ListView sortable = new ListView();
     int clicks;
     // #635: a raw up-down control and its buddy.
     IntPtr upDown, upDownEdit;
@@ -201,7 +207,7 @@ class MainForm : Form
         Text = "OTW WinForms " + Polish;
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(960, 560);
+        ClientSize = new Size(960, 630);
         BackColor = SystemColors.Control;
         KeyPreview = true;
 
@@ -411,23 +417,52 @@ class MainForm : Form
         month.DateChanged += (s, e) => Program.Log($"mchange {e.Start:yyyy-MM-dd} {e.End:yyyy-MM-dd}");
         month.DateSelected += (s, e) => Program.Log($"mselect {e.Start:yyyy-MM-dd} {e.End:yyyy-MM-dd}");
 
-        // #677: below the raw up-down.
-        uLabel.Location = new Point(730, 300);
+        // #677: along the form's bottom, below the trees.
+        uLabel.Location = new Point(10, 565);
         uLabel.Size = new Size(220, 20);
         uLabel.Text = Polish;
-        uButton.Location = new Point(730, 324);
+        uButton.Location = new Point(10, 590);
         uButton.Size = new Size(220, 28);
         uButton.Text = Polish;
-        uList.Location = new Point(730, 360);
+        uList.Location = new Point(250, 565);
         uList.Size = new Size(220, 60);
         uList.Items.AddRange(new object[] { Polish, "Żółw i gęś" });
-        uCombo.Location = new Point(730, 430);
+        uCombo.Location = new Point(490, 565);
         uCombo.Width = 220;
         uCombo.DropDownStyle = ComboBoxStyle.DropDownList;
         uCombo.Items.AddRange(new object[] { Polish, "Źdźbło" });
         uCombo.SelectedIndex = 0;
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month, uLabel, uButton, uList, uCombo });
+        // #712: a list Windows keeps sorted (LVS_SORTASCENDING), and one
+        // the program sorts on a column click (LVN_COLUMNCLICK, then
+        // LVM_SORTITEMS with its comparer).
+        sorted.Location = new Point(730, 320);
+        sorted.Size = new Size(220, 90);
+        sorted.View = View.List;
+        sorted.Sorting = SortOrder.Ascending;
+        foreach (var name in new[] { "pear", "Apple", "banana", "apple", "0" }) sorted.Items.Add(name);
+        sortable.Location = new Point(730, 420);
+        sortable.Size = new Size(220, 100);
+        sortable.View = View.Details;
+        sortable.HideSelection = false;
+        sortable.Columns.Add("Name", 120);
+        sortable.Columns.Add("Size", 80);
+        foreach (var (name, size) in new[] { ("gamma", "640"), ("Alpha", "99000"), ("beta", "5") }) sortable.Items.Add(new ListViewItem(new[] { name, size }));
+        sortable.Items[0].Selected = true;
+        int sortColumn = -1;
+        bool descending = false;
+        sortable.ColumnClick += (s, e) =>
+        {
+            descending = e.Column == sortColumn && !descending;
+            sortColumn = e.Column;
+            sortable.ListViewItemSorter = new ItemSorter(e.Column, descending);
+            var names = new System.Collections.Generic.List<string>();
+            foreach (ListViewItem item in sortable.Items) names.Add(item.Text);
+            var selected = sortable.SelectedItems.Count > 0 ? sortable.SelectedItems[0].Text + " " + sortable.SelectedIndices[0] : "none";
+            Program.Log($"lvsort {e.Column} {(descending ? 1 : 0)}: {string.Join(" ", names)} selected {selected}");
+        };
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month, uLabel, uButton, uList, uCombo, sorted, sortable });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -453,10 +488,14 @@ class MainForm : Form
                 GetWindowRect(hwnd, out var r);
                 Program.Log($"{name} {r.Left} {r.Top} {r.Right - r.Left} {r.Bottom - r.Top}");
             }
+            // #712: the sorted list's items in its order.
+            var order = new System.Collections.Generic.List<string>();
+            foreach (ListViewItem item in sorted.Items) order.Add(item.Text);
+            Program.Log("sortedlist " + string.Join(" ", order));
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured), ("fullrow", fullrow), ("date", date), ("time", time), ("month", month) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured), ("fullrow", fullrow), ("date", date), ("time", time), ("month", month), ("sortable", sortable) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -588,6 +627,21 @@ class MainForm : Form
             Program.Log($"udscroll {w & 0xFFFF} {(short)(w >> 16)}");
         }
         base.WndProc(ref m);
+    }
+
+    /// #712: orders a list's rows by a column, its text (Name) or its
+    /// number (Size), up or down.
+    sealed class ItemSorter : System.Collections.IComparer
+    {
+        readonly int column;
+        readonly bool descending;
+        public ItemSorter(int column, bool descending) { this.column = column; this.descending = descending; }
+        public int Compare(object a, object b)
+        {
+            string x = ((ListViewItem)a).SubItems[column].Text, y = ((ListViewItem)b).SubItems[column].Text;
+            int order = column == 1 ? int.Parse(x).CompareTo(int.Parse(y)) : string.Compare(x, y, StringComparison.CurrentCultureIgnoreCase);
+            return descending ? -order : order;
+        }
     }
 
     /// Four 32x32 quadrants (red, lime, blue, white), through PNG and back.
