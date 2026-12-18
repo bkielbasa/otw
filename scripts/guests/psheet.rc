@@ -32,3 +32,7 @@ BEGIN
         MENUITEM "漢字 😀", 2101
     END
 END
+
+/* Its pages' tab icons (#766): 16 x 16, one colour each. */
+300 ICON "psheet-red.ico"
+301 ICON "psheet-blue.ico"

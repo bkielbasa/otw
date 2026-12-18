@@ -19,8 +19,8 @@ flags=(-O1 -fno-builtin -fno-stack-protector -Wall -nostdlib -Wl,-e,start
 libs=(-lkernel32 -luser32 -lcomctl32)
 res="$(mktemp -d)"
 trap 'rm -rf "$res"' EXIT
-"$MINGW/bin/x86_64-w64-mingw32-windres" -c 65001 "$ROOT/scripts/guests/psheet.rc" -O coff -o "$res/psheet64.res"
-"$MINGW/bin/i686-w64-mingw32-windres" -c 65001 "$ROOT/scripts/guests/psheet.rc" -O coff -o "$res/psheet32.res"
+"$MINGW/bin/x86_64-w64-mingw32-windres" -c 65001 -I "$ROOT/scripts/guests" "$ROOT/scripts/guests/psheet.rc" -O coff -o "$res/psheet64.res"
+"$MINGW/bin/i686-w64-mingw32-windres" -c 65001 -I "$ROOT/scripts/guests" "$ROOT/scripts/guests/psheet.rc" -O coff -o "$res/psheet32.res"
 "$MINGW/bin/x86_64-w64-mingw32-clang" "${flags[@]}" -o "$OUT/PSHEET.EXE" "$ROOT/scripts/guests/psheet.c" "$res/psheet64.res" "${libs[@]}"
 "$MINGW/bin/i686-w64-mingw32-clang" "${flags[@]}" -o "$OUT/PSHEET32.EXE" "$ROOT/scripts/guests/psheet.c" "$res/psheet32.res" "${libs[@]}"
 ls -l "$OUT/PSHEET.EXE" "$OUT/PSHEET32.EXE"

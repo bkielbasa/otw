@@ -9,8 +9,10 @@
  * PSM_ADDPAGE) and removes page 3 (PSM_REMOVEPAGE by its index). It
  * writes:
  * - "tabs N" and "tabtext I same|differs" for each tab (TCM_GETITEMW of
- *   PSM_GETTABCONTROL's control), "tabshown V": the tab control is
- *   WS_VISIBLE;
+ *   PSM_GETTABCONTROL's control), "tabimage I N" its image (#766: page 1
+ *   has a blue icon by PSP_USEHICON, page 2 a red one by PSP_USEICONID),
+ *   "tabimages N" the images in the tab control's image list,
+ *   "tabshown V": the tab control is WS_VISIBLE;
  * - "applyenabled E" then and once page 2 has sent PSM_CHANGED;
  * - "init N", "setactive N", "killactive N" (page 1 refuses its second:
  *   "refused 1"), "apply N OK" (PSN_APPLY with PSHNOTIFY.lParam);
@@ -88,6 +90,8 @@ IMPORT HANDLE WINAPI GetStdHandle(DWORD);
 IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
 IMPORT int WINAPI LoadStringW(HINSTANCE, UINT, WCHAR *, int);
 IMPORT DWORD WINAPI FormatMessageW(DWORD, const void *, DWORD, DWORD, WCHAR *, DWORD, void *);
+IMPORT HANDLE WINAPI LoadImageW(HINSTANCE, LPCWSTR, UINT, int, int, UINT);
+IMPORT int WINAPI ImageList_GetImageCount(void *);
 typedef struct {
     UINT cbSize, fMask, fType, fState, wID;
     HMENU hSubMenu;
@@ -148,6 +152,11 @@ IMPORT LONG WINAPI SetWindowLongW(HWND, int, LONG);
 #define DWLP_MSGRESULT 0
 #define PSP_DLGINDIRECT 0x1
 #define PSP_USETITLE 0x8
+#define PSP_USEHICON 0x2
+#define PSP_USEICONID 0x4
+#define IMAGE_ICON 1
+#define TCIF_IMAGE 0x2
+#define TCM_GETIMAGELIST 0x1302
 #define PSH_PROPSHEETPAGE 0x8
 #define PSH_WIZARD 0x20
 #define PSH_USECALLBACK 0x100
@@ -350,7 +359,7 @@ static int WINAPI sheet_callback(HWND hwnd, UINT msg, LPARAM lparam) {
         TCITEMW item;
         memset(&item, 0, sizeof item);
         memset(text, 0, sizeof text);
-        item.mask = TCIF_TEXT;
+        item.mask = TCIF_TEXT | TCIF_IMAGE;
         item.pszText = text;
         item.cchTextMax = 64;
         SendMessageW(tabs, TCM_GETITEMW, i, (LPARAM)&item);
@@ -358,7 +367,14 @@ static int WINAPI sheet_callback(HWND hwnd, UINT msg, LPARAM lparam) {
         put_int(i);
         put(same(text, titles[i]) ? " same" : " differs");
         flush();
+        put("tabimage ");
+        put_int(i);
+        put(" ");
+        put_int(item.iImage);
+        flush();
     }
+    void *images = (void *)SendMessageW(tabs, TCM_GETIMAGELIST, 0, 0);
+    say("tabimages", images ? ImageList_GetImageCount(images) : -1);
     say("tabshown", SHOWN(tabs));
     say("applyenabled", IsWindowEnabled(GetDlgItem(hwnd, ID_APPLY)));
     return 0;
@@ -577,6 +593,12 @@ void start(void) {
     }
     pages[0].pszTitle = titles[0];
     pages[2].pszTitle = L"Usunięta";
+    /* The tabs' icons (#766): page 1's a handle (PSP_USEHICON), page 2's
+     * a resource (PSP_USEICONID), page 3 none; the added page 1's. */
+    pages[0].dwFlags |= PSP_USEHICON;
+    pages[0].hIcon = (HICON)LoadImageW(instance, (LPCWSTR)301, IMAGE_ICON, 16, 16, 0);
+    pages[1].dwFlags |= PSP_USEICONID;
+    pages[1].hIcon = (HICON)(UINT_PTR)300;
     extra = pages[0];
     extra.pResource = make_template(templates[3], L"x", L"Strona czwarta");
     extra.pszTitle = titles[2];

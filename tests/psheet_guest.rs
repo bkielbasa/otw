@@ -10,6 +10,9 @@
 //! Apply; Enter is OK, PSN_APPLY with lParam TRUE to every page made. A
 //! wizard (PSH_WIZARD) has its tab control hidden.
 //!
+//! Each tab shows its page's icon (#766): PSP_USEHICON's handle and
+//! PSP_USEICONID's icon resource, in the tab control's image list.
+//!
 //! Its menus keep their items' text whole (#771): Polish, Japanese and
 //! an emoji from MENU and MENUEX resources and the W functions, read
 //! back by GetMenuStringW and GetMenuItemInfoW, the A functions' in the
@@ -214,6 +217,19 @@ fn a_property_sheet_shows_a_tab_for_each_page() {
         for shot in [&shots[0], &shots[2]] {
             assert!(count(shot, strip, dark) > 80, "{exe}: the tabs' labels in {}", shot.display());
         }
+        // #766: the tabs show their pages' icons: page 1's (PSP_USEHICON,
+        // blue) and the added page's (a copy of it) and page 2's
+        // (PSP_USEICONID, red) in the tab control's image list, each
+        // drawn in its tab left of its title.
+        let images: Vec<&str> = lines.iter().copied().filter(|l| l.starts_with("tabimage")).collect();
+        assert_eq!(images, ["tabimage 0 0", "tabimage 1 1", "tabimage 2 2", "tabimages 3"], "{context}");
+        let blue = |p: u32| p == 0x1020E0;
+        let red = |p: u32| p == 0xE01010;
+        let first = (tab0.0, tab0.1, tab0.0 + tab0.2, tab0.1 + tab0.3);
+        let next = (tab0.0 + tab0.2, tab0.1, tab0.0 + tab0.2 + 140, tab0.1 + tab0.3);
+        assert!(count(&shots[0], first, blue) >= 200, "{exe}: page 1's icon in its tab");
+        assert!(count(&shots[0], next, red) >= 200, "{exe}: page 2's icon in the next tab");
+        assert_eq!(count(&shots[0], first, red), 0, "{exe}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
         let _ = std::fs::remove_dir_all(&drive);
     }
