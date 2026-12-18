@@ -18,7 +18,15 @@
  *   once page 1 is shown;
  * - "result R": PropertySheetW's.
  * Then a wizard (PSH_WIZARD) of two pages: "wizardtabs V N" (its tab
- * control not WS_VISIBLE, N tabs) and "wizard result R" (Escape cancels: 0). */
+ * control not WS_VISIBLE, N tabs) and "wizard result R" (Escape cancels: 0).
+ *
+ * First, its string table (psheet.rc: Polish, Japanese, an emoji) read by
+ * LoadStringW (#767): "loadstring ID N same|differs" (N returned, the
+ * text against the expected), "loadstringcut N same|differs" (a 5-unit
+ * buffer), "loadstringptr N same|differs" (a buffer length of 0: a
+ * pointer to the text in the resource), "loadstringmissing N" (an id
+ * without a string), and "formatmessage N same|differs" (FormatMessageW
+ * of a Polish string with a Japanese insert). */
 #include "win.h"
 
 typedef unsigned short WCHAR;
@@ -66,6 +74,8 @@ IMPORT BOOL WINAPI GetWindowRect(HWND, RECT *);
 IMPORT LONG WINAPI GetWindowLongW(HWND, int);
 IMPORT HANDLE WINAPI GetStdHandle(DWORD);
 IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
+IMPORT int WINAPI LoadStringW(HINSTANCE, UINT, WCHAR *, int);
+IMPORT DWORD WINAPI FormatMessageW(DWORD, const void *, DWORD, DWORD, WCHAR *, DWORD, void *);
 #ifdef _WIN64
 IMPORT LONG_PTR WINAPI SetWindowLongPtrW(HWND, int, LONG_PTR);
 #else
@@ -312,7 +322,48 @@ static int WINAPI wizard_callback(HWND hwnd, UINT msg, LPARAM lparam) {
     return 0;
 }
 
+/* The string table's texts (psheet.rc). */
+static const WCHAR *strings[] = {L"Zażółć gęślą jaźń", L"日本語のテキスト", L"Emoji 😀 ✓"};
+
+static int length(const WCHAR *text) {
+    int n = 0;
+    while (text[n]) n++;
+    return n;
+}
+
+static void say_same(const char *word, int value, int same_text) {
+    put(word);
+    put(" ");
+    put_int(value);
+    put(same_text ? " same" : " differs");
+    flush();
+}
+
+static void strings_whole(HINSTANCE instance) {
+    WCHAR buffer[64];
+    for (int i = 0; i < 3; i++) {
+        memset(buffer, 0xEE, sizeof buffer);
+        int n = LoadStringW(instance, 101 + i, buffer, 64);
+        put("loadstring ");
+        put_int(101 + i);
+        say_same("", n, n == length(strings[i]) && same(buffer, strings[i]));
+    }
+    memset(buffer, 0xEE, sizeof buffer);
+    int n = LoadStringW(instance, 101, buffer, 5);
+    say_same("loadstringcut", n, same(buffer, L"Zażó"));
+    const WCHAR *text = 0;
+    n = LoadStringW(instance, 103, (WCHAR *)&text, 0);
+    int whole = text != 0 && n == length(strings[2]);
+    for (int i = 0; whole && i < n; i++) whole = text[i] == strings[2][i];
+    say_same("loadstringptr", n, whole);
+    say("loadstringmissing", LoadStringW(instance, 999, buffer, 64));
+    const WCHAR *inserts[] = {strings[1]};
+    n = (int)FormatMessageW(0x400 | 0x2000, L"Błąd: %1!s!", 0, 0, buffer, 64, (void *)inserts);
+    say_same("formatmessage", n, same(buffer, L"Błąd: 日本語のテキスト"));
+}
+
 void start(void) {
+    strings_whole(GetModuleHandleA(0));
     INITCOMMONCONTROLSEX icc = {sizeof icc, 0xFF};
     InitCommonControlsEx(&icc);
     HINSTANCE instance = GetModuleHandleA(0);

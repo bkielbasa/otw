@@ -9,6 +9,11 @@
 //! (PSN_KILLACTIVE, which one page refuses once); PSM_CHANGED enables
 //! Apply; Enter is OK, PSN_APPLY with lParam TRUE to every page made. A
 //! wizard (PSH_WIZARD) has its tab control hidden.
+//!
+//! First the program reads its string table (Polish, Japanese, an emoji)
+//! with LoadStringW, whole and not through the code page (#767), and the
+//! runner lists none of its imports as missing (SetWindowLongPtrW, served
+//! by SetWindowLongW in a 64-bit program, #768).
 
 use std::path::Path;
 
@@ -79,6 +84,23 @@ fn a_property_sheet_shows_a_tab_for_each_page() {
             }
             let _ = std::fs::write(Path::new(&keep).join(format!("{exe}-stdout.txt")), stdout.as_bytes());
         }
+        // The string table whole: lengths in UTF-16 units (the emoji is
+        // two), cut to the buffer, a pointer to the resource's text.
+        let strings: Vec<&str> = lines.iter().copied().filter(|l| l.starts_with("loadstring") || l.starts_with("formatmessage")).collect();
+        assert_eq!(
+            strings,
+            [
+                "loadstring 101 17 same",
+                "loadstring 102 8 same",
+                "loadstring 103 10 same",
+                "loadstringcut 4 same",
+                "loadstringptr 10 same",
+                "loadstringmissing 0",
+                "formatmessage 14 same",
+            ],
+            "{context}"
+        );
+        assert!(!context.contains("missing implementations"), "{context}");
         // The events in order: what the sheet did, and when.
         let events: Vec<&str> = lines.iter().copied().filter(|l| ["init", "setactive", "killactive", "refused", "apply ", "result", "added", "removed", "tabs ", "tabtext", "tabshown", "applyenabled", "wizard"].iter().any(|w| l.starts_with(w))).collect();
         assert_eq!(

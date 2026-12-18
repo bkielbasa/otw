@@ -1,0 +1,9 @@
+/* PSHEET's string table (#767): text past any code page, read by
+ * LoadStringW whole. UTF-8. */
+#pragma code_page(65001)
+STRINGTABLE
+BEGIN
+    101 L"Zażółć gęślą jaźń"
+    102 L"日本語のテキスト"
+    103 L"Emoji 😀 ✓"
+END
