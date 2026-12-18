@@ -74,7 +74,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo"
         | "DrawFrameControl" | "AppendMenuW" | "GetSystemPaletteEntries"
         | "GetMenuItemInfoW" | "GetMenuItemInfoA" | "DragQueryFileW" | "DragQueryFileA"
-        | "InsertMenuItemA" | "InsertMenuItemW" | "SetMenuItemInfoA" => 4,
+        | "InsertMenuItemA" | "InsertMenuItemW" | "SetMenuItemInfoA" | "MessageBoxW" => 4,
         "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
         "InsertMenuW" | "ModifyMenuW" | "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
         | "SHGetFileInfoW" | "SHGetFileInfoA" => 5,
@@ -304,80 +304,6 @@ fn draw_frame(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Re
             target.fill_rect(device, &gfx::Fill::Solid(colour), gfx::R2_COPYPEN, (0, 0), mono);
         }
     });
-}
-
-/// GetOpenFileNameW / GetSaveFileNameW over the ANSI dialog: OPENFILENAMEW's
-/// strings are converted into an OPENFILENAMEA and the results back.
-fn file_dialog_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, save: bool) -> u32 {
-    // OPENFILENAME in the process's layout; see `x64::OPENFILENAME` for the
-    // field order (3 filter, 4 custom filter, 6 filter index, 7/8 file
-    // buffer, 9/10 title buffer, 11 initial folder, 12 title, 13 flags,
-    // 14/15 name and extension offsets, 16 default extension).
-    let layout = crate::win32::x64::OPENFILENAME;
-    let size = layout.size(memory.ptr_size() == 8);
-    let fields = memory.read_bytes(ofn, size as usize).unwrap_or_else(|| vec![0; size as usize]);
-    let a = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
-    let _ = memory.write_bytes(a, &fields);
-    let original = crate::win32::x64::View::new(memory, &layout, ofn);
-    let copy = crate::win32::x64::View::new(memory, &layout, a);
-    let mut temps = Vec::new();
-    // The filter: pairs of strings ending with an empty one.
-    let filter_va = original.get32(memory, 3);
-    if filter_va != 0 {
-        let list = path_list(memory, filter_va, true);
-        let mut block: Vec<u8> = list.iter().flat_map(|s| s.iter().copied().chain([0])).collect();
-        block.extend_from_slice(&[0, 0]);
-        let va = ctx.shared.borrow_mut().heap.alloc(block.len() as u32).unwrap_or(0);
-        let _ = memory.write_bytes(va, &block);
-        temps.push(va);
-        copy.set(memory, 3, va);
-    }
-    copy.set(memory, 4, 0); // no custom filter
-    for index in [11, 12, 16] {
-        let va = original.get32(memory, index);
-        if va >= 0x10000 {
-            let text = wide_text(memory, va);
-            let temp = temp_string(ctx, memory, &text);
-            temps.push(temp);
-            copy.set(memory, index, temp);
-        }
-    }
-    // The file buffer is in and out; the title buffer only out.
-    let (file_va, file_max) = (original.get32(memory, 7), original.get32(memory, 8));
-    let file_temp = ctx.shared.borrow_mut().heap.alloc(file_max.max(1) + 1).unwrap_or(0);
-    let initial = if file_va != 0 { wide_text(memory, file_va) } else { Vec::new() };
-    let _ = memory.write_bytes(file_temp, &[&initial[..initial.len().min(file_max.saturating_sub(1) as usize)], b"\0"].concat());
-    copy.set(memory, 7, file_temp);
-    let (title_va, title_max) = (original.get32(memory, 9), original.get32(memory, 10));
-    let title_temp = if title_va != 0 { ctx.shared.borrow_mut().heap.alloc(title_max.max(1) + 1).unwrap_or(0) } else { 0 };
-    let _ = memory.write_bytes(title_temp, &[0]);
-    copy.set(memory, 9, title_temp);
-    // Hooks and templates expect Unicode messages; the plain dialog is used.
-    let flags = original.get32(memory, 13) & !(0x20 | 0x40 | 0x80);
-    copy.set(memory, 13, flags);
-    copy.set(memory, 0, size);
-    let result = call(ctx, memory, "COMDLG32.dll", if save { "GetSaveFileNameA" } else { "GetOpenFileNameA" }, &[a]);
-    if result != 0 {
-        let chosen = read_cstr(memory, file_temp);
-        if file_va != 0 && file_max > 0 {
-            let n = chosen.len().min(file_max as usize - 1);
-            unicode::write_wide(memory, file_va, &unicode::ansi_to_wide(&chosen[..n]), true);
-        }
-        if title_va != 0 && title_max > 0 {
-            let title = read_cstr(memory, title_temp);
-            let n = title.len().min(title_max as usize - 1);
-            unicode::write_wide(memory, title_va, &unicode::ansi_to_wide(&title[..n]), true);
-        }
-        // Filter index and the name/extension offsets (characters).
-        for index in [6, 14, 15] {
-            let value = copy.get32(memory, index);
-            original.set(memory, index, value);
-        }
-    }
-    for va in temps.into_iter().chain([file_temp, title_temp, a]) {
-        free(ctx, va);
-    }
-    result
 }
 
 /// The names of a module's resources of one type: ids, or strings.
@@ -798,7 +724,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             unicode::write_wide(memory, args[0], &unicode::ansi_to_wide(&text), true);
             Some(ApiOutcome::new(text.len() as u32, if name == "wvsprintfW" { 3 } else { 0 }))
         }
-        "GetOpenFileNameW" | "GetSaveFileNameW" => ok(file_dialog_w(ctx, memory, args[0], name == "GetSaveFileNameW")),
+        // The dialog is Unicode: the path comes back whole (#714).
+        "GetOpenFileNameW" | "GetSaveFileNameW" => ok(crate::win32::filedlg::get_file_name(ctx, memory, args[0], name == "GetSaveFileNameW", true)),
+        // The text and caption whole (#714), not through the code page.
+        "MessageBoxW" => {
+            let text = unicode::read_wstr(memory, args[1]);
+            let caption = unicode::read_wstr(memory, args[2]);
+            ok(crate::win32::controls::message_box_wide(ctx, memory, args[0], &text, &caption, args[3], true))
+        }
         // Font and print dialogs are not available: as if cancelled.
         "ChooseFontW" | "PrintDlgW" => ok(0),
         // ── Dialogs: the dialog procedure speaks Unicode ──

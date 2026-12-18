@@ -230,7 +230,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
             },
         };
         let icon = if matches!(code, 0 | 3010) { 0x40 } else { 0x10 };
-        crate::win32::controls::message_box(ctx, memory, 0, text.as_bytes(), b"Windows Installer", icon);
+        crate::win32::controls::message_box_text(ctx, memory, 0, &text, "Windows Installer", icon);
     }
     code
 }

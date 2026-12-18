@@ -911,7 +911,7 @@ impl Shown {
     fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: &Session, doing: &str) -> Option<Self> {
         let total: u64 = session.db.records("File").iter().map(|r| r.int("FileSize").unwrap_or(0).max(0) as u64).sum();
         let text = format!("{doing} {}.", session.prop("ProductName"));
-        let window = crate::win32::controls::ProgressWindow::open(ctx, memory, session.prop("ProductName").as_bytes(), text.as_bytes())?;
+        let window = crate::win32::controls::ProgressWindow::open(ctx, memory, &session.prop("ProductName"), &text)?;
         Some(Shown { window, total, done: 0, name: String::new(), last: None, cancelled: false })
     }
 
@@ -930,7 +930,7 @@ impl Shown {
         self.last = Some(now);
         let permille = (self.done.saturating_mul(1000) / self.total.max(1)).min(1000) as u32;
         let detail = format!("Copying new files: {}", self.name);
-        self.cancelled |= self.window.update(ctx, memory, detail.as_bytes(), permille);
+        self.cancelled |= self.window.update(ctx, memory, &detail, permille);
         self.cancelled
     }
 }

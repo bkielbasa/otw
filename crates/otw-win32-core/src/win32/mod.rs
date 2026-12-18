@@ -55,6 +55,7 @@ pub mod cmd;
 pub mod com;
 pub mod console;
 pub mod controls;
+pub mod filedlg;
 pub mod crt;
 pub mod cursor;
 pub mod cxx;
@@ -4592,12 +4593,7 @@ mod comdlg32 {
         }
         let outcome = match name {
             "GetSaveFileNameA" | "GetOpenFileNameA" => ApiOutcome::new(
-                crate::win32::controls::file_dialog(
-                    _ctx,
-                    memory,
-                    args[0],
-                    name == "GetSaveFileNameA",
-                ),
+                crate::win32::filedlg::get_file_name(_ctx, memory, args[0], name == "GetSaveFileNameA", false),
                 count,
             ),
             "PageSetupDlgA" | "FindTextA" => ApiOutcome::new(0, count),

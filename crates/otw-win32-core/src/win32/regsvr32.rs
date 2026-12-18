@@ -32,6 +32,7 @@ pub const FAIL_ENTRY: u32 = 4;
 pub const FAIL_REG: u32 = 5;
 
 const CAPTION: &[u8] = b"RegSvr32";
+const CAPTION_TEXT: &str = "RegSvr32";
 const MB_ICONERROR: u32 = 0x10;
 const MB_ICONINFORMATION: u32 = 0x40;
 
@@ -288,7 +289,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
         Err(error) => {
             // (Silent only once /s was read: a bad command line says so.)
             if !arguments(line).split_whitespace().any(|w| w.eq_ignore_ascii_case("/s") || w.eq_ignore_ascii_case("-s")) {
-                crate::win32::controls::message_box(ctx, memory, 0, &crate::win32::unicode::string_to_ansi(&error.text()), CAPTION, MB_ICONERROR);
+                crate::win32::controls::message_box_text(ctx, memory, 0, &error.text(), CAPTION_TEXT, MB_ICONERROR);
             }
             return FAIL_ARGS;
         }
@@ -307,8 +308,8 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
         let show = !command.silent && !(command.quiet_success && outcome == Outcome::Done);
         if show {
             let icon = if outcome == Outcome::Done { MB_ICONINFORMATION } else { MB_ICONERROR };
-            let text = crate::win32::unicode::string_to_ansi(&outcome.text(dll, &calls));
-            crate::win32::controls::message_box(ctx, memory, 0, &text, CAPTION, icon);
+            // (A DLL's Polish name whole, #714.)
+            crate::win32::controls::message_box_text(ctx, memory, 0, &outcome.text(dll, &calls), CAPTION_TEXT, icon);
         }
         outcomes.push(outcome);
     }

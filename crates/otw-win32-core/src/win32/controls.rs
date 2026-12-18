@@ -144,6 +144,49 @@ fn control_font(shared: &crate::win32::SharedState, hwnd: u32) -> u32 {
 /// Windows' are in a font of their own, not the System font a control
 /// without one draws in (#549).
 pub fn use_default_gui_font(ctx: &ApiContext, dialog: u32) {
+    use_dialog_font(ctx, dialog, gdi::DEFAULT_GUI_FONT);
+}
+
+/// The font of Windows' common dialogs (DS_SHELLFONT): "MS Shell Dlg 2"
+/// 8, Tahoma, a TrueType face, made once a process. Its text is drawn as
+/// UTF-16 (a Polish name, an emoji), where DEFAULT_GUI_FONT's bitmap face
+/// has the code page's characters only (#714).
+#[derive(Debug, Default)]
+struct ShellFont(u32);
+
+pub fn shell_dialog_font(ctx: &ApiContext) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let made = shared.gui.ext.get::<ShellFont>().0;
+    if made != 0 && shared.gdi.objects.contains_key(&made) {
+        return made;
+    }
+    let font = shared.gdi.insert(GdiObject::Font(LogFont {
+        height: -11,
+        width: 0,
+        escapement: 0,
+        weight: 400,
+        italic: false,
+        underline: false,
+        strike: false,
+        charset: 1,
+        pitch: 0,
+        quality: 0,
+        face: b"MS Shell Dlg 2".to_vec(),
+    }));
+    shared.gui.ext.get_mut::<ShellFont>().0 = font;
+    font
+}
+
+/// Give one of OTW's common dialogs (the file dialogs, message boxes)
+/// and its controls the common dialogs' font, `shell_dialog_font`.
+pub fn use_shell_font(ctx: &ApiContext, dialog: u32) {
+    let font = shell_dialog_font(ctx);
+    use_dialog_font(ctx, dialog, font);
+}
+
+/// `font` for a dialog and its controls that have none, as if sent
+/// WM_SETFONT.
+fn use_dialog_font(ctx: &ApiContext, dialog: u32, font: u32) {
     if dialog == 0 {
         return;
     }
@@ -160,7 +203,7 @@ pub fn use_default_gui_font(ctx: &ApiContext, dialog: u32) {
     for hwnd in family {
         if let Some(w) = gui.window_mut(hwnd) {
             if w.font == 0 {
-                w.font = gdi::DEFAULT_GUI_FONT;
+                w.font = font;
                 if is_combo_window(w) && w.style & 3 >= 2 {
                     combos.push(hwnd);
                 }
@@ -1498,7 +1541,7 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     // blinks over it, #630: `edit_place_caret`.)
 }
 
-fn edit_set_text(ctx: &ApiContext, hwnd: u32, units: Vec<u16>) {
+pub(crate) fn edit_set_text(ctx: &ApiContext, hwnd: u32, units: Vec<u16>) {
     let mut shared = ctx.shared.borrow_mut();
     if let Some(w) = shared.gui.window_mut(hwnd) {
         w.control.caret = 0;
@@ -2555,7 +2598,7 @@ pub(crate) fn item_units(item: &(Vec<u8>, u32, Vec<u16>)) -> Vec<u16> {
 
 /// A list item made of `units` (the text it was given): its ANSI text, a
 /// byte a unit, and the UTF-16 text when that says more (#677).
-fn list_item(units: Vec<u16>, data: u32) -> (Vec<u8>, u32, Vec<u16>) {
+pub(crate) fn list_item(units: Vec<u16>, data: u32) -> (Vec<u8>, u32, Vec<u16>) {
     let ansi = crate::win32::unicode::ansi_per_unit(&units);
     let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
     (ansi, data, wide)
@@ -4120,8 +4163,8 @@ pub fn def_dlg_proc(
         }
         // A leaf's dialog (the color dialog).
         WM_COMMAND if crate::win32::dlls::registry::dialog_command(ctx, &mut *memory, hwnd, lo(wparam) as u32, hi(wparam) as u32) => 0,
-        WM_COMMAND if is_file_dialog(ctx, hwnd) => {
-            file_dialog_command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
+        WM_COMMAND if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
+            crate::win32::filedlg::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
             0
         }
         WM_COMMAND if is_msgbox => {
@@ -5073,21 +5116,25 @@ fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
 
 /// Break lines longer than `max_width` at spaces (or anywhere, for one
 /// overlong word).
-fn wrap_text(face: &gfx::FontFace, text: &[u8], max_width: i32) -> Vec<u8> {
+fn wrap_text(face: &gfx::FontFace, text: &[u16], max_width: i32) -> Vec<u16> {
+    // (Measured a unit a character, in the code page's form: what the
+    // bitmap face has.)
+    let width = |units: &[u16]| face.text_width(&crate::win32::unicode::ansi_per_unit(units));
+    let (newline, space) = (u16::from(b'\n'), u16::from(b' '));
     let mut out = Vec::with_capacity(text.len());
-    for (index, line) in text.split(|b| *b == b'\n').enumerate() {
+    for (index, line) in text.split(|u| *u == newline).enumerate() {
         if index > 0 {
-            out.push(b'\n');
+            out.push(newline);
         }
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let mut current: Vec<u8> = Vec::new();
-        for word in line.split(|b| *b == b' ') {
-            let candidate = if current.is_empty() { word.to_vec() } else { [current.as_slice(), b" ", word].concat() };
-            if face.text_width(&candidate) <= max_width || current.is_empty() {
+        let line = line.strip_suffix(&[u16::from(b'\r')]).unwrap_or(line);
+        let mut current: Vec<u16> = Vec::new();
+        for word in line.split(|u| *u == space) {
+            let candidate = if current.is_empty() { word.to_vec() } else { [current.as_slice(), &[space], word].concat() };
+            if width(&candidate) <= max_width || current.is_empty() {
                 current = candidate;
             } else {
                 out.extend_from_slice(&current);
-                out.push(b'\n');
+                out.push(newline);
                 current = word.to_vec();
             }
         }
@@ -5173,7 +5220,8 @@ fn set_windows_disabled(gui: &mut crate::win32::GuiState, windows: &[u32], disab
     }
 }
 
-/// Show a modal message box built from standard controls.
+/// Show a modal message box built from standard controls; its text and
+/// caption ANSI (MessageBoxA's), through the code page.
 pub fn message_box(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -5182,10 +5230,38 @@ pub fn message_box(
     caption: &[u8],
     kind: u32,
 ) -> u32 {
+    let (text, caption) = (crate::win32::unicode::ansi_to_wide(text), crate::win32::unicode::ansi_to_wide(caption));
+    message_box_wide(ctx, memory, owner, &text, &caption, kind, false)
+}
+
+/// A message box of OTW's own (msiexec's, regsvr32's): its text whole,
+/// a Polish product or file name too (#714).
+pub fn message_box_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &str, caption: &str, kind: u32) -> u32 {
+    let units = |t: &str| t.encode_utf16().collect::<Vec<u16>>();
+    message_box_wide(ctx, memory, owner, &units(text), &units(caption), kind, true)
+}
+
+/// The message box's windows' text: the ANSI form (a byte a unit) and the
+/// UTF-16 whole (#714).
+fn wide_title(units: &[u16]) -> (Vec<u8>, Option<Vec<u16>>) {
+    (crate::win32::unicode::ansi_per_unit(units), Some(units.to_vec()))
+}
+
+/// A message box whose text and caption are UTF-16 (MessageBoxW's whole,
+/// #714); `wide`: its windows are Unicode ones.
+pub fn message_box_wide(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    owner: u32,
+    text: &[u16],
+    caption: &[u16],
+    kind: u32,
+    wide: bool,
+) -> u32 {
     eprintln!(
         "guest MessageBox: {} — {}",
-        String::from_utf8_lossy(caption),
-        String::from_utf8_lossy(text)
+        String::from_utf16_lossy(caption),
+        String::from_utf16_lossy(text)
     );
     let buttons: &[(u32, &[u8])] = match kind & 0xF {
         1 => &[(1, b"OK"), (2, b"Cancel")],
@@ -5198,14 +5274,59 @@ pub fn message_box(
     if !user::interactive(ctx, memory) {
         return buttons[0].0;
     }
+    let (owner_top, centre_on) = message_box_owner(&ctx.shared.borrow().gui, owner);
+    // MB_TASKMODAL with no owner: the thread's top-level windows take no
+    // input while the box is up.
+    let task_modal = if owner == 0 && kind & MB_TASKMODAL != 0 {
+        let windows = task_modal_windows(&ctx.shared.borrow().gui, memory.current_thread());
+        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &windows, true);
+        windows
+    } else {
+        Vec::new()
+    };
+    let Some((dialog, first)) = make_message_box(ctx, memory, (owner_top, centre_on), text, caption, kind, wide, buttons) else {
+        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &task_modal, false);
+        return buttons[0].0;
+    };
+    // (In the common dialogs' TrueType font: Unicode text whole, #714.)
+    use_shell_font(ctx, dialog);
+    show_window(ctx, memory, dialog, 5);
+    if first != 0 {
+        set_focus(ctx, memory, first);
+    }
+    let result = run_modal(ctx, memory, dialog, owner_top);
+    if !task_modal.is_empty() {
+        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &task_modal, false);
+        // The window that was active before the box is again.
+        if task_modal.contains(&centre_on) && is_window(ctx, centre_on) {
+            user::activate(ctx, memory, centre_on, 1);
+        }
+    }
+    result
+}
+
+/// A message box's windows (not shown yet): the box, under `owner_top`
+/// and centred on `centre_on`, with its text, icon and buttons; the box
+/// and its first button. Its caption and text are UTF-16 whole (#714).
+#[allow(clippy::too_many_arguments)]
+fn make_message_box(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    (owner_top, centre_on): (u32, u32),
+    text: &[u16],
+    caption: &[u16],
+    kind: u32,
+    wide: bool,
+    buttons: &[(u32, &[u8])],
+) -> Option<(u32, u32)> {
     let face = gfx::pick_face(13, false);
     // Long lines wrap at word boundaries, as Windows wraps message text
     // to about five eighths of the screen.
     let max_width = (ctx.shared.borrow().gui.screen.0 * 5 / 8).max(200);
     let wrapped = wrap_text(&face, text, max_width);
     let text = wrapped.as_slice();
-    let lines: Vec<&[u8]> = text.split(|b| *b == b'\n').collect();
-    let text_w = lines.iter().map(|l| face.text_width(l)).max().unwrap_or(0);
+    let lines: Vec<&[u16]> = text.split(|u| *u == u16::from(b'\n')).collect();
+    let text_w = lines.iter().map(|l| face.text_width(&crate::win32::unicode::ansi_per_unit(l))).max().unwrap_or(0);
     let text_h = face.height * lines.len() as i32;
     let icon = message_box_icon(kind).is_some();
     let button_row = buttons.len() as i32 * 81 - 6;
@@ -5218,32 +5339,21 @@ pub fn message_box(
     let (sw, sh) = ctx.shared.borrow().gui.screen;
     let w = client_w + l + r;
     let h = client_h + t + b;
-    let (owner_top, centre_on) = message_box_owner(&ctx.shared.borrow().gui, owner);
-    // MB_TASKMODAL with no owner: the thread's top-level windows take no
-    // input while the box is up.
-    let task_modal = if owner == 0 && kind & MB_TASKMODAL != 0 {
-        let windows = task_modal_windows(&ctx.shared.borrow().gui, memory.current_thread());
-        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &windows, true);
-        windows
-    } else {
-        Vec::new()
-    };
     let area = if centre_on != 0 {
         user::window_screen_rect(&ctx.shared.borrow().gui, centre_on)
     } else {
         Rect::new(0, 0, sw, sh)
     };
+    let title = wide_title(if caption.is_empty() { &[0x45, 0x72, 0x72, 0x6F, 0x72] } else { caption }); // "Error"
     let dialog = user::create_window(
         ctx,
         memory,
         CreateParams {
             ex_style: user::WS_EX_DLGMODALFRAME,
             class: "#32770".into(),
-            title: if caption.is_empty() {
-                b"Error".to_vec()
-            } else {
-                caption.to_vec()
-            },
+            title: title.0,
+            title_wide: title.1,
+            wide,
             style,
             x: (area.left + (area.width() - w) / 2).clamp(0, (sw - w).max(0)),
             y: (area.top + (area.height() - h) / 2).clamp(0, (sh - h).max(0)),
@@ -5254,8 +5364,7 @@ pub fn message_box(
         },
     );
     if dialog == 0 {
-        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &task_modal, false);
-        return buttons[0].0;
+        return None;
     }
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
         window.props.push(("otw_msgbox".into(), 1));
@@ -5270,7 +5379,9 @@ pub fn message_box(
         memory,
         CreateParams {
             class: "Static".into(),
-            title: text.to_vec(),
+            title: wide_title(text).0,
+            title_wide: wide_title(text).1,
+            wide,
             style: WS_CHILD | WS_VISIBLE | 0x80,
             x: text_x,
             y: 16,
@@ -5290,6 +5401,7 @@ pub fn message_box(
             CreateParams {
                 class: "Button".into(),
                 title: label.to_vec(),
+                wide,
                 style: WS_CHILD
                     | WS_VISIBLE
                     | WS_TABSTOP
@@ -5308,20 +5420,7 @@ pub fn message_box(
         }
         x += 81;
     }
-    use_default_gui_font(ctx, dialog);
-    show_window(ctx, memory, dialog, 5);
-    if first != 0 {
-        set_focus(ctx, memory, first);
-    }
-    let result = run_modal(ctx, memory, dialog, owner_top);
-    if !task_modal.is_empty() {
-        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &task_modal, false);
-        // The window that was active before the box is again.
-        if task_modal.contains(&centre_on) && is_window(ctx, centre_on) {
-            user::activate(ctx, memory, centre_on, 1);
-        }
-    }
-    result
+    Some((dialog, first))
 }
 
 // ── A progress window ────────────────────────────────────────────────────
@@ -5344,7 +5443,7 @@ const PROGRESS_BAR: u32 = 0x102;
 
 impl ProgressWindow {
     /// Put the window up, centred; None without a screen (headless).
-    pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, caption: &[u8], text: &[u8]) -> Option<Self> {
+    pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, caption: &str, text: &str) -> Option<Self> {
         if !user::interactive(ctx, memory) {
             return None;
         }
@@ -5359,7 +5458,9 @@ impl ProgressWindow {
             CreateParams {
                 ex_style: user::WS_EX_DLGMODALFRAME,
                 class: "#32770".into(),
-                title: caption.to_vec(),
+                // (Its text whole: a product's name in Polish, #714.)
+                title: wide_title(&caption.encode_utf16().collect::<Vec<_>>()).0,
+                title_wide: wide_title(&caption.encode_utf16().collect::<Vec<_>>()).1,
                 style,
                 x: ((sw - w) / 2).max(0),
                 y: ((sh - h) / 2).max(0),
@@ -5375,19 +5476,20 @@ impl ProgressWindow {
         if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
             window.props.push(("otw_msgbox".into(), 1));
         }
-        let child = |memory: &mut dyn GuestMemory, class: &str, title: &[u8], style: u32, (x, y, width, height): (i32, i32, i32, i32), id: u32| {
+        let child = |memory: &mut dyn GuestMemory, class: &str, title: &str, style: u32, (x, y, width, height): (i32, i32, i32, i32), id: u32| {
+            let (title, title_wide) = wide_title(&title.encode_utf16().collect::<Vec<_>>());
             user::create_window(
                 ctx,
                 memory,
-                CreateParams { class: class.into(), title: title.to_vec(), style: WS_CHILD | WS_VISIBLE | style, x, y, width, height, parent: dialog, menu: id, ..CreateParams::default() },
+                CreateParams { class: class.into(), title, title_wide, style: WS_CHILD | WS_VISIBLE | style, x, y, width, height, parent: dialog, menu: id, ..CreateParams::default() },
             )
         };
         child(memory, "Static", text, 0, (16, 14, client_w - 32, 16), 0xFFFF);
-        let detail = child(memory, "Static", b"", 0x80, (16, 36, client_w - 32, 16), PROGRESS_DETAIL);
-        let bar = child(memory, "msctls_progress32", b"", 0, (16, 60, client_w - 32, 18), PROGRESS_BAR);
-        child(memory, "Button", b"Cancel", WS_TABSTOP, (client_w - 16 - 75, client_h - 23 - 12, 75, 23), 2);
+        let detail = child(memory, "Static", "", 0x80, (16, 36, client_w - 32, 16), PROGRESS_DETAIL);
+        let bar = child(memory, "msctls_progress32", "", 0, (16, 60, client_w - 32, 18), PROGRESS_BAR);
+        child(memory, "Button", "Cancel", WS_TABSTOP, (client_w - 16 - 75, client_h - 23 - 12, 75, 23), 2);
         progress_proc(ctx, memory, bar, 0x0406, 0, 1000); // PBM_SETRANGE32: per mille
-        use_default_gui_font(ctx, dialog);
+        use_shell_font(ctx, dialog);
         show_window(ctx, memory, dialog, 5);
         let window = ProgressWindow { dialog, detail, bar };
         window.pump(ctx, memory);
@@ -5396,11 +5498,10 @@ impl ProgressWindow {
 
     /// Show `detail` and `permille` done; the window's messages are
     /// handled (it is drawn, it can be moved). Whether the user cancelled.
-    pub fn update(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, detail: &[u8], permille: u32) -> bool {
+    pub fn update(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, detail: &str, permille: u32) -> bool {
         let changed = ctx.shared.borrow_mut().gui.window_mut(self.detail).map(|w| {
-            let text = crate::win32::unicode::ansi_to_string(detail);
-            let changed = w.title != text;
-            w.title = text;
+            let changed = w.title != detail;
+            w.title = detail.to_string();
             changed
         });
         if changed == Some(true) {
@@ -5439,323 +5540,7 @@ impl ProgressWindow {
     }
 }
 
-// ── Common file dialogs ──────────────────────────────────────────────────
-
-const FILE_EDIT_ID: u32 = 1152;
-const FILE_LIST_ID: u32 = 1120;
-
-fn is_file_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
-    ctx.shared
-        .borrow()
-        .gui
-        .window(hwnd)
-        .map(|w| w.props.iter().any(|(k, _)| k == "otw_filedlg"))
-        .unwrap_or(false)
-}
-
-fn file_dialog_command(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    dialog: u32,
-    id: u32,
-    code: u32,
-) {
-    match (id, code) {
-        (1, _) | (2, _) => end_dialog(ctx, dialog, id),
-        (FILE_LIST_ID, LBN_SELCHANGE) | (FILE_LIST_ID, LBN_DBLCLK) => {
-            let list = dialog_item(ctx, dialog, FILE_LIST_ID);
-            let edit = dialog_item(ctx, dialog, FILE_EDIT_ID);
-            let name = ctx.shared.borrow().gui.window(list).and_then(|w| {
-                w.control
-                    .items
-                    .get(w.control.selected.max(0) as usize)
-                    .map(|(t, _, _)| t.clone())
-            });
-            if let Some(name) = name {
-                edit_set_text(ctx, edit, crate::win32::unicode::ansi_to_wide(&name));
-                redraw(ctx, edit);
-            }
-            if code == LBN_DBLCLK {
-                end_dialog(ctx, dialog, 1);
-            }
-        }
-        _ => {
-            let _ = memory;
-        }
-    }
-}
-
-/// First wildcard pattern of an OPENFILENAME filter ("Name\0*.bmp;*.dib\0...").
-fn filter_patterns(
-    memory: &mut dyn GuestMemory,
-    filter_va: u32,
-    index: u32,
-) -> Vec<Vec<u8>> {
-    if filter_va == 0 {
-        return vec![b"*.*".to_vec()];
-    }
-    let mut strings = Vec::new();
-    let mut cursor = filter_va;
-    for _ in 0..32 {
-        let text = read_cstr(memory, cursor);
-        if text.is_empty() {
-            break;
-        }
-        cursor += text.len() as u32 + 1;
-        strings.push(text);
-    }
-    let pair = (index.max(1) as usize - 1) * 2 + 1;
-    let patterns = strings
-        .get(pair)
-        .or_else(|| strings.get(1))
-        .cloned()
-        .unwrap_or_else(|| b"*.*".to_vec());
-    patterns.split(|b| *b == b';').map(|p| p.to_vec()).collect()
-}
-
-fn pattern_match(pattern: &[u8], name: &[u8]) -> bool {
-    let pattern = pattern.to_ascii_lowercase();
-    let name = name.to_ascii_lowercase();
-    if pattern == b"*.*" || pattern == b"*" {
-        return true;
-    }
-    match pattern.strip_prefix(b"*") {
-        Some(suffix) => name.ends_with(suffix),
-        None => pattern == name,
-    }
-}
-
-/// GetOpenFileNameA / GetSaveFileNameA over the host directory backing C:.
-pub fn file_dialog(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    ofn: u32,
-    save: bool,
-) -> u32 {
-    // OPENFILENAME in the process's layout (see `x64::OPENFILENAME`).
-    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::OPENFILENAME, ofn);
-    let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, index);
-    let owner = field(memory, 1);
-    let filter = field(memory, 3);
-    let filter_index = field(memory, 6);
-    let file_va = field(memory, 7);
-    let max_file = field(memory, 8);
-    let title_va = field(memory, 9);
-    let max_title = field(memory, 10);
-    let caption_va = field(memory, 12);
-    let def_ext_va = field(memory, 16);
-    let initial = if file_va != 0 {
-        read_cstr(memory, file_va)
-    } else {
-        Vec::new()
-    };
-    let initial_name = initial
-        .rsplit(|b| *b == b'\\' || *b == b'/')
-        .next()
-        .unwrap_or(&[])
-        .to_vec();
-    let patterns = filter_patterns(memory, filter, filter_index);
-    let mut names: Vec<Vec<u8>> = std::fs::read_dir(crate::win32::crt::drive_root())
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
-                .map(|e| e.file_name().to_string_lossy().as_bytes().to_vec())
-                .filter(|n| patterns.iter().any(|p| pattern_match(p, n)))
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort_by_cached_key(|n| crate::win32::collate::sort_key(&String::from_utf8_lossy(n)));
-    let caption = if caption_va != 0 {
-        read_cstr(memory, caption_va)
-    } else if save {
-        b"Save As".to_vec()
-    } else {
-        b"Open".to_vec()
-    };
-    if !user::interactive(ctx, memory) {
-        return 0;
-    }
-    let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME;
-    let (cw, ch) = (330, 250);
-    let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
-    let owner_top = if owner != 0 {
-        ctx.shared
-            .borrow()
-            .gui
-            .top_level_for(owner)
-            .unwrap_or(owner)
-    } else {
-        ctx.shared.borrow().gui.active_hwnd
-    };
-    let (sw, sh) = ctx.shared.borrow().gui.screen;
-    let (w, h) = (cw + l + r, ch + t + b);
-    let dialog = user::create_window(
-        ctx,
-        memory,
-        CreateParams {
-            ex_style: user::WS_EX_DLGMODALFRAME,
-            class: "#32770".into(),
-            title: caption,
-            style,
-            x: ((sw - w) / 2).max(0),
-            y: ((sh - h) / 2).max(0),
-            width: w,
-            height: h,
-            parent: owner_top,
-            ..CreateParams::default()
-        },
-    );
-    if dialog == 0 {
-        return 0;
-    }
-    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
-        window.props.push(("otw_filedlg".into(), 1));
-        window.extra.resize(12, 0);
-    }
-    let child = |ctx: &ApiContext,
-                 memory: &mut dyn GuestMemory,
-                 class: &str,
-                 title: &[u8],
-                 style: u32,
-                 rect: (i32, i32, i32, i32),
-                 id: u32| {
-        user::create_window(
-            ctx,
-            memory,
-            CreateParams {
-                ex_style: if class == "Edit" || class == "ListBox" {
-                    user::WS_EX_CLIENTEDGE
-                } else {
-                    0
-                },
-                class: class.into(),
-                title: title.to_vec(),
-                style: WS_CHILD | WS_VISIBLE | style,
-                x: rect.0,
-                y: rect.1,
-                width: rect.2,
-                height: rect.3,
-                parent: dialog,
-                menu: id,
-                ..CreateParams::default()
-            },
-        )
-    };
-    child(
-        ctx,
-        memory,
-        "Static",
-        b"File &name:",
-        0,
-        (12, 12, 200, 16),
-        0xFFFF,
-    );
-    let edit = child(
-        ctx,
-        memory,
-        "Edit",
-        &initial_name,
-        WS_TABSTOP | 0x80,
-        (12, 30, 216, 22),
-        FILE_EDIT_ID,
-    );
-    child(
-        ctx,
-        memory,
-        "Static",
-        b"Files in C:\\",
-        0,
-        (12, 60, 200, 16),
-        0xFFFF,
-    );
-    let list = child(
-        ctx,
-        memory,
-        "ListBox",
-        b"",
-        WS_TABSTOP | 0x1 | user::WS_VSCROLL,
-        (12, 78, 216, 160),
-        FILE_LIST_ID,
-    );
-    child(
-        ctx,
-        memory,
-        "Button",
-        if save { b"&Save" } else { b"&Open" },
-        WS_TABSTOP | 1,
-        (242, 30, 75, 23),
-        1,
-    );
-    child(
-        ctx,
-        memory,
-        "Button",
-        b"Cancel",
-        WS_TABSTOP,
-        (242, 60, 75, 23),
-        2,
-    );
-    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(list) {
-        window.control.items = names.into_iter().map(|n| (n, 0, Vec::new())).collect();
-        window.control.selected = -1;
-    }
-    use_default_gui_font(ctx, dialog);
-    show_window(ctx, memory, dialog, 5);
-    set_focus(ctx, memory, edit);
-    let result = run_modal_keep(ctx, memory, dialog, owner_top);
-    let text = ctx
-        .shared
-        .borrow()
-        .gui
-        .window(edit)
-        .map(|w| w.text.clone())
-        .unwrap_or_default();
-    user::destroy_window(ctx, memory, dialog);
-    if owner_top != 0 && is_window(ctx, owner_top) {
-        user::activate(ctx, memory, owner_top, 1);
-    }
-    let text: Vec<u8> = String::from_utf8_lossy(&text).trim().as_bytes().to_vec();
-    if result != 1 || text.is_empty() {
-        return 0;
-    }
-    let mut name = text;
-    if def_ext_va != 0 && !name.contains(&b'.') {
-        let ext = read_cstr(memory, def_ext_va);
-        if !ext.is_empty() {
-            name.push(b'.');
-            name.extend_from_slice(&ext);
-        }
-    }
-    let full = if name.len() >= 2 && name[1] == b':' {
-        name.clone()
-    } else {
-        [b"C:\\".as_slice(), &name].concat()
-    };
-    if full.len() + 1 > max_file as usize {
-        return 0;
-    }
-    let _ = write_cstr(memory, file_va, &full);
-    let file_offset = full
-        .iter()
-        .rposition(|b| *b == b'\\')
-        .map(|p| p + 1)
-        .unwrap_or(0);
-    let ext_offset = full
-        .iter()
-        .rposition(|b| *b == b'.')
-        .filter(|p| *p > file_offset)
-        .map(|p| p + 1)
-        .unwrap_or(full.len());
-    view.set(memory, 14, file_offset as u32);
-    view.set(memory, 15, ext_offset as u32);
-    if title_va != 0 && max_title > 0 {
-        let mut title = full[file_offset..].to_vec();
-        title.truncate(max_title as usize - 1);
-        let _ = write_cstr(memory, title_va, &title);
-    }
-    1
-}
+// ── Common file dialogs (`filedlg`) ───────────────────────────────────
 
 /// Modal loop that leaves the dialog alive so results can be read.
 pub fn run_modal_keep(
@@ -7224,7 +7009,7 @@ mod tests {
         }
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.screen = (1024, 768);
-        assert!(ProgressWindow::open(&ctx, &mut Sparse::default(), b"App", b"Installing").is_none(), "no window without a screen");
+        assert!(ProgressWindow::open(&ctx, &mut Sparse::default(), "App", "Installing").is_none(), "no window without a screen");
         // The window as `open` makes it (its controls' procedures are the
         // process's, which a unit test has not got).
         let (dialog, detail, bar) = (0x500, 0x501, 0x502);
@@ -7239,15 +7024,16 @@ mod tests {
         progress_proc(&ctx, &mut memory, bar, 0x0406, 0, 1000);
         let window = ProgressWindow { dialog, detail, bar };
         let title = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| w.title.clone()).unwrap_or_default();
-        assert!(!window.update(&ctx, &mut memory, b"Copying new files: soffice.exe", 250));
+        assert!(!window.update(&ctx, &mut memory, "Copying new files: soffice.exe", 250));
         assert_eq!(title(detail), "Copying new files: soffice.exe");
         assert_eq!(progress_proc(&ctx, &mut memory, bar, 0x0408, 0, 0), 250); // PBM_GETPOS
-        assert!(!window.update(&ctx, &mut memory, b"Copying new files: mergedlo.dll", 5000));
+        assert!(!window.update(&ctx, &mut memory, "Copying new files: Łódź — mergedlo.dll", 5000));
         assert_eq!(progress_proc(&ctx, &mut memory, bar, 0x0408, 0, 0), 1000, "no further than done");
+        assert_eq!(title(detail), "Copying new files: Łódź — mergedlo.dll", "a Polish name whole (#714)");
         // Cancel: its button ends it with IDCANCEL, as a message box's do.
         end_dialog(&ctx, dialog, 2);
         assert!(window.cancelled(&ctx));
-        assert!(window.update(&ctx, &mut memory, b"", 1000));
+        assert!(window.update(&ctx, &mut memory, "", 1000));
     }
 
     #[test]
@@ -7420,6 +7206,34 @@ mod tests {
         gui.windows.push(window(0x31, 0, 0x10));
         let buttons: Vec<u32> = user::taskbar_windows(&gui).map(|w| w.hwnd).collect();
         assert!(buttons.contains(&0x30) && !buttons.contains(&0x31));
+    }
+
+    /// #714: MessageBoxW's caption and text are kept whole (Polish
+    /// letters, an emoji), not through the code page; the box is a
+    /// Unicode window for it. MessageBoxA's go through the code page.
+    #[test]
+    fn a_message_box_keeps_its_unicode_caption_and_text() {
+        let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let mut memory = Sparse::default();
+        let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        for (wide, caption, text, shown) in [
+            (true, "Zażółć — 😀", "Plik „Żółw.txt” już istnieje.", ("Zażółć — 😀", "Plik „Żółw.txt” już istnieje.")),
+            (false, "caf\u{e9}", "\u{20ac} 5", ("café", "€ 5")),
+        ] {
+            let (dialog, first) = make_message_box(&ctx, &mut memory, (0, 0), &units(text), &units(caption), 0x40, wide, &[(1, b"OK")]).unwrap();
+            let window = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+            assert_eq!(window(dialog).title, shown.0);
+            let statics: Vec<String> = ctx.shared.borrow().gui.windows.iter().filter(|w| w.parent == dialog && w.class == "Static" && w.style & 0x3 == 0).map(|w| w.title.clone()).collect();
+            assert!(statics.contains(&shown.1.to_string()), "{statics:?}");
+            assert_eq!(crate::win32::misc::is_window_unicode(&ctx, dialog), wide);
+            assert_eq!(window(first).title, "OK");
+        }
     }
 
     #[test]
@@ -8398,6 +8212,27 @@ mod tests {
         assert_eq!([font(0x10), font(0x20), font(0x21), font(0x30)], [gdi::DEFAULT_GUI_FONT, gdi::DEFAULT_GUI_FONT, raster, gdi::DEFAULT_GUI_FONT]);
         assert_eq!([font(0x40), font(0x41)], [0, 0], "other windows keep no font");
         assert_eq!(control_face(&ctx, 0x30).height, 13, "MS Sans Serif 8's face");
+    }
+
+    /// #714: the file dialogs and message boxes are in the common
+    /// dialogs' font, MS Shell Dlg 2 8 (Tahoma): TrueType, so their
+    /// Unicode text is drawn whole, not as the bitmap face's '?'. One
+    /// font a process; made again if a program deleted it.
+    #[test]
+    fn otws_common_dialogs_are_in_the_shell_font() {
+        let ctx = ApiContext::default();
+        for (hwnd, parent) in [(0x10, 0), (0x20, 0x10), (0x30, 0x20)] {
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, parent, class: "Static".into(), ..Default::default() });
+        }
+        use_shell_font(&ctx, 0x10);
+        let font = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).unwrap().font;
+        let shell = shell_dialog_font(&ctx);
+        assert_eq!([font(0x10), font(0x20), font(0x30)], [shell; 3]);
+        assert_eq!(ctx.shared.borrow().gdi.font(shell).face, b"MS Shell Dlg 2");
+        assert_eq!(ctx.shared.borrow().gdi.font(shell).height, -11);
+        assert_eq!(font_base_units(&ctx.shared.borrow(), shell), (6, 13), "laid out as MS Sans Serif 8 is");
+        ctx.shared.borrow_mut().gdi.objects.remove(&shell);
+        assert_ne!(shell_dialog_font(&ctx), shell);
     }
 
     /// The built-in procedures a dialog and its controls use, and the
