@@ -89,6 +89,13 @@ pub fn db() -> &'static FontDb {
 
 fn font_dirs() -> Vec<PathBuf> {
     let named = std::env::var_os("OTW_FONT_DIRS").map(|dirs| std::env::split_paths(&dirs).collect());
+    // This crate's unit tests read OTW's own set whatever the host's
+    // environment names, as the runner does: the test program started by
+    // itself on a build host (whose shell names DejaVu and Liberation),
+    // not through scripts/cargo.sh, which drops the name, laid dialogs
+    // out in the host's fonts, and three dialog-font tests failed (#878).
+    #[cfg(test)]
+    let named: Option<Vec<PathBuf>> = named.filter(|_| runner_keeps_font_dirs(std::env::var_os("OTW_HOST_FONT_DIRS").as_deref().and_then(|v| v.to_str())));
     font_dirs_for(named, own_fonts_dir())
 }
 
@@ -1512,6 +1519,11 @@ mod tests {
         let own = own_fonts_dir();
         assert_eq!(own, std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("fonts"));
         assert_eq!(font_dirs_for(None, own.clone()), vec![own.clone()]);
+        // #878: so do this crate's unit tests, whatever OTW_FONT_DIRS
+        // names where the test program runs (unless told to keep it).
+        if std::env::var_os("OTW_HOST_FONT_DIRS").is_none_or(|v| v != "1") {
+            assert_eq!(font_dirs(), vec![own.clone()]);
+        }
         let db = FontDb::load(&font_dirs_for(None, own.clone()));
         for family in ["Tahoma", "Selawik", "Liberation Sans", "DejaVu Sans"] {
             assert!(db.families.iter().any(|f| f.name == family), "{family} in OTW's own set");
