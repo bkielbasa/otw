@@ -14,8 +14,10 @@
 //! isolates and SCRIPT_CONTROL's overrides and bounds, ScriptShape's
 //! SCRIPT_STATE flags, ScriptBreak by script, pbInClass, SSA_METAFILE
 //! (on a metafile DC too), the item chain on the System raster font and
-//! Arabic-Indic digits in DejaVu Sans. Exit code: the number of failed
-//! checks; each prints a FAIL line.
+//! Arabic-Indic digits in DejaVu Sans. Then (#798) GDI's own TextOutW,
+//! GetTextExtentPoint32W and DrawTextW of Arabic and Hebrew against
+//! ScriptStringOut. Exit code: the number of failed checks; each prints
+//! a FAIL line.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -83,6 +85,14 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             "DejaVu Arabic digits: glyphs 1410 1411 1412, cmap U+0661.. 1410 1411 1412, of 1 2 3 20 21 22",
             "SSA_METAFILE draws as TextOutW",
             "Raster chain: fNoGlyphIndex 1, width 82 (GetTextExtentPoint32W 82), height 16 (16), ScriptTextOut draws as TextOutW",
+            // #798: GDI's own text of complex scripts, shaped as
+            // Uniscribe shapes it.
+            "salam: TextOutW draws as ScriptStringOut",
+            "shalom: TextOutW draws as ScriptStringOut",
+            "salam alaykum: TextOutW draws as ScriptStringOut",
+            "ab shalom cd: TextOutW draws as ScriptStringOut",
+            "salam: DrawTextW draws as TextOutW",
+            "salam: TextOutW differs from ExtTextOutW(ETO_IGNORELANGUAGE)",
         ] {
             assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }

@@ -39,6 +39,11 @@
  * records counted); the item
  * chain on the System raster font; and fDigitSubstitute in DejaVu Sans,
  * which has the Arabic-Indic digits.
+ * At the bottom (#798): GDI's own text of complex scripts, as Windows'
+ * language pack hands it to Uniscribe: TextOutW of Arabic and Hebrew in
+ * Tahoma draws ScriptStringOut's pixels and GetTextExtentPoint32W
+ * measures its width, DrawTextW draws as TextOutW, and
+ * ExtTextOutW(ETO_IGNORELANGUAGE) draws the letters unshaped.
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
@@ -65,7 +70,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 1000
+#define H 1120
 
 static DWORD *bits_a, *bits_b;
 
@@ -867,6 +872,52 @@ static void issue799(HDC dc, HDC ref, int y) {
     DeleteObject(tahoma);
 }
 
+/* GDI's text of complex scripts (#798): drawn and measured as
+ * ScriptStringAnalyse(SSA_GLYPHS | SSA_FALLBACK, a paragraph left to right)
+ * and ScriptStringOut do. */
+static void gdi_complex(HDC dc, HDC ref, int y) {
+    static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
+    static const WCHAR *texts[] = {salam, L"\x05e9\x05dc\x05d5\x05dd", L"\x0633\x0644\x0627\x0645 \x0639\x0644\x064a\x0643\x0645", L"ab \x05e9\x05dc\x05d5\x05dd cd"};
+    static const char *names[] = {"salam", "shalom", "salam alaykum", "ab shalom cd"};
+    HFONT tahoma = font_of(L"Tahoma", 24);
+    HGDIOBJ old_a = SelectObject(dc, tahoma), old_b = SelectObject(ref, tahoma);
+    for (int k = 0; k < 4; k++) {
+        const WCHAR *s = texts[k];
+        int n = lstrlenW(s);
+        /* With a SCRIPT_CONTROL and a SCRIPT_STATE, as the language pack
+         * passes them: the bidi algorithm at the paragraph's level 0. */
+        SCRIPT_CONTROL control = {0};
+        SCRIPT_STATE state = {0};
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, s, SSA_FALLBACK, 0, &control, &state, 0, names[k]);
+        if (!ssa)
+            continue;
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        TextOutW(ref, 10, y, s, n);
+        int same = same_rows(y, 30), width = width_of(ssa), ext = extent(ref, s);
+        printf("%s: TextOutW %s ScriptStringOut, width %d, GetTextExtentPoint32W %d\n", names[k], same ? "draws as" : "differs from", width, ext);
+        check(same, "TextOutW of a complex script draws ScriptStringOut's pixels", k);
+        check(width == ext, "GetTextExtentPoint32W of a complex script is ScriptStringOut's width", k);
+        ScriptStringFree(&ssa);
+        y += 34;
+    }
+    RECT r;
+    SetRect(&r, 10, y, 400, y + 30);
+    TextOutW(dc, 10, y, salam, 4);
+    DrawTextW(ref, salam, 4, &r, DT_SINGLELINE | DT_NOCLIP | DT_LEFT | DT_TOP);
+    int same = same_rows(y, 30);
+    printf("salam: DrawTextW %s TextOutW\n", same ? "draws as" : "differs from");
+    check(same, "DrawTextW of Arabic draws as TextOutW", -3);
+    y += 34;
+    TextOutW(dc, 10, y, salam, 4);
+    ExtTextOutW(ref, 10, y, ETO_IGNORELANGUAGE, 0, salam, 4, 0);
+    same = same_rows(y, 30);
+    printf("salam: TextOutW %s ExtTextOutW(ETO_IGNORELANGUAGE)\n", same ? "draws as" : "differs from");
+    check(!same, "ETO_IGNORELANGUAGE draws Arabic unshaped", -3);
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+    DeleteObject(tahoma);
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
     HDC a = dib(&bits_a), b = dib(&bits_b);
@@ -881,6 +932,7 @@ int main(void) {
     opentype(a);
     controls(a, b, 480);
     issue799(a, b, 800);
+    gdi_complex(a, b, 900);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;
