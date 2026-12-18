@@ -704,7 +704,7 @@ mod tests {
         assert!(shown.iter().any(|i| i.id == Id::Clear(id)) && !shown.iter().any(|i| i.id == cut.id));
         let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 32);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        centre.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0 }, &v);
+        centre.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None }, &v);
         let at = |x: i32, y: i32| surface.pixels[(y * SCREEN.0 + x) as usize] & 0xFFFFFF;
         // Its face is drawn where it is in sight (its title's row is the
         // face's colour or text, not the empty panel's): the left edge of

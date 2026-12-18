@@ -405,6 +405,15 @@ pub fn window_screen_origin(gui: &GuiState, hwnd: u32) -> (i32, i32) {
     }
 }
 
+/// Where a window's client area starts as WM_MOVE says it: in its
+/// parent's client area (the screen for a top-level window), in device
+/// (left to right) units.
+pub fn client_move_point(gui: &GuiState, hwnd: u32) -> Option<(i32, i32)> {
+    let window = gui.window(hwnd)?;
+    let (l, t, _, _) = nc_insets(window);
+    Some((rtl::device_left(gui, window) + l, window.y + t))
+}
+
 /// Screen position of a window's client origin.
 pub fn client_screen_origin(gui: &GuiState, hwnd: u32) -> (i32, i32) {
     if hwnd == 0 || hwnd == DESKTOP_HWND {
@@ -772,11 +781,19 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
 
 /// Draw directly into the area of a window (bypassing guest DCs). Used for
 /// non-client frames, menus and the built-in controls.
+///
+/// `mirror`: the client width of a mirrored (WS_EX_LAYOUTRTL) window
+/// whose client area is painted (#821). The painter then draws as a
+/// mirrored DC does: a rectangle at the mirror image of its pixels, and
+/// a run of text left to right at the mirror image of where it would be
+/// (as DrawText puts it), so a control that lays itself out from x = 0
+/// is drawn from its right edge.
 pub struct Painter<'a> {
     pub surface: &'a mut Surface,
     pub clip: Region,
     pub ox: i32,
     pub oy: i32,
+    pub mirror: Option<i32>,
 }
 
 impl Painter<'_> {
@@ -787,8 +804,37 @@ impl Painter<'_> {
         }
     }
 
+    /// A rectangle of the painted area on the surface: mirrored in a
+    /// mirrored window, then moved to the area's place. What to clip to.
+    pub fn device(&self, rect: Rect) -> Rect {
+        let rect = match self.mirror {
+            Some(width) => Rect::new(width - rect.right, rect.top, width - rect.left, rect.bottom),
+            None => rect,
+        };
+        rect.offset(self.ox, self.oy)
+    }
+
+    /// Where something `width` wide that is not reflected (a run of text,
+    /// an icon) starts when it is at `x`: the left of its mirror image in
+    /// a mirrored window.
+    pub fn place(&self, x: i32, width: i32) -> i32 {
+        match self.mirror {
+            Some(total) => total - x - width,
+            None => x,
+        }
+    }
+
+    /// Paint with the mirroring off: the parts of something already
+    /// placed ([`place`](Self::place)), in their own left-to-right order.
+    pub fn unmirrored<R>(&mut self, paint: impl FnOnce(&mut Self) -> R) -> R {
+        let mirror = self.mirror.take();
+        let result = paint(self);
+        self.mirror = mirror;
+        result
+    }
+
     pub fn fill(&mut self, rect: Rect, color: Rgb) {
-        let rect = rect.offset(self.ox, self.oy);
+        let rect = self.device(rect);
         let mono = gfx::MonoColors {
             foreground: 0,
             background: 0xFFFFFF,
@@ -803,6 +849,7 @@ impl Painter<'_> {
     }
 
     pub fn pixel(&mut self, x: i32, y: i32, color: Rgb) {
+        let x = self.place(x, 1);
         let (ox, oy) = (self.ox, self.oy);
         self.target().plot(x + ox, y + oy, color, gfx::R2_COPYPEN);
     }
@@ -861,6 +908,7 @@ impl Painter<'_> {
 
     /// Text in a given bitmap face.
     pub fn text_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
+        let x = if self.mirror.is_some() { self.place(x, face.text_width(text)) } else { x };
         let (ox, oy) = (self.ox, self.oy);
         let mut target = self.target();
         gfx::draw_text(&mut target, face, x + ox, y + oy, text, color, false)
@@ -873,6 +921,7 @@ impl Painter<'_> {
         match line {
             crate::win32::ttfont::FaceLine::Bytes(bytes) => self.text_in(face, x, y, bytes, color),
             crate::win32::ttfont::FaceLine::Mixed(mixed) => {
+                let x = self.place(x, mixed.width());
                 let (ox, oy) = (self.ox, self.oy);
                 let mut target = self.target();
                 crate::win32::gdi::mixed::draw(&mut target, face, mixed, x + ox, y + oy, &mixed.advances, color, true);
@@ -884,10 +933,7 @@ impl Painter<'_> {
     /// Text in the face nearest `height` pixels (a heading, or text at a
     /// larger scale). Returns the advance.
     pub fn text_sized(&mut self, x: i32, y: i32, text: &[u8], color: Rgb, bold: bool, height: i32) -> i32 {
-        let face = gfx::pick_face(height, bold);
-        let (ox, oy) = (self.ox, self.oy);
-        let mut target = self.target();
-        gfx::draw_text(&mut target, face, x + ox, y + oy, text, color, false)
+        self.text_in(gfx::pick_face(height, bold), x, y, text, color)
     }
 
     /// Text with `&` mnemonics underlined.
@@ -897,6 +943,11 @@ impl Painter<'_> {
 
     /// Text with `&` mnemonics underlined, in a given bitmap face.
     pub fn mnemonic_text_in(&mut self, face: &gfx::FontFace, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
+        if self.mirror.is_some() {
+            // The whole label placed once, its characters left to right.
+            let x = self.place(x, text_width_in(face, text));
+            return self.unmirrored(|p| p.mnemonic_text_in(face, x, y, text, color));
+        }
         let mut pen = x;
         let mut index = 0;
         while index < text.len() {
@@ -960,6 +1011,8 @@ pub fn with_painter<R>(
 ) -> Option<R> {
     let (top, ox, oy, clip) = dc_geometry(&shared.gui, hwnd, client)?;
     ensure_surface(shared, top);
+    // (A mirrored window's client area is painted mirrored, #821.)
+    let mirror = shared.gui.window(hwnd).filter(|window| client && rtl::mirrored(window)).map(|window| client_size(window).0);
     let mut surface = shared.gdi.surfaces.remove(&top)?;
     let result = {
         let mut painter = Painter {
@@ -967,6 +1020,7 @@ pub fn with_painter<R>(
             clip,
             ox,
             oy,
+            mirror,
         };
         paint(&mut painter)
     };
@@ -1573,7 +1627,12 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         }
         if let Some(rect) = horizontal {
             let (min, max, pos, page) = window.scroll[0];
+            // (A mirrored window's runs from its right, drawn as its
+            // mirror image in its own rectangle, #821.)
+            let saved = p.mirror;
+            p.mirror = rtl::mirrored(&window).then_some(rect.left + rect.right);
             draw_scroll_bar(p, rect, false, min, max, pos, page);
+            p.mirror = saved;
         }
         if let Some(rect) = corner {
             p.fill(rect, crate::win32::theme::SCROLL_TRACK);
@@ -3151,7 +3210,7 @@ pub fn create_window(
     } = params.clone();
     // (After SetProcessDefaultLayout(LAYOUT_RTL) a window made with no
     // parent or owner is mirrored, #811.)
-    let ex_style = rtl::with_process_layout(ex_style, parent, ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default());
+    let ex_style = rtl::with_process_layout(ex_style, parent, &class, ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default());
     let (class_record, screen) = {
         let shared = ctx.shared.borrow();
         (find_class(&shared.gui, &class).cloned(), shared.gui.screen)
@@ -3234,6 +3293,8 @@ pub fn create_window(
         if is_edit {
             shared.gui.edit_hwnd = hwnd;
         }
+        let ex_style = crate::win32::gdi::mirror::inherited_ex_style(ex_style, style, shared.gui.window(parent_hwnd).map(|p| p.ex_style));
+        let (style, ex_style) = if is_edit { rtl::edit_styles(style, ex_style) } else { (style, ex_style) };
         // The title as UTF-16: a template's, or CreateWindowExW's whole
         // (#668, #677).
         let title_units = params.title_wide.clone().or_else(|| match &shared.gui.wide_arg {
@@ -3255,8 +3316,9 @@ pub fn create_window(
             width: width.clamp(0, WINDOW_SIZE_LARGEST),
             height: height.clamp(0, WINDOW_SIZE_LARGEST),
             style: style & !(WS_VISIBLE | WS_MAXIMIZE | WS_MINIMIZE),
-            // (A child of a mirrored window is mirrored, #805.)
-            ex_style: crate::win32::gdi::mirror::inherited_ex_style(ex_style, style, shared.gui.window(parent_hwnd).map(|p| p.ex_style)),
+            // (A child of a mirrored window is mirrored, #805; an edit
+            // turns its right-to-left styles round instead, #821.)
+            ex_style,
             wndproc,
             owner,
             id: if child { params.menu } else { 0 },
@@ -3382,6 +3444,9 @@ pub fn create_window(
         shared.gui.window(hwnd).map(client_size).unwrap_or((0, 0))
     };
     send(ctx, memory, hwnd, WM_SIZE, 0, make_long(cw, ch));
+    // (Where its client area starts, in a mirrored parent in device
+    // units: #822.)
+    let (x, y) = client_move_point(&ctx.shared.borrow().gui, hwnd).unwrap_or((x, y));
     send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
     if child && ex_style & WS_EX_NOPARENTNOTIFY == 0 {
         let id = params.menu;
@@ -3834,7 +3899,7 @@ pub fn show_window(
                 shared.gui.window(hwnd).map(|w| {
                     let (cw, ch) = client_size(w);
                     let (l, t, _, _) = nc_insets(w);
-                    (cw, ch, w.x + l, w.y + t, w.maximized)
+                    (cw, ch, rtl::device_left(&shared.gui, w) + l, w.y + t, w.maximized)
                 })
             };
             if let Some((cw, ch, x, y, maximized)) = geometry {
@@ -4462,7 +4527,14 @@ pub fn set_window_pos(
     if !sized {
         final_flags |= SWP_NOSIZE;
     }
-    write_wp(memory, new, final_flags);
+    // (WM_WINDOWPOSCHANGED's x is in device units: a mirrored parent's
+    // child's is not the x it was given, which WM_WINDOWPOSCHANGING still
+    // says, #822.)
+    let device = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map_or(new, |w| Rect::sized(rtl::device_left(&shared.gui, w), new.top, new.width(), new.height()))
+    };
+    write_wp(memory, device, final_flags);
     if sized || flags & SWP_FRAMECHANGED != 0 {
         calc_nc_size(ctx, memory, hwnd);
     }
@@ -4711,23 +4783,21 @@ pub fn def_window_proc(
         WM_WINDOWPOSCHANGED => {
             if lparam != 0 {
                 let flags = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam).get32(memory, 6);
-                let (cw, ch, x, y) = {
+                let (cw, ch, x, y, width_moves) = {
                     let shared = ctx.shared.borrow();
                     match shared.gui.window(hwnd) {
                         Some(w) => {
                             let (cw, ch) = client_size(w);
                             let (l, t, _, _) = nc_insets(w);
-                            let (x, y) = if w.style & WS_CHILD != 0 {
-                                (w.x + l, w.y + t)
-                            } else {
-                                (w.x + l, w.y + t)
-                            };
-                            (cw, ch, x, y)
+                            // (A mirrored parent's child: in device
+                            // units, and moved by a change of its width
+                            // too, as on Windows: #822.)
+                            (cw, ch, rtl::device_left(&shared.gui, w) + l, w.y + t, rtl::in_mirrored_parent(&shared.gui, w))
                         }
                         None => return 0,
                     }
                 };
-                if flags & 0x2 == 0 {
+                if flags & 0x2 == 0 || (width_moves && flags & 0x1 == 0) {
                     send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
                 }
                 if flags & 0x1 == 0 || flags & 0x20 != 0 {
@@ -7285,9 +7355,9 @@ fn scroll_track(
         // (The vertical one at a mirrored window's left, #811.)
         let (column, row, _) = rtl::scroll_bar_rects(&window, scroll_style(&window));
         let rect = if vertical { column } else { row }?.offset(wx, wy);
-        Some((rect, window.scroll[vertical as usize]))
+        Some((rect, window.scroll[vertical as usize], !vertical && rtl::mirrored(&window)))
     };
-    let Some((rect, (min, max, pos, page))) = geometry(ctx) else {
+    let Some((rect, (min, max, pos, page), reversed)) = geometry(ctx) else {
         return;
     };
     let message = if vertical { WM_VSCROLL } else { WM_HSCROLL };
@@ -7296,10 +7366,11 @@ fn scroll_track(
     } else {
         rect.width()
     };
+    // (A mirrored window's horizontal bar runs from its right, #821.)
     let along = if vertical {
         sy - rect.top
     } else {
-        sx - rect.left
+        rtl::along_bar(reversed, rect.left, rect.right, sx)
     };
     let arrow = SCROLL_SIZE.min(length / 2);
     let thumb = scroll_thumb(length, min, max, pos, page);
@@ -7372,7 +7443,7 @@ fn scroll_track(
                 let along = if vertical {
                     y - rect.top
                 } else {
-                    x - rect.left
+                    rtl::along_bar(reversed, rect.left, rect.right, x)
                 };
                 let track = length - 2 * arrow - size;
                 let offset = (along - grab - arrow).clamp(0, track.max(0));
@@ -9591,7 +9662,7 @@ fn dispatch_call(
         "GetCursor" => ok(ctx.shared.borrow().gui.shown.cursor_handle()),
         "GetDoubleClickTime" => ok(500),
         "GetKBCodePage" => ok(437),
-        // SetProcessDefaultLayout(layout): 0 or LAYOUT_RTL, for the
+        // SetProcessDefaultLayout(layout): LAYOUT_RTL mirrors the
         // windows made afterwards with no parent or owner;
         // GetProcessDefaultLayout(&layout) (#811).
         "SetProcessDefaultLayout" => {
@@ -9780,6 +9851,7 @@ fn dispatch_call(
                     clip: target.clip.clone(),
                     ox: 0,
                     oy: 0,
+                    mirror: None,
                 };
                 let (otl, obr) = colors(edge & 0x1 != 0);
                 let (itl, ibr) = if edge & 0x4 != 0 {

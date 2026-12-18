@@ -680,7 +680,7 @@ pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &Ghost) {
         return;
     }
     let clip = crate::win32::gfx::Region::from_rect(frame.bounds());
-    let mut p = Painter { surface: frame, clip, ox: 0, oy: 0 };
+    let mut p = Painter { surface: frame, clip, ox: 0, oy: 0, mirror: None };
     // (The program's icon at its left stays.)
     p.fill(Rect::new(bar.left + 19, bar.top, bar.right, bar.bottom), theme::CAPTION_INACTIVE);
     let title = if window.title.is_empty() { String::from("(Not responding)") } else { format!("{} (Not responding)", window.title) };
@@ -1004,7 +1004,7 @@ mod tests {
         for tab in TABS {
             w.tab = tab;
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
             w.paint(&mut p, true);
         }
         let small = Window::new((640, 480));

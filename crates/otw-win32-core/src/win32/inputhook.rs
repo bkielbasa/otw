@@ -117,8 +117,9 @@ pub fn message_point(gui: &GuiState, message: GuestMessage) -> (i32, i32) {
     if screen {
         return (x, y);
     }
-    let (cx, cy) = user::client_screen_origin(gui, message.hwnd);
-    (cx + x, cy + y)
+    // (A mirrored window's client x runs from its right edge; the hooks'
+    // points are the screen's, as on Windows: #822.)
+    user::rtl::client_to_screen(gui, message.hwnd, x, y)
 }
 
 /// MOUSEHOOKSTRUCTEX for a mouse message: its point on the screen, its
@@ -184,8 +185,9 @@ pub fn filter_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32,
 /// for a layout switch.
 pub fn raw_message(gui: &GuiState, hwnd: u32, event: &RawInput) -> Option<GuestMessage> {
     let client = |x: i32, y: i32| {
-        let (cx, cy) = user::client_screen_origin(gui, hwnd);
-        user::make_long(x - cx, y - cy)
+        // (In a mirrored window's client coordinates too, #822.)
+        let (cx, cy) = user::rtl::screen_to_client(gui, hwnd, x, y);
+        user::make_long(cx, cy)
     };
     let flags = user::key_flags(gui);
     Some(match *event {

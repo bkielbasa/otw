@@ -1164,10 +1164,10 @@ fn draw_labels(p: &mut user::Painter<'_>, labels: &[Option<Label>], font: &Label
             let (x, y) = text.at;
             if let Some(white) = emboss {
                 // The white copy cut at the rectangle moved with it.
-                p.clip = saved.intersect_rect(&label.clip.offset(1, 1).offset(p.ox, p.oy));
+                p.clip = saved.intersect_rect(&p.device(label.clip.offset(1, 1)));
                 p.line_in(face, x + 1, y + 1, line, white);
             }
-            p.clip = saved.intersect_rect(&label.clip.offset(p.ox, p.oy));
+            p.clip = saved.intersect_rect(&p.device(label.clip));
             p.line_in(face, x, y, line, colour);
             p.clip = saved.clone();
         }
@@ -2439,7 +2439,7 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 _ => rect.right - 4 - text_width,
             };
             let saved = p.clip.clone();
-            p.clip = p.clip.intersect_rect(&rect.inflate(-1, -1).offset(p.ox, p.oy));
+            p.clip = p.clip.intersect_rect(&p.device(rect.inflate(-1, -1)));
             p.line_in(face, x, rect.top + 2, line, sys_color(18));
             p.clip = saved;
         }
@@ -3283,7 +3283,7 @@ mod tests {
         let (w, h) = (clip.right + 40, 70);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![0x00C0C0C0; (w * h) as usize];
-        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
         draw_labels(&mut p, &labels, &LabelFont::default());
         let count = |rows: std::ops::Range<i32>, cols: std::ops::Range<i32>, colour: u32| {
             rows.flat_map(|y| cols.clone().map(move |x| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == colour & 0xFFFFFF).count()
@@ -3314,7 +3314,7 @@ mod tests {
         let (w, h) = (width + 8, 2 * face.height + 4);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![0x00C0C0C0; (w * h) as usize];
-        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
         draw_labels(&mut p, &[Some(label)], &LabelFont::default());
         let count = |rows: std::ops::Range<i32>| rows.flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == red).count();
         assert!(count(2..2 + face.height) > 10, "the first line in clrText");
@@ -3651,7 +3651,7 @@ mod tests {
         let s = program.paint(&ctx);
         use crate::win32::uxtheme::look;
         let mut want = Surface::new(r.width(), r.height(), 32);
-        let mut p = user::Painter { surface: &mut want, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, r.width(), r.height())), ox: 0, oy: 0 };
+        let mut p = user::Painter { surface: &mut want, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, r.width(), r.height())), ox: 0, oy: 0, mirror: None };
         p.fill(Rect::new(0, 0, r.width(), r.height()), sys_color(15));
         crate::win32::uxtheme::draw::draw(&mut p, &look::look(look::Class::Toolbar, 1, 2).unwrap(), Rect::new(0, 0, r.width(), r.height()));
         for (x, y) in [(1, r.height() / 2), (r.width() / 2, 1), (2, 2), (r.width() - 2, r.height() - 2)] {

@@ -434,9 +434,12 @@ fn erase(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
             let mono = crate::win32::gfx::MonoColors { foreground: 0, background: 0xFF_FFFF };
+            // (Mirrored in a mirrored window, #821.)
+            let (ox, oy) = (p.ox, p.oy);
+            let places: Vec<crate::win32::gfx::Rect> = parts.iter().map(|part| p.device(part.0)).collect();
             let mut target = crate::win32::gfx::Target { surface: &mut *p.surface, clip: &p.clip };
-            for (rect, fill, origin) in &parts {
-                target.fill_rect(rect.offset(p.ox, p.oy), fill, crate::win32::gfx::R2_COPYPEN, (origin.0 + p.ox, origin.1 + p.oy), mono);
+            for ((_, fill, origin), place) in parts.iter().zip(places) {
+                target.fill_rect(place, fill, crate::win32::gfx::R2_COPYPEN, (origin.0 + ox, origin.1 + oy), mono);
             }
         });
     }
@@ -1837,7 +1840,7 @@ fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lin
             // DT_CENTER | DT_VCENTER | DT_SINGLELINE, cut at the rectangle.
             let (x, y) = label_origin(&rebar.font, text, line.width(face));
             let saved = p.clip.clone();
-            p.clip = saved.intersect_rect(&text.offset(p.ox, p.oy));
+            p.clip = saved.intersect_rect(&p.device(text));
             p.line_in(face, x, y, line, fore_colour(&rebar.bands[placed.index]));
             p.clip = saved;
         }
@@ -2464,7 +2467,7 @@ mod tests {
         let (w, h) = (400, 26);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![sys_color(15); (w * h) as usize];
-        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
         draw_headers(&mut p, &rebar, &placed, &lines, false);
         let at = |x: i32, y: i32| surface.pixels[(y * w + x) as usize] & 0xFFFFFF;
         assert_eq!((at(2, 2), at(4, 23)), (sys_color(20) & 0xFFFFFF, sys_color(16) & 0xFFFFFF), "the first gripper's edges");
@@ -2660,7 +2663,7 @@ mod tests {
         let (w, h) = (400, 26);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![sys_color(15); (w * h) as usize];
-        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
         draw_headers(&mut p, &rebar, &placed, &lines, false);
         let count = |r: Rect, c: u32| (r.left..r.right).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == c).count();
         assert!(count(placed[0].rect, 0xC00000) > 20, "the first in its colour");
@@ -2813,7 +2816,7 @@ mod tests {
         let draw = |themed: bool| {
             let mut surface = Surface::new(w, h, 32);
             surface.pixels = vec![sys_color(15); (w * h) as usize];
-            let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+            let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
             draw_headers(&mut p, &rebar, &placed, &[None, None], themed);
             let count = |c: u32| (0..10).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFF_FFFF == c).count();
             (count(sys_color(20)), count(crate::win32::uxtheme::look::LINE_HOT))
@@ -3515,7 +3518,7 @@ mod tests {
             let (w, h) = (10, 24);
             let mut surface = Surface::new(w, h, 32);
             surface.pixels = vec![back; (w * h) as usize];
-            let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+            let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
             draw_chevron(&mut p, Rect::new(0, 0, 10, 20), state, themed);
             surface.pixels.iter().map(|p| p & 0xFF_FFFF).collect::<Vec<u32>>()
         };

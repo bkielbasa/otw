@@ -561,7 +561,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     match name {
-        "GetMenuItemRect" | "GetMenuBarInfo" => ok(0),
+        // GetMenuItemRect(hwnd, menu, item, rect): a menu bar item's
+        // rectangle on the screen (a mirrored window's from its right:
+        // on Windows File and Edit of a window at 120..420 are at
+        // 380..412 and 346..380, #822, run 50310332519). A popup's: no.
+        "GetMenuItemRect" => {
+            let rect = {
+                let shared = ctx.shared.borrow();
+                let bar = shared.gui.window(args[0]).is_some_and(|window| window.menu != 0 && window.menu == args[1]);
+                bar.then(|| crate::win32::menu::bar_rects(&shared, args[0]).get(args[2] as usize).copied()).flatten()
+            };
+            match rect {
+                Some(rect) if args[3] != 0 => {
+                    let _ = crate::win32::gdi::write_rect(memory, args[3], rect);
+                    ok(1)
+                }
+                _ => ok(0),
+            }
+        }
+        "GetMenuBarInfo" => ok(0),
         "wsprintfW" | "wvsprintfW" => {
             // %s and %c are wide here and %S/%C narrow: swap them for the
             // formatter. The text is formatted in UTF-8, whole (#706: a

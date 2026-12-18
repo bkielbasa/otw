@@ -145,25 +145,96 @@ pub fn scroll_bar_rects(window: &GuestWindow, style: u32) -> (Option<Rect>, Opti
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ProcessLayout(pub u32);
 
-/// SetProcessDefaultLayout(layout): 0 or LAYOUT_RTL; anything else is
-/// ERROR_INVALID_PARAMETER.
+/// SetProcessDefaultLayout(layout): Windows takes LAYOUT_RTL, 2 and 4
+/// (GetProcessDefaultLayout gives them back) and refuses 8
+/// (LAYOUT_BITMAPORIENTATIONPRESERVED) and anything above with
+/// ERROR_INVALID_PARAMETER, the layout left as it was (#828: measured on
+/// Windows Server 2022 and 2025, run 50310332519).
 pub fn set_process_layout(current: &mut ProcessLayout, layout: u32) -> Result<(), u32> {
-    if layout & !LAYOUT_RTL != 0 {
+    if layout & !0x7 != 0 {
         return Err(87); // ERROR_INVALID_PARAMETER
     }
     current.0 = layout;
     Ok(())
 }
 
+/// How far along a horizontal scroll bar `[left, right)` the x of a
+/// point is from the bar's start. A mirrored window's bar (`reversed`)
+/// starts at its right: on Windows a click on the arrow at the screen's
+/// right of a WS_EX_LAYOUTRTL window's horizontal bar is SB_LINELEFT,
+/// on the one at its left SB_LINERIGHT, and its thumb at position 0 is
+/// at the right (#821, run 50310332519 of the MIRROR guest; a ScrollBar
+/// control in a mirrored window likewise, through its mirrored client
+/// coordinates).
+pub fn along_bar(reversed: bool, left: i32, right: i32, x: i32) -> i32 {
+    if reversed {
+        right - 1 - x
+    } else {
+        x - left
+    }
+}
+
+/// The dialog class's name: its windows take no default layout.
+const DIALOG_CLASS: &str = "#32770";
+
 /// CreateWindowEx's extended style with the process's default layout: a
 /// window made with no parent or owner is mirrored after
-/// SetProcessDefaultLayout(LAYOUT_RTL).
-pub fn with_process_layout(ex_style: u32, parent_arg: u32, layout: ProcessLayout) -> u32 {
-    if parent_arg == 0 && layout.0 & LAYOUT_RTL != 0 {
+/// SetProcessDefaultLayout(LAYOUT_RTL). Not a dialog (a property sheet,
+/// a message box): "dialog boxes and message boxes do not inherit
+/// layout", and on Windows a dialog made with no owner while the default
+/// is LAYOUT_RTL is not mirrored (#828, run 50310332519).
+pub fn with_process_layout(ex_style: u32, parent_arg: u32, class: &str, layout: ProcessLayout) -> u32 {
+    if parent_arg == 0 && layout.0 & LAYOUT_RTL != 0 && class != DIALOG_CLASS {
         ex_style | WS_EX_LAYOUTRTL
     } else {
         ex_style
     }
+}
+
+/// WS_EX_RIGHT | WS_EX_RTLREADING | WS_EX_LEFTSCROLLBAR.
+const WS_EX_RTL_BITS: u32 = 0x7000;
+const ES_CENTER: u32 = 0x1;
+const ES_RIGHT: u32 = 0x2;
+
+/// An edit control's style and extended style as Windows makes them of
+/// the ones it is created with (WS_EX_LAYOUTRTL inherited or given): an
+/// edit is never mirrored. It drops WS_EX_LAYOUTRTL and turns its
+/// right-to-left styles round instead: WS_EX_RIGHT, WS_EX_RTLREADING and
+/// WS_EX_LEFTSCROLLBAR toggled, and ES_RIGHT toggled (ES_CENTER kept).
+/// So a plain edit in a mirrored window is a right-aligned,
+/// right-to-left reading one whose client x runs left to right (its text
+/// at the same pixels a mirrored one would have it). (#821, #828: on
+/// Windows Server 2022 and 2025 the edits of a WS_EX_LAYOUTRTL window
+/// have: a plain one ES_RIGHT and 0x7000 (0x7200 with
+/// WS_EX_CLIENTEDGE); an ES_RIGHT one no ES_RIGHT and 0x7000; an
+/// ES_CENTER one ES_CENTER and 0x7000; a WS_EX_RIGHT | WS_EX_RTLREADING
+/// one ES_RIGHT and 0x4000; a WS_EX_LAYOUTRTL edit with no parent
+/// ES_RIGHT and 0x7000. Runs 50310332519 and 50311576625.)
+pub fn edit_styles(style: u32, ex_style: u32) -> (u32, u32) {
+    if ex_style & WS_EX_LAYOUTRTL == 0 {
+        return (style, ex_style);
+    }
+    let style = if style & ES_CENTER == 0 { style ^ ES_RIGHT } else { style };
+    (style, (ex_style & !WS_EX_LAYOUTRTL) ^ WS_EX_RTL_BITS)
+}
+
+/// A window's left edge in its parent's client area in device (left to
+/// right) units, as WM_WINDOWPOSCHANGED's WINDOWPOS and WM_MOVE say it:
+/// a mirrored parent's child's is [`child_left`], not the x it was given
+/// (#822: a child at x 10, 80 wide, of a 400 wide mirrored window gets
+/// WINDOWPOS.x 310 on Windows, and WM_MOVE 311 with a border of 1; run
+/// 50310332519). A top-level window's is its x.
+pub fn device_left(gui: &GuiState, window: &GuestWindow) -> i32 {
+    match gui.window(window.parent) {
+        Some(parent) if window.style & WS_CHILD != 0 => child_left(parent, window),
+        _ => window.x,
+    }
+}
+
+/// The window is a child of a mirrored window: its device x changes when
+/// its width does.
+pub fn in_mirrored_parent(gui: &GuiState, window: &GuestWindow) -> bool {
+    window.style & WS_CHILD != 0 && gui.window(window.parent).is_some_and(mirrored)
 }
 
 #[cfg(test)]

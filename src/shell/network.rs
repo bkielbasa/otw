@@ -951,14 +951,14 @@ mod tests {
             page.tab = tab;
             assert!(page.action_rect().bottom + 30 < page.rect.bottom, "{tab:?}");
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
             page.paint(&mut p);
         }
         // Without a card it says so.
         page.cards.clear();
         page.tab = Tab::Status;
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
         page.paint(&mut p);
     }
 }

@@ -426,7 +426,11 @@ pub fn track_system_menu(
         }
         let frame = frame_width(window.style, window.ex_style);
         let (wx, wy) = user::window_screen_origin(&shared.gui, hwnd);
-        at.unwrap_or((wx + frame, wy + frame + CAPTION_HEIGHT))
+        // (Under the caption icon: at a mirrored window's right, where
+        // the popup ends. Windows: a window at 120..420 has its window
+        // menu at 227..412; #822, run 50310332519.)
+        let x = if user::rtl::mirrored(&window) { wx + window.width - frame } else { wx + frame };
+        at.unwrap_or((x, wy + frame + CAPTION_HEIGHT))
     };
     // TPM_RETURNCMD | TPM_NONOTIFY: the program sees only WM_SYSCOMMAND.
     let command = track_popup(ctx, memory, menu, 0x100 | 0x80, x, y, hwnd);
@@ -624,6 +628,9 @@ struct Tracker {
     bar_hot: i32,
     stack: Vec<OpenPopup>,
     notify: bool,
+    /// The popups are mirrored (WS_EX_LAYOUTRTL): the owner is, or
+    /// TrackPopupMenu was given TPM_LAYOUTRTL (#821).
+    rtl: bool,
 }
 
 fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
@@ -637,7 +644,10 @@ fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
         .unwrap_or_default();
     let mut shared = ctx.shared.borrow_mut();
     let lines = popup_lines(&shared, &menu);
+    // (A mirrored popup's items from its right, #821.)
+    let rtl = shared.gui.window(popup.hwnd).is_some_and(user::rtl::mirrored);
     with_painter(&mut shared, popup.hwnd, false, |p| {
+        p.mirror = rtl.then_some(popup.layout.width);
         draw_popup(p, &menu, &lines, &popup.layout, popup.hot)
     });
 }
@@ -703,6 +713,16 @@ fn menu_select(
     }
 }
 
+/// Where a menu bar item's popup (`width` wide) starts: at the item's
+/// left; in a mirrored window ending at the item's right (#822).
+fn bar_popup_left(mirrored: bool, item: Rect, width: i32) -> i32 {
+    if mirrored {
+        item.right - width
+    } else {
+        item.left
+    }
+}
+
 fn open_popup(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -762,7 +782,7 @@ fn open_popup(
             width: layout.width,
             height: layout.height,
             style: WS_POPUP,
-            ex_style: 0x8,
+            ex_style: 0x8 | if tracker.rtl { user::rtl::WS_EX_LAYOUTRTL } else { 0 },
             owner: tracker.owner,
             visible: true,
             wndproc: ctx.builtin_proc("OTW_MenuProc"),
@@ -812,12 +832,23 @@ fn open_bar_item(
     menu_select(ctx, memory, tracker, tracker.bar_menu, index);
     if let (Some(item), Some(rect)) = (item, rects.get(index as usize)) {
         if item.submenu != 0 && item.flags & (MF_GRAYED | MF_DISABLED) == 0 {
+            // (A mirrored window's: mirrored, its right edge at the
+            // item's. Windows: File at 380..412 opens a popup at
+            // 285..412; #822, run 50310332519.)
+            tracker.rtl = ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored);
+            let left = if tracker.rtl {
+                let shared = ctx.shared.borrow();
+                let width = popup_layout(&shared, &shared.gui.menus.get(&item.submenu).cloned().unwrap_or_default()).width;
+                bar_popup_left(true, *rect, width)
+            } else {
+                rect.left
+            };
             open_popup(
                 ctx,
                 memory,
                 tracker,
                 item.submenu,
-                rect.left,
+                left,
                 rect.bottom + 1,
                 index,
                 Some(*rect),
@@ -1001,6 +1032,12 @@ fn run_loop(
     tracker: &mut Tracker,
     button_down: bool,
 ) -> u32 {
+    // WM_ENTERIDLE(MSGF_MENU, the popup): the menu is up and waits for
+    // input (once here; Windows sends it each time its loop goes idle).
+    // A program finds the popup window by it (the MIRROR guest, #821).
+    if let Some(popup) = tracker.stack.last().map(|popup| popup.hwnd) {
+        send(ctx, memory, tracker.owner, user::WM_ENTERIDLE, crate::win32::inputhook::MSGF_MENU, popup);
+    }
     if !user::interactive(ctx, memory) {
         close_to(ctx, tracker, 0);
         return 0;
@@ -1264,6 +1301,7 @@ pub fn track_menu_bar(
         bar_hot: -1,
         stack: Vec::new(),
         notify: true,
+        rtl: false,
     };
     open_bar_item(ctx, memory, &mut tracker, index as i32);
     let command = run_loop(ctx, memory, &mut tracker, true);
@@ -1297,6 +1335,7 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
         bar_hot: -1,
         stack: Vec::new(),
         notify: true,
+        rtl: false,
     };
     // The character of Alt+letter: UTF-16 from a Unicode window's
     // WM_SYSCHAR, the code page's from an ANSI one's.
@@ -1358,6 +1397,24 @@ fn place_tracked(x: i32, y: i32, (width, height): (i32, i32), (sw, sh): (i32, i3
     (px, py)
 }
 
+/// TrackPopupMenu's TPM_LAYOUTRTL: the popup mirrored.
+const TPM_LAYOUTRTL: u32 = 0x8000;
+
+/// TrackPopupMenu's flags as a mirrored (WS_EX_LAYOUTRTL) owner turns
+/// them: TPM_LEFTALIGN and TPM_RIGHTALIGN change places, so the default
+/// puts the popup's *right* edge at the point. As Windows Server 2022
+/// and 2025 (#821, run 50310332519 of the MIRROR guest): a 164 wide menu
+/// tracked at x 300 is at 136..300 for a mirrored owner, at 300..464
+/// with TPM_RIGHTALIGN, and at 300..464 for an unmirrored owner, with
+/// TPM_LAYOUTRTL too (which mirrors the popup, not its place).
+fn tracked_align(flags: u32, owner_mirrored: bool) -> u32 {
+    match flags & 0xC {
+        0 if owner_mirrored => flags | 0x8,
+        8 if owner_mirrored => flags & !0xC,
+        _ => flags,
+    }
+}
+
 fn track_popup(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -1368,6 +1425,7 @@ fn track_popup(
     owner: u32,
 ) -> u32 {
     let notify = flags & 0x80 == 0;
+    let owner_mirrored = ctx.shared.borrow().gui.window(owner).is_some_and(user::rtl::mirrored);
     let mut tracker = Tracker {
         owner,
         bar_hwnd: 0,
@@ -1375,6 +1433,7 @@ fn track_popup(
         bar_hot: -1,
         stack: Vec::new(),
         notify,
+        rtl: owner_mirrored || flags & TPM_LAYOUTRTL != 0,
     };
     if notify {
         send(ctx, memory, owner, WM_ENTERMENULOOP, 1, 0);
@@ -1385,7 +1444,7 @@ fn track_popup(
         popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default())
     };
     let screen = ctx.shared.borrow().gui.screen;
-    let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, flags);
+    let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, tracked_align(flags, owner_mirrored));
     open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
     let right_drag = ctx.shared.borrow().gui.keys[0x02] & 0x80 != 0;
     let command = run_loop(ctx, memory, &mut tracker, right_drag);
@@ -2052,6 +2111,21 @@ mod placing {
         let screen = (1920, 1080);
         // Anywhere with room: at the point, or aligned to it.
         assert_eq!(place_tracked(500, 400, (120, 60), screen, 0), (500, 400));
+        // #821, as Windows (run 50310332519 of the MIRROR guest): a
+        // mirrored owner turns TPM_LEFTALIGN and TPM_RIGHTALIGN round; a
+        // 164 wide menu tracked at 300 is at 136..300, with
+        // TPM_RIGHTALIGN at 300..464; TPM_LAYOUTRTL moves nothing.
+        use super::{bar_popup_left, tracked_align};
+        assert_eq!(place_tracked(300, 200, (164, 60), screen, tracked_align(0, true)), (136, 200));
+        assert_eq!(place_tracked(300, 200, (164, 60), screen, tracked_align(0x8, true)), (300, 200));
+        assert_eq!(place_tracked(300, 200, (164, 60), screen, tracked_align(0x8000, false)), (300, 200));
+        assert_eq!(tracked_align(0x4 | 0x100, true), 0x4 | 0x100, "TPM_CENTERALIGN stays");
+        // #822: a mirrored window's menu bar popup ends at its item's
+        // right (File at 380..412: 285..412), its window menu at the
+        // client area's right.
+        let item = crate::win32::gfx::Rect::new(380, 150, 412, 169);
+        assert_eq!(bar_popup_left(true, item, 127), 285);
+        assert_eq!(bar_popup_left(false, item, 127), 380);
         assert_eq!(place_tracked(500, 400, (120, 60), screen, 0x8 | 0x20), (380, 340));
         assert_eq!(place_tracked(500, 400, (120, 60), screen, 0x4 | 0x10), (440, 370));
         // At a notification-area icon (the pointer on the taskbar): above

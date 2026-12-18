@@ -1287,7 +1287,7 @@ mod tests {
         let mut surface = crate::win32::gfx::Surface::new(1024, 768, 24);
         let draw = |p: &Panel, surface: &mut crate::win32::gfx::Surface| {
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-            let mut painter = Painter { surface, clip, ox: 0, oy: 0 };
+            let mut painter = Painter { surface, clip, ox: 0, oy: 0, mirror: None };
             p.paint(&mut painter, &h, &|_| icons::builtin(icons::Builtin::TextDocument));
         };
         let mut p = panel(&h);
@@ -1326,7 +1326,7 @@ mod tests {
             let mut surface = crate::win32::gfx::Surface::new(1024, 768, 24);
             {
                 let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-                let mut painter = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+                let mut painter = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
                 p.paint(&mut painter, &h, &|_| icons::builtin(icons::Builtin::TextDocument));
             }
             let (_, row) = p.row_rects()[0];
@@ -1353,7 +1353,7 @@ mod tests {
         let mut again = surface.clone();
         {
             let clip = crate::win32::gfx::Region::from_rect(again.bounds());
-            let mut painter = Painter { surface: &mut again, clip, ox: 0, oy: 0 };
+            let mut painter = Painter { surface: &mut again, clip, ox: 0, oy: 0, mirror: None };
             painter.fill(strip, background);
             panel::text(&mut painter, left, top, polish, theme::TEXT, false, 14, s);
         }

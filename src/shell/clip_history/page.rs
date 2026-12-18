@@ -178,7 +178,7 @@ mod tests {
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
         page.note = Some("Cleared".into());
         page.on = true;
-        page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0 });
+        page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
         assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::SURFACE));
     }
 }

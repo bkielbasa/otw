@@ -1201,7 +1201,7 @@ mod tests {
         assert_eq!(page.adding.as_ref().unwrap().scroll, 0);
         let mut surface = crate::win32::gfx::Surface::new(840, 560, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
         page.paint(&mut p);
         assert_eq!(surface.get(page.tab_rect(Tab::Calendar).left + 3, page.tab_rect(Tab::Calendar).top + 3), Some(theme::SELECTION), "the tab chosen");
     }
@@ -1214,7 +1214,7 @@ mod tests {
         assert!(page.order_rect(0).bottom < page.rect.bottom);
         let mut surface = crate::win32::gfx::Surface::new(840, 560, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
         page.paint(&mut p);
         assert_eq!(surface.get(page.unlock_rect().left + 40, page.unlock_rect().top + 3), Some(theme::ACCENT_STRONG));
     }

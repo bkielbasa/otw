@@ -5055,6 +5055,7 @@ impl Shell {
             clip,
             ox: 0,
             oy: 0,
+            mirror: None,
         };
         if let Some(screen) = &self.power {
             // Over everything, programs' windows too.

@@ -430,6 +430,20 @@ fn frame_font(first_page: Option<&DialogTemplate>) -> (u32, Option<TemplateFont>
 /// `PropertySheet(PROPSHEETHEADER*)`: run a modal sheet, returning 1 when
 /// it was finished (or OK'd) and 0 when cancelled; a modeless sheet returns
 /// its window.
+/// PROPSHEETHEADER's PSH_RTLREADING.
+const PSH_RTLREADING: u32 = 0x800;
+
+/// A property sheet's extended style: WS_EX_CONTROLPARENT, and with
+/// PSH_RTLREADING WS_EX_RTLREADING. That flag does not mirror the sheet:
+/// on Windows Server 2022 and 2025 the sheet gets WS_EX_RTLREADING and
+/// nothing else changes, its buttons, tabs and pages where they were;
+/// PSP_RTLREADING changes no window style; only a page whose template is
+/// WS_EX_LAYOUTRTL is mirrored, and SetProcessDefaultLayout(LAYOUT_RTL)
+/// does not mirror a sheet (#822, run 50310332519 of the MIRROR guest).
+fn sheet_ex_style(flags: u32) -> u32 {
+    0x0001_0000 | if flags & PSH_RTLREADING != 0 { 0x2000 } else { 0 }
+}
+
 fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, wide: bool) -> u32 {
     let flags = rd(memory, header + psh_field(ctx, 1));
     let parent = rd(memory, header + psh_field(ctx, 2));
@@ -558,7 +572,8 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK | DS_CENTER, DS_SETFONT
         // (and the page's DS_FIXEDSYS).
         style: 0x80C8_0000 | 0x80 | 0x4 | 0x800 | font_style,
-        ex_style: 0x0001_0000, // WS_EX_CONTROLPARENT
+        // WS_EX_CONTROLPARENT, and WS_EX_RTLREADING with PSH_RTLREADING.
+        ex_style: sheet_ex_style(flags),
         x: 0,
         y: 0,
         cx: width,
@@ -2882,13 +2897,18 @@ pub(crate) fn paint_checkbox(p: &mut user::Painter<'_>, check: crate::win32::gfx
 
 /// Draw an image list's image with its top left at (x, y).
 pub(crate) fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage) {
-    for row in 0..image.height {
-        for column in 0..image.width {
-            if let Some(colour) = image.pixels[(row * image.width + column) as usize] {
-                p.pixel(x + column, y + row, colour);
+    // (Not reflected in a mirrored window: at the mirror image of its
+    // place, as an image list draws it there, #821.)
+    let x = p.place(x, image.width);
+    p.unmirrored(|p| {
+        for row in 0..image.height {
+            for column in 0..image.width {
+                if let Some(colour) = image.pixels[(row * image.width + column) as usize] {
+                    p.pixel(x + column, y + row, colour);
+                }
             }
         }
-    }
+    });
 }
 
 /// Draw a list's texts: in its TrueType font with that face, or in the
@@ -2903,7 +2923,7 @@ pub(crate) fn draw_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
         for (text, line) in texts.iter().zip(&lines) {
-            let narrowed = p.clip.intersect_rect(&text.clip.offset(p.ox, p.oy));
+            let narrowed = p.clip.intersect_rect(&p.device(text.clip));
             let saved = std::mem::replace(&mut p.clip, narrowed);
             p.line_in(face, text.x, text.y, line, text.color);
             p.clip = saved;
@@ -5174,6 +5194,15 @@ impl crate::win32::dlls::Dll for CommonControls {
 
 #[cfg(test)]
 mod tests {
+
+    /// #822, as Windows (run 50310332519 of the MIRROR guest):
+    /// PSH_RTLREADING makes the sheet WS_EX_RTLREADING, not mirrored.
+    #[test]
+    fn psh_rtlreading_makes_the_sheet_read_right_to_left_and_does_not_mirror_it() {
+        assert_eq!(super::sheet_ex_style(0), 0x0001_0000);
+        assert_eq!(super::sheet_ex_style(0x800), 0x0001_2000);
+        assert_eq!(super::sheet_ex_style(0x800) & 0x0040_0000, 0, "no WS_EX_LAYOUTRTL");
+    }
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]

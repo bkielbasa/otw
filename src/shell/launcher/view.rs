@@ -806,7 +806,7 @@ mod tests {
         l.key(Key::Escape, Mods::default());
         let mut surface = crate::win32::gfx::Surface::new(1024, 768, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-        l.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0 }, &|_| (icons::builtin(Builtin::Program), false));
+        l.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None }, &|_| (icons::builtin(Builtin::Program), false));
         // Typing clears it.
         assert_eq!(l.key(Key::Char('x'), Mods::default()), Outcome::Query);
         assert!(l.note.is_none());
@@ -857,7 +857,7 @@ mod tests {
         let mut l = launcher();
         let draw = |l: &Launcher, surface: &mut crate::win32::gfx::Surface| {
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
-            let mut p = Painter { surface, clip, ox: 0, oy: 0 };
+            let mut p = Painter { surface, clip, ox: 0, oy: 0, mirror: None };
             l.paint(&mut p, &|_| (icons::builtin(Builtin::Program), false));
         };
         draw(&l, &mut surface);

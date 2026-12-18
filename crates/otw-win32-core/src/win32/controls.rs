@@ -1417,6 +1417,11 @@ struct EditLayout {
     /// sideways scroll) and the first shown line's top.
     x: i32,
     y: i32,
+    /// ES_CENTER (1) or ES_RIGHT (2), and the room a line narrower than
+    /// the formatting rectangle is centred or moved right in (0: none,
+    /// a single-line field scrolled sideways).
+    align: u32,
+    room: i32,
 }
 
 impl EditLayout {
@@ -1439,7 +1444,25 @@ impl EditLayout {
             }
         }
         let y = if multiline { 1 } else { ((ch - font.height) / 2).max(0) };
-        Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y }
+        let room = if x == left { cw - left - right } else { 0 };
+        Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y, align: w.style & 0x3, room }
+    }
+
+    /// Where line `row` starts: the text's left edge, or with ES_RIGHT
+    /// the place that ends it at the formatting rectangle's right edge
+    /// (ES_CENTER: in its middle) when it is narrower. What an edit in a
+    /// mirrored window is (#821: `user::rtl::edit_styles`): on Windows
+    /// "abcdef" in the System font in a 146 wide client area has its
+    /// characters 0, 3 and 5 at x 102, 125 and 141, ending at
+    /// EM_GETRECT's right, 145 (run 50310332519 of the MIRROR guest).
+    fn line_x(&self, row: usize) -> i32 {
+        let Some(&(start, end)) = self.lines.get(row) else { return self.x };
+        let spare = (self.room - self.font.units_width(&self.units, start, end)).max(0);
+        self.x + match self.align {
+            2 => spare,
+            1 => spare / 2,
+            _ => 0,
+        }
     }
 
     /// The top-left of the character at `index` in client coordinates.
@@ -1447,7 +1470,7 @@ impl EditLayout {
         let index = index.min(self.display.len());
         let row = line_of(&self.lines, index);
         let start = self.lines[row].0.min(index);
-        (self.x + self.font.units_width(&self.units, start, index), self.y + (row as i32 - self.scroll_line as i32) * self.font.height)
+        (self.line_x(row) + self.font.units_width(&self.units, start, index), self.y + (row as i32 - self.scroll_line as i32) * self.font.height)
     }
 
     /// The character nearest a client point (the one whose left half or
@@ -1459,7 +1482,7 @@ impl EditLayout {
             0
         };
         let (start, end) = self.lines[row];
-        let mut pen = self.x;
+        let mut pen = self.line_x(row);
         for index in start..end {
             let advance = self.font.unit_advance(&self.units, index);
             if x < pen + advance / 2 {
@@ -1520,7 +1543,8 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     if let Some(color) = rich_background(&window) {
         fill = gfx::Fill::Solid(color);
     }
-    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    // (ES_NOHIDESEL: the selection shown without the focus too.)
+    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd || window.style & 0x100 != 0;
     let layout = EditLayout::of(&ctx.shared.borrow(), &window);
     let font = &layout.font;
     let display = &layout.display;
@@ -1538,7 +1562,7 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
         if y > ch {
             break;
         }
-        let mut x = layout.x;
+        let mut x = layout.line_x(row);
         let mut index = start;
         while index < end {
             let selected = focused && index >= selection_start && index < selection_end;
@@ -2648,6 +2672,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
                     clip: target.clip.clone(),
                     ox: 0,
                     oy: 0,
+                    mirror: None,
                 };
                 focus_rect(
                     &mut painter,
@@ -3516,7 +3541,7 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
         }
         let inner = Rect::new(3, 3, cw - 20, height - 3);
         // The text stays out of the button.
-        let narrowed = p.clip.intersect_rect(&Rect::new(0, 0, inner.right, height).offset(p.ox, p.oy));
+        let narrowed = p.clip.intersect_rect(&p.device(Rect::new(0, 0, inner.right, height)));
         p.clip = narrowed;
         if highlighted {
             p.fill(inner, sys_color(13));
@@ -5471,24 +5496,36 @@ fn message_box_owner(gui: &crate::win32::GuiState, owner: u32) -> (u32, u32) {
 const MB_TASKMODAL: u32 = 0x2000;
 /// MessageBox's MB_RIGHT: the text right-justified.
 const MB_RIGHT: u32 = 0x0008_0000;
-/// MB_RTLREADING: the box mirrored and its text read right to left
-/// (Microsoft's "Window layout and mirroring": message boxes do not
-/// inherit a layout; MB_RTLREADING mirrors one).
+/// MB_RTLREADING: the box mirrored (Microsoft's "Window layout and
+/// mirroring": message boxes do not inherit a layout; MB_RTLREADING
+/// mirrors one).
 const MB_RTLREADING: u32 = 0x0010_0000;
-const WS_EX_RTLREADING: u32 = 0x2000;
+const WS_EX_RIGHT: u32 = 0x1000;
 
-/// A message box's extended style: a modal frame, mirrored and right to
-/// left reading with MB_RTLREADING (#811).
+/// A message box's extended style, as Windows makes it (#811, #828:
+/// Windows Server 2022 and 2025, run 50311576625): a modal frame;
+/// WS_EX_LAYOUTRTL with MB_RTLREADING (and no WS_EX_RTLREADING);
+/// WS_EX_RIGHT with MB_RIGHT alone.
 fn message_box_ex_style(kind: u32) -> u32 {
-    let mirrored = if kind & MB_RTLREADING != 0 { crate::win32::user::rtl::WS_EX_LAYOUTRTL | WS_EX_RTLREADING } else { 0 };
-    user::WS_EX_DLGMODALFRAME | mirrored
+    let reading = if kind & MB_RTLREADING != 0 {
+        crate::win32::user::rtl::WS_EX_LAYOUTRTL
+    } else if kind & MB_RIGHT != 0 {
+        WS_EX_RIGHT
+    } else {
+        0
+    };
+    user::WS_EX_DLGMODALFRAME | reading
 }
 
 /// A message box's text control's style: SS_NOPREFIX, and SS_RIGHT with
-/// MB_RIGHT (#811).
+/// exactly one of MB_RIGHT and MB_RTLREADING. With both the text is
+/// SS_LEFT, which in the mirrored box is its right; with MB_RTLREADING
+/// alone it is SS_RIGHT there, the box's left. (As Windows, #828: run
+/// 50311576625.)
 fn message_box_text_style(kind: u32) -> u32 {
     const SS_RIGHT: u32 = 0x2;
-    WS_CHILD | WS_VISIBLE | 0x80 | if kind & MB_RIGHT != 0 { SS_RIGHT } else { 0 }
+    let right = (kind & MB_RIGHT != 0) != (kind & MB_RTLREADING != 0);
+    WS_CHILD | WS_VISIBLE | 0x80 | if right { SS_RIGHT } else { 0 }
 }
 
 /// The windows an MB_TASKMODAL box with no owner disables while it is
@@ -6410,6 +6447,34 @@ mod tests {
         let _ = memory.write_bytes(0x3000, &[text, b"\0"].concat());
         edit_proc(ctx, memory, hwnd, WM_SETTEXT, 0, 0x3000);
         hwnd
+    }
+
+    /// #821: ES_RIGHT and ES_CENTER place a line narrower than the
+    /// formatting rectangle at its right edge or in its middle; so an
+    /// edit in a mirrored window, which Windows makes ES_RIGHT instead
+    /// of mirroring it, has its text at its right in left-to-right client
+    /// coordinates. Windows Server 2022 and 2025 (run 50310332519 of the
+    /// MIRROR guest): "abcdef" in the System font, client width 146,
+    /// EM_GETRECT 1..145, EM_POSFROMCHAR 0, 3, 5 at x 102, 125, 141.
+    #[test]
+    fn es_right_and_es_center_place_a_line_in_the_formatting_rectangle() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let x_of = |memory: &mut Sparse, hwnd: u32, index: u32| edit_proc(&ctx, memory, hwnd, 0x00D6, index, 0) as u16 as i16 as i32;
+        let left = edit_with_font(&ctx, &mut memory, 0x80, 146, 20, 0, b"abcdef");
+        assert_eq!([0, 3, 5].map(|i| x_of(&mut memory, left, i)), [1, 24, 40]);
+        let right = edit_with_font(&ctx, &mut memory, 0x82, 146, 20, 0, b"abcdef");
+        assert_eq!([0, 3, 5].map(|i| x_of(&mut memory, right, i)), [102, 125, 141], "as Windows");
+        // EM_CHARFROMPOS finds them there, and the end right of them.
+        let hit = |memory: &mut Sparse, hwnd: u32, x: i32| edit_proc(&ctx, memory, hwnd, 0x00D7, 0, make_long(x, 8)) & 0xFFFF;
+        assert_eq!(hit(&mut memory, right, 126), 3);
+        assert_eq!(hit(&mut memory, right, 10), 0);
+        assert_eq!(hit(&mut memory, right, 144), 6);
+        let centre = edit_with_font(&ctx, &mut memory, 0x81, 146, 20, 0, b"abcdef");
+        assert_eq!(x_of(&mut memory, centre, 0), 1 + (144 - 43) / 2);
+        // A line wider than the field: scrolled to its caret as before.
+        let narrow = edit_with_font(&ctx, &mut memory, 0x82, 30, 20, 0, b"abcdef");
+        assert_eq!(x_of(&mut memory, narrow, 0), 1);
     }
 
     /// #621: a focused EDIT owns the system caret at its insertion point
@@ -7774,10 +7839,15 @@ mod tests {
         // mirrors a message box; MB_RIGHT right-justifies its text.)
         let layout_rtl = crate::win32::user::rtl::WS_EX_LAYOUTRTL;
         assert_eq!(message_box_ex_style(0), user::WS_EX_DLGMODALFRAME);
-        assert_eq!(message_box_ex_style(MB_RTLREADING), user::WS_EX_DLGMODALFRAME | layout_rtl | WS_EX_RTLREADING);
-        assert_eq!(message_box_ex_style(MB_RIGHT) & layout_rtl, 0, "MB_RIGHT alone does not mirror it");
+        // (As Windows Server 2022 and 2025 make them, #828: run
+        // 50311576625 of the MIRROR guest.)
+        assert_eq!(message_box_ex_style(MB_RTLREADING), user::WS_EX_DLGMODALFRAME | layout_rtl, "mirrored, without WS_EX_RTLREADING");
+        assert_eq!(message_box_ex_style(MB_RTLREADING | MB_RIGHT), user::WS_EX_DLGMODALFRAME | layout_rtl);
+        assert_eq!(message_box_ex_style(MB_RIGHT), user::WS_EX_DLGMODALFRAME | WS_EX_RIGHT, "MB_RIGHT alone does not mirror it");
         assert_eq!(message_box_text_style(0) & 0x3, 0, "SS_LEFT");
         assert_eq!(message_box_text_style(MB_RIGHT) & 0x3, 0x2, "SS_RIGHT");
+        assert_eq!(message_box_text_style(MB_RTLREADING) & 0x3, 0x2, "SS_RIGHT in the mirrored box: its left");
+        assert_eq!(message_box_text_style(MB_RTLREADING | MB_RIGHT) & 0x3, 0, "SS_LEFT in the mirrored box: its right");
         assert_ne!(message_box_text_style(MB_RIGHT) & 0x80, 0, "SS_NOPREFIX kept");
     }
 

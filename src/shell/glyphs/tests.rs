@@ -14,7 +14,7 @@ fn drawn(text: &str, bold: bool, height: i32) -> (Surface, i32) {
     let mut surface = Surface::new(400, 40, 24);
     surface.pixels.fill(PAPER);
     let w = {
-        let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
+        let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
         p.utext_sized(2, 2, text, INK, bold, height)
     };
     (surface, w)
@@ -24,7 +24,7 @@ fn drawn(text: &str, bold: bool, height: i32) -> (Surface, i32) {
 fn drawn_ansi(bytes: &[u8], bold: bool, height: i32) -> Surface {
     let mut surface = Surface::new(400, 40, 24);
     surface.pixels.fill(PAPER);
-    let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
+    let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
     p.text_sized(2, 2, bytes, INK, bold, height);
     surface
 }
@@ -160,7 +160,7 @@ fn truetype_glyphs_are_smoothed_onto_what_is_under_them() {
     let mut surface = Surface::new(40, 30, 24);
     surface.pixels.fill(0x0000FF);
     {
-        let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
+        let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
         p.utext_sized(2, 2, "\u{15A}", 0xFF0000, false, 20);
     }
     // Edge pixels mix red into the blue under them.
@@ -169,7 +169,7 @@ fn truetype_glyphs_are_smoothed_onto_what_is_under_them() {
     let mut clipped = Surface::new(40, 30, 24);
     clipped.pixels.fill(PAPER);
     {
-        let mut p = Painter { clip: Region::from_rect(Rect::new(0, 0, 5, 30)), surface: &mut clipped, ox: 0, oy: 0 };
+        let mut p = Painter { clip: Region::from_rect(Rect::new(0, 0, 5, 30)), surface: &mut clipped, ox: 0, oy: 0, mirror: None };
         p.utext_sized(2, 2, "\u{15A}\u{15A}", INK, false, 20);
     }
     assert_eq!(ink(&clipped, 5, 40), 0);
@@ -216,7 +216,7 @@ fn mnemonics_underline_a_unicode_letter() {
     let mut surface = Surface::new(100, 20, 24);
     surface.pixels.fill(PAPER);
     let w = {
-        let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
+        let mut p = Painter { clip: Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
         p.umnemonic(0, 0, "&\u{17B}\u{F3}\u{142}w && co", INK)
     };
     assert_eq!(w, width("\u{17B}\u{F3}\u{142}w & co"));

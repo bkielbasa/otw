@@ -214,6 +214,7 @@ mod tests {
             clip,
             ox: 0,
             oy: 0,
+            mirror: None,
         }
     }
 
