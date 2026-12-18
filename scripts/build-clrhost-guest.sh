@@ -5,7 +5,11 @@
 # (scripts/guests/dotnet/clrhost, needs the .NET SDK: DOTNET, else
 # `dotnet` on the PATH) into ${1:-$ROOT/binaries/guests/clrhost}/{x86,x64}
 # (#444). Put each folder on a .NET Framework test drive as
-# C:\apps\clrhost32 and C:\apps\clrhost64 (tests/netfx48_clrhost.rs).
+# C:\apps\clrhost32 and C:\apps\clrhost64 and run CLRHOST.EXE by hand
+# (`otw-vm C:\apps\clrhost64\CLRHOST.EXE --run`): it prints the runtime's
+# version and exits with 7, what Greeter.Run returned. What OTW's MSCOREE
+# does for it is pinned by the unit tests of
+# crates/otw-win32-core/src/win32/mscoree.rs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

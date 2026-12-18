@@ -493,4 +493,103 @@ mod tests {
         assert_eq!(pick_runtime(None, None, v4_only).map(|r| r.version), Ok("v4.0.30319".into()));
         assert_eq!(pick_runtime(None, None, &mut |_| false), Err(vec!["v4.0.30319".to_owned()]));
     }
+
+    /// A process's memory that maps a DLL where it asks to be and notes
+    /// the calls into the program, each returning `result`.
+    struct Process {
+        memory: crate::win32::nt6::testing::Sparse,
+        calls: Vec<(u64, Vec<u64>)>,
+        result: u64,
+    }
+
+    impl GuestMemory for Process {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
+            Some(preferred)
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.calls.push((func, args.to_vec()));
+            Some(self.result)
+        }
+    }
+
+    /// What the real-program tests of the .NET Framework 4.8 ran through
+    /// (#57, #444): a program's `_CorExeMain` is the `_CorExeMain` of the
+    /// framework's own shim, `mscoreei.dll` of the process's width
+    /// (`Framework64` for a 64-bit process, `Framework` for a 32-bit one,
+    /// built for x86 or "Any CPU, prefer 32-bit"), and what that returns
+    /// (`Main`'s return value, 42 in those programs) is the process's exit
+    /// code; a native host's `GetProcAddress(mscoree, "CLRCreateInstance")`
+    /// gets the shim's function of its width, while `_CorExeMain` stays
+    /// OTW's. Without a runtime the program can run on, nothing of it runs.
+    #[test]
+    fn cor_exe_main_and_the_hosting_api_are_the_frameworks_shims_of_the_process_width() {
+        use crate::kernel::pe::testing::pe;
+        let root = crt::TestDir::drive("mscoree-shim").kept();
+        std::fs::create_dir_all(root.join("APPS")).unwrap();
+        std::fs::write(root.join("APPS/hello.exe"), b"MZ").unwrap();
+        let entry = ImportName::ByName("_CorExeMain".into());
+        let process = |x64: bool| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().program_path = b"C:\\APPS\\hello.exe".to_vec();
+            (ctx, Process { memory: crate::win32::nt6::testing::Sparse::new(if x64 { 8 } else { 4 }), calls: Vec::new(), result: 42 })
+        };
+        // No framework on the drive: CLR_E_SHIM_RUNTIMELOAD, nothing called.
+        for x64 in [true, false] {
+            let (ctx, mut memory) = process(x64);
+            let outcome = call(&ctx, &mut memory, &entry, &[]).expect("_CorExeMain is OTW's");
+            assert_eq!((outcome.exit_code, outcome.arg_count), (Some(0x8013_1700), 0), "x64 {x64}");
+            assert!(memory.calls.is_empty());
+            assert_eq!(forwarded(&ctx, &mut memory, "CLRCreateInstance"), None, "no shim to hand it to");
+        }
+        // Both frameworks installed: each has its runtime and its shim.
+        for (x64, folder) in [(true, "Framework64"), (false, "Framework")] {
+            let dir = root.join("WINDOWS/Microsoft.NET").join(folder).join("v4.0.30319");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("clr.dll"), b"MZ").unwrap();
+            std::fs::write(dir.join("mscoreei.dll"), pe(x64, true, &[], &["CLRCreateInstance", "_CorExeMain"])).unwrap();
+        }
+        for (x64, folder) in [(true, "Framework64"), (false, "Framework")] {
+            let (ctx, mut memory) = process(x64);
+            let outcome = call(&ctx, &mut memory, &entry, &[]).unwrap();
+            assert_eq!(outcome.exit_code, Some(42), "what the shim's _CorExeMain returned ends the process (x64 {x64})");
+            let shim = {
+                let modules = ctx.modules.borrow();
+                let module = modules.iter().find(|m| m.name.eq_ignore_ascii_case("mscoreei.dll")).expect("the shim is loaded");
+                let path = String::from_utf8_lossy(&module.path).to_ascii_lowercase();
+                assert_eq!(path, format!("c:\\windows\\microsoft.net\\{folder}\\v4.0.30319\\mscoreei.dll").to_ascii_lowercase());
+                module.image_base
+            };
+            let export = |memory: &mut Process, name: &str| module::proc_address(&ctx, memory, shim, &ImportName::ByName(name.into()), 0).unwrap();
+            let main = export(&mut memory, "_CorExeMain");
+            assert_eq!(memory.calls, [(u64::from(main), vec![])], "the shim's _CorExeMain, with no arguments");
+            // The hosting API a native host looks up in MSCOREE.
+            let create = export(&mut memory, "CLRCreateInstance");
+            assert!(crate::win32::kernel32::exports("MSCOREE.DLL", "CLRCreateInstance"));
+            assert_eq!(forwarded(&ctx, &mut memory, "CLRCreateInstance"), Some(create));
+            assert_eq!(forwarded(&ctx, &mut memory, "_CorExeMain"), None, "OTW's own");
+            assert_eq!(forwarded(&ctx, &mut memory, "RegisterShimImplCallback"), None, "not MSCOREE's");
+            // A function the fake shim has not got is not found.
+            assert_eq!(forwarded(&ctx, &mut memory, "GetCLRMetaHost"), None);
+        }
+        // A program whose .config asks for a runtime that is not there.
+        std::fs::write(root.join("APPS/hello.exe.config"), "<configuration><startup><supportedRuntime version=\"v2.0.50727\"/></startup></configuration>").unwrap();
+        let (ctx, mut memory) = process(true);
+        assert_eq!(call(&ctx, &mut memory, &entry, &[]).unwrap().exit_code, Some(0x8013_1700));
+        assert!(memory.calls.is_empty());
+        crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
