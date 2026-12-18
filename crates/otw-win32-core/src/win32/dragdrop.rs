@@ -488,6 +488,179 @@ pub fn contents_of(entries: &[(ClipFormat, Vec<u8>)]) -> Vec<&[u8]> {
 
 const TYMED_ISTREAM: u32 = 4;
 
+// ── Drop descriptions and default drag images (#710) ─────────────────────
+
+/// CFSTR_DROPDESCRIPTION: what a target says the drop would do.
+pub const DROP_DESCRIPTION: &str = "DropDescription";
+
+/// A DROPDESCRIPTION { DROPIMAGETYPE type; WCHAR szMessage[MAX_PATH];
+/// WCHAR szInsert[MAX_PATH] }: "Copy to %1", %1 the insert.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DropDescription {
+    pub kind: i32,
+    pub message: String,
+    pub insert: String,
+}
+
+impl DropDescription {
+    pub fn parse(bytes: &[u8]) -> Option<DropDescription> {
+        let kind = i32::from_le_bytes(bytes.get(..4)?.try_into().ok()?);
+        let text = |at: usize| {
+            let units: Vec<u16> = bytes.get(at..).unwrap_or_default().chunks_exact(2).take(260).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            String::from_utf16_lossy(&units)
+        };
+        Some(DropDescription { kind, message: text(4), insert: text(4 + 520) })
+    }
+
+    /// Whether it shows anything: DROPIMAGE_INVALID asks for none (the
+    /// pointer alone), as does no text.
+    pub fn shows(&self) -> bool {
+        self.kind != crate::win32::cursor::DROPIMAGE_INVALID && !self.message.is_empty()
+    }
+
+    /// Its text in parts, `%1` replaced by the insert (the parts that are
+    /// it marked).
+    pub fn parts(&self) -> Vec<(String, bool)> {
+        let mut parts = Vec::new();
+        let mut rest = self.message.as_str();
+        while let Some(at) = rest.find("%1") {
+            if at > 0 {
+                parts.push((rest[..at].to_string(), false));
+            }
+            parts.push((self.insert.clone(), true));
+            rest = &rest[at + 2..];
+        }
+        if !rest.is_empty() {
+            parts.push((rest.to_string(), false));
+        }
+        parts.retain(|p| !p.0.is_empty());
+        parts
+    }
+
+    /// The drag image `base` with it under the pointer.
+    pub fn image(&self, base: Option<&crate::win32::cursor::PointerImage>) -> crate::win32::cursor::PointerImage {
+        crate::win32::cursor::PointerImage::described(base, self.kind, &self.parts())
+    }
+}
+
+/// The shell's drop description over the desktop for `effect`, as
+/// Explorer's desktop gives one.
+pub fn shell_description(effect: u32) -> Option<DropDescription> {
+    use crate::win32::cursor::{DROPIMAGE_COPY, DROPIMAGE_LINK, DROPIMAGE_MOVE};
+    let (kind, message) = if effect & DROPEFFECT_MOVE != 0 {
+        (DROPIMAGE_MOVE, "Move to %1")
+    } else if effect & DROPEFFECT_COPY != 0 {
+        (DROPIMAGE_COPY, "Copy to %1")
+    } else if effect & DROPEFFECT_LINK != 0 {
+        (DROPIMAGE_LINK, "Create link in %1")
+    } else {
+        return None;
+    };
+    Some(DropDescription { kind, message: message.into(), insert: "Desktop".into() })
+}
+
+/// The image Windows' drag image helper makes of what is dragged when
+/// it is given none (#710): a page for each of up to three files (any
+/// data: one), stacked, with their number on the top one when there are
+/// more. None when nothing is offered.
+pub fn default_image(entries: &[(ClipFormat, Vec<u8>)]) -> Option<crate::win32::cursor::PointerImage> {
+    if entries.is_empty() {
+        return None;
+    }
+    let count = files_of(entries).len().max(virtual_files(entries).len()).max(1);
+    // A page: white, a grey edge, its top right corner folded, lines of text.
+    const SIDE: i32 = 32;
+    let page = |x: i32, y: i32| -> u32 {
+        const EDGE: u32 = 0xFF70_7070;
+        let (left, right, top, bottom, fold) = (4, 27, 1, 30, 8);
+        if x < left || x > right || y < top || y > bottom {
+            return 0;
+        }
+        // The folded corner: cut off above its diagonal, the flap below it.
+        let (dx, dy) = (x - (right - fold), y - top);
+        if dx >= 0 && dy <= fold {
+            return match dx.cmp(&dy) {
+                core::cmp::Ordering::Greater => 0,
+                core::cmp::Ordering::Equal => EDGE,
+                core::cmp::Ordering::Less if dx == 0 || dy == fold => EDGE,
+                core::cmp::Ordering::Less => 0xFFD8_D8D8,
+            };
+        }
+        if x == left || x == right || y == top || y == bottom {
+            return EDGE;
+        }
+        if (8..=23).contains(&x) && (12..=26).contains(&y) && y % 4 == 0 {
+            return 0xFFA0_B4C8;
+        }
+        0xFFFF_FFFF
+    };
+    let shown = count.min(3) as i32;
+    let (width, height) = (SIDE + 3 * (shown - 1), SIDE + 3 * (shown - 1));
+    let mut pixels = vec![0u32; (width * height) as usize];
+    // Back to front: each page 3 pixels up and to the left of the one behind.
+    for index in (0..shown).rev() {
+        let (ox, oy) = (3 * index, 3 * (shown - 1 - index));
+        let (ox, oy) = (width - SIDE - ox, oy);
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                let pixel = page(x, y);
+                if pixel != 0 {
+                    pixels[((oy + y) * width + ox + x) as usize] = pixel;
+                }
+            }
+        }
+    }
+    if count > 1 {
+        // The number, white on blue, at the front page's bottom right.
+        let face = crate::win32::gfx::pick_face(13, true);
+        let text = count.to_string().into_bytes();
+        let text_width: i32 = text.iter().map(|&b| face.advance(b)).sum();
+        let (bw, bh) = (text_width + 6, face.height + 2);
+        let (bx, by) = (width - bw, height - bh);
+        for y in 0..bh {
+            for x in 0..bw {
+                pixels[((by + y) * width + bx + x) as usize] = 0xFF2F_7ED8;
+            }
+        }
+        let mut pen = bx + 3;
+        for &byte in &text {
+            for gy in 0..face.height {
+                for gx in 0..face.advance(byte) {
+                    if face.pixel(byte, gx, gy) {
+                        pixels[((by + 1 + gy) * width + pen + gx) as usize] = 0xFFFF_FFFF;
+                    }
+                }
+            }
+            pen += face.advance(byte);
+        }
+    }
+    // The pointer at the middle of the front page, as Windows holds a
+    // default image.
+    Some(crate::win32::cursor::PointerImage { width, height, hot: (width - SIDE + SIDE / 2, SIDE / 2), pixels })
+}
+
+/// The bytes of `format` a data object of this process gives in global
+/// memory (GetData), if it does.
+fn object_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, format: &str) -> Option<Vec<u8>> {
+    let layout = OleLayout::of(memory);
+    let cf = clipboard::id_of(ctx, &ClipFormat::Named(format.into()));
+    let scratch = ctx.shared.borrow_mut().heap.alloc(64)?;
+    let (formatetc, medium) = (scratch, scratch + 32);
+    let _ = memory.write_bytes(formatetc, &layout.formatetc(cf, TYMED_HGLOBAL));
+    layout.write_medium(memory, medium, 0, 0);
+    let mut out = None;
+    if com_call(memory, data, 3, &[formatetc, medium]) == Some(S_OK) {
+        let (tymed, handle, _) = layout.read_medium(memory, medium);
+        if tymed == TYMED_HGLOBAL {
+            out = clipboard::global_bytes(ctx, memory, handle);
+        }
+        clipboard::release_medium(ctx, memory, medium);
+    }
+    ctx.shared.borrow_mut().heap.free(scratch);
+    out
+}
+
+
 /// FORMATETC.lindex of the FORMATETC at `at`.
 fn read_lindex(layout: OleLayout, memory: &mut dyn GuestMemory, at: u32) -> i32 {
     memory.read_u32(at + if layout.x64 { 20 } else { 12 }).unwrap_or(u32::MAX) as i32
@@ -1040,6 +1213,13 @@ struct Drag {
     session: u64,
     result: u32,
     done: bool,
+    /// The drag image the source gave (or the default one a target's
+    /// helper asked for), without a description.
+    image: Option<std::sync::Arc<crate::win32::cursor::PointerImage>>,
+    /// Whether the source lets targets describe the drop
+    /// (DSH_ALLOWDROPDESCRIPTIONTEXT), and the description shown (#710).
+    describes: bool,
+    described: Option<DropDescription>,
 }
 
 static SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -1163,6 +1343,8 @@ impl Drag {
             }
             Current::None | Current::Shell => {}
         }
+        // What the target it left said is not said any more.
+        set_description(self.session, None);
         self.under = Under::None;
     }
 
@@ -1232,6 +1414,45 @@ impl Drag {
             }
             Current::None => {}
         }
+    }
+
+    /// The drop description the target under the pointer gives (#710):
+    /// one in another program sets it on its copy of the data object, one
+    /// here on the source's own; over the desktop, the shell's ("Copy to
+    /// Desktop", as Explorer's).
+    fn description(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<DropDescription> {
+        let described = match self.current {
+            Current::Remote { .. } => description_of(self.session),
+            Current::Local(_) if self.has_target() => object_bytes(ctx, memory, self.data, DROP_DESCRIPTION).and_then(|b| DropDescription::parse(&b)),
+            Current::Shell => shell_description(self.effect),
+            _ => None,
+        };
+        described.filter(DropDescription::shows)
+    }
+
+    /// The image under the pointer, kept up: the default one a target's
+    /// helper asked for when the source gave none, and the drop
+    /// description, if the source lets targets give one (#710).
+    fn show_image(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        let mut changed = false;
+        if self.image.is_none() && image_wanted(self.session) {
+            let entries = self.copy(ctx, memory);
+            self.image = default_image(&entries).map(std::sync::Arc::new);
+            changed = self.image.is_some();
+        }
+        let described = if self.describes { self.description(ctx, memory) } else { None };
+        if described == self.described && !changed {
+            return;
+        }
+        if trace() {
+            eprintln!("[dragdrop] drop description {described:?}");
+        }
+        self.described = described;
+        let image = match &self.described {
+            Some(description) => Some(std::sync::Arc::new(description.image(self.image.as_deref()))),
+            None => self.image.clone(),
+        };
+        ctx.shared.borrow().gui.shown.replace_drag_image(image);
     }
 
     /// One step of the drag (ole32's OLEDD_TrackStateChange).
@@ -1311,6 +1532,9 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
         session: SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         result: DRAGDROP_S_CANCEL,
         done: false,
+        image: drag_image_of(ctx, data),
+        describes: ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.contains(&data),
+        described: None,
     };
     // Targets in other programs may ask for its files meanwhile (#680).
     let me = ctx.shared.borrow().pid;
@@ -1319,10 +1543,9 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
     // drag's (the desktop gives the program all of it meanwhile).
     // The image the source helper was given for the data object goes
     // along under the pointer (#666).
-    let image = drag_image_of(ctx, data);
     let saved = {
         let shared = ctx.shared.borrow();
-        shared.gui.shown.set_drag_image(image);
+        shared.gui.shown.set_drag_image(drag.image.clone());
         shared.gui.shown.set_in_drag(true);
         shared.gui.shown.cursor_handle()
     };
@@ -1332,6 +1555,7 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
         if drag.done {
             break;
         }
+        drag.show_image(ctx, memory);
         use crate::win32::user::Waited;
         match crate::win32::user::next_raw_input_timed(ctx, memory, DRAG_TICK_US) {
             Waited::Input(RawInput::Key { vk: 0x1B, down: true, .. }) => drag.escape = true,
@@ -1367,6 +1591,7 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
     }
     ctx.shared.borrow_mut().heap.free(cell);
     ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.remove(&data);
+    ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.remove(&data);
     let _ = memory.write_u32(effect_out, drag.effect);
     if trace() {
         eprintln!("[dragdrop] DoDragDrop ends {:#x}, effect {:#x}", drag.result, drag.effect);
@@ -1421,12 +1646,44 @@ struct Asks {
     asked: Vec<(u64, u64, u32)>,
     /// Answered: (ask, the file's bytes; None, the source has none).
     answered: Vec<(u64, Option<Vec<u8>>)>,
+    /// The drop description a target in another program set (#710).
+    described: Vec<(u64, DropDescription)>,
+    /// The drags a target's IDropTargetHelper wants an image of (#710).
+    wanted: Vec<u64>,
 }
 
 impl Asks {
     const fn new() -> Self {
-        Asks { live: Vec::new(), next: 0, asked: Vec::new(), answered: Vec::new() }
+        Asks { live: Vec::new(), next: 0, asked: Vec::new(), answered: Vec::new(), described: Vec::new(), wanted: Vec::new() }
     }
+}
+
+/// Drag `session`'s target set (or, None, took back) its drop description.
+fn set_description(session: u64, description: Option<DropDescription>) {
+    with_asks(|asks| {
+        asks.described.retain(|d| d.0 != session);
+        if let Some(description) = description {
+            asks.described.push((session, description));
+        }
+    });
+}
+
+fn description_of(session: u64) -> Option<DropDescription> {
+    with_asks(|asks| asks.described.iter().find(|d| d.0 == session).map(|d| d.1.clone()))
+}
+
+/// A target's IDropTargetHelper::DragEnter of drag `session`: the drag
+/// shows an image, the default one if its source gave none.
+fn want_image(session: u64) {
+    with_asks(|asks| {
+        if !asks.wanted.contains(&session) {
+            asks.wanted.push(session);
+        }
+    });
+}
+
+fn image_wanted(session: u64) -> bool {
+    with_asks(|asks| asks.wanted.contains(&session))
 }
 
 static ASKS: Mutex<Asks> = Mutex::new(Asks::new());
@@ -1454,6 +1711,8 @@ const ASK_WAIT_MS: u64 = 30_000;
 fn drag_over(session: u64) {
     with_asks(|asks| {
         asks.live.retain(|&(s, _)| s != session);
+        asks.described.retain(|d| d.0 != session);
+        asks.wanted.retain(|&s| s != session);
         let gone: Vec<u64> = asks.asked.iter().filter(|a| a.1 == session).map(|a| a.0).collect();
         asks.asked.retain(|a| a.1 != session);
         asks.answered.extend(gone.into_iter().map(|id| (id, None)));
@@ -1822,6 +2081,12 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
             }
             let bytes = clipboard::global_bytes(ctx, memory, handle).unwrap_or_default();
             let format = clipboard::format_of(ctx, cf);
+            // A drop description reaches the source of the drag, which
+            // shows it (#710).
+            let live = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&this).and_then(|s| s.live);
+            if let (Some(session), true) = (live, format == ClipFormat::Named(DROP_DESCRIPTION.into())) {
+                set_description(session, DropDescription::parse(&bytes));
+            }
             if let Some(snapshot) = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get_mut(&this) {
                 snapshot.entries.retain(|(f, _)| *f != format);
                 snapshot.entries.push((format, bytes));
@@ -1941,6 +2206,38 @@ pub fn helper_arg_count(name: &str) -> Option<usize> {
 #[derive(Default)]
 struct DragImages(std::collections::HashMap<u32, std::sync::Arc<crate::win32::cursor::PointerImage>>);
 
+/// IDragSourceHelper2::SetFlags' flags.
+#[derive(Default)]
+struct HelperFlags(u32);
+
+const DSH_ALLOWDROPDESCRIPTIONTEXT: u32 = 1;
+
+/// The data objects whose drags show drop descriptions (#710).
+#[derive(Default)]
+struct Describable(std::collections::HashSet<u32>);
+
+/// The source helper was given an image for `data`: its drag shows drop
+/// descriptions if the helper's flags let it.
+fn describable(ctx: &ApiContext, data: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    if shared.ext.get_mut::<HelperFlags>().0 & DSH_ALLOWDROPDESCRIPTIONTEXT != 0 {
+        shared.ext.get_mut::<Describable>().0.insert(data);
+    }
+}
+
+/// The drag a target's data object `data` is of: the source's drag in
+/// another program (a copy of its data object), or this program's own.
+fn drag_session_of(ctx: &ApiContext, data: u32) -> Option<u64> {
+    let live = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&data).map(|s| s.live);
+    match live {
+        Some(live) => live,
+        None => {
+            let me = ctx.shared.borrow().pid;
+            with_asks(|asks| asks.live.iter().rev().find(|l| l.1 == me).map(|l| l.0))
+        }
+    }
+}
+
 /// The drag image of data object `data`, if the source helper was given
 /// one for it.
 pub fn drag_image_of(ctx: &ApiContext, data: u32) -> Option<std::sync::Arc<crate::win32::cursor::PointerImage>> {
@@ -2048,6 +2345,7 @@ pub fn helper_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
                 eprintln!("[dragdrop] drag image {}x{} at {:?} for {:#x}, {see_through} pixels not opaque, the middle one {:#010x}", image.width, image.height, image.hot, args[2], image.pixels[image.pixels.len() / 2]);
             }
             ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.insert(args[2], std::sync::Arc::new(image));
+            describable(ctx, args[2]);
             S_OK
         }
         // InitializeFromWindow(window, &point, data object): the window
@@ -2063,21 +2361,40 @@ pub fn helper_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             let answered = crate::win32::user::send(ctx, memory, args[1], message, 0, info) != 0;
             let image = if answered { read_drag_image(ctx, memory, info) } else { None };
             ctx.shared.borrow_mut().heap.free(info);
+            // A window that draws none: the default image of what is
+            // dragged (#710).
+            let image = image.or_else(|| default_image(&clipboard::read_object(ctx, memory, args[3])));
             match image {
                 Some(image) => {
                     ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.insert(args[3], std::sync::Arc::new(image));
+                    describable(ctx, args[3]);
                     S_OK
                 }
                 None => E_FAIL,
             }
         }
-        // SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT): drop descriptions are not
-        // drawn; taken.
-        "SetFlags" => S_OK,
+        // SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT): the drags of the data
+        // objects it is given images for next show the drop descriptions
+        // their targets set (#710).
+        "SetFlags" => {
+            if trace() {
+                eprintln!("[dragdrop] the source helper's flags {:#x}", args[1]);
+            }
+            ctx.shared.borrow_mut().ext.get_mut::<HelperFlags>().0 = args[1];
+            S_OK
+        }
         // The target's side: the image is drawn by the dragging program
         // wherever the pointer is, so a target has nothing to do but hide
-        // it while it draws (Show(FALSE)) and show it again.
-        "DragEnter" | "DragLeave" | "DragOver" | "Drop" => S_OK,
+        // it while it draws (Show(FALSE)) and show it again. Its DragEnter
+        // (window, data object, point, effect) asks for an image: a drag
+        // whose source gave none shows the default one (#710).
+        "DragEnter" => {
+            if let Some(session) = drag_session_of(ctx, args[2]) {
+                want_image(session);
+            }
+            S_OK
+        }
+        "DragLeave" | "DragOver" | "Drop" => S_OK,
         "Show" => {
             let shared = ctx.shared.borrow();
             if shared.gui.shown.in_drag() {
@@ -3201,6 +3518,194 @@ mod tests {
         assert_eq!(helper_arg_count("DropTgtHelper_DragEnter"), Some(5));
         assert_eq!(helper_arg_count("DragSrcHelper_InitializeFromWindow"), Some(4));
         assert!(HELPER_METHODS.iter().all(|m| helper_arg_count(m).is_some()));
+    }
+
+    /// A DROPDESCRIPTION's bytes.
+    fn description_bytes(kind: i32, message: &str, insert: &str) -> Vec<u8> {
+        let mut bytes = kind.to_le_bytes().to_vec();
+        for text in [message, insert] {
+            let mut units: Vec<u16> = text.encode_utf16().collect();
+            units.resize(260, 0);
+            bytes.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        }
+        bytes
+    }
+
+    #[test]
+    fn a_drop_description_reads_as_windows_keeps_it() {
+        // #710: DROPDESCRIPTION { type, szMessage[260], szInsert[260] }; %1
+        // is where the insert goes; DROPIMAGE_INVALID or no text shows none.
+        let copy = DropDescription::parse(&description_bytes(1, "Copy to %1", "DROPTGT")).unwrap();
+        assert_eq!(copy, DropDescription { kind: 1, message: "Copy to %1".into(), insert: "DROPTGT".into() });
+        assert!(copy.shows());
+        assert_eq!(copy.parts(), [("Copy to ".to_string(), false), ("DROPTGT".to_string(), true)]);
+        let both = DropDescription { kind: 6, message: "%1 and %1!".into(), insert: "x".into() };
+        assert_eq!(both.parts(), [("x".to_string(), true), (" and ".to_string(), false), ("x".to_string(), true), ("!".to_string(), false)]);
+        assert!(!DropDescription::parse(&description_bytes(-1, "Copy to %1", "x")).unwrap().shows());
+        assert!(!DropDescription::parse(&description_bytes(1, "", "")).unwrap().shows());
+        assert_eq!(DropDescription::parse(&[1, 0]), None);
+        // The desktop's own, as Explorer's.
+        assert_eq!(shell_description(COPY).map(|d| d.parts()), Some(vec![("Copy to ".to_string(), false), ("Desktop".to_string(), true)]));
+        assert_eq!(shell_description(MOVE).map(|d| d.kind), Some(crate::win32::cursor::DROPIMAGE_MOVE));
+        assert_eq!(shell_description(DROPEFFECT_LINK).map(|d| d.message), Some("Create link in %1".to_string()));
+        assert_eq!(shell_description(DROPEFFECT_NONE), None);
+    }
+
+    #[test]
+    fn a_target_in_another_program_describes_the_drop_to_its_source() {
+        // #710: the target's SetData(DropDescription) on its copy of the
+        // data object reaches the source's drag; set again it replaces it.
+        let ctx = process(&[]);
+        let mut memory = guest(4, &Log::default(), vec![], COPY, S_OK, None, 0);
+        let object = snapshot_object(&ctx, &mut memory, vec![(ClipFormat::Standard(13), b"h\0i\0\0\0".to_vec())]);
+        snapshot_live(&ctx, object, 31);
+        let cf = clipboard::id_of(&ctx, &ClipFormat::Named(DROP_DESCRIPTION.into()));
+        let set = |memory: &mut Guest, kind: i32| {
+            let bytes = description_bytes(kind, "Copy to %1", "DROPTGT");
+            let handle = crate::win32::kernel32::global_alloc(&ctx, memory, true, 0x42, bytes.len() as u32);
+            let (data, _) = ctx.shared.borrow().heap.global_data(handle).unwrap();
+            memory.write_bytes(data, &bytes).unwrap();
+            memory.write_bytes(0x3800, &OleLayout { x64: false }.formatetc(cf, TYMED_HGLOBAL)).unwrap();
+            OleLayout { x64: false }.write_medium(memory, 0x3900, TYMED_HGLOBAL, handle);
+            data_method(&ctx, memory, "SetData", &[object, 0x3800, 0x3900, 1])
+        };
+        assert_eq!(set(&mut memory, 1), S_OK);
+        assert_eq!(description_of(31).map(|d| (d.kind, d.insert)), Some((1, "DROPTGT".to_string())));
+        assert_eq!(set(&mut memory, -1), S_OK);
+        assert_eq!(description_of(31).map(|d| d.kind), Some(-1));
+        // Its drag over: forgotten.
+        drag_over(31);
+        assert_eq!(description_of(31), None);
+        // A copy of no program's drag (the shell's files) tells nobody.
+        let other = snapshot_object(&ctx, &mut memory, Vec::new());
+        assert_eq!(data_method(&ctx, &mut memory, "Release", &[object]), 0);
+        let _ = other;
+    }
+
+    /// A drag of this program's, as DoDragDrop's loop has it, over
+    /// `current`.
+    fn drag_state(ctx: &ApiContext, current: Current, image: Option<crate::win32::cursor::PointerImage>, describes: bool) -> Drag {
+        let cell = ctx.shared.borrow_mut().heap.alloc(4).unwrap();
+        Drag {
+            data: DATA,
+            source: Some(SOURCE),
+            allowed: COPY,
+            effect: COPY,
+            calls: Calls { cell },
+            escape: false,
+            keys: MK_LBUTTON,
+            at: (50, 50),
+            under: Under::None,
+            current,
+            copy: Some(file_entries(&["C:\\a.txt", "C:\\b.txt"])),
+            session: 41,
+            result: DRAGDROP_S_CANCEL,
+            done: false,
+            image: image.map(std::sync::Arc::new),
+            describes,
+            described: None,
+        }
+    }
+
+    #[test]
+    fn the_source_shows_the_drop_description_its_target_gives_if_it_lets_it() {
+        // #710: a source whose helper was told DSH_ALLOWDROPDESCRIPTIONTEXT
+        // shows the description under the pointer, beside its image; over
+        // the desktop, the shell's "Copy to Desktop"; without the flag,
+        // the image alone.
+        let ctx = process(&[]);
+        let mut memory = guest(4, &Log::default(), vec![], COPY, S_OK, None, 0);
+        let shown = ctx.shared.borrow().gui.shown.share();
+        ctx.shared.borrow().gui.shown.set_in_drag(true);
+        let base = crate::win32::cursor::PointerImage { width: 2, height: 2, hot: (1, 1), pixels: vec![0xFFFF_0000; 4] };
+        let mut drag = drag_state(&ctx, Current::Remote { pid: 9, hwnd: 0x99 }, Some(base.clone()), true);
+        ctx.shared.borrow().gui.shown.set_drag_image(drag.image.clone());
+        set_description(41, Some(DropDescription { kind: 1, message: "Copy to %1".into(), insert: "DROPTGT".into() }));
+        drag.show_image(&ctx, &mut memory);
+        let image = shown.pointer().drag.expect("an image");
+        let (lx, ly) = crate::win32::cursor::DESCRIPTION_AT;
+        assert_eq!(image.pixel_at((0, 0), lx, ly), Some(0xFF7D_A2CE), "the label's border at its place");
+        assert_eq!(image.pixel_at((0, 0), -1, -1), Some(0xFFFF_0000), "the image where it was");
+        assert!(image.width > 60, "with its text: {}", image.width);
+        // Taken back: the image alone again.
+        set_description(41, None);
+        drag.show_image(&ctx, &mut memory);
+        assert_eq!(shown.pointer().drag.as_deref(), Some(&base));
+        // Over the desktop: the shell's description.
+        drag.current = Current::Shell;
+        drag.show_image(&ctx, &mut memory);
+        assert_eq!(drag.described.as_ref().map(|d| d.insert.as_str()), Some("Desktop"));
+        // A source that did not allow it: never.
+        let mut plain = drag_state(&ctx, Current::Shell, Some(base.clone()), false);
+        ctx.shared.borrow().gui.shown.set_drag_image(plain.image.clone());
+        plain.show_image(&ctx, &mut memory);
+        assert_eq!(plain.described, None);
+        assert_eq!(shown.pointer().drag.as_deref(), Some(&base));
+        ctx.shared.borrow().gui.shown.set_in_drag(false);
+    }
+
+    #[test]
+    fn a_drag_without_an_image_shows_the_default_one_a_target_helper_asks_for() {
+        // #710: IDropTargetHelper::DragEnter of a drag whose source gave
+        // no image: the default one, of what it offers (two files).
+        let ctx = process(&[]);
+        let mut memory = guest(4, &Log::default(), vec![], COPY, S_OK, None, 0);
+        let shown = ctx.shared.borrow().gui.shown.share();
+        ctx.shared.borrow().gui.shown.set_in_drag(true);
+        let mut drag = drag_state(&ctx, Current::Remote { pid: 9, hwnd: 0x99 }, None, false);
+        drag.show_image(&ctx, &mut memory);
+        assert!(shown.pointer().drag.is_none(), "not asked for: none");
+        // The target's helper, in another program: its copy is of drag 41.
+        let object = snapshot_object(&ctx, &mut memory, Vec::new());
+        snapshot_live(&ctx, object, 41);
+        assert_eq!(drag_session_of(&ctx, object), Some(41));
+        assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_DragEnter", &[0x3104, 0x40, object, 0x3000, COPY]), S_OK);
+        drag.show_image(&ctx, &mut memory);
+        let image = shown.pointer().drag.expect("the default image");
+        assert_eq!((image.width, image.height), (35, 35), "two pages");
+        assert_eq!(image.hot, (19, 16));
+        // A target of this program asks with the source's own object.
+        with_asks(|asks| asks.live.push((42, ctx.shared.borrow().pid)));
+        assert_eq!(drag_session_of(&ctx, DATA), Some(42));
+        drag_over(42);
+        drag_over(41);
+        ctx.shared.borrow().gui.shown.set_in_drag(false);
+    }
+
+    #[test]
+    fn the_default_drag_image_is_a_page_for_each_file() {
+        assert_eq!(default_image(&[]), None);
+        let one = default_image(&file_entries(&["C:\\a.txt"])).unwrap();
+        assert_eq!((one.width, one.height, one.hot), (32, 32, (16, 16)));
+        assert_eq!(one.pixels[0], 0, "see-through around the page");
+        assert_eq!(one.pixels[(15 * 32 + 16) as usize], 0xFFFF_FFFF, "white in the middle");
+        assert_eq!(one.pixels[(16 * 32 + 16) as usize], 0xFFA0_B4C8, "a line of text");
+        let five = default_image(&file_entries(&["C:\\1", "C:\\2", "C:\\3", "C:\\4", "C:\\5"])).unwrap();
+        assert_eq!((five.width, five.height), (38, 38), "three pages at most");
+        assert_eq!(five.pixels[(37 * 38 + 37) as usize], 0xFF2F_7ED8, "the number's badge");
+    }
+
+    #[test]
+    fn initialize_from_window_without_an_answer_gives_the_default_image() {
+        // #710: a window that does not answer DI_GETDRAGIMAGE (a plain
+        // one, here 0x40 with no window procedure): the default image of
+        // what the data object offers; the drag shows descriptions when
+        // the flag was set first.
+        let ctx = process(&[]);
+        let text: Vec<u8> = "hello\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let offered = vec![(clipboard::CF_UNICODETEXT, text)];
+        let handles = globals(&ctx, &offered);
+        let mut memory = guest_offering(4, &Log::default(), vec![], COPY, S_OK, offered, Vec::new(), handles);
+        memory.write_bytes(0x3000, &IID_IDRAGSOURCEHELPER2).unwrap();
+        assert_eq!(create_helper(&ctx, &mut memory, 0, 0x3000, 0x3100), S_OK);
+        let source = memory.read_u32(0x3100).unwrap();
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_SetFlags", &[source, 1]), S_OK);
+        memory.write_u32(0x3300, 5).unwrap();
+        let hr = helper_method(&ctx, &mut memory, "DragSrcHelper_InitializeFromWindow", &[source, 0x40, 0x3300, DATA]);
+        assert_eq!(hr, S_OK);
+        assert!(drag_image_of(&ctx, DATA).is_some());
+        assert!(ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.contains(&DATA));
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_InitializeFromWindow", &[source, 0x1234, 0x3300, DATA]), E_FAIL, "no such window");
     }
 
     #[test]

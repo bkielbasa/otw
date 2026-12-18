@@ -255,6 +255,13 @@ impl Published {
         self.mark_layer_changed();
     }
 
+    /// The drag image changed while the drag goes on (a drop description
+    /// came or went, #710): shown or hidden as it was.
+    pub fn replace_drag_image(&self, image: Option<Arc<PointerImage>>) {
+        *self.0.drag_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = image;
+        self.mark_layer_changed();
+    }
+
     /// IDropTargetHelper::Show: the drag image shown (true) or hidden
     /// while a target draws.
     pub fn show_drag_image(&self, shown: bool) {

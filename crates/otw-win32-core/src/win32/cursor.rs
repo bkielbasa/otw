@@ -486,6 +486,165 @@ impl PointerImage {
     }
 }
 
+/// DROPIMAGETYPE: the icon a drop description shows (#710).
+pub const DROPIMAGE_INVALID: i32 = -1;
+pub const DROPIMAGE_NONE: i32 = 0;
+pub const DROPIMAGE_COPY: i32 = 1;
+pub const DROPIMAGE_MOVE: i32 = 2;
+pub const DROPIMAGE_LINK: i32 = 4;
+pub const DROPIMAGE_LABEL: i32 = 6;
+pub const DROPIMAGE_WARNING: i32 = 7;
+pub const DROPIMAGE_NOIMAGE: i32 = 8;
+
+/// Where a drop description's label is, from the pointer: below it and
+/// to its right, as Windows shows it.
+pub const DESCRIPTION_AT: (i32, i32) = (12, 20);
+const LABEL_BORDER: u32 = 0xFF7D_A2CE;
+const LABEL_FILL: u32 = 0xFFEE_F4FC;
+const LABEL_TEXT: u32 = 0xFF00_0000;
+/// The insert (`%1`: where it goes) stands out, as Windows draws it.
+const LABEL_INSERT: u32 = 0xFF1F_5FB0;
+
+impl PointerImage {
+    /// A drag image (`base`; None: none) with a drop description's label
+    /// under the pointer (#710): the icon of `kind` (copy, move, link, no
+    /// drop, warning; none for a label or no image) and the text, given
+    /// in parts, the ones that are the insert highlighted.
+    pub fn described(base: Option<&PointerImage>, kind: i32, parts: &[(String, bool)]) -> PointerImage {
+        let face = crate::win32::gfx::pick_face(13, false);
+        let glyph = matches!(kind, DROPIMAGE_NONE | DROPIMAGE_COPY | DROPIMAGE_MOVE | DROPIMAGE_LINK | DROPIMAGE_WARNING);
+        let bytes: Vec<(Vec<u8>, bool)> = parts.iter().map(|(text, insert)| (text.chars().map(|c| if c.is_ascii() && !c.is_ascii_control() { c as u8 } else { b'?' }).collect(), *insert)).collect();
+        let text_width: i32 = bytes.iter().flat_map(|(b, _)| b.iter()).map(|&b| face.advance(b)).sum();
+        let height = face.height.max(16) + 6;
+        let text_x = if glyph { 5 + 16 + 4 } else { 6 };
+        let width = text_x + text_width + 7;
+        // The label's pixels.
+        let mut label = vec![LABEL_FILL; (width * height) as usize];
+        for x in 0..width {
+            label[x as usize] = LABEL_BORDER;
+            label[((height - 1) * width + x) as usize] = LABEL_BORDER;
+        }
+        for y in 0..height {
+            label[(y * width) as usize] = LABEL_BORDER;
+            label[(y * width + width - 1) as usize] = LABEL_BORDER;
+        }
+        if glyph {
+            let top = (height - 16) / 2;
+            for (index, pixel) in effect_glyph(kind).into_iter().enumerate() {
+                if pixel >> 24 != 0 {
+                    label[((top + index as i32 / 16) * width + 5 + index as i32 % 16) as usize] = pixel;
+                }
+            }
+        }
+        let mut pen = text_x;
+        let text_y = (height - face.height) / 2;
+        for (text, insert) in &bytes {
+            for &byte in text {
+                for gy in 0..face.height {
+                    for gx in 0..face.advance(byte) {
+                        if face.pixel(byte, gx, gy) {
+                            label[((text_y + gy) * width + pen + gx) as usize] = if *insert { LABEL_INSERT } else { LABEL_TEXT };
+                        }
+                    }
+                }
+                pen += face.advance(byte);
+            }
+        }
+        // Both, from the pointer: the drag image at its own hot spot, the
+        // label at DESCRIPTION_AT.
+        let (lx, ly) = DESCRIPTION_AT;
+        let (mut x0, mut y0, mut x1, mut y1) = (lx, ly, lx + width, ly + height);
+        if let Some(base) = base {
+            x0 = x0.min(-base.hot.0);
+            y0 = y0.min(-base.hot.1);
+            x1 = x1.max(base.width - base.hot.0);
+            y1 = y1.max(base.height - base.hot.1);
+        }
+        let (w, h) = (x1 - x0, y1 - y0);
+        let mut pixels = vec![0u32; (w * h) as usize];
+        if let Some(base) = base {
+            for (index, &pixel) in base.pixels.iter().enumerate() {
+                let (x, y) = (index as i32 % base.width - base.hot.0 - x0, index as i32 / base.width - base.hot.1 - y0);
+                pixels[(y * w + x) as usize] = pixel;
+            }
+        }
+        for (index, &pixel) in label.iter().enumerate() {
+            let (x, y) = (index as i32 % width + lx - x0, index as i32 / width + ly - y0);
+            pixels[(y * w + x) as usize] = pixel;
+        }
+        PointerImage { width: w, height: h, hot: (-x0, -y0), pixels }
+    }
+}
+
+/// The 16 x 16 icon of a drop description's `kind`: a round badge, blue
+/// with a plus (copy), an arrow (move) or a bent arrow (link); red with a
+/// bar (no drop); amber with "!" (warning).
+fn effect_glyph(kind: i32) -> Vec<u32> {
+    const WHITE: u32 = 0xFFFF_FFFF;
+    let fill = match kind {
+        DROPIMAGE_NONE => 0xFFD0_3030,
+        DROPIMAGE_WARNING => 0xFFE0_A000,
+        _ => 0xFF2F_7ED8,
+    };
+    let mut pixels = vec![0u32; 256];
+    for y in 0..16 {
+        for x in 0..16 {
+            let (dx, dy) = (x * 2 - 15, y * 2 - 15);
+            if dx * dx + dy * dy <= 15 * 15 {
+                pixels[(y * 16 + x) as usize] = fill;
+            }
+        }
+    }
+    let mut put = |x: i32, y: i32| pixels[(y * 16 + x) as usize] = WHITE;
+    match kind {
+        DROPIMAGE_COPY => {
+            for i in 4..12 {
+                put(i, 7);
+                put(i, 8);
+                put(7, i);
+                put(8, i);
+            }
+        }
+        DROPIMAGE_MOVE => {
+            for i in 4..12 {
+                put(i, 7);
+                put(i, 8);
+            }
+            for i in 0..4 {
+                put(8 + i, 4 + i);
+                put(8 + i, 11 - i);
+            }
+        }
+        DROPIMAGE_LINK => {
+            for i in 0..6 {
+                put(5 + i, 10 - i);
+                put(6 + i, 10 - i);
+            }
+            for i in 7..12 {
+                put(i, 4);
+                put(11, i - 3);
+            }
+        }
+        DROPIMAGE_NONE => {
+            for i in 4..12 {
+                put(i, 7);
+                put(i, 8);
+            }
+        }
+        _ => {
+            for i in 3..10 {
+                put(7, i);
+                put(8, i);
+            }
+            put(7, 11);
+            put(8, 11);
+            put(7, 12);
+            put(8, 12);
+        }
+    }
+    pixels
+}
+
 /// The `RT_CURSOR` id of a cursor group (`RT_GROUP_CURSOR`: a
 /// `GRPICONDIR` whose entries give a width and twice the height in
 /// WORDs) whose image Windows takes for a `size`-pixel cursor: the
