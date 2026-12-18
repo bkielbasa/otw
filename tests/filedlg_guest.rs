@@ -10,7 +10,15 @@
 //! CDN_FILEOK keeps the dialog up; too small an lpstrFile is
 //! FNERR_BUFFERTOOSMALL with the size needed; a template's controls go
 //! below the standard ones; the current directory follows the choice
-//! unless OFN_NOCHANGEDIR.
+//! unless OFN_NOCHANGEDIR. #748: CDM_GETFOLDERIDLIST gives the folder's
+//! item ID list; OFN_NOREADONLYRETURN refuses a read-only file with a
+//! message box and the dialog stays up; a file open without sharing is a
+//! sharing violation the hook answers (CDN_SHAREVIOLATION), none with
+//! OFN_SHAREAWARE; an old-style template is the whole dialog, and several
+//! files come back with 8.3 names for names with spaces, which open the
+//! files. #749: an IFileOpenDialog's sink hears its folder and type as it
+//! comes up, finds its window through IOleWindow, and gets OnFileOk while
+//! it is up: S_FALSE keeps it up for another name.
 
 const FILEDLG_EXE: &[u8] = include_bytes!("../binaries/guests/FILEDLG.EXE");
 const FILEDLG32_EXE: &[u8] = include_bytes!("../binaries/guests/FILEDLG32.EXE");
@@ -22,6 +30,12 @@ fn a_programs_hooks_drive_the_file_dialogs_as_on_windows() {
         let drive = std::env::temp_dir().join(format!("otw-filedlg-{}-{exe}", std::process::id()));
         let _ = std::fs::remove_dir_all(&drive);
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
+        // A read-only file (OTW keeps no attributes of its own).
+        std::fs::create_dir_all(drive.join("FDTEST")).unwrap();
+        std::fs::write(drive.join("FDTEST").join("ro.txt"), b"x").unwrap();
+        let mut permissions = std::fs::metadata(drive.join("FDTEST").join("ro.txt")).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(drive.join("FDTEST").join("ro.txt"), permissions).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
@@ -36,13 +50,15 @@ fn a_programs_hooks_drive_the_file_dialogs_as_on_windows() {
         let _ = std::fs::remove_dir_all(&drive);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
-        let cases = ["multi ", "reject ", "small ", "old ", "template ", "end "];
+        let cases = ["multi ", "idlist ", "reject ", "small ", "old ", "template ", "readonly ", "share ", "shareaware ", "old31 ", "item ", "end "];
         let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| cases.iter().any(|c| l.starts_with(c))).collect();
         let expected = [
             "multi init-lparam-is-ofn 1",
             "multi initdone-from-parent 1",
             "multi folder-size a",
             "multi folder C:\\FDTEST",
+            "idlist same-size 1",
+            "idlist path C:\\FDTEST",
             "multi types-visible 0",
             "multi folderchange 1",
             "multi selchange 1",
@@ -72,9 +88,40 @@ fn a_programs_hooks_drive_the_file_dialogs_as_on_windows() {
             "template preview-below-ok 1",
             "template result 0",
             "template error 0",
+            "readonly fileok C:\\FDTEST\\b.txt",
+            "readonly result 1",
+            "readonly boxes 1",
+            "readonly file C:\\FDTEST\\b.txt",
+            "share violation-file C:\\FDTEST\\busy.txt",
+            "share result 1",
+            "share violations 1",
+            "share file C:\\FDTEST\\busy.txt",
+            "shareaware result 1",
+            "shareaware violations 0",
+            "shareaware file C:\\FDTEST\\busy.txt",
+            "old31 init-lparam-is-ofn 1",
+            "old31 own-static 1",
+            "old31 folders-list 1",
+            "old31 files 6",
+            "old31 folder c:\\fdtest",
+            "old31 spec *.*",
+            "old31 result 1",
+            "old31 file C:\\FDTEST MYFILE~1.TXT a.txt",
+            "old31 short-opens 1",
+            "item created 1",
+            "item window 1",
+            "item fileok-first C:\\FDTEST\\a.txt",
+            "item fileok-second C:\\FDTEST\\b.txt",
+            "item show 0",
+            "item fileoks 2",
+            "item folderchanging 1",
+            "item folderchange 1",
+            "item typechange 1",
+            "item result C:\\FDTEST\\b.txt",
             "end done 0",
         ];
         assert_eq!(lines, expected, "{context}");
+        assert!(context.contains("This file is set to read-only."), "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }
 }
