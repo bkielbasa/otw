@@ -1,5 +1,6 @@
 //! Unicode's bidirectional algorithm (UAX #9) with the explicit
-//! formatting characters, for ScriptItemize (#799): embeddings and
+//! formatting characters, for ScriptItemize (#799) and DirectWrite's
+//! AnalyzeBidi (#808, #813; `analyzer::bidi_resolve`): embeddings and
 //! overrides (LRE, RLE, LRO, RLO, PDF: rules X1-X8), isolates (LRI, RLI,
 //! FSI, PDI: X5a-X6a), the level runs chained into isolating run
 //! sequences (X10, BD13) each resolved on its own with its sos and eos;
@@ -15,9 +16,16 @@
 //! (European digits before any strong letter are Arabic numbers, #807).
 //!
 //! Within a sequence the weak, neutral and implicit rules are the ones
-//! `analyzer::bidi_levels_with` applies to a whole paragraph (its W1,
-//! W4 and neutral quirks included), so text without explicit
-//! formatting gets the very levels it did.
+//! the analyzer applied to a whole paragraph before (its W1, W4 and
+//! neutral quirks included), so text without explicit formatting or
+//! brackets gets the very levels it did.
+//!
+//! DirectWrite's AnalyzeBidi (`Options::direct_write`) differs where
+//! Windows does, as Wine's dwrite tests (dlls/dwrite/tests/analyzer.c,
+//! test_AnalyzeBidi, which pass on Windows) show: the isolates are
+//! neutrals there ("RLI a b PDI" all at level 0, explicit levels too),
+//! and an embedding code at the end keeps the level before it ("LRE a b
+//! PDF": 0 2 2 2).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -162,14 +170,20 @@ pub struct Options {
     /// SCRIPT_STATE's fArabicNumContext: the strong text before the
     /// paragraph is Arabic (rule W2).
     pub arabic_context: bool,
+    /// DirectWrite's AnalyzeBidi: LRI, RLI, FSI and PDI are neutrals (no
+    /// isolates), and rule L1 leaves the embedding codes at the end.
+    pub direct_write: bool,
 }
 
 /// The resolved paragraph: each code unit's level, its strength as
 /// Uniscribe's itemizer reads it (2 strong, 1 weak, 0 neutral), and
-/// whether an override (fOverrideDirection, LRO or RLO) holds it.
+/// whether an override (fOverrideDirection, LRO or RLO) holds it; and
+/// its explicit level (rules X1-X8: an embedding or override code's the
+/// one it starts, PDF's the one it ends), AnalyzeBidi's explicitLevel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resolved {
     pub levels: Vec<u8>,
+    pub explicit: Vec<u8>,
     pub strengths: Vec<u8>,
     pub overridden: Vec<bool>,
 }
@@ -220,6 +234,11 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     let base = options.base.min(MAX_DEPTH);
     // The classes: the characters', or the caller's.
     let mut types: Vec<Class> = points.iter().map(|&(_, code, _)| class(code, options.legacy)).collect();
+    if options.direct_write {
+        for t in types.iter_mut().filter(|t| matches!(t, LRI | RLI | FSI | PDI)) {
+            *t = ON;
+        }
+    }
     let mut sos_given = None;
     let mut eos_given = None;
     if let Some(given) = &options.classes {
@@ -293,6 +312,9 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                 let level = if rtl { (top.level + 1) | 1 } else { (top.level + 2) & !1 };
                 levels[i] = top.level;
                 if level <= MAX_DEPTH && overflow_isolates == 0 && overflow_embeddings == 0 {
+                    // Its explicit level: the one it starts (X9 removes
+                    // it; its resolved level is set at the end).
+                    levels[i] = level;
                     let over = match types[i] {
                         RLO => Some(R),
                         LRO => Some(L),
@@ -361,6 +383,8 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
             }
         }
     }
+
+    let explicit = levels.clone();
 
     // fNeutralOverride, fNumericOverride: strong in their embedding's
     // direction.
@@ -473,7 +497,9 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                 levels[i] = base;
                 trailing = true;
             }
-            WS | BN | LRE | RLE | LRO | RLO | PDF | LRI | RLI | FSI | PDI if trailing => levels[i] = base,
+            WS | BN | LRI | RLI | FSI | PDI if trailing => levels[i] = base,
+            LRE | RLE | LRO | RLO | PDF if trailing && !options.direct_write => levels[i] = base,
+            LRE | RLE | LRO | RLO | PDF if trailing => {}
             _ => trailing = false,
         }
     }
@@ -485,6 +511,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
         };
         for _ in 0..units {
             out.levels.push(levels[k]);
+            out.explicit.push(explicit[k]);
             out.strengths.push(s);
             out.overridden.push(overridden[k]);
         }

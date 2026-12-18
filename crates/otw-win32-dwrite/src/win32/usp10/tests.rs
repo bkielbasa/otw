@@ -663,8 +663,8 @@ fn legacy_bidi_class_makes_plus_and_minus_neutral() {
     // "1+2" after Hebrew in a left-to-right paragraph: '+' between two
     // European digits is one of them, as a legacy neutral it is not.
     let text = w("\u{5e9}1+2");
-    assert_eq!(analyzer::bidi_levels_with(&text, false, false), [1, 2, 2, 2]);
-    assert_eq!(analyzer::bidi_levels_with(&text, false, true), [1, 2, 1, 2]);
+    assert_eq!(analyzer::bidi_resolve(&text, false, false).levels, [1, 2, 2, 2]);
+    assert_eq!(analyzer::bidi_resolve(&text, false, true).levels, [1, 2, 1, 2]);
 }
 
 #[test]

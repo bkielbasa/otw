@@ -46,7 +46,7 @@ fn without_explicit_codes_the_full_algorithm_is_the_analyzers() {
         for rtl in [false, true] {
             for legacy in [false, true] {
                 let options = Options { base: u8::from(rtl), legacy, ..Options::default() };
-                assert_eq!(bidi::resolve(&w(text), &options).levels, analyzer::bidi_levels_with(&w(text), rtl, legacy), "{text:?} rtl {rtl} legacy {legacy}");
+                assert_eq!(bidi::resolve(&w(text), &options).levels, analyzer::bidi_resolve(&w(text), rtl, legacy).levels, "{text:?} rtl {rtl} legacy {legacy}");
                 assert_eq!(bidi::resolve(&w(text), &options).strengths, analyzer::bidi_strengths(&w(text), legacy), "{text:?}");
             }
         }

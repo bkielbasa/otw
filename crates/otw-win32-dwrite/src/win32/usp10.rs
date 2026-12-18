@@ -25,7 +25,7 @@
 //! table ScriptGetProperties gives), Latin split from its digits and
 //! punctuation, spaces kept with the item before them, a control
 //! character an item of its own; with SCRIPT_CONTROL and SCRIPT_STATE,
-//! by bidi levels too (`analyzer::bidi_levels_with`: the paragraph's
+//! by bidi levels too (`bidi::resolve`, shared with DirectWrite: the paragraph's
 //! level, fOverrideDirection, fLegacyBidiClass, fMergeNeutralItems,
 //! numbers at level 2, fDigitSubstitute's national digits), its items
 //! laid out by ScriptLayout. Shaping starts with a glyph per character
@@ -934,6 +934,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
             classes: classes.map(|c| c.iter().copied().chain(core::iter::repeat(0)).take(n).collect()),
             brackets,
             arabic_context: controls.arabic_num_context(),
+            direct_write: false,
         };
         let resolved = bidi::resolve(text, &options(controls.override_direction()));
         let natural = if controls.override_direction() { bidi::resolve(text, &options(false)).levels } else { resolved.levels.clone() };
@@ -947,7 +948,9 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         }
     } else if bidi {
         let natural = {
-            let mut l = analyzer::bidi_levels_with(text, base_level & 1 != 0, legacy);
+            // No explicit codes, and no brackets rule N0 would pair.
+            let options = bidi::Options { base: base_level & 1, legacy, ..Default::default() };
+            let mut l = bidi::resolve(text, &options).levels;
             let raise = base_level & !1;
             l.iter_mut().for_each(|v| *v += raise);
             l
@@ -3449,8 +3452,8 @@ impl crate::win32::dlls::Dll for Uniscribe {
 }
 
 mod arabic;
-pub mod bidi;
-mod brackets;
+/// The bidi algorithm, shared with DirectWrite's analyzer (`dwrite::bidi`).
+pub use super::dwrite::bidi;
 pub mod opentype;
 pub mod shaping;
 

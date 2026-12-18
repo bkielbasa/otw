@@ -250,7 +250,7 @@ pub(super) fn script_properties(script: u16) -> (&'static [u8; 4], u32, u32, u32
     }
 }
 
-// ── Bidi levels (Unicode's algorithm for one paragraph, no embeddings) ──
+// ── Bidi classes and levels (Unicode's algorithm for one paragraph) ──
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Bidi {
@@ -296,12 +296,6 @@ fn bidi_class(code: u32) -> Bidi {
     }
 }
 
-/// The resolved bidi level of each code unit of a paragraph whose
-/// direction is right to left (`rtl`) or left to right.
-pub(crate) fn bidi_levels(text: &[u16], rtl: bool) -> Vec<u8> {
-    bidi_levels_with(text, rtl, false)
-}
-
 /// A character's bidi class as Uniscribe's SCRIPT_CONTROL
 /// fLegacyBidiClass sees it: '+' and '-' neutral, not separators.
 pub(crate) fn bidi_class_as(code: u32, legacy: bool) -> Bidi {
@@ -329,143 +323,16 @@ pub(crate) fn bidi_strengths(text: &[u16], legacy: bool) -> Vec<u8> {
     out
 }
 
-/// `bidi_levels`, with SCRIPT_CONTROL's fLegacyBidiClass (`legacy`).
-pub(crate) fn bidi_levels_with(text: &[u16], rtl: bool, legacy: bool) -> Vec<u8> {
-    use Bidi::*;
-    let base: u8 = u8::from(rtl);
-    let base_dir = if rtl { R } else { L };
-    let points = code_points(text);
-    let n = points.len();
-    let mut types: Vec<Bidi> = points.iter().map(|&(_, code, _)| bidi_class_as(code, legacy)).collect();
-    let original = types.clone();
-    // The characters the rules look at: all but BN (X9).
-    let live: Vec<usize> = (0..n).filter(|&i| types[i] != BN).collect();
-    // W1: a mark takes the type before it (a neutral after a separator).
-    let mut previous = base_dir;
-    for &i in &live {
-        if types[i] == NSM {
-            types[i] = if matches!(previous, B | S | WS) { ON } else { previous };
-        }
-        previous = types[i];
-    }
-    // W2: European digits after Arabic letters are Arabic; W3: AL is R.
-    let mut strong = base_dir;
-    for &i in &live {
-        match types[i] {
-            L | R | AL => strong = types[i],
-            EN if strong == AL => types[i] = AN,
-            _ => {}
-        }
-    }
-    for &i in &live {
-        if types[i] == AL {
-            types[i] = R;
-        }
-    }
-    // W4: one separator between two numbers of a kind joins them.
-    for k in 1..live.len().saturating_sub(1) {
-        let (a, i, b) = (types[live[k - 1]], types[live[k]], types[live[k + 1]]);
-        if a == EN && b == EN && matches!(i, ES | CS) {
-            types[live[k]] = EN;
-        } else if a == AN && b == AN && i == CS {
-            types[live[k]] = AN;
-        }
-    }
-    // W5: terminators next to European digits are digits.
-    let mut k = 0;
-    while k < live.len() {
-        if types[live[k]] == ET {
-            let start = k;
-            while k < live.len() && types[live[k]] == ET {
-                k += 1;
-            }
-            let touches = (start > 0 && types[live[start - 1]] == EN) || (k < live.len() && types[live[k]] == EN);
-            if touches {
-                for &i in &live[start..k] {
-                    types[i] = EN;
-                }
-            }
-        } else {
-            k += 1;
-        }
-    }
-    // W6: the separators and terminators left are neutral; W7: European
-    // digits after left-to-right text are left to right.
-    for &i in &live {
-        if matches!(types[i], ES | ET | CS) {
-            types[i] = ON;
-        }
-    }
-    let mut strong = base_dir;
-    for &i in &live {
-        match types[i] {
-            L | R => strong = types[i],
-            EN if strong == L => types[i] = L,
-            _ => {}
-        }
-    }
-    // N1, N2: neutrals between text of one direction go that way (digits
-    // count as right to left), else the paragraph's.
-    let direction = |t: Bidi| match t {
-        L => Some(L),
-        R | EN | AN => Some(R),
-        _ => None,
-    };
-    let mut k = 0;
-    while k < live.len() {
-        if direction(types[live[k]]).is_none() {
-            let start = k;
-            while k < live.len() && direction(types[live[k]]).is_none() {
-                k += 1;
-            }
-            let before = if start == 0 { base_dir } else { direction(types[live[start - 1]]).unwrap_or(base_dir) };
-            let after = if k == live.len() { base_dir } else { direction(types[live[k]]).unwrap_or(base_dir) };
-            let resolved = if before == after { before } else { base_dir };
-            for &i in &live[start..k] {
-                types[i] = resolved;
-            }
-        } else {
-            k += 1;
-        }
-    }
-    // I1, I2: the implicit levels.
-    let mut levels: Vec<u8> = types
-        .iter()
-        .map(|&t| match (base % 2, t) {
-            (0, R) => base + 1,
-            (0, AN | EN) => base + 2,
-            (1, L | EN | AN) => base + 1,
-            _ => base,
-        })
-        .collect();
-    // BN takes the level of the character before it (the paragraph's at
-    // the start).
-    let mut level = base;
-    for i in 0..n {
-        if original[i] == BN {
-            levels[i] = level;
-        } else {
-            level = levels[i];
-        }
-    }
-    // L1: separators, and whitespace before them and at the end, are at
-    // the paragraph's level.
-    let mut trailing = true;
-    for i in (0..n).rev() {
-        match original[i] {
-            B | S => {
-                levels[i] = base;
-                trailing = true;
-            }
-            WS | BN if trailing => levels[i] = base,
-            _ => trailing = false,
-        }
-    }
-    let mut out = Vec::with_capacity(text.len());
-    for (i, &(_, _, units)) in points.iter().enumerate() {
-        out.extend(core::iter::repeat_n(levels[i], units));
-    }
-    out
+/// AnalyzeBidi's resolution of a paragraph whose direction is right to
+/// left (`rtl`) or left to right (`super::bidi`; `legacy`: Uniscribe's
+/// fLegacyBidiClass): the directional marks LRM, RLM and ALM strong,
+/// the embeddings and overrides by rules X1-X8 (#808), paired brackets
+/// by rule N0 (#813); the isolates neutral, as Windows' DirectWrite has
+/// them. Text without those gets the levels Unicode's weak, neutral and
+/// implicit rules give the whole paragraph, as before.
+pub(crate) fn bidi_resolve(text: &[u16], rtl: bool, legacy: bool) -> super::bidi::Resolved {
+    let options = super::bidi::Options { base: u8::from(rtl), legacy, brackets: true, direct_write: true, ..Default::default() };
+    super::bidi::resolve(text, &options)
 }
 
 // ── Line breakpoints (Unicode's line breaking, simplified) ──
@@ -1014,15 +881,17 @@ fn analyze_bidi(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, pos
     // DWRITE_READING_DIRECTION_RIGHT_TO_LEFT is 1.
     let rtl = program_call(memory, source, GET_PARAGRAPH_READING_DIRECTION, &[]) == Some(1);
     let text = source_text(ctx, memory, source, position, length);
-    let levels = bidi_levels(&text, rtl);
-    let explicit = u64::from(rtl);
+    // A run per explicit and resolved level (Wine's AnalyzeBidi; its
+    // tests, which pass on Windows, split "a LRE PDF b" in three).
+    let resolved = bidi_resolve(&text, rtl, false);
+    let (levels, explicit) = (resolved.levels, resolved.explicit);
     let mut start = 0;
     while start < levels.len() {
         let mut end = start + 1;
-        while end < levels.len() && levels[end] == levels[start] {
+        while end < levels.len() && levels[end] == levels[start] && explicit[end] == explicit[start] {
             end += 1;
         }
-        let args = [u64::from(position) + start as u64, (end - start) as u64, explicit, u64::from(levels[start])];
+        let args = [u64::from(position) + start as u64, (end - start) as u64, u64::from(explicit[start]), u64::from(levels[start])];
         if let Some(hr) = sink_failed(program_call(memory, sink, SET_BIDI_LEVEL, &args)) {
             return hr;
         }
@@ -1235,7 +1104,7 @@ mod tests {
 
     /// Bidi runs: (first unit, units, level).
     fn bidi_runs(text: &str, rtl: bool) -> Vec<(usize, usize, u8)> {
-        let levels = bidi_levels(&units(text), rtl);
+        let levels = bidi_resolve(&units(text), rtl, false).levels;
         let mut runs: Vec<(usize, usize, u8)> = Vec::new();
         for (i, &level) in levels.iter().enumerate() {
             match runs.last_mut() {
@@ -1260,6 +1129,62 @@ mod tests {
         assert_eq!(bidi_runs("\u{391}\u{3B2}\u{3B3} \u{416}\u{436} \u{627}\u{644}", true), [(0, 6, 2), (6, 3, 1)]);
         assert_eq!(bidi_runs("\u{AD}\u{200B}\u{A0} \u{2028}z", true), [(0, 5, 1), (5, 1, 2)]);
         assert_eq!(bidi_runs("e\u{301} \u{1F600} A", true), [(0, 7, 2)]);
+    }
+
+    #[test]
+    fn directional_marks_are_strong() {
+        // #808: "HEBREW! RLM" in a left-to-right paragraph: the mark holds
+        // the "!" right to left (it was a neutral, and "!" went with the
+        // paragraph).
+        let levels = |text: &str, rtl: bool| bidi_resolve(&units(text), rtl, false).levels;
+        assert_eq!(levels("\u{5d0}\u{5d1}!\u{200f}", false), [1, 1, 1, 1]);
+        assert_eq!(levels("\u{5d0}\u{5d1}!", false), [1, 1, 0]);
+        // LRM in a right-to-left paragraph holds "!" with the Latin.
+        assert_eq!(levels("ab!\u{200e}", true), [2, 2, 2, 2]);
+        assert_eq!(levels("ab!", true), [2, 2, 1]);
+        // ALM: Arabic, so the digits after it are Arabic numbers (W2).
+        assert_eq!(levels("\u{61c}12", false), [1, 2, 2]);
+        // The marks themselves are strong.
+        assert_eq!(bidi_resolve(&units("\u{200e}\u{200f}\u{61c}"), false, false).strengths, [2, 2, 2]);
+    }
+
+    #[test]
+    fn embeddings_and_overrides_take_their_levels() {
+        // #808: a RLE b c PDF d: b and c in an embedding at level 1 (Latin
+        // there at 2); the codes take the level before them.
+        let r = bidi_resolve(&units("a\u{202b}b c\u{202c}d"), false, false);
+        assert_eq!(r.levels, [0, 0, 2, 2, 2, 2, 0]);
+        assert_eq!(r.explicit, [0, 1, 1, 1, 1, 1, 0]);
+        // RLO: Latin letters right to left; the PDF at the end keeps its
+        // level (Windows: "LRE a b PDF" is 0 2 2 2).
+        let r = bidi_resolve(&units("\u{202e}abc\u{202c}"), false, false);
+        assert_eq!(r.levels, [0, 1, 1, 1, 1]);
+        assert_eq!(r.explicit, [1, 1, 1, 1, 1]);
+        // LRO in a right-to-left paragraph: Hebrew at 2.
+        assert_eq!(bidi_resolve(&units("\u{202d}\u{5d0}\u{5d1}\u{202c}"), true, false).levels, [1, 2, 2, 2]);
+        // Isolates are neutrals in DirectWrite (Windows: "RLI a b PDI"
+        // is all at 0, explicit levels too).
+        let r = bidi_resolve(&units("a \u{2067}b\u{2069} c"), false, false);
+        assert_eq!(r.levels, [0; 7]);
+        assert_eq!(r.explicit, [0; 7]);
+    }
+
+    #[test]
+    fn bracket_pairs_take_the_direction_of_what_they_hold() {
+        // #813 (UAX #9's N0 examples): "a (b HEBREW) HEBREW" left to
+        // right: the pair holds Latin, so ")" is left to right, not taken
+        // by the Hebrew round it.
+        let levels = |text: &str, rtl: bool| bidi_resolve(&units(text), rtl, false).levels;
+        assert_eq!(levels("a (b \u{5d0}) \u{5d1}", false), [0, 0, 0, 0, 0, 1, 0, 0, 1]);
+        // "AB(CD[&ef]!)gh" right to left (capitals Hebrew): both pairs
+        // right to left, ef and gh left to right.
+        let text = "\u{5d0}\u{5d1}(\u{5d2}\u{5d3}[&ef]!)gh";
+        assert_eq!(levels(text, true), [1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1, 2, 2]);
+        // "ARABIC book(s)" right to left: the pair holds Latin after
+        // Latin, so it is left to right ("(book(s" before N0).
+        assert_eq!(levels("\u{627}\u{644} book(s)", true), [1, 1, 1, 2, 2, 2, 2, 2, 2, 2]);
+        // Without brackets nothing changes: N1 and N2 as before.
+        assert_eq!(levels("a b \u{5d0}! \u{5d1}", false), [0, 0, 0, 0, 1, 1, 1, 1]);
     }
 
     /// Breakpoints as the oracle prints them: before, after, w, s.
@@ -1568,6 +1493,52 @@ mod tests {
         // No source or sink: E_INVALIDARG; nothing to analyse: S_OK.
         assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeScript", &[analyzer, 0, 0, 8, sink]), E_INVALIDARG);
         assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeScript", &[analyzer, source, 0, 0, sink]), S_OK);
+    }
+
+    /// Wine's test_AnalyzeBidi (dlls/dwrite/tests/analyzer.c), which
+    /// passes on Windows: (text, right to left, explicit levels, resolved
+    /// levels) per code unit, through AnalyzeBidi's sink calls.
+    #[test]
+    fn analyze_bidi_tells_explicit_and_resolved_levels_as_windows() {
+        let (lre, rle, pdf, lri, rli, pdi) = ("\u{202a}", "\u{202b}", "\u{202c}", "\u{2066}", "\u{2067}", "\u{2069}");
+        let arabic = "\u{645}\u{6cc}\u{200c}\u{6a9}\u{646}\u{645}";
+        let zwnj_first = "\u{200c}\u{645}\u{6cc}\u{6a9}\u{646}\u{645}";
+        let cases: Vec<(String, bool, Vec<u8>, Vec<u8>)> = vec![
+            (arabic.into(), true, vec![1; 6], vec![1; 6]),
+            (arabic.into(), false, vec![0; 6], vec![1; 6]),
+            (zwnj_first.into(), true, vec![1; 6], vec![1; 6]),
+            (zwnj_first.into(), false, vec![0; 6], vec![0, 1, 1, 1, 1, 1]),
+            ("A\u{200c}B".into(), true, vec![1; 3], vec![2; 3]),
+            ("A\u{200c}B".into(), false, vec![0; 3], vec![0; 3]),
+            (format!("{lre}{pdf}ab"), false, vec![2, 2, 0, 0], vec![0; 4]),
+            (format!("a{lre}{pdf}b"), false, vec![0, 2, 2, 0], vec![0; 4]),
+            (format!("{rle}{pdf}ab"), false, vec![1, 1, 0, 0], vec![0; 4]),
+            (format!("a{rle}{pdf}b"), false, vec![0, 1, 1, 0], vec![0; 4]),
+            (format!("a{rle}{pdf}b"), true, vec![1, 3, 3, 1], vec![2; 4]),
+            (format!("{lre}{pdf}ab"), true, vec![2, 2, 1, 1], vec![1, 1, 2, 2]),
+            (format!("{pdf}ab"), false, vec![0; 3], vec![0; 3]),
+            (format!("{lre}ab{pdf}"), false, vec![2; 4], vec![0, 2, 2, 2]),
+            (format!("{lri}ab{pdi}"), false, vec![0; 4], vec![0; 4]),
+            (format!("{rli}ab{pdi}"), false, vec![0; 4], vec![0; 4]),
+        ];
+        let ctx = ApiContext::default();
+        for (text, rtl, explicit, resolved) in cases {
+            let mut m = Program::new(8, &text);
+            m.rtl = rtl;
+            let analyzer = analyzer(&ctx, &mut m);
+            let n = m.text.len() as u64;
+            assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeBidi", &[analyzer, u64::from(SOURCE), 0, n, u64::from(SINK)]), S_OK);
+            let (mut got_explicit, mut got_resolved) = (Vec::new(), Vec::new());
+            for heard in &m.heard {
+                let Heard::Bidi(at, length, e, r) = *heard else { panic!("{heard:?}") };
+                assert_eq!(at as usize, got_explicit.len(), "{text:?}: runs in order");
+                // A run per explicit and resolved level.
+                assert!(got_explicit.last().is_none_or(|&last| (last, *got_resolved.last().unwrap()) != (e as u8, r as u8)), "{text:?}: {:?}", m.heard);
+                got_explicit.extend(core::iter::repeat_n(e as u8, length as usize));
+                got_resolved.extend(core::iter::repeat_n(r as u8, length as usize));
+            }
+            assert_eq!((got_explicit, got_resolved), (explicit, resolved), "{text:?} rtl {rtl}");
+        }
     }
 
     #[test]
