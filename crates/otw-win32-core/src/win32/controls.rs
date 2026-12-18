@@ -1370,6 +1370,36 @@ fn edit_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
     w.control.margins.unwrap_or((1, 1))
 }
 
+/// Where an edit control's text starts down its client area, the top of
+/// its formatting rectangle (EM_GETRECT), single-line or multiline: at
+/// the top; a pixel down inside a border (WS_EX_CLIENTEDGE or
+/// WS_BORDER) when the client area has room for a line and a pixel
+/// above and below it. As Windows' edit does (#844: Server 2022 and
+/// 2025, run 50324295889): in the System font, 16 high, a client-edged
+/// field with a client area 20 or 36 high has its text and caret at
+/// y 1, one 14 or 17 high at 0, one with no border at 0. (Windows' own
+/// WS_BORDER edit keeps the border in its client area and says 2 there:
+/// the same place.) The text is not centred in a tall field.
+fn edit_text_top(w: &crate::win32::GuestWindow, client_height: i32, line_height: i32) -> i32 {
+    const WS_BORDER: u32 = 0x0080_0000;
+    const WS_EX_CLIENTEDGE: u32 = 0x200;
+    let bordered = w.ex_style & WS_EX_CLIENTEDGE != 0 || w.style & WS_BORDER != 0;
+    i32::from(bordered && client_height >= line_height + 2)
+}
+
+/// How an edit places a line narrower than its field: ES_CENTER (1),
+/// ES_RIGHT (2) or at the left (0). WS_EX_RIGHT is ES_RIGHT to it:
+/// Windows' WS_EX_RIGHT | WS_EX_RTLREADING edit with ES_LEFT has
+/// "abcdef" (System font) from x 102 of its 146, as an ES_RIGHT one
+/// (#844, #843: Server 2022 and 2025, run 50324295889).
+fn edit_align(style: u32, ex_style: u32) -> u32 {
+    const WS_EX_RIGHT: u32 = 0x1000;
+    match style & 0x3 {
+        0 if ex_style & WS_EX_RIGHT != 0 => 2,
+        align => align,
+    }
+}
+
 /// The margins EC_USEFONTINFO gives an edit control in this font, as
 /// Windows does: half the average character width either side for a
 /// TrueType font (none for a raster one), unless the control is too
@@ -1422,6 +1452,8 @@ struct EditLayout {
     /// a single-line field scrolled sideways).
     align: u32,
     room: i32,
+    /// WS_EX_RTLREADING: the paragraph is right to left.
+    rtl_reading: bool,
 }
 
 impl EditLayout {
@@ -1443,9 +1475,9 @@ impl EditLayout {
                 x -= caret_x - room;
             }
         }
-        let y = if multiline { 1 } else { ((ch - font.height) / 2).max(0) };
+        let y = edit_text_top(w, ch, font.height);
         let room = if x == left { cw - left - right } else { 0 };
-        Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y, align: w.style & 0x3, room }
+        Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y, align: edit_align(w.style, w.ex_style), room, rtl_reading: w.ex_style & 0x2000 != 0 }
     }
 
     /// Where line `row` starts: the text's left edge, or with ES_RIGHT
@@ -1483,9 +1515,24 @@ impl EditLayout {
         };
         let (start, end) = self.lines[row];
         let mut pen = self.line_x(row);
+        // A right-to-left paragraph (WS_EX_RTLREADING, what an edit in a
+        // mirrored window is): left of the line's text is its end, and
+        // past its right its start. Windows, #843 (run 50324295889):
+        // "abcdef" from 102 answers 6 at x 0 and 0 at 102; in Arial
+        // at 93..141, 6 still at 141 and 0 at 142.
+        if self.rtl_reading && end > start {
+            if x < pen {
+                return (end, row);
+            }
+            if x > pen + self.font.units_width(&self.units, start, end) {
+                return (start, row);
+            }
+        }
         for index in start..end {
             let advance = self.font.unit_advance(&self.units, index);
-            if x < pen + advance / 2 {
+            // (A character 7 wide at 17 is hit to 20 and the next from
+            // 21, as Windows' edit: #843, run 50324295889.)
+            if x < pen + (advance + 1) / 2 {
                 return (index, row);
             }
             pen += advance;
@@ -2354,8 +2401,11 @@ fn edit_window_proc(
             if wparam as usize >= w.text.len() {
                 return u32::MAX;
             }
-            let (x, y) = EditLayout::of(&shared, w).position(wparam as usize);
-            make_long(x, y)
+            let layout = EditLayout::of(&shared, w);
+            let (x, y) = layout.position(wparam as usize);
+            // (A single-line edit's says y 0, whatever its formatting
+            // rectangle's top: Windows, #844, run 50324295889.)
+            make_long(x, if layout.multiline { y } else { 0 })
         }
         // EM_CHARFROMPOS: the character nearest a client point and its
         // line, MAKELONG(character, line).
@@ -2377,8 +2427,10 @@ fn edit_window_proc(
                 let layout = EditLayout::of(&shared, w);
                 let (cw, ch) = client_size(w);
                 let (left, right) = edit_margins(w);
-                let bottom = if layout.multiline { ch } else { layout.y + layout.font.height };
-                Rect::new(left, layout.y, cw - right, bottom)
+                // (A multiline one's ends with its last whole line; a
+                // single-line one's with its line, or the client area.)
+                let lines = if layout.multiline { ((ch - 2 * layout.y) / layout.font.height.max(1)).max(1) } else { 1 };
+                Rect::new(left, layout.y, cw - right, (layout.y + lines * layout.font.height).min(ch.max(layout.y)))
             };
             if lparam != 0 {
                 let _ = gdi::write_rect(memory, lparam, rect);
@@ -5505,8 +5557,11 @@ const WS_EX_RIGHT: u32 = 0x1000;
 /// A message box's extended style, as Windows makes it (#811, #828:
 /// Windows Server 2022 and 2025, run 50311576625): a modal frame;
 /// WS_EX_LAYOUTRTL with MB_RTLREADING (and no WS_EX_RTLREADING);
-/// WS_EX_RIGHT with MB_RIGHT alone.
+/// WS_EX_RIGHT with MB_RIGHT alone. And WS_EX_WINDOWEDGE |
+/// WS_EX_CONTROLPARENT: a plain box's is 0x00010101 (#844, run
+/// 50324295889).
 fn message_box_ex_style(kind: u32) -> u32 {
+    const WS_EX_CONTROLPARENT: u32 = 0x0001_0000;
     let reading = if kind & MB_RTLREADING != 0 {
         crate::win32::user::rtl::WS_EX_LAYOUTRTL
     } else if kind & MB_RIGHT != 0 {
@@ -5514,7 +5569,15 @@ fn message_box_ex_style(kind: u32) -> u32 {
     } else {
         0
     };
-    user::WS_EX_DLGMODALFRAME | reading
+    user::WS_EX_DLGMODALFRAME | user::WS_EX_WINDOWEDGE | WS_EX_CONTROLPARENT | reading
+}
+
+/// A message box's text control's extended style: WS_EX_NOPARENTNOTIFY,
+/// and WS_EX_RIGHT in an MB_RIGHT box that is not mirrored (0x1004;
+/// #844, run 50324295889). (A mirrored box's inherits its layout.)
+fn message_box_text_ex_style(kind: u32) -> u32 {
+    const WS_EX_NOPARENTNOTIFY: u32 = 0x4;
+    WS_EX_NOPARENTNOTIFY | if kind & MB_RIGHT != 0 && kind & MB_RTLREADING == 0 { WS_EX_RIGHT } else { 0 }
 }
 
 /// A message box's text control's style: SS_NOPREFIX, and SS_RIGHT with
@@ -5525,7 +5588,8 @@ fn message_box_ex_style(kind: u32) -> u32 {
 fn message_box_text_style(kind: u32) -> u32 {
     const SS_RIGHT: u32 = 0x2;
     let right = (kind & MB_RIGHT != 0) != (kind & MB_RTLREADING != 0);
-    WS_CHILD | WS_VISIBLE | 0x80 | if right { SS_RIGHT } else { 0 }
+    // (WS_GROUP | SS_EDITCONTROL too: 0x50022080, #844.)
+    WS_CHILD | WS_VISIBLE | 0x0002_0000 | 0x2000 | 0x80 | if right { SS_RIGHT } else { 0 }
 }
 
 /// The windows an MB_TASKMODAL box with no owner disables while it is
@@ -5718,6 +5782,7 @@ fn make_message_box(
             title_wide: wide_title(text).1,
             wide,
             style: message_box_text_style(kind),
+            ex_style: message_box_text_ex_style(kind),
             x: text_x,
             y: 16,
             width: text_w + 8,
@@ -6475,6 +6540,42 @@ mod tests {
         // A line wider than the field: scrolled to its caret as before.
         let narrow = edit_with_font(&ctx, &mut memory, 0x82, 30, 20, 0, b"abcdef");
         assert_eq!(x_of(&mut memory, narrow, 0), 1);
+    }
+
+    /// #843 (Windows Server 2022 and 2025, run 50324295889): an edit
+    /// whose reading order is right to left (WS_EX_RTLREADING, what an
+    /// edit in a mirrored window is) takes a point left of its text for
+    /// the text's end and one past its right for its start: "abcdef" in
+    /// the System font from 102 answers 6 at x 0, 0 at 102, then 1
+    /// to 6 from 106, 114, 122, 129, 137 and 143. A left-to-right one
+    /// answers 0 at 0, and 3 from 21 (c, 7 wide, is at 17).
+    #[test]
+    fn an_rtl_reading_edit_takes_the_left_of_its_text_for_the_end() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hit = |memory: &mut Sparse, hwnd: u32, x: i32| edit_proc(&ctx, memory, hwnd, 0x00D7, 0, make_long(x, 8)) & 0xFFFF;
+        // (ES_LEFT: WS_EX_RIGHT alone puts the text at the right.)
+        let rtl = edit_with_font(&ctx, &mut memory, 0x80, 146, 20, 0, b"abcdef");
+        ctx.shared.borrow_mut().gui.window_mut(rtl).unwrap().ex_style = 0x3000;
+        assert_eq!((edit_align(0, 0x1000), edit_align(1, 0x1000), edit_align(0, 0x2000), edit_align(2, 0)), (2, 1, 0, 2));
+        let firsts = |memory: &mut Sparse, hwnd: u32| {
+            let mut seen = vec![(0, hit(memory, hwnd, 0))];
+            for x in 1..146 {
+                let c = hit(memory, hwnd, x);
+                if c != seen.last().unwrap().1 {
+                    seen.push((x, c));
+                }
+            }
+            seen
+        };
+        assert_eq!(firsts(&mut memory, rtl), [(0, 6), (102, 0), (106, 1), (114, 2), (122, 3), (129, 4), (137, 5), (143, 6)]);
+        let ltr = edit_with_font(&ctx, &mut memory, 0x80, 146, 20, 0, b"abcdef");
+        assert_eq!(firsts(&mut memory, ltr), [(0, 0), (5, 1), (13, 2), (21, 3), (28, 4), (36, 5), (42, 6)]);
+        // Past the text's right: its start. (ES_LEFT, the text at 1..44;
+        // in Arial at 93..141 Windows answers 6 at 141 and 0 at 142.)
+        let alone = edit_with_font(&ctx, &mut memory, 0x80, 146, 20, 0, b"abcdef");
+        ctx.shared.borrow_mut().gui.window_mut(alone).unwrap().ex_style = 0x2000;
+        assert_eq!((hit(&mut memory, alone, 0), hit(&mut memory, alone, 1), hit(&mut memory, alone, 44), hit(&mut memory, alone, 45)), (6, 0, 6, 0));
     }
 
     /// #621: a focused EDIT owns the system caret at its insertion point
@@ -7269,6 +7370,31 @@ mod tests {
         Some((handle, font))
     }
 
+    /// #844: where Windows' edit starts its text down its client area
+    /// (EM_GETRECT's top, the caret's y), in the System font, 16 high:
+    /// Server 2022 and 2025, run 50324295889.
+    #[test]
+    fn an_edits_text_starts_at_the_top_a_pixel_down_inside_a_border_with_room() {
+        let edit = |style: u32, ex_style: u32| crate::win32::GuestWindow { style, ex_style, ..Default::default() };
+        let (edge, border) = (edit(0, 0x200), edit(0x0080_0000, 0));
+        // WS_EX_CLIENTEDGE: client areas 20 and 36 high, then 14, 17, 18.
+        assert_eq!(edit_text_top(&edge, 20, 16), 1);
+        assert_eq!(edit_text_top(&edge, 36, 16), 1, "not centred in a tall field");
+        assert_eq!(edit_text_top(&edge, 14, 16), 0);
+        assert_eq!(edit_text_top(&edge, 17, 16), 0);
+        assert_eq!(edit_text_top(&edge, 18, 16), 1);
+        // WS_BORDER 24, 20 and 18 high (Windows' client area includes
+        // the border there and says 2, 2 and 0): 22, 18 and 16 inside.
+        assert_eq!(edit_text_top(&border, 22, 16), 1);
+        assert_eq!(edit_text_top(&border, 18, 16), 1);
+        assert_eq!(edit_text_top(&border, 16, 16), 0);
+        // No border.
+        assert_eq!(edit_text_top(&edit(0, 0), 24, 16), 0);
+        // Multiline alike: 1 inside the edge, 0 with no border.
+        assert_eq!(edit_text_top(&edit(0x4, 0x200), 56, 16), 1);
+        assert_eq!(edit_text_top(&edit(0x4, 0), 60, 16), 0);
+    }
+
     /// #481: an edit control given a TrueType font with WM_SETFONT places
     /// its characters (EM_POSFROMCHAR), finds them (EM_CHARFROMPOS) and
     /// spaces its lines by that font's advances and cell, as
@@ -7293,12 +7419,13 @@ mod tests {
         };
         let height = font.text_metrics().height;
         assert_eq!(height, 19);
-        assert_eq!(pos(&mut memory, 0), (margin, 1));
-        assert_eq!(pos(&mut memory, 1), (margin + 16, 1));
-        assert_eq!(pos(&mut memory, 2), (margin + 20, 1));
+        // (At the top of an edit with no border, #844.)
+        assert_eq!(pos(&mut memory, 0), (margin, 0));
+        assert_eq!(pos(&mut memory, 1), (margin + 16, 0));
+        assert_eq!(pos(&mut memory, 2), (margin + 20, 0));
         // The second line, a cell lower; past the text: -1.
-        assert_eq!(pos(&mut memory, 5), (margin, 1 + height));
-        assert_eq!(pos(&mut memory, 6), (margin + 16, 1 + height));
+        assert_eq!(pos(&mut memory, 5), (margin, height));
+        assert_eq!(pos(&mut memory, 6), (margin + 16, height));
         assert_eq!(send(&mut memory, 0x00D6, 7, 0), u32::MAX);
         // EM_CHARFROMPOS: the nearest character's boundary and its line.
         let hit = |memory: &mut Sparse, x: i32, y: i32| send(memory, 0x00D7, 0, make_long(x, y));
@@ -7838,12 +7965,19 @@ mod tests {
         // (#811: Microsoft's "Window layout and mirroring": MB_RTLREADING
         // mirrors a message box; MB_RIGHT right-justifies its text.)
         let layout_rtl = crate::win32::user::rtl::WS_EX_LAYOUTRTL;
-        assert_eq!(message_box_ex_style(0), user::WS_EX_DLGMODALFRAME);
+        // 0x00010101, as Windows (#844, run 50324295889).
+        const FRAME: u32 = 0x0001_0101;
+        assert_eq!(message_box_ex_style(0), FRAME);
+        assert_eq!(message_box_text_style(0), 0x5002_2080);
+        assert_eq!(message_box_text_style(MB_RIGHT), 0x5002_2082);
+        assert_eq!(message_box_text_ex_style(0), 0x4);
+        assert_eq!(message_box_text_ex_style(MB_RIGHT), 0x1004);
+        assert_eq!(message_box_text_ex_style(MB_RTLREADING | MB_RIGHT), 0x4, "the mirrored box's text inherits its layout alone");
         // (As Windows Server 2022 and 2025 make them, #828: run
         // 50311576625 of the MIRROR guest.)
-        assert_eq!(message_box_ex_style(MB_RTLREADING), user::WS_EX_DLGMODALFRAME | layout_rtl, "mirrored, without WS_EX_RTLREADING");
-        assert_eq!(message_box_ex_style(MB_RTLREADING | MB_RIGHT), user::WS_EX_DLGMODALFRAME | layout_rtl);
-        assert_eq!(message_box_ex_style(MB_RIGHT), user::WS_EX_DLGMODALFRAME | WS_EX_RIGHT, "MB_RIGHT alone does not mirror it");
+        assert_eq!(message_box_ex_style(MB_RTLREADING), FRAME | layout_rtl, "mirrored, without WS_EX_RTLREADING");
+        assert_eq!(message_box_ex_style(MB_RTLREADING | MB_RIGHT), FRAME | layout_rtl);
+        assert_eq!(message_box_ex_style(MB_RIGHT), FRAME | WS_EX_RIGHT, "MB_RIGHT alone does not mirror it");
         assert_eq!(message_box_text_style(0) & 0x3, 0, "SS_LEFT");
         assert_eq!(message_box_text_style(MB_RIGHT) & 0x3, 0x2, "SS_RIGHT");
         assert_eq!(message_box_text_style(MB_RTLREADING) & 0x3, 0x2, "SS_RIGHT in the mirrored box: its left");

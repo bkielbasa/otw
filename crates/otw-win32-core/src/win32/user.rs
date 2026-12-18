@@ -28,6 +28,7 @@ pub const DESKTOP_HWND: u32 = 0x0000_0010;
 
 /// Mirrored windows' layout (#811).
 pub mod rtl;
+pub mod scrollinfo;
 #[cfg(test)]
 mod sendmsg_tests;
 
@@ -1658,23 +1659,16 @@ pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8) {
     crate::win32::theme::caption_button(p, rect, glyph, true, false);
 }
 
-/// Scroll bar geometry: (arrow size, thumb start, thumb size) along the axis.
+/// Scroll bar geometry: (thumb start, thumb size) along the axis, as
+/// Windows places it (`scrollinfo::thumb`); none with no range or no
+/// room for one.
 pub fn scroll_thumb(length: i32, min: i32, max: i32, pos: i32, page: u32) -> Option<(i32, i32)> {
-    let arrow = SCROLL_SIZE.min(length / 2);
-    let track = length - 2 * arrow;
-    let range = max - min + 1;
+    let track = length - 2 * SCROLL_SIZE.min(length / 2);
     if max <= min || track < 8 {
         return None;
     }
-    let size = if page == 0 {
-        SCROLL_SIZE.min(track)
-    } else {
-        ((track as i64 * page as i64 / range.max(1) as i64) as i32).clamp(8, track)
-    };
-    let span = (range - page.max(1) as i32 + if page == 0 { 0 } else { 1 }).max(1);
-    let offset =
-        ((pos - min).clamp(0, span) as i64 * (track - size) as i64 / span.max(1) as i64) as i32;
-    Some((arrow + offset, size))
+    let (top, bottom) = scrollinfo::thumb(length, SCROLL_SIZE, min, max, pos, page);
+    Some((top, bottom - top))
 }
 
 pub fn draw_scroll_bar(
@@ -1876,7 +1870,7 @@ fn builtin_proc(
         "DefDlgProcA" => {
             crate::win32::controls::def_dlg_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
-        "OTW_MenuProc" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        "OTW_MenuProc" => crate::win32::menu::menu_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ComboBoxExProc" => crate::win32::controls::combo_ex_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ProgressProc" => crate::win32::controls::progress_proc(ctx, memory, hwnd, msg, wparam, lparam),
         // Tooltips: tools are accepted and never shown.
@@ -3999,12 +3993,20 @@ pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
 const MIN_MAX_SWP: u32 = 0x0001 | 0x0002 | 0x0004 | 0x0020;
 
 /// `ShowWindow`. Returns whether the window was previously visible.
-pub fn show_window(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    hwnd: u32,
-    cmd: u32,
-) -> bool {
+/// A window shown or hidden gets WM_WINDOWPOSCHANGING (zeros and
+/// `show_flags`) and, once it is, WM_WINDOWPOSCHANGED with its
+/// rectangle, as on Windows (#844); so does a window made WS_VISIBLE.
+pub fn show_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32) -> bool {
+    show_window_as(ctx, memory, hwnd, cmd, true)
+}
+
+/// ShowWindow for SetWindowPos's SWP_SHOWWINDOW and SWP_HIDEWINDOW,
+/// whose own WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED say it.
+fn show_window_quietly(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32) -> bool {
+    show_window_as(ctx, memory, hwnd, cmd, false)
+}
+
+fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32, tell: bool) -> bool {
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -4172,8 +4174,45 @@ pub fn show_window(
     }
     if show != was_visible {
         send(ctx, memory, hwnd, WM_SHOWWINDOW, show as u32, 0);
+        let wp = if tell { scratch(ctx, 48) } else { 0 };
+        if tell {
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+            for (index, value) in [hwnd, 0, 0, 0, 0, 0, show_flags(child, show)].iter().enumerate() {
+                view.set(memory, index, *value);
+            }
+            send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+        }
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(window) = shared.gui.window_mut(hwnd) {
+                window.visible = show;
+            }
+            if show {
+                invalidate_all(&mut shared.gui, hwnd);
+            } else if child {
+                invalidate_parent_area(&mut shared.gui, parent, rect);
+            }
+            shared.gui.mark_dirty();
+        }
+        if tell {
+            let device = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).map(|w| (rtl::device_left(&shared.gui, w), w.y, w.width, w.height))
+            };
+            if let Some((x, y, w, h)) = device {
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+                // (A top-level window's place among the others did not
+                // change either: SWP_NOZORDER, 0x1847.)
+                for (index, value) in [hwnd, 0, x as u32, y as u32, w as u32, h as u32, changed_flags(show_flags(child, show) | 0x4, false, false)].iter().enumerate() {
+                    view.set(memory, index, *value);
+                }
+                send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
+            }
+            free_scratch(ctx, wp);
+        }
         // The first time a window is shown it gets its size and position
-        // again, so children created after WM_CREATE can be laid out.
+        // again, so children created after WM_CREATE can be laid out
+        // (after WM_WINDOWPOSCHANGED, as on Windows).
         let first_show = show && {
             let mut shared = ctx.shared.borrow_mut();
             match shared.gui.window_mut(hwnd) {
@@ -4204,18 +4243,6 @@ pub fn show_window(
                 );
                 send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
             }
-        }
-        {
-            let mut shared = ctx.shared.borrow_mut();
-            if let Some(window) = shared.gui.window_mut(hwnd) {
-                window.visible = show;
-            }
-            if show {
-                invalidate_all(&mut shared.gui, hwnd);
-            } else if child {
-                invalidate_parent_area(&mut shared.gui, parent, rect);
-            }
-            shared.gui.mark_dirty();
         }
         if !show {
             if !child {
@@ -4647,6 +4674,29 @@ fn combo_class(ctx: &ApiContext, class: &str, class_proc: u32) -> bool {
 /// window's size was any i32 the program gave (#350).
 pub const WINDOW_SIZE_LARGEST: i32 = 32767;
 
+/// WM_WINDOWPOSCHANGED's flags: the ones the window was placed with,
+/// SWP_NOMOVE and SWP_NOSIZE where it did not move or change size, and
+/// SWP_NOCLIENTSIZE (0x800) and SWP_NOCLIENTMOVE (0x1000) where its
+/// client area did not (#844: a child moved alone says 0x0805 for the
+/// caller's SWP_NOZORDER, sized alone 0x1006, shown 0x1857; Windows
+/// Server 2022 and 2025, run 50324295889).
+pub fn changed_flags(flags: u32, moved: bool, sized: bool) -> u32 {
+    const SWP_NOSIZE: u32 = 0x1;
+    const SWP_NOMOVE: u32 = 0x2;
+    const SWP_NOCLIENTSIZE: u32 = 0x800;
+    const SWP_NOCLIENTMOVE: u32 = 0x1000;
+    flags | if moved { 0 } else { SWP_NOMOVE | SWP_NOCLIENTMOVE } | if sized { 0 } else { SWP_NOSIZE | SWP_NOCLIENTSIZE }
+}
+
+/// ShowWindow's own WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED flags
+/// (#844, run 50324295889): SWP_NOSIZE | SWP_NOMOVE and SWP_SHOWWINDOW
+/// or SWP_HIDEWINDOW; a child's, and any window's being hidden, also
+/// SWP_NOZORDER | SWP_NOACTIVATE (0x57, 0x97), a top-level window's
+/// being shown not (0x43).
+pub fn show_flags(child: bool, show: bool) -> u32 {
+    0x3 | if show { 0x40 } else { 0x80 } | if child || !show { 0x14 } else { 0 }
+}
+
 pub fn set_window_pos(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -4681,6 +4731,26 @@ pub fn set_window_pos(
         return false;
     };
     let child = style & WS_CHILD != 0;
+    // WM_WINDOWPOSCHANGING lets the window adjust the new placement: it
+    // always comes, and says what the caller gave, the x, y and size
+    // as they were passed (zeros with SWP_NOMOVE and SWP_NOSIZE) and
+    // the caller's flags (#844: Windows Server 2022 and 2025, run
+    // 50324295889). What the window leaves there is what happens: its
+    // x and y unless SWP_NOMOVE is (still) set, its size unless
+    // SWP_NOSIZE is. WINDOWPOS in the process's layout.
+    let wp = scratch(ctx, 48);
+    let wp_view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+    let write_wp = |memory: &mut dyn GuestMemory, rect: (i32, i32, i32, i32), flags: u32| {
+        for (index, value) in [hwnd, after, rect.0 as u32, rect.1 as u32, rect.2 as u32, rect.3 as u32, flags].iter().enumerate() {
+            wp_view.set(memory, index, *value);
+        }
+    };
+    write_wp(memory, (x, y, cx, cy), flags);
+    send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+    let v = |memory: &mut dyn GuestMemory, index: usize| wp_view.get32(memory, index) as i32;
+    let (x, y, cx, cy) = (v(memory, 2), v(memory, 3), v(memory, 4), v(memory, 5));
+    let placed = wp_view.get32(memory, 6) & (SWP_NOMOVE | SWP_NOSIZE);
+    let flags = flags & !(SWP_NOMOVE | SWP_NOSIZE) | placed;
     let mut new = old;
     if flags & SWP_NOMOVE == 0 {
         new = Rect::sized(x, y, new.width(), new.height());
@@ -4689,43 +4759,6 @@ pub fn set_window_pos(
         let combo = ctx.shared.borrow().gui.window(hwnd).is_some_and(crate::win32::controls::is_combo_window);
         let cy = closed_combo_height(ctx, hwnd, combo, style).unwrap_or(cy);
         new = Rect::sized(new.left, new.top, cx.clamp(0, WINDOW_SIZE_LARGEST), cy.clamp(0, WINDOW_SIZE_LARGEST));
-    }
-    // WM_WINDOWPOSCHANGING lets the window adjust the new placement.
-    // WINDOWPOS in the process's layout.
-    let wp = scratch(ctx, 48);
-    let wp_view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
-    let write_wp = |memory: &mut dyn GuestMemory, rect: Rect, flags: u32| {
-        for (index, value) in [
-            hwnd,
-            after,
-            rect.left as u32,
-            rect.top as u32,
-            rect.width() as u32,
-            rect.height() as u32,
-            flags,
-        ]
-        .iter()
-        .enumerate()
-        {
-            wp_view.set(memory, index, *value);
-        }
-    };
-    let moved = new.left != old.left || new.top != old.top;
-    let sized = new.width() != old.width() || new.height() != old.height();
-    let mut effective = flags;
-    if !moved {
-        effective |= SWP_NOMOVE;
-    }
-    if !sized {
-        effective |= SWP_NOSIZE;
-    }
-    write_wp(memory, new, effective);
-    if effective & (SWP_NOMOVE | SWP_NOSIZE) != (SWP_NOMOVE | SWP_NOSIZE)
-        || effective & (SWP_SHOWWINDOW | SWP_HIDEWINDOW | SWP_FRAMECHANGED) != 0
-    {
-        send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
-        let v = |memory: &mut dyn GuestMemory, index: usize| wp_view.get32(memory, index) as i32;
-        new = Rect::sized(v(memory, 2), v(memory, 3), v(memory, 4).clamp(0, WINDOW_SIZE_LARGEST), v(memory, 5).clamp(0, WINDOW_SIZE_LARGEST));
     }
     let moved = new.left != old.left || new.top != old.top;
     let sized = new.width() != old.width() || new.height() != old.height();
@@ -4801,22 +4834,14 @@ pub fn set_window_pos(
         }
         shared.gui.mark_dirty();
     }
+    // (Shown or hidden here: the one WM_WINDOWPOSCHANGED below says it.)
+    let mut shown = false;
     if flags & SWP_SHOWWINDOW != 0 && !visible {
-        show_window(
-            ctx,
-            memory,
-            hwnd,
-            if flags & SWP_NOACTIVATE != 0 { 8 } else { 5 },
-        );
+        show_window_quietly(ctx, memory, hwnd, if flags & SWP_NOACTIVATE != 0 { 8 } else { 5 });
+        shown = true;
     } else if flags & SWP_HIDEWINDOW != 0 && visible {
-        show_window(ctx, memory, hwnd, 0);
-    }
-    let mut final_flags = flags;
-    if !moved {
-        final_flags |= SWP_NOMOVE;
-    }
-    if !sized {
-        final_flags |= SWP_NOSIZE;
+        show_window_quietly(ctx, memory, hwnd, 0);
+        shown = true;
     }
     // (WM_WINDOWPOSCHANGED's x is in device units: a mirrored parent's
     // child's is not the x it was given, which WM_WINDOWPOSCHANGING still
@@ -4825,11 +4850,11 @@ pub fn set_window_pos(
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map_or(new, |w| Rect::sized(rtl::device_left(&shared.gui, w), new.top, new.width(), new.height()))
     };
-    write_wp(memory, device, final_flags);
+    write_wp(memory, (device.left, device.top, device.width(), device.height()), changed_flags(flags, moved, sized));
     if sized || flags & SWP_FRAMECHANGED != 0 {
         calc_nc_size(ctx, memory, hwnd);
     }
-    if moved || sized || flags & SWP_FRAMECHANGED != 0 {
+    if moved || sized || shown || flags & SWP_FRAMECHANGED != 0 {
         send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
     }
     free_scratch(ctx, wp);
@@ -13528,6 +13553,111 @@ mod tests {
             let ctx = self.ctx;
             Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
         }
+    }
+
+    /// A program whose window procedure hands every message to
+    /// DefWindowProc, recording WM_WINDOWPOSCHANGING's and
+    /// WM_WINDOWPOSCHANGED's WINDOWPOS (x, y, cx, cy, flags) and WM_MOVE.
+    struct PosProgram<'a> {
+        ctx: &'a ApiContext,
+        memory: crate::win32::nt6::testing::Sparse,
+        seen: Vec<(u32, (i32, i32, i32, i32), u32)>,
+    }
+
+    impl GuestMemory for PosProgram<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+            if matches!(msg, WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED) {
+                let view = crate::win32::x64::View::new(&mut self.memory, &crate::win32::x64::WINDOWPOS, lparam);
+                let mut field = |index: usize| view.get32(&mut self.memory, index);
+                let rect = (field(2) as i32, field(3) as i32, field(4) as i32, field(5) as i32);
+                self.seen.push((msg, rect, field(6)));
+            } else if msg == WM_MOVE {
+                self.seen.push((msg, (lo(lparam), hi(lparam), 0, 0), 0));
+            }
+            let ctx = self.ctx;
+            Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
+        }
+    }
+
+    /// A parent 0x10 at 100,100 with no frame and its child 0x20 at
+    /// 10,10, 80 x 24 (`visible` or hidden), and the program.
+    fn pos_program(ctx: &ApiContext, visible: bool) -> PosProgram<'_> {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "MirrorMore".into(), style: WS_POPUP, wndproc: PROGRAM_PROC, visible: true, x: 100, y: 100, width: 400, height: 300, ..Default::default() });
+        shared.gui.windows.push(GuestWindow { hwnd: 0x20, class: "MirrorCtl".into(), style: WS_CHILD, parent: 0x10, wndproc: PROGRAM_PROC, visible, x: 10, y: 10, width: 80, height: 24, ..Default::default() });
+        PosProgram { ctx, memory: crate::win32::nt6::testing::Sparse::new(4), seen: Vec::new() }
+    }
+
+    /// #844 (Windows Server 2022 and 2025, the MIRROR guest's run
+    /// 50324295889): WM_WINDOWPOSCHANGING always comes and says what
+    /// SetWindowPos was given, its x, y, size and flags as they were;
+    /// WM_WINDOWPOSCHANGED comes when something changed, with the
+    /// rectangle and SWP_NOSIZE or SWP_NOMOVE for what did not, and
+    /// SWP_NOCLIENTSIZE (0x800) or SWP_NOCLIENTMOVE (0x1000) with them.
+    #[test]
+    fn set_window_pos_says_what_it_was_given_and_then_what_changed() {
+        let ctx = ApiContext::default();
+        let mut program = pos_program(&ctx, true);
+        let placed = |program: &mut PosProgram<'_>, x: i32, y: i32, cx: i32, cy: i32, flags: u32| {
+            program.seen.clear();
+            set_window_pos(&ctx, program, 0x20, 0, x, y, cx, cy, flags);
+            program.seen.clone()
+        };
+        // SWP_NOSIZE | SWP_NOZORDER to where it is: nothing changed.
+        assert_eq!(placed(&mut program, 10, 10, 0, 0, 0x5), [(WM_WINDOWPOSCHANGING, (10, 10, 0, 0), 0x5)]);
+        // Moved alone.
+        assert_eq!(
+            placed(&mut program, 12, 10, 80, 24, 0x4),
+            [(WM_WINDOWPOSCHANGING, (12, 10, 80, 24), 0x4), (WM_WINDOWPOSCHANGED, (12, 10, 80, 24), 0x805), (WM_MOVE, (12, 10, 0, 0), 0)]
+        );
+        // Sized alone.
+        let sized = placed(&mut program, 12, 10, 90, 24, 0x4);
+        assert_eq!(sized[..2], [(WM_WINDOWPOSCHANGING, (12, 10, 90, 24), 0x4), (WM_WINDOWPOSCHANGED, (12, 10, 90, 24), 0x1006)]);
+        // Nothing asked: WM_WINDOWPOSCHANGING alone, zeros.
+        assert_eq!(placed(&mut program, 0, 0, 0, 0, 0x7), [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x7)]);
+        // SWP_FRAMECHANGED with it.
+        assert_eq!(placed(&mut program, 0, 0, 0, 0, 0x27), [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x27), (WM_WINDOWPOSCHANGED, (12, 10, 90, 24), 0x1827)]);
+        // SWP_HIDEWINDOW: the one pair says it.
+        assert_eq!(placed(&mut program, 0, 0, 0, 0, 0x97), [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x97), (WM_WINDOWPOSCHANGED, (12, 10, 90, 24), 0x1897)]);
+        assert!(!ctx.shared.borrow().gui.window(0x20).unwrap().visible);
+    }
+
+    /// #844 (run 50324295889): ShowWindow of a child sends
+    /// WM_WINDOWPOSCHANGING with zeros and flags 0x57, then
+    /// WM_WINDOWPOSCHANGED with its rectangle and 0x1857 (hidden: 0x97
+    /// and 0x1897); a top-level window shown 0x43 and 0x1847. Shown or
+    /// hidden as it already is: nothing.
+    #[test]
+    fn show_window_sends_the_window_pos_messages() {
+        let ctx = ApiContext::default();
+        let mut program = pos_program(&ctx, false);
+        let pos = |program: &PosProgram<'_>| program.seen.iter().filter(|m| m.0 != WM_MOVE).copied().collect::<Vec<_>>();
+        show_window(&ctx, &mut program, 0x20, 5);
+        assert_eq!(pos(&program), [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x57), (WM_WINDOWPOSCHANGED, (10, 10, 80, 24), 0x1857)]);
+        assert_eq!(program.seen.iter().position(|m| m.0 == WM_MOVE), Some(2), "its first size and move after them");
+        program.seen.clear();
+        show_window(&ctx, &mut program, 0x20, 5);
+        assert_eq!(program.seen, [], "already shown");
+        show_window(&ctx, &mut program, 0x20, 0);
+        assert_eq!(program.seen, [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x97), (WM_WINDOWPOSCHANGED, (10, 10, 80, 24), 0x1897)]);
+        // A top-level window.
+        ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().visible = false;
+        program.seen.clear();
+        show_window(&ctx, &mut program, 0x10, 5);
+        assert_eq!(pos(&program)[..2], [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x43), (WM_WINDOWPOSCHANGED, (100, 100, 400, 300), 0x1847)]);
+        assert_eq!((show_flags(true, true), show_flags(true, false), show_flags(false, true), show_flags(false, false)), (0x57, 0x97, 0x43, 0x97));
+        assert_eq!((changed_flags(0x4, true, false), changed_flags(0x4, false, true), changed_flags(0x27, false, false)), (0x805, 0x1006, 0x1827));
     }
 
     const FRAME_WINDOW: u32 = 0x00CF_0000;

@@ -564,13 +564,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // GetMenuItemRect(hwnd, menu, item, rect): a menu bar item's
         // rectangle on the screen (a mirrored window's from its right:
         // on Windows File and Edit of a window at 120..420 are at
-        // 380..412 and 346..380, #822, run 50310332519). A popup's: no.
+        // 380..412 and 346..380, #822, run 50310332519), or an open
+        // popup's item's (#844).
         "GetMenuItemRect" => {
-            let rect = {
-                let shared = ctx.shared.borrow();
-                let bar = shared.gui.window(args[0]).is_some_and(|window| window.menu != 0 && window.menu == args[1]);
-                bar.then(|| crate::win32::menu::bar_rects(&shared, args[0]).get(args[2] as usize).copied()).flatten()
-            };
+            let rect = crate::win32::menu::item_rect(&ctx.shared.borrow(), args[0], args[1], args[2]);
             match rect {
                 Some(rect) if args[3] != 0 => {
                     let _ = crate::win32::gdi::write_rect(memory, args[3], rect);
@@ -579,7 +576,23 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => ok(0),
             }
         }
-        "GetMenuBarInfo" => ok(0),
+        // GetMenuBarInfo(hwnd, object, item, MENUBARINFO*).
+        "GetMenuBarInfo" => {
+            let info = crate::win32::menu::bar_info(&ctx.shared.borrow(), args[0], args[1], args[2]);
+            match info {
+                Ok(info) if args[3] != 0 => {
+                    crate::win32::menu::write_bar_info(memory, args[3], &info);
+                    ok(1)
+                }
+                Ok(_) => ok(0),
+                Err(error) => {
+                    if error != 0 {
+                        ctx.shared.borrow_mut().last_error = error;
+                    }
+                    ok(0)
+                }
+            }
+        }
         "wsprintfW" | "wvsprintfW" => {
             // %s and %c are wide here and %S/%C narrow: swap them for the
             // formatter. The text is formatted in UTF-8, whole (#706: a
@@ -763,20 +776,30 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "CloseWindow" => ok(u32::from(call(ctx, memory, "USER32.dll", "ShowWindow", &[args[0], 6]) != u32::MAX)),
         "GetComboBoxInfo" => {
-            // COMBOBOXINFO: the item and button rectangles and the parts.
-            let size = {
+            let combo = {
                 let shared = ctx.shared.borrow();
-                shared.gui.window(args[0]).map(|w| (w.width, w.height))
+                shared.gui.window(args[0]).map(|w| {
+                    let list = shared.gui.windows.iter().find(|l| l.owner == args[0] && l.class == "ComboLBox").map_or(0, |l| l.hwnd);
+                    (w.width, w.height, w.style, list)
+                })
             };
-            let Some((w, h)) = size else { return ok(0) };
-            let item = Rect::new(3, 3, w - 20, h - 3);
-            let button = Rect::new(w - 19, 2, w - 2, h - 2);
-            let _ = gdi::write_rect(memory, args[1] + 4, item);
-            let _ = gdi::write_rect(memory, args[1] + 20, button);
-            let _ = memory.write_u32(args[1] + 36, 0);
-            let _ = memory.write_u32(args[1] + 40, args[0]);
-            let _ = memory.write_u32(args[1] + 44, args[0]);
-            let _ = memory.write_u32(args[1] + 48, 0);
+            let Some((w, h, style, list)) = combo else { return ok(0) };
+            let closed = crate::win32::controls::combo_closed_height(ctx, args[0]);
+            let info = combo_box_info(args[0], style, w, h, closed, list);
+            let _ = gdi::write_rect(memory, args[1] + 4, info.item);
+            let _ = gdi::write_rect(memory, args[1] + 20, info.button);
+            let _ = memory.write_u32(args[1] + 36, info.button_state);
+            // hwndCombo, hwndItem, hwndList: handles, 8 bytes each in a
+            // 64-bit process (from 40).
+            let wide = memory.ptr_size() == 8;
+            for (i, handle) in [args[0], info.hwnd_item, info.hwnd_list].iter().enumerate() {
+                if wide {
+                    let _ = memory.write_u32(args[1] + 40 + 8 * i as u32, *handle);
+                    let _ = memory.write_u32(args[1] + 44 + 8 * i as u32, 0);
+                } else {
+                    let _ = memory.write_u32(args[1] + 40 + 4 * i as u32, *handle);
+                }
+            }
             ok(1)
         }
         "DrawFrameControl" => {
@@ -1197,6 +1220,40 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
 }
 
+/// What GetComboBoxInfo says (COMBOBOXINFO).
+#[derive(Debug, PartialEq, Eq)]
+pub struct ComboBoxInfo {
+    pub item: Rect,
+    pub button: Rect,
+    pub button_state: u32,
+    pub hwnd_item: u32,
+    pub hwnd_list: u32,
+}
+
+/// GetComboBoxInfo of the combo box `combo`, `width` x `height`, its
+/// field `closed` high and its dropped list `list` (0: none). As
+/// Windows says it of one 150 x 24 (#844: Server 2022 and 2025, run
+/// 50324295889): the item 3,3 to 130,21 and the button 131,2 to 148,22;
+/// a CBS_SIMPLE one's item to 147,21, no button (all zeros,
+/// STATE_SYSTEM_INVISIBLE); hwndItem none for a CBS_DROPDOWNLIST. (On
+/// Windows hwndItem is the combo's edit control and hwndList its list
+/// window, always there; here the field is the combo's own, so hwndItem
+/// is the combo box, and the list is a window only while dropped.)
+pub fn combo_box_info(combo: u32, style: u32, width: i32, height: i32, closed: i32, list: u32) -> ComboBoxInfo {
+    const CBS_SIMPLE: u32 = 1;
+    const CBS_DROPDOWNLIST: u32 = 3;
+    let kind = style & 3;
+    let simple = kind == CBS_SIMPLE;
+    let bottom = if simple { closed.min(height) } else { height };
+    ComboBoxInfo {
+        item: Rect::new(3, 3, if simple { width - 3 } else { width - 20 }, bottom - 3),
+        button: if simple { Rect::new(0, 0, 0, 0) } else { Rect::new(width - 19, 2, width - 2, height - 2) },
+        button_state: if simple { 0x8000 } else { 0 },
+        hwnd_item: if kind == CBS_DROPDOWNLIST { 0 } else { combo },
+        hwnd_list: list,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -1204,6 +1261,19 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// GetComboBoxInfo's rectangles and windows as Windows says them of
+    /// a combo box 150 x 24 (#844, run 50324295889).
+    #[test]
+    fn combo_box_info_is_windows() {
+        let drop = combo_box_info(0x20, 2, 150, 24, 24, 0);
+        assert_eq!((drop.item, drop.button, drop.button_state), (Rect::new(3, 3, 130, 21), Rect::new(131, 2, 148, 22), 0));
+        assert_eq!((drop.hwnd_item, drop.hwnd_list), (0x20, 0));
+        let list = combo_box_info(0x20, 3, 150, 24, 24, 0x30);
+        assert_eq!((list.item, list.hwnd_item, list.hwnd_list), (Rect::new(3, 3, 130, 21), 0, 0x30), "a drop-down list has no item window");
+        let simple = combo_box_info(0x20, 1, 150, 120, 24, 0);
+        assert_eq!((simple.item, simple.button, simple.button_state), (Rect::new(3, 3, 147, 21), Rect::new(0, 0, 0, 0), 0x8000), "no button");
+    }
 
     #[test]
     fn keys_map_between_codes_and_names() {

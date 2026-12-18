@@ -531,7 +531,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(set_layering(ctx, memory, args[0], layering))
         }
         "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" => ok(1),
-        "NotifyWinEvent" | "GetScrollBarInfo" => ok(0),
+        "NotifyWinEvent" => ok(0),
+        "GetScrollBarInfo" => ok(crate::win32::user::scrollinfo::get_scroll_bar_info(ctx, memory, args[0], args[1], args[2])),
         // Input a program types and clicks: the low-level hooks see it
         // injected (#803).
         "SendInput" => ok(crate::win32::inputhook::send_input(ctx, memory, args[0], args[1], args[2])),

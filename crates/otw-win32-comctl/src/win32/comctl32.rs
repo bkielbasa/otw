@@ -1819,7 +1819,33 @@ fn list_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: 
 /// and LVN_BEGINRDRAG (an NMLISTVIEW) of item `item` (-1: none) at
 /// client point `at` (ptAction); the parent's answer.
 fn notify_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, at: (i32, i32)) -> u32 {
-    notify_list_at(ctx, memory, hwnd, code, item, 0, 0, 0, at)
+    // A click's iSubItem is the column under it (`click_subitem`).
+    let sub = if matches!(code, NM_CLICK | NM_DBLCLK | crate::win32::header::NM_RCLICK) {
+        let column = (view_of(ctx, hwnd) == LVS_REPORT).then(|| {
+            let columns = with_list(ctx, hwnd, |list| list.columns.clone());
+            report_layout(ctx, hwnd, &columns).column_at(at.0)
+        });
+        click_subitem(column)
+    } else {
+        0
+    };
+    notify_list_at(ctx, memory, hwnd, code, item, sub as u32, 0, 0, at)
+}
+
+/// NM_CLICK's iSubItem (NM_DBLCLK's and NM_RCLICK's too): in report
+/// view (`column`: the column at the click's x, if any) the column
+/// clicked, whether or not an item is under the click, and -1 past the
+/// last column; 0 in the other views. Windows (#844: Server 2022 and
+/// 2025, the MIRROR guest's run 50333635996), of a list with columns 60
+/// and 80 wide: on an item's label 0, 0; on its row in the second
+/// column -1, 1; below the rows there -1, 1 and in the first column
+/// -1, 0; on its row past the columns -1, -1.
+fn click_subitem(column: Option<Option<usize>>) -> i32 {
+    match column {
+        Some(Some(column)) => column as i32,
+        Some(None) => -1,
+        None => 0,
+    }
 }
 
 /// What a press in the list is on.
@@ -6937,6 +6963,9 @@ mod tests {
                 drag(&ctx, &mut program, (50, 190), &[(51, 191)], 0);
                 assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, -1, 0, None)], "{ptr_size}");
                 assert_eq!(program.waits, 0, "never waited");
+                // (#844: iSubItem is the column clicked, with no item
+                // too; -1 past the last column.)
+                assert_eq!((click_subitem(Some(Some(1))), click_subitem(Some(None)), click_subitem(None)), (1, -1, 0));
 
                 // The small icons: the cells the frame overlaps.
                 listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
@@ -6975,7 +7004,9 @@ mod tests {
             assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2], "{ptr_size}: Ctrl keeps it");
             send(&ctx, &mut program, list, 0x0201, 1, at(in_size, y));
             assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
-            assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, -1, 0, None), Seen(NM_CLICK as i32, -1, 0, None)], "{ptr_size}");
+            // (#844: iSubItem is the column clicked all the same, as
+            // Windows' "item -1, subitem 1" there, run 50333635996.)
+            assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, -1, 0, None), Seen(NM_CLICK as i32, -1, 1, None)], "{ptr_size}");
             // The right button too: NM_RCLICK of no item.
             program.host = true;
             ctx.shared.borrow_mut().gui.push_input(RawInput::Button { x: 0, y: 0, button: 1, down: false });

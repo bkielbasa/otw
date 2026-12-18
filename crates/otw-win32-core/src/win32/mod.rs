@@ -1113,6 +1113,10 @@ pub struct GuiState {
     pub open_menus: Vec<(u32, u32, i32)>,
     /// Menu bar item highlighted during menu tracking.
     pub menu_bar_hot: Option<(u32, i32)>,
+    /// A menu loop runs (`menu::run_loop`).
+    pub menu_tracking: bool,
+    /// EndMenu was called: the menu loop ends when it next looks.
+    pub menu_end: bool,
     /// The system caret (CreateCaret): its window, its place in that
     /// window's client area, its size, and whether it shows (ShowCaret as
     /// often as HideCaret, and once after CreateCaret).
@@ -1277,6 +1281,8 @@ impl Default for GuiState {
             modal: 0,
             open_menus: Vec::new(),
             menu_bar_hot: None,
+            menu_tracking: false,
+            menu_end: false,
             caret: (0, 0, 0, 0, 0, false),
             caret_hides: 0,
             caret_look: caret::Look::Solid,
