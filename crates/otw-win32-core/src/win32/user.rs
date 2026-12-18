@@ -6883,29 +6883,84 @@ pub fn resource_string(
 /// A string table entry as the resource holds it, UTF-16 (a property
 /// sheet page's PSP_USETITLE id, #732); None when absent or empty.
 pub fn resource_string_units(memory: &mut dyn GuestMemory, module: u32, id: u32) -> Option<Vec<u16>> {
+    resource_string_entry(memory, module, id).map(|(_, units)| units).filter(|units| !units.is_empty())
+}
+
+/// A string table entry: the address of its text in the resource (what
+/// LoadStringW with no buffer length gives, #767) and the text, UTF-16;
+/// an empty entry of a block that is there is its address and no text.
+/// None when the block is absent or cut short.
+pub fn resource_string_entry(memory: &mut dyn GuestMemory, module: u32, id: u32) -> Option<(u32, Vec<u16>)> {
     let (va, size) = find_resource(memory, module, &ResName::Id(6), &ResName::Id(id / 16 + 1))?;
     let bytes = memory.read_bytes(va, size.min(0x1_0000) as usize)?;
-    let index = (id % 16) as usize;
+    let (offset, units) = string_table_entry(&bytes, (id % 16) as usize)?;
+    Some((va + offset as u32, units))
+}
+
+/// Entry `index` (0-15) of an RT_STRING block: the byte offset of its text
+/// and the text. Each entry is its length in UTF-16 units, then that many
+/// units, no terminating NUL.
+fn string_table_entry(bytes: &[u8], index: usize) -> Option<(usize, Vec<u16>)> {
     let mut offset = 0usize;
     for current in 0..=index {
-        if offset + 2 > bytes.len() {
-            return None;
-        }
-        let units = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]) as usize;
+        let units = u16::from_le_bytes([*bytes.get(offset)?, *bytes.get(offset + 1)?]) as usize;
         offset += 2;
         let end = offset.checked_add(units * 2)?;
         if end > bytes.len() {
             return None;
         }
         if current == index {
-            if units == 0 {
-                return None;
-            }
-            return Some(bytes[offset..end].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect());
+            return Some((offset, bytes[offset..end].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()));
         }
         offset = end;
     }
     None
+}
+
+/// The string table entry LoadString reads: in `instance` (the calling
+/// module's for NULL), else the first module with it.
+fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, id: u32, caller: u32) -> Option<(u32, Vec<u16>)> {
+    let module = if instance != 0 {
+        instance
+    } else {
+        ctx.modules
+            .borrow()
+            .iter()
+            .find(|m| caller >= m.image_base && caller < m.image_base.wrapping_add(m.size))
+            .map(|m| m.image_base)
+            .unwrap_or(ctx.image_base)
+    };
+    let own = resource_string_entry(memory, module, id);
+    if own.as_ref().is_some_and(|(_, units)| !units.is_empty()) {
+        return own;
+    }
+    for candidate in ctx.modules.borrow().iter().map(|m| m.image_base).collect::<Vec<_>>() {
+        if let Some(found) = resource_string_entry(memory, candidate, id).filter(|(_, units)| !units.is_empty()) {
+            return Some(found);
+        }
+    }
+    own
+}
+
+/// LoadStringW (#767): the entry's UTF-16 whole, cut to the buffer and
+/// NUL-terminated, its length in units returned; with a buffer length of
+/// 0, a pointer to the read-only text in the resource (not terminated)
+/// stored in the buffer and the entry's full length returned.
+pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], caller: u32) -> u32 {
+    let (instance, id, buffer, capacity) = (args[0], args[1], args[2], args[3]);
+    if buffer == 0 {
+        return 0;
+    }
+    let entry = load_string_entry(ctx, memory, instance, id, caller);
+    if capacity == 0 {
+        let Some((va, units)) = entry else { return 0 };
+        let _ = memory.write_ptr(buffer, u64::from(va));
+        return units.len() as u32;
+    }
+    let units = entry.map(|(_, units)| units).unwrap_or_default();
+    let copied = units.len().min(capacity as usize - 1);
+    crate::win32::unicode::write_wide(memory, buffer, &units[..copied], true);
+    copied as u32
 }
 
 /// Load a bitmap resource as a GDI bitmap handle.
@@ -7123,7 +7178,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DragDetect" => 3,
         "SetWindowPos" => 7,
         "ScrollWindow" => 5,
-        "LoadStringA" => 4,
+        "LoadStringA" | "LoadStringW" => 4,
         "GetSystemMetrics"
         | "UpdateWindow"
         | "GetDC"
@@ -9066,24 +9121,9 @@ fn dispatch_call(
 
         // ── Resources ──
         "LoadStringA" => {
-            let module = if args[0] != 0 {
-                args[0]
-            } else {
-                ctx.modules
-                    .borrow().iter()
-                    .find(|m| caller >= m.image_base && caller < m.image_base.wrapping_add(m.size))
-                    .map(|m| m.image_base)
-                    .unwrap_or(ctx.image_base)
-            };
-            let mut text = resource_string(memory, module, args[1]).unwrap_or_default();
-            if text.is_empty() {
-                for candidate in ctx.modules.borrow().iter().map(|m| m.image_base).collect::<Vec<_>>() {
-                    if let Some(found) = resource_string(memory, candidate, args[1]) {
-                        text = found;
-                        break;
-                    }
-                }
-            }
+            let text = load_string_entry(ctx, memory, args[0], args[1], caller)
+                .map(|(_, units)| crate::win32::unicode::wide_to_ansi(&units))
+                .unwrap_or_default();
             if args[2] == 0 || args[3] == 0 {
                 return ok(0);
             }
@@ -9091,6 +9131,7 @@ fn dispatch_call(
             let _ = write_cstr(memory, args[2], &text[..copied]);
             ok(copied as u32)
         }
+        "LoadStringW" => ok(load_string_w(ctx, memory, args, caller)),
         "LoadCursorA" => {
             // A cursor of the program's own resources shows its image
             // (#709).
@@ -9837,6 +9878,29 @@ fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: 
     gdi_call(memory, "DeleteObject", &[pattern]);
     gdi_call(memory, "DeleteDC", &[memdc]);
     result
+}
+
+/// For tests: a module at `base` (a PE image's headers) whose resources
+/// hold one resource, of type `kind` and id `name`, with `data` at RVA
+/// 0x2000 (`find_resource` gives `base + 0x2000`).
+#[cfg(test)]
+pub(crate) fn resource_module(memory: &mut dyn GuestMemory, base: u32, kind: u32, name: u32, data: &[u8]) {
+    let _ = memory.write_u32(base + 0x3c, 0x80);
+    let _ = memory.write_bytes(base + 0x80, b"PE\0\0");
+    let optional = base + 0x98;
+    let _ = memory.write_bytes(optional, &0x10bu16.to_le_bytes());
+    let _ = memory.write_u32(optional + 92, 16);
+    let _ = memory.write_u32(optional + 96 + 16, 0x1000);
+    let root = base + 0x1000;
+    // Three levels (type, name, language), one entry each.
+    for (at, id, value) in [(0, kind, 0x8000_0018), (0x18, name, 0x8000_0030), (0x30, 0x409, 0x48)] {
+        let _ = memory.write_bytes(root + at + 12, &[0, 0, 1, 0]);
+        let _ = memory.write_u32(root + at + 16, id);
+        let _ = memory.write_u32(root + at + 20, value);
+    }
+    let _ = memory.write_u32(root + 0x48, 0x2000);
+    let _ = memory.write_u32(root + 0x4c, data.len() as u32);
+    let _ = memory.write_bytes(base + 0x2000, data);
 }
 
 #[cfg(test)]
@@ -13926,5 +13990,78 @@ mod tests {
         let code_page = shot(&crate::win32::unicode::ansi_to_string(&crate::win32::unicode::wide_to_ansi(&units)));
         assert_ne!(whole, code_page, "drawn with its own glyphs, not '?'");
         assert_eq!(shot("Okno"), shot("Okno"));
+    }
+
+    /// A module at `base` whose resources hold one RT_STRING block, number
+    /// `block`, with `entries` (ids (block - 1) * 16 on).
+    fn string_table_module(memory: &mut dyn GuestMemory, base: u32, block: u32, entries: &[&str]) {
+        let mut data = Vec::new();
+        for index in 0..16 {
+            let units: Vec<u16> = entries.get(index).map(|text| text.encode_utf16().collect()).unwrap_or_default();
+            data.extend((units.len() as u16).to_le_bytes());
+            data.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        }
+        super::resource_module(memory, base, 6, block, &data);
+    }
+
+    /// #767: LoadStringW gives a string table entry's UTF-16 whole (text
+    /// past any code page included), cut to the buffer and NUL-terminated,
+    /// returning its length in units; with a buffer length of 0 a pointer to
+    /// the read-only text in the resource, pointer-sized, and the entry's
+    /// whole length. A 32- and a 64-bit process alike.
+    #[test]
+    fn load_string_w_gives_the_entry_whole() {
+        use crate::kernel::pe::ImportName;
+        const BASE: u32 = 0x40_0000;
+        let polish = "Zażółć gęślą jaźń 漢字 😀";
+        let units: Vec<u16> = polish.encode_utf16().collect();
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr_size);
+            // Ids 16-18: block 2.
+            string_table_module(&mut memory, BASE, 2, &[polish, "", "OK"]);
+            let load = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+                crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value
+            };
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 16, 0x9000, 100]), units.len() as u32, "{ptr_size}: the length in UTF-16 units");
+            assert_eq!(crate::win32::unicode::read_wstr(&mut memory, 0x9000), units, "{ptr_size}: whole, not through the code page");
+            // Cut to the buffer (one unit kept for the NUL).
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 16, 0x9400, 5]), 4);
+            assert_eq!(memory.read_bytes(0x9400, 10).unwrap(), [b'Z', 0, b'a', 0, 0x7C, 0x01, 0xF3, 0, 0, 0]);
+            // A buffer length of 0: where the text is in the resource.
+            let _ = memory.write_bytes(0x9800, &[0xEE; 8]);
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 16, 0x9800, 0]), units.len() as u32);
+            let pointer = if ptr_size == 8 { memory.read_u64(0x9800).unwrap() } else { u64::from(memory.read_u32(0x9800).unwrap()) };
+            assert_eq!(pointer, u64::from(BASE + 0x2002), "{ptr_size}: the first entry's text, after its length");
+            if ptr_size == 4 {
+                assert_eq!(memory.read_u32(0x9804), Some(0xEEEE_EEEE), "4 bytes only in a 32-bit process");
+            }
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 18, 0x9800, 0]), 2);
+            let third = BASE + 0x2000 + 2 + 2 * units.len() as u32 + 2 + 2;
+            assert_eq!(memory.read_u32(0x9800), Some(third));
+            // An empty entry or none: 0 and an empty string.
+            let _ = memory.write_bytes(0x9c00, &[0xEE; 4]);
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 17, 0x9c00, 10]), 0);
+            assert_eq!(memory.read_bytes(0x9c00, 2).unwrap(), [0, 0]);
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 40, 0x9c00, 10]), 0, "no such block");
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 40, 0x9c00, 0]), 0);
+            assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 16, 0, 10]), 0, "no buffer");
+            // LoadStringA still gives the code page's text.
+            assert_eq!(load(&mut memory, "LoadStringA", &[BASE, 18, 0xa000, 10]), 2);
+            assert_eq!(crate::win32::read_cstr(&mut memory, 0xa000), b"OK");
+            let ansi = crate::win32::unicode::wide_to_ansi(&units);
+            assert_eq!(load(&mut memory, "LoadStringA", &[BASE, 16, 0xa000, 100]), ansi.len() as u32);
+            assert_eq!(crate::win32::read_cstr(&mut memory, 0xa000), ansi);
+        }
+    }
+
+    #[test]
+    fn a_string_tables_entries_are_found_by_their_lengths() {
+        let block: Vec<u8> = [&[1u8, 0, b'A', 0][..], &[0, 0], &[2, 0, b'B', 0, b'C', 0]].concat();
+        assert_eq!(super::string_table_entry(&block, 0), Some((2, vec![u16::from(b'A')])));
+        assert_eq!(super::string_table_entry(&block, 1), Some((6, vec![])));
+        assert_eq!(super::string_table_entry(&block, 2), Some((8, vec![u16::from(b'B'), u16::from(b'C')])));
+        assert_eq!(super::string_table_entry(&block, 3), None, "past the block");
+        assert_eq!(super::string_table_entry(&block[..9], 2), None, "cut short");
     }
 }

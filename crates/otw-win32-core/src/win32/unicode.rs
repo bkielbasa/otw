@@ -515,7 +515,6 @@ fn plan(name: &str) -> Option<Plan> {
         "LoadImageW" => Wrap("LoadImageA", &[In(1)]),
         "LoadMenuW" => Wrap("LoadMenuA", &[In(1)]),
         "LoadAcceleratorsW" => Wrap("LoadAcceleratorsA", &[In(1)]),
-        "LoadStringW" => Wrap("LoadStringA", &[Out(2, 3)]),
         "DrawTextW" => Wrap("DrawTextA", &[Counted(1, 2)]),
         "DrawTextExW" => Wrap("DrawTextExA", &[Counted(1, 2)]),
         "TabbedTextOutW" => Wrap("TabbedTextOutA", &[Counted(3, 4)]),
@@ -2409,7 +2408,7 @@ mod tests {
             "GetDateFormatW", "GetSystemDirectoryW", "GetWindowsDirectoryW", "CreateWindowExW", "SetWindowTextW",
             "GetWindowTextW", "GetWindowTextLengthW", "GetClassNameW", "SetDlgItemTextW", "GetDlgItemTextW", "SetPropW",
             "GetPropW", "RemovePropW", "UnregisterClassW", "RegisterWindowMessageW", "FindWindowW", "WinHelpW",
-            "LoadIconW", "LoadCursorW", "LoadBitmapW", "LoadStringW", "DrawTextW", "DrawTextExW", "TabbedTextOutW",
+            "LoadIconW", "LoadCursorW", "LoadBitmapW", "DrawTextW", "DrawTextExW", "TabbedTextOutW",
             "GetTabbedTextExtentW", "GetMessageW", "PeekMessageW", "DispatchMessageW", "PostMessageW", "IsDialogMessageW", "GetWindowLongW",
             "TextOutW", "GetTextExtentPoint32W", "CreateDCW",
         ];
