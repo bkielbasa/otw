@@ -9,6 +9,16 @@
  *          it undoes that; a read-only folder still takes files.
  *   short  GetShortPathNameA/W, GetLongPathNameA/W, FindFirstFileA/W's
  *          cAlternateFileName, and a path naming a file by its 8.3 name.
+ *   pattern FindFirstFileA/W's patterns match a file's 8.3 name too
+ *          (#775): *.htm finds page.html (PAGE~1.HTM), README~1.* the
+ *          long name it stands for.
+ *   times  SetFileTime's times read back by GetFileTime, FindFirstFile
+ *          and GetFileAttributesExW (#738, #753: on an NTFS drive too);
+ *          a time of -1 stops the handle's own writes changing it until
+ *          it closes, -2 lets them again (#752).
+ *
+ * pattern and times run again on drive D: when there is one (an NTFS
+ * drive on the bare-metal kernel), their lines as d-pattern, d-times.
  *
  * Each line: "CASE WORD VALUE" (numbers in hex, text as is); "done" last.
  * The lines go to standard output and to C:\ATTRTEST\RESULT64.LOG (or
@@ -41,6 +51,9 @@ IMPORT DWORD WINAPI GetShortPathNameA(LPCSTR, LPSTR, DWORD);
 IMPORT DWORD WINAPI GetShortPathNameW(LPCWSTR, LPWSTR, DWORD);
 IMPORT DWORD WINAPI GetLongPathNameA(LPCSTR, LPSTR, DWORD);
 IMPORT DWORD WINAPI GetLongPathNameW(LPCWSTR, LPWSTR, DWORD);
+IMPORT BOOL WINAPI FindNextFileA(HANDLE, void *);
+IMPORT BOOL WINAPI SetFileTime(HANDLE, const void *, const void *, const void *);
+IMPORT BOOL WINAPI GetFileTime(HANDLE, void *, void *, void *);
 
 #define INVALID ((HANDLE)(LONG_PTR)-1)
 #define MAXW 300
@@ -105,6 +118,32 @@ static void say_wide(const char *word, const WCHAR *text) {
     }
     narrow[n] = 0;
     say_text(word, narrow);
+}
+
+/* A 64-bit value, 16 hex digits. */
+static void say64(const char *word, unsigned long long value) {
+    char text[17];
+    for (int i = 15; i >= 0; i--) {
+        text[i] = "0123456789abcdef"[value & 0xF];
+        value >>= 4;
+    }
+    text[16] = 0;
+    say_text(word, text);
+}
+
+static unsigned long long u64_at(const BYTE *at) {
+    unsigned long long value = 0;
+    for (int i = 7; i >= 0; i--) value = value << 8 | at[i];
+    return value;
+}
+
+/* `root` ("C:") and `rest` ("\\ATTRTEST\\x") as one path in `out`. */
+static char *join(char *out, const char *root, const char *rest) {
+    char *p = out;
+    while (*root) *p++ = *root++;
+    while (*rest) *p++ = *rest++;
+    *p = 0;
+    return out;
 }
 
 static void widen(const char *text, WCHAR *wide) {
@@ -229,6 +268,116 @@ static void case_short(void) {
     say_open("open-short-folder", "C:\\ATTRTEST\\SUBFOL~1\\in.txt", GENERIC_READ);
 }
 
+
+/* The names a search finds, in its order, comma-separated; or "-" and
+ * the error. */
+static void say_found(const char *word, const char *pattern) {
+    BYTE find[600];
+    char names[400];
+    int used = 0;
+    SetLastError(0);
+    HANDLE search = FindFirstFileA(pattern, find);
+    if (search == INVALID) {
+        say(word, 0x10000 | GetLastError());
+        return;
+    }
+    do {
+        if (used) names[used++] = ',';
+        for (const char *n = (const char *)find + 44; *n && used < 380; n++) names[used++] = *n;
+    } while (FindNextFileA(search, find));
+    FindClose(search);
+    names[used] = 0;
+    say_text(word, names);
+}
+
+static void case_pattern(const char *root, const char *name) {
+    char path[300], pattern[300];
+    case_name = name;
+    CreateDirectoryA(join(path, root, "\\ATTRTEST\\PATTERNS"), 0);
+    CreateDirectoryA(join(path, root, "\\ATTRTEST\\PATTERNS\\Program Files"), 0);
+    make_file(join(path, root, "\\ATTRTEST\\PATTERNS\\page.html"));
+    make_file(join(path, root, "\\ATTRTEST\\PATTERNS\\index.htm"));
+    make_file(join(path, root, "\\ATTRTEST\\PATTERNS\\Readme first.txt"));
+    make_file(join(path, root, "\\ATTRTEST\\PATTERNS\\notes.txt"));
+    say_found("htm", join(pattern, root, "\\ATTRTEST\\PATTERNS\\*.htm"));
+    say_found("tilde", join(pattern, root, "\\ATTRTEST\\PATTERNS\\*~1*"));
+    say_found("readme", join(pattern, root, "\\ATTRTEST\\PATTERNS\\README~1.*"));
+    say_found("exact", join(pattern, root, "\\ATTRTEST\\PATTERNS\\progra~1"));
+    say_found("none", join(pattern, root, "\\ATTRTEST\\PATTERNS\\*.doc"));
+    WCHAR wide[MAXW];
+    BYTE find[600];
+    widen(join(pattern, root, "\\ATTRTEST\\PATTERNS\\PAGE~1.HTM"), wide);
+    HANDLE search = FindFirstFileW(wide, find);
+    say_wide("w", search == INVALID ? (const WCHAR *)L"-" : (const WCHAR *)(find + 44));
+    if (search != INVALID) FindClose(search);
+}
+
+/* 2011-01-02 03:04:06.12, 2012-07-01 00:00, 2012-06-15 12:34:56 (UTC):
+ * what FAT keeps too (the creation time to 10 ms, the access date, the
+ * write time to 2 seconds). */
+#define CREATED 0x01cbaa29b79ea680ULL
+#define ACCESSED 0x01cd571c752a0000ULL
+#define WRITTEN 0x01cd4af345131800ULL
+
+/* A file's times as FindFirstFile and GetFileAttributesExW give them. */
+static void say_listed(const char *word_find, const char *word_ex, const char *path) {
+    BYTE find[600];
+    HANDLE search = FindFirstFileA(path, find);
+    say64(word_find, search == INVALID ? 0 : u64_at(find + 20));
+    if (search != INVALID) FindClose(search);
+    if (word_ex) {
+        WCHAR wide[MAXW];
+        BYTE data[40];
+        widen(path, wide);
+        memset(data, 0, sizeof data);
+        GetFileAttributesExW(wide, 0, data);
+        say64(word_ex, u64_at(data + 20));
+    }
+}
+
+static void case_times(const char *root, const char *name) {
+    char path[300];
+    case_name = name;
+    join(path, root, "\\ATTRTEST\\times.txt");
+    make_file(path);
+    unsigned long long created = CREATED, accessed = ACCESSED, written = WRITTEN, keep = ~0ULL, resume = ~1ULL;
+    unsigned long long got[3] = {0, 0, 0};
+    HANDLE file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 3, 0, 3, 0x80, 0);
+    say_result("set", SetFileTime(file, &created, &accessed, &written));
+    GetFileTime(file, &got[0], &got[1], &got[2]);
+    say64("get-created", got[0]);
+    say64("get-accessed", got[1]);
+    say64("get-written", got[2]);
+    CloseHandle(file);
+    say_listed("find-written", "ex-written", path);
+    /* -1: this handle's writes leave the write time. */
+    file = CreateFileA(path, GENERIC_WRITE, 3, 0, 3, 0x80, 0);
+    say_result("keep", SetFileTime(file, 0, 0, &keep));
+    DWORD done;
+    WriteFile(file, "more data", 9, &done, 0);
+    got[2] = 0;
+    GetFileTime(file, 0, 0, &got[2]);
+    say64("kept-get", got[2]);
+    CloseHandle(file);
+    say_listed("kept-closed", 0, path);
+    /* -2 after it: they change it again. */
+    file = CreateFileA(path, GENERIC_WRITE, 3, 0, 3, 0x80, 0);
+    SetFileTime(file, 0, 0, &keep);
+    say_result("resume", SetFileTime(file, 0, 0, &resume));
+    WriteFile(file, "and more", 8, &done, 0);
+    CloseHandle(file);
+    BYTE find[600];
+    HANDLE search = FindFirstFileA(path, find);
+    say("resumed-moved", search != INVALID && u64_at(find + 20) > WRITTEN);
+    if (search != INVALID) FindClose(search);
+    /* A folder's times. */
+    join(path, root, "\\ATTRTEST\\PATTERNS");
+    file = CreateFileA(path, GENERIC_WRITE, 3, 0, 3, 0x02000000, 0); /* FILE_FLAG_BACKUP_SEMANTICS */
+    say_result("folder-set", SetFileTime(file, 0, 0, &written));
+    CloseHandle(file);
+    say_listed("folder-written", 0, path);
+}
+
 void start(void) {
     CreateDirectoryA("C:\\ATTRTEST", 0);
     CreateDirectoryA("C:\\ATTRTEST\\Sub Folder", 0);
@@ -246,6 +395,14 @@ void start(void) {
     log_file = CreateFileA(sizeof(void *) == 8 ? "C:\\ATTRTEST\\RESULT64.LOG" : "C:\\ATTRTEST\\RESULT32.LOG", GENERIC_WRITE, 3, 0, 2, 0x80, 0);
     case_attr();
     case_short();
+    case_pattern("C:", "pattern");
+    case_times("C:", "times");
+    /* An NTFS drive D: (on the bare-metal kernel). */
+    if (GetFileAttributesA("D:\\") != 0xFFFFFFFF) {
+        CreateDirectoryA("D:\\ATTRTEST", 0);
+        case_pattern("D:", "d-pattern");
+        case_times("D:", "d-times");
+    }
     case_name = "end";
     say("done", 0);
     if (log_file != INVALID) CloseHandle(log_file);

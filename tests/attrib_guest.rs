@@ -9,7 +9,10 @@
 //! clearing it undoes that; a read-only folder still takes files.
 //! GetShortPathName and FindFirstFile's cAlternateFileName give 8.3 names,
 //! GetLongPathName turns them back, and a path naming a file by its 8.3
-//! name opens it.
+//! name opens it. FindFirstFile's patterns match 8.3 names too (#775).
+//! SetFileTime's times read back through GetFileTime, FindFirstFile and
+//! GetFileAttributesExW (#738), and a time of -1 keeps the handle's own
+//! writes from changing it until it closes, -2 lets them again (#752).
 
 const ATTRIB_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB.EXE");
 const ATTRIB32_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB32.EXE");
@@ -61,6 +64,25 @@ const EXPECTED: &[&str] = &[
     "short find-plain-alt 0",
     "short open-short 1",
     "short open-short-folder 1",
+    "pattern htm index.htm,page.html",
+    "pattern tilde Program Files,Readme first.txt,page.html",
+    "pattern readme Readme first.txt",
+    "pattern exact Program Files",
+    "pattern none 10002",
+    "pattern w page.html",
+    "times set 1",
+    "times get-created 01cbaa29b79ea680",
+    "times get-accessed 01cd571c752a0000",
+    "times get-written 01cd4af345131800",
+    "times find-written 01cd4af345131800",
+    "times ex-written 01cd4af345131800",
+    "times keep 1",
+    "times kept-get 01cd4af345131800",
+    "times kept-closed 01cd4af345131800",
+    "times resume 1",
+    "times resumed-moved 1",
+    "times folder-set 1",
+    "times folder-written 01cd4af345131800",
     "end done 0",
 ];
 
@@ -84,8 +106,11 @@ fn a_program_keeps_attributes_and_finds_8_3_names() {
         let _ = std::fs::remove_dir_all(&drive);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
-        let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| ["attr ", "short ", "end "].iter().any(|c| l.starts_with(c))).collect();
-        assert_eq!(lines, EXPECTED, "{context}");
+        let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| ["attr ", "short ", "pattern ", "times ", "end "].iter().any(|c| l.starts_with(c))).collect();
+        // (Linux keeps a birth time no call sets: macOS and Windows set it.)
+        let expected: Vec<&str> = EXPECTED.iter().copied().filter(|l| cfg!(target_os = "macos") || !l.starts_with("times get-created")).collect();
+        let lines: Vec<&str> = lines.into_iter().filter(|l| cfg!(target_os = "macos") || !l.starts_with("times get-created")).collect();
+        assert_eq!(lines, expected, "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }
 }
