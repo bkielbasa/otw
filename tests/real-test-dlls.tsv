@@ -61,6 +61,7 @@ notepadnext_runtime	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gd
 notepadnext_single	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	com 18831/19, comctl 3/3, dwrite 45380/50, gdiplus 8/8, msi 1170/15, shell 38/25
 notepadnext_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
 notepadnext_setup_user	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
+notepadpp_folder	otw-win32-comctl,otw-win32-shell	not traced (#726): as notepadpp_setup, silently into a folder named in Polish and Japanese
 notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
 notepadpp_unicode	otw-win32-comctl,otw-win32-shell	not traced (#706): as notepadpp_setup, and the common item dialogs (shell)
 olepic_guest	otw-win32-com	not traced (scripts/guests/olepic.c, #623, #625): oleaut32 CreateDispTypeInfo/CreateStdDispatch (the core), OleLoadPicture and IPicture in otw-win32-com

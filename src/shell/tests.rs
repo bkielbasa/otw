@@ -3020,6 +3020,9 @@ fn a_document_named_in_any_language_opens_in_a_program_in_such_a_folder() {
     run_dialog(&mut f, &format!("\"{program}\" \"C:\\Dane\\Zażółć 漢字 🐢.txt\""), Mods::default());
     let launch = f.shell.take_launch().expect("it runs");
     assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\Programy\\Żółw 漢字\\notepad++.exe", "\"C:\\Dane\\Zażółć 漢字 🐢.txt\""));
+    // The folder typed in the Run box opens in Explorer.
+    run_dialog(&mut f, "C:\\Dane", Mods::default());
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\Dane"), "{:?}", f.shell.dialog.as_ref().map(|d| d.lines.clone()));
 }
 
 #[test]
