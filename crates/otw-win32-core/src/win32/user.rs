@@ -5471,7 +5471,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
             })
             .unwrap_or(0)
     };
-    let (x, y) = shared.gui.cursor;
+    let (x, y) = script_pointer(&shared.gui);
     match parts.first().copied().unwrap_or("") {
         "m" if parts.get(1).is_some_and(|p| p.starts_with('#')) => {
             let id = parts[1][1..].strip_prefix("0x").map_or_else(|| parts[1][1..].parse().ok(), |h| u32::from_str_radix(h, 16).ok());
@@ -5570,6 +5570,27 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         shared.gui.cursor = (x, y);
     }
     true
+}
+
+/// Where the script's pointer is for a button step (`d`, `u`, `rd`,
+/// `ru`): at the last pointer event it queued that the program has not
+/// taken yet, else at the cursor. The cursor is where the last event the
+/// program took left it, and the script runs ahead of the program (a
+/// screen step is met by what a button's down drew while its up is still
+/// queued): taking that up put the cursor back where the click was, and
+/// the next click, read from the cursor, landed there and not where the
+/// script had moved to since. ILSpy's toolbar click (`m 630 70; d; u`)
+/// opened the File menu at 30, 41 again, and the script waited 300 s for
+/// a search pane that never came (#492).
+pub(crate) fn script_pointer(gui: &GuiState) -> (i32, i32) {
+    gui.input
+        .iter()
+        .rev()
+        .find_map(|event| match *event {
+            RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => Some((x, y)),
+            RawInput::Key { .. } | RawInput::Layout { .. } => None,
+        })
+        .unwrap_or(gui.cursor)
 }
 
 /// Where a scripted move to a control goes (`m #id x y`): the point x, y
@@ -12448,6 +12469,55 @@ mod tests {
         let shared = ctx.shared.borrow();
         assert!(shared.gui.input.is_empty(), "no move fed");
         assert_eq!(shared.gui.script, Some(["k 13"].map(String::from).into()));
+    }
+
+    /// #492: a button step is where the script's pointer is: the last
+    /// pointer event still queued, past keys, else the cursor.
+    #[test]
+    fn the_script_pointer_is_its_last_queued_pointer_event() {
+        let mut gui = GuiState::default();
+        gui.cursor = (5, 6);
+        assert_eq!(script_pointer(&gui), (5, 6), "nothing queued: the cursor");
+        gui.input.push_back(RawInput::Move { x: 630, y: 70 });
+        gui.input.push_back(RawInput::Key { vk: 27, down: true, ch: None });
+        assert_eq!(script_pointer(&gui), (630, 70), "a key after the move does not move it");
+        gui.input.push_back(RawInput::Button { x: 7, y: 8, button: 0, down: true });
+        assert_eq!(script_pointer(&gui), (7, 8));
+        gui.input.push_back(RawInput::Wheel { x: 9, y: 10, delta: 120, horizontal: false });
+        assert_eq!(script_pointer(&gui), (9, 10));
+    }
+
+    /// #492: the script runs ahead of the program. ILSpy's File menu
+    /// opened on the click's down at 30, 41 while its up was still
+    /// queued; the script went on to the toolbar's magnifier (`m 630 70;
+    /// d; u`). The program took the old up meanwhile, which put the
+    /// cursor back at 30, 41, and the click read from the cursor went
+    /// there: the File menu again, never the search pane. The click goes
+    /// where the script moved.
+    #[test]
+    fn a_scripted_click_goes_where_the_script_moved_while_the_program_lags() {
+        let ctx = own_process();
+        ctx.shared.borrow_mut().gui.script = Some(["m 30 41", "d", "u", "m 630 70", "d", "u"].map(String::from).into());
+        for _ in 0..4 {
+            assert!(feed_script(&ctx));
+        }
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            // The program takes the first move and the down, then, after
+            // the script moved on, the up: the cursor where that up was.
+            shared.gui.input.pop_front();
+            shared.gui.input.pop_front();
+            assert_eq!(shared.gui.input.pop_front(), Some(RawInput::Button { x: 30, y: 41, button: 0, down: false }));
+            shared.gui.cursor = (30, 41);
+        }
+        assert!(feed_script(&ctx));
+        assert!(feed_script(&ctx));
+        let shared = ctx.shared.borrow();
+        let queued: Vec<RawInput> = shared.gui.input.iter().copied().collect();
+        assert_eq!(
+            queued,
+            [RawInput::Move { x: 630, y: 70 }, RawInput::Button { x: 630, y: 70, button: 0, down: true }, RawInput::Button { x: 630, y: 70, button: 0, down: false }]
+        );
     }
 
     /// #476: the screen steps' syntax: a rectangle, what is counted in it
