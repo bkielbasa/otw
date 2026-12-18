@@ -230,11 +230,12 @@ fn settle_owed(screen: (i32, i32)) {
         if r.owed.screen.swap(false, Ordering::AcqRel) {
             otw_vm::win32::user::screen_changed(&mut shared.gui, screen.0, screen.1);
         }
-        if r.owed.deactivate.swap(false, Ordering::AcqRel) && shared.gui.active_hwnd != 0 {
+        let deactivated = r.owed.deactivate.swap(false, Ordering::AcqRel) && shared.gui.active_hwnd != 0;
+        if deactivated {
             shared.gui.pending_deactivate = true;
         }
         let input = r.owed.take_input();
-        let mut any = !input.is_empty();
+        let mut any = !input.is_empty() || deactivated;
         for event in input {
             shared.gui.push_input(event);
         }
@@ -1879,6 +1880,10 @@ fn deactivate(r: &Running) {
         Some(mut shared) => {
             if shared.gui.active_hwnd != 0 {
                 shared.gui.pending_deactivate = true;
+                drop(shared);
+                // Its active window's thread hears it, even waiting in
+                // MsgWaitForMultipleObjects (#713).
+                otw_vm::win32::kobj::wake(r.pid, otw_vm::win32::kobj::KEY_MESSAGES);
             }
         }
         None => r.owed.deactivate.store(true, Ordering::Release),

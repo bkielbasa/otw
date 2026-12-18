@@ -4830,6 +4830,7 @@ pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
         || gui.sent.iter().any(|s| s.from == thread && s.callback.is_some() && s.result.is_some())
         || input_waits_for(gui, thread)
         || activation_waits_for(gui, thread)
+        || deactivation_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
         || hover_for(gui, thread).is_some_and(|due| due <= now)
@@ -4876,6 +4877,7 @@ pub fn messages_for_filter(gui: &GuiState, now: u64, thread: u32, filter: Messag
         || gui.sent.iter().any(|s| s.from == thread && s.callback.is_some() && s.result.is_some())
         || input_waits_for(gui, thread)
         || activation_waits_for(gui, thread)
+        || deactivation_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread) && filter.takes_timer(t))
         || hover_for_filter(gui, thread, filter).is_some_and(|due| due <= now)
@@ -4886,6 +4888,17 @@ pub fn messages_for_filter(gui: &GuiState, now: u64, thread: u32, filter: Messag
 /// MsgWaitForMultipleObjects (Firefox's main thread) wakes for it.
 fn activation_waits_for(gui: &GuiState, thread: u32) -> bool {
     gui.pending_activate.is_some_and(|hwnd| owned_by(gui, hwnd, thread))
+}
+
+/// Whether the program's loss of the foreground waits for `thread`, the
+/// thread of its active window (#713): WM_ACTIVATE, WM_ACTIVATEAPP and
+/// WM_KILLFOCUS run that window's procedure, which on Windows runs on the
+/// window's own thread. Firefox's other threads pump messages too; when
+/// one of them took it after a drag, Gecko ran its main window's
+/// deactivation off the main thread and died (MOZ_RELEASE_ASSERT
+/// NS_IsMainThread, or a null event queue in nsThread::DispatchToQueue).
+pub fn deactivation_waits_for(gui: &GuiState, thread: u32) -> bool {
+    gui.pending_deactivate && owned_by(gui, gui.active_hwnd, thread)
 }
 
 /// [`next_timer_due`], for a GetMessage call with this filter.
@@ -4944,8 +4957,13 @@ pub fn fetch_message(
                 lparam: 0,
             });
         }
-        // Another program came to the front.
-        let deactivate = std::mem::take(&mut ctx.shared.borrow_mut().gui.pending_deactivate);
+        // Another program came to the front: the active window's thread
+        // hears it (#713).
+        let deactivate = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            deactivation_waits_for(gui, thread) && std::mem::take(&mut gui.pending_deactivate)
+        };
         if deactivate {
             deactivate_program(ctx, memory);
         }
@@ -5104,8 +5122,8 @@ pub fn fetch_message(
                     !shared.gui.input.is_empty()
                         || !shared.gui.queue.is_empty()
                         || !shared.gui.posted.is_empty()
-                        || shared.gui.pending_activate.is_some()
-                        || shared.gui.pending_deactivate
+                        || activation_waits_for(&shared.gui, thread)
+                        || deactivation_waits_for(&shared.gui, thread)
                 };
                 if has_more {
                     continue;
@@ -8073,7 +8091,7 @@ fn dispatch_call(
                     let now = shared.ticks();
                     messages_for(&shared.gui, now, thread)
                         || activation_waits_for(&shared.gui, thread)
-                        || shared.gui.pending_deactivate
+                        || deactivation_waits_for(&shared.gui, thread)
                         // Only windows that are shown get painted.
                         || paint_order(&shared.gui).iter().any(|h| {
                             owned_by(&shared.gui, *h, thread)
@@ -11645,6 +11663,60 @@ mod tests {
         let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
         assert!(!ctx.shared.borrow().gui.window(0x10).unwrap().minimized);
         assert_eq!(ctx.shared.borrow().gui.pending_activate, None);
+    }
+
+    #[test]
+    fn a_window_hears_its_program_lost_the_foreground_on_its_own_thread() {
+        // #713: a drop of Firefox's picture on the desktop or into another
+        // program gives that one the foreground. The deactivation taken by
+        // whichever of Firefox's threads pumped first ran the main
+        // window's WM_ACTIVATE and WM_KILLFOCUS on it: Gecko stopped on
+        // MOZ_RELEASE_ASSERT(NS_IsMainThread()), or later crashed in
+        // nsThread::DispatchToQueue (a thread without an event queue).
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.window_mut(0x10).unwrap().thread = 1;
+            shared.gui.focus_hwnd = 0x10;
+            shared.gui.pending_deactivate = true;
+        }
+        // Another thread of the program, pumping messages (it asserts
+        // each window procedure runs on its window's thread): it leaves it.
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 2 };
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        assert!(program.sent.is_empty(), "{:x?}", program.sent);
+        assert!(ctx.shared.borrow().gui.pending_deactivate);
+        assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x10);
+        // The window's thread, idle in MsgWaitForMultipleObjects as
+        // Firefox's main thread is, wakes for it; another one does not.
+        assert!(deactivation_waits_for(&ctx.shared.borrow().gui, 1));
+        assert!(!deactivation_waits_for(&ctx.shared.borrow().gui, 2));
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, 1));
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, 2));
+        assert!(messages_for_filter(&ctx.shared.borrow().gui, 0, 1, MessageFilter::default()));
+        assert!(!messages_for_filter(&ctx.shared.borrow().gui, 0, 2, MessageFilter::default()));
+        // Its own thread takes it: the window is inactive and loses the focus.
+        program.thread = 1;
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        let heard: Vec<u32> = program.sent.iter().map(|m| m.1).collect();
+        assert_eq!(heard.iter().filter(|&&m| matches!(m, WM_NCACTIVATE | WM_ACTIVATE | WM_ACTIVATEAPP | WM_KILLFOCUS)).copied().collect::<Vec<_>>(), [WM_NCACTIVATE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_KILLFOCUS]);
+        let shared = ctx.shared.borrow();
+        assert!(!shared.gui.pending_deactivate);
+        assert_eq!((shared.gui.active_hwnd, shared.gui.focus_hwnd), (0, 0));
+    }
+
+    #[test]
+    fn a_deactivation_with_no_active_window_is_any_threads() {
+        // Nothing to tell (the active window went meanwhile): whichever
+        // thread looks clears it, and nobody waits for it for good.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.pending_deactivate = true;
+        assert!(deactivation_waits_for(&ctx.shared.borrow().gui, 7));
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 7 };
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        assert!(!ctx.shared.borrow().gui.pending_deactivate);
+        assert!(program.sent.is_empty());
     }
 
     /// Every message waiting for the program, in the order it takes them.
