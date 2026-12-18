@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Generate crates/otw-win32-dwrite/src/win32/usp10/brackets.rs: Unicode's
+paired brackets (Bidi_Paired_Bracket and Bidi_Paired_Bracket_Type), which
+the bidi algorithm's rule N0 pairs (UAX #9 BD14-BD16) in ScriptItemize
+(#806).
+
+    scripts/gen-bidi-brackets.py [--dir DIR] [--out FILE]
+
+Each line of the UCD's BidiBrackets.txt is a code point, its paired
+bracket and its type (o: opening, c: closing). Every one is in the BMP,
+which the script checks; the generated table holds (code, pair, opening)
+by code. The raw file is not kept in the repository.
+
+Source and license: generated from the Unicode Character Database
+(BidiBrackets.txt, pinned to UCD_VERSION below) published by Unicode, Inc.
+at https://www.unicode.org/Public/, under the Unicode License v3
+(https://www.unicode.org/license.txt); its copyright and permission notice
+is UNICODE_LICENSE below, and the generated file carries it.
+
+The file is downloaded, or read from --dir DIR, where it lies under its
+own name.
+"""
+
+import argparse
+import os
+import sys
+import urllib.request
+
+UCD_VERSION = "16.0.0"
+UCD_URL = "https://www.unicode.org/Public/{}/ucd/{}"
+
+# The Unicode License v3's copyright and permission notice, as
+# https://www.unicode.org/license.txt gives it; the generated file carries it.
+UNICODE_LICENSE = """\
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+"""
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "crates/otw-win32-dwrite/src/win32/usp10/brackets.rs")
+
+
+def fetch(name, url, directory):
+    if directory:
+        with open(os.path.join(directory, name), encoding="utf-8") as f:
+            return f.read()
+    with urllib.request.urlopen(url, timeout=60) as response:
+        return response.read().decode("utf-8")
+
+
+def parse(text):
+    """[(code, pair, opening)] by code."""
+    out = []
+    for line in text.splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        code, pair, kind = (field.strip() for field in line.split(";"))
+        if kind not in ("o", "c"):
+            sys.exit(f"{code}: bracket type {kind!r}")
+        code, pair = int(code, 16), int(pair, 16)
+        if max(code, pair) > 0xFFFF:
+            sys.exit(f"{code:#x}: a bracket outside the BMP")
+        out.append((code, pair, kind == "o"))
+    out.sort()
+    by_code = {code: (pair, opening) for code, pair, opening in out}
+    for code, pair, opening in out:
+        if by_code.get(pair) != (code, not opening):
+            sys.exit(f"{code:#x}: its pair {pair:#x} does not pair back")
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--dir", help="read BidiBrackets.txt from here instead of downloading it")
+    parser.add_argument("--out", default=OUT)
+    args = parser.parse_args()
+    table = parse(fetch("BidiBrackets.txt", UCD_URL.format(UCD_VERSION, "BidiBrackets.txt"), args.dir))
+    parts = [
+        "// Generated by scripts/gen-bidi-brackets.py; do not edit.",
+        "//! Unicode's paired brackets (Bidi_Paired_Bracket and",
+        "//! Bidi_Paired_Bracket_Type), for the bidi algorithm's rule N0 (#806).",
+        "//!",
+        f"//! Generated from the Unicode Character Database {UCD_VERSION}",
+        "//! (BidiBrackets.txt) published by Unicode, Inc., under the Unicode",
+        "//! License v3:",
+        "//!",
+        *[f"//! {line}".rstrip() for line in UNICODE_LICENSE.strip("\n").splitlines()],
+        "",
+        "/// (bracket, its paired bracket, whether it opens), by bracket.",
+        "pub(super) const BRACKETS: &[(u16, u16, bool)] = &[",
+    ]
+    for i in range(0, len(table), 4):
+        parts.append("    " + " ".join(f"(0x{c:04X}, 0x{p:04X}, {'true' if o else 'false'})," for c, p, o in table[i:i + 4]))
+    parts.append("];")
+    with open(args.out, "w", encoding="utf-8") as f:
+        f.write("\n".join(parts) + "\n")
+    print(f"wrote {args.out}: {len(table)} brackets")
+
+
+if __name__ == "__main__":
+    main()

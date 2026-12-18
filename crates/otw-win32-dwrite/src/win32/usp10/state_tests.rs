@@ -6,7 +6,8 @@
 //! fInhibitSymSwap, fCharShape, fInhibitLigate and fDisplayZWG in
 //! ScriptShape, ScriptBreak's SCRIPT_ANALYSIS, and the item chain on a
 //! raster font's DC: what the USP10 guest (scripts/guests/usp10.c) saw,
-//! pinned without a program.
+//! pinned without a program. Then paired brackets (rule N0, #806) and
+//! fUseStandardBidi, and fArabicNumContext (#807).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -398,4 +399,150 @@ fn the_item_chain_on_a_raster_font_uses_its_characters() {
     assert_eq!(pa, pixels(&ctx, &mut memory, b), "TextOutA's pixels");
     assert_eq!(usp(&ctx, &mut memory, "ScriptCacheGetHeight", &[0, 0x2200, 0x900]), S_OK);
     assert_eq!(memory.read_u32(0x900), Some(16), "the System font's cell");
+}
+
+// ── #806: paired brackets (UAX #9 N0, BD14-BD16) and fUseStandardBidi ──
+
+/// UAX #9's notation: capital letters are right-to-left (Hebrew letters
+/// from U+05D0 here), the rest as they are.
+fn hebrew_caps(text: &str) -> String {
+    text.chars().map(|c| if c.is_ascii_uppercase() { char::from_u32(0x5D0 + (c as u32 - 'A' as u32)).unwrap() } else { c }).collect()
+}
+
+/// The text shown at these levels (L2's reversal, L4's mirrored brackets
+/// at odd levels), Hebrew letters back as capitals.
+fn display(text: &str, levels: &[u8]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let (order, _) = layout(levels);
+    order
+        .iter()
+        .map(|&i| {
+            let c = chars[i];
+            let c = if levels[i] & 1 != 0 { char::from_u32(analyzer::mirrored(c as u32)).unwrap() } else { c };
+            if (0x5D0..=0x5EA).contains(&(c as u32)) {
+                char::from_u32('A' as u32 + (c as u32 - 0x5D0)).unwrap()
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn with_brackets(level: u8) -> Options {
+    Options { base: level, brackets: true, ..Options::default() }
+}
+
+/// BidiCharacterTest.txt's form: the text (capitals right to left), the
+/// paragraph's level, each character's resolved level, the display.
+#[test]
+fn bracket_pairs_resolve_as_uax9_examples() {
+    for (text, base, want_levels, want_display) in [
+        // UAX #9 N0's examples, in a right-to-left paragraph. 1: the
+        // outer pair has R inside; the inner pair only L, and CD before
+        // it, so R.
+        ("AB(CD[&ef]!)gh", 1, &[1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1, 2, 2][..], "gh(![ef&]DC)BA"),
+        // 2: L and R inside, R the embedding's direction.
+        ("smith (fabrikam ARABIC) HEBREW", 1, &[2, 2, 2, 2, 2, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1][..], "WERBEH (CIBARA fabrikam) smith"),
+        // 3: only L inside, L before it: the pair is L.
+        ("ARABIC book(s)", 1, &[1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2][..], "book(s) CIBARA"),
+        // Hebrew with "(abc)" in a left-to-right paragraph: the pair has
+        // L inside, the paragraph's direction.
+        ("AB (abc) CD", 0, &[1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1][..], "BA (abc) DC"),
+        // Nested "[x(y)z]" in a right-to-left paragraph after Latin: both
+        // pairs L (L inside, L before), so ']' too.
+        ("A ab [x(y)z] B", 1, &[1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1][..], "B ab [x(y)z] A"),
+        // Hebrew in brackets in a left-to-right paragraph after Hebrew:
+        // the pair is R, ')' with it.
+        ("AB(CD)ab", 0, &[1, 1, 1, 1, 1, 1, 0, 0][..], "(DC)BAab"),
+        // No strong text inside: the pair stays neutral (N1).
+        ("A(!)a", 0, &[1, 0, 0, 0, 0][..], "A(!)a"),
+        // Crossed brackets: ')' pairs with '(' (the '[' between them
+        // dropped, BD16) and ']' with nothing; D inside makes the pair R.
+        ("ab(c[D)E]", 1, &[2, 2, 1, 2, 1, 1, 1, 1, 1][..], "[E(D]c)ab"),
+    ] {
+        let t = hebrew_caps(text);
+        let got = levels(&t, with_brackets(base));
+        assert_eq!(got, want_levels, "{text:?} levels");
+        assert_eq!(display(&t, &got), want_display, "{text:?} display");
+    }
+}
+
+#[test]
+fn bracket_pairing_follows_bd16() {
+    // U+2329 pairs with U+3009 (canonical equivalents of U+3008/9).
+    assert_eq!(levels(&hebrew_caps("A\u{2329}B\u{3009}a"), with_brackets(0)), [1, 1, 1, 1, 0]);
+    assert_eq!(bidi::bracket(0x28), Some((0x29, true)));
+    assert_eq!(bidi::bracket(0x5D), Some((0x5B, false)));
+    assert_eq!(bidi::bracket(0xFD3E), None, "ornate parentheses do not pair");
+    assert!(bidi::has_bracket(&w("x(")) && !bidi::has_bracket(&w("x)")));
+    // A mark after a bracket that changed follows it: Hebrew "A(B)" then
+    // a combining acute after ')' and Latin: the acute R with ')'.
+    assert_eq!(levels(&hebrew_caps("A(B)\u{301}a"), with_brackets(0)), [1, 1, 1, 1, 1, 0]);
+    assert_eq!(levels(&hebrew_caps("A(B)\u{301}a"), base(0)), [1, 1, 1, 0, 0, 0]);
+    // Past 63 open brackets BD16 stops: no pairs.
+    let deep = hebrew_caps(&format!("A{}B)a", "(".repeat(64)));
+    let got = levels(&deep, with_brackets(0));
+    assert_eq!(got[got.len() - 2], 0, "the ')' stays neutral");
+    let shallow = hebrew_caps(&format!("A{}B)a", "(".repeat(63)));
+    let got = levels(&shallow, with_brackets(0));
+    assert_eq!(got[got.len() - 2], 1, "the ')' pairs");
+    // An overridden bracket (no longer ON) is no bracket: ')' is left
+    // alone, between B and a at the paragraph's level.
+    assert_eq!(levels(&hebrew_caps("A\u{202d}(\u{202c}B)a"), with_brackets(0)), [1, 1, 2, 2, 1, 0, 0]);
+}
+
+#[test]
+fn itemize_pairs_brackets_unless_use_standard_bidi() {
+    const STANDARD: u32 = 1 << 25;
+    let rtl = |bits: u32| Controls { control: Some(bits), state: Some(1) };
+    let text = hebrew_caps("A ab [x(y)z] B");
+    // The ']' at 11: L with its pair (level 2); fUseStandardBidi: between
+    // 'z' and Hebrew, the paragraph's (1).
+    assert_eq!(item_levels(&text, &rtl(0), None), [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1]);
+    assert_eq!(item_levels(&text, &rtl(STANDARD), None), [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1]);
+    let book = hebrew_caps("ARABIC book(s)");
+    assert_eq!(item_levels(&book, &rtl(0), None)[13], 2);
+    assert_eq!(item_levels(&book, &rtl(STANDARD), None)[13], 1);
+    // Without brackets the itemizer's levels are the analyzer's as before.
+    assert_eq!(item_levels(&hebrew_caps("AB ab"), &rtl(0), None), item_levels(&hebrew_caps("AB ab"), &rtl(STANDARD), None));
+}
+
+// ── #807: fArabicNumContext ──
+
+const ARABIC_NUM_CONTEXT: u16 = 1 << 11;
+
+#[test]
+fn arabic_num_context_makes_leading_digits_arabic_numbers() {
+    let arabic = Options { arabic_context: true, ..base(1) };
+    // "12$" in a right-to-left paragraph: European digits keep '$' (ET)
+    // with them; as Arabic numbers (W2) '$' is neutral, right to left.
+    assert_eq!(levels("12$", base(1)), [2, 2, 2]);
+    assert_eq!(levels("12$", arabic.clone()), [2, 2, 1]);
+    // Only before the first strong letter: after Latin they are European.
+    assert_eq!(levels("a 12$", Options { arabic_context: true, ..base(0) }), [0, 0, 0, 0, 0]);
+    // "1-2": '-' joins European digits (W4), not Arabic numbers.
+    assert_eq!(levels("1-2", base(1)), [2, 2, 2]);
+    assert_eq!(levels("1-2", arabic), [2, 1, 2]);
+    // ScriptItemize with fArabicNumContext.
+    let state = |extra: u16| Controls { control: Some(0), state: Some(1 | extra) };
+    assert_eq!(item_levels("12$", &state(0), None), [2, 2, 2]);
+    assert_eq!(item_levels("12$", &state(ARABIC_NUM_CONTEXT), None), [2, 2, 1]);
+}
+
+#[test]
+fn arabic_num_context_starts_context_digits_in_arabic() {
+    const CONTEXT_DIGITS: u32 = 1 << 16;
+    const DIGIT_SUBSTITUTE: u16 = 1 << 8;
+    let scripts = |state: u16| {
+        itemize_with(&w("12 ab 34"), &Controls { control: Some(CONTEXT_DIGITS), state: Some(state) }).iter().map(|it| (it.pos, it.analysis.script())).collect::<Vec<_>>()
+    };
+    // Without it the first digits take the default language's (neutral:
+    // European); with it Arabic's; after Latin text, Latin's again.
+    assert_eq!(scripts(DIGIT_SUBSTITUTE)[0], (0, NUMERIC));
+    let arabic = scripts(DIGIT_SUBSTITUTE | ARABIC_NUM_CONTEXT);
+    assert_eq!(arabic[0], (0, ARABIC_NUMERIC));
+    assert_eq!(arabic.last().unwrap().1, NUMERIC);
+    // Without fContextDigits uDefaultLanguage still decides.
+    let plain = itemize_with(&w("12"), &Controls { control: Some(0), state: Some(DIGIT_SUBSTITUTE | ARABIC_NUM_CONTEXT) });
+    assert_eq!(plain[0].analysis.script(), NUMERIC);
 }

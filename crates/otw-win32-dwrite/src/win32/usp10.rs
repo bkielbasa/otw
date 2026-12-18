@@ -677,7 +677,7 @@ impl Controls {
     }
     /// The options only Unicode's full algorithm (`bidi`) applies.
     fn needs_full_bidi(&self) -> bool {
-        self.invert_pre_bound() || self.invert_post_bound() || self.neutral_override() || self.numeric_override()
+        self.invert_pre_bound() || self.invert_post_bound() || self.neutral_override() || self.numeric_override() || self.arabic_num_context()
     }
     /// fLegacyBidiClass: '+' and '-' are neutral.
     pub fn legacy_bidi_class(&self) -> bool {
@@ -687,6 +687,19 @@ impl Controls {
     pub fn merge_neutral_items(&self) -> bool {
         self.control() & 1 << 24 != 0
     }
+    /// fUseStandardBidi: the "matching pair algorithm" (UAX #9's rule
+    /// N0, paired brackets) skipped (#806).
+    pub fn use_standard_bidi(&self) -> bool {
+        self.control() & 1 << 25 != 0
+    }
+    /// SCRIPT_STATE's fArabicNumContext: the strong text before the
+    /// paragraph was Arabic ("for EN->AN Unicode rule", W2): European
+    /// digits before any strong letter are Arabic numbers, and with
+    /// fContextDigits fDigitSubstitute's digits are Arabic until other
+    /// text (#807).
+    pub fn arabic_num_context(&self) -> bool {
+        self.state() & 1 << 11 != 0
+    }
     /// The state's flags each item's SCRIPT_STATE carries over
     /// (fInhibitSymSwap to fGcpClusters), in a SCRIPT_ANALYSIS.
     fn item_flags(&self) -> u32 {
@@ -695,6 +708,9 @@ impl Controls {
 }
 
 const NUMERIC_SPACE: u16 = 0x20;
+
+/// LANG_ARABIC, the primary language of Arabic's LANGIDs.
+const LANG_ARABIC: u16 = 0x01;
 
 /// Whether a script is numeric (SCRIPT_PROPERTIES::fNumeric).
 fn is_numeric(script: u16) -> bool {
@@ -846,7 +862,8 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
     }
     // fDigitSubstitute: European digits in the language's own script.
     if controls.digit_substitute() {
-        let mut context = None;
+        // fArabicNumContext: Arabic before the string.
+        let mut context = controls.arabic_num_context().then_some(LANG_ARABIC);
         for i in 0..n {
             let s = scripts[i];
             if (0x30..=0x39).contains(&text[i]) {
@@ -871,7 +888,10 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
     // Each character under an override (fOverrideDirection, LRO, RLO).
     let mut overridden = vec![false; n];
     let mut strength: Vec<u8> = Vec::new();
-    let full = bidi && (bidi::has_explicit(text) || classes.is_some() || controls.needs_full_bidi());
+    // Paired brackets need rule N0 (unless fUseStandardBidi), which only
+    // the full algorithm has.
+    let brackets = !controls.use_standard_bidi();
+    let full = bidi && (bidi::has_explicit(text) || classes.is_some() || controls.needs_full_bidi() || (brackets && bidi::has_bracket(text)));
     if full {
         // Unicode's full algorithm (#799).
         let options = |over: bool| bidi::Options {
@@ -883,6 +903,8 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
             invert_pre: controls.invert_pre_bound(),
             invert_post: controls.invert_post_bound(),
             classes: classes.map(|c| c.iter().copied().chain(core::iter::repeat(0)).take(n).collect()),
+            brackets,
+            arabic_context: controls.arabic_num_context(),
         };
         let resolved = bidi::resolve(text, &options(controls.override_direction()));
         let natural = if controls.override_direction() { bidi::resolve(text, &options(false)).levels } else { resolved.levels.clone() };
@@ -2258,6 +2280,11 @@ fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     S_OK
 }
 
+/// ScriptShape. SCRIPT_STATE's fGcpClusters ("generate the LogClust array
+/// the same way as GetCharacterPlacement does in Arabic and Hebrew
+/// Windows95") is read and changes nothing: neither Microsoft's
+/// documentation nor Wine (which ignores it) says how those clusters
+/// differ, and a guess would be worse than Uniscribe's own (#807).
 fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (hdc, psc, chars, count, max_glyphs, psa, glyphs_at, clusters_at, visattrs_at, count_at) =
         (a[0] as u32, a[1], a[2], a[3] as u32 as i32, a[4] as u32 as i32, a[5], a[6], a[7], a[8], a[9]);
@@ -3275,6 +3302,7 @@ impl crate::win32::dlls::Dll for Uniscribe {
 
 mod arabic;
 pub mod bidi;
+mod brackets;
 pub mod opentype;
 pub mod shaping;
 

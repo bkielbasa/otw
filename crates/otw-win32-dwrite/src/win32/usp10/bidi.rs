@@ -8,6 +8,11 @@
 //! direction), fInvertPreBoundDir and fInvertPostBoundDir (the context
 //! before and after the string the paragraph's opposite), and
 //! ScriptStringAnalyse's pbInClass (GetCharacterPlacement's classes).
+//! Paired brackets take the direction of the text they enclose (rule N0,
+//! with BD14-BD16's pairing, #806) unless SCRIPT_CONTROL's
+//! fUseStandardBidi skips that "matching pair algorithm"; SCRIPT_STATE's
+//! fArabicNumContext puts Arabic before the paragraph for rule W2
+//! (European digits before any strong letter are Arabic numbers, #807).
 //!
 //! Within a sequence the weak, neutral and implicit rules are the ones
 //! `analyzer::bidi_levels_with` applies to a whole paragraph (its W1,
@@ -20,6 +25,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::analyzer::{self, Bidi};
+use super::brackets::BRACKETS;
 
 /// A character's bidi class, the explicit formatting ones included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +93,30 @@ pub fn class(code: u32, legacy: bool) -> Class {
     }
 }
 
+/// A paired bracket's pair and whether it opens (Bidi_Paired_Bracket and
+/// Bidi_Paired_Bracket_Type, UAX #9 BD14, BD15); None: no bracket.
+pub fn bracket(code: u32) -> Option<(u32, bool)> {
+    let code = u16::try_from(code).ok()?;
+    let at = BRACKETS.binary_search_by_key(&code, |&(c, _, _)| c).ok()?;
+    let (_, pair, opening) = BRACKETS[at];
+    Some((u32::from(pair), opening))
+}
+
+/// Whether text has an opening paired bracket (one rule N0 could pair).
+pub fn has_bracket(text: &[u16]) -> bool {
+    text.iter().any(|&u| bracket(u32::from(u)).is_some_and(|(_, opening)| opening))
+}
+
+/// A bracket as BD16 compares it: U+2329 and U+232A as their canonical
+/// equivalents U+3008 and U+3009.
+fn canonical(code: u32) -> u32 {
+    match code {
+        0x2329 => 0x3008,
+        0x232A => 0x3009,
+        _ => code,
+    }
+}
+
 /// GetCharacterPlacement's class of a character (GCPCLASS_*, the low
 /// bits of a pbInClass byte) as a bidi class; 0 (or another): its own.
 pub fn gcp_class(value: u8) -> Option<Class> {
@@ -126,6 +156,12 @@ pub struct Options {
     pub invert_post: bool,
     /// pbInClass: a GCPCLASS byte per code unit.
     pub classes: Option<Vec<u8>>,
+    /// Rule N0, the paired brackets (ScriptItemize's "matching pair
+    /// algorithm": on unless SCRIPT_CONTROL's fUseStandardBidi).
+    pub brackets: bool,
+    /// SCRIPT_STATE's fArabicNumContext: the strong text before the
+    /// paragraph is Arabic (rule W2).
+    pub arabic_context: bool,
 }
 
 /// The resolved paragraph: each code unit's level, its strength as
@@ -413,7 +449,9 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                 eos = given;
             }
         }
-        resolve_sequence(seq, &mut types, &mut levels, level, sos, eos);
+        let context = if at_start && options.arabic_context { AL } else { sos };
+        let pairs = if options.brackets { bracket_pairs(seq, &types, &points) } else { Vec::new() };
+        resolve_sequence(seq, &mut types, &mut levels, &Sequence { level, sos, eos, context, pairs: &pairs, original: &original });
     }
 
     // The removed characters take the level of the character before them
@@ -454,10 +492,62 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     out
 }
 
-/// W1-W7, N1-N2 and I1-I2 over an isolating run sequence (indices of
-/// characters, in order) at `level`, as the analyzer resolves a whole
-/// paragraph.
-fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], level: u8, sos: Class, eos: Class) {
+/// The deepest BD16 bracket stack: an opening bracket past it leaves the
+/// sequence without pairs.
+const MAX_BRACKETS: usize = 63;
+
+/// BD16: the bracket pairs of an isolating run sequence (positions in
+/// it, by opening bracket); a bracket is one only while its class is ON
+/// (not under an override, nor a class pbInClass gave it).
+fn bracket_pairs(seq: &[usize], types: &[Class], points: &[(usize, u32, usize)]) -> Vec<(usize, usize)> {
+    let mut stack: Vec<(u32, usize)> = Vec::new();
+    let mut pairs = Vec::new();
+    for (k, &i) in seq.iter().enumerate() {
+        if types[i] != ON {
+            continue;
+        }
+        let code = points[i].1;
+        match bracket(code) {
+            Some((pair, true)) => {
+                if stack.len() == MAX_BRACKETS {
+                    return Vec::new();
+                }
+                stack.push((canonical(pair), k));
+            }
+            Some((_, false)) => {
+                let closing = canonical(code);
+                if let Some(at) = stack.iter().rposition(|&(want, _)| want == closing) {
+                    pairs.push((stack[at].1, k));
+                    stack.truncate(at);
+                }
+            }
+            None => {}
+        }
+    }
+    pairs.sort_unstable();
+    pairs
+}
+
+/// What an isolating run sequence is resolved with besides its
+/// characters.
+struct Sequence<'a> {
+    /// Its embedding level, and the directions before and after it.
+    level: u8,
+    sos: Class,
+    eos: Class,
+    /// The strong type rule W2 starts from: sos, or AL with
+    /// fArabicNumContext at the paragraph's start.
+    context: Class,
+    /// BD16's bracket pairs (positions in the sequence); none without N0.
+    pairs: &'a [(usize, usize)],
+    /// The characters' classes before the weak rules (N0's marks).
+    original: &'a [Class],
+}
+
+/// W1-W7, N0-N2 and I1-I2 over an isolating run sequence (indices of
+/// characters, in order), as the analyzer resolves a whole paragraph.
+fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], s: &Sequence) {
+    let (level, sos, eos) = (s.level, s.sos, s.eos);
     let e = dir_of(level);
     // W1: a mark takes the type before it (neutral after a separator or
     // an isolate's start or end).
@@ -469,7 +559,7 @@ fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], level
         previous = types[i];
     }
     // W2, W3.
-    let mut strong = sos;
+    let mut strong = s.context;
     for &i in seq {
         match types[i] {
             L | R | AL => strong = types[i],
@@ -529,6 +619,37 @@ fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], level
         R | EN | AN => Some(R),
         _ => None,
     };
+    // N0: a bracket pair takes the embedding's direction when strong
+    // text of it is inside; else, with strong text of the other inside,
+    // the direction of the strong text before it (sos at the start);
+    // else stays neutral. Marks after a changed bracket follow it.
+    for &(open, close) in s.pairs {
+        let mut opposite = false;
+        let mut embedding = false;
+        for &i in &seq[open + 1..close] {
+            match direction(types[i]) {
+                Some(d) if d == e => {
+                    embedding = true;
+                    break;
+                }
+                Some(_) => opposite = true,
+                None => {}
+            }
+        }
+        let resolved = if embedding {
+            e
+        } else if opposite {
+            seq[..open].iter().rev().find_map(|&i| direction(types[i])).unwrap_or(sos)
+        } else {
+            continue;
+        };
+        for at in [open, close] {
+            types[seq[at]] = resolved;
+            for &i in seq[at + 1..].iter().take_while(|&&i| s.original[i] == NSM) {
+                types[i] = resolved;
+            }
+        }
+    }
     let mut k = 0;
     while k < seq.len() {
         if direction(types[seq[k]]).is_none() {
