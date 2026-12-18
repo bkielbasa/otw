@@ -17,6 +17,7 @@ charmsg_guest	-	not traced (scripts/guests/charmsg.c, #691): the core only (user
 collate_guest	-	not traced (scripts/guests/collate.c, #700): the core only (kernel32's CompareString, lstrcmp, LCMapString sort keys, FindNLSString; the C runtime's collation)
 mirror_guest	otw-win32-dwrite	not traced (scripts/guests/mirror.c, #805): gdi32's mirrored DCs (SetLayout, WS_EX_LAYOUTRTL windows' DCs) in the core, usp10's SSA_LAYOUTRTL (in otw-win32-dwrite)
 usp10_guest	otw-win32-dwrite	not traced (scripts/guests/usp10.c, #718): usp10's ScriptString*, ScriptItemize/Shape/Place/TextOut and helpers (in otw-win32-dwrite) over gdi32's TrueType text in the core
+dwbidi_guest	otw-win32-dwrite	not traced (scripts/guests/dwbidi.c, #808, #813): dwrite's IDWriteTextAnalyzer::AnalyzeBidi (in otw-win32-dwrite), its lines drawn with gdi32's ExtTextOutW and TextOutW in the core (TextOutW through usp10's itemizer, in otw-win32-dwrite)
 wctomb_guest	-	not traced (scripts/guests/wctomb.c, #707): the core only (kernel32's WideCharToMultiByte, user32's window text and clipboard)
 hooks_guest	-	not traced (scripts/guests/hooks.c, #801, #802): the core only (user32's hooks, messages, message box, menus and move/scroll loops)
 delaycb_guest	-	not traced (scripts/guests/delaycb.c, #519): the core only (user32's clipboard and messages between processes)
