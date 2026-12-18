@@ -977,6 +977,27 @@ mod tests {
     }
 
     #[test]
+    fn a_long_name_of_any_characters_is_kept_whole_and_found_in_any_case() {
+        // #706: Polish, Japanese and an emoji (a surrogate pair in the long
+        // name's UTF-16), as Windows stores them; looked up in capitals as
+        // Windows does, of every letter.
+        let (volume, fs) = writable(test_image());
+        fs.create_dir("/Zażółć 漢字").unwrap();
+        fs.write_file("/Zażółć 漢字/gęślą 🐢.txt", b"turtle").unwrap();
+        let again = Fat32FileSystem::new(volume.image()).unwrap();
+        assert_eq!(names(&again, "/Zażółć 漢字"), ["gęślą 🐢.txt"]);
+        assert_eq!(again.read_file("/ZAŻÓŁĆ 漢字/GĘŚLĄ 🐢.TXT").unwrap(), b"turtle");
+        let entry = again.list("/Zażółć 漢字").unwrap().into_iter().find(|e| e.name.starts_with('g')).unwrap();
+        assert!(entry.short_name.is_ascii(), "{}", entry.short_name);
+        // Renamed to another case of its letters, it keeps one entry.
+        fs.rename("/Zażółć 漢字/gęślą 🐢.txt", "/ZAŻÓŁĆ 漢字/Gęślą 🐢.txt").unwrap();
+        assert_eq!(names(&fs, "/Zażółć 漢字"), ["Gęślą 🐢.txt"]);
+        fs.remove("/zażółć 漢字/gęślą 🐢.txt").unwrap();
+        fs.remove("/ZAŻÓŁĆ 漢字").unwrap();
+        assert!(fs.list("/Zażółć 漢字").is_err());
+    }
+
+    #[test]
     fn a_short_upper_case_name_needs_no_long_name() {
         let (volume, fs) = writable(test_image());
         fs.write_file("/NOTES.TXT", b"").unwrap();
