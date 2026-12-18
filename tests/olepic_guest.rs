@@ -30,7 +30,12 @@
 //! ELEM.DOC, enumerates its elements with their types, sizes, CLSIDs,
 //! state bits and times, finds names in any case, renames, moves, copies
 //! and destroys elements, opens it again to find what was kept, and sees
-//! a sub-storage reverted after its root's last Release. Exit code: the
+//! a sub-storage reverted after its root's last Release; (#687) copies
+//! (CopyTo) and moves elements (MoveElementTo) into an IStorage of its
+//! own and through its wrapper of another storage, sees streams and
+//! storages open on elements destroyed, replaced or thrown away by a
+//! transacted Revert reverted, a storage's modification time follow its
+//! elements and a file root's Stat give the file's times. Exit code: the
 //! number of failed checks.
 
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
@@ -123,6 +128,15 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             "Commit: 0, Release 0".to_string(),
             "ELEM.DOC opened: Archive:1:0 Objects:1:1515847681 Contents:2:16; Objects' class and times right; the root's state bits 0x80".to_string(),
             "a sub-storage after its root's Release: 0x80030102".to_string(),
+            // #687
+            "CopyTo(the program's storage): 0; CreateStream 3, CreateStorage 1, SetClass 2; what it holds right, references 1".to_string(),
+            "MoveElementTo(the program's storage): 0, Moved right, Big here -1; onto a name it holds 0x80030050; a storage copied 0, right".to_string(),
+            "CopyTo(a wrapper of a storage): 0, through it yes".to_string(),
+            "the wrapped storage: Contents 16 bytes right, Objects 0, Data 5000 bytes right, its class right".to_string(),
+            "destroyed 0: its open stream 0x80030102; replaced: its open storage 0x80030102, a stream in it 0x80030102, the new one 0".to_string(),
+            "a storage's modification time after a stream made in it: later".to_string(),
+            "a file's root storage's times: the file's".to_string(),
+            "Revert: 0; open streams 0x80030102, 0x80030102; opened again: Kept 4 bytes, Dropped -1".to_string(),
             "result: 0 failed".to_string(),
         ] {
             assert!(stdout.contains(&line), "{exe}: {line:?} not in\n{stdout}");

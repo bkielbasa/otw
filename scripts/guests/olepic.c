@@ -57,6 +57,15 @@
  * and destroyed; opened again, the state bits and times are there; a
  * sub-storage after its root's last Release is reverted.
  *
+ * #687: COPY.DOC copied (CopyTo) and its elements moved and copied
+ * (MoveElementTo) into an IStorage of the program's own, through its
+ * CreateStream, CreateStorage, SetClass and its streams' Write, and
+ * through a wrapper of another storage (as an OLE container's); a stream
+ * and a storage open on elements destroyed or replaced are reverted, and
+ * so are the streams open in a transacted storage (TRANS.DOC) its Revert
+ * throws away; a storage's modification time follows its elements; a
+ * root storage's times are its file's.
+ *
  * Exit code: the number of failed checks (0: all as on Windows). */
 #define COBJMACROS
 #include <windows.h>
@@ -1321,6 +1330,370 @@ static void storage_elements(void) {
         IStorage_Release(objects);
 }
 
+/* ── #687: CopyTo and MoveElementTo into the program's own IStorage,
+ * elements reverted when destroyed, replaced or reverted, a storage's
+ * modification time following its elements, a file root's own times ── */
+
+/* An IStorage of the program's own: elements in memory (streams written
+ * through IStream objects of its own), or, as an OLE container's wrapper,
+ * each call passed on to the storage it wraps. Calls counted by slot. */
+typedef struct MyStorage MyStorage;
+typedef struct {
+    WCHAR name[32];
+    BYTE *data;
+    ULONG size;
+    MyStorage *storage;
+} MyElement;
+struct MyStorage {
+    IStorage iface;
+    LONG refs;
+    IStorage *inner;
+    CLSID clsid;
+    MyElement elements[8];
+    int count;
+    int calls[18];
+};
+typedef struct {
+    IStream iface;
+    LONG refs;
+    MyElement *element;
+} MyStream;
+
+static MyStorage *my_storage(IStorage *inner);
+
+static MyElement *my_find(MyStorage *s, const WCHAR *name) {
+    for (int i = 0; i < s->count; i++)
+        if (lstrcmpW(s->elements[i].name, name) == 0)
+            return &s->elements[i];
+    return NULL;
+}
+
+static HRESULT STDMETHODCALLTYPE ms_qi(IStream *self, REFIID iid, void **out) {
+    if (IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IStream)) {
+        *out = self;
+        IStream_AddRef(self);
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE ms_addref(IStream *self) { return (ULONG)++((MyStream *)self)->refs; }
+static ULONG STDMETHODCALLTYPE ms_release(IStream *self) {
+    MyStream *m = (MyStream *)self;
+    ULONG left = (ULONG)--m->refs;
+    if (!left)
+        free(m);
+    return left;
+}
+static HRESULT STDMETHODCALLTYPE ms_read(IStream *s, void *p, ULONG n, ULONG *r) { (void)s; (void)p; (void)n; (void)r; return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE ms_write(IStream *self, const void *bytes, ULONG n, ULONG *written) {
+    MyElement *e = ((MyStream *)self)->element;
+    BYTE *grown = realloc(e->data, e->size + n + 1);
+    if (!grown)
+        return STG_E_MEDIUMFULL;
+    memcpy(grown + e->size, bytes, n);
+    e->data = grown;
+    e->size += n;
+    if (written)
+        *written = n;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE ms_setsize(IStream *s, ULARGE_INTEGER n) { (void)s; (void)n; return S_OK; }
+static IStreamVtbl my_stream_vtbl = {ms_qi, ms_addref, ms_release, ms_read, ms_write, bytes_seek, ms_setsize, bytes_copy, bytes_commit, bytes_revert, bytes_lock, bytes_lock, bytes_stat, bytes_clone};
+
+#define MY(self) ((MyStorage *)(self))
+static HRESULT STDMETHODCALLTYPE my_qi(IStorage *self, REFIID iid, void **out) {
+    if (IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IStorage)) {
+        *out = self;
+        IStorage_AddRef(self);
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE my_addref(IStorage *self) { return (ULONG)++MY(self)->refs; }
+static ULONG STDMETHODCALLTYPE my_release(IStorage *self) {
+    MY(self)->calls[2]++;
+    return (ULONG)--MY(self)->refs;
+}
+static HRESULT STDMETHODCALLTYPE my_create_stream(IStorage *self, LPCOLESTR name, DWORD mode, DWORD r1, DWORD r2, IStream **out) {
+    MyStorage *s = MY(self);
+    s->calls[3]++;
+    if (s->inner)
+        return IStorage_CreateStream(s->inner, name, mode, r1, r2, out);
+    *out = NULL;
+    MyElement *e = my_find(s, name);
+    if (e && !(mode & STGM_CREATE))
+        return STG_E_FILEALREADYEXISTS;
+    if (!e) {
+        if (s->count == 8)
+            return STG_E_INSUFFICIENTMEMORY;
+        e = &s->elements[s->count++];
+        lstrcpynW(e->name, name, 32);
+    }
+    free(e->data);
+    e->data = NULL;
+    e->size = 0;
+    e->storage = NULL;
+    MyStream *m = calloc(1, sizeof *m);
+    m->iface.lpVtbl = &my_stream_vtbl;
+    m->refs = 1;
+    m->element = e;
+    *out = &m->iface;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE my_open_stream(IStorage *self, LPCOLESTR name, void *r1, DWORD mode, DWORD r2, IStream **out) {
+    MY(self)->calls[4]++;
+    (void)name; (void)r1; (void)mode; (void)r2;
+    *out = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE my_create_storage(IStorage *self, LPCOLESTR name, DWORD mode, DWORD r1, DWORD r2, IStorage **out) {
+    MyStorage *s = MY(self);
+    s->calls[5]++;
+    if (s->inner)
+        return IStorage_CreateStorage(s->inner, name, mode, r1, r2, out);
+    *out = NULL;
+    MyElement *e = my_find(s, name);
+    if (e && !(mode & STGM_CREATE))
+        return STG_E_FILEALREADYEXISTS;
+    if (!e) {
+        if (s->count == 8)
+            return STG_E_INSUFFICIENTMEMORY;
+        e = &s->elements[s->count++];
+        lstrcpynW(e->name, name, 32);
+    }
+    e->storage = my_storage(NULL);
+    e->storage->refs++;
+    *out = &e->storage->iface;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE my_open_storage(IStorage *self, LPCOLESTR name, IStorage *priority, DWORD mode, SNB exclude, DWORD r, IStorage **out) {
+    MyStorage *s = MY(self);
+    s->calls[6]++;
+    if (s->inner)
+        return IStorage_OpenStorage(s->inner, name, priority, mode, exclude, r, out);
+    MyElement *e = my_find(s, name);
+    *out = NULL;
+    if (!e || !e->storage)
+        return STG_E_FILENOTFOUND;
+    e->storage->refs++;
+    *out = &e->storage->iface;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE my_copy_to(IStorage *self, DWORD n, const IID *iids, SNB exclude, IStorage *dest) {
+    MY(self)->calls[7]++;
+    (void)n; (void)iids; (void)exclude; (void)dest;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE my_move_to(IStorage *self, LPCOLESTR name, IStorage *dest, LPCOLESTR new_name, DWORD flags) {
+    MY(self)->calls[8]++;
+    (void)name; (void)dest; (void)new_name; (void)flags;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE my_commit(IStorage *self, DWORD flags) { MY(self)->calls[9]++; (void)flags; return S_OK; }
+static HRESULT STDMETHODCALLTYPE my_revert(IStorage *self) { MY(self)->calls[10]++; return S_OK; }
+static HRESULT STDMETHODCALLTYPE my_enum(IStorage *self, DWORD r1, void *r2, DWORD r3, IEnumSTATSTG **out) {
+    MY(self)->calls[11]++;
+    (void)r1; (void)r2; (void)r3;
+    *out = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE my_destroy(IStorage *self, LPCOLESTR name) { MY(self)->calls[12]++; (void)name; return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE my_rename(IStorage *self, LPCOLESTR a, LPCOLESTR b) { MY(self)->calls[13]++; (void)a; (void)b; return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE my_times(IStorage *self, LPCOLESTR name, const FILETIME *c, const FILETIME *a, const FILETIME *m) {
+    MY(self)->calls[14]++;
+    (void)name; (void)c; (void)a; (void)m;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE my_set_class(IStorage *self, REFCLSID clsid) {
+    MyStorage *s = MY(self);
+    s->calls[15]++;
+    s->clsid = *clsid;
+    return s->inner ? IStorage_SetClass(s->inner, clsid) : S_OK;
+}
+static HRESULT STDMETHODCALLTYPE my_state_bits(IStorage *self, DWORD bits, DWORD mask) {
+    MyStorage *s = MY(self);
+    s->calls[16]++;
+    return s->inner ? IStorage_SetStateBits(s->inner, bits, mask) : S_OK;
+}
+static HRESULT STDMETHODCALLTYPE my_stat(IStorage *self, STATSTG *stat, DWORD flag) { MY(self)->calls[17]++; (void)stat; (void)flag; return E_NOTIMPL; }
+static IStorageVtbl my_storage_vtbl = {my_qi, my_addref, my_release, my_create_stream, my_open_stream, my_create_storage,
+                                       my_open_storage, my_copy_to, my_move_to, my_commit, my_revert, my_enum, my_destroy,
+                                       my_rename, my_times, my_set_class, my_state_bits, my_stat};
+
+static MyStorage *my_storage(IStorage *inner) {
+    MyStorage *s = calloc(1, sizeof *s);
+    s->iface.lpVtbl = &my_storage_vtbl;
+    s->refs = 1;
+    s->inner = inner;
+    return s;
+}
+
+/* Whether stream `name` of the program's storage holds `size` bytes of
+ * `bytes`. */
+static int my_holds(MyStorage *s, const WCHAR *name, const void *bytes, ULONG size) {
+    MyElement *e = my_find(s, name);
+    return e && !e->storage && e->size == size && memcmp(e->data, bytes, size) == 0;
+}
+
+/* A stream `name` made in `storage` with `bytes`. */
+static void put_stream(IStorage *storage, const WCHAR *name, const void *bytes, ULONG size) {
+    IStream *stream = NULL;
+    ULONG n = 0;
+    IStorage_CreateStream(storage, name, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    if (stream) {
+        IStream_Write(stream, bytes, size, &n);
+        IStream_Release(stream);
+    }
+}
+
+static void foreign_storages(void) {
+    static char data[5000];
+    for (int i = 0; i < 5000; i++)
+        data[i] = (char)(i * 7);
+    WCHAR path[MAX_PATH];
+    GetFullPathNameW(L"COPY.DOC", MAX_PATH, path, NULL);
+    IStorage *doc = NULL;
+    HRESULT hr = StgCreateDocfile(path, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &doc);
+    CHECK(hr == S_OK && doc, "StgCreateDocfile(COPY.DOC): %#lx", (unsigned long)hr);
+    if (!doc)
+        return;
+    put_stream(doc, L"Contents", "OTW compound doc", 16);
+    put_stream(doc, L"Big", data, sizeof data);
+    IStorage *objects = NULL;
+    IStorage_CreateStorage(doc, L"Objects", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &objects);
+    if (objects) {
+        WriteClassStg(objects, &doc_class);
+        put_stream(objects, L"Data", data, sizeof data);
+        IStorage_Release(objects);
+    }
+
+    /* CopyTo into the program's storage: through its CreateStream,
+     * CreateStorage, SetClass and the streams' Write. */
+    MyStorage *mine = my_storage(NULL);
+    hr = IStorage_CopyTo(doc, 0, NULL, NULL, &mine->iface);
+    MyElement *copied = my_find(mine, L"Objects");
+    int copy_ok = my_holds(mine, L"Big", data, sizeof data) && my_holds(mine, L"Contents", "OTW compound doc", 16) && copied &&
+                  copied->storage && IsEqualCLSID(&copied->storage->clsid, &doc_class) &&
+                  my_holds(copied->storage, L"Data", data, sizeof data);
+    printf("CopyTo(the program's storage): %#lx; CreateStream %d, CreateStorage %d, SetClass %d; what it holds %s, references %ld\n",
+           (unsigned long)hr, mine->calls[3] + (copied && copied->storage ? copied->storage->calls[3] : 0), mine->calls[5],
+           mine->calls[15] + (copied && copied->storage ? copied->storage->calls[15] : 0), copy_ok ? "right" : "wrong",
+           copied && copied->storage ? copied->storage->refs : -1);
+    CHECK(hr == S_OK && copy_ok, "CopyTo into the program's storage");
+
+    /* MoveElementTo into it: a stream moved goes from here; onto a name
+     * it holds its answer; a storage copied. */
+    HRESULT moved = IStorage_MoveElementTo(doc, L"Big", &mine->iface, L"Moved", STGMOVE_MOVE);
+    char buffer[32];
+    long left = read_stream(doc, L"Big", buffer, sizeof buffer);
+    HRESULT taken = IStorage_MoveElementTo(doc, L"Contents", &mine->iface, L"Contents", STGMOVE_MOVE);
+    HRESULT copy = IStorage_MoveElementTo(doc, L"Objects", &mine->iface, L"Copy", STGMOVE_COPY);
+    MyElement *copy_of = my_find(mine, L"Copy");
+    printf("MoveElementTo(the program's storage): %#lx, Moved %s, Big here %ld; onto a name it holds %#lx; a storage copied %#lx, %s\n",
+           (unsigned long)moved, my_holds(mine, L"Moved", data, sizeof data) ? "right" : "wrong", left, (unsigned long)taken,
+           (unsigned long)copy, copy_of && copy_of->storage && my_holds(copy_of->storage, L"Data", data, sizeof data) ? "right" : "wrong");
+    CHECK(moved == S_OK && left == -1 && taken == STG_E_FILEALREADYEXISTS && copy == S_OK && copy_of && copy_of->storage,
+          "MoveElementTo into the program's storage");
+
+    /* An OLE container's wrapper of another storage: the copy goes
+     * through it into that one. */
+    IStorage *inner = NULL;
+    StgCreateDocfile(NULL, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE | STGM_DELETEONRELEASE, 0, &inner);
+    MyStorage *wrapper = my_storage(inner);
+    hr = inner ? IStorage_CopyTo(doc, 0, NULL, NULL, &wrapper->iface) : E_FAIL;
+    printf("CopyTo(a wrapper of a storage): %#lx, through it %s\n", (unsigned long)hr, wrapper->calls[3] && wrapper->calls[5] ? "yes" : "no");
+    CHECK(hr == S_OK && inner && holds_document(inner, "the wrapped storage"), "CopyTo through a wrapper");
+    if (inner)
+        IStorage_Release(inner);
+
+    /* Open elements destroyed or replaced: reverted. */
+    IStream *temp = NULL, *in = NULL;
+    IStorage *box = NULL;
+    ULONG n = 0;
+    IStorage_CreateStream(doc, L"Temp", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &temp);
+    IStorage_CreateStorage(doc, L"Box", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &box);
+    if (box)
+        IStorage_CreateStream(box, L"In", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &in);
+    HRESULT destroyed = IStorage_DestroyElement(doc, L"Temp");
+    HRESULT write = temp ? IStream_Write(temp, "x", 1, &n) : E_FAIL;
+    IStorage *again = NULL;
+    IStorage_CreateStorage(doc, L"Box", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &again);
+    STATSTG stat;
+    HRESULT box_stat = box ? IStorage_Stat(box, &stat, STATFLAG_NONAME) : E_FAIL;
+    HRESULT in_write = in ? IStream_Write(in, "x", 1, &n) : E_FAIL;
+    HRESULT again_stat = again ? IStorage_Stat(again, &stat, STATFLAG_NONAME) : E_FAIL;
+    printf("destroyed %#lx: its open stream %#lx; replaced: its open storage %#lx, a stream in it %#lx, the new one %#lx\n",
+           (unsigned long)destroyed, (unsigned long)write, (unsigned long)box_stat, (unsigned long)in_write, (unsigned long)again_stat);
+    CHECK(destroyed == S_OK && write == STG_E_REVERTED && box_stat == STG_E_REVERTED && in_write == STG_E_REVERTED && again_stat == S_OK,
+          "open elements reverted");
+    if (temp)
+        IStream_Release(temp);
+    if (in)
+        IStream_Release(in);
+    if (box)
+        IStorage_Release(box);
+
+    /* A storage's modification time follows its elements. */
+    IStorage_SetElementTimes(doc, L"Box", NULL, NULL, &changed_at);
+    if (again) {
+        put_stream(again, L"New", "new", 3);
+        IStorage_Release(again);
+    }
+    IEnumSTATSTG *elements = NULL;
+    FILETIME box_time = {0, 0};
+    if (IStorage_EnumElements(doc, 0, NULL, 0, &elements) == S_OK && elements) {
+        while (IEnumSTATSTG_Next(elements, 1, &stat, NULL) == S_OK) {
+            if (lstrcmpW(stat.pwcsName, L"Box") == 0)
+                box_time = stat.mtime;
+            CoTaskMemFree(stat.pwcsName);
+        }
+        IEnumSTATSTG_Release(elements);
+    }
+    printf("a storage's modification time after a stream made in it: %s\n", CompareFileTime(&box_time, &changed_at) > 0 ? "later" : "the same");
+    CHECK(CompareFileTime(&box_time, &changed_at) > 0, "modification time");
+
+    /* A root storage on a file: the file's own times. */
+    IStorage_Commit(doc, STGC_DEFAULT);
+    memset(&stat, 0, sizeof stat);
+    IStorage_Stat(doc, &stat, STATFLAG_NONAME);
+    WIN32_FILE_ATTRIBUTE_DATA file;
+    int same = GetFileAttributesExW(path, GetFileExInfoStandard, &file) && CompareFileTime(&stat.mtime, &file.ftLastWriteTime) == 0 &&
+               CompareFileTime(&stat.ctime, &file.ftCreationTime) == 0;
+    printf("a file's root storage's times: %s\n", same ? "the file's" : "not the file's");
+    CHECK(same, "a root storage's times");
+    IStorage_Release(doc);
+
+    /* A transacted root's Revert: what is open in it reverted. */
+    GetFullPathNameW(L"TRANS.DOC", MAX_PATH, path, NULL);
+    IStorage *trans = NULL;
+    StgCreateDocfile(path, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE | STGM_TRANSACTED, 0, &trans);
+    if (!trans) {
+        CHECK(0, "StgCreateDocfile(TRANS.DOC)");
+        return;
+    }
+    put_stream(trans, L"Kept", "kept", 4);
+    IStorage_Commit(trans, STGC_DEFAULT);
+    IStream *kept = NULL, *dropped = NULL;
+    IStorage_OpenStream(trans, L"Kept", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &kept);
+    IStorage_CreateStream(trans, L"Dropped", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &dropped);
+    HRESULT reverted = IStorage_Revert(trans);
+    HRESULT kept_read = kept ? IStream_Read(kept, buffer, 4, &n) : E_FAIL;
+    HRESULT dropped_write = dropped ? IStream_Write(dropped, "x", 1, &n) : E_FAIL;
+    long kept_again = read_stream(trans, L"Kept", buffer, sizeof buffer);
+    long dropped_again = read_stream(trans, L"Dropped", buffer, sizeof buffer);
+    printf("Revert: %#lx; open streams %#lx, %#lx; opened again: Kept %ld bytes, Dropped %ld\n", (unsigned long)reverted,
+           (unsigned long)kept_read, (unsigned long)dropped_write, kept_again, dropped_again);
+    CHECK(reverted == S_OK && kept_read == STG_E_REVERTED && dropped_write == STG_E_REVERTED && kept_again == 4 && dropped_again == -1,
+          "Revert");
+    if (kept)
+        IStream_Release(kept);
+    if (dropped)
+        IStream_Release(dropped);
+    IStorage_Release(trans);
+}
+
 int main(void) {
     OleInitialize(NULL);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
@@ -1333,6 +1706,7 @@ int main(void) {
     storages_on_lock_bytes();
     storage_on_own_lock_bytes();
     storage_elements();
+    foreign_storages();
     printf("result: %d failed\n", failures);
     OleUninitialize();
     return failures;
