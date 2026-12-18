@@ -142,7 +142,9 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // calendar, the sortable list's titles (#712; its client area at
     // (776, 484)): "Name" twice, "Size" once, a screenshot; then the
     // sorted tree's second row (#724; its client area at (296, 564), rows
-    // 18 high), a screenshot.
+    // 18 high), a screenshot. Last, before Escape (#741, #743): the
+    // small icons' first item clicked, Shift+End, and the first item
+    // dragged 25 to the right.
     let script = format!(
         "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
          p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; \
@@ -153,7 +155,8 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
          m 846 330; d; u; t 1; m 846 330; d; u; t 1; m 846 342; d; u; t 1; s {}; \
          m 816 492; d; u; t 2; m 816 492; d; u; t 2; m 936 492; d; u; t 2; s {}; \
          m 330 591; d; u; t 2; s {}; \
-         m 887 242; d; u; t 2; s {}; k 39; t 1; k 27; t 30",
+         m 887 242; d; u; t 2; s {}; k 39; t 1; \
+         m 150 80; d; u; t 1; kd 16; k 35; ku 16; t 1; m 150 80; d; m 156 80; m 175 86; t 1; u; t 1; k 27; t 30",
         shot.display(),
         list_shot.display(),
         header_shot.display(),
@@ -193,6 +196,12 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let lines: Vec<&str> = report.lines().collect();
     for expected in ["started", "shown", "click 1", "click 2", "closed"] {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
+    }
+    // #741, #743: the small icons' list, its first item clicked, Shift+End
+    // and the first item dragged: ItemDrag with the three selected. (A
+    // program built before this has no such line.)
+    if report.contains("itemdrag") {
+        assert!(lines.contains(&"itemdrag One Left 3"), "{report}");
     }
     // #706: System.IO makes, lists, moves, copies and reads back files
     // named in Polish, Japanese and an emoji, and they are on the disk by

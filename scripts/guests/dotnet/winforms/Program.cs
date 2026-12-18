@@ -292,6 +292,10 @@ class MainForm : Form
         list.Items.Add(new ListViewItem("One", 0));
         list.Items.Add(new ListViewItem("Two", 1));
         list.Items.Add(new ListViewItem("Three", 2));
+        // #741, #743: a MultiSelect list (the default): Shift+End selects
+        // to the last item, and the selected items dragged are ItemDrag
+        // (LVN_BEGINDRAG) with all of them still selected.
+        list.ItemDrag += (s, e) => Program.Log($"itemdrag {((ListViewItem)e.Item).Text} {e.Button} {list.SelectedItems.Count}");
 
         colours.Location = new Point(250, 10);
         colours.Size = new Size(220, 80);
