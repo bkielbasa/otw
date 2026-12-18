@@ -473,19 +473,40 @@ fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
 /// A guest path's host file and the path spelled as the drive stores it
 /// (`C:\Program Files\x` for `c:\progra~1\X`): what access is decided on.
 fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
+    translate_for(guest, false)
+}
+
+/// [`translate`]; `changing`: for a call that writes the file or deletes
+/// it, which is the drive's own file, never one of OTW's set of fonts.
+/// On a host that set is `fonts/` beside the sources, shown in the fonts
+/// folder: an installer that put its own Carlito-Regular.ttf in
+/// C:\WINDOWS\Fonts (LibreOffice's, an older one whose full name is
+/// "Carlito", not "Carlito Regular") wrote over the committed file, and
+/// whatever read the set afterwards got the installer's fonts (#891).
+/// A file the program put there is the one it reads back.
+fn translate_for(guest: &[u8], changing: bool) -> Option<(PathBuf, String)> {
     let text = String::from_utf8_lossy(guest).replace('/', "\\");
     // Win32 file namespace paths (\\?\C:\...) are the plain paths.
     let text = text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text);
     // The fonts folder shows the host's fonts (see `win32::fonts`).
     let upper = text.to_ascii_uppercase();
     if let Some(name) = upper.strip_prefix("C:\\WINDOWS\\FONTS\\") {
-        if !name.contains('\\') && std::env::var_os("OTW_NO_HOST_FONTS").is_none() {
+        if !changing && !name.contains('\\') && std::env::var_os("OTW_NO_HOST_FONTS").is_none() {
             if let Some(path) = crate::win32::fonts::db().host_path(name) {
-                return Some((path, format!("C:\\WINDOWS\\FONTS\\{name}")));
+                let own = on_drive(&text).is_some_and(|(own, _)| own != path && own.exists());
+                if !own {
+                    return Some((path, format!("C:\\WINDOWS\\FONTS\\{name}")));
+                }
             }
         }
     }
-    let mut rest = text.as_str();
+    on_drive(&text)
+}
+
+/// The host file of a path on one of the drives, and the path as the
+/// drive spells it.
+fn on_drive(text: &str) -> Option<(PathBuf, String)> {
+    let mut rest = text;
     let mut drive = b'C';
     if rest.len() >= 2 && rest.as_bytes()[1] == b':' {
         drive = rest.as_bytes()[0];
@@ -739,7 +760,10 @@ pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Optio
 
 fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
     use crate::win32::security::object_acl;
-    let (host, stored) = translate(guest).ok_or(3u32)?;
+    let (host, stored) = translate_for(guest, matches!(op, FileOp::Write | FileOp::Delete)).ok_or(3u32)?;
+    // A font of OTW's set the program opens to write: its own copy on
+    // the drive (#891).
+    let font = if op == FileOp::Write && !host.exists() { translate(guest).map(|(font, _)| font).filter(|font| *font != host && font.is_file()) } else { None };
     let making = matches!(op, FileOp::Write | FileOp::CreateFolder) && !existing && !host.exists();
     // Making one that is not there: what was kept for an old one of that
     // name (a DACL, a label, an owner) is gone with it (#530).
@@ -756,6 +780,12 @@ fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> R
                 if let Some(object) = object_acl::file(&stored) {
                     object_acl::set_owner(object, object_acl::default_owner(token));
                 }
+            }
+            if let Some(font) = font {
+                if let Some(parent) = host.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::copy(font, &host);
             }
             Ok(host)
         }
@@ -774,8 +804,9 @@ fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> R
                 if let Some(parent) = target.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                if !target.exists() && host.is_file() {
-                    let _ = std::fs::copy(&host, &target);
+                let original = font.as_ref().unwrap_or(&host);
+                if !target.exists() && original.is_file() {
+                    let _ = std::fs::copy(original, &target);
                 }
             }
             Ok(target)
@@ -2248,6 +2279,36 @@ mod access_tests {
         if let Some(home) = std::env::var_os("HOME") {
             assert!(!drive.starts_with(PathBuf::from(home).join(".otw")));
         }
+    }
+
+    /// #891: the fonts folder shows OTW's set of fonts, on a host the
+    /// files of `fonts/` beside the sources. A program that writes a file
+    /// of one of their names there (LibreOffice's installer: its own
+    /// Carlito, Caladea, DejaVu and Liberation) or deletes one changes
+    /// the drive's file, never OTW's: it wrote over the committed fonts,
+    /// and a unit test that read the set afterwards found the installer's
+    /// Carlito ("Carlito", not "Carlito Regular").
+    #[test]
+    fn a_program_writing_into_the_fonts_folder_leaves_otws_own_fonts_alone() {
+        let drive = TestDir::drive("fonts-folder");
+        let ctx = ApiContext::default();
+        let guest = b"C:\\WINDOWS\\Fonts\\DejaVuSans.ttf";
+        let own = crate::win32::fonts::db().host_path("DejaVuSans.ttf").expect("in OTW's set");
+        let before = std::fs::read(&own).unwrap();
+        assert_eq!(resolve(&ctx, guest, FileOp::Read).unwrap(), own, "shown in the fonts folder");
+        // Opened to write: the program's own copy, on the drive.
+        let mine = resolve(&ctx, guest, FileOp::Write).unwrap();
+        assert!(mine != own && mine.starts_with(&*drive), "{}", mine.display());
+        assert_eq!(std::fs::read(&mine).unwrap(), before, "a copy of what was there");
+        std::fs::write(&mine, b"an installer's font").unwrap();
+        // What it wrote is what it reads back; OTW's file is as it was.
+        let read = resolve(&ctx, guest, FileOp::Read).unwrap();
+        assert_eq!(std::fs::read(read).unwrap(), b"an installer's font");
+        assert_eq!(std::fs::read(&own).unwrap(), before);
+        // Deleting takes the drive's file, if any; never OTW's.
+        assert_ne!(resolve(&ctx, guest, FileOp::Delete).ok(), Some(own.clone()));
+        assert_ne!(resolve(&ctx, b"C:\\WINDOWS\\Fonts\\Carlito-Regular.ttf", FileOp::Delete).ok(), crate::win32::fonts::db().host_path("Carlito-Regular.ttf"));
+        assert!(own.is_file());
     }
 
     #[test]
