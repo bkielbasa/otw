@@ -620,6 +620,38 @@ mod tests {
         assert_eq!(c.line(), "\"C:\\ProgramData\\Package Cache\\{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}\\VC_redist.x64.exe\" /uninstall /quiet");
     }
 
+    /// The entries NotepadNext 0.14's installer (NSIS with the MultiUser
+    /// plug-in) leaves: for all users in the machine's 64-bit view, with
+    /// `/allusers`; "For me" under the user's own key, in the user's
+    /// folder, with `/currentuser` (#54). Settings' Apps page uninstalls
+    /// each quietly with its command, the machine's with an administrator,
+    /// the user's own without.
+    #[test]
+    fn notepadnexts_entries_for_everyone_and_for_one_user_uninstall_quietly_each_its_way() {
+        let mut r = Fake::default();
+        r.add(MACHINE, "NotepadNext", &[("DisplayName", "Notepad Next v0.14"), ("InstallLocation", "C:\\Program Files\\Notepad Next"), ("UninstallString", "\"C:\\Program Files\\Notepad Next\\uninstall.exe\" /allusers"), ("QuietUninstallString", "\"C:\\Program Files\\Notepad Next\\uninstall.exe\" /allusers /S")]);
+        let everyone = list(&r);
+        assert_eq!(everyone.len(), 1);
+        let app = &everyone[0];
+        assert!(app.machine() && !app.view.wow32 && app.name.starts_with("Notepad Next"));
+        assert_eq!(app.location.as_deref(), Some("C:\\Program Files\\Notepad Next"));
+        assert!(app.uninstall.as_deref().is_some_and(|u| u.contains("uninstall.exe")));
+        assert!(app.quiet.as_deref().is_some_and(|q| q.ends_with("/allusers /S")));
+        let c = app.uninstall_command(true).unwrap();
+        assert_eq!((c.program.as_str(), c.args.as_str(), c.elevate, c.quiet, c.msi), ("C:\\Program Files\\Notepad Next\\uninstall.exe", "/allusers /S", true, true, false));
+        assert_eq!(c.line(), "\"C:\\Program Files\\Notepad Next\\uninstall.exe\" /allusers /S");
+
+        let mut r = Fake::default();
+        r.add(USER, "NotepadNext", &[("DisplayName", "Notepad Next v0.14"), ("InstallLocation", "C:\\Users\\admin\\AppData\\Local\\Programs\\Notepad Next"), ("UninstallString", "\"C:\\Users\\admin\\AppData\\Local\\Programs\\Notepad Next\\uninstall.exe\" /currentuser"), ("QuietUninstallString", "\"C:\\Users\\admin\\AppData\\Local\\Programs\\Notepad Next\\uninstall.exe\" /currentuser /S")]);
+        let mine = list(&r);
+        assert_eq!(mine.len(), 1, "the user's alone: nothing of the machine's");
+        let app = &mine[0];
+        assert!(!app.machine());
+        assert!(app.location.as_deref().is_some_and(|l| l.starts_with("C:\\Users\\admin\\")));
+        let c = app.uninstall_command(true).unwrap();
+        assert_eq!((c.program.as_str(), c.args.as_str(), c.elevate, c.quiet), ("C:\\Users\\admin\\AppData\\Local\\Programs\\Notepad Next\\uninstall.exe", "/currentuser /S", false, true));
+    }
+
     #[test]
     fn programs_that_cannot_be_uninstalled_say_so() {
         let mut p = list(&sample()).remove(0);

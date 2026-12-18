@@ -1536,6 +1536,47 @@ mod tests {
         assert_eq!(m.read_bytes(again, 2).unwrap(), b"ok", "the same memory");
     }
 
+    /// What NSIS's UAC plug-in does between an installer and the
+    /// elevated copy of itself it started (NotepadNext's installer, both
+    /// 32-bit): the unelevated one makes a section with no name, gives
+    /// the elevated one a handle to it with DuplicateHandle into that
+    /// process, and tells it the handle's number in a window message; the
+    /// elevated one maps that number and both have the same memory.
+    #[test]
+    fn a_32_bit_programs_unnamed_section_given_to_another_process_is_the_same_memory_there() {
+        const OUTER: u32 = 0x7A50;
+        const INNER: u32 = 0x7A54;
+        let outer = ApiContext::default();
+        outer.shared.borrow_mut().pid = OUTER;
+        let inner = ApiContext::default();
+        inner.shared.borrow_mut().pid = INNER;
+        let (mut om, mut im) = (Views { narrow: true, ..Views::default() }, Views { narrow: true, ..Views::default() });
+        let kernel32 = |ctx: &ApiContext, m: &mut Views, name: &str, args: &[u32]| {
+            use crate::kernel::syscall::{Args, SystemCalls};
+            SystemCalls::call(ctx, m, "kernel32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), &Args::narrow(args), 0).map(|o| o.value)
+        };
+        let section = kernel32(&outer, &mut om, "CreateFileMappingW", &[u32::MAX, 0, 4, 0, 0x100, 0]).unwrap();
+        assert_ne!(section, 0);
+        let view = kernel32(&outer, &mut om, "MapViewOfFile", &[section, 6, 0, 0, 0]).unwrap();
+        assert_ne!(view, 0);
+        om.write_bytes(view, b"/UAC").unwrap();
+        // Into the elevated copy (the process handle ShellExecuteEx gave).
+        let process = crate::win32::sync::open_process(&outer, INNER);
+        assert_eq!(kernel32(&outer, &mut om, "DuplicateHandle", &[u32::MAX, section, process, 0x200, 0, 0, 2]), Some(1));
+        let given = om.read_u32(0x200).unwrap();
+        assert_ne!(given, 0);
+        assert!(kobj::with(|k| k.owns(INNER, given)), "the handle is the other process's");
+        let there = kernel32(&inner, &mut im, "MapViewOfFile", &[given, 6, 0, 0, 0]).unwrap();
+        assert_ne!(there, 0, "error {}", inner.shared.borrow().last_error);
+        assert_eq!(im.read_bytes(there, 4).unwrap(), b"/UAC");
+        im.write_bytes(there + 4, b"done").unwrap();
+        assert_eq!(om.read_bytes(view + 4, 4).unwrap(), b"done", "the same memory both ways");
+        // The outer one closing its handle leaves the other's view and handle.
+        kernel32(&outer, &mut om, "CloseHandle", &[section]);
+        assert!(kobj::with(|k| k.owns(INNER, given)));
+        kernel32(&inner, &mut im, "CloseHandle", &[given]);
+    }
+
     #[test]
     fn a_second_process_finds_a_named_section_and_reads_what_the_first_wrote() {
         // #35: Qt's SingleApplication (QSharedMemory): the first NotepadNext
