@@ -1,0 +1,800 @@
+//! The hooks input goes past (#801, #802): WH_KEYBOARD and WH_MOUSE for a
+//! key or mouse message a thread takes from its input queue, their
+//! low-level forms (WH_KEYBOARD_LL, WH_MOUSE_LL) for raw input before it
+//! is anything, and WH_MSGFILTER / WH_SYSMSGFILTER for each message a
+//! modal loop of the system's takes: a dialog box's (MSGF_DIALOGBOX), a
+//! menu's (MSGF_MENU), a scroll bar's (MSGF_SCROLLBAR) and a window being
+//! moved or sized (MSGF_SIZE), as Windows (and Wine's win32u message.c,
+//! hook.c, menu.c, scroll.c, defwnd.c and user32 dialog.c) calls them.
+//!
+//! Each starts with a look at the (usually empty) hook list: with no such
+//! hook the input path does nothing more.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::user::{self, call_hooks, hooked, HTCLIENT};
+use crate::win32::{ApiContext, GuestMemory, GuestMessage, GuiState, RawInput};
+
+pub const WH_MSGFILTER: i32 = -1;
+pub const WH_KEYBOARD: i32 = 2;
+pub const WH_CBT: i32 = 5;
+pub const WH_SYSMSGFILTER: i32 = 6;
+pub const WH_MOUSE: i32 = 7;
+pub const WH_KEYBOARD_LL: i32 = 13;
+pub const WH_MOUSE_LL: i32 = 14;
+
+pub const HC_ACTION: u32 = 0;
+pub const HC_NOREMOVE: u32 = 3;
+
+pub const HCBT_MOVESIZE: u32 = 0;
+pub const HCBT_CLICKSKIPPED: u32 = 6;
+pub const HCBT_KEYSKIPPED: u32 = 7;
+
+pub const MSGF_DIALOGBOX: u32 = 0;
+pub const MSGF_MENU: u32 = 2;
+/// Wine's (and Windows') move/size loop gives MSGF_SIZE for both.
+pub const MSGF_SIZE: u32 = 4;
+pub const MSGF_SCROLLBAR: u32 = 5;
+
+const WM_NCMOUSEFIRST: u32 = 0x00A0;
+const WM_NCMOUSELAST: u32 = 0x00AD;
+const WM_MOUSEFIRST: u32 = 0x0200;
+const WM_MOUSELAST: u32 = 0x020E;
+
+/// MOUSEHOOKSTRUCTEX (pt, hwnd, wHitTestCode, dwExtraInfo, mouseData).
+const MOUSEHOOKSTRUCTEX: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::{D, P};
+    crate::win32::x64::Layout::new(&[D, D, P, D, P, D])
+};
+/// KBDLLHOOKSTRUCT (vkCode, scanCode, flags, time, dwExtraInfo).
+const KBDLLHOOKSTRUCT: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::{D, P};
+    crate::win32::x64::Layout::new(&[D, D, D, D, P])
+};
+/// MSLLHOOKSTRUCT (pt, mouseData, flags, time, dwExtraInfo).
+const MSLLHOOKSTRUCT: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::{D, P};
+    crate::win32::x64::Layout::new(&[D, D, D, D, D, P])
+};
+
+/// The hook a message taken from the input queue goes past: WH_KEYBOARD
+/// for a key's (not its characters, which TranslateMessage posts),
+/// WH_MOUSE for the mouse's, client or not.
+pub fn input_hook_kind(message: u32) -> Option<i32> {
+    match message {
+        user::WM_KEYDOWN | user::WM_KEYUP | user::WM_SYSKEYDOWN | user::WM_SYSKEYUP => Some(WH_KEYBOARD),
+        WM_NCMOUSEFIRST..=WM_NCMOUSELAST | WM_MOUSEFIRST..=WM_MOUSELAST => Some(WH_MOUSE),
+        _ => None,
+    }
+}
+
+/// Whether `thread` has a hook of `kind` (its own or one for every
+/// thread), looked at inside a borrow of the state.
+pub fn has_hook(gui: &GuiState, thread: u32, kind: i32) -> bool {
+    !gui.hooks.is_empty() && gui.hooks.iter().any(|h| h.kind == kind && h.proc_va != 0 && (h.thread == 0 || h.thread == thread))
+}
+
+/// Whether the input message `message` taken from the queue must first go
+/// past one of `thread`'s WH_KEYBOARD or WH_MOUSE hooks.
+pub fn input_hooked(gui: &GuiState, thread: u32, message: u32) -> bool {
+    !gui.hooks.is_empty() && input_hook_kind(message).is_some_and(|kind| has_hook(gui, thread, kind))
+}
+
+/// WH_KEYBOARD or WH_MOUSE for `message`, which GetMessage or
+/// PeekMessage takes (`remove`: PM_REMOVE, HC_ACTION; else HC_NOREMOVE)
+/// from the input queue. Whether a hook refused it (answered nonzero):
+/// then the caller drops it from the queue, PM_NOREMOVE or not, and the
+/// thread's WH_CBT hooks have had HCBT_KEYSKIPPED or HCBT_CLICKSKIPPED.
+pub fn input_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: GuestMessage, remove: bool) -> bool {
+    let code = if remove { HC_ACTION } else { HC_NOREMOVE };
+    match input_hook_kind(message.message) {
+        Some(WH_KEYBOARD) => {
+            // wParam: the virtual key; lParam: the key message's.
+            let vk = message.wparam & 0xFFFF;
+            let refused = call_hooks(ctx, memory, WH_KEYBOARD, code, vk, message.lparam).is_some_and(|r| r != 0);
+            if refused && hooked(ctx, memory, WH_CBT) {
+                let _ = call_hooks(ctx, memory, WH_CBT, HCBT_KEYSKIPPED, vk, message.lparam);
+            }
+            refused
+        }
+        Some(WH_MOUSE) => {
+            let hook = user::scratch(ctx, 48);
+            if hook == 0 {
+                return false;
+            }
+            write_mouse_hook(ctx, memory, hook, message);
+            let refused = call_hooks(ctx, memory, WH_MOUSE, code, message.message, hook).is_some_and(|r| r != 0);
+            if refused && hooked(ctx, memory, WH_CBT) {
+                // Filled again: the hook may have changed it (Wine's).
+                write_mouse_hook(ctx, memory, hook, message);
+                let _ = call_hooks(ctx, memory, WH_CBT, HCBT_CLICKSKIPPED, message.message, hook);
+            }
+            user::free_scratch(ctx, hook);
+            refused
+        }
+        _ => false,
+    }
+}
+
+/// The screen point of a mouse message from the input queue: a client
+/// message's lParam is in its window's client coordinates, a non-client
+/// one's and the wheel's on the screen.
+pub fn message_point(gui: &GuiState, message: GuestMessage) -> (i32, i32) {
+    let (x, y) = (message.lparam as u16 as i16 as i32, (message.lparam >> 16) as u16 as i16 as i32);
+    let screen = matches!(message.message, WM_NCMOUSEFIRST..=WM_NCMOUSELAST | user::WM_MOUSEWHEEL | user::WM_MOUSEHWHEEL);
+    if screen {
+        return (x, y);
+    }
+    let (cx, cy) = user::client_screen_origin(gui, message.hwnd);
+    (cx + x, cy + y)
+}
+
+/// MOUSEHOOKSTRUCTEX for a mouse message: its point on the screen, its
+/// window, its hit-test code (a non-client message's wParam, else
+/// HTCLIENT) and, as Wine gives it, the message's wParam as mouseData
+/// (the wheel's delta in its high word).
+fn write_mouse_hook(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, message: GuestMessage) {
+    let (x, y) = message_point(&ctx.shared.borrow().gui, message);
+    let hit = if (WM_NCMOUSEFIRST..=WM_NCMOUSELAST).contains(&message.message) { message.wparam } else { HTCLIENT as u32 };
+    let view = crate::win32::x64::View::new(memory, &MOUSEHOOKSTRUCTEX, va);
+    for (index, value) in [x as u32, y as u32, message.hwnd, hit, 0, message.wparam].into_iter().enumerate() {
+        view.set(memory, index, value);
+    }
+}
+
+// ── WH_MSGFILTER and WH_SYSMSGFILTER ─────────────────────────────────────
+
+/// Whether the thread has a message filter hook of either kind.
+pub fn filtered(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    !ctx.shared.borrow().gui.hooks.is_empty() && (hooked(ctx, memory, WH_SYSMSGFILTER) || hooked(ctx, memory, WH_MSGFILTER))
+}
+
+/// CallMsgFilter(msg, code): WH_SYSMSGFILTER hooks, then (unless one took
+/// it) WH_MSGFILTER ones, with the MSG at `msg`. Whether one took it
+/// (answered nonzero): the loop then neither translates nor dispatches
+/// it.
+pub fn call_msg_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, code: u32) -> bool {
+    if !filtered(ctx, memory) {
+        return false;
+    }
+    let taken = (hooked(ctx, memory, WH_SYSMSGFILTER) && call_hooks(ctx, memory, WH_SYSMSGFILTER, code, 0, msg).is_some_and(|r| r != 0))
+        || (hooked(ctx, memory, WH_MSGFILTER) && call_hooks(ctx, memory, WH_MSGFILTER, code, 0, msg).is_some_and(|r| r != 0));
+    if taken {
+        // A key the hook took is never translated: its characters go.
+        let message = user::read_message(memory, msg);
+        if matches!(message.message, user::WM_KEYDOWN | user::WM_SYSKEYDOWN) {
+            user::drop_key_chars(&mut ctx.shared.borrow_mut().gui, message.hwnd, message.lparam);
+        }
+    }
+    taken
+}
+
+/// A message one of OTW's modal loops took (`code`: the loop's MSGF_*),
+/// to the message filter hooks in a MSG: whether one took it.
+pub fn filter_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, message: GuestMessage) -> bool {
+    if !filtered(ctx, memory) {
+        return false;
+    }
+    let msg = user::scratch(ctx, 48);
+    if msg == 0 {
+        return false;
+    }
+    user::write_message(ctx, memory, msg, message);
+    let taken = call_msg_filter(ctx, memory, msg, code);
+    user::free_scratch(ctx, msg);
+    taken
+}
+
+/// The message a modal loop that has the mouse captured to `hwnd` (a
+/// menu's owner, the window being moved, the one whose scroll bar is
+/// pressed) would take for a raw input event: mouse messages to `hwnd` in
+/// its client coordinates, keys as they come (to the same window). None
+/// for a layout switch.
+pub fn raw_message(gui: &GuiState, hwnd: u32, event: &RawInput) -> Option<GuestMessage> {
+    let client = |x: i32, y: i32| {
+        let (cx, cy) = user::client_screen_origin(gui, hwnd);
+        user::make_long(x - cx, y - cy)
+    };
+    let flags = user::key_flags(gui);
+    Some(match *event {
+        RawInput::Move { x, y } => GuestMessage { hwnd, message: user::WM_MOUSEMOVE, wparam: flags, lparam: client(x, y) },
+        RawInput::Button { x, y, button, down } => {
+            let message = match (button, down) {
+                (0, true) => 0x0201,
+                (0, false) => 0x0202,
+                (1, true) => 0x0204,
+                (1, false) => 0x0205,
+                (_, true) => 0x0207,
+                (_, false) => 0x0208,
+            };
+            GuestMessage { hwnd, message, wparam: flags, lparam: client(x, y) }
+        }
+        RawInput::Key { vk, down, .. } => {
+            let alt = gui.keys[0x12] & 0x80 != 0;
+            let message = match (down, alt || vk == 0x12 || vk == 0x79) {
+                (true, false) => user::WM_KEYDOWN,
+                (false, false) => user::WM_KEYUP,
+                (true, true) => user::WM_SYSKEYDOWN,
+                (false, true) => user::WM_SYSKEYUP,
+            };
+            let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk & 0xFF) | if down { 0 } else { 0xC000_0000 };
+            GuestMessage { hwnd, message, wparam: vk & 0xFF, lparam }
+        }
+        RawInput::Wheel { x, y, delta, horizontal } => GuestMessage {
+            hwnd,
+            message: if horizontal { user::WM_MOUSEHWHEEL } else { user::WM_MOUSEWHEEL },
+            wparam: (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16 | flags,
+            lparam: user::make_long(x, y),
+        },
+        RawInput::Layout { .. } => return None,
+    })
+}
+
+/// A raw input event a modal loop of OTW's took (it takes input before it
+/// is a message), as the message Windows' loop would have had
+/// (`raw_message`, which its PeekMessage takes from the input queue):
+/// past the thread's WH_KEYBOARD or WH_MOUSE hooks, then its message
+/// filter hooks with the loop's `code`. Whether a hook refused or took
+/// it: the loop leaves it.
+pub fn filter_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, hwnd: u32, event: &RawInput) -> bool {
+    let thread = memory.current_thread();
+    let message = {
+        let shared = ctx.shared.borrow();
+        let gui = &shared.gui;
+        if gui.hooks.is_empty() {
+            return false;
+        }
+        match raw_message(gui, hwnd, event) {
+            Some(message) => (message, input_hooked(gui, thread, message.message)),
+            None => return false,
+        }
+    };
+    let (message, input) = message;
+    if input && input_refused(ctx, memory, message, true) {
+        return true;
+    }
+    filter_message(ctx, memory, code, message)
+}
+
+// ── HCBT_MOVESIZE ────────────────────────────────────────────────────────
+
+/// Whether the thread's WH_CBT hooks refuse the end of a move or size loop
+/// for `hwnd` with its new rectangle (a RECT, in its parent's coordinates;
+/// the screen's for a top-level window), as Windows asks before
+/// WM_EXITSIZEMOVE.
+pub fn move_size_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, rect: crate::win32::gfx::Rect) -> bool {
+    if !hooked(ctx, memory, WH_CBT) {
+        return false;
+    }
+    let at = user::scratch(ctx, 16);
+    if at == 0 {
+        return false;
+    }
+    let _ = crate::win32::gdi::write_rect(memory, at, rect);
+    let refused = user::cbt_refuses(ctx, memory, HCBT_MOVESIZE, hwnd, at);
+    user::free_scratch(ctx, at);
+    refused
+}
+
+// ── WH_KEYBOARD_LL and WH_MOUSE_LL ───────────────────────────────────────
+
+/// Whether the calling thread set a low-level hook of `kind`: the thread
+/// Windows calls one on (it sends it there). The hooks of the program's
+/// other threads are not called from here (#801's follow-up).
+fn low_level_hooked(gui: &GuiState, thread: u32, kind: i32) -> bool {
+    !gui.hooks.is_empty() && gui.hooks.iter().any(|h| h.kind == kind && h.proc_va != 0 && h.owner == thread)
+}
+
+/// A raw input event, before it is anything (a message, a modal loop's
+/// input), past the calling thread's WH_KEYBOARD_LL or WH_MOUSE_LL hooks:
+/// whether one refused it (answered nonzero), and the event is gone, as
+/// if never typed or moved.
+pub fn low_level_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: &RawInput) -> bool {
+    let thread = memory.current_thread();
+    let (kind, wparam, values) = {
+        let shared = ctx.shared.borrow();
+        let gui = &shared.gui;
+        if gui.hooks.is_empty() {
+            return false;
+        }
+        let time = shared.ticks() as u32;
+        match *event {
+            RawInput::Key { vk, down, .. } => {
+                if !low_level_hooked(gui, thread, WH_KEYBOARD_LL) {
+                    return false;
+                }
+                let vk = vk & 0xFF;
+                let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk);
+                let alt = gui.async_keys[0x12] & 0x80 != 0 || (vk == 0x12 && down);
+                let ctrl = gui.async_keys[0x11] & 0x80 != 0;
+                let sys = (alt && !ctrl) || vk == 0x12 || vk == 0x79;
+                let message = match (down, sys) {
+                    (true, false) => user::WM_KEYDOWN,
+                    (false, false) => user::WM_KEYUP,
+                    (true, true) => user::WM_SYSKEYDOWN,
+                    (false, true) => user::WM_SYSKEYUP,
+                };
+                // LLKHF_EXTENDED, LLKHF_ALTDOWN, LLKHF_UP.
+                let flags = (lparam >> 24) & 1 | if alt { 0x20 } else { 0 } | if down { 0 } else { 0x80 };
+                (WH_KEYBOARD_LL, message, vec![vk, (lparam >> 16) & 0xFF, flags, time, 0])
+            }
+            RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => {
+                if !low_level_hooked(gui, thread, WH_MOUSE_LL) {
+                    return false;
+                }
+                let (message, data) = match *event {
+                    RawInput::Move { .. } => (user::WM_MOUSEMOVE, 0),
+                    RawInput::Button { button, down, .. } => (
+                        match (button, down) {
+                            (0, true) => 0x0201,
+                            (0, false) => 0x0202,
+                            (1, true) => 0x0204,
+                            (1, false) => 0x0205,
+                            (_, true) => 0x0207,
+                            (_, false) => 0x0208,
+                        },
+                        0,
+                    ),
+                    RawInput::Wheel { delta, horizontal, .. } => (
+                        if horizontal { user::WM_MOUSEHWHEEL } else { user::WM_MOUSEWHEEL },
+                        (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16,
+                    ),
+                    _ => unreachable!(),
+                };
+                (WH_MOUSE_LL, message, vec![x as u32, y as u32, data, 0, time, 0])
+            }
+            RawInput::Layout { .. } => return false,
+        }
+    };
+    let layout = if kind == WH_KEYBOARD_LL { KBDLLHOOKSTRUCT } else { MSLLHOOKSTRUCT };
+    let at = user::scratch(ctx, 32);
+    if at == 0 {
+        return false;
+    }
+    let view = crate::win32::x64::View::new(memory, &layout, at);
+    for (index, value) in values.into_iter().enumerate() {
+        view.set(memory, index, value);
+    }
+    let refused = call_hooks(ctx, memory, kind, HC_ACTION, wparam, at).is_some_and(|r| r != 0);
+    user::free_scratch(ctx, at);
+    refused
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::pe::ImportName;
+    use crate::win32::GuestWindow;
+
+    /// A thread whose hook procedures answer as set in `answers`, each
+    /// call kept with its arguments and the 24 bytes its lParam points to
+    /// then (the hook's structure).
+    #[derive(Default)]
+    struct Hooks {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        answers: std::collections::BTreeMap<u32, u32>,
+        /// An answer by the call (procedure, arguments, structure), before
+        /// `answers`.
+        answer: Option<Box<dyn Fn(u32, &[u32], &[u8]) -> Option<u32>>>,
+        calls: Vec<(u32, Vec<u32>, Vec<u8>)>,
+        thread: u32,
+    }
+    impl GuestMemory for Hooks {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            let structure = match args.get(2) {
+                Some(&at) if at > 0x1000 => self.read_bytes(at, 24).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            let answer = self.answer.as_ref().and_then(|answer| answer(func, args, &structure));
+            self.calls.push((func, args.to_vec(), structure));
+            Some(answer.unwrap_or_else(|| self.answers.get(&func).copied().unwrap_or(0)))
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+    }
+
+    impl Hooks {
+        fn calls_to(&self, func: u32) -> Vec<Vec<u32>> {
+            self.calls.iter().filter(|c| c.0 == func).map(|c| c.1.clone()).collect()
+        }
+    }
+
+    fn call(ctx: &ApiContext, memory: &mut Hooks, name: &str, args: &[u32]) -> u32 {
+        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).expect(name).value
+    }
+
+    fn set_hook(ctx: &ApiContext, memory: &mut Hooks, kind: i32, proc_va: u32, thread: u32) -> u32 {
+        call(ctx, memory, "SetWindowsHookExA", &[kind as u32, proc_va, 0, thread])
+    }
+
+    fn u32_at(bytes: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+    }
+
+    const KEYS: u32 = 0x5800_1000;
+    const CBT: u32 = 0x5800_2000;
+    const MOUSE: u32 = 0x5800_3000;
+    const FILTER: u32 = 0x5800_4000;
+    const SYSFILTER: u32 = 0x5800_5000;
+    const MSG: u32 = 0x10_0000;
+
+    fn with_window(thread: u32) -> ApiContext {
+        let ctx = ApiContext::default();
+        let window = GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, thread, ..Default::default() };
+        ctx.shared.borrow_mut().gui.windows.push(window);
+        ctx
+    }
+
+    fn key(message: u32, vk: u32, lparam: u32) -> GuestMessage {
+        GuestMessage { hwnd: 0x10, message, wparam: vk, lparam }
+    }
+
+    /// #801: a key message taken from the input queue goes past the
+    /// thread's WH_KEYBOARD hooks first (HC_ACTION with PM_REMOVE,
+    /// HC_NOREMOVE without; the virtual key and the message's lParam); a
+    /// posted key message (PostMessage, not typed) does not.
+    #[test]
+    fn a_typed_key_goes_past_the_keyboard_hook_first() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_KEYBOARD, KEYS, thread);
+        ctx.shared.borrow_mut().gui.queue.push_back(key(user::WM_KEYDOWN, 0x41, 0x001E_0001));
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 0]), 1);
+        assert_eq!(memory.calls_to(KEYS), vec![vec![HC_NOREMOVE, 0x41, 0x001E_0001]]);
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 1);
+        assert_eq!(memory.calls_to(KEYS)[1], vec![HC_ACTION, 0x41, 0x001E_0001]);
+        assert_eq!(memory.read_u32(MSG + 4), Some(user::WM_KEYDOWN), "let through");
+        assert!(ctx.shared.borrow().gui.queue.is_empty());
+
+        // Posted: not input.
+        ctx.shared.borrow_mut().gui.posted.push_back(key(user::WM_KEYDOWN, 0x42, 1));
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 1);
+        assert_eq!(memory.calls_to(KEYS).len(), 2);
+
+        // Another thread's hook: not this thread's.
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_KEYBOARD, KEYS, thread + 4);
+        ctx.shared.borrow_mut().gui.queue.push_back(key(user::WM_KEYUP, 0x41, 0xC01E_0001));
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 1);
+        assert!(memory.calls.is_empty());
+    }
+
+    /// #801: a WH_KEYBOARD hook answering nonzero drops the key (even
+    /// with PM_NOREMOVE), and the thread's WH_CBT hooks get
+    /// HCBT_KEYSKIPPED with the key; the next message comes instead, and
+    /// the key's characters are not left for a later TranslateMessage.
+    #[test]
+    fn a_key_the_keyboard_hook_refuses_is_dropped_and_skipped() {
+        let thread = 4120;
+        for remove in [0, 1] {
+            let ctx = with_window(thread);
+            let mut memory = Hooks { thread, ..Default::default() };
+            memory.answers.insert(KEYS, 1);
+            set_hook(&ctx, &mut memory, WH_KEYBOARD, KEYS, 0);
+            set_hook(&ctx, &mut memory, WH_CBT, CBT, thread);
+            {
+                let gui = &mut ctx.shared.borrow_mut().gui;
+                gui.queue.push_back(key(user::WM_KEYDOWN, 0x41, 0x001E_0001));
+                gui.pending_chars.push_back(GuestMessage { hwnd: 0x10, message: user::WM_CHAR, wparam: u32::from(b'a'), lparam: 0x001E_0001 });
+                gui.queue.push_back(GuestMessage { hwnd: 0x10, message: 0x0400, wparam: 0, lparam: 0 });
+            }
+            assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, remove]), 1);
+            assert_eq!(memory.read_u32(MSG + 4), Some(0x0400), "the key skipped (PM_REMOVE {remove})");
+            assert_eq!(memory.calls_to(CBT), vec![vec![HCBT_KEYSKIPPED, 0x41, 0x001E_0001]]);
+            let gui = &ctx.shared.borrow().gui;
+            assert_eq!(gui.queue.len(), 1 - remove as usize, "the key gone");
+            assert!(gui.pending_chars.is_empty(), "its character too");
+        }
+    }
+
+    /// #801: a mouse message taken from the input queue goes to the
+    /// thread's WH_MOUSE hooks with its message number and a
+    /// MOUSEHOOKSTRUCTEX: the point on the screen, the window, the hit
+    /// test (a non-client message's own, else HTCLIENT) and mouseData;
+    /// one refused is dropped with HCBT_CLICKSKIPPED.
+    #[test]
+    fn a_mouse_message_goes_past_the_mouse_hook() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_MOUSE, MOUSE, thread);
+        set_hook(&ctx, &mut memory, WH_CBT, CBT, thread);
+        let (cx, cy) = user::client_screen_origin(&ctx.shared.borrow().gui, 0x10);
+        ctx.shared.borrow_mut().gui.queue.push_back(GuestMessage { hwnd: 0x10, message: 0x0201, wparam: 1, lparam: user::make_long(5, 7) });
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 1);
+        let (func, args, hook) = memory.calls[0].clone();
+        assert_eq!((func, args[0], args[1]), (MOUSE, HC_ACTION, 0x0201));
+        let fields: Vec<u32> = (0..6).map(|i| u32_at(&hook, i * 4)).collect();
+        assert_eq!(fields, vec![(cx + 5) as u32, (cy + 7) as u32, 0x10, HTCLIENT as u32, 0, 1]);
+
+        // Non-client: the hit test is its own, the point the screen's.
+        memory.answers.insert(MOUSE, 1);
+        ctx.shared.borrow_mut().gui.queue.push_back(GuestMessage { hwnd: 0x10, message: 0x00A1, wparam: 2, lparam: user::make_long(150, 105) });
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 0, "refused: nothing left");
+        let skipped: Vec<_> = memory.calls.iter().filter(|c| c.0 == CBT).collect();
+        assert_eq!(skipped.len(), 1);
+        assert_eq!((skipped[0].1[0], skipped[0].1[1]), (HCBT_CLICKSKIPPED, 0x00A1));
+        let fields: Vec<u32> = (0..4).map(|i| u32_at(&skipped[0].2, i * 4)).collect();
+        assert_eq!(fields, vec![150, 105, 0x10, 2]);
+        assert!(ctx.shared.borrow().gui.queue.is_empty());
+    }
+
+    /// The input path's cost with no hook: nothing is called, nothing
+    /// allocated.
+    #[test]
+    fn without_hooks_input_goes_through_untouched() {
+        let ctx = with_window(1);
+        let gui = &ctx.shared.borrow().gui;
+        assert!(!input_hooked(gui, 1, user::WM_KEYDOWN));
+        assert!(!low_level_hooked(gui, 1, WH_KEYBOARD_LL));
+        assert_eq!(input_hook_kind(user::WM_CHAR), None, "characters are posted, not input");
+        assert_eq!(input_hook_kind(user::WM_MOUSEWHEEL), Some(WH_MOUSE));
+        assert_eq!(input_hook_kind(0x00A9), Some(WH_MOUSE), "WM_NCMBUTTONDBLCLK");
+    }
+
+    /// #802: CallMsgFilter asks WH_SYSMSGFILTER hooks first and stops at
+    /// one that took the message; else WH_MSGFILTER ones (Wine's
+    /// NtUserCallMsgFilter). CallMsgFilterW is the same.
+    #[test]
+    fn call_msg_filter_asks_the_system_hooks_first() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        assert_eq!(call(&ctx, &mut memory, "CallMsgFilterA", &[MSG, 0x4000]), 0, "no hooks");
+        set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+        set_hook(&ctx, &mut memory, WH_SYSMSGFILTER, SYSFILTER, 0);
+        assert_eq!(call(&ctx, &mut memory, "CallMsgFilterA", &[MSG, 0x4000]), 0);
+        assert_eq!(memory.calls.iter().map(|c| (c.0, c.1.clone())).collect::<Vec<_>>(), vec![(SYSFILTER, vec![0x4000, 0, MSG]), (FILTER, vec![0x4000, 0, MSG])]);
+        memory.answers.insert(FILTER, 1);
+        assert_eq!(call(&ctx, &mut memory, "CallMsgFilterW", &[MSG, 0x4001]), 1);
+        memory.answers.insert(SYSFILTER, 1);
+        memory.calls.clear();
+        assert_eq!(call(&ctx, &mut memory, "CallMsgFilterA", &[MSG, 0x4002]), 1);
+        assert_eq!(memory.calls.len(), 1, "the system's took it");
+    }
+
+    /// #802: IsDialogMessage gives the message to the thread's
+    /// WH_MSGFILTER hooks first (MSGF_DIALOGBOX, the program's own MSG);
+    /// one that took it makes it TRUE without the dialog's handling.
+    #[test]
+    fn is_dialog_message_asks_the_message_filter_first() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+        user::write_message(&ctx, &mut memory, MSG, GuestMessage { hwnd: 0x99, message: 0x0400, wparam: 0, lparam: 0 });
+        assert_eq!(call(&ctx, &mut memory, "IsDialogMessageA", &[0x10, MSG]), 0, "not the dialog's");
+        assert_eq!(memory.calls_to(FILTER), vec![vec![MSGF_DIALOGBOX, 0, MSG]]);
+        memory.answers.insert(FILTER, 1);
+        assert_eq!(call(&ctx, &mut memory, "IsDialogMessageA", &[0x10, MSG]), 1, "the hook took it");
+        assert_eq!(call(&ctx, &mut memory, "IsDialogMessageA", &[0x77, MSG]), 0, "no such dialog: not asked");
+        assert_eq!(memory.calls_to(FILTER).len(), 2);
+    }
+
+    /// #802: a modal loop's raw input as the message Windows' loop would
+    /// have had: the mouse to the captured window in its client
+    /// coordinates, keys with their lParam; the filter sees it in a MSG
+    /// with the loop's code.
+    #[test]
+    fn a_modal_loops_input_goes_to_the_message_filter_as_a_message() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        let (cx, cy) = user::client_screen_origin(&ctx.shared.borrow().gui, 0x10);
+        let shared = ctx.shared.borrow();
+        let gui = &shared.gui;
+        assert_eq!(
+            raw_message(gui, 0x10, &RawInput::Move { x: cx + 3, y: cy + 4 }),
+            Some(GuestMessage { hwnd: 0x10, message: user::WM_MOUSEMOVE, wparam: 0, lparam: user::make_long(3, 4) })
+        );
+        assert_eq!(raw_message(gui, 0x10, &RawInput::Button { x: cx, y: cy, button: 0, down: false }).map(|m| m.message), Some(0x0202));
+        let esc = raw_message(gui, 0x10, &RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None }).unwrap();
+        assert_eq!((esc.message, esc.wparam, esc.lparam & 0xC000_FFFF), (user::WM_KEYDOWN, 0x1B, 1));
+        assert_eq!(raw_message(gui, 0x10, &RawInput::Layout { hkl: 0x0409_0409, flags: 0, from: 0 }), None);
+        drop(shared);
+
+        assert!(!filter_raw(&ctx, &mut memory, MSGF_MENU, 0x10, &RawInput::Move { x: 0, y: 0 }), "no hook: nothing asked");
+        assert!(memory.calls.is_empty());
+        set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+        memory.answers.insert(FILTER, 1);
+        assert!(filter_raw(&ctx, &mut memory, MSGF_SCROLLBAR, 0x10, &RawInput::Move { x: cx + 3, y: cy + 4 }));
+        let (_, args, msg) = memory.calls[0].clone();
+        assert_eq!(args[0], MSGF_SCROLLBAR);
+        assert_eq!((u32_at(&msg, 0), u32_at(&msg, 4), u32_at(&msg, 12)), (0x10, user::WM_MOUSEMOVE, user::make_long(3, 4)));
+    }
+
+    /// #801: the end of a move/size loop asks the WH_CBT hooks
+    /// (HCBT_MOVESIZE, the window, its new RECT); nonzero refuses it.
+    #[test]
+    fn the_end_of_a_move_asks_hcbt_movesize() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        let rect = crate::win32::gfx::Rect::new(10, 20, 310, 220);
+        assert!(!move_size_refused(&ctx, &mut memory, 0x10, rect), "no hook");
+        set_hook(&ctx, &mut memory, WH_CBT, CBT, thread);
+        assert!(!move_size_refused(&ctx, &mut memory, 0x10, rect));
+        let (_, args, structure) = memory.calls[0].clone();
+        assert_eq!((args[0], args[1]), (HCBT_MOVESIZE, 0x10));
+        assert_eq!((0..4).map(|i| u32_at(&structure, i * 4)).collect::<Vec<_>>(), vec![10, 20, 310, 220]);
+        memory.answers.insert(CBT, 1);
+        assert!(move_size_refused(&ctx, &mut memory, 0x10, rect));
+    }
+
+    /// #801: raw input goes past the low-level hooks the thread taking it
+    /// set (WH_KEYBOARD_LL: the key's message and a KBDLLHOOKSTRUCT;
+    /// WH_MOUSE_LL: the mouse's and an MSLLHOOKSTRUCT); a nonzero answer
+    /// drops the event before it is a message. Another thread's are not
+    /// called from here.
+    #[test]
+    fn raw_input_goes_past_the_low_level_hooks() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_KEYBOARD_LL, KEYS, 0);
+        set_hook(&ctx, &mut memory, WH_MOUSE_LL, MOUSE, 0);
+        let up = RawInput::Key { vk: 0x41, down: false, ch: None, origin: None };
+        assert!(!low_level_refused(&ctx, &mut memory, &up));
+        let (func, args, structure) = memory.calls[0].clone();
+        assert_eq!((func, args[0], args[1]), (KEYS, HC_ACTION, user::WM_KEYUP));
+        assert_eq!((u32_at(&structure, 0), u32_at(&structure, 8) & 0x80), (0x41, 0x80), "vkCode, LLKHF_UP");
+        assert!(!low_level_refused(&ctx, &mut memory, &RawInput::Wheel { x: 50, y: 60, delta: -120, horizontal: false }));
+        let (func, args, structure) = memory.calls[1].clone();
+        assert_eq!((func, args[1]), (MOUSE, user::WM_MOUSEWHEEL));
+        assert_eq!((0..3).map(|i| u32_at(&structure, i * 4)).collect::<Vec<_>>(), vec![50, 60, 0xFF88_0000]);
+
+        // Refused: PeekMessage finds nothing, and the key never was.
+        memory.answers.insert(KEYS, 1);
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(u32::from(b'a')), origin: None });
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 0);
+        assert!(ctx.shared.borrow().gui.queue.is_empty() && ctx.shared.borrow().gui.pending_chars.is_empty());
+
+        // Another thread taking input: its hooks only.
+        let mut other = Hooks { thread: thread + 4, ..Default::default() };
+        assert!(!low_level_refused(&ctx, &mut other, &up));
+        assert!(other.calls.is_empty());
+    }
+
+    /// A WH_MSGFILTER answer that takes Escape's press, as HOOKS.EXE's.
+    fn takes_escape(func: u32, _args: &[u32], msg: &[u8]) -> Option<u32> {
+        (func == FILTER && u32_at(msg, 4) == user::WM_KEYDOWN && u32_at(msg, 8) == 0x1B).then_some(1)
+    }
+
+    fn press(vk: u32) -> [RawInput; 2] {
+        [RawInput::Key { vk, down: true, ch: None, origin: None }, RawInput::Key { vk, down: false, ch: None, origin: None }]
+    }
+
+    /// #802 (HOOKS.EXE's P): TrackPopupMenu's loop gives each key to the
+    /// thread's WH_MSGFILTER hooks as a message (MSGF_MENU) first: with
+    /// Escape taken there, Down and Enter choose the first item; without
+    /// the hook Escape ends the menu.
+    #[test]
+    fn a_menu_loop_asks_the_message_filter_first() {
+        const ITEM: u32 = 0x20_0000;
+        for hooked in [false, true] {
+            let thread = 4120;
+            let ctx = with_window(thread);
+            let mut memory = Hooks { thread, answer: Some(Box::new(takes_escape)), ..Default::default() };
+            if hooked {
+                set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+            }
+            memory.write_bytes(ITEM, b"&Item\0").unwrap();
+            let menu = call(&ctx, &mut memory, "CreatePopupMenu", &[]);
+            call(&ctx, &mut memory, "AppendMenuA", &[menu, 0, 101, ITEM]);
+            call(&ctx, &mut memory, "AppendMenuA", &[menu, 0, 102, ITEM]);
+            for event in [press(0x1B), press(0x28), press(0x0D)].concat() {
+                ctx.shared.borrow_mut().gui.push_input(event);
+            }
+            let chosen = call(&ctx, &mut memory, "TrackPopupMenu", &[menu, 0x100, 150, 150, 0, 0x10, 0]);
+            assert_eq!(chosen, if hooked { 101 } else { 0 }, "hooked {hooked}");
+            if hooked {
+                let asked: Vec<(u32, u32)> = memory.calls.iter().filter(|c| c.0 == FILTER).map(|c| (c.1[0], u32_at(&c.2, 4))).collect();
+                assert_eq!(asked.iter().filter(|(_, m)| *m == user::WM_KEYDOWN).count(), 3, "{asked:x?}");
+                assert!(asked.iter().all(|(code, _)| *code == MSGF_MENU));
+            }
+        }
+    }
+
+    /// #801, #802 (HOOKS.EXE's V, from the caption here): the move loop
+    /// gives its input to the message filter (MSGF_SIZE) and asks
+    /// HCBT_MOVESIZE with the new rectangle at its end; a refusal puts the
+    /// window back, a filter taking the move leaves it where it was.
+    #[test]
+    fn a_move_loop_asks_the_filter_and_hcbt_movesize() {
+        let thread = 4120;
+        let drag = |memory: &mut Hooks, ctx: &ApiContext| {
+            ctx.shared.borrow_mut().gui.keys[0x01] = 0x80;
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Move { x: 200, y: 150 });
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Button { x: 200, y: 150, button: 0, down: false });
+            user::move_size_loop(ctx, memory, 0x10, user::HTCAPTION, 150, 110);
+            ctx.shared.borrow().gui.window(0x10).map(|w| (w.x, w.y)).unwrap()
+        };
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        assert_eq!(drag(&mut memory, &ctx), (150, 140), "no hooks: moved");
+
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_CBT, CBT, thread);
+        set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+        memory.answers.insert(CBT, 1);
+        assert_eq!(drag(&mut memory, &ctx), (100, 100), "HCBT_MOVESIZE refused: back");
+        let moved: Vec<_> = memory.calls.iter().filter(|c| c.0 == CBT && c.1[0] == HCBT_MOVESIZE).collect();
+        assert_eq!(moved.len(), 1);
+        assert_eq!((moved[0].1[1], u32_at(&moved[0].2, 0), u32_at(&moved[0].2, 4)), (0x10, 150, 140), "the new rectangle");
+        let filtered: Vec<(u32, u32)> = memory.calls.iter().filter(|c| c.0 == FILTER).map(|c| (c.1[0], u32_at(&c.2, 4))).collect();
+        assert_eq!(filtered, vec![(MSGF_SIZE, user::WM_MOUSEMOVE), (MSGF_SIZE, 0x0202)]);
+
+        // The filter takes the move: never followed.
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+        memory.answer = Some(Box::new(|func, _, msg| (func == FILTER && u32_at(msg, 4) == user::WM_MOUSEMOVE).then_some(1)));
+        assert_eq!(drag(&mut memory, &ctx), (100, 100));
+    }
+
+    /// #802 (HOOKS.EXE's M): a dialog's modal loop (DialogBox,
+    /// MessageBox) gives each message to the message filter first
+    /// (MSGF_DIALOGBOX); one taken is neither the dialog's nor
+    /// dispatched, nor translated (its characters go).
+    #[test]
+    fn a_dialog_loop_asks_the_message_filter_first() {
+        const PROC: u32 = 0x5800_6000;
+        let thread = 4120;
+        for taken in [true, false] {
+            let ctx = with_window(thread);
+            ctx.shared.borrow_mut().gui.windows[0].wndproc = PROC;
+            let mut memory = Hooks { thread, answer: Some(Box::new(takes_escape)), ..Default::default() };
+            set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+            let key = key(user::WM_KEYDOWN, if taken { 0x1B } else { 0x41 }, 0x0001_0001);
+            ctx.shared.borrow_mut().gui.pending_chars.push_back(GuestMessage { message: user::WM_CHAR, ..key });
+            crate::win32::controls::dialog_loop_message(&ctx, &mut memory, 0x10, key);
+            assert_eq!(memory.calls[0].1[0], MSGF_DIALOGBOX);
+            assert_eq!(memory.calls.iter().any(|c| c.0 == PROC), !taken, "taken {taken}");
+            if taken {
+                assert!(ctx.shared.borrow().gui.pending_chars.is_empty());
+            }
+        }
+    }
+
+    /// #801: a modal loop's input goes past WH_KEYBOARD and WH_MOUSE too
+    /// (Windows' loops take it with PeekMessage); one refused there never
+    /// reaches the message filter.
+    #[test]
+    fn a_modal_loops_input_goes_past_the_input_hooks() {
+        let thread = 4120;
+        let ctx = with_window(thread);
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_MOUSE, MOUSE, thread);
+        set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
+        memory.answers.insert(MOUSE, 1);
+        assert!(filter_raw(&ctx, &mut memory, MSGF_MENU, 0x10, &RawInput::Button { x: 120, y: 120, button: 0, down: true }));
+        assert_eq!(memory.calls.iter().map(|c| (c.0, c.1[0], c.1[1])).collect::<Vec<_>>(), vec![(MOUSE, HC_ACTION, 0x0201)]);
+        memory.answers.insert(MOUSE, 0);
+        assert!(!filter_raw(&ctx, &mut memory, MSGF_MENU, 0x10, &RawInput::Button { x: 120, y: 120, button: 0, down: false }));
+        assert_eq!(memory.calls.iter().map(|c| c.0).collect::<Vec<_>>(), vec![MOUSE, MOUSE, FILTER]);
+    }
+}

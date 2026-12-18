@@ -126,7 +126,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ScrollDC" => 7,
         "RegisterClipboardFormatW" | "IsWindowUnicode"
         | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW" => 1,
-        "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CallMsgFilterW" | "CharToOemW"
+        "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CharToOemW"
         | "OemToCharW" | "SetMenuContextHelpId" | "CryptReleaseContext" => 2,
         "ExpandEnvironmentStringsA" | "ExpandEnvironmentStringsW"
         | "FileTimeToDosDateTime" | "GetMenuDefaultItem"
@@ -842,7 +842,6 @@ pub fn dispatch(
             result as u32
         }
         "BroadcastSystemMessage" => 1,
-        "CallMsgFilterW" => 0,
         "CharToOemW" => {
             // In the OEM code page (#787).
             let text = unicode::wide_to_cp(unicode::OEMCP, &unicode::read_wstr(memory, args[0]));

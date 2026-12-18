@@ -2316,7 +2316,7 @@ fn call_hooks_from(
 }
 
 /// Call the hook chain of `kind` from the top.
-fn call_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, code: u32, wparam: u32, lparam: u32) -> Option<u32> {
+pub(crate) fn call_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, code: u32, wparam: u32, lparam: u32) -> Option<u32> {
     call_hooks_from(ctx, memory, kind, 0, code, wparam, lparam)
 }
 
@@ -4972,7 +4972,7 @@ pub fn end_paint(ctx: &ApiContext, hwnd: u32, hdc: u32) {
 
 /// The MK_ flags of a mouse message made now (the keyboard's state as
 /// the button or move happened).
-fn key_flags(gui: &GuiState) -> u32 {
+pub fn key_flags(gui: &GuiState) -> u32 {
     let keys = &gui.async_keys;
     let mut flags = 0;
     if keys[0x01] & 0x80 != 0 {
@@ -5373,6 +5373,18 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
     }
 }
 
+/// Drop the characters a key typed into `hwnd` left for TranslateMessage
+/// (its scan code in `lparam`): the key's message was refused by a
+/// WH_KEYBOARD hook (#801).
+pub fn drop_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: u32) {
+    let same = |m: &GuestMessage| m.hwnd == hwnd && m.lparam & 0x00FF_0000 == lparam & 0x00FF_0000;
+    if let Some(position) = gui.pending_chars.iter().position(same) {
+        while gui.pending_chars.get(position).is_some_and(same) {
+            gui.pending_chars.remove(position);
+        }
+    }
+}
+
 /// TranslateMessage's work for a key message of `hwnd` (with `lparam`, its
 /// scan code; None: any key of the window's): the characters the key
 /// typed, next in the queue: one, or a dead key's accent and the
@@ -5585,6 +5597,9 @@ pub fn fetch_message(
                 activate(ctx, memory, target, 1);
             }
         }
+        // A key or mouse message from the input queue that goes past the
+        // thread's WH_KEYBOARD or WH_MOUSE hooks first (#801).
+        let mut hooked_input = None;
         {
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
@@ -5596,7 +5611,7 @@ pub fn fetch_message(
                 }
                 return Some(message);
             }
-            for queue_index in 0..2 {
+            'queues: for queue_index in 0..2 {
                 let queue = if queue_index == 0 {
                     &gui.posted
                 } else {
@@ -5620,15 +5635,40 @@ pub fn fetch_message(
                             crate::win32::keystate::taken(gui, &message);
                         }
                     }
+                    if queue_index == 1 && crate::win32::inputhook::input_hooked(gui, thread, message.message) {
+                        hooked_input = Some(message);
+                        break 'queues;
+                    }
                     return Some(message);
                 }
             }
         }
+        if let Some(message) = hooked_input {
+            if !crate::win32::inputhook::input_refused(ctx, memory, message, remove) {
+                return Some(message);
+            }
+            // Refused: gone from the queue, PM_NOREMOVE or not, with a
+            // key's characters (Wine's accept_hardware_message).
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            if !remove {
+                if let Some(position) = gui.queue.iter().position(|m| *m == message) {
+                    gui.queue.remove(position);
+                    crate::win32::keystate::taken(gui, &message);
+                }
+            }
+            if matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+                drop_key_chars(gui, message.hwnd, message.lparam);
+            }
+            continue;
+        }
         // Raw input is converted lazily, one event at a time, by the
-        // thread it is for.
+        // thread it is for, after the thread's low-level hooks (#801).
         let event = take_input_for(ctx, thread);
         if let Some(event) = event {
-            route_input(ctx, memory, event);
+            if !crate::win32::inputhook::low_level_refused(ctx, memory, &event) {
+                route_input(ctx, memory, event);
+            }
             continue;
         }
         let quit = {
@@ -6652,6 +6692,10 @@ fn next_raw_input_by(
         }
         let event = take_input(ctx);
         if let Some(event) = event {
+            // Gone if a low-level hook refused it (#801).
+            if crate::win32::inputhook::low_level_refused(ctx, memory, &event) {
+                continue;
+            }
             let mut shared = ctx.shared.borrow_mut();
             match event {
                 RawInput::Move { x, y } => shared.gui.cursor = (x, y),
@@ -6959,6 +7003,10 @@ fn keyboard_move_size(
         }
     };
     while let Some(event) = next_raw_input(ctx, memory) {
+        // The message filter hooks first (MSGF_SIZE, #802).
+        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
+            continue;
+        }
         match event {
             RawInput::Key { vk, down: true, .. } => match vk {
                 0x25..=0x28 => {
@@ -6973,6 +7021,7 @@ fn keyboard_move_size(
                 }
                 0x0D => break,
                 0x1B => {
+                    rect = start;
                     apply(ctx, memory, start);
                     break;
                 }
@@ -6990,9 +7039,18 @@ fn keyboard_move_size(
             _ => {}
         }
     }
+    // HCBT_MOVESIZE: a hook refusing the new place puts it back (#801).
+    if crate::win32::inputhook::move_size_refused(ctx, memory, hwnd, rect) && rect != start {
+        apply(ctx, memory, start);
+    }
 }
 
-fn move_size_loop(
+/// A window's move/size loop (a press on its caption or frame) followed
+/// with the button held; Escape puts it back. Its input goes past the
+/// thread's message filter hooks (MSGF_SIZE, #802), and its end past the
+/// WH_CBT ones (HCBT_MOVESIZE, the new rectangle: a refusal puts the
+/// window back, #801).
+pub(crate) fn move_size_loop(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hwnd: u32,
@@ -7016,7 +7074,11 @@ fn move_size_loop(
         return;
     }
     let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
+    let mut current = start;
     while let Some(event) = next_raw_input_held(ctx, memory) {
+        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
+            continue;
+        }
         match event {
             RawInput::Move { x, y } => {
                 let (dx, dy) = (x - sx, y - sy);
@@ -7049,6 +7111,7 @@ fn move_size_loop(
                     rect.height(),
                     flags,
                 );
+                current = rect;
                 flush_paints(ctx, memory);
             }
             RawInput::Button {
@@ -7061,6 +7124,7 @@ fn move_size_loop(
                 down: true,
                 ..
             } => {
+                current = start;
                 set_window_pos(
                     ctx,
                     memory,
@@ -7077,9 +7141,13 @@ fn move_size_loop(
             _ => {}
         }
     }
+    if crate::win32::inputhook::move_size_refused(ctx, memory, hwnd, current) && current != start {
+        set_window_pos(ctx, memory, hwnd, 0, start.left, start.top, start.width(), start.height(), 0x4 | 0x10);
+    }
 }
 
-/// Track a press on a window's standard scroll bar.
+/// Track a press on a window's standard scroll bar. Its input goes past
+/// the thread's message filter hooks first (MSGF_SCROLLBAR, #802).
 fn scroll_track(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -7155,6 +7223,13 @@ fn scroll_track(
                     flush_paints(ctx, memory);
                 }
                 let event = take_input(ctx);
+                // A low-level hook's or the message filter's: gone.
+                if event.as_ref().is_some_and(|taken| {
+                    crate::win32::inputhook::low_level_refused(ctx, memory, taken)
+                        || crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR, hwnd, taken)
+                }) {
+                    continue;
+                }
                 match event {
                     Some(RawInput::Button {
                         button: 0,
@@ -7182,6 +7257,9 @@ fn scroll_track(
     let grab = along - start;
     let mut current = pos;
     while let Some(event) = next_raw_input_held(ctx, memory) {
+        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR, hwnd, &event) {
+            continue;
+        }
         match event {
             RawInput::Move { x, y } => {
                 let along = if vertical {
@@ -9189,6 +9267,7 @@ fn dispatch_call(
                 kind: a(0),
                 proc_va: args[1],
                 thread: args[3],
+                owner: memory.current_thread(),
             });
             ok(handle)
         }
@@ -9212,10 +9291,8 @@ fn dispatch_call(
             ok(1)
         }
         "CallNextHookEx" => ok(call_next_hook(ctx, memory, args).unwrap_or(0)),
-        "CallMsgFilterA" => {
-            let result = call_hooks(ctx, memory, -1, args[1], 0, args[0]).unwrap_or(0);
-            ok(result)
-        }
+        // WH_SYSMSGFILTER, then WH_MSGFILTER (#802).
+        "CallMsgFilterA" => ok(u32::from(crate::win32::inputhook::call_msg_filter(ctx, memory, args[0], args[1]))),
         "SetTimer" => {
             // A UINT_PTR: a 64-bit program's id whole (#307).
             let id = crate::win32::x64::whole(ctx, args[1]);

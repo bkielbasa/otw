@@ -79,6 +79,7 @@ pub mod kernel32;
 pub mod kbdapi;
 pub mod kbdlayout;
 pub mod keystate;
+pub mod inputhook;
 pub mod kobj;
 /// Windows shell links (`.LNK`): MSI's shortcuts and the shell's.
 pub mod lnk;
@@ -867,6 +868,8 @@ pub struct GuestHook {
     pub proc_va: u32,
     /// The thread it hooks (0: every thread of the program).
     pub thread: u32,
+    /// The thread that set it: where a low-level hook is called (#801).
+    pub owner: u32,
 }
 
 /// A hook being called (#793): CallNextHookEx goes on from the calling

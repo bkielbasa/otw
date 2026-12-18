@@ -932,6 +932,7 @@ fn plan(name: &str) -> Option<Plan> {
         "PostMessageW" => Wrap("PostMessageA", &[]),
         "PostThreadMessageW" => Wrap("PostThreadMessageA", &[]),
         "IsDialogMessageW" => Wrap("IsDialogMessageA", &[]),
+        "CallMsgFilterW" => Wrap("CallMsgFilterA", &[]),
         "GetWindowLongW" => Wrap("GetWindowLongA", &[]),
         "CopyAcceleratorTableW" => Wrap("CopyAcceleratorTableA", &[]),
         "TranslateAcceleratorW" => Wrap("TranslateAcceleratorA", &[]),

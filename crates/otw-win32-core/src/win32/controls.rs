@@ -5079,9 +5079,7 @@ fn run_modal(
             ctx.shared.borrow_mut().gui.quit = true;
             break;
         }
-        if !is_dialog_message(ctx, memory, dialog, message) {
-            translate_and_dispatch(ctx, memory, message);
-        }
+        dialog_loop_message(ctx, memory, dialog, message);
     }
     if owner_was_enabled {
         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(owner_top) {
@@ -5093,6 +5091,18 @@ fn run_modal(
         user::activate(ctx, memory, owner_top, 1);
     }
     result
+}
+
+/// A message a dialog's modal loop took: the thread's message filter
+/// hooks first (MSGF_DIALOGBOX, as IsDialogMessage asks them, #802), then
+/// the dialog's keys, else translated and dispatched.
+pub(crate) fn dialog_loop_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, message: GuestMessage) {
+    if crate::win32::inputhook::filter_message(ctx, memory, crate::win32::inputhook::MSGF_DIALOGBOX, message) {
+        return;
+    }
+    if !is_dialog_message(ctx, memory, dialog, message) {
+        translate_and_dispatch(ctx, memory, message);
+    }
 }
 
 fn translate_and_dispatch(
@@ -5785,9 +5795,7 @@ impl ProgressWindow {
                 user::post(ctx, 0, user::WM_QUIT, message.wparam, 0);
                 break;
             }
-            if !is_dialog_message(ctx, memory, self.dialog, message) {
-                translate_and_dispatch(ctx, memory, message);
-            }
+            dialog_loop_message(ctx, memory, self.dialog, message);
         }
     }
 
@@ -5843,9 +5851,7 @@ pub fn run_modal_keep(
             ctx.shared.borrow_mut().gui.quit = true;
             break;
         }
-        if !is_dialog_message(ctx, memory, dialog, message) {
-            translate_and_dispatch(ctx, memory, message);
-        }
+        dialog_loop_message(ctx, memory, dialog, message);
     }
     if enabled {
         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(owner_top) {
@@ -6253,6 +6259,14 @@ pub fn dispatch(
             ok(send(ctx, memory, item, args[2], args[3], args[4]))
         }
         "IsDialogMessageA" => {
+            // The thread's message filter hooks first, with the program's
+            // own MSG (MSGF_DIALOGBOX, Wine's IsDialogMessageW, #802).
+            if !is_window(ctx, args[0]) {
+                return ok(0);
+            }
+            if crate::win32::inputhook::call_msg_filter(ctx, memory, args[1], crate::win32::inputhook::MSGF_DIALOGBOX) {
+                return ok(1);
+            }
             let message = user::read_message(memory, args[1]);
             ok(is_dialog_message(ctx, memory, args[0], message) as u32)
         }

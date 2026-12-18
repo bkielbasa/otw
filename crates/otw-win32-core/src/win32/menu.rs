@@ -1022,6 +1022,11 @@ fn menu_loop(
         if std::env::var_os("OTW_TRACE_MSG").is_some() {
             eprintln!("[menu] event {event:?}");
         }
+        // The thread's message filter hooks first (MSGF_MENU, #802): the
+        // mouse's to the owner, which has it captured meanwhile.
+        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_MENU, tracker.owner, &event) {
+            continue;
+        }
         match event {
             RawInput::Move { x, y } => {
                 let mut handled = false;
