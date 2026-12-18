@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Build binaries/guests/MIRROR.EXE (64-bit) and MIRROR32.EXE (32-bit) from
+# scripts/guests/mirror.c: mirrored DCs (SetLayout(LAYOUT_RTL), a
+# WS_EX_LAYOUTRTL window's DC) and Uniscribe's SSA_LAYOUTRTL (#805). With
+# llvm-mingw (scripts/toolchain.sh; OTW_NO_FETCH=1 to use only one already
+# there).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="${1:-$ROOT/binaries/guests}"
+
+# shellcheck source=scripts/toolchain.sh
+source "$ROOT/scripts/toolchain.sh"
+ensure_llvm_mingw
+
+mkdir -p "$OUT"
+"$MINGW/bin/x86_64-w64-mingw32-clang" -O1 -Wall -Wl,--subsystem,console \
+  -o "$OUT/MIRROR.EXE" "$ROOT/scripts/guests/mirror.c" -lusp10 -lgdi32 -luser32
+"$MINGW/bin/i686-w64-mingw32-clang" -O1 -Wall -Wl,--subsystem,console \
+  -o "$OUT/MIRROR32.EXE" "$ROOT/scripts/guests/mirror.c" -lusp10 -lgdi32 -luser32
+ls -l "$OUT/MIRROR.EXE" "$OUT/MIRROR32.EXE"
