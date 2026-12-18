@@ -35,6 +35,7 @@ pub mod display;
 pub mod edit;
 pub mod elevate;
 pub mod firewall;
+pub mod fold;
 mod form;
 pub mod glyphs;
 pub mod icons;
@@ -4971,25 +4972,16 @@ impl Shell {
             Key::PageDown => (at + page).min(last),
             Key::PageUp => at.saturating_sub(page),
             Key::Char(ch) => {
-                let ch = ch.to_ascii_lowercase();
-                let names: Vec<String> = match place {
-                    Place::Desktop => self
-                        .icons
-                        .iter()
-                        .map(|i| i.label.to_ascii_lowercase())
-                        .collect(),
-                    Place::Explorer => self
-                        .explorer
-                        .as_ref()
-                        .unwrap()
-                        .entries
-                        .iter()
-                        .map(|e| e.name.to_ascii_lowercase())
-                        .collect(),
+                // The next name starting with the letter, without case or
+                // accents (`fold`: "z" goes to "Żółw", "e" to "ÉCOLE").
+                let typed = ch.to_string();
+                let names: Vec<&str> = match place {
+                    Place::Desktop => self.icons.iter().map(|i| i.label.as_str()).collect(),
+                    Place::Explorer => self.explorer.as_ref().unwrap().entries.iter().map(|e| e.name.as_str()).collect(),
                 };
                 let found = (1..=count)
                     .map(|step| (at + step) % count)
-                    .find(|&i| names[i].starts_with(ch));
+                    .find(|&i| fold::starts_with(names[i], &typed).is_some());
                 match found {
                     Some(index) => index,
                     None => return,

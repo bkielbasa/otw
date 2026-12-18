@@ -215,6 +215,32 @@ fn a_file_in_the_users_folders_is_found_and_opened() {
 }
 
 #[test]
+fn polish_and_accented_file_names_are_found_without_case_or_accents() {
+    // #690: "żółw" (typed, or pasted) did not find "Żółw ąę.txt".
+    let mut f = fixture("unicode-files");
+    let docs = f.root.join("C").join("My Documents");
+    for name in ["Żółw ąę.txt", "Straße.txt", "ÉCOLE.doc"] {
+        std::fs::write(docs.join(name), b"x").unwrap();
+    }
+    let found = |shell: &mut Shell, query: &str| {
+        search(shell, query);
+        let l = shell.launcher().unwrap();
+        let shown = l.listing.items().into_iter().map(|r| l.listing.at(r).unwrap()).find(|s| s.entry.kind == Kind::File).unwrap_or_else(|| panic!("{query}: no file"));
+        (shown.entry.title.clone(), shown.positions.clone())
+    };
+    assert_eq!(found(&mut f.shell, "żółw"), ("Żółw ąę.txt".to_string(), vec![0, 2, 4, 6]));
+    assert_eq!(found(&mut f.shell, "zolw"), ("Żółw ąę.txt".to_string(), vec![0, 2, 4, 6]));
+    assert_eq!(found(&mut f.shell, "strasse").0, "Straße.txt");
+    assert_eq!(found(&mut f.shell, "école").0, "ÉCOLE.doc");
+    // Pasted into the box: kept whole, not cut to Latin-1.
+    super::copy_text("żółw");
+    search(&mut f.shell, "");
+    f.shell.key(Key::Char('v'), ctrl());
+    assert_eq!(f.shell.launcher().unwrap().query(), "żółw");
+    assert!(titles(&f.shell).contains(&"Żółw ąę.txt".to_string()), "{:?}", titles(&f.shell));
+}
+
+#[test]
 fn what_was_picked_comes_first_next_time_and_is_kept() {
     let mut f = fixture("learn");
     search(&mut f.shell, "pa");

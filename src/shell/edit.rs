@@ -283,9 +283,11 @@ impl Edit {
             }
             EditCommand::Paste => {
                 // The clipboard's text, its first line (these are one-line
-                // fields), in what the field can show.
+                // fields), without control characters. Any letter is
+                // kept: the field draws Unicode (#686), and "żółw" pasted
+                // into the launcher is searched as it is (#690).
                 let Some(text) = paste_text() else { return false };
-                let line: String = text.lines().next().unwrap_or("").chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| (*c as u32) >= 32 && (*c as u32) < 256).collect();
+                let line: String = text.lines().next().unwrap_or("").chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| !c.is_control()).collect();
                 !line.is_empty() && self.change(|e| e.replace_selection(&line))
             }
             EditCommand::Delete => self.has_selection() && self.change(|e| e.replace_selection("")),
@@ -431,7 +433,7 @@ impl Edit {
             }
             // (Win+letter is a shortcut, never typing: Win+V on the logon
             // screen typed a "v".)
-            Key::Char(ch) if !mods.ctrl && !mods.alt && !mods.logo && (ch as u32) >= 32 && (ch as u32) < 256 => {
+            Key::Char(ch) if !mods.ctrl && !mods.alt && !mods.logo && !ch.is_control() => {
                 // Typing on from the last typing is one undo.
                 let before = (!self.typing).then(|| (self.text.clone(), self.caret, self.anchor));
                 self.replace_selection(ch.encode_utf8(&mut [0; 4]));
@@ -756,6 +758,19 @@ mod tests {
         assert_eq!(e.text, "llo W");
         keys(&mut e, &[(Key::Home, false, false), (Key::Delete, true, false)]);
         assert_eq!(e.text, "W");
+    }
+
+    #[test]
+    fn letters_past_latin_1_are_typed_as_any_other() {
+        // #690: the box took only Latin-1, so "ż" from a Polish keyboard
+        // (or pasted) was dropped.
+        let mut e = Edit::new("", false);
+        for c in "Żółw ąę 😀".chars() {
+            assert!(e.key(Key::Char(c), Mods::default()), "{c}");
+        }
+        assert_eq!(e.text, "Żółw ąę 😀");
+        assert!(!e.key(Key::Char('\u{7}'), Mods::default()), "no control characters");
+        assert_eq!(e.text, "Żółw ąę 😀");
     }
 
     #[test]

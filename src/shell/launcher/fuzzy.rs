@@ -1,22 +1,17 @@
-//! Fuzzy matching for the launcher: how well a name matches what was
-//! typed, and which of its letters matched (drawn highlighted).
-//!
-//! The classes, best first: the whole name; its start; the start of a
-//! later word; the initials of its words ("vsc" for "Visual Studio Code");
-//! anywhere in it; every typed word somewhere; the typed letters in order
-//! ("ffx" for "Firefox", "bt" for "Bluetooth"). Within a class, letters
-//! on word starts and letters next to each other score more, gaps less,
-//! and shorter names more (a closer fit).
-//!
-//! Plain ASCII case folding: names are Windows file and program names.
+//! Without case for all of Unicode ("żółw" finds "Żółw ąę.txt",
+//! "strasse" "Straße"); and, a little lower ([`LOOSE`] less), without
+//! accents too ("zolw" finds "Żółw"): `shell::fold`. The positions are
+//! byte offsets of the name as it is.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-/// A match: its score (higher is better) and the character positions in
-/// the name that matched, in order.
+use crate::shell::fold::{self, Fold, Folded};
+
+/// A match: its score (higher is better) and the byte offsets in the
+/// name of the characters that matched, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Match {
     pub score: i32,
@@ -32,32 +27,27 @@ pub const WORDS: i32 = 620;
 /// The best and worst a scattered (subsequence) match scores.
 pub const SCATTERED: i32 = 560;
 pub const SCATTERED_MIN: i32 = 300;
+/// What a match only without accents scores less than one with them
+/// ("zolw" for "Żółw" under "żółw" for it, still above the next class's
+/// usual scores).
+pub const LOOSE: i32 = 30;
 
-/// Whether character `i` of `name` starts a word: the first, one after a
-/// space or punctuation, or a capital after a small letter ("NotePad").
-fn word_start(name: &[u8], i: usize) -> bool {
-    if i == 0 {
-        return true;
-    }
-    let (prev, here) = (name[i - 1], name[i]);
-    !prev.is_ascii_alphanumeric() && here.is_ascii_alphanumeric()
-        || prev.is_ascii_lowercase() && here.is_ascii_uppercase()
-        || prev.is_ascii_alphabetic() && here.is_ascii_digit()
-}
-
-/// Up to 64 bits saying which letters and digits a text has: a name can
-/// only match a query whose bits it all has (a quick test before the
-/// real one, for big lists such as the file index).
+/// Up to 64 bits saying which letters and digits a text has, without case
+/// or accents: a name can only match a query whose bits it all has (a
+/// quick test before the real one, for big lists such as the file index).
+/// a-z and 0-9 have a bit each; other letters share the rest.
 pub fn letters(text: &str) -> u64 {
     let mut bits = 0u64;
-    for b in text.bytes() {
-        let b = b.to_ascii_lowercase();
-        let bit = match b {
-            b'a'..=b'z' => b - b'a',
-            b'0'..=b'9' => 26 + b - b'0',
-            _ => continue,
-        };
-        bits |= 1 << bit;
+    for c in text.chars() {
+        fold::fold_char(c, Fold::Loose, &mut |c| {
+            let bit = match c {
+                'a'..='z' => c as u32 - 'a' as u32,
+                '0'..='9' => 26 + c as u32 - '0' as u32,
+                c if c.is_alphanumeric() => 36 + c as u32 % 28,
+                _ => return,
+            };
+            bits |= 1 << bit;
+        });
     }
     bits
 }
@@ -68,62 +58,75 @@ pub fn score(query: &str, name: &str) -> Option<Match> {
     if query.is_empty() || name.is_empty() {
         return None;
     }
-    let q = query.to_ascii_lowercase();
-    let lower = name.to_ascii_lowercase();
-    let raw = name.as_bytes();
-    let (qb, nb) = (q.as_bytes(), lower.as_bytes());
+    let (q, n) = (Folded::new(query, Fold::Case), Folded::new(name, Fold::Case));
+    if let Some(m) = score_folded(&q, &n) {
+        return Some(m);
+    }
+    let (ql, nl) = (Folded::new(query, Fold::Loose), Folded::new(name, Fold::Loose));
+    if ql.chars == q.chars && nl.chars == n.chars {
+        return None;
+    }
+    score_folded(&ql, &nl).map(|m| Match { score: m.score - LOOSE, ..m })
+}
+
+fn score_folded(query: &Folded, name: &Folded) -> Option<Match> {
+    let (q, n) = (&query.chars[..], &name.chars[..]);
+    if q.is_empty() || n.is_empty() {
+        return None;
+    }
+    let spaced = q.iter().any(|c| c.is_whitespace());
     // Shorter names fit better: up to 40 points for the length left over.
     let fit = |len: usize| 40 - (len.saturating_sub(q.len()) as i32).min(40);
-    let span = |at: usize| (at..at + qb.len()).collect::<Vec<_>>();
-    if lower == q {
+    let span = |at: usize| name.offsets(at..at + q.len());
+    if n == q {
         return Some(Match { score: EXACT, positions: span(0) });
     }
-    if lower.starts_with(&q) {
-        return Some(Match { score: PREFIX + fit(nb.len()), positions: span(0) });
+    if n.starts_with(q) {
+        return Some(Match { score: PREFIX + fit(n.len()), positions: span(0) });
     }
     // A later word's start ("pad" in "Word Pad"; "explorer" in
     // "Internet-Explorer"; "pad" in "NotePad").
-    if let Some(at) = lower.match_indices(&q).map(|(at, _)| at).find(|&at| at > 0 && word_start(raw, at)) {
-        return Some(Match { score: WORD + fit(nb.len()), positions: span(at) });
+    if let Some(at) = fold::find_all(n, q).find(|&at| at > 0 && name.starts[at]) {
+        return Some(Match { score: WORD + fit(n.len()), positions: span(at) });
     }
-    if !q.contains(' ') && qb.len() >= 2 {
-        if let Some(positions) = initials(qb, raw, nb) {
-            return Some(Match { score: INITIALS + fit(nb.len()), positions });
+    if !spaced && q.len() >= 2 {
+        if let Some(positions) = initials(q, name) {
+            return Some(Match { score: INITIALS + fit(n.len()), positions: name.offsets(positions) });
         }
     }
-    if let Some(at) = lower.find(&q) {
-        return Some(Match { score: SUBSTRING + fit(nb.len()), positions: span(at) });
+    if let Some(at) = fold::find(n, q, 0) {
+        return Some(Match { score: SUBSTRING + fit(n.len()), positions: span(at) });
     }
     // Several typed words, each somewhere ("paint brush" in "Brush Paint").
-    let words: Vec<&str> = q.split_whitespace().collect();
+    let words: Vec<&[char]> = q.split(|c| c.is_whitespace()).filter(|w| !w.is_empty()).collect();
     if words.len() > 1 {
         let mut positions = Vec::new();
         for word in &words {
-            let at = lower.find(word)?;
+            let at = fold::find(n, word, 0)?;
             positions.extend(at..at + word.len());
         }
         positions.sort_unstable();
         positions.dedup();
-        return Some(Match { score: WORDS + fit(nb.len()), positions });
+        return Some(Match { score: WORDS + fit(n.len()), positions: name.offsets(positions) });
     }
     // The letters in order, scattered. One letter alone does not count.
-    if qb.len() < 2 || q.contains(' ') {
+    if q.len() < 2 || spaced {
         return None;
     }
-    scattered(qb, raw, nb).map(|(points, positions)| Match { score: points, positions })
+    scattered(q, name).map(|(points, positions)| Match { score: points, positions: name.offsets(positions) })
 }
 
 /// The typed letters as the initials of the name's words, in order
 /// ("vsc": Visual Studio Code; "np" NotePad).
-fn initials(q: &[u8], raw: &[u8], lower: &[u8]) -> Option<Vec<usize>> {
-    let starts: Vec<usize> = (0..raw.len()).filter(|&i| word_start(raw, i) && raw[i].is_ascii_alphanumeric()).collect();
+fn initials(q: &[char], name: &Folded) -> Option<Vec<usize>> {
+    let starts: Vec<usize> = (0..name.len()).filter(|&i| name.starts[i] && name.chars[i].is_alphanumeric()).collect();
     if starts.len() < q.len() {
         return None;
     }
     let mut positions = Vec::new();
     let mut from = 0;
     for &c in q {
-        let found = starts[from..].iter().position(|&i| lower[i] == c)?;
+        let found = starts[from..].iter().position(|&i| name.chars[i] == c)?;
         positions.push(starts[from + found]);
         from += found + 1;
     }
@@ -134,7 +137,8 @@ fn initials(q: &[u8], raw: &[u8], lower: &[u8]) -> Option<Vec<usize>> {
 /// The typed letters in order anywhere: the best placing found greedily
 /// from each place the first letter could go, scored by word starts,
 /// runs of letters and gaps.
-fn scattered(q: &[u8], raw: &[u8], lower: &[u8]) -> Option<(i32, Vec<usize>)> {
+fn scattered(q: &[char], name: &Folded) -> Option<(i32, Vec<usize>)> {
+    let lower = &name.chars[..];
     let mut best: Option<(i32, Vec<usize>)> = None;
     for first in (0..lower.len()).filter(|&i| lower[i] == q[0]) {
         let mut positions = vec![first];
@@ -148,7 +152,7 @@ fn scattered(q: &[u8], raw: &[u8], lower: &[u8]) -> Option<(i32, Vec<usize>)> {
                 ok = false;
                 break;
             };
-            let start = (next..lower.len()).find(|&i| lower[i] == c && word_start(raw, i));
+            let start = (next..lower.len()).find(|&i| lower[i] == c && name.starts[i]);
             let pick = match start {
                 // A word start not far past the plain next letter.
                 Some(s) if s > next && positions.last() != Some(&(next - 1)) && s - next <= 8 => s,
@@ -162,7 +166,7 @@ fn scattered(q: &[u8], raw: &[u8], lower: &[u8]) -> Option<(i32, Vec<usize>)> {
         }
         let mut points = SCATTERED - 120;
         for (k, &p) in positions.iter().enumerate() {
-            if word_start(raw, p) {
+            if name.starts[p] {
                 points += 18;
             }
             if k > 0 {
@@ -256,5 +260,62 @@ mod tests {
         assert_eq!(letters("Firefox") & q, q);
         assert_ne!(letters("Notepad") & q, q);
         assert_eq!(letters("A-1 b"), (1 << 0) | (1 << 1) | (1 << 27));
+    }
+
+    #[test]
+    fn case_is_ignored_for_all_of_unicode_with_byte_positions() {
+        // The issue's examples: Ż is highlighted (bytes 0..2 of the name).
+        let m = score("żółw", "Żółw ąę.txt").unwrap();
+        assert!(m.score >= PREFIX, "{m:?}");
+        assert_eq!(m.positions, vec![0, 2, 4, 6]);
+        assert_eq!(class("ŁÓDŹ", "Łódź"), Some(EXACT));
+        assert_eq!(class("école", "ÉCOLE.doc").map(|s| s >= PREFIX), Some(true));
+        // ß is "ss": both s mark the one ß.
+        let m = score("strasse", "Straße.txt").unwrap();
+        assert!(m.score >= PREFIX);
+        assert_eq!(m.positions, vec![0, 1, 2, 3, 4, 6]);
+        assert_eq!(&"Straße.txt"[4..6], "ß");
+        // A name whose lower case is longer than it (İ is i and a dot)
+        // and an accented query against it: no slicing inside a letter.
+        assert!(score("i\u{307}stanbul", "İSTANBUL").is_some());
+        assert!(score("é", "İİİ").is_none());
+        for name in ["İ", "ẞ", "ﬁ", "e\u{301}", "😀ł"] {
+            for query in ["ś", "ss", "fi", "é", "l", "ł😀"] {
+                if let Some(m) = score(query, name) {
+                    assert!(m.positions.iter().all(|&p| name.is_char_boundary(p)), "{query} {name} {m:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn accents_ignored_match_a_little_lower() {
+        let loose = class("zolw", "Żółw ąę.txt").unwrap();
+        let strict = class("żółw", "Żółw ąę.txt").unwrap();
+        assert_eq!(loose, strict - LOOSE);
+        assert_eq!(score("zolw", "Żółw ąę.txt").unwrap().positions, vec![0, 2, 4, 6], "Ż ó ł w marked");
+        assert_eq!(class("lodz", "Łódź"), Some(EXACT - LOOSE));
+        assert_eq!(class("ecole", "ÉCOLE.doc"), Some(class("école", "ÉCOLE.doc").unwrap() - LOOSE));
+        // Same class without accents still beats the next class with them.
+        assert!(class("zolw", "Żółw").unwrap() > class("zolw", "zolwik.txt").unwrap());
+        // A name written decomposed: its é is one letter, marked whole.
+        let m = score("ecole", "E\u{301}cole").unwrap();
+        assert_eq!(m.positions, vec![0, 3, 4, 5, 6]);
+        // Accents in the query match only names that have them, or
+        // without accents, lower.
+        assert_eq!(class("żółw", "Zolw"), Some(EXACT - LOOSE));
+        // Without accents nothing changes for plain names.
+        assert_eq!(class("zz", "Firefox"), None);
+    }
+
+    #[test]
+    fn non_latin_letters_set_bits_too() {
+        let q = letters("żółw");
+        assert_eq!(q, letters("zolw"), "accents do not matter to the filter");
+        assert_eq!(letters("Żółw ąę.txt") & q, q);
+        let moscow = letters("москва");
+        assert_ne!(moscow, 0);
+        assert_eq!(letters("МОСКВА") & moscow, moscow);
+        assert_eq!(letters("Straße") & letters("strasse"), letters("strasse"));
     }
 }

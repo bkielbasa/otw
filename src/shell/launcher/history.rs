@@ -35,9 +35,10 @@ pub struct History {
     pub picks: Vec<Pick>,
 }
 
-/// A query as it is remembered.
+/// A query as it is remembered: trimmed, without case for all of
+/// Unicode ("ŻÓŁW" is "żółw"; ASCII as before).
 pub fn normal(query: &str) -> String {
-    query.trim().to_ascii_lowercase()
+    crate::shell::fold::key(query.trim(), crate::shell::fold::Fold::Case)
 }
 
 fn fade(age: i64) -> f64 {
@@ -169,6 +170,10 @@ mod tests {
         assert_eq!(h.boost("fi", "program:fiddler", now), 0);
         // Case and spaces do not matter.
         assert_eq!(h.boost(" FI ", "program:firefox", now), same);
+        // For all of Unicode (#690).
+        h.picked("żółw", "file:zolw", now);
+        assert_eq!(h.boost("ŻÓŁW", "file:zolw", now), h.boost("żółw", "file:zolw", now));
+        assert!(h.boost("ŻÓŁW", "file:zolw", now) > 0);
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! background so the desktop never waits, and scanned again when it goes
 //! stale (the old index answers meanwhile).
 //!
-//! Each name keeps its lower case and the letters it has (a 64-bit set),
+//! Each name keeps its folded form (without case or accents,
+//! `shell::fold`) and the letters it has (a 64-bit set),
 //! so a query skips most names with one AND before any real matching:
 //! 100,000 names answer well inside a frame.
 
@@ -15,6 +16,7 @@ use crate::platform::prelude::*;
 
 use std::collections::VecDeque;
 
+use super::super::fold::{self, Fold};
 use super::super::volume::VolPath;
 use super::fuzzy;
 
@@ -32,7 +34,8 @@ fn skipped(name: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct Record {
     pub name: String,
-    lower: String,
+    /// The name without case or accents.
+    loose: String,
     bits: u64,
     /// The folder it is in (an index into `dirs`).
     parent: u32,
@@ -143,9 +146,9 @@ impl Index {
                     scan.pending.push_back((dirs.len() as u32, depth + 1));
                     dirs.push(child);
                 }
-                let lower = name.to_ascii_lowercase();
-                let bits = fuzzy::letters(&lower);
-                records.push(Record { name, lower, bits, parent: dir, dir: is_dir });
+                let loose = fold::key(&name, Fold::Loose);
+                let bits = fuzzy::letters(&loose);
+                records.push(Record { name, loose, bits, parent: dir, dir: is_dir });
             }
         }
         if !scan.pending.is_empty() {
@@ -175,23 +178,24 @@ impl Index {
     /// The `limit` best matches for `query`, best first (then shorter
     /// names).
     pub fn search(&self, query: &str, limit: usize) -> Vec<Found> {
-        let query = query.trim().to_ascii_lowercase();
-        if query.is_empty() || limit == 0 {
+        let query = query.trim();
+        let Some(first) = fold::key(query, Fold::Loose).chars().next() else { return Vec::new() };
+        if limit == 0 {
             return Vec::new();
         }
-        let need = fuzzy::letters(&query);
-        let first = query.as_bytes()[0];
+        let need = fuzzy::letters(query);
         let mut best: Vec<Found> = Vec::new();
         let mut floor = i32::MIN;
         for (index, record) in self.records.iter().enumerate() {
             if record.bits & need != need {
                 continue;
             }
-            // Cheap: the first letter somewhere (true of every class).
-            if !record.lower.as_bytes().contains(&first) {
+            // Cheap: the first letter somewhere (true of every class,
+            // with accents or without).
+            if !record.loose.contains(first) {
                 continue;
             }
-            let Some(m) = fuzzy::score(&query, &record.name) else { continue };
+            let Some(m) = fuzzy::score(query, &record.name) else { continue };
             if best.len() >= limit && m.score <= floor {
                 continue;
             }
@@ -282,6 +286,28 @@ mod tests {
         assert_eq!(index.generation, 2);
     }
 
+    #[test]
+    fn polish_and_accented_names_are_found_without_case_or_accents() {
+        let mut t = BTreeMap::new();
+        let names = ["Żółw ąę.txt", "Straße.txt", "ÉCOLE.doc", "zolwik.txt", "report.txt"];
+        t.insert(p("Users\\ann"), names.iter().map(|n| (n.to_string(), false)).collect::<Vec<_>>());
+        let mut index = Index::new(vec![p("Users\\ann")]);
+        scan_all(&mut index, &t);
+        let first = |query: &str| index.search(query, 5).first().map(|f| (index.record(f.index).unwrap().name.clone(), f.positions.clone()));
+        assert_eq!(first("żółw"), Some(("Żółw ąę.txt".into(), vec![0, 2, 4, 6])));
+        assert_eq!(first("ŻÓŁW"), Some(("Żółw ąę.txt".into(), vec![0, 2, 4, 6])));
+        // Without accents: found, just below the same start with them.
+        let zolw: Vec<(String, Vec<usize>)> = index.search("zolw", 5).iter().map(|f| (index.record(f.index).unwrap().name.clone(), f.positions.clone())).collect();
+        assert_eq!(zolw, [("zolwik.txt".into(), vec![0, 1, 2, 3]), ("Żółw ąę.txt".into(), vec![0, 2, 4, 6])]);
+        assert_eq!(first("strasse").map(|f| f.0), Some("Straße.txt".into()));
+        assert_eq!(first("école").map(|f| f.0), Some("ÉCOLE.doc".into()));
+        assert_eq!(first("ecole").map(|f| f.0), Some("ÉCOLE.doc".into()));
+        assert_eq!(first("ąę").map(|f| f.1), Some(vec![8, 10]));
+        // "ż": Żółw first, a plain z only below it.
+        let z: Vec<&str> = index.search("ż", 5).iter().map(|f| index.record(f.index).unwrap().name.as_str()).collect();
+        assert_eq!(z, ["Żółw ąę.txt", "zolwik.txt"]);
+    }
+
     /// The issue's bar: a key's results under 50 ms for a user folder of
     /// 100,000 files.
     #[test]
@@ -292,8 +318,8 @@ mod tests {
         index.dirs.push(p("Users\\ann\\Documents"));
         for i in 0..100_000usize {
             let name = format!("{} {} {:05}.{}", words[i % words.len()], words[(i / 15) % words.len()], i, ["txt", "doc", "jpg", "mp3"][i % 4]);
-            let lower = name.to_ascii_lowercase();
-            index.records.push(Record { bits: fuzzy::letters(&lower), name, lower, parent: 0, dir: false });
+            let loose = fold::key(&name, Fold::Loose);
+            index.records.push(Record { bits: fuzzy::letters(&loose), name, loose, parent: 0, dir: false });
         }
         for query in ["rep", "invoice 0042", "hldy", "zz", "photo"] {
             let started = std::time::Instant::now();
