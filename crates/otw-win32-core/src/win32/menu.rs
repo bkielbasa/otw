@@ -3307,4 +3307,201 @@ mod unicode_text {
         assert_eq!(layout.width, 3 + 20 + lines[0].0.width + 24 + lines[0].1.as_ref().unwrap().width + 20 + 3);
         assert!(matches!(lines[0].1.as_ref().unwrap().line, FaceLine::Mixed(_)), "the accelerator's Ż linked too");
     }
+
+    /// PSHEET.EXE's MENU resource 200 (scripts/guests/psheet.rc): "&Żółw"
+    /// { "&Zażółć\tCtrl+Ż" (2001), "日本語(&J)" (2002), a separator,
+    /// "Emoji 😀 ✓" (2003) }, "&Plik ✓" { "&Koniec" (2010) }.
+    fn psheet_menu() -> Vec<u8> {
+        let mut data = vec![0, 0, 0, 0];
+        let item = |data: &mut Vec<u8>, flags: u16, id: Option<u16>, text: &str| {
+            data.extend(flags.to_le_bytes());
+            if let Some(id) = id {
+                data.extend(id.to_le_bytes());
+            }
+            push_text(data, text);
+        };
+        item(&mut data, 0x10, None, "&Żółw");
+        item(&mut data, 0, Some(2001), "&Zażółć\tCtrl+Ż");
+        item(&mut data, 0, Some(2002), "日本語(&J)");
+        item(&mut data, 0, Some(0), "");
+        item(&mut data, 0x80, Some(2003), "Emoji 😀 ✓");
+        item(&mut data, 0x10 | 0x80, None, "&Plik ✓");
+        item(&mut data, 0x80, Some(2010), "&Koniec");
+        data
+    }
+
+    /// Its MENUEX resource 201: "&Kanji 漢字" { "漢字 😀" (2101) }.
+    fn psheet_menuex() -> Vec<u8> {
+        let mut data = Vec::new();
+        data.extend(1u16.to_le_bytes());
+        data.extend(4u16.to_le_bytes());
+        data.extend(0u32.to_le_bytes());
+        let item = |data: &mut Vec<u8>, id: u32, flags: u16, text: &str| {
+            data.extend(0u32.to_le_bytes());
+            data.extend(0u32.to_le_bytes());
+            data.extend(id.to_le_bytes());
+            data.extend(flags.to_le_bytes());
+            push_text(data, text);
+            while data.len() % 4 != 0 {
+                data.push(0);
+            }
+        };
+        item(&mut data, 0, 0x01 | 0x80, "&Kanji 漢字");
+        data.extend(0u32.to_le_bytes());
+        item(&mut data, 2101, 0x80, "漢字 😀");
+        data
+    }
+
+    /// The window whose menu it is: its procedure writes down each
+    /// WM_MENUCHAR's wParam and answers as PSHEET's does: from the bar
+    /// (flags 0) MNC_EXECUTE of item 1, from a popup MNC_EXECUTE of item 0.
+    struct Owner(Sparse, Vec<u32>);
+
+    const OWNER_PROC: u32 = 0x40_3000;
+
+    impl Owner {
+        fn asked(&mut self, msg: u32, wparam: u32) -> u32 {
+            if msg != crate::win32::unicode::WM_MENUCHAR {
+                return 0;
+            }
+            self.1.push(wparam);
+            if wparam >> 16 == 0 {
+                2 << 16 | 1
+            } else {
+                2 << 16
+            }
+        }
+    }
+
+    impl GuestMemory for Owner {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.0.ptr_size()
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(func, OWNER_PROC);
+            Some(self.asked(args[1], args[2]))
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            assert_eq!(func, u64::from(OWNER_PROC));
+            Some(u64::from(self.asked(args[1] as u32, args[2] as u32)))
+        }
+    }
+
+    /// What PSHEET.EXE and PSHEET32.EXE (scripts/guests/psheet.c, #771)
+    /// print of their menus, line by line as on Windows (the comments
+    /// quote them: "menu WHAT N same" is GetMenuStringW's or
+    /// GetMenuItemInfoW's length N and the text whole; "menua" the A
+    /// function's, in the code page): resource 200 by LoadMenuW and
+    /// LoadMenuA, 201 (MENUEX) by LoadMenuIndirectW, items added and
+    /// changed by the W functions. Then the keys the real-program test
+    /// typed in its menu bar: Alt+Ż opens "&Żółw", J chooses "日本語(&J)"
+    /// ("command 2002"); Alt+Ł is no item's: WM_MENUCHAR with Ł as UTF-16
+    /// and flags 0 ("menuchar 0142 0"), answered with "&Plik ✓"; X there
+    /// none's: WM_MENUCHAR with MF_POPUP ("menuchar 0078 16"), answered
+    /// with "&Koniec" ("command 2010"). Both layouts.
+    #[test]
+    fn psheets_menus_keep_their_text_whole_and_take_unicode_keys() {
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = Sparse::new(ptr_size);
+            crate::win32::user::resource_module(&mut memory, BASE, 4, 200, &psheet_menu());
+            let bar = call(&ctx, &mut memory, "LoadMenuW", &[BASE, 200], true);
+            assert_ne!(bar, 0, "{ptr_size}");
+            let first = call(&ctx, &mut memory, "GetSubMenu", &[bar, 0], true);
+            let text = |memory: &mut Sparse, address: u32, text: &str| {
+                write_wide(memory, address, &units(text), true);
+                address
+            };
+            let same = |n: u32, text: &str| (n, units(text));
+            // "menu bar0 5 same", "menu bar1 7 same", "menu 2001 14 same",
+            // "menu 2002 7 same", "menu 2003 10 same".
+            assert_eq!(string_w(&ctx, &mut memory, bar, 0, 0x400), same(5, "&Żółw"), "{ptr_size}");
+            assert_eq!(string_w(&ctx, &mut memory, bar, 1, 0x400), same(7, "&Plik ✓"), "{ptr_size}");
+            assert_eq!(string_w(&ctx, &mut memory, bar, 2001, 0), same(14, "&Zażółć\tCtrl+Ż"), "{ptr_size}");
+            assert_eq!(string_w(&ctx, &mut memory, bar, 2002, 0), same(7, "日本語(&J)"), "{ptr_size}");
+            assert_eq!(string_w(&ctx, &mut memory, first, 2003, 0), same(10, "Emoji 😀 ✓"), "{ptr_size}");
+            // "menua 2002 7 ???(&J)", "menulength 10".
+            assert_eq!(string_a(&ctx, &mut memory, bar, 2002, 0), (7, b"???(&J)".to_vec()), "{ptr_size}");
+            assert_eq!(call(&ctx, &mut memory, "GetMenuStringW", &[bar, 2003, 0, 0, 0], true), 10, "{ptr_size}");
+            // "menu loadmenua 14 same".
+            let by_a = call(&ctx, &mut memory, "LoadMenuA", &[BASE, 200], true);
+            assert_eq!(string_w(&ctx, &mut memory, by_a, 2001, 0), same(14, "&Zażółć\tCtrl+Ż"), "{ptr_size}");
+            // "menu menuex 9 same", "menu menuex2101 5 same".
+            let _ = memory.write_bytes(0x1A000, &psheet_menuex());
+            let ex = call(&ctx, &mut memory, "LoadMenuIndirectW", &[0x1A000], true);
+            assert_eq!(string_w(&ctx, &mut memory, ex, 0, 0x400), same(9, "&Kanji 漢字"), "{ptr_size}");
+            assert_eq!(string_w(&ctx, &mut memory, ex, 2101, 0), same(5, "漢字 😀"), "{ptr_size}");
+            // "menu append 12 same", "menu insert 12 same", "menu modify
+            // 13 same".
+            let at = text(&mut memory, 0x18000, "Dodany ąę 😀");
+            assert_eq!(call(&ctx, &mut memory, "AppendMenuW", &[first, 0, 2004, at], true), 1);
+            assert_eq!(string_w(&ctx, &mut memory, first, 2004, 0), same(12, "Dodany ąę 😀"), "{ptr_size}");
+            let at = text(&mut memory, 0x18100, "Wstawiony 漢字");
+            assert_eq!(call(&ctx, &mut memory, "InsertMenuW", &[first, 0, 0x400, 2005, at], true), 1);
+            assert_eq!(string_w(&ctx, &mut memory, first, 0, 0x400), same(12, "Wstawiony 漢字"), "{ptr_size}");
+            let at = text(&mut memory, 0x18200, "Zmieniony ✓ ż");
+            assert_eq!(call(&ctx, &mut memory, "ModifyMenuW", &[bar, 2003, 0, 2003, at], true), 1);
+            assert_eq!(string_w(&ctx, &mut memory, first, 2003, 0), same(13, "Zmieniony ✓ ż"), "{ptr_size}");
+            // "menu insertitem 11 same", "menu setitem 12 same".
+            const INFO: u32 = 0x17000;
+            let fill = |memory: &mut Sparse, mask: u32, id: u32, text: u32, cch: u32| {
+                let _ = memory.write_bytes(INFO, &[0; 80]);
+                for (index, value) in [(0, if ptr_size == 8 { 80 } else { 48 }), (1, mask), (4, id), (9, text), (10, cch)] {
+                    super::set_mii(memory, INFO, index, value);
+                }
+            };
+            let at = text(&mut memory, 0x18300, "Nowy ółę 日本");
+            fill(&mut memory, super::MIIM_ID | super::MIIM_STRING, 2006, at, 0);
+            assert_eq!(call(&ctx, &mut memory, "InsertMenuItemW", &[first, 2004, 0, INFO], true), 1);
+            assert_eq!(string_w(&ctx, &mut memory, first, 2006, 0), same(11, "Nowy ółę 日本"), "{ptr_size}");
+            let at = text(&mut memory, 0x18400, "Ustawiony 😀");
+            fill(&mut memory, super::MIIM_STRING, 0, at, 0);
+            assert_eq!(call(&ctx, &mut memory, "SetMenuItemInfoW", &[bar, 2006, 0, INFO], true), 1);
+            assert_eq!(string_w(&ctx, &mut memory, first, 2006, 0), same(12, "Ustawiony 😀"), "{ptr_size}");
+            // "menuinfolength 12", "menu menuinfo 12 same", "menua
+            // menuinfo 12 Ustawiony ??".
+            fill(&mut memory, super::MIIM_STRING, 0, 0, 0);
+            assert_eq!(call(&ctx, &mut memory, "GetMenuItemInfoW", &[bar, 2006, 0, INFO], true), 1);
+            assert_eq!(super::mii(&mut memory, INFO, 10), 12, "{ptr_size}");
+            fill(&mut memory, super::MIIM_STRING, 0, 0x19000, 64);
+            assert_eq!(call(&ctx, &mut memory, "GetMenuItemInfoW", &[bar, 2006, 0, INFO], true), 1);
+            assert_eq!((super::mii(&mut memory, INFO, 10), read_wstr(&mut memory, 0x19000)), same(12, "Ustawiony 😀"), "{ptr_size}");
+            fill(&mut memory, super::MIIM_STRING, 0, 0x19200, 64);
+            assert_eq!(call(&ctx, &mut memory, "GetMenuItemInfoA", &[bar, 2006, 0, INFO], true), 1);
+            assert_eq!((super::mii(&mut memory, INFO, 10), crate::win32::read_cstr(&mut memory, 0x19200)), (12, b"Ustawiony ??".to_vec()), "{ptr_size}");
+
+            // The keys, in the menu bar of a Unicode window.
+            let plik = call(&ctx, &mut memory, "GetSubMenu", &[bar, 1], true);
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: OWNER_PROC, menu: bar, visible: true, width: 300, height: 100, ..Default::default() });
+                shared.gui.unicode_procs.insert(OWNER_PROC);
+            }
+            let tracker = super::Tracker { owner: 0x20, bar_hwnd: 0x20, bar_menu: bar, bar_hot: -1, stack: Vec::new(), notify: true, rtl: false };
+            let mut owner = Owner(memory, Vec::new());
+            let id_at = |menu: u32, index: i32| ctx.shared.borrow().gui.menus[&menu].items[index as usize].id;
+            use super::KeyChoice::Item;
+            // Alt+Ż: "&Żółw"; J: "command 2002"; neither asks the owner.
+            assert_eq!(super::item_by_key(&ctx, &mut owner, &tracker, bar, 'ż' as u16), Item(0, true), "{ptr_size}");
+            let Item(index, true) = super::item_by_key(&ctx, &mut owner, &tracker, first, 'j' as u16) else { panic!("{ptr_size}: J chooses an item") };
+            assert_eq!(id_at(first, index), 2002, "{ptr_size}");
+            assert_eq!(owner.1, [], "{ptr_size}: mnemonics are the menu's own");
+            // Alt+Ł: "menuchar 0142 0", answered with item 1, "&Plik ✓".
+            assert_eq!(super::item_by_key(&ctx, &mut owner, &tracker, bar, 'ł' as u16), Item(1, true), "{ptr_size}");
+            // X in it: "menuchar 0078 16", answered with item 0:
+            // "command 2010".
+            assert_eq!(super::item_by_key(&ctx, &mut owner, &tracker, plik, 'x' as u16), Item(0, true), "{ptr_size}");
+            assert_eq!(owner.1, [0x0142, 16 << 16 | 0x78], "{ptr_size}: the WM_MENUCHARs' wParams");
+            assert_eq!(id_at(plik, 0), 2010, "{ptr_size}");
+        }
+    }
 }

@@ -40,7 +40,15 @@
  * its menu bar; it writes "command ID" for each WM_COMMAND and
  * "menuchar CHAR FLAGS" (hex) for each WM_MENUCHAR, answering one from
  * the menu bar (flags 0) MNC_EXECUTE of item 1 and one from a popup
- * MNC_EXECUTE of item 0. Command 2010 closes it. */
+ * MNC_EXECUTE of item 0. Command 2010 closes it.
+ *
+ * What it writes on Windows is held by unit tests of OTW's code: the
+ * pages' notifications, tabs and wizard by the psheets_ tests of
+ * crates/otw-win32-comctl/src/win32/comctl32.rs, the strings by
+ * psheets_string_table_is_read_whole_by_load_string_w (core's user.rs)
+ * and psheets_format_message_w_inserts_a_japanese_string (misc.rs), the
+ * menus and their keys by
+ * psheets_menus_keep_their_text_whole_and_take_unicode_keys (menu.rs). */
 #include "win.h"
 
 typedef unsigned short WCHAR;
@@ -556,7 +564,7 @@ static void menus_whole(HINSTANCE instance) {
     put(narrow);
     flush();
 
-    /* The menu bar, driven by keys (the test's script). */
+    /* The menu bar, driven by keys (Alt+Ż, J, Alt+Ł, X). */
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = menu_proc;

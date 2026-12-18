@@ -17331,6 +17331,42 @@ mod tests {
         }
     }
 
+    /// PSHEET.EXE's string table (scripts/guests/psheet.rc, ids 101 to
+    /// 103: Polish, Japanese, an emoji) read as the guest reads it
+    /// (scripts/guests/psheet.c, #767), with what it prints on Windows:
+    /// "loadstring 101 17 same", "loadstring 102 8 same", "loadstring 103
+    /// 10 same", "loadstringcut 4 same" (a 5-unit buffer), "loadstringptr
+    /// 10 same" (no buffer: a pointer to the resource's text),
+    /// "loadstringmissing 0". Both layouts.
+    #[test]
+    fn psheets_string_table_is_read_whole_by_load_string_w() {
+        use crate::kernel::pe::ImportName;
+        const BASE: u32 = 0x40_0000;
+        let strings = ["Zażółć gęślą jaźń", "日本語のテキスト", "Emoji 😀 ✓"];
+        let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr_size);
+            // Ids 96 to 111 are block 7: 101 its sixth entry.
+            string_table_module(&mut memory, BASE, 7, &["", "", "", "", "", strings[0], strings[1], strings[2]]);
+            let load = |memory: &mut crate::win32::nt6::testing::Sparse, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &ImportName::ByName("LoadStringW".into()), args, 0).unwrap().value;
+            for (id, (text, length)) in (101..).zip(strings.into_iter().zip([17, 8, 10])) {
+                let _ = memory.write_bytes(0x9000, &[0xEE; 128]);
+                assert_eq!(load(&mut memory, &[BASE, id, 0x9000, 64]), length, "{ptr_size}: loadstring {id}");
+                assert_eq!(crate::win32::unicode::read_wstr(&mut memory, 0x9000), units(text), "{ptr_size}: loadstring {id}");
+            }
+            let _ = memory.write_bytes(0x9000, &[0xEE; 128]);
+            assert_eq!(load(&mut memory, &[BASE, 101, 0x9000, 5]), 4, "{ptr_size}: loadstringcut");
+            assert_eq!(crate::win32::unicode::read_wstr(&mut memory, 0x9000), units("Zażó"), "{ptr_size}: loadstringcut");
+            let _ = memory.write_bytes(0x9800, &[0; 8]);
+            assert_eq!(load(&mut memory, &[BASE, 103, 0x9800, 0]), 10, "{ptr_size}: loadstringptr");
+            let pointer = memory.read_u32(0x9800).unwrap();
+            let text: Vec<u16> = memory.read_bytes(pointer, 20).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            assert_eq!(text, units(strings[2]), "{ptr_size}: loadstringptr, the text in the resource");
+            assert_eq!(load(&mut memory, &[BASE, 999, 0x9000, 64]), 0, "{ptr_size}: loadstringmissing");
+        }
+    }
+
     #[test]
     fn a_string_tables_entries_are_found_by_their_lengths() {
         let block: Vec<u8> = [&[1u8, 0, b'A', 0][..], &[0, 0], &[2, 0, b'B', 0, b'C', 0]].concat();

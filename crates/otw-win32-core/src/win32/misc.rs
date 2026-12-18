@@ -2223,6 +2223,22 @@ mod tests {
         assert_eq!(memory.read_bytes(0xa00, length as usize + 1).unwrap(), b"Caf\xE9 \x80 \xE9t\xE9\0");
     }
 
+    /// PSHEET.EXE's FormatMessageW (scripts/guests/psheet.c, #767):
+    /// FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY of
+    /// "Błąd: %1!s!" with a Japanese insert: "formatmessage 14 same".
+    #[test]
+    fn psheets_format_message_w_inserts_a_japanese_string() {
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        crate::win32::unicode::write_wide(&mut memory, 0x100, &units("Błąd: %1!s!"), true);
+        crate::win32::unicode::write_wide(&mut memory, 0x300, &units("日本語のテキスト"), true);
+        let _ = memory.write_u32(0x380, 0x300);
+        let length = format_message(&ctx, &mut memory, &[0x400 | 0x2000, 0x100, 0, 0, 0x400, 64, 0x380], true);
+        assert_eq!(length, 14);
+        assert_eq!(crate::win32::unicode::read_wstr(&mut memory, 0x400), units("Błąd: 日本語のテキスト"));
+    }
+
     fn id(text: &str) -> Vec<u8> {
         crate::win32::shell::parse_guid(text).unwrap().to_vec()
     }

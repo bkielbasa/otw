@@ -12071,4 +12071,208 @@ mod tests {
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 1), 3, "{ptr_size}: focused");
         }
     }
+
+    /// A property sheet's pages as a program has them: memory whose
+    /// calls of `PAGE_PROC` (the pages' procedure) write down each PSN_*
+    /// notification as PSHEET.EXE does ("setactive N", "killactive N",
+    /// "apply N LPARAM", ...), N the page's number; page `refuses`'s
+    /// second PSN_KILLACTIVE is refused ("refused N": DWLP_MSGRESULT
+    /// TRUE).
+    struct Pages {
+        memory: Sparse,
+        ctx: ApiContext,
+        told: Vec<String>,
+        refuses: u32,
+        killed: u32,
+    }
+
+    const PAGE_PROC: u32 = 0x40_5000;
+
+    impl GuestMemory for Pages {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(func, PAGE_PROC);
+            let (page, msg, lparam) = (args[0], args[1], args[3]);
+            if msg != WM_NOTIFY {
+                return Some(0);
+            }
+            let view = crate::win32::x64::View::new(&self.memory, &crate::win32::x64::PSHNOTIFY, lparam);
+            let (code, param) = (view.get32(self, 2), view.get32(self, 3));
+            let n = page - 0x600;
+            let word = match code {
+                PSN_SETACTIVE => "setactive",
+                PSN_KILLACTIVE => "killactive",
+                PSN_APPLY => "apply",
+                PSN_RESET => "reset",
+                PSN_QUERYCANCEL => "querycancel",
+                _ => return Some(0),
+            };
+            self.told.push(if code == PSN_APPLY { format!("{word} {n} {param}") } else { format!("{word} {n}") });
+            if code == PSN_KILLACTIVE && n == self.refuses {
+                self.killed += 1;
+                if self.killed == 2 {
+                    self.told.push(format!("refused {n}"));
+                    controls::set_msg_result(&self.ctx, page, 1);
+                }
+            }
+            Some(1)
+        }
+    }
+
+    /// The pages of `sheet_with_tabs` given the program's procedure.
+    fn pages_of(ctx: &ApiContext) -> Pages {
+        for page in 0x601..=0x603 {
+            ctx.shared.borrow_mut().gui.window_mut(page).unwrap().wndproc = PAGE_PROC;
+        }
+        Pages { memory: Sparse::default(), ctx: ctx.clone(), told: Vec::new(), refuses: 1, killed: 0 }
+    }
+
+    /// What PSHEET.EXE and PSHEET32.EXE (scripts/guests/psheet.c, #732)
+    /// print of their property sheet's pages, in order, driven as the
+    /// real-program test drove it (the comments quote the lines; the
+    /// guest's page 4, added with PSM_ADDPAGE, is the third page here):
+    /// Ctrl+Tab and Ctrl+PgDn (PSM_SETCURSEL of the next page, as
+    /// `controls`' sheet keys send it) ask the page shown to let go and
+    /// activate the next; PSM_CHANGED enables Apply; a tab clicked asks
+    /// (TCN_SELCHANGING) and shows its page (TCN_SELCHANGE); a page that
+    /// refuses PSN_KILLACTIVE keeps the sheet and the tab on it; OK asks
+    /// the page shown, then PSN_APPLY with lParam TRUE goes to every page
+    /// made, and the sheet ends with 1.
+    #[test]
+    fn psheets_pages_are_told_in_windows_order() {
+        let ctx = ApiContext::default();
+        let mut setup = Sparse::default();
+        let sheet = sheet_with_tabs(&ctx, &mut setup);
+        let mut pages = pages_of(&ctx);
+        let current = |ctx: &ApiContext| (sheet_state(ctx, sheet).current, crate::win32::tabs::current_tab(ctx, 0x510));
+        let apply_enabled = |ctx: &ApiContext| !ctx.shared.borrow().gui.window(0x522).unwrap().disabled;
+        let told = |pages: &mut Pages| core::mem::take(&mut pages.told);
+        // "tabshown 1", "applyenabled 0", "setactive 1".
+        assert!(ctx.shared.borrow().gui.window(0x510).unwrap().visible);
+        assert!(!apply_enabled(&ctx));
+        sheet_proc(&ctx, &mut pages, sheet, 0x465, 0, 0);
+        assert_eq!(told(&mut pages), ["setactive 1"]);
+        // Ctrl+Tab: "killactive 1", "setactive 2"; page 2's PSM_CHANGED:
+        // "applyenabled 1".
+        sheet_proc(&ctx, &mut pages, sheet, 0x465, 1, 0);
+        assert_eq!(told(&mut pages), ["killactive 1", "setactive 2"]);
+        sheet_proc(&ctx, &mut pages, sheet, 0x468, 0x602, 0);
+        assert!(apply_enabled(&ctx));
+        // Ctrl+PgDn: "killactive 2", "setactive 4" (the last page).
+        sheet_proc(&ctx, &mut pages, sheet, 0x465, 2, 0);
+        assert_eq!(told(&mut pages), ["killactive 2", "setactive 3"]);
+        assert_eq!(current(&ctx), (2, 2));
+        // The first tab clicked: "killactive 4", "setactive 1".
+        crate::win32::tabs::select_tab(&ctx, 0x510, 0);
+        let nmhdr = 0x3_0000;
+        let view = crate::win32::x64::View::new(&pages.memory, &crate::win32::x64::NMHDR, nmhdr);
+        for (field, value) in [(0, 0x510), (1, ID_TABS), (2, TCN_SELCHANGING)] {
+            view.set(&mut pages, field, value);
+        }
+        sheet_proc(&ctx, &mut pages, sheet, WM_NOTIFY, ID_TABS, nmhdr);
+        assert_eq!(controls::msg_result(&ctx, sheet), 0, "the page lets go");
+        view.set(&mut pages, 2, TCN_SELCHANGE);
+        sheet_proc(&ctx, &mut pages, sheet, WM_NOTIFY, ID_TABS, nmhdr);
+        assert_eq!(told(&mut pages), ["killactive 3", "setactive 1"]);
+        assert_eq!(current(&ctx), (0, 0));
+        // Ctrl+Tab refused: "killactive 1", "refused 1"; page 1 and its
+        // tab stay.
+        sheet_proc(&ctx, &mut pages, sheet, 0x465, 1, 0);
+        assert_eq!(told(&mut pages), ["killactive 1", "refused 1"]);
+        assert_eq!(controls::msg_result(&ctx, sheet), 0, "PSM_SETCURSEL: FALSE");
+        assert_eq!(current(&ctx), (0, 0));
+        assert!(ctx.shared.borrow().gui.window(0x601).unwrap().visible);
+        // Enter (OK): "killactive 1", "apply 1 1", "apply 2 1", "apply 4
+        // 1", "result 1".
+        sheet_proc(&ctx, &mut pages, sheet, WM_COMMAND, IDOK, 0);
+        assert_eq!(told(&mut pages), ["killactive 1", "apply 1 1", "apply 2 1", "apply 3 1"]);
+        assert_eq!(ctx.shared.borrow().gui.window(sheet).unwrap().dlg_result, Some(1), "result 1");
+        assert!(!apply_enabled(&ctx), "applied: nothing is changed");
+
+        // A page never made (its tab never shown) hears no PSN_APPLY;
+        // Apply (not OK) is lParam FALSE and ends nothing.
+        let ctx = ApiContext::default();
+        let sheet = sheet_with_tabs(&ctx, &mut setup);
+        let mut pages = pages_of(&ctx);
+        ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.get_mut(&sheet).unwrap().pages[1].hwnd = 0;
+        sheet_proc(&ctx, &mut pages, sheet, 0x465, 0, 0);
+        sheet_proc(&ctx, &mut pages, sheet, WM_COMMAND, ID_APPLY, 0);
+        assert_eq!(told(&mut pages), ["setactive 1", "killactive 1", "apply 1 0", "apply 3 0"]);
+        assert_eq!(ctx.shared.borrow().gui.window(sheet).unwrap().dlg_result, None);
+    }
+
+    /// PSHEET's tab icons (#766): page 1's (PSP_USEHICON, blue), page
+    /// 2's (PSP_USEICONID, red) and the added page's (a copy of the
+    /// blue): "tabimage 0 0", "tabimage 1 1", "tabimage 2 2", "tabimages
+    /// 3" (TCM_GETITEM's iImage of each tab; ImageList_GetImageCount of
+    /// TCM_GETIMAGELIST's list), each drawn in its own tab.
+    #[test]
+    fn psheets_tabs_each_show_their_pages_icon() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let (blue, red) = (0x1020E0, 0xE01010);
+        let icon = |colour: u32| Some(crate::win32::icon::IconImage { width: 16, height: 16, pixels: vec![Some(colour); 256] });
+        let sheet = sheet_with_tab_icons(&ctx, &mut memory, [icon(blue), icon(red), icon(blue)]);
+        let (list, images) = crate::win32::tabs::tab_images(&ctx, 0x510);
+        assert_eq!(images, vec![0, 1, 2]);
+        assert_eq!(tab_proc(&ctx, &mut memory, 0x510, 0x1302, 0, 0), list, "TCM_GETIMAGELIST");
+        assert_eq!(ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map(|l| l.images.len()), Some(3), "tabimages 3");
+        tab_proc(&ctx, &mut memory, 0x510, 0x000F, 0, 0);
+        let rects = crate::win32::tabs::tab_rects(&ctx, 0x510);
+        let count = |tab: usize, colour: u32| {
+            let mut shared = ctx.shared.borrow_mut();
+            let (ox, oy) = user::with_painter(&mut shared, 0x510, true, |p| (p.ox, p.oy)).unwrap();
+            let surface = shared.gdi.surfaces.get(&sheet).unwrap();
+            let r = rects[tab];
+            (r.left..r.right).flat_map(|x| (r.top..r.bottom).map(move |y| (x, y))).filter(|&(x, y)| surface.get(x + ox, y + oy) == Some(colour)).count()
+        };
+        assert!(count(0, blue) >= 200, "page 1's icon in its tab");
+        assert!(count(1, red) >= 200, "page 2's icon in the next tab");
+        assert_eq!((count(0, red), count(1, blue)), (0, 0));
+        assert!(count(2, blue) >= 200, "the added page's");
+    }
+
+    /// PSHEET's wizard (PSH_WIZARD, #732): "wizardtabs 0 2": its tab
+    /// control has a tab a page (MFC counts them) and stays hidden;
+    /// "setactive", then Escape (Cancel): PSN_QUERYCANCEL to the page
+    /// shown, PSN_RESET to every page made, "wizard result 0".
+    #[test]
+    fn psheets_wizard_hides_its_tabs_and_cancels_with_0() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let sheet = 0x500;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let window = |hwnd: u32, parent: u32, class: &str, id: u32, visible: bool| crate::win32::GuestWindow { hwnd, parent, class: class.into(), id, x: 10, y: 10, width: 300, height: 200, style: if parent != 0 { 0x4000_0000 } else { 0 }, visible, extra: vec![0; 32], ..Default::default() };
+            shared.gui.windows.push(window(sheet, 0, "#32770", 0, true));
+            shared.gui.windows.push(window(0x510, sheet, "SysTabControl32", ID_TABS, false));
+            for n in 0..2 {
+                let mut page = window(0x601 + n, sheet, "#32770", 0, false);
+                page.wndproc = PAGE_PROC;
+                shared.gui.windows.push(page);
+            }
+        }
+        let pages = ["One", "Two"].iter().enumerate().map(|(n, t)| Page { handle: 0x7000 + n as u32, psp: 0, title: units(t), icon: None, template: 0, dlg_proc: 0, resource_id: 0, hwnd: 0x601 + n as u32 }).collect();
+        let state = Sheet { wizard: true, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
+        ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(sheet, state);
+        lay_out_tabs(&ctx, &mut memory, sheet, (140, 100));
+        // TCM_GETITEMCOUNT; not WS_VISIBLE.
+        assert_eq!(tab_proc(&ctx, &mut memory, 0x510, 0x1304, 0, 0), 2, "wizardtabs: 2 tabs");
+        assert!(!ctx.shared.borrow().gui.window(0x510).unwrap().visible, "wizardtabs: hidden");
+        let mut pages = Pages { memory, ctx: ctx.clone(), told: Vec::new(), refuses: 0, killed: 0 };
+        activate(&ctx, &mut pages, sheet, 0, true);
+        assert_eq!(pages.told, ["setactive 1"]);
+        assert_eq!(tab_proc(&ctx, &mut pages, 0x510, 0x130B, 0, 0), 0, "TCM_GETCURSEL follows the page");
+        sheet_proc(&ctx, &mut pages, sheet, WM_COMMAND, IDCANCEL, 0);
+        assert_eq!(pages.told[1..], ["querycancel 1", "reset 1", "reset 2"]);
+        assert_eq!(ctx.shared.borrow().gui.window(sheet).unwrap().dlg_result, Some(0), "wizard result 0");
+    }
 }
