@@ -5827,6 +5827,38 @@ fn debug_windows(ctx: &ApiContext) {
     }
 }
 
+/// ChildWindowFromPointEx's CWP_SKIPINVISIBLE, CWP_SKIPDISABLED and
+/// CWP_SKIPTRANSPARENT.
+pub const CWP_SKIPINVISIBLE: u32 = 1;
+pub const CWP_SKIPDISABLED: u32 = 2;
+pub const CWP_SKIPTRANSPARENT: u32 = 4;
+
+/// ChildWindowFromPointEx(parent, (x, y) in its client area, flags): the
+/// child of `parent` (its own children only) at the point, the first in
+/// Z order the flags do not skip; `parent` when none is there; 0 when the
+/// point is outside its client area.
+pub fn child_window_from_point(gui: &GuiState, parent: u32, x: i32, y: i32, flags: u32) -> u32 {
+    let Some(window) = gui.window(parent) else {
+        return 0;
+    };
+    let (cw, ch) = client_size(window);
+    if !Rect::new(0, 0, cw, ch).contains(x, y) {
+        return 0;
+    }
+    for child in children(gui, parent).into_iter().rev() {
+        let Some(w) = gui.window(child) else {
+            continue;
+        };
+        if (flags & CWP_SKIPINVISIBLE != 0 && !w.visible) || (flags & CWP_SKIPDISABLED != 0 && w.disabled) || (flags & CWP_SKIPTRANSPARENT != 0 && w.ex_style & crate::win32::see_through::WS_EX_TRANSPARENT != 0) {
+            continue;
+        }
+        if Rect::sized(w.x, w.y, w.width, w.height).contains(x, y) {
+            return child;
+        }
+    }
+    parent
+}
+
 /// Composite all visible top-level windows into a PPM file.
 pub fn write_screenshot(ctx: &ApiContext, path: &str) {
     write_screenshot_of(&ctx.shared.borrow(), path);
@@ -6972,6 +7004,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SetWindowLongA"
         | "InvalidateRect"
         | "ChildWindowFromPoint"
+        | "RealChildWindowFromPoint"
         | "ValidateRect"
         | "GetUpdateRect"
         | "ScrollWindowEx" => {
@@ -7935,26 +7968,13 @@ fn dispatch_call(
                 None => DESKTOP_HWND,
             })
         }
-        "ChildWindowFromPoint" => {
-            let shared = ctx.shared.borrow();
-            let (cx, cy) = client_screen_origin(&shared.gui, args[0]);
-            let (sx, sy) = (cx + a(1), cy + a(2));
-            let Some(window) = shared.gui.window(args[0]) else {
-                return ok(0);
-            };
-            let (cw, ch) = client_size(window);
-            if !Rect::new(0, 0, cw, ch).contains(a(1), a(2)) {
-                return ok(0);
-            }
-            for child in children(&shared.gui, args[0]).into_iter().rev() {
-                let Some(w) = shared.gui.window(child) else {
-                    continue;
-                };
-                if Rect::sized(cx + w.x, cy + w.y, w.width, w.height).contains(sx, sy) {
-                    return ok(child);
-                }
-            }
-            ok(args[0])
+        // RealChildWindowFromPoint skips hidden children and
+        // WS_EX_TRANSPARENT ones, as ChildWindowFromPointEx(CWP_SKIPINVISIBLE
+        // | CWP_SKIPTRANSPARENT) (Wine's; #729: Notepad++ asks it whether
+        // the pointer is on its rebar for a toolbar tip's text).
+        "ChildWindowFromPoint" | "RealChildWindowFromPoint" => {
+            let flags = if name == "RealChildWindowFromPoint" { CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT } else { 0 };
+            ok(child_window_from_point(&ctx.shared.borrow().gui, args[0], a(1), a(2), flags))
         }
         "MoveWindow" => {
             let flags = 0x4 | 0x10 | if args[5] == 0 { 0x8 } else { 0 };
@@ -13354,6 +13374,32 @@ mod tests {
                 assert_eq!(top(&ctx, 50, 40), Some(0x7A7A7A));
             }
         }
+    }
+
+    /// #729: RealChildWindowFromPoint skips hidden children (and
+    /// WS_EX_TRANSPARENT ones), ChildWindowFromPoint does not, and
+    /// ChildWindowFromPointEx does what its flags say. Notepad++ keeps
+    /// hidden dialogs and editors at (0, 0) of its main window and gives a
+    /// toolbar tip's text only when RealChildWindowFromPoint finds its
+    /// rebar under the pointer.
+    #[test]
+    fn real_child_window_from_point_skips_hidden_children() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x40, visible: true, width: 400, height: 300, ..Default::default() });
+            for (hwnd, visible, disabled, ex_style, width) in [(0x41, true, false, 0, 400), (0x42, false, false, 0, 200), (0x43, true, true, crate::win32::see_through::WS_EX_TRANSPARENT, 100)] {
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent: 0x40, style: WS_CHILD | if visible { WS_VISIBLE } else { 0 }, visible, disabled, ex_style, width, height: 30, ..Default::default() });
+            }
+        }
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map(|o| o.value);
+        assert_eq!(call(&mut memory, "ChildWindowFromPoint", &[0x40, 10, 10]), Some(0x43), "the topmost, whatever it is");
+        assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 10, 10]), Some(0x41), "the hidden and the transparent skipped");
+        assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 10, 100]), Some(0x40), "no child there: the parent");
+        assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 10, 400]), Some(0), "outside it");
+        assert_eq!(call(&mut memory, "ChildWindowFromPointEx", &[0x40, 150, 10, CWP_SKIPDISABLED]), Some(0x42));
+        assert_eq!(call(&mut memory, "ChildWindowFromPointEx", &[0x40, 10, 10, CWP_SKIPDISABLED | CWP_SKIPINVISIBLE]), Some(0x41));
     }
 
     #[test]
