@@ -208,6 +208,11 @@ pub struct SyncState {
     /// first thread ended goes on while it has others, and ends with the
     /// last one's code).
     last_exit: Option<u32>,
+    /// `kobj::TERMINATIONS` as [`ended_by_another`] last looked, and the
+    /// exit code another process ended this one with once it saw it did
+    /// (#770).
+    seen_terminations: u64,
+    ended_by: Option<u32>,
     /// Handles the program closed (#305): a later use fails with
     /// ERROR_INVALID_HANDLE, as on Windows. (Numbers are never given out
     /// twice, so none of these names another object.)
@@ -347,6 +352,37 @@ pub fn suspend_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> b
 /// the bare-metal kernel, where a thread cannot come off the CPU).
 pub fn ending(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     memory.stopping() || crate::win32::kobj::terminated(ctx.shared.borrow().pid)
+}
+
+/// The exit code another process ended this one with (TerminateProcess,
+/// a job, the end of a run), once it did. Looked up in `kobj` only when a
+/// process was ended since the last look (`kobj::TERMINATIONS`): every
+/// call the program makes asks.
+pub fn ended_by_another(ctx: &ApiContext) -> Option<u32> {
+    let now = crate::win32::kobj::TERMINATIONS.load(std::sync::atomic::Ordering::SeqCst);
+    let pid = {
+        let mut shared = ctx.shared.borrow_mut();
+        if shared.sync.ended_by.is_some() || shared.sync.seen_terminations == now {
+            return shared.sync.ended_by;
+        }
+        shared.sync.seen_terminations = now;
+        shared.pid
+    };
+    let code = crate::win32::kobj::exit_code(pid).filter(|_| crate::win32::kobj::terminated(pid));
+    ctx.shared.borrow_mut().sync.ended_by = code;
+    code
+}
+
+/// If another process ended this one, end it here as ExitProcess would
+/// (#770): what its thread is in gives way (`stopping`), no program code
+/// of it runs again (no callback, no APC), and its runner unwinds out of
+/// the program's code, so that its threads, CPU and memory go. (It used to
+/// park the thread that saw it for good on the Linux runner.) Whether it
+/// was ended.
+pub fn end_if_ended_by_another(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    let Some(code) = ended_by_another(ctx) else { return false };
+    memory.end_process(code);
+    true
 }
 
 /// Take the running thread off the CPU for `ms` milliseconds, if it can
@@ -2842,17 +2878,13 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         let doing = std::doing("wait: objects");
         let me = ctx.shared.borrow().pid;
         if crate::win32::kobj::terminated(me) {
-            // Another process ended this one. The kernel ends it when the
-            // call returns (bare metal); on Linux it stops here for good.
-            #[cfg(not(feature = "std"))]
+            // Another process ended this one. It ends when the call
+            // returns: the bare-metal kernel ends it there; the Linux
+            // runner as with ExitProcess (#770: it parked this thread for
+            // good, keeping its VM). (Its scripted input goes back to its
+            // parent, and its handles close, as its runner ends it.)
+            end_if_ended_by_another(ctx, memory);
             return give_way();
-            // (Its scripted input goes back to its parent now.)
-            #[cfg(feature = "std")]
-            crate::win32::spawn::ended(&ctx.shared, 1);
-            #[cfg(feature = "std")]
-            loop {
-                crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_secs(1)));
-            }
         }
         if wait.alertable && apc_pending(ctx, thread) {
             return Outcome::Alerted;
@@ -6007,6 +6039,90 @@ mod tests {
         assert!(began.elapsed() < std::time::Duration::from_secs(20), "each sleep returned at once");
         waiting.join().unwrap();
         assert!(lock.held(), "the call has its lock back");
+    }
+
+    /// A runner's memory that ends the process as ExitProcess would when
+    /// asked (`end_process`): its calls give way from then on.
+    struct EndedByAnother {
+        memory: Flat,
+        ended: Option<u32>,
+    }
+    impl GuestMemory for EndedByAnother {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            self.memory.current_thread()
+        }
+        fn end_process(&mut self, code: u32) -> bool {
+            self.ended.get_or_insert(code);
+            true
+        }
+        fn stopping(&self) -> bool {
+            self.ended.is_some()
+        }
+    }
+
+    #[test]
+    fn a_process_ended_while_it_waits_ends_as_with_exit_process() {
+        // #770: another process ends this one (TerminateProcess) while its
+        // thread waits for an event nobody sets, sleeps for good or waits
+        // for messages. The wait returns, and the process ends as the call
+        // returns, as with ExitProcess, with the code it was ended with:
+        // its runner unwinds and lets it go (its VM dropped). (On the
+        // Linux runner the wait used to let it go and then park the
+        // thread for good, VM and all.) A second TerminateProcess is
+        // harmless: the first code stands.
+        for case in ["event", "sleep", "messages"] {
+            let (ctx, memory) = lone_main_thread();
+            let mut memory = EndedByAnother { memory, ended: None };
+            let pid = ctx.shared.borrow().pid;
+            let event = dispatch(&ctx, &mut memory, "CreateEventW", &[0, 1, 0, 0]).unwrap().value;
+            assert!(crate::win32::procs::terminate(pid, 42), "{case}");
+            let began = std::time::Instant::now();
+            match case {
+                "event" => assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[event, INFINITE]).unwrap().value, WAIT_TIMEOUT),
+                "sleep" => {
+                    dispatch(&ctx, &mut memory, "Sleep", &[INFINITE, 0]).unwrap();
+                }
+                _ => {
+                    let messages = Wait { messages: true, timeout: INFINITE, ..Wait::default() };
+                    assert!(matches!(wait(&ctx, &mut memory, messages, INFINITE), Outcome::Timeout), "{case}");
+                }
+            }
+            assert!(began.elapsed() < std::time::Duration::from_secs(5), "{case}: the wait returned at once");
+            assert_eq!(memory.ended, Some(42), "{case}: the process ends as the call returns, with the code it was ended with");
+            assert!(!crate::win32::kobj::with(|k| k.processes[&pid].released), "{case}: its runner lets it go as it unwinds, not the wait");
+            assert!(!crate::win32::procs::terminate(pid, 43), "{case}: a second TerminateProcess ends nothing");
+            assert_eq!(crate::win32::kobj::exit_code(pid), Some(42), "{case}");
+            assert_eq!(ended_by_another(&ctx), Some(42), "{case}");
+        }
+    }
+
+    #[test]
+    fn a_call_another_process_ended_the_process_in_ends_it_as_it_returns() {
+        // #770: whatever the call (one that does not wait), once another
+        // process ended this one it ends as the call returns, before the
+        // program's code runs again; one not ended goes on.
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let (ctx, memory) = lone_main_thread();
+        let mut memory = EndedByAnother { memory, ended: None };
+        let call = |memory: &mut EndedByAnother| SystemCalls::call(&ctx, memory, "KERNEL32.dll", &ImportName::ByName("GetTickCount".into()), &Args::narrow(&[]), 0);
+        assert!(call(&mut memory).is_some());
+        assert_eq!(memory.ended, None, "not ended: it goes on");
+        assert_eq!(ended_by_another(&ctx), None);
+        let pid = ctx.shared.borrow().pid;
+        assert!(crate::win32::procs::terminate(pid, 7));
+        call(&mut memory);
+        assert_eq!(memory.ended, Some(7), "ended as the call returns");
+        // Running its own code, it ends where its CPU is taken back.
+        assert_eq!(SystemCalls::interrupted(&ctx, &mut memory), Some(7));
     }
 
     #[test]

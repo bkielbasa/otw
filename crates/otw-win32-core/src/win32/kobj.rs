@@ -662,6 +662,7 @@ impl Kernel {
             // Its threads may be running program code on a CPU: the kernel
             // looks again (`TERMINATIONS`).
             TERMINATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            ENDED_BY_ANOTHER.lock().unwrap_or_else(|p| p.into_inner()).push(pid);
         }
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
@@ -1457,8 +1458,20 @@ fn count(index: usize, n: u64) {
     COUNTS[index].fetch_add(n, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Note a change and wake the processes waiting for one.
+/// Processes another ended (TerminateProcess, a job, the end of a run)
+/// since [`notify`] last looked: their CPUs are to be taken back from
+/// their code.
+static ENDED_BY_ANOTHER: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Note a change and wake the processes waiting for one. The CPUs of
+/// those another ended meanwhile are taken back from their code: on the
+/// Linux runner they end there (`SystemCalls::interrupted`, #770), the
+/// bare-metal kernel's look at `TERMINATIONS`.
 pub fn notify() {
+    let ended = core::mem::take(&mut *ENDED_BY_ANOTHER.lock().unwrap_or_else(|p| p.into_inner()));
+    for pid in ended {
+        crate::kernel::memory::interrupt_process(pid);
+    }
     changed();
     wake_shared();
 }

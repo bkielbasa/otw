@@ -2067,6 +2067,18 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         true
     }
 
+    fn end_process(&mut self, code: u32) -> bool {
+        // As ExitProcess(code) on the running thread (#770): `stopping`
+        // from now on, no callback runs, and the call's thunk stops the
+        // run as it returns (a thread on a CPU of its own asks the rest
+        // of the process to end as its run ends).
+        let Some(run) = self.run else {
+            return false;
+        };
+        end_process(run, code);
+        true
+    }
+
     fn is_worker(&self) -> bool {
         self.run.is_some_and(|run| run.borrow().worker)
     }

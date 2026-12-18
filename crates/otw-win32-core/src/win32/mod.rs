@@ -2222,6 +2222,10 @@ impl SystemCalls for ApiContext {
 
     fn interrupted(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
         self.shared.borrow_mut().current_thread = memory.current_thread();
+        // Another process ended this one while it ran its own code (#770).
+        if let Some(code) = sync::ended_by_another(self) {
+            return Some(code);
+        }
         console::poll(self, memory)
     }
 
@@ -2296,6 +2300,12 @@ impl SystemCalls for ApiContext {
         // (a call back into it from OTW's own call too, #706).
         let _code_page = crt::PathText::code_page(self, memory.current_thread());
         let outcome = self.call_subsystem(memory, dll, name, args, caller);
+        // Another process ended this one meanwhile: it ends as the call
+        // returns, as with ExitProcess, its program code run no more
+        // (#770).
+        if sync::end_if_ended_by_another(self, memory) {
+            return outcome;
+        }
         // An alertable wait that ended for calls has them made on its way
         // out (#314).
         if let Some(outcome) = &outcome {

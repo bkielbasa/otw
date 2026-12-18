@@ -1162,6 +1162,15 @@ pub trait GuestMemory {
         false
     }
 
+    /// Another process ended this one (TerminateProcess) with `code`: it
+    /// ends as if the running thread called ExitProcess(code) (#770): the
+    /// call it is in gives way (`stopping`), no program code of it runs
+    /// again, and its runner unwinds. False where the runner ends such a
+    /// process itself (the bare-metal kernel) or cannot.
+    fn end_process(&mut self, _code: u32) -> bool {
+        false
+    }
+
     /// TerminateThread on thread `id` of this process, not the running
     /// one (#582): ended at once if it is off the CPU waiting to be run
     /// again (its registers and its place in the process go; returns
@@ -1430,6 +1439,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn end_thread(&mut self, code: u32) -> bool {
         self.0.end_thread(code)
+    }
+    fn end_process(&mut self, code: u32) -> bool {
+        self.0.end_process(code)
     }
 
     fn terminate_thread(&mut self, id: u32) -> bool {

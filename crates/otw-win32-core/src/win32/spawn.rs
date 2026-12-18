@@ -158,9 +158,9 @@ pub fn stop_leftovers() -> Vec<u32> {
 
 /// Those of `pids` that their runner has not let go yet (`ended_pid`):
 /// one stopped but not yet let go may still give back what it held of
-/// the script, to whatever runs as process 1 by then. (Its host thread
-/// need not end: on the Linux runner a process ended while it waits
-/// parks its thread for good once let go.)
+/// the script, to whatever runs as process 1 by then. (On the Linux
+/// runner it is let go as its host thread unwinds out of its program's
+/// code, #770.)
 pub fn unreleased_in(k: &kobj::Kernel, pids: &[u32]) -> Vec<u32> {
     pids.iter().copied().filter(|pid| k.processes.get(pid).is_some_and(|p| !p.released)).collect()
 }
@@ -2292,10 +2292,9 @@ mod tests {
     fn a_stopped_program_is_waited_for_until_its_runner_lets_it_go() {
         // #762: a run stops what its first program left, then waits until
         // each is let go (`ended`: its script given back), not until its
-        // host thread ends: on the Linux runner a process ended while it
-        // waits parks its thread for good once let go (the stopped
-        // Notepad++ of notepadpp's installer did, and the run waited its
-        // whole 30 s for nothing).
+        // host thread ends (it once parked for good on the Linux runner,
+        // #770: the stopped Notepad++ of notepadpp's installer did, and
+        // the run waited its whole 30 s for nothing).
         let (ctx, _) = parent(|_, _| 0);
         let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
         let pid = child.pid;
