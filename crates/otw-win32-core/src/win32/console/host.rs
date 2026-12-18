@@ -288,7 +288,7 @@ pub fn selection_text(rows: &[Vec<Cell>], first_row: i32, selection: ((i32, i32)
         let Some(row) = rows.get((y - first_row) as usize) else { continue };
         let from = if y == start.1 { start.0.max(0) as usize } else { 0 };
         let to = if y == end.1 { (end.0 as usize + 1).min(row.len()) } else { row.len() };
-        let mut line: Vec<u16> = row.get(from..to.max(from)).unwrap_or(&[]).iter().map(|c| c.ch).collect();
+        let mut line: Vec<u16> = super::screen::cells_text(row.get(from..to.max(from)).unwrap_or(&[]));
         while line.last() == Some(&(b' ' as u16)) {
             line.pop();
         }
@@ -363,7 +363,8 @@ fn draw_cell(p: &mut crate::win32::user::Painter<'_>, x: i32, y: i32, cell: Cell
     let (cw, ch) = cell_size();
     let (fg, bg) = colors(cell.attr, selected);
     p.fill(Rect::new(x, y, x + cw, y + ch), bg);
-    if cell.ch > b' ' as u16 && cell.ch != 0xA0 {
+    // (The second cell of a double-width character shows none of it.)
+    if cell.ch > b' ' as u16 && cell.ch != 0xA0 && !cell.trailing() {
         let g = glyph(cell.ch);
         if g.width > 0 {
             for (i, &coverage) in g.coverage.iter().enumerate() {

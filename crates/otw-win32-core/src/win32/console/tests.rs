@@ -118,6 +118,81 @@ fn clearing_the_screen_as_cls_does() {
     assert_eq!(memory.read_bytes(BUFFER + 0x100, 4).unwrap(), b" abc");
 }
 
+/// #827: ReadConsoleOutputCharacterA of a double-width character: a space
+/// for its first cell read alone (what the sweep of every character
+/// found), its best fit when both its cells are read, and fewer
+/// characters than cells. As Windows Server 2025 (10.0.26100.34034)
+/// answered oemfit.py's console probes in code page 437: the K lines of
+/// console-cp437.txt (windows-oracle run 50305170450; the same on Server
+/// 2022, run 50303745427) and console-wide.txt's "P 437 ff02" and
+/// "P 437 4e2d" cases (run 50307884638).
+#[test]
+fn a_double_width_character_read_back_in_the_code_page() {
+    let (ctx, mut memory, _console) = process();
+    let units = |text: &[u16]| text.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>();
+    let dots = |ctx: &ApiContext, memory: &mut Sparse, y: i32| {
+        call(ctx, memory, "FillConsoleOutputCharacterW", &[STD_OUTPUT, u32::from(b'.'), 8, pack_coord(0, y), OUT]);
+    };
+    // ＂ (U+FF02, '"' in 437 by best fit), A, B over dots: "woc 3".
+    dots(&ctx, &mut memory, 0);
+    let _ = memory.write_bytes(BUFFER, &units(&[0xFF02, 0x41, 0x42]));
+    assert_eq!(call(&ctx, &mut memory, "WriteConsoleOutputCharacterW", &[STD_OUTPUT, BUFFER, 3, 0, OUT]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(3));
+    let read = BUFFER + 0x100;
+    // "rca1 1 : 20" and "K ff02 20": one cell, a space.
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, 1, 0, OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 1).unwrap()), (Some(1), b" ".to_vec()));
+    // "rcw1 1 : 0020": the W function too.
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterW", &[STD_OUTPUT, read, 1, 0, OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 2).unwrap()), (Some(1), vec![0x20, 0]));
+    // "rca 5 : 22 41 42 2e 2e": six cells, five characters, the best fit.
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, 6, 0, OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 5).unwrap()), (Some(5), b"\"AB..".to_vec()));
+    // "rcw 5 : ff02 0041 0042 002e 002e".
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterW", &[STD_OUTPUT, read, 6, 0, OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 10).unwrap()), (Some(5), units(&[0xFF02, 0x41, 0x42, 0x2E, 0x2E])));
+    // "rca@1 2 : 20 41": from its second cell.
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, 2, pack_coord(1, 0), OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 2).unwrap()), (Some(2), b" A".to_vec()));
+    // "rat 6 : 0107 0207 0007 ...": the halves among the attributes.
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputAttribute", &[STD_OUTPUT, read, 3, 0, OUT]), 1);
+    assert_eq!(memory.read_bytes(read, 6).unwrap(), units(&[0x0107, 0x0207, 0x0007]));
+    // "row ... ff02:0107 ff02:0207 0041:0007" and "roa ... 22:0107
+    // 00:0207 41:0007": ReadConsoleOutputW gives the character in both
+    // cells, the A function its best fit and a zero.
+    let _ = memory.write_bytes(INFO, &[0, 0, 0, 0, 2, 0, 0, 0]);
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputW", &[STD_OUTPUT, read, pack_coord(3, 1), 0, INFO]), 1);
+    assert_eq!(memory.read_bytes(read, 12).unwrap(), units(&[0xFF02, 0x0107, 0xFF02, 0x0207, 0x41, 7]));
+    let _ = memory.write_bytes(INFO, &[0, 0, 0, 0, 2, 0, 0, 0]);
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputA", &[STD_OUTPUT, read, pack_coord(3, 1), 0, INFO]), 1);
+    assert_eq!(memory.read_bytes(read, 12).unwrap(), units(&[0x22, 0x0107, 0, 0x0207, 0x41, 7]));
+    // 中 has no best fit: "rca 5 : 3f 41 42 2e 2e", "rca1 1 : 20";
+    // "wc 2 3": WriteConsoleW of 中 A moves the cursor three columns.
+    dots(&ctx, &mut memory, 1);
+    let _ = memory.write_bytes(BUFFER, &units(&[0x4E2D, 0x41, 0x42]));
+    call(&ctx, &mut memory, "WriteConsoleOutputCharacterW", &[STD_OUTPUT, BUFFER, 3, pack_coord(0, 1), OUT]);
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, 6, pack_coord(0, 1), OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 5).unwrap()), (Some(5), b"?AB..".to_vec()));
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, 1, pack_coord(0, 1), OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 1).unwrap()), (Some(1), b" ".to_vec()));
+    call(&ctx, &mut memory, "SetConsoleCursorPosition", &[STD_OUTPUT, pack_coord(0, 2)]);
+    assert_eq!(call(&ctx, &mut memory, "WriteConsoleW", &[STD_OUTPUT, BUFFER, 2, OUT, 0]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(2));
+    assert_eq!(call(&ctx, &mut memory, "GetConsoleScreenBufferInfo", &[STD_OUTPUT, INFO]), 1);
+    assert_eq!(memory.read_bytes(INFO + 4, 4).unwrap(), [3, 0, 2, 0], "the cursor: column 3, row 2");
+    // FillConsoleOutputCharacterW counts characters: "fill 3".
+    assert_eq!(call(&ctx, &mut memory, "FillConsoleOutputCharacterW", &[STD_OUTPUT, 0x4E2D, 3, pack_coord(0, 3), OUT]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(3));
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterW", &[STD_OUTPUT, read, 6, pack_coord(0, 3), OUT]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(3));
+    // A one-cell character with a best fit is read as it: ☺ as 0x01
+    // ("P 437 263a": "rca1 1 : 01").
+    let _ = memory.write_bytes(BUFFER, &units(&[0x263A]));
+    call(&ctx, &mut memory, "WriteConsoleOutputCharacterW", &[STD_OUTPUT, BUFFER, 1, pack_coord(0, 4), OUT]);
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, 1, pack_coord(0, 4), OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 1).unwrap()), (Some(1), vec![0x01]));
+}
+
 #[test]
 fn reading_a_line_echoes_it_and_ends_at_enter() {
     let (ctx, mut memory, console) = process();

@@ -1580,7 +1580,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         let mut bytes = Vec::with_capacity(rw as usize * 4);
                         for col in 0..rw {
                             let cell = cells[(row * (rect.2 - rect.0 + 1) + col) as usize];
-                            let ch = if narrow { codepage::encode_unit(cp, cell.ch) as u16 } else { cell.ch };
+                            // (The A function has no byte for the second
+                            // cell of a double-width character, #827; code
+                            // page 65001's own answers: #836.)
+                            let ch = match narrow {
+                                true if cell.trailing() => 0,
+                                true => codepage::encode_unit(cp, cell.ch) as u16,
+                                false => cell.ch,
+                            };
                             bytes.extend_from_slice(&ch.to_le_bytes());
                             bytes.extend_from_slice(&cell.attr.to_le_bytes());
                         }
