@@ -122,6 +122,11 @@ pub struct Line {
     /// Each code unit's logical width (its cluster's advance shared
     /// among its characters), as GetTextExtentExPoint reports them.
     pub widths: Vec<i32>,
+    /// Each code unit's leading and trailing edge from the line's left,
+    /// as ScriptStringCPtoX has them (a right-to-left character's
+    /// leading edge is its right one). Empty when the shaper did not
+    /// say.
+    pub edges: Vec<(i32, i32)>,
     /// Each code unit's bidi embedding level (its item's): odd is right
     /// to left. Empty when the shaper did not say.
     pub levels: Vec<u8>,
@@ -473,8 +478,12 @@ pub struct Shaping<'a> {
     pub control: u32,
     pub state: u16,
     /// Shaped whatever the text (GetCharacterPlacementW: its arrays are
-    /// the shaper's for plain text too).
+    /// the shaper's for plain text too; DrawTextW: `draw_text_line`).
     pub force: bool,
+    /// DrawText's prefixes: the code units that are a hidden '&' (not
+    /// shaped, each in the cluster of the character after it, as
+    /// Uniscribe's SSA_HOTKEY has them).
+    pub hidden: Option<&'a [bool]>,
 }
 
 /// `shape` as `how` says. Text with no complex script is shaped too when

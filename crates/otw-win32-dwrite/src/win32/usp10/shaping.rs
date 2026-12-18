@@ -234,6 +234,17 @@ pub struct Logical {
     pub cluster_of: Vec<usize>,
 }
 
+impl Logical {
+    /// A run no font's GDEF classes (a raster font's, fNoGlyphIndex's, a
+    /// font with no OpenType tables): its combining marks are no
+    /// diacritics to ScriptShape (Windows: Verdana's acute is
+    /// `zerowidth 0 diacritic 0`, `rebuild`).
+    pub fn unclassed(mut self) -> Logical {
+        self.attrs.iter_mut().for_each(|a| *a &= !DIACRITIC);
+        self
+    }
+}
+
 /// The lookups of these features (each with the mask of the features it
 /// is in), in the lookup list's order.
 fn lookups(table: &Layout, tag: Tag, lang: Tag, features: &[(Tag, u32)]) -> Vec<(u16, u64, u32)> {
@@ -295,11 +306,19 @@ pub fn substitute_with(tables: Tables, tag: Tag, lang: Tag, s: u16, text: &[u16]
         let lookups = lookups(&gsub, script, lang, &features);
         engine.substitute(&mut buf, &lookups);
     }
-    (rebuild(run, ids, font, &buf, text.len()), buf)
+    (rebuild(run, ids, font, &buf, text.len(), gdef), buf)
 }
 
 /// A run's glyphs, attributes and clusters after GSUB.
-fn rebuild(run: &Logical, ids: &[u16], font: usize, buf: &[Glyph], units: usize) -> Logical {
+///
+/// A combining mark's glyph is fDiacritic and fZeroWidth when the font's
+/// GDEF classes it as a mark (class 3), and neither when it does not.
+/// Measured on Windows (#850, runs 50315332375 and 50334625634): DejaVu
+/// Sans' dagesh (1309), fatha (1399) and acute (690), Tahoma's and
+/// Caladea's acutes are `zerowidth 1 diacritic 1`; Liberation Sans'
+/// acute (707, GDEF class 1), Verdana's (589) and Carlito's missing
+/// glyph are `0 0`. (The mark is still drawn: fZeroWidth is not "blank".)
+fn rebuild(run: &Logical, ids: &[u16], font: usize, buf: &[Glyph], units: usize, gdef: Gdef) -> Logical {
     let mut out = Logical::default();
     for (k, g) in buf.iter().enumerate() {
         let from = g.data as usize;
@@ -310,8 +329,11 @@ fn rebuild(run: &Logical, ids: &[u16], font: usize, buf: &[Glyph], units: usize)
         let zero = run.attrs[from] & ZERO_WIDTH;
         out.attrs.push(if first {
             (if justify == 0 { super::JUSTIFY_CHARACTER } else { justify }) | CLUSTER_START | zero
+        } else if gdef.class(g.id) == MARK {
+            DIACRITIC | ZERO_WIDTH
         } else if g.class == MARK || run.attrs[from] & DIACRITIC != 0 {
-            DIACRITIC | zero
+            // A mark the font does not class as one.
+            zero
         } else {
             justify | zero
         });

@@ -1375,62 +1375,160 @@ fn clusters(clusters: &[u16], glyph_count: usize, reversed: bool) -> Vec<(usize,
 }
 
 /// ScriptGetLogicalWidths: each character's width, its cluster's
-/// advances shared among its characters (the rest to the last).
+/// advances shared among its characters: character k of n in a cluster
+/// W wide ends at floor((k + 1) W / n) from the cluster's first
+/// character, in logical order whatever the direction. Measured on
+/// Windows (#850, run 50334625634, DejaVu Sans): lam fatha alef (one
+/// ligature and its mark, 14) is 4 5 5, shin dagesh qamats (16) 5 5 6,
+/// beh fatha (7) 3 4, the ffi of "office" (23) 7 8 8.
 pub fn logical_widths(cluster_of: &[u16], advances: &[i32], reversed: bool) -> Vec<i32> {
     let mut widths = vec![0; cluster_of.len()];
     for (start, count, glyphs) in clusters(cluster_of, advances.len(), reversed) {
         let total: i32 = advances.get(glyphs).map_or(0, |a| a.iter().sum());
-        let each = total / count as i32;
+        let n = count as i32;
         for (k, w) in widths[start..start + count].iter_mut().enumerate() {
-            *w = if k + 1 == count { total - each * (count as i32 - 1) } else { each };
+            let k = k as i32;
+            *w = (k + 1) * total / n - k * total / n;
         }
     }
     widths
 }
 
-/// ScriptCPtoX by the characters' widths: the leading (or with
-/// `trailing` the trailing) edge of character `cp`, from the run's left.
-pub fn cp_to_x(cp: i32, trailing: bool, widths: &[i32], reversed: bool) -> i32 {
-    let cp = (cp + i32::from(trailing)).clamp(0, widths.len() as i32) as usize;
-    let before: i32 = widths[..cp].iter().sum();
-    if reversed {
-        widths.iter().sum::<i32>() - before
-    } else {
-        before
+/// Characters a caret stops around: `count` characters from `start`,
+/// `at` from the run's first character's leading edge (a right-to-left
+/// run's right end), `width` wide. A cluster shared among its characters
+/// is a unit for each: `index` of the `of` characters of the cluster at
+/// `span_at`, `span` wide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaretUnit {
+    pub start: usize,
+    pub count: usize,
+    pub at: i32,
+    pub width: i32,
+    pub index: i32,
+    pub of: i32,
+    pub span_at: i32,
+    pub span: i32,
+}
+
+impl CaretUnit {
+    /// A unit that is no part of a shared cluster.
+    pub fn alone(start: usize, count: usize, at: i32, width: i32) -> CaretUnit {
+        CaretUnit { start, count, at, width, index: 0, of: 1, span_at: at, span: width }
     }
 }
 
-/// ScriptXtoCP by the characters' widths: the character at `x` and
-/// whether `x` is nearer its trailing edge (1) than its leading one;
-/// before the run's start -1 and trailing, past its end the character
-/// count and leading.
-pub fn x_to_cp(x: i32, widths: &[i32], reversed: bool) -> (i32, i32) {
-    let n = widths.len() as i32;
-    let total: i32 = widths.iter().sum();
-    // Logical x: from the run's start, as if left to right.
-    let lx = if reversed {
-        if x < 0 {
-            return (n, 0);
+/// Where ScriptCPtoX and ScriptXtoCP have a run's characters, as
+/// measured on Windows (#850, run 50334625634, DejaVu Sans and Tahoma;
+/// ScriptStringCPtoX and ScriptStringXtoCP answer the same):
+/// - a cluster of several characters whose `whole` is false is shared
+///   among them, the edges at floor(k W / n) from the cluster's *left*:
+///   beh fatha (7 wide, right to left) is beh 4 and fatha 3, beh fatha
+///   shadda 3 2 2, lam fatha alef (14) 5 5 4, the ffi of "office" (23,
+///   left to right) 7 8 8. (The logical widths of the same clusters are
+///   counted from the first character instead: `logical_widths`.)
+/// - a cluster that is `whole` is one unit: each of its characters has
+///   the cluster's edges (shin dagesh lamed: shin 28..12 and dagesh
+///   28..12; "x acute": 0..15 both), and ScriptXtoCP's trailing edge of
+///   it is its character count (`whole_cluster`).
+pub fn caret_units(cluster_of: &[u16], advances: &[i32], reversed: bool, whole: impl Fn(usize, usize, core::ops::Range<usize>) -> bool) -> Vec<CaretUnit> {
+    let mut units = Vec::with_capacity(cluster_of.len());
+    let mut at = 0;
+    for (start, count, glyphs) in clusters(cluster_of, advances.len(), reversed) {
+        let total: i32 = advances.get(glyphs.clone()).map_or(0, |a| a.iter().sum());
+        if count == 1 || whole(start, count, glyphs) {
+            units.push(CaretUnit::alone(start, count, at, total));
+        } else {
+            let n = count as i32;
+            for k in 0..n {
+                // From the cluster's left: a right-to-left cluster's
+                // first character is its rightmost.
+                let (from, to) = if reversed { (total - (n - k) * total / n, total - (n - k - 1) * total / n) } else { (k * total / n, (k + 1) * total / n) };
+                units.push(CaretUnit { start: start + k as usize, count: 1, at: at + from, width: to - from, index: k, of: n, span_at: at, span: total });
+            }
         }
-        if x >= total {
-            return (-1, 1);
-        }
-        total - 1 - x
-    } else {
-        if x < 0 {
-            return (-1, 1);
-        }
-        x
-    };
-    let mut start = 0;
-    for (i, &w) in widths.iter().enumerate() {
-        if lx < start + w {
-            let trailing = start + w - lx <= w / 2;
-            return (i as i32, i32::from(trailing));
-        }
-        start += w;
+        at += total;
     }
-    (n, 0)
+    units
+}
+
+/// Whether ScriptXtoCP has a right-to-left run's leftmost pixel (x 0)
+/// in its last character (`x_to_cp`): the scripts with fNeedsCaretInfo
+/// (Hebrew; Arabic has it past the end).
+pub fn far_edge_inside(script: u16) -> bool {
+    script_info(script).props[3] != 0
+}
+
+/// Whether a caret cannot go inside a cluster of `script` (`mark`:
+/// one of its characters after the first is a combining mark, or one
+/// of its glyphs a diacritic): the scripts whose SCRIPT_PROPERTIES have
+/// fNeedsCaretInfo (Hebrew, Thai, the Indic ones), and a letter with
+/// its combining marks in a script that is not complex (Latin "x
+/// acute"). Arabic's clusters are shared among their characters, marks
+/// and all (measured, `caret_units`).
+pub fn whole_cluster(script: u16, mark: bool) -> bool {
+    let info = script_info(script);
+    info.props[3] != 0 || (mark && info.props[1] == 0)
+}
+
+/// ScriptCPtoX: the leading (or with `trailing` the trailing) edge of
+/// character `cp`, from the run's left.
+pub fn cp_to_x(cp: i32, trailing: bool, units: &[CaretUnit], reversed: bool) -> i32 {
+    let total: i32 = units.iter().map(|u| u.width).sum();
+    let chars: usize = units.iter().map(|u| u.count).sum();
+    let from_start = if cp < 0 {
+        0
+    } else if cp as usize >= chars {
+        total
+    } else {
+        units.iter().find(|u| (u.start..u.start + u.count).contains(&(cp as usize))).map_or(total, |u| if trailing { u.at + u.width } else { u.at })
+    };
+    if reversed {
+        total - from_start
+    } else {
+        from_start
+    }
+}
+
+/// ScriptXtoCP: the character at `x` and whether `x` is nearer its
+/// trailing edge (then how many characters the caret passes: 1, or a
+/// whole cluster's count) than its leading one (0); before the run's
+/// start -1 and trailing, at or past its end the character count and
+/// leading. Measured on Windows (#850, run 50334625634): a left-to-right
+/// character has the pixels from its left edge to before its right one
+/// ("office": o, 14 wide, is 0/0 at 0..6 and 0/1 at 7..13); a
+/// right-to-left one those after its right edge's pixel down to its left
+/// edge's (salam, 49 wide: x 0 is past the end, 4/0; meem is 3/1 at
+/// 1..7 and 3/0 at 8..15; seen 0/1 at 30..39, 0/0 at 40..49). Inside a
+/// shared cluster the character is not the one whose (whole-pixel) edges
+/// ScriptCPtoX gives but the exact n-th part of the cluster `x` is in,
+/// trailing from that part's middle on: in "office" the ffi ligature
+/// (23 wide at 14, f f i at 14, 21 and 29) answers the first f up to
+/// x 21 (1/0 at 14..17, 1/1 at 18..21), and lam fatha alef (14) from its
+/// right lam 0/0 at 0..2 and 0/1 at 3..4, the fatha 1/0 at 5..6 and 1/1
+/// at 7..9, alef 2/0 at 10..11 and 2/1 at 12..13.
+///
+/// `inclusive` (`far_edge_inside`): a right-to-left run of a script whose
+/// carets go by clusters has x 0 in its last character, not past its end
+/// (Hebrew "shin dagesh lamed", 28 wide: lamed, 12 wide, is 2/1 at 0..6
+/// and 2/0 at 7..12, and only x -1 is 3/0).
+pub fn x_to_cp(x: i32, units: &[CaretUnit], reversed: bool, inclusive: bool) -> (i32, i32) {
+    let total: i32 = units.iter().map(|u| u.width).sum();
+    let chars: i32 = units.iter().map(|u| u.count as i32).sum();
+    let from_start = if reversed { total - x } else { x };
+    if from_start < 0 {
+        return (-1, 1);
+    }
+    for (i, u) in units.iter().enumerate().filter(|(_, u)| u.index == 0) {
+        if from_start < u.span_at + u.span || (reversed && inclusive && from_start == total && u.span_at + u.span == total && u.span > 0) {
+            let (inside, n) = ((from_start - u.span_at).max(0), u.of.max(1));
+            let k = (inside * n / u.span.max(1)).min(n - 1);
+            let trailing = 2 * n * inside >= (2 * k + 1) * u.span;
+            let unit = units.get(i + k as usize).unwrap_or(u);
+            return (unit.start as i32, if trailing { unit.count as i32 } else { 0 });
+        }
+    }
+    (chars, 0)
 }
 
 /// ScriptBreak: each code unit's SCRIPT_LOGATTR (Unicode's line breaking,
@@ -1615,6 +1713,9 @@ struct StringAnalysis {
     invalid: bool,
     /// SSA_HOTKEY: the character whose underline marks it.
     hotkey: Option<usize>,
+    /// The hidden prefixes (SSA_HOTKEY's '&'s): not shaped, each in the
+    /// cluster of the character after it.
+    hidden: Vec<bool>,
     /// The DC's font is a raster font: the glyphs are the bitmap face's
     /// characters (`RunGlyphs::codes`), its ascent this.
     raster: Option<i32>,
@@ -1633,26 +1734,44 @@ impl StringAnalysis {
         self.items.get(item + 1).map_or(self.text.len(), |it| it.pos)
     }
 
-    /// The item's characters' widths as they are drawn (a hidden prefix
-    /// none).
+    /// The item's characters' widths as they are drawn: its clusters'
+    /// shared among their characters, a hidden prefix none.
     fn drawn_widths(&self, item: usize) -> Vec<i32> {
         let run = &self.runs[item];
-        logical_widths(&run.shaped.clusters, &run.advances, self.items[item].analysis.reversed())
-    }
-
-    /// The item's logical widths (`share_with_prefixes`).
-    fn item_widths(&self, item: usize) -> Vec<i32> {
-        let mut widths = self.drawn_widths(item);
-        if self.flags & SSA_HOTKEYONLY != 0 {
-            let (hidden, _) = hotkey_prefixes(&self.text);
-            let start = self.items[item].pos;
-            share_with_prefixes(&mut widths, &hidden[start..self.item_end(item).max(start)]);
+        let (start, end) = (self.items[item].pos, self.item_end(item));
+        let kept: Vec<usize> = (start..end).filter(|&i| !self.hidden.get(i).copied().unwrap_or(false)).collect();
+        let clusters: Vec<u16> = kept.iter().map(|&i| run.shaped.clusters[i - start]).collect();
+        let shared = logical_widths(&clusters, &run.advances, self.items[item].analysis.reversed());
+        let mut widths = vec![0; end - start];
+        for (&i, w) in kept.iter().zip(shared) {
+            widths[i - start] = w;
         }
         widths
     }
 
+    /// The item's logical widths: a hidden prefix is a character of the
+    /// cluster after it (Windows, #829 and #853, runs 50325078160 and
+    /// 50334625634: "&File" with SSA_HOTKEY has the logical widths
+    /// 5 5 5 5 10 where "File" has 10 5 5 10; "o&ffice" in DejaVu Sans
+    /// 14 5 6 6 6 13 14, the ffi ligature's 23 among four).
+    fn item_widths(&self, item: usize) -> Vec<i32> {
+        let run = &self.runs[item];
+        logical_widths(&run.shaped.clusters, &run.advances, self.items[item].analysis.reversed())
+    }
+
     fn item_width(&self, item: usize) -> i32 {
         self.runs[item].advances.iter().sum()
+    }
+
+    /// The item's characters as a caret has them (`caret_units`).
+    fn item_units(&self, item: usize) -> Vec<CaretUnit> {
+        let run = &self.runs[item];
+        let analysis = self.items[item].analysis;
+        let pos = self.items[item].pos;
+        caret_units(&run.shaped.clusters, &run.advances, analysis.reversed(), |start, count, _| {
+            let mark = (start + 1..start + count).any(|i| self.text.get(pos + i).is_some_and(|&u| analyzer::is_mark(u32::from(u))));
+            whole_cluster(analysis.script(), mark)
+        })
     }
 
     /// ScriptStringCPtoX.
@@ -1661,11 +1780,30 @@ impl StringAnalysis {
         for &item in &self.visual {
             let (start, end) = (self.items[item].pos as i32, self.item_end(item) as i32);
             if (start..end).contains(&cp) {
-                return Some(x + cp_to_x(cp - start, trailing, &self.item_widths(item), self.items[item].analysis.reversed()));
+                return Some(x + cp_to_x(cp - start, trailing, &self.item_units(item), self.items[item].analysis.reversed()));
             }
             x += self.item_width(item);
         }
         None
+    }
+
+    /// Every character's leading and trailing edge (ScriptStringCPtoX's
+    /// of each), from the string's left.
+    fn edges(&self) -> Vec<(i32, i32)> {
+        let mut edges = vec![(0, 0); self.text.len()];
+        let mut x = 0;
+        for &item in &self.visual {
+            let (start, reversed) = (self.items[item].pos, self.items[item].analysis.reversed());
+            let width = self.item_width(item);
+            for unit in self.item_units(item) {
+                let (lead, trail) = if reversed { (width - unit.at, width - unit.at - unit.width) } else { (unit.at, unit.at + unit.width) };
+                for e in edges.iter_mut().skip(start + unit.start).take(unit.count) {
+                    *e = (x + lead, x + trail);
+                }
+            }
+            x += width;
+        }
+        edges
     }
 
     /// ScriptStringXtoCP.
@@ -1675,12 +1813,30 @@ impl StringAnalysis {
         for (v, &item) in self.visual.iter().enumerate() {
             let width = self.item_width(item);
             if (x < left && v == 0) || x < left + width || v == last {
-                let (cp, trailing) = x_to_cp(x - left, &self.item_widths(item), self.items[item].analysis.reversed());
+                let analysis = self.items[item].analysis;
+                let (cp, trailing) = x_to_cp(x - left, &self.item_units(item), analysis.reversed(), far_edge_inside(analysis.script()));
                 return (cp + self.items[item].pos as i32, trailing);
             }
             left += width;
         }
         (self.text.len() as i32, 0)
+    }
+
+    /// Where the hotkey's underline goes, from the string's left (its
+    /// left and width): from the hidden prefix's leading edge to the
+    /// prefixed character's trailing one, their shares of the cluster
+    /// they are in. Measured on Windows (#853, #850, run 50334625634,
+    /// DejaVu Sans; DrawTextW underlines the same pixels): "&File" 12
+    /// (F kerned to i), "F&ile" 7 from 12, "o&ffice" 11 from 14 and
+    /// "off&ice" 12 from 25 (the '&' and one letter of the ffi
+    /// ligature, 23 among four); "s&alam" 10 of lam-alef's 14 (the '&'
+    /// and lam of three), "lam &alef" 9; "&beh fatha beh" 5 of 7;
+    /// "&shin dagesh lamed" and "shin &dagesh lamed" the whole 16.
+    fn hotkey_span(&self, hotkey: usize) -> Option<(i32, i32)> {
+        let prefix = hotkey.checked_sub(1)?;
+        let a = self.cp_to_x(prefix as i32, false)?;
+        let b = self.cp_to_x(hotkey as i32, true)?;
+        Some((a.min(b), (a - b).abs()))
     }
 }
 
@@ -1879,21 +2035,6 @@ fn read_tabdef(memory: &mut dyn GuestMemory, at: u64) -> (Vec<i32>, i32, i32) {
     (stops, scale, origin)
 }
 
-/// A hidden prefix and the character after it are one cluster: the
-/// two share that character's width, the prefix the smaller half
-/// (Windows, #829, run 50325078160: "&File" with SSA_HOTKEY has the
-/// logical widths 5 5 5 5 10 where "File" has 10 5 5 10, and
-/// ScriptStringCPtoX puts F at 5).
-pub fn share_with_prefixes(widths: &mut [i32], hidden: &[bool]) {
-    for i in 0..widths.len().saturating_sub(1) {
-        if hidden.get(i) == Some(&true) {
-            let total = widths[i] + widths[i + 1];
-            widths[i] = total / 2;
-            widths[i + 1] = total - total / 2;
-        }
-    }
-}
-
 /// The items of a string whose `hidden` characters (SSA_HOTKEY's
 /// prefixes) are not there: the items of the text without them, each
 /// prefix in the item of the character after it. Windows draws
@@ -1964,7 +2105,7 @@ pub fn apply_logical_widths(clusters_of: &[u16], advances: &mut [i32], reversed:
 fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Controls, tabs: &(Vec<i32>, i32, i32), dx: Option<&[i32]>, req_width: i32, classes: Option<&[u8]>) -> Result<StringAnalysis, u32> {
     let (hidden, hotkey) = if flags & SSA_HOTKEYONLY != 0 { hotkey_prefixes(&text) } else { (vec![false; text.len()], None) };
     let items = itemize_hidden(&text, &hidden, controls, classes);
-    let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false, hotkey: None, raster: None, outline: false };
+    let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false, hotkey: None, hidden: hidden.clone(), raster: None, outline: false };
     let levels: Vec<u8> = analysis.items.iter().map(|it| it.analysis.level()).collect();
     analysis.visual = layout(&levels).0;
     if flags & SSA_HOTKEY != 0 {
@@ -1976,22 +2117,8 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Co
     let (base, lf) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
     let raster = !ttfont::is_truetype(ctx, hdc);
     // The text as it is shaped: fDigitSubstitute's digits the script's.
-    let mut shaping = substituted_text(&analysis.text, &analysis.items);
-    // A hidden prefix is not there for its neighbours (`itemize_hidden`):
-    // shaped as a mark of direction, a blank that letters join across.
-    // (In a complex script's item, where the neighbours' forms depend
-    // on it; elsewhere the '&' stays the glyph it was.)
-    for (k, item) in analysis.items.iter().enumerate() {
-        if !is_complex_script(item.analysis.script()) {
-            continue;
-        }
-        let end = analysis.items.get(k + 1).map_or(shaping.len(), |it| it.pos);
-        for i in item.pos..end {
-            if hidden[i] {
-                shaping[i] = 0x200E;
-            }
-        }
-    }
+    // (A hidden prefix is not shaped at all, `shape_items`.)
+    let shaping = substituted_text(&analysis.text, &analysis.items);
     // Each character's glyph: the DC's font's, or with fallback the
     // linked fonts', as TextOutW takes them.
     let mut glyph_at: HashMap<usize, LinkedGlyph> = HashMap::new();
@@ -2083,8 +2210,14 @@ struct Shaper<'a> {
 /// Each item of a string shaped and placed, as ScriptStringAnalyse(SSA_GLYPHS)
 /// does it (and GDI's text of complex scripts, `lpk`): a glyph per
 /// character, the script's OpenType features in the run's font, GPOS;
-/// `hidden` code units (SSA_HOTKEYONLY's prefixes) of no width, SSA_TAB's
-/// tabs to their stops, the caller's widths (piDx).
+/// `hidden` code units (SSA_HOTKEYONLY's prefixes) not shaped at all
+/// and each in the cluster of the character after it, SSA_TAB's tabs to
+/// their stops, the caller's widths (piDx).
+///
+/// Measured on Windows (#853, run 50334625634, DejaVu Sans): "F&ile"
+/// with SSA_HOTKEY is as wide as "File" (39: F kerned to i across the
+/// prefix, 12 for 14), "T&o" 25 as "To"; "o&ffice" and "of&fice" keep
+/// the ffi ligature, "lam &alef" lam-alef.
 fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden: &[bool], tabs: &(Vec<i32>, i32, i32), dx: Option<&[i32]>) -> Vec<RunGlyphs> {
     let mut runs: Vec<RunGlyphs> = Vec::with_capacity(items.len());
     let base = &shaper.fonts[0];
@@ -2092,7 +2225,10 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
     let average = base.text_metrics().average_width;
     for (k, item) in items.iter().enumerate() {
         let end = items.get(k + 1).map_or(text.len(), |it| it.pos);
-        let piece = &text[item.pos..end];
+        // The characters shaped: the item's but its hidden prefixes.
+        let kept: Vec<usize> = (item.pos..end).filter(|&i| !hidden.get(i).copied().unwrap_or(false)).collect();
+        let piece: Vec<u16> = kept.iter().map(|&i| text[i]).collect();
+        let piece = &piece[..];
         let mut codes: Vec<u32> = Vec::new();
         let composed = |font: usize, code: u32| shaper.fonts.get(font).map_or(0, |f| f.glyph(code));
         let compose: Option<&dyn Fn(usize, u32) -> u16> = if shaper.raster.is_some() { None } else { Some(&composed) };
@@ -2101,7 +2237,7 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
                 codes.push(code);
                 return LinkedGlyph { font: 0, glyph: (codes.len() - 1) as u16, visible: true };
             }
-            match shaper.glyph_at.get(&(item.pos + at)) {
+            match shaper.glyph_at.get(&kept[at]) {
                 // A mirrored bracket of a right-to-left run: the font's.
                 Some(g) if g.font == 0 && item.analysis.rtl() => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
                 Some(g) => *g,
@@ -2113,29 +2249,21 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
         let opentype = if shaper.raster.is_some() { None } else { shape_linked(shaper.fonts, piece, item.analysis, &logical) };
         let (mut shaped, glyphs, font_k) = match opentype {
             Some((run, glyphs, k)) => (finish(run, item.analysis), glyphs, k),
-            None => (finish(logical, item.analysis), Vec::new(), 0),
+            None => (finish(logical.unclassed(), item.analysis), Vec::new(), 0),
         };
         // The raster glyphs' characters, in the glyphs' order (a blank
         // glyph: none).
         let codes: Vec<u32> = if shaper.raster.is_some() { shaped.glyphs.iter().zip(&shaped.visattrs).map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { codes[usize::from(g.glyph)] }).collect() } else { Vec::new() };
         let mut codes = codes;
         // Characters as shaped: SSA_DZWG (or the state's fDisplayZWG)
-        // shows the zero-width ones; SSA_HOTKEY's '&' is hidden.
+        // shows the zero-width ones.
         let show_zero = flags & SSA_DZWG != 0 || item.analysis.display_zwg();
-        let mut hidden_glyphs: Vec<usize> = Vec::new();
         for (i, &unit) in piece.iter().enumerate() {
             let glyph = usize::from(shaped.clusters[i]);
             if glyph >= shaped.glyphs.len() {
                 continue;
             }
-            if hidden[item.pos + i] {
-                shaped.glyphs[glyph].visible = false;
-                shaped.visattrs[glyph] |= ZERO_WIDTH;
-                hidden_glyphs.push(glyph);
-                if let Some(c) = codes.get_mut(glyph) {
-                    *c = 0;
-                }
-            } else if show_zero && shaped.visattrs[glyph] & ZERO_WIDTH != 0 && unit != 0x09 {
+            if show_zero && shaped.visattrs[glyph] & ZERO_WIDTH != 0 && !shaped.glyphs[glyph].visible && unit != 0x09 {
                 shaped.visattrs[glyph] &= !ZERO_WIDTH;
                 if shaper.raster.is_some() {
                     codes[glyph] = u32::from(unit);
@@ -2153,12 +2281,7 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
         let offsets = if !glyphs.is_empty() && glyphs.len() == advances.len() {
             let font = &shaper.fonts[font_k];
             let positions = shaping::position(tables(font), shaping::script_tag(item.analysis.script()), [0; 4], shaping::default_gpos(item.analysis.script()), &glyphs);
-            let offsets = shaping::placements(&positions, &glyphs, item.analysis.reversed(), &mut advances, font_scale(font));
-            // A hidden hotkey prefix stays of no width.
-            for &g in &hidden_glyphs {
-                advances[g] = 0;
-            }
-            offsets
+            shaping::placements(&positions, &glyphs, item.analysis.reversed(), &mut advances, font_scale(font))
         } else {
             vec![(0, 0); advances.len()]
         };
@@ -2170,7 +2293,7 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
             for (start, count, range) in clusters(&shaped.clusters, shaped.glyphs.len(), item.analysis.reversed()) {
                 let g = range.start;
                 let (Some(&glyph), Some(&unit)) = (shaped.glyphs.get(g), piece.get(start)) else { continue };
-                let own = shaper.glyph_at.get(&(item.pos + start)).is_some_and(|l| l.font == glyph.font && l.glyph == glyph.glyph);
+                let own = shaper.glyph_at.get(&kept[start]).is_some_and(|l| l.font == glyph.font && l.glyph == glyph.glyph);
                 let code = u32::from(unit);
                 if glyph.visible && shaped.visattrs[g] & ZERO_WIDTH == 0 && gdi::mixed::kept_byte(code, count == 1 && range.len() == 1, own, offsets[g]).is_some() {
                     codes[g] = code;
@@ -2193,6 +2316,21 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
                     advances[glyph] = tab_width(&tabs.0, tabs.1, tabs.2, average, before);
                 }
             }
+        }
+        // Every character of the item in a cluster: a hidden prefix in
+        // the one of the character after it.
+        if kept.len() != end - item.pos {
+            let mut all = vec![0u16; end - item.pos];
+            let mut next = shaped.clusters.last().copied().unwrap_or(0);
+            let mut at = kept.len();
+            for i in (item.pos..end).rev() {
+                if at > 0 && kept[at - 1] == i {
+                    at -= 1;
+                    next = shaped.clusters[at];
+                }
+                all[i - item.pos] = next;
+            }
+            shaped.clusters = all;
         }
         // piDx: the caller's widths.
         if let Some(dx) = dx {
@@ -2223,17 +2361,23 @@ pub fn shape_gdi_line_with(linked: &ttfont::Linked, units: &[u16], how: &crate::
         return None;
     }
     let controls = Controls { control: Some(how.control), state: Some((how.state & !0x1F) | u16::from(rtl)) };
-    let items = itemize_classes(units, &controls, how.classes);
+    // DrawText's prefixes: hidden, as SSA_HOTKEY's.
+    let hidden: Vec<bool> = match how.hidden {
+        Some(hidden) => hidden.iter().copied().chain(core::iter::repeat(false)).take(units.len()).collect(),
+        None => vec![false; units.len()],
+    };
+    let items = itemize_hidden(units, &hidden, &controls, how.classes);
     let text = substituted_text(units, &items);
     let glyph_at: HashMap<usize, LinkedGlyph> = linked.starts.iter().zip(&linked.glyphs).map(|(&start, &g)| (start, g)).collect();
     let shaper = Shaper { fonts: &linked.fonts, glyph_at, raster: None, face_kept: None };
     let flags = SSA_GLYPHS | SSA_FALLBACK;
-    let runs = shape_items(&shaper, &text, &items, flags, &vec![false; units.len()], &(Vec::new(), 0, 0), dx);
+    let runs = shape_items(&shaper, &text, &items, flags, &hidden, &(Vec::new(), 0, 0), dx);
     let levels: Vec<u8> = items.iter().map(|it| it.analysis.level()).collect();
     let visual = layout(&levels).0;
-    let analysis = StringAnalysis { hdc: 0, flags, text: units.to_vec(), items, runs, fonts: Vec::new(), visual, size: (0, 0), invalid: false, hotkey: None, raster: None, outline: false };
+    let analysis = StringAnalysis { hdc: 0, flags, text: units.to_vec(), items, runs, fonts: Vec::new(), visual, size: (0, 0), invalid: false, hotkey: None, hidden, raster: None, outline: false };
     let (glyphs, advances, offsets, owners, _) = visual_glyphs(&analysis);
     let widths = (0..analysis.items.len()).flat_map(|k| analysis.item_widths(k)).collect();
+    let edges = analysis.edges();
     let mut levels = vec![u8::from(rtl); units.len()];
     for (k, item) in analysis.items.iter().enumerate() {
         let end = analysis.item_end(k);
@@ -2255,7 +2399,7 @@ pub fn shape_gdi_line_with(linked: &ttfont::Linked, units: &[u16], how: &crate::
             })
         })
         .collect();
-    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths, levels, classes, rises: Vec::new(), kinds })
+    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths, edges, levels, classes, rises: Vec::new(), kinds })
 }
 
 /// GetCharacterPlacement's class of a character (lpClass, GCPCLASS_*) by
@@ -2394,7 +2538,9 @@ fn visual_glyphs(analysis: &StringAnalysis) -> VisualGlyphs {
                 owner[g] = analysis.items[item].pos + start;
             }
         }
-        glyphs.extend(run.shaped.glyphs.iter().zip(&run.shaped.visattrs).map(|(g, &attr)| LinkedGlyph { visible: g.visible && attr & ZERO_WIDTH == 0, ..*g }));
+        // (A blank is a glyph that is not `visible`; a mark's fZeroWidth
+        // leaves it drawn.)
+        glyphs.extend(run.shaped.glyphs.iter().copied());
         advances.extend_from_slice(&run.advances);
         offsets.extend_from_slice(&run.offsets);
         owners.extend(owner);
@@ -2505,7 +2651,7 @@ fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> Option<gfx::Rect> {
 pub type TextRuns = Vec<(Vec<u16>, Vec<i32>)>;
 
 fn metafile_runs(s: &mut StringAnalysis) -> TextRuns {
-    let (hidden, _) = if s.flags & SSA_HOTKEYONLY != 0 { hotkey_prefixes(&s.text) } else { (vec![false; s.text.len()], None) };
+    let hidden = s.hidden.clone();
     s.visual
         .iter()
         .map(|&item| {
@@ -2518,6 +2664,13 @@ fn metafile_runs(s: &mut StringAnalysis) -> TextRuns {
             chars.into_iter().unzip()
         })
         .collect()
+}
+
+/// ScriptCPtoX's and ScriptXtoCP's caret units: a cluster with a
+/// diacritic glyph is the one with a combining mark (the calls have no
+/// text).
+fn api_caret_units(clusters: &[u16], visattrs: &[u16], advances: &[i32], analysis: Analysis) -> Vec<CaretUnit> {
+    caret_units(clusters, advances, analysis.reversed(), |_, _, glyphs| whole_cluster(analysis.script(), visattrs.get(glyphs).is_some_and(|v| v.iter().any(|&a| a & DIACRITIC != 0))))
 }
 
 /// ExtTextOutW(ETO_IGNORELANGUAGE) of each run from `x`, one call per
@@ -2560,20 +2713,11 @@ fn write_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, 
     ok
 }
 
-/// The hotkey's underline in the visual glyphs: its left (from the
-/// string's) and width, the advances of the hotkey character's glyphs.
-pub fn hotkey_span(owners: &[usize], advances: &[i32], hotkey: usize) -> Option<(i32, i32)> {
-    let first = owners.iter().position(|&o| o == hotkey)?;
-    let left = advances[..first].iter().sum();
-    let width = owners.iter().zip(advances).filter(|(&o, _)| o == hotkey).map(|(_, &a)| a).sum();
-    Some((left, width))
-}
-
 #[allow(clippy::too_many_arguments)]
 fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (ssa, x, y, options, rect_at, min_sel, max_sel, disabled) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32, a[4], a[5] as u32 as i32, a[6] as u32 as i32, a[7] != 0);
     let Some(Some((hdc, flags, fonts, (glyphs, advances, offsets, owners, codes), hotkey, raster, outline))) = with_string(ctx, ssa, |s| {
-        (s.flags & SSA_GLYPHS != 0).then(|| (s.hdc, s.flags, s.fonts.clone(), visual_glyphs(s), s.hotkey, s.raster, s.outline))
+        (s.flags & SSA_GLYPHS != 0).then(|| (s.hdc, s.flags, s.fonts.clone(), visual_glyphs(s), s.hotkey.and_then(|h| Some((h, s.hotkey_span(h)?))), s.raster, s.outline))
     }) else {
         return E_INVALIDARG;
     };
@@ -2609,8 +2753,8 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
     // The hotkey's underline, as DrawText draws a prefixed character's:
     // a line of the text colour under its cell, a pixel below the
     // baseline.
-    let hotkey_code = hotkey.and_then(|h| with_string(ctx, ssa, |s| analyzer::code_points(&s.text[h.min(s.text.len())..]).first().map_or(0, |p| p.1))).unwrap_or(0);
-    if let Some((left, width)) = hotkey.and_then(|h| hotkey_span(&owners, &advances, h)).map(|span| crate::win32::lpk::underline_span(span, hotkey_code)) {
+    let hotkey_code = hotkey.and_then(|(h, _)| with_string(ctx, ssa, |s| analyzer::code_points(&s.text[h.min(s.text.len())..]).first().map_or(0, |p| p.1))).unwrap_or(0);
+    if let Some((left, width)) = hotkey.map(|(_, span)| crate::win32::lpk::underline_span(span, hotkey_code)) {
         let (ascent, height) = match raster {
             Some(ascent) => (ascent, with_string(ctx, ssa, |s| s.size.1).unwrap_or(0)),
             None => (font.text_metrics().ascent, font.text_metrics().height),
@@ -2893,7 +3037,7 @@ fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, 
     let compose: Option<&dyn Fn(usize, u32) -> u16> = if analysis.no_glyph_index() { None } else { Some(&composed) };
     let logical = shape_logical_with(text, analysis, font.glyph(0x20), compose, |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
     if analysis.no_glyph_index() {
-        return Ok((display_zero_width(finish(logical, analysis), text, analysis, |c| c as u16), Vec::new()));
+        return Ok((display_zero_width(finish(logical.unclassed(), analysis), text, analysis, |c| c as u16), Vec::new()));
     }
     let t = tables(font);
     if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub) {
@@ -2914,7 +3058,7 @@ pub fn display_zero_width(mut shaped: Shaped, text: &[u16], analysis: Analysis, 
     for (i, &unit) in text.iter().enumerate() {
         let Some(&g) = shaped.clusters.get(i) else { continue };
         let g = usize::from(g);
-        if g < shaped.glyphs.len() && shaped.visattrs[g] & ZERO_WIDTH != 0 && unit != 0x09 {
+        if g < shaped.glyphs.len() && shaped.visattrs[g] & ZERO_WIDTH != 0 && !shaped.glyphs[g].visible && unit != 0x09 {
             shaped.visattrs[g] &= !ZERO_WIDTH;
             shaped.glyphs[g] = LinkedGlyph { font: 0, glyph: glyph_of(u32::from(unit)), visible: true };
         }
@@ -3618,10 +3762,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "ScriptCPtoX" => {
             let (chars, glyphs) = (int(a[2]).max(0) as usize, int(a[3]).max(0) as usize);
             let clusters = read_u16s(memory, a[4], chars);
+            let visattrs = read_u16s(memory, a[5], glyphs);
             let advances = read_i32s(memory, a[6], glyphs);
             let analysis = Analysis(if a[7] != 0 { read_u32(memory, a[7]) } else { 0 });
-            let widths = logical_widths(&clusters, &advances, analysis.reversed());
-            write_u32(memory, a[8], cp_to_x(int(a[0]), a[1] != 0, &widths, analysis.reversed()) as u32);
+            let units = api_caret_units(&clusters, &visattrs, &advances, analysis);
+            write_u32(memory, a[8], cp_to_x(int(a[0]), a[1] != 0, &units, analysis.reversed()) as u32);
             u64::from(S_OK)
         }
         // (iX, cChars, cGlyphs, clusters, visattrs, advances, psa, &cp,
@@ -3629,10 +3774,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "ScriptXtoCP" => {
             let (chars, glyphs) = (int(a[1]).max(0) as usize, int(a[2]).max(0) as usize);
             let clusters = read_u16s(memory, a[3], chars);
+            let visattrs = read_u16s(memory, a[4], glyphs);
             let advances = read_i32s(memory, a[5], glyphs);
             let analysis = Analysis(if a[6] != 0 { read_u32(memory, a[6]) } else { 0 });
-            let widths = logical_widths(&clusters, &advances, analysis.reversed());
-            let (cp, trailing) = x_to_cp(int(a[0]), &widths, analysis.reversed());
+            let units = api_caret_units(&clusters, &visattrs, &advances, analysis);
+            let (cp, trailing) = x_to_cp(int(a[0]), &units, analysis.reversed(), far_edge_inside(analysis.script()));
             write_u32(memory, a[7], cp as u32);
             write_u32(memory, a[8], trailing as u32);
             u64::from(S_OK)

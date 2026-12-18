@@ -3028,8 +3028,40 @@ impl LineFont {
     fn width(&self, ctx: &ApiContext, units: &[u16]) -> i32 {
         match self {
             LineFont::Bitmap(face, _) if !crate::win32::ttfont::beyond_bitmap(units) => face.text_width(&crate::win32::unicode::wide_to_ansi(units)),
-            _ => self.advances(ctx, units).iter().sum(),
+            _ => match self.line(ctx, units, None, false) {
+                Some(line) => line.width(),
+                None => self.advances(ctx, units).iter().sum(),
+            },
         }
+    }
+
+    /// A line as DrawText draws and measures it in a TrueType font: every
+    /// line shaped as Uniscribe's ScriptStringAnalyse(SSA_GLYPHS |
+    /// SSA_FALLBACK) shapes it, plain Latin text too, with the font's
+    /// kerning and ligatures; the prefixed character (`prefix`, its
+    /// place in `units`) with a hidden '&' before it as SSA_HOTKEY has
+    /// one (`prefixed`). None on a bitmap face, with
+    /// SetTextCharacterExtra's spacing, or when no shaper is registered:
+    /// then a character after another, as TextOut.
+    ///
+    /// Measured on Windows (#853, run 50334625634, scripts/windows-oracle/
+    /// uspprobe.c's `kern` lines): in DejaVu Sans DrawTextW of "File",
+    /// with DT_NOPREFIX or without, is not TextOutW's pixels (ink
+    /// 11..48 against 11..50) but ScriptStringOut's, and DT_CALCRECT
+    /// gives 39 where GetTextExtentPoint32W gives 41 (F kerned to i);
+    /// "AV" 30 for 32, "To" 25 for 29; "office" is drawn with the ffi
+    /// ligature, and in Carlito is 73 wide for 74. In Tahoma, which
+    /// kerns none of these, and in the System font, DrawTextW's pixels
+    /// are TextOutW's.
+    fn line(&self, ctx: &ApiContext, units: &[u16], prefix: Option<usize>, rtl: bool) -> Option<crate::win32::lpk::Line> {
+        let LineFont::TrueType(font, attrs) = self else { return None };
+        if units.is_empty() || attrs.char_extra != 0 {
+            return None;
+        }
+        let (text, hidden) = prefixed(units, prefix);
+        let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, &text);
+        let how = crate::win32::lpk::Shaping { rtl, force: true, hidden: hidden.as_deref(), ..Default::default() };
+        crate::win32::lpk::shape_with(&linked, &text, &how)
     }
 
     /// A line as DrawText draws it (`text_line_dir`) when it is shaped
@@ -3064,6 +3096,36 @@ impl LineFont {
             }
         }
     }
+}
+
+/// A DrawText line with its prefix put back: a '&' before the prefixed
+/// character (`prefix`, its place in `units`), and which code units are
+/// that hidden prefix (none without one).
+pub fn prefixed(units: &[u16], prefix: Option<usize>) -> (Vec<u16>, Option<Vec<bool>>) {
+    match prefix.filter(|&p| p < units.len()) {
+        Some(p) => {
+            let mut text = units.to_vec();
+            text.insert(p, u16::from(b'&'));
+            let mut hidden = vec![false; text.len()];
+            hidden[p] = true;
+            (text, Some(hidden))
+        }
+        None => (units.to_vec(), None),
+    }
+}
+
+/// Where DrawText's prefix underline goes in a shaped line whose
+/// hidden prefix is code unit `prefix` (`prefixed`): its left, from the
+/// line's, and width. From the prefix's leading edge to the prefixed
+/// character's trailing one, as Uniscribe's SSA_HOTKEY underlines
+/// (Windows, #853 and #850, run 50334625634: ScriptStringOut with
+/// SSA_HOTKEY draws DrawTextW's very pixels for every string tried),
+/// and for a right-to-left letter a pixel to the right
+/// (`lpk::underline_span`).
+pub fn prefix_underline(line: &crate::win32::lpk::Line, text: &[u16], prefix: usize) -> Option<(i32, i32)> {
+    let (a, b) = (line.edges.get(prefix)?.0, line.edges.get(prefix + 1)?.1);
+    let code = crate::win32::fontlink::code_points(&text[prefix + 1..]).first().map_or(0, |p| p.1);
+    Some(crate::win32::lpk::underline_span((a.min(b), (a - b).abs()), code))
 }
 
 /// Win32 `DrawTextA`, shared with USER32. Returns the text height.
@@ -3205,6 +3267,11 @@ pub fn draw_text_wide(
         if position >= line.len() {
             return None;
         }
+        // A TrueType font's line: shaped with its hidden prefix.
+        if let Some(shaped) = font.line(ctx, line, Some(position), rtl) {
+            let (text, _) = prefixed(line, Some(position));
+            return prefix_underline(&shaped, &text, position);
+        }
         if let Some((owners, advances)) = font.shaped(ctx, line, rtlrun::reading(dc_mirrored, rtl, line)) {
             let code = crate::win32::fontlink::code_points(&line[position..]).first().map_or(0, |p| p.1);
             return crate::win32::lpk::cluster_span(&owners, &advances, position).map(|span| crate::win32::lpk::underline_span(span, code));
@@ -3234,10 +3301,27 @@ pub fn draw_text_wide(
     let mirror_shift = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| mirror::draw_text_shift(&dc.attrs));
     let mut line_y = y;
     for (line, underline) in &lines {
-        let line_width = font.width(ctx, line);
+        // A TrueType font's line as Uniscribe shapes it (`LineFont::line`),
+        // its prefix hidden in it; else as TextOut draws it.
+        let shaped = font.line(ctx, line, underline.filter(|&p| p < line.len()), rtl);
+        let line_width = shaped.as_ref().map_or_else(|| font.width(ctx, line), |l| l.width());
         let x = x_of(line_width) + mirror_shift;
-        text_line_dir(ctx, memory, hdc, x, line_y, line, clip, format & DT_RTLREADING != 0);
-        if let Some((left, width)) = underline.and_then(|p| underline_at(line, p)) {
+        match (&shaped, &font) {
+            (Some(shaped), LineFont::TrueType(_, attrs)) => {
+                // From the cell's top left, the current position left alone.
+                let mut attrs = attrs.clone();
+                attrs.text_align = 0;
+                let run = crate::win32::ttfont::layout_shaped(shaped, &attrs, x, line_y);
+                let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+                crate::win32::ttfont::draw_run(ctx, memory, hdc, options, clip, &run);
+            }
+            _ => text_line_dir(ctx, memory, hdc, x, line_y, line, clip, rtl),
+        }
+        let under = underline.and_then(|p| match &shaped {
+            Some(shaped) if p < line.len() => prefix_underline(shaped, &prefixed(line, Some(p)).0, p),
+            _ => underline_at(line, p),
+        });
+        if let Some((left, width)) = under {
             with_dc(ctx, memory, hdc, |target, dctx| {
                 let device_clip = match clip {
                     Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
@@ -6476,6 +6560,28 @@ mod tests {
     /// #550: GetTextMetrics' tmAveCharWidth is each raster face's own
     /// average width (dfAvgWidth): 7 for the System font (its "x" is 8),
     /// 5, 7 and 8 for MS Sans Serif 8, 10 and 12.
+    /// DrawText's hidden prefix in a shaped line (#853, #850): put back
+    /// before the prefixed character, and the underline from its leading
+    /// edge to the character's trailing one. Windows (run 50334625634,
+    /// DejaVu Sans): "F&ile", F 0..12, the '&' 12..15 and i 15..19 of
+    /// one cluster, is underlined 12..18 from the line's left; "s&alam",
+    /// the '&' 29..24 and lam 24..19 of lam-alef's cluster, 20..29 (a
+    /// right-to-left letter's cell a pixel to the right).
+    #[test]
+    fn a_prefix_is_put_back_and_underlined_by_its_edges() {
+        let w = |t: &str| t.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(prefixed(&w("File"), Some(1)), (w("F&ile"), Some(vec![false, true, false, false, false])));
+        assert_eq!(prefixed(&w("File"), None), (w("File"), None));
+        assert_eq!(prefixed(&w("File"), Some(9)), (w("File"), None));
+        let line = crate::win32::lpk::Line { edges: vec![(0, 12), (12, 15), (15, 19), (19, 25), (25, 39)], ..Default::default() };
+        assert_eq!(prefix_underline(&line, &w("F&ile"), 1), Some((12, 7)));
+        let text = w("\u{633}&\u{644}\u{627}\u{645}");
+        let line = crate::win32::lpk::Line { edges: vec![(49, 29), (29, 24), (24, 19), (19, 15), (15, 0)], ..Default::default() };
+        assert_eq!(prefix_underline(&line, &text, 1), Some((20, 10)));
+        // A prefix that ends the line has no character to underline.
+        assert_eq!(prefix_underline(&line, &text, 4), None);
+    }
+
     #[test]
     fn get_text_metrics_gives_a_raster_fonts_own_average_width() {
         let metric = |font: &LogFont, index: usize| {

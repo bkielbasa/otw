@@ -153,33 +153,127 @@ fn logical_widths_share_a_clusters_advance() {
     assert_eq!(logical_widths(&[0, 1, 1], &[4, 10], false), [4, 5, 5]);
     // Right to left: a character's cluster is its rightmost glyph.
     assert_eq!(logical_widths(&[1, 0], &[3, 7], true), [7, 3]);
+    // As Windows shares them (#850, run 50334625634, DejaVu Sans,
+    // ScriptGetLogicalWidths): each character ends at floor((k + 1) W / n)
+    // from the cluster's first, right to left too.
+    // "office": o, the ffi ligature (23), c, e.
+    assert_eq!(logical_widths(&[0, 1, 1, 1, 2, 3], &[14, 23, 13, 14], false), [14, 7, 8, 8, 13, 14]);
+    // lam fatha alef: the mark's glyph and the ligature (14).
+    assert_eq!(logical_widths(&[1, 1, 1], &[0, 14], true), [4, 5, 5]);
+    // shin dagesh qamats lamed: lamed 12; the marks; shin 16.
+    assert_eq!(logical_widths(&[3, 3, 3, 0], &[12, 0, 0, 16], true), [5, 5, 6, 12]);
+    // beh fatha beh, and with a shadda (one glyph for both marks).
+    assert_eq!(logical_widths(&[2, 2, 0], &[24, 0, 7], true), [3, 4, 24]);
+    assert_eq!(logical_widths(&[2, 2, 2, 0], &[24, 0, 7], true), [2, 2, 3, 24]);
+}
+
+/// Each character a caret unit of its own, these wide.
+fn plain_units(widths: &[i32]) -> Vec<CaretUnit> {
+    let mut at = 0;
+    widths
+        .iter()
+        .enumerate()
+        .map(|(start, &width)| {
+            at += width;
+            CaretUnit::alone(start, 1, at - width, width)
+        })
+        .collect()
 }
 
 #[test]
 fn cp_to_x_and_back_left_to_right() {
-    let widths = [10, 10, 10];
-    assert_eq!(cp_to_x(1, false, &widths, false), 10);
-    assert_eq!(cp_to_x(1, true, &widths, false), 20);
-    assert_eq!(cp_to_x(3, false, &widths, false), 30);
-    assert_eq!(cp_to_x(-1, false, &widths, false), 0);
-    assert_eq!(x_to_cp(-1, &widths, false), (-1, 1));
-    assert_eq!(x_to_cp(0, &widths, false), (0, 0));
-    assert_eq!(x_to_cp(4, &widths, false), (0, 0));
-    assert_eq!(x_to_cp(5, &widths, false), (0, 1));
-    assert_eq!(x_to_cp(12, &widths, false), (1, 0));
-    assert_eq!(x_to_cp(30, &widths, false), (3, 0));
+    let units = plain_units(&[10, 10, 10]);
+    assert_eq!(cp_to_x(1, false, &units, false), 10);
+    assert_eq!(cp_to_x(1, true, &units, false), 20);
+    assert_eq!(cp_to_x(3, false, &units, false), 30);
+    assert_eq!(cp_to_x(-1, false, &units, false), 0);
+    assert_eq!(x_to_cp(-1, &units, false, false), (-1, 1));
+    assert_eq!(x_to_cp(0, &units, false, false), (0, 0));
+    assert_eq!(x_to_cp(4, &units, false, false), (0, 0));
+    assert_eq!(x_to_cp(5, &units, false, false), (0, 1));
+    assert_eq!(x_to_cp(12, &units, false, false), (1, 0));
+    assert_eq!(x_to_cp(30, &units, false, false), (3, 0));
 }
 
 #[test]
 fn cp_to_x_and_back_right_to_left() {
-    let widths = [10, 10, 10];
-    assert_eq!(cp_to_x(0, false, &widths, true), 30);
-    assert_eq!(cp_to_x(0, true, &widths, true), 20);
-    assert_eq!(cp_to_x(2, true, &widths, true), 0);
-    assert_eq!(x_to_cp(29, &widths, true), (0, 0));
-    assert_eq!(x_to_cp(21, &widths, true), (0, 1));
-    assert_eq!(x_to_cp(-1, &widths, true), (3, 0));
-    assert_eq!(x_to_cp(30, &widths, true), (-1, 1));
+    let units = plain_units(&[10, 10, 10]);
+    assert_eq!(cp_to_x(0, false, &units, true), 30);
+    assert_eq!(cp_to_x(0, true, &units, true), 20);
+    assert_eq!(cp_to_x(2, true, &units, true), 0);
+    assert_eq!(x_to_cp(29, &units, true, false), (0, 0));
+    assert_eq!(x_to_cp(21, &units, true, false), (0, 1));
+    assert_eq!(x_to_cp(-1, &units, true, false), (3, 0));
+    // A right-to-left character has its right edge's pixel, not its left
+    // one's (Windows: x 0 of a right-to-left run is past its end, and x
+    // at its width its first character).
+    assert_eq!(x_to_cp(0, &units, true, false), (3, 0));
+    assert_eq!(x_to_cp(30, &units, true, false), (0, 0));
+    assert_eq!(x_to_cp(31, &units, true, false), (-1, 1));
+}
+
+/// ScriptCPtoX's edges and ScriptXtoCP's answers for x from -1 to the
+/// run's width, as the windows-oracle printed them (`cp/trailing`).
+fn edges_and_hits(units: &[CaretUnit], reversed: bool) -> (Vec<(i32, i32)>, String) {
+    // (A whole cluster's script is one with fNeedsCaretInfo here.)
+    let inclusive = units.iter().any(|u| u.count > 1);
+    let chars: usize = units.iter().map(|u| u.count).sum();
+    let total: i32 = units.iter().map(|u| u.width).sum();
+    let edges = (0..chars as i32).map(|cp| (cp_to_x(cp, false, units, reversed), cp_to_x(cp, true, units, reversed))).collect();
+    let hits: Vec<String> = (-1..=total).map(|x| x_to_cp(x, units, reversed, inclusive)).map(|(cp, trailing)| format!("{cp}/{trailing}")).collect();
+    (edges, hits.join(" "))
+}
+
+/// What Windows answers inside clusters (#850, run 50334625634,
+/// scripts/windows-oracle/uspprobe.c's `edges DejaVu Sans ...` lines:
+/// ScriptCPtoX and ScriptXtoCP, and ScriptStringCPtoX and
+/// ScriptStringXtoCP the same).
+#[test]
+fn clusters_are_shared_or_whole_as_windows_has_them() {
+    let split = |_: usize, _: usize, _: core::ops::Range<usize>| false;
+    let whole = |_: usize, _: usize, _: core::ops::Range<usize>| true;
+    // beh fatha beh: beh.fina 24, the fatha, beh.init 7; Arabic's
+    // clusters are shared, the larger part on the right.
+    let (edges, hits) = edges_and_hits(&caret_units(&[2, 2, 0], &[24, 0, 7], true, split), true);
+    assert_eq!(edges, [(31, 27), (27, 24), (24, 0)]);
+    assert_eq!(hits, "3/0 3/0 2/1 2/1 2/1 2/1 2/1 2/1 2/1 2/1 2/1 2/1 2/1 2/1 2/0 2/0 2/0 2/0 2/0 2/0 2/0 2/0 2/0 2/0 2/0 2/0 1/1 1/0 1/0 0/1 0/1 0/0 0/0");
+    // beh fatha shadda beh: 7 among three.
+    let (edges, hits) = edges_and_hits(&caret_units(&[2, 2, 2, 0], &[24, 0, 7], true, split), true);
+    assert_eq!(edges, [(31, 28), (28, 26), (26, 24), (24, 0)]);
+    assert!(hits.ends_with("3/0 2/1 2/0 1/1 1/0 0/1 0/0 0/0"), "{hits}");
+    // lam fatha alef: one ligature and its mark.
+    let (edges, hits) = edges_and_hits(&caret_units(&[1, 1, 1], &[0, 14], true, split), true);
+    assert_eq!(edges, [(14, 9), (9, 4), (4, 0)]);
+    assert_eq!(hits, "3/0 3/0 2/1 2/1 2/0 2/0 1/1 1/1 1/1 1/0 1/0 0/1 0/1 0/0 0/0 0/0");
+    // salam: meem, lam-alef, seen.
+    let (edges, hits) = edges_and_hits(&caret_units(&[2, 1, 1, 0], &[15, 14, 20], true, split), true);
+    assert_eq!(edges, [(49, 29), (29, 22), (22, 15), (15, 0)]);
+    assert_eq!(
+        hits,
+        "4/0 4/0 3/1 3/1 3/1 3/1 3/1 3/1 3/1 3/0 3/0 3/0 3/0 3/0 3/0 3/0 3/0 2/1 2/1 2/1 2/0 2/0 2/0 2/0 1/1 1/1 1/1 1/0 1/0 1/0 1/0 0/1 0/1 0/1 0/1 0/1 0/1 0/1 0/1 0/1 0/1 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0"
+    );
+    // "office": the ffi ligature shared from the left.
+    let (edges, hits) = edges_and_hits(&caret_units(&[0, 1, 1, 1, 2, 3], &[14, 23, 13, 14], false, split), false);
+    assert_eq!(edges, [(0, 14), (14, 21), (21, 29), (29, 37), (37, 50), (50, 64)]);
+    assert!(hits.starts_with("-1/1 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/1 0/1 0/1 0/1 0/1 0/1 0/1 1/0 1/0 1/0 1/0 1/1 1/1 1/1 1/1 2/0"), "{hits}");
+    assert!(hits.ends_with("5/1 6/0"), "{hits}");
+    // Hebrew: shin dagesh lamed. The cluster is whole: both characters
+    // have its edges, and its trailing half answers 2 characters.
+    let (edges, hits) = edges_and_hits(&caret_units(&[2, 2, 0], &[12, 0, 16], true, whole), true);
+    assert_eq!(edges, [(28, 12), (28, 12), (12, 0)]);
+    assert_eq!(hits, "3/0 2/1 2/1 2/1 2/1 2/1 2/1 2/1 2/0 2/0 2/0 2/0 2/0 2/0 0/2 0/2 0/2 0/2 0/2 0/2 0/2 0/2 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0");
+    // "x acute": a letter and its mark, left to right.
+    let (edges, hits) = edges_and_hits(&caret_units(&[0, 0], &[15, 0], false, whole), false);
+    assert_eq!(edges, [(0, 15), (0, 15)]);
+    assert_eq!(hits, "-1/1 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/2 0/2 0/2 0/2 0/2 0/2 0/2 2/0");
+    // Which clusters are whole: the scripts with fNeedsCaretInfo, and a
+    // letter with its marks outside the complex scripts ("x acute", and
+    // "a acute" that is one glyph: 0..14 both); Arabic's never.
+    assert!(whole_cluster(HEBREW, true) && whole_cluster(HEBREW, false));
+    assert!(whole_cluster(THAI, false) && whole_cluster(DEVANAGARI, false));
+    assert!(whole_cluster(LATIN, true) && !whole_cluster(LATIN, false));
+    assert!(!whole_cluster(ARABIC, true) && !whole_cluster(ARABIC, false));
+    assert!(far_edge_inside(HEBREW) && !far_edge_inside(ARABIC));
 }
 
 #[test]
@@ -758,21 +852,6 @@ fn a_hidden_prefix_is_in_the_item_of_the_character_after_it() {
 }
 
 #[test]
-fn a_hidden_prefix_shares_the_width_of_the_character_after_it() {
-    let (hidden, _) = hotkey_prefixes(&w("&File"));
-    let mut widths = vec![0, 10, 5, 5, 10];
-    share_with_prefixes(&mut widths, &hidden);
-    assert_eq!(widths, [5, 5, 5, 5, 10]);
-    let mut widths = vec![4, 0, 9];
-    share_with_prefixes(&mut widths, &[false, true, false]);
-    assert_eq!(widths, [4, 4, 5]);
-    // A prefix that ends the item has nothing to share.
-    let mut widths = vec![7, 0];
-    share_with_prefixes(&mut widths, &[false, true]);
-    assert_eq!(widths, [7, 0]);
-}
-
-#[test]
 fn hotkey_prefixes_are_drawtexts() {
     assert_eq!(hotkey_prefixes(&w("&File")), (vec![true, false, false, false, false], Some(1)));
     // "&&" is a '&'; a '&' at the end is drawn.
@@ -803,10 +882,6 @@ fn logical_widths_given_become_the_clusters_advances() {
 #[test]
 fn raster_glyphs_are_drawn_as_their_characters_at_their_advances() {
     assert_eq!(raster_units(&[0x41, 0, 0x1F600], &[7, 3, 10]), (vec![0x41, 0x20, 0xD83D, 0xDE00], vec![7, 3, 10, 0]));
-    // The hotkey's underline under its glyphs.
-    assert_eq!(hotkey_span(&[0, 1, 2, 3], &[0, 9, 5, 6], 1), Some((0, 9)));
-    assert_eq!(hotkey_span(&[0, 1, 1, 2], &[4, 3, 2, 6], 1), Some((4, 5)));
-    assert_eq!(hotkey_span(&[0, 1], &[4, 3], 5), None);
 }
 
 fn analyse_with(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, len: u32, flags: u32, width: i32, control: u32, state: u32, dx: u32) -> u32 {

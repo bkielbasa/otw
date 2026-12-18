@@ -1052,3 +1052,217 @@ fn exttextoutw_pdy_rises_on_a_bitmap_face() {
     assert_eq!(top(&pc, 4 + 12, 4 + 48) + 5, top(&pd, 4 + 12, 4 + 48), "the rest 5 higher");
     assert_eq!(top(&pc, 4, 4 + 11), top(&pd, 4, 4 + 11), "a where it was");
 }
+
+/// ScriptStringAnalyse(SSA_GLYPHS | SSA_FALLBACK | `flags`) of the text
+/// at 0x1000: the analysis.
+fn analysed(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, len: u32, flags: u32) -> u32 {
+    let hr = usp(ctx, memory, "ScriptStringAnalyse", &[hdc, 0x1000, len, len * 2 + 16, u32::MAX, SSA_GLYPHS | SSA_FALLBACK | flags, 0, 0, 0, 0, 0, 0, 0x800]);
+    assert_eq!(hr, S_OK);
+    memory.read_u32(0x800).unwrap()
+}
+
+/// An analysis' width, logical widths and each character's leading and
+/// trailing edge.
+fn measures(ctx: &ApiContext, memory: &mut Sparse, ssa: u32, len: u32) -> (i32, Vec<i32>, Vec<(i32, i32)>) {
+    let size = usp(ctx, memory, "ScriptString_pSize", &[ssa]);
+    let width = memory.read_u32(size).unwrap() as i32;
+    assert_eq!(usp(ctx, memory, "ScriptStringGetLogicalWidths", &[ssa, 0xA00]), S_OK);
+    let widths = (0..len).map(|i| memory.read_u32(0xA00 + i * 4).unwrap() as i32).collect();
+    let mut edge = |cp: u32, trailing: u32| {
+        assert_eq!(usp(ctx, memory, "ScriptStringCPtoX", &[ssa, cp, trailing, 0x900]), S_OK);
+        memory.read_u32(0x900).unwrap() as i32
+    };
+    let edges = (0..len).map(|cp| (edge(cp, 0), edge(cp, 1))).collect();
+    (width, widths, edges)
+}
+
+/// DrawTextW with DT_CALCRECT: the width it gives the rectangle.
+fn calc_width(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, len: u32, flags: u32) -> i32 {
+    const DT_CALCRECT: u32 = 0x400;
+    rect(memory, [4, 8, 300, 40]);
+    user(ctx, memory, "DrawTextW", &[hdc, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP | DT_CALCRECT | flags]);
+    memory.read_u32(0x988).unwrap() as i32 - 4
+}
+
+/// DrawTextW shapes every line of a TrueType font as Uniscribe does,
+/// plain Latin text too (#853). Windows, run 50334625634, DejaVu Sans at
+/// 24: DrawTextW of "File" (with DT_NOPREFIX or without) is not
+/// TextOutW's pixels (ink 11..48 against 11..50) but
+/// ScriptStringOut(SSA_GLYPHS | SSA_FALLBACK)'s, and DT_CALCRECT gives
+/// 39 where GetTextExtentPoint32W gives 41: F is kerned to i. "office"
+/// is drawn with the ffi ligature (TextOutW: three letters).
+#[test]
+fn drawtextw_of_latin_text_is_scriptstringouts_kerned_and_ligated() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    for text in ["File", "AV", "To", "office"] {
+        let Some((a, b)) = pair(&ctx, &mut memory, "DejaVu Sans", 24) else { return };
+        let c = dc_with(&ctx, &mut memory, "DejaVu Sans", 24).unwrap();
+        let len = put(&mut memory, 0x1000, text);
+        let plain = extent(&ctx, &mut memory, a, len);
+        rect(&mut memory, [4, 8, 300, 40]);
+        user(&ctx, &mut memory, "DrawTextW", &[a, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX]);
+        let shaped = script_string_out(&ctx, &mut memory, b, len);
+        gdi(&ctx, &mut memory, "TextOutW", &[c, 4, 8, 0x1000, len]);
+        let (pa, pb, pc) = (pixels(&ctx, &mut memory, a), pixels(&ctx, &mut memory, b), pixels(&ctx, &mut memory, c));
+        assert!(inked(&pa));
+        assert_eq!(pa, pb, "{text}: DrawTextW draws ScriptStringOut's pixels");
+        assert_ne!(pa, pc, "{text}: not TextOutW's");
+        // Measured as it is drawn.
+        assert_eq!(calc_width(&ctx, &mut memory, a, len, DT_NOPREFIX), shaped, "{text}: DT_CALCRECT");
+        assert_eq!(calc_width(&ctx, &mut memory, a, len, 0), shaped, "{text}: DT_CALCRECT without DT_NOPREFIX");
+        if text != "office" {
+            assert!(shaped < plain, "{text}: kerned, {shaped} against GetTextExtentPoint32W's {plain}");
+        }
+    }
+}
+
+/// A hidden prefix is not there for the letters around it (#853): on
+/// Windows (run 50334625634, DejaVu Sans) "F&ile" with SSA_HOTKEY is as
+/// wide as "File" (39, F kerned to i across the '&': logical widths
+/// 12 3 4 6 14) and DrawTextW of it is as wide; "T&o" is 25 as "To";
+/// "o&ffice" keeps the ffi ligature, its 23 shared among the '&' and
+/// the three letters (14 5 6 6 6 13 14). DrawTextW's pixels are
+/// ScriptStringOut's with SSA_HOTKEY.
+#[test]
+fn a_hidden_prefix_does_not_part_kerned_letters_or_a_ligature() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    for (text, without) in [("F&ile", "File"), ("&File", "File"), ("T&o", "To"), ("A&V", "AV"), ("o&ffice", "office"), ("of&fice", "office"), ("off&ice", "office")] {
+        let Some((a, b)) = pair(&ctx, &mut memory, "DejaVu Sans", 24) else { return };
+        let len = put(&mut memory, 0x1000, without);
+        let ssa = analysed(&ctx, &mut memory, b, len, 0);
+        let (width, plain, _) = measures(&ctx, &mut memory, ssa, len);
+        let len = put(&mut memory, 0x1000, text);
+        let ssa = analysed(&ctx, &mut memory, b, len, SSA_HOTKEY);
+        let (hot, widths, edges) = measures(&ctx, &mut memory, ssa, len);
+        assert_eq!(hot, width, "{text}: as wide as {without}");
+        assert_eq!(calc_width(&ctx, &mut memory, a, len, 0), width, "{text}: DrawTextW's DT_CALCRECT");
+        // The prefix is one more character of the cluster after it: the
+        // widths of the cluster's characters without it add up to those
+        // with it, each ending at floor((k + 1) W / n).
+        let amp = text.find('&').unwrap();
+        let cluster: Vec<usize> = match without {
+            "office" => vec![1, 2, 3],
+            _ => vec![amp],
+        };
+        let w: i32 = cluster.iter().map(|&i| plain[i]).sum();
+        let n = cluster.len() as i32 + 1;
+        let want: Vec<i32> = (0..n).map(|k| (k + 1) * w / n - k * w / n).collect();
+        assert_eq!(widths[cluster[0]..cluster[0] + n as usize], want[..], "{text}: {widths:?}");
+        // The underline: from the '&' to the end of the letter after it.
+        let (from, to) = (edges[amp].0, edges[amp + 1].1);
+        rect(&mut memory, [4, 8, 300, 40]);
+        user(&ctx, &mut memory, "DrawTextW", &[a, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP]);
+        assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+        let (pa, pb) = (pixels(&ctx, &mut memory, a), pixels(&ctx, &mut memory, b));
+        assert_eq!(pa, pb, "{text}: DrawTextW draws ScriptStringOut(SSA_HOTKEY)'s pixels");
+        // Against the line without the prefix: the underline's row alone.
+        let c = dc_with(&ctx, &mut memory, "DejaVu Sans", 24).unwrap();
+        let len = put(&mut memory, 0x1000, without);
+        user(&ctx, &mut memory, "DrawTextW", &[c, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX]);
+        let pc = pixels(&ctx, &mut memory, c);
+        gdi(&ctx, &mut memory, "GetTextMetricsW", &[a, 0xA00]);
+        let row = 8 + memory.read_u32(0xA04).unwrap() + 1;
+        assert_eq!(differing(&pa, &pc, row), Some(((4 + from) as u32, (4 + to - 1) as u32)), "{text}: the underline");
+        for y in (0..H).filter(|&y| y != row) {
+            assert_eq!(differing(&pa, &pc, y), None, "{text}: row {y}");
+        }
+    }
+}
+
+/// The underline inside a ligature and a marked cluster (#850). Windows,
+/// run 50334625634, DejaVu Sans (salam: meem 15, lam-alef 14, seen 20):
+/// "s&alam" underlines 10 pixels, 30..39 from x 10 — the '&' and lam of
+/// the three characters in lam-alef's 14, a pixel to the right as for
+/// every right-to-left letter; "seen lam &alef meem" 9 (26..34);
+/// "&salam" seen's whole 20 (40..59); ScriptStringCPtoX has seen 49..29,
+/// the '&' 29..24, lam 24..19, alef 19..15. Hebrew's clusters are whole:
+/// "&shin dagesh lamed" and "shin &dagesh lamed" both underline shin's
+/// 16 (23..38), every character of the cluster at 28..12.
+#[test]
+fn the_underline_inside_a_ligature_is_the_prefixs_and_the_letters_shares() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    // (text, the cluster's characters with the prefix, whether whole)
+    for (text, cluster, whole) in [
+        ("\u{633}&\u{644}\u{627}\u{645}", 1..4, false),
+        ("\u{633}\u{644}&\u{627}\u{645}", 1..4, false),
+        ("&\u{633}\u{644}\u{627}\u{645}", 0..2, false),
+        ("&\u{5e9}\u{5bc}\u{5dc}", 0..3, true),
+        ("\u{5e9}&\u{5bc}\u{5dc}", 0..3, true),
+        ("&\u{628}\u{64e}\u{628}", 0..3, false),
+        ("\u{628}&\u{64e}\u{628}", 0..3, false),
+    ] {
+        let Some((a, b)) = pair(&ctx, &mut memory, "DejaVu Sans", 24) else { return };
+        let len = put(&mut memory, 0x1000, text);
+        let ssa = analysed(&ctx, &mut memory, b, len, SSA_HOTKEY);
+        let (width, widths, edges) = measures(&ctx, &mut memory, ssa, len);
+        let amp = text.chars().position(|c| c == '&').unwrap();
+        // The cluster: its right edge, width and characters.
+        let w: i32 = widths[cluster.clone()].iter().sum();
+        let n = cluster.len() as i32;
+        let right = edges[cluster.start].0.max(edges[cluster.start].1);
+        let left = right - w;
+        for (k, i) in cluster.clone().enumerate() {
+            let k = k as i32;
+            let want = if whole { (right, left) } else { (left + (n - k) * w / n, left + (n - k - 1) * w / n) };
+            assert_eq!(edges[i], want, "{text}: character {i} of {edges:?}");
+        }
+        let (from, to) = (edges[amp + 1].1, edges[amp].0);
+        // DrawTextW: ScriptStringOut's pixels, the underline a pixel to
+        // the right of those edges.
+        rect(&mut memory, [4, 8, 300, 40]);
+        user(&ctx, &mut memory, "DrawTextW", &[a, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP]);
+        assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+        let (pa, pb) = (pixels(&ctx, &mut memory, a), pixels(&ctx, &mut memory, b));
+        assert_eq!(pa, pb, "{text}: DrawTextW draws ScriptStringOut(SSA_HOTKEY)'s pixels");
+        let c = dc_with(&ctx, &mut memory, "DejaVu Sans", 24).unwrap();
+        let stripped: String = text.chars().filter(|&c| c != '&').collect();
+        let len = put(&mut memory, 0x1000, &stripped);
+        assert_eq!(extent(&ctx, &mut memory, c, len), width, "{text}: as wide as without the prefix");
+        user(&ctx, &mut memory, "DrawTextW", &[c, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX]);
+        let pc = pixels(&ctx, &mut memory, c);
+        gdi(&ctx, &mut memory, "GetTextMetricsW", &[a, 0xA00]);
+        let row = 8 + memory.read_u32(0xA04).unwrap() + 1;
+        assert_eq!(differing(&pa, &pc, row), Some(((4 + from + 1) as u32, (4 + to) as u32)), "{text}: the underline");
+        for y in (0..H).filter(|&y| y != row) {
+            assert_eq!(differing(&pa, &pc, y), None, "{text}: row {y}");
+        }
+    }
+}
+
+/// ScriptShape's fZeroWidth and fDiacritic of a combining mark are the
+/// font's GDEF's word (#850). Windows, runs 50315332375 and 50334625634:
+/// in DejaVu Sans (GDEF class 3 for them) shin dagesh lamed is glyphs
+/// 1331 1309 1344 with `zerowidth 0 1 0 diacritic 0 1 0`, beh fatha beh
+/// 5258 1399 5259 the same, "x acute" 91 690 `0 1`; in Liberation Sans,
+/// whose GDEF classes its acute (707) as a base, "x acute" is `0 0`.
+/// The mark is drawn all the same.
+#[test]
+fn a_mark_is_zero_width_and_a_diacritic_by_the_fonts_gdef() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    for (face, text, glyphs, marks) in [
+        ("DejaVu Sans", "\u{5e9}\u{5bc}\u{5dc}", vec![1331u16, 1309, 1344], vec![false, true, false]),
+        ("DejaVu Sans", "\u{628}\u{64e}\u{628}", vec![5258, 1399, 5259], vec![false, true, false]),
+        ("DejaVu Sans", "x\u{301}", vec![91, 690], vec![false, true]),
+        ("Liberation Sans", "x\u{301}", vec![91, 707], vec![false, false]),
+    ] {
+        let Some((a, b)) = pair(&ctx, &mut memory, face, 24) else { continue };
+        let len = put(&mut memory, 0x1000, text);
+        // (pwcInChars, cInChars, cMaxItems, control, state, items, &count)
+        assert_eq!(usp(&ctx, &mut memory, "ScriptItemize", &[0x1000, len, 8, 0, 0, 0x2000, 0x2100]), S_OK);
+        assert_eq!(memory.read_u32(0x2100), Some(1), "{face} {text}: one item");
+        // (hdc, psc, chars, cChars, cMaxGlyphs, psa, glyphs, clusters, visattrs, &count)
+        let _ = memory.write_u32(0x2200, 0);
+        assert_eq!(usp(&ctx, &mut memory, "ScriptShape", &[a, 0x2200, 0x1000, len, 16, 0x2004, 0x2300, 0x2400, 0x2500, 0x2600]), S_OK);
+        let n = memory.read_u32(0x2600).unwrap() as usize;
+        assert_eq!(u16s(&mut memory, 0x2300, n), glyphs, "{face} {text}");
+        let attrs = u16s(&mut memory, 0x2500, n);
+        assert_eq!(attrs.iter().map(|a| a & 0x40 != 0).collect::<Vec<_>>(), marks, "{face} {text}: fZeroWidth");
+        assert_eq!(attrs.iter().map(|a| a & 0x20 != 0).collect::<Vec<_>>(), marks, "{face} {text}: fDiacritic");
+        // Drawn: the string with its mark is not the string without it.
+        script_string_out(&ctx, &mut memory, a, len);
+        let bare: String = text.chars().filter(|&c| !analyzer::is_mark(c as u32)).collect();
+        let len = put(&mut memory, 0x1000, &bare);
+        script_string_out(&ctx, &mut memory, b, len);
+        assert_ne!(pixels(&ctx, &mut memory, a), pixels(&ctx, &mut memory, b), "{face} {text}: the mark is drawn");
+    }
+}

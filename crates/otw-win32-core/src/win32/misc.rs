@@ -1255,7 +1255,7 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
     // `text` (a piece of the caller's) shaped, its classes those of
     // `classes` (the caller's for the same units).
     let shape_one = |text: &[u16], classes: Option<&[u8]>| -> Option<lpk::Line> {
-        let how = lpk::Shaping { rtl, dx: None, classes, control, state, force: truetype.is_some() };
+        let how = lpk::Shaping { rtl, dx: None, classes, control, state, force: truetype.is_some(), hidden: None };
         match &truetype {
             Some((font, attrs)) => {
                 let linked = ttfont::link_on_dc(ctx, attrs, font, text);
