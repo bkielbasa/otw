@@ -176,6 +176,66 @@ fn draw_icon_records_its_mask_and_colours() {
     assert_eq!(b, vec![(3, 4, 32, 32, 0x0088_00C6), (3, 4, 32, 32, 0x0066_0046), (10, 4, 8, 8, 0x0088_00C6), (10, 4, 8, 8, 0x0066_0046)]);
 }
 
+// OLEAUT32's pictures (the com leaf) render an icon through USER32's
+// DrawIconEx, which COMCTL32 serves (`win32::picture`'s tests).
+
+/// What OLEPIC.EXE and OLEPIC32.EXE printed for a 2 x 2 icon file loaded
+/// with OleLoadPicture and rendered 16 x 16 at (4, 4) on a white canvas
+/// (#625, #893): "ico: type 3, 53x53 HIMETRIC, a handle" and "ico
+/// rendered: 0; 0000ff 00ff00 / ff0000 ffffff, outside ffffff; map mode
+/// 1" (red, green / blue, white as COLORREFs).
+#[test]
+fn an_icon_picture_renders_through_draw_icon_ex() {
+    const IID: u32 = 0x1100;
+    const OUT: u32 = 0x1200;
+    const VALUE: u32 = 0x1300;
+    // A 2 x 2 32-bit icon file: red, green / blue, white, all opaque
+    // (its rows bottom first, BGRA; then the AND mask).
+    let mut file = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 64, 0, 0, 0, 22, 0, 0, 0];
+    for v in [40u32, 2, 4] {
+        file.extend(v.to_le_bytes());
+    }
+    file.extend([1, 0, 32, 0]);
+    file.extend([0u8; 24]);
+    file.extend([0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0xFF, 0, 0xFF]);
+    file.extend([0u8; 8]);
+    for ptr in [4u32, 8] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = ptr == 8;
+        let mut m = Sparse::new(ptr);
+        let picture_call = |m: &mut Sparse, name: &str, args: &[u64]| crate::win32::picture::call(&ctx, m, name, args).unwrap_or_else(|| panic!("{name}"));
+        let stream = crate::win32::storage::stream_on_bytes(&ctx, &mut m, file.clone());
+        m.write_bytes(IID, &crate::win32::picture::IID_IPICTURE).unwrap();
+        assert_eq!(picture_call(&mut m, "OleLoadPicture", &[u64::from(stream), file.len() as u64, 1, u64::from(IID), u64::from(OUT)]), 0);
+        let picture = m.read_ptr(OUT).unwrap();
+        assert_eq!(picture_call(&mut m, "Picture_get_Type", &[picture, u64::from(VALUE)]), 0);
+        assert_eq!(m.read_bytes(VALUE, 2).unwrap(), [3, 0], "PICTYPE_ICON");
+        let mut size = [0u32; 2];
+        for (got, method) in size.iter_mut().zip(["Picture_get_Width", "Picture_get_Height"]) {
+            assert_eq!(picture_call(&mut m, method, &[picture, u64::from(VALUE)]), 0);
+            *got = m.read_u32(VALUE).unwrap();
+        }
+        assert_eq!(size, [53, 53], "HIMETRIC");
+        assert_eq!(picture_call(&mut m, "Picture_get_Handle", &[picture, u64::from(VALUE)]), 0);
+        assert_ne!(m.read_u32(VALUE), Some(0), "a handle");
+
+        let dc = gdi(&ctx, &mut m, "CreateCompatibleDC", &[0]);
+        let canvas = crate::win32::gdi::insert_bitmap(&ctx, crate::win32::gfx::Surface::new(48, 48, 32));
+        gdi(&ctx, &mut m, "SelectObject", &[dc, canvas]);
+        gdi(&ctx, &mut m, "PatBlt", &[dc, 0, 0, 48, 48, 0x00FF_0062]);
+        let (w, h) = (u64::from(size[0]), i64::from(size[1]));
+        let hr = picture_call(&mut m, "Picture_Render", &[picture, u64::from(dc), 4, 4, 16, 16, 0, h as u64, w, (-h) as u64, 0]);
+        assert_eq!(hr, 0, "ptr {ptr}");
+        let pixel = |m: &mut Sparse, x: u32, y: u32| gdi(&ctx, m, "GetPixel", &[dc, x, y]);
+        // The quarters' middles (a quarter of the size in from each
+        // corner), and a pixel outside the rectangle.
+        let got = [pixel(&mut m, 8, 8), pixel(&mut m, 15, 8), pixel(&mut m, 8, 15), pixel(&mut m, 15, 15), pixel(&mut m, 2, 2)];
+        assert_eq!(got, [0x0000FF, 0x00FF00, 0xFF0000, 0xFFFFFF, 0xFFFFFF], "ptr {ptr}: {got:06x?}");
+        assert_eq!(gdi(&ctx, &mut m, "GetMapMode", &[dc]), 1, "MM_TEXT");
+        picture_call(&mut m, "Picture_Release", &[picture]);
+    }
+}
+
 // Argument counts the core's chains get from the leaves (`win32`'s,
 // `win32::x86`'s, `win32::nt6`'s and `win32::x64`'s tests).
 

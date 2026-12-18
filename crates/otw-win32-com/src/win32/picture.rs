@@ -2451,8 +2451,9 @@ mod tests {
             assert_eq!(value(&ctx, &mut m, icon, "Picture_get_Width"), (S_OK, 53));
             assert_eq!(value(&ctx, &mut m, icon, "Picture_get_Attributes"), (S_OK, PICTURE_TRANSPARENT));
             // Its image: the four colours, top to bottom, all shown (DrawIconEx,
-            // which renders it, is comctl32's, outside this crate: the
-            // guest test renders it).
+            // which renders it, is comctl32's, outside this crate:
+            // an_icon_picture_renders_through_draw_icon_ex in the otw-vm
+            // crate's src/leaves/tests.rs renders it).
             let (_, handle) = value(&ctx, &mut m, icon, "Picture_get_Handle");
             {
                 let shared = ctx.shared.borrow();
@@ -2526,6 +2527,35 @@ mod tests {
             assert_eq!(typeinfo(&mut m, "TypeInfo_GetIDsOfNames", &[info, 0x5200, 1, 0x5300]), S_OK);
             assert_eq!(m.read_u32(0x5300), Some(6));
             typeinfo(&mut m, "TypeInfo_ReleaseTypeAttr", &[info, u64::from(attr)]);
+            typeinfo(&mut m, "TypeInfo_Release", &[info]);
+            call(&ctx, &mut m, "PictureDisp_Release", &[disp]);
+        }
+    }
+
+    /// What OLEPIC.EXE printed of IPictureDisp's type (#625, #893):
+    /// "Picture, kind 4, 1 functions, 5 properties, Width 4,
+    /// IID_IPictureDisp yes" (the kind, counts and IID are
+    /// ipicturedisp_describes_itself_with_stdoles_picture's).
+    #[test]
+    fn stdoles_picture_is_named_picture_and_its_width_is_dispid_4() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut m) = setup(ptr);
+            pictdesc(&mut m, PICTYPE_NONE, 0, 0, (0, 0));
+            let (_, disp) = create(&ctx, &mut m, DESC, IID_IPICTUREDISP, true);
+            m.write_u32(VALUE as u32, 7).unwrap();
+            assert_eq!(call(&ctx, &mut m, "PictureDisp_GetTypeInfoCount", &[disp, VALUE]), S_OK);
+            assert_eq!(u32_at(&mut m, VALUE), 1);
+            assert_eq!(call(&ctx, &mut m, "PictureDisp_GetTypeInfo", &[disp, 0, 0x400, OUT]), S_OK);
+            let info = m.read_ptr(OUT as u32).unwrap();
+            let typeinfo = |m: &mut Sparse, name: &str, args: &[u64]| crate::win32::nt6::typeinfo::call(&ctx, m, name, args).unwrap();
+            // MEMBERID_NIL: the type's own name.
+            assert_eq!(typeinfo(&mut m, "TypeInfo_GetDocumentation", &[info, u64::from(u32::MAX), 0x5400, 0, 0, 0]), S_OK);
+            let name = m.read_ptr(0x5400).unwrap() as u32;
+            assert_eq!(crate::win32::nt6::testing::read_wide(&mut m, name), "Picture");
+            m.write_bytes(0x5100, &wide("Width")).unwrap();
+            m.write_ptr(0x5200, 0x5100).unwrap();
+            assert_eq!(typeinfo(&mut m, "TypeInfo_GetIDsOfNames", &[info, 0x5200, 1, 0x5300]), S_OK);
+            assert_eq!(m.read_u32(0x5300), Some(4), "DISPID_PICT_WIDTH");
             typeinfo(&mut m, "TypeInfo_Release", &[info]);
             call(&ctx, &mut m, "PictureDisp_Release", &[disp]);
         }
