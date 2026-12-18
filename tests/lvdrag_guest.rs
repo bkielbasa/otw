@@ -165,6 +165,37 @@ fn a_list_view_selects_with_a_marquee_and_pages_with_the_keys() {
     assert!(context.contains("guest exited with status 0x00000000"), "{context}");
 }
 
+/// #776: in its report view (no LVS_EX_FULLROWSELECT) a press right of
+/// an item's label, in its 200-pixel column, is on no item, as on
+/// Windows: a click there deselects all (NM_CLICK of -1), and a drag
+/// from there is a marquee over the rows it touches, not a drag of the
+/// item.
+#[test]
+#[ignore = "drives a program's list view by the mouse in the headless runner: `make test-real`"]
+fn a_press_right_of_a_label_is_on_no_item() {
+    let row = |i: i32| 28 + 16 * i;
+    let script = [
+        "f LVDRAG 60".to_string(),
+        "t 1".to_string(),
+        format!("m #1 40 {}; d; u; t 1", row(1)),
+        // Right of "alpha.txt": no item.
+        format!("m #1 150 {}; d; u; t 1; k 116; t 1", row(0)),
+        // Pressed there and dragged down into row 2: rows 0 to 2.
+        format!("m #1 150 {}; d; m #1 152 {}; m #1 155 {}; m #1 160 {}; t 1; {}u; t 1; k 116; t 1", row(0), row(0) + 6, row(1), row(2), shot("label-marquee")),
+        "k 27; t 3".to_string(),
+    ]
+    .join("; ");
+    let (told, context) = run_lvdrag("lvlabel", "40 40 begindrag", &script);
+    let expected: Vec<String> = ["LVDRAG ready (LVN_BEGINDRAG)", "LVDRAG click item 1 selected 1", "LVDRAG click item -1 selected", "LVDRAG count 0 selected", "LVDRAG marquee", "LVDRAG count 3 selected 0,1,2"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let told: Vec<String> = told.iter().map(|l| l.split(" focused").next().unwrap().trim().to_string()).collect();
+    assert_told_in_order(&told, &expected, &context);
+    assert!(!told.iter().any(|l| l.contains("begindrag item")), "no drag of an item: {told:#?}");
+    assert!(context.contains("guest exited with status 0x00000000"), "{context}");
+}
+
 #[test]
 #[ignore = "drives a program's list view by the mouse in the headless runner: `make test-real`"]
 fn a_virtual_list_of_100_million_rows_selects_ranges_and_all_rows() {

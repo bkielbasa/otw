@@ -1759,7 +1759,22 @@ fn pressed_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i3
         return Pressed::Scrolled;
     }
     let index = top + ((y - header) / row_height) as usize;
-    if index >= total { Pressed::Nothing } else { Pressed::Item(index) }
+    if index >= total {
+        return Pressed::Nothing;
+    }
+    // Without LVS_EX_FULLROWSELECT (or LVS_OWNERDRAWFIXED) only the
+    // item's checkbox, image and label's text are it: a press right of
+    // the label or in another column is on no item (Wine's
+    // LISTVIEW_HitTest with `select`, #776).
+    if full_row(ctx, hwnd) || hit_test(ctx, memory, hwnd, x, y, false).0 == index as i32 { Pressed::Item(index) } else { Pressed::Nothing }
+}
+
+/// Whether a report view's whole row is its item, for pressing and hit
+/// tests: LVS_EX_FULLROWSELECT or LVS_OWNERDRAWFIXED (Wine's
+/// `is_fullrow`).
+fn full_row(ctx: &ApiContext, hwnd: u32) -> bool {
+    let owner_draw = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_OWNERDRAWFIXED != 0);
+    owner_draw || with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_FULLROWSELECT != 0)
 }
 
 /// WM_NOTIFY with an NMLISTVIEW of item `item` (-1: none) and subitem
@@ -2663,7 +2678,7 @@ fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
 /// LVM_HITTEST (`subitems` false) and LVM_SUBITEMHITTEST at (x, y): the
 /// item there (-1 for none), its subitem and what of it is there
 /// (LVHT_*). An item is hit on its checkbox, its image or its label's
-/// text (a whole row with LVS_EX_FULLROWSELECT); a subitem anywhere in
+/// text (a whole row with LVS_EX_FULLROWSELECT or LVS_OWNERDRAWFIXED); a subitem anywhere in
 /// its cell.
 fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32, subitems: bool) -> (i32, i32, u32) {
     let (width, height) = client_size(ctx, hwnd);
@@ -2678,7 +2693,8 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
         return widths.iter().enumerate().find_map(|(i, &w)| layout.item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
     }
-    let (columns, top, total, ex_style) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len(), list.ex_style));
+    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+    let full_row = full_row(ctx, hwnd);
     let layout = report_layout(ctx, hwnd, &columns);
     if y < layout.header {
         return (-1, -1, LVHT_NOWHERE);
@@ -2694,7 +2710,7 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
     let flags = match (rects.hit(x, y), subitems) {
         (Some(flags), _) if column.unwrap_or(0) == 0 => Some(flags),
         _ if subitems && column.is_some() => Some(LVHT_ONITEMLABEL),
-        _ if ex_style & LVS_EX_FULLROWSELECT != 0 && in_row => Some(LVHT_ONITEMLABEL),
+        _ if full_row && in_row => Some(LVHT_ONITEMLABEL),
         _ => None,
     };
     match flags {
@@ -6820,6 +6836,74 @@ mod tests {
                 drag(&ctx, &mut program, (c1.left + 2, 150), &[(c1.left + 2, 140), (c2.left + 2, c2.top + 2)], 0);
                 assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2], "{ptr_size}: small icons");
             }
+        }
+    }
+
+    /// #776: in report view without LVS_EX_FULLROWSELECT only an item's
+    /// image and label's text are it: a press right of the label or in
+    /// another column is on no item (the selection goes, NM_CLICK of -1,
+    /// with Ctrl it stays), and dragged it is a marquee, not
+    /// LVN_BEGINDRAG. LVM_HITTEST says LVHT_NOWHERE there. With
+    /// LVS_EX_FULLROWSELECT, or an LVS_OWNERDRAWFIXED list, the row is
+    /// the item.
+    #[test]
+    fn a_press_right_of_a_report_label_is_on_no_item() {
+        use crate::win32::RawInput;
+        const MARQUEEBEGIN: i32 = -156;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["a", "b", "c", "d"]);
+            let rects = item_rects(&ctx, &mut program, list, 1).unwrap();
+            let (right, y) = (rects.text.right + 10, rects.text.top + 3);
+            assert!(right < 100, "{rects:?}: in the first column");
+            let in_size = 130;
+            assert_eq!(hit_test(&ctx, &mut program, list, right, y, false), (-1, -1, LVHT_NOWHERE));
+            assert_eq!(hit_test(&ctx, &mut program, list, rects.text.left + 1, y, false), (1, 0, LVHT_ONITEMLABEL));
+            press(&ctx, &mut program, list, 1, 0);
+            press(&ctx, &mut program, list, 2, MK_CONTROL);
+            program.take();
+            // Right of the label, and in the next column: no item.
+            send(&ctx, &mut program, list, 0x0201, 1 | MK_CONTROL, at(right, y));
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2], "{ptr_size}: Ctrl keeps it");
+            send(&ctx, &mut program, list, 0x0201, 1, at(in_size, y));
+            assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
+            assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, -1, 0, None), Seen(NM_CLICK as i32, -1, 0, None)], "{ptr_size}");
+            // The right button too: NM_RCLICK of no item.
+            program.host = true;
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Button { x: 0, y: 0, button: 1, down: false });
+            ctx.shared.borrow_mut().gui.keys[2] = 0x80;
+            send(&ctx, &mut program, list, 0x0204, 2, at(right, y));
+            ctx.shared.borrow_mut().gui.keys[2] = 0;
+            assert_eq!(program.take().first().map(|s| (s.0, s.1)), Some((crate::win32::header::NM_RCLICK as i32, -1)), "{ptr_size}");
+            // Dragged from right of row 1's label down into row 3: a marquee of rows 1 to 3.
+            let (sx, sy) = user::client_screen_origin(&ctx.shared.borrow().gui, list);
+            let r3 = item_rects(&ctx, &mut program, list, 3).unwrap().bounds;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.keys[1] = 0x80;
+                shared.gui.push_input(RawInput::Move { x: sx + right, y: sy + y + 6 });
+                shared.gui.push_input(RawInput::Move { x: sx + right, y: sy + r3.top + 3 });
+                shared.gui.push_input(RawInput::Button { x: sx + right, y: sy + r3.top + 3, button: 0, down: false });
+            }
+            send(&ctx, &mut program, list, 0x0201, 1, at(right, y));
+            ctx.shared.borrow_mut().gui.keys[1] = 0;
+            assert_eq!(program.take().iter().map(|s| s.0).collect::<Vec<_>>(), vec![MARQUEEBEGIN], "{ptr_size}: no LVN_BEGINDRAG");
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2, 3], "{ptr_size}");
+            program.host = false;
+
+            // LVS_EX_FULLROWSELECT: the row is the item.
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
+            assert_eq!(hit_test(&ctx, &mut program, list, in_size, y, false), (1, 1, LVHT_ONITEMLABEL));
+            send(&ctx, &mut program, list, 0x0201, 1, at(in_size, y));
+            assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)), "{ptr_size}: full row");
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_FULLROWSELECT, 0);
+
+            // LVS_OWNERDRAWFIXED alike.
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().style |= LVS_OWNERDRAWFIXED;
+            assert_eq!(hit_test(&ctx, &mut program, list, right, y, false).0, 1);
+            let y2 = item_rects(&ctx, &mut program, list, 2).unwrap().text.top + 3;
+            send(&ctx, &mut program, list, 0x0201, 1, at(right, y2));
+            assert_eq!(selection(&ctx, &mut program, list), (vec![2], Some(2)), "{ptr_size}: owner-drawn rows");
         }
     }
 
