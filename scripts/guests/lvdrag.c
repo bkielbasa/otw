@@ -14,9 +14,17 @@
  * here as Windows' list view does it (#743; OTW's list keeps one
  * selected item until #744).
  *
- * Command line: "X Y" places the window; a third word "exit" makes it end
- * (ExitProcess, from another thread) three seconds into a drag, to see
- * that nothing of the drag stays on the screen.
+ * With the word "begindrag" it leaves all that to the list, as programs
+ * that use LVN_BEGINDRAG do (#741, #743): no subclass; the list selects
+ * several items with Ctrl and Shift and keeps them on a press, and the
+ * parent starts the drag on LVN_BEGINDRAG (ptAction) and tells of
+ * LVN_BEGINRDRAG, NM_CLICK and NM_RCLICK with the items selected then;
+ * Esc in the list ends it.
+ *
+ * Command line: "X Y" places the window; then the words "exit", which
+ * makes it end (ExitProcess, from another thread) three seconds into a
+ * drag, to see that nothing of the drag stays on the screen, and
+ * "begindrag".
  * What happened shows in the title and goes to the debugger. */
 #define COBJMACROS
 #include <windows.h>
@@ -28,7 +36,7 @@
 static HWND window, list;
 static WNDPROC list_proc;
 static POINT pressed;
-static BOOL armed, exit_in_drag;
+static BOOL armed, exit_in_drag, begin_drag;
 static int drags;
 static const WCHAR *files[] = {L"alpha.txt", L"beta.txt", L"gamma.txt", L"delta.txt"};
 #define FILES 4
@@ -233,8 +241,47 @@ static LRESULT CALLBACK list_sub(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
     return CallWindowProcW(list_proc, hwnd, message, wparam, lparam);
 }
 
+/* "selected 0,2": the items selected, in order. */
+static void selected(char *text, int size) {
+    int at = snprintf(text, size, "selected ");
+    for (int i = -1; (i = ListView_GetNextItem(list, i, LVNI_SELECTED)) >= 0 && at < size - 4;) {
+        at += snprintf(text + at, size - at, at > 9 ? ",%d" : "%d", i);
+    }
+}
+
+static LRESULT notified(NMHDR *hdr) {
+    char text[160], items[64];
+    if (hdr->hwndFrom != list) return 0;
+    switch (hdr->code) {
+    case LVN_BEGINDRAG:
+    case LVN_BEGINRDRAG: {
+        NMLISTVIEW *nm = (NMLISTVIEW *)hdr;
+        selected(items, sizeof items);
+        snprintf(text, sizeof text, "LVDRAG %s item %d at %ld,%ld %s", hdr->code == LVN_BEGINDRAG ? "begindrag" : "beginrdrag", nm->iItem, nm->ptAction.x, nm->ptAction.y, items);
+        say(text);
+        if (hdr->code == LVN_BEGINDRAG) drag(nm->ptAction);
+        return 0;
+    }
+    case NM_CLICK:
+    case NM_RCLICK: {
+        NMITEMACTIVATE *nm = (NMITEMACTIVATE *)hdr;
+        selected(items, sizeof items);
+        snprintf(text, sizeof text, "LVDRAG %s item %d %s", hdr->code == NM_CLICK ? "click" : "rclick", nm->iItem, items);
+        say(text);
+        return hdr->code == NM_RCLICK; /* no context menu */
+    }
+    case LVN_KEYDOWN:
+        if (((NMLVKEYDOWN *)hdr)->wVKey == VK_ESCAPE) DestroyWindow(window);
+        return 0;
+    }
+    return 0;
+}
+
 static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
+    case WM_NOTIFY:
+        if (begin_drag) return notified((NMHDR *)lparam);
+        break;
     case WM_SIZE:
         if (list) MoveWindow(list, 0, 0, LOWORD(lparam), HIWORD(lparam), TRUE);
         return 0;
@@ -263,9 +310,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command, int sh
         }
     }
     int x = 0, y = 0;
-    char word[16] = "";
-    if (command && command[0]) sscanf(command, "%d %d %15s", &x, &y, word);
-    exit_in_drag = lstrcmpiA(word, "exit") == 0;
+    char word[16] = "", word2[16] = "";
+    if (command && command[0]) sscanf(command, "%d %d %15s %15s", &x, &y, word, word2);
+    exit_in_drag = lstrcmpiA(word, "exit") == 0 || lstrcmpiA(word2, "exit") == 0;
+    begin_drag = lstrcmpiA(word, "begindrag") == 0 || lstrcmpiA(word2, "begindrag") == 0;
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
@@ -289,8 +337,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command, int sh
         item.iImage = 0;
         SendMessageW(list, LVM_INSERTITEMW, 0, (LPARAM)&item);
     }
-    list_proc = (WNDPROC)SetWindowLongPtrW(list, GWLP_WNDPROC, (LONG_PTR)list_sub);
-    say("LVDRAG ready");
+    if (!begin_drag) list_proc = (WNDPROC)SetWindowLongPtrW(list, GWLP_WNDPROC, (LONG_PTR)list_sub);
+    SetFocus(list);
+    say(begin_drag ? "LVDRAG ready (LVN_BEGINDRAG)" : "LVDRAG ready");
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
