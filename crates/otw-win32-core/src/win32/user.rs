@@ -7662,13 +7662,15 @@ fn dispatch_call(
 
         // ── Messages ──
         "GetMessageA" => {
+            // (Through GetMessageW: characters as UTF-16, #691.)
+            let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
             // On a shared desktop, wait by yielding to the other programs:
             // the call is made again when this program next runs.
             if memory.can_yield() {
                 if let Some(message) =
                     fetch_message(ctx, memory, args[1], args[2], args[3], true, false)
                 {
-                    write_message(ctx, memory, args[0], message);
+                    write_fetched(ctx, memory, args[0], message, wide);
                     get_message_hooks(ctx, memory, args[0], true);
                     return ok((message.message != WM_QUIT) as u32);
                 }
@@ -7681,7 +7683,7 @@ fn dispatch_call(
             // nothing (the one under it runs: WiX's Burn has its engine's
             // loop on the first thread, its user interface's on another).
             if let Some(message) = fetch_message(ctx, memory, args[1], args[2], args[3], true, false) {
-                write_message(ctx, memory, args[0], message);
+                write_fetched(ctx, memory, args[0], message, wide);
                 get_message_hooks(ctx, memory, args[0], true);
                 return ok((message.message != WM_QUIT) as u32);
             }
@@ -7695,15 +7697,16 @@ fn dispatch_call(
                 wparam: 0,
                 lparam: 0,
             });
-            write_message(ctx, memory, args[0], message);
+            write_fetched(ctx, memory, args[0], message, wide);
             get_message_hooks(ctx, memory, args[0], true);
             ok((message.message != WM_QUIT) as u32)
         }
         "PeekMessageA" => {
+            let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
             let remove = args[4] & 1 != 0;
             match fetch_message(ctx, memory, args[1], args[2], args[3], remove, false) {
                 Some(message) => {
-                    write_message(ctx, memory, args[0], message);
+                    write_fetched(ctx, memory, args[0], message, wide);
                     get_message_hooks(ctx, memory, args[0], remove);
                     ok(1)
                 }
@@ -8624,6 +8627,14 @@ pub fn write_message(
     for (index, value) in values.into_iter().enumerate() {
         view.set(memory, index, value);
     }
+}
+
+/// Write the MSG a message loop's GetMessage or PeekMessage fetched: a
+/// character message's wParam in the code page for the A function, as
+/// UTF-16 for the W one (`wide`), #691.
+fn write_fetched(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, message: GuestMessage, wide: bool) {
+    let wparam = crate::win32::unicode::fetched_wparam(message.message, message.wparam, wide);
+    write_message(ctx, memory, va, GuestMessage { wparam, ..message });
 }
 
 pub fn read_message(memory: &mut dyn GuestMemory, va: u32) -> GuestMessage {

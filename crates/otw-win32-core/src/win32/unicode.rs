@@ -144,6 +144,21 @@ pub fn char_unit(wparam: u32) -> u16 {
     }
 }
 
+/// A message's wParam as a message loop's GetMessage or PeekMessage
+/// gives it: a character message's in the code page to the A function
+/// (U+2019 as 0x92, a character it lacks as '?') and as UTF-16 to the W
+/// one (an ANSI program's posted 0x92 as U+2019), as Windows converts it
+/// when the message is fetched (#691). Other messages keep theirs.
+pub fn fetched_wparam(msg: u32, wparam: u32, wide: bool) -> u32 {
+    if !is_char_message(msg) || wparam > 0xFFFF {
+        wparam
+    } else if wide {
+        u32::from(char_unit(wparam))
+    } else {
+        ansi_char(wparam)
+    }
+}
+
 /// WM_CHAR, WM_DEADCHAR, WM_SYSCHAR and WM_SYSDEADCHAR: the messages
 /// whose wParam is a character.
 pub fn is_char_message(msg: u32) -> bool {
@@ -662,8 +677,16 @@ fn wrap(
         // (A Unicode window, #675: CreateWindowExA takes the mark.)
         ctx.shared.borrow_mut().gui.creating_wide = true;
     }
+    if matches!(a_name, "GetMessageA" | "PeekMessageA") {
+        // (A character message as UTF-16, #691: the A function takes it.)
+        ctx.shared.borrow_mut().gui.fetching_wide = true;
+    }
     let outcome = dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller);
-    ctx.shared.borrow_mut().gui.creating_wide = false;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.creating_wide = false;
+        shared.gui.fetching_wide = false;
+    }
     restore_wide_arg(ctx, offered);
     let mut outcome = outcome?;
     for (original, temp, capacity) in outputs {
@@ -2029,6 +2052,109 @@ mod tests {
         }
         dispatch(&ctx, &mut memory, "USER32.dll", "DispatchMessageW", &[msg], 0).unwrap();
         assert_eq!(memory.calls.pop().unwrap().1[2], 0x92);
+    }
+
+    /// #691: a message loop gets a character message as Windows gives it
+    /// when the message is fetched: GetMessageA and PeekMessageA in the
+    /// code page (the keyboard's U+2019 as 0x92, a letter the code page
+    /// lacks as '?'), GetMessageW and PeekMessageW as UTF-16 (an ANSI
+    /// program's posted 0x92 as U+2019); PostMessageA's and PostMessageW's
+    /// characters reach either side so. Other messages keep their wParam.
+    /// DispatchMessageA of what GetMessageA gave still reaches an ANSI
+    /// procedure in the code page and a Unicode one as UTF-16. In a 32-bit
+    /// and a 64-bit process (their MSG layouts).
+    #[test]
+    fn a_message_loop_gets_a_character_in_the_form_of_its_get_message() {
+        const ANSI: u32 = 0x40_1000;
+        const WIDE: u32 = 0x40_2000;
+        const WM_KEYDOWN: u32 = 0x0100;
+        const WM_CHAR: u32 = 0x0102;
+        const WM_DEADCHAR: u32 = 0x0103;
+        const WM_SYSCHAR: u32 = 0x0106;
+        const WM_SYSDEADCHAR: u32 = 0x0107;
+        const MSG: u32 = 0x2_0000;
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI, ..Default::default() });
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x14, wndproc: WIDE, ..Default::default() });
+            }
+            mark_unicode(&ctx, WIDE);
+            let mut memory = crate::win32::nt6::testing::Calls::new(crate::win32::nt6::testing::Sparse::new(if x64 { 8 } else { 4 }));
+            let api = |memory: &mut crate::win32::nt6::testing::Calls, name: &str, args: &[u32]| {
+                crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).expect(name).value
+            };
+            // A message queued (as the keyboard's TranslateMessage does),
+            // then fetched: (message, wParam) as the loop got them.
+            let fetch = |memory: &mut crate::win32::nt6::testing::Calls, hwnd: u32, msg: u32, wparam: u32, how: &str| {
+                ctx.shared.borrow_mut().gui.posted.push_back(crate::win32::GuestMessage { hwnd, message: msg, wparam, lparam: 1 });
+                let got = match how {
+                    "GetMessageA" | "GetMessageW" => api(memory, how, &[MSG, 0, 0, 0]),
+                    _ => api(memory, how, &[MSG, 0, 0, 0, 1]),
+                };
+                assert_eq!(got, 1, "{how}");
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, MSG);
+                assert_eq!(view.get32(memory, 1), msg, "{how}");
+                view.get32(memory, 2)
+            };
+            for a in ["GetMessageA", "PeekMessageA"] {
+                // The keyboard's right single quotation mark, é, ż, half an emoji.
+                assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0x2019, a), 0x92, "{a}, x64 {x64}");
+                assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0xE9, a), 0xE9, "{a}");
+                assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0x017C, a), u32::from(b'?'), "{a}");
+                assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0xD83D, a), u32::from(b'?'), "{a}");
+                // To a Unicode window's message too: the loop decides.
+                assert_eq!(fetch(&mut memory, 0x14, WM_CHAR, 0x2019, a), 0x92, "{a}");
+                for msg in [WM_DEADCHAR, WM_SYSCHAR, WM_SYSDEADCHAR] {
+                    assert_eq!(fetch(&mut memory, 0x10, msg, 0x2019, a), 0x92, "{a} {msg:#x}");
+                }
+                assert_eq!(fetch(&mut memory, 0x10, WM_KEYDOWN, 0x2019, a), 0x2019, "{a}: no character");
+            }
+            for w in ["GetMessageW", "PeekMessageW"] {
+                assert_eq!(fetch(&mut memory, 0x14, WM_CHAR, 0x2019, w), 0x2019, "{w}, x64 {x64}");
+                assert_eq!(fetch(&mut memory, 0x14, WM_CHAR, 0x017C, w), 0x017C, "{w}");
+                assert_eq!(fetch(&mut memory, 0x14, WM_CHAR, 0xD83D, w), 0xD83D, "{w}");
+                // An ANSI program's byte, as UTF-16.
+                assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0x92, w), 0x2019, "{w}");
+                assert_eq!(fetch(&mut memory, 0x10, WM_SYSCHAR, 0x80, w), u32::from(ansi_to_wide(&[0x80])[0]), "{w}");
+                assert_eq!(fetch(&mut memory, 0x10, WM_KEYDOWN, 0x92, w), 0x92, "{w}: no character");
+            }
+            // Posted: PostMessageA's byte to a GetMessageW loop, PostMessageW's
+            // unit to a GetMessageA one; PeekMessage without PM_REMOVE
+            // converts it too and leaves it as it was.
+            let posted = |memory: &mut crate::win32::nt6::testing::Calls, post: &str, wparam: u32, peek: &str, get: &str| {
+                assert_ne!(api(memory, post, &[0x10, WM_CHAR, wparam, 1]), 0);
+                assert_eq!(api(memory, peek, &[MSG, 0, 0, 0, 0]), 1);
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, MSG);
+                let peeked = view.get32(memory, 2);
+                assert_ne!(api(memory, get, &[MSG, 0, 0, 0]), 0);
+                (peeked, view.get32(memory, 2))
+            };
+            assert_eq!(posted(&mut memory, "PostMessageA", 0x92, "PeekMessageW", "GetMessageW"), (0x2019, 0x2019));
+            assert_eq!(posted(&mut memory, "PostMessageW", 0x2019, "PeekMessageA", "GetMessageA"), (0x92, 0x92));
+            assert_eq!(posted(&mut memory, "PostMessageW", 0x017C, "PeekMessageW", "GetMessageA"), (0x017C, u32::from(b'?')));
+            assert_eq!(posted(&mut memory, "PostMessageA", 0x92, "PeekMessageA", "GetMessageA"), (0x92, 0x92));
+            assert!(!ctx.shared.borrow().gui.fetching_wide, "the mark does not outlive the call");
+            // DispatchMessageA of what GetMessageA gave: in the code page to
+            // the ANSI procedure, as UTF-16 to the Unicode one.
+            for (hwnd, proc_va, expected) in [(0x10, ANSI, 0x92), (0x14, WIDE, 0x2019)] {
+                fetch(&mut memory, hwnd, WM_CHAR, 0x2019, "GetMessageA");
+                memory.calls.clear();
+                api(&mut memory, "DispatchMessageA", &[MSG]);
+                let (to, args) = memory.calls.pop().expect("the procedure is called");
+                assert_eq!((to, args[2] as u32), (u64::from(proc_va), expected), "x64 {x64}");
+            }
+            // And DispatchMessageW of what GetMessageW gave.
+            for (hwnd, proc_va, expected) in [(0x10, ANSI, 0x92), (0x14, WIDE, 0x2019)] {
+                fetch(&mut memory, hwnd, WM_CHAR, 0x92, "GetMessageW");
+                memory.calls.clear();
+                api(&mut memory, "DispatchMessageW", &[MSG]);
+                let (to, args) = memory.calls.pop().expect("the procedure is called");
+                assert_eq!((to, args[2] as u32), (u64::from(proc_va), expected), "x64 {x64}");
+            }
+        }
     }
 
     #[test]

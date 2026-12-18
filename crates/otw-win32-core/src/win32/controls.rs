@@ -5031,6 +5031,8 @@ fn mnemonic_candidates(gui: &crate::win32::GuiState, parent: u32, out: &mut Vec<
 /// pages of controls (WiX's installer has a "&Close" on several, #36)
 /// must press the one on show.
 fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, from: u32, ch: u32) -> bool {
+    // (IsDialogMessageA's character is in the code page, #691.)
+    let ch = if ch > 0xFFFF { ch } else { u32::from(char_unit(ch)) };
     let Some(wanted) = char::from_u32(ch).filter(|c| *c != '\0').and_then(|c| c.to_uppercase().next()) else {
         return false;
     };
@@ -7846,6 +7848,25 @@ mod tests {
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x23;
         assert!(is_dialog_message(&ctx, &mut program, 0x20, GuestMessage { hwnd: 0x23, message: WM_CHAR, wparam: 'i' as u32, lparam: 0x0017_0001 }));
         assert_eq!(program.commands(), [(0x20, 11, BN_CLICKED, 0x22)]);
+    }
+
+    /// #691: IsDialogMessageA's character is in the code page (what
+    /// GetMessageA gave), IsDialogMessageW's UTF-16: a mnemonic the code
+    /// page has (Ž, 0x8E in 1252) is pressed from either, as on Windows.
+    #[test]
+    fn a_mnemonic_in_the_code_page_is_pressed_from_is_dialog_message_a_and_w() {
+        let ctx = with_controls();
+        let mut program = Program::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+        add_children(&ctx, 0x20, &[(0x21, "Button", WS_TABSTOP, "&\u{17D}eton", 10, true), (0x22, "Button", WS_TABSTOP, "&Other", 11, true)]);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x22;
+        // ž (0x9E) and Ž (0x8E) as IsDialogMessageA has them, and ž as
+        // IsDialogMessageW has it.
+        for ch in [0x9E, 0x8E, 0x017E] {
+            assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x22, WM_SYSCHAR, ch)));
+            assert_eq!(program.commands(), [(0x20, 10, BN_CLICKED, 0x21)], "{ch:#x}");
+            ctx.shared.borrow_mut().gui.focus_hwnd = 0x22;
+        }
     }
 
     #[test]

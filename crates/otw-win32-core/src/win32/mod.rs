@@ -978,6 +978,10 @@ pub struct GuiState {
     /// CreateWindowExW is calling CreateWindowExA: the window it makes is
     /// a Unicode one (#675). Taken as CreateWindowExA starts.
     pub creating_wide: bool,
+    /// GetMessageW or PeekMessageW is calling the A function: a character
+    /// message comes out as UTF-16, not in the code page (#691). Taken as
+    /// GetMessageA or PeekMessageA starts.
+    pub fetching_wide: bool,
     /// HPROPSHEETPAGEs made by CreatePropertySheetPageW.
     pub unicode_pages: std::collections::HashSet<u32>,
     /// The leaves' state that goes with the windows (the common
@@ -1077,6 +1081,7 @@ impl Default for GuiState {
             wide_arg: None,
             wide_reply: None,
             creating_wide: false,
+            fetching_wide: false,
             unicode_pages: std::collections::HashSet::new(),
             ext: dlls::Ext::default(),
             deferred: std::collections::HashMap::new(),

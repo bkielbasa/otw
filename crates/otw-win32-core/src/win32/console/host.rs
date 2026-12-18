@@ -393,6 +393,19 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, function: &st
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(function.into()), args, 0).map(|o| o.value).unwrap_or(0)
 }
 
+/// The console window's message loop, one message: false when it ends.
+/// W functions: a typed character comes as UTF-16, not in the code page
+/// (GetMessageA's, #691), so ż reaches the console as itself.
+fn pump_one(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32) -> bool {
+    let got = call(ctx, memory, "USER32.dll", "GetMessageW", &[msg, 0, 0, 0]);
+    if got == 0 || got == u32::MAX {
+        return false;
+    }
+    call(ctx, memory, "USER32.dll", "TranslateMessage", &[msg]);
+    call(ctx, memory, "USER32.dll", "DispatchMessageW", &[msg]);
+    true
+}
+
 fn guest_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
     let va = crate::win32::user::scratch(ctx, bytes.len() as u32 + 1);
     let _ = memory.write_bytes(va, bytes);
@@ -483,14 +496,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     call(ctx, memory, "USER32.dll", "SetForegroundWindow", &[hwnd]);
     call(ctx, memory, "USER32.dll", "SetTimer", &[hwnd, 1, 25, 0]);
     let msg = crate::win32::user::scratch(ctx, 48);
-    loop {
-        let got = call(ctx, memory, "USER32.dll", "GetMessageA", &[msg, 0, 0, 0]);
-        if got == 0 || got == u32::MAX {
-            break;
-        }
-        call(ctx, memory, "USER32.dll", "TranslateMessage", &[msg]);
-        call(ctx, memory, "USER32.dll", "DispatchMessageA", &[msg]);
-    }
+    while pump_one(ctx, memory, msg) {}
     views().remove(&(me, hwnd));
     super::with(|s| {
         let empty = s.processes_of(console).is_empty();
@@ -742,7 +748,7 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 return 0;
             }
             let (vk, scan, state) = with_view(ctx, hwnd, |v| v.last_key).unwrap_or_default();
-            let ch = wparam as u16;
+            let ch = crate::win32::unicode::char_unit(wparam);
             let vk = if vk == 0 { Key::char(ch).vk } else { vk };
             type_key(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state });
             0
@@ -993,6 +999,23 @@ mod tests {
         window_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x16, 0);
         ctx.shared.borrow_mut().gui.keys[0x11] = 0;
         assert!(!typed(console).iter().any(|&(_, _, ch)| ch == 0x16));
+    }
+
+    /// #691: the console window's loop is a W one: a typed letter the
+    /// code page lacks reaches the console as itself, not as GetMessageA's
+    /// '?'; an ANSI program's posted byte as its UTF-16 character.
+    #[test]
+    fn the_console_window_gets_typed_characters_as_utf16() {
+        let (ctx, mut memory, hwnd, console) = window();
+        ctx.shared.borrow_mut().gui.keys.resize(256, 0);
+        typed(console);
+        let msg = crate::win32::user::scratch(&ctx, 48);
+        for wparam in [0x017C, 0x92] {
+            ctx.shared.borrow_mut().gui.posted.push_back(crate::win32::GuestMessage { hwnd, message: WM_CHAR, wparam, lparam: 1 });
+            assert!(pump_one(&ctx, &mut memory, msg));
+        }
+        let chars: Vec<u16> = typed(console).into_iter().filter(|k| k.0).map(|k| k.2).collect();
+        assert_eq!(chars, [0x017C, 0x2019]);
     }
 
     #[test]
