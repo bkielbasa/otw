@@ -4,7 +4,8 @@
 //! columns and a custom-format DateTimePicker, and raw status bar,
 //! toolbar and rebar controls, all holding "Zażółć 😀 漢字", in a window
 //! titled so (#727). It reads every text back through the W messages and
-//! reports any that changed. Its own process: the test sets the OTW_*
+//! reports any that changed. The raw toolbar and rebar are given Segoe
+//! UI 14 with WM_SETFONT and measure their labels in it (#750). Its own process: the test sets the OTW_*
 //! variables the runner reads.
 //!
 //! The program is built, not kept in the repository (see
@@ -134,6 +135,22 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
         let n = numbers.len();
         assert!(numbers[n - 1] == numbers[n - 2], "{line}");
     }
+    // #750: the raw toolbar and rebar keep the font WM_SETFONT gave
+    // (WM_GETFONT) and measure their labels in it as GDI does: a list
+    // button with no image is 2 edges, the image's place (16), the list
+    // gap (4), the widest label and the padding (7) wide, and the image's
+    // height or a line's and the padding (6) tall; the band's header is
+    // its label and 4 pixels either side, the bar as tall as a line.
+    let value = |name: &str| -> Vec<i32> {
+        let line = report.lines().find(|l| l.split(' ').next() == Some(name)).unwrap_or_else(|| panic!("{name} in {report}"));
+        line.split(' ').skip(1).map(|n| n.parse().unwrap()).collect()
+    };
+    assert!(report.lines().any(|l| l == "tfont same") && report.lines().any(|l| l == "rfont same"), "{report}");
+    let (first, second, size, header) = (value("textent1"), value("textent2"), value("tsize"), value("rheader"));
+    assert!(first[1] > 16, "a big font: {first:?}\n{report}");
+    assert_eq!(size, [2 * 2 + 16 + 4 + first[0].max(second[0]) + 7, first[1].max(15) + 6], "TB_GETBUTTONSIZE\n{report}");
+    assert_eq!(header[0], 4 + first[0] + 4, "cxHeader\n{report}");
+    assert!(header[1] >= first[1], "RB_GETBARHEIGHT\n{report}");
     assert!(shot.is_file(), "the screenshot");
     // The tree's ToolTip (TTF_SUBCLASS, #729): its text whole, shown on
     // COLOR_INFOBK below the pointer.
@@ -149,11 +166,18 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     assert!(count > 200, "the ToolStrip button's tip ({count} pixels)\n{report}");
     // #751: the raw flat toolbar's first button is hot under the pointer
     // (the theme's hot look: it changed from before the hover), the
-    // second not.
+    // second not. Where they are comes from the report (TB_GETITEMRECT on
+    // the screen): the font #750 gives them makes them as wide as their
+    // labels in it.
+    let (button0, button1) = (value("tbutton0"), value("tbutton1"));
+    let inside = |r: &[i32], (x, y): (i32, i32)| r[0] <= x && x < r[2] && r[1] <= y && y < r[3];
+    assert!(inside(&button0, (TOOL_POINT.0 - 30, TOOL_POINT.1 - 10)) && inside(&button0, (TOOL_POINT.0 + 29, TOOL_POINT.1 + 9)), "the pointer on the first button: {button0:?}\n{report}");
+    assert!(button1[0] >= button0[2], "the second beside it: {button1:?}\n{report}");
     let (width, before) = tooltip::ppm_pixels(&fs::read(&shot).unwrap());
     let (_, after) = tooltip::ppm_pixels(&fs::read(&hot_shot).unwrap());
-    let changed = |x0: i32, x1: i32| (TOOL_POINT.1 - 10..TOOL_POINT.1 + 10).flat_map(|y| (x0..x1).map(move |x| (y * width + x) as usize)).filter(|&i| before[i] != after[i]).count();
-    let (first, second) = (changed(TOOL_POINT.0 - 30, TOOL_POINT.0 + 30), changed(TOOL_POINT.0 + 90, TOOL_POINT.0 + 200));
+    let changed = |x0: i32, x1: i32, y0: i32, y1: i32| (y0..y1).flat_map(|y| (x0..x1).map(move |x| (y * width + x) as usize)).filter(|&i| before[i] != after[i]).count();
+    let first = changed(TOOL_POINT.0 - 30, TOOL_POINT.0 + 30, TOOL_POINT.1 - 10, TOOL_POINT.1 + 10);
+    let second = changed(button1[0], button1[2], button1[1], button1[3]);
     assert!(first > 300 && second == 0, "the hot button ({first} pixels changed, {second} beside it)\n{report}");
 }
 
@@ -162,7 +186,8 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
 const STRIP_POINT: (i32, i32) = (80, 74);
 
 /// Where the pointer rests on the raw toolbar's first button (its panel
-/// at (54, 342) on the screen, the toolbar at its top).
+/// at (54, 342) on the screen, the toolbar at its top; the test checks
+/// the button's rectangle in the report holds it).
 const TOOL_POINT: (i32, i32) = (94, 354);
 
 /// Where the pointer rests on the tree (the screen point; the form at

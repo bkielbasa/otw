@@ -852,6 +852,22 @@ class UnicodeForm : Form
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref REBARBANDINFO lparam);
     const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, CCS_NORESIZE = 0x4, CCS_NOPARENTALIGN = 0x8, CCS_NODIVIDER = 0x40;
+    [DllImport("user32.dll")]
+    static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+    [DllImport("gdi32.dll")]
+    static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetTextExtentPoint32W(IntPtr hdc, string text, int length, out Size size);
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref RECT lparam);
+    /// The raw toolbar's and rebar's font (#750): Segoe UI at 14 points.
+    readonly IntPtr bigFont = new Font("Segoe UI", 14f).ToHfont();
     const int TBSTYLE_LIST = 0x1000, TBSTYLE_FLAT = 0x800, BTNS_SHOWTEXT = 0x40, BTNS_AUTOSIZE = 0x10;
 
     /// A buffer of 256 UTF-16 characters, zeroed.
@@ -900,7 +916,7 @@ class UnicodeForm : Form
         statusHost.Location = new Point(10, 210);
         statusHost.Size = new Size(620, 60);
         toolHost.Location = new Point(10, 280);
-        toolHost.Size = new Size(620, 80);
+        toolHost.Size = new Size(620, 96);
         Controls.AddRange(new Control[] { strip, status, tree, details, date, statusHost, toolHost });
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
         KeyPreview = true;
@@ -918,7 +934,9 @@ class UnicodeForm : Form
             SendMessage(rawStatus, 0x40B, (IntPtr)1, "\t" + Text2);
             // A raw toolbar with text buttons (TBSTYLE_LIST) in its panel:
             // one names its text by a string pointer, one by TB_ADDSTRINGW's index.
-            rawTools = CreateWindowEx(0, "ToolbarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | TBSTYLE_FLAT | TBSTYLE_LIST, 0, 0, 620, 36, toolHost.Handle, (IntPtr)601, IntPtr.Zero, IntPtr.Zero);
+            rawTools = CreateWindowEx(0, "ToolbarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | TBSTYLE_FLAT | TBSTYLE_LIST, 0, 0, 620, 46, toolHost.Handle, (IntPtr)601, IntPtr.Zero, IntPtr.Zero);
+            // #750: the toolbar and the rebar in a big font (WM_SETFONT).
+            SendMessage(rawTools, 0x30, bigFont, (IntPtr)1);
             SendMessage(rawTools, 0x41E, (IntPtr)Marshal.SizeOf<TBBUTTON>(), IntPtr.Zero); // TB_BUTTONSTRUCTSIZE
             int index = (int)SendMessage(rawTools, 0x44D, IntPtr.Zero, Text2 + "\0"); // TB_ADDSTRINGW
             var text = Marshal.StringToHGlobalUni(Text1);
@@ -928,7 +946,8 @@ class UnicodeForm : Form
             SendMessage(rawTools, 0x444, (IntPtr)1, ref second);
             Marshal.FreeHGlobal(text);
             // A raw rebar with one band named in Unicode.
-            rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 0, 40, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
+            rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 0, 50, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
+            SendMessage(rawRebar, 0x30, bigFont, (IntPtr)1);
             var bandText = Marshal.StringToHGlobalUni(Text1);
             var band = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x4 | 0x100, lpText = bandText, wID = 1 }; // RBBIM_TEXT, RBBIM_ID
             SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref band); // RB_INSERTBANDW
@@ -990,6 +1009,35 @@ class UnicodeForm : Form
         var band = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x4, lpText = Buffer(), cch = 256 };
         SendMessage(rawRebar, 0x41C, IntPtr.Zero, ref band); // RB_GETBANDINFOW
         Check("band", Take(band.lpText), Text1);
+        // #750: the font each keeps (WM_GETFONT), the toolbar's button
+        // size (TB_GETBUTTONSIZE) and the band's header (cxHeader) and the
+        // bar's height (RB_GETBARHEIGHT), beside GDI's measures of the
+        // labels in that font (GetTextExtentPoint32W).
+        Program.Log($"tfont {(SendMessage(rawTools, 0x31, IntPtr.Zero, IntPtr.Zero) == bigFont ? "same" : "differs")}");
+        Program.Log($"rfont {(SendMessage(rawRebar, 0x31, IntPtr.Zero, IntPtr.Zero) == bigFont ? "same" : "differs")}");
+        int size = (int)SendMessage(rawTools, 0x43A, IntPtr.Zero, IntPtr.Zero);
+        Program.Log($"tsize {size & 0xFFFF} {size >> 16}");
+        // Where its buttons are on the screen (TB_GETITEMRECT beside the
+        // toolbar's window), for the hot button's check (#751).
+        GetWindowRect(rawTools, out var tools);
+        for (int i = 0; i < 2; i++)
+        {
+            var item = new RECT();
+            SendMessage(rawTools, 0x41D, (IntPtr)i, ref item); // TB_GETITEMRECT
+            Program.Log($"tbutton{i} {tools.Left + item.Left} {tools.Top + item.Top} {tools.Left + item.Right} {tools.Top + item.Bottom}");
+        }
+        var screen = GetDC(IntPtr.Zero);
+        var old = SelectObject(screen, bigFont);
+        foreach (var (name, text) in new[] { ("textent1", Text1), ("textent2", Text2) })
+        {
+            GetTextExtentPoint32W(screen, text, text.Length, out var extent);
+            Program.Log($"{name} {extent.Width} {extent.Height}");
+        }
+        SelectObject(screen, old);
+        ReleaseDC(IntPtr.Zero, screen);
+        var headerInfo = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x800 }; // RBBIM_HEADERSIZE
+        SendMessage(rawRebar, 0x41C, IntPtr.Zero, ref headerInfo);
+        Program.Log($"rheader {headerInfo.cxHeader} {(int)SendMessage(rawRebar, 0x41B, IntPtr.Zero, IntPtr.Zero)}");
         // The date picker's text (WM_GETTEXT).
         var shown = new System.Text.StringBuilder(256);
         GetWindowText(date.Handle, shown, 256);
