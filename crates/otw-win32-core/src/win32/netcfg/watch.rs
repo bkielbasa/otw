@@ -362,6 +362,11 @@ mod tests {
         ctx.builtin = std::rc::Rc::new([(THREAD.to_string(), 0x7000_0400)].into_iter().collect());
         let card = crate::win32::netcfg::CardStatus { link: true, address: Some(([10, 0, 2, 15].into(), 24)), ..Default::default() };
         crate::win32::netcfg::set_test_cards(Some(vec![card]));
+        // The shell said "not metered" (this thread's word, as the cards
+        // are this thread's): what the network is does not come from the
+        // registry of the drive every test of the process shares, which
+        // another test may write meanwhile (#876).
+        status::set_metered(false);
         ctx
     }
 

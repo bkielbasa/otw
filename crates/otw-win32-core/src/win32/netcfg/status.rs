@@ -277,6 +277,10 @@ mod tests {
 
     #[test]
     fn metered_is_what_the_shell_said_else_the_cables_media_cost() {
+        // On a drive of its own: the registry of the drive the test
+        // process's other tests share would say "metered" to each of them
+        // that asks meanwhile (#876).
+        let _drive = crate::win32::crt::TestDir::drive("metered");
         registry::delete_value(MEDIA_COST, "Ethernet");
         assert!(!metered(), "nobody said, no media cost");
         registry::set(MEDIA_COST, "Ethernet", 4, &2u32.to_le_bytes());
