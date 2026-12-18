@@ -27,6 +27,15 @@
  *          1979-12-31 as 1980-01-01, a host drive as the host keeps
  *          them.
  *
+ *   msvcrt, ucrt  the C runtime's file times (#789), from msvcrt.dll and
+ *          ucrtbase.dll: _stat64, _wstat64, _findfirst64 and their
+ *          32-bit-time forms (_stat32, _findfirst32; MSVCRT's _stat,
+ *          _findfirst, whose time_t is 32-bit in a 32-bit program) give
+ *          -1 for a file written in 1965, as the Microsoft C runtime
+ *          does (it takes no time before 1970); _utime64 and _utime32 (or
+ *          _utime) refuse 1965 with EINVAL and leave the file's times,
+ *          and set a time after 1970.
+ *
  * pattern and times run again on drive D: when there is one (an NTFS
  * drive on the bare-metal kernel), their lines as d-pattern, d-times.
  *
@@ -470,6 +479,115 @@ static void case_times(const char *root, const char *name) {
     say_old(root, "y1979", 0, DEC_1979);
 }
 
+typedef int(__cdecl *path_fn)(const char *, void *);
+typedef int(__cdecl *wpath_fn)(const WCHAR *, void *);
+typedef LONG_PTR(__cdecl *find_fn)(const char *, void *);
+typedef int(__cdecl *close_fn)(LONG_PTR);
+typedef int *(__cdecl *errno_fn)(void);
+
+/* A time_t of a C runtime structure, 32- or 64-bit, as 64 bits. */
+static long long time_at(const BYTE *at, int wide) {
+    if (wide) return (long long)u64_at(at);
+    return (int)(at[0] | at[1] << 8 | at[2] << 16 | (unsigned)at[3] << 24);
+}
+
+/* A file's write time as GetFileTime gives it. */
+static unsigned long long written_time(const char *path) {
+    unsigned long long written = 0;
+    HANDLE file = CreateFileA(path, GENERIC_READ, 3, 0, 3, 0x80, 0);
+    GetFileTime(file, 0, 0, &written);
+    CloseHandle(file);
+    return written;
+}
+
+/* `_utime` of the 1965 file with `times` (two time_t of `wide`): its
+ * result, errno, and whether the file kept its write time. */
+static void say_utime(const char *word, path_fn utime, errno_fn err, const char *path, int wide) {
+    char line[40];
+    long long old = -143467200; /* 1965-06-15 12:00:00 UTC */
+    BYTE times[16];
+    for (int i = 0; i < 2; i++) {
+        if (wide) memcpy(times + 8 * i, &old, 8); else memcpy(times + 4 * i, &old, 4);
+    }
+    unsigned long long before = written_time(path);
+    *err() = 0;
+    say64(word, (unsigned long long)(long long)utime(path, times));
+    join(line, word, "-errno");
+    say(line, (UINT_PTR)*err());
+    join(line, word, "-file");
+    if (written_time(path) == before) say_text(line, "kept"); else say64(line, written_time(path));
+}
+
+/* The C runtime's file times (#789) from `dll`: msvcrt.dll or
+ * ucrtbase.dll. */
+static void case_crt(const char *dll, const char *name) {
+    case_name = name;
+    HMODULE crt = LoadLibraryA(dll);
+    say("loaded", crt != 0);
+    if (!crt) return;
+    int ucrt = name[0] == 'u';
+    /* MSVCRT's _stat, _findfirst and _utime: its time_t, 64-bit in a
+     * 64-bit program. */
+    int short_wide = !ucrt && sizeof(void *) == 8;
+    path_fn stat64 = (path_fn)GetProcAddress(crt, "_stat64");
+    path_fn stat32 = (path_fn)GetProcAddress(crt, ucrt ? "_stat32" : "_stat");
+    wpath_fn wstat64 = (wpath_fn)GetProcAddress(crt, "_wstat64");
+    find_fn find64 = (find_fn)GetProcAddress(crt, "_findfirst64");
+    find_fn find32 = (find_fn)GetProcAddress(crt, ucrt ? "_findfirst32" : "_findfirst");
+    close_fn find_close = (close_fn)GetProcAddress(crt, "_findclose");
+    path_fn utime64 = (path_fn)GetProcAddress(crt, "_utime64");
+    path_fn utime32 = (path_fn)GetProcAddress(crt, ucrt ? "_utime32" : "_utime");
+    errno_fn err = (errno_fn)GetProcAddress(crt, "_errno");
+    say("found", stat64 && stat32 && wstat64 && find64 && find32 && find_close && utime64 && utime32 && err);
+    if (!(stat64 && stat32 && wstat64 && find64 && find32 && find_close && utime64 && utime32 && err)) return;
+    const char *old = "C:\\ATTRTEST\\crt-old.txt", *recent = "C:\\ATTRTEST\\crt-new.txt";
+    unsigned long long old_time = OLD_WRITTEN, recent_time = WRITTEN;
+    make_file(old);
+    make_file(recent);
+    HANDLE file = CreateFileA(old, GENERIC_READ | GENERIC_WRITE, 3, 0, 3, 0x80, 0);
+    SetFileTime(file, 0, &old_time, &old_time);
+    CloseHandle(file);
+    file = CreateFileA(recent, GENERIC_READ | GENERIC_WRITE, 3, 0, 3, 0x80, 0);
+    SetFileTime(file, 0, &recent_time, &recent_time);
+    CloseHandle(file);
+    BYTE buffer[600];
+    /* _stat64: the size at 24, st_mtime at 40. */
+    say("stat64-old", (UINT_PTR)stat64(old, buffer));
+    say64("stat64-old-size", u64_at(buffer + 24));
+    say64("stat64-old-mtime", (unsigned long long)time_at(buffer + 40, 1));
+    stat64(recent, buffer);
+    say64("stat64-new-mtime", (unsigned long long)time_at(buffer + 40, 1));
+    /* _stat32 (or MSVCRT's _stat): st_mtime at 28, or at 32 as _stat64i32. */
+    say("stat-old", (UINT_PTR)stat32(old, buffer));
+    say64("stat-old-mtime", (unsigned long long)time_at(buffer + (short_wide ? 32 : 28), short_wide));
+    stat32(recent, buffer);
+    say64("stat-new-mtime", (unsigned long long)time_at(buffer + (short_wide ? 32 : 28), short_wide));
+    WCHAR wide[MAXW];
+    widen(old, wide);
+    wstat64(wide, buffer);
+    say64("wstat64-old-mtime", (unsigned long long)time_at(buffer + 40, 1));
+    /* _findfirst64: time_write at 24; _findfirst32 (or MSVCRT's
+     * _findfirst): at 12, or at 24 as _finddata64i32_t. */
+    LONG_PTR search = find64(old, buffer);
+    say64("find64-old-write", search == -1 ? 0 : (unsigned long long)time_at(buffer + 24, 1));
+    if (search != -1) find_close(search);
+    search = find32(old, buffer);
+    say64("find-old-write", search == -1 ? 0 : (unsigned long long)time_at(buffer + (short_wide ? 24 : 12), short_wide));
+    if (search != -1) find_close(search);
+    search = find32(recent, buffer);
+    say64("find-new-write", search == -1 ? 0 : (unsigned long long)time_at(buffer + (short_wide ? 24 : 12), short_wide));
+    if (search != -1) find_close(search);
+    /* _utime: 1965 refused, the file kept. */
+    say_utime("utime64-old", utime64, err, recent, 1);
+    say_utime("utime-old", utime32, err, recent, short_wide);
+    /* 10^9 seconds (2001-09-09 01:46:40) set. */
+    long long billion[2] = {1000000000, 1000000000};
+    say("utime64-set", (UINT_PTR)utime64(recent, billion));
+    say64("utime64-set-file", written_time(recent));
+    DeleteFileA(old);
+    DeleteFileA(recent);
+}
+
 void start(void) {
     CreateDirectoryA("C:\\ATTRTEST", 0);
     CreateDirectoryA("C:\\ATTRTEST\\Sub Folder", 0);
@@ -489,6 +607,8 @@ void start(void) {
     case_short();
     case_pattern("C:", "pattern");
     case_times("C:", "times");
+    case_crt("msvcrt.dll", "msvcrt");
+    case_crt("ucrtbase.dll", "ucrt");
     /* An NTFS drive D: (on the bare-metal kernel). */
     if (GetFileAttributesA("D:\\") != 0xFFFFFFFF) {
         CreateDirectoryA("D:\\ATTRTEST", 0);

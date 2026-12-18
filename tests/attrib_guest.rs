@@ -21,6 +21,11 @@
 //! keeps them (on the bare-metal kernel NTFS does; FAT refuses one before
 //! 1980 with ERROR_INVALID_PARAMETER and sets 1979-12-31 as 1980-01-01,
 //! as Windows' FAT driver does, pinned by otw-fs's FAT tests).
+//! The C runtime's file times from msvcrt.dll and ucrtbase.dll (#789):
+//! `_stat64`, `_wstat64`, `_findfirst64` and their 32-bit-time forms
+//! give -1 for a file of 1965, as the Microsoft C runtime does, and
+//! `_utime64`/`_utime32` refuse 1965 (EINVAL), the file's time kept
+//! (pinned by ucrt::stat's, msvcrt's and msvcrt64's unit tests).
 
 const ATTRIB_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB.EXE");
 const ATTRIB32_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB32.EXE");
@@ -115,6 +120,48 @@ const EXPECTED: &[&str] = &[
     "times y1979-written 01a8e73b4ca0a000",
     "times y1979-find 01a8e73b4ca0a000",
     "times y1979-ex 01a8e73b4ca0a000",
+    "msvcrt loaded 1",
+    "msvcrt found 1",
+    "msvcrt stat64-old 0",
+    "msvcrt stat64-old-size 0000000000000004",
+    "msvcrt stat64-old-mtime ffffffffffffffff",
+    "msvcrt stat64-new-mtime 000000004fdb2bf0",
+    "msvcrt stat-old 0",
+    "msvcrt stat-old-mtime ffffffffffffffff",
+    "msvcrt stat-new-mtime 000000004fdb2bf0",
+    "msvcrt wstat64-old-mtime ffffffffffffffff",
+    "msvcrt find64-old-write ffffffffffffffff",
+    "msvcrt find-old-write ffffffffffffffff",
+    "msvcrt find-new-write 000000004fdb2bf0",
+    "msvcrt utime64-old ffffffffffffffff",
+    "msvcrt utime64-old-errno 16",
+    "msvcrt utime64-old-file kept",
+    "msvcrt utime-old ffffffffffffffff",
+    "msvcrt utime-old-errno 16",
+    "msvcrt utime-old-file kept",
+    "msvcrt utime64-set 0",
+    "msvcrt utime64-set-file 01c138d144ff8000",
+    "ucrt loaded 1",
+    "ucrt found 1",
+    "ucrt stat64-old 0",
+    "ucrt stat64-old-size 0000000000000004",
+    "ucrt stat64-old-mtime ffffffffffffffff",
+    "ucrt stat64-new-mtime 000000004fdb2bf0",
+    "ucrt stat-old 0",
+    "ucrt stat-old-mtime ffffffffffffffff",
+    "ucrt stat-new-mtime 000000004fdb2bf0",
+    "ucrt wstat64-old-mtime ffffffffffffffff",
+    "ucrt find64-old-write ffffffffffffffff",
+    "ucrt find-old-write ffffffffffffffff",
+    "ucrt find-new-write 000000004fdb2bf0",
+    "ucrt utime64-old ffffffffffffffff",
+    "ucrt utime64-old-errno 16",
+    "ucrt utime64-old-file kept",
+    "ucrt utime-old ffffffffffffffff",
+    "ucrt utime-old-errno 16",
+    "ucrt utime-old-file kept",
+    "ucrt utime64-set 0",
+    "ucrt utime64-set-file 01c138d144ff8000",
     "end done 0",
 ];
 
@@ -158,7 +205,7 @@ fn a_program_keeps_attributes_and_finds_8_3_names() {
         let _ = std::fs::remove_dir_all(&drive);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
-        let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| ["attr ", "short ", "pattern ", "times ", "end "].iter().any(|c| l.starts_with(c))).collect();
+        let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| ["attr ", "short ", "pattern ", "times ", "msvcrt ", "ucrt ", "end "].iter().any(|c| l.starts_with(c))).collect();
         // (Linux keeps a birth time no call sets: macOS and Windows set it.)
         let settable = |l: &&str| cfg!(target_os = "macos") || !(l.starts_with("times ") && l.contains("-created "));
         // (1601 as the host keeps it; not looked at if it keeps none.)
