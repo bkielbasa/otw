@@ -3633,6 +3633,9 @@ pub fn def_window_proc(
     wparam: u32,
     lparam: u32,
 ) -> u32 {
+    if let Some(result) = crate::win32::kbdapi::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam) {
+        return result;
+    }
     match msg {
         WM_NCCREATE => {
             if lparam != 0 {
@@ -4492,6 +4495,20 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
             });
             true
         }
+        // The user switched the layout: a request for the window with the
+        // keyboard, in order with the keys (DefWindowProc takes it,
+        // `kbdapi`). Without a window, the program just has it.
+        RawInput::Layout { hkl, flags } => {
+            let mut shared = ctx.shared.borrow_mut();
+            let target = if shared.gui.focus_hwnd != 0 { shared.gui.focus_hwnd } else { shared.gui.active_hwnd };
+            if target == 0 || shared.gui.window(target).is_none() {
+                shared.gui.keyboard_layout = hkl;
+                shared.gui.shown.set_layout(hkl);
+                return false;
+            }
+            shared.gui.queue.push_back(GuestMessage { hwnd: target, message: crate::win32::kbdapi::WM_INPUTLANGCHANGEREQUEST, wparam: flags, lparam: hkl });
+            true
+        }
         RawInput::Key { vk, down, ch } => {
             let vk = vk & 0xFF;
             let mut shared = ctx.shared.borrow_mut();
@@ -5212,6 +5229,11 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
                 });
             }
         }
+        // `l HKL`: the user switched the keyboard layout (#505).
+        "l" => {
+            let hkl = num(1) as u32;
+            shared.gui.input.push_back(RawInput::Layout { hkl, flags: crate::win32::kbdapi::request_flags(hkl, false) });
+        }
         "w" => shared.gui.script_wait = num(1).max(0) as u32,
         "t" => {
             shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(num(1).max(0) as u64));
@@ -5537,6 +5559,11 @@ fn next_raw_input_by(
                 // follow at once.
                 RawInput::Key { vk, down, .. } => crate::win32::keystate::at_once(&mut shared.gui, vk, down),
                 RawInput::Wheel { x, y, .. } => shared.gui.cursor = (x, y),
+                // A switch during the loop: the program has it at once.
+                RawInput::Layout { hkl, .. } => {
+                    shared.gui.keyboard_layout = hkl;
+                    shared.gui.shown.set_layout(hkl);
+                }
             }
             return Some(event);
         }

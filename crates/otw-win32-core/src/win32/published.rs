@@ -49,9 +49,24 @@ pub struct Shown {
     /// the drop, wherever the pointer is (over another program, the
     /// shell), and shows the pointer it sets (the drag cursors).
     drag: AtomicBool,
+    /// Its keyboard layout (an HKL; 0: the system's, `kbdlayout::current`):
+    /// what keys type for it, and what `GetKeyboardLayout` answers (#505).
+    /// The desktop sets it as it asks the program to switch (so keys typed
+    /// at once type in the new one); the program as it switches itself
+    /// (`ActivateKeyboardLayout`).
+    layout: AtomicU32,
 }
 
 impl Shown {
+    /// Its keyboard layout (0: the system's).
+    pub fn layout(&self) -> u32 {
+        self.layout.load(Ordering::Acquire)
+    }
+
+    pub fn set_layout(&self, hkl: u32) {
+        self.layout.store(hkl, Ordering::Release);
+    }
+
     /// Whether the program changed what it shows since the last call
     /// (the desktop's question: it then draws a frame).
     pub fn take_changed(&self) -> bool {
@@ -98,6 +113,7 @@ impl Default for Published {
             tray: AtomicU64::new(0),
             menu: AtomicBool::new(false),
             drag: AtomicBool::new(false),
+            layout: AtomicU32::new(0),
         }))
     }
 }
@@ -112,11 +128,24 @@ impl Clone for Published {
             tray: AtomicU64::new(self.0.tray.load(Ordering::Acquire)),
             menu: AtomicBool::new(self.0.menu.load(Ordering::Acquire)),
             drag: AtomicBool::new(self.0.drag.load(Ordering::Acquire)),
+            layout: AtomicU32::new(self.0.layout.load(Ordering::Acquire)),
         }))
     }
 }
 
 impl Published {
+    /// The program's keyboard layout (an HKL): its own, else the system's.
+    pub fn layout(&self) -> u32 {
+        match self.0.layout() {
+            0 => crate::win32::kbdlayout::current(),
+            hkl => hkl,
+        }
+    }
+
+    pub fn set_layout(&self, hkl: u32) {
+        self.0.set_layout(hkl);
+    }
+
     /// The state for the desktop to read.
     pub fn share(&self) -> Arc<Shown> {
         self.0.clone()

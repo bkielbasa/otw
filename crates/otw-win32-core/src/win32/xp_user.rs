@@ -46,7 +46,6 @@ fn uia_reserved(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: usize) ->
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "GetKeyboardLayout" => 1,
         // UIAutomationCore: no UI Automation clients are listening.
         "UiaClientsAreListening" | "UiaDisconnectAllProviders" => 0,
         "UiaDisconnectProvider" | "UiaGetReservedMixedAttributeValue" | "UiaGetReservedNotSupportedValue" => 1,
@@ -854,8 +853,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             shared.gui.accelerators.insert(handle, entries);
             ok(handle)
         }
-        // ── Keyboard ──
-        "GetKeyboardLayout" => ok(0x0409_0409),
         // Long names are the short names here.
         "GetShortPathNameW" | "GetShortPathNameA" => {
             let wide = name.ends_with('W');

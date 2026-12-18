@@ -73,6 +73,8 @@ pub mod gif;
 pub mod jpeg;
 pub mod png;
 pub mod kernel32;
+pub mod kbdapi;
+pub mod kbdlayout;
 pub mod keystate;
 pub mod kobj;
 /// Windows shell links (`.LNK`): MSI's shortcuts and the shell's.
@@ -796,6 +798,12 @@ pub enum RawInput {
         delta: i32,
         horizontal: bool,
     },
+    /// The user switched the keyboard layout (#505): the window with the
+    /// keyboard gets WM_INPUTLANGCHANGEREQUEST (`flags`, the HKL).
+    Layout {
+        hkl: u32,
+        flags: u32,
+    },
 }
 
 /// A `SetWindowsHookExA` registration.
@@ -1016,6 +1024,9 @@ pub struct GuiState {
     /// Alt (or F10) was pressed with no other key since: its release
     /// activates the menu bar.
     pub alt_alone: bool,
+    /// The program's keyboard layout (an HKL; 0: the system's), as it
+    /// took it (`kbdapi`).
+    pub keyboard_layout: u32,
     /// The windows' geometry as last published for other processes
     /// (`embed::publish`).
     pub published: Vec<(u32, embed::Geometry)>,
@@ -1095,6 +1106,7 @@ impl Default for GuiState {
             script_mark: None,
             script_lent: false,
             alt_alone: false,
+            keyboard_layout: 0,
             published: Vec::new(),
         }
     }
@@ -2885,6 +2897,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     // The leaves' functions by name from any DLL (the common controls').
     if let Some(count) = dlls::registry::named32_arg_count(dll, name)
         .flatten()
+        .or_else(|| kbdapi::arg_count(name))
         .or_else(|| xp_user::arg_count(name))
         .or_else(|| profile::arg_count(name))
         .or_else(|| unicode::arg_count(dll, name))
@@ -3268,6 +3281,9 @@ pub fn dispatch_with_memory(
         // controls'), as `own_arg_count` asks them.
         if let Some(outcome) = dlls::registry::named32_call(ctx, &mut *memory, dll, text, args, caller) {
             return outcome;
+        }
+        if kbdapi::arg_count(text).is_some() {
+            return kbdapi::dispatch(ctx, memory, text, args);
         }
         if xp_user::arg_count(text).is_some() {
             return xp_user::dispatch(ctx, memory, text, args);

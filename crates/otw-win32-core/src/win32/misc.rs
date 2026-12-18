@@ -135,7 +135,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateIconFromResourceEx" => 7,
         "DeviceIoControl" | "EnumServicesStatusA" => 8,
         "CreateFontW" => 14,
-        "InitializeSecurityDescriptor" | "GetKeyboardLayoutList" => 2,
+        "InitializeSecurityDescriptor" => 2,
         "SetSecurityDescriptorDacl" => 4,
         "ReleaseMutex" | "GetSystemInfo" | "GetNativeSystemInfo" | "IsBadCodePtr" | "ReinitializeCriticalSection"
         | "DdeDisconnect" | "DdeUninitialize" | "SetKeyboardState"
@@ -800,9 +800,17 @@ pub fn dispatch(
         // (virtual key, scan code, key state, buffer, its length in
         // characters, flags[, layout]): Firefox asks each key's character
         // this way.
+        // In the program's layout (ToUnicodeEx: the one given): -1 for a
+        // dead key, its accent written.
         "ToUnicode" | "ToUnicodeEx" => {
             let state = memory.read_bytes(args[2], 256).unwrap_or_else(|| vec![0; 256]);
-            match key_char(args[0] as u8, &state) {
+            let hkl = if name == "ToUnicodeEx" && args[6] != 0 { args[6] } else { crate::win32::kbdapi::layout(ctx) };
+            let (unit, result) = match crate::win32::kbdapi::key_char_in(hkl, args[0] as u8, &state) {
+                Some(Ok(c)) => (Some(c), 1),
+                Some(Err(accent)) => (Some(accent), u32::MAX),
+                None => (key_char(args[0] as u8, &state), 1),
+            };
+            match unit {
                 Some(c) if args[4] > 0 && args[3] != 0 => {
                     let mut units = vec![c];
                     if args[4] > 1 {
@@ -810,16 +818,10 @@ pub fn dispatch(
                     }
                     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
                     let _ = memory.write_bytes(args[3], &bytes);
-                    1
+                    result
                 }
                 _ => 0,
             }
-        }
-        "GetKeyboardLayoutList" => {
-            if args[0] > 0 && args[1] != 0 {
-                let _ = memory.write_u32(args[1], 0x0409_0409);
-            }
-            1
         }
         "BroadcastSystemMessage" => 1,
         "CallMsgFilterW" => 0,
@@ -844,17 +846,10 @@ pub fn dispatch(
         "IsWindowUnicode" => is_window_unicode(ctx, args[0]) as u32,
         "GetMenuDefaultItem" => u32::MAX,
         "SetMenuContextHelpId" => 1,
+        // The key of a character in the program's layout.
         "VkKeyScanA" | "VkKeyScanW" => {
-            let c = args[0] as u8;
-            match c {
-                b'a'..=b'z' => (c - 32) as u32,
-                b'A'..=b'Z' => c as u32 | 0x100,
-                b'0'..=b'9' | b' ' => c as u32,
-                b'\r' => 0x0D,
-                b'\t' => 0x09,
-                8 => 0x08,
-                _ => 0xFFFF,
-            }
+            let c = if name == "VkKeyScanA" { crate::win32::unicode::ansi_to_string(&[args[0] as u8]).chars().next().map_or(0, |c| c as u32) } else { args[0] & 0xFFFF };
+            crate::win32::kbdapi::vk_key_scan(c, crate::win32::kbdapi::layout(ctx))
         }
         "MessageBoxIndirectA" | "MessageBoxIndirectW" => {
             // MSGBOXPARAMS: owner 4, instance 8, text 12, caption 16, style 20.

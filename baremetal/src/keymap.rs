@@ -3,10 +3,13 @@
 //! held, and what a key is for Windows programs (a virtual key, a
 //! character) and for the shell. Caps Lock makes letters capitals (Shift
 //! turns them back), Num Lock makes the keypad digits (Shift turns it
-//! back to the navigation keys), as on Windows. Pure, tested on the host
+//! back to the navigation keys), as on Windows. The main block types as
+//! the keyboard layout chosen says (`kbdlayout`: US, German, Polish...),
+//! with AltGr and dead keys. Pure, tested on the host
 //! (tests/baremetal_input.rs).
 
 use otw_vm::shell::{Key, Mods};
+use otw_vm::win32::kbdlayout::{self, Level, Typed};
 
 pub const VK_CAPITAL: u32 = 0x14;
 pub const VK_NUMLOCK: u32 = 0x90;
@@ -52,6 +55,22 @@ pub struct Keyboard {
     pub locks: Locks,
     /// The lock keys held (a key held repeats its make code: one toggle).
     held: [bool; 3],
+    /// The layout keys type in (an HKL; 0: US).
+    pub layout: u32,
+    /// The right Alt key is held: AltGr, in a layout that has it.
+    right_alt: bool,
+    /// A dead key's accent, waiting for the next key.
+    dead: Option<char>,
+}
+
+/// What a key going down types, with a dead key before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Typing {
+    /// The accent of a dead key the key did not go with (`^` then `x`
+    /// types `^x`, as Windows does).
+    pub before: Option<u32>,
+    /// The character (WM_CHAR), if any.
+    pub ch: Option<u32>,
 }
 
 impl Keyboard {
@@ -63,7 +82,12 @@ impl Keyboard {
             // grey keys; not the user's.)
             (0x2A | 0x36, false) => self.mods.shift = !released,
             (0x1D, _) => self.mods.ctrl = !released,
-            (0x38, _) => self.mods.alt = !released,
+            (0x38, extended) => {
+                self.mods.alt = !released;
+                if extended {
+                    self.right_alt = !released;
+                }
+            }
             (0x5B | 0x5C, true) => self.mods.logo = !released,
             (CAPS_LOCK | NUM_LOCK | SCROLL_LOCK, false) => {
                 let index = match scan {
@@ -84,6 +108,32 @@ impl Keyboard {
             _ => {}
         }
         false
+    }
+
+    /// The layout keys type in.
+    pub fn layout(&self) -> &'static kbdlayout::Layout {
+        kbdlayout::of(if self.layout == 0 { kbdlayout::HKL_US } else { self.layout })
+    }
+
+    /// AltGr is down: the right Alt key in a layout that has AltGr, or
+    /// Ctrl+Alt (as Windows takes it). Programs see it as Ctrl+Alt.
+    pub fn altgr(&self) -> bool {
+        self.layout().altgr && (self.right_alt || (self.mods.ctrl && self.mods.alt))
+    }
+
+    /// The right Alt key is AltGr in this layout: the desktop gives
+    /// programs a Ctrl with it, as Windows does.
+    pub fn right_alt_is_altgr(&self) -> bool {
+        self.layout().altgr
+    }
+
+    fn level(&self) -> Level {
+        Level { shift: self.mods.shift, altgr: self.altgr(), caps: self.locks.caps }
+    }
+
+    /// A dead key's accent waits.
+    pub fn dead_pending(&self) -> bool {
+        self.dead.is_some()
     }
 
     /// The keypad's keys are digits now (Num Lock on, Shift not held).
@@ -114,6 +164,9 @@ impl Keyboard {
                 0x5D => 0x5D,
                 _ => return None,
             });
+        }
+        if let Some(vk) = self.layout().virtual_key(scan) {
+            return Some(vk);
         }
         if let Some(index) = keypad_index(scan) {
             return Some(if self.keypad_digits() {
@@ -213,27 +266,52 @@ impl Keyboard {
             return self.keypad_digits().then_some(['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.'][index]);
         }
         match scan {
-            0x39 => return Some(' '),
             0x37 => return Some('*'),
             0x4A => return Some('-'),
             0x4E => return Some('+'),
-            0x2B => return Some(if self.mods.shift { '|' } else { '\\' }),
             _ => {}
         }
-        const ROWS: [(u8, &str, &str); 4] = [
-            (0x02, "1234567890-=", "!@#$%^&*()_+"),
-            (0x10, "qwertyuiop[]", "QWERTYUIOP{}"),
-            (0x1E, "asdfghjkl;'`", "ASDFGHJKL:\"~"),
-            (0x2C, "zxcvbnm,./", "ZXCVBNM<>?"),
-        ];
-        for (first, plain, shifted) in ROWS {
-            let index = scan.wrapping_sub(first) as usize;
-            let Some(c) = plain.chars().nth(index) else { continue };
-            // Caps Lock: letters only, and Shift undoes it.
-            let shift = if c.is_ascii_lowercase() { self.mods.shift != self.locks.caps } else { self.mods.shift };
-            return if shift { shifted.chars().nth(index) } else { Some(c) };
+        // The main block: the layout's (Caps Lock for letters, and Shift
+        // undoes it); a dead key types nothing yet.
+        match self.layout().typed(scan, self.level())? {
+            Typed::Char(c) => Some(c),
+            Typed::Dead(_) => None,
         }
-        None
+    }
+
+    /// The accent of a dead key (not extended) at the level held now.
+    fn dead_key(&self, scan: u8, extended: bool) -> Option<char> {
+        if extended {
+            return None;
+        }
+        match self.layout().typed(scan, self.level())? {
+            Typed::Dead(accent) => Some(accent),
+            Typed::Char(_) => None,
+        }
+    }
+
+    /// What a key going down types, with a dead key's accent: a dead key
+    /// waits (nothing yet); the next key that types takes it (`^`, `e`:
+    /// `ê`), or types after it when they do not go together. Keys that
+    /// type nothing (Shift, the arrows) leave it waiting.
+    pub fn typing(&mut self, scan: u8, extended: bool) -> Typing {
+        if let Some(accent) = self.dead_key(scan, extended) {
+            // A second dead key: the first types, the second waits.
+            let before = self.dead.replace(accent).map(|c| c as u32);
+            return Typing { before, ch: None };
+        }
+        let ch = self.character(scan, extended);
+        let Some(accent) = self.dead else {
+            return Typing { before: None, ch };
+        };
+        let Some(c) = ch.and_then(char::from_u32).filter(|c| !c.is_control()) else {
+            return Typing { before: None, ch };
+        };
+        self.dead = None;
+        match kbdlayout::compose(accent, c) {
+            Some(composed) => Typing { before: None, ch: Some(composed as u32) },
+            None => Typing { before: Some(accent as u32), ch: Some(c as u32) },
+        }
     }
 
     /// The character (WM_CHAR) a key going down gives a program.
@@ -246,9 +324,9 @@ impl Keyboard {
             Key::Escape => 0x1B,
             _ => return None,
         };
-        // Ctrl and a letter: the control character.
+        // Ctrl and a letter: the control character (not AltGr's).
         match self.virtual_key(scan, extended) {
-            Some(vk) if self.mods.ctrl && (0x41..=0x5A).contains(&vk) => Some(vk - 0x40),
+            Some(vk) if self.mods.ctrl && !self.altgr() && (0x41..=0x5A).contains(&vk) => Some(vk - 0x40),
             _ => Some(ch),
         }
     }
@@ -479,5 +557,81 @@ mod tests {
         assert_eq!(k.character(0x2B, false), Some('\\' as u32));
         assert_eq!(k.character(0x29, false), Some('`' as u32));
         assert_eq!(k.character(0x3B, false), None, "F1 types nothing");
+    }
+
+    #[test]
+    fn polish_programmers_types_its_letters_with_altgr_and_programs_see_ctrl_alt() {
+        let mut k = Keyboard { layout: kbdlayout::POLISH.hkl(), ..Keyboard::default() };
+        assert!(k.right_alt_is_altgr());
+        // Right Alt (E0 38): AltGr.
+        k.key(0x38, true, false);
+        assert!(k.altgr());
+        assert_eq!(k.character(0x1E, false), Some('ą' as u32), "not Ctrl+A's control character");
+        assert_eq!(k.shell_key(0x2C, false), Some(Key::Char('ż')));
+        k.key(0x2A, false, false);
+        assert_eq!(k.character(0x1E, false), Some('Ą' as u32));
+        k.key(0x2A, false, true);
+        assert_eq!(k.virtual_key(0x1E, false), Some(0x41), "the key is still A");
+        k.key(0x38, true, true);
+        assert!(!k.altgr());
+        assert_eq!(k.character(0x1E, false), Some('a' as u32));
+        // Left Alt is Alt: Alt+A, a menu's key.
+        k.key(0x38, false, false);
+        assert!(!k.altgr());
+        // Ctrl+Alt is AltGr too, as on Windows.
+        k.key(0x1D, false, false);
+        assert!(k.altgr());
+        assert_eq!(k.character(0x2E, false), Some('ć' as u32));
+        // US: right Alt is Alt, Ctrl+Alt nothing more.
+        let mut us = Keyboard::default();
+        us.key(0x38, true, false);
+        assert!(!us.altgr() && !us.right_alt_is_altgr());
+        assert_eq!(us.character(0x1E, false), Some('a' as u32));
+    }
+
+    #[test]
+    fn german_is_qwertz_and_its_dead_keys_compose() {
+        let mut k = Keyboard { layout: kbdlayout::GERMAN.hkl(), ..Keyboard::default() };
+        assert_eq!(k.virtual_key(0x15, false), Some(0x5A), "Z where German has it");
+        assert_eq!(k.character(0x15, false), Some('z' as u32));
+        assert_eq!(k.character(0x0C, false), Some('ß' as u32));
+        assert_eq!(k.character(0x28, false), Some('ä' as u32));
+        assert_eq!(k.shell_key(0x27, false), Some(Key::Char('ö')));
+        k.key(0x38, true, false);
+        assert_eq!(k.character(0x10, false), Some('@' as u32), "AltGr+Q");
+        k.key(0x38, true, true);
+        // ^ then e: ê; the dead key types nothing itself.
+        assert_eq!(k.typing(0x29, false), Typing::default());
+        assert!(k.dead_pending());
+        assert_eq!(k.typing(0x12, false), Typing { before: None, ch: Some('ê' as u32) });
+        assert!(!k.dead_pending());
+        // ´ then Shift (nothing), then E: É.
+        k.typing(0x0D, false);
+        k.key(0x2A, false, false);
+        assert_eq!(k.typing(0x2A, false), Typing::default(), "Shift keeps the accent waiting");
+        assert_eq!(k.typing(0x12, false), Typing { before: None, ch: Some('É' as u32) });
+        k.key(0x2A, false, true);
+        // ^ then x: both; ^ then Space: the accent.
+        k.typing(0x29, false);
+        assert_eq!(k.typing(0x2D, false), Typing { before: Some('^' as u32), ch: Some('x' as u32) });
+        k.typing(0x29, false);
+        assert_eq!(k.typing(0x39, false), Typing { before: None, ch: Some('^' as u32) });
+        // Two dead keys: the first types, the second waits.
+        k.typing(0x29, false);
+        assert_eq!(k.typing(0x29, false), Typing { before: Some('^' as u32), ch: None });
+        assert!(k.dead_pending());
+    }
+
+    #[test]
+    fn a_layout_change_changes_what_keys_type() {
+        let mut k = Keyboard::default();
+        assert_eq!(k.character(0x2C, false), Some('z' as u32));
+        k.layout = kbdlayout::GERMAN.hkl();
+        assert_eq!(k.character(0x2C, false), Some('y' as u32));
+        k.layout = kbdlayout::FRENCH.hkl();
+        assert_eq!(k.character(0x10, false), Some('a' as u32));
+        assert_eq!(k.character(0x03, false), Some('é' as u32));
+        k.layout = 0x0419_0419;
+        assert_eq!(k.character(0x2C, false), Some('z' as u32), "a layout OTW lacks: US");
     }
 }
