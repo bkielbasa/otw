@@ -3648,6 +3648,44 @@ mod tests {
     }
 
     #[test]
+    fn get_proc_address_finds_what_firefox_looks_up_at_start() {
+        // #108, #114: Firefox looks these up with GetProcAddress in its
+        // first minutes and takes a fallback for each one that is missing
+        // (98 misses in a run, before OTW had them). Existing is part of
+        // the answer: each is found in the DLL Windows has it in.
+        let (ctx, mut memory) = with_thunks(true);
+        for (dll, names) in [
+            (
+                "kernel32.dll",
+                &[
+                    "GetCurrentPackageId", "GetCurrentPackageFamilyName", "VirtualAlloc2", "SetProcessDEPPolicy",
+                    "IsUserCetAvailableInEnvironment", "QueryInterruptTime", "PrefetchVirtualMemory",
+                    "GetCurrentThreadStackLimits", "SetProcessInformation", "BaseThreadInitThunk", "IsValidLocaleName",
+                    "FlsGetValue2",
+                ][..],
+            ),
+            ("api-ms-win-core-apiquery-l2-1-0.dll", &["ApiSetQueryApiSetPresence"][..]),
+            ("user32.dll", &["GetPointerInfo", "GetPointerPenInfo", "IsWindowArranged"][..]),
+            ("gdi32.dll", &["D3DKMTQueryStatistics"][..]),
+            ("ole32.dll", &["CoIncrementMTAUsage"][..]),
+            ("msctf.dll", &["SetInputScopes"][..]),
+            ("dbghelp.dll", &["MiniDumpWriteDump"][..]),
+        ] {
+            let module = module_handle(&ctx, &mut memory, dll);
+            assert_ne!(module, 0, "{dll}");
+            for name in names {
+                ctx.shared.borrow_mut().last_error = 0;
+                assert_ne!(proc_address(&ctx, &mut memory, module, name), 0, "{dll}!{name}");
+                assert_eq!(ctx.shared.borrow().last_error, 0, "{dll}!{name}");
+            }
+        }
+        // A name none of them has is still not found.
+        let kernel32 = module_handle(&ctx, &mut memory, "kernel32.dll");
+        assert_eq!(proc_address(&ctx, &mut memory, kernel32, "NoSuchFunctionAtAll"), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 127, "ERROR_PROC_NOT_FOUND");
+    }
+
+    #[test]
     fn kernel32_does_not_export_wait_on_address_as_on_windows() {
         // VLC 3's libvlccore (DllMain) looks WaitOnAddress,
         // WakeByAddressAll and WakeByAddressSingle up in KERNEL32; only
