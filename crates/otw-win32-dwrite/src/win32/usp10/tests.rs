@@ -583,3 +583,306 @@ fn a_64_bit_program_gets_its_pointers_whole() {
     assert_eq!(call(&ctx, &mut memory, "ScriptCacheGetHeight", &[u64::from(hdc), 0x700, 0x900]).unwrap().wide, Some(0));
     assert_ne!(memory.read_u64(0x700), Some(0));
 }
+
+// ── SCRIPT_CONTROL and SCRIPT_STATE (#795): Wine's itemizer tests, run on
+// Windows (dlls/gdi32/tests/uniscribe.c: test_ScriptItemize) ──
+
+/// (position, script, fRTL, fLayoutRTL, uBidiLevel, fOverrideDirection)
+fn items_with(text: &str, controls: Controls) -> Vec<(usize, u16, bool, bool, u8, bool)> {
+    itemize_with(&w(text), &controls)
+        .into_iter()
+        .map(|it| (it.pos, it.analysis.script(), it.analysis.rtl(), it.analysis.layout_rtl(), it.analysis.level(), it.analysis.override_direction()))
+        .collect()
+}
+
+const NONE: Controls = Controls { control: None, state: None };
+
+fn state(state: u16) -> Controls {
+    Controls { control: Some(0), state: Some(state) }
+}
+
+#[test]
+fn without_control_and_state_items_keep_their_scripts_levels() {
+    // test2 / t21: no bidi algorithm; Arabic at its script's level 1.
+    let text = "123-52\u{64a}\u{64f}\u{633}\u{627}\u{648}\u{650}\u{64a}71.";
+    let items = items_with(text, NONE);
+    assert_eq!(items.iter().map(|i| (i.0, i.4)).collect::<Vec<_>>(), [(0, 0), (3, 0), (4, 0), (6, 1), (13, 0), (15, 0)]);
+    assert!(items[3].2 && items[3].1 == ARABIC);
+    // Hebrew alone: one item, right to left.
+    assert_eq!(items_with("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", NONE), [(0, HEBREW, true, true, 1, false)]);
+}
+
+#[test]
+fn numbers_beside_right_to_left_text_are_at_level_2() {
+    // t22: the numbers and the '-' between them one item at level 2; the
+    // digits after the Arabic laid out right to left.
+    let text = "123-52\u{64a}\u{64f}\u{633}\u{627}\u{648}\u{650}\u{64a}71.";
+    assert_eq!(
+        items_with(text, state(0)),
+        [(0, NUMERIC, false, false, 2, false), (6, ARABIC, true, true, 1, false), (13, NUMERIC, false, true, 2, false), (15, PUNCTUATION, false, false, 0, false)]
+    );
+    // t481: "ש 123." — the number at 2, the full stop at the paragraph's 0.
+    assert_eq!(items_with("\u{5e9} 123.", state(0)), [(0, HEBREW, true, true, 1, false), (2, NUMERIC, false, true, 2, false), (5, PUNCTUATION, false, false, 0, false)]);
+    // t491, t541: a separator between digits joins them.
+    assert_eq!(items_with("\u{5e9} 12.12", state(0)), [(0, HEBREW, true, true, 1, false), (2, NUMERIC, false, true, 2, false)]);
+    assert_eq!(items_with("\u{5e9} 12+12", state(0)), [(0, HEBREW, true, true, 1, false), (2, NUMERIC, false, true, 2, false)]);
+    // t511: after Latin the number is laid out left to right.
+    assert_eq!(
+        items_with("\u{5e9} ab.12", state(0)),
+        [(0, HEBREW, true, true, 1, false), (1, LATIN, false, false, 0, false), (4, PUNCTUATION, false, false, 0, false), (5, NUMERIC, false, false, 2, false)]
+    );
+    // Left-to-right text alone: no levels at all.
+    assert_eq!(items_with("abc 12", state(0)), [(0, LATIN, false, false, 0, false), (4, NUMERIC, false, false, 0, false)]);
+}
+
+#[test]
+fn override_direction_keeps_every_item_at_the_paragraphs_level() {
+    // t482: fOverrideDirection at level 0.
+    assert_eq!(
+        items_with("\u{5e9} 123.", state(1 << 5)),
+        [(0, HEBREW, false, false, 0, true), (2, NUMERIC, false, true, 0, true), (5, PUNCTUATION, false, false, 0, true)]
+    );
+}
+
+#[test]
+fn merge_neutral_items_joins_neutrals_to_the_strong_text() {
+    let merge = Controls { control: Some(1 << 24), state: Some(1) };
+    // t2b2 / t2b3: "ABC-DEF ءأؤ" in a right-to-left paragraph.
+    let text = "ABC-DEF \u{621}\u{623}\u{624}";
+    assert_eq!(items_with(text, state(1)).iter().map(|i| (i.0, i.4)).collect::<Vec<_>>(), [(0, 2), (3, 2), (4, 2), (7, 1)]);
+    assert_eq!(items_with(text, merge), [(0, LATIN, false, false, 2, false), (7, ARABIC, true, true, 1, false)]);
+    // t62 / t63: "שלום." — the full stop joins the Hebrew.
+    assert_eq!(items_with("\u{5e9}\u{5dc}\u{5d5}\u{5dd}.", state(1)).len(), 2);
+    assert_eq!(items_with("\u{5e9}\u{5dc}\u{5d5}\u{5dd}.", merge), [(0, HEBREW, true, true, 1, false)]);
+}
+
+#[test]
+fn legacy_bidi_class_makes_plus_and_minus_neutral() {
+    assert_eq!(analyzer::bidi_strengths(&w("a+1 "), false), [2, 1, 1, 0]);
+    assert_eq!(analyzer::bidi_strengths(&w("a+1 "), true), [2, 0, 1, 0]);
+    // "1+2" after Hebrew in a left-to-right paragraph: '+' between two
+    // European digits is one of them, as a legacy neutral it is not.
+    let text = w("\u{5e9}1+2");
+    assert_eq!(analyzer::bidi_levels_with(&text, false, false), [1, 2, 2, 2]);
+    assert_eq!(analyzer::bidi_levels_with(&text, false, true), [1, 2, 1, 2]);
+}
+
+#[test]
+fn digit_substitute_gives_the_languages_digits() {
+    // uDefaultLanguage Arabic, fDigitSubstitute: the digits an Arabic
+    // numeric item that ScriptShape draws with U+0660..U+0669.
+    let arabic = Controls { control: Some(0x01), state: Some(1 << 8) };
+    let items = itemize_with(&w("abc 123"), &arabic);
+    assert_eq!(items.iter().map(|it| (it.pos, it.analysis.script())).collect::<Vec<_>>(), [(0, LATIN), (4, ARABIC_NUMERIC)]);
+    assert!(items[1].analysis.digit_substitute());
+    assert_eq!(substituted('1' as u32, items[1].analysis), 0x661);
+    assert_eq!(substituted('1' as u32, items[0].analysis), '1' as u32);
+    // English: European digits stay.
+    let english = Controls { control: Some(0x09), state: Some(1 << 8) };
+    assert_eq!(itemize_with(&w("abc 123"), &english)[1].analysis.script(), NUMERIC);
+    // fContextDigits: the digits of the text before them (Thai), else
+    // the default language's.
+    let context = Controls { control: Some(0x09 | 1 << 16), state: Some(1 << 8) };
+    let items = itemize_with(&w("\u{e01}\u{e02} 12"), &context);
+    assert_eq!(items.last().unwrap().analysis.script(), THAI_NUMERIC);
+    assert_eq!(substituted('2' as u32, items.last().unwrap().analysis), 0xE52);
+    assert_eq!(language_digits(0x29), Some(PERSIAN));
+    assert_eq!(native_zero(PERSIAN), Some(0x6F0));
+}
+
+#[test]
+fn hotkey_prefixes_are_drawtexts() {
+    assert_eq!(hotkey_prefixes(&w("&File")), (vec![true, false, false, false, false], Some(1)));
+    // "&&" is a '&'; a '&' at the end is drawn.
+    assert_eq!(hotkey_prefixes(&w("a&&b&")), (vec![false, true, false, false, false], None));
+    // The first single prefix marks the hotkey; every prefix is hidden.
+    assert_eq!(hotkey_prefixes(&w("&&&x&y")), (vec![true, false, true, false, true, false], Some(3)));
+}
+
+#[test]
+fn logical_widths_given_become_the_clusters_advances() {
+    let mut advances = vec![5, 5, 5];
+    apply_logical_widths(&[0, 1, 2], &mut advances, false, &[20, 30, 40]);
+    assert_eq!(advances, [20, 30, 40]);
+    // A cluster of two characters (one glyph) takes both widths.
+    let mut advances = vec![5, 5];
+    apply_logical_widths(&[0, 0, 1], &mut advances, false, &[10, 10, 7]);
+    assert_eq!(advances, [20, 7]);
+    // A base and its mark: the difference on the base.
+    let mut advances = vec![6, 0];
+    apply_logical_widths(&[0, 0], &mut advances, false, &[4, 5]);
+    assert_eq!(advances, [9, 0]);
+    // Right to left: glyphs from the right.
+    let mut advances = vec![5, 5];
+    apply_logical_widths(&[1, 0], &mut advances, true, &[8, 9]);
+    assert_eq!(advances, [9, 8]);
+}
+
+#[test]
+fn raster_glyphs_are_drawn_as_their_characters_at_their_advances() {
+    assert_eq!(raster_units(&[0x41, 0, 0x1F600], &[7, 3, 10]), (vec![0x41, 0x20, 0xD83D, 0xDE00], vec![7, 3, 10, 0]));
+    // The hotkey's underline under its glyphs.
+    assert_eq!(hotkey_span(&[0, 1, 2, 3], &[0, 9, 5, 6], 1), Some((0, 9)));
+    assert_eq!(hotkey_span(&[0, 1, 1, 2], &[4, 3, 2, 6], 1), Some((4, 5)));
+    assert_eq!(hotkey_span(&[0, 1], &[4, 3], 5), None);
+}
+
+fn analyse_with(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, len: u32, flags: u32, width: i32, control: u32, state: u32, dx: u32) -> u32 {
+    let hr = usp(ctx, memory, "ScriptStringAnalyse", &[hdc, 0x1000, len, len * 2 + 16, u32::MAX, flags, width as u32, control, state, dx, 0, 0, 0x800]);
+    assert_eq!(hr, S_OK);
+    memory.read_u32(0x800).unwrap()
+}
+
+fn string_width(ctx: &ApiContext, memory: &mut Sparse, ssa: u32) -> i32 {
+    let size = usp(ctx, memory, "ScriptString_pSize", &[ssa]);
+    memory.read_u32(size).unwrap() as i32
+}
+
+/// DrawText of `text` at (4, 8), single line, no clip (DrawTextA: what
+/// a program's DrawTextW of Latin text comes to).
+fn draw_text(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, text: &str) {
+    for (i, v) in [4i32, 8, 300, 40].iter().enumerate() {
+        let _ = memory.write_u32(0x980 + i as u32 * 4, *v as u32);
+    }
+    let _ = memory.write_bytes(0x3000, text.as_bytes());
+    crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName("DrawTextA".into()), &[hdc, 0x3000, text.len() as u32, 0x980, 0x20 | 0x100], 0)
+        .expect("DrawTextA handled");
+}
+
+#[test]
+fn a_hotkey_string_hides_its_prefix_and_underlines_as_drawtext() {
+    if !fonts_present() {
+        return;
+    }
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let (a, b) = (dc(&ctx, &mut memory), dc(&ctx, &mut memory));
+    put_text(&mut memory, 0x1000, "File");
+    let file = extent(&ctx, &mut memory, a, 4);
+    let len = put_text(&mut memory, 0x1000, "&File");
+    let amp_file = extent(&ctx, &mut memory, a, len);
+    let plain = analyse_text(&ctx, &mut memory, b, len, SSA_GLYPHS, 0);
+    assert_eq!(string_width(&ctx, &mut memory, plain), amp_file);
+    for flags in [SSA_HOTKEY, SSA_HIDEHOTKEY, SSA_HOTKEYONLY] {
+        let ssa = analyse_text(&ctx, &mut memory, b, len, SSA_GLYPHS | flags, 0);
+        assert_eq!(string_width(&ctx, &mut memory, ssa), file, "{flags:#x}: the '&' has no width");
+        let out = usp(&ctx, &mut memory, "ScriptString_pcOutChars", &[ssa]);
+        assert_eq!(memory.read_u32(out), Some(len));
+        assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 1, 0, 0x900]), S_OK);
+        assert_eq!(memory.read_u32(0x900), Some(0), "F starts the line");
+    }
+    // SSA_HOTKEY: DrawTextW's pixels, its prefix underline included.
+    let ssa = analyse_text(&ctx, &mut memory, b, len, SSA_GLYPHS | SSA_HOTKEY, 0);
+    draw_text(&ctx, &mut memory, a, "&File");
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+    let (pa, pb) = (pixels(&ctx, &mut memory, a), pixels(&ctx, &mut memory, b));
+    assert_eq!(pa, pb);
+    // SSA_HOTKEYONLY: the underline alone, one row.
+    let (c, d) = (dc(&ctx, &mut memory), dc(&ctx, &mut memory));
+    let ssa = analyse_text(&ctx, &mut memory, c, len, SSA_GLYPHS | SSA_HOTKEYONLY, 0);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+    let only = pixels(&ctx, &mut memory, c);
+    let rows: Vec<usize> = (0..40).filter(|&y| only[y * 320..(y + 1) * 320].iter().any(|&p| p != 0xFFFFFF)).collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    // …the row DrawText's underline is in.
+    let inked: Vec<usize> = (0..pa.len()).filter(|&i| only[i] != 0xFFFFFF).collect();
+    assert!(inked.iter().all(|&i| pa[i] != 0xFFFFFF));
+    // SSA_HIDEHOTKEY: TextOutW's "File".
+    let ssa = analyse_text(&ctx, &mut memory, d, len, SSA_GLYPHS | SSA_HIDEHOTKEY, 0);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+    let (e, f) = (dc(&ctx, &mut memory), pixels(&ctx, &mut memory, d));
+    put_text(&mut memory, 0x1000, "File");
+    gdi(&ctx, &mut memory, "TextOutW", &[e, 4, 8, 0x1000, 4]);
+    assert_eq!(pixels(&ctx, &mut memory, e), f);
+}
+
+#[test]
+fn fit_justifies_and_pidx_sets_the_widths() {
+    if !fonts_present() {
+        return;
+    }
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let hdc = dc(&ctx, &mut memory);
+    let len = put_text(&mut memory, 0x1000, "Fit this line");
+    let natural = extent(&ctx, &mut memory, hdc, len);
+    let wide = analyse_text(&ctx, &mut memory, hdc, len, SSA_GLYPHS | SSA_FIT, natural + 40);
+    assert_eq!(string_width(&ctx, &mut memory, wide), natural + 40);
+    let narrow = analyse_text(&ctx, &mut memory, hdc, len, SSA_GLYPHS | SSA_FIT, natural - 4);
+    assert_eq!(string_width(&ctx, &mut memory, narrow), natural - 4);
+    // The blanks take it.
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringGetLogicalWidths", &[wide, 0xA00]), S_OK);
+    let (font, _) = ttfont::dc_font(&ctx, hdc).unwrap();
+    assert_eq!(memory.read_u32(0xA00).unwrap() as i32, font.char_advance('F' as u32));
+    assert_eq!(memory.read_u32(0xA00 + 3 * 4).unwrap() as i32, font.char_advance(' ' as u32) + 20);
+    // piDx: the caller's widths.
+    let len = put_text(&mut memory, 0x1000, "abc");
+    for (i, v) in [20u32, 30, 40].iter().enumerate() {
+        let _ = memory.write_u32(0x1800 + i as u32 * 4, *v);
+    }
+    let ssa = analyse_with(&ctx, &mut memory, hdc, len, SSA_GLYPHS, 0, 0, 0, 0x1800);
+    assert_eq!(string_width(&ctx, &mut memory, ssa), 90);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 2, 0, 0x900]), S_OK);
+    assert_eq!(memory.read_u32(0x900), Some(50));
+    // SSA_DZWG: a joiner shown, with a width.
+    let len = put_text(&mut memory, 0x1000, "a\u{200d}b");
+    let plain = analyse_text(&ctx, &mut memory, hdc, len, SSA_GLYPHS, 0);
+    let shown = analyse_text(&ctx, &mut memory, hdc, len, SSA_GLYPHS | SSA_DZWG, 0);
+    assert!(string_width(&ctx, &mut memory, shown) > string_width(&ctx, &mut memory, plain));
+}
+
+#[test]
+fn analyse_takes_the_callers_control_and_state_but_ssa_rtls_level() {
+    if !fonts_present() {
+        return;
+    }
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let hdc = dc(&ctx, &mut memory);
+    let len = put_text(&mut memory, 0x1000, "ab אב");
+    // uBidiLevel 1 in the state is not the paragraph's: "ab" stays left.
+    let _ = memory.write_u32(0x1900, 0);
+    let _ = memory.write_u32(0x1904, 1);
+    let ssa = analyse_with(&ctx, &mut memory, hdc, len, SSA_GLYPHS | SSA_FALLBACK, 0, 0x1900, 0x1904, 0);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 0, 0, 0x900]), S_OK);
+    assert_eq!(memory.read_u32(0x900), Some(0));
+    // SSA_RTL: the Hebrew first, "ab" at the right.
+    let ssa = analyse_with(&ctx, &mut memory, hdc, len, SSA_GLYPHS | SSA_FALLBACK | SSA_RTL, 0, 0, 0, 0);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 0, 0, 0x900]), S_OK);
+    assert_ne!(memory.read_u32(0x900), Some(0));
+}
+
+#[test]
+fn the_system_raster_font_is_measured_and_drawn_as_textoutw() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let (a, b) = (dc(&ctx, &mut memory), dc(&ctx, &mut memory));
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    gdi(&ctx, &mut memory, "SelectObject", &[a, system]);
+    gdi(&ctx, &mut memory, "SelectObject", &[b, system]);
+    assert!(!ttfont::is_truetype(&ctx, a), "the System font is a raster font");
+    // (A program's TextOutW and GetTextExtentPoint32W of Latin text in a
+    // raster font are the A calls.)
+    let text = "System &Ok";
+    let len = put_text(&mut memory, 0x1000, text);
+    let _ = memory.write_bytes(0x3000, text.as_bytes());
+    let ssa = analyse_text(&ctx, &mut memory, b, len, SSA_GLYPHS, 0);
+    gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[a, 0x3000, len, 0x900]);
+    let (ext_w, ext_h) = (memory.read_u32(0x900), memory.read_u32(0x904));
+    let size = usp(&ctx, &mut memory, "ScriptString_pSize", &[ssa]);
+    assert_eq!((memory.read_u32(size), memory.read_u32(size + 4)), (ext_w, ext_h), "GetTextExtentPoint32's size");
+    assert_eq!(ext_h, Some(16), "the System font's cell");
+    gdi(&ctx, &mut memory, "TextOutA", &[a, 4, 8, 0x3000, len]);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+    let pa = pixels(&ctx, &mut memory, a);
+    assert!(pa.iter().any(|&p| p != 0xFFFFFF));
+    assert_eq!(pa, pixels(&ctx, &mut memory, b));
+    // Its hotkey as DrawText's.
+    let (c, d) = (dc(&ctx, &mut memory), dc(&ctx, &mut memory));
+    gdi(&ctx, &mut memory, "SelectObject", &[c, system]);
+    gdi(&ctx, &mut memory, "SelectObject", &[d, system]);
+    let ssa = analyse_text(&ctx, &mut memory, d, len, SSA_GLYPHS | SSA_HOTKEY, 0);
+    draw_text(&ctx, &mut memory, c, text);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+    let pc = pixels(&ctx, &mut memory, c);
+    // The underline: a row of ink a pixel under the baseline.
+    let row = (8 + gfx::system_face().ascent + 1) as usize * 320;
+    assert!(pc[row..row + 320].iter().filter(|&&p| p != 0xFFFFFF).count() >= 4, "the underline");
+    assert_eq!(pc, pixels(&ctx, &mut memory, d));
+}

@@ -5,8 +5,10 @@
 //!
 //! * the string functions: ScriptStringAnalyse (SSA_GLYPHS, SSA_FALLBACK
 //!   and SSA_LINK, SSA_BREAK, SSA_CLIP, SSA_TAB, SSA_PASSWORD, ANSI text
-//!   by its character set), ScriptStringOut (with a selection in the
-//!   highlight colours), ScriptString_pSize, _pcOutChars and _pLogAttr,
+//!   by its character set; #795: SSA_FIT, SSA_HOTKEY, SSA_HIDEHOTKEY and
+//!   SSA_HOTKEYONLY with DrawText's prefix underline, SSA_DZWG, piDx, the
+//!   caller's SCRIPT_CONTROL and SCRIPT_STATE), ScriptStringOut (with a
+//!   selection in the highlight colours), ScriptString_pSize, _pcOutChars and _pLogAttr,
 //!   ScriptStringCPtoX and XtoCP, ScriptStringGetLogicalWidths,
 //!   ScriptStringGetOrder, ScriptStringValidate and ScriptStringFree;
 //! * the item chain: ScriptItemize, ScriptShape, ScriptPlace,
@@ -22,10 +24,12 @@
 //! on Windows): its script numbers (SCRIPT_ANALYSIS::eScript indexes the
 //! table ScriptGetProperties gives), Latin split from its digits and
 //! punctuation, spaces kept with the item before them, a control
-//! character an item of its own; right-to-left text (Hebrew, Arabic) by
-//! its bidi levels (`analyzer::bidi_levels`), its items laid out by
-//! ScriptLayout. Shaping starts with a glyph per character from the
-//! font's cmap, a combining mark in the cluster before it, a
+//! character an item of its own; with SCRIPT_CONTROL and SCRIPT_STATE,
+//! by bidi levels too (`analyzer::bidi_levels_with`: the paragraph's
+//! level, fOverrideDirection, fLegacyBidiClass, fMergeNeutralItems,
+//! numbers at level 2, fDigitSubstitute's national digits), its items
+//! laid out by ScriptLayout. Shaping starts with a glyph per character
+//! from the font's cmap, a combining mark in the cluster before it, a
 //! right-to-left item's glyphs reversed with mirrored brackets; then
 //! OpenType (#794, `shaping` over `opentype`): the script's GSUB
 //! features (Arabic's joining forms from Unicode's joining types,
@@ -43,7 +47,10 @@
 //! per character, as TextOutW takes them (`ttfont::link_with`, #708). The
 //! advances are the fonts' (hdmx, rounded as GDI rounds them), so a
 //! string's ScriptStringOut draws exactly what TextOutW draws and its
-//! ScriptString_pSize is GetTextExtentPoint32W's width.
+//! ScriptString_pSize is GetTextExtentPoint32W's width. On a DC with a
+//! raster font (System, MS Sans Serif: GDI's bitmap faces) the string
+//! functions measure and draw its characters in the bitmap face, as
+//! TextOutW does (`gdi::mixed`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -74,11 +81,16 @@ pub const E_POINTER: u32 = 0x8000_4003;
 pub const SSA_PASSWORD: u32 = 0x1;
 pub const SSA_TAB: u32 = 0x2;
 pub const SSA_CLIP: u32 = 0x4;
+pub const SSA_FIT: u32 = 0x8;
+pub const SSA_DZWG: u32 = 0x10;
 pub const SSA_FALLBACK: u32 = 0x20;
 pub const SSA_BREAK: u32 = 0x40;
 pub const SSA_GLYPHS: u32 = 0x80;
 pub const SSA_RTL: u32 = 0x100;
+pub const SSA_HOTKEY: u32 = 0x400;
 pub const SSA_LINK: u32 = 0x1000;
+pub const SSA_HIDEHOTKEY: u32 = 0x2000;
+pub const SSA_HOTKEYONLY: u32 = 0x2400;
 
 /// SCRIPT_VISATTR's uJustification values.
 const JUSTIFY_CHARACTER: u16 = 2;
@@ -119,6 +131,7 @@ pub mod script {
     pub const GEORGIAN: u16 = 15;
     pub const SINHALA: u16 = 16;
     pub const TIBETAN: u16 = 17;
+    pub const TIBETAN_NUMERIC: u16 = 18;
     pub const PHAGS_PA: u16 = 19;
     pub const THAI: u16 = 20;
     pub const THAI_NUMERIC: u16 = 21;
@@ -492,7 +505,8 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
 /// A SCRIPT_ANALYSIS (with its SCRIPT_STATE) as the DWORD it is: eScript
 /// in bits 0-9, fRTL 10, fLayoutRTL 11, fLinkBefore 12, fLinkAfter 13,
 /// fLogicalOrder 14, fNoGlyphIndex 15; the state's uBidiLevel in bits
-/// 16-20, fOverrideDirection 21.
+/// 16-20, fOverrideDirection 21, and its other flags above
+/// (fDigitSubstitute 24, fDisplayZWG 26).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Analysis(pub u32);
 
@@ -506,6 +520,9 @@ impl Analysis {
     pub fn rtl(self) -> bool {
         self.0 & 1 << 10 != 0
     }
+    pub fn layout_rtl(self) -> bool {
+        self.0 & 1 << 11 != 0
+    }
     pub fn logical_order(self) -> bool {
         self.0 & 1 << 14 != 0
     }
@@ -515,9 +532,23 @@ impl Analysis {
     pub fn level(self) -> u8 {
         (self.0 >> 16 & 0x1F) as u8
     }
+    pub fn override_direction(self) -> bool {
+        self.0 & 1 << 21 != 0
+    }
+    /// The state's fDigitSubstitute.
+    pub fn digit_substitute(self) -> bool {
+        self.0 & 1 << 24 != 0
+    }
+    /// The state's fDisplayZWG.
+    pub fn display_zwg(self) -> bool {
+        self.0 & 1 << 26 != 0
+    }
     /// Its glyphs run right to left (fRTL, not fLogicalOrder).
     pub fn reversed(self) -> bool {
         self.rtl() && !self.logical_order()
+    }
+    fn with(self, bit: u32, on: bool) -> Self {
+        Self(if on { self.0 | 1 << bit } else { self.0 & !(1 << bit) })
     }
 }
 
@@ -528,28 +559,171 @@ pub struct Item {
     pub analysis: Analysis,
 }
 
-/// Whether a code unit is strongly right to left (Hebrew, Arabic and the
-/// scripts between, their presentation forms) or a mark or embedding
-/// that makes text right to left.
-fn right_to_left(unit: u16) -> bool {
-    matches!(unit, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFE | 0x200F | 0x202B | 0x202E | 0x2067)
+/// What ScriptItemize is given besides the text: SCRIPT_CONTROL (its
+/// DWORD) and SCRIPT_STATE (its WORD), each None when the caller passes
+/// none. Uniscribe runs the bidi algorithm only with both (Wine's
+/// `_ItemizeInternal`; its tests, run on Windows, itemize Hebrew and
+/// Arabic without them at their scripts' own levels).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Controls {
+    pub control: Option<u32>,
+    pub state: Option<u16>,
+}
+
+impl Controls {
+    /// Both given, the paragraph at `level`.
+    pub fn at_level(level: u8) -> Self {
+        Self { control: Some(0), state: Some(u16::from(level & 0x1F)) }
+    }
+    fn control(&self) -> u32 {
+        self.control.unwrap_or(0)
+    }
+    fn state(&self) -> u16 {
+        self.state.unwrap_or(0)
+    }
+    /// SCRIPT_STATE's uBidiLevel: the paragraph's level.
+    pub fn level(&self) -> u8 {
+        (self.state() & 0x1F) as u8
+    }
+    /// fOverrideDirection: every character at the paragraph's direction.
+    pub fn override_direction(&self) -> bool {
+        self.state() & 1 << 5 != 0
+    }
+    /// fDigitSubstitute: digits in the language's own (ScriptShape).
+    pub fn digit_substitute(&self) -> bool {
+        self.state() & 1 << 8 != 0
+    }
+    /// SCRIPT_CONTROL's uDefaultLanguage.
+    pub fn language(&self) -> u16 {
+        (self.control() & 0xFFFF) as u16
+    }
+    /// fContextDigits: digits in the language of the text before them.
+    pub fn context_digits(&self) -> bool {
+        self.control() & 1 << 16 != 0
+    }
+    /// fLegacyBidiClass: '+' and '-' are neutral.
+    pub fn legacy_bidi_class(&self) -> bool {
+        self.control() & 1 << 23 != 0
+    }
+    /// fMergeNeutralItems: neutrals join the strong text beside them.
+    pub fn merge_neutral_items(&self) -> bool {
+        self.control() & 1 << 24 != 0
+    }
+    /// The state's flags each item's SCRIPT_STATE carries over
+    /// (fInhibitSymSwap to fGcpClusters), in a SCRIPT_ANALYSIS.
+    fn item_flags(&self) -> u32 {
+        u32::from(self.state() & 0x1FC0) << 16
+    }
+}
+
+const NUMERIC_SPACE: u16 = 0x20;
+
+/// Whether a script is numeric (SCRIPT_PROPERTIES::fNumeric).
+fn is_numeric(script: u16) -> bool {
+    script_info(script).props[0] != 0
+}
+
+/// A script's default analysis (Wine's `scriptInformation[].a`): its
+/// direction and level; a numeric script at level 2 (Arabic and Persian
+/// digits) lays out right to left.
+fn default_analysis(script: u16) -> Analysis {
+    let info = script_info(script);
+    Analysis::new(script, info.rtl, info.level).with(11, info.rtl || (info.level == 2 && info.props[0] != 0))
+}
+
+/// The numeric script of a language's own digits (LANGID's primary
+/// language), for SCRIPT_STATE's fDigitSubstitute; None: European digits.
+pub fn language_digits(language: u16) -> Option<u16> {
+    use script::*;
+    Some(match language & 0x3FF {
+        0x01 => ARABIC_NUMERIC,
+        0x29 => PERSIAN,
+        0x39 | 0x4E | 0x57 | 0x4F | 0x61 => DEVANAGARI_NUMERIC,
+        0x45 => BENGALI_NUMERIC,
+        0x46 => GURMUKHI_NUMERIC,
+        0x47 => GUJARATI_NUMERIC,
+        0x48 => ORIYA_NUMERIC,
+        0x49 => TAMIL_NUMERIC,
+        0x4A => TELUGU_NUMERIC,
+        0x4B => KANNADA_NUMERIC,
+        0x4C => MALAYALAM_NUMERIC,
+        0x1E => THAI_NUMERIC,
+        0x54 => LAO_NUMERIC,
+        0x51 => TIBETAN_NUMERIC,
+        0x55 => MYANMAR_NUMERIC,
+        0x53 => KHMER_NUMERIC,
+        0x50 => MONGOLIAN_NUMERIC,
+        _ => return None,
+    })
+}
+
+/// The digit zero of a numeric script with digits of its own: ASCII
+/// digits in an item of it, its state's fDigitSubstitute set, are shaped
+/// as these.
+pub fn native_zero(script: u16) -> Option<u32> {
+    use script::*;
+    Some(match script {
+        ARABIC_NUMERIC => 0x660,
+        PERSIAN => 0x6F0,
+        DEVANAGARI_NUMERIC => 0x966,
+        BENGALI_NUMERIC => 0x9E6,
+        GURMUKHI_NUMERIC => 0xA66,
+        GUJARATI_NUMERIC => 0xAE6,
+        ORIYA_NUMERIC => 0xB66,
+        TAMIL_NUMERIC => 0xBE6,
+        TELUGU_NUMERIC => 0xC66,
+        KANNADA_NUMERIC => 0xCE6,
+        MALAYALAM_NUMERIC => 0xD66,
+        THAI_NUMERIC => 0xE50,
+        LAO_NUMERIC => 0xED0,
+        TIBETAN_NUMERIC => 0xF20,
+        MYANMAR_NUMERIC => 0x1040,
+        KHMER_NUMERIC => 0x17E0,
+        MONGOLIAN_NUMERIC => 0x1810,
+        _ => return None,
+    })
+}
+
+/// The code an item's character is shaped as: an ASCII digit in a
+/// numeric item with fDigitSubstitute, the script's own digit.
+pub fn substituted(code: u32, analysis: Analysis) -> u32 {
+    match native_zero(analysis.script()) {
+        Some(zero) if analysis.digit_substitute() && (0x30..=0x39).contains(&code) => zero + code - 0x30,
+        _ => code,
+    }
+}
+
+/// ScriptItemize without SCRIPT_CONTROL's options: the items of `text`
+/// in a paragraph that is right to left (`base_rtl`) or not.
+pub fn itemize(text: &[u16], base_rtl: bool) -> Vec<Item> {
+    itemize_with(text, &Controls::at_level(u8::from(base_rtl)))
 }
 
 /// ScriptItemize: the items of `text`, the last one followed by none
-/// (the caller's sentinel is not among them). `base_rtl`: the paragraph
-/// is right to left (SCRIPT_STATE's uBidiLevel odd).
-pub fn itemize(text: &[u16], base_rtl: bool) -> Vec<Item> {
+/// (the caller's sentinel is not among them), as Wine's itemizer makes
+/// them (`_ItemizeInternal`, whose tests run on Windows): by script,
+/// and with SCRIPT_CONTROL and SCRIPT_STATE by bidi level too — the
+/// paragraph's level, fOverrideDirection, fLegacyBidiClass,
+/// fMergeNeutralItems; numbers the algorithm leaves at level 0 raised to
+/// 2, the punctuation between digits joined to them; fDigitSubstitute's
+/// digits of uDefaultLanguage's (or with fContextDigits the text
+/// before's) numeric script.
+pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
     use script::*;
     let n = text.len();
     if n == 0 {
         return Vec::new();
     }
     let mut scripts = vec![UNDEFINED; n];
+    let mut force_levels = false;
     let mut i = 0;
     while i < n {
         let (script, units) = char_script(text, i);
         for s in scripts.iter_mut().skip(i).take(units) {
             *s = script;
+        }
+        for &u in &text[i..i + units] {
+            force_levels |= matches!(u, 0x200B..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069);
         }
         i += units;
     }
@@ -562,35 +736,200 @@ pub fn itemize(text: &[u16], base_rtl: bool) -> Vec<Item> {
     // Joiners go with what follows them.
     for i in 1..n {
         if is_joiner(text[i]) {
-            scripts[i] = (i + 1..n).find(|&j| !is_joiner(text[j]) && text[j] != 0x20).map_or(scripts[i - 1], |j| scripts[j]);
+            scripts[i] = (i + 1..n).find(|&j| !is_joiner(text[j]) && text[j] != NUMERIC_SPACE).map_or(scripts[i - 1], |j| scripts[j]);
         }
     }
-    let levels: Option<Vec<u8>> = (base_rtl || text.iter().any(|&u| right_to_left(u))).then(|| analyzer::bidi_levels(text, base_rtl));
-    let analysis = |script: u16, at: usize| match &levels {
-        Some(levels) => Analysis::new(script, levels[at] & 1 != 0, levels[at]),
-        None => {
-            let info = script_info(script);
-            Analysis::new(script, info.rtl, info.level)
+    // fDigitSubstitute: European digits in the language's own script.
+    if controls.digit_substitute() {
+        let mut context = None;
+        for i in 0..n {
+            let s = scripts[i];
+            if (0x30..=0x39).contains(&text[i]) {
+                let language = if controls.context_digits() { context.unwrap_or(controls.language()) } else { controls.language() };
+                if let Some(digits) = language_digits(language) {
+                    scripts[i] = digits;
+                }
+            } else if !is_numeric(s) && !matches!(s, UNDEFINED | CR | CONTROL | PUNCTUATION | PUNCTUATION2 | DIACRITICAL) {
+                context = Some(script_info(s).lang);
+            }
         }
-    };
+    }
+    let flags = controls.item_flags();
+    let bidi = controls.control.is_some() && controls.state.is_some();
+    let base_level = controls.level();
+    let legacy = controls.legacy_bidi_class();
+    // The levels (with fOverrideDirection all the paragraph's, overridden)
+    // and the levels the text would have without the override, which lay
+    // numbers out.
+    let mut levels: Option<Vec<u8>> = None;
+    let mut layout_levels: Vec<u8> = Vec::new();
+    let mut overridden = false;
+    let mut strength: Vec<u8> = Vec::new();
+    if bidi {
+        let natural = {
+            let mut l = analyzer::bidi_levels_with(text, base_level & 1 != 0, legacy);
+            let raise = base_level & !1;
+            l.iter_mut().for_each(|v| *v += raise);
+            l
+        };
+        let computed = if controls.override_direction() {
+            if !force_levels {
+                force_levels = natural[0] & 1 != 0 || natural.iter().any(|&l| l != natural[0]);
+            }
+            overridden = true;
+            vec![base_level; n]
+        } else {
+            natural.clone()
+        };
+        let uniform = computed.iter().all(|&l| l == computed[0]);
+        if !(uniform && computed[0] & 1 == 0 && base_level & 1 == 0 && !force_levels) {
+            layout_levels = natural;
+            strength = analyzer::bidi_strengths(text, legacy);
+            let mut levels_v = computed;
+            // Punctuation between numbers joins them.
+            let mut i = 1;
+            while i + 1 < n {
+                if is_numeric(scripts[i - 1]) && "#$%+,-./:\u{2212}\u{2044}\u{a0}".encode_utf16().any(|c| c == text[i]) {
+                    if is_numeric(scripts[i + 1]) {
+                        scripts[i] = scripts[i + 1];
+                        levels_v[i] = levels_v[i - 1];
+                        strength[i] = strength[i - 1];
+                        i += 1;
+                    } else if "#$%+-/\u{2212}\u{2044}".encode_utf16().any(|c| c == text[i]) {
+                        let mut j = i + 1;
+                        while j < n {
+                            if is_numeric(scripts[j]) {
+                                while i < j {
+                                    scripts[i] = scripts[j];
+                                    levels_v[i] = levels_v[i - 1];
+                                    strength[i] = strength[i - 1];
+                                    i += 1;
+                                }
+                            } else if text[i] != text[j] {
+                                break;
+                            }
+                            j += 1;
+                        }
+                    }
+                }
+                i += 1;
+            }
+            for i in 0..n {
+                // Numbers the algorithm left at level 0 (or at the level
+                // above a right-to-left paragraph's) are at level 2.
+                if !overridden && (levels_v[i] == 0 || (base_level & 1 != 0 && levels_v[i] == base_level + 1)) && is_numeric(scripts[i]) {
+                    levels_v[i] = 2;
+                }
+                // A joiner is as strong as what follows it.
+                if i > 0 && is_joiner(text[i]) {
+                    if i + 1 == n && levels_v[i - 1] == levels_v[i] {
+                        strength[i] = strength[i - 1];
+                    } else if let Some(j) = (i + 1..n).take_while(|&j| levels_v[i] == levels_v[j]).find(|&j| !is_joiner(text[j]) && text[j] != NUMERIC_SPACE) {
+                        strength[i] = strength[j];
+                    }
+                }
+            }
+            if controls.merge_neutral_items() {
+                for i in 0..n {
+                    for backwards in [true, false] {
+                        if strength[i] >= 2 {
+                            break;
+                        }
+                        let take = |j: usize, strength: &[u8]| strength[j] == 2 || (strength[i] == 0 && strength[j] == 1);
+                        let found = if backwards {
+                            (1..=i).rev().take_while(|&j| levels_v[j] == levels_v[i]).find(|&j| take(j, &strength))
+                        } else {
+                            (i..n).take_while(|&j| levels_v[j] == levels_v[i]).find(|&j| take(j, &strength))
+                        };
+                        if let Some(j) = found {
+                            scripts[i] = scripts[j];
+                            strength[i] = strength[j];
+                            break;
+                        }
+                    }
+                }
+            }
+            levels = Some(levels_v);
+        }
+    }
+    let odd = |l: u8| l & 1 != 0;
     // Leading spaces take the script of what follows them.
-    let first = (0..n).find(|&i| text[i] != 0x20).unwrap_or(0);
-    let mut items = vec![Item { pos: 0, analysis: analysis(scripts[first], 0) }];
-    let mut current = scripts[first];
-    let mut new_script = current;
-    for at in 1..n {
-        if text[at] != 0x20 {
-            new_script = scripts[at];
-        } else if let Some(levels) = &levels {
-            // A space at a new level takes the script of what follows it
-            // there.
-            new_script = (at + 1..n).take_while(|&j| levels[j] == levels[at]).find(|&j| text[j] != 0x20).map_or(scripts[at], |j| scripts[j]);
+    let mut cnt = 0;
+    while cnt < n && text[cnt] == NUMERIC_SPACE && levels.as_ref().is_none_or(|l| cnt + 1 < n && l[cnt + 1] == l[0]) {
+        cnt += 1;
+    }
+    if cnt == n {
+        cnt = 0;
+    }
+    let mut str_ = if strength.is_empty() {
+        0
+    } else if strength[cnt] == 2 {
+        2
+    } else {
+        strength[0]
+    };
+    let mut layout_rtl = false;
+    // An item's analysis at character `at` of `script`.
+    let make = |script: u16, at: usize, layout_rtl: bool| -> Analysis {
+        let mut a = Analysis(default_analysis(script).0 | flags);
+        if let Some(levels) = &levels {
+            let level = levels[at];
+            a = Analysis((a.0 & !(0x1F << 16 | 3 << 10)) | u32::from(level) << 16).with(10, odd(level)).with(21, overridden);
+            a = a.with(11, if is_numeric(script) { layout_rtl } else { odd(level) });
         }
-        let level_break = levels.as_ref().is_some_and(|l| l[at] != items.last().map_or(0, |it| it.analysis.level()));
-        let script_break = (text[at] != 0x20 && new_script != current) || new_script == CONTROL;
-        if level_break || script_break {
-            items.push(Item { pos: at, analysis: analysis(new_script, at) });
-            current = new_script;
+        a
+    };
+    if levels.is_some() {
+        layout_rtl = if strength[0] == 2 { odd(layout_levels[0]) } else { base_level != 0 || odd(layout_levels[0]) };
+    }
+    let mut items = vec![Item { pos: 0, analysis: make(scripts[cnt], 0, layout_rtl) }];
+    for cnt in 1..n {
+        let new_script = if text[cnt] != NUMERIC_SPACE {
+            scripts[cnt]
+        } else if let Some(levels) = &levels {
+            let mut j = 1;
+            while cnt + j < n - 1 && text[cnt + j] == NUMERIC_SPACE && levels[cnt] == levels[cnt + j] {
+                j += 1;
+            }
+            if cnt + j < n && levels[cnt] == levels[cnt + j] {
+                scripts[cnt + j]
+            } else {
+                scripts[cnt]
+            }
+        } else {
+            // Without levels a space keeps the item it is in.
+            items.last().map_or(scripts[cnt], |it| it.analysis.script())
+        };
+        let current = items.last().map_or(UNDEFINED, |it| it.analysis.script());
+        if !strength.is_empty() {
+            // A space between strong characters keeps the run strong.
+            if strength[cnt] == 2 && str_ != 2 && new_script == current {
+                str_ = 2;
+            }
+            if strength[cnt] == 0 && str_ == 2 && text[cnt] != NUMERIC_SPACE && new_script == current {
+                str_ = 0;
+            }
+        }
+        let level_break = levels.as_ref().is_some_and(|l| l[cnt] != items.last().map_or(0, |it| it.analysis.level()));
+        let strength_break = !level_break && !strength.is_empty() && text[cnt] != NUMERIC_SPACE && str_ != strength[cnt];
+        let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL;
+        let new_run = level_break || strength_break || script_break;
+        if levels.is_some() && !new_run && str_ == 2 {
+            layout_rtl = odd(layout_levels[cnt]);
+            if let Some(last) = items.last_mut() {
+                if is_numeric(last.analysis.script()) {
+                    last.analysis = last.analysis.with(11, layout_rtl);
+                }
+            }
+        }
+        if new_run {
+            if !strength.is_empty() {
+                str_ = strength[cnt];
+            }
+            if levels.is_some() {
+                layout_rtl = layout_levels[cnt] != 0 && (layout_rtl || odd(layout_levels[cnt]));
+            }
+            items.push(Item { pos: cnt, analysis: make(new_script, cnt, layout_rtl) });
         }
     }
     items
@@ -892,6 +1231,9 @@ struct RunGlyphs {
     advances: Vec<i32>,
     /// Each glyph's GOFFSET (GPOS: marks on their bases).
     offsets: Vec<(i32, i32)>,
+    /// On a DC with a raster font: each glyph's character (0: none), drawn
+    /// as TextOutW draws it in the bitmap face.
+    codes: Vec<u32>,
 }
 
 /// A SCRIPT_STRING_ANALYSIS.
@@ -910,6 +1252,11 @@ struct StringAnalysis {
     size: (i32, i32),
     /// A CPtoX out of range: ScriptStringFree and Validate say so.
     invalid: bool,
+    /// SSA_HOTKEY: the character whose underline marks it.
+    hotkey: Option<usize>,
+    /// The DC's font is a raster font: the glyphs are the bitmap face's
+    /// characters (`RunGlyphs::codes`), its ascent this.
+    raster: Option<i32>,
 }
 
 impl StringAnalysis {
@@ -1097,21 +1444,74 @@ fn read_tabdef(memory: &mut dyn GuestMemory, at: u64) -> (Vec<i32>, i32, i32) {
     (stops, scale, origin)
 }
 
-/// The string analysis of `text` (shaped with SSA_GLYPHS on `hdc`).
-fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, base_rtl: bool, tabs: &(Vec<i32>, i32, i32)) -> Result<StringAnalysis, u32> {
-    let items = itemize(&text, base_rtl);
-    let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false };
+/// SSA_HOTKEY's prefixes in `text`: which characters are a hidden '&'
+/// (each '&' before another character; of "&&" the first), and the
+/// character the first single '&' marks, as DrawText takes them.
+pub fn hotkey_prefixes(text: &[u16]) -> (Vec<bool>, Option<usize>) {
+    const AMP: u16 = b'&' as u16;
+    let mut hidden = vec![false; text.len()];
+    let mut hotkey = None;
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == AMP && i + 1 < text.len() {
+            hidden[i] = true;
+            if text[i + 1] != AMP && hotkey.is_none() {
+                hotkey = Some(i + 1);
+            }
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    (hidden, hotkey)
+}
+
+/// The caller's logical widths (ScriptStringAnalyse's piDx) on a run's
+/// glyphs: each cluster as wide as its characters' widths together, the
+/// difference on its first glyph.
+pub fn apply_logical_widths(clusters_of: &[u16], advances: &mut [i32], reversed: bool, widths: &[i32]) {
+    for (start, count, glyphs) in clusters(clusters_of, advances.len(), reversed) {
+        if glyphs.is_empty() {
+            continue;
+        }
+        let wanted: i32 = widths.iter().skip(start).take(count).sum();
+        let now: i32 = advances[glyphs.clone()].iter().sum();
+        let first = if reversed { glyphs.end - 1 } else { glyphs.start };
+        advances[first] += wanted - now;
+    }
+}
+
+/// The string analysis of `text` (shaped with SSA_GLYPHS on `hdc`), its
+/// items by `controls`; `dx` the caller's logical widths (piDx), and
+/// with SSA_FIT the width it is justified to.
+#[allow(clippy::too_many_arguments)]
+fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Controls, tabs: &(Vec<i32>, i32, i32), dx: Option<&[i32]>, req_width: i32) -> Result<StringAnalysis, u32> {
+    let items = itemize_with(&text, controls);
+    let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false, hotkey: None, raster: None };
     let levels: Vec<u8> = analysis.items.iter().map(|it| it.analysis.level()).collect();
     analysis.visual = layout(&levels).0;
+    let (hidden, hotkey) = if flags & SSA_HOTKEYONLY != 0 { hotkey_prefixes(&analysis.text) } else { (vec![false; analysis.text.len()], None) };
+    if flags & SSA_HOTKEY != 0 {
+        analysis.hotkey = hotkey;
+    }
     if flags & SSA_GLYPHS == 0 {
         return Ok(analysis);
     }
     let (base, lf) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
-    let text = &analysis.text;
+    let raster = !ttfont::is_truetype(ctx, hdc);
+    // The text as it is shaped: fDigitSubstitute's digits the script's.
+    let mut shaping = analysis.text.clone();
+    for (k, item) in analysis.items.iter().enumerate() {
+        let end = analysis.items.get(k + 1).map_or(shaping.len(), |it| it.pos);
+        for unit in &mut shaping[item.pos..end] {
+            *unit = substituted(u32::from(*unit), item.analysis) as u16;
+        }
+    }
+    let text = &shaping;
     // Each character's glyph: the DC's font's, or with fallback the
     // linked fonts', as TextOutW takes them.
     let mut glyph_at: HashMap<usize, LinkedGlyph> = HashMap::new();
-    if flags & (SSA_FALLBACK | SSA_LINK) != 0 {
+    if flags & (SSA_FALLBACK | SSA_LINK) != 0 && !raster {
         let linked = ttfont::link_with(ctx, &lf, &base, text, false);
         for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
             glyph_at.insert(start, *g);
@@ -1122,36 +1522,80 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, base_rtl: boo
     }
     let blank = base.glyph(0x20);
     let average = base.text_metrics().average_width;
-    let mut x = 0;
     for (k, item) in analysis.items.iter().enumerate() {
         let end = analysis.items.get(k + 1).map_or(text.len(), |it| it.pos);
         let piece = &text[item.pos..end];
-        let logical = shape_logical(piece, item.analysis, blank, |at, code| match glyph_at.get(&(item.pos + at)) {
-            // A mirrored bracket of a right-to-left run: the font's.
-            Some(g) if g.font == 0 && item.analysis.rtl() => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
-            Some(g) => *g,
-            None => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
+        let mut codes: Vec<u32> = Vec::new();
+        let logical = shape_logical(piece, item.analysis, blank, |at, code| {
+            if raster {
+                codes.push(code);
+                return LinkedGlyph { font: 0, glyph: (codes.len() - 1) as u16, visible: true };
+            }
+            match glyph_at.get(&(item.pos + at)) {
+                // A mirrored bracket of a right-to-left run: the font's.
+                Some(g) if g.font == 0 && item.analysis.rtl() => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
+                Some(g) => *g,
+                None => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
+            }
         });
-        let opentype = shape_linked(&analysis.fonts, piece, item.analysis, &logical);
-        let (shaped, glyphs, k) = match opentype {
+        // OpenType in the run's font (not on a raster font's DC, whose
+        // glyphs are its characters).
+        let opentype = if raster { None } else { shape_linked(&analysis.fonts, piece, item.analysis, &logical) };
+        let (mut shaped, glyphs, font_k) = match opentype {
             Some((run, glyphs, k)) => (finish(run, item.analysis), glyphs, k),
             None => (finish(logical, item.analysis), Vec::new(), 0),
         };
-        let mut advances: Vec<i32> = shaped
-            .glyphs
-            .iter()
-            .zip(&shaped.visattrs)
-            .map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { analysis.fonts[g.font].advance(g.glyph) })
-            .collect();
-        let offsets = if glyphs.len() == advances.len() {
-            let font = &analysis.fonts[k];
+        // The raster glyphs' characters, in the glyphs' order (a blank
+        // glyph: none).
+        let codes: Vec<u32> = if raster { shaped.glyphs.iter().zip(&shaped.visattrs).map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { codes[usize::from(g.glyph)] }).collect() } else { Vec::new() };
+        let mut codes = codes;
+        // Characters as shaped: SSA_DZWG (or the state's fDisplayZWG)
+        // shows the zero-width ones; SSA_HOTKEY's '&' is hidden.
+        let show_zero = flags & SSA_DZWG != 0 || item.analysis.display_zwg();
+        let mut hidden_glyphs: Vec<usize> = Vec::new();
+        for (i, &unit) in piece.iter().enumerate() {
+            let glyph = usize::from(shaped.clusters[i]);
+            if glyph >= shaped.glyphs.len() {
+                continue;
+            }
+            if hidden[item.pos + i] {
+                shaped.glyphs[glyph].visible = false;
+                shaped.visattrs[glyph] |= ZERO_WIDTH;
+                hidden_glyphs.push(glyph);
+                if let Some(c) = codes.get_mut(glyph) {
+                    *c = 0;
+                }
+            } else if show_zero && shaped.visattrs[glyph] & ZERO_WIDTH != 0 && unit != 0x09 {
+                shaped.visattrs[glyph] &= !ZERO_WIDTH;
+                if raster {
+                    codes[glyph] = u32::from(unit);
+                    shaped.glyphs[glyph].visible = true;
+                } else {
+                    shaped.glyphs[glyph] = LinkedGlyph { font: 0, glyph: base.glyph(u32::from(unit)), visible: true };
+                }
+            }
+        }
+        let mut advances: Vec<i32> = if raster {
+            raster_advances(ctx, hdc, &codes)
+        } else {
+            shaped.glyphs.iter().zip(&shaped.visattrs).map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { analysis.fonts[g.font].advance(g.glyph) }).collect()
+        };
+        // GPOS: kerning and marks on their bases.
+        let offsets = if !glyphs.is_empty() && glyphs.len() == advances.len() {
+            let font = &analysis.fonts[font_k];
             let positions = shaping::position(tables(font), shaping::script_tag(item.analysis.script()), [0; 4], shaping::default_gpos(item.analysis.script()), &glyphs);
-            shaping::placements(&positions, &glyphs, item.analysis.reversed(), &mut advances, font_scale(font))
+            let offsets = shaping::placements(&positions, &glyphs, item.analysis.reversed(), &mut advances, font_scale(font));
+            // A hidden hotkey prefix stays of no width.
+            for &g in &hidden_glyphs {
+                advances[g] = 0;
+            }
+            offsets
         } else {
             vec![(0, 0); advances.len()]
         };
         // SSA_TAB: a tab to the next tab stop.
         if flags & SSA_TAB != 0 {
+            let x: i32 = analysis.runs.iter().flat_map(|r| r.advances.iter()).sum();
             for (i, &unit) in piece.iter().enumerate() {
                 if unit == 0x09 {
                     let glyph = usize::from(shaped.clusters[i]);
@@ -1160,11 +1604,42 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, base_rtl: boo
                 }
             }
         }
-        x += advances.iter().sum::<i32>();
-        analysis.runs.push(RunGlyphs { shaped, advances, offsets });
+        // piDx: the caller's widths.
+        if let Some(dx) = dx {
+            apply_logical_widths(&shaped.clusters, &mut advances, item.analysis.reversed(), &dx[item.pos.min(dx.len())..end.min(dx.len())]);
+        }
+        analysis.runs.push(RunGlyphs { shaped, advances, offsets, codes });
+    }
+    // SSA_FIT: the string justified to the width asked for.
+    if flags & SSA_FIT != 0 && req_width > 0 {
+        let visattrs: Vec<u16> = analysis.runs.iter().flat_map(|r| r.shaped.visattrs.iter().copied()).collect();
+        let advances: Vec<i32> = analysis.runs.iter().flat_map(|r| r.advances.iter().copied()).collect();
+        let fitted = justify(&visattrs, &advances, req_width - analysis.width());
+        let mut at = 0;
+        for run in &mut analysis.runs {
+            let n = run.advances.len();
+            run.advances.copy_from_slice(&fitted[at..at + n]);
+            at += n;
+        }
     }
     analysis.size = (analysis.width(), base.text_metrics().height);
+    if raster {
+        if let Some((_, face)) = gdi::mixed::layout_on_dc(ctx, hdc, &[]) {
+            analysis.size.1 = face.height;
+            analysis.raster = Some(face.ascent);
+        }
+    }
     Ok(analysis)
+}
+
+/// Each raster glyph's advance, its character's in the DC's bitmap face
+/// as TextOutW measures it (0: no character, none).
+fn raster_advances(ctx: &ApiContext, hdc: u32, codes: &[u32]) -> Vec<i32> {
+    let shown: Vec<u32> = codes.iter().copied().filter(|&c| c != 0).collect();
+    let units: Vec<u16> = shown.iter().flat_map(|&c| char::from_u32(c).unwrap_or('\u{FFFD}').encode_utf16(&mut [0; 2]).to_vec()).collect();
+    let mixed = gdi::mixed::layout_on_dc(ctx, hdc, &units).map(|(m, _)| m.advances).unwrap_or_default();
+    let mut next = mixed.into_iter();
+    codes.iter().map(|&c| if c == 0 { 0 } else { next.next().unwrap_or(0) }).collect()
 }
 
 /// The character count of `text` that fits in `width` (SSA_CLIP).
@@ -1202,10 +1677,14 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
         let first = text[0];
         text.iter_mut().for_each(|u| *u = first);
     }
-    let level = if state != 0 { read(memory, state, 2).first().copied().unwrap_or(0) & 0x1F } else { 0 };
-    let base_rtl = level & 1 != 0 || flags & SSA_RTL != 0;
+    // The items by the caller's SCRIPT_CONTROL and SCRIPT_STATE (none:
+    // all 0); the state's uBidiLevel is not the paragraph's, SSA_RTL is.
+    let given = read_controls(memory, a[7], state);
+    let level = u16::from(flags & SSA_RTL != 0);
+    let controls = Controls { control: Some(given.control.unwrap_or(0)), state: Some((given.state.unwrap_or(0) & !0x1F) | level) };
     let tabs = read_tabdef(memory, tabdef);
-    let mut analysis = match analyse(ctx, hdc, text.clone(), flags, base_rtl, &tabs) {
+    let dx = (a[9] != 0).then(|| read_i32s(memory, a[9], text.len()));
+    let mut analysis = match analyse(ctx, hdc, text.clone(), flags, &controls, &tabs, dx.as_deref(), req_width) {
         Ok(analysis) => analysis,
         Err(hr) => return hr,
     };
@@ -1213,7 +1692,7 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
         let fits = fitting(&analysis, req_width);
         if fits < text.len() {
             text.truncate(fits.max(1));
-            analysis = match analyse(ctx, hdc, text, flags, base_rtl, &tabs) {
+            analysis = match analyse(ctx, hdc, text, flags, &controls, &tabs, dx.as_deref(), req_width) {
                 Ok(analysis) => analysis,
                 Err(hr) => return hr,
             };
@@ -1245,10 +1724,15 @@ fn with_string<R>(ctx: &ApiContext, ssa: u64, f: impl FnOnce(&mut StringAnalysis
     shared.ext.get_mut::<State>().strings.get_mut(&(ssa as u32)).map(f)
 }
 
-/// The glyphs of a string analysis in visual order, with their advances
-/// and the character each is of.
-fn visual_glyphs(analysis: &StringAnalysis) -> (Vec<LinkedGlyph>, Vec<i32>, Vec<(i32, i32)>, Vec<usize>) {
-    let (mut glyphs, mut advances, mut offsets, mut owners) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+/// A string analysis' glyphs in visual order: glyphs, advances,
+/// GOFFSETs, owning characters and raster characters.
+type VisualGlyphs = (Vec<LinkedGlyph>, Vec<i32>, Vec<(i32, i32)>, Vec<usize>, Vec<u32>);
+
+/// The glyphs of a string analysis in visual order, with their advances,
+/// GOFFSETs, the character each is of, and (on a raster font's DC) each
+/// one's character.
+fn visual_glyphs(analysis: &StringAnalysis) -> VisualGlyphs {
+    let (mut glyphs, mut advances, mut offsets, mut owners, mut codes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &item in &analysis.visual {
         let run = &analysis.runs[item];
         let reversed = analysis.items[item].analysis.reversed();
@@ -1262,8 +1746,9 @@ fn visual_glyphs(analysis: &StringAnalysis) -> (Vec<LinkedGlyph>, Vec<i32>, Vec<
         advances.extend_from_slice(&run.advances);
         offsets.extend_from_slice(&run.offsets);
         owners.extend(owner);
+        codes.extend(run.codes.iter().copied().chain(core::iter::repeat(0)).take(run.shaped.glyphs.len()));
     }
-    (glyphs, advances, offsets, owners)
+    (glyphs, advances, offsets, owners, codes)
 }
 
 /// Glyphs of `fonts` drawn on the DC at (x, y) with these advances, as
@@ -1304,6 +1789,31 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32,
     draw(ctx, memory, hdc, x + sx, y + sy, options, rect, fonts, glyphs, &dx)
 }
 
+/// A raster font's glyphs (their characters, 0 none) drawn as
+/// ExtTextOutW draws the characters in the DC's bitmap face, each at its
+/// advance: what TextOutW draws.
+#[allow(clippy::too_many_arguments)]
+fn draw_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, codes: &[u32], advances: &[i32]) -> bool {
+    let (units, dx) = raster_units(codes, advances);
+    gdi::mixed::text_out(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &units, Some(&dx)) != 0
+}
+
+/// The code units and lpDx a raster run is drawn with: each glyph's
+/// character (a blank one a space) at its advance.
+pub fn raster_units(codes: &[u32], advances: &[i32]) -> (Vec<u16>, Vec<i32>) {
+    let (mut units, mut dx) = (Vec::new(), Vec::new());
+    for (&code, &advance) in codes.iter().zip(advances) {
+        let c = if code == 0 { ' ' } else { char::from_u32(code).unwrap_or('\u{FFFD}') };
+        let mut buf = [0u16; 2];
+        let encoded = c.encode_utf16(&mut buf);
+        for (k, &u) in encoded.iter().enumerate() {
+            units.push(u);
+            dx.push(if k == 0 { advance } else { 0 });
+        }
+    }
+    (units, dx)
+}
+
 fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> Option<gfx::Rect> {
     if at == 0 {
         return None;
@@ -1312,26 +1822,25 @@ fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> Option<gfx::Rect> {
     Some(gfx::Rect::new(v[0], v[1], v[2], v[3]))
 }
 
+/// The hotkey's underline in the visual glyphs: its left (from the
+/// string's) and width, the advances of the hotkey character's glyphs.
+pub fn hotkey_span(owners: &[usize], advances: &[i32], hotkey: usize) -> Option<(i32, i32)> {
+    let first = owners.iter().position(|&o| o == hotkey)?;
+    let left = advances[..first].iter().sum();
+    let width = owners.iter().zip(advances).filter(|(&o, _)| o == hotkey).map(|(_, &a)| a).sum();
+    Some((left, width))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (ssa, x, y, options, rect_at, min_sel, max_sel, disabled) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32, a[4], a[5] as u32 as i32, a[6] as u32 as i32, a[7] != 0);
-    let Some(Some((hdc, fonts, glyphs, advances, offsets, owners))) = with_string(ctx, ssa, |s| {
-        (s.flags & SSA_GLYPHS != 0).then(|| {
-            let (glyphs, advances, offsets, owners) = visual_glyphs(s);
-            (s.hdc, s.fonts.clone(), glyphs, advances, offsets, owners)
-        })
+    let Some(Some((hdc, flags, fonts, (glyphs, advances, offsets, owners, codes), hotkey, raster))) = with_string(ctx, ssa, |s| {
+        (s.flags & SSA_GLYPHS != 0).then(|| (s.hdc, s.flags, s.fonts.clone(), visual_glyphs(s), s.hotkey, s.raster))
     }) else {
         return E_INVALIDARG;
     };
     let rect = read_rect(memory, rect_at);
-    let saved = ttfont::dc_font(ctx, hdc).map(|(_, attrs)| attrs);
-    if !draw_placed(ctx, memory, hdc, x, y, options, rect, &fonts, &glyphs, &advances, &offsets) {
-        return E_INVALIDARG;
-    }
-    // The selection over it, in the highlight colours.
-    let (Some(attrs), true) = (saved, min_sel < max_sel && (min_sel > 0 || max_sel > 0)) else { return S_OK };
-    let min_sel = min_sel.max(0) as usize;
-    let selected: Vec<bool> = owners.iter().map(|&c| (min_sel..max_sel as usize).contains(&c)).collect();
+    let Some((font, attrs)) = ttfont::dc_font(ctx, hdc) else { return E_INVALIDARG };
     let total: i32 = advances.iter().sum();
     let start_x = if attrs.text_align & 1 != 0 { attrs.pos.0 } else { x };
     let shift = match attrs.text_align & 6 {
@@ -1339,6 +1848,46 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         6 => -total / 2,
         _ => 0,
     };
+    let draw_part = |memory: &mut dyn GuestMemory, left: i32, from: usize, to: usize| match raster {
+        Some(_) => draw_raster(ctx, memory, hdc, left, y, options, rect, &codes[from..to], &advances[from..to]),
+        None => draw_placed(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..to], &advances[from..to], &offsets[from..to]),
+    };
+    // SSA_HOTKEYONLY: the underline alone.
+    if flags & SSA_HOTKEYONLY != SSA_HOTKEYONLY && !draw_part(memory, x, 0, glyphs.len()) {
+        return E_INVALIDARG;
+    }
+    // The hotkey's underline, as DrawText draws a prefixed character's:
+    // a line of the text colour under its cell, a pixel below the
+    // baseline.
+    if let Some((left, width)) = hotkey.and_then(|h| hotkey_span(&owners, &advances, h)) {
+        let (ascent, height) = match raster {
+            Some(ascent) => (ascent, with_string(ctx, ssa, |s| s.size.1).unwrap_or(0)),
+            None => (font.text_metrics().ascent, font.text_metrics().height),
+        };
+        let top = match attrs.text_align & 24 {
+            24 => y - ascent,
+            8 => y - height,
+            _ => y,
+        };
+        let clip = rect.filter(|_| options & ETO_CLIPPED != 0);
+        gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+            let device_clip = match clip {
+                Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+                None => target.clip.clone(),
+            };
+            let mut sub = gfx::Target { surface: target.surface, clip: &device_clip };
+            let (sx, sy) = dctx.pt(start_x + shift + left, top + ascent + 1);
+            for px in sx..sx + width {
+                sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
+            }
+        });
+    }
+    // The selection over it, in the highlight colours.
+    if !(min_sel < max_sel && (min_sel > 0 || max_sel > 0)) {
+        return S_OK;
+    }
+    let min_sel = min_sel.max(0) as usize;
+    let selected: Vec<bool> = owners.iter().map(|&c| (min_sel..max_sel as usize).contains(&c)).collect();
     {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
@@ -1362,7 +1911,7 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         while g < glyphs.len() && selected[g] {
             g += 1;
         }
-        draw_placed(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..g], &advances[from..g], &offsets[from..g]);
+        draw_part(memory, left, from, g);
         left += advances[from..g].iter().sum::<i32>();
     }
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
@@ -1376,14 +1925,25 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
 
 // ── The item chain ───────────────────────────────────────────────────────
 
+/// SCRIPT_CONTROL and SCRIPT_STATE at these addresses (0: none).
+fn read_controls(memory: &mut dyn GuestMemory, control: u64, state: u64) -> Controls {
+    Controls {
+        control: (control != 0).then(|| read_u32(memory, control)),
+        state: (state != 0).then(|| {
+            let b = read(memory, state, 2);
+            u16::from_le_bytes([b[0], b[1]])
+        }),
+    }
+}
+
 fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (chars, count, max_items, state, items_at, count_at) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[4], a[5], a[6]);
     if chars == 0 || count <= 0 || items_at == 0 || max_items < 2 {
         return E_INVALIDARG;
     }
     let text = read_u16s(memory, chars, count as usize);
-    let level = if state != 0 { read(memory, state, 2).first().copied().unwrap_or(0) & 0x1F } else { 0 };
-    let items = itemize(&text, level & 1 != 0);
+    let controls = read_controls(memory, a[3], state);
+    let items = itemize_with(&text, &controls);
     if items.len() + 1 > max_items as usize {
         return E_OUTOFMEMORY;
     }
@@ -1506,7 +2066,7 @@ fn code_at(text: &[u16], at: usize) -> u32 {
 /// glyphs in Uniscribe's order, and in logical order for GPOS.
 /// USP_E_SCRIPT_NOT_IN_FONT for a complex script the font cannot draw.
 fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, lang: opentype::Tag, ranges: &shaping::Ranges) -> Result<(Shaped, Vec<opentype::Glyph>), u32> {
-    let logical = shape_logical(text, analysis, font.glyph(0x20), |_, code| LinkedGlyph { font: 0, glyph: font.glyph(code), visible: true });
+    let logical = shape_logical(text, analysis, font.glyph(0x20), |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
     if analysis.no_glyph_index() {
         return Ok((finish(logical, analysis), Vec::new()));
     }

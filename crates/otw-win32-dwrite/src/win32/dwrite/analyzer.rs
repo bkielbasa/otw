@@ -294,12 +294,44 @@ fn bidi_class(code: u32) -> Bidi {
 /// The resolved bidi level of each code unit of a paragraph whose
 /// direction is right to left (`rtl`) or left to right.
 pub(crate) fn bidi_levels(text: &[u16], rtl: bool) -> Vec<u8> {
+    bidi_levels_with(text, rtl, false)
+}
+
+/// A character's bidi class as Uniscribe's SCRIPT_CONTROL
+/// fLegacyBidiClass sees it: '+' and '-' neutral, not separators.
+fn bidi_class_as(code: u32, legacy: bool) -> Bidi {
+    match bidi_class(code) {
+        Bidi::ES if legacy && matches!(code, 0x2B | 0x2D) => Bidi::ON,
+        class => class,
+    }
+}
+
+/// Uniscribe's strength of each code unit's bidi class (Wine's
+/// `BIDI_GetStrengths`): 2 strong (L, R, AL), 1 weak (numbers, their
+/// separators and terminators, BN), 0 neutral (spaces, other neutrals,
+/// marks).
+pub(crate) fn bidi_strengths(text: &[u16], legacy: bool) -> Vec<u8> {
+    use Bidi::*;
+    let mut out = Vec::with_capacity(text.len());
+    for (_, code, units) in code_points(text) {
+        let strength = match bidi_class_as(code, legacy) {
+            L | R | AL => 2,
+            EN | ES | ET | AN | CS | BN => 1,
+            _ => 0,
+        };
+        out.extend(core::iter::repeat_n(strength, units));
+    }
+    out
+}
+
+/// `bidi_levels`, with SCRIPT_CONTROL's fLegacyBidiClass (`legacy`).
+pub(crate) fn bidi_levels_with(text: &[u16], rtl: bool, legacy: bool) -> Vec<u8> {
     use Bidi::*;
     let base: u8 = u8::from(rtl);
     let base_dir = if rtl { R } else { L };
     let points = code_points(text);
     let n = points.len();
-    let mut types: Vec<Bidi> = points.iter().map(|&(_, code, _)| bidi_class(code)).collect();
+    let mut types: Vec<Bidi> = points.iter().map(|&(_, code, _)| bidi_class_as(code, legacy)).collect();
     let original = types.clone();
     // The characters the rules look at: all but BN (X9).
     let live: Vec<usize> = (0..n).filter(|&i| types[i] != BN).collect();
