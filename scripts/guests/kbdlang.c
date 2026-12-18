@@ -11,7 +11,15 @@
  * WM_INPUTLANGCHANGE), the characters typed (WM_CHAR) and its layout now.
  * Esc ends it: 0 when every check passed and at least one switch came
  * from the user, 1 when none came, else 100 times the first failed check
- * plus the number failed. */
+ * plus the number failed.
+ *
+ * #694: MapVirtualKeyEx (every kind), ToAsciiEx (a dead key, composed)
+ * and GetKeyNameText follow the layout (German, Polish), as Windows
+ * documents them; each key's WM_KEYDOWN lParam is logged, and a Z's scan
+ * code checked (0x15 in German, 0x2C in QWERTY layouts).
+ * #692: F2 makes the window refuse the user's switches (returning 0
+ * without DefWindowProc) and F2 again take them: a refused switch leaves
+ * its layout, and what its keys type, as they were. */
 #include "win.h"
 
 typedef struct { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore, fIncUpdate; BYTE rgbReserved[32]; } PAINTSTRUCT;
@@ -32,6 +40,10 @@ IMPORT HKL WINAPI ActivateKeyboardLayout(HKL, UINT);
 IMPORT BOOL WINAPI GetKeyboardLayoutNameA(char *);
 IMPORT int WINAPI ToUnicodeEx(UINT, UINT, const BYTE *, WCHAR *, int, UINT, HKL);
 IMPORT short WINAPI VkKeyScanExW(WCHAR, HKL);
+IMPORT UINT WINAPI MapVirtualKeyExA(UINT, UINT, HKL);
+IMPORT UINT WINAPI MapVirtualKeyA(UINT, UINT);
+IMPORT int WINAPI ToAsciiEx(UINT, UINT, const BYTE *, WORD *, UINT, HKL);
+IMPORT int WINAPI GetKeyNameTextA(LONG, char *, int);
 
 #define WM_KEYDOWN 0x0100
 #define WM_CHAR 0x0102
@@ -39,6 +51,12 @@ IMPORT short WINAPI VkKeyScanExW(WCHAR, HKL);
 #define WM_INPUTLANGCHANGE 0x0051
 #define INPUTLANGCHANGE_FORWARD 2
 #define VK_ESCAPE 0x1B
+#define VK_F2 0x71
+#define MAPVK_VK_TO_VSC 0
+#define MAPVK_VSC_TO_VK 1
+#define MAPVK_VK_TO_CHAR 2
+#define MAPVK_VSC_TO_VK_EX 3
+#define MAPVK_VK_TO_VSC_EX 4
 #define HKL_NEXT ((HKL)1)
 
 void *memset(void *d, int c, UINT_PTR n) {
@@ -53,12 +71,13 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
     return d;
 }
 
-#define LINES 14
+#define LINES 20
 static char log_lines[LINES][80];
 static int log_count;
 static HWND window;
 static int failed, first_failed, checks_done, user_switches;
-static int changes, child_changes, reject;
+static int changes, child_changes, reject, refuse_user;
+static HKL refusing_in;
 static UINT_PTR last_wparam, last_lparam;
 
 static int put(char *out, const char *text) {
@@ -108,9 +127,9 @@ static LRESULT WINAPI proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
     case WM_INPUTLANGCHANGEREQUEST:
         if (checks_done) {
             user_switches++;
-            add_line("WM_INPUTLANGCHANGEREQUEST flags/HKL", wparam, (UINT_PTR)lparam);
+            add_line(refuse_user ? "WM_INPUTLANGCHANGEREQUEST refused" : "WM_INPUTLANGCHANGEREQUEST flags/HKL", wparam, (UINT_PTR)lparam);
         }
-        if (reject) return 0;
+        if (reject || (checks_done && refuse_user)) return 0;
         break;
     case WM_INPUTLANGCHANGE:
         changes++;
@@ -124,6 +143,20 @@ static LRESULT WINAPI proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
     case WM_KEYDOWN:
         if (wparam == VK_ESCAPE) {
             ExitProcess(failed ? (UINT)(100 * first_failed + failed) : user_switches ? 0 : 1);
+        }
+        if (wparam == VK_F2) {
+            refuse_user = !refuse_user;
+            refusing_in = GetKeyboardLayout(0);
+            add_line(refuse_user ? "refusing switches / layout" : "taking switches / layout", 0, (UINT_PTR)GetKeyboardLayout(0));
+            return 0;
+        }
+        add_line("WM_KEYDOWN vk/lParam", wparam, (UINT_PTR)lparam);
+        /* Refusing: still the layout it had. */
+        if (refuse_user) check(41, GetKeyboardLayout(0) == refusing_in);
+        /* A Z: where the layout has it. */
+        if (wparam == 'Z') {
+            UINT_PTR scan = ((UINT_PTR)lparam >> 16) & 0xFF;
+            check(40, scan == ((((UINT_PTR)GetKeyboardLayout(0) & 0xFFFF) == 0x407) ? 0x15 : 0x2C));
         }
         return 0;
     case WM_PAINT: {
@@ -187,8 +220,43 @@ static void checks(void) {
     /* French: the key right of P is a dead circumflex. */
     memset(state, 0, sizeof state);
     check(14, ToUnicodeEx(0xDD, 0x1A, state, out, 4, 0, french) == -1 && out[0] == '^');
+    /* Space takes the waiting accent (as Windows keeps it for the thread). */
+    check(30, ToUnicodeEx(0x20, 0x39, state, out, 4, 0, french) == 1 && out[0] == '^');
     /* The next layout of the list. */
     check(15, ActivateKeyboardLayout(HKL_NEXT, 0) == german && GetKeyboardLayout(0) != german);
+    /* #694: MapVirtualKeyEx in German (QWERTZ, ü is VK_OEM_1, ´ dead). */
+    check(17, MapVirtualKeyExA('Z', MAPVK_VK_TO_VSC, german) == 0x15 && MapVirtualKeyExA('Y', MAPVK_VK_TO_VSC, german) == 0x2C);
+    check(18, MapVirtualKeyExA(0x15, MAPVK_VSC_TO_VK, german) == 'Z' && MapVirtualKeyExA(0x1A, MAPVK_VSC_TO_VK, german) == 0xBA);
+    check(19, MapVirtualKeyExA(0xBA, MAPVK_VK_TO_CHAR, german) == 0xFC);
+    check(20, MapVirtualKeyExA(0xDD, MAPVK_VK_TO_CHAR, german) == 0x800000B4);
+    check(21, MapVirtualKeyExA('A', MAPVK_VK_TO_CHAR, german) == 'A');
+    check(22, MapVirtualKeyExA(0xA3, MAPVK_VK_TO_VSC_EX, german) == 0xE01D && MapVirtualKeyExA(0x36, MAPVK_VSC_TO_VK_EX, german) == 0xA1
+              && MapVirtualKeyExA(0x36, MAPVK_VSC_TO_VK, german) == 0x10);
+    add_line("German Z->scan / OEM_1->char", MapVirtualKeyExA('Z', MAPVK_VK_TO_VSC, german), MapVirtualKeyExA(0xBA, MAPVK_VK_TO_CHAR, german));
+    /* ToAsciiEx: ´ is dead (-1), then E is é; ´ then X: both. */
+    WORD ascii = 0;
+    memset(state, 0, sizeof state);
+    int dead = ToAsciiEx(0xDD, 0x0D, state, &ascii, 0, german);
+    check(23, dead == -1 && (ascii & 0xFF) == 0xB4);
+    int composed = ToAsciiEx('E', 0x12, state, &ascii, 0, german);
+    check(24, composed == 1 && (ascii & 0xFF) == 0xE9);
+    add_line("ToAsciiEx dead / composed", (UINT_PTR)(dead & 0xFFFF), ascii);
+    ToAsciiEx(0xDD, 0x0D, state, &ascii, 0, german);
+    int both = ToAsciiEx('X', 0x2D, state, &ascii, 0, german);
+    check(25, both == 2 && ascii == 0x78B4);
+    /* Polish (Programmers): QWERTY, AltGr+A one character. */
+    check(26, MapVirtualKeyExA('Z', MAPVK_VK_TO_VSC, polish) == 0x2C && MapVirtualKeyExA(0x2C, MAPVK_VSC_TO_VK, polish) == 'Z');
+    state[0x11] = state[0x12] = 0x80;
+    int altgr = ToAsciiEx('A', 0x1E, state, &ascii, 0, polish);
+    check(27, altgr == 1);
+    add_line("Polish AltGr+A ToAsciiEx / char", (UINT_PTR)altgr, ascii);
+    /* The program in German: MapVirtualKey and GetKeyNameText are its. */
+    ActivateKeyboardLayout(german, 0);
+    check(28, MapVirtualKeyA('Z', MAPVK_VK_TO_VSC) == 0x15);
+    char key_name[16];
+    int name_length = GetKeyNameTextA(0x1A << 16, key_name, sizeof key_name);
+    check(29, name_length == 1);
+    add_line("German key 1A name / length", (BYTE)key_name[0], (UINT_PTR)name_length);
     /* Back to how it started. */
     ActivateKeyboardLayout(start, 0);
     check(16, GetKeyboardLayout(0) == start);
@@ -207,7 +275,7 @@ void start(void) {
     wc.lpfnWndProc = child_proc;
     wc.lpszClassName = "KbdLangChild";
     RegisterClassA(&wc);
-    window = CreateWindowExA(0, "KbdLang", "KBDLANG", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 600, 320, 0, 0, wc.hInstance, 0);
+    window = CreateWindowExA(0, "KbdLang", "KBDLANG", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 640, 440, 0, 0, wc.hInstance, 0);
     /* WS_CHILD | WS_VISIBLE */
     CreateWindowExA(0, "KbdLangChild", "", 0x40000000 | 0x10000000, 0, 300, 10, 10, window, 0, wc.hInstance, 0);
     SetFocus(window);

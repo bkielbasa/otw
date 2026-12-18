@@ -6,7 +6,10 @@
 //! a dead key), VkKeyScanExW and WM_INPUTLANGCHANGEREQUEST taken and
 //! refused, as Windows answers them; then a switch by the user (`l HKL`
 //! of the script: what the desktop sends) reaches it as
-//! WM_INPUTLANGCHANGEREQUEST and WM_INPUTLANGCHANGE. It ends with 0 when
+//! WM_INPUTLANGCHANGEREQUEST and WM_INPUTLANGCHANGE, and one it refuses
+//! leaves its layout and its keys' scan codes as they were (#692); it
+//! checks MapVirtualKeyEx, ToAsciiEx and GetKeyNameText in German and
+//! Polish, and a Z's scan code in its key message (#694). It ends with 0 when
 //! every check passed and the user's switch came, 1 when it did not, else
 //! 100 times the first failed check plus the number failed.
 
@@ -24,13 +27,18 @@ const KBDLANG_EXE: &[u8] = include_bytes!("../binaries/guests/KBDLANG.EXE");
 fn a_program_sees_keyboard_layouts_and_the_users_switch_as_on_windows() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     let shared = Rc::new(RefCell::new(SharedState::default()));
-    // The user switches to Polish, types ą, and presses Esc.
-    shared.borrow_mut().gui.script = Some(["l 0x04150415", "k 0x41 #261", "k 0x1B"].into_iter().map(String::from).collect());
+    // The user switches to Polish, types ą and z (scan 0x2C); F2 makes the
+    // window refuse switches (#692): a switch to German leaves it Polish,
+    // its z still scan 0x2C; F2 again, German taken: z is scan 0x15
+    // (#694, checked by the program); Esc.
+    let script = ["l 0x04150415", "k 0x41 #261", "k 0x5A #122", "k 0x71", "l 0x04070407", "k 0x5A #122", "k 0x71", "l 0x04070407", "k 0x5A #122", "k 0x1B"];
+    shared.borrow_mut().gui.script = Some(script.into_iter().map(String::from).collect());
     let image = PeImage::parse(KBDLANG_EXE.to_vec()).unwrap();
     let vm = Vm::with_modules_shared(vec![("KBDLANG.EXE".to_string(), image)], shared.clone(), "KBDLANG.EXE".to_string()).expect("maps");
     let exit = vm.run().expect("runs to ExitProcess").exit_code;
     assert_eq!(exit, 0, "100 * first failed check + failed checks; 1: the user's switch never came");
-    assert_eq!(shared.borrow().gui.keyboard_layout, 0x0415_0415, "its layout is the one the user picked");
+    assert_eq!(shared.borrow().gui.keyboard_layout, 0x0407_0407, "its layout is the last one the user picked and it took");
+    assert_eq!(shared.borrow().gui.shown.layout(), 0x0407_0407, "the desktop types in it");
 }
 
 #[global_allocator]
