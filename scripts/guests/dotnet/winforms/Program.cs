@@ -51,7 +51,10 @@
 //     the tree view itself keeps (TVM_GETNEXTITEM) and a click on a row
 //     (#724); the second in its own colours (BackColor, ForeColor:
 //     TVM_SETBKCOLOR, TVM_SETTEXTCOLOR), which the tree view returns
-//     (TVM_GETBKCOLOR, TVM_GETTEXTCOLOR) (#746);
+//     (TVM_GETBKCOLOR, TVM_GETTEXTCOLOR) (#746), its first node selected
+//     while it never has the focus (HideSelection: not drawn, #754); its
+//     ClientSize after the node that overflows it is added leaves its
+//     scroll bar out (#759);
 //   - with "unicode" after the report's name, a second form instead
 //     (#717): a ToolStrip, a StatusStrip, a TreeView, a details
 //     ListView with its column titles, a custom-format date picker, and
@@ -575,6 +578,7 @@ class MainForm : Form
                 if (node.Text == "banana") sortedTree.SelectedNode = node;
             sortedTree.Nodes.Add("cherry");
             sorterTree.Nodes.Add("ee");
+            sorterTree.SelectedNode = sorterTree.Nodes[0];
             Program.Log("tvsorted " + NativeOrder(sortedTree));
             Program.Log("tvsorter " + NativeOrder(sorterTree));
             var caret = SendMessage(sortedTree.Handle, TVM_GETNEXTITEM, (IntPtr)9, IntPtr.Zero);

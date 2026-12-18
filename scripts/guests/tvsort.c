@@ -44,6 +44,12 @@
  * for TVM_SETTEXTCOLOR(0x00FFFF); TVM_GETINSERTMARKCOLOR,
  * TVM_SETINSERTMARKCOLOR(0xFF)'s and TVM_GETINSERTMARKCOLOR; then it
  * paints in background 0x402010 (dark blue) and text 0x00FFFF (yellow).
+ * Owl is selected there, the tree unfocused and without
+ * TVS_SHOWSELALWAYS (drawn unselected, #754); moon is the drop target
+ * (TVGN_DROPHILITE: highlighted); the insertion mark is before Day
+ * (#755): "marks R DROP". The hidden tree's client width, its 20
+ * children collapsed, expanded, collapsed, then SM_CXVSCROLL:
+ * "chaosclient W W W CX" (#759).
  * Escape closes it: "final TREE". */
 #include "win.h"
 
@@ -79,6 +85,7 @@ IMPORT HANDLE WINAPI GetStdHandle(DWORD);
 IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
 IMPORT HWND WINAPI SetFocus(HWND);
 IMPORT BOOL WINAPI ClientToScreen(HWND, POINT *);
+IMPORT int WINAPI GetSystemMetrics(int);
 
 #define WS_POPUP 0x80000000
 #define WS_CHILD 0x40000000
@@ -102,10 +109,12 @@ IMPORT BOOL WINAPI ClientToScreen(HWND, POINT *);
 #define TVI_ROOT ((HTREEITEM)(UINT_PTR)-0x10000)
 #define TVI_LAST ((HTREEITEM)(UINT_PTR)-0xFFFE)
 #define TVI_SORT ((HTREEITEM)(UINT_PTR)-0xFFFD)
+#define TVE_COLLAPSE 1
 #define TVE_EXPAND 2
 #define TVGN_ROOT 0
 #define TVGN_NEXT 1
 #define TVGN_CHILD 4
+#define TVGN_DROPHILITE 8
 #define TVGN_CARET 9
 #define TVM_INSERTITEMA 0x1100
 #define TVM_DELETEITEM 0x1101
@@ -121,6 +130,7 @@ IMPORT BOOL WINAPI ClientToScreen(HWND, POINT *);
 #define TVM_SETTEXTCOLOR 0x111E
 #define TVM_GETBKCOLOR 0x111F
 #define TVM_GETTEXTCOLOR 0x1120
+#define TVM_SETINSERTMARK 0x111A
 #define TVM_SETINSERTMARKCOLOR 0x1125
 #define TVM_GETINSERTMARKCOLOR 0x1126
 #define TVN_SELCHANGEDA (-402)
@@ -413,6 +423,20 @@ static void create(void) {
     put(" ");
     put_int((int)SendMessageA(chaos, TVM_GETCOUNT, 0, 0));
     flush();
+    /* #759: the chaos tree's client width with its children collapsed,
+     * expanded (more rows than fit: the scroll bar shows at once, before
+     * any paint), collapsed again; and the scroll bar's width. */
+    put("chaosclient");
+    for (int how = 0; how < 3; how++) {
+        if (how) SendMessageA(chaos, TVM_EXPAND, how == 1 ? TVE_EXPAND : TVE_COLLAPSE, (LPARAM)chaos_parent);
+        RECT client;
+        GetClientRect(chaos, &client);
+        put(" ");
+        put_int(client.right);
+    }
+    put(" ");
+    put_int(GetSystemMetrics(2)); /* SM_CXVSCROLL */
+    flush();
 
     say_at(banana);
     say_at(cherry);
@@ -465,6 +489,19 @@ static void create(void) {
     flush();
     SendMessageA(coltree, TVM_SETBKCOLOR, 0, 0x402010);
     SendMessageA(coltree, TVM_SETTEXTCOLOR, 0, 0x00FFFF);
+    /* #754: owl selected, the tree never focused and without
+     * TVS_SHOWSELALWAYS: drawn like the others; moon the drop target:
+     * highlighted. #755: the insertion mark (red, as set above) before
+     * Day. "marks R DROP": TVM_SETINSERTMARK's answer, whether
+     * TVGN_DROPHILITE gives moon back. */
+    HTREEITEM owl = next(coltree, TVGN_CHILD, night), moon = next(coltree, TVGN_NEXT, owl);
+    SendMessageA(coltree, TVM_SELECTITEM, TVGN_CARET, (LPARAM)owl);
+    SendMessageA(coltree, TVM_SELECTITEM, TVGN_DROPHILITE, (LPARAM)moon);
+    put("marks ");
+    put_int((int)SendMessageA(coltree, TVM_SETINSERTMARK, 0, (LPARAM)day));
+    put(" ");
+    put_int(next(coltree, TVGN_DROPHILITE, 0) == moon);
+    flush();
     SetFocus(tree);
 }
 

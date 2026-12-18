@@ -14,7 +14,10 @@
 //! gives, TVIF_DI_SETITEM answered once; its rows are joined by dotted
 //! lines as on Windows (TVS_HASLINES, #734). A third tree is drawn in the
 //! colours TVM_SETBKCOLOR and TVM_SETTEXTCOLOR give, which the GET
-//! messages return (#746).
+//! messages return (#746); unfocused and without TVS_SHOWSELALWAYS it
+//! hides its selection (#754), highlights its drop target and draws the
+//! insertion mark (#755). A hidden tree's scroll bar comes and goes as
+//! its rows outgrow it, before any paint (#759).
 
 use std::path::Path;
 
@@ -111,11 +114,17 @@ fn tree_views_sort_their_items_as_on_windows() {
             // #746: GET, SET (the old one back), GET, SET -1, GET, for
             // the background and the text; the insertion mark's black.
             "colors -1 -1 4202512 4202512 -1 -1 -1 65535 65535 -1 0 0 255",
+            // #755: TVM_SETINSERTMARK; #754: TVGN_DROPHILITE.
+            "marks 1 1",
         ] {
             assert!(lines.contains(&expected), "{expected:?} in {context}");
         }
         assert_eq!(lines.iter().filter(|l| **l == "caret banana").count(), 2, "the caret stays on banana: {context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
+        // #759: 100 wide, then the scroll bar's width less while expanded.
+        let client: Vec<i32> = lines.iter().find_map(|l| l.strip_prefix("chaosclient ")).unwrap_or_else(|| panic!("chaosclient in {context}")).split(' ').map(|n| n.parse().unwrap()).collect();
+        assert_eq!(client, [100, 100 - client[3], 100, client[3]], "{exe}: the client width collapsed, expanded, collapsed: {context}");
+        assert!(client[3] > 0);
         let at = |name: &str| -> (i32, i32) {
             let line = lines.iter().find(|l| l.starts_with(&format!("at {name} "))).unwrap_or_else(|| panic!("at {name} in {context}"));
             let v: Vec<i32> = line.split(' ').skip(2).map(|n| n.parse().unwrap()).collect();
@@ -165,6 +174,16 @@ fn tree_views_sort_their_items_as_on_windows() {
             assert!(count(&shots[2], (40 + x, 320 + y, 40 + x + 40, 320 + y + 16), yellow) > 10, "{exe}: {name}'s label in yellow");
             assert_eq!(count(&shots[2], (40 + x, 320 + y, 40 + x + 40, 320 + y + 16), |p| p == 0), 0, "{exe}: {name}'s label not black");
         }
+        // #754: owl (selected, its tree unfocused, no
+        // TVS_SHOWSELALWAYS) with nothing grey behind it; moon, the drop
+        // target, highlighted. #755: the insertion mark, red, at the top
+        // of Day's row (client y 48 and 49), not below it.
+        let grey = |p: u32| p == 0xF0F0F0 || p == 0xC0C0C0;
+        assert_eq!(count(&shots[2], (40 + 38, 320 + 16, 40 + 78, 320 + 32), grey), 0, "{exe}: owl's selection hidden");
+        assert!(count(&shots[2], (40 + 38, 320 + 32, 40 + 68, 320 + 48), blue) > 100, "{exe}: moon highlighted");
+        let red = |p: u32| p == 0xFF0000;
+        assert!(count(&shots[2], (40 + 15, 320 + 48, 40 + 60, 320 + 50), red) > 40, "{exe}: the insertion mark before Day");
+        assert_eq!(count(&shots[2], (40 + 30, 320 + 53, 40 + 60, 320 + 64), red), 0, "{exe}: only there");
         let _ = std::fs::remove_dir_all(&drive);
     }
 }

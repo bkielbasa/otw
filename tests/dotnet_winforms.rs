@@ -614,19 +614,24 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
     }
     // #746: the sorter tree drawn in them: dark blue behind its rows,
-    // its labels in yellow, nothing in black.
+    // its labels in yellow, nothing in black. #754: its first node
+    // selected, but it never had the focus (HideSelection): nothing grey
+    // behind it. #759: its five rows overflow it, and its ClientSize
+    // (220 x 75 less a 2-pixel border) leaves its scroll bar out at once
+    // (Form.Shown measures it before any paint).
     {
         let (width, pixels) = read_ppm(&tree_shot);
         let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
-        // (Its scroll bar at the right, which ClientSize counts in.)
         let [sx, sy, sw, sh] = places["sortertree"];
-        let sw = sw - 30;
+        assert_eq!((sw, sh), (216 - 16, 71), "the sorter tree's ClientSize: {report}");
         assert_eq!((at(sx + sw - 4, sy + sh - 4), at(sx + sw / 2, sy + 4)), (0x102040, 0x102040), "the sorter tree's background: {report}");
         let area = || (sx..sx + sw).flat_map(|x| (sy..sy + sh).map(move |y| (x, y)));
         // (The text smoothed: yellow is red and green high, blue low.)
         let yellow = area().filter(|&(x, y)| at(x, y) >> 16 > 0xC0 && at(x, y) >> 8 & 0xFF > 0xC0 && at(x, y) & 0xFF < 0x60).count();
         let black = area().filter(|&(x, y)| at(x, y) == 0).count();
         assert!(yellow > 40 && black == 0, "the sorter tree's labels in yellow ({yellow} yellow, {black} black pixels): {report}");
+        let grey = area().filter(|&(x, y)| at(x, y) == 0xF0F0F0).count();
+        assert_eq!(grey, 0, "the sorter tree's selection hidden: {report}");
     }
     let (width, pixels) = read_ppm(&updown_shot);
     let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
