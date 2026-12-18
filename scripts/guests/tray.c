@@ -24,6 +24,11 @@
  * 5 by default), each with a balloon of its own at once: a burst of
  * notices (#499).
  *
+ * "TRAYW.EXE polish": its window titled and a balloon written in Polish
+ * letters and an emoji ("Żółw ąę.txt", "Zażółć gęślą jaźń 😀"), set with
+ * SetWindowTextW and Shell_NotifyIconW: the shell's taskbar and notices
+ * draw text the ANSI code page lacks (#686).
+ *
  * "TRAYW.EXE dpi144" (any number): first sets the user's scale
  * (HKCU\Control Panel\Desktop LogPixels, as Windows keeps it), to try the
  * notices and panels at another scale (#499). */
@@ -71,6 +76,7 @@ IMPORT HDC WINAPI BeginPaint(HWND, PAINTSTRUCT *);
 IMPORT BOOL WINAPI EndPaint(HWND, const PAINTSTRUCT *);
 IMPORT BOOL WINAPI TextOutA(HDC, int, int, LPCSTR, int);
 IMPORT LPCSTR WINAPI GetCommandLineA(void);
+IMPORT BOOL WINAPI SetWindowTextW(HWND, const WCHAR *);
 IMPORT void WINAPI OutputDebugStringA(LPCSTR);
 IMPORT LONG WINAPI RegCreateKeyExA(HANDLE, LPCSTR, DWORD, LPCSTR, DWORD, DWORD, void *, HANDLE *, DWORD *);
 IMPORT LONG WINAPI RegSetValueExA(HANDLE, LPCSTR, DWORD, DWORD, const BYTE *, DWORD);
@@ -122,7 +128,7 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
 }
 
 static HWND window;
-static int old_way, burst, clicks;
+static int old_way, burst, polish, clicks;
 /* The icon's uID ("idN" on the command line), and its tip. */
 static UINT icon_id = 1;
 static char first_tip[32] = "OTW tray test";
@@ -327,6 +333,7 @@ void start(void) {
     for (const char *c = command; *c; c++) {
         if (c[0] == 'v' && c[1] == '0') old_way = 1;
         if (c[0] == 'b' && c[1] == 'u' && c[2] == 'r' && c[3] == 's' && c[4] == 't') burst = 1;
+        if (c[0] == 'p' && c[1] == 'o' && c[2] == 'l' && c[3] == 'i' && c[4] == 's' && c[5] == 'h') polish = 1;
         if (c[0] == 'd' && c[1] == 'p' && c[2] == 'i' && c[3] >= '0' && c[3] <= '9') {
             DWORD dpi = 0;
             HANDLE key;
@@ -354,6 +361,20 @@ void start(void) {
     add_icon();
     notify(NIM_MODIFY, NIF_INFO, 0, "The icon is in the notification area");
     where();
+    if (polish) {
+        static const WCHAR title[] = L"\u017B\u00F3\u0142w \u0105\u0119.txt";
+        static const WCHAR info[] = L"Za\u017C\u00F3\u0142\u0107 g\u0119\u015Bl\u0105 ja\u017A\u0144 \U0001F600";
+        NOTIFYICONDATAW data;
+        memset(&data, 0, sizeof data);
+        data.cbSize = sizeof data;
+        data.hWnd = window;
+        data.uID = icon_id;
+        data.uFlags = NIF_INFO | NIF_SHOWTIP;
+        memcpy(data.szInfoTitle, title, sizeof title);
+        memcpy(data.szInfo, info, sizeof info);
+        say(Shell_NotifyIconW(NIM_MODIFY, &data) ? "polish NIM_MODIFY ok" : "polish NIM_MODIFY FAILED");
+        SetWindowTextW(window, title);
+    }
     if (burst)
         for (UINT id = icon_id + 1; id <= icon_id + 4; id++) {
             NOTIFYICONDATAW data;
