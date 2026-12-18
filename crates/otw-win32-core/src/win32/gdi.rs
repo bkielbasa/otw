@@ -3058,6 +3058,9 @@ impl LineFont {
         if units.is_empty() || attrs.char_extra != 0 {
             return None;
         }
+        // (A mirrored DC's plain text is a right-to-left paragraph, and
+        // DT_RTLREADING turns it back: #843, `rtlrun::paragraph`.)
+        let rtl = rtlrun::paragraph(attrs.mirrored(), rtl, units);
         let (text, hidden) = prefixed(units, prefix);
         let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, &text);
         let how = crate::win32::lpk::Shaping { rtl, force: true, hidden: hidden.as_deref(), ..Default::default() };

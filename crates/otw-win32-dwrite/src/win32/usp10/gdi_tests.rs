@@ -593,6 +593,16 @@ fn rtl_reading_on_a_mirrored_dc_turns_plain_text_back_and_orders_it_once() {
         assert!(inked(&read));
         assert!(read == pixels(&ctx, &mut memory, dcs[6]), "DT_RTLREADING on a mirrored DC: \"Hi:\" as it is (raster: {raster})");
         assert!(read != pixels(&ctx, &mut memory, dcs[7]), "{name} of \"Hi:\" on a mirrored DC is drawn \":Hi\" (raster: {raster})");
+        // And which is which: the inked columns of DrawText's lines are
+        // ExtTextOutW's (the line itself a pixel aside, #828).
+        let columns = |p: &[u32]| {
+            let inked: Vec<usize> = (0..W).map(|x| (0..H).filter(|&y| p[(y * W + x) as usize] != 0xFFFFFF).count()).collect();
+            let first = inked.iter().position(|&n| n != 0).unwrap_or(0);
+            let last = inked.iter().rposition(|&n| n != 0).unwrap_or(0);
+            inked[first..=last].to_vec()
+        };
+        assert_eq!(columns(&read), columns(&logical), "DT_RTLREADING on a mirrored DC: left to right (raster: {raster})");
+        assert_eq!(columns(&pixels(&ctx, &mut memory, dcs[7])), columns(&turned), "{name} on a mirrored DC: a right-to-left paragraph (raster: {raster})");
         for &dc in &dcs {
             gdi(&ctx, &mut memory, "DeleteDC", &[dc]);
         }

@@ -247,6 +247,20 @@ pub fn reading(mirrored: bool, rtl_reading: bool, units: &[u16]) -> bool {
     rtl_reading && !(mirrored && simple(units))
 }
 
+/// Whether a whole line's paragraph is right to left, for a line
+/// shaped in one go (DrawText's in a TrueType font, Uniscribe's: #853):
+/// plain text's when exactly one of "the DC is mirrored" and
+/// right-to-left reading holds (`right_to_left`; #817 on an unmirrored
+/// DC); text with a character from U+0590 on by the flag alone, as the
+/// language pack has it.
+pub fn paragraph(mirrored: bool, rtl_reading: bool, units: &[u16]) -> bool {
+    if mirrored && simple(units) {
+        !rtl_reading
+    } else {
+        rtl_reading
+    }
+}
+
 const ETO_GLYPH_INDEX: u32 = 0x10;
 const ETO_RTLREADING: u32 = 0x80;
 const ETO_IGNORELANGUAGE: u32 = 0x1000;
@@ -408,6 +422,11 @@ mod tests {
         assert!(!reading(false, false, &plain));
         assert!(!reading(true, true, &plain), "mirrored with the flag: left to right, nobody orders it");
         assert!(!reading(true, false, &plain), "mirrored: ordered here alone");
+        // A line shaped whole (DrawText's, #853): right to left with
+        // exactly one of the two.
+        assert!(paragraph(true, false, &plain) && paragraph(false, true, &plain));
+        assert!(!paragraph(true, true, &plain) && !paragraph(false, false, &plain));
+        assert!(paragraph(true, true, &[0x48, 0x5D0, 0x3A]) && !paragraph(true, false, &[0x48, 0x5D0, 0x3A]), "Hebrew: by the flag");
         // Hebrew keeps its flag on a mirrored DC.
         assert!(reading(true, true, &[0x48, 0x5D0, 0x3A]));
         assert!(!reading(true, false, &[0x48, 0x5D0, 0x3A]));
