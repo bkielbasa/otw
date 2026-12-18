@@ -297,6 +297,11 @@ fn what_otw_writes_is_clean_to_ntfsfix_and_ntfs_3g() {
     fs.write_file("/Temp/x.tmp", b"x").unwrap();
     fs.remove("/Temp/x.tmp").unwrap();
     fs.remove("/Temp").unwrap();
+    // Times set as SetFileTime sets them (#753), to the 100 ns.
+    const WRITTEN: u64 = 130_000_000_001_234_567;
+    const ACCESSED: u64 = 131_000_000_007_654_321;
+    fs.set_times("/Existing/added.txt", Some(125_000_000_000_000_000), Some(WRITTEN), Some(ACCESSED)).unwrap();
+    fs.set_times("/Old", None, Some(WRITTEN), None).unwrap();
 
     let written = dir.join("written.img");
     std::fs::write(&written, volume.image()).unwrap();
@@ -311,6 +316,13 @@ fn what_otw_writes_is_clean_to_ntfsfix_and_ntfs_3g() {
     // So does ntfs-3g, and it can change it further.
     {
         let mount = Mount::new(&tools, &written, &dir.join("mnt"), "rw").unwrap();
+        // (Before anything is read, which may move an access time.)
+        let unix_ns = |nt: u64| (nt - 116_444_736_000_000_000) as u128 * 100;
+        let since = |time: std::io::Result<std::time::SystemTime>| time.unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let added = std::fs::metadata(mount.0.join("Existing/added.txt")).unwrap();
+        assert_eq!(since(added.modified()), unix_ns(WRITTEN), "the write time ntfs-3g reads");
+        assert_eq!(since(added.accessed()), unix_ns(ACCESSED), "the access time ntfs-3g reads");
+        assert_eq!(since(std::fs::metadata(mount.0.join("Old")).unwrap().modified()), unix_ns(WRITTEN), "a directory's");
         let seen: BTreeMap<_, _> = tree(&mount.0).into_iter().filter(|(k, _)| !k.starts_with('$')).collect();
         assert_eq!(seen.keys().collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>());
         for (path, contents) in &expected {

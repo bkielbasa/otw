@@ -341,10 +341,11 @@ fn ntfs_entry(e: crate::ntfs::NtfsEntry) -> FsEntry {
         directory: e.directory,
         size: e.size,
         modified: e.modified,
+        created_ms: crate::ntfs::unix_ms(e.nt_times[0]),
+        accessed: e.accessed,
         attributes: e.attributes & crate::ntfs::SETTABLE_ATTRIBUTES,
         name: e.name,
         short_name: e.short_name,
-        ..FsEntry::default()
     }
 }
 
@@ -399,6 +400,11 @@ impl FileSystem for NtfsFileSystem {
 
     fn set_attributes(&self, path: &str, attributes: u32) -> Result<(), FsError> {
         Ok(NtfsFileSystem::set_attributes(self, path, attributes)?)
+    }
+
+    fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> Result<(), FsError> {
+        let nt = |ms: Option<u64>| ms.map(crate::ntfs::nt_time_ms);
+        Ok(NtfsFileSystem::set_times(self, path, nt(created_ms), nt(written_ms), nt(accessed_ms))?)
     }
 }
 
@@ -538,11 +544,14 @@ mod tests {
         let entry = fat.info("/A.TXT").unwrap();
         assert_eq!((entry.created_ms, entry.accessed, entry.modified), (981_173_107_890, 1_015_200_000, 1_049_522_830));
         assert_eq!(fat.list("/").unwrap().into_iter().find(|e| e.name == "A.TXT").unwrap(), entry);
-        // NTFS here keeps no times that can be set yet.
+        // NTFS keeps them to the 100 ns (#753): the milliseconds given.
         let ntfs = crate::ntfs::tests::mounted(crate::ntfs::tests::Format::default()).0.image();
         let ntfs = mount(Arc::new(MemoryVolume::new(ntfs))).unwrap();
         ntfs.write_file("/a.txt", b"a").unwrap();
-        assert_eq!(ntfs.set_times("/a.txt", None, None, Some(1)).unwrap_err().kind, FsErrorKind::Other);
+        ntfs.set_times("/a.txt", Some(981_173_107_890), Some(1_015_250_000_000), Some(1_049_522_828_500)).unwrap();
+        let entry = ntfs.info("/a.txt").unwrap();
+        assert_eq!((entry.created_ms, entry.accessed, entry.modified), (981_173_107_890, 1_015_250_000, 1_049_522_828));
+        assert_eq!(ntfs.list("/").unwrap().into_iter().find(|e| e.name == "a.txt").unwrap(), entry);
     }
 
     #[test]

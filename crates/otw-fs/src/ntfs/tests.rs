@@ -1153,3 +1153,57 @@ fn attributes_are_set_and_kept() {
     assert_eq!(fs.entry("/Folder/Moved.txt").unwrap().attributes, 0);
     assert!(matches!(fs.set_attributes("/None.txt", 0), Err(NtfsError::NotFound(_))));
 }
+
+/// SetFileTime on NTFS (#753): the creation, write and access times go
+/// to $STANDARD_INFORMATION to the 100 ns, the change time is now, and
+/// the directory's copies of the names (what a listing reads) get them
+/// too; a time not given stays; kept when the volume is mounted again,
+/// found by the 8.3 name too, and on a directory.
+#[test]
+fn times_are_set_and_kept() {
+    let (volume, mut fs) = fresh();
+    fs.set_clock(|| 1_700_000_000);
+    fs.write_file("/Long File Name.txt", b"data").unwrap();
+    fs.create_dir("/Folder").unwrap();
+    let before = fs.entry("/Long File Name.txt").unwrap().nt_times;
+    let (created, written, accessed) = (125_000_000_000_000_001u64, 130_000_000_000_000_007u64, 133_000_000_000_001_234u64);
+    fs.set_clock(|| 1_800_000_000);
+    fs.set_times("/Long File Name.txt", Some(created), Some(written), None).unwrap();
+    let changed = nt_time(1_800_000_000);
+    assert_eq!(fs.entry("/Long File Name.txt").unwrap().nt_times, [created, written, changed, before[3]], "the access time not given stays");
+    fs.set_times("/LONGFI~1.TXT", None, None, Some(accessed)).unwrap();
+    fs.set_times("/Folder", Some(created), Some(written), Some(accessed)).unwrap();
+    let again = reopen(&volume);
+    let entry = again.entry("/Long File Name.txt").unwrap();
+    assert_eq!(entry.nt_times, [created, written, changed, accessed]);
+    assert_eq!(entry.modified, unix_time(written));
+    assert_eq!(again.entry("/Folder").unwrap().nt_times, [created, written, changed, accessed]);
+    // The index entries: what a listing that cannot read the records
+    // (and Windows' dir) shows.
+    let inode = again.inode(ROOT_RECORD).unwrap();
+    let keys: Vec<FileName> = again.index_entries(&inode).unwrap().iter().filter_map(|e| e.file_name().ok()).collect();
+    for wanted in ["Long File Name.txt", "LONGFI~1.TXT", "Folder"] {
+        let key = keys.iter().find(|k| k.name_string() == wanted).unwrap_or_else(|| panic!("{wanted} in the index"));
+        assert_eq!([key.created, key.modified, key.changed, key.accessed], [created, written, changed, accessed], "{wanted}");
+    }
+    assert!(matches!(fs.set_times("/None.txt", None, None, None), Err(NtfsError::NotFound(_))));
+    // Written again, or renamed, its names in the directory keep the
+    // creation time set (the rest is now, or as set).
+    fs.write_file("/Long File Name.txt", b"more").unwrap();
+    fs.rename("/Folder", "/Renamed Folder").unwrap();
+    let inode = fs.inode(ROOT_RECORD).unwrap();
+    let keys: Vec<FileName> = fs.index_entries(&inode).unwrap().iter().filter_map(|e| e.file_name().ok()).collect();
+    let key = |wanted: &str| keys.iter().find(|k| k.name_string() == wanted).cloned().unwrap_or_else(|| panic!("{wanted} in the index"));
+    assert_eq!(key("Long File Name.txt").created, created);
+    assert_eq!(key("LONGFI~1.TXT").modified, changed, "written now");
+    let renamed = key("Renamed Folder");
+    assert_eq!([renamed.created, renamed.modified, renamed.accessed], [created, written, accessed]);
+    // Through the FileSystem trait (Unix milliseconds, as the kernel
+    // gives them), and what it reads back.
+    let own = &fs;
+    let fs: &dyn crate::filesystem::FileSystem = own;
+    fs.set_times("/Renamed Folder", Some(1_600_000_000_123), Some(1_600_000_001_000), Some(1_600_000_002_000)).unwrap();
+    let info = fs.info("/Renamed Folder").unwrap();
+    assert_eq!((info.created_ms, info.accessed, info.modified), (1_600_000_000_123, 1_600_000_001, 1_600_000_002));
+    assert_eq!(own.entry("/Renamed Folder").unwrap().nt_times[0], nt_time_ms(1_600_000_000_123));
+}

@@ -691,6 +691,14 @@ impl NtfsFileSystem {
         Ok(())
     }
 
+    /// The times in a record's $STANDARD_INFORMATION (created, written,
+    /// changed, accessed), which the directory's copies of its names take
+    /// when they are written (as NTFS updates them from it).
+    fn standard_times(image: &RecordImage) -> Option<[u64; 4]> {
+        let value = image.get(ATTR_STANDARD_INFORMATION, &[]).and_then(Attr::resident)?;
+        Some([u64_at(value, 0).ok()?, u64_at(value, 8).ok()?, u64_at(value, 0x10).ok()?, u64_at(value, 0x18).ok()?])
+    }
+
     // ── Indexes ──
 
     /// Change a directory's index: entries removed (by file and name),
@@ -1100,11 +1108,14 @@ impl NtfsFileSystem {
                     let attributes = image.get(ATTR_STANDARD_INFORMATION, &[]).and_then(Attr::resident).and_then(|v| u32_at(v, 0x20).ok()).unwrap_or(super::FILE_ATTRIBUTE_ARCHIVE);
                     self.store(&image)?;
                     self.mark_clusters(&freed, false)?;
-                    // The directory's copies of the names: sizes and times.
+                    // The directory's copies of the names: sizes and times
+                    // (a creation time set on it too, #753).
                     let now = self.now();
+                    let times = Self::standard_times(&image);
                     for mut name in self.names_in(&inode, parent.number, &found) {
                         name.size = size;
                         name.allocated = allocated;
+                        name.created = times.map_or(name.created, |t| t[0]);
                         name.modified = now;
                         name.changed = now;
                         name.accessed = now;
@@ -1202,6 +1213,44 @@ impl NtfsFileSystem {
         })
     }
 
+    /// Set the creation, last write and last access times (NTFS times,
+    /// 100 ns since 1601; None leaves one) of the file or directory at
+    /// `path`, as SetFileTime does: in its $STANDARD_INFORMATION, with
+    /// the change time now, and in its names' copies in the directory's
+    /// index, which directory listings read. (The $FILE_NAME attributes
+    /// in its own record keep the times it was named at, as Windows
+    /// leaves them.)
+    pub fn set_times(&self, path: &str, created: Option<u64>, written: Option<u64>, accessed: Option<u64>) -> Result<(), NtfsError> {
+        if normalize_path(path).is_empty() {
+            return Ok(());
+        }
+        self.change(|_| {
+            let found = self.find_for_change(path)?;
+            let mut image = self.image(found.inode.number)?;
+            let mut attr = image.get(ATTR_STANDARD_INFORMATION, &[]).cloned().ok_or_else(|| corrupt("no $STANDARD_INFORMATION"))?;
+            let mut value = attr.resident().ok_or_else(|| corrupt("$STANDARD_INFORMATION not resident"))?.to_vec();
+            if value.len() < 0x20 {
+                return Err(corrupt("$STANDARD_INFORMATION too short"));
+            }
+            let now = self.now();
+            for (at, time) in [(0, created), (8, written), (0x18, accessed)] {
+                if let Some(time) = time {
+                    put_u64(&mut value, at, time);
+                }
+            }
+            put_u64(&mut value, 0x10, now);
+            let times = [u64_at(&value, 0)?, u64_at(&value, 8)?, now, u64_at(&value, 0x18)?];
+            attr.value = AttrValue::Resident(value);
+            image.set(attr);
+            self.store(&image)?;
+            for mut name in self.names_in(&found.inode, found.parent.number, &found.name) {
+                [name.created, name.modified, name.changed, name.accessed] = times;
+                self.update_key(found.parent.number, found.inode.file_ref(), &name)?;
+            }
+            Ok(())
+        })
+    }
+
     /// Move or rename `from` to `to`, replacing a file there.
     pub fn rename(&self, from: &str, to: &str) -> Result<(), NtfsError> {
         self.change(|state| {
@@ -1238,7 +1287,11 @@ impl NtfsFileSystem {
             let template = old_names.first().cloned().ok_or_else(|| corrupt("a file without its name"))?;
             let target_dir = self.inode(target_dir.number)?;
             let (size, allocated) = image.get(ATTR_DATA, &[]).map(|a| (a.size(), a.allocated())).unwrap_or((template.size, template.allocated));
-            let times = [template.created, template.modified, self.now(), template.accessed];
+            // (The new names take the file's times, as NTFS gives them.)
+            let times = match Self::standard_times(&image) {
+                Some([created, modified, _, accessed]) => [created, modified, self.now(), accessed],
+                None => [template.created, template.modified, self.now(), template.accessed],
+            };
             let mut new_names = self.new_names(&target_dir, &name, units, source.inode.is_directory(), times, size, allocated, template.flags & !FILE_NAME_INDEX_PRESENT)?;
             for new_name in &mut new_names {
                 new_name.reparse = template.reparse;

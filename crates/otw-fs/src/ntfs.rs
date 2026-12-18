@@ -172,6 +172,9 @@ pub struct NtfsEntry {
     pub accessed: u64,
     /// When the record last changed.
     pub changed: u64,
+    /// The four times as NTFS keeps them (100 ns since 1601): created,
+    /// written, changed, accessed.
+    pub nt_times: [u64; 4],
     /// The reparse tag (0: not a reparse point).
     pub reparse_tag: u32,
     /// Hard links (names) the file has.
@@ -192,6 +195,16 @@ pub fn unix_time(nt: u64) -> u64 {
 /// Unix seconds to NTFS time.
 pub fn nt_time(unix: u64) -> u64 {
     unix.saturating_add(11_644_473_600).saturating_mul(10_000_000)
+}
+
+/// 100 ns intervals since 1601 to Unix milliseconds (0 before 1970).
+pub fn unix_ms(nt: u64) -> u64 {
+    (nt / 10_000).saturating_sub(11_644_473_600_000)
+}
+
+/// Unix milliseconds to NTFS time.
+pub fn nt_time_ms(unix_ms: u64) -> u64 {
+    unix_ms.saturating_add(11_644_473_600_000).saturating_mul(10_000)
 }
 
 /// The parts of a path, `.` and `..` resolved.
@@ -1042,6 +1055,7 @@ impl NtfsFileSystem {
             modified: 0,
             accessed: 0,
             changed: 0,
+            nt_times: [0; 4],
             reparse_tag: inode.reparse_tag(),
             links: inode.links,
         };
@@ -1051,12 +1065,14 @@ impl NtfsFileSystem {
             entry.modified = unix_time(at(8));
             entry.changed = unix_time(at(0x10));
             entry.accessed = unix_time(at(0x18));
+            entry.nt_times = [at(0), at(8), at(0x10), at(0x18)];
             entry.attributes = u32_at(si, 0x20).unwrap_or(0);
         } else if let Some(name) = inode.file_names().first() {
             entry.created = unix_time(name.created);
             entry.modified = unix_time(name.modified);
             entry.changed = unix_time(name.changed);
             entry.accessed = unix_time(name.accessed);
+            entry.nt_times = [name.created, name.modified, name.changed, name.accessed];
             entry.attributes = name.flags & 0xffff;
         }
         if entry.directory {
@@ -1083,6 +1099,7 @@ impl NtfsFileSystem {
             modified: unix_time(name.modified),
             accessed: unix_time(name.accessed),
             changed: unix_time(name.changed),
+            nt_times: [name.created, name.modified, name.changed, name.accessed],
             reparse_tag: name.reparse,
             links: 1,
         }
