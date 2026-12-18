@@ -969,6 +969,61 @@ mod tests {
         }
     }
 
+    /// #706 (#714): a name typed with characters past the code page is the
+    /// dialog's answer whole, not its '?'s or its low bytes; a name picked
+    /// from the list is the file's own, whole, whoever asked.
+    #[test]
+    fn the_file_dialog_answers_the_name_typed_or_picked_whole() {
+        for wide in [true, false] {
+            let (ctx, _drive) = context();
+            let mut memory = Memory::new(4);
+            let request = Request {
+                wide,
+                filter: vec![("Wszystkie".into(), "*.*".into())],
+                filter_index: 1,
+                initial_dir: "C:\\Dokumenty".into(),
+                ..Request::default()
+            };
+            let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+            set_file_name(&ctx, dialog, "Zażółć 漢字.txt");
+            accept(&ctx, dialog);
+            assert_eq!(finish(&ctx, dialog).map(|c| c.path), Some("C:\\Dokumenty\\Zażółć 漢字.txt".into()), "wide {wide}");
+
+            let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+            let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
+            let at = with_state(&ctx, dialog, |s| s.entries.iter().position(|(n, _)| n == "Zażółć gęślą.txt")).flatten().unwrap();
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(list) {
+                w.control.selected = at as i32;
+            }
+            command(&ctx, &mut memory, dialog, FILE_LIST_ID, LBN_DBLCLK);
+            assert_eq!(finish(&ctx, dialog).map(|c| c.path), Some("C:\\Dokumenty\\Zażółć gęślą.txt".into()), "wide {wide}");
+        }
+    }
+
+    /// #706: nFileOffset and nFileExtension count characters of the W
+    /// path (an emoji two), not its UTF-8 bytes.
+    #[test]
+    fn a_file_dialog_names_offsets_are_in_utf16_units() {
+        let path = crate::win32::crt::path_wide("C:\\Zażółć 🐢\\漢字.txt".as_bytes());
+        assert_eq!(name_offsets(&path), (13, 16));
+        assert_eq!(name_offsets(&crate::win32::crt::path_wide(b"C:\\a.b\\name")), (7, 11));
+    }
+
+    /// #706: the folder lpstrInitialDir names is found in any case of its
+    /// letters, Polish ones too (as kernel32 finds a path), and listed
+    /// with its names whole.
+    #[test]
+    fn a_folder_named_in_other_capitals_is_listed() {
+        let (ctx, drive) = context();
+        std::fs::write(drive.join("Dokumenty/Żółw/Ślimak.txt"), b"x").unwrap();
+        let mut memory = Memory::new(4);
+        let request = Request { wide: true, initial_dir: "C:\\DOKUMENTY\\ŻÓŁW".into(), ..Request::default() };
+        let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+        let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
+        let items: Vec<String> = ctx.shared.borrow().gui.window(list).unwrap().control.items.iter().map(|item| String::from_utf16_lossy(&controls::item_units(item))).collect();
+        assert_eq!(items, ["[..]", "Ślimak.txt"]);
+    }
+
     /// lpstrFile too small: FALSE, nothing written.
     #[test]
     fn a_path_longer_than_lpstr_file_is_not_written() {
