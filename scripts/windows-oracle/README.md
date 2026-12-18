@@ -22,6 +22,8 @@ compare with it.
 | `hookmod.c` + `hookdll.c` (its hook DLL) | which module handles SetWindowsHookEx takes: each kind of hook for every thread, the calling thread and another one, with no module, the program's own EXE, a hook DLL, USER32, a DLL loaded as a data file and a handle that is no module's, the procedure in the EXE or in the DLL; which refusal comes first (no procedure, no such thread, no such module, no such kind) (#835) | inline, in `crates/otw-win32-core/src/win32/user.rs`'s `hook_refused` and its test |
 | `guests.py` | OTW's own guest programs from `binaries/guests` (WCTOMB, ARGV32, MIRROR, USP, HOOKS), run as their tests run them under OTW, each with a time limit: exit code and output, to compare with what the tests in `tests/` expect (#781). USP gets `fonts/DejaVuSans.ttf` and `fonts/Carlito-Regular.ttf` beside it and loads them (AddFontResourceExW), so its glyph numbers are the same fonts' on Windows and OTW (#829). `HOOKS.EXE inject` drives itself there (SendInput works on the runner's session): what a WH_KEYBOARD_LL hook, the window and GetKeyState/GetAsyncKeyState get for 61 KEYBDINPUTs (#840) | not kept: differences are filed as issues; the lines are in `tests/hooks_guest.rs` and `inputhook.rs`'s tests |
 | `uspprobe.c` | Uniscribe and GDI's complex text, printed for a few fonts (Tahoma, Segoe UI, the System font, and OTW's DejaVu Sans, Carlito, Caladea and Liberation Sans loaded from `fonts/`): ScriptItemize(OpenType)'s items through bidi controls, ScriptShape/Place(OpenType) with tags and feature ranges, the SCRIPT_STATE flags, ScriptBreak of Thai, digit substitution, ScriptJustify and SSA_FIT, SSA_HOTKEY's edges and underline; TextOutW of bidi controls, ETO_RTLREADING/TA_RTLREADING/DT_RTLREADING of Latin text, ETO_PDY, DrawTextW's prefix underline, and GetCharacterPlacementW with each GCP_ flag (#829, #816, #817, #833) | inline, in the tests of `crates/otw-win32-dwrite/src/win32/usp10*` and `crates/otw-win32-core/src/win32/{lpk,misc}.rs`, each citing its run |
+| `sendmsg.c` | messages between threads: SendMessageTimeout's return value, last error, result and when it comes back, with each SMTO flag, to a thread that is idle, does not look for messages (in its loop, in a procedure, begun on the message), is not responding, leaves or destroys its window; what becomes of a message whose sender gave up; InSendMessage, InSendMessageEx and ReplyMessage inside each kind of message (SendMessage, SendMessageTimeout, SendNotifyMessage, SendMessageCallback, PostMessage; same thread, another thread, another process), before and after a reply, and in messages nested in a sent one (#846, #847) | `crates/otw-win32-core/src/win32/testdata/sendmsg-windows.txt`, compared line by line in `user/sendmsg_tests.rs` |
+| `guests.py` | OTW's own guest programs from `binaries/guests` (WCTOMB, ARGV32, MIRROR, USP, HOOKS), run as their tests run them under OTW, each with a time limit: exit code and output, to compare with what the tests in `tests/` expect (#781) | not kept: differences are filed as issues |
 
 ## Running it
 
@@ -159,3 +161,26 @@ GetAsyncKeyState, not extended, and the left one for GetKeyState, which
 goes by the message's extended bit); the Alt let go is WM_KEYUP for the
 hook; KEYEVENTF_SCANCODE ignores wVk and gives 0xFF for a scan code
 without a key; the window's lParam has wScan and the flag too (#848).
+Runs 50329635506, 50330637900 and 50331415695 (2026-12-18, Windows Server
+2025 10.0.26100.34034, `cl /nologo /W3 sendmsg.c user32.lib`, run as
+`sendmsg.exe > sendmsg.txt 2> ms.txt` for x64 and x86
+(`ilammy/msvc-dev-cmd` with each `arch`), from a workflow of its own on
+branch `ci-846`): #846 and #847. The third's 64-bit output is kept; the
+32-bit one is the same but for the high halves of the results (the first
+two had races of the program's own: two processes' lines mixed, a stale
+event). stdout says when each call came back as what it was close to ("at
+once", "at the timeout", "when the receiver was free", "after about 5 s"),
+stderr the milliseconds. What it settled: a SendMessageTimeout whose time
+passes gives 0 and ERROR_TIMEOUT, and its message is taken back (a
+receiver that looks later never gets it; one that had begun it finishes,
+seeing ISMEX_REPLIED); a timeout of 0 is no limit; SMTO_ABORTIFHUNG gives
+0 at once without touching the last error, and only asks as the message
+is sent; SMTO_NOTIMEOUTIFNOTHUNG waits past the limit until the thread has
+not looked for 5 s (an answer after the limit comes with ERROR_TIMEOUT
+left behind); a thread waiting in GetMessage is never "not responding";
+when the window or its thread goes meanwhile SendMessage gives 0,
+SendMessageTimeout 1 with a result of 0, and with SMTO_ERRORONEXIT 0 and
+ERROR_INVALID_WINDOW_HANDLE; InSendMessage stays TRUE after ReplyMessage;
+ReplyMessage in a SendNotifyMessage message says TRUE every time and sets
+no ISMEX_REPLIED; plain SendMessage waited 7 s for a thread that did not
+look (OTW keeps its own rule there, see `send_across_threads`).

@@ -9,7 +9,8 @@
 //! the window's own thread while the sender waits. The sender waits for
 //! the answer, delivering what is sent to its own windows meanwhile (two
 //! processes sending to each other do not lock up), until the answer
-//! comes, the other process ends, or its timeout passes.
+//! comes (the procedure's result, or what it gave ReplyMessage: #847),
+//! the other process ends, or its timeout passes.
 //!
 //! Messages that carry a pointer have what it points to copied into the
 //! receiving process (`marshal`): WM_COPYDATA's data, WM_SETTEXT's text;
@@ -296,7 +297,12 @@ pub fn take(ctx: &ApiContext) -> bool {
                         message.id,
                         Incoming { from: message.from, thread: message.thread, data: message.data.clone(), answers },
                     );
+                    shared.gui.next_sent += 1;
+                    let id = shared.gui.next_sent;
                     shared.gui.sent.push(crate::win32::SentMessage {
+                        id,
+                        notify: !answers,
+                        to: 0,
                         from: 0,
                         hwnd,
                         message: message.message,
@@ -351,7 +357,8 @@ pub fn answer_key(thread: u32) -> u32 {
 /// (`call(lparam)`), the answer (and a buffer to copy back) handed to the
 /// sender. Returns the window procedure's result.
 pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message: u32, lparam: u32, call: &mut dyn FnMut(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> u32 {
-    let incoming = ctx.shared.borrow_mut().gui.remote.remove(&id).unwrap_or_default();
+    // (Kept while the procedure runs: ReplyMessage answers it early.)
+    let incoming = ctx.shared.borrow().gui.remote.get(&id).cloned().unwrap_or_default();
     let mut block = 0;
     let mut out_len = 0;
     let lparam = match &incoming.data {
@@ -374,10 +381,29 @@ pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message:
     if block != 0 {
         ctx.shared.borrow_mut().heap.free(block);
     }
-    if incoming.answers {
+    // Not answered a second time after ReplyMessage (#847): the
+    // procedure's own result is dropped.
+    let unanswered = ctx.shared.borrow_mut().gui.remote.remove(&id).is_some_and(|i| i.answers);
+    if unanswered {
         answer(incoming.from, incoming.thread, id, Reply { result, data: back });
     }
     result
+}
+
+/// ReplyMessage inside another process's message `id` (#847): its sender
+/// has `result` now, while the procedure goes on. Whether it was waiting
+/// for one still.
+pub fn reply_now(ctx: &ApiContext, id: u64, result: u32) -> bool {
+    let waiting = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.remote.get_mut(&id).filter(|i| i.answers).map(|incoming| {
+            incoming.answers = false;
+            (incoming.from, incoming.thread)
+        })
+    };
+    let Some((from, thread)) = waiting else { return false };
+    answer(from, thread, id, Reply { result, data: None });
+    true
 }
 
 /// Hand the sender its answer and wake it (unless it stopped waiting).

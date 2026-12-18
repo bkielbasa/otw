@@ -728,10 +728,15 @@ pub struct GuestMessage {
 /// A message one thread sent to a window of another (SendMessage across
 /// threads): the receiving thread's message loop delivers it, while the
 /// sender waits for the result.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SentMessage {
+    /// Which one it is (`GuiState::next_sent`): the sender may take it
+    /// away, and the receiver answer it, while it is being carried out.
+    pub id: u64,
     /// The sending thread.
     pub from: u32,
+    /// The window's thread when it was sent (0: another process sent it).
+    pub to: u32,
     pub hwnd: u32,
     pub message: u32,
     pub wparam: u32,
@@ -753,6 +758,24 @@ pub struct SentMessage {
     /// code) and its data, whole. The sender does not wait; it is called
     /// back with the result on its next message retrieval (#309).
     pub callback: Option<(u32, u64)>,
+    /// Sent with SendNotifyMessage: nobody waits for its result (#847).
+    pub notify: bool,
+}
+
+/// A message from another thread (or process) that a thread is carrying
+/// out (#847): what InSendMessageEx tells of and ReplyMessage answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Receiving {
+    /// The thread carrying it out.
+    pub thread: u32,
+    /// The message (`SentMessage::id`; 0 for another process's).
+    pub id: u64,
+    /// Another process's message (`SentMessage::remote`), 0 otherwise.
+    pub remote: u64,
+    /// InSendMessageEx's answer: ISMEX_SEND, ISMEX_NOTIFY or
+    /// ISMEX_CALLBACK, with ISMEX_REPLIED once the sender has its result
+    /// (ReplyMessage).
+    pub flags: u32,
 }
 
 pub use notifyicon::TrayIcon;
@@ -966,6 +989,10 @@ pub struct GuiState {
     pub thread_posted: VecDeque<(u32, GuestMessage)>,
     /// Messages sent to windows of another thread, not yet answered.
     pub sent: Vec<SentMessage>,
+    /// The last `SentMessage::id` given.
+    pub next_sent: u64,
+    /// The messages of other threads being carried out, innermost last.
+    pub receiving: Vec<Receiving>,
     /// What this process keeps about messages other processes sent it,
     /// by id (`SentMessage::remote`).
     pub remote: HashMap<u64, crate::win32::xmsg::Incoming>,
@@ -1161,6 +1188,8 @@ impl Default for GuiState {
             posted: VecDeque::new(),
             thread_posted: VecDeque::new(),
             sent: Vec::new(),
+            next_sent: 0,
+            receiving: Vec::new(),
             remote: HashMap::new(),
             remote_sends: Vec::new(),
             sending_here: 0,
@@ -3413,6 +3442,10 @@ pub fn dispatch_forwarded(
             if let Some(value) = user::send_across_threads(ctx, memory, text.ends_with('W'), &args[..4]) {
                 return Some(ApiOutcome::new(value, 4));
             }
+        }
+        // Without waiting (#847).
+        if (text == "SendNotifyMessageA" || text == "SendNotifyMessageW") && args.len() >= 4 && user::notify_across_threads(ctx, memory, text.ends_with('W'), &args[..4]) {
+            return Some(ApiOutcome::new(1, 4));
         }
     }
     if let ImportName::ByName(text) = name {

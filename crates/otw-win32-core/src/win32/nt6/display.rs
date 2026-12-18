@@ -178,8 +178,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             u64::from(flags.is_some())
         }
-        // Like InSendMessage, which OTW answers no: ISMEX_NOSEND.
-        "InSendMessageEx" => 0,
+        // InSendMessageEx(reserved): how the message being carried out
+        // was sent, if another thread sent it (#847).
+        "InSendMessageEx" => u64::from(crate::win32::user::in_send_message_ex(ctx, memory.current_thread())),
         // (convert): every thread can make windows and has a message
         // queue, so each is a GUI thread already. Firefox's GPU process
         // asserts IsGUIThread(TRUE) and crashed on the stub's 0 (#192).

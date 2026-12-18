@@ -1,0 +1,286 @@
+pointer size 8
+outside any message: InSendMessage=0 InSendMessageEx=0 ReplyMessage=0
+# the sender's own window
+same thread, M_PROBE: SendMessage
+  sender's window: M_PROBE InSendMessage=0 InSendMessageEx=0
+same thread, M_PROBE: returned 0x100001111, error 57005, at once
+same thread, M_PROBE: SendMessageTimeout SMTO_NORMAL 1000 ms
+  sender's window: M_PROBE InSendMessage=0 InSendMessageEx=0
+same thread, M_PROBE: returned 1, error 57005, result 0x100001111, at once
+same thread, M_PROBE: SendNotifyMessage
+  sender's window: M_PROBE InSendMessage=0 InSendMessageEx=0
+same thread, M_PROBE: returned 1
+same thread, M_PROBE: SendMessageCallback
+  sender's window: M_PROBE InSendMessage=0 InSendMessageEx=0
+  callback: message 0xa data 0x100001234 result 0x100001111 InSendMessage=0 InSendMessageEx=0
+same thread, M_PROBE: returned 1; the sender looks for messages
+same thread, M_PROBE: PostMessage
+same thread, M_PROBE: returned 1
+  sender's window: M_PROBE InSendMessage=0 InSendMessageEx=0
+same thread, M_REPLY: SendMessage
+  sender's window: M_REPLY InSendMessage=0 InSendMessageEx=0
+  sender's window: ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+  sender's window: second ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+same thread, M_REPLY: returned 0x100004444, error 57005, at once
+same thread, M_REPLY: SendNotifyMessage
+  sender's window: M_REPLY InSendMessage=0 InSendMessageEx=0
+  sender's window: ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+  sender's window: second ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+same thread, M_REPLY: returned 1
+same thread, M_REPLY: SendMessageCallback
+  sender's window: M_REPLY InSendMessage=0 InSendMessageEx=0
+  sender's window: ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+  sender's window: second ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+  callback: message 0xb data 0x100001234 result 0x100004444 InSendMessage=0 InSendMessageEx=0
+same thread, M_REPLY: returned 1; the sender looks for messages
+same thread, M_REPLY: PostMessage
+same thread, M_REPLY: returned 1
+  sender's window: M_REPLY InSendMessage=0 InSendMessageEx=0
+  sender's window: ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+  sender's window: second ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+# another thread's window, its thread idle
+another thread, M_PROBE: SendMessage
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+another thread, M_PROBE: returned 0x100001111, error 57005, at once
+another thread, M_PROBE: SendMessageTimeout SMTO_NORMAL 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+another thread, M_PROBE: returned 1, error 57005, result 0x100001111, at once
+another thread, M_PROBE: SendMessageTimeout SMTO_NORMAL 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+another thread, M_PROBE: returned 1, error 57005, result 0x100001111, at once
+another thread, M_PROBE: SendMessageTimeout SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG|SMTO_ERRORONEXIT 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+another thread, M_PROBE: returned 1, error 57005, result 0x100001111, at once
+another thread, M_PROBE: SendNotifyMessage
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x2
+another thread, M_PROBE: returned 1
+another thread, M_PROBE: SendMessageCallback
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x4
+another thread, M_PROBE: returned 1; the sender looks for messages
+  callback: message 0xa data 0x100001234 result 0x100001111 InSendMessage=0 InSendMessageEx=0
+another thread, M_PROBE: PostMessage
+  receiver: M_PROBE InSendMessage=0 InSendMessageEx=0
+another thread, M_PROBE: returned 1
+another thread, M_REPLY and wait: SendMessage
+  receiver: M_REPLY InSendMessage=1 InSendMessageEx=0x1
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x9
+  receiver: second ReplyMessage=0, then InSendMessage=1 InSendMessageEx=0x9
+another thread, M_REPLY and wait: returned 0x100002222, error 57005, at once
+  receiver: the sender came back before the procedure returned: yes
+another thread, M_REPLY and wait: SendMessageTimeout SMTO_NORMAL 2000 ms
+  receiver: M_REPLY InSendMessage=1 InSendMessageEx=0x1
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x9
+  receiver: second ReplyMessage=0, then InSendMessage=1 InSendMessageEx=0x9
+another thread, M_REPLY and wait: returned 1, error 57005, result 0x100002222, at once
+  receiver: the sender came back before the procedure returned: yes
+another thread, M_REPLY: SendNotifyMessage
+  receiver: M_REPLY InSendMessage=1 InSendMessageEx=0x2
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x2
+  receiver: second ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x2
+another thread, M_REPLY: returned 1
+another thread, M_REPLY: SendMessageCallback
+  receiver: M_REPLY InSendMessage=1 InSendMessageEx=0x4
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0xc
+  receiver: second ReplyMessage=0, then InSendMessage=1 InSendMessageEx=0xc
+another thread, M_REPLY: returned 1; the sender looks for messages
+  callback: message 0xb data 0x100001234 result 0x100002222 InSendMessage=0 InSendMessageEx=0
+another thread, M_REPLY: PostMessage
+  receiver: M_REPLY InSendMessage=0 InSendMessageEx=0
+  receiver: ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+  receiver: second ReplyMessage=0, then InSendMessage=0 InSendMessageEx=0
+another thread, M_REPLY: returned 1
+another thread, M_NEST: SendMessage
+  receiver: M_NEST InSendMessage=1 InSendMessageEx=0x1
+  receiver: sends itself M_PROBE
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+  receiver: posts itself M_PROBE and dispatches it
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+  receiver: M_NEST's end InSendMessage=1 InSendMessageEx=0x1
+another thread, M_NEST: returned 0x7777, error 57005, at once
+another thread, M_NEST: SendNotifyMessage
+  receiver: M_NEST InSendMessage=1 InSendMessageEx=0x2
+  receiver: sends itself M_PROBE
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x2
+  receiver: posts itself M_PROBE and dispatches it
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x2
+  receiver: M_NEST's end InSendMessage=1 InSendMessageEx=0x2
+# the receiver sends back to the sender's window while the sender waits
+sending back: SendMessage
+  sender's window: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+  receiver: sending back returned 1, error 57005, result 0x100001111
+sending back: returned 0x7777, error 57005, at once
+sending back: SendMessageTimeout SMTO_NORMAL 3000 ms
+  sender's window: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+  receiver: sending back returned 1, error 57005, result 0x100001111
+sending back: returned 1, error 57005, result 0x7777, at once
+sending back: SendMessageTimeout SMTO_BLOCK 3000 ms
+  receiver: sending back returned 0, error 1460, result 0
+sending back: returned 1, error 57005, result 0x7777, after about 500 ms
+sending back: the sender looks for messages
+# the receiver does not look for messages for 1500 ms
+not looking: SendMessageTimeout SMTO_NORMAL 300 ms
+not looking: returned 0, error 1460, result 0, at the timeout
+not looking: the receiver looks again
+not looking: SendMessageTimeout SMTO_BLOCK 300 ms
+not looking: returned 0, error 1460, result 0, at the timeout
+not looking: the receiver looks again
+not looking: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+not looking: returned 0, error 1460, result 0, at the timeout
+not looking: the receiver looks again
+not looking: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not looking: returned 1, error 1460, result 0x100001111, when the receiver was free
+not looking: the receiver looks again
+not looking: SendMessageTimeout SMTO_ERRORONEXIT 300 ms
+not looking: returned 0, error 1460, result 0, at the timeout
+not looking: the receiver looks again
+not looking: SendMessageTimeout SMTO_NORMAL 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not looking: returned 1, error 57005, result 0x100001111, when the receiver was free
+not looking: the receiver looks again
+not looking: SendMessageTimeout SMTO_NORMAL 300 ms
+not looking: returned 0, error 1460, result 0, at the timeout
+not looking: the receiver looks again
+not looking: SendMessageTimeout twice, 300 ms each, then SendNotifyMessage and PostMessage
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x2
+  receiver: M_PROBE InSendMessage=0 InSendMessageEx=0
+not looking: the receiver looks again
+# the receiver is busy inside a window procedure for 1500 ms
+busy procedure: SendMessageTimeout SMTO_NORMAL 300 ms
+busy procedure: returned 0, error 1460, result 0, at the timeout
+busy procedure: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+busy procedure: returned 1, error 1460, result 0x100001111, when the receiver was free
+# the receiver takes the message and its procedure takes 1500 ms
+slow procedure: SendMessageTimeout SMTO_NORMAL 300 ms
+slow procedure: returned 0, error 1460, result 0, at the timeout
+  receiver: M_SLOW's end InSendMessage=1 InSendMessageEx=0x9
+  receiver: ReplyMessage=0, then InSendMessage=1 InSendMessageEx=0x9
+slow procedure: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_SLOW's end InSendMessage=1 InSendMessageEx=0x1
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x9
+slow procedure: returned 1, error 1460, result 0x5555, when the receiver was free
+# SendMessage waits for a receiver that does not look for 7 s
+not looking for 7 s: SendMessage
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not looking for 7 s: returned 0x100001111, error 57005, when the receiver was free
+# the receiver idle (in GetMessage) for 6 s
+idle 6 s: IsHungAppWindow=0
+idle 6 s: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+idle 6 s: returned 1, error 57005, result 0x100001111, at once
+# the receiver has not looked for messages for 6 s (of 10 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+# the receiver stops looking for 9 s as the message is sent
+stops responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+stops responding: returned 0, error 1460, result 0, after about 5 s
+stops responding: the receiver looks again
+stops responding: SendMessageTimeout SMTO_ABORTIFHUNG 7000 ms
+stops responding: returned 0, error 1460, result 0, at the timeout
+stops responding: the receiver looks again
+# the receiver busy inside a window procedure for 6 s (of 8 s)
+procedure not responding: IsHungAppWindow=1
+procedure not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+procedure not responding: returned 0, error 57005, result 0, at once
+# from another process
+another process, M_PROBE: SendMessage
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+another process, M_PROBE: returned 0x100001111, error 57005, at once
+another process, M_PROBE: SendMessageTimeout SMTO_NORMAL 2000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+another process, M_PROBE: returned 1, error 57005, result 0x100001111, at once
+another process, M_PROBE: SendNotifyMessage
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x2
+another process, M_PROBE: returned 1
+another process, M_PROBE: SendMessageCallback
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x4
+  callback: message 0xa data 0x100001234 result 0x100001111 InSendMessage=0 InSendMessageEx=0
+another process, M_PROBE: returned 1; the sender looks for messages
+another process, M_PROBE: PostMessage
+  receiver: M_PROBE InSendMessage=0 InSendMessageEx=0
+another process, M_PROBE: returned 1
+another process, M_REPLY: SendMessage
+  receiver: M_REPLY InSendMessage=1 InSendMessageEx=0x1
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x9
+  receiver: second ReplyMessage=0, then InSendMessage=1 InSendMessageEx=0x9
+another process, M_REPLY: returned 0x100002222, error 57005, at once
+another process, M_REPLY: SendNotifyMessage
+  receiver: M_REPLY InSendMessage=1 InSendMessageEx=0x2
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x2
+  receiver: second ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0x2
+another process, M_REPLY: returned 1
+another process, M_REPLY: SendMessageCallback
+  receiver: M_REPLY InSendMessage=1 InSendMessageEx=0x4
+  receiver: ReplyMessage=1, then InSendMessage=1 InSendMessageEx=0xc
+  receiver: second ReplyMessage=0, then InSendMessage=1 InSendMessageEx=0xc
+  callback: message 0xb data 0x100001234 result 0x100002222 InSendMessage=0 InSendMessageEx=0
+another process, M_REPLY: returned 1; the sender looks for messages
+another process, M_NEST: SendMessage
+  receiver: M_NEST InSendMessage=1 InSendMessageEx=0x1
+  receiver: sends itself M_PROBE
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+  receiver: posts itself M_PROBE and dispatches it
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+  receiver: M_NEST's end InSendMessage=1 InSendMessageEx=0x1
+another process, M_NEST: returned 0x7777, error 57005, at once
+# the receiver's procedure destroys its window, or its thread leaves inside it
+destroys: SendMessage
+  receiver: M_DESTROY InSendMessage=1 InSendMessageEx=0x1, destroys its window
+destroys: returned 0x8888, error 57005, at once
+destroys: IsWindow=0
+destroyed: SendMessage
+destroyed: returned 0, error 1400, at once
+destroyed: SendMessageTimeout SMTO_NORMAL 1000 ms
+destroyed: returned 0, error 1400, result 0, at once
+leaves inside: SendMessage
+  receiver: M_EXITTHREAD InSendMessage=1 InSendMessageEx=0x1, leaves
+leaves inside: returned 0, error 57005, at once
+leaves inside: IsWindow=0
+leaves inside: SendMessageTimeout SMTO_NORMAL 3000 ms
+  receiver: M_EXITTHREAD InSendMessage=1 InSendMessageEx=0x1, leaves
+leaves inside: returned 1, error 57005, result 0, at once
+leaves inside: IsWindow=0
+leaves inside: SendMessageTimeout SMTO_ERRORONEXIT 3000 ms
+  receiver: M_EXITTHREAD InSendMessage=1 InSendMessageEx=0x1, leaves
+leaves inside: returned 0, error 1400, result 0, at once
+leaves inside: IsWindow=0
+# the receiver leaves, or destroys its window, 800 ms later without looking for messages
+leaves: SendMessage
+  receiver: leaves without looking for messages
+leaves: returned 0, error 57005, when the receiver was free
+leaves: IsWindow=0
+leaves: SendMessageTimeout SMTO_NORMAL 3000 ms
+  receiver: leaves without looking for messages
+leaves: returned 1, error 57005, result 0, when the receiver was free
+leaves: IsWindow=0
+leaves: SendMessageTimeout SMTO_ERRORONEXIT 3000 ms
+  receiver: leaves without looking for messages
+leaves: returned 0, error 1400, result 0, when the receiver was free
+leaves: IsWindow=0
+destroys unlooked: SendMessage
+  receiver: destroyed its window without looking for messages
+destroys unlooked: returned 0, error 57005, when the receiver was free
+  receiver: leaves without looking for messages
+destroys unlooked: IsWindow=0
+destroys unlooked: SendMessageTimeout SMTO_NORMAL 3000 ms
+  receiver: destroyed its window without looking for messages
+destroys unlooked: returned 1, error 57005, result 0, when the receiver was free
+  receiver: leaves without looking for messages
+destroys unlooked: IsWindow=0
+destroys unlooked: SendMessageTimeout SMTO_ERRORONEXIT 3000 ms
+  receiver: destroyed its window without looking for messages
+destroys unlooked: returned 0, error 1400, result 0, when the receiver was free
+  receiver: leaves without looking for messages
+destroys unlooked: IsWindow=0
+done
