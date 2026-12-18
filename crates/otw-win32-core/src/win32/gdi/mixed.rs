@@ -16,6 +16,12 @@
 //! GetTextExtentExPointW, GetCharacterPlacementW and DrawTextW's lines
 //! take each character's advance from the font it is drawn in, and
 //! ExtTextOutW's lpDx places the characters of both kinds.
+//!
+//! A line with a complex script (Arabic, Hebrew, combining marks: `lpk`)
+//! is shaped as the language pack shapes it, in the TrueType fonts: its
+//! runs in visual order, Arabic joined, marks on their bases. A character
+//! the face has that shaping leaves alone (a cluster of itself, its own
+//! glyph, not moved) stays the face's.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -25,6 +31,7 @@ use crate::platform::prelude::*;
 use crate::win32::{
     fontlink,
     gdi::{self, DcAttrs, LogFont},
+    lpk,
     gfx::{self, FontFace, Rect, Target},
     ttfont::{self, Font},
     unicode, ApiContext, GuestMemory,
@@ -60,7 +67,9 @@ pub enum Piece {
 }
 
 /// A line laid out: each character's piece, the code unit it starts at
-/// and its advance (SetTextCharacterExtra's space included).
+/// and its advance (SetTextCharacterExtra's space included). A shaped
+/// line's pieces are its glyphs from left to right, each starting at its
+/// cluster's first code unit.
 pub struct Mixed {
     pub fonts: Vec<Font>,
     pub pieces: Vec<Piece>,
@@ -68,6 +77,9 @@ pub struct Mixed {
     pub advances: Vec<i32>,
     /// The code units laid out.
     pub units: usize,
+    /// A shaped line's: each piece's GOFFSET (du, dv up), and each code
+    /// unit's logical width.
+    pub shaped: Option<(Vec<(i32, i32)>, Vec<i32>)>,
 }
 
 impl Mixed {
@@ -78,6 +90,9 @@ impl Mixed {
     /// Each code unit's advance (the second of a surrogate pair: none), as
     /// GetTextExtentExPoint and GetCharacterPlacement report them.
     pub fn unit_advances(&self) -> Vec<i32> {
+        if let Some((_, widths)) = &self.shaped {
+            return widths.clone();
+        }
         let mut out = vec![0; self.units];
         for (&start, &advance) in self.starts.iter().zip(&self.advances) {
             out[start] = advance;
@@ -107,7 +122,13 @@ pub fn fallback_logfont(face: &FontFace, lf: &LogFont) -> LogFont {
 /// `units` laid out in `face`, what it lacks from TrueType (`FIRST` and
 /// the fonts linked to it).
 pub fn layout(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16]) -> Mixed {
-    layout_linked(face, lf, char_extra, units, |fallback| {
+    layout_as(ctx, face, lf, char_extra, units, true)
+}
+
+/// `layout`; unless `shape`, a line with a complex script is left as it is
+/// (ETO_IGNORELANGUAGE: characters in their order, a glyph each).
+pub fn layout_as(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], shape: bool) -> Mixed {
+    layout_linked(face, lf, char_extra, units, shape, |fallback| {
         let base = Font::realize(&ctx.shared.borrow().ttfont, fallback)?;
         Some(ttfont::link_with(ctx, fallback, &base, units, true))
     })
@@ -116,19 +137,22 @@ pub fn layout(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, 
 /// `layout` by code that holds the process's state (a window frame
 /// painted under its lock, #727): the linked fonts read while holding it.
 pub fn layout_in(shared: &crate::win32::SharedState, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16]) -> Mixed {
-    layout_linked(face, lf, char_extra, units, |fallback| {
+    layout_linked(face, lf, char_extra, units, true, |fallback| {
         let base = Font::realize(&shared.ttfont, fallback)?;
         Some(ttfont::link_text_as(crate::win32::fonts::db(), &shared.ttfont, fallback, &base, units, true))
     })
 }
 
-fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], link: impl FnOnce(&LogFont) -> Option<ttfont::Linked>) -> Mixed {
+fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], shape: bool, link: impl FnOnce(&LogFont) -> Option<ttfont::Linked>) -> Mixed {
     let points = fontlink::code_points(units);
-    let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len() };
+    let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len(), shaped: None };
     let fallback = fallback_logfont(face, lf);
     let linked = lacks(units).then(|| link(&fallback)).flatten();
     if let Some(linked) = &linked {
         mixed.fonts = linked.fonts.clone();
+        if let Some(line) = lpk::shape(linked, units, false, None).filter(|_| shape) {
+            return shaped(face, char_extra, units, linked, line);
+        }
     }
     for (k, &(start, code)) in points.iter().enumerate() {
         mixed.starts.push(start);
@@ -154,6 +178,43 @@ fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], 
     mixed
 }
 
+/// A shaped line (`lpk`) as pieces: a cluster of one character the face
+/// has, still its own glyph and not moved, the face's byte at the face's
+/// advance; every other glyph TrueType's, where shaping put it.
+fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Linked, line: lpk::Line) -> Mixed {
+    let mut widths = line.widths.clone();
+    let mut mixed = Mixed { fonts: line.fonts.clone(), pieces: Vec::new(), starts: line.owners.clone(), advances: Vec::new(), units: units.len(), shaped: None };
+    let points = fontlink::code_points(units);
+    for (g, (&glyph, &owner)) in line.glyphs.iter().zip(&line.owners).enumerate() {
+        // The cluster's code units: to the next cluster's first.
+        let end = line.owners.iter().copied().filter(|&o| o > owner).min().unwrap_or(units.len());
+        let alone = line.owners.iter().filter(|&&o| o == owner).count() == 1;
+        let point = points.iter().position(|&(start, _)| start == owner);
+        let own = point.filter(|&k| {
+            let next = points.get(k + 1).map_or(units.len(), |p| p.0);
+            alone && next == end && linked.glyphs.get(k) == Some(&glyph) && line.offsets[g] == (0, 0)
+        });
+        match own.and_then(|k| bitmap_byte(points[k].1)) {
+            Some(byte) => {
+                let advance = face.advance(byte) + char_extra;
+                widths[owner] = advance;
+                mixed.pieces.push(Piece::Bitmap(byte));
+                mixed.advances.push(advance);
+            }
+            None if !glyph.visible => {
+                mixed.pieces.push(Piece::Nothing);
+                mixed.advances.push(line.advances[g]);
+            }
+            None => {
+                mixed.pieces.push(Piece::Outline { font: glyph.font, glyph: glyph.glyph });
+                mixed.advances.push(line.advances[g]);
+            }
+        }
+    }
+    mixed.shaped = Some((line.offsets, widths));
+    mixed
+}
+
 /// The DC's bitmap face, its LOGFONT and attributes.
 fn dc_face(ctx: &ApiContext, hdc: u32) -> Option<(&'static FontFace, LogFont, DcAttrs)> {
     let shared = ctx.shared.borrow();
@@ -164,8 +225,13 @@ fn dc_face(ctx: &ApiContext, hdc: u32) -> Option<(&'static FontFace, LogFont, Dc
 
 /// `units` laid out in the DC's bitmap face.
 pub fn layout_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Mixed, &'static FontFace)> {
+    layout_on_dc_as(ctx, hdc, units, true)
+}
+
+/// `layout_on_dc`, shaped or not (`layout_as`).
+pub fn layout_on_dc_as(ctx: &ApiContext, hdc: u32, units: &[u16], shape: bool) -> Option<(Mixed, &'static FontFace)> {
     let (face, lf, attrs) = dc_face(ctx, hdc)?;
-    Some((layout(ctx, face, &lf, attrs.char_extra, units), face))
+    Some((layout_as(ctx, face, &lf, attrs.char_extra, units, shape), face))
 }
 
 /// Each code unit's advance in the DC's bitmap face and its cell height.
@@ -180,13 +246,15 @@ pub fn advances_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<
 pub fn draw(target: &mut Target<'_>, face: &FontFace, mixed: &Mixed, x: i32, y: i32, steps: &[i32], color: gfx::Rgb, antialias: bool) {
     let baseline = (y + face.ascent) as f32;
     let mut pen = x;
-    for (piece, &step) in mixed.pieces.iter().zip(steps) {
+    for (k, (piece, &step)) in mixed.pieces.iter().zip(steps).enumerate() {
         match *piece {
             Piece::Bitmap(byte) => {
                 gfx::draw_text(target, face, pen, y, &[byte], color, false);
             }
             Piece::Outline { font, glyph } => {
-                let contours = ttfont::glyph_at(&mixed.fonts[font], glyph, pen as f32, baseline);
+                // A shaped glyph's GOFFSET moves it (dv up).
+                let (du, dv) = mixed.shaped.as_ref().and_then(|(offsets, _)| offsets.get(k).copied()).unwrap_or((0, 0));
+                let contours = ttfont::glyph_at(&mixed.fonts[font], glyph, (pen + du) as f32, baseline - dv as f32);
                 ttfont::each_coverage(&contours, |px, py, alpha| {
                     if alpha == 0 || !target.clip.contains(px, py) {
                         return;
@@ -228,10 +296,12 @@ pub fn line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y:
 
 #[allow(clippy::too_many_arguments)]
 fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>, aligned: bool) -> u32 {
-    let Some((mixed, face)) = layout_on_dc(ctx, hdc, units) else { return 0 };
+    let shape = options & lpk::ETO_IGNORELANGUAGE == 0;
+    let Some((mixed, face)) = layout_on_dc_as(ctx, hdc, units, shape) else { return 0 };
     let steps: Vec<i32> = match dx {
-        Some(dx) => ttfont::glyph_dx(dx, &mixed.starts, units.len(), false),
-        None => mixed.advances.clone(),
+        // A shaped line's glyphs are not in the characters' order.
+        Some(dx) if mixed.shaped.is_none() => ttfont::glyph_dx(dx, &mixed.starts, units.len(), false),
+        _ => mixed.advances.clone(),
     };
     let width: i32 = steps.iter().sum();
     let mut new_pos = None;

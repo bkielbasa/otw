@@ -963,7 +963,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 let n = length as usize * if pdy { 2 } else { 1 };
                 memory.read_bytes(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
             });
-            let run = crate::win32::ttfont::run_contours(ctx, hdc, &attrs, a(1), a(2), &units, options & crate::win32::ttfont::ETO_GLYPH_INDEX != 0, dx.as_deref(), pdy);
+            let run = crate::win32::ttfont::run_contours(ctx, hdc, &attrs, a(1), a(2), &units, options, dx.as_deref());
             if let Some(run) = run {
                 new_pos = run.end;
                 text_figures = Some(run.contours);

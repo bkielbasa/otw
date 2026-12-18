@@ -83,6 +83,7 @@ pub mod inputhook;
 pub mod kobj;
 /// Windows shell links (`.LNK`): MSI's shortcuts and the shell's.
 pub mod lnk;
+pub mod lpk;
 pub mod lockless;
 pub mod locks;
 pub mod shares;

@@ -47,7 +47,7 @@ use std::sync::Arc;
 use crate::win32::{
     fonts::{self, Face, FaceData},
     gdi::{self, DcAttrs, LogFont, IDENTITY},
-    fontlink, gdipath, unicode, ApiContext, ApiOutcome, GuestMemory,
+    fontlink, gdipath, lpk, unicode, ApiContext, ApiOutcome, GuestMemory,
 };
 
 pub const GDI_ERROR: u32 = u32::MAX;
@@ -1130,17 +1130,41 @@ pub fn glyph_dx(dx: &[i32], starts: &[usize], units: usize, pdy: bool) -> Vec<i3
     out
 }
 
-/// Text (characters or glyph indices) laid out as ExtTextOut would draw
-/// it on this DC: characters with the fonts linked to the DC's.
+/// Text (characters or glyph indices, ExtTextOut's `options` say) laid
+/// out as ExtTextOut would draw it on this DC: characters with the fonts
+/// linked to the DC's, a line with a complex script shaped as the
+/// language pack shapes it (`lpk`).
 #[allow(clippy::too_many_arguments)]
-pub fn run_contours(ctx: &ApiContext, hdc: u32, attrs: &DcAttrs, x: i32, y: i32, text: &[u16], indices: bool, dx: Option<&[i32]>, pdy: bool) -> Option<Run> {
+pub fn run_contours(ctx: &ApiContext, hdc: u32, attrs: &DcAttrs, x: i32, y: i32, text: &[u16], options: u32, dx: Option<&[i32]>) -> Option<Run> {
     let (font, _) = dc_font(ctx, hdc)?;
-    if indices {
+    let pdy = options & ETO_PDY != 0;
+    if options & ETO_GLYPH_INDEX != 0 {
         return Some(layout(&font, attrs, x, y, text, dx, pdy));
     }
     let linked = link_on_dc(ctx, attrs, &font, text);
+    if let Some(line) = shaped_line(&linked, attrs, text, options, dx) {
+        return Some(layout_shaped(&line, attrs, x, y));
+    }
     let dx = dx.map(|dx| glyph_dx(dx, &linked.starts, text.len(), pdy));
     Some(layout_linked(&linked.fonts, attrs, x, y, &linked.glyphs, dx.as_deref(), pdy))
+}
+
+/// Linked text shaped as the language pack shapes it, when it has a
+/// complex script and ExtTextOut's options (and the DC's alignment) let
+/// it be (`lpk::direction`; lpDx's pairs, ETO_PDY, keep GDI's path).
+pub fn shaped_line(linked: &Linked, attrs: &DcAttrs, text: &[u16], options: u32, dx: Option<&[i32]>) -> Option<lpk::Line> {
+    if options & ETO_PDY != 0 {
+        return None;
+    }
+    let rtl = lpk::direction(options, attrs.text_align)?;
+    lpk::shape(linked, text, rtl, dx)
+}
+
+/// A shaped line laid out on a DC as ScriptStringOut draws it: its
+/// glyphs at their advances, each moved by its GOFFSET.
+pub fn layout_shaped(line: &lpk::Line, attrs: &DcAttrs, x: i32, y: i32) -> Run {
+    let ((sx, sy), dx) = line.pdy();
+    layout_linked(&line.fonts, attrs, x + sx, y + sy, &line.glyphs, Some(&dx), true)
 }
 
 pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: Option<&[i32]>, pdy: bool) -> Run {
@@ -1271,9 +1295,8 @@ fn text_out_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
 /// alignment, colours, background mode and transform).
 #[allow(clippy::too_many_arguments)]
 pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, attrs: &DcAttrs, x: i32, y: i32, options: u32, rect: Option<crate::win32::gfx::Rect>, glyphs: &[u16], dx: Option<&[i32]>) -> u32 {
-    let pdy = options & ETO_PDY != 0;
     let indices = options & ETO_GLYPH_INDEX != 0;
-    let Some(run) = run_contours(ctx, hdc, attrs, x, y, glyphs, indices, dx, pdy) else { return 0 };
+    let Some(run) = run_contours(ctx, hdc, attrs, x, y, glyphs, options, dx) else { return 0 };
     if std::env::var_os("OTW_TRACE_GDI").is_some() {
         let what = if indices { format!("glyphs {glyphs:?}") } else { format!("text {:?}", String::from_utf16_lossy(glyphs)) };
         eprintln!("[gdi] ExtTextOut {what} hdc={hdc:#x} at ({x},{y}) opts={options:#x} face={:?} ppem={}", run.font.face.full_name, run.font.ppem);
@@ -1789,7 +1812,13 @@ pub fn truetype_dc(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
 /// out: each code unit's advance (with SetTextCharacterExtra's space; the
 /// second of a surrogate pair adds nothing, as GetTextExtentExPoint
 /// reports them).
-pub fn unit_advances(linked: &Linked, attrs: &DcAttrs, units: usize) -> Vec<i32> {
+/// A line with a complex script (`lpk`) takes its clusters' logical
+/// widths, as the language pack measures it.
+pub fn unit_advances(linked: &Linked, attrs: &DcAttrs, text: &[u16]) -> Vec<i32> {
+    let units = text.len();
+    if let Some(line) = shaped_line(linked, attrs, text, 0, None) {
+        return line.widths;
+    }
     let mut advances = vec![0; units];
     for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
         advances[start] = if g.visible { linked.fonts[g.font].advance(g.glyph) + attrs.char_extra } else { 0 };
@@ -1808,7 +1837,7 @@ pub fn font_text_width(ctx: &ApiContext, handle: u32, units: &[u16]) -> i32 {
     };
     if let Some(font) = font {
         let linked = link_with(ctx, &lf, &font, units, false);
-        return unit_advances(&linked, &DcAttrs::default(), units.len()).iter().sum();
+        return unit_advances(&linked, &DcAttrs::default(), units).iter().sum();
     }
     let face = lf.face();
     if beyond_bitmap(units) {
@@ -1935,7 +1964,7 @@ pub fn draw_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x:
 pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {
     let (font, attrs) = dc_font(ctx, hdc)?;
     let linked = link_on_dc(ctx, &attrs, &font, units);
-    Some((unit_advances(&linked, &attrs, units.len()), font.text_metrics().height))
+    Some((unit_advances(&linked, &attrs, units), font.text_metrics().height))
 }
 
 /// Each code unit's advance and the cell height of text as TextOut

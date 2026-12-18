@@ -1318,13 +1318,15 @@ pub fn caption_title(shared: &SharedState, window: &GuestWindow) -> Option<crate
     }
     // The characters that fit with "..." after them.
     let room = room - face.text_width(b"...");
+    // In the characters' order (a shaped line's pieces are in visual
+    // order): each code unit's width, a surrogate pair's second none.
     let (mut used, mut keep) = (0, 0);
-    for (k, &advance) in mixed.advances.iter().enumerate() {
+    for (u, &advance) in mixed.unit_advances().iter().enumerate() {
         if used + advance > room {
             break;
         }
         used += advance;
-        keep = mixed.starts.get(k + 1).copied().unwrap_or(units.len());
+        keep = u + 1;
     }
     let shown: Vec<u16> = units[..keep].iter().copied().chain("...".encode_utf16()).collect();
     Some(FaceLine::new_in(shared, face, &shown))

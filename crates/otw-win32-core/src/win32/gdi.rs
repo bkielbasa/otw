@@ -2952,7 +2952,7 @@ impl LineFont {
             LineFont::Bitmap(face, _) => crate::win32::unicode::wide_to_ansi(units).iter().map(|&b| face.advance(b)).collect(),
             LineFont::TrueType(font, attrs) => {
                 let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, units);
-                crate::win32::ttfont::unit_advances(&linked, attrs, units.len())
+                crate::win32::ttfont::unit_advances(&linked, attrs, units)
             }
         }
     }
