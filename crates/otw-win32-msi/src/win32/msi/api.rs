@@ -771,9 +771,14 @@ impl Job {
                     source.to_string()
                 };
                 // A DLL not as wide as this process: in a custom action
-                // server of its width (#660).
-                let process64 = { let shared = ctx.shared.borrow(); shared.x64 || shared.arm64 };
-                if let Some(dll64) = super::server::other_width(ctx, &path, process64) {
+                // server of its width (#660). A 32-bit DLL for Windows NT
+                // in a process told Windows 95: in SysWOW64's, where it is
+                // NT's (#689); in this process when no server can start.
+                let (process64, windows95) = {
+                    let shared = ctx.shared.borrow();
+                    (shared.x64 || shared.arm64, !shared.needs_nt && shared.launcher.0.is_some())
+                };
+                if let Some(dll64) = super::server::server_width(ctx, &path, process64, windows95) {
                     return Err(Some(self.in_server(ctx, action, &path, target, dll64)?));
                 }
                 let module = crate::win32::module::load_library(ctx, memory, &path, 0).map_err(|_| None)?;
@@ -2016,11 +2021,27 @@ mod tests {
         let ctx = ApiContext::default();
         std::fs::write(drive.join("A.DLL"), &narrow).unwrap();
         std::fs::write(drive.join("B.DLL"), &wide).unwrap();
-        assert_eq!(super::super::server::other_width(&ctx, "C:\\A.DLL", false), None);
-        assert_eq!(super::super::server::other_width(&ctx, "C:\\B.DLL", false), Some(true));
-        assert_eq!(super::super::server::other_width(&ctx, "C:\\A.DLL", true), Some(false));
-        assert_eq!(super::super::server::other_width(&ctx, "C:\\B.DLL", true), None);
-        assert_eq!(super::super::server::other_width(&ctx, "C:\\MISSING.DLL", true), None);
+        for windows95 in [false, true] {
+            assert_eq!(super::super::server::server_width(&ctx, "C:\\A.DLL", false, windows95), None);
+            assert_eq!(super::super::server::server_width(&ctx, "C:\\B.DLL", false, windows95), Some(true));
+            assert_eq!(super::super::server::server_width(&ctx, "C:\\A.DLL", true, windows95), Some(false));
+            assert_eq!(super::super::server::server_width(&ctx, "C:\\B.DLL", true, windows95), None);
+            assert_eq!(super::super::server::server_width(&ctx, "C:\\MISSING.DLL", true, windows95), None);
+        }
+        // #689: a 32-bit DLL built for Windows NT, in a 32-bit process told
+        // Windows 95: SysWOW64's server, where it is NT's; in a 32-bit
+        // process for NT (or the 64-bit one's server) it loads in place.
+        std::fs::write(drive.join("NT.DLL"), crate::win32::spawn::as_wow64_program(narrow.clone())).unwrap();
+        assert_eq!(super::super::server::server_width(&ctx, "C:\\NT.DLL", false, true), Some(false));
+        assert_eq!(super::super::server::server_width(&ctx, "C:\\NT.DLL", false, false), None);
+        assert_eq!(super::super::server::server_width(&ctx, "C:\\NT.DLL", true, false), Some(false));
+        std::fs::write(drive.join("nt.msi"), package_with_dll_action("{68968968-0689-4689-8689-068906890689}", crate::win32::spawn::as_wow64_program(narrow.clone()))).unwrap();
+        let server = std::rc::Rc::new(Server { exit: 0, started: RefCell::new(Vec::new()), answers: Default::default() });
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().launcher = crate::win32::LauncherSlot(Some(server.clone()));
+        assert_eq!(install_package(&ctx, &mut memory, "C:\\nt.msi", "", None), ERROR_SUCCESS);
+        assert_eq!(server.started.borrow().len(), 1);
+        assert_eq!(server.started.borrow()[0].0, "C:\\WINDOWS\\SysWOW64\\msiexec.exe");
     }
 
     /// What [`ask_tables`] comes to on the test package's session, during

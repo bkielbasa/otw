@@ -722,12 +722,38 @@ pub fn builtin_program_for(path: &[u8], command_line: &[u8], directory: &[u8], b
         return Some(stub_program_x64_for(function, subsystem));
     }
     // SysWOW64's; or System32's 64-bit program handing a 32-bit DLL or
-    // package to SysWOW64's, as Windows' rundll32 and msiexec do.
+    // package to SysWOW64's, as Windows' rundll32 and msiexec do; or one
+    // given a 32-bit DLL built for Windows NT (#689).
     let narrow = by_nt && X64_BUILTINS.iter().any(|(name, ..)| name.eq_ignore_ascii_case(&file));
-    if in_syswow64(path) || narrow {
+    if in_syswow64(path) || narrow || loads_dll_for_nt(&file, command_line, directory) {
         return Some(as_wow64_program(program));
     }
     Some(program)
+}
+
+/// Whether built-in program `file` (RUNDLL32.EXE, REGSVR32.EXE) started
+/// with `command_line` loads a 32-bit DLL built for Windows NT
+/// (`unicode::needs_nt`) (#689). The 32-bit kind OTW starts for a Windows
+/// 95 program (or the shell) has no Windows version of its own: it would
+/// run as a Windows 95 program, one registry view, Windows 95's
+/// environment and command interpreter, and an NT DLL's registrations
+/// (its CLSIDs, #681) would land in the 64-bit view. On Windows such a
+/// DLL is only ever run by NT's rundll32 and regsvr32, under WOW64.
+fn loads_dll_for_nt(file: &str, command_line: &[u8], directory: &[u8]) -> bool {
+    let line = crate::win32::unicode::ansi_to_string(command_line);
+    let dlls = if file.eq_ignore_ascii_case("RUNDLL32.EXE") {
+        rundll32_dll(&line).into_iter().collect()
+    } else if file.eq_ignore_ascii_case("REGSVR32.EXE") {
+        crate::win32::regsvr32::dlls_named(&line)
+    } else {
+        return false;
+    };
+    dlls.iter().any(|dll| {
+        dll_file(dll, directory)
+            .filter(|bytes| headers_are_64bit(bytes) == Some(false))
+            .and_then(|bytes| crate::kernel::pe::PeImage::parse(bytes).ok())
+            .is_some_and(|image| crate::win32::unicode::needs_nt(&image))
+    })
 }
 
 /// The built-in programs that 64-bit Windows' System32 has as 64-bit
@@ -811,6 +837,12 @@ pub fn is_custom_action_server(command_line: &[u8]) -> bool {
 /// Whether the DLL `dll` (a path relative to `directory`, or a bare name
 /// in the system folder) is a 64-bit one; `None` when it is not found.
 fn dll_is64(dll: &str, directory: &[u8]) -> Option<bool> {
+    dll_file(dll, directory).and_then(|bytes| headers_are_64bit(&bytes))
+}
+
+/// The file of the DLL `dll` (a path relative to `directory`, or a bare
+/// name in the system folder); `None` when it is not found.
+fn dll_file(dll: &str, directory: &[u8]) -> Option<Vec<u8>> {
     let name = crate::win32::unicode::string_to_ansi(dll);
     let guest = crate::win32::crt::absolute_in(directory, &name);
     let found = crate::win32::crt::host_path(&guest).filter(|host| host.is_file()).or_else(|| {
@@ -818,7 +850,7 @@ fn dll_is64(dll: &str, directory: &[u8]) -> Option<bool> {
         let system = [b"C:\\WINDOWS\\SYSTEM\\".as_slice(), &name].concat();
         crate::win32::crt::host_path(&system).filter(|host| host.is_file())
     })?;
-    std::fs::read(found).ok().and_then(|bytes| headers_are_64bit(&bytes))
+    std::fs::read(found).ok()
 }
 
 /// The DLL a rundll32 command line (`rundll32 "C:\x.dll",Entry args`, its
@@ -2415,6 +2447,40 @@ mod tests {
         }
         // Another built-in program is not one.
         assert!(!builtin_is64(b"C:\\WINDOWS\\SYSTEM\\cmd.exe", b"cmd -Embedding 3 a b", b"C:\\", false));
+    }
+
+    /// #689: the 32-bit rundll32 and regsvr32 a Windows 95 program (or the
+    /// shell) starts are NT's, under WOW64, when the DLL they are given is
+    /// a 32-bit one built for Windows NT: told Windows 10, the 32-bit
+    /// registry view, NT's environment. A Windows 95 DLL's (or one not
+    /// found, or a 64-bit one's) stay as they were.
+    #[test]
+    fn rundll32_and_regsvr32_given_a_dll_for_windows_nt_run_as_windows_nt_s() {
+        let root = crate::win32::crt::TestDir::drive("builtin-nt-dll").kept();
+        std::fs::create_dir_all(root.join("App")).unwrap();
+        let nt = as_wow64_program(stub_program("OTW_Nothing"));
+        assert!(crate::win32::unicode::needs_nt(&crate::kernel::pe::PeImage::parse(nt.clone()).unwrap()));
+        std::fs::write(root.join("App/NT.DLL"), &nt).unwrap();
+        std::fs::write(root.join("App/OLD.DLL"), stub_program("OTW_Nothing")).unwrap();
+        std::fs::write(root.join("App/WIDE.DLL"), stub_program_x64_for("OTW_Nothing", 2)).unwrap();
+        let rundll32 = as_wow64_program(builtin_program("RUNDLL32.EXE").unwrap());
+        let regsvr32 = as_wow64_program(builtin_program("REGSVR32.EXE").unwrap());
+        for path in [b"C:\\WINDOWS\\SYSTEM\\RUNDLL32.EXE".as_slice(), b"RUNDLL32.EXE", b"C:\\WINDOWS\\SYSTEM32\\rundll32.exe"] {
+            assert_eq!(builtin_program_for(path, b"rundll32 NT.DLL,Entry", b"C:\\App", false).as_ref(), Some(&rundll32));
+            assert_eq!(builtin_program_for(path, br#"rundll32.exe "C:\App\NT.DLL",Entry a b"#, b"C:\\", false).as_ref(), Some(&rundll32));
+            assert_eq!(builtin_program_for(path, b"rundll32 OLD.DLL,Entry", b"C:\\App", false), builtin_program("RUNDLL32.EXE"));
+            assert_eq!(builtin_program_for(path, b"rundll32 shell32.dll,Control_RunDLL", b"C:\\App", false), builtin_program("RUNDLL32.EXE"));
+        }
+        assert_eq!(builtin_program_for(b"REGSVR32.EXE", br#"regsvr32 /s "C:\App\NT.DLL""#, b"C:\\", false).as_ref(), Some(&regsvr32));
+        assert_eq!(builtin_program_for(b"REGSVR32.EXE", b"regsvr32 /s OLD.DLL NT.DLL", b"C:\\App", true).as_ref(), Some(&regsvr32), "one of them");
+        assert_eq!(builtin_program_for(b"REGSVR32.EXE", b"regsvr32 /s OLD.DLL", b"C:\\App", false), builtin_program("REGSVR32.EXE"));
+        assert_eq!(builtin_program_for(b"REGSVR32.EXE", b"regsvr32 /s MISSING.DLL", b"C:\\App", false), builtin_program("REGSVR32.EXE"));
+        // A 64-bit DLL still gets the 64-bit one.
+        assert_eq!(builtin_program_for(b"REGSVR32.EXE", b"regsvr32 WIDE.DLL", b"C:\\App", false), Some(stub_program_x64_for("OTW_RegSvr32", 2)));
+        // Other built-in programs are not looked into.
+        assert_eq!(builtin_program_for(b"C:\\WINDOWS\\SYSTEM\\cmd.exe", b"cmd /c NT.DLL", b"C:\\App", false), builtin_program("CMD.EXE"));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// #535: System32's rundll32 is as wide as the DLL it is given: a

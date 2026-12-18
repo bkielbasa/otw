@@ -207,15 +207,24 @@ pub fn parse(arguments: &str) -> Option<(u64, String, String)> {
     (!dll.is_empty() && !function.is_empty()).then(|| (id, dll.to_string(), function.to_string()))
 }
 
-/// Whether the DLL at guest path `dll` is not as wide as the process
-/// (`process64`): `Some(its width)` when it must run in a server; `None`
+/// Whether the DLL at guest path `dll` must run in a custom action
+/// server, and of which width (`Some(true)`: 64-bit): a DLL not as wide
+/// as the process (`process64`); or, in a 32-bit process told Windows 95
+/// (`windows95`: OTW's 32-bit msiexec a Windows 95 program or the runner
+/// starts), a 32-bit DLL built for Windows NT (`unicode::needs_nt`, #689),
+/// which on Windows runs in SysWOW64's server, under WOW64: there it is
+/// told Windows 10 and its registry writes go to the 32-bit view. `None`
 /// when it loads in the process (or is no DLL to read).
-pub fn other_width(ctx: &ApiContext, dll: &str, process64: bool) -> Option<bool> {
+pub fn server_width(ctx: &ApiContext, dll: &str, process64: bool, windows95: bool) -> Option<bool> {
     let path = crate::win32::unicode::string_to_ansi(dll);
     let host = crate::win32::crt::resolve_unredirected(ctx, &path, crate::win32::security::FileOp::Read).ok()?;
     let bytes = std::fs::read(host).ok()?;
     let dll64 = crate::win32::spawn::headers_are_64bit(&bytes)?;
-    (dll64 != process64).then_some(dll64)
+    if dll64 != process64 {
+        return Some(dll64);
+    }
+    let for_nt = || crate::kernel::pe::PeImage::parse(bytes).is_ok_and(|image| crate::win32::unicode::needs_nt(&image));
+    (!process64 && windows95 && for_nt()).then_some(false)
 }
 
 #[cfg(test)]

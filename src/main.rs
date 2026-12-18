@@ -173,9 +173,16 @@ fn main() -> ExitCode {
     let (bytes, source) = match explicit_path {
         // RUNDLL32.EXE, CMD.EXE and CONHOST.EXE are built in (the drive
         // holds placeholders).
+        // As wide as the DLL it is given, and Windows NT's for a 32-bit
+        // DLL built for NT (`builtin_program_for`, #689), as when a
+        // Windows 95 program starts it.
         Some(path) if path.file_name().and_then(|n| otw_vm::vm::builtin_program(&n.to_string_lossy())).is_some() => {
             let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            (otw_vm::vm::builtin_program(&file).unwrap_or_default(), path.display().to_string())
+            let guest = otw_vm::win32::crt::guest_path_of(&path).unwrap_or_else(|| file.clone().into_bytes());
+            let folder = guest.iter().rposition(|&b| b == b'\\').map_or(b"C:\\".to_vec(), |end| guest[..end.max(3)].to_vec());
+            let line = [b"\"".as_slice(), &guest, b"\" ", guest_arguments.as_deref().unwrap_or("").as_bytes()].concat();
+            let bytes = otw_vm::vm::builtin_program_for(&guest, &line, &folder, false);
+            (bytes.or_else(|| otw_vm::vm::builtin_program(&file)).unwrap_or_default(), path.display().to_string())
         }
         Some(path) => match fs::read(&path) {
             Ok(bytes) => (bytes, path.display().to_string()),
