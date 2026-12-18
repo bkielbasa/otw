@@ -2963,7 +2963,7 @@ pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x
     // DT_RTLREADING turns it back: `rtlrun`, #843.)
     let mirrored = ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.mirrored());
     let reordered = rtlrun::line(mirrored, rtl, units);
-    let rtl = rtl && !(mirrored && rtlrun::simple(units));
+    let rtl = rtlrun::reading(mirrored, rtl, units);
     let units = reordered.as_deref().unwrap_or(units);
     if let Some((_, mut attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
         // From the cell's top left, the current position left alone.
@@ -3198,12 +3198,14 @@ pub fn draw_text_wide(
     // Where a prefixed character's underline goes: its left and width.
     // In a shaped line (a complex script, or DT_RTLREADING's right to
     // left runs), under its cluster's glyphs where they are drawn (#820).
+    // (Plain text on a mirrored DC is not the language pack's: `rtlrun`.)
     let rtl = format & DT_RTLREADING != 0;
+    let dc_mirrored = ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.mirrored());
     let underline_at = |line: &[u16], position: usize| -> Option<(i32, i32)> {
         if position >= line.len() {
             return None;
         }
-        if let Some((owners, advances)) = font.shaped(ctx, line, rtl) {
+        if let Some((owners, advances)) = font.shaped(ctx, line, rtlrun::reading(dc_mirrored, rtl, line)) {
             let code = crate::win32::fontlink::code_points(&line[position..]).first().map_or(0, |p| p.1);
             return crate::win32::lpk::cluster_span(&owners, &advances, position).map(|span| crate::win32::lpk::underline_span(span, code));
         }

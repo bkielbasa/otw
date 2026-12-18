@@ -537,6 +537,68 @@ fn a_right_to_left_paragraph_orders_latin_text_too() {
     }
 }
 
+/// #843 with #817: plain text's paragraph is right to left when exactly
+/// one of "the DC is mirrored" (SetLayout's LAYOUT_RTL) and
+/// "right-to-left reading" holds. On a mirrored DC the text is ordered
+/// once without the flag ("Hi:" is drawn ":Hi") and not at all with
+/// ETO_RTLREADING, TA_RTLREADING or DT_RTLREADING, where the language
+/// pack's right-to-left paragraph (#817) must not order what
+/// `gdi::rtlrun` left alone. Windows Server 2022 and 2025 (the MIRROR
+/// guest's runs 50324295889 and 50333635996), Arial and the System font
+/// alike. What a string is drawn as is ExtTextOutW's
+/// ETO_IGNORELANGUAGE on the same mirrored DC (the characters as they
+/// come); DrawText's line, a pixel from TextOut's there (#828), is
+/// compared with DrawText's: ":Hi" without the flag reads "Hi:".
+#[test]
+fn rtl_reading_on_a_mirrored_dc_turns_plain_text_back_and_orders_it_once() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    for raster in [false, true] {
+        let Some(dcs) = (0..8).map(|_| dc_with(&ctx, &mut memory, "DejaVu Sans", 24)).collect::<Option<Vec<u32>>>() else { return };
+        for &dc in &dcs {
+            if raster {
+                gdi(&ctx, &mut memory, "SelectObject", &[dc, system]);
+            }
+            gdi(&ctx, &mut memory, "SetLayout", &[dc, 1]);
+        }
+        let len = put(&mut memory, 0x1000, "Hi:");
+        put(&mut memory, 0x1100, ":Hi");
+        rect(&mut memory, [4, 8, 300, 40]);
+        // As they come: "Hi:" and ":Hi".
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[dcs[0], 4, 8, ETO_IGNORELANGUAGE, 0, 0x1000, len, 0]);
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[dcs[1], 4, 8, ETO_IGNORELANGUAGE, 0, 0x1100, len, 0]);
+        let (logical, turned) = (pixels(&ctx, &mut memory, dcs[0]), pixels(&ctx, &mut memory, dcs[1]));
+        assert!(inked(&logical) && logical != turned);
+        // Without the flag: a right-to-left paragraph.
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[dcs[2], 4, 8, 0, 0, 0x1000, len, 0]);
+        let drawn = pixels(&ctx, &mut memory, dcs[2]);
+        assert!(turned == drawn, "ExtTextOutW of \"Hi:\" on a mirrored DC is drawn \":Hi\" (raster: {raster})");
+        // With it: left to right again.
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[dcs[3], 4, 8, ETO_RTLREADING, 0, 0x1000, len, 0]);
+        assert!(logical == pixels(&ctx, &mut memory, dcs[3]), "ETO_RTLREADING on a mirrored DC: \"Hi:\" as it is (raster: {raster})");
+        gdi(&ctx, &mut memory, "SetTextAlign", &[dcs[4], lpk::TA_RTLREADING]);
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[dcs[4], 4, 8, 0, 0, 0x1000, len, 0]);
+        assert!(logical == pixels(&ctx, &mut memory, dcs[4]), "TA_RTLREADING on a mirrored DC: \"Hi:\" as it is (raster: {raster})");
+        // DrawText: "Hi:" with DT_RTLREADING is ":Hi" without, and the
+        // other way round. (A bitmap face's own text is DrawTextA's:
+        // DrawTextW is passed on to it.)
+        const FORMAT: u32 = DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX;
+        let _ = memory.write_bytes(0x1200, b"Hi:");
+        let _ = memory.write_bytes(0x1300, b":Hi");
+        let (name, as_it_is, turned_round) = if raster { ("DrawTextA", 0x1200, 0x1300) } else { ("DrawTextW", 0x1000, 0x1100) };
+        user(&ctx, &mut memory, name, &[dcs[5], as_it_is, len, 0x980, FORMAT | DT_RTLREADING]);
+        user(&ctx, &mut memory, name, &[dcs[6], turned_round, len, 0x980, FORMAT]);
+        user(&ctx, &mut memory, name, &[dcs[7], as_it_is, len, 0x980, FORMAT]);
+        let read = pixels(&ctx, &mut memory, dcs[5]);
+        assert!(inked(&read));
+        assert!(read == pixels(&ctx, &mut memory, dcs[6]), "DT_RTLREADING on a mirrored DC: \"Hi:\" as it is (raster: {raster})");
+        assert!(read != pixels(&ctx, &mut memory, dcs[7]), "{name} of \"Hi:\" on a mirrored DC is drawn \":Hi\" (raster: {raster})");
+        for &dc in &dcs {
+            gdi(&ctx, &mut memory, "DeleteDC", &[dc]);
+        }
+    }
+}
+
 /// GCP_RESULTSW at 0x3000 (32-bit): lpOutString 0x3100, lpOrder 0x3200,
 /// lpDx 0x3300, lpCaretPos 0x3400, lpClass 0x3500, lpGlyphs 0x3600,
 /// nGlyphs `room`. GetCharacterPlacementW of the text at 0x1000.

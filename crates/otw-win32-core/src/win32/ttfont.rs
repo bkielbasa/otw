@@ -1160,7 +1160,9 @@ pub fn run_contours(ctx: &ApiContext, hdc: u32, attrs: &DcAttrs, x: i32, y: i32,
 /// clusters their widths (the x of each) and move the pen up after each
 /// cluster by the sum of its characters' y (`Line::set_rises`).
 pub fn shaped_line(linked: &Linked, attrs: &DcAttrs, text: &[u16], options: u32, dx: Option<&[i32]>) -> Option<lpk::Line> {
-    let rtl = lpk::direction(options, attrs.text_align)?;
+    // (Plain text on a mirrored DC is `gdi::rtlrun`'s, not ordered here
+    // too: #843, #817.)
+    let rtl = gdi::rtlrun::reading(attrs.mirrored(), lpk::direction(options, attrs.text_align)?, text);
     if options & ETO_PDY != 0 {
         if let Some(pairs) = dx {
             let xs: Vec<i32> = pairs.iter().step_by(2).copied().collect();
@@ -1858,9 +1860,21 @@ pub fn bitmap_goes_wide(units: &[u16], rtl: bool) -> bool {
     beyond_bitmap(units) || (rtl && lpk::rtl_paragraph_reorders(units))
 }
 
-/// The DC's TA_RTLREADING.
-fn dc_reads_rtl(ctx: &ApiContext, hdc: u32) -> bool {
-    ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.text_align & lpk::TA_RTLREADING != 0)
+/// Whether the language pack orders `units` on the DC as a
+/// right-to-left paragraph: `flag` (ETO_RTLREADING, DT_RTLREADING) or
+/// the DC's TA_RTLREADING, and not plain text on a mirrored DC, whose
+/// paragraph is `gdi::rtlrun`'s (#843).
+fn dc_reads_rtl(ctx: &ApiContext, hdc: u32, flag: bool, units: &[u16]) -> bool {
+    let shared = ctx.shared.borrow();
+    let Some(dc) = shared.gdi.dcs.get(&hdc) else { return false };
+    gdi::rtlrun::reading(dc.attrs.mirrored(), flag || dc.attrs.text_align & lpk::TA_RTLREADING != 0, units)
+}
+
+/// DrawText's DT_RTLREADING (`format`) as the language pack sees it for
+/// `units` on the DC. The DC's TA_RTLREADING is not DrawText's.
+fn dc_reads_rtl_draw_text(ctx: &ApiContext, hdc: u32, format: u32, units: &[u16]) -> bool {
+    let mirrored = ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.mirrored());
+    gdi::rtlrun::reading(mirrored, format & 0x2_0000 != 0, units)
 }
 
 /// Whether the DC's font names a TrueType family (`names_truetype`):
@@ -2110,7 +2124,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             let glyphs = args[3] & ETO_GLYPH_INDEX != 0;
             if !glyphs && !is_truetype(ctx, args[0]) {
                 let units = read_u16s(memory, args[5], args[6].min(8192));
-                let rtl = args[3] & (lpk::ETO_IGNORELANGUAGE | ETO_PDY) == 0 && (args[3] & lpk::ETO_RTLREADING != 0 || dc_reads_rtl(ctx, args[0]));
+                let rtl = args[3] & (lpk::ETO_IGNORELANGUAGE | ETO_PDY) == 0 && dc_reads_rtl(ctx, args[0], args[3] & lpk::ETO_RTLREADING != 0, &units);
                 if !wide || !bitmap_goes_wide(&units, rtl) {
                     return None;
                 }
@@ -2129,7 +2143,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         "TextOutW" | "TextOutA" if args.len() >= 5 => {
             if !is_truetype(ctx, args[0]) {
                 let units = read_u16s(memory, args[3], args[4].min(8192));
-                if !wide || !bitmap_goes_wide(&units, dc_reads_rtl(ctx, args[0])) {
+                if !wide || !bitmap_goes_wide(&units, dc_reads_rtl(ctx, args[0], false, &units)) {
                     return None;
                 }
                 return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, 0, None, &units, None), 5));
@@ -2236,7 +2250,7 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             let length = args[2] as i32;
             let units = if length < 0 { unicode::read_wstr(memory, args[1]) } else { read_u16s(memory, args[1], length as u32) };
             // A bitmap face draws its own text through the code page.
-            if !is_truetype(ctx, args[0]) && !bitmap_goes_wide(&units, args[4] & 0x2_0000 != 0) {
+            if !is_truetype(ctx, args[0]) && !bitmap_goes_wide(&units, dc_reads_rtl_draw_text(ctx, args[0], args[4], &units)) {
                 return None;
             }
             let height = gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]);

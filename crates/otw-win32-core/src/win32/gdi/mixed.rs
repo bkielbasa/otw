@@ -394,7 +394,10 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
     // ETO_RTLREADING, or the DC's TA_RTLREADING where it is aligned.
     let align = if aligned { dc_face(ctx, hdc).map_or(0, |(_, _, attrs)| attrs.text_align) } else { 0 };
     let Some((face, lf, attrs)) = dc_face(ctx, hdc) else { return 0 };
-    let (mixed, steps) = laid_with_dx(ctx, face, &lf, attrs.char_extra, units, lpk::direction(options, align), dx, options & ttfont::ETO_PDY != 0);
+    // (Plain text on a mirrored DC is `rtlrun`'s, not ordered here too:
+    // #843, #817.)
+    let dir = lpk::direction(options, align).map(|rtl| super::rtlrun::reading(attrs.mirrored(), rtl, units));
+    let (mixed, steps) = laid_with_dx(ctx, face, &lf, attrs.char_extra, units, dir, dx, options & ttfont::ETO_PDY != 0);
     draw_laid(ctx, memory, hdc, x, y, options, rect, &mixed, face, &steps, aligned)
 }
 

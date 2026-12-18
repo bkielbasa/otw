@@ -236,6 +236,17 @@ pub fn right_to_left(mirrored: bool, rtl_reading: bool) -> bool {
     mirrored && !rtl_reading
 }
 
+/// Right-to-left reading (ETO_RTLREADING, TA_RTLREADING, DT_RTLREADING)
+/// as the language pack is to see it for this text. On an unmirrored DC
+/// it orders plain text as a right-to-left paragraph there (`lpk`,
+/// #817). On a mirrored DC plain text's paragraph is this module's:
+/// right to left without the flag and left to right with it, so the
+/// language pack must not order that text again. Text with a character
+/// from U+0590 on keeps the flag as it is.
+pub fn reading(mirrored: bool, rtl_reading: bool, units: &[u16]) -> bool {
+    rtl_reading && !(mirrored && simple(units))
+}
+
 const ETO_GLYPH_INDEX: u32 = 0x10;
 const ETO_RTLREADING: u32 = 0x80;
 const ETO_IGNORELANGUAGE: u32 = 0x1000;
@@ -383,5 +394,22 @@ mod tests {
         assert_eq!(line(true, true, &"Hi:".encode_utf16().collect::<Vec<_>>()), None);
         // Hebrew: not this module's.
         assert_eq!(visual(&[0x48, 0x5D0, 0x3A]), None);
+    }
+
+    /// #843 with #817: the paragraph of plain text is right to left when
+    /// exactly one of "the DC is mirrored" and "right-to-left reading"
+    /// holds. An unmirrored DC's is the language pack's (it sees the
+    /// flag), a mirrored DC's this module's (the language pack sees
+    /// none, or it would order the text a second time).
+    #[test]
+    fn plain_text_on_a_mirrored_dc_is_not_ordered_by_the_language_pack_too() {
+        let plain: Vec<u16> = "Hi:".encode_utf16().collect();
+        assert!(reading(false, true, &plain), "unmirrored: the language pack's right-to-left paragraph");
+        assert!(!reading(false, false, &plain));
+        assert!(!reading(true, true, &plain), "mirrored with the flag: left to right, nobody orders it");
+        assert!(!reading(true, false, &plain), "mirrored: ordered here alone");
+        // Hebrew keeps its flag on a mirrored DC.
+        assert!(reading(true, true, &[0x48, 0x5D0, 0x3A]));
+        assert!(!reading(true, false, &[0x48, 0x5D0, 0x3A]));
     }
 }
