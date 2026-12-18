@@ -89,6 +89,9 @@ pub enum Fat32Error {
     TooLarge(u64),
     /// The disk under the volume failed.
     Io(&'static str),
+    /// A time FAT cannot keep (before 1980 or after 2107: a FILETIME),
+    /// refused as Windows' FAT driver refuses it (#784).
+    TimeOutOfRange(u64),
 }
 
 impl core::fmt::Display for Fat32Error {
@@ -116,6 +119,7 @@ impl core::fmt::Display for Fat32Error {
             Self::InvalidName(name) => write!(f, "not a valid FAT32 name: {name:?}"),
             Self::TooLarge(size) => write!(f, "{size} bytes is too large for a FAT32 file"),
             Self::Io(message) => write!(f, "disk error: {message}"),
+            Self::TimeOutOfRange(filetime) => write!(f, "FAT32 keeps no time before 1980 or after 2107 (FILETIME {filetime:#x})"),
         }
     }
 }

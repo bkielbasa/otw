@@ -199,6 +199,26 @@ pub(super) fn fat_creation_time(filetime: u64) -> (u16, u16, u8) {
     (date, time, tenths)
 }
 
+/// 1979-12-31 00:00, 1980-01-01 00:00 and 2108-01-01 00:00 (UTC) as
+/// FILETIMEs.
+const DEC_31_1979: u64 = 0x01a8_e6d6_b76b_c000;
+const JAN_1_1980: u64 = 0x01a8_e79f_e1d5_8000;
+const JAN_1_2108: u64 = 0x0238_68b8_6803_c000;
+
+/// Whether FAT keeps `filetime` as Windows' FAT driver decides it
+/// (FatSetBasicInfo, #784): from 1980 to 2107 (the write time once
+/// rounded up to its 2 seconds, `round_up`), or on 1979-12-31, which is
+/// set as 1980-01-01 00:00; any other time is refused
+/// (STATUS_INVALID_PARAMETER) and nothing of the entry changes.
+pub(super) fn fat_keeps(filetime: u64, round_up: bool) -> Result<(), Fat32Error> {
+    let rounded = if round_up { filetime.saturating_add(2 * filetime::PER_SECOND - 1) } else { filetime };
+    if (JAN_1_1980..JAN_1_2108).contains(&rounded) || (DEC_31_1979..JAN_1_1980).contains(&filetime) {
+        Ok(())
+    } else {
+        Err(Fat32Error::TimeOutOfRange(filetime))
+    }
+}
+
 pub(super) fn fat_access_date(filetime: u64) -> u16 {
     fat_time(filetime.saturating_sub(filetime::UNIX_EPOCH) / filetime::PER_SECOND).0
 }
@@ -769,11 +789,17 @@ impl Fat32FileSystem {
     /// Set the times of the file or directory at `path` (FILETIMEs: 100
     /// ns since 1601; None leaves one as it is) in its directory entry, as
     /// FAT keeps them (`fat_write_time`, `fat_creation_time`,
-    /// `fat_access_date`). The root has no entry, and no times to set.
+    /// `fat_access_date`). The root has no entry, and no times to set. A
+    /// time FAT does not keep (`fat_keeps`: before 1980, after 2107) is
+    /// refused, and none is set.
     pub fn set_times(&self, path: &str, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> Result<(), Fat32Error> {
         let state = self.lock_writer()?;
         if normalize_path(path).is_empty() {
             return Ok(());
+        }
+        // (All of them, before any is written.)
+        for (at, round_up) in [(created, false), (accessed, false), (written, true)] {
+            at.map_or(Ok(()), |at| fat_keeps(at, round_up))?;
         }
         let found = self.find(path)?;
         let chain = self.cluster_chain(found.parent)?;
@@ -1087,6 +1113,40 @@ mod tests {
         assert!(matches!(fs.set_times("/Documents/None.txt", None, None, Some(written)), Err(Fat32Error::NotFound(_))));
         let read_only = Fat32FileSystem::new(test_image()).unwrap();
         assert_eq!(read_only.set_times("/HELLO.TXT", None, None, Some(written)), Err(Fat32Error::ReadOnly));
+    }
+
+    /// Times FAT does not keep (#784), as Windows' FAT driver
+    /// (FatSetBasicInfo): before 1980 or after 2107 refused, nothing of
+    /// the entry set; 1979-12-31 set as 1980-01-01 00:00.
+    #[test]
+    fn set_times_refuses_a_time_before_1980_as_windows_does() {
+        let (_volume, mut fs) = writable(test_image());
+        fs.set_clock(|| 1_795_787_158);
+        fs.write_file("/OLD.TXT", b"old").unwrap();
+        let kept = fs.entry("/OLD.TXT").unwrap();
+        // 1965-06-15 12:00:00.1234567 and 1601-01-01 00:00:00.0000001.
+        let y1965 = 0x0198_990b_3a63_7687;
+        for times in [(Some(y1965), None, None), (None, Some(y1965), None), (None, None, Some(1)), (None, None, Some(DEC_31_1979 - 1))] {
+            let (created, accessed, written) = times;
+            assert_eq!(fs.set_times("/OLD.TXT", created, accessed, written), Err(Fat32Error::TimeOutOfRange(created.or(accessed).or(written).unwrap())));
+        }
+        // One refused: the others given with it are not set either.
+        assert!(fs.set_times("/OLD.TXT", Some(filetime::from_unix_seconds(1_000_000_000)), None, Some(y1965)).is_err());
+        assert_eq!(fs.entry("/OLD.TXT").unwrap(), kept, "nothing set");
+        // After 2107: refused; the write time's last second rounds up
+        // into 2108, so it is too.
+        assert!(fs.set_times("/OLD.TXT", None, None, Some(JAN_1_2108)).is_err());
+        assert!(fs.set_times("/OLD.TXT", None, None, Some(JAN_1_2108 - 1)).is_err());
+        assert_eq!(fs.set_times("/OLD.TXT", Some(JAN_1_2108 - 1), None, Some(JAN_1_2108 - 2 * filetime::PER_SECOND)), Ok(()));
+        // 1979-12-31 (12:00): 1980-01-01 00:00, each time.
+        let dec_31 = DEC_31_1979 + 12 * 3600 * filetime::PER_SECOND;
+        fs.set_times("/OLD.TXT", Some(dec_31), Some(DEC_31_1979), Some(dec_31)).unwrap();
+        let entry = fs.entry("/OLD.TXT").unwrap();
+        assert_eq!((entry.created_ms, entry.accessed, entry.modified), (315_532_800_000, 315_532_800, 315_532_800));
+        // The error as programs get it: ERROR_INVALID_PARAMETER's kind.
+        let error = crate::filesystem::FsError::from(Fat32Error::TimeOutOfRange(y1965));
+        assert_eq!(error.kind, crate::filesystem::FsErrorKind::InvalidParameter);
+        assert!(error.expected(), "not logged as a fault of the volume");
     }
 
     /// SetFileAttributes on FAT (#773): read-only, hidden, system and

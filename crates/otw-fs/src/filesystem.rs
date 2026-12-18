@@ -173,6 +173,9 @@ pub enum FsErrorKind {
     NotADirectory,
     InvalidName,
     ReadOnly,
+    /// A value the file system cannot keep (FAT: a time before 1980;
+    /// Windows' ERROR_INVALID_PARAMETER, #784).
+    InvalidParameter,
     /// The volume, or something it holds that is not handled.
     Other,
 }
@@ -207,6 +210,7 @@ impl From<Fat32Error> for FsError {
             E::NotADirectory(_) => FsErrorKind::NotADirectory,
             E::InvalidName(_) => FsErrorKind::InvalidName,
             E::ReadOnly => FsErrorKind::ReadOnly,
+            E::TimeOutOfRange(_) => FsErrorKind::InvalidParameter,
             _ => FsErrorKind::Other,
         };
         Self { kind, message: error.to_string() }
