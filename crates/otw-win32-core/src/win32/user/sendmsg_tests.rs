@@ -5,8 +5,8 @@
 //! the high halves of the results). [`Program`] is that program again, its
 //! threads run one at a time by the test: it makes the same calls, prints
 //! the same lines, and each test compares a part of the file with them.
-//! Where the real program slept, the test lets a few milliseconds pass
-//! (the time limits are that much shorter) or says that the receiver is
+//! Where the real program slept, the test lets time pass on its own
+//! thread's clock (`time_passes`, no real waiting) or says that the receiver is
 //! not responding.
 
 #[allow(unused_imports)]
@@ -53,10 +53,19 @@ const WR: u32 = 0x200;
 /// Where a thread's `*lpdwResult` and MSG are.
 const RESULT: u32 = 0x9000;
 const MSG: u32 = 0xA000;
-/// A time limit that passes (`PASS` later), and one that does not.
-const SHORT: u32 = 5;
-const PASS: u64 = 12;
-const LONG: u32 = 600_000;
+/// A time limit that passes (`PASS` later), and one that does not. Time
+/// passes only when the test says so ([`time_passes`]): no limit is short enough
+/// to pass by itself while the test's thread is kept off the CPU (#878:
+/// with a limit of 5 real milliseconds, a sender was now and then out of
+/// time before the receiver's step that was to come first).
+const SHORT: u32 = 60_000;
+const PASS: u64 = 120_000;
+const LONG: u32 = 600_000_000;
+
+/// `ms` milliseconds pass (on this thread's clock, without waiting).
+fn time_passes(ms: u64) {
+    crate::win32::clock::pass(ms);
+}
 
 /// What `%#Ix` prints.
 fn hex(value: u64) -> String {
@@ -222,7 +231,7 @@ impl Program {
             }
             M_SLOW => {
                 // (The procedure takes longer than the sender waits.)
-                std::thread::sleep(std::time::Duration::from_millis(PASS));
+                time_passes(PASS);
                 self.resume_sender();
                 let state = self.state();
                 self.line(format!("  {who}: M_SLOW's end {state}"));
@@ -251,11 +260,11 @@ impl Program {
                 // message: it carries it out meanwhile, unless it said
                 // SMTO_BLOCK, and then this one's time passes.
                 let to = if wparam != 0 { wparam as u32 } else { self.ws };
-                let mut back = Call { name: "", hwnd: to, message: M_PROBE, wparam: 0, limit: Some((0, 40)), begun: false, quiet: true };
+                let mut back = Call { name: "", hwnd: to, message: M_PROBE, wparam: 0, limit: Some((0, 40_000)), begun: false, quiet: true };
                 let mut outcome = self.attempt(&mut back);
                 if outcome.is_none() {
                     self.resume_sender();
-                    std::thread::sleep(std::time::Duration::from_millis(60));
+                    time_passes(60_000);
                     outcome = self.attempt(&mut back);
                 }
                 let (sent, error, result) = outcome.expect("answered or timed out");
@@ -432,7 +441,7 @@ impl Program {
     /// after the time limit (if any) has passed.
     fn timed_late(&mut self, name: &'static str, message: u32, flags: u32, shown_ms: u32) {
         let call = Call { name, hwnd: WR, message, wparam: 0, limit: Some((flags, if shown_ms == 0 { 0 } else { SHORT })), begun: false, quiet: name.is_empty() };
-        self.send(call, shown_ms, &[&|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS)), &|p: &mut Program| p.looks(RECEIVER)]);
+        self.send(call, shown_ms, &[&|_: &mut Program| time_passes(PASS), &|p: &mut Program| p.looks(RECEIVER)]);
         self.looks(RECEIVER);
     }
 
@@ -586,7 +595,7 @@ fn a_receiver_that_does_not_look(ptr: u32) {
     p.line("not looking: SendMessageTimeout twice, 300 ms each, then SendNotifyMessage and PostMessage".into());
     for message in [M_PROBE, M_SLOW] {
         let call = Call { name: "", hwnd: WR, message, wparam: 0, limit: Some((0, SHORT)), begun: false, quiet: true };
-        p.send(call, 300, &[&|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS))]);
+        p.send(call, 300, &[&|_: &mut Program| time_passes(PASS)]);
     }
     p.api("SendNotifyMessageW", &[u64::from(WR), u64::from(M_PROBE), 0, 0]);
     p.api("PostMessageW", &[u64::from(WR), u64::from(M_PROBE), 0, 0]);
@@ -665,15 +674,15 @@ fn a_thread_that_does_not_respond(ptr: u32) {
     // SMTO_NOTIMEOUTIFNOTHUNG waits past its limit until the thread stops
     // responding; SMTO_ABORTIFHUNG asks only as the message is sent.
     let mut p = Program::new(ptr);
-    let pass: &dyn Fn(&mut Program) = &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS));
+    let pass: &dyn Fn(&mut Program) = &|_: &mut Program| time_passes(PASS);
     let stops: &dyn Fn(&mut Program) = &|p: &mut Program| p.not_responding(true);
     let call = Call { name: "stops responding", hwnd: WR, message: M_PROBE, wparam: 0, limit: Some((SMTO_NOTIMEOUTIFNOTHUNG, SHORT)), begun: false, quiet: false };
     p.send(call, 300, &[pass, stops]);
     p.not_responding(false);
     p.looks(RECEIVER);
     p.line("stops responding: the receiver looks again".into());
-    let call = Call { limit: Some((SMTO_ABORTIFHUNG, 60)), ..call };
-    p.send(call, 7000, &[stops, &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(90))]);
+    let call = Call { limit: Some((SMTO_ABORTIFHUNG, 60_000)), ..call };
+    p.send(call, 7000, &[stops, &|_: &mut Program| time_passes(90_000)]);
     p.not_responding(false);
     p.looks(RECEIVER);
     p.line("stops responding: the receiver looks again".into());
@@ -902,7 +911,7 @@ fn looks_step() -> &'static dyn Fn(&mut Program) {
 }
 
 fn pass_step() -> &'static dyn Fn(&mut Program) {
-    &|_: &mut Program| std::thread::sleep(std::time::Duration::from_millis(PASS))
+    &|_: &mut Program| time_passes(PASS)
 }
 
 fn another_process(ptr: u32) {
@@ -1173,7 +1182,7 @@ fn send_message_waits_for_a_thread_that_does_not_look_however_long() {
     assert_eq!(p.attempt(&mut call), None);
     // (There is no time after which the sender does anything else.)
     for _ in 0..3 {
-        std::thread::sleep(std::time::Duration::from_millis(PASS));
+        time_passes(PASS);
         assert_eq!(p.attempt(&mut call), None, "no time limit");
         assert!(p.lines().len() == 1, "nobody carried it out: {:?}", p.lines());
     }

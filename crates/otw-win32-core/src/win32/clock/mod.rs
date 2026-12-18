@@ -43,13 +43,33 @@ pub fn boot() -> std::time::Instant {
 
 /// Milliseconds since the machine started ([`boot`]).
 pub fn uptime_ms() -> u64 {
-    boot().elapsed().as_millis() as u64
+    uptime_us() / 1000
 }
 
 /// Microseconds since the machine started ([`boot`]): the performance
 /// counter, at a million a second.
 pub fn uptime_us() -> u64 {
-    boot().elapsed().as_micros() as u64
+    #[cfg(test)]
+    return boot().elapsed().as_micros() as u64 + PASSED_US.with(|p| p.get());
+    #[cfg(not(test))]
+    (boot().elapsed().as_micros() as u64)
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The time a test let pass on its own thread's clock ([`pass`]).
+    static PASSED_US: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A unit test lets `ms` milliseconds pass on the clocks that count from
+/// the machine's start, for its own thread alone and without waiting. A
+/// test of a time limit says so when the time is up, and makes the limit
+/// longer than any real wait: with a limit of a few real milliseconds, a
+/// test thread kept off the CPU that long (64 test threads on 20 cores)
+/// was out of time before the step that was to come first (#878).
+#[cfg(test)]
+pub fn pass(ms: u64) {
+    PASSED_US.with(|p| p.set(p.get() + ms * 1000));
 }
 
 #[cfg(feature = "std")]
