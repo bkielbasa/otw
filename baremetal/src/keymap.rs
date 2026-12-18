@@ -230,6 +230,25 @@ impl Keyboard {
         })
     }
 
+    /// A key's virtual key with its side (#830): the left and right
+    /// Shift, Ctrl and Alt (VK_LSHIFT 0xA0 ... VK_RMENU 0xA5) and the
+    /// right logo key (VK_RWIN), as a low-level keyboard hook, GetKeyState
+    /// and GetAsyncKeyState tell them apart; any other key's as
+    /// `virtual_key`. (Key messages carry VK_SHIFT, VK_CONTROL and
+    /// VK_MENU: `keystate::generic`.)
+    pub fn sided_key(&self, scan: u8, extended: bool) -> Option<u32> {
+        Some(match (scan, extended) {
+            (0x2A, false) => 0xA0,
+            (0x36, false) => 0xA1,
+            (0x1D, false) => 0xA2,
+            (0x1D, true) => 0xA3,
+            (0x38, false) => 0xA4,
+            (0x38, true) => 0xA5,
+            (0x5C, true) => 0x5C,
+            _ => return self.virtual_key(scan, extended),
+        })
+    }
+
     /// The shell's key for a key.
     pub fn shell_key(&self, scan: u8, extended: bool) -> Option<Key> {
         // The keypad without Num Lock: the navigation keys.
@@ -469,6 +488,22 @@ mod tests {
         assert!(sas.key(0x53, false, true), "released after Ctrl: still the sequence's");
         assert!(!sas.key(0x53, false, false), "Alt alone");
         assert!(!sas.key(0x53, false, true));
+    }
+
+    /// #830: hooks and the key states tell the sides apart; the pretend
+    /// shifts of a PS/2 keyboard (E0 2A, E0 36) are no keys.
+    #[test]
+    fn shift_ctrl_alt_and_the_logo_keys_have_a_side() {
+        let k = Keyboard::default();
+        let sided = |scan, extended| k.sided_key(scan, extended);
+        assert_eq!((sided(0x2A, false), sided(0x36, false)), (Some(0xA0), Some(0xA1)));
+        assert_eq!((sided(0x1D, false), sided(0x1D, true)), (Some(0xA2), Some(0xA3)));
+        assert_eq!((sided(0x38, false), sided(0x38, true)), (Some(0xA4), Some(0xA5)));
+        assert_eq!((sided(0x5B, true), sided(0x5C, true)), (Some(0x5B), Some(0x5C)));
+        assert_eq!((sided(0x2A, true), sided(0x36, true)), (None, None));
+        assert_eq!((sided(0x1E, false), sided(0x4B, true)), (Some(0x41), Some(0x25)));
+        // Without a side for whoever asks so.
+        assert_eq!((k.virtual_key(0x36, false), k.virtual_key(0x1D, true), k.virtual_key(0x38, true), k.virtual_key(0x5C, true)), (Some(0x10), Some(0x11), Some(0x12), Some(0x5B)));
     }
 
     fn press(keyboard: &mut Keyboard, scan: u8) -> bool {

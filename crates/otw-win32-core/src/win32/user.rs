@@ -5124,20 +5124,7 @@ fn key_state_value(state: u8) -> u32 {
     (if state & 0x80 != 0 { 0xFFFF_FF80 } else { 0 }) | (state & 1) as u32
 }
 
-/// The state of a left or right Shift, Ctrl or Alt (VK_LSHIFT..VK_RMENU).
-/// The keyboard OTW reads gives the keys without their side, so the key
-/// held is the left one, and the right one is up: a right Alt held with a
-/// left Ctrl is AltGr to programs (Qt reads them so), and Ctrl, Alt or
-/// Shift on both sides is not something a single key press makes.
-fn side_state(keys: &[u8], vk: usize) -> Option<u8> {
-    match vk {
-        0xA0 => Some(keys[0x10]),
-        0xA2 => Some(keys[0x11]),
-        0xA4 => Some(keys[0x12]),
-        0xA1 | 0xA3 | 0xA5 => Some(0),
-        _ => None,
-    }
-}
+use crate::win32::keystate::side_state;
 
 /// A key message's lParam for `vk` pressed once: repeat count 1, the
 /// key's scan code in bits 16-23 (programs such as Qt's look their key
@@ -5145,7 +5132,16 @@ fn side_state(keys: &[u8], vk: usize) -> Option<u8> {
 /// separate arrow and editing keys, keypad /, the logo keys). Alt, release
 /// and previous-state bits are the caller's.
 pub fn key_lparam(vk: u32) -> u32 {
-    let scan = crate::win32::xp_user::scan_of(vk) & 0xFF;
+    // (The left and right Shift, Ctrl and Alt: each side's key, #830.)
+    let scan = match vk {
+        0xA0 => 0x2A,
+        0xA1 => 0x36,
+        0xA2 | 0xA3 => 0x1D,
+        0xA4 | 0xA5 => 0x38,
+        // (The logo and menu keys: E0 5B, E0 5C, E0 5D.)
+        0x5B..=0x5D => vk,
+        _ => crate::win32::xp_user::scan_of(vk) & 0xFF,
+    };
     let extended = matches!(vk, 0x21..=0x28 | 0x2C | 0x2D | 0x2E | 0x5B..=0x5D | 0x6F | 0x90 | 0xA3 | 0xA5);
     1 | scan << 16 | u32::from(extended) << 24
 }
@@ -5421,10 +5417,13 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 }
                 _ => (vk, ch.into_iter().collect(), None),
             };
-            let vk = vk & 0xFF;
             // The keyboard's state now; GetKeyState's follows when the
-            // program takes the message (`keystate`).
-            crate::win32::keystate::routed(&mut shared.gui, vk, down);
+            // program takes the message (`keystate`). A left or right
+            // Shift, Ctrl or Alt is VK_SHIFT, VK_CONTROL or VK_MENU in its
+            // message, its side in the lParam (#830).
+            let key = vk & 0xFF;
+            crate::win32::keystate::routed(&mut shared.gui, key, down);
+            let vk = crate::win32::keystate::generic(key);
             let alt = shared.gui.async_keys[0x12] & 0x80 != 0;
             let ctrl = shared.gui.async_keys[0x11] & 0x80 != 0;
             let target = if shared.gui.focus_hwnd != 0 {
@@ -5452,7 +5451,7 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 (true, true) => WM_SYSKEYDOWN,
                 (false, true) => WM_SYSKEYUP,
             };
-            let mut lparam = crate::win32::kbdapi::key_lparam_in(hkl, vk);
+            let mut lparam = crate::win32::kbdapi::key_lparam_in(hkl, key);
             if alt {
                 lparam |= 1 << 29;
             }
@@ -13207,6 +13206,48 @@ mod tests {
         assert_eq!(chars, [(WM_CHAR, 0x13, 0x001F_0001)]);
         // MapVirtualKey agrees with the lParam.
         assert_eq!(key_lparam(0x53) >> 16 & 0xFF, crate::win32::xp_user::scan_of(0x53));
+    }
+
+    /// #830: the keyboard's (and SendInput's) left and right Shift, Ctrl
+    /// and Alt come with their side; the key message has VK_SHIFT,
+    /// VK_CONTROL or VK_MENU with the side in its lParam (the right
+    /// Shift's scan code, the extended bit), and GetKeyState and
+    /// GetAsyncKeyState answer for each side and for the key without one.
+    #[test]
+    fn a_right_shift_ctrl_or_alt_is_its_plain_key_in_the_message_and_its_own_in_the_key_states() {
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        for (vk, down) in [(0xA1, true), (0xA3, true), (0xA3, false), (0xA1, false), (0xA5, true), (0xA5, false), (0xA0, true), (0xA0, false)] {
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None });
+        }
+        let state = |ctx: &ApiContext, program: &mut Program, name: &str, vk: u32| dispatch(ctx, program, &ImportName::ByName(name.into()), &[vk], 0).unwrap().value & 0x8000 != 0;
+        let mut seen = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_SYSKEYUP, true, false) {
+            let held: Vec<u32> = [0x10, 0xA0, 0xA1, 0x11, 0xA2, 0xA3, 0x12, 0xA4, 0xA5].into_iter().filter(|&vk| state(&ctx, &mut program, "GetKeyState", vk)).collect();
+            seen.push((m.message, m.wparam, m.lparam, held));
+        }
+        assert_eq!(
+            seen,
+            [
+                (WM_KEYDOWN, 0x10, 0x0036_0001, vec![0x10, 0xA1]),
+                (WM_KEYDOWN, 0x11, 0x011D_0001, vec![0x10, 0xA1, 0x11, 0xA3]),
+                (WM_KEYUP, 0x11, 0xC11D_0001, vec![0x10, 0xA1]),
+                (WM_KEYUP, 0x10, 0xC036_0001, vec![]),
+                (WM_SYSKEYDOWN, 0x12, 0x2138_0001, vec![0x12, 0xA5]),
+                (WM_SYSKEYUP, 0x12, 0xC138_0001, vec![]),
+                (WM_KEYDOWN, 0x10, 0x002A_0001, vec![0x10, 0xA0]),
+                (WM_KEYUP, 0x10, 0xC02A_0001, vec![]),
+            ]
+        );
+        // The keyboard now: the right Ctrl held with the left one.
+        for vk in [0xA2, 0xA3] {
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down: true, ch: None, origin: None });
+        }
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0xA2, down: false, ch: None, origin: None });
+        while fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false).is_some() {}
+        let held: Vec<u32> = [0x11, 0xA2, 0xA3].into_iter().filter(|&vk| state(&ctx, &mut program, "GetAsyncKeyState", vk)).collect();
+        assert_eq!(held, [0x11, 0xA3]);
     }
 
     #[test]

@@ -67,6 +67,10 @@ pub struct Info {
     pub injected: bool,
     pub time: u32,
     pub extra: u64,
+    /// A key's scan code and whether it is of the extended set, where the
+    /// producer knows them (the keyboard's keys); None: those of the
+    /// virtual key in the layout.
+    pub key: Option<(u8, bool)>,
 }
 
 /// A low-level hook of a thread of some process.
@@ -114,9 +118,9 @@ struct Registry {
     requests: Vec<Request>,
     next: u64,
     /// Alt and Ctrl as the keys asked about left them (LLKHF_ALTDOWN,
-    /// WM_SYSKEYDOWN).
-    alt: bool,
-    ctrl: bool,
+    /// WM_SYSKEYDOWN): bit 0 the left key, bit 1 the right one.
+    alt: u8,
+    ctrl: u8,
 }
 
 impl Registry {
@@ -126,7 +130,7 @@ impl Registry {
 }
 
 static REGISTRY: std::sync::Mutex<Registry> =
-    std::sync::Mutex::new(Registry { hooks: Vec::new(), requests: Vec::new(), next: 0, alt: false, ctrl: false });
+    std::sync::Mutex::new(Registry { hooks: Vec::new(), requests: Vec::new(), next: 0, alt: 0, ctrl: 0 });
 /// The hooks of each kind (keyboard, mouse) and the requests waiting: a
 /// look without the lock (no hook: nothing to do, input goes at once).
 static KEYBOARD: AtomicUsize = AtomicUsize::new(0);
@@ -313,31 +317,49 @@ pub fn take_injected() -> Vec<(RawInput, Info)> {
 }
 
 /// The hook's wParam and structure for `event` (its fields in order), the
-/// keyboard's Alt and Ctrl following the keys asked about.
+/// keyboard's Alt and Ctrl following the keys asked about. A hook gets
+/// Shift, Ctrl and Alt as their left or right key (VK_LSHIFT 0xA0 ...
+/// VK_RMENU 0xA5, #830; the window messages keep VK_SHIFT, VK_CONTROL and
+/// VK_MENU): one that came without its side is the left key's. The scan
+/// code is the side's key's, and the right ones are LLKHF_EXTENDED: the
+/// right Shift too, though its key message is not (Windows' layouts mark
+/// it so for the hooks).
 fn describe(r: &mut Registry, event: &RawInput, info: Info, now_ms: u64) -> Option<(i32, u32, Vec<u64>)> {
     let time = u64::from(if info.time != 0 { info.time } else { now_ms as u32 });
     match *event {
         RawInput::Key { vk, down, .. } => {
-            let vk = vk & 0xFF;
+            let vk = crate::win32::keystate::sided(vk & 0xFF, false);
+            let side = |held: &mut u8, right: bool| {
+                let bit = 1u8 << u8::from(right);
+                *held = if down { *held | bit } else { *held & !bit };
+            };
             match vk {
-                0x12 | 0xA4 | 0xA5 => r.alt = down,
-                0x11 | 0xA2 | 0xA3 => r.ctrl = down,
+                0xA4 | 0xA5 => side(&mut r.alt, vk == 0xA5),
+                0xA2 | 0xA3 => side(&mut r.ctrl, vk == 0xA3),
                 _ => {}
             }
-            let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk);
-            let alt = r.alt;
-            let sys = (alt && !r.ctrl) || vk == 0x12 || vk == 0x79;
+            let (scan, extended) = info.key.map_or_else(
+                || {
+                    let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk);
+                    (((lparam >> 16) & 0xFF) as u8, lparam & 1 << 24 != 0)
+                },
+                |(scan, extended)| (scan & 0x7F, extended),
+            );
+            let extended = extended || vk == 0xA1;
+            let alt = r.alt != 0;
+            let menu = matches!(vk, 0xA4 | 0xA5);
+            let sys = (alt && r.ctrl == 0) || menu || vk == 0x79;
             let message = match (down, sys) {
                 (true, false) => crate::win32::user::WM_KEYDOWN,
                 (false, false) => crate::win32::user::WM_KEYUP,
                 (true, true) => crate::win32::user::WM_SYSKEYDOWN,
                 (false, true) => crate::win32::user::WM_SYSKEYUP,
             };
-            let flags = (lparam >> 24) & LLKHF_EXTENDED
+            let flags = if extended { LLKHF_EXTENDED } else { 0 }
                 | if alt { LLKHF_ALTDOWN } else { 0 }
                 | if down { 0 } else { LLKHF_UP }
                 | if info.injected { LLKHF_INJECTED } else { 0 };
-            Some((WH_KEYBOARD_LL, message, vec![u64::from(vk), u64::from((lparam >> 16) & 0xFF), u64::from(flags), time, info.extra]))
+            Some((WH_KEYBOARD_LL, message, vec![u64::from(vk), u64::from(scan), u64::from(flags), time, info.extra]))
         }
         RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => {
             let (message, data) = match *event {
@@ -1057,7 +1079,7 @@ mod tests {
     fn the_structures_carry_flags_time_and_extra_info() {
         let _desktop = TestDesktop::new();
         let mut r = Registry::default();
-        let injected = Info { injected: true, time: 0, extra: 0x1234_5678_9ABC };
+        let injected = Info { injected: true, time: 0, extra: 0x1234_5678_9ABC, key: None };
         let (kind, wparam, fields) = describe(&mut r, &key(0x41, false), injected, 777).unwrap();
         assert_eq!((kind, wparam), (WH_KEYBOARD_LL, crate::win32::user::WM_KEYUP));
         assert_eq!(fields, vec![0x41, 0x1E, u64::from(LLKHF_UP | LLKHF_INJECTED), 777, 0x1234_5678_9ABC]);
@@ -1076,6 +1098,43 @@ mod tests {
         assert_eq!(fields, vec![50, 60, 0xFF88_0000, u64::from(LLMHF_INJECTED), 9, 0x1234_5678_9ABC]);
         let (_, wparam, fields) = describe(&mut r, &RawInput::Button { x: 1, y: 2, button: 1, down: true }, Info::default(), 9).unwrap();
         assert_eq!((wparam, fields[3]), (0x0204, 0));
+    }
+
+    /// #830: a hook gets Shift, Ctrl and Alt as the left or right key
+    /// (one that came without a side: the left), with that key's scan
+    /// code and LLKHF_EXTENDED for the right ones; the keyboard's own scan
+    /// code and extended bit where the producer gave them (the keypad's
+    /// Enter, the right logo key).
+    #[test]
+    fn a_hook_gets_the_left_or_right_shift_ctrl_and_alt() {
+        let _desktop = TestDesktop::new();
+        let mut r = Registry::default();
+        let hook = |r: &mut Registry, vk: u32, down: bool, info: Info| {
+            let (_, wparam, fields) = describe(r, &key(vk, down), info, 1).unwrap();
+            (wparam, fields[0], fields[1], fields[2])
+        };
+        let plain = Info::default();
+        let (down, up, sysdown, sysup) = (0x100, 0x101, 0x104, 0x105);
+        let (ext, alt, released) = (u64::from(LLKHF_EXTENDED), u64::from(LLKHF_ALTDOWN), u64::from(LLKHF_UP));
+        assert_eq!(hook(&mut r, 0x10, true, plain), (down, 0xA0, 0x2A, 0), "VK_SHIFT: the left key");
+        assert_eq!(hook(&mut r, 0xA0, false, plain), (up, 0xA0, 0x2A, released));
+        assert_eq!(hook(&mut r, 0xA1, true, plain), (down, 0xA1, 0x36, ext), "the right Shift: extended for hooks");
+        assert_eq!(hook(&mut r, 0xA1, false, Info { key: Some((0x36, false)), ..plain }), (up, 0xA1, 0x36, ext | released), "as the keyboard gives it too");
+        assert_eq!(hook(&mut r, 0x11, true, plain), (down, 0xA2, 0x1D, 0));
+        assert_eq!(hook(&mut r, 0xA3, true, plain), (down, 0xA3, 0x1D, ext));
+        // Alt with a Ctrl held is no system key; the right Ctrl still is.
+        assert_eq!(hook(&mut r, 0x11, false, plain), (up, 0xA2, 0x1D, released));
+        assert_eq!(hook(&mut r, 0xA5, true, plain), (sysdown, 0xA5, 0x38, ext | alt), "Alt's own key is a system key");
+        assert_eq!(hook(&mut r, 0xA3, false, plain), (sysup, 0xA3, 0x1D, ext | alt | released));
+        assert_eq!(hook(&mut r, 0x12, true, plain), (sysdown, 0xA4, 0x38, alt), "VK_MENU: the left key");
+        assert_eq!(hook(&mut r, 0xA5, false, plain), (sysup, 0xA5, 0x38, ext | alt | released), "the left Alt still held");
+        assert_eq!(hook(&mut r, 0x41, true, plain), (sysdown, 0x41, 0x1E, alt));
+        assert_eq!(hook(&mut r, 0xA4, false, plain), (sysup, 0xA4, 0x38, released));
+        assert_eq!(hook(&mut r, 0x41, false, plain), (up, 0x41, 0x1E, released));
+        // The keyboard's own scan code and extended bit.
+        assert_eq!(hook(&mut r, 0x0D, true, Info { key: Some((0x1C, true)), ..plain }), (down, 0x0D, 0x1C, ext), "the keypad's Enter");
+        assert_eq!(hook(&mut r, 0x5C, true, Info { key: Some((0x5C, true)), ..plain }), (down, 0x5C, 0x5C, ext), "the right logo key");
+        assert_eq!(hook(&mut r, 0x5B, true, plain), (down, 0x5B, 0x5B, ext));
     }
 
     /// The desktop's held input (#814): without hooks it goes at once;

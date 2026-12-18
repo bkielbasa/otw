@@ -1433,15 +1433,16 @@ impl Desktop {
     /// Hold an event of the keyboard's or the mouse's (`event`: what the
     /// hooks are asked about, None: nothing) while the hooks are asked,
     /// or while input is held before it. Whether it was held.
-    fn hold(&self, item: HeldEvent, event: Option<RawInput>) -> bool {
-        if !HOLDING.load(Ordering::Acquire) && !event.as_ref().is_some_and(llhook::hooked) {
+    fn hold(&self, item: HeldEvent, event: Option<(RawInput, Info)>) -> bool {
+        let asked = event.as_ref().map(|(event, _)| event);
+        if !HOLDING.load(Ordering::Acquire) && !asked.is_some_and(llhook::hooked) {
             return false;
         }
         let mut held = HELD.lock().unwrap();
-        if !held.must_hold(event.as_ref()) {
+        if !held.must_hold(asked) {
             return false;
         }
-        held.push(item, event.map(|event| (event, Info::default())));
+        held.push(item, event);
         HOLDING.store(true, Ordering::Release);
         true
     }
@@ -1686,7 +1687,7 @@ impl Desktop {
         let mut changed = false;
         let mut held = false;
         for event in llhook::pointer_events(from, before, (x, y), flags & 7, wheel, pan) {
-            if self.hold(HeldEvent::Mouse(event), Some(event)) {
+            if self.hold(HeldEvent::Mouse(event), Some((event, Info::default()))) {
                 held = true;
             } else {
                 changed |= self.mouse_event(event);
@@ -1920,7 +1921,9 @@ impl Desktop {
             }
             return !released;
         }
-        let event = self.input.keyboard.virtual_key(scan, extended).map(|vk| RawInput::Key { vk, down: !released, ch: None, origin: None });
+        // (The hooks get the left or right Shift, Ctrl, Alt and logo key
+        // and the key's own scan code, #830.)
+        let event = self.input.keyboard.sided_key(scan, extended).map(|vk| (RawInput::Key { vk, down: !released, ch: None, origin: None }, Info { key: Some((scan, extended)), ..Info::default() }));
         if self.hold(HeldEvent::Key { code, extended }, event) {
             return false;
         }
@@ -2041,12 +2044,15 @@ impl Desktop {
             log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
         }
         if to_program {
-            if let Some(vk) = self.input.keyboard.virtual_key(scan, extended) {
-                // AltGr: Ctrl+Alt for programs, as Windows makes it.
+            // (Shift, Ctrl and Alt with their side: the program's key
+            // message has none, GetKeyState and GetAsyncKeyState do, #830.)
+            if let Some(vk) = self.input.keyboard.sided_key(scan, extended).map(|vk| if vk == 0x5C { 0x5B } else { vk }) {
+                // AltGr: the left Ctrl and the right Alt for programs, as
+                // Windows makes it.
                 let altgr_key = scan == 0x38 && extended;
                 if altgr_key && !released && self.input.keyboard.right_alt_is_altgr() {
                     self.input.altgr_ctrl = true;
-                    self.to_program(RawInput::Key { vk: 0x11, down: true, ch: None, origin: None });
+                    self.to_program(RawInput::Key { vk: 0xA2, down: true, ch: None, origin: None });
                 }
                 // A dead key types nothing yet; one the next key does not
                 // go with types before it (VK_PACKET, as SendInput's
@@ -2066,7 +2072,7 @@ impl Desktop {
                 let origin = self.input.keyboard.origin(scan, extended);
                 self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch, origin });
                 if altgr_key && released && core::mem::take(&mut self.input.altgr_ctrl) {
-                    self.to_program(RawInput::Key { vk: 0x11, down: false, ch: None, origin: None });
+                    self.to_program(RawInput::Key { vk: 0xA2, down: false, ch: None, origin: None });
                 }
                 if !released && crate::profile::on() {
                     self.key_at.get_or_insert(apic::now_us());

@@ -202,6 +202,10 @@ pub fn raw_message(gui: &GuiState, hwnd: u32, event: &RawInput) -> Option<GuestM
             GuestMessage { hwnd, message, wparam: flags, lparam: client(x, y) }
         }
         RawInput::Key { vk, down, .. } => {
+            // (A left or right Shift, Ctrl or Alt: the message's key has
+            // no side, its lParam the side's scan code, #830.)
+            let key = vk & 0xFF;
+            let vk = crate::win32::keystate::generic(key);
             let alt = gui.keys[0x12] & 0x80 != 0;
             let message = match (down, alt || vk == 0x12 || vk == 0x79) {
                 (true, false) => user::WM_KEYDOWN,
@@ -209,8 +213,8 @@ pub fn raw_message(gui: &GuiState, hwnd: u32, event: &RawInput) -> Option<GuestM
                 (true, true) => user::WM_SYSKEYDOWN,
                 (false, true) => user::WM_SYSKEYUP,
             };
-            let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk & 0xFF) | if down { 0 } else { 0xC000_0000 };
-            GuestMessage { hwnd, message, wparam: vk & 0xFF, lparam }
+            let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), key) | if down { 0 } else { 0xC000_0000 };
+            GuestMessage { hwnd, message, wparam: vk, lparam }
         }
         RawInput::Wheel { x, y, delta, horizontal } => GuestMessage {
             hwnd,
@@ -296,6 +300,9 @@ pub fn injected_events(gui: &GuiState, input: Injected) -> Vec<RawInput> {
             if vk == 0 {
                 return Vec::new();
             }
+            // VK_SHIFT, VK_CONTROL and VK_MENU with KEYEVENTF_EXTENDEDKEY
+            // are the right key's (without: the left one's, #830).
+            let vk = if flags & 1 != 0 { crate::win32::keystate::sided(u32::from(vk), true) as u16 } else { vk };
             let ch = down.then(|| crate::win32::kbdapi::key_char_in(hkl, vk as u8, &gui.async_keys)).flatten().and_then(|c| c.ok()).map(u32::from);
             vec![RawInput::Key { vk: u32::from(vk), down, ch, origin: None }]
         }
@@ -343,7 +350,7 @@ pub fn inject(ctx: &ApiContext, inputs: &[(Injected, u32, u64)]) {
         inputs
             .iter()
             .flat_map(|&(input, time, extra)| {
-                let info = crate::win32::llhook::Info { injected: true, time, extra };
+                let info = crate::win32::llhook::Info { injected: true, time, extra, key: None };
                 injected_events(&shared.gui, input).into_iter().map(move |event| (event, info))
             })
             .collect()
@@ -792,6 +799,14 @@ mod tests {
         assert_eq!(absolute, vec![RawInput::Move { x: 400, y: 300 }, RawInput::Wheel { x: 400, y: 300, delta: -120, horizontal: false }]);
         let unicode = injected_events(&gui, Injected::Key { vk: 0, scan: 0x17C, flags: 4 });
         assert_eq!(unicode, vec![RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None }]);
+        // #830: KEYEVENTF_EXTENDEDKEY makes VK_CONTROL, VK_MENU and
+        // VK_SHIFT the right key's; a side named stays.
+        let vks = |vk: u16, flags: u32| match injected_events(&gui, Injected::Key { vk, scan: 0, flags })[..] {
+            [RawInput::Key { vk, down, .. }] => (vk, down),
+            _ => panic!("one key"),
+        };
+        assert_eq!((vks(0x11, 1), vks(0x12, 1 | 2), vks(0x10, 1)), ((0xA3, true), (0xA5, false), (0xA1, true)));
+        assert_eq!((vks(0x11, 0), vks(0xA2, 1), vks(0xA5, 0), vks(0x41, 1)), ((0x11, true), (0xA2, true), (0xA5, true), (0x41, true)));
     }
 
     /// A WH_MSGFILTER answer that takes Escape's press, as HOOKS.EXE's.

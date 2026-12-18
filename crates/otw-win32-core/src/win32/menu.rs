@@ -1109,7 +1109,7 @@ fn menu_loop(
                             break;
                         }
                     }
-                    0x12 | 0x79 => break,
+                    0x12 | 0xA4 | 0xA5 | 0x79 => break,
                     0x26 | 0x28 => {
                         if depth == 0 {
                             if tracker.bar_hot >= 0 {
