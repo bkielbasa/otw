@@ -404,6 +404,20 @@ pub fn key_lparam_in(hkl: u32, vk: u32) -> u32 {
     }
 }
 
+/// A key message's lParam for a key event: `key_lparam_in`'s for the
+/// keyboard's, and for one a program typed (SendInput, keybd_event:
+/// `RawInput::Key`'s `given`) the scan code and KEYEVENTF_EXTENDEDKEY it
+/// gave, as Windows builds it (#848, windows-oracle run 50322233212):
+/// bits 16-23 are wScan's low byte (0 when it gave none: Windows does
+/// not look the key's own up), bit 24 the flag, which a Shift's message
+/// never has.
+pub fn key_lparam_given(hkl: u32, vk: u32, given: Option<(u8, bool)>) -> u32 {
+    match given {
+        None => key_lparam_in(hkl, vk),
+        Some((scan, extended)) => 1 | u32::from(scan) << 16 | u32::from(extended && crate::win32::keystate::generic(vk & 0xFF) != 0x10) << 24,
+    }
+}
+
 /// The virtual key of characters typed without a key (SendInput's
 /// KEYEVENTF_UNICODE; the desktop's accent of a dead key).
 pub const VK_PACKET: u32 = 0xE7;

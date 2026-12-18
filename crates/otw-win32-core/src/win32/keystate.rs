@@ -69,6 +69,41 @@ pub fn at_once(gui: &mut GuiState, vk: u32, down: bool) {
     }
 }
 
+/// The Shift, Ctrl or Alt GetKeyState takes a key a program typed for
+/// (SendInput, keybd_event; `key` as its event names it, `extended` its
+/// KEYEVENTF_EXTENDEDKEY): the right one with the flag, the left one
+/// without, whichever key was named: VK_RCONTROL without the flag is the
+/// left Ctrl here (and the right one for GetAsyncKeyState and the
+/// low-level hooks, which go by the key), VK_LMENU with it the right Alt.
+/// The right Shift is the right one without the flag too (a hook gets it
+/// as extended whatever was given). None for another key. Measured on
+/// Windows Server 2025 (windows-oracle run 50322233212, `HOOKS.EXE
+/// inject`), #848.
+pub fn given_side(key: u32, extended: bool) -> Option<u32> {
+    let key = key & 0xFF;
+    let &(both, _, right) = SIDED.iter().find(|s| s.0 == key || s.1 == key || s.2 == key)?;
+    Some(sided(both, extended || key == right && right == 0xA1))
+}
+
+/// A key message was queued: what it does not say itself waits here for
+/// it to be taken. `side`: for a key a program typed, `given_side`'s key
+/// (its lParam is what the program gave, which need not tell the side).
+/// `press`: a key-down's key press, which its characters wait under
+/// (`GuiState::pending_chars`); 0 for a key-up.
+pub fn queued(gui: &mut GuiState, message: &GuestMessage, side: Option<u32>, press: u32) {
+    if side.is_none() && press == 0 {
+        return;
+    }
+    // (Messages that left the queue another way leave theirs behind.)
+    if gui.queued_keys.len() >= 256 {
+        gui.queued_keys.pop_front();
+    }
+    gui.queued_keys.push_back(super::QueuedKey { message: *message, side, press });
+}
+
+/// The key-downs taken whose characters may still be asked for.
+const TAKEN_PRESSES: usize = 32;
+
 /// A message was taken from the queue: a key message changes the state
 /// GetKeyState gives.
 pub fn taken(gui: &mut GuiState, message: &GuestMessage) {
@@ -77,7 +112,37 @@ pub fn taken(gui: &mut GuiState, message: &GuestMessage) {
         WM_KEYUP | WM_SYSKEYUP => false,
         _ => return,
     };
-    change(&mut gui.keys, message_key(message), down, true);
+    // (What it was queued with. The window may be another by now, the
+    // one that had the keyboard destroyed.)
+    let same = |q: &super::QueuedKey| (q.message.message, q.message.wparam, q.message.lparam) == (message.message, message.wparam, message.lparam);
+    let queued = gui.queued_keys.iter().position(same).and_then(|at| gui.queued_keys.remove(at));
+    if gui.queue.is_empty() {
+        gui.queued_keys.clear();
+    }
+    // A key a program typed: the side it was queued with.
+    let key = queued.and_then(|q| q.side).unwrap_or_else(|| message_key(message));
+    change(&mut gui.keys, key, down, true);
+    // A key-down: its characters are the ones TranslateMessage gives for
+    // it (`user::post_key_chars`). One never asked about is forgotten
+    // with its characters once enough keys came after it.
+    if let Some(press) = queued.map(|q| q.press).filter(|&press| down && press != 0) {
+        gui.taken_presses.push_back((*message, press));
+        while gui.taken_presses.len() > TAKEN_PRESSES {
+            if let Some((_, old)) = gui.taken_presses.pop_front() {
+                gui.pending_chars.retain(|c| c.key != old);
+            }
+        }
+    }
+}
+
+/// The key press of the key-down `hwnd` took (with `lparam`; None: any
+/// of its) whose characters TranslateMessage is asked for now: the
+/// latest such key-down taken and not asked about yet, which this asks
+/// about. None: no such key-down was taken from the input (a message
+/// the program made, or the tests').
+pub fn translated(gui: &mut GuiState, hwnd: u32, lparam: Option<u32>) -> Option<u32> {
+    let at = gui.taken_presses.iter().rposition(|(m, _)| m.hwnd == hwnd && lparam.is_none_or(|l| m.lparam == l))?;
+    gui.taken_presses.remove(at).map(|(_, press)| press)
 }
 
 /// `vk` down or up in `keys`. A Shift, Ctrl or Alt of one side changes
@@ -245,5 +310,106 @@ mod tests {
         let mut keys = [0u8; 256];
         keys[0x11] = 0x81;
         assert_eq!((side_state(&keys, 0xA2), side_state(&keys, 0xA3)), (Some(0x81), Some(0)));
+    }
+
+    /// #848: for a key SendInput typed, GetKeyState's side is the
+    /// extended flag's, GetAsyncKeyState's the key's. The six cases of
+    /// windows-oracle run 50322233212 where they differ (its cases 2, 4,
+    /// a, b, 10, 11), each (wVk, KEYEVENTF_EXTENDEDKEY) with Windows'
+    /// "inj-state" answers: GetKeyState of the key, its left and its
+    /// right form, then GetAsyncKeyState of the three.
+    #[test]
+    fn a_typed_keys_side_is_its_extended_flags_for_get_key_state() {
+        let windows: [(u32, bool, [bool; 6]); 9] = [
+            (0x10, true, [true, false, true, true, true, false]),
+            (0xA0, true, [true, false, true, true, true, false]),
+            (0xA2, true, [true, false, true, true, true, false]),
+            (0xA3, false, [true, true, false, true, false, true]),
+            (0xA4, true, [true, false, true, true, true, false]),
+            (0xA5, false, [true, true, false, true, false, true]),
+            // And where they agree: the right Shift without the flag, a
+            // left key without, a right one with.
+            (0xA1, false, [true, false, true, true, false, true]),
+            (0xA2, false, [true, true, false, true, true, false]),
+            (0xA5, true, [true, false, true, true, false, true]),
+        ];
+        for (key, extended, expected) in windows {
+            let mut gui = GuiState::default();
+            let vk = generic(key);
+            // (As `user::route_input` queues it: the lParam as given, the
+            // extended bit never Shift's.)
+            let message = GuestMessage { hwnd: 1, message: WM_KEYDOWN, wparam: vk, lparam: 1 | u32::from(extended && vk != 0x10) << 24 };
+            routed(&mut gui, key, true);
+            gui.queue.push_back(message);
+            queued(&mut gui, &message, given_side(key, extended), 0);
+            assert!(gui.keys[vk as usize] & 0x80 == 0, "not taken yet");
+            gui.queue.pop_front();
+            taken(&mut gui, &message);
+            let (left, right) = (sided(vk, false) as usize, sided(vk, true) as usize);
+            let down = |keys: &[u8], at: usize| side_state(keys, at).unwrap_or(keys[at]) & 0x80 != 0;
+            let state = [down(&gui.keys, vk as usize), down(&gui.keys, left), down(&gui.keys, right), down(&gui.async_keys, vk as usize), down(&gui.async_keys, left), down(&gui.async_keys, right)];
+            assert_eq!(state, expected, "vk {key:#x} extended {extended}");
+            assert!(gui.queued_keys.is_empty());
+            // Let go the same way: both states are up again.
+            let up = GuestMessage { message: WM_KEYUP, lparam: message.lparam | 0xC000_0000, ..message };
+            routed(&mut gui, key, false);
+            queued(&mut gui, &up, given_side(key, extended), 0);
+            taken(&mut gui, &up);
+            assert!([vk as usize, left, right].iter().all(|&at| gui.keys[at] & 0x80 == 0 && gui.async_keys[at] & 0x80 == 0), "vk {key:#x}");
+        }
+        assert_eq!((given_side(0x41, true), given_side(0x10, false), given_side(0x11, true)), (None, Some(0xA0), Some(0xA3)));
+        // The keyboard's own keys go by their lParam as before; a side
+        // left behind by a message that was never taken is forgotten.
+        let mut gui = GuiState::default();
+        queued(&mut gui, &key_at(WM_KEYDOWN, 0x11, 0, false), Some(0xA3), 0);
+        taken(&mut gui, &key_at(WM_KEYDOWN, 0x11, 0x1D, false));
+        assert_eq!((side_state(&gui.keys, 0xA2), side_state(&gui.keys, 0xA3)), (Some(0x81), Some(0)));
+        assert!(gui.queued_keys.is_empty());
+    }
+
+    /// A key-down taken from the queue is the key press its characters
+    /// wait under: TranslateMessage asks for the latest one taken as the
+    /// message it has, once; a key-down never asked about is forgotten
+    /// with its characters after enough others.
+    #[test]
+    fn a_key_down_taken_is_the_press_its_characters_wait_under() {
+        use crate::win32::PendingChar;
+        let mut gui = GuiState::default();
+        let down = |vk: u32| GuestMessage { hwnd: 1, message: WM_KEYDOWN, wparam: vk, lparam: 1 };
+        // Two keys with the same lParam (typed without a scan code), a
+        // key-up between: queued, then taken in turn.
+        for (press, vk) in [(1, 0x4A), (2, 0x4B)] {
+            let message = down(vk);
+            gui.queue.push_back(message);
+            queued(&mut gui, &message, None, press);
+            gui.pending_chars.push_back(PendingChar { msg: GuestMessage { message: 0x102, ..message }, key: press });
+        }
+        queued(&mut gui, &key(WM_KEYUP, 0x4A), None, 0);
+        assert_eq!(gui.queued_keys.len(), 2, "a key-up with nothing to say is not kept");
+        assert_eq!(translated(&mut gui, 1, Some(1)), None, "none taken yet");
+        let first = gui.queue.pop_front().unwrap();
+        taken(&mut gui, &first);
+        assert_eq!(translated(&mut gui, 1, Some(1)), Some(1));
+        assert_eq!(translated(&mut gui, 1, Some(1)), None, "asked about once");
+        let second = gui.queue.pop_front().unwrap();
+        taken(&mut gui, &second);
+        assert!(gui.queued_keys.is_empty());
+        assert_eq!((translated(&mut gui, 2, None), translated(&mut gui, 1, Some(2))), (None, None), "another window's, another lParam");
+        assert_eq!(translated(&mut gui, 1, None), Some(2));
+        // Never asked about: forgotten, with its characters, once
+        // TAKEN_PRESSES key-downs were taken after it.
+        assert_eq!(gui.pending_chars.len(), 2);
+        for press in 3..=3 + TAKEN_PRESSES as u32 {
+            let message = down(0x41);
+            gui.queue.push_back(message);
+            queued(&mut gui, &message, None, press);
+            if press == 3 {
+                gui.pending_chars.push_back(PendingChar { msg: GuestMessage { message: 0x102, ..message }, key: press });
+            }
+            gui.queue.pop_front();
+            taken(&mut gui, &message);
+        }
+        assert_eq!(gui.taken_presses.len(), TAKEN_PRESSES);
+        assert_eq!(gui.pending_chars.iter().map(|c| c.key).collect::<Vec<_>>(), [1, 2], "press 3's went with it");
     }
 }

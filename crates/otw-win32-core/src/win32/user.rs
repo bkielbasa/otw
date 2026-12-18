@@ -5755,7 +5755,7 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
             shared.gui.queue.push_back(GuestMessage { hwnd: target, message: crate::win32::kbdapi::WM_INPUTLANGCHANGEREQUEST, wparam: flags, lparam: hkl });
             true
         }
-        RawInput::Key { vk, down, ch, origin } => {
+        RawInput::Key { vk, down, ch, origin, given } => {
             let mut shared = ctx.shared.borrow_mut();
             // The program's layout: the key's scan code is where it has
             // the key (#694), and a key the desktop typed ahead in another
@@ -5812,32 +5812,41 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 (true, true) => WM_SYSKEYDOWN,
                 (false, true) => WM_SYSKEYUP,
             };
-            let mut lparam = crate::win32::kbdapi::key_lparam_in(hkl, key);
+            // (A key a program typed: the scan code and extended flag it
+            // gave, #848.)
+            let mut lparam = crate::win32::kbdapi::key_lparam_given(hkl, key, given);
             if alt {
                 lparam |= 1 << 29;
             }
             if !down {
-                lparam |= 0xC000_0000;
+                // (Virtual key 0 has no state: its release tells of no
+                // key that was down, as Windows has it.)
+                lparam |= if vk == 0 { 0x8000_0000 } else { 0xC000_0000 };
             }
-            shared.gui.queue.push_back(GuestMessage {
-                hwnd: target,
-                message,
-                wparam: vk,
-                lparam,
-            });
+            let message = GuestMessage { hwnd: target, message, wparam: vk, lparam };
+            shared.gui.queue.push_back(message);
+            // What the message does not say waits with it. A key a
+            // program typed: GetKeyState's left or right Shift, Ctrl or
+            // Alt goes by the flag, which the lParam need not tell. A
+            // key-down: which key press it is; its characters wait under
+            // it, told from the next key's by it whatever scan code both
+            // have (none, as programs often type them).
+            let side = given.and_then(|(_, extended)| crate::win32::keystate::given_side(key, extended));
+            if down {
+                shared.gui.key_presses = shared.gui.key_presses.wrapping_add(1).max(1);
+            }
+            let key = if down { shared.gui.key_presses } else { 0 };
+            crate::win32::keystate::queued(&mut shared.gui, &message, side, key);
             if down {
                 let char_message = if sys { WM_SYSCHAR } else { WM_CHAR };
                 for ch in chars {
-                    shared.gui.pending_chars.push_back(GuestMessage {
-                        hwnd: target,
-                        message: char_message,
-                        wparam: ch,
-                        lparam,
-                    });
+                    let msg = GuestMessage { hwnd: target, message: char_message, wparam: ch, lparam };
+                    shared.gui.pending_chars.push_back(crate::win32::PendingChar { msg, key });
                 }
                 // A dead key: WM_DEADCHAR (WM_SYSDEADCHAR) with its accent.
                 if let Some(accent) = dead {
-                    shared.gui.pending_chars.push_back(GuestMessage { hwnd: target, message: if sys { WM_SYSDEADCHAR } else { WM_DEADCHAR }, wparam: accent, lparam });
+                    let msg = GuestMessage { hwnd: target, message: if sys { WM_SYSDEADCHAR } else { WM_DEADCHAR }, wparam: accent, lparam };
+                    shared.gui.pending_chars.push_back(crate::win32::PendingChar { msg, key });
                 }
             }
             true
@@ -5849,9 +5858,16 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
 /// (its scan code in `lparam`): the key's message was refused by a
 /// WH_KEYBOARD hook (#801).
 pub fn drop_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: u32) {
-    let same = |m: &GuestMessage| m.hwnd == hwnd && m.lparam & 0x00FF_0000 == lparam & 0x00FF_0000;
+    // (The key-down taken from the input: that key press's.)
+    if let Some(press) = crate::win32::keystate::translated(gui, hwnd, Some(lparam)) {
+        gui.pending_chars.retain(|m| m.key != press);
+        return;
+    }
+    let same = |m: &crate::win32::PendingChar| m.hwnd == hwnd && m.lparam & 0x00FF_0000 == lparam & 0x00FF_0000;
     if let Some(position) = gui.pending_chars.iter().position(same) {
-        while gui.pending_chars.get(position).is_some_and(same) {
+        // (That key press's: not the next key's with the same scan code.)
+        let key = gui.pending_chars[position].key;
+        while gui.pending_chars.get(position).is_some_and(|m| m.key == key && same(m)) {
             gui.pending_chars.remove(position);
         }
     }
@@ -5862,18 +5878,31 @@ pub fn drop_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: u32) 
 /// typed, next in the queue: one, or a dead key's accent and the
 /// character that did not go with it (#715). Whether there were any.
 pub fn post_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: Option<u32>) -> bool {
-    let same = |m: &GuestMessage, lparam: Option<u32>| m.hwnd == hwnd && lparam.is_none_or(|l| m.lparam & 0x00FF_0000 == l & 0x00FF_0000);
+    // The key-down the program took from the input: the characters of
+    // that key press, whichever others wait (an earlier key's that were
+    // never asked for; the next key's, with the same scan code or none).
+    if let Some(press) = crate::win32::keystate::translated(gui, hwnd, lparam) {
+        let chars: Vec<GuestMessage> = gui.pending_chars.iter().filter(|m| m.key == press).map(|m| m.msg).collect();
+        gui.pending_chars.retain(|m| m.key != press);
+        for &message in chars.iter().rev() {
+            gui.posted.push_front(message);
+        }
+        return !chars.is_empty();
+    }
+    let same = |m: &crate::win32::PendingChar, lparam: Option<u32>| m.hwnd == hwnd && lparam.is_none_or(|l| m.lparam & 0x00FF_0000 == l & 0x00FF_0000);
     let Some(position) = gui.pending_chars.iter().position(|m| same(m, lparam)) else {
         return false;
     };
     let first = gui.pending_chars.remove(position).expect("found");
     let mut chars = vec![first];
-    // The key's others: right behind it, from the same key.
-    while gui.pending_chars.get(position).is_some_and(|m| same(m, Some(chars[0].lparam))) {
+    // The key's others: right behind it, from the same key press (the
+    // next key's are its own, though a program's SendInput gave both the
+    // same scan code, or none, #848).
+    while gui.pending_chars.get(position).is_some_and(|m| m.key == first.key && same(m, Some(first.lparam))) {
         chars.push(gui.pending_chars.remove(position).expect("found"));
     }
     for message in chars.into_iter().rev() {
-        gui.posted.push_front(message);
+        gui.posted.push_front(message.msg);
     }
     true
 }
@@ -6674,7 +6703,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
                 shared
                     .gui
                     .input
-                    .push_back(RawInput::Key { vk, down: true, ch, origin: None });
+                    .push_back(RawInput::Key { vk, down: true, ch, origin: None, given: None });
             }
             if parts[0] != "kd" {
                 shared.gui.input.push_back(RawInput::Key {
@@ -6682,6 +6711,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
                     down: false,
                     ch: None,
                     origin: None,
+                    given: None,
                 });
             }
         }
@@ -6694,8 +6724,8 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
             let vk = layout.virtual_key(scan).unwrap_or(0);
             let ch = layout.typed(scan, crate::win32::kbdlayout::Level::default()).map(|t| t.char() as u32);
             let origin = Some(crate::win32::KeyOrigin { hkl, scan, ..Default::default() });
-            shared.gui.input.push_back(RawInput::Key { vk, down: true, ch, origin });
-            shared.gui.input.push_back(RawInput::Key { vk, down: false, ch: None, origin });
+            shared.gui.input.push_back(RawInput::Key { vk, down: true, ch, origin, given: None });
+            shared.gui.input.push_back(RawInput::Key { vk, down: false, ch: None, origin, given: None });
         }
         // `l HKL`: the user switched the keyboard layout (#505).
         "l" => {
@@ -11195,7 +11225,7 @@ mod tests {
 
         // Keys go to the focus's queue: any thread may.
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
-        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: None, origin: None });
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: None, origin: None, given: None });
         assert_eq!(peek(&ctx, &mut vlc), 0, "the key's message is the window's");
         assert!(ctx.shared.borrow().gui.input.is_empty());
         // A window whose thread ended: whoever looks.
@@ -13170,7 +13200,7 @@ mod tests {
         assert_eq!(call(&mut memory, "ReleaseCapture", &[]), 1);
         assert_eq!(call(&mut memory, "GetCapture", &[]), 0);
         for down in [true, false] {
-            assert!(route_input(&ctx, &mut memory, RawInput::Key { vk: 0x20, down, ch: down.then_some(0x20), origin: None }));
+            assert!(route_input(&ctx, &mut memory, RawInput::Key { vk: 0x20, down, ch: down.then_some(0x20), origin: None, given: None }));
         }
         let keys: Vec<(u32, u32, u32)> = std::iter::from_fn(|| fetch_message(&ctx, &mut memory, 0, 0, 0, true, false)).map(|m| (m.hwnd, m.message, m.wparam)).collect();
         assert_eq!(keys, [(0x1008, WM_KEYDOWN, 0x20), (0x1008, WM_KEYUP, 0x20)], "Space to the window with the focus");
@@ -13332,7 +13362,7 @@ mod tests {
         assert_eq!(call(&[0x10, 200, 150], &[move_to(202, 150), move_to(204, 150), up(204, 150)], 1), (1, vec![up(204, 150)]));
         assert_eq!(call(&[0x10, 200, 150], &[move_to(200, 145)], 1), (1, vec![]), "up and out");
         // Esc: FALSE.
-        assert_eq!(call(&[0x10, 200, 150], &[RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None }, move_to(240, 150)], 1), (0, vec![move_to(240, 150)]));
+        assert_eq!(call(&[0x10, 200, 150], &[RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None, given: None }, move_to(240, 150)], 1), (0, vec![move_to(240, 150)]));
         // Another button pressed: FALSE.
         assert_eq!(call(&[0x10, 200, 150], &[RawInput::Button { x: 200, y: 150, button: 1, down: true }], 1).0, 0);
         assert_eq!(ctx.shared.borrow().gui.capture, 0, "the capture let go");
@@ -13404,7 +13434,7 @@ mod tests {
             shared.gui.windows.push(GuestWindow { hwnd: 0x10, visible: true, ..Default::default() });
             shared.gui.focus_hwnd = 0x10;
             for (vk, down) in [(0x11, true), (0x4C, true), (0x4C, false), (0x11, false)] {
-                shared.gui.push_input(RawInput::Key { vk, down, ch: None, origin: None });
+                shared.gui.push_input(RawInput::Key { vk, down, ch: None, origin: None, given: None });
             }
         }
         let state = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str| {
@@ -13745,7 +13775,7 @@ mod tests {
         let mut program = Program::default();
         main_window_with_editor(&ctx, 0);
         for (vk, down) in [(0x12, true), (0x73, true), (0x73, false), (0x12, false)] {
-            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None });
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None, given: None });
         }
         // Alt and F4 down: WM_SYSKEYDOWN, Alt's context bit (29) set and
         // each key's scan code (0x38, 0x3E) in bits 16-23.
@@ -13793,7 +13823,7 @@ mod tests {
         let mut program = Program::default();
         main_window_with_editor(&ctx, 0);
         for (vk, down, ch) in [(0x11, true, None), (0x53, true, Some(0x13)), (0x53, false, None), (0x11, false, None), (0x25, true, None)] {
-            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch, origin: None });
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch, origin: None, given: None });
         }
         let mut seen = Vec::new();
         while let Some(m) = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false) {
@@ -13828,7 +13858,7 @@ mod tests {
         let mut program = Program::default();
         main_window_with_editor(&ctx, 0);
         for (vk, down) in [(0xA1, true), (0xA3, true), (0xA3, false), (0xA1, false), (0xA5, true), (0xA5, false), (0xA0, true), (0xA0, false)] {
-            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None });
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None, given: None });
         }
         let state = |ctx: &ApiContext, program: &mut Program, name: &str, vk: u32| dispatch(ctx, program, &ImportName::ByName(name.into()), &[vk], 0).unwrap().value & 0x8000 != 0;
         let mut seen = Vec::new();
@@ -13851,9 +13881,9 @@ mod tests {
         );
         // The keyboard now: the right Ctrl held with the left one.
         for vk in [0xA2, 0xA3] {
-            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down: true, ch: None, origin: None });
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down: true, ch: None, origin: None, given: None });
         }
-        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0xA2, down: false, ch: None, origin: None });
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0xA2, down: false, ch: None, origin: None, given: None });
         while fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false).is_some() {}
         let held: Vec<u32> = [0x11, 0xA2, 0xA3].into_iter().filter(|&vk| state(&ctx, &mut program, "GetAsyncKeyState", vk)).collect();
         assert_eq!(held, [0x11, 0xA3]);
@@ -13882,7 +13912,7 @@ mod tests {
         assert_eq!(crate::win32::kbdapi::layout(&ctx), GERMAN.hkl());
         assert_eq!(ctx.shared.borrow().gui.shown.layout(), GERMAN.hkl(), "the desktop types in German again");
         assert!(!program.sent.iter().any(|m| m.1 == WM_INPUTLANGCHANGE));
-        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x5A, down: true, ch: Some('z' as u32), origin: None });
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x5A, down: true, ch: Some('z' as u32), origin: None, given: None });
         let key = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYDOWN, true, false).unwrap();
         assert_eq!(key.lparam, 0x0015_0001);
         // Taken (DefWindowProc): Polish, published, WM_INPUTLANGCHANGE to
@@ -13915,9 +13945,9 @@ mod tests {
             let mut shared = ctx.shared.borrow_mut();
             shared.gui.shown.set_layout(POLISH.hkl());
             shared.gui.push_input(RawInput::Layout { hkl: POLISH.hkl(), flags, from: GERMAN.hkl() });
-            shared.gui.push_input(RawInput::Key { vk: 0x59, down: true, ch: Some('y' as u32), origin: ahead(0x15) });
-            shared.gui.push_input(RawInput::Key { vk: 0x59, down: false, ch: None, origin: ahead(0x15) });
-            shared.gui.push_input(RawInput::Key { vk: 0xDB, down: true, ch: Some('[' as u32), origin: ahead(0x1A) });
+            shared.gui.push_input(RawInput::Key { vk: 0x59, down: true, ch: Some('y' as u32), origin: ahead(0x15), given: None });
+            shared.gui.push_input(RawInput::Key { vk: 0x59, down: false, ch: None, origin: ahead(0x15), given: None });
+            shared.gui.push_input(RawInput::Key { vk: 0xDB, down: true, ch: Some('[' as u32), origin: ahead(0x1A), given: None });
         }
         let request = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
         assert_eq!(request.message, WM_INPUTLANGCHANGEREQUEST, "the request comes before the keys");
@@ -13934,7 +13964,7 @@ mod tests {
         // One that takes the switch types what the desktop typed.
         ctx.shared.borrow_mut().gui.pending_chars.clear();
         crate::win32::kbdapi::activate(&ctx, &mut program, POLISH.hkl(), false);
-        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x59, down: true, ch: Some('y' as u32), origin: ahead(0x15) });
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x59, down: true, ch: Some('y' as u32), origin: ahead(0x15), given: None });
         let key = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYDOWN, true, false).unwrap();
         assert_eq!((key.wparam, key.lparam >> 16 & 0xFF), (0x59, 0x15));
         assert_eq!(ctx.shared.borrow().gui.pending_chars.back().map(|m| m.wparam), Some('y' as u32));
@@ -13960,8 +13990,8 @@ mod tests {
             shared.gui.shown.set_layout(POLISH.hkl());
             shared.gui.push_input(RawInput::Layout { hkl: POLISH.hkl(), flags, from: GERMAN.hkl() });
             for (vk, scan, ch) in [(0xBB, 0x0D, '='), (0x45, 0x12, 'e')] {
-                shared.gui.push_input(RawInput::Key { vk, down: true, ch: Some(ch as u32), origin: ahead(scan) });
-                shared.gui.push_input(RawInput::Key { vk, down: false, ch: None, origin: ahead(scan) });
+                shared.gui.push_input(RawInput::Key { vk, down: true, ch: Some(ch as u32), origin: ahead(scan), given: None });
+                shared.gui.push_input(RawInput::Key { vk, down: false, ch: None, origin: ahead(scan), given: None });
             }
         }
         let request = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
@@ -13983,10 +14013,10 @@ mod tests {
         let german = Some(KeyOrigin { hkl: GERMAN.hkl(), scan: 0x2D, ..KeyOrigin::default() });
         {
             let mut shared = ctx.shared.borrow_mut();
-            shared.gui.push_input(RawInput::Key { vk: 0xBB, down: true, ch: Some('=' as u32), origin: ahead(0x0D) });
+            shared.gui.push_input(RawInput::Key { vk: 0xBB, down: true, ch: Some('=' as u32), origin: ahead(0x0D), given: None });
             // The accent of a dead key the desktop held in Polish: gone.
-            shared.gui.push_input(RawInput::Key { vk: VK_PACKET, down: true, ch: Some('~' as u32), origin: ahead(0) });
-            shared.gui.push_input(RawInput::Key { vk: 0x58, down: true, ch: Some('x' as u32), origin: german });
+            shared.gui.push_input(RawInput::Key { vk: VK_PACKET, down: true, ch: Some('~' as u32), origin: ahead(0), given: None });
+            shared.gui.push_input(RawInput::Key { vk: 0x58, down: true, ch: Some('x' as u32), origin: german, given: None });
         }
         while fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false).is_some() {}
         let chars: Vec<(u32, u32)> = ctx.shared.borrow().gui.pending_chars.iter().map(|m| (m.message, m.wparam)).collect();
@@ -14406,7 +14436,7 @@ mod tests {
         gui.cursor = (5, 6);
         assert_eq!(script_pointer(&gui), (5, 6), "nothing queued: the cursor");
         gui.input.push_back(RawInput::Move { x: 630, y: 70 });
-        gui.input.push_back(RawInput::Key { vk: 27, down: true, ch: None, origin: None });
+        gui.input.push_back(RawInput::Key { vk: 27, down: true, ch: None, origin: None, given: None });
         assert_eq!(script_pointer(&gui), (630, 70), "a key after the move does not move it");
         gui.input.push_back(RawInput::Button { x: 7, y: 8, button: 0, down: true });
         assert_eq!(script_pointer(&gui), (7, 8));
@@ -14899,9 +14929,9 @@ mod tests {
         /// A key pressed and (unless `held`) let go, as raw input.
         fn key(&mut self, vk: u32, ch: u32, held: bool) {
             let mut shared = self.ctx.shared.borrow_mut();
-            shared.gui.push_input(crate::win32::RawInput::Key { vk, down: true, ch: Some(ch), origin: None });
+            shared.gui.push_input(crate::win32::RawInput::Key { vk, down: true, ch: Some(ch), origin: None, given: None });
             if !held {
-                shared.gui.push_input(crate::win32::RawInput::Key { vk, down: false, ch: None, origin: None });
+                shared.gui.push_input(crate::win32::RawInput::Key { vk, down: false, ch: None, origin: None, given: None });
             }
         }
 
@@ -15067,7 +15097,7 @@ mod tests {
             scene.focus(form, control);
             let up = GuestMessage { hwnd: control, message: WM_KEYUP, wparam: 0x1B, lparam: 0xC001_0001 };
             scene.ctx.shared.borrow_mut().gui.queue.push_back(up);
-            scene.ctx.shared.borrow_mut().gui.pending_chars.push_back(GuestMessage { message: WM_CHAR, ..up });
+            scene.ctx.shared.borrow_mut().gui.pending_chars.push_back(GuestMessage { message: WM_CHAR, ..up }.into());
             scene.call(false, "DestroyWindow", &[if destroy_form { form } else { control }]);
             assert_eq!(scene.call(true, "PeekMessageA", &[DQ_MSG, 0, 0, 0, 1]), 0, "not thread B's");
             let gui = &scene.ctx.shared.borrow().gui;
@@ -15271,10 +15301,10 @@ mod tests {
         assert_eq!(queued(&ctx, &LEAVES), [], "the pointer is over it");
         // Moves not yet routed are dropped: they would bring it back.
         ctx.shared.borrow_mut().gui.input.push_back(RawInput::Move { x: 410, y: 300 });
-        ctx.shared.borrow_mut().gui.input.push_back(RawInput::Key { vk: 0x41, down: true, ch: None, origin: None });
+        ctx.shared.borrow_mut().gui.input.push_back(RawInput::Key { vk: 0x41, down: true, ch: None, origin: None, given: None });
         assert!(pointer_left_program(&mut ctx.shared.borrow_mut().gui));
         assert_eq!(queued(&ctx, &LEAVES), [(0x10, WM_MOUSELEAVE)]);
-        assert_eq!(ctx.shared.borrow().gui.input, [RawInput::Key { vk: 0x41, down: true, ch: None, origin: None }]);
+        assert_eq!(ctx.shared.borrow().gui.input, [RawInput::Key { vk: 0x41, down: true, ch: None, origin: None, given: None }]);
         // A WM_MOUSEMOVE the program takes only now asks again: the
         // pointer is elsewhere, so the leave comes at once.
         ctx.shared.borrow_mut().gui.queue.clear();

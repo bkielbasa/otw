@@ -948,7 +948,7 @@ mod tests {
     use super::*;
 
     fn key(vk: u32, down: bool) -> RawInput {
-        RawInput::Key { vk, down, ch: None, origin: None }
+        RawInput::Key { vk, down, ch: None, origin: None, given: None }
     }
 
     #[test]

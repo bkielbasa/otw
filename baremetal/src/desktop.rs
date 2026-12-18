@@ -40,6 +40,9 @@ struct Input8042 {
     /// The right Alt went down as AltGr: programs got a Ctrl with it,
     /// which goes up with it (#505).
     altgr_ctrl: bool,
+    /// The scan code and extended flag of the key a program typed
+    /// (SendInput) while the desktop carries it out (`injected_key`).
+    given: Given,
     /// Ctrl+Alt+Del, by the keys as pressed: no hook takes it (#814).
     secure: crate::keymap::SecureAttention,
     /// The buttons as the mice's last report had them: a report's
@@ -110,14 +113,18 @@ enum HeldEvent {
     /// decided anything about it: the shell's shortcuts and the Win key
     /// go past the hooks too, as on Windows. `injected`: one a program
     /// typed (SendInput, keybd_event), carried out as the keyboard's
-    /// (#831).
-    Key { code: u8, extended: bool, injected: bool },
+    /// (#831), with the scan code and KEYEVENTF_EXTENDEDKEY it gave
+    /// (`RawInput::Key`'s `given`, #848).
+    Key { code: u8, extended: bool, injected: Option<Given> },
     /// The mouse's, one event each (`llhook::report_events`), before
     /// the shell or a program has it: taskbar clicks too. A relative
     /// move with how far it goes: from where the pointer is when its
     /// turn comes (`llhook::place`, #832).
     Mouse(RawInput, Option<(i32, i32)>),
 }
+
+/// The scan code and extended flag a program typed a key with.
+type Given = Option<(u8, bool)>;
 
 static HELD: otw_vm::platform::sync::Mutex<llhook::Held<HeldEvent>> = otw_vm::platform::sync::Mutex::new(llhook::Held::new());
 
@@ -440,6 +447,7 @@ pub fn run(system: &System) -> ! {
             logo: crate::keymap::LogoKey::default(),
             alt_tab: crate::keymap::AltTab::default(),
             altgr_ctrl: false,
+            given: None,
             extended: false,
             secure: crate::keymap::SecureAttention::default(),
             reported_buttons: 0,
@@ -1078,7 +1086,7 @@ impl Desktop {
             return;
         }
         for (vk, down, ch) in [(VK_CONTROL, true, None), (VK_V, true, Some(0x16)), (VK_V, false, None), (VK_CONTROL, false, None)] {
-            self.to_program(RawInput::Key { vk, down, ch, origin: None });
+            self.to_program(RawInput::Key { vk, down, ch, origin: None, given: None });
         }
     }
 
@@ -1512,8 +1520,8 @@ impl Desktop {
                     self.route(id, event);
                     false
                 }
-                HeldEvent::Key { code, extended, injected: false } => self.key_now(code, extended),
-                HeldEvent::Key { code, extended, injected: true } => self.injected_key(code, extended),
+                HeldEvent::Key { code, extended, injected: None } => self.key_now(code, extended),
+                HeldEvent::Key { code, extended, injected: Some(given) } => self.injected_key(code, extended, given),
                 HeldEvent::Mouse(event, _) => self.mouse_event(event),
             };
             self.hooks_asked.set(false);
@@ -1552,7 +1560,7 @@ impl Desktop {
         let handled = self.shell.key(key, mods);
         if program_had_it {
             for (vk, down) in otw_vm::shell::launcher::keys_after_shortcut(mods, self.shell.wants_keyboard()) {
-                self.to_program(RawInput::Key { vk, down, ch: None, origin: None });
+                self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
             }
         }
         handled
@@ -1979,8 +1987,8 @@ impl Desktop {
         }
         // (The hooks get the left or right Shift, Ctrl, Alt and logo key
         // and the key's own scan code, #830.)
-        let event = self.input.keyboard.sided_key(scan, extended).map(|vk| (RawInput::Key { vk, down: !released, ch: None, origin: None }, Info { key: Some((u16::from(scan), extended)), ..Info::default() }));
-        if self.hold(HeldEvent::Key { code, extended, injected: false }, event) {
+        let event = self.input.keyboard.sided_key(scan, extended).map(|vk| (RawInput::Key { vk, down: !released, ch: None, origin: None, given: None }, Info { key: Some((u16::from(scan), extended)), ..Info::default() }));
+        if self.hold(HeldEvent::Key { code, extended, injected: None }, event) {
             return false;
         }
         self.key_now(code, extended)
@@ -1997,10 +2005,14 @@ impl Desktop {
     fn injected(&mut self, event: RawInput, info: Info) -> bool {
         match self.input.keyboard.injected(&event) {
             crate::keymap::Injected::Key { code, extended } => {
-                if self.hold(HeldEvent::Key { code, extended, injected: true }, Some((event, info))) {
+                let given = match event {
+                    RawInput::Key { given, .. } => given,
+                    _ => None,
+                };
+                if self.hold(HeldEvent::Key { code, extended, injected: Some(given) }, Some((event, info))) {
                     return false;
                 }
-                self.injected_key(code, extended)
+                self.injected_key(code, extended, given)
             }
             crate::keymap::Injected::Mouse => {
                 let mut event = event;
@@ -2023,14 +2035,18 @@ impl Desktop {
     /// A key a program typed, carried out as the keyboard's. Ctrl+Alt+Del
     /// is the keyboard's alone (no program can type Windows' secure
     /// attention sequence): typed, its Del is a key for the program with
-    /// the keyboard.
-    fn injected_key(&mut self, code: u8, extended: bool) -> bool {
+    /// the keyboard. The program that gets it gets it with the scan code
+    /// and extended flag `given` (its message's lParam, #848).
+    fn injected_key(&mut self, code: u8, extended: bool, given: Given) -> bool {
         let mods = self.input.keyboard.mods;
         if code & 0x7F == 0x53 && mods.ctrl && mods.alt {
-            self.to_program(RawInput::Key { vk: 0x2E, down: code & 0x80 == 0, ch: None, origin: None });
+            self.to_program(RawInput::Key { vk: 0x2E, down: code & 0x80 == 0, ch: None, origin: None, given });
             return false;
         }
-        self.key_now(code, extended)
+        self.input.given = given;
+        let changed = self.key_now(code, extended);
+        self.input.given = None;
+        changed
     }
 
     /// A key, carried out; then the layout switch it asked for, if it
@@ -2122,7 +2138,7 @@ impl Desktop {
                 // so Alt alone does not open its menu bar.
                 if !self.shell.switcher_open() && self.has_programs() && !self.shell.wants_keyboard() {
                     for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
-                        self.to_program(RawInput::Key { vk, down, ch: None, origin: None });
+                        self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
                     }
                 }
                 let changed = self.shell.switcher_tab(back);
@@ -2149,7 +2165,7 @@ impl Desktop {
         if let Some(key) = launcher_key {
             if self.has_programs() && !self.shell.wants_keyboard() {
                 for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
-                    self.to_program(RawInput::Key { vk, down, ch: None, origin: None });
+                    self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
                 }
             }
             return self.shell.key(key, mods);
@@ -2157,7 +2173,7 @@ impl Desktop {
         // A program's drag hears Esc, Ctrl, Shift and Alt (#516).
         if let Some(id) = drag_program() {
             if let Some(vk) = self.input.keyboard.virtual_key(scan, extended) {
-                self.to_program_id(id, RawInput::Key { vk, down: !released, ch: None, origin: None });
+                self.to_program_id(id, RawInput::Key { vk, down: !released, ch: None, origin: None, given: None });
             }
             return false;
         }
@@ -2186,7 +2202,7 @@ impl Desktop {
                 let altgr_key = scan == 0x38 && extended;
                 if altgr_key && !released && self.input.keyboard.right_alt_is_altgr() {
                     self.input.altgr_ctrl = true;
-                    self.to_program(RawInput::Key { vk: 0xA2, down: true, ch: None, origin: None });
+                    self.to_program(RawInput::Key { vk: 0xA2, down: true, ch: None, origin: None, given: None });
                 }
                 // A dead key types nothing yet; one the next key does not
                 // go with types before it (VK_PACKET, as SendInput's
@@ -2197,16 +2213,16 @@ impl Desktop {
                 // #715.)
                 if let Some(before) = typing.before {
                     let origin = Some(KeyOrigin { hkl: self.input.keyboard.layout().hkl(), ..KeyOrigin::default() });
-                    self.to_program(RawInput::Key { vk: 0xE7, down: true, ch: Some(before), origin });
-                    self.to_program(RawInput::Key { vk: 0xE7, down: false, ch: None, origin });
+                    self.to_program(RawInput::Key { vk: 0xE7, down: true, ch: Some(before), origin, given: None });
+                    self.to_program(RawInput::Key { vk: 0xE7, down: false, ch: None, origin, given: None });
                 }
                 // Where it came from: a program that refused a switch and
                 // has another layout when it takes it types it in its own
                 // (#702).
                 let origin = self.input.keyboard.origin(scan, extended);
-                self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch, origin });
+                self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch, origin, given: self.input.given });
                 if altgr_key && released && core::mem::take(&mut self.input.altgr_ctrl) {
-                    self.to_program(RawInput::Key { vk: 0xA2, down: false, ch: None, origin: None });
+                    self.to_program(RawInput::Key { vk: 0xA2, down: false, ch: None, origin: None, given: None });
                 }
                 if !released && crate::profile::on() {
                     self.key_at.get_or_insert(apic::now_us());

@@ -262,7 +262,8 @@ fn low_level_hooks_and_key_states_tell_left_from_right() {
 /// get for keys typed with SendInput. `HOOKS.EXE inject` drives itself: a
 /// WH_KEYBOARD_LL hook on a second thread, a window with the focus, and
 /// 61 KEYBDINPUTs typed down and up ("inj-case N VK SCAN FLAGS"): the
-/// hook's "inj-ll MSG VK SCAN FLAGS", the window's "inj-wnd MSG WPARAM",
+/// hook's "inj-ll MSG VK SCAN FLAGS", the window's "inj-wnd MSG WPARAM
+/// LPARAM",
 /// and for Shift, Ctrl and Alt "inj-state VK G L R AG AL AR" while the
 /// key is down (GetKeyState of the key without a side, the left and the
 /// right one, then GetAsyncKeyState of the three).
@@ -272,11 +273,11 @@ fn low_level_hooks_and_key_states_tell_left_from_right() {
 /// windows-latest runner, image windows-2025-vs2026 20261213.340.1,
 /// scripts/windows-oracle/guests.py), run
 /// https://github.com/bkielbasa/otw/actions/runs/50322233212; the 32-bit
-/// and the 64-bit program printed the same. Two things OTW does not do
-/// as Windows yet (#848) are left out of the comparison, and
-/// said so below: the window message's lParam (Windows puts wScan and
-/// KEYEVENTF_EXTENDEDKEY there too; here it is the key's own), and
-/// GetKeyState's side where the flag and the key named disagree.
+/// and the 64-bit program printed the same. The window message's lParam
+/// has wScan and KEYEVENTF_EXTENDEDKEY as the program gave them (never
+/// Shift's), and GetKeyState tells the left key from the right by that
+/// flag while the hook and GetAsyncKeyState have the key named (#848:
+/// cases 2, 4, a, b, 10, 11).
 #[test]
 #[ignore = "runs a guest program in the headless runner: `make test-real`"]
 fn a_hook_gets_sendinputs_keys_as_on_windows() {
@@ -362,32 +363,7 @@ fn a_hook_gets_sendinputs_keys_as_on_windows() {
         "inj-case 3d 0 0 0", "inj-ll 100 0 0 10", "inj-wnd 100 0 1", "inj-ll 101 0 0 90", "inj-wnd 101 0 80000001",
         "done",
     ];
-    // GetKeyState tells the side by the message's extended bit on
-    // Windows (VK_SHIFT, VK_LSHIFT, VK_LCONTROL, VK_LMENU with
-    // KEYEVENTF_EXTENDEDKEY: the right key; VK_RCONTROL, VK_RMENU without
-    // it: the left one) while the hook and GetAsyncKeyState have the key
-    // named. OTW's key message has the side of the key named: in these
-    // cases its GetKeyState says what GetAsyncKeyState says (#848).
-    const KEY_STATE_AS_ASYNC: [&str; 6] = ["2", "4", "a", "b", "10", "11"];
-    let mut expected = Vec::new();
-    let mut case = "";
-    for line in windows {
-        let words: Vec<&str> = line.split(' ').collect();
-        match words[0] {
-            "inj-case" => case = words[1],
-            // (The lParam: not compared.)
-            "inj-wnd" => {
-                expected.push(words[..3].join(" "));
-                continue;
-            }
-            "inj-state" if KEY_STATE_AS_ASYNC.contains(&case) => {
-                expected.push(format!("inj-state {} {} {}", words[1], words[5..8].join(" "), words[5..8].join(" ")));
-                continue;
-            }
-            _ => {}
-        }
-        expected.push(line.to_string());
-    }
+    let expected: Vec<String> = windows.iter().map(|line| line.to_string()).collect();
     for (exe, bytes) in [("HOOKS.EXE", HOOKS_EXE), ("HOOKS32.EXE", HOOKS32_EXE)] {
         let drive = test_dir::TestDir::new(&format!("hooks-inject-{exe}"));
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
@@ -410,7 +386,7 @@ fn a_hook_gets_sendinputs_keys_as_on_windows() {
             .lines()
             .map(str::trim)
             .filter(|l| l.starts_with("inj-") || *l == "done")
-            .map(|l| if l.starts_with("inj-wnd ") { l.split(' ').take(3).collect::<Vec<_>>().join(" ") } else { l.to_string() })
+            .map(str::to_string)
             .collect();
         // The hook is called on its own thread as each key is typed, the
         // window takes the key when its loop gets to it: each in its

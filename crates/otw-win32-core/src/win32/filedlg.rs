@@ -2225,8 +2225,8 @@ mod tests {
         let mut shared = ctx.shared.borrow_mut();
         for unit in text.encode_utf16() {
             let (vk, ch) = if unit == u16::from(b'\n') { (0x0D, 13) } else { (0, u32::from(unit)) };
-            shared.gui.input.push_back(crate::win32::RawInput::Key { vk, down: true, ch: Some(ch), origin: None });
-            shared.gui.input.push_back(crate::win32::RawInput::Key { vk, down: false, ch: None, origin: None });
+            shared.gui.input.push_back(crate::win32::RawInput::Key { vk, down: true, ch: Some(ch), origin: None, given: None });
+            shared.gui.input.push_back(crate::win32::RawInput::Key { vk, down: false, ch: None, origin: None, given: None });
         }
         shared.gui.script = Some(["t 30"].map(String::from).into());
     }

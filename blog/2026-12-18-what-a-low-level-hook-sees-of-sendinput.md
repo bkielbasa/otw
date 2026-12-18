@@ -1,7 +1,7 @@
 ---
 title: "What a low-level keyboard hook really sees of SendInput: an unfilled scan code, a Shift that will not turn right, and two key states that disagree"
 date: 2026-12-18
-issue: [840]
+issue: [840, 848]
 tags: [input, user32, testing]
 description: "Measured on Windows Server 2025: KBDLLHOOKSTRUCT's scanCode and LLKHF_EXTENDED are whatever the caller of SendInput gave, VK_SHIFT with KEYEVENTF_EXTENDEDKEY stays the left Shift, and GetKeyState and GetAsyncKeyState can name different sides for the same key."
 ---
@@ -101,10 +101,17 @@ given to the hook as they are, and the side is chosen by the rules in the
 table. The measuring program is one of the project's own test programs, so
 the same binary runs under the implementation, and the test expects the
 lines Windows printed, verbatim; a unit test holds the 61 cases as a table
-for the function that turns a `KEYBDINPUT` into an event. Two things are
-still different, written into the test as exceptions with their issue: the
-window message's `lParam` and, with it, `GetKeyState`'s side in the rows
-marked bold above.
+for the function that turns a `KEYBDINPUT` into an event.
+
+The window message took a second step. Its `lParam` is now built from the
+same two things the caller gave, and `GetKeyState`'s side follows the
+flag. One detail made that more than a formula: a Shift's message never
+has the extended bit, yet `GetKeyState` still says "right" for `VK_SHIFT`
+with `KEYEVENTF_EXTENDEDKEY`, and `VK_LSHIFT` with the right Shift's scan
+code (0x36) in its `lParam` is still the left one. So the side cannot be
+read back from the message: it has to travel beside it in the input queue
+and be applied when the message is taken. The test now compares every
+line, the `lParam`s and the bold rows included.
 
 ## What it teaches
 

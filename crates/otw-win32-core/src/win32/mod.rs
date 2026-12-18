@@ -831,6 +831,12 @@ pub enum RawInput {
         down: bool,
         ch: Option<u32>,
         origin: Option<KeyOrigin>,
+        /// The scan code (wScan's low byte, 0 when it gave none) and
+        /// KEYEVENTF_EXTENDEDKEY a program typed it with (SendInput,
+        /// keybd_event): its key message's lParam has those, not the
+        /// key's own in the layout, and GetKeyState tells the left key
+        /// from the right by that flag (#848). None: the keyboard's.
+        given: Option<(u8, bool)>,
     },
     /// The mouse wheel turned with the pointer at (x, y): `delta` in
     /// WHEEL_DELTA (120) units a notch, positive away from the user (or to
@@ -866,6 +872,43 @@ pub struct MouseHover {
     pub hit: i32,
     /// When the message is due (ticks).
     pub due: u64,
+}
+
+/// A key message in the input queue with what its lParam does not say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QueuedKey {
+    pub message: GuestMessage,
+    /// The left or right Shift, Ctrl or Alt GetKeyState takes it for
+    /// (VK_LSHIFT ... VK_RMENU), where a program gave the key's lParam.
+    pub side: Option<u32>,
+    /// A key-down's key press (`GuiState::key_presses` then); 0: none.
+    pub press: u32,
+}
+
+/// A character a key typed, waiting for TranslateMessage of its
+/// key-down (WM_CHAR, WM_DEADCHAR and their SYS forms), and which key
+/// press typed it (`GuiState::key_presses` then): the characters of one
+/// key go together, and two keys' are told apart by it, not by the scan
+/// code in their lParam, which a program's SendInput may give both the
+/// same (0 when it gives none, #848).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingChar {
+    pub msg: GuestMessage,
+    pub key: u32,
+}
+
+impl core::ops::Deref for PendingChar {
+    type Target = GuestMessage;
+    fn deref(&self) -> &GuestMessage {
+        &self.msg
+    }
+}
+
+impl From<GuestMessage> for PendingChar {
+    /// (A character queued without its key: the tests'.)
+    fn from(msg: GuestMessage) -> Self {
+        Self { msg, key: 0 }
+    }
 }
 
 /// Where a typed key's virtual key and character came from (#702): the
@@ -963,6 +1006,16 @@ pub struct GuiState {
     pub windows: Vec<GuestWindow>,
     pub classes: Vec<GuestClass>,
     pub queue: VecDeque<GuestMessage>,
+    /// What the key messages in `queue` do not say themselves, in the
+    /// queue's order (`keystate::queued`, `taken`): which key press a
+    /// WM_KEYDOWN is (its characters wait in `pending_chars` under it),
+    /// and for a key a program typed which Shift, Ctrl or Alt
+    /// GetKeyState takes it for (#848).
+    pub queued_keys: VecDeque<QueuedKey>,
+    /// The key-downs taken from the queue whose characters were not
+    /// asked for yet (TranslateMessage), the latest last, each with its
+    /// key press.
+    pub taken_presses: VecDeque<(GuestMessage, u32)>,
     pub next_hwnd: u32,
     /// The high bits of this process's window handles (its slot among the
     /// processes, so that a window handle names one window of one process
@@ -1077,7 +1130,9 @@ pub struct GuiState {
     /// shows again (Windows hides the caret while its window paints).
     pub caret_paint: u32,
     /// WM_CHAR messages waiting for TranslateMessage of their key-down.
-    pub pending_chars: VecDeque<GuestMessage>,
+    pub pending_chars: VecDeque<PendingChar>,
+    /// The key presses that became messages so far (`PendingChar::key`).
+    pub key_presses: u32,
     /// Activation requested by the host shell (taskbar click), or by
     /// another process (`SetForegroundWindow`).
     pub pending_activate: Option<u32>,
@@ -1175,6 +1230,8 @@ impl Default for GuiState {
             windows: Vec::new(),
             classes: Vec::new(),
             queue: VecDeque::new(),
+            queued_keys: VecDeque::new(),
+            taken_presses: VecDeque::new(),
             next_hwnd: 0x1000,
             hwnd_high: None,
             quit: false,
@@ -1227,6 +1284,7 @@ impl Default for GuiState {
             caret_blink: caret::BLINK_MS,
             caret_paint: 0,
             pending_chars: VecDeque::new(),
+            key_presses: 0,
             pending_activate: None,
             pending_restore: false,
             display_pending: Vec::new(),
@@ -5290,8 +5348,8 @@ mod tests {
         // program's queue: from when the queue stopped being empty to when
         // the program took the event.
         let mut gui = GuiState::default();
-        gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61), origin: None });
-        gui.push_input(RawInput::Key { vk: 0x41, down: false, ch: None, origin: None });
+        gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61), origin: None, given: None });
+        gui.push_input(RawInput::Key { vk: 0x41, down: false, ch: None, origin: None, given: None });
         assert!(gui.input_since.is_some());
         let _ = input_delay_take();
         std::thread::sleep(std::time::Duration::from_millis(2));

@@ -668,7 +668,7 @@ mod tests {
     fn what_a_program_types_and_clicks_is_the_keyboards_and_the_mouses() {
         let mut k = Keyboard::default();
         let mut logo = LogoKey::default();
-        let key = |vk: u32, down: bool| RawInput::Key { vk, down, ch: None, origin: None };
+        let key = |vk: u32, down: bool| RawInput::Key { vk, down, ch: None, origin: None, given: None };
         // The desktop's steps for an injected key (`Desktop::injected`).
         let mut typed = |k: &mut Keyboard, vk: u32, down: bool| match k.injected(&key(vk, down)) {
             Injected::Key { code, extended } => {
@@ -716,7 +716,7 @@ mod tests {
         }
 
         assert_eq!(k.injected(&key(0x41, false)), Injected::Key { code: 0x9E, extended: false });
-        assert_eq!(k.injected(&RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None }), Injected::Program);
+        assert_eq!(k.injected(&RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None, given: None }), Injected::Program);
         assert_eq!(k.injected(&RawInput::Button { x: 20, y: 590, button: 0, down: true }), Injected::Mouse);
         assert_eq!(k.injected(&RawInput::Move { x: 1, y: 2 }), Injected::Mouse);
         assert_eq!(k.injected(&RawInput::Wheel { x: 1, y: 2, delta: 120, horizontal: false }), Injected::Mouse);
@@ -823,7 +823,7 @@ mod tests {
         // SendInput's VK_MENU, VK_TAB down and up (HOOKS.EXE two's T).
         let mut k = Keyboard::default();
         let mut tab = AltTab::default();
-        let mut typed = |k: &mut Keyboard, vk: u32, down: bool| match k.injected(&RawInput::Key { vk, down, ch: None, origin: None }) {
+        let mut typed = |k: &mut Keyboard, vk: u32, down: bool| match k.injected(&RawInput::Key { vk, down, ch: None, origin: None, given: None }) {
             Injected::Key { code, extended } => {
                 let (scan, released) = (code & 0x7F, code & 0x80 != 0);
                 k.key(scan, extended, released);

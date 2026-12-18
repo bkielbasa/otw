@@ -203,9 +203,10 @@ pub fn raw_message(gui: &GuiState, hwnd: u32, event: &RawInput) -> Option<GuestM
             };
             GuestMessage { hwnd, message, wparam: flags, lparam: client(x, y) }
         }
-        RawInput::Key { vk, down, .. } => {
+        RawInput::Key { vk, down, given, .. } => {
             // (A left or right Shift, Ctrl or Alt: the message's key has
-            // no side, its lParam the side's scan code, #830.)
+            // no side, its lParam the side's scan code, #830; a key a
+            // program typed: the scan code and flag it gave, #848.)
             let key = vk & 0xFF;
             let vk = crate::win32::keystate::generic(key);
             let alt = gui.keys[0x12] & 0x80 != 0;
@@ -215,7 +216,12 @@ pub fn raw_message(gui: &GuiState, hwnd: u32, event: &RawInput) -> Option<GuestM
                 (true, true) => user::WM_SYSKEYDOWN,
                 (false, true) => user::WM_SYSKEYUP,
             };
-            let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), key) | if down { 0 } else { 0xC000_0000 };
+            let lparam = crate::win32::kbdapi::key_lparam_given(crate::win32::kbdlayout::current(), key, given)
+                | match (down, vk) {
+                    (true, _) => 0,
+                    (false, 0) => 0x8000_0000,
+                    (false, _) => 0xC000_0000,
+                };
             GuestMessage { hwnd, message, wparam: vk, lparam }
         }
         RawInput::Wheel { x, y, delta, horizontal } => GuestMessage {
@@ -285,7 +291,10 @@ pub fn move_size_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 /// - the hook's scanCode is wScan's low byte as the program gave it (0
 ///   stays 0: Windows does not look the key's own up), and LLKHF_EXTENDED
 ///   is KEYEVENTF_EXTENDEDKEY; the window's key and the keyboard's state
-///   follow the virtual key;
+///   (GetAsyncKeyState) follow the virtual key;
+/// - the window's key message has the same two in its lParam (the
+///   event's `given`: `kbdapi::key_lparam_given`), and GetKeyState's
+///   left or right key goes by the flag (`keystate::given_side`), #848;
 /// - VK_CONTROL and VK_MENU are the left key's, with
 ///   KEYEVENTF_EXTENDEDKEY the right one's; VK_SHIFT is the left Shift
 ///   whatever the flag, the right one only by its scan code (0x36);
@@ -305,7 +314,8 @@ pub fn injected_key(gui: &GuiState, vk: u16, scan: u16, flags: u32) -> (RawInput
     let extended = flags & 1 != 0; // KEYEVENTF_EXTENDEDKEY
     if flags & 4 != 0 {
         // KEYEVENTF_UNICODE
-        return (RawInput::Key { vk: 0xE7, down, ch: down.then_some(u32::from(scan)), origin: None }, (scan, extended));
+        // (Its message has no scan code: the character is the hook's.)
+        return (RawInput::Key { vk: 0xE7, down, ch: down.then_some(u32::from(scan)), origin: None, given: Some((0, extended)) }, (scan, extended));
     }
     let hkl = match gui.keyboard_layout {
         0 => crate::win32::kbdlayout::current(),
@@ -329,7 +339,7 @@ pub fn injected_key(gui: &GuiState, vk: u16, scan: u16, flags: u32) -> (RawInput
         (vk, scan & 0xFF)
     };
     let ch = down.then(|| crate::win32::kbdapi::key_char_in(hkl, vk as u8, &gui.async_keys)).flatten().and_then(|c| c.ok()).map(u32::from);
-    (RawInput::Key { vk, down, ch, origin: None }, (scan, extended || vk == 0xA1))
+    (RawInput::Key { vk, down, ch, origin: None, given: Some((scan as u8, extended)) }, (scan, extended || vk == 0xA1))
 }
 
 /// One INPUT of SendInput (or a keybd_event, a mouse_event call) as the
@@ -593,7 +603,7 @@ mod tests {
             {
                 let gui = &mut ctx.shared.borrow_mut().gui;
                 gui.queue.push_back(key(user::WM_KEYDOWN, 0x41, 0x001E_0001));
-                gui.pending_chars.push_back(GuestMessage { hwnd: 0x10, message: user::WM_CHAR, wparam: u32::from(b'a'), lparam: 0x001E_0001 });
+                gui.pending_chars.push_back(GuestMessage { hwnd: 0x10, message: user::WM_CHAR, wparam: u32::from(b'a'), lparam: 0x001E_0001 }.into());
                 gui.queue.push_back(GuestMessage { hwnd: 0x10, message: 0x0400, wparam: 0, lparam: 0 });
             }
             assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, remove]), 1);
@@ -707,7 +717,7 @@ mod tests {
             Some(GuestMessage { hwnd: 0x10, message: user::WM_MOUSEMOVE, wparam: 0, lparam: user::make_long(3, 4) })
         );
         assert_eq!(raw_message(gui, 0x10, &RawInput::Button { x: cx, y: cy, button: 0, down: false }).map(|m| m.message), Some(0x0202));
-        let esc = raw_message(gui, 0x10, &RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None }).unwrap();
+        let esc = raw_message(gui, 0x10, &RawInput::Key { vk: 0x1B, down: true, ch: None, origin: None, given: None }).unwrap();
         assert_eq!((esc.message, esc.wparam, esc.lparam & 0xC000_FFFF), (user::WM_KEYDOWN, 0x1B, 1));
         assert_eq!(raw_message(gui, 0x10, &RawInput::Layout { hkl: 0x0409_0409, flags: 0, from: 0 }), None);
         drop(shared);
@@ -754,7 +764,7 @@ mod tests {
         set_hook(&ctx, &mut memory, WH_KEYBOARD_LL, KEYS, 0);
         set_hook(&ctx, &mut memory, WH_MOUSE_LL, MOUSE, 0);
         let hold = |event: RawInput| crate::win32::llhook::hold_or_push(&mut ctx.shared.borrow_mut().gui, event, Default::default());
-        hold(RawInput::Key { vk: 0x41, down: false, ch: None, origin: None });
+        hold(RawInput::Key { vk: 0x41, down: false, ch: None, origin: None, given: None });
         hold(RawInput::Wheel { x: 50, y: 60, delta: -120, horizontal: false });
         assert!(ctx.shared.borrow().gui.input.is_empty(), "held for the hooks");
         // Asked one at a time, as the thread takes its input.
@@ -770,7 +780,7 @@ mod tests {
 
         // Refused: PeekMessage finds nothing, and the key never was.
         memory.answers.insert(KEYS, 1);
-        hold(RawInput::Key { vk: 0x41, down: true, ch: Some(u32::from(b'a')), origin: None });
+        hold(RawInput::Key { vk: 0x41, down: true, ch: Some(u32::from(b'a')), origin: None, given: None });
         assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 0);
         assert!(ctx.shared.borrow().gui.queue.is_empty() && ctx.shared.borrow().gui.pending_chars.is_empty());
         assert!(ctx.shared.borrow().gui.held.is_empty());
@@ -789,7 +799,7 @@ mod tests {
         let mut memory = Hooks { thread, ..Default::default() };
         let mut other = Hooks { thread: hooker, ..Default::default() };
         set_hook(&ctx, &mut other, WH_KEYBOARD_LL, KEYS, 0);
-        crate::win32::llhook::hold_or_push(&mut ctx.shared.borrow_mut().gui, RawInput::Key { vk: 0x52, down: true, ch: Some(u32::from(b'r')), origin: None }, Default::default());
+        crate::win32::llhook::hold_or_push(&mut ctx.shared.borrow_mut().gui, RawInput::Key { vk: 0x52, down: true, ch: Some(u32::from(b'r')), origin: None, given: None }, Default::default());
         assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 0, "held");
         assert!(memory.calls.is_empty(), "not called on the window's thread");
         // The hook's thread looks for messages: its hook runs there.
@@ -848,7 +858,7 @@ mod tests {
         let absolute = injected_events(&gui, Injected::Mouse { dx: 32768, dy: 32768, data: (-120i32) as u32, flags: 0x8001 | 0x800 });
         assert_eq!(absolute, vec![RawInput::Move { x: 400, y: 300 }, RawInput::Wheel { x: 400, y: 300, delta: -120, horizontal: false }]);
         let unicode = injected_events(&gui, Injected::Key { vk: 0, scan: 0x17C, flags: 4 });
-        assert_eq!(unicode, vec![RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None }]);
+        assert_eq!(unicode, vec![RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None, given: Some((0, false)) }]);
         // #831: what the hooks and a desktop are told: injected, the time
         // and dwExtraInfo, and how far a relative move goes (the move
         // alone, not the click with it; not a move to a point).
@@ -958,13 +968,112 @@ mod tests {
         assert_eq!((key(0x10, 0, E), key(0xA3, 0, 0), key(0xA2, 0, E), key(0x10, 0x36, 0)), (0xA0, 0xA3, 0xA2, 0xA1));
     }
 
+    /// #848: the window's key message for a key SendInput typed has the
+    /// scan code and KEYEVENTF_EXTENDEDKEY the program gave in its
+    /// lParam, as measured on Windows Server 2025 (windows-oracle run
+    /// 50322233212, `HOOKS.EXE inject`: its "inj-wnd MSG WPARAM LPARAM"
+    /// of each key going down and up): wScan's low byte in bits 16-23
+    /// (0 when none was given, not the key's own), the flag in bit 24
+    /// but for Shift; Alt's own messages with the context bit going
+    /// down only; virtual key 0 let go without the previous-state bit.
+    #[test]
+    fn a_window_gets_sendinputs_scan_code_and_extended_flag_in_the_lparam() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
+        let thread = 4120;
+        let ctx = with_window(thread);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        let mut memory = Hooks { thread, ..Default::default() };
+        // (wVk, wScan, dwFlags), the press's (message, wParam, lParam),
+        // the release's (message, lParam).
+        #[rustfmt::skip]
+        let windows: &[((u16, u16, u32), (u32, u32, u32), (u32, u32))] = &[
+            ((0x10, 0x0, 0x0), (0x100, 0x10, 0x1), (0x101, 0xc0000001)), ((0x10, 0x0, 0x1), (0x100, 0x10, 0x1), (0x101, 0xc0000001)),
+            ((0xa0, 0x0, 0x0), (0x100, 0x10, 0x1), (0x101, 0xc0000001)), ((0xa0, 0x0, 0x1), (0x100, 0x10, 0x1), (0x101, 0xc0000001)),
+            ((0xa1, 0x0, 0x0), (0x100, 0x10, 0x1), (0x101, 0xc0000001)), ((0xa1, 0x0, 0x1), (0x100, 0x10, 0x1), (0x101, 0xc0000001)),
+            ((0x11, 0x0, 0x0), (0x100, 0x11, 0x1), (0x101, 0xc0000001)), ((0x11, 0x0, 0x1), (0x100, 0x11, 0x1000001), (0x101, 0xc1000001)),
+            ((0xa2, 0x0, 0x0), (0x100, 0x11, 0x1), (0x101, 0xc0000001)), ((0xa2, 0x0, 0x1), (0x100, 0x11, 0x1000001), (0x101, 0xc1000001)),
+            ((0xa3, 0x0, 0x0), (0x100, 0x11, 0x1), (0x101, 0xc0000001)), ((0xa3, 0x0, 0x1), (0x100, 0x11, 0x1000001), (0x101, 0xc1000001)),
+            ((0x12, 0x0, 0x0), (0x104, 0x12, 0x20000001), (0x105, 0xc0000001)), ((0x12, 0x0, 0x1), (0x104, 0x12, 0x21000001), (0x105, 0xc1000001)),
+            ((0xa4, 0x0, 0x0), (0x104, 0x12, 0x20000001), (0x105, 0xc0000001)), ((0xa4, 0x0, 0x1), (0x104, 0x12, 0x21000001), (0x105, 0xc1000001)),
+            ((0xa5, 0x0, 0x0), (0x104, 0x12, 0x20000001), (0x105, 0xc0000001)), ((0xa5, 0x0, 0x1), (0x104, 0x12, 0x21000001), (0x105, 0xc1000001)),
+            ((0x10, 0x2a, 0x0), (0x100, 0x10, 0x2a0001), (0x101, 0xc02a0001)), ((0x10, 0x36, 0x0), (0x100, 0x10, 0x360001), (0x101, 0xc0360001)),
+            ((0xa1, 0x36, 0x0), (0x100, 0x10, 0x360001), (0x101, 0xc0360001)), ((0xa0, 0x36, 0x0), (0x100, 0x10, 0x360001), (0x101, 0xc0360001)),
+            ((0x11, 0x1d, 0x0), (0x100, 0x11, 0x1d0001), (0x101, 0xc01d0001)), ((0x11, 0x1d, 0x1), (0x100, 0x11, 0x11d0001), (0x101, 0xc11d0001)),
+            ((0x12, 0x38, 0x1), (0x104, 0x12, 0x21380001), (0x105, 0xc1380001)), ((0x41, 0x0, 0x0), (0x100, 0x41, 0x1), (0x101, 0xc0000001)),
+            ((0x41, 0x1e, 0x0), (0x100, 0x41, 0x1e0001), (0x101, 0xc01e0001)), ((0x41, 0x55, 0x0), (0x100, 0x41, 0x550001), (0x101, 0xc0550001)),
+            ((0x41, 0x1234, 0x0), (0x100, 0x41, 0x340001), (0x101, 0xc0340001)), ((0x41, 0x9e, 0x0), (0x100, 0x41, 0x9e0001), (0x101, 0xc09e0001)),
+            ((0x41, 0x0, 0x1), (0x100, 0x41, 0x1000001), (0x101, 0xc1000001)), ((0x41, 0x1e, 0x1), (0x100, 0x41, 0x11e0001), (0x101, 0xc11e0001)),
+            ((0xd, 0x0, 0x0), (0x100, 0xd, 0x1), (0x101, 0xc0000001)), ((0xd, 0x1c, 0x1), (0x100, 0xd, 0x11c0001), (0x101, 0xc11c0001)),
+            ((0x25, 0x0, 0x0), (0x100, 0x25, 0x1), (0x101, 0xc0000001)), ((0x25, 0x0, 0x1), (0x100, 0x25, 0x1000001), (0x101, 0xc1000001)),
+            ((0x25, 0x4b, 0x1), (0x100, 0x25, 0x14b0001), (0x101, 0xc14b0001)), ((0x2d, 0x0, 0x0), (0x100, 0x2d, 0x1), (0x101, 0xc0000001)),
+            ((0x64, 0x0, 0x0), (0x100, 0x64, 0x1), (0x101, 0xc0000001)), ((0x9, 0x0, 0x0), (0x100, 0x9, 0x1), (0x101, 0xc0000001)),
+            ((0x0, 0x1e, 0x8), (0x100, 0x41, 0x1e0001), (0x101, 0xc01e0001)), ((0x42, 0x1e, 0x8), (0x100, 0x41, 0x1e0001), (0x101, 0xc01e0001)),
+            ((0x0, 0x2a, 0x8), (0x100, 0x10, 0x2a0001), (0x101, 0xc02a0001)), ((0x0, 0x36, 0x8), (0x100, 0x10, 0x360001), (0x101, 0xc0360001)),
+            ((0x0, 0x36, 0x9), (0x100, 0x0, 0x1360001), (0x101, 0x81360001)), ((0x0, 0x1d, 0x8), (0x100, 0x11, 0x1d0001), (0x101, 0xc01d0001)),
+            ((0x0, 0x1d, 0x9), (0x100, 0x11, 0x11d0001), (0x101, 0xc11d0001)), ((0x0, 0xe01d, 0x8), (0x100, 0x11, 0x1d0001), (0x101, 0xc01d0001)),
+            ((0x0, 0x38, 0x8), (0x104, 0x12, 0x20380001), (0x105, 0xc0380001)), ((0x0, 0x38, 0x9), (0x104, 0x12, 0x21380001), (0x105, 0xc1380001)),
+            ((0x0, 0x1c, 0x8), (0x100, 0xd, 0x1c0001), (0x101, 0xc01c0001)), ((0x0, 0x1c, 0x9), (0x100, 0xd, 0x11c0001), (0x101, 0xc11c0001)),
+            ((0x0, 0x4b, 0x8), (0x100, 0x25, 0x4b0001), (0x101, 0xc04b0001)), ((0x0, 0x4b, 0x9), (0x100, 0x25, 0x14b0001), (0x101, 0xc14b0001)),
+            ((0x0, 0x52, 0x8), (0x100, 0x2d, 0x520001), (0x101, 0xc0520001)), ((0x0, 0x52, 0x9), (0x100, 0x2d, 0x1520001), (0x101, 0xc1520001)),
+            ((0x0, 0x9e, 0x8), (0x100, 0x41, 0x1e0001), (0x101, 0xc01e0001)), ((0x0, 0x7f, 0x8), (0x100, 0xff, 0x7f0001), (0x101, 0xc07f0001)),
+            ((0x0, 0x0, 0x8), (0x100, 0xff, 0x1), (0x101, 0xc0000001)), ((0x0, 0x17c, 0x4), (0x100, 0xe7, 0x1), (0x101, 0xc0000001)),
+            ((0x0, 0x0, 0x0), (0x100, 0x0, 0x1), (0x101, 0x80000001)),
+        ];
+        assert_eq!(windows.len(), 61);
+        for &((vk, scan, flags), press, release) in windows {
+            let mut seen = Vec::new();
+            for flags in [flags, flags | 2] {
+                inject(&ctx, &[(Injected::Key { vk, scan, flags }, 0, 0)]);
+                while call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {
+                    let message = user::read_message(&mut memory, MSG);
+                    if (0x100..=0x105).contains(&message.message) && !matches!(message.message, 0x102 | 0x103) {
+                        seen.push((message.message, message.wparam, message.lparam));
+                    }
+                }
+            }
+            assert_eq!(seen, vec![press, (release.0, press.1, release.1)], "SendInput of vk {vk:#x} scan {scan:#x} flags {flags:#x}");
+        }
+        // The six where GetKeyState's side is not the key's (the flag's)
+        // while GetAsyncKeyState's is: through the queue, as a program
+        // sees them handling the WM_KEYDOWN.
+        for (vk, flags, state, asynchronous) in [(0x10u16, 1u32, 0xA1, 0xA0), (0xA0, 1, 0xA1, 0xA0), (0xA2, 1, 0xA3, 0xA2), (0xA3, 0, 0xA2, 0xA3), (0xA4, 1, 0xA5, 0xA4), (0xA5, 0, 0xA4, 0xA5)] {
+            inject(&ctx, &[(Injected::Key { vk, scan: 0, flags }, 0, 0)]);
+            assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 1);
+            let down = |name: &str, memory: &mut Hooks, key: u32| call(&ctx, memory, name, &[key]) & 0x8000 != 0;
+            for key in [state, asynchronous] {
+                assert_eq!(down("GetKeyState", &mut memory, key), key == state, "GetKeyState({key:#x}) after vk {vk:#x} flags {flags}");
+                assert_eq!(down("GetAsyncKeyState", &mut memory, key), key == asynchronous, "GetAsyncKeyState({key:#x}) after vk {vk:#x} flags {flags}");
+            }
+            inject(&ctx, &[(Injected::Key { vk, scan: 0, flags: flags | 2 }, 0, 0)]);
+            while call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {}
+            assert!(!down("GetKeyState", &mut memory, state) && !down("GetAsyncKeyState", &mut memory, asynchronous));
+        }
+        // Two keys typed without a scan code, both in the queue before
+        // the first is translated: each key's character comes after its
+        // own WM_KEYDOWN (they are not told apart by the lParam's scan
+        // code, which is 0 for both).
+        inject(&ctx, &[(Injected::Key { vk: 0x4A, scan: 0, flags: 0 }, 0, 0), (Injected::Key { vk: 0x4B, scan: 0, flags: 0 }, 0, 0)]);
+        let mut seen = Vec::new();
+        while call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {
+            let message = user::read_message(&mut memory, MSG);
+            seen.push((message.message, message.wparam));
+            call(&ctx, &mut memory, "TranslateMessage", &[MSG]);
+        }
+        assert_eq!(seen, vec![(0x100, 0x4A), (0x102, u32::from(b'j')), (0x100, 0x4B), (0x102, u32::from(b'k'))]);
+        // A modal loop of OTW's takes the key before it is a message:
+        // the same lParam.
+        let gui = GuiState::default();
+        let typed = |vk: u16, scan: u16, flags: u32| raw_message(&gui, 0x10, &injected_key(&gui, vk, scan, flags).0).map(|m| (m.wparam, m.lparam));
+        assert_eq!((typed(0x41, 0, 0), typed(0x25, 0x4B, 1), typed(0xA1, 0, 1), typed(0x41, 0x55, 2)), (Some((0x41, 1)), Some((0x25, 0x014B_0001)), Some((0x10, 1)), Some((0x41, 0xC055_0001))));
+    }
+
     /// A WH_MSGFILTER answer that takes Escape's press, as HOOKS.EXE's.
     fn takes_escape(func: u32, _args: &[u32], msg: &[u8]) -> Option<u32> {
         (func == FILTER && u32_at(msg, 4) == user::WM_KEYDOWN && u32_at(msg, 8) == 0x1B).then_some(1)
     }
 
     fn press(vk: u32) -> [RawInput; 2] {
-        [RawInput::Key { vk, down: true, ch: None, origin: None }, RawInput::Key { vk, down: false, ch: None, origin: None }]
+        [RawInput::Key { vk, down: true, ch: None, origin: None, given: None }, RawInput::Key { vk, down: false, ch: None, origin: None, given: None }]
     }
 
     /// #802 (HOOKS.EXE's P): TrackPopupMenu's loop gives each key to the
@@ -1050,7 +1159,7 @@ mod tests {
             let mut memory = Hooks { thread, answer: Some(Box::new(takes_escape)), ..Default::default() };
             set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
             let key = key(user::WM_KEYDOWN, if taken { 0x1B } else { 0x41 }, 0x0001_0001);
-            ctx.shared.borrow_mut().gui.pending_chars.push_back(GuestMessage { message: user::WM_CHAR, ..key });
+            ctx.shared.borrow_mut().gui.pending_chars.push_back(GuestMessage { message: user::WM_CHAR, ..key }.into());
             crate::win32::controls::dialog_loop_message(&ctx, &mut memory, 0x10, key);
             assert_eq!(memory.calls[0].1[0], MSGF_DIALOGBOX);
             assert_eq!(memory.calls.iter().any(|c| c.0 == PROC), !taken, "taken {taken}");
