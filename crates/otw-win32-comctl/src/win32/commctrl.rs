@@ -359,6 +359,9 @@ const LIST_PAD_CY: i32 = 9;
 const EDGE: i32 = 2;
 /// I_IMAGECALLBACK: the parent names the image.
 const I_IMAGECALLBACK: i32 = -1;
+/// I_IMAGENONE: the button has no image, and in a TBSTYLE_LIST toolbar
+/// no room for one.
+const I_IMAGENONE: i32 = -2;
 const TBN_DROPDOWN: u32 = -710i32 as u32;
 /// The hot button is to change (NMTBHOTITEM); a non-zero answer keeps it.
 const TBN_HOTITEMCHANGE: u32 = -713i32 as u32;
@@ -766,12 +769,19 @@ fn calc_strings(toolbar: &Toolbar, m: &Metrics) -> (i32, i32) {
 
 /// A button's size for a label of `string` (TOOLBAR_MeasureButton): in a
 /// TBSTYLE_LIST toolbar the label beside the image, else below it.
-fn measure_button(m: &Metrics, string: (i32, i32), has_bitmap: bool, valid_list: bool) -> (i32, i32) {
+/// `image_room` is the room a TBSTYLE_LIST button keeps for its image:
+/// the image and that gap, or none at all (`None`). Windows' (#886;
+/// LABELS guests, run 50394543470, both versions of comctl32, a label
+/// 150 wide in DejaVu Sans 16): a BTNS_AUTOSIZE button is 181 wide, its
+/// label and 31, with an image list or without one; one whose image is
+/// I_IMAGENONE 161, its label and 11; TB_GETBUTTONSIZE's width is 177,
+/// the image and the label without the gap between them.
+fn measure_button_with(m: &Metrics, string: (i32, i32), has_bitmap: bool, valid_list: bool, image_room: Option<i32>) -> (i32, i32) {
     let (bw, bh) = m.bitmap;
     if m.list {
         let mut cy = (if has_bitmap { bh } else { 0 }).max(string.1);
         cy += if !valid_list { PAD.1 } else if has_bitmap { PAD.1 } else { LIST_PAD_CY };
-        let mut cx = 2 * EDGE + bw + LIST_GAP;
+        let mut cx = 2 * EDGE + image_room.map_or(0, |gap| bw + gap);
         if string.0 > 0 {
             cx += string.0 + PAD.0;
         }
@@ -790,7 +800,7 @@ fn calc_size(toolbar: &Toolbar, m: &Metrics, rows: i32) -> (i32, i32) {
     if string.1 > 0 {
         string.1 = m.text_height * rows.max(1);
     }
-    let (mut cx, cy) = measure_button(m, string, true, m.images > 0);
+    let (mut cx, cy) = measure_button_with(m, string, true, m.images > 0, Some(0));
     if toolbar.cx_min >= 0 && cx < toolbar.cx_min {
         cx = toolbar.cx_min;
     }
@@ -852,7 +862,8 @@ fn button_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
     // A BTNS_AUTOSIZE button showing a label is as wide as it.
     let width = if button.style & BTNS_AUTOSIZE != 0 && shows_label(toolbar, button) {
         let valid_image = (button.image >= 0 && (button.image as usize) < m.images) || button.image == I_IMAGECALLBACK;
-        measure_button(m, string_size(toolbar, button, m), valid_image, m.images > 0).0
+        let image_room = (button.image != I_IMAGENONE).then_some(LIST_GAP);
+        measure_button_with(m, string_size(toolbar, button, m), valid_image, m.images > 0, image_room).0
     } else {
         toolbar.button_size.0
     };
@@ -999,7 +1010,9 @@ fn text_rect(toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect) -> Rec
         r.right = (r.right - DROPDOWN_ARROW).max(r.left);
     }
     r = Rect::new(r.left + EDGE, r.top, r.right - EDGE, r.bottom);
-    if m.list {
+    if m.list && button.image == I_IMAGENONE {
+        r.left += PAD.0 / 2;
+    } else if m.list {
         r.left += m.bitmap.0 + LIST_GAP + 2;
     } else if m.images > 0 {
         r.top += PAD.1 / 2 + m.bitmap.1 + 1;
@@ -3187,10 +3200,9 @@ mod tests {
 
     /// #730: OtwForms' raw toolbar: TBSTYLE_LIST, no images (I_IMAGENONE),
     /// BTNS_SHOWTEXT | BTNS_AUTOSIZE. Each button is as wide as its label
-    /// beside the (empty) image place: 2 edges, the image's width, the list
-    /// gap, the label and the padding (Wine's TOOLBAR_MeasureButton); the
-    /// toolbar's button size is the widest label's; TB_GETITEMRECT follows.
-    /// Both layouts.
+    /// with no room for an image: 2 edges, the label and the padding
+    /// (Windows, #886); the toolbar's button size is the widest label's
+    /// beside an image; TB_GETITEMRECT follows. Both layouts.
     #[test]
     fn a_list_toolbars_autosize_buttons_are_as_wide_as_their_labels() {
         for ptr in [4u32, 8] {
@@ -3199,17 +3211,17 @@ mod tests {
             let (long, short) = (width_of(&ctx, NAME), width_of(&ctx, "Open"));
             assert!(long > short && short > 0);
             let height = 15.max(13) + PAD.1;
-            assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + LIST_GAP + long + PAD.0, height), "{ptr}: TB_GETBUTTONSIZE");
+            assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + long + PAD.0, height), "{ptr}: TB_GETBUTTONSIZE");
             let first = item_rect(&ctx, &mut memory, hwnd, 0);
-            assert_eq!(first, Rect::new(0, 0, 2 * EDGE + 16 + LIST_GAP + long + PAD.0, height));
-            assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(first.right, 0, first.right + 2 * EDGE + 16 + LIST_GAP + short + PAD.0, height));
+            assert_eq!(first, Rect::new(0, 0, 2 * EDGE + long + PAD.0, height));
+            assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(first.right, 0, first.right + 2 * EDGE + short + PAD.0, height));
             // TBIF_SIZE gives the width as laid out.
             let info = 0x2_4000;
             let view = crate::win32::x64::View::new(&memory, &TBBUTTONINFO, info);
             view.set(&mut memory, 0, TBBUTTONINFO.size(ptr == 8));
             view.set(&mut memory, 1, 0x40);
             toolbar_proc(&ctx, &mut memory, hwnd, 0x43F, 702, info);
-            assert_eq!(view.get32(&mut memory, 6) as i32, 2 * EDGE + 16 + LIST_GAP + short + PAD.0);
+            assert_eq!(view.get32(&mut memory, 6) as i32, 2 * EDGE + short + PAD.0);
         }
     }
 
@@ -3245,15 +3257,15 @@ mod tests {
         toolbar_proc(&ctx, &mut memory, hwnd, 0x454, 0, TBSTYLE_EX_DRAWDDARROWS);
         add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_AUTOSIZE, "Hidden label"), (-2, 2, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Shown")]);
         let with_both = size_of_buttons(&ctx, &mut memory, hwnd);
-        assert_eq!(with_both.0, 2 * EDGE + 16 + LIST_GAP + width_of(&ctx, "Hidden label") + PAD.0);
+        assert_eq!(with_both.0, 2 * EDGE + 16 + width_of(&ctx, "Hidden label") + PAD.0);
         toolbar_proc(&ctx, &mut memory, hwnd, 0x454, TBSTYLE_EX_MIXEDBUTTONS, TBSTYLE_EX_MIXEDBUTTONS);
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x455, 0, 0), TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DRAWDDARROWS, "the mask keeps the others");
-        let shown = 2 * EDGE + 16 + LIST_GAP + width_of(&ctx, "Shown") + PAD.0;
+        let shown = 2 * EDGE + 16 + width_of(&ctx, "Shown") + PAD.0;
         assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).0, shown);
         // The first shows no label: the toolbar's width (no BTNS_AUTOSIZE
         // without a label shown); the second its own.
         assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0).width(), shown);
-        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1).width(), shown);
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1).width(), 2 * EDGE + width_of(&ctx, "Shown") + PAD.0, "I_IMAGENONE: no room for an image");
         let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
         let m = metrics(&ctx, hwnd);
         let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
@@ -4124,7 +4136,7 @@ mod tests {
         let width = crate::win32::ttfont::font_text_width(&ctx, dejavu, &units);
         let height = truetype.text_metrics().height;
         assert!(height > 13);
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + LIST_GAP + width + PAD.0, height + PAD.1));
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + width + PAD.0, height + PAD.1));
         let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
         let m = metrics(&ctx, hwnd);
         let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
@@ -4160,6 +4172,46 @@ mod tests {
         assert_eq!(metrics(&ctx, hwnd).font.width(&ctx, &units), drawn);
         add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_SHOWTEXT | BTNS_AUTOSIZE, "AVATAR To office")]);
         assert_eq!(with_toolbar(&ctx, hwnd, |t| t.buttons[0].label_width), drawn);
+    }
+
+    /// #886, as Windows (LABELS and LABELS6 guests, run 50394543470,
+    /// "nnnnn mm nnnnnn" 150 wide in DejaVu Sans 16, a line of 19): a
+    /// TBSTYLE_LIST toolbar's BTNS_AUTOSIZE button without an image
+    /// (I_IMAGENONE) is its label and 11 wide (161), with or without an
+    /// image list; one with an image its label and 31 (181); both 25
+    /// high; TB_GETBUTTONSIZE is 177 x 25.
+    #[test]
+    fn a_list_toolbars_button_without_an_image_keeps_no_room_for_one() {
+        for images in [false, true] {
+            let (ctx, mut memory, hwnd) = labelled_toolbar(8, TBSTYLE_LIST);
+            let dejavu = font(&ctx, "DejaVu Sans", -16);
+            if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+                eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+                return;
+            }
+            if images {
+                let list = 0x00A1_0004;
+                ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().insert(list, ImageList { width: 16, height: 16, ..Default::default() });
+                toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, list); // TB_SETIMAGELIST
+            }
+            toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, dejavu, 0);
+            const PLAIN: &str = "nnnnn mm nnnnnn";
+            add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_SHOWTEXT | BTNS_AUTOSIZE, PLAIN), (0, 2, BTNS_SHOWTEXT | BTNS_AUTOSIZE, PLAIN), (-2, 3, BTNS_SHOWTEXT | BTNS_AUTOSIZE, "x")]);
+            assert_eq!(with_toolbar(&ctx, hwnd, |t| t.buttons[0].label_width), 150, "DT_CALCRECT's, as on Windows");
+            let (none, image, narrow) = (item_rect(&ctx, &mut memory, hwnd, 0), item_rect(&ctx, &mut memory, hwnd, 1), item_rect(&ctx, &mut memory, hwnd, 2));
+            assert_eq!((none.width(), none.height()), (161, 25), "image list: {images}");
+            assert_eq!((image.width(), image.height()), (181, 25), "image list: {images}");
+            assert_eq!(narrow.width(), 21, "\"x\", 10 wide");
+            assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (177, 25), "image list: {images}");
+            // The label of the one without an image starts near its edge.
+            let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
+            let m = metrics(&ctx, hwnd);
+            let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
+            let at = |index: usize| labels[index].as_ref().unwrap().lines[0].at.0;
+            assert_eq!(at(0) - none.left, EDGE + PAD.0 / 2);
+            assert_eq!(at(1) - image.left, EDGE + 16 + LIST_GAP + 2);
+            assert!(at(0) + 150 <= none.right && at(1) + 150 <= image.right, "the labels inside their buttons");
+        }
     }
 
     /// #885, as Windows (LABELS and LABELS6 guests, run 50394543470,

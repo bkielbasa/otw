@@ -2300,8 +2300,19 @@ const LVSCW_AUTOSIZE: i32 = -1;
 const LVSCW_AUTOSIZE_USEHEADER: i32 = -2;
 /// What Windows adds to the widest text of an autosized column, and to
 /// its header's text.
+/// What LVSCW_AUTOSIZE adds to a subitem column's widest text, to the
+/// first column's (`TRAILING_ITEM_PADDING`), and LVSCW_AUTOSIZE_USEHEADER
+/// to the header's text; a list-mode item's label is its text and
+/// `LIST_LABEL_PADDING` wide; a fitted column of comctl32 version 6 is no
+/// narrower than `FITTED_MINIMUM`. Windows' (#886; LABELS guests, runs
+/// 50394543470 and the one after it: in DejaVu Sans 16 a column fitted to
+/// "nnnnn mm nnnnnn", 150 wide, is 158, to an empty subitem 12, to its
+/// header 162; fitted to "x", 10 wide, 18 in version 5 and 25 in 6).
 const TRAILING_LABEL_PADDING: i32 = 12;
-const TRAILING_HEADER_PADDING: i32 = 11;
+const TRAILING_ITEM_PADDING: i32 = 8;
+const TRAILING_HEADER_PADDING: i32 = 12;
+const LIST_LABEL_PADDING: i32 = 12;
+const FITTED_MINIMUM: i32 = 25;
 
 /// The font a list view measures and draws its text in (#525): a
 /// TrueType WM_SETFONT font (WinForms' Segoe UI 9) with its own face, as
@@ -2679,7 +2690,10 @@ fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, (iw, ih): (i32, i32),
         (Rect::sized(at.left + (at.width() - iw) / 2, at.top + 2, iw, ih), Rect::new(label_left, at.top + ih + 4, label_left + text_width + 4, at.top + ih + 4 + row))
     } else {
         let left = at.left + 2 + iw + 2;
-        (Rect::sized(at.left + 2, at.top + (at.height() - ih) / 2, iw, ih), Rect::new(left, at.top, left + text_width + 4, at.top + at.height()))
+        // (#886; Windows, LABELS guests, run 50394543470: LVIR_LABEL is
+        // its text and 4 wide in small icons, and 12 in a list.)
+        let room = if view == LVS_LIST { LIST_LABEL_PADDING } else { 4 };
+        (Rect::sized(at.left + 2, at.top + (at.height() - ih) / 2, iw, ih), Rect::new(left, at.top, left + text_width + room, at.top + at.height()))
     };
     let select = icon.union(&label);
     ItemRects { bounds: select, icon, label, select, state: None, text: label }
@@ -2753,7 +2767,7 @@ fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, row: i32) -
     }
     debug_assert!(view == LVS_SMALLICON || view == LVS_LIST);
     let (w, h) = image.unwrap_or((16, 16));
-    (w + 4 + widest + 8, (h + 2).max(row))
+    (w + 4 + widest + if view == LVS_LIST { LIST_LABEL_PADDING + 4 } else { 8 }, (h + 2).max(row))
 }
 
 /// An icon view's items: their labels (asked of the parent when it keeps
@@ -2904,12 +2918,17 @@ fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, col
     let (columns, total, owner_data, top, ex_style, small) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.items.len(), list.items.is_virtual(), list.top, list.ex_style, list.images[1]));
     let title = &columns.get(column)?.0;
     let font = ListFont::of(ctx, hwnd);
-    let header = font.width(title) + TRAILING_HEADER_PADDING;
-    // The last column left to right (#605): the rest of the list.
+    // (The header's text as GetTextExtentPoint32W measures it, in both
+    // versions of comctl32: 136 and 12 for "AVATAR To office", #886.)
+    let header = font.extent_width(title) + TRAILING_HEADER_PADDING;
+    // The last column left to right (#605): the rest of the list, of its
+    // window's width (#886: 205 in a list 205 wide whose border leaves a
+    // client area of 203, 165 after a column of 40).
     let (order, _) = column_order(ctx, hwnd, columns.len());
     if mode == LVSCW_AUTOSIZE_USEHEADER && order.last() == Some(&column) {
         let left: i32 = order.iter().take_while(|&&i| i != column).map(|&i| columns[i].1).sum();
-        return Some((client_size(ctx, hwnd).0 - left).max(header));
+        let window = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.width);
+        return Some((window - left).max(header));
     }
     // A virtual list measures the rows shown: the others are its owner's.
     let rows = if owner_data { top..(top + visible_rows(ctx, hwnd)).min(total) } else { 0..total };
@@ -2922,7 +2941,10 @@ fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, col
             widest += 17;
         }
     }
-    let width = widest + TRAILING_LABEL_PADDING;
+    let mut width = widest + if column == 0 { TRAILING_ITEM_PADDING } else { TRAILING_LABEL_PADDING };
+    if ctx.shared.borrow().uxtheme.themed {
+        width = width.max(FITTED_MINIMUM);
+    }
     Some(if mode == LVSCW_AUTOSIZE_USEHEADER { width.max(header) } else { width })
 }
 
@@ -5798,13 +5820,14 @@ mod tests {
         assert_eq!(hit(&ctx, &mut memory, hwnd, -1, 5, false), (-1, 0x55, LVHT_TOLEFT));
         listview_proc(&ctx, &mut memory, hwnd, 0x1036, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
         assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, false), (0, 0x55, LVHT_ONITEMLABEL), "the whole row");
-        // Autosized columns: the widest text and 12; with the header, the
-        // header's text and 11 when wider; the last column the rest.
+        // Autosized columns: the widest text and 12 (the first column's
+        // and 8); with the header, the header's text and 12 when wider;
+        // the last column the rest.
         let widest = font.ansi_width(b"Mmm").max(font.ansi_width(b"12 KB"));
         listview_proc(&ctx, &mut memory, hwnd, 0x101E, 1, LVSCW_AUTOSIZE as u32);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 1, 0) as i32, widest + TRAILING_LABEL_PADDING);
         listview_proc(&ctx, &mut memory, hwnd, 0x101E, 0, LVSCW_AUTOSIZE_USEHEADER as u32);
-        let first = (font.ansi_width(b"Wide name") + TRAILING_LABEL_PADDING).max(font.ansi_width(b"Name") + TRAILING_HEADER_PADDING);
+        let first = (font.ansi_width(b"Wide name") + TRAILING_ITEM_PADDING).max(font.ansi_width(b"Name") + TRAILING_HEADER_PADDING);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 0, 0) as i32, first);
         listview_proc(&ctx, &mut memory, hwnd, 0x101E, 1, LVSCW_AUTOSIZE_USEHEADER as u32);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 1, 0) as i32, 300 - first);
@@ -5812,6 +5835,66 @@ mod tests {
         ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = font_handle(&ctx, "MS Sans Serif", -11);
         assert_eq!((row_height(&ctx, hwnd), header_height(&ctx, hwnd)), (ROW_HEIGHT, HEADER_HEIGHT));
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, text) as i32, user::text_width(b"Mmm"));
+    }
+
+    /// #886, as Windows (LABELS and LABELS6 guests, run 50394543470 and
+    /// the one after it, DejaVu Sans 16, "nnnnn mm nnnnnn" 150 wide and
+    /// "AVATAR To office" 136 by GetTextExtentPoint32W): a column fitted
+    /// to its items is the widest and 8 (158), a subitem column the
+    /// widest and 12 (12 for none); fitted to its header the header's
+    /// text and 12 (162; 148 for the kerned one, in both versions); the
+    /// last column takes the rest of the list's window (its border
+    /// included), no less than its header needs. Version 6's fitted
+    /// column is no narrower than 25. A list-mode item's label is its
+    /// text and 12 wide, a small-icon one's its text and 4.
+    #[test]
+    fn fitted_columns_and_an_items_label_have_the_room_windows_gives_them() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let plain: &[u8] = b"nnnnn mm nnnnnn";
+        assert_eq!((font.ansi_width(plain), font.ansi_width(b"AVATAR To office"), font.ansi_width(b"x")), (150, 136, 10), "as on Windows");
+        let hwnd = report(&ctx, &mut memory, handle, &[(plain, 30), (b"AVATAR To office", 30)], &[&[plain, b""], &[b"x", b""]]);
+        let fitted = |memory: &mut Sparse, hwnd: u32, column: u32, mode: i32| {
+            listview_proc(&ctx, memory, hwnd, 0x101E, column, mode as u32);
+            listview_proc(&ctx, memory, hwnd, 0x101D, column, 0) as i32
+        };
+        let window = ctx.shared.borrow().gui.window(hwnd).unwrap().width;
+        for themed in [false, true] {
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            assert_eq!(fitted(&mut memory, hwnd, 0, LVSCW_AUTOSIZE), 158, "version 6: {themed}");
+            assert_eq!(fitted(&mut memory, hwnd, 1, LVSCW_AUTOSIZE), if themed { 25 } else { 12 }, "an empty subitem");
+            assert_eq!(fitted(&mut memory, hwnd, 0, LVSCW_AUTOSIZE_USEHEADER), 162);
+            assert_eq!(fitted(&mut memory, hwnd, 1, LVSCW_AUTOSIZE_USEHEADER), (window - 162).max(148), "the last: the rest, or its header");
+            listview_proc(&ctx, &mut memory, hwnd, 0x101E, 0, 40);
+            assert_eq!(fitted(&mut memory, hwnd, 1, LVSCW_AUTOSIZE_USEHEADER), window - 40);
+        }
+        // The window's width, whatever its border leaves.
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().style |= 0x0080_0000;
+        assert_eq!(fitted(&mut memory, hwnd, 1, LVSCW_AUTOSIZE_USEHEADER), window - 40);
+        // A narrow text (a list of its own).
+        let ctx = ApiContext::default();
+        let Some((handle, _)) = dejavu(&ctx) else { return };
+        let narrow = report(&ctx, &mut memory, handle, &[(b"A", 30), (b"B", 30)], &[&[b"x"]]);
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        assert_eq!(listview_proc(&ctx, &mut memory, narrow, 0x101E, 0, LVSCW_AUTOSIZE as u32), 1);
+        assert_eq!(listview_proc(&ctx, &mut memory, narrow, 0x101D, 0, 0), 25, "version 6");
+        ctx.shared.borrow_mut().uxtheme.themed = false;
+        listview_proc(&ctx, &mut memory, narrow, 0x101E, 0, LVSCW_AUTOSIZE as u32);
+        assert_eq!(listview_proc(&ctx, &mut memory, narrow, 0x101D, 0, 0), 18, "version 5");
+        // The labels of a list-mode and of a small-icon item.
+        let ctx = ApiContext::default();
+        let Some((handle, _)) = dejavu(&ctx) else { return };
+        let icons = report(&ctx, &mut memory, handle, &[], &[&[plain]]);
+        let kerned = crate::win32::gdi::font_draw_text_width(&ctx, handle, &units("AVATAR To office")).unwrap();
+        assert_eq!(kerned, 128, "DT_CALCRECT's, as on Windows");
+        for (view, room) in [(LVS_LIST, 12), (LVS_SMALLICON, 4)] {
+            listview_proc(&ctx, &mut memory, icons, 0x108E, view, 0);
+            let label = item_rect(&ctx, &mut memory, icons, 0, None, LVIR_LABEL).unwrap();
+            assert_eq!(label.width(), 150 + room, "view {view}");
+            let cell = IconLayout::of(&ctx, icons, view, &ListFont::of(&ctx, icons), &[150]).cell_of(0);
+            assert!(label.right <= cell.right, "the label inside its cell: {label:?} in {cell:?}");
+        }
     }
 
     /// #525: LVM_FINDITEM finds an item by its lParam (WinForms asks it
@@ -6539,7 +6622,7 @@ mod tests {
             // A double click on the divider: the column fits its texts.
             program.answers.clear();
             send(&ctx, &mut program, header, 0x0203, 0, at(128, 5));
-            let fitted = user::text_width(b"One") + TRAILING_LABEL_PADDING;
+            let fitted = user::text_width(b"One") + TRAILING_ITEM_PADDING;
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0) as i32, fitted);
             assert_eq!(program.take(), vec![Seen(HDN_ITEMCHANGING, 0, fitted, None), Seen(HDN_ITEMCHANGED, 0, fitted, None), Seen(HDN_DIVIDERDBLCLICK, 0, -1, None)]);
         }
