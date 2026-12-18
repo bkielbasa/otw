@@ -15,25 +15,38 @@ use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 pub const KEEP_SECS: i64 = 300;
 pub const KEEP_MISSING_SECS: i64 = 15;
 
-/// Answers: name to (addresses, until when).
-static CACHE: std::sync::Mutex<BTreeMap<String, (Vec<Ipv4Addr>, i64)>> = std::sync::Mutex::new(BTreeMap::new());
+type Answers = BTreeMap<String, (Vec<Ipv4Addr>, i64)>;
 
-fn cache() -> std::sync::MutexGuard<'static, BTreeMap<String, (Vec<Ipv4Addr>, i64)>> {
-    CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+/// Answers: name to (addresses, until when).
+static CACHE: std::sync::Mutex<Answers> = std::sync::Mutex::new(BTreeMap::new());
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    /// A unit test's own answers (this thread only): another test's flush
+    /// (the internet check's, on a change of network) does not empty them.
+    static TEST_CACHE: std::cell::RefCell<Answers> = const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+fn with_cache<R>(f: impl FnOnce(&mut Answers) -> R) -> R {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_CACHE.with(|cache| f(&mut cache.borrow_mut()));
+    }
+    f(&mut CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
 /// Forget every answer kept (`ipconfig /flushdns`); how many there were.
 pub fn flush() -> usize {
-    let mut cache = cache();
-    let count = cache.len();
-    cache.clear();
-    count
+    with_cache(|cache| {
+        let count = cache.len();
+        cache.clear();
+        count
+    })
 }
 
 /// How many answers are kept now.
 pub fn cached() -> usize {
     let now = crate::win32::clock::now_secs();
-    cache().values().filter(|(_, until)| *until > now).count()
+    with_cache(|cache| cache.values().filter(|(_, until)| *until > now).count())
 }
 
 fn ask_servers(name: &str) -> Vec<Ipv4Addr> {
@@ -69,10 +82,8 @@ pub fn resolve_with(name: &str, servers: &dyn Fn(&str) -> Vec<Ipv4Addr>) -> Vec<
     }
     let key = name.to_ascii_lowercase();
     let now = crate::win32::clock::now_secs();
-    if let Some((addresses, until)) = cache().get(&key) {
-        if *until > now {
-            return addresses.clone();
-        }
+    if let Some(addresses) = with_cache(|cache| cache.get(&key).filter(|(_, until)| *until > now).map(|(addresses, _)| addresses.clone())) {
+        return addresses;
     }
     let mut addresses = servers(name);
     if addresses.is_empty() && !name.contains('.') {
@@ -82,7 +93,7 @@ pub fn resolve_with(name: &str, servers: &dyn Fn(&str) -> Vec<Ipv4Addr>) -> Vec<
         }
     }
     let keep = if addresses.is_empty() { KEEP_MISSING_SECS } else { KEEP_SECS };
-    cache().insert(key, (addresses.clone(), now + keep));
+    with_cache(|cache| cache.insert(key, (addresses.clone(), now + keep)));
     addresses
 }
 
