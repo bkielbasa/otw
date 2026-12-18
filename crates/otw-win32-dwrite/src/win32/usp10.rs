@@ -1,0 +1,1874 @@
+//! Uniscribe (`USP10.dll`, #718): the script processor programs draw
+//! text through when GDI's TextOut is not enough — RichEdit, Scintilla's
+//! GDI path, Chromium's and Firefox's old GDI back ends, many
+//! line-of-business programs. Over OTW's GDI text (`ttfont`):
+//!
+//! * the string functions: ScriptStringAnalyse (SSA_GLYPHS, SSA_FALLBACK
+//!   and SSA_LINK, SSA_BREAK, SSA_CLIP, SSA_TAB, SSA_PASSWORD, ANSI text
+//!   by its character set), ScriptStringOut (with a selection in the
+//!   highlight colours), ScriptString_pSize, _pcOutChars and _pLogAttr,
+//!   ScriptStringCPtoX and XtoCP, ScriptStringGetLogicalWidths,
+//!   ScriptStringGetOrder, ScriptStringValidate and ScriptStringFree;
+//! * the item chain: ScriptItemize, ScriptShape, ScriptPlace,
+//!   ScriptTextOut, with SCRIPT_CACHEs (ScriptFreeCache,
+//!   ScriptCacheGetHeight, ScriptGetFontProperties, ScriptGetCMap,
+//!   ScriptGetGlyphABCWidth);
+//! * the helpers: ScriptBreak, ScriptCPtoX, ScriptXtoCP,
+//!   ScriptGetLogicalWidths, ScriptJustify, ScriptLayout, ScriptIsComplex,
+//!   ScriptGetProperties, ScriptRecordDigitSubstitution and
+//!   ScriptApplyDigitSubstitution.
+//!
+//! Items follow Wine's itemizer (dlls/gdi32/uniscribe, whose tests run
+//! on Windows): its script numbers (SCRIPT_ANALYSIS::eScript indexes the
+//! table ScriptGetProperties gives), Latin split from its digits and
+//! punctuation, spaces kept with the item before them, a control
+//! character an item of its own; right-to-left text (Hebrew, Arabic) by
+//! its bidi levels (`analyzer::bidi_levels`), its items laid out by
+//! ScriptLayout. Shaping is simple: a glyph per character from the
+//! font's cmap (no GSUB/GPOS), a combining mark in the cluster before it,
+//! a right-to-left item's glyphs reversed with mirrored brackets.
+//!
+//! Glyphs come from the DC's font (as GDI realises it for TrueType,
+//! `ttfont::dc_font`), a character it lacks the default glyph 0 (drawn as
+//! a box); with SSA_FALLBACK or SSA_LINK, from the fonts linked to it,
+//! per character, as TextOutW takes them (`ttfont::link_with`, #708). The
+//! advances are the fonts' (hdmx, rounded as GDI rounds them), so a
+//! string's ScriptStringOut draws exactly what TextOutW draws and its
+//! ScriptString_pSize is GetTextExtentPoint32W's width.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+
+use super::dwrite::analyzer;
+use crate::kernel::pe::ImportName;
+use crate::win32::{
+    gdi::{self, LogFont},
+    gfx,
+    ttfont::{self, Font, LinkedGlyph},
+    unicode, ApiContext, ApiOutcome, GuestMemory,
+};
+
+pub const S_OK: u32 = 0;
+pub const S_FALSE: u32 = 1;
+pub const E_INVALIDARG: u32 = 0x8007_0057;
+pub const E_PENDING: u32 = 0x8000_000A;
+pub const E_OUTOFMEMORY: u32 = 0x8007_000E;
+pub const E_FAIL: u32 = 0x8000_4005;
+pub const E_POINTER: u32 = 0x8000_4003;
+
+// ScriptStringAnalyse's flags.
+pub const SSA_PASSWORD: u32 = 0x1;
+pub const SSA_TAB: u32 = 0x2;
+pub const SSA_CLIP: u32 = 0x4;
+pub const SSA_FALLBACK: u32 = 0x20;
+pub const SSA_BREAK: u32 = 0x40;
+pub const SSA_GLYPHS: u32 = 0x80;
+pub const SSA_RTL: u32 = 0x100;
+pub const SSA_LINK: u32 = 0x1000;
+
+/// SCRIPT_VISATTR's uJustification values.
+const JUSTIFY_CHARACTER: u16 = 2;
+const JUSTIFY_BLANK: u16 = 4;
+const CLUSTER_START: u16 = 0x10;
+const DIACRITIC: u16 = 0x20;
+const ZERO_WIDTH: u16 = 0x40;
+
+// SCRIPT_LOGATTR's bits.
+const LA_SOFT_BREAK: u8 = 1;
+const LA_WHITE_SPACE: u8 = 2;
+const LA_CHAR_STOP: u8 = 4;
+const LA_WORD_STOP: u8 = 8;
+
+const ETO_OPAQUE: u32 = 2;
+const ETO_CLIPPED: u32 = 4;
+
+// ── Scripts ──────────────────────────────────────────────────────────────
+
+/// Uniscribe's script numbers (SCRIPT_ANALYSIS::eScript), as Wine numbers
+/// them (`enum usp10_script`); the ones the itemizer names.
+pub mod script {
+    pub const UNDEFINED: u16 = 0;
+    pub const LATIN: u16 = 1;
+    pub const CR: u16 = 2;
+    pub const NUMERIC: u16 = 3;
+    pub const CONTROL: u16 = 4;
+    pub const PUNCTUATION: u16 = 5;
+    pub const ARABIC: u16 = 6;
+    pub const ARABIC_NUMERIC: u16 = 7;
+    pub const HEBREW: u16 = 8;
+    pub const SYRIAC: u16 = 9;
+    pub const PERSIAN: u16 = 10;
+    pub const THAANA: u16 = 11;
+    pub const GREEK: u16 = 12;
+    pub const CYRILLIC: u16 = 13;
+    pub const ARMENIAN: u16 = 14;
+    pub const GEORGIAN: u16 = 15;
+    pub const SINHALA: u16 = 16;
+    pub const TIBETAN: u16 = 17;
+    pub const PHAGS_PA: u16 = 19;
+    pub const THAI: u16 = 20;
+    pub const THAI_NUMERIC: u16 = 21;
+    pub const LAO: u16 = 22;
+    pub const LAO_NUMERIC: u16 = 23;
+    pub const DEVANAGARI: u16 = 24;
+    pub const DEVANAGARI_NUMERIC: u16 = 25;
+    pub const BENGALI: u16 = 26;
+    pub const BENGALI_NUMERIC: u16 = 27;
+    pub const BENGALI_CURRENCY: u16 = 28;
+    pub const GURMUKHI: u16 = 29;
+    pub const GURMUKHI_NUMERIC: u16 = 30;
+    pub const GUJARATI: u16 = 31;
+    pub const GUJARATI_NUMERIC: u16 = 32;
+    pub const GUJARATI_CURRENCY: u16 = 33;
+    pub const ORIYA: u16 = 34;
+    pub const ORIYA_NUMERIC: u16 = 35;
+    pub const TAMIL: u16 = 36;
+    pub const TAMIL_NUMERIC: u16 = 37;
+    pub const TELUGU: u16 = 38;
+    pub const TELUGU_NUMERIC: u16 = 39;
+    pub const KANNADA: u16 = 40;
+    pub const KANNADA_NUMERIC: u16 = 41;
+    pub const MALAYALAM: u16 = 42;
+    pub const MALAYALAM_NUMERIC: u16 = 43;
+    pub const DIACRITICAL: u16 = 44;
+    pub const PUNCTUATION2: u16 = 45;
+    pub const NUMERIC2: u16 = 46;
+    pub const MYANMAR: u16 = 47;
+    pub const MYANMAR_NUMERIC: u16 = 48;
+    pub const TAI_LE: u16 = 49;
+    pub const NEW_TAI_LUE: u16 = 50;
+    pub const NEW_TAI_LUE_NUMERIC: u16 = 51;
+    pub const KHMER: u16 = 52;
+    pub const KHMER_NUMERIC: u16 = 53;
+    pub const CJK_HAN: u16 = 54;
+    pub const IDEOGRAPH: u16 = 55;
+    pub const BOPOMOFO: u16 = 56;
+    pub const KANA: u16 = 57;
+    pub const HANGUL: u16 = 58;
+    pub const YI: u16 = 59;
+    pub const ETHIOPIC: u16 = 60;
+    pub const MONGOLIAN: u16 = 62;
+    pub const MONGOLIAN_NUMERIC: u16 = 63;
+    pub const TIFINAGH: u16 = 64;
+    pub const NKO: u16 = 65;
+    pub const VAI: u16 = 66;
+    pub const VAI_NUMERIC: u16 = 67;
+    pub const CHEROKEE: u16 = 68;
+    pub const CANADIAN: u16 = 69;
+    pub const OGHAM: u16 = 70;
+    pub const RUNIC: u16 = 71;
+    pub const BRAILLE: u16 = 72;
+    pub const SURROGATES: u16 = 73;
+    pub const PRIVATE: u16 = 74;
+    pub const DESERET: u16 = 75;
+    pub const OSMANYA: u16 = 76;
+    pub const OSMANYA_NUMERIC: u16 = 77;
+    pub const MATHALPHA: u16 = 78;
+    pub const HEBREW_CURRENCY: u16 = 79;
+    pub const VIETNAMESE_CURRENCY: u16 = 80;
+    pub const THAI_CURRENCY: u16 = 81;
+}
+
+/// A script's SCRIPT_PROPERTIES and its SCRIPT_ANALYSIS defaults: the
+/// language, then fNumeric, fComplex, fNeedsWordBreaking,
+/// fNeedsCaretInfo, bCharSet, fControl, fPrivateUseArea,
+/// fNeedsCharacterJustify, fInvalidGlyph, fInvalidLogAttr, fCDM,
+/// fAmbiguousCharSet, fClusterSizeVaries, fRejectInvalid; whether its
+/// items are right to left, and their bidi level.
+#[derive(Clone, Copy)]
+struct Script {
+    lang: u16,
+    props: [u8; 14],
+    rtl: bool,
+    level: u8,
+}
+
+const fn s(lang: u16, props: [u8; 14], rtl: u8, level: u8) -> Script {
+    Script { lang, props, rtl: rtl != 0, level }
+}
+
+/// Every script, by its number: the values of Wine's table
+/// (`scriptInformation`, which its tests check against Windows).
+const SCRIPTS: [Script; 82] = [
+    s(0x00, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // undefined
+    s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Latin
+    s(0x00, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // CR
+    s(0x09, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // numeric
+    s(0x09, [0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // control
+    s(0x00, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // punctuation
+    s(0x01, [0, 1, 0, 0, 178, 0, 0, 0, 0, 0, 0, 1, 1, 0], 1, 1), // Arabic
+    s(0x01, [1, 1, 0, 0, 178, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 2), // Arabic numeric
+    s(0x0d, [0, 1, 0, 1, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1, 1), // Hebrew
+    s(0x5a, [0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0], 1, 1),   // Syriac
+    s(0x29, [1, 1, 0, 0, 178, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 2), // Persian
+    s(0x65, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1, 1),   // Thaana
+    s(0x08, [0, 0, 0, 0, 161, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Greek
+    s(0x19, [0, 0, 0, 0, 204, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Cyrillic
+    s(0x2b, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Armenian
+    s(0x37, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Georgian
+    s(0x5b, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Sinhala
+    s(0x51, [0, 1, 1, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0], 0, 0),   // Tibetan
+    s(0x51, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Tibetan numeric
+    s(0x50, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Phags-pa
+    s(0x1e, [0, 1, 1, 1, 222, 0, 0, 1, 0, 1, 0, 0, 0, 1], 0, 0), // Thai
+    s(0x1e, [1, 1, 0, 0, 222, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Thai numeric
+    s(0x54, [0, 1, 1, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0], 0, 0),   // Lao
+    s(0x54, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Lao numeric
+    s(0x39, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Devanagari
+    s(0x39, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Devanagari numeric
+    s(0x45, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Bengali
+    s(0x45, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Bengali numeric
+    s(0x45, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Bengali currency
+    s(0x46, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Gurmukhi
+    s(0x46, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Gurmukhi numeric
+    s(0x47, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Gujarati
+    s(0x47, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Gujarati numeric
+    s(0x47, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Gujarati currency
+    s(0x48, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Oriya
+    s(0x48, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Oriya numeric
+    s(0x49, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Tamil
+    s(0x49, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Tamil numeric
+    s(0x4a, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Telugu
+    s(0x4a, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Telugu numeric
+    s(0x4b, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Kannada
+    s(0x4b, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Kannada numeric
+    s(0x4c, [0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Malayalam
+    s(0x4c, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Malayalam numeric
+    s(0x09, [0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0], 0, 0),   // diacritical
+    s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // punctuation 2
+    s(0x09, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // numeric 2
+    s(0x55, [0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Myanmar
+    s(0x55, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Myanmar numeric
+    s(0x00, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Tai Le
+    s(0x00, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // New Tai Lue
+    s(0x00, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // New Tai Lue numeric
+    s(0x53, [0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 0),   // Khmer
+    s(0x53, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Khmer numeric
+    s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // CJK Han
+    s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // ideograph
+    s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Bopomofo
+    s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Kana
+    s(0x12, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Hangul
+    s(0x09, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Yi
+    s(0x5e, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Ethiopic
+    s(0x5e, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Ethiopic numeric
+    s(0x50, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Mongolian
+    s(0x50, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Mongolian numeric
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Tifinagh
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1, 1),   // N'Ko
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Vai
+    s(0x00, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Vai numeric
+    s(0x5c, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Cherokee
+    s(0x5d, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Canadian syllabics
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Ogham
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Runic
+    s(0x09, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Braille
+    s(0x09, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // surrogates
+    s(0x00, [0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // private use
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Deseret
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Osmanya
+    s(0x00, [1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // Osmanya numeric
+    s(0x00, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // mathematical alphanumerics
+    s(0x0d, [0, 1, 0, 0, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Hebrew currency
+    s(0x2a, [0, 0, 0, 0, 163, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Vietnamese currency
+    s(0x1e, [0, 1, 0, 0, 222, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Thai currency
+];
+
+fn script_info(script: u16) -> Script {
+    SCRIPTS.get(usize::from(script)).copied().unwrap_or(SCRIPTS[0])
+}
+
+/// Whether a script is complex (SCRIPT_PROPERTIES::fComplex).
+pub fn is_complex_script(script: u16) -> bool {
+    script_info(script).props[1] != 0
+}
+
+/// A script's SCRIPT_PROPERTIES (two DWORDs of bit fields).
+pub fn properties(script: u16) -> [u8; 8] {
+    let info = script_info(script);
+    let p = |i: usize| u32::from(info.props[i]);
+    let low = u32::from(info.lang) | p(0) << 16 | p(1) << 17 | p(2) << 18 | p(3) << 19 | p(4) << 20 | p(5) << 28 | p(6) << 29 | p(7) << 30 | p(8) << 31;
+    let high = p(9) | p(10) << 1 | p(11) << 2 | p(12) << 3 | p(13) << 4;
+    let mut out = [0; 8];
+    out[..4].copy_from_slice(&low.to_le_bytes());
+    out[4..].copy_from_slice(&high.to_le_bytes());
+    out
+}
+
+/// The Unicode blocks of the scripts (Wine's `script_ranges`): first,
+/// last, the script, its digits' script and its punctuation's (0: the
+/// script's own).
+const RANGES: &[(u32, u32, u16, u16, u16)] = {
+    use script::*;
+    &[
+        (0x0, 0x7A, LATIN, NUMERIC, PUNCTUATION),
+        (0x80, 0x2FF, LATIN, NUMERIC2, PUNCTUATION),
+        (0x300, 0x36F, DIACRITICAL, 0, 0),
+        (0x370, 0x3FF, GREEK, 0, 0),
+        (0x400, 0x52F, CYRILLIC, 0, 0),
+        (0x530, 0x58F, ARMENIAN, 0, 0),
+        (0x590, 0x5FF, HEBREW, 0, 0),
+        (0x600, 0x6EF, ARABIC, ARABIC_NUMERIC, 0),
+        (0x6F0, 0x6F9, PERSIAN, 0, 0),
+        (0x6FA, 0x6FF, ARABIC, 0, 0),
+        (0x700, 0x74F, SYRIAC, 0, 0),
+        (0x750, 0x77F, ARABIC, 0, 0),
+        (0x780, 0x7BF, THAANA, 0, 0),
+        (0x7C0, 0x7FF, NKO, 0, 0),
+        (0x900, 0x97F, DEVANAGARI, DEVANAGARI_NUMERIC, 0),
+        (0x980, 0x9FF, BENGALI, BENGALI_NUMERIC, 0),
+        (0xA00, 0xA7F, GURMUKHI, GURMUKHI_NUMERIC, 0),
+        (0xA80, 0xAFF, GUJARATI, GUJARATI_NUMERIC, 0),
+        (0xB00, 0xB7F, ORIYA, ORIYA_NUMERIC, 0),
+        (0xB80, 0xBFF, TAMIL, TAMIL_NUMERIC, 0),
+        (0xC00, 0xC7F, TELUGU, TELUGU_NUMERIC, 0),
+        (0xC80, 0xCFF, KANNADA, KANNADA_NUMERIC, 0),
+        (0xD00, 0xD7F, MALAYALAM, MALAYALAM_NUMERIC, 0),
+        (0xD80, 0xDFF, SINHALA, 0, 0),
+        (0xE00, 0xE7F, THAI, THAI_NUMERIC, 0),
+        (0xE80, 0xEFF, LAO, LAO_NUMERIC, 0),
+        (0xF00, 0xFFF, TIBETAN, 0, 0),
+        (0x1000, 0x109F, MYANMAR, MYANMAR_NUMERIC, 0),
+        (0x10A0, 0x10FF, GEORGIAN, 0, 0),
+        (0x1100, 0x11FF, HANGUL, 0, 0),
+        (0x1200, 0x139F, ETHIOPIC, 0, 0),
+        (0x13A0, 0x13FF, CHEROKEE, 0, 0),
+        (0x1400, 0x167F, CANADIAN, 0, 0),
+        (0x1680, 0x169F, OGHAM, 0, 0),
+        (0x16A0, 0x16F0, RUNIC, 0, 0),
+        (0x1780, 0x17FF, KHMER, KHMER_NUMERIC, 0),
+        (0x1800, 0x18AF, MONGOLIAN, MONGOLIAN_NUMERIC, 0),
+        (0x18B0, 0x18FF, CANADIAN, 0, 0),
+        (0x1950, 0x197F, TAI_LE, 0, 0),
+        (0x1980, 0x19DF, NEW_TAI_LUE, NEW_TAI_LUE_NUMERIC, 0),
+        (0x19E0, 0x19FF, KHMER, KHMER_NUMERIC, 0),
+        (0x1CD0, 0x1CFF, DEVANAGARI, DEVANAGARI_NUMERIC, 0),
+        (0x1D00, 0x1DBF, LATIN, 0, 0),
+        (0x1DC0, 0x1DFF, DIACRITICAL, 0, 0),
+        (0x1E00, 0x1EFF, LATIN, 0, 0),
+        (0x1F00, 0x1FFF, GREEK, 0, 0),
+        (0x2000, 0x206F, LATIN, 0, 0),
+        (0x2070, 0x2070, NUMERIC2, 0, 0),
+        (0x2071, 0x2073, LATIN, 0, 0),
+        (0x2074, 0x2079, NUMERIC2, 0, 0),
+        (0x207A, 0x207F, LATIN, 0, 0),
+        (0x2080, 0x2089, NUMERIC2, 0, 0),
+        (0x208A, 0x20CF, LATIN, 0, 0),
+        (0x2100, 0x27FF, LATIN, 0, 0),
+        (0x2800, 0x28FF, BRAILLE, 0, 0),
+        (0x2900, 0x2BFF, LATIN, 0, 0),
+        (0x2C60, 0x2C7F, LATIN, 0, 0),
+        (0x2D00, 0x2D2F, GEORGIAN, 0, 0),
+        (0x2D30, 0x2D7F, TIFINAGH, 0, 0),
+        (0x2D80, 0x2DDF, ETHIOPIC, 0, 0),
+        (0x2DE0, 0x2DFF, CYRILLIC, 0, 0),
+        (0x2E80, 0x2FDF, CJK_HAN, 0, 0),
+        (0x2FF0, 0x3004, IDEOGRAPH, 0, 0),
+        (0x3005, 0x3005, CJK_HAN, 0, 0),
+        (0x3006, 0x3006, IDEOGRAPH, 0, 0),
+        (0x3007, 0x3007, CJK_HAN, 0, 0),
+        (0x3008, 0x3020, IDEOGRAPH, 0, 0),
+        (0x3021, 0x3029, CJK_HAN, 0, 0),
+        (0x302A, 0x3030, IDEOGRAPH, 0, 0),
+        (0x3031, 0x3035, KANA, 0, 0),
+        (0x3036, 0x3037, IDEOGRAPH, 0, 0),
+        (0x3038, 0x303B, CJK_HAN, 0, 0),
+        (0x303C, 0x303F, IDEOGRAPH, 0, 0),
+        (0x3040, 0x30FF, KANA, 0, 0),
+        (0x3100, 0x312F, BOPOMOFO, 0, 0),
+        (0x3130, 0x318F, HANGUL, 0, 0),
+        (0x3190, 0x319F, IDEOGRAPH, 0, 0),
+        (0x31A0, 0x31BF, BOPOMOFO, 0, 0),
+        (0x31C0, 0x31EF, IDEOGRAPH, 0, 0),
+        (0x31F0, 0x31FF, KANA, 0, 0),
+        (0x3200, 0x321F, HANGUL, 0, 0),
+        (0x3220, 0x325F, IDEOGRAPH, 0, 0),
+        (0x3260, 0x327F, HANGUL, 0, 0),
+        (0x3280, 0x32EF, IDEOGRAPH, 0, 0),
+        (0x3300, 0x3357, KANA, 0, 0),
+        (0x3358, 0x33FF, IDEOGRAPH, 0, 0),
+        (0x3400, 0x4DBF, CJK_HAN, 0, 0),
+        (0x4E00, 0x9FFF, CJK_HAN, 0, 0),
+        (0xA000, 0xA4CF, YI, 0, 0),
+        (0xA500, 0xA63F, VAI, VAI_NUMERIC, 0),
+        (0xA640, 0xA69F, CYRILLIC, 0, 0),
+        (0xA700, 0xA7FF, LATIN, 0, 0),
+        (0xA840, 0xA87F, PHAGS_PA, 0, 0),
+        (0xA8E0, 0xA8FF, DEVANAGARI, DEVANAGARI_NUMERIC, 0),
+        (0xA960, 0xA97F, HANGUL, 0, 0),
+        (0xAA60, 0xAA7F, MYANMAR, MYANMAR_NUMERIC, 0),
+        (0xAC00, 0xD7A3, HANGUL, 0, 0),
+        (0xD7B0, 0xD7FF, HANGUL, 0, 0),
+        (0xE000, 0xF8FF, PRIVATE, 0, 0),
+        (0xF900, 0xFAFF, CJK_HAN, 0, 0),
+        (0xFB00, 0xFB06, LATIN, 0, 0),
+        (0xFB13, 0xFB17, ARMENIAN, 0, 0),
+        (0xFB1D, 0xFB4F, HEBREW, 0, 0),
+        (0xFB50, 0xFDFF, ARABIC, 0, 0),
+        (0xFE10, 0xFE6F, IDEOGRAPH, 0, 0),
+        (0xFE70, 0xFEFF, ARABIC, 0, 0),
+        (0xFF00, 0xFF64, IDEOGRAPH, NUMERIC2, 0),
+        (0xFF65, 0xFF9F, KANA, 0, 0),
+        (0xFFA0, 0xFFDF, HANGUL, 0, 0),
+        (0xFFE0, 0xFFEF, IDEOGRAPH, 0, 0),
+        (0x10400, 0x1044F, DESERET, 0, 0),
+        (0x10480, 0x104AF, OSMANYA, OSMANYA_NUMERIC, 0),
+        (0x1D400, 0x1D7FF, MATHALPHA, 0, 0),
+        (0x20000, 0x2FA1F, CJK_HAN, 0, 0),
+    ]
+};
+
+const ZWSP: u16 = 0x200B;
+const ZWNJ: u16 = 0x200C;
+const ZWJ: u16 = 0x200D;
+
+fn is_joiner(unit: u16) -> bool {
+    matches!(unit, ZWSP | ZWNJ | ZWJ)
+}
+
+/// The script of the character at `index` (Wine's `get_char_script`),
+/// and how many code units it is.
+pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
+    use script::*;
+    let unit = text[index];
+    if matches!(unit, 0x0C | 0x20 | 0x202F) {
+        return (CR, 1);
+    }
+    // Latin punctuation of its own, and two Windows itemizes as
+    // punctuation.
+    if "#$&',;<>?@\\^_`{|}~\u{a0}".encode_utf16().any(|c| c == unit) {
+        return (PUNCTUATION2, 1);
+    }
+    if matches!(unit, 0x2212 | 0x2044) {
+        return (PUNCTUATION, 1);
+    }
+    match unit {
+        0x09F2 | 0x09F3 => return (BENGALI_CURRENCY, 1),
+        0x0AF1 => return (GUJARATI_CURRENCY, 1),
+        0x0E3F => return (THAI_CURRENCY, 1),
+        0x20AA | 0xFB29 => return (HEBREW_CURRENCY, 1),
+        0x20AB => return (VIETNAMESE_CURRENCY, 1),
+        _ => {}
+    }
+    let (code, units) = match text.get(index + 1) {
+        Some(&low) if (0xD800..0xDC00).contains(&unit) && (0xDC00..0xE000).contains(&low) => (0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(low) - 0xDC00), 2),
+        _ => (u32::from(unit), 1),
+    };
+    let ch = char::from_u32(code);
+    if ch.is_some_and(char::is_control) {
+        return (CONTROL, units);
+    }
+    let Some(&(_, _, script, numeric, punct)) = RANGES.iter().find(|r| (r.0..=r.1).contains(&code)) else {
+        return (if units == 2 { SURROGATES } else { UNDEFINED }, units);
+    };
+    let digit = ch.is_some_and(|c| c.is_numeric());
+    if numeric != 0 && digit {
+        return (numeric, units);
+    }
+    // C1_PUNCT: the symbols and punctuation of the block.
+    let punctuation = ch.is_some_and(|c| !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control() && !analyzer::is_mark(code));
+    if punct != 0 && punctuation {
+        return (punct, units);
+    }
+    (script, units)
+}
+
+// ── SCRIPT_ANALYSIS ──────────────────────────────────────────────────────
+
+/// A SCRIPT_ANALYSIS (with its SCRIPT_STATE) as the DWORD it is: eScript
+/// in bits 0-9, fRTL 10, fLayoutRTL 11, fLinkBefore 12, fLinkAfter 13,
+/// fLogicalOrder 14, fNoGlyphIndex 15; the state's uBidiLevel in bits
+/// 16-20, fOverrideDirection 21.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Analysis(pub u32);
+
+impl Analysis {
+    pub fn new(script: u16, rtl: bool, level: u8) -> Self {
+        Self(u32::from(script & 0x3FF) | u32::from(rtl) << 10 | u32::from(rtl) << 11 | u32::from(level & 0x1F) << 16)
+    }
+    pub fn script(self) -> u16 {
+        (self.0 & 0x3FF) as u16
+    }
+    pub fn rtl(self) -> bool {
+        self.0 & 1 << 10 != 0
+    }
+    pub fn logical_order(self) -> bool {
+        self.0 & 1 << 14 != 0
+    }
+    pub fn no_glyph_index(self) -> bool {
+        self.0 & 1 << 15 != 0
+    }
+    pub fn level(self) -> u8 {
+        (self.0 >> 16 & 0x1F) as u8
+    }
+    /// Its glyphs run right to left (fRTL, not fLogicalOrder).
+    pub fn reversed(self) -> bool {
+        self.rtl() && !self.logical_order()
+    }
+}
+
+/// An item of ScriptItemize: where it starts, and its analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub pos: usize,
+    pub analysis: Analysis,
+}
+
+/// Whether a code unit is strongly right to left (Hebrew, Arabic and the
+/// scripts between, their presentation forms) or a mark or embedding
+/// that makes text right to left.
+fn right_to_left(unit: u16) -> bool {
+    matches!(unit, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFE | 0x200F | 0x202B | 0x202E | 0x2067)
+}
+
+/// ScriptItemize: the items of `text`, the last one followed by none
+/// (the caller's sentinel is not among them). `base_rtl`: the paragraph
+/// is right to left (SCRIPT_STATE's uBidiLevel odd).
+pub fn itemize(text: &[u16], base_rtl: bool) -> Vec<Item> {
+    use script::*;
+    let n = text.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut scripts = vec![UNDEFINED; n];
+    let mut i = 0;
+    while i < n {
+        let (script, units) = char_script(text, i);
+        for s in scripts.iter_mut().skip(i).take(units) {
+            *s = script;
+        }
+        i += units;
+    }
+    // A combining mark goes with the character before it.
+    for i in 1..n {
+        if scripts[i] == DIACRITICAL {
+            scripts[i] = scripts[i - 1];
+        }
+    }
+    // Joiners go with what follows them.
+    for i in 1..n {
+        if is_joiner(text[i]) {
+            scripts[i] = (i + 1..n).find(|&j| !is_joiner(text[j]) && text[j] != 0x20).map_or(scripts[i - 1], |j| scripts[j]);
+        }
+    }
+    let levels: Option<Vec<u8>> = (base_rtl || text.iter().any(|&u| right_to_left(u))).then(|| analyzer::bidi_levels(text, base_rtl));
+    let analysis = |script: u16, at: usize| match &levels {
+        Some(levels) => Analysis::new(script, levels[at] & 1 != 0, levels[at]),
+        None => {
+            let info = script_info(script);
+            Analysis::new(script, info.rtl, info.level)
+        }
+    };
+    // Leading spaces take the script of what follows them.
+    let first = (0..n).find(|&i| text[i] != 0x20).unwrap_or(0);
+    let mut items = vec![Item { pos: 0, analysis: analysis(scripts[first], 0) }];
+    let mut current = scripts[first];
+    let mut new_script = current;
+    for at in 1..n {
+        if text[at] != 0x20 {
+            new_script = scripts[at];
+        } else if let Some(levels) = &levels {
+            // A space at a new level takes the script of what follows it
+            // there.
+            new_script = (at + 1..n).take_while(|&j| levels[j] == levels[at]).find(|&j| text[j] != 0x20).map_or(scripts[at], |j| scripts[j]);
+        }
+        let level_break = levels.as_ref().is_some_and(|l| l[at] != items.last().map_or(0, |it| it.analysis.level()));
+        let script_break = (text[at] != 0x20 && new_script != current) || new_script == CONTROL;
+        if level_break || script_break {
+            items.push(Item { pos: at, analysis: analysis(new_script, at) });
+            current = new_script;
+        }
+    }
+    items
+}
+
+/// ScriptLayout: the visual order of runs at these bidi levels (each
+/// entry the logical run shown there), and the logical runs' visual
+/// positions.
+pub fn layout(levels: &[u8]) -> (Vec<usize>, Vec<usize>) {
+    let mut order: Vec<usize> = (0..levels.len()).collect();
+    let highest = levels.iter().copied().max().unwrap_or(0);
+    let lowest_odd = levels.iter().copied().filter(|l| l & 1 == 1).min().unwrap_or(highest + 1);
+    let mut level = highest;
+    while level >= lowest_odd && level > 0 {
+        let mut i = 0;
+        while i < order.len() {
+            if levels[order[i]] >= level {
+                let start = i;
+                while i < order.len() && levels[order[i]] >= level {
+                    i += 1;
+                }
+                order[start..i].reverse();
+            } else {
+                i += 1;
+            }
+        }
+        level -= 1;
+    }
+    let mut position = vec![0; order.len()];
+    for (visual, &logical) in order.iter().enumerate() {
+        position[logical] = visual;
+    }
+    (order, position)
+}
+
+// ── Shaping and placing ──────────────────────────────────────────────────
+
+/// What ScriptShape makes of a run: its glyphs (in visual order: a right
+/// to left run's reversed), each character's cluster (`pwLogClust`) and
+/// each glyph's SCRIPT_VISATTR.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shaped {
+    pub glyphs: Vec<LinkedGlyph>,
+    pub clusters: Vec<u16>,
+    pub visattrs: Vec<u16>,
+}
+
+/// Simple shaping: a glyph per character (`glyph_of` its glyph, given
+/// the character's first code unit and its code point, mirrored in a
+/// right-to-left run); a combining mark a glyph of the cluster of the
+/// character before it; a control character, tab or joiner the blank
+/// glyph, of no width. With fNoGlyphIndex the glyphs are the code units.
+pub fn shape(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Shaped {
+    let control = analysis.script() == script::CONTROL;
+    // The glyphs in logical order, and the logical glyph each code unit's
+    // cluster starts at.
+    let mut glyphs: Vec<LinkedGlyph> = Vec::with_capacity(text.len());
+    let mut attrs: Vec<u16> = Vec::with_capacity(text.len());
+    let mut cluster_of = vec![0usize; text.len()];
+    let blank_glyph = |glyph: u16| LinkedGlyph { font: 0, glyph, visible: false };
+    if analysis.no_glyph_index() {
+        for (i, &unit) in text.iter().enumerate() {
+            cluster_of[i] = i;
+            let justify = if unit == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
+            if is_joiner(unit) {
+                glyphs.push(blank_glyph(0x20));
+                attrs.push(justify | CLUSTER_START | ZERO_WIDTH);
+            } else {
+                glyphs.push(LinkedGlyph { font: 0, glyph: unit, visible: true });
+                attrs.push(justify | CLUSTER_START);
+            }
+        }
+    } else {
+        for (at, code, units) in analyzer::code_points(text) {
+            let unit = text[at];
+            let justify = if code == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
+            let zero = is_joiner(unit) || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || code >= 0x1C)) || unit == 0x09;
+            if zero {
+                cluster_of[at] = glyphs.len();
+                glyphs.push(blank_glyph(blank));
+                attrs.push(justify | CLUSTER_START | ZERO_WIDTH);
+            } else if analyzer::is_mark(code) && !glyphs.is_empty() {
+                // In the cluster of the character before it.
+                let owner = cluster_of[at.saturating_sub(1)];
+                for c in cluster_of.iter_mut().skip(at).take(units) {
+                    *c = owner;
+                }
+                glyphs.push(glyph_of(at, code));
+                attrs.push(DIACRITIC);
+                continue;
+            } else {
+                let code = if analysis.rtl() { analyzer::mirrored(code) } else { code };
+                cluster_of[at] = glyphs.len();
+                glyphs.push(glyph_of(at, code));
+                attrs.push(justify | CLUSTER_START);
+            }
+            for c in cluster_of.iter_mut().skip(at + 1).take(units - 1) {
+                *c = glyphs.len() - 1;
+            }
+        }
+    }
+    let m = glyphs.len();
+    if !analysis.reversed() {
+        return Shaped { glyphs, clusters: cluster_of.iter().map(|&c| c as u16).collect(), visattrs: attrs };
+    }
+    // Right to left: the glyphs from the right; a cluster names its
+    // rightmost glyph (its first character's).
+    glyphs.reverse();
+    attrs.reverse();
+    let clusters = cluster_of.iter().map(|&c| (m - 1 - c) as u16).collect();
+    Shaped { glyphs, clusters, visattrs: attrs }
+}
+
+/// The glyphs of each cluster, by the characters' clusters
+/// (`pwLogClust`): for each character, the range of glyphs of its
+/// cluster, and the clusters as (first character, characters, glyphs).
+fn clusters(clusters: &[u16], glyph_count: usize, reversed: bool) -> Vec<(usize, usize, core::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < clusters.len() {
+        let c = clusters[i];
+        let start = i;
+        while i < clusters.len() && clusters[i] == c {
+            i += 1;
+        }
+        let c = usize::from(c).min(glyph_count.saturating_sub(1));
+        let glyphs = if !reversed {
+            let end = clusters.get(i).map_or(glyph_count, |&n| usize::from(n)).max(c + 1).min(glyph_count);
+            c..end
+        } else {
+            let low = clusters.get(i).map_or(0, |&n| usize::from(n) + 1).min(c);
+            low..c + 1
+        };
+        out.push((start, i - start, glyphs));
+    }
+    out
+}
+
+/// ScriptGetLogicalWidths: each character's width, its cluster's
+/// advances shared among its characters (the rest to the last).
+pub fn logical_widths(cluster_of: &[u16], advances: &[i32], reversed: bool) -> Vec<i32> {
+    let mut widths = vec![0; cluster_of.len()];
+    for (start, count, glyphs) in clusters(cluster_of, advances.len(), reversed) {
+        let total: i32 = advances.get(glyphs).map_or(0, |a| a.iter().sum());
+        let each = total / count as i32;
+        for (k, w) in widths[start..start + count].iter_mut().enumerate() {
+            *w = if k + 1 == count { total - each * (count as i32 - 1) } else { each };
+        }
+    }
+    widths
+}
+
+/// ScriptCPtoX by the characters' widths: the leading (or with
+/// `trailing` the trailing) edge of character `cp`, from the run's left.
+pub fn cp_to_x(cp: i32, trailing: bool, widths: &[i32], reversed: bool) -> i32 {
+    let cp = (cp + i32::from(trailing)).clamp(0, widths.len() as i32) as usize;
+    let before: i32 = widths[..cp].iter().sum();
+    if reversed {
+        widths.iter().sum::<i32>() - before
+    } else {
+        before
+    }
+}
+
+/// ScriptXtoCP by the characters' widths: the character at `x` and
+/// whether `x` is nearer its trailing edge (1) than its leading one;
+/// before the run's start -1 and trailing, past its end the character
+/// count and leading.
+pub fn x_to_cp(x: i32, widths: &[i32], reversed: bool) -> (i32, i32) {
+    let n = widths.len() as i32;
+    let total: i32 = widths.iter().sum();
+    // Logical x: from the run's start, as if left to right.
+    let lx = if reversed {
+        if x < 0 {
+            return (n, 0);
+        }
+        if x >= total {
+            return (-1, 1);
+        }
+        total - 1 - x
+    } else {
+        if x < 0 {
+            return (-1, 1);
+        }
+        x
+    };
+    let mut start = 0;
+    for (i, &w) in widths.iter().enumerate() {
+        if lx < start + w {
+            let trailing = start + w - lx <= w / 2;
+            return (i as i32, i32::from(trailing));
+        }
+        start += w;
+    }
+    (n, 0)
+}
+
+/// ScriptBreak: each code unit's SCRIPT_LOGATTR (Unicode's line breaking,
+/// `analyzer::line_breakpoints`): fSoftBreak and fWordStop where a line
+/// may break before it, fWhiteSpace, fCharStop where a cursor may stop
+/// (not inside a surrogate pair, not before a combining mark).
+pub fn script_break(text: &[u16]) -> Vec<u8> {
+    let points = analyzer::line_breakpoints(text, true, true);
+    let mut out = vec![0u8; text.len()];
+    for (at, code, units) in analyzer::code_points(text) {
+        let before = points[at] & 3;
+        let mut attr = 0;
+        if at > 0 && matches!(before, analyzer::CAN_BREAK | analyzer::MUST_BREAK) {
+            attr |= LA_SOFT_BREAK | LA_WORD_STOP;
+        }
+        if points[at] & 0x10 != 0 || code == u32::from(ZWSP) {
+            attr |= LA_WHITE_SPACE;
+        }
+        if !analyzer::is_mark(code) || at == 0 {
+            attr |= LA_CHAR_STOP;
+        }
+        out[at] = attr;
+        if units == 2 {
+            out[at + 1] = attr & LA_WHITE_SPACE;
+        }
+    }
+    out
+}
+
+/// ScriptJustify: `dx` (more or less width) shared among the blanks, or
+/// without blanks among the characters but the last; what is left over
+/// from an even share goes to the first.
+pub fn justify(visattrs: &[u16], advances: &[i32], dx: i32) -> Vec<i32> {
+    let mut out = advances.to_vec();
+    let kind = |a: u16| a & 0xF;
+    let mut takers: Vec<usize> = (0..visattrs.len()).filter(|&i| kind(visattrs[i]) == JUSTIFY_BLANK).collect();
+    if takers.is_empty() {
+        takers = (0..visattrs.len().saturating_sub(1)).filter(|&i| kind(visattrs[i]) != 0 && visattrs[i] & ZERO_WIDTH == 0).collect();
+    }
+    if takers.is_empty() || dx == 0 {
+        return out;
+    }
+    let each = dx / takers.len() as i32;
+    let mut rest = dx - each * takers.len() as i32;
+    for &i in &takers {
+        let extra = rest.signum();
+        rest -= extra;
+        out[i] = (out[i] + each + extra).max(0);
+    }
+    out
+}
+
+/// The width a tab takes at `x` (SSA_TAB, SCRIPT_TABDEF): to the next of
+/// the tab stops (`stops`, in average character widths, or quarters of
+/// `scale` when it is not 0) after the origin, or every 8 average
+/// characters (one stop alone: every that many).
+pub fn tab_width(stops: &[i32], scale: i32, origin: i32, average: i32, x: i32) -> i32 {
+    let unit = |v: i32| if scale != 0 { v * scale / 4 } else { v * average };
+    let origin = if origin != 0 { unit(origin) } else { 0 };
+    let (every, stops) = match stops {
+        [one] => (unit(*one), &[][..]),
+        _ => (if scale != 0 { 32 * scale / 4 } else { 8 * average }, stops),
+    };
+    for &stop in stops {
+        let at = origin + unit(stop.abs());
+        if at > x {
+            return at - x;
+        }
+    }
+    if every <= 0 {
+        return 0;
+    }
+    ((x - origin).div_euclid(every) + 1) * every - (x - origin)
+}
+
+// ── The process's state ──────────────────────────────────────────────────
+
+/// A SCRIPT_CACHE: the font it was made for.
+#[derive(Clone)]
+struct Cache {
+    font: Font,
+}
+
+/// A run of a string analysis: an item's glyphs, clusters, visual
+/// attributes and advances.
+#[derive(Clone, Default)]
+struct RunGlyphs {
+    shaped: Shaped,
+    advances: Vec<i32>,
+}
+
+/// A SCRIPT_STRING_ANALYSIS.
+struct StringAnalysis {
+    hdc: u32,
+    flags: u32,
+    /// The text analysed (clipped with SSA_CLIP).
+    text: Vec<u16>,
+    items: Vec<Item>,
+    /// Each item's glyphs (SSA_GLYPHS).
+    runs: Vec<RunGlyphs>,
+    /// The fonts the glyphs are of: the DC's, then those linked to it.
+    fonts: Vec<Font>,
+    /// The items in visual order.
+    visual: Vec<usize>,
+    size: (i32, i32),
+    /// A CPtoX out of range: ScriptStringFree and Validate say so.
+    invalid: bool,
+}
+
+impl StringAnalysis {
+    fn width(&self) -> i32 {
+        self.runs.iter().flat_map(|r| r.advances.iter()).sum()
+    }
+
+    fn item_end(&self, item: usize) -> usize {
+        self.items.get(item + 1).map_or(self.text.len(), |it| it.pos)
+    }
+
+    fn item_widths(&self, item: usize) -> Vec<i32> {
+        let run = &self.runs[item];
+        logical_widths(&run.shaped.clusters, &run.advances, self.items[item].analysis.reversed())
+    }
+
+    fn item_width(&self, item: usize) -> i32 {
+        self.runs[item].advances.iter().sum()
+    }
+
+    /// ScriptStringCPtoX.
+    fn cp_to_x(&self, cp: i32, trailing: bool) -> Option<i32> {
+        let mut x = 0;
+        for &item in &self.visual {
+            let (start, end) = (self.items[item].pos as i32, self.item_end(item) as i32);
+            if (start..end).contains(&cp) {
+                return Some(x + cp_to_x(cp - start, trailing, &self.item_widths(item), self.items[item].analysis.reversed()));
+            }
+            x += self.item_width(item);
+        }
+        None
+    }
+
+    /// ScriptStringXtoCP.
+    fn x_to_cp(&self, x: i32) -> (i32, i32) {
+        let mut left = 0;
+        let last = self.visual.len().saturating_sub(1);
+        for (v, &item) in self.visual.iter().enumerate() {
+            let width = self.item_width(item);
+            if (x < left && v == 0) || x < left + width || v == last {
+                let (cp, trailing) = x_to_cp(x - left, &self.item_widths(item), self.items[item].analysis.reversed());
+                return (cp + self.items[item].pos as i32, trailing);
+            }
+            left += width;
+        }
+        (self.text.len() as i32, 0)
+    }
+}
+
+#[derive(Default)]
+pub struct State {
+    caches: HashMap<u32, Cache>,
+    strings: HashMap<u32, StringAnalysis>,
+    /// ScriptGetProperties' table, made once.
+    properties: u32,
+}
+
+// ── Guest memory ─────────────────────────────────────────────────────────
+
+fn read(memory: &mut dyn GuestMemory, at: u64, len: usize) -> Vec<u8> {
+    if at == 0 || len == 0 {
+        return Vec::new();
+    }
+    memory.read_bytes_at(at, len).unwrap_or_else(|| vec![0; len])
+}
+
+fn write(memory: &mut dyn GuestMemory, at: u64, bytes: &[u8]) {
+    if at != 0 && !bytes.is_empty() {
+        let _ = memory.write_bytes_at(at, bytes);
+    }
+}
+
+fn read_u16s(memory: &mut dyn GuestMemory, at: u64, count: usize) -> Vec<u16> {
+    read(memory, at, count * 2).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+fn read_i32s(memory: &mut dyn GuestMemory, at: u64, count: usize) -> Vec<i32> {
+    read(memory, at, count * 4).chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+fn read_u32(memory: &mut dyn GuestMemory, at: u64) -> u32 {
+    let b = read(memory, at, 4);
+    if b.len() < 4 {
+        return 0;
+    }
+    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+}
+
+fn write_u16s(memory: &mut dyn GuestMemory, at: u64, values: &[u16]) {
+    write(memory, at, &values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+}
+
+fn write_i32s(memory: &mut dyn GuestMemory, at: u64, values: &[i32]) {
+    write(memory, at, &values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+}
+
+fn write_u32(memory: &mut dyn GuestMemory, at: u64, value: u32) {
+    write(memory, at, &value.to_le_bytes());
+}
+
+fn read_ptr(memory: &mut dyn GuestMemory, at: u64) -> u64 {
+    let size = memory.ptr_size() as usize;
+    let b = read(memory, at, size);
+    b.iter().rev().fold(0u64, |v, &byte| v << 8 | u64::from(byte))
+}
+
+fn write_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
+    let size = memory.ptr_size() as usize;
+    write(memory, at, &value.to_le_bytes()[..size]);
+}
+
+fn alloc(ctx: &ApiContext, size: u32) -> u32 {
+    ctx.shared.borrow_mut().heap.alloc(size.max(16)).unwrap_or(0)
+}
+
+fn free(ctx: &ApiContext, block: u32) {
+    if block != 0 {
+        ctx.shared.borrow_mut().heap.free(block);
+    }
+}
+
+// ── Fonts ────────────────────────────────────────────────────────────────
+
+/// The DC's font and LOGFONT.
+fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, LogFont)> {
+    let (font, attrs) = ttfont::dc_font(ctx, hdc)?;
+    let lf = ctx.shared.borrow().gdi.font(attrs.font);
+    Some((font, lf))
+}
+
+/// The font of a SCRIPT_CACHE (`psc`), made from the DC's when it has
+/// none yet (E_PENDING without a DC).
+fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Result<Font, u32> {
+    if psc == 0 {
+        return Err(E_INVALIDARG);
+    }
+    let token = read_ptr(memory, psc) as u32;
+    if token != 0 {
+        if let Some(cache) = ctx.shared.borrow().ext.get::<State>().caches.get(&token) {
+            return Ok(cache.font.clone());
+        }
+    }
+    if hdc == 0 {
+        return Err(E_PENDING);
+    }
+    let (font, _) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
+    let token = alloc(ctx, 16);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().caches.insert(token, Cache { font: font.clone() });
+    write_ptr(memory, psc, u64::from(token));
+    Ok(font)
+}
+
+/// SCRIPT_FONTPROPERTIES of a font: (wgBlank, wgDefault, wgInvalid,
+/// wgKashida), as Windows gives them for a TrueType font.
+pub fn font_properties(font: &Font) -> [u16; 4] {
+    let blank = font.glyph(0x20);
+    let invalid = [0xF71B, 0x200B, 0x20].into_iter().map(|c| font.glyph(c)).find(|&g| g != 0).unwrap_or(0);
+    let kashida = match font.glyph(0x640) {
+        0 => 0xFFFF,
+        g => g,
+    };
+    [blank, 0, invalid, kashida]
+}
+
+/// A glyph's ABC widths, its advance the one GDI draws (a + b + c).
+fn glyph_abc(font: &Font, glyph: u16) -> (i32, i32, i32) {
+    let (a, b, _) = font.abc(glyph);
+    let advance = font.advance(glyph);
+    (a, b as i32, advance - a - b as i32)
+}
+
+// ── ScriptStringAnalyse ──────────────────────────────────────────────────
+
+/// SCRIPT_TABDEF: (tab stops, iScale, iTabOrigin).
+fn read_tabdef(memory: &mut dyn GuestMemory, at: u64) -> (Vec<i32>, i32, i32) {
+    if at == 0 {
+        return (Vec::new(), 0, 0);
+    }
+    let ptr = u64::from(memory.ptr_size());
+    let count = read_u32(memory, at) as i32;
+    let scale = read_u32(memory, at + 4) as i32;
+    let stops_at = read_ptr(memory, at + 8);
+    let origin = read_u32(memory, at + 8 + ptr) as i32;
+    let stops = if stops_at != 0 && count > 0 { read_i32s(memory, stops_at, count.min(256) as usize) } else { Vec::new() };
+    (stops, scale, origin)
+}
+
+/// The string analysis of `text` (shaped with SSA_GLYPHS on `hdc`).
+fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, base_rtl: bool, tabs: &(Vec<i32>, i32, i32)) -> Result<StringAnalysis, u32> {
+    let items = itemize(&text, base_rtl);
+    let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false };
+    let levels: Vec<u8> = analysis.items.iter().map(|it| it.analysis.level()).collect();
+    analysis.visual = layout(&levels).0;
+    if flags & SSA_GLYPHS == 0 {
+        return Ok(analysis);
+    }
+    let (base, lf) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
+    let text = &analysis.text;
+    // Each character's glyph: the DC's font's, or with fallback the
+    // linked fonts', as TextOutW takes them.
+    let mut glyph_at: HashMap<usize, LinkedGlyph> = HashMap::new();
+    if flags & (SSA_FALLBACK | SSA_LINK) != 0 {
+        let linked = ttfont::link_with(ctx, &lf, &base, text, false);
+        for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
+            glyph_at.insert(start, *g);
+        }
+        analysis.fonts = linked.fonts;
+    } else {
+        analysis.fonts = vec![base.clone()];
+    }
+    let blank = base.glyph(0x20);
+    let average = base.text_metrics().average_width;
+    let mut x = 0;
+    for (k, item) in analysis.items.iter().enumerate() {
+        let end = analysis.items.get(k + 1).map_or(text.len(), |it| it.pos);
+        let piece = &text[item.pos..end];
+        let shaped = shape(piece, item.analysis, blank, |at, code| match glyph_at.get(&(item.pos + at)) {
+            // A mirrored bracket of a right-to-left run: the font's.
+            Some(g) if g.font == 0 && item.analysis.rtl() => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
+            Some(g) => *g,
+            None => LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true },
+        });
+        let mut advances: Vec<i32> = shaped
+            .glyphs
+            .iter()
+            .zip(&shaped.visattrs)
+            .map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { analysis.fonts[g.font].advance(g.glyph) })
+            .collect();
+        // SSA_TAB: a tab to the next tab stop.
+        if flags & SSA_TAB != 0 {
+            for (i, &unit) in piece.iter().enumerate() {
+                if unit == 0x09 {
+                    let glyph = usize::from(shaped.clusters[i]);
+                    let before: i32 = x + advances[..glyph].iter().sum::<i32>();
+                    advances[glyph] = tab_width(&tabs.0, tabs.1, tabs.2, average, before);
+                }
+            }
+        }
+        x += advances.iter().sum::<i32>();
+        analysis.runs.push(RunGlyphs { shaped, advances });
+    }
+    analysis.size = (analysis.width(), base.text_metrics().height);
+    Ok(analysis)
+}
+
+/// The character count of `text` that fits in `width` (SSA_CLIP).
+fn fitting(analysis: &StringAnalysis, width: i32) -> usize {
+    let mut used = 0;
+    let mut count = 0;
+    for k in 0..analysis.items.len() {
+        for w in analysis.item_widths(k) {
+            if used + w > width {
+                return count;
+            }
+            used += w;
+            count += 1;
+        }
+    }
+    count
+}
+
+#[allow(clippy::too_many_arguments)]
+fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (hdc, string, length, charset, flags, req_width) = (a[0] as u32, a[1], a[2] as u32 as i32, a[4] as u32 as i32, a[5] as u32, a[6] as u32 as i32);
+    let (state, tabdef, out) = (a[8], a[10], a[12]);
+    if length < 1 || string == 0 || out == 0 {
+        return E_INVALIDARG;
+    }
+    if flags & SSA_GLYPHS != 0 && hdc == 0 {
+        return E_PENDING;
+    }
+    let mut text = if charset == -1 {
+        read_u16s(memory, string, length as usize)
+    } else {
+        unicode::ansi_to_wide(&read(memory, string, length as usize))
+    };
+    if flags & SSA_PASSWORD != 0 {
+        let first = text[0];
+        text.iter_mut().for_each(|u| *u = first);
+    }
+    let level = if state != 0 { read(memory, state, 2).first().copied().unwrap_or(0) & 0x1F } else { 0 };
+    let base_rtl = level & 1 != 0 || flags & SSA_RTL != 0;
+    let tabs = read_tabdef(memory, tabdef);
+    let mut analysis = match analyse(ctx, hdc, text.clone(), flags, base_rtl, &tabs) {
+        Ok(analysis) => analysis,
+        Err(hr) => return hr,
+    };
+    if flags & SSA_CLIP != 0 && flags & SSA_GLYPHS != 0 && req_width > 0 {
+        let fits = fitting(&analysis, req_width);
+        if fits < text.len() {
+            text.truncate(fits.max(1));
+            analysis = match analyse(ctx, hdc, text, flags, base_rtl, &tabs) {
+                Ok(analysis) => analysis,
+                Err(hr) => return hr,
+            };
+        }
+    }
+    // Its block: SIZE, the character count out, the SCRIPT_LOGATTRs.
+    let n = analysis.text.len();
+    let block = alloc(ctx, 16 + n as u32);
+    if block == 0 {
+        return E_OUTOFMEMORY;
+    }
+    write_i32s(memory, u64::from(block), &[analysis.size.0, analysis.size.1, n as i32, 0]);
+    if flags & SSA_BREAK != 0 {
+        let mut attrs = vec![0u8; n];
+        for k in 0..analysis.items.len() {
+            let (start, end) = (analysis.items[k].pos, analysis.item_end(k));
+            attrs[start..end].copy_from_slice(&script_break(&analysis.text[start..end]));
+        }
+        write(memory, u64::from(block) + 16, &attrs);
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<State>().strings.insert(block, analysis);
+    write_ptr(memory, out, u64::from(block));
+    S_OK
+}
+
+/// Something done with the string analysis `ssa`, if it is one.
+fn with_string<R>(ctx: &ApiContext, ssa: u64, f: impl FnOnce(&mut StringAnalysis) -> R) -> Option<R> {
+    let mut shared = ctx.shared.borrow_mut();
+    shared.ext.get_mut::<State>().strings.get_mut(&(ssa as u32)).map(f)
+}
+
+/// The glyphs of a string analysis in visual order, with their advances
+/// and the character each is of.
+fn visual_glyphs(analysis: &StringAnalysis) -> (Vec<LinkedGlyph>, Vec<i32>, Vec<usize>) {
+    let (mut glyphs, mut advances, mut owners) = (Vec::new(), Vec::new(), Vec::new());
+    for &item in &analysis.visual {
+        let run = &analysis.runs[item];
+        let reversed = analysis.items[item].analysis.reversed();
+        let mut owner = vec![analysis.items[item].pos; run.shaped.glyphs.len()];
+        for (start, _, range) in clusters(&run.shaped.clusters, run.shaped.glyphs.len(), reversed) {
+            for g in range {
+                owner[g] = analysis.items[item].pos + start;
+            }
+        }
+        glyphs.extend(run.shaped.glyphs.iter().zip(&run.shaped.visattrs).map(|(g, &attr)| LinkedGlyph { visible: g.visible && attr & ZERO_WIDTH == 0, ..*g }));
+        advances.extend_from_slice(&run.advances);
+        owners.extend(owner);
+    }
+    (glyphs, advances, owners)
+}
+
+/// Glyphs of `fonts` drawn on the DC at (x, y) with these advances, as
+/// ExtTextOutW(ETO_GLYPH_INDEX | ETO_PDY) draws them.
+#[allow(clippy::too_many_arguments)]
+fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, fonts: &[Font], glyphs: &[LinkedGlyph], dx: &[i32]) -> bool {
+    let Some((_, attrs)) = ttfont::dc_font(ctx, hdc) else { return false };
+    let run = ttfont::layout_linked(fonts, &attrs, x, y, glyphs, Some(dx), true);
+    ttfont::draw_run(ctx, memory, hdc, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &run) != 0
+}
+
+fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> Option<gfx::Rect> {
+    if at == 0 {
+        return None;
+    }
+    let v = read_i32s(memory, at, 4);
+    Some(gfx::Rect::new(v[0], v[1], v[2], v[3]))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (ssa, x, y, options, rect_at, min_sel, max_sel, disabled) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32, a[4], a[5] as u32 as i32, a[6] as u32 as i32, a[7] != 0);
+    let Some(Some((hdc, fonts, glyphs, advances, owners))) = with_string(ctx, ssa, |s| {
+        (s.flags & SSA_GLYPHS != 0).then(|| {
+            let (glyphs, advances, owners) = visual_glyphs(s);
+            (s.hdc, s.fonts.clone(), glyphs, advances, owners)
+        })
+    }) else {
+        return E_INVALIDARG;
+    };
+    let rect = read_rect(memory, rect_at);
+    let dx: Vec<i32> = advances.iter().flat_map(|&a| [a, 0]).collect();
+    let saved = ttfont::dc_font(ctx, hdc).map(|(_, attrs)| attrs);
+    if !draw(ctx, memory, hdc, x, y, options, rect, &fonts, &glyphs, &dx) {
+        return E_INVALIDARG;
+    }
+    // The selection over it, in the highlight colours.
+    let (Some(attrs), true) = (saved, min_sel < max_sel && (min_sel > 0 || max_sel > 0)) else { return S_OK };
+    let min_sel = min_sel.max(0) as usize;
+    let selected: Vec<bool> = owners.iter().map(|&c| (min_sel..max_sel as usize).contains(&c)).collect();
+    let total: i32 = advances.iter().sum();
+    let start_x = if attrs.text_align & 1 != 0 { attrs.pos.0 } else { x };
+    let shift = match attrs.text_align & 6 {
+        2 => -total,
+        6 => -total / 2,
+        _ => 0,
+    };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
+            dc.attrs.bk_mode = 2;
+            dc.attrs.bk_color = gfx::rgb_to_colorref(gdi::sys_color(13));
+            if !disabled {
+                dc.attrs.text_color = gfx::rgb_to_colorref(gdi::sys_color(14));
+            }
+            dc.attrs.text_align = attrs.text_align & 24;
+        }
+    }
+    let mut g = 0;
+    let mut left = start_x + shift;
+    while g < glyphs.len() {
+        if !selected[g] {
+            left += advances[g];
+            g += 1;
+            continue;
+        }
+        let from = g;
+        while g < glyphs.len() && selected[g] {
+            g += 1;
+        }
+        draw(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..g], &dx[from * 2..g * 2]);
+        left += advances[from..g].iter().sum::<i32>();
+    }
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.bk_mode = attrs.bk_mode;
+        dc.attrs.bk_color = attrs.bk_color;
+        dc.attrs.text_color = attrs.text_color;
+        dc.attrs.text_align = attrs.text_align;
+    }
+    S_OK
+}
+
+// ── The item chain ───────────────────────────────────────────────────────
+
+fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (chars, count, max_items, state, items_at, count_at) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[4], a[5], a[6]);
+    if chars == 0 || count <= 0 || items_at == 0 || max_items < 2 {
+        return E_INVALIDARG;
+    }
+    let text = read_u16s(memory, chars, count as usize);
+    let level = if state != 0 { read(memory, state, 2).first().copied().unwrap_or(0) & 0x1F } else { 0 };
+    let items = itemize(&text, level & 1 != 0);
+    if items.len() + 1 > max_items as usize {
+        return E_OUTOFMEMORY;
+    }
+    let mut bytes = Vec::with_capacity((items.len() + 1) * 8);
+    for item in &items {
+        bytes.extend_from_slice(&(item.pos as i32).to_le_bytes());
+        bytes.extend_from_slice(&item.analysis.0.to_le_bytes());
+    }
+    bytes.extend_from_slice(&count.to_le_bytes());
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    write(memory, items_at, &bytes);
+    if count_at != 0 {
+        write_u32(memory, count_at, items.len() as u32);
+    }
+    S_OK
+}
+
+fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (hdc, psc, chars, count, max_glyphs, psa, glyphs_at, clusters_at, visattrs_at, count_at) =
+        (a[0] as u32, a[1], a[2], a[3] as u32 as i32, a[4] as u32 as i32, a[5], a[6], a[7], a[8], a[9]);
+    if visattrs_at == 0 || count_at == 0 || count < 0 {
+        return E_INVALIDARG;
+    }
+    if count > max_glyphs {
+        return E_OUTOFMEMORY;
+    }
+    let font = match cache_font(ctx, memory, hdc, psc) {
+        Ok(font) => font,
+        Err(hr) => return hr,
+    };
+    if clusters_at == 0 {
+        return E_FAIL;
+    }
+    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let text = read_u16s(memory, chars, count as usize);
+    let shaped = shape(&text, analysis, font.glyph(0x20), |_, code| LinkedGlyph { font: 0, glyph: font.glyph(code), visible: true });
+    if shaped.glyphs.len() > max_glyphs as usize {
+        return E_OUTOFMEMORY;
+    }
+    write_u16s(memory, glyphs_at, &shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>());
+    write_u16s(memory, clusters_at, &shaped.clusters);
+    write_u16s(memory, visattrs_at, &shaped.visattrs);
+    write_u32(memory, count_at, shaped.glyphs.len() as u32);
+    S_OK
+}
+
+/// A character's advance in a font or, when it has none of it, in the
+/// font linked to it that has (fNoGlyphIndex glyphs: characters).
+fn char_advance(ctx: &ApiContext, hdc: u32, font: &Font, unit: u16) -> i32 {
+    if font.glyph(u32::from(unit)) != 0 || hdc == 0 {
+        return font.char_advance(u32::from(unit));
+    }
+    ttfont::linked_advances(ctx, hdc, &[unit]).map_or_else(|| font.char_advance(u32::from(unit)), |(a, _)| a[0])
+}
+
+fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (hdc, psc, glyphs_at, count, visattrs_at, psa, advances_at, offsets_at, abc_at) =
+        (a[0] as u32, a[1], a[2], a[3] as u32 as i32, a[4], a[5], a[6], a[7], a[8]);
+    if visattrs_at == 0 {
+        return E_INVALIDARG;
+    }
+    if offsets_at == 0 {
+        return E_FAIL;
+    }
+    let font = match cache_font(ctx, memory, hdc, psc) {
+        Ok(font) => font,
+        Err(hr) => return hr,
+    };
+    let count = count.max(0) as usize;
+    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let glyphs = read_u16s(memory, glyphs_at, count);
+    let visattrs = read_u16s(memory, visattrs_at, count);
+    let (mut sum_a, mut sum_b, mut sum_c) = (0, 0, 0);
+    let mut advances = Vec::with_capacity(count);
+    for (&glyph, &attr) in glyphs.iter().zip(&visattrs) {
+        if attr & ZERO_WIDTH != 0 {
+            advances.push(0);
+            continue;
+        }
+        let (aw, bw, cw) = if analysis.no_glyph_index() { (0, char_advance(ctx, hdc, &font, glyph), 0) } else { glyph_abc(&font, glyph) };
+        sum_a += aw;
+        sum_b += bw;
+        sum_c += cw;
+        advances.push(aw + bw + cw);
+    }
+    write_i32s(memory, advances_at, &advances);
+    write(memory, offsets_at, &vec![0u8; count * 8]);
+    if abc_at != 0 {
+        write_i32s(memory, abc_at, &[sum_a, sum_b, sum_c]);
+    }
+    S_OK
+}
+
+#[allow(clippy::too_many_arguments)]
+fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (hdc, psc, mut x, mut y, options, rect_at, psa) = (a[0] as u32, a[1], a[2] as u32 as i32, a[3] as u32 as i32, a[4] as u32, a[5], a[6]);
+    let (glyphs_at, count, advances_at, justify_at, offsets_at) = (a[9], a[10] as u32 as i32, a[11], a[12], a[13]);
+    if hdc == 0 || psc == 0 || advances_at == 0 || psa == 0 || glyphs_at == 0 {
+        return E_INVALIDARG;
+    }
+    if let Err(hr) = cache_font(ctx, memory, hdc, psc) {
+        return hr;
+    }
+    let count = count.max(0) as usize;
+    let analysis = Analysis(read_u32(memory, psa));
+    let mut glyphs = read_u16s(memory, glyphs_at, count);
+    let mut advances = read_i32s(memory, if justify_at != 0 { justify_at } else { advances_at }, count);
+    let mut offsets: Vec<(i32, i32)> = if offsets_at != 0 { read_i32s(memory, offsets_at, count * 2).chunks_exact(2).map(|c| (c[0], c[1])).collect() } else { vec![(0, 0); count] };
+    let mut dir = 1;
+    if analysis.rtl() && analysis.logical_order() {
+        glyphs.reverse();
+        advances.reverse();
+        offsets.reverse();
+        dir = -1;
+    }
+    // ExtTextOut's ETO_PDY pairs, the glyph offsets moved into them.
+    let mut dx = vec![0i32; count * 2];
+    for i in 0..count {
+        dx[i * 2] = advances[i];
+        let (du, dv) = offsets[i];
+        if i == 0 {
+            x += du * dir;
+            y += dv;
+        } else {
+            dx[(i - 1) * 2] += du * dir;
+            dx[(i - 1) * 2 + 1] += dv;
+        }
+        dx[i * 2] -= du * dir;
+        dx[i * 2 + 1] -= dv;
+    }
+    let rect = read_rect(memory, rect_at);
+    let drawn = if analysis.no_glyph_index() {
+        // Characters, with the fonts linked to the DC's.
+        let Some((base, attrs)) = ttfont::dc_font(ctx, hdc) else { return E_INVALIDARG };
+        let linked = ttfont::link_on_dc(ctx, &attrs, &base, &glyphs);
+        let dx = ttfont::glyph_dx(&dx, &linked.starts, glyphs.len(), true);
+        draw(ctx, memory, hdc, x, y, options, rect, &linked.fonts, &linked.glyphs, &dx)
+    } else {
+        let Some((font, _)) = dc_font(ctx, hdc) else { return E_INVALIDARG };
+        let glyphs: Vec<LinkedGlyph> = glyphs.iter().map(|&glyph| LinkedGlyph { font: 0, glyph, visible: true }).collect();
+        draw(ctx, memory, hdc, x, y, options, rect, core::slice::from_ref(&font), &glyphs, &dx)
+    };
+    if drawn {
+        S_OK
+    } else {
+        S_FALSE
+    }
+}
+
+// ── The calls ────────────────────────────────────────────────────────────
+
+/// The arguments of each function (stack slots of a 32-bit caller, all
+/// four bytes).
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "ScriptFreeCache" | "ScriptString_pSize" | "ScriptString_pcOutChars" | "ScriptString_pLogAttr" | "ScriptStringFree" | "ScriptStringValidate" => 1,
+        "ScriptGetProperties" | "ScriptRecordDigitSubstitution" | "ScriptStringGetLogicalWidths" | "ScriptStringGetOrder" => 2,
+        "ScriptGetFontProperties" | "ScriptIsComplex" | "ScriptApplyDigitSubstitution" | "ScriptCacheGetHeight" => 3,
+        "ScriptBreak" | "ScriptLayout" | "ScriptStringCPtoX" | "ScriptStringXtoCP" | "ScriptGetGlyphABCWidth" => 4,
+        "ScriptGetCMap" | "ScriptJustify" => 6,
+        "ScriptItemize" | "ScriptGetLogicalWidths" => 7,
+        "ScriptStringOut" => 8,
+        "ScriptPlace" | "ScriptCPtoX" | "ScriptXtoCP" => 9,
+        "ScriptShape" => 10,
+        "ScriptStringAnalyse" => 13,
+        "ScriptTextOut" => 14,
+        _ => return None,
+    })
+}
+
+/// A call, its arguments whole (a 32-bit caller's widened): its result.
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let mut a = args.to_vec();
+    a.resize(count.max(14), 0);
+    let int = |v: u64| v as u32 as i32;
+    let value: u64 = match name {
+        "ScriptStringAnalyse" => u64::from(string_analyse(ctx, memory, &a)),
+        "ScriptStringOut" => u64::from(string_out(ctx, memory, &a)),
+        "ScriptString_pSize" => with_string(ctx, a[0], |s| s.flags & SSA_GLYPHS != 0).unwrap_or(false).then_some(a[0]).unwrap_or(0),
+        "ScriptString_pcOutChars" => with_string(ctx, a[0], |_| a[0] + 8).unwrap_or(0),
+        "ScriptString_pLogAttr" => with_string(ctx, a[0], |s| s.flags & SSA_BREAK != 0).unwrap_or(false).then_some(a[0] + 16).unwrap_or(0),
+        // (ssa, icp, fTrailing, &x)
+        "ScriptStringCPtoX" => {
+            let answer = with_string(ctx, a[0], |s| {
+                if s.flags & SSA_GLYPHS == 0 {
+                    return Err(S_FALSE);
+                }
+                match s.cp_to_x(int(a[1]), a[2] != 0) {
+                    Some(x) => Ok(x),
+                    None => {
+                        s.invalid = true;
+                        Err(E_INVALIDARG)
+                    }
+                }
+            });
+            match answer {
+                Some(Ok(x)) if a[3] != 0 => {
+                    write_u32(memory, a[3], x as u32);
+                    u64::from(S_OK)
+                }
+                Some(Err(hr)) => u64::from(hr),
+                _ => u64::from(S_FALSE),
+            }
+        }
+        // (ssa, iX, &cp, &trailing)
+        "ScriptStringXtoCP" => match with_string(ctx, a[0], |s| (s.flags & SSA_GLYPHS != 0).then(|| s.x_to_cp(int(a[1])))) {
+            Some(Some((cp, trailing))) if a[2] != 0 && a[3] != 0 => {
+                write_u32(memory, a[2], cp as u32);
+                write_u32(memory, a[3], trailing as u32);
+                u64::from(S_OK)
+            }
+            _ => u64::from(S_FALSE),
+        },
+        // (ssa, piDx)
+        "ScriptStringGetLogicalWidths" => match with_string(ctx, a[0], |s| (s.flags & SSA_GLYPHS != 0).then(|| (0..s.items.len()).flat_map(|k| s.item_widths(k)).collect::<Vec<i32>>())) {
+            Some(Some(widths)) => {
+                write_i32s(memory, a[1], &widths);
+                u64::from(S_OK)
+            }
+            _ => u64::from(S_FALSE),
+        },
+        // (ssa, puOrder): each glyph's visual position, by logical glyph.
+        "ScriptStringGetOrder" => match with_string(ctx, a[0], |s| {
+            (s.flags & SSA_GLYPHS != 0).then(|| {
+                let mut starts = vec![0usize; s.items.len()];
+                let mut at = 0;
+                for &item in &s.visual {
+                    starts[item] = at;
+                    at += s.runs[item].shaped.glyphs.len();
+                }
+                (0..s.items.len()).flat_map(|k| (0..s.runs[k].shaped.glyphs.len()).map(|g| (starts[k] + g) as i32).collect::<Vec<i32>>()).collect::<Vec<i32>>()
+            })
+        }) {
+            Some(Some(order)) => {
+                write_i32s(memory, a[1], &order);
+                u64::from(S_OK)
+            }
+            _ => u64::from(S_FALSE),
+        },
+        "ScriptStringValidate" => match with_string(ctx, a[0], |s| s.invalid) {
+            Some(true) => u64::from(S_FALSE),
+            Some(false) => u64::from(S_OK),
+            None => u64::from(E_INVALIDARG),
+        },
+        // (&ssa)
+        "ScriptStringFree" => {
+            let ssa = if a[0] != 0 { read_ptr(memory, a[0]) } else { 0 };
+            let removed = ctx.shared.borrow_mut().ext.get_mut::<State>().strings.remove(&(ssa as u32));
+            match removed {
+                Some(analysis) => {
+                    free(ctx, ssa as u32);
+                    write_ptr(memory, a[0], 0);
+                    u64::from(if analysis.invalid { E_INVALIDARG } else { S_OK })
+                }
+                None => u64::from(E_INVALIDARG),
+            }
+        }
+        "ScriptItemize" => u64::from(script_itemize(memory, &a)),
+        "ScriptShape" => u64::from(script_shape(ctx, memory, &a)),
+        "ScriptPlace" => u64::from(script_place(ctx, memory, &a)),
+        "ScriptTextOut" => u64::from(script_text_out(ctx, memory, &a)),
+        // (&cache)
+        "ScriptFreeCache" => {
+            if a[0] != 0 {
+                let token = read_ptr(memory, a[0]) as u32;
+                if token != 0 && ctx.shared.borrow_mut().ext.get_mut::<State>().caches.remove(&token).is_some() {
+                    free(ctx, token);
+                }
+                write_ptr(memory, a[0], 0);
+            }
+            u64::from(S_OK)
+        }
+        // (hdc, &cache, &height)
+        "ScriptCacheGetHeight" => {
+            if a[2] == 0 {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            }
+            match cache_font(ctx, memory, a[0] as u32, a[1]) {
+                Ok(font) => {
+                    write_u32(memory, a[2], font.text_metrics().height as u32);
+                    u64::from(S_OK)
+                }
+                Err(hr) => u64::from(hr),
+            }
+        }
+        // (hdc, &cache, SCRIPT_FONTPROPERTIES*)
+        "ScriptGetFontProperties" => {
+            if a[2] == 0 {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            }
+            match cache_font(ctx, memory, a[0] as u32, a[1]) {
+                Ok(_) if read_u32(memory, a[2]) != 16 => u64::from(E_INVALIDARG),
+                Ok(font) => {
+                    write_u16s(memory, a[2] + 4, &font_properties(&font));
+                    write_u32(memory, a[2] + 12, 0);
+                    u64::from(S_OK)
+                }
+                Err(hr) => u64::from(hr),
+            }
+        }
+        // (hdc, &cache, chars, count, flags, glyphs): S_FALSE when a
+        // character has no glyph (0 given for it).
+        "ScriptGetCMap" => match cache_font(ctx, memory, a[0] as u32, a[1]) {
+            Ok(font) => {
+                let text = read_u16s(memory, a[2], int(a[3]).max(0) as usize);
+                let rtl = a[4] as u32 & 1 != 0;
+                let mut glyphs = vec![0u16; text.len()];
+                let mut missing = false;
+                for (at, code, units) in analyzer::code_points(&text) {
+                    let code = if rtl { analyzer::mirrored(code) } else { code };
+                    let glyph = font.glyph(code);
+                    missing |= glyph == 0;
+                    glyphs[at..at + units].fill(glyph);
+                }
+                write_u16s(memory, a[5], &glyphs);
+                u64::from(if missing { S_FALSE } else { S_OK })
+            }
+            Err(hr) => u64::from(hr),
+        },
+        // (hdc, &cache, glyph, ABC*)
+        "ScriptGetGlyphABCWidth" => {
+            if a[3] == 0 {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            }
+            match cache_font(ctx, memory, a[0] as u32, a[1]) {
+                Ok(font) => {
+                    let (aw, bw, cw) = glyph_abc(&font, a[2] as u16);
+                    write_i32s(memory, a[3], &[aw, bw, cw]);
+                    u64::from(S_OK)
+                }
+                Err(hr) => u64::from(hr),
+            }
+        }
+        // (&SCRIPT_PROPERTIES**, &count)
+        "ScriptGetProperties" => {
+            if a[0] == 0 && a[1] == 0 {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            }
+            if a[0] != 0 {
+                let table = properties_table(ctx, memory);
+                write_ptr(memory, a[0], u64::from(table));
+            }
+            if a[1] != 0 {
+                write_u32(memory, a[1], SCRIPTS.len() as u32);
+            }
+            u64::from(S_OK)
+        }
+        // (chars, count, flags): SIC_COMPLEX 1, SIC_ASCIIDIGIT 2,
+        // SIC_NEUTRAL 4.
+        "ScriptIsComplex" => {
+            let (len, flags) = (int(a[1]), a[2] as u32);
+            if a[0] == 0 || len < 0 {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            }
+            let text = read_u16s(memory, a[0], len as usize);
+            u64::from(if is_complex(&text, flags) { S_OK } else { S_FALSE })
+        }
+        // (chars, count, SCRIPT_ANALYSIS*, SCRIPT_LOGATTR*)
+        "ScriptBreak" => {
+            let len = int(a[1]);
+            if len < 0 || a[3] == 0 {
+                u64::from(E_INVALIDARG)
+            } else if len == 0 {
+                u64::from(E_FAIL)
+            } else {
+                let text = read_u16s(memory, a[0], len as usize);
+                write(memory, a[3], &script_break(&text));
+                u64::from(S_OK)
+            }
+        }
+        // (runs, levels, visual to logical, logical to visual)
+        "ScriptLayout" => {
+            let runs = int(a[0]).max(0) as usize;
+            if a[1] == 0 || (a[2] == 0 && a[3] == 0) {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            }
+            let levels = read(memory, a[1], runs);
+            let (order, position) = layout(&levels);
+            write_i32s(memory, a[2], &order.iter().map(|&v| v as i32).collect::<Vec<i32>>());
+            write_i32s(memory, a[3], &position.iter().map(|&v| v as i32).collect::<Vec<i32>>());
+            u64::from(S_OK)
+        }
+        // (iCP, fTrailing, cChars, cGlyphs, clusters, visattrs, advances,
+        // psa, &x)
+        "ScriptCPtoX" => {
+            let (chars, glyphs) = (int(a[2]).max(0) as usize, int(a[3]).max(0) as usize);
+            let clusters = read_u16s(memory, a[4], chars);
+            let advances = read_i32s(memory, a[6], glyphs);
+            let analysis = Analysis(if a[7] != 0 { read_u32(memory, a[7]) } else { 0 });
+            let widths = logical_widths(&clusters, &advances, analysis.reversed());
+            write_u32(memory, a[8], cp_to_x(int(a[0]), a[1] != 0, &widths, analysis.reversed()) as u32);
+            u64::from(S_OK)
+        }
+        // (iX, cChars, cGlyphs, clusters, visattrs, advances, psa, &cp,
+        // &trailing)
+        "ScriptXtoCP" => {
+            let (chars, glyphs) = (int(a[1]).max(0) as usize, int(a[2]).max(0) as usize);
+            let clusters = read_u16s(memory, a[3], chars);
+            let advances = read_i32s(memory, a[5], glyphs);
+            let analysis = Analysis(if a[6] != 0 { read_u32(memory, a[6]) } else { 0 });
+            let widths = logical_widths(&clusters, &advances, analysis.reversed());
+            let (cp, trailing) = x_to_cp(int(a[0]), &widths, analysis.reversed());
+            write_u32(memory, a[7], cp as u32);
+            write_u32(memory, a[8], trailing as u32);
+            u64::from(S_OK)
+        }
+        // (psa, cChars, cGlyphs, advances, clusters, visattrs, widths)
+        "ScriptGetLogicalWidths" => {
+            let (chars, glyphs) = (int(a[1]).max(0) as usize, int(a[2]).max(0) as usize);
+            let analysis = Analysis(if a[0] != 0 { read_u32(memory, a[0]) } else { 0 });
+            let advances = read_i32s(memory, a[3], glyphs);
+            let clusters = read_u16s(memory, a[4], chars);
+            write_i32s(memory, a[6], &logical_widths(&clusters, &advances, analysis.reversed()));
+            u64::from(S_OK)
+        }
+        // (visattrs, advances, cGlyphs, iDx, iMinKashida, justified)
+        "ScriptJustify" => {
+            let glyphs = int(a[2]).max(0) as usize;
+            if a[0] == 0 || a[1] == 0 || a[5] == 0 {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            }
+            let visattrs = read_u16s(memory, a[0], glyphs);
+            let advances = read_i32s(memory, a[1], glyphs);
+            write_i32s(memory, a[5], &justify(&visattrs, &advances, int(a[3])));
+            u64::from(S_OK)
+        }
+        // (locale, SCRIPT_DIGITSUBSTITUTE*)
+        "ScriptRecordDigitSubstitution" => {
+            if a[1] == 0 {
+                return Some(ApiOutcome::wide(u64::from(E_POINTER), count));
+            }
+            write(memory, a[1], &digit_substitution(a[0] as u32));
+            u64::from(S_OK)
+        }
+        // (SCRIPT_DIGITSUBSTITUTE*, SCRIPT_CONTROL*, SCRIPT_STATE*)
+        "ScriptApplyDigitSubstitution" => {
+            let (sds, control, state) = (a[0], a[1], a[2]);
+            if control == 0 || state == 0 {
+                return Some(ApiOutcome::wide(u64::from(E_POINTER), count));
+            }
+            let substitute = if sds != 0 { read(memory, sds + 4, 1)[0] } else { digit_substitution(0x400)[4] };
+            // uDefaultLanguage English, fContextDigits and the state's
+            // fDigitSubstitute off.
+            let c = read_u32(memory, control);
+            write_u32(memory, control, (c & !0x1_FFFF) | 0x09);
+            let s = read(memory, state, 2);
+            let s = u16::from_le_bytes([s[0], s[1]]) & !0x100;
+            write(memory, state, &s.to_le_bytes());
+            u64::from(if substitute <= 3 { S_OK } else { E_INVALIDARG })
+        }
+        _ => return None,
+    };
+    Some(ApiOutcome::wide(value, count))
+}
+
+/// ScriptIsComplex's answer: whether `text` has a character of a complex
+/// script (SIC_COMPLEX), an ASCII digit (SIC_ASCIIDIGIT) or one of a
+/// script that is not complex (SIC_NEUTRAL).
+pub fn is_complex(text: &[u16], flags: u32) -> bool {
+    let mut i = 0;
+    while i < text.len() {
+        if flags & 2 != 0 && (0x30..=0x39).contains(&text[i]) {
+            return true;
+        }
+        let (script, units) = char_script(text, i);
+        let complex = is_complex_script(script);
+        if (complex && flags & 1 != 0) || (!complex && flags & 4 != 0) {
+            return true;
+        }
+        i += units;
+    }
+    false
+}
+
+/// SCRIPT_DIGITSUBSTITUTE for a locale (12 bytes): the national digits'
+/// language (Arabic's and Persian's own, else English), the traditional
+/// digits' (the locale's), and DigitSubstitute: CONTEXT (0) for Arabic and
+/// Persian, else NONE (1), as their locales' LOCALE_IDIGITSUBSTITUTION
+/// (0: context, 1: none) give it.
+pub fn digit_substitution(locale: u32) -> [u8; 12] {
+    let locale = match locale {
+        0 | 0x400 | 0x800 => 0x409,
+        other => other,
+    };
+    let primary = (locale & 0x3FF) as u16;
+    let arabic = matches!(primary, 0x01 | 0x29);
+    let national = if arabic { primary } else { 0x09 };
+    let mut out = [0u8; 12];
+    out[..2].copy_from_slice(&national.to_le_bytes());
+    out[2..4].copy_from_slice(&primary.to_le_bytes());
+    out[4] = if arabic { 0 } else { 1 };
+    out
+}
+
+/// ScriptGetProperties' table in the process: a pointer to each script's
+/// SCRIPT_PROPERTIES, then the properties.
+fn properties_table(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
+    let made = ctx.shared.borrow().ext.get::<State>().properties;
+    if made != 0 {
+        return made;
+    }
+    let ptr = memory.ptr_size();
+    let n = SCRIPTS.len() as u32;
+    let table = alloc(ctx, n * ptr + n * 8);
+    if table == 0 {
+        return 0;
+    }
+    for i in 0..n {
+        let props = table + n * ptr + i * 8;
+        write_ptr(memory, u64::from(table + i * ptr), u64::from(props));
+        write(memory, u64::from(props), &properties(i as u16));
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<State>().properties = table;
+    table
+}
+
+/// Uniscribe in the DLL registry: a program's calls of USP10.dll, 32-bit
+/// and 64-bit alike.
+pub struct Uniscribe;
+
+/// What `leaves` registers.
+pub static DLL: Uniscribe = Uniscribe;
+
+fn is_usp10(dll: &str) -> bool {
+    dll.eq_ignore_ascii_case("usp10.dll") || dll.eq_ignore_ascii_case("usp10")
+}
+
+impl crate::win32::dlls::Dll for Uniscribe {
+    fn name(&self) -> &'static str {
+        "usp10"
+    }
+
+    fn order(&self) -> u8 {
+        12
+    }
+
+    fn arg_count32(&self, dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
+        is_usp10(dll).then(|| arg_count(name))
+    }
+
+    fn call32(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
+        is_usp10(dll).then(|| call(ctx, memory, name, &args.iter().map(|&a| u64::from(a)).collect::<Vec<u64>>()))
+    }
+
+    fn arg_count64(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
+        is_usp10(dll).then(|| name.as_str().and_then(arg_count))
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        is_usp10(dll).then(|| call(ctx, memory, name.as_str()?, args))
+    }
+}
+
+#[cfg(test)]
+mod tests;

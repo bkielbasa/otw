@@ -21,7 +21,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-mod analyzer;
+pub(crate) mod analyzer;
 
 use crate::win32::{
     colr,

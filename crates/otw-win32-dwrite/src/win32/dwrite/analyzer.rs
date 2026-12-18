@@ -54,7 +54,7 @@ pub(super) mod script {
 
 /// The code points of a UTF-16 text: (index of its first unit, code
 /// point, units). A lone surrogate is a code point of its own.
-pub(super) fn code_points(text: &[u16]) -> Vec<(usize, u32, usize)> {
+pub(crate) fn code_points(text: &[u16]) -> Vec<(usize, u32, usize)> {
     let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
     while i < text.len() {
@@ -74,19 +74,19 @@ pub(super) fn code_points(text: &[u16]) -> Vec<(usize, u32, usize)> {
 /// Characters DirectWrite gives the control script, NO_VISUAL: the C0 and
 /// C1 controls, the soft hyphen, zero-width and direction marks, the line
 /// and paragraph separators, the byte order mark.
-pub(super) fn is_control(code: u32) -> bool {
+pub(crate) fn is_control(code: u32) -> bool {
     matches!(code, 0..=0x1F | 0x7F..=0x9F | 0xAD | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFEFF)
 }
 
 /// Unicode's White_Space characters: DWRITE_LINE_BREAKPOINT's
 /// isWhitespace, and the blank justification of their glyphs.
-pub(super) fn is_whitespace(code: u32) -> bool {
+pub(crate) fn is_whitespace(code: u32) -> bool {
     matches!(code, 0x09..=0x0D | 0x20 | 0x85 | 0xA0 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000)
 }
 
 /// Combining marks (Unicode's Mn, the common blocks): part of the
 /// cluster of the character before them.
-pub(super) fn is_mark(code: u32) -> bool {
+pub(crate) fn is_mark(code: u32) -> bool {
     matches!(
         code,
         0x0300..=0x036F
@@ -293,7 +293,7 @@ fn bidi_class(code: u32) -> Bidi {
 
 /// The resolved bidi level of each code unit of a paragraph whose
 /// direction is right to left (`rtl`) or left to right.
-pub(super) fn bidi_levels(text: &[u16], rtl: bool) -> Vec<u8> {
+pub(crate) fn bidi_levels(text: &[u16], rtl: bool) -> Vec<u8> {
     use Bidi::*;
     let base: u8 = u8::from(rtl);
     let base_dir = if rtl { R } else { L };
@@ -482,10 +482,10 @@ fn break_class(code: u32) -> Break {
 
 /// DWRITE_BREAK_CONDITION's NEUTRAL, CAN_BREAK, MAY_NOT_BREAK and
 /// MUST_BREAK.
-pub(super) const NEUTRAL: u8 = 0;
-pub(super) const CAN_BREAK: u8 = 1;
-pub(super) const MAY_NOT_BREAK: u8 = 2;
-pub(super) const MUST_BREAK: u8 = 3;
+pub(crate) const NEUTRAL: u8 = 0;
+pub(crate) const CAN_BREAK: u8 = 1;
+pub(crate) const MAY_NOT_BREAK: u8 = 2;
+pub(crate) const MUST_BREAK: u8 = 3;
 
 /// The condition between two characters of these classes.
 fn break_between(a: Break, b: Break) -> u8 {
@@ -513,7 +513,7 @@ fn break_between(a: Break, b: Break) -> u8 {
 /// and a soft hyphen (bit 5). `at_start`: the text starts the program's
 /// (no break before it), else the condition before is neutral; `at_end`:
 /// nothing follows it (a break may come after), else neutral.
-pub(super) fn line_breakpoints(text: &[u16], at_start: bool, at_end: bool) -> Vec<u8> {
+pub(crate) fn line_breakpoints(text: &[u16], at_start: bool, at_end: bool) -> Vec<u8> {
     let points = code_points(text);
     let classes: Vec<Break> = points.iter().map(|&(_, code, _)| break_class(code)).collect();
     let mut out = vec![0u8; text.len()];
@@ -572,7 +572,7 @@ const ZERO_WIDTH_SPACE: u16 = 0x40;
 const MAPPED: u16 = 0x100;
 
 /// The character a right-to-left run draws in place of a mirrored one.
-pub(super) fn mirrored(code: u32) -> u32 {
+pub(crate) fn mirrored(code: u32) -> u32 {
     match code {
         0x28 => 0x29,
         0x29 => 0x28,

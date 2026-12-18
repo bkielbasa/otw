@@ -1,4 +1,5 @@
-//! DirectWrite: fonts, text layout and glyph runs (`win32::dwrite`), and COLR colour glyphs (`win32::colr`).
+//! DirectWrite: fonts, text layout and glyph runs (`win32::dwrite`), COLR colour glyphs (`win32::colr`),
+//! and Uniscribe (`win32::usp10`), whose itemizing and breaking share DirectWrite's text analyzer.
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -39,6 +40,7 @@ pub mod win32 {
 
     pub mod dwrite;
     pub mod colr;
+    pub mod usp10;
 }
 
 /// The tests run on a heap that, like the bare-metal kernel's, refuses a
@@ -55,5 +57,6 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 otw_win32_core::before_unit_tests! {
     win32::dlls::register(&[
         &win32::dwrite::DLL,
+        &win32::usp10::DLL,
     ]);
 }
