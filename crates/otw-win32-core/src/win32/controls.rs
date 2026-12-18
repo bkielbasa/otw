@@ -6693,9 +6693,21 @@ mod tests {
             user::send(&ctx, &mut memory, hwnd, WM_GETTEXT, 64, 0x2_9200);
             assert_eq!(read_cstr(&mut memory, 0x2_9200), b"Za?\xf3?? g??l? ja?? ??", "{class}");
         }
-        // The top-level window's title is what the taskbar and caption show.
-        let frame = made(&ctx, &mut memory, true, "Frame", POLISH_TITLE, 0);
+        // A top-level window's title is what the taskbar and caption show
+        // (the desktop passes `title` on) and what another process's
+        // FindWindowW looks for.
+        let (me, other) = crate::win32::kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        ctx.shared.borrow_mut().pid = me;
+        write_wide(&mut memory, 0x2_8000, "Frame");
+        write_wide(&mut memory, 0x2_8800, POLISH_TITLE);
+        let frame = call_w(&ctx, &mut memory, "CreateWindowExW", &[0, 0x2_8000, 0x2_8800, WS_VISIBLE, 0, 0, 200, 100, 0, 0, 0, 0]);
         assert_eq!(ctx.shared.borrow().gui.window(frame).unwrap().title, POLISH_TITLE);
+        crate::win32::kobj::with(|k| k.add_window(frame, me));
+        assert_eq!(crate::win32::kobj::with(|k| k.find_top_level(other, 0, false, None, Some(POLISH_TITLE))), frame);
+        crate::win32::kobj::with(|k| {
+            k.end(me, 0);
+            k.end(other, 0);
+        });
         // An ANSI program's titles keep their bytes (its quotation mark
         // as such).
         let ansi = made(&ctx, &mut memory, false, "Static", "", 0);

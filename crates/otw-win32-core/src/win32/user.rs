@@ -2514,7 +2514,8 @@ pub fn create_window(
             hwnd,
             pid: ctx.shared.borrow().pid,
             class: class_record.name.clone(),
-            title: crate::win32::unicode::ansi_to_string(&params.title),
+            // (A W caller's title whole, #677.)
+            title: ctx.shared.borrow().gui.window(hwnd).map(|w| w.title.clone()).unwrap_or_default(),
             message_only: parent == HWND_MESSAGE,
         };
         crate::win32::kobj::with(|k| k.add_top_level(window));
