@@ -849,6 +849,56 @@ mod tests {
         }
     }
 
+    /// #726: `notepad++.exe "C:\\Ż\\x.txt"` typed in the command prompt:
+    /// it starts the program with CreateProcessW, so the program, its
+    /// command line, folder and environment reach it whole (the A call
+    /// gave '?' for what the code page lacks).
+    #[test]
+    fn the_command_prompt_starts_programs_with_their_command_line_whole() {
+        thread_local! {
+            static STARTED: std::cell::RefCell<Vec<(String, String, String, Vec<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        struct Recorder;
+        impl crate::win32::Launcher for Recorder {
+            fn start(&self, _: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: crate::win32::LaunchOptions) -> Result<u32, String> {
+                let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+                STARTED.with(|s| s.borrow_mut().push((text(path), text(command_line), text(directory), options.environment.unwrap_or_default())));
+                Ok(0x7A6)
+            }
+        }
+        for (ctx, mut memory) in [crate::win32::nt6::testing::x64(), crate::win32::nt6::testing::x86()] {
+            let width = memory.ptr_size();
+            let root = crate::win32::crt::TestDir::drive(&format!("cmdhost-start-{width}")).kept();
+            std::fs::create_dir_all(root.join("Programy/Żółw 漢字")).unwrap();
+            std::fs::create_dir_all(root.join("Ż")).unwrap();
+            std::fs::write(root.join("Programy/Żółw 漢字/notepad++.exe"), b"MZ").unwrap();
+            ctx.shared.borrow_mut().launcher = crate::win32::LauncherSlot(Some(std::rc::Rc::new(Recorder)));
+            STARTED.with(|s| s.borrow_mut().clear());
+            let mut host = Win32Host::new(&ctx, &mut memory);
+            let line = "\"C:\\Programy\\Żółw 漢字\\notepad++.exe\" \"C:\\Ż\\x 🐢.txt\"";
+            let environment = [("PATH".to_string(), "C:\\Programy\\Żółw 漢字".to_string()), ("TEMP".to_string(), "C:\\TEMP".to_string())];
+            let info = StartInfo {
+                program: "C:\\Programy\\Żółw 漢字\\notepad++.exe",
+                command_line: line,
+                directory: "C:\\Ż",
+                environment: &environment,
+                stdin: Handle(0),
+                stdout: Handle(0),
+                stderr: Handle(0),
+                new_console: false,
+                title: None,
+            };
+            assert!(host.start(&info).is_ok(), "{width}-byte pointers");
+            let started = STARTED.with(|s| s.borrow().clone());
+            assert_eq!(started.len(), 1);
+            let (path, command_line, directory, environment) = &started[0];
+            assert_eq!(path, "C:\\Programy\\Żółw 漢字\\notepad++.exe");
+            assert_eq!(command_line, line);
+            assert_eq!(directory, "C:\\Ż");
+            assert!(environment.iter().any(|v| v == "PATH=C:\\Programy\\Żółw 漢字"), "{environment:?}");
+        }
+    }
+
     #[test]
     fn the_arguments_after_the_program() {
         assert_eq!(arguments("\"C:\\WINDOWS\\SYSTEM\\CMD.EXE\" /c dir"), "/c dir");
