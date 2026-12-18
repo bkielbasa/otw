@@ -670,6 +670,11 @@ pub struct GuestWindow {
     /// Where a layered window lets the mouse through (its key colour,
     /// alpha 0 per pixel), found when it is painted or updated (#337).
     pub holes: Option<std::sync::Arc<see_through::Holes>>,
+    /// The icons WM_SETICON gave it (ICON_SMALL's, ICON_BIG's; 0: none,
+    /// its class's): what the taskbar and Alt+Tab's switcher show it by
+    /// (`icon::of_window`, #870).
+    pub icon_small: u32,
+    pub icon_big: u32,
 }
 
 /// State kept by the built-in control classes.

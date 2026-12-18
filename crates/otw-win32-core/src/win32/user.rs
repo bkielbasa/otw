@@ -4886,6 +4886,10 @@ pub fn def_window_proc(
     if let Some(result) = crate::win32::kbdapi::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam) {
         return result;
     }
+    // WM_SETICON and WM_GETICON: the window's own icons (#870).
+    if let Some(result) = crate::win32::icon::def_window_proc(ctx, hwnd, msg, wparam, lparam) {
+        return result;
+    }
     match msg {
         // WM_NOTIFYFORMAT: as the window takes its text (Wine's
         // DefWindowProc): a tooltip asks its tools' windows (#729).

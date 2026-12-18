@@ -185,6 +185,14 @@ pub struct Task {
     pub flashing: bool,
     /// File name of the program the window belongs to, for its icon.
     pub program: String,
+    /// The program's whole path (`C:\Program Files\X\X.EXE`; empty: not
+    /// known): where its file's icon is read from when it is not in the
+    /// system folder (#870).
+    pub path: String,
+    /// The window's own icon, 16 pixels and 32 (`icon::of_window`: the
+    /// one it set with WM_SETICON, or its class's). None: its program's
+    /// file's shows.
+    pub icon: Option<(Bitmap, Bitmap)>,
     /// Its process and window, which Alt+Tab's switcher knows it by
     /// (`switcher`, #841).
     pub window: (u32, u32),
@@ -5278,7 +5286,13 @@ impl Shell {
     }
 
     fn paint_explorer(&self, p: &mut Painter<'_>) {
-        let Some(e) = self.explorer.as_ref().filter(|e| !e.minimized) else {
+        self.paint_explorer_window(p, false);
+    }
+
+    /// The folder window; `minimized`: also while it is minimized, as it
+    /// would look (Alt+Tab's picture of it, #870).
+    fn paint_explorer_window(&self, p: &mut Painter<'_>, minimized: bool) {
+        let Some(e) = self.explorer.as_ref().filter(|e| minimized || !e.minimized) else {
             return;
         };
         let volume = self.volume.as_ref();
@@ -5667,11 +5681,8 @@ impl Shell {
             flashing.push(false);
         }
         for task in tasks {
-            let program = if task.program.is_empty() {
-                icons::builtin(Builtin::Program)
-            } else {
-                self.program_icon(&task.program)
-            };
+            // Its window's own icon, else its program's (#870).
+            let program = self.window_icon(task.icon.as_ref(), &task.program, &task.path, 16);
             buttons.push((
                 task.label.clone(),
                 task.active && self.focus == Focus::Program,
@@ -5727,19 +5738,29 @@ impl Shell {
         }
     }
 
-    /// Icon of the running program, found on the volume by file name.
-    fn program_icon(&self, name: &str) -> Bitmap {
-        self.program_icon_sized(name, 16)
+    /// The icon a program's window shows by on the taskbar and in
+    /// Alt+Tab's switcher, `size` pixels (16, or 32): its own (`icon`:
+    /// the small one and the large one), else its program's file's
+    /// (`program`: its file name; `path`: its whole path), else the one
+    /// every program without an icon has.
+    fn window_icon(&self, icon: Option<&(Bitmap, Bitmap)>, program: &str, path: &str, size: i32) -> Bitmap {
+        match icon {
+            Some((small, large)) => if size <= 16 { small.clone() } else { large.clone() },
+            None if program.is_empty() && path.is_empty() => icons::builtin(Builtin::Program),
+            None => self.program_icon_sized(program, path, size),
+        }
     }
 
-    /// The same, `size` pixels (Alt+Tab's switcher shows them larger).
-    fn program_icon_sized(&self, name: &str, size: i32) -> Bitmap {
-        let path = join(&parse_path(setup::WINDOWS), name);
-        let path = if self.volume.as_ref().is_some_and(|v| v.exists(&path)) {
-            path
-        } else {
-            vec![name.to_string()]
-        };
+    /// Icon of the running program, `size` pixels, read from its file:
+    /// the one at `path` (its whole path, when known), else found by its
+    /// file name in the system folder or the volume's root.
+    fn program_icon_sized(&self, name: &str, path: &str, size: i32) -> Bitmap {
+        let exists = |path: &VolPath| self.volume.as_ref().is_some_and(|v| v.exists(path));
+        let whole = Some(volume::from_guest(path)).filter(|p| !p.is_empty() && exists(p));
+        let path = whole.unwrap_or_else(|| {
+            let path = join(&parse_path(setup::WINDOWS), name);
+            if exists(&path) { path } else { vec![name.to_string()] }
+        });
         self.icon_for(&path, false, size, 0).0
     }
 

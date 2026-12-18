@@ -458,6 +458,68 @@ pub fn icon_image(ctx: &ApiContext, hicon: u32, width: i32) -> Option<IconImage>
     Some(if image.width == width || width <= 0 { image.clone() } else { scale(image, width) })
 }
 
+/// WM_GETICON's and WM_SETICON's kinds.
+pub const ICON_SMALL: u32 = 0;
+pub const ICON_BIG: u32 = 1;
+pub const ICON_SMALL2: u32 = 2;
+
+/// `DefWindowProc`'s part in a window's own icons (#870): WM_SETICON keeps
+/// the icon given (ICON_SMALL's or ICON_BIG's) and answers the one it had;
+/// WM_GETICON answers it (ICON_SMALL2: the small one, else the class's).
+/// None: another message.
+pub fn def_window_proc(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    const WM_GETICON: u32 = 0x007F;
+    const WM_SETICON: u32 = 0x0080;
+    if msg != WM_GETICON && msg != WM_SETICON {
+        return None;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    if msg == WM_SETICON {
+        let window = gui.window_mut(hwnd)?;
+        let kept = match wparam {
+            ICON_SMALL => &mut window.icon_small,
+            ICON_BIG => &mut window.icon_big,
+            _ => return Some(0),
+        };
+        let before = core::mem::replace(kept, lparam);
+        // (The taskbar shows it.)
+        gui.mark_dirty();
+        return Some(before);
+    }
+    let window = gui.window(hwnd)?;
+    Some(match wparam {
+        ICON_SMALL => window.icon_small,
+        ICON_BIG => window.icon_big,
+        ICON_SMALL2 if window.icon_small != 0 => window.icon_small,
+        ICON_SMALL2 => gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class)).map_or(0, |class| class.icon),
+        _ => 0,
+    })
+}
+
+/// A top-level window's own icon, small (16 pixels) and large (32), as
+/// the taskbar and Alt+Tab's switcher show it (#870): the one WM_SETICON
+/// gave it (the small one from ICON_SMALL's when there is one, the large
+/// one from ICON_BIG's; either from the other when only one was given),
+/// else its class's. None: it has none (the program's file's shows).
+pub fn of_window(gui: &crate::win32::GuiState, window: &crate::win32::GuestWindow) -> Option<(IconImage, IconImage)> {
+    let image = |handle: u32| gui.icons.get(&handle).filter(|_| handle != 0);
+    let class = || gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class)).and_then(|class| image(class.icon));
+    let (small, big) = (image(window.icon_small), image(window.icon_big));
+    let (small, large) = match (small.or(big), big.or(small)) {
+        (Some(small), Some(large)) => (small, large),
+        _ => {
+            let class = class()?;
+            (class, class)
+        }
+    };
+    let sized = |image: &IconImage, other: &IconImage, size: i32| {
+        let image = if image.width > 0 && image.height > 0 { image } else { other };
+        (image.width > 0 && image.height > 0 && image.pixels.len() >= (image.width * image.height) as usize).then(|| if image.width == size && image.height == size { image.clone() } else { scale(image, size) })
+    };
+    Some((sized(&small.small, &small.large, 16)?, sized(&large.large, &large.small, 32)?))
+}
+
 /// Draw an image at (x, y) of a DC, scaled to `size` when given.
 pub fn draw_image(
     ctx: &ApiContext,
@@ -503,6 +565,68 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// #870: the icon a window shows by on the taskbar and in Alt+Tab's
+    /// switcher is the one it set with WM_SETICON (Notepad++ and Firefox
+    /// set theirs so; DefWindowProc keeps it), else its class's.
+    #[test]
+    fn a_windows_own_icon_is_wm_seticons_or_its_classs() {
+        const WM_GETICON: u32 = 0x007F;
+        const WM_SETICON: u32 = 0x0080;
+        let ctx = ApiContext::default();
+        let solid = |size: i32, color: Rgb| IconImage { width: size, height: size, pixels: vec![Some(color); (size * size) as usize] };
+        let icon = |color: Rgb| Icon { large: solid(32, color), small: solid(16, color) };
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.classes.push(crate::win32::GuestClass { name: "Plain".into(), ..Default::default() });
+            shared.gui.classes.push(crate::win32::GuestClass { name: "Iconed".into(), icon: 0x50_0001, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, class: "Plain".into(), ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, class: "ICONED".into(), ..Default::default() });
+            shared.gui.icons.insert(0x50_0001, icon(0x0000FF));
+            shared.gui.icons.insert(0x50_0002, icon(0x00FF00));
+            // (One image only, 48 pixels, as CreateIconIndirect makes.)
+            shared.gui.icons.insert(0x50_0003, Icon { large: solid(48, 0xFF0000), small: solid(48, 0xFF0000) });
+        }
+        let own = |hwnd: u32| {
+            let shared = ctx.shared.borrow();
+            of_window(&shared.gui, shared.gui.window(hwnd).unwrap()).map(|(small, large)| ((small.width, small.pixels[0]), (large.width, large.pixels[0])))
+        };
+        // None of its own, none of its class's: its program's file's.
+        assert_eq!(own(0x10), None);
+        // Its class's.
+        assert_eq!(own(0x20), Some(((16, Some(0x0000FF)), (32, Some(0x0000FF)))));
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_GETICON, ICON_SMALL, 0), Some(0));
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_GETICON, ICON_SMALL2, 0), Some(0x50_0001), "the class's");
+        // WM_SETICON(ICON_SMALL): kept, the one before answered; both
+        // sizes are of it while no big one is set. The taskbar is drawn
+        // again.
+        ctx.shared.borrow().gui.take_dirty();
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_SETICON, ICON_SMALL, 0x50_0002), Some(0));
+        assert!(ctx.shared.borrow().gui.take_dirty());
+        assert_eq!(own(0x20), Some(((16, Some(0x00FF00)), (32, Some(0x00FF00)))));
+        // ICON_BIG: the large one, scaled to 32 pixels; the small one stays.
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_SETICON, ICON_BIG, 0x50_0003), Some(0));
+        assert_eq!(own(0x20), Some(((16, Some(0x00FF00)), (32, Some(0xFF0000)))));
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_GETICON, ICON_BIG, 0), Some(0x50_0003));
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_GETICON, ICON_SMALL2, 0), Some(0x50_0002));
+        // The small one taken away (0): the big one's, scaled; the one
+        // it had is answered.
+        assert_eq!(def_window_proc(&ctx, 0x20, WM_SETICON, ICON_SMALL, 0), Some(0x50_0002));
+        assert_eq!(own(0x20), Some(((16, Some(0xFF0000)), (32, Some(0xFF0000)))));
+        // A window with no class icon gets one of its own; a handle that
+        // is no icon is as none.
+        assert_eq!(def_window_proc(&ctx, 0x10, WM_SETICON, ICON_BIG, 0x50_0002), Some(0));
+        assert_eq!(own(0x10), Some(((16, Some(0x00FF00)), (32, Some(0x00FF00)))));
+        def_window_proc(&ctx, 0x10, WM_SETICON, ICON_BIG, 0x9999);
+        assert_eq!(own(0x10), None);
+        // Other messages, and other windows, are not its business.
+        assert_eq!(def_window_proc(&ctx, 0x20, 0x000F, 0, 0), None);
+        assert_eq!(def_window_proc(&ctx, 0x99, WM_SETICON, ICON_BIG, 0x50_0002), None);
+        // Through DefWindowProc.
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        assert_eq!(user::def_window_proc(&ctx, &mut memory, 0x20, WM_SETICON, ICON_SMALL, 0x50_0001), 0);
+        assert_eq!(user::def_window_proc(&ctx, &mut memory, 0x20, WM_GETICON, ICON_SMALL, 0), 0x50_0001);
+    }
 
     #[test]
     fn the_image_drawn_is_the_nearest_size_then_the_deepest_colour() {

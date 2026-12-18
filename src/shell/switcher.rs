@@ -18,6 +18,12 @@
 //! rows; and where the desktop has them each window shows as a small
 //! picture of itself.
 //!
+//! Each window shows as itself (#870): by its own icon (the one it set
+//! with WM_SETICON, or its class's; else its program's file's), and in
+//! its picture what it shows on the screen, a video's layer too; a
+//! minimized window by what it last showed; the shell's folder window by
+//! a picture the shell draws of it.
+//!
 //! The desktop routes the keys (`keymap::AltTab` on bare metal says which
 //! are the switcher's) and tells the shell which windows there are
 //! ([`Shell::observe_tasks`], each time it lists them for the taskbar);
@@ -28,7 +34,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::icons::{self, Builtin};
+use super::icons::{self, Bitmap, Builtin};
 use super::panel::{self, Scale};
 use super::{Focus, Key, Shell, Task};
 use crate::win32::gfx::{Rect, Rgb};
@@ -51,6 +57,10 @@ pub struct Item {
     pub label: String,
     /// The program's file name, for its icon (empty: the folder window).
     pub program: String,
+    /// The program's whole path (`Task::path`).
+    pub path: String,
+    /// The window's own icon, small and large (`Task::icon`).
+    pub icon: Option<(Bitmap, Bitmap)>,
     pub minimized: bool,
 }
 
@@ -106,7 +116,17 @@ impl Picture {
     /// part of it (sixteen at most): enough to tell a window by, and as
     /// many reads for a window of any size.
     pub fn of(pixels: &[Rgb], width: i32, height: i32, room: (i32, i32)) -> Option<Picture> {
-        if width <= 0 || height <= 0 || room.0 <= 0 || room.1 <= 0 || pixels.len() < width as usize * height as usize {
+        if width <= 0 || height <= 0 || pixels.len() < width as usize * height as usize {
+            return None;
+        }
+        Picture::sampled(width, height, room, |x, y| pixels[(y * width + x) as usize])
+    }
+
+    /// The same of a window `width` by `height` whose pixel at (x, y) is
+    /// `at(x, y)`: a window with a layer over its surface (a video's
+    /// frame, #870) is what both show.
+    pub fn sampled(width: i32, height: i32, room: (i32, i32), at: impl Fn(i32, i32) -> Rgb) -> Option<Picture> {
+        if width <= 0 || height <= 0 || room.0 <= 0 || room.1 <= 0 {
             return None;
         }
         let (w, h) = if width <= room.0 && height <= room.1 {
@@ -128,7 +148,7 @@ impl Picture {
                 let (mut sum, mut count) = ([0u32; 3], 0u32);
                 for sy in spread(y, h, height) {
                     for sx in spread(x, w, width) {
-                        let rgb = pixels[(sy * width + sx) as usize];
+                        let rgb = at(sx, sy);
                         sum[0] += rgb >> 16 & 0xFF;
                         sum[1] += rgb >> 8 & 0xFF;
                         sum[2] += rgb & 0xFF;
@@ -355,9 +375,26 @@ impl State {
     }
 
     /// The windows' pictures as the desktop drew them now (the ones it
-    /// has: not of a minimized window, nor of the shell's own).
-    pub fn set_pictures(&mut self, pictures: Vec<(Entry, Picture)>) {
+    /// drew: not a minimized window, nor the shell's own). A minimized
+    /// window keeps the picture it had, what it last showed (#870), and
+    /// the folder window the one the shell drew of it.
+    pub fn set_pictures(&mut self, mut pictures: Vec<(Entry, Picture)>) {
+        for (entry, picture) in core::mem::take(&mut self.pictures) {
+            let kept = entry == Entry::Explorer || self.items.iter().any(|i| i.entry == entry && i.minimized);
+            if kept && !pictures.iter().any(|(e, _)| *e == entry) {
+                pictures.push((entry, picture));
+            }
+        }
         self.pictures = pictures;
+    }
+
+    /// The minimized windows it has no picture of, while it shows with
+    /// pictures: the desktop makes one of what each last showed.
+    pub fn pictures_wanted(&self) -> Vec<Entry> {
+        if !self.is_open() || !self.pictured {
+            return Vec::new();
+        }
+        self.items.iter().filter(|i| i.minimized && self.picture(i.entry).is_none()).map(|i| i.entry).collect()
     }
 
     pub fn picture(&self, entry: Entry) -> Option<&Picture> {
@@ -507,9 +544,9 @@ impl Shell {
         let mut items = Vec::with_capacity(tasks.len() + 1);
         if let Some(e) = &self.explorer {
             let label = self.volume.as_ref().map(|v| v.title(&e.path)).unwrap_or_default();
-            items.push(Item { entry: Entry::Explorer, label, program: String::new(), minimized: e.minimized });
+            items.push(Item { entry: Entry::Explorer, label, program: String::new(), path: String::new(), icon: None, minimized: e.minimized });
         }
-        items.extend(tasks.iter().map(|t| Item { entry: Entry::Window(t.window.0, t.window.1), label: t.label.clone(), program: t.program.clone(), minimized: t.minimized }));
+        items.extend(tasks.iter().map(|t| Item { entry: Entry::Window(t.window.0, t.window.1), label: t.label.clone(), program: t.program.clone(), path: t.path.clone(), icon: t.icon.clone(), minimized: t.minimized }));
         let front = match self.focus {
             Focus::Explorer => self.explorer.as_ref().filter(|e| !e.minimized).map(|_| Entry::Explorer),
             // Each program has a window in use of its own; the front
@@ -545,9 +582,38 @@ impl Shell {
     }
 
     /// The pictures of the programs' windows (each by its process and
-    /// window) as the desktop drew them now.
+    /// window) as the desktop drew them now. A minimized window keeps
+    /// the one it had; the folder window's is drawn here, once each time
+    /// the switcher shows (#870).
     pub fn set_switcher_pictures(&mut self, pictures: Vec<((u32, u32), Picture)>) {
         self.switcher.set_pictures(pictures.into_iter().map(|((pid, hwnd), picture)| (Entry::Window(pid, hwnd), picture)).collect());
+        if self.switcher.is_open() && self.switcher.pictured() && self.switcher.picture(Entry::Explorer).is_none() {
+            if let Some(picture) = self.explorer_picture(picture_room(self.panel_scale())) {
+                self.switcher.pictures.push((Entry::Explorer, picture));
+            }
+        }
+    }
+
+    /// The minimized programs' windows (each by its process and window)
+    /// the switcher has no picture of, while it shows with pictures: the
+    /// desktop makes one of what each last showed, from its surface.
+    pub fn switcher_pictures_wanted(&self) -> Vec<(u32, u32)> {
+        self.switcher.pictures_wanted().into_iter().filter_map(|e| if let Entry::Window(pid, hwnd) = e { Some((pid, hwnd)) } else { None }).collect()
+    }
+
+    /// The folder window as it looks (minimized: as it would), scaled
+    /// down to fit in `room`: the shell draws its own windows, so the
+    /// desktop has no surface of it to make its picture from.
+    fn explorer_picture(&self, room: (i32, i32)) -> Option<Picture> {
+        let rect = self.explorer.as_ref()?.rect.intersect(&Rect::new(0, 0, self.screen.0, self.screen.1));
+        if rect.width() <= 0 || rect.height() <= 0 {
+            return None;
+        }
+        let mut surface = crate::win32::gfx::Surface::new(self.screen.0, self.screen.1, 24);
+        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(rect), ox: 0, oy: 0, mirror: None };
+        self.paint_explorer_window(&mut p, true);
+        let width = surface.width;
+        Picture::sampled(rect.width(), rect.height(), room, |x, y| surface.pixels[((rect.top + y) * width + rect.left + x) as usize] & 0xFF_FFFF)
     }
 
     /// Whether Alt+Tab is the switcher's now: not on the log-on, lock,
@@ -705,10 +771,10 @@ impl Shell {
                 let mid = cell.left + cell.width() / 2;
                 p.fill(Rect::new(mid - s.px(12), cell.bottom - s.px(4), mid + s.px(12), cell.bottom - s.px(2)), panel::ON_TEXT);
             }
+            // The window's own icon; else its program's.
             let icon = |size: i32| match item.entry {
                 Entry::Explorer => icons::builtin(Builtin::Folder),
-                Entry::Window(..) if item.program.is_empty() => icons::builtin(Builtin::Program),
-                Entry::Window(..) => self.program_icon_sized(&item.program, size),
+                Entry::Window(..) => self.window_icon(item.icon.as_ref(), &item.program, &item.path, size),
             };
             let color = if on { panel::ON_TEXT } else { panel::DIM };
             if !pictured {
@@ -764,7 +830,7 @@ mod tests {
     use super::*;
 
     fn item(hwnd: u32) -> Item {
-        Item { entry: Entry::Window(7, hwnd), label: format!("Window {hwnd}"), program: "X.EXE".into(), minimized: false }
+        Item { entry: Entry::Window(7, hwnd), label: format!("Window {hwnd}"), program: "X.EXE".into(), path: String::new(), icon: None, minimized: false }
     }
 
     fn windows(state: &State) -> Vec<u32> {
@@ -788,7 +854,7 @@ mod tests {
         // use first; the shell's folder window is one of them.
         s.observe(vec![item(1), item(3), item(4)], None);
         assert_eq!(windows(&s), [1, 3, 4]);
-        s.observe(vec![Item { entry: Entry::Explorer, label: "C:".into(), program: String::new(), minimized: false }, item(1), item(3), item(4)], Some(Entry::Explorer));
+        s.observe(vec![Item { entry: Entry::Explorer, label: "C:".into(), program: String::new(), path: String::new(), icon: None, minimized: false }, item(1), item(3), item(4)], Some(Entry::Explorer));
         assert_eq!(s.shown()[0].entry, Entry::Explorer);
         assert_eq!(windows(&s), [0, 1, 3, 4]);
         // Titles follow the windows.
@@ -1132,6 +1198,76 @@ mod tests {
         assert!(s.pick(2) && !s.pick(3));
         assert_eq!(s.commit(), Some(Entry::Window(7, 3)));
         assert!(!s.pick(0), "not showing");
+    }
+
+    /// #870: a minimized window is not drawn, so the desktop gives no
+    /// picture of it: it keeps the one it had, what it last showed; one
+    /// minimized before the switcher showed is asked for (the desktop
+    /// makes it of the window's surface); the folder window's, which the
+    /// shell draws, is kept too.
+    #[test]
+    fn a_minimized_window_keeps_the_picture_it_had() {
+        let picture = |color: Rgb| Picture { width: 2, height: 1, pixels: vec![color; 2] };
+        let minimized = |hwnd: u32| Item { minimized: true, ..item(hwnd) };
+        let folder = || Item { entry: Entry::Explorer, label: "C:".into(), program: String::new(), path: String::new(), icon: None, minimized: false };
+        let window = |hwnd: u32| Entry::Window(7, hwnd);
+        let mut s = State::default();
+        s.set_pictured(true);
+        s.observe(vec![folder(), item(1), item(2), minimized(3)], Some(window(1)));
+        assert!(s.pictures_wanted().is_empty(), "not showing");
+        s.tab(false);
+        // The desktop draws 1 and 2; 3, minimized, is asked for.
+        assert_eq!(s.pictures_wanted(), [window(3)]);
+        s.set_pictures(vec![(window(1), picture(1)), (window(2), picture(2)), (window(3), picture(3)), (Entry::Explorer, picture(9))]);
+        assert!(s.pictures_wanted().is_empty(), "it has one now");
+        // The next frames: only the windows drawn. 3's and the folder
+        // window's stay, the others' are as now drawn.
+        s.set_pictures(vec![(window(1), picture(0x11)), (window(2), picture(0x22))]);
+        assert_eq!([1, 2, 3].map(|h| s.picture(window(h)).map(|p| p.pixels[0])), [Some(0x11), Some(0x22), Some(3)]);
+        assert_eq!(s.picture(Entry::Explorer), Some(&picture(9)));
+        // 2 is minimized while the switcher shows: what it last showed.
+        s.observe(vec![folder(), item(1), minimized(2), minimized(3)], Some(window(1)));
+        s.set_pictures(vec![(window(1), picture(0x111))]);
+        assert_eq!([1, 2, 3].map(|h| s.picture(window(h)).map(|p| p.pixels[0])), [Some(0x111), Some(0x22), Some(3)]);
+        assert!(s.pictures_wanted().is_empty());
+        // A window not drawn that is not minimized (hidden behind a
+        // screen, its program busy) has none; one closed goes.
+        s.set_pictures(Vec::new());
+        assert_eq!(s.picture(window(1)), None);
+        s.observe(vec![folder(), item(1), minimized(2)], Some(window(1)));
+        assert_eq!(s.picture(window(3)), None);
+        assert!(s.picture(window(2)).is_some());
+        // Brought back: drawn again, its picture the desktop's.
+        s.observe(vec![folder(), item(1), item(2)], Some(window(1)));
+        s.set_pictures(vec![(window(2), picture(0x222))]);
+        assert_eq!(s.picture(window(2)), Some(&picture(0x222)));
+        s.set_pictures(Vec::new());
+        assert_eq!(s.picture(window(2)), None);
+        // Put away: none kept; and without pictures none is asked for.
+        s.observe(vec![folder(), item(1), minimized(2)], Some(window(1)));
+        s.set_pictures(vec![(window(2), picture(5))]);
+        s.cancel();
+        assert_eq!((s.picture(window(2)), s.picture(Entry::Explorer)), (None, None));
+        s.set_pictured(false);
+        s.tab(false);
+        assert!(s.pictures_wanted().is_empty());
+    }
+
+    /// #870: a window's picture is of what it shows, which need not all
+    /// be in one surface (a video's frame is a layer over it): each
+    /// pixel is asked for.
+    #[test]
+    fn a_picture_is_made_of_what_the_window_shows_at_each_point() {
+        // 400 by 200: grey, a video (green) over its right half.
+        let at = |x: i32, _: i32| if x >= 200 { 0x00C000 } else { 0x808080 };
+        let p = Picture::sampled(400, 200, (160, 90), at).unwrap();
+        assert_eq!((p.width, p.height), (160, 80));
+        assert_eq!((p.pixels[79], p.pixels[80], p.pixels[159 + 79 * 160]), (0x808080, 0x00C000, 0x00C000));
+        // The same as of a surface with those pixels.
+        let pixels: Vec<Rgb> = (0..200).flat_map(|y| (0..400).map(move |x| at(x, y))).collect();
+        assert_eq!(Picture::of(&pixels, 400, 200, (160, 90)).unwrap(), p);
+        assert_eq!(Picture::sampled(0, 200, (160, 90), at), None);
+        assert_eq!(Picture::sampled(400, 200, (0, 90), at), None);
     }
 
     /// #854: a window's picture is its surface scaled down to fit, its

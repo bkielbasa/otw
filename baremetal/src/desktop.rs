@@ -1163,6 +1163,10 @@ impl Desktop {
         // of the copy of its surface the frame is composed from (#854).
         let picture_room = self.shell.switcher_picture_room();
         let mut pictures: Vec<((u32, u32), otw_vm::shell::switcher::Picture)> = Vec::new();
+        // The minimized windows it has no picture of yet: of what each
+        // last showed, made from its surface with its program's lock,
+        // once (#870).
+        let pictures_wanted = self.shell.switcher_pictures_wanted();
         let mut pids: Vec<(u64, u32)> = Vec::new();
         let frame = &mut self.frame;
         let now = otw_vm::win32::procs::now();
@@ -1236,16 +1240,40 @@ impl Desktop {
                         .and_then(|w| shared.gdi.surfaces.get(&w.hwnd).map(|s| (w.x, w.y, s.width, s.height)))
                         .is_some_and(|(x, y, w, h)| x <= 0 && y <= 0 && x + w >= screen_w && y + h >= screen_h);
                 }
+                // (Where its file's icon is, for a window with no icon of
+                // its own, #870.)
+                let path = alloc::string::String::from_utf8_lossy(&shared.program_path).into_owned();
                 let its_tasks: Vec<Task> = otw_vm::win32::user::taskbar_windows(&shared.gui)
                     .map(|w| {
                         let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
-                        Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: r.name.clone(), window: (shared.pid, w.hwnd), minimized: w.minimized }
+                        Task {
+                            label,
+                            active: w.hwnd == shared.gui.active_hwnd,
+                            flashing: shared.gui.flashing.contains(&w.hwnd),
+                            program: r.name.clone(),
+                            path: path.clone(),
+                            icon: otw_vm::win32::icon::of_window(&shared.gui, w),
+                            window: (shared.pid, w.hwnd),
+                            minimized: w.minimized,
+                        }
                     })
                     .collect();
                 let mut its_shots: Vec<Shot> = Vec::new();
                 let drawn = shared.gui.drawn();
                 for window in &shared.gui.windows {
-                    if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
+                    if !window.visible || window.style & WS_CHILD != 0 {
+                        continue;
+                    }
+                    if window.minimized {
+                        // Not drawn; Alt+Tab's picture of it is what its
+                        // surface still has.
+                        let wanted = picture_room.filter(|_| pictures_wanted.contains(&(shared.pid, window.hwnd)));
+                        if let (Some(room), Some(surface), Some(shot)) = (wanted, shared.gdi.surfaces.get(&window.hwnd), otw_vm::win32::gdi::shoot_window(&shared, window.hwnd)) {
+                            let at = |x: i32, y: i32| shot.pixel(x, y, surface.pixels.get((y * surface.width + x) as usize).copied().unwrap_or(0));
+                            if let Some(picture) = otw_vm::shell::switcher::Picture::sampled(surface.width, surface.height, room, at) {
+                                pictures.push(((shared.pid, window.hwnd), picture));
+                            }
+                        }
                         continue;
                     }
                     let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else { continue };
@@ -1299,7 +1327,9 @@ impl Desktop {
         for Shot { program, hwnd, x, y, place, shot, ghost, hung } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
             if let (Some(room), Some(&(_, pid))) = (picture_room, pids.iter().find(|(id, _)| *id == program)) {
-                if let Some(picture) = otw_vm::shell::switcher::Picture::of(&surface.pixels, surface.width, surface.height, room) {
+                // (With its layer: a video's frame is not in the surface.)
+                let at = |x: i32, y: i32| shot.pixel(x, y, surface.pixels.get((y * surface.width + x) as usize).copied().unwrap_or(0));
+                if let Some(picture) = otw_vm::shell::switcher::Picture::sampled(surface.width, surface.height, room, at) {
                     pictures.push(((pid, hwnd), picture));
                 }
             }

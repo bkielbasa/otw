@@ -643,6 +643,24 @@ impl LayerShot {
         copy_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels, self.alpha);
     }
 
+    /// What shows at (x, y) of its top-level window's surface, whose own
+    /// pixel there is `under`: the layer's where it shows (over `under`
+    /// where it is not opaque), else `under`.
+    fn over(&self, x: i32, y: i32, under: Rgb) -> Rgb {
+        let (lx, ly) = (x - self.x, y - self.y);
+        let pixel = (lx >= 0 && ly >= 0 && lx < self.width && ly < self.height && self.region.contains(x, y)).then(|| self.pixels.get((ly * self.width + lx) as usize)).flatten();
+        match pixel {
+            None => under & 0xFF_FFFF,
+            Some(&pixel) if !self.translucent => pixel & 0xFF_FFFF,
+            // (Premultiplied: its own part is in its colours already.)
+            Some(&pixel) => {
+                let keep = 255 - (pixel >> 24);
+                let part = |shift: u32| (((pixel >> shift) & 0xFF) + ((under >> shift) & 0xFF) * keep / 255).min(255) << shift;
+                part(16) | part(8) | part(0)
+            }
+        }
+    }
+
     /// Compose it at `(ox, oy)` of `frame` (the window's place) over what
     /// is there, as a see-through window's (`look`, #288) layer.
     pub fn blend_on(&self, frame: &mut Surface, ox: i32, oy: i32, look: &crate::win32::see_through::Look) {
@@ -727,6 +745,18 @@ impl WindowShot {
     /// Whether it shows what is behind it (as [`see_through()`]).
     pub fn shows_behind(&self) -> bool {
         self.look.shows_behind()
+    }
+
+    /// What the window shows at (x, y) of its surface, whose pixel there
+    /// (or the desktop's copy's) is `under`: its layer's where one shows.
+    /// A video's frame and a GL scene are layers over the surface, not in
+    /// it, and the desktop's copy leaves out what an opaque layer covers:
+    /// a small picture of the window (Alt+Tab's, #870) is made of both.
+    pub fn pixel(&self, x: i32, y: i32, under: Rgb) -> Rgb {
+        match &self.layer {
+            Some(layer) => layer.over(x, y, under),
+            None => under & 0xFF_FFFF,
+        }
     }
 
     /// The part of a surface with `bounds` that [`compose`](Self::compose)
@@ -7012,6 +7042,37 @@ mod tests {
         compose_window(&ctx.shared.borrow(), top, &mut composed, 50, 60, true).unwrap().draw_on(&mut composed, 50, 60, &Region::empty());
         assert_eq!(whole.pixels, composed.pixels);
         assert_eq!(whole.pixels[(60 + 10) * 1200 + 50 + 20], 0x66_6666, "with_layer false: drawn there and then");
+    }
+
+    /// #870: what a window shows at a point is its layer's pixel where a
+    /// layer shows (VLC's video is a GL layer over its window's surface,
+    /// which has nothing of it), else its surface's: Alt+Tab's picture of
+    /// the window is made of that.
+    #[test]
+    fn what_a_window_shows_at_a_point_is_its_layers_where_one_shows() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (top, _, dc) = gl_window(&ctx);
+        ctx.shared.borrow_mut().gdi.surfaces.get_mut(&top).unwrap().pixels.fill(0xFF12_3456);
+        let at = |x: i32, y: i32| {
+            let shared = ctx.shared.borrow();
+            shoot_window(&shared, top).unwrap().pixel(x, y, shared.gdi.surfaces[&top].pixels[(y * 1100 + x) as usize])
+        };
+        // No layer: the surface's, its top byte dropped.
+        assert_eq!(at(30, 20), 0x12_3456);
+        // A frame 1024 by 768 at (20, 10): its pixels there, the
+        // surface's around it.
+        let (w, h) = (1024, 768);
+        let frame: Vec<u32> = (0..w * h).map(|i| 0xFF00_0000 | i as u32).collect();
+        present_layer(&ctx, &mut memory, dc, w, h, &frame).unwrap();
+        assert_eq!(at(20, 10), 0);
+        assert_eq!(at(25, 12), (2 * w + 5) as u32);
+        assert_eq!(at(20 + w - 1, 10 + h - 1), (w * h - 1) as u32);
+        assert_eq!((at(19, 10), at(20, 9), at(20 + w, 10), at(20, 10 + h)), (0x12_3456, 0x12_3456, 0x12_3456, 0x12_3456));
+        // A layer that is not opaque is over the surface: half of each.
+        let shot = LayerShot { pixels: std::sync::Arc::new(vec![0x8080_0000; 4]), x: 0, y: 0, width: 2, height: 2, region: Region::from_rect(Rect::new(0, 0, 2, 1)), alpha: true, translucent: true };
+        assert_eq!(shot.over(1, 0, 0x0000_00FF), 0x80_007F);
+        assert_eq!(shot.over(1, 1, 0xFF00_00FF), 0x00_00FF, "outside where it shows");
     }
 
     #[test]

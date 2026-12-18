@@ -251,6 +251,7 @@ fn only_the_front_window_in_use_is_marked_on_the_taskbar() {
         flashing: false,
         program: String::new(),
         window: (0, 0), minimized: false,
+        ..Default::default()
     };
     let tasks = [task("Back"), task("Front")];
     let mut surface = Surface::new(1024, 700, 24);
@@ -896,6 +897,7 @@ fn programs_get_the_keyboard_only_when_focused() {
         flashing: false,
         program: "NOTEPAD.EXE".into(),
         window: (0, 0), minimized: false,
+        ..Default::default()
     }];
     let button = f.shell.task_rects(1)[0];
     let (x, y) = center(button);
@@ -921,6 +923,7 @@ fn every_layer_paints() {
                 flashing: false,
                 program: "MSPAINT.EXE".into(),
                 window: (0, 0), minimized: false,
+                ..Default::default()
             }],
         );
     }
@@ -1413,7 +1416,7 @@ fn the_background_has_no_taskbar() {
     // buttons are taken with the windows, after the background).
     let mut f = fixture("background-tasks");
     f.shell.explore(parse_path(setup::WINDOWS));
-    let task = |label: &str, active| Task { label: label.into(), active, flashing: false, program: "VLC.EXE".into(), window: (0, 0), minimized: false };
+    let task = |label: &str, active| Task { label: label.into(), active, flashing: false, program: "VLC.EXE".into(), window: (0, 0), minimized: false, ..Default::default() };
     let mut without = Surface::new(1024, 700, 24);
     f.shell.paint(&mut without, Layer::Background, &[]);
     let mut with = Surface::new(1024, 700, 24);
@@ -7344,7 +7347,7 @@ fn a_windows_polish_title_shows_in_its_taskbar_button() {
     let label = "\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt";
     let mut surface = Surface::new(1024, 700, 24);
     // (A program's window, not the one in use: the shell has the keyboard.)
-    let tasks = [Task { label: label.into(), active: true, flashing: false, program: "NOTEPAD.EXE".into(), window: (0, 0), minimized: false }];
+    let tasks = [Task { label: label.into(), active: true, flashing: false, program: "NOTEPAD.EXE".into(), window: (0, 0), minimized: false, ..Default::default() }];
     for layer in [Layer::Background, Layer::Foreground, Layer::Top] {
         f.shell.paint(&mut surface, layer, &tasks);
     }
@@ -7565,7 +7568,7 @@ fn the_log_on_screen_has_the_last_users_layouts_and_switches_them() {
 // ── Alt+Tab's switcher (#841) ────────────────────────────────────────────
 
 fn switcher_task(label: &str, hwnd: u32, active: bool) -> Task {
-    Task { label: label.into(), active, flashing: false, program: "NOTEPAD.EXE".into(), window: (7, hwnd), minimized: false }
+    Task { label: label.into(), active, flashing: false, program: "NOTEPAD.EXE".into(), window: (7, hwnd), minimized: false, ..Default::default() }
 }
 
 #[test]
@@ -7819,6 +7822,152 @@ fn the_switcher_stays_cycles_and_follows_the_wheel() {
     none.shell.observe_tasks(&[]);
     assert_eq!(none.shell.switcher_cycle(false), (false, None));
     assert!(!none.shell.switcher_open());
+}
+
+/// #870: a window shows by its own icon (the one it set with WM_SETICON,
+/// or its class's), on its taskbar button and in the switcher, with and
+/// without pictures; one with none by its program's file's, read from
+/// where the program is (Notepad++'s, in its folder under Program Files,
+/// showed the icon every program without one has).
+#[test]
+fn a_window_shows_by_its_own_icon_or_its_programs_wherever_that_is() {
+    let mut f = fixture("switcher-icons");
+    f.shell.focus_program();
+    // A program outside the system folder whose file has an icon (blue).
+    std::fs::create_dir_all(disk(&f, "Program Files/Editor")).unwrap();
+    std::fs::write(disk(&f, "Program Files/Editor/editor.exe"), crate::kernel::resources::testing::image_with(true, &icons::tests::icon_resources(1, 1, 0x0000FF))).unwrap();
+    let solid = |size: i32, color: u32| Bitmap { width: size, height: size, pixels: vec![Some(color); (size * size) as usize] };
+    let tasks = [
+        // Its own icon: red small, green large.
+        Task { icon: Some((solid(16, 0xFF0000), solid(32, 0x00FF00))), path: "C:\\Program Files\\Editor\\editor.exe".into(), program: "editor.exe".into(), ..switcher_task("Own", 0x10, false) },
+        // None of its own: its file's, by its whole path.
+        Task { path: "C:\\Program Files\\Editor\\editor.exe".into(), program: "editor.exe".into(), ..switcher_task("File", 0x20, false) },
+        // A file that is not there: the icon every program has.
+        Task { path: "C:\\Gone\\gone.exe".into(), program: "gone.exe".into(), ..switcher_task("Gone", 0x30, true) },
+    ];
+    let generic = icons::builtin(Builtin::Program);
+    assert_eq!(f.shell.window_icon(tasks[0].icon.as_ref(), "editor.exe", &tasks[0].path, 16).pixels[0], Some(0xFF0000));
+    assert_eq!(f.shell.window_icon(tasks[0].icon.as_ref(), "editor.exe", &tasks[0].path, 32).pixels[0], Some(0x00FF00));
+    assert_eq!(f.shell.window_icon(None, "editor.exe", &tasks[1].path, 16).pixels[0], Some(0x0000FF));
+    assert_eq!(f.shell.window_icon(None, "editor.exe", &tasks[1].path, 32).pixels[0], Some(0x0000FF));
+    assert_eq!(f.shell.window_icon(None, "gone.exe", &tasks[2].path, 16), generic);
+    assert_eq!(f.shell.window_icon(None, "", "", 16), generic);
+    // A program in the system folder is found by its name, as before.
+    assert_eq!(f.shell.window_icon(None, "NOTEPAD.EXE", "", 16), f.shell.icon_for(&parse_path("\\WINDOWS\\NOTEPAD.EXE"), false, 16, 0).0);
+
+    // The taskbar's buttons: red, then blue.
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &tasks);
+    let rects = f.shell.task_rects(3);
+    let has = |surface: &Surface, r: Rect, color: u32| (r.top..r.bottom).any(|y| (r.left..r.right).any(|x| surface.get(x, y) == Some(color)));
+    assert!(has(&surface, rects[0], 0xFF0000) && !has(&surface, rects[0], 0x0000FF));
+    assert!(has(&surface, rects[1], 0x0000FF) && !has(&surface, rects[1], 0xFF0000));
+    assert!(!has(&surface, rects[2], 0x0000FF) && !has(&surface, rects[2], 0xFF0000));
+
+    // The switcher without pictures: each cell its large icon.
+    f.shell.observe_tasks(&tasks);
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &tasks);
+    let layout = f.shell.switcher_layout();
+    // (Shown: Gone, in use, first; then Own and File.)
+    let cell = |index: usize| layout.cell(index).unwrap();
+    assert!(has(&surface, cell(1), 0x00FF00) && !has(&surface, cell(1), 0xFF0000), "Own: its large icon");
+    assert!(has(&surface, cell(2), 0x0000FF), "File: its program's");
+    assert!(!has(&surface, cell(0), 0x0000FF) && !has(&surface, cell(0), 0x00FF00));
+    f.shell.switcher_cancel();
+
+    // With pictures: the small icon beside the title, and the large one
+    // in the room of a window there is no picture of.
+    f.shell.set_switcher_pictured(true);
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let room = f.shell.switcher_picture_room().unwrap();
+    f.shell.set_switcher_pictures(vec![((7, 0x10), switcher::Picture { width: 4, height: 4, pixels: vec![0x123456; 16] })]);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &tasks);
+    let layout = f.shell.switcher_layout();
+    let cell = |index: usize| layout.cell(index).unwrap().inflate(-3, -3);
+    let line = |index: usize| Rect::sized(cell(index).left, cell(index).top + 5 + room.1 + 8, cell(index).width(), 16);
+    let above = |index: usize| Rect::new(cell(index).left, cell(index).top, cell(index).right, line(index).top);
+    assert!(has(&surface, line(1), 0xFF0000) && !has(&surface, above(1), 0x00FF00), "Own: its picture, and its small icon on the line");
+    assert!(has(&surface, above(1), 0x123456));
+    assert!(has(&surface, line(2), 0x0000FF) && has(&surface, above(2), 0x0000FF), "File: no picture, its program's icon twice");
+}
+
+/// #870: the folder window is the shell's own, so the desktop has no
+/// surface to make its picture of: the shell draws one, also while the
+/// window is minimized; and a program's minimized window keeps the
+/// picture it had.
+#[test]
+fn the_switcher_shows_the_folder_window_and_a_minimized_window_as_they_looked() {
+    let mut f = fixture("switcher-own-pictures");
+    f.shell.set_switcher_pictured(true);
+    f.shell.explore(parse_path(setup::WINDOWS));
+    let tasks = [switcher_task("Notes", 0x10, true), switcher_task("Prompt", 0x20, false)];
+    f.shell.observe_tasks(&tasks);
+    assert!(f.shell.switcher_pictures_wanted().is_empty());
+    f.shell.set_switcher_pictures(Vec::new());
+    assert_eq!(f.shell.switcher.picture(switcher::Entry::Explorer), None, "not showing: none made");
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let room = f.shell.switcher_picture_room().unwrap();
+    let green = switcher::Picture::of(&vec![0x00C000; 320 * 180], 320, 180, room).unwrap();
+    let red = switcher::Picture::of(&vec![0xC00000; 320 * 180], 320, 180, room).unwrap();
+    f.shell.set_switcher_pictures(vec![((7, 0x10), green.clone()), ((7, 0x20), red.clone())]);
+    // The folder window as the shell paints it, scaled to fit the room.
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    let mut whole = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut whole, Layer::Foreground, &tasks);
+    let expected = switcher::Picture::sampled(rect.width(), rect.height(), room, |x, y| whole.get(rect.left + x, rect.top + y).unwrap()).unwrap();
+    let picture = f.shell.switcher.picture(switcher::Entry::Explorer).cloned().expect("the folder window's picture");
+    assert_eq!(picture, expected);
+    assert!(picture.width == room.0 || picture.height == room.1);
+    let colors: std::collections::HashSet<u32> = picture.pixels.iter().copied().collect();
+    assert!(colors.len() > 8, "a window with a caption, a list and icons, not a blank: {}", colors.len());
+    // It shows in its cell.
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &tasks);
+    let layout = f.shell.switcher_layout();
+    let at = f.shell.switcher.shown().iter().position(|i| i.entry == switcher::Entry::Explorer).unwrap();
+    let cell = layout.cell(at).unwrap().inflate(-3, -3);
+    let (left, top) = (cell.left + (cell.width() - room.0) / 2 + (room.0 - picture.width) / 2, cell.top + 5 + (room.1 - picture.height) / 2);
+    assert!((0..picture.height).all(|y| (0..picture.width).all(|x| surface.get(left + x, top + y) == Some(picture.pixels[(y * picture.width + x) as usize]))));
+
+    // Prompt is minimized while the switcher shows: the desktop draws
+    // only Notes now; Prompt keeps its picture, and is not asked for.
+    let mut put_away = tasks.clone();
+    put_away[1].minimized = true;
+    f.shell.observe_tasks(&put_away);
+    f.shell.set_switcher_pictures(vec![((7, 0x10), green.clone())]);
+    assert_eq!(f.shell.switcher.picture(switcher::Entry::Window(7, 0x20)), Some(&red));
+    assert!(f.shell.switcher_pictures_wanted().is_empty());
+    assert_eq!(f.shell.switcher.picture(switcher::Entry::Explorer), Some(&picture), "made once");
+    f.shell.switcher_cancel();
+
+    // Shown again with Prompt minimized all along: the desktop is asked
+    // for what it last showed, and gives it from its surface.
+    f.shell.switcher_tab(false);
+    assert_eq!(f.shell.switcher_pictures_wanted(), [(7, 0x20)]);
+    f.shell.set_switcher_pictures(vec![((7, 0x10), green.clone()), ((7, 0x20), red.clone())]);
+    assert!(f.shell.switcher_pictures_wanted().is_empty());
+    f.shell.set_switcher_pictures(vec![((7, 0x10), green)]);
+    assert_eq!(f.shell.switcher.picture(switcher::Entry::Window(7, 0x20)), Some(&red));
+    f.shell.switcher_cancel();
+
+    // The folder window minimized: as it would look.
+    f.shell.explorer.as_mut().unwrap().minimized = true;
+    f.shell.observe_tasks(&put_away);
+    f.shell.switcher_tab(false);
+    f.shell.set_switcher_pictures(Vec::new());
+    assert_eq!(f.shell.switcher.picture(switcher::Entry::Explorer).map(|p| (p.width, p.height)), Some((picture.width, picture.height)));
+    f.shell.switcher_cancel();
+    // Without pictures (the hosted runner) none is made.
+    f.shell.set_switcher_pictured(false);
+    f.shell.switcher_tab(false);
+    f.shell.set_switcher_pictures(Vec::new());
+    assert_eq!(f.shell.switcher.picture(switcher::Entry::Explorer), None);
 }
 
 /// #854: where the desktop gives the windows' pictures each cell shows
