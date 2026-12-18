@@ -401,6 +401,31 @@ fn end_run(leftovers: win32::spawn::Leftovers) {
     }
 }
 
+/// The processes whose [`NestedLauncher`] host thread has not returned
+/// yet (#770: one another process ended while it waited parked its thread
+/// for good, VM and all).
+#[cfg(feature = "emulator")]
+static NESTED_RUNNING: std::sync::Mutex<std::collections::BTreeSet<u32>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Whether process `pid`'s host thread (started by [`NestedLauncher`])
+/// still runs: its VM is dropped and its process let go once it does not.
+#[cfg(feature = "emulator")]
+pub fn nested_running(pid: u32) -> bool {
+    NESTED_RUNNING.lock().unwrap_or_else(|p| p.into_inner()).contains(&pid)
+}
+
+/// Takes a process off [`NESTED_RUNNING`] as its host thread returns
+/// (or unwinds).
+#[cfg(feature = "emulator")]
+struct NestedThread(u32);
+
+#[cfg(feature = "emulator")]
+impl Drop for NestedThread {
+    fn drop(&mut self) {
+        NESTED_RUNNING.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.0);
+    }
+}
+
 #[cfg(feature = "emulator")]
 /// Starts the programs a program creates: each on a host thread of its
 /// own, with a VM of its own, to run alongside the others (see
@@ -440,10 +465,13 @@ impl Launcher for NestedLauncher {
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             eprintln!("[process] {name} starts as process {pid:#x} alongside {parent_pid:#x}: {}", String::from_utf8_lossy(command_line));
         }
+        NESTED_RUNNING.lock().unwrap_or_else(|p| p.into_inner()).insert(pid);
+        let running = NestedThread(pid);
         std::thread::Builder::new()
             .name(format!("{name} {pid:#x}"))
             .stack_size(256 << 20)
             .spawn(move || {
+                let _running = running;
                 if child.helper {
                     win32::registry::set_read_only();
                 }

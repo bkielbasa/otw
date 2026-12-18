@@ -40,13 +40,26 @@ fn last_pid() -> u32 {
     otw_vm::win32::kobj::with(|k| k.processes.keys().copied().max().unwrap_or(0))
 }
 
+/// The process's own drive C: (OTW_DRIVE_C, removed as it exits), with
+/// `C:\OTW\SPAWN.EXE` on it (written once), for a test that runs it in
+/// this process: one at a time, so that the processes each starts are
+/// its own (`started_after`).
+fn in_process() -> std::sync::MutexGuard<'static, ()> {
+    static INSTALLED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    INSTALLED.get_or_init(|| {
+        let drive = drive::own("spawn-vm");
+        fs::create_dir_all(drive.join("OTW")).unwrap();
+        fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
+        std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    });
+    guard
+}
+
 #[test]
 fn programs_started_run_alongside_the_one_that_started_them() {
-    // The process's own drive C: (OTW_DRIVE_C), removed as it exits.
-    let drive = drive::own("spawn-vm");
-    fs::create_dir_all(drive.join("OTW")).unwrap();
-    fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    let _one = in_process();
 
     // The parent reads "hello from the child\r\n" (22 bytes) from the pipe
     // that is its child's standard output, until the child's end breaks
@@ -76,6 +89,52 @@ fn programs_started_run_alongside_the_one_that_started_them() {
     assert_eq!(run("C:\\OTW\\SPAWN.EXE r", Leftovers::Leave), 0);
     assert!(started.elapsed().as_secs_f32() < 2.5, "the parent did not wait for its child");
     assert_eq!(started_after(before), [(None, false)], "the child still runs");
+}
+
+/// This test process's threads and resident memory (KiB), from /proc.
+fn threads_and_rss() -> (usize, u64) {
+    let threads = fs::read_dir("/proc/self/task").map_or(0, |tasks| tasks.count());
+    let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let rss = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))
+        .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+        .unwrap_or(0);
+    (threads, rss)
+}
+
+#[test]
+fn a_program_ended_while_it_waits_lets_its_thread_and_vm_go() {
+    // #770: SPAWN.EXE `u` starts `SPAWN.EXE f`, which waits for good for
+    // an event nobody sets, and `v` starts `SPAWN.EXE g`, in
+    // Sleep(INFINITE); each ends its child with TerminateProcess(child,
+    // 42), waits for it (it returns: else 0x99), ends it again with 43
+    // (harmless) and exits with its exit code, 42. The child's runner
+    // unwinds out of its wait as with ExitProcess: its host thread
+    // returns and its VM goes. (It used to park the thread for good, with
+    // its 256 MiB stack, its Unicorn engine and its guest memory, for as
+    // long as the process running it lived.)
+    let _one = in_process();
+    let (threads_before, rss_before) = threads_and_rss();
+    let mut children = Vec::new();
+    for round in 0..4 {
+        let mode = if round % 2 == 0 { "u" } else { "v" };
+        let before = last_pid();
+        assert_eq!(run(&format!("C:\\OTW\\SPAWN.EXE {mode}"), Leftovers::Leave), 42, "SPAWN.EXE {mode}");
+        assert_eq!(started_after(before), [(Some(42), true)], "SPAWN.EXE {mode}: the child ended with 42, by another");
+        let child = otw_vm::win32::kobj::with(|k| k.processes.keys().copied().filter(|&pid| pid > before).min()).unwrap();
+        children.push((mode, child));
+    }
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    while children.iter().any(|&(_, pid)| otw_vm::vm::nested_running(pid)) && Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (threads_after, rss_after) = threads_and_rss();
+    eprintln!("[#770] threads {threads_before} -> {threads_after}, RSS {rss_before} KiB -> {rss_after} KiB, after ending {} waiting children", children.len());
+    for (mode, pid) in children {
+        assert!(!otw_vm::vm::nested_running(pid), "SPAWN.EXE {mode}: the runner thread of child {pid:#x} did not return");
+        assert!(otw_vm::win32::kobj::with(|k| k.processes[&pid].released), "SPAWN.EXE {mode}: child {pid:#x} let go");
+    }
 }
 
 /// `otw-vm --run C:\OTW\SPAWN.EXE r` with `input` as OTW_INPUT and the

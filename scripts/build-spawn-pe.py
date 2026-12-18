@@ -56,6 +56,16 @@ command line:
   process is given up with 46).
 - `p` starts `C:\\OTW\\SPAWN.EXE q`, waits for it and exits with its exit
   code (46).
+- `f` waits for good for an event nobody sets (named: another process
+  could, so its wait does not succeed for want of anyone to set it),
+  exiting with 0x96 should its wait ever return; `g` sleeps for good
+  (Sleep(INFINITE) again and again: a program alone sleeps a while at
+  most at once).
+- `u` and `v` start `C:\\OTW\\SPAWN.EXE f` (`u`) or `g` (`v`), let it
+  wait half a second, end it with TerminateProcess(child, 42), wait for
+  it (5 s at most, else exit 0x99), end it again with
+  TerminateProcess(child, 43) (harmless: it has ended) and exit with its
+  exit code (42) (#770: the child's runner unwinds out of its wait).
 """
 
 from pathlib import Path
@@ -68,38 +78,42 @@ IMAGE_BASE = 0x40_0000
 PE_OFFSET = 0x80
 SECTION_RVA = 0x1000
 SECTION_RAW = 0x200
-SECTION_SIZE = 0x1000
-SIZE_OF_IMAGE = 0x2000
+SECTION_SIZE = 0x2000
+SIZE_OF_IMAGE = 0x3000
 SIZE_OF_HEADERS = 0x200
 
 CODE = 0x000
-CHILD_LINE = 0x800
-WAITER_LINE = 0x820
-MESSAGE = 0x840
-SPINNER_LINE = 0x860
-SECURITY = 0x880    # SECURITY_ATTRIBUTES: inheritable
-STARTUP = 0x890     # STARTUPINFO with standard handles
-PLAIN = 0x8E0       # STARTUPINFO without
-INFO = 0x930        # PROCESS_INFORMATION
-READ_END = 0x940
-WRITE_END = 0x944
-READ = 0x948
-TOTAL = 0x94C
-EXIT = 0x950
-HANDLES = 0x960     # the threads `k` and `j` end
-CODES = 0x970       # their exit codes
-START1 = 0x97C      # where the first of them starts
-EXITER_LINE = 0x980
-QUITTER_LINE = 0x9A0
-LAST_TEXT = 0x9C0
-BUFFER = 0xA00
-IMPORTS = 0xC00
+CHILD_LINE = 0x1000
+WAITER_LINE = 0x1020
+MESSAGE = 0x1040
+SPINNER_LINE = 0x1060
+SECURITY = 0x1080    # SECURITY_ATTRIBUTES: inheritable
+STARTUP = 0x1090     # STARTUPINFO with standard handles
+PLAIN = 0x10E0       # STARTUPINFO without
+INFO = 0x1130        # PROCESS_INFORMATION
+READ_END = 0x1140
+WRITE_END = 0x1144
+READ = 0x1148
+TOTAL = 0x114C
+EXIT = 0x1150
+HANDLES = 0x1160     # the threads `k` and `j` end
+CODES = 0x1170       # their exit codes
+START1 = 0x117C      # where the first of them starts
+EXITER_LINE = 0x1180
+QUITTER_LINE = 0x11A0
+LAST_TEXT = 0x11C0
+BUFFER = 0x1200
+EVENT_LINE = 0x1280     # `u`'s child
+SLEEPER_LINE = 0x12A0   # `v`'s
+CHILD_PTR = 0x12C0      # the command line `u` or `v` starts
+EVENT_NAME = 0x12D0     # `f`'s event
+IMPORTS = 0x1400
 
 FUNCTIONS = [
     "GetCommandLineA", "GetStdHandle", "WriteFile", "ExitProcess", "CreatePipe", "SetHandleInformation",
     "CreateProcessA", "CloseHandle", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess", "Sleep",
     "TerminateProcess", "GetTickCount", "CreateThread", "TerminateThread", "GetExitCodeThread",
-    "ExitThread", "OpenThread", "GetCurrentThreadId",
+    "ExitThread", "OpenThread", "GetCurrentThreadId", "CreateEventA",
 ]
 TEXT = b"hello from the child\r\n"
 LAST = b"the last thread\r\n"
@@ -214,6 +228,14 @@ def build_code() -> bytes:
     c.jump(b"\x0f\x84", "ticker_ender")
     c.emit(b"\x3c" + b"p")
     c.jump(b"\x0f\x84", "ticker_ender_parent")
+    c.emit(b"\x3c" + b"f")
+    c.jump(b"\x0f\x84", "event_waiter")
+    c.emit(b"\x3c" + b"g")
+    c.jump(b"\x0f\x84", "sleeper")
+    c.emit(b"\x3c" + b"u")
+    c.jump(b"\x0f\x84", "end_event_waiter")
+    c.emit(b"\x3c" + b"v")
+    c.jump(b"\x0f\x84", "end_sleeper")
 
     # The parent: the child's output through a pipe.
     c.call("CreatePipe", va(READ_END), va(WRITE_END), va(SECURITY), 0)
@@ -442,6 +464,37 @@ def build_code() -> bytes:
     c.emit(b"\x85\xc0")                            # test eax, eax
     c.jump(b"\x0f\x84", "no_child")
     c.jump(b"\xe9", "wait_child")
+
+    # Programs that wait for good (#770): for a named event nobody sets (f), in
+    # Sleep(INFINITE) (g).
+    c.label("event_waiter")
+    c.call("CreateEventA", 0, 1, 0, va(EVENT_NAME))
+    c.push(0xFFFFFFFF)
+    c.emit(b"\x50")                                # push eax (the event)
+    c.emit(b"\xff\x15" + u32(iat("WaitForSingleObject")))
+    c.call("ExitProcess", 0x96)
+    c.label("sleeper")
+    c.call("Sleep", 0xFFFFFFFF)
+    c.jump(b"\xe9", "sleeper")
+
+    # End a waiting program from outside, twice (#770).
+    c.label("end_event_waiter")
+    c.emit(b"\xc7\x05" + u32(va(CHILD_PTR)) + u32(va(EVENT_LINE)))
+    c.jump(b"\xe9", "end_waiter")
+    c.label("end_sleeper")
+    c.emit(b"\xc7\x05" + u32(va(CHILD_PTR)) + u32(va(SLEEPER_LINE)))
+    c.label("end_waiter")
+    c.call("CreateProcessA", 0, va(CHILD_PTR), 0, 0, 0, 0, 0, 0, va(PLAIN), va(INFO), at=(1,))
+    c.emit(b"\x85\xc0")                            # test eax, eax
+    c.jump(b"\x0f\x84", "no_child")
+    c.call("Sleep", 500)
+    c.call("TerminateProcess", va(INFO), 42, at=(0,))
+    c.call("WaitForSingleObject", va(INFO), 5000, at=(0,))
+    c.emit(b"\x85\xc0")                            # test eax, eax
+    c.jump(b"\x0f\x85", "not_ended")
+    c.call("TerminateProcess", va(INFO), 43, at=(0,))
+    c.call("GetExitCodeProcess", va(INFO), va(EXIT), at=(0,))
+    c.call("ExitProcess", va(EXIT), at=(0,))
     return c.finish()
 
 
@@ -450,7 +503,7 @@ def build_section() -> bytes:
     code = build_code()
     assert len(code) <= CHILD_LINE, len(code)
     s[CODE:CODE + len(code)] = code
-    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0"), (EXITER_LINE, b"C:\\OTW\\SPAWN.EXE x\0"), (QUITTER_LINE, b"C:\\OTW\\SPAWN.EXE q\0"), (LAST_TEXT, LAST)]:
+    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0"), (EXITER_LINE, b"C:\\OTW\\SPAWN.EXE x\0"), (QUITTER_LINE, b"C:\\OTW\\SPAWN.EXE q\0"), (LAST_TEXT, LAST), (EVENT_LINE, b"C:\\OTW\\SPAWN.EXE f\0"), (SLEEPER_LINE, b"C:\\OTW\\SPAWN.EXE g\0"), (EVENT_NAME, b"otw-770-nobody-sets\0")]:
         s[offset:offset + len(text)] = text
     s[SECURITY:SECURITY + 12] = struct.pack("<III", 12, 0, 1)
     s[STARTUP:STARTUP + 4] = u32(68)
