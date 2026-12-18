@@ -484,11 +484,14 @@ pub fn dispatch(
                 // without the process's lock (`slow`).
                 let paths = crate::win32::crt::Paths::of(ctx);
                 let result = crate::win32::slow::io(ctx, || match (paths.resolve(&from, FileOp::Delete), to.is_empty()) {
+                    (Ok(from), true) if crate::win32::fileattr::read_only(&from) => Err(5),
                     (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None))
                         .and_then(|()| std::fs::remove_file(&from).map_err(|_| 5))
                         .map(|()| crate::win32::crt::note_deleted(&from)),
                     (Ok(from), false) => match paths.resolve(&to, FileOp::Write) {
                         Ok(to) if to.exists() && !replace => Err(183), // ERROR_ALREADY_EXISTS
+                        // A read-only file is not replaced (#773).
+                        Ok(to) if to.is_file() && crate::win32::fileattr::read_only(&to) => Err(5),
                         Ok(to) => {
                             let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
                             shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))

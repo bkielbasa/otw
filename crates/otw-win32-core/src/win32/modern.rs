@@ -32,7 +32,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" => 2,
-        "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
+        "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
@@ -366,15 +366,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // ReplaceFile(replaced, replacement, backup, ...): the replacement
         // takes the replaced file's place.
         "ReplaceFileW" => ok(call(ctx, memory, "KERNEL32.dll", "MoveFileExW", &[args[1], args[0], 1])),
-        "GetLongPathNameW" => {
-            let path = unicode::read_wstr(memory, args[0]);
-            if args[1] != 0 && (path.len() as u32) < args[2] {
-                write_wide(memory, args[1], &path);
-                ok(path.len() as u32)
-            } else {
-                ok(path.len() as u32 + 1)
-            }
-        }
         "CancelIo" => ok(1),
         "ReadDirectoryChangesW" => {
             set_error(ctx, 50);

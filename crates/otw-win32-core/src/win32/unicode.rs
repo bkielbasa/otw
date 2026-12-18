@@ -773,14 +773,14 @@ pub fn give_path(memory: &mut dyn GuestMemory, buffer: u32, capacity: u32, path:
 /// A WIN32_FIND_DATAW: the fields before the names (`head`, 44 bytes, as
 /// WIN32_FIND_DATAA has them), the name (MAX_PATH characters) and its
 /// alternate name (14).
-pub fn find_data_wide(head: &[u8], name: &[u16]) -> Vec<u8> {
+pub fn find_data_wide(head: &[u8], name: &[u16], short: &[u16]) -> Vec<u8> {
     let mut data = head.to_vec();
     data.resize(44, 0);
     let mut names = [0u16; 274];
     let kept = name.len().min(259);
     names[..kept].copy_from_slice(&name[..kept]);
-    let short = name.len().min(13);
-    names[260..260 + short].copy_from_slice(&name[..short]);
+    let short = &short[..short.len().min(13)];
+    names[260..260 + short.len()].copy_from_slice(short);
     data.extend(names.iter().flat_map(|unit| unit.to_le_bytes()));
     data
 }
@@ -1454,14 +1454,18 @@ fn native(
                     Some(entry) => crate::win32::crt::path_wide(&entry),
                     None => ansi_to_wide(&ansi[44..44 + ansi[44..304].iter().position(|&b| b == 0).unwrap_or(260)]),
                 };
-                let _ = memory.write_bytes(args[1], &find_data_wide(&ansi[..44], &units));
+                // cAlternateFileName: the 8.3 name (ASCII), if any.
+                let short: Vec<u16> = ansi[304..318].iter().take_while(|&&b| b != 0).map(|&b| u16::from(b)).collect();
+                let _ = memory.write_bytes(args[1], &find_data_wide(&ansi[..44], &units, &short));
             }
             result
         }
         "GetFileAttributesExW" => {
             let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
             let paths = crate::win32::crt::Paths::of(ctx);
-            let found = crate::win32::slow::io(ctx, || paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(p).ok()));
+            let found = crate::win32::slow::io(ctx, || {
+                paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(&p).ok().map(|m| (crate::win32::fileattr::of(&p, &m), m)))
+            });
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] GetFileAttributesExW {:?}: {}", String::from_utf8_lossy(&path), if matches!(found, Ok(Some(_))) { "there" } else { "not there" });
             }
@@ -1483,8 +1487,7 @@ fn native(
                     set_last_error(ctx, 2);
                     0
                 }
-                Ok(Some(meta)) => {
-                    let attributes: u32 = if meta.is_dir() { 0x10 } else { 0x20 };
+                Ok(Some((attributes, meta))) => {
                     let (created, accessed, written) = crate::win32::kernel32::metadata_times(&meta);
                     let mut data = attributes.to_le_bytes().to_vec();
                     for time in [created, accessed, written] {

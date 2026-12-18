@@ -58,7 +58,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "PrivateExtractIconsW" | "PrivateExtractIconsA" => 8,
         "ExtractAssociatedIconW" | "ExtractAssociatedIconA" => 3,
         "ExtractAssociatedIconExW" | "ExtractAssociatedIconExA" => 4,
-        "GetShortPathNameW" | "GetShortPathNameA" => 3,
+        "GetShortPathNameW" | "GetShortPathNameA" | "GetLongPathNameW" | "GetLongPathNameA" => 3,
         "EnumResourceNamesW" | "EnumResourceNamesA" => 4,
         // cdecl: the caller pops; the count bounds the arguments read.
         "wsprintfW" => 8,
@@ -658,22 +658,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             shared.gui.accelerators.insert(handle, entries);
             ok(handle)
         }
-        // Long names are the short names here.
-        "GetShortPathNameW" | "GetShortPathNameA" => {
-            // (As it was given: UTF-16 whole, an A path in its code page.)
-            let wide = name.ends_with('W');
-            let path = if wide { unicode::read_wstr(memory, args[0]) } else { read_cstr(memory, args[0]).into_iter().map(u16::from).collect() };
-            if (args[2] as usize) <= path.len() {
-                return ok(path.len() as u32 + 1);
-            }
-            if wide {
-                unicode::write_wide(memory, args[1], &path, true);
-            } else {
-                let bytes: Vec<u8> = path.iter().map(|&unit| unit as u8).collect();
-                let _ = memory.write_bytes(args[1], &[&bytes[..], b"\0"].concat());
-            }
-            ok(path.len() as u32)
-        }
+        // Each component's 8.3 name, or its long name, as the drive has
+        // them (#772).
+        "GetShortPathNameW" | "GetShortPathNameA" | "GetLongPathNameW" | "GetLongPathNameA" => ok(crate::win32::fileattr::path_name_api(ctx, memory, name, args)),
         "EnumResourceNamesW" | "EnumResourceNamesA" => {
             // EnumResourceNames(module, type, callback, lparam)
             let wide = name.ends_with('W');

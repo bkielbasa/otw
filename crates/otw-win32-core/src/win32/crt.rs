@@ -1033,6 +1033,11 @@ pub fn open_host_with(
     if must_not_exist && host.exists() {
         return Err(80); // ERROR_FILE_EXISTS
     }
+    // A read-only file is not written (#773): not on a host that would
+    // let OTW (as root, or a drive without permissions), not on FAT.
+    if (write || truncate || append) && crate::win32::fileattr::read_only(host) {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
     let append = append && write;
     let host_error = |error: std::io::Error| -> u32 {
         match error.kind() {

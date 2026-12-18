@@ -56,6 +56,7 @@ pub mod com;
 pub mod console;
 pub mod controls;
 pub mod filedlg;
+pub mod fileattr;
 pub mod crt;
 pub mod cursor;
 pub mod cxx;
@@ -1362,6 +1363,9 @@ impl GuiState {
 pub struct FindSearch {
     pub entries: Vec<(Vec<u8>, std::fs::Metadata)>,
     pub next: usize,
+    /// Each entry's FILE_ATTRIBUTE_* flags and 8.3 name (empty: none
+    /// other than its name), as far as they were found (#772, #773).
+    pub details: Vec<(u32, String)>,
 }
 
 /// State shared between API handlers, the CPU backend and the host GUI.

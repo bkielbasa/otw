@@ -288,7 +288,7 @@ fn directory_class(class: u32) -> Option<DirectoryClass> {
 
 /// One entry of a directory listing in `class`'s layout, NextEntryOffset
 /// 0, its length a multiple of 8 when another follows.
-fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &std::fs::Metadata) -> Vec<u8> {
+fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &std::fs::Metadata, (attributes, short): (u32, String)) -> Vec<u8> {
     let units: Vec<u16> = String::from_utf8_lossy(name).encode_utf16().collect();
     let mut bytes = vec![0u8; class.name_at + units.len() * 2];
     bytes[4..8].copy_from_slice(&index.to_le_bytes());
@@ -302,14 +302,19 @@ fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &s
         let size = if metadata.is_dir() { 0 } else { metadata.len() };
         put64(&mut bytes, 40, size);
         put64(&mut bytes, 48, (size + 4095) & !4095);
-        put32(&mut bytes, 56, if metadata.is_dir() { 0x10 } else { 0x20 });
+        put32(&mut bytes, 56, attributes);
         put32(&mut bytes, 60, units.len() as u32 * 2);
     } else {
         put32(&mut bytes, 8, units.len() as u32 * 2);
     }
     if class.short {
-        // No 8.3 name (ShortNameLength 0), as on a volume that makes none.
-        bytes[68] = 0;
+        // ShortNameLength (bytes) and ShortName (12 characters): none for
+        // a name that is one (#772).
+        let units: Vec<u16> = short.encode_utf16().take(12).collect();
+        bytes[68] = (units.len() * 2) as u8;
+        for (i, unit) in units.iter().enumerate() {
+            bytes[70 + 2 * i..72 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+        }
     }
     if let Some(at) = class.id_at {
         put64(&mut bytes, at, u64::from(index) + 1);
@@ -379,7 +384,8 @@ fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
             write_io_status(memory, status_at, STATUS_NO_SUCH_FILE, 0);
             return STATUS_NO_SUCH_FILE;
         }
-        ctx.shared.borrow_mut().finds.insert(handle, crate::win32::FindSearch { entries, next: 0 });
+        let details = crate::win32::slow::io(ctx, || crate::win32::fileattr::details(&host, &entries));
+        ctx.shared.borrow_mut().finds.insert(handle, crate::win32::FindSearch { entries, next: 0, details });
     }
     // As many entries as fit (one with `single`), each 8-aligned, linked
     // by NextEntryOffset.
@@ -388,7 +394,8 @@ fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
     let mut shared = ctx.shared.borrow_mut();
     let search = shared.finds.get_mut(&handle).expect("made above");
     while let Some((name, metadata)) = search.entries.get(search.next) {
-        let entry = directory_entry(&layout, search.next as u32, name, metadata);
+        let details = search.details.get(search.next).cloned().unwrap_or_default();
+        let entry = directory_entry(&layout, search.next as u32, name, metadata, details);
         let start = (out.len() + 7) & !7;
         if start + entry.len() > length {
             break;

@@ -1505,7 +1505,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let metadata = ctx.shared.borrow().files.get(&p(0)).and_then(|f| f.metadata().ok());
             let directory = metadata.as_ref().is_some_and(|m| m.is_dir());
             let (created, accessed, written) = metadata.as_ref().map_or((0, 0, 0), crate::win32::kernel32::metadata_times);
-            let mut bytes = (if directory { 0x10u32 } else { 0x80 }).to_le_bytes().to_vec();
+            let attributes = match &metadata {
+                Some(metadata) => crate::win32::fileattr::of_handle(ctx, p(0), metadata),
+                None if directory => 0x10,
+                None => 0x80,
+            };
+            let mut bytes = attributes.to_le_bytes().to_vec();
             for time in [created, accessed, written] {
                 bytes.extend_from_slice(&time.to_le_bytes());
             }
@@ -1649,7 +1654,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     .map(|d| d.as_nanos() as u64 / 100 + 116_444_736_000_000_000)
                     .unwrap_or(116_444_736_000_000_000)
             };
-            let attributes: u32 = if metadata.is_dir() { 0x10 } else { 0x20 };
+            let attributes = crate::win32::fileattr::of_handle(ctx, p(0), &metadata);
             let mut bytes = Vec::new();
             match p(1) {
                 0 => {

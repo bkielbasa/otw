@@ -455,7 +455,17 @@ pub fn set_basic_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, han
     let created = read_filetime(memory, info);
     let accessed = read_filetime(memory, info + 8);
     let written = read_filetime(memory, info + 16);
-    set_handle_times(ctx, handle, created, accessed, written)
+    set_handle_times(ctx, handle, created, accessed, written)?;
+    // FileAttributes (0: leave them), as SetFileAttributes sets them
+    // (#773), on the file the handle was opened by.
+    let attributes = memory.read_u32(info + 32).unwrap_or(0);
+    if attributes != 0 {
+        let path = ctx.shared.borrow().file_paths.get(&handle).cloned();
+        if let Some(host) = path.and_then(|guest| crt::host_path(&guest)) {
+            crate::win32::fileattr::set(&host, attributes)?;
+        }
+    }
+    Ok(())
 }
 
 /// The time FILE_BASIC_INFORMATION (SetFileTime, NtSetInformationFile,
@@ -534,15 +544,17 @@ pub(crate) fn dot_entries(dir: &[u8]) -> Vec<&'static [u8]> {
     }
 }
 
-/// Fill a WIN32_FIND_DATAA for a host directory entry.
+/// Fill a WIN32_FIND_DATAA for a host directory entry: its attributes
+/// and 8.3 name (cAlternateFileName, empty for a name that is one) as
+/// `fileattr::details` found them.
 fn write_find_data(
     memory: &mut dyn GuestMemory,
     va: u32,
     name: &[u8],
     metadata: &std::fs::Metadata,
+    (attributes, short): (u32, &str),
 ) {
     let mut bytes = vec![0u8; 320];
-    let attributes: u32 = if metadata.is_dir() { 0x10 } else { 0x20 };
     bytes[0..4].copy_from_slice(&attributes.to_le_bytes());
     let (created, accessed, written) = metadata_times(metadata);
     bytes[4..12].copy_from_slice(&created.to_le_bytes());
@@ -553,8 +565,9 @@ fn write_find_data(
     bytes[32..36].copy_from_slice(&(size as u32).to_le_bytes());
     let n = name.len().min(259);
     bytes[44..44 + n].copy_from_slice(&name[..n]);
-    let short: Vec<u8> = name.iter().take(13).copied().collect();
-    bytes[304..304 + short.len()].copy_from_slice(&short);
+    let short = short.as_bytes();
+    let n = short.len().min(13);
+    bytes[304..304 + n].copy_from_slice(&short[..n]);
     let _ = memory.write_bytes(va, &bytes);
 }
 
@@ -854,7 +867,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateDirectoryA"
         | "InterlockedExchange"
         | "CompareFileTime" => 2,
-        "MulDiv" | "GetModuleFileNameA" | "GetShortPathNameA" | "FindResourceA"
+        "MulDiv" | "GetModuleFileNameA" | "FindResourceA"
         | "GlobalReAlloc" | "LocalReAlloc" | "RtlMoveMemory" | "RtlFillMemory"
         | "RtlZeroMemory" | "_lread" | "_lwrite" | "_llseek" | "GlobalGetAtomNameA"
         | "GetAtomNameA" | "CopyFileA" | "HeapAlloc" | "HeapFree" | "HeapSize"
@@ -1750,8 +1763,8 @@ pub fn dispatch(
                 eprintln!("[file] GetFileAttributes {:?}: {}", String::from_utf8_lossy(&path), if found { "found" } else { "missing" });
             }
             let paths = crt::Paths::of(ctx);
-            match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).map(|p| std::fs::metadata(p).ok())) {
-                Ok(Some(metadata)) => ok(if metadata.is_dir() { 0x10 } else { 0x20 }),
+            match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).map(|p| crate::win32::fileattr::of_path(&p))) {
+                Ok(Some(attributes)) => ok(attributes),
                 Ok(None) => {
                     set_error(ctx, 2);
                     ok(INVALID)
@@ -1769,16 +1782,22 @@ pub fn dispatch(
                 }
             }
         }
-        // Attributes are not kept; changing them is still a change the
-        // process must be allowed to make.
+        // Read-only, hidden, system and archive are kept (`fileattr`,
+        // #773); changing them is a change the process must be allowed to
+        // make.
         "SetFileAttributesA" => {
             let path = crt::read_path(ctx, memory, args[0]);
-            match crt::resolve_existing(ctx, &path, FileOp::Write) {
-                Ok(host) if host.exists() => ok(1),
-                Ok(_) => {
-                    set_error(ctx, 2);
-                    ok(0)
-                }
+            let paths = crt::Paths::of(ctx);
+            let result = crate::win32::slow::io(ctx, || match paths.resolve_existing(&path, FileOp::Write) {
+                Ok(host) if host.exists() => crate::win32::fileattr::set(&host, args[1]),
+                Ok(_) => Err(2),
+                Err(code) => Err(code),
+            });
+            if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                eprintln!("[file] SetFileAttributes {:?} {:#x} -> {result:?}", String::from_utf8_lossy(&path), args[1]);
+            }
+            match result {
+                Ok(()) => ok(1),
                 Err(code) => {
                     set_error(ctx, code);
                     ok(0)
@@ -1792,6 +1811,10 @@ pub fn dispatch(
             let paths = crt::Paths::of(ctx);
             let result = crate::win32::slow::io(ctx, || {
                 let host = paths.resolve(&path, FileOp::Delete).map_err(|code| (code, false))?;
+                // Not a read-only file (#773).
+                if crate::win32::fileattr::read_only(&host) {
+                    return Err((5, false));
+                }
                 // Not while a handle that does not share delete has it.
                 crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).map_err(|code| (code, true))?;
                 let result = std::fs::remove_file(&host);
@@ -1839,6 +1862,10 @@ pub fn dispatch(
                     (Err(code), _) | (_, Err(code)) => return Err(code),
                     (Ok(from), Ok(to)) => (from, to),
                 };
+                // A read-only file is not replaced (#773).
+                if to.is_file() && crate::win32::fileattr::read_only(&to) && !(fail_if_exists && !moving) {
+                    return Err(5);
+                }
                 if moving {
                     // The file, and the one it replaces, must allow
                     // deleting.
@@ -1856,9 +1883,13 @@ pub fn dispatch(
                     // A copy is a new file: it inherits what its folder
                     // hands down, not the source's DACL (#536).
                     let new = !to.exists();
-                    let copied = std::fs::copy(from, &to).is_ok();
+                    let copied = std::fs::copy(&from, &to).is_ok();
                     if copied && new {
                         crt::note_made(paths.token(), &to);
+                    }
+                    // With the source's attributes, as CopyFile copies them.
+                    if copied {
+                        crate::win32::fileattr::copy(&from, &to);
                     }
                     Ok(copied)
                 }
@@ -1964,10 +1995,11 @@ pub fn dispatch(
                     set_error(ctx, 18); // ERROR_NO_MORE_FILES
                     return ok(0);
                 };
+                let (attributes, short) = search.details.get(search.next).cloned().unwrap_or_default();
                 search.next += 1;
                 drop(shared);
                 let entry_name = crt::path_out(ctx, memory, &entry_name);
-                write_find_data(memory, args[1], &entry_name, &metadata);
+                write_find_data(memory, args[1], &entry_name, &metadata, (attributes, &short));
                 return ok(1);
             }
             let path = crt::read_path(ctx, memory, args[0]);
@@ -2048,13 +2080,15 @@ pub fn dispatch(
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] FindFirstFile {:?} in {host_dir:?}: {} found", String::from_utf8_lossy(&pattern), entries.len());
             }
+            // Their attributes and 8.3 names (#772, #773).
+            let details = crate::win32::slow::io(ctx, || crate::win32::fileattr::details(&host_dir, &entries));
             match entries.first() {
                 Some((entry_name, metadata)) => {
                     let entry_name = crt::path_out(ctx, memory, entry_name);
-                    write_find_data(memory, args[1], &entry_name, metadata);
+                    write_find_data(memory, args[1], &entry_name, metadata, (details[0].0, &details[0].1));
                     let mut shared = ctx.shared.borrow_mut();
                     let handle = shared.alloc_handle() | 0x0071_0000;
-                    shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1 });
+                    shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1, details });
                     ok(handle)
                 }
                 None => {
@@ -2147,11 +2181,6 @@ pub fn dispatch(
                 let _ = memory.write_u32(args[3], args[2] + file_part as u32);
             }
             ok(length)
-        }
-        "GetShortPathNameA" => {
-            let path = crt::read_path(ctx, memory, args[0]);
-            let path = crt::path_out(ctx, memory, &path);
-            ok(crate::win32::copy_path(memory, args[1], args[2], &path))
         }
         "SearchPathA" => {
             let file = crt::read_path(ctx, memory, args[1]);

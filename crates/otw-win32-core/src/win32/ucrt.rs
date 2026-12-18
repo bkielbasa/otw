@@ -3464,7 +3464,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_mkdir" | "_wrmdir" | "remove" | "_wremove" => {
             let path = path_arg(ctx, memory, arg(0), name.starts_with("_w"));
             let op = if name == "_mkdir" { FileOp::CreateFolder } else { FileOp::Delete };
-            let result = crt::resolve(ctx, &path, op).map(|host| {
+            // A read-only file is not removed (EACCES, #773).
+            let result = crt::resolve(ctx, &path, op).and_then(|host| if op == FileOp::Delete && crate::win32::fileattr::read_only(&host) { Err(5) } else { Ok(host) }).map(|host| {
                 let result = match name {
                     "_mkdir" => std::fs::create_dir(&host),
                     "_wrmdir" => std::fs::remove_dir(&host),
@@ -3497,7 +3498,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
-        "_wchmod" => ok(0),
+        // (path, mode): without _S_IWRITE (0x80) the file is read-only
+        // (#773).
+        "_wchmod" => {
+            let path = crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, p(0)));
+            let attributes = crate::win32::crt::resolve_existing(ctx, &path, crate::win32::security::FileOp::Write)
+                .and_then(|host| crate::win32::fileattr::of_path(&host).map(|a| (host, a)).ok_or(2));
+            match attributes.and_then(|(host, a)| {
+                let read_only = if p(1) & 0x80 == 0 { crate::win32::fileattr::READONLY } else { 0 };
+                crate::win32::fileattr::set(&host, (a & !crate::win32::fileattr::READONLY) | read_only)
+            }) {
+                Ok(()) => ok(0),
+                Err(error) => {
+                    set_dos_error(ctx, memory, error);
+                    signed(-1)
+                }
+            }
+        }
         "_chdir" | "_wchdir" => {
             // (The program's own path, passed on as it takes it, #706.)
             let function = if name == "_chdir" { "SetCurrentDirectoryA" } else { "SetCurrentDirectoryW" };
