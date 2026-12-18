@@ -38,7 +38,6 @@ libreoffice_setup	otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-net
 mixtext_guest	-	not traced (scripts/guests/mixtext.c, #708): gdi32 TextOutW, GetTextExtentPoint32W, GetCharacterPlacementW and user32 DrawTextW, TabbedTextOutW, GetTabbedTextExtentW (#719) in the core
 lvdrag_guest	otw-win32-comctl	not traced (scripts/guests/lvdrag.c, #741, #743): its list view selecting several items, LVN_BEGINDRAG / LVN_BEGINRDRAG, DragDetect in the core; a press right of a label on no item (#776)
 lvsort_guest	otw-win32-comctl	not traced (scripts/guests/lvsort.c, #712): its sorted list views and LVM_SORTITEMS(EX) callbacks
-netfx48_winforms	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-gdiplus,otw-win32-shell	not traced (a .NET Framework 4.8 WinForms program on the real clr.dll, #443): GDI+ for drawing, comctl32 for its controls, BCrypt and CryptoAPI, COM/OLE, shell32
 notepadnext_clipboard	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	as notepadnext_keys (the same program and installers; the clipboard through OLE, #21)
 notepadnext_drag	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	as notepadnext_keys (the same program and installers; OLE drag and drop, #516)
 notepadnext_elevated	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	as notepadnext_single (the same program, the first copy elevated, #434)

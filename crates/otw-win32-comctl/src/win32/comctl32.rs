@@ -5408,6 +5408,17 @@ mod tests {
         assert_eq!(crate::win32::arg_count("COMCTL32.dll", &ImportName::Ordinal(17)), Some(0));
         assert_eq!(crate::win32::arg_count("comctl32.dll", &ImportName::ByName("ImageList_Create".into())), Some(5));
         assert_eq!(crate::win32::arg_count("COMCTL32.dll", &ImportName::ByName("PropertySheetA".into())), Some(1));
+        // Windows Forms on the .NET Framework looks ImageList_WriteEx up
+        // with GetProcAddress to tell comctl32 6 (visual styles) from 5
+        // (#458): found by a 32-bit program and a 64-bit one, with
+        // ImageList_ReadEx; a function comctl32 has not got is not.
+        for (name, count) in [("ImageList_WriteEx", 3), ("ImageList_ReadEx", 4)] {
+            let import = ImportName::ByName(name.into());
+            assert_eq!(crate::win32::arg_count("comctl32.dll", &import), Some(count), "{name}");
+            assert_eq!(crate::win32::x64::arg_count(&ctx, "comctl32.dll", &import), Some(count), "{name} (64-bit)");
+            assert!(crate::win32::has_implementation("comctl32.dll", &import), "{name}");
+        }
+        assert_eq!(crate::win32::arg_count("comctl32.dll", &ImportName::ByName("ImageList_NoSuchFunction".into())), None);
         let list = call32(&ctx, &mut m, "COMCTL32.dll", "ImageList_Create", &[16, 16, 0, 1, 1]) as u32;
         assert_ne!(list, 0);
         assert!(ctx.shared.borrow().ext.find::<crate::win32::commctrl::ImageLists>().is_some_and(|lists| lists.contains_key(&list)));
