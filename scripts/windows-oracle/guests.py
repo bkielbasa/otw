@@ -40,7 +40,7 @@ GUESTS = [
     ("HOOKS-inject", "HOOKS.EXE", "OTW", r'"C:\OTW\HOOKS.EXE" inject', []),
     ("HOOKS32-inject", "HOOKS32.EXE", "OTW", r'"C:\OTW\HOOKS32.EXE" inject', []),
 ]
-LIMIT = 120
+LIMIT = 300
 
 
 def run(repo, out_dir, label, exe, folder, command_line, extras):

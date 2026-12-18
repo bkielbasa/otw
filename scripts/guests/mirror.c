@@ -1215,15 +1215,17 @@ static void message_box_checks(void) {
     /* (SS_LEFT: in a mirrored box that is its right, #828.) */
     check(box_text_right == 0, "a mirrored box's text stays SS_LEFT with MB_RIGHT");
     check(result == IDOK, "Enter is OK");
-    if (self_drive) {
-        /* What each flag does alone (on Windows only: nothing presses
-         * Enter for these under a test script). */
-        SetTimer(0, 0, 1000, box_enter);
-        MessageBoxW(0, L"A right-justified message box", L"MirrorBox MB_RIGHT", MB_OK | MB_ICONINFORMATION | MB_RIGHT);
-        SetTimer(0, 0, 1000, box_enter);
-        MessageBoxW(0, L"A right-to-left message box", L"MirrorBox MB_RTLREADING", MB_OK | MB_ICONINFORMATION | MB_RTLREADING);
-        SetTimer(0, 0, 1000, box_enter);
-        MessageBoxW(0, L"A plain message box", L"MirrorBox plain", MB_OK | MB_ICONINFORMATION);
+    /* What each flag does alone (the test's script presses Enter for
+     * each). */
+    static const struct {
+        const WCHAR *text, *title;
+        UINT flags;
+    } boxes[] = {{L"A right-justified message box", L"MirrorBox MB_RIGHT", MB_RIGHT}, {L"A right-to-left message box", L"MirrorBox MB_RTLREADING", MB_RTLREADING}, {L"A plain message box", L"MirrorBox plain", 0}};
+    for (int i = 0; i < 3; i++) {
+        if (self_drive)
+            SetTimer(0, 0, 1000, box_enter);
+        fflush(stdout);
+        MessageBoxW(0, boxes[i].text, boxes[i].title, MB_OK | MB_ICONINFORMATION | boxes[i].flags);
     }
     UnhookWindowsHookEx(cbt);
 }
@@ -1770,6 +1772,10 @@ static void controls_checks(void) {
     printf("clicks on the list view's first row, 20 from the screen's right edge of it, then 20 from its left:\n");
     click_at(lr.right - 20, lr.top + row + 2);
     click_at(lr.left + 20, lr.top + row + 2);
+    printf("then in its second column (100 from the screen's right edge), on the first row and below the rows, and in its first column below the rows:\n");
+    click_at(lr.right - 100, lr.top + row + 2);
+    click_at(lr.right - 100, lr.bottom - 6);
+    click_at(lr.right - 20, lr.bottom - 6);
     shot("CLICKED", 0, 0, 640, 480);
 
     /* Popup menus: where TrackPopupMenu puts one at the screen's 300,200. */
@@ -1959,6 +1965,965 @@ static void sheet_checks(void) {
     sheet_case("SetProcessDefaultLayout(LAYOUT_RTL) and the page's template WS_EX_LAYOUTRTL", 0, 0, WS_EX_LAYOUTRTL, LAYOUT_RTL);
 }
 
+/* ---- #842: StretchBlt and StretchDIBits with negative extents ---------- */
+
+/* Row y's painted columns: "at L <letters>" or "nothing". */
+static const char *painted(const DWORD *bits, int y) {
+    static char out[W + 32];
+    int l = W, r = -1;
+    for (int x = 0; x < W; x++)
+        if ((bits[y * W + x] & 0xFFFFFF) != WHITE) {
+            if (x < l)
+                l = x;
+            r = x;
+        }
+    if (r < 0)
+        return "nothing";
+    char row[W + 1];
+    strcpy(row, letters(bits, y, l, r + 1));
+    sprintf(out, "at %d %s", l, row);
+    return out;
+}
+
+/* Column x's painted rows, likewise. */
+static const char *painted_column(const DWORD *bits, int x) {
+    static char out[H + 32];
+    int t = H, b = -1;
+    for (int y = 0; y < H; y++)
+        if ((bits[y * W + x] & 0xFFFFFF) != WHITE) {
+            if (y < t)
+                t = y;
+            b = y;
+        }
+    if (b < 0)
+        return "nothing";
+    int n = sprintf(out, "at %d ", t);
+    for (int y = t; y <= b; y++) {
+        DWORD c = bits[y * W + x] & 0xFFFFFF;
+        out[n++] = c == 0xFF0000 ? 'R' : c == 0x00FF00 ? 'G' : c == 0x0000FF ? 'B' : c == 0 ? 'K' : c == WHITE ? '.' : c == 0x00FFFF ? 'C' : c == 0xFF00FF ? 'M' : c == 0xFFFF00 ? 'Y' : '?';
+    }
+    out[n] = 0;
+    return out;
+}
+
+static void blit_more(void) {
+    static const DWORD colors[8] = {0xFF0000, 0x00FF00, 0x0000FF, 0x000000, 0x00FFFF, 0xFF00FF, 0xFFFF00, 0x808080};
+    /* (destination start, destination extent, source start, source extent) */
+    static const int cases[][4] = {{10, 8, 2, 4},  {18, -8, 2, 4}, {10, 8, 6, -4},  {18, -8, 6, -4}, {10, 4, 6, -4}, {14, -4, 2, 4},  {14, -4, 6, -4}, {10, 8, 4, -4},
+                                   {10, 4, 4, -4}, {10, 8, 3, -4}, {10, 12, 5, -3}, {10, 2, 2, -1},  {10, 2, 2, 1},  {12, -2, 2, 1},  {10, 16, 0, 8},  {26, -16, 0, 8},
+                                   {10, 16, 8, -8}, {10, 16, 7, -8}, {10, 8, -1, 4}, {10, 8, 6, 4},  {10, -1, 2, 1}, {10, 1, 2, -1},  {10, 3, 2, -6},  {13, -3, 2, 6}};
+    int count = (int)(sizeof cases / sizeof cases[0]);
+    DWORD *bits, *sbits, *vbits;
+    BITMAPINFO bi, vbi;
+    HDC dc = dib(&bits);
+    HDC src = strip(8, &sbits, &bi);
+    memcpy(sbits, colors, sizeof colors);
+    memset(&vbi, 0, sizeof vbi);
+    vbi.bmiHeader.biSize = sizeof vbi.bmiHeader;
+    vbi.bmiHeader.biWidth = 1;
+    vbi.bmiHeader.biHeight = -8;
+    vbi.bmiHeader.biPlanes = 1;
+    vbi.bmiHeader.biBitCount = 32;
+    HDC vsrc = CreateCompatibleDC(0);
+    SelectObject(vsrc, CreateDIBSection(vsrc, &vbi, DIB_RGB_COLORS, (void **)&vbits, 0, 0));
+    memcpy(vbits, colors, sizeof colors);
+    GdiFlush();
+    printf("negative extents (#842): the source is RGBKCMY? (8 pixels); each line: destination start, extent; source start, extent\n");
+    for (int layout = 0; layout < 3; layout++) {
+        const char *name = layout == 0 ? "unmirrored" : layout == 1 ? "mirrored" : "mirrored, preserved";
+        SetLayout(dc, layout == 0 ? 0 : layout == 1 ? LAYOUT_RTL : LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED);
+        for (int api = 0; api < 2; api++) {
+            for (int i = 0; i < count; i++) {
+                const int *c = cases[i];
+                PatBlt(dc, 0, 0, W, H, WHITENESS);
+                int result = api == 0 ? StretchBlt(dc, c[0], 3, c[1], 1, src, c[2], 0, c[3], 1, SRCCOPY)
+                                      : StretchDIBits(dc, c[0], 3, c[1], 1, c[2], 0, c[3], 1, sbits, &bi, DIB_RGB_COLORS, SRCCOPY);
+                GdiFlush();
+                printf("  %s %s x %d,%d from %d,%d: returned %d, %s\n", name, api == 0 ? "StretchBlt" : "StretchDIBits", c[0], c[1], c[2], c[3], result, painted(bits, 3));
+            }
+            if (layout == 2)
+                continue;
+            for (int i = 0; i < count; i++) {
+                const int *c = cases[i];
+                PatBlt(dc, 0, 0, W, H, WHITENESS);
+                int result = api == 0 ? StretchBlt(dc, 50, c[0], 1, c[1], vsrc, 0, c[2], 1, c[3], SRCCOPY)
+                                      : StretchDIBits(dc, 50, c[0], 1, c[1], 0, c[2], 1, c[3], vbits, &vbi, DIB_RGB_COLORS, SRCCOPY);
+                GdiFlush();
+                int column = layout == 0 ? 50 : W - 1 - 50;
+                printf("  %s %s y %d,%d from %d,%d: returned %d, %s\n", name, api == 0 ? "StretchBlt" : "StretchDIBits", c[0], c[1], c[2], c[3], result, painted_column(bits, column));
+            }
+        }
+        PatBlt(dc, 0, 0, W, H, WHITENESS);
+        PatBlt(dc, 18, 3, -8, 1, BLACKNESS);
+        GdiFlush();
+        printf("  %s PatBlt x 18,-8: %s\n", name, painted(bits, 3));
+        PatBlt(dc, 0, 0, W, H, WHITENESS);
+        PatBlt(dc, 50, 18, 1, -8, BLACKNESS);
+        GdiFlush();
+        printf("  %s PatBlt y 18,-8: %s\n", name, painted_column(bits, layout == 0 ? 50 : W - 1 - 50));
+        PatBlt(dc, 0, 0, W, H, WHITENESS);
+        int result = BitBlt(dc, 18, 3, -8, 1, src, 0, 0, SRCCOPY);
+        GdiFlush();
+        printf("  %s BitBlt x 18,-8 from 0: returned %d, %s\n", name, result, painted(bits, 3));
+        /* Both at once: a 2 x 2 picture of a 4 x 4 block. */
+        PatBlt(dc, 0, 0, W, H, WHITENESS);
+        StretchBlt(dc, 18, 13, -8, -4, src, 2, 0, 4, 1, SRCCOPY);
+        GdiFlush();
+        printf("  %s StretchBlt x 18,-8 y 13,-4 from x 2,4: rows %s", name, painted_column(bits, layout == 0 ? 12 : W - 1 - 12));
+        int top = 0;
+        while (top < H && (bits[top * W + (layout == 0 ? 12 : W - 1 - 12)] & 0xFFFFFF) == WHITE)
+            top++;
+        printf("; its first row %s\n", top < H ? painted(bits, top) : "nothing");
+    }
+    /* A mirrored source too (its logical 0 the grey), the same size and
+     * stretched; the same width with another height; a bottom-up DIB. */
+    {
+        static const int both[][4] = {{10, 4, 0, 4}, {10, 4, 2, 4}, {10, 8, 0, 4}, {14, -4, 4, -4}, {14, -4, 0, 4}, {10, 1, 0, 1}};
+        SetLayout(src, LAYOUT_RTL);
+        for (int layout = 1; layout < 3; layout++) {
+            SetLayout(dc, layout == 1 ? LAYOUT_RTL : LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED);
+            for (int i = 0; i < 6; i++) {
+                const int *c = both[i];
+                PatBlt(dc, 0, 0, W, H, WHITENESS);
+                StretchBlt(dc, c[0], 3, c[1], 1, src, c[2], 0, c[3], 1, SRCCOPY);
+                GdiFlush();
+                printf("  %s StretchBlt x %d,%d from a mirrored source's %d,%d: %s\n", layout == 1 ? "mirrored" : "mirrored, preserved", c[0], c[1], c[2], c[3], painted(bits, 3));
+            }
+        }
+        SetLayout(src, 0);
+        SetLayout(dc, 0);
+        static const int tall[][6] = {{14, -4, 6, -4, 2, 1}, {10, 4, 2, 4, 2, 1}, {14, -4, 6, -4, -1, 1}, {14, -4, 6, -4, 1, -1}};
+        for (int i = 0; i < 4; i++) {
+            const int *c = tall[i];
+            PatBlt(dc, 0, 0, W, H, WHITENESS);
+            StretchBlt(dc, c[0], 3, c[1], c[4], src, c[2], 0, c[3], c[5], SRCCOPY);
+            GdiFlush();
+            const char *row = painted(bits, 3);
+            if (strcmp(row, "nothing") == 0)
+                row = painted(bits, 2);
+            printf("  unmirrored StretchBlt x %d,%d from %d,%d, heights %d from %d: %s\n", c[0], c[1], c[2], c[3], c[4], c[5], row);
+        }
+        BITMAPINFO up = vbi;
+        up.bmiHeader.biHeight = 8;
+        DWORD upbits[8];
+        for (int i = 0; i < 8; i++)
+            upbits[i] = colors[7 - i];
+        static const int ys[][4] = {{10, 8, 2, 4}, {10, 2, 2, 1}, {10, 8, 6, -4}, {10, 2, 2, -1}, {18, -8, 2, 4}, {10, 8, 6, 4}};
+        for (int i = 0; i < 6; i++) {
+            const int *c = ys[i];
+            PatBlt(dc, 0, 0, W, H, WHITENESS);
+            int result = StretchDIBits(dc, 50, c[0], 1, c[1], 0, c[2], 1, c[3], upbits, &up, DIB_RGB_COLORS, SRCCOPY);
+            GdiFlush();
+            printf("  unmirrored StretchDIBits y %d,%d from a bottom-up DIB's %d,%d: returned %d, %s\n", c[0], c[1], c[2], c[3], result, painted_column(bits, 50));
+        }
+    }
+    DeleteDC(src);
+    DeleteDC(vsrc);
+    DeleteDC(dc);
+}
+
+/* ---- #843: where the pieces of a run lie on a mirrored DC -------------- */
+
+/* The black pixels of rows 0..60 column by column, from the first column
+ * that has any: its x, then a digit a column (0-9, then a-z). */
+static const char *profile(const DWORD *bits) {
+    static char out[W + 32];
+    int l, r;
+    span_of(bits, 0, 60, 0, &l, &r);
+    if (r < 0)
+        return "nothing";
+    int n = sprintf(out, "%d ", l);
+    for (int x = l; x <= r; x++) {
+        int count = 0;
+        for (int y = 0; y < 60; y++)
+            count += (bits[y * W + x] & 0xFFFFFF) == 0;
+        out[n++] = (char)(count < 10 ? '0' + count : count < 36 ? 'a' + count - 10 : 'z');
+    }
+    out[n] = 0;
+    return out;
+}
+
+static void text_more(const WCHAR *face, HFONT hfont) {
+    static const WCHAR *const strings[] = {L"Hi",   L"Hi ",  L" Hi",   L"Hi  ",   L"Hi:",    L"Hi!",    L"Hi.",  L":Hi", L"Hi1", L"Hi 1", L"12",  L"12:", L"1 2", L"(Hi)", L"Hi (L)",
+                                           L"Hi: Lb", L"Hi Lb:", L"-5", L"5-",   L"5%",     L"a/b",    L"1+2",  L"$5",  L"5$",  L"1,2",  L"1.5", L"#1",  L"L...", L"Hi?",  L"H-i",
+                                           L"Hi L", L"H i L"};
+    DWORD *bits;
+    HDC dc = dib(&bits);
+    SelectObject(dc, hfont);
+    printf("pieces of a run (#843), %ls: each is the first inked column and a digit a column (its black pixels)\n", face);
+    for (int i = 0; i < (int)(sizeof strings / sizeof strings[0]); i++) {
+        const WCHAR *s = strings[i];
+        int n = (int)wcslen(s);
+        SIZE size;
+        SetLayout(dc, 0);
+        GetTextExtentPoint32W(dc, s, n, &size);
+        printf("  %ls \"%ls\" (%ld wide):\n", face, s, size.cx);
+        for (int how = 0; how < 9; how++) {
+            static const char *const names[] = {"unmirrored TextOutW at 10", "unmirrored TA_RTLREADING at 10", "mirrored TextOutW at 10", "mirrored TA_RTLREADING at 10", "mirrored TA_CENTER at 100",
+                                                "mirrored TA_RIGHT at 100",  "mirrored DrawTextW DT_LEFT in [20, 120)", "mirrored DrawTextW DT_RTLREADING in [20, 120)", "unmirrored TA_RTLREADING | TA_RIGHT at 100"};
+            PatBlt(dc, 0, 0, W, H, WHITENESS);
+            SetLayout(dc, how >= 2 && how <= 7 ? LAYOUT_RTL : 0);
+            SetBkMode(dc, TRANSPARENT);
+            UINT align = how == 1 || how == 3 ? TA_RTLREADING : how == 4 ? TA_CENTER : how == 5 ? TA_RIGHT : how == 8 ? TA_RTLREADING | TA_RIGHT : TA_LEFT;
+            SetTextAlign(dc, align);
+            if (how == 6 || how == 7) {
+                RECT r = {20, 4, 120, 34};
+                DrawTextW(dc, s, n, &r, DT_SINGLELINE | DT_NOPREFIX | DT_LEFT | (how == 7 ? DT_RTLREADING : 0));
+            } else
+                TextOutW(dc, how == 4 || how == 5 || how == 8 ? 100 : 10, 4, s, n);
+            SetTextAlign(dc, TA_LEFT);
+            GdiFlush();
+            printf("    %s: %s\n", names[how], profile(bits));
+        }
+    }
+    /* Widths given (ExtTextOut's dx) and an opaque background. */
+    PatBlt(dc, 0, 0, W, H, WHITENESS);
+    SetLayout(dc, LAYOUT_RTL);
+    INT dx[3] = {20, 20, 20};
+    ExtTextOutW(dc, 10, 4, 0, 0, L"Hi ", 3, dx);
+    GdiFlush();
+    printf("  %ls mirrored ExtTextOutW \"Hi \" with 20s at 10: %s\n", face, profile(bits));
+    PatBlt(dc, 0, 0, W, H, WHITENESS);
+    ExtTextOutW(dc, 10, 4, 0, 0, L"Hi:", 3, dx);
+    GdiFlush();
+    printf("  %ls mirrored ExtTextOutW \"Hi:\" with 20s at 10: %s\n", face, profile(bits));
+    PatBlt(dc, 0, 0, W, H, WHITENESS);
+    SetBkMode(dc, OPAQUE);
+    SetBkColor(dc, GREY);
+    TextOutW(dc, 10, 4, L"Hi ", 3);
+    GdiFlush();
+    int l, r;
+    span(bits, 0, 60, &l, &r);
+    printf("  %ls mirrored opaque TextOutW \"Hi \" at 10: ink %s, all of it %d-%d\n", face, profile(bits), l, r);
+    SetBkMode(dc, TRANSPARENT);
+    PatBlt(dc, 0, 0, W, H, WHITENESS);
+    MoveToEx(dc, 10, 4, 0);
+    SetTextAlign(dc, TA_UPDATECP);
+    TextOutW(dc, 0, 0, L"Hi:", 3);
+    TextOutW(dc, 0, 0, L"Lb ", 3);
+    POINT at;
+    GetCurrentPositionEx(dc, &at);
+    SetTextAlign(dc, TA_LEFT);
+    GdiFlush();
+    printf("  %ls mirrored TA_UPDATECP \"Hi:\" then \"Lb \" from 10: %s; the position then %ld\n", face, profile(bits), at.x);
+    DeleteDC(dc);
+}
+
+/* ---- #844, #843, #845: an unmirrored window's answers ------------------ */
+
+static void edit_sweep(const char *what, HWND e) {
+    RECT rc, fmt = {0};
+    GetClientRect(e, &rc);
+    SendMessageW(e, EM_GETRECT, 0, (LPARAM)&fmt);
+    printf("  %s: client %ld x %ld, EM_GETRECT %ld %ld %ld %ld, EM_POSFROMCHAR 0..6:", what, rc.right, rc.bottom, fmt.left, fmt.top, fmt.right, fmt.bottom);
+    for (int i = 0; i <= 6; i++) {
+        LRESULT p = SendMessageW(e, EM_POSFROMCHAR, i, 0);
+        printf(" %d,%d", (short)LOWORD(p), (short)HIWORD(p));
+    }
+    printf("; EM_CHARFROMPOS from x:");
+    int last = -2;
+    for (int x = 0; x < rc.right; x++) {
+        int c = (short)LOWORD(SendMessageW(e, EM_CHARFROMPOS, 0, MAKELPARAM(x, 8)));
+        if (c != last) {
+            printf(" %d:%d", x, c);
+            last = c;
+        }
+    }
+    printf("\n");
+}
+
+static void caret_of(const char *what, HWND e, int at) {
+    SetFocus(e);
+    SendMessageW(e, EM_SETSEL, at, at);
+    spin(50);
+    POINT caret = {-1, -1};
+    GetCaretPos(&caret);
+    RECT fmt = {0}, rc;
+    GetClientRect(e, &rc);
+    SendMessageW(e, EM_GETRECT, 0, (LPARAM)&fmt);
+    printf("  %s: client %ld x %ld, EM_GETRECT %ld %ld %ld %ld, the caret before character %d: %ld,%ld\n", what, rc.right, rc.bottom, fmt.left, fmt.top, fmt.right, fmt.bottom, at, caret.x, caret.y);
+}
+
+static void scroll_state(const char *what, HWND hwnd, LONG object) {
+    SCROLLBARINFO info = {0};
+    info.cbSize = sizeof info;
+    SetLastError(0);
+    BOOL ok = GetScrollBarInfo(hwnd, object, &info);
+    DWORD error = GetLastError();
+    RECT base;
+    GetWindowRect(ctl, &base);
+    printf("  %s: GetScrollBarInfo %d (error %lu): bar %ld %ld %ld %ld, line button %d, thumb %d..%d, states %lx %lx %lx %lx %lx %lx\n", what, ok, error, info.rcScrollBar.left - base.left,
+           info.rcScrollBar.top - base.top, info.rcScrollBar.right - base.left, info.rcScrollBar.bottom - base.top, info.dxyLineButton, info.xyThumbTop, info.xyThumbBottom, info.rgstate[0],
+           info.rgstate[1], info.rgstate[2], info.rgstate[3], info.rgstate[4], info.rgstate[5]);
+}
+
+static void combo_info(const char *what, HWND combo) {
+    COMBOBOXINFO info = {0};
+    info.cbSize = sizeof info;
+    BOOL ok = GetComboBoxInfo(combo, &info);
+    WCHAR item[32] = L"none", list[32] = L"none";
+    if (info.hwndItem)
+        GetClassNameW(info.hwndItem, item, 32);
+    if (info.hwndList)
+        GetClassNameW(info.hwndList, list, 32);
+    RECT cr, lr = {0};
+    GetWindowRect(combo, &cr);
+    if (info.hwndList)
+        GetWindowRect(info.hwndList, &lr);
+    printf("  %s: GetComboBoxInfo %d: item %ld %ld %ld %ld, button %ld %ld %ld %ld (state %lx), hwndCombo is it %d, hwndItem %ls (the combo box %d, its child %d), hwndList %ls (its child %d, visible %d, style %08lx, %ld x %ld)\n",
+           what, ok, info.rcItem.left, info.rcItem.top, info.rcItem.right, info.rcItem.bottom, info.rcButton.left, info.rcButton.top, info.rcButton.right, info.rcButton.bottom, info.stateButton,
+           info.hwndCombo == combo, item, info.hwndItem == combo, info.hwndItem && GetParent(info.hwndItem) == combo, list, info.hwndList && GetParent(info.hwndList) == combo,
+           info.hwndList ? IsWindowVisible(info.hwndList) : -1, info.hwndList ? (DWORD)GetWindowLongW(info.hwndList, GWL_STYLE) : 0, lr.right - lr.left, lr.bottom - lr.top);
+    (void)cr;
+}
+
+/* A menu's steps: the keys pressed one after another while it is up, and
+ * after each what is on the screen. */
+static const int *menu_keys;
+static int menu_key_count, menu_step, menu_idles, menu_running;
+static DWORD menu_pressed_at;
+static HMENU menu_named[4];
+static const char *menu_names[4];
+static UINT select_item, select_flags;
+static HMENU select_menu;
+static HWND menu_owner;
+
+static BOOL CALLBACK popup_lister(HWND hwnd, LPARAM lp) {
+    WCHAR cls[32] = {0};
+    GetClassNameW(hwnd, cls, 32);
+    if (wcscmp(cls, L"#32768") == 0 && IsWindowVisible(hwnd)) {
+        RECT rc;
+        GetWindowRect(hwnd, &rc);
+        printf(" [%ld..%ld, top %ld]", rc.left, rc.right, rc.top);
+        ++*(int *)lp;
+    }
+    return TRUE;
+}
+
+static const char *menu_name(HMENU menu) {
+    for (int i = 0; i < 4; i++)
+        if (menu_named[i] && menu_named[i] == menu)
+            return menu_names[i];
+    return menu ? "another menu" : "no menu";
+}
+
+static void menu_report(const char *when) {
+    int count = 0;
+    printf("    %s: popups", when);
+    EnumWindows(popup_lister, (LPARAM)&count);
+    if (!count)
+        printf(" none");
+    printf("; selected %u of %s (flags %04x)\n", select_item, menu_name(select_menu), select_flags);
+}
+
+static void end_menu(void) {
+    typedef BOOL(WINAPI * end_menu_fn)(void);
+    end_menu_fn fn = (end_menu_fn)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "EndMenu");
+    if (fn)
+        fn();
+    else
+        press_key(VK_ESCAPE);
+}
+
+static const char *key_name(int vk) {
+    return vk == VK_DOWN ? "Down" : vk == VK_UP ? "Up" : vk == VK_LEFT ? "Left" : vk == VK_RIGHT ? "Right" : vk == VK_RETURN ? "Enter" : vk == VK_ESCAPE ? "Escape" : "a key";
+}
+
+static void menu_details(HWND popup);
+
+/* Called whenever the menu's loop is idle (WM_ENTERIDLE) and from a timer. */
+static void menu_tick(HWND popup) {
+    if (!menu_running)
+        return;
+    /* (On Windows wait for the key to be taken; OTW's loop is idle only
+     * once it has been.) */
+    if (self_drive && GetTickCount() - menu_pressed_at < 200)
+        return;
+    if (menu_step == 0) {
+        menu_report("opened");
+        if (popup)
+            menu_details(popup);
+    } else {
+        char when[32];
+        sprintf(when, "after %s", key_name(menu_keys[menu_step - 1]));
+        menu_report(when);
+    }
+    if (menu_step < menu_key_count) {
+        menu_pressed_at = GetTickCount();
+        press_key(menu_keys[menu_step++]);
+        return;
+    }
+    menu_running = 0;
+    printf("    WM_ENTERIDLE came %d times for %d keys\n", menu_idles, menu_step);
+    fflush(stdout);
+    end_menu();
+}
+
+static LRESULT CALLBACK menu_owner_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_ENTERIDLE:
+        if (wp == MSGF_MENU) {
+            menu_idles++;
+            menu_tick((HWND)lp);
+        }
+        return 0;
+    case WM_TIMER:
+        if (wp == 78)
+            menu_tick(0);
+        if (wp == 79 && menu_running) {
+            menu_running = 0;
+            printf("    (out of time)\n");
+            end_menu();
+            press_key(VK_ESCAPE);
+        }
+        return 0;
+    case WM_MENUSELECT:
+        select_item = LOWORD(wp);
+        select_flags = HIWORD(wp);
+        select_menu = (HMENU)lp;
+        return 0;
+    case WM_COMMAND:
+        printf("    WM_COMMAND %d\n", LOWORD(wp));
+        return 0;
+    case WM_DRAWITEM: {
+        DRAWITEMSTRUCT *d = (DRAWITEMSTRUCT *)lp;
+        static int said;
+        if (!said++)
+            printf("  WM_DRAWITEM of the owner-drawn button: its rectangle %ld %ld %ld %ld, the DC's layout %lx\n", d->rcItem.left, d->rcItem.top, d->rcItem.right, d->rcItem.bottom, GetLayout(d->hDC));
+        FillRect(d->hDC, &d->rcItem, (HBRUSH)GetStockObject(GRAY_BRUSH));
+        return TRUE;
+    }
+    case WM_HSCROLL:
+        if (lp) {
+            WCHAR cls[32] = {0};
+            GetClassNameW((HWND)lp, cls, 32);
+            printf("    WM_HSCROLL code %d, position %d from %ls\n", LOWORD(wp), HIWORD(wp), cls);
+        }
+        return 0;
+    case WM_NOTIFY: {
+        NMHDR *hdr = (NMHDR *)lp;
+        if (hdr->code == (UINT)UDN_DELTAPOS) {
+            NMUPDOWN *ud = (NMUPDOWN *)lp;
+            printf("    UDN_DELTAPOS: position %d, delta %d\n", ud->iPos, ud->iDelta);
+        }
+        if (hdr->code == (UINT)HDN_ITEMCHANGEDW || hdr->code == (UINT)HDN_ITEMCHANGEDA) {
+            NMHEADERW *nh = (NMHEADERW *)lp;
+            if (nh->pitem && (nh->pitem->mask & HDI_WIDTH))
+                printf("    HDN_ITEMCHANGED: item %d is %d wide\n", nh->iItem, nh->pitem->cxy);
+        }
+        return 0;
+    }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void print_bar_info(const char *what, HWND hwnd, LONG object, LONG item, HWND relative) {
+    MENUBARINFO info = {0};
+    info.cbSize = sizeof info;
+    SetLastError(0);
+    BOOL ok = GetMenuBarInfo(hwnd, object, item, &info);
+    DWORD error = GetLastError();
+    RECT base;
+    GetWindowRect(relative, &base);
+    printf("      %s: GetMenuBarInfo %d (error %lu): %ld %ld %ld %ld, menu %s, popup window %d, bar focused %d, focused %d\n", what, ok, error, info.rcBar.left - base.left, info.rcBar.top - base.top,
+           info.rcBar.right - base.left, info.rcBar.bottom - base.top, menu_name(info.hMenu), info.hwndMenu != 0, info.fBarFocused, info.fFocused);
+}
+
+/* What a popup's window says of its items (relative to it). */
+static void menu_details(HWND popup) {
+    WCHAR cls[32] = {0};
+    GetClassNameW(popup, cls, 32);
+    if (wcscmp(cls, L"#32768") != 0)
+        return;
+    HMENU menu = (HMENU)SendMessageW(popup, 0x01E1 /* MN_GETHMENU */, 0, 0);
+    RECT base;
+    GetWindowRect(popup, &base);
+    printf("      the popup %ld x %ld: MN_GETHMENU %s\n", base.right - base.left, base.bottom - base.top, menu_name(menu));
+    for (int i = 0; i < 3 && menu; i++) {
+        RECT rc = {0};
+        SetLastError(0);
+        BOOL ok = GetMenuItemRect(0, menu, i, &rc);
+        BOOL with_owner = GetMenuItemRect(menu_owner, menu, i, &rc);
+        printf("      GetMenuItemRect %d: %d (with the owner %d): %ld %ld %ld %ld\n", i, ok, with_owner, rc.left - base.left, rc.top - base.top, rc.right - base.left, rc.bottom - base.top);
+    }
+    print_bar_info("the popup, OBJID_CLIENT, 0", popup, OBJID_CLIENT, 0, popup);
+    print_bar_info("the popup, OBJID_CLIENT, 2", popup, OBJID_CLIENT, 2, popup);
+    if (GetMenu(menu_owner)) {
+        print_bar_info("the owner, OBJID_MENU, 0, meanwhile", menu_owner, OBJID_MENU, 0, menu_owner);
+        print_bar_info("the owner, OBJID_MENU, 1, meanwhile", menu_owner, OBJID_MENU, 1, menu_owner);
+    }
+}
+
+/* Run one menu: `start` puts it up (it returns when the menu is down). */
+static void menu_run(const char *what, HWND owner, const int *keys, int count, void (*start)(HWND)) {
+    printf("  %s:\n", what);
+    fflush(stdout);
+    menu_keys = keys;
+    menu_key_count = count;
+    menu_step = 0;
+    menu_idles = 0;
+    menu_running = 1;
+    menu_pressed_at = 0;
+    menu_owner = owner;
+    select_item = 0, select_flags = 0, select_menu = 0;
+    SetForegroundWindow(owner);
+    if (self_drive)
+        SetTimer(owner, 78, 60, 0);
+    SetTimer(owner, 79, 8000, 0);
+    start(owner);
+    KillTimer(owner, 78);
+    KillTimer(owner, 79);
+    menu_running = 0;
+    spin(100);
+}
+
+static HMENU track_menu;
+static void start_track(HWND owner) { TrackPopupMenu(track_menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, 300, 200, 0, owner, 0); }
+static void start_file(HWND owner) { SendMessageW(owner, WM_SYSCOMMAND, SC_KEYMENU, 'f'); }
+static void start_bar(HWND owner) { SendMessageW(owner, WM_SYSCOMMAND, SC_KEYMENU, 0); }
+
+static void drag(int x0, int y0, int x1, int y1) {
+    int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
+    INPUT in;
+    memset(&in, 0, sizeof in);
+    in.type = INPUT_MOUSE;
+    in.mi.dx = (x0 * 65536 + cx - 1) / cx;
+    in.mi.dy = (y0 * 65536 + cy - 1) / cy;
+    in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    SendInput(1, &in, sizeof in);
+    spin(100);
+    in.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    SendInput(1, &in, sizeof in);
+    spin(100);
+    for (int i = 1; i <= 4; i++) {
+        int x = x0 + (x1 - x0) * i / 4, y = y0 + (y1 - y0) * i / 4;
+        in.mi.dx = (x * 65536 + cx - 1) / cx;
+        in.mi.dy = (y * 65536 + cy - 1) / cy;
+        in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+        SendInput(1, &in, sizeof in);
+        spin(60);
+    }
+    in.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(1, &in, sizeof in);
+    spin(200);
+}
+
+/* The windows of #844, #843 and #845: `mirrored` 0 for a plain one. */
+static void more_checks(int mirrored) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = menu_owner_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"MirrorMore";
+    wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    wc.hCursor = LoadCursor(0, IDC_ARROW);
+    RegisterClassW(&wc);
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES | ICC_BAR_CLASSES | ICC_TREEVIEW_CLASSES | ICC_UPDOWN_CLASS};
+    InitCommonControlsEx(&icc);
+    const char *kind = mirrored ? "a WS_EX_LAYOUTRTL" : "an unmirrored";
+    printf("more (#844, #843, #845): %s frameless window at 100,100, 400 x 300\n", kind);
+    HWND top = CreateWindowExW(mirrored ? WS_EX_LAYOUTRTL : 0, L"MirrorMore", L"MirrorMore", WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, 100, 100, 400, 300, 0, 0, inst, 0);
+    ctl = top;
+    SetForegroundWindow(top);
+    spin(200);
+
+    if (!mirrored) {
+        /* The messages of windows as they are made. */
+        log_moves = 1;
+        printf(" a hidden child made at 10,10, 80 x 24:\n");
+        HWND hidden = CreateWindowExW(0, L"MirrorCtl", L"", WS_CHILD, 10, 10, 80, 24, top, (HMENU)31, inst, 0);
+        printf(" shown (ShowWindow):\n");
+        ShowWindow(hidden, SW_SHOW);
+        printf(" hidden again:\n");
+        ShowWindow(hidden, SW_HIDE);
+        DestroyWindow(hidden);
+        printf(" a visible child made at 10,10, 80 x 24:\n");
+        HWND child = CreateWindowExW(0, L"MirrorCtl", L"", WS_CHILD | WS_VISIBLE, 10, 10, 80, 24, top, (HMENU)32, inst, 0);
+        printf(" SetWindowPos(SWP_NOSIZE | SWP_NOZORDER) to where it is:\n");
+        SetWindowPos(child, 0, 10, 10, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        printf(" SetWindowPos to 12,10, 80 x 24 (moved alone):\n");
+        SetWindowPos(child, 0, 12, 10, 80, 24, SWP_NOZORDER);
+        printf(" SetWindowPos to 12,10, 90 x 24 (sized alone):\n");
+        SetWindowPos(child, 0, 12, 10, 90, 24, SWP_NOZORDER);
+        printf(" SetWindowPos(SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER):\n");
+        SetWindowPos(child, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+        printf(" SetWindowPos(SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED):\n");
+        SetWindowPos(child, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        printf(" SetWindowPos(HWND_TOP, SWP_NOMOVE | SWP_NOSIZE):\n");
+        SetWindowPos(child, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        DestroyWindow(child);
+        printf(" a visible child with a border made at 10,10, 80 x 24:\n");
+        child = CreateWindowExW(0, L"MirrorCtl", L"", WS_CHILD | WS_VISIBLE | WS_BORDER, 10, 10, 80, 24, top, (HMENU)33, inst, 0);
+        DestroyWindow(child);
+        printf(" a visible frameless top-level window made at 520,100, 100 x 100:\n");
+        HWND popup = CreateWindowExW(0, L"MirrorCtl", L"MirrorTop", WS_POPUP | WS_VISIBLE, 520, 100, 100, 100, 0, (HMENU)0, inst, 0);
+        DestroyWindow(popup);
+        printf(" a hidden framed top-level window made at 520,100, 200 x 100:\n");
+        HWND framed = CreateWindowExW(0, L"MirrorCtl", L"MirrorTop", WS_OVERLAPPEDWINDOW, 520, 100, 200, 100, 0, (HMENU)0, inst, 0);
+        printf(" shown (ShowWindow):\n");
+        ShowWindow(framed, SW_SHOW);
+        printf(" MoveWindow to 520,110:\n");
+        MoveWindow(framed, 520, 110, 200, 100, TRUE);
+        DestroyWindow(framed);
+        printf(" a visible framed top-level window made at 520,100, 200 x 100:\n");
+        framed = CreateWindowExW(0, L"MirrorCtl", L"MirrorTop", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 520, 100, 200, 100, 0, (HMENU)0, inst, 0);
+        DestroyWindow(framed);
+        log_moves = 0;
+        SetForegroundWindow(top);
+        spin(100);
+
+        /* Scroll bars. */
+        printf(" scroll bars:\n");
+        HWND both = CreateWindowExW(0, L"MirrorCtl", L"", WS_CHILD | WS_VISIBLE | WS_HSCROLL | WS_VSCROLL, 10, 40, 150, 100, top, (HMENU)34, inst, 0);
+        SCROLLINFO si = {sizeof si, SIF_RANGE | SIF_PAGE | SIF_POS, 0, 100, 10, 0, 0};
+        SetScrollInfo(both, SB_HORZ, &si, TRUE);
+        SetScrollInfo(both, SB_VERT, &si, TRUE);
+        scroll_state("a child's horizontal bar (150 x 100 at 10,40; 0..100, page 10, at 0)", both, OBJID_HSCROLL);
+        scroll_state("its vertical bar", both, OBJID_VSCROLL);
+        scroll_state("its OBJID_CLIENT", both, OBJID_CLIENT);
+        si.fMask = SIF_POS;
+        si.nPos = 45;
+        SetScrollInfo(both, SB_HORZ, &si, TRUE);
+        SetScrollInfo(both, SB_VERT, &si, TRUE);
+        scroll_state("the horizontal bar at 45", both, OBJID_HSCROLL);
+        scroll_state("the vertical bar at 45", both, OBJID_VSCROLL);
+        si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+        si.nPage = 0;
+        si.nMax = 1000;
+        si.nPos = 500;
+        SetScrollInfo(both, SB_HORZ, &si, TRUE);
+        scroll_state("the horizontal bar 0..1000, no page, at 500", both, OBJID_HSCROLL);
+        si.nPage = 600;
+        si.nPos = 100;
+        SetScrollInfo(both, SB_HORZ, &si, TRUE);
+        scroll_state("the horizontal bar 0..1000, page 600, at 100", both, OBJID_HSCROLL);
+        EnableScrollBar(both, SB_HORZ, ESB_DISABLE_BOTH);
+        scroll_state("the horizontal bar disabled", both, OBJID_HSCROLL);
+        ShowScrollBar(both, SB_VERT, FALSE);
+        scroll_state("the vertical bar hidden", both, OBJID_VSCROLL);
+        scroll_state("the horizontal bar then", both, OBJID_HSCROLL);
+        scroll_state("the top window's horizontal bar (it has none)", top, OBJID_HSCROLL);
+        HWND vbar = CreateWindowExW(0, L"SCROLLBAR", L"", WS_CHILD | WS_VISIBLE | SBS_VERT, 170, 40, 17, 100, top, (HMENU)35, inst, 0);
+        si.nPage = 10;
+        si.nMax = 100;
+        si.nPos = 45;
+        SetScrollInfo(vbar, SB_CTL, &si, TRUE);
+        scroll_state("a vertical scroll bar control (17 x 100 at 170,40; 0..100, page 10, at 45)", vbar, OBJID_CLIENT);
+        scroll_state("its OBJID_VSCROLL", vbar, OBJID_VSCROLL);
+        HWND hbar = CreateWindowExW(0, L"SCROLLBAR", L"", WS_CHILD | WS_VISIBLE | SBS_HORZ, 200, 40, 40, 17, top, (HMENU)36, inst, 0);
+        SetScrollInfo(hbar, SB_CTL, &si, TRUE);
+        scroll_state("a horizontal scroll bar control 40 wide (at 200,40)", hbar, OBJID_CLIENT);
+        HWND tiny = CreateWindowExW(0, L"SCROLLBAR", L"", WS_CHILD | WS_VISIBLE | SBS_HORZ, 200, 60, 30, 17, top, (HMENU)37, inst, 0);
+        SetScrollInfo(tiny, SB_CTL, &si, TRUE);
+        scroll_state("one 30 wide (at 200,60)", tiny, OBJID_CLIENT);
+        DestroyWindow(both);
+        DestroyWindow(vbar);
+        DestroyWindow(hbar);
+        DestroyWindow(tiny);
+
+        /* Combo boxes. */
+        printf(" combo boxes (150 x 120 at 10,150):\n");
+        static const struct {
+            const char *what;
+            DWORD style;
+        } kinds[] = {{"CBS_DROPDOWN", CBS_DROPDOWN}, {"CBS_DROPDOWNLIST", CBS_DROPDOWNLIST}, {"CBS_SIMPLE", CBS_SIMPLE}};
+        for (int i = 0; i < 3; i++) {
+            HWND combo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | kinds[i].style, 10, 150, 150, 120, top, (HMENU)40, inst, 0);
+            SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"first");
+            SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"second");
+            combo_info(kinds[i].what, combo);
+            if (i < 2) {
+                SendMessageW(combo, CB_SHOWDROPDOWN, TRUE, 0);
+                spin(200);
+                combo_info("  dropped", combo);
+                SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+                spin(100);
+            }
+            DestroyWindow(combo);
+        }
+    }
+
+    /* Edits. */
+    printf(" edits (\"abcdef\", 150 x 24 at 10,10 unless said):\n");
+    HWND e1 = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 150, 24, top, (HMENU)50, inst, 0);
+    edit_sweep("WS_EX_CLIENTEDGE, the System font", e1);
+    caret_of("WS_EX_CLIENTEDGE, the System font", e1, 3);
+    DestroyWindow(e1);
+    HWND e2 = CreateWindowExW(WS_EX_CLIENTEDGE | WS_EX_RTLREADING | WS_EX_RIGHT, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 150, 24, top, (HMENU)51, inst, 0);
+    printf("  with WS_EX_RTLREADING | WS_EX_RIGHT: style %08lx, extended %08lx\n", (DWORD)GetWindowLongW(e2, GWL_STYLE), (DWORD)GetWindowLongW(e2, GWL_EXSTYLE));
+    edit_sweep("WS_EX_RTLREADING | WS_EX_RIGHT, the System font", e2);
+    SendMessageW(e2, WM_SETFONT, (WPARAM)font(L"Arial", -16), TRUE);
+    edit_sweep("WS_EX_RTLREADING | WS_EX_RIGHT, Arial", e2);
+    caret_of("WS_EX_RTLREADING | WS_EX_RIGHT, Arial", e2, 3);
+    SetWindowTextW(e2, L"ab: cd");
+    edit_sweep("the same with \"ab: cd\"", e2);
+    SetWindowTextW(e2, L"abcde.");
+    edit_sweep("the same with \"abcde.\"", e2);
+    DestroyWindow(e2);
+    HWND e3 = CreateWindowExW(WS_EX_CLIENTEDGE | WS_EX_RTLREADING, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 150, 24, top, (HMENU)52, inst, 0);
+    SendMessageW(e3, WM_SETFONT, (WPARAM)font(L"Arial", -16), TRUE);
+    printf("  with WS_EX_RTLREADING alone: style %08lx, extended %08lx\n", (DWORD)GetWindowLongW(e3, GWL_STYLE), (DWORD)GetWindowLongW(e3, GWL_EXSTYLE));
+    edit_sweep("WS_EX_RTLREADING alone, Arial", e3);
+    SetWindowTextW(e3, L"abcde.");
+    edit_sweep("the same with \"abcde.\"", e3);
+    print_spans("the same", e3, 0, 24);
+    DestroyWindow(e3);
+    HWND e4 = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 150, 24, top, (HMENU)53, inst, 0);
+    SendMessageW(e4, WM_SETFONT, (WPARAM)font(L"Arial", -16), TRUE);
+    edit_sweep("WS_EX_CLIENTEDGE, Arial", e4);
+    DestroyWindow(e4);
+    if (!mirrored) {
+        static const struct {
+            const char *what;
+            DWORD ex_style, style;
+            int height;
+        } kinds[] = {{"WS_BORDER, 24 high", 0, WS_BORDER, 24},
+                     {"no border, 24 high", 0, 0, 24},
+                     {"WS_EX_CLIENTEDGE, 18 high", WS_EX_CLIENTEDGE, 0, 18},
+                     {"WS_EX_CLIENTEDGE, 21 high", WS_EX_CLIENTEDGE, 0, 21},
+                     {"WS_EX_CLIENTEDGE, 22 high", WS_EX_CLIENTEDGE, 0, 22},
+                     {"WS_EX_CLIENTEDGE, 40 high", WS_EX_CLIENTEDGE, 0, 40},
+                     {"WS_BORDER, 18 high", 0, WS_BORDER, 18},
+                     {"WS_BORDER, 20 high", 0, WS_BORDER, 20},
+                     {"WS_EX_CLIENTEDGE and WS_BORDER, 30 high", WS_EX_CLIENTEDGE, WS_BORDER, 30},
+                     {"WS_EX_CLIENTEDGE, multiline, 60 high", WS_EX_CLIENTEDGE, ES_MULTILINE, 60},
+                     {"WS_BORDER, multiline, 60 high", 0, WS_BORDER | ES_MULTILINE, 60},
+                     {"no border, multiline, 60 high", 0, ES_MULTILINE, 60}};
+        for (int i = 0; i < (int)(sizeof kinds / sizeof kinds[0]); i++) {
+            HWND e = CreateWindowExW(kinds[i].ex_style, L"EDIT", L"abcdef", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | kinds[i].style, 10, 10, 150, kinds[i].height, top, (HMENU)54, inst, 0);
+            caret_of(kinds[i].what, e, 3);
+            DestroyWindow(e);
+        }
+    }
+    SetFocus(top);
+
+    /* Menus: a popup with a submenu, by the keys. */
+    HMENU popup = CreatePopupMenu(), sub = CreatePopupMenu();
+    AppendMenuW(sub, MF_STRING, 611, L"Inner one");
+    AppendMenuW(sub, MF_STRING, 612, L"Inner two");
+    AppendMenuW(popup, MF_STRING, 601, L"First item");
+    AppendMenuW(popup, MF_POPUP, (UINT_PTR)sub, L"More");
+    AppendMenuW(popup, MF_STRING, 603, L"Third item");
+    menu_named[0] = popup, menu_names[0] = "the popup";
+    menu_named[1] = sub, menu_names[1] = "the submenu";
+    menu_named[2] = 0, menu_named[3] = 0;
+    track_menu = popup;
+    printf(" menus of %s window:\n", kind);
+    static const int open_right[] = {VK_DOWN, VK_DOWN, VK_RIGHT, VK_LEFT, VK_RETURN, VK_ESCAPE};
+    static const int open_left[] = {VK_DOWN, VK_DOWN, VK_LEFT, VK_RIGHT, VK_DOWN};
+    menu_run("TrackPopupMenu at 300,200, a submenu at its second item; Down, Down, Right, Left, Enter, Escape", top, open_right, 6, start_track);
+    menu_run("the same; Down, Down, Left, Right, Down", top, open_left, 5, start_track);
+    DestroyMenu(popup);
+
+    /* The common controls one by one (#845). */
+    printf(" common controls of %s window:\n", kind);
+    HWND track = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | TBS_HORZ, 10, 40, 150, 30, top, (HMENU)60, inst, 0);
+    SendMessageW(track, TBM_SETRANGE, TRUE, MAKELPARAM(0, 10));
+    SendMessageW(track, TBM_SETPAGESIZE, 0, 3);
+    SendMessageW(track, TBM_SETPOS, TRUE, 2);
+    RECT thumb = {0}, channel = {0}, sr;
+    SendMessageW(track, TBM_GETTHUMBRECT, 0, (LPARAM)&thumb);
+    SendMessageW(track, TBM_GETCHANNELRECT, 0, (LPARAM)&channel);
+    print_place("  a trackbar (logical 10..160, 0..10 at 2)", track);
+    printf("    TBM_GETTHUMBRECT %ld %ld %ld %ld, TBM_GETCHANNELRECT %ld %ld %ld %ld\n", thumb.left, thumb.top, thumb.right, thumb.bottom, channel.left, channel.top, channel.right, channel.bottom);
+    GetWindowRect(track, &sr);
+    UpdateWindow(top);
+    spin(100);
+    click_at(sr.right - 20, sr.top + (thumb.top + thumb.bottom) / 2);
+    printf("    after a click 20 from the screen's right end of it: position %d\n", (int)SendMessageW(track, TBM_GETPOS, 0, 0));
+    SendMessageW(track, TBM_SETPOS, TRUE, 5);
+    click_at(sr.left + 20, sr.top + (thumb.top + thumb.bottom) / 2);
+    printf("    from 5, after a click 20 from its left end: position %d\n", (int)SendMessageW(track, TBM_GETPOS, 0, 0));
+    SendMessageW(track, TBM_SETPOS, TRUE, 5);
+    SendMessageW(track, TBM_GETTHUMBRECT, 0, (LPARAM)&thumb);
+    {
+        /* Drag the thumb 30 to the screen's right. */
+        POINT middle = {(thumb.left + thumb.right) / 2, (thumb.top + thumb.bottom) / 2};
+        ClientToScreen(track, &middle);
+        drag(middle.x, middle.y, middle.x + 30, middle.y);
+        printf("    from 5, the thumb (at the screen's %ld) dragged 30 to the right: position %d\n", middle.x - 100, (int)SendMessageW(track, TBM_GETPOS, 0, 0));
+    }
+    SetFocus(track);
+    SendMessageW(track, TBM_SETPOS, TRUE, 5);
+    press_key(VK_RIGHT);
+    spin(200);
+    printf("    from 5, after the Right key: position %d\n", (int)SendMessageW(track, TBM_GETPOS, 0, 0));
+    DestroyWindow(track);
+
+    HWND updown = CreateWindowExW(0, UPDOWN_CLASSW, L"", WS_CHILD | WS_VISIBLE | UDS_HORZ, 10, 80, 40, 20, top, (HMENU)61, inst, 0);
+    SendMessageW(updown, UDM_SETRANGE32, 0, 10);
+    SendMessageW(updown, UDM_SETPOS32, 0, 5);
+    print_place("  a horizontal up-down (logical 10..50, 0..10 at 5)", updown);
+    GetWindowRect(updown, &sr);
+    UpdateWindow(top);
+    click_at(sr.right - 8, (sr.top + sr.bottom) / 2);
+    printf("    after a click on its half at the screen's right: position %d\n", (int)SendMessageW(updown, UDM_GETPOS32, 0, 0));
+    SendMessageW(updown, UDM_SETPOS32, 0, 5);
+    click_at(sr.left + 8, (sr.top + sr.bottom) / 2);
+    printf("    from 5, after a click on its half at the screen's left: position %d\n", (int)SendMessageW(updown, UDM_GETPOS32, 0, 0));
+    DestroyWindow(updown);
+
+    HWND head = CreateWindowExW(0, WC_HEADERW, L"", WS_CHILD | WS_VISIBLE | HDS_HORZ, 170, 10, 220, 20, top, (HMENU)62, inst, 0);
+    HDITEMW hi = {0};
+    hi.mask = HDI_TEXT | HDI_WIDTH;
+    hi.cxy = 60;
+    hi.pszText = (WCHAR *)L"One";
+    SendMessageW(head, HDM_INSERTITEMW, 0, (LPARAM)&hi);
+    hi.cxy = 80;
+    hi.pszText = (WCHAR *)L"Two";
+    SendMessageW(head, HDM_INSERTITEMW, 1, (LPARAM)&hi);
+    print_place("  a header (logical 170..390; items 60 and 80)", head);
+    printf("    HDM_HITTEST along x (flags, item):");
+    {
+        UINT last_flags = 0xFFFF;
+        int last_item = -9;
+        for (int x = 0; x < 220; x++) {
+            HDHITTESTINFO ht = {{x, 10}, 0, 0};
+            SendMessageW(head, HDM_HITTEST, 0, (LPARAM)&ht);
+            if (ht.flags != last_flags || ht.iItem != last_item) {
+                printf(" %d:%x,%d", x, ht.flags, ht.iItem);
+                last_flags = ht.flags, last_item = ht.iItem;
+            }
+        }
+        printf("\n");
+    }
+    GetWindowRect(head, &sr);
+    UpdateWindow(top);
+    {
+        /* The divider after the first item: 60 from the header's start. */
+        int x = mirrored ? sr.right - 60 : sr.left + 60;
+        drag(x, sr.top + 10, x + 12, sr.top + 10);
+        HDITEMW got = {0};
+        got.mask = HDI_WIDTH;
+        SendMessageW(head, HDM_GETITEMW, 0, (LPARAM)&got);
+        printf("    the first item's divider dragged 12 to the screen's right: it is %d wide\n", got.cxy);
+    }
+    DestroyWindow(head);
+
+    HWND tree = CreateWindowExW(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, 170, 40, 220, 50, top, (HMENU)63, inst, 0);
+    TVINSERTSTRUCTW tv = {0};
+    tv.hInsertAfter = TVI_LAST;
+    tv.item.mask = TVIF_TEXT;
+    tv.item.pszText = (WCHAR *)L"Root";
+    HTREEITEM root = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&tv);
+    tv.hParent = root;
+    tv.item.pszText = (WCHAR *)L"Leaf";
+    SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&tv);
+    print_place("  a tree view (logical 170..390)", tree);
+    printf("    TVM_HITTEST along x of its first row (flags):");
+    {
+        UINT last_flags = 0xFFFF;
+        for (int x = 0; x < 216; x++) {
+            TVHITTESTINFO ht = {{x, 8}, 0, 0};
+            SendMessageW(tree, TVM_HITTEST, 0, (LPARAM)&ht);
+            if (ht.flags != last_flags) {
+                printf(" %d:%x", x, ht.flags);
+                last_flags = ht.flags;
+            }
+        }
+        printf("\n");
+    }
+    GetWindowRect(tree, &sr);
+    UpdateWindow(top);
+    {
+        /* The button is in the first 19 or so of the row. */
+        POINT button = {10, 8};
+        ClientToScreen(tree, &button);
+        click_at(button.x, button.y);
+        printf("    a click at its client 10,8 (the screen's %ld from the window's left): the root is %s\n", button.x - 100,
+               (SendMessageW(tree, TVM_GETITEMSTATE, (WPARAM)root, TVIS_EXPANDED) & TVIS_EXPANDED) ? "expanded" : "collapsed");
+    }
+    DestroyWindow(tree);
+
+    HWND tabs = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE, 170, 100, 120, 28, top, (HMENU)64, inst, 0);
+    for (int i = 0; i < 6; i++) {
+        TCITEMW ti = {0};
+        WCHAR text[16];
+        wsprintfW(text, L"Tab %d", i);
+        ti.mask = TCIF_TEXT;
+        ti.pszText = text;
+        SendMessageW(tabs, TCM_INSERTITEMW, i, (LPARAM)&ti);
+    }
+    UpdateWindow(top);
+    spin(100);
+    print_place("  a tab control with six tabs (logical 170..290)", tabs);
+    {
+        HWND spinner = FindWindowExW(tabs, 0, L"msctls_updown32", 0);
+        RECT tr, ur = {0};
+        GetWindowRect(tabs, &tr);
+        if (spinner)
+            GetWindowRect(spinner, &ur);
+        printf("    its scroll buttons: %d, at the screen's %ld..%ld of the tab control's 0..%ld, LAYOUTRTL %d\n", spinner != 0, ur.left - tr.left, ur.right - tr.left, tr.right - tr.left,
+               spinner ? (GetWindowLongW(spinner, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0 : -1);
+        if (spinner) {
+            click_at(ur.right - 5, (ur.top + ur.bottom) / 2);
+            RECT first = {0};
+            SendMessageW(tabs, TCM_GETITEMRECT, 0, (LPARAM)&first);
+            printf("    after a click on the button at the screen's right: tab 0 is at %ld..%ld\n", first.left, first.right);
+            click_at(ur.left + 5, (ur.top + ur.bottom) / 2);
+            SendMessageW(tabs, TCM_GETITEMRECT, 0, (LPARAM)&first);
+            printf("    after one on the button at the screen's left: tab 0 is at %ld..%ld\n", first.left, first.right);
+        }
+    }
+    DestroyWindow(tabs);
+
+    HWND owner_drawn = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 10, 110, 80, 24, top, (HMENU)65, inst, 0);
+    UpdateWindow(owner_drawn);
+    UpdateWindow(top);
+    spin(100);
+    DestroyWindow(owner_drawn);
+    DestroyWindow(top);
+    ctl = 0;
+}
+
+/* A framed window's menu bar by the keys (#845), and GetMenuBarInfo. */
+static void bar_checks(int mirrored) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    HMENU bar = CreateMenu(), file = CreatePopupMenu(), edit = CreatePopupMenu(), view = CreatePopupMenu(), sub = CreatePopupMenu();
+    AppendMenuW(sub, MF_STRING, 711, L"Inner one");
+    AppendMenuW(file, MF_STRING, 701, L"Open");
+    AppendMenuW(file, MF_POPUP, (UINT_PTR)sub, L"Recent");
+    AppendMenuW(edit, MF_STRING, 703, L"Copy");
+    AppendMenuW(view, MF_STRING, 704, L"Zoom");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)edit, L"&Edit");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)view, L"&View");
+    menu_named[0] = bar, menu_names[0] = "the menu bar";
+    menu_named[1] = file, menu_names[1] = "File";
+    menu_named[2] = edit, menu_names[2] = "Edit";
+    menu_named[3] = view, menu_names[3] = "View";
+    printf("the menu bar of %s framed window at 120,120, 300 x 200 (File, Edit, View; File's second item a submenu):\n", mirrored ? "a WS_EX_LAYOUTRTL" : "an unmirrored");
+    HWND frame = CreateWindowExW(mirrored ? WS_EX_LAYOUTRTL : 0, L"MirrorMore", L"MirrorBar", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 120, 120, 300, 200, 0, bar, inst, 0);
+    ctl = frame;
+    SetForegroundWindow(frame);
+    UpdateWindow(frame);
+    spin(300);
+    RECT wr;
+    GetWindowRect(frame, &wr);
+    for (int i = 0; i < 3; i++) {
+        RECT ir = {0};
+        BOOL ok = GetMenuItemRect(frame, bar, i, &ir);
+        printf("  GetMenuItemRect %d: %d, %ld..%ld\n", i, ok, ir.left - wr.left, ir.right - wr.left);
+    }
+    menu_owner = frame;
+    printf("  GetMenuBarInfo (relative to the window):\n");
+    print_bar_info("OBJID_MENU, 0", frame, OBJID_MENU, 0, frame);
+    print_bar_info("OBJID_MENU, 1", frame, OBJID_MENU, 1, frame);
+    print_bar_info("OBJID_MENU, 3", frame, OBJID_MENU, 3, frame);
+    print_bar_info("OBJID_MENU, 4", frame, OBJID_MENU, 4, frame);
+    print_bar_info("OBJID_SYSMENU, 0", frame, OBJID_SYSMENU, 0, frame);
+    print_bar_info("OBJID_SYSMENU, 1", frame, OBJID_SYSMENU, 1, frame);
+    print_bar_info("OBJID_CLIENT, 0", frame, OBJID_CLIENT, 0, frame);
+    static const int along[] = {VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_LEFT};
+    static const int into[] = {VK_DOWN, VK_RIGHT, VK_RIGHT, VK_LEFT, VK_LEFT, VK_LEFT};
+    static const int bar_only[] = {VK_RIGHT, VK_LEFT, VK_LEFT, VK_DOWN};
+    menu_run("File opened (SC_KEYMENU, f); Right, Right, Right, Left", frame, along, 4, start_file);
+    menu_run("File opened; Down (to Recent), Right, Right, Left, Left, Left", frame, into, 6, start_file);
+    menu_run("the bar alone (SC_KEYMENU, 0); Right, Left, Left, Down", frame, bar_only, 4, start_bar);
+    DestroyWindow(frame);
+    ctl = 0;
+}
+
 int main(int argc, char **argv) {
     /* "self": the program clicks and types for itself (on Windows, where
      * no test script does). */
@@ -1974,6 +2939,9 @@ int main(int argc, char **argv) {
     text_detail(L"Arial", font(L"Arial", -16));
     text_detail(L"System", (HFONT)GetStockObject(SYSTEM_FONT));
     blit_detail();
+    blit_more();
+    text_more(L"Arial", font(L"Arial", -16));
+    text_more(L"System", (HFONT)GetStockObject(SYSTEM_FONT));
     window_checks(dc);
     uniscribe_checks();
     fflush(stdout);
@@ -1987,6 +2955,12 @@ int main(int argc, char **argv) {
     frame_checks();
     fflush(stdout);
     sheet_checks();
+    fflush(stdout);
+    more_checks(0);
+    more_checks(1);
+    fflush(stdout);
+    bar_checks(0);
+    bar_checks(1);
     GdiFlush();
     char path[MAX_PATH];
     GetModuleFileNameA(0, path, MAX_PATH);

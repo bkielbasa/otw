@@ -116,6 +116,24 @@ space's place on a mirrored DC and an edit's right-to-left hit testing
 (#843), GetScrollBarInfo and other answers not about mirroring (#844).
 The console's ReadConsoleOutputCharacterA gave a space for a double-width
 character on both (#827).
+Runs 50324295889 and 50333635996 (2026-12-18, the same two images, a
+trimmed copy of this workflow on branch `ci-844`, the same command) added
+the probes those three issues and #845 needed, printed and not checked:
+StretchBlt and StretchDIBits with negative extents on both axes, on
+unmirrored, mirrored and orientation-preserving DCs, from a mirrored source
+and from a bottom-up DIB; where the runs of "abc def " and its like lie on
+a mirrored DC; GetScrollBarInfo, GetComboBoxInfo, every WM_WINDOWPOSCHANGING
+and WM_WINDOWPOSCHANGED of a child's and a top-level window's creation,
+showing and SetWindowPos; an edit's rectangle, caret and hit testing; three
+more message boxes' styles; a list view's NM_CLICK in each column and
+below the rows; popup menus and a menu bar walked with the arrow keys from
+WM_ENTERIDLE (MN_GETHMENU, GetMenuItemRect, GetMenuBarInfo, EndMenu), in
+unmirrored and mirrored windows; a trackbar, an up-down, a header, a tree
+view and a tab control in a mirrored window. The 32- and 64-bit outputs
+were the same but for handles, the pointer size and how many WM_ENTERIDLE
+came, and the two images' but
+for the menus' widths. With all of it the guest takes about 100 s there
+(guests.py's limit is 300 s).
 Runs 50307884638 and 50309333321 (2026-12-18, Windows Server 2025
 10.0.26100.34034, the Python steps alone on branch `ci-823`): WCTOMB with
 more cases, to settle #823 (WC_COMPOSITECHECK with each way of treating

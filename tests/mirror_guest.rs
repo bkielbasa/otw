@@ -67,7 +67,8 @@ fn mirrored_dcs_draw_the_mirror_image() {
         let script = format!(
             "f MirrorForm 60; t 1; s {}; m 350 120; d; u; t 1; m 330 160; d; u; t 1; m 120 280; d; u; t 1; \
              f MirrorDialog 30; t 1; s {}; k 27; f MirrorBox 30; t 1; s {}; k 13; \
-             f MirrorCtl 30; t 4; s {}; t 10",
+             f MirrorBox 30; t 1; k 13; f MirrorBox 30; t 1; k 13; f MirrorBox 30; t 1; k 13; \
+             f MirrorCtl 30; t 4; s {}; t 90",
             shots[0].display(),
             shots[1].display(),
             shots[2].display(),
@@ -173,6 +174,69 @@ fn mirrored_dcs_draw_the_mirror_image() {
             "for a mirrored owner with TPM_RIGHTALIGN: popup #32768 at 300..",
             "PSH_RTLREADING: sheet LAYOUTRTL 0 RTLREADING 1 RIGHT 0",
             "RTL dialog: LAYOUTRTL 1, its button 1;",
+            // #842 (Windows' lines of runs 50324295889 and 50333635996,
+            // as all below): StretchBlt and StretchDIBits with negative
+            // extents.
+            "unmirrored StretchBlt x 18,-8 from 2,4: returned 1, at 11 MMCCKKBB",
+            "unmirrored StretchBlt x 10,8 from 6,-4: returned 1, at 10 YYMMCCKK",
+            "unmirrored StretchBlt x 14,-4 from 6,-4: returned 1, at 10 BKCM",
+            "unmirrored StretchBlt x 10,4 from 6,-4: returned 1, at 10 YMCK",
+            "unmirrored StretchBlt x 14,-4 from 6,-4, heights 2 from 1: at 11 KCMY",
+            "unmirrored StretchBlt x 18,-8 y 13,-4 from x 2,4: rows at 10 MMMM; its first row at 11 MMCCKKBB",
+            "mirrored StretchBlt x 18,-8 from 2,4: returned 1, at 181 BBKKCCMM",
+            "mirrored, preserved StretchBlt x 14,-4 from 2,4: returned 1, at 186 MCKB",
+            "mirrored StretchBlt x 10,8 from a mirrored source's 0,4: at 182 CCMMYY??",
+            "mirrored, preserved StretchBlt x 10,8 from a mirrored source's 0,4: at 181 ??YYMMCC",
+            "unmirrored StretchDIBits x 18,-8 from 6,-4: returned 1, at 11 KKCCMMYY",
+            "mirrored StretchDIBits y 10,8 from 6,-4: returned 8, at 10 YYMMCCKK",
+            "unmirrored StretchDIBits y 10,8 from a bottom-up DIB's 6,-4: returned 8, at 10 YYMMCCKK",
+            // #843: a mirrored DC's text is a right-to-left paragraph
+            // ("Hi:" in the System font: the colon at the left), lpDx's
+            // cells go with their characters, and an edit that reads
+            // right to left takes a point left of its text for its end.
+            "mirrored TextOutW at 10: 172 4400aa1111aa0099",
+            "mirrored TA_RTLREADING at 10: 172 aa1111aa00990044",
+            "System mirrored ExtTextOutW \"Hi \" with 20s at 10: 150 aa1111aa00000000000099",
+            "WS_EX_RTLREADING | WS_EX_RIGHT, the System font: client 146 x 20, EM_GETRECT 1 1 145 17, EM_POSFROMCHAR 0..6: 102,0 110,0 118,0 125,0 133,0 141,0 -1,-1; EM_CHARFROMPOS from x: 0:6 102:0 106:1 114:2 122:3 129:4 137:5 143:6",
+            // #844: SetWindowPos and ShowWindow say what Windows says.
+            "MirrorCtl 31: WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057",
+            "MirrorCtl 31: WM_WINDOWPOSCHANGED 10,10 80x24 flags 1857",
+            "MirrorCtl 31: WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097",
+            "MirrorCtl 31: WM_WINDOWPOSCHANGED 10,10 80x24 flags 1897",
+            "MirrorCtl 32: WM_WINDOWPOSCHANGING 10,10 0x0 flags 0005",
+            "MirrorCtl 32: WM_WINDOWPOSCHANGED 12,10 80x24 flags 0805",
+            "MirrorCtl 32: WM_WINDOWPOSCHANGED 12,10 90x24 flags 1006",
+            "MirrorCtl 32: WM_WINDOWPOSCHANGING 0,0 0x0 flags 0027",
+            "MirrorCtl 32: WM_WINDOWPOSCHANGED 12,10 90x24 flags 1827",
+            "MirrorCtl 0: WM_WINDOWPOSCHANGED 520,110 200x100 flags 0815",
+            // An edit's text starts at the top, a pixel down inside a
+            // border that has room for it.
+            "WS_EX_CLIENTEDGE, 40 high: client 146 x 36, EM_GETRECT 1 1 145 17, the caret before character 3: 24,1",
+            "WS_EX_CLIENTEDGE, 21 high: client 146 x 17, EM_GETRECT 1 0 145 16, the caret before character 3: 24,0",
+            "WS_EX_CLIENTEDGE, multiline, 60 high: client 146 x 56, EM_GETRECT 1 1 145 49, the caret before character 3: 24,1",
+            // GetScrollBarInfo, GetComboBoxInfo, the message boxes' styles.
+            "one 30 wide (at 200,60): GetScrollBarInfo 1 (error 0): bar 200 60 230 77, line button 15, thumb 11..19, states 0 0 0 0 0 0",
+            "the vertical bar hidden: GetScrollBarInfo 1 (error 0): bar -100 -100 -100 -100, line button 0, thumb 0..0, states 8000 0 0 0 0 0",
+            "CBS_SIMPLE: GetComboBoxInfo 1: item 3 3 147 21, button 0 0 0 0 (state 8000), hwndCombo is it 1",
+            "message box plain: ex style 00010101; its text's style 50022080, ex style 00000004,",
+            "message box MB_RIGHT: ex style 00011101; its text's style 50022082, ex style 00001004,",
+            "message box MB_RTLREADING: ex style 00410101; its text's style 50022082, ex style 00400004,",
+            // A list view's NM_CLICK names the column clicked.
+            "list view NM_CLICK: item -1, subitem -1, at 198,",
+            "list view NM_CLICK: item -1, subitem 1, at 98,82",
+            "list view NM_CLICK: item -1, subitem 0, at 18,82",
+            // #845, #844: menus walked with the keys (MN_GETHMENU,
+            // GetMenuBarInfo of a popup; a submenu opens with Right, in a
+            // mirrored window with Left and at the popup's left). The
+            // last three are Windows' but for the popups' sizes: its
+            // popup is 153 wide where OTW's is 92, the submenu over
+            // its last 6 pixels (in a mirrored window, its first 3)
+            // all the same.
+            ": MN_GETHMENU the popup",
+            "bar focused -1, focused 0",
+            "after Right: popups [386..477, top 218] [300..392, top 200]; selected 611 of the submenu (flags 0080)",
+            "after Left: popups [120..211, top 218] [208..300, top 200]; selected 611 of the submenu (flags 0080)",
+            "after Escape: popups [300..392, top 200]; selected 1 of the popup (flags 0090)",
         ] {
             assert!(stdout.contains(want), "{exe}: no {want:?}:\n{stdout}");
         }
