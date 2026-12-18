@@ -381,12 +381,7 @@ fn read_filetime(memory: &mut dyn GuestMemory, va: u32) -> u64 {
 /// GetFileInformationByHandle, and refuses the file as changed when they
 /// differ.
 pub fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
-    let convert = |time: std::io::Result<std::time::SystemTime>| {
-        time.ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| filetime_from_unix(d.as_secs(), d.subsec_nanos()))
-            .unwrap_or(filetime_from_unix(820_454_400, 0))
-    };
+    let convert = |time: std::io::Result<std::time::SystemTime>| time.map_or(filetime_from_unix(820_454_400, 0), filetime_of);
     (
         convert(metadata.created()),
         convert(metadata.accessed()),
@@ -394,11 +389,34 @@ pub fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
     )
 }
 
+/// A time as a FILETIME, to the 100 ns: one before 1970 too (#784; a
+/// host's own times go back past it, the bare-metal platform's to 1601),
+/// one before 1601 as 1601.
+pub fn filetime_of(time: std::time::SystemTime) -> u64 {
+    const EPOCH: u64 = 116_444_736_000_000_000; // 1970 in FILETIME units
+    let units = |span: std::time::Duration| u64::try_from(span.as_nanos() / 100).unwrap_or(u64::MAX);
+    match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => EPOCH.saturating_add(units(after)),
+        // (Its 100 ns: a time 50 ns before one is in that one's 100 ns.)
+        Err(before) => EPOCH.saturating_sub(units(before.duration()) + u64::from(before.duration().subsec_nanos() % 100 != 0)),
+    }
+}
+
+/// A FILETIME as a time; None for one the system cannot hold.
+pub fn time_of_filetime(filetime: u64) -> Option<std::time::SystemTime> {
+    const EPOCH: u64 = 116_444_736_000_000_000;
+    let span = |units: u64| std::time::Duration::new(units / 10_000_000, (units % 10_000_000) as u32 * 100);
+    match filetime.checked_sub(EPOCH) {
+        Some(after) => std::time::UNIX_EPOCH.checked_add(span(after)),
+        None => std::time::UNIX_EPOCH.checked_sub(span(EPOCH - filetime)),
+    }
+}
+
 /// A host file given times as FILETIMEs (None leaves one as it is), so
 /// `metadata_times` reads them back (`set_file_times`). False if the file
 /// could not be opened or its times set.
 pub fn set_host_times(host: &std::path::Path, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
-    std::fs::OpenOptions::new().write(true).open(host).is_ok_and(|file| set_file_times(&file, created, accessed, written))
+    std::fs::OpenOptions::new().write(true).open(host).is_ok_and(|file| set_file_times(&file, created, accessed, written).is_ok())
 }
 
 /// An open file given times as FILETIMEs (None leaves one as it is), so
@@ -407,45 +425,39 @@ pub fn set_host_times(host: &std::path::Path, created: Option<u64>, accessed: Op
 /// keeps a birth time no call sets, and it is left). On bare metal the
 /// drive keeps them as its file system can (NTFS: to the 100 ns; FAT32:
 /// the write time to 2 seconds, the creation time to 10 ms, the access
-/// date; #778). False if the times could not be set.
-pub fn set_file_times(file: &std::fs::File, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
-    const EPOCH: u64 = 116_444_736_000_000_000; // 1970 in FILETIME units
-    let time = |filetime: u64| {
-        let span = |units: u64| std::time::Duration::new(units / 10_000_000, (units % 10_000_000) as u32 * 100);
-        match filetime.checked_sub(EPOCH) {
-            Some(after) => std::time::UNIX_EPOCH.checked_add(span(after)),
-            None => std::time::UNIX_EPOCH.checked_sub(span(EPOCH - filetime)),
-        }
-    };
+/// date; #778); times before 1970 as well as after (#784): NTFS and a
+/// host drive keep them, FAT refuses a time before 1980 as Windows' FAT
+/// driver does. Err the Win32 error if the times could not be set:
+/// ERROR_INVALID_PARAMETER for a time the drive (or the system) cannot
+/// hold, else ERROR_ACCESS_DENIED.
+pub fn set_file_times(file: &std::fs::File, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> Result<(), u32> {
+    const INVALID: u32 = 87; // ERROR_INVALID_PARAMETER
+    let time = |filetime: u64| time_of_filetime(filetime).ok_or(INVALID);
     if created.or(accessed).or(written).is_none() {
-        return true;
+        return Ok(());
     }
     let mut times = std::fs::FileTimes::new();
     if let Some(at) = accessed {
-        let Some(at) = time(at) else { return false };
-        times = times.set_accessed(at);
+        times = times.set_accessed(time(at)?);
     }
     if let Some(at) = written {
-        let Some(at) = time(at) else { return false };
-        times = times.set_modified(at);
+        times = times.set_modified(time(at)?);
     }
     #[cfg(all(feature = "std", target_os = "macos"))]
     if let Some(at) = created {
         use ::std::os::macos::fs::FileTimesExt;
-        let Some(at) = time(at) else { return false };
-        times = times.set_created(at);
+        times = times.set_created(time(at)?);
     }
     #[cfg(not(feature = "std"))]
     if let Some(at) = created {
-        let Some(at) = time(at) else { return false };
-        times = times.set_created(at);
+        times = times.set_created(time(at)?);
     }
     #[cfg(all(feature = "std", not(target_os = "macos")))]
     if created.is_some() && accessed.or(written).is_none() {
         // (Nothing this host can set: done, as Wine does.)
-        return true;
+        return Ok(());
     }
-    file.set_times(times).is_ok()
+    file.set_times(times).map_err(|e| if e.kind() == std::io::ErrorKind::InvalidInput { INVALID } else { 5 }) // ERROR_ACCESS_DENIED
 }
 
 /// FILE_BASIC_INFORMATION (FILE_BASIC_INFO) at `info` applied to the
@@ -552,7 +564,7 @@ pub fn after_handle_write(ctx: &ApiContext, handle: u32) {
     {
         let shared = ctx.shared.borrow();
         if let (Some(kept), Some(file)) = (shared.kept_times.get(&handle), shared.files.get(&handle)) {
-            set_file_times(file, None, kept.accessed, kept.written);
+            let _ = set_file_times(file, None, kept.accessed, kept.written);
         }
     }
     #[cfg(not(feature = "std"))]
@@ -564,7 +576,7 @@ pub fn after_handle_write(ctx: &ApiContext, handle: u32) {
 pub fn release_kept_times(ctx: &ApiContext, handle: u32, file: &std::fs::File) {
     let kept = ctx.shared.borrow_mut().kept_times.remove(&handle);
     if let Some(kept) = kept {
-        set_file_times(file, None, kept.accessed, kept.written);
+        let _ = set_file_times(file, None, kept.accessed, kept.written);
     }
 }
 
@@ -585,9 +597,7 @@ pub fn set_handle_times(ctx: &ApiContext, handle: u32, created: u64, accessed: u
     let Some(file) = shared.files.get(&handle) else {
         return Err(6); // ERROR_INVALID_HANDLE
     };
-    if !set_file_times(file, value(created), value(accessed), value(written)) {
-        return Err(5); // ERROR_ACCESS_DENIED
-    }
+    set_file_times(file, value(created), value(accessed), value(written))?;
     let kept = shared.kept_times.get(&handle).copied().unwrap_or_default();
     if kept.any() || [accessed, written].contains(&TimeToSet::Keep) {
         let current = file.metadata().map(|m| kept.over(metadata_times(&m))).unwrap_or_default();
@@ -2626,6 +2636,35 @@ mod tests {
         assert!(set_host_times(&file, None, Some(5), None));
         // No such file: false.
         assert!(!set_host_times(&dir.join("none.doc"), None, Some(READ), None));
+        let _ = ::std::fs::remove_dir_all(&dir);
+    }
+
+    /// A time before 1970 (#784) turns into a FILETIME and back to the
+    /// 100 ns, as SetFileTime gives it and GetFileTime reads it, back to
+    /// 1601; a host file keeps one (1965) and reads it back, where it read
+    /// back as 1996 before.
+    #[test]
+    fn times_before_1970_turn_into_filetimes_and_back() {
+        // 1965-06-15 12:00:00.1234567 UTC.
+        const Y1965: u64 = 0x0198_990b_3a63_7687;
+        const EPOCH: u64 = 116_444_736_000_000_000;
+        for filetime in [Y1965, 1, EPOCH - 1, EPOCH, EPOCH + 1] {
+            let time = time_of_filetime(filetime).unwrap();
+            assert_eq!(filetime_of(time), filetime, "{filetime:#x}");
+        }
+        let y1965 = time_of_filetime(Y1965).unwrap();
+        assert_eq!(::std::time::UNIX_EPOCH.duration_since(y1965).unwrap(), ::std::time::Duration::new(143_467_199, 876_543_300));
+        // Below the 100 ns: the 100 ns it is in.
+        assert_eq!(filetime_of(::std::time::UNIX_EPOCH - ::std::time::Duration::from_nanos(50)), EPOCH - 1);
+        assert_eq!(filetime_of(::std::time::UNIX_EPOCH - ::std::time::Duration::from_nanos(100)), EPOCH - 1);
+        let dir = ::std::env::temp_dir().join(format!("otw-old-times-{}", ::std::process::id()));
+        ::std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("old.txt");
+        ::std::fs::write(&file, b"x").unwrap();
+        let opened = ::std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        assert_eq!(set_file_times(&opened, None, Some(Y1965), Some(Y1965 + 1)), Ok(()));
+        let (_, accessed, written) = metadata_times(&::std::fs::metadata(&file).unwrap());
+        assert_eq!((accessed, written), (Y1965, Y1965 + 1));
         let _ = ::std::fs::remove_dir_all(&dir);
     }
 
