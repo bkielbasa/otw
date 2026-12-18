@@ -187,3 +187,72 @@ fn other_threads_and_programs_low_level_hooks_see_the_input() {
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }
 }
+
+/// #830: the low-level hooks get Shift, Ctrl and Alt as the left or right
+/// key (VK_LSHIFT a0 ... VK_RMENU a5; one that came without a side is the
+/// left one), the right ones LLKHF_EXTENDED (1); the window gets VK_SHIFT,
+/// VK_CONTROL or VK_MENU, and GetKeyState tells which side is down
+/// ("wnd-sides VK LEFT RIGHT"). E: SendInput's VK_CONTROL with
+/// KEYEVENTF_EXTENDEDKEY is the right Ctrl, injected (0x11). W: SendInput's
+/// left Win key goes past the hooks injected (the watcher swallows only
+/// the keyboard's) and, with no shell here, on to the window (#831: on
+/// bare metal it opens Start).
+const SIDES_SCRIPT: &str = "f HOOKS2 20; t 2; k 0x10; k 0xA1; kd 0xA2; k 0xA3; ku 0xA2; k 0xA5; k 0x45 e; t 1; k 0x57 w; t 1; \
+    k 0x53 s; t 3; k 0x51 q; t 5";
+
+#[test]
+#[ignore = "runs a guest program in the headless runner: `make test-real`"]
+fn low_level_hooks_and_key_states_tell_left_from_right() {
+    for (exe, bytes) in [("HOOKS.EXE", HOOKS_EXE), ("HOOKS32.EXE", HOOKS32_EXE)] {
+        let drive = test_dir::TestDir::new(&format!("hooks-sides-{exe}"));
+        std::fs::create_dir_all(drive.join("OTW")).unwrap();
+        std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+            .arg("--run")
+            .arg(drive.join("OTW").join(exe))
+            .arg("--args")
+            .arg("two")
+            .env("OTW_DRIVE_C", &drive)
+            .env("OTW_HOST_CLIPBOARD", "0")
+            .env("OTW_INPUT", SIDES_SCRIPT)
+            .env_remove("OTW_IDLE_EXIT")
+            .output()
+            .expect("otw-vm runs");
+        let _ = std::fs::remove_dir_all(&drive);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
+        let words = ["bg-hooks", "thr-hooks", "bg-llkey", "thr-llkey", "thr-next", "bg-late", "bg-done", "no-watcher", "done"];
+        let lines: Vec<&str> = stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.split(' ').next().is_some_and(|w| words.contains(&w) || w.starts_with("wnd-")))
+            .collect();
+        let expected = [
+            "bg-hooks 2", "thr-hooks 1",
+            // VK_SHIFT without a side: the left key for the hooks.
+            "thr-llkey 100 a0", "bg-llkey a0 0 0", "thr-next a0 0", "wnd-key 10", "wnd-sides 10 1 0",
+            // The right Shift: extended for the hooks.
+            "thr-llkey 100 a1", "bg-llkey a1 1 0", "thr-next a1 0", "wnd-key 10", "wnd-sides 10 0 1",
+            // The left Ctrl held, the right one pressed with it.
+            "thr-llkey 100 a2", "bg-llkey a2 0 0", "thr-next a2 0", "wnd-key 11", "wnd-sides 11 1 0",
+            "thr-llkey 100 a3", "bg-llkey a3 1 0", "thr-next a3 0", "wnd-key 11", "wnd-sides 11 1 1",
+            // The right Alt: WM_SYSKEYDOWN, LLKHF_ALTDOWN and extended.
+            "thr-llkey 104 a5", "bg-llkey a5 21 0", "thr-next a5 0", "wnd-syskey 12", "wnd-sides 12 0 1",
+            // E: the window types the right Ctrl (injected, extended).
+            "thr-llkey 100 45", "bg-llkey 45 0 0", "thr-next 45 0", "wnd-key 45", "wnd-char 65",
+            "thr-llkey 100 a3", "bg-llkey a3 11 0", "thr-next a3 0", "wnd-key 11", "wnd-sides 11 0 1",
+            // W: the window types the left Win key; injected, it goes on.
+            "thr-llkey 100 57", "bg-llkey 57 0 0", "thr-next 57 0", "wnd-key 57", "wnd-char 77",
+            "thr-llkey 100 5b", "bg-llkey 5b 11 0", "thr-next 5b 0", "wnd-key 5b",
+            "thr-llkey 100 53", "bg-llkey 53 0 0", "thr-next 53 0", "wnd-key 53", "wnd-char 73", "bg-late", "bg-done",
+            "thr-llkey 100 51", "thr-next 51 0", "wnd-key 51", "wnd-char 71",
+            "done",
+        ];
+        let window = |l: &&str| l.starts_with("wnd-") || *l == "done";
+        let (window_lines, hook_lines): (Vec<&str>, Vec<&str>) = lines.iter().copied().partition(window);
+        let (window_expected, hook_expected): (Vec<&str>, Vec<&str>) = expected.iter().copied().partition(window);
+        assert_eq!(hook_lines, hook_expected, "{context}");
+        assert_eq!(window_lines, window_expected, "{context}");
+        assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
+    }
+}

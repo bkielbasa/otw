@@ -47,10 +47,28 @@
  *            "bg-llmouse MSG FLAGS EXTRA" for right button presses,
  *            "bg-llclick X Y" for left ones (#814: on bare metal a click on
  *            the taskbar too)
+ *            (now "bg-llclick X Y FLAGS"); after G ("bg-clamp-on",
+ *            #832) it refuses the moves that would take the pointer
+ *            right of x = 400 ("bg-clamp X") and lets the others go
+ *            ("bg-move X"), 60 lines at most; G again ends that
  * The window: "wnd-key VK", "wnd-char C", "wnd-rbutton"; on I it types J
  * with SendInput (dwExtraInfo 0x5a5a), K with keybd_event (0x77) and
  * clicks the right button with mouse_event (0x99): the hooks see them
- * injected. Q ends it ("done", after "bg-done" of the watcher). */
+ * injected. Q ends it ("done", after "bg-done" of the watcher).
+ *
+ * #830: the hooks get Shift, Ctrl and Alt as the left or right key
+ * (VK_LSHIFT a0 ... VK_RMENU a5; LLKHF_EXTENDED, 1, for the right ones),
+ * the window VK_SHIFT, VK_CONTROL or VK_MENU ("wnd-key", "wnd-syskey")
+ * and, from GetKeyState, which side is down: "wnd-sides VK LEFT RIGHT".
+ * On E the window types the right Ctrl with SendInput (VK_CONTROL with
+ * KEYEVENTF_EXTENDEDKEY).
+ *
+ * #831: what the window types and clicks reaches the shell as the
+ * keyboard's and the mouse's (on bare metal; the watcher lets an injected
+ * Win key go): on W it types the left Win key with SendInput (Start
+ * opens), on T Alt+Tab, on C it moves the pointer to the screen's bottom
+ * left corner and clicks there with mouse_event (the taskbar's Menu
+ * button; "bg-llclick X Y 1"). */
 #include "win.h"
 
 typedef LRESULT(WINAPI *HOOKPROC)(int, WPARAM, LPARAM);
@@ -97,12 +115,14 @@ IMPORT void WINAPI Sleep(DWORD);
 IMPORT UINT WINAPI SendInput(UINT, void *, int);
 IMPORT void WINAPI keybd_event(BYTE, BYTE, DWORD, UINT_PTR);
 IMPORT void WINAPI mouse_event(DWORD, DWORD, DWORD, DWORD, UINT_PTR);
+IMPORT short WINAPI GetKeyState(int);
 
 #define WS_POPUP 0x80000000
 #define WS_VSCROLL 0x00200000
 #define WM_KEYDOWN 0x0100
 #define WM_KEYUP 0x0101
 #define WM_CHAR 0x0102
+#define WM_SYSKEYDOWN 0x0104
 #define WM_SYSCOMMAND 0x0112
 #define WM_VSCROLL 0x0115
 #define WM_LBUTTONDOWN 0x0201
@@ -266,7 +286,12 @@ typedef struct {
     DWORD dwProcessId, dwThreadId;
 } PROCESS_INFORMATION;
 
+#define KEYEVENTF_EXTENDEDKEY 1
 #define KEYEVENTF_KEYUP 2
+#define MOUSEEVENTF_MOVE 0x1
+#define MOUSEEVENTF_LEFTDOWN 0x2
+#define MOUSEEVENTF_LEFTUP 0x4
+#define MOUSEEVENTF_ABSOLUTE 0x8000
 #define MOUSEEVENTF_RIGHTDOWN 0x8
 #define MOUSEEVENTF_RIGHTUP 0x10
 
@@ -279,11 +304,20 @@ static int has_word(const char *line, const char *word) {
     return 0;
 }
 
+/* The watcher keeps the pointer left of x = 400 (#832), and how many
+ * lines it may still say about it. */
+static int clamp, clamp_lines;
+
 static LRESULT WINAPI watch_keyboard(int code, WPARAM wparam, LPARAM lparam) {
     const KBDLLHOOKSTRUCT *hook = (const KBDLLHOOKSTRUCT *)lparam;
     if (code >= 0 && !(hook->flags & 0x80)) {
         say("bg-llkey", 3, hook->vkCode, hook->flags, hook->dwExtraInfo);
         if (hook->vkCode == 'X' || hook->vkCode == 'Y') return 1;
+        if (hook->vkCode == 'G') {
+            clamp = !clamp;
+            clamp_lines = 60;
+            say(clamp ? "bg-clamp-on" : "bg-clamp-off", 0, 0, 0, 0);
+        }
         if (hook->vkCode == 'S') {
             /* Past LowLevelHooksTimeout: the key goes on without us. */
             Sleep(1500);
@@ -291,15 +325,24 @@ static LRESULT WINAPI watch_keyboard(int code, WPARAM wparam, LPARAM lparam) {
             PostQuitMessage(0);
         }
     }
-    /* The Win keys, down and up: the shell never sees them. */
-    if (code >= 0 && (hook->vkCode == 0x5B || hook->vkCode == 0x5C)) return 1;
+    /* The keyboard's Win keys, down and up: the shell never sees them.
+     * One a program typed (LLKHF_INJECTED) goes on. */
+    if (code >= 0 && (hook->vkCode == 0x5B || hook->vkCode == 0x5C) && !(hook->flags & 0x10)) return 1;
     return CallNextHookEx(0, code, wparam, lparam);
 }
 
 static LRESULT WINAPI watch_mouse(int code, WPARAM wparam, LPARAM lparam) {
     const MSLLHOOKSTRUCT *hook = (const MSLLHOOKSTRUCT *)lparam;
     if (code >= 0 && wparam == WM_RBUTTONDOWN) say("bg-llmouse", 3, wparam, hook->flags, hook->dwExtraInfo);
-    if (code >= 0 && wparam == WM_LBUTTONDOWN) say("bg-llclick", 2, (UINT_PTR)hook->pt.x, (UINT_PTR)hook->pt.y, 0);
+    if (code >= 0 && wparam == WM_LBUTTONDOWN) say("bg-llclick", 3, (UINT_PTR)hook->pt.x, (UINT_PTR)hook->pt.y, hook->flags);
+    if (code >= 0 && clamp && wparam == 0x200) {
+        int refused = hook->pt.x > 400;
+        if (clamp_lines > 0) {
+            clamp_lines--;
+            say(refused ? "bg-clamp" : "bg-move", 1, (UINT_PTR)hook->pt.x, 0, 0);
+        }
+        if (refused) return 1;
+    }
     return CallNextHookEx(0, code, wparam, lparam);
 }
 
@@ -343,10 +386,52 @@ static DWORD WINAPI hook_thread(void *instance) {
     return 0;
 }
 
+/* One key typed with SendInput: down, or up. */
+static void type_key(WORD vk, DWORD flags) {
+    INPUT in;
+    memset(&in, 0, sizeof in);
+    in.type = 1;
+    in.u.ki.wVk = vk;
+    in.u.ki.dwFlags = flags;
+    SendInput(1, &in, sizeof(INPUT));
+}
+
+/* Which side of Shift, Ctrl or Alt is down, as GetKeyState has it. */
+static void say_sides(WPARAM vk) {
+    int left = vk == 0x10 ? 0xA0 : vk == 0x11 ? 0xA2 : 0xA4;
+    say("wnd-sides", 3, vk, (GetKeyState(left) >> 15) & 1, (GetKeyState(left + 1) >> 15) & 1);
+}
+
 static LRESULT WINAPI two_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     switch (msg) {
+    case WM_SYSKEYDOWN:
+        if (wparam == 0x12) {
+            say("wnd-syskey", 1, wparam, 0, 0);
+            say_sides(wparam);
+        }
+        break;
     case WM_KEYDOWN:
         say("wnd-key", 1, wparam, 0, 0);
+        if (wparam == 0x10 || wparam == 0x11) say_sides(wparam);
+        if (wparam == 'E') {
+            type_key(0x11, KEYEVENTF_EXTENDEDKEY);
+            type_key(0x11, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
+        }
+        if (wparam == 'W') {
+            type_key(0x5B, 0);
+            type_key(0x5B, KEYEVENTF_KEYUP);
+        }
+        if (wparam == 'T') {
+            type_key(0x12, 0);
+            type_key(0x09, 0);
+            type_key(0x09, KEYEVENTF_KEYUP);
+            type_key(0x12, KEYEVENTF_KEYUP);
+        }
+        if (wparam == 'C') {
+            mouse_event(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, 1500, 64500, 0, 0x31);
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0x31);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0x31);
+        }
         if (wparam == 'I') {
             INPUT in[2];
             memset(in, 0, sizeof in);
