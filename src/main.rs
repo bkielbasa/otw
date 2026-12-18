@@ -366,7 +366,9 @@ fn main() -> ExitCode {
     }
 
     otw_vm::vm::NestedLauncher::new().install(&machine.api_context().shared);
-    let result = machine.run();
+    // The run's end is this one's own: it waits for what the first
+    // program left as asked, then the host process ends and them with it.
+    let result = machine.run_then(otw_vm::win32::spawn::Leftovers::Leave);
     let poll = std::time::Duration::from_millis(200);
     if first_only {
         // A program it started that was lent the scripted input (a

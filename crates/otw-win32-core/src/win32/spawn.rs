@@ -82,6 +82,94 @@ fn new_run_in(k: &mut kobj::Kernel) {
     k.set_foreground(0, 0);
 }
 
+/// What a run of the headless runner does, once its first program
+/// (process 1) has ended, with the programs it started (or they did) that
+/// still run (#762). On Windows a program's children outlive it: nothing
+/// ends them with it. What ends them is whoever ran the program, as a
+/// job object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE does for a test
+/// harness or a build tool. Left running, they ran on into the next run
+/// in the same host process: a Notepad++ an installer's Finish page
+/// started was handed the next run's script (#761).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Leftovers {
+    /// The run ends with its first program, and what that left running
+    /// is stopped ([`stop_leftovers`]), as a job object ends its
+    /// processes.
+    #[default]
+    Stop,
+    /// The run lasts until every program the first one started (or they
+    /// did) has ended on its own ([`wait_for_descendants`]); those created
+    /// suspended and never resumed are then stopped.
+    Wait,
+    /// Left running: the caller decides (`otw-vm --run`, which waits for
+    /// them itself and then ends the host process).
+    Leave,
+}
+
+/// The exit code of a program a run stopped ([`Leftovers::Stop`]): 1, as
+/// Task Manager's End task gives.
+pub const STOPPED_EXIT_CODE: u32 = 1;
+
+/// The programs the run's first program (process 1) started, and those
+/// they started, that have not ended (suspended ones too): (id, file
+/// name), by id.
+pub fn leftovers_in(k: &kobj::Kernel) -> Vec<(u32, String)> {
+    let mut found: Vec<(u32, String)> = k
+        .processes
+        .iter()
+        .filter(|&(&pid, p)| pid != 1 && p.exit.is_none() && crate::win32::foreground::descends(k, pid, 1))
+        .map(|(&pid, p)| (pid, p.image.clone()))
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// End what the run's first program left running ([`leftovers_in`]),
+/// as TerminateProcess ends a process: each exits with
+/// [`STOPPED_EXIT_CODE`], its threads stop where they next may, its
+/// handles close. Returns them.
+pub fn stop_leftovers_in(k: &mut kobj::Kernel) -> Vec<(u32, String)> {
+    let left = leftovers_in(k);
+    for &(pid, _) in &left {
+        if let Some(process) = k.processes.get_mut(&pid) {
+            process.terminated = true;
+        }
+        if k.end(pid, STOPPED_EXIT_CODE) {
+            k.close_all(pid);
+        }
+    }
+    left
+}
+
+/// The run's first program ended and the run ends with it
+/// ([`Leftovers::Stop`]): stop what it left running, saying what was
+/// stopped. Returns their ids; their threads stop on their own as they
+/// see it, and their runner lets them go ([`unreleased`]: the caller
+/// waits for that).
+pub fn stop_leftovers() -> Vec<u32> {
+    let stopped = kobj::with(stop_leftovers_in);
+    kobj::notify();
+    for (pid, name) in &stopped {
+        eprintln!("[process] the run's first program ended: stopping {} (process {pid:#x}), which it left running", if name.is_empty() { "a program" } else { name });
+        crate::win32::procs::forget(*pid);
+    }
+    stopped.into_iter().map(|(pid, _)| pid).collect()
+}
+
+/// Those of `pids` that their runner has not let go yet (`ended_pid`):
+/// one stopped but not yet let go may still give back what it held of
+/// the script, to whatever runs as process 1 by then. (Its host thread
+/// need not end: on the Linux runner a process ended while it waits
+/// parks its thread for good once let go.)
+pub fn unreleased_in(k: &kobj::Kernel, pids: &[u32]) -> Vec<u32> {
+    pids.iter().copied().filter(|pid| k.processes.get(pid).is_some_and(|p| !p.released)).collect()
+}
+
+/// [`unreleased_in`], of the kernel objects.
+pub fn unreleased(pids: &[u32]) -> Vec<u32> {
+    kobj::with(|k| unreleased_in(k, pids))
+}
+
 /// The headless runner's first program (process 1) ended: wait until
 /// every program it started, and those they started, has ended too, as
 /// on Windows, where a launcher that starts the real program and exits
@@ -275,6 +363,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     }
     let (pid, sync_handles) = kobj::with(|k| {
         let pid = k.new_pid(parent_pid, options.suspended);
+        if let Some(process) = k.processes.get_mut(&pid) {
+            process.image = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
+        }
         let mut sync_handles = Vec::new();
         if options.inherit {
             let handles = options.handles.clone().unwrap_or_else(|| k.inheritable(parent_pid));
@@ -518,6 +609,9 @@ pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
         }
         k.end(pid, code);
         k.close_all(pid);
+        if let Some(process) = k.processes.get_mut(&pid) {
+            process.released = true;
+        }
     });
     crate::win32::console::process_ended(pid);
     crate::win32::services::process_ended(pid);
@@ -2150,6 +2244,75 @@ mod tests {
     }
 
     #[test]
+    fn a_run_stops_what_its_first_program_left_running_and_names_it() {
+        // #762: the installer (process 1) started Notepad++ (0x1014) from
+        // its Finish page and ended; Notepad++ had started a helper
+        // (0x1020, created suspended, never resumed). The run ends with
+        // the installer, and both are stopped, as a job object ends its
+        // processes; a program of no one's (a service, 0x1030) and one
+        // that ended (0x1040) are left as they are.
+        assert_eq!(Leftovers::default(), Leftovers::Stop, "unless the caller asks to wait or leave them");
+        let mut k = kobj::Kernel::default();
+        k.processes.insert(1, kobj::Process { exit: Some(0), image: "npp.Installer.exe".into(), ..Default::default() });
+        k.processes.insert(0x1014, kobj::Process { parent: 1, image: "notepad++.exe".into(), ..Default::default() });
+        k.processes.insert(0x1020, kobj::Process { parent: 0x1014, suspended: true, image: "helper.exe".into(), ..Default::default() });
+        k.processes.insert(0x1030, kobj::Process { parent: 0, image: "msiexec.exe".into(), ..Default::default() });
+        k.processes.insert(0x1040, kobj::Process { parent: 1, exit: Some(0), image: "done.exe".into(), ..Default::default() });
+        let left = vec![(0x1014, "notepad++.exe".to_string()), (0x1020, "helper.exe".to_string())];
+        assert_eq!(leftovers_in(&k), left);
+        assert_eq!(stop_leftovers_in(&mut k), left, "what was stopped, named");
+        assert_eq!(unreleased_in(&k, &[0x1014, 0x1020]), [0x1014, 0x1020], "the run waits until their runner lets them go");
+        for pid in [0x1014, 0x1020] {
+            let process = &k.processes[&pid];
+            assert_eq!(process.exit, Some(STOPPED_EXIT_CODE), "{pid:#x} ended");
+            // Its threads see it and stop: waits return, a suspended
+            // one is not resumed but leaves its wait to be resumed.
+            assert!(process.terminated, "{pid:#x} was ended by another");
+        }
+        assert_eq!(k.processes[&0x1030].exit, None, "not the run's");
+        assert_eq!(k.processes[&0x1040].exit, Some(0), "its own exit code stays");
+        assert!(leftovers_in(&k).is_empty());
+        assert!(stop_leftovers_in(&mut k).is_empty(), "nothing is stopped twice");
+        // The next run then starts with nothing of this one's running.
+        new_run_in(&mut k);
+        k.processes.insert(1, kobj::Process::default());
+        assert!(leftovers_in(&k).is_empty());
+    }
+
+    #[test]
+    fn a_program_started_is_known_by_its_file_name() {
+        // What a run says it stopped (#762).
+        let (ctx, _) = parent(|_, _| 0);
+        let mut child = prepare(&ctx, b"C:\\Program Files\\Notepad++\\notepad++.exe", b"", b"", LaunchOptions::default(), false);
+        assert_eq!(kobj::with(|k| k.processes[&child.pid].image.clone()), "notepad++.exe");
+        ended(&child.state(), 0);
+    }
+
+    #[test]
+    fn a_stopped_program_is_waited_for_until_its_runner_lets_it_go() {
+        // #762: a run stops what its first program left, then waits until
+        // each is let go (`ended`: its script given back), not until its
+        // host thread ends: on the Linux runner a process ended while it
+        // waits parks its thread for good once let go (the stopped
+        // Notepad++ of notepadpp's installer did, and the run waited its
+        // whole 30 s for nothing).
+        let (ctx, _) = parent(|_, _| 0);
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let pid = child.pid;
+        kobj::with(|k| {
+            k.processes.get_mut(&pid).unwrap().terminated = true;
+            assert!(k.end(pid, STOPPED_EXIT_CODE));
+        });
+        assert_eq!(kobj::exit_code(pid), Some(STOPPED_EXIT_CODE), "it has ended");
+        assert_eq!(unreleased(&[pid]), [pid], "but is not let go yet");
+        ended(&child.state(), STOPPED_EXIT_CODE);
+        assert!(unreleased(&[pid]).is_empty());
+        assert_eq!(kobj::exit_code(pid), Some(STOPPED_EXIT_CODE), "the code it was stopped with stays");
+        // One the kernel objects never knew is nothing to wait for.
+        assert!(unreleased(&[0xFFFF_FFF0]).is_empty());
+    }
+
+    #[test]
     fn the_headless_runner_waits_for_the_program_holding_the_script_its_first_one_lent() {
         // #87: the first program (process 1 of the headless runner) starts
         // another, lends it the script and exits: the run ends only after
@@ -2214,7 +2377,7 @@ mod tests {
         use crate::win32::kobj::{Kernel, Process};
         let mut k = Kernel::default();
         for (pid, parent) in [(0x100, 1), (0x200, 0x100), (0x300, 0)] {
-            k.processes.insert(pid, Process { exit: None, suspended: false, parent, terminated: false });
+            k.processes.insert(pid, Process { exit: None, suspended: false, parent, terminated: false, image: String::new(), released: false });
         }
         k.set_foreground(0x100, 0x1010);
         assert_eq!(script_destination(&k, 0x200, "kd 0x12"), Some(0x100));

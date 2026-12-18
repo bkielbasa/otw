@@ -145,6 +145,13 @@ pub struct Process {
     pub parent: u32,
     /// Another process ended it (TerminateProcess).
     pub terminated: bool,
+    /// Its program's file name (`NAME.EXE`), for traces; empty when not
+    /// known.
+    pub image: String,
+    /// Its runner let it go (`spawn::ended_pid`): its script given back,
+    /// its handles closed, it does nothing more. A process another ended
+    /// has ended (`exit`) before that.
+    pub released: bool,
 }
 
 /// What a job's completion port is told (JOB_OBJECT_MSG_*).
@@ -719,7 +726,7 @@ impl Kernel {
     pub fn new_pid(&mut self, parent: u32, suspended: bool) -> u32 {
         // From the counter thread ids come from too (`tid`).
         let pid = crate::win32::tid::next_id();
-        self.processes.insert(pid, Process { exit: None, suspended, parent, terminated: false });
+        self.processes.insert(pid, Process { exit: None, suspended, parent, terminated: false, image: String::new(), released: false });
         self.new_slot(pid);
         // It joins its parent's jobs, desktop and what CreateProcess asked.
         crate::win32::sandbox::born(self, parent, pid);

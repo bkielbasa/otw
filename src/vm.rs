@@ -145,9 +145,19 @@ impl Vm {
 
     #[cfg(feature = "emulator")]
     /// Execute the program until it calls `ExitProcess` or the CPU reports
-    /// an error.
+    /// an error. The headless runner's first program (process 1) ends the
+    /// run: what it left running is stopped ([`win32::spawn::Leftovers::Stop`]).
     pub fn run(&self) -> Result<RunResult, RunError> {
-        if self.api_ctx.shared.borrow().pid == 1 {
+        self.run_then(win32::spawn::Leftovers::Stop)
+    }
+
+    #[cfg(feature = "emulator")]
+    /// [`Vm::run`], with what the headless runner's first program (process
+    /// 1) left running once it ended stopped, waited for or left
+    /// (`leftovers`, #762). For another process it is [`Vm::run`].
+    pub fn run_then(&self, leftovers: win32::spawn::Leftovers) -> Result<RunResult, RunError> {
+        let first = self.api_ctx.shared.borrow().pid == 1;
+        if first {
             win32::spawn::new_run();
         }
         let syscalls = Rc::new(self.api_ctx.clone());
@@ -157,6 +167,9 @@ impl Vm {
             cpu::run(&self.image, syscalls, None)
         };
         win32::registry::flush();
+        if first {
+            end_run(leftovers);
+        }
         result
     }
 
@@ -349,6 +362,42 @@ impl Vm {
             }
         }
         Ok(vm)
+    }
+}
+
+/// How long the end of a run waits for the programs it stopped to be
+/// let go.
+#[cfg(feature = "emulator")]
+const STOPPED_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[cfg(feature = "emulator")]
+/// The headless runner's first program ended: do with what it left
+/// running as `leftovers` says (#762). Programs stopped are waited for
+/// until their runner has let them go (up to [`STOPPED_WAIT`],
+/// `spawn::unreleased`): one not yet let go when the next run starts
+/// gives back what it held of the script in the middle of that run.
+fn end_run(leftovers: win32::spawn::Leftovers) {
+    use win32::spawn::{self, Leftovers};
+    let poll = std::time::Duration::from_millis(50);
+    if leftovers == Leftovers::Leave {
+        return;
+    }
+    if leftovers == Leftovers::Wait {
+        spawn::wait_for_descendants(poll);
+    }
+    let stopped = spawn::stop_leftovers();
+    let deadline = std::time::Instant::now() + STOPPED_WAIT;
+    loop {
+        let since = win32::kobj::generation();
+        let left = spawn::unreleased(&stopped);
+        if left.is_empty() {
+            return;
+        }
+        if std::time::Instant::now() >= deadline {
+            eprintln!("[process] the run ends with {left:x?} stopped but not yet let go");
+            return;
+        }
+        win32::kobj::wait_change(since, poll);
     }
 }
 
