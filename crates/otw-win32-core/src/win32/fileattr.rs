@@ -263,6 +263,37 @@ pub fn short_name_in(listed: &[(String, Option<String>)], name: &str) -> Option<
     listed.iter().find(|(long, _)| otw_fs::filesystem::same_name(long, name)).and_then(|(_, short)| short.clone())
 }
 
+/// Whether a FindFirstFile (NtQueryDirectoryFile) pattern finds an entry
+/// named `name` whose 8.3 name is `short` (None: its name is one): by
+/// either, as Windows matches both on a volume that keeps 8.3 names, so
+/// `*.htm` finds `page.html` by `PAGE~1.HTM` (#775).
+pub fn pattern_finds(pattern: &[u8], name: &[u8], short: Option<&str>) -> bool {
+    crate::win32::kernel32::wildcard_match(pattern, name) || short.is_some_and(|short| crate::win32::kernel32::wildcard_match(pattern, short.as_bytes()))
+}
+
+/// Keep the entries of the folder `dir` (listed, with "." and ".." among
+/// them maybe) that a search for `pattern` finds ([`pattern_finds`]). The
+/// folder is listed for its 8.3 names only when an entry its name does
+/// not match has one and the pattern could match it (it has a wildcard
+/// or a `~`).
+pub fn retain_found<T>(dir: &Path, pattern: &[u8], entries: &mut Vec<(Vec<u8>, T)>) {
+    let by_name = |name: &[u8]| crate::win32::kernel32::wildcard_match(pattern, name);
+    let dots = |name: &[u8]| name == b"." || name == b"..";
+    let could_be_short = pattern.iter().any(|b| matches!(b, b'*' | b'?' | b'~'));
+    let needs_short = could_be_short
+        && entries.iter().any(|(name, _)| !dots(name) && !by_name(name) && !otw_fs::filesystem::fits_short(&String::from_utf8_lossy(name)));
+    let listed = if needs_short { folder_short_names(dir) } else { Vec::new() };
+    entries.retain(|(name, _)| {
+        if by_name(name) {
+            return true;
+        }
+        if !needs_short || dots(name) {
+            return false;
+        }
+        pattern_finds(pattern, name, short_name_in(&listed, &String::from_utf8_lossy(name)).as_deref())
+    });
+}
+
 /// The entry of a listed folder that `component` names: by its name in
 /// any case, or by its 8.3 name.
 fn entry_named<'a>(listed: &'a [(String, Option<String>)], component: &str) -> Option<&'a (String, Option<String>)> {
@@ -611,8 +642,42 @@ mod tests {
         assert_eq!(wide_at(&mut m, 0x9000 + 564), "SUBFOL~1");
         assert_ne!(api(&mut m, "FindFirstFileA", &[PLAIN], &[0x8000]).0, u32::MAX);
         assert_eq!(text_at(&mut m, 0x8000 + 304), "", "an 8.3 name has none other");
+        // A pattern finds a file by its 8.3 name too (#775).
+        assert_ne!(api(&mut m, "FindFirstFileA", &["C:\\ATTRTEST\\LONGFI~1.*"], &[0x8000]).0, u32::MAX);
+        assert_eq!(text_at(&mut m, 0x8000 + 44), "Long File Name.txt");
+        assert_eq!(api(&mut m, "FindFirstFileA", &["C:\\ATTRTEST\\*~9*"], &[0x8000]), (u32::MAX, 2));
         let (file, _) = api(&mut m, "CreateFileA", &["C:\\ATTRTEST\\LONGFI~1.TXT"], &[0x8000_0000, 3, 0, 3, 0x80, 0]);
         assert_ne!(file, u32::MAX, "its 8.3 name opens it");
+    }
+
+    /// FindFirstFile's patterns match an entry's 8.3 name too (#775), as
+    /// on NTFS with 8.3 names: `*.htm` finds `page.html` (PAGE~1.HTM),
+    /// `*~1*` every file with an alias, `README~1.*` the long name it
+    /// stands for; a name that is 8.3 itself has no other to match.
+    #[test]
+    fn patterns_match_8_3_names() {
+        assert!(pattern_finds(b"*.htm", b"page.html", Some("PAGE~1.HTM")));
+        assert!(!pattern_finds(b"*.htm", b"page.html", None));
+        assert!(pattern_finds(b"*.TXT", b"Long File Name.txt", Some("LONGFI~1.TXT")));
+        assert!(pattern_finds(b"*.doc", b"report.docx", Some("REPORT~1.DOC")), "del *.doc takes .docx files too");
+        assert!(!pattern_finds(b"*.xls", b"report.docx", Some("REPORT~1.DOC")));
+        let dir = temp("patterns");
+        for name in ["page.html", "index.htm", "Readme first.txt", "notes.txt", "Program Files"] {
+            ::std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let found = |pattern: &str| -> Vec<String> {
+            let mut entries: Vec<(Vec<u8>, ())> =
+                [".", "..", "page.html", "index.htm", "Readme first.txt", "notes.txt", "Program Files"].iter().map(|n| (n.as_bytes().to_vec(), ())).collect();
+            retain_found(&dir, pattern.as_bytes(), &mut entries);
+            entries.into_iter().map(|(n, ())| String::from_utf8(n).unwrap()).collect()
+        };
+        assert_eq!(found("*.htm"), ["page.html", "index.htm"], "page.html by PAGE~1.HTM");
+        assert_eq!(found("*~1*"), ["page.html", "Readme first.txt", "Program Files"], "every file with an 8.3 alias");
+        assert_eq!(found("README~1.*"), ["Readme first.txt"]);
+        assert_eq!(found("progra~1"), ["Program Files"], "an exact 8.3 name");
+        assert_eq!(found("notes.txt"), ["notes.txt"]);
+        assert_eq!(found("*.*").len(), 7);
+        assert_eq!(found("*.doc"), Vec::<String>::new());
     }
 
     #[test]

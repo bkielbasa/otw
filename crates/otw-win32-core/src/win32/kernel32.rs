@@ -2039,14 +2039,12 @@ pub fn dispatch(
                 return ok(INVALID);
             }
             let list = |d: &std::path::Path| -> Vec<(Vec<u8>, std::fs::Metadata)> {
-                std::fs::read_dir(d)
-                    .map(|it| {
-                        it.filter_map(Result::ok)
-                            .filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), e.metadata().ok()?)))
-                            .filter(|(n, _)| wildcard_match(&pattern, n))
-                            .collect()
-                    })
-                    .unwrap_or_default()
+                let mut found: Vec<(Vec<u8>, std::fs::Metadata)> = std::fs::read_dir(d)
+                    .map(|it| it.filter_map(Result::ok).filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), e.metadata().ok()?))).collect())
+                    .unwrap_or_default();
+                // By name or by 8.3 name (#775).
+                crate::win32::fileattr::retain_found(d, &pattern, &mut found);
+                found
             };
             // (Listed without the process's lock: `slow`.)
             let mut entries = crate::win32::slow::io(ctx, || list(&host_dir));

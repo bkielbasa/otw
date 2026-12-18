@@ -379,7 +379,8 @@ fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
             }
             entries
         });
-        entries.retain(|(name, _)| crate::win32::kernel32::wildcard_match(&pattern, name));
+        // By name or by 8.3 name (#775).
+        crate::win32::slow::io(ctx, || crate::win32::fileattr::retain_found(&host, &pattern, &mut entries));
         if entries.is_empty() {
             write_io_status(memory, status_at, STATUS_NO_SUCH_FILE, 0);
             return STATUS_NO_SUCH_FILE;
@@ -1131,6 +1132,13 @@ mod tests {
         assert_eq!(query(&mut memory, 0x2000, 0, 0x200, 1), 0);
         assert_eq!(listed(&mut memory, 0x1000).len(), 1);
         assert_eq!(query(&mut memory, 0x2000, 0, 0, 0), STATUS_NO_MORE_FILES);
+        // A pattern matches an 8.3 name too (#775): ALPHAP~1.DLL is
+        // Alpha.Plugin.dll's.
+        let short: Vec<u8> = "alphap~1.*".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        memory.write_bytes(0x300, &short).unwrap();
+        memory.write_bytes(0x200, &(short.len() as u16).to_le_bytes()).unwrap();
+        assert_eq!(query(&mut memory, 0x2000, 0, 0x200, 1), 0);
+        assert_eq!(listed(&mut memory, 0x1000).iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>(), ["Alpha.Plugin.dll"]);
         // Nothing that matches: STATUS_NO_SUCH_FILE.
         let none: Vec<u8> = "*.exe".encode_utf16().flat_map(u16::to_le_bytes).collect();
         memory.write_bytes(0x300, &none).unwrap();
