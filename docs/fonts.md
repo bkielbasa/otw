@@ -190,10 +190,17 @@ order that has each:
 | Symbol, Wingdings, OTW's caption icons | none |
 
 Droid Sans Fallback's three Hangul syllables are passed over, so a Korean
-word is drawn in one font. GDI uses the chain for ExtTextOutW and TextOutW
-by character (and GetTextExtentPoint32W, GetTextExtentExPointW) of text past
-Latin-1, which is drawn with the TrueType font (the rest of text by
-character stays with OTW's bitmap faces until #47); DirectWrite's
+word is drawn in one font. GDI uses the chain for text by character in a
+TrueType font (TextOutW, ExtTextOutW, DrawTextW and the text extents). Wide
+text in one of OTW's bitmap faces (the stock System font, MS Sans Serif, MS
+Shell Dlg) keeps the face for every character it has, pixel for pixel, and
+takes the others one by one from DejaVu Sans, sized to the face's cell and
+set on its baseline, then from the fonts linked to it (#708,
+`crates/otw-win32-core/src/win32/gdi/mixed.rs`); GetTextExtentPoint32W,
+GetTextExtentExPointW, GetCharacterPlacementW and DrawTextW measure each
+character in the font it is drawn in. A character no font has is a box:
+the missing glyph, drawn as a box where the font leaves it empty (Selawik),
+never '?'. DirectWrite's
 `IDWriteFactory2::GetSystemFontFallback` and `IDWriteFontFallback::
 MapCharacters` use the same chain. Text by glyph index and
 `GetGlyphIndices` stay with the face's own glyphs, as on Windows. OTW writes
@@ -236,6 +243,12 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   Chinese, Korean and an emoji, drawn by character, take what the face
   lacks from the linked fonts, and each such character draws as itself,
   not as the missing glyph.
+* `crates/otw-win32-core/src/win32/gdi/mixed/tests.rs`: a bitmap face's
+  line with Polish letters, an emoji and Han characters (each character's
+  font, the face's own pixels around the linked ones, lpDx, the extents
+  and DrawTextW); `tests/mixtext_guest.rs`, `make test-real`: MIXTEXT.EXE
+  (`scripts/guests/mixtext.c`) checks every measure of such lines agrees,
+  in a bitmap and a TrueType font.
 * `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
   `crates/otw-win32-dwrite/src/win32/dwrite.rs`: the font each character comes from, in GDI and in
   DirectWrite's MapCharacters; `src/win32/registry.rs`: SystemLink.

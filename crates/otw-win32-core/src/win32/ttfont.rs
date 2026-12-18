@@ -29,9 +29,10 @@
 //! simulates it), and a font's VDMX table gives the em and cell of a
 //! size. Raster fonts (System, MS Sans Serif — the stock fonts' — and MS
 //! Shell Dlg, DEFAULT_GUI_FONT's) and names no font has keep OTW's
-//! bitmap face (`gfx`), except for wide text it cannot draw (a character
-//! past U+00FF): ExtTextOutW, TextOutW, GetTextExtentPoint32W and
-//! GetTextExtentExPointW take that to the TrueType font too. Text by
+//! bitmap face (`gfx`); wide text with characters it lacks keeps it for
+//! the others and takes those one by one from TrueType fonts
+//! (`gdi::mixed`), in ExtTextOutW, TextOutW, DrawTextW and the extents
+//! alike. Text by
 //! character takes the characters the face lacks from its linked fonts
 //! (`fontlink`, as Windows' SystemLink); text by glyph index and
 //! GetGlyphIndices stay with the face's own glyphs.
