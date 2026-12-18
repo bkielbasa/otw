@@ -8831,6 +8831,30 @@ mod tests {
         }
     }
 
+    /// #717: a picture's quoted text past the code page ("'Zażółć 漢字'
+    /// yyyy-MM-dd", as WinForms' CustomFormat gives DTM_SETFORMATW) is
+    /// the picker's text whole, the date after it; the A message's goes
+    /// through the code page. Both layouts.
+    #[test]
+    fn a_pickers_quoted_text_past_the_code_page_is_its_text_whole() {
+        use crate::win32::nt6::testing::wide;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, dtp) = program_control(ptr_size, "SysDateTimePick32", 0, (300, 24));
+            put_st(&mut program, ST, [2026, 12, 0, 17, 0, 0, 0, 0]);
+            send(&ctx, &mut program, dtp, DTM_SETSYSTEMTIME, 0, ST);
+            program.write_bytes(0x7_7400, &wide("'Zażółć 漢字' yyyy-MM-dd")).unwrap();
+            assert_eq!(send(&ctx, &mut program, dtp, DTM_SETFORMATW, 0, 0x7_7400), 1);
+            assert_eq!(title(&ctx, dtp), "Zażółć 漢字 2026-12-17", "{ptr_size}");
+            // Its date is still the one field after the text: Up steps the year.
+            send(&ctx, &mut program, dtp, 0x0007, 0, 0);
+            send(&ctx, &mut program, dtp, 0x0100, 0x26, 0);
+            assert_eq!(title(&ctx, dtp), "Zażółć 漢字 2027-12-17", "{ptr_size}");
+            program.write_bytes(0x7_7400, b"'Caf\xe9' yyyy\0").unwrap();
+            send(&ctx, &mut program, dtp, DTM_SETFORMATA, 0, 0x7_7400);
+            assert_eq!(title(&ctx, dtp), "Café 2027", "{ptr_size}: the A message's in the code page");
+        }
+    }
+
     /// #626: the keyboard: the focus picks the first field (NM_SETFOCUS);
     /// Up and Down step it round, Right and Left pick the next and the one
     /// before (round), Home and End its lowest and highest; digits typed
