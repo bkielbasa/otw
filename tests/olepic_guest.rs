@@ -35,8 +35,12 @@
 //! own and through its wrapper of another storage, sees streams and
 //! storages open on elements destroyed, replaced or thrown away by a
 //! transacted Revert reverted, a storage's modification time follow its
-//! elements and a file root's Stat give the file's times. Exit code: the
-//! number of failed checks.
+//! elements and a file root's Stat give the file's times; (#720) sees a
+//! stream and a sub-storage open from a storage refused when opened again,
+//! renamed or moved (STG_E_ACCESSDENIED), kept open by a stream's clone
+//! and a sub-storage's enumerator; (#721) sets OPEN.DOC's own times with
+//! SetElementTimes on its root, which stay on the host's file. Exit code:
+//! the number of failed checks.
 
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
 const OLEPIC32_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC32.EXE");
@@ -58,7 +62,12 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             .env_remove("OTW_IDLE_EXIT")
             .output()
             .expect("otw-vm starts");
+        // (#721: the modification time SetElementTimes gave OPEN.DOC's
+        // root, 2012-02-28, on the host's file.)
+        let open_doc = std::fs::metadata(drive.join("OTW").join("OPEN.DOC")).and_then(|m| m.modified()).ok();
         let _ = std::fs::remove_dir_all(&drive);
+        let changed_at = std::time::UNIX_EPOCH + std::time::Duration::from_nanos((0x01CC_F5B0_6F0A_4800u64 - 116_444_736_000_000_000) * 100);
+        assert_eq!(open_doc, Some(changed_at), "{exe}: OPEN.DOC's modification time on the host");
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         println!("{exe}:\n{stdout}");
         for line in [
@@ -137,6 +146,11 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             "a storage's modification time after a stream made in it: later".to_string(),
             "a file's root storage's times: the file's".to_string(),
             "Revert: 0; open streams 0x80030102, 0x80030102; opened again: Kept 4 bytes, Dropped -1".to_string(),
+            // #720, #721
+            "an open stream: OpenStream 0x80030005, NULL; RenameElement 0x80030005, MoveElementTo 0x80030005, copied 0x80030005; the storage's CopyTo 0, 4 bytes".to_string(),
+            "its clone open: OpenStream 0x80030005; both let go: 4 bytes, RenameElement 0".to_string(),
+            "an open storage: OpenStorage 0x80030005, NULL; RenameElement 0x80030005, MoveElementTo 0x80030005; held by its enumerator: Release left references, OpenStorage 0x80030005; let go 0".to_string(),
+            "SetElementTimes(NULL) on a file's root: 0; Stat's access and modification times as set, all three the file's yes; after a Commit (0) and the last Release the file's modification time as set".to_string(),
             "result: 0 failed".to_string(),
         ] {
             assert!(stdout.contains(&line), "{exe}: {line:?} not in\n{stdout}");

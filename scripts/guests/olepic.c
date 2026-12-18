@@ -66,6 +66,14 @@
  * throws away; a storage's modification time follows its elements; a
  * root storage's times are its file's.
  *
+ * #720: in OPEN.DOC, a stream and a sub-storage open from a storage are
+ * not opened again, renamed, moved nor copied out (STG_E_ACCESSDENIED),
+ * the storage's CopyTo still copies them; a stream's clone keeps it open
+ * and an enumerator of a sub-storage keeps that open. #721:
+ * SetElementTimes(NULL) on OPEN.DOC's root sets the file's own times,
+ * which Stat gives back and which stay past a Commit and the last
+ * Release.
+ *
  * Exit code: the number of failed checks (0: all as on Windows). */
 #define COBJMACROS
 #include <windows.h>
@@ -1694,6 +1702,116 @@ static void foreign_storages(void) {
     IStorage_Release(trans);
 }
 
+/* ── #720: an element open from a storage not opened, renamed or moved
+ * again; #721: SetElementTimes(NULL) on a file's root sets its times ── */
+
+static const FILETIME read_at = {0x40000000, 0x01CD0000}; /* 2012 */
+
+static void open_elements(void) {
+    WCHAR path[MAX_PATH];
+    GetFullPathNameW(L"OPEN.DOC", MAX_PATH, path, NULL);
+    IStorage *doc = NULL, *dest = NULL;
+    StgCreateDocfile(path, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &doc);
+    StgCreateDocfile(NULL, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE | STGM_DELETEONRELEASE, 0, &dest);
+    if (!doc || !dest) {
+        CHECK(0, "StgCreateDocfile(OPEN.DOC)");
+        return;
+    }
+    char buffer[32];
+
+    /* A stream open: not opened again, renamed, moved nor copied out. */
+    put_stream(doc, L"Data", "data", 4);
+    IStream *stream = NULL, *second = (IStream *)1;
+    IStorage_OpenStream(doc, L"Data", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream);
+    HRESULT again = IStorage_OpenStream(doc, L"DATA", NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &second);
+    HRESULT renamed = IStorage_RenameElement(doc, L"Data", L"Renamed");
+    HRESULT moved = IStorage_MoveElementTo(doc, L"Data", dest, L"Moved", STGMOVE_MOVE);
+    HRESULT copied = IStorage_MoveElementTo(doc, L"Data", dest, L"Copied", STGMOVE_COPY);
+    HRESULT whole = IStorage_CopyTo(doc, 0, NULL, NULL, dest);
+    long in_dest = read_stream(dest, L"Data", buffer, sizeof buffer);
+    printf("an open stream: OpenStream %#lx, %s; RenameElement %#lx, MoveElementTo %#lx, copied %#lx; the storage's CopyTo %#lx, %ld bytes\n",
+           (unsigned long)again, second ? "a pointer" : "NULL", (unsigned long)renamed, (unsigned long)moved, (unsigned long)copied,
+           (unsigned long)whole, in_dest);
+    CHECK(again == STG_E_ACCESSDENIED && !second && renamed == STG_E_ACCESSDENIED && moved == STG_E_ACCESSDENIED &&
+              copied == STG_E_ACCESSDENIED && whole == S_OK && in_dest == 4,
+          "an open stream");
+
+    /* Its clone keeps it open; both let go, it opens. */
+    IStream *clone = NULL;
+    HRESULT by_clone = E_FAIL;
+    if (stream) {
+        IStream_Clone(stream, &clone);
+        IStream_Release(stream);
+        second = NULL;
+        by_clone = IStorage_OpenStream(doc, L"Data", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &second);
+        if (second)
+            IStream_Release(second);
+    }
+    if (clone)
+        IStream_Release(clone);
+    long after = read_stream(doc, L"Data", buffer, sizeof buffer);
+    HRESULT renamed_after = IStorage_RenameElement(doc, L"Data", L"Renamed");
+    printf("its clone open: OpenStream %#lx; both let go: %ld bytes, RenameElement %#lx\n", (unsigned long)by_clone, after,
+           (unsigned long)renamed_after);
+    CHECK(by_clone == STG_E_ACCESSDENIED && after == 4 && renamed_after == S_OK, "a clone keeps a stream open");
+
+    /* A sub-storage open: the same; its enumerator keeps it open. */
+    IStorage *sub = NULL, *sub2 = (IStorage *)1;
+    IStorage_CreateStorage(doc, L"Sub", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &sub);
+    if (!sub) {
+        CHECK(0, "CreateStorage(Sub)");
+        return;
+    }
+    put_stream(sub, L"Leaf", "leaf", 4);
+    HRESULT sub_again = IStorage_OpenStorage(doc, L"sub", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &sub2);
+    HRESULT sub_renamed = IStorage_RenameElement(doc, L"Sub", L"Other");
+    HRESULT sub_moved = IStorage_MoveElementTo(doc, L"Sub", dest, L"Sub copy", STGMOVE_COPY);
+    IEnumSTATSTG *elements = NULL;
+    IStorage_EnumElements(sub, 0, NULL, 0, &elements);
+    ULONG left = IStorage_Release(sub);
+    sub = NULL;
+    HRESULT held = IStorage_OpenStorage(doc, L"Sub", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &sub);
+    if (sub)
+        IStorage_Release(sub);
+    if (elements)
+        IEnumSTATSTG_Release(elements);
+    sub = NULL;
+    HRESULT let_go = IStorage_OpenStorage(doc, L"Sub", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &sub);
+    if (sub)
+        IStorage_Release(sub);
+    printf("an open storage: OpenStorage %#lx, %s; RenameElement %#lx, MoveElementTo %#lx; held by its enumerator: Release left %s, "
+           "OpenStorage %#lx; let go %#lx\n",
+           (unsigned long)sub_again, sub2 ? "a pointer" : "NULL", (unsigned long)sub_renamed, (unsigned long)sub_moved,
+           left ? "references" : "none", (unsigned long)held, (unsigned long)let_go);
+    CHECK(sub_again == STG_E_ACCESSDENIED && !sub2 && sub_renamed == STG_E_ACCESSDENIED && sub_moved == STG_E_ACCESSDENIED && left &&
+              held == STG_E_ACCESSDENIED && let_go == S_OK,
+          "an open storage");
+    IStorage_Release(dest);
+
+    /* #721: SetElementTimes(NULL) on the root: the file's times. */
+    HRESULT set = IStorage_SetElementTimes(doc, NULL, &made_at, &read_at, &changed_at);
+    STATSTG stat;
+    memset(&stat, 0, sizeof stat);
+    IStorage_Stat(doc, &stat, STATFLAG_NONAME);
+    WIN32_FILE_ATTRIBUTE_DATA file;
+    memset(&file, 0, sizeof file);
+    GetFileAttributesExW(path, GetFileExInfoStandard, &file);
+    int as_set = CompareFileTime(&stat.mtime, &changed_at) == 0 && CompareFileTime(&stat.atime, &read_at) == 0;
+    int the_files = CompareFileTime(&stat.mtime, &file.ftLastWriteTime) == 0 && CompareFileTime(&stat.atime, &file.ftLastAccessTime) == 0 &&
+                    CompareFileTime(&stat.ctime, &file.ftCreationTime) == 0;
+    put_stream(doc, L"More", "more", 4);
+    HRESULT committed = IStorage_Commit(doc, STGC_DEFAULT);
+    IStorage_Release(doc);
+    memset(&file, 0, sizeof file);
+    GetFileAttributesExW(path, GetFileExInfoStandard, &file);
+    int kept = CompareFileTime(&file.ftLastWriteTime, &changed_at) == 0;
+    printf("SetElementTimes(NULL) on a file's root: %#lx; Stat's access and modification times %s, all three the file's %s; "
+           "after a Commit (%#lx) and the last Release the file's modification time %s\n",
+           (unsigned long)set, as_set ? "as set" : "not as set", the_files ? "yes" : "no", (unsigned long)committed,
+           kept ? "as set" : "not as set");
+    CHECK(set == S_OK && as_set && the_files && committed == S_OK && kept, "SetElementTimes on a file's root");
+}
+
 int main(void) {
     OleInitialize(NULL);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
@@ -1707,6 +1825,7 @@ int main(void) {
     storage_on_own_lock_bytes();
     storage_elements();
     foreign_storages();
+    open_elements();
     printf("result: %d failed\n", failures);
     OleUninitialize();
     return failures;
