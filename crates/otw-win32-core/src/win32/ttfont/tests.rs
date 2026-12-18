@@ -1054,3 +1054,34 @@ fn a_controls_text_is_drawn_as_textout_draws_it_and_measured_so() {
     let after = ctx.shared.borrow().gdi.dcs[&hdc].attrs.clone();
     assert_eq!((after.text_color, after.bk_mode, after.text_align), (before.text_color, before.bk_mode, before.text_align));
 }
+
+#[test]
+fn a_fonts_empty_missing_glyph_is_drawn_as_a_box() {
+    // #708: MIXTEXT.EXE's "box \u{E123} here" in Segoe UI (Selawik) showed
+    // a gap: Selawik's .notdef has no outline. Windows draws a box.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "Segoe UI");
+    let Some((font, _)) = dc_font(&ctx, hdc).filter(|(f, _)| f.face.family == "Selawik") else {
+        eprintln!("skipping: Selawik is not in the fonts folder");
+        return;
+    };
+    assert!(font.data.outline(0).is_empty(), "Selawik's missing glyph is empty");
+    let boxed = outline_or_box(&font, 0);
+    assert_eq!(boxed.len(), 2, "a box: its outside and its hole");
+    // Other glyphs are the font's own.
+    let a = font.glyph('a' as u32);
+    assert_eq!(outline_or_box(&font, a), font.data.outline(a));
+    white(&ctx, &mut memory, hdc);
+    let n = wide(&mut memory, 0x600, "\u{E123}");
+    assert_eq!(gdi(&ctx, &mut memory, "TextOutW", &[hdc, 4, 4, 0x600, n]), 1);
+    let (x0, y0, x1, y1, _) = inked(&ctx, &mut memory, hdc).expect("a box is drawn");
+    assert!(x1 - x0 >= 3 && y1 - y0 >= 6, "a box {x0},{y0} - {x1},{y1}");
+    // Hollow: its middle is not inked.
+    let middle = gdi(&ctx, &mut memory, "GetPixel", &[hdc, ((x0 + x1) / 2) as u32, ((y0 + y1) / 2) as u32]);
+    assert_eq!(middle, 0xFFFFFF);
+    // Within the advance GetTextExtentPoint32W gives it.
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]), 1);
+    let width = i32s(&mut memory, 0x700, 1)[0];
+    assert!(x0 >= 4 && x1 < 4 + width.max(1), "{x0}..{x1} in {width}");
+}

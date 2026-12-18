@@ -1028,6 +1028,15 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
 /// else from the first of its linked fonts that has (`fontlink`), else
 /// `base`'s missing glyph.
 pub fn link_text(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, units: &[u16]) -> Linked {
+    link_text_as(db, state, lf, base, units, false)
+}
+
+/// `link_text`; with `stand_in` the base font stands in for another face
+/// (a bitmap face's characters past it, `gdi::mixed`) and gives only what
+/// it would give as a linked font (`fontlink::covers`: not DejaVu Sans'
+/// emoji, which are Noto Emoji's), unless no linked font has the
+/// character.
+pub fn link_text_as(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, units: &[u16], stand_in: bool) -> Linked {
     let names = fontlink::links(&base.face.family, base.face.symbol);
     // Each linked family's font, realised when first needed.
     let mut realized: Vec<Option<Option<usize>>> = vec![None; names.len()];
@@ -1037,7 +1046,7 @@ pub fn link_text(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, u
     for (start, code) in fontlink::code_points(units) {
         starts.push(start);
         let own = base.glyph(code);
-        if own != 0 {
+        if own != 0 && (!stand_in || fontlink::covers(&base.face.family, &base.data, code)) {
             glyphs.push(LinkedGlyph { font: 0, glyph: own, visible: true });
             continue;
         }
@@ -1063,7 +1072,7 @@ pub fn link_text(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, u
                 }
             }
         }
-        let (font, glyph) = found.unwrap_or((0, 0));
+        let (font, glyph) = found.unwrap_or((0, own));
         glyphs.push(LinkedGlyph { font, glyph, visible: true });
     }
     Linked { fonts, glyphs, starts }
@@ -1073,9 +1082,17 @@ pub fn link_text(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, u
 /// needs are read and parsed first (once, for every process) without the
 /// process's lock: Droid Sans Fallback is megabytes.
 pub fn link_on_dc(ctx: &ApiContext, attrs: &DcAttrs, base: &Font, units: &[u16]) -> Linked {
-    let db = fonts::db();
     let lf = ctx.shared.borrow().gdi.font(attrs.font);
-    let missing: Vec<u32> = fontlink::code_points(units).into_iter().map(|(_, c)| c).filter(|&c| !fontlink::invisible(c) && base.glyph(c) == 0).collect();
+    link_with(ctx, &lf, base, units, false)
+}
+
+/// `units` as glyphs of `base` (realised from `lf`) and of the fonts
+/// linked to it, the linked families read first without the process's
+/// lock (`link_on_dc`).
+pub fn link_with(ctx: &ApiContext, lf: &LogFont, base: &Font, units: &[u16], stand_in: bool) -> Linked {
+    let db = fonts::db();
+    let own = |c: u32| base.glyph(c) != 0 && (!stand_in || fontlink::covers(&base.face.family, &base.data, c));
+    let missing: Vec<u32> = fontlink::code_points(units).into_iter().map(|(_, c)| c).filter(|&c| !fontlink::invisible(c) && !own(c)).collect();
     if !missing.is_empty() {
         let (weight, style) = (if lf.weight <= 0 { 400 } else { lf.weight as u32 }, if lf.italic { 2 } else { 0 });
         let mut left = missing;
@@ -1089,12 +1106,12 @@ pub fn link_on_dc(ctx: &ApiContext, attrs: &DcAttrs, base: &Font, units: &[u16])
         }
     }
     let shared = ctx.shared.borrow();
-    link_text(db, &shared.ttfont, &lf, base, units)
+    link_text_as(db, &shared.ttfont, lf, base, units, stand_in)
 }
 
 /// Per-glyph advances from per-code-unit ones (ExtTextOut's lpDx): a
 /// glyph of two code units (a surrogate pair) takes both.
-fn glyph_dx(dx: &[i32], starts: &[usize], units: usize, pdy: bool) -> Vec<i32> {
+pub fn glyph_dx(dx: &[i32], starts: &[usize], units: usize, pdy: bool) -> Vec<i32> {
     let mut out = Vec::with_capacity(starts.len() * if pdy { 2 } else { 1 });
     for (k, &start) in starts.iter().enumerate() {
         let end = starts.get(k + 1).copied().unwrap_or(units);
@@ -1187,9 +1204,7 @@ pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[
             gx = gx.round();
             gy = gy.round();
         }
-        let glyph: Vec<Vec<(f32, f32, bool)>> = fonts[g.font]
-            .data
-            .outline(g.glyph)
+        let glyph: Vec<Vec<(f32, f32, bool)>> = outline_or_box(&fonts[g.font], g.glyph)
             .into_iter()
             .map(|contour| {
                 contour
@@ -1296,25 +1311,7 @@ pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, attrs:
             target.surface.put(x, y, value);
         };
         // The outlines, from the surface's corner.
-        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        for &(x, y, _) in run.contours.iter().flatten() {
-            x0 = x0.min(x);
-            y0 = y0.min(y);
-            x1 = x1.max(x);
-            y1 = y1.max(y);
-        }
-        if x0 <= x1 && x1 - x0 < 8192.0 && y1 - y0 < 4096.0 {
-            let (left, top) = (x0.floor() as i32, y0.floor() as i32);
-            let (w, h) = ((x1.ceil() as i32 - left + 1) as usize, (y1.ceil() as i32 - top + 1) as usize);
-            let shifted: Vec<Vec<(f32, f32, bool)>> =
-                run.contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x - left as f32, y - top as f32, on)).collect()).collect();
-            let coverage = crate::win32::fonts::coverage(&shifted, w, h);
-            for row in 0..h {
-                for col in 0..w {
-                    blend(left + ox + col as i32, top + oy + row as i32, coverage[row * w + col]);
-                }
-            }
-        }
+        each_coverage(&run.contours, |x, y, alpha| blend(x + ox, y + oy, alpha));
         // Underline and strikeout, along an upright run.
         if let Some((l, _, r, _, baseline)) = run.cell {
             let font = &run.font;
@@ -1343,6 +1340,79 @@ pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, attrs:
         }
     }
     1
+}
+
+/// Each pixel the outlines (device units, y down) cover, with how much
+/// of it (0 to 255).
+pub fn each_coverage(contours: &[Vec<(f32, f32, bool)>], mut pixel: impl FnMut(i32, i32, u8)) {
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for &(x, y, _) in contours.iter().flatten() {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    if !(x0 <= x1 && x1 - x0 < 8192.0 && y1 - y0 < 4096.0) {
+        return;
+    }
+    let (left, top) = (x0.floor() as i32, y0.floor() as i32);
+    let (w, h) = ((x1.ceil() as i32 - left + 1) as usize, (y1.ceil() as i32 - top + 1) as usize);
+    let shifted: Vec<Vec<(f32, f32, bool)>> = contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x - left as f32, y - top as f32, on)).collect()).collect();
+    let coverage = crate::win32::fonts::coverage(&shifted, w, h);
+    for row in 0..h {
+        for col in 0..w {
+            pixel(left + col as i32, top + row as i32, coverage[row * w + col]);
+        }
+    }
+}
+
+/// A glyph's outline in font units (y up). The missing glyph (0), drawn
+/// for a character no font has, is a box where the font leaves it empty
+/// (Selawik's, Segoe UI's stand-in, is): Windows draws Segoe UI's as a
+/// box, never as nothing or '?' (#708).
+pub fn outline_or_box(font: &Font, glyph: u16) -> Vec<Vec<(f32, f32, bool)>> {
+    let contours = font.data.outline(glyph);
+    if glyph != 0 || !contours.is_empty() {
+        return contours;
+    }
+    let upem = font.upem();
+    let advance = match f32::from(font.data.horizontal(0).0) {
+        a if a > 0.0 => a,
+        _ => upem / 2.0,
+    };
+    let (left, right, bottom, top) = (advance * 0.12, advance * 0.88, 0.0, upem * 0.7);
+    // A line of at least a pixel.
+    let stroke = (upem / 16.0).max(upem / font.ppem.max(1.0));
+    let (l, r, b, t) = (left + stroke, right - stroke, bottom + stroke, top - stroke);
+    // Outside clockwise, the hole the other way.
+    vec![
+        vec![(left, bottom, true), (left, top, true), (right, top, true), (right, bottom, true)],
+        vec![(l, b, true), (r, b, true), (r, t, true), (l, t, true)],
+    ]
+}
+
+/// A glyph's outline on the device, upright and unscaled by any
+/// transform: its origin on the baseline at (x, baseline), emboldened as
+/// the font asks.
+pub fn glyph_at(font: &Font, glyph: u16, x: f32, baseline: f32) -> Vec<Vec<(f32, f32, bool)>> {
+    let m = font.matrix(true);
+    let contours: Vec<Vec<(f32, f32, bool)>> = outline_or_box(font, glyph)
+        .into_iter()
+        .map(|contour| {
+            contour
+                .into_iter()
+                .map(|(u, v, on)| {
+                    let (mx, my) = apply(m, u, v);
+                    (x + mx, baseline - my, on)
+                })
+                .collect()
+        })
+        .collect();
+    if font.bold {
+        embolden(contours, (1.0, 0.0))
+    } else {
+        contours
+    }
 }
 
 // ── The API ──────────────────────────────────────────────────────────────
@@ -1717,6 +1787,26 @@ pub fn unit_advances(linked: &Linked, attrs: &DcAttrs, units: usize) -> Vec<i32>
     advances
 }
 
+/// The width of a line of text in a GDI font, as TextOutW draws it on a
+/// DC with that font: in its TrueType font and the fonts linked to it,
+/// or in its bitmap face (with TrueType for what that lacks,
+/// `gdi::mixed`). A control's labels are measured so.
+pub fn font_text_width(ctx: &ApiContext, handle: u32, units: &[u16]) -> i32 {
+    let (lf, font) = {
+        let shared = ctx.shared.borrow();
+        (shared.gdi.font(handle), handle_font(&shared, handle))
+    };
+    if let Some(font) = font {
+        let linked = link_with(ctx, &lf, &font, units, false);
+        return unit_advances(&linked, &DcAttrs::default(), units.len()).iter().sum();
+    }
+    let face = lf.face();
+    if beyond_bitmap(units) {
+        return gdi::mixed::layout(ctx, face, &lf, 0, units).width();
+    }
+    face.text_width(&unicode::wide_to_ansi(units))
+}
+
 /// The TrueType font a GDI font handle's LOGFONT names
 /// (`names_truetype`), for a control drawing in it; None when the font
 /// keeps OTW's bitmap faces.
@@ -1763,8 +1853,13 @@ pub fn draw_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x:
         (saved, dc.attrs.clone())
     };
     let ((color, mode, align), attrs) = saved;
-    let options = if clip.is_some() { ETO_CLIPPED } else { 0 };
-    text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
+    if is_truetype(ctx, hdc) {
+        let options = if clip.is_some() { ETO_CLIPPED } else { 0 };
+        text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
+    } else {
+        // A bitmap face, with TrueType for what it lacks (`gdi::mixed`).
+        gdi::text_line(ctx, memory, hdc, x, y, units, clip);
+    }
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
         dc.attrs.text_color = color;
         dc.attrs.bk_mode = mode;
@@ -1778,6 +1873,25 @@ pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec
     let (font, attrs) = dc_font(ctx, hdc)?;
     let linked = link_on_dc(ctx, &attrs, &font, units);
     Some((unit_advances(&linked, &attrs, units.len()), font.text_metrics().height))
+}
+
+/// Each code unit's advance and the cell height of text as TextOut
+/// draws it on the DC: in its TrueType font and the fonts linked to it,
+/// or (wide text past what the bitmap faces have) in its bitmap face with
+/// TrueType for the rest (`gdi::mixed`); None for text the bitmap face
+/// draws alone, which `gdi` measures.
+pub fn wide_advances(ctx: &ApiContext, hdc: u32, units: &[u16], wide: bool) -> Option<(Vec<i32>, i32)> {
+    if is_truetype(ctx, hdc) {
+        return linked_advances(ctx, hdc, units);
+    }
+    if !wide || !beyond_bitmap(units) {
+        return None;
+    }
+    gdi::mixed::advances_on_dc(ctx, hdc, units)
+}
+
+fn i32s(memory: &mut dyn GuestMemory, va: u32, count: usize) -> Vec<i32> {
+    memory.read_bytes(va, count * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
 /// A string argument of an A or W text function as UTF-16.
@@ -1819,16 +1933,27 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     match name {
         "ExtTextOutW" | "ExtTextOutA" if args.len() >= 8 => {
             let glyphs = args[3] & ETO_GLYPH_INDEX != 0;
-            if !glyphs && !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&read_u16s(memory, args[5], args[6].min(8192)))) {
-                return None;
+            if !glyphs && !is_truetype(ctx, args[0]) {
+                let units = read_u16s(memory, args[5], args[6].min(8192));
+                if !wide || !beyond_bitmap(&units) {
+                    return None;
+                }
+                // The bitmap face, and TrueType for what it lacks.
+                let dx = (args[7] != 0).then(|| i32s(memory, args[7], units.len()));
+                let rect = gdi::read_rect(memory, args[4]);
+                return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], rect, &units, dx.as_deref()), 8));
             }
             dc_font(ctx, args[0])?;
             let value = if wide || glyphs { text_out_glyphs(ctx, memory, args) } else { text_out_ansi(ctx, memory, args) };
             Some(ApiOutcome::new(value, 8))
         }
         "TextOutW" | "TextOutA" if args.len() >= 5 => {
-            if !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&read_u16s(memory, args[3], args[4].min(8192)))) {
-                return None;
+            if !is_truetype(ctx, args[0]) {
+                let units = read_u16s(memory, args[3], args[4].min(8192));
+                if !wide || !beyond_bitmap(&units) {
+                    return None;
+                }
+                return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, 0, None, &units, None), 5));
             }
             dc_font(ctx, args[0])?;
             let ext = [args[0], args[1], args[2], 0, 0, args[3], args[4], 0];
@@ -1838,10 +1963,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, text, length, &size)
         "GetTextExtentPoint32W" | "GetTextExtentPointW" | "GetTextExtentPoint32A" | "GetTextExtentPointA" if args.len() >= 4 => {
             let units = text_units(memory, args[1], args[2], wide);
-            if !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&units)) {
-                return None;
-            }
-            let (advances, height) = linked_advances(ctx, args[0], &units)?;
+            let (advances, height) = wide_advances(ctx, args[0], &units, wide)?;
             let width: i32 = advances.iter().sum();
             let ok = args[3] != 0 && memory.write_u32(args[3], width as u32).is_some() && memory.write_u32(args[3] + 4, height as u32).is_some();
             Some(ApiOutcome::new(u32::from(ok), 4))
@@ -1849,10 +1971,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, text, length, max width, &fit, extents, &size)
         "GetTextExtentExPointW" | "GetTextExtentExPointA" if args.len() >= 7 => {
             let units = text_units(memory, args[1], args[2], wide);
-            if !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&units)) {
-                return None;
-            }
-            let (advances, height) = linked_advances(ctx, args[0], &units)?;
+            let (advances, height) = wide_advances(ctx, args[0], &units, wide)?;
             let mut extents = Vec::with_capacity(advances.len());
             let mut width = 0;
             for a in &advances {
@@ -1927,11 +2046,15 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
     match name {
         // (dc, text, length, rect, format[, params])
         "DrawTextW" | "DrawTextExW" if args.len() >= 5 => {
-            if !is_truetype(ctx, args[0]) || crate::win32::emfdc::is_recording(ctx, args[0]) {
+            if crate::win32::emfdc::is_recording(ctx, args[0]) {
                 return None;
             }
             let length = args[2] as i32;
             let units = if length < 0 { unicode::read_wstr(memory, args[1]) } else { read_u16s(memory, args[1], length as u32) };
+            // A bitmap face draws its own text through the code page.
+            if !is_truetype(ctx, args[0]) && !beyond_bitmap(&units) {
+                return None;
+            }
             let height = gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]);
             Some(ApiOutcome::new(height as u32, if name == "DrawTextExW" { 6 } else { 5 }))
         }

@@ -998,45 +998,111 @@ pub fn dispatch(
         }
         "GetCharacterPlacementA" | "GetCharacterPlacementW" => {
             // (dc, text, count, max extent, GCP_RESULTS*, flags): the extent,
-            // and each character's advance in lpDx.
-            let text: Vec<u8> = if name.ends_with('W') {
-                unicode::wide_to_ansi(
-                    &memory
-                        .read_bytes(args[1], args[2] as usize * 2)
-                        .unwrap_or_default()
-                        .chunks_exact(2)
-                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                        .collect::<Vec<_>>(),
-                )
+            // and each character's advance in lpDx. Wide text is measured
+            // as TextOutW draws it, each character in the font it is drawn
+            // in (`ttfont::wide_advances`, #708).
+            let wide = name.ends_with('W');
+            let count = args[2].min(8192);
+            let units: Vec<u16> = if wide {
+                memory.read_bytes(args[1], count as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
             } else {
-                memory.read_bytes(args[1], args[2] as usize).unwrap_or_default()
+                unicode::ansi_to_wide(&memory.read_bytes(args[1], count as usize).unwrap_or_default())
             };
-            let temp = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 16).unwrap_or(0);
-            let size = temp + text.len() as u32 + 4;
-            let _ = memory.write_bytes(temp, &text);
-            call(ctx, memory, "GDI32.dll", "GetTextExtentPoint32A", &[args[0], temp, text.len() as u32, size]);
-            let width = memory.read_u32(size).unwrap_or(0);
-            let height = memory.read_u32(size + 4).unwrap_or(0);
-            if args[4] != 0 {
-                let dx = memory.read_u32(args[4] + 16).unwrap_or(0);
-                for index in 0..text.len() as u32 {
-                    let _ = memory.write_bytes(temp, &[text[index as usize]]);
-                    call(ctx, memory, "GDI32.dll", "GetTextExtentPoint32A", &[args[0], temp, 1, size]);
-                    let advance = memory.read_u32(size).unwrap_or(0);
-                    if dx != 0 {
-                        let _ = memory.write_u32(dx + index * 4, advance);
+            let measured = crate::win32::ttfont::wide_advances(ctx, args[0], &units, wide);
+            let (advances, height) = match measured {
+                Some(found) => found,
+                None => {
+                    // The bitmap face's: each character's extent.
+                    let text = unicode::wide_to_ansi(&units);
+                    let temp = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 16).unwrap_or(0);
+                    let size = temp + text.len() as u32 + 4;
+                    let mut advances = Vec::with_capacity(text.len());
+                    let mut height = 0;
+                    for &byte in &text {
+                        let _ = memory.write_bytes(temp, &[byte]);
+                        call(ctx, memory, "GDI32.dll", "GetTextExtentPoint32A", &[args[0], temp, 1, size]);
+                        advances.push(memory.read_u32(size).unwrap_or(0) as i32);
+                        height = memory.read_u32(size + 4).unwrap_or(0) as i32;
                     }
+                    if text.is_empty() {
+                        call(ctx, memory, "GDI32.dll", "GetTextExtentPoint32A", &[args[0], temp, 0, size]);
+                        height = memory.read_u32(size + 4).unwrap_or(0) as i32;
+                    }
+                    ctx.shared.borrow_mut().heap.free(temp);
+                    (advances, height)
                 }
-                // nGlyphs at 28 and nMaxFit at 32.
-                let _ = memory.write_u32(args[4] + 28, text.len() as u32);
-                let _ = memory.write_u32(args[4] + 32, text.len() as u32);
+            };
+            let placement = character_placement(&advances, args[3] as i32, args[5]);
+            if args[4] != 0 {
+                placement.write(memory, args[4]);
             }
-            ctx.shared.borrow_mut().heap.free(temp);
-            (height << 16) | (width & 0xFFFF)
+            ((height as u32) << 16) | (placement.width as u32 & 0xFFFF)
         }
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
+}
+
+/// GCP_MAXEXTENT: GetCharacterPlacement stops at the characters that fit
+/// nMaxExtent.
+const GCP_MAXEXTENT: u32 = 0x0010_0000;
+
+/// What GetCharacterPlacement reports of text: each code unit's advance
+/// (lpDx), where each starts (lpCaretPos), how many fit (nMaxFit) and the
+/// width of those.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub dx: Vec<i32>,
+    pub carets: Vec<i32>,
+    pub fit: usize,
+    pub width: i32,
+}
+
+/// The placement of characters of these advances, cut at `max_extent`
+/// with GCP_MAXEXTENT.
+pub fn character_placement(advances: &[i32], max_extent: i32, flags: u32) -> Placement {
+    let mut fit = advances.len();
+    if flags & GCP_MAXEXTENT != 0 && max_extent >= 0 {
+        let mut sum = 0;
+        fit = advances.iter().take_while(|&&a| {
+            sum += a;
+            sum <= max_extent
+        }).count();
+    }
+    let dx = advances[..fit].to_vec();
+    let mut carets = Vec::with_capacity(fit);
+    let mut at = 0;
+    for a in &dx {
+        carets.push(at);
+        at += a;
+    }
+    Placement { dx, carets, fit, width: at }
+}
+
+/// GCP_RESULTS in the process's layout: lStructSize, lpOutString,
+/// lpOrder, lpDx, lpCaretPos, lpClass, lpGlyphs, nGlyphs, nMaxFit (36
+/// bytes, 64 in a 64-bit process).
+pub const GCP_RESULTS: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::{D, P};
+    crate::win32::x64::Layout::new(&[D, P, P, P, P, P, P, D, D])
+};
+
+impl Placement {
+    /// Into a GCP_RESULTS: lpDx, lpCaretPos, nGlyphs and nMaxFit.
+    pub fn write(&self, memory: &mut dyn GuestMemory, results: u32) {
+        let view = crate::win32::x64::View::new(memory, &GCP_RESULTS, results);
+        let dx = view.get32(memory, 3);
+        let carets = view.get32(memory, 4);
+        let ints = |values: &[i32]| values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        if dx != 0 {
+            let _ = memory.write_bytes(dx, &ints(&self.dx));
+        }
+        if carets != 0 {
+            let _ = memory.write_bytes(carets, &ints(&self.carets));
+        }
+        view.set(memory, 7, self.fit as u32);
+        view.set(memory, 8, self.fit as u32);
+    }
 }
 
 /// A message from a module's message table (RT_MESSAGETABLE, resource 1):

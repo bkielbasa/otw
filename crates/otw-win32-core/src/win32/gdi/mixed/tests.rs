@@ -1,0 +1,362 @@
+//! Wide text in the stock System font with characters it lacks (#708):
+//! the IDLIST guest's TextOutW lines ("Żółw ąę.txt") were drawn whole in
+//! DejaVu Sans, so a window's lines switched fonts line by line.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+use crate::{kernel::pe::ImportName, win32::nt6::testing::Sparse};
+
+const W: i32 = 160;
+const H: i32 = 40;
+
+fn call(ctx: &ApiContext, memory: &mut Sparse, dll: &str, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
+        .unwrap_or_else(|| panic!("{name} not handled"))
+        .value
+}
+
+fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+    call(ctx, memory, "GDI32.dll", name, args)
+}
+
+/// A white 160 × 40 memory DC with the stock System font, the IDLIST
+/// guest's window font.
+fn system_dc(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+    let _ = memory.write_bytes(0x100, b"DISPLAY\0");
+    let screen = gdi(ctx, memory, "CreateDCA", &[0x100, 0, 0, 0]);
+    let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[screen]);
+    let bitmap = gdi(ctx, memory, "CreateCompatibleBitmap", &[screen, W as u32, H as u32]);
+    gdi(ctx, memory, "SelectObject", &[hdc, bitmap]);
+    let font = gdi(ctx, memory, "GetStockObject", &[13]);
+    gdi(ctx, memory, "SelectObject", &[hdc, font]);
+    white(ctx, memory, hdc);
+    hdc
+}
+
+fn white(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) {
+    gdi(ctx, memory, "PatBlt", &[hdc, 0, 0, W as u32, H as u32, 0x00FF_0062]);
+    gdi(ctx, memory, "SetBkMode", &[hdc, 1]);
+}
+
+fn wide(memory: &mut Sparse, va: u32, text: &str) -> u32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let bytes: Vec<u8> = units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect();
+    let _ = memory.write_bytes(va, &bytes);
+    units.len() as u32
+}
+
+fn i32s(memory: &mut Sparse, va: u32, n: usize) -> Vec<i32> {
+    memory.read_bytes(va, n * 4).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+fn shot(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> Vec<u32> {
+    (0..W * H).map(|i| gdi(ctx, memory, "GetPixel", &[hdc, (i % W) as u32, (i / W) as u32])).collect()
+}
+
+/// The pixels of columns `x0..x1`.
+fn columns(shot: &[u32], x0: i32, x1: i32) -> Vec<u32> {
+    (0..H).flat_map(|y| (x0..x1).map(move |x| (y, x))).map(|(y, x)| shot[(y * W + x) as usize]).collect()
+}
+
+fn inked(pixels: &[u32]) -> usize {
+    pixels.iter().filter(|&&p| p != 0xFFFFFF).count()
+}
+
+/// Whether the fonts GDI reads (`fonts::db`) are OTW's set, with the
+/// linked fonts: OTW_FONT_DIRS may name a host's DejaVu and Liberation
+/// alone.
+fn linked_fonts_present() -> bool {
+    let db = crate::win32::fonts::db();
+    let ok = ["DejaVu Sans", "Droid Sans Fallback", "Noto Emoji"].iter().all(|f| db.family_index(f).is_some());
+    if !ok {
+        eprintln!("skipping: the fonts folder lacks OTW's linked fonts");
+    }
+    ok
+}
+
+/// Whether DejaVu Sans, which the characters a bitmap face lacks come
+/// from first, is there.
+fn dejavu_present() -> bool {
+    let ok = crate::win32::fonts::db().family_index(FIRST).is_some();
+    if !ok {
+        eprintln!("skipping: no DejaVu Sans");
+    }
+    ok
+}
+
+fn face() -> &'static FontFace {
+    gfx::system_face()
+}
+
+#[test]
+fn the_bitmap_faces_have_the_code_pages_characters_alone() {
+    assert_eq!(bitmap_byte('A' as u32), Some(b'A'));
+    assert_eq!(bitmap_byte(0xF3), Some(0xF3)); // ó
+    assert_eq!(bitmap_byte(0x017D), Some(0x8E)); // Ž, Windows-1252's
+    assert_eq!(bitmap_byte(0x017B), None); // Ż
+    assert_eq!(bitmap_byte(0x0142), None); // ł
+    assert_eq!(bitmap_byte(0x1F600), None); // 😀
+    assert_eq!(bitmap_byte(0xFEFF), None);
+    assert!(!lacks(&"Caf\u{E9} \u{2026}".encode_utf16().collect::<Vec<_>>()));
+    assert!(lacks(&"\u{17B}\u{F3}\u{142}w".encode_utf16().collect::<Vec<_>>()));
+}
+
+#[test]
+fn a_line_keeps_the_face_for_what_it_has_and_links_the_rest_character_by_character() {
+    if !linked_fonts_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let face = face();
+    let lf = LogFont::named(b"System", 16, 700);
+    let units: Vec<u16> = "Żółw ąę 😀 漢字".encode_utf16().collect();
+    let mixed = layout(&ctx, face, &lf, 0, &units);
+    let family = |p: &Piece| match p {
+        Piece::Bitmap(_) => "bitmap".to_string(),
+        Piece::Outline { font, .. } => mixed.fonts[*font].face.family.clone(),
+        Piece::Nothing => "nothing".to_string(),
+    };
+    let families: Vec<String> = mixed.pieces.iter().map(family).collect();
+    let expected = [
+        "DejaVu Sans", "bitmap", "DejaVu Sans", "bitmap", "bitmap", // "Żółw "
+        "DejaVu Sans", "DejaVu Sans", "bitmap", // "ąę "
+        "Noto Emoji", "bitmap", // "😀 ": one piece for the pair
+        "Droid Sans Fallback", "Droid Sans Fallback", // "漢字"
+    ];
+    assert_eq!(families, expected);
+    assert_eq!(mixed.starts[8..10], [8, 10]);
+    // The face's own advances for its characters; the TrueType ones in
+    // the face's cell, at about its size.
+    assert_eq!(mixed.advances[1], face.advance(0xF3));
+    assert_eq!(mixed.advances[3], face.advance(b'w'));
+    for k in [0, 2, 5, 6, 8, 10, 11] {
+        let Piece::Outline { glyph, .. } = mixed.pieces[k] else { panic!() };
+        assert_ne!(glyph, 0, "piece {k} has a glyph");
+        assert!(mixed.advances[k] > 3 && mixed.advances[k] <= face.height + 2, "piece {k}: {}", mixed.advances[k]);
+    }
+    // DejaVu Sans bold, as the System face is bold, a cell of its height.
+    let dejavu = &mixed.fonts[0];
+    assert_eq!(dejavu.face.family, "DejaVu Sans");
+    assert!(dejavu.face.weight >= 700 || dejavu.bold);
+    assert_eq!(dejavu.text_metrics().height, face.height);
+    // Per code unit: the pair's second unit adds nothing.
+    let per_unit = mixed.unit_advances();
+    assert_eq!(per_unit.len(), units.len());
+    assert_eq!(per_unit[9], 0);
+    assert_eq!(per_unit.iter().sum::<i32>(), mixed.width());
+}
+
+#[test]
+fn text_out_w_draws_the_faces_letters_as_the_face_and_the_rest_between_them() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    // The face's own "w w", for its pixels.
+    let _ = memory.write_bytes(0x680, b"w w");
+    gdi(&ctx, &mut memory, "TextOutA", &[hdc, 2, 2, 0x680, 3]);
+    let plain = shot(&ctx, &mut memory, hdc);
+    let w = face().advance(b'w');
+    let first_w = columns(&plain, 2, 2 + w);
+    assert!(inked(&first_w) > 0);
+    // "wŻw": the first 'w' as the face draws it, Ż after it, and the
+    // second 'w' as the face draws it after Ż's advance.
+    white(&ctx, &mut memory, hdc);
+    let n = wide(&mut memory, 0x600, "wŻw");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]), 1);
+    let [width, height] = i32s(&mut memory, 0x700, 2)[..] else { panic!() };
+    assert_eq!(height, face().height);
+    let z = width - 2 * w;
+    assert!(z > 4 && z < 16, "Ż is {z} wide");
+    assert_eq!(gdi(&ctx, &mut memory, "TextOutW", &[hdc, 2, 2, 0x600, n]), 1);
+    let mixed = shot(&ctx, &mut memory, hdc);
+    assert_eq!(columns(&mixed, 2, 2 + w), first_w, "the first w is the face's");
+    assert_eq!(columns(&mixed, 2 + w + z, 2 + 2 * w + z), first_w, "the second w is the face's, after Ż");
+    let zed = columns(&mixed, 2 + w, 2 + w + z);
+    assert!(inked(&zed) > 8, "Ż is drawn");
+    assert!(zed.iter().any(|&p| p != 0 && p != 0xFFFFFF), "smoothed");
+    // Not past the measured width, nor above the cell.
+    assert_eq!(inked(&columns(&mixed, 2 + width, W)), 0);
+    // Ż's dot reaches above the face's 'w', its foot on the same baseline.
+    let rows = |pixels: &[u32], cols: i32| -> (usize, usize) {
+        let inked_rows: Vec<usize> = (0..H as usize).filter(|&y| pixels[y * cols as usize..(y + 1) * cols as usize].iter().any(|&p| p != 0xFFFFFF)).collect();
+        (inked_rows[0], *inked_rows.last().unwrap())
+    };
+    let (w_top, w_bottom) = rows(&first_w, w);
+    let (z_top, z_bottom) = rows(&zed, z);
+    assert!(z_top < w_top, "Ż rises above w: {z_top} vs {w_top}");
+    assert!(z_bottom.abs_diff(w_bottom) <= 1, "one baseline: {z_bottom} vs {w_bottom}");
+    // ExtTextOutW draws it the same.
+    white(&ctx, &mut memory, hdc);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 2, 2, 0, 0, 0x600, n, 0]);
+    assert!(shot(&ctx, &mut memory, hdc) == mixed, "ExtTextOutW draws as TextOutW");
+}
+
+#[test]
+fn extents_and_placement_are_the_drawn_advances() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    let text = "Ab Ż😀漢";
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let expected = layout(&ctx, face(), &LogFont::named(b"System", 16, 700), 0, &units).unit_advances();
+    let n = wide(&mut memory, 0x600, text);
+    // GetTextExtentExPointW: the running sums, and what fits.
+    let max = expected[..4].iter().sum::<i32>();
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointW", &[hdc, 0x600, n, max as u32, 0x780, 0x800, 0x700]), 1);
+    let mut sums = Vec::new();
+    let mut at = 0;
+    for a in &expected {
+        at += a;
+        sums.push(at);
+    }
+    assert_eq!(i32s(&mut memory, 0x800, units.len()), sums);
+    assert_eq!(i32s(&mut memory, 0x780, 1), [4]);
+    assert_eq!(i32s(&mut memory, 0x700, 2), [at, face().height]);
+    // GetCharacterPlacementW: lpDx per code unit (the pair's second
+    // none), lpCaretPos, and the extent it returns.
+    let results = 0x900;
+    let mut gcp = vec![0u8; 36];
+    gcp[0..4].copy_from_slice(&36u32.to_le_bytes());
+    gcp[12..16].copy_from_slice(&0xA00u32.to_le_bytes());
+    gcp[16..20].copy_from_slice(&0xB00u32.to_le_bytes());
+    gcp[28..32].copy_from_slice(&(n).to_le_bytes());
+    let _ = memory.write_bytes(results, &gcp);
+    let value = gdi(&ctx, &mut memory, "GetCharacterPlacementW", &[hdc, 0x600, n, 0, results, 0]);
+    assert_eq!(value, ((face().height as u32) << 16) | at as u32);
+    assert_eq!(i32s(&mut memory, 0xA00, units.len()), expected);
+    assert_eq!(i32s(&mut memory, 0xB00, units.len())[..2], [0, expected[0]]);
+    assert_eq!(memory.read_u32(results + 32), Some(n));
+}
+
+#[test]
+fn character_placement_cuts_at_the_maximum_extent() {
+    let all = crate::win32::misc::character_placement(&[5, 7, 0, 9], 0, 0);
+    assert_eq!((all.dx.clone(), all.carets.clone(), all.fit, all.width), (vec![5, 7, 0, 9], vec![0, 5, 12, 12], 4, 21));
+    let cut = crate::win32::misc::character_placement(&[5, 7, 0, 9], 13, 0x0010_0000);
+    assert_eq!((cut.fit, cut.width), (3, 12));
+}
+
+#[test]
+fn character_placement_fills_a_64_bit_process_gcp_results() {
+    // MIXTEXT.EXE (64-bit) found its lpDx empty: GCP_RESULTS' pointers are
+    // 8 bytes there, lpDx at 24 and lpCaretPos at 32.
+    use crate::win32::misc::{character_placement, GCP_RESULTS};
+    assert_eq!((GCP_RESULTS.size(false), GCP_RESULTS.size(true)), (36, 64));
+    let mut memory = Sparse::new(8);
+    let results = 0x900;
+    let _ = memory.write_bytes(results + 24, &0xA00u64.to_le_bytes());
+    let _ = memory.write_bytes(results + 32, &0xB00u64.to_le_bytes());
+    character_placement(&[5, 7], 0, 0).write(&mut memory, results);
+    assert_eq!(i32s(&mut memory, 0xA00, 2), [5, 7]);
+    assert_eq!(i32s(&mut memory, 0xB00, 2), [0, 5]);
+    assert_eq!(i32s(&mut memory, results + 56, 2), [2, 2]);
+}
+
+#[test]
+fn lp_dx_places_the_characters_of_both_kinds() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    let _ = memory.write_bytes(0x680, b"b");
+    gdi(&ctx, &mut memory, "TextOutA", &[hdc, 60, 2, 0x680, 1]);
+    let b = face().advance(b'b');
+    let alone = columns(&shot(&ctx, &mut memory, hdc), 60, 60 + b);
+    white(&ctx, &mut memory, hdc);
+    // "Ż😀b" with lpDx 15, 30 and 0 (the pair's two make one step), 5:
+    // 'b' at 15 + 15 + 30.
+    let n = wide(&mut memory, 0x600, "Ż😀b");
+    let dx: Vec<u8> = [15i32, 30, 0, 5].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let _ = memory.write_bytes(0x700, &dx);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 15, 2, 0, 0, 0x600, n, 0x700]);
+    let drawn = shot(&ctx, &mut memory, hdc);
+    assert_eq!(columns(&drawn, 60, 60 + b), alone, "b where lpDx puts it");
+    assert!(inked(&columns(&drawn, 15, 30)) > 0 && inked(&columns(&drawn, 30, 60)) > 0, "Ż and 😀 in their cells");
+    // Nothing past the b.
+    assert_eq!(inked(&columns(&drawn, 60 + b, W)), 0);
+}
+
+#[test]
+fn a_character_no_font_has_is_a_box_not_a_question_mark() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    // A private-use character: in no font.
+    let units: Vec<u16> = "\u{E123}".encode_utf16().collect();
+    let mixed = layout(&ctx, face(), &LogFont::named(b"System", 16, 700), 0, &units);
+    assert_eq!(mixed.pieces, [Piece::Outline { font: 0, glyph: 0 }]);
+    assert!(!mixed.fonts[0].data.outline(0).is_empty(), "DejaVu Sans' missing glyph is a box");
+    let n = wide(&mut memory, 0x600, "\u{E123}");
+    gdi(&ctx, &mut memory, "TextOutW", &[hdc, 2, 2, 0x600, n]);
+    let boxed = shot(&ctx, &mut memory, hdc);
+    let _ = memory.write_bytes(0x680, b"?");
+    white(&ctx, &mut memory, hdc);
+    gdi(&ctx, &mut memory, "TextOutA", &[hdc, 2, 2, 0x680, 1]);
+    let question = shot(&ctx, &mut memory, hdc);
+    assert!(inked(&boxed) > 0 && boxed != question);
+    // A box: as many rows inked at its left edge as at its right.
+    let ink = |x: i32| (0..H).filter(|&y| boxed[(y * W + x) as usize] != 0xFFFFFF).count();
+    let xs: Vec<i32> = (0..W).filter(|&x| ink(x) > 0).collect();
+    let (left, right) = (xs[0], *xs.last().unwrap());
+    assert!(ink(left) >= 6 && ink(left).abs_diff(ink(right)) <= 2, "edges {} and {}", ink(left), ink(right));
+}
+
+#[test]
+fn draw_text_w_measures_and_draws_lines_with_the_rest_linked() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    let user = |memory: &mut Sparse, name: &str, args: &[u32]| call(&ctx, memory, "USER32.dll", name, args);
+    let rect = |memory: &mut Sparse, r: [i32; 4]| {
+        let bytes: Vec<u8> = r.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = memory.write_bytes(0x900, &bytes);
+    };
+    let n = wide(&mut memory, 0x600, "żółw ąę");
+    gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]);
+    let width = i32s(&mut memory, 0x700, 1)[0];
+    rect(&mut memory, [0, 0, W, H]);
+    assert_eq!(user(&mut memory, "DrawTextW", &[hdc, 0x600, n, 0x900, 0x420]), face().height as u32); // DT_CALCRECT | DT_SINGLELINE
+    assert_eq!(i32s(&mut memory, 0x900, 4), [0, 0, width, face().height]);
+    // Drawn as TextOutW draws it at the rectangle's corner.
+    rect(&mut memory, [3, 4, W, H]);
+    user(&mut memory, "DrawTextW", &[hdc, 0x600, n, 0x900, 0x20]);
+    let drawn = shot(&ctx, &mut memory, hdc);
+    white(&ctx, &mut memory, hdc);
+    gdi(&ctx, &mut memory, "TextOutW", &[hdc, 3, 4, 0x600, n]);
+    assert!(shot(&ctx, &mut memory, hdc) == drawn, "DrawTextW draws as TextOutW");
+    assert!(inked(&drawn) > 0);
+}
+
+#[test]
+fn wide_text_the_face_has_is_drawn_as_its_ansi_text() {
+    // "Café…": past Latin-1 (the ellipsis) but all the face's own.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    let n = wide(&mut memory, 0x600, "Caf\u{E9}\u{2026}");
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 2, 2, 0, 0, 0x600, n, 0]);
+    let drawn = shot(&ctx, &mut memory, hdc);
+    white(&ctx, &mut memory, hdc);
+    let bytes = unicode::wide_to_ansi(&"Caf\u{E9}\u{2026}".encode_utf16().collect::<Vec<_>>());
+    let _ = memory.write_bytes(0x680, &bytes);
+    gdi(&ctx, &mut memory, "TextOutA", &[hdc, 2, 2, 0x680, bytes.len() as u32]);
+    assert!(shot(&ctx, &mut memory, hdc) == drawn);
+}
