@@ -3248,6 +3248,25 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     crate::win32::unicode::write_wide(memory, va, &units, true);
                 } else {
                     let _ = write_cstr(memory, va, &crate::win32::unicode::ansi_per_unit(&units));
+        // LB_GETITEMRECT: the item's row across the client area (#859:
+        // 0 0 129 16 for the first of a list 129 wide inside its bar;
+        // run 50364178613).
+        0x0198 => {
+            let rect = {
+                let shared = ctx.shared.borrow();
+                let w = shared.gui.window(hwnd)?;
+                if wparam as usize >= w.control.items.len() {
+                    return Some(err);
+                }
+                let height = lb_item_height(w);
+                let top = (wparam as i32 - w.control.top) * height;
+                Rect::new(0, top, client_size(w).0, top + height)
+            };
+            if lparam != 0 {
+                let _ = gdi::write_rect(memory, lparam, rect);
+            }
+            1
+        }
                 }
             }
             1
@@ -3605,16 +3624,17 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
         );
         p.sunken(field);
         if kind != 1 {
-            let button = Rect::new(cw - 18, 2, cw - 2, height - 2);
+            // (As wide as a scroll bar is thick: 17, #859.)
+            let button = Rect::new(cw - 2 - user::SCROLL_SIZE, 2, cw - 2, height - 2);
             p.fill(button, sys_color(15));
             p.raised_button(button);
-            let cx = button.left + 7;
+            let cx = button.left + button.width() / 2 - 1;
             let cy = button.top + button.height() / 2 - 1;
             for i in 0..4 {
                 p.hline(cx - 3 + i, cx + 4 - i, cy + i, 0);
             }
         }
-        let inner = Rect::new(3, 3, cw - 20, height - 3);
+        let inner = Rect::new(3, 3, cw - 3 - user::SCROLL_SIZE, height - 3);
         // The text stays out of the button.
         let narrowed = p.clip.intersect_rect(&p.device(Rect::new(0, 0, inner.right, height)));
         p.clip = narrowed;
@@ -3653,7 +3673,7 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
             dc.attrs.text_color = gfx::rgb_to_colorref(color);
         }
-        let field = Rect::new(4, 0, cw - 20, height);
+        let field = Rect::new(4, 0, cw - 3 - user::SCROLL_SIZE, height);
         if crate::win32::uxtheme::themed(ctx) {
             // comctl32 version 6's combo: DT_SINGLELINE | DT_VCENTER |
             // DT_NOPREFIX.
@@ -3918,7 +3938,7 @@ fn combo_proc(
             // its list from the button only: the field takes typing.
             let width = ctx.shared.borrow().gui.window(hwnd).map(|w| client_size(w).0).unwrap_or(0);
             let x = (lparam & 0xFFFF) as i16 as i32;
-            let on_field = window_style(ctx, hwnd) & 0x3 == 2 && x < width - 18;
+            let on_field = window_style(ctx, hwnd) & 0x3 == 2 && x < width - 2 - user::SCROLL_SIZE;
             if window_style(ctx, hwnd) & 0x3 != 1 && !on_field {
                 combo_dropdown(ctx, memory, hwnd);
             }
@@ -4064,7 +4084,13 @@ fn scrollbar_proc(
                 let (cw, ch) = client_size(&window);
                 let (min, max, pos, page) = window.scroll[0];
                 with_client(ctx, hwnd, |p| {
-                    user::draw_scroll_bar(p, Rect::new(0, 0, cw, ch), vertical, min, max, pos, page)
+                    if size_box {
+                        let area = Rect::new(0, 0, cw, ch);
+                        p.fill(area, crate::win32::theme::SCROLL_TRACK);
+                        crate::win32::theme::size_grip(p, area, crate::win32::theme::TEXT_DIM);
+                    } else {
+                        user::draw_scroll_bar_arrows(p, Rect::new(0, 0, cw, ch), vertical, min, max, pos, page, window.scroll_disabled[0])
+                    }
                 });
             }
             user::end_paint(ctx, hwnd, hdc);
@@ -4220,6 +4246,9 @@ pub(crate) fn rich_edit_proc(
                 w.props.retain(|(name, _)| name != RICH_BACKGROUND);
                 if let Some(color) = color {
                     w.props.push((RICH_BACKGROUND.into(), color));
+                // (A size box, SBS_SIZEBOX or SBS_SIZEGRIP, is the corner
+                // between two bars with its grip: #859.)
+                let size_box = window.style & (user::scrollinfo::SBS_SIZEBOX | user::scrollinfo::SBS_SIZEGRIP) != 0;
                 }
                 previous
             });
@@ -4273,6 +4302,11 @@ fn streamed_text(format: u32, data: Vec<u8>) -> Vec<u8> {
 /// colour and style tables and `{\* ...}` destinations skipped.
 pub fn rtf_text(rtf: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
+            // (An arrow EnableScrollBar disabled scrolls nothing, #859.)
+            let disabled = window.scroll_disabled[0];
+            if disabled == user::ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {
+                return 0;
+            }
     let mut skip_depth: Option<usize> = None;
     let mut depth = 0usize;
     let mut i = 0;

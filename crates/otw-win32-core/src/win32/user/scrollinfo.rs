@@ -24,6 +24,7 @@ const OBJID_CLIENT: u32 = 0xFFFF_FFFC;
 const OBJID_VSCROLL: u32 = 0xFFFF_FFFB;
 const OBJID_HSCROLL: u32 = 0xFFFF_FFFA;
 const STATE_SYSTEM_INVISIBLE: u32 = 0x8000;
+const STATE_SYSTEM_UNAVAILABLE: u32 = 1;
 /// The least a thumb with a page is long.
 const THUMB_LEAST: i32 = 8;
 
@@ -53,6 +54,39 @@ pub fn thumb(length: i32, thickness: i32, min: i32, max: i32, pos: i32, page: u3
     (arrow + offset, arrow + offset + size)
 }
 
+/// Where a scroll bar control made with the rectangle `rect` (x, y,
+/// width, height) is, by its SBS_ styles: as thick as a bar is
+/// (SM_CXVSCROLL, SM_CYHSCROLL) along the rectangle's left or top edge
+/// (SBS_LEFTALIGN, SBS_TOPALIGN: 2) or its right or bottom one
+/// (SBS_RIGHTALIGN, SBS_BOTTOMALIGN: 4); a size box (SBS_SIZEBOX 8,
+/// SBS_SIZEGRIP 0x10) that square in the rectangle's top left
+/// (SBS_SIZEBOXTOPLEFTALIGN) or bottom right corner
+/// (SBS_SIZEBOXBOTTOMRIGHTALIGN); else the rectangle. Windows (#859,
+/// run 50364178613), of one made 100 x 100 at 200,40: SBS_VERT |
+/// SBS_RIGHTALIGN 283..300 by 40..140, SBS_VERT | SBS_LEFTALIGN
+/// 200..217, SBS_HORZ | SBS_BOTTOMALIGN 200..300 by 123..140, a size box
+/// 283..300 by 123..140 or 200..217 by 40..57.
+pub fn control_rect(style: u32, rect: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    const SBS_VERT: u32 = 1;
+    const NEAR: u32 = 2;
+    const FAR: u32 = 4;
+    let (x, y, width, height) = rect;
+    let size_box = style & (SBS_SIZEBOX | SBS_SIZEGRIP) != 0;
+    let near = style & NEAR != 0;
+    if style & (NEAR | FAR) == 0 {
+        return rect;
+    }
+    let column = |x: i32, width: i32| if near { (x, SCROLL_SIZE) } else { (x + width - SCROLL_SIZE, SCROLL_SIZE) };
+    let (across, along) = (size_box || style & SBS_VERT != 0, size_box || style & SBS_VERT == 0);
+    let (x, width) = if across { column(x, width) } else { (x, width) };
+    let (y, height) = if along { column(y, height) } else { (y, height) };
+    (x, y, width, height)
+}
+
+/// A scroll bar control that is a size box.
+pub const SBS_SIZEBOX: u32 = 8;
+pub const SBS_SIZEGRIP: u32 = 0x10;
+
 /// What GetScrollBarInfo says of one bar.
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub struct BarInfo {
@@ -68,8 +102,8 @@ pub struct BarInfo {
 pub fn bar_info(window: &GuestWindow, origin: (i32, i32), object: u32) -> Option<BarInfo> {
     let control = window.class.eq_ignore_ascii_case("ScrollBar");
     let absent = BarInfo { states: [STATE_SYSTEM_INVISIBLE, 0, 0, 0, 0, 0], ..BarInfo::default() };
-    let (rect, vertical, scroll) = match object {
-        OBJID_CLIENT if control => ((0, 0, window.width, window.height), window.style & 1 != 0, window.scroll[0]),
+    let (rect, vertical, scroll, disabled) = match object {
+        OBJID_CLIENT if control => ((0, 0, window.width, window.height), window.style & 1 != 0, window.scroll[0], window.scroll_disabled[0]),
         OBJID_CLIENT => return None,
         OBJID_HSCROLL | OBJID_VSCROLL => {
             let vertical = object == OBJID_VSCROLL;
@@ -78,7 +112,7 @@ pub fn bar_info(window: &GuestWindow, origin: (i32, i32), object: u32) -> Option
             }
             let (v, h, _) = rtl::scroll_bar_rects(window, window.style);
             let Some(r) = (if vertical { v } else { h }) else { return Some(absent) };
-            ((r.left, r.top, r.right, r.bottom), vertical, window.scroll[usize::from(vertical)])
+            ((r.left, r.top, r.right, r.bottom), vertical, window.scroll[usize::from(vertical)], window.scroll_disabled[usize::from(vertical)])
         }
         _ => return None,
     };
@@ -94,6 +128,29 @@ pub fn bar_info(window: &GuestWindow, origin: (i32, i32), object: u32) -> Option
     }
     if room && thumb.1 == length - line_button {
         states[4] = STATE_SYSTEM_INVISIBLE;
+    }
+    // Arrows EnableScrollBar disabled: the button and the part between
+    // it and the thumb say unavailable (and no longer invisible); with
+    // both, the bar too. The thumb says 0. A bar with nothing to scroll
+    // that is there all the same (SIF_DISABLENOSCROLL, a list box's
+    // LBS_DISABLENOSCROLL, a multiline edit's) and a disabled scroll bar
+    // control say what a bar with both arrows disabled does. (#859: run
+    // 50364178613.)
+    let empty = super::scroll_range_empty(min, max, page);
+    let disabled = if empty || (control && window.disabled) { super::ESB_DISABLE_BOTH } else { disabled };
+    // (A bar with nothing to scroll says its thumb is the track but a
+    // pixel: 16..65 of a bar 83 long, 16..78 of one 96 long.)
+    let thumb = if empty && room { (line_button - 1, length - line_button - 1) } else { thumb };
+    if disabled & 1 != 0 {
+        states[1] = STATE_SYSTEM_UNAVAILABLE;
+        states[2] = STATE_SYSTEM_UNAVAILABLE;
+    }
+    if disabled & 2 != 0 {
+        states[4] = STATE_SYSTEM_UNAVAILABLE;
+        states[5] = STATE_SYSTEM_UNAVAILABLE;
+    }
+    if disabled == super::ESB_DISABLE_BOTH {
+        states[0] = STATE_SYSTEM_UNAVAILABLE;
     }
     Some(BarInfo { rect: (rect.0 + origin.0, rect.1 + origin.1, rect.2 + origin.0, rect.3 + origin.1), line_button, thumb, states })
 }
@@ -164,6 +221,97 @@ mod tests {
         assert_eq!(bar_info(&moved, (0, 0), OBJID_HSCROLL).unwrap().states, [0; 6]);
         moved.scroll[0].2 = 91;
         assert_eq!(bar_info(&moved, (0, 0), OBJID_HSCROLL).unwrap().states, [0, 0, 0, 0, STATE_SYSTEM_INVISIBLE, 0]);
+    }
+
+    /// #859: Windows' bars are 17 thick (SM_CXVSCROLL, SM_CYHSCROLL and
+    /// the arrows' and thumbs' metrics all say 17: run 50364178613), and
+    /// a 150 x 100 child with both has a client area 133 x 83, its
+    /// horizontal bar `10 123 143 140` in a window at 10,40 (runs
+    /// 50324295889 and 50333635996).
+    #[test]
+    fn bars_are_17_thick() {
+        assert_eq!(SCROLL_SIZE, 17);
+        for index in [2, 3, 9, 10, 20, 21] {
+            assert_eq!(super::super::system_metric(index, 1024, 768), 17, "SM_ {index}");
+        }
+        let w = window("MirrorCtl", super::super::WS_CHILD | WS_HSCROLL | WS_VSCROLL);
+        assert_eq!(super::super::client_size(&w), (133, 83));
+        let h = bar_info(&w, (10, 40), OBJID_HSCROLL).unwrap();
+        assert_eq!((h.rect, h.line_button, h.thumb), ((10, 123, 143, 140), 17, (17, 27)));
+        let v = bar_info(&w, (10, 40), OBJID_VSCROLL).unwrap();
+        assert_eq!((v.rect, v.line_button, v.thumb), ((143, 40, 160, 123), 17, (17, 25)));
+    }
+
+    /// #859: what GetScrollBarInfo says of a bar EnableScrollBar
+    /// disabled (run 50364178613; the thumb at 45 of 0..100): after
+    /// ESB_DISABLE_LTUP `0 1 1 0 0 0`, after ESB_DISABLE_RTDN on top of
+    /// it `1 1 1 0 1 1`, as after ESB_DISABLE_BOTH, and `0 0 0 0 0 0`
+    /// again after ESB_ENABLE_BOTH; the thumb's place stays.
+    #[test]
+    fn disabled_arrows_say_unavailable() {
+        use super::super::enable_scroll_bar_arrows as enable;
+        const U: u32 = STATE_SYSTEM_UNAVAILABLE;
+        let mut w = window("MirrorCtl", super::super::WS_CHILD | WS_HSCROLL | WS_VSCROLL);
+        w.scroll[0].2 = 45;
+        let states = |w: &GuestWindow| bar_info(w, (0, 0), OBJID_HSCROLL).unwrap().states;
+        w.scroll_disabled[0] = enable(0, 1);
+        assert_eq!(states(&w), [0, U, U, 0, 0, 0], "ESB_DISABLE_LTUP");
+        assert_eq!(enable(1, 1), 1, "the same again changes nothing: EnableScrollBar says 0");
+        w.scroll_disabled[0] = enable(1, 2);
+        assert_eq!(states(&w), [U, U, U, 0, U, U], "ESB_DISABLE_RTDN after it: the whole bar");
+        assert_eq!(bar_info(&w, (0, 0), OBJID_HSCROLL).unwrap().thumb, (61, 71), "the thumb where it was");
+        assert_eq!(bar_info(&w, (0, 0), OBJID_VSCROLL).unwrap().states, [0, 0, STATE_SYSTEM_INVISIBLE, 0, 0, 0], "the other bar as it was");
+        w.scroll_disabled[0] = enable(3, 0);
+        assert_eq!(states(&w), [0; 6], "ESB_ENABLE_BOTH");
+        assert_eq!(enable(0, 3), 3, "ESB_DISABLE_BOTH");
+        // At the start the part before the thumb says unavailable, not
+        // invisible (the horizontal bar disabled: `1 1 1 0 1 1`).
+        w.scroll[0].2 = 0;
+        w.scroll_disabled[0] = 3;
+        assert_eq!(states(&w), [U, U, U, 0, U, U]);
+    }
+
+    /// #859: a bar kept though its page holds its whole range
+    /// (SIF_DISABLENOSCROLL: 0..5 with a page of 10; a
+    /// LBS_DISABLENOSCROLL list box with one item; a multiline edit's
+    /// bars) says `1 1 1 0 1 1`, and so does a disabled scroll bar
+    /// control (EnableWindow(FALSE), or EnableScrollBar(SB_CTL,
+    /// ESB_DISABLE_BOTH), which disables the window). Run 50364178613.
+    #[test]
+    fn a_bar_with_nothing_to_scroll_and_a_disabled_control_say_unavailable() {
+        const U: u32 = STATE_SYSTEM_UNAVAILABLE;
+        let mut w = window("MirrorCtl", super::super::WS_CHILD | WS_VSCROLL);
+        w.scroll[1] = (0, 5, 0, 10);
+        assert_eq!(bar_info(&w, (0, 0), OBJID_VSCROLL).unwrap().states, [U, U, U, 0, U, U]);
+        w.scroll[1] = (0, 100, 0, 10);
+        assert_eq!(bar_info(&w, (0, 0), OBJID_VSCROLL).unwrap().states, [0, 0, STATE_SYSTEM_INVISIBLE, 0, 0, 0], "0..100 again");
+        assert!(super::super::scroll_range_empty(0, 0, 6) && super::super::scroll_range_empty(0, 9, 10) && !super::super::scroll_range_empty(0, 10, 10) && !super::super::scroll_range_empty(0, 100, 0));
+        let mut bar = window("ScrollBar", super::super::WS_CHILD | 1);
+        bar.width = 17;
+        bar.scroll[0].2 = 45;
+        assert_eq!(bar_info(&bar, (0, 0), OBJID_CLIENT).unwrap().states, [0; 6]);
+        bar.scroll_disabled[0] = 1;
+        assert_eq!(bar_info(&bar, (0, 0), OBJID_CLIENT).unwrap().states, [0, U, U, 0, 0, 0], "EnableScrollBar(SB_CTL, ESB_DISABLE_LTUP)");
+        bar.scroll_disabled[0] = 0;
+        bar.disabled = true;
+        let info = bar_info(&bar, (0, 0), OBJID_CLIENT).unwrap();
+        assert_eq!((info.states, info.thumb), ([U, U, U, 0, U, U], (46, 54)), "EnableWindow(FALSE)");
+    }
+
+    /// #859 (run 50364178613): scroll bar controls made 100 x 100 at
+    /// 200,40 with the alignment styles, and size boxes.
+    #[test]
+    fn aligned_scroll_bar_controls_are_17_thick_at_their_edge() {
+        let made = (200, 40, 100, 100);
+        assert_eq!(control_rect(1 | 4, made), (283, 40, 17, 100), "SBS_VERT | SBS_RIGHTALIGN");
+        assert_eq!(control_rect(1 | 2, made), (200, 40, 17, 100), "SBS_VERT | SBS_LEFTALIGN");
+        assert_eq!(control_rect(4, made), (200, 123, 100, 17), "SBS_HORZ | SBS_BOTTOMALIGN");
+        assert_eq!(control_rect(2, made), (200, 40, 100, 17), "SBS_HORZ | SBS_TOPALIGN");
+        assert_eq!(control_rect(SBS_SIZEBOX | 4, made), (283, 123, 17, 17), "SBS_SIZEBOX | SBS_SIZEBOXBOTTOMRIGHTALIGN");
+        assert_eq!(control_rect(SBS_SIZEGRIP | 4, made), (283, 123, 17, 17), "SBS_SIZEGRIP | SBS_SIZEBOXBOTTOMRIGHTALIGN");
+        assert_eq!(control_rect(SBS_SIZEBOX | 2, made), (200, 40, 17, 17), "SBS_SIZEBOX | SBS_SIZEBOXTOPLEFTALIGN");
+        assert_eq!(control_rect(1, made), made, "no alignment: as made");
+        assert_eq!(control_rect(SBS_SIZEBOX, made), made);
     }
 
     #[test]

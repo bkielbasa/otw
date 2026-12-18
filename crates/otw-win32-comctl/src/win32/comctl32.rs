@@ -9294,7 +9294,7 @@ mod tests {
     fn an_up_down_answers_as_windows_does() {
         for ptr_size in [4, 8] {
             let (ctx, mut program, _, ud) = updown_with_edit(ptr_size, 0);
-            assert_eq!(ctx.shared.borrow().gui.window(ud).map(|w| w.width), Some(16), "{ptr_size}");
+            assert_eq!(ctx.shared.borrow().gui.window(ud).map(|w| w.width), Some(17), "{ptr_size}: as wide as a scroll bar is thick (#859)");
             assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), 0);
             assert_eq!(send(&ctx, &mut program, ud, UDM_GETRANGE, 0, 0), 100 << 16, "{ptr_size}: 100 down to 0");
             send(&ctx, &mut program, ud, UDM_SETRANGE, 0, 100);
@@ -9345,7 +9345,7 @@ mod tests {
             let (ctx, mut program, edit, ud) = updown_with_edit(ptr_size, UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS);
             assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), edit, "{ptr_size}");
             let place = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
-            assert_eq!((place(edit), place(ud)), ((10, 10, 84, 24), (92, 10, 16, 24)), "{ptr_size}");
+            assert_eq!((place(edit), place(ud)), ((10, 10, 84, 24), (92, 10, 18, 24)), "{ptr_size}: to the buddy's old edge (#859)");
             send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 10);
             send(&ctx, &mut program, ud, UDM_SETPOS32, 0, 5);
             assert_eq!(text_of(&ctx, &mut program, edit), "5");
@@ -9417,7 +9417,7 @@ mod tests {
             let ud = make(&mut program, "msctls_updown32", UDS_AUTOBUDDY | UDS_ARROWKEYS, (112, 330, 16, 20), 0x406);
             assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), margin, "{ptr_size}");
             let place = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
-            assert_eq!((place(margin), place(ud)), ((133, 330, 46, 20), (112, 330, 16, 20)), "{ptr_size}: not aligned, not moved");
+            assert_eq!((place(margin), place(ud)), ((133, 330, 46, 20), (112, 330, 17, 20)), "{ptr_size}: not aligned, not moved");
             send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 1000);
             set_text(&ctx, &mut program, margin, "0.00");
             program.take();
@@ -9525,7 +9525,7 @@ mod tests {
             let other = user::create_window(&ctx, &mut program, params);
             assert_eq!(send(&ctx, &mut program, ud, UDM_SETBUDDY, other, 0), edit);
             let place = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width)).unwrap();
-            assert_eq!((place(other), place(ud)), ((10, 50, 84), (92, 50, 16)), "{ptr_size}");
+            assert_eq!((place(other), place(ud)), ((10, 50, 84), (92, 50, 18)), "{ptr_size}");
         }
     }
 

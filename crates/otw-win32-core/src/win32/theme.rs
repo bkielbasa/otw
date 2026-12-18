@@ -233,17 +233,18 @@ pub fn scroll_bar(
     vertical: bool,
     arrow_size: i32,
     thumb: Option<(i32, i32)>,
-    enabled: bool,
+    enabled: (bool, bool),
 ) {
     p.fill(rect, SCROLL_TRACK);
-    let arrow_color = if enabled { TEXT_DIM } else { TEXT_DISABLED };
+    // (Each arrow by itself: EnableScrollBar disables one or both, #859.)
+    let arrow_color = |enabled: bool| if enabled { TEXT_DIM } else { TEXT_DISABLED };
     let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2);
     if vertical {
-        chevron(p, cx, rect.top + arrow_size / 2, 0, arrow_color);
-        chevron(p, cx, rect.bottom - arrow_size / 2 - 1, 1, arrow_color);
+        chevron(p, cx, rect.top + arrow_size / 2, 0, arrow_color(enabled.0));
+        chevron(p, cx, rect.bottom - arrow_size / 2 - 1, 1, arrow_color(enabled.1));
     } else {
-        chevron(p, rect.left + arrow_size / 2, cy, 2, arrow_color);
-        chevron(p, rect.right - arrow_size / 2 - 1, cy, 3, arrow_color);
+        chevron(p, rect.left + arrow_size / 2, cy, 2, arrow_color(enabled.0));
+        chevron(p, rect.right - arrow_size / 2 - 1, cy, 3, arrow_color(enabled.1));
     }
     if let Some((start, size)) = thumb {
         let bar = if vertical {
@@ -252,6 +253,18 @@ pub fn scroll_bar(
             Rect::sized(rect.left + start + 1, rect.top + 4, size - 2, rect.height() - 8)
         };
         rounded(p, bar, 2, SCROLL_THUMB);
+    }
+}
+
+/// A size box's grip: dots in a triangle in the bottom-right corner (a
+/// scroll bar control with SBS_SIZEBOX or SBS_SIZEGRIP, #859).
+pub fn size_grip(p: &mut Painter<'_>, rect: Rect, color: Rgb) {
+    for row in 0..3 {
+        for col in 0..=row {
+            let x = rect.right - 3 - col * 4;
+            let y = rect.bottom - 3 - (2 - row) * 4;
+            p.fill(Rect::sized(x - 1, y - 1, 2, 2), color);
+        }
     }
 }
 
@@ -308,19 +321,18 @@ mod tests {
 
     #[test]
     fn scroll_bars_are_a_dark_track_with_a_thumb() {
-        let mut surface = Surface::new(16, 100, 24);
-        scroll_bar(
-            &mut painter(&mut surface),
-            Rect::new(0, 0, 16, 100),
-            true,
-            16,
-            Some((30, 20)),
-            true,
-        );
+        let mut surface = Surface::new(17, 100, 24);
+        scroll_bar(&mut painter(&mut surface), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (true, true));
         assert_eq!(surface.get(1, 50), Some(SCROLL_TRACK));
         assert_eq!(surface.get(8, 40), Some(SCROLL_THUMB));
         assert_eq!(surface.get(8, 70), Some(SCROLL_TRACK));
         assert_eq!(surface.get(8, 7), Some(TEXT_DIM), "the up chevron");
+        // #859: an arrow EnableScrollBar disabled is drawn greyed, the
+        // other as it was.
+        scroll_bar(&mut painter(&mut surface), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (false, true));
+        assert_eq!(surface.get(8, 7), Some(TEXT_DISABLED), "the up chevron, disabled");
+        let down = (0..17).flat_map(|x| (83..100).map(move |y| (x, y))).filter(|&(x, y)| surface.get(x, y) == Some(TEXT_DIM)).count();
+        assert!(down > 0, "the down chevron stays");
     }
 
     /// WCAG contrast ratio of two colours.

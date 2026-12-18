@@ -641,6 +641,10 @@ pub struct GuestWindow {
     pub wide_props: Vec<(String, u64)>,
     /// Horizontal and vertical scroll bar state: (min, max, pos, page).
     pub scroll: [(i32, i32, i32, u32); 2],
+    /// The arrows EnableScrollBar disabled, of the horizontal and the
+    /// vertical bar (a scroll bar control's in the first): ESB_DISABLE_LTUP
+    /// 1, ESB_DISABLE_RTDN 2 (#859).
+    pub scroll_disabled: [u8; 2],
     pub font: u32,
     pub maximized: bool,
     pub minimized: bool,

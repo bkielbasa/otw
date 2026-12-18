@@ -577,12 +577,14 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     }
     // #635: the raw up-down took the EDIT made before it as its buddy
     // (UDS_AUTOBUDDY) and sits at its right over its border, the edit 16
-    // narrower (UDS_ALIGNRIGHT); each arrow asks the form (UDN_DELTAPOS:
+    // narrower (UDS_ALIGNRIGHT) and the up-down 18 wide, to the edit's old
+    // right edge (#859: Windows' is 72..90 beside an edit made 10..90,
+    // run 50366315121 of the windows-oracle); each arrow asks the form (UDN_DELTAPOS:
     // the value, the step), shows the value in the edit
     // (UDS_SETBUDDYINT) and tells the form (WM_VSCROLL SB_THUMBPOSITION,
     // then SB_ENDSCROLL at the release).
     assert_eq!(places.get("udedit"), Some(&[774, 322, 64, 24]), "{report}");
-    assert_eq!(places.get("updown"), Some(&[836, 322, 16, 24]), "the script clicks the up-down there: {report}");
+    assert_eq!(places.get("updown"), Some(&[836, 322, 18, 24]), "the script clicks the up-down there: {report}");
     let steps: Vec<&&str> = lines.iter().filter(|l| l.starts_with("uddelta ") || l.starts_with("udscroll ")).collect();
     assert_eq!(
         steps,
@@ -635,7 +637,8 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let (width, pixels) = read_ppm(&tree_shot);
         let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
         let [sx, sy, sw, sh] = places["sortertree"];
-        assert_eq!((sw, sh), (216 - 16, 71), "the sorter tree's ClientSize: {report}");
+        // (The bar is 17 wide, as Windows' is: #859.)
+        assert_eq!((sw, sh), (216 - 17, 71), "the sorter tree's ClientSize: {report}");
         assert_eq!((at(sx + sw - 4, sy + sh - 4), at(sx + sw / 2, sy + 4)), (0x102040, 0x102040), "the sorter tree's background: {report}");
         let area = || (sx..sx + sw).flat_map(|x| (sy..sy + sh).map(move |y| (x, y)));
         // (The text smoothed: yellow is red and green high, blue low.)
@@ -656,7 +659,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // the up-down is the edit's own, in the colour it has now (the
     // accent, as the edit's left side and top), not a grey of its own.
     let edge = at(774, 334);
-    assert_eq!((at(851, 334), at(844, 322), at(844, 345)), (edge, edge, edge), "the up-down wears the edit's border: {edge:06x}");
+    assert_eq!((at(853, 334), at(844, 322), at(844, 345)), (edge, edge, edge), "the up-down wears the edit's border: {edge:06x}");
     assert_eq!(at(800, 322), edge, "the edit's top");
     let _ = fs::remove_dir_all(&drive);
 }

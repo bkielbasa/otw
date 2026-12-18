@@ -556,10 +556,13 @@ pub fn set_buddy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, budd
         user::set_window_pos(ctx, memory, buddy, 0, left, by, right - left, bh, 0x14);
         let mut width = DEFAULT_WIDTH;
         let mut x = x;
+        // (Inside the buddy's border the control is the border wider and
+        // reaches the buddy's old edge: beside an edit 80 wide at 10,
+        // Windows' UDS_ALIGNRIGHT one is at 72..90 and the edit 10..74.
+        // #859: run 50364178613.)
         if with_updown(ctx, hwnd, |u| has_buddy_border(u)) {
-            if style & UDS_ALIGNLEFT != 0 {
-                width += BUDDY_BORDER;
-            } else {
+            width += BUDDY_BORDER;
+            if style & UDS_ALIGNLEFT == 0 {
                 x -= BUDDY_BORDER;
             }
         }
@@ -631,8 +634,11 @@ pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             });
             user::set_style(ctx, memory, hwnd, -16, style & !WS_BORDER);
             if style & UDS_HORZ == 0 {
-                // SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_NOMOVE.
-                user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, DEFAULT_WIDTH, cy, 0x200 | 0x4 | 0x2);
+                // SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_NOMOVE. (As wide
+                // as a scroll bar is thick, 17: Windows' up-down made
+                // 0 x 0 is 17 x 0, #859, run 50364178613; beside a buddy
+                // it is DEFAULT_WIDTH and the border, 18, there too.)
+                user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, user::SCROLL_SIZE, cy, 0x200 | 0x4 | 0x2);
             }
             if style & UDS_AUTOBUDDY != 0 {
                 let buddy = previous_sibling(ctx, hwnd);

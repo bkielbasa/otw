@@ -197,7 +197,10 @@ pub const HTCLOSE: i32 = 20;
 
 pub const CAPTION_HEIGHT: i32 = 18;
 pub const MENU_HEIGHT: i32 = 19;
-pub const SCROLL_SIZE: i32 = 16;
+/// A scroll bar's thickness and its arrow buttons' length (SM_CXVSCROLL,
+/// SM_CYHSCROLL and the rest): 17 on Windows (#859; Server 2022 and 2025,
+/// windows-oracle runs 50324295889 and 50333635996).
+pub const SCROLL_SIZE: i32 = 17;
 /// Height of the shell's taskbar along the bottom of the screen: the work
 /// area (SPI_GETWORKAREA, GetMonitorInfo, maximized windows) ends above it.
 pub const TASKBAR_HEIGHT: i32 = 28;
@@ -1624,7 +1627,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         let (vertical, horizontal, corner) = rtl::scroll_bar_rects(&window, scroll_style(&window));
         if let Some(rect) = vertical {
             let (min, max, pos, page) = window.scroll[1];
-            draw_scroll_bar(p, rect, true, min, max, pos, page);
+            draw_scroll_bar_arrows(p, rect, true, min, max, pos, page, window.scroll_disabled[1]);
         }
         if let Some(rect) = horizontal {
             let (min, max, pos, page) = window.scroll[0];
@@ -1632,7 +1635,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             // mirror image in its own rectangle, #821.)
             let saved = p.mirror;
             p.mirror = rtl::mirrored(&window).then_some(rect.left + rect.right);
-            draw_scroll_bar(p, rect, false, min, max, pos, page);
+            draw_scroll_bar_arrows(p, rect, false, min, max, pos, page, window.scroll_disabled[0]);
             p.mirror = saved;
         }
         if let Some(rect) = corner {
@@ -1678,20 +1681,97 @@ pub fn draw_scroll_bar(
     pos: i32,
     page: u32,
 ) {
+    draw_scroll_bar_arrows(p, rect, vertical, min, max, pos, page, 0);
+}
+
+/// A scroll bar whose arrows EnableScrollBar may have disabled
+/// (`disabled`: ESB_DISABLE_LTUP 1, ESB_DISABLE_RTDN 2): a disabled arrow
+/// is drawn greyed, and a bar with both disabled has no thumb (#859).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_scroll_bar_arrows(
+    p: &mut Painter<'_>,
+    rect: Rect,
+    vertical: bool,
+    min: i32,
+    max: i32,
+    pos: i32,
+    page: u32,
+    disabled: u8,
+) {
     let length = if vertical {
         rect.height()
     } else {
         rect.width()
     };
     let arrow_size = SCROLL_SIZE.min(length / 2);
+    let disabled = if scroll_range_empty(min, max, page) { ESB_DISABLE_BOTH } else { disabled & ESB_DISABLE_BOTH };
     crate::win32::theme::scroll_bar(
         p,
         rect,
         vertical,
         arrow_size,
-        scroll_thumb(length, min, max, pos, page),
-        max > min,
+        if disabled == ESB_DISABLE_BOTH { None } else { scroll_thumb(length, min, max, pos, page) },
+        (disabled & 1 == 0, disabled & 2 == 0),
     );
+}
+
+/// EnableScrollBar's wArrows: both arrows disabled.
+pub const ESB_DISABLE_BOTH: u8 = 3;
+
+/// EnableWindow: whether the window was disabled before (no window:
+/// false).
+pub fn enable_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, enable: bool) -> bool {
+    let previous = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(window) = shared.gui.window_mut(hwnd) else {
+            return false;
+        };
+        let previous = window.disabled;
+        window.disabled = !enable;
+        if previous != window.disabled {
+            window.nc_dirty = true;
+        }
+        previous
+    };
+    if previous == enable {
+        send(ctx, memory, hwnd, WM_ENABLE, enable as u32, 0);
+        invalidate(&mut ctx.shared.borrow_mut().gui, hwnd, None, true, false);
+        if !enable {
+            let focus = ctx.shared.borrow().gui.focus_hwnd;
+            if focus == hwnd || is_descendant(&ctx.shared.borrow().gui, focus, hwnd) {
+                set_focus(ctx, memory, 0);
+            }
+        }
+    }
+    previous
+}
+
+/// A bar's disabled arrows after EnableScrollBar(`arrows`):
+/// ESB_ENABLE_BOTH (0) enables both, anything else disables those it
+/// names on top of the ones disabled already. Windows (#859, run
+/// 50364178613): after ESB_DISABLE_LTUP GetScrollBarInfo says the first
+/// button and the part before the thumb unavailable, after
+/// ESB_DISABLE_RTDN on top of it the whole bar.
+pub fn enable_scroll_bar_arrows(disabled: u8, arrows: u8) -> u8 {
+    if arrows & ESB_DISABLE_BOTH == 0 {
+        0
+    } else {
+        (disabled | arrows) & ESB_DISABLE_BOTH
+    }
+}
+
+/// A scroll bar's position kept inside its range: from `min` to a page
+/// short of `max` (max - (page - 1)), as SetScrollInfo keeps it.
+pub fn scroll_position(min: i32, max: i32, page: u32, pos: i32) -> i32 {
+    let last = max.saturating_sub((page as i32 - 1).max(0)).max(min);
+    pos.clamp(min, last)
+}
+
+/// Whether a bar's range gives nothing to scroll: its page holds it all.
+/// Such a bar is shown only when asked to stay (SIF_DISABLENOSCROLL, a
+/// list box's LBS_DISABLENOSCROLL, a multiline edit's bars), disabled.
+pub fn scroll_range_empty(min: i32, max: i32, page: u32) -> bool {
+    max <= min || (page > 0 && (max as i64 - min as i64 + 1) <= page as i64)
 }
 
 // ── Messaging ────────────────────────────────────────────────────────────
@@ -3743,6 +3823,10 @@ pub fn create_window(
     let combo = combo_class(ctx, &class_record.name, class_record.wndproc);
     if let Some(closed) = closed_combo_height(ctx, 0, combo, style) {
         height = closed;
+    }
+    // (A scroll bar control's alignment styles and a size box: #859.)
+    if class_record.name.eq_ignore_ascii_case("ScrollBar") && width != CW_USEDEFAULT {
+        (x, y, width, height) = scrollinfo::control_rect(style, (x, y, width, height));
     }
     if !child {
         let cascade = {
@@ -8131,9 +8215,9 @@ fn scroll_track(
         // (The vertical one at a mirrored window's left, #811.)
         let (column, row, _) = rtl::scroll_bar_rects(&window, scroll_style(&window));
         let rect = if vertical { column } else { row }?.offset(wx, wy);
-        Some((rect, window.scroll[vertical as usize], !vertical && rtl::mirrored(&window)))
+        Some((rect, window.scroll[vertical as usize], !vertical && rtl::mirrored(&window), window.scroll_disabled[vertical as usize]))
     };
-    let Some((rect, (min, max, pos, page), reversed)) = geometry(ctx) else {
+    let Some((rect, (min, max, pos, page), reversed, disabled)) = geometry(ctx) else {
         return;
     };
     let message = if vertical { WM_VSCROLL } else { WM_HSCROLL };
@@ -8304,6 +8388,11 @@ pub fn res_name(memory: &mut dyn GuestMemory, va: u32) -> ResName {
 /// `res_name` of a W function's name (UTF-16): an ID (`MAKEINTRESOURCE`
 /// or "#123") or a name.
 pub fn res_name_wide(memory: &mut dyn GuestMemory, va: u32) -> ResName {
+    // (An arrow EnableScrollBar disabled scrolls nothing, and a bar with
+    // both disabled nothing at all, #859.)
+    if disabled == ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {
+        return;
+    }
     if va < 0x10000 {
         return ResName::Id(va);
     }
@@ -9212,31 +9301,7 @@ fn dispatch_call(
             .window(args[0])
             .map(|w| w.maximized)
             .unwrap_or(false) as u32),
-        "EnableWindow" => {
-            let previous = {
-                let mut shared = ctx.shared.borrow_mut();
-                let Some(window) = shared.gui.window_mut(args[0]) else {
-                    return ok(0);
-                };
-                let previous = window.disabled;
-                window.disabled = args[1] == 0;
-                if previous != window.disabled {
-                    window.nc_dirty = true;
-                }
-                previous
-            };
-            if previous != (args[1] == 0) {
-                send(ctx, memory, args[0], WM_ENABLE, args[1], 0);
-                invalidate(&mut ctx.shared.borrow_mut().gui, args[0], None, true, false);
-                if args[1] == 0 {
-                    let focus = ctx.shared.borrow().gui.focus_hwnd;
-                    if focus == args[0] || is_descendant(&ctx.shared.borrow().gui, focus, args[0]) {
-                        set_focus(ctx, memory, 0);
-                    }
-                }
-            }
-            ok(previous as u32)
-        }
+        "EnableWindow" => ok(enable_window(ctx, memory, args[0], args[1] != 0) as u32),
         "SetWindowTextA" => {
             let result = send(ctx, memory, args[0], WM_SETTEXT, 0, args[1]);
             ok(result.max(1))
@@ -11263,7 +11328,37 @@ fn scroll_api(
             }
             ok(1)
         }
-        "EnableScrollBar" => ok(1),
+        // EnableScrollBar(hwnd, bar, arrows): ESB_ENABLE_BOTH 0 enables
+        // both arrows, ESB_DISABLE_LTUP 1 and ESB_DISABLE_RTDN 2 disable
+        // one more (after one the other disables the bar), both 3;
+        // SB_BOTH both bars. FALSE when nothing changes. A scroll bar
+        // control with both disabled is a disabled window, and says 8
+        // then. (#859: Windows Server 2022 and 2025, run 50364178613.)
+        "EnableScrollBar" => {
+            let arrows = (args[2] & 3) as u8;
+            let (changed, enable) = {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window_mut(hwnd) else {
+                    return ok(0);
+                };
+                let bars: &[usize] = if bar == 3 && !is_ctl { &[0, 1] } else { core::slice::from_ref(&index) };
+                let mut changed = false;
+                for &i in bars {
+                    let now = enable_scroll_bar_arrows(w.scroll_disabled[i], arrows);
+                    changed |= w.scroll_disabled[i] != now;
+                    w.scroll_disabled[i] = now;
+                }
+                let disable = w.scroll_disabled[0] == ESB_DISABLE_BOTH;
+                (changed, (is_ctl && changed && w.disabled != disable).then_some(!disable))
+            };
+            if let Some(enable) = enable {
+                enable_window(ctx, memory, hwnd, enable);
+            }
+            if changed {
+                redraw(ctx);
+            }
+            ok(if enable == Some(false) { 8 } else { changed as u32 })
+        }
         "SetScrollInfo" => {
             let mask = memory.read_u32(args[2] + 4).unwrap_or(0);
             let min = memory.read_u32(args[2] + 8).unwrap_or(0) as i32;
@@ -11286,7 +11381,11 @@ fn scroll_api(
                 if mask & 0x4 != 0 {
                     entry.2 = pos;
                 }
-                entry.2 = entry.2.clamp(entry.0, entry.1.max(entry.0));
+                // (The last position is a page short of the range's end:
+                // a bar at 20 given 0..5 with a page of 10 is at 0, and
+                // still there when it is given 0..100 again. #859: run
+                // 50364178613.)
+                *entry = (entry.0, entry.1, scroll_position(entry.0, entry.1, entry.3, entry.2), entry.3);
                 entry.2
             };
             if !is_ctl && bar != 2 && mask & 0x3 != 0 {
@@ -11302,7 +11401,14 @@ fn scroll_api(
                 } else {
                     max > min
                 };
-                // SIF_DISABLENOSCROLL keeps an unneeded bar visible.
+                // SIF_DISABLENOSCROLL keeps an unneeded bar visible,
+                // disabled, and enables it again once there is something
+                // to scroll (#859, run 50364178613).
+                if mask & 0x8 != 0 {
+                    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                        w.scroll_disabled[index] = if needed { 0 } else { ESB_DISABLE_BOTH };
+                    }
+                }
                 show_scroll_bar(ctx, memory, hwnd, bar, needed || mask & 0x8 != 0);
             }
             if args[3] != 0 {
