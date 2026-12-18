@@ -1,7 +1,8 @@
 //! The rebar control (`ReBarWindow32`): bands holding child windows (a
 //! toolbar, an address box) laid out in one row along the top of the
 //! parent. Bands are added and changed with `REBARBANDINFO`, read in the
-//! process's layout.
+//! process's layout. A band's header (its gripper, image and label, as
+//! Wine's rebar.c measures them) comes before its child (#731).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -9,8 +10,11 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::{
+    commctrl::ImageLists,
     gdi::sys_color,
     gfx::Rect,
+    icon::draw_image,
+    ttfont::FaceLine,
     user,
     x64::{Layout, View, F},
     ApiContext, GuestMemory,
@@ -26,13 +30,33 @@ const REBARBANDINFO: Layout = Layout::sized(&[
 
 const RBBIM_STYLE: u32 = 0x1;
 const RBBIM_TEXT: u32 = 0x4;
+const RBBIM_IMAGE: u32 = 0x8;
 const RBBIM_CHILD: u32 = 0x10;
 const RBBIM_CHILDSIZE: u32 = 0x20;
 const RBBIM_SIZE: u32 = 0x40;
 const RBBIM_ID: u32 = 0x100;
 const RBBIM_IDEALSIZE: u32 = 0x200;
 const RBBIM_LPARAM: u32 = 0x400;
+const RBBIM_HEADERSIZE: u32 = 0x800;
+const RBBS_FIXEDSIZE: u32 = 0x2;
 const RBBS_HIDDEN: u32 = 0x8;
+const RBBS_GRIPPERALWAYS: u32 = 0x80;
+const RBBS_NOGRIPPER: u32 = 0x100;
+const RBBS_HIDETITLE: u32 = 0x400;
+/// Set when the program gave the header's width (RBBIM_HEADERSIZE):
+/// Windows keeps it then, and RB_GETBANDINFO shows the bit.
+const RBBS_FIXEDHEADER: u32 = 0x4000_0000;
+/// RBIM_IMAGELIST.
+const RBIM_IMAGELIST: u32 = 0x1;
+
+// The header's parts (Wine's rebar.c, measured on Windows): space before
+// the gripper, its width, space after it (or before an image or label
+// without one), after the image, after the label.
+const PRE_GRIPPER: i32 = 2;
+const GRIPPER_WIDTH: i32 = 3;
+const ALWAYS_SPACE: i32 = 4;
+const POST_IMAGE: i32 = 2;
+const POST_TEXT: i32 = 4;
 
 /// Space around a band's child.
 const BORDER: i32 = 2;
@@ -49,11 +73,106 @@ pub struct Band {
     lparam: u32,
     /// Its label (RBBIM_TEXT), as UTF-16 (a W program's whole, #717).
     text: Vec<u16>,
+    /// The label's width in `label_face`.
+    text_width: i32,
+    /// Its image in the bar's image list (RBBIM_IMAGE), -1 for none.
+    image: i32,
+    /// The header's width as the program gave it (RBBIM_HEADERSIZE);
+    /// used with RBBS_FIXEDHEADER.
+    header: i32,
+}
+
+impl Band {
+    fn new() -> Self {
+        Self { image: -1, ..Self::default() }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Rebar {
     bands: Vec<Band>,
+    /// RB_SETBARINFO's image list.
+    image_list: u32,
+    /// Its images' size.
+    image_size: (i32, i32),
+}
+
+/// The face a band's label is drawn in.
+fn label_face() -> &'static crate::win32::gfx::FontFace {
+    crate::win32::gfx::pick_face(13, false)
+}
+
+/// What a band's header holds (Wine's REBAR_ValidateBand, a horizontal
+/// bar): a gripper unless RBBS_NOGRIPPER when it can be moved (more than
+/// one band that is not RBBS_FIXEDSIZE) or RBBS_GRIPPERALWAYS; its image;
+/// its label unless RBBS_HIDETITLE. The child starts after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Header {
+    gripper: bool,
+    image: bool,
+    text: bool,
+    /// cxHeader.
+    width: i32,
+    /// The height the header needs.
+    height: i32,
+}
+
+fn header(rebar: &Rebar, band: &Band) -> Header {
+    let movable = rebar.bands.iter().filter(|b| visible(b) && b.style & RBBS_FIXEDSIZE == 0).count();
+    let gripper = band.style & RBBS_NOGRIPPER == 0 && (band.style & RBBS_GRIPPERALWAYS != 0 || (band.style & RBBS_FIXEDSIZE == 0 && movable > 1));
+    let image = band.image != -1 && rebar.image_list != 0;
+    let text = !band.text.is_empty() && band.style & RBBS_HIDETITLE == 0;
+    let mut width = 0;
+    let mut height = 0;
+    if gripper {
+        width += PRE_GRIPPER + GRIPPER_WIDTH + ALWAYS_SPACE;
+    }
+    if image {
+        width += rebar.image_size.0 + POST_IMAGE;
+        height = rebar.image_size.1 + 4;
+    }
+    if text {
+        width += band.text_width + POST_TEXT;
+        height = height.max(label_face().height);
+    }
+    if (image || text) && !gripper {
+        width += ALWAYS_SPACE;
+    }
+    if band.style & RBBS_FIXEDHEADER != 0 {
+        width = band.header;
+    }
+    Header { gripper, image, text, width, height }
+}
+
+/// How far a band's child is from the band's left edge: past the header,
+/// and never nearer than the border.
+fn lead(header: &Header) -> i32 {
+    header.width.max(BORDER)
+}
+
+/// A laid-out band: its index, rectangle, and header.
+struct Placed {
+    index: usize,
+    rect: Rect,
+    header: Header,
+}
+
+/// The visible bands left to right in a bar `width` wide, the last taking
+/// the rest of the width.
+fn place(rebar: &Rebar, width: i32) -> Vec<Placed> {
+    let bar_height = height(rebar);
+    let shown: Vec<usize> = (0..rebar.bands.len()).filter(|&i| visible(&rebar.bands[i])).collect();
+    let mut left = 0;
+    let mut placed = Vec::new();
+    for (n, &index) in shown.iter().enumerate() {
+        let band = &rebar.bands[index];
+        let header = header(rebar, band);
+        let wanted = band.cx.max(band.ideal).max(band.min_cx) + lead(&header) + BORDER;
+        let band_width = if n + 1 == shown.len() { (width - left).max(wanted.min(width - left)) } else { wanted };
+        placed.push(Placed { index, rect: Rect::new(left, 0, left + band_width, bar_height), header });
+        left += band_width;
+    }
+    placed
 }
 
 fn with_rebar<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Rebar) -> R) -> R {
@@ -76,7 +195,14 @@ fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32, wide: bool) {
         };
     }
     if mask & RBBIM_STYLE != 0 {
-        band.style = v.get32(memory, 2);
+        band.style = (band.style & RBBS_FIXEDHEADER) | (v.get32(memory, 2) & !RBBS_FIXEDHEADER);
+    }
+    if mask & RBBIM_IMAGE != 0 {
+        band.image = v.get32(memory, 7) as i32;
+    }
+    if mask & RBBIM_HEADERSIZE != 0 {
+        band.header = v.get32(memory, 19) as i32;
+        band.style |= RBBS_FIXEDHEADER;
     }
     if mask & RBBIM_CHILD != 0 {
         band.child = v.get32(memory, 8);
@@ -119,6 +245,7 @@ fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32, wide: bool) {
     }
     for (bit, index, value) in [
         (RBBIM_STYLE, 2, band.style),
+        (RBBIM_IMAGE, 7, band.image as u32),
         (RBBIM_CHILD, 8, band.child),
         (RBBIM_CHILDSIZE, 9, band.min_cx as u32),
         (RBBIM_CHILDSIZE, 10, band.min_cy as u32),
@@ -126,6 +253,7 @@ fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32, wide: bool) {
         (RBBIM_ID, 13, band.id),
         (RBBIM_IDEALSIZE, 17, band.ideal as u32),
         (RBBIM_LPARAM, 18, band.lparam),
+        (RBBIM_HEADERSIZE, 19, band.header as u32),
     ] {
         if mask & bit != 0 {
             v.set(memory, index, value);
@@ -137,9 +265,10 @@ fn visible(band: &Band) -> bool {
     band.style & RBBS_HIDDEN == 0
 }
 
-/// The bar's height: the tallest visible band.
+/// The bar's height: the tallest visible band, its child's or its
+/// header's.
 fn height(rebar: &Rebar) -> i32 {
-    rebar.bands.iter().filter(|b| visible(b)).map(|b| b.min_cy + 2 * BORDER).max().unwrap_or(0)
+    rebar.bands.iter().filter(|b| visible(b)).map(|b| (b.min_cy + 2 * BORDER).max(header(rebar, b).height)).max().unwrap_or(0)
 }
 
 /// Lay the bands out left to right, the last taking the rest of the width;
@@ -156,37 +285,114 @@ fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let width = ctx.shared.borrow().gui.window(parent).map(|w| user::client_size(w).0).unwrap_or(0);
     let bar_height = height(&rebar);
     user::set_window_pos(ctx, memory, hwnd, 0, x, y, width, bar_height, 0x4 | 0x10); // NOZORDER | NOACTIVATE
-    let shown: Vec<&Band> = rebar.bands.iter().filter(|b| visible(b)).collect();
-    let mut left = 0;
-    for (index, band) in shown.iter().enumerate() {
-        let wanted = band.cx.max(band.ideal).max(band.min_cx) + 2 * BORDER;
-        let band_width = if index + 1 == shown.len() { (width - left).max(wanted.min(width - left)) } else { wanted };
+    for placed in place(&rebar, width) {
+        let band = &rebar.bands[placed.index];
         if band.child != 0 {
+            let lead = lead(&placed.header);
             user::set_window_pos(
                 ctx,
                 memory,
                 band.child,
                 0,
-                left + BORDER,
+                placed.rect.left + lead,
                 BORDER,
-                (band_width - 2 * BORDER).max(0),
+                (placed.rect.width() - lead - BORDER).max(0),
                 band.min_cy,
                 0x4 | 0x10,
             );
         }
-        left += band_width;
     }
     let mut shared = ctx.shared.borrow_mut();
     user::invalidate(&mut shared.gui, hwnd, None, true, false);
     shared.gui.mark_dirty();
 }
 
+/// A label's width as drawn.
+fn text_width(ctx: &ApiContext, text: &[u16]) -> i32 {
+    if text.is_empty() {
+        return 0;
+    }
+    let face = label_face();
+    FaceLine::new(ctx, face, text).width(face)
+}
+
+/// Where a band's header parts go (Wine's REBAR_CalcHorzBand): the
+/// gripper, the image's left, and the label's rectangle.
+fn header_parts(rebar: &Rebar, placed: &Placed) -> (Option<Rect>, i32, Rect) {
+    let r = placed.rect;
+    let h = &placed.header;
+    let (gripper, mut x) = if h.gripper {
+        let g = Rect::new(r.left + PRE_GRIPPER, r.top + 2, r.left + PRE_GRIPPER + GRIPPER_WIDTH, r.bottom - 2);
+        (Some(g), g.right + ALWAYS_SPACE)
+    } else {
+        (None, r.left + if h.image || h.text { ALWAYS_SPACE } else { 0 })
+    };
+    let image_x = x;
+    if h.image {
+        x += rebar.image_size.0 + POST_IMAGE;
+    }
+    let text = Rect::new(x, r.top + 1, (r.left + h.width - POST_TEXT).max(x), r.bottom - 1);
+    (gripper, image_x, text)
+}
+
+/// Draw the bands' headers: the gripper (a raised edge), the label
+/// centred in its rectangle in the bar's face with what it lacks linked,
+/// then the images.
+fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let ps = user::scratch(ctx, 80);
+    let hdc = user::begin_paint(ctx, memory, hwnd, ps);
+    let rebar = with_rebar(ctx, hwnd, |r| r.clone());
+    let width = ctx.shared.borrow().gui.window(hwnd).map(|w| w.width).unwrap_or(0);
+    let placed = place(&rebar, width);
+    let face = label_face();
+    let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| p.header.text.then(|| FaceLine::new(ctx, face, &rebar.bands[p.index].text))).collect();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| draw_headers(p, &rebar, &placed, &lines));
+    }
+    for placed in placed.iter().filter(|p| p.header.image) {
+        let band = &rebar.bands[placed.index];
+        let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&rebar.image_list).and_then(|l| l.images.get(band.image.max(0) as usize).cloned());
+        if let Some(image) = image {
+            let (_, x, _) = header_parts(&rebar, placed);
+            draw_image(ctx, memory, hdc, x, placed.rect.top, &image, None, false);
+        }
+    }
+    user::end_paint(ctx, hwnd, hdc);
+    user::free_scratch(ctx, ps);
+}
+
+fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lines: &[Option<FaceLine>]) {
+    let face = label_face();
+    for (placed, line) in placed.iter().zip(lines) {
+        let (gripper, _, text) = header_parts(rebar, placed);
+        if let Some(g) = gripper {
+            // DrawEdge(BDR_RAISEDINNER, BF_RECT | BF_MIDDLE).
+            p.fill(g, sys_color(15));
+            p.hline(g.left, g.right - 1, g.top, sys_color(20));
+            p.vline(g.left, g.top, g.bottom - 1, sys_color(20));
+            p.hline(g.left, g.right, g.bottom - 1, sys_color(16));
+            p.vline(g.right - 1, g.top, g.bottom, sys_color(16));
+        }
+        if let Some(line) = line {
+            // DT_CENTER | DT_VCENTER | DT_SINGLELINE, cut at the rectangle.
+            let x = text.left + (text.width() - line.width(face)) / 2;
+            let y = text.top + (text.height() - face.height) / 2;
+            let saved = p.clip.clone();
+            p.clip = saved.intersect_rect(&text.offset(p.ox, p.oy));
+            p.line_in(face, x, y, line, sys_color(18));
+            p.clip = saved;
+        }
+    }
+}
+
 pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
         // RB_INSERTBANDA/W (index, info)
         0x0401 | 0x040A => {
-            let mut band = Band::default();
+            let mut band = Band::new();
             apply(memory, &mut band, lparam, msg == 0x040A);
+            band.text_width = text_width(ctx, &band.text);
             if band.child != 0 {
                 if let Some(child) = ctx.shared.borrow_mut().gui.window_mut(band.child) {
                     child.parent = hwnd;
@@ -210,13 +416,18 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             let band = with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).cloned());
             let Some(mut band) = band else { return 0 };
             apply(memory, &mut band, lparam, msg == 0x040B);
+            band.text_width = text_width(ctx, &band.text);
             with_rebar(ctx, hwnd, |r| r.bands[wparam as usize] = band);
             layout(ctx, memory, hwnd);
             1
         }
         // RB_GETBANDINFOW/A
         0x041C | 0x041D => match with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).cloned()) {
-            Some(band) => {
+            Some(mut band) => {
+                // cxHeader as laid out, unless the program gave it.
+                if band.style & RBBS_FIXEDHEADER == 0 {
+                    band.header = with_rebar(ctx, hwnd, |r| header(r, &band).width);
+                }
                 fill(memory, &band, lparam, msg == 0x041C);
                 1
             }
@@ -254,28 +465,44 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
                 None => 0,
             }
         }
-        // RB_GETRECT (index, RECT*)
+        // RB_GETRECT (index, RECT*): the band as laid out.
         0x0409 => {
             let (rebar, width) = (with_rebar(ctx, hwnd, |r| r.clone()), ctx.shared.borrow().gui.window(hwnd).map(|w| w.width).unwrap_or(0));
-            let mut left = 0;
-            for (index, band) in rebar.bands.iter().enumerate() {
-                if !visible(band) {
-                    continue;
+            match place(&rebar, width).into_iter().find(|p| p.index == wparam as usize) {
+                Some(placed) => {
+                    let _ = crate::win32::gdi::write_rect(memory, lparam, placed.rect);
+                    1
                 }
-                let band_width = band.cx.max(band.ideal).max(band.min_cx) + 2 * BORDER;
-                if index == wparam as usize {
-                    let _ = crate::win32::gdi::write_rect(memory, lparam, Rect::new(left, 0, (left + band_width).min(width), height(&rebar)));
-                    return 1;
-                }
-                left += band_width;
+                None => 0,
             }
-            0
         }
-        // RB_SETBARINFO, RB_SETBKCOLOR, RB_MAXIMIZEBAND, RB_MINIMIZEBAND, RB_SETPARENT, ...
-        0x0404 | 0x0413 | 0x0414 | 0x041E | 0x041F | 0x0407 => 1,
-        // RB_GETBANDBORDERS (index, RECT*): the space around the child.
+        // RB_SETBARINFO (REBARINFO*: cbSize, fMask, himl): the image list
+        // the bands' RBBIM_IMAGE index; RB_GETBARINFO.
+        0x0404 => {
+            let mask = memory.read_u32(lparam + 4).unwrap_or(0);
+            if mask & RBIM_IMAGELIST != 0 {
+                let list = memory.read_ptr(lparam + 8).unwrap_or(0) as u32;
+                let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| (l.width, l.height)).unwrap_or((0, 0));
+                with_rebar(ctx, hwnd, |r| (r.image_list, r.image_size) = (list, size));
+                layout(ctx, memory, hwnd);
+            }
+            1
+        }
+        0x0403 => {
+            if memory.read_u32(lparam + 4).unwrap_or(0) & RBIM_IMAGELIST != 0 {
+                let list = with_rebar(ctx, hwnd, |r| r.image_list);
+                let _ = memory.write_ptr(lparam + 8, list as u64);
+            }
+            1
+        }
+        // RB_SETBKCOLOR, RB_MAXIMIZEBAND, RB_MINIMIZEBAND, RB_SETPARENT, ...
+        0x0413 | 0x0414 | 0x041E | 0x041F | 0x0407 => 1,
+        // RB_GETBANDBORDERS (index, RECT*): the space around the child,
+        // the header's on the left.
         0x0422 => {
-            let _ = crate::win32::gdi::write_rect(memory, lparam, Rect::new(BORDER, BORDER, BORDER, BORDER));
+            let lead = with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).map(|b| lead(&header(r, b))));
+            let Some(lead) = lead else { return 0 };
+            let _ = crate::win32::gdi::write_rect(memory, lparam, Rect::new(lead, BORDER, BORDER, BORDER));
             1
         }
         0x0400..=0x04FF => 0,
@@ -285,6 +512,10 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         }
         user::WM_DESTROY => {
             ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.remove(&hwnd);
+            0
+        }
+        user::WM_PAINT => {
+            paint(ctx, memory, hwnd);
             0
         }
         user::WM_ERASEBKGND => {
@@ -340,5 +571,161 @@ mod tests {
             rebar_proc(&ctx, &mut memory, hwnd, 0x041C, 0, info);
             assert_eq!(unicode::read_wstr(&mut memory, 0x2_3000), units[..3], "cut to cch");
         }
+    }
+
+    // ── #731: headers ────────────────────────────────────────────────
+
+    /// A rebar 400 wide in a parent 400 wide.
+    fn bar() -> (ApiContext, crate::win32::nt6::testing::Sparse, u32) {
+        let ctx = ApiContext::default();
+        let memory = crate::win32::nt6::testing::Sparse::new(4);
+        let (parent, hwnd) = (0x800, 0x801);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 400, height: 300, visible: true, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, class: "ReBarWindow32".into(), width: 400, height: 30, visible: true, ..Default::default() });
+        }
+        (ctx, memory, hwnd)
+    }
+
+    /// RB_INSERTBANDW of a band: (style, label, child, cxMinChild, cyMinChild).
+    fn insert(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, style: u32, text: &str, child: u32, min: (u32, u32)) {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        crate::win32::unicode::write_wide(memory, 0x2_2000, &units, true);
+        let info = 0x2_1000;
+        let _ = memory.write_bytes(info, &[0u8; 0x80]);
+        let v = View::new(memory, &REBARBANDINFO, info);
+        let mut mask = RBBIM_STYLE | RBBIM_CHILDSIZE;
+        if !text.is_empty() {
+            mask |= RBBIM_TEXT;
+        }
+        if child != 0 {
+            mask |= RBBIM_CHILD;
+        }
+        for (field, value) in [(0, REBARBANDINFO.size(false)), (1, mask), (2, style), (5, 0x2_2000), (8, child), (9, min.0), (10, min.1)] {
+            v.set(memory, field, value);
+        }
+        assert_eq!(rebar_proc(ctx, memory, hwnd, 0x040A, u32::MAX, info), 1);
+    }
+
+    /// cxHeader as RB_GETBANDINFOW gives it, and the style.
+    fn header_of(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, band: u32) -> (i32, u32) {
+        let info = 0x2_4000;
+        let v = View::new(memory, &REBARBANDINFO, info);
+        v.set(memory, 0, REBARBANDINFO.size(false));
+        v.set(memory, 1, RBBIM_HEADERSIZE | RBBIM_STYLE);
+        rebar_proc(ctx, memory, hwnd, 0x041C, band, info);
+        (v.get32(memory, 19) as i32, v.get32(memory, 2))
+    }
+
+    fn width_of(ctx: &ApiContext, text: &str) -> i32 {
+        text_width(ctx, &text.encode_utf16().collect::<Vec<u16>>())
+    }
+
+    /// #731: a band's header (Wine's test_bandinfo): a lone band's label
+    /// with 4 pixels before and after it; with a second band both get a
+    /// gripper (2 + 3 + 4 pixels); RBBS_NOGRIPPER and RBBS_HIDETITLE
+    /// take theirs out; RBBIM_HEADERSIZE fixes the width and shows as
+    /// style 0x40000000.
+    #[test]
+    fn a_bands_header_holds_its_gripper_and_label() {
+        let (ctx, mut memory, hwnd) = bar();
+        let abc = width_of(&ctx, "ABC");
+        insert(&ctx, &mut memory, hwnd, 0, "ABC", 0, (15, 20));
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0), (4 + abc + 4, 0), "a lone band: no gripper");
+        insert(&ctx, &mut memory, hwnd, 0, "", 0, (0, 0));
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0).0, 9 + abc + 4, "a gripper once there are two");
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 1).0, 9, "a gripper alone");
+        let rebar = with_rebar(&ctx, hwnd, |r| r.clone());
+        let mut band = rebar.bands[0].clone();
+        band.style = RBBS_NOGRIPPER;
+        assert_eq!(header(&rebar, &band).width, 4 + abc + 4);
+        band.style = RBBS_HIDETITLE;
+        assert_eq!(header(&rebar, &band), Header { gripper: true, image: false, text: false, width: 9, height: 0 });
+        band.style = RBBS_FIXEDSIZE;
+        assert!(!header(&rebar, &band).gripper, "a fixed band cannot be moved");
+        // RB_SETBARINFO's image list: a band's RBBIM_IMAGE in its header,
+        // 2 pixels after it.
+        let list = crate::win32::commctrl::add_image_list(&ctx, crate::win32::commctrl::ImageList::new(16, 16, 0, 1, 1));
+        for (at, value) in [(0x2_6000, 12), (0x2_6004, RBIM_IMAGELIST), (0x2_6008, list)] {
+            let _ = memory.write_u32(at, value);
+        }
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0404, 0, 0x2_6000), 1, "RB_SETBARINFO");
+        let _ = memory.write_u32(0x2_6008, 0);
+        rebar_proc(&ctx, &mut memory, hwnd, 0x0403, 0, 0x2_6000);
+        assert_eq!(memory.read_u32(0x2_6008), Some(list), "RB_GETBARINFO");
+        let info = 0x2_1000;
+        let v = View::new(&memory, &REBARBANDINFO, info);
+        v.set(&mut memory, 1, RBBIM_IMAGE);
+        v.set(&mut memory, 7, 0);
+        rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 1, info);
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 1).0, 9 + 16 + 2);
+        // RBBIM_HEADERSIZE.
+        let info = 0x2_1000;
+        let v = View::new(&memory, &REBARBANDINFO, info);
+        v.set(&mut memory, 1, RBBIM_HEADERSIZE);
+        v.set(&mut memory, 19, 50);
+        rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 0, info);
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0), (50, RBBS_FIXEDHEADER));
+    }
+
+    /// #731: the child is placed after the header, RB_GETBANDBORDERS
+    /// gives the header's width on the left; a band without a header
+    /// keeps its child at the border as before. RB_GETRECT follows the
+    /// layout; the bar is as tall as a label when its band is.
+    #[test]
+    fn a_bands_child_starts_after_its_header() {
+        let (ctx, mut memory, hwnd) = bar();
+        let child = 0x900;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: child, parent: 0x800, width: 10, height: 10, visible: true, ..Default::default() });
+        insert(&ctx, &mut memory, hwnd, 0, "", child, (100, 22));
+        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.y)), Some((BORDER, BORDER)), "no header: as before");
+        let label = "Address";
+        let info = 0x2_1000;
+        crate::win32::unicode::write_wide(&mut memory, 0x2_2000, &label.encode_utf16().collect::<Vec<u16>>(), true);
+        let v = View::new(&memory, &REBARBANDINFO, info);
+        v.set(&mut memory, 1, RBBIM_TEXT);
+        v.set(&mut memory, 5, 0x2_2000);
+        rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 0, info);
+        let header = 4 + width_of(&ctx, label) + 4;
+        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.width)), Some((header, 400 - header - BORDER)));
+        rebar_proc(&ctx, &mut memory, hwnd, 0x0422, 0, 0x2_5000);
+        assert_eq!(memory.read_u32(0x2_5000), Some(header as u32), "RB_GETBANDBORDERS");
+        rebar_proc(&ctx, &mut memory, hwnd, 0x0409, 0, 0x2_5000);
+        assert_eq!((memory.read_u32(0x2_5008), memory.read_u32(0x2_500C)), (Some(400), Some(26)), "RB_GETRECT");
+        let rebar = with_rebar(&ctx, hwnd, |r| r.clone());
+        let placed = place(&rebar, 400);
+        let (gripper, _, text) = header_parts(&rebar, &placed[0]);
+        assert_eq!((gripper, text), (None, Rect::new(4, 1, header - 4, 25)));
+    }
+
+    /// #731: the header is drawn: a gripper as a raised edge, the label
+    /// in button text centred in its rectangle, nothing of it on the
+    /// child's side.
+    #[test]
+    fn a_bands_header_is_drawn() {
+        use crate::win32::gfx::{Region, Surface};
+        let ctx = ApiContext::default();
+        let mut rebar = Rebar::default();
+        for text in ["Zażółć 😀 漢字", ""] {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            rebar.bands.push(Band { text_width: text_width(&ctx, &units), text: units, min_cy: 22, min_cx: 50, ..Band::new() });
+        }
+        let placed = place(&rebar, 400);
+        let face = label_face();
+        let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| p.header.text.then(|| FaceLine::new(&ctx, face, &rebar.bands[p.index].text))).collect();
+        let (w, h) = (400, 26);
+        let mut surface = Surface::new(w, h, 32);
+        surface.pixels = vec![sys_color(15); (w * h) as usize];
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        draw_headers(&mut p, &rebar, &placed, &lines);
+        let at = |x: i32, y: i32| surface.pixels[(y * w + x) as usize] & 0xFFFFFF;
+        assert_eq!((at(2, 2), at(4, 23)), (sys_color(20) & 0xFFFFFF, sys_color(16) & 0xFFFFFF), "the first gripper's edges");
+        let second = placed[1].rect.left;
+        assert_eq!(at(second + 2, 5), sys_color(20) & 0xFFFFFF, "the second's");
+        let header = placed[0].header.width;
+        let text = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == sys_color(18) & 0xFFFFFF).collect::<Vec<_>>();
+        assert!(text.len() > 20, "the label drawn");
+        assert!(text.iter().all(|&(x, _)| x >= 9 && x < header - 4), "inside its rectangle");
     }
 }
