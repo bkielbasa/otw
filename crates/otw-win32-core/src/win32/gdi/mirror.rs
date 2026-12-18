@@ -290,6 +290,80 @@ impl DrawCtx {
     }
 }
 
+impl DrawCtx {
+    /// A StretchBlt rectangle `(x, y)` with device extent `(w, h)` as
+    /// the device sees it: where it starts and how far it goes, each
+    /// way. A mirrored DC's starts at the mirrored point and goes the
+    /// other way along x; with LAYOUT_BITMAPORIENTATIONPRESERVED it is
+    /// that turned round, starting at its other end (a destination's:
+    /// `destination`; the flag on a source never matters).
+    pub fn device_extent(&self, x: i32, y: i32, w: i32, h: i32, destination: bool) -> (i32, i32, i32, i32) {
+        let (dx, dy) = self.pt(x, y);
+        if !self.attrs.mirrored() {
+            (dx, dy, w, h)
+        } else if destination && self.attrs.layout & LAYOUT_BITMAPORIENTATIONPRESERVED != 0 {
+            (dx - w, dy, w, h)
+        } else {
+            (dx, dy, -w, h)
+        }
+    }
+
+    /// StretchDIBits' destination `(x, y)` with device extent `(w, h)`:
+    /// a negative height starts one further down, and on an unmirrored
+    /// DC a negative width one further right (18, -8 covers 11..19); a
+    /// mirrored DC's is its mirror image whatever the width's sign
+    /// (18, -8 of a DC 200 wide covers 182..190, unreflected), with
+    /// LAYOUT_BITMAPORIENTATIONPRESERVED too. (Windows Server 2022 and
+    /// 2025, #842, run 50324295889.)
+    pub fn stretch_dib_dest(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
+        let rect = self.blit_rect(x, y, w, h);
+        let right = i32::from(!self.attrs.mirrored() && w < 0);
+        let down = i32::from(h < 0);
+        Rect::new(rect.left + right, rect.top + down, rect.right + right, rect.bottom + down)
+    }
+}
+
+/// StretchBlt's destination and source on their surfaces, from each
+/// one's `device_extent` (x, y, extent along x, along y), as `gfx::blit`
+/// takes them: a rectangle whose right is left of its left (or bottom
+/// above its top) goes backwards, covers `[right, left)`, and the
+/// picture is reflected when exactly one of the two does.
+///
+/// Windows (Server 2022 and 2025, #842, run 50324295889; the source
+/// RGBKCMY?):
+///
+/// * extents that differ: a positive one covers `[x, x + e)`, a
+///   negative one `[x + e + 1, x + 1)`, one further on. To 18, -8 from
+///   2, 4 is MMCCKKBB at 11..19; to 10, 8 from 6, -4 is YYMMCCKK
+///   (pixels 3..7, reflected);
+/// * the same extents both ways (a copy): a negative one covers
+///   `[x + e, x)`, and nothing is reflected. To 14, -4 from 6, -4 is
+///   BKCM at 10..14.
+///
+/// The same along y. A mirrored DC's rectangles come here already
+/// turned (`device_extent`), which is all its mirroring is: to 18, -8
+/// of a mirrored DC 200 wide is BBKKCCMM at 181..189, unreflected, and
+/// with LAYOUT_BITMAPORIENTATIONPRESERVED MMCCKKBB at 182..190.
+pub fn stretch_rects(dest: (i32, i32, i32, i32), src: (i32, i32, i32, i32)) -> (Rect, Rect) {
+    let copy = dest.2 == src.2 && dest.3 == src.3;
+    let place = |(x, y, w, h): (i32, i32, i32, i32)| {
+        let (x, y) = if copy { (x, y) } else { (x + i32::from(w < 0), y + i32::from(h < 0)) };
+        Rect::new(x, y, x + w, y + h)
+    };
+    (place(dest), place(src))
+}
+
+/// StretchDIBits' source in the DIB's rows from the top, as `gfx::blit`
+/// takes it (a negative extent goes backwards from its start): `x` and
+/// `y` are (start, extent), the DIB `height` rows. ySrc counts from the
+/// DIB's bottom whether it is bottom-up or top-down (of one 8 high,
+/// from 2 for 1 is row 5), and a negative extent starts one further on
+/// along x and y alike (from 6 for -4 is rows or pixels 3..7,
+/// reflected). Windows, #842, run 50324295889.
+pub fn dib_source(height: i32, x: (i32, i32), y: (i32, i32)) -> (i32, i32) {
+    (x.0 + i32::from(x.1 < 0), height - y.0 - y.1 + i32::from(y.1 < 0))
+}
+
 /// The device left of a run `width` wide on a mirrored DC whose reference
 /// point's mirrored device x is `sx`: TA_LEFT's run is `[sx - width, sx)`,
 /// TA_RIGHT's `[sx, sx + width)`, TA_CENTER's starts `width / 2` before

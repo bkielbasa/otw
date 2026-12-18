@@ -5385,15 +5385,21 @@ pub fn dispatch(
                 }
                 let _ = std::fs::write(std::path::Path::new(&dir).join(format!("dib{n:04}.ppm")), ppm);
             }
-            // DIB source coordinates are bottom-up for positive heights.
-            let sy = if info.height > 0 && name == "StretchDIBits" {
-                info.height - sy - sh
+            // DIB source coordinates are bottom-up for positive heights;
+            // StretchDIBits' are for a top-down DIB too, and a negative
+            // source extent starts one further on (`mirror::
+            // dib_source`: Windows, #842).
+            let stretch = name == "StretchDIBits";
+            let (sx, sy) = if stretch {
+                mirror::dib_source(info.height.abs(), (sx, sw), (sy, sh))
             } else if info.height > 0 {
-                info.height - sy - sh
+                (sx, info.height - sy - sh)
             } else {
-                sy
+                (sx, sy)
             };
-            let lines = h.abs();
+            // (StretchDIBits answers the DIB's scan lines, whatever it
+            // drew: 8 for one 8 high stretched to 4 or to nothing.)
+            let lines = if stretch { info.height.abs() } else { h.abs() };
             with_dc(ctx, memory, hdc, |target, dctx| {
                 let (dw, dh) = (dctx.attrs.scale_x(w), dctx.attrs.scale_x(h));
                 let fill = dctx.fill.clone();
@@ -5402,7 +5408,7 @@ pub fn dispatch(
                     // SetDIBitsToDevice's picture is not reflected, and
                     // LAYOUT_BITMAPORIENTATIONPRESERVED changes neither:
                     // as Windows, #828.)
-                    dest: if name == "SetDIBitsToDevice" { dctx.blit_rect_unreflected(x, y, dw, dh) } else { dctx.blit_rect(x, y, dw, dh) },
+                    dest: if name == "SetDIBitsToDevice" { dctx.blit_rect_unreflected(x, y, dw, dh) } else { dctx.stretch_dib_dest(x, y, dw, dh) },
                     src_x: sx,
                     src_y: sy,
                     src_width: sw,
@@ -5883,8 +5889,16 @@ fn blit_dcs(
         // BitBlt from a mirrored DC ignores and StretchBlt does not: as
         // Windows, #828.)
         let source_mirrored = bit_blt && source.as_ref().is_some_and(|(_, info)| info.attrs.mirrored());
-        let dest_rect = dst.blit_dest(x, y, dw, dh, source_mirrored);
+        let mut dest_rect = dst.blit_dest(x, y, dw, dh, source_mirrored);
         let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match source {
+            // StretchBlt (and the calls that stretch as it does): where
+            // Windows puts extents of either sign (#842).
+            Some((surface, info)) if !bit_blt => {
+                let (sw, sh) = (info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
+                let (to, from) = mirror::stretch_rects(dst.device_extent(x, y, dw, dh, true), info.device_extent(src.0, src.1, sw, sh, false));
+                dest_rect = to;
+                (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
+            }
             Some((surface, info)) => {
                 let from = info.blit_rect(src.0, src.1, info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
                 (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
@@ -5917,6 +5931,12 @@ fn blit_dcs(
         };
         gfx::blit_select(surface, clip, src_surface, &params, select);
     })
+}
+
+/// The rows of its source a blit from `sy` for `sh` rows may read: a
+/// negative extent's go one further (StretchBlt's start there, #842).
+fn source_rows(sy: i32, sh: i32) -> (i32, i32) {
+    (sy.min(sy + sh), sy.max(sy + sh) + i32::from(sh < 0))
 }
 
 /// A surface's width, height and bits per pixel.
@@ -6341,7 +6361,8 @@ fn with_two_surfaces(
             let handle = s.dib.filter(|_| s.key != dst.key)?;
             let (_, sy) = s.ctx.pt(src.0, src.1);
             let sh = s.ctx.attrs.scale_x(src.3);
-            Some((handle, sy.min(sy + sh), sy.max(sy + sh)))
+            let (top, bottom) = source_rows(sy, sh);
+            Some((handle, top, bottom))
         })
         .flatten()
         .and_then(|(handle, top, bottom)| sync_in_rows_unlocked(ctx, memory, handle, top, bottom));
@@ -6368,7 +6389,7 @@ fn with_two_surfaces(
         if let Some(handle) = s.dib.filter(|_| s.key != dst.key) {
             let (_, sy) = s.ctx.pt(src.0, src.1);
             let sh = s.ctx.attrs.scale_x(src.3);
-            let (top, bottom) = (sy.min(sy + sh), sy.max(sy + sh));
+            let (top, bottom) = source_rows(sy, sh);
             let height = shared.gdi.bitmap_surface(handle).map_or(0, |s| s.height);
             let wanted = (handle, top.clamp(0, height), bottom.clamp(0, height));
             let done = decoded.as_ref().is_some_and(|rows| (rows.handle, rows.top, rows.bottom) == wanted && put_decoded_rows(shared, rows));

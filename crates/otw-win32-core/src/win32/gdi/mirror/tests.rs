@@ -285,6 +285,127 @@ fn stretch_di_bits_is_mirrored_and_reflected() {
     }
 }
 
+/// An 8 x 1 source, the oracle's RGBKCMY?: pixels 1 to 8.
+fn source8(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+    let hdc = memory_dc(ctx, memory, 8);
+    for x in 0..8 {
+        gdi(ctx, memory, "SetPixel", &[hdc, x, 0, x + 1]);
+    }
+    hdc
+}
+
+/// Where a row's pixels that are not white start, and what they are.
+fn painted(row: &[u32]) -> (usize, Vec<u32>) {
+    let at = row.iter().position(|&p| p != WHITE).unwrap_or(0);
+    (at, row[at..].iter().copied().take_while(|&p| p != WHITE).collect())
+}
+
+/// #842: StretchBlt with extents of either sign, as Windows Server 2022
+/// and 2025 place them (run 50324295889; there the DC was 200 wide, here
+/// 32: 168 less on a mirrored one). B, K, C, M, Y are 3 to 7.
+#[test]
+fn stretch_blt_places_negative_extents_as_windows_does() {
+    const WIDE: i32 = 32;
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let src = source8(&ctx, &mut memory);
+    let blt = |memory: &mut Sparse, layout: u32, (x, w): (i32, i32), (sx, sw): (i32, i32)| {
+        let hdc = memory_dc(&ctx, memory, WIDE);
+        gdi(&ctx, memory, "SetLayout", &[hdc, layout]);
+        assert_eq!(gdi(&ctx, memory, "StretchBlt", &[hdc, x as u32, 0, w as u32, 1, src, sx as u32, 0, sw as u32, 1, 0x00CC_0020]), 1);
+        painted(&row(&ctx, memory, hdc, 0, WIDE))
+    };
+    // Unmirrored.
+    assert_eq!(blt(&mut memory, 0, (10, 8), (2, 4)), (10, vec![3, 3, 4, 4, 5, 5, 6, 6]));
+    assert_eq!(blt(&mut memory, 0, (18, -8), (2, 4)), (11, vec![6, 6, 5, 5, 4, 4, 3, 3]), "[11, 19), reflected");
+    assert_eq!(blt(&mut memory, 0, (10, 8), (6, -4)), (10, vec![7, 7, 6, 6, 5, 5, 4, 4]), "the source's [3, 7), reflected");
+    assert_eq!(blt(&mut memory, 0, (18, -8), (6, -4)), (11, vec![4, 4, 5, 5, 6, 6, 7, 7]), "both: not reflected");
+    assert_eq!(blt(&mut memory, 0, (14, -4), (2, 4)), (11, vec![6, 5, 4, 3]));
+    assert_eq!(blt(&mut memory, 0, (10, 4), (6, -4)), (10, vec![7, 6, 5, 4]));
+    assert_eq!(blt(&mut memory, 0, (14, -4), (6, -4)), (10, vec![3, 4, 5, 6]), "the same extents, a copy: [10, 14) from [2, 6)");
+    // Mirrored: 18, -8 is BBKKCCMM at 181 of 200; 10, 4 from 6, -4 the
+    // copy BKCM at 185; 10, 1 from 2, -1 is G at 188.
+    assert_eq!(blt(&mut memory, LAYOUT_RTL, (18, -8), (2, 4)), (13, vec![3, 3, 4, 4, 5, 5, 6, 6]));
+    assert_eq!(blt(&mut memory, LAYOUT_RTL, (10, 8), (2, 4)), (14, vec![6, 6, 5, 5, 4, 4, 3, 3]), "the mirror image, reflected");
+    assert_eq!(blt(&mut memory, LAYOUT_RTL, (10, 4), (6, -4)), (17, vec![3, 4, 5, 6]));
+    assert_eq!(blt(&mut memory, LAYOUT_RTL, (10, 1), (2, -1)), (20, vec![2]));
+    // With LAYOUT_BITMAPORIENTATIONPRESERVED: MMCCKKBB at 182, and
+    // 10, -1 from 2, 1 is B at 190.
+    let preserved = LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED;
+    assert_eq!(blt(&mut memory, preserved, (18, -8), (2, 4)), (14, vec![6, 6, 5, 5, 4, 4, 3, 3]));
+    assert_eq!(blt(&mut memory, preserved, (10, -1), (2, 1)), (22, vec![3]));
+    assert_eq!(blt(&mut memory, preserved, (10, 8), (2, 4)), (13, vec![3, 3, 4, 4, 5, 5, 6, 6]), "kept, ending at the mirrored point");
+    // The flag on a mirrored source never matters: its [0, 4), the
+    // last four pixels, reflected, to an unmirrored DC.
+    for layout in [LAYOUT_RTL, preserved] {
+        gdi(&ctx, &mut memory, "SetLayout", &[src, layout]);
+        assert_eq!(blt(&mut memory, 0, (0, 8), (0, 4)), (0, vec![8, 8, 7, 7, 6, 6, 5, 5]));
+    }
+}
+
+/// #842: the rule along either axis, and StretchDIBits' source.
+#[test]
+fn stretch_rects_and_dib_sources_follow_the_rule_along_y_too() {
+    // Different extents: a negative one covers [x + e + 1, x + 1).
+    let (to, from) = stretch_rects((50, 18, 1, -8), (0, 2, 1, 4));
+    assert_eq!((to.normalized(), from), (Rect::new(50, 11, 51, 19), Rect::new(0, 2, 1, 6)));
+    let (to, from) = stretch_rects((50, 10, 1, 8), (0, 6, 1, -4));
+    assert_eq!((to, from.normalized()), (Rect::new(50, 10, 51, 18), Rect::new(0, 3, 1, 7)));
+    // The same both ways: [x + e, x), a copy.
+    let (to, from) = stretch_rects((50, 14, 1, -4), (0, 6, 1, -4));
+    assert_eq!((to.normalized(), from.normalized()), (Rect::new(50, 10, 51, 14), Rect::new(0, 2, 1, 6)));
+    // One axis the same and the other not: no copy (taken so).
+    let (to, _) = stretch_rects((14, 0, -4, 2), (6, 0, -4, 1));
+    assert_eq!(to.normalized(), Rect::new(11, 0, 15, 2));
+    // StretchDIBits of a DIB 8 high: ySrc from the bottom (2 for 1 is
+    // row 5; 2 for 4 rows 2..6), a negative extent one further on (6
+    // for -4 is rows 3..7 backwards: from 7 for -4).
+    assert_eq!(dib_source(8, (0, 1), (2, 1)), (0, 5));
+    assert_eq!(dib_source(8, (0, 1), (2, 4)), (0, 2));
+    assert_eq!(dib_source(8, (0, 1), (6, -4)), (0, 7));
+    assert_eq!(dib_source(8, (0, 1), (2, -1)), (0, 8), "row 7");
+    assert_eq!(dib_source(1, (6, -4), (0, 1)), (7, 0), "pixels 3..7 backwards");
+    // The source's rows a blit reads (a DIB section's are fetched): a
+    // negative extent's one further on.
+    assert_eq!((super::super::source_rows(2, 4), super::super::source_rows(6, -4)), ((2, 6), (2, 7)));
+}
+
+/// #842: StretchDIBits with negative extents (run 50324295889): on an
+/// unmirrored DC 14, -4 from 6, -4 is KCMY at 11 (never a copy) and
+/// 18, -8 from 2, 4 MMCCKKBB at 11; on a mirrored DC 200 wide 18, -8 is
+/// BBKKCCMM at 182 and 10, -1 from 2, 1 B at 190, with
+/// LAYOUT_BITMAPORIENTATIONPRESERVED too. It answers the DIB's height.
+#[test]
+fn stretch_di_bits_places_negative_extents_as_windows_does() {
+    const WIDE: i32 = 32;
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let mut info = vec![0u8; 40];
+    info[0..4].copy_from_slice(&40u32.to_le_bytes());
+    info[4..8].copy_from_slice(&8i32.to_le_bytes());
+    info[8..12].copy_from_slice(&(-1i32).to_le_bytes());
+    info[12..14].copy_from_slice(&1u16.to_le_bytes());
+    info[14..16].copy_from_slice(&32u16.to_le_bytes());
+    let _ = memory.write_bytes(0x800, &info);
+    let bits: Vec<u8> = (1..=8u8).flat_map(|v| [0, 0, v, 0]).collect();
+    let _ = memory.write_bytes(0x900, &bits);
+    let dib = |memory: &mut Sparse, layout: u32, (x, w): (i32, i32), (sx, sw): (i32, i32)| {
+        let hdc = memory_dc(&ctx, memory, WIDE);
+        gdi(&ctx, memory, "SetLayout", &[hdc, layout]);
+        assert_eq!(gdi(&ctx, memory, "StretchDIBits", &[hdc, x as u32, 0, w as u32, 1, sx as u32, 0, sw as u32, 1, 0x900, 0x800, 0, 0x00CC_0020]), 1, "the DIB's scan lines");
+        painted(&row(&ctx, memory, hdc, 0, WIDE))
+    };
+    assert_eq!(dib(&mut memory, 0, (10, 8), (2, 4)), (10, vec![3, 3, 4, 4, 5, 5, 6, 6]));
+    assert_eq!(dib(&mut memory, 0, (18, -8), (2, 4)), (11, vec![6, 6, 5, 5, 4, 4, 3, 3]));
+    assert_eq!(dib(&mut memory, 0, (10, 8), (6, -4)), (10, vec![7, 7, 6, 6, 5, 5, 4, 4]));
+    assert_eq!(dib(&mut memory, 0, (14, -4), (6, -4)), (11, vec![4, 5, 6, 7]));
+    for layout in [LAYOUT_RTL, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED] {
+        assert_eq!(dib(&mut memory, layout, (18, -8), (2, 4)), (14, vec![3, 3, 4, 4, 5, 5, 6, 6]));
+        assert_eq!(dib(&mut memory, layout, (10, -1), (2, 1)), (22, vec![3]));
+        assert_eq!(dib(&mut memory, layout, (10, 8), (2, 4)), (14, vec![6, 6, 5, 5, 4, 4, 3, 3]), "the mirror image, reflected");
+    }
+}
+
 /// The System font's "Hi" drawn on a W2 x H2 DC at x, as it is in memory.
 const W2: i32 = 80;
 const H2: i32 = 20;
