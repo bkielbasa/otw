@@ -4563,6 +4563,10 @@ impl Shell {
         if self.secure_shown() || self.capturing() {
             return false;
         }
+        // Alt+Tab's switcher, over everything: on to the next window.
+        if self.switcher_wheel(lines) {
+            return true;
+        }
         if self.launcher_wheel(lines) || self.clip_wheel(lines) {
             return true;
         }

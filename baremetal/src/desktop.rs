@@ -396,6 +396,8 @@ pub fn run(system: &System) -> ! {
     llhook::set_desktop();
     otw_vm::win32::crt::prepare_drive();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
+    // Alt+Tab's switcher shows the windows as the desktop draws them.
+    shell.set_switcher_pictured(true);
     // Updates of OTW's parts.
     shell.set_update_host(Box::new(UpdateHost));
     // Is there internet? Checked after each change of network (#497).
@@ -1157,6 +1159,11 @@ impl Desktop {
         // The log-on, locked and User Account Control screens hide every
         // program.
         let hidden = self.shell.secure_shown();
+        // Alt+Tab's switcher shows: a small picture of each window, made
+        // of the copy of its surface the frame is composed from (#854).
+        let picture_room = self.shell.switcher_picture_room();
+        let mut pictures: Vec<((u32, u32), otw_vm::shell::switcher::Picture)> = Vec::new();
+        let mut pids: Vec<(u64, u32)> = Vec::new();
         let frame = &mut self.frame;
         let now = otw_vm::win32::procs::now();
         // The windows drawn, back to front (on the screen), and the GL
@@ -1200,6 +1207,7 @@ impl Desktop {
             let running = RUNNING.lock().unwrap();
             let front = if self.activation.held() { None } else { running.0.iter().filter(|r| on_screen(r)).last().map(|r| r.id) };
             for r in running.0.iter().filter(|r| on_screen(r)) {
+                pids.push((r.id, r.pid));
                 let Some(shared) = look_state(r, Look::Compose) else {
                     // Its lock is busy (#563): as the last frame showed it,
                     // washed out once it does not respond. (Given up: it
@@ -1290,6 +1298,11 @@ impl Desktop {
         // Then, without the locks, the windows back to front.
         for Shot { program, hwnd, x, y, place, shot, ghost, hung } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
+            if let (Some(room), Some(&(_, pid))) = (picture_room, pids.iter().find(|(id, _)| *id == program)) {
+                if let Some(picture) = otw_vm::shell::switcher::Picture::of(&surface.pixels, surface.width, surface.height, room) {
+                    pictures.push(((pid, hwnd), picture));
+                }
+            }
             if shot.shows_behind() {
                 // A window that shows what is behind it (Firefox's
                 // popups: their corners and shadow, #288) is blended over
@@ -1334,6 +1347,9 @@ impl Desktop {
         // while a screen hides them: their order is kept for after it).
         if !hidden {
             self.shell.observe_tasks(&tasks);
+        }
+        if picture_room.is_some() {
+            self.shell.set_switcher_pictures(pictures);
         }
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
@@ -1843,6 +1859,27 @@ impl Desktop {
                     continue;
                 }
             }
+            // Alt+Tab's switcher shows (#854): a press on a window's cell
+            // switches to it; one anywhere else puts the switcher away
+            // and is whoever's it lands on.
+            if now && self.shell.switcher_open() {
+                use otw_vm::shell::switcher::Click;
+                let click = self.shell.switcher_click(x, y, button == Button::Left);
+                changed = true;
+                if !self.shell.switcher_open() {
+                    self.input.alt_tab.closed();
+                }
+                match click {
+                    Click::Window(window) => {
+                        if let Some((pid, hwnd)) = window {
+                            self.switch_to(pid, hwnd);
+                        }
+                        continue;
+                    }
+                    Click::Inside => continue,
+                    Click::Outside => {}
+                }
+            }
             let over = self.over_program(x, y);
             let outcome = if now {
                 self.shell.set_modifiers(self.input.keyboard.mods);
@@ -1886,7 +1923,11 @@ impl Desktop {
             if notches == 0 {
                 continue;
             }
-            if !self.shell_owns_screen() && self.over_program(x, y) {
+            // (Alt+Tab's switcher, over the programs' windows too: on to
+            // the next window.)
+            if self.shell.switcher_drawn() {
+                changed |= !horizontal && self.shell.wheel(x, y, notches);
+            } else if !self.shell_owns_screen() && self.over_program(x, y) {
                 self.to_program(RawInput::Wheel { x, y, delta: notches * WHEEL_DELTA, horizontal });
             } else if !horizontal {
                 changed |= self.shell.wheel(x, y, notches);
@@ -2132,7 +2173,7 @@ impl Desktop {
         match self.input.alt_tab.key(&self.input.keyboard, scan, extended, released, self.shell.switcher_allowed()) {
             crate::keymap::Switch::Pass => {}
             crate::keymap::Switch::Swallow => return false,
-            crate::keymap::Switch::Tab { back } => {
+            crate::keymap::Switch::Tab { back, stay } => {
                 // The program that had the keyboard saw Alt (and Shift)
                 // go down: they come up for it now, with a key between
                 // so Alt alone does not open its menu bar.
@@ -2141,9 +2182,26 @@ impl Desktop {
                         self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
                     }
                 }
-                let changed = self.shell.switcher_tab(back);
+                let mut changed = self.shell.switcher_tab(back);
+                // (Ctrl+Alt+Tab: it stays with the keys let go, #854.)
+                if stay {
+                    changed |= self.shell.switcher_stay();
+                }
                 if !self.shell.switcher_open() {
                     self.input.alt_tab.closed();
+                }
+                return changed;
+            }
+            // Alt+Esc, Alt+Shift+Esc: the next window at once (#854).
+            crate::keymap::Switch::Cycle { back, first } => {
+                if first && self.has_programs() && !self.shell.wants_keyboard() {
+                    for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
+                        self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
+                    }
+                }
+                let (changed, window) = self.shell.switcher_cycle(back);
+                if let Some((pid, hwnd)) = window {
+                    self.switch_to(pid, hwnd);
                 }
                 return changed;
             }

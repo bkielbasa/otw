@@ -200,6 +200,8 @@ impl Shell {
         let tasks = self.capture_tick(std::time::Instant::now()) || tasks;
         // Clipboard history: a copy kept as soon as it is whole.
         let tasks = self.tick_clipboard() || tasks;
+        // Alt+Tab's switcher, drawn a moment after it was asked for.
+        let tasks = self.switcher_due() || tasks;
         let slice = self.job_slice;
         let Some(window) = self.job.as_mut().filter(|w| !w.waiting) else {
             return tasks;

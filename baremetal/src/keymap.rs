@@ -528,13 +528,20 @@ pub enum Switch {
     /// Taken, and nothing to do: programs do not see it.
     Swallow,
     /// Tab with Alt held (`back`: and Shift): the switcher shows, or goes
-    /// on to the next window.
-    Tab { back: bool },
+    /// on to the next window. `stay`: with Ctrl too, or in a switcher
+    /// that came so: it stays with the keys let go (#854).
+    Tab { back: bool, stay: bool },
+    /// Esc with Alt held (`back`: and Shift), no switcher showing: the
+    /// next window at once (#854). `first`: the first key the switcher
+    /// took since Alt went down (the program with the keyboard saw the
+    /// Alt).
+    Cycle { back: bool, first: bool },
     /// An arrow key, Home or End while it shows: another window.
     Move(Key),
     /// Esc while it shows: it goes, nothing changes.
     Cancel,
-    /// Alt let go while it shows: the window picked comes to the front.
+    /// Alt let go while it shows (Enter, in one that stays): the window
+    /// picked comes to the front.
     Commit,
 }
 
@@ -544,7 +551,13 @@ pub enum Switch {
 /// windows, the arrows move, Esc gives up, anything else does nothing; Alt
 /// let go picks. A key the switcher took going down is its going up too,
 /// and Alt stays its until it is up (after Esc as well: Tab shows the
-/// switcher again). Not with Ctrl, the logo key or AltGr held.
+/// switcher again). Not with the logo key or AltGr held.
+///
+/// With Ctrl held too (Ctrl+Alt+Tab) the switcher stays when the keys
+/// are let go: Tab, Shift+Tab and the arrows move, Enter picks, Esc puts
+/// it away, and every key is its until then. Alt+Esc and Alt+Shift+Esc,
+/// with no switcher showing, go to the next and the previous window at
+/// once; Esc again with Alt still held goes on (#854).
 ///
 /// The keys come here after the low-level hooks (a hook that swallows
 /// Alt or Tab leaves nothing to see, as on Windows), the keyboard's and
@@ -555,6 +568,8 @@ pub struct AltTab {
     open: bool,
     /// Alt is the switcher's until it is let go.
     alt: bool,
+    /// It stays with the keys let go (Ctrl+Alt+Tab).
+    stay: bool,
     /// The left and the right Alt, as their keys came here.
     alts: [bool; 2],
     /// The keys whose press it took (by scan code, the extended ones
@@ -571,6 +586,10 @@ impl AltTab {
         let mods = keyboard.mods;
         if scan == 0x38 {
             self.alts[usize::from(extended)] = !released;
+            // (One that stays has every key, an Alt pressed again too.)
+            if !self.alt && self.open && !released {
+                self.alt = true;
+            }
             if !self.alt {
                 return Switch::Pass;
             }
@@ -579,6 +598,10 @@ impl AltTab {
                 return Switch::Swallow;
             }
             self.alt = false;
+            // (One that stays: Enter picks, not Alt let go.)
+            if self.stay {
+                return Switch::Swallow;
+            }
             return if core::mem::take(&mut self.open) { Switch::Commit } else { Switch::Swallow };
         }
         if released {
@@ -586,11 +609,20 @@ impl AltTab {
             self.taken[word] &= !bit;
             return if taken || self.open { Switch::Swallow } else { Switch::Pass };
         }
-        if scan == 0x0F && !extended && mods.alt && !mods.ctrl && !mods.logo && !keyboard.altgr() && (self.open || allowed) {
+        let chord = mods.alt && !mods.logo && !keyboard.altgr();
+        if scan == 0x0F && !extended && chord && (self.open || allowed) {
+            // (Ctrl+Alt+Tab shows one that stays; with one showing, Ctrl
+            // changes nothing.)
+            self.stay = if self.open { self.stay } else { mods.ctrl };
             self.open = true;
             self.alt = true;
             self.taken[word] |= bit;
-            return Switch::Tab { back: mods.shift };
+            return Switch::Tab { back: mods.shift, stay: self.stay };
+        }
+        if scan == 0x01 && !extended && chord && !mods.ctrl && !self.open && allowed {
+            let first = !core::mem::replace(&mut self.alt, true);
+            self.taken[word] |= bit;
+            return Switch::Cycle { back: mods.shift, first };
         }
         if !self.open {
             // (Pressed again as anyone's: its release is not taken.)
@@ -600,10 +632,16 @@ impl AltTab {
         self.taken[word] |= bit;
         match keyboard.shell_key(scan, extended) {
             Some(Key::Escape) => {
-                self.open = false;
+                self.closed();
                 Switch::Cancel
             }
             Some(key @ (Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End)) => Switch::Move(key),
+            // (One that stays: Tab without Alt goes on.)
+            Some(Key::Tab) if self.stay => Switch::Tab { back: mods.shift, stay: true },
+            Some(Key::Enter) => {
+                self.closed();
+                Switch::Commit
+            }
             _ => Switch::Swallow,
         }
     }
@@ -612,6 +650,7 @@ impl AltTab {
     /// itself: keys are anyone's again, but for Alt until it is let go.
     pub fn closed(&mut self) {
         self.open = false;
+        self.stay = false;
     }
 }
 
@@ -743,7 +782,7 @@ mod tests {
         assert_eq!(step(&mut k, ALT, false, false), Switch::Pass);
         // Alt+Tab pressed and let go at once: shown, then picked. The
         // program gets neither the Tab nor that Alt's release.
-        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false });
+        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false, stay: false });
         assert_eq!(step(&mut k, TAB, false, true), Switch::Swallow);
         assert_eq!(step(&mut k, ALT, false, true), Switch::Commit);
         // After it keys are anyone's again.
@@ -753,11 +792,11 @@ mod tests {
         // Held: Tab goes on (its repeats too), Shift+Tab back; Shift
         // itself, the arrows and other keys are the switcher's.
         step(&mut k, ALT, false, false);
-        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false });
-        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false });
+        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false, stay: false });
+        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false, stay: false });
         assert_eq!(step(&mut k, TAB, false, true), Switch::Swallow);
         assert_eq!(step(&mut k, SHIFT, false, false), Switch::Swallow);
-        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: true });
+        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: true, stay: false });
         assert_eq!(step(&mut k, TAB, false, true), Switch::Swallow);
         assert_eq!(step(&mut k, SHIFT, false, true), Switch::Swallow);
         assert_eq!(step(&mut k, 0x4D, true, false), Switch::Move(Key::Right));
@@ -772,7 +811,7 @@ mod tests {
         assert_eq!(step(&mut k, 0x01, false, true), Switch::Swallow);
         assert_eq!(step(&mut k, 0x1E, false, false), Switch::Pass, "gone: keys go on");
         step(&mut k, 0x1E, false, true);
-        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false });
+        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false, stay: false });
         assert_eq!(step(&mut k, 0x01, false, false), Switch::Cancel);
         assert_eq!(step(&mut k, ALT, false, true), Switch::Swallow);
         assert_eq!(step(&mut k, 0x01, false, true), Switch::Swallow, "the Esc it took, let go after Alt");
@@ -782,18 +821,151 @@ mod tests {
         // Both Alt keys: picked when the last is let go.
         step(&mut k, ALT, false, false);
         step(&mut k, ALT, true, false);
-        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false });
+        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false, stay: false });
         assert_eq!(step(&mut k, ALT, false, true), Switch::Swallow);
         assert_eq!(step(&mut k, ALT, true, true), Switch::Commit);
         assert_eq!(step(&mut k, TAB, false, true), Switch::Swallow, "the Tab it took, let go after Alt");
 
-        // Not with Ctrl (Ctrl+Alt+Tab) or the logo key held.
-        step(&mut k, 0x1D, false, false);
+        // Not with the logo key held.
+        step(&mut k, 0x5B, true, false);
         step(&mut k, ALT, false, false);
         assert_eq!(step(&mut k, TAB, false, false), Switch::Pass);
         assert_eq!(step(&mut k, TAB, false, true), Switch::Pass);
         assert_eq!(step(&mut k, ALT, false, true), Switch::Pass);
-        step(&mut k, 0x1D, false, true);
+        step(&mut k, 0x5B, true, true);
+        // Enter picks with Alt still held; that Alt's release is not the
+        // program's.
+        step(&mut k, ALT, false, false);
+        assert_eq!(step(&mut k, TAB, false, false), Switch::Tab { back: false, stay: false });
+        assert_eq!(step(&mut k, 0x1C, false, false), Switch::Commit);
+        assert_eq!(step(&mut k, 0x1C, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, TAB, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, ALT, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, 0x1C, false, false), Switch::Pass);
+    }
+
+    /// #854: Ctrl+Alt+Tab shows a switcher that stays when the keys are
+    /// let go: every key is its (Tab and the arrows move, Enter picks,
+    /// Esc puts it away), an Alt pressed again too.
+    #[test]
+    fn ctrl_alt_tab_shows_a_switcher_that_stays() {
+        let mut k = Keyboard::default();
+        let mut tab = AltTab::default();
+        let mut step = |k: &mut Keyboard, scan: u8, extended: bool, released: bool| {
+            k.key(scan, extended, released);
+            tab.key(k, scan, extended, released, true)
+        };
+        let (ctrl, alt, tab_key, shift, enter, esc): (u8, u8, u8, u8, u8, u8) = (0x1D, 0x38, 0x0F, 0x2A, 0x1C, 0x01);
+        assert_eq!(step(&mut k, ctrl, false, false), Switch::Pass);
+        assert_eq!(step(&mut k, alt, false, false), Switch::Pass);
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Tab { back: false, stay: true });
+        // The keys let go: nothing is picked, and none is the program's.
+        assert_eq!(step(&mut k, tab_key, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, alt, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, ctrl, false, true), Switch::Swallow);
+        // Tab alone goes on, Shift+Tab back, the arrows move, a letter
+        // does nothing.
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Tab { back: false, stay: true });
+        assert_eq!(step(&mut k, tab_key, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, shift, false, false), Switch::Swallow);
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Tab { back: true, stay: true });
+        assert_eq!(step(&mut k, tab_key, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, shift, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, 0x4B, true, false), Switch::Move(Key::Left));
+        assert_eq!(step(&mut k, 0x4B, true, true), Switch::Swallow);
+        assert_eq!(step(&mut k, 0x1E, false, false), Switch::Swallow);
+        assert_eq!(step(&mut k, 0x1E, false, true), Switch::Swallow);
+        // Alt pressed and let go again: the switcher's, still nothing
+        // picked; Alt+Tab in it goes on and it still stays.
+        assert_eq!(step(&mut k, alt, false, false), Switch::Swallow);
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Tab { back: false, stay: true });
+        assert_eq!(step(&mut k, tab_key, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, alt, false, true), Switch::Swallow);
+        // Enter picks; after it keys are anyone's.
+        assert_eq!(step(&mut k, enter, false, false), Switch::Commit);
+        assert_eq!(step(&mut k, enter, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Pass);
+        assert_eq!(step(&mut k, tab_key, false, true), Switch::Pass);
+        assert_eq!(step(&mut k, alt, false, false), Switch::Pass);
+        // The next Alt+Tab is one that goes when Alt is let go.
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Tab { back: false, stay: false });
+        assert_eq!(step(&mut k, tab_key, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, alt, false, true), Switch::Commit);
+        // Esc puts one that stays away, with the keys still held or not.
+        step(&mut k, ctrl, false, false);
+        step(&mut k, alt, false, false);
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Tab { back: false, stay: true });
+        assert_eq!(step(&mut k, esc, false, false), Switch::Cancel);
+        assert_eq!(step(&mut k, esc, false, true), Switch::Swallow);
+        assert_eq!(step(&mut k, alt, false, true), Switch::Swallow);
+        step(&mut k, tab_key, false, true);
+        step(&mut k, ctrl, false, true);
+        assert_eq!(step(&mut k, esc, false, false), Switch::Pass);
+        assert_eq!(step(&mut k, esc, false, true), Switch::Pass);
+        // The desktop took it away (a click): keys are anyone's.
+        step(&mut k, ctrl, false, false);
+        step(&mut k, alt, false, false);
+        assert_eq!(step(&mut k, tab_key, false, false), Switch::Tab { back: false, stay: true });
+        step(&mut k, tab_key, false, true);
+        step(&mut k, alt, false, true);
+        step(&mut k, ctrl, false, true);
+        tab.closed();
+        let mut step = |k: &mut Keyboard, scan: u8, released: bool| {
+            k.key(scan, false, released);
+            tab.key(k, scan, false, released, true)
+        };
+        assert_eq!(step(&mut k, 0x1E, false), Switch::Pass);
+        assert_eq!(step(&mut k, 0x1E, true), Switch::Pass);
+        assert_eq!(step(&mut k, alt, false), Switch::Pass);
+        assert_eq!(step(&mut k, alt, true), Switch::Pass);
+    }
+
+    /// #854: Alt+Esc and Alt+Shift+Esc go to the next and the previous
+    /// window at once: Esc is the switcher's with Alt held (its release
+    /// too, and that Alt's), again while Alt stays down; not with Ctrl
+    /// or the logo key, not where the shell may not switch, and with the
+    /// switcher showing Esc puts that away.
+    #[test]
+    fn alt_esc_goes_to_the_next_window_without_the_switcher() {
+        let mut k = Keyboard::default();
+        let mut tab = AltTab::default();
+        let mut step = |k: &mut Keyboard, scan: u8, released: bool, allowed: bool| {
+            k.key(scan, false, released);
+            tab.key(k, scan, false, released, allowed)
+        };
+        let (ctrl, alt, tab_key, shift, esc): (u8, u8, u8, u8, u8) = (0x1D, 0x38, 0x0F, 0x2A, 0x01);
+        assert_eq!(step(&mut k, esc, false, true), Switch::Pass, "Esc alone");
+        assert_eq!(step(&mut k, esc, true, true), Switch::Pass);
+        assert_eq!(step(&mut k, alt, false, true), Switch::Pass);
+        assert_eq!(step(&mut k, esc, false, true), Switch::Cycle { back: false, first: true });
+        assert_eq!(step(&mut k, esc, true, true), Switch::Swallow);
+        assert_eq!(step(&mut k, esc, false, true), Switch::Cycle { back: false, first: false });
+        assert_eq!(step(&mut k, esc, true, true), Switch::Swallow);
+        assert_eq!(step(&mut k, shift, false, true), Switch::Pass);
+        assert_eq!(step(&mut k, esc, false, true), Switch::Cycle { back: true, first: false });
+        assert_eq!(step(&mut k, esc, true, true), Switch::Swallow);
+        step(&mut k, shift, true, true);
+        assert_eq!(step(&mut k, alt, true, true), Switch::Swallow, "the Alt it went with");
+        // With the switcher showing Esc is its.
+        step(&mut k, alt, false, true);
+        assert_eq!(step(&mut k, tab_key, false, true), Switch::Tab { back: false, stay: false });
+        assert_eq!(step(&mut k, esc, false, true), Switch::Cancel);
+        step(&mut k, esc, true, true);
+        step(&mut k, tab_key, true, true);
+        // Gone, Alt still held: Esc goes on to the next window (the
+        // program saw that Alt come up at the Tab).
+        assert_eq!(step(&mut k, esc, false, true), Switch::Cycle { back: false, first: false });
+        step(&mut k, esc, true, true);
+        step(&mut k, alt, true, true);
+        // Not with Ctrl, nor where the shell may not switch.
+        step(&mut k, ctrl, false, true);
+        step(&mut k, alt, false, true);
+        assert_eq!(step(&mut k, esc, false, true), Switch::Pass);
+        assert_eq!(step(&mut k, esc, true, true), Switch::Pass);
+        step(&mut k, ctrl, true, true);
+        assert_eq!(step(&mut k, esc, false, false), Switch::Pass);
+        assert_eq!(step(&mut k, esc, true, false), Switch::Pass);
+        assert_eq!(step(&mut k, alt, true, true), Switch::Pass);
     }
 
     /// #841: where the shell may not show it (the log-on screen) Alt+Tab
@@ -811,7 +983,7 @@ mod tests {
         assert_eq!(tab.key(&k, 0x0F, false, true, false), Switch::Pass);
         // Allowed, but the shell has nothing to show.
         k.key(0x0F, false, false);
-        assert_eq!(tab.key(&k, 0x0F, false, false, true), Switch::Tab { back: false });
+        assert_eq!(tab.key(&k, 0x0F, false, false, true), Switch::Tab { back: false, stay: false });
         tab.closed();
         k.key(0x1E, false, false);
         assert_eq!(tab.key(&k, 0x1E, false, false, true), Switch::Pass);
@@ -832,12 +1004,12 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!(typed(&mut k, 0x12, true), Switch::Pass);
-        assert_eq!(typed(&mut k, 0x09, true), Switch::Tab { back: false });
+        assert_eq!(typed(&mut k, 0x09, true), Switch::Tab { back: false, stay: false });
         assert_eq!(typed(&mut k, 0x09, false), Switch::Swallow);
         assert_eq!(typed(&mut k, 0x12, false), Switch::Commit);
         // The right Alt (VK_RMENU) too.
         assert_eq!(typed(&mut k, 0xA5, true), Switch::Pass);
-        assert_eq!(typed(&mut k, 0x09, true), Switch::Tab { back: false });
+        assert_eq!(typed(&mut k, 0x09, true), Switch::Tab { back: false, stay: false });
         assert_eq!(typed(&mut k, 0xA5, false), Switch::Commit);
     }
 

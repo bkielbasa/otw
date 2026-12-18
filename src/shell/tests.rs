@@ -7659,6 +7659,11 @@ fn the_switcher_shows_each_window_with_its_icon_and_title_and_marks_the_one_pick
     };
     let without = paint(&f.shell);
     f.shell.switcher_tab(false);
+    // (Drawn a moment after Alt+Tab, #854: not yet.)
+    assert!(!f.shell.switcher_drawn());
+    let not_yet = paint(&f.shell);
+    assert!((0..700 - TASKBAR_HEIGHT).all(|y| (0..1024).all(|x| not_yet.get(x, y) == without.get(x, y))));
+    f.shell.switcher.reveal();
     let shown = paint(&f.shell);
     // In the middle of the screen, above the taskbar; the rest as before.
     let s = panel::Scale::NORMAL;
@@ -7705,4 +7710,198 @@ fn the_switcher_shows_each_window_with_its_icon_and_title_and_marks_the_one_pick
     f.shell.switcher_commit();
     let gone = paint(&f.shell);
     assert!((rect.top..rect.bottom).all(|y| (rect.left..rect.right).all(|x| gone.get(x, y) == without.get(x, y))));
+}
+
+/// #854: a click on a window's cell switches to it; one on the switcher
+/// but on no window does nothing; one anywhere else puts the switcher
+/// away and is whoever's it lands on.
+#[test]
+fn a_click_on_a_switcher_cell_switches_to_its_window() {
+    let mut f = fixture("switcher-click");
+    f.shell.focus_program();
+    let tasks = [switcher_task("Notes", 0x10, true), switcher_task("Prompt", 0x20, true), switcher_task("Third", 0x30, true)];
+    f.shell.observe_tasks(&tasks);
+    // Shown: Third (in use), Notes (picked), Prompt.
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let layout = f.shell.switcher_layout();
+    assert_eq!((layout.columns, layout.rect), (3, switcher::rect(3, (1024, 700), TASKBAR_HEIGHT, panel::Scale::NORMAL)));
+    let middle = |index: usize| {
+        let c = layout.cell(index).unwrap();
+        (c.left + c.width() / 2, c.top + c.height() / 2)
+    };
+    // On the frame, beside the cells: nothing, and it stays.
+    assert_eq!(f.shell.switcher_click(layout.rect.left + 2, layout.rect.top + 2, true), switcher::Click::Inside);
+    assert!(f.shell.switcher_open());
+    // The right button on a cell: nothing either.
+    let (x, y) = middle(2);
+    assert_eq!(f.shell.switcher_click(x, y, false), switcher::Click::Inside);
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Notes, 2 of 3"));
+    // The left one: that window, and the switcher goes. Its release is
+    // the shell's, not the window's under it.
+    assert_eq!(f.shell.switcher_click(x, y, true), switcher::Click::Window(Some((7, 0x20))));
+    assert!(!f.shell.switcher_open());
+    assert_eq!(f.shell.pointer_up(x, y, Button::Left, true), PointerOutcome::Handled);
+    // The window in use's own cell: it stays the one in use.
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let (x, y) = middle(0);
+    assert_eq!(f.shell.switcher_click(x, y, true), switcher::Click::Window(Some((7, 0x30))));
+    f.shell.pointer_up(x, y, Button::Left, true);
+    // Off the switcher: it goes, nothing is switched to, and the press
+    // goes on to what is there.
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    assert_eq!(f.shell.switcher_click(layout.rect.left - 5, layout.rect.top, true), switcher::Click::Outside);
+    assert!(!f.shell.switcher_open());
+    assert_eq!(f.shell.switcher_commit(), None);
+    // Not drawn yet (a moment after Alt+Tab): a press where a cell will
+    // be is not the switcher's.
+    f.shell.switcher_tab(false);
+    assert!(f.shell.switcher_open() && !f.shell.switcher_drawn());
+    assert_eq!(f.shell.switcher_click(x, y, true), switcher::Click::Outside);
+    assert!(!f.shell.switcher_open());
+    // The shell's folder window's cell: it comes to the front here.
+    f.shell.explore(parse_path(setup::WINDOWS));
+    f.shell.focus_program();
+    f.shell.observe_tasks(&tasks);
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let layout = f.shell.switcher_layout();
+    let folder = f.shell.switcher.shown().iter().position(|i| i.entry == switcher::Entry::Explorer).unwrap();
+    let c = layout.cell(folder).unwrap();
+    assert_eq!(f.shell.switcher_click(c.left + 4, c.top + 4, true), switcher::Click::Window(None));
+    assert!(f.shell.foreground_explorer());
+}
+
+/// #854: Ctrl+Alt+Tab's switcher is drawn at once; Alt+Esc goes to the
+/// next window with no switcher; the wheel goes on through the windows
+/// of one that is drawn.
+#[test]
+fn the_switcher_stays_cycles_and_follows_the_wheel() {
+    let mut f = fixture("switcher-more");
+    f.shell.focus_program();
+    let tasks = [switcher_task("Notes", 0x10, true), switcher_task("Prompt", 0x20, true), switcher_task("Third", 0x30, true)];
+    f.shell.observe_tasks(&tasks);
+    // Ctrl+Alt+Tab.
+    assert!(f.shell.switcher_tab(false));
+    assert!(!f.shell.switcher_drawn());
+    assert!(f.shell.switcher_stay() && f.shell.switcher_drawn());
+    assert!(!f.shell.switcher_stay(), "drawn already");
+    // The wheel towards the user: the next window; away: back.
+    assert!(f.shell.wheel(10, 10, -1));
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Prompt, 3 of 3"));
+    assert!(f.shell.wheel(10, 10, 2));
+    assert_eq!(f.shell.switcher_spoken().as_deref(), Some("Third, 1 of 3"));
+    assert!(f.shell.switcher_cancel());
+    assert!(!f.shell.switcher_cancel());
+    // Alt+Tab let go at once and put away: the screen never changed.
+    f.shell.switcher_tab(false);
+    assert!(!f.shell.switcher_cancel());
+    // Alt+Esc: the window used before, no switcher; Alt+Shift+Esc: the
+    // one used longest ago.
+    assert_eq!(f.shell.switcher_cycle(false), (true, Some((7, 0x10))));
+    assert!(!f.shell.switcher_open());
+    let tasks = [switcher_task("Prompt", 0x20, true), switcher_task("Third", 0x30, true), switcher_task("Notes", 0x10, true)];
+    f.shell.observe_tasks(&tasks);
+    assert_eq!(f.shell.switcher_cycle(true), (true, Some((7, 0x30))));
+    // The folder window is one of them: it comes to the front here.
+    f.shell.explore(parse_path(setup::WINDOWS));
+    f.shell.observe_tasks(&tasks);
+    assert!(f.shell.foreground_explorer());
+    assert_eq!(f.shell.switcher_cycle(false), (true, Some((7, 0x30))));
+    assert!(!f.shell.foreground_explorer());
+    f.shell.observe_tasks(&tasks);
+    assert_eq!(f.shell.switcher_cycle(true), (true, None));
+    assert!(f.shell.foreground_explorer());
+    // Nothing to go to.
+    let mut none = fixture("switcher-more-none");
+    none.shell.observe_tasks(&[]);
+    assert_eq!(none.shell.switcher_cycle(false), (false, None));
+    assert!(!none.shell.switcher_open());
+}
+
+/// #854: where the desktop gives the windows' pictures each cell shows
+/// its window as it looks (one it has no picture of: its icon), and with
+/// more windows than fit a bar says which rows show.
+#[test]
+fn the_switcher_shows_the_windows_pictures_and_scrolls() {
+    let mut f = fixture("switcher-pictures");
+    f.shell.focus_program();
+    f.shell.set_switcher_pictured(true);
+    let tasks = [switcher_task("Notes", 0x10, true), switcher_task("Prompt", 0x20, true), switcher_task("Trzeci \u{17C}", 0x30, true)];
+    f.shell.observe_tasks(&tasks);
+    assert_eq!(f.shell.switcher_picture_room(), None, "not showing: no pictures wanted");
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let s = panel::Scale::NORMAL;
+    let room = f.shell.switcher_picture_room().unwrap();
+    assert_eq!(room, switcher::picture_room(s));
+    // Notes' window: 320 by 180, green; Prompt's: 100 by 200, red.
+    let green = switcher::Picture::of(&vec![0x00C000; 320 * 180], 320, 180, room).unwrap();
+    let red = switcher::Picture::of(&vec![0xC00000; 100 * 200], 100, 200, room).unwrap();
+    assert_eq!(((green.width, green.height), (red.width, red.height)), ((160, 90), (45, 90)));
+    f.shell.set_switcher_pictures(vec![((7, 0x10), green), ((7, 0x20), red)]);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &tasks);
+    let layout = f.shell.switcher_layout();
+    assert_eq!(layout, switcher::layout(3, 0, true, (1024, 700), TASKBAR_HEIGHT, s));
+    // Shown: Third (in use, no picture given), Notes (picked), Prompt.
+    let inner = |index: usize| layout.cell(index).unwrap().inflate(-3, -3);
+    let middle = |index: usize| (inner(index).left + inner(index).width() / 2, inner(index).top + 5 + room.1 / 2);
+    let (x, y) = middle(1);
+    assert_eq!(surface.get(x, y), Some(0x00C000), "Notes' picture");
+    assert_eq!(surface.get(x - 79, y - 44), Some(0x00C000));
+    assert_eq!(surface.get(x - 81, y), Some(theme::BORDER), "its outline");
+    assert_eq!(surface.get(inner(1).left + 1, y), Some(theme::SELECTION), "the picked cell");
+    let (x, y) = middle(2);
+    assert_eq!(surface.get(x, y), Some(0xC00000), "Prompt's, narrower, in the middle of its room");
+    assert_eq!(surface.get(x - 40, y), Some(panel::FACE));
+    // Third has no picture: its icon in the middle of the room, and each
+    // cell its small icon and title on a line under it.
+    let (x, y) = middle(0);
+    assert!((y - 16..y + 16).any(|y| (x - 16..x + 16).any(|x| surface.get(x, y) != Some(panel::FACE))));
+    assert_eq!(surface.get(x - 70, y - 40), Some(panel::FACE), "no picture");
+    let line = inner(0).top + 5 + room.1 + 8;
+    let left = inner(0).left + (inner(0).width() - room.0) / 2;
+    assert!(shows_as_unicode(&surface, left + 22, line + 1, "Trzeci \u{17C}", panel::DIM));
+    assert!((line..line + 16).any(|y| (left..left + 16).any(|x| surface.get(x, y) != Some(panel::FACE))), "its small icon");
+    // A click on a picture switches to its window.
+    let (x, y) = middle(2);
+    assert_eq!(f.shell.switcher_click(x, y, true), switcher::Click::Window(Some((7, 0x20))));
+    f.shell.pointer_up(x, y, Button::Left, true);
+    // Put away: the pictures are not kept.
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    assert_eq!(f.shell.switcher.picture(switcher::Entry::Window(7, 0x10)), None);
+    f.shell.switcher_cancel();
+
+    // Thirty windows: five to a row and four rows of the six show; End
+    // scrolls to the last rows, and the bar says so.
+    let many: Vec<Task> = (0..30).map(|i| switcher_task(&format!("Window {i}"), 0x100 + i, true)).collect();
+    f.shell.observe_tasks(&many);
+    f.shell.switcher_tab(false);
+    f.shell.switcher.reveal();
+    let layout = f.shell.switcher_layout();
+    assert_eq!((layout.columns, layout.rows, layout.total_rows, layout.first_row), (5, 4, 6, 0));
+    assert!(layout.rect.top >= 0 && layout.rect.bottom <= 700 - TASKBAR_HEIGHT);
+    let mut top = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut top, Layer::Top, &many);
+    let (track, part) = layout.scroll_bar(s).unwrap();
+    assert_eq!((top.get(track.left + 1, track.top + 1), top.get(track.left + 1, track.bottom - 2)), (Some(panel::DIM), Some(theme::BORDER)));
+    assert!(f.shell.switcher_key(Key::End));
+    let layout = f.shell.switcher_layout();
+    assert_eq!(layout.first_row, 2);
+    let mut end = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut end, Layer::Top, &many);
+    assert_eq!((end.get(track.left + 1, track.top + 1), end.get(track.left + 1, track.bottom - 2)), (Some(theme::BORDER), Some(panel::DIM)));
+    // The last window is in the last row shown, picked; a click on the
+    // first cell shown is on the eleventh window.
+    let last = layout.cell(29).unwrap().inflate(-3, -3);
+    assert_eq!(end.get(last.left + 1, last.top + 8), Some(theme::SELECTION));
+    assert_eq!(layout.cell(9), None);
+    let first = layout.cell(10).unwrap();
+    assert_eq!(first.top, layout.rect.top + 12);
+    let shown: Vec<(u32, u32)> = f.shell.switcher.shown().iter().filter_map(|i| if let switcher::Entry::Window(pid, hwnd) = i.entry { Some((pid, hwnd)) } else { None }).collect();
+    assert_eq!(f.shell.switcher_click(first.left + 4, first.top + 4, true), switcher::Click::Window(Some(shown[10])));
 }
