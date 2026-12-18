@@ -98,13 +98,17 @@ fn keys_clicks_and_modal_loops_go_past_their_hooks() {
 /// #803: the low-level hooks of another program ("HOOKS.EXE watch", no
 /// window) and of another thread of this one see the keys and clicks of
 /// a window they do not own, each called on the thread that set it, the
-/// later hook first: A goes past both; R refused by the thread's (the
-/// watcher never sees it); X refused by the watcher's; a right click;
+/// later hook first, in one chain (#815): the thread's CallNextHookEx
+/// calls the watcher's and returns its answer. A goes past both; R
+/// refused by the thread's (the watcher never sees it); X refused by the
+/// watcher's (the thread's CallNextHookEx answers 1); Y refused by the
+/// watcher's but let go by the thread's; Z let go by the thread's without
+/// CallNextHookEx (the watcher never sees it); a right click;
 /// I types J (SendInput), K (keybd_event) and clicks (mouse_event),
 /// injected with their dwExtraInfo; S keeps the watcher's hook past
 /// LowLevelHooksTimeout: the key goes on after a second and the hook is
 /// removed (Q is not seen there).
-const TWO_SCRIPT: &str = "f HOOKS2 20; t 2; k 0x41 a; k 0x52 r; k 0x58 x; m 150 150; rd; ru; k 0x49 i; t 1; \
+const TWO_SCRIPT: &str = "f HOOKS2 20; t 2; k 0x41 a; k 0x52 r; k 0x58 x; k 0x59 y; k 0x5A z; m 150 150; rd; ru; k 0x49 i; t 1; \
     k 0x53 s; t 3; k 0x51 q; t 5";
 
 #[test]
@@ -128,7 +132,7 @@ fn other_threads_and_programs_low_level_hooks_see_the_input() {
         let _ = std::fs::remove_dir_all(&drive);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
-        let words = ["bg-hooks", "thr-hooks", "bg-llkey", "thr-llkey", "bg-llmouse", "sendinput", "bg-late", "bg-done", "no-watcher", "done"];
+        let words = ["bg-hooks", "thr-hooks", "bg-llkey", "thr-llkey", "thr-next", "bg-llmouse", "sendinput", "bg-late", "bg-done", "no-watcher", "done"];
         let lines: Vec<&str> = stdout
             .lines()
             .map(str::trim)
@@ -137,27 +141,49 @@ fn other_threads_and_programs_low_level_hooks_see_the_input() {
         let expected = [
             "bg-hooks 2", "thr-hooks 1",
             // A: the thread's hook (set later) first, then the watcher's.
-            "thr-llkey 100 41", "bg-llkey 41 0 0", "wnd-key 41", "wnd-char 61",
+            // (through the thread's CallNextHookEx, #815).
+            "thr-llkey 100 41", "bg-llkey 41 0 0", "thr-next 41 0", "wnd-key 41", "wnd-char 61",
             // R refused by the thread's: nobody else hears of it.
             "thr-llkey 100 52",
-            // X refused by the watcher's.
-            "thr-llkey 100 58", "bg-llkey 58 0 0",
+            // X refused by the watcher's: the thread's CallNextHookEx
+            // answers 1, which it returns.
+            "thr-llkey 100 58", "bg-llkey 58 0 0", "thr-next 58 1",
+            // Y refused by the watcher's, but the thread's lets it go.
+            "thr-llkey 100 59", "bg-llkey 59 0 0", "thr-next 59 1", "wnd-key 59", "wnd-char 79",
+            // Z: the thread's answers without CallNextHookEx: the
+            // watcher never hears of it.
+            "thr-llkey 100 5a", "wnd-key 5a", "wnd-char 7a",
             // A right click past the watcher's mouse hook.
             "bg-llmouse 204 0 0", "wnd-rbutton",
             // I: SendInput's J and keybd_event's K come LLKHF_INJECTED
             // (0x10) with their dwExtraInfo, mouse_event's click
             // LLMHF_INJECTED.
-            "thr-llkey 100 49", "bg-llkey 49 0 0", "wnd-key 49", "sendinput 2", "wnd-char 69",
-            "thr-llkey 100 4a", "bg-llkey 4a 10 5a5a", "wnd-key 4a", "wnd-char 6a",
-            "thr-llkey 100 4b", "bg-llkey 4b 10 77", "wnd-key 4b", "wnd-char 6b",
+            "thr-llkey 100 49", "bg-llkey 49 0 0", "thr-next 49 0", "wnd-key 49", "sendinput 2", "wnd-char 69",
+            "thr-llkey 100 4a", "bg-llkey 4a 10 5a5a", "thr-next 4a 0", "wnd-key 4a", "wnd-char 6a",
+            "thr-llkey 100 4b", "bg-llkey 4b 10 77", "thr-next 4b 0", "wnd-key 4b", "wnd-char 6b",
             "bg-llmouse 204 1 99", "wnd-rbutton",
             // S: the watcher sleeps past the timeout; the key goes on
             // before it wakes, and its hook is gone after.
-            "thr-llkey 100 53", "bg-llkey 53 0 0", "wnd-key 53", "wnd-char 73", "bg-late", "bg-done",
-            "thr-llkey 100 51", "wnd-key 51", "wnd-char 71",
+            // (The thread's CallNextHookEx answers 0 once the watcher is
+            // passed over.)
+            "thr-llkey 100 53", "bg-llkey 53 0 0", "thr-next 53 0", "wnd-key 53", "wnd-char 73", "bg-late", "bg-done",
+            "thr-llkey 100 51", "thr-next 51 0", "wnd-key 51", "wnd-char 71",
             "done",
         ];
-        assert_eq!(lines, expected, "{context}");
+        // The hooks are called as the input comes, the window takes it
+        // when its loop gets to it (as on Windows): each in its order,
+        // and a key reaches the window only after its hooks were called.
+        let window = |l: &&str| l.starts_with("wnd-") || l.starts_with("sendinput") || *l == "done";
+        let (window_lines, hook_lines): (Vec<&str>, Vec<&str>) = lines.iter().copied().partition(window);
+        let (window_expected, hook_expected): (Vec<&str>, Vec<&str>) = expected.iter().copied().partition(window);
+        assert_eq!(hook_lines, hook_expected, "{context}");
+        assert_eq!(window_lines, window_expected, "{context}");
+        for (at, line) in lines.iter().enumerate() {
+            if let Some(vk) = line.strip_prefix("wnd-key ") {
+                let hooked = format!("thr-llkey 100 {vk}");
+                assert!(lines[..at].contains(&hooked.as_str()), "{line} before its hooks: {context}");
+            }
+        }
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }
 }

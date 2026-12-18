@@ -30,14 +30,23 @@
  * "HOOKS2" (100,100 300x200) with no hooks of its own has the focus;
  * another process ("HOOKS.EXE watch", no window) sets WH_KEYBOARD_LL and
  * WH_MOUSE_LL, then a second thread of this one sets WH_KEYBOARD_LL (so
- * it is asked first). Each hook is called on the thread that set it:
+ * it is asked first). Each hook is called on the thread that set it, and
+ * the chain is one across threads and programs (#815): the thread's
+ * CallNextHookEx calls the watcher's hook and returns its answer.
  *   thread:  "thr-llkey MSG VK" for presses; refuses R (nobody else
- *            sees it)
+ *            sees it); Z it lets go without CallNextHookEx (the watcher
+ *            never sees it); for the others "thr-next VK ANSWER" with
+ *            what CallNextHookEx answered, which it returns, but for Y,
+ *            which it lets go whatever the watcher said
  *   watch:   "bg-llkey VK FLAGS EXTRA" for presses (FLAGS: LLKHF_INJECTED
- *            0x10, LLKHF_ALTDOWN, LLKHF_EXTENDED), refuses X; on S it
+ *            0x10, LLKHF_ALTDOWN, LLKHF_EXTENDED), refuses X and Y, and
+ *            swallows the Win keys (#814: on bare metal the Start menu
+ *            does not open); on S it
  *            sleeps 1.5 s, longer than LowLevelHooksTimeout: the key goes
  *            on after 1 s, the hook is removed ("bg-late", and it ends);
- *            "bg-llmouse MSG FLAGS EXTRA" for right button presses
+ *            "bg-llmouse MSG FLAGS EXTRA" for right button presses,
+ *            "bg-llclick X Y" for left ones (#814: on bare metal a click on
+ *            the taskbar too)
  * The window: "wnd-key VK", "wnd-char C", "wnd-rbutton"; on I it types J
  * with SendInput (dwExtraInfo 0x5a5a), K with keybd_event (0x77) and
  * clicks the right button with mouse_event (0x99): the hooks see them
@@ -274,7 +283,7 @@ static LRESULT WINAPI watch_keyboard(int code, WPARAM wparam, LPARAM lparam) {
     const KBDLLHOOKSTRUCT *hook = (const KBDLLHOOKSTRUCT *)lparam;
     if (code >= 0 && !(hook->flags & 0x80)) {
         say("bg-llkey", 3, hook->vkCode, hook->flags, hook->dwExtraInfo);
-        if (hook->vkCode == 'X') return 1;
+        if (hook->vkCode == 'X' || hook->vkCode == 'Y') return 1;
         if (hook->vkCode == 'S') {
             /* Past LowLevelHooksTimeout: the key goes on without us. */
             Sleep(1500);
@@ -282,12 +291,15 @@ static LRESULT WINAPI watch_keyboard(int code, WPARAM wparam, LPARAM lparam) {
             PostQuitMessage(0);
         }
     }
+    /* The Win keys, down and up: the shell never sees them. */
+    if (code >= 0 && (hook->vkCode == 0x5B || hook->vkCode == 0x5C)) return 1;
     return CallNextHookEx(0, code, wparam, lparam);
 }
 
 static LRESULT WINAPI watch_mouse(int code, WPARAM wparam, LPARAM lparam) {
     const MSLLHOOKSTRUCT *hook = (const MSLLHOOKSTRUCT *)lparam;
     if (code >= 0 && wparam == WM_RBUTTONDOWN) say("bg-llmouse", 3, wparam, hook->flags, hook->dwExtraInfo);
+    if (code >= 0 && wparam == WM_LBUTTONDOWN) say("bg-llclick", 2, (UINT_PTR)hook->pt.x, (UINT_PTR)hook->pt.y, 0);
     return CallNextHookEx(0, code, wparam, lparam);
 }
 
@@ -307,11 +319,19 @@ static HANDLE thread_ready;
 
 static LRESULT WINAPI thread_keyboard(int code, WPARAM wparam, LPARAM lparam) {
     const KBDLLHOOKSTRUCT *hook = (const KBDLLHOOKSTRUCT *)lparam;
-    if (code >= 0 && !(hook->flags & 0x80)) {
-        say("thr-llkey", 2, wparam, hook->vkCode, 0);
-        if (hook->vkCode == 'R') return 1;
+    int press = code >= 0 && !(hook->flags & 0x80);
+    DWORD vk = hook->vkCode;
+    if (press) {
+        say("thr-llkey", 2, wparam, vk, 0);
+        if (vk == 'R') return 1;
+        if (vk == 'Z') return 0;
     }
-    return CallNextHookEx(0, code, wparam, lparam);
+    LRESULT next = CallNextHookEx(0, code, wparam, lparam);
+    if (press) {
+        say("thr-next", 2, vk, (UINT_PTR)next, 0);
+        if (vk == 'Y') return 0;
+    }
+    return next;
 }
 
 /* A second thread of this program: its hook is called here. */
