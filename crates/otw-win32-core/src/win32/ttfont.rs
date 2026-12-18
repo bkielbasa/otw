@@ -966,7 +966,12 @@ fn cubic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
 /// The TrueType font selected into a DC, and the DC's attributes.
 pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
     let shared = ctx.shared.borrow();
-    let attrs = shared.gdi.dcs.get(&hdc)?.attrs.clone();
+    let dc = shared.gdi.dcs.get(&hdc)?;
+    let mut attrs = dc.attrs.clone();
+    if attrs.mirrored() {
+        // (The width it is mirrored in now, #805.)
+        attrs.layout_width = gdi::mirror::width(&shared, dc);
+    }
     let font = Font::realize(&shared.ttfont, &shared.gdi.font(attrs.font))?;
     Some((font, attrs))
 }
@@ -1174,7 +1179,11 @@ pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: 
 
 /// Glyphs of several fonts laid out on one baseline, the first font's
 /// (the DC's): its cell, ascent and descent place the run.
-pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[LinkedGlyph], dx: Option<&[i32]>, pdy: bool) -> Run {
+pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[LinkedGlyph], dx: Option<&[i32]>, pdy: bool) -> Run {
+    // A mirrored DC's text is laid out left to right where its run lies
+    // mirrored (#805): on the DC unmirrored, from the point moved there.
+    let (frame, x, y) = dc_attrs.text_frame(x, y);
+    let attrs = &frame;
     let font = &fonts[0];
     let tm = font.text_metrics();
     let advances: Vec<(f32, f32)> = glyphs
@@ -1251,7 +1260,7 @@ pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[
         pen_x += advance.0;
         pen_y += advance.1;
     }
-    let end = update.then(|| ((attrs.pos.0 as f32 + if align & 6 == 0 { total } else { 0.0 }).round() as i32, attrs.pos.1));
+    let end = update.then(|| ((dc_attrs.pos.0 as f32 + if dc_attrs.text_align & 6 == 0 { total } else { 0.0 }).round() as i32, dc_attrs.pos.1));
     let cell = plain.then(|| {
         let (left, baseline) = gdipath::to_device(attrs, ox, oy);
         let (left, baseline) = (left.round() as i32, baseline.round() as i32);

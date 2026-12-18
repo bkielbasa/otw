@@ -445,6 +445,18 @@ pub fn children(gui: &GuiState, parent: u32) -> Vec<u32> {
         .collect()
 }
 
+/// The width of a DC on `hwnd`: its client area's, or with `client`
+/// false its whole window's. A mirrored DC (WS_EX_LAYOUTRTL) is mirrored
+/// in it.
+pub fn dc_width(gui: &GuiState, hwnd: u32, client: bool) -> Option<i32> {
+    let window = gui.window(hwnd)?;
+    if !client {
+        return Some(window.width);
+    }
+    let (l, _, r, _) = nc_insets(window);
+    Some((window.width - l - r).max(0))
+}
+
 /// Geometry of a DC on `hwnd`: top-level window, device origin inside its
 /// surface and the visible clip region in surface coordinates.
 pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32, i32, Region)> {
@@ -3148,7 +3160,8 @@ pub fn create_window(
             width: width.clamp(0, WINDOW_SIZE_LARGEST),
             height: height.clamp(0, WINDOW_SIZE_LARGEST),
             style: style & !(WS_VISIBLE | WS_MAXIMIZE | WS_MINIMIZE),
-            ex_style,
+            // (A child of a mirrored window is mirrored, #805.)
+            ex_style: crate::win32::gdi::mirror::inherited_ex_style(ex_style, style, shared.gui.window(parent_hwnd).map(|p| p.ex_style)),
             wndproc,
             owner,
             id: if child { params.menu } else { 0 },
@@ -4932,7 +4945,8 @@ pub fn begin_paint(
     };
     let mut paint_region = update.clone();
     paint_region.offset(top_offset.0, top_offset.1);
-    let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Window {
+    // (Mirrored for a WS_EX_LAYOUTRTL window, #805.)
+    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), DcTarget::Window {
         hwnd,
         client: true,
         paint: Some(paint_region),
@@ -8900,7 +8914,8 @@ fn dispatch_call(
             } else {
                 return ok(0);
             };
-            ok(ctx.shared.borrow_mut().gdi.new_dc(target))
+            // (Mirrored for a WS_EX_LAYOUTRTL window, #805.)
+            ok(crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), target))
         }
         "ReleaseDC" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -9003,7 +9018,7 @@ fn dispatch_call(
                     .map(|w| w.erase)
                     .unwrap_or(false);
                 if erase {
-                    let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Window {
+                    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), DcTarget::Window {
                         hwnd: args[0],
                         client: true,
                         paint: None,

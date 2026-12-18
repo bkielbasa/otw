@@ -308,12 +308,8 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let align = if aligned { dctx.attrs.text_align } else { 0 };
         let (lx, ly) = if align & 1 != 0 { dctx.attrs.pos } else { (x, y) };
-        let (mut sx, mut sy) = dctx.pt(lx, ly);
-        match align & 6 {
-            2 => sx -= width,
-            6 => sx -= width / 2,
-            _ => {}
-        }
+        // (Left to right where a mirrored DC's run lies, #805.)
+        let (sx, mut sy) = dctx.text_left(lx, ly, align, width);
         match align & 24 {
             8 => sy -= face.height,
             24 => sy -= face.ascent,

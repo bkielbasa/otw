@@ -1,0 +1,256 @@
+//! Mirrored device contexts (#805): SetLayout(LAYOUT_RTL), and the DCs
+//! of WS_EX_LAYOUTRTL windows.
+//!
+//! As Windows lays a mirrored DC out ("Window layout and mirroring" in
+//! Microsoft's Window Features): the origin is at the DC's right edge
+//! and x grows to the left. The window-to-viewport mapping is followed
+//! by `x' = width - 1 - x`, the width the DC's (its window's client
+//! area, its bitmap's); the mapping's origins and extents read back as
+//! set, GetMapMode says MM_ANISOTROPIC for MM_TEXT. A rectangle
+//! `[left, right)` covers the device's `[width - right, width - left)`,
+//! the mirror image of its pixels. Text is not mirrored: its glyphs are
+//! drawn left to right where the mirrored run lies (TA_LEFT and TA_RIGHT
+//! swap). BitBlt and StretchBlt reflect the picture, unless
+//! LAYOUT_BITMAPORIENTATIONPRESERVED.
+
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::{Dc, DcAttrs, DcTarget, DrawCtx, Rect, Region};
+use crate::win32::SharedState;
+
+/// SetLayout's LAYOUT_RTL.
+pub const LAYOUT_RTL: u32 = 0x1;
+/// SetLayout's LAYOUT_BITMAPORIENTATIONPRESERVED.
+pub const LAYOUT_BITMAPORIENTATIONPRESERVED: u32 = 0x8;
+/// CreateWindowEx's WS_EX_LAYOUTRTL: the window's DCs are mirrored.
+pub const WS_EX_LAYOUTRTL: u32 = 0x0040_0000;
+/// WS_EX_NOINHERITLAYOUT: its children are not mirrored with it.
+pub const WS_EX_NOINHERITLAYOUT: u32 = 0x0010_0000;
+/// TA_RIGHT and TA_CENTER, of SetTextAlign's horizontal bits.
+const TA_RIGHT: u32 = 2;
+const TA_CENTER: u32 = 6;
+
+/// The width a DC is mirrored in: a window DC's client area (a
+/// GetWindowDC's whole window), a memory DC's bitmap, the screen.
+pub fn width(shared: &SharedState, dc: &Dc) -> i32 {
+    match &dc.target {
+        DcTarget::Window { hwnd, client, .. } => crate::win32::user::dc_width(&shared.gui, *hwnd, *client).unwrap_or(0),
+        DcTarget::Memory => shared.gdi.bitmap_surface(dc.attrs.bitmap).map_or(1, |surface| surface.width),
+        DcTarget::Screen => shared.gdi.screen.width,
+        DcTarget::Info => 0,
+    }
+}
+
+/// Bring `hdc`'s mirroring width up to date (its window resized, another
+/// bitmap selected).
+pub fn refresh(shared: &mut SharedState, hdc: u32) {
+    let Some(dc) = shared.gdi.dcs.get(&hdc) else { return };
+    let width = width(shared, dc);
+    if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
+        dc.attrs.layout_width = width;
+    }
+}
+
+/// SetLayout(hdc, layout): the old layout, GDI_ERROR for no DC.
+pub fn set_layout(shared: &mut SharedState, hdc: u32, layout: u32) -> u32 {
+    let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return u32::MAX };
+    let old = std::mem::replace(&mut dc.attrs.layout, layout);
+    refresh(shared, hdc);
+    old
+}
+
+/// GetLayout(hdc): GDI_ERROR for no DC.
+pub fn get_layout(shared: &SharedState, hdc: u32) -> u32 {
+    shared.gdi.dcs.get(&hdc).map_or(u32::MAX, |dc| dc.attrs.layout)
+}
+
+/// A new DC on window `hwnd` (GetDC, BeginPaint): mirrored when the
+/// window is WS_EX_LAYOUTRTL.
+pub fn window_dc(shared: &mut SharedState, target: DcTarget) -> u32 {
+    let hwnd = match &target {
+        DcTarget::Window { hwnd, .. } => *hwnd,
+        _ => 0,
+    };
+    let hdc = shared.gdi.new_dc(target);
+    if shared.gui.window(hwnd).is_some_and(|window| window.ex_style & WS_EX_LAYOUTRTL != 0) {
+        set_layout(shared, hdc, LAYOUT_RTL);
+    }
+    hdc
+}
+
+/// A child's extended style as CreateWindowEx makes it: WS_EX_LAYOUTRTL
+/// from a mirrored parent, unless the parent is WS_EX_NOINHERITLAYOUT.
+/// Owned and top-level windows inherit nothing.
+pub fn inherited_ex_style(ex_style: u32, style: u32, parent_ex_style: Option<u32>) -> u32 {
+    const WS_CHILD: u32 = 0x4000_0000;
+    match parent_ex_style {
+        Some(parent) if style & WS_CHILD != 0 && parent & WS_EX_LAYOUTRTL != 0 && parent & WS_EX_NOINHERITLAYOUT == 0 => ex_style | WS_EX_LAYOUTRTL,
+        _ => ex_style,
+    }
+}
+
+/// SetTextAlign's horizontal alignment as a mirrored DC draws it:
+/// TA_LEFT and TA_RIGHT swapped, TA_CENTER kept.
+pub fn flip_align(align: u32) -> u32 {
+    if align & TA_CENTER == TA_CENTER {
+        align
+    } else {
+        align ^ TA_RIGHT
+    }
+}
+
+impl DcAttrs {
+    /// SetLayout(LAYOUT_RTL).
+    pub fn mirrored(&self) -> bool {
+        self.layout & LAYOUT_RTL != 0
+    }
+
+    /// A device x mirrored in the DC's width, when it is mirrored (its own
+    /// inverse).
+    pub fn mirror_x(&self, x: i32) -> i32 {
+        if self.mirrored() {
+            self.layout_width - 1 - x
+        } else {
+            x
+        }
+    }
+
+    /// [`mirror_x`](Self::mirror_x) of an unrounded device x.
+    pub fn mirror_xf(&self, x: f64) -> f64 {
+        if self.mirrored() {
+            f64::from(self.layout_width) - 1.0 - x
+        } else {
+            x
+        }
+    }
+
+    /// A logical rectangle in device-relative units, normalized: on a
+    /// mirrored DC the mirror image of its pixels (`[l, r)` covers
+    /// `[width - r, width - l)` in MM_TEXT), its edges a point's
+    /// mirrored plus one.
+    pub fn rect_to_dp(&self, left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        let (l, t) = self.lp_to_dp(left, top);
+        let (r, b) = self.lp_to_dp(right, bottom);
+        let rect = Rect::new(l, t, r, b).normalized();
+        if self.mirrored() {
+            rect.offset(1, 0)
+        } else {
+            rect
+        }
+    }
+
+    /// [`rect_to_dp`](Self::rect_to_dp)'s inverse: a device-relative
+    /// rectangle in logical units.
+    pub fn rect_to_lp(&self, rect: Rect) -> Rect {
+        let (l, t) = self.dp_to_lp(rect.left, rect.top);
+        let (r, b) = self.dp_to_lp(rect.right, rect.bottom);
+        let rect = Rect::new(l, t, r, b).normalized();
+        if self.mirrored() {
+            rect.offset(1, 0)
+        } else {
+            rect
+        }
+    }
+
+    /// A device-relative region (a clip region SelectClipRgn selects) as
+    /// a mirrored DC takes it: mirrored in its width, as Windows does.
+    pub fn mirror_region(&self, region: &Region) -> Region {
+        if !self.mirrored() {
+            return region.clone();
+        }
+        let width = self.layout_width;
+        region.rects.iter().fold(Region::empty(), |out, r| out.union_rect(&Rect::new(width - r.right, r.top, width - r.left, r.bottom)))
+    }
+
+    /// GetMapMode: MM_ANISOTROPIC for a mirrored DC in MM_TEXT.
+    pub fn reported_map_mode(&self) -> u32 {
+        if self.mirrored() && self.map_mode == 1 {
+            8
+        } else {
+            self.map_mode
+        }
+    }
+
+    /// The DC as text is laid out on it, and the reference point `(x, y)`
+    /// in it: a mirrored DC's text is drawn left to right where its run
+    /// lies mirrored. That is the DC unmirrored with TA_LEFT and TA_RIGHT
+    /// swapped, the point (and the current position) moved to where the
+    /// mirrored one is: logical `[x, x + w)` covers what the mirrored DC
+    /// covers, the device's `[width - x - w, width - x)` in MM_TEXT.
+    pub fn text_frame(&self, x: i32, y: i32) -> (DcAttrs, i32, i32) {
+        if !self.mirrored() {
+            return (self.clone(), x, y);
+        }
+        let mut frame = self.clone();
+        frame.layout &= !LAYOUT_RTL;
+        frame.text_align = flip_align(self.text_align);
+        frame.pos = self.text_point(self.pos.0, self.pos.1);
+        let (x, y) = self.text_point(x, y);
+        (frame, x, y)
+    }
+
+    /// A point of a mirrored DC as [`text_frame`](Self::text_frame) moves
+    /// it: the unmirrored DC's point whose device x is the mirrored
+    /// one's plus one (its own inverse).
+    pub fn text_point(&self, x: i32, y: i32) -> (i32, i32) {
+        if !self.mirrored() {
+            return (x, y);
+        }
+        let mut ltr = self.clone();
+        ltr.layout &= !LAYOUT_RTL;
+        if ltr.map_mode == 1 && ltr.world == super::IDENTITY {
+            // (Exact: x' - org = width - (x - org).)
+            let (dx, _) = ltr.lp_to_dp(x, y);
+            return (x + self.layout_width - 2 * dx, y);
+        }
+        let (dx, dy) = ltr.lp_to_dp(x, y);
+        ltr.dp_to_lp(self.layout_width - dx, dy)
+    }
+}
+
+impl DrawCtx {
+    /// Where a run of text `width` device units wide starts on the
+    /// surface (its left edge) and its reference y, for the reference
+    /// point `(x, y)` aligned by `align` (SetTextAlign's bits): on a
+    /// mirrored DC TA_LEFT ends the run at the mirrored point and
+    /// TA_RIGHT starts it there.
+    pub fn text_left(&self, x: i32, y: i32, align: u32, width: i32) -> (i32, i32) {
+        let (sx, sy) = self.pt(x, y);
+        if self.attrs.mirrored() {
+            // The run covers [sx + 1 - width, sx + 1) for TA_LEFT.
+            let x = match flip_align(align) & TA_CENTER {
+                TA_RIGHT => sx + 1 - width,
+                TA_CENTER => sx + 1 - width / 2,
+                _ => sx + 1,
+            };
+            return (x, sy);
+        }
+        let x = match align & TA_CENTER {
+            TA_RIGHT => sx - width,
+            TA_CENTER => sx - width / 2,
+            _ => sx,
+        };
+        (x, sy)
+    }
+
+    /// The surface rectangle a blit's destination (or source) `(x, y)`
+    /// and device extent `(w, h)` covers, as BitBlt takes it: on a
+    /// mirrored DC the rectangle is mirrored, and so is its picture (a
+    /// negative width) unless LAYOUT_BITMAPORIENTATIONPRESERVED.
+    pub fn blit_rect(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
+        let (dx, dy) = self.pt(x, y);
+        if !self.attrs.mirrored() {
+            return Rect::new(dx, dy, dx + w, dy + h);
+        }
+        if self.attrs.layout & LAYOUT_BITMAPORIENTATIONPRESERVED != 0 {
+            Rect::new(dx + 1 - w, dy, dx + 1, dy + h)
+        } else {
+            Rect::new(dx + 1, dy, dx + 1 - w, dy + h)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

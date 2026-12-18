@@ -14,6 +14,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
+pub mod mirror;
 pub mod mixed;
 pub mod printer;
 
@@ -340,6 +341,12 @@ pub struct DcAttrs {
     pub dc_pen_color: u32,
     /// SetMiterLimit.
     pub miter_limit: f32,
+    /// SetLayout: LAYOUT_RTL mirrors the DC (`mirror`), and
+    /// LAYOUT_BITMAPORIENTATIONPRESERVED keeps BitBlt from reflecting.
+    pub layout: u32,
+    /// The width a mirrored DC is mirrored in: its window's client area
+    /// (or whole window), its bitmap's or the screen's (`mirror::width`).
+    pub layout_width: i32,
 }
 
 impl Default for DcAttrs {
@@ -373,6 +380,8 @@ impl Default for DcAttrs {
             dc_brush_color: 0xFFFFFF,
             dc_pen_color: 0,
             miter_limit: 10.0,
+            layout: 0,
+            layout_width: 0,
         }
     }
 }
@@ -381,8 +390,15 @@ impl Default for DcAttrs {
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 impl DcAttrs {
-    /// Logical to device-relative coordinates.
+    /// Logical to device-relative coordinates: a mirrored DC's
+    /// (SetLayout(LAYOUT_RTL)) x is `width - 1 - x` of the mapping's.
     pub fn lp_to_dp(&self, x: i32, y: i32) -> (i32, i32) {
+        let (x, y) = self.lp_to_dp_ltr(x, y);
+        (self.mirror_x(x), y)
+    }
+
+    /// [`lp_to_dp`](Self::lp_to_dp) without the DC's mirroring.
+    pub fn lp_to_dp_ltr(&self, x: i32, y: i32) -> (i32, i32) {
         let (x, y) = if self.world == IDENTITY {
             (x, y)
         } else {
@@ -412,7 +428,7 @@ impl DcAttrs {
     }
 
     pub fn dp_to_lp(&self, x: i32, y: i32) -> (i32, i32) {
-        let (x, y) = self.dp_to_page(x, y);
+        let (x, y) = self.dp_to_page(self.mirror_x(x), y);
         if self.world == IDENTITY {
             return (x, y);
         }
@@ -1215,10 +1231,9 @@ impl DrawCtx {
         (dx + self.origin.0, dy + self.origin.1)
     }
 
+    /// A logical rectangle on the surface (a mirrored DC's mirrored).
     pub fn rect(&self, left: i32, top: i32, right: i32, bottom: i32) -> Rect {
-        let (l, t) = self.pt(left, top);
-        let (r, b) = self.pt(right, bottom);
-        Rect::new(l, t, r, b).normalized()
+        self.attrs.rect_to_dp(left, top, right, bottom).offset(self.origin.0, self.origin.1)
     }
 
     pub fn brush_origin(&self) -> (i32, i32) {
@@ -1571,6 +1586,10 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
         _ => None,
     };
     let font = gdi.font(dc.attrs.font);
+    let mut attrs = dc.attrs.clone();
+    if attrs.mirrored() {
+        attrs.layout_width = mirror::width(shared, dc);
+    }
     let ctx = DrawCtx {
         stroke: gdi.stroke(&dc.attrs),
         pen: gdi.pen_draw(&dc.attrs, origin),
@@ -1578,7 +1597,7 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
         mono: gdi.mono_colors(&dc.attrs),
         face: font.face(),
         font,
-        attrs: dc.attrs.clone(),
+        attrs,
         origin,
     };
     Some(Resolved {
@@ -3672,6 +3691,7 @@ pub fn dispatch(
                     if let Some(attrs) = dc.saved.pop() {
                         dc.attrs = attrs;
                     }
+                    mirror::refresh(&mut shared, args[0]);
                     ok(1)
                 }
                 None => ok(0),
@@ -4099,10 +4119,10 @@ pub fn dispatch(
             Some(region) => ok(ctx.shared.borrow_mut().gdi.insert(GdiObject::Region(region))),
             None => ok(0),
         },
-        // Device contexts are laid out left to right: SetLayout says the
-        // old layout (0) and changes nothing (a right-to-left one is
-        // not drawn mirrored).
-        "SetLayout" | "GetLayout" => ok(0),
+        // Mirrored DCs (#805, `mirror`): the old layout, GDI_ERROR for no
+        // DC.
+        "SetLayout" => ok(mirror::set_layout(&mut ctx.shared.borrow_mut(), args[0], args[1])),
+        "GetLayout" => ok(mirror::get_layout(&ctx.shared.borrow(), args[0])),
         // GdiEntry13, DdQueryDisplaySettingsUniqueness: a count that
         // changes with the display mode. WPF's composition engine looks
         // it up by name and calls it without checking (#58).
@@ -4272,7 +4292,9 @@ pub fn dispatch(
                 Some(GdiObject::Bitmap(_)) => 7,
                 Some(GdiObject::Region(region)) => {
                     let region = region.clone();
+                    mirror::refresh(shared, hdc);
                     if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
+                        let region = dc.attrs.mirror_region(&region);
                         let kind = region_kind(&region);
                         dc.attrs.clip = Some(region);
                         return ok(kind);
@@ -4297,6 +4319,10 @@ pub fn dispatch(
                     previous
                 }
             };
+            if kind == 7 {
+                // (A mirrored DC mirrors in its new bitmap's width.)
+                mirror::refresh(shared, hdc);
+            }
             ok(previous)
         }
         "GetCurrentObject" => {
@@ -4501,7 +4527,8 @@ pub fn dispatch(
                 "GetArcDirection" => dc.attrs.arc_direction,
                 "GetStretchBltMode" => dc.attrs.stretch_mode,
                 "GetTextAlign" => dc.attrs.text_align,
-                _ => dc.attrs.map_mode,
+                // (MM_ANISOTROPIC for a mirrored MM_TEXT DC.)
+                _ => dc.attrs.reported_map_mode(),
             })
         }
         // The colours DC_BRUSH and DC_PEN draw in (#303): the old one
@@ -4639,6 +4666,7 @@ pub fn dispatch(
             ok(1)
         }
         "LPtoDP" | "DPtoLP" => {
+            mirror::refresh(&mut ctx.shared.borrow_mut(), args[0]);
             let attrs = ctx
                 .shared
                 .borrow()
@@ -4713,6 +4741,7 @@ pub fn dispatch(
         "SelectClipRgn" | "ExtSelectClipRgn" => {
             let mode = if name == "SelectClipRgn" { 5 } else { args[2] };
             let mut shared = ctx.shared.borrow_mut();
+            mirror::refresh(&mut shared, args[0]);
             let region = match shared.gdi.objects.get(&args[1]) {
                 Some(GdiObject::Region(region)) => Some(region.clone()),
                 _ => None,
@@ -4720,6 +4749,8 @@ pub fn dispatch(
             let Some(dc) = shared.gdi.dcs.get_mut(&args[0]) else {
                 return ok(0);
             };
+            // (A mirrored DC's clip region is mirrored, as its drawing.)
+            let region = region.map(|region| dc.attrs.mirror_region(&region));
             let current = dc.attrs.clip.clone();
             let next = match (mode, region) {
                 (5, region) => region,
@@ -4742,12 +4773,11 @@ pub fn dispatch(
                 bounds.offset(-r.origin.0, -r.origin.1);
                 bounds
             });
+            mirror::refresh(shared, args[0]);
             let Some(dc) = shared.gdi.dcs.get_mut(&args[0]) else {
                 return ok(0);
             };
-            let (l, t) = dc.attrs.lp_to_dp(a(1), a(2));
-            let (r, b) = dc.attrs.lp_to_dp(a(3), a(4));
-            let rect = Rect::new(l, t, r, b).normalized();
+            let rect = dc.attrs.rect_to_dp(a(1), a(2), a(3), a(4));
             let base = dc
                 .attrs
                 .clip
@@ -4776,6 +4806,7 @@ pub fn dispatch(
             ok(1)
         }
         "GetClipBox" => {
+            mirror::refresh(&mut ctx.shared.borrow_mut(), args[0]);
             let (bounds, attrs) = {
                 let shared = ctx.shared.borrow();
                 let attrs = shared
@@ -4795,9 +4826,7 @@ pub fn dispatch(
                 (bounds, attrs)
             };
             let rect = bounds.bounds();
-            let (l, t) = attrs.dp_to_lp(rect.left, rect.top);
-            let (r, b) = attrs.dp_to_lp(rect.right, rect.bottom);
-            let _ = write_rect(memory, args[1], Rect::new(l, t, r, b).normalized());
+            let _ = write_rect(memory, args[1], attrs.rect_to_lp(rect));
             ok(region_kind(&bounds))
         }
         "GetClipRgn" => {
@@ -5149,9 +5178,8 @@ pub fn dispatch(
                         dctx.origin
                     );
                 }
-                let (x, y) = dctx.pt(a(1), a(2));
                 let (w, h) = (dctx.attrs.scale_x(a(3)), dctx.attrs.scale_x(a(4)));
-                let rect = Rect::new(x, y, x + w, y + h).normalized();
+                let rect = dctx.blit_rect(a(1), a(2), w, h).normalized();
                 target.pat_blt(rect, &dctx.fill, rop, dctx.brush_origin(), dctx.mono);
             });
             ok(1)
@@ -5282,11 +5310,11 @@ pub fn dispatch(
             };
             let lines = h.abs();
             with_dc(ctx, memory, hdc, |target, dctx| {
-                let (dx, dy) = dctx.pt(x, y);
                 let (dw, dh) = (dctx.attrs.scale_x(w), dctx.attrs.scale_x(h));
                 let fill = dctx.fill.clone();
                 let params = BlitParams {
-                    dest: Rect::new(dx, dy, dx + dw, dy + dh),
+                    // (Mirrored and reflected on a mirrored DC, #805.)
+                    dest: dctx.blit_rect(x, y, dw, dh),
                     src_x: sx,
                     src_y: sy,
                     src_width: sw,
@@ -5600,17 +5628,13 @@ pub fn dispatch(
                 } else {
                     (x, y)
                 };
-                let (mut sx, mut sy) = dctx.pt(lx, ly);
                 let face = dctx.face;
                 let width = match &dx {
                     Some(widths) => widths.iter().sum(),
                     None => face.text_width(&text) + dctx.attrs.char_extra * text.len() as i32,
                 };
-                match align & 6 {
-                    2 => sx -= width,
-                    6 => sx -= width / 2,
-                    _ => {}
-                }
+                // (Left to right where a mirrored DC's run lies, #805.)
+                let (sx, mut sy) = dctx.text_left(lx, ly, align, width);
                 match align & 24 {
                     8 => sy -= face.height,
                     24 => sy -= face.ascent,
@@ -5759,12 +5783,13 @@ fn blit_dcs(
         || matches!(select, Select::Mask { background, .. } if gfx::rop_uses_source(background));
     with_two_surfaces(ctx, memory, hdc, uses_source.then_some(src_dc), src, |surface, clip, dst, source| {
         let (x, y, w, h) = dest;
-        let (dx, dy) = dst.pt(x, y);
         let (dw, dh) = (dst.attrs.scale_x(w), dst.attrs.scale_x(h));
+        // (On a mirrored DC, mirrored and the picture reflected: #805.)
+        let dest_rect = dst.blit_rect(x, y, dw, dh);
         let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match source {
             Some((surface, info)) => {
-                let (sx, sy) = info.pt(src.0, src.1);
-                (Some(surface), sx, sy, info.attrs.scale_x(src.2), info.attrs.scale_x(src.3), info.mono.background)
+                let from = info.blit_rect(src.0, src.1, info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
+                (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
             }
             None => (None, 0, 0, src.2, src.3, 0xFFFFFF),
         };
@@ -5776,7 +5801,7 @@ fn blit_dcs(
             _ => dst.mono,
         };
         let params = BlitParams {
-            dest: Rect::new(dx, dy, dx + dw, dy + dh),
+            dest: dest_rect,
             src_x,
             src_y,
             src_width: src_w,
@@ -7239,7 +7264,9 @@ mod tests {
         };
         assert_eq!(overlaps(&mut memory, square, [5, 5, 30, 30]), 1);
         assert_eq!(overlaps(&mut memory, square, [12, 0, 30, 30]), 0);
-        assert_eq!(gdi(&ctx, &mut memory, "SetLayout", &[0x10, 1]), 0, "the old layout: left to right");
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        assert_eq!(gdi(&ctx, &mut memory, "SetLayout", &[dc, 1]), 0, "the old layout: left to right");
+        assert_eq!(gdi(&ctx, &mut memory, "SetLayout", &[0x10, 1]), u32::MAX, "no DC: GDI_ERROR (#805)");
         assert_eq!(gdi(&ctx, &mut memory, "GdiEntry13", &[]), 1, "the display mode's uniqueness");
     }
     // ── AlphaBlend, GetRegionData, ExtCreateRegion (#257, #258) ──
