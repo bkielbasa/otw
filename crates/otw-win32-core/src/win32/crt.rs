@@ -1039,6 +1039,12 @@ pub fn open_host_with(
     if (write || truncate || append) && crate::win32::fileattr::read_only(host) {
         return Err(5); // ERROR_ACCESS_DENIED
     }
+    // A folder opened for writing (CreateFile with
+    // FILE_FLAG_BACKUP_SEMANTICS and GENERIC_WRITE, to set its times or
+    // attributes) is opened for reading on the host, which opens no
+    // directory to write: a handle to it writes no data anyway.
+    let folder = !must_not_exist && host.is_dir();
+    let write = write && !folder;
     let append = append && write;
     let host_error = |error: std::io::Error| -> u32 {
         match error.kind() {
@@ -1140,9 +1146,13 @@ pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> 
         }
         crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
     }
-    let mut shared = ctx.shared.borrow_mut();
-    let file = shared.files.get_mut(&handle)?;
-    file.write_all(bytes).ok()?;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let file = shared.files.get_mut(&handle)?;
+        file.write_all(bytes).ok()?;
+    }
+    // (A handle given a time of -1 keeps it, #752.)
+    crate::win32::kernel32::after_handle_write(ctx, handle);
     Some(bytes.len())
 }
 
@@ -1178,6 +1188,7 @@ pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
     let file = ctx.shared.borrow_mut().files.remove(&handle);
     match file {
         Some(file) => {
+            crate::win32::kernel32::release_kept_times(ctx, handle, &file);
             drop_file(ctx, file);
             true
         }

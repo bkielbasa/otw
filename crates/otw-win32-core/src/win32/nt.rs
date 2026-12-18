@@ -1504,7 +1504,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // loader checks that both report the same write time).
             let metadata = ctx.shared.borrow().files.get(&p(0)).and_then(|f| f.metadata().ok());
             let directory = metadata.as_ref().is_some_and(|m| m.is_dir());
-            let (created, accessed, written) = metadata.as_ref().map_or((0, 0, 0), crate::win32::kernel32::metadata_times);
+            let (created, accessed, written) = metadata.as_ref().map_or((0, 0, 0), |m| crate::win32::kernel32::handle_times(ctx, p(0), m));
             let attributes = match &metadata {
                 Some(metadata) => crate::win32::fileattr::of_handle(ctx, p(0), metadata),
                 None if directory => 0x10,

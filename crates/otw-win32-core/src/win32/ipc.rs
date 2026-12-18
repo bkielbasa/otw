@@ -1193,6 +1193,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             shared.files.remove(&p(1))
                         };
                         crate::win32::shares::with(|s| s.release(me, Some(p(1))));
+                        if let Some(file) = &closed {
+                            crate::win32::kernel32::release_kept_times(ctx, p(1), file);
+                        }
                         drop(closed);
                     }
                     if trace(ctx) {
@@ -1379,6 +1382,7 @@ pub fn close_object(ctx: &ApiContext, handle: u32) {
     };
     // Written back without the process's lock (`slow`).
     if let Some(file) = file {
+        crate::win32::kernel32::release_kept_times(ctx, handle, &file);
         crate::win32::crt::drop_file(ctx, file);
     }
 }

@@ -468,16 +468,103 @@ pub fn set_basic_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, han
     Ok(())
 }
 
-/// The time FILE_BASIC_INFORMATION (SetFileTime, NtSetInformationFile,
-/// SetFileInformationByHandle) gives to set: None for 0 (leave it), -1
-/// (leave it; Windows also stops the handle's later operations changing
-/// it) and -2 (leave it; they change it again); Err for another negative
-/// one (STATUS_INVALID_PARAMETER).
-pub fn time_to_set(value: u64) -> Result<Option<u64>, ()> {
+/// What FILE_BASIC_INFORMATION (SetFileTime, NtSetInformationFile,
+/// SetFileInformationByHandle) asks of one time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeToSet {
+    /// 0: leave it.
+    Leave,
+    /// This time.
+    Set(u64),
+    /// -1: leave it, and the handle's own operations stop changing it
+    /// until it is closed (Windows 7 / Server 2008 R2 on, #752).
+    Keep,
+    /// -2: leave it, and the handle's operations change it again.
+    Resume,
+}
+
+/// The time FILE_BASIC_INFORMATION gives to set ([`TimeToSet`]); Err
+/// for a negative one other than -1 and -2 (STATUS_INVALID_PARAMETER).
+pub fn time_to_set(value: u64) -> Result<TimeToSet, ()> {
     match value as i64 {
-        0 | -1 | -2 => Ok(None),
+        0 => Ok(TimeToSet::Leave),
+        -1 => Ok(TimeToSet::Keep),
+        -2 => Ok(TimeToSet::Resume),
         v if v < 0 => Err(()),
-        _ => Ok(Some(value)),
+        _ => Ok(TimeToSet::Set(value)),
+    }
+}
+
+/// The access and write times (FILETIMEs) an open file keeps for itself
+/// after it was given -1 for them (`SharedState::kept_times`): its own
+/// writes leave them as they were then (or as later set).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeptTimes {
+    pub accessed: Option<u64>,
+    pub written: Option<u64>,
+}
+
+impl KeptTimes {
+    /// After a SetFileTime of `accessed` and `written` on a handle whose
+    /// file's times are now `current` (access, write): -1 keeps one as
+    /// it is, -2 lets it go, a time set while it is kept is kept.
+    pub fn after(self, current: (u64, u64), accessed: TimeToSet, written: TimeToSet) -> Self {
+        let next = |kept: Option<u64>, now: u64, asked: TimeToSet| match asked {
+            TimeToSet::Keep => Some(kept.unwrap_or(now)),
+            TimeToSet::Resume => None,
+            TimeToSet::Set(time) => kept.map(|_| time),
+            TimeToSet::Leave => kept,
+        };
+        Self { accessed: next(self.accessed, current.0, accessed), written: next(self.written, current.1, written) }
+    }
+
+    pub fn any(&self) -> bool {
+        self.accessed.or(self.written).is_some()
+    }
+
+    /// The file's times (created, accessed, written) as this handle
+    /// reports them: the kept ones over what the file says (on bare metal
+    /// a file written and not yet written back says "now").
+    pub fn over(&self, (created, accessed, written): (u64, u64, u64)) -> (u64, u64, u64) {
+        (created, self.accessed.unwrap_or(accessed), self.written.unwrap_or(written))
+    }
+}
+
+/// The times (created, accessed, written) of the file open as `handle`
+/// (`metadata` its metadata) as the handle reports them: with those it
+/// keeps after a -1 (#752).
+pub fn handle_times(ctx: &ApiContext, handle: u32, metadata: &std::fs::Metadata) -> (u64, u64, u64) {
+    let times = metadata_times(metadata);
+    match ctx.shared.borrow().kept_times.get(&handle) {
+        Some(kept) => kept.over(times),
+        None => times,
+    }
+}
+
+/// After the file open as `handle` was written through it (WriteFile,
+/// SetEndOfFile): the times it keeps put back (#752). On a host drive
+/// the host moved them at once; on bare metal the drive stamps the file
+/// when it is written back, at the latest when the handle closes
+/// ([`release_kept_times`]), and the handle reports the kept ones until
+/// then ([`handle_times`]).
+pub fn after_handle_write(ctx: &ApiContext, handle: u32) {
+    #[cfg(feature = "std")]
+    {
+        let shared = ctx.shared.borrow();
+        if let (Some(kept), Some(file)) = (shared.kept_times.get(&handle), shared.files.get(&handle)) {
+            set_file_times(file, None, kept.accessed, kept.written);
+        }
+    }
+    #[cfg(not(feature = "std"))]
+    let _ = (ctx, handle);
+}
+
+/// The handle `handle` to `file` closes: the times it kept put back
+/// once more, after what it wrote goes to the drive (#752).
+pub fn release_kept_times(ctx: &ApiContext, handle: u32, file: &std::fs::File) {
+    let kept = ctx.shared.borrow_mut().kept_times.remove(&handle);
+    if let Some(kept) = kept {
+        set_file_times(file, None, kept.accessed, kept.written);
     }
 }
 
@@ -489,15 +576,29 @@ pub fn set_handle_times(ctx: &ApiContext, handle: u32, created: u64, accessed: u
     let (Ok(created), Ok(accessed), Ok(written)) = (time_to_set(created), time_to_set(accessed), time_to_set(written)) else {
         return Err(87); // ERROR_INVALID_PARAMETER
     };
-    let shared = ctx.shared.borrow();
+    let value = |asked: TimeToSet| match asked {
+        TimeToSet::Set(time) => Some(time),
+        _ => None,
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
     let Some(file) = shared.files.get(&handle) else {
         return Err(6); // ERROR_INVALID_HANDLE
     };
-    if set_file_times(file, created, accessed, written) {
-        Ok(())
-    } else {
-        Err(5) // ERROR_ACCESS_DENIED
+    if !set_file_times(file, value(created), value(accessed), value(written)) {
+        return Err(5); // ERROR_ACCESS_DENIED
     }
+    let kept = shared.kept_times.get(&handle).copied().unwrap_or_default();
+    if kept.any() || [accessed, written].contains(&TimeToSet::Keep) {
+        let current = file.metadata().map(|m| kept.over(metadata_times(&m))).unwrap_or_default();
+        let kept = kept.after((current.1, current.2), accessed, written);
+        if kept.any() {
+            shared.kept_times.insert(handle, kept);
+        } else {
+            shared.kept_times.remove(&handle);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
@@ -1627,6 +1728,7 @@ pub fn dispatch(
                     _ => false,
                 }
             };
+            after_handle_write(ctx, args[0]);
             trace_io(ctx, args[0], format_args!("set end at {position:?}: {done}"));
             ok(done as u32)
         }
@@ -1667,7 +1769,7 @@ pub fn dispatch(
             let Some(metadata) = metadata else {
                 return ok(0);
             };
-            let (created, accessed, written) = metadata_times(&metadata);
+            let (created, accessed, written) = handle_times(ctx, args[0], &metadata);
             write_filetime(memory, args[1], created);
             write_filetime(memory, args[2], accessed);
             write_filetime(memory, args[3], written);
@@ -2527,6 +2629,83 @@ mod tests {
         let _ = ::std::fs::remove_dir_all(&dir);
     }
 
+    /// What a time of -1 and -2 do to a handle's kept times (#752).
+    #[test]
+    fn kept_times_follow_minus_one_and_minus_two() {
+        use TimeToSet::*;
+        let none = KeptTimes::default();
+        let kept = none.after((10, 20), Leave, Keep);
+        assert_eq!(kept, KeptTimes { accessed: None, written: Some(20) }, "-1 keeps the time as it is now");
+        assert_eq!(kept.after((11, 99), Keep, Leave), KeptTimes { accessed: Some(11), written: Some(20) }, "a second -1 keeps the first");
+        assert_eq!(kept.after((10, 20), Leave, Set(30)), KeptTimes { accessed: None, written: Some(30) }, "a time set while kept is kept");
+        assert_eq!(kept.after((10, 20), Set(5), Leave), kept, "one not kept is not kept for being set");
+        assert_eq!(kept.after((10, 20), Leave, Resume), none, "-2 lets it go");
+        assert_eq!(kept.over((1, 2, 3)), (1, 2, 20));
+        assert!(!none.any() && kept.any());
+    }
+
+    /// SetFileTime(-1) on a handle (#752): its own writes leave the time
+    /// as it was, through GetFileTime, GetFileInformationByHandle and
+    /// after it closes; -2 lets them change it again; another handle's
+    /// writes are not held.
+    #[test]
+    fn minus_one_stops_the_handles_own_updates() {
+        for x64 in [false, true] {
+            let root = crate::win32::crt::TestDir::drive("keep-file-time");
+            let (ctx, mut m) = if x64 { crate::win32::nt6::testing::x64() } else { crate::win32::nt6::testing::x86() };
+            let k = |m: &mut crate::win32::nt6::testing::Sparse, name: &'static str, args: &[u32]| {
+                if name == "GetFileInformationByHandle" {
+                    let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+                    return crate::win32::nt::call(&ctx, m, name, &wide).unwrap().value;
+                }
+                crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", crate::win32::ImportName::named(name), args, 0)
+                    .unwrap_or_else(|| panic!("{name}"))
+                    .value
+            };
+            let put = |m: &mut crate::win32::nt6::testing::Sparse, at: u32, value: u64| m.write_bytes(at, &value.to_le_bytes()).unwrap();
+            let read = |m: &mut crate::win32::nt6::testing::Sparse, at: u32| u64::from_le_bytes(m.read_bytes(at, 8).unwrap().try_into().unwrap());
+            const WRITTEN: u64 = 0x01CD_3F8F_D9A2_0000 + 1_234_567; // 2012
+            m.write_bytes(0x2000, b"C:\\log.txt\0").unwrap();
+            m.write_bytes(0x2100, b"payload").unwrap();
+            let file = k(&mut m, "CreateFileA", &[0x2000, 0x4000_0000, 3, 0, 2, 0, 0]);
+            assert_ne!(file, u32::MAX);
+            put(&mut m, 0x2208, WRITTEN);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0, 0x2208]), 1);
+            put(&mut m, 0x2228, u64::MAX);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0, 0x2228]), 1, "-1");
+            assert_eq!(k(&mut m, "WriteFile", &[file, 0x2100, 7, 0x2180, 0]), 1);
+            assert_eq!(k(&mut m, "SetEndOfFile", &[file]), 1);
+            let host = || metadata_times(&::std::fs::metadata(root.join("log.txt")).unwrap()).2;
+            assert_eq!(host(), WRITTEN, "x64 {x64}: the write left the time");
+            assert_eq!(k(&mut m, "GetFileTime", &[file, 0, 0, 0x2310]), 1);
+            assert_eq!(read(&mut m, 0x2310), WRITTEN);
+            assert_eq!(k(&mut m, "GetFileInformationByHandle", &[file, 0x2400]), 1);
+            assert_eq!(read(&mut m, 0x2400 + 20), WRITTEN, "ftLastWriteTime");
+            assert_eq!(k(&mut m, "CloseHandle", &[file]), 1);
+            assert_eq!(host(), WRITTEN, "nor did closing");
+            assert!(ctx.shared.borrow().kept_times.is_empty(), "gone with the handle");
+            // -2: the handle's writes date the file again.
+            let file = k(&mut m, "CreateFileA", &[0x2000, 0x4000_0000, 3, 0, 3, 0, 0]);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0, 0x2228]), 1);
+            put(&mut m, 0x2230, u64::MAX - 1);
+            assert_eq!(k(&mut m, "SetFileTime", &[file, 0, 0, 0x2230]), 1, "-2");
+            assert_eq!(k(&mut m, "WriteFile", &[file, 0x2100, 7, 0x2180, 0]), 1);
+            assert_eq!(k(&mut m, "CloseHandle", &[file]), 1);
+            assert!(host() > WRITTEN + 10_000_000_000, "written now");
+            // A folder opened for writing (FILE_FLAG_BACKUP_SEMANTICS), as
+            // installers open one to date it: its times are set.
+            ::std::fs::create_dir(root.join("Folder")).unwrap();
+            m.write_bytes(0x2040, b"C:\\Folder\0").unwrap();
+            let folder = k(&mut m, "CreateFileA", &[0x2040, 0x4000_0000, 3, 0, 3, 0x0200_0000, 0]);
+            assert_ne!(folder, u32::MAX, "a folder opens for writing");
+            assert_eq!(k(&mut m, "SetFileTime", &[folder, 0, 0, 0x2208]), 1);
+            assert_eq!(k(&mut m, "CloseHandle", &[folder]), 1);
+            assert_eq!(metadata_times(&::std::fs::metadata(root.join("Folder")).unwrap()).2, WRITTEN);
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            drop(root);
+        }
+    }
+
     #[test]
     fn set_file_time_sets_what_get_file_time_and_find_first_file_read_back() {
         // #738: SetFileTime returned TRUE and did nothing, so an installer's
@@ -2599,11 +2778,11 @@ mod tests {
 
     #[test]
     fn basic_information_times_are_left_or_refused_as_windows_does() {
-        assert_eq!(time_to_set(0), Ok(None));
-        assert_eq!(time_to_set(u64::MAX), Ok(None), "-1");
-        assert_eq!(time_to_set(u64::MAX - 1), Ok(None), "-2");
+        assert_eq!(time_to_set(0), Ok(TimeToSet::Leave));
+        assert_eq!(time_to_set(u64::MAX), Ok(TimeToSet::Keep), "-1");
+        assert_eq!(time_to_set(u64::MAX - 1), Ok(TimeToSet::Resume), "-2");
         assert_eq!(time_to_set(0x8000_0000_0000_0000), Err(()));
-        assert_eq!(time_to_set(1), Ok(Some(1)));
+        assert_eq!(time_to_set(1), Ok(TimeToSet::Set(1)));
     }
 
     #[test]

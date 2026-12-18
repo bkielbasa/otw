@@ -1469,6 +1469,9 @@ pub struct SharedState {
     pub global_atoms: Vec<String>,
     /// Paths of open file handles, for GetFileTime and friends.
     pub file_paths: HashMap<u32, Vec<u8>>,
+    /// Open files given a time of -1 (SetFileTime, FILE_BASIC_INFORMATION):
+    /// the times this handle's own writes leave as they are (#752).
+    pub kept_times: HashMap<u32, crate::win32::kernel32::KeptTimes>,
     /// Sizes of resources located by FindResourceA.
     pub resource_sizes: HashMap<u32, u32>,
     /// Open FindFirstFileA searches: (directory, pattern, next index).
@@ -1637,6 +1640,7 @@ impl Default for SharedState {
             fpu_result: None,
             global_atoms: Vec::new(),
             file_paths: HashMap::new(),
+            kept_times: HashMap::new(),
             resource_sizes: HashMap::new(),
             finds: HashMap::new(),
             imalloc: 0,
