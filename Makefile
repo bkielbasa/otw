@@ -14,7 +14,7 @@ ARCH ?= $(HOST_ARCH)
 QEMU ?= qemu-system-i386
 QEMU_DISPLAY ?= vnc=:1
 
-.PHONY: all build run qemu image os test test-real fmt clean
+.PHONY: all build run qemu image os test test-release test-real fmt clean
 
 all: build
 
@@ -38,10 +38,14 @@ os:
 test:
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))")
 
-# The real installers (Notepad++, IE5, IrfanView) under the emulated CPU: slow,
-# for confirming a change against real software, not for every run.
-test-real:
+# The pre-release check (#893): the six whole-program tests that stayed
+# (Firefox starting, VLC playing, LibreOffice's installer, Notepad++, a .NET
+# WinForms program, ILSpy) under the emulated CPU. Slow: run before a release,
+# not for every change; what each needs is pinned by unit tests.
+test-release:
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))") -- --ignored
+
+test-real: test-release
 
 fmt:
 	$(CARGO) fmt

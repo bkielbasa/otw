@@ -80,7 +80,7 @@ sudo dd if=target/os/otw.img of=/dev/sdX bs=4M conv=fsync status=progress
 
 ```sh
 make test       # the unit tests and quick integration tests, under 10 s once built (scripts/cargo.sh: the right libclang)
-make test-real  # also the real installers (Notepad++, IE5, IrfanView) on the emulated CPU: slow, run before a release
+make test-release  # the six whole-program tests (Firefox, VLC, LibreOffice setup, Notepad++, WinForms, ILSpy) on the emulated CPU: slow, run before a release
 ```
 
 The OTW library (`src/`) is built twice: without `std` into the kernel, and with `std` on Linux and macOS for the tests. `otw-vm` is a headless runner that executes x86, x64 and ARM64 (`0xAA64`) Windows programs on an emulated CPU (Unicorn) with the same Win32 code: the integration tests in `tests/` install and run real programs through it, and it is the quickest way to debug a program (`make run TARGET=path/to/PROGRAM.EXE`). It is a tool for working on OTW, not a way to use it.
