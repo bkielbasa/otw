@@ -2343,11 +2343,11 @@ mod unicode_text {
         assert_eq!(super::menuchar_choice(0x0002_0005, 3), Nothing, "past the items");
         assert_eq!(super::menuchar_choice(0x0001_0000, 3), Close, "MNC_CLOSE");
         assert_eq!(super::menuchar_choice(0, 3), Nothing, "MNC_IGNORE");
-        // The character to an ANSI window in the code page, to a Unicode
-        // one as UTF-16; the flags kept.
+        // The character to an ANSI window in the code page (its best fit,
+        // else '?', #707), to a Unicode one as UTF-16; the flags kept.
         use crate::win32::unicode::menuchar_wparam;
         assert_eq!(menuchar_wparam(0x0010_00E9, false), 0x0010_00E9, "é: in the code page");
-        assert_eq!(menuchar_wparam(0x0010_017B, false), 0x0010_003F, "Ż: '?'");
+        assert_eq!(menuchar_wparam(0x0010_017B, false), 0x0010_005A, "Ż: its best fit Z");
         assert_eq!(menuchar_wparam(0x0010_65E5, false), 0x0010_003F, "日: '?'");
         assert_eq!(menuchar_wparam(0x0010_017B, true), 0x0010_017B);
     }

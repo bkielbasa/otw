@@ -6499,7 +6499,7 @@ mod tests {
         write_wide(&mut memory, 0x2_3000, POLISH);
         call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, WM_SETTEXT, 0, 0x2_3000]);
         assert_eq!(kept(&ctx, hwnd), POLISH);
-        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"Za?\xf3?? ??", "one ANSI byte a unit");
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"Zaz\xf3lc ??", "one ANSI byte a unit, best fits (#707)");
         assert_eq!(call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, WM_GETTEXT, 64, 0x2_4000]), 9);
         assert_eq!(read_wide(&mut memory, 0x2_4000), POLISH);
         assert_eq!(call_w(&ctx, &mut memory, "GetWindowTextLengthW", &[hwnd]), 9);
@@ -6515,10 +6515,11 @@ mod tests {
         call_w(&ctx, &mut memory, "GetWindowTextW", &[hwnd, 0x2_5100, 4]);
         assert_eq!(read_wide(&mut memory, 0x2_5100), "Gęś");
 
-        // An ANSI caller gets the code page's form.
+        // An ANSI caller gets the code page's form, with best fits for
+        // what it lacks, as Windows' WideCharToMultiByte gives them (#707).
         let _ = memory.write_bytes(0x2_6000, &[0; 64]);
         user::send(&ctx, &mut memory, hwnd, WM_GETTEXT, 64, 0x2_6000);
-        assert_eq!(read_cstr(&mut memory, 0x2_6000), b"G??l? ja??");
+        assert_eq!(read_cstr(&mut memory, 0x2_6000), b"Gesla jazn");
         // An ANSI caller's text through the code page (a W caller reads
         // its quotation mark as such).
         let _ = memory.write_bytes(0x2_6000, b"5 \x92\0");
@@ -6617,7 +6618,7 @@ mod tests {
         edit_proc(&ctx, &mut memory, hwnd, 0x00B1, 8, 21);
         edit_proc(&ctx, &mut memory, hwnd, 0x0301, 0, 0);
         assert_eq!(crate::win32::clipboard::get_unicode_text(&ctx, &mut memory), Some(units("gęślą jaźń 😀")));
-        assert_eq!(crate::win32::clipboard::get_text(&ctx, &mut memory).map(|t| t[..5].to_vec()), Some(b"g??l?".to_vec()));
+        assert_eq!(crate::win32::clipboard::get_text(&ctx, &mut memory).map(|t| t[..5].to_vec()), Some(b"gesla".to_vec()), "best fits (#707)");
         // Cut, then paste back.
         edit_proc(&ctx, &mut memory, hwnd, 0x0300, 0, 0);
         assert_eq!(kept(&ctx, hwnd), "[Zażółć ]");
@@ -6692,7 +6693,7 @@ mod tests {
         edit_proc(&ctx, &mut memory, hwnd, crate::win32::kbdapi::WM_INPUTLANGCHANGE, 0, crate::win32::kbdlayout::HKL_US);
         assert_eq!(kept(&ctx, hwnd), typed);
         assert_eq!(edit_proc(&ctx, &mut memory, hwnd, WM_GETTEXT, 100, 0x2_6000), ansi.len() as u32);
-        assert_eq!(read_cstr(&mut memory, 0x2_6000), b"????\xF3??? ?\x80");
+        assert_eq!(read_cstr(&mut memory, 0x2_6000), b"azze\xF3ncl S\x80", "best fits (#707)");
         // A Unicode edit keeps 1252 for its ANSI text whatever the layout.
         ctx.shared.borrow_mut().gui.keyboard_layout = crate::win32::kbdlayout::POLISH.hkl();
         let wide = edit_with_font(&ctx, &mut memory, 0x4, 200, 60, 0, b"");
@@ -6701,7 +6702,7 @@ mod tests {
             edit_proc(&ctx, &mut memory, wide, WM_CHAR, c as u32, 1);
         }
         assert_eq!(kept(&ctx, wide), "ą€");
-        assert_eq!(ctx.shared.borrow().gui.window(wide).unwrap().text, b"?\x80");
+        assert_eq!(ctx.shared.borrow().gui.window(wide).unwrap().text, b"a\x80", "ą's best fit in 1252 (#707)");
     }
 
     /// EM_GETLINE and EM_REPLACESEL from a W caller: UTF-16 whole.
@@ -6846,7 +6847,8 @@ mod tests {
     /// #677: a window's title and a static's or button's text given by a
     /// W caller (SetWindowTextW, CreateWindowExW) come back whole through
     /// GetWindowTextW and WM_GETTEXT; GetWindowTextLengthW counts its
-    /// UTF-16 units; an ANSI caller gets the code page's form, as before.
+    /// UTF-16 units; an ANSI caller gets the code page's form, with best
+    /// fits for what it lacks (#707).
     #[test]
     fn titles_and_static_and_button_text_keep_unicode() {
         let ctx = unicode_ctx();
@@ -6863,10 +6865,10 @@ mod tests {
             // SendMessageW(WM_GETTEXT), cut to the buffer.
             assert_eq!(call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, WM_GETTEXT, 7, 0x2_9100]), 6);
             assert_eq!(read_wide(&mut memory, 0x2_9100), "Zażółć", "{class}");
-            // An ANSI caller: the code page's form.
+            // An ANSI caller: the code page's form, best fits (#707).
             let _ = memory.write_bytes(0x2_9200, &[0; 64]);
             user::send(&ctx, &mut memory, hwnd, WM_GETTEXT, 64, 0x2_9200);
-            assert_eq!(read_cstr(&mut memory, 0x2_9200), b"Za?\xf3?? g??l? ja?? ??", "{class}");
+            assert_eq!(read_cstr(&mut memory, 0x2_9200), b"Zaz\xf3lc gesla jazn ??", "{class}: best fits (#707)");
         }
         // A top-level window's title is what the taskbar and caption show
         // (the desktop passes `title` on) and what another process's
@@ -7133,7 +7135,7 @@ mod tests {
                 let got: Vec<u16> = back.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
                 assert_eq!(String::from_utf16_lossy(&got), POLISH_TITLE, "the receiver's text whole");
             } else {
-                assert_eq!(&back[..21], b"Za?\xf3?? g??l? ja?? ??\0", "an ANSI sender: the code page's form");
+                assert_eq!(&back[..21], b"Zaz\xf3lc gesla jazn ??\0", "an ANSI sender: the code page's form, best fits (#707)");
             }
         }
         crate::win32::kobj::with(|k| k.end(owner, 0));

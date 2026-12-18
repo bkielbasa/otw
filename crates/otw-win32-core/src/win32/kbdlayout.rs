@@ -303,8 +303,8 @@ impl Layout {
     }
 
     /// A typed character (UTF-16) as an ANSI window gets it on Windows
-    /// while this layout is on: its byte in the layout's code page, `?`
-    /// without one (`unicode::ansi_char_in`, which GetMessageA and an ANSI
+    /// while this layout is on: its byte in the layout's code page, its
+    /// best fit or `?` without one (#707) (`unicode::ansi_char_in`, which GetMessageA and an ANSI
     /// window procedure convert WM_CHAR with).
     pub fn ansi_char(&self, unit: u32) -> u32 {
         crate::win32::unicode::ansi_char_in(unit, self.code_page())
@@ -650,11 +650,12 @@ mod tests {
         assert_eq!(POLISH.ansi_char('a' as u32), 'a' as u32);
         assert_eq!(POLISH.ansi_char('ó' as u32), 0xF3);
         assert_eq!(POLISH.ansi_char(0xB9), 0xB9, "a byte a program posted stays");
-        assert_eq!(POLISH.ansi_char('ğ' as u32), '?' as u32, "none in 1250");
+        assert_eq!(POLISH.ansi_char('ğ' as u32), 'g' as u32, "none in 1250: its best fit (#707)");
         assert_eq!(GERMAN.code_page(), 1252);
         assert_eq!(GERMAN.ansi_char('ä' as u32), 0xE4);
         assert_eq!(GERMAN.ansi_char('ß' as u32), 0xDF);
-        assert_eq!(GERMAN.ansi_char('ą' as u32), '?' as u32);
+        assert_eq!(GERMAN.ansi_char('ą' as u32), 'a' as u32);
+        assert_eq!(GERMAN.ansi_char('中' as u32), '?' as u32);
         assert_eq!(GERMAN.ansi_char('€' as u32), 0x80, "1252's euro (#695)");
         for layout in LAYOUTS {
             // WM_INPUTLANGCHANGE's character set is its code page's (#696).

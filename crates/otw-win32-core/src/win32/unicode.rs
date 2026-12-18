@@ -9,13 +9,18 @@
 //! messages with UTF-16 text: [`call_proc`] converts the string parameters
 //! of messages around the call.
 //!
-//! The ANSI code page is Latin-1 (the UI font's character set): characters
-//! outside it become `?`.
+//! The ANSI code page is Windows-1252. Text a program is given in a code
+//! page (WideCharToMultiByte, a typed character, GetWindowTextA, the
+//! clipboard's CF_TEXT) has a character the code page lacks as its best
+//! fit from Microsoft's tables (ą as 'a'), else `?`, as Windows gives it
+//! (#707); the ANSI text OTW holds for itself (`wide_to_ansi`) has `?`.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+
+mod bestfit;
 
 use crate::{
     kernel::pe::ImportName,
@@ -124,10 +129,132 @@ pub fn cp_to_wide(code_page: u32, bytes: &[u8]) -> Vec<u16> {
     bytes.iter().map(|&byte| cp_unit(code_page, byte)).collect()
 }
 
-/// UTF-16 as bytes of `code_page`, one for each unit: '?' for a character
-/// it lacks (each half of a surrogate pair too).
+/// The best-fit mappings of `code_page` (`upper_half`'s code pages).
+fn best_fits(code_page: u32) -> &'static [(u16, u8)] {
+    match code_page {
+        1250 => bestfit::BEST_FIT_1250,
+        1251 => bestfit::BEST_FIT_1251,
+        _ => bestfit::BEST_FIT_1252,
+    }
+}
+
+/// The byte Windows gives a UTF-16 unit in `code_page` by default
+/// (WideCharToMultiByte without WC_NO_BEST_FIT_CHARS, RtlUnicodeToMultiByteN):
+/// its own, else its best fit from Microsoft's table (ą as 'a' in 1252,
+/// ä as 'a' in 1251, ∞ as '8'), #707. None: '?' (the default character).
+pub fn cp_fit_byte(code_page: u32, unit: u16) -> Option<u8> {
+    cp_byte(code_page, unit).or_else(|| {
+        let table = best_fits(code_page);
+        table.binary_search_by_key(&unit, |&(u, _)| u).ok().map(|index| table[index].1)
+    })
+}
+
+/// UTF-16 as bytes of `code_page`, one for each unit, as Windows converts
+/// text a program is given (WideCharToMultiByte with no flags,
+/// RtlUnicodeToMultiByteN): a character the code page lacks as its best
+/// fit (`cp_fit_byte`), else '?' (each half of a surrogate pair too).
 pub fn wide_to_cp(code_page: u32, units: &[u16]) -> Vec<u8> {
-    units.iter().map(|&unit| cp_byte(code_page, unit).unwrap_or(b'?')).collect()
+    units.iter().map(|&unit| cp_fit_byte(code_page, unit).unwrap_or(b'?')).collect()
+}
+
+/// WideCharToMultiByte's flags.
+pub const WC_DISCARDNS: u32 = 0x10;
+pub const WC_SEPCHARS: u32 = 0x20;
+pub const WC_DEFAULTCHAR: u32 = 0x40;
+pub const WC_ERR_INVALID_CHARS: u32 = 0x80;
+pub const WC_COMPOSITECHECK: u32 = 0x200;
+pub const WC_NO_BEST_FIT_CHARS: u32 = 0x400;
+/// ERROR_NO_UNICODE_TRANSLATION (ERROR_INVALID_FLAGS is CompareString's, #700).
+const ERROR_NO_UNICODE_TRANSLATION: u32 = 1113;
+
+/// The precomposed character of a letter and a combining mark
+/// (WC_COMPOSITECHECK), if Unicode has one.
+fn compose(base: u16, mark: u16) -> Option<u16> {
+    bestfit::COMPOSE.binary_search_by_key(&(base, mark), |&(b, m, _)| (b, m)).ok().map(|index| bestfit::COMPOSE[index].2)
+}
+
+/// WideCharToMultiByte's conversion of `units` to `code_page` (as the
+/// program named it: CP_UTF8, or one `named_code_page` takes) with
+/// `flags` and the program's default character (`lpDefaultChar`): the
+/// bytes and whether a character became the default one
+/// (`lpUsedDefaultChar`), or the error (#707). As Windows (and Wine's
+/// `wcstombs_sbcs_slow`):
+/// - a character the code page lacks is its best fit, unless
+///   WC_NO_BEST_FIT_CHARS, else the default character ('?' or the
+///   program's), and only then is the default character "used": ¿ to
+///   1250's '?' is, a '?' given is not;
+/// - WC_COMPOSITECHECK makes a letter and a combining mark the code
+///   page's precomposed character; when it has none, WC_DEFAULTCHAR makes
+///   the pair the default character, WC_DISCARDNS drops the mark, and
+///   WC_SEPCHARS (the default) converts both;
+/// - other flags: ERROR_INVALID_FLAGS;
+/// - UTF-8 takes no flag but WC_ERR_INVALID_CHARS, with which a lone
+///   surrogate is ERROR_NO_UNICODE_TRANSLATION (else U+FFFD); its
+///   default character and "used" are allowed (Windows 10 1709 and
+///   later) and say whether a U+FFFD was put in.
+pub fn wide_to_multibyte(code_page: u32, flags: u32, units: &[u16], default: Option<u8>) -> Result<(Vec<u8>, bool), u32> {
+    if code_page == CP_UTF8 {
+        if flags & !WC_ERR_INVALID_CHARS != 0 {
+            return Err(ERROR_INVALID_FLAGS);
+        }
+        let mut bytes = Vec::with_capacity(units.len());
+        let mut used = false;
+        for decoded in char::decode_utf16(units.iter().copied()) {
+            let c = match decoded {
+                Ok(c) => c,
+                Err(_) if flags & WC_ERR_INVALID_CHARS != 0 => return Err(ERROR_NO_UNICODE_TRANSLATION),
+                Err(_) => {
+                    used = true;
+                    char::REPLACEMENT_CHARACTER
+                }
+            };
+            let mut buffer = [0; 4];
+            bytes.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
+        }
+        return Ok((bytes, used));
+    }
+    if flags & !(WC_DISCARDNS | WC_SEPCHARS | WC_DEFAULTCHAR | WC_ERR_INVALID_CHARS | WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS) != 0 {
+        return Err(ERROR_INVALID_FLAGS);
+    }
+    let code_page = named_code_page(code_page);
+    let default = default.unwrap_or(b'?');
+    // The unit's byte, if it is a good one: its own, or (without
+    // WC_NO_BEST_FIT_CHARS) its best fit other than the default character.
+    let good = |unit: u16| -> Option<u8> {
+        let byte = cp_fit_byte(code_page, unit)?;
+        (cp_unit(code_page, byte) == unit || (flags & WC_NO_BEST_FIT_CHARS == 0 && byte != b'?')).then_some(byte)
+    };
+    let mut bytes = Vec::with_capacity(units.len());
+    let mut used = false;
+    let mut index = 0;
+    while index < units.len() {
+        let unit = units[index];
+        index += 1;
+        if flags & WC_COMPOSITECHECK != 0 {
+            if let Some(composed) = units.get(index).and_then(|&mark| compose(unit, mark)) {
+                if let Some(byte) = good(composed) {
+                    bytes.push(byte);
+                    index += 1;
+                    continue;
+                }
+                if flags & WC_DEFAULTCHAR != 0 {
+                    bytes.push(default);
+                    used = true;
+                    index += 1;
+                    continue;
+                }
+                if flags & WC_DISCARDNS != 0 {
+                    // (The mark goes; the letter converts below.)
+                    index += 1;
+                }
+            }
+        }
+        bytes.push(good(unit).unwrap_or_else(|| {
+            used = true;
+            default
+        }));
+    }
+    Ok((bytes, used))
 }
 
 /// The ANSI code page of a language (a LANGID, or an LCID's low word), as
@@ -270,6 +397,15 @@ pub fn ansi_byte(unit: u16) -> u8 {
     held_byte(unit).unwrap_or(b'?')
 }
 
+/// A window's UTF-16 text as the ANSI text WM_GETTEXT gives (GetWindowTextA),
+/// one byte for each unit: as `ansi_per_unit`, but a character the code
+/// page lacks as its best fit, as Windows' RtlUnicodeToMultiByteN gives it
+/// (#707). OTW's symbols keep their bytes (a W caller further out gets the
+/// text whole, `wide_reply`).
+pub fn fit_per_unit(units: &[u16]) -> Vec<u8> {
+    units.iter().map(|&unit| held_byte(unit).or_else(|| cp_fit_byte(ACP, unit)).unwrap_or(b'?')).collect()
+}
+
 /// The UTF-16 unit a WM_CHAR's wParam is inside OTW: a UTF-16 unit (the
 /// keyboard's, a Unicode window's), but 0x80 to 0x9F, which are no
 /// characters in Unicode, as the code page's bytes (an ANSI program's
@@ -316,7 +452,7 @@ pub fn window_char(ctx: &ApiContext, hwnd: u32, wparam: u32) -> u16 {
 /// A message's wParam as a message loop's GetMessage or PeekMessage
 /// gives it: a character message's in the input code page `code_page` to
 /// the A function (U+2019 as 0x92, Polish's ą as 0xB9 in Windows-1250, a
-/// character it lacks as '?') and as UTF-16 to the W one (an ANSI
+/// character it lacks as its best fit or '?', #707) and as UTF-16 to the W one (an ANSI
 /// program's posted 0x92 as U+2019), as Windows converts it when the
 /// message is fetched (#691, #696). Other messages keep theirs.
 pub fn fetched_wparam(msg: u32, wparam: u32, wide: bool, code_page: u32) -> u32 {
@@ -349,15 +485,16 @@ pub fn is_char_message(msg: u32) -> bool {
 }
 
 /// A character message's wParam as an ANSI window procedure gets it: the
-/// character in Windows-1252, '?' if it lacks it (each half of a
-/// surrogate pair too), as Windows converts it (#676).
+/// character in Windows-1252, its best fit or '?' if it lacks it (each
+/// half of a surrogate pair: '?'), as Windows converts it (#676, #707).
 pub fn ansi_char(wparam: u32) -> u32 {
     ansi_char_in(wparam, ACP)
 }
 
 /// `ansi_char` in `code_page`, the input code page: what Windows'
 /// WideCharToMultiByte(input code page) of the character gives (Wine's
-/// `map_wparam_WtoA`, #696). A byte stays a byte (a character a program
+/// `map_wparam_WtoA`, #696), best fit included: ż typed under a US layout
+/// reaches an ANSI program as 'z' (#707). A byte stays a byte (a character a program
 /// posted with its own; the keyboard's below 0x100 are Latin-1's, which
 /// the layouts type only where their code page has them too: Polish's
 /// ó is 0xF3 in both).
@@ -369,7 +506,7 @@ pub fn ansi_char_in(wparam: u32, code_page: u32) -> u32 {
         // (A byte of the code page; 0x80-0x9F as one, the others too.)
         return wparam;
     }
-    u32::from(cp_byte(code_page, wparam as u16).unwrap_or(b'?'))
+    u32::from(cp_fit_byte(code_page, wparam as u16).unwrap_or(b'?'))
 }
 
 /// Whether `units` say more than their ANSI form `ansi` does (characters
@@ -441,6 +578,14 @@ fn reply_units(ctx: &ApiContext, ansi: &[u8]) -> Vec<u16> {
 /// ANSI text (Windows-1252, with OTW's symbols) as a Rust string.
 pub fn ansi_to_string(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&ansi_to_wide(bytes))
+}
+
+/// A Rust string as Windows gives it to a program in the ANSI code page
+/// (RtlUnicodeToMultiByteN: GetCommandLineA, the A file and registry
+/// functions): a character the code page lacks as its best fit, else '?'
+/// (`wide_to_cp`), #707.
+pub fn string_to_cp(text: &str) -> Vec<u8> {
+    wide_to_cp(ACP, &text.encode_utf16().collect::<Vec<_>>())
 }
 
 /// A Rust string as ANSI text.
@@ -1102,7 +1247,9 @@ pub fn convert_message(
         let copied = call(memory, if msg == WM_GETTEXT { capacity } else { wparam }, temp);
         if to_wide {
             let units = read_wide_n(memory, temp, copied.min(capacity.max(1)) as usize);
-            let bytes = wide_to_ansi(&units);
+            // (Best fit for what the code page lacks, #707.)
+            let shown: Vec<u16> = units.iter().copied().filter(|&unit| unit != 0xFEFF).collect();
+            let bytes = fit_per_unit(&shown);
             let mut out = bytes.clone();
             if msg != EM_GETLINE {
                 out.push(0);
@@ -2361,8 +2508,9 @@ mod tests {
             // The keyboard's right single quotation mark.
             assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x2019), 0x92, "x64 {x64}");
             assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x2019), 0x2019);
-            // A letter the code page lacks.
-            assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x017C), u32::from(b'?'));
+            // A letter the code page lacks: its best fit (#707), else '?'.
+            assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x017C), u32::from(b'z'));
+            assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x4E2D), u32::from(b'?'));
             assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x017C), 0x017C);
             // Each half of an emoji.
             assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0xD83D), u32::from(b'?'));
@@ -2375,7 +2523,7 @@ mod tests {
             // Latin-1 is itself either way; WM_SYSCHAR too.
             assert_eq!(got(&mut memory, 0x10, WM_SYSCHAR, 0xE9), 0xE9);
             assert_eq!(got(&mut memory, 0x14, WM_SYSCHAR, 0xE9), 0xE9);
-            assert_eq!(got(&mut memory, 0x10, WM_SYSCHAR, 0x0105), u32::from(b'?'));
+            assert_eq!(got(&mut memory, 0x10, WM_SYSCHAR, 0x0105), u32::from(b'a'), "ą's best fit (#707)");
             // Other messages keep their wParam.
             assert_eq!(got(&mut memory, 0x10, 0x0100, 0x2019), 0x2019, "WM_KEYDOWN");
             // A W caller's SendMessageW to the ANSI window.
@@ -2447,7 +2595,7 @@ mod tests {
                 // The keyboard's right single quotation mark, é, ż, half an emoji.
                 assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0x2019, a), 0x92, "{a}, x64 {x64}");
                 assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0xE9, a), 0xE9, "{a}");
-                assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0x017C, a), u32::from(b'?'), "{a}");
+                assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0x017C, a), u32::from(b'z'), "{a}: ż's best fit (#707)");
                 assert_eq!(fetch(&mut memory, 0x10, WM_CHAR, 0xD83D, a), u32::from(b'?'), "{a}");
                 // To a Unicode window's message too: the loop decides.
                 assert_eq!(fetch(&mut memory, 0x14, WM_CHAR, 0x2019, a), 0x92, "{a}");
@@ -2478,7 +2626,7 @@ mod tests {
             };
             assert_eq!(posted(&mut memory, "PostMessageA", 0x92, "PeekMessageW", "GetMessageW"), (0x2019, 0x2019));
             assert_eq!(posted(&mut memory, "PostMessageW", 0x2019, "PeekMessageA", "GetMessageA"), (0x92, 0x92));
-            assert_eq!(posted(&mut memory, "PostMessageW", 0x017C, "PeekMessageW", "GetMessageA"), (0x017C, u32::from(b'?')));
+            assert_eq!(posted(&mut memory, "PostMessageW", 0x017C, "PeekMessageW", "GetMessageA"), (0x017C, u32::from(b'z')));
             assert_eq!(posted(&mut memory, "PostMessageA", 0x92, "PeekMessageA", "GetMessageA"), (0x92, 0x92));
             assert!(!ctx.shared.borrow().gui.fetching_wide, "the mark does not outlive the call");
             // DispatchMessageA of what GetMessageA gave: in the code page to
@@ -2654,19 +2802,26 @@ mod tests {
             assert_eq!(ansi_char(u32::from(byte)), u32::from(byte), "a byte stays");
         }
         assert_eq!(wide_to_cp(ACP, &"€ Šlep ‚quoted‘".encode_utf16().collect::<Vec<_>>()), b"\x80 \x8Alep \x82quoted\x91");
-        // OTW's symbols are no program's: '?' to one, a control byte in
-        // the text OTW holds, which comes back as the symbol.
+        // OTW's symbols are no program's: '?' or their best fit to one
+        // (＋ as '+', #707), a control byte in the text OTW holds, which
+        // comes back as the symbol.
         for (unit, byte) in SYMBOLS {
             assert!(SYMBOL_BYTES.contains(&byte) && byte < 0x20);
             assert_eq!(cp_byte(ACP, unit), None);
-            assert_eq!(ansi_char(u32::from(unit)), u32::from(b'?'));
-            assert_eq!(wide_to_cp(ACP, &[unit]), b"?");
+            let given = cp_fit_byte(ACP, unit).unwrap_or(b'?');
+            assert!(given >= 0x20, "U+{unit:04X}");
+            assert_eq!(ansi_char(u32::from(unit)), u32::from(given));
+            assert_eq!(wide_to_cp(ACP, &[unit]), [given]);
             assert_eq!(wide_to_ansi(&[unit]), [byte]);
             assert_eq!(ansi_to_wide(&[byte]), [unit]);
             assert_eq!(cp_to_wide(ACP, &[byte]), [u16::from(byte)], "a program's control byte is itself");
         }
         assert_eq!(string_to_ansi("▼ ▲"), [0x0E, b' ', 0x0F]);
         assert_eq!(ansi_to_string(&string_to_ansi("Files ▼ ✕")), "Files ▼ ✕");
+        // What a program is given (GetCommandLineA, the A file and
+        // registry functions): best fits, '?' for the rest (#707).
+        assert_eq!(string_to_cp("Zażółć 漢"), b"Zaz\xF3lc ?");
+        assert_eq!(string_to_ansi("Zażółć 漢"), b"Za?\xF3?? ?", "the text OTW holds keeps '?'");
         // A W caller's symbol says more than its ANSI form: the UTF-16
         // text goes along (`wide_arg`).
         assert!(says_more(&wide_to_ansi(&[0x25BC]), &[0x25BC]));
@@ -2685,7 +2840,7 @@ mod tests {
         let bytes = wide_to_cp(1251, &russian);
         assert_eq!(&bytes[..6], b"\xCF\xF0\xE8\xE2\xE5\xF2");
         assert_eq!(cp_to_wide(1251, &bytes), russian);
-        assert_eq!(wide_to_cp(1252, &polish[..2]), b"??", "1252 has no ą, ż");
+        assert_eq!(wide_to_cp(1252, &polish[..2]), b"az", "1252 has no ą, ż: their best fits (#707)");
         for code_page in [1250, 1251, 1252] {
             for byte in 0..=255u8 {
                 assert_eq!(cp_byte(code_page, cp_unit(code_page, byte)), Some(byte), "{code_page}: {byte:#x}");
@@ -2747,7 +2902,8 @@ mod tests {
             assert_eq!(fetch(&mut memory, c as u32, "GetMessageW"), c as u32, "{c}");
             assert_eq!(sent(&mut memory, 0x10, c as u32), byte, "{c} to an ANSI procedure");
         }
-        assert_eq!(fetch(&mut memory, 'ğ' as u32, "GetMessageA"), u32::from(b'?'), "none in 1250");
+        assert_eq!(fetch(&mut memory, 'ğ' as u32, "GetMessageA"), u32::from(b'g'), "none in 1250: its best fit (#707)");
+        assert_eq!(fetch(&mut memory, '中' as u32, "GetMessageA"), u32::from(b'?'), "no best fit either");
         assert_eq!(sent(&mut memory, 0x14, 0x80), 0x20AC, "1250's euro to a Unicode procedure");
         assert_eq!(sent(&mut memory, 0x14, 0x8C), 0x015A, "1250's Ś");
         let acp = crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("GetACP".into()), &[], 0).unwrap().value;
@@ -2756,9 +2912,10 @@ mod tests {
         ctx.shared.borrow_mut().gui.keyboard_layout = 0x0419_0419;
         assert_eq!(input_code_page(&ctx), 1251);
         assert_eq!(fetch(&mut memory, 'ж' as u32, "GetMessageA"), 0xE6);
-        // Back to a Western layout: 1252, ą as '?'.
+        // Back to a Western layout: 1252, ą as its best fit 'a' (#707).
         ctx.shared.borrow_mut().gui.keyboard_layout = crate::win32::kbdlayout::GERMAN.hkl();
-        assert_eq!(fetch(&mut memory, 'ą' as u32, "GetMessageA"), u32::from(b'?'));
+        assert_eq!(fetch(&mut memory, 'ą' as u32, "GetMessageA"), u32::from(b'a'));
+        assert_eq!(sent(&mut memory, 0x10, 'ż' as u32), u32::from(b'z'), "to an ANSI procedure");
         assert_eq!(fetch(&mut memory, 'ä' as u32, "GetMessageA"), 0xE4);
         assert_eq!(fetch(&mut memory, '€' as u32, "GetMessageA"), 0x80);
     }
@@ -2780,10 +2937,146 @@ mod tests {
             assert_eq!(String::from_utf16_lossy(&units), expected, "{code_page}");
         }
         write_wide(&mut memory, 0x3000, &"€Šą▼".encode_utf16().collect::<Vec<_>>(), true);
-        for (code_page, expected) in [(0u32, &b"\x80\x8A??\0"[..]), (1250, b"\x80\x8A\xB9?\0")] {
+        // (ą's best fit in 1252 is 'a', #707; ▼'s in 1250 is ˇ.)
+        for (code_page, expected) in [(0u32, &b"\x80\x8Aa?\0"[..]), (1250, b"\x80\x8A\xB9\xA1\0")] {
             assert_eq!(call(&mut memory, "WideCharToMultiByte", &[code_page, 0, 0x3000, u32::MAX, 0x4000, 16, 0, 0]), 5, "{code_page}");
             assert_eq!(memory.read_bytes(0x4000, 5).unwrap(), expected, "{code_page}");
         }
+    }
+
+    /// #707: a character the code page lacks is its best fit from
+    /// Microsoft's tables (bestfit1250/1251/1252.txt), as Windows gives
+    /// it: ą ż ł ć as a z l c and ∞ as 8 in 1252, ä é as a e in 1251
+    /// (Wine's test_string_conversion, run on Windows), the fullwidth
+    /// quotation mark as '"'; what has no best fit stays '?'.
+    #[test]
+    fn a_character_the_code_page_lacks_is_its_best_fit() {
+        let fit = |code_page: u32, text: &str| wide_to_cp(code_page, &text.encode_utf16().collect::<Vec<_>>());
+        assert_eq!(fit(1252, "Zażółć gęślą jaźń"), b"Zaz\xF3lc gesla jazn");
+        assert_eq!(fit(1252, "∞ ＂x＂ 中"), b"8 \"x\" ?");
+        assert_eq!(fit(1251, "äé р"), b"ae \xF0");
+        assert_eq!(fit(1250, "Straße ¿"), b"Stra\xDFe ?");
+        assert_eq!(fit(1252, "😀"), b"??", "each half of a surrogate pair");
+        // The tables: by unit (binary search), only characters the code
+        // page lacks.
+        for code_page in [1250, 1251, 1252] {
+            let table = best_fits(code_page);
+            assert!(table.len() > 300, "{code_page}");
+            assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0), "{code_page}: sorted");
+            for &(unit, byte) in table {
+                assert_eq!(cp_byte(code_page, unit), None, "{code_page}: U+{unit:04X} is the code page's own");
+                assert_ne!(cp_unit(code_page, byte), unit);
+            }
+        }
+        assert!(bestfit::COMPOSE.windows(2).all(|pair| (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1)));
+        assert_eq!(compose(u16::from(b'e'), 0x0301), Some(0x00E9));
+        assert_eq!(compose(0x0438, 0x0306), Some(0x0439), "и and breve: й");
+        assert_eq!(compose(u16::from(b'e'), u16::from(b'e')), None);
+    }
+
+    /// #707: WideCharToMultiByte's flags and default character, as
+    /// Microsoft documents them and Wine's tests (run on Windows) check.
+    #[test]
+    fn wide_char_to_multi_byte_takes_its_flags() {
+        let convert = |code_page: u32, flags: u32, text: &str, default: Option<u8>| {
+            wide_to_multibyte(code_page, flags, &text.encode_utf16().collect::<Vec<_>>(), default)
+        };
+        let got = |code_page: u32, flags: u32, text: &str| convert(code_page, flags, text, None).unwrap();
+        // Best fit is no default character; WC_NO_BEST_FIT_CHARS makes it one.
+        assert_eq!(got(1252, 0, "ą"), (b"a".to_vec(), false));
+        assert_eq!(got(1252, WC_NO_BEST_FIT_CHARS, "ą"), (b"?".to_vec(), true));
+        assert_eq!(got(1252, WC_NO_BEST_FIT_CHARS, "é€"), (b"\xE9\x80".to_vec(), false));
+        assert_eq!(got(1252, 0, "Th\u{440}i"), (b"Th?i".to_vec(), true), "Russian р in 1252");
+        assert_eq!(got(1251, 0, "\u{440}"), (b"\xF0".to_vec(), false));
+        assert_eq!(got(1251, 0, "ä"), (b"a".to_vec(), false));
+        assert_eq!(got(1252, 0, "?"), (b"?".to_vec(), false), "a '?' given is no default character");
+        // A best fit to '?' (1250's ¿) is the default character.
+        assert_eq!(got(1250, 0, "¿"), (b"?".to_vec(), true));
+        assert_eq!(convert(1250, 0, "¿", Some(b'#')).unwrap(), (b"#".to_vec(), true));
+        // lpDefaultChar.
+        assert_eq!(convert(1252, 0, "a中b", Some(b'*')).unwrap(), (b"a*b".to_vec(), true));
+        assert_eq!(convert(1252, WC_NO_BEST_FIT_CHARS, "ż", Some(b'_')).unwrap(), (b"_".to_vec(), true));
+        // WC_COMPOSITECHECK: e and U+0301 as é; z and U+0307 as ż, 'z'
+        // as its best fit.
+        assert_eq!(got(1252, WC_COMPOSITECHECK, "e\u{301}"), (b"\xE9".to_vec(), false));
+        assert_eq!(got(1252, 0, "e\u{301}"), (b"e\xB4".to_vec(), false), "U+0301's best fit (´), separately");
+        assert_eq!(got(1252, WC_COMPOSITECHECK, "z\u{307}"), (b"z".to_vec(), false));
+        assert_eq!(got(1250, WC_COMPOSITECHECK, "z\u{307}"), (b"\xBF".to_vec(), false));
+        // ... with no best fit: separate (WC_SEPCHARS), the mark dropped
+        // (WC_DISCARDNS) or the default character for both (WC_DEFAULTCHAR).
+        let no_fit = WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS;
+        assert_eq!(got(1252, no_fit, "z\u{307}"), (b"z?".to_vec(), true));
+        assert_eq!(got(1252, no_fit | WC_SEPCHARS, "z\u{307}"), (b"z?".to_vec(), true));
+        assert_eq!(got(1252, no_fit | WC_DISCARDNS, "z\u{307}x"), (b"zx".to_vec(), false));
+        assert_eq!(convert(1252, no_fit | WC_DEFAULTCHAR, "z\u{307}x", Some(b'#')).unwrap(), (b"#x".to_vec(), true));
+        // Unknown flags.
+        for flags in [0x100, 0x800, 1] {
+            assert_eq!(convert(1252, flags, "a", None), Err(1004), "{flags:#x}");
+        }
+        assert!(convert(1252, WC_ERR_INVALID_CHARS, "a", None).is_ok(), "ignored outside UTF-8, as Wine");
+        // UTF-8: WC_ERR_INVALID_CHARS only; a lone surrogate is U+FFFD
+        // or, with it, ERROR_NO_UNICODE_TRANSLATION.
+        assert_eq!(got(CP_UTF8, 0, "ż€😀"), ("ż€😀".as_bytes().to_vec(), false));
+        for flags in [WC_NO_BEST_FIT_CHARS, WC_COMPOSITECHECK, WC_DEFAULTCHAR, 0x100] {
+            assert_eq!(convert(CP_UTF8, flags, "a", None), Err(1004), "{flags:#x}");
+        }
+        let lone = [u16::from(b'a'), 0xD800, u16::from(b'b')];
+        assert_eq!(wide_to_multibyte(CP_UTF8, 0, &lone, None), Ok((b"a\xEF\xBF\xBDb".to_vec(), true)));
+        assert_eq!(wide_to_multibyte(CP_UTF8, WC_ERR_INVALID_CHARS, &lone, None), Err(1113));
+        assert_eq!(wide_to_multibyte(CP_UTF8, WC_ERR_INVALID_CHARS, &[0xD83D, 0xDE00], None), Ok(("😀".as_bytes().to_vec(), false)));
+    }
+
+    /// #707: WideCharToMultiByte through KERNEL32: lpUsedDefaultChar
+    /// written, lpDefaultChar read, too small a buffer
+    /// ERROR_INSUFFICIENT_BUFFER (what fits written, 0 returned), the
+    /// parameter errors.
+    #[test]
+    fn wide_char_to_multi_byte_reports_the_default_character() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, args: &[u32]| {
+            ctx.shared.borrow_mut().last_error = 0;
+            crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &ImportName::ByName("WideCharToMultiByte".into()), args, 0).expect("WideCharToMultiByte").value
+        };
+        let error = || ctx.shared.borrow().last_error;
+        write_wide(&mut memory, 0x1000, &"Thр ż".encode_utf16().collect::<Vec<_>>(), true);
+        memory.write_bytes(0x3000, b"*").unwrap();
+        // (code page, flags, source, units, destination, bytes, default, used)
+        memory.write_u32(0x3100, 7).unwrap();
+        assert_eq!(call(&mut memory, &[1252, 0, 0x1000, u32::MAX, 0x2000, 16, 0, 0x3100]), 6);
+        assert_eq!(memory.read_bytes(0x2000, 6).unwrap(), b"Th? z\0");
+        assert_eq!(memory.read_u32(0x3100), Some(1));
+        assert_eq!(call(&mut memory, &[1252, WC_NO_BEST_FIT_CHARS, 0x1000, u32::MAX, 0x2000, 16, 0x3000, 0x3100]), 6);
+        assert_eq!(memory.read_bytes(0x2000, 6).unwrap(), b"Th* *\0");
+        // Only the best fit: no default character used.
+        assert_eq!(call(&mut memory, &[1252, 0, 0x1000 + 8, u32::MAX, 0x2000, 16, 0, 0x3100]), 2);
+        assert_eq!(memory.read_u32(0x3100), Some(0));
+        // The size only.
+        assert_eq!(call(&mut memory, &[1252, 0, 0x1000, u32::MAX, 0, 0, 0, 0]), 6);
+        // Too small: what fits, 0 and ERROR_INSUFFICIENT_BUFFER.
+        memory.write_bytes(0x2000, b"xxxxxx").unwrap();
+        assert_eq!(call(&mut memory, &[1252, 0, 0x1000, u32::MAX, 0x2000, 2, 0, 0]), 0);
+        assert_eq!(error(), 122);
+        assert_eq!(memory.read_bytes(0x2000, 3).unwrap(), b"Thx");
+        // UTF-8 cut between characters, not inside one.
+        memory.write_bytes(0x2000, b"xxxxxx").unwrap();
+        assert_eq!(call(&mut memory, &[CP_UTF8, 0, 0x1000, u32::MAX, 0x2000, 3, 0, 0]), 0);
+        assert_eq!(error(), 122);
+        assert_eq!(memory.read_bytes(0x2000, 4).unwrap(), b"Thxx");
+        // A destination's size without one, or below 0.
+        assert_eq!(call(&mut memory, &[1252, 0, 0x1000, u32::MAX, 0, 16, 0, 0]), 0);
+        assert_eq!(error(), 87);
+        assert_eq!(call(&mut memory, &[1252, 0, 0x1000, u32::MAX, 0x2000, u32::MAX, 0, 0]), 0);
+        assert_eq!(error(), 87);
+        // Bad flags.
+        assert_eq!(call(&mut memory, &[1252, 0x100, 0x1000, u32::MAX, 0x2000, 16, 0, 0]), 0);
+        assert_eq!(error(), 1004);
+        assert_eq!(call(&mut memory, &[CP_UTF8, WC_NO_BEST_FIT_CHARS, 0x1000, u32::MAX, 0x2000, 16, 0, 0]), 0);
+        assert_eq!(error(), 1004);
+        // UTF-8 takes lpDefaultChar and lpUsedDefaultChar (Windows 10
+        // 1709 and later).
+        assert_eq!(call(&mut memory, &[CP_UTF8, 0, 0x1000, u32::MAX, 0x2000, 16, 0x3000, 0x3100]), 8);
+        assert_eq!(memory.read_u32(0x3100), Some(0));
     }
 }
 

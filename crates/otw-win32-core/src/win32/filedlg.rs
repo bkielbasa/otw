@@ -2258,12 +2258,12 @@ mod tests {
                     assert_eq!(title, "€żй😀.txt");
                     assert_eq!(offsets, (13, 19), "UTF-16 units: the emoji is two");
                 } else {
-                    // Through the code page: what it lacks (ż, й, each
-                    // half of the emoji) is '?', never a unit's low byte
-                    // (ż's 0x7C '|', й's 0x39 '9').
+                    // Through the code page: ż as its best fit z (#707),
+                    // what it lacks (й, each half of the emoji) '?', never
+                    // a unit's low byte (й's 0x39 '9').
                     let bytes = memory.read_bytes(FILE, 23).unwrap();
-                    assert_eq!(bytes, [unicode::string_to_ansi("C:\\Dokumenty\\€żй😀.txt"), vec![0]].concat(), "ptr {ptr}");
-                    assert_eq!(&bytes[14..18], b"????", "ptr {ptr}");
+                    assert_eq!(bytes, [unicode::string_to_cp("C:\\Dokumenty\\€żй😀.txt"), vec![0]].concat(), "ptr {ptr}");
+                    assert_eq!(&bytes[14..18], b"z???", "ptr {ptr}");
                     assert_eq!(offsets, (13, 19));
                 }
                 assert_eq!(extended_error(&ctx), 0);
@@ -2434,7 +2434,7 @@ mod tests {
                 assert_eq!((view.get32(&mut memory, 14), view.get32(&mut memory, 15)), (name as u32, path.len() as u32 - 3), "offsets in its bytes");
             }
             assert_eq!(write_choice(&ctx, &mut memory, OFN, false, &Choice::one(path, Some(1))), Ok(()));
-            assert_eq!(read_cstr(&mut memory, FILE), unicode::string_to_ansi(path), "the program's call: the code page");
+            assert_eq!(read_cstr(&mut memory, FILE), unicode::string_to_cp(path), "the program's call: the code page");
         }
     }
 
@@ -2460,9 +2460,9 @@ mod tests {
                 assert_eq!(view.get32(&mut memory, 14), "C:\\Żółw".len() as u32 + 1);
             }
             assert_eq!(write_choice(&ctx, &mut memory, OFN, false, &choice), Ok(()));
-            let expected = unicode::string_to_ansi("C:\\Żółw\0a ę.txt\0漢字.txt\0\0");
+            let expected = unicode::string_to_cp("C:\\Żółw\0a ę.txt\0漢字.txt\0\0");
             assert_eq!(memory.read_bytes(FILE, expected.len()).unwrap(), expected);
-            assert_eq!(view.get32(&mut memory, 14), unicode::string_to_ansi("C:\\Żółw").len() as u32 + 1);
+            assert_eq!(view.get32(&mut memory, 14), unicode::string_to_cp("C:\\Żółw").len() as u32 + 1);
             let mut memory = Memory::new(ptr);
             ofn(&mut memory, true, "", "", 1);
             set_flags(&mut memory, OFN_ALLOWMULTISELECT | OFN_EXPLORER);
@@ -2722,7 +2722,7 @@ mod tests {
                         unicode::ansi_to_string(&bytes)
                     };
                     let expected = if explorer { "C:\\Dokumenty\0obraz.bmp\0Żaba.txt\0\0" } else { "C:\\Dokumenty obraz.bmp Żaba.txt\0" };
-                    let expected = if wide { expected.to_string() } else { unicode::ansi_to_string(&unicode::string_to_ansi(expected)) };
+                    let expected = if wide { expected.to_string() } else { unicode::ansi_to_string(&unicode::string_to_cp(expected)) };
                     let got: String = text.chars().take(expected.chars().count()).collect();
                     assert_eq!(got, expected, "ptr {ptr} wide {wide} explorer {explorer}");
                     assert_eq!((field(&mut memory, 14), field(&mut memory, 15)), (13, 0));

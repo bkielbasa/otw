@@ -987,8 +987,8 @@ mod tests {
         assert_eq!(wide.map(|o| o.value), Some(1));
         assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x2000)), path);
         assert_eq!(crate::win32::shell::dispatch(&ctx, &mut memory, "SHGetPathFromIDListA", &[pidl, 0x3000]).unwrap().value, 1);
-        assert_eq!(read_cstr(&mut memory, 0x3000), unicode::string_to_ansi(path));
-        assert_eq!(read_cstr(&mut memory, 0x3000), b"C:\\Temp\\?\xF3?w ??.txt");
+        assert_eq!(read_cstr(&mut memory, 0x3000), unicode::string_to_cp(path));
+        assert_eq!(read_cstr(&mut memory, 0x3000), b"C:\\Temp\\Z\xF3lw ae.txt", "best fits (#707)");
         // An ANSI path's code-page letters ("café", 0xE9) are kept.
         memory.write_bytes(0x4000, b"C:\\caf\xE9.txt\0").unwrap();
         let pidl = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathA", &[0x4000]).unwrap().value;

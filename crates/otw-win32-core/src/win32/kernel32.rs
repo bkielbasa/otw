@@ -2291,8 +2291,11 @@ pub fn dispatch(
 
         // ── Strings ──
         "WideCharToMultiByte" => {
-            // No string, or a length of 0: an error (as MultiByteToWideChar).
-            if args[2] == 0 || args[3] == 0 {
+            // (code page, flags, source, units, destination, bytes,
+            // lpDefaultChar, lpUsedDefaultChar.) No string, a length of
+            // 0, a destination's size without one or below 0: an error
+            // (as MultiByteToWideChar).
+            if args[2] == 0 || args[3] == 0 || (args[4] == 0 && args[5] != 0) || (args[5] as i32) < 0 {
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                 return ok(0);
             }
@@ -2317,21 +2320,44 @@ pub fn dispatch(
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
                     .collect()
             };
-            // UTF-8 (CP_UTF8) or the ANSI code page.
-            let bytes: Vec<u8> = if args[0] == 65001 {
-                String::from_utf16_lossy(&units).into_bytes()
+            // (A byte-order mark is left out of a code page's text, as
+            // before.)
+            let units: Vec<u16> = if args[0] == crate::win32::unicode::CP_UTF8 {
+                units
             } else {
-                // (The code page asked for, without OTW's symbols, #695;
-                // a byte-order mark left out, as before.)
-                let units: Vec<u16> = units.into_iter().filter(|&unit| unit != 0xFEFF).collect();
-                crate::win32::unicode::wide_to_cp(crate::win32::unicode::named_code_page(args[0]), &units)
+                units.into_iter().filter(|&unit| unit != 0xFEFF).collect()
             };
+            let default = if args[6] != 0 { memory.read_bytes(args[6], 1).map(|b| b[0]) } else { None };
+            // The code page asked for (without OTW's symbols, #695), its
+            // best fits (#707).
+            let (bytes, used) = match crate::win32::unicode::wide_to_multibyte(args[0], args[1], &units, default) {
+                Ok(converted) => converted,
+                Err(error) => {
+                    ctx.shared.borrow_mut().last_error = error;
+                    return ok(0);
+                }
+            };
+            if args[7] != 0 {
+                let _ = memory.write_u32(args[7], u32::from(used));
+            }
             if args[5] == 0 {
                 return ok(bytes.len() as u32);
             }
-            let copied = bytes.len().min(args[5] as usize);
-            let _ = memory.write_bytes(args[4], &bytes[..copied]);
-            ok(copied as u32)
+            if bytes.len() > args[5] as usize {
+                // Too small: what fits (whole UTF-8 characters), and
+                // ERROR_INSUFFICIENT_BUFFER.
+                let mut fits = args[5] as usize;
+                if args[0] == crate::win32::unicode::CP_UTF8 {
+                    while fits > 0 && bytes[fits] & 0xC0 == 0x80 {
+                        fits -= 1;
+                    }
+                }
+                let _ = memory.write_bytes(args[4], &bytes[..fits]);
+                ctx.shared.borrow_mut().last_error = 122;
+                return ok(0);
+            }
+            let _ = memory.write_bytes(args[4], &bytes);
+            ok(bytes.len() as u32)
         }
         _ => {
             let _ = ResName::Id(0);

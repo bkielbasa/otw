@@ -2550,10 +2550,11 @@ impl ImportPolicy for Win32Imports {
         msvcrt::is_msvcrt(dll).then(|| msvcrt::data_import(name.as_str()?)).flatten()
     }
 
-    /// The command line's narrow form: the ANSI code page's, '?' for what
-    /// it lacks, as GetCommandLineA gives it on Windows (#726).
+    /// The command line's narrow form: the ANSI code page's, a best fit or
+    /// '?' for what it lacks, as GetCommandLineA gives it on Windows (#726,
+    /// #707).
     fn narrow(&self, text: &str) -> Vec<u8> {
-        unicode::string_to_ansi(text)
+        unicode::string_to_cp(text)
     }
 }
 
@@ -4793,6 +4794,14 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::{input_delay_take, is_rust_backed_dll, GuiState, RawInput};
+
+    #[test]
+    fn get_command_line_a_gives_best_fits() {
+        // #707 (with #726): the command line's narrow form is the code
+        // page's with best fits, as WideCharToMultiByte(CP_ACP, 0) gives it.
+        use crate::kernel::syscall::ImportPolicy;
+        assert_eq!(super::Win32Imports.narrow("a.exe Żółw 漢.txt"), b"a.exe Z\xF3lw ?.txt");
+    }
 
     #[test]
     fn a_heap_block_is_the_size_asked_for_and_takes_16_byte_units() {

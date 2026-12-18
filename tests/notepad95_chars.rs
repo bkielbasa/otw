@@ -1,7 +1,8 @@
 //! Genuine Windows 95 Notepad, an ANSI program, gets a typed character
 //! in its code page (#691): its message loop's GetMessageA gives "’éż" as
-//! 0x92, 0xE9 and '?' (1252 lacks ż), as Windows does, and its EDIT
-//! (made by CreateWindowExA) holds that: the ż is not kept behind the '?'
+//! 0x92, 0xE9 and 'z' (1252 lacks ż; Windows converts WM_CHAR with
+//! WideCharToMultiByte, which gives its best fit, #707), and its EDIT
+//! (made by CreateWindowExA) holds that: the ż is not kept behind the 'z'
 //! as a Unicode program's would be.
 //!
 //! Under the Polish layout (#696) it gets them in Windows-1250, the code
@@ -27,8 +28,8 @@ fn notepad_gets_typed_characters_in_its_code_page() {
     // (One test: the runs share the process's environment.)
     // US English: Windows-1252.
     let (text, wide) = run("w 2; k 0 #8217; k 0 #233; k 0 #380; w 2", "us");
-    assert_eq!(text, [0x92, 0xE9, b'?'], "{text:x?}");
-    assert!(!wide.contains(&0x017C), "no ż behind the '?': {wide:x?}");
+    assert_eq!(text, [0x92, 0xE9, b'z'], "{text:x?}");
+    assert!(!wide.contains(&0x017C), "no ż behind the 'z': {wide:x?}");
     // Polish: Windows-1250, the letters kept.
     let (text, wide) = run("w 2; l 0x04150415; w 1; k 0 #261; k 0 #380; k 0 #378; k 0 #322; k 0 #8364; w 2", "pl");
     assert_eq!(text, [0xB9, 0xBF, 0x9F, 0xB3, 0x80], "{text:x?}");

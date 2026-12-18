@@ -390,12 +390,13 @@ pub fn read_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec
 }
 
 /// A path (UTF-8) as an A function gives it: in the code page for the
-/// program's call, '?' for what it lacks, as Windows gives it.
+/// program's call, a best fit or '?' for what it lacks, as Windows gives
+/// it (#707).
 pub fn path_out(ctx: &ApiContext, memory: &dyn GuestMemory, path: &[u8]) -> Vec<u8> {
     if path.is_ascii() || paths_utf8(ctx, memory) {
         path.to_vec()
     } else {
-        crate::win32::unicode::string_to_ansi(&String::from_utf8_lossy(path))
+        crate::win32::unicode::string_to_cp(&String::from_utf8_lossy(path))
     }
 }
 
@@ -2754,10 +2755,11 @@ mod unicode_paths {
             assert_ne!(file, u32::MAX, "CreateFileA: error {}", p.error());
             p.kernel32("CloseHandle", &[file]);
             assert!(p.root.join("UNI/café.txt").is_file());
-            // FindFirstFileA: names in the code page, '?' for what it lacks.
+            // FindFirstFileA: names in the code page, a best fit or '?' for
+            // what it lacks (#707): Żółw as Zólw.
             let mut names = p.find_ansi(b"C:\\UNI\\*.txt");
             names.sort();
-            assert_eq!(names, vec![b"?\xf3?w.txt".to_vec(), b"caf\xe9.txt".to_vec()]);
+            assert_eq!(names, vec![b"Z\xf3lw.txt".to_vec(), b"caf\xe9.txt".to_vec()]);
             // GetCurrentDirectoryA and GetFullPathNameA in a folder named
             // in the code page.
             std::fs::create_dir_all(p.root.join("UNI/Füße")).unwrap();
@@ -2785,7 +2787,7 @@ mod unicode_paths {
             assert_eq!(p.read_wide(OUT), "C:\\P");
             assert_eq!(p.error(), 122);
             assert_eq!(p.kernel32("GetModuleFileNameA", &[0, OUT, 260]), 24);
-            assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"C:\\Programy\\?\xf3?w\\app.exe");
+            assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"C:\\Programy\\Z\xf3lw\\app.exe");
         });
     }
 

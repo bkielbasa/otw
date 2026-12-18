@@ -2119,8 +2119,10 @@ mod tests {
         let bytes = memory.read_bytes(handle, units.len() * 2 + 2).unwrap();
         let back: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
         assert_eq!(back, units);
-        // ANSI readers get the code page's form: ó is in Latin-1, ż ł ć are not.
-        assert_eq!(get_text(&ctx, &mut memory), Some(b"Za?\xF3??".to_vec()));
+        // ANSI readers get the code page's form: ó is in Windows-1252,
+        // ż ł ć are not: their best fits, as Windows synthesises CF_TEXT
+        // with WideCharToMultiByte (#707).
+        assert_eq!(get_text(&ctx, &mut memory), Some(b"Zaz\xF3lc".to_vec()));
     }
 
     #[test]
@@ -2248,7 +2250,7 @@ mod tests {
         let wide_back = convert(CF_UNICODETEXT, &unicode).unwrap();
         assert_eq!(wide_back, wide("Zażółć 😀"), "kept whole, emoji and all");
         let ansi = convert(CF_TEXT, &unicode).unwrap();
-        assert!(ansi.starts_with(b"Za?\xF3?? ") && ansi.ends_with(b"\0"), "{ansi:?}");
+        assert_eq!(ansi, b"Zaz\xF3lc ??\0", "best fits (#707), the emoji's halves '?'");
         assert_eq!(convert(CF_OEMTEXT, &unicode), Some(ansi));
         assert_eq!(convert(CF_LOCALE, &unicode), Some(0x0409u32.to_le_bytes().to_vec()));
         let text = |id: u32| (id == CF_TEXT).then(|| b"caf\xE9".to_vec());
@@ -2571,7 +2573,7 @@ mod tests {
         // Asked for its ANSI form: the owner renders the Unicode text.
         let text = user32(&ctx, &mut memory, "GetClipboardData", &[CF_TEXT]);
         assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_UNICODETEXT)]);
-        assert_eq!(memory.read_bytes(text, 11), Some(b"rendered ?\0".to_vec()));
+        assert_eq!(memory.read_bytes(text, 11), Some(b"rendered z\0".to_vec()));
         // What is still promised stays promised as it closes the
         // clipboard (#519): rendered only when someone asks.
         user32(&ctx, &mut memory, "CloseClipboard", &[]);
@@ -2683,7 +2685,7 @@ mod tests {
         assert_ne!(handle, 0);
         assert_eq!(wide_at(&mut waiting, handle), "from the owner ż");
         let text = user32(&other, &mut waiting, "GetClipboardData", &[CF_TEXT]);
-        assert_eq!(waiting.read_bytes(text, 17), Some(b"from the owner ?\0".to_vec()), "its ANSI form");
+        assert_eq!(waiting.read_bytes(text, 17), Some(b"from the owner z\0".to_vec()), "its ANSI form");
         assert_eq!(asked.borrow().len(), 1, "rendered once");
         user32(&other, &mut waiting, "CloseClipboard", &[]);
         // The contents did not change, they arrived: nobody is told again.
@@ -2867,7 +2869,7 @@ mod tests {
             CF_LOCALE => Some(0x0419u32.to_le_bytes().to_vec()),
             _ => None,
         };
-        assert_eq!(convert(CF_TEXT, &unicode), Some(b"??\x88\0".to_vec()), "1251's euro is 0x88");
+        assert_eq!(convert(CF_TEXT, &unicode), Some(b"az\x88\0".to_vec()), "1251's euro is 0x88, ą and ż their best fits (#707)");
         assert_eq!(locale_code_page(&polish), 1250);
         assert_eq!(locale_code_page(&[]), 1252);
         // Set by a program under the Polish layout.
@@ -3028,7 +3030,7 @@ mod tests {
         }
         ole_set(&ctx, &mut memory, OBJECT);
         assert_eq!(get_unicode_text(&ctx, &mut memory), Some("Zażółć 😀".encode_utf16().collect()));
-        assert_eq!(get_text(&ctx, &mut memory).map(|t| t.starts_with(b"Za?\xF3??")), Some(true));
+        assert_eq!(get_text(&ctx, &mut memory).map(|t| t.starts_with(b"Zaz\xF3lc")), Some(true));
         assert_eq!(ctx.shared.borrow().clipboard.ole_source, OBJECT);
     }
 

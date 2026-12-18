@@ -4151,7 +4151,8 @@ pub fn def_window_proc(
             }
             let mut units = units;
             units.truncate(wparam as usize - 1);
-            let title = crate::win32::unicode::ansi_per_unit(&units);
+            // (Best fit for what the code page lacks, #707.)
+            let title = crate::win32::unicode::fit_per_unit(&units);
             let _ = write_cstr(memory, lparam, &title);
             // (The UTF-16 title for a W caller, #677.)
             crate::win32::unicode::wide_reply(ctx, &title, &units);

@@ -7,8 +7,8 @@
 //! got; then a character posted with PostMessageA fetched by GetMessageW
 //! and one posted with PostMessageW fetched by PeekMessageA. As Windows
 //! (code page 1252): the A functions give ’ as 0x92 and ż, which the code
-//! page lacks, as '?'; the W functions UTF-16; a procedure gets its own
-//! form whatever the loop had.
+//! page lacks, as its best fit 'z' (WideCharToMultiByte's, #707); the W
+//! functions UTF-16; a procedure gets its own form whatever the loop had.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -40,17 +40,17 @@ fn a_message_loop_gets_typed_characters_in_its_functions_form() {
         let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| l.split(' ').count() == 3 && l.as_bytes()[1] == b' ').collect();
         let expected = [
             // GetMessageA, DispatchMessageA to the ANSI window.
-            "1 get 92", "1 procA 92", "1 get e9", "1 procA e9", "1 get 3f", "1 procA 3f",
+            "1 get 92", "1 procA 92", "1 get e9", "1 procA e9", "1 get 7a", "1 procA 7a",
             // GetMessageW, DispatchMessageW to the ANSI window.
-            "2 get 2019", "2 procA 92", "2 get e9", "2 procA e9", "2 get 17c", "2 procA 3f",
+            "2 get 2019", "2 procA 92", "2 get e9", "2 procA e9", "2 get 17c", "2 procA 7a",
             // GetMessageA, DispatchMessageA to the Unicode window: what the
-            // code page lacks stays '?'.
-            "3 get 92", "3 procW 2019", "3 get e9", "3 procW e9", "3 get 3f", "3 procW 3f",
+            // code page lacks stays its best fit.
+            "3 get 92", "3 procW 2019", "3 get e9", "3 procW e9", "3 get 7a", "3 procW 7a",
             // PeekMessageW, DispatchMessageW to the Unicode window.
             "4 get 2019", "4 procW 2019", "4 get e9", "4 procW e9", "4 get 17c", "4 procW 17c",
             // Posted: PostMessageA's 0x92 to GetMessageW, PostMessageW's ż
             // to PeekMessageA (then dispatched to the ANSI window).
-            "p postA-getW 2019", "p postW-peekA 3f", "p procA 3f",
+            "p postA-getW 2019", "p postW-peekA 7a", "p procA 7a",
             "e done 0",
         ];
         assert_eq!(lines, expected, "{context}");

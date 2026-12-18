@@ -1465,13 +1465,13 @@ fn narrow_text(bytes: &[u8]) -> String {
     }
 }
 
-/// Text as an A function gives it: in the code page ('?' for what it
-/// lacks), or UTF-8 for OTW's own call.
+/// Text as an A function gives it: in the code page (a best fit or '?'
+/// for what it lacks, #707), or UTF-8 for OTW's own call.
 fn narrow_bytes(text: &str) -> Vec<u8> {
     if A_UTF8.with(|u| u.get()) {
         text.as_bytes().to_vec()
     } else {
-        crate::win32::unicode::string_to_ansi(text)
+        crate::win32::unicode::string_to_cp(text)
     }
 }
 
@@ -4153,8 +4153,10 @@ mod unicode_text {
             // The subsystem's own lookups see UTF-8.
             let hkcu = crate::win32::security::handles::effective(&p.ctx).hkcu().join("\\");
             assert_eq!(query(&format!("{hkcu}\\Software\\Żółw 漢字"), "InstallLocation"), Some((REG_SZ, PATH.as_bytes().to_vec())));
-            // The A function: the code page, '?' for what it lacks.
-            assert_eq!(p.query_a(key, b"InstallLocation"), [unicode::string_to_ansi(PATH), vec![0]].concat());
+            // The A function: the code page, a best fit or '?' for what it
+            // lacks (#707): ż ó ł ć as z ó l c.
+            assert_eq!(p.query_a(key, b"InstallLocation"), [unicode::string_to_cp(PATH), vec![0]].concat());
+            assert!(p.query_a(key, b"InstallLocation").starts_with(b"C:\\Programy\\Zaz\xF3lc ?"));
             // RegEnumValueW: the name whole, its length in UTF-16 units.
             let mut values = Vec::new();
             for index in 0..3 {
