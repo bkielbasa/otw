@@ -17,7 +17,11 @@
 //! Arabic-Indic digits in DejaVu Sans. Then (#798) GDI's own TextOutW,
 //! GetTextExtentPoint32W and DrawTextW of Arabic and Hebrew against
 //! ScriptStringOut, and (#806, #807) bracket pairs (rule N0) against
-//! fUseStandardBidi, and fArabicNumContext. Exit code: the number of
+//! fUseStandardBidi, and fArabicNumContext. Then (#809) DrawTextW's
+//! DT_RTLREADING against TextOutW with TA_RTLREADING,
+//! GetCharacterPlacementW's reordered and shaped glyphs drawn against
+//! TextOutW, ETO_PDY against lpDx, and (#810) ScriptStringOut of Arabic
+//! on the System raster font against TextOutW. Exit code: the number of
 //! failed checks; each prints a FAIL line.
 
 #[path = "common/test_dir.rs"]
@@ -103,6 +107,16 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             // #807: fArabicNumContext.
             "12$: '$' at level 2, with fArabicNumContext 1",
             "12 ab 34 context 1: first digits' glyphs 1410 1411",
+            // #809: DrawTextW's DT_RTLREADING, GetCharacterPlacementW's
+            // reordering and ExtTextOutW's ETO_PDY of complex scripts.
+            "ab shalom: DrawTextW(DT_RTLREADING) draws as TextOutW(TA_RTLREADING)",
+            "salam alaykum 12: DrawTextW(DT_RTLREADING) draws as TextOutW(TA_RTLREADING)",
+            "salam: ExtTextOutW(ETO_GLYPH_INDEX) of GetCharacterPlacementW's glyphs draws as TextOutW",
+            "salam GetCharacterPlacementW(GCP_REORDER): nGlyphs 4 order 3 2 1 0",
+            "salam: ExtTextOutW(ETO_PDY) draws as ExtTextOutW(lpDx)",
+            // #810: Arabic on the System raster font shaped.
+            "System salam: ScriptStringOut draws as TextOutW",
+            "System ab salam.txt: ScriptStringOut draws as TextOutW",
         ] {
             assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }

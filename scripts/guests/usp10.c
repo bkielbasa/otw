@@ -48,6 +48,13 @@
  * "ARABIC book(s)" in a right-to-left paragraph, itemized and drawn with
  * the bracket pairs (rule N0) and with fUseStandardBidi; fArabicNumContext
  * on "12$" and with fContextDigits on "12 ab 34" in DejaVu Sans.
+ * Below them (#809, #810): DrawTextW with DT_RTLREADING of Hebrew and
+ * Arabic against TextOutW after SetTextAlign(TA_RTLREADING) (and with
+ * DT_RIGHT); GetCharacterPlacementW(GCP_REORDER | GCP_GLYPHSHAPE |
+ * GCP_LIGATE) of salam, its outputs printed and its glyphs drawn with
+ * ExtTextOutW(ETO_GLYPH_INDEX) against TextOutW; ExtTextOutW with
+ * ETO_PDY pairs against lpDx; and ScriptStringOut of Arabic on the System
+ * raster font against TextOutW.
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
@@ -74,7 +81,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 1240
+#define H 1480
 
 static DWORD *bits_a, *bits_b;
 
@@ -1007,6 +1014,131 @@ static void issue806(HDC dc, int y) {
     DeleteObject(dejavu);
 }
 
+/* #809: DrawTextW's DT_RTLREADING, GetCharacterPlacementW's reordering and
+ * ExtTextOutW's ETO_PDY of complex scripts; #810: ScriptStringOut of
+ * Arabic on a raster font's DC. */
+static void issue809(HDC dc, HDC ref, int y) {
+    static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
+    static const WCHAR *rtl_texts[] = {L"ab \x05e9\x05dc\x05d5\x05dd", L"\x0633\x0644\x0627\x0645 \x0639\x0644\x064a\x0643\x0645 12"};
+    static const char *rtl_names[] = {"ab shalom", "salam alaykum 12"};
+    HFONT tahoma = font_of(L"Tahoma", 24);
+    HGDIOBJ old_a = SelectObject(dc, tahoma), old_b = SelectObject(ref, tahoma);
+    RECT r;
+    for (int k = 0; k < 2; k++) {
+        const WCHAR *s = rtl_texts[k];
+        int n = lstrlenW(s);
+        SetRect(&r, 10, y, 400, y + 30);
+        DrawTextW(dc, s, n, &r, DT_SINGLELINE | DT_NOCLIP | DT_RTLREADING);
+        UINT align = SetTextAlign(ref, TA_RTLREADING);
+        TextOutW(ref, 10, y, s, n);
+        SetTextAlign(ref, align);
+        int same = same_rows(y, 30);
+        printf("%s: DrawTextW(DT_RTLREADING) %s TextOutW(TA_RTLREADING)\n", rtl_names[k], same ? "draws as" : "differs from");
+        check(same, "DrawTextW with DT_RTLREADING draws as TextOutW with TA_RTLREADING", -5);
+        /* DT_RIGHT on the right half: the line ends at the rectangle's
+         * right edge (both pictures alike). */
+        SetRect(&r, 420, y, 630, y + 30);
+        DrawTextW(dc, s, n, &r, DT_SINGLELINE | DT_NOCLIP | DT_RTLREADING | DT_RIGHT);
+        DrawTextW(ref, s, n, &r, DT_SINGLELINE | DT_NOCLIP | DT_RTLREADING | DT_RIGHT);
+        int right = 0;
+        for (int row = y; row < y + 30; row++)
+            for (int c = 420; c < W; c++)
+                if ((bits_a[row * W + c] & 0xFFFFFF) != 0xFFFFFF && c > right)
+                    right = c;
+        printf("%s: DT_RTLREADING | DT_RIGHT ink ends at %d (rectangle right 630)\n", rtl_names[k], right);
+        check(right >= 620 && right < 630, "DT_RIGHT with DT_RTLREADING ends the line at the right", -5);
+        y += 34;
+    }
+    /* GetCharacterPlacementW of salam, reordered and shaped. */
+    WCHAR out[16] = {0}, glyphs[16] = {0};
+    UINT order[16] = {0};
+    int dx[16] = {0}, carets[16] = {0};
+    char classes[16] = {0};
+    GCP_RESULTSW gcp = {sizeof gcp, out, order, dx, carets, classes, glyphs, 16, 0};
+    DWORD placed = GetCharacterPlacementW(dc, salam, 4, 0, &gcp, GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE);
+    printf("salam GetCharacterPlacementW: width %lu height %lu nGlyphs %u nMaxFit %d glyphs", placed & 0xFFFF, placed >> 16, gcp.nGlyphs, gcp.nMaxFit);
+    for (UINT g = 0; g < gcp.nGlyphs && g < 16; g++)
+        printf(" %u", glyphs[g]);
+    printf(" dx");
+    for (UINT g = 0; g < gcp.nGlyphs && g < 16; g++)
+        printf(" %d", dx[g]);
+    printf(" order");
+    for (int i = 0; i < 4; i++)
+        printf(" %u", order[i]);
+    printf(" carets");
+    for (int i = 0; i < 4; i++)
+        printf(" %d", carets[i]);
+    printf(" classes");
+    for (int i = 0; i < 4; i++)
+        printf(" %d", classes[i]);
+    printf(" out");
+    for (int i = 0; i < 4; i++)
+        printf(" %04x", out[i]);
+    printf("\n");
+    check((int)(placed & 0xFFFF) == extent(ref, salam), "GetCharacterPlacementW's width is GetTextExtentPoint32W's", -5);
+    check(gcp.nGlyphs == 3 && order[1] == order[2] && out[0] == 0x0645 && out[3] == 0x0633, "GCP_REORDER | GCP_LIGATE: three glyphs, lam-alef one, display order", -5);
+    check(carets[0] == (int)(placed & 0xFFFF) && carets[3] == dx[0], "the carets are the right edges of right-to-left characters", -5);
+    ExtTextOutW(dc, 10, y, ETO_GLYPH_INDEX, 0, glyphs, gcp.nGlyphs, dx);
+    TextOutW(ref, 10, y, salam, 4);
+    int same = same_rows(y, 30);
+    printf("salam: ExtTextOutW(ETO_GLYPH_INDEX) of GetCharacterPlacementW's glyphs %s TextOutW\n", same ? "draws as" : "differs from");
+    check(same, "GetCharacterPlacementW's glyphs draw as TextOutW", -5);
+    y += 34;
+    /* GCP_REORDER alone: a glyph per character, in display order. */
+    memset(&gcp, 0, sizeof gcp);
+    gcp.lStructSize = sizeof gcp;
+    gcp.lpOrder = order;
+    gcp.lpGlyphs = glyphs;
+    gcp.nGlyphs = 16;
+    GetCharacterPlacementW(dc, salam, 4, 0, &gcp, GCP_REORDER);
+    printf("salam GetCharacterPlacementW(GCP_REORDER): nGlyphs %u order %u %u %u %u\n", gcp.nGlyphs, order[0], order[1], order[2], order[3]);
+    check(gcp.nGlyphs == 4 && order[0] == 3 && order[3] == 0, "GCP_REORDER alone: a glyph per character", -5);
+    /* ETO_PDY: pairs of each character's width and 0 draw as lpDx. */
+    int fit = 0, ext[16], pairs[32], widths[16];
+    SIZE size;
+    GetTextExtentExPointW(dc, salam, 4, 0, &fit, ext, &size);
+    for (int i = 0; i < 4; i++) {
+        widths[i] = ext[i] - (i ? ext[i - 1] : 0);
+        pairs[i * 2] = widths[i];
+        pairs[i * 2 + 1] = 0;
+    }
+    ExtTextOutW(dc, 10, y, ETO_PDY, 0, salam, 4, pairs);
+    ExtTextOutW(ref, 10, y, 0, 0, salam, 4, widths);
+    same = same_rows(y, 30);
+    printf("salam: ExtTextOutW(ETO_PDY) %s ExtTextOutW(lpDx)\n", same ? "draws as" : "differs from");
+    check(same, "ETO_PDY pairs draw the shaped line as lpDx", -5);
+    /* And a rise after meem lifts the rest (drawn on the right). */
+    pairs[7] = 6;
+    ExtTextOutW(dc, 330, y, ETO_PDY, 0, salam, 4, pairs);
+    y += 34;
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+    DeleteObject(tahoma);
+    /* #810: ScriptStringOut of Arabic on the System raster font, shaped
+     * in TrueType as TextOutW draws it. */
+    old_a = SelectObject(dc, GetStockObject(SYSTEM_FONT));
+    old_b = SelectObject(ref, GetStockObject(SYSTEM_FONT));
+    static const WCHAR *sys_texts[] = {salam, L"ab \x0633\x0644\x0627\x0645.txt"};
+    static const char *sys_names[] = {"System salam", "System ab salam.txt"};
+    for (int k = 0; k < 2; k++) {
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, sys_texts[k], SSA_FALLBACK, 0, 0, 0, 0, sys_names[k]);
+        if (!ssa)
+            continue;
+        ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
+        TextOutW(ref, 10, y, sys_texts[k], lstrlenW(sys_texts[k]));
+        int same = same_rows(y, 30), width = width_of(ssa), e = extent(ref, sys_texts[k]);
+        printf("%s: ScriptStringOut %s TextOutW, width %d, GetTextExtentPoint32W %d\n", sys_names[k], same ? "draws as" : "differs from", width, e);
+        check(same, "ScriptStringOut of Arabic on a raster font draws as TextOutW", -5);
+        check(width == e, "ScriptStringOut of Arabic on a raster font measures as GetTextExtentPoint32W", -5);
+        ScriptStringFree(&ssa);
+        /* Unshaped, beside it. */
+        ExtTextOutW(dc, 330, y, ETO_IGNORELANGUAGE, 0, sys_texts[k], lstrlenW(sys_texts[k]), 0);
+        y += 30;
+    }
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
     HDC a = dib(&bits_a), b = dib(&bits_b);
@@ -1023,6 +1155,7 @@ int main(void) {
     issue799(a, b, 800);
     gdi_complex(a, b, 900);
     issue806(a, 1110);
+    issue809(a, b, 1230);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;
