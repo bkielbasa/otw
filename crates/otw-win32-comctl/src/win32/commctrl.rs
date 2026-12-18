@@ -3894,8 +3894,10 @@ mod tests {
             let window = shared.gui.window_mut(TB_HWND).unwrap();
             (window.x, window.y) = (20, 2);
         }
-        crate::win32::rebar::test_band(&ctx, TB_PARENT, 0, (10, 60), 0x00AA00);
+        // The toolbar's band first: it takes the room the other leaves
+        // (Wine's REBAR_FindBandToGrow), the other at the bar's end.
         crate::win32::rebar::test_band(&ctx, TB_PARENT, TB_HWND, (300, 60), 0xCC8833);
+        crate::win32::rebar::test_band(&ctx, TB_PARENT, 0, (10, 60), 0x00AA00);
         program.background = Some((ctx.clone(), 0));
         program.rebar = true;
         let open = program.rect_of(&ctx, 0);
