@@ -107,15 +107,26 @@ pub fn fallback_logfont(face: &FontFace, lf: &LogFont) -> LogFont {
 /// `units` laid out in `face`, what it lacks from TrueType (`FIRST` and
 /// the fonts linked to it).
 pub fn layout(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16]) -> Mixed {
+    layout_linked(face, lf, char_extra, units, |fallback| {
+        let base = Font::realize(&ctx.shared.borrow().ttfont, fallback)?;
+        Some(ttfont::link_with(ctx, fallback, &base, units, true))
+    })
+}
+
+/// `layout` by code that holds the process's state (a window frame
+/// painted under its lock, #727): the linked fonts read while holding it.
+pub fn layout_in(shared: &crate::win32::SharedState, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16]) -> Mixed {
+    layout_linked(face, lf, char_extra, units, |fallback| {
+        let base = Font::realize(&shared.ttfont, fallback)?;
+        Some(ttfont::link_text_as(crate::win32::fonts::db(), &shared.ttfont, fallback, &base, units, true))
+    })
+}
+
+fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], link: impl FnOnce(&LogFont) -> Option<ttfont::Linked>) -> Mixed {
     let points = fontlink::code_points(units);
     let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len() };
     let fallback = fallback_logfont(face, lf);
-    let linked = lacks(units)
-        .then(|| {
-            let base = Font::realize(&ctx.shared.borrow().ttfont, &fallback)?;
-            Some(ttfont::link_with(ctx, &fallback, &base, units, true))
-        })
-        .flatten();
+    let linked = lacks(units).then(|| link(&fallback)).flatten();
     if let Some(linked) = &linked {
         mixed.fonts = linked.fonts.clone();
     }

@@ -1824,8 +1824,20 @@ impl FaceLine {
         if !beyond_bitmap(units) {
             return Self::Bytes(unicode::wide_to_ansi(units));
         }
-        let lf = LogFont { height: face.height, width: 0, escapement: 0, weight: if face.bold { 700 } else { 400 }, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() };
-        Self::Mixed(gdi::mixed::layout(ctx, face, &lf, 0, units))
+        Self::Mixed(gdi::mixed::layout(ctx, face, &Self::logfont(face), 0, units))
+    }
+
+    /// `new` by code holding the process's state (a window's frame,
+    /// painted under its lock: its caption, #727).
+    pub fn new_in(shared: &crate::win32::SharedState, face: &crate::win32::gfx::FontFace, units: &[u16]) -> Self {
+        if !beyond_bitmap(units) {
+            return Self::Bytes(unicode::wide_to_ansi(units));
+        }
+        Self::Mixed(gdi::mixed::layout_in(shared, face, &Self::logfont(face), 0, units))
+    }
+
+    fn logfont(face: &crate::win32::gfx::FontFace) -> LogFont {
+        LogFont { height: face.height, width: 0, escapement: 0, weight: if face.bold { 700 } else { 400 }, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() }
     }
 
     /// Its width in `face` (what it was laid out in).

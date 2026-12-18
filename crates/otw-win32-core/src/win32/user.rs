@@ -1239,6 +1239,42 @@ pub fn client_edge_colours(shared: &SharedState, hwnd: u32) -> (u32, u32) {
 }
 
 /// Draw the non-client area: frame, caption, menu bar, edges and scroll bars.
+/// A caption's title past the code page laid out in the caption's face,
+/// what the face lacks linked (as TextOutW draws it), cut with "..." to
+/// the room before the caption's buttons; `None` for a title the code
+/// page holds, drawn as bytes (#727).
+pub fn caption_title(shared: &SharedState, window: &GuestWindow) -> Option<crate::win32::ttfont::FaceLine> {
+    use crate::win32::ttfont::FaceLine;
+    let units: Vec<u16> = window.title.encode_utf16().collect();
+    if !crate::win32::ttfont::beyond_bitmap(&units) {
+        return None;
+    }
+    let face = gfx::pick_face(13, false);
+    let frame = frame_width(window.style, window.ex_style);
+    let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
+    let text_x = if window.style & WS_SYSMENU != 0 && !tool { frame + 20 } else { frame + 3 };
+    let (close, max, min) = caption_buttons(window);
+    let limit = min.or(max).or(close).map(|r| r.left - 2).unwrap_or(window.width - frame);
+    let room = limit - text_x;
+    let line = FaceLine::new_in(shared, face, &units);
+    let FaceLine::Mixed(mixed) = &line else { return Some(line) };
+    if mixed.width() <= room {
+        return Some(line);
+    }
+    // The characters that fit with "..." after them.
+    let room = room - face.text_width(b"...");
+    let (mut used, mut keep) = (0, 0);
+    for (k, &advance) in mixed.advances.iter().enumerate() {
+        if used + advance > room {
+            break;
+        }
+        used += advance;
+        keep = mixed.starts.get(k + 1).copied().unwrap_or(units.len());
+    }
+    let shown: Vec<u16> = units[..keep].iter().copied().chain("...".encode_utf16()).collect();
+    Some(FaceLine::new_in(shared, face, &shown))
+}
+
 pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     let Some(window) = shared.gui.window(hwnd).cloned() else {
         return;
@@ -1281,6 +1317,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         return;
     }
     let themed_edge = shared.uxtheme.themed.then(|| client_edge_colours(shared, hwnd));
+    let caption_line = (window.style & WS_CAPTION == WS_CAPTION).then(|| caption_title(shared, &window)).flatten();
     with_painter(shared, hwnd, false, |p| {
         let (w, h) = (window.width, window.height);
         let frame = frame_width(window.style, window.ex_style);
@@ -1332,23 +1369,25 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 .or(close)
                 .map(|r| r.left - 2)
                 .unwrap_or(w - frame);
-            let title = &crate::win32::unicode::string_to_ansi(&window.title)[..];
             let face = gfx::pick_face(13, false);
-            let mut shown = title.to_vec();
-            while !shown.is_empty() && text_x + face.text_width(&shown) > limit {
-                shown.pop();
+            let text_y = y + (caption - face.height) / 2;
+            match caption_line {
+                Some(line) => {
+                    p.line_in(face, text_x, text_y, &line, text_color);
+                }
+                None => {
+                    let title = &crate::win32::unicode::string_to_ansi(&window.title)[..];
+                    let mut shown = title.to_vec();
+                    while !shown.is_empty() && text_x + face.text_width(&shown) > limit {
+                        shown.pop();
+                    }
+                    if shown.len() < title.len() && shown.len() > 3 {
+                        shown.truncate(shown.len() - 3);
+                        shown.extend_from_slice(b"...");
+                    }
+                    p.text(text_x, text_y, &shown, text_color, false);
+                }
             }
-            if shown.len() < title.len() && shown.len() > 3 {
-                shown.truncate(shown.len() - 3);
-                shown.extend_from_slice(b"...");
-            }
-            p.text(
-                text_x,
-                y + (caption - face.height) / 2,
-                &shown,
-                text_color,
-                false,
-            );
             for (rect, glyph) in [
                 (close, 0u8),
                 (max, if window.maximized { 3 } else { 1 }),
@@ -13443,5 +13482,53 @@ mod tests {
         assert_eq!(gui.window_to_activate_next(), Some(0x10));
         gui.windows[0].minimized = true;
         assert_eq!(gui.window_to_activate_next(), None, "every one minimized: none");
+    }
+
+    /// #727: a W window's caption past the code page ("Zażółć 😀 漢字"
+    /// from SetWindowTextW, Notepad++'s file names) is laid out as
+    /// TextOutW lays it out, the face for what it has and the rest linked,
+    /// and drawn so, not as the code page's '?'s; cut with "..." where the
+    /// room before the caption's buttons ends; a title the code page
+    /// holds is drawn as before.
+    #[test]
+    fn a_captions_title_past_the_code_page_is_drawn_with_its_own_glyphs() {
+        use crate::win32::ttfont::FaceLine;
+        let db = crate::win32::fonts::db();
+        if !["DejaVu Sans", "Droid Sans Fallback", "Noto Emoji"].iter().all(|f| db.family_index(f).is_some()) {
+            eprintln!("skipping: the fonts folder lacks OTW's linked fonts");
+            return;
+        }
+        let ctx = ApiContext::default();
+        let style = WS_CAPTION | WS_SYSMENU | WS_VISIBLE;
+        let window = |title: &str, width: i32| crate::win32::GuestWindow { hwnd: 0x20, title: title.into(), style, visible: true, width, height: 100, ..Default::default() };
+        let name = "Zażółć 😀 漢字.txt - Notepad++";
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let face = gfx::pick_face(13, false);
+        {
+            let shared = ctx.shared.borrow();
+            assert!(caption_title(&shared, &window("Okno", 400)).is_none(), "the code page's title as bytes");
+            let Some(FaceLine::Mixed(mixed)) = caption_title(&shared, &window(name, 400)) else { panic!("laid out with linked fonts") };
+            assert_eq!(mixed.units, units.len(), "whole");
+            let lf = crate::win32::gdi::LogFont { height: face.height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() };
+            assert_eq!(mixed.advances, crate::win32::gdi::mixed::layout(&ctx, face, &lf, 0, &units).advances, "as TextOutW lays it out");
+            // Too wide for its room: cut whole characters, "..." after.
+            let Some(FaceLine::Mixed(cut)) = caption_title(&shared, &window(name, 150)) else { panic!() };
+            assert!(cut.units < units.len());
+            let (close, max, min) = caption_buttons(&window(name, 150));
+            let room = min.or(max).or(close).unwrap().left - 2 - (frame_width(style, 0) + 20);
+            assert!(cut.width() <= room, "{} in {room}", cut.width());
+        }
+        let shot = |title: &str| {
+            ctx.shared.borrow_mut().gui.windows.retain(|w| w.hwnd != 0x20);
+            ctx.shared.borrow_mut().gui.windows.push(window(title, 400));
+            paint_nc(&mut ctx.shared.borrow_mut(), 0x20);
+            let shared = ctx.shared.borrow();
+            let surface = shared.gdi.surfaces.get(&0x20).unwrap();
+            (0..CAPTION_HEIGHT).flat_map(|y| (0..300).map(move |x| (x, y))).map(|(x, y)| surface.get(x, y).unwrap_or(0)).collect::<Vec<u32>>()
+        };
+        let whole = shot(name);
+        let code_page = shot(&crate::win32::unicode::ansi_to_string(&crate::win32::unicode::wide_to_ansi(&units)));
+        assert_ne!(whole, code_page, "drawn with its own glyphs, not '?'");
+        assert_eq!(shot("Okno"), shot("Okno"));
     }
 }
