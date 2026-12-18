@@ -12,7 +12,9 @@
 //! (LPSTR_TEXTCALLBACK, TVN_GETDISPINFOA, #733): they are shown, returned,
 //! sorted, inserted with TVI_SORT and searched by typing by the texts it
 //! gives, TVIF_DI_SETITEM answered once; its rows are joined by dotted
-//! lines as on Windows (TVS_HASLINES, #734).
+//! lines as on Windows (TVS_HASLINES, #734). A third tree is drawn in the
+//! colours TVM_SETBKCOLOR and TVM_SETTEXTCOLOR give, which the GET
+//! messages return (#746).
 
 use std::path::Path;
 
@@ -106,6 +108,9 @@ fn tree_views_sort_their_items_as_on_windows() {
             "cbselected koala",
             "cbfinal Birds Mammals(Kangaroo koala lion zebra) Fish",
             "fish 1",
+            // #746: GET, SET (the old one back), GET, SET -1, GET, for
+            // the background and the text; the insertion mark's black.
+            "colors -1 -1 4202512 4202512 -1 -1 -1 65535 65535 -1 0 0 255",
         ] {
             assert!(lines.contains(&expected), "{expected:?} in {context}");
         }
@@ -144,6 +149,22 @@ fn tree_views_sort_their_items_as_on_windows() {
             assert_eq!(pixel(340 + x, 40 + 106), if x % 2 == 1 { line } else { white }, "{exe}: Fish's line at client x {x}");
         }
         assert_eq!((pixel(340 + 5, 40 + 6), pixel(340 + 13, 40 + 14), pixel(340 + 9, 40 + 8)), (line, line, 0), "{exe}: Birds' button, a plus");
+        // #746: the coloured tree at (40, 320): dark blue behind the
+        // rows and inside the buttons, the labels and the signs yellow,
+        // the lines and the boxes' edges grey still. Night's button (a
+        // minus) at client (5, 6), Day's (a plus) at (5, 54).
+        let (back, text) = (0x102040, 0xFFFF00);
+        let col = |x: i32, y: i32| pixel(40 + x, 320 + y);
+        assert_eq!((col(250, 150), col(299, 199), col(150, 70)), (back, back, back), "{exe}: the coloured tree's background");
+        assert_eq!((col(5, 6), col(6, 7), col(7, 10), col(11, 10), col(9, 8)), (line, back, text, text, back), "{exe}: Night's button, a yellow minus");
+        assert_eq!((col(5, 54), col(9, 56), col(7, 58), col(6, 55)), (line, text, text, back), "{exe}: Day's button, a yellow plus");
+        assert_eq!((col(9, 16), col(9, 17)), (line, back), "{exe}: the dotted line");
+        let yellow = |p: u32| p == text;
+        for (name, y) in [("Night", 0), ("owl", 16), ("Day", 48)] {
+            let x = if name == "owl" { 38 } else { 19 };
+            assert!(count(&shots[2], (40 + x, 320 + y, 40 + x + 40, 320 + y + 16), yellow) > 10, "{exe}: {name}'s label in yellow");
+            assert_eq!(count(&shots[2], (40 + x, 320 + y, 40 + x + 40, 320 + y + 16), |p| p == 0), 0, "{exe}: {name}'s label not black");
+        }
         let _ = std::fs::remove_dir_all(&drive);
     }
 }

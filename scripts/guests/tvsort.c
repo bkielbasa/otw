@@ -1,7 +1,7 @@
 /* TVSORT.EXE (64-bit) and TVSORT32.EXE (32-bit): tree views that sort
  * their items, as programs make them (#724).
  *
- * Its window (a popup "TVSORT" at (40, 40), 300 x 280) holds a tree view
+ * Its window (a popup "TVSORT" at (40, 40), 600 x 480) holds a tree view
  * at (0, 0), 300 x 270: "Fruit" with "pear", "Apple", "banana" (its
  * children "z" and "a"), "apple", "0" and "cherry" added last each, then
  * "Animals" with "cat". Fruit and banana are expanded, banana selected.
@@ -37,6 +37,13 @@
  * - "at NAME X Y" for Birds, where the test clicks; "cbselected NAME"
  *   on its TVN_SELCHANGED (typing "ko" there selects koala);
  * - at the end "cbfinal TREE" and "fish N": how often Fish was asked.
+ * Below them, at (0, 280), 300 x 200, a tree in its own colours (#746):
+ * "Night" (expanded: "owl", "moon") and "Day" (collapsed: "sun"). It
+ * writes "colors ..." from TVM_GETBKCOLOR, TVM_SETBKCOLOR(0x402010)'s
+ * answer, TVM_GETBKCOLOR, TVM_SETBKCOLOR(-1)'s, TVM_GETBKCOLOR; the same
+ * for TVM_SETTEXTCOLOR(0x00FFFF); TVM_GETINSERTMARKCOLOR,
+ * TVM_SETINSERTMARKCOLOR(0xFF)'s and TVM_GETINSERTMARKCOLOR; then it
+ * paints in background 0x402010 (dark blue) and text 0x00FFFF (yellow).
  * Escape closes it: "final TREE". */
 #include "win.h"
 
@@ -110,6 +117,12 @@ IMPORT BOOL WINAPI ClientToScreen(HWND, POINT *);
 #define TVM_GETITEMA 0x110C
 #define TVM_SORTCHILDREN 0x1113
 #define TVM_SORTCHILDRENCB 0x1115
+#define TVM_SETBKCOLOR 0x111D
+#define TVM_SETTEXTCOLOR 0x111E
+#define TVM_GETBKCOLOR 0x111F
+#define TVM_GETTEXTCOLOR 0x1120
+#define TVM_SETINSERTMARKCOLOR 0x1125
+#define TVM_GETINSERTMARKCOLOR 0x1126
 #define TVN_SELCHANGEDA (-402)
 #define TVN_KEYDOWN (-412)
 
@@ -131,7 +144,7 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
     return d;
 }
 
-static HWND window, tree, chaos, cbtree;
+static HWND window, tree, chaos, cbtree, coltree;
 static char line[1024];
 static int used;
 
@@ -426,6 +439,32 @@ static void create(void) {
     tree = cbtree;
     say_at(birds);
     tree = keep;
+
+    coltree = CreateWindowExA(0, "SysTreeView32", "", WS_CHILD | WS_VISIBLE | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT, 0, 280, 300, 200, window, (HMENU)4, GetModuleHandleA(0), 0);
+    HTREEITEM night = insert(coltree, TVI_ROOT, TVI_LAST, "Night", 0);
+    insert(coltree, night, TVI_LAST, "owl", 0);
+    insert(coltree, night, TVI_LAST, "moon", 0);
+    HTREEITEM day = insert(coltree, TVI_ROOT, TVI_LAST, "Day", 0);
+    insert(coltree, day, TVI_LAST, "sun", 0);
+    SendMessageA(coltree, TVM_EXPAND, TVE_EXPAND, (LPARAM)night);
+    static const UINT colors[][3] = {{TVM_GETBKCOLOR, TVM_SETBKCOLOR, 0x402010}, {TVM_GETTEXTCOLOR, TVM_SETTEXTCOLOR, 0x00FFFF}};
+    put("colors");
+    for (int i = 0; i < 2; i++) {
+        UINT get = colors[i][0], set = colors[i][1];
+        LRESULT seen[5] = {SendMessageA(coltree, get, 0, 0), SendMessageA(coltree, set, 0, colors[i][2]), SendMessageA(coltree, get, 0, 0), SendMessageA(coltree, set, 0, -1), SendMessageA(coltree, get, 0, 0)};
+        for (int j = 0; j < 5; j++) {
+            put(" ");
+            put_int((int)seen[j]);
+        }
+    }
+    LRESULT mark[3] = {SendMessageA(coltree, TVM_GETINSERTMARKCOLOR, 0, 0), SendMessageA(coltree, TVM_SETINSERTMARKCOLOR, 0, 0xFF), SendMessageA(coltree, TVM_GETINSERTMARKCOLOR, 0, 0)};
+    for (int j = 0; j < 3; j++) {
+        put(" ");
+        put_int((int)mark[j]);
+    }
+    flush();
+    SendMessageA(coltree, TVM_SETBKCOLOR, 0, 0x402010);
+    SendMessageA(coltree, TVM_SETTEXTCOLOR, 0, 0x00FFFF);
     SetFocus(tree);
 }
 
@@ -478,7 +517,7 @@ void start(void) {
     wc.hbrBackground = (HBRUSH)(UINT_PTR)(COLOR_BTNFACE + 1);
     wc.lpszClassName = "OtwTvSort";
     RegisterClassA(&wc);
-    CreateWindowExA(0, "OtwTvSort", "TVSORT", WS_POPUP | WS_VISIBLE, 40, 40, 600, 280, 0, 0, wc.hInstance, 0);
+    CreateWindowExA(0, "OtwTvSort", "TVSORT", WS_POPUP | WS_VISIBLE, 40, 40, 600, 480, 0, 0, wc.hInstance, 0);
     MSG msg;
     while (GetMessageA(&msg, 0, 0, 0) > 0) {
         TranslateMessage(&msg);
