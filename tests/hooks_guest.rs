@@ -1,0 +1,96 @@
+//! The hooks typed keys, clicks and the system's modal loops go past
+//! (#801, #802), in the headless runner: `HOOKS.EXE` and `HOOKS32.EXE`
+//! (scripts/guests/hooks.c, built by scripts/build-hooks-guest.sh) set
+//! WH_KEYBOARD, WH_MOUSE, WH_CBT and WH_MSGFILTER hooks on their thread and
+//! WH_KEYBOARD_LL and WH_MOUSE_LL ones for every thread, and are typed at
+//! and clicked by the input script, with a message box, a popup menu, a
+//! scroll bar's thumb dragged and the window moved with the keyboard. As
+//! Windows: a key or click taken from the queue goes past WH_KEYBOARD or
+//! WH_MOUSE first, and one refused is gone (HCBT_KEYSKIPPED,
+//! HCBT_CLICKSKIPPED); raw input goes past the low-level hooks before it
+//! is anything; each message a modal loop takes goes past WH_MSGFILTER
+//! with the loop's code (MSGF_DIALOGBOX, MSGF_MENU, MSGF_SIZE,
+//! MSGF_SCROLLBAR), one it took never handled (Escape eaten: the box ends
+//! with OK, the menu with its item); the end of the move asks
+//! HCBT_MOVESIZE with the new rectangle, and its refusal puts the window
+//! back.
+
+#[path = "common/test_dir.rs"]
+mod test_dir;
+
+const HOOKS_EXE: &[u8] = include_bytes!("../binaries/guests/HOOKS.EXE");
+const HOOKS32_EXE: &[u8] = include_bytes!("../binaries/guests/HOOKS32.EXE");
+
+/// A press, A, B (refused by WH_KEYBOARD), L (refused by
+/// WH_KEYBOARD_LL); a left and a right click (refused by WH_MOUSE); M (a
+/// message box: Escape, Enter), P (a popup menu: Escape, Down, Enter), a
+/// drag of the scroll bar's thumb, V (move: Right, Enter), Q.
+const SCRIPT: &str = "f HOOKS 20; t 1; k 0x41 a; k 0x42 b; k 0x4C l; m 150 150; d; u; rd; ru; \
+    k 0x4D m; w 2; k 0x1B; k 0x0D; w 2; k 0x50 p; w 2; k 0x1B; k 0x28; k 0x0D; w 2; \
+    m 392 120; d; m 392 200; u; w 2; k 0x56 v; w 2; k 0x27; k 0x0D; w 2; k 0x51 q; t 5";
+
+#[test]
+#[ignore = "runs a guest program in the headless runner: `make test-real`"]
+fn keys_clicks_and_modal_loops_go_past_their_hooks() {
+    for (exe, bytes) in [("HOOKS.EXE", HOOKS_EXE), ("HOOKS32.EXE", HOOKS32_EXE)] {
+        let drive = test_dir::TestDir::new(&format!("hooks-{exe}"));
+        std::fs::create_dir_all(drive.join("OTW")).unwrap();
+        std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+            .arg("--run")
+            .arg(drive.join("OTW").join(exe))
+            .env("OTW_DRIVE_C", &drive)
+            .env("OTW_HOST_CLIPBOARD", "0")
+            .env("OTW_INPUT", SCRIPT)
+            .env_remove("OTW_IDLE_EXIT")
+            .output()
+            .expect("otw-vm runs");
+        let _ = std::fs::remove_dir_all(&drive);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
+        let words = ["hooks", "key", "mouse", "cbt", "filter", "llkey", "llmouse", "msgbox", "popup", "moved", "vscroll-end", "done"];
+        let lines: Vec<&str> = stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.split(' ').next().is_some_and(|w| words.contains(&w) || w.starts_with("wnd-")))
+            .collect();
+        let expected = [
+            "hooks 6",
+            // A: the low-level hook, then WH_KEYBOARD as the loop takes
+            // the key (HC_ACTION, the virtual key, the transition bit).
+            "llkey 100 41", "key 0 41 0", "wnd-key 41", "wnd-char 61", "key 0 41 1",
+            // B refused by WH_KEYBOARD (down and up): skipped, no character.
+            "llkey 100 42", "key 0 42 0", "cbt 7 42 0", "key 0 42 1", "cbt 7 42 0",
+            // L refused by WH_KEYBOARD_LL: never a message.
+            "llkey 100 4c",
+            // A left click (HTCLIENT), then a right one whose press
+            // WH_MOUSE refused: skipped, its release goes on.
+            "mouse 0 201 1", "wnd-lbutton", "mouse 0 202 1",
+            "llmouse 204", "mouse 0 204 1", "cbt 6 204 1", "mouse 0 205 1",
+            // M: the message box's loop asks WH_MSGFILTER (MSGF_DIALOGBOX);
+            // Escape taken there, Enter is OK (IDOK).
+            "llkey 100 4d", "key 0 4d 0", "wnd-key 4d", "wnd-char 6d", "key 0 4d 1",
+            "llkey 100 1b", "key 0 1b 0", "filter 0 100 1b", "key 0 1b 1",
+            "llkey 100 d", "key 0 d 0", "filter 0 100 d", "msgbox 1", "key 0 d 1",
+            // P: the popup menu's loop (MSGF_MENU); Escape taken, Down and
+            // Enter choose its first item (101).
+            "llkey 100 50", "key 0 50 0", "wnd-key 50", "key 0 50 1",
+            "llkey 100 1b", "key 0 1b 0", "filter 2 100 1b", "key 0 1b 1",
+            "llkey 100 28", "key 0 28 0", "filter 2 100 28", "key 0 28 1",
+            "llkey 100 d", "key 0 d 0", "filter 2 100 d", "popup 65", "wnd-char 70", "key 0 d 1",
+            // The scroll bar's thumb pressed (WM_NCLBUTTONDOWN, HTVSCROLL),
+            // dragged and let go in its loop (MSGF_SCROLLBAR).
+            "mouse 0 a1 7", "mouse 0 202 1", "filter 5 202 0", "vscroll-end",
+            // V: the move loop (MSGF_SIZE) moves the window 8 to the
+            // right; HCBT_MOVESIZE gets the new rectangle (108,100) and
+            // refuses it: the window is back at 100.
+            "llkey 100 56", "key 0 56 0", "wnd-key 56", "key 0 56 1",
+            "llkey 100 27", "key 0 27 0", "filter 4 100 27", "key 0 27 1",
+            "llkey 100 d", "key 0 d 0", "filter 4 100 d", "cbt 0 6c 64", "moved 64", "wnd-char 76", "key 0 d 1",
+            "llkey 100 51", "key 0 51 0", "wnd-key 51", "wnd-char 71", "key 0 51 1",
+            "done",
+        ];
+        assert_eq!(lines, expected, "{context}");
+        assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
+    }
+}

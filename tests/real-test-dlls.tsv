@@ -17,6 +17,7 @@ charmsg_guest	-	not traced (scripts/guests/charmsg.c, #691): the core only (user
 collate_guest	-	not traced (scripts/guests/collate.c, #700): the core only (kernel32's CompareString, lstrcmp, LCMapString sort keys, FindNLSString; the C runtime's collation)
 usp10_guest	otw-win32-dwrite	not traced (scripts/guests/usp10.c, #718): usp10's ScriptString*, ScriptItemize/Shape/Place/TextOut and helpers (in otw-win32-dwrite) over gdi32's TrueType text in the core
 wctomb_guest	-	not traced (scripts/guests/wctomb.c, #707): the core only (kernel32's WideCharToMultiByte, user32's window text and clipboard)
+hooks_guest	-	not traced (scripts/guests/hooks.c, #801, #802): the core only (user32's hooks, messages, message box, menus and move/scroll loops)
 delaycb_guest	-	not traced (scripts/guests/delaycb.c, #519): the core only (user32's clipboard and messages between processes)
 dotnet_eh	-	not traced (a .NET 8 console program whose finally blocks throw while unwinding, #437): the core only (seh64, the CPU callbacks)
 dotnet_gcstress	-	not traced (a .NET 8 console program whose threads allocate and check their objects while the GC runs, #468): the core only (processor count, FlushProcessWriteBuffers)
