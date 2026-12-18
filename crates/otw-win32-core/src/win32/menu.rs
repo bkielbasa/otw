@@ -224,10 +224,15 @@ pub fn draw_menu_line(p: &mut Painter<'_>, face: &crate::win32::gfx::FontFace, x
     }
 }
 
+/// What a menu bar's item is wider than its label: 7 pixels each side
+/// (#883; Windows: "File", 18 wide in the menu's font, has an item 32
+/// wide, "Window" 44 and 58).
+pub const BAR_ITEM_PAD: i32 = 14;
+
 /// The width of each menu bar item: its label's and a margin.
 fn bar_widths(shared: &crate::win32::SharedState, items: &[MenuItem]) -> Vec<i32> {
     let face = menu_face();
-    items.iter().map(|item| menu_line(shared, face, split_tab(&item.text).0).width + 12).collect()
+    items.iter().map(|item| menu_line(shared, face, split_tab(&item.text).0).width + BAR_ITEM_PAD).collect()
 }
 
 /// The menu bar items' labels laid out to draw, and their widths.
@@ -457,11 +462,12 @@ fn has_sys_menu(window: &GuestWindow) -> bool {
 /// square as high as the caption inside the frame, at a mirrored
 /// window's right (#864, run 50333635996: 8 8 30 30 of a window 300
 /// wide whose frame is 8 and caption 22, 270 8 292 30 of a mirrored
-/// one).
+/// one): a caption button's height, the caption's without its last row.
 fn sys_icon_rect(window: &GuestWindow) -> Rect {
     let frame = frame_width(window.style, window.ex_style);
-    let left = if user::rtl::mirrored(window) { window.width - frame - CAPTION_HEIGHT } else { frame };
-    Rect::sized(left, frame, CAPTION_HEIGHT, CAPTION_HEIGHT)
+    let side = user::CAPTION_BUTTON.1;
+    let left = if user::rtl::mirrored(window) { window.width - frame - side } else { frame };
+    Rect::sized(left, frame, side, side)
 }
 
 /// The system menu of a window that has one (made if it was not yet),
@@ -542,7 +548,9 @@ pub fn bar_rects(shared: &crate::win32::SharedState, hwnd: u32) -> Vec<Rect> {
         .into_iter()
         .map(|width| {
             let left = if rtl { window_width - x - width } else { x };
-            let rect = Rect::new(wx + left, wy + y + 1, wx + left + width, wy + y + MENU_HEIGHT - 1);
+            // (A row of the bar but its bottom line: 31..50 under a
+            // caption that ends at 31 on Windows, #883.)
+            let rect = Rect::new(wx + left, wy + y, wx + left + width, wy + y + MENU_HEIGHT - 1);
             x += width;
             rect
         })
@@ -2449,7 +2457,7 @@ pub fn dispatch(
         "SetMenuItemInfoA" | "SetMenuItemInfoW" => ok(set_menu_item_info(ctx, memory, args, name.ends_with('W'))),
         "GetMenuItemInfoA" | "GetMenuItemInfoW" => ok(get_menu_item_info(ctx, memory, args, name.ends_with('W'))),
         "SetMenuItemBitmaps" => ok(1),
-        "GetMenuCheckMarkDimensions" => ok(make_long(13, 13)),
+        "GetMenuCheckMarkDimensions" => ok(make_long(user::MENU_CHECK, user::MENU_CHECK)),
         "TrackPopupMenu" | "TrackPopupMenuEx" => {
             let (menu, flags, x, y, owner) = if name == "TrackPopupMenu" {
                 (args[0], args[1], args[2] as i32, args[3] as i32, args[5])
@@ -2896,12 +2904,14 @@ mod tracking {
     #[test]
     fn get_menu_bar_info_tells_the_system_menus_icon() {
         const OBJID_SYSMENU: u32 = 0xFFFF_FFFF;
-        for (rtl, left) in [(false, 120 + 4), (true, 420 - 4 - CAPTION_HEIGHT)] {
+        let side = user::CAPTION_BUTTON.1;
+        assert_eq!(side, 22, "30 - 8 on Windows");
+        for (rtl, left) in [(false, 120 + 4), (true, 420 - 4 - side)] {
             let ctx = framed(rtl);
             ensure_sys_menu(&ctx, 0x10);
             let sys = sys_menu(&ctx, 0x10);
             let shared = ctx.shared.borrow();
-            let want = BarInfo { rect: Rect::sized(left, 124, CAPTION_HEIGHT, CAPTION_HEIGHT), menu: sys, popup: 0, bar_focused: false, focused: false };
+            let want = BarInfo { rect: Rect::sized(left, 124, side, side), menu: sys, popup: 0, bar_focused: false, focused: false };
             assert_eq!(bar_info(&shared, 0x10, OBJID_SYSMENU, 0), Ok(want), "rtl {rtl}");
             assert_eq!(bar_info(&shared, 0x10, OBJID_SYSMENU, 1), Ok(want));
         }
@@ -3261,7 +3271,7 @@ mod unicode_text {
         let (code_page, _) = shot(&crate::win32::unicode::ansi_to_string(&crate::win32::unicode::wide_to_ansi(&units(name))));
         assert_ne!(whole, code_page, "drawn with its own glyphs, not '?'");
         let measured = super::menu_line(&ctx.shared.borrow(), face, &units(name)).width;
-        assert_eq!(width, measured + 12, "the bar's item as wide as its label is drawn");
+        assert_eq!(width, measured + super::BAR_ITEM_PAD, "the bar's item as wide as its label is drawn");
         // A popup: as wide as its widest label, drawn whole.
         let menu = GuestMenu { items: vec![MenuItem { text: units("日本語のテキスト\tCtrl+Ż"), id: 1, ..Default::default() }], popup: true };
         let shared = ctx.shared.borrow();

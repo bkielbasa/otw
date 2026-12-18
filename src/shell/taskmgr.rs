@@ -658,7 +658,7 @@ impl Ghost {
 /// Show a window that does not respond as Windows does: washed out, its
 /// caption saying "(Not responding)" (the program draws nothing now).
 pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &Ghost) {
-    use crate::win32::user::{frame_width, CAPTION_HEIGHT, WS_CAPTION};
+    use crate::win32::user::{frame_width, CAPTION_BUTTON, CAPTION_HEIGHT, WS_CAPTION};
     let (w, h) = (window.width, window.height);
     let area = Rect::new(window.x.max(0), window.y.max(0), (window.x + w).min(frame.width), (window.y + h).min(frame.height));
     for y in area.top..area.bottom {
@@ -675,7 +675,7 @@ pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &Ghost) {
     }
     let border = frame_width(window.style, window.ex_style);
     // Room for the caption's buttons, which stay.
-    let bar = Rect::new(window.x + border, window.y + border, window.x + w - border - 3 * 26, window.y + border + CAPTION_HEIGHT);
+    let bar = Rect::new(window.x + border, window.y + border, window.x + w - border - 3 * CAPTION_BUTTON.0, window.y + border + CAPTION_HEIGHT);
     if bar.width() <= 20 {
         return;
     }

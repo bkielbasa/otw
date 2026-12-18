@@ -35,6 +35,8 @@ mod broadcast_tests;
 mod sendmsg_tests;
 #[cfg(test)]
 mod threadend_tests;
+#[cfg(test)]
+mod frame_tests;
 
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;
@@ -195,8 +197,42 @@ pub const HTBOTTOMRIGHT: i32 = 17;
 pub const HTBORDER: i32 = 18;
 pub const HTCLOSE: i32 = 20;
 
-pub const CAPTION_HEIGHT: i32 = 18;
-pub const MENU_HEIGHT: i32 = 19;
+// The frame's sizes (#883). Each is what GetSystemMetrics answers, what
+// the frame draws, what AdjustWindowRect and WM_NCCALCSIZE take from the
+// window and what WM_NCHITTEST goes by: one number for all four. The
+// values are Windows' (Server 2022 and 2025, windows-oracle run
+// 50393678413, kept in testdata/frame883-windows.txt), with one
+// exception that is OTW's own look, the frame's width (`frame_width`).
+
+/// A caption's height (SM_CYCAPTION); a tool window's is the same
+/// (SM_CYSMCAPTION).
+pub const CAPTION_HEIGHT: i32 = 23;
+/// A menu bar's height, one row of it (SM_CYMENU).
+pub const MENU_HEIGHT: i32 = 20;
+/// A caption button's width and height (SM_CXSIZE, SM_CYSIZE): side by
+/// side at the caption's end, from its top.
+pub const CAPTION_BUTTON: (i32, i32) = (36, 22);
+/// A tool window's caption button (SM_CXSMSIZE, SM_CYSMSIZE).
+pub const SMALL_CAPTION_BUTTON: (i32, i32) = (22, 22);
+/// A menu bar's buttons (SM_CXMENUSIZE, SM_CYMENUSIZE): a row of the bar
+/// without its bottom line.
+pub const MENU_BUTTON: i32 = MENU_HEIGHT - 1;
+/// The default check mark's size (SM_CXMENUCHECK, SM_CYMENUCHECK,
+/// GetMenuCheckMarkDimensions): a menu's rows leave that much before
+/// their text.
+pub const MENU_CHECK: i32 = 15;
+/// A caption's icon and the width that opens the system menu: the small
+/// icon (SM_CXSMICON) and 3 pixels beside it, 19 as on Windows.
+pub const CAPTION_ICON: i32 = 16;
+pub const CAPTION_ICON_WIDTH: i32 = CAPTION_ICON + 3;
+/// A sizing frame (SM_CXSIZEFRAME) and a dialog frame (SM_CXFIXEDFRAME).
+/// Windows adds SM_CXPADDEDBORDER (4) to every captioned window's frame,
+/// 8 in all, of which it draws one pixel; OTW draws all of its frame, so
+/// its frames stay this wide and SM_CXPADDEDBORDER is 0: a program that
+/// adds the two gets the frame OTW draws.
+pub const SIZE_FRAME: i32 = 4;
+pub const FIXED_FRAME: i32 = 3;
+pub const PADDED_BORDER: i32 = 0;
 /// A scroll bar's thickness and its arrow buttons' length (SM_CXVSCROLL,
 /// SM_CYHSCROLL and the rest): 17 on Windows (#859; Server 2022 and 2025,
 /// windows-oracle runs 50324295889 and 50333635996).
@@ -258,9 +294,9 @@ pub fn has_menu_bar(window: &GuestWindow) -> bool {
 /// Frame width for a style: thick frame, dialog frame or thin border.
 pub fn frame_width(style: u32, ex_style: u32) -> i32 {
     if style & WS_THICKFRAME != 0 {
-        4
+        SIZE_FRAME + PADDED_BORDER
     } else if style & WS_DLGFRAME != 0 || ex_style & WS_EX_DLGMODALFRAME != 0 {
-        3
+        FIXED_FRAME
     } else if style & WS_BORDER != 0 {
         1
     } else {
@@ -344,11 +380,7 @@ pub fn nc_insets_for(style: u32, ex_style: u32, menu: bool) -> (i32, i32, i32, i
     let frame = frame_width(style, ex_style);
     let mut insets = (frame, frame, frame, frame);
     if style & WS_CAPTION == WS_CAPTION {
-        insets.1 += if ex_style & WS_EX_TOOLWINDOW != 0 {
-            15
-        } else {
-            CAPTION_HEIGHT
-        };
+        insets.1 += CAPTION_HEIGHT;
     }
     if menu {
         insets.1 += MENU_HEIGHT;
@@ -705,8 +737,8 @@ fn caption_buttons_ltr(window: &GuestWindow) -> (Option<Rect>, Option<Rect>, Opt
     }
     let frame = frame_width(window.style, window.ex_style);
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
-    // Flat buttons as tall as the caption, side by side at its right.
-    let (bw, bh) = if tool { (18, 14) } else { (26, CAPTION_HEIGHT - 1) };
+    // Flat buttons side by side at the caption's right, from its top.
+    let (bw, bh) = if tool { SMALL_CAPTION_BUTTON } else { CAPTION_BUTTON };
     let top = frame;
     let close = Rect::sized(window.width - frame - bw, top, bw, bh);
     if tool || window.style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX) == 0 {
@@ -740,11 +772,7 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
     }
     let mut top = frame;
     if window.style & WS_CAPTION == WS_CAPTION {
-        let caption = if window.ex_style & WS_EX_TOOLWINDOW != 0 {
-            15
-        } else {
-            CAPTION_HEIGHT
-        };
+        let caption = CAPTION_HEIGHT;
         if y < top + caption {
             let (close, max, min) = caption_buttons(window);
             if close.is_some_and(|r| r.contains(x, y)) {
@@ -759,7 +787,7 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
             // (The icon at a mirrored window's right, #811.)
             let near = if rtl::mirrored(window) { window.width - 1 - x } else { x };
             if window.style & WS_SYSMENU != 0
-                && near < frame + 18
+                && near < frame + CAPTION_ICON_WIDTH
                 && window.ex_style & WS_EX_TOOLWINDOW == 0
             {
                 return HTSYSMENU;
@@ -1487,26 +1515,27 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         }
         if window.style & WS_CAPTION == WS_CAPTION {
             let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
-            let caption = if tool { 15 } else { CAPTION_HEIGHT };
+            let caption = CAPTION_HEIGHT;
             let bar = Rect::new(frame, y, w - frame, y + caption);
             p.fill(bar, if active { sys_color(2) } else { sys_color(3) });
             let text_color = if active { sys_color(9) } else { sys_color(19) };
             let mut text_x = frame + 3;
             if window.style & WS_SYSMENU != 0 && !tool {
-                let icon_x = near(frame + 2, 16);
+                let icon_x = near(frame + 2, CAPTION_ICON);
+                let icon_y = y + (caption - CAPTION_ICON) / 2;
                 match &own_icon {
                     Some(icon) => {
                         for (index, pixel) in icon.pixels.iter().enumerate() {
                             if let Some(rgb) = pixel {
                                 let (ix, iy) =
                                     (index as i32 % icon.width, index as i32 / icon.width);
-                                p.pixel(icon_x + ix, y + 1 + iy, *rgb);
+                                p.pixel(icon_x + ix, icon_y + iy, *rgb);
                             }
                         }
                     }
-                    None => draw_small_icon(p, icon_x, y + 1),
+                    None => draw_small_icon(p, icon_x, icon_y),
                 }
-                text_x = frame + 20;
+                text_x = frame + CAPTION_ICON_WIDTH + 1;
             }
             let (close, max, min) = caption_buttons_ltr(&window);
             let limit = min
@@ -1550,14 +1579,15 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         if has_menu_bar(&window) {
             let bar = Rect::new(frame, y, w - frame, y + MENU_HEIGHT);
             p.fill(bar, sys_color(4));
-            let mut next_x = frame + 6;
+            let mut next_x = frame + crate::win32::menu::BAR_ITEM_PAD / 2;
             let face = crate::win32::menu::menu_face();
             for (index, (item, label)) in menu_items.iter().zip(&menu_lines).enumerate() {
-                let width = label.width + 12;
+                let pad = crate::win32::menu::BAR_ITEM_PAD;
+                let width = label.width + pad;
                 // (Right to left in a mirrored window, #811.)
-                let item_left = near(next_x - 6, width);
-                let item_rect = Rect::new(item_left, y + 1, item_left + width, y + MENU_HEIGHT - 1);
-                let x = item_left + 6;
+                let item_left = near(next_x - pad / 2, width);
+                let item_rect = Rect::new(item_left, y, item_left + width, y + MENU_HEIGHT - 1);
+                let x = item_left + pad / 2;
                 let disabled = item.flags & 0x3 != 0;
                 let color = if hot == Some(index as i32) {
                     crate::win32::theme::rounded(p, item_rect, 2, crate::win32::theme::MENU_HOT);
@@ -11642,26 +11672,28 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         2 | 3 | 9 | 10 | 20 | 21 => SCROLL_SIZE,
         4 => CAPTION_HEIGHT,
         5 | 6 => 1,
-        7 | 8 => 3,
+        7 | 8 => FIXED_FRAME,
         11 | 12 | 13 | 14 => 32,
         15 => MENU_HEIGHT,
         16 => sw,
         17 => sh - TASKBAR_HEIGHT - CAPTION_HEIGHT,
         19 => 1,
         28 => 112,
-        29 => 27,
-        30 | 31 => 18,
-        32 | 33 => 4,
+        29 => CAPTION_HEIGHT + 2 * (SIZE_FRAME + PADDED_BORDER),
+        30 => CAPTION_BUTTON.0,
+        31 => CAPTION_BUTTON.1,
+        32 | 33 => SIZE_FRAME,
         34 => 112,
-        35 => 27,
+        35 => CAPTION_HEIGHT + 2 * (SIZE_FRAME + PADDED_BORDER),
         36 | 37 => 4,
         38 | 39 => 75,
         43 => 3,
         45 | 46 => 2,
-        49 | 50 => 16,
-        51 => 15,
-        52 | 53 => 15,
-        54 | 55 => 18,
+        49 | 50 => CAPTION_ICON,
+        51 => CAPTION_HEIGHT,
+        52 => SMALL_CAPTION_BUTTON.0,
+        53 => SMALL_CAPTION_BUTTON.1,
+        54 | 55 => MENU_BUTTON,
         57 => 160,
         58 => 24,
         59 => sw + 8,
@@ -11670,7 +11702,7 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         62 => sh - TASKBAR_HEIGHT + 8,
         68 => DRAG_WIDTH,
         69 => DRAG_HEIGHT,
-        71 | 72 => 13,
+        71 | 72 => MENU_CHECK,
         // The virtual screen (all monitors: the one): Firefox takes the
         // part of it no window covers for where its windows show, and with
         // none stops drawing them as hidden.
@@ -11736,6 +11768,7 @@ fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: 
     gdi_call(memory, "PatBlt", &[memdc, 0, 0, cx as u32, cy as u32, 0x00F0_0021]); // PATCOPY
     gdi_call(memory, "SetTextColor", &[memdc, 0xFF_FFFF]);
     gdi_call(memory, "SetBkColor", &[memdc, 0]);
+        // The least a window is: a caption between two frames.
     let font = gdi_call(memory, "GetCurrentObject", &[hdc, 6]); // OBJ_FONT
     let old_font = if font != 0 { gdi_call(memory, "SelectObject", &[memdc, font]) } else { 0 };
     let result = if output_proc != 0 {
@@ -11766,6 +11799,7 @@ fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: 
     let saved_brush = gdi_call(memory, "SelectObject", &[hdc, brush]);
     let fg = gdi_call(memory, "SetTextColor", &[hdc, 0]);
     let bg = gdi_call(memory, "SetBkColor", &[hdc, 0xFF_FFFF]);
+        92 => PADDED_BORDER,
     gdi_call(memory, "BitBlt", &[hdc, x as u32, y as u32, cx as u32, cy as u32, memdc, 0, 0, 0x00E2_0746]);
     gdi_call(memory, "SetTextColor", &[hdc, fg]);
     gdi_call(memory, "SetBkColor", &[hdc, bg]);
@@ -15538,18 +15572,18 @@ mod tests {
         };
         let other = GuestWindow { hwnd: 0x2000, class: "Other".into(), x: 300, y: 200, width: 200, height: 100, visible: true, ..Default::default() };
         gui.windows.extend([dialog, other, child(0x2002, 0x2000, 0x406, 5, 5, true), child(0x103a, 0x1012, 0x406, 96, 330, true), child(0x103e, 0x1012, 0x407, 96, 354, true)]);
-        assert_eq!(client_screen_origin(&gui, 0x1012), (3, 21));
-        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((107, 355)));
-        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 379)));
+        assert_eq!(client_screen_origin(&gui, 0x1012), (3, 3 + CAPTION_HEIGHT));
+        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((107, 337 + CAPTION_HEIGHT)));
+        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 361 + CAPTION_HEIGHT)));
         assert_eq!(control_point(&gui, 0x2000, 0x406, 0, 0), Some((305, 205)), "the other window's");
         assert_eq!(control_point(&gui, 0x1012, 0x405, 8, 4), None);
         assert_eq!(control_point(&gui, 0x1000, 0x406, 8, 4), None, "not a window there is");
         // Moved (a dialog laid out in a wider font): the point moves too.
         gui.window_mut(0x103a).unwrap().x = 112;
-        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((123, 355)));
+        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((123, 337 + CAPTION_HEIGHT)));
         // A hidden control with the id comes after the visible one.
         gui.windows.insert(2, child(0x1050, 0x1012, 0x407, 400, 400, false));
-        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 379)));
+        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 361 + CAPTION_HEIGHT)));
         gui.window_mut(0x103e).unwrap().visible = false;
         assert!(control_point(&gui, 0x1012, 0x407, 8, 4).is_some(), "a hidden one when only hidden ones are");
     }

@@ -218,7 +218,7 @@ fn a_mirrored_windows_frame_is_painted_mirrored_its_title_right_aligned() {
         let caption_colour = pixel(hwnd, 150, close.top + 1);
         xs.filter(|&x| (close.top..close.bottom).any(|y| pixel(hwnd, x, y) != caption_colour)).collect()
     };
-    let (ink, ink_ltr) = (inked(PARENT, 90..276), inked(PLAIN, 22..210));
+    let (ink, ink_ltr) = (inked(PARENT, 115..276), inked(PLAIN, 24..185));
     assert!(!ink_ltr.is_empty() && *ink_ltr.first().unwrap() < 60, "the plain title at the left: {ink_ltr:?}");
     assert!(!ink.is_empty() && *ink.first().unwrap() > 150, "the mirrored title at the right: {ink:?}");
     // The scroll bar at the left: the mirrored window's column at its
