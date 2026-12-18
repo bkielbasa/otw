@@ -25,7 +25,7 @@ use std::{
 
 use otw_vm::{
     vm::{NestedLauncher, Vm},
-    win32::SharedState,
+    win32::{spawn::Leftovers, SharedState},
 };
 
 #[path = "common/drive.rs"]
@@ -175,14 +175,15 @@ fn firefox_default_browser_agent_registers_and_removes_its_task() {
     assert!(agent(drive, &format!("uninstall {AUMID}"), "firefox_tasks_uninstall.log", gone), "the task (or its folder) is still there");
 }
 
-/// Run `program` (a path on drive C:) with `arguments` in this process;
+/// Run `program` (a path on drive C:) with `arguments` in this process,
+/// with what it left running stopped or waited for (`leftovers`, #762);
 /// its exit code.
-fn run(program: &str, arguments: &str) -> u32 {
+fn run_then(program: &str, arguments: &str, leftovers: Leftovers) -> u32 {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let command = format!("\"{program}\" {arguments}");
     let vm = Vm::from_drive(program.as_bytes(), command.as_bytes(), shared).unwrap();
-    vm.run().expect("exits cleanly").exit_code
+    vm.run_then(leftovers).expect("exits cleanly").exit_code
 }
 
 #[test]
@@ -201,9 +202,9 @@ fn firefox_installer_registers_its_task_and_uninstaller_removes_it() {
     std::env::set_var("OTW_IDLE_EXIT", "30");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     fs::copy(&setup, drive.join("Firefox Setup.exe")).unwrap();
-    assert_eq!(run("C:\\Firefox Setup.exe", "/S /MaintenanceService=false"), 0);
-    // The installer registers the task through the agent, which may
-    // still be going when the installer ends.
+    // The installer registers the task through the agent, which may still
+    // be going when the installer ends: the run waits for it (#762).
+    assert_eq!(run_then("C:\\Firefox Setup.exe", "/S /MaintenanceService=false", Leftovers::Wait), 0);
     let registered = || fs::read_dir(mozilla_tasks(&drive)).map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("Firefox Default Browser Agent "))).unwrap_or(false);
     for _ in 0..600 {
         if registered() {
@@ -213,7 +214,7 @@ fn firefox_installer_registers_its_task_and_uninstaller_removes_it() {
     }
     assert!(registered(), "no task under {}", mozilla_tasks(&drive).display());
 
-    assert_eq!(run("C:\\Program Files\\Mozilla Firefox\\uninstall\\helper.exe", "/S"), 0);
+    assert_eq!(run_then("C:\\Program Files\\Mozilla Firefox\\uninstall\\helper.exe", "/S", Leftovers::Wait), 0);
     // NSIS's uninstaller goes on from a copy of itself after helper.exe
     // ended; it runs the agent's uninstall early on.
     for _ in 0..1800 {

@@ -24,7 +24,7 @@ mod stubs;
 
 use std::{cell::RefCell, fs, path::{Path, PathBuf}, rc::Rc};
 
-use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::{spawn::Leftovers, SharedState}};
 
 const NAME: &str = "Firefox Setup.exe";
 
@@ -39,11 +39,17 @@ fn installer() -> Option<PathBuf> {
 
 /// Run `program` (a path on drive C:) with `arguments`; its exit code.
 fn run(program: &str, arguments: &str) -> u32 {
+    run_then(program, arguments, Leftovers::Stop)
+}
+
+/// [`run`], with what it left running stopped or waited for
+/// (`leftovers`, #762).
+fn run_then(program: &str, arguments: &str, leftovers: Leftovers) -> u32 {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let command = format!("\"{program}\" {arguments}");
     let vm = Vm::from_drive(program.as_bytes(), command.as_bytes(), shared).unwrap();
-    vm.run().expect("exits cleanly").exit_code
+    vm.run_then(leftovers).expect("exits cleanly").exit_code
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -134,9 +140,10 @@ fn firefox_installs_silently_and_uninstalls() {
     assert!(!apps.iter().any(|a| a.name.contains("Maintenance Service")), "{apps:?}");
 
     // Its uninstaller, silently, as Settings' Apps page would run it.
-    assert_eq!(run("C:\\Firefox\\uninstall\\helper.exe", "/S"), 0);
     // NSIS's uninstaller goes on from a copy of itself in TEMP, after
-    // helper.exe has ended: wait for it. It removes the files first and its
+    // helper.exe has ended: the run waits for it (#762).
+    assert_eq!(run_then("C:\\Firefox\\uninstall\\helper.exe", "/S", Leftovers::Wait), 0);
+    // Wait for it. It removes the files first and its
     // Uninstall key a while later, so wait for both. Before it deletes
     // anything it runs firefox.exe twice (its uninstall background tasks),
     // which on the emulated CPU of a busy machine can take minutes.

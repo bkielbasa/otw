@@ -19,7 +19,7 @@ mod stubs;
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
-use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::{spawn::Leftovers, SharedState}};
 
 const NAME: &str = "NotepadNext-v0.14-Installer.exe";
 
@@ -109,8 +109,9 @@ fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" {arguments}").as_bytes(), shared).unwrap();
-    assert_eq!(vm.run().expect("the uninstaller exits cleanly").exit_code, 0);
-    // NSIS's uninstaller goes on from a copy of itself in TEMP: wait for it.
+    // NSIS's uninstaller goes on from a copy of itself in TEMP: the run
+    // waits for it (#762).
+    assert_eq!(vm.run_then(Leftovers::Wait).expect("the uninstaller exits cleanly").exit_code, 0);
     let listed = || otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT").iter().any(|a| a.name.starts_with("Notepad Next"));
     for _ in 0..600 {
         if !install.join("NotepadNext.exe").exists() && !listed() {

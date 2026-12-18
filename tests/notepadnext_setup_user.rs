@@ -16,7 +16,7 @@ mod stubs;
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
-use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::{spawn::Leftovers, SharedState}};
 
 const NAME: &str = "NotepadNext-v0.14-Installer.exe";
 /// The administrator's `HKEY_CURRENT_USER` (the first account made by
@@ -43,10 +43,16 @@ fn accounts(drive: &std::path::Path) {
 }
 
 fn run(path: &str, command_line: &str) -> u32 {
+    run_then(path, command_line, Leftovers::Stop)
+}
+
+/// [`run`], with what it left running stopped or waited for
+/// (`leftovers`, #762).
+fn run_then(path: &str, command_line: &str, leftovers: Leftovers) -> u32 {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let vm = Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared).unwrap();
-    vm.run().expect("it exits cleanly").exit_code
+    vm.run_then(leftovers).expect("it exits cleanly").exit_code
 }
 
 #[test]
@@ -104,7 +110,9 @@ fn notepadnext_installs_for_the_user_alone_and_uninstalls_from_apps() {
     // Settings > Apps > Uninstall (quietly): the user's own, unelevated.
     std::env::set_var("OTW_INPUT", "");
     let (program, arguments) = otw_vm::win32::assoc::split_command(&quiet);
-    assert_eq!(run(&program, &format!("\"{program}\" {arguments}")), 0);
+    // NSIS's uninstaller goes on from a copy of itself in TEMP: the run
+    // waits for it (#762).
+    assert_eq!(run_then(&program, &format!("\"{program}\" {arguments}"), Leftovers::Wait), 0);
     let listed = || otw_vm::shell::apps::installed(HKCU).iter().any(|a| a.name.starts_with("Notepad Next"));
     for _ in 0..600 {
         if !install.join("NotepadNext.exe").exists() && !listed() {

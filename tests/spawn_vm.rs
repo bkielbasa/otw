@@ -8,7 +8,7 @@ use std::{cell::RefCell, fs, rc::Rc, time::Instant};
 
 use otw_vm::{
     vm::{NestedLauncher, Vm},
-    win32::SharedState,
+    win32::{spawn::Leftovers, SharedState},
 };
 
 #[path = "common/drive.rs"]
@@ -16,12 +16,28 @@ mod drive;
 
 const SPAWN_EXE: &[u8] = include_bytes!("../binaries/guests/SPAWN.EXE");
 
-/// Run `C:\OTW\SPAWN.EXE` with `command_line` to its end: its exit code.
-fn run(command_line: &str) -> u32 {
+/// Run `C:\OTW\SPAWN.EXE` with `command_line` to its end, doing with
+/// what it left running as `leftovers` says: its exit code.
+fn run(command_line: &str, leftovers: Leftovers) -> u32 {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let vm = Vm::from_drive(b"C:\\OTW\\SPAWN.EXE", command_line.as_bytes(), shared).expect("loads");
-    vm.run().expect("runs to ExitProcess").exit_code
+    vm.run_then(leftovers).expect("runs to ExitProcess").exit_code
+}
+
+/// The programs started in this test process after process `after`, as
+/// (exit code, whether another process ended it), by id.
+fn started_after(after: u32) -> Vec<(Option<u32>, bool)> {
+    otw_vm::win32::kobj::with(|k| {
+        let mut found: Vec<_> = k.processes.iter().filter(|(&pid, _)| pid > after).map(|(&pid, p)| (pid, p.exit, p.terminated)).collect();
+        found.sort_unstable();
+        found.into_iter().map(|(_, exit, terminated)| (exit, terminated)).collect()
+    })
+}
+
+/// The last process id given out so far in this test process.
+fn last_pid() -> u32 {
+    otw_vm::win32::kobj::with(|k| k.processes.keys().copied().max().unwrap_or(0))
 }
 
 #[test]
@@ -35,15 +51,31 @@ fn programs_started_run_alongside_the_one_that_started_them() {
     // The parent reads "hello from the child\r\n" (22 bytes) from the pipe
     // that is its child's standard output, until the child's end breaks
     // it; the child exits with 7.
-    assert_eq!(run("C:\\OTW\\SPAWN.EXE"), 7 * 1000 + 22);
+    assert_eq!(run("C:\\OTW\\SPAWN.EXE", Leftovers::Stop), 7 * 1000 + 22);
 
-    // A program that starts one (which takes 3 seconds) and exits ends at
-    // once; the one it started runs on.
+    // #762: a program that starts one (which takes 3 seconds) and exits
+    // ends at once (an installer's "Run <program>" on its Finish page).
+    // By default the run ends with it and stops what it left, as a job
+    // object would: the next run starts with nothing of this one running.
+    let before = last_pid();
     let started = Instant::now();
-    assert_eq!(run("C:\\OTW\\SPAWN.EXE r"), 0, "CreateProcess succeeded");
+    assert_eq!(run("C:\\OTW\\SPAWN.EXE r", Leftovers::Stop), 0, "CreateProcess succeeded");
+    assert!(started.elapsed().as_secs_f32() < 2.5, "the run waited for the child ({:?})", started.elapsed());
+    assert_eq!(started_after(before), [(Some(1), true)], "the child was stopped, with exit code 1");
+
+    // Asked to, the run waits for it to end on its own instead.
+    let before = last_pid();
+    let started = Instant::now();
+    assert_eq!(run("C:\\OTW\\SPAWN.EXE r", Leftovers::Wait), 0);
+    assert!(started.elapsed().as_secs_f32() >= 3.0, "the run did not wait for its child ({:?})", started.elapsed());
+    assert_eq!(started_after(before), [(Some(0), false)], "the child ended on its own");
+
+    // Or leaves it running, as on Windows: the caller decides.
+    let before = last_pid();
+    let started = Instant::now();
+    assert_eq!(run("C:\\OTW\\SPAWN.EXE r", Leftovers::Leave), 0);
     assert!(started.elapsed().as_secs_f32() < 2.5, "the parent did not wait for its child");
-    let running = otw_vm::win32::kobj::with(|k| k.processes.values().filter(|p| p.exit.is_none()).count());
-    assert_eq!(running, 1, "the child still runs");
+    assert_eq!(started_after(before), [(None, false)], "the child still runs");
 }
 
 /// `otw-vm --run C:\OTW\SPAWN.EXE r` with `input` as OTW_INPUT and the

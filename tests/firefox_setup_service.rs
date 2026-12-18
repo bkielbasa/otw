@@ -29,7 +29,7 @@ mod test_dir;
 
 use std::{cell::RefCell, fs, path::{Path, PathBuf}, rc::Rc};
 
-use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::{spawn::Leftovers, SharedState}};
 
 const NAME: &str = "Firefox Setup.exe";
 const SERVICE_KEY: &str = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\MozillaMaintenance";
@@ -50,11 +50,17 @@ fn installer() -> Option<PathBuf> {
 
 /// Run `program` (a path on drive C:) with `arguments`; its exit code.
 fn run(program: &str, arguments: &str) -> u32 {
+    run_then(program, arguments, Leftovers::Stop)
+}
+
+/// [`run`], with what it left running stopped or waited for
+/// (`leftovers`, #762).
+fn run_then(program: &str, arguments: &str, leftovers: Leftovers) -> u32 {
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let command = format!("\"{program}\" {arguments}");
     let vm = Vm::from_drive(program.as_bytes(), command.as_bytes(), shared).unwrap();
-    vm.run().expect("exits cleanly").exit_code
+    vm.run_then(leftovers).expect("exits cleanly").exit_code
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -195,7 +201,9 @@ fn firefox_installs_its_maintenance_service_and_registers_its_proxy() {
     assert!(log.contains("Not enough command line arguments to execute a service command"), "the service's log ({logs:?}):\n{log}");
 
     // Its uninstaller (Firefox's) takes the service away.
-    assert_eq!(run("C:\\Firefox\\uninstall\\helper.exe", "/S"), 0);
+    // NSIS's uninstaller goes on from a copy of itself: the run waits for
+    // it (#762).
+    assert_eq!(run_then("C:\\Firefox\\uninstall\\helper.exe", "/S", Leftovers::Wait), 0);
     wait_for("Firefox to be removed", || !drive.join("Firefox/firefox.exe").exists());
     wait_for("the service to be deleted", || string(SERVICE_KEY, "ImagePath").is_none());
     wait_for("the service's files to go", || !drive.join(SERVICE_DIR).join("maintenanceservice.exe").exists());
