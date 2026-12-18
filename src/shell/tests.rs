@@ -7515,7 +7515,13 @@ fn the_keyboard_page_in_settings_adds_a_layout_and_the_indicator_follows() {
     use crate::win32::kbdlayout::{GERMAN, HKL_US};
     let mut f = fixture("layout-page");
     f.shell.open_settings(settings::Section::Keyboard);
-    let add = f.shell.settings.as_ref().unwrap().keyboard.as_ref().unwrap().items().into_iter().find(|i| i.id == keyboard_page::Part::Add(GERMAN.hkl())).unwrap().rect;
+    let part = |f: &Fixture, part: keyboard_page::Part| f.shell.settings.as_ref().unwrap().keyboard.as_ref().unwrap().items().into_iter().find(|i| i.id == part).map(|i| i.rect);
+    // < UK >, then US-International, then German (#693).
+    for _ in 0..2 {
+        let next = part(&f, keyboard_page::Part::Next).unwrap();
+        click(&mut f.shell, center(next));
+    }
+    let add = part(&f, keyboard_page::Part::Add(GERMAN.hkl())).unwrap();
     click(&mut f.shell, center(add));
     assert_eq!(f.shell.layouts.prefs.layouts, vec![HKL_US, GERMAN.hkl()]);
     assert!(f.shell.tray_icon_rect_of(tray::TrayIcon::Layout).is_some(), "two now: the indicator");

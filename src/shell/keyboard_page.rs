@@ -1,6 +1,6 @@
 //! Settings → Keyboard (#505): the user's keyboard layouts in their order
-//! (the first is the one they start with), adding, removing and ordering
-//! them, and the keys that switch: Win+Space always, Left Alt+Shift and
+//! (the first is the one they start with), adding (one picked with < and
+//! >, #693), removing and ordering them, and the keys that switch: Win+Space always, Left Alt+Shift and
 //! Ctrl+Shift as chosen, and a layout for each app window or one for all.
 //!
 //! Keys: Tab and Shift+Tab go through the buttons and switches, the
@@ -43,8 +43,11 @@ pub enum Part {
     Up(u32),
     Down(u32),
     Remove(u32),
-    /// A layout to add.
+    /// The layout to add, one of those the user has not, chosen with
+    /// Prev and Next (#693: too many for a list).
     Other(u32),
+    Prev,
+    Next,
     Add(u32),
     AltShift,
     CtrlShift,
@@ -57,11 +60,21 @@ pub struct Page {
     pub rect: Rect,
     pub prefs: Prefs,
     pub focus: Focus<Part>,
+    /// The layout "Add a layout" shows (its HKL); the first of the others
+    /// when it is none of them.
+    pub pick: Option<u32>,
 }
 
 impl Page {
     pub fn new(rect: Rect, prefs: Prefs) -> Self {
-        Self { rect, prefs, focus: Focus::default() }
+        Self { rect, prefs, focus: Focus::default(), pick: None }
+    }
+
+    /// The layouts to add, and which of them "Add a layout" shows.
+    fn picked(&self) -> (Vec<&'static kbdlayout::Layout>, usize) {
+        let others = self.prefs.others();
+        let at = others.iter().position(|l| Some(l.hkl()) == self.pick).unwrap_or(0);
+        (others, at)
     }
 
     /// The page's parts, where they are, in reading order.
@@ -94,17 +107,22 @@ impl Page {
         y += 10;
         text(&mut items, Rect::sized(left, y, right - left, 18), "Add a layout");
         y += 22;
-        let others = self.prefs.others();
-        if others.is_empty() {
-            text(&mut items, Rect::sized(left, y, right - left, 18), "Every layout OTW has is added.");
-            y += 22;
-        }
-        for layout in others {
+        let (others, at) = self.picked();
+        if let Some(layout) = others.get(at) {
             let hkl = layout.hkl();
-            items.push(Item::new(Part::Other(hkl), Rect::sized(left, y, right - left, ROW_H), Role::Text, format!("{}, {}", layout.name, layout.language), ""));
-            let add = Rect::sized(right - 76, y + (ROW_H - form::BUTTON_H) / 2, 76, form::BUTTON_H);
+            let button_y = y + (ROW_H - form::BUTTON_H) / 2;
+            let prev = Rect::sized(left, button_y, 36, form::BUTTON_H);
+            let add = Rect::sized(right - 76, button_y, 76, form::BUTTON_H);
+            let next = Rect::sized(add.left - 6 - 36, button_y, 36, form::BUTTON_H);
+            let row = Rect::new(prev.right + 8, y, next.left - 8, y + ROW_H);
+            items.push(Item::new(Part::Prev, prev, Role::Button, "Previous layout to add", ""));
+            items.push(Item::new(Part::Other(hkl), row, Role::Text, format!("{}, {}", layout.name, layout.language), format!("{} of {}", at + 1, others.len())));
+            items.push(Item::new(Part::Next, next, Role::Button, "Next layout to add", ""));
             items.push(Item::new(Part::Add(hkl), add, Role::Button, format!("Add {}", layout.name), ""));
             y += ROW_H + 2;
+        } else {
+            text(&mut items, Rect::sized(left, y, right - left, 18), "Every layout OTW has is added.");
+            y += 22;
         }
         y += 10;
         text(&mut items, Rect::sized(left, y, right - left, 18), "Switching");
@@ -125,13 +143,30 @@ impl Page {
 
     /// What pressing `part` does.
     fn activate(&mut self, part: Part) -> Outcome {
+        if let Part::Prev | Part::Next = part {
+            let (others, at) = self.picked();
+            if others.is_empty() {
+                return Outcome::Nothing;
+            }
+            let n = others.len();
+            self.pick = Some(others[if part == Part::Next { (at + 1) % n } else { (at + n - 1) % n }].hkl());
+            return Outcome::Redraw;
+        }
         let mut prefs = self.prefs.clone();
         let (changed, then) = match part {
             Part::Up(hkl) => (prefs.shift(hkl, -1), Part::Up(hkl)),
             Part::Down(hkl) => (prefs.shift(hkl, 1), Part::Down(hkl)),
             // The keyboard follows the layout to its new list.
-            Part::Remove(hkl) => (prefs.remove(hkl), Part::Add(hkl)),
-            Part::Add(hkl) => (prefs.add(hkl), Part::Remove(hkl)),
+            Part::Remove(hkl) => {
+                self.pick = Some(hkl);
+                (prefs.remove(hkl), Part::Add(hkl))
+            }
+            Part::Add(hkl) => {
+                // "Add a layout" goes on to the next one.
+                let (others, at) = self.picked();
+                self.pick = others.get(at + 1).or(at.checked_sub(1).and_then(|i| others.get(i))).map(|l| l.hkl());
+                (prefs.add(hkl), Part::Remove(hkl))
+            }
             Part::AltShift => {
                 prefs.alt_shift = !prefs.alt_shift;
                 (true, part)
@@ -144,7 +179,7 @@ impl Page {
                 prefs.per_window = !prefs.per_window;
                 (true, part)
             }
-            Part::Row(_) | Part::Other(_) | Part::Text(_) => (false, part),
+            Part::Row(_) | Part::Other(_) | Part::Text(_) | Part::Prev | Part::Next => (false, part),
         };
         if !changed {
             return Outcome::Nothing;
@@ -209,14 +244,16 @@ impl Page {
                     layouts::paint_row(p, room, list, hkl, false, s);
                 }
                 Part::Other(hkl) => {
-                    let room = Rect::new(ir.left, ir.top, ir.right - 90, ir.bottom);
-                    layouts::paint_row(p, room, &[hkl], hkl, false, s);
+                    theme::rounded_box(p, ir, 6, theme::WELL, theme::BORDER);
+                    layouts::paint_row(p, ir, &[hkl], hkl, false, s);
                 }
-                Part::Up(_) | Part::Down(_) | Part::Remove(_) | Part::Add(_) => {
+                Part::Up(_) | Part::Down(_) | Part::Remove(_) | Part::Add(_) | Part::Prev | Part::Next => {
                     let label = match item.id {
                         Part::Up(_) => "Up",
                         Part::Down(_) => "Down",
                         Part::Remove(_) => "Remove",
+                        Part::Prev => "<",
+                        Part::Next => ">",
                         _ => "Add",
                     };
                     form::button(p, ir, label, false, item.enabled);
@@ -280,6 +317,7 @@ mod tests {
     #[test]
     fn layouts_are_added_ordered_and_removed_by_mouse() {
         let mut page = page();
+        page.pick = Some(GERMAN.hkl());
         let (x, y) = center(rect(&page, Part::Add(GERMAN.hkl())));
         let Outcome::Changed(prefs) = page.click(x, y) else { panic!("added") };
         assert_eq!(prefs.layouts, vec![HKL_US, POLISH.hkl(), GERMAN.hkl()]);
@@ -331,6 +369,35 @@ mod tests {
         page.key(Key::Up, none);
         assert_eq!(page.spoken().as_deref(), Some("Left Alt + Shift switches layouts, switch, On"));
         assert_eq!(page.key(Key::Escape, none), Outcome::Nothing, "the window's");
+    }
+
+    #[test]
+    fn the_layout_to_add_is_picked_with_previous_and_next() {
+        // #693: one row however many layouts OTW has: < the layout > Add.
+        let mut page = page();
+        let others = page.prefs.others();
+        let shown = |page: &Page| page.items().into_iter().find(|i| matches!(i.id, Part::Other(_))).map(|i| panel::describe(&i));
+        assert_eq!(shown(&page), Some(format!("United Kingdom, English (United Kingdom), text, 1 of {}", others.len())));
+        let (x, y) = center(rect(&page, Part::Next));
+        assert_eq!(page.click(x, y), Outcome::Redraw);
+        assert!(rect(&page, Part::Add(others[1].hkl())).width() > 0);
+        let (x, y) = center(rect(&page, Part::Prev));
+        page.click(x, y);
+        page.click(x, y);
+        assert_eq!(page.pick, Some(others.last().unwrap().hkl()), "round");
+        // Adding it shows the next one (here: the one before, it was last).
+        let last = others.last().unwrap().hkl();
+        let (x, y) = center(rect(&page, Part::Add(last)));
+        let Outcome::Changed(prefs) = page.click(x, y) else { panic!("added") };
+        assert_eq!(prefs.layouts.last(), Some(&last));
+        assert_eq!(page.pick, Some(others[others.len() - 2].hkl()));
+        // Every layout added: none to pick, and it still fits.
+        page.prefs.layouts = kbdlayout::LAYOUTS.iter().take(6).map(|l| l.hkl()).collect();
+        let mut all = page.prefs.clone();
+        all.layouts = kbdlayout::LAYOUTS.iter().map(|l| l.hkl()).collect();
+        let full = Page::new(page.rect, all);
+        assert!(!full.items().iter().any(|i| matches!(i.id, Part::Add(_) | Part::Prev | Part::Next)));
+        assert!(page.items().iter().all(|i| i.rect.bottom <= page.rect.bottom), "six layouts fit");
     }
 
     #[test]
