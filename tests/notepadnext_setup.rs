@@ -17,6 +17,9 @@ mod test_dir;
 #[path = "common/stubs.rs"]
 mod stubs;
 
+#[path = "common/notepadnext_wizard.rs"]
+mod notepadnext_wizard;
+
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::{spawn::Leftovers, SharedState}};
@@ -70,16 +73,9 @@ fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
     std::env::set_var("OTW_ELEVATE", "yes");
     // Next, I Agree, Next on "Choose Users" (all users: the elevated copy
     // starts and takes over the rest of the input); tick the desktop
-    // shortcut on "Choose Components"; Next, Install; untick "Run Notepad
-    // Next" and Finish.
-    const BUTTON: &str = "m 643 516; d; u";
-    const DESKTOP_SHORTCUT: &str = "m 449 340; d; u";
-    const RUN_BOX: &str = "m 449 332; d; u";
-    let mut script = format!("t 6; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 10; {DESKTOP_SHORTCUT}; t 1; {BUTTON}; t 4; {BUTTON}; t 4; {BUTTON}");
-    for _ in 0..60 {
-        script.push_str(&format!("; t 5; {RUN_BOX}; t 1; {BUTTON}"));
-    }
-    std::env::set_var("OTW_INPUT", script);
+    // shortcut on "Choose Components" and Next; Install; once the Finish
+    // page is up, untick "Run Notepad Next" and Finish.
+    std::env::set_var("OTW_INPUT", notepadnext_wizard::for_everyone(true));
 
     fs::copy(&setup, drive.join(NAME)).unwrap();
     let shared = Rc::new(RefCell::new(SharedState::default()));

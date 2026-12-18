@@ -9,6 +9,9 @@
 #[path = "test_dir.rs"]
 pub mod test_dir;
 
+#[path = "notepadnext_wizard.rs"]
+pub mod notepadnext_wizard;
+
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -78,10 +81,7 @@ pub fn installed(name: &str) -> Option<(test_dir::TestDir, bool)> {
         assert_eq!(run(&format!("C:\\{REDIST}"), &format!("{REDIST} /install /quiet /norestart"), ""), 0);
         // As tests/notepadnext_runtime.rs clicks through the wizard.
         std::env::set_var("OTW_IDLE_EXIT", "3");
-        const BUTTON: &str = "m 643 516; d; u";
-        const RUN_BOX: &str = "m 449 332; d; u";
-        let script = format!("t 6; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 10; {BUTTON}; t 4; {BUTTON}; t 120; {RUN_BOX}; t 1; {BUTTON}");
-        assert_eq!(run(&format!("C:\\{SETUP}"), SETUP, &script), 0);
+        assert_eq!(run(&format!("C:\\{SETUP}"), SETUP, &notepadnext_wizard::for_everyone(false)), 0);
         assert!(drive.join("Program Files/Notepad Next/NotepadNext.exe").is_file());
     }
     std::env::remove_var("OTW_IDLE_EXIT");

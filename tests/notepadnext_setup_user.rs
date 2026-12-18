@@ -14,6 +14,9 @@ mod test_dir;
 #[path = "common/stubs.rs"]
 mod stubs;
 
+#[path = "common/notepadnext_wizard.rs"]
+mod notepadnext_wizard;
+
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::{spawn::Leftovers, SharedState}};
@@ -78,16 +81,9 @@ fn notepadnext_installs_for_the_user_alone_and_uninstalls_from_apps() {
     // Nothing should ask: a "For me" install does not elevate.
     std::env::set_var("OTW_ELEVATE", "no");
     // Next, I Agree, "For me (admin)" and Next on "Choose Users", Next on
-    // "Choose Components"; Next, Install; untick "Run Notepad Next" and
-    // Finish.
-    const BUTTON: &str = "m 643 516; d; u";
-    const FOR_ME: &str = "m 337 360; d; u";
-    const RUN_BOX: &str = "m 449 332; d; u";
-    let mut script = format!("t 6; {BUTTON}; t 3; {BUTTON}; t 3; {FOR_ME}; t 1; {BUTTON}; t 3; {BUTTON}; t 4; {BUTTON}; t 4; {BUTTON}");
-    for _ in 0..60 {
-        script.push_str(&format!("; t 5; {RUN_BOX}; t 1; {BUTTON}"));
-    }
-    std::env::set_var("OTW_INPUT", script);
+    // "Choose Components"; Install; once the Finish page is up, untick
+    // "Run Notepad Next" and Finish.
+    std::env::set_var("OTW_INPUT", notepadnext_wizard::for_me());
     fs::copy(&setup, drive.join(NAME)).unwrap();
     assert_eq!(run(&format!("C:\\{NAME}"), NAME), 0);
 

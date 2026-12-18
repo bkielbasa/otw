@@ -16,6 +16,9 @@ mod test_dir;
 #[path = "common/stubs.rs"]
 mod stubs;
 
+#[path = "common/notepadnext_wizard.rs"]
+mod notepadnext_wizard;
+
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -102,17 +105,11 @@ fn notepadnext_runs_on_the_runtime_vc_redist_installed() {
 
     // NotepadNext, for all users (as tests/notepadnext_setup.rs clicks
     // through its wizard). The last page's "Run Notepad Next" is unticked
-    // only once the files are surely in (the box must not be clicked
-    // while the page changes: NotepadNext would start from the installer
-    // and take the input).
+    // only on the Finish page (the box must not be clicked while the
+    // page changes: NotepadNext would start from the installer and take
+    // the input).
     std::env::set_var("OTW_IDLE_EXIT", "3");
-    const BUTTON: &str = "m 643 516; d; u";
-    const DESKTOP_SHORTCUT: &str = "m 449 340; d; u";
-    const RUN_BOX: &str = "m 449 332; d; u";
-    let script = format!(
-        "t 6; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 10; {DESKTOP_SHORTCUT}; t 1; {BUTTON}; t 4; {BUTTON}; t 120; {RUN_BOX}; t 1; {BUTTON}"
-    );
-    assert_eq!(run(&format!("C:\\{SETUP}"), SETUP, &script), 0);
+    assert_eq!(run(&format!("C:\\{SETUP}"), SETUP, &notepadnext_wizard::for_everyone(true)), 0);
     assert!(drive.join("Program Files/Notepad Next/NotepadNext.exe").is_file());
 
     // NotepadNext: type, File > Save to Documents, File > Exit.
