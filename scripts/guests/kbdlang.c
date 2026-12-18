@@ -29,7 +29,11 @@
  * 31 and 32 check OTW's names, not Windows') and the keypad's decimal key
  * types ','.
  * #693: more layouts: Polish (214), Spanish, Czech and Russian load with
- * Windows' HKLs, and a key of each types its letter. */
+ * Windows' HKLs, and a key of each types its letter.
+ * #715: refusing a switch from German to Polish, the tests type only the
+ * key at scan 0x0D ('=' in Polish, the dead acute in German) and e: as
+ * Windows translates them on its thread in German, WM_DEADCHAR 0xB4 (´)
+ * then WM_CHAR 0xE9 (é), checks 43 and 44. */
 #include "win.h"
 
 typedef struct { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore, fIncUpdate; BYTE rgbReserved[32]; } PAINTSTRUCT;
@@ -58,6 +62,8 @@ IMPORT void WINAPI Sleep(DWORD);
 
 #define WM_KEYDOWN 0x0100
 #define WM_CHAR 0x0102
+#define WM_DEADCHAR 0x0103
+#define HKL_GERMAN ((HKL)(UINT_PTR)0x04070407)
 #define WM_INPUTLANGCHANGEREQUEST 0x0050
 #define WM_INPUTLANGCHANGE 0x0051
 #define INPUTLANGCHANGE_FORWARD 2
@@ -90,6 +96,7 @@ static int failed, first_failed, checks_done, user_switches;
 static int changes, child_changes, reject, refuse_user;
 static HKL refusing_in;
 static UINT_PTR last_wparam, last_lparam;
+static UINT_PTR dead_char;
 
 static int put(char *out, const char *text) {
     int n = 0;
@@ -153,10 +160,19 @@ static LRESULT WINAPI proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         last_lparam = (UINT_PTR)lparam;
         if (checks_done) add_line("WM_INPUTLANGCHANGE charset/HKL", wparam, (UINT_PTR)lparam);
         break;
+    case WM_DEADCHAR:
+        add_line("WM_DEADCHAR / layout now", wparam, (UINT_PTR)GetKeyboardLayout(0));
+        /* Refusing Polish in German: the dead acute. */
+        if (checks_done) check(43, refuse_user && refusing_in == HKL_GERMAN && wparam == 0xB4);
+        dead_char = wparam;
+        return 0;
     case WM_CHAR:
         add_line("WM_CHAR / layout now", wparam, (UINT_PTR)GetKeyboardLayout(0));
         /* Refusing German: the Y/Z key typed is the program's own z. */
         if (refuse_user && checks_done) check(42, wparam != 'y' && wparam != 'Y');
+        /* Refusing Polish in German: the acute and e are e acute. */
+        if (refuse_user && checks_done && refusing_in == HKL_GERMAN) check(44, dead_char == 0xB4 && wparam == 0xE9);
+        dead_char = 0;
         return 0;
     case WM_KEYDOWN:
         if (wparam == VK_ESCAPE) {
