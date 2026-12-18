@@ -862,6 +862,7 @@ pub fn itemize_classes(text: &[u16], controls: &Controls, classes: Option<&[u8]>
     let mut items = itemize_inner(text, controls, classes);
     if controls.control.is_some() && controls.state.is_some() {
         embedding_directions(text, &mut items);
+        number_items(text, controls, &mut items);
     }
     if controls.link_string_before() {
         if let Some(first) = items.first_mut() {
@@ -912,6 +913,92 @@ fn embedding_directions(text: &[u16], items: &mut [Item]) {
         }
         if items[at].pos == i {
             items[at].analysis = items[at].analysis.with(10, rtl).with(11, rtl).with(21, over);
+        }
+    }
+}
+
+/// The items of numbers as Windows makes them with a SCRIPT_CONTROL and
+/// SCRIPT_STATE (#851, measured: run 50334625634, scripts/windows-oracle/
+/// uspprobe.c's `items3` lines):
+/// - a currency or percent sign beside a number at level 2, and a
+///   separator between two such numbers, are in the number's item: in a
+///   right-to-left paragraph "12$", "$12" and "12%" are one item at
+///   level 2 and "a 12$" is `[0 level 2] [2 level 2]`; with
+///   fDigitSubstitute in a left-to-right one "12$", "12.5" and "12%" are
+///   one item at level 2 (a number at level 0 keeps them apart: "12.5"
+///   is three items; and a full stop after a number is none of it);
+/// - with fDigitSubstitute, in a paragraph with nothing right to left,
+///   the digits (at level 2) have fLayoutRTL 0 and a space is no part of
+///   their item: "123 abc" is `[0 level 2] [3 level 0]`, "abc 123 def"
+///   `[0] [4 level 2] [7 level 0]`, "12 34" `[0 level 2] [2 level 0]
+///   [3 level 2]`.
+fn number_items(text: &[u16], controls: &Controls, items: &mut Vec<Item>) {
+    let n = text.len();
+    let end = |items: &[Item], k: usize| items.get(k + 1).map_or(n, |it| it.pos);
+    let number = |it: &Item| is_numeric(it.analysis.script()) && it.analysis.level() == 2;
+    // (A sign at an odd level is not the number's: with fArabicNumContext
+    // the '$' of "12$" is neutral, right to left.)
+    let even = |it: &Item| it.analysis.level() & 1 == 0;
+    let all = |items: &[Item], k: usize, test: &dyn Fn(u16) -> bool| text[items[k].pos..end(items, k)].iter().all(|&u| test(u));
+    // European terminators (the bidi class ET) and separators (ES, CS).
+    let terminator = |u: u16| matches!(u, 0x23..=0x25 | 0xA2..=0xA5 | 0xB0 | 0xB1 | 0x2030..=0x2034 | 0x20A0..=0x20CF);
+    let separator = |u: u16| matches!(u, 0x2B..=0x2F | 0x3A | 0xA0 | 0x2044 | 0x2212);
+    let mut k = 0;
+    while k < items.len() {
+        if !number(&items[k]) && even(&items[k]) && all(items, k, &terminator) {
+            // The number after it, or before it.
+            if k + 1 < items.len() && number(&items[k + 1]) {
+                let pos = items[k].pos;
+                items.remove(k);
+                items[k].pos = pos;
+                continue;
+            }
+            if k > 0 && number(&items[k - 1]) {
+                items.remove(k);
+                continue;
+            }
+        }
+        if k > 0 && k + 1 < items.len() && end(items, k) - items[k].pos == 1 && separator(text[items[k].pos]) && !is_numeric(items[k].analysis.script()) && even(&items[k]) && number(&items[k - 1]) && number(&items[k + 1]) {
+            items.drain(k..k + 2);
+            continue;
+        }
+        k += 1;
+    }
+    if !controls.digit_substitute() || controls.level() != 0 || items.iter().any(|it| it.analysis.rtl() || it.analysis.level() & 1 != 0) {
+        return;
+    }
+    let substituted = |items: &[Item], k: usize| number(&items[k]) && text[items[k].pos..end(items, k)].iter().any(|u| (0x30..=0x39).contains(u));
+    let mut k = 0;
+    while k < items.len() {
+        if !substituted(items, k) {
+            k += 1;
+            continue;
+        }
+        items[k].analysis = items[k].analysis.with(11, false);
+        let stop = end(items, k);
+        let Some(space) = (items[k].pos..stop).find(|&i| text[i] == NUMERIC_SPACE) else {
+            k += 1;
+            continue;
+        };
+        let after = (space..stop).find(|&i| text[i] != NUMERIC_SPACE);
+        match after {
+            // More of the number after the spaces: they are an item.
+            Some(next) => {
+                let digits = Item { pos: next, analysis: items[k].analysis };
+                let blank = Item { pos: space, analysis: Analysis(default_analysis(script::CR).0 | controls.item_flags()) };
+                items.insert(k + 1, blank);
+                items.insert(k + 2, digits);
+                k += 2;
+            }
+            // The spaces go with what follows the number.
+            None if k + 1 < items.len() => {
+                items[k + 1].pos = space;
+                k += 1;
+            }
+            None => {
+                items.insert(k + 1, Item { pos: space, analysis: Analysis(default_analysis(script::CR).0 | controls.item_flags()) });
+                k += 2;
+            }
         }
     }
 }

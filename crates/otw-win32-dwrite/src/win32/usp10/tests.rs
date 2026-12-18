@@ -1072,3 +1072,44 @@ fn the_system_raster_font_is_measured_and_drawn_as_textoutw() {
     assert!(pc[row..row + 320].iter().filter(|&&p| p != 0xFFFFFF).count() >= 4, "the underline");
     assert_eq!(pc, pixels(&ctx, &mut memory, d));
 }
+
+/// (position, level, fRTL, fLayoutRTL) of each item.
+fn item_places(text: &str, controls: Controls) -> Vec<(usize, u8, bool, bool)> {
+    itemize_with(&w(text), &controls).into_iter().map(|it| (it.pos, it.analysis.level(), it.analysis.rtl(), it.analysis.layout_rtl())).collect()
+}
+
+/// Signs beside numbers and fDigitSubstitute's digits, as Windows
+/// itemizes them (#851, run 50334625634, `items3` lines).
+#[test]
+fn signs_beside_numbers_and_substituted_digits_are_windows_items() {
+    // A right-to-left paragraph: the sign is in the number's item.
+    for text in ["12$", "$12", "12%"] {
+        assert_eq!(item_places(text, state(1)), [(0, 2, false, true)], "{text}");
+    }
+    assert_eq!(item_places("a 12$", state(1)), [(0, 2, false, false), (2, 2, false, false)]);
+    // After Hebrew in a left-to-right one.
+    assert_eq!(item_places("\u{5d0} 12$", state(0)), [(0, 1, true, true), (2, 2, false, true)]);
+    // A number at level 0 keeps its signs apart, and brackets always.
+    assert_eq!(item_places("12$", state(0)).len(), 2);
+    assert_eq!(item_places("12.5", state(0)).len(), 3);
+    assert_eq!(item_places("(12)", state(1)).len(), 3);
+    // fDigitSubstitute (Arabic, Egypt) in a left-to-right paragraph: the
+    // digits at level 2, fLayoutRTL 0, their signs with them.
+    let substitute = Controls { control: Some(0x0C01), state: Some(1 << 8) };
+    for text in ["123", "12", "1", "12$", "$12", "12.5", "12%", "12-34"] {
+        assert_eq!(item_places(text, substitute), [(0, 2, false, false)], "{text}");
+    }
+    // A space is no part of the digits' item.
+    assert_eq!(item_places("abc 123", substitute), [(0, 0, false, false), (4, 2, false, false)]);
+    assert_eq!(item_places("123 abc", substitute), [(0, 2, false, false), (3, 0, false, false)]);
+    assert_eq!(item_places("abc 123 def", substitute), [(0, 0, false, false), (4, 2, false, false), (7, 0, false, false)]);
+    assert_eq!(item_places("12 34", substitute), [(0, 2, false, false), (2, 0, false, false), (3, 2, false, false)]);
+    assert_eq!(item_places("a 12$", substitute), [(0, 0, false, false), (2, 2, false, false)]);
+    assert_eq!(item_places("(12)", substitute), [(0, 0, false, false), (1, 2, false, false), (3, 0, false, false)]);
+    // Beside Hebrew the digits lay out right to left, as without it.
+    assert_eq!(item_places("\u{5d0} 12", substitute), [(0, 1, true, true), (2, 2, false, true)]);
+    // In a right-to-left paragraph: after Latin letters not.
+    let substitute_rtl = Controls { control: Some(0x0C01), state: Some(1 << 8 | 1) };
+    assert_eq!(item_places("123", substitute_rtl), [(0, 2, false, true)]);
+    assert_eq!(item_places("abc 123", substitute_rtl), [(0, 2, false, false), (4, 2, false, false)]);
+}
