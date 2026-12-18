@@ -57,12 +57,29 @@ pub fn wait_for_script_holders(poll: std::time::Duration) {
 /// last run's was) starts with none of the scripted input the last run's
 /// programs gave back to process 1 (#383: a test that runs one installer
 /// after another in one process).
+///
+/// Nor is it the parent of what the last run's process 1 started and left
+/// running (#761): the new process only has the old one's id. Those
+/// programs are orphans, as on Windows once their parent has ended, so
+/// they are not its family: it neither hands them its script because
+/// their window is in front (`script_destination`) nor lets them take the
+/// foreground as its children. A Notepad++ that the last run's installer
+/// started from its Finish page was handed the next run's whole script,
+/// and the Notepad++ that run started never got its Alt+F4. And the user
+/// starts the new program: the desktop has the foreground, not a window
+/// the last run left, so the new program's window takes it.
 pub fn new_run() {
     kobj::with(new_run_in);
 }
 
 fn new_run_in(k: &mut kobj::Kernel) {
     k.scripts.remove(&1);
+    for (&pid, process) in k.processes.iter_mut() {
+        if pid != 1 && process.parent == 1 {
+            process.parent = 0;
+        }
+    }
+    k.set_foreground(0, 0);
 }
 
 /// The headless runner's first program (process 1) ended: wait until
@@ -2101,6 +2118,35 @@ mod tests {
         new_run_in(&mut k);
         assert!(!k.scripts.contains_key(&1));
         assert!(k.scripts.contains_key(&0x100c), "a running program's is its own");
+    }
+
+    #[test]
+    fn a_new_runs_first_program_is_not_the_parent_of_what_the_last_one_left_running() {
+        // #761: notepadpp_unicode's installer (process 1) started Notepad++
+        // (0x1014) from its Finish page and ended; Notepad++ ran on. The
+        // next run's Notepad++, process 1 again, found 0x1014's window in
+        // front, took it for its child's and handed it its whole script:
+        // its own window never had its Alt+F4.
+        let mut k = kobj::Kernel::default();
+        k.processes.insert(1, kobj::Process { exit: Some(0), ..Default::default() });
+        k.processes.insert(0x1014, kobj::Process { parent: 1, ..Default::default() });
+        k.processes.insert(0x1020, kobj::Process { parent: 0x1014, ..Default::default() });
+        k.set_foreground(0x1014, 0x201000);
+        assert_eq!(script_destination(&k, 1, "k 13"), Some(0x1014), "the family it was");
+        new_run_in(&mut k);
+        // The new process 1.
+        k.processes.insert(1, kobj::Process::default());
+        assert!(!crate::win32::foreground::descends(&k, 0x1014, 1));
+        assert!(!crate::win32::foreground::descends(&k, 0x1020, 1));
+        assert!(crate::win32::foreground::descends(&k, 0x1020, 0x1014), "their own family stays");
+        assert_eq!(script_destination(&k, 1, "k 13"), None);
+        // The desktop has the foreground: the new program's window takes it.
+        assert_eq!((k.foreground.pid, k.foreground.hwnd), (0, 0));
+        assert!(k.take_foreground(1, 0x1000));
+        // What it starts in this run is its family.
+        k.processes.insert(0x1030, kobj::Process { parent: 1, ..Default::default() });
+        k.set_foreground(0x1030, 0x202000);
+        assert_eq!(script_destination(&k, 1, "k 13"), Some(0x1030));
     }
 
     #[test]
