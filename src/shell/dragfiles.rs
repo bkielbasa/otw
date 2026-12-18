@@ -57,9 +57,11 @@ pub(super) struct FileDrag {
     pub at: (i32, i32),
     pub moving: bool,
     pub paths: Vec<VolPath>,
-    /// A plain press on one of several selected items keeps them selected
-    /// (to drag them all); without a drag, the release selects it alone.
-    pub defer: Option<(Place, usize)>,
+    /// A press on a selected item keeps the selection (to drag it all):
+    /// without a drag, the release selects the item alone (a plain press
+    /// on one of several) or, with Ctrl (the bool), takes it out of the
+    /// selection, as Explorer does (#682).
+    pub defer: Option<(Place, usize, bool)>,
     /// The drag as programs' windows hear it (#665).
     pub out: Option<Outgoing>,
     /// Esc ended the drag (#704): the button's release does nothing.
@@ -143,18 +145,21 @@ fn key_state(mods: Mods) -> u32 {
 }
 
 impl Shell {
-    /// A plain left press on item `hit` of `place`: it may become a drag of
+    /// A left press on item `hit` of `place`: it may become a drag of
     /// what is selected. Returns whether the selection waits for the
-    /// release (the item is one of several selected).
+    /// release: a plain press on one of several selected items, or a
+    /// Ctrl press on a selected one (a Ctrl+drag copies the selection
+    /// with it; only a Ctrl+click without a drag deselects it, #682).
     pub(super) fn press_item(&mut self, place: Place, hit: usize, x: i32, y: i32) -> bool {
         let current = self.selected_indices(place);
-        let keep = current.len() > 1 && current.contains(&hit) && !self.mods.ctrl && !self.mods.shift;
+        let ctrl = self.mods.ctrl;
+        let keep = current.contains(&hit) && !self.mods.shift && (ctrl || current.len() > 1);
         let paths = if keep {
             self.selected_paths(place)
         } else {
             Vec::new()
         };
-        self.file_drag = Some(FileDrag { from: (x, y), at: (x, y), moving: false, paths, defer: keep.then_some((place, hit)), out: None, cancelled: false });
+        self.file_drag = Some(FileDrag { from: (x, y), at: (x, y), moving: false, paths, defer: keep.then_some((place, hit, ctrl)), out: None, cancelled: false });
         keep
     }
 
@@ -165,8 +170,26 @@ impl Shell {
             drag.paths = paths;
         }
         if self.file_drag.as_ref().is_some_and(|d| d.paths.is_empty()) {
-            self.file_drag = None;
+            // Nothing that can be dragged (My Computer): the click is
+            // decided at once.
+            if let Some(drag) = self.file_drag.take() {
+                self.apply_defer(drag.defer);
+            }
         }
+    }
+
+    /// A press whose selection waited for the release ended without a
+    /// drag: select the item alone or, if Ctrl was held at the press,
+    /// take it out of the selection.
+    fn apply_defer(&mut self, defer: Option<(Place, usize, bool)>) {
+        let Some((place, hit, ctrl)) = defer else { return };
+        // The keys of the press decide, not those of the release.
+        let (held, shift) = (self.mods.ctrl, self.mods.shift);
+        self.mods.ctrl = ctrl;
+        self.mods.shift = false;
+        self.click_select(place, Some(hit), Button::Left);
+        self.mods.ctrl = held;
+        self.mods.shift = shift;
     }
 
     /// The pointer moved with items pressed: Some(whether the screen
@@ -191,9 +214,7 @@ impl Shell {
             return true;
         }
         if !drag.moving {
-            if let Some((place, hit)) = drag.defer {
-                self.click_select(place, Some(hit), Button::Left);
-            }
+            self.apply_defer(drag.defer);
             return false;
         }
         let keys = key_state(self.mods);

@@ -6458,6 +6458,124 @@ fn files_dragged_onto_a_folder_or_the_desktop_move_and_with_ctrl_are_copied() {
     assert!(disk(&f, "My Documents/other.txt").exists());
 }
 
+/// The names selected in the folder window.
+fn selected_names(shell: &Shell) -> Vec<String> {
+    shell.selected_paths(Place::Explorer).iter().map(|p| p.last().cloned().unwrap_or_default()).collect()
+}
+
+#[test]
+fn ctrl_drag_of_a_selected_file_copies_the_whole_selection() {
+    // #682: Ctrl+press on an item already selected keeps it selected (as
+    // Explorer does), so a Ctrl+drag copies all that is selected.
+    let mut f = fixture("ctrl-drag-selected");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    std::fs::write(disk(&f, "My Documents/other.txt"), b"o").unwrap();
+    std::fs::create_dir_all(disk(&f, "My Documents/Sub")).unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let (note, other, sub) = (row_of(&f.shell, "note.txt"), row_of(&f.shell, "other.txt"), row_of(&f.shell, "Sub"));
+    click(&mut f.shell, note);
+    f.shell.last_click = None;
+    ctrl_click(&mut f.shell, other);
+    assert_eq!(selected_names(&f.shell), ["note.txt", "other.txt"]);
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    f.shell.pointer_move(other.0, other.1);
+    f.shell.pointer_down(other.0, other.1, Button::Left, false, &[]);
+    assert_eq!(selected_names(&f.shell), ["note.txt", "other.txt"], "the press keeps the selection");
+    f.shell.pointer_move(other.0 + 10, other.1 + 10);
+    f.shell.pointer_move(sub.0, sub.1);
+    assert_eq!(f.shell.drag_cursor(sub.0, sub.1, false), Some(Shape::DragCopy));
+    f.shell.pointer_up(sub.0, sub.1, Button::Left, false);
+    f.shell.set_modifiers(Mods::default());
+    for name in ["note.txt", "other.txt"] {
+        assert!(disk(&f, &format!("My Documents/Sub/{name}")).exists(), "{name} copied");
+        assert!(disk(&f, &format!("My Documents/{name}")).exists(), "{name} kept");
+    }
+}
+
+#[test]
+fn ctrl_drag_of_the_one_selected_item_copies_it() {
+    // #682 as seen in the VM: the folder selected alone, Ctrl+dragged onto
+    // another folder.
+    let mut f = fixture("ctrl-drag-one");
+    std::fs::create_dir_all(disk(&f, "My Documents/Test")).unwrap();
+    std::fs::write(disk(&f, "My Documents/Test/a.txt"), b"a").unwrap();
+    std::fs::create_dir_all(disk(&f, "My Documents/Sub")).unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    f.shell.select_name(Place::Explorer, "Test");
+    let (test, sub) = (row_of(&f.shell, "Test"), row_of(&f.shell, "Sub"));
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    drag_to(&mut f.shell, test, sub, false);
+    f.shell.set_modifiers(Mods::default());
+    finish_jobs(&mut f.shell);
+    assert!(disk(&f, "My Documents/Sub/Test/a.txt").exists(), "copied");
+    assert!(disk(&f, "My Documents/Test/a.txt").exists(), "kept");
+}
+
+#[test]
+fn ctrl_click_on_a_selected_item_deselects_it_at_the_release() {
+    let mut f = fixture("ctrl-click-toggle");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    std::fs::write(disk(&f, "My Documents/other.txt"), b"o").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let (note, other) = (row_of(&f.shell, "note.txt"), row_of(&f.shell, "other.txt"));
+    click(&mut f.shell, note);
+    f.shell.last_click = None;
+    ctrl_click(&mut f.shell, other);
+    // Pressed with Ctrl: still selected; let go without a drag: taken out,
+    // even if Ctrl came up first.
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    f.shell.pointer_down(note.0, note.1, Button::Left, false, &[]);
+    assert_eq!(selected_names(&f.shell), ["note.txt", "other.txt"]);
+    f.shell.set_modifiers(Mods::default());
+    f.shell.pointer_up(note.0, note.1, Button::Left, false);
+    assert_eq!(selected_names(&f.shell), ["other.txt"]);
+    // The last one too.
+    f.shell.last_click = None;
+    ctrl_click(&mut f.shell, other);
+    assert!(selected_names(&f.shell).is_empty());
+    // An item not selected is added at the press.
+    f.shell.last_click = None;
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    f.shell.pointer_down(note.0, note.1, Button::Left, false, &[]);
+    assert_eq!(selected_names(&f.shell), ["note.txt"]);
+    f.shell.pointer_up(note.0, note.1, Button::Left, false);
+    f.shell.set_modifiers(Mods::default());
+    assert_eq!(selected_names(&f.shell), ["note.txt"]);
+    // A plain press on one of several still selects it alone at the release.
+    f.shell.last_click = None;
+    ctrl_click(&mut f.shell, other);
+    f.shell.last_click = None;
+    click(&mut f.shell, note);
+    assert_eq!(selected_names(&f.shell), ["note.txt"]);
+}
+
+#[test]
+fn ctrl_click_on_the_selected_desktop_icon_deselects_it_at_the_release() {
+    let mut f = fixture("ctrl-click-desktop");
+    std::fs::write(disk(&f, "WINDOWS/Desktop/note.txt"), b"desk").unwrap();
+    f.shell.refresh();
+    let index = f.shell.icons.iter().position(|icon| icon.label == "note.txt").expect("desktop icon");
+    let at = center(f.shell.icon_hit(index));
+    click(&mut f.shell, at);
+    assert_eq!(f.shell.desktop_selected, Some(index));
+    f.shell.last_click = None;
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    f.shell.pointer_down(at.0, at.1, Button::Left, false, &[]);
+    assert_eq!(f.shell.desktop_selected, Some(index), "kept at the press");
+    f.shell.pointer_up(at.0, at.1, Button::Left, false);
+    f.shell.set_modifiers(Mods::default());
+    assert_eq!(f.shell.desktop_selected, None);
+    // An icon that is no file (nothing to drag): Ctrl+click toggles it too.
+    let computer = f.shell.icons.iter().position(|icon| icon.label == "My Computer").expect("My Computer");
+    let at = center(f.shell.icon_hit(computer));
+    f.shell.last_click = None;
+    click(&mut f.shell, at);
+    assert_eq!(f.shell.desktop_selected, Some(computer));
+    f.shell.last_click = None;
+    ctrl_click(&mut f.shell, at);
+    assert_eq!(f.shell.desktop_selected, None);
+}
+
 #[test]
 fn a_programs_files_dropped_on_the_shell_are_moved_or_copied_there() {
     use crate::win32::dragdrop::{file_entries, ShellDrop, DROPEFFECT_COPY, DROPEFFECT_MOVE};
