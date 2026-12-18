@@ -2563,7 +2563,7 @@ mod tracking {
             let ex_style = if rtl { user::rtl::WS_EX_LAYOUTRTL } else { 0 };
             shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "Owner".into(), width: 400, height: 300, style: WS_POPUP, ex_style, wndproc: 0x7000_0000, visible: true, ..Default::default() });
         }
-        let pending = keys.iter().flat_map(|&vk| [true, false].map(|down| RawInput::Key { vk, down, ch: None, origin: None })).collect();
+        let pending = keys.iter().flat_map(|&vk| [true, false].map(|down| RawInput::Key { vk, down, ch: None, origin: None, given: None })).collect();
         let mut owner = Owner { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), selected: (0, 0), idles: Vec::new(), end_at, pending };
         let spans = |ctx: &ApiContext| ctx.shared.borrow().gui.windows.iter().filter(|w| w.class == "#32768").map(|w| (w.x, w.x + w.width)).collect::<Vec<_>>();
         track_popup(&ctx, &mut owner, 0x500, 0x100, 300, 200, 0x10);
