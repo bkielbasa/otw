@@ -1366,7 +1366,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             1
         }
         // GetUserProfileDirectory(token, buffer, &size in characters): the
-        // token's user's profile folder (C:\Users\<name>).
+        // token's user's profile folder (C:\Users\<name>); the A one's in
+        // the code page, a character it lacks as its best fit ("Łukasz"
+        // as "Lukasz" in 1252), as Windows converts it (#716).
         "GetUserProfileDirectoryW" | "GetUserProfileDirectoryA" => {
             if args[2] == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
@@ -1376,7 +1378,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             let profile = super::profile::Folders::of(&token).profile;
             let units: Vec<u16> = profile.encode_utf16().collect();
-            let needed = if wide { units.len() } else { profile.len() } as u32 + 1;
+            let ansi = if wide { Vec::new() } else { crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units) };
+            let needed = if wide { units.len() } else { ansi.len() } as u32 + 1;
             let room = memory.read_u32(args[2]).unwrap_or(0);
             let _ = memory.write_u32(args[2], needed);
             if args[1] == 0 || room < needed {
@@ -1385,7 +1388,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let bytes: Vec<u8> = if wide {
                 units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect()
             } else {
-                profile.bytes().chain([0]).collect()
+                ansi.into_iter().chain([0]).collect()
             };
             let _ = memory.write_bytes(args[1], &bytes);
             1
@@ -2546,6 +2549,28 @@ mod tests {
         let text: Vec<u16> = memory.read_bytes(0x300, 28).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16(&text).unwrap(), "C:\\Users\\Alice");
         assert_eq!(call(&ctx, &mut memory, "DuplicateToken", &[0x1234, 2, 0x108]), 0);
+    }
+
+    #[test]
+    fn a_users_profile_folder_is_whole_to_w_callers_and_a_best_fit_to_a_ones() {
+        // #716: "Łukasz Żółw" is "Lukasz Zólw" in 1252, in characters of
+        // the code page: its length too.
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().token = Token::user("Łukasz Żółw", Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\Łukasz Żółw", false);
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        assert_eq!(call(&ctx, &mut memory, "OpenProcessToken", &[0xFFFF_FFFF, 8, 0x100]), 1);
+        let token = memory.read_u32(0x100).unwrap();
+        memory.write_u32(0x200, 4).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "GetUserProfileDirectoryA", &[token, 0x300, 0x200]), 0);
+        assert_eq!(memory.read_u32(0x200), Some(21));
+        assert_eq!(call(&ctx, &mut memory, "GetUserProfileDirectoryA", &[token, 0x300, 0x200]), 1);
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x300), b"C:\\Users\\Lukasz Z\xf3lw");
+        memory.write_u32(0x200, 64).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "GetUserProfileDirectoryW", &[token, 0x300, 0x200]), 1);
+        assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut memory, 0x300)), "C:\\Users\\Łukasz Żółw");
     }
 
     #[test]

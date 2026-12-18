@@ -165,6 +165,10 @@ fn device_path(path: &str) -> String {
     }
 }
 
+/// A name's length in the units a W (UTF-16) or A function counts. An A
+/// function gives a file or program name in the ANSI code page, a
+/// character it lacks as its best fit (ż as 'z' in 1252) or '?', as
+/// Windows converts it (RtlUnicodeToMultiByteN, #716).
 fn text_units(text: &str, wide: bool) -> u32 {
     if wide {
         text.encode_utf16().count() as u32
@@ -174,7 +178,8 @@ fn text_units(text: &str, wide: bool) -> u32 {
 }
 
 /// Write `text` into a buffer of `room` characters, cut to fit and
-/// terminated; returns the characters written (without the zero).
+/// terminated (an A function's in the code page, `text_units`); returns
+/// the characters written (without the zero).
 fn write_cut(memory: &mut dyn GuestMemory, va: u32, room: u32, text: &str, wide: bool) -> u32 {
     if room == 0 || va == 0 {
         return 0;
@@ -194,7 +199,8 @@ fn write_cut(memory: &mut dyn GuestMemory, va: u32, room: u32, text: &str, wide:
     }
 }
 
-/// A fixed-size text field (`szExeFile`): cut to fit, zeros after.
+/// A fixed-size text field (`szExeFile`): cut to fit, zeros after (an A
+/// structure's in the code page, `text_units`).
 fn field(text: &str, chars: usize, wide: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(chars * if wide { 2 } else { 1 });
     if wide {

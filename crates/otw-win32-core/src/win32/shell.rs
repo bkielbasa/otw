@@ -127,7 +127,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SHRegisterDragDrop" | "SHAppBarMessage" | "SHGetPathFromIDListA" => 2,
         "SHGetSetSettings" | "SHGetRealIDL" | "ILAppendID" | "SHILCreateFromPath" => 3,
         "ParseField" | "CIDLData_CreateFromIDArray" | "SHBindToParent" | "SHFind_InitMenuPopup" | "ShellAboutW" => 4,
-        "SHGetDataFromIDListA" => 5,
+        "SHGetDataFromIDListA" | "SHGetFolderPathA" => 5,
         "SHChangeNotifyRegister" => 6,
         "SHChangeNotifyDeregister" | "ILFindLastID" | "ILRemoveLastID" | "ILClone"
         | "ILCloneFirst" | "SHRestricted" | "SHLoadOLE" | "ILGetSize" | "ILGetNext" | "ILFree"
@@ -361,16 +361,24 @@ pub fn dispatch(
             Some(path) => unicode::make_pidl(ctx, memory, &path),
             None => 0,
         },
-        "SHGetSpecialFolderPath" | "SHGetSpecialFolderPathA" => {
-            // (owner, buffer, csidl, create): ANSI on Windows 95.
-            match unicode::special_folder(ctx, args[2]) {
+        // SHGetSpecialFolderPath(owner, buffer, csidl, create): ANSI on
+        // Windows 95; SHGetFolderPathA(owner, csidl, token, flags, buffer):
+        // S_OK or E_FAIL. The folder in the code page, a character it
+        // lacks as its best fit (a user's "Bartłomiej" as "Bartlomiej" in
+        // 1252), as Windows gives it (#716).
+        "SHGetSpecialFolderPath" | "SHGetSpecialFolderPathA" | "SHGetFolderPathA" => {
+            let folder_path = name == "SHGetFolderPathA";
+            let (csidl, out) = if folder_path { (args[1], args[4]) } else { (args[2], args[1]) };
+            match unicode::special_folder(ctx, csidl) {
                 Some(path) => {
                     if let Ok(host) = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write) {
                         let _ = std::fs::create_dir_all(host);
                     }
-                    let _ = crate::win32::write_cstr(memory, args[1], path.as_bytes());
-                    1
+                    let path = crate::win32::crt::path_out(ctx, memory, path.as_bytes());
+                    let _ = crate::win32::write_cstr(memory, out, &path);
+                    if folder_path { S_OK } else { 1 }
                 }
+                None if folder_path => E_FAIL,
                 None => 0,
             }
         }
@@ -547,5 +555,27 @@ mod tests {
         assert_eq!(guid[..4], [0x20, 0x69, 0x33, 0x25]);
         assert_eq!(guid[8], 0x8F);
         assert_eq!(guid_text(&guid), text);
+    }
+
+    #[test]
+    fn special_folders_reach_an_a_caller_in_the_code_page() {
+        // #716: a user's "Łukasz Żółw" folder is "Lukasz Zólw" to an A
+        // caller (Windows' best fits), whole to a W one; SHGetFolderPathA
+        // answers S_OK, or E_FAIL for no such folder.
+        use crate::win32::nt6::testing::Sparse;
+        use crate::win32::security::{Sid, Token};
+        let _drive = crate::win32::crt::TestDir::drive("shfolder-a");
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = Token::user("Łukasz Żółw", Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\Łukasz Żółw", false);
+        let mut memory = Sparse::new(4);
+        let documents = b"C:\\Users\\Lukasz Z\xf3lw\\Documents".to_vec();
+        assert_eq!(dispatch(&ctx, &mut memory, "SHGetFolderPathA", &[0, 5, 0, 0, 0x2000]).map(|o| o.value), Some(S_OK));
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x2000), documents);
+        assert_eq!(dispatch(&ctx, &mut memory, "SHGetSpecialFolderPathA", &[0, 0x3000, 5, 0]).map(|o| o.value), Some(1));
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x3000), documents);
+        assert_eq!(dispatch(&ctx, &mut memory, "SHGetFolderPathA", &[0, 0xFE, 0, 0, 0x2000]).map(|o| o.value), Some(E_FAIL));
+        let wide = unicode::dispatch(&ctx, &mut memory, "shell32.dll", "SHGetFolderPathW", &[0, 5, 0, 0, 0x4000], 0).map(|o| o.value);
+        assert_eq!(wide, Some(S_OK));
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x4000)), "C:\\Users\\Łukasz Żółw\\Documents");
     }
 }

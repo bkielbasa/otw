@@ -1805,7 +1805,9 @@ pub fn dropped_files(bytes: &[u8]) -> (Vec<Vec<u16>>, (i32, i32)) {
 
 /// DragQueryFile(drop, index, buffer, size): with index 0xFFFFFFFF the
 /// number of files; with no buffer the length of name `index`; else that
-/// name copied (cut to fit), and its length.
+/// name copied (cut to fit), and its length. DragQueryFileA gives it in
+/// the ANSI code page, a character it lacks as its best fit (ż as 'z' in
+/// 1252) or '?', as Windows converts it (#716).
 pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, index: u32, buffer: u32, size: u32, wide: bool) -> u32 {
     let Some(bytes) = global_bytes(ctx, memory, drop) else { return 0 };
     let (names, _) = dropped_files(&bytes);

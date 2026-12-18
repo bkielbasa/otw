@@ -290,6 +290,41 @@ fn psapi_names_and_memory_of_another_process() {
 }
 
 #[test]
+fn a_functions_give_program_names_in_the_code_page_as_their_best_fit() {
+    // #716: Windows converts a name for an A caller with the ANSI code
+    // page's best fits (RtlUnicodeToMultiByteN): "Żółw" is "Zólw" in
+    // 1252, '?' for what has none (漢); W callers get it whole.
+    let (ctx, mut memory) = process(false, "C:\\SPY.EXE", "Spy");
+    let target = other("Żółw 漢.EXE", user("ann", 1001, false, false), 0);
+    let handle = crate::win32::sync::open_process(&ctx, target.pid) as u64;
+    let ansi = |memory: &mut Sparse| crate::win32::read_cstr(memory, BUFFER);
+    let path = b"C:\\Program Files\\Z\xf3lw ?.EXE";
+    assert_eq!(call(&ctx, &mut memory, "K32GetModuleFileNameExA", &[handle, 0, BUFFER as u64, 260]), path.len() as u64);
+    assert_eq!(ansi(&mut memory), path);
+    assert_eq!(call(&ctx, &mut memory, "GetModuleBaseNameA", &[handle, 0, BUFFER as u64, 260]), 10);
+    assert_eq!(ansi(&mut memory), b"Z\xf3lw ?.EXE");
+    assert_eq!(call(&ctx, &mut memory, "GetModuleBaseNameW", &[handle, 0, BUFFER as u64, 260]), 10);
+    assert_eq!(read_wide(&mut memory, BUFFER), "Żółw 漢.EXE");
+    memory.write_u32(OUT, 260).unwrap();
+    assert_eq!(call(&ctx, &mut memory, "QueryFullProcessImageNameA", &[handle, 0, BUFFER as u64, OUT as u64]), 1);
+    assert_eq!((ansi(&mut memory), memory.read_u32(OUT)), (path.to_vec(), Some(path.len() as u32)));
+    assert_eq!(call(&ctx, &mut memory, "K32GetProcessImageFileNameA", &[handle, BUFFER as u64, 260]), 48);
+    assert_eq!(ansi(&mut memory), b"\\Device\\HarddiskVolume1\\Program Files\\Z\xf3lw ?.EXE");
+    // Toolhelp's PROCESSENTRY32 (szExeFile at 36 in a 32-bit one).
+    let snap = call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[0x2, 0]);
+    memory.write_u32(BUFFER, 296).unwrap();
+    let mut names = Vec::new();
+    let mut ok = call(&ctx, &mut memory, "Process32First", &[snap, BUFFER as u64]);
+    while ok == 1 {
+        names.push(crate::win32::read_cstr(&mut memory, BUFFER + 36));
+        ok = call(&ctx, &mut memory, "Process32Next", &[snap, BUFFER as u64]);
+    }
+    assert!(names.contains(&b"Z\xf3lw ?.EXE".to_vec()), "{names:?}");
+    ended(target.pid);
+    ended(ctx.shared.borrow().pid);
+}
+
+#[test]
 fn system_times_add_up_and_kernel_time_includes_idle() {
     let (ctx, mut memory) = process(false, "C:\\X.EXE", "X");
     assert_eq!(call(&ctx, &mut memory, "GetSystemTimes", &[OUT as u64, OUT as u64 + 8, OUT as u64 + 16]), 1);
