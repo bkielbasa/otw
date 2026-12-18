@@ -2030,7 +2030,9 @@ pub fn send_across_threads(
 /// hand each sender its result. Returns whether any was delivered.
 pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let me = memory.current_thread();
-    let mut delivered = false;
+    // The low-level hooks other threads' (and processes') input waits
+    // for, called as a sent message is (#803).
+    let mut delivered = crate::win32::llhook::serve(ctx, memory);
     // What other processes sent this one's windows.
     crate::win32::xmsg::take(ctx);
     loop {
@@ -2265,13 +2267,15 @@ fn call_hooks_from(
             return None;
         }
         // A hook set for one thread sees only that thread's calls; one
-        // unhooked while it runs (no procedure) is passed over.
+        // unhooked while it runs (no procedure) is passed over. A
+        // low-level one is called on the thread that set it (#803).
+        let low_level = matches!(kind, crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL);
         let hooks: Vec<GuestHook> = shared
             .gui
             .hooks
             .iter()
             .rev()
-            .filter(|h| h.kind == kind && (h.thread == 0 || h.thread == thread))
+            .filter(|h| h.kind == kind && if low_level { h.owner == thread } else { h.thread == 0 || h.thread == thread })
             .copied()
             .collect();
         let start = if after == 0 {
@@ -5679,12 +5683,12 @@ pub fn fetch_message(
             continue;
         }
         // Raw input is converted lazily, one event at a time, by the
-        // thread it is for, after the thread's low-level hooks (#801).
+        // thread it is for, once the low-level hooks let it go (#801,
+        // #803).
+        crate::win32::llhook::release(ctx, memory);
         let event = take_input_for(ctx, thread);
         if let Some(event) = event {
-            if !crate::win32::inputhook::low_level_refused(ctx, memory, &event) {
-                route_input(ctx, memory, event);
-            }
+            route_input(ctx, memory, event);
             continue;
         }
         let quit = {
@@ -6148,6 +6152,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
         eprintln!("[script] {command}");
     }
+    let queued = shared.gui.input.len();
     let parts: Vec<&str> = command.split_whitespace().collect();
     if matches!(parts.first().copied(), Some("d" | "rd" | "k" | "kd")) {
         step_shot(&shared);
@@ -6275,6 +6280,13 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     if let Some(RawInput::Move { x, y }) = shared.gui.input.back().copied() {
         shared.gui.cursor = (x, y);
     }
+    // The low-level hooks are asked about the step's input first (#803).
+    if queued < shared.gui.input.len() && (crate::win32::llhook::any() || !shared.gui.held.is_empty()) {
+        let made: Vec<RawInput> = shared.gui.input.drain(queued..).collect();
+        for event in made {
+            crate::win32::llhook::hold_or_push(&mut shared.gui, event, crate::win32::llhook::Info::default());
+        }
+    }
     true
 }
 
@@ -6289,9 +6301,12 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
 /// opened the File menu at 30, 41 again, and the script waited 300 s for
 /// a search pane that never came (#492).
 pub(crate) fn script_pointer(gui: &GuiState) -> (i32, i32) {
-    gui.input
+    // (Input held for the low-level hooks comes after the queue's, #803.)
+    gui.held
         .iter()
+        .map(|(event, _)| event)
         .rev()
+        .chain(gui.input.iter().rev())
         .find_map(|event| match *event {
             RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => Some((x, y)),
             RawInput::Key { .. } | RawInput::Layout { .. } => None,
@@ -6706,12 +6721,10 @@ fn next_raw_input_by(
         if memory.stopping() || stop(&ctx.shared.borrow().gui) {
             return None;
         }
+        // (Once the low-level hooks let it go, #801, #803.)
+        crate::win32::llhook::release(ctx, memory);
         let event = take_input(ctx);
         if let Some(event) = event {
-            // Gone if a low-level hook refused it (#801).
-            if crate::win32::inputhook::low_level_refused(ctx, memory, &event) {
-                continue;
-            }
             let mut shared = ctx.shared.borrow_mut();
             match event {
                 RawInput::Move { x, y } => shared.gui.cursor = (x, y),
@@ -6736,6 +6749,12 @@ fn next_raw_input_by(
         flush_paints(ctx, memory);
         if !memory.has_host() {
             if feed_script(ctx) {
+                continue;
+            }
+            // Input held for a low-level hook of another thread (#803).
+            if !ctx.shared.borrow().gui.held.is_empty() {
+                crate::win32::user::deliver_sent(ctx, memory);
+                crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(1)));
                 continue;
             }
             return None;
@@ -7238,12 +7257,10 @@ fn scroll_track(
                     delay = 50;
                     flush_paints(ctx, memory);
                 }
+                crate::win32::llhook::release(ctx, memory);
                 let event = take_input(ctx);
-                // A low-level hook's or the message filter's: gone.
-                if event.as_ref().is_some_and(|taken| {
-                    crate::win32::inputhook::low_level_refused(ctx, memory, taken)
-                        || crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR, hwnd, taken)
-                }) {
+                // The message filter's: gone.
+                if event.as_ref().is_some_and(|taken| crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR, hwnd, taken)) {
                     continue;
                 }
                 match event {
@@ -9286,6 +9303,12 @@ fn dispatch_call(
                 thread: args[3],
                 owner: memory.current_thread(),
             });
+            // A low-level hook sees the whole desktop's input (#803).
+            if matches!(a(0), crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL) && args[1] != 0 {
+                let pid = shared.pid;
+                drop(shared);
+                crate::win32::llhook::register(pid, memory.current_thread(), handle, a(0), crate::win32::llhook::user_timeout());
+            }
             ok(handle)
         }
         "UnhookWindowsHookEx" => {
@@ -9297,6 +9320,8 @@ fn dispatch_call(
                 ctx.shared.borrow_mut().last_error = 1404;
                 return ok(0);
             }
+            crate::win32::llhook::unregister(shared.pid, args[0]);
+            let gui = &mut shared.gui;
             if gui.running_hooks.iter().any(|r| r.handle == args[0]) {
                 // Running: kept, passed over, until it returns (#793).
                 for hook in gui.hooks.iter_mut().filter(|h| h.handle == args[0]) {

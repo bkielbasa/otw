@@ -1286,6 +1286,10 @@ fn section_free(memory: &mut dyn GuestMemory, section: u32, thread: u32) -> bool
 }
 
 fn messages_waiting(ctx: &ApiContext, thread: u32) -> bool {
+    // A low-level hook of its own that input waits for (#803).
+    if crate::win32::llhook::waits_for(ctx.shared.borrow().pid, thread) {
+        return true;
+    }
     // What other processes sent or posted this one's windows.
     crate::win32::xmsg::take(ctx);
     let shared = ctx.shared.borrow();
@@ -1295,6 +1299,10 @@ fn messages_waiting(ctx: &ApiContext, thread: u32) -> bool {
 
 /// [`messages_waiting`], for a GetMessage call with this filter.
 fn messages_waiting_for(ctx: &ApiContext, thread: u32, filter: crate::win32::user::MessageFilter) -> bool {
+    // A low-level hook of its own that input waits for (#803).
+    if crate::win32::llhook::waits_for(ctx.shared.borrow().pid, thread) {
+        return true;
+    }
     crate::win32::xmsg::take(ctx);
     let shared = ctx.shared.borrow();
     let now = shared.ticks();
@@ -1557,6 +1565,8 @@ pub fn run_new_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u3
 /// storage go, mutexes it held are abandoned.
 pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     crate::win32::tid::thread_ended(thread);
+    // Its low-level hooks go with it (#803).
+    crate::win32::llhook::thread_ended(ctx.shared.borrow().pid, thread);
     // (TerminateThread's word to it, if any, is done with: #582; and its
     // handles name no thread to end, #595.)
     crate::kernel::terminate::forget(thread);

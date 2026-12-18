@@ -1,0 +1,750 @@
+//! WH_KEYBOARD_LL and WH_MOUSE_LL for all of the desktop's input (#803).
+//!
+//! On Windows a low-level hook sees every key and mouse event of the
+//! desktop, whichever program it goes to, before it goes anywhere: the
+//! raw input thread sends it to the thread that set the hook (a message
+//! that thread's message loop takes, as a sent message's), holds the
+//! input until the hook answers, and passes it on (or, on a nonzero
+//! answer, drops it for everyone). A hook that does not answer within
+//! LowLevelHooksTimeout (HKCU\Control Panel\Desktop, milliseconds, at most
+//! 1000) is passed over, and from Windows 7 on silently removed.
+//!
+//! Here the input's producer asks before the event is anyone's: the
+//! bare-metal desktop before it routes an event to a program, the
+//! headless runner's script before its events reach the program's input,
+//! SendInput before its events are typed. It starts an [`Asking`] (None
+//! without a hook of the event's kind: the input goes on at once), and
+//! [`poll`]s it while the hook threads answer: each thread with hooks of
+//! the kind is asked in turn, the most recently hooked first, through a
+//! request its message loop takes ([`serve`], from `user::deliver_sent`)
+//! and calls its own hook chain with. Input behind a held event waits
+//! behind it.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use crate::win32::{ApiContext, GuestMemory, RawInput};
+
+pub const WH_KEYBOARD_LL: i32 = 13;
+pub const WH_MOUSE_LL: i32 = 14;
+
+/// KBDLLHOOKSTRUCT's flags.
+pub const LLKHF_EXTENDED: u32 = 0x01;
+pub const LLKHF_INJECTED: u32 = 0x10;
+pub const LLKHF_ALTDOWN: u32 = 0x20;
+pub const LLKHF_UP: u32 = 0x80;
+/// MSLLHOOKSTRUCT's.
+pub const LLMHF_INJECTED: u32 = 0x01;
+
+/// LowLevelHooksTimeout without a value, and the most Windows allows
+/// (Windows 10 1709 on: a larger one is taken as 1000).
+pub const DEFAULT_TIMEOUT_MS: u32 = 1000;
+
+/// KBDLLHOOKSTRUCT (vkCode, scanCode, flags, time, dwExtraInfo).
+const KBDLLHOOKSTRUCT: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::{D, P};
+    crate::win32::x64::Layout::new(&[D, D, D, D, P])
+};
+/// MSLLHOOKSTRUCT (pt, mouseData, flags, time, dwExtraInfo).
+const MSLLHOOKSTRUCT: crate::win32::x64::Layout = {
+    use crate::win32::x64::F::{D, P};
+    crate::win32::x64::Layout::new(&[D, D, D, D, D, P])
+};
+
+/// What an event carries besides itself: whether a program made it
+/// (SendInput, keybd_event, mouse_event: the INJECTED flags), its time
+/// (0: now) and dwExtraInfo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Info {
+    pub injected: bool,
+    pub time: u32,
+    pub extra: u64,
+}
+
+/// A low-level hook of a thread of some process.
+#[derive(Clone, Copy, Debug)]
+struct Hook {
+    pid: u32,
+    thread: u32,
+    handle: u32,
+    kind: i32,
+    timeout_ms: u32,
+    /// When it was set (later ones are asked first).
+    order: u64,
+}
+
+/// A hook thread's call to make: its hooks of `kind` with `wparam` and
+/// the structure `fields`.
+#[derive(Clone, Debug)]
+struct Request {
+    id: u64,
+    pid: u32,
+    thread: u32,
+    kind: i32,
+    wparam: u32,
+    fields: Vec<u64>,
+    /// The process asking (0: the desktop, which looks each step), woken
+    /// when the answer comes.
+    asker: u32,
+    taken: bool,
+    answer: Option<u32>,
+}
+
+#[derive(Debug, Default)]
+struct Registry {
+    hooks: Vec<Hook>,
+    requests: Vec<Request>,
+    next: u64,
+    /// Alt and Ctrl as the keys asked about left them (LLKHF_ALTDOWN,
+    /// WM_SYSKEYDOWN).
+    alt: bool,
+    ctrl: bool,
+}
+
+impl Registry {
+    fn count(&self, kind: i32) -> usize {
+        self.hooks.iter().filter(|h| h.kind == kind).count()
+    }
+}
+
+static REGISTRY: std::sync::Mutex<Registry> =
+    std::sync::Mutex::new(Registry { hooks: Vec::new(), requests: Vec::new(), next: 0, alt: false, ctrl: false });
+/// The hooks of each kind (keyboard, mouse) and the requests waiting: a
+/// look without the lock (no hook: nothing to do, input goes at once).
+static KEYBOARD: AtomicUsize = AtomicUsize::new(0);
+static MOUSE: AtomicUsize = AtomicUsize::new(0);
+static REQUESTS: AtomicUsize = AtomicUsize::new(0);
+/// A desktop routes the input (bare metal): SendInput hands it its events.
+static DESKTOP: AtomicBool = AtomicBool::new(false);
+/// Events SendInput made for the desktop to route.
+static INJECTED: std::sync::Mutex<Vec<(RawInput, Info)>> = std::sync::Mutex::new(Vec::new());
+
+// Unit tests run side by side: each thread its own desktop.
+#[cfg(any(test, feature = "testing"))]
+std::thread_local! {
+    static TEST_REGISTRY: std::cell::RefCell<Registry> = std::cell::RefCell::new(Registry::default());
+}
+
+/// A unit test's desktop of its own, empty again when the test ends
+/// (tests may share a thread).
+#[cfg(test)]
+pub struct TestDesktop;
+#[cfg(test)]
+impl TestDesktop {
+    pub fn new() -> Self {
+        TEST_REGISTRY.with(|r| *r.borrow_mut() = Registry::default());
+        TestDesktop
+    }
+}
+#[cfg(test)]
+impl Drop for TestDesktop {
+    fn drop(&mut self) {
+        TEST_REGISTRY.with(|r| *r.borrow_mut() = Registry::default());
+    }
+}
+
+fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_REGISTRY.with(|r| f(&mut r.borrow_mut()));
+    }
+    let mut registry = REGISTRY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let result = f(&mut registry);
+    KEYBOARD.store(registry.count(WH_KEYBOARD_LL), Ordering::Release);
+    MOUSE.store(registry.count(WH_MOUSE_LL), Ordering::Release);
+    REQUESTS.store(registry.requests.len(), Ordering::Release);
+    result
+}
+
+/// Whether any thread anywhere has a low-level hook of `kind`.
+pub fn active(kind: i32) -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return with(|r| r.count(kind) > 0);
+    }
+    match kind {
+        WH_KEYBOARD_LL => KEYBOARD.load(Ordering::Acquire) != 0,
+        WH_MOUSE_LL => MOUSE.load(Ordering::Acquire) != 0,
+        _ => false,
+    }
+}
+
+/// Whether any low-level hook is set: the input's producers hold their
+/// input only then (the hot path's one look).
+pub fn any() -> bool {
+    active(WH_KEYBOARD_LL) || active(WH_MOUSE_LL)
+}
+
+fn pending() -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return with(|r| !r.requests.is_empty());
+    }
+    REQUESTS.load(Ordering::Acquire) != 0
+}
+
+/// The kind of hook `event` goes past, if any.
+pub fn kind_of(event: &RawInput) -> Option<i32> {
+    match event {
+        RawInput::Key { .. } => Some(WH_KEYBOARD_LL),
+        RawInput::Move { .. } | RawInput::Button { .. } | RawInput::Wheel { .. } => Some(WH_MOUSE_LL),
+        RawInput::Layout { .. } => None,
+    }
+}
+
+/// Whether `event` must be asked about (a hook of its kind is set).
+pub fn hooked(event: &RawInput) -> bool {
+    kind_of(event).is_some_and(active)
+}
+
+/// LowLevelHooksTimeout from the user's `Control Panel\Desktop` (a REG_SZ
+/// or REG_DWORD of milliseconds): 1000 without one, at most 1000.
+pub fn timeout_of(data: Option<&[u8]>) -> u32 {
+    let value = data.and_then(|data| {
+        let text: String = data.iter().take_while(|&&b| b != 0).map(|&b| b as char).collect();
+        match text.trim().parse::<u32>() {
+            Ok(ms) => Some(ms),
+            // A REG_DWORD.
+            Err(_) if data.len() == 4 => Some(u32::from_le_bytes([data[0], data[1], data[2], data[3]])),
+            Err(_) => None,
+        }
+    });
+    match value {
+        Some(0) | None => DEFAULT_TIMEOUT_MS,
+        Some(ms) => ms.min(DEFAULT_TIMEOUT_MS),
+    }
+}
+
+/// The user's LowLevelHooksTimeout.
+pub fn user_timeout() -> u32 {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return DEFAULT_TIMEOUT_MS;
+    }
+    let data = crate::win32::registry::query("HKEY_CURRENT_USER\\Control Panel\\Desktop", "LowLevelHooksTimeout").map(|(_, data)| data);
+    timeout_of(data.as_deref())
+}
+
+/// SetWindowsHookEx(WH_KEYBOARD_LL or WH_MOUSE_LL) by `thread` of `pid`.
+pub fn register(pid: u32, thread: u32, handle: u32, kind: i32, timeout_ms: u32) {
+    with(|r| {
+        r.next += 1;
+        let order = r.next;
+        r.hooks.push(Hook { pid, thread, handle, kind, timeout_ms, order });
+    });
+}
+
+/// UnhookWindowsHookEx.
+pub fn unregister(pid: u32, handle: u32) {
+    if !any() {
+        return;
+    }
+    with(|r| r.hooks.retain(|h| !(h.pid == pid && h.handle == handle)));
+}
+
+/// A thread ended: its hooks go (Windows removes them).
+pub fn thread_ended(pid: u32, thread: u32) {
+    if !any() && !pending() {
+        return;
+    }
+    with(|r| {
+        r.hooks.retain(|h| !(h.pid == pid && h.thread == thread));
+        r.requests.retain(|q| !(q.pid == pid && q.thread == thread && q.answer.is_none()));
+    });
+}
+
+/// A process ended: its hooks go, and nobody waits for its answers.
+pub fn process_ended(pid: u32) {
+    if !any() && !pending() {
+        return;
+    }
+    with(|r| {
+        r.hooks.retain(|h| h.pid != pid);
+        // (Nor does anyone wait for the answers it asked for.)
+        r.requests.retain(|q| (q.pid != pid || q.answer.is_some()) && q.asker != pid);
+    });
+}
+
+/// A desktop routes the input: SendInput's events go to it ([`inject`]).
+pub fn set_desktop() {
+    DESKTOP.store(true, Ordering::Release);
+}
+
+pub fn has_desktop() -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return false;
+    }
+    DESKTOP.load(Ordering::Acquire)
+}
+
+/// SendInput's events for the desktop, which routes them as the
+/// keyboard's and the mouse's (asking the hooks first).
+pub fn inject(events: impl IntoIterator<Item = (RawInput, Info)>) {
+    INJECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(events);
+}
+
+/// The events SendInput made since the desktop last looked.
+pub fn take_injected() -> Vec<(RawInput, Info)> {
+    let mut injected = INJECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if injected.is_empty() {
+        return Vec::new();
+    }
+    core::mem::take(&mut *injected)
+}
+
+/// The hook's wParam and structure for `event` (its fields in order), the
+/// keyboard's Alt and Ctrl following the keys asked about.
+fn describe(r: &mut Registry, event: &RawInput, info: Info, now_ms: u64) -> Option<(i32, u32, Vec<u64>)> {
+    let time = u64::from(if info.time != 0 { info.time } else { now_ms as u32 });
+    match *event {
+        RawInput::Key { vk, down, .. } => {
+            let vk = vk & 0xFF;
+            match vk {
+                0x12 | 0xA4 | 0xA5 => r.alt = down,
+                0x11 | 0xA2 | 0xA3 => r.ctrl = down,
+                _ => {}
+            }
+            let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk);
+            let alt = r.alt;
+            let sys = (alt && !r.ctrl) || vk == 0x12 || vk == 0x79;
+            let message = match (down, sys) {
+                (true, false) => crate::win32::user::WM_KEYDOWN,
+                (false, false) => crate::win32::user::WM_KEYUP,
+                (true, true) => crate::win32::user::WM_SYSKEYDOWN,
+                (false, true) => crate::win32::user::WM_SYSKEYUP,
+            };
+            let flags = (lparam >> 24) & LLKHF_EXTENDED
+                | if alt { LLKHF_ALTDOWN } else { 0 }
+                | if down { 0 } else { LLKHF_UP }
+                | if info.injected { LLKHF_INJECTED } else { 0 };
+            Some((WH_KEYBOARD_LL, message, vec![u64::from(vk), u64::from((lparam >> 16) & 0xFF), u64::from(flags), time, info.extra]))
+        }
+        RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => {
+            let (message, data) = match *event {
+                RawInput::Move { .. } => (crate::win32::user::WM_MOUSEMOVE, 0),
+                RawInput::Button { button, down, .. } => (
+                    match (button, down) {
+                        (0, true) => 0x0201,
+                        (0, false) => 0x0202,
+                        (1, true) => 0x0204,
+                        (1, false) => 0x0205,
+                        (_, true) => 0x0207,
+                        (_, false) => 0x0208,
+                    },
+                    0,
+                ),
+                RawInput::Wheel { delta, horizontal, .. } => (
+                    if horizontal { crate::win32::user::WM_MOUSEHWHEEL } else { crate::win32::user::WM_MOUSEWHEEL },
+                    (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16,
+                ),
+                _ => unreachable!(),
+            };
+            let flags = if info.injected { LLMHF_INJECTED } else { 0 };
+            Some((WH_MOUSE_LL, message, vec![u64::from(x as u32), u64::from(y as u32), u64::from(data), u64::from(flags), time, info.extra]))
+        }
+        RawInput::Layout { .. } => None,
+    }
+}
+
+/// An event held while the hooks are asked about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asking {
+    kind: i32,
+    wparam: u32,
+    fields: Vec<u64>,
+    /// The threads to ask (pid, thread), in turn.
+    steps: Vec<(u32, u32)>,
+    at: usize,
+    /// The request out now, and when its time is up.
+    current: Option<(u64, u64)>,
+    asker: u32,
+}
+
+/// How the hooks answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// A hook thread has not answered yet.
+    Pending,
+    /// Every hook let it go (or was passed over): it goes on.
+    Pass,
+    /// A hook answered nonzero: it is gone, for everyone.
+    Refused,
+}
+
+/// Start asking the hooks about `event` (`asker`: the process to wake as
+/// answers come, 0 for the desktop). None: no hook of its kind, it goes
+/// on at once.
+pub fn ask(event: &RawInput, info: Info, asker: u32, now_ms: u64) -> Option<Asking> {
+    if !hooked(event) {
+        return None;
+    }
+    with(|r| {
+        let (kind, wparam, fields) = describe(r, event, info, now_ms)?;
+        let mut hooks: Vec<&Hook> = r.hooks.iter().filter(|h| h.kind == kind).collect();
+        hooks.sort_by(|a, b| b.order.cmp(&a.order));
+        let mut steps: Vec<(u32, u32)> = Vec::new();
+        for h in hooks {
+            if !steps.contains(&(h.pid, h.thread)) {
+                steps.push((h.pid, h.thread));
+            }
+        }
+        (!steps.is_empty()).then_some(Asking { kind, wparam, fields, steps, at: 0, current: None, asker })
+    })
+}
+
+/// Go on asking: the answer of the thread asked now, or the next thread's
+/// request out. A thread that let its time pass is passed over and its
+/// hooks of the kind removed, as Windows 7 on does.
+pub fn poll(asking: &mut Asking, now_ms: u64) -> Verdict {
+    loop {
+        if let Some((id, deadline)) = asking.current {
+            enum Now {
+                Answer(u32),
+                Late,
+                Wait,
+            }
+            let now = with(|r| {
+                let Some(at) = r.requests.iter().position(|q| q.id == id) else { return Now::Late };
+                if let Some(answer) = r.requests[at].answer {
+                    r.requests.remove(at);
+                    return Now::Answer(answer);
+                }
+                if now_ms >= deadline {
+                    r.requests.remove(at);
+                    let (pid, thread) = asking.steps[asking.at];
+                    let kind = asking.kind;
+                    r.hooks.retain(|h| !(h.pid == pid && h.thread == thread && h.kind == kind));
+                    return Now::Late;
+                }
+                Now::Wait
+            });
+            match now {
+                Now::Answer(0) | Now::Late => {
+                    asking.current = None;
+                    asking.at += 1;
+                }
+                Now::Answer(_) => return Verdict::Refused,
+                Now::Wait => return Verdict::Pending,
+            }
+            continue;
+        }
+        let Some(&(pid, thread)) = asking.steps.get(asking.at) else {
+            return Verdict::Pass;
+        };
+        let started = with(|r| {
+            let timeout = r.hooks.iter().filter(|h| h.pid == pid && h.thread == thread && h.kind == asking.kind).map(|h| h.timeout_ms).min()?;
+            r.next += 1;
+            let id = r.next;
+            r.requests.push(Request {
+                id,
+                pid,
+                thread,
+                kind: asking.kind,
+                wparam: asking.wparam,
+                fields: asking.fields.clone(),
+                asker: asking.asker,
+                taken: false,
+                answer: None,
+            });
+            Some((id, now_ms + u64::from(timeout)))
+        });
+        match started {
+            Some(current) => {
+                asking.current = Some(current);
+                // Its thread waiting for messages takes the request.
+                crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_MESSAGES);
+                return Verdict::Pending;
+            }
+            // Unhooked (or gone) since: passed over.
+            None => asking.at += 1,
+        }
+    }
+}
+
+/// The asking was given up (its process ends): its request goes.
+pub fn abandon(asking: &Asking) {
+    if let Some((id, _)) = asking.current {
+        with(|r| r.requests.retain(|q| q.id != id));
+    }
+}
+
+/// Whether `thread` of `pid` has a request to take (it is to run: its
+/// message loop answers it).
+pub fn waits_for(pid: u32, thread: u32) -> bool {
+    pending() && with(|r| r.requests.iter().any(|q| q.pid == pid && q.thread == thread && !q.taken))
+}
+
+/// The calling thread's part, from its message loop (and wherever it
+/// delivers sent messages): each request for it, its low-level hooks of
+/// the kind called with the event's structure, the answer handed back.
+/// Whether it called any.
+pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    if !pending() {
+        return false;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let thread = memory.current_thread();
+    let mut served = false;
+    loop {
+        let request = with(|r| {
+            let request = r.requests.iter_mut().find(|q| q.pid == pid && q.thread == thread && !q.taken)?;
+            request.taken = true;
+            Some(request.clone())
+        });
+        let Some(request) = request else { return served };
+        served = true;
+        let answer = call(ctx, memory, &request);
+        with(|r| {
+            if let Some(q) = r.requests.iter_mut().find(|q| q.id == request.id) {
+                q.answer = Some(answer);
+            }
+        });
+        if request.asker != 0 {
+            crate::win32::kobj::wake(request.asker, crate::win32::kobj::KEY_MESSAGES);
+        }
+    }
+}
+
+/// The calling thread's hooks of the request's kind, with its structure:
+/// their answer.
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) -> u32 {
+    let layout = if request.kind == WH_KEYBOARD_LL { KBDLLHOOKSTRUCT } else { MSLLHOOKSTRUCT };
+    let at = crate::win32::user::scratch(ctx, 40);
+    if at == 0 {
+        return 0;
+    }
+    let view = crate::win32::x64::View::new(memory, &layout, at);
+    let last = request.fields.len() - 1;
+    for (index, &value) in request.fields.iter().enumerate() {
+        if index == last {
+            view.set_wide(memory, index, value);
+        } else {
+            view.set(memory, index, value as u32);
+        }
+    }
+    if std::env::var_os("OTW_TRACE_HOOKS").is_some() {
+        eprintln!("[hook] low-level {} w={:#x} {:?} on thread {}", request.kind, request.wparam, request.fields, request.thread);
+    }
+    let answer = crate::win32::user::call_hooks(ctx, memory, request.kind, 0, request.wparam, at).unwrap_or(0);
+    crate::win32::user::free_scratch(ctx, at);
+    answer
+}
+
+/// The process's input held while the hooks are asked (the headless
+/// runner's script, SendInput without a desktop): asked about in order,
+/// one at a time as the program's input runs out, each into the input
+/// once let go (gone when refused). The calling
+/// thread answers its own requests here. Whether any was let go or
+/// dropped.
+pub fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    if ctx.shared.borrow().gui.held.is_empty() {
+        return false;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let mut moved = false;
+    loop {
+        let (front, asking) = {
+            let mut shared = ctx.shared.borrow_mut();
+            // One event at a time, as the program takes its input.
+            if !shared.gui.input.is_empty() {
+                return moved;
+            }
+            let Some(&front) = shared.gui.held.front() else { return moved };
+            (front, shared.gui.held_asking.take())
+        };
+        let now = crate::win32::clock::uptime_ms();
+        let mut asking = match asking {
+            Some(asking) => asking,
+            None => match ask(&front.0, front.1, pid, now) {
+                Some(asking) => asking,
+                None => {
+                    let mut shared = ctx.shared.borrow_mut();
+                    shared.gui.held.pop_front();
+                    shared.gui.push_input(front.0);
+                    moved = true;
+                    continue;
+                }
+            },
+        };
+        let mut verdict = poll(&mut asking, now);
+        // Its own hooks: called here and now.
+        if verdict == Verdict::Pending && serve(ctx, memory) {
+            verdict = poll(&mut asking, crate::win32::clock::uptime_ms());
+        }
+        let mut shared = ctx.shared.borrow_mut();
+        match verdict {
+            Verdict::Pending => {
+                shared.gui.held_asking = Some(asking);
+                return moved;
+            }
+            Verdict::Pass => {
+                shared.gui.held.pop_front();
+                shared.gui.push_input(front.0);
+            }
+            Verdict::Refused => {
+                shared.gui.held.pop_front();
+            }
+        }
+        moved = true;
+    }
+}
+
+/// Input for this process (the script's, SendInput's): held while a hook
+/// is to be asked about it (or input is held before it), else straight
+/// into its input.
+pub fn hold_or_push(gui: &mut crate::win32::GuiState, event: RawInput, info: Info) {
+    if gui.held.is_empty() && !hooked(&event) {
+        gui.push_input(event);
+    } else {
+        gui.held.push_back((event, info));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    fn key(vk: u32, down: bool) -> RawInput {
+        RawInput::Key { vk, down, ch: None, origin: None }
+    }
+
+    #[test]
+    fn without_hooks_nothing_is_asked() {
+        let _desktop = TestDesktop::new();
+        assert!(!any());
+        assert_eq!(ask(&key(0x41, true), Info::default(), 1, 0), None);
+        assert_eq!(ask(&RawInput::Move { x: 1, y: 2 }, Info::default(), 1, 0), None);
+    }
+
+    /// Each thread with hooks of the kind is asked in turn, the most
+    /// recently hooked first; a nonzero answer ends it (refused), zeros
+    /// let it go on.
+    #[test]
+    fn threads_are_asked_newest_first_until_one_refuses() {
+        let _desktop = TestDesktop::new();
+        register(7, 70, 0x100, WH_KEYBOARD_LL, 1000);
+        register(8, 80, 0x200, WH_KEYBOARD_LL, 1000);
+        register(8, 81, 0x204, WH_MOUSE_LL, 1000);
+        assert!(ask(&RawInput::Layout { hkl: 0x409, flags: 0, from: 0 }, Info::default(), 0, 0).is_none());
+        let mut asking = ask(&key(0x41, true), Info::default(), 0, 5).expect("hooked");
+        assert_eq!(asking.steps, vec![(8, 80), (7, 70)]);
+        assert_eq!(poll(&mut asking, 5), Verdict::Pending);
+        // The request waits for thread 80 of process 8.
+        let first = with(|r| r.requests.clone());
+        assert_eq!((first.len(), first[0].pid, first[0].thread, first[0].wparam), (1, 8, 80, crate::win32::user::WM_KEYDOWN));
+        assert_eq!(poll(&mut asking, 6), Verdict::Pending);
+        with(|r| r.requests[0].answer = Some(0));
+        assert_eq!(poll(&mut asking, 7), Verdict::Pending, "then thread 70");
+        let second = with(|r| r.requests.clone());
+        assert_eq!((second.len(), second[0].thread), (1, 70));
+        with(|r| r.requests[0].answer = Some(1));
+        assert_eq!(poll(&mut asking, 8), Verdict::Refused);
+        assert!(with(|r| r.requests.is_empty()));
+
+        // All zero: it goes on.
+        let mut asking = ask(&key(0x41, false), Info::default(), 0, 9).unwrap();
+        for _ in 0..2 {
+            assert_eq!(poll(&mut asking, 9), Verdict::Pending);
+            with(|r| r.requests[0].answer = Some(0));
+        }
+        assert_eq!(poll(&mut asking, 10), Verdict::Pass);
+    }
+
+    /// LowLevelHooksTimeout: a thread that does not answer in time is
+    /// passed over (the event goes on) and its hooks of the kind are
+    /// removed; its late answer is dropped.
+    #[test]
+    fn a_hook_that_lets_its_time_pass_is_passed_over_and_removed() {
+        let _desktop = TestDesktop::new();
+        register(7, 70, 0x100, WH_KEYBOARD_LL, 300);
+        register(7, 70, 0x104, WH_MOUSE_LL, 300);
+        let mut asking = ask(&key(0x53, true), Info::default(), 0, 1000).unwrap();
+        assert_eq!(poll(&mut asking, 1000), Verdict::Pending);
+        assert_eq!(poll(&mut asking, 1299), Verdict::Pending);
+        assert_eq!(poll(&mut asking, 1300), Verdict::Pass);
+        assert!(!active(WH_KEYBOARD_LL), "removed");
+        assert!(active(WH_MOUSE_LL), "its other kind stays");
+        assert!(with(|r| r.requests.is_empty()));
+        assert_eq!(ask(&key(0x53, false), Info::default(), 0, 1400), None);
+    }
+
+    #[test]
+    fn a_hook_unhooked_or_its_process_gone_is_not_waited_for() {
+        let _desktop = TestDesktop::new();
+        register(7, 70, 0x100, WH_MOUSE_LL, 1000);
+        register(9, 90, 0x300, WH_MOUSE_LL, 1000);
+        let mut asking = ask(&RawInput::Move { x: 3, y: 4 }, Info::default(), 0, 0).unwrap();
+        assert_eq!(poll(&mut asking, 0), Verdict::Pending);
+        process_ended(9);
+        unregister(7, 0x100);
+        assert_eq!(poll(&mut asking, 1), Verdict::Pass);
+        assert!(!any());
+        register(7, 70, 0x100, WH_MOUSE_LL, 1000);
+        thread_ended(7, 70);
+        assert!(!any());
+
+        // The asking process ended: nobody waits for its request.
+        register(9, 90, 0x300, WH_MOUSE_LL, 1000);
+        let mut asking = ask(&RawInput::Move { x: 3, y: 4 }, Info::default(), 5, 0).unwrap();
+        assert_eq!(poll(&mut asking, 0), Verdict::Pending);
+        assert!(waits_for(9, 90) && !waits_for(9, 91));
+        process_ended(5);
+        assert!(!pending() && !waits_for(9, 90));
+    }
+
+    /// The structures: KBDLLHOOKSTRUCT's vkCode, scanCode, flags (UP,
+    /// ALTDOWN, EXTENDED, INJECTED), time, dwExtraInfo; MSLLHOOKSTRUCT's
+    /// point, mouseData (the wheel's delta), flags (INJECTED).
+    #[test]
+    fn the_structures_carry_flags_time_and_extra_info() {
+        let _desktop = TestDesktop::new();
+        let mut r = Registry::default();
+        let injected = Info { injected: true, time: 0, extra: 0x1234_5678_9ABC };
+        let (kind, wparam, fields) = describe(&mut r, &key(0x41, false), injected, 777).unwrap();
+        assert_eq!((kind, wparam), (WH_KEYBOARD_LL, crate::win32::user::WM_KEYUP));
+        assert_eq!(fields, vec![0x41, 0x1E, u64::from(LLKHF_UP | LLKHF_INJECTED), 777, 0x1234_5678_9ABC]);
+        // Alt down: WM_SYSKEYDOWN with LLKHF_ALTDOWN for it and the key after.
+        let (_, wparam, fields) = describe(&mut r, &key(0x12, true), Info { time: 5, ..Info::default() }, 777).unwrap();
+        assert_eq!((wparam, fields[2], fields[3]), (crate::win32::user::WM_SYSKEYDOWN, u64::from(LLKHF_ALTDOWN), 5));
+        let (_, wparam, fields) = describe(&mut r, &key(0x25, true), Info::default(), 1).unwrap();
+        assert_eq!((wparam, fields[2]), (crate::win32::user::WM_SYSKEYDOWN, u64::from(LLKHF_ALTDOWN | LLKHF_EXTENDED)));
+        describe(&mut r, &key(0x12, false), Info::default(), 1);
+        let (_, wparam, fields) = describe(&mut r, &key(0x25, true), Info::default(), 1).unwrap();
+        assert_eq!((wparam, fields[2]), (crate::win32::user::WM_KEYDOWN, u64::from(LLKHF_EXTENDED)));
+
+        let wheel = RawInput::Wheel { x: 50, y: 60, delta: -120, horizontal: false };
+        let (kind, wparam, fields) = describe(&mut r, &wheel, injected, 9).unwrap();
+        assert_eq!((kind, wparam), (WH_MOUSE_LL, crate::win32::user::WM_MOUSEWHEEL));
+        assert_eq!(fields, vec![50, 60, 0xFF88_0000, u64::from(LLMHF_INJECTED), 9, 0x1234_5678_9ABC]);
+        let (_, wparam, fields) = describe(&mut r, &RawInput::Button { x: 1, y: 2, button: 1, down: true }, Info::default(), 9).unwrap();
+        assert_eq!((wparam, fields[3]), (0x0204, 0));
+    }
+
+    #[test]
+    fn the_timeout_follows_the_registry_up_to_a_second() {
+        let _desktop = TestDesktop::new();
+        assert_eq!(timeout_of(None), 1000);
+        assert_eq!(timeout_of(Some(b"300\0")), 300);
+        assert_eq!(timeout_of(Some(b"5000\0")), 1000);
+        assert_eq!(timeout_of(Some(&200u32.to_le_bytes())), 200);
+        assert_eq!(timeout_of(Some(b"0\0")), 1000);
+    }
+
+    #[test]
+    fn sendinput_hands_the_desktop_its_events() {
+        let _desktop = TestDesktop::new();
+        inject([(key(0x41, true), Info { injected: true, ..Info::default() })]);
+        let taken = take_injected();
+        assert!(taken.iter().any(|(e, i)| *e == key(0x41, true) && i.injected));
+        assert!(!take_injected().iter().any(|(e, _)| *e == key(0x41, true)));
+    }
+}

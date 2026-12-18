@@ -16,6 +16,7 @@ use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::{Pointer, Shape};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::{shown_rects, top_level_at, WHEEL_DELTA, WS_CHILD};
+use otw_vm::win32::llhook::{self, Info};
 use otw_vm::win32::{KeyOrigin, RawInput, SharedState};
 
 use crate::io::{self, Input};
@@ -84,6 +85,23 @@ static BACKGROUND: otw_vm::platform::sync::Mutex<Vec<String>> = otw_vm::platform
 static UPDATER_RUNNING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Messages to show (title, text): how programs ended.
 static NOTICES: otw_vm::platform::sync::Mutex<Vec<(String, String)>> = otw_vm::platform::sync::Mutex::new(Vec::new());
+
+/// Input held while the low-level hooks are asked about it (#803): each
+/// event with the program it goes to (None: as `to_program` finds it),
+/// and the asking about the first.
+struct HeldInput {
+    queue: alloc::collections::VecDeque<(Option<u64>, RawInput, Info)>,
+    asking: Option<llhook::Asking>,
+}
+static HELD: otw_vm::platform::sync::Mutex<HeldInput> =
+    otw_vm::platform::sync::Mutex::new(HeldInput { queue: alloc::collections::VecDeque::new(), asking: None });
+
+/// Whether `HELD` has input (a look without its lock).
+static HOLDING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn trace_hooks() -> bool {
+    otw_vm::platform::env::var("OTW_TRACE_HOOKS").is_ok()
+}
 
 /// Why the desktop took a program's lock (counted for OTW_PROFILE's
 /// reports: `[desktop looks]`).
@@ -338,6 +356,8 @@ pub fn run(system: &System) -> ! {
     // Console programs get console windows on the desktop; drive C: has
     // the programs OTW carries out itself (the command prompt).
     otw_vm::win32::console::enable_windows();
+    // SendInput's events come here, routed as the hardware's (#803).
+    llhook::set_desktop();
     otw_vm::win32::crt::prepare_drive();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     // Updates of OTW's parts.
@@ -784,6 +804,16 @@ impl Desktop {
         self.follow_screen();
         self.follow_foreground();
         settle_owed((self.width, self.height));
+        // What programs typed and clicked (SendInput), as the keyboard's
+        // and the mouse's (#803); then the input the hooks let go.
+        for (event, info) in llhook::take_injected() {
+            if let RawInput::Move { x, y } = event {
+                self.input.pointer = (x.clamp(0, self.width - 1), y.clamp(0, self.height - 1));
+                self.dirty = true;
+            }
+            self.to_programs(None, event, info);
+        }
+        self.release_held();
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
@@ -1337,8 +1367,89 @@ impl Desktop {
     }
 
     /// Input for program `id` (by the desktop's id), wherever the
-    /// pointer is; once it gives its lock up, if it keeps it now (#563).
+    /// pointer is, once the low-level hooks let it go (#803).
     fn to_program_id(&self, id: u64, event: RawInput) {
+        self.to_programs(Some(id), event, Info::default());
+    }
+
+    /// Input for the program it goes to (`route_to_program`), once the
+    /// low-level hooks let it go (#803).
+    fn to_program(&self, event: RawInput) {
+        self.to_programs(None, event, Info::default());
+    }
+
+    /// Input for the programs: as Windows' raw input thread, the desktop
+    /// asks every program's WH_KEYBOARD_LL or WH_MOUSE_LL hooks (on the
+    /// threads that set them, `llhook`) before the event is anyone's,
+    /// holding it (and the input after it) meanwhile; a refused one is
+    /// gone for everyone. Without such a hook it goes at once.
+    fn to_programs(&self, id: Option<u64>, event: RawInput, info: Info) {
+        // (No hook and nothing held: one look at two counters.)
+        if !llhook::hooked(&event) && !HOLDING.load(Ordering::Acquire) {
+            self.route(id, event);
+            return;
+        }
+        {
+            let mut held = HELD.lock().unwrap();
+            HOLDING.store(true, Ordering::Release);
+            if held.queue.is_empty() && !llhook::hooked(&event) {
+                drop(held);
+                self.route(id, event);
+                return;
+            }
+            held.queue.push_back((id, event, info));
+        }
+        self.release_held();
+    }
+
+    fn route(&self, id: Option<u64>, event: RawInput) {
+        match id {
+            Some(id) => self.route_to_program_id(id, event),
+            None => self.route_to_program(event),
+        }
+    }
+
+    /// The held input the hooks have answered for (or whose time is up),
+    /// in order, routed or dropped; the first still waiting holds the rest.
+    fn release_held(&self) {
+        if !HOLDING.load(Ordering::Acquire) {
+            return;
+        }
+        loop {
+            let (id, event, verdict) = {
+                let mut held = HELD.lock().unwrap();
+                let Some(&(id, event, info)) = held.queue.front() else {
+                    HOLDING.store(false, Ordering::Release);
+                    return;
+                };
+                let now = otw_vm::win32::clock::uptime_ms();
+                let asking = held.asking.take().or_else(|| llhook::ask(&event, info, 0, now));
+                let verdict = match asking {
+                    None => llhook::Verdict::Pass,
+                    Some(mut asking) => {
+                        let verdict = llhook::poll(&mut asking, now);
+                        if verdict == llhook::Verdict::Pending {
+                            held.asking = Some(asking);
+                            return;
+                        }
+                        verdict
+                    }
+                };
+                held.queue.pop_front();
+                (id, event, verdict)
+            };
+            if trace_hooks() && verdict == llhook::Verdict::Refused {
+                log!("OTW kernel: [input] {event:?} refused by a low-level hook");
+            }
+            if verdict == llhook::Verdict::Pass {
+                self.route(id, event);
+            }
+        }
+    }
+
+    /// Input for program `id` (by the desktop's id), wherever the
+    /// pointer is; once it gives its lock up, if it keeps it now (#563).
+    fn route_to_program_id(&self, id: u64, event: RawInput) {
         let pid = {
             let running = RUNNING.lock().unwrap();
             if !matches!(event, RawInput::Key { .. }) {
@@ -1383,7 +1494,7 @@ impl Desktop {
     /// program whose lock is busy is found by its windows as the last
     /// frame showed them, and gets its input once it gives the lock up
     /// (#563).
-    fn to_program(&self, event: RawInput) {
+    fn route_to_program(&self, event: RawInput) {
         let at = match event {
             RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => Some((x, y)),
             RawInput::Key { .. } | RawInput::Layout { .. } => None,

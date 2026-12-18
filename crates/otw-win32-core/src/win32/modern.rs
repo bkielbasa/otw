@@ -32,6 +32,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" => 2,
+        "SendInput" => 3,
+        "keybd_event" => 4,
         "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
@@ -529,7 +531,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(set_layering(ctx, memory, args[0], layering))
         }
         "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" => ok(1),
-        "NotifyWinEvent" | "mouse_event" | "GetScrollBarInfo" => ok(0),
+        "NotifyWinEvent" | "GetScrollBarInfo" => ok(0),
+        // Input a program types and clicks: the low-level hooks see it
+        // injected (#803).
+        "SendInput" => ok(crate::win32::inputhook::send_input(ctx, memory, args[0], args[1], args[2])),
+        "keybd_event" => {
+            let extra = crate::win32::x64::whole(ctx, args[3]);
+            let key = crate::win32::inputhook::Injected::Key { vk: args[0] as u8 as u16, scan: args[1] as u8 as u16, flags: args[2] };
+            crate::win32::inputhook::inject(ctx, &[(key, 0, extra)]);
+            ok(0)
+        }
+        "mouse_event" => {
+            let extra = crate::win32::x64::whole(ctx, args[4]);
+            let mouse = crate::win32::inputhook::Injected::Mouse { dx: args[1] as i32, dy: args[2] as i32, data: args[3], flags: args[0] };
+            crate::win32::inputhook::inject(ctx, &[(mouse, 0, extra)]);
+            ok(0)
+        }
         // (window, screen DC, &position, &size, source DC, &source point,
         // colour key, &blend, flags)
         "UpdateLayeredWindow" => ok(update_layered(ctx, memory, &Layered {

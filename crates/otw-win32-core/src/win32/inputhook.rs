@@ -49,17 +49,6 @@ const MOUSEHOOKSTRUCTEX: crate::win32::x64::Layout = {
     use crate::win32::x64::F::{D, P};
     crate::win32::x64::Layout::new(&[D, D, P, D, P, D])
 };
-/// KBDLLHOOKSTRUCT (vkCode, scanCode, flags, time, dwExtraInfo).
-const KBDLLHOOKSTRUCT: crate::win32::x64::Layout = {
-    use crate::win32::x64::F::{D, P};
-    crate::win32::x64::Layout::new(&[D, D, D, D, P])
-};
-/// MSLLHOOKSTRUCT (pt, mouseData, flags, time, dwExtraInfo).
-const MSLLHOOKSTRUCT: crate::win32::x64::Layout = {
-    use crate::win32::x64::F::{D, P};
-    crate::win32::x64::Layout::new(&[D, D, D, D, D, P])
-};
-
 /// The hook a message taken from the input queue goes past: WH_KEYBOARD
 /// for a key's (not its characters, which TranslateMessage posts),
 /// WH_MOUSE for the mouse's, client or not.
@@ -279,88 +268,136 @@ pub fn move_size_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     refused
 }
 
-// ── WH_KEYBOARD_LL and WH_MOUSE_LL ───────────────────────────────────────
+// ── SendInput, keybd_event, mouse_event ──────────────────────────────────
 
-/// Whether the calling thread set a low-level hook of `kind`: the thread
-/// Windows calls one on (it sends it there). The hooks of the program's
-/// other threads are not called from here (#801's follow-up).
-fn low_level_hooked(gui: &GuiState, thread: u32, kind: i32) -> bool {
-    !gui.hooks.is_empty() && gui.hooks.iter().any(|h| h.kind == kind && h.proc_va != 0 && h.owner == thread)
+/// One INPUT of SendInput (or a keybd_event, a mouse_event call) as the
+/// raw input events it makes, in screen coordinates: the mouse's moves
+/// (MOUSEEVENTF_ABSOLUTE: 0..65535 across the screen, else relative to
+/// the cursor) before its buttons and wheel; a key with its character
+/// (KEYEVENTF_UNICODE: the character alone, VK_PACKET).
+pub fn injected_events(gui: &GuiState, input: Injected) -> Vec<RawInput> {
+    match input {
+        Injected::Key { vk, scan, flags } => {
+            let down = flags & 2 == 0; // KEYEVENTF_KEYUP
+            if flags & 4 != 0 {
+                // KEYEVENTF_UNICODE
+                return vec![RawInput::Key { vk: 0xE7, down, ch: down.then_some(u32::from(scan)), origin: None }];
+            }
+            let hkl = match gui.keyboard_layout {
+                0 => crate::win32::kbdlayout::current(),
+                hkl => hkl,
+            };
+            let vk = if vk == 0 && flags & 8 != 0 {
+                // KEYEVENTF_SCANCODE
+                crate::win32::kbdapi::map_virtual_key(hkl, u32::from(scan), 1) as u16
+            } else {
+                vk
+            };
+            if vk == 0 {
+                return Vec::new();
+            }
+            let ch = down.then(|| crate::win32::kbdapi::key_char_in(hkl, vk as u8, &gui.async_keys)).flatten().and_then(|c| c.ok()).map(u32::from);
+            vec![RawInput::Key { vk: u32::from(vk), down, ch, origin: None }]
+        }
+        Injected::Mouse { dx, dy, data, flags } => {
+            let (x, y) = if flags & 0x8000 != 0 {
+                let (w, h) = gui.screen;
+                ((dx as i64 * i64::from(w.max(1)) / 65536) as i32, (dy as i64 * i64::from(h.max(1)) / 65536) as i32)
+            } else {
+                (gui.cursor.0 + dx, gui.cursor.1 + dy)
+            };
+            let mut events = Vec::new();
+            if flags & 1 != 0 {
+                events.push(RawInput::Move { x, y });
+            }
+            for (bit, button, down) in [(0x2, 0, true), (0x4, 0, false), (0x8, 1, true), (0x10, 1, false), (0x20, 2, true), (0x40, 2, false)] {
+                if flags & bit != 0 {
+                    events.push(RawInput::Button { x, y, button, down });
+                }
+            }
+            for (bit, horizontal) in [(0x800, false), (0x1000, true)] {
+                if flags & bit != 0 {
+                    events.push(RawInput::Wheel { x, y, delta: data as i32, horizontal });
+                }
+            }
+            events
+        }
+    }
 }
 
-/// A raw input event, before it is anything (a message, a modal loop's
-/// input), past the calling thread's WH_KEYBOARD_LL or WH_MOUSE_LL hooks:
-/// whether one refused it (answered nonzero), and the event is gone, as
-/// if never typed or moved.
-pub fn low_level_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: &RawInput) -> bool {
-    let thread = memory.current_thread();
-    let (kind, wparam, values) = {
+/// A KEYBDINPUT or MOUSEINPUT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Injected {
+    Key { vk: u16, scan: u16, flags: u32 },
+    Mouse { dx: i32, dy: i32, data: u32, flags: u32 },
+}
+
+/// Type the events a program made (SendInput, keybd_event, mouse_event)
+/// as the keyboard's and the mouse's: the low-level hooks see them with
+/// their INJECTED flags, time and dwExtraInfo first (#803). With a
+/// desktop they go to it, which routes them as the hardware's (to the
+/// foreground program); else into this process's input.
+pub fn inject(ctx: &ApiContext, inputs: &[(Injected, u32, u64)]) {
+    let events: Vec<(RawInput, crate::win32::llhook::Info)> = {
         let shared = ctx.shared.borrow();
-        let gui = &shared.gui;
-        if gui.hooks.is_empty() {
-            return false;
-        }
-        let time = shared.ticks() as u32;
-        match *event {
-            RawInput::Key { vk, down, .. } => {
-                if !low_level_hooked(gui, thread, WH_KEYBOARD_LL) {
-                    return false;
-                }
-                let vk = vk & 0xFF;
-                let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk);
-                let alt = gui.async_keys[0x12] & 0x80 != 0 || (vk == 0x12 && down);
-                let ctrl = gui.async_keys[0x11] & 0x80 != 0;
-                let sys = (alt && !ctrl) || vk == 0x12 || vk == 0x79;
-                let message = match (down, sys) {
-                    (true, false) => user::WM_KEYDOWN,
-                    (false, false) => user::WM_KEYUP,
-                    (true, true) => user::WM_SYSKEYDOWN,
-                    (false, true) => user::WM_SYSKEYUP,
-                };
-                // LLKHF_EXTENDED, LLKHF_ALTDOWN, LLKHF_UP.
-                let flags = (lparam >> 24) & 1 | if alt { 0x20 } else { 0 } | if down { 0 } else { 0x80 };
-                (WH_KEYBOARD_LL, message, vec![vk, (lparam >> 16) & 0xFF, flags, time, 0])
-            }
-            RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => {
-                if !low_level_hooked(gui, thread, WH_MOUSE_LL) {
-                    return false;
-                }
-                let (message, data) = match *event {
-                    RawInput::Move { .. } => (user::WM_MOUSEMOVE, 0),
-                    RawInput::Button { button, down, .. } => (
-                        match (button, down) {
-                            (0, true) => 0x0201,
-                            (0, false) => 0x0202,
-                            (1, true) => 0x0204,
-                            (1, false) => 0x0205,
-                            (_, true) => 0x0207,
-                            (_, false) => 0x0208,
-                        },
-                        0,
-                    ),
-                    RawInput::Wheel { delta, horizontal, .. } => (
-                        if horizontal { user::WM_MOUSEHWHEEL } else { user::WM_MOUSEWHEEL },
-                        (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16,
-                    ),
-                    _ => unreachable!(),
-                };
-                (WH_MOUSE_LL, message, vec![x as u32, y as u32, data, 0, time, 0])
-            }
-            RawInput::Layout { .. } => return false,
-        }
+        inputs
+            .iter()
+            .flat_map(|&(input, time, extra)| {
+                let info = crate::win32::llhook::Info { injected: true, time, extra };
+                injected_events(&shared.gui, input).into_iter().map(move |event| (event, info))
+            })
+            .collect()
     };
-    let layout = if kind == WH_KEYBOARD_LL { KBDLLHOOKSTRUCT } else { MSLLHOOKSTRUCT };
-    let at = user::scratch(ctx, 32);
-    if at == 0 {
-        return false;
+    if events.is_empty() {
+        return;
     }
-    let view = crate::win32::x64::View::new(memory, &layout, at);
-    for (index, value) in values.into_iter().enumerate() {
-        view.set(memory, index, value);
+    if crate::win32::llhook::has_desktop() {
+        crate::win32::llhook::inject(events);
+        return;
     }
-    let refused = call_hooks(ctx, memory, kind, HC_ACTION, wparam, at).is_some_and(|r| r != 0);
-    user::free_scratch(ctx, at);
-    refused
+    let mut shared = ctx.shared.borrow_mut();
+    for (event, info) in events {
+        crate::win32::llhook::hold_or_push(&mut shared.gui, event, info);
+    }
+    drop(shared);
+    crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+}
+
+/// SendInput(count, inputs, size): the number of INPUTs typed (0 for a
+/// size that is not INPUT's, ERROR_INVALID_PARAMETER).
+pub fn send_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, at: u32, size: u32) -> u32 {
+    let x64 = memory.ptr_size() == 8;
+    let expected = if x64 { 40 } else { 28 };
+    if size != expected || at == 0 {
+        ctx.shared.borrow_mut().last_error = 87;
+        return 0;
+    }
+    let base = if x64 { 8 } else { 4 };
+    let mut inputs = Vec::new();
+    for i in 0..count.min(4096) {
+        let Some(bytes) = memory.read_bytes(at + i * size, size as usize) else { break };
+        let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+        let u16_at = |o: usize| u16::from_le_bytes(bytes[o..o + 2].try_into().unwrap());
+        let ptr_at = |o: usize| if x64 { u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap()) } else { u64::from(u32_at(o)) };
+        match u32_at(0) {
+            // INPUT_MOUSE: dx, dy, mouseData, dwFlags, time, dwExtraInfo.
+            0 => inputs.push((
+                Injected::Mouse { dx: u32_at(base) as i32, dy: u32_at(base + 4) as i32, data: u32_at(base + 8), flags: u32_at(base + 12) },
+                u32_at(base + 16),
+                ptr_at(if x64 { base + 24 } else { base + 20 }),
+            )),
+            // INPUT_KEYBOARD: wVk, wScan, dwFlags, time, dwExtraInfo.
+            1 => inputs.push((
+                Injected::Key { vk: u16_at(base), scan: u16_at(base + 2), flags: u32_at(base + 4) },
+                u32_at(base + 8),
+                ptr_at(if x64 { base + 16 } else { base + 12 }),
+            )),
+            // INPUT_HARDWARE: nothing OTW types.
+            _ => {}
+        }
+    }
+    inject(ctx, &inputs);
+    count
 }
 
 #[cfg(test)]
@@ -545,10 +582,11 @@ mod tests {
     /// allocated.
     #[test]
     fn without_hooks_input_goes_through_untouched() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
         let ctx = with_window(1);
         let gui = &ctx.shared.borrow().gui;
         assert!(!input_hooked(gui, 1, user::WM_KEYDOWN));
-        assert!(!low_level_hooked(gui, 1, WH_KEYBOARD_LL));
+        assert!(!crate::win32::llhook::any());
         assert_eq!(input_hook_kind(user::WM_CHAR), None, "characters are posted, not input");
         assert_eq!(input_hook_kind(user::WM_MOUSEWHEEL), Some(WH_MOUSE));
         assert_eq!(input_hook_kind(0x00A9), Some(WH_MOUSE), "WM_NCMBUTTONDBLCLK");
@@ -643,39 +681,115 @@ mod tests {
         assert!(move_size_refused(&ctx, &mut memory, 0x10, rect));
     }
 
-    /// #801: raw input goes past the low-level hooks the thread taking it
-    /// set (WH_KEYBOARD_LL: the key's message and a KBDLLHOOKSTRUCT;
-    /// WH_MOUSE_LL: the mouse's and an MSLLHOOKSTRUCT); a nonzero answer
-    /// drops the event before it is a message. Another thread's are not
-    /// called from here.
+    /// #801, #803: raw input goes past the low-level hooks before it is
+    /// a message (WH_KEYBOARD_LL: the key's message and a
+    /// KBDLLHOOKSTRUCT; WH_MOUSE_LL: the mouse's and an MSLLHOOKSTRUCT);
+    /// a nonzero answer drops the event before it is a message.
     #[test]
     fn raw_input_goes_past_the_low_level_hooks() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
         let thread = 4120;
         let ctx = with_window(thread);
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
         let mut memory = Hooks { thread, ..Default::default() };
         set_hook(&ctx, &mut memory, WH_KEYBOARD_LL, KEYS, 0);
         set_hook(&ctx, &mut memory, WH_MOUSE_LL, MOUSE, 0);
-        let up = RawInput::Key { vk: 0x41, down: false, ch: None, origin: None };
-        assert!(!low_level_refused(&ctx, &mut memory, &up));
+        let hold = |event: RawInput| crate::win32::llhook::hold_or_push(&mut ctx.shared.borrow_mut().gui, event, Default::default());
+        hold(RawInput::Key { vk: 0x41, down: false, ch: None, origin: None });
+        hold(RawInput::Wheel { x: 50, y: 60, delta: -120, horizontal: false });
+        assert!(ctx.shared.borrow().gui.input.is_empty(), "held for the hooks");
+        // Asked one at a time, as the thread takes its input.
+        call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]);
+        assert_eq!(memory.calls.len(), 1);
+        while call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {}
         let (func, args, structure) = memory.calls[0].clone();
         assert_eq!((func, args[0], args[1]), (KEYS, HC_ACTION, user::WM_KEYUP));
         assert_eq!((u32_at(&structure, 0), u32_at(&structure, 8) & 0x80), (0x41, 0x80), "vkCode, LLKHF_UP");
-        assert!(!low_level_refused(&ctx, &mut memory, &RawInput::Wheel { x: 50, y: 60, delta: -120, horizontal: false }));
         let (func, args, structure) = memory.calls[1].clone();
         assert_eq!((func, args[1]), (MOUSE, user::WM_MOUSEWHEEL));
         assert_eq!((0..3).map(|i| u32_at(&structure, i * 4)).collect::<Vec<_>>(), vec![50, 60, 0xFF88_0000]);
 
         // Refused: PeekMessage finds nothing, and the key never was.
         memory.answers.insert(KEYS, 1);
-        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(u32::from(b'a')), origin: None });
+        hold(RawInput::Key { vk: 0x41, down: true, ch: Some(u32::from(b'a')), origin: None });
         assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 0);
         assert!(ctx.shared.borrow().gui.queue.is_empty() && ctx.shared.borrow().gui.pending_chars.is_empty());
+        assert!(ctx.shared.borrow().gui.held.is_empty());
+    }
 
-        // Another thread taking input: its hooks only.
-        let mut other = Hooks { thread: thread + 4, ..Default::default() };
-        assert!(!low_level_refused(&ctx, &mut other, &up));
-        assert!(other.calls.is_empty());
+    /// #803: a low-level hook set by another thread of the program is
+    /// called on that thread, as its message loop runs: the input waits
+    /// for it, the window's thread finds nothing meanwhile.
+    #[test]
+    fn a_low_level_hook_is_called_on_the_thread_that_set_it() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
+        let thread = 4120;
+        let hooker = 4124;
+        let ctx = with_window(thread);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        let mut memory = Hooks { thread, ..Default::default() };
+        let mut other = Hooks { thread: hooker, ..Default::default() };
+        set_hook(&ctx, &mut other, WH_KEYBOARD_LL, KEYS, 0);
+        crate::win32::llhook::hold_or_push(&mut ctx.shared.borrow_mut().gui, RawInput::Key { vk: 0x52, down: true, ch: Some(u32::from(b'r')), origin: None }, Default::default());
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 0, "held");
+        assert!(memory.calls.is_empty(), "not called on the window's thread");
+        // The hook's thread looks for messages: its hook runs there.
+        call(&ctx, &mut other, "PeekMessageA", &[MSG, 0, 0, 0, 1]);
+        assert_eq!(other.calls_to(KEYS), vec![vec![HC_ACTION, user::WM_KEYDOWN, other.calls[0].1[2]]]);
+        assert_eq!(call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 1, "let go");
+        assert_eq!(user::read_message(&mut memory, MSG).message, user::WM_KEYDOWN);
+    }
+
+    /// #803: SendInput's and keybd_event's keys come to the low-level
+    /// hooks LLKHF_INJECTED with their dwExtraInfo (INPUT in the 32-bit
+    /// layout, 28 bytes), then to the window.
+    #[test]
+    fn sendinput_keys_reach_the_hooks_injected() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
+        let thread = 4120;
+        let ctx = with_window(thread);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        let mut memory = Hooks { thread, ..Default::default() };
+        set_hook(&ctx, &mut memory, WH_KEYBOARD_LL, KEYS, 0);
+        const INPUTS: u32 = 0x20_0000;
+        let mut input = vec![0u8; 56];
+        for (i, flags) in [(0usize, 0u32), (28, 2)] {
+            input[i] = 1; // INPUT_KEYBOARD
+            input[i + 4] = 0x4A; // wVk
+            input[i + 8..i + 12].copy_from_slice(&flags.to_le_bytes());
+            input[i + 16..i + 20].copy_from_slice(&0x5A5Au32.to_le_bytes());
+        }
+        memory.write_bytes(INPUTS, &input);
+        assert_eq!(call(&ctx, &mut memory, "SendInput", &[2, INPUTS, 28]), 2);
+        assert_eq!(call(&ctx, &mut memory, "SendInput", &[1, INPUTS, 40]), 0, "not INPUT's size");
+        call(&ctx, &mut memory, "keybd_event", &[0x4B, 0, 0, 0x77]);
+        let mut keys = Vec::new();
+        while call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {
+            let message = user::read_message(&mut memory, MSG);
+            if message.message == user::WM_KEYDOWN {
+                keys.push(message.wparam);
+            }
+        }
+        assert_eq!(keys, vec![0x4A, 0x4B]);
+        let seen: Vec<(u32, u32, u32)> =
+            memory.calls.iter().filter(|c| c.0 == KEYS).map(|c| (u32_at(&c.2, 0), u32_at(&c.2, 8), u32_at(&c.2, 16))).collect();
+        assert_eq!(seen, vec![(0x4A, 0x10, 0x5A5A), (0x4A, 0x90, 0x5A5A), (0x4B, 0x10, 0x77)]);
+    }
+
+    /// mouse_event's and SendInput's mouse: relative moves from the
+    /// cursor, absolute ones in 0..65535 across the screen, then buttons
+    /// and the wheel at that point.
+    #[test]
+    fn injected_mouse_input_is_placed_as_windows_does() {
+        let mut gui = GuiState::default();
+        gui.screen = (800, 600);
+        gui.cursor = (10, 20);
+        let relative = injected_events(&gui, Injected::Mouse { dx: 5, dy: -5, data: 0, flags: 0x1 | 0x8 });
+        assert_eq!(relative, vec![RawInput::Move { x: 15, y: 15 }, RawInput::Button { x: 15, y: 15, button: 1, down: true }]);
+        let absolute = injected_events(&gui, Injected::Mouse { dx: 32768, dy: 32768, data: (-120i32) as u32, flags: 0x8001 | 0x800 });
+        assert_eq!(absolute, vec![RawInput::Move { x: 400, y: 300 }, RawInput::Wheel { x: 400, y: 300, delta: -120, horizontal: false }]);
+        let unicode = injected_events(&gui, Injected::Key { vk: 0, scan: 0x17C, flags: 4 });
+        assert_eq!(unicode, vec![RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None }]);
     }
 
     /// A WH_MSGFILTER answer that takes Escape's press, as HOOKS.EXE's.

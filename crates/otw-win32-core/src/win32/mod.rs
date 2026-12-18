@@ -80,6 +80,7 @@ pub mod kbdapi;
 pub mod kbdlayout;
 pub mod keystate;
 pub mod inputhook;
+pub mod llhook;
 pub mod kobj;
 /// Windows shell links (`.LNK`): MSI's shortcuts and the shell's.
 pub mod lnk;
@@ -976,6 +977,11 @@ pub struct GuiState {
     /// When `input` last went from empty to not (how long input waits
     /// for the program, `input_delay_take`).
     pub input_since: Option<std::time::Instant>,
+    /// Input held while the low-level hooks are asked about it (#803):
+    /// the script's and SendInput's, without a desktop to hold it.
+    pub held: VecDeque<(RawInput, crate::win32::llhook::Info)>,
+    /// The asking about `held`'s first.
+    pub held_asking: Option<crate::win32::llhook::Asking>,
     /// When the last input came (GetTickCount's milliseconds).
     pub last_input: u64,
     /// Last known cursor position in screen coordinates.
@@ -1157,6 +1163,8 @@ impl Default for GuiState {
             sending_here: 0,
             input: VecDeque::new(),
             input_since: None,
+            held: VecDeque::new(),
+            held_asking: None,
             last_input: 0,
             cursor: (0, 0),
             keys: vec![0; 256],

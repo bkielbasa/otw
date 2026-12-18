@@ -666,6 +666,8 @@ impl Kernel {
         }
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
+        // Its low-level hooks go; nobody waits for them (#803).
+        crate::win32::llhook::process_ended(pid);
         self.embed.process_ended(pid);
         self.windows.retain(|_, (owner, _)| *owner != pid);
         self.top_levels.retain(|w| w.pid != pid);
