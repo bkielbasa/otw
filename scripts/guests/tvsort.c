@@ -1,0 +1,399 @@
+/* TVSORT.EXE (64-bit) and TVSORT32.EXE (32-bit): tree views that sort
+ * their items, as programs make them (#724).
+ *
+ * Its window (a popup "TVSORT" at (40, 40), 300 x 280) holds a tree view
+ * at (0, 0), 300 x 270: "Fruit" with "pear", "Apple", "banana" (its
+ * children "z" and "a"), "apple", "0" and "cherry" added last each, then
+ * "Animals" with "cat". Fruit and banana are expanded, banana selected.
+ * Each item's lParam is a key (above 4 GiB in the 64-bit build: its high
+ * half must come back to the callback whole). It writes:
+ * - "before TREE", the tree depth first ("Fruit(pear Apple ...)");
+ * - "children R: TREE" after TVM_SORTCHILDREN(TRUE, Fruit): lstrcmpiW's
+ *   order of Fruit's children only (banana's keep theirs, fRecurse or
+ *   not); "caret NAME": the selection stayed on banana;
+ *   "roots R: TREE" after TVM_SORTCHILDREN(FALSE, TVI_ROOT); "leaf R":
+ *   an item without children;
+ * - "tvisort TREE" after "kiwi" and "apple" inserted with TVI_SORT
+ *   (lstrcmpW: "apple" goes before "Apple");
+ * - "cb R BAD: TREE" after TVM_SORTCHILDRENCB of Fruit by the keys down
+ *   (lParamSort -1, widened too) and "cb R BAD: TREE" up; BAD counts the
+ *   calls whose lParams or lParamSort came back cut;
+ * - with a hidden tree of 20 children (keys 0..19) sorted by callbacks
+ *   that do not order: "always R N SUM" (answering 1), "random R N SUM"
+ *   (a running counter), "nested R INNER N" (sorting again from inside:
+ *   INNER is FALSE), "deleting R N" (a child deleted meanwhile: FALSE);
+ *   SUM is the keys' sum, 190 while no child is lost;
+ * - "at NAME X Y": where on the screen banana's and cherry's labels are
+ *   (TVM_GETITEMRECT), for the test to look and click;
+ * - "selected NAME" on TVN_SELCHANGED.
+ * Escape closes it: "final TREE". */
+#include "win.h"
+
+typedef struct { HWND hwndFrom; UINT_PTR idFrom; UINT code; } NMHDR;
+typedef void *HTREEITEM;
+typedef struct {
+    UINT mask;
+    HTREEITEM hItem;
+    UINT state, stateMask;
+    char *pszText;
+    int cchTextMax, iImage, iSelectedImage, cChildren;
+    LPARAM lParam;
+} TVITEMA;
+typedef struct {
+    HTREEITEM hParent, hInsertAfter;
+    TVITEMA item;
+    int iIntegral; /* TVITEMEX's tail: the union's size */
+    UINT uStateEx;
+    HWND hwnd;
+    int iExpandedImage, iReserved;
+} TVINSERTSTRUCTA;
+typedef struct { NMHDR hdr; UINT action; TVITEMA itemOld, itemNew; POINT ptDrag; } NMTREEVIEWA;
+typedef struct { NMHDR hdr; WORD wVKey; UINT flags; } NMTVKEYDOWN;
+typedef int(WINAPI *PFNTVCOMPARE)(LPARAM, LPARAM, LPARAM);
+typedef struct { HTREEITEM hParent; PFNTVCOMPARE lpfnCompare; LPARAM lParam; } TVSORTCB;
+typedef struct { DWORD dwSize, dwICC; } INITCOMMONCONTROLSEX;
+
+IMPORT BOOL WINAPI InitCommonControlsEx(const INITCOMMONCONTROLSEX *);
+IMPORT LRESULT WINAPI SendMessageA(HWND, UINT, WPARAM, LPARAM);
+IMPORT BOOL WINAPI DestroyWindow(HWND);
+IMPORT HANDLE WINAPI GetStdHandle(DWORD);
+IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
+IMPORT HWND WINAPI SetFocus(HWND);
+IMPORT BOOL WINAPI ClientToScreen(HWND, POINT *);
+
+#define WS_POPUP 0x80000000
+#define WS_CHILD 0x40000000
+#define WM_CREATE 0x0001
+#define WM_NOTIFY 0x004E
+#define WM_KEYDOWN 0x0100
+#define VK_ESCAPE 0x1B
+#define COLOR_BTNFACE 15
+
+#define TVS_HASBUTTONS 0x1
+#define TVS_HASLINES 0x2
+#define TVS_LINESATROOT 0x4
+#define TVS_SHOWSELALWAYS 0x20
+#define TVIF_TEXT 0x1
+#define TVIF_PARAM 0x4
+#define TVI_ROOT ((HTREEITEM)(UINT_PTR)-0x10000)
+#define TVI_LAST ((HTREEITEM)(UINT_PTR)-0xFFFE)
+#define TVI_SORT ((HTREEITEM)(UINT_PTR)-0xFFFD)
+#define TVE_EXPAND 2
+#define TVGN_ROOT 0
+#define TVGN_NEXT 1
+#define TVGN_CHILD 4
+#define TVGN_CARET 9
+#define TVM_INSERTITEMA 0x1100
+#define TVM_DELETEITEM 0x1101
+#define TVM_EXPAND 0x1102
+#define TVM_GETITEMRECT 0x1104
+#define TVM_GETCOUNT 0x1105
+#define TVM_GETNEXTITEM 0x110A
+#define TVM_SELECTITEM 0x110B
+#define TVM_GETITEMA 0x110C
+#define TVM_SORTCHILDREN 0x1113
+#define TVM_SORTCHILDRENCB 0x1115
+#define TVN_SELCHANGEDA (-402)
+#define TVN_KEYDOWN (-412)
+
+#ifdef _WIN64
+#define HIGH ((LPARAM)1 << 40)
+#else
+#define HIGH 0
+#endif
+
+void *memset(void *d, int c, UINT_PTR n) {
+    BYTE *p = d;
+    while (n--) *p++ = (BYTE)c;
+    return d;
+}
+void *memcpy(void *d, const void *s, UINT_PTR n) {
+    BYTE *p = d;
+    const BYTE *q = s;
+    while (n--) *p++ = *q++;
+    return d;
+}
+
+static HWND window, tree, chaos;
+static char line[1024];
+static int used;
+
+static void put(const char *text) {
+    while (*text && used < (int)sizeof line - 2) line[used++] = *text++;
+}
+
+static void put_int(int value) {
+    char digits[12];
+    int n = 0;
+    unsigned magnitude = value < 0 ? 0u - (unsigned)value : (unsigned)value;
+    if (value < 0) put("-");
+    do {
+        digits[n++] = (char)('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude);
+    while (n) {
+        char c[2] = {digits[--n], 0};
+        put(c);
+    }
+}
+
+static void flush(void) {
+    line[used++] = '\n';
+    DWORD written;
+    WriteFile(GetStdHandle((DWORD)-11), line, (DWORD)used, &written, 0);
+    used = 0;
+}
+
+static HTREEITEM next(HWND t, int how, HTREEITEM item) {
+    return (HTREEITEM)SendMessageA(t, TVM_GETNEXTITEM, how, (LPARAM)item);
+}
+
+static void text_of(HWND t, HTREEITEM item, char *buffer, int size) {
+    TVITEMA tv;
+    memset(&tv, 0, sizeof tv);
+    tv.mask = TVIF_TEXT;
+    tv.hItem = item;
+    tv.pszText = buffer;
+    tv.cchTextMax = size;
+    buffer[0] = 0;
+    SendMessageA(t, TVM_GETITEMA, 0, (LPARAM)&tv);
+}
+
+static LPARAM param_of(HWND t, HTREEITEM item) {
+    TVITEMA tv;
+    memset(&tv, 0, sizeof tv);
+    tv.mask = TVIF_PARAM;
+    tv.hItem = item;
+    SendMessageA(t, TVM_GETITEMA, 0, (LPARAM)&tv);
+    return tv.lParam;
+}
+
+/* "NAME(CHILD CHILD(...)) NAME": the items from `first` on, depth first. */
+static void put_items(HWND t, HTREEITEM first) {
+    for (HTREEITEM item = first; item; item = next(t, TVGN_NEXT, item)) {
+        char text[64];
+        text_of(t, item, text, sizeof text);
+        if (item != first) put(" ");
+        put(text);
+        HTREEITEM child = next(t, TVGN_CHILD, item);
+        if (child) {
+            put("(");
+            put_items(t, child);
+            put(")");
+        }
+    }
+}
+
+static void put_tree(const char *word, int result) {
+    put(word);
+    if (result != -99) {
+        put(" ");
+        put_int(result);
+        put(":");
+    }
+    put(" ");
+    put_items(tree, next(tree, TVGN_ROOT, 0));
+    flush();
+}
+
+static HTREEITEM insert(HWND t, HTREEITEM parent, HTREEITEM after, char *text, int key) {
+    TVINSERTSTRUCTA ins;
+    memset(&ins, 0, sizeof ins);
+    ins.hParent = parent;
+    ins.hInsertAfter = after;
+    ins.item.mask = TVIF_TEXT | TVIF_PARAM;
+    ins.item.pszText = text;
+    ins.item.lParam = HIGH | key;
+    return (HTREEITEM)SendMessageA(t, TVM_INSERTITEMA, 0, (LPARAM)&ins);
+}
+
+static int bad, calls;
+
+/* By the keys; lParamSort is the way (1 or -1) with HIGH. */
+static int WINAPI by_key(LPARAM a, LPARAM b, LPARAM way) {
+    if ((a & ~(LPARAM)0xFFFF) != HIGH || (b & ~(LPARAM)0xFFFF) != HIGH || (way & ~(LPARAM)0xFFFF) != HIGH) bad++;
+    int x = (int)(a & 0xFFFF), y = (int)(b & 0xFFFF), w = (way & 0xFFFF) == 1 ? 1 : -1;
+    return w * (x - y);
+}
+
+static int sort_cb(HWND t, HTREEITEM parent, PFNTVCOMPARE compare, LPARAM sort) {
+    TVSORTCB cb = {parent, compare, sort};
+    return (int)SendMessageA(t, TVM_SORTCHILDRENCB, 0, (LPARAM)&cb);
+}
+
+static int WINAPI always_after(LPARAM a, LPARAM b, LPARAM unused) {
+    calls++;
+    return 1;
+}
+static int WINAPI counter(LPARAM a, LPARAM b, LPARAM unused) {
+    calls++;
+    return calls % 3 - 1;
+}
+static HTREEITEM chaos_parent;
+static int inner = -2;
+static int WINAPI nested(LPARAM a, LPARAM b, LPARAM unused) {
+    if (inner == -2) inner = sort_cb(chaos, chaos_parent, always_after, 0);
+    return (int)((a & 0xFFFF) - (b & 0xFFFF));
+}
+static int WINAPI deleting(LPARAM a, LPARAM b, LPARAM unused) {
+    if (++calls == 3) SendMessageA(chaos, TVM_DELETEITEM, 0, (LPARAM)next(chaos, TVGN_CHILD, chaos_parent));
+    return (int)((a & 0xFFFF) - (b & 0xFFFF));
+}
+
+/* "WORD R N SUM": a sort's result, the children's count and keys' sum. */
+static void say_chaos(const char *word, int result) {
+    int count = 0, sum = 0;
+    for (HTREEITEM item = next(chaos, TVGN_CHILD, chaos_parent); item; item = next(chaos, TVGN_NEXT, item)) {
+        count++;
+        sum += (int)(param_of(chaos, item) & 0xFFFF);
+    }
+    put(word);
+    put(" ");
+    put_int(result);
+    put(" ");
+    put_int(count);
+    put(" ");
+    put_int(sum);
+    flush();
+}
+
+static void say_at(HTREEITEM item) {
+    RECT r;
+    *(HTREEITEM *)&r = item;
+    SendMessageA(tree, TVM_GETITEMRECT, 1, (LPARAM)&r);
+    POINT p = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+    ClientToScreen(tree, &p);
+    char text[64];
+    text_of(tree, item, text, sizeof text);
+    put("at ");
+    put(text);
+    put(" ");
+    put_int(p.x);
+    put(" ");
+    put_int(p.y);
+    flush();
+}
+
+static void create(void) {
+    INITCOMMONCONTROLSEX icc = {sizeof icc, 0x2}; /* ICC_TREEVIEW_CLASSES */
+    InitCommonControlsEx(&icc);
+    tree = CreateWindowExA(0, "SysTreeView32", "", WS_CHILD | WS_VISIBLE | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, 0, 0, 300, 270, window, (HMENU)1, GetModuleHandleA(0), 0);
+    HTREEITEM fruit = insert(tree, TVI_ROOT, TVI_LAST, "Fruit", 0), banana = 0, cherry = 0;
+    static struct { char *name; int key; } fruits[] = {{"pear", 6}, {"Apple", 2}, {"banana", 3}, {"apple", 1}, {"0", 7}, {"cherry", 4}};
+    for (int i = 0; i < 6; i++) {
+        HTREEITEM item = insert(tree, fruit, TVI_LAST, fruits[i].name, fruits[i].key);
+        if (i == 2) banana = item;
+        if (i == 5) cherry = item;
+    }
+    insert(tree, banana, TVI_LAST, "z", 2);
+    insert(tree, banana, TVI_LAST, "a", 1);
+    HTREEITEM animals = insert(tree, TVI_ROOT, TVI_LAST, "Animals", 0);
+    insert(tree, animals, TVI_LAST, "cat", 0);
+    SendMessageA(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)fruit);
+    SendMessageA(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)banana);
+    SendMessageA(tree, TVM_SELECTITEM, TVGN_CARET, (LPARAM)banana);
+    put_tree("before", -99);
+
+    put_tree("children", (int)SendMessageA(tree, TVM_SORTCHILDREN, 1, (LPARAM)fruit));
+    char text[64];
+    text_of(tree, next(tree, TVGN_CARET, 0), text, sizeof text);
+    put("caret ");
+    put(text);
+    flush();
+    put_tree("roots", (int)SendMessageA(tree, TVM_SORTCHILDREN, 0, (LPARAM)TVI_ROOT));
+    put("leaf ");
+    put_int((int)SendMessageA(tree, TVM_SORTCHILDREN, 0, (LPARAM)cherry));
+    flush();
+
+    insert(tree, fruit, TVI_SORT, "kiwi", 5);
+    insert(tree, fruit, TVI_SORT, "apple", 8);
+    put_tree("tvisort", -99);
+
+    bad = 0;
+    int result = sort_cb(tree, fruit, by_key, HIGH | 0xFFFF);
+    put("cb ");
+    put_int(bad);
+    put_tree("", result);
+    bad = 0;
+    result = sort_cb(tree, fruit, by_key, HIGH | 1);
+    put("cb ");
+    put_int(bad);
+    put_tree("", result);
+    text_of(tree, next(tree, TVGN_CARET, 0), text, sizeof text);
+    put("caret ");
+    put(text);
+    flush();
+
+    chaos = CreateWindowExA(0, "SysTreeView32", "", WS_CHILD, 0, 0, 100, 100, window, (HMENU)2, GetModuleHandleA(0), 0);
+    chaos_parent = insert(chaos, TVI_ROOT, TVI_LAST, "p", 0);
+    for (int i = 0; i < 20; i++) insert(chaos, chaos_parent, TVI_LAST, "x", i);
+    calls = 0;
+    say_chaos("always", sort_cb(chaos, chaos_parent, always_after, 0));
+    calls = 0;
+    say_chaos("random", sort_cb(chaos, chaos_parent, counter, 0));
+    result = sort_cb(chaos, chaos_parent, nested, 0);
+    put("nested ");
+    put_int(result);
+    put(" ");
+    put_int(inner);
+    put(" ");
+    put_int((int)SendMessageA(chaos, TVM_GETCOUNT, 0, 0));
+    flush();
+    calls = 0;
+    result = sort_cb(chaos, chaos_parent, deleting, 0);
+    put("deleting ");
+    put_int(result);
+    put(" ");
+    put_int((int)SendMessageA(chaos, TVM_GETCOUNT, 0, 0));
+    flush();
+
+    say_at(banana);
+    say_at(cherry);
+    SetFocus(tree);
+}
+
+static LRESULT WINAPI proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    switch (msg) {
+    case WM_CREATE:
+        window = hwnd;
+        create();
+        return 0;
+    case WM_NOTIFY: {
+        NMHDR *nm = (NMHDR *)lparam;
+        if (nm->hwndFrom == tree && (int)nm->code == TVN_SELCHANGEDA) {
+            char text[64];
+            text_of(tree, ((NMTREEVIEWA *)nm)->itemNew.hItem, text, sizeof text);
+            put("selected ");
+            put(text);
+            flush();
+        }
+        if ((int)nm->code == TVN_KEYDOWN && ((NMTVKEYDOWN *)nm)->wVKey == VK_ESCAPE) DestroyWindow(hwnd);
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wparam == VK_ESCAPE) DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        put_tree("final", -99);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wparam, lparam);
+}
+
+void start(void) {
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = proc;
+    wc.hInstance = GetModuleHandleA(0);
+    wc.hbrBackground = (HBRUSH)(UINT_PTR)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = "OtwTvSort";
+    RegisterClassA(&wc);
+    CreateWindowExA(0, "OtwTvSort", "TVSORT", WS_POPUP | WS_VISIBLE, 40, 40, 300, 280, 0, 0, wc.hInstance, 0);
+    MSG msg;
+    while (GetMessageA(&msg, 0, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    ExitProcess(0);
+}

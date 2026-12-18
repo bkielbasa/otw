@@ -62,6 +62,7 @@ notepadnext_setup_user	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
 notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
 olepic_guest	otw-win32-com	not traced (scripts/guests/olepic.c, #623, #625): oleaut32 CreateDispTypeInfo/CreateStdDispatch (the core), OleLoadPicture and IPicture in otw-win32-com
 paint_alloc	-	core only
+tvsort_guest	otw-win32-comctl	not traced (scripts/guests/tvsort.c, #724): its tree views sorted by TVM_SORTCHILDREN(CB) and TVI_SORT
 vcredist_keys	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 18827/16, gdiplus 8/8, msi 1276/15
 vcredist_setup	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 56481/16, gdiplus 24/8, msi 2308/15
 vcredist_x86	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	not traced (vc_redist.x86 and .x64 side by side, #37, #465): as vcredist_setup, Burn and Windows Installer
