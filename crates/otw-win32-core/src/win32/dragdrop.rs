@@ -1220,6 +1220,8 @@ struct Drag {
     /// (DSH_ALLOWDROPDESCRIPTIONTEXT), and the description shown (#710).
     describes: bool,
     described: Option<DropDescription>,
+    /// The program's pointer before the drag, given back when it ends.
+    cursor: u32,
 }
 
 static SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -1369,11 +1371,26 @@ impl Drag {
         }
     }
 
+    /// The drag is over for the pointer (as ole32's drag_end releases the
+    /// capture before it calls Drop, and the target helper's Drop hides
+    /// the image): no drag image, the program's own pointer, the mouse
+    /// and keyboard the desktop's again. Done before a drop, so that a
+    /// target that asks something meanwhile (the shell's Replace or Skip,
+    /// #722) is asked without the image under the pointer.
+    fn release(&self, ctx: &ApiContext) {
+        let shared = ctx.shared.borrow();
+        shared.gui.shown.set_in_drag(false);
+        shared.gui.shown.set_drag_image(None);
+        shared.gui.shown.set_cursor_handle(self.cursor);
+        shared.gui.shown.mark_layer_changed();
+    }
+
     /// The drag ends with the source's answer `result`: a drop the target
     /// would take is dropped, anything else left.
     fn end(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, result: u32) {
         self.done = true;
         self.result = result;
+        self.release(ctx);
         if !self.has_target() {
             self.leave(ctx, memory);
             self.effect = DROPEFFECT_NONE;
@@ -1517,6 +1534,7 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
         let shared = ctx.shared.borrow();
         (shared.gui.cursor, key_state(&shared.gui.keys))
     };
+    let cursor = ctx.shared.borrow().gui.shown.cursor_handle();
     let mut drag = Drag {
         data,
         source,
@@ -1535,6 +1553,7 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
         image: drag_image_of(ctx, data),
         describes: ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.contains(&data),
         described: None,
+        cursor,
     };
     // Targets in other programs may ask for its files meanwhile (#680).
     let me = ctx.shared.borrow().pid;
@@ -1543,12 +1562,11 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
     // drag's (the desktop gives the program all of it meanwhile).
     // The image the source helper was given for the data object goes
     // along under the pointer (#666).
-    let saved = {
+    {
         let shared = ctx.shared.borrow();
         shared.gui.shown.set_drag_image(drag.image.clone());
         shared.gui.shown.set_in_drag(true);
-        shared.gui.shown.cursor_handle()
-    };
+    }
     let mut quiet = 0;
     while !drag.done {
         drag.step(ctx, memory);
@@ -1582,13 +1600,7 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
     }
     // Asked no more: what is still asked is answered with nothing.
     drag_over(drag.session);
-    {
-        let shared = ctx.shared.borrow();
-        shared.gui.shown.set_in_drag(false);
-        shared.gui.shown.set_drag_image(None);
-        shared.gui.shown.set_cursor_handle(saved);
-        shared.gui.shown.mark_layer_changed();
-    }
+    drag.release(ctx);
     ctx.shared.borrow_mut().heap.free(cell);
     ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.remove(&data);
     ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.remove(&data);
@@ -2445,6 +2457,8 @@ mod tests {
         code: Code,
         /// A desktop is there (the drag loop's timer runs).
         host: bool,
+        /// What runs while the program waits (the desktop meanwhile).
+        on_pump: Option<Box<dyn FnMut()>>,
     }
 
     impl GuestMemory for Guest {
@@ -2469,6 +2483,11 @@ mod tests {
         }
         fn has_host(&self) -> bool {
             self.host
+        }
+        fn pump(&mut self, _block: bool) {
+            if let Some(f) = self.on_pump.as_mut() {
+                f();
+            }
         }
     }
 
@@ -2552,6 +2571,7 @@ mod tests {
         let mut reading: (Vec<u8>, usize) = (Vec::new(), 0);
         let mut memory = Guest {
             host: false,
+            on_pump: None,
             bytes: Bytes(Default::default(), ptr),
             code: Box::new(move |bytes, func, args| {
                 let effect_at = |args: &[u64], index: usize| args[index] as u32;
@@ -3087,6 +3107,102 @@ mod tests {
         assert_eq!(drops[0].effect, COPY);
     }
 
+    /// A drag image of 2 x 2 for the drags of DATA (as the source
+    /// helper's InitializeFromBitmap gives one).
+    fn with_drag_image(ctx: &ApiContext) {
+        let image = crate::win32::cursor::PointerImage { width: 2, height: 2, hot: (1, 1), pixels: vec![0xFFFF_0000; 4] };
+        ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.insert(DATA, std::sync::Arc::new(image));
+    }
+
+    #[test]
+    fn the_drag_image_goes_before_the_shell_asks_about_a_drop() {
+        // #722: Firefox's picture dropped on the desktop where the file
+        // already is: while the shell asks to replace or skip it (the
+        // source waits for it), the pointer is the program's own, with no
+        // drag image, and the desktop's mouse is its own again.
+        let log = Log::default();
+        let ctx = process(&moves(1));
+        publish_screen(Screen { views: Vec::new(), shell: ShellPlaces { desktop: true, ..Default::default() } });
+        with_drag_image(&ctx);
+        ctx.shared.borrow().gui.shown.set_cursor_handle(Shape::Hand.handle());
+        let text: Vec<u8> = "hello\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let offered = vec![(clipboard::CF_UNICODETEXT, text)];
+        let handles = globals(&ctx, &offered);
+        let mut memory = guest_offering(4, &log, vec![S_OK, S_OK, DRAGDROP_S_DROP], COPY, S_OK, offered, Vec::new(), handles);
+        memory.host = true;
+        let shown = ctx.shared.borrow().gui.shown.share();
+        // The desktop meanwhile: what the pointer shows while the drag
+        // goes on, and while the shell has the drop.
+        let seen: Rc<RefCell<Vec<(bool, bool, Shape)>>> = Rc::default();
+        let (watch, record) = (shown.clone(), seen.clone());
+        memory.on_pump = Some(Box::new(move || {
+            let pointer = watch.pointer();
+            let drops = take_shell_drops();
+            record.borrow_mut().push((drops.is_empty(), pointer.drag.is_some(), pointer.shape));
+            for drop in drops {
+                record.borrow_mut().push((false, watch.in_drag(), watch.cursor()));
+                shell_drop_done(drop.id);
+            }
+        }));
+        assert_eq!(do_drag_drop(&ctx, &mut memory, DATA, Some(SOURCE), COPY | MOVE, 0x400), DRAGDROP_S_DROP);
+        let seen = seen.borrow();
+        let asked = seen.iter().position(|s| !s.0).expect("the shell had the drop while the source waited");
+        assert!(seen[..asked].iter().any(|s| s.1), "the image went along before the drop: {seen:?}");
+        assert_eq!(seen[asked], (false, false, Shape::Hand), "while the shell asks: no drag image, the program's pointer");
+        assert_eq!(seen[asked + 1], (false, false, Shape::Hand), "and the mouse is not the drag's");
+        assert!(shown.pointer().drag.is_none());
+        assert_eq!(shown.cursor(), Shape::Hand);
+    }
+
+    #[test]
+    fn a_target_in_the_program_drops_with_the_drag_image_gone() {
+        // As ole32 releases the mouse before IDropTarget::Drop (and the
+        // target helper's Drop hides the image): a Drop that asks the user
+        // something does it with no drag image under the pointer (#722).
+        let log = Log::default();
+        let ctx = process(&moves(1));
+        with_drag_image(&ctx);
+        let mut memory = guest(4, &log, vec![S_OK, DRAGDROP_S_DROP], COPY, S_OK, None, 0);
+        let shown = ctx.shared.borrow().gui.shown.share();
+        let seen: Rc<RefCell<Vec<(&'static str, bool, bool)>>> = Rc::default();
+        let (watch, record) = (shown.clone(), seen.clone());
+        let mut code = std::mem::replace(&mut memory.code, Box::new(|_, _, _| 0));
+        memory.code = Box::new(move |bytes, func, args| {
+            match func {
+                0x9104 => record.borrow_mut().push(("DragOver", watch.in_drag(), watch.pointer().drag.is_some())),
+                0x9106 => record.borrow_mut().push(("Drop", watch.in_drag(), watch.pointer().drag.is_some())),
+                _ => {}
+            }
+            code(bytes, func, args)
+        });
+        assert_eq!(drag(&ctx, &mut memory, COPY), (DRAGDROP_S_DROP, COPY));
+        assert_eq!(*seen.borrow(), [("DragOver", true, true), ("Drop", false, false)]);
+    }
+
+    #[test]
+    fn no_drag_image_is_left_however_the_drag_ends() {
+        // #722: Esc, a target that refuses, a source that cancels, and
+        // a program whose input ends (it is exiting): the drag image and
+        // the drag's pointer go, and the program's own pointer is back.
+        let ends: [(&str, Vec<RawInput>, Vec<u32>, u32); 4] = [
+            ("Esc", vec![RawInput::Key { vk: 0x1B, down: true, ch: None }], vec![S_OK, DRAGDROP_S_CANCEL], COPY),
+            ("a target that refuses", moves(1), vec![S_OK, DRAGDROP_S_DROP], DROPEFFECT_NONE),
+            ("the source cancels", moves(1), vec![S_OK, DRAGDROP_S_CANCEL], COPY),
+            ("no more input", Vec::new(), Vec::new(), COPY),
+        ];
+        for (why, input, answers, sets) in ends {
+            let ctx = process(&input);
+            with_drag_image(&ctx);
+            ctx.shared.borrow().gui.shown.set_cursor_handle(Shape::IBeam.handle());
+            let mut memory = guest(4, &Log::default(), answers, sets, S_OK, None, 0);
+            let _ = drag(&ctx, &mut memory, COPY);
+            let shown = ctx.shared.borrow().gui.shown.share();
+            assert!(!shown.in_drag(), "{why}");
+            assert!(shown.pointer().drag.is_none(), "{why}");
+            assert_eq!(shown.cursor(), Shape::IBeam, "{why}");
+        }
+    }
+
     #[test]
     fn files_not_on_a_disk_are_read_from_the_sources_streams_when_dropped() {
         // FileGroupDescriptorW and FileContents (a stream for each file, as
@@ -3604,6 +3720,7 @@ mod tests {
             image: image.map(std::sync::Arc::new),
             describes,
             described: None,
+            cursor: Shape::Arrow.handle(),
         }
     }
 
