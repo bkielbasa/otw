@@ -18,6 +18,8 @@ compare with it.
 | `wpfuser.cpp` | what WPF asks of user32 and UIAutomationCore: SetMessageExtraInfo/GetMessageExtraInfo per thread and after taking posted and SendInput messages (#460), UiaGetReservedMixedAttributeValue/NotSupportedValue's objects and their QueryInterface, AddRef, Release (#457), and the title of a window whose class procedure is DefWindowProcW's address, subclassed by a Unicode procedure that passes WM_SETTEXT on with CallWindowProcW (#461) | inline, in the tests of `nt6/display.rs`, `user.rs`, `xp_user.rs` and `unicode.rs` (crates/otw-win32-core/src/win32) |
 | `objctx.cpp` | COM's object contexts: CoGetContextToken and CoGetObjectContext outside an apartment, in single-threaded ones, in the multithreaded one (joined and implicit); the interfaces the context object answers, its AddRef and Release, IContextCallback::ContextCallback from inside the context (#466) | inline, in `crates/otw-win32-core/src/win32/nt6/objctx.rs`'s tests |
 | `textanalyzer.cpp` | what DirectWrite's IDWriteTextAnalyzer(1) answers for a few strings and `fonts/LiberationSans-Regular.ttf`: AnalyzeScript's runs and script numbers, AnalyzeBidi's levels, AnalyzeLineBreakpoints' conditions (of a whole text and a part of one), AnalyzeNumberSubstitution's sink calls, GetGlyphs' clusters, glyphs and shaping properties, the advances of GetGlyphPlacements and GetGdiCompatibleGlyphPlacements, GetScriptProperties, GetTextComplexity (#439) | inline, in `crates/otw-win32-dwrite/src/win32/dwrite/analyzer.rs`'s tests |
+| `oemfit.py` (Python, ctypes; no build) | WideCharToMultiByte of every BMP code point in code pages 437, 850, 852 and 866, with best fit and with WC_NO_BEST_FIT_CHARS (bytes, lpUsedDefaultChar), MultiByteToWideChar of every byte (plain, MB_USEGLYPHCHARS, MB_ERR_INVALID_CHARS), CharToOemA/W and OemToCharA/W, and each unit through a console screen buffer (WriteConsoleOutputCharacterW, ReadConsoleOutputCharacterA); `meta.txt` names the Windows build and the run (#781) | not kept: `scripts/gen-oem-bestfit.py --dir out/oemfit` generates `crates/otw-win32-core/src/win32/unicode/oem_bestfit.rs` from it, after checking the plain mappings against `oem.rs` |
+| `guests.py` | OTW's own guest programs from `binaries/guests` (WCTOMB, ARGV32, MIRROR, USP, HOOKS), run as their tests run them under OTW, each with a time limit: exit code and output, to compare with what the tests in `tests/` expect (#781) | not kept: differences are filed as issues |
 
 ## Running it
 
@@ -86,3 +88,14 @@ from `ci.yml` on branch `ci-461`): #457, #460, #461.
 Runs 49674982807 (did not build) and 49675123409 (2026-12-15, Windows
 10.0.26100, `cl /EHsc objctx.cpp ole32.lib uuid.lib`, run as `objctx.exe`,
 from `ci.yml` on branch `ci-466`): COM's object contexts, #466.
+Run 50305170450 (2026-12-18, Windows Server 2025 10.0.26100.34034, image
+win25-vs2026 20261213.340.1, this workflow on branch `ci-781`): #781's
+steps, `oemfit.py` and `guests.py` (Python 3.12 from actions/setup-python,
+no build), and `textanalyzer.cpp` with #808/#813's AnalyzeBidi strings
+(#818). `scripts/gen-oem-bestfit.py` made `oem_bestfit.rs` from it. Runs
+50303745427 and 50304306890 (2026-12-18, Windows Server 2022
+10.0.20348.6019, the same two scripts from a workflow of their own before
+they moved here) measured the very same conversions; their guests' output
+was the same but for USP's widths of one line and its count of scripts.
+The console's ReadConsoleOutputCharacterA gave a space for a double-width
+character on both (#827).

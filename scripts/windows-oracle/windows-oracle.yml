@@ -1,6 +1,9 @@
 # Real Windows as the oracle for #325
-# (WidenPath), #418 (fxc and D3DReflect with interfaces) and #438
-# (named-object security).
+# (WidenPath), #418 (fxc and D3DReflect with interfaces), #438
+# (named-object security), #439 (DirectWrite's text analyzer) and #781
+# (the OEM code pages' conversions, and OTW's own guest programs on
+# Windows). Each measurement is a step of its own writing under out/ and
+# does not stop the others (continue-on-error); see README.md.
 name: windows-oracle
 on:
   push:
@@ -16,6 +19,7 @@ jobs:
         with:
           arch: x64
       - name: Build and run
+        continue-on-error: true
         shell: pwsh
         working-directory: scripts/windows-oracle
         run: |
@@ -38,7 +42,30 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           ./namedsec.exe *> out/namedsec.txt
           Get-ChildItem out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The OEM code pages (#781)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: python -X utf8 oemfit.py out/oemfit 437 850 852 866
+      - name: OTW's guest programs (#781)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: python -X utf8 guests.py ../.. out/guests
+      - name: DirectWrite's text analyzer (#439)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /EHsc textanalyzer.cpp dwrite.lib
+          if ($LASTEXITCODE) { exit 1 }
+          ./textanalyzer.exe ../../fonts/LiberationSans-Regular.ttf *> out/textanalyzer.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: oracle
           path: scripts/windows-oracle/out

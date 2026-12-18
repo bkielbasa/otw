@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Run OTW's own guest programs (binaries/guests) on real Windows and keep
+what they print, to compare with what OTW's tests expect of them. Runs in
+the windows-oracle workflow (windows-oracle.yml and README.md here):
+
+    python scripts/windows-oracle/guests.py REPO_DIR OUT_DIR
+
+Each guest runs as its test in tests/ runs it under OTW (the same folder
+layout and command line), with a time limit (LIMIT); OUT_DIR/NAME.txt gets its
+exit code and its standard output and error. A guest that fails or hangs
+is recorded, not fatal: the step always succeeds.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+
+# (output name, program, folder under C:\, command line or None for just
+# the program, extra files to put beside it). HOOKS waits for input OTW's
+# test types (OTW_INPUT); here it gets none, so it runs into its time limit.
+GUESTS = [
+    ("WCTOMB", "WCTOMB.EXE", r"OTW\Żółw", None, ["zażółć.txt"]),
+    ("WCTOMB32", "WCTOMB32.EXE", r"OTW\Żółw", None, ["zażółć.txt"]),
+    ("ARGV32", "ARGV32.EXE", "OTW", r'"C:\OTW\ARGV32.EXE" "a b" c\"d e\\ Żółw.txt', []),
+    ("MIRROR", "MIRROR.EXE", "OTW", None, []),
+    ("MIRROR32", "MIRROR32.EXE", "OTW", None, []),
+    ("USP", "USP.EXE", "OTW", None, []),
+    ("USP32", "USP32.EXE", "OTW", None, []),
+    ("HOOKS", "HOOKS.EXE", "OTW", None, []),
+    ("HOOKS-two", "HOOKS.EXE", "OTW", r'"C:\OTW\HOOKS.EXE" two', []),
+]
+LIMIT = 60
+
+
+def run(repo, out_dir, label, exe, folder, command_line, extras):
+    folder = os.path.join("C:\\", folder)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, exe)
+    shutil.copyfile(os.path.join(repo, "binaries", "guests", exe), path)
+    for extra in extras:
+        with open(os.path.join(folder, extra), "wb") as f:
+            f.write(b"x")
+    header = [f"program: {path}", f"command line: {command_line or path}"]
+    name = os.path.join(out_dir, label)
+    # Output to files, not pipes: a program it starts may keep a pipe open
+    # after it is killed.
+    with open(name + ".stdout", "wb") as out, open(name + ".stderr", "wb") as err:
+        try:
+            child = subprocess.Popen(command_line or [path], cwd=folder, stdout=out, stderr=err, stdin=subprocess.DEVNULL)
+            try:
+                code = child.wait(timeout=LIMIT)
+                header.append(f"exit code: {code} (0x{code & 0xFFFFFFFF:08x})")
+            except subprocess.TimeoutExpired:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True)
+                child.wait(timeout=30)
+                header.append(f"exit code: timed out after {LIMIT} s")
+        except OSError as error:
+            header.append(f"exit code: did not start: {error}")
+    with open(name + ".txt", "wb") as f:
+        f.write(("\n".join(header) + "\n--- stdout ---\n").encode())
+        for part, title in ((".stdout", b"\n--- stderr ---\n"), (".stderr", b"")):
+            with open(name + part, "rb") as g:
+                f.write(g.read())
+            f.write(title)
+            os.remove(name + part)
+    for picture in ("MIRROR.BMP",):
+        if os.path.exists(os.path.join(folder, picture)):
+            shutil.move(os.path.join(folder, picture), f"{name}-{picture}")
+    print(header[-1], label, flush=True)
+
+
+def main():
+    repo, out_dir = sys.argv[1], sys.argv[2]
+    os.makedirs(out_dir, exist_ok=True)
+    for label, exe, folder, command_line, extras in GUESTS:
+        try:
+            run(repo, out_dir, label, exe, folder, command_line, extras)
+        except Exception as error:  # record it and go on to the next guest
+            print(f"{label}: {error!r}", flush=True)
+            with open(os.path.join(out_dir, label + ".txt"), "w", encoding="utf-8") as f:
+                f.write(f"error: {error!r}\n")
+
+
+if __name__ == "__main__":
+    main()
