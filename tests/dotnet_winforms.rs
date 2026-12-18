@@ -84,6 +84,41 @@ fn read_ppm(path: &Path) -> (usize, Vec<u32>) {
     (width, pixels)
 }
 
+/// Where the form's window is on the screen (its Location,
+/// StartPosition.Manual).
+const FORM_AT: (i32, i32) = (40, 40);
+
+/// Where the script clicks the details view's first label and the
+/// full-row list's first row, down the form's client area.
+const LABEL_CLICK_Y: i32 = 410;
+const FULLROW_CLICK_Y: i32 = 420;
+
+/// The form's client area on the screen: inside its sizing frame, under
+/// its caption, whatever those measure (#883: the caption grew from 18 to
+/// 23 and every number written for the screen was 5 off).
+fn form_client() -> (i32, i32) {
+    use otw_vm::win32::user::{nc_insets_for, WS_CAPTION, WS_THICKFRAME};
+    let (left, top, ..) = nc_insets_for(WS_CAPTION | WS_THICKFRAME, 0, false);
+    (FORM_AT.0 + left, FORM_AT.1 + top)
+}
+
+/// An input script whose `m x y` steps are written in the form's client
+/// area, as the runner wants it: on the screen. (Its other steps, and an
+/// `m #id x y`, are as they were.)
+fn on_screen(script: &str, (left, top): (i32, i32)) -> String {
+    let steps: Vec<String> = script
+        .split(';')
+        .map(|step| {
+            let words: Vec<&str> = step.split_whitespace().collect();
+            match words[..] {
+                ["m", x, y] => format!("m {} {}", x.parse::<i32>().expect("m x y") + left, y.parse::<i32>().expect("m x y") + top),
+                _ => step.trim().to_string(),
+            }
+        })
+        .collect();
+    steps.join("; ")
+}
+
 #[test]
 #[ignore = "runs a .NET 8 WinForms program (CoreCLR's JIT under the emulator): slow; `make test-real`"]
 fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
@@ -115,48 +150,57 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let updown_shot = drive.join("updown.ppm");
     let sort_shot = drive.join("sort.ppm");
     let tree_shot = drive.join("tree.ppm");
-    // The form at (40, 40) (StartPosition.Manual): its button at
-    // (54, 302) on the screen, 100 x 30, the ListView's first item at
-    // (136, 74). Two clicks on the button, one on the first item, then
-    // Escape. Then a click on the ComboBox at (294, 532) opens its list,
+    // The form at (40, 40) (StartPosition.Manual). Every place below and
+    // every `m` of the script is in the form's client area, as the
+    // program lays its controls out (a control's client area is its
+    // Location and its border, 2); `on_screen` and `form` add where that
+    // is on the screen, which follows the frame's metrics (#883).
+    // The button at (10, 240), 100 x 30, the ListView's first item at
+    // (92, 12). Two clicks on the button, one on the first item, then
+    // Escape. Then a click on the ComboBox at (250, 470) opens its list,
     // a second screenshot, Escape closes it. The screenshot waits for the form's red, lime and blue
     // (the picture, the list's squares, the swatches, the panel's star)
     // to be drawn, not a fixed time (#476).
     // Then the details view's header (#534; the list's client area at
-    // (56, 444), its first column 120 wide): a click on the second
+    // (12, 382), its first column 120 wide): a click on the second
     // column's title, its first divider dragged 30 to the right, a
     // screenshot; and its first item's label edited (#532): a click
     // selects it, a second one a second later opens the edit, "Abc" and
     // Enter. Then the reordered list's first title (#605; its client
-    // area at (536, 74)) dragged right past its last one's middle, a
+    // area at (492, 12)) dragged right past its last one's middle, a
     // screenshot. Then the full-row-select list's first row (#620; its
-    // client area at (536, 454)) clicked in its last column, a
-    // screenshot. Then the date picker (#626; its client area at (776,
-    // 74), 146 wide): its drop-down button, a screenshot of the calendar
+    // client area at (492, 392)) clicked in its last column, a
+    // screenshot. Then the date picker (#626; its client area at (732,
+    // 12), 146 wide): its drop-down button, a screenshot of the calendar
     // under it, a click on a day in its fourth week. The time picker's
     // up-down's upper arrow, then its check box. The raw up-down (#635;
-    // at (836, 322) on the screen, 16 x 24, beside its edit): its upper
+    // at (792, 260), 16 x 24, beside its edit): its upper
     // arrow twice, its lower once, a screenshot. The month calendar (its
-    // client area at (774, 142)) clicked at (113, 100) in it, a
+    // client area at (730, 80)) clicked at (113, 100) in it, a
     // screenshot, Right. Escape closes the form. Before the month
     // calendar, the sortable list's titles (#712; its client area at
-    // (776, 484)): "Name" twice, "Size" once, a screenshot; then the
-    // sorted tree's second row (#724; its client area at (296, 564), rows
+    // (732, 422)): "Name" twice, "Size" once, a screenshot; then the
+    // sorted tree's second row (#724; its client area at (252, 502), rows
     // 18 high), a screenshot. Last, before Escape (#741, #743): the
     // small icons' first item clicked, Shift+End, and the first item
     // dragged 25 to the right.
+    let origin = form_client();
+    let form = |x: i32, y: i32| (origin.0 + x, origin.1 + y);
+    // (The `p` steps wait for a colour in the form's window's upper left
+    // 500 x 330, frame and all.)
+    let (window_x, window_y) = FORM_AT;
     let script = format!(
-        "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
-         p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; \
-         m 196 450; d; u; t 1; m 175 450; d; m 185 450; m 205 450; u; t 1; s {}; \
-         m 66 472; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
-         m 566 82; d; m 576 82; m 650 82; m 726 82; u; t 2; s {}; m 716 482; d; u; t 2; s {}; \
-         m 914 83; d; u; t 2; s {}; m 887 195; d; u; t 2; m 914 108; d; u; t 1; m 784 113; d; u; t 1; \
-         m 846 330; d; u; t 1; m 846 330; d; u; t 1; m 846 342; d; u; t 1; s {}; \
-         m 816 492; d; u; t 2; m 816 492; d; u; t 2; m 936 492; d; u; t 2; s {}; \
-         m 330 591; d; u; t 2; s {}; \
-         m 887 242; d; u; t 2; s {}; k 39; t 1; \
-         m 150 80; d; u; t 1; kd 16; k 35; ku 16; t 1; m 150 80; d; m 156 80; m 175 86; t 1; u; t 1; k 27; t 30",
+        "f OTW 300; t 2; m 60 255; d; u; t 1; m 60 255; d; u; t 1; m 106 18; d; u; \
+         p {window_x} {window_y} 500 330 FF0000 1500 300; p {window_x} {window_y} 500 330 00FF00 2000 300; p {window_x} {window_y} 500 330 0000FF 1500 300; s {}; m 336 480; d; u; t 2; s {}; k 27; t 1; \
+         m 152 388; d; u; t 1; m 131 388; d; m 141 388; m 161 388; u; t 1; s {}; \
+         m 22 {LABEL_CLICK_Y}; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
+         m 522 20; d; m 532 20; m 606 20; m 682 20; u; t 2; s {}; m 672 {FULLROW_CLICK_Y}; d; u; t 2; s {}; \
+         m 870 21; d; u; t 2; s {}; m 843 133; d; u; t 2; m 870 46; d; u; t 1; m 740 51; d; u; t 1; \
+         m 802 268; d; u; t 1; m 802 268; d; u; t 1; m 802 280; d; u; t 1; s {}; \
+         m 772 430; d; u; t 2; m 772 430; d; u; t 2; m 892 430; d; u; t 2; s {}; \
+         m 286 529; d; u; t 2; s {}; \
+         m 843 180; d; u; t 2; s {}; k 39; t 1; \
+         m 106 18; d; u; t 1; kd 16; k 35; ku 16; t 1; m 106 18; d; m 112 18; m 131 24; t 1; u; t 1; k 27; t 30",
         shot.display(),
         list_shot.display(),
         header_shot.display(),
@@ -169,6 +213,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         tree_shot.display(),
         month_shot.display()
     );
+    let script = on_screen(&script, origin);
     std::env::set_var("OTW_INPUT", &script);
     // A step out of time ends the script (#745): the program idles out
     // and the checks fail at once, not after every later step's wait.
@@ -235,6 +280,10 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
             Some((name, numbers.try_into().ok()?))
         })
         .collect();
+
+    // The form's client area is where its frame and caption put it: what
+    // the script's clicks and the places below are worked out from.
+    assert_eq!((places["form"][0], places["form"][1]), origin, "the form's client area on the screen: {report}");
 
     let (width, pixels) = read_ppm(&shot);
     let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
@@ -441,11 +490,12 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // (AfterLabelEdit, LVN_ENDLABELEDIT), which the item keeps.
     if let Some(&[hx, hy, hw, hh]) = places.get("header") {
         let [dx, dy, dw, _] = places["details"];
-        assert_eq!((dx, dy), (56, 444), "the script clicks the details view there: {report}");
+        assert_eq!((dx, dy), form(12, 382), "the script clicks the details view there: {report}");
         assert_eq!((hx, hy, hw), (dx, dy, dw), "the header over the list's columns: {report}");
         assert!((12..=30).contains(&hh), "the header's height {hh}: {report}");
         let [row_y, row_h, ..] = places["drow0"];
-        assert!(row_y <= 472 - dy && 472 - dy < row_y + row_h, "the script clicks the first row's label: {report}");
+        let click = origin.1 + LABEL_CLICK_Y - dy;
+        assert!(row_y <= click && click < row_y + row_h, "the script clicks the first row's label: {report}");
         assert_eq!(places.get("hcount").map(|c| c[0]), Some(3), "{report}");
         assert!(lines.contains(&"colclick 1 0 0 0"), "{report}");
         let widths: Vec<&&str> = lines.iter().filter(|l| l.starts_with("colwidth 0 ")).collect();
@@ -469,7 +519,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // title is the program's (DrawColumnHeader, the header's
     // NM_CUSTOMDRAW), magenta; the first is the header's own.
     if let Some(&[ox, oy, ..]) = places.get("ordered") {
-        assert_eq!((ox, oy), (536, 74), "the script drags the reordered list's titles there: {report}");
+        assert_eq!((ox, oy), form(492, 12), "the script drags the reordered list's titles there: {report}");
         for expected in ["reorder 0 2 0 0", "corder 2 0 1 0", "oarray 1 2 0 0"] {
             assert!(lines.contains(&expected), "{expected:?} in {report}");
         }
@@ -534,9 +584,10 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // across every column, in one colour, behind white text; the second
     // row is not.
     if let Some(&[fx, fy, ..]) = places.get("fullrow") {
-        assert_eq!((fx, fy), (536, 454), "the script clicks the full-row list there: {report}");
+        assert_eq!((fx, fy), form(492, 392), "the script clicks the full-row list there: {report}");
         let [row_y, row_h, ..] = places["frow"];
-        assert!(row_y <= 482 - fy && 482 - fy < row_y + row_h, "the script clicks its first row: {report}");
+        let click = origin.1 + FULLROW_CLICK_Y - fy;
+        assert!(row_y <= click && click < row_y + row_h, "the script clicks its first row: {report}");
         assert!(lines.contains(&"fselected 0"), "{report}");
         let (width, pixels) = read_ppm(&fullrow_shot);
         let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
@@ -559,8 +610,8 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // under it (MCM_HITTEST says which): DateChanged and DateSelected;
     // Right moves it a day.
     if let Some(&[dx, dy, dw, _]) = places.get("date") {
-        assert_eq!((dx, dy, dw), (776, 74, 146), "the script clicks the date picker there: {report}");
-        assert_eq!(places.get("month").map(|m| (m[0], m[1])), Some((774, 142)), "and the month calendar there: {report}");
+        assert_eq!(((dx, dy), dw), (form(732, 12), 146), "the script clicks the date picker there: {report}");
+        assert_eq!(places.get("month").map(|m| (m[0], m[1])), Some(form(730, 80)), "and the month calendar there: {report}");
         assert!(lines.contains(&"dtext 2026-12-17 23:05:00 2026-12-17 2026-12-17"), "{report}");
         let date_lines: Vec<&&str> = lines.iter().filter(|l| l.starts_with("ddrop") || l.starts_with("dclose") || l.starts_with("dvalue")).collect();
         assert_eq!(date_lines.len(), 3, "{report}");
@@ -583,8 +634,10 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // the value, the step), shows the value in the edit
     // (UDS_SETBUDDYINT) and tells the form (WM_VSCROLL SB_THUMBPOSITION,
     // then SB_ENDSCROLL at the release).
-    assert_eq!(places.get("udedit"), Some(&[774, 322, 64, 24]), "{report}");
-    assert_eq!(places.get("updown"), Some(&[836, 322, 18, 24]), "the script clicks the up-down there: {report}");
+    let (ex, ey) = form(730, 260);
+    let (ux, uy) = form(792, 260);
+    assert_eq!(places.get("udedit"), Some(&[ex, ey, 64, 24]), "{report}");
+    assert_eq!(places.get("updown"), Some(&[ux, uy, 18, 24]), "the script clicks the up-down there: {report}");
     let steps: Vec<&&str> = lines.iter().filter(|l| l.starts_with("uddelta ") || l.starts_with("udscroll ")).collect();
     assert_eq!(
         steps,
@@ -597,7 +650,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // list by WinForms' ListViewItemSorter (LVM_SORTITEMS calling back
     // into the program): by name up, down, then by size; the selected
     // row (gamma) stays selected wherever it goes.
-    assert_eq!(places.get("sortable").map(|p| (p[0], p[1])), Some((776, 484)), "the script clicks the sortable list there: {report}");
+    assert_eq!(places.get("sortable").map(|p| (p[0], p[1])), Some(form(732, 422)), "the script clicks the sortable list there: {report}");
     for expected in [
         "sortedlist 0 apple Apple banana pear",
         "lvsort 0 0: Alpha beta gamma selected gamma 2",
@@ -612,7 +665,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // length), nodes added later included; the selection stays on
     // banana; a click on the second row selects the node drawn there
     // (WinForms hears TVN_SELCHANGEDW).
-    assert_eq!(places.get("sortedtree").map(|p| (p[0], p[1])), Some((296, 564)), "the script clicks the sorted tree there: {report}");
+    assert_eq!(places.get("sortedtree").map(|p| (p[0], p[1])), Some(form(252, 502)), "the script clicks the sorted tree there: {report}");
     for expected in [
         "tvsorted 0 Apple apple banana pear",
         "tvsorter a bb ccc dddd",
@@ -651,16 +704,16 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let (width, pixels) = read_ppm(&updown_shot);
     let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
     // The arrows: a dark glyph in each half.
-    for (top, bottom) in [(324, 334), (334, 344)] {
-        let dark = (838..850).flat_map(|x| (top..bottom).map(move |y| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x60)).count();
+    for (top, bottom) in [(uy + 2, uy + 12), (uy + 12, uy + 22)] {
+        let dark = (ux + 2..ux + 14).flat_map(|x| (top..bottom).map(move |y| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x60)).count();
         assert!(dark >= 3, "an arrow in {top}..{bottom}: {dark} dark pixels");
     }
     // #645: the edit has the focus after the clicks; the border drawn round
     // the up-down is the edit's own, in the colour it has now (the
     // accent, as the edit's left side and top), not a grey of its own.
-    let edge = at(774, 334);
-    assert_eq!((at(853, 334), at(844, 322), at(844, 345)), (edge, edge, edge), "the up-down wears the edit's border: {edge:06x}");
-    assert_eq!(at(800, 322), edge, "the edit's top");
+    let edge = at(ex, ey + 12);
+    assert_eq!((at(ux + 17, ey + 12), at(ux + 8, uy), at(ux + 8, uy + 23)), (edge, edge, edge), "the up-down wears the edit's border: {edge:06x}");
+    assert_eq!(at(ex + 26, ey), edge, "the edit's top");
     let _ = fs::remove_dir_all(&drive);
 }
 
