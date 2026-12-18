@@ -11,8 +11,9 @@
 #                                        checking their objects while the GC
 #                                        runs (#468)
 # The published folders hold Microsoft's runtime: they are build output,
-# never committed. The tests (tests/dotnet_winforms.rs, tests/dotnet_eh.rs)
-# look for them there or in OTW_DOTNET_GUESTS.
+# never committed. The pre-release test tests/dotnet_winforms.rs looks for
+# OtwForms there or in OTW_DOTNET_GUESTS; the others are run by hand
+# (otw-vm --run): unit tests hold what they needed (#893).
 # Needs the .NET 8 SDK: `dotnet` on PATH or in ~/.dotnet (Microsoft's
 # dotnet-install.sh --channel 8.0 --install-dir ~/.dotnet installs it for
 # one user, no root). Publishing for Windows works on Linux and macOS
