@@ -5343,14 +5343,25 @@ fn advance_timed_script(ctx: &ApiContext, memory: &dyn GuestMemory) {
 /// How often the scripted input's `f` step looks at the foreground window.
 const FOREGROUND_POLL_MS: u64 = 100;
 
+/// What one look of a waiting step of the script (`f`, `c`, `p`) found.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Look {
+    /// Not yet: what is left of the step, to look again.
+    Again(String),
+    /// Met (or not a step): the script goes on.
+    Done,
+    /// The time is up: told; the script goes on as written, or with
+    /// `OTW_INPUT_FAIL_FAST` it ends here ([`drop_after_out_of_time`]).
+    OutOfTime,
+}
+
 /// One look of the scripted step `f text [seconds]` at the foreground
 /// window (`(class, title)`, None: none): what is left of the step, to look
-/// again in [`FOREGROUND_POLL_MS`], or None to go on with the script (the
-/// window is there, or the time is up: told, the script goes on as it
-/// was written). A fixed `t n` before a key meant for a dialog let the
+/// again in [`FOREGROUND_POLL_MS`], or the window is there, or the time
+/// is up. A fixed `t n` before a key meant for a dialog let the
 /// keys go to the window under it when the dialog came late on a busy
 /// host, and the run never ended (#408).
-pub(crate) fn foreground_step(command: &str, foreground: Option<(&str, &str)>) -> Option<String> {
+pub(crate) fn foreground_step(command: &str, foreground: Option<(&str, &str)>) -> Look {
     let mut parts = command.split_whitespace().skip(1);
     let text = parts.next().unwrap_or("");
     let seconds = parts.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(30.0);
@@ -5359,14 +5370,14 @@ pub(crate) fn foreground_step(command: &str, foreground: Option<(&str, &str)>) -
         eprintln!("[script] f {text}: {:?} in the foreground", foreground);
     }
     if there {
-        return None;
+        return Look::Done;
     }
     if seconds <= 0.0 {
-        eprintln!("[script] f {text}: not in the foreground in time ({foreground:?} is); the script goes on");
-        return None;
+        eprintln!("[script] f {text}: not in the foreground in time ({foreground:?} is)");
+        return Look::OutOfTime;
     }
     let left = (seconds - FOREGROUND_POLL_MS as f64 / 1000.0).max(0.0);
-    Some(format!("f {text} {left:.1}"))
+    Look::Again(format!("f {text} {left:.1}"))
 }
 
 /// How often the scripted input's screen steps (`c`, `p`) look at the
@@ -5453,16 +5464,16 @@ pub(crate) fn screen_count(wait: &ScreenWait, screen: &Surface, mark: Option<&Su
 }
 
 /// One look of a screen step (`c`, `p`) at the screen: what is left of
-/// the step, to look again in [`SCREEN_POLL_MS`], or None to go on with
-/// the script (enough pixels pass, or the time is up: told, the script
-/// goes on as written and the test's own checks fail). A fixed `t n`
+/// the step, to look again in [`SCREEN_POLL_MS`], or enough pixels pass
+/// (or it is not a step: skipped), or the time is up (told; the test's
+/// own checks fail). A fixed `t n`
 /// before a screenshot was not enough on a loaded host: ILSpy's tree and
 /// search were drawn after the screenshot (#476). The time left counts
 /// the looks, so a program too busy to look for input does not use it up.
-pub(crate) fn screen_step(command: &str, screen: &Surface, mark: Option<&Surface>) -> Option<String> {
+pub(crate) fn screen_step(command: &str, screen: &Surface, mark: Option<&Surface>) -> Look {
     let Some(wait) = parse_screen_wait(command) else {
         eprintln!("[script] {command}: not a screen step; the script goes on");
-        return None;
+        return Look::Done;
     };
     let count = screen_count(&wait, screen, mark);
     let trace = std::env::var_os("OTW_TRACE_INPUT").is_some();
@@ -5470,16 +5481,45 @@ pub(crate) fn screen_step(command: &str, screen: &Surface, mark: Option<&Surface
         if trace {
             eprintln!("[script] {command}: {count} pixels");
         }
-        return None;
+        return Look::Done;
     }
     if wait.seconds <= 0.0 {
-        eprintln!("[script] {command}: {count} pixels in time, not {}; the script goes on", wait.min);
-        return None;
+        eprintln!("[script] {command}: {count} pixels in time, not {}", wait.min);
+        return Look::OutOfTime;
     }
     let left = (wait.seconds - SCREEN_POLL_MS as f64 / 1000.0).max(0.0);
     let keep = if wait.test == ScreenTest::Changed { 6 } else { 7 };
     let head: Vec<&str> = command.split_whitespace().take(keep).collect();
-    Some(format!("{} {left:.2}", head.join(" ")))
+    Look::Again(format!("{} {left:.2}", head.join(" ")))
+}
+
+/// Whether a script's step out of time ends the script
+/// (`OTW_INPUT_FAIL_FAST=1`, set by the real-program tests), rather than
+/// letting it go on step by step, each waiting out its own deadline:
+/// ILSpy's test, its steps 300-900 s each, held a job slot for its whole
+/// hour when ILSpy drew nothing (#745).
+fn fail_fast() -> bool {
+    std::env::var_os("OTW_INPUT_FAIL_FAST").is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// What is left of a script after a step ran out of time, with
+/// `OTW_INPUT_FAIL_FAST`: its screenshots (`s`, taken at once, for the
+/// test's checks to fail on) and its `q`. Returns how many steps went.
+pub(crate) fn drop_after_out_of_time(script: &mut std::collections::VecDeque<String>) -> usize {
+    let before = script.len();
+    script.retain(|step| matches!(step.split_whitespace().next(), Some("s" | "q")));
+    before - script.len()
+}
+
+/// A step of the script ran out of time: the script goes on as written,
+/// or (`fail_fast`: `OTW_INPUT_FAIL_FAST`) ends here.
+pub(crate) fn out_of_time(gui: &mut GuiState, command: &str, fail_fast: bool) {
+    if !fail_fast {
+        eprintln!("[script] {command}: out of time; the script goes on");
+        return;
+    }
+    let dropped = drop_after_out_of_time(script(gui));
+    eprintln!("[script] {command}: out of time; the script ends here (OTW_INPUT_FAIL_FAST): {dropped} steps after it dropped, its screenshots taken and its q kept");
 }
 
 /// Scripted input for headless runs (`OTW_INPUT`), e.g.
@@ -5499,7 +5539,9 @@ pub(crate) fn screen_step(command: &str, screen: &Surface, mark: Option<&Surface
 /// mark; with no mark, the screen as the step starts), and
 /// `p x y w h colour min [n]` until at least `min` of them are `colour`
 /// (`RRGGBB`) or, as `<N`, darker than N (red + green + blue: text).
-/// Out of time, they say so and the script goes on.
+/// Out of time, they say so and the script goes on; with
+/// `OTW_INPUT_FAIL_FAST=1` (`f` too) only its `s` and `q` steps do, at
+/// once (#745).
 /// Returns true if an event was fed.
 pub fn feed_script(ctx: &ApiContext) -> bool {
     // Lent to a program this one started, until that ends (or, while this
@@ -5540,10 +5582,14 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     }
     if command.split_whitespace().next() == Some("f") {
         let foreground = crate::win32::kobj::with(|k| k.foreground_top_level());
-        if let Some(again) = foreground_step(&command, foreground.as_ref().map(|(class, title)| (class.as_str(), title.as_str()))) {
-            // Not yet: look again in a while, a timed wait as `t`.
-            script(&mut shared.gui).push_front(again);
-            shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+        match foreground_step(&command, foreground.as_ref().map(|(class, title)| (class.as_str(), title.as_str()))) {
+            Look::Again(again) => {
+                // Not yet: look again in a while, a timed wait as `t`.
+                script(&mut shared.gui).push_front(again);
+                shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+            }
+            Look::OutOfTime => out_of_time(&mut shared.gui, &command, fail_fast()),
+            Look::Done => {}
         }
         return true;
     }
@@ -5552,9 +5598,13 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         if shared.gui.script_mark.is_none() {
             shared.gui.script_mark = Some(screen.clone());
         }
-        if let Some(again) = screen_step(&command, &screen, shared.gui.script_mark.as_ref()) {
-            script(&mut shared.gui).push_front(again);
-            shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(SCREEN_POLL_MS));
+        match screen_step(&command, &screen, shared.gui.script_mark.as_ref()) {
+            Look::Again(again) => {
+                script(&mut shared.gui).push_front(again);
+                shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(SCREEN_POLL_MS));
+            }
+            Look::OutOfTime => out_of_time(&mut shared.gui, &command, fail_fast()),
+            Look::Done => {}
         }
         return true;
     }
@@ -12476,27 +12526,27 @@ mod tests {
     #[test]
     fn the_foreground_step_waits_for_the_window_it_names() {
         // Not there yet: it stays, with a tenth of a second less.
-        assert_eq!(foreground_step("f #32770", Some(("Qt653QWindowIcon", "New 1 - Notepad Next"))), Some("f #32770 29.9".into()));
-        assert_eq!(foreground_step("f #32770 5", None), Some("f #32770 4.9".into()));
+        assert_eq!(foreground_step("f #32770", Some(("Qt653QWindowIcon", "New 1 - Notepad Next"))), Look::Again("f #32770 29.9".into()));
+        assert_eq!(foreground_step("f #32770 5", None), Look::Again("f #32770 4.9".into()));
         // There: the script goes on. Classes as Windows compares them,
         // titles by how they start: NotepadNext's title once saved, not
         // its title with changes ("*" first), nor its "Save File - Notepad
         // Next" box.
-        assert_eq!(foreground_step("f #32770 4.9", Some(("#32770", "Save As"))), None);
-        assert_eq!(foreground_step("f qt653qwindowicon", Some(("Qt653QWindowIcon", ""))), None);
+        assert_eq!(foreground_step("f #32770 4.9", Some(("#32770", "Save As"))), Look::Done);
+        assert_eq!(foreground_step("f qt653qwindowicon", Some(("Qt653QWindowIcon", ""))), Look::Done);
         let saved = "C:\\Users\\admin\\Documents\\keys.txt - Notepad Next";
-        assert_eq!(foreground_step("f C:\\Users", Some(("Qt653QWindowIcon", saved))), None);
-        assert_eq!(foreground_step("f C:\\Users", Some(("Qt653QWindowIcon", &format!("*{saved}")))), Some("f C:\\Users 29.9".into()));
-        assert_eq!(foreground_step("f *C:\\Users", Some(("Qt653QWindowIcon", &format!("*{saved}")))), None);
-        assert_eq!(foreground_step("f Save", Some(("Qt653QWindowIcon", "Save File - Notepad Next"))), None);
-        assert_eq!(foreground_step("f Notepad", Some(("Qt653QWindowIcon", "Save File - Notepad Next"))), Some("f Notepad 29.9".into()));
-        assert_eq!(foreground_step("f save", Some(("#32770", "Save As"))), Some("f save 29.9".into()), "titles match case and all");
+        assert_eq!(foreground_step("f C:\\Users", Some(("Qt653QWindowIcon", saved))), Look::Done);
+        assert_eq!(foreground_step("f C:\\Users", Some(("Qt653QWindowIcon", &format!("*{saved}")))), Look::Again("f C:\\Users 29.9".into()));
+        assert_eq!(foreground_step("f *C:\\Users", Some(("Qt653QWindowIcon", &format!("*{saved}")))), Look::Done);
+        assert_eq!(foreground_step("f Save", Some(("Qt653QWindowIcon", "Save File - Notepad Next"))), Look::Done);
+        assert_eq!(foreground_step("f Notepad", Some(("Qt653QWindowIcon", "Save File - Notepad Next"))), Look::Again("f Notepad 29.9".into()));
+        assert_eq!(foreground_step("f save", Some(("#32770", "Save As"))), Look::Again("f save 29.9".into()), "titles match case and all");
         // Out of time: the script goes on as written (the run fails, it
         // does not hang on the step).
-        assert_eq!(foreground_step("f #32770 0.0", Some(("Qt653QWindowIcon", ""))), None);
-        assert_eq!(foreground_step("f #32770 0.05", None), Some("f #32770 0.0".into()));
+        assert_eq!(foreground_step("f #32770 0.0", Some(("Qt653QWindowIcon", ""))), Look::OutOfTime);
+        assert_eq!(foreground_step("f #32770 0.05", None), Look::Again("f #32770 0.0".into()));
         // A step that names nothing matches nothing.
-        assert_eq!(foreground_step("f", Some(("", ""))), Some("f  29.9".into()));
+        assert_eq!(foreground_step("f", Some(("", ""))), Look::Again("f  29.9".into()));
     }
 
     /// The step, fed from a program's script: while the window is not in
@@ -12683,13 +12733,13 @@ mod tests {
     fn a_screen_step_waits_until_enough_pixels_pass() {
         let mark = screen_with(0xFFFFFF, &[]);
         let drawn = screen_with(0xFFFFFF, &[(0, 0, 0), (1, 0, 0)]);
-        assert_eq!(screen_step("c 0 0 4 3 2 5", &drawn, Some(&mark)), None);
-        assert_eq!(screen_step("c 0 0 4 3 3 5", &drawn, Some(&mark)), Some("c 0 0 4 3 3 4.75".into()));
-        assert_eq!(screen_step("c 0 0 4 3 3", &mark, Some(&mark)), Some("c 0 0 4 3 3 59.75".into()));
-        assert_eq!(screen_step("p 0 0 4 3 000000 3 0.1", &drawn, None), Some("p 0 0 4 3 000000 3 0.00".into()));
-        assert_eq!(screen_step("p 0 0 4 3 000000 3 0.00", &drawn, None), None, "out of time");
-        assert_eq!(screen_step("p 0 0 4 3 <10 2 1", &drawn, None), None);
-        assert_eq!(screen_step("c 0 0", &drawn, None), None, "not a step: skipped");
+        assert_eq!(screen_step("c 0 0 4 3 2 5", &drawn, Some(&mark)), Look::Done);
+        assert_eq!(screen_step("c 0 0 4 3 3 5", &drawn, Some(&mark)), Look::Again("c 0 0 4 3 3 4.75".into()));
+        assert_eq!(screen_step("c 0 0 4 3 3", &mark, Some(&mark)), Look::Again("c 0 0 4 3 3 59.75".into()));
+        assert_eq!(screen_step("p 0 0 4 3 000000 3 0.1", &drawn, None), Look::Again("p 0 0 4 3 000000 3 0.00".into()));
+        assert_eq!(screen_step("p 0 0 4 3 000000 3 0.00", &drawn, None), Look::OutOfTime, "out of time");
+        assert_eq!(screen_step("p 0 0 4 3 <10 2 1", &drawn, None), Look::Done);
+        assert_eq!(screen_step("c 0 0", &drawn, None), Look::Done, "not a step: skipped");
     }
 
     /// The steps fed from a program's script: while the screen does not
@@ -12728,6 +12778,44 @@ mod tests {
         let shared = ctx.shared.borrow();
         assert!(shared.gui.script.as_ref().is_some_and(|s| s.is_empty()), "{:?}", shared.gui.script);
         assert_eq!(shared.gui.input.len(), 2, "the key, down and up");
+    }
+
+    /// #745: a step out of time lets the script go on as written, each
+    /// later step waiting out its own deadline (ILSpy's test held a job
+    /// slot for its whole hour); with `OTW_INPUT_FAIL_FAST` the script
+    /// ends there: only its screenshots (taken at once, for the test's
+    /// checks to fail on, in order) and its `q` are left.
+    #[test]
+    fn a_step_out_of_time_ends_the_script_when_asked() {
+        let written = || -> std::collections::VecDeque<String> {
+            ["m 100 207", "d", "u", "p 25 95 55 15 007ACC 400 300", "s /tmp/active.ppm", "k 40", "f Save 30", "c 0 0 4 3 10 300", "s", "s /tmp/last.ppm", "q", "t 5"].map(String::from).into()
+        };
+        let mut script = written();
+        assert_eq!(drop_after_out_of_time(&mut script), 8);
+        assert_eq!(script, std::collections::VecDeque::from(["s /tmp/active.ppm", "s", "s /tmp/last.ppm", "q"].map(String::from)));
+        // Through the step's own handling: off, nothing changes.
+        let mut gui = GuiState::default();
+        gui.script = Some(written());
+        out_of_time(&mut gui, "p 0 0 4 3 FF0000 1 0.00", false);
+        assert_eq!(gui.script, Some(written()), "the script goes on as written");
+        out_of_time(&mut gui, "p 0 0 4 3 FF0000 1 0.00", true);
+        assert_eq!(gui.script, Some(["s /tmp/active.ppm", "s", "s /tmp/last.ppm", "q"].map(String::from).into()));
+        // A script with nothing to keep ends.
+        let mut gui = GuiState::default();
+        gui.script = Some(["k 13", "t 600"].map(String::from).into());
+        out_of_time(&mut gui, "f Save 0.0", true);
+        assert_eq!(gui.script, Some(std::collections::VecDeque::new()));
+    }
+
+    /// Fed from a program's script without the option (the default), a
+    /// screen step out of time goes on with the next step.
+    #[test]
+    fn a_screen_step_out_of_time_goes_on_by_default() {
+        let ctx = own_process();
+        ctx.shared.borrow_mut().gui.screen = (4, 3);
+        ctx.shared.borrow_mut().gui.script = Some(["p 0 0 4 3 FF0000 1 0", "k 13", "s"].map(String::from).into());
+        assert!(feed_script(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script, Some(["k 13", "s"].map(String::from).into()));
     }
 
     /// #415: the thread feeding the script loops in `feed_script` for the

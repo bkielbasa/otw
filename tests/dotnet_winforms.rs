@@ -164,6 +164,9 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         month_shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
+    // A step out of time ends the script (#745): the program idles out
+    // and the checks fail at once, not after every later step's wait.
+    std::env::set_var("OTW_INPUT_FAIL_FAST", "1");
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let program = format!("C:\\{APP}\\{APP}.exe");

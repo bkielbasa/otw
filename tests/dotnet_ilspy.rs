@@ -178,8 +178,10 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // "U". The search for "U" starts as that key is read, so the only
     // real wait left was the one for results, and "U"'s results met it:
     // under load the screenshot showed "U" and its results, "r" and "i"
-    // not yet read. The deadlines are generous; a step out of time lets
-    // the script go on and the check fails.
+    // not yet read. The deadlines are generous; a step out of time ends
+    // the script there (OTW_INPUT_FAIL_FAST, #745): the screenshots are
+    // taken at once and the checks fail, the step named in the log,
+    // rather than every later step waiting out its own deadline.
     let steps: [(&str, &str); 10] = [
         ("f ILSpy 900; p 330 115 400 415 FFFFE1 124500 900; p 330 115 400 415 <300 3000 300; p 60 115 260 130 <300 1000 300; p 330 95 30 15 007ACC 200 300", "main"),
         ("m 100 207; d; u; p 25 95 55 15 007ACC 400 300", "active"),
@@ -207,6 +209,9 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     if let Some(hook) = std::env::var_os("OTW_ILSPY_HOOK") {
         fs::copy(hook, drive.join("StartupHook.dll")).unwrap();
         std::env::set_var("OTW_ENV_DOTNET_STARTUP_HOOKS", "C:\\StartupHook.dll");
+    }
+    if custom.is_none() {
+        std::env::set_var("OTW_INPUT_FAIL_FAST", "1");
     }
     std::env::set_var("OTW_INPUT", custom.clone().unwrap_or(script.join("; ")));
     let program = "C:\\ILSpy\\ILSpy.exe".to_string();
