@@ -1334,6 +1334,12 @@ impl Shell {
         }
     }
 
+    /// Whether a program the user asked to start waits for
+    /// [`Shell::take_launch`].
+    pub fn launch_pending(&self) -> bool {
+        self.launch.is_some() || !self.task_launches.is_empty()
+    }
+
     /// The next program the user asked to start.
     pub fn take_launch(&mut self) -> Option<LaunchRequest> {
         self.launch.take().or_else(|| self.task_launches.pop_front())

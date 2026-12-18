@@ -113,7 +113,11 @@ fn start_menu_programs_launch_shortcuts_by_mouse() {
     assert!(f.shell.menu_item_rect("Paint").is_some());
     click_item(&mut f.shell, "Notepad");
     assert!(!f.shell.menu_open());
+    // Asked for, not yet started: the desktop counts it as started, so
+    // the menu's closing gives the foreground back to nobody (#698).
+    assert!(f.shell.launch_pending());
     let launch = f.shell.take_launch().expect("Notepad launches");
+    assert!(!f.shell.launch_pending());
     assert_eq!(launch.path, "\\WINDOWS\\NOTEPAD.EXE");
     assert_eq!(launch.arguments, "");
     // Clicking Start again toggles the menu.

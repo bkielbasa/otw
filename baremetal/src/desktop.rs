@@ -234,9 +234,12 @@ fn settle_owed(screen: (i32, i32)) {
             shared.gui.pending_deactivate = true;
         }
         let input = r.owed.take_input();
-        let any = !input.is_empty();
+        let mut any = !input.is_empty();
         for event in input {
             shared.gui.push_input(event);
+        }
+        if r.owed.left.swap(false, Ordering::AcqRel) {
+            any |= otw_vm::win32::user::pointer_left_program(&mut shared.gui);
         }
         drop(shared);
         if any {
@@ -292,6 +295,10 @@ pub struct Desktop {
     /// A button press went to a program: until every button is up, the
     /// pointer is that program's (resizing its window, dragging).
     program_pressed: bool,
+    /// The program (the desktop's id) the pointer was last over: it hears
+    /// when the pointer leaves it for the shell or another program
+    /// (WM_MOUSELEAVE, #699).
+    pointer_program: core::cell::Cell<Option<u64>>,
     /// When the last step began (OTW_PROFILE).
     last_step: u64,
     /// When a key went to a program that no frame has shown since
@@ -403,6 +410,7 @@ pub fn run(system: &System) -> ! {
         mode_generation: otw_vm::win32::adapter::generation(),
         foreground_generation: 0,
         program_pressed: false,
+        pointer_program: core::cell::Cell::new(None),
         last_step: 0,
         key_at: None,
         ending: None,
@@ -857,7 +865,9 @@ impl Desktop {
         // over a program closes, that program's window is activated again
         // (#654).
         let fg = otw_vm::win32::foreground::current();
-        let launches = LAUNCHES.load(Ordering::Acquire);
+        // A program the shell is about to start counts as started: Run
+        // closes in the same step as it asks for it (#698).
+        let launches = LAUNCHES.load(Ordering::Acquire) + u64::from(self.shell.launch_pending());
         match self.activation.step(self.shell.has_focus(), self.shell.dialog_over_program(), running, (fg.pid, fg.hwnd), launches) {
             otw_vm::shell::activation::Change::None => {}
             otw_vm::shell::activation::Change::Deactivate => {
@@ -865,7 +875,7 @@ impl Desktop {
                 self.dirty = true;
             }
             otw_vm::shell::activation::Change::GiveBack { pid, hwnd } => {
-                self.switch_to(pid, hwnd);
+                self.give_back(pid, hwnd);
                 self.dirty = true;
             }
         }
@@ -972,6 +982,25 @@ impl Desktop {
         if let Some(mut shared) = look_state_mut(&list[at], Look::Input) {
             otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
         }
+        let front = list.remove(at);
+        list.push(front);
+    }
+
+    /// A dialog of the shell's over window `hwnd` of process `pid` closed:
+    /// the window is activated again, unless it was minimized meanwhile
+    /// (Windows never brings a minimized window back by activating it:
+    /// the desktop keeps the foreground then, #698).
+    fn give_back(&self, pid: u32, hwnd: u32) {
+        let mut running = RUNNING.lock().unwrap();
+        let list = &mut running.0;
+        let Some(at) = list.iter().position(|r| r.pid == pid && on_screen(r)) else {
+            return;
+        };
+        let again = look_state_mut(&list[at], Look::Input).is_some_and(|mut shared| otw_vm::win32::user::activate_again(&mut shared.gui, hwnd));
+        if !again {
+            return;
+        }
+        otw_vm::win32::foreground::set_by_user(pid, hwnd);
         let front = list.remove(at);
         list.push(front);
     }
@@ -1291,11 +1320,27 @@ impl Desktop {
         otw_vm::win32::published::over(&self.views, x, y)
     }
 
+    /// The pointer is over program `id`'s windows now (None: over the
+    /// shell's): the program it was over before hears that it left
+    /// (#699). Call with the running list (`list`) locked.
+    fn pointer_now_over(&self, list: &[Running], id: Option<u64>) {
+        let before = self.pointer_program.replace(id);
+        if before == id {
+            return;
+        }
+        if let Some(r) = before.and_then(|before| list.iter().find(|r| r.id == before)) {
+            pointer_left(r);
+        }
+    }
+
     /// Input for program `id` (by the desktop's id), wherever the
     /// pointer is; once it gives its lock up, if it keeps it now (#563).
     fn to_program_id(&self, id: u64, event: RawInput) {
         let pid = {
             let running = RUNNING.lock().unwrap();
+            if !matches!(event, RawInput::Key { .. }) {
+                self.pointer_now_over(&running.0, Some(id));
+            }
             let Some(r) = running.0.iter().find(|r| r.id == id) else { return };
             // (Behind the input owed to it, if any: in order.)
             let looked = if r.owed.has_input() { None } else { look_state_mut(r, Look::Input) };
@@ -1375,7 +1420,15 @@ impl Desktop {
                 let programs: Vec<(u32, bool)> = shown.iter().map(|&(_, p)| p).collect();
                 otw_vm::win32::foreground::keyboard_program(&programs, otw_vm::win32::foreground::current()).map(|at| shown[at].0)
             });
-        let Some(index) = target else { return };
+        let Some(index) = target else {
+            if at.is_some() {
+                self.pointer_now_over(list, None);
+            }
+            return;
+        };
+        if at.is_some() {
+            self.pointer_now_over(list, Some(list[index].id));
+        }
         // A click makes the program the user chose the foreground one.
         if let (RawInput::Button { down: true, x, y, .. }, Some(r)) = (event, list.get(index)) {
             let hwnd = look_state(r, Look::Input).and_then(|shared| top_level_at(&shared.gui, x, y)).unwrap_or(0);
@@ -1482,6 +1535,11 @@ impl Desktop {
         let mut changed = moved && self.shell.pointer_move(x, y);
         if moved && !self.shell_owns_screen() && (held != 0 || self.over_program(x, y)) {
             self.to_program(RawInput::Move { x, y });
+        } else if moved {
+            // Over the shell's (the taskbar, the desktop, its windows):
+            // the program the pointer left hears of it (#699).
+            let running = RUNNING.lock().unwrap();
+            self.pointer_now_over(&running.0, None);
         }
         let tasks = core::mem::take(&mut self.tasks);
         for (bit, button, number) in [(1u8, Button::Left, 0u8), (2u8, Button::Right, 1u8)] {
@@ -1822,6 +1880,23 @@ fn deactivate(r: &Running) {
             }
         }
         None => r.owed.deactivate.store(true, Ordering::Release),
+    }
+}
+
+/// The pointer left program `r`'s windows for the shell or another
+/// program: its watched windows get WM_MOUSELEAVE (#699), now or once it
+/// gives its lock up.
+fn pointer_left(r: &Running) {
+    match look_state_mut(r, Look::Input) {
+        Some(mut shared) => {
+            let posted = otw_vm::win32::user::pointer_left_program(&mut shared.gui);
+            let pid = shared.pid;
+            drop(shared);
+            if posted {
+                otw_vm::win32::kobj::wake(pid, otw_vm::win32::kobj::KEY_MESSAGES);
+            }
+        }
+        None => r.owed.pointer_left(),
     }
 }
 

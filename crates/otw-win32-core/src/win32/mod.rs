@@ -810,6 +810,22 @@ pub enum RawInput {
     },
 }
 
+/// `TrackMouseEvent` TME_HOVER: once the pointer rests on the window
+/// (within the hover rectangle of where it was) for the hover time, it
+/// gets WM_MOUSEHOVER (WM_NCMOUSEHOVER for its non-client area) once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MouseHover {
+    pub hwnd: u32,
+    pub nonclient: bool,
+    /// The hover time (ms).
+    pub time: u32,
+    /// Where the pointer rests (screen), and the hit-test code there.
+    pub at: (i32, i32),
+    pub hit: i32,
+    /// When the message is due (ticks).
+    pub due: u64,
+}
+
 /// A `SetWindowsHookExA` registration.
 #[derive(Clone, Copy, Debug)]
 pub struct GuestHook {
@@ -932,6 +948,16 @@ pub struct GuiState {
     /// The window `TrackMouseEvent` (TME_LEAVE) watches: it gets
     /// WM_MOUSELEAVE when the pointer moves to another window (0: none).
     pub mouse_leave: u32,
+    /// The window whose non-client area `TrackMouseEvent` (TME_LEAVE |
+    /// TME_NONCLIENT) watches: it gets WM_NCMOUSELEAVE when the pointer
+    /// moves off its frame (0: none).
+    pub mouse_leave_nc: u32,
+    /// Hover tracking (`TrackMouseEvent` TME_HOVER), if asked for.
+    pub mouse_hover: Option<MouseHover>,
+    /// The window and hit-test code the pointer was last routed to (0: the
+    /// pointer is over none of this program's windows: it went to the
+    /// shell or another program); `None` before the first.
+    pub pointer_over: Option<(u32, i32)>,
     /// Desktop size reported to the guest (the host window's size).
     pub screen: (i32, i32),
     /// Set while a modal loop (menu tracking, window move) owns input.
@@ -958,8 +984,13 @@ pub struct GuiState {
     pub caret_paint: u32,
     /// WM_CHAR messages waiting for TranslateMessage of their key-down.
     pub pending_chars: VecDeque<GuestMessage>,
-    /// Activation requested by the host shell (taskbar click).
+    /// Activation requested by the host shell (taskbar click), or by
+    /// another process (`SetForegroundWindow`).
     pub pending_activate: Option<u32>,
+    /// Whether that activation brings the window back if it is minimized:
+    /// only the taskbar's does (#698); activating a minimized window
+    /// otherwise leaves it minimized, as on Windows.
+    pub pending_restore: bool,
     /// Another program became the foreground: deactivate this one.
     pub pending_deactivate: bool,
     /// Top-level windows whose taskbar buttons flash (`FlashWindowEx`, a
@@ -1078,6 +1109,9 @@ impl Default for GuiState {
             message_time: 0,
             last_click: (0, 0, 0, 0, 0),
             mouse_leave: 0,
+            mouse_leave_nc: 0,
+            mouse_hover: None,
+            pointer_over: None,
             screen: (1024, 700),
             modal: 0,
             open_menus: Vec::new(),
@@ -1090,6 +1124,7 @@ impl Default for GuiState {
             caret_paint: 0,
             pending_chars: VecDeque::new(),
             pending_activate: None,
+            pending_restore: false,
             display_pending: Vec::new(),
             pending_deactivate: false,
             flashing: Vec::new(),
@@ -1226,6 +1261,18 @@ impl GuiState {
             }
         }
         None
+    }
+
+    /// The window Windows activates when the foreground window's program
+    /// ends: the top one in the z-order (the last) of the visible
+    /// top-level windows that are not minimized. A minimized one is never
+    /// brought back by it (#698).
+    pub fn window_to_activate_next(&self) -> Option<u32> {
+        self.windows
+            .iter()
+            .rev()
+            .find(|w| w.parent == 0 && w.style & 0x4000_0000 == 0 && w.visible && !w.minimized && w.width > 0 && w.height > 0)
+            .map(|w| w.hwnd)
     }
 
     pub fn first_visible_top_level(&self) -> Option<u32> {

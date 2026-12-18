@@ -552,8 +552,24 @@ pub fn taskbar_windows(gui: &GuiState) -> impl Iterator<Item = &GuestWindow> {
 pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
     if gui.window(hwnd).is_some() {
         gui.pending_activate = Some(hwnd);
+        gui.pending_restore = true;
         gui.mark_dirty();
     }
+}
+
+/// A dialog of the shell's over the program closed: the window that was
+/// in use is activated again, as Windows activates the window under a
+/// closing one (#654). Only a window that is not minimized: Windows never
+/// brings a minimized window back by activating it (#698). Whether it is
+/// to be activated.
+pub fn activate_again(gui: &mut GuiState, hwnd: u32) -> bool {
+    if gui.window(hwnd).is_none_or(|w| w.minimized || !w.visible) {
+        return false;
+    }
+    gui.pending_activate = Some(hwnd);
+    gui.pending_restore = false;
+    gui.mark_dirty();
+    true
 }
 
 /// Topmost visible top-level window under a screen point (inside its
@@ -920,57 +936,236 @@ pub fn sync_surface_alpha(shared: &mut SharedState, top: u32) {
 }
 
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
+pub const WM_NCMOUSELEAVE: u32 = 0x02A2;
+pub const WM_MOUSEHOVER: u32 = 0x02A1;
+pub const WM_NCMOUSEHOVER: u32 = 0x02A0;
+/// HOVER_DEFAULT's time (SPI_GETMOUSEHOVERTIME), ms.
+const HOVER_TIME_DEFAULT: u32 = 400;
+/// Half of SM_CXMOUSEHOVER / SM_CYMOUSEHOVER (4): how far the pointer may
+/// wander while it rests.
+const HOVER_SLACK: i32 = 2;
 
-/// The pointer is over `target` (its client area or not): the window
-/// `TrackMouseEvent` watches gets WM_MOUSELEAVE once the pointer is
-/// elsewhere, and the watch ends (themed buttons stop showing the pointer
-/// over them; WinForms' MouseLeave).
-pub fn mouse_left(gui: &mut GuiState, target: u32, client: bool) {
-    let watched = gui.mouse_leave;
-    if watched == 0 || (watched == target && client) {
-        return;
-    }
-    gui.mouse_leave = 0;
+fn post_leave(gui: &mut GuiState, hwnd: u32, nonclient: bool) {
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
-        eprintln!("[input] mouse leaves {watched:#x} for {target:#x} (client {client})");
+        eprintln!("[input] mouse leaves {hwnd:#x} (non-client {nonclient})");
     }
-    if gui.window(watched).is_some() {
-        gui.queue.push_back(GuestMessage { hwnd: watched, message: WM_MOUSELEAVE, wparam: 0, lparam: 0 });
+    if gui.window(hwnd).is_some() {
+        let message = if nonclient { WM_NCMOUSELEAVE } else { WM_MOUSELEAVE };
+        gui.queue.push_back(GuestMessage { hwnd, message, wparam: 0, lparam: 0 });
     }
 }
 
-/// TrackMouseEvent(&TRACKMOUSEEVENT { cbSize, dwFlags, hwndTrack, ... }):
-/// TME_LEAVE watches the window (WM_MOUSELEAVE, see [`mouse_left`]),
-/// TME_CANCEL stops, TME_QUERY says what is watched. Hover tracking
-/// (TME_HOVER) is taken and not reported. The window handle is at 8 in
-/// both the 32- and 64-bit structure.
+/// The pointer is over `target` (its client area or not): the window
+/// `TrackMouseEvent` watches gets WM_MOUSELEAVE once the pointer is
+/// elsewhere (WM_NCMOUSELEAVE for a watch of its non-client area, once the
+/// pointer is off its frame), and the watch ends (themed buttons stop
+/// showing the pointer over them; WinForms' MouseLeave). Hover tracking
+/// of another window, or of the other area, ends too. `target` 0: the
+/// pointer is over none of the program's windows.
+pub fn mouse_left(gui: &mut GuiState, target: u32, client: bool) {
+    let watched = gui.mouse_leave;
+    if watched != 0 && !(watched == target && client) {
+        gui.mouse_leave = 0;
+        post_leave(gui, watched, false);
+    }
+    let watched = gui.mouse_leave_nc;
+    if watched != 0 && !(watched == target && !client) {
+        gui.mouse_leave_nc = 0;
+        post_leave(gui, watched, true);
+    }
+    if gui.mouse_hover.is_some_and(|h| h.hwnd != target || h.nonclient == client) {
+        gui.mouse_hover = None;
+    }
+}
+
+/// The pointer moved to (`x`, `y`) over `target`, hit-test code `hit`
+/// (`route_input`): the watches it left end ([`mouse_left`]), and a hover
+/// that is still tracked starts again once the pointer leaves its hover
+/// rectangle.
+fn pointer_moved(gui: &mut GuiState, target: u32, hit: i32, x: i32, y: i32, now: u64) {
+    mouse_left(gui, target, hit == HTCLIENT);
+    gui.pointer_over = Some((target, hit));
+    if let Some(hover) = &mut gui.mouse_hover {
+        hover.hit = hit;
+        if (x - hover.at.0).abs() > HOVER_SLACK || (y - hover.at.1).abs() > HOVER_SLACK {
+            hover.at = (x, y);
+            hover.due = now + u64::from(hover.time);
+        }
+    }
+}
+
+/// The pointer left all of this program's windows: it is over the
+/// shell's (the taskbar, the desktop) or another program's now (#699).
+/// Every watch ends with its WM_MOUSELEAVE or WM_NCMOUSELEAVE, as on
+/// Windows, whatever is under the pointer; moves not yet routed are
+/// dropped (they would bring the watch back). Whether a message was
+/// posted (the program is to be woken).
+pub fn pointer_left_program(gui: &mut GuiState) -> bool {
+    gui.input.retain(|e| !matches!(e, RawInput::Move { .. }));
+    pointer_gone(gui)
+}
+
+/// The pointer is over none of the program's windows: every watch ends.
+fn pointer_gone(gui: &mut GuiState) -> bool {
+    gui.pointer_over = Some((0, 0));
+    let before = gui.queue.len();
+    mouse_left(gui, 0, false);
+    gui.queue.len() != before
+}
+
+/// Window `hwnd` was hidden or minimized: with the pointer no longer over
+/// it, a watch of it or of one of its children ends (Windows: once the
+/// window is not under the pointer, WM_MOUSELEAVE, #699).
+fn window_left_pointer(gui: &mut GuiState, hwnd: u32) {
+    let gone = |w: u32| w != 0 && (w == hwnd || is_descendant(gui, w, hwnd));
+    let (client, nonclient) = (gone(gui.mouse_leave), gone(gui.mouse_leave_nc));
+    let hover = gui.mouse_hover.is_some_and(|h| gone(h.hwnd));
+    let pointer = gui.pointer_over.is_some_and(|(w, _)| gone(w));
+    if client {
+        let watched = std::mem::take(&mut gui.mouse_leave);
+        post_leave(gui, watched, false);
+    }
+    if nonclient {
+        let watched = std::mem::take(&mut gui.mouse_leave_nc);
+        post_leave(gui, watched, true);
+    }
+    if hover {
+        gui.mouse_hover = None;
+    }
+    if pointer {
+        gui.pointer_over = Some((0, 0));
+    }
+}
+
+/// The hover message of a tracked hover that is due, for `thread`: once,
+/// and the hover tracking ends.
+fn take_hover(gui: &mut GuiState, now: u64, thread: u32, filter: MessageFilter, remove: bool) -> Option<GuestMessage> {
+    let hover = gui.mouse_hover.filter(|h| h.due <= now && owned_by(gui, h.hwnd, thread))?;
+    if gui.window(hover.hwnd).is_none() {
+        gui.mouse_hover = None;
+        return None;
+    }
+    let message = hover_message(gui, hover);
+    if !matches_filter(&message, filter.hwnd, filter.min, filter.max, gui) {
+        return None;
+    }
+    if remove {
+        gui.mouse_hover = None;
+    }
+    Some(message)
+}
+
+fn hover_message(gui: &GuiState, hover: crate::win32::MouseHover) -> GuestMessage {
+    if hover.nonclient {
+        GuestMessage { hwnd: hover.hwnd, message: WM_NCMOUSEHOVER, wparam: hover.hit as u32, lparam: make_long(hover.at.0, hover.at.1) }
+    } else {
+        let (cx, cy) = client_screen_origin(gui, hover.hwnd);
+        GuestMessage { hwnd: hover.hwnd, message: WM_MOUSEHOVER, wparam: key_flags(gui), lparam: make_long(hover.at.0 - cx, hover.at.1 - cy) }
+    }
+}
+
+fn hover_for(gui: &GuiState, thread: u32) -> Option<u64> {
+    gui.mouse_hover.filter(|h| owned_by(gui, h.hwnd, thread)).map(|h| h.due)
+}
+
+/// [`hover_for`], for a GetMessage call with this filter.
+fn hover_for_filter(gui: &GuiState, thread: u32, filter: MessageFilter) -> Option<u64> {
+    let hover = gui.mouse_hover.filter(|h| owned_by(gui, h.hwnd, thread) && gui.window(h.hwnd).is_some())?;
+    matches_filter(&hover_message(gui, hover), filter.hwnd, filter.min, filter.max, gui).then_some(hover.due)
+}
+
+/// TrackMouseEvent(&TRACKMOUSEEVENT { cbSize, dwFlags, hwndTrack,
+/// dwHoverTime }): TME_LEAVE watches the window's client area
+/// (WM_MOUSELEAVE, see [`mouse_left`]), with TME_NONCLIENT its non-client
+/// area (WM_NCMOUSELEAVE); TME_HOVER asks for WM_MOUSEHOVER (or
+/// WM_NCMOUSEHOVER) once the pointer rests on it; TME_CANCEL stops, and
+/// TME_QUERY says what is watched. A leave watch asked for a window the
+/// pointer is not over (any more) gets its message at once, as on
+/// Windows. The window handle is at 8 in both the 32- and 64-bit
+/// structure; the hover time after it (12, or 16 in the 64-bit one).
 pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> u32 {
+    const TME_HOVER: u32 = 1;
     const TME_LEAVE: u32 = 2;
+    const TME_NONCLIENT: u32 = 0x10;
     const TME_QUERY: u32 = 0x4000_0000;
     const TME_CANCEL: u32 = 0x8000_0000;
     let Some(flags) = memory.read_u32(va + 4) else { return 0 };
+    let size = memory.read_u32(va).unwrap_or(16);
+    let time_at = if size >= 24 { 16 } else { 12 };
     let hwnd = memory.read_u32(va + 8).unwrap_or(0);
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
         eprintln!("[input] TrackMouseEvent {flags:#x} {hwnd:#x}");
     }
     let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    let now = shared.ticks();
+    let gui = &mut shared.gui;
+    let nonclient = flags & TME_NONCLIENT != 0;
     if flags & TME_QUERY != 0 {
-        let watched = shared.gui.mouse_leave;
-        let _ = memory.write_u32(va + 4, if watched != 0 { TME_LEAVE } else { 0 });
+        let (watched, mut found) = match (gui.mouse_leave, gui.mouse_leave_nc) {
+            (0, 0) => (0, 0),
+            (0, nc) => (nc, TME_LEAVE | TME_NONCLIENT),
+            (client, _) => (client, TME_LEAVE),
+        };
+        let mut hover_time = 0;
+        let watched = match gui.mouse_hover {
+            Some(h) if watched == 0 || watched == h.hwnd => {
+                found |= TME_HOVER | if h.nonclient { TME_NONCLIENT } else { 0 };
+                hover_time = h.time;
+                h.hwnd
+            }
+            _ => watched,
+        };
+        let _ = memory.write_u32(va + 4, found);
         let _ = memory.write_u32(va + 8, watched);
+        if size >= 24 {
+            let _ = memory.write_u32(va + 12, 0);
+        }
+        let _ = memory.write_u32(va + time_at, hover_time);
         return 1;
     }
-    if flags & TME_LEAVE != 0 {
-        if flags & TME_CANCEL != 0 {
-            if shared.gui.mouse_leave == hwnd {
-                shared.gui.mouse_leave = 0;
+    if flags & TME_CANCEL != 0 {
+        if flags & TME_LEAVE != 0 {
+            let watch = if nonclient { &mut gui.mouse_leave_nc } else { &mut gui.mouse_leave };
+            if *watch == hwnd {
+                *watch = 0;
             }
-        } else if shared.gui.window(hwnd).is_some() {
-            shared.gui.mouse_leave = hwnd;
-        } else {
-            shared.last_error = 1400; // ERROR_INVALID_WINDOW_HANDLE
-            return 0;
         }
+        if flags & TME_HOVER != 0 && gui.mouse_hover.is_some_and(|h| h.hwnd == hwnd) {
+            gui.mouse_hover = None;
+        }
+        return 1;
+    }
+    if flags & (TME_LEAVE | TME_HOVER) != 0 && gui.window(hwnd).is_none() {
+        shared.last_error = 1400; // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    }
+    // Whether the pointer is over the area asked for (unknown before the
+    // program saw the pointer at all: taken as over).
+    let over = gui.pointer_over.is_none_or(|(w, hit)| w == hwnd && (hit == HTCLIENT) != nonclient);
+    if flags & TME_LEAVE != 0 {
+        if over {
+            if nonclient {
+                gui.mouse_leave_nc = hwnd;
+            } else {
+                gui.mouse_leave = hwnd;
+            }
+        } else {
+            // The pointer is elsewhere (it left before the program asked,
+            // #699): the leave comes at once.
+            if nonclient && gui.mouse_leave_nc == hwnd {
+                gui.mouse_leave_nc = 0;
+            } else if !nonclient && gui.mouse_leave == hwnd {
+                gui.mouse_leave = 0;
+            }
+            post_leave(gui, hwnd, nonclient);
+        }
+    }
+    if flags & TME_HOVER != 0 && over {
+        let asked = memory.read_u32(va + time_at).unwrap_or(u32::MAX);
+        let time = if asked == u32::MAX { HOVER_TIME_DEFAULT } else { asked.max(1) };
+        let hit = gui.pointer_over.map_or(if nonclient { 2 } else { HTCLIENT }, |(_, hit)| hit);
+        gui.mouse_hover = Some(crate::win32::MouseHover { hwnd, nonclient, time, at: gui.cursor, hit, due: now + u64::from(time) });
     }
     1
 }
@@ -2906,6 +3101,8 @@ pub fn show_window(
                 window.minimized = true;
             }
             ctx.shared.borrow_mut().gui.mark_dirty();
+            // Gone from under the pointer (#699).
+            window_left_pointer(&mut ctx.shared.borrow_mut().gui, hwnd);
             // As Windows does (#683): the frame changes, and
             // WM_WINDOWPOSCHANGED (SWP_FRAMECHANGED, so the window reads its
             // new show state from GetWindowPlacement) brings WM_SIZE
@@ -2936,6 +3133,11 @@ pub fn show_window(
                         })
                         .map(|w| w.hwnd)
                 };
+                // Nor is it the foreground window any more: a dialog of the
+                // shell's that comes and goes, or another program that ends,
+                // does not bring it back (#698).
+                let pid = ctx.shared.borrow().pid;
+                crate::win32::foreground::window_gone(pid, hwnd);
                 match next {
                     Some(next) => activate(ctx, memory, next, 1),
                     None => deactivate_program(ctx, memory),
@@ -3046,6 +3248,7 @@ pub fn show_window(
                 let pid = ctx.shared.borrow().pid;
                 crate::win32::foreground::window_gone(pid, hwnd);
             }
+            window_left_pointer(&mut ctx.shared.borrow_mut().gui, hwnd);
             let (focus_inside, active) = {
                 let shared = ctx.shared.borrow();
                 (
@@ -4316,6 +4519,8 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
             } else {
                 let top = top_level_at(&ctx.shared.borrow().gui, x, y);
                 let Some(top) = top else {
+                    // Over none of its windows (#699).
+                    pointer_gone(&mut ctx.shared.borrow_mut().gui);
                     return false;
                 };
                 let disabled = ctx
@@ -4425,7 +4630,8 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 );
             }
             let mut shared = ctx.shared.borrow_mut();
-            mouse_left(&mut shared.gui, target, hit == HTCLIENT);
+            let now = shared.ticks();
+            pointer_moved(&mut shared.gui, target, hit, x, y, now);
             let flags = key_flags(&shared.gui);
             if button.is_some() && std::env::var_os("OTW_TRACE_INPUT").is_some() {
                 let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
@@ -4626,11 +4832,13 @@ pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
         || activation_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
+        || hover_for(gui, thread).is_some_and(|due| due <= now)
 }
 
-/// When the first of `thread`'s window timers is due (ticks), if it has any.
+/// When the first of `thread`'s window timers is due (ticks), if it has
+/// any (a hover it tracks counts).
 pub fn next_timer_due(gui: &GuiState, thread: u32) -> Option<u64> {
-    gui.timers.iter().filter(|t| timer_for(gui, t, thread)).map(|t| t.due).min()
+    gui.timers.iter().filter(|t| timer_for(gui, t, thread)).map(|t| t.due).chain(hover_for(gui, thread)).min()
 }
 
 /// What a GetMessage or PeekMessage call takes: messages of the window
@@ -4670,6 +4878,7 @@ pub fn messages_for_filter(gui: &GuiState, now: u64, thread: u32, filter: Messag
         || activation_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread) && filter.takes_timer(t))
+        || hover_for_filter(gui, thread, filter).is_some_and(|due| due <= now)
 }
 
 /// Whether the taskbar's activation (or restore) waits for `thread`, the
@@ -4681,7 +4890,7 @@ fn activation_waits_for(gui: &GuiState, thread: u32) -> bool {
 
 /// [`next_timer_due`], for a GetMessage call with this filter.
 pub fn next_timer_due_for(gui: &GuiState, thread: u32, filter: MessageFilter) -> Option<u64> {
-    gui.timers.iter().filter(|t| timer_for(gui, t, thread) && filter.takes_timer(t)).map(|t| t.due).min()
+    gui.timers.iter().filter(|t| timer_for(gui, t, thread) && filter.takes_timer(t)).map(|t| t.due).chain(hover_for_filter(gui, thread, filter)).min()
 }
 
 fn timer_for(gui: &GuiState, timer: &GuestTimer, thread: u32) -> bool {
@@ -4751,11 +4960,14 @@ pub fn fetch_message(
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
             match gui.pending_activate {
-                Some(target) if owned_by(gui, target, thread) => gui.pending_activate.take(),
+                Some(target) if owned_by(gui, target, thread) => {
+                    gui.pending_activate = None;
+                    Some((target, std::mem::take(&mut gui.pending_restore)))
+                }
                 _ => None,
             }
         };
-        if let Some(target) = pending {
+        if let Some((target, restore)) = pending {
             if is_window(ctx, target) {
                 let minimized = ctx
                     .shared
@@ -4764,7 +4976,9 @@ pub fn fetch_message(
                     .window(target)
                     .map(|w| w.minimized)
                     .unwrap_or(false);
-                if minimized {
+                // Only the taskbar's activation brings a minimized window
+                // back (#698).
+                if minimized && restore {
                     // As Windows' taskbar does: WM_SYSCOMMAND SC_RESTORE,
                     // whose DefWindowProc restores it (#683).
                     send(ctx, memory, target, WM_SYSCOMMAND, 0xF120, 0);
@@ -4844,6 +5058,14 @@ pub fn fetch_message(
                     wparam: 0,
                     lparam: 0,
                 });
+            }
+        }
+        // A pointer that rested on a window tracked for hover (#699).
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            if let Some(message) = take_hover(&mut shared.gui, now, thread, MessageFilter { hwnd, min, max }, remove) {
+                return Some(message);
             }
         }
         let wants_timer = min == 0 && max == 0 || (min..=max).contains(&WM_TIMER);
@@ -12554,5 +12776,227 @@ mod tests {
         mouse_left(&mut ctx.shared.borrow_mut().gui, 0x31, true);
         assert_eq!(leaves(&ctx), [0x30, 0x31], "cancelled");
         assert_eq!(track(&mut memory, 2, 0x99), 0, "no such window");
+    }
+
+    /// The messages of `kinds` waiting in the program's queue.
+    fn queued(ctx: &ApiContext, kinds: &[u32]) -> Vec<(u32, u32)> {
+        ctx.shared.borrow().gui.queue.iter().filter(|m| kinds.contains(&m.message)).map(|m| (m.hwnd, m.message)).collect()
+    }
+
+    /// TrackMouseEvent with a TRACKMOUSEEVENT at 0x100 (32-bit layout).
+    fn track_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, hwnd: u32, time: u32) -> u32 {
+        memory.write_u32(0x100, 16).unwrap();
+        memory.write_u32(0x104, flags).unwrap();
+        memory.write_u32(0x108, hwnd).unwrap();
+        memory.write_u32(0x10C, time).unwrap();
+        track_mouse_event(ctx, memory, 0x100)
+    }
+
+    const LEAVES: [u32; 2] = [WM_MOUSELEAVE, WM_NCMOUSELEAVE];
+
+    #[test]
+    fn a_non_client_watch_ends_off_the_frame_with_wm_ncmouseleave() {
+        // #699: Firefox draws its caption buttons itself and watches its
+        // frame (TME_LEAVE | TME_NONCLIENT): it hears WM_NCMOUSELEAVE once
+        // the pointer is off the frame, its own client area included.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        for hwnd in [0x30, 0x31] {
+            ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd, visible: true, width: 50, height: 20, ..Default::default() });
+        }
+        assert_eq!(track_at(&ctx, &mut memory, 0x12, 0x30, 0), 1);
+        mouse_left(&mut ctx.shared.borrow_mut().gui, 0x30, false);
+        assert_eq!(queued(&ctx, &LEAVES), [], "still on its frame");
+        // TME_QUERY tells the non-client watch.
+        assert_eq!(track_at(&ctx, &mut memory, 0x4000_0000, 0, 0), 1);
+        assert_eq!((memory.read_u32(0x104), memory.read_u32(0x108)), (Some(0x12), Some(0x30)));
+        mouse_left(&mut ctx.shared.borrow_mut().gui, 0x30, true);
+        assert_eq!(queued(&ctx, &LEAVES), [(0x30, WM_NCMOUSELEAVE)], "into its client area");
+        // Both watches at once: the pointer leaving the program ends both.
+        ctx.shared.borrow_mut().gui.queue.clear();
+        track_at(&ctx, &mut memory, 0x02, 0x30, 0);
+        track_at(&ctx, &mut memory, 0x12, 0x31, 0);
+        assert!(pointer_left_program(&mut ctx.shared.borrow_mut().gui));
+        assert_eq!(queued(&ctx, &LEAVES), [(0x30, WM_MOUSELEAVE), (0x31, WM_NCMOUSELEAVE)]);
+        assert!(!pointer_left_program(&mut ctx.shared.borrow_mut().gui), "once");
+        // TME_CANCEL of the non-client watch leaves the client one.
+        ctx.shared.borrow_mut().gui.queue.clear();
+        ctx.shared.borrow_mut().gui.pointer_over = None;
+        track_at(&ctx, &mut memory, 0x02, 0x30, 0);
+        track_at(&ctx, &mut memory, 0x12, 0x30, 0);
+        track_at(&ctx, &mut memory, 0x8000_0012, 0x30, 0);
+        assert!(pointer_left_program(&mut ctx.shared.borrow_mut().gui));
+        assert_eq!(queued(&ctx, &LEAVES), [(0x30, WM_MOUSELEAVE)]);
+    }
+
+    #[test]
+    fn the_pointer_leaving_for_the_shell_or_another_program_ends_the_watch() {
+        // #699: the desktop tells a program when the pointer leaves its
+        // windows for the taskbar, the desktop or another program's window;
+        // the program's watched window gets WM_MOUSELEAVE, as on Windows.
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        assert!(route_input(&ctx, &mut program, RawInput::Move { x: 400, y: 300 }));
+        assert_eq!(ctx.shared.borrow().gui.pointer_over, Some((0x10, HTCLIENT)));
+        assert_eq!(track_at(&ctx, &mut program, 0x02, 0x10, 0), 1);
+        assert_eq!(queued(&ctx, &LEAVES), [], "the pointer is over it");
+        // Moves not yet routed are dropped: they would bring it back.
+        ctx.shared.borrow_mut().gui.input.push_back(RawInput::Move { x: 410, y: 300 });
+        ctx.shared.borrow_mut().gui.input.push_back(RawInput::Key { vk: 0x41, down: true, ch: None });
+        assert!(pointer_left_program(&mut ctx.shared.borrow_mut().gui));
+        assert_eq!(queued(&ctx, &LEAVES), [(0x10, WM_MOUSELEAVE)]);
+        assert_eq!(ctx.shared.borrow().gui.input, [RawInput::Key { vk: 0x41, down: true, ch: None }]);
+        // A WM_MOUSEMOVE the program takes only now asks again: the
+        // pointer is elsewhere, so the leave comes at once.
+        ctx.shared.borrow_mut().gui.queue.clear();
+        ctx.shared.borrow_mut().gui.input.clear();
+        assert_eq!(track_at(&ctx, &mut program, 0x02, 0x10, 0), 1);
+        assert_eq!(queued(&ctx, &LEAVES), [(0x10, WM_MOUSELEAVE)]);
+        assert_eq!(ctx.shared.borrow().gui.mouse_leave, 0, "nothing watched");
+        // Back over it: watched again; a move over none of the program's
+        // windows (the desktop under it) ends the watch too.
+        ctx.shared.borrow_mut().gui.queue.clear();
+        assert!(route_input(&ctx, &mut program, RawInput::Move { x: 400, y: 300 }));
+        track_at(&ctx, &mut program, 0x02, 0x10, 0);
+        assert_eq!(ctx.shared.borrow().gui.mouse_leave, 0x10);
+        assert!(!route_input(&ctx, &mut program, RawInput::Move { x: 5, y: 5 }));
+        assert_eq!(queued(&ctx, &LEAVES), [(0x10, WM_MOUSELEAVE)]);
+    }
+
+    #[test]
+    fn a_window_minimized_or_hidden_under_the_pointer_hears_it_left() {
+        // #699: Firefox's minimize button stayed drawn under the pointer
+        // after the window was restored: the window went from under the
+        // pointer without a WM_MOUSELEAVE.
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        route_input(&ctx, &mut program, RawInput::Move { x: 400, y: 300 });
+        track_at(&ctx, &mut program, 0x02, 0x10, 0);
+        ctx.shared.borrow_mut().gui.mouse_leave_nc = 0x10;
+        show_window(&ctx, &mut program, 0x10, 6);
+        assert_eq!(queued(&ctx, &LEAVES), [(0x10, WM_MOUSELEAVE), (0x10, WM_NCMOUSELEAVE)]);
+        assert_eq!(ctx.shared.borrow().gui.pointer_over, Some((0, 0)));
+        // Hidden: the same.
+        ctx.shared.borrow_mut().gui.queue.clear();
+        show_window(&ctx, &mut program, 0x10, 9);
+        ctx.shared.borrow_mut().gui.pointer_over = None;
+        track_at(&ctx, &mut program, 0x02, 0x10, 0);
+        show_window(&ctx, &mut program, 0x10, 0);
+        assert_eq!(queued(&ctx, &LEAVES), [(0x10, WM_MOUSELEAVE)]);
+    }
+
+    #[test]
+    fn a_pointer_resting_on_a_tracked_window_brings_wm_mousehover_once() {
+        // TME_HOVER: WM_MOUSEHOVER (client coordinates) once the pointer
+        // rests for the hover time; a move within the hover rectangle keeps
+        // the wait, one past it starts it again; leaving ends it (#699).
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        route_input(&ctx, &mut program, RawInput::Move { x: 400, y: 300 });
+        assert_eq!(track_at(&ctx, &mut program, 0x01, 0x10, 100), 1);
+        // (Its WM_MOUSEMOVE taken.)
+        ctx.shared.borrow_mut().gui.queue.clear();
+        let hover = ctx.shared.borrow().gui.mouse_hover.expect("tracked");
+        assert_eq!((hover.hwnd, hover.nonclient, hover.time, hover.at), (0x10, false, 100, (400, 300)));
+        let due = hover.due;
+        // The thread waiting for messages wakes then.
+        assert_eq!(next_timer_due(&ctx.shared.borrow().gui, 0), Some(due));
+        assert!(!messages_for(&ctx.shared.borrow().gui, due - 1, 0));
+        assert!(messages_for(&ctx.shared.borrow().gui, due, 0));
+        let take = |now| take_hover(&mut ctx.shared.borrow_mut().gui, now, 0, MessageFilter::default(), true);
+        assert_eq!(take(due - 1), None);
+        // A move within the rectangle: the same wait; past it: again.
+        let now = due - 50;
+        pointer_moved(&mut ctx.shared.borrow_mut().gui, 0x10, HTCLIENT, 402, 301, now);
+        assert_eq!(ctx.shared.borrow().gui.mouse_hover.unwrap().due, due);
+        pointer_moved(&mut ctx.shared.borrow_mut().gui, 0x10, HTCLIENT, 410, 305, now);
+        let due = now + 100;
+        assert_eq!(ctx.shared.borrow().gui.mouse_hover.unwrap().due, due);
+        let (cx, cy) = client_screen_origin(&ctx.shared.borrow().gui, 0x10);
+        let message = take(due).expect("hover");
+        assert_eq!((message.hwnd, message.message, message.lparam), (0x10, WM_MOUSEHOVER, make_long(410 - cx, 305 - cy)));
+        assert_eq!(take(due + 1000), None, "once");
+        // Its non-client area: WM_NCMOUSEHOVER with the hit-test code and
+        // the screen point; ended when the pointer goes elsewhere.
+        pointer_moved(&mut ctx.shared.borrow_mut().gui, 0x10, HTCAPTION, 420, 45, now);
+        // (As `route_input` keeps it.)
+        ctx.shared.borrow_mut().gui.cursor = (420, 45);
+        track_at(&ctx, &mut program, 0x11, 0x10, 0xFFFF_FFFF);
+        let hover = ctx.shared.borrow().gui.mouse_hover.unwrap();
+        assert_eq!((hover.nonclient, hover.time, hover.hit), (true, 400, HTCAPTION));
+        let message = take(hover.due).expect("hover");
+        assert_eq!((message.message, message.wparam, message.lparam), (WM_NCMOUSEHOVER, HTCAPTION as u32, make_long(420, 45)));
+        track_at(&ctx, &mut program, 0x11, 0x10, 0xFFFF_FFFF);
+        pointer_left_program(&mut ctx.shared.borrow_mut().gui);
+        assert_eq!(ctx.shared.borrow().gui.mouse_hover, None);
+    }
+
+    #[test]
+    fn only_the_taskbar_brings_a_minimized_window_back() {
+        // #698: Firefox minimized came back on its own when another
+        // program started or a dialog of the shell's closed. Windows
+        // activates a minimized window without restoring it, and never
+        // gives the activation back to one.
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        show_window(&ctx, &mut program, 0x10, 6);
+        assert!(!activate_again(&mut ctx.shared.borrow_mut().gui, 0x10), "a shell dialog closing");
+        assert_eq!(ctx.shared.borrow().gui.pending_activate, None);
+        // Another process's SetForegroundWindow: activated, still minimized.
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.pending_activate = Some(0x10);
+            shared.gui.pending_restore = false;
+        }
+        program.sent.clear();
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        assert!(ctx.shared.borrow().gui.window(0x10).unwrap().minimized);
+        assert!(!program.sent.iter().any(|m| m.1 == WM_SYSCOMMAND || m.1 == WM_QUERYOPEN), "{:x?}", program.sent);
+        assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x10);
+        // The taskbar's: restored.
+        activate_from_taskbar(&mut ctx.shared.borrow_mut().gui, 0x10);
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        assert!(!ctx.shared.borrow().gui.window(0x10).unwrap().minimized);
+        assert!(!ctx.shared.borrow().gui.pending_restore);
+        // A window that is not minimized is activated again.
+        assert!(activate_again(&mut ctx.shared.borrow_mut().gui, 0x10));
+        assert_eq!(ctx.shared.borrow().gui.pending_activate, Some(0x10));
+        assert!(!ctx.shared.borrow().gui.pending_restore);
+    }
+
+    #[test]
+    fn a_minimized_foreground_window_is_the_foreground_no_longer() {
+        // #698: the shell gave the foreground back to the window that had
+        // it before its Run box, a minimized one, and restored it.
+        let _foreground = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        ctx.shared.borrow_mut().pid = 0x6980;
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        crate::win32::foreground::set_by_user(0x6980, 0x10);
+        show_window(&ctx, &mut program, 0x10, 6);
+        let fg = crate::win32::foreground::current();
+        assert_eq!((fg.pid, fg.hwnd), (0x6980, 0));
+        crate::win32::foreground::set_by_user(0, 0);
+    }
+
+    #[test]
+    fn the_window_activated_when_a_program_ends_is_the_top_one_not_minimized() {
+        // #698: the next program's first window, minimized or not, was
+        // activated (and restored) when the foreground program ended.
+        let mut gui = GuiState::default();
+        for (hwnd, minimized) in [(0x10, false), (0x20, false), (0x30, true)] {
+            gui.windows.push(GuestWindow { hwnd, visible: true, minimized, width: 100, height: 100, ..Default::default() });
+        }
+        gui.windows.push(GuestWindow { hwnd: 0x40, visible: true, style: WS_CHILD, parent: 0x10, width: 10, height: 10, ..Default::default() });
+        assert_eq!(gui.window_to_activate_next(), Some(0x20));
+        gui.windows[1].minimized = true;
+        assert_eq!(gui.window_to_activate_next(), Some(0x10));
+        gui.windows[0].minimized = true;
+        assert_eq!(gui.window_to_activate_next(), None, "every one minimized: none");
     }
 }

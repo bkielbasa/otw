@@ -199,11 +199,14 @@ impl Session {
         let was_foreground = self.foreground().is_some_and(|p| p.pid == program.pid);
         self.programs.borrow_mut().retain(|p| p.pid != program.pid);
         if was_foreground {
-            // Windows activates the next program's window.
+            // Windows activates the next program's top window that is not
+            // minimized; with none, nothing (a minimized one stays so,
+            // #698).
             if let Some(next) = self.foreground() {
                 let mut shared = next.shared.borrow_mut();
-                if let Some(hwnd) = shared.gui.first_visible_top_level() {
+                if let Some(hwnd) = shared.gui.window_to_activate_next() {
                     shared.gui.pending_activate = Some(hwnd);
+                    shared.gui.pending_restore = false;
                 }
             }
         }

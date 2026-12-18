@@ -271,7 +271,10 @@ pub fn take(ctx: &ApiContext) -> bool {
             Kind::Activate => {
                 let Some(top) = shared.gui.top_level_for(message.hwnd) else { continue };
                 if message.wparam != 0 {
+                    // SetForegroundWindow activates a minimized window
+                    // without restoring it (#698).
                     shared.gui.pending_activate = Some(top);
+                    shared.gui.pending_restore = false;
                 } else if !shared.gui.flashing.contains(&top) && shared.gui.active_hwnd != top {
                     shared.gui.flashing.push(top);
                 }

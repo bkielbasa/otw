@@ -421,6 +421,9 @@ pub struct Owed {
     /// Its active window is to be made inactive (another program, or the
     /// shell, took the foreground).
     pub deactivate: AtomicBool,
+    /// The pointer left its windows for the shell or another program
+    /// (`user::pointer_left_program`, #699).
+    pub left: AtomicBool,
 }
 
 impl Owed {
@@ -434,6 +437,10 @@ impl Owed {
     pub fn push_input(&self, event: crate::win32::RawInput) {
         use crate::win32::RawInput::Move;
         let mut queue = self.queue();
+        // Back over its windows: the moves tell it where the pointer is.
+        if let Move { .. } = event {
+            self.left.store(false, Ordering::Release);
+        }
         if let (Move { .. }, Some(Move { .. })) = (event, queue.back()) {
             queue.pop_back();
         }
@@ -448,6 +455,15 @@ impl Owed {
         queue.push_back(event);
     }
 
+    /// The pointer left its windows while its lock was busy: the moves
+    /// owed to it are dropped (they would tell it the pointer is still
+    /// there), and it hears of the leave after the rest of its input.
+    pub fn pointer_left(&self) {
+        use crate::win32::RawInput::Move;
+        self.queue().retain(|e| !matches!(e, Move { .. }));
+        self.left.store(true, Ordering::Release);
+    }
+
     /// Whether input waits for it (new input must wait behind it).
     pub fn has_input(&self) -> bool {
         !self.queue().is_empty()
@@ -455,7 +471,7 @@ impl Owed {
 
     /// Whether anything waits for it.
     pub fn any(&self) -> bool {
-        self.has_input() || self.screen.load(Ordering::Acquire) || self.deactivate.load(Ordering::Acquire)
+        self.has_input() || self.screen.load(Ordering::Acquire) || self.deactivate.load(Ordering::Acquire) || self.left.load(Ordering::Acquire)
     }
 
     /// The input owed, oldest first (it is the program's now).
@@ -659,5 +675,23 @@ mod tests {
         assert_eq!(owed.take_input().len(), OWED_INPUT, "bounded");
         owed.screen.store(true, Ordering::Release);
         assert!(owed.any());
+    }
+
+    #[test]
+    fn a_busy_program_the_pointer_left_hears_of_it_without_its_stale_moves() {
+        // #699: the pointer left a program whose lock was busy: the moves
+        // owed to it go (they would tell it the pointer is still there),
+        // its keys stay, and it hears of the leave; the pointer back over
+        // it before then: no leave.
+        use crate::win32::RawInput;
+        let owed = Owed::default();
+        owed.push_input(RawInput::Move { x: 1, y: 1 });
+        owed.push_input(RawInput::Key { vk: 0x41, down: true, ch: None });
+        owed.pointer_left();
+        assert!(owed.any() && owed.left.load(Ordering::Acquire));
+        assert_eq!(owed.take_input(), vec![RawInput::Key { vk: 0x41, down: true, ch: None }]);
+        assert!(owed.any(), "the leave is owed");
+        owed.push_input(RawInput::Move { x: 2, y: 2 });
+        assert!(!owed.left.load(Ordering::Acquire), "back over it");
     }
 }

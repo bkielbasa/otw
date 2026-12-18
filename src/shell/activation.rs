@@ -73,7 +73,9 @@ impl Activation {
                     return Change::None;
                 }
                 let (pid, hwnd) = foreground;
-                self.give_back = (dialog_only && pid != 0).then_some(Handback { pid, hwnd, launches });
+                // (A program whose window in use was minimized, or closed,
+                // has none to get back: #698.)
+                self.give_back = (dialog_only && pid != 0 && hwnd != 0).then_some(Handback { pid, hwnd, launches });
                 Change::Deactivate
             }
             (true, true) => {
@@ -148,6 +150,18 @@ mod tests {
         a.step(true, false, true, (0, 0), 1);
         a.step(true, true, true, (0, 0), 1);
         assert_eq!(a.step(false, false, true, (0, 0), 1), Change::None);
+    }
+
+    /// #698: a dialog over the desktop while the program's window that
+    /// had the foreground is minimized (the foreground window is none
+    /// then): nothing goes back, so nothing is brought back from the
+    /// taskbar.
+    #[test]
+    fn nothing_goes_back_to_a_program_without_a_foreground_window() {
+        let mut a = Activation::default();
+        a.step(false, false, true, (NOTEPAD.0, 0), 3);
+        assert_eq!(a.step(true, true, true, (NOTEPAD.0, 0), 3), Change::Deactivate);
+        assert_eq!(a.step(false, false, true, (0, 0), 3), Change::None);
     }
 
     /// With no program running there is nothing to deactivate or give
