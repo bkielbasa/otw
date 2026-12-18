@@ -680,6 +680,7 @@ dependencies = [
  "otw-kernel",
  "otw-platform",
  "otw-win32-core",
+ "otw-win32-dwrite",
 ]
 
 [[package]]

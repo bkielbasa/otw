@@ -600,14 +600,16 @@ fn label_face() -> &'static crate::win32::gfx::FontFace {
 #[derive(Clone, Copy)]
 pub(crate) enum LabelFont {
     Face(&'static crate::win32::gfx::FontFace),
-    TrueType { handle: u32, height: i32 },
+    /// (`lines`: its text is DrawText's line, kerned and with the font's
+    /// ligatures, drawn and measured so: a toolbar's, `drawn`.)
+    TrueType { handle: u32, height: i32, lines: bool },
 }
 
 impl core::fmt::Debug for LabelFont {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Face(face) => write!(f, "Face({})", face.height),
-            Self::TrueType { handle, height } => write!(f, "TrueType({handle:#x}, {height})"),
+            Self::TrueType { handle, height, .. } => write!(f, "TrueType({handle:#x}, {height})"),
         }
     }
 }
@@ -626,7 +628,7 @@ impl LabelFont {
         }
         let shared = ctx.shared.borrow();
         match crate::win32::ttfont::handle_font(&shared, handle) {
-            Some(font) => Self::TrueType { handle, height: font.text_metrics().height },
+            Some(font) => Self::TrueType { handle, height: font.text_metrics().height, lines: false },
             None => Self::Face(shared.gdi.font(handle).face()),
         }
     }
@@ -635,6 +637,18 @@ impl LabelFont {
     pub(crate) fn of_window(ctx: &ApiContext, hwnd: u32) -> Self {
         let handle = ctx.shared.borrow().gui.window(hwnd).map(|w| w.font).unwrap_or(0);
         Self::of(ctx, handle)
+    }
+
+    /// The font with its text as DrawText draws and measures it. A
+    /// toolbar's button text is (#866: LABELS guest, run 50367668728, in
+    /// comctl32 version 5 and 6: "AVATAR To office" in DejaVu Sans 16
+    /// inks 127 pixels as DrawTextW's does, TextOutW's 135, and a
+    /// TBSTYLE_LIST button is DT_CALCRECT's 128 and 11 wide).
+    pub(crate) fn drawn(self) -> Self {
+        match self {
+            Self::TrueType { handle, height, .. } => Self::TrueType { handle, height, lines: true },
+            face => face,
+        }
     }
 
     /// A line's height (tmHeight).
@@ -652,6 +666,7 @@ impl LabelFont {
         }
         match self {
             Self::Face(face) => crate::win32::ttfont::FaceLine::new(ctx, face, units).width(face),
+            Self::TrueType { handle, lines: true, .. } => crate::win32::gdi::font_draw_text_width(ctx, *handle, units).unwrap_or(0),
             Self::TrueType { handle, .. } => crate::win32::ttfont::font_text_width(ctx, *handle, units),
         }
     }
@@ -668,13 +683,17 @@ impl LabelFont {
     /// Draw a line of a TrueType font on a paint DC at (x, y) in client
     /// coordinates, cut at `clip`, in an RGB colour.
     pub(crate) fn draw_on_dc(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], colour: Rgb, clip: Rect) {
-        let Self::TrueType { handle, .. } = self else { return };
+        let Self::TrueType { handle, lines, .. } = self else { return };
         let saved = {
             let mut shared = ctx.shared.borrow_mut();
             let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return };
             std::mem::replace(&mut dc.attrs.font, *handle)
         };
-        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, x, y, units, crate::win32::gfx::rgb_to_colorref(colour), Some(clip));
+        if *lines {
+            crate::win32::gdi::draw_text_line(ctx, memory, hdc, x, y, units, crate::win32::gfx::rgb_to_colorref(colour), Some(clip));
+        } else {
+            crate::win32::ttfont::draw_text_in(ctx, memory, hdc, x, y, units, crate::win32::gfx::rgb_to_colorref(colour), Some(clip));
+        }
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
             dc.attrs.font = saved;
         }
@@ -877,14 +896,14 @@ fn metrics(ctx: &ApiContext, hwnd: u32) -> Metrics {
         _ => (bitmap, lists.get(&own_list).filter(|_| own_list != 0).map(|l| l.images.len()).unwrap_or(0)),
     };
     drop(shared);
-    let font = LabelFont::of_window(ctx, hwnd);
+    let font = LabelFont::of_window(ctx, hwnd).drawn();
     Metrics { list, bitmap, images, font, text_height: font.height() }
 }
 
 /// Measure the buttons' labels again (after a label or the buttons
 /// changed).
 fn measure_labels(ctx: &ApiContext, hwnd: u32) {
-    let font = LabelFont::of_window(ctx, hwnd);
+    let font = LabelFont::of_window(ctx, hwnd).drawn();
     let texts: Vec<(Vec<u16>, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().map(|b| (b.text.clone(), b.style & BTNS_NOPREFIX != 0)).collect());
     let widths: Vec<i32> = texts.iter().map(|(text, no_prefix)| if text.is_empty() { 0 } else { label_width(ctx, &font, text, *no_prefix) }).collect();
     with_toolbar(ctx, hwnd, |t| {
@@ -4049,6 +4068,35 @@ mod tests {
         let line = &labels[0].as_ref().unwrap().lines[0];
         assert!(line.line.is_none(), "drawn on the DC");
         assert_eq!(line.units, units);
+    }
+
+    /// #866: a toolbar's button text is DrawText's line in both versions
+    /// of comctl32, kerned, and the button is sized by it (Windows,
+    /// LABELS guests, run 50367668728: "AVATAR To office" in DejaVu Sans
+    /// 16 inks 127 pixels, DrawTextW's, and a TBSTYLE_LIST button is
+    /// DT_CALCRECT's 128 and 11 wide where GetTextExtentPoint32W gives
+    /// 136).
+    #[test]
+    fn a_toolbars_label_is_draw_texts_line() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(8, TBSTYLE_LIST);
+        let dejavu = font(&ctx, "DejaVu Sans", -16);
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        let units: Vec<u16> = "AVATAR To office".encode_utf16().collect();
+        let extent = crate::win32::ttfont::font_text_width(&ctx, dejavu, &units);
+        let drawn = crate::win32::gdi::font_draw_text_width(&ctx, dejavu, &units).unwrap();
+        assert!(drawn < extent, "the line is kerned: {drawn} for {extent}");
+        // A font as a rebar has it measures as TextOut; a toolbar's as
+        // DrawText.
+        assert_eq!(LabelFont::of(&ctx, dejavu).width(&ctx, &units), extent);
+        assert_eq!(LabelFont::of(&ctx, dejavu).drawn().width(&ctx, &units), drawn);
+        assert!(matches!(LabelFont::default().drawn(), LabelFont::Face(_)), "a bitmap face stays one");
+        toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, dejavu, 0);
+        assert_eq!(metrics(&ctx, hwnd).font.width(&ctx, &units), drawn);
+        add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_SHOWTEXT | BTNS_AUTOSIZE, "AVATAR To office")]);
+        assert_eq!(with_toolbar(&ctx, hwnd, |t| t.buttons[0].label_width), drawn);
     }
 
     /// #750: DT_WORDBREAK: words go onto a line while they fit, the

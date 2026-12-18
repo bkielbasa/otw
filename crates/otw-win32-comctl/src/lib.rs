@@ -81,5 +81,7 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 otw_win32_core::before_unit_tests! {
     win32::dlls::register(&[
         &win32::comctl32::DLL,
+        // Uniscribe shapes the lines DrawText draws (a label's kerning).
+        &otw_win32_dwrite::win32::usp10::DLL,
     ]);
 }

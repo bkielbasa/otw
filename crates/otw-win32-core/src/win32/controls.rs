@@ -265,6 +265,19 @@ fn units_extent(ctx: &ApiContext, hdc: u32, units: &[u16]) -> (i32, i32) {
     gdi::text_extent(ctx, hdc, &crate::win32::unicode::ansi_per_unit(units))
 }
 
+/// The size of a label a control draws with DrawText (`truetype_label`,
+/// `control_text`): the width DT_CALCRECT gives its line, a TrueType
+/// font's kerned and with its ligatures, where `units_extent` is
+/// GetTextExtentPoint32W's (#866: Windows sizes a check box's, a group
+/// box's and a message box's text so; LABELS guest, run 50367668728).
+pub fn label_extent(ctx: &ApiContext, hdc: u32, units: &[u16]) -> (i32, i32) {
+    let (width, height) = units_extent(ctx, hdc, units);
+    if crate::win32::ttfont::is_truetype(ctx, hdc) {
+        return (gdi::draw_text_line_width(ctx, hdc, units), height);
+    }
+    (width, height)
+}
+
 /// A control's label drawn with DrawText (`format`, its mnemonic
 /// underlined) in the TrueType font selected into `hdc`, in the button
 /// text colour, or embossed grey when disabled, as Windows draws a
@@ -395,7 +408,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             // The caption's size: in the control's TrueType font, else in
             // its bitmap face.
             let (label_width, label_height) = if truetype {
-                units_extent(ctx, hdc, &without_mnemonic(&units))
+                label_extent(ctx, hdc, &without_mnemonic(&units))
             } else {
                 (user::text_width_in(face, &text), face.height)
             };
@@ -555,7 +568,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             });
             if truetype {
                 // The label in the control's TrueType font, beside the box.
-                let (width, height) = units_extent(ctx, hdc, &without_mnemonic(&units));
+                let (width, height) = label_extent(ctx, hdc, &without_mnemonic(&units));
                 let ty = (ch - height) / 2;
                 truetype_label(ctx, memory, hdc, Rect::new(17, 0, cw, ch), &units, 0x20 | 0x4, disabled);
                 if focused {
@@ -900,15 +913,18 @@ fn static_proc(
                         0x10
                     };
                     let prefix = if window.style & 0x80 != 0 { 0x800 } else { 0 };
-                    control_text(
-                        ctx,
-                        memory,
-                        hdc,
-                        rect,
-                        // (UTF-16: a Unicode program's label whole, #677.)
-                        &crate::win32::unicode::title_units(&window.title),
-                        align | wrap | prefix | 0x40,
-                    );
+                    // (UTF-16: a Unicode program's label whole, #677.)
+                    let units = crate::win32::unicode::title_units(&window.title);
+                    if kind == 0xB && crate::win32::uxtheme::themed(ctx) && crate::win32::ttfont::is_truetype(ctx, hdc) {
+                        // comctl32 version 6's SS_SIMPLE is TextOut's
+                        // line, not kerned, where user32's is DrawText's
+                        // as the other statics (#866, LABELS guest).
+                        let shown = if prefix != 0 { units } else { without_mnemonic(&units) };
+                        let color = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.text_color);
+                        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, 0, 0, &shown, color, Some(rect));
+                    } else {
+                        control_text(ctx, memory, hdc, rect, &units, align | wrap | prefix | 0x40);
+                    }
                 }
                 4..=9 => {
                     let color = match kind {
@@ -2733,8 +2749,15 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             }
         }
     });
+    // An item is TextOut's line; with LBS_USETABSTOPS it is
+    // TabbedTextOut's, which is DrawText's (kerned): Windows, #866.
+    let tabbed = window.style & 0x80 != 0;
     for (y, units, color) in labels {
-        crate::win32::ttfont::draw_text_at(ctx, memory, hdc, 2, y, &units, gfx::rgb_to_colorref(color));
+        if tabbed {
+            gdi::draw_text_line(ctx, memory, hdc, 2, y, &units, gfx::rgb_to_colorref(color), None);
+        } else {
+            crate::win32::ttfont::draw_text_at(ctx, memory, hdc, 2, y, &units, gfx::rgb_to_colorref(color));
+        }
     }
     if owner_drawn {
         listbox_paint_owner_drawn(ctx, memory, &window, hdc);
@@ -3630,8 +3653,16 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
             dc.attrs.text_color = gfx::rgb_to_colorref(color);
         }
-        // DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX.
-        control_text(ctx, memory, hdc, Rect::new(4, 0, cw - 20, height), &units, 0x20 | 0x4 | 0x800);
+        let field = Rect::new(4, 0, cw - 20, height);
+        if crate::win32::uxtheme::themed(ctx) {
+            // comctl32 version 6's combo: DT_SINGLELINE | DT_VCENTER |
+            // DT_NOPREFIX.
+            control_text(ctx, memory, hdc, field, &units, 0x20 | 0x4 | 0x800);
+        } else {
+            // user32's: ExtTextOut's line, not kerned (#866).
+            let cell = units_extent(ctx, hdc, &units).1;
+            crate::win32::ttfont::draw_text_in(ctx, memory, hdc, field.left, (height - cell) / 2, &units, gfx::rgb_to_colorref(color), Some(field));
+        }
     }
 }
 
@@ -5717,7 +5748,9 @@ fn make_message_box(
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
         dc.attrs.font = font;
     }
-    let extent = |units: &[u16]| units_extent(ctx, hdc, units);
+    // (As the static draws it, with DrawText: a kerned line is narrower
+    // than GetTextExtentPoint32W's, and Windows sizes the box by it, #866.)
+    let extent = |units: &[u16]| label_extent(ctx, hdc, units);
     // Long lines wrap at word boundaries, as Windows wraps message text
     // to about five eighths of the screen.
     let max_width = (ctx.shared.borrow().gui.screen.0 * 5 / 8).max(200);

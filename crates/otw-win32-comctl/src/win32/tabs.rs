@@ -88,8 +88,15 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
     // A label is as wide as GetTextExtentPoint32W measures it in the
     // control's font (TrueType, or the bitmap face with what it lacks
-    // linked).
-    let label_width = |text: &[u16]| crate::win32::ttfont::font_text_width(ctx, font, text);
+    // linked); comctl32 version 6 draws it with DrawText and sizes the
+    // tab by DT_CALCRECT's width, a kerned line's (#866: LABELS guest,
+    // run 50367668728: "AVATAR To office" in DejaVu Sans 16, a tab 148
+    // wide in version 5 and 140 in version 6, the padding 12 in both).
+    let draw_text = shared.uxtheme.themed;
+    let label_width = |text: &[u16]| match draw_text.then(|| crate::win32::gdi::font_draw_text_width(ctx, font, text)).flatten() {
+        Some(width) => width,
+        None => crate::win32::ttfont::font_text_width(ctx, font, text),
+    };
     let height = tab_height(tabs);
     let icon_width = shared.ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
     let mut x = 2;
@@ -253,10 +260,17 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             dc.attrs.font = font;
         }
         let height = truetype.text_metrics().height;
+        // (Version 6's label is DrawText's line, version 5's TextOut's.)
+        let draw_text = crate::win32::uxtheme::themed(ctx);
         for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
             let r = tab_rect(index, rect);
             let y = r.top + (r.height() - height) / 2;
-            crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), y, &tab.text, crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+            let colour = crate::win32::gfx::rgb_to_colorref(sys_color(18));
+            if draw_text {
+                crate::win32::gdi::draw_text_line(ctx, memory, hdc, label_x(tab, &r), y, &tab.text, colour, None);
+            } else {
+                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), y, &tab.text, colour);
+            }
         }
     } else if !owner_drawn {
         // Labels in the bitmap face with characters it lacks: drawn as
@@ -686,4 +700,36 @@ mod tests {
         let width = rects(&ctx, hwnd, &tabs)[0].width();
         assert_eq!(width, crate::win32::ttfont::font_text_width(&ctx, 0, &units) + 2 * PADDING);
     }
+    /// #866: comctl32 version 6 (a program with the manifest for it)
+    /// sizes a tab by its label as DrawText measures it, kerned; version
+    /// 5 by GetTextExtentPoint32W (Windows, LABELS and LABELS6 guests,
+    /// run 50367668728: "AVATAR To office" in DejaVu Sans 16 makes a tab
+    /// 148 wide in version 5 and 140 in version 6, 12 more than the
+    /// text's 136 and 128).
+    #[test]
+    fn a_tab_is_as_wide_as_draw_text_measures_its_label_in_version_6() {
+        let ctx = ApiContext::default();
+        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let hwnd = 0x400;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), font, ..Default::default() });
+        let units: Vec<u16> = "AVATAR To office".encode_utf16().collect();
+        unicode::write_wide(&mut memory, 0x800, &units, true);
+        let _ = memory.write_u32(0x700, TCIF_TEXT);
+        let _ = memory.write_u32(0x70C, 0x800);
+        tab_proc(&ctx, &mut memory, hwnd, 0x133E, 0, 0x700); // TCM_INSERTITEMW
+        let tabs = with_tabs(&ctx, hwnd, |t| t.clone());
+        let extent = crate::win32::ttfont::font_text_width(&ctx, font, &units);
+        let drawn = crate::win32::gdi::font_draw_text_width(&ctx, font, &units).unwrap();
+        assert!(drawn < extent, "the line is kerned: {drawn} for {extent}");
+        assert_eq!(rects(&ctx, hwnd, &tabs)[0].width(), extent + 2 * PADDING);
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        assert_eq!(rects(&ctx, hwnd, &tabs)[0].width(), drawn + 2 * PADDING);
+    }
 }
+

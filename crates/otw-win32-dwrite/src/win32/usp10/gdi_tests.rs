@@ -1276,3 +1276,76 @@ fn a_mark_is_zero_width_and_a_diacritic_by_the_fonts_gdef() {
         assert_ne!(pixels(&ctx, &mut memory, a), pixels(&ctx, &mut memory, b), "{face} {text}: the mark is drawn");
     }
 }
+
+/// #866: a label a control draws with DrawText is Uniscribe's line,
+/// kerned, and narrower than TextOut's; `gdi::draw_text_line` and its
+/// widths are that line for the controls, and TabbedTextOutW and
+/// GetTabbedTextExtentW are it too (Windows, LABELS guest, run
+/// 50367668728: "AVATAR To office" in DejaVu Sans 16 is 128 wide by
+/// DT_CALCRECT and both tabbed functions, 136 by GetTextExtentPoint32W;
+/// TabbedTextOutW inks DrawTextW's 127 pixels, TextOutW 135).
+#[test]
+fn a_controls_draw_text_line_is_kerned_and_the_tabbed_functions_are_it() {
+    use crate::win32::gdi as core_gdi;
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let text = "AVATAR To office";
+    let units = w(text);
+    let Some(hdc) = dc_with(&ctx, &mut memory, "DejaVu Sans", 16) else { return };
+    let white = |ctx: &ApiContext, memory: &mut Sparse| {
+        gdi(ctx, memory, "PatBlt", &[hdc, 0, 0, W, H, 0x00FF_0062]);
+    };
+    let n = put(&mut memory, 0x1000, text);
+    let extent = extent(&ctx, &mut memory, hdc, n);
+    rect(&mut memory, [0, 0, 0, 0]);
+    user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x1000, n, 0x980, 0x400 | DT_SINGLELINE | DT_NOPREFIX]); // DT_CALCRECT
+    let calc = memory.read_u32(0x988).unwrap() as i32;
+    assert!(calc < extent, "DT_CALCRECT {calc}, GetTextExtentPoint32W {extent}");
+    let handle = ctx.shared.borrow().gdi.dcs[&hdc].attrs.font;
+    assert_eq!(core_gdi::draw_text_line_width(&ctx, hdc, &units), calc);
+    assert_eq!(core_gdi::font_draw_text_width(&ctx, handle, &units), Some(calc));
+    assert_eq!(ttfont::wide_text_width(&ctx, hdc, &units), extent);
+    assert_eq!(ttfont::font_text_width(&ctx, handle, &units), extent);
+    assert_eq!(core_gdi::draw_text_line_width(&ctx, hdc, &[]), 0);
+    // A check box's, a group box's and a message box's text is sized so.
+    assert_eq!(crate::win32::controls::label_extent(&ctx, hdc, &units).0, calc);
+    // The tabbed functions measure and draw DrawText's line.
+    assert_eq!(user(&ctx, &mut memory, "GetTabbedTextExtentW", &[hdc, 0x1000, n, 0, 0]) & 0xFFFF, calc as u32);
+    assert_eq!(user(&ctx, &mut memory, "TabbedTextOutW", &[hdc, 4, 8, 0x1000, n, 0, 0, 0]) & 0xFFFF, calc as u32);
+    let tabbed = pixels(&ctx, &mut memory, hdc);
+    // A control's line: DrawText's pixels; TextOut's end further right.
+    white(&ctx, &mut memory);
+    core_gdi::draw_text_line(&ctx, &mut memory, hdc, 4, 8, &units, 0, None);
+    let line = pixels(&ctx, &mut memory, hdc);
+    white(&ctx, &mut memory);
+    rect(&mut memory, [4, 8, W as i32, H as i32]);
+    user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x1000, n, 0x980, DT_SINGLELINE | DT_NOPREFIX]);
+    let drawn = pixels(&ctx, &mut memory, hdc);
+    white(&ctx, &mut memory);
+    ttfont::draw_text_in(&ctx, &mut memory, hdc, 4, 8, &units, 0, None);
+    let out = pixels(&ctx, &mut memory, hdc);
+    assert!(line == drawn, "draw_text_line is DrawTextW's line");
+    assert!(tabbed == drawn, "TabbedTextOutW's too");
+    assert_eq!(ink_span(&out).1 as i32 - ink_span(&line).1 as i32, extent - calc, "TextOut's line ends that much further");
+    // Cut at a rectangle.
+    white(&ctx, &mut memory);
+    core_gdi::draw_text_line(&ctx, &mut memory, hdc, 4, 8, &units, 0, Some(crate::win32::gfx::Rect::new(0, 0, 40, H as i32)));
+    let cut = pixels(&ctx, &mut memory, hdc);
+    assert!(ink_span(&cut).1 < 40 && ink_span(&cut).0 == ink_span(&line).0);
+    // In a colour of its own, the DC's colour and background mode as
+    // they were.
+    gdi(&ctx, &mut memory, "SetTextColor", &[hdc, 0x00FF00]);
+    gdi(&ctx, &mut memory, "SetBkMode", &[hdc, 2]);
+    white(&ctx, &mut memory);
+    core_gdi::draw_text_line(&ctx, &mut memory, hdc, 4, 8, &units, 0, None);
+    assert!(pixels(&ctx, &mut memory, hdc) == line, "black on a transparent background");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextColor", &[hdc]), 0x00FF00);
+    assert_eq!(gdi(&ctx, &mut memory, "GetBkMode", &[hdc]), 2);
+    // A bitmap face's line is TextOut's.
+    let raster = dc_with(&ctx, &mut memory, "DejaVu Sans", 16).unwrap();
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]); // SYSTEM_FONT
+    gdi(&ctx, &mut memory, "SelectObject", &[raster, system]);
+    assert_eq!(core_gdi::draw_text_line_width(&ctx, raster, &units), ttfont::wide_text_width(&ctx, raster, &units));
+    assert_eq!(core_gdi::font_draw_text_width(&ctx, system, &units), None);
+    assert_eq!(crate::win32::controls::label_extent(&ctx, raster, &units).0, ttfont::wide_text_width(&ctx, raster, &units));
+    assert!(!core_gdi::draw_text_line_as_set(&ctx, &mut memory, raster, 4, 8, &units, None));
+}

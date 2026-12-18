@@ -2065,7 +2065,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         } else {
             let (item_font, colour) = if item_flags & CDRF_NEWFONT != 0 {
                 let (handle, colour) = dc_font_colour(ctx, hdc, None);
-                (ListFont::of_handle(ctx, handle), colour)
+                (ListFont::of_handle(ctx, handle).like(&ListFont::of(ctx, hwnd)), colour)
             } else {
                 (ListFont::of(ctx, hwnd), sys_color(18))
             };

@@ -34,6 +34,9 @@ GUESTS = [
     ("MIRROR32", "MIRROR32.EXE", "OTW", r'"C:\OTW\MIRROR32.EXE" self', []),
     ("USP", "USP.EXE", "OTW", None, USP_FONTS),
     ("USP32", "USP32.EXE", "OTW", None, USP_FONTS),
+    # Controls' labels against DrawTextW and TextOutW (#866), in DejaVu Sans.
+    ("LABELS", "LABELS.EXE", "OTW", None, USP_FONTS[:1]),
+    ("LABELS6", "LABELS6.EXE", "OTW", None, USP_FONTS[:1]),
     ("HOOKS", "HOOKS.EXE", "OTW", None, []),
     ("HOOKS-two", "HOOKS.EXE", "OTW", r'"C:\OTW\HOOKS.EXE" two', []),
     # Drives itself (SendInput works on the runner's session): #840.

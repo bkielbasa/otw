@@ -2318,28 +2318,82 @@ pub(crate) struct ListFont {
     ctx: ApiContext,
     handle: u32,
     truetype: Option<crate::win32::ttfont::Font>,
+    /// Its text is DrawText's line (kerned, with the font's ligatures),
+    /// drawn and measured so (`drawn`), not TextOut's.
+    lines: bool,
 }
 
 impl ListFont {
+    /// A window's font. A list view's and a header's text is DrawText's
+    /// line in comctl32 version 6 (a program with the manifest for it)
+    /// and TextOut's in version 5; a tree view's is TextOut's in both.
+    ///
+    /// Measured on Windows (#866, LABELS and LABELS6 guests, run
+    /// 50367668728; "AVATAR To office" in DejaVu Sans 16: DrawTextW inks
+    /// 127 pixels and DT_CALCRECT gives 128, TextOutW inks 135 and
+    /// GetTextExtentPoint32W gives 136): a header item, a list view's
+    /// column header, item and subitem ink 135 in version 5 and 127 in
+    /// version 6; a tree item 135 in both, its text rectangle 136 and 4.
     pub(crate) fn of(ctx: &ApiContext, hwnd: u32) -> Self {
-        let handle = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
-        Self::of_handle(ctx, handle)
+        let (handle, lines) = {
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(hwnd);
+            let class = window.map_or("", |w| w.class.as_str());
+            let lines = shared.uxtheme.themed && (class.eq_ignore_ascii_case("SysListView32") || class.eq_ignore_ascii_case("SysHeader32"));
+            (window.map_or(0, |w| w.font), lines)
+        };
+        Self { lines, ..Self::of_handle(ctx, handle) }
     }
 
     /// The font `handle` names (a DC's, after custom drawing changed it).
     pub(crate) fn of_handle(ctx: &ApiContext, handle: u32) -> Self {
         let shared = ctx.shared.borrow();
         let truetype = if handle == 0 { None } else { crate::win32::ttfont::handle_font(&shared, handle) };
-        Self { ctx: ctx.clone(), handle, truetype }
+        Self { ctx: ctx.clone(), handle, truetype, lines: false }
+    }
+
+    /// The font with its text as DrawText draws and measures it: an icon,
+    /// small icon or list view's labels in both versions of comctl32
+    /// (#866, the same run: a small-icon item inks 127, and LVIR_LABEL is
+    /// DT_CALCRECT's 128 and 4, a list-mode item's 128 and 12).
+    pub(crate) fn drawn(self) -> Self {
+        Self { lines: true, ..self }
+    }
+
+    /// The font drawing as `other` does (a custom draw's font in the list
+    /// `other` is of).
+    pub(crate) fn like(self, other: &Self) -> Self {
+        Self { lines: other.lines, ..self }
     }
 
     pub(crate) fn handle(&self) -> u32 {
         self.handle
     }
 
-    /// Text's width, as GetTextExtentPoint32W measures it in the font:
-    /// what it lacks in the fonts linked to it (#717).
+    /// Text's width as the font's text is drawn: DT_CALCRECT's for
+    /// DrawText's lines (`lines`), else `extent_width`.
     pub(crate) fn width(&self, text: &[u16]) -> i32 {
+        if self.lines {
+            return self.line_width(text);
+        }
+        self.extent_width(text)
+    }
+
+    /// Text's width as DrawText's line (DT_CALCRECT's); a bitmap face's
+    /// is `extent_width`.
+    pub(crate) fn line_width(&self, text: &[u16]) -> i32 {
+        match &self.truetype {
+            Some(font) => crate::win32::gdi::draw_text_width_in(&self.ctx, self.handle, font, text),
+            None => self.extent_width(text),
+        }
+    }
+
+    /// Text's width, as GetTextExtentPoint32W measures it in the font:
+    /// what it lacks in the fonts linked to it (#717). LVM_GETSTRINGWIDTH
+    /// and LVSCW_AUTOSIZE's item widths are these in both versions of
+    /// comctl32, whatever the items are drawn with (#866, the same run:
+    /// 136, and a fitted column 144).
+    pub(crate) fn extent_width(&self, text: &[u16]) -> i32 {
         match &self.truetype {
             Some(font) => crate::win32::ttfont::truetype_text_width(&self.ctx, self.handle, font, text),
             None => match self.face_line(text) {
@@ -2449,7 +2503,12 @@ fn draw_list_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, fon
         dc.attrs.font = font.handle;
     }
     for text in texts {
-        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, text.x, text.y, &text.text, crate::win32::gfx::rgb_to_colorref(text.color), Some(text.clip));
+        let colour = crate::win32::gfx::rgb_to_colorref(text.color);
+        if font.lines {
+            crate::win32::gdi::draw_text_line(ctx, memory, hdc, text.x, text.y, &text.text, colour, Some(text.clip));
+        } else {
+            crate::win32::ttfont::draw_text_in(ctx, memory, hdc, text.x, text.y, &text.text, colour, Some(text.clip));
+        }
     }
 }
 
@@ -2754,7 +2813,7 @@ impl IconLayout {
 /// The item of an icon view whose cell (x, y) is in, if any.
 fn icon_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32, x: i32, y: i32) -> Option<usize> {
     let font = ListFont::of(ctx, hwnd);
-    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     (0..widths.len()).find(|&i| layout.cell_of(i).contains(x, y))
 }
@@ -2783,7 +2842,7 @@ fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     let view = view_of(ctx, hwnd);
     let font = ListFont::of(ctx, hwnd);
     if view != LVS_REPORT {
-        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
         return widths.get(index).map(|&width| layout.item(index, width));
     }
@@ -2809,7 +2868,7 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
     let view = view_of(ctx, hwnd);
     let font = ListFont::of(ctx, hwnd);
     if view != LVS_REPORT {
-        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
         return widths.iter().enumerate().find_map(|(i, &w)| layout.item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
     }
@@ -2857,7 +2916,7 @@ fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, col
     }
     // A virtual list measures the rows shown: the others are its owner's.
     let rows = if owner_data { top..(top + visible_rows(ctx, hwnd)).min(total) } else { 0..total };
-    let mut widest = rows.map(|i| font.width(&display_text(ctx, memory, hwnd, i, column))).max().unwrap_or(0);
+    let mut widest = rows.map(|i| font.extent_width(&display_text(ctx, memory, hwnd, i, column))).max().unwrap_or(0);
     if column == 0 {
         if let (Some((width, _)), _) = list_image(ctx, small, -1) {
             widest += width + 2;
@@ -2882,7 +2941,7 @@ fn grid_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> crate::
         return Grid { view, count, per_row: 1, per_column: visible_rows(ctx, hwnd), top };
     }
     let font = ListFont::of(ctx, hwnd);
-    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     let across = (layout.size.0 / layout.cell.0.max(1)).max(1) as usize;
     let down = (layout.size.1 / layout.cell.1.max(1)).max(1) as usize;
@@ -3039,7 +3098,8 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
-    let font = ListFont::of(ctx, hwnd);
+    // (An icon view's labels are DrawText's lines in both versions.)
+    let font = ListFont::of(ctx, hwnd).drawn();
     let items = icon_items(ctx, memory, hwnd);
     let widths: Vec<i32> = items.iter().map(|(label, ..)| font.width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
@@ -3089,7 +3149,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             if item_flags & CDRF_SKIPDEFAULT != 0 {
                 continue;
             }
-            let item_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0) } else { ListFont::of(ctx, hwnd) };
+            let item_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0).like(&font) } else { ListFont::of(ctx, hwnd).drawn() };
             let (text, text_bk) = match &draw {
                 Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => d.colours(memory),
                 _ => list_colours,
@@ -3376,7 +3436,7 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             if item_flags & CDRF_SKIPDEFAULT != 0 {
                 continue;
             }
-            let mut cell_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0) } else { ListFont::of(ctx, hwnd) };
+            let mut cell_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0).like(&font) } else { ListFont::of(ctx, hwnd) };
             for &sub in &layout.order {
                 let cell = layout.cell(row as i32, sub).unwrap_or(rects.bounds);
                 let sub_flags = match &draw {
@@ -3384,7 +3444,7 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                         let flags = d.ask(ctx, memory, CDDS_ITEMPREPAINT | CDDS_SUBITEM, cell, spec, sub as u32);
                         spec.1 = d.state(memory);
                         if flags & CDRF_NEWFONT != 0 {
-                            cell_font = ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0);
+                            cell_font = ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0).like(&font);
                         }
                         flags
                     }
@@ -4089,7 +4149,7 @@ fn marquee_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, fram
         return report_rows_in(frame, row_height(ctx, hwnd), count, width).collect();
     }
     let font = ListFont::of(ctx, hwnd);
-    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     (0..widths.len()).filter(|&i| {
         let cell = layout.cell_of(i);
@@ -4613,7 +4673,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 return 0;
             }
             let value = text(memory, lparam, msg == 0x1057);
-            ListFont::of(ctx, hwnd).width(&value) as u32
+            ListFont::of(ctx, hwnd).extent_width(&value) as u32
         }
         // LVM_GETITEMRECT(item, RECT whose left names the part).
         0x100E => {
@@ -5677,6 +5737,48 @@ mod tests {
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 1, 0) as i32, widest + TRAILING_LABEL_PADDING, "0xFFFF is LVSCW_AUTOSIZE");
     }
 
+    /// #866: which of a list's texts are DrawText's lines (kerned, with
+    /// the font's ligatures) and which TextOut's, as Windows has them
+    /// (LABELS and LABELS6 guests, run 50367668728, "AVATAR To office" in
+    /// DejaVu Sans 16, DT_CALCRECT 128 and GetTextExtentPoint32W 136): a
+    /// list view's and a header's in comctl32 version 6 only, an icon
+    /// view's labels in both, a tree view's in neither; and
+    /// LVM_GETSTRINGWIDTH's and LVSCW_AUTOSIZE's width is
+    /// GetTextExtentPoint32W's whichever.
+    #[test]
+    fn a_lists_text_is_draw_texts_line_where_windows_draws_it_so() {
+        let ctx = ApiContext::default();
+        let Some((handle, _)) = dejavu(&ctx) else { return };
+        let text = units("AVATAR To office");
+        let extent = crate::win32::ttfont::font_text_width(&ctx, handle, &text);
+        let drawn = crate::win32::gdi::font_draw_text_width(&ctx, handle, &text).unwrap();
+        assert!(drawn < extent, "the line is kerned: {drawn} for {extent}");
+        for (k, class) in ["SysListView32", "SysHeader32", "SysTreeView32", "syslistview32"].into_iter().enumerate() {
+            let hwnd = 0x500 + k as u32 * 4;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: class.into(), font: handle, ..Default::default() });
+            let lines = class != "SysTreeView32";
+            for themed in [false, true] {
+                ctx.shared.borrow_mut().uxtheme.themed = themed;
+                let font = ListFont::of(&ctx, hwnd);
+                assert_eq!(font.lines, themed && lines, "{class}, version 6: {themed}");
+                assert_eq!(font.width(&text), if themed && lines { drawn } else { extent }, "{class}, version 6: {themed}");
+                assert_eq!(font.extent_width(&text), extent);
+                assert_eq!(font.line_width(&text), drawn);
+                // An icon view's label, and a custom draw's font in the
+                // same list.
+                assert_eq!(ListFont::of(&ctx, hwnd).drawn().width(&text), drawn);
+                assert_eq!(ListFont::of_handle(&ctx, handle).like(&font).lines, font.lines);
+                // A cut text is measured as it is drawn.
+                let room = drawn + 2;
+                assert_eq!(font.fit(&text, room) == text, themed && lines || extent <= room, "{class}, version 6: {themed}");
+            }
+        }
+        ctx.shared.borrow_mut().uxtheme.themed = false;
+        // The bitmap face has one line.
+        let face = ListFont::of_handle(&ctx, 0).drawn();
+        assert_eq!(face.line_width(&text), face.extent_width(&text));
+    }
+
     /// #525: a report view's texts are cut with an ellipsis to their
     /// column (DT_END_ELLIPSIS), in the TrueType font's widths or the
     /// bitmap face's, and clipped to it; texts that fit are whole. The
@@ -5692,7 +5794,7 @@ mod tests {
         let mut short = ListItem::default();
         short.set_text(0, Some(units("il")));
         short.set_text(1, Some(units("12")));
-        for font in [ListFont { ctx: ctx.clone(), handle, truetype: Some(truetype.clone()) }, ListFont { ctx: ctx.clone(), handle: 0, truetype: None }] {
+        for font in [ListFont { ctx: ctx.clone(), handle, truetype: Some(truetype.clone()), lines: false }, ListFont { ctx: ctx.clone(), handle: 0, truetype: None, lines: false }] {
             let layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &columns, 300);
             let texts = report_texts(&layout, &font, &[item.clone(), short.clone()], false, true);
             let shown: Vec<&[u16]> = texts.iter().map(|t| &t.text[..]).collect();
@@ -5720,7 +5822,7 @@ mod tests {
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();
         let Some((handle, font)) = dejavu(&ctx) else { return };
-        let list_font = ListFont { ctx: ctx.clone(), handle, truetype: Some(font.clone()) };
+        let list_font = ListFont { ctx: ctx.clone(), handle, truetype: Some(font.clone()), lines: false };
         let target = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Bitmap(crate::win32::gdi::Bitmap { surface: crate::win32::gfx::Surface::new(120, 40, 24), dib: None }));
         let call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
         let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
@@ -7344,9 +7446,9 @@ mod tests {
         item.set_text(0, Some(units("a.txt")));
         item.set_text(1, Some(units("12 KB")));
         item.set_text(2, Some(units("Text")));
-        let mut fonts = vec![ListFont { ctx: ctx.clone(), handle: 0, truetype: None }];
+        let mut fonts = vec![ListFont { ctx: ctx.clone(), handle: 0, truetype: None, lines: false }];
         if let Some((handle, truetype)) = dejavu(&ctx) {
-            fonts.push(ListFont { ctx: ctx.clone(), handle, truetype: Some(truetype) });
+            fonts.push(ListFont { ctx: ctx.clone(), handle, truetype: Some(truetype), lines: false });
         }
         for font in fonts {
             let mut layout = ReportLayout::in_order(font.header_height(), font.row_height(None), &columns, 400);

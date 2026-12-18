@@ -3376,6 +3376,78 @@ pub fn draw_text_wide(
     total_height
 }
 
+/// The width of one line as DrawTextW(DT_SINGLELINE | DT_NOPREFIX |
+/// DT_CALCRECT) measures it in the font selected into `hdc`: a TrueType
+/// font's with its kerning and ligatures (`LineFont::line`), which
+/// GetTextExtentPoint32W's (`ttfont::wide_text_width`) has not. What a
+/// control that draws its label with DrawText sizes it by (#866).
+pub fn draw_text_line_width(ctx: &ApiContext, hdc: u32, units: &[u16]) -> i32 {
+    if units.is_empty() {
+        return 0;
+    }
+    LineFont::of(ctx, hdc).width(ctx, units)
+}
+
+/// `draw_text_line_width` in a font by its handle, on no DC: None when
+/// the handle names no TrueType font (a bitmap face's line is TextOut's).
+pub fn font_draw_text_width(ctx: &ApiContext, handle: u32, units: &[u16]) -> Option<i32> {
+    let font = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle)?;
+    Some(draw_text_width_in(ctx, handle, &font, units))
+}
+
+/// `font_draw_text_width` in the TrueType font `font` that `handle` names
+/// (a control that keeps its font realised).
+pub fn draw_text_width_in(ctx: &ApiContext, handle: u32, font: &crate::win32::ttfont::Font, units: &[u16]) -> i32 {
+    if units.is_empty() {
+        return 0;
+    }
+    let attrs = DcAttrs { font: handle, ..DcAttrs::default() };
+    LineFont::TrueType(font.clone(), attrs).width(ctx, units)
+}
+
+/// One line drawn as DrawTextW(DT_SINGLELINE | DT_NOPREFIX) draws it in
+/// the font selected into `hdc`, its top left at (x, y), in a colour
+/// (COLORREF) on a transparent background, cut at `clip` when one is
+/// given: a control's label that Windows draws with DrawText where
+/// `ttfont::draw_text_in` is TextOut's (#866). In a TrueType font the
+/// line is Uniscribe's (kerned, with ligatures); in a bitmap face the
+/// two are the same.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], color: u32, clip: Option<Rect>) {
+    let saved = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return };
+        let saved = (dc.attrs.text_color, dc.attrs.bk_mode, mirror::draw_text_shift(&dc.attrs));
+        dc.attrs.text_color = color;
+        dc.attrs.bk_mode = 1;
+        saved
+    };
+    if !draw_text_line_as_set(ctx, memory, hdc, x + saved.2, y, units, clip) {
+        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, x, y, units, color, clip);
+    }
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.text_color = saved.0;
+        dc.attrs.bk_mode = saved.1;
+    }
+}
+
+/// `draw_text_line` in the DC's own text colour and background mode
+/// (TabbedTextOutW's pieces). False when the line is not a shaped one (a
+/// bitmap face, SetTextCharacterExtra's spacing): nothing is drawn then,
+/// it is TextOut's. On a mirrored DC the line is where TextOut has it,
+/// one left of DrawText's (Windows, MIRROR guest: "TabbedTextOut as
+/// TextOut").
+pub fn draw_text_line_as_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>) -> bool {
+    let font = LineFont::of(ctx, hdc);
+    let (Some(shaped), LineFont::TrueType(_, attrs)) = (font.line(ctx, units, None, false), &font) else { return false };
+    // From the cell's top left, the current position left alone.
+    let mut attrs = attrs.clone();
+    attrs.text_align = 0;
+    let run = crate::win32::ttfont::layout_shaped(&shaped, &attrs, x, y);
+    let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+    crate::win32::ttfont::draw_run(ctx, memory, hdc, options, clip, &run);
+    true
+}
 
 // ── API surface ────────────────────────────────────────────────────────────
 
