@@ -8,8 +8,9 @@
 //! UI 14 with WM_SETFONT and measure their labels in it (#750). The rebar
 //! draws its bands' colours and bitmap round a flat toolbar in one (#779,
 //! #780), in two rows with etched lines between its bands and rows
-//! (RBS_BANDBORDERS, #790). Its own process: the test sets the OTW_*
-//! variables the runner reads.
+//! (RBS_BANDBORDERS, #790). A third rebar sends RBN_CHILDSIZE and
+//! RBN_AUTOBREAK and draws its chevron hot and pushed (#800). Its own
+//! process: the test sets the OTW_* variables the runner reads.
 //!
 //! The program is built, not kept in the repository (see
 //! tests/dotnet_winforms.rs); without it and without a .NET SDK the test
@@ -102,15 +103,19 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     // #791: then the drag rebar's third band is dragged by its label up
     // into the first row, and the first band's label double-clicked.
     let drag_shot = drive.join("drag.ppm");
+    // #800: then the pointer rests on the chevron rebar's chevron (hot),
+    // presses it (pushed while its popup menu is up), and leaves it.
+    let chevron_shots = [drive.join("chevron-hot.ppm"), drive.join("chevron-pushed.ppm"), drive.join("chevron-left.ppm")];
     std::env::set_var(
         "OTW_INPUT",
         format!(
-            "f OTW 300; t 4; s {}; {}; {}; {}; {}; k 27; t 30",
+            "f OTW 300; t 4; s {}; {}; {}; {}; {}; {}; k 27; t 30",
             shot.display(),
             tooltip::hover(STRIP_POINT, &strip_shot),
             tooltip::hover(TREE_POINT, &tip_shot),
             tooltip::hover(TOOL_POINT, &hot_shot),
-            drag_steps(&drag_shot)
+            drag_steps(&drag_shot),
+            chevron_steps(&chevron_shots)
         ),
     );
     let shared = Rc::new(RefCell::new(SharedState::default()));
@@ -127,6 +132,9 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
         let _ = fs::copy(&strip_shot, Path::new(&keep).join("unicode-strip-tip.ppm"));
         let _ = fs::copy(&hot_shot, Path::new(&keep).join("unicode-hot.ppm"));
         let _ = fs::copy(&drag_shot, Path::new(&keep).join("unicode-drag.ppm"));
+        for shot in &chevron_shots {
+            let _ = fs::copy(shot, Path::new(&keep).join(format!("unicode-{}", shot.file_name().unwrap().to_string_lossy())));
+        }
         let _ = fs::write(Path::new(&keep).join("unicode-report.txt"), &report);
     }
     assert!(!report.contains("exception"), "{report}");
@@ -255,6 +263,56 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     let mut ids: Vec<&str> = moved.iter().map(|b| b[5]).collect();
     ids.sort_unstable();
     assert_eq!(ids, ["A", "B", "C"], "{report}");
+    // #800: the chevron rebar tells its parent RBN_CHILDSIZE for its
+    // button, which the parent makes 150 wide; RBN_AUTOBREAK (uMsg
+    // RB_INSERTBANDW) before its second band goes to a row of its own,
+    // and before its third, which the parent refuses: two rows, the
+    // third beside the second.
+    for line in ["cbn -853 1 B 1034 0 1", "cbn -853 2 Z 1034 0 1", "crows 2", "chit 613 13 8 0"] {
+        assert!(lines.contains(&line), "{line}\n{report}");
+    }
+    assert!(lines.iter().any(|l| l.starts_with("cbn -839 0 S ")), "RBN_CHILDSIZE\n{report}");
+    let child: Vec<i32> = lines.iter().find_map(|l| l.strip_prefix("cchild ")).unwrap_or_else(|| panic!("{report}")).split(' ').map(|v| v.parse().unwrap()).collect();
+    assert_eq!(child[2] - child[0], 150, "the button as wide as the parent said\n{report}");
+    let band = |n: usize| -> Vec<i32> { lines.iter().find_map(|l| l.strip_prefix(&format!("cband {n} "))).unwrap_or_else(|| panic!("{report}")).split(' ').map(|v| v.parse().unwrap()).collect() };
+    assert_eq!(band(2)[1], band(1)[1], "the refused break: the third beside the second\n{report}");
+    assert!(band(1)[1] > band(0)[3], "the second on a row of its own\n{report}");
+    // Its chevron: hot (a raised edge) under the pointer, pushed (a
+    // sunken one) while RBN_CHEVRONPUSHED's popup menu is up, flat once
+    // the pointer left.
+    let rect: Vec<i32> = lines.iter().find_map(|l| l.strip_prefix("cbn -841 0 ")).unwrap_or_else(|| panic!("RBN_CHEVRONPUSHED\n{report}")).split(' ').map(|v| v.parse().unwrap()).collect();
+    assert!(lines.contains(&"cmenu 0"), "the menu closed\n{report}");
+    let (x, y) = CHEVRON_BAR;
+    let corners = |shot: &Path| {
+        let (width, pixels) = tooltip::ppm_pixels(&fs::read(shot).unwrap());
+        let at = |px: i32, py: i32| pixels[(py * width + px) as usize] & 0xFF_FFFF;
+        (at(x + rect[0], y + rect[1]), at(x + rect[2] - 1, y + rect[3] - 1))
+    };
+    assert_eq!(corners(&chevron_shots[0]), (0xFFFFFF, 0xA0A0A0), "hot\n{report}");
+    assert_eq!(corners(&chevron_shots[1]), (0xA0A0A0, 0xFFFFFF), "pushed\n{report}");
+    let (top_left, bottom_right) = corners(&chevron_shots[2]);
+    assert!(top_left != 0xFFFFFF && bottom_right != 0xA0A0A0 && top_left == bottom_right, "flat after: {top_left:06x} {bottom_right:06x}\n{report}");
+}
+
+/// The chevron rebar's client origin on the screen (its panel at (10,
+/// 522) in the form's client area).
+const CHEVRON_BAR: (i32, i32) = (54, 584);
+
+/// #800: script steps that rest the pointer on the chevron rebar's
+/// chevron (5 pixels from the right of its first band's 620, 12 down),
+/// press it, keep the screen while its popup menu is up, close the menu
+/// (Escape), let go, move off onto the band's button and keep the
+/// screen after each.
+fn chevron_steps(shots: &[PathBuf; 3]) -> String {
+    let (x, y) = CHEVRON_BAR;
+    let (cx, cy) = (x + 613, y + 12);
+    format!(
+        "m {cx} {cy}; t 1; s {}; d; t 1; s {}; k 27; t 1; u; m {} {cy}; t 1; s {}",
+        shots[0].display(),
+        shots[1].display(),
+        x + 300,
+        shots[2].display()
+    )
 }
 
 /// The drag rebar's client origin on the screen (its panel at (54, 342),

@@ -823,6 +823,72 @@ class NotifyPanel : Panel
     }
 }
 
+/// #800: the panel holding the chevron rebar, which writes what that
+/// rebar tells it: "cbn -839 BAND ID L T R B" (RBN_CHILDSIZE's rcChild,
+/// the child then made 150 wide), "cbn -853 BAND ID MSG STYLE BREAK"
+/// (RBN_AUTOBREAK, refused for band "Z"), "cbn -841 BAND L T R B"
+/// (RBN_CHEVRONPUSHED's chevron, a popup menu shown below it until it
+/// is closed, then "cmenu N").
+class ChevronPanel : Panel
+{
+    public static IntPtr Watched;
+    [DllImport("user32.dll")]
+    static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool AppendMenu(IntPtr menu, uint flags, UIntPtr id, string text);
+    [DllImport("user32.dll")]
+    static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr hwnd, IntPtr rect);
+    [DllImport("user32.dll")]
+    static extern bool DestroyMenu(IntPtr menu);
+    [DllImport("user32.dll")]
+    static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x4E && Watched != IntPtr.Zero && Marshal.ReadIntPtr(m.LParam) == Watched)
+        {
+            int code = Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size);
+            int hdr = IntPtr.Size == 8 ? 24 : 12;
+            IntPtr l = m.LParam;
+            int band = Marshal.ReadInt32(l, hdr), id = Marshal.ReadInt32(l, hdr + 4);
+            if (code == -839)
+            {
+                // NMREBARCHILDSIZE: uBand, wID, rcChild, rcBand.
+                int left = Marshal.ReadInt32(l, hdr + 8), top = Marshal.ReadInt32(l, hdr + 12), right = Marshal.ReadInt32(l, hdr + 16), bottom = Marshal.ReadInt32(l, hdr + 20);
+                Program.Log($"cbn -839 {band} {(char)id} {left} {top} {right} {bottom}");
+                if (id == 'S')
+                    Marshal.WriteInt32(l, hdr + 16, left + 150);
+            }
+            else if (code == -853)
+            {
+                // NMREBARAUTOBREAK: uBand, wID, lParam, uMsg, fStyleCurrent, fAutoBreak.
+                int at = hdr + 8 + IntPtr.Size;
+                Program.Log($"cbn -853 {band} {(char)id} {Marshal.ReadInt32(l, at)} {Marshal.ReadInt32(l, at + 4)} {Marshal.ReadInt32(l, at + 8)}");
+                if (id == 'Z')
+                    Marshal.WriteInt32(l, at + 8, 0);
+            }
+            else if (code == -841)
+            {
+                // NMREBARCHEVRON: uBand, wID, lParam, rc, lParamNM.
+                int at = hdr + 8 + IntPtr.Size;
+                int left = Marshal.ReadInt32(l, at), top = Marshal.ReadInt32(l, at + 4), right = Marshal.ReadInt32(l, at + 8), bottom = Marshal.ReadInt32(l, at + 12);
+                Program.Log($"cbn -841 {band} {left} {top} {right} {bottom}");
+                var menu = CreatePopupMenu();
+                AppendMenu(menu, 0, (UIntPtr)1, "Wide");
+                AppendMenu(menu, 0, (UIntPtr)2, "Wider");
+                var corner = new Point(left, bottom);
+                ClientToScreen(Watched, ref corner);
+                int chosen = TrackPopupMenu(menu, 0x100, corner.X, corner.Y, 0, Handle, IntPtr.Zero); // TPM_RETURNCMD
+                DestroyMenu(menu);
+                Program.Log($"cmenu {chosen}");
+            }
+            else
+                Program.Log($"cbn {code}");
+        }
+        base.WndProc(ref m);
+    }
+}
+
 class UnicodeForm : Form
 {
     const string Text1 = "Zażółć 😀 漢字";
@@ -834,9 +900,10 @@ class UnicodeForm : Form
     readonly DateTimePicker date = new DateTimePicker();
     readonly Panel statusHost = new Panel();
     readonly Panel toolHost = new NotifyPanel();
+    readonly Panel chevronHost = new ChevronPanel();
     // #729: a WinForms ToolTip (tooltips_class32, TTF_SUBCLASS) on the tree.
     readonly ToolTip tips = new ToolTip();
-    IntPtr rawStatus, rawTools, rawRebar, bandTools, dragRebar;
+    IntPtr rawStatus, rawTools, rawRebar, bandTools, dragRebar, chevronRebar, wideButton;
 
     [StructLayout(LayoutKind.Sequential)]
     struct TVITEM { public uint mask; public IntPtr hItem; public uint state, stateMask; public IntPtr pszText; public int cchTextMax, iImage, iSelectedImage, cChildren; public IntPtr lParam; }
@@ -933,7 +1000,7 @@ class UnicodeForm : Form
         Text = "OTW Unicode " + Text1;
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(640, 560);
+        ClientSize = new Size(640, 640);
         strip.Items.Add(new ToolStripButton(Text1) { DisplayStyle = ToolStripItemDisplayStyle.Text, ToolTipText = Text2 });
         status.Items.Add(new ToolStripStatusLabel(Text1));
         tree.Location = new Point(10, 40);
@@ -958,7 +1025,9 @@ class UnicodeForm : Form
         toolHost.Location = new Point(10, 280);
         toolHost.Size = new Size(620, 236);
         toolHost.BackColor = ToolHostColour;
-        Controls.AddRange(new Control[] { strip, status, tree, details, date, statusHost, toolHost });
+        chevronHost.Location = new Point(10, 522);
+        chevronHost.Size = new Size(620, 90);
+        Controls.AddRange(new Control[] { strip, status, tree, details, date, statusHost, toolHost, chevronHost });
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
         KeyPreview = true;
         Shown += (s, e) =>
@@ -1043,8 +1112,48 @@ class UnicodeForm : Form
             }
             DragReport("dstart");
             FormClosing += (_, _) => DragReport("dend");
+            // #800: a rebar whose first band ("Sh") holds a button and is
+            // narrower than its ideal size (a chevron, RBBS_USECHEVRON);
+            // the second ("Br") does not fit beside it (an automatic
+            // break), nor the third ("Zz") beside that (a break refused).
+            chevronRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | RBS_VARHEIGHT | RBS_BANDBORDERS, 0, 0, 620, 90, chevronHost.Handle, (IntPtr)605, IntPtr.Zero, IntPtr.Zero);
+            SetWindowTheme(chevronRebar, "", "");
+            ChevronPanel.Watched = chevronRebar;
+            wideButton = CreateWindowEx(0, "BUTTON", "Wide", WS_CHILD | WS_VISIBLE, 0, 0, 100, 22, chevronRebar, (IntPtr)606, IntPtr.Zero, IntPtr.Zero);
+            foreach (var (label, child, min, ideal, style) in new[] { ("Sh", wideButton, 100u, 900u, 0x200u), ("Br", IntPtr.Zero, 480u, 0u, 0u), ("Zz", IntPtr.Zero, 200u, 0u, 0u) })
+            {
+                var at = Marshal.StringToHGlobalUni(label);
+                // RBBIM_STYLE, TEXT, CHILD, CHILDSIZE, ID, IDEALSIZE.
+                var info = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x1 | 0x4 | 0x20 | 0x100 | 0x200 | (child != IntPtr.Zero ? 0x10u : 0u), fStyle = style, lpText = at, hwndChild = child, cxMinChild = min, cyMinChild = 22, cxIdeal = ideal, wID = (uint)label[0] };
+                SendMessage(chevronRebar, 0x40A, (IntPtr)(-1), ref info);
+                Marshal.FreeHGlobal(at);
+            }
+            ChevronReport();
             Report();
         };
+    }
+
+    /// #800: the chevron rebar's rows, its bands' places ("cband N L T R
+    /// B"), its button's ("cchild L T R B", the bar's client
+    /// coordinates) and what RB_HITTEST finds 5 pixels from the right of
+    /// its first band ("chit FLAGS BAND").
+    void ChevronReport()
+    {
+        Program.Log($"crows {(int)SendMessage(chevronRebar, 0x40D, IntPtr.Zero, IntPtr.Zero)}");
+        var first = new RECT();
+        for (int i = 0; i < 3; i++)
+        {
+            var rect = new RECT();
+            SendMessage(chevronRebar, 0x409, (IntPtr)i, ref rect); // RB_GETRECT
+            if (i == 0) first = rect;
+            Program.Log($"cband {i} {rect.Left} {rect.Top} {rect.Right} {rect.Bottom}");
+        }
+        GetWindowRect(wideButton, out var button);
+        GetWindowRect(chevronRebar, out var bar);
+        Program.Log($"cchild {button.Left - bar.Left} {button.Top - bar.Top} {button.Right - bar.Left} {button.Bottom - bar.Top}");
+        var hit = new RBHITTESTINFO { x = first.Right - 7, y = (first.Top + first.Bottom) / 2 };
+        SendMessage(chevronRebar, 0x408, IntPtr.Zero, ref hit);
+        Program.Log($"chit {hit.x} {hit.y} {hit.flags} {hit.iBand}");
     }
 
     /// #791: the drag rebar's rows (RB_GETROWCOUNT), its bands' places
