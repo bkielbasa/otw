@@ -367,10 +367,14 @@ fn attributes(base: &str, items: &[(u8, Vec<u8>)]) -> u32 {
 }
 
 /// Write a name into a STRRET (as STRRET_CSTR).
+/// A STRRET of `text` (STRRET_CSTR): its type, then the union, which
+/// holds a pointer (`pOleStr`) and so starts at 8 in a 64-bit program
+/// (#663: there the text lost its first four characters).
 fn write_strret(memory: &mut dyn GuestMemory, strret: u32, text: &str) {
     let bytes: Vec<u8> = text.chars().map(|c| c as u32 as u8).take(259).collect();
     let _ = memory.write_u32(strret, 2);
-    let _ = memory.write_bytes(strret + 4, &[bytes.as_slice(), &[0]].concat());
+    let union = strret + memory.ptr_size();
+    let _ = memory.write_bytes(union, &[bytes.as_slice(), &[0]].concat());
 }
 
 /// The items of a folder, sorted, as ID lists of one item.
@@ -674,6 +678,120 @@ pub fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<Vec<u8>> {
     items_path("", &items).map(|p| p.chars().map(|c| c as u32 as u8).collect())
 }
 
+/// The clipboard format of Explorer's list of the items it drags or puts
+/// on the clipboard (`CFSTR_SHELLIDLIST`): a CIDA.
+pub const SHELL_IDLIST: &str = "Shell IDList Array";
+
+/// The folder a path is in (`C:\` for `C:\a.txt`), None for a drive.
+fn parent_path(path: &str) -> Option<&str> {
+    let trimmed = path.trim_end_matches('\\');
+    let cut = trimmed.rfind('\\')?;
+    Some(if cut == 2 && trimmed.as_bytes().get(1) == Some(&b':') { &trimmed[..3] } else { &trimmed[..cut] })
+}
+
+/// A CIDA of file-system paths, as Explorer's data object carries it in
+/// `Shell IDList Array`: the count, then the offsets (from the start) of
+/// the parent folder's absolute ID list and of each item's ID list
+/// relative to it, then the lists, each ending in its two zero bytes.
+/// The parent is the folder the items share, else the desktop (an empty
+/// list) with each item's absolute list. None when a path is not a
+/// file-system one.
+pub fn cida(paths: &[&str]) -> Option<Vec<u8>> {
+    if paths.is_empty() {
+        return None;
+    }
+    let paths: Vec<String> = paths.iter().map(|p| p.replace('/', "\\")).collect();
+    let first = parent_path(&paths[0]);
+    let shared = first.filter(|parent| paths.iter().all(|p| parent_path(p).is_some_and(|q| q.eq_ignore_ascii_case(parent))));
+    let parent = match shared {
+        Some(parent) => path_items("", parent)?,
+        None => Vec::new(),
+    };
+    let mut lists = vec![parent];
+    for path in &paths {
+        lists.push(match shared {
+            Some(parent) => path_items(parent, path[parent.len()..].trim_start_matches('\\'))?,
+            None => path_items("", path)?,
+        });
+    }
+    let header = 4 + 4 * lists.len();
+    let mut out = (paths.len() as u32).to_le_bytes().to_vec();
+    let mut at = header;
+    for list in &lists {
+        out.extend((at as u32).to_le_bytes());
+        at += list.len() + 2;
+    }
+    for list in &lists {
+        out.extend_from_slice(list);
+        out.extend([0, 0]);
+    }
+    Some(out)
+}
+
+/// The items of the ID list at `at` in `bytes`.
+fn items_at(bytes: &[u8], mut at: usize) -> Vec<(u8, Vec<u8>)> {
+    let mut items = Vec::new();
+    while items.len() < 64 {
+        let Some(size) = bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize) else { break };
+        if size < 3 || at + size > bytes.len() {
+            break;
+        }
+        items.push((bytes[at + 2], bytes[at + 3..at + size].to_vec()));
+        at += size;
+    }
+    items
+}
+
+/// The file-system paths a CIDA (`Shell IDList Array`) names, each its
+/// parent's list and its own together; those that are not file-system
+/// items left out.
+pub fn cida_paths(bytes: &[u8]) -> Vec<String> {
+    let read = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let Some(count) = read(0).filter(|&c| c > 0 && c < 0x10000) else { return Vec::new() };
+    let Some(parent) = read(4) else { return Vec::new() };
+    let parent = items_at(bytes, parent);
+    (0..count)
+        .filter_map(|index| {
+            let mut items = parent.clone();
+            items.extend(items_at(bytes, read(8 + 4 * index)?));
+            items_path("", &items).filter(|path| path.contains(':'))
+        })
+        .collect()
+}
+
+/// `SHBindToParent(pidl, riid, &folder, &last)`: the folder object of the
+/// folder an ID list's last item is in (the desktop for one item), and
+/// where that last item starts in the list.
+pub fn bind_to_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u32, iid: u32, out: u32, last: u32) -> u32 {
+    if out != 0 {
+        let _ = memory.write_ptr(out, 0);
+    }
+    if pidl == 0 || out == 0 {
+        return E_INVALIDARG;
+    }
+    let items = read_items(memory, pidl);
+    let parent_size: u32 = items.iter().take(items.len().saturating_sub(1)).map(|(_, data)| data.len() as u32 + 3).sum();
+    let wanted = read_guid(memory, iid);
+    let status = if parent_size == 0 {
+        if wanted != IID_ISHELLFOLDER && wanted != IID_IUNKNOWN {
+            return E_NOINTERFACE;
+        }
+        let object = desktop(ctx, memory);
+        let _ = memory.write_ptr(out, u64::from(object));
+        S_OK
+    } else {
+        let bytes = memory.read_bytes(pidl, parent_size as usize).unwrap_or_default();
+        let parent = alloc_list(ctx, memory, &bytes);
+        let status = bind(ctx, memory, "", parent, iid, out);
+        free(ctx, parent);
+        status
+    };
+    if status == S_OK && last != 0 {
+        let _ = memory.write_ptr(last, u64::from(pidl + parent_size));
+    }
+    status
+}
+
 /// An ANSI string argument.
 pub fn ansi_arg(memory: &mut dyn GuestMemory, va: u32) -> String {
     read_cstr(memory, va).iter().map(|&b| b as char).collect()
@@ -686,6 +804,77 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// #663: Explorer's `Shell IDList Array` for files of one folder: the
+    /// count, the offsets of the folder's absolute list and of each
+    /// file's list relative to it, then the lists (as Windows lays out a
+    /// CIDA), and the paths read back from it.
+    #[test]
+    fn a_cida_holds_the_parent_folders_list_and_each_items_relative_one() {
+        let list = cida(&["C:\\Temp\\a.txt", "C:\\TEMP\\b.txt"]).unwrap();
+        // (Whether Temp is a folder item depends on the drive the tests see.)
+        let parent = path_items("", "C:\\Temp").unwrap();
+        assert_eq!(&parent[..7], &item(ITEM_DRIVE, b"C:\\\0")[..]);
+        assert_eq!(&parent[10..], b"Temp\0");
+        let (a, b) = (item(ITEM_FILE, b"a.txt\0"), item(ITEM_FILE, b"b.txt\0"));
+        let at0 = 16u32;
+        let at1 = at0 + parent.len() as u32 + 2;
+        let at2 = at1 + a.len() as u32 + 2;
+        let mut expected = [2u32, at0, at1, at2].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        for list in [&parent, &a, &b] {
+            expected.extend_from_slice(list);
+            expected.extend([0, 0]);
+        }
+        assert_eq!(list, expected);
+        assert_eq!(cida_paths(&list), ["C:\\Temp\\a.txt", "C:\\Temp\\b.txt"]);
+        // In a drive's root: the drive is the parent.
+        let root = cida(&["C:\\a.txt"]).unwrap();
+        assert_eq!(&root[12..12 + 7], &item(ITEM_DRIVE, b"C:\\\0")[..]);
+        assert_eq!(cida_paths(&root), ["C:\\a.txt"]);
+        // Items of different folders: the desktop (empty) and each one's
+        // absolute list.
+        let mixed = cida(&["C:\\Temp\\a.txt", "C:\\b.txt"]).unwrap();
+        assert_eq!(&mixed[16..18], &[0, 0], "the desktop's empty list");
+        assert_eq!(cida_paths(&mixed), ["C:\\Temp\\a.txt", "C:\\b.txt"]);
+        // Not a file-system path, nothing; damaged bytes, no paths.
+        assert_eq!(cida(&["\\\\server\\x"]), None);
+        assert_eq!(cida(&[]), None);
+        assert!(cida_paths(&[1, 0, 0, 0, 200, 0, 0, 0]).is_empty());
+        assert!(cida_paths(&expected[..10]).is_empty());
+    }
+
+    /// #663: a STRRET's text follows its type at 4 in a 32-bit program, at
+    /// 8 (the union's alignment, a pointer's) in a 64-bit one.
+    #[test]
+    fn a_strrets_text_is_where_the_programs_union_is() {
+        use crate::win32::nt6::testing::Sparse;
+        for (size, at) in [(4u32, 0x104u32), (8, 0x108)] {
+            let mut memory = Sparse::new(size);
+            write_strret(&mut memory, 0x100, "C:\\a.txt");
+            assert_eq!(memory.read_u32(0x100), Some(2), "STRRET_CSTR");
+            assert_eq!(memory.read_bytes(at, 9).unwrap(), b"C:\\a.txt\0", "{size}-byte pointers");
+        }
+    }
+
+    /// #663: `SHBindToParent` of a drive's list gives the desktop folder
+    /// and the list itself as the last item.
+    #[test]
+    fn bind_to_parent_of_one_item_is_the_desktop() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let list = path_items("", "C:\\").unwrap();
+        memory.write_bytes(0x1000, &[list.as_slice(), &[0, 0]].concat()).unwrap();
+        memory.write_bytes(0x2000, &IID_ISHELLFOLDER).unwrap();
+        memory.write_bytes(0x2100, &IID_IENUMIDLIST).unwrap();
+        assert_eq!(bind_to_parent(&ctx, &mut memory, 0x1000, 0x2000, 0x3000, 0x3010), S_OK);
+        let folder = memory.read_u32(0x3000).unwrap();
+        assert_eq!(ctx.shared.borrow().shell_folders.get(&folder).map(|f| f.path.clone()), Some(String::new()), "the desktop");
+        assert_eq!(memory.read_u32(0x3010), Some(0x1000));
+        assert_eq!(bind_to_parent(&ctx, &mut memory, 0x1000, 0x2100, 0x3000, 0x3010), E_NOINTERFACE);
+        assert_eq!(bind_to_parent(&ctx, &mut memory, 0, 0x2000, 0x3000, 0x3010), E_INVALIDARG);
+        assert_eq!(memory.read_u32(0x3000), Some(0), "no folder");
+    }
 
     #[test]
     fn paths_and_items_round_trip() {

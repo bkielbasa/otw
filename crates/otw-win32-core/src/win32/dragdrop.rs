@@ -302,13 +302,14 @@ pub fn take_shell_drops() -> Vec<ShellDrop> {
     with_shell_drops(std::mem::take)
 }
 
-/// The files a drag carries (its CF_HDROP), as paths.
+/// The files a drag carries (its CF_HDROP; else its `Shell IDList Array`,
+/// #663), as paths.
 pub fn files_of(entries: &[(ClipFormat, Vec<u8>)]) -> Vec<String> {
-    entries
-        .iter()
-        .find(|(f, _)| *f == ClipFormat::Standard(CF_HDROP))
-        .map(|(_, bytes)| clipboard::dropped_files(bytes).0.iter().map(|name| String::from_utf16_lossy(name)).collect())
-        .unwrap_or_default()
+    let find = |format: ClipFormat| entries.iter().find(|(f, _)| *f == format).map(|(_, bytes)| bytes);
+    if let Some(bytes) = find(ClipFormat::Standard(CF_HDROP)) {
+        return clipboard::dropped_files(bytes).0.iter().map(|name| String::from_utf16_lossy(name)).collect();
+    }
+    find(ClipFormat::Named(SHELL_IDLIST.into())).map(|bytes| crate::win32::shellfolder::cida_paths(bytes)).unwrap_or_default()
 }
 
 // ── What the shell takes (#662) ──────────────────────────────────────────
@@ -777,8 +778,12 @@ impl Outgoing {
     }
 }
 
-/// What Explorer's data object offers for files: CF_HDROP, and the first
-/// one's name (`FileNameW`, `FileName`) for programs that look for those.
+pub use crate::win32::shellfolder::SHELL_IDLIST;
+
+/// What Explorer's data object offers for files: CF_HDROP, the first
+/// one's name (`FileNameW`, `FileName`) for programs that look for those,
+/// and their ID lists (`Shell IDList Array`, #663) for those that want
+/// the shell's items.
 pub fn file_entries(paths: &[&str]) -> Vec<(ClipFormat, Vec<u8>)> {
     let mut entries = vec![(ClipFormat::Standard(CF_HDROP), clipboard::dropfiles(paths, (0, 0), true))];
     if let Some(first) = paths.first() {
@@ -786,6 +791,9 @@ pub fn file_entries(paths: &[&str]) -> Vec<(ClipFormat, Vec<u8>)> {
         let ansi: Vec<u8> = crate::win32::unicode::string_to_ansi(first).into_iter().chain([0]).collect();
         entries.push((ClipFormat::Named("FileNameW".into()), wide));
         entries.push((ClipFormat::Named("FileName".into()), ansi));
+    }
+    if let Some(cida) = crate::win32::shellfolder::cida(paths) {
+        entries.push((ClipFormat::Named(SHELL_IDLIST.into()), cida));
     }
     entries
 }

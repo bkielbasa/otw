@@ -126,12 +126,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "SHSetInstanceExplorer" | "ILCreateFromPathA" | "SHRevokeDragDrop" => 1,
         "SHRegisterDragDrop" | "SHAppBarMessage" | "SHGetPathFromIDListA" => 2,
         "SHGetSetSettings" | "SHGetRealIDL" | "ILAppendID" | "SHILCreateFromPath" => 3,
-        "ParseField" | "CIDLData_CreateFromIDArray" | "SHFind_InitMenuPopup" | "ShellAboutW" => 4,
+        "ParseField" | "CIDLData_CreateFromIDArray" | "SHBindToParent" | "SHFind_InitMenuPopup" | "ShellAboutW" => 4,
         "SHGetDataFromIDListA" => 5,
         "SHChangeNotifyRegister" => 6,
         "SHChangeNotifyDeregister" | "ILFindLastID" | "ILRemoveLastID" | "ILClone"
         | "ILCloneFirst" | "SHRestricted" | "SHLoadOLE" | "ILGetSize" | "ILGetNext" | "ILFree"
-        | "ILCreateFromPath" | "SHSimpleIDListFromPath" | "SHFree" | "SHAlloc"
+        | "ILCreateFromPath" | "ILCreateFromPathW" | "SHSimpleIDListFromPath" | "SHFree" | "SHAlloc"
         | "DAD_ShowDragImage" | "SHLoadInProc" => 1,
         "ILIsEqual" | "ILFindChild" | "ILCombine" | "ILLoadFromStream" | "ILSaveToStream"
         | "Shell_GetImageLists" | "SHFindFiles" | "SHCLSIDFromString" | "SHCreateDirectory"
@@ -315,6 +315,8 @@ pub fn dispatch(
                 alloc_list(ctx, memory, &bytes)
             }
         }
+        // (pidl, riid, &folder, &last): the folder the last item is in.
+        "SHBindToParent" => crate::win32::shellfolder::bind_to_parent(ctx, memory, args[0], args[1], args[2], args[3]),
         "ILIsEqual" => u32::from(bytes_of(memory, args[0]) == bytes_of(memory, args[1])),
         "ILIsParent" => {
             // (parent, child, immediate)
@@ -337,6 +339,10 @@ pub fn dispatch(
         "ILLoadFromStream" | "ILSaveToStream" => E_NOTIMPL,
         "ILCreateFromPath" | "SHSimpleIDListFromPath" | "ILCreateFromPathA" => {
             let path = String::from_utf8_lossy(&read_aw(memory, args[0])).into_owned();
+            unicode::make_pidl(ctx, memory, &path)
+        }
+        "ILCreateFromPathW" => {
+            let path = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
             unicode::make_pidl(ctx, memory, &path)
         }
         "SHCloneSpecialIDList" => match unicode::special_folder(ctx, args[1]) {
