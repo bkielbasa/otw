@@ -303,6 +303,9 @@ impl World {
         self.busy = busy;
         let (program, thread) = if busy == Busy::Thread { (&self.p, 2) } else { (&self.q, 1) };
         program.ctx.shared.borrow().procs.heartbeat.pumped(thread, stale);
+        // (sendmsg.c's other process has a window in front by then: its
+        // start is over, #880.)
+        program.ctx.shared.borrow().procs.heartbeat.start_over();
         self.tell();
         self.hung = true;
     }

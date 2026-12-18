@@ -119,7 +119,19 @@ pub struct Heartbeat {
     /// [`HUNG_AFTER_US`]: a call of one of its threads keeps it (#563).
     /// Whatever its threads last did, none of its windows answers.
     unanswered: std::sync::atomic::AtomicBool,
+    /// When the process began ([`now`]'s clock; 0: not told), and
+    /// whether its start is over: see [`Heartbeat::starting`].
+    began: std::sync::atomic::AtomicU64,
+    started: std::sync::atomic::AtomicBool,
 }
+
+/// How long Windows takes a process for starting when nothing ends its
+/// start sooner (#880). Measured on Windows Server 2025 (10.0.26100):
+/// still starting 30.4 s after the process was made, no more 31.4 s
+/// after (scripts/windows-oracle/sendmsg.c `process N`, bits 16 to 23;
+/// testdata/sendmsg-process-starting-windows.txt): 30 s and what it
+/// takes Windows to notice.
+pub const STARTING_US: u64 = 31_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pump {
@@ -165,6 +177,33 @@ impl Heartbeat {
         self.unanswered.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    /// The process began at `now` (told once: the first time stands).
+    pub fn begins(&self, now: u64) {
+        use std::sync::atomic::Ordering;
+        let _ = self.began.compare_exchange(0, now.max(1), Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    /// The process's start is over: one of its windows was activated.
+    pub fn start_over(&self) {
+        self.started.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Whether the process is still starting at `now` (#880): from when
+    /// it began until one of its windows is activated (by any of its
+    /// threads, shown or not), or [`STARTING_US`] have passed. Until
+    /// then Windows does not take its threads for "not responding" when
+    /// another process sends them a message with SMTO_ABORTIFHUNG or
+    /// SMTO_NOTIMEOUTIFNOTHUNG, however long they have not looked for
+    /// messages (IsHungAppWindow says TRUE all the same). What does not
+    /// end it, as measured: a window shown without being activated, any
+    /// number of messages taken, waiting in GetMessage. A process nobody
+    /// told the beginning of is not starting.
+    pub fn starting(&self, now: u64) -> bool {
+        use std::sync::atomic::Ordering;
+        let began = self.began.load(Ordering::Acquire);
+        began != 0 && !self.started.load(Ordering::Acquire) && now.saturating_sub(began) < STARTING_US
+    }
+
     /// Whether the windows of `thread` (0: windows any thread takes the
     /// messages of) do not answer at `now`. A thread that never looked
     /// for a message is still starting.
@@ -191,6 +230,8 @@ pub struct Local {
     pub heartbeat: Arc<Heartbeat>,
     /// The process its heartbeat was put in the table for.
     registered: u32,
+    /// The heartbeat was told the process's start is over (`tick`).
+    start_over: bool,
     calls: u32,
     published: Option<u64>,
     /// Toolhelp snapshots, by handle: a handle DuplicateHandle made names
@@ -381,6 +422,13 @@ pub fn ask_to_close(pid: u32) -> bool {
     !windows.is_empty()
 }
 
+/// Whether process `pid` is still starting at `now`
+/// ([`Heartbeat::starting`]).
+pub fn starting(pid: u32, now: u64) -> bool {
+    let beat = table().get(&pid).map(|entry| entry.heartbeat.clone());
+    beat.is_some_and(|beat| beat.starting(now))
+}
+
 /// Whether the window `hwnd` of process `pid` does not answer (for
 /// another process: as it last told of its windows).
 pub fn window_hung(pid: u32, hwnd: u32, now: u64) -> bool {
@@ -408,6 +456,8 @@ fn heartbeat(ctx: &ApiContext) -> Arc<Heartbeat> {
         let entry = table.entry(pid).or_insert_with(|| Entry { info: Info { pid, ..Info::default() }, heartbeat: beat.clone() });
         entry.heartbeat = beat.clone();
         drop(table);
+        // (The first the system hears of the process: it begins, #880.)
+        beat.begins(now());
         ctx.shared.borrow_mut().procs.registered = pid;
     }
     beat
@@ -463,7 +513,14 @@ pub fn front_window_hung(shared: &crate::win32::SharedState, front: u32, now: u6
 pub fn tick(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     {
         let mut shared = ctx.shared.borrow_mut();
+        // A window of the process is the active one: its start is over
+        // (#880), seen at the next call of any of its threads.
+        let active = shared.gui.active_hwnd != 0;
         let local = &mut shared.procs;
+        if active && !local.start_over {
+            local.start_over = true;
+            local.heartbeat.start_over();
+        }
         local.calls = local.calls.wrapping_add(1);
         if local.calls % 64 != 1 {
             return;

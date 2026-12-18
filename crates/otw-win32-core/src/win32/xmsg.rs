@@ -567,12 +567,14 @@ const SMTO_NOTIMEOUTIFNOTHUNG: u32 = 0x0008;
 /// it is for a window of the sender's own process (#871, `sendmsg.exe
 /// process 513`, testdata/sendmsg-process-started-windows.txt):
 /// SMTO_ABORTIFHUNG gives up at once, without an error code, and
-/// SMTO_NOTIMEOUTIFNOTHUNG keeps the time limit. (Not so on Windows while
-/// the receiving process has not yet shown a window of its first thread
-/// and waited for a message there, which is how sendmsg.c's receiver was
-/// when #857 measured this: Windows then takes the thread for responding
-/// however long it has not looked, though IsHungAppWindow says TRUE. OTW
-/// does not tell such a process apart.)
+/// SMTO_NOTIMEOUTIFNOTHUNG keeps the time limit. Not so while the
+/// receiving process is still starting (#880, `procs::Heartbeat::
+/// starting`: no window of it was activated yet and it began less than
+/// 31 s ago), which is how sendmsg.c's receiver was when #857 measured
+/// this: Windows then takes the thread for responding however long it
+/// has not looked, though IsHungAppWindow says TRUE, so SMTO_ABORTIFHUNG
+/// waits its whole time and SMTO_NOTIMEOUTIFNOTHUNG until the thread
+/// looks again (testdata/sendmsg-process-windows.txt).
 #[allow(clippy::too_many_arguments)]
 pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4], flags: u32, timeout: Option<u32>, carried: Option<Vec<u8>>) -> Sent {
     let [hwnd, message, wparam, lparam] = args;
@@ -581,7 +583,12 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
     // The call made again after the thread came off the CPU finds its
     // message already sent.
     let pending = ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.thread == thread && p.hwnd == hwnd && p.message == message).copied();
-    let hung = || crate::win32::procs::window_hung(target, hwnd, crate::win32::procs::now());
+    // (Not responding, and past its start: a process that is still
+    // starting is not taken for hung by another process's send, #880.)
+    let hung = || {
+        let now = crate::win32::procs::now();
+        crate::win32::procs::window_hung(target, hwnd, now) && !crate::win32::procs::starting(target, now)
+    };
     let pending = match pending {
         Some(pending) => pending,
         None => {

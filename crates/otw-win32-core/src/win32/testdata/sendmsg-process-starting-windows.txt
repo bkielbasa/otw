@@ -1,0 +1,546 @@
+# scripts/windows-oracle/sendmsg.c run as `sendmsg.exe process N` (#880): what ends a
+# process's start for SendMessageTimeout from another process. Windows Server 2025
+# 10.0.26100.34034, 64-bit, runs 50387567272, 50388724177 and 50389644797 (2026-12-18).
+# Each part is one run's output as printed, under a line of ours that says what the
+# receiving process did before it was asked (N's bits, see `child2` in sendmsg.c) and,
+# where time was let pass, how long after the receiving process was made the first
+# SendMessageTimeout came (GetProcessTimes, printed to stderr; "about": the asker's
+# sleep plus what the measured runs took besides). A receiver that is still starting
+# is not taken for "not responding": SMTO_ABORTIFHUNG waits its whole time.
+## process 16385 (run 50387567272): nothing
+pointer size 8
+variant 16385
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 16513 (run 50387567272): waited in GetMessage for WM_TIMER alone
+pointer size 8
+variant 16513
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 17409 (run 50387567272): waited in GetMessage for any message
+pointer size 8
+variant 17409
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 17417 (run 50387567272): a window shown without being activated (SW_SHOWNA); waited in GetMessage for any message
+pointer size 8
+variant 17417
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 24577 (run 50387567272): a window shown without being activated (WS_EX_NOACTIVATE, SW_SHOWNOACTIVATE)
+  receiving process: front window visible=1 foreground=0 active=0
+pointer size 8
+variant 24577
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 25601 (run 50387567272): a window shown without being activated (WS_EX_NOACTIVATE, SW_SHOWNOACTIVATE); waited in GetMessage for any message
+  receiving process: front window visible=1 foreground=0 active=0
+pointer size 8
+variant 25601
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 18433 (run 50387567272): a window activated (made with WS_VISIBLE)
+  receiving process: front window visible=1 foreground=1 active=1
+pointer size 8
+variant 18433
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 22529 (run 50387567272): a window activated (made with WS_VISIBLE, SetForegroundWindow)
+  receiving process: front window visible=1 foreground=1 active=1
+pointer size 8
+variant 22529
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 19457 (run 50387567272): a window activated (made with WS_VISIBLE); waited in GetMessage for any message
+  receiving process: front window visible=1 foreground=1 active=1
+pointer size 8
+variant 19457
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 16897 (run 50387567272): a window activated (made with WS_VISIBLE, SetForegroundWindow); waited in GetMessage for any message
+pointer size 8
+variant 16897
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 33570817 (run 50388724177): a window activated (made with WS_VISIBLE by a thread that is not its first)
+  receiving process: the receiver's window visible=1 foreground=1 active=1
+pointer size 8
+variant 33570817
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 67125249 (run 50388724177): a window activated (hidden: SetActiveWindow, SetForegroundWindow)
+  receiving process: hidden window SetActiveWindow=0000000000000000 SetForegroundWindow=1 visible=0 foreground=1 active=1
+pointer size 8
+variant 67125249
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 134234113 (run 50389644797): a window activated (hidden: SetActiveWindow)
+  receiving process: hidden window SetActiveWindow=0000000000000000 visible=0 foreground=1 active=1
+pointer size 8
+variant 134234113
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 344065 (run 50388724177): nothing; first call about 11.3 s after the process began
+pointer size 8
+variant 344065
+5 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 671745 (run 50388724177): nothing; first call about 16.3 s after the process began
+pointer size 8
+variant 671745
+10 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 999425 (run 50388724177): nothing; first call about 21.3 s after the process began
+pointer size 8
+variant 999425
+15 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 1460, result 0x100001111, when the receiver was free
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: IsHungAppWindow=0
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+  receiver: M_PROBE InSendMessage=1 InSendMessageEx=0x1
+not responding: returned 1, error 57005, result 0x100001111, at once
+not responding: the receiver looks again
+done
+## process 1327105 (run 50389644797): nothing; first call 26.3 s after the process began
+pointer size 8
+variant 1327105
+20 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, after about 3000 ms
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 1458177 (run 50389644797): nothing; first call 28.4 s after the process began
+pointer size 8
+variant 1458177
+22 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, after about 1200 ms
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 1523713 (run 50389644797): nothing; first call 29.4 s after the process began
+pointer size 8
+variant 1523713
+23 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 1589249 (run 50389644797): nothing; first call 30.4 s after the process began
+pointer size 8
+variant 1589249
+24 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 1654785 (run 50389644797): nothing; first call 31.4 s after the process began
+pointer size 8
+variant 1654785
+25 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 49153 (run 50387567272): nothing; first call about 36.3 s after the process began
+pointer size 8
+variant 49153
+30 s later
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done
+## process 18759681 (run 50388724177): took a message every half second; first call about 36.3 s after the process began
+pointer size 8
+variant 18759681
+30 s later, a message taken every half second
+WaitForInputIdle(the receiving process, 0)=0xffffffff error 1471
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done

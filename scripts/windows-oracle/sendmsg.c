@@ -190,12 +190,18 @@ struct receiver {
     HWND hwnd;
 };
 
+/* More style for the receiver's window (#880: WS_VISIBLE, shown at once
+ * by a thread that is not the process's first). */
+static DWORD receiver_style;
+
 static DWORD WINAPI receiver_thread(void *param)
 {
     struct receiver *r = param;
     MSG msg;
-    r->hwnd = CreateWindowExW(0, L"otw-sendmsg", title, WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, GetModuleHandleW(0), 0);
+    r->hwnd = CreateWindowExW(0, L"otw-sendmsg", title, WS_OVERLAPPEDWINDOW | receiver_style, 0, 0, 100, 100, 0, 0, GetModuleHandleW(0), 0);
     PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
+    if (receiver_style)
+        out("  receiving process: the receiver's window visible=%d foreground=%d active=%d", (int)IsWindowVisible(r->hwnd), (int)(GetForegroundWindow() == r->hwnd), (int)(GetActiveWindow() == r->hwnd));
     SetEvent(r->ready);
     while (GetMessageW(&msg, 0, 0, 0) > 0) {
         if (!msg.hwnd && msg.message == TM_BUSY) {
@@ -500,7 +506,17 @@ static void not_responding(HWND hwnd, DWORD tid, UINT message, UINT limit)
  * receiving process (main): 8 it has shown its first thread's window,
  * 128 its first thread has waited in GetMessage, 256 the receiver's
  * window is shown, 512 its first thread has made a window that is shown
- * at once and waited in GetMessage for any message. */
+ * at once and waited in GetMessage for any message; and to tell those
+ * three apart (#880): 1024 its first thread has waited in GetMessage
+ * for any message, 2048 it has made a window that is shown at once,
+ * 4096 and brought it to the front, 8192 a window shown without being
+ * activated; here: 16384 what WaitForInputIdle says of the receiving
+ * process, 32768 30 s pass first, bits 16 to 23 so many seconds pass
+ * first (0x1000000: the receiver takes a message every half second
+ * meanwhile); in the receiving process again: 0x2000000 the receiver's
+ * window (not its first thread's) is shown at once, 0x4000000 its first
+ * thread's window is activated and brought to the front, hidden,
+ * 0x8000000 activated alone (SetActiveWindow). */
 static int child2(HWND hwnd, DWORD tid, int variant)
 {
     static const UINT flags[] = {SMTO_NORMAL, SMTO_BLOCK, SMTO_ABORTIFHUNG, SMTO_NOTIMEOUTIFNOTHUNG, SMTO_ERRORONEXIT};
@@ -535,6 +551,45 @@ static int child2(HWND hwnd, DWORD tid, int variant)
             settle(&none);
             timed("slow procedure", hwnd, M_SLOW, 1500, SMTO_NOTIMEOUTIFNOTHUNG, 300, 1500);
             settle(&none);
+        }
+        if (variant & 32768) {
+            /* Whether the start ends by itself: nothing but time. */
+            Sleep(30000);
+            out("30 s later");
+        }
+        if (variant >> 16 & 0xFF) {
+            /* The same after so many seconds (0x1000000: with a message
+             * to the receiver every half second meanwhile). */
+            int seconds = variant >> 16 & 0xFF, half;
+            for (half = 0; half < seconds * 2; half++) {
+                Sleep(500);
+                if (variant & 0x1000000)
+                    SendMessageW(hwnd, WM_NULL, 0, 0);
+            }
+            out("%d s later%s", seconds, variant & 0x1000000 ? ", a message taken every half second" : "");
+        }
+        if (variant & 16384) {
+            /* What WaitForInputIdle says of the receiving process. */
+            DWORD pid = 0, waited;
+            HANDLE process;
+            GetWindowThreadProcessId(hwnd, &pid);
+            process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_INFORMATION, FALSE, pid);
+            SetLastError(0);
+            waited = WaitForInputIdle(process, 0);
+            out("WaitForInputIdle(the receiving process, 0)=%#lx error %lu", (unsigned long)waited, (unsigned long)GetLastError());
+            {
+                /* (To stderr, with the times: how long ago the receiving
+                 * process began; the first call below is 6150 ms on.) */
+                FILETIME made, ended, kernel, user, now;
+                if (GetProcessTimes(process, &made, &ended, &kernel, &user)) {
+                    ULONGLONG a = ((ULONGLONG)made.dwHighDateTime << 32) | made.dwLowDateTime, b;
+                    GetSystemTimeAsFileTime(&now);
+                    b = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime;
+                    fprintf(stderr, "    the receiving process began %lu ms ago\n", (unsigned long)((b - a) / 10000));
+                    fflush(stderr);
+                }
+            }
+            CloseHandle(process);
         }
         not_responding(hwnd, tid, variant & 2 ? bmsg : M_PROBE, variant & 4 ? 300 : 1000);
         out("done");
@@ -1207,8 +1262,25 @@ int main(int argc, char **argv)
         /* (As in the other mode: the first thread has a window and looks
          * for messages, so the process is past its start for Windows.) */
         ws = CreateWindowExW(0, L"otw-sendmsg", L"sender", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, cls.hInstance, 0);
+        if (argc == 3 && atoi(argv[2]) & 0x2000000)
+            receiver_style = WS_VISIBLE;
         start(&r);
         pump();
+        if (argc == 3 && atoi(argv[2]) & 0x4000000) {
+            /* Its first thread's window activated and brought to the
+             * front without being shown. */
+            HWND was = SetActiveWindow(ws);
+            BOOL front = SetForegroundWindow(ws);
+            pump();
+            out("  receiving process: hidden window SetActiveWindow=%p SetForegroundWindow=%d visible=%d foreground=%d active=%d", (void *)was, (int)front, (int)IsWindowVisible(ws), (int)(GetForegroundWindow() == ws), (int)(GetActiveWindow() == ws));
+        }
+        if (argc == 3 && atoi(argv[2]) & 0x8000000) {
+            /* Its first thread's window activated, hidden, and not
+             * brought to the front. */
+            HWND was = SetActiveWindow(ws);
+            pump();
+            out("  receiving process: hidden window SetActiveWindow=%p visible=%d foreground=%d active=%d", (void *)was, (int)IsWindowVisible(ws), (int)(GetForegroundWindow() == ws), (int)(GetActiveWindow() == ws));
+        }
         if (argc == 3 && atoi(argv[2]) & 8) {
             ShowWindow(ws, SW_SHOWNA);
             pump();
@@ -1224,6 +1296,29 @@ int main(int argc, char **argv)
             while (GetMessageW(&msg, 0, 0, 0) > 0 && msg.message != WM_TIMER)
                 DispatchMessageW(&msg);
             KillTimer(front, 1);
+            pump();
+        }
+        /* #880, one thing at a time: 2048 the first thread makes a
+         * window that is shown at once (4096: and brings it to the
+         * front; 8192: makes it without activating it instead), 1024 it
+         * waits in a GetMessage for any message (with no window shown
+         * unless 2048 or 8 say so). */
+        if (argc == 3 && atoi(argv[2]) & (2048 | 8192)) {
+            int v = atoi(argv[2]);
+            HWND front = CreateWindowExW(v & 8192 ? WS_EX_NOACTIVATE : 0, L"otw-sendmsg", L"front", WS_OVERLAPPEDWINDOW | (v & 2048 ? WS_VISIBLE : 0), 0, 0, 100, 100, 0, 0, cls.hInstance, 0);
+            if (!(v & 2048))
+                ShowWindow(front, SW_SHOWNOACTIVATE);
+            if (v & 4096)
+                SetForegroundWindow(front);
+            pump();
+            out("  receiving process: front window visible=%d foreground=%d active=%d", (int)IsWindowVisible(front), (int)(GetForegroundWindow() == front), (int)(GetActiveWindow() == front));
+        }
+        if (argc == 3 && atoi(argv[2]) & 1024) {
+            MSG msg;
+            SetTimer(ws, 1, 300, 0);
+            while (GetMessageW(&msg, 0, 0, 0) > 0 && msg.message != WM_TIMER)
+                DispatchMessageW(&msg);
+            KillTimer(ws, 1);
             pump();
         }
         if (argc == 3 && atoi(argv[2]) & 256) {

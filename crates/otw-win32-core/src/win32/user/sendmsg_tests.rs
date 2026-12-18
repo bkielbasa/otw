@@ -31,6 +31,9 @@ const ORACLE_PROCESS: &str = include_str!("../testdata/sendmsg-process-windows.t
 /// a process that Windows takes for started (its first thread made a
 /// window that is shown, and waited for a message).
 const ORACLE_STARTED: &str = include_str!("../testdata/sendmsg-process-started-windows.txt");
+/// `sendmsg.exe process N` for 23 N (#880): what ends a process's start,
+/// one thing at a time.
+const ORACLE_STARTING: &str = include_str!("../testdata/sendmsg-process-starting-windows.txt");
 
 const WM_APP: u32 = 0x8000;
 const M_PROBE: u32 = WM_APP + 10;
@@ -468,6 +471,12 @@ impl Program {
 
     fn not_responding(&self, hung: bool) {
         self.ctx.shared.borrow().procs.heartbeat.set_unanswered(hung);
+    }
+
+    /// The process's start is over, as when a window of it was activated
+    /// (#880; `procs::tick` sees that at the process's next call).
+    fn started(&self) {
+        self.ctx.shared.borrow().procs.heartbeat.start_over();
     }
 
     fn lines(&self) -> Vec<String> {
@@ -1007,6 +1016,10 @@ fn flags_to_another_process(ptr: u32) {
         t.line(&format!("not responding: IsHungAppWindow={hung}"));
     };
     t.receiver.looks(RECEIVER);
+    // (`sendmsg.exe process 513`: the receiving process has a window in
+    // front, so its start is over, #880.)
+    t.receiver.started();
+    assert!(!crate::win32::procs::starting(t.pids.0, crate::win32::procs::now()));
     t.receiver.not_responding(true);
     hung(&mut t);
     t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, LONG))), 1000, &[]);
@@ -1023,6 +1036,38 @@ fn flags_to_another_process(ptr: u32) {
     assert!(t.sender.borrow().ctx.shared.borrow().gui.remote_sends.is_empty());
     t.end();
 
+    // The same to a process that is still starting (#880; `sendmsg.exe
+    // process`, as #857 first measured it: no window of the receiving
+    // process was activated yet, and it began less than 31 s ago). Its
+    // thread is not taken for "not responding", though IsHungAppWindow
+    // says it is: SMTO_ABORTIFHUNG waits its whole time and
+    // SMTO_NOTIMEOUTIFNOTHUNG until the receiver looks again (and leaves
+    // ERROR_TIMEOUT beside the answer). The receiver is free after the
+    // third call, as sendmsg.c's was.
+    let mut t = Pair::new(ptr);
+    t.receiver.looks(RECEIVER);
+    assert!(crate::win32::procs::starting(t.pids.0, crate::win32::procs::now()), "it began when it first looked for messages");
+    t.receiver.not_responding(true);
+    hung(&mut t);
+    let free: &dyn Fn(&mut Program) = &|receiver: &mut Program| {
+        receiver.not_responding(false);
+        receiver.looks(RECEIVER);
+    };
+    // (The real time limits, a second passing at a time.)
+    let second: &dyn Fn(&mut Program) = &|_: &mut Program| time_passes(1_000);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, 1000))), 1000, &[second]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((0, 300))), 300, &[second]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_NOTIMEOUTIFNOTHUNG, 300))), 300, &[second, second, free]);
+    assert!(crate::win32::procs::starting(t.pids.0, crate::win32::procs::now()));
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, LONG))), 300, &[looks]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, LONG))), 1000, &[looks]);
+    hung(&mut t);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, 0))), 0, &[looks]);
+    t.line("not responding: the receiver looks again");
+    same(t.lines(), process_oracle("the receiver has not looked for messages for 6 s (of 12 s)", ptr));
+    assert!(t.sender.borrow().ctx.shared.borrow().gui.remote_sends.is_empty());
+    t.end();
+
     // SMTO_BLOCK: what the receiver sends back waits, and runs out of time.
     let mut t = Pair::new(ptr);
     let ws = t.sender.borrow().ws;
@@ -1033,6 +1078,68 @@ fn flags_to_another_process(ptr: u32) {
     t.sender.borrow_mut().looks(SENDER);
     same(t.lines(), process_oracle("the receiver sends back to the sender's window while the sender waits", ptr));
     t.end();
+}
+
+/// #880: what ends a process's start, as measured on Windows one thing
+/// at a time (`sendmsg.exe process N`, 23 variants kept in testdata/
+/// sendmsg-process-starting-windows.txt): a window of the process being
+/// activated (made with WS_VISIBLE, or SetActiveWindow on a hidden one;
+/// by any of its threads), or 31 s since the process began. Not a window
+/// shown without being activated, not waiting in GetMessage (for any
+/// message or one), not messages taken. Each variant's receiver is made
+/// here as its line says, then stops answering, and the first call the
+/// asker makes (SMTO_ABORTIFHUNG, 1000 ms) ends as Windows': after its
+/// whole time with ERROR_TIMEOUT while the process is starting, at once
+/// and without an error code after.
+#[test]
+fn a_process_is_starting_until_a_window_of_it_is_activated_or_31_s_passed() {
+    const SECTION: &str = "from another process: the receiver has not looked for messages for 6 s (of 12 s)";
+    let second: &dyn Fn(&mut Program) = &|_: &mut Program| time_passes(1_000);
+    let variants: Vec<&str> = ORACLE_STARTING.split("\n## process ").skip(1).collect();
+    assert_eq!(variants.len(), 23);
+    let (mut starting, mut started) = (0, 0);
+    for variant in variants {
+        let (heading, _) = variant.split_once('\n').unwrap();
+        let (_, did) = heading.split_once("): ").unwrap();
+        let mut t = Pair::new(8);
+        t.receiver.looks(RECEIVER);
+        let hwnd = t.hwnd;
+        for part in did.split("; ") {
+            if part == "nothing" {
+            } else if part.starts_with("a window shown without being activated") {
+                t.receiver.ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().visible = true;
+            } else if part.starts_with("a window activated") {
+                t.receiver.ctx.shared.borrow_mut().gui.active_hwnd = hwnd;
+            } else if part.starts_with("waited in GetMessage") || part == "took a message every half second" {
+                let ctx = t.receiver.ctx.clone();
+                crate::win32::procs::waits(&ctx, RECEIVER);
+                t.receiver.looks(RECEIVER);
+            } else if let Some(at) = part.strip_prefix("first call ") {
+                let seconds: f64 = at.trim_start_matches("about ").split(' ').next().unwrap().parse().unwrap();
+                // (The clock a process's age is told by.)
+                crate::win32::procs::tests::SKEW.with(|s| s.set(s.get() + (seconds * 1e6) as u64));
+            } else {
+                panic!("{heading}: {part:?}");
+            }
+        }
+        // (The process's next call: `procs::tick` sees its active window.)
+        let ctx = t.receiver.ctx.clone();
+        crate::win32::procs::tick(&ctx, &mut t.receiver);
+        t.receiver.looks(RECEIVER);
+        t.receiver.not_responding(true);
+        let hung = t.sender_api("IsHungAppWindow", &[u64::from(hwnd)]).0;
+        t.line(&format!("not responding: IsHungAppWindow={hung}"));
+        t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, 1000))), 1000, &[second]);
+        let windows: Vec<String> = oracle_of(variant, SECTION, 8).into_iter().take(3).collect();
+        assert_eq!(t.lines(), windows, "process {heading}");
+        if windows[2].contains("error 1460") {
+            starting += 1;
+        } else {
+            started += 1;
+        }
+        t.end();
+    }
+    assert_eq!((starting, started), (13, 10), "variants of each kind in the file");
 }
 
 /// #857: SendMessageTimeout's flags to a window of another process, as
