@@ -53,7 +53,8 @@ pub struct Shown {
     /// what keys type for it, and what `GetKeyboardLayout` answers (#505).
     /// The desktop sets it as it asks the program to switch (so keys typed
     /// at once type in the new one); the program as it switches itself
-    /// (`ActivateKeyboardLayout`).
+    /// (`ActivateKeyboardLayout`), and when it has answered the request,
+    /// its old one back if its window refused (#692).
     layout: AtomicU32,
 }
 

@@ -4498,13 +4498,18 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
         // The user switched the layout: a request for the window with the
         // keyboard, in order with the keys (DefWindowProc takes it,
         // `kbdapi`). Without a window, the program just has it.
-        RawInput::Layout { hkl, flags } => {
+        RawInput::Layout { hkl, flags, from } => {
             let mut shared = ctx.shared.borrow_mut();
             let target = if shared.gui.focus_hwnd != 0 { shared.gui.focus_hwnd } else { shared.gui.active_hwnd };
             if target == 0 || shared.gui.window(target).is_none() {
                 shared.gui.keyboard_layout = hkl;
                 shared.gui.shown.set_layout(hkl);
                 return false;
+            }
+            // Until it answers, it types in the one it had (#692): one
+            // that refuses keeps it, though the system's moved on.
+            if shared.gui.keyboard_layout == 0 {
+                shared.gui.keyboard_layout = if from != 0 { from } else { crate::win32::kbdlayout::current() };
             }
             shared.gui.queue.push_back(GuestMessage { hwnd: target, message: crate::win32::kbdapi::WM_INPUTLANGCHANGEREQUEST, wparam: flags, lparam: hkl });
             true
@@ -5238,7 +5243,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         // `l HKL`: the user switched the keyboard layout (#505).
         "l" => {
             let hkl = num(1) as u32;
-            shared.gui.input.push_back(RawInput::Layout { hkl, flags: crate::win32::kbdapi::request_flags(hkl, false) });
+            shared.gui.input.push_back(RawInput::Layout { hkl, flags: crate::win32::kbdapi::request_flags(hkl, false), from: 0 });
         }
         "w" => shared.gui.script_wait = num(1).max(0) as u32,
         "t" => {
@@ -5420,6 +5425,10 @@ pub fn dispatch_message(
         message.wparam,
         message.lparam,
     );
+    if message.message == crate::win32::kbdapi::WM_INPUTLANGCHANGEREQUEST {
+        // Taken or refused: the desktop types in what it has now (#692).
+        crate::win32::kbdapi::request_answered(ctx);
+    }
     if message.message == WM_PAINT {
         // A window procedure that ignored WM_PAINT must not loop forever.
         let pending = ctx
@@ -11191,6 +11200,42 @@ mod tests {
         assert_eq!(chars, [(WM_CHAR, 0x13, 0x001F_0001)]);
         // MapVirtualKey agrees with the lParam.
         assert_eq!(key_lparam(0x53) >> 16 & 0xFF, crate::win32::xp_user::scan_of(0x53));
+    }
+
+    #[test]
+    fn a_window_that_refuses_a_users_layout_switch_keeps_its_layout_and_its_keys() {
+        // #692: the user switches to Polish while the program types in
+        // German. The desktop types in Polish at once (it published
+        // Polish) and asks; the window procedure returns 0 without
+        // DefWindowProc: it refuses. Its layout stays German, the
+        // desktop is told so, no WM_INPUTLANGCHANGE comes, and its keys
+        // carry German's scan codes (Z: 0x15, #694).
+        use crate::win32::kbdapi::{request_flags, WM_INPUTLANGCHANGE, WM_INPUTLANGCHANGEREQUEST};
+        use crate::win32::kbdlayout::{GERMAN, POLISH};
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        let flags = request_flags(POLISH.hkl(), false);
+        ctx.shared.borrow().gui.shown.set_layout(POLISH.hkl());
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Layout { hkl: POLISH.hkl(), flags, from: GERMAN.hkl() });
+        let request = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
+        assert_eq!((request.hwnd, request.message, request.wparam, request.lparam), (0x12, WM_INPUTLANGCHANGEREQUEST, flags, POLISH.hkl()));
+        assert_eq!(ctx.shared.borrow().gui.keyboard_layout, GERMAN.hkl(), "until it answers, the one it had");
+        dispatch_message(&ctx, &mut program, request);
+        assert_eq!(crate::win32::kbdapi::layout(&ctx), GERMAN.hkl());
+        assert_eq!(ctx.shared.borrow().gui.shown.layout(), GERMAN.hkl(), "the desktop types in German again");
+        assert!(!program.sent.iter().any(|m| m.1 == WM_INPUTLANGCHANGE));
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x5A, down: true, ch: Some('z' as u32) });
+        let key = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYDOWN, true, false).unwrap();
+        assert_eq!(key.lparam, 0x0015_0001);
+        // Taken (DefWindowProc): Polish, published, WM_INPUTLANGCHANGE to
+        // the top-level window.
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Layout { hkl: POLISH.hkl(), flags, from: GERMAN.hkl() });
+        let request = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
+        crate::win32::kbdapi::def_window_proc(&ctx, &mut program, request.hwnd, request.message, request.wparam, request.lparam);
+        crate::win32::kbdapi::request_answered(&ctx);
+        assert_eq!(ctx.shared.borrow().gui.shown.layout(), POLISH.hkl());
+        assert!(program.sent.contains(&(0x10, WM_INPUTLANGCHANGE, 238, POLISH.hkl())));
     }
 
     #[test]

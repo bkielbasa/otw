@@ -1590,25 +1590,31 @@ impl Desktop {
     /// program (the same layout everywhere) or the one with the keyboard
     /// (one each) is told, WM_INPUTLANGCHANGEREQUEST in order with its
     /// keys, and types in it at once; the system's (the shell's, new
-    /// programs') follows too unless a program alone switched.
+    /// programs') follows too unless a program alone switched. A program
+    /// whose window refuses the request puts its own layout back when it
+    /// has answered (`kbdapi::request_answered`, #692), and its keys type
+    /// in that one again.
     fn apply_layout_switch(&mut self) -> bool {
         use otw_vm::shell::layouts::Scope;
         let Some(switch) = self.shell.take_layout_switch() else {
             return false;
         };
-        let event = RawInput::Layout { hkl: switch.hkl, flags: otw_vm::win32::kbdapi::request_flags(switch.hkl, switch.back) };
+        let flags = otw_vm::win32::kbdapi::request_flags(switch.hkl, switch.back);
         let targets: Vec<u64> = match switch.scope {
             Scope::Everywhere => RUNNING.lock().unwrap().0.iter().filter(|r| !r.background).map(|r| r.id).collect(),
             Scope::Keyboard => self.keyboard_program_id().into_iter().collect(),
         };
+        let system = otw_vm::win32::kbdlayout::current();
         if switch.scope == Scope::Everywhere || targets.is_empty() {
             otw_vm::win32::kbdlayout::set_current(switch.hkl);
         }
         for id in targets {
+            let mut from = system;
             if let Some(r) = RUNNING.lock().unwrap().0.iter().find(|r| r.id == id) {
+                from = otw_vm::win32::kbdapi::switched_from(r.shown.layout(), system);
                 r.shown.set_layout(switch.hkl);
             }
-            self.to_program_id(id, event);
+            self.to_program_id(id, RawInput::Layout { hkl: switch.hkl, flags, from });
         }
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] keyboard layout {:#010x} ({:?})", switch.hkl, switch.scope);

@@ -799,10 +799,13 @@ pub enum RawInput {
         horizontal: bool,
     },
     /// The user switched the keyboard layout (#505): the window with the
-    /// keyboard gets WM_INPUTLANGCHANGEREQUEST (`flags`, the HKL).
+    /// keyboard gets WM_INPUTLANGCHANGEREQUEST (`flags`, the HKL). `from`
+    /// is the layout the desktop typed in for the program until then (0:
+    /// unknown, the system's): the one it keeps if it refuses (#692).
     Layout {
         hkl: u32,
         flags: u32,
+        from: u32,
     },
 }
 

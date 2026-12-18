@@ -67,6 +67,25 @@ pub fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hkl: u32, notify
     before
 }
 
+/// The window procedure has answered a user's switch
+/// (WM_INPUTLANGCHANGEREQUEST, `dispatch_message`): the desktop, which
+/// typed in the new layout at once, is told the one the program has now,
+/// the old one if it refused (#692).
+pub fn request_answered(ctx: &ApiContext) {
+    let hkl = layout(ctx);
+    ctx.shared.borrow().gui.shown.set_layout(hkl);
+}
+
+/// The layout a program typed in before a switch (the `from` of
+/// `RawInput::Layout`): its own, or the system's when it has none.
+pub fn switched_from(own: u32, system: u32) -> u32 {
+    if own != 0 {
+        own
+    } else {
+        system
+    }
+}
+
 /// DefWindowProc's part: a request is taken (the layout switched, then
 /// WM_INPUTLANGCHANGE), and WM_INPUTLANGCHANGE goes on to the window's
 /// children.
@@ -578,6 +597,19 @@ mod tests {
         assert_eq!(translate(FRENCH.hkl(), 0xDE, 0x29, &shift, &mut pending), (vec![], 0));
         // Keys outside the main block: as before.
         assert_eq!(translate(de, 0x0D, 0x1C, &plain, &mut pending), (vec![0x0D], 1));
+    }
+
+    #[test]
+    fn a_refused_switch_leaves_the_program_typing_in_its_own_layout() {
+        // #692: the desktop types in the new layout at once; the window
+        // that refuses the request has the old one published back.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.keyboard_layout = GERMAN.hkl();
+        ctx.shared.borrow().gui.shown.set_layout(POLISH.hkl());
+        request_answered(&ctx);
+        assert_eq!(ctx.shared.borrow().gui.shown.layout(), GERMAN.hkl());
+        assert_eq!(switched_from(0, GERMAN.hkl()), GERMAN.hkl(), "none of its own: the system's");
+        assert_eq!(switched_from(FRENCH.hkl(), GERMAN.hkl()), FRENCH.hkl());
     }
 
     #[test]

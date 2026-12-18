@@ -7271,6 +7271,29 @@ fn typing_a_letter_in_the_folder_window_finds_names_without_case_or_accents() {
 }
 
 #[test]
+fn the_indicator_shows_the_layout_a_program_kept_when_it_refused_a_switch() {
+    // #692: the user picks Polish; the desktop types in it for the
+    // program at once (publishes Polish) and asks; the program's window
+    // refuses (it had US English). It publishes US back, the desktop
+    // reports what the keys type now, and the indicator says ENG.
+    use crate::win32::kbdlayout::{HKL_US, POLISH};
+    use layouts::Prefs;
+    let mut f = fixture("layouts-refused");
+    f.shell.set_layout_prefs(Prefs { layouts: vec![HKL_US, POLISH.hkl()], ..Prefs::default() });
+    assert!(logo(&mut f.shell, ' ', false));
+    f.shell.logo_released();
+    assert_eq!(f.shell.take_layout_switch().map(|s| s.hkl), Some(POLISH.hkl()));
+    assert_eq!(layouts::indicator_text(&f.shell.layouts.prefs.layouts, f.shell.keyboard_layout()), "POL");
+    let program = crate::win32::ApiContext::default();
+    program.shared.borrow_mut().gui.keyboard_layout = HKL_US;
+    program.shared.borrow().gui.shown.set_layout(POLISH.hkl());
+    crate::win32::kbdapi::request_answered(&program);
+    let typing = program.shared.borrow().gui.shown.layout();
+    assert!(f.shell.set_layout_shown(typing));
+    assert_eq!(layouts::indicator_text(&f.shell.layouts.prefs.layouts, f.shell.keyboard_layout()), "ENG");
+}
+
+#[test]
 fn the_keyboard_layout_indicator_switches_by_click_keys_and_chords_and_opens_its_settings() {
     use crate::win32::kbdlayout::{GERMAN, HKL_US, POLISH};
     use layouts::{ChordKey, Prefs, Scope, Switch};
