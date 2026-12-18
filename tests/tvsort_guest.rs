@@ -7,7 +7,12 @@
 //! build) and survive functions that do not order (always "after", by a
 //! counter, sorting again from inside, deleting a child meanwhile). The
 //! selection stays on its item, shown on its new row; a click on a row
-//! after the sorts selects the item drawn there.
+//! after the sorts selects the item drawn there. A second tree's items
+//! leave their texts (and one its cChildren) to the program
+//! (LPSTR_TEXTCALLBACK, TVN_GETDISPINFOA, #733): they are shown, returned,
+//! sorted, inserted with TVI_SORT and searched by typing by the texts it
+//! gives, TVIF_DI_SETITEM answered once; its rows are joined by dotted
+//! lines as on Windows (TVS_HASLINES, #734).
 
 use std::path::Path;
 
@@ -48,10 +53,11 @@ fn tree_views_sort_their_items_as_on_windows() {
         let _ = std::fs::remove_dir_all(&drive);
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
-        let shots: Vec<_> = ["sorted", "clicked"].iter().map(|s| drive.join(format!("{s}.ppm"))).collect();
+        let shots: Vec<_> = ["sorted", "clicked", "typed"].iter().map(|s| drive.join(format!("{s}.ppm"))).collect();
         // The tree at (40, 40) on the screen, rows 16 high: cherry's
-        // label in the eighth row (asserted below).
-        let script = format!("f TVSORT 60; t 1; s {}; m 100 160; d; u; t 1; s {}; k 27; t 5", shots[0].display(), shots[1].display());
+        // label in the eighth row (asserted below); the callback tree at
+        // (340, 40): Birds' label in its first row, then "ko" typed.
+        let script = format!("f TVSORT 60; t 1; s {}; m 100 160; d; u; t 1; s {}; m 375 48; d; u; t 1; k 75 k; k 79 o; t 1; s {}; k 27; t 5", shots[0].display(), shots[1].display(), shots[2].display());
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
             .arg(drive.join("OTW").join(exe))
@@ -89,6 +95,17 @@ fn tree_views_sort_their_items_as_on_windows() {
             "deleting 0 20",
             "selected cherry",
             "final Animals(cat) Fruit(apple Apple banana(z a) cherry kiwi pear 0 apple)",
+            // #733: the program's texts, sorted by them, TVI_SORT too.
+            "cbbefore Birds Mammals(zebra lion Kangaroo) Fish",
+            "cbchildren 1: Birds Mammals(Kangaroo lion zebra) Fish",
+            "cbtvisort Birds Mammals(Kangaroo koala lion zebra) Fish",
+            "cbkids 1",
+            // Clicked, then "k" and "ko" typed.
+            "cbselected Birds",
+            "cbselected Kangaroo",
+            "cbselected koala",
+            "cbfinal Birds Mammals(Kangaroo koala lion zebra) Fish",
+            "fish 1",
         ] {
             assert!(lines.contains(&expected), "{expected:?} in {context}");
         }
@@ -110,6 +127,23 @@ fn tree_views_sort_their_items_as_on_windows() {
         let row = |shot: &Path, (x, y): (i32, i32)| count(shot, (x - 15, y - 5, x + 15, y + 5), blue);
         assert_eq!((row(&shots[0], banana) > 150, row(&shots[0], cherry)), (true, 0), "{exe}: banana highlighted after the sorts");
         assert_eq!((row(&shots[1], banana), row(&shots[1], cherry) > 150), (0, true), "{exe}: cherry highlighted after the click");
+        let birds = at("Birds");
+        assert!((birds.0 - 375).abs() < 12 && birds.1 == 48, "the script clicks Birds' label: {birds:?}");
+        // #734: the callback tree's lines, dotted as Windows draws them
+        // (COLOR_GRAYTEXT on every other pixel): the top items' column
+        // (client x 9) through Mammals' children's rows (client y 32 to
+        // 96: dots on the even ones); Birds' button (cChildren 1) at
+        // client (5, 6) over them.
+        let (width, pixels) = read_ppm(&shots[2]);
+        let pixel = |x: i32, y: i32| pixels[y as usize * width + x as usize];
+        let (line, white) = (0x6D6D6D, 0xFFFFFF);
+        for y in 32..96 {
+            assert_eq!(pixel(340 + 9, 40 + y), if y % 2 == 0 { line } else { white }, "{exe}: the line at client y {y}");
+        }
+        for x in 9..=19 {
+            assert_eq!(pixel(340 + x, 40 + 106), if x % 2 == 1 { line } else { white }, "{exe}: Fish's line at client x {x}");
+        }
+        assert_eq!((pixel(340 + 5, 40 + 6), pixel(340 + 13, 40 + 14), pixel(340 + 9, 40 + 8)), (line, line, 0), "{exe}: Birds' button, a plus");
         let _ = std::fs::remove_dir_all(&drive);
     }
 }

@@ -26,6 +26,17 @@
  * - "at NAME X Y": where on the screen banana's and cherry's labels are
  *   (TVM_GETITEMRECT), for the test to look and click;
  * - "selected NAME" on TVN_SELCHANGED.
+ * Beside it, at (300, 0), 300 x 270, a tree whose items' texts are all
+ * LPSTR_TEXTCALLBACK, given in TVN_GETDISPINFOA by their lParams (#733):
+ * "Birds" (cChildren I_CHILDRENCALLBACK, answered 1: a button, no
+ * children), "Mammals" (expanded: "zebra", "lion", "Kangaroo"), "Fish"
+ * (answered with TVIF_DI_SETITEM: asked once). It writes:
+ * - "cbbefore TREE", "cbchildren R: TREE" after TVM_SORTCHILDREN of
+ *   Mammals (by the parent's texts), "cbtvisort TREE" after "koala"
+ *   inserted with TVI_SORT; "cbkids N": Birds' cChildren (TVM_GETITEM);
+ * - "at NAME X Y" for Birds, where the test clicks; "cbselected NAME"
+ *   on its TVN_SELCHANGED (typing "ko" there selects koala);
+ * - at the end "cbfinal TREE" and "fish N": how often Fish was asked.
  * Escape closes it: "final TREE". */
 #include "win.h"
 
@@ -49,6 +60,7 @@ typedef struct {
 } TVINSERTSTRUCTA;
 typedef struct { NMHDR hdr; UINT action; TVITEMA itemOld, itemNew; POINT ptDrag; } NMTREEVIEWA;
 typedef struct { NMHDR hdr; WORD wVKey; UINT flags; } NMTVKEYDOWN;
+typedef struct { NMHDR hdr; TVITEMA item; } NMTVDISPINFOA;
 typedef int(WINAPI *PFNTVCOMPARE)(LPARAM, LPARAM, LPARAM);
 typedef struct { HTREEITEM hParent; PFNTVCOMPARE lpfnCompare; LPARAM lParam; } TVSORTCB;
 typedef struct { DWORD dwSize, dwICC; } INITCOMMONCONTROLSEX;
@@ -75,6 +87,11 @@ IMPORT BOOL WINAPI ClientToScreen(HWND, POINT *);
 #define TVS_SHOWSELALWAYS 0x20
 #define TVIF_TEXT 0x1
 #define TVIF_PARAM 0x4
+#define TVIF_CHILDREN 0x40
+#define TVIF_DI_SETITEM 0x1000
+#define LPSTR_TEXTCALLBACKA ((char *)(LONG_PTR)-1)
+#define I_CHILDRENCALLBACK (-1)
+#define TVN_GETDISPINFOA (-403)
 #define TVI_ROOT ((HTREEITEM)(UINT_PTR)-0x10000)
 #define TVI_LAST ((HTREEITEM)(UINT_PTR)-0xFFFE)
 #define TVI_SORT ((HTREEITEM)(UINT_PTR)-0xFFFD)
@@ -114,7 +131,7 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
     return d;
 }
 
-static HWND window, tree, chaos;
+static HWND window, tree, chaos, cbtree;
 static char line[1024];
 static int used;
 
@@ -184,7 +201,7 @@ static void put_items(HWND t, HTREEITEM first) {
     }
 }
 
-static void put_tree(const char *word, int result) {
+static void put_tree_of(HWND t, const char *word, int result) {
     put(word);
     if (result != -99) {
         put(" ");
@@ -192,8 +209,45 @@ static void put_tree(const char *word, int result) {
         put(":");
     }
     put(" ");
-    put_items(tree, next(tree, TVGN_ROOT, 0));
+    put_items(t, next(t, TVGN_ROOT, 0));
     flush();
+}
+
+static void put_tree(const char *word, int result) {
+    put_tree_of(tree, word, result);
+}
+
+/* The callback tree's texts, by lParam. */
+static char *animals[] = {"Birds", "Mammals", "zebra", "lion", "Kangaroo", "Fish", "koala"};
+static int fish_asked;
+
+static HTREEITEM insert_cb(HTREEITEM parent, HTREEITEM after, int key, int children) {
+    TVINSERTSTRUCTA ins;
+    memset(&ins, 0, sizeof ins);
+    ins.hParent = parent;
+    ins.hInsertAfter = after;
+    ins.item.mask = TVIF_TEXT | TVIF_PARAM | (children ? TVIF_CHILDREN : 0);
+    ins.item.pszText = LPSTR_TEXTCALLBACKA;
+    ins.item.cChildren = children;
+    ins.item.lParam = key;
+    return (HTREEITEM)SendMessageA(cbtree, TVM_INSERTITEMA, 0, (LPARAM)&ins);
+}
+
+/* TVN_GETDISPINFOA: the text by the lParam; Birds has children; Fish's
+ * answer is kept (TVIF_DI_SETITEM). */
+static void dispinfo(NMTVDISPINFOA *info) {
+    int key = (int)info->item.lParam;
+    if (key < 0 || key > 6) return;
+    if (info->item.mask & TVIF_TEXT) {
+        int i = 0;
+        for (; animals[key][i] && i < info->item.cchTextMax - 1; i++) info->item.pszText[i] = animals[key][i];
+        info->item.pszText[i] = 0;
+    }
+    if (info->item.mask & TVIF_CHILDREN) info->item.cChildren = key == 0;
+    if (key == 5) {
+        fish_asked++;
+        info->item.mask |= TVIF_DI_SETITEM;
+    }
 }
 
 static HTREEITEM insert(HWND t, HTREEITEM parent, HTREEITEM after, char *text, int key) {
@@ -349,6 +403,29 @@ static void create(void) {
 
     say_at(banana);
     say_at(cherry);
+
+    cbtree = CreateWindowExA(0, "SysTreeView32", "", WS_CHILD | WS_VISIBLE | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, 300, 0, 300, 270, window, (HMENU)3, GetModuleHandleA(0), 0);
+    HTREEITEM birds = insert_cb(TVI_ROOT, TVI_LAST, 0, I_CHILDRENCALLBACK);
+    HTREEITEM mammals = insert_cb(TVI_ROOT, TVI_LAST, 1, 0);
+    for (int key = 2; key <= 4; key++) insert_cb(mammals, TVI_LAST, key, 0);
+    insert_cb(TVI_ROOT, TVI_LAST, 5, 0);
+    SendMessageA(cbtree, TVM_EXPAND, TVE_EXPAND, (LPARAM)mammals);
+    put_tree_of(cbtree, "cbbefore", -99);
+    put_tree_of(cbtree, "cbchildren", (int)SendMessageA(cbtree, TVM_SORTCHILDREN, 0, (LPARAM)mammals));
+    insert_cb(mammals, TVI_SORT, 6, 0);
+    put_tree_of(cbtree, "cbtvisort", -99);
+    TVITEMA tv;
+    memset(&tv, 0, sizeof tv);
+    tv.mask = TVIF_CHILDREN;
+    tv.hItem = birds;
+    SendMessageA(cbtree, TVM_GETITEMA, 0, (LPARAM)&tv);
+    put("cbkids ");
+    put_int(tv.cChildren);
+    flush();
+    HWND keep = tree;
+    tree = cbtree;
+    say_at(birds);
+    tree = keep;
     SetFocus(tree);
 }
 
@@ -367,6 +444,14 @@ static LRESULT WINAPI proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             put(text);
             flush();
         }
+        if (nm->hwndFrom == cbtree && (int)nm->code == TVN_GETDISPINFOA) dispinfo((NMTVDISPINFOA *)nm);
+        if (nm->hwndFrom == cbtree && (int)nm->code == TVN_SELCHANGEDA) {
+            char text[64];
+            text_of(cbtree, ((NMTREEVIEWA *)nm)->itemNew.hItem, text, sizeof text);
+            put("cbselected ");
+            put(text);
+            flush();
+        }
         if ((int)nm->code == TVN_KEYDOWN && ((NMTVKEYDOWN *)nm)->wVKey == VK_ESCAPE) DestroyWindow(hwnd);
         return 0;
     }
@@ -375,6 +460,10 @@ static LRESULT WINAPI proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         return 0;
     case WM_DESTROY:
         put_tree("final", -99);
+        put_tree_of(cbtree, "cbfinal", -99);
+        put("fish ");
+        put_int(fish_asked);
+        flush();
         PostQuitMessage(0);
         return 0;
     }
@@ -389,7 +478,7 @@ void start(void) {
     wc.hbrBackground = (HBRUSH)(UINT_PTR)(COLOR_BTNFACE + 1);
     wc.lpszClassName = "OtwTvSort";
     RegisterClassA(&wc);
-    CreateWindowExA(0, "OtwTvSort", "TVSORT", WS_POPUP | WS_VISIBLE, 40, 40, 300, 280, 0, 0, wc.hInstance, 0);
+    CreateWindowExA(0, "OtwTvSort", "TVSORT", WS_POPUP | WS_VISIBLE, 40, 40, 600, 280, 0, 0, wc.hInstance, 0);
     MSG msg;
     while (GetMessageA(&msg, 0, 0, 0) > 0) {
         TranslateMessage(&msg);
