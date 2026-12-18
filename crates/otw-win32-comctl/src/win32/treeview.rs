@@ -268,6 +268,7 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, 
     if parent == 0 {
         return 0;
     }
+    let code = notify_code(code, crate::win32::controls::notifies_wide(ctx, parent));
     // NMTREEVIEW in the process's layout.
     let (action_at, old_at, new_at, size) = nmtreeview_offsets(memory);
     let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
@@ -290,6 +291,20 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, 
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     ctx.shared.borrow_mut().heap.free(block);
     result
+}
+
+/// The code a TVN_* notification has for a parent that takes Unicode
+/// (`wide`, as WM_NOTIFYFORMAT answers): the W twin of an A code that
+/// has one (TVN_SELCHANGINGA -401 to TVN_ENDLABELEDITA -411: W is 49
+/// lower; a .NET 8 TreeView hears only those, #735); others are the
+/// same.
+fn notify_code(code: u32, wide: bool) -> u32 {
+    let signed = code as i32;
+    if wide && (-411..=-401).contains(&signed) {
+        (signed - 49) as u32
+    } else {
+        code
+    }
 }
 
 /// The fields filled in NMTREEVIEW items.
@@ -1433,6 +1448,21 @@ mod tests {
             (program.meanwhile_at, program.meanwhile) = (3, Meanwhile::Destroy);
             assert_eq!(program.sort_cb(parent, 0), 0, "{ptr_size}: destroyed");
             assert!(!ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.contains_key(&program.hwnd), "{ptr_size}: nothing left of it");
+        }
+    }
+
+    /// #735: a tree tells a parent that takes Unicode with the W codes
+    /// (TVN_SELCHANGEDW -451, TVN_ITEMEXPANDINGW -454, ...), an ANSI one
+    /// with the A codes; NM_CLICK and TVN_KEYDOWN have one code.
+    #[test]
+    fn a_unicode_parent_hears_the_w_codes() {
+        assert_eq!(notify_code(TVN_SELCHANGEDA, true) as i32, -451);
+        assert_eq!(notify_code(TVN_SELCHANGINGA, true) as i32, -450);
+        assert_eq!(notify_code(TVN_ITEMEXPANDINGA, true) as i32, -454);
+        assert_eq!(notify_code(TVN_ITEMEXPANDEDA, true) as i32, -455);
+        assert_eq!(notify_code(TVN_SELCHANGEDA, false), TVN_SELCHANGEDA);
+        for code in [NM_CLICK, NM_DBLCLK, TVN_KEYDOWN] {
+            assert_eq!(notify_code(code, true), code);
         }
     }
 }
