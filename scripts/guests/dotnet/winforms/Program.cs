@@ -49,7 +49,9 @@
 //   - a TreeView with Sorted = true and one with a TreeViewNodeSorter,
 //     nodes added out of order before and after it is shown; the order
 //     the tree view itself keeps (TVM_GETNEXTITEM) and a click on a row
-//     (#724);
+//     (#724); the second in its own colours (BackColor, ForeColor:
+//     TVM_SETBKCOLOR, TVM_SETTEXTCOLOR), which the tree view returns
+//     (TVM_GETBKCOLOR, TVM_GETTEXTCOLOR) (#746);
 //   - with "unicode" after the report's name, a second form instead
 //     (#717): a ToolStrip, a StatusStrip, a TreeView, a details
 //     ListView with its column titles, a custom-format date picker, and
@@ -531,6 +533,8 @@ class MainForm : Form
         sorterTree.Location = new Point(490, 480);
         sorterTree.Size = new Size(220, 75);
         sorterTree.TreeViewNodeSorter = new NodeSorter();
+        sorterTree.BackColor = Color.FromArgb(0x10, 0x20, 0x40);
+        sorterTree.ForeColor = Color.Yellow;
         foreach (var name in new[] { "ccc", "a", "dddd", "bb" }) sorterTree.Nodes.Add(name);
 
         Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow, date, time, month, uLabel, uButton, uList, uCombo, sorted, sortable, sortedTree, sorterTree });
@@ -574,6 +578,7 @@ class MainForm : Form
             Program.Log("tvsorted " + NativeOrder(sortedTree));
             Program.Log("tvsorter " + NativeOrder(sorterTree));
             var caret = SendMessage(sortedTree.Handle, TVM_GETNEXTITEM, (IntPtr)9, IntPtr.Zero);
+            Program.Log($"tvcolors {(int)SendMessage(sorterTree.Handle, TVM_GETBKCOLOR, IntPtr.Zero, IntPtr.Zero)} {(int)SendMessage(sorterTree.Handle, TVM_GETTEXTCOLOR, IntPtr.Zero, IntPtr.Zero)}");
             Program.Log("tvcaret " + (TreeNode.FromHandle(sortedTree, caret)?.Text ?? "none") + " " + sortedTree.ItemHeight);
             sortedTree.TopNode = sortedTree.Nodes[0];
             // The details view's second column, autosized to its texts
@@ -714,6 +719,8 @@ class MainForm : Form
     }
 
     const int TVM_GETNEXTITEM = 0x110A;
+    const int TVM_GETBKCOLOR = 0x111F;
+    const int TVM_GETTEXTCOLOR = 0x1120;
 
     /// #724: a tree's top items in the order the tree view keeps them
     /// (TVM_GETNEXTITEM: TVGN_ROOT, then TVGN_NEXT).

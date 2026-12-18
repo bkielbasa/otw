@@ -606,8 +606,27 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         "tvsorter a bb ee ccc dddd",
         "tvcaret banana 18",
         "tvselect Apple",
+        // #746: the sorter tree's BackColor and ForeColor as WinForms
+        // gave them (TVM_SETBKCOLOR, TVM_SETTEXTCOLOR), returned by
+        // TVM_GETBKCOLOR and TVM_GETTEXTCOLOR (COLORREFs).
+        "tvcolors 4202512 65535",
     ] {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
+    }
+    // #746: the sorter tree drawn in them: dark blue behind its rows,
+    // its labels in yellow, nothing in black.
+    {
+        let (width, pixels) = read_ppm(&tree_shot);
+        let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
+        // (Its scroll bar at the right, which ClientSize counts in.)
+        let [sx, sy, sw, sh] = places["sortertree"];
+        let sw = sw - 30;
+        assert_eq!((at(sx + sw - 4, sy + sh - 4), at(sx + sw / 2, sy + 4)), (0x102040, 0x102040), "the sorter tree's background: {report}");
+        let area = || (sx..sx + sw).flat_map(|x| (sy..sy + sh).map(move |y| (x, y)));
+        // (The text smoothed: yellow is red and green high, blue low.)
+        let yellow = area().filter(|&(x, y)| at(x, y) >> 16 > 0xC0 && at(x, y) >> 8 & 0xFF > 0xC0 && at(x, y) & 0xFF < 0x60).count();
+        let black = area().filter(|&(x, y)| at(x, y) == 0).count();
+        assert!(yellow > 40 && black == 0, "the sorter tree's labels in yellow ({yellow} yellow, {black} black pixels): {report}");
     }
     let (width, pixels) = read_ppm(&updown_shot);
     let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
