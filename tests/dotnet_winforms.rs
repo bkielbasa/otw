@@ -366,6 +366,14 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
             let ink = (tx + node[0]..tx + node[0] + node[2]).filter(|&x| (ty + node[1]..ty + node[1] + node[3]).any(|y| dark(x, y))).count();
             assert!(ink as i32 >= node[2] / 3, "node {i}'s label is drawn in its row ({ink} inked columns): {report}");
         }
+        // #734: ShowLines, ShowRootLines (TVS_HASLINES, TVS_LINESATROOT):
+        // the top nodes' column (client x 9, the indent's middle) runs
+        // dotted through Fruit's children's rows down to Vegetables, as
+        // Windows draws it: COLOR_GRAYTEXT on every other pixel.
+        for y in tree_height..3 * tree_height {
+            let expected = if y % 2 == 0 { 0x6D6D6D } else { 0xFFFFFF };
+            assert_eq!(at(tx + 9, ty + y), expected, "the tree's line at client y {y}: {report}");
+        }
         let (list_width, list_pixels) = read_ppm(&list_shot);
         let at = |x: i32, y: i32| list_pixels[y as usize * list_width + x as usize];
         let [cx, cy, ..] = places["combo"];
