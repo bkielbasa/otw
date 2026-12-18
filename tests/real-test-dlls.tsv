@@ -18,7 +18,6 @@ labels_guest	otw-win32-comctl,otw-win32-dwrite	not traced (scripts/guests/labels
 usp10_guest	otw-win32-dwrite	not traced (scripts/guests/usp10.c, #718): usp10's ScriptString*, ScriptItemize/Shape/Place/TextOut and helpers (in otw-win32-dwrite) over gdi32's TrueType text in the core
 dwbidi_guest	otw-win32-dwrite	not traced (scripts/guests/dwbidi.c, #808, #813): dwrite's IDWriteTextAnalyzer::AnalyzeBidi (in otw-win32-dwrite), its lines drawn with gdi32's ExtTextOutW and TextOutW in the core (TextOutW through usp10's itemizer, in otw-win32-dwrite)
 wctomb_guest	-	not traced (scripts/guests/wctomb.c, #707): the core only (kernel32's WideCharToMultiByte, user32's window text and clipboard)
-hooks_guest	-	not traced (scripts/guests/hooks.c, #801, #802): the core only (user32's hooks, messages, message box, menus and move/scroll loops)
 delaycb_guest	-	not traced (scripts/guests/delaycb.c, #519): the core only (user32's clipboard and messages between processes)
 dotnet_ilspy	otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-net	not traced (ILSpy 9.1, a real .NET 8 WPF program, #58): WIC (in otw-win32-gdiplus) for its bitmaps, DirectWrite for its text, BCrypt for its single-instance mutex name, urlmon for its pack URIs, COM/OLE by its runtime
 dotnet_winforms	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-shell	not traced (a .NET 8 WinForms program, #171): GDI+ for drawing, comctl32 for its ListView and ImageList, shell32 icons, COM/OLE, DirectWrite by its runtime

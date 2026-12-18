@@ -1186,4 +1186,255 @@ mod tests {
         assert!(!filter_raw(&ctx, &mut memory, MSGF_MENU, 0x10, &RawInput::Button { x: 120, y: 120, button: 0, down: false }));
         assert_eq!(memory.calls.iter().map(|c| c.0).collect::<Vec<_>>(), vec![MOUSE, MOUSE, FILTER]);
     }
+
+    // ── What HOOKS.EXE and HOOKS32.EXE printed (scripts/guests/hooks.c;
+    // #801, #802, #840, #893): the program's hook procedures stand here
+    // as `hooks_exe_answers`, its lines as `hooks_exe_lines`. ──
+
+    const LLKEYS: u32 = 0x5800_7000;
+    const LLMOUSE: u32 = 0x5800_8000;
+    const WNDPROC: u32 = 0x5800_9000;
+    const WS_POPUP_VISIBLE: u32 = 0x9000_0000;
+    const WS_VSCROLL: u32 = 0x0020_0000;
+
+    /// What HOOKS.EXE's hooks refuse: WH_KEYBOARD the B key, WH_MOUSE the
+    /// right button's press, WH_CBT the end of a move, WH_MSGFILTER
+    /// Escape's press, WH_KEYBOARD_LL the L key.
+    fn hooks_exe_answers(func: u32, args: &[u32], s: &[u8]) -> Option<u32> {
+        let field = |at: usize| if s.len() >= at + 4 { u32_at(s, at) } else { 0 };
+        let refused = match func {
+            KEYS => args[1] == 0x42,
+            MOUSE => args[1] == 0x0204,
+            CBT => args[0] == HCBT_MOVESIZE,
+            FILTER => field(4) == user::WM_KEYDOWN && field(8) == 0x1B,
+            LLKEYS => field(0) == 0x4C,
+            _ => false,
+        };
+        refused.then_some(1)
+    }
+
+    /// The lines HOOKS.EXE's hooks print for the calls they got: "key CODE
+    /// VK UP", "mouse CODE MSG HIT" (no moves), "cbt CODE A B", "filter
+    /// CODE MSG WPARAM" (key presses and the left button), "llkey MSG VK"
+    /// (presses), "llmouse MSG" (right presses), and its window
+    /// procedure's "vscroll-end" (WM_VSCROLL, SB_ENDSCROLL).
+    fn hooks_exe_lines(calls: &[(u32, Vec<u32>, Vec<u8>)]) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (func, args, s) in calls {
+            let field = |at: usize| if s.len() >= at + 4 { u32_at(s, at) } else { 0 };
+            match *func {
+                KEYS => lines.push(format!("key {:x} {:x} {}", args[0], args[1], args[2] >> 31)),
+                MOUSE if args[1] != 0x200 && args[1] != 0xA0 => lines.push(format!("mouse {:x} {:x} {:x}", args[0], args[1], field(12))),
+                CBT if args[0] == HCBT_KEYSKIPPED => lines.push(format!("cbt 7 {:x} 0", args[1])),
+                CBT if args[0] == HCBT_CLICKSKIPPED => lines.push(format!("cbt 6 {:x} {:x}", args[1], field(12))),
+                CBT if args[0] == HCBT_MOVESIZE => lines.push(format!("cbt 0 {:x} {:x}", field(0), field(4))),
+                FILTER if [user::WM_KEYDOWN, 0x0201, 0x0202].contains(&field(4)) => lines.push(format!("filter {:x} {:x} {:x}", args[0], field(4), field(8))),
+                LLKEYS if field(8) & 0x80 == 0 => lines.push(format!("llkey {:x} {:x}", args[1], field(0))),
+                LLMOUSE if args[1] == 0x0204 => lines.push("llmouse 204".to_string()),
+                WNDPROC if args[1] == 0x0115 && args[2] & 0xFFFF == 8 => lines.push("vscroll-end".to_string()),
+                _ => {}
+            }
+        }
+        lines
+    }
+
+    /// HOOKS.EXE's message loop: each message taken (its hooks' lines
+    /// first), what its window procedure prints for it, TranslateMessage.
+    fn hooks_exe_pump(ctx: &ApiContext, memory: &mut Hooks, lines: &mut Vec<String>) {
+        for _ in 0..64 {
+            let got = call(ctx, memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]);
+            lines.extend(hooks_exe_lines(&std::mem::take(&mut memory.calls)));
+            if got == 0 {
+                let gui = &ctx.shared.borrow().gui;
+                if gui.held.is_empty() && gui.input.is_empty() {
+                    return;
+                }
+                continue;
+            }
+            let message = user::read_message(memory, MSG);
+            match message.message {
+                user::WM_KEYDOWN => lines.push(format!("wnd-key {:x}", message.wparam)),
+                user::WM_CHAR => lines.push(format!("wnd-char {:x}", message.wparam)),
+                0x0201 => lines.push("wnd-lbutton".to_string()),
+                0x0204 => lines.push("wnd-rbutton".to_string()),
+                _ => {}
+            }
+            call(ctx, memory, "TranslateMessage", &[MSG]);
+        }
+        panic!("the loop never ran dry: {lines:?}");
+    }
+
+    /// HOOKS.EXE's window (a popup at 100,100, 300 x 200, with a vertical
+    /// scroll bar of 0..100) and the hooks named, set as it sets them.
+    fn hooks_exe(thread: u32, hooks: &[(i32, u32)]) -> (ApiContext, Hooks) {
+        // (Its window procedure passes what it does not print on to
+        // DefWindowProcA, which is the window's procedure here: the hit
+        // tests are OTW's.)
+        const DEFAULT: u32 = 0x7000_1000;
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new([(DEFAULT, "DefWindowProcA".to_string())].into_iter().collect()),
+            builtin: std::rc::Rc::new([("DefWindowProcA".to_string(), DEFAULT)].into_iter().collect()),
+            ..with_window(thread)
+        };
+        {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            gui.windows[0].wndproc = DEFAULT;
+            gui.windows[0].style = WS_POPUP_VISIBLE | WS_VSCROLL;
+            gui.windows[0].scroll[1] = (0, 100, 0, 0);
+            gui.focus_hwnd = 0x10;
+            gui.screen = (1024, 768);
+        }
+        let mut memory = Hooks { thread, answer: Some(Box::new(hooks_exe_answers)), ..Default::default() };
+        for &(kind, proc_va) in hooks {
+            let all_threads = kind == WH_KEYBOARD_LL || kind == WH_MOUSE_LL;
+            assert_ne!(set_hook(&ctx, &mut memory, kind, proc_va, if all_threads { 0 } else { thread }), 0);
+        }
+        (ctx, memory)
+    }
+
+    /// #801 (HOOKS.EXE's A, B, L, a left click, a right click and the
+    /// press on its scroll bar): a key
+    /// goes past WH_KEYBOARD_LL as it is typed, then past WH_KEYBOARD as
+    /// the loop takes it, then to the window, its character after it; B
+    /// refused by WH_KEYBOARD, down and up, is HCBT_KEYSKIPPED each time
+    /// and no character; L refused by WH_KEYBOARD_LL is never a message.
+    /// A left click goes past WH_MOUSE (HTCLIENT); a right press refused
+    /// there is HCBT_CLICKSKIPPED, its release goes on; a press on the
+    /// scroll bar is WM_NCLBUTTONDOWN with HTVSCROLL for the hook.
+    #[test]
+    fn typed_keys_and_clicks_go_past_the_hooks_in_the_order_hooks_exe_saw() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
+        let all = [(WH_KEYBOARD, KEYS), (WH_MOUSE, MOUSE), (WH_CBT, CBT), (WH_MSGFILTER, FILTER), (WH_KEYBOARD_LL, LLKEYS), (WH_MOUSE_LL, LLMOUSE)];
+        let (ctx, mut memory) = hooks_exe(4120, &all);
+        let mut lines = vec![format!("hooks {}", all.len())];
+        let hold = |event: RawInput| crate::win32::llhook::hold_or_push(&mut ctx.shared.borrow_mut().gui, event, Default::default());
+        for (vk, ch) in [(0x41, 'a'), (0x42, 'b'), (0x4C, 'l')] {
+            hold(RawInput::Key { vk, down: true, ch: Some(ch as u32), origin: None, given: None });
+            hold(RawInput::Key { vk, down: false, ch: None, origin: None, given: None });
+            hooks_exe_pump(&ctx, &mut memory, &mut lines);
+        }
+        for (x, y, button, release) in [(150, 150, 0, true), (150, 150, 1, true), (392, 120, 0, false)] {
+            hold(RawInput::Move { x, y });
+            hold(RawInput::Button { x, y, button, down: true });
+            if release {
+                hold(RawInput::Button { x, y, button, down: false });
+            }
+            hooks_exe_pump(&ctx, &mut memory, &mut lines);
+        }
+        #[rustfmt::skip]
+        let expected = [
+            "hooks 6",
+            "llkey 100 41", "key 0 41 0", "wnd-key 41", "wnd-char 61", "key 0 41 1",
+            "llkey 100 42", "key 0 42 0", "cbt 7 42 0", "key 0 42 1", "cbt 7 42 0",
+            "llkey 100 4c",
+            "mouse 0 201 1", "wnd-lbutton", "mouse 0 202 1",
+            "llmouse 204", "mouse 0 204 1", "cbt 6 204 1", "mouse 0 205 1",
+            "mouse 0 a1 7",
+        ];
+        assert_eq!(lines, expected);
+    }
+
+    /// #801, #802 (HOOKS.EXE's V): the window menu's Move by the keyboard
+    /// (WM_SYSCOMMAND, SC_MOVE) gives each key to WH_KEYBOARD, then to
+    /// the message filter with MSGF_SIZE; Right moves the window 8 to the
+    /// right, Enter ends the move, which asks HCBT_MOVESIZE with the new
+    /// rectangle (108, 100): refused, the window is back at 100. Enter's
+    /// release is the program's own loop's.
+    #[test]
+    fn a_keyboard_move_asks_the_filter_and_hcbt_movesize_as_hooks_exe_saw() {
+        let (ctx, mut memory) = hooks_exe(4120, &[(WH_KEYBOARD, KEYS), (WH_CBT, CBT), (WH_MSGFILTER, FILTER)]);
+        ctx.shared.borrow_mut().gui.windows[0].style = WS_POPUP_VISIBLE;
+        for event in [press(0x27), press(0x0D)].concat() {
+            ctx.shared.borrow_mut().gui.push_input(event);
+        }
+        ctx.shared.borrow_mut().gui.script = Some(["t 30"].map(String::from).into());
+        call(&ctx, &mut memory, "DefWindowProcA", &[0x10, 0x0112, 0xF010, 0]);
+        let mut lines = hooks_exe_lines(&std::mem::take(&mut memory.calls));
+        lines.push(format!("moved {:x}", ctx.shared.borrow().gui.window(0x10).unwrap().x));
+        ctx.shared.borrow_mut().gui.script = None;
+        hooks_exe_pump(&ctx, &mut memory, &mut lines);
+        assert_eq!(lines, ["key 0 27 0", "filter 4 100 27", "key 0 27 1", "key 0 d 0", "filter 4 100 d", "cbt 0 6c 64", "moved 64", "key 0 d 1"]);
+    }
+
+    /// #802 (HOOKS.EXE's drag of its scroll bar's thumb): the press
+    /// (WM_NCLBUTTONDOWN, HTVSCROLL) starts the scroll bar's loop, whose
+    /// input goes past WH_MOUSE and then the message filter with
+    /// MSGF_SCROLLBAR as the messages it would be (the release:
+    /// WM_LBUTTONUP); the window gets SB_ENDSCROLL at the end.
+    #[test]
+    fn a_scroll_bars_loop_asks_the_message_filter_as_hooks_exe_saw() {
+        let (ctx, mut memory) = hooks_exe(4120, &[(WH_MOUSE, MOUSE), (WH_MSGFILTER, FILTER)]);
+        {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            gui.windows[0].wndproc = WNDPROC;
+            gui.keys[0x01] = 0x80;
+            gui.push_input(RawInput::Move { x: 392, y: 200 });
+            gui.push_input(RawInput::Button { x: 392, y: 200, button: 0, down: false });
+            gui.script = Some(["t 30"].map(String::from).into());
+        }
+        call(&ctx, &mut memory, "DefWindowProcA", &[0x10, 0x00A1, 7, user::make_long(392, 120)]);
+        assert_eq!(hooks_exe_lines(&memory.calls), ["mouse 0 202 1", "filter 5 202 0", "vscroll-end"]);
+        let tracked: Vec<u32> = memory.calls.iter().filter(|c| c.0 == WNDPROC && c.1[1] == 0x0115).map(|c| c.1[2] & 0xFFFF).collect();
+        assert_eq!(tracked.first(), Some(&5), "SB_THUMBTRACK as the thumb is dragged: {tracked:?}");
+    }
+
+    /// #840, #848: GetKeyState and GetAsyncKeyState of Shift, Ctrl and Alt
+    /// while a key SendInput typed is down, as Windows Server 2025 gave
+    /// them to `HOOKS.EXE inject` (windows-oracle run 50322233212, the
+    /// same for the 32-bit and the 64-bit program): each "inj-case N VK
+    /// SCAN FLAGS" that names one of them and its "inj-state VK G L R AG
+    /// AL AR" (the key without a side, the left and the right one, by
+    /// GetKeyState and then by GetAsyncKeyState; 1: down), all 33; and
+    /// its "inj-map VK SCAN" lines, MapVirtualKeyA(VK, MAPVK_VK_TO_VSC).
+    /// (The hook's "inj-ll" and the window's "inj-wnd" lines are
+    /// a_hook_gets_sendinputs_scan_code_and_extended_flag_as_windows_gives_them
+    /// and a_window_gets_sendinputs_scan_code_and_extended_flag_in_the_lparam.)
+    #[test]
+    fn key_states_while_a_sendinput_key_is_down_are_as_windows_gives_them() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
+        let thread = 4120;
+        let ctx = with_window(thread);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        let mut memory = Hooks { thread, ..Default::default() };
+        // (wVk, wScan, dwFlags), the key without a side, then G L R AG AL AR.
+        #[rustfmt::skip]
+        let windows: &[((u16, u16, u32), u32, [u32; 6])] = &[
+            ((0x10, 0x0, 0x0), 0x10, [1, 1, 0, 1, 1, 0]), ((0x10, 0x0, 0x1), 0x10, [1, 0, 1, 1, 1, 0]),
+            ((0xa0, 0x0, 0x0), 0x10, [1, 1, 0, 1, 1, 0]), ((0xa0, 0x0, 0x1), 0x10, [1, 0, 1, 1, 1, 0]), ((0xa1, 0x0, 0x0), 0x10, [1, 0, 1, 1, 0, 1]),
+            ((0xa1, 0x0, 0x1), 0x10, [1, 0, 1, 1, 0, 1]), ((0x11, 0x0, 0x0), 0x11, [1, 1, 0, 1, 1, 0]), ((0x11, 0x0, 0x1), 0x11, [1, 0, 1, 1, 0, 1]),
+            ((0xa2, 0x0, 0x0), 0x11, [1, 1, 0, 1, 1, 0]), ((0xa2, 0x0, 0x1), 0x11, [1, 0, 1, 1, 1, 0]), ((0xa3, 0x0, 0x0), 0x11, [1, 1, 0, 1, 0, 1]),
+            ((0xa3, 0x0, 0x1), 0x11, [1, 0, 1, 1, 0, 1]), ((0x12, 0x0, 0x0), 0x12, [1, 1, 0, 1, 1, 0]), ((0x12, 0x0, 0x1), 0x12, [1, 0, 1, 1, 0, 1]),
+            ((0xa4, 0x0, 0x0), 0x12, [1, 1, 0, 1, 1, 0]), ((0xa4, 0x0, 0x1), 0x12, [1, 0, 1, 1, 1, 0]), ((0xa5, 0x0, 0x0), 0x12, [1, 1, 0, 1, 0, 1]),
+            ((0xa5, 0x0, 0x1), 0x12, [1, 0, 1, 1, 0, 1]), ((0x10, 0x2a, 0x0), 0x10, [1, 1, 0, 1, 1, 0]), ((0x10, 0x36, 0x0), 0x10, [1, 0, 1, 1, 0, 1]),
+            ((0xa1, 0x36, 0x0), 0x10, [1, 0, 1, 1, 0, 1]), ((0xa0, 0x36, 0x0), 0x10, [1, 1, 0, 1, 1, 0]), ((0x11, 0x1d, 0x0), 0x11, [1, 1, 0, 1, 1, 0]),
+            ((0x11, 0x1d, 0x1), 0x11, [1, 0, 1, 1, 0, 1]), ((0x12, 0x38, 0x1), 0x12, [1, 0, 1, 1, 0, 1]), ((0x0, 0x2a, 0x8), 0x10, [1, 1, 0, 1, 1, 0]),
+            ((0x0, 0x36, 0x8), 0x10, [1, 0, 1, 1, 0, 1]), ((0x0, 0x36, 0x9), 0x10, [0, 0, 0, 0, 0, 0]), ((0x0, 0x1d, 0x8), 0x11, [1, 1, 0, 1, 1, 0]),
+            ((0x0, 0x1d, 0x9), 0x11, [1, 0, 1, 1, 0, 1]), ((0x0, 0xe01d, 0x8), 0x11, [1, 1, 0, 1, 1, 0]), ((0x0, 0x38, 0x8), 0x12, [1, 1, 0, 1, 1, 0]),
+            ((0x0, 0x38, 0x9), 0x12, [1, 0, 1, 1, 0, 1]),
+        ];
+        assert_eq!(windows.len(), 33);
+        for &((vk, scan, flags), family, expected) in windows {
+            inject(&ctx, &[(Injected::Key { vk, scan, flags }, 0, 0)]);
+            while call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {}
+            let left = match family {
+                0x10 => 0xA0,
+                0x11 => 0xA2,
+                _ => 0xA4,
+            };
+            let mut got = [0u32; 6];
+            for (i, name) in ["GetKeyState", "GetAsyncKeyState"].into_iter().enumerate() {
+                for (k, key) in [family, left, left + 1].into_iter().enumerate() {
+                    got[i * 3 + k] = (call(&ctx, &mut memory, name, &[key]) >> 15) & 1;
+                }
+            }
+            assert_eq!(got, expected, "inj-state {family:x} after SendInput of vk {vk:#x} scan {scan:#x} flags {flags:#x}");
+            inject(&ctx, &[(Injected::Key { vk, scan, flags: flags | 2 }, 0, 0)]);
+            while call(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {}
+        }
+        #[rustfmt::skip]
+        let mapped: [(u32, u32); 14] = [(0x10, 0x2a), (0xa0, 0x2a), (0xa1, 0x36), (0x11, 0x1d), (0xa2, 0x1d), (0xa3, 0x1d), (0x12, 0x38), (0xa4, 0x38), (0xa5, 0x38), (0x41, 0x1e), (0xd, 0x1c), (0x25, 0x4b), (0x2d, 0x52), (0x60, 0x52)];
+        for (vk, scan) in mapped {
+            assert_eq!(call(&ctx, &mut memory, "MapVirtualKeyA", &[vk, 0]), scan, "inj-map {vk:x}");
+        }
+    }
 }
