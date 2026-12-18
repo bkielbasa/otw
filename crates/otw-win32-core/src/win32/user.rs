@@ -2839,6 +2839,10 @@ pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
     gui.windows.iter().rev().find(|w| can_activate(w) && !w.minimized).map(|w| w.hwnd)
 }
 
+/// The SetWindowPos flags of a minimize or a restore in place:
+/// SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED.
+const MIN_MAX_SWP: u32 = 0x0001 | 0x0002 | 0x0004 | 0x0020;
+
 /// `ShowWindow`. Returns whether the window was previously visible.
 pub fn show_window(
     ctx: &ApiContext,
@@ -2902,7 +2906,14 @@ pub fn show_window(
                 window.minimized = true;
             }
             ctx.shared.borrow_mut().gui.mark_dirty();
-            send(ctx, memory, hwnd, WM_SIZE, 1, 0);
+            // As Windows does (#683): the frame changes, and
+            // WM_WINDOWPOSCHANGED (SWP_FRAMECHANGED, so the window reads its
+            // new show state from GetWindowPlacement) brings WM_SIZE
+            // SIZE_MINIMIZED through DefWindowProc. SW_MINIMIZE does not
+            // activate it.
+            if !minimized {
+                set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP | 0x0010);
+            }
             // A minimized window gives up the activation: the next top-level
             // window of the program gets it, or none does.
             let was_active = ctx.shared.borrow().gui.active_hwnd == hwnd;
@@ -2933,13 +2944,20 @@ pub fn show_window(
             return was_visible;
         }
         1 | 9 if !child && (maximized || minimized) => {
+            // Restored from the taskbar or its button: the program may
+            // refuse (WM_QUERYOPEN). A window minimized from maximized is
+            // maximized again (WPF_RESTORETOMAXIMIZED).
+            if minimized && send(ctx, memory, hwnd, WM_QUERYOPEN, 0, 0) == 0 {
+                return was_visible;
+            }
             let restore = {
                 let mut shared = ctx.shared.borrow_mut();
                 let window = shared.gui.window_mut(hwnd);
                 window.map(|w| {
+                    let to_max = w.minimized && w.maximized;
                     w.minimized = false;
-                    let was_max = w.maximized;
-                    w.maximized = false;
+                    let was_max = w.maximized && !to_max;
+                    w.maximized = to_max;
                     let pos = w
                         .props
                         .iter()
@@ -2966,7 +2984,12 @@ pub fn show_window(
                     0x0004 | 0x0020,
                 );
             } else {
-                invalidate_all(&mut ctx.shared.borrow_mut().gui, hwnd);
+                // Back from the taskbar in place: WM_WINDOWPOSCHANGED with
+                // SWP_FRAMECHANGED (Firefox learns from it that it is no
+                // longer minimized and presents again, #683), WM_SIZE
+                // SIZE_RESTORED (or SIZE_MAXIMIZED) through DefWindowProc,
+                // and the whole window repainted.
+                set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP);
             }
         }
         _ => {}
@@ -3870,7 +3893,9 @@ pub fn def_window_proc(
                     } else {
                         0
                     };
-                    send(ctx, memory, hwnd, WM_SIZE, kind, make_long(cw, ch));
+                    // A minimized window has no client area (SIZE_MINIMIZED, 0 x 0).
+                    let size = if minimized { 0 } else { make_long(cw, ch) };
+                    send(ctx, memory, hwnd, WM_SIZE, kind, size);
                 }
             }
             0
@@ -4598,6 +4623,7 @@ pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
         || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
         || gui.sent.iter().any(|s| s.from == thread && s.callback.is_some() && s.result.is_some())
         || input_waits_for(gui, thread)
+        || activation_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
 }
@@ -4641,8 +4667,16 @@ pub fn messages_for_filter(gui: &GuiState, now: u64, thread: u32, filter: Messag
         || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
         || gui.sent.iter().any(|s| s.from == thread && s.callback.is_some() && s.result.is_some())
         || input_waits_for(gui, thread)
+        || activation_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread) && filter.takes_timer(t))
+}
+
+/// Whether the taskbar's activation (or restore) waits for `thread`, the
+/// thread of the window it is for (#683): a thread waiting in
+/// MsgWaitForMultipleObjects (Firefox's main thread) wakes for it.
+fn activation_waits_for(gui: &GuiState, thread: u32) -> bool {
+    gui.pending_activate.is_some_and(|hwnd| owned_by(gui, hwnd, thread))
 }
 
 /// [`next_timer_due`], for a GetMessage call with this filter.
@@ -4708,8 +4742,19 @@ pub fn fetch_message(
         }
         // The screen changed size: this thread's windows hear of it.
         display_changed(ctx, memory);
-        // Pending activation requested by the host (taskbar).
-        let pending = ctx.shared.borrow_mut().gui.pending_activate.take();
+        // Pending activation requested by the host (taskbar), taken by
+        // the thread that owns the window: its window procedure runs on
+        // that thread, as on Windows (Firefox's other threads pump
+        // messages too, and Gecko crashed when its main window's restore
+        // ran on one of them, #683).
+        let pending = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            match gui.pending_activate {
+                Some(target) if owned_by(gui, target, thread) => gui.pending_activate.take(),
+                _ => None,
+            }
+        };
         if let Some(target) = pending {
             if is_window(ctx, target) {
                 let minimized = ctx
@@ -4720,7 +4765,9 @@ pub fn fetch_message(
                     .map(|w| w.minimized)
                     .unwrap_or(false);
                 if minimized {
-                    show_window(ctx, memory, target, 9);
+                    // As Windows' taskbar does: WM_SYSCOMMAND SC_RESTORE,
+                    // whose DefWindowProc restores it (#683).
+                    send(ctx, memory, target, WM_SYSCOMMAND, 0xF120, 0);
                 }
                 activate(ctx, memory, target, 1);
             }
@@ -7770,7 +7817,7 @@ fn dispatch_call(
                     let mut shared = ctx.shared.borrow_mut();
                     let now = shared.ticks();
                     messages_for(&shared.gui, now, thread)
-                        || shared.gui.pending_activate.is_some()
+                        || activation_waits_for(&shared.gui, thread)
                         || shared.gui.pending_deactivate
                         // Only windows that are shown get painted.
                         || paint_order(&shared.gui).iter().any(|h| {
@@ -11098,6 +11145,207 @@ mod tests {
             // a window with no frame.
             Some(if args[1] == WM_NCHITTEST { HTCLIENT as u32 } else { 0 })
         }
+    }
+
+    /// A program whose window procedure hands every message to
+    /// DefWindowProc, recording each with whether the window was minimized
+    /// and maximized then and, for WM_WINDOWPOSCHANGED, the SWP flags.
+    struct DefProgram<'a> {
+        ctx: &'a ApiContext,
+        memory: crate::win32::nt6::testing::Sparse,
+        sent: Vec<(u32, u32, u32, (bool, bool), u32)>,
+        /// The thread calling (0: any).
+        thread: u32,
+    }
+
+    impl GuestMemory for DefProgram<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            assert!(self.thread == 0 || self.ctx.shared.borrow().gui.window(args[0]).is_none_or(|w| w.thread == self.thread), "{:#x} runs on its own thread", args[1]);
+            let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+            let state = self.ctx.shared.borrow().gui.window(hwnd).map_or((false, false), |w| (w.minimized, w.maximized));
+            let flags = if msg == WM_WINDOWPOSCHANGED {
+                crate::win32::x64::View::new(&mut self.memory, &crate::win32::x64::WINDOWPOS, lparam).get32(&mut self.memory, 6)
+            } else {
+                0
+            };
+            self.sent.push((hwnd, msg, wparam, state, flags));
+            let ctx = self.ctx;
+            Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
+        }
+    }
+
+    const FRAME_WINDOW: u32 = 0x00CF_0000;
+
+    fn framed_window(ctx: &ApiContext) {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "MozillaWindowClass".into(), style: FRAME_WINDOW, wndproc: PROGRAM_PROC, visible: true, x: 50, y: 40, width: 800, height: 600, ..Default::default() });
+        shared.gui.active_hwnd = 0x10;
+    }
+
+    /// The messages of `sent` that `minimize_and_restore` tests look at.
+    fn window_state_messages(sent: &[(u32, u32, u32, (bool, bool), u32)]) -> Vec<(u32, u32, (bool, bool))> {
+        sent.iter()
+            .filter(|m| matches!(m.1, WM_QUERYOPEN | WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED | WM_SIZE | WM_SYSCOMMAND))
+            .map(|m| (m.1, m.2, m.3))
+            .collect()
+    }
+
+    #[test]
+    fn a_window_minimized_and_restored_hears_its_frame_change_and_size_as_on_windows() {
+        // #683: Firefox reads its size mode from GetWindowPlacement when
+        // WM_WINDOWPOSCHANGED says SWP_FRAMECHANGED (nsWindow::
+        // OnWindowPosChanged); it stops presenting while minimized and
+        // starts again only once a restore tells it so. ShowWindow's
+        // minimize and restore go through SetWindowPos with the frame
+        // changed, as Windows' (and Wine's WINPOS_ShowWindow) do.
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        show_window(&ctx, &mut program, 0x10, 6);
+        let minimized = (true, false);
+        assert_eq!(
+            window_state_messages(&program.sent),
+            [(WM_WINDOWPOSCHANGING, 0, minimized), (WM_WINDOWPOSCHANGED, 0, minimized), (WM_SIZE, 1, minimized)]
+        );
+        let changed = program.sent.iter().find(|m| m.1 == WM_WINDOWPOSCHANGED).unwrap().4;
+        assert_eq!(changed & 0x37, 0x37, "SWP_NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED: {changed:#x}");
+        let size = program.sent.iter().find(|m| m.1 == WM_SIZE).map(|m| m.2);
+        assert_eq!(size, Some(1), "SIZE_MINIMIZED");
+        // Restored: asked first, then the frame changes back, SIZE_RESTORED
+        // with the client size, and the whole window is to be painted.
+        program.sent.clear();
+        ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().update = Default::default();
+        show_window(&ctx, &mut program, 0x10, 9);
+        let normal = (false, false);
+        assert_eq!(
+            window_state_messages(&program.sent),
+            [(WM_QUERYOPEN, 0, minimized), (WM_WINDOWPOSCHANGING, 0, normal), (WM_WINDOWPOSCHANGED, 0, normal), (WM_SIZE, 0, normal)]
+        );
+        let changed = program.sent.iter().find(|m| m.1 == WM_WINDOWPOSCHANGED).unwrap().4;
+        assert_eq!(changed & 0x20, 0x20, "SWP_FRAMECHANGED");
+        assert_eq!(changed & 0x10, 0, "not SWP_NOACTIVATE: Firefox ignores a frame change of a minimized window that is not activated");
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(0x10).unwrap();
+        assert_eq!(window.update.bounds(), Rect::new(0, 0, client_size(window).0, client_size(window).1), "the whole client area is repainted");
+        assert_eq!(shared.gui.active_hwnd, 0x10, "activated");
+    }
+
+    #[test]
+    fn the_size_minimized_window_has_no_client_area() {
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        show_window(&ctx, &mut program, 0x10, 2);
+        let size: Vec<_> = program.sent.iter().filter(|m| m.1 == WM_SIZE).map(|m| m.2).collect();
+        assert_eq!(size, [1]);
+        // WM_SIZE's lparam: not in the record; DefWindowProc sends 0 x 0.
+        let mut plain = Program::default();
+        ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().minimized = true;
+        def_window_proc(&ctx, &mut plain, 0x10, WM_WINDOWPOSCHANGED, 0, 0);
+        let wp = scratch(&ctx, 48);
+        crate::win32::x64::View::new(&mut plain, &crate::win32::x64::WINDOWPOS, wp).set(&mut plain, 6, 0x37);
+        def_window_proc(&ctx, &mut plain, 0x10, WM_WINDOWPOSCHANGED, 0, wp);
+        assert_eq!(plain.sent, [(0x10, WM_SIZE, 1, 0)]);
+    }
+
+    #[test]
+    fn a_window_minimized_from_maximized_is_restored_maximized() {
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        show_window(&ctx, &mut program, 0x10, 3);
+        let maximized_rect = ctx.shared.borrow().gui.window(0x10).map(|w| (w.x, w.y, w.width, w.height));
+        show_window(&ctx, &mut program, 0x10, 6);
+        program.sent.clear();
+        show_window(&ctx, &mut program, 0x10, 9);
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(0x10).unwrap();
+        assert!(window.maximized && !window.minimized);
+        assert_eq!(Some((window.x, window.y, window.width, window.height)), maximized_rect);
+        drop(shared);
+        let size: Vec<_> = program.sent.iter().filter(|m| m.1 == WM_SIZE).map(|m| m.2).collect();
+        assert_eq!(size, [2], "SIZE_MAXIMIZED");
+        // Restored again from maximized: its size from before.
+        show_window(&ctx, &mut program, 0x10, 9);
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(0x10).unwrap();
+        assert!(!window.maximized);
+        assert_eq!((window.x, window.y, window.width, window.height), (50, 40, 800, 600));
+    }
+
+    #[test]
+    fn a_window_that_refuses_wm_queryopen_stays_minimized() {
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().minimized = true;
+        // Program answers 0 to everything: it refuses.
+        let mut program = Program::default();
+        show_window(&ctx, &mut program, 0x10, 9);
+        assert_eq!(program.sent.iter().map(|m| m.1).collect::<Vec<_>>(), [WM_QUERYOPEN]);
+        assert!(ctx.shared.borrow().gui.window(0x10).unwrap().minimized);
+    }
+
+    #[test]
+    fn the_taskbar_restores_a_minimized_window_with_sc_restore() {
+        // #683: Windows' taskbar sends WM_SYSCOMMAND SC_RESTORE to a
+        // minimized window it brings back; DefWindowProc restores it.
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
+        show_window(&ctx, &mut program, 0x10, 6);
+        program.sent.clear();
+        activate_from_taskbar(&mut ctx.shared.borrow_mut().gui, 0x10);
+        // The pending activation is handled before any message is taken.
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        let messages = window_state_messages(&program.sent);
+        assert_eq!(messages.first(), Some(&(WM_SYSCOMMAND, 0xF120, (true, false))), "{messages:x?}");
+        assert!(messages.contains(&(WM_SIZE, 0, (false, false))), "{messages:x?}");
+        let shared = ctx.shared.borrow();
+        assert!(!shared.gui.window(0x10).unwrap().minimized);
+        assert_eq!(shared.gui.active_hwnd, 0x10);
+    }
+
+    #[test]
+    fn a_window_is_restored_from_the_taskbar_on_its_own_thread() {
+        // #683: Firefox's other threads pump messages too. The taskbar's
+        // restore taken by one of them ran the main window's procedure on
+        // it, and Gecko crashed (nsThread::DispatchToQueue on a thread
+        // that was not the main one).
+        let ctx = ApiContext::default();
+        framed_window(&ctx);
+        ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().thread = 1;
+        let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 1 };
+        show_window(&ctx, &mut program, 0x10, 6);
+        activate_from_taskbar(&mut ctx.shared.borrow_mut().gui, 0x10);
+        program.thread = 2;
+        // The pending activation is handled before any message is taken.
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        assert!(ctx.shared.borrow().gui.window(0x10).unwrap().minimized, "another thread leaves it");
+        assert_eq!(ctx.shared.borrow().gui.pending_activate, Some(0x10));
+        // Its own thread, waiting in MsgWaitForMultipleObjects as
+        // Firefox's main thread does when idle, wakes for it; another does not.
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, 1));
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, 2));
+        assert!(messages_for_filter(&ctx.shared.borrow().gui, 0, 1, MessageFilter::default()));
+        program.thread = 1;
+        // The pending activation is handled before any message is taken.
+        let _ = fetch_message(&ctx, &mut program, 0, 0, 0, true, false);
+        assert!(!ctx.shared.borrow().gui.window(0x10).unwrap().minimized);
+        assert_eq!(ctx.shared.borrow().gui.pending_activate, None);
     }
 
     /// Every message waiting for the program, in the order it takes them.
