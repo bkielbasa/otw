@@ -1323,7 +1323,7 @@ pub fn call_proc(
         } else {
             wparam
         };
-        return call_proc_as_is(ctx, memory, proc_va, hwnd, msg, wparam, lparam);
+        return program_text(ctx, memory, hwnd, msg, lparam, |memory, lparam| call_proc_as_is(ctx, memory, proc_va, hwnd, msg, wparam, lparam));
     }
     let mut result = None;
     convert_message(ctx, memory, true, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
@@ -1331,6 +1331,120 @@ pub fn call_proc(
         result.unwrap_or(0)
     });
     result
+}
+
+/// The ANSI form a W caller's text (`wide_arg`, held as `ansi`) has in an
+/// ANSI program's code: a character the code page lacks as its best fit
+/// (ż as 'z'), as Windows' RtlUnicodeToMultiByteN gives it to an ANSI hook
+/// or window procedure, not OTW's own '?' (#788). None: `ansi` is no W
+/// caller's text, or reads the same.
+fn program_form(ctx: &ApiContext, ansi: &[u8]) -> Option<(Vec<u8>, Vec<u16>)> {
+    let units = wide_arg(ctx, ansi)?;
+    let shown: Vec<u16> = units.iter().copied().filter(|&unit| unit != 0xFEFF).collect();
+    let bytes = fit_per_unit(&shown);
+    (bytes != ansi).then_some((bytes, units))
+}
+
+/// Text OTW is handing an ANSI program's code at `va`, in its program form
+/// (`program_form`): a copy, and the `wide_arg` offered for it while the
+/// call lasts (what to put back), so the text handed on unchanged (to
+/// DefWindowProcA, CallWindowProcA) still says all the W caller's did.
+fn program_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u32) -> Option<(u32, Option<(Vec<u8>, Vec<u16>)>)> {
+    if va < 0x10000 || ctx.shared.borrow().gui.wide_arg.is_none() {
+        return None;
+    }
+    let (bytes, units) = program_form(ctx, &read_cstr(memory, va))?;
+    let copy = temps.bytes(ctx, memory, &bytes);
+    let previous = ctx.shared.borrow_mut().gui.wide_arg.replace((bytes, units));
+    Some((copy, previous))
+}
+
+/// Call an ANSI program's code that a CREATESTRUCT at `cs` is handed to
+/// (WM_NCCREATE, WM_CREATE, a WH_CBT hook's HCBT_CREATEWND) with its
+/// window name in its program form (`program_form`), #788. The structure
+/// is the window's own: what the call changes in it stays.
+pub fn with_program_names<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cs: u32, call: impl FnOnce(&mut dyn GuestMemory) -> R) -> R {
+    if cs < 0x10000 || ctx.shared.borrow().gui.wide_arg.is_none() {
+        return call(memory);
+    }
+    let mut temps = Temps::default();
+    let layout = crate::win32::x64::CREATESTRUCT;
+    let view = crate::win32::x64::View::new(memory, &layout, cs);
+    let mut swapped = Vec::new();
+    let mut previous = None;
+    for index in [9, 10] {
+        let va = view.get32(memory, index);
+        if previous.is_none() {
+            if let Some((copy, before)) = program_copy(ctx, memory, &mut temps, va) {
+                view.set(memory, index, copy);
+                swapped.push((index, va, copy));
+                previous = Some(before);
+            }
+        }
+    }
+    let result = call(memory);
+    for (index, va, copy) in swapped {
+        // (Unless the call pointed it elsewhere.)
+        if view.get32(memory, index) == copy {
+            view.set(memory, index, va);
+        }
+    }
+    if let Some(previous) = previous {
+        ctx.shared.borrow_mut().gui.wide_arg = previous;
+    }
+    temps.free(ctx);
+    result
+}
+
+/// Call an ANSI program's window procedure (`call`, with the lParam to
+/// pass) with a message's text as Windows gives an ANSI procedure a W
+/// caller's (#788): best fit for what the code page lacks (WM_SETTEXT,
+/// the list and combo box strings, CREATESTRUCT's names); the text it
+/// answers (WM_GETTEXT, ...) is the program's, in the code page.
+fn program_text(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    msg: u32,
+    lparam: u32,
+    call: impl FnOnce(&mut dyn GuestMemory, u32) -> Option<u32>,
+) -> Option<u32> {
+    if lparam >= 0x10000
+        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | EM_REPLACESEL) || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
+    {
+        let mut temps = Temps::default();
+        let Some((copy, previous)) = program_copy(ctx, memory, &mut temps, lparam) else {
+            return call(memory, lparam);
+        };
+        let result = call(memory, copy);
+        ctx.shared.borrow_mut().gui.wide_arg = previous;
+        temps.free(ctx);
+        result
+    } else if lparam != 0 && matches!(msg, WM_CREATE | WM_NCCREATE) {
+        with_program_names(ctx, memory, lparam, |memory| call(memory, lparam))
+    } else if lparam != 0 && matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT) {
+        ctx.shared.borrow_mut().gui.wide_reply = None;
+        let result = call(memory, lparam);
+        if let Some(copied) = result.filter(|&copied| copied as i32 > 0) {
+            program_reply(ctx, &memory.read_bytes(lparam, copied.min(TEXT_LARGEST) as usize).unwrap_or_default());
+        }
+        result
+    } else {
+        call(memory, lparam)
+    }
+}
+
+/// An ANSI program's procedure answered with `ansi`: unless it is the text
+/// a window gave it (`wide_reply`, handed on), a W caller it goes back to
+/// gets it through the code page (`cp_to_wide`), not as OTW's own text
+/// with its symbols (#788).
+fn program_reply(ctx: &ApiContext, ansi: &[u8]) {
+    let mut shared = ctx.shared.borrow_mut();
+    if shared.gui.wide_reply.as_ref().is_some_and(|(a, _)| a == ansi) {
+        return;
+    }
+    let units = cp_to_wide(ACP, ansi);
+    shared.gui.wide_reply = (units != ansi_to_wide(ansi)).then(|| (ansi.to_vec(), units));
 }
 
 /// Call a guest window procedure with the message as it is.
@@ -2718,6 +2832,198 @@ mod tests {
             let (lparam, ansi, _) = call(procedure);
             assert_ne!(lparam, TEXT, "{procedure:#x}: an ANSI copy");
             assert_eq!(ansi, b"OTW WPF");
+        }
+    }
+
+    /// Memory whose guest calls note, as they happen, the ANSI text the
+    /// program's code is handed: a window procedure's lParam (WM_SETTEXT,
+    /// LB_ADDSTRING) or its CREATESTRUCT's name (WM_NCCREATE, WM_CREATE), a
+    /// WH_CBT hook's CBT_CREATEWND's; and answer WM_GETTEXT with `answer`.
+    struct Program {
+        memory: crate::win32::nt6::testing::Sparse,
+        /// (procedure, message or hook code, text).
+        seen: Vec<(u32, u32, Vec<u8>)>,
+        /// What the procedure had as `wide_arg` while it ran.
+        offered: Vec<Option<(Vec<u8>, Vec<u16>)>>,
+        answer: Vec<u8>,
+        shared: std::rc::Rc<core::cell::RefCell<crate::win32::SharedState>>,
+    }
+
+    impl Program {
+        fn new(ctx: &ApiContext, x64: bool) -> Self {
+            let memory = crate::win32::nt6::testing::Sparse::new(if x64 { 8 } else { 4 });
+            Self { memory, seen: Vec::new(), offered: Vec::new(), answer: Vec::new(), shared: ctx.shared.clone() }
+        }
+
+        fn name(&mut self, cs: u32) -> Vec<u8> {
+            let va = crate::win32::x64::View::new(&mut self.memory, &crate::win32::x64::CREATESTRUCT, cs).get32(&mut self.memory, 9);
+            read_cstr(&mut self.memory, va)
+        }
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            let func = func as u32;
+            let args: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+            self.offered.push(self.shared.borrow().gui.wide_arg.clone());
+            if args.len() == 3 {
+                // A hook: HCBT_CREATEWND's CBT_CREATEWND; let it be made.
+                let cs = crate::win32::x64::View::new(&mut self.memory, &crate::win32::x64::CBT_CREATEWND, args[2]).get32(&mut self.memory, 0);
+                let name = self.name(cs);
+                self.seen.push((func, args[0], name));
+                return Some(0);
+            }
+            let (msg, wparam, lparam) = (args[1], args[2], args[3]);
+            match msg {
+                WM_SETTEXT | 0x0180 => {
+                    let text = read_cstr(&mut self.memory, lparam);
+                    self.seen.push((func, msg, text));
+                }
+                WM_NCCREATE | WM_CREATE => {
+                    let name = self.name(lparam);
+                    self.seen.push((func, msg, name));
+                }
+                WM_GETTEXT => {
+                    let mut answer = self.answer.clone();
+                    answer.truncate(wparam as usize - 1);
+                    answer.push(0);
+                    let _ = self.memory.write_bytes(lparam, &answer);
+                    return Some(answer.len() as u64 - 1);
+                }
+                _ => {}
+            }
+            Some(1)
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            self.call_guest_at(func.into(), args)
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            self.call_guest_at(func.into(), &wide).map(|value| value as u32)
+        }
+    }
+
+    /// #788: text a W caller gives reaches an ANSI program's window
+    /// procedure (a W window subclassed with SetWindowLongA, a listbox's)
+    /// in its best-fit form, as Windows' RtlUnicodeToMultiByteN gives it
+    /// (ż as 'z', ó as itself), not OTW's own '?': SetWindowTextW,
+    /// SendMessageW and CallWindowProcW, WM_SETTEXT and LB_ADDSTRING. What
+    /// it hands on unchanged still says all the W caller's text did
+    /// (`wide_arg`). A Unicode procedure gets the text whole. In a 32-bit
+    /// and a 64-bit process.
+    #[test]
+    fn a_w_callers_text_reaches_an_ansi_procedure_in_its_best_fit() {
+        const ANSI: u32 = 0x40_1000;
+        const WIDE: u32 = 0x40_2000;
+        const LB_ADDSTRING: u32 = 0x0180;
+        const TEXT: u32 = 0x2_0000;
+        let zolw: Vec<u16> = "Żółw".encode_utf16().collect();
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI, ..Default::default() });
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x14, wndproc: WIDE, ..Default::default() });
+            }
+            mark_unicode(&ctx, WIDE);
+            let mut memory = Program::new(&ctx, x64);
+            write_wide(&mut memory, TEXT, &zolw, true);
+            dispatch(&ctx, &mut memory, "USER32.dll", "SetWindowTextW", &[0x10, TEXT], 0).unwrap();
+            assert_eq!(memory.seen.pop(), Some((ANSI, WM_SETTEXT, b"Z\xF3lw".to_vec())), "x64 {x64}");
+            // What it hands on unchanged is the W caller's text whole.
+            let offered = memory.offered.pop().unwrap();
+            assert_eq!(offered, Some((b"Z\xF3lw".to_vec(), zolw.clone())));
+            assert_eq!(ctx.shared.borrow().gui.wide_arg, None, "put back");
+            for (name, args) in [
+                ("SendMessageW", vec![0x10, WM_SETTEXT, 0, TEXT]),
+                ("SendMessageW", vec![0x10, LB_ADDSTRING, 0, TEXT]),
+                ("CallWindowProcW", vec![ANSI, 0x10, WM_SETTEXT, 0, TEXT]),
+            ] {
+                dispatch(&ctx, &mut memory, "USER32.dll", name, &args, 0).unwrap();
+                let (to, _, text) = memory.seen.pop().expect(name);
+                assert_eq!((to, text), (ANSI, b"Z\xF3lw".to_vec()), "{name} {args:x?}");
+            }
+            // A character neither the code page nor a best fit has: '?'.
+            write_wide(&mut memory, TEXT, &"中ż".encode_utf16().collect::<Vec<_>>(), true);
+            dispatch(&ctx, &mut memory, "USER32.dll", "SetWindowTextW", &[0x10, TEXT], 0).unwrap();
+            assert_eq!(memory.seen.pop().unwrap().2, b"?z");
+            // A Unicode procedure: UTF-16 whole.
+            write_wide(&mut memory, TEXT, &zolw, true);
+            memory.seen.clear();
+            dispatch(&ctx, &mut memory, "USER32.dll", "SetWindowTextW", &[0x14, TEXT], 0).unwrap();
+            assert!(memory.seen.pop().is_some_and(|(to, _, _)| to == WIDE));
+            // An ANSI program's own text is as it gave it.
+            let _ = memory.write_bytes(TEXT, b"?\xF3lw\0");
+            dispatch_with_memory(&ctx, &mut memory, "USER32.dll", ImportName::named("SetWindowTextA"), &[0x10, TEXT], 0).unwrap();
+            assert_eq!(memory.seen.pop().unwrap().2, b"?\xF3lw");
+        }
+    }
+
+    /// #788: an ANSI program's WH_CBT hook (SetWindowsHookExA) and window
+    /// procedure get CreateWindowExW's window name in CREATESTRUCTA in its
+    /// best fit (HCBT_CREATEWND, WM_NCCREATE, WM_CREATE); the window keeps
+    /// the name whole. In a 32-bit and a 64-bit process.
+    #[test]
+    fn an_ansi_hook_and_procedure_get_create_window_ex_ws_name_in_its_best_fit() {
+        const ANSI: u32 = 0x40_1000;
+        const HOOK: u32 = 0x40_3000;
+        const CLASS: u32 = 0x2_0000;
+        const TITLE: u32 = 0x2_1000;
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().gui.classes.push(crate::win32::GuestClass { name: "AnsiClass".into(), wndproc: ANSI, ..Default::default() });
+            let mut memory = Program::new(&ctx, x64);
+            write_wide(&mut memory, CLASS, &"AnsiClass".encode_utf16().collect::<Vec<_>>(), true);
+            write_wide(&mut memory, TITLE, &"Żółw".encode_utf16().collect::<Vec<_>>(), true);
+            let hook = dispatch_with_memory(&ctx, &mut memory, "USER32.dll", ImportName::named("SetWindowsHookExA"), &[5, HOOK, 0, 0], 0).unwrap().value;
+            assert_ne!(hook, 0);
+            let args = [0, CLASS, TITLE, 0, 0, 0, 100, 100, 0, 0, 0, 0];
+            let hwnd = dispatch(&ctx, &mut memory, "USER32.dll", "CreateWindowExW", &args, 0).unwrap().value;
+            assert_ne!(hwnd, 0, "x64 {x64}");
+            let seen: Vec<_> = memory.seen.iter().map(|(to, msg, text)| (*to, *msg, text.clone())).collect();
+            assert_eq!(
+                seen[..3],
+                [(HOOK, 3, b"Z\xF3lw".to_vec()), (ANSI, WM_NCCREATE, b"Z\xF3lw".to_vec()), (ANSI, WM_CREATE, b"Z\xF3lw".to_vec())],
+                "x64 {x64}"
+            );
+            let title = ctx.shared.borrow().gui.window(hwnd).map(|w| w.title.clone());
+            assert_eq!(title.as_deref(), Some("Żółw"), "kept whole");
+        }
+    }
+
+    /// #788: an ANSI program's procedure answers WM_GETTEXT in its code
+    /// page: a W caller (GetWindowTextW) gets its bytes through the code
+    /// page, not as OTW's own text (its symbols' bytes, 0x0E-0x19).
+    #[test]
+    fn an_ansi_procedures_answer_reaches_a_w_caller_through_the_code_page() {
+        const ANSI: u32 = 0x40_1000;
+        const BUFFER: u32 = 0x2_0000;
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI, ..Default::default() });
+            let mut memory = Program::new(&ctx, x64);
+            memory.answer = b"Z\xF3lw \x0E".to_vec();
+            let copied = dispatch(&ctx, &mut memory, "USER32.dll", "GetWindowTextW", &[0x10, BUFFER, 64], 0).unwrap().value;
+            assert_eq!(copied, 6, "x64 {x64}");
+            assert_eq!(String::from_utf16_lossy(&read_wstr(&mut memory, BUFFER)), "Zólw \u{0E}");
+            memory.answer = b"\x92ok".to_vec();
+            dispatch(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[0x10, WM_GETTEXT, 64, BUFFER], 0).unwrap();
+            assert_eq!(String::from_utf16_lossy(&read_wstr(&mut memory, BUFFER)), "\u{2019}ok");
         }
     }
 

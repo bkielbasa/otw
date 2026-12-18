@@ -2227,11 +2227,23 @@ fn call_hooks(
         hooks.get(start).copied()
     };
     let hook = hook?;
-    if ctx.shared.borrow().x64 {
-        return crate::win32::x64::call_hook(ctx, memory, hook.proc_va, kind, code, wparam, lparam);
+    let call = |memory: &mut dyn GuestMemory| {
+        if ctx.shared.borrow().x64 {
+            return crate::win32::x64::call_hook(ctx, memory, hook.proc_va, kind, code, wparam, lparam);
+        }
+        memory.call_guest(hook.proc_va, &[code, wparam, lparam])
+    };
+    if kind == WH_CBT && code == HCBT_CREATEWND && lparam != 0 && !crate::win32::unicode::is_unicode_proc(ctx, hook.proc_va) {
+        // An ANSI hook gets a W caller's window name in its best fit
+        // (#788): CBT_CREATEWND's lpcs.
+        let cs = crate::win32::x64::View::new(memory, &crate::win32::x64::CBT_CREATEWND, lparam).get32(memory, 0);
+        return crate::win32::unicode::with_program_names(ctx, memory, cs, call);
     }
-    memory.call_guest(hook.proc_va, &[code, wparam, lparam])
+    call(memory)
 }
+
+const WH_CBT: i32 = 5;
+const HCBT_CREATEWND: u32 = 3;
 
 // ── Invalidation ─────────────────────────────────────────────────────────
 
