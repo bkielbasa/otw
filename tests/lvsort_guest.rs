@@ -94,6 +94,10 @@ fn list_views_sort_their_items_as_on_windows() {
             "random 1 20 190",
             "nested 1 0 20",
             "deleting 0 19",
+            // #725: a negative index fails in an unsorted list, past the
+            // end is last, a subitem fails; a sorted list places it.
+            "insert 0 -1 1 -1 1: a mid far",
+            "sortedinsert 4: 0 apple Apple cherry kiwi pear zucchini",
             "sorted 0 1 1: alpha.exe Beta.ini gamma readme.txt Zeta.dll",
             "sorted 0 -1 1: Zeta.dll readme.txt gamma Beta.ini alpha.exe",
             "sorted 1 1 1: Beta.ini Zeta.dll gamma readme.txt alpha.exe",

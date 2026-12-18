@@ -26,6 +26,10 @@
  *   counter ("random R N SUM"), one sorting the list again from inside
  *   ("nested R INNER N") and one deleting an item meanwhile ("deleting R
  *   N").
+ * - a hidden unsorted list given "a" at 0, then "neg" at -1 (refused, -1,
+ *   as on Windows), "far" at 100 (last), a subitem (iSubItem 1: -1) and
+ *   "mid" at 1, and the ascending list "kiwi" at -1 (placed by its
+ *   label): "insert R R R R R: NAMES" and "sortedinsert R: NAMES" (#725).
  * Escape (on the list or its header) closes it: "final NAMES". */
 #include "win.h"
 
@@ -363,6 +367,32 @@ static void create(void) {
     put_int(result);
     put(" ");
     put_int((int)SendMessageA(chaos, LVM_GETITEMCOUNT, 0, 0));
+    flush();
+
+    HWND plain = make_list(LVS_REPORT, 0, 0, 100, 100, 5);
+    put("insert");
+    int results[5];
+    results[0] = insert(plain, 0, "a", 0);
+    results[1] = insert(plain, -1, "neg", 0);
+    results[2] = insert(plain, 100, "far", 0);
+    LVITEMA sub;
+    memset(&sub, 0, sizeof sub);
+    sub.mask = LVIF_TEXT;
+    sub.iSubItem = 1;
+    sub.pszText = "sub";
+    results[3] = (int)SendMessageA(plain, LVM_INSERTITEMA, 0, (LPARAM)&sub);
+    results[4] = insert(plain, 1, "mid", 0);
+    for (int i = 0; i < 5; i++) {
+        put(" ");
+        put_int(results[i]);
+    }
+    put(":");
+    put_labels(plain);
+    flush();
+    put("sortedinsert ");
+    put_int(insert(ascending, -1, "kiwi", 0));
+    put(":");
+    put_labels(ascending);
     flush();
     SetFocus(files);
 }
