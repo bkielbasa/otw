@@ -9,6 +9,15 @@
 //! program set (file types, name, folder, title, default extension) and
 //! keeps what the user chose.
 //!
+//! While it is up, the program's `IFileDialogEvents` sinks hear what
+//! happens in it as on Windows (#749): OnFolderChanging and
+//! OnFolderChange, OnSelectionChange, OnTypeChange, OnOverwrite and
+//! OnShareViolation (their answers taken), and OnFileOk when the user
+//! chose, `GetResult` already the choice: an answer other than S_OK keeps
+//! the dialog up for another. The dialog answers for its live state
+//! meanwhile (`GetFileName`, `SetFileName`, `GetFolder`,
+//! `GetCurrentSelection`, `Close`, and its window through `IOleWindow`).
+//!
 //! Every object is one guest interface pointer whose vtable holds
 //! Rust-backed methods; its state lives on the host, keyed by that address.
 
@@ -47,12 +56,13 @@ const IID_IFILE_SAVE_DIALOG: [u8; 16] = [0x23, 0xCD, 0xBC, 0x84, 0xDE, 0x5F, 0xD
 const IID_IFILE_DIALOG_CUSTOMIZE: [u8; 16] = [0x1A, 0xD2, 0xFD, 0xE6, 0x3F, 0x16, 0x75, 0x49, 0x9C, 0x8C, 0xA6, 0x9F, 0x1B, 0xA3, 0x70, 0x34];
 const IID_ISHELL_ITEM: [u8; 16] = [0x1E, 0x6D, 0x82, 0x43, 0x18, 0xE7, 0xEE, 0x42, 0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE];
 const IID_ISHELL_ITEM_ARRAY: [u8; 16] = [0x6D, 0xA7, 0x3E, 0xB6, 0x85, 0x1F, 0x6F, 0x45, 0xA1, 0x9C, 0x48, 0x15, 0x9E, 0xFA, 0x85, 0x8B];
+const IID_IOLE_WINDOW: [u8; 16] = [0x14, 0x01, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
 
 // FILEOPENDIALOGOPTIONS that have the same bit in OPENFILENAME.Flags:
 // overwrite prompt, no change of directory, no validation, several
 // files (FOS_ALLOWMULTISELECT), path and file must exist, create prompt,
-// no read-only return, no test file, show hidden.
-const SHARED_OPTIONS: u32 = 0x2 | 0x8 | 0x100 | 0x200 | 0x800 | 0x1000 | 0x2000 | 0x8000 | 0x1_0000 | 0x1000_0000;
+// share aware, no read-only return, no test file, show hidden.
+const SHARED_OPTIONS: u32 = 0x2 | 0x8 | 0x100 | 0x200 | 0x800 | 0x1000 | 0x2000 | 0x4000 | 0x8000 | 0x1_0000 | 0x1000_0000;
 const OFN_EXPLORER: u32 = 0x8_0000;
 /// The item dialogs have no "Open as read-only" box.
 const OFN_HIDEREADONLY: u32 = 0x4;
@@ -147,6 +157,14 @@ const CUSTOMIZE_METHODS: &[&str] = &[
     "FileDialogCustomize_MakeProminent",
     "FileDialogCustomize_SetControlItemText",
 ];
+/// IOleWindow, the dialog's third interface: its window while it is up.
+const WINDOW_METHODS: &[&str] = &[
+    "FileDialogWindow_QueryInterface",
+    "FileDialogWindow_AddRef",
+    "FileDialogWindow_Release",
+    "FileDialogWindow_GetWindow",
+    "FileDialogWindow_ContextSensitiveHelp",
+];
 const ITEM_METHODS: &[&str] = &[
     "ShellItem_QueryInterface",
     "ShellItem_AddRef",
@@ -177,6 +195,7 @@ pub fn methods() -> impl Iterator<Item = &'static &'static str> {
         .chain(OPEN_METHODS)
         .chain(SAVE_METHODS)
         .chain(CUSTOMIZE_METHODS)
+        .chain(WINDOW_METHODS)
         .chain(ITEM_METHODS)
         .chain(ARRAY_METHODS)
 }
@@ -231,24 +250,146 @@ pub struct Dialog {
     states: Vec<(u32, u32)>,
     /// The program's IFileDialogEvents sinks (`Advise`): (cookie, sink).
     events: Vec<(u32, u32)>,
+    /// The classic dialog's window while `Show` has it up (0: none).
+    hwnd: u32,
+    /// `Close`'s HRESULT, for `Show` to return.
+    closed: Option<u32>,
 }
 
-/// IFileDialogEvents::OnFileOk (after IUnknown's three methods).
+/// IFileDialogEvents' methods after IUnknown's three: OnFileOk,
+/// OnFolderChanging, OnFolderChange, OnSelectionChange,
+/// OnShareViolation, OnTypeChange, OnOverwrite.
 const ON_FILE_OK: u32 = 3;
+const ON_FOLDER_CHANGING: u32 = 4;
+const ON_FOLDER_CHANGE: u32 = 5;
+const ON_SELECTION_CHANGE: u32 = 6;
+const ON_SHARE_VIOLATION: u32 = 7;
+const ON_TYPE_CHANGE: u32 = 8;
+const ON_OVERWRITE: u32 = 9;
 
-/// The OnFileOk calls to make when the user chose a file: (function,
-/// [sink, dialog]) for each sink. Programs take the result there (Qt
-/// reads GetResult in OnFileOk only: after Show it is no longer valid).
-fn file_ok_calls(memory: &mut dyn GuestMemory, events: &[(u32, u32)], dialog: u32) -> Vec<(u32, [u32; 2])> {
+/// The calls of method `slot` of each sink: (function, sink).
+fn sink_calls(memory: &mut dyn GuestMemory, events: &[(u32, u32)], slot: u32) -> Vec<(u32, u32)> {
     let ptr = memory.ptr_size();
     events
         .iter()
         .filter_map(|&(_, sink)| {
             let vtable = memory.read_ptr(sink)? as u32;
-            let function = memory.read_ptr(vtable + ON_FILE_OK * ptr)? as u32;
-            (function != 0).then_some((function, [sink, dialog]))
+            let function = memory.read_ptr(vtable + slot * ptr)? as u32;
+            (function != 0).then_some((function, sink))
         })
         .collect()
+}
+
+/// Call method `slot` of each sink with (sink, dialog, `more`...), as
+/// Wine's itemdlg.c does: in turn until one fails (E_NOTIMPL aside);
+/// the last answer, E_NOTIMPL as S_OK.
+fn call_sinks(memory: &mut dyn GuestMemory, events: &[(u32, u32)], slot: u32, dialog: u32, more: &[u32]) -> u32 {
+    let mut answer = S_OK;
+    for (function, sink) in sink_calls(memory, events, slot) {
+        let args: Vec<u32> = [sink, dialog].iter().chain(more).copied().collect();
+        answer = memory.call_guest(function, &args).unwrap_or(S_OK);
+        if answer & 0x8000_0000 != 0 && answer != E_NOTIMPL {
+            break;
+        }
+    }
+    if answer == E_NOTIMPL {
+        S_OK
+    } else {
+        answer
+    }
+}
+
+/// What the classic dialog tells the item dialog `object` while it is up
+/// (`filedlg::Event`): its sinks told, their answers as the classic
+/// dialog takes them.
+fn item_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, hwnd: u32, event: &crate::win32::filedlg::Event<'_>) -> u32 {
+    use crate::win32::filedlg::Event;
+    let mut events = Vec::new();
+    with_dialog(ctx, object, |d| {
+        d.hwnd = hwnd;
+        events = d.events.clone();
+    });
+    let failed = |answer: u32| answer & 0x8000_0000 != 0;
+    match *event {
+        Event::FolderChanging(folder) => {
+            let item = create_item(ctx, memory, folder);
+            let answer = call_sinks(memory, &events, ON_FOLDER_CHANGING, object, &[item]);
+            release(ctx, item);
+            u32::from(failed(answer))
+        }
+        Event::FolderChange => {
+            call_sinks(memory, &events, ON_FOLDER_CHANGE, object, &[]);
+            0
+        }
+        Event::SelectionChange => {
+            call_sinks(memory, &events, ON_SELECTION_CHANGE, object, &[]);
+            0
+        }
+        Event::TypeChange => {
+            if let Some(index) = crate::win32::filedlg::type_index(ctx, hwnd).filter(|&i| i != 0) {
+                with_dialog(ctx, object, |d| d.type_index = index);
+            }
+            call_sinks(memory, &events, ON_TYPE_CHANGE, object, &[]);
+            0
+        }
+        Event::FileOk(choice) => {
+            // The program takes the result here (Qt reads GetResult in
+            // OnFileOk only).
+            let path = choice.paths.first().cloned().unwrap_or_default();
+            with_dialog(ctx, object, |d| {
+                d.file_name = file_part(&path).to_owned();
+                d.result = Some(path.clone());
+                d.results = choice.paths.clone();
+                if let Some(index) = choice.filter_index.filter(|&i| i != 0) {
+                    d.type_index = index;
+                }
+            });
+            let answer = call_sinks(memory, &events, ON_FILE_OK, object, &[]);
+            if answer != S_OK {
+                with_dialog(ctx, object, |d| {
+                    d.result = None;
+                    d.results.clear();
+                });
+            }
+            u32::from(answer != S_OK)
+        }
+        Event::Overwrite(path) | Event::ShareViolation(path) => {
+            // (FDE_OVERWRITE_RESPONSE / FDE_SHAREVIOLATION_RESPONSE: 0
+            // default, 1 accept, 2 refuse; a failure refuses.)
+            let slot = if matches!(event, Event::Overwrite(_)) { ON_OVERWRITE } else { ON_SHARE_VIOLATION };
+            let item = create_item(ctx, memory, path);
+            let response = ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0);
+            let _ = memory.write_u32(response, 0);
+            let answer = call_sinks(memory, &events, slot, object, &[item, response]);
+            let chosen = memory.read_u32(response).unwrap_or(0);
+            ctx.shared.borrow_mut().heap.free(response);
+            release(ctx, item);
+            if failed(answer) {
+                2
+            } else {
+                chosen.min(2)
+            }
+        }
+    }
+}
+
+/// Change the dialog `object`'s state.
+fn with_dialog(ctx: &ApiContext, object: u32, change: impl FnOnce(&mut Dialog)) {
+    if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object) {
+        change(dialog);
+    }
+}
+
+/// Let go of one reference to `object` (gone at none).
+fn release(ctx: &ApiContext, object: u32) {
+    let left = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object).map(|o| {
+        let refs = o.refs();
+        *refs = refs.saturating_sub(1);
+        *refs
+    });
+    if left == Some(0) {
+        destroy(ctx, object);
+    }
 }
 
 /// The value kept for control `id`, if any.
@@ -285,14 +426,15 @@ impl Object {
 }
 
 /// A new object with one reference and a vtable of `names` (and, for a
-/// dialog, IFileDialogCustomize's after it).
+/// dialog, IFileDialogCustomize's and IOleWindow's after it).
 fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, names: &[&str], object: Object) -> Option<u32> {
     let size = memory.ptr_size();
     let dialog = matches!(object, Object::Dialog(..));
-    let address = ctx.shared.borrow_mut().heap.alloc(if dialog { 2 * size } else { size })?;
+    let address = ctx.shared.borrow_mut().heap.alloc(if dialog { 3 * size } else { size })?;
     crate::win32::set_vtable(ctx, memory, address, names);
     if dialog {
         crate::win32::set_vtable(ctx, memory, address + size, CUSTOMIZE_METHODS);
+        crate::win32::set_vtable(ctx, memory, address + 2 * size, WINDOW_METHODS);
     }
     ctx.shared.borrow_mut().ext.get_mut::<Objects>().insert(address, object);
     Some(address)
@@ -350,9 +492,10 @@ fn destroy(ctx: &ApiContext, object: u32) {
 }
 
 fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
-    let customize = iid == IID_IFILE_DIALOG_CUSTOMIZE
-        && matches!(ctx.shared.borrow().ext.get::<Objects>().get(&object), Some(Object::Dialog(..)));
-    let supported = customize || match ctx.shared.borrow().ext.get::<Objects>().get(&object) {
+    let is_dialog = matches!(ctx.shared.borrow().ext.get::<Objects>().get(&object), Some(Object::Dialog(..)));
+    let customize = iid == IID_IFILE_DIALOG_CUSTOMIZE && is_dialog;
+    let window = iid == IID_IOLE_WINDOW && is_dialog;
+    let supported = customize || window || match ctx.shared.borrow().ext.get::<Objects>().get(&object) {
         Some(Object::Dialog(dialog, _)) => {
             iid == IID_IUNKNOWN
                 || iid == IID_IMODAL_WINDOW
@@ -371,7 +514,13 @@ fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, 
     if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object) {
         *entry.refs() += 1;
     }
-    let interface = if customize { object + memory.ptr_size() } else { object };
+    let interface = if customize {
+        object + memory.ptr_size()
+    } else if window {
+        object + 2 * memory.ptr_size()
+    } else {
+        object
+    };
     let _ = memory.write_ptr(out, u64::from(interface));
     S_OK
 }
@@ -509,7 +658,16 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
         view.set(memory, 16, va);
     }
     let name = ImportName::ByName(if dialog.save { "GetSaveFileNameW" } else { "GetOpenFileNameW" }.into());
+    // The sinks hear the dialog while it is up.
+    crate::win32::filedlg::listen(ctx, ofn, item_event, object);
+    with_dialog(ctx, object, |d| d.closed = None);
     let chosen = crate::win32::dispatch_with_memory(ctx, memory, "COMDLG32.dll", &name, &[ofn], 0).map(|o| o.value).unwrap_or(0);
+    crate::win32::filedlg::unlisten(ctx, ofn);
+    let mut closed = None;
+    with_dialog(ctx, object, |d| {
+        d.hwnd = 0;
+        closed = d.closed.take();
+    });
     let result = if chosen != 0 {
         let units: Vec<u16> = memory
             .read_bytes(file, file_chars as usize * 2)
@@ -534,12 +692,8 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
         CANCELLED
     };
     free_all(ctx, &temps);
-    if result == S_OK {
-        for (function, args) in file_ok_calls(memory, &dialog.events, object) {
-            memory.call_guest(function, &args);
-        }
-    }
-    result
+    // Closed by the program (IFileDialog::Close): its HRESULT.
+    closed.filter(|_| result != S_OK).unwrap_or(result)
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -549,7 +703,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let (interface, method) = name.split_once('_')?;
-    let object = if interface == "FileDialogCustomize" { args[0].wrapping_sub(memory.ptr_size()) } else { args[0] };
+    let object = match interface {
+        "FileDialogCustomize" => args[0].wrapping_sub(memory.ptr_size()),
+        "FileDialogWindow" => args[0].wrapping_sub(2 * memory.ptr_size()),
+        _ => args[0],
+    };
     let Some(state) = ctx.shared.borrow().ext.get::<Objects>().get(&object).cloned() else {
         return ok(E_FAIL);
     };
@@ -578,6 +736,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             change(dialog);
         }
     };
+    if interface == "FileDialogWindow" {
+        let Object::Dialog(dialog, _) = state else {
+            return ok(E_FAIL);
+        };
+        return match method {
+            "GetWindow" => {
+                let _ = memory.write_ptr(args[1], u64::from(dialog.hwnd));
+                ok(if dialog.hwnd != 0 { S_OK } else { E_FAIL })
+            }
+            _ => ok(S_OK),
+        };
+    }
     if interface == "FileDialogCustomize" {
         let Object::Dialog(dialog, _) = state else {
             return ok(E_FAIL);
@@ -638,7 +808,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ok(S_OK)
             }
             "GetFileTypeIndex" => {
-                let _ = memory.write_u32(args[1], dialog.type_index);
+                let live = (dialog.hwnd != 0).then(|| crate::win32::filedlg::type_index(ctx, dialog.hwnd)).flatten().filter(|&i| i != 0);
+                let _ = memory.write_u32(args[1], live.unwrap_or(dialog.type_index));
                 ok(S_OK)
             }
             "Advise" => {
@@ -672,15 +843,30 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ok(S_OK)
             }
             "GetFolder" => {
-                let folder = dialog
-                    .result
-                    .as_deref()
-                    .and_then(parent_of)
+                let live = (dialog.hwnd != 0).then(|| crate::win32::filedlg::folder(ctx, dialog.hwnd)).flatten();
+                let folder = live
+                    .or_else(|| dialog.result.as_deref().and_then(parent_of))
                     .or(dialog.folder.clone())
                     .or(dialog.default_folder.clone());
                 match folder {
                     Some(folder) => {
                         let item = create_item(ctx, memory, &folder);
+                        let _ = memory.write_ptr(args[1], u64::from(item));
+                        ok(S_OK)
+                    }
+                    None => {
+                        let _ = memory.write_ptr(args[1], 0);
+                        ok(E_FAIL)
+                    }
+                }
+            }
+            // While the dialog is up, what File name holds in its folder.
+            "GetCurrentSelection" if dialog.hwnd != 0 => {
+                let name = crate::win32::filedlg::file_name(ctx, dialog.hwnd);
+                let name = name.trim().trim_matches('"');
+                match crate::win32::filedlg::folder(ctx, dialog.hwnd).filter(|_| !name.is_empty()) {
+                    Some(folder) => {
+                        let item = create_item(ctx, memory, &crate::win32::filedlg::join(&folder, name));
                         let _ = memory.write_ptr(args[1], u64::from(item));
                         ok(S_OK)
                     }
@@ -715,6 +901,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             },
             "SetFileName" | "SetTitle" | "SetDefaultExtension" => {
                 let text = read_string(memory, args[1]);
+                if method == "SetFileName" && dialog.hwnd != 0 {
+                    crate::win32::filedlg::name_file(ctx, memory, dialog.hwnd, &text);
+                }
                 match method {
                     "SetFileName" => edit(&|d| d.file_name = text.clone()),
                     "SetTitle" => edit(&|d| d.title = text.clone()),
@@ -723,11 +912,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ok(S_OK)
             }
             "GetFileName" => {
-                let block = task_string(ctx, memory, &dialog.file_name);
+                let live = (dialog.hwnd != 0).then(|| crate::win32::filedlg::file_name(ctx, dialog.hwnd));
+                let block = task_string(ctx, memory, live.as_deref().unwrap_or(&dialog.file_name));
                 let _ = memory.write_ptr(args[1], u64::from(block));
                 ok(S_OK)
             }
-            "SetOkButtonLabel" | "SetFileNameLabel" | "AddPlace" | "Close" | "SetClientGuid"
+            // Close while it is up: the dialog ends, Show returning `hr`.
+            "Close" => {
+                if dialog.hwnd != 0 {
+                    let hr = args[1];
+                    edit(&|d| d.closed = Some(hr));
+                    crate::win32::controls::end_dialog_with(ctx, dialog.hwnd, 2);
+                }
+                ok(S_OK)
+            }
+            "SetOkButtonLabel" | "SetFileNameLabel" | "AddPlace" | "SetClientGuid"
             | "ClearClientData" | "SetFilter" | "SetSaveAsItem" | "SetProperties" | "SetCollectedProperties"
             | "ApplyProperties" => ok(S_OK),
             "GetProperties" => {
@@ -958,10 +1157,10 @@ mod tests {
             Some(Object::Dialog(d, _)) => d.events.clone(),
             _ => panic!("no dialog"),
         };
-        assert_eq!(file_ok_calls(&mut memory, &events(&ctx), dialog), vec![(0x9000, [0x7000, dialog]), (0x9001, [0x7100, dialog])]);
+        assert_eq!(sink_calls(&mut memory, &events(&ctx), ON_FILE_OK), vec![(0x9000, 0x7000), (0x9001, 0x7100)]);
         // Unadvised, a sink hears no more.
         call(&ctx, &mut memory, "FileDialog_Unadvise", &[dialog, 1]);
-        assert_eq!(file_ok_calls(&mut memory, &events(&ctx), dialog), vec![(0x9001, [0x7100, dialog])]);
+        assert_eq!(sink_calls(&mut memory, &events(&ctx), ON_FILE_OK), vec![(0x9001, 0x7100)]);
     }
 
     #[test]
@@ -1016,5 +1215,153 @@ mod tests {
         assert_eq!(parent_of("C:\\Users\\a.txt").as_deref(), Some("C:\\Users"));
         assert_eq!(parent_of("C:\\a.txt").as_deref(), Some("C:\\"));
         assert_eq!(parent_of("C:\\"), None);
+    }
+
+    /// What a sink's methods do (each stands for the program's): told
+    /// (method slot, its arguments), its answer.
+    type Method = Box<dyn FnMut(&mut Guest, u32, &[u32]) -> u32>;
+
+    /// Sparse memory whose calls of FUNCTIONS + slot go to `method`.
+    #[derive(Default)]
+    struct Guest {
+        memory: Sparse,
+        method: Option<Method>,
+    }
+
+    const FUNCTIONS: u32 = 0x9000;
+    const SINK: u32 = 0x7000;
+
+    impl GuestMemory for Guest {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            let mut method = self.method.take()?;
+            let answer = method(self, (func - FUNCTIONS) / 4, args);
+            self.method = Some(method);
+            Some(answer)
+        }
+    }
+
+    /// An open dialog with one sink advised: its IFileDialogEvents
+    /// methods FUNCTIONS + 4 * slot.
+    fn advised(ctx: &ApiContext, memory: &mut Guest) -> u32 {
+        assert_eq!(create(ctx, memory, false, &IID_IFILE_OPEN_DIALOG, OUT), S_OK);
+        let dialog = memory.read_u32(OUT).unwrap();
+        let vtable = SINK + 0x40;
+        memory.write_u32(SINK, vtable).unwrap();
+        for slot in 0..10 {
+            memory.write_u32(vtable + 4 * slot, FUNCTIONS + 4 * slot).unwrap();
+        }
+        assert_eq!(dispatch(ctx, memory, "FileDialog_Advise", &[dialog, SINK, OUT]).unwrap().value, S_OK);
+        dialog
+    }
+
+    /// #749: OnFileOk is called while the dialog is up, GetResult already
+    /// the choice; S_FALSE refuses it (the classic dialog stays up, the
+    /// result gone again), S_OK takes it. The dialog's window is there
+    /// through IOleWindow meanwhile.
+    #[test]
+    fn on_file_ok_answering_s_false_keeps_the_dialog_up() {
+        use crate::win32::filedlg::{Choice, Event};
+        let ctx = ApiContext::default();
+        let mut memory = Guest::default();
+        let dialog = advised(&ctx, &mut memory);
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let answers = std::rc::Rc::new(std::cell::RefCell::new(vec![S_FALSE, S_OK]));
+        {
+            let (ctx, seen, answers) = (ctx.clone(), seen.clone(), answers.clone());
+            memory.method = Some(Box::new(move |memory: &mut Guest, slot, args| {
+                assert_eq!(slot, ON_FILE_OK);
+                assert_eq!(args[..2], [SINK, dialog]);
+                // GetResult, and the window through IOleWindow.
+                assert_eq!(dispatch(&ctx, memory, "FileDialog_GetResult", &[dialog, OUT]).unwrap().value, S_OK);
+                let item = memory.read_u32(OUT).unwrap();
+                dispatch(&ctx, memory, "ShellItem_GetDisplayName", &[item, SIGDN_FILESYSPATH, OUT]);
+                let text = memory.read_u32(OUT).unwrap();
+                let path = read_string(memory, text);
+                let _ = memory.write_bytes(IID, &IID_IOLE_WINDOW);
+                assert_eq!(dispatch(&ctx, memory, "FileDialog_QueryInterface", &[dialog, IID, OUT]).unwrap().value, S_OK);
+                let window = memory.read_u32(OUT).unwrap();
+                assert_eq!(window, dialog + 8, "IOleWindow is the third interface");
+                dispatch(&ctx, memory, "FileDialogWindow_GetWindow", &[window, OUT]);
+                seen.borrow_mut().push((path, memory.read_u32(OUT).unwrap()));
+                answers.borrow_mut().remove(0)
+            }));
+        }
+        let first = Choice::one("C:\\Docs\\a.txt", Some(1));
+        assert_eq!(item_event(&ctx, &mut memory, dialog, 0x1234, &Event::FileOk(&first)), 1, "S_FALSE keeps it up");
+        assert_eq!(call(&ctx, &mut memory.memory, "FileDialog_GetResult", &[dialog, OUT]), E_UNEXPECTED, "refused: no result");
+        let second = Choice::one("C:\\Docs\\b.txt", Some(2));
+        assert_eq!(item_event(&ctx, &mut memory, dialog, 0x1234, &Event::FileOk(&second)), 0, "S_OK takes it");
+        assert_eq!(*seen.borrow(), [("C:\\Docs\\a.txt".to_string(), 0x1234), ("C:\\Docs\\b.txt".to_string(), 0x1234)]);
+        call(&ctx, &mut memory.memory, "FileDialog_GetFileTypeIndex", &[dialog, OUT]);
+        assert_eq!(memory.read_u32(OUT), Some(2));
+    }
+
+    /// #749: the other events go to their methods, (sink, dialog, ...):
+    /// OnFolderChanging with the folder's item (a failure keeps the
+    /// folder), OnFolderChange, OnSelectionChange, OnTypeChange,
+    /// OnOverwrite and OnShareViolation with the file's item and the
+    /// response to set (a failure refuses; E_NOTIMPL is S_OK).
+    #[test]
+    fn the_sinks_hear_each_event_and_answer_for_the_dialog() {
+        use crate::win32::filedlg::Event;
+        let ctx = ApiContext::default();
+        let mut memory = Guest::default();
+        let dialog = advised(&ctx, &mut memory);
+        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let answer = std::rc::Rc::new(std::cell::Cell::new((S_OK, 0u32)));
+        {
+            let (ctx, calls, answer) = (ctx.clone(), calls.clone(), answer.clone());
+            memory.method = Some(Box::new(move |memory: &mut Guest, slot, args| {
+                let mut said = format!("{slot}");
+                if args.len() > 2 {
+                    dispatch(&ctx, memory, "ShellItem_GetDisplayName", &[args[2], SIGDN_FILESYSPATH, OUT]);
+                    let text = memory.read_u32(OUT).unwrap();
+                    said = format!("{slot} {}", read_string(memory, text));
+                }
+                let (hr, response) = answer.get();
+                if args.len() > 3 {
+                    assert_eq!(memory.read_u32(args[3]), Some(0), "FDEOR_DEFAULT to start with");
+                    memory.write_u32(args[3], response).unwrap();
+                }
+                calls.borrow_mut().push(said);
+                hr
+            }));
+        }
+        let mut event = |memory: &mut Guest, hr: u32, response: u32, event: &Event<'_>| {
+            answer.set((hr, response));
+            item_event(&ctx, memory, dialog, 0x1234, event)
+        };
+        assert_eq!(event(&mut memory, S_OK, 0, &Event::FolderChanging("C:\\Docs")), 0);
+        assert_eq!(event(&mut memory, E_FAIL, 0, &Event::FolderChanging("C:\\Docs")), 1, "a failure keeps the folder");
+        assert_eq!(event(&mut memory, E_NOTIMPL, 0, &Event::FolderChanging("C:\\Docs")), 0, "E_NOTIMPL is S_OK");
+        event(&mut memory, S_OK, 0, &Event::FolderChange);
+        event(&mut memory, S_OK, 0, &Event::SelectionChange);
+        event(&mut memory, S_OK, 0, &Event::TypeChange);
+        assert_eq!(event(&mut memory, S_OK, 1, &Event::Overwrite("C:\\Docs\\a.txt")), 1, "FDEOR_ACCEPT");
+        assert_eq!(event(&mut memory, S_OK, 2, &Event::Overwrite("C:\\Docs\\a.txt")), 2, "FDEOR_REFUSE");
+        assert_eq!(event(&mut memory, E_FAIL, 0, &Event::Overwrite("C:\\Docs\\a.txt")), 2, "a failure refuses");
+        assert_eq!(event(&mut memory, S_OK, 0, &Event::ShareViolation("C:\\Docs\\b.txt")), 0, "FDESVR_DEFAULT");
+        assert_eq!(
+            *calls.borrow(),
+            ["4 C:\\Docs", "4 C:\\Docs", "4 C:\\Docs", "5", "6", "8", "9 C:\\Docs\\a.txt", "9 C:\\Docs\\a.txt", "9 C:\\Docs\\a.txt", "7 C:\\Docs\\b.txt"]
+        );
+        // The items handed to the sinks are let go again.
+        assert_eq!(ctx.shared.borrow().ext.get::<Objects>().values().filter(|o| matches!(o, Object::Item(..))).count(), 0);
+    }
+
+    /// FOS_SHAREAWARE and FOS_NOREADONLYRETURN carry over to the classic
+    /// dialog's flags (#748).
+    #[test]
+    fn sharing_and_read_only_options_carry_over() {
+        assert_eq!(ofn_flags(0x4000 | 0x8000), 0x4000 | 0x8000 | OFN_EXPLORER | OFN_HIDEREADONLY);
     }
 }
