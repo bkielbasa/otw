@@ -321,6 +321,10 @@ pub struct StreamObject {
     /// Its element was destroyed, replaced or thrown away by Revert:
     /// STG_E_REVERTED, as on Windows (#687).
     pub reverted: bool,
+    /// The storage object it was opened (or made) from, while that one
+    /// lives (0 for none): its element counts as open there, so that
+    /// storage does not open, rename or move it again (#720).
+    pub from: u32,
 }
 
 /// An ILockBytes: its bytes, the root storage open on it, its references.
@@ -357,6 +361,11 @@ pub struct Root {
     /// Its last Release came: what is still open in it answers
     /// STG_E_REVERTED, as on Windows (#684).
     pub reverted: bool,
+    /// The times SetElementTimes(NULL) gave a root on a file (creation,
+    /// access, modification; None for one left): the file's own, and kept
+    /// through its later writes, as NTFS keeps a time set through a
+    /// handle (#721).
+    pub file_times: [Option<u64>; 3],
 }
 
 impl Root {
@@ -381,6 +390,9 @@ pub struct StorageObject {
     /// Its element was destroyed, replaced or thrown away by Revert
     /// (#687).
     pub reverted: bool,
+    /// The storage object it was opened (or made) from, while that one
+    /// lives (0 for a root or none, #720).
+    pub from: u32,
 }
 
 /// An IEnumSTATSTG (IStorage::EnumElements, #684): the storage's tree and
@@ -394,6 +406,9 @@ pub struct Enumerator {
     pub refs: u32,
     /// The storage it goes over was destroyed, replaced or reverted.
     pub reverted: bool,
+    /// The sub-storage object it holds a reference on (0 for a root's):
+    /// as ole32's, it keeps that storage open (#720).
+    pub holds: u32,
 }
 
 /// Host state behind the guest's storage objects, keyed by object address.
@@ -529,12 +544,13 @@ fn new_storage(
     root: Rc<RefCell<Root>>,
     is_root: bool,
     mode: u32,
+    from: u32,
 ) -> u32 {
     let object = object(ctx, memory, "Stg_");
     if object != 0 {
         ctx.shared.borrow_mut().ext.get_mut::<StorageState>().storages.insert(
             object,
-            StorageObject { node, name: name.to_owned(), refs: 1, root, is_root, mode, reverted: false },
+            StorageObject { node, name: name.to_owned(), refs: 1, root, is_root, mode, reverted: false, from },
         );
     }
     object
@@ -699,7 +715,15 @@ fn save(ctx: &ApiContext, memory: &mut dyn GuestMemory, root: &Rc<RefCell<Root>>
         Medium::Memory => S_OK,
         Medium::LockBytes(lockbytes) => write_lockbytes(ctx, memory, lockbytes, &bytes),
         Medium::File(path) => match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
-            Ok(host) if std::fs::write(&host, &bytes).is_ok() => S_OK,
+            Ok(host) if std::fs::write(&host, &bytes).is_ok() => {
+                // (Times SetElementTimes gave it stay, as NTFS keeps a
+                // time set through a handle past its later writes, #721.)
+                let [created, accessed, written] = root.borrow().file_times;
+                if created.or(accessed).or(written).is_some() {
+                    crate::win32::kernel32::set_host_times(&host, created, accessed, written);
+                }
+                S_OK
+            }
             Ok(_) => STG_E_WRITEFAULT,
             Err(_) => STG_E_ACCESSDENIED,
         },
@@ -771,6 +795,17 @@ fn release_storage(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u32)
     let Some(object) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().storages.remove(&storage) else {
         return 0;
     };
+    // What was opened from it is on its lists no more (#720).
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = shared.ext.get_mut::<StorageState>();
+        for stream in state.streams.values_mut().filter(|s| s.from == storage) {
+            stream.from = 0;
+        }
+        for child in state.storages.values_mut().filter(|s| s.from == storage) {
+            child.from = 0;
+        }
+    }
     if object.is_root {
         if !object.root.borrow().transacted {
             save(ctx, memory, &object.root);
@@ -792,8 +827,8 @@ fn release_storage(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u32)
 /// memory), holding lock bytes it is on.
 fn new_root(ctx: &ApiContext, memory: &mut dyn GuestMemory, node: Node, medium: Medium, mode: u32, writable: bool, name: &str) -> u32 {
     let node = Rc::new(RefCell::new(node));
-    let root = Rc::new(RefCell::new(Root { node: node.clone(), medium: medium.clone(), transacted: mode & STGM_TRANSACTED != 0, writable, reverted: false }));
-    let storage = new_storage(ctx, memory, node, name, root.clone(), true, mode);
+    let root = Rc::new(RefCell::new(Root { node: node.clone(), medium: medium.clone(), transacted: mode & STGM_TRANSACTED != 0, writable, reverted: false, file_times: [None; 3] }));
+    let storage = new_storage(ctx, memory, node, name, root.clone(), true, mode, 0);
     if storage != 0 {
         if let Medium::LockBytes(lockbytes) = medium {
             hold_lockbytes(ctx, memory, lockbytes, true);
@@ -812,6 +847,7 @@ fn new_stream(
     name: &str,
     root: Option<Rc<RefCell<Root>>>,
     parent: Option<Weak<RefCell<Node>>>,
+    from: u32,
 ) -> u32 {
     let object = object(ctx, memory, "Stm_");
     if object != 0 {
@@ -825,6 +861,7 @@ fn new_stream(
                 root,
                 parent,
                 reverted: false,
+                from,
             },
         );
     }
@@ -838,7 +875,7 @@ pub fn stream_on_bytes(
     memory: &mut dyn GuestMemory,
     bytes: Vec<u8>,
 ) -> u32 {
-    new_stream(ctx, memory, Store::Bytes(Rc::new(RefCell::new(bytes))), "", None, None)
+    new_stream(ctx, memory, Store::Bytes(Rc::new(RefCell::new(bytes))), "", None, None, 0)
 }
 
 /// One of OTW's own streams: its bytes' store and where it is.
@@ -1339,6 +1376,27 @@ fn touch(node: &Rc<RefCell<Node>>) {
     node.borrow_mut().mtime = crate::win32::clock::now_filetime();
 }
 
+/// Whether `element` of the storage object `storage` is open from it: a
+/// stream or a sub-storage opened (or made) through it and not released
+/// or reverted. ole32 keeps each opened from a storage on that storage's
+/// lists and refuses to open, rename or move one of them again:
+/// STG_E_ACCESSDENIED (Wine's StorageBaseImpl_IsStreamOpen and
+/// IsStorageOpen; on Windows, "Opening the same stream more than once
+/// from the same storage is not supported"), #720.
+fn is_open(ctx: &ApiContext, storage: u32, element: &Element) -> bool {
+    let shared = ctx.shared.borrow();
+    let Some(state) = shared.ext.find::<StorageState>() else {
+        return false;
+    };
+    match element {
+        Element::Stream(data) => state
+            .streams
+            .values()
+            .any(|s| s.from == storage && !s.reverted && matches!(&s.data, Store::Bytes(open) if Rc::ptr_eq(open, data))),
+        Element::Storage(node) => state.storages.values().any(|s| s.from == storage && !s.reverted && Rc::ptr_eq(&s.node, node)),
+    }
+}
+
 /// A new IEnumSTATSTG.
 fn new_enumerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, enumerator: Enumerator) -> u32 {
     let object = object(ctx, memory, "Sen_");
@@ -1518,7 +1576,7 @@ pub fn dispatch(
                 let _ = memory.write_ptr(args[2], 0);
                 return ok(E_OUTOFMEMORY);
             };
-            let stream = new_stream(ctx, memory, data.clone(), "", None, None);
+            let stream = new_stream(ctx, memory, data.clone(), "", None, None, 0);
             if stream == 0 {
                 data.release(ctx);
             }
@@ -1663,6 +1721,8 @@ pub fn dispatch(
             let existing = node.borrow().get(&element);
             let replaced = create && existing.is_some();
             let data = match (existing, create) {
+                // (Open from this storage already: refused, #720.)
+                (Some((_, Element::Stream(data))), false) if is_open(ctx, args[0], &Element::Stream(data.clone())) => return ok(STG_E_ACCESSDENIED),
                 (Some((_, Element::Stream(data))), false) => data,
                 (_, false) => return ok(STG_E_FILENOTFOUND),
                 (_, true) if !valid_name(&element) => return ok(STG_E_INVALIDNAME),
@@ -1679,7 +1739,7 @@ pub fn dispatch(
             if replaced {
                 revert_detached(ctx, &root);
             }
-            let stream = new_stream(ctx, memory, Store::Bytes(data), &element, Some(root), Some(Rc::downgrade(&node)));
+            let stream = new_stream(ctx, memory, Store::Bytes(data), &element, Some(root), Some(Rc::downgrade(&node)), args[0]);
             out_ptr(memory, args[5], stream);
             ok(if stream == 0 { E_OUTOFMEMORY } else { S_OK })
         }
@@ -1697,6 +1757,8 @@ pub fn dispatch(
             let existing = node.borrow().get(&element);
             let replaced = create && existing.is_some();
             let (child, element) = match (existing, create) {
+                // (Open from this storage already: refused, #720.)
+                (Some((_, Element::Storage(child))), false) if is_open(ctx, args[0], &Element::Storage(child.clone())) => return ok(STG_E_ACCESSDENIED),
                 (Some((made, Element::Storage(child))), false) => (child, made),
                 (_, false) => return ok(STG_E_FILENOTFOUND),
                 (_, true) if !valid_name(&element) => return ok(STG_E_INVALIDNAME),
@@ -1712,7 +1774,7 @@ pub fn dispatch(
             if replaced {
                 revert_detached(ctx, &root);
             }
-            let storage = new_storage(ctx, memory, child, &element, root, false, mode);
+            let storage = new_storage(ctx, memory, child, &element, root, false, mode, args[0]);
             out_ptr(memory, args[out_index], storage);
             ok(if storage == 0 { E_OUTOFMEMORY } else { S_OK })
         }
@@ -1797,6 +1859,11 @@ pub fn dispatch(
             let Some((_, source)) = from.borrow().get(&element) else {
                 return ok(STG_E_FILENOTFOUND);
             };
+            // (ole32 opens the source from this storage to copy it:
+            // refused if it is open from here, moved or copied, #720.)
+            if is_open(ctx, args[0], &source) {
+                return ok(STG_E_ACCESSDENIED);
+            }
             let Some((to, to_root, _)) = storage_parts(ctx, args[2]) else {
                 // The program's storage: the name is its to judge.
                 if flags == STGMOVE_MOVE && from_root.borrow().read_only() {
@@ -1864,10 +1931,16 @@ pub fn dispatch(
                 return ok(E_INVALIDARG);
             }
             out_ptr(memory, args[4], 0);
-            let Some((node, root, _)) = storage_parts(ctx, args[0]) else {
+            let Some((node, root, is_root)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
-            let enumerator = new_enumerator(ctx, memory, Enumerator { node, root, last: None, refs: 1, reverted: false });
+            // (It holds a sub-storage, which stays open while it goes, as
+            // ole32's does: opened again, STG_E_ACCESSDENIED, #720.)
+            let holds = if is_root { 0 } else { args[0] };
+            let enumerator = new_enumerator(ctx, memory, Enumerator { node, root, last: None, refs: 1, reverted: false, holds });
+            if enumerator != 0 && holds != 0 {
+                add_ref(ctx, holds, 1);
+            }
             out_ptr(memory, args[4], enumerator);
             ok(if enumerator == 0 { E_OUTOFMEMORY } else { S_OK })
         }
@@ -1907,10 +1980,34 @@ pub fn dispatch(
         // creation and modification times, kept in the compound file
         // (#684); NULL for a time leaves it, a NULL name is this storage.
         // A compound file keeps no access time, nor times for a stream.
+        // A root storage on a file: the file's own three times (#721), as
+        // Windows sets them ("root storage objects support whatever is
+        // supported by the underlying file system"), which Stat gives.
         "Stg_SetElementTimes" => {
-            let Some((node, _, _)) = storage_parts(ctx, args[0]) else {
+            let Some((node, root, is_root)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
+            let medium = root.borrow().medium.clone();
+            if let (0, true, Medium::File(path)) = (args[1], is_root, medium) {
+                let time = |memory: &mut dyn GuestMemory, va: u32| (va != 0).then(|| memory.read_bytes(va, 8)).flatten().map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+                let times = [time(memory, args[2]), time(memory, args[3]), time(memory, args[4])];
+                // (Opened only to read: its file's times are not its to set.)
+                if !root.borrow().writable {
+                    return ok(STG_E_ACCESSDENIED);
+                }
+                let Ok(host) = crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) else {
+                    return ok(STG_E_ACCESSDENIED);
+                };
+                let [created, accessed, written] = times;
+                if !crate::win32::kernel32::set_host_times(&host, created, accessed, written) && created.or(accessed).or(written).is_some() {
+                    return ok(STG_E_ACCESSDENIED);
+                }
+                let mut root = root.borrow_mut();
+                for (kept, set) in root.file_times.iter_mut().zip(times) {
+                    *kept = set.or(*kept);
+                }
+                return ok(S_OK);
+            }
             let target = if args[1] == 0 {
                 Some(node)
             } else {
@@ -1965,13 +2062,17 @@ pub fn dispatch(
             if !valid_name(&to) {
                 return ok(STG_E_INVALIDNAME);
             }
-            let mut node = node.borrow_mut();
-            if node.get(&from).is_none() {
+            let Some((_, open)) = node.borrow().get(&from) else {
                 return ok(STG_E_FILENOTFOUND);
-            }
-            if node.get(&to).is_some() {
+            };
+            if node.borrow().get(&to).is_some() {
                 return ok(STG_E_FILEALREADYEXISTS);
             }
+            // (Open from this storage: not renamed, #720.)
+            if is_open(ctx, args[0], &open) {
+                return ok(STG_E_ACCESSDENIED);
+            }
+            let mut node = node.borrow_mut();
             let (_, element) = node.remove(&from).unwrap();
             node.put(to, element);
             node.mtime = crate::win32::clock::now_filetime();
@@ -2024,7 +2125,11 @@ pub fn dispatch(
         "Sen_Release" => {
             let refs = add_ref(ctx, args[0], -1);
             if refs == 0 {
-                ctx.shared.borrow_mut().ext.get_mut::<StorageState>().enums.remove(&args[0]);
+                let gone = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().enums.remove(&args[0]);
+                // (The sub-storage it held let go, #720.)
+                if let Some(holds) = gone.map(|e| e.holds).filter(|&holds| holds != 0) {
+                    release_storage(ctx, memory, holds);
+                }
             }
             ok(refs)
         }
@@ -2067,11 +2172,15 @@ pub fn dispatch(
             if args[1] == 0 {
                 return ok(E_INVALIDARG);
             }
-            let copy = ctx.shared.borrow().ext.get::<StorageState>().enums.get(&args[0]).map(|e| Enumerator { node: e.node.clone(), root: e.root.clone(), last: e.last.clone(), refs: 1, reverted: e.reverted });
+            let copy = ctx.shared.borrow().ext.get::<StorageState>().enums.get(&args[0]).map(|e| Enumerator { node: e.node.clone(), root: e.root.clone(), last: e.last.clone(), refs: 1, reverted: e.reverted, holds: e.holds });
             let Some(copy) = copy else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
+            let holds = copy.holds;
             let clone = new_enumerator(ctx, memory, copy);
+            if clone != 0 && holds != 0 {
+                add_ref(ctx, holds, 1);
+            }
             out_ptr(memory, args[1], clone);
             ok(if clone == 0 { E_OUTOFMEMORY } else { S_OK })
         }
@@ -2200,12 +2309,13 @@ pub fn dispatch(
                 .get::<StorageState>()
                 .streams
                 .get(&args[0])
-                .map(|s| (s.data.clone(), s.pos, s.name.clone(), s.root.clone(), s.parent.clone()));
-            let Some((data, pos, element, root, parent)) = entry else {
+                .map(|s| (s.data.clone(), s.pos, s.name.clone(), s.root.clone(), s.parent.clone(), s.from));
+            let Some((data, pos, element, root, parent, from)) = entry else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
-            // (A clone shares the bytes, an HGLOBAL too, #672.)
-            let clone = new_stream(ctx, memory, data, &element, root, parent);
+            // (A clone shares the bytes, an HGLOBAL too, #672; it keeps
+            // its element open as ole32's does, #720.)
+            let clone = new_stream(ctx, memory, data, &element, root, parent, from);
             set_stream_pos(ctx, clone, pos);
             let _ = memory.write_ptr(args[1], u64::from(clone));
             ok(if clone == 0 { E_OUTOFMEMORY } else { S_OK })
@@ -3302,12 +3412,14 @@ mod hglobal_tests {
             assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[sub, 0]), STG_E_REVERTED);
             assert_eq!(ole(ctx, m, x64, "Stm_Read", &[stream, BUFFER, 5, COUNT]), STG_E_REVERTED);
             assert_eq!(ole(ctx, m, x64, "Sen_Next", &[enumerator, 1, STATS, COUNT]), STG_E_REVERTED);
-            // Counting still works, and their last Release.
-            assert_eq!(ole(ctx, m, x64, "Stg_AddRef", &[sub]), 2);
+            // Counting still works, and their last Release (the
+            // enumerator holds the storage it goes over, #720).
+            assert_eq!(ole(ctx, m, x64, "Stg_AddRef", &[sub]), 3);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 2);
             assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 1);
-            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
             assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
             assert_eq!(ole(ctx, m, x64, "Sen_Release", &[enumerator]), 0);
+            assert!(ctx.shared.borrow().ext.get::<super::StorageState>().storages.is_empty(), "the storage let go with it");
             // A stream on an HGLOBAL is in no storage: never reverted.
             assert_eq!(ole(ctx, m, x64, "CreateStreamOnHGlobal", &[0, 1, OUT]), S_OK);
             let free = out(m);
@@ -3336,8 +3448,14 @@ mod hglobal_tests {
             assert_eq!(move_to(m, source, "data", dest, "Moved", 0), S_OK, "x64 {x64}");
             assert_eq!(get_stream(ctx, m, x64, dest, "Moved"), Ok(large()));
             assert_eq!(get_stream(ctx, m, x64, source, "Data"), Err(STG_E_FILENOTFOUND));
+            // Open from the source: neither moved nor copied (#720).
+            assert_eq!(move_to(m, source, "Folder", dest, "Copy", 1), STG_E_ACCESSDENIED);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
             // A storage copied: its CLSID and streams, the source kept.
             assert_eq!(move_to(m, source, "Folder", dest, "Copy", 1), S_OK);
+            let at = named(m, NAME2, "Folder");
+            assert_eq!(ole(ctx, m, x64, "Stg_OpenStorage", &[source, at, 0, STGM_RW_CREATE & !0x1000, 0, 0, OUT]), S_OK);
+            let sub = out(m);
             let at = named(m, NAME2, "Copy");
             assert_eq!(ole(ctx, m, x64, "Stg_OpenStorage", &[dest, at, 0, STGM_RW_CREATE & !0x1000, 0, 0, OUT]), S_OK);
             let copy = out(m);
@@ -3526,6 +3644,11 @@ mod hglobal_tests {
                     let storage = self.storages.get_mut(&this).unwrap();
                     storage.refs -= 1;
                     self.calls.push("Release storage".into());
+                    // (The last: the storage it wraps let go too, so it
+                    // is not left open there, #720.)
+                    if let (0, Some(inner)) = (self.storages[&this].refs, wraps) {
+                        self.ole("Stg_Release", &[inner]);
+                    }
                     u64::from(self.storages[&this].refs)
                 }
                 // CreateStream(name, mode, 0, 0, &stream), CreateStorage.
@@ -3867,7 +3990,8 @@ mod hglobal_tests {
             assert!(storage_reverted(ctx, m, x64, sub));
             assert!(stream_reverted(ctx, m, x64, deep));
             assert_eq!(ole(ctx, m, x64, "Sen_Next", &[elements, 1, STATS, COUNT]), STG_E_REVERTED);
-            for (name, object) in [("Stm_Release", gone), ("Stg_Release", sub), ("Stm_Release", deep), ("Sen_Release", elements)] {
+            // (The enumerator holds the storage it goes over, #720.)
+            for (name, object) in [("Stm_Release", gone), ("Stm_Release", deep), ("Sen_Release", elements), ("Stg_Release", sub)] {
                 assert_eq!(ole(ctx, m, x64, name, &[object]), 0, "{name}: released as ever");
             }
             // Replaced by one made with STGM_CREATE (a stream or a storage).
@@ -3977,9 +4101,9 @@ mod hglobal_tests {
             m.write_bytes(BUFFER as u32, &[1; 16]).unwrap();
             assert_eq!(ole(ctx, m, x64, "Stg_SetClass", &[sub, BUFFER]), S_OK);
             assert_eq!(ole(ctx, m, x64, "Stg_SetStateBits", &[sub, 1, 1]), S_OK);
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[data]), 0);
             assert_eq!(get_stream(ctx, m, x64, sub, "Data").map(|d| d.len()), Ok(2));
             assert_eq!(mtime_of(ctx, m, x64, storage, "Sub"), OLD);
-            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[data]), 0);
             assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
         }
     }
@@ -3993,8 +4117,6 @@ mod hglobal_tests {
             let path = named(m, NAME2, "C:\\times.doc");
             assert_eq!(ole(ctx, m, x64, "StgCreateDocfile", &[path, STGM_RW_CREATE, 0, OUT]), S_OK);
             let storage = out(m);
-            // (The times kept in its root entry are not what Stat gives.)
-            assert_eq!(set_times(ctx, m, x64, storage, None, Some(5), Some(6)), S_OK);
             put_stream(ctx, m, x64, storage, "Data", b"x");
             assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[storage, 0]), S_OK);
             let metadata = std::fs::metadata(drive.join("times.doc")).unwrap();
@@ -4002,11 +4124,195 @@ mod hglobal_tests {
             assert_eq!(ole(ctx, m, x64, "Stg_Stat", &[storage, STATS, 1]), S_OK);
             let stat = read_stat(m, x64, STATS);
             assert_eq!((stat.ctime, stat.atime, stat.mtime), (created, accessed, written), "x64 {x64}");
-            assert!(written > 6);
+            assert!(written > crate::win32::clock::now_filetime() - 36_000_000_000, "written now");
             assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
             let _ = std::fs::remove_file(drive.join("times.doc"));
         }
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&drive);
+    }
+
+    #[test]
+    fn set_element_times_on_a_file_root_sets_the_files_times() {
+        // 1997-02-14, 2012-03-12 and 2012-02-28 (12 s on): about as OLEPIC sets them.
+        const MADE: u64 = 0x01BC_1A8E_2C5D_E000;
+        const READ: u64 = 0x01CD_0000_4000_0000;
+        const CHANGED: u64 = 0x01CC_F5B0_6F0A_4800 + 123_456_700;
+        let drive = crate::win32::crt::TestDir::drive("storage-set-times").kept();
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            let file = drive.join("set.doc");
+            let path = named(m, NAME2, "C:\\set.doc");
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfile", &[path, STGM_RW_CREATE, 0, OUT]), S_OK);
+            let storage = out(m);
+            put_stream(ctx, m, x64, storage, "Data", b"x");
+            // SetElementTimes(NULL, &ctime, &atime, &mtime) on the root: the
+            // file's own times, which Stat gives back.
+            m.write_u64(TIMES as u32, MADE).unwrap();
+            m.write_u64(TIMES as u32 + 8, READ).unwrap();
+            m.write_u64(TIMES as u32 + 16, CHANGED).unwrap();
+            assert_eq!(ole(ctx, m, x64, "Stg_SetElementTimes", &[storage, 0, TIMES, TIMES + 8, TIMES + 16]), S_OK, "x64 {x64}");
+            let host = || crate::win32::kernel32::metadata_times(&std::fs::metadata(&file).unwrap());
+            let (_, accessed, written) = host();
+            assert_eq!((accessed, written), (READ, CHANGED), "on the host");
+            assert_eq!(ole(ctx, m, x64, "Stg_Stat", &[storage, STATS, 1]), S_OK);
+            let stat = read_stat(m, x64, STATS);
+            // (The creation time: as set where the host lets it be, the
+            // file's anyway.)
+            assert_eq!((stat.ctime, stat.atime, stat.mtime), host());
+            #[cfg(target_os = "macos")]
+            assert_eq!(stat.ctime, MADE);
+            // Written again (Commit, the last Release): the times stay, as
+            // NTFS keeps those set through its handle.
+            put_stream(ctx, m, x64, storage, "More", b"more");
+            assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[storage, 0]), S_OK);
+            assert_eq!(host().2, CHANGED, "after Commit");
+            // A NULL time is left as it is.
+            m.write_u64(TIMES as u32, CHANGED + 10_000_000).unwrap();
+            assert_eq!(ole(ctx, m, x64, "Stg_SetElementTimes", &[storage, 0, 0, TIMES, 0]), S_OK);
+            assert_eq!((host().1, host().2), (CHANGED + 10_000_000, CHANGED));
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            assert_eq!((host().1, host().2), (CHANGED + 10_000_000, CHANGED), "after the last Release");
+            // A sub-storage's times stay in the compound file; a root
+            // opened only to read sets none.
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorage", &[path, 0, STGM_READ_EXCL, 0, 0, OUT]), S_OK);
+            let storage = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stg_SetElementTimes", &[storage, 0, 0, 0, TIMES]), STG_E_ACCESSDENIED);
+            assert_eq!(get_stream(ctx, m, x64, storage, "More"), Ok(b"more".to_vec()));
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            assert_eq!(host().2, CHANGED);
+            // In memory or on lock bytes: the root entry's, as before.
+            let scratch = scratch(ctx, m, x64);
+            assert_eq!(set_times(ctx, m, x64, scratch, None, Some(MADE), Some(CHANGED)), S_OK);
+            assert_eq!(ole(ctx, m, x64, "Stg_Stat", &[scratch, STATS, 1]), S_OK);
+            let stat = read_stat(m, x64, STATS);
+            assert_eq!((stat.ctime, stat.mtime), (MADE, CHANGED));
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[scratch]), 0);
+            let _ = std::fs::remove_file(&file);
+        }
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&drive);
+    }
+
+    #[test]
+    fn an_element_open_from_a_storage_is_not_opened_renamed_or_moved_again() {
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            let storage = scratch(ctx, m, x64);
+            let dest = scratch(ctx, m, x64);
+            put_stream(ctx, m, x64, storage, "Data", b"data");
+            put_stream(ctx, m, x64, storage, "Taken", b"");
+            let open = |m: &mut Sparse, storage: u64, name: &str, mode: u64| {
+                let at = named(m, NAME, name);
+                ole(ctx, m, x64, "Stg_OpenStream", &[storage, at, 0, mode, 0, OUT])
+            };
+            let open_storage = |m: &mut Sparse, storage: u64, name: &str| {
+                let at = named(m, NAME, name);
+                ole(ctx, m, x64, "Stg_OpenStorage", &[storage, at, 0, STGM_READ_EXCL, 0, 0, OUT])
+            };
+            let rename = |m: &mut Sparse, storage: u64, from: &str, to: &str| {
+                let (a, b) = (named(m, NAME, from), named(m, NAME2, to));
+                ole(ctx, m, x64, "Stg_RenameElement", &[storage, a, b])
+            };
+            let move_to = |m: &mut Sparse, from: u64, name: &str, to: u64, new: &str, flags: u64| {
+                let (a, b) = (named(m, NAME, name), named(m, NAME2, new));
+                ole(ctx, m, x64, "Stg_MoveElementTo", &[from, a, to, b, flags])
+            };
+            // A stream open: not opened again (to read or to write), not
+            // renamed, not moved nor copied (ole32 opens it to copy it).
+            let stream = open_stream(ctx, m, x64, storage, "Data");
+            assert_eq!(open(m, storage, "data", STGM_READ_EXCL), STG_E_ACCESSDENIED, "x64 {x64}");
+            assert_eq!(open(m, storage, "Data", 0x12), STG_E_ACCESSDENIED);
+            assert_eq!(out(m), 0, "no stream given");
+            assert_eq!(rename(m, storage, "Data", "Renamed"), STG_E_ACCESSDENIED);
+            assert_eq!(rename(m, storage, "Data", "TAKEN"), STG_E_FILEALREADYEXISTS, "a name taken first");
+            assert_eq!(rename(m, storage, "None", "Renamed"), STG_E_FILENOTFOUND);
+            assert_eq!(move_to(m, storage, "Data", dest, "Moved", 0), STG_E_ACCESSDENIED);
+            assert_eq!(move_to(m, storage, "Data", dest, "Copied", 1), STG_E_ACCESSDENIED);
+            assert_eq!(enum_names(ctx, m, x64, dest), Vec::<String>::new());
+            // Others are, and the storage's CopyTo copies the open one.
+            assert_eq!(rename(m, storage, "Taken", "Other"), S_OK);
+            assert_eq!(ole(ctx, m, x64, "Stg_CopyTo", &[storage, 0, 0, 0, dest]), S_OK);
+            assert_eq!(get_stream(ctx, m, x64, dest, "Data"), Ok(b"data".to_vec()));
+            // A clone keeps it open; the last of them let go, it opens.
+            assert_eq!(ole(ctx, m, x64, "Stm_Clone", &[stream, OUT]), S_OK);
+            let clone = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
+            assert_eq!(open(m, storage, "Data", STGM_READ_EXCL), STG_E_ACCESSDENIED, "the clone's");
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[clone]), 0);
+            assert_eq!(get_stream(ctx, m, x64, storage, "Data"), Ok(b"data".to_vec()));
+            assert_eq!(rename(m, storage, "Data", "Renamed"), S_OK);
+            // One made with CreateStream is open too; destroyed or replaced
+            // with STGM_CREATE it may be (#687), and opened after.
+            let at = named(m, NAME, "Made");
+            assert_eq!(ole(ctx, m, x64, "Stg_CreateStream", &[storage, at, STGM_RW_CREATE, 0, 0, OUT]), S_OK);
+            let made = out(m);
+            assert_eq!(open(m, storage, "Made", STGM_READ_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(ole(ctx, m, x64, "Stg_CreateStream", &[storage, at, STGM_RW_CREATE, 0, 0, OUT]), S_OK);
+            let again = out(m);
+            assert_eq!(open(m, storage, "Made", STGM_READ_EXCL), STG_E_ACCESSDENIED, "the new one is open");
+            assert_eq!(ole(ctx, m, x64, "Stg_DestroyElement", &[storage, at]), S_OK);
+            put_stream(ctx, m, x64, storage, "Made", b"m");
+            assert_eq!(get_stream(ctx, m, x64, storage, "Made"), Ok(b"m".to_vec()));
+            for object in [made, again] {
+                assert_eq!(ole(ctx, m, x64, "Stm_Release", &[object]), 0);
+            }
+
+            // A storage open: the same, and one opened through it too.
+            let sub = put_storage(ctx, m, x64, storage, "Sub");
+            put_stream(ctx, m, x64, sub, "Deep", b"deep");
+            let deep = open_stream(ctx, m, x64, sub, "Deep");
+            assert_eq!(open_storage(m, storage, "SUB"), STG_E_ACCESSDENIED);
+            assert_eq!(rename(m, storage, "Sub", "Renamed2"), STG_E_ACCESSDENIED);
+            assert_eq!(move_to(m, storage, "Sub", dest, "Sub2", 0), STG_E_ACCESSDENIED);
+            assert_eq!(move_to(m, storage, "Sub", dest, "Sub2", 1), STG_E_ACCESSDENIED);
+            assert_eq!(open(m, sub, "Deep", STGM_READ_EXCL), STG_E_ACCESSDENIED);
+            // (A stream is open only from the storage object it came
+            // through: its own let go, opened through another it is not.)
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
+            assert_eq!(open_storage(m, storage, "Sub"), S_OK);
+            let sub = out(m);
+            assert_eq!(get_stream(ctx, m, x64, sub, "Deep"), Ok(b"deep".to_vec()));
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[deep]), 0);
+            // An enumerator of it keeps it open, as ole32's holds it.
+            assert_eq!(ole(ctx, m, x64, "Stg_EnumElements", &[sub, 0, 0, 0, OUT]), S_OK);
+            let elements = out(m);
+            assert_eq!(ole(ctx, m, x64, "Sen_Clone", &[elements, OUT]), S_OK);
+            let clone = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 2, "held by both");
+            assert_eq!(open_storage(m, storage, "Sub"), STG_E_ACCESSDENIED);
+            assert_eq!(ole(ctx, m, x64, "Sen_Release", &[elements]), 0);
+            assert_eq!(enumerate(ctx, m, x64, clone).len(), 1, "Deep");
+            assert_eq!(ole(ctx, m, x64, "Sen_Release", &[clone]), 0);
+            assert_eq!(open_storage(m, storage, "Sub"), S_OK);
+            let sub = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
+            assert_eq!(move_to(m, storage, "Sub", dest, "Sub2", 0), S_OK);
+            // A root's enumerator holds nothing: the root is let go.
+            assert_eq!(ole(ctx, m, x64, "Stg_EnumElements", &[dest, 0, 0, 0, OUT]), S_OK);
+            let elements = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[dest]), 0);
+            assert_eq!(ole(ctx, m, x64, "Sen_Release", &[elements]), 0);
+
+            // In a transacted root: the same.
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[0, 1, OUT]), S_OK);
+            let lockbytes = out(m);
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfileOnILockBytes", &[lockbytes, STGM_RW_CREATE | STGM_TRANSACTED, 0, OUT]), S_OK);
+            let root = out(m);
+            put_stream(ctx, m, x64, root, "T", b"t");
+            assert_eq!(ole(ctx, m, x64, "Stg_Commit", &[root, 0]), S_OK);
+            let t = open_stream(ctx, m, x64, root, "T");
+            assert_eq!(open(m, root, "T", STGM_READ_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(rename(m, root, "T", "U"), STG_E_ACCESSDENIED);
+            // Reverted by the root's Revert: open no more.
+            assert_eq!(ole(ctx, m, x64, "Stg_Revert", &[root]), S_OK);
+            assert_eq!(get_stream(ctx, m, x64, root, "T"), Ok(b"t".to_vec()));
+            assert_eq!(rename(m, root, "T", "U"), S_OK);
+            for (name, object) in [("Stm_Release", t), ("Stg_Release", root), ("Lkb_Release", lockbytes), ("Stg_Release", storage)] {
+                assert_eq!(ole(ctx, m, x64, name, &[object]), 0, "{name}");
+            }
+        }
     }
 }

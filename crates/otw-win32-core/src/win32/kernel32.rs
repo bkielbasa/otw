@@ -394,6 +394,49 @@ pub fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
     )
 }
 
+/// A host file given times as FILETIMEs (None leaves one as it is), so
+/// `metadata_times` reads them back: the access and write times on every
+/// host, the creation time where the host lets it be set (macOS; Linux
+/// keeps a birth time no call sets). False if the file could not be
+/// opened or the host has no such time. Bare metal: the drive keeps no times
+/// that can be set yet, false.
+pub fn set_host_times(host: &std::path::Path, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
+    #[cfg(feature = "std")]
+    {
+        const EPOCH: u64 = 116_444_736_000_000_000; // 1970 in FILETIME units
+        let time = |filetime: u64| {
+            let span = |units: u64| ::std::time::Duration::new(units / 10_000_000, (units % 10_000_000) as u32 * 100);
+            match filetime.checked_sub(EPOCH) {
+                Some(after) => ::std::time::UNIX_EPOCH.checked_add(span(after)),
+                None => ::std::time::UNIX_EPOCH.checked_sub(span(EPOCH - filetime)),
+            }
+        };
+        let mut times = ::std::fs::FileTimes::new();
+        if let Some(at) = accessed {
+            let Some(at) = time(at) else { return false };
+            times = times.set_accessed(at);
+        }
+        if let Some(at) = written {
+            let Some(at) = time(at) else { return false };
+            times = times.set_modified(at);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(at) = created {
+            use ::std::os::macos::fs::FileTimesExt;
+            let Some(at) = time(at) else { return false };
+            times = times.set_created(at);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = created;
+        ::std::fs::OpenOptions::new().write(true).open(host).and_then(|file| file.set_times(times)).is_ok()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = (host, created, accessed, written);
+        false
+    }
+}
+
 pub(crate) fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
     // "*.*" matches names without a dot too, as on FAT.
     if pattern == b"*.*" || pattern == b"*" {
@@ -2335,6 +2378,28 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::security::{Sid, Token};
+
+    #[test]
+    fn a_host_files_times_set_are_read_back_to_the_100_ns() {
+        // #721: what SetElementTimes gives a root storage's file, as
+        // metadata_times (GetFileTime, GetFileAttributesEx, Stat) reads it.
+        let dir = ::std::env::temp_dir().join(format!("otw-set-times-{}", ::std::process::id()));
+        ::std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("times.doc");
+        ::std::fs::write(&file, b"x").unwrap();
+        const READ: u64 = 0x01CD_0000_4000_0000; // 2012
+        const WRITTEN: u64 = 0x01CC_F5B0_6F0A_4800 + 1_234_567; // 2012, odd 100 ns
+        assert!(set_host_times(&file, None, Some(READ), Some(WRITTEN)));
+        let (_, accessed, written) = metadata_times(&::std::fs::metadata(&file).unwrap());
+        assert_eq!((accessed, written), (READ, WRITTEN));
+        // None leaves a time; one before 1970 is set too.
+        assert!(set_host_times(&file, None, None, Some(WRITTEN + 10_000_000)));
+        assert_eq!(metadata_times(&::std::fs::metadata(&file).unwrap()).1, READ);
+        assert!(set_host_times(&file, None, Some(5), None));
+        // No such file: false.
+        assert!(!set_host_times(&dir.join("none.doc"), None, Some(READ), None));
+        let _ = ::std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_large_address_aware_process_has_its_system_dlls_below_2_gib_and_4_gib_to_use() {
