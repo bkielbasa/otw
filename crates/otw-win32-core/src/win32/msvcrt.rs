@@ -43,6 +43,10 @@ const VARIADIC_SLOTS: usize = 24;
 /// format are among the fixed ones).
 fn variadic(name: &str) -> Option<(usize, Printf)> {
     Some(match name {
+        // (The narrow ones too, not the older C library's wsprintf-like
+        // formatter: `%ls` in the C locale, floats, `%I64d`, #786.)
+        "sprintf" => (2, Printf::Buffer { wide: false, counted: false }),
+        "_snprintf" => (3, Printf::Buffer { wide: false, counted: true }),
         "swprintf" | "_swprintf" => (2, Printf::Buffer { wide: true, counted: false }),
         "_snwprintf" => (3, Printf::Buffer { wide: true, counted: true }),
         "wprintf" => (1, Printf::Stream { wide: true, stream: false }),
@@ -67,6 +71,8 @@ fn listed(name: &str) -> Option<(bool, bool)> {
     Some(match name {
         "vswprintf" => (true, false),
         "_vsnwprintf" => (true, true),
+        "vsprintf" => (false, false),
+        "_vsnprintf" => (false, true),
         _ => return None,
     })
 }
@@ -79,12 +85,12 @@ fn own_arg_count(name: &str) -> Option<usize> {
         | "??1type_info@@UAE@XZ" | "_endthread" => 0,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_wcsupr" | "_wtol" => 1,
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" => 2,
-        "mbstowcs" | "_itow" | "_beginthread" => 3,
+        "_itow" | "_beginthread" => 3,
         "_endthreadex" => 1,
         "_beginthreadex" => 6,
         "__wgetmainargs" => 5,
-        "vswprintf" => 3,
-        "_vsnwprintf" => 4,
+        "vswprintf" | "vsprintf" => 3,
+        "_vsnwprintf" | "_vsnprintf" => 4,
         _ => return None,
     })
 }
@@ -166,7 +172,7 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
     match name {
         // type_info's destructor (this in ECX): nothing to free.
         "__set_app_type" | "_lock" | "_unlock" | "_crt_debugger_hook" | "__lconv_init" | "??1type_info@@UAE@XZ" => ok(0),
-        "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" | "_wcsupr" | "_wtol" | "mbstowcs" | "_itow" => {
+        "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" | "_wcsupr" | "_wtol" | "_itow" => {
             ok(wide_string(memory, name, args))
         }
         "atexit" => {
@@ -212,7 +218,7 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let outcome = ucrt::call(ctx, memory, "_endthreadex", &[0])?;
             Some(ApiOutcome { arg_count: 0, ..outcome })
         }
-        "vswprintf" | "_vsnwprintf" => {
+        "vswprintf" | "_vsnwprintf" | "vsprintf" | "_vsnprintf" => {
             let (wide, counted) = listed(name)?;
             let (buffer, count, format, list) =
                 if counted { (args[0], args[1], args[2], args[3]) } else { (args[0], i32::MAX as u32, args[1], args[2]) };
@@ -291,21 +297,6 @@ fn wide_string(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
             };
             let value = digits.chars().take_while(char::is_ascii_digit).fold(0i32, |v, c| v.wrapping_mul(10).wrapping_add(c as i32 - '0' as i32));
             (if negative { value.wrapping_neg() } else { value }) as u32
-        }
-        "mbstowcs" => {
-            // (destination or NULL, source, most units): the count.
-            let units = crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, args[1]));
-            if args[0] == 0 {
-                return units.len() as u32;
-            }
-            let n = units.len().min(args[2] as usize);
-            let mut out = units[..n].to_vec();
-            if n < args[2] as usize {
-                out.push(0);
-            }
-            let bytes: Vec<u8> = out.iter().flat_map(|u| u.to_le_bytes()).collect();
-            let _ = memory.write_bytes(args[0], &bytes);
-            n as u32
         }
         "_itow" => {
             // (value, buffer, radix): negative only in base 10.
@@ -703,10 +694,6 @@ mod tests {
         assert_eq!(get(&mut m, 0x300), "-305");
         wide_string(&mut m, "_itow", &[255, 0x300, 16]);
         assert_eq!(get(&mut m, 0x300), "ff");
-        let _ = m.write_bytes(0x80, b"abc\0");
-        assert_eq!(wide_string(&mut m, "mbstowcs", &[0, 0x80, 0]), 3);
-        assert_eq!(wide_string(&mut m, "mbstowcs", &[0x300, 0x80, 10]), 3);
-        assert_eq!(get(&mut m, 0x300), "abc");
     }
 
     #[test]
@@ -786,6 +773,63 @@ mod tests {
         let doserrno = call(&ctx, &mut m, &by_name("__doserrno"), &[]).unwrap().value;
         assert_eq!(m.read_u32(errno), Some(2), "ENOENT");
         assert_eq!(m.read_u32(doserrno), Some(2), "ERROR_FILE_NOT_FOUND");
+    }
+
+    /// #786: 32-bit MSVCRT's sprintf family formats as its printf does
+    /// (the UCRT's formatter): `%ls` in the C locale, floats, `%I64d`,
+    /// `_snprintf`'s legacy truncation. #785: its mbstowcs follows the
+    /// locale too.
+    #[test]
+    fn narrow_buffer_printf_is_the_c_run_times() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let by_name = |name: &str| ImportName::ByName(name.into());
+        let mut run = |m: &mut Sparse, name: &str, args: &[u32]| {
+            let outcome = call(&ctx, m, &by_name(name), args).unwrap();
+            assert_eq!(outcome.arg_count, 0, "cdecl");
+            outcome.value
+        };
+        let cstr = |m: &mut Sparse, va: u32| crate::win32::read_cstr(m, va);
+        assert_eq!(arg_count("sprintf"), Some(2 + VARIADIC_SLOTS));
+        assert_eq!(arg_count("_snprintf"), Some(3 + VARIADIC_SLOTS));
+        assert_eq!((arg_count("vsprintf"), arg_count("_vsnprintf")), (Some(3), Some(4)));
+        let turtle: Vec<u8> = "\u{17B}\u{F3}\u{142}w\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x1000, &turtle).unwrap();
+        m.write_bytes(0x1100, b"[%ls]\0").unwrap();
+        // "C": Ż does not convert, -1 and what came before.
+        assert_eq!(run(&mut m, "sprintf", &[0x2000, 0x1100, 0x1000]), u32::MAX);
+        assert_eq!(cstr(&mut m, 0x2000), b"[");
+        m.write_bytes(0x1200, b".ACP\0").unwrap();
+        assert_ne!(run(&mut m, "setlocale", &[0, 0x1200]), 0);
+        assert_eq!(run(&mut m, "sprintf", &[0x2000, 0x1100, 0x1000]), 6);
+        assert_eq!(cstr(&mut m, 0x2000), b"[Z\xF3lw]");
+        // What wsprintf does not take: floats, %I64d.
+        m.write_bytes(0x1300, b"%.2f|%I64d|%5.1s|\0").unwrap();
+        let pi = 3.14159f64.to_bits();
+        let big = 1u64 << 40;
+        let args = [0x2000, 0x1300, pi as u32, (pi >> 32) as u32, big as u32, (big >> 32) as u32, 0x1100];
+        assert_eq!(run(&mut m, "sprintf", &args), 25);
+        assert_eq!(cstr(&mut m, 0x2000), b"3.14|1099511627776|    [|");
+        // _snprintf: no terminator when it fills the buffer, -1 past it.
+        m.write_bytes(0x1400, b"%d\0").unwrap();
+        m.write_bytes(0x3000, b"xxxxxx").unwrap();
+        assert_eq!(run(&mut m, "_snprintf", &[0x3000, 3, 0x1400, 12345]), u32::MAX);
+        assert_eq!(m.read_bytes(0x3000, 4).unwrap(), b"123x");
+        assert_eq!(run(&mut m, "_snprintf", &[0x3000, 8, 0x1400, 12345]), 5);
+        assert_eq!(cstr(&mut m, 0x3000), b"12345");
+        // vsprintf with the values in a list.
+        m.write_u32(0x4000, 0x1000).unwrap();
+        assert_eq!(run(&mut m, "vsprintf", &[0x2000, 0x1100, 0x4000]), 6);
+        assert_eq!(cstr(&mut m, 0x2000), b"[Z\xF3lw]");
+        assert_eq!(run(&mut m, "_vsnprintf", &[0x2000, 2, 0x1100, 0x4000]), u32::MAX);
+        // mbstowcs in ".ACP": 0x80 is the euro sign; in "C" U+0080.
+        m.write_bytes(0x5000, b"\x80\0").unwrap();
+        assert_eq!(run(&mut m, "mbstowcs", &[0x6000, 0x5000, 4]), 1);
+        assert_eq!(m.read_bytes(0x6000, 2).unwrap(), 0x20ACu16.to_le_bytes());
+        m.write_bytes(0x1200, b"C\0").unwrap();
+        assert_ne!(run(&mut m, "setlocale", &[0, 0x1200]), 0);
+        assert_eq!(run(&mut m, "mbstowcs", &[0x6000, 0x5000, 4]), 1);
+        assert_eq!(m.read_bytes(0x6000, 2).unwrap(), 0x0080u16.to_le_bytes());
     }
 
     #[test]
