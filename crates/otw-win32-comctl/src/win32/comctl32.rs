@@ -7788,6 +7788,43 @@ mod tests {
         shared.gdi.surfaces.get(&PARENT).and_then(|s| s.get(x + ox, y + oy)).unwrap()
     }
 
+    /// #171: a small-icon list draws each item's image from its small
+    /// image list (LVM_SETIMAGELIST LVSIL_SMALL, the item's iImage) left
+    /// of its label, as WinForms' ListView with an ImageList shows its
+    /// red, lime and blue squares; an item whose image the list lacks has
+    /// none. Both layouts.
+    #[test]
+    fn a_small_icon_list_draws_its_items_images() {
+        use crate::win32::{commctrl::{ImageList, ImageLists}, icon::IconImage};
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_SMALLICON);
+            let colours = [0xFF0000, 0x00FF00, 0x0000FF];
+            let mut images = ImageList::new(16, 16, 0, 4, 4);
+            images.push(colours.iter().map(|&c| IconImage { width: 16, height: 16, pixels: vec![Some(c); 256] }).collect());
+            let handle = 0x00A1_0001;
+            ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().insert(handle, images);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1003, 1, handle), 0, "LVM_SETIMAGELIST");
+            fill(&ctx, &mut program, list, &[], &["One", "Two", "Three", "None"]);
+            let item = 0x5_1000;
+            for (index, image) in [0u32, 1, 2, 7].into_iter().enumerate() {
+                let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, item);
+                for (field, value) in [(0, LVIF_IMAGE), (1, index as u32), (2, 0), (7, image)] {
+                    view.set(&mut program, field, value);
+                }
+                assert_eq!(listview_proc(&ctx, &mut program, list, 0x104C, 0, item), 1, "{ptr_size}: LVM_SETITEMW");
+            }
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            let (width, height) = client_size(&ctx, list);
+            let count = |colour: u32| (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).filter(|&(x, y)| list_pixel(&ctx, list, x, y) == colour).count();
+            for colour in colours {
+                assert_eq!(count(colour), 256, "{ptr_size}: the {colour:06x} square, once");
+            }
+            // Each left of its label, in its item's cell: the first at the
+            // list's left, the second beside it.
+            assert_eq!(list_pixel(&ctx, list, 8, 8), 0xFF0000, "{ptr_size}: the first item's image");
+        }
+    }
+
     /// #723: DI_GETDRAGIMAGE ("ShellGetDragImage", as the source
     /// helper's InitializeFromWindow sends it) fills the SHDRAGIMAGE with
     /// a 32-bit bitmap of the selected items' images and labels as the

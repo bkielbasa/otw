@@ -1652,6 +1652,9 @@ mod tests {
         /// Its answers by item: the text, iImage, cChildren and whether
         /// to add TVIF_DI_SETITEM.
         answers: HashMap<u32, (&'static str, i32, i32, bool)>,
+        /// Every notification its window was sent: the code, and an
+        /// NMTREEVIEW's action, old item and new item.
+        told: Vec<(i32, u32, u32, u32)>,
     }
 
     /// The program's window that holds the tree, and its procedure.
@@ -1673,7 +1676,7 @@ mod tests {
         fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
             let hwnd = 0x300;
             ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
-            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new() }
+            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new() }
         }
 
         /// Put the tree in the program's window, whose procedure is a
@@ -1696,6 +1699,10 @@ mod tests {
             let x64 = self.ptr_size == 8;
             let code = View::new(self, &NMHDR, lparam).get32(self, 2);
             if code != TVN_GETDISPINFOA && code != TVN_GETDISPINFOW {
+                let (action_at, old_at, new_at, _) = nmtreeview_offsets(self);
+                let action = self.read_u32(lparam + action_at).unwrap_or(0);
+                let (old, new) = (View::new(self, &TVITEM, lparam + old_at).get32(self, 1), View::new(self, &TVITEM, lparam + new_at).get32(self, 1));
+                self.told.push((code as i32, action, old, new));
                 return 0;
             }
             let item = View::new(self, &TVITEM, lparam + NMHDR.size(x64));
@@ -1934,6 +1941,51 @@ mod tests {
             assert_eq!(program.sort_cb(0, 0), 1);
             assert_eq!(rows_now(&program), [(pear, 0), (seed, 1), (fig, 0), (apple, 0)], "{ptr_size}");
             assert_eq!(program.send(0x110A, 9, 0), fig, "{ptr_size}: the caret");
+        }
+    }
+
+    /// #724: a click on a row selects the item drawn there, in the order
+    /// a sort left: with "banana" selected and the top items sorted
+    /// ("Apple", "apple", "banana", "pear"), banana is the third row and
+    /// a click on the second row's label selects "apple": the parent is
+    /// told TVN_SELCHANGING then TVN_SELCHANGED (TVC_BYMOUSE, the old
+    /// item, the new one; the W codes to a Unicode parent, as WinForms
+    /// is), then NM_CLICK. A click on the selected row tells NM_CLICK
+    /// alone. Both layouts.
+    #[test]
+    fn a_click_on_a_row_selects_the_item_drawn_there_and_tells_the_parent() {
+        for (ptr_size, wide) in [(4, false), (4, true), (8, true)] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            program.parented(wide);
+            let pear = program.insert(TVI_ROOT, TVI_LAST, "pear", 1);
+            let big = program.insert(TVI_ROOT, TVI_LAST, "Apple", 2);
+            let banana = program.insert(TVI_ROOT, TVI_LAST, "banana", 3);
+            let apple = program.insert(TVI_ROOT, TVI_LAST, "apple", 4);
+            assert_eq!(program.send(0x110B, 9, banana), 1);
+            assert_eq!(program.send(0x1113, 0, TVI_ROOT), 1);
+            assert_eq!(program.names(0), ["Apple", "apple", "banana", "pear"], "{ptr_size}");
+            let height = program.send(0x111C, 0, 0) as i32;
+            let label = |program: &mut Program, handle: u32| {
+                let rect = 0x1_1000;
+                program.write_ptr(rect, u64::from(handle));
+                assert_eq!(program.send(0x1104, 1, rect), 1, "TVM_GETITEMRECT");
+                [0, 4, 8, 12].map(|i| program.read_u32(rect + i).unwrap() as i32)
+            };
+            assert_eq!(label(&mut program, banana)[1], 2 * height, "{ptr_size}: the caret's row follows its item");
+            let [left, top, _, bottom] = label(&mut program, apple);
+            assert_eq!((top, bottom), (height, 2 * height), "{ptr_size}: the second row");
+            program.told.clear();
+            let at = ((left + 2) as u32) | (((top + bottom) / 2) as u32) << 16;
+            program.send(user::WM_LBUTTONDOWN, 1, at);
+            assert_eq!(program.send(0x110A, 9, 0), apple, "{ptr_size}: the caret");
+            let (changing, changed) = if wide { (-450, -451) } else { (-401, -402) };
+            assert_eq!(program.told, [(changing, 1, banana, apple), (changed, 1, banana, apple), (-2, 0, 0, 0)], "{ptr_size}, wide {wide}");
+            assert_eq!(program.send(0x1127, banana, TVIS_SELECTED), 0, "{ptr_size}: the old one no longer");
+            program.told.clear();
+            program.send(user::WM_LBUTTONDOWN, 1, at);
+            assert_eq!(program.told, [(-2, 0, 0, 0)], "{ptr_size}: NM_CLICK alone");
+            let _ = (pear, big);
         }
     }
 
