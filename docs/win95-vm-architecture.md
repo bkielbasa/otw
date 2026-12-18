@@ -136,7 +136,7 @@ The installer's image reaches past 0x500000, where the command line used to be s
 
 ### Internet Explorer 5
 
-Internet Explorer 5 installs from its offline package with its own setup and then browses (`tests/ie5_setup.rs`). Much of Windows had to be there for it:
+Internet Explorer 5 installs from its offline package with its own setup and then browses (checked by running the real installer by hand; what OTW does for it is pinned by unit tests of the modules below). Much of Windows had to be there for it:
 
 - **DLLs loaded at run time** (`src/win32/module.rs`): `LoadLibrary` finds a DLL on drive C: the way Windows searches, maps it (relocating it when its preferred base is taken, `kernel::loader::relocate`), binds its imports to other genuine DLLs or to the subsystem (the subsystem's own DLLs, such as KERNEL32 and OLE32, are never loaded from disk), and calls its DllMain. `GetProcAddress` follows export forwarders. A genuine COMCTL32 found on the drive replaces the subsystem's common controls.
 - **Threads** (`crates/otw-kernel/src/cpu.rs`, `src/win32/sync.rs`): a process's threads share its CPU and address space, each with its own stack, TIB and TLS. They switch only when the running one waits: a thread that waits on something not yet signalled comes off the CPU (the waiting call is made again when it next runs), and the first thread gives the other threads the CPU while it waits for messages or objects. Events, mutexes, semaphores, critical sections and thread handles have their real semantics; new threads send `DLL_THREAD_ATTACH`.

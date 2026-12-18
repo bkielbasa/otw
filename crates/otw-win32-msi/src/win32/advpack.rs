@@ -452,3 +452,176 @@ pub fn dispatch(
     };
     Some(ApiOutcome::new(value, count))
 }
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::{msi::testing::cabinet, nt6::testing::Sparse, registry};
+
+    /// A program's side: its strings at addresses of their own.
+    struct Program {
+        ctx: ApiContext,
+        memory: Sparse,
+        next: u32,
+    }
+
+    impl Program {
+        fn new() -> Self {
+            Self { ctx: ApiContext::default(), memory: Sparse::new(4), next: 0x1000 }
+        }
+        fn text(&mut self, text: &str) -> u32 {
+            let at = self.next;
+            let _ = self.memory.write_bytes(at, &[text.as_bytes(), &[0]].concat());
+            self.next += text.len() as u32 + 16;
+            at
+        }
+        fn call(&mut self, name: &str, args: &[u32]) -> u32 {
+            dispatch(&self.ctx, &mut self.memory, name, args).unwrap().value
+        }
+    }
+
+    const INF: &str = "[Version]\r\nSignature=\"$CHICAGO$\"\r\n\
+        [DefaultInstall]\r\nAddReg=Default.Reg\r\n\
+        [Install]\r\nCopyFiles=Sys.Files\r\nAddReg=Reg\r\n\
+        [DestinationDirs]\r\nSys.Files=11\r\n\
+        [Sys.Files]\r\nshdocvw.dll,shdocvw.dl_\r\nmissing.dll\r\n\
+        [Reg]\r\nHKLM,\"Software\\T\",\"Installed\",0x10001,1\r\n\
+        [Default.Reg]\r\nHKLM,\"Software\\T\",\"Default\",,\"%NAME%\"\r\n\
+        [Strings]\r\nNAME=\"Internet Explorer\"\r\n";
+
+    /// Internet Explorer 5's install engine installs its components'
+    /// INF sections through ADVPACK: LaunchINFSection, RunSetupCommand
+    /// with RSC_FLAG_INF and ExecuteCab copy the section's files from the
+    /// INF's folder and write its registry lines.
+    #[test]
+    fn an_inf_section_is_installed_from_its_file_its_folder_or_its_cabinet() {
+        let drive = crate::win32::crt::TestDir::drive("advpack-inf");
+        let root = drive.to_path_buf();
+        std::fs::create_dir_all(root.join("IE5")).unwrap();
+        std::fs::create_dir_all(root.join("WINDOWS/SYSTEM")).unwrap();
+        std::fs::write(root.join("IE5/TEST.INF"), INF).unwrap();
+        std::fs::write(root.join("IE5/shdocvw.dl_"), b"MZ shdocvw").unwrap();
+        let mut p = Program::new();
+
+        // (window, instance, "file,section,flags", show)
+        let command = p.text("C:\\IE5\\TEST.INF,Install,4");
+        assert_eq!(p.call("LaunchINFSection", &[0, 0, command, 0]), S_OK);
+        // Under its target's name; a file the source lacks is passed over.
+        assert_eq!(std::fs::read(root.join("WINDOWS/SYSTEM/shdocvw.dll")).unwrap(), b"MZ shdocvw");
+        assert!(!root.join("WINDOWS/SYSTEM/missing.dll").exists());
+        assert_eq!(registry::query("HKEY_LOCAL_MACHINE\\Software\\T", "Installed"), Some((4, vec![1, 0, 0, 0])));
+        assert_eq!(registry::query("HKEY_LOCAL_MACHINE\\Software\\T", "Default"), None);
+
+        // (window, file, section, directory, title, &process, flags, 0):
+        // a bare name is in the directory, no section is DefaultInstall,
+        // and there is no process to wait for.
+        let (file, empty, directory) = (p.text("test.inf"), p.text(""), p.text("C:\\IE5"));
+        let _ = p.memory.write_u32(0x800, 0xDEAD);
+        assert_eq!(p.call("RunSetupCommand", &[0, file, empty, directory, 0, 0x800, 1, 0]), S_OK);
+        assert_eq!(p.memory.read_u32(0x800), Some(0));
+        assert_eq!(registry::query("HKEY_LOCAL_MACHINE\\Software\\T", "Default"), Some((1, b"Internet Explorer".to_vec())));
+        let absent = p.text("absent.inf");
+        assert_eq!(p.call("RunSetupCommand", &[0, absent, empty, directory, 0, 0, 1, 0]), E_FAIL);
+        let absent = p.text("C:\\IE5\\ABSENT.INF,Install");
+        assert_eq!(p.call("LaunchINFSection", &[0, 0, absent, 0]), E_FAIL);
+
+        // ExecuteCab(window, CABINFO { cab, inf, section, path[260], flags }, 0):
+        // the INF is still in the cabinet, and comes out into the folder.
+        std::fs::create_dir_all(root.join("PACK")).unwrap();
+        let packed = INF.replace("\"Installed\"", "\"FromCab\"");
+        std::fs::write(root.join("PACK/PACK.CAB"), cabinet(&[("PACKED.INF", packed.as_bytes()), ("other.bin", b"x")])).unwrap();
+        let (cab, inf, section) = (p.text("C:\\PACK\\PACK.CAB"), p.text("PACKED.INF"), p.text("Install"));
+        let info = 0x4000;
+        for (index, value) in [cab, inf, section].into_iter().enumerate() {
+            let _ = p.memory.write_u32(info + index as u32 * 4, value);
+        }
+        let _ = p.memory.write_bytes(info + 12, b"C:\\PACK\0");
+        assert_eq!(p.call("ExecuteCab", &[0, info, 0]), S_OK);
+        assert!(root.join("PACK/PACKED.INF").is_file());
+        assert!(!root.join("PACK/other.bin").exists(), "only the INF is taken out");
+        assert_eq!(registry::query("HKEY_LOCAL_MACHINE\\Software\\T", "FromCab"), Some((4, vec![1, 0, 0, 0])));
+    }
+
+    /// TranslateInfString(inf, install section, section, key, buffer,
+    /// size, &needed, 0): the key's value with its strings and the
+    /// install section's custom folders, the size it needs first.
+    #[test]
+    fn translate_inf_string_gives_a_keys_value_and_the_size_it_needs() {
+        let drive = crate::win32::crt::TestDir::drive("advpack-translate");
+        let root = drive.to_path_buf();
+        std::fs::create_dir_all(root.join("IE5")).unwrap();
+        std::fs::write(
+            root.join("IE5/T.INF"),
+            "[Install]\r\nCustomDestination=Dirs\r\n[Dirs]\r\n49000=IE.Dir,5\r\n\
+             [IE.Dir]\r\nHKLM,\"Software\\T\\Setup\",\"Path\",,\"C:\\IE\"\r\n\
+             [Names]\r\nTitle=\"%NAME% 5\"\r\nWhere=\"%49000%\\Plugins\"\r\n[Strings]\r\nNAME=\"Explorer\"\r\n",
+        )
+        .unwrap();
+        let mut p = Program::new();
+        let (file, install, names, title, place, none) = (p.text("C:\\IE5\\T.INF"), p.text("Install"), p.text("Names"), p.text("Title"), p.text("Where"), p.text("None"));
+        let (buffer, needed) = (0x6000, 0x800);
+        // No buffer: the size alone.
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, title, 0, 0, needed, 0]), S_OK);
+        assert_eq!(p.memory.read_u32(needed), Some(11));
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, title, buffer, 10, needed, 0]), 0x8007_007A);
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, title, buffer, 11, needed, 0]), S_OK);
+        assert_eq!(read_cstr(&mut p.memory, buffer), b"Explorer 5");
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), S_OK);
+        assert_eq!(read_cstr(&mut p.memory, buffer), b"C:\\IE\\Plugins");
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, none, buffer, 260, needed, 0]), 0x8007_0002);
+        let absent = p.text("C:\\IE5\\ABSENT.INF");
+        assert_eq!(p.call("TranslateInfString", &[absent, install, names, title, buffer, 260, needed, 0]), 0x8007_0002);
+    }
+
+    /// The helpers IE5's setup calls round its INFs: files out of a
+    /// cabinet (all, or those named), a file's version from its version
+    /// resource, a folder or a file deleted, and no restart asked for.
+    #[test]
+    fn files_come_out_of_a_cabinet_versions_are_read_and_folders_go() {
+        let drive = crate::win32::crt::TestDir::drive("advpack-files");
+        let root = drive.to_path_buf();
+        std::fs::create_dir_all(root.join("IE5")).unwrap();
+        std::fs::write(root.join("IE5/A.CAB"), cabinet(&[("one.txt", b"one"), ("two.txt", b"two"), ("three.txt", b"three")])).unwrap();
+        let mut p = Program::new();
+        // (cabinet, folder, flags, "file:file" or NULL, 0, 0)
+        let (cab, some, all, wanted) = (p.text("C:\\IE5\\A.CAB"), p.text("C:\\OUT\\SOME"), p.text("C:\\OUT\\ALL"), p.text("ONE.TXT:three.txt"));
+        assert_eq!(p.call("ExtractFiles", &[cab, some, 0, wanted, 0, 0]), S_OK);
+        assert_eq!(std::fs::read(root.join("OUT/SOME/one.txt")).unwrap(), b"one");
+        assert_eq!(std::fs::read(root.join("OUT/SOME/three.txt")).unwrap(), b"three");
+        assert!(!root.join("OUT/SOME/two.txt").exists());
+        assert_eq!(p.call("ExtractFiles", &[cab, all, 0, 0, 0, 0]), S_OK);
+        assert_eq!(std::fs::read(root.join("OUT/ALL/two.txt")).unwrap(), b"two");
+        let absent = p.text("C:\\IE5\\ABSENT.CAB");
+        assert_eq!(p.call("ExtractFiles", &[absent, all, 0, 0, 0, 0]), E_FAIL);
+
+        // VS_FIXEDFILEINFO: signature, structure version, then the file
+        // version's two DWORDs (5.0.2314.1003).
+        let mut dll = b"MZ......".to_vec();
+        for value in [0xFEEF_04BDu32, 0x0001_0000, 0x0005_0000, 0x090A_03EB] {
+            dll.extend_from_slice(&value.to_le_bytes());
+        }
+        std::fs::write(root.join("IE5/V.DLL"), dll).unwrap();
+        let (file, plain) = (p.text("C:\\IE5\\V.DLL"), p.text("C:\\IE5\\A.CAB"));
+        assert_eq!(p.call("GetVersionFromFile", &[file, 0x800, 0x804, 1]), S_OK);
+        assert_eq!((p.memory.read_u32(0x800), p.memory.read_u32(0x804)), (Some(0x0005_0000), Some(0x090A_03EB)));
+        // A file without one: 0.0; asked for the language: US English, 1252.
+        assert_eq!(p.call("GetVersionFromFileEx", &[plain, 0x800, 0x804, 1]), S_OK);
+        assert_eq!((p.memory.read_u32(0x800), p.memory.read_u32(0x804)), (Some(0), Some(0)));
+        assert_eq!(p.call("GetVersionFromFile", &[file, 0x800, 0x804, 0]), S_OK);
+        assert_eq!((p.memory.read_u32(0x800), p.memory.read_u32(0x804)), (Some(0x0409), Some(1252)));
+
+        // DelNode(path, flags) and its rundll32 form ("path,flags").
+        assert_eq!(p.call("DelNode", &[some, 0]), S_OK);
+        assert!(!root.join("OUT/SOME").exists());
+        let command = p.text("C:\\OUT\\ALL\\two.txt,1");
+        assert_eq!(p.call("DelNodeRunDLL32", &[0, 0, command, 0]), S_OK);
+        assert!(!root.join("OUT/ALL/two.txt").exists());
+        assert!(root.join("OUT/ALL/one.txt").exists());
+        assert_eq!(p.call("NeedRebootInit", &[]), 0);
+        assert_eq!(p.call("NeedReboot", &[0]), 0);
+    }
+}

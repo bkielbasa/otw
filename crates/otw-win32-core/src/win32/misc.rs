@@ -2049,6 +2049,69 @@ mod tests {
         }
     }
 
+    /// What Internet Explorer 5's setup leaves for the restart it asks
+    /// for: WININIT.INI's renames of the files that were in use, and
+    /// RunOnce commands. The restart carries out the renames, and takes
+    /// each RunOnce command away before it runs it (both views', #465),
+    /// so that nothing runs a second time.
+    #[test]
+    fn a_restart_carries_out_wininit_and_runs_runonce_of_both_views_once() {
+        const KEY: &str = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
+        let drive = crate::win32::crt::TestDir::drive("run-once");
+        let system = drive.join("WINDOWS/SYSTEM");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("MSHTML.DLL"), b"old").unwrap();
+        std::fs::write(system.join("MSHTML.TMP"), b"new").unwrap();
+        std::fs::write(system.join("GONE.TMP"), b"x").unwrap();
+        std::fs::write(
+            drive.join("WINDOWS/WININIT.INI"),
+            "[rename]\r\nC:\\WINDOWS\\SYSTEM\\MSHTML.DLL=C:\\WINDOWS\\SYSTEM\\MSHTML.TMP\r\nNUL=C:\\WINDOWS\\SYSTEM\\GONE.TMP\r\n",
+        )
+        .unwrap();
+        let view32 = crate::win32::registry::wow64_key(KEY);
+        assert!(view32.eq_ignore_ascii_case("HKEY_LOCAL_MACHINE\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\RunOnce"), "{view32}");
+        // (Programs that are not there: nothing starts, the commands go.)
+        crate::win32::registry::set_string(KEY, "Register", b"C:\\ABSENT\\REGISTER.EXE /s");
+        crate::win32::registry::set_string(KEY, "Another", b"C:\\ABSENT\\ANOTHER.EXE");
+        crate::win32::registry::set_string(&view32, "Burn", b"\"C:\\ABSENT\\BUNDLE.EXE\" /burn.runonce");
+        let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+        run_once(&ctx, &mut memory);
+        assert_eq!(std::fs::read(system.join("MSHTML.DLL")).unwrap(), b"new");
+        assert!(!system.join("MSHTML.TMP").exists());
+        assert!(!system.join("GONE.TMP").exists());
+        assert!(!drive.join("WINDOWS/WININIT.INI").exists());
+        assert!(drive.join("WINDOWS/WININIT.BAK").is_file());
+        assert!(crate::win32::registry::values(KEY).is_empty());
+        assert!(crate::win32::registry::values(&view32).is_empty());
+    }
+
+    /// ExitWindowsEx(EWX_REBOOT), as IE5's wizard calls it from Finish:
+    /// the restart is noted, and what waits for the next start runs with
+    /// the system's rights, so only for an elevated program (the legacy
+    /// user of a drive without accounts counts as one).
+    #[test]
+    fn only_an_elevated_programs_restart_runs_what_waits_for_the_next_start() {
+        use crate::win32::security::{Sid, Token};
+        const KEY: &str = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
+        const EWX_REBOOT: u32 = 2;
+        let _drive = crate::win32::crt::TestDir::drive("restart-run-once");
+        crate::win32::registry::set_string(KEY, "Register", b"C:\\ABSENT\\REGISTER.EXE");
+        let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+        ctx.shared.borrow_mut().token = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false);
+        assert_eq!(crate::win32::power::dispatch(&ctx, &mut memory, "ExitWindowsEx", &[EWX_REBOOT, 0]).unwrap().value, 1);
+        assert!(ctx.shared.borrow().restart_requested);
+        assert_eq!(crate::win32::registry::values(KEY).len(), 1, "an unelevated program's restart leaves it");
+        let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+        assert!(ctx.shared.borrow().token.elevated);
+        assert_eq!(crate::win32::power::dispatch(&ctx, &mut memory, "ExitWindowsEx", &[EWX_REBOOT, 0]).unwrap().value, 1);
+        assert!(ctx.shared.borrow().restart_requested);
+        assert!(crate::win32::registry::values(KEY).is_empty());
+        // Logging off restarts nothing.
+        let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+        assert_eq!(crate::win32::power::dispatch(&ctx, &mut memory, "ExitWindowsEx", &[0, 0]).unwrap().value, 1);
+        assert!(!ctx.shared.borrow().restart_requested);
+    }
+
     /// A 2x2 32-bit icon image: BITMAPINFOHEADER (height doubled for the
     /// mask), the colours bottom-up, then the AND mask.
     fn icon_dib() -> Vec<u8> {

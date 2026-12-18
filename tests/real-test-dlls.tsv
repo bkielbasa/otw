@@ -27,7 +27,6 @@ filedlg_guest	-	not traced (scripts/guests/filedlg.c, #740): the core only (comd
 firefox_start	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, com 6/3, crypto 30/3, dwrite 10417/74, gfx3d 6423/11, net 14430/40, shell 32/9
 headers_guest	otw-win32-comctl	not traced (scripts/guests/headers.c, #608): its header control and list view
 idlist_guest	-	not traced (scripts/guests/idlist.c, #663): shell32 ILCreateFromPathW, SHBindToParent, SHGetPathFromIDListW and IShellFolder in the core
-ie5_setup	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-msi,otw-win32-net,otw-win32-shell	com 268/14, comctl 20/5, crypto 32/4, msi 560/17, net 27/17, shell 6/6
 irfanview_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 irfanview_x64_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 libreoffice_setup	otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-net,otw-win32-shell	msiexec not traced (LibreOffice 26.8.3's MSI through the built-in msiexec, #482: Windows Installer's engine and its cabinet unpacking); soffice.exe/soffice.bin to the Start Center: dwrite 1145/41, gdiplus 1/1, net 6/3, shell 4/2

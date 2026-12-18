@@ -430,3 +430,137 @@ fn enumerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, method:
         _ => E_FAIL,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::nt6::testing::{read_wide, Sparse};
+
+    fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+        dispatch(ctx, memory, name, args).unwrap_or_else(|| panic!("{name}")).value
+    }
+
+    /// Internet Explorer 5's DLLs register their classes' categories as
+    /// they are registered at the restart (MSHTML's document is "safe for
+    /// scripting"), and its browser asks which classes have one:
+    /// ICatRegister writes Windows' registry layout and ICatInformation
+    /// and its enumerators read it back.
+    #[test]
+    fn categories_and_the_classes_that_have_them_are_kept_in_the_registry_and_read_back() {
+        let _drive = crate::win32::crt::TestDir::drive("catmgr");
+        let (ctx, mut m) = (ApiContext::default(), Sparse::new(4));
+        const OUT: u32 = 0x100;
+        const IID: u32 = 0x200;
+        const INFO: u32 = 0x1000;
+        const CLSID: u32 = 0x2000;
+        const SAFE: u32 = 0x2100;
+        const OTHER: u32 = 0x2110;
+        let clsid = shell::parse_guid("{25336920-03F9-11CF-8FD0-00AA00686F13}").unwrap();
+        let safe = shell::parse_guid("{7DD95801-9882-11CF-9FA9-00AA006C42C4}").unwrap();
+        let other = shell::parse_guid("{7DD95802-9882-11CF-9FA9-00AA006C42C4}").unwrap();
+        let _ = m.write_bytes(CLSID, &clsid);
+        let _ = m.write_bytes(SAFE, &safe);
+        let _ = m.write_bytes(OTHER, &other);
+
+        // One object, two interfaces: ICatInformation a pointer on.
+        assert_eq!(create(&ctx, &mut m, &IID_ICATREGISTER, OUT), S_OK);
+        let register = m.read_u32(OUT).unwrap();
+        assert_ne!(register, 0);
+        let _ = m.write_bytes(IID, &IID_ICATINFORMATION);
+        assert_eq!(call(&ctx, &mut m, "CatReg_QueryInterface", &[register, IID, OUT]), S_OK);
+        let information = m.read_u32(OUT).unwrap();
+        assert_eq!(information, register + 4);
+        let _ = m.write_bytes(IID, &IID_IENUMGUID);
+        assert_eq!(call(&ctx, &mut m, "CatInfo_QueryInterface", &[information, IID, OUT]), E_NOINTERFACE);
+        assert_eq!(m.read_u32(OUT), Some(0));
+        assert_eq!(create(&ctx, &mut m, &IID_IENUMGUID, OUT), E_NOINTERFACE);
+
+        // CATEGORYINFO { catid, lcid, szDescription[128] }.
+        let _ = m.write_bytes(INFO, &safe);
+        let _ = m.write_u32(INFO + 16, 0x409);
+        let _ = m.write_bytes(INFO + 20, &wide("Safe for scripting"));
+        assert_eq!(call(&ctx, &mut m, "CatReg_RegisterCategories", &[register, 1, INFO]), S_OK);
+        let category = "HKEY_CLASSES_ROOT\\Component Categories\\{7DD95801-9882-11CF-9FA9-00AA006C42C4}";
+        assert!(registry::query(category, "409").is_some());
+        assert_eq!(call(&ctx, &mut m, "CatReg_RegisterClassImplCategories", &[register, CLSID, 1, SAFE]), S_OK);
+        assert_eq!(call(&ctx, &mut m, "CatReg_RegisterClassReqCategories", &[register, CLSID, 1, OTHER]), S_OK);
+        let class = "HKEY_CLASSES_ROOT\\CLSID\\{25336920-03F9-11CF-8FD0-00AA00686F13}";
+        assert!(registry::key_exists(&format!("{class}\\Implemented Categories\\{{7DD95801-9882-11CF-9FA9-00AA006C42C4}}")));
+        assert!(registry::key_exists(&format!("{class}\\Required Categories\\{{7DD95802-9882-11CF-9FA9-00AA006C42C4}}")));
+
+        // The description: the locale's, or the one there is; none for a
+        // category nobody registered.
+        for lcid in [0x409, 0x415] {
+            assert_eq!(call(&ctx, &mut m, "CatInfo_GetCategoryDesc", &[information, SAFE, lcid, OUT]), S_OK);
+            let text = m.read_u32(OUT).unwrap();
+            assert_eq!(read_wide(&mut m, text), "Safe for scripting");
+        }
+        assert_eq!(call(&ctx, &mut m, "CatInfo_GetCategoryDesc", &[information, OTHER, 0x409, OUT]), CAT_E_CATIDNOEXIST);
+        assert_eq!(m.read_u32(OUT), Some(0));
+
+        // (class, implemented count and list, required count and list);
+        // a count of -1 is "any".
+        let any = u32::MAX;
+        assert_eq!(call(&ctx, &mut m, "CatInfo_IsClassOfCategories", &[information, CLSID, 1, SAFE, any, 0]), S_OK);
+        assert_eq!(call(&ctx, &mut m, "CatInfo_IsClassOfCategories", &[information, CLSID, 1, OTHER, any, 0]), S_FALSE);
+        assert_eq!(call(&ctx, &mut m, "CatInfo_IsClassOfCategories", &[information, CLSID, 1, SAFE, 0, 0]), S_FALSE, "it requires one the caller lacks");
+        assert_eq!(call(&ctx, &mut m, "CatInfo_IsClassOfCategories", &[information, CLSID, 1, SAFE, 1, OTHER]), S_OK);
+
+        // The enumerators: Next, Skip, Reset, Clone.
+        assert_eq!(call(&ctx, &mut m, "CatInfo_EnumImplCategoriesOfClass", &[information, CLSID, OUT]), S_OK);
+        let categories = m.read_u32(OUT).unwrap();
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Next", &[categories, 2, 0x3000, 0x310]), S_FALSE);
+        assert_eq!(m.read_u32(0x310), Some(1));
+        assert_eq!(m.read_bytes(0x3000, 16).unwrap(), safe);
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Reset", &[categories]), S_OK);
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Clone", &[categories, OUT]), S_OK);
+        let clone = m.read_u32(OUT).unwrap();
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Skip", &[categories, 1]), S_OK);
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Skip", &[categories, 1]), S_FALSE);
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Next", &[clone, 1, 0x3000, 0]), S_OK, "the clone is where the original was");
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Release", &[clone]), 0);
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Next", &[clone, 1, 0x3000, 0]), E_FAIL);
+        assert_eq!(call(&ctx, &mut m, "CatEnum_Release", &[categories]), 0);
+
+        // (A drive's registry may have classes and categories of its own.)
+        let all = |m: &mut Sparse, enumerator: u32, size: usize| {
+            let mut items = Vec::new();
+            while call(&ctx, m, "CatEnum_Next", &[enumerator, 1, 0x3000, 0x310]) == S_OK {
+                assert_eq!(m.read_u32(0x310), Some(1));
+                items.push(m.read_bytes(0x3000, size).unwrap());
+            }
+            assert_eq!(m.read_u32(0x310), Some(0));
+            items
+        };
+        assert_eq!(call(&ctx, &mut m, "CatInfo_EnumClassesOfCategories", &[information, 1, SAFE, any, 0, OUT]), S_OK);
+        let classes = m.read_u32(OUT).unwrap();
+        assert!(all(&mut m, classes, 16).contains(&clsid.to_vec()));
+        assert_eq!(call(&ctx, &mut m, "CatInfo_EnumClassesOfCategories", &[information, 1, OTHER, any, 0, OUT]), S_OK);
+        let classes = m.read_u32(OUT).unwrap();
+        assert!(!all(&mut m, classes, 16).contains(&clsid.to_vec()));
+
+        assert_eq!(call(&ctx, &mut m, "CatInfo_EnumCategories", &[information, 0x409, OUT]), S_OK);
+        let infos = m.read_u32(OUT).unwrap();
+        let infos = all(&mut m, infos, CATEGORYINFO_SIZE);
+        let info = infos.iter().find(|info| info[..16] == safe).expect("the category registered");
+        assert_eq!(info[16..20], 0x409u32.to_le_bytes());
+        let text: Vec<u16> = info[20..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        assert_eq!(String::from_utf16_lossy(&text), "Safe for scripting");
+
+        // Taken away again: the class's list goes with its last category.
+        assert_eq!(call(&ctx, &mut m, "CatReg_UnRegisterClassImplCategories", &[register, CLSID, 1, SAFE]), S_OK);
+        assert!(!registry::key_exists(&format!("{class}\\Implemented Categories")));
+        assert_eq!(call(&ctx, &mut m, "CatInfo_IsClassOfCategories", &[information, CLSID, 1, SAFE, any, 0]), S_FALSE);
+        assert_eq!(call(&ctx, &mut m, "CatReg_UnRegisterCategories", &[register, 1, SAFE]), S_OK);
+        assert!(!registry::key_exists(category));
+
+        // One reference count for both interfaces.
+        assert_eq!(call(&ctx, &mut m, "CatInfo_Release", &[information]), 1);
+        assert_eq!(call(&ctx, &mut m, "CatReg_Release", &[register]), 0);
+        assert_eq!(call(&ctx, &mut m, "CatReg_AddRef", &[register]), E_FAIL);
+    }
+}

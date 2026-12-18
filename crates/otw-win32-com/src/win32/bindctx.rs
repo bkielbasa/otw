@@ -249,3 +249,113 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     };
     Some(ApiOutcome::new(value, count))
 }
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::nt6::testing::{wide, Calls, Sparse};
+
+    const ADD_REF: u64 = 0x9001;
+    const RELEASE: u64 = 0x9002;
+
+    /// A program's COM object at `at`: its vtable's QueryInterface,
+    /// AddRef and Release.
+    fn object(memory: &mut Calls, at: u32) -> u32 {
+        let _ = memory.write_u32(at, at + 0x10);
+        for (index, function) in [0x9000u32, ADD_REF as u32, RELEASE as u32].into_iter().enumerate() {
+            let _ = memory.write_u32(at + 0x10 + index as u32 * 4, function);
+        }
+        at
+    }
+
+    /// The calls made of `function` on `object` since the last look.
+    fn made(memory: &mut Calls, function: u64, object: u32) -> usize {
+        let count = memory.calls.iter().filter(|(f, args)| *f == function && args.first() == Some(&u64::from(object))).count();
+        memory.calls.retain(|(f, args)| !(*f == function && args.first() == Some(&u64::from(object))));
+        count
+    }
+
+    /// Internet Explorer 5 opens a page through a URL moniker, which keeps
+    /// its binding callback in the bind context as a named parameter
+    /// (`_BSCB_Holder_`): the context holds a reference to each object it
+    /// is given, by a name whose case does not count, and lets them go
+    /// when they are revoked, replaced or it is released itself.
+    #[test]
+    fn a_bind_context_keeps_its_options_and_holds_its_objects_until_it_lets_go() {
+        let ctx = ApiContext::default();
+        let mut m = Calls::new(Sparse::new(4));
+        let call = |m: &mut Calls, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap_or_else(|| panic!("{name}")).value;
+        const OUT: u32 = 0x100;
+        const IID: u32 = 0x200;
+        const OPTIONS: u32 = 0x300;
+        const NAME: u32 = 0x400;
+        const UPPER: u32 = 0x500;
+        let context = create(&ctx, &mut m);
+        assert_ne!(context, 0);
+        let _ = m.write_bytes(IID, &IID_IBINDCTX);
+        assert_eq!(call(&mut m, "BindCtx_QueryInterface", &[context, IID, OUT]), S_OK);
+        assert_eq!(m.read_u32(OUT), Some(context));
+        assert_eq!(call(&mut m, "BindCtx_Release", &[context]), 1);
+        let _ = m.write_bytes(IID, &[0x7F; 16]);
+        assert_eq!(call(&mut m, "BindCtx_QueryInterface", &[context, IID, OUT]), E_NOINTERFACE);
+        assert_eq!(m.read_u32(OUT), Some(0));
+
+        // BIND_OPTS { cbStruct, grfFlags, grfMode, dwTickCountDeadline }:
+        // STGM_READWRITE to begin with; what is set comes back, as much
+        // as the caller's structure holds.
+        let _ = m.write_u32(OPTIONS, 16);
+        assert_eq!(call(&mut m, "BindCtx_GetBindOptions", &[context, OPTIONS]), S_OK);
+        assert_eq!([m.read_u32(OPTIONS + 4), m.read_u32(OPTIONS + 8), m.read_u32(OPTIONS + 12)], [Some(0), Some(2), Some(0)]);
+        for (index, value) in [16u32, 1, 0x12, 5000].into_iter().enumerate() {
+            let _ = m.write_u32(OPTIONS + index as u32 * 4, value);
+        }
+        assert_eq!(call(&mut m, "BindCtx_SetBindOptions", &[context, OPTIONS]), S_OK);
+        let _ = m.write_bytes(OPTIONS, &[0; 16]);
+        let _ = m.write_u32(OPTIONS, 12);
+        assert_eq!(call(&mut m, "BindCtx_GetBindOptions", &[context, OPTIONS]), S_OK);
+        assert_eq!([m.read_u32(OPTIONS + 4), m.read_u32(OPTIONS + 8), m.read_u32(OPTIONS + 12)], [Some(1), Some(0x12), Some(0)]);
+
+        // Named parameters.
+        let (first, second) = (object(&mut m, 0x5000), object(&mut m, 0x6000));
+        let _ = m.write_bytes(NAME, &wide("_BSCB_Holder_"));
+        let _ = m.write_bytes(UPPER, &wide("_bscb_holder_"));
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectParam", &[context, NAME, first]), S_OK);
+        assert_eq!(made(&mut m, ADD_REF, first), 1);
+        assert_eq!(call(&mut m, "BindCtx_GetObjectParam", &[context, UPPER, OUT]), S_OK);
+        assert_eq!(m.read_u32(OUT), Some(first));
+        assert_eq!(made(&mut m, ADD_REF, first), 1, "the caller gets a reference of its own");
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectParam", &[context, UPPER, second]), S_OK);
+        assert_eq!((made(&mut m, ADD_REF, second), made(&mut m, RELEASE, first)), (1, 1), "the one it replaces goes");
+        assert_eq!(call(&mut m, "BindCtx_RevokeObjectParam", &[context, NAME]), S_OK);
+        assert_eq!(made(&mut m, RELEASE, second), 1);
+        assert_eq!(call(&mut m, "BindCtx_RevokeObjectParam", &[context, NAME]), E_FAIL);
+        assert_eq!(call(&mut m, "BindCtx_GetObjectParam", &[context, NAME, OUT]), E_FAIL);
+        assert_eq!(m.read_u32(OUT), Some(0));
+        assert_eq!(call(&mut m, "BindCtx_EnumObjectParam", &[context, OUT]), E_NOTIMPL);
+
+        // Bound objects.
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectBound", &[context, 0]), E_INVALIDARG);
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectBound", &[context, first]), S_OK);
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectBound", &[context, second]), S_OK);
+        assert_eq!((made(&mut m, ADD_REF, first), made(&mut m, ADD_REF, second)), (1, 1));
+        assert_eq!(call(&mut m, "BindCtx_RevokeObjectBound", &[context, first]), S_OK);
+        assert_eq!(made(&mut m, RELEASE, first), 1);
+        assert_eq!(call(&mut m, "BindCtx_RevokeObjectBound", &[context, first]), 0x8004_01E9, "MK_E_NOTBOUND");
+        assert_eq!(call(&mut m, "BindCtx_ReleaseBoundObjects", &[context]), S_OK);
+        assert_eq!(made(&mut m, RELEASE, second), 1);
+
+        // The last release lets go of what it still holds, and it is gone.
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectParam", &[context, NAME, first]), S_OK);
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectBound", &[context, second]), S_OK);
+        assert_eq!(call(&mut m, "BindCtx_AddRef", &[context]), 2);
+        assert_eq!(call(&mut m, "BindCtx_Release", &[context]), 1);
+        assert_eq!((made(&mut m, RELEASE, first), made(&mut m, RELEASE, second)), (0, 0));
+        assert_eq!(call(&mut m, "BindCtx_Release", &[context]), 0);
+        assert_eq!((made(&mut m, RELEASE, first), made(&mut m, RELEASE, second)), (1, 1));
+        assert_eq!(call(&mut m, "BindCtx_AddRef", &[context]), E_FAIL);
+    }
+}

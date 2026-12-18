@@ -421,4 +421,87 @@ mod tests {
         assert_eq!(inf.fields(&inf.section("A").unwrap()[0]), ["HKCR", "CLSID\\{1}", "", "", "Say \"hi\""]);
         assert_eq!(inf.substitute("%11%\\X.DLL %% %UNKNOWN%"), "C:\\WINDOWS\\SYSTEM\\X.DLL % %UNKNOWN%");
     }
+
+    /// What Internet Explorer 5's setup needed of a section's registry
+    /// lists (its DLLs register from the INF in their REGINST resource,
+    /// MSHTML's document class among them): DelReg first, then AddReg,
+    /// with setupapi's flags.
+    #[test]
+    fn a_sections_delreg_then_addreg_write_the_registry_with_setupapis_flags() {
+        let _drive = crate::win32::crt::TestDir::drive("inf-registry");
+        const T: &str = "HKEY_LOCAL_MACHINE\\Software\\T";
+        registry::set("HKEY_CLASSES_ROOT\\CLSID\\{1}\\Old", "", 1, b"x");
+        registry::set(T, "Stale", 1, b"x");
+        registry::set(T, "Keep", 1, b"kept");
+        registry::set(T, "Del", 1, b"x");
+        let mut inf = Inf::parse(
+            "[Reg]\r\nDelReg=Gone\r\nAddReg=Classes, Values\r\n\
+             [Gone]\r\nHKCR,\"CLSID\\{1}\\Old\"\r\nHKLM,\"Software\\T\",\"Stale\"\r\n\
+             [Classes]\r\n\
+             HKCR,\"CLSID\\%CLSID%\\InprocServer32\",,,\"%_SYS_MOD_PATH%\"\r\n\
+             HKCR,\"CLSID\\%CLSID%\\InprocServer32\",\"ThreadingModel\",,\"Apartment\"\r\n\
+             [Values]\r\n\
+             HKLM,\"Software\\T\",\"Count\",0x10001,5\r\n\
+             HKLM,\"Software\\T\",\"Four\",0x10001,01,00,00,80\r\n\
+             HKLM,\"Software\\T\",\"Bytes\",1,01,02,ff\r\n\
+             HKLM,\"Software\\T\",\"List\",0x10000,\"a\",\"b\"\r\n\
+             HKLM,\"Software\\T\",\"List\",0x10008,\"c\"\r\n\
+             HKLM,\"Software\\T\",\"Path\",0x20000,\"%%SystemRoot%%\\x\"\r\n\
+             HKLM,\"Software\\T\",\"Keep\",2,\"new\"\r\n\
+             HKLM,\"Software\\T\",\"Absent\",0x20,\"x\"\r\n\
+             HKLM,\"Software\\T\",\"Del\",4\r\n\
+             HKLM,\"Software\\T\\Sub\"\r\n\
+             [Strings]\r\nCLSID=\"{25336920-03F9-11CF-8FD0-00AA00686F13}\"\r\n",
+        );
+        // RegInstall's own strings: where the DLL is.
+        inf.define("_SYS_MOD_PATH", "C:\\WINDOWS\\SYSTEM\\MSHTML.DLL");
+        inf.install_registry("Reg");
+        let server = "HKEY_CLASSES_ROOT\\CLSID\\{25336920-03F9-11CF-8FD0-00AA00686F13}\\InprocServer32";
+        assert_eq!(registry::query(server, ""), Some((1, b"C:\\WINDOWS\\SYSTEM\\MSHTML.DLL".to_vec())));
+        assert_eq!(registry::query(server, "ThreadingModel"), Some((1, b"Apartment".to_vec())));
+        assert!(!registry::key_exists("HKEY_CLASSES_ROOT\\CLSID\\{1}\\Old"), "DelReg without a value name: the key");
+        assert_eq!(registry::query(T, "Stale"), None, "DelReg with one: the value");
+        assert_eq!(registry::query(T, "Count"), Some((4, 5u32.to_le_bytes().to_vec())));
+        assert_eq!(registry::query(T, "Four"), Some((4, vec![1, 0, 0, 0x80])), "a DWORD as four hex bytes");
+        assert_eq!(registry::query(T, "Bytes"), Some((3, vec![1, 2, 0xFF])));
+        assert_eq!(registry::query(T, "List"), Some((7, b"a\0b\0c\0".to_vec())), "FLG_ADDREG_APPEND adds to the list (read back without its last terminator)");
+        assert_eq!(registry::query(T, "Path"), Some((2, b"%SystemRoot%\\x".to_vec())));
+        assert_eq!(registry::query(T, "Keep"), Some((1, b"kept".to_vec())), "FLG_ADDREG_NOCLOBBER");
+        assert_eq!(registry::query(T, "Absent"), None, "FLG_ADDREG_OVERWRITEONLY");
+        assert_eq!(registry::query(T, "Del"), None, "FLG_ADDREG_DELVAL");
+        assert!(registry::key_exists("HKEY_LOCAL_MACHINE\\Software\\T\\Sub"), "a line with no value: the key alone");
+    }
+
+    /// The copy lists of IE5's component INFs: a list's files with the
+    /// names they have in the source, `@file`, where a list goes
+    /// (`[DestinationDirs]`, with a custom folder read from the registry
+    /// or its default), and the command sections.
+    #[test]
+    fn copy_lists_their_destinations_and_command_sections() {
+        let _drive = crate::win32::crt::TestDir::drive("inf-copy");
+        let mut inf = Inf::parse(
+            "[Install]\r\nCopyFiles=Sys.Files, @readme.txt\r\nCustomDestination=Dirs\r\nRunPostSetupCommands=Cmds\r\n\
+             [Dirs]\r\n49000=IE.Dir,5\r\n\
+             [IE.Dir]\r\nHKLM,\"Software\\T\\Setup\",\"Path\",,\"C:\\Program Files\\Internet Explorer\"\r\n\
+             [DestinationDirs]\r\nSys.Files=11\r\nApp.Files=49000,Plugins\r\nDefaultDestDir=10\r\n\
+             [Sys.Files]\r\nshdocvw.dll\r\niexplore.exe,iexplore.ex_\r\n,skipped\r\n\
+             [Cmds]\r\nrundll32.exe advpack.dll,DelNodeRunDLL32 \"%10%\\TEMP\\x\",1\r\n",
+        );
+        assert_eq!(inf.directive("Install", "CopyFiles"), ["Sys.Files", "@readme.txt"]);
+        assert_eq!(
+            inf.copy_list("Sys.Files"),
+            [("shdocvw.dll".to_string(), "shdocvw.dll".to_string()), ("iexplore.exe".into(), "iexplore.ex_".into())]
+        );
+        assert_eq!(inf.copy_list("@readme.txt"), [("readme.txt".to_string(), "readme.txt".to_string())]);
+        assert_eq!(inf.destination("Sys.Files").as_deref(), Some("C:\\WINDOWS\\SYSTEM"));
+        assert_eq!(inf.destination("@readme.txt").as_deref(), Some("C:\\WINDOWS"), "DefaultDestDir");
+        // The custom folder: its default while the registry does not say.
+        inf.apply_custom_destinations("Install");
+        assert_eq!(inf.destination("App.Files").as_deref(), Some("C:\\Program Files\\Internet Explorer\\Plugins"));
+        registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, b"D:\\IE");
+        inf.apply_custom_destinations("Install");
+        assert_eq!(inf.destination("App.Files").as_deref(), Some("D:\\IE\\Plugins"));
+        // A command keeps its commas.
+        assert_eq!(inf.directive_lines("Install", "RunPostSetupCommands"), ["rundll32.exe advpack.dll,DelNodeRunDLL32 C:\\WINDOWS\\TEMP\\x,1"]);
+    }
 }
