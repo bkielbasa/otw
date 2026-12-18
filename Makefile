@@ -38,8 +38,8 @@ os:
 test:
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))")
 
-# The pre-release check (#893): the six whole-program tests that stayed
-# (Firefox starting, VLC playing, LibreOffice's installer, Notepad++, a .NET
+# The pre-release check (#893): the eight whole-program tests that stayed
+# (Firefox starting, 64- and 32-bit, its installer, VLC playing, LibreOffice's installer, Notepad++, a .NET
 # WinForms program, ILSpy) under the emulated CPU. Slow: run before a release,
 # not for every change; what each needs is pinned by unit tests.
 test-release:
