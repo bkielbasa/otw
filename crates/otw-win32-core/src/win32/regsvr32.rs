@@ -217,8 +217,25 @@ pub fn dlls_named(line: &str) -> Vec<String> {
     parse(arguments(line)).map(|command| command.dlls).unwrap_or_default()
 }
 
+/// Whether the DLL at `dll` is built for Windows NT (`unicode::needs_nt`:
+/// its header asks for Windows 2000 or later, or it imports what only NT
+/// has).
+fn built_for_nt(ctx: &ApiContext, dll: &str) -> bool {
+    crate::win32::crt::host_path_in(ctx, dll.as_bytes())
+        .and_then(|host| std::fs::read(host).ok())
+        .and_then(|bytes| crate::kernel::pe::PeImage::parse(bytes).ok())
+        .is_some_and(|image| crate::win32::unicode::needs_nt(&image))
+}
+
 /// Register (or unregister) one DLL in this process.
 fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, command: &Command, calls: &[&'static str]) -> Outcome {
+    // A 32-bit DLL built for Windows NT is registered by NT's 32-bit
+    // regsvr32, under WOW64: it is told Windows 10 and sees the 32-bit
+    // view of the registry (its CLSIDs go to `Classes\WOW6432Node`, #681),
+    // not Windows 95's one view.
+    if memory.ptr_size() == 4 && !ctx.shared.borrow().needs_nt && built_for_nt(ctx, dll) {
+        ctx.shared.borrow_mut().needs_nt = true;
+    }
     // (LOAD_WITH_ALTERED_SEARCH_PATH: its own folder first.)
     let module = match crate::win32::module::load_library(ctx, memory, dll, 8) {
         Ok(module) => module,
@@ -306,6 +323,36 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_dll_built_for_windows_nt_is_registered_as_windows_nt_s_regsvr32_does() {
+        // LibreOffice's spsupp_x86.dll (#681): built for Windows NT, its
+        // CLSIDs written by a 32-bit regsvr32 belong in the 32-bit view.
+        let root = crate::win32::crt::TestDir::drive("regsvr32-nt").kept();
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        let old = crate::kernel::resources::testing::image_with(false, &[]);
+        let mut nt = old.clone();
+        let pe = u32::from_le_bytes(nt[0x3C..0x40].try_into().unwrap()) as usize;
+        // MajorSubsystemVersion 6.
+        nt[pe + 24 + 48..pe + 24 + 50].copy_from_slice(&6u16.to_le_bytes());
+        std::fs::write(root.join("lib").join("old.dll"), &old).unwrap();
+        std::fs::write(root.join("lib").join("nt.dll"), &nt).unwrap();
+        let ctx = ApiContext::default();
+        assert!(built_for_nt(&ctx, "C:\\lib\\nt.dll"));
+        assert!(!built_for_nt(&ctx, "C:\\lib\\old.dll"), "a Windows 95 one");
+        assert!(!built_for_nt(&ctx, "C:\\lib\\none.dll"), "not there");
+        // Its registration runs as Windows NT's: the process needs NT
+        // from then on (whether the DLL then loads or not).
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let command = parse("/s C:\\lib\\nt.dll").unwrap();
+        let _ = register(&ctx, &mut memory, "C:\\lib\\nt.dll", &command, &calls(&command));
+        assert!(ctx.shared.borrow().needs_nt);
+        let ctx = ApiContext::default();
+        let _ = register(&ctx, &mut memory, "C:\\lib\\old.dll", &command, &calls(&command));
+        assert!(!ctx.shared.borrow().needs_nt, "a Windows 95 DLL's: Windows 95's");
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn the_arguments_come_after_the_program() {

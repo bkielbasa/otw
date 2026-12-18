@@ -184,6 +184,23 @@ fn libreoffice_installs_through_msiexec_and_shows_its_start_center() {
     assert!(cached.len() == 1 && cached[0] < 50 << 20, "the cached package: {cached:?}");
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     assert!(apps.iter().any(|a| a.name.starts_with("LibreOffice")), "not listed in Apps: {apps:?}");
+    // The deferred reg_dlls ran regsvr32 on the SharePoint support DLLs
+    // (#673), whose DllRegisterServer imports OLEAUT32's LoadTypeLib and
+    // RegisterTypeLib by ordinal (#681): both registered. Their type
+    // library (SYS_WIN64 in both DLLs) names the 64-bit one, registered
+    // last; the 32-bit one's class is in the 32-bit view.
+    let text = |path: &str| {
+        otw_vm::win32::registry::query(path, "").map(|(_, data)| String::from_utf8_lossy(&data).trim_end_matches('\0').to_string())
+    };
+    let classes = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+    let program_dir = "C:\\Program Files\\LibreOffice\\program";
+    let typelib = format!("{classes}\\TypeLib\\{{580411ED-80EC-4834-BA1F-2EB07A49C80B}}\\0.1");
+    assert_eq!(text(&typelib).as_deref(), Some("LibreOffice SharePoint Client Support Type Library v.0.1"));
+    assert_eq!(text(&format!("{typelib}\\409\\win64")), Some(format!("{program_dir}\\spsupp_x64.dll")));
+    let class = "CLSID\\{F1924D0C-9B35-4A46-BCDE-CFEF2CE67A17}\\InprocServer32";
+    assert_eq!(text(&format!("{classes}\\{class}")), Some(format!("{program_dir}\\spsupp_x64.dll")));
+    assert_eq!(text(&format!("{classes}\\WOW6432Node\\{class}")), Some(format!("{program_dir}\\spsupp_x86.dll")));
+    assert_eq!(text(&format!("{classes}\\LOSPSupport.OpenDocuments\\CurVer")).as_deref(), Some("LOSPSupport.OpenDocuments.5"));
 
     // LibreOffice starts and shows its Start Center (#482). On the way:
     // mergedlo.dll imports from 81 DLLs; soffice.bin's pipe thread waits
