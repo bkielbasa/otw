@@ -21,6 +21,7 @@ the templates in `_layouts/` and `_includes/`.
 
 - [lstrcmpW("a", "B") is -1: how Windows' CompareString orders text](2026-12-18-how-comparestring-orders-text.md) (#700)
 - [A drop that outlives its file: why IDropTarget::Drop has to finish before it returns](2026-12-18-a-drop-that-outlives-its-file.md) (#662, #664, #665)
+- [How Firefox knows it was restored: SWP_FRAMECHANGED, not WM_SIZE, and the thread a window procedure runs on](2026-12-18-how-firefox-knows-it-was-restored.md) (#683)
 - [DHCP options QEMU's user network cannot send, and the filters that run backwards](2026-12-17-dhcp-options-qemu-cannot-send.md) (#528, #637, #638)
 - [End task on a thread stuck in kernel code: rewriting the timer interrupt's return address](2026-12-17-stopping-a-thread-from-the-timer-interrupt.md) (#572)
 - [Saved as vlc.exe: two NSIS installers that "fail" silently because of how they were run](2026-12-17-an-installer-named-vlc-exe.md) (#578, #579)
