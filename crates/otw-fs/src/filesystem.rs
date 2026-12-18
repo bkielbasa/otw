@@ -42,6 +42,10 @@ pub struct FsEntry {
     pub size: u64,
     /// When it was last written (Unix seconds; 0: not known).
     pub modified: u64,
+    /// When it was made (Unix milliseconds; 0: not known).
+    pub created_ms: u64,
+    /// When it was last opened (Unix seconds; 0: not known).
+    pub accessed: u64,
 }
 
 /// What went wrong, as far as a program can tell.
@@ -130,6 +134,11 @@ pub trait FileSystem: Send + Sync {
     fn create_dir(&self, path: &str) -> Result<(), FsError>;
     fn remove(&self, path: &str) -> Result<(), FsError>;
     fn rename(&self, from: &str, to: &str) -> Result<(), FsError>;
+    /// Set the entry's times (Unix milliseconds; None leaves one), as far
+    /// as the file system keeps them.
+    fn set_times(&self, path: &str, _created_ms: Option<u64>, _accessed_ms: Option<u64>, _written_ms: Option<u64>) -> Result<(), FsError> {
+        Err(FsError { kind: FsErrorKind::Other, message: format!("setting the times of {path} is not supported on {}", self.kind()) })
+    }
 }
 
 impl FileSystem for Fat32FileSystem {
@@ -153,7 +162,7 @@ impl FileSystem for Fat32FileSystem {
         Ok(Fat32FileSystem::list(self, path)?
             .into_iter()
             .filter(|e| e.name != "." && e.name != "..")
-            .map(|e| FsEntry { directory: e.is_directory(), size: e.size as u64, modified: e.modified, name: e.name, short_name: e.short_name })
+            .map(fat32_entry)
             .collect())
     }
 
@@ -162,8 +171,7 @@ impl FileSystem for Fat32FileSystem {
         if parts.is_empty() {
             return Ok(FsEntry { directory: true, ..FsEntry::default() });
         }
-        let e = self.entry(path)?;
-        Ok(FsEntry { directory: e.is_directory(), size: e.size as u64, modified: e.modified, name: e.name, short_name: e.short_name })
+        Ok(fat32_entry(self.entry(path)?))
     }
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError> {
@@ -185,10 +193,26 @@ impl FileSystem for Fat32FileSystem {
     fn rename(&self, from: &str, to: &str) -> Result<(), FsError> {
         Ok(Fat32FileSystem::rename(self, from, to)?)
     }
+
+    fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> Result<(), FsError> {
+        Ok(Fat32FileSystem::set_times(self, path, created_ms, accessed_ms, written_ms)?)
+    }
+}
+
+fn fat32_entry(e: crate::fat32::Fat32Entry) -> FsEntry {
+    FsEntry {
+        directory: e.is_directory(),
+        size: e.size as u64,
+        modified: e.modified,
+        created_ms: e.created_ms,
+        accessed: e.accessed,
+        name: e.name,
+        short_name: e.short_name,
+    }
 }
 
 fn ntfs_entry(e: crate::ntfs::NtfsEntry) -> FsEntry {
-    FsEntry { directory: e.directory, size: e.size, modified: e.modified, name: e.name, short_name: e.short_name }
+    FsEntry { directory: e.directory, size: e.size, modified: e.modified, name: e.name, short_name: e.short_name, ..FsEntry::default() }
 }
 
 impl FileSystem for NtfsFileSystem {
@@ -329,6 +353,21 @@ mod tests {
         assert_eq!(fs.label(), "OTW NTFS");
         check(fs.as_ref());
         assert!(mount(Arc::new(MemoryVolume::new(vec![0u8; 4096]))).is_err());
+    }
+
+    #[test]
+    fn times_set_through_the_interface_are_listed_where_the_file_system_keeps_them() {
+        let fat = mount(Arc::new(MemoryVolume::new(crate::fat32::tests::test_image()))).unwrap();
+        fat.write_file("/A.TXT", b"a").unwrap();
+        fat.set_times("/A.TXT", Some(981_173_107_890), Some(1_015_250_000_000), Some(1_049_522_828_500)).unwrap();
+        let entry = fat.info("/A.TXT").unwrap();
+        assert_eq!((entry.created_ms, entry.accessed, entry.modified), (981_173_107_890, 1_015_200_000, 1_049_522_830));
+        assert_eq!(fat.list("/").unwrap().into_iter().find(|e| e.name == "A.TXT").unwrap(), entry);
+        // NTFS here keeps no times that can be set yet.
+        let ntfs = crate::ntfs::tests::mounted(crate::ntfs::tests::Format::default()).0.image();
+        let ntfs = mount(Arc::new(MemoryVolume::new(ntfs))).unwrap();
+        ntfs.write_file("/a.txt", b"a").unwrap();
+        assert_eq!(ntfs.set_times("/a.txt", None, None, Some(1)).unwrap_err().kind, FsErrorKind::Other);
     }
 
     #[test]

@@ -109,6 +109,10 @@ pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
 #[derive(Clone, Debug)]
 pub struct Metadata {
     info: super::FileInfo,
+    /// An open file's path: its times are looked up on its drive when
+    /// asked for (not on every size asked), and whether its handles wrote
+    /// to it since it was written back (then it was modified now).
+    times_of: Option<(String, bool)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,14 +159,28 @@ impl Metadata {
     pub fn file_type(&self) -> FileType {
         FileType { directory: self.info.directory }
     }
+    /// Modified, made, last opened (seconds, milliseconds, seconds since
+    /// 1970); one the drive does not say: the modification time.
+    fn times(&self) -> (u64, u64, u64) {
+        let (mut modified, created_ms, accessed) = match &self.times_of {
+            Some((path, _)) => system().info(path).map_or((self.info.modified, 0, 0), |i| (i.modified, i.created_ms, i.accessed)),
+            None => (self.info.modified, self.info.created_ms, self.info.accessed),
+        };
+        if self.times_of.as_ref().is_some_and(|(_, dirty)| *dirty) {
+            modified = system().unix_time();
+        }
+        let created_ms = if created_ms == 0 { modified * 1000 } else { created_ms };
+        let accessed = if accessed == 0 { modified } else { accessed };
+        (modified, created_ms, accessed)
+    }
     pub fn modified(&self) -> io::Result<SystemTime> {
-        Ok(SystemTime::from_unix(self.info.modified))
+        Ok(SystemTime::from_unix(self.times().0))
     }
     pub fn created(&self) -> io::Result<SystemTime> {
-        self.modified()
+        Ok(SystemTime::from_unix_ms(self.times().1))
     }
     pub fn accessed(&self) -> io::Result<SystemTime> {
-        self.modified()
+        Ok(SystemTime::from_unix(self.times().2))
     }
     pub fn permissions(&self) -> Permissions {
         Permissions { readonly: false }
@@ -175,7 +193,7 @@ pub fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     if let Some(shared) = OPEN.get(text(&path)) {
         info.size = shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).data.len() as u64;
     }
-    Ok(Metadata { info })
+    Ok(Metadata { info, times_of: None })
 }
 
 /// `components` below `directory` as the drive spells them, in one walk
@@ -207,7 +225,7 @@ impl DirEntry {
         self.info.name.clone().into()
     }
     pub fn metadata(&self) -> io::Result<Metadata> {
-        Ok(Metadata { info: self.info.clone() })
+        Ok(Metadata { info: self.info.clone(), times_of: None })
     }
     pub fn file_type(&self) -> io::Result<FileType> {
         Ok(FileType { directory: self.info.directory })
@@ -237,6 +255,33 @@ pub fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
             .collect::<Vec<_>>()
             .into_iter(),
     ))
+}
+
+/// Times to set on a file (`File::set_times`); one not set is left.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FileTimes {
+    accessed: Option<SystemTime>,
+    modified: Option<SystemTime>,
+    created: Option<SystemTime>,
+}
+
+impl FileTimes {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn set_accessed(mut self, time: SystemTime) -> Self {
+        self.accessed = Some(time);
+        self
+    }
+    pub fn set_modified(mut self, time: SystemTime) -> Self {
+        self.modified = Some(time);
+        self
+    }
+    /// (std has it on Windows and macOS, as an extension.)
+    pub fn set_created(mut self, time: SystemTime) -> Self {
+        self.created = Some(time);
+        self
+    }
 }
 
 /// An open file: its contents in memory, shared with the file's other
@@ -287,18 +332,40 @@ impl File {
     pub fn options() -> OpenOptions {
         OpenOptions::new()
     }
+    /// As long as its handles have made it; its times the drive's
+    /// (looked up when asked for), modified now if written to and not
+    /// yet written back.
     pub fn metadata(&self) -> io::Result<Metadata> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
-        let size = file.contents().data.len() as u64;
+        let (size, dirty) = {
+            let contents = file.contents();
+            (contents.data.len() as u64, contents.dirty)
+        };
         Ok(Metadata {
             info: super::FileInfo {
                 name: file.path.file_name().map(|n| n.to_string_lossy().into()).unwrap_or_default(),
                 directory: file.directory,
                 size,
                 modified: system().unix_time(),
-                short_name: String::new(),
+                ..super::FileInfo::default()
             },
+            times_of: Some((file.path.as_str().into(), dirty)),
         })
+    }
+    /// Set the file's times on its drive (`FileTimes`): what its handles
+    /// wrote is written back first, so a later write-back does not stamp
+    /// it again.
+    pub fn set_times(&self, times: FileTimes) -> io::Result<()> {
+        let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
+        file.flush()?;
+        let ms = |time: Option<SystemTime>| time.map(|t| t.unix_ms());
+        system()
+            .set_times(file.path.as_str(), ms(times.created), ms(times.accessed), ms(times.modified))
+            .then_some(())
+            .ok_or_else(|| Error::from(ErrorKind::Unsupported))
+    }
+    pub fn set_modified(&self, time: SystemTime) -> io::Result<()> {
+        self.set_times(FileTimes::new().set_modified(time))
     }
     pub fn set_len(&self, size: u64) -> io::Result<()> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);

@@ -168,6 +168,38 @@ pub(super) fn fat_time(unix: u64) -> (u16, u16) {
     (date, time)
 }
 
+/// A short entry's creation time (Unix milliseconds, to its 10 ms) and
+/// last access date (Unix time of that day's midnight); 0 for one not
+/// said.
+pub(super) fn entry_times(raw: &[u8]) -> (u64, u64) {
+    let field = |at: usize| u16::from_le_bytes([raw[at], raw[at + 1]]);
+    let created = unix_time(field(16), field(14));
+    // (The creation time's 10 ms units past its even second: 0 to 199.)
+    let created_ms = if created == 0 { 0 } else { created * 1000 + u64::from(raw[13].min(199)) * 10 };
+    (created_ms, unix_time(field(18), 0))
+}
+
+/// FAT's own times for the ones Windows' FAT driver (fastfat) stores, from
+/// Unix milliseconds: the last write time rounded up to its 2 seconds
+/// (FatNtTimeToFatTime with rounding), the creation time down to its
+/// 10 ms (date, time and the 10 ms units past an even second), the last
+/// access time's date alone. Before 1980 is 1980-01-01.
+pub(super) fn fat_write_time(ms: u64) -> (u16, u16) {
+    fat_time(ms.div_ceil(2000) * 2)
+}
+
+pub(super) fn fat_creation_time(ms: u64) -> (u16, u16, u8) {
+    let seconds = ms / 1000;
+    let (date, time) = fat_time(seconds);
+    // (Clamped to 1980 or 2107: no part-second past it.)
+    let tenths = if unix_time(date, time) == seconds - seconds % 2 { (seconds % 2 * 100 + ms % 1000 / 10) as u8 } else { 0 };
+    (date, time, tenths)
+}
+
+pub(super) fn fat_access_date(ms: u64) -> u16 {
+    fat_time(ms / 1000).0
+}
+
 /// Characters a short name may hold besides letters and digits.
 const SHORT_EXTRA: &[u8] = b"$%'-_@~`!(){}^#&";
 
@@ -737,6 +769,36 @@ impl Fat32FileSystem {
         Ok(())
     }
 
+    /// Set the times of the file or directory at `path` (Unix
+    /// milliseconds; None leaves one as it is) in its directory entry, as
+    /// FAT keeps them (`fat_write_time`, `fat_creation_time`,
+    /// `fat_access_date`). The root has no entry, and no times to set.
+    pub fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> Result<(), Fat32Error> {
+        let state = self.lock_writer()?;
+        if normalize_path(path).is_empty() {
+            return Ok(());
+        }
+        let found = self.find(path)?;
+        let chain = self.cluster_chain(found.parent)?;
+        let mut short = self.read_slot(&chain, found.place.slot)?;
+        if let Some(ms) = created_ms {
+            let (date, time, tenths) = fat_creation_time(ms);
+            short[13] = tenths;
+            short[14..16].copy_from_slice(&time.to_le_bytes());
+            short[16..18].copy_from_slice(&date.to_le_bytes());
+        }
+        if let Some(ms) = accessed_ms {
+            short[18..20].copy_from_slice(&fat_access_date(ms).to_le_bytes());
+        }
+        if let Some(ms) = written_ms {
+            let (date, time) = fat_write_time(ms);
+            short[22..24].copy_from_slice(&time.to_le_bytes());
+            short[24..26].copy_from_slice(&date.to_le_bytes());
+        }
+        self.write_slots(&state, &chain, found.place.slot, &[short])?;
+        self.volume.flush()
+    }
+
     /// Make a directory at `path` (its parent must be there).
     pub fn create_dir(&self, path: &str) -> Result<(), Fat32Error> {
         let mut state = self.lock_writer()?;
@@ -937,6 +999,66 @@ mod tests {
         assert_eq!(unix_time(date, time), unix);
         assert_eq!(fat_time(0), (0x21, 0));
         assert_eq!(unix_time(0x21, 0), 315_532_800);
+    }
+
+    #[test]
+    fn times_are_kept_as_windows_fat_driver_keeps_them() {
+        // 2026-11-27 13:45:57.123 UTC.
+        let ms = 1_795_787_157_123;
+        // The write time rounded up to its 2 seconds: 13:45:58.
+        assert_eq!(fat_write_time(ms), fat_time(1_795_787_158));
+        assert_eq!(fat_write_time(1_795_787_158_000), fat_time(1_795_787_158), "an even second stays");
+        assert_eq!(fat_write_time(1_795_787_158_001), fat_time(1_795_787_160));
+        // The creation time down to 10 ms: 13:45:56 and 112 units of 10 ms.
+        let (date, time, tenths) = fat_creation_time(ms);
+        assert_eq!((date, time), fat_time(1_795_787_156));
+        assert_eq!(tenths, 112);
+        assert_eq!(fat_creation_time(1_795_787_156_999).2, 99);
+        // The access time: its day.
+        assert_eq!(fat_access_date(ms), fat_time(1_795_787_157).0);
+        assert_eq!(unix_time(fat_access_date(ms), 0), 1_795_737_600);
+        // Before FAT's 1980: 1980-01-01, no part-second.
+        assert_eq!(fat_creation_time(5_000), (0x21, 0, 0));
+        // Read back from an entry.
+        let mut raw = [0u8; 32];
+        raw[13] = tenths;
+        raw[14..16].copy_from_slice(&time.to_le_bytes());
+        raw[16..18].copy_from_slice(&date.to_le_bytes());
+        raw[18..20].copy_from_slice(&fat_access_date(ms).to_le_bytes());
+        assert_eq!(entry_times(&raw), (1_795_787_157_120, 1_795_737_600));
+        assert_eq!(entry_times(&[0u8; 32]), (0, 0), "no times said");
+    }
+
+    #[test]
+    fn set_times_writes_a_files_and_a_directorys_entry() {
+        let (volume, mut fs) = writable(test_image());
+        fs.set_clock(|| 1_795_787_158);
+        fs.write_file("/Documents/Extracted file.txt", b"7-Zip wrote this").unwrap();
+        // 2001-02-03 04:05:07.890, 2002-03-04 (any hour), 2003-04-05 06:07:08.5.
+        let created = 981_173_107_890;
+        let accessed = 1_015_250_000_000;
+        let written = 1_049_522_828_500;
+        fs.set_times("/Documents/extracted FILE.txt", Some(created), Some(accessed), Some(written)).unwrap();
+        let entry = fs.entry("/Documents/Extracted file.txt").unwrap();
+        assert_eq!(entry.created_ms, 981_173_107_890);
+        assert_eq!(entry.accessed, 1_015_200_000);
+        assert_eq!(entry.modified, 1_049_522_830, "rounded up to its 2 seconds");
+        assert_eq!(entry.size, 16, "the rest of the entry as it was");
+        assert_eq!(fs.read_file("/Documents/Extracted file.txt").unwrap(), b"7-Zip wrote this");
+        // None leaves a time; the volume holds it when mounted again.
+        fs.set_times("/Documents/Extracted file.txt", None, None, Some(1_100_000_000_000)).unwrap();
+        let again = Fat32FileSystem::new(volume.image()).unwrap();
+        let listed = again.list("/Documents").unwrap().into_iter().find(|e| e.name == "Extracted file.txt").unwrap();
+        assert_eq!((listed.created_ms, listed.accessed, listed.modified), (981_173_107_890, 1_015_200_000, 1_100_000_000));
+        // A directory's entry; the root has none (nothing to set).
+        fs.create_dir("/Documents/Folder").unwrap();
+        fs.set_times("/Documents/Folder", Some(created), None, Some(written)).unwrap();
+        let folder = fs.entry("/Documents/Folder").unwrap();
+        assert_eq!((folder.created_ms, folder.modified), (981_173_107_890, 1_049_522_830));
+        assert_eq!(fs.set_times("/", Some(created), None, None), Ok(()));
+        assert!(matches!(fs.set_times("/Documents/None.txt", None, None, Some(written)), Err(Fat32Error::NotFound(_))));
+        let read_only = Fat32FileSystem::new(test_image()).unwrap();
+        assert_eq!(read_only.set_times("/HELLO.TXT", None, None, Some(written)), Err(Fat32Error::ReadOnly));
     }
 
     #[test]

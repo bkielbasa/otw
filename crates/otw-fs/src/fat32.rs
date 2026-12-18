@@ -132,6 +132,12 @@ pub struct Fat32Entry {
     pub size: u32,
     /// When it was last written (Unix time; 0: not said).
     pub modified: u64,
+    /// When it was made (Unix time in milliseconds, to FAT's 10 ms; 0:
+    /// not said).
+    pub created_ms: u64,
+    /// The day it was last opened (Unix time of its midnight; 0: not
+    /// said): FAT keeps a date only.
+    pub accessed: u64,
 }
 
 impl Fat32Entry {
@@ -578,6 +584,8 @@ impl Fat32FileSystem {
             cluster,
             size: 0,
             modified: 0,
+            created_ms: 0,
+            accessed: 0,
         };
         for (index, component) in components.iter().enumerate() {
             let entries = self.read_directory_at(cluster)?;
@@ -699,6 +707,7 @@ impl Fat32FileSystem {
                     u16::from_le_bytes([raw[24], raw[25]]),
                     u16::from_le_bytes([raw[22], raw[23]]),
                 );
+                let (created_ms, accessed) = write::entry_times(raw);
                 entries.push((
                     Fat32Entry {
                         name,
@@ -707,6 +716,8 @@ impl Fat32FileSystem {
                         cluster: cluster_low | (cluster_high << 16),
                         size: u32::from_le_bytes([raw[28], raw[29], raw[30], raw[31]]),
                         modified,
+                        created_ms,
+                        accessed,
                     },
                     write::Place { slot: index, lfn_slots },
                 ));

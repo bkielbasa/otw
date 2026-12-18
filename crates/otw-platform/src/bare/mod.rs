@@ -23,6 +23,12 @@ pub struct FileInfo {
     pub size: u64,
     /// Seconds since 1970.
     pub modified: u64,
+    /// When it was made: milliseconds since 1970 (0: not known, taken as
+    /// `modified`).
+    pub created_ms: u64,
+    /// When it was last opened: seconds since 1970 (0: not known, taken
+    /// as `modified`).
+    pub accessed: u64,
     /// The 8.3 name FAT keeps beside a long one (empty if none is known):
     /// paths may name the entry by it.
     pub short_name: String,
@@ -85,6 +91,12 @@ pub trait System: Send + Sync {
     fn create_dir(&self, path: &str) -> bool;
     fn remove(&self, path: &str) -> bool;
     fn rename(&self, from: &str, to: &str) -> bool;
+    /// Set the times of the file or directory at `path` (milliseconds
+    /// since 1970; None leaves one), as far as its drive keeps them;
+    /// whether they were.
+    fn set_times(&self, _path: &str, _created_ms: Option<u64>, _accessed_ms: Option<u64>, _written_ms: Option<u64>) -> bool {
+        false
+    }
     /// Run `f` on a thread of its own (a kernel task), which may run on
     /// another processor; false if the system has none to give
     /// (`platform::parallel`'s helpers).
@@ -404,8 +416,19 @@ pub mod time {
         pub fn checked_add(&self, d: Duration) -> Option<SystemTime> {
             self.0.checked_add(d).map(SystemTime)
         }
+        /// None before 1970 (the system keeps no earlier time).
+        pub fn checked_sub(&self, d: Duration) -> Option<SystemTime> {
+            self.0.checked_sub(d).map(SystemTime)
+        }
         pub(crate) fn from_unix(seconds: u64) -> SystemTime {
             SystemTime(Duration::from_secs(seconds))
+        }
+        pub(crate) fn from_unix_ms(ms: u64) -> SystemTime {
+            SystemTime(Duration::from_millis(ms))
+        }
+        /// Milliseconds since 1970 (0 for before it).
+        pub(crate) fn unix_ms(&self) -> u64 {
+            self.0.as_millis() as u64
         }
     }
 

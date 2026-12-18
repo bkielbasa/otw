@@ -122,6 +122,8 @@ fn file_info(entry: FsEntry, boot: u64) -> FileInfo {
         directory: entry.directory,
         size: entry.size,
         modified: if entry.modified != 0 { entry.modified } else { boot },
+        created_ms: entry.created_ms,
+        accessed: entry.accessed,
         short_name: entry.short_name,
     }
 }
@@ -200,6 +202,8 @@ impl Kernel {
                     size: e.size as u64,
                     name: e.name,
                     modified: if e.modified != 0 { e.modified } else { self.boot_unix_time },
+                    created_ms: e.created_ms,
+                    accessed: e.accessed,
                     short_name: e.short_name,
                 })
                 .collect(),
@@ -218,6 +222,8 @@ impl Kernel {
             size: entry.size as u64,
             name: entry.name,
             modified: if entry.modified != 0 { entry.modified } else { self.boot_unix_time },
+            created_ms: entry.created_ms,
+            accessed: entry.accessed,
             short_name: entry.short_name,
         })
     }
@@ -477,6 +483,19 @@ impl System for Kernel {
             self.files.lock().insert(key(&drive_path), None);
         }
         true
+    }
+
+    fn set_times(&self, path: &str, created_ms: Option<u64>, accessed_ms: Option<u64>, written_ms: Option<u64>) -> bool {
+        if let Some((fs, rest)) = self.other(path) {
+            return Self::other_result("setting times of", path, fs.set_times(&rest, created_ms, accessed_ms, written_ms));
+        }
+        let Some(path) = on_drive(path) else { return false };
+        // (Files kept in memory over a drive that cannot be written keep
+        // no times.)
+        match self.writable_drive() {
+            Some(drive) => drive.set_times(&path, created_ms, accessed_ms, written_ms).map_or_else(|e| note_failure("setting times of", &path, e), |()| true),
+            None => false,
+        }
     }
 
     fn rename(&self, from: &str, to: &str) -> bool {
