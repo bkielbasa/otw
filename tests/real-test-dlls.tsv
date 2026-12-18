@@ -31,10 +31,7 @@ dotnet_wpf	otw-win32-com,otw-win32-dwrite	not traced (a .NET 8 WPF program, #58,
 filedlg_guest	-	not traced (scripts/guests/filedlg.c, #740): the core only (comdlg32's file dialogs, user32's dialogs and messages)
 firefox32_start	otw-win32-audio,otw-win32-crypto,otw-win32-d3dcompiler,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, crypto 30/3, d3dcompiler 14/1, dwrite 5249/64, gfx3d 2740/148, net 26067/40, shell 2/2
 firefox_cdm_app_container	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	as firefox_start (the same run, with about:support)
-firefox_desktop_launcher	otw-win32-net	net 12/9 (WinHTTP, asynchronous, #527); ShellExecuteEx is the core's
-firefox_notification_helper	otw-win32-net	net (WinHTTP WebSockets over wss, #640); CreateProcess is the core's
 firefox_start	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, com 6/3, crypto 30/3, dwrite 10417/74, gfx3d 6423/11, net 14430/40, shell 32/9
-firefox_update	otw-win32-crypto,otw-win32-net	crypto 10/5, net 1128739/1
 firefox_video	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	as firefox_start (GPU process on, a WebM decoded by ffvpx in the RDD process)
 fonts_vm	-	core only
 gdiblt_vm	-	core only

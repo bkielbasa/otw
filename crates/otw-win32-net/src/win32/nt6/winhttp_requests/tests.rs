@@ -395,6 +395,34 @@ fn an_asynchronous_request_completes_through_its_callback() {
     assert_eq!(last_error(&ctx), ERROR_INVALID_HANDLE);
 }
 
+#[test]
+fn an_asynchronous_body_ends_with_no_data_available() {
+    // Firefox's desktop launcher reads its download in a loop of
+    // WinHttpQueryDataAvailable and WinHttpReadData, both from the
+    // callback, and takes DATA_AVAILABLE with a count of 0 for the end of
+    // the body (then it closes the file and starts it); a REQUEST_ERROR
+    // there would make it give up the download.
+    let server = hello("installer");
+    let (ctx, mut m, request) = async_request(server.port, 0xFFFF_FFFF);
+    assert_eq!(async_call(&ctx, &mut m, request, "WinHttpSendRequest", &[request, 0, 0, 0, 0, 0, 0]), [(STATUS_SENDREQUEST_COMPLETE, 0, 0)]);
+    assert_eq!(async_call(&ctx, &mut m, request, "WinHttpReceiveResponse", &[request, 0]), [(STATUS_HEADERS_AVAILABLE, 0, 0)]);
+    let mut body = Vec::new();
+    loop {
+        let available = async_call(&ctx, &mut m, request, "WinHttpQueryDataAvailable", &[request, 0]);
+        assert_eq!(available.len(), 1, "{available:x?}");
+        let (status, info, length) = available[0];
+        assert_eq!((status, length), (STATUS_DATA_AVAILABLE, 4));
+        let count = m.memory.read_u32(info as u32).unwrap();
+        if count == 0 {
+            break;
+        }
+        assert_eq!(async_call(&ctx, &mut m, request, "WinHttpReadData", &[request, 0x4000, u64::from(count), 0]), [(STATUS_READ_COMPLETE, 0x4000, u64::from(count))]);
+        body.extend(m.memory.read_bytes(0x4000, count as usize).unwrap());
+        assert!(body.len() <= 9, "more than the server sent");
+    }
+    assert_eq!(body, b"installer");
+}
+
 fn header_context(ctx: &ApiContext, request: u64) -> u64 {
     with_handles(ctx, |handles| handles.entries.get(&(request as u32)).map_or(0, |e| e.context))
 }
