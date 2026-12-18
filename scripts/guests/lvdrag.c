@@ -36,7 +36,11 @@
  * makes it end (ExitProcess, from another thread) three seconds into a
  * drag, to see that nothing of the drag stays on the screen,
  * "begindrag" and "virtual".
- * What happened shows in the title and goes to the debugger. */
+ * What happened shows in the title and goes to the debugger.
+ *
+ * What it writes of its clicks, marquees, keys and virtual list on
+ * Windows is held by unit tests of OTW's list view
+ * (crates/otw-win32-comctl/src/win32/comctl32.rs, the lvdrags_ tests). */
 #define COBJMACROS
 #include <windows.h>
 #include <commctrl.h>

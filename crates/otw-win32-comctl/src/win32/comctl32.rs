@@ -11880,4 +11880,195 @@ mod tests {
             assert_eq!(hditem.get32(&mut program, 5), 16576, "{ptr_size}: listheader 16576");
         }
     }
+
+    /// LVDRAG.EXE's list (scripts/guests/lvdrag.c): a report view, one
+    /// column 200 wide, its four files.
+    fn lvdrag_list(ptr_size: u32, style: u32) -> (ApiContext, Program, u32) {
+        let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | 0x8 | style);
+        fill(&ctx, &mut program, list, &[("Name", 200)], &["alpha.txt", "beta.txt", "gamma.txt", "delta.txt"]);
+        program.take();
+        (ctx, program, list)
+    }
+
+    /// A button pressed at the list's (x, y) with `keys` held, the
+    /// pointer then moved through `moves` and the button let go at the
+    /// last: what the parent was told (but selection changes), by code
+    /// and item.
+    fn lvdrag_drag(ctx: &ApiContext, program: &mut Program, list: u32, right: bool, (x, y): (i32, i32), moves: &[(i32, i32)], keys: u32) -> Vec<(i32, i32)> {
+        use crate::win32::RawInput;
+        program.host = true;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let (sx, sy) = user::client_screen_origin(&shared.gui, list);
+            shared.gui.keys[1 + usize::from(right)] = 0x80;
+            shared.gui.keys[0x11] = if keys & MK_CONTROL != 0 { 0x80 } else { 0 };
+            for &(mx, my) in moves {
+                shared.gui.push_input(RawInput::Move { x: sx + mx, y: sy + my });
+            }
+            let last = moves.last().copied().unwrap_or((x, y));
+            shared.gui.push_input(RawInput::Button { x: sx + last.0, y: sy + last.1, button: u8::from(right), down: false });
+        }
+        send(ctx, program, list, if right { 0x0204 } else { 0x0201 }, if right { 2 } else { 1 } | keys, at(x, y));
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.input.clear();
+        shared.gui.keys[1 + usize::from(right)] = 0;
+        shared.gui.keys[0x11] = 0;
+        drop(shared);
+        program.take().into_iter().map(|s| (s.0, s.1)).collect()
+    }
+
+    /// What `LVDRAG.EXE begindrag` (scripts/guests/lvdrag.c, #741, #743)
+    /// tells of its list, driven as the real-program test drove it; the
+    /// comments quote its lines. An item clicked, one added with Ctrl, a
+    /// range with Shift, one more with Ctrl; a press on a selected item
+    /// dragged is LVN_BEGINDRAG there with all three kept and no click; a
+    /// click on another selects it alone; the right button dragged is
+    /// LVN_BEGINRDRAG, let go at once NM_RCLICK. Both layouts.
+    #[test]
+    fn lvdrags_clicks_and_drags_are_told_as_on_windows() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = lvdrag_list(ptr_size, 0);
+            let middle = |program: &mut Program, index: usize| {
+                let bounds = item_rects(&ctx, program, list, index).unwrap().bounds;
+                (40, (bounds.top + bounds.bottom) / 2)
+            };
+            let click = |program: &mut Program, index: usize, keys: u32| {
+                let point = middle(program, index);
+                let told = lvdrag_drag(&ctx, program, list, false, point, &[], keys);
+                (told, selection(&ctx, program, list).0)
+            };
+            let click_of = |index: i32| vec![(NM_CLICK as i32, index)];
+            // "click item 0 selected 0", "click item 2 selected 0,2",
+            // "click item 3 selected 2,3", "click item 0 selected 0,2,3".
+            assert_eq!(click(&mut program, 0, 0), (click_of(0), vec![0]), "{ptr_size}");
+            assert_eq!(click(&mut program, 2, MK_CONTROL), (click_of(2), vec![0, 2]), "{ptr_size}");
+            assert_eq!(click(&mut program, 3, MK_SHIFT), (click_of(3), vec![2, 3]), "{ptr_size}");
+            assert_eq!(click(&mut program, 0, MK_CONTROL), (click_of(0), vec![0, 2, 3]), "{ptr_size}");
+            // "begindrag item 2 at 40,Y selected 0,2,3": pressed on the
+            // selected item 2 and dragged 30 pixels; no click after it.
+            let (x, y) = middle(&mut program, 2);
+            program.host = true;
+            {
+                use crate::win32::RawInput;
+                let mut shared = ctx.shared.borrow_mut();
+                let (sx, sy) = user::client_screen_origin(&shared.gui, list);
+                shared.gui.keys[1] = 0x80;
+                for (mx, my) in [(50, y), (70, y + 10)] {
+                    shared.gui.push_input(RawInput::Move { x: sx + mx, y: sy + my });
+                }
+                shared.gui.push_input(RawInput::Button { x: sx + 70, y: sy + y + 10, button: 0, down: false });
+            }
+            send(&ctx, &mut program, list, 0x0201, 1, at(x, y));
+            assert_eq!(program.take(), vec![Seen(LVN_BEGINDRAG as i32, 2, 0, Some(format!("{x} {y}")))], "{ptr_size}: ptAction where it was pressed");
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![0, 2, 3], "{ptr_size}: every selected item kept");
+            ctx.shared.borrow_mut().gui.input.clear();
+            ctx.shared.borrow_mut().gui.keys[1] = 0;
+            // "click item 1 selected 1".
+            assert_eq!(click(&mut program, 1, 0), (click_of(1), vec![1]), "{ptr_size}");
+            // "beginrdrag item 3 at 40,Y selected 3".
+            let point = middle(&mut program, 3);
+            assert_eq!(lvdrag_drag(&ctx, &mut program, list, true, point, &[(60, point.1)], 0), vec![(LVN_BEGINRDRAG as i32, 3)], "{ptr_size}");
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![3], "{ptr_size}");
+            // "rclick item 0 selected 0".
+            let point = middle(&mut program, 0);
+            assert_eq!(lvdrag_drag(&ctx, &mut program, list, true, point, &[], 0), vec![(crate::win32::header::NM_RCLICK as i32, 0)], "{ptr_size}");
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![0], "{ptr_size}");
+            assert_eq!(program.waits, 0, "{ptr_size}: never waited");
+        }
+    }
+
+    /// `LVDRAG.EXE begindrag`'s marquee and paging keys (#764) and the
+    /// press right of a label (#776), as the real-program tests drove
+    /// them; the comments quote the guest's lines. Both layouts.
+    #[test]
+    fn lvdrags_marquee_and_page_keys_select_as_on_windows() {
+        const MARQUEEBEGIN: i32 = -156;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = lvdrag_list(ptr_size, 0);
+            let middle = |program: &mut Program, index: usize| {
+                let bounds = item_rects(&ctx, program, list, index).unwrap().bounds;
+                (bounds.top + bounds.bottom) / 2
+            };
+            let rows: Vec<i32> = (0..4).map(|i| middle(&mut program, i)).collect();
+            // Under the four rows: no item.
+            let below = 150;
+            assert_eq!(lvdrag_drag(&ctx, &mut program, list, false, (40, rows[0]), &[], 0), vec![(NM_CLICK as i32, 0)], "{ptr_size}: click item 0");
+            // "marquee", "count 3 selected 1,2,3 focused 0": pressed
+            // under the rows, dragged up into row 1.
+            let told = lvdrag_drag(&ctx, &mut program, list, false, (40, below), &[(45, below - 10), (50, 120), (60, rows[1])], 0);
+            assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN], "{ptr_size}: a marquee is no click");
+            assert_eq!(selection(&ctx, &mut program, list), (vec![1, 2, 3], Some(0)), "{ptr_size}");
+            // "marquee", "count 1 selected 1 focused 0": with Ctrl, up
+            // into row 2: 2 and 3 toggle.
+            let told = lvdrag_drag(&ctx, &mut program, list, false, (40, below), &[(45, below - 10), (60, rows[2])], MK_CONTROL);
+            assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN], "{ptr_size}");
+            assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(0)), "{ptr_size}");
+            // Home, PgDn: "count 1 selected 3 focused 3"; Shift+PgUp:
+            // "count 4 selected 0,1,2,3 focused 0".
+            program.host = false;
+            key(&ctx, &mut program, list, 0x24, false, false);
+            key(&ctx, &mut program, list, 0x22, false, false);
+            assert_eq!(selection(&ctx, &mut program, list), (vec![3], Some(3)), "{ptr_size}");
+            key(&ctx, &mut program, list, 0x21, true, false);
+            assert_eq!(selection(&ctx, &mut program, list), (vec![0, 1, 2, 3], Some(0)), "{ptr_size}");
+
+            // #776: "click item 1 selected 1"; right of "alpha.txt", in
+            // its column: "click item -1 selected", "count 0 selected".
+            let (ctx, mut program, list) = lvdrag_list(ptr_size, 0);
+            assert_eq!(lvdrag_drag(&ctx, &mut program, list, false, (40, rows[1]), &[], 0), vec![(NM_CLICK as i32, 1)], "{ptr_size}");
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![1], "{ptr_size}");
+            assert_eq!(lvdrag_drag(&ctx, &mut program, list, false, (150, rows[0]), &[], 0), vec![(NM_CLICK as i32, -1)], "{ptr_size}");
+            assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
+            // "marquee", "count 3 selected 0,1,2": pressed there and
+            // dragged down into row 2; no drag of an item.
+            let told = lvdrag_drag(&ctx, &mut program, list, false, (150, rows[0]), &[(152, rows[0] + 6), (155, rows[1]), (160, rows[2])], 0);
+            assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN], "{ptr_size}: no LVN_BEGINDRAG");
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![0, 1, 2], "{ptr_size}");
+            assert_eq!(program.waits, 0, "{ptr_size}: never waited");
+        }
+    }
+
+    /// `LVDRAG.EXE virtual` (scripts/guests/lvdrag.c, #765): a virtual
+    /// list of 100 million rows, as the real-program test drove it; the
+    /// comments quote the guest's lines ("all": LVN_ITEMCHANGED of row
+    /// -1, "od": LVN_ODSTATECHANGED, each with uNewState and uOldState).
+    /// Both layouts.
+    #[test]
+    fn lvdrags_virtual_list_selects_ranges_and_all_rows_as_on_windows() {
+        const ROWS: u32 = 100_000_000;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | 0x8 | LVS_OWNERDATA);
+            fill(&ctx, &mut program, list, &[("Name", 200)], &[]);
+            listview_proc(&ctx, &mut program, list, 0x102F, ROWS, 0);
+            let changes = |program: &mut Program| core::mem::take(&mut program.seen).into_iter().filter(|s| (s.0 == -101 && s.1 == -1) || s.0 == -115).collect::<Vec<_>>();
+            let all = |new: u32, old: u32| Seen(-101, -1, 0, Some(format!("{new} {old}")));
+            let od = |from: i32, to: i32| Seen(-115, from, to, Some("2 0".into()));
+            // "click item 2 selected 2".
+            press(&ctx, &mut program, list, 2, 0);
+            assert_eq!(selected_ranges(&ctx, list), [(2, 3)], "{ptr_size}");
+            program.seen.clear();
+            // Shift+End: "all new 0 old 2", "od 2..99999999 new 2 old 0",
+            // "count 99999998 selected 2,3,... focused 99999999".
+            key(&ctx, &mut program, list, 0x23, true, false);
+            assert_eq!(changes(&mut program), [all(0, 2), od(2, 99_999_999)], "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), 99_999_998, "{ptr_size}");
+            assert_eq!(selected_ranges(&ctx, list), [(2, ROWS as usize)], "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 1), 99_999_999, "{ptr_size}: focused");
+            // Ctrl+A (the program's LVM_SETITEMSTATE(-1)): "all new 2 old
+            // 0", "count 100000000 selected 0,1,... focused 99999999".
+            assert_eq!(set_item_state(&ctx, &mut program, list, u32::MAX, LVIS_SELECTED, LVIS_SELECTED), 1);
+            assert_eq!(changes(&mut program), [all(2, 0)], "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), ROWS, "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 1), 99_999_999, "{ptr_size}: focused still");
+            // Home, then Shift+click on row 3: "all new 0 old 2", "od
+            // 0..3 new 2 old 0", "count 4 selected 0,1,2,3 focused 3".
+            key(&ctx, &mut program, list, 0x24, false, false);
+            program.seen.clear();
+            press(&ctx, &mut program, list, 3, MK_SHIFT);
+            assert_eq!(changes(&mut program), [all(0, 2), od(0, 3)], "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), 4, "{ptr_size}");
+            assert_eq!(selected_ranges(&ctx, list), [(0, 4)], "{ptr_size}");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 1), 3, "{ptr_size}: focused");
+        }
+    }
 }
