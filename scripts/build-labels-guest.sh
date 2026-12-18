@@ -5,6 +5,8 @@
 # manifest asking for comctl32 version 6 (scripts/guests/labels6.rc). With
 # llvm-mingw (scripts/toolchain.sh; OTW_NO_FETCH=1 to use only one already
 # there).
+# Run on Windows by scripts/windows-oracle/guests.py; under OTW its checks
+# are unit tests (the_labels_guests_checks_hold_* in otw-win32-comctl).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

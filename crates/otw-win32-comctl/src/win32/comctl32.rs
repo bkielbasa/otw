@@ -10959,4 +10959,446 @@ mod tests {
             assert_ne!(whole, code_page, "{ptr_size}: the label drawn whole");
         }
     }
+
+    /// What the LABELS and LABELS6 guests check (scripts/guests/labels.c,
+    /// #866), as Windows answered them (windows-oracle runs 50367668728
+    /// and 50375896949: LABELS 34 checks, LABELS6 35, none failed): the
+    /// check's name in the guest, and what it is in comctl32 version 5
+    /// and in version 6: `D` DrawTextW's (the ink of its kerned line, or
+    /// DT_CALCRECT's width), `T` TextOutW's (or GetTextExtentPoint32W's
+    /// width), 0 not checked in that version. The message box's row is
+    /// held by the core's
+    /// `a_message_boxes_text_control_is_as_wide_as_its_label_measures`.
+    const LABELS_CHECKS: [(&str, u8, u8); 34] = [
+        ("TabbedTextOutW draws DrawTextW's line and returns its width", D, D),
+        ("GetTabbedTextExtentW is DT_CALCRECT's width", D, D),
+        ("DrawTextW kerns the text (DT_CALCRECT narrower than GetTextExtentPoint32W)", D, D),
+        ("DrawTextW's ink is narrower than TextOutW's", D, D),
+        ("the plain text is the same either way", D, D),
+        ("a push button", D, D),
+        ("a check box", D, D),
+        ("a radio button", D, D),
+        ("a group box", D, D),
+        ("a static (SS_LEFT)", D, D),
+        ("a static (SS_SIMPLE)", D, T),
+        ("a static (SS_LEFTNOWORDWRAP)", D, D),
+        ("a static (SS_CENTER)", D, D),
+        ("a static (SS_NOPREFIX)", D, D),
+        ("a static (SS_ENDELLIPSIS)", D, D),
+        ("a list box's item", T, T),
+        ("a list box's item (LBS_USETABSTOPS)", D, D),
+        ("a drop-down list's field", T, D),
+        ("a tab", T, D),
+        ("a tab's width", T, D),
+        ("a header item", T, D),
+        ("a list view's column header", T, D),
+        ("a list view's item", T, D),
+        ("a list view's subitem", T, D),
+        ("LVM_GETSTRINGWIDTHW", T, T),
+        ("a column fitted to its items (LVSCW_AUTOSIZE)", T, T),
+        ("a list-mode item's label (LVIR_LABEL)", D, D),
+        ("a small-icon item's label (LVIR_LABEL)", D, D),
+        ("a list-mode item", 0, D),
+        ("a small-icon item", D, D),
+        ("a tree item", T, T),
+        ("a tree item's text rectangle", T, T),
+        ("a toolbar button's text", D, D),
+        ("a toolbar button's width", D, D),
+    ];
+    const D: u8 = 1;
+    const T: u8 = 2;
+
+    /// The guest's run, on OTW's controls themselves: each control made
+    /// in a window, given "AVATAR To office" in DejaVu Sans 16 and
+    /// painted, its label's ink compared with DrawTextW's and TextOutW's
+    /// of the same text, and the widths it works out from its label with
+    /// DT_CALCRECT's and GetTextExtentPoint32W's, less the padding a
+    /// text that does not kern ("nnnnn mm nnnnnn") shows.
+    struct LabelsRun {
+        ctx: ApiContext,
+        memory: Sparse,
+        v6: bool,
+        font: u32,
+        /// DT_CALCRECT, GetTextExtentPoint32W, DrawTextW's ink, TextOutW's.
+        kerned: [i32; 4],
+        plain: [i32; 4],
+        done: Vec<&'static str>,
+        failed: Vec<String>,
+    }
+
+    const LABELS_TOP: u32 = 0x20;
+    const KERNED_AT: u32 = 0xA_0000;
+    const PLAIN_AT: u32 = 0xA_0100;
+    const KERNED_ANSI: u32 = 0xA_0200;
+    const LABEL_LEN: u32 = 16;
+
+    impl LabelsRun {
+        fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
+            crate::win32::dispatch_with_memory(&self.ctx, &mut self.memory, dll, &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+        }
+
+        fn send(&mut self, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+            user::send(&self.ctx, &mut self.memory, hwnd, msg, wparam, lparam)
+        }
+
+        fn rect_at(&mut self, at: u32) -> crate::win32::gfx::Rect {
+            let mut v = |o: u32| self.memory.read_u32(at + o).unwrap() as i32;
+            crate::win32::gfx::Rect::new(v(0), v(4), v(8), v(12))
+        }
+
+        fn set_rect(&mut self, at: u32, r: [i32; 4]) {
+            for (i, v) in r.iter().enumerate() {
+                self.memory.write_u32(at + 4 * i as u32, *v as u32);
+            }
+        }
+
+        /// The guest's `dark` and `ink_of`: from the first to the last
+        /// dark column of a rectangle.
+        fn ink_of(s: &crate::win32::gfx::Surface, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+            let dark = |c: u32| (((c >> 16) & 0xFF) * 2 + ((c >> 8) & 0xFF) * 5 + (c & 0xFF)) / 8 < 0x70;
+            let columns: Vec<i32> = (x0..x1).filter(|&x| (y0..y1).any(|y| s.get(x, y).is_some_and(dark))).collect();
+            columns.first().map_or(0, |first| columns.last().unwrap() - first + 1)
+        }
+
+        /// The guest's `measure`.
+        fn measure(&mut self, text: u32) -> [i32; 4] {
+            let (rect, n) = (0xA_1000, LABEL_LEN - if text == PLAIN_AT { 1 } else { 0 });
+            let dc = self.call("GDI32.dll", "CreateCompatibleDC", &[0]);
+            let bitmap = self.call("GDI32.dll", "CreateBitmap", &[600, 60, 1, 32, 0]);
+            self.call("GDI32.dll", "SelectObject", &[dc, bitmap]);
+            let font = self.font;
+            self.call("GDI32.dll", "SelectObject", &[dc, font]);
+            self.call("GDI32.dll", "SetBkMode", &[dc, 1]);
+            self.call("GDI32.dll", "SetTextColor", &[dc, 0]);
+            self.set_rect(rect, [0; 4]);
+            self.call("USER32.dll", "DrawTextW", &[dc, text, n, rect, 0x400 | 0x20 | 0x800]);
+            let calc = self.rect_at(rect).right;
+            self.call("GDI32.dll", "GetTextExtentPoint32W", &[dc, text, n, rect]);
+            let extent = self.rect_at(rect).left;
+            let mut ink = [0; 3];
+            for k in 0..3 {
+                self.call("GDI32.dll", "PatBlt", &[dc, 0, 0, 600, 60, 0x00FF_0062]);
+                match k {
+                    0 => {
+                        self.set_rect(rect, [10, 10, 600, 60]);
+                        self.call("USER32.dll", "DrawTextW", &[dc, text, n, rect, 0x20 | 0x800 | 0x100]);
+                    }
+                    1 => {
+                        self.call("GDI32.dll", "TextOutW", &[dc, 10, 10, text, n]);
+                    }
+                    _ => {
+                        // TabbedTextOutW, the list box's and the menu's call.
+                        let out = self.call("USER32.dll", "TabbedTextOutW", &[dc, 10, 10, text, n, 0, 0, 0]);
+                        let tabbed = self.call("USER32.dll", "GetTabbedTextExtentW", &[dc, text, n, 0, 0]);
+                        if text == KERNED_AT {
+                            let drawn = Self::ink_of(self.ctx.shared.borrow().gdi.bitmap_surface(bitmap).unwrap(), 0, 0, 600, 60);
+                            self.check("TabbedTextOutW draws DrawTextW's line and returns its width", drawn == ink[0] && (out & 0xFFFF) as i32 == calc, format!("ink {drawn}, returned {}", out & 0xFFFF));
+                            self.check("GetTabbedTextExtentW is DT_CALCRECT's width", (tabbed & 0xFFFF) as i32 == calc, format!("{}", tabbed & 0xFFFF));
+                        }
+                    }
+                }
+                ink[k] = Self::ink_of(self.ctx.shared.borrow().gdi.bitmap_surface(bitmap).unwrap(), 0, 0, 600, 60);
+            }
+            self.call("GDI32.dll", "DeleteDC", &[dc]);
+            self.call("GDI32.dll", "DeleteObject", &[bitmap]);
+            [calc, extent, ink[0], ink[1]]
+        }
+
+        fn check(&mut self, what: &'static str, ok: bool, got: String) {
+            let row = LABELS_CHECKS.iter().find(|row| row.0 == what).unwrap_or_else(|| panic!("{what}: not one of the guest's checks"));
+            assert!(if self.v6 { row.2 } else { row.1 } != 0, "{what}: not checked in this version");
+            self.done.push(what);
+            if !ok {
+                self.failed.push(format!("{what}: {got} (DT_CALCRECT {}, GetTextExtentPoint32W {}, DrawTextW's ink {}, TextOutW's {})", self.kerned[0], self.kerned[1], self.kerned[2], self.kerned[3]));
+            }
+        }
+
+        fn expected(&self, what: &str) -> u8 {
+            let row = LABELS_CHECKS.iter().find(|row| row.0 == what).unwrap_or_else(|| panic!("{what}: not one of the guest's checks"));
+            if self.v6 { row.2 } else { row.1 }
+        }
+
+        /// The guest's `label`: a label's ink is DrawTextW's or TextOutW's.
+        fn label(&mut self, what: &'static str, ink: i32) {
+            match self.expected(what) {
+                0 => {}
+                expect => self.check(what, ink == self.kerned[if expect == D { 2 } else { 3 }], format!("ink {ink}")),
+            }
+        }
+
+        /// The guest's `width`: a width worked out from the kerned label
+        /// and from the plain one.
+        fn width(&mut self, what: &'static str, of_kerned: i32, of_plain: i32) {
+            let text = of_kerned - (of_plain - self.plain[1]);
+            let expect = self.expected(what);
+            self.check(what, text == self.kerned[if expect == D { 0 } else { 1 }], format!("{of_kerned} for the kerned text, {of_plain} for the plain one: the text {text}"));
+        }
+
+        /// The guest's `child`.
+        fn child(&mut self, class: &str, text: &str, style: u32, at: [i32; 4]) -> u32 {
+            let params = user::CreateParams { class: class.into(), title: text.as_bytes().to_vec(), style: 0x5000_0000 | style, x: at[0], y: at[1], width: at[2], height: at[3], parent: LABELS_TOP, wide: true, ..Default::default() };
+            let hwnd = user::create_window(&self.ctx, &mut self.memory, params);
+            assert_ne!(hwnd, 0, "{class}");
+            let font = self.font;
+            self.send(hwnd, user::WM_SETFONT, font, 1);
+            hwnd
+        }
+
+        /// The guest's `window_ink`: the window painted, and the ink of
+        /// its client area in the rectangle given (a right or bottom of 0
+        /// or less: from that edge).
+        fn window_ink(&mut self, hwnd: u32, x0: i32, y0: i32, mut x1: i32, mut y1: i32) -> i32 {
+            let (w, h) = user::client_size(self.ctx.shared.borrow().gui.window(hwnd).unwrap());
+            {
+                let mut shared = self.ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(hwnd).unwrap();
+                window.update = crate::win32::gfx::Region::from_rect(crate::win32::gfx::Rect::new(0, 0, w, h));
+                window.erase = true;
+            }
+            self.send(hwnd, 0x000F, 0, 0);
+            if x1 <= 0 {
+                x1 += w;
+            }
+            if y1 <= 0 {
+                y1 += h;
+            }
+            let mut shared = self.ctx.shared.borrow_mut();
+            let (ox, oy) = user::with_painter(&mut shared, hwnd, true, |p| (p.ox, p.oy)).unwrap();
+            Self::ink_of(&shared.gdi.surfaces[&LABELS_TOP], ox + x0, oy + y0, ox + x1.min(w), oy + y1.min(h))
+        }
+    }
+
+    fn labels_guest(v6: bool) -> Option<usize> {
+        let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            ..ApiContext::default()
+        };
+        // lfQuality NONANTIALIASED_QUALITY, as the guest's font.
+        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 3, face: b"DejaVu Sans".to_vec() };
+        let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return None;
+        }
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.screen = (1024, 768);
+            shared.uxtheme.themed = v6;
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: LABELS_TOP, wndproc: procs[0].0, class: "LabelsTop".into(), width: 720, height: 640, visible: true, ..Default::default() });
+            shared.gui.active_hwnd = LABELS_TOP;
+            // A white window, as the guest's.
+            let shared = &mut *shared;
+            user::ensure_surface(shared, LABELS_TOP);
+            let surface = shared.gdi.surfaces.get_mut(&LABELS_TOP).unwrap();
+            for (x, y) in (0..720).flat_map(|x| (0..640).map(move |y| (x, y))) {
+                surface.put(x, y, 0xFF_FFFF);
+            }
+        }
+        let mut run = LabelsRun { ctx, memory: Sparse::default(), v6, font, kerned: [0; 4], plain: [0; 4], done: Vec::new(), failed: Vec::new() };
+        let (kerned_text, plain_text) = ("AVATAR To office", "nnnnn mm nnnnnn");
+        run.memory.write_bytes(KERNED_AT, &crate::win32::nt6::testing::wide(kerned_text));
+        run.memory.write_bytes(PLAIN_AT, &crate::win32::nt6::testing::wide(plain_text));
+        run.memory.write_bytes(KERNED_ANSI, b"AVATAR To office\0");
+        run.plain = run.measure(PLAIN_AT);
+        let kerned = run.measure(KERNED_AT);
+        run.kerned = kerned;
+        let (kerned, plain) = (run.kerned, run.plain);
+        run.check("DrawTextW kerns the text (DT_CALCRECT narrower than GetTextExtentPoint32W)", kerned[0] < kerned[1], String::new());
+        run.check("DrawTextW's ink is narrower than TextOutW's", kerned[2] < kerned[3], String::new());
+        run.check("the plain text is the same either way", plain[0] == plain[1] && plain[2] == plain[3], format!("{plain:?}"));
+
+        // user32's controls.
+        let push = run.child("Button", kerned_text, 0, [10, 10, 220, 30]);
+        let checkbox = run.child("Button", kerned_text, 3, [10, 45, 220, 24]);
+        let radio = run.child("Button", kerned_text, 9, [10, 72, 220, 24]);
+        let group = run.child("Button", kerned_text, 7, [10, 100, 220, 44]);
+        let statics = [("a static (SS_LEFT)", 0), ("a static (SS_SIMPLE)", 0xB), ("a static (SS_LEFTNOWORDWRAP)", 0xC), ("a static (SS_CENTER)", 1), ("a static (SS_NOPREFIX)", 0x80), ("a static (SS_ENDELLIPSIS)", 0x4000)];
+        let statics: Vec<(&'static str, u32)> = statics.iter().enumerate().map(|(k, &(what, style))| (what, run.child("Static", kerned_text, style, [10, 150 + 25 * k as i32, 220, 22]))).collect();
+        // LBS_NOINTEGRALHEIGHT; LBS_USETABSTOPS.
+        let list = run.child("ListBox", "", 0x100, [10, 300, 220, 30]);
+        run.send(list, 0x0180, 0, KERNED_ANSI);
+        let tabbed = run.child("ListBox", "", 0x100 | 0x80, [10, 335, 220, 30]);
+        run.send(tabbed, 0x0180, 0, KERNED_ANSI);
+        // CBS_DROPDOWNLIST.
+        let combo = run.child("ComboBox", "", 3, [10, 370, 220, 200]);
+        run.send(combo, 0x0143, 0, KERNED_ANSI);
+        run.send(combo, 0x014E, 0, 0);
+        // comctl32's.
+        let (item, rect, rect2) = (0xA_2000, 0xA_3000, 0xA_3010);
+        let tab = run.child("SysTabControl32", "", 0, [250, 10, 420, 40]);
+        for (index, text) in [KERNED_AT, PLAIN_AT].into_iter().enumerate() {
+            run.memory.write_u32(item, 1); // TCIF_TEXT
+            run.memory.write_u32(item + 12, text);
+            run.send(tab, 0x133E, index as u32, item); // TCM_INSERTITEMW
+        }
+        let header = run.child("SysHeader32", "", 0, [250, 55, 420, 26]);
+        for (offset, value) in [(0, 1 | 2 | 4), (4, 300), (8, KERNED_AT), (12, 0), (16, 0), (20, 0x4000)] {
+            run.memory.write_u32(item + offset, value); // HDI_WIDTH | HDI_TEXT | HDI_FORMAT, HDF_STRING
+        }
+        run.send(header, 0x120A, 0, item); // HDM_INSERTITEMW
+        let column = |run: &mut LabelsRun, list: u32, index: u32, text: u32, width: u32| {
+            for (offset, value) in [(0, 2 | 4 | 8), (4, 0), (8, width), (12, text), (16, 0), (20, index)] {
+                run.memory.write_u32(item + offset, value); // LVCF_WIDTH | LVCF_TEXT | LVCF_SUBITEM
+            }
+            run.send(list, 0x1061, index, item) // LVM_INSERTCOLUMNW
+        };
+        let set_item = |run: &mut LabelsRun, list: u32, sub: u32, text: u32| {
+            for (offset, value) in [(0, 1), (4, 0), (8, sub), (12, 0), (16, 0), (20, text)] {
+                run.memory.write_u32(item + offset, value); // LVIF_TEXT
+            }
+            run.send(list, if sub == 0 { 0x104D } else { 0x104C }, 0, item) // LVM_INSERTITEMW, LVM_SETITEMW
+        };
+        run.memory.write_bytes(0xA_0300, &crate::win32::nt6::testing::wide("x"));
+        let lv = run.child("SysListView32", "", LVS_REPORT, [250, 90, 420, 70]);
+        column(&mut run, lv, 0, KERNED_AT, 200);
+        column(&mut run, lv, 1, 0xA_0300, 200);
+        set_item(&mut run, lv, 0, KERNED_AT);
+        set_item(&mut run, lv, 1, KERNED_AT);
+        // A list of kerned items and one of plain ones, for the fitted
+        // column and the icon labels.
+        let (mut lvs, mut icons, mut smalls) = ([0; 2], [0; 2], [0; 2]);
+        for (k, text) in [KERNED_AT, PLAIN_AT].into_iter().enumerate() {
+            let x = 250 + k as i32 * 215;
+            lvs[k] = run.child("SysListView32", "", LVS_REPORT, [x, 165, 205, 50]);
+            column(&mut run, lvs[k], 0, text, 30);
+            set_item(&mut run, lvs[k], 0, text);
+            icons[k] = run.child("SysListView32", "", 3, [x, 220, 205, 40]); // LVS_LIST
+            set_item(&mut run, icons[k], 0, text);
+            smalls[k] = run.child("SysListView32", "", 2, [x, 265, 205, 40]); // LVS_SMALLICON
+            set_item(&mut run, smalls[k], 0, text);
+        }
+        let tree = run.child("SysTreeView32", "", 0, [250, 310, 420, 50]);
+        let mut tree_items = [0; 2];
+        for (k, text) in [KERNED_AT, PLAIN_AT].into_iter().enumerate() {
+            for (offset, value) in [(0, 0), (4, 0xFFFF_0002), (8, 1), (12, 0), (16, 0), (20, 0), (24, text)] {
+                run.memory.write_u32(item + offset, value); // TVI_LAST, TVIF_TEXT
+            }
+            tree_items[k] = run.send(tree, 0x1132, 0, item); // TVM_INSERTITEMW
+        }
+        // TBSTYLE_LIST | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER.
+        let bar = run.child("ToolbarWindow32", "", 0x1000 | 0x8 | 0x4 | 0x40, [250, 365, 420, 34]);
+        run.send(bar, 0x41E, 20, 0); // TB_BUTTONSTRUCTSIZE
+        for (k, text) in [KERNED_AT, PLAIN_AT].into_iter().enumerate() {
+            let at = item + 20 * k as u32;
+            // I_IMAGENONE; TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT.
+            for (offset, value) in [(0, -2i32 as u32), (4, 100 + k as u32), (8, 0x04 | 0x50 << 8), (12, 0), (16, text)] {
+                run.memory.write_u32(at + offset, value);
+            }
+        }
+        run.send(bar, 0x444, 2, item); // TB_ADDBUTTONSW
+        run.send(bar, 0x421, 0, 0); // TB_AUTOSIZE
+
+        let ink = run.window_ink(push, 5, 4, -5, -4);
+        run.label("a push button", ink);
+        let ink = run.window_ink(checkbox, 15, 0, 0, 0);
+        run.label("a check box", ink);
+        let ink = run.window_ink(radio, 15, 0, 0, 0);
+        run.label("a radio button", ink);
+        let ink = run.window_ink(group, 7, 0, -4, 18);
+        run.label("a group box", ink);
+        for (what, hwnd) in statics {
+            let ink = run.window_ink(hwnd, 0, 0, 0, 0);
+            run.label(what, ink);
+        }
+        let ink = run.window_ink(list, 0, 0, 0, 0);
+        run.label("a list box's item", ink);
+        let ink = run.window_ink(tabbed, 0, 0, 0, 0);
+        run.label("a list box's item (LBS_USETABSTOPS)", ink);
+        let ink = run.window_ink(combo, 2, 2, -22, -2);
+        run.label("a drop-down list's field", ink);
+        {
+            run.send(tab, 0x130A, 0, rect); // TCM_GETITEMRECT
+            run.send(tab, 0x130A, 1, rect2);
+            let (a, b) = (run.rect_at(rect), run.rect_at(rect2));
+            let ink = run.window_ink(tab, a.left + 2, a.top + 2, a.right - 2, a.bottom - 1);
+            run.label("a tab", ink);
+            run.width("a tab's width", a.width(), b.width());
+        }
+        let ink = run.window_ink(header, 2, 2, 298, -2);
+        run.label("a header item", ink);
+        {
+            let columns = run.send(lv, 0x101F, 0, 0); // LVM_GETHEADER
+            assert_ne!(columns, 0, "LVM_GETHEADER");
+            run.set_rect(rect, [0; 4]); // LVIR_BOUNDS
+            run.send(lv, 0x100E, 0, rect); // LVM_GETITEMRECT
+            let row = run.rect_at(rect);
+            run.set_rect(rect, [0, 1, 0, 0]);
+            run.send(lv, 0x1038, 0, rect); // LVM_GETSUBITEMRECT
+            let sub = run.rect_at(rect);
+            // (The list paints its rows; its header is a window of its own.)
+            let item_ink = run.window_ink(lv, 0, row.top, 199, row.bottom);
+            let sub_ink = run.window_ink(lv, sub.left + 1, sub.top, sub.right, sub.bottom);
+            let ink = run.window_ink(columns, 2, 2, 198, -2);
+            run.label("a list view's column header", ink);
+            run.label("a list view's item", item_ink);
+            run.label("a list view's subitem", sub_ink);
+            let (of_kerned, of_plain) = (run.send(lv, 0x1057, 0, KERNED_AT) as i32, run.send(lv, 0x1057, 0, PLAIN_AT) as i32); // LVM_GETSTRINGWIDTHW
+            run.width("LVM_GETSTRINGWIDTHW", of_kerned, of_plain);
+            let (mut fitted, mut list_label, mut small_label) = ([0; 2], [0; 2], [0; 2]);
+            for k in 0..2 {
+                run.send(lvs[k], 0x101E, 0, u32::MAX); // LVM_SETCOLUMNWIDTH, LVSCW_AUTOSIZE
+                fitted[k] = run.send(lvs[k], 0x101D, 0, 0) as i32; // LVM_GETCOLUMNWIDTH
+                run.set_rect(rect, [2, 0, 0, 0]); // LVIR_LABEL
+                run.send(icons[k], 0x100E, 0, rect);
+                list_label[k] = run.rect_at(rect).width();
+                run.set_rect(rect, [2, 0, 0, 0]);
+                run.send(smalls[k], 0x100E, 0, rect);
+                small_label[k] = run.rect_at(rect).width();
+            }
+            run.width("a column fitted to its items (LVSCW_AUTOSIZE)", fitted[0], fitted[1]);
+            run.width("a list-mode item's label (LVIR_LABEL)", list_label[0], list_label[1]);
+            run.width("a small-icon item's label (LVIR_LABEL)", small_label[0], small_label[1]);
+            let ink = run.window_ink(icons[0], 0, 0, 0, 0);
+            run.label("a list-mode item", ink);
+            let ink = run.window_ink(smalls[0], 0, 0, 0, 0);
+            run.label("a small-icon item", ink);
+        }
+        {
+            let mut rects = [crate::win32::gfx::Rect::new(0, 0, 0, 0); 2];
+            for k in 0..2 {
+                run.set_rect(rect, [tree_items[k] as i32, 0, 0, 0]);
+                assert_ne!(run.send(tree, 0x1104, 1, rect), 0, "TVM_GETITEMRECT");
+                rects[k] = run.rect_at(rect);
+            }
+            let ink = run.window_ink(tree, 0, rects[0].top, 0, rects[0].bottom);
+            run.label("a tree item", ink);
+            run.width("a tree item's text rectangle", rects[0].width(), rects[1].width());
+        }
+        {
+            run.send(bar, 0x41D, 0, rect); // TB_GETITEMRECT
+            run.send(bar, 0x41D, 1, rect2);
+            let (a, b) = (run.rect_at(rect), run.rect_at(rect2));
+            let ink = run.window_ink(bar, a.left + 2, a.top + 2, a.right - 2, a.bottom - 2);
+            run.label("a toolbar button's text", ink);
+            run.width("a toolbar button's width", a.width(), b.width());
+        }
+        assert!(run.failed.is_empty(), "comctl32 version {}: {:#?}", if v6 { 6 } else { 5 }, run.failed);
+        // Every check of the guest's for this version was made.
+        let wanted: Vec<&str> = LABELS_CHECKS.iter().filter(|row| if v6 { row.2 } else { row.1 } != 0).map(|row| row.0).collect();
+        let mut done = run.done.clone();
+        done.sort_by_key(|what| LABELS_CHECKS.iter().position(|row| row.0 == *what));
+        assert_eq!(done, wanted);
+        // DT_CALCRECT, GetTextExtentPoint32W, DrawTextW's ink and
+        // TextOutW's: 128, 136, 127 and 135 on Windows and on OTW in the
+        // guest's own DejaVuSans.ttf (run 50367668728). The font found
+        // here may be another version (132, 140, 131, 139 in one), so
+        // only what the kerning takes off is held: 8 pixels of both.
+        assert_eq!([kerned[1] - kerned[0], kerned[3] - kerned[2], kerned[0] - kerned[2]], [8, 8, 1], "{kerned:?}");
+        Some(done.len())
+    }
+
+    /// #893: the LABELS guest's checks (LABELS.EXE: 34, with the message
+    /// box's in the core) on OTW's controls, without the guest.
+    #[test]
+    fn the_labels_guests_checks_hold_in_comctl32_version_5() {
+        assert!(labels_guest(false).is_none_or(|checks| checks == 33));
+    }
+
+    /// #893: LABELS6.EXE's 35 (a list-mode item's ink too).
+    #[test]
+    fn the_labels_guests_checks_hold_in_comctl32_version_6() {
+        assert!(labels_guest(true).is_none_or(|checks| checks == 34));
+    }
 }

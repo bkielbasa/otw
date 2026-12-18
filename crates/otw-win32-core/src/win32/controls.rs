@@ -9707,6 +9707,42 @@ mod tests {
         let picture = print(&mut memory, 0x4 | 0x10);
         assert_eq!(at(&picture, 10, 8), 0x123456, "PRF_CHILDREN: the child in it");
     }
+    /// The LABELS guest's message box check (scripts/guests/labels.c,
+    /// #866; Windows, runs 50367668728 and 50375896949: "a message box's
+    /// text control measures as DT_CALCRECT"): the box's text control is
+    /// as wide as `label_extent` measures its text in the box's font,
+    /// with the same padding for a text that kerns and one that does
+    /// not. (`label_extent` in a TrueType font is DrawText's kerned
+    /// line, DT_CALCRECT's width: the dwrite crate's
+    /// `a_controls_draw_text_line_is_kerned_and_the_tabbed_functions_are_it`,
+    /// where Uniscribe is there to shape it.)
+    #[test]
+    fn a_message_boxes_text_control_is_as_wide_as_its_label_measures() {
+        let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let mut memory = Sparse::default();
+        let mut padding = Vec::new();
+        for text in ["AVAVAVAVAVAV To To To To", "nnnnnnnnnnnn mm mm mm mm"] {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let (dialog, _) = make_message_box(&ctx, &mut memory, (0, 0), &units, &"LabelsBox".encode_utf16().collect::<Vec<u16>>(), 0, true, &[(1, b"OK")]).unwrap();
+            use_shell_font(&ctx, dialog);
+            // GetDlgItem(box, 0xFFFF), as the guest finds it.
+            let label = ctx.shared.borrow().gui.windows.iter().find(|w| w.parent == dialog && w.id == 0xFFFF).cloned().unwrap();
+            assert_eq!((label.class.as_str(), label.font), ("Static", shell_dialog_font(&ctx)));
+            let hdc = ctx.shared.borrow_mut().gdi.new_dc(gdi::DcTarget::Memory);
+            if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+                dc.attrs.font = label.font;
+            }
+            padding.push(user::client_size(&label).0 - label_extent(&ctx, hdc, &units).0);
+        }
+        assert_eq!(padding, [8, 8], "the kerned text's control and the plain one's");
+    }
+
 }
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's

@@ -18,7 +18,9 @@
  * controls). Every check is what Windows does (scripts/windows-oracle/
  * guests.py runs both there). Exit code: the number of failed checks.
  * "labels X" as the first argument runs only the parts whose letters
- * are in X (c controls, m menu, b message box). */
+ * are in X (c controls, m menu, b message box). No test runs it under
+ * OTW (#893): otw-win32-comctl's the_labels_guests_checks_hold_* unit
+ * tests hold its checks. */
 #include <windows.h>
 #include <commctrl.h>
 #include <stdio.h>
