@@ -22,7 +22,6 @@ hooks_guest	-	not traced (scripts/guests/hooks.c, #801, #802): the core only (us
 delaycb_guest	-	not traced (scripts/guests/delaycb.c, #519): the core only (user32's clipboard and messages between processes)
 dotnet_ilspy	otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-net	not traced (ILSpy 9.1, a real .NET 8 WPF program, #58): WIC (in otw-win32-gdiplus) for its bitmaps, DirectWrite for its text, BCrypt for its single-instance mutex name, urlmon for its pack URIs, COM/OLE by its runtime
 dotnet_winforms	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-shell	not traced (a .NET 8 WinForms program, #171): GDI+ for drawing, comctl32 for its ListView and ImageList, shell32 icons, COM/OLE, DirectWrite by its runtime
-filedlg_guest	-	not traced (scripts/guests/filedlg.c, #740): the core only (comdlg32's file dialogs, user32's dialogs and messages)
 firefox_start	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, com 6/3, crypto 30/3, dwrite 10417/74, gfx3d 6423/11, net 14430/40, shell 32/9
 headers_guest	otw-win32-comctl	not traced (scripts/guests/headers.c, #608): its header control and list view
 idlist_guest	-	not traced (scripts/guests/idlist.c, #663): shell32 ILCreateFromPathW, SHBindToParent, SHGetPathFromIDListW and IShellFolder in the core

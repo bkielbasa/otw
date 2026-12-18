@@ -3526,4 +3526,219 @@ mod tests {
         }
         crate::win32::shares::with(|s| s.release(owner.0, None));
     }
+
+    /// #893: what FILEDLG.EXE and FILEDLG32.EXE (scripts/guests/filedlg.c)
+    /// printed for their `multi`, `idlist`, `reject`, `small` and `old`
+    /// cases, the lines Windows gives too: hooks that drive the dialog
+    /// themselves (CDM_SETCONTROLTEXT or SetDlgItemText of File name as
+    /// the dialog comes up, then OK), in a folder C:\FDTEST of a.txt,
+    /// b.txt and c.log, 32 and 64-bit. (Its other cases: `template` is
+    /// a_template_goes_below_the_standard_controls_or_around_stc32,
+    /// `readonly` a_read_only_file_is_refused_with_noreadonlyreturn,
+    /// `share` and `shareaware`
+    /// a_file_open_elsewhere_is_in_use_unless_shareaware, `old31`
+    /// an_old_style_template_is_the_whole_dialog and
+    /// several_files_in_the_old_style_have_8_3_names_for_names_with_spaces,
+    /// `item` an_item_dialogs_listener_hears_the_dialog_while_it_is_up and
+    /// the shell crate's file dialog tests.)
+    #[test]
+    fn hooks_that_drive_the_dialogs_get_what_the_filedlg_guest_got() {
+        for ptr in [4, 8] {
+            let (ctx, drive) = context();
+            ctx.shared.borrow_mut().x64 = ptr == 8;
+            std::fs::create_dir_all(drive.join("FDTEST")).unwrap();
+            for name in ["a.txt", "b.txt", "c.log"] {
+                std::fs::write(drive.join("FDTEST").join(name), b"").unwrap();
+            }
+            let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+            let ofn_at = if ptr == 8 { 24 } else { 12 };
+            // "a|b|": a NUL-separated list up to its empty string.
+            fn list(memory: &mut Memory, va: u32, wide: bool) -> String {
+                read_strings(memory, va, wide, 8).iter().map(|s| format!("{s}|")).collect()
+            }
+
+            // multi: GetOpenFileNameW, Explorer-style, several files.
+            let mut memory = Memory::new(ptr);
+            ofn(&mut memory, true, "", "C:\\FDTEST", 1);
+            set_flags(&mut memory, OFN_EXPLORER | OFN_ENABLEHOOK | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY);
+            View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+            {
+                let (ctx, said) = (ctx.clone(), said.clone());
+                memory.hook = Some(Box::new(move |memory: &mut Memory, [hwnd, msg, _wparam, lparam]| {
+                    let mut say = |line: String| said.borrow_mut().push(line);
+                    let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap();
+                    if msg == user::WM_INITDIALOG {
+                        say(format!("multi init-lparam-is-ofn {}", u32::from(lparam == OFN)));
+                    }
+                    if msg != WM_NOTIFY {
+                        return 0;
+                    }
+                    match notify_code(memory, lparam) {
+                        CDN_INITDONE => {
+                            let from_parent = memory.read_u32(lparam) == Some(parent) && memory.read_u32(lparam + ofn_at) == Some(OFN);
+                            say(format!("multi initdone-from-parent {}", u32::from(from_parent)));
+                            let size = custom_message(&ctx, memory, parent, CDM_GETFOLDERPATH, 260, BUFFER).unwrap();
+                            say(format!("multi folder-size {size:x}"));
+                            say(format!("multi folder {}", read_text(memory, BUFFER, true)));
+                            let size = custom_message(&ctx, memory, parent, CDM_GETFOLDERIDLIST, 0, 0).unwrap();
+                            let copied = custom_message(&ctx, memory, parent, CDM_GETFOLDERIDLIST, 512, BUFFER).unwrap();
+                            say(format!("idlist same-size {}", u32::from(size > 2 && size == copied)));
+                            say(format!("idlist path {}", crate::win32::shellfolder::pidl_path(memory, BUFFER).unwrap_or_default()));
+                            custom_message(&ctx, memory, parent, CDM_HIDECONTROL, TYPE_ID, 0);
+                            let types = controls::dialog_item_of(&ctx, parent, TYPE_ID);
+                            say(format!("multi types-visible {}", u32::from(ctx.shared.borrow().gui.window(types).unwrap().visible)));
+                            memory.write_bytes(BUFFER, &encoded("\"a.txt\" \"b.txt\"", true));
+                            custom_message(&ctx, memory, parent, CDM_SETCONTROLTEXT, FILE_EDIT_ID, BUFFER);
+                        }
+                        CDN_FOLDERCHANGE => say("multi folderchange 1".into()),
+                        CDN_SELCHANGE => say("multi selchange 1".into()),
+                        CDN_FILEOK => {
+                            custom_message(&ctx, memory, parent, CDM_GETSPEC, 260, BUFFER);
+                            say(format!("multi fileok-spec {}", read_text(memory, BUFFER, true)));
+                            say(format!("multi fileok-file {}", list(memory, FILE, true)));
+                        }
+                        _ => {}
+                    }
+                    0
+                }));
+            }
+            // (The guest posts IDOK from its hook; here Enter is typed.)
+            type_and_enter(&ctx, "");
+            let chosen = get_file_name(&ctx, &mut memory, OFN, false, true);
+            let mut lines = std::mem::take(&mut *said.borrow_mut());
+            lines.push(format!("multi result {chosen}"));
+            lines.push(format!("multi file {}", list(&mut memory, FILE, true)));
+            lines.push(format!("multi offset {:x}", field(&mut memory, 14)));
+            lines.push(format!("multi pathmustexist {}", u32::from(field(&mut memory, 13) & OFN_PATHMUSTEXIST != 0)));
+            lines.push(format!("multi cwd {}", String::from_utf8_lossy(&ctx.shared.borrow().current_dir)));
+            assert_eq!(
+                lines,
+                [
+                    "multi init-lparam-is-ofn 1",
+                    "multi initdone-from-parent 1",
+                    "multi folder-size a",
+                    "multi folder C:\\FDTEST",
+                    "idlist same-size 1",
+                    "idlist path C:\\FDTEST",
+                    "multi types-visible 0",
+                    "multi folderchange 1",
+                    "multi selchange 1",
+                    "multi fileok-spec \"a.txt\" \"b.txt\"",
+                    "multi fileok-file C:\\FDTEST|a.txt|b.txt|",
+                    "multi result 1",
+                    "multi file C:\\FDTEST|a.txt|b.txt|",
+                    "multi offset a",
+                    "multi pathmustexist 1",
+                    "multi cwd C:\\FDTEST",
+                ],
+                "ptr {ptr}"
+            );
+
+            // reject: CDN_FILEOK refused once; OFN_NOCHANGEDIR.
+            ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+            let mut memory = Memory::new(ptr);
+            ofn(&mut memory, true, "", "C:\\FDTEST", 1);
+            set_flags(&mut memory, OFN_EXPLORER | OFN_ENABLEHOOK | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY);
+            View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+            let file_oks = std::rc::Rc::new(std::cell::Cell::new(0u32));
+            {
+                let (ctx, said, file_oks) = (ctx.clone(), said.clone(), file_oks.clone());
+                memory.hook = Some(Box::new(move |memory: &mut Memory, [hwnd, msg, _wparam, lparam]| {
+                    if msg != WM_NOTIFY {
+                        return 0;
+                    }
+                    let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap();
+                    let code = notify_code(memory, lparam);
+                    if code == CDN_INITDONE {
+                        memory.write_bytes(BUFFER, &encoded("a", true));
+                        custom_message(&ctx, memory, parent, CDM_SETCONTROLTEXT, FILE_EDIT_ID, BUFFER);
+                    }
+                    if code == CDN_FILEOK {
+                        file_oks.set(file_oks.get() + 1);
+                        if file_oks.get() == 1 {
+                            said.borrow_mut().push("reject refused 1".into());
+                            controls::set_msg_result(&ctx, hwnd, 1);
+                            return 1;
+                        }
+                    }
+                    0
+                }));
+            }
+            keys(&ctx, "\n\n");
+            let chosen = get_file_name(&ctx, &mut memory, OFN, false, true);
+            let mut lines = std::mem::take(&mut *said.borrow_mut());
+            lines.push(format!("reject result {chosen}"));
+            lines.push(format!("reject fileoks {}", file_oks.get()));
+            lines.push(format!("reject file {}", read_back(&mut memory, FILE, true)));
+            lines.push(format!("reject offsets {:x}", field(&mut memory, 14) << 8 | field(&mut memory, 15)));
+            lines.push(format!("reject cwd {}", String::from_utf8_lossy(&ctx.shared.borrow().current_dir)));
+            assert_eq!(
+                lines,
+                ["reject refused 1", "reject result 1", "reject fileoks 2", "reject file C:\\FDTEST\\a.txt", "reject offsets a0c", "reject cwd C:\\"],
+                "ptr {ptr}"
+            );
+
+            // small: GetSaveFileNameA with an lpstrFile of 8.
+            let mut memory = Memory::new(ptr);
+            ofn(&mut memory, false, "", "C:\\FDTEST", 0);
+            View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 8, 8);
+            View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 16, 0);
+            set_flags(&mut memory, OFN_EXPLORER | OFN_ENABLEHOOK | OFN_HIDEREADONLY);
+            View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+            {
+                let ctx = ctx.clone();
+                memory.hook = Some(Box::new(move |memory: &mut Memory, [hwnd, msg, _wparam, lparam]| {
+                    if msg == WM_NOTIFY && notify_code(memory, lparam) == CDN_INITDONE {
+                        let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap();
+                        memory.write_bytes(BUFFER, &encoded("long_name.txt", false));
+                        custom_message(&ctx, memory, parent, CDM_SETCONTROLTEXT, FILE_EDIT_ID, BUFFER);
+                    }
+                    0
+                }));
+            }
+            type_and_enter(&ctx, "");
+            let chosen = get_file_name(&ctx, &mut memory, OFN, true, false);
+            let needed = u16::from_le_bytes(memory.read_bytes(FILE, 2).unwrap().try_into().unwrap());
+            assert_eq!(
+                [format!("small result {chosen}"), format!("small error {:x}", extended_error(&ctx)), format!("small needed {needed:x}")],
+                ["small result 0", "small error 3003", "small needed 18"],
+                "ptr {ptr}"
+            );
+
+            // old: GetOpenFileNameA, old style, its hook the procedure.
+            let mut memory = Memory::new(ptr);
+            ofn(&mut memory, false, "", "C:\\FDTEST", 2);
+            View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 16, 0);
+            set_flags(&mut memory, OFN_ENABLEHOOK | OFN_ALLOWMULTISELECT | OFN_HIDEREADONLY);
+            View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+            let file_ok = user::register_message(&ctx, FILEOKSTRING);
+            {
+                let (ctx, said) = (ctx.clone(), said.clone());
+                memory.hook = Some(Box::new(move |memory: &mut Memory, [hwnd, msg, _wparam, lparam]| {
+                    if msg == user::WM_INITDIALOG {
+                        said.borrow_mut().push(format!("old init-lparam-is-ofn {}", u32::from(lparam == OFN)));
+                        let path = custom_message(&ctx, memory, hwnd, CDM_GETFILEPATH, 0, 0).unwrap();
+                        said.borrow_mut().push(format!("old getfilepath {path:x}"));
+                        set_file_name(&ctx, hwnd, "\"a.txt\" \"c.log\"");
+                        return 1;
+                    }
+                    if msg == file_ok {
+                        said.borrow_mut().push(format!("old fileokstring {}", u32::from(lparam == OFN)));
+                    }
+                    0
+                }));
+            }
+            type_and_enter(&ctx, "");
+            let chosen = get_file_name(&ctx, &mut memory, OFN, false, false);
+            let mut lines = std::mem::take(&mut *said.borrow_mut());
+            lines.push(format!("old result {chosen}"));
+            lines.push(format!("old file {}", read_back(&mut memory, FILE, false)));
+            lines.push(format!("old offset {:x}", field(&mut memory, 14)));
+            assert_eq!(
+                lines,
+                ["old init-lparam-is-ofn 1", "old getfilepath ffffffff", "old fileokstring 1", "old result 1", "old file C:\\FDTEST a.txt c.log", "old offset a"],
+                "ptr {ptr}"
+            );
+        }
+    }
 }
