@@ -1262,3 +1262,158 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
         _ => E_NOTIMPL,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::nt6::testing::{read_wide, wide, Sparse};
+
+    /// A WiX standard bootstrapper application's theme, cut down.
+    const THEME: &str = r##"<?xml version="1.0" encoding="utf-8"?>
+<Theme xmlns="http://wixtoolset.org/schemas/thmutil/2010">
+  <Window Width="485" Height="300" HexStyle="100a0000" FontId="0">#(loc.Caption)</Window>
+  <Font Height="-12" Weight="500" Foreground="000000">Segoe UI</Font>
+  <Page Name="Install">
+    <Checkbox Name="EulaAcceptCheckbox" X="-11" Y="-41" TabStop="yes">#(loc.InstallAcceptCheckbox)</Checkbox>
+    <Button Name="InstallButton" TabStop="yes">#(loc.InstallInstallButton)</Button>
+  </Page>
+  <Page Name="Success"><Button Name="SuccessCancelButton">#(loc.SuccessCloseButton)</Button></Page>
+</Theme>"##;
+
+    /// The Visual C++ redistributable's user interface (WiX's standard
+    /// bootstrapper application) reads its theme with MSXML: a
+    /// DOMDocument made by CoCreateInstance, loadXML, the document
+    /// element, selectSingleNode and selectNodes with relative paths,
+    /// getAttribute into a VARIANT, get_text, and a node list walked with
+    /// nextNode. Each call leaves the thread's last error cleared (WiX
+    /// checks it after selectNodes).
+    #[test]
+    fn a_theme_is_loaded_and_its_nodes_attributes_and_text_are_read_through_the_dom() {
+        let (ctx, mut m) = (ApiContext::default(), Sparse::new(4));
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap_or_else(|| panic!("{name}")).value;
+        const OUT: u32 = 0x100;
+        const VARIANT: u32 = 0x200;
+        const PATH: u32 = 0x400;
+        const TEXT: u32 = 0x1000;
+        let text = |m: &mut Sparse, at: u32, text: &str| {
+            let _ = m.write_bytes(at, &wide(text));
+            at
+        };
+        // A BSTR: its length in bytes before its characters.
+        let bstr_at = |m: &mut Sparse, va: u32| {
+            let string = m.read_u32(va).unwrap();
+            let text = read_wide(m, string);
+            assert_eq!(m.read_u32(string - 4), Some(text.encode_utf16().count() as u32 * 2));
+            text
+        };
+
+        // IXMLDOMDocument; a document is no element.
+        assert_eq!(create(&ctx, &mut m, &msxml_guid(0x2933_BF86), OUT), E_NOINTERFACE);
+        assert_eq!(create(&ctx, &mut m, &msxml_guid(0x2933_BF81), OUT), S_OK);
+        let document = m.read_u32(OUT).unwrap();
+        assert_ne!(document, 0);
+        assert_eq!(call(&mut m, "XmlDoc_put_async", &[document, 0]), S_OK);
+        assert_eq!(call(&mut m, "XmlDoc_put_validateOnParse", &[document, 0]), S_OK);
+        assert_eq!(call(&mut m, "XmlDoc_put_resolveExternals", &[document, 0]), S_OK);
+
+        // Not well formed: S_FALSE, VARIANT_FALSE and a parse error.
+        text(&mut m, TEXT, "<Theme><Window></Theme>");
+        assert_eq!(call(&mut m, "XmlDoc_loadXML", &[document, TEXT, OUT]), S_FALSE);
+        assert_eq!(m.read_bytes(OUT, 2).unwrap(), [0, 0]);
+        assert_eq!(call(&mut m, "XmlDoc_get_parseError", &[document, OUT]), S_OK);
+        let error = m.read_u32(OUT).unwrap();
+        assert_eq!(call(&mut m, "XmlErr_get_errorCode", &[error, OUT]), S_OK);
+        assert_eq!(m.read_u32(OUT), Some(XML_E_PARSE));
+        assert_eq!(call(&mut m, "XmlErr_get_reason", &[error, OUT]), S_OK);
+        assert!(bstr_at(&mut m, OUT).ends_with("\r\n"));
+        assert_eq!(call(&mut m, "Xml_Release", &[error]), 0);
+
+        text(&mut m, TEXT, THEME);
+        ctx.shared.borrow_mut().last_error = 5;
+        assert_eq!(call(&mut m, "XmlDoc_loadXML", &[document, TEXT, OUT]), S_OK);
+        assert_eq!(m.read_bytes(OUT, 2).unwrap(), [0xFF, 0xFF], "VARIANT_TRUE");
+        assert_eq!(ctx.shared.borrow().last_error, 0);
+        assert_eq!(call(&mut m, "XmlDoc_get_documentElement", &[document, OUT]), S_OK);
+        let theme = m.read_u32(OUT).unwrap();
+        assert_eq!(call(&mut m, "XmlNode_get_nodeName", &[theme, OUT]), S_OK);
+        assert_eq!(bstr_at(&mut m, OUT), "Theme");
+
+        // The window: attributes as VARIANTs (VT_BSTR, or VT_NULL and
+        // S_FALSE for one it lacks), its text.
+        text(&mut m, PATH, "Window");
+        assert_eq!(call(&mut m, "XmlNode_selectSingleNode", &[theme, PATH, OUT]), S_OK);
+        let window = m.read_u32(OUT).unwrap();
+        text(&mut m, PATH, "Width");
+        assert_eq!(call(&mut m, "XmlElem_getAttribute", &[window, PATH, VARIANT]), S_OK);
+        assert_eq!(m.read_bytes(VARIANT, 2).unwrap(), VT_BSTR.to_le_bytes());
+        assert_eq!(bstr_at(&mut m, VARIANT + 8), "485");
+        text(&mut m, PATH, "SourceX");
+        assert_eq!(call(&mut m, "XmlElem_getAttribute", &[window, PATH, VARIANT]), S_FALSE);
+        assert_eq!(m.read_bytes(VARIANT, 2).unwrap(), VT_NULL.to_le_bytes());
+        assert_eq!(call(&mut m, "XmlNode_get_text", &[window, OUT]), S_OK);
+        assert_eq!(bstr_at(&mut m, OUT), "#(loc.Caption)");
+        text(&mut m, PATH, "Nothing");
+        assert_eq!(call(&mut m, "XmlNode_selectSingleNode", &[theme, PATH, OUT]), S_FALSE);
+        assert_eq!(m.read_u32(OUT), Some(0));
+
+        // The pages, walked with nextNode; their controls by a union.
+        text(&mut m, PATH, "Page");
+        ctx.shared.borrow_mut().last_error = 5;
+        assert_eq!(call(&mut m, "XmlNode_selectNodes", &[theme, PATH, OUT]), S_OK);
+        assert_eq!(ctx.shared.borrow().last_error, 0);
+        let pages = m.read_u32(OUT).unwrap();
+        assert_eq!(call(&mut m, "XmlList_get_length", &[pages, OUT]), S_OK);
+        assert_eq!(m.read_u32(OUT), Some(2));
+        let mut names = Vec::new();
+        let mut controls = Vec::new();
+        while call(&mut m, "XmlList_nextNode", &[pages, OUT]) == S_OK {
+            let page = m.read_u32(OUT).unwrap();
+            text(&mut m, PATH, "Name");
+            assert_eq!(call(&mut m, "XmlElem_getAttribute", &[page, PATH, VARIANT]), S_OK);
+            names.push(bstr_at(&mut m, VARIANT + 8));
+            text(&mut m, PATH, "Button|Checkbox");
+            assert_eq!(call(&mut m, "XmlNode_selectNodes", &[page, PATH, OUT]), S_OK);
+            let list = m.read_u32(OUT).unwrap();
+            assert_eq!(call(&mut m, "XmlList_get_length", &[list, OUT]), S_OK);
+            for index in 0..m.read_u32(OUT).unwrap() {
+                assert_eq!(call(&mut m, "XmlList_get_item", &[list, index, OUT]), S_OK);
+                let control = m.read_u32(OUT).unwrap();
+                assert_eq!(call(&mut m, "XmlNode_get_nodeName", &[control, OUT]), S_OK);
+                let kind = bstr_at(&mut m, OUT);
+                assert_eq!(call(&mut m, "XmlNode_get_text", &[control, OUT]), S_OK);
+                controls.push((kind, bstr_at(&mut m, OUT)));
+            }
+        }
+        assert_eq!(m.read_u32(OUT), Some(0), "past the last node: NULL and S_FALSE");
+        assert_eq!(names, ["Install", "Success"]);
+        assert_eq!(
+            controls,
+            [
+                ("Checkbox".to_string(), "#(loc.InstallAcceptCheckbox)".to_string()),
+                ("Button".into(), "#(loc.InstallInstallButton)".into()),
+                ("Button".into(), "#(loc.SuccessCloseButton)".into()),
+            ]
+        );
+        assert_eq!(call(&mut m, "XmlList_reset", &[pages]), S_OK);
+        assert_eq!(call(&mut m, "XmlList_nextNode", &[pages, OUT]), S_OK);
+
+        // The attribute map.
+        assert_eq!(call(&mut m, "XmlNode_get_attributes", &[window, OUT]), S_OK);
+        let map = m.read_u32(OUT).unwrap();
+        assert_eq!(call(&mut m, "XmlMap_get_length", &[map, OUT]), S_OK);
+        assert_eq!(m.read_u32(OUT), Some(4));
+        text(&mut m, PATH, "HexStyle");
+        assert_eq!(call(&mut m, "XmlMap_getNamedItem", &[map, PATH, OUT]), S_OK);
+        let style = m.read_u32(OUT).unwrap();
+        assert_eq!(call(&mut m, "XmlNode_get_text", &[style, OUT]), S_OK);
+        assert_eq!(bstr_at(&mut m, OUT), "100a0000");
+
+        // An object that is gone answers nothing.
+        assert_eq!(call(&mut m, "Xml_Release", &[style]), 0);
+        assert_eq!(call(&mut m, "XmlNode_get_text", &[style, OUT]), E_FAIL);
+    }
+}

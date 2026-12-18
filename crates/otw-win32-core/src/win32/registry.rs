@@ -3265,6 +3265,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// #547: WiX Burn's engine (a 32-bit program) sets a RunOnce value
+    /// while its bundle installs (the Visual C++ redistributable's
+    /// `/burn.runonce`) and deletes it when done. RunOnce is not one of
+    /// the keys the views share: the value is the 32-bit view's, where
+    /// the logon looks for it too (`shell::startup`'s MachineRunOnce32),
+    /// and deleting it through the same key leaves nothing in either.
+    #[test]
+    fn a_32_bit_installers_runonce_value_is_the_32_bit_views_and_goes_when_it_deletes_it() {
+        let _root = drive("wow64-runonce");
+        const RUN_ONCE: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
+        const BUNDLE: &str = "{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}";
+        let view32 = format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\{}", &RUN_ONCE[9..]);
+        let view64 = format!("HKEY_LOCAL_MACHINE\\{RUN_ONCE}");
+        let mut x86 = Calls::new(user(1000, true));
+        let key = x86.create(HKLM, RUN_ONCE).unwrap();
+        assert_eq!(x86.set(key, BUNDLE, "\"C:\\ProgramData\\Package Cache\\VC_redist.x64.exe\" /burn.runonce"), SUCCESS);
+        assert_eq!(values(&view32).iter().map(|v| v.0.as_str()).collect::<Vec<_>>(), [BUNDLE]);
+        assert!(values(&view64).is_empty());
+        assert!(wow64_key(&view64).eq_ignore_ascii_case(&view32));
+        x86.put(VALUE, BUNDLE);
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteValue", false, &[key, VALUE]), SUCCESS);
+        assert!(values(&view32).is_empty());
+        assert!(values(&view64).is_empty());
+    }
+
     /// The keys 64-bit Windows shares between the views stay where they
     /// are for a 32-bit process: the machine's classes (file types, type
     /// libraries; not the COM classes, #483), App Paths, the font

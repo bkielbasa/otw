@@ -1907,6 +1907,68 @@ mod tests {
         assert_eq!(take_error(&ctx), None);
     }
 
+    /// The Visual C++ redistributable's bundle asks Windows Installer
+    /// what is there before it plans (Burn's "Detected package:
+    /// vcRuntimeMinimum_x64, state: Present" on a second run): the
+    /// product's state, its version and the products of its upgrade code,
+    /// read from what the install registered on the drive; the install
+    /// put the runtime's DLL in the system folder and its key in the
+    /// registry, and removing the product by its code (`/uninstall`)
+    /// takes all of it away again.
+    #[test]
+    fn an_installed_product_is_found_through_the_api_and_gone_once_removed() {
+        use super::super::testing::{package, PRODUCT, UPGRADE};
+        const KEY: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Test\\Runtimes\\x64";
+        let drive = crate::win32::crt::TestDir::drive("msi-detect");
+        std::fs::write(drive.join("runtime.msi"), package(PRODUCT, "14.44.35211", true)).unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        let read = |memory: &mut Sparse, at: u32| String::from_utf16_lossy(&unicode::read_wstr(memory, at));
+        const CODE: u32 = 0x100;
+        const PROPERTY: u32 = 0x200;
+        const RELATED: u32 = 0x300;
+        const BUFFER: u32 = 0x400;
+        const LENGTH: u32 = 0x600;
+        for (at, text) in [(CODE, PRODUCT), (PROPERTY, "VersionString"), (RELATED, UPGRADE)] {
+            unicode::write_wide(&mut memory, at, &text.encode_utf16().collect::<Vec<_>>(), true);
+        }
+        let system = drive.join("WINDOWS/SYSTEM/runtime.dll");
+        let absent = |memory: &mut Sparse| {
+            assert_eq!(call(memory, "MsiQueryProductStateW", &[CODE]), INSTALLSTATE_UNKNOWN);
+            let _ = memory.write_u32(LENGTH, 64);
+            assert_eq!(call(memory, "MsiGetProductInfoW", &[CODE, PROPERTY, BUFFER, LENGTH]), ERROR_UNKNOWN_PRODUCT);
+            assert_eq!(call(memory, "MsiEnumRelatedProductsW", &[RELATED, 0, 0, BUFFER]), ERROR_NO_MORE_ITEMS);
+            assert!(!system.exists());
+            assert_eq!(crate::win32::registry::query(KEY, "Installed"), None);
+        };
+        absent(&mut memory);
+
+        assert_eq!(install_package(&ctx, &mut memory, "C:\\runtime.msi", "", None), ERROR_SUCCESS);
+        assert_eq!(std::fs::read(&system).unwrap(), b"MZ v1.0");
+        assert_eq!(crate::win32::registry::query(KEY, "Installed").map(|(_, data)| data), Some(1u32.to_le_bytes().to_vec()));
+        let version = crate::win32::registry::query(KEY, "Version").expect("the runtime's version").1;
+        assert!(String::from_utf8_lossy(&version).starts_with("v14.44.35211"));
+        assert_eq!(call(&mut memory, "MsiQueryProductStateW", &[CODE]), INSTALLSTATE_DEFAULT);
+        // Too small a buffer says how much it takes; then the version.
+        let _ = memory.write_u32(LENGTH, 4);
+        assert_eq!(call(&mut memory, "MsiGetProductInfoW", &[CODE, PROPERTY, BUFFER, LENGTH]), ERROR_MORE_DATA);
+        assert_eq!(memory.read_u32(LENGTH), Some(11));
+        let _ = memory.write_u32(LENGTH, 64);
+        assert_eq!(call(&mut memory, "MsiGetProductInfoW", &[CODE, PROPERTY, BUFFER, LENGTH]), ERROR_SUCCESS);
+        assert_eq!(read(&mut memory, BUFFER), "14.44.35211");
+        assert_eq!(call(&mut memory, "MsiEnumRelatedProductsW", &[RELATED, 0, 0, BUFFER]), ERROR_SUCCESS);
+        assert_eq!(read(&mut memory, BUFFER), PRODUCT);
+        assert_eq!(call(&mut memory, "MsiEnumRelatedProductsW", &[RELATED, 0, 1, BUFFER]), ERROR_NO_MORE_ITEMS);
+        // Installed again over itself: still there, once.
+        assert_eq!(install_package(&ctx, &mut memory, "C:\\runtime.msi", "", None), ERROR_SUCCESS);
+        assert_eq!(call(&mut memory, "MsiEnumRelatedProductsW", &[RELATED, 0, 1, BUFFER]), ERROR_NO_MORE_ITEMS);
+
+        assert_eq!(remove_product(&ctx, &mut memory, PRODUCT, "", None), ERROR_SUCCESS);
+        absent(&mut memory);
+        assert_eq!(remove_product(&ctx, &mut memory, PRODUCT, "", None), ERROR_UNKNOWN_PRODUCT);
+    }
+
     /// What a custom action server (a thread here) does with the session
     /// handle it was given, and how it ends.
     struct Server {
