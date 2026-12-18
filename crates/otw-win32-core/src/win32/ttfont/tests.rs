@@ -707,6 +707,10 @@ fn only_text_past_latin_1_leaves_the_bitmap_faces() {
     assert!(!beyond_bitmap(&"Caf\u{E9} \u{FF}".encode_utf16().collect::<Vec<_>>()));
     assert!(beyond_bitmap(&"Segoe UI: \u{4E2D}".encode_utf16().collect::<Vec<_>>()));
     assert!(beyond_bitmap(&"\u{2026}".encode_utf16().collect::<Vec<_>>()));
+    // A right-to-left paragraph of the face's own characters goes the
+    // wide way too when it can be ordered differently (#817).
+    let w = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+    assert!(bitmap_goes_wide(&w("abc."), true) && !bitmap_goes_wide(&w("abc."), false) && !bitmap_goes_wide(&w("abc"), true));
 }
 
 // ── Glyph outlines as figures (moved from dwrite, #403) ────────────────
@@ -870,9 +874,17 @@ fn extents_and_character_widths_are_the_truetype_advances() {
     assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[hdc, 0x680, 4, 0x700]), 1);
     assert_eq!(i32s(&mut memory, 0x700, 2), [expected, 19]);
     // GetTextExtentExPoint: the running extents, and what fits in 25.
+    // With lpnFit the extents of the characters that fit alone are
+    // written (Windows, #829, run 50315332375: nMaxExtent 0 fits none
+    // and leaves alpDx as it was); without it, all of them.
+    let _ = memory.write_bytes(0x750, &[0xEE; 16]);
     assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointA", &[hdc, 0x680, 4, 25, 0x740, 0x750, 0x770]), 1);
-    assert_eq!(i32s(&mut memory, 0x750, 4), [11, 21, 31, 36]);
+    assert_eq!(i32s(&mut memory, 0x750, 4), [11, 21, -286331154, -286331154]);
     assert_eq!(i32s(&mut memory, 0x740, 1), [2]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointA", &[hdc, 0x680, 4, 0, 0x740, 0x750, 0x770]), 1);
+    assert_eq!((i32s(&mut memory, 0x740, 1), i32s(&mut memory, 0x750, 1), i32s(&mut memory, 0x770, 1)), (vec![0], vec![11], vec![36]));
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointA", &[hdc, 0x680, 4, 0, 0, 0x750, 0x770]), 1);
+    assert_eq!(i32s(&mut memory, 0x750, 4), [11, 21, 31, 36]);
     // GetCharWidth(32) A and W, by character.
     for name in ["GetCharWidth32W", "GetCharWidthW", "GetCharWidth32A", "GetCharWidthA"] {
         assert_eq!(gdi(&ctx, &mut memory, name, &[hdc, 'f' as u32, 'h' as u32, 0x780]), 1, "{name}");

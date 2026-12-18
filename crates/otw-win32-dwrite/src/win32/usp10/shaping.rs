@@ -138,7 +138,10 @@ pub struct Options {
 
 impl Options {
     pub fn of(analysis: Analysis) -> Self {
-        Self { link_before: analysis.0 & 1 << 12 != 0, link_after: analysis.0 & 1 << 13 != 0, inhibit_ligate: analysis.inhibit_ligate() }
+        // SCRIPT_STATE's fInhibitLigate changes nothing on Windows
+        // (measured, #829: salam in Tahoma and in DejaVu Sans keeps its
+        // lam-alef with it), so an item never inhibits ligatures.
+        Self { link_before: analysis.0 & 1 << 12 != 0, link_after: analysis.0 & 1 << 13 != 0, inhibit_ligate: false }
     }
 }
 
@@ -149,6 +152,21 @@ const LIGATURES: [Tag; 5] = [*b"rlig", *b"liga", *b"clig", *b"dlig", *b"hlig"];
 /// characters" (SCRIPT_STATE).
 fn ligates_inhibited(s: u16, options: Options) -> bool {
     options.inhibit_ligate && (is_arabic(s) || matches!(s, script::HEBREW | script::HEBREW_CURRENCY | script::SYRIAC))
+}
+
+/// Whether the ranges a program gives ScriptShapeOpenType and
+/// ScriptPlaceOpenType stand in place of the script's default features:
+/// for a script with no shaping engine of its own (Latin) they do.
+/// Measured on Windows 10.0.26100 (#829, runs 50312675457 and
+/// 50315332375, Calibri and Carlito): "office" with no ranges is 4
+/// glyphs (the ffi ligature); with one range of no features, of `liga`
+/// off, or of `kern` on alone, 6; of `liga` on, 4. "AV" placed with no
+/// ranges or a range of `kern` on is kerned (18 18); with a range of no
+/// features, of `liga` on or of `kern` off it is not (19 18). Arabic
+/// keeps its forms and lam-alef under a range of no features (salam in
+/// DejaVu Sans: 3 glyphs both ways).
+pub fn ranges_replace_defaults(s: u16, ranges: usize) -> bool {
+    ranges > 0 && !super::is_complex_script(s)
 }
 
 /// `plan` with an item's options.
@@ -165,8 +183,9 @@ pub fn plan_with(s: u16, text: &[u16], ranges: &Ranges, options: Options) -> (Ve
         })
     };
     let inhibit = ligates_inhibited(s, options);
+    let listed_only = ranges_replace_defaults(s, ranges.len());
     for &tag in default_gsub(s).iter().chain(default_gpos(s)) {
-        if inhibit && LIGATURES.contains(&tag) {
+        if (inhibit && LIGATURES.contains(&tag)) || listed_only {
             continue;
         }
         if let Some(b) = bit(&mut features, tag, 1) {

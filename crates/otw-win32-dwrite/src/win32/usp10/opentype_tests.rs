@@ -16,6 +16,8 @@ use super::shaping::*;
 use super::*;
 use crate::win32::nt6::testing::Sparse;
 
+const LATN: u32 = u32::from_le_bytes(*b"latn");
+
 // ── Tables built here ────────────────────────────────────────────────────
 
 fn be(v: &mut Vec<u8>, x: u16) {
@@ -517,8 +519,20 @@ fn plans_take_the_scripts_defaults_and_the_ranges() {
     let (features, masks) = plan(script::LATIN, &w("office"), &ranges);
     let salt = features.iter().position(|f| f.0 == *b"salt").unwrap();
     assert_eq!(features[salt].1, 2);
-    assert_eq!(masks.iter().map(|m| m & 1 << liga != 0).collect::<Vec<_>>(), [false, false, false, true, true, true]);
+    // Latin's ranges stand in place of its defaults (Windows, #829:
+    // `ranges_replace_defaults`): liga is on nowhere, kern not planned.
+    let liga = features.iter().position(|f| f.0 == *b"liga").unwrap();
+    assert!(masks.iter().all(|m| m & 1 << liga == 0));
+    assert!(!features.iter().any(|f| f.0 == *b"kern"));
     assert_eq!(masks.iter().map(|m| m & 1 << salt != 0).collect::<Vec<_>>(), [false, false, false, true, true, true]);
+    // liga on for the first three, nothing for the rest.
+    let (features, masks) = plan(script::LATIN, &w("office"), &[(3, vec![(*b"liga", 1)]), (3, vec![])]);
+    let liga = features.iter().position(|f| f.0 == *b"liga").unwrap();
+    assert_eq!(masks.iter().map(|m| m & 1 << liga != 0).collect::<Vec<_>>(), [true, true, true, false, false, false]);
+    // Arabic keeps its defaults under a range.
+    let (features, _) = plan(script::ARABIC, &w("سلام"), &[(4, vec![])]);
+    assert!(features.iter().any(|f| f.0 == *b"rlig") && features.iter().any(|f| f.0 == *b"init"));
+    assert!(ranges_replace_defaults(script::LATIN, 1) && !ranges_replace_defaults(script::LATIN, 0) && !ranges_replace_defaults(script::ARABIC, 1));
     // Arabic: each letter its form's feature alone.
     let (features, masks) = plan(script::ARABIC, &w("سلام"), &[]);
     let bit = |tag: &[u8; 4]| 1u64 << features.iter().position(|f| f.0 == *tag).unwrap();
@@ -688,9 +702,27 @@ fn carlito_makes_office_a_ligature_and_kerns_av() {
     let _ = memory.write_u32(0x3104, 1);
     let _ = memory.write_u32(0x3200, 0x3100);
     let _ = memory.write_u32(0x3300, len);
-    let hr = usp(&ctx, &mut memory, "ScriptShapeOpenType", &[hdc, 0x2200, 0x2004, 0, 0, 0x3300, 0x3200, 1, 0x1000, len, 64, 0x2400, 0x3400, 0x2300, 0x3500, 0x2600]);
+    let hr = usp(&ctx, &mut memory, "ScriptShapeOpenType", &[hdc, 0x2200, 0x2004, LATN, 0, 0x3300, 0x3200, 1, 0x1000, len, 64, 0x2400, 0x3400, 0x2300, 0x3500, 0x2600]);
     assert_eq!(hr, S_OK);
     assert_eq!(memory.read_u32(0x2600), Some(6));
+    // A range of no features: six too; of liga on: the ligature.
+    let _ = memory.write_u32(0x3104, 0);
+    let hr = usp(&ctx, &mut memory, "ScriptShapeOpenType", &[hdc, 0x2200, 0x2004, LATN, 0, 0x3300, 0x3200, 1, 0x1000, len, 64, 0x2400, 0x3400, 0x2300, 0x3500, 0x2600]);
+    assert_eq!((hr, memory.read_u32(0x2600)), (S_OK, Some(6)));
+    let _ = memory.write_u32(records + 4, 1);
+    let _ = memory.write_u32(0x3104, 1);
+    let hr = usp(&ctx, &mut memory, "ScriptShapeOpenType", &[hdc, 0x2200, 0x2004, LATN, 0, 0x3300, 0x3200, 1, 0x1000, len, 64, 0x2400, 0x3400, 0x2300, 0x3500, 0x2600]);
+    assert_eq!((hr, memory.read_u32(0x2600)), (S_OK, Some(4)));
+    let _ = memory.write_u32(records + 4, 0);
+    // A script tag of 0 is refused: Windows' E_INVALIDARG whatever the
+    // ranges (#829, run 50312675457, Calibri and Carlito).
+    let hr = usp(&ctx, &mut memory, "ScriptShapeOpenType", &[hdc, 0x2200, 0x2004, 0, 0, 0x3300, 0x3200, 1, 0x1000, len, 64, 0x2400, 0x3400, 0x2300, 0x3500, 0x2600]);
+    assert_eq!(hr, E_INVALIDARG);
+    let hr = usp(&ctx, &mut memory, "ScriptShapeOpenType", &[hdc, 0x2200, 0x2004, 0, 0, 0, 0, 0, 0x1000, len, 64, 0x2400, 0x3400, 0x2300, 0x3500, 0x2600]);
+    assert_eq!(hr, E_INVALIDARG);
+    // Without ranges: the ligature, as ScriptShape (Windows: 111 76 49 59).
+    let hr = usp(&ctx, &mut memory, "ScriptShapeOpenType", &[hdc, 0x2200, 0x2004, LATN, 0, 0, 0, 0, 0x1000, len, 64, 0x2400, 0x3400, 0x2300, 0x3500, 0x2600]);
+    assert_eq!((hr, memory.read_u32(0x2600)), (S_OK, Some(4)));
     // Kerning: A V closer than their advances.
     let len = put(&mut memory, 0x1000, "AV");
     let (_, glyphs, _, _) = shape_call(&ctx, &mut memory, hdc, len, latin);
@@ -704,9 +736,45 @@ fn carlito_makes_office_a_ligature_and_kerns_av() {
     let (v0, v1) = (get16(&mut memory, 0x2500), get16(&mut memory, 0x2502));
     set16(&mut memory, 0x3600, v0);
     set16(&mut memory, 0x3604, v1);
-    let hr = usp(&ctx, &mut memory, "ScriptPlaceOpenType", &[hdc, 0x2200, 0x2004, 0, 0, 0x3300, 0x3200, 1, 0x1000, 0x2400, 0x3400, len, 0x2300, 0x3600, 2, 0x2700, 0x2800, 0]);
+    let hr = usp(&ctx, &mut memory, "ScriptPlaceOpenType", &[hdc, 0x2200, 0x2004, LATN, 0, 0x3300, 0x3200, 1, 0x1000, 0x2400, 0x3400, len, 0x2300, 0x3600, 2, 0x2700, 0x2800, 0]);
     assert_eq!(hr, S_OK);
     assert_eq!(read32(&mut memory, 0x2700, 2), [font.advance(glyphs[0]), font.advance(glyphs[1])]);
+    // A range of no features: not kerned either (Windows: 19 18, where
+    // no ranges give 18 18; run 50315332375).
+    let _ = memory.write_u32(0x3104, 0);
+    let hr = usp(&ctx, &mut memory, "ScriptPlaceOpenType", &[hdc, 0x2200, 0x2004, LATN, 0, 0x3300, 0x3200, 1, 0x1000, 0x2400, 0x3400, len, 0x2300, 0x3600, 2, 0x2700, 0x2800, 0]);
+    assert_eq!(hr, S_OK);
+    assert_eq!(read32(&mut memory, 0x2700, 2), [font.advance(glyphs[0]), font.advance(glyphs[1])]);
+    // kern on in the range, or no ranges: kerned.
+    let _ = memory.write_u32(0x3004, 1);
+    let _ = memory.write_u32(0x3104, 1);
+    for ranges in [1, 0] {
+        let hr = usp(&ctx, &mut memory, "ScriptPlaceOpenType", &[hdc, 0x2200, 0x2004, LATN, 0, 0x3300, 0x3200, ranges, 0x1000, 0x2400, 0x3400, len, 0x2300, 0x3600, 2, 0x2700, 0x2800, 0]);
+        assert_eq!(hr, S_OK);
+        assert!(read32(&mut memory, 0x2700, 2)[0] < font.advance(glyphs[0]), "ranges {ranges}");
+    }
+    let _ = memory.write_u32(0x3004, 0);
+    let refused = usp(&ctx, &mut memory, "ScriptPlaceOpenType", &[hdc, 0x2200, 0x2004, 0, 0, 0x3300, 0x3200, 1, 0x1000, 0x2400, 0x3400, len, 0x2300, 0x3600, 2, 0x2700, 0x2800, 0]);
+    assert_eq!(refused, E_INVALIDARG);
+}
+
+/// A letter with one combining mark is the font's precomposed glyph,
+/// both characters its cluster, as Windows' ScriptShape has it (#829,
+/// run 50312675457, DejaVu Sans: "a" + U+0301 is glyph 163, "A" + U+0301
+/// 131; "x" + U+0301, with no precomposed character, 91 690; "e" with
+/// two acutes 72 690 690).
+#[test]
+fn a_letter_and_its_one_mark_are_the_precomposed_glyph() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(hdc) = dc_with(&ctx, &mut memory, "DejaVu Sans", 32) else { return };
+    let latin = Analysis::new(script::LATIN, false, 0);
+    let (font, _) = ttfont::dc_font(&ctx, hdc).unwrap();
+    for (text, want, want_clusters) in [("a\u{301}", vec![163], vec![0, 0]), ("A\u{301}", vec![131], vec![0, 0]), ("x\u{301}", vec![91, 690], vec![0, 0]), ("e\u{301}\u{301}", vec![72, 690, 690], vec![0, 0, 0]), ("a\u{301} b", vec![163, 3, 69], vec![0, 0, 1, 2])] {
+        let len = put(&mut memory, 0x1000, text);
+        let (hr, glyphs, clusters, _) = shape_call(&ctx, &mut memory, hdc, len, latin);
+        assert_eq!((hr, glyphs, clusters), (S_OK, want, want_clusters), "{text}");
+    }
+    assert_eq!(font.glyph(0xE1), 163);
 }
 
 #[test]
@@ -716,21 +784,19 @@ fn dejavus_acute_sits_on_its_base_by_gpos() {
     let latin = Analysis::new(script::LATIN, false, 0);
     let (font, _) = ttfont::dc_font(&ctx, hdc).unwrap();
     let s = font.ppem / font.upem();
-    // Over the capital, ccmp takes the acute's capital form (5923).
-    for (text, base_anchor, want) in [("a\u{301}", (586, 1147), [68, 690]), ("A\u{301}", (700, 1520), [36, 5923])] {
-        let len = put(&mut memory, 0x1000, text);
-        let (hr, glyphs, clusters, visattrs) = shape_call(&ctx, &mut memory, hdc, len, latin);
-        assert_eq!(hr, S_OK);
-        assert_eq!(glyphs, want);
-        assert_eq!(clusters, [0, 0]);
-        assert_eq!(visattrs[1] & DIACRITIC, DIACRITIC);
-        let (advances, offsets) = place_call(&ctx, &mut memory, 2);
-        // The mark's anchor (-512, 1147) on the base's.
-        let dx = ((base_anchor.0 + 512) as f32 * s).round() as i32;
-        let dy = ((base_anchor.1 - 1147) as f32 * s).round() as i32;
-        assert_eq!(advances[1], 0);
-        assert_eq!((offsets[2], offsets[3]), (dx - advances[0], dy), "{text}");
-    }
+    let _ = s;
+    // "x" has no precomposed form with the acute, so the mark stays a
+    // glyph (Windows: 91 690) and GPOS puts it over the letter.
+    let len = put(&mut memory, 0x1000, "x\u{301}");
+    let (hr, glyphs, clusters, visattrs) = shape_call(&ctx, &mut memory, hdc, len, latin);
+    assert_eq!(hr, S_OK);
+    assert_eq!(glyphs, [91, 690]);
+    assert_eq!(clusters, [0, 0]);
+    assert_eq!(visattrs[1] & DIACRITIC, DIACRITIC);
+    let (advances, offsets) = place_call(&ctx, &mut memory, 2);
+    assert_eq!(advances[1], 0);
+    // Back over the letter: within its advance.
+    assert!(offsets[2] < 0 && offsets[2] > -advances[0], "{offsets:?}");
 }
 
 #[test]

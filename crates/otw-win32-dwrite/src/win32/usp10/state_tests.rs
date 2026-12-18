@@ -56,16 +56,24 @@ fn without_explicit_codes_the_full_algorithm_is_the_analyzers() {
 #[test]
 fn embeddings_raise_their_text_and_overrides_set_its_direction() {
     // a RLE b c PDF d: b and c in an embedding at level 1, left to right
-    // letters there at 2; the codes at their neighbours' levels.
+    // letters there at 2; each code at the level of the character before
+    // it (the paragraph's at the start), as Windows' ScriptItemize has
+    // them (#829, run 50312675457: "a RLE b PDF c" items at levels
+    // 0 0 2 2 0, "alef LRE bet PDF gimel" in a right-to-left paragraph
+    // 1 1 3 3 1).
     assert_eq!(levels("a\u{202b}b c\u{202c}d", base(0)), [0, 0, 2, 2, 2, 2, 0]);
-    // LRE in a right-to-left paragraph: level 2.
-    assert_eq!(levels("\u{5d0}\u{202a}\u{5d1}\u{202c}", base(1)), [1, 1, 3, 1]);
+    assert_eq!(levels("a\u{202b}b\u{202c}c", base(0)), [0, 0, 2, 2, 0]);
+    assert_eq!(levels("\u{5d0}\u{202a}\u{5d1}\u{202c}\u{5d2}", base(1)), [1, 1, 3, 3, 1]);
+    // A PDF that ends the text is not put back at the paragraph's level
+    // (Windows: "RLO abc PDF" items at 0 1 1).
+    assert_eq!(levels("\u{5d0}\u{202a}\u{5d1}\u{202c}", base(1)), [1, 1, 3, 3]);
     // RLO: Latin letters right to left, overridden.
     let r = bidi::resolve(&w("\u{202e}abc\u{202c}"), &base(0));
-    assert_eq!(r.levels, [0, 1, 1, 1, 0]);
-    assert_eq!(r.overridden, [false, true, true, true, false]);
-    // LRO in a right-to-left paragraph: Hebrew at 2.
-    assert_eq!(levels("\u{202d}\u{5d0}\u{5d1}\u{202c}", base(1)), [1, 2, 2, 1]);
+    assert_eq!(r.levels, [0, 1, 1, 1, 1]);
+    assert_eq!(r.overridden[1..4], [true, true, true]);
+    // LRO in a right-to-left paragraph: Hebrew at 2 (Windows: LRO's own
+    // item at level 1, "alef bet" and PDF at 2).
+    assert_eq!(levels("\u{202d}\u{5d0}\u{5d1}\u{202c}", base(1)), [1, 2, 2, 2]);
     // An unmatched PDF does nothing.
     assert_eq!(levels("ab\u{202c}c", base(0)), [0, 0, 0, 0]);
     // fOverrideDirection: the paragraph overridden until an embedding.
@@ -75,16 +83,20 @@ fn embeddings_raise_their_text_and_overrides_set_its_direction() {
 }
 
 #[test]
-fn isolates_are_resolved_on_their_own_and_neutral_outside() {
-    // a ␠ RLI b PDI ␠ c: b at 2 inside; the isolate's codes and the
-    // spaces between a and c left to right.
-    assert_eq!(levels("a \u{2067}b\u{2069} c", base(0)), [0, 0, 0, 2, 0, 0, 0]);
-    // FSI takes its direction from the first strong letter inside.
+fn isolates_are_left_to_right_letters_to_uniscribe() {
+    // Uniscribe knows no isolates (Unicode 6.3's): U+2066 to U+2069 are
+    // left-to-right letters of the run they stand in. Measured on
+    // Windows 10.0.26100 (#829, runs 50305170450 and 50312675457):
+    // "a RLI b PDI c" is one item at level 0, and in "seen RLI seen" the
+    // RLI is a level 0 item between the two Arabic ones.
+    assert_eq!(levels("a \u{2067}b\u{2069} c", base(0)), [0; 7]);
+    assert_eq!(levels("\u{633}\u{2067}\u{633}", base(0)), [1, 0, 1]);
     assert_eq!(levels("x\u{2068}\u{5d0}\u{2069}y", base(0)), [0, 0, 1, 0, 0]);
-    assert_eq!(levels("x\u{2068}a\u{2069}y", base(0)), [0, 0, 2, 0, 0]);
-    // An embedding would let the Hebrew outside reach in; the isolate
-    // keeps the number beside it at the paragraph's side.
-    assert_eq!(levels("\u{5d0} \u{2066}1\u{2069}", base(0)), [1, 0, 0, 2, 0]);
+    assert_eq!(levels("x\u{2068}a\u{2069}y", base(0)), [0; 5]);
+    // The number after an LRI follows a left-to-right letter.
+    assert_eq!(levels("\u{5d0} \u{2066}1\u{2069}", base(0)), [1, 0, 0, 0, 0]);
+    // (DirectWrite's analyzer has its own, pinned to Windows in
+    // `bidi_runs_with_marks_embeddings_and_brackets_are_windows`.)
     // LRM and RLM are strong.
     assert_eq!(levels("\u{5d0}!\u{200e}", base(0)), [1, 0, 0]);
     assert_eq!(levels("\u{5d0}!\u{200f}", base(0)), [1, 1, 1]);
@@ -136,7 +148,21 @@ fn itemize_follows_embeddings_overrides_and_isolates() {
     let items = itemize_with(&w("\u{202e}ab\u{202c}"), &control(0));
     let ab = items.iter().rev().find(|it| it.pos <= 1).unwrap().analysis;
     assert!(ab.rtl() && ab.override_direction() && ab.level() == 1, "{ab:?}");
-    assert_eq!(item_levels("a \u{2067}b\u{2069} c", &control(0), None), [0, 0, 0, 2, 0, 0, 0]);
+    // Windows (#829, run 50312675457): the RLO's own item is level 0,
+    // right to left, not overridden; the PDF's like the text it closes.
+    assert_eq!(items.iter().map(|it| (it.pos, it.analysis.level(), it.analysis.rtl(), it.analysis.override_direction())).collect::<Vec<_>>(), [(0, 0, true, false), (1, 1, true, true), (3, 1, true, true)]);
+    // "a RLE b PDF c": [0 L0] [1 L0 rtl] [2 L2] [3 L2 rtl] [4 L0].
+    let items = itemize_with(&w("a\u{202b}b\u{202c}c"), &control(0));
+    assert_eq!(items.iter().map(|it| (it.pos, it.analysis.level(), it.analysis.rtl())).collect::<Vec<_>>(), [(0, 0, false), (1, 0, true), (2, 2, false), (3, 2, true), (4, 0, false)]);
+    // "alef LRE bet PDF gimel" at level 1: the LRE and PDF left to right.
+    let items = itemize_with(&w("\u{5d0}\u{202a}\u{5d1}\u{202c}\u{5d2}"), &Controls { control: Some(0), state: Some(1) });
+    assert_eq!(items.iter().map(|it| (it.pos, it.analysis.level(), it.analysis.rtl())).collect::<Vec<_>>(), [(0, 1, true), (1, 1, false), (2, 3, true), (3, 3, false), (4, 1, true)]);
+    // Isolates are letters of the Latin run: one item.
+    assert_eq!(itemize_with(&w("a\u{2067}b\u{2069}c"), &control(0)).len(), 1);
+    // LRM and RLM are items of their own, with and without the controls.
+    for controls in [control(0), Controls::default()] {
+        assert_eq!(itemize_with(&w("a\u{200f}b"), &controls).iter().map(|it| it.pos).collect::<Vec<_>>(), [0, 1, 2]);
+    }
     // Without SCRIPT_CONTROL and SCRIPT_STATE: no bidi algorithm, as
     // before.
     assert!(itemize_with(&w("a\u{202b}b\u{202c}c"), &Controls::default()).iter().all(|it| it.analysis.level() == 0));
@@ -186,12 +212,41 @@ fn glyph(_: usize, code: u32) -> LinkedGlyph {
 }
 
 #[test]
-fn inhibit_sym_swap_keeps_brackets_unmirrored() {
-    let rtl = Analysis::new(HEBREW, true, 1);
-    let ids = |a: Analysis| shape(&w("\u{5d0}(\u{5d1}"), a, 3, glyph).glyphs.iter().map(|g| g.glyph).collect::<Vec<_>>();
-    assert_eq!(ids(rtl), [0x5D1, 0x29, 0x5D0]);
-    assert_eq!(ids(with_bit(rtl, 22)), [0x5D1, 0x28, 0x5D0]);
-    assert!(with_bit(rtl, 22).inhibit_sym_swap() && !with_bit(rtl, 22).mirrors());
+fn inhibit_sym_swap_keeps_a_bracket_item_unmirrored_but_not_a_hebrew_items() {
+    // As Windows (#829, run 50315332375, DejaVu Sans): the right-to-left
+    // "(" item of "alef ( bet" is glyph 12, ")", and with fInhibitSymSwap
+    // glyph 11, "(".
+    let bracket = Analysis::new(PUNCTUATION, true, 1);
+    let ids = |text: &str, a: Analysis| shape(&w(text), a, 3, glyph).glyphs.iter().map(|g| g.glyph).collect::<Vec<_>>();
+    assert_eq!(ids("(", bracket), [0x29]);
+    assert_eq!(ids("(", with_bit(bracket, 22)), [0x28]);
+    assert!(with_bit(bracket, 22).inhibit_sym_swap() && !with_bit(bracket, 22).mirrors());
+    // The three characters shaped as one Hebrew item (what the USP guest
+    // does): mirrored with the flag as without (runs 50305170450 and
+    // 50315332375: "673 12 672" both times, ")" being glyph 12).
+    let hebrew = Analysis::new(HEBREW, true, 1);
+    assert_eq!(ids("\u{5d0}(\u{5d1}", hebrew), [0x5D1, 0x29, 0x5D0]);
+    assert_eq!(ids("\u{5d0}(\u{5d1}", with_bit(hebrew, 22)), [0x5D1, 0x29, 0x5D0]);
+}
+
+#[test]
+fn bidi_marks_are_blank_glyphs_of_no_width() {
+    // Windows (#829, #816, run 50312675457): LRM, RLM, the embedding
+    // codes and ALM shape as the blank glyph, fZeroWidth, whether the
+    // font has a glyph of theirs (DejaVu Sans has LRM's) or not; the
+    // isolates are ordinary glyphs with their width.
+    for mark in [0x200Eu16, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E] {
+        let shaped = shape(&[mark], Analysis::new(CONTROL, false, 0), 3, glyph);
+        assert_eq!((shaped.glyphs[0].glyph, shaped.visattrs[0] & ZERO_WIDTH), (3, ZERO_WIDTH), "{mark:04x}");
+    }
+    // ALM inside an Arabic item.
+    let shaped = shape(&w("\u{633}\u{61c}\u{633}"), Analysis::new(ARABIC, true, 1), 3, glyph);
+    assert_eq!(shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<_>>(), [0x633, 3, 0x633]);
+    assert_eq!(shaped.visattrs[1] & ZERO_WIDTH, ZERO_WIDTH);
+    for isolate in 0x2066u16..=0x2069 {
+        let shaped = shape(&[b'a' as u16, isolate], Analysis::new(LATIN, false, 0), 3, glyph);
+        assert_eq!((shaped.glyphs[1].glyph, shaped.visattrs[1] & ZERO_WIDTH), (isolate, 0));
+    }
 }
 
 #[test]
@@ -204,7 +259,11 @@ fn char_shape_changes_nothing() {
 }
 
 #[test]
-fn inhibit_ligate_drops_arabic_and_hebrew_ligatures() {
+fn an_items_inhibit_ligate_changes_nothing() {
+    // (`plan_with`'s inhibit_ligate is what would drop them; no item
+    // asks for it: Windows shapes salam with its lam-alef in Tahoma and
+    // DejaVu Sans with fInhibitLigate as without, #829, runs 50312675457
+    // and 50315332375.)
     use super::shaping::{plan_with, Options as ShapeOptions};
     let tags = |s: u16, inhibit: bool| plan_with(s, &w("\u{633}\u{644}\u{627}"), &[], ShapeOptions { inhibit_ligate: inhibit, ..Default::default() }).0.iter().map(|f| f.0).collect::<Vec<_>>();
     assert!(tags(ARABIC, false).contains(b"rlig") && tags(ARABIC, false).contains(b"liga"));
@@ -214,7 +273,7 @@ fn inhibit_ligate_drops_arabic_and_hebrew_ligatures() {
     // Latin's ligatures are not Arabic's or Hebrew's.
     assert!(tags(LATIN, true).contains(b"liga"));
     let options = ShapeOptions::of(with_bit(with_bit(Analysis::new(ARABIC, true, 1), 25), 12));
-    assert!(options.inhibit_ligate && options.link_before && !options.link_after);
+    assert!(!options.inhibit_ligate && options.link_before && !options.link_after);
 }
 
 #[test]
@@ -237,11 +296,34 @@ fn script_break_follows_the_items_script() {
     assert_eq!(deva.iter().map(|a| a & LA_CHAR_STOP).collect::<Vec<_>>(), [LA_CHAR_STOP, 0, 0]);
     let latin = script_break_for(&ksha, Analysis::new(LATIN, false, 0));
     assert_eq!(latin[2] & LA_CHAR_STOP, LA_CHAR_STOP, "no script rules without the script");
-    // Thai: a vowel sign with nothing to sit on is invalid.
+    // Thai, as Windows marks it by a Thai item's analysis (#829, run
+    // 50312675457): a vowel sign is invalid at the start of the text and
+    // after another vowel sign, not after a space, a consonant or a
+    // tone mark; an invalid one is a caret stop.
     let thai = Analysis::new(THAI, false, 0);
-    assert_eq!(script_break_for(&w("\u{e34}"), thai)[0] & INVALID, INVALID);
-    assert_eq!(script_break_for(&w(" \u{e34}"), thai)[1] & INVALID, INVALID);
-    assert_eq!(script_break_for(&w("\u{e01}\u{e34}"), thai)[1] & INVALID, 0);
+    let invalid = |text: &str| script_break_for(&w(text), thai).iter().map(|a| u8::from(a & INVALID != 0)).collect::<Vec<_>>();
+    assert_eq!(invalid("\u{e34}"), [1]);
+    assert_eq!(invalid(" \u{e34}"), [0, 0]);
+    assert_eq!(invalid("\u{e01}\u{e34}"), [0, 0]);
+    assert_eq!(invalid("\u{e01}\u{e34}\u{e34}"), [0, 0, 1]);
+    assert_eq!(invalid("\u{e01}\u{e48}\u{e34}"), [0, 0, 0]);
+    assert_eq!(invalid("a\u{e34}"), [0, 0]);
+    // Run 50315332375: after a digit or a full stop it is valid; a
+    // vowel below and one above, two tones, thanthakhat and a tone are;
+    // a second mark right above the consonant is not, nor a mark after
+    // a leading vowel.
+    assert_eq!(invalid("1\u{e34}"), [0, 0]);
+    assert_eq!(invalid(".\u{e34}"), [0, 0]);
+    assert_eq!(invalid("\u{e01}\u{e38}\u{e34}"), [0, 0, 0]);
+    assert_eq!(invalid("\u{e01}\u{e48}\u{e48}"), [0, 0, 0]);
+    assert_eq!(invalid("\u{e01}\u{e4c}\u{e48}"), [0, 0, 0]);
+    assert_eq!(invalid("\u{e01}\u{e34}\u{e48}\u{e34}"), [0, 0, 0, 1]);
+    assert_eq!(invalid("\u{e01}\u{e31}\u{e34}"), [0, 0, 1]);
+    assert_eq!(invalid("\u{e01}\u{e34}\u{e4d}"), [0, 0, 1]);
+    assert_eq!(invalid("\u{e01}\u{e47}\u{e34}"), [0, 0, 1]);
+    assert_eq!(invalid("\u{e40}\u{e34}"), [0, 1]);
+    let stops = script_break_for(&w("\u{e01}\u{e34}\u{e34}"), thai).iter().map(|a| u8::from(a & LA_CHAR_STOP != 0)).collect::<Vec<_>>();
+    assert_eq!(stops, [1, 0, 1]);
 }
 
 // ── Calls ──
@@ -441,6 +523,15 @@ fn pbinclass_makes_latin_letters_right_to_left() {
     let ssa = analyse(&ctx, &mut memory, a, len, 0, 0);
     assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 0, 0, 0x900]), S_OK);
     assert_eq!(memory.read_u32(0x900), Some(0), "without the classes: left to right");
+    // The bounds of GetCharacterPlacement's lpClass[0] are not
+    // pbInClass's (Windows, #829, run 50315332375: "! shin lamed" with
+    // GCPCLASS_PREBOUNDRTL has the edges it has with no classes, '!' on
+    // the left).
+    let len = put_text(&mut memory, 0x1000, "! \u{5e9}\u{5dc}");
+    let _ = memory.write_bytes(0x1800, &[0x40, 0, 0, 0]);
+    let ssa = analyse(&ctx, &mut memory, a, len, 0, 0x1800);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 0, 0, 0x900]), S_OK);
+    assert_eq!(memory.read_u32(0x900), Some(0), "GCPCLASS_PREBOUNDRTL: '!' stays on the left");
 }
 
 #[test]
@@ -465,7 +556,9 @@ fn the_item_chain_on_a_raster_font_uses_its_characters() {
         let psa = 0x2004 + k * 8;
         let n = end - start;
         assert_eq!(usp(&ctx, &mut memory, "ScriptShape", &[b, 0x2200, 0x1000 + start * 2, n, 32, psa, 0x2300, 0x2400, 0x2500, 0x2600]), S_OK);
-        assert_ne!(memory.read_u32(psa).unwrap() & 1 << 15, 0, "ScriptShape sets fNoGlyphIndex");
+        // Windows leaves the item's fNoGlyphIndex 0 on the System font
+        // (#829, run 50312675457), the glyphs the characters all the same.
+        assert_eq!(memory.read_u32(psa).unwrap() & 1 << 15, 0, "ScriptShape leaves fNoGlyphIndex");
         let glyphs: Vec<u16> = memory.read_bytes(0x2300, n as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(glyphs, w(&text[start as usize..end as usize]), "the glyphs are the characters");
         // ScriptPlace without a DC: from the cache's DC.
@@ -613,18 +706,28 @@ fn arabic_num_context_makes_leading_digits_arabic_numbers() {
 }
 
 #[test]
-fn arabic_num_context_starts_context_digits_in_arabic() {
+fn context_digits_start_by_the_paragraph_not_by_arabic_num_context() {
     const CONTEXT_DIGITS: u32 = 1 << 16;
     const DIGIT_SUBSTITUTE: u16 = 1 << 8;
-    let scripts = |state: u16| {
-        itemize_with(&w("12 ab 34"), &Controls { control: Some(CONTEXT_DIGITS), state: Some(state) }).iter().map(|it| (it.pos, it.analysis.script())).collect::<Vec<_>>()
+    const LANG_ARABIC: u32 = 1;
+    let scripts = |language: u32, state: u16| {
+        itemize_with(&w("12 ab 34"), &Controls { control: Some(CONTEXT_DIGITS | language), state: Some(state) }).iter().map(|it| (it.pos, it.analysis.script())).collect::<Vec<_>>()
     };
-    // Without it the first digits take the default language's (neutral:
-    // European); with it Arabic's; after Latin text, Latin's again.
-    assert_eq!(scripts(DIGIT_SUBSTITUTE)[0], (0, NUMERIC));
-    let arabic = scripts(DIGIT_SUBSTITUTE | ARABIC_NUM_CONTEXT);
+    // Windows (#829, run 50312675457, "12 ab 34" and "12 seen 34" with
+    // fDigitSubstitute and fContextDigits, the digits' glyphs in DejaVu
+    // Sans): fArabicNumContext changes no digit; the first digits are
+    // uDefaultLanguage's only in a right-to-left paragraph; digits after
+    // an Arabic letter are Arabic-Indic even with no language, after
+    // Latin text European.
+    assert_eq!(scripts(0, DIGIT_SUBSTITUTE)[0], (0, NUMERIC));
+    assert_eq!(scripts(0, DIGIT_SUBSTITUTE | ARABIC_NUM_CONTEXT)[0], (0, NUMERIC));
+    assert_eq!(scripts(LANG_ARABIC, DIGIT_SUBSTITUTE | ARABIC_NUM_CONTEXT)[0], (0, NUMERIC), "a left-to-right paragraph");
+    let arabic = scripts(LANG_ARABIC, DIGIT_SUBSTITUTE | 1);
     assert_eq!(arabic[0], (0, ARABIC_NUMERIC));
     assert_eq!(arabic.last().unwrap().1, NUMERIC);
+    assert_eq!(scripts(0, DIGIT_SUBSTITUTE | 1)[0], (0, NUMERIC), "no language, no digits of its own");
+    let after = itemize_with(&w("\u{633} 12"), &Controls { control: Some(CONTEXT_DIGITS), state: Some(DIGIT_SUBSTITUTE) });
+    assert_eq!(after.last().unwrap().analysis.script(), ARABIC_NUMERIC);
     // Without fContextDigits uDefaultLanguage still decides.
     let plain = itemize_with(&w("12"), &Controls { control: Some(0), state: Some(DIGIT_SUBSTITUTE | ARABIC_NUM_CONTEXT) });
     assert_eq!(plain[0].analysis.script(), NUMERIC);

@@ -100,7 +100,7 @@ pub fn covers(family: &str, data: &FaceData, code: u32) -> bool {
 /// and variation selectors that only change their neighbours. They stay
 /// with the font of the text around them.
 pub fn invisible(code: u32) -> bool {
-    code < 0x20 || matches!(code, 0x7F..=0x9F | 0x200B..=0x200F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF | 0xFEFF)
+    code < 0x20 || matches!(code, 0x7F..=0x9F | 0x200B..=0x200F | 0x206A..=0x206F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF | 0xFEFF)
 }
 
 /// The SystemLink values OTW writes: for each Windows face name standing

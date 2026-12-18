@@ -165,7 +165,10 @@ fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], 
     let points = fontlink::code_points(units);
     let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len(), shaped: None, rises: Vec::new() };
     let fallback = fallback_logfont(face, lf);
-    let linked = lacks(units).then(|| link(&fallback)).flatten();
+    // (A right-to-left paragraph of the face's own characters is ordered
+    // too when it has one that is no letter, #817: `lpk::needs_line`.)
+    let reorders = dir == Some(true) && lpk::rtl_paragraph_reorders(units);
+    let linked = (lacks(units) || reorders).then(|| link(&fallback)).flatten();
     if let Some(linked) = &linked {
         mixed.fonts = linked.fonts.clone();
         if let Some(line) = dir.and_then(|rtl| lpk::shape(linked, units, rtl, dx)) {
@@ -211,9 +214,9 @@ fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Link
         let point = points.iter().position(|&(start, _)| start == owner);
         let own = point.filter(|&k| {
             let next = points.get(k + 1).map_or(units.len(), |p| p.0);
-            alone && next == end && linked.glyphs.get(k) == Some(&glyph) && line.offsets[g] == (0, 0)
+            alone && next == end && line.offsets[g] == (0, 0)
         });
-        match own.and_then(|k| bitmap_byte(points[k].1)) {
+        match own.and_then(|k| own_code(linked, k, points[k].1, glyph)).and_then(bitmap_byte) {
             Some(byte) => {
                 let advance = if given { line.advances[g] } else { face.advance(byte) + char_extra };
                 widths[owner] = advance;
@@ -232,6 +235,27 @@ fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Link
     }
     mixed.shaped = Some((line.offsets, widths));
     mixed
+}
+
+/// The character a shaped line's glyph of character `k` (`code`) still
+/// is: the character itself, or the bracket a right-to-left run mirrors
+/// it to (the face draws that one: Windows' System font draws "(abc)"
+/// of a right-to-left paragraph as "(abc)", run 50315332375); None for
+/// any other glyph.
+fn own_code(linked: &ttfont::Linked, k: usize, code: u32, glyph: ttfont::LinkedGlyph) -> Option<u32> {
+    let was = *linked.glyphs.get(k)?;
+    if was == glyph {
+        return Some(code);
+    }
+    let mirror = mirror_of(code)?;
+    (glyph.font == was.font && linked.fonts.get(glyph.font)?.glyph(mirror) == glyph.glyph).then_some(mirror)
+}
+
+/// The bracket of the bitmap faces' characters a right-to-left run
+/// draws in place of this one.
+pub fn mirror_of(code: u32) -> Option<u32> {
+    const PAIRS: [(u32, u32); 5] = [(0x28, 0x29), (0x3C, 0x3E), (0x5B, 0x5D), (0x7B, 0x7D), (0xAB, 0xBB)];
+    PAIRS.iter().find_map(|&(a, b)| if code == a { Some(b) } else if code == b { Some(a) } else { None })
 }
 
 /// The DC's bitmap face, its LOGFONT and attributes.
@@ -272,7 +296,7 @@ pub fn fallback_linked(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<ttfo
 /// widths those of what is drawn (a character the face keeps at the
 /// face's advance). None when it needs no shaping.
 pub fn line_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16], how: &lpk::Shaping) -> Option<lpk::Line> {
-    if !lpk::needs_shaping(units) && !how.classes.is_some_and(lpk::classes_reorder) {
+    if !lpk::needs_line(units, how) {
         return None;
     }
     let (face, _, attrs) = dc_face(ctx, hdc)?;

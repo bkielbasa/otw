@@ -29,9 +29,9 @@
 //!
 //! #819: GetCharacterPlacementW gives GCP_CLASSIN's preset classes to the
 //! bidi algorithm ([`Shaping`]), shapes a line without GCP_REORDER as
-//! text already in display order, makes diacritics zero-width without
-//! GCP_DIACRITIC ([`zero_width_marks`]) and justifies with GCP_JUSTIFY
-//! ([`Line::justify`]). #820: DrawTextW's prefix underline goes under the
+//! text already in display order and justifies with GCP_JUSTIFY
+//! ([`Line::justify`]). #833: its arrays as Windows fills them, measured
+//! ([`placement`], [`justified`]). #820: DrawTextW's prefix underline goes under the
 //! prefixed character's glyphs where the shaped line draws them
 //! ([`cluster_span`]).
 
@@ -96,7 +96,12 @@ pub fn needs_shaping(units: &[u16]) -> bool {
 /// Whether ExtTextOut's options (and the DC's alignment) let a line be
 /// shaped, and whether its paragraph is right to left.
 pub fn direction(options: u32, text_align: u32) -> Option<bool> {
-    if options & (ETO_IGNORELANGUAGE | crate::win32::ttfont::ETO_GLYPH_INDEX) != 0 {
+    // ETO_PDY draws the characters as they come, as ETO_IGNORELANGUAGE
+    // does: on Windows (#820, #829, run 50315332375, Tahoma and the
+    // System font) ExtTextOutW(ETO_PDY) of salam with no rise is not
+    // what lpDx alone draws (shaped, reordered) but pixel for pixel
+    // ExtTextOutW(ETO_IGNORELANGUAGE) with the same widths.
+    if options & (ETO_IGNORELANGUAGE | crate::win32::ttfont::ETO_GLYPH_INDEX | crate::win32::ttfont::ETO_PDY) != 0 {
         return None;
     }
     Some(options & ETO_RTLREADING != 0 || text_align & TA_RTLREADING != 0)
@@ -125,6 +130,9 @@ pub struct Line {
     /// ExtTextOut's ETO_PDY: how far up the pen moves after each glyph
     /// besides its offsets (empty: nowhere).
     pub rises: Vec<i32>,
+    /// Each glyph's SCRIPT_VISATTR::uJustification (empty: a space's
+    /// SCRIPT_JUSTIFY_BLANK, any other's SCRIPT_JUSTIFY_CHARACTER).
+    pub kinds: Vec<u8>,
 }
 
 impl Line {
@@ -179,13 +187,11 @@ pub const GCPCLASS_NEUTRAL: u8 = 3;
 pub const GCPCLASS_LOCALNUMBER: u8 = 4;
 pub const GCPCLASS_LATINNUMBER: u8 = 5;
 
-/// What GetCharacterPlacementW reports of a line it reorders
-/// (GCP_REORDER) as the language pack does: the characters in display
-/// order (lpOutString); for each character where it went (lpOrder: in
-/// the glyphs with glyph shaping, else in the output string); the
-/// distances (lpDx) and glyphs (lpGlyphs) in display order; each
-/// character's caret position (lpCaretPos, in input order: its leading
-/// edge, the right one in right-to-left text) and class (lpClass).
+/// What GetCharacterPlacementW reports of a shaped line: the characters
+/// in display order (lpOutString); for each character the glyph it is
+/// drawn with (lpOrder); the glyphs and their distances from left to
+/// right (lpGlyphs, lpDx); each character's caret position (lpCaretPos)
+/// and class (lpClass).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub out: Vec<u16>,
@@ -231,63 +237,100 @@ pub fn visual_units(units: &[u16], levels: &[u8]) -> Vec<usize> {
     out
 }
 
-/// GetCharacterPlacementW's outputs for a shaped line of `units`:
-/// `glyphs` (GCP_GLYPHSHAPE or GCP_LIGATE) the shaped glyphs, else a
-/// glyph per character (`nominal`, of its code unit) in display order.
+/// GetCharacterPlacementW's outputs for a shaped line of `units` (the
+/// text in logical order). `from`: for each of those units the caller's
+/// code unit; `reorder`: GCP_REORDER (without it the caller's string was
+/// in display order already, and `from` says where each unit stood).
 ///
-/// Unless `diacritics` (GCP_DIACRITIC), a combining mark is a zero-width
-/// character: its share of its cluster's width goes to the character
-/// before it.
-pub fn placement(line: &Line, units: &[u16], glyphs: bool, diacritics: bool, nominal: impl Fn(usize) -> u16) -> Placement {
+/// As Windows fills them, measured on Windows 10.0.26100 (#833, runs
+/// 50312675457 and 50315332375, Tahoma, Segoe UI and DejaVu Sans):
+/// - lpGlyphs and lpDx are the shaped glyphs and their advances from
+///   left to right whatever GCP_GLYPHSHAPE, GCP_LIGATE and GCP_DIACRITIC
+///   say (salam with GCP_REORDER alone: 3 glyphs, the lam-alef among
+///   them; a mark's lpDx is its glyph's advance, 0 in DejaVu Sans);
+/// - lpOrder is the glyph a character is drawn with: the glyph of its
+///   cluster (salam: 2 1 1 0); in a left-to-right cluster of several
+///   glyphs each character its own ("x", U+0301 in DejaVu Sans: 0 1);
+/// - a right-to-left cluster's characters all have its last glyph (shin
+///   with a dagesh, then lamed: 2 2 0), but an Arabic letter's marks
+///   each their own (beh, fatha, beh: 2 1 0, carets 30 23 23 where the
+///   glyphs are 24, 0 and 7 wide; run 50315332375);
+/// - lpCaretPos is that glyph's leading edge: its left edge, and right
+///   to left its right edge less one (salam, 55 wide: 54 30 30 13);
+/// - lpClass with GCP_REORDER is GCPCLASS_ARABIC (2) for a character at
+///   an odd level and GCPCLASS_LATIN (1) for the others, a space and a
+///   bracket among Hebrew letters 2, a space beside Latin ones 1;
+///   without GCP_REORDER every character is 1 and its caret a left edge
+///   (salam in display order: order 0 1 1 2, carets 0 14 14 31).
+///
+/// The arrays are in the caller's order.
+pub fn placement(line: &Line, units: &[u16], from: &[usize], reorder: bool) -> Placement {
     let n = units.len();
-    let rtl = |u: usize| line.levels.get(u).is_some_and(|l| l % 2 == 1);
+    let caller = |u: usize| from.get(u).copied().unwrap_or(u);
+    let rtl = |u: usize| reorder && line.levels.get(u).is_some_and(|l| l % 2 == 1);
     let visual = visual_units(units, &line.levels);
     let out: Vec<u16> = visual.iter().map(|&u| units[u]).collect();
-    let classes = (0..n).map(|u| line.classes.get(u).copied().unwrap_or(GCPCLASS_LATIN)).collect();
-    let widths = if diacritics { line.widths.clone() } else { zero_width_marks(line, units) };
-    let width_of = |u: usize| widths.get(u).copied().unwrap_or(0);
-    // Each cluster's left edge and width, by its first code unit.
-    let mut boxes: Vec<(usize, i32, i32)> = Vec::new();
-    let (order, dx, glyph_ids) = if glyphs {
-        let mut x = 0;
-        for (g, &owner) in line.owners.iter().enumerate() {
-            let advance = line.advances[g];
-            match boxes.iter_mut().find(|b| b.0 == owner) {
-                Some(b) => {
-                    let right = (b.1 + b.2).max(x + advance);
-                    b.1 = b.1.min(x);
-                    b.2 = right - b.1;
-                }
-                None => boxes.push((owner, x, advance)),
+    let mut lefts = Vec::with_capacity(line.advances.len());
+    let mut x = 0;
+    for &advance in &line.advances {
+        lefts.push(x);
+        x += advance;
+    }
+    let mut order = vec![0u32; n];
+    let mut carets = vec![0i32; n];
+    let mut classes = vec![GCPCLASS_LATIN; n];
+    let mut owners: Vec<usize> = line.owners.clone();
+    owners.sort_unstable();
+    owners.dedup();
+    for (k, &owner) in owners.iter().enumerate() {
+        let end = owners.get(k + 1).copied().unwrap_or(n).min(n);
+        let glyphs: Vec<usize> = (0..line.owners.len().min(line.advances.len())).filter(|&g| line.owners[g] == owner).collect();
+        let Some(&last) = glyphs.last() else { continue };
+        // The cluster's characters as the caller has them.
+        let mut chars: Vec<usize> = (owner..end).collect();
+        chars.sort_by_key(|&u| caller(u));
+        let arabic_cluster = reorder && units.get(owner).is_some_and(|&u| matches!(u, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF));
+        for (at, &u) in chars.iter().enumerate() {
+            // (An Arabic letter's marks each their own glyph, counted
+            // from the letter on the right: `at` from the last.)
+            let own = arabic_cluster && glyphs.len() == chars.len();
+            let glyph = if rtl(u) && own {
+                glyphs[glyphs.len() - 1 - at]
+            } else if rtl(u) {
+                last
+            } else {
+                glyphs[at.min(glyphs.len() - 1)]
+            };
+            let to = caller(u);
+            if to >= n {
+                continue;
             }
-            x += advance;
+            order[to] = glyph as u32;
+            carets[to] = if rtl(u) { lefts[glyph] + line.advances[glyph] - 1 } else { lefts[glyph] };
+            if rtl(u) {
+                classes[to] = GCPCLASS_HEBREW;
+            }
         }
-        let order = (0..n).map(|u| {
-            let cluster = line.cluster_of(u);
-            line.owners.iter().position(|&o| o == cluster).unwrap_or(0) as u32
-        });
-        (order.collect(), line.advances.clone(), line.glyphs.iter().map(|g| g.glyph).collect())
-    } else {
-        let mut x = 0;
-        let mut order = vec![0u32; n];
-        for (p, &u) in visual.iter().enumerate() {
-            order[u] = p as u32;
-            boxes.push((u, x, width_of(u)));
-            x += width_of(u);
-        }
-        (order, visual.iter().map(|&u| width_of(u)).collect(), visual.iter().map(|&u| nominal(u)).collect())
-    };
-    // Each character's leading edge: its cluster's left (right to left:
-    // right) edge moved past the characters of the cluster before it.
-    let carets = (0..n)
-        .map(|u| {
-            let cluster = if glyphs { line.cluster_of(u) } else { u };
-            let Some(&(_, left, width)) = boxes.iter().find(|b| b.0 == cluster) else { return 0 };
-            let before: i32 = (cluster..u).map(width_of).sum();
-            if rtl(u) { left + width - before } else { left + before }
-        })
-        .collect();
-    Placement { out, order, dx, carets, classes, glyphs: glyph_ids, width: line.width() }
+    }
+    Placement { out, order, dx: line.advances.clone(), carets, classes, glyphs: line.glyphs.iter().map(|g| g.glyph).collect(), width: line.width() }
+}
+
+/// Whether a character is a letter of a right-to-left script (Hebrew,
+/// Arabic, Syriac, Thaana, N'Ko and their presentation forms).
+pub fn is_rtl_char(code: u32) -> bool {
+    matches!(code, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFC | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF) && !matches!(code, 0x0660..=0x0669 | 0x06F0..=0x06F9)
+}
+
+/// The pixels DrawTextW's prefix underline (and ScriptStringOut's
+/// SSA_HOTKEY one) covers for a character drawn in `span` (its
+/// cluster's left and width): the cluster's cell, and for a
+/// right-to-left letter that cell one pixel to the right. Measured on
+/// Windows (#820, #829, run 50315332375, Tahoma at x 10): "&File"'s F,
+/// 13 wide at 10, is underlined 10..22; "&shalom"'s shin, 20 wide at
+/// 48, 49..68, and "sh&alom"'s lamed, 15 wide at 33, 34..48, with
+/// DT_RTLREADING as without.
+pub fn underline_span(span: (i32, i32), code: u32) -> (i32, i32) {
+    (span.0 + i32::from(is_rtl_char(code)), span.1)
 }
 
 /// Where a character is drawn in a shaped line (glyphs from the left,
@@ -302,69 +345,88 @@ pub fn cluster_span(owners: &[usize], advances: &[i32], unit: usize) -> Option<(
     Some((left, width))
 }
 
-/// A line's logical widths with each combining mark's share of its
-/// cluster's width given to the code unit before it in the cluster
-/// (GetCharacterPlacement without GCP_DIACRITIC: diacritics are
-/// zero-width characters).
-pub fn zero_width_marks(line: &Line, units: &[u16]) -> Vec<i32> {
-    let mut widths = line.widths.clone();
-    widths.resize(units.len(), 0);
-    for (start, code) in fontlink::code_points(units) {
-        if start == 0 || !crate::win32::collate::combining(code) || line.cluster_of(start) > start - 1 {
-            continue;
+/// SCRIPT_VISATTR::uJustification: a character, a blank, and Arabic's
+/// blank and letters.
+pub const JUSTIFY_CHARACTER: u8 = 2;
+pub const JUSTIFY_BLANK: u8 = 4;
+pub const JUSTIFY_ARABIC_BLANK: u8 = 1;
+pub const JUSTIFY_ARABIC_NORMAL: u8 = 7;
+
+/// Glyphs from left to right (their uJustification, whether they are
+/// zero-width, their advances) made `dx` wider or narrower: Uniscribe's
+/// ScriptJustify and SSA_FIT, and GetCharacterPlacement's GCP_JUSTIFY.
+/// As Windows shares it (measured, #829 and #833, Windows 10.0.26100,
+/// runs 50305170450, 50312675457 and 50315332375, Segoe UI, Tahoma and
+/// DejaVu Sans):
+/// - more width goes to the blanks, but not to one that is the last
+///   glyph ("ab cd ef" 13 wider: 6 and 7 to the spaces; "ab cd ef " the
+///   same, the last space as it was);
+/// - with no such blank, to every character glyph but the last
+///   ("abcdef" 13 wider: 14 15 13 15 14 8 becomes 16 17 16 18 17 8;
+///   Hebrew, whose space is a character like its letters: "shalom"
+///   15 6 12 16 becomes 19 10 17 16), and Arabic letters take none
+///   (GetCharacterPlacement leaves salam alone as it is; ScriptJustify
+///   would stretch its kashida points, which OTW does not: #833);
+/// - less width is taken from every glyph ("ab cd ef" 5 narrower: its
+///   last five glyphs one less);
+/// - what an even share leaves over goes to the last takers.
+pub fn justified(kinds: &[u8], zero_width: &[bool], advances: &[i32], dx: i32) -> Vec<i32> {
+    let mut out = advances.to_vec();
+    let n = kinds.len().min(out.len());
+    let zero = |i: usize| zero_width.get(i).copied().unwrap_or(false);
+    let takers: Vec<usize> = if dx > 0 {
+        let blanks: Vec<usize> = (0..n.saturating_sub(1)).filter(|&i| matches!(kinds[i], JUSTIFY_BLANK | JUSTIFY_ARABIC_BLANK)).collect();
+        if blanks.is_empty() {
+            (0..n.saturating_sub(1)).filter(|&i| kinds[i] == JUSTIFY_CHARACTER && !zero(i)).collect()
+        } else {
+            blanks
         }
-        let units_of = if code > 0xFFFF { 2 } else { 1 };
-        let moved: i32 = widths[start..start + units_of].iter().sum();
-        widths[start..start + units_of].iter_mut().for_each(|w| *w = 0);
-        // The code point before it (its first unit).
-        let before = if start >= 2 && (0xDC00..0xE000).contains(&units[start - 1]) && (0xD800..0xDC00).contains(&units[start - 2]) { start - 2 } else { start - 1 };
-        widths[before] += moved;
+    } else {
+        (0..n).filter(|&i| !zero(i)).collect()
+    };
+    if takers.is_empty() || dx == 0 {
+        return out;
     }
-    widths
+    let count = takers.len() as i32;
+    let each = dx / count;
+    let rest = (dx - each * count).unsigned_abs() as usize;
+    for (k, &i) in takers.iter().enumerate() {
+        let extra = if takers.len() - k <= rest { dx.signum() } else { 0 };
+        out[i] = (out[i] + each + extra).max(0);
+    }
+    out
 }
 
 impl Line {
+    /// Each glyph's uJustification: `kinds`, or by its character.
+    fn justify_kinds(&self, units: &[u16]) -> Vec<u8> {
+        if self.kinds.len() == self.glyphs.len() {
+            return self.kinds.clone();
+        }
+        self.owners.iter().map(|&o| if units.get(o) == Some(&0x20) { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER }).collect()
+    }
+
     /// GetCharacterPlacement's GCP_JUSTIFY (with GCP_MAXEXTENT): the line
-    /// widened to `target`, the extra space shared among its spaces, or
-    /// among its clusters when it has none; never after the rightmost
-    /// glyph, so the ink spans the width. Each share goes to the
-    /// cluster's logical width (its first code unit's) and to the
-    /// advance of its rightmost glyph. Trailing spaces must be gone
-    /// already (`trailing_spaces`).
+    /// widened to `target` as Windows widens it (`justified`): the extra
+    /// to its spaces, the one that ends the line left alone ("ab cd ef "
+    /// keeps its last space, and nMaxFit counts it); with no space to
+    /// every glyph but the last; Hebrew to all its glyphs but a space
+    /// that ends the line. Each glyph's share goes to its cluster's
+    /// logical width (its first code unit's) too.
     pub fn justify(&mut self, units: &[u16], target: i32) {
         let extra = target - self.width();
         if extra <= 0 || self.glyphs.is_empty() {
             return;
         }
-        let last = *self.owners.last().unwrap_or(&0);
-        let mut clusters: Vec<usize> = self.owners.clone();
-        clusters.sort_unstable();
-        clusters.dedup();
-        let spaces: Vec<usize> = clusters.iter().copied().filter(|&c| units.get(c) == Some(&0x20) && c != last).collect();
-        let chosen = if spaces.is_empty() { clusters.into_iter().filter(|&c| c != last).collect() } else { spaces };
-        let chosen = if chosen.is_empty() { vec![last] } else { chosen };
-        let share = justify_shares(extra, chosen.len());
-        for (&cluster, add) in chosen.iter().zip(share) {
-            if let Some(w) = self.widths.get_mut(cluster) {
-                *w += add;
+        let kinds = self.justify_kinds(units);
+        let wider = justified(&kinds, &[], &self.advances, extra);
+        for (g, (&new, old)) in wider.iter().zip(self.advances.iter_mut()).enumerate() {
+            if let Some(w) = self.owners.get(g).and_then(|&o| self.widths.get_mut(o)) {
+                *w += new - *old;
             }
-            if let Some(g) = self.owners.iter().rposition(|&o| o == cluster) {
-                self.advances[g] += add;
-            }
+            *old = new;
         }
     }
-}
-
-/// `extra` shared among `count`: as evenly as can be, the first ones a
-/// unit more.
-pub fn justify_shares(extra: i32, count: usize) -> Vec<i32> {
-    let count = count.max(1) as i32;
-    (0..count).map(|k| extra / count + i32::from(k < extra % count)).collect()
-}
-
-/// How many spaces end the text.
-pub fn trailing_spaces(units: &[u16]) -> usize {
-    units.iter().rev().take_while(|&&u| u == 0x20).count()
 }
 
 /// ExtTextOutW's ETO_PDY pairs (y up) for glyphs with these advances
@@ -410,16 +472,40 @@ pub struct Shaping<'a> {
     pub classes: Option<&'a [u8]>,
     pub control: u32,
     pub state: u16,
+    /// Shaped whatever the text (GetCharacterPlacementW: its arrays are
+    /// the shaper's for plain text too).
+    pub force: bool,
 }
 
 /// `shape` as `how` says. Text with no complex script is shaped too when
 /// preset classes make some of it right to left (GCPCLASS_HEBREW,
 /// GCPCLASS_LOCALNUMBER, a right-to-left bound).
 pub fn shape_with(linked: &Linked, units: &[u16], how: &Shaping) -> Option<Line> {
-    if !needs_shaping(units) && !how.classes.is_some_and(classes_reorder) {
+    if !needs_line(units, how) {
         return None;
     }
     crate::win32::dlls::registry::shape_line(linked, units, how)
+}
+
+/// Whether a line goes to the language pack as `how` says: it has a
+/// complex script (`needs_shaping`), preset classes reorder it, or its
+/// paragraph is right to left (ETO_RTLREADING, TA_RTLREADING,
+/// DT_RTLREADING) and it has a character that is no letter. Windows
+/// orders text with no right-to-left letter at all as a right-to-left
+/// paragraph then, whatever the font (#817, measured on Windows
+/// 10.0.26100, run 50312675457, in Tahoma, Segoe UI, DejaVu Sans and the
+/// System font alike): "abc." is drawn ".abc", "abc!" "!abc", "12." ".12",
+/// ".abc" "abc.", while "abc", "abc. def" and "(abc)" stay. Letters alone
+/// stay as they are, so they keep GDI's path.
+pub fn needs_line(units: &[u16], how: &Shaping) -> bool {
+    how.force || needs_shaping(units) || how.classes.is_some_and(classes_reorder) || (how.rtl && rtl_paragraph_reorders(units))
+}
+
+/// Whether text with no complex script may be ordered differently in a
+/// right-to-left paragraph: it has a character that is not a letter (a
+/// neutral or a number, which the paragraph's direction can take).
+pub fn rtl_paragraph_reorders(units: &[u16]) -> bool {
+    fontlink::code_points(units).into_iter().any(|(_, code)| !char::from_u32(code).is_some_and(char::is_alphabetic))
 }
 
 /// Whether GetCharacterPlacement's preset classes make some of a line
@@ -496,55 +582,78 @@ mod tests {
         assert_eq!(visual_units(&wide("a\u{1F600}b"), &[1, 1, 1, 1]), [3, 1, 2, 0]);
     }
 
-    /// GetCharacterPlacement of salam as the shaper gives it (three
-    /// glyphs from the left: meem, lam-alef, seen): with glyph shaping
-    /// lpOrder points into the glyphs, lpDx is the glyphs' advances;
-    /// without, a glyph per character in display order. The carets are
-    /// each character's right edge (right to left), in input order.
+    /// GetCharacterPlacement of salam as Windows answers it in Tahoma
+    /// (#833, run 50312675457: glyphs 993 1020 947 from the left, meem,
+    /// lam-alef, seen, advances 14 17 24): lpOrder 2 1 1 0, the carets
+    /// each glyph's right edge less one, the classes 2.
     #[test]
     fn placement_of_a_shaped_right_to_left_line() {
         let line = Line {
-            glyphs: [449u16, 848, 775].iter().map(|&glyph| LinkedGlyph { font: 0, glyph, visible: true }).collect(),
-            advances: vec![10, 12, 8],
+            glyphs: [993u16, 1020, 947].iter().map(|&glyph| LinkedGlyph { font: 0, glyph, visible: true }).collect(),
+            advances: vec![14, 17, 24],
             offsets: vec![(0, 0); 3],
             owners: vec![3, 1, 0],
-            widths: vec![8, 6, 6, 10],
+            widths: vec![24, 9, 8, 14],
             levels: vec![1; 4],
-            classes: vec![GCPCLASS_HEBREW; 4],
             ..Line::default()
         };
         let units = wide("\u{633}\u{644}\u{627}\u{645}");
-        let shaped = placement(&line, &units, true, true, |_| 0);
+        let shaped = placement(&line, &units, &[0, 1, 2, 3], true);
         assert_eq!(shaped.out, wide("\u{645}\u{627}\u{644}\u{633}"));
-        assert_eq!(shaped.glyphs, [449, 848, 775]);
+        assert_eq!(shaped.glyphs, [993, 1020, 947]);
         assert_eq!(shaped.order, [2, 1, 1, 0]);
-        assert_eq!(shaped.dx, [10, 12, 8]);
-        // seen 22..30 (right 30), lam-alef 10..22: lam at 22, alef 16;
-        // meem 0..10, right 10.
-        assert_eq!(shaped.carets, [30, 22, 16, 10]);
+        assert_eq!(shaped.dx, [14, 17, 24]);
+        assert_eq!(shaped.carets, [54, 30, 30, 13]);
         assert_eq!(shaped.classes, [GCPCLASS_HEBREW; 4]);
-        assert_eq!(shaped.width, 30);
-        let plain = placement(&line, &units, false, true, |u| 100 + u as u16);
-        assert_eq!(plain.glyphs, [103, 102, 101, 100]);
-        assert_eq!(plain.order, [3, 2, 1, 0]);
-        assert_eq!(plain.dx, [10, 6, 6, 8]);
-        assert_eq!(plain.carets, [30, 22, 16, 10]);
+        assert_eq!(shaped.width, 55);
+        // Without GCP_REORDER the caller's "meem alef lam seen" was in
+        // display order (the text shaped is its logical order, each unit
+        // from the caller's 3 2 1 0): order 0 1 1 2, the carets left
+        // edges 0 14 14 31, every class 1.
+        let display = placement(&line, &units, &[3, 2, 1, 0], false);
+        assert_eq!((display.order, display.carets, display.classes), (vec![0, 1, 1, 2], vec![0, 14, 14, 31], vec![GCPCLASS_LATIN; 4]));
     }
 
-    /// Left to right, a caret is the character's left edge.
+    /// Left to right a caret is the glyph's left edge, and the
+    /// characters of a cluster with as many glyphs take one each
+    /// (Windows, DejaVu Sans, run 50315332375: "x", U+0301, "b" is order
+    /// 0 1 2, carets 0 15 15; "office" with its ffi ligature 0 1 1 1 2 3,
+    /// carets 0 14 14 14 37 50).
     #[test]
     fn placement_of_a_left_to_right_line() {
-        let line = Line {
-            glyphs: vec![LinkedGlyph { font: 0, glyph: 1, visible: true }, LinkedGlyph { font: 0, glyph: 2, visible: true }],
-            advances: vec![5, 7],
-            offsets: vec![(0, 0); 2],
-            owners: vec![0, 1],
-            widths: vec![5, 7],
-            levels: vec![0, 0],
-            ..Line::default()
-        };
-        let p = placement(&line, &wide("ab"), true, true, |_| 0);
-        assert_eq!((p.order, p.carets, p.out), (vec![0, 1], vec![0, 5], wide("ab")));
+        let glyph = |glyph: u16| LinkedGlyph { font: 0, glyph, visible: true };
+        let line = Line { glyphs: vec![glyph(91), glyph(690), glyph(69)], advances: vec![15, 0, 15], owners: vec![0, 0, 2], widths: vec![15, 0, 15], levels: vec![0; 3], ..Line::default() };
+        let p = placement(&line, &wide("x\u{301}b"), &[0, 1, 2], true);
+        assert_eq!((p.order, p.carets, p.classes, p.dx), (vec![0, 1, 2], vec![0, 15, 15], vec![GCPCLASS_LATIN; 3], vec![15, 0, 15]));
+        let line = Line { glyphs: vec![glyph(82), glyph(5044), glyph(70), glyph(72)], advances: vec![14, 23, 13, 14], owners: vec![0, 1, 4, 5], widths: vec![14, 8, 8, 7, 13, 14], levels: vec![0; 6], ..Line::default() };
+        let p = placement(&line, &wide("office"), &[0, 1, 2, 3, 4, 5], true);
+        assert_eq!((p.order, p.carets, p.out), (vec![0, 1, 1, 1, 2, 3], vec![0, 14, 14, 14, 37, 50], wide("office")));
+    }
+
+    /// Mixed text (Windows, DejaVu Sans, run 50315332375, "ab shalom"
+    /// with GCP_REORDER: order 0 1 2 6 5 4 3, lpDx 14 15 8 15 6 12 16,
+    /// carets 0 14 29 85 69 57 51, classes 1 1 1 2 2 2 2), and a Hebrew
+    /// cluster of two glyphs (shin, dagesh, lamed: order 2 2 0, lpDx
+    /// 12 0 16, carets 27 27 11).
+    #[test]
+    fn placement_of_mixed_text_and_of_a_hebrew_mark() {
+        let glyph = LinkedGlyph { font: 0, glyph: 1, visible: true };
+        let line = Line { glyphs: vec![glyph; 7], advances: vec![14, 15, 8, 15, 6, 12, 16], owners: vec![0, 1, 2, 6, 5, 4, 3], widths: vec![14, 15, 8, 16, 12, 6, 15], levels: vec![0, 0, 0, 1, 1, 1, 1], ..Line::default() };
+        let p = placement(&line, &wide("ab \u{5e9}\u{5dc}\u{5d5}\u{5dd}"), &[0, 1, 2, 3, 4, 5, 6], true);
+        assert_eq!((p.order, p.carets, p.classes), (vec![0, 1, 2, 6, 5, 4, 3], vec![0, 14, 29, 85, 69, 57, 51], vec![1, 1, 1, 2, 2, 2, 2]));
+        assert_eq!(p.out, wide("ab \u{5dd}\u{5d5}\u{5dc}\u{5e9}"));
+        let line = Line { glyphs: vec![glyph; 3], advances: vec![12, 0, 16], owners: vec![2, 0, 0], widths: vec![16, 0, 12], levels: vec![1; 3], ..Line::default() };
+        let p = placement(&line, &wide("\u{5e9}\u{5bc}\u{5dc}"), &[0, 1, 2], true);
+        assert_eq!((p.order, p.carets, p.dx), (vec![2, 2, 0], vec![27, 27, 11], vec![12, 0, 16]));
+        // An Arabic letter's mark has its own glyph (Windows, DejaVu
+        // Sans, beh fatha beh: order 2 1 0, carets 30 23 23); lam-alef,
+        // one glyph of two letters, is both letters' (salam: 2 1 1 0).
+        let line = Line { glyphs: vec![glyph; 3], advances: vec![24, 0, 7], owners: vec![2, 0, 0], widths: vec![7, 0, 24], levels: vec![1; 3], ..Line::default() };
+        let p = placement(&line, &wide("\u{628}\u{64e}\u{628}"), &[0, 1, 2], true);
+        assert_eq!((p.order, p.carets), (vec![2, 1, 0], vec![30, 23, 23]));
+        let line = Line { glyphs: vec![glyph; 3], advances: vec![15, 14, 20], owners: vec![3, 1, 0], widths: vec![20, 7, 7, 15], levels: vec![1; 4], ..Line::default() };
+        let p = placement(&line, &wide("\u{633}\u{644}\u{627}\u{645}"), &[0, 1, 2, 3], true);
+        assert_eq!((p.order, p.carets), (vec![2, 1, 1, 0], vec![48, 28, 28, 14]));
     }
 
     /// ETO_PDY's y of a cluster's characters moves the pen up after the
@@ -576,48 +685,94 @@ mod tests {
         assert_eq!(cluster_span(&[], &[], 0), None);
     }
 
-    /// GetCharacterPlacement without GCP_DIACRITIC (#819): a combining
-    /// mark's share of its cluster goes to its base, the mark is
-    /// zero-width; a mark alone in its cluster keeps its width.
+    /// Justification as Windows shares it (#829, #833, run 50315332375,
+    /// DejaVu Sans; ScriptJustify, SSA_FIT and GCP_JUSTIFY alike).
     #[test]
-    fn diacritics_are_zero_width_without_gcp_diacritic() {
-        let line = Line { owners: vec![2, 0], widths: vec![5, 5, 8], ..Line::default() };
-        // shin, dagesh, lamed.
-        let units = wide("\u{5e9}\u{5bc}\u{5dc}");
-        assert_eq!(zero_width_marks(&line, &units), [10, 0, 8]);
-        let alone = Line { owners: vec![1, 0], widths: vec![6, 3], ..Line::default() };
-        assert_eq!(zero_width_marks(&alone, &wide("a\u{301}")), [6, 3]);
-        // In the placement: lpDx in display order (lamed, dagesh, shin).
-        let line = Line { owners: vec![2, 0, 0], advances: vec![8, 10, 0], offsets: vec![(0, 0); 3], widths: vec![5, 5, 8], levels: vec![1; 3], ..Line::default() };
-        let mut line = line;
-        line.glyphs = vec![LinkedGlyph { font: 0, glyph: 1, visible: true }; 3];
-        assert_eq!(placement(&line, &units, false, false, |_| 0).dx, [8, 0, 10]);
-        assert_eq!(placement(&line, &units, false, true, |_| 0).dx, [8, 5, 5]);
+    fn justified_widens_the_blanks_or_the_characters_and_narrows_all() {
+        let latin = |text: &str| text.chars().map(|c| if c == ' ' { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER }).collect::<Vec<u8>>();
+        let j = |kinds: &[u8], advances: &[i32], dx: i32| justified(kinds, &[], advances, dx);
+        // "ab cd ef": the spaces, what is left over to the last.
+        assert_eq!(j(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], 13), [14, 15, 14, 13, 15, 15, 14, 8]);
+        assert_eq!(j(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], -5), [14, 15, 8, 12, 14, 7, 13, 7]);
+        // A space that ends the glyphs takes nothing.
+        assert_eq!(j(&latin("ab cd ef "), &[14, 15, 8, 13, 15, 8, 14, 8, 8], 13), [14, 15, 14, 13, 15, 15, 14, 8, 8]);
+        assert_eq!(j(&latin("ab "), &[14, 15, 8], 13), [20, 22, 8]);
+        assert_eq!(j(&latin("ab "), &[14, 15, 8], -5), [13, 13, 6]);
+        assert_eq!(j(&latin(" cd"), &[8, 13, 15], 13), [21, 13, 15]);
+        // No blank: every glyph but the last.
+        assert_eq!(j(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], 13), [16, 17, 16, 18, 17, 8]);
+        assert_eq!(j(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], -5), [14, 14, 12, 14, 13, 7]);
+        // GCP_JUSTIFY of "abcdef" 5 narrower: "abcde" (71) widened to 74.
+        assert_eq!(j(&latin("abcde"), &[14, 15, 13, 15, 14], 3), [14, 16, 14, 16, 14]);
+        // Hebrew "shalom olam", its space a character: 15 12 6 14 8 15 6 12 16.
+        assert_eq!(j(&[2; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], 13), [16, 13, 7, 16, 10, 17, 8, 14, 16]);
+        assert_eq!(j(&[2; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], -5), [15, 12, 6, 14, 7, 14, 5, 11, 15]);
+        assert_eq!(j(&[2; 4], &[15, 6, 12, 16], 13), [19, 10, 17, 16]);
+        assert_eq!(j(&[2; 4], &[15, 6, 12, 16], -5), [14, 5, 11, 14]);
+        // "shalom olam " with the space that ends the line a blank of
+        // its own (from the left: olam, space, shalom, then that space):
+        // every glyph but it, one more to the last four takers.
+        assert_eq!(j(&[2, 2, 2, 2, 2, 2, 2, 2, 2, 4], &[15, 12, 6, 14, 8, 15, 6, 12, 16, 8], 13), [16, 13, 7, 15, 9, 17, 8, 14, 18, 8]);
+        // Arabic: the space takes it all (8 becomes 48); letters alone
+        // take none, nor is a zero-width glyph a taker.
+        assert_eq!(j(&[7, 7, 1, 7, 7], &[10, 10, 8, 10, 10], 40), [10, 10, 48, 10, 10]);
+        assert_eq!(j(&[7, 7, 7], &[14, 17, 24], 20), [14, 17, 24]);
+        assert_eq!(justified(&[2, 2, 2], &[false, true, false], &[5, 0, 5], 4), [9, 0, 5]);
+        assert_eq!(j(&latin("ab"), &[5, 5], 0), [5, 5]);
     }
 
-    /// GCP_JUSTIFY (#819): the extra width goes to the spaces (not one
-    /// at the right end), or to every cluster but the rightmost glyph's;
-    /// the logical widths and the glyphs' advances both grow.
+    /// GCP_JUSTIFY on a line: the glyphs' advances and their clusters'
+    /// logical widths both grow.
     #[test]
-    fn justify_widens_the_spaces_or_the_clusters() {
-        assert_eq!(justify_shares(7, 3), [3, 2, 2]);
-        assert_eq!(justify_shares(2, 4), [1, 1, 0, 0]);
-        assert_eq!((trailing_spaces(&wide("ab  ")), trailing_spaces(&wide("  ")), trailing_spaces(&wide("a"))), (2, 2, 0));
+    fn justify_widens_the_line_and_its_logical_widths() {
         let glyph = LinkedGlyph { font: 0, glyph: 1, visible: true };
         // "a b" left to right, 5 each: 11 more to the space.
         let mut line = Line { glyphs: vec![glyph; 3], owners: vec![0, 1, 2], advances: vec![5, 5, 5], widths: vec![5, 5, 5], ..Line::default() };
         line.justify(&wide("a b"), 26);
         assert_eq!((line.advances.clone(), line.widths.clone(), line.width()), (vec![5, 16, 5], vec![5, 16, 5], 26));
         // Alef, bet, gimel right to left (gimel, bet, alef from the
-        // left): no spaces, so the clusters but alef's, the rightmost
-        // glyph; bet (first in logical order) takes the odd unit.
+        // left): no blank, so every glyph but the last from the left,
+        // alef's; bet's, the later taker, has the odd unit.
         let mut line = Line { glyphs: vec![glyph; 3], owners: vec![2, 1, 0], advances: vec![5, 5, 5], widths: vec![5, 5, 5], ..Line::default() };
         line.justify(&wide("\u{5d0}\u{5d1}\u{5d2}"), 20);
         assert_eq!(line.advances, [7, 8, 5]);
         assert_eq!(line.widths, [5, 8, 7]);
+        // The shaper's kinds are used when it gave them: Arabic letters
+        // take nothing.
+        let mut line = Line { glyphs: vec![glyph; 3], owners: vec![2, 1, 0], advances: vec![5, 5, 5], widths: vec![5, 5, 5], kinds: vec![JUSTIFY_ARABIC_NORMAL; 3], ..Line::default() };
+        line.justify(&wide("\u{633}\u{644}\u{645}"), 20);
+        assert_eq!(line.width(), 15);
         // Narrower than the line: unchanged.
-        line.justify(&wide("\u{5d0}\u{5d1}\u{5d2}"), 3);
-        assert_eq!(line.width(), 20);
+        line.justify(&wide("\u{633}\u{644}\u{645}"), 3);
+        assert_eq!(line.width(), 15);
+    }
+
+    #[test]
+    fn a_right_to_left_letters_underline_is_a_pixel_to_the_right() {
+        assert_eq!(underline_span((0, 13), 'F' as u32), (0, 13));
+        assert_eq!(underline_span((38, 20), 0x5E9), (39, 20));
+        assert_eq!(underline_span((23, 15), 0x5DC), (24, 15));
+        assert_eq!(underline_span((5, 9), 0x633), (6, 9));
+        // A digit among Arabic letters reads left to right.
+        assert_eq!(underline_span((5, 9), 0x661), (5, 9));
+        assert!(is_rtl_char(0xFB2A) && !is_rtl_char(0x41) && !is_rtl_char(0x200F));
+    }
+
+    /// GetCharacterPlacementW shapes plain text too (`Shaping::force`),
+    /// and a right-to-left paragraph orders text with no letter of a
+    /// right-to-left script (#817).
+    #[test]
+    fn a_line_is_shaped_when_forced_or_when_its_paragraph_reorders_it() {
+        let rtl = Shaping { rtl: true, ..Shaping::default() };
+        // Windows (run 50312675457): "abc." is drawn ".abc" with
+        // ETO_RTLREADING, "12." ".12", ".abc" "abc."; "abc" stays.
+        for text in ["abc.", "abc!", "a b.", "12.", "abc...", ".abc", "abc. def", "(abc)"] {
+            assert!(needs_line(&wide(text), &rtl), "{text}");
+            assert!(!needs_line(&wide(text), &Shaping::default()), "{text}");
+        }
+        assert!(!needs_line(&wide("abc"), &rtl));
+        assert!(needs_line(&wide("abc"), &Shaping { force: true, ..Shaping::default() }));
+        assert!(rtl_paragraph_reorders(&wide("a b")) && !rtl_paragraph_reorders(&wide("ab")));
     }
 
     /// Preset classes that make a line right to left send it to the

@@ -239,10 +239,13 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     let base = options.base.min(MAX_DEPTH);
     // The classes: the characters', or the caller's.
     let mut types: Vec<Class> = points.iter().map(|&(_, code, _)| class(code, options.legacy)).collect();
-    if options.direct_write {
-        for t in types.iter_mut().filter(|t| matches!(t, LRI | RLI | FSI | PDI)) {
-            *t = ON;
-        }
+    // Neither DirectWrite nor Uniscribe has isolates: to AnalyzeBidi they
+    // are neutrals, to ScriptItemize letters of the left-to-right run
+    // (measured, #829: "seen RLI seen" itemizes the RLI at level 0, "alef
+    // RLI a PDI bet" in a right-to-left paragraph all three at level 2).
+    let isolate_as = if options.direct_write { ON } else { L };
+    for t in types.iter_mut().filter(|t| matches!(t, LRI | RLI | FSI | PDI)) {
+        *t = isolate_as;
     }
     let mut sos_given = None;
     let mut eos_given = None;
@@ -503,7 +506,9 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                 trailing = true;
             }
             WS | BN | LRI | RLI | FSI | PDI if trailing => levels[i] = base,
-            LRE | RLE | LRO | RLO | PDF if trailing && !options.direct_write => levels[i] = base,
+            // (The embedding codes keep the level of the character
+            // before them, at the end too: Windows' ScriptItemize gives
+            // "RLO abc PDF" its PDF at level 1, as AnalyzeBidi does.)
             LRE | RLE | LRO | RLO | PDF if trailing => {}
             _ => trailing = false,
         }

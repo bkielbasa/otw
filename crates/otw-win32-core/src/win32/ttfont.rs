@@ -1478,7 +1478,7 @@ pub fn glyph_at(font: &Font, glyph: u16, x: f32, baseline: f32) -> Vec<Vec<(f32,
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "AddFontResourceA" | "AddFontResourceW" | "RemoveFontResourceA" | "RemoveFontResourceW" | "RemoveFontMemResourceEx" => 1,
+        "AddFontResourceA" | "AddFontResourceW" | "RemoveFontResourceA" | "RemoveFontResourceW" | "RemoveFontMemResourceEx" | "GetFontLanguageInfo" => 1,
         "GetOutlineTextMetricsA" | "GetOutlineTextMetricsW" | "GetKerningPairsA" | "GetKerningPairsW" | "GetKerningPairs" | "AddFontResourceExA"
         | "AddFontResourceExW" | "RemoveFontResourceExA" | "RemoveFontResourceExW" => 3,
         "GetCharABCWidthsFloatA" | "GetCharABCWidthsFloatW" | "GetCharWidthFloatA" | "GetCharWidthFloatW" | "AddFontMemResourceEx"
@@ -1609,6 +1609,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             shared.ttfont.private.retain(|p| args[0] == 0 || p.handle != args[0]);
             u32::from(args[0] != 0 && shared.ttfont.private.len() < before)
         }
+        "GetFontLanguageInfo" => match dc_font(ctx, args[0]).filter(|_| is_truetype(ctx, args[0])) {
+            Some((font, attrs)) => {
+                let charset = ctx.shared.borrow().gdi.font(attrs.font).charset;
+                font_language_info(font.data.table(b"kern").is_some(), charset)
+            }
+            // A raster font: nothing (the System font on Windows: 0).
+            None => 0,
+        },
         _ => {
             let Some((font, attrs)) = dc_font(ctx, args[0]) else {
                 return Some(ApiOutcome::new(if name.starts_with("GetGlyphOutline") || name == "GetFontData" { GDI_ERROR } else { 0 }, count));
@@ -1617,6 +1625,28 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
     };
     Some(ApiOutcome::new(value, count))
+}
+
+/// GetFontLanguageInfo of a TrueType font, as measured on Windows 10.0.26100
+/// (#829, scripts/windows-oracle/uspprobe.c): FLI_GLYPHS, GCP_USEKERNING
+/// when the font has a `kern` table (Tahoma, DejaVu Sans and Liberation
+/// Sans: 0x40008; Carlito, Caladea and MS Shell Dlg, which kern in GPOS or
+/// not at all: 0x40000), and for a font asked for in HEBREW_CHARSET or
+/// ARABIC_CHARSET the language pack's GCP_REORDER, GCP_GLYPHSHAPE,
+/// GCP_LIGATE, GCP_DIACRITIC and GCP_KASHIDA too (Tahoma in
+/// HEBREW_CHARSET: 0x4053A).
+pub fn font_language_info(kern_table: bool, charset: u8) -> u32 {
+    const FLI_GLYPHS: u32 = 0x0004_0000;
+    const GCP_USEKERNING: u32 = 0x0008;
+    const COMPLEX: u32 = 0x0002 | 0x0010 | 0x0020 | 0x0100 | 0x0400;
+    let mut info = FLI_GLYPHS;
+    if kern_table {
+        info |= GCP_USEKERNING;
+    }
+    if matches!(charset, 177 | 178) {
+        info |= COMPLEX | GCP_USEKERNING;
+    }
+    info
 }
 
 /// Copy `bytes` to a buffer of `size` at `va` the GetGlyphOutline way:
@@ -1816,6 +1846,21 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
 /// such text is drawn and measured with the TrueType font.
 pub fn beyond_bitmap(units: &[u16]) -> bool {
     units.iter().any(|&u| u > 0xFF)
+}
+
+/// Whether wide text on a bitmap face's DC goes the wide way
+/// (`gdi::mixed`): it is past the face (`beyond_bitmap`), or its
+/// paragraph is right to left (`rtl`: ETO_RTLREADING, the DC's
+/// TA_RTLREADING, DT_RTLREADING) and may be ordered differently
+/// (`lpk::rtl_paragraph_reorders`; #817: Windows draws "abc." as ".abc"
+/// on the System font too, run 50312675457).
+pub fn bitmap_goes_wide(units: &[u16], rtl: bool) -> bool {
+    beyond_bitmap(units) || (rtl && lpk::rtl_paragraph_reorders(units))
+}
+
+/// The DC's TA_RTLREADING.
+fn dc_reads_rtl(ctx: &ApiContext, hdc: u32) -> bool {
+    ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.text_align & lpk::TA_RTLREADING != 0)
 }
 
 /// Whether the DC's font names a TrueType family (`names_truetype`):
@@ -2065,7 +2110,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             let glyphs = args[3] & ETO_GLYPH_INDEX != 0;
             if !glyphs && !is_truetype(ctx, args[0]) {
                 let units = read_u16s(memory, args[5], args[6].min(8192));
-                if !wide || !beyond_bitmap(&units) {
+                let rtl = args[3] & (lpk::ETO_IGNORELANGUAGE | ETO_PDY) == 0 && (args[3] & lpk::ETO_RTLREADING != 0 || dc_reads_rtl(ctx, args[0]));
+                if !wide || !bitmap_goes_wide(&units, rtl) {
                     return None;
                 }
                 // The bitmap face, and TrueType for what it lacks.
@@ -2083,7 +2129,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         "TextOutW" | "TextOutA" if args.len() >= 5 => {
             if !is_truetype(ctx, args[0]) {
                 let units = read_u16s(memory, args[3], args[4].min(8192));
-                if !wide || !beyond_bitmap(&units) {
+                if !wide || !bitmap_goes_wide(&units, dc_reads_rtl(ctx, args[0])) {
                     return None;
                 }
                 return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, 0, None, &units, None), 5));
@@ -2111,12 +2157,17 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 width += a;
                 extents.push(width);
             }
+            // With lpnFit the extents are written for the characters
+            // that fit alone (Windows, #829, run 50315332375: with
+            // nMaxExtent 0 it fits none and leaves alpDx as it was).
+            let mut written = extents.len();
             if args[4] != 0 {
                 let fit = extents.iter().take_while(|&&e| e <= args[3] as i32).count();
                 let _ = memory.write_u32(args[4], fit as u32);
+                written = fit;
             }
             if args[5] != 0 {
-                let bytes: Vec<u8> = extents.iter().flat_map(|e| e.to_le_bytes()).collect();
+                let bytes: Vec<u8> = extents[..written].iter().flat_map(|e| e.to_le_bytes()).collect();
                 let _ = memory.write_bytes(args[5], &bytes);
             }
             if args[6] != 0 {
@@ -2185,7 +2236,7 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             let length = args[2] as i32;
             let units = if length < 0 { unicode::read_wstr(memory, args[1]) } else { read_u16s(memory, args[1], length as u32) };
             // A bitmap face draws its own text through the code page.
-            if !is_truetype(ctx, args[0]) && !beyond_bitmap(&units) {
+            if !is_truetype(ctx, args[0]) && !bitmap_goes_wide(&units, args[4] & 0x2_0000 != 0) {
                 return None;
             }
             let height = gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]);

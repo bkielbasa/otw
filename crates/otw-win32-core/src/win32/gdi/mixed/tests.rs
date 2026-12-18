@@ -219,8 +219,10 @@ fn extents_and_placement_are_the_drawn_advances() {
         at += a;
         sums.push(at);
     }
-    assert_eq!(i32s(&mut memory, 0x800, units.len()), sums);
+    assert_eq!(i32s(&mut memory, 0x800, 4), sums[..4]);
     assert_eq!(i32s(&mut memory, 0x780, 1), [4]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointW", &[hdc, 0x600, n, 0, 0, 0x800, 0x700]), 1);
+    assert_eq!(i32s(&mut memory, 0x800, units.len()), sums);
     assert_eq!(i32s(&mut memory, 0x700, 2), [at, face().height]);
     // GetCharacterPlacementW: lpDx per code unit (the pair's second
     // none), lpCaretPos, and the extent it returns.
@@ -499,4 +501,11 @@ fn pdy_pairs_split_into_widths_and_rises() {
     assert_eq!(gdi::split_pdy(Some(vec![5, 1, 6, 0]), true), (Some(vec![5, 6]), vec![1, 0]));
     assert_eq!(gdi::split_pdy(Some(vec![5, 6]), false), (Some(vec![5, 6]), vec![]));
     assert_eq!(gdi::split_pdy(None, true), (None, vec![]));
+}
+
+/// The brackets of the bitmap faces that a right-to-left run mirrors.
+#[test]
+fn a_mirrored_bracket_is_the_faces_other_bracket() {
+    assert_eq!((mirror_of(0x28), mirror_of(0x29), mirror_of(0x5B), mirror_of(0x7D), mirror_of(0xBB)), (Some(0x29), Some(0x28), Some(0x5D), Some(0x7B), Some(0xAB)));
+    assert_eq!((mirror_of(0x61), mirror_of(0x2E)), (None, None));
 }

@@ -541,7 +541,12 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
         _ => (u32::from(unit), 1),
     };
     let ch = char::from_u32(code);
-    if ch.is_some_and(char::is_control) {
+    // The control characters, and the bidi marks, embeddings and overrides
+    // (LRM, RLM, LRE to RLO): each an item of its own on Windows, with or
+    // without a SCRIPT_CONTROL (measured, #829). The isolates (U+2066 to
+    // U+2069) are not among them: Uniscribe knows none, they are letters
+    // of the Latin run.
+    if ch.is_some_and(char::is_control) || matches!(code, 0x200E | 0x200F | 0x202A..=0x202E) {
         return (CONTROL, units);
     }
     let Some(&(_, _, script, numeric, punct)) = RANGES.iter().find(|r| (r.0..=r.1).contains(&code)) else {
@@ -624,10 +629,15 @@ impl Analysis {
     pub fn link_after(self) -> bool {
         self.0 & 1 << 13 != 0
     }
-    /// The run's characters mirrored: right to left, fInhibitSymSwap
-    /// off.
+    /// The run's characters mirrored: right to left, and fInhibitSymSwap
+    /// off or the item one of a complex script, whose engine mirrors
+    /// whatever the flag. Measured on Windows (#829): the "(" item of
+    /// "alef ( bet" at level 1 shapes as ")"'s glyph and with
+    /// fInhibitSymSwap as "("'s (run 50315332375, DejaVu Sans), but the
+    /// whole string shaped as one Hebrew item has ")"'s glyph with the
+    /// flag too (runs 50305170450 and 50315332375, the USP guest).
     pub fn mirrors(self) -> bool {
-        self.rtl() && !self.inhibit_sym_swap()
+        self.rtl() && !(self.inhibit_sym_swap() && !is_complex_script(self.script()))
     }
     /// Its glyphs run right to left (fRTL, not fLogicalOrder).
     pub fn reversed(self) -> bool {
@@ -745,8 +755,6 @@ impl Controls {
 
 const NUMERIC_SPACE: u16 = 0x20;
 
-/// LANG_ARABIC, the primary language of Arabic's LANGIDs.
-const LANG_ARABIC: u16 = 0x01;
 
 /// Whether a script is numeric (SCRIPT_PROPERTIES::fNumeric).
 fn is_numeric(script: u16) -> bool {
@@ -852,6 +860,9 @@ pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
 /// fLinkBefore and the last one's fLinkAfter.
 pub fn itemize_classes(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> Vec<Item> {
     let mut items = itemize_inner(text, controls, classes);
+    if controls.control.is_some() && controls.state.is_some() {
+        embedding_directions(text, &mut items);
+    }
     if controls.link_string_before() {
         if let Some(first) = items.first_mut() {
             first.analysis = first.analysis.with(12, true);
@@ -863,6 +874,46 @@ pub fn itemize_classes(text: &[u16], controls: &Controls, classes: Option<&[u8]>
         }
     }
     items
+}
+
+/// The items of the embedding and override codes as Windows makes them
+/// with a SCRIPT_CONTROL and SCRIPT_STATE (measured, #829, run
+/// 50312675457): the level is the one of the character before the code
+/// (the bidi algorithm's, kept), but fRTL and fLayoutRTL are the
+/// direction of the embedding the code opens (RLE, RLO: 1; LRE, LRO: 0)
+/// or, for PDF, closes; and a PDF that closes an override has
+/// fOverrideDirection, the code that opens it has not. "RLO abc PDF":
+/// `[0 level 0 rtl 1] [1 level 1 rtl 1 override 1] [4 level 1 rtl 1
+/// override 1]`; "a RLE b PDF c": `[1 level 0 rtl 1] [2 level 2 rtl 0]
+/// [3 level 2 rtl 1]`.
+fn embedding_directions(text: &[u16], items: &mut [Item]) {
+    // (right to left, an override) of each open embedding.
+    let mut open: Vec<(bool, bool)> = Vec::new();
+    let mut at = 0;
+    for (i, &unit) in text.iter().enumerate() {
+        let found = match unit {
+            0x202A => Some((false, false)),
+            0x202B => Some((true, false)),
+            0x202D => Some((false, true)),
+            0x202E => Some((true, true)),
+            _ => None,
+        };
+        let set = if let Some(kind) = found {
+            open.push(kind);
+            Some((kind.0, false))
+        } else if unit == 0x202C {
+            open.pop()
+        } else {
+            None
+        };
+        let Some((rtl, over)) = set else { continue };
+        while at + 1 < items.len() && items[at + 1].pos <= i {
+            at += 1;
+        }
+        if items[at].pos == i {
+            items[at].analysis = items[at].analysis.with(10, rtl).with(11, rtl).with(21, over);
+        }
+    }
 }
 
 fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> Vec<Item> {
@@ -880,7 +931,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
             *s = script;
         }
         for &u in &text[i..i + units] {
-            force_levels |= matches!(u, 0x200B..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069);
+            force_levels |= matches!(u, 0x200B..=0x200F | 0x202A..=0x202E);
         }
         i += units;
     }
@@ -898,8 +949,15 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
     }
     // fDigitSubstitute: European digits in the language's own script.
     if controls.digit_substitute() {
-        // fArabicNumContext: Arabic before the string.
-        let mut context = controls.arabic_num_context().then_some(LANG_ARABIC);
+        // The context before the string (fContextDigits): in a
+        // right-to-left paragraph uDefaultLanguage's, in a left-to-right
+        // one none (European digits). fArabicNumContext is no part of
+        // it: measured on Windows (#829, run 50312675457), "12 ab 34"
+        // with fContextDigits shapes its first digits the same with the
+        // flag as without, Arabic-Indic only for LANG_ARABIC at an odd
+        // uBidiLevel; digits after an Arabic letter are Arabic-Indic
+        // whatever the language.
+        let mut context: Option<u16> = if controls.level() & 1 != 0 { None } else { Some(0) };
         for i in 0..n {
             let s = scripts[i];
             if (0x30..=0x39).contains(&text[i]) {
@@ -1182,7 +1240,16 @@ pub fn shape(text: &[u16], analysis: Analysis, blank: u16, glyph_of: impl FnMut(
 
 /// Simple shaping in logical order (`shape` before a right-to-left run
 /// is turned round).
-pub fn shape_logical(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
+pub fn shape_logical(text: &[u16], analysis: Analysis, blank: u16, glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
+    shape_logical_with(text, analysis, blank, None, glyph_of)
+}
+
+/// `shape_logical`; `compose`: a letter and its one combining mark are
+/// the precomposed character's glyph when the letter's font (of
+/// `fonts`, by its index) has one: `compose(font, character)` its glyph
+/// there, 0 for none. Uniscribe's ScriptShape and string analysis do
+/// (measured); DirectWrite's shaping, not measured, keeps the two.
+pub fn shape_logical_with(text: &[u16], analysis: Analysis, blank: u16, compose: Option<&dyn Fn(usize, u32) -> u16>, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
     let control = analysis.script() == script::CONTROL;
     // The glyphs in logical order, and the logical glyph each code unit's
     // cluster starts at.
@@ -1205,10 +1272,40 @@ pub fn shape_logical(text: &[u16], analysis: Analysis, blank: u16, mut glyph_of:
             }
         }
     } else {
-        for (at, code, units) in analyzer::code_points(text) {
+        // A letter with one combining mark whose precomposed character the
+        // letter's font has is that one glyph (Windows, #829, run
+        // 50312675457: "a" and U+0301 in DejaVu Sans, Tahoma, Verdana,
+        // Carlito shape as a-acute's glyph, both characters its cluster;
+        // "x" with one, and "e" with two, keep their mark glyphs). Arabic,
+        // Hebrew and the other complex scripts compose in their fonts'
+        // own tables instead.
+        let compose = compose.filter(|_| !is_complex_script(analysis.script()));
+        let points = analyzer::code_points(text);
+        for (k, &(at, code, units)) in points.iter().enumerate() {
             let unit = text[at];
-            let justify = if code == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
-            let zero = is_joiner(unit) || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || code >= 0x1C)) || unit == 0x09;
+            // (A space inside a Hebrew item is a character like its
+            // letters to Windows' justification: uJustification 2, where
+            // a Latin item's is 4; run 50315332375.)
+            let justify = if code == 0x20 && analysis.script() != script::HEBREW { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
+            if let Some(compose) = compose.filter(|_| k > 0 && analyzer::is_mark(code) && !points.get(k + 1).is_some_and(|p| analyzer::is_mark(p.1))) {
+                let (before_at, before, _) = points[k - 1];
+                let composed = u16::try_from(before).ok().zip(u16::try_from(code).ok()).and_then(|(b, m)| crate::win32::unicode::compose(b, m));
+                let base = cluster_of[before_at];
+                if let (Some(composed), true) = (composed, !analyzer::is_mark(before) && base + 1 == glyphs.len() && attrs[base] & (CLUSTER_START | ZERO_WIDTH) == CLUSTER_START) {
+                    let glyph = compose(glyphs[base].font, u32::from(composed));
+                    if glyph != 0 && glyphs[base].visible {
+                        glyphs[base].glyph = glyph;
+                        for c in cluster_of.iter_mut().skip(at).take(units) {
+                            *c = base;
+                        }
+                        continue;
+                    }
+                }
+            }
+            // (U+061C, the Arabic letter mark, is in the Arabic item it
+            // stands in, and like the other bidi marks the blank glyph
+            // of no width there: #816, measured on Windows.)
+            let zero = is_joiner(unit) || code == 0x061C || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || code >= 0x1C)) || unit == 0x09;
             unit_of.push(at);
             if zero {
                 cluster_of[at] = glyphs.len();
@@ -1371,6 +1468,38 @@ fn is_virama(code: u32) -> bool {
     matches!(code, 0x094D | 0x09CD | 0x0A4D | 0x0ACD | 0x0B4D | 0x0BCD | 0x0C4D | 0x0CCD | 0x0D4D | 0x0DCA | 0x0E3A | 0x0F84 | 0x1039 | 0x17D2 | 0xA8C4)
 }
 
+fn is_thai(code: u32) -> bool {
+    (0x0E00..=0x0EFF).contains(&code)
+}
+
+/// Thai's and Lao's marks that sit right above the consonant: the vowel
+/// signs above (mai han akat, sara i to sara uee), maitaikhu and
+/// nikhahit. A consonant takes one of them.
+fn is_thai_above(code: u32) -> bool {
+    matches!(code, 0x0E31 | 0x0E34..=0x0E37 | 0x0E47 | 0x0E4D | 0x0EB1 | 0x0EB4..=0x0EB7 | 0x0EBB | 0x0ECD)
+}
+
+/// Whether Windows' Thai engine marks the mark `code`, after the
+/// characters `before`, fInvalid. Measured on Windows 10.0.26100 (#829,
+/// runs 50312675457 and 50315332375, ScriptBreak by a Thai item's
+/// analysis):
+/// - at the start of the text it is (sara i alone: 1);
+/// - after a leading vowel it is (sara e, sara i: 0 1);
+/// - a second mark right above the consonant is (ko kai, sara i, sara i;
+///   mai han akat, sara i; sara i, nikhahit; maitaikhu, sara i; sara i,
+///   mai ek, sara i: the last one each time), while a vowel below with
+///   one above, two tone marks, thanthakhat and a tone, or a tone and
+///   then the vowel are not;
+/// - after a space, a digit, a full stop or a Latin letter it is not.
+fn thai_mark_is_invalid(before: &[(usize, u32, usize)], code: u32) -> bool {
+    let marks = before.iter().rev().take_while(|p| analyzer::is_mark(p.1)).count();
+    let Some(base) = before.len().checked_sub(marks + 1).map(|b| before[b].1) else { return true };
+    if matches!(base, 0x0E40..=0x0E44 | 0x0EC0..=0x0EC4) {
+        return true;
+    }
+    is_thai_above(code) && before[before.len() - marks..].iter().any(|p| is_thai_above(p.1))
+}
+
 /// ScriptBreak with its SCRIPT_ANALYSIS (#799): `script_break`, then
 /// the item's script's own rules. A script that needs caret information
 /// (SCRIPT_PROPERTIES::fNeedsCaretInfo: Thai, the Indic scripts...)
@@ -1393,36 +1522,32 @@ pub fn script_break_for(text: &[u16], analysis: Analysis) -> Vec<u8> {
             out[at] &= !LA_CHAR_STOP;
         }
         if invalid && analyzer::is_mark(code) {
-            let base_ok = before.is_some_and(|b| analyzer::is_mark(b) || (char::from_u32(b).is_some_and(char::is_alphabetic) && !analyzer::is_whitespace(b)));
-            if !base_ok {
+            let bad = if is_thai(code) {
+                thai_mark_is_invalid(&points[..k], code)
+            } else {
+                !before.is_some_and(|b| analyzer::is_mark(b) || (char::from_u32(b).is_some_and(char::is_alphabetic) && !analyzer::is_whitespace(b)))
+            };
+            if bad {
                 out[at] |= LA_INVALID;
+                if is_thai(code) {
+                    out[at] |= LA_CHAR_STOP;
+                }
             }
         }
     }
     out
 }
 
-/// ScriptJustify: `dx` (more or less width) shared among the blanks, or
-/// without blanks among the characters but the last; what is left over
-/// from an even share goes to the first.
+/// ScriptJustify, and SSA_FIT over a whole string: glyphs from left to
+/// right with their SCRIPT_VISATTRs and advances, `dx` more or less
+/// width, shared as Windows shares it (`lpk::justified`, measured: more
+/// to the blanks but one that ends the glyphs, else to every glyph but
+/// the last; less from every glyph; what is left over to the last
+/// takers).
 pub fn justify(visattrs: &[u16], advances: &[i32], dx: i32) -> Vec<i32> {
-    let mut out = advances.to_vec();
-    let kind = |a: u16| a & 0xF;
-    let mut takers: Vec<usize> = (0..visattrs.len()).filter(|&i| kind(visattrs[i]) == JUSTIFY_BLANK).collect();
-    if takers.is_empty() {
-        takers = (0..visattrs.len().saturating_sub(1)).filter(|&i| kind(visattrs[i]) != 0 && visattrs[i] & ZERO_WIDTH == 0).collect();
-    }
-    if takers.is_empty() || dx == 0 {
-        return out;
-    }
-    let each = dx / takers.len() as i32;
-    let mut rest = dx - each * takers.len() as i32;
-    for &i in &takers {
-        let extra = rest.signum();
-        rest -= extra;
-        out[i] = (out[i] + each + extra).max(0);
-    }
-    out
+    let kinds: Vec<u8> = visattrs.iter().map(|&a| (a & 0xF) as u8).collect();
+    let zero: Vec<bool> = visattrs.iter().map(|&a| a & ZERO_WIDTH != 0).collect();
+    crate::win32::lpk::justified(&kinds, &zero, advances, dx)
 }
 
 /// The width a tab takes at `x` (SSA_TAB, SCRIPT_TABDEF): to the next of
@@ -1508,9 +1633,22 @@ impl StringAnalysis {
         self.items.get(item + 1).map_or(self.text.len(), |it| it.pos)
     }
 
-    fn item_widths(&self, item: usize) -> Vec<i32> {
+    /// The item's characters' widths as they are drawn (a hidden prefix
+    /// none).
+    fn drawn_widths(&self, item: usize) -> Vec<i32> {
         let run = &self.runs[item];
         logical_widths(&run.shaped.clusters, &run.advances, self.items[item].analysis.reversed())
+    }
+
+    /// The item's logical widths (`share_with_prefixes`).
+    fn item_widths(&self, item: usize) -> Vec<i32> {
+        let mut widths = self.drawn_widths(item);
+        if self.flags & SSA_HOTKEYONLY != 0 {
+            let (hidden, _) = hotkey_prefixes(&self.text);
+            let start = self.items[item].pos;
+            share_with_prefixes(&mut widths, &hidden[start..self.item_end(item).max(start)]);
+        }
+        widths
     }
 
     fn item_width(&self, item: usize) -> i32 {
@@ -1664,6 +1802,48 @@ fn raster_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64)
     shared.gdi.dcs.contains_key(&dc).then_some(dc)
 }
 
+/// An item's SCRIPT_ANALYSIS at `psa` (0: none) as the chain's calls use
+/// it: with fNoGlyphIndex when the DC's (or the cache's) font is a raster
+/// one, whatever the caller's says (Windows does not set it there, #829).
+fn item_analysis(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64, psa: u64) -> Analysis {
+    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    if !analysis.no_glyph_index() && raster_dc(ctx, memory, hdc, psc).is_some() {
+        return analysis.with(15, true);
+    }
+    analysis
+}
+
+/// A raster font's SCRIPT_FONTPROPERTIES, as Windows gives the System
+/// font's (#829, run 50312675457): wgBlank and wgInvalid the space,
+/// wgDefault its default character, no kashida.
+pub const RASTER_FONT_PROPERTIES: [u16; 4] = [0x20, RASTER_DEFAULT, 0x20, 0xFFFF];
+/// The bitmap faces' default character (tmDefaultChar; the System
+/// font's on Windows: 128).
+const RASTER_DEFAULT: u16 = 128;
+
+/// Whether ScriptShape refuses an item of this script on a raster font
+/// (USP_E_SCRIPT_NOT_IN_FONT): Windows does Hebrew's and Arabic's on the
+/// System font (#829, run 50312675457; an item of ALM alone too), so
+/// that the program takes another font. The control characters' items
+/// are shaped (blank).
+fn raster_lacks_script(s: u16) -> bool {
+    s != script::CONTROL && is_complex_script(s)
+}
+
+/// The glyph ScriptShape gives a raster font's character (#829, the
+/// System font on Windows): its code, the blank (32) for one of no width
+/// (LRM, an embedding code), the default character for one the face has
+/// not (an isolate, U+2067: 128).
+fn raster_glyph(code: u16, zero_width: bool) -> u16 {
+    if zero_width {
+        0x20
+    } else if gdi::mixed::bitmap_byte(u32::from(code)).is_none() {
+        RASTER_DEFAULT
+    } else {
+        code
+    }
+}
+
 /// SCRIPT_FONTPROPERTIES of a font: (wgBlank, wgDefault, wgInvalid,
 /// wgKashida), as Windows gives them for a TrueType font.
 pub fn font_properties(font: &Font) -> [u16; 4] {
@@ -1697,6 +1877,47 @@ fn read_tabdef(memory: &mut dyn GuestMemory, at: u64) -> (Vec<i32>, i32, i32) {
     let origin = read_u32(memory, at + 8 + ptr) as i32;
     let stops = if stops_at != 0 && count > 0 { read_i32s(memory, stops_at, count.min(256) as usize) } else { Vec::new() };
     (stops, scale, origin)
+}
+
+/// A hidden prefix and the character after it are one cluster: the
+/// two share that character's width, the prefix the smaller half
+/// (Windows, #829, run 50325078160: "&File" with SSA_HOTKEY has the
+/// logical widths 5 5 5 5 10 where "File" has 10 5 5 10, and
+/// ScriptStringCPtoX puts F at 5).
+pub fn share_with_prefixes(widths: &mut [i32], hidden: &[bool]) {
+    for i in 0..widths.len().saturating_sub(1) {
+        if hidden.get(i) == Some(&true) {
+            let total = widths[i] + widths[i + 1];
+            widths[i] = total / 2;
+            widths[i + 1] = total - total / 2;
+        }
+    }
+}
+
+/// The items of a string whose `hidden` characters (SSA_HOTKEY's
+/// prefixes) are not there: the items of the text without them, each
+/// prefix in the item of the character after it. Windows draws
+/// "s&alam" (seen, '&', lam, alef, meem) with SSA_HOTKEY, and DrawTextW
+/// draws it, as salam with one more row of underline (run 50315332375,
+/// DejaVu Sans): the letters join across the prefix.
+pub fn itemize_hidden(text: &[u16], hidden: &[bool], controls: &Controls, classes: Option<&[u8]>) -> Vec<Item> {
+    if !hidden.iter().any(|&h| h) {
+        return itemize_classes(text, controls, classes);
+    }
+    let kept: Vec<usize> = (0..text.len()).filter(|&i| !hidden[i]).collect();
+    let stripped: Vec<u16> = kept.iter().map(|&i| text[i]).collect();
+    let stripped_classes: Option<Vec<u8>> = classes.map(|c| kept.iter().map(|&i| c.get(i).copied().unwrap_or(0)).collect());
+    let mut items = itemize_classes(&stripped, controls, stripped_classes.as_deref());
+    for item in &mut items {
+        // The item's first character in the text, and the prefixes
+        // right before it.
+        let mut pos = kept.get(item.pos).copied().unwrap_or(text.len());
+        while pos > 0 && hidden[pos - 1] {
+            pos -= 1;
+        }
+        item.pos = pos;
+    }
+    items
 }
 
 /// SSA_HOTKEY's prefixes in `text`: which characters are a hidden '&'
@@ -1741,11 +1962,11 @@ pub fn apply_logical_widths(clusters_of: &[u16], advances: &mut [i32], reversed:
 /// with SSA_FIT the width it is justified to.
 #[allow(clippy::too_many_arguments)]
 fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Controls, tabs: &(Vec<i32>, i32, i32), dx: Option<&[i32]>, req_width: i32, classes: Option<&[u8]>) -> Result<StringAnalysis, u32> {
-    let items = itemize_classes(&text, controls, classes);
+    let (hidden, hotkey) = if flags & SSA_HOTKEYONLY != 0 { hotkey_prefixes(&text) } else { (vec![false; text.len()], None) };
+    let items = itemize_hidden(&text, &hidden, controls, classes);
     let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false, hotkey: None, raster: None, outline: false };
     let levels: Vec<u8> = analysis.items.iter().map(|it| it.analysis.level()).collect();
     analysis.visual = layout(&levels).0;
-    let (hidden, hotkey) = if flags & SSA_HOTKEYONLY != 0 { hotkey_prefixes(&analysis.text) } else { (vec![false; analysis.text.len()], None) };
     if flags & SSA_HOTKEY != 0 {
         analysis.hotkey = hotkey;
     }
@@ -1755,7 +1976,22 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Co
     let (base, lf) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
     let raster = !ttfont::is_truetype(ctx, hdc);
     // The text as it is shaped: fDigitSubstitute's digits the script's.
-    let shaping = substituted_text(&analysis.text, &analysis.items);
+    let mut shaping = substituted_text(&analysis.text, &analysis.items);
+    // A hidden prefix is not there for its neighbours (`itemize_hidden`):
+    // shaped as a mark of direction, a blank that letters join across.
+    // (In a complex script's item, where the neighbours' forms depend
+    // on it; elsewhere the '&' stays the glyph it was.)
+    for (k, item) in analysis.items.iter().enumerate() {
+        if !is_complex_script(item.analysis.script()) {
+            continue;
+        }
+        let end = analysis.items.get(k + 1).map_or(shaping.len(), |it| it.pos);
+        for i in item.pos..end {
+            if hidden[i] {
+                shaping[i] = 0x200E;
+            }
+        }
+    }
     // Each character's glyph: the DC's font's, or with fallback the
     // linked fonts', as TextOutW takes them.
     let mut glyph_at: HashMap<usize, LinkedGlyph> = HashMap::new();
@@ -1785,19 +2021,29 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Co
     };
     let runs = shape_items(&shaper, &shaping, &analysis.items, flags, &hidden, tabs, dx);
     analysis.runs = runs;
+    // ScriptString_pSize stays the string's own width under SSA_FIT
+    // (measured, #829: "Fit this line" fitted to 40 more and to 10 less
+    // has its size as without the flag; the logical widths, CPtoX and
+    // the drawing are the fitted ones).
+    let natural = analysis.width();
     // SSA_FIT: the string justified to the width asked for.
     if flags & SSA_FIT != 0 && req_width > 0 {
-        let visattrs: Vec<u16> = analysis.runs.iter().flat_map(|r| r.shaped.visattrs.iter().copied()).collect();
-        let advances: Vec<i32> = analysis.runs.iter().flat_map(|r| r.advances.iter().copied()).collect();
-        let fitted = justify(&visattrs, &advances, req_width - analysis.width());
+        // Over the whole string's glyphs from left to right (Windows,
+        // run 50315332375: "shalom olam " 13 wider gives 1 to each
+        // glyph but the space that ends the line, and one more to the
+        // four rightmost of them, the first four letters).
+        let order = analysis.visual.clone();
+        let visattrs: Vec<u16> = order.iter().flat_map(|&k| analysis.runs[k].shaped.visattrs.iter().copied()).collect();
+        let advances: Vec<i32> = order.iter().flat_map(|&k| analysis.runs[k].advances.iter().copied()).collect();
+        let fitted = justify(&visattrs, &advances, req_width - natural);
         let mut at = 0;
-        for run in &mut analysis.runs {
-            let n = run.advances.len();
-            run.advances.copy_from_slice(&fitted[at..at + n]);
+        for &k in &order {
+            let n = analysis.runs[k].advances.len();
+            analysis.runs[k].advances.copy_from_slice(&fitted[at..at + n]);
             at += n;
         }
     }
-    analysis.size = (analysis.width(), base.text_metrics().height);
+    analysis.size = (natural, base.text_metrics().height);
     if raster {
         if let Some((_, face)) = gdi::mixed::layout_on_dc(ctx, hdc, &[]) {
             analysis.size.1 = face.height;
@@ -1848,7 +2094,9 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
         let end = items.get(k + 1).map_or(text.len(), |it| it.pos);
         let piece = &text[item.pos..end];
         let mut codes: Vec<u32> = Vec::new();
-        let logical = shape_logical(piece, item.analysis, blank, |at, code| {
+        let composed = |font: usize, code: u32| shaper.fonts.get(font).map_or(0, |f| f.glyph(code));
+        let compose: Option<&dyn Fn(usize, u32) -> u16> = if shaper.raster.is_some() { None } else { Some(&composed) };
+        let logical = shape_logical_with(piece, item.analysis, blank, compose, |at, code| {
             if shaper.raster.is_some() {
                 codes.push(code);
                 return LinkedGlyph { font: 0, glyph: (codes.len() - 1) as u16, visible: true };
@@ -1992,7 +2240,22 @@ pub fn shape_gdi_line_with(linked: &ttfont::Linked, units: &[u16], how: &crate::
         levels[item.pos..end].fill(item.analysis.level());
     }
     let classes = units.iter().map(|&u| gcp_class_of(u32::from(u))).collect();
-    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths, levels, classes, rises: Vec::new() })
+    // Each glyph's uJustification, Arabic's as Windows names them (a
+    // space SCRIPT_JUSTIFY_ARABIC_BLANK, the letters ARABIC_NORMAL and
+    // its kashida classes, which OTW does not tell apart: #833).
+    let kinds = analysis
+        .visual
+        .iter()
+        .flat_map(|&k| {
+            let arabic = analysis.items[k].analysis.script() == script::ARABIC;
+            analysis.runs[k].shaped.visattrs.iter().map(move |&a| match ((a & 0xF) as u8, arabic) {
+                (crate::win32::lpk::JUSTIFY_BLANK, true) => crate::win32::lpk::JUSTIFY_ARABIC_BLANK,
+                (_, true) => crate::win32::lpk::JUSTIFY_ARABIC_NORMAL,
+                (kind, false) => kind,
+            })
+        })
+        .collect();
+    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths, levels, classes, rises: Vec::new(), kinds })
 }
 
 /// GetCharacterPlacement's class of a character (lpClass, GCPCLASS_*) by
@@ -2068,7 +2331,11 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
     let dx = (a[9] != 0).then(|| read_i32s(memory, a[9], text.len()));
     // pbInClass: GetCharacterPlacement's class of each character, the
     // bidi classes the items are made by (#799).
-    let classes = (a[11] != 0).then(|| read(memory, a[11], text.len()));
+    // (Its bounds, GCPCLASS_PREBOUNDRTL and the like in the first
+    // class's high bits, are GetCharacterPlacement's alone: Windows'
+    // edges of "! shin lamed" with GCPCLASS_PREBOUNDRTL are those with no
+    // classes, #829, run 50315332375.)
+    let classes = (a[11] != 0).then(|| read(memory, a[11], text.len()).iter().map(|&c| c & 0x0F).collect::<Vec<u8>>());
     let mut analysis = match analyse(ctx, hdc, text.clone(), flags, &controls, &tabs, dx.as_deref(), req_width, classes.as_deref()) {
         Ok(analysis) => analysis,
         Err(hr) => return hr,
@@ -2243,7 +2510,7 @@ fn metafile_runs(s: &mut StringAnalysis) -> TextRuns {
         .iter()
         .map(|&item| {
             let start = s.items[item].pos;
-            let widths = s.item_widths(item);
+            let widths = s.drawn_widths(item);
             let mut chars: Vec<(u16, i32)> = (0..widths.len()).filter(|&i| !hidden[start + i]).map(|i| (s.text[start + i], widths[i])).collect();
             if s.items[item].analysis.reversed() {
                 chars.reverse();
@@ -2342,7 +2609,8 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
     // The hotkey's underline, as DrawText draws a prefixed character's:
     // a line of the text colour under its cell, a pixel below the
     // baseline.
-    if let Some((left, width)) = hotkey.and_then(|h| hotkey_span(&owners, &advances, h)) {
+    let hotkey_code = hotkey.and_then(|h| with_string(ctx, ssa, |s| analyzer::code_points(&s.text[h.min(s.text.len())..]).first().map_or(0, |p| p.1))).unwrap_or(0);
+    if let Some((left, width)) = hotkey.and_then(|h| hotkey_span(&owners, &advances, h)).map(|span| crate::win32::lpk::underline_span(span, hotkey_code)) {
         let (ascent, height) = match raster {
             Some(ascent) => (ascent, with_string(ctx, ssa, |s| s.size.1).unwrap_or(0)),
             None => (font.text_metrics().ascent, font.text_metrics().height),
@@ -2457,9 +2725,14 @@ fn read_controls(memory: &mut dyn GuestMemory, control: u64, state: u64) -> Cont
     }
 }
 
-fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
-    let (chars, count, max_items, state, items_at, count_at) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[4], a[5], a[6]);
-    if chars == 0 || count <= 0 || items_at == 0 || max_items < 2 {
+/// ScriptItemize(pwcInChars, cInChars, cMaxItems, psControl, psState,
+/// pItems, pcItems), and ScriptItemizeOpenType, which has pScriptTags
+/// before pcItems: each item's OpenType script tag (`latn` for Latin
+/// text, measured on Windows, #829), the items the same.
+fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64], open_type: bool) -> u32 {
+    let (chars, count, max_items, state, items_at) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[4], a[5]);
+    let (tags_at, count_at) = if open_type { (a[6], a[7]) } else { (0, a[6]) };
+    if chars == 0 || count <= 0 || items_at == 0 || max_items < 2 || (open_type && tags_at == 0) {
         return E_INVALIDARG;
     }
     let text = read_u16s(memory, chars, count as usize);
@@ -2476,6 +2749,9 @@ fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     bytes.extend_from_slice(&count.to_le_bytes());
     bytes.extend_from_slice(&0u32.to_le_bytes());
     write(memory, items_at, &bytes);
+    if tags_at != 0 {
+        write_i32s(memory, tags_at, &items.iter().map(|item| tag_value(shaping::script_tag(item.analysis.script())) as i32).collect::<Vec<i32>>());
+    }
     if count_at != 0 {
         write_u32(memory, count_at, items.len() as u32);
     }
@@ -2503,23 +2779,27 @@ fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u3
     if clusters_at == 0 {
         return E_FAIL;
     }
-    let mut analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
-    // A raster font has no glyph indices: ScriptShape says so in the
-    // item's fNoGlyphIndex (SCRIPT_ANALYSIS: "for bitmap, vector, and
-    // device fonts") and gives the characters.
-    if !analysis.no_glyph_index() && raster_dc(ctx, memory, hdc, psc).is_some() {
-        analysis = analysis.with(15, true);
-        if psa != 0 {
-            write_u32(memory, psa, analysis.0);
-        }
-    }
+    // A raster font has no glyph indices: its glyphs are the characters'
+    // codes. Windows leaves the item's fNoGlyphIndex as it was (measured,
+    // #829: 0 after ScriptShape on the System font), so the other calls
+    // of the chain look at the DC's font themselves (`item_analysis`).
+    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let text = read_u16s(memory, chars, count as usize);
-    let shaped = match shape_run(&font, &text, analysis, [0; 4], [0; 4], &[]) {
+    let raster = raster_dc(ctx, memory, hdc, psc).is_some();
+    if raster && raster_lacks_script(analysis.script()) {
+        return shaping::USP_E_SCRIPT_NOT_IN_FONT;
+    }
+    let mut shaped = match shape_run(&font, &text, analysis, [0; 4], [0; 4], &[]) {
         Ok((shaped, _)) => shaped,
         Err(hr) => return hr,
     };
     if shaped.glyphs.len() > max_glyphs as usize {
         return E_OUTOFMEMORY;
+    }
+    if raster {
+        for (glyph, &attr) in shaped.glyphs.iter_mut().zip(&shaped.visattrs) {
+            glyph.glyph = raster_glyph(glyph.glyph, attr & ZERO_WIDTH != 0);
+        }
     }
     write_u16s(memory, glyphs_at, &shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>());
     write_u16s(memory, clusters_at, &shaped.clusters);
@@ -2551,7 +2831,7 @@ fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u3
         Err(hr) => return hr,
     };
     let count = count.max(0) as usize;
-    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let glyphs = read_u16s(memory, glyphs_at, count);
     let visattrs = read_u16s(memory, visattrs_at, count);
     let (mut sum_a, mut sum_b, mut sum_c) = (0, 0, 0);
@@ -2609,7 +2889,9 @@ fn code_at(text: &[u16], at: usize) -> u32 {
 /// glyphs in Uniscribe's order, and in logical order for GPOS.
 /// USP_E_SCRIPT_NOT_IN_FONT for a complex script the font cannot draw.
 fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, lang: opentype::Tag, ranges: &shaping::Ranges) -> Result<(Shaped, Vec<opentype::Glyph>), u32> {
-    let logical = shape_logical(text, analysis, font.glyph(0x20), |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
+    let composed = |_: usize, code: u32| font.glyph(code);
+    let compose: Option<&dyn Fn(usize, u32) -> u16> = if analysis.no_glyph_index() { None } else { Some(&composed) };
+    let logical = shape_logical_with(text, analysis, font.glyph(0x20), compose, |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
     if analysis.no_glyph_index() {
         return Ok((display_zero_width(finish(logical, analysis), text, analysis, |c| c as u16), Vec::new()));
     }
@@ -2745,7 +3027,10 @@ fn tag_value(tag: opentype::Tag) -> u32 {
 fn script_shape_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (hdc, psc, psa, script, lang) = (a[0] as u32, a[1], a[2], tag(a[3]), tag(a[4]));
     let (chars, count, max_glyphs, clusters_at, props_at, glyphs_at, glyph_props_at, count_at) = (a[8], a[9] as u32 as i32, a[10] as u32 as i32, a[11], a[12], a[13], a[14], a[15]);
-    if glyph_props_at == 0 || count_at == 0 || count < 0 || chars == 0 {
+    // Windows refuses a script tag of 0 (measured, #829: E_INVALIDARG
+    // from ScriptShapeOpenType and ScriptPlaceOpenType alike, whatever the
+    // ranges; `latn`, or the tag ScriptItemizeOpenType gave, is taken).
+    if glyph_props_at == 0 || count_at == 0 || count < 0 || chars == 0 || script == [0; 4] {
         return E_INVALIDARG;
     }
     if count > max_glyphs {
@@ -2758,7 +3043,7 @@ fn script_shape_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u
     if clusters_at == 0 {
         return E_FAIL;
     }
-    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let text = read_u16s(memory, chars, count as usize);
     let ranges = read_ranges(memory, a[5], a[6], a[7] as u32 as i32);
     let shaped = match shape_run(&font, &text, analysis, script, lang, &ranges) {
@@ -2786,7 +3071,7 @@ fn script_shape_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u
 fn script_place_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (hdc, psc, psa, script, lang) = (a[0] as u32, a[1], a[2], tag(a[3]), tag(a[4]));
     let (glyphs_at, props_at, count, advances_at, offsets_at, abc_at) = (a[12], a[13], a[14] as u32 as i32, a[15], a[16], a[17]);
-    if props_at == 0 || advances_at == 0 {
+    if props_at == 0 || advances_at == 0 || script == [0; 4] {
         return E_INVALIDARG;
     }
     if offsets_at == 0 {
@@ -2797,11 +3082,11 @@ fn script_place_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u
         Err(hr) => return hr,
     };
     let count = count.max(0) as usize;
-    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let glyphs = read_u16s(memory, glyphs_at, count);
     let visattrs: Vec<u16> = read_u16s(memory, props_at, count * 2).chunks(2).map(|c| c[0]).collect();
     let ranges = read_ranges(memory, a[5], a[6], a[7] as u32 as i32);
-    let mut features: Vec<opentype::Tag> = shaping::default_gpos(analysis.script()).to_vec();
+    let mut features: Vec<opentype::Tag> = if shaping::ranges_replace_defaults(analysis.script(), ranges.len()) { Vec::new() } else { shaping::default_gpos(analysis.script()).to_vec() };
     for (_, records) in &ranges {
         for &(t, param) in records {
             if param != 0 && !features.contains(&t) {
@@ -3021,7 +3306,7 @@ fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
         return hr;
     }
     let count = count.max(0) as usize;
-    let analysis = Analysis(read_u32(memory, psa));
+    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let mut glyphs = read_u16s(memory, glyphs_at, count);
     let mut advances = read_i32s(memory, if justify_at != 0 { justify_at } else { advances_at }, count);
     let mut offsets: Vec<(i32, i32)> = if offsets_at != 0 { read_i32s(memory, offsets_at, count * 2).chunks_exact(2).map(|c| (c[0], c[1])).collect() } else { vec![(0, 0); count] };
@@ -3081,7 +3366,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ScriptTextOut" => 14,
         "ScriptGetFontScriptTags" => 6,
         "ScriptGetFontLanguageTags" => 7,
-        "ScriptGetFontFeatureTags" => 8,
+        "ScriptGetFontFeatureTags" | "ScriptItemizeOpenType" => 8,
         "ScriptSubstituteSingleGlyph" => 9,
         "ScriptGetFontAlternateGlyphs" => 10,
         "ScriptShapeOpenType" => 16,
@@ -3193,7 +3478,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 None => u64::from(E_INVALIDARG),
             }
         }
-        "ScriptItemize" => u64::from(script_itemize(memory, &a)),
+        "ScriptItemize" => u64::from(script_itemize(memory, &a, false)),
+        "ScriptItemizeOpenType" => u64::from(script_itemize(memory, &a, true)),
         "ScriptShape" => u64::from(script_shape(ctx, memory, &a)),
         "ScriptPlace" => u64::from(script_place(ctx, memory, &a)),
         "ScriptTextOut" => u64::from(script_text_out(ctx, memory, &a)),
@@ -3236,7 +3522,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(_) if read_u32(memory, a[2]) != 16 => u64::from(E_INVALIDARG),
                 Ok(font) => {
-                    write_u16s(memory, a[2] + 4, &font_properties(&font));
+                    let raster = raster_dc(ctx, memory, a[0] as u32, a[1]).is_some();
+                    write_u16s(memory, a[2] + 4, &if raster { RASTER_FONT_PROPERTIES } else { font_properties(&font) });
                     write_u32(memory, a[2] + 12, 0);
                     u64::from(S_OK)
                 }
@@ -3384,19 +3671,42 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if control == 0 || state == 0 {
                 return Some(ApiOutcome::wide(u64::from(E_POINTER), count));
             }
-            let substitute = if sds != 0 { read(memory, sds + 4, 1)[0] } else { digit_substitution(0x400)[4] };
-            // uDefaultLanguage English, fContextDigits and the state's
-            // fDigitSubstitute off.
+            let record = if sds != 0 { read(memory, sds, 8) } else { digit_substitution(0x400)[..8].to_vec() };
+            let Some((language, context, substitute)) = applied_digit_substitution(&record) else {
+                return Some(ApiOutcome::wide(u64::from(E_INVALIDARG), count));
+            };
             let c = read_u32(memory, control);
-            write_u32(memory, control, (c & !0x1_FFFF) | 0x09);
+            write_u32(memory, control, (c & !0x1_FFFF) | u32::from(language) | (u32::from(context) << 16));
             let s = read(memory, state, 2);
-            let s = u16::from_le_bytes([s[0], s[1]]) & !0x100;
+            let s = (u16::from_le_bytes([s[0], s[1]]) & !0x100) | (u16::from(substitute) << 8);
             write(memory, state, &s.to_le_bytes());
-            u64::from(if substitute <= 3 { S_OK } else { E_INVALIDARG })
+            u64::from(S_OK)
         }
         _ => return None,
     };
     Some(ApiOutcome::wide(value, count))
+}
+
+/// What ScriptApplyDigitSubstitution makes of a SCRIPT_DIGITSUBSTITUTE
+/// (its national and traditional digit languages, a WORD each, and
+/// DigitSubstitute): SCRIPT_CONTROL's uDefaultLanguage and
+/// fContextDigits and SCRIPT_STATE's fDigitSubstitute; None for a
+/// DigitSubstitute it does not know. Windows (#829, run 50325078160)
+/// makes of ar-EG's record (national and traditional LANG_ARABIC,
+/// SCRIPT_DIGITSUBSTITUTE_CONTEXT) language 1, fContextDigits 1 and
+/// fDigitSubstitute 1; SCRIPT_DIGITSUBSTITUTE_NONE gives English and
+/// both flags off, NATIONAL and TRADITIONAL their language with
+/// fDigitSubstitute alone (the header's meaning of them).
+pub fn applied_digit_substitution(record: &[u8]) -> Option<(u16, bool, bool)> {
+    let word = |at: usize| u16::from(record.get(at).copied().unwrap_or(0)) | (u16::from(record.get(at + 1).copied().unwrap_or(0)) << 8);
+    let (national, traditional) = (word(0), word(2));
+    match record.get(4).copied().unwrap_or(1) {
+        0 => Some((national, true, true)),
+        1 => Some((0x09, false, false)),
+        2 => Some((national, false, true)),
+        3 => Some((traditional, false, true)),
+        _ => None,
+    }
 }
 
 /// ScriptIsComplex's answer: whether `text` has a character of a complex

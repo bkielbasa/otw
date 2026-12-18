@@ -2968,7 +2968,7 @@ pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x
         crate::win32::ttfont::text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
         return;
     }
-    if crate::win32::ttfont::beyond_bitmap(units) {
+    if crate::win32::ttfont::bitmap_goes_wide(units, rtl) {
         // The bitmap face, and TrueType for what it lacks.
         mixed::line_dir(ctx, memory, hdc, x, y, units, clip, rtl);
         return;
@@ -3032,7 +3032,7 @@ impl LineFont {
     fn shaped(&self, ctx: &ApiContext, units: &[u16], rtl: bool) -> Option<(Vec<usize>, Vec<i32>)> {
         let options = if rtl { crate::win32::lpk::ETO_RTLREADING } else { 0 };
         match self {
-            LineFont::Bitmap(_, hdc) if crate::win32::ttfont::beyond_bitmap(units) => {
+            LineFont::Bitmap(_, hdc) if crate::win32::ttfont::bitmap_goes_wide(units, rtl) => {
                 let (mixed, _) = mixed::layout_on_dc_dir(ctx, *hdc, units, Some(rtl))?;
                 mixed.shaped.is_some().then_some((mixed.starts, mixed.advances))
             }
@@ -3197,7 +3197,8 @@ pub fn draw_text_wide(
             return None;
         }
         if let Some((owners, advances)) = font.shaped(ctx, line, rtl) {
-            return crate::win32::lpk::cluster_span(&owners, &advances, position);
+            let code = crate::win32::fontlink::code_points(&line[position..]).first().map_or(0, |p| p.1);
+            return crate::win32::lpk::cluster_span(&owners, &advances, position).map(|span| crate::win32::lpk::underline_span(span, code));
         }
         let advances = font.advances(ctx, line);
         Some((advances[..position].iter().sum(), advances[position]))

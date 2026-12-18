@@ -103,9 +103,24 @@ fn shaping_gives_a_glyph_per_character_and_blank_justification_to_spaces() {
 fn a_surrogate_pair_and_a_combining_mark_are_one_cluster() {
     let shaped = shape(&w("😀x"), Analysis::new(SURROGATES, false, 0), 3, glyph);
     assert_eq!((shaped.glyphs.len(), shaped.clusters.clone()), (2, vec![0, 0, 1]));
-    let shaped = shape(&w("e\u{301}"), Analysis::new(LATIN, false, 0), 3, glyph);
+    // A letter with no precomposed form keeps its mark's glyph.
+    let shaped = shape(&w("x\u{301}"), Analysis::new(LATIN, false, 0), 3, glyph);
     assert_eq!(shaped.clusters, [0, 0]);
     assert_eq!(shaped.visattrs, [0x12, DIACRITIC]);
+    // One with one is the precomposed character's glyph, when the font
+    // has it (Windows, #829, run 50312675457); two marks stay.
+    let latin = Analysis::new(LATIN, false, 0);
+    let has = |_: usize, code: u32| code as u16;
+    let composed = shape_logical_with(&w("e\u{301}"), latin, 3, Some(&has), glyph);
+    assert_eq!((composed.glyphs.iter().map(|g| g.glyph).collect::<Vec<_>>(), composed.cluster_of.clone()), (vec![0xE9], vec![0, 0]));
+    let lacks = |_: usize, _: u32| 0u16;
+    assert_eq!(shape_logical_with(&w("e\u{301}"), latin, 3, Some(&lacks), glyph).glyphs.len(), 2);
+    assert_eq!(shape_logical_with(&w("e\u{301}\u{301}"), latin, 3, Some(&has), glyph).glyphs.len(), 3);
+    assert_eq!(shape_logical_with(&w("x\u{301}"), latin, 3, Some(&has), glyph).glyphs.len(), 2, "no precomposed x acute");
+    // A Hebrew item's marks are its font's tables' business.
+    assert_eq!(shape_logical_with(&w("\u{5e9}\u{5bc}"), Analysis::new(HEBREW, true, 1), 3, Some(&has), glyph).glyphs.len(), 2);
+    // Without the font's say (DirectWrite's shaping): the two glyphs.
+    assert_eq!(shape(&w("e\u{301}"), latin, 3, glyph).glyphs.len(), 2);
 }
 
 #[test]
@@ -185,8 +200,29 @@ fn breaks_fall_after_spaces() {
 #[test]
 fn justify_widens_the_blanks_else_the_characters() {
     assert_eq!(justify(&[0x12, 0x14, 0x12], &[10, 5, 10], 4), [10, 9, 10]);
-    assert_eq!(justify(&[0x12, 0x12, 0x12], &[10, 10, 10], 3), [12, 11, 10]);
+    assert_eq!(justify(&[0x12, 0x12, 0x12], &[10, 10, 10], 3), [11, 12, 10]);
     assert_eq!(justify(&[0x12, 0x14], &[10, 5], 0), [10, 5]);
+    // Windows' ScriptJustify (#829, run 50315332375, DejaVu Sans).
+    let latin = |text: &str| text.chars().map(|c| if c == ' ' { 0x14 } else { 0x12 }).collect::<Vec<u16>>();
+    // "ab cd ef": the spaces, what is left over to the last.
+    assert_eq!(justify(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], 13), [14, 15, 14, 13, 15, 15, 14, 8]);
+    assert_eq!(justify(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], -5), [14, 15, 8, 12, 14, 7, 13, 7]);
+    // A space that ends the glyphs takes nothing.
+    assert_eq!(justify(&latin("ab cd ef "), &[14, 15, 8, 13, 15, 8, 14, 8, 8], 13), [14, 15, 14, 13, 15, 15, 14, 8, 8]);
+    assert_eq!(justify(&latin("ab "), &[14, 15, 8], 13), [20, 22, 8]);
+    assert_eq!(justify(&latin("ab "), &[14, 15, 8], -5), [13, 13, 6]);
+    assert_eq!(justify(&latin(" cd"), &[8, 13, 15], 13), [21, 13, 15]);
+    // No blank: every glyph but the last.
+    assert_eq!(justify(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], 13), [16, 17, 16, 18, 17, 8]);
+    assert_eq!(justify(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], -5), [14, 14, 12, 14, 13, 7]);
+    // Hebrew "shalom olam", its space a character: 15 12 6 14 8 15 6 12 16.
+    assert_eq!(justify(&[0x12; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], 13), [16, 13, 7, 16, 10, 17, 8, 14, 16]);
+    assert_eq!(justify(&[0x12; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], -5), [15, 12, 6, 14, 7, 14, 5, 11, 15]);
+    assert_eq!(justify(&[0x12; 4], &[15, 6, 12, 16], 13), [19, 10, 17, 16]);
+    assert_eq!(justify(&[0x12; 4], &[15, 6, 12, 16], -5), [14, 5, 11, 14]);
+    // A Hebrew item's space is no blank.
+    let shaped = shape(&w("\u{5d0} \u{5d1}"), Analysis::new(HEBREW, true, 1), 3, glyph);
+    assert_eq!(shaped.visattrs.iter().map(|a| a & 0xF).collect::<Vec<_>>(), [2, 2, 2]);
 }
 
 #[test]
@@ -541,6 +577,17 @@ fn properties_layout_and_digits_through_the_calls() {
     assert_eq!(usp(&ctx, &mut memory, "ScriptApplyDigitSubstitution", &[0xD00, 0xD10, 0xD20]), S_OK);
     assert_eq!(memory.read_u32(0xD10), Some(0xFFFE_0009));
     assert_eq!(memory.read_u32(0xD20), Some(0xFEFF));
+    // Egypt's Arabic: digits by context (Windows, #829, run 50325078160:
+    // the record 1, 1, SCRIPT_DIGITSUBSTITUTE_CONTEXT applies as
+    // uDefaultLanguage 1, fContextDigits 1, fDigitSubstitute 1).
+    let _ = memory.write_bytes(0xD00, &[1, 0, 1, 0, 0, 0, 0, 0]);
+    let _ = memory.write_u32(0xD10, 0);
+    let _ = memory.write_u32(0xD20, 0);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptApplyDigitSubstitution", &[0xD00, 0xD10, 0xD20]), S_OK);
+    assert_eq!((memory.read_u32(0xD10), memory.read_u32(0xD20)), (Some(0x1_0001), Some(0x100)));
+    assert_eq!(applied_digit_substitution(&[1, 0, 0x29, 0, 2]), Some((1, false, true)), "national");
+    assert_eq!(applied_digit_substitution(&[1, 0, 0x29, 0, 3]), Some((0x29, false, true)), "traditional");
+    assert_eq!(applied_digit_substitution(&[1, 0, 1, 0, 4]), None);
     assert_eq!(usp(&ctx, &mut memory, "ScriptRecordDigitSubstitution", &[0x409, 0]), E_POINTER);
 }
 
@@ -690,6 +737,41 @@ fn digit_substitute_gives_the_languages_digits() {
     assert_eq!(native_zero(PERSIAN), Some(0x6F0));
 }
 
+/// A hidden prefix is not there for the items: salam with a prefix
+/// before its lam is one Arabic item (the prefix alone would be an item
+/// of its own between two), and a prefix that starts an item is in it.
+#[test]
+fn a_hidden_prefix_is_in_the_item_of_the_character_after_it() {
+    let bidi = Controls { control: Some(0), state: Some(0) };
+    let text = w("\u{633}&\u{644}\u{627}\u{645}");
+    let (hidden, hotkey) = hotkey_prefixes(&text);
+    assert_eq!(hotkey, Some(2));
+    assert!(itemize_classes(&text, &bidi, None).len() > 1);
+    let items = itemize_hidden(&text, &hidden, &bidi, None);
+    assert_eq!(items.iter().map(|i| (i.pos, i.analysis.script(), i.analysis.rtl())).collect::<Vec<_>>(), [(0, ARABIC, true)]);
+    let text = w("ab &\u{5e9}\u{5dc}");
+    let (hidden, _) = hotkey_prefixes(&text);
+    let items = itemize_hidden(&text, &hidden, &bidi, None);
+    assert_eq!(items.last().map(|i| (i.pos, i.analysis.script())), Some((3, HEBREW)));
+    // With nothing hidden: the text's own items.
+    assert_eq!(itemize_hidden(&text, &[false; 6], &bidi, None).len(), itemize_classes(&text, &bidi, None).len());
+}
+
+#[test]
+fn a_hidden_prefix_shares_the_width_of_the_character_after_it() {
+    let (hidden, _) = hotkey_prefixes(&w("&File"));
+    let mut widths = vec![0, 10, 5, 5, 10];
+    share_with_prefixes(&mut widths, &hidden);
+    assert_eq!(widths, [5, 5, 5, 5, 10]);
+    let mut widths = vec![4, 0, 9];
+    share_with_prefixes(&mut widths, &[false, true, false]);
+    assert_eq!(widths, [4, 4, 5]);
+    // A prefix that ends the item has nothing to share.
+    let mut widths = vec![7, 0];
+    share_with_prefixes(&mut widths, &[false, true]);
+    assert_eq!(widths, [7, 0]);
+}
+
 #[test]
 fn hotkey_prefixes_are_drawtexts() {
     assert_eq!(hotkey_prefixes(&w("&File")), (vec![true, false, false, false, false], Some(1)));
@@ -768,7 +850,14 @@ fn a_hotkey_string_hides_its_prefix_and_underlines_as_drawtext() {
         let out = usp(&ctx, &mut memory, "ScriptString_pcOutChars", &[ssa]);
         assert_eq!(memory.read_u32(out), Some(len));
         assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 1, 0, 0x900]), S_OK);
-        assert_eq!(memory.read_u32(0x900), Some(0), "F starts the line");
+        // The '&' and F are one cluster and share F's cell (Windows,
+        // #829, run 50325078160: F at 5 of 10).
+        let f = memory.read_u32(0x900).unwrap() as i32;
+        assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 1, 1, 0x900]), S_OK);
+        let end = memory.read_u32(0x900).unwrap() as i32;
+        assert!(f > 0 && f == end / 2, "F is the right half of its cell: {f}..{end}");
+        assert_eq!(usp(&ctx, &mut memory, "ScriptStringCPtoX", &[ssa, 0, 0, 0x900]), S_OK);
+        assert_eq!(memory.read_u32(0x900), Some(0), "the '&' starts the line");
     }
     // SSA_HOTKEY: DrawTextW's pixels, its prefix underline included.
     let ssa = analyse_text(&ctx, &mut memory, b, len, SSA_GLYPHS | SSA_HOTKEY, 0);
@@ -795,6 +884,18 @@ fn a_hotkey_string_hides_its_prefix_and_underlines_as_drawtext() {
     assert_eq!(pixels(&ctx, &mut memory, e), f);
 }
 
+/// SSA_FIT's shares as Windows gives them (#829, run 50305170450:
+/// "Fit this line" in Segoe UI, advances 12 6 8 7 8 14 6 10 7 6 6 14 13).
+#[test]
+fn fit_widens_the_blanks_and_narrows_the_last_glyphs() {
+    let advances = [12, 6, 8, 7, 8, 14, 6, 10, 7, 6, 6, 14, 13];
+    let visattrs: Vec<u16> = "Fit this line".chars().map(|c| if c == ' ' { 0x14 } else { 0x12 }).collect();
+    // 10 less: the last ten glyphs one less each.
+    assert_eq!(justify(&visattrs, &advances, -10), [12, 6, 8, 6, 7, 13, 5, 9, 6, 5, 5, 13, 12]);
+    // 40 more: 20 to each space.
+    assert_eq!(justify(&visattrs, &advances, 40), [12, 6, 8, 27, 8, 14, 6, 10, 27, 6, 6, 14, 13]);
+}
+
 #[test]
 fn fit_justifies_and_pidx_sets_the_widths() {
     if !fonts_present() {
@@ -805,9 +906,19 @@ fn fit_justifies_and_pidx_sets_the_widths() {
     let len = put_text(&mut memory, 0x1000, "Fit this line");
     let natural = extent(&ctx, &mut memory, hdc, len);
     let wide = analyse_text(&ctx, &mut memory, hdc, len, SSA_GLYPHS | SSA_FIT, natural + 40);
-    assert_eq!(string_width(&ctx, &mut memory, wide), natural + 40);
+    // ScriptString_pSize stays the string's own width; the logical
+    // widths are the fitted ones (Windows, #829, runs 50305170450 and
+    // 50312675457).
+    assert_eq!(string_width(&ctx, &mut memory, wide), natural);
     let narrow = analyse_text(&ctx, &mut memory, hdc, len, SSA_GLYPHS | SSA_FIT, natural - 4);
-    assert_eq!(string_width(&ctx, &mut memory, narrow), natural - 4);
+    assert_eq!(string_width(&ctx, &mut memory, narrow), natural);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringGetLogicalWidths", &[narrow, 0xA00]), S_OK);
+    let widths: Vec<i32> = (0..len).map(|i| memory.read_u32(0xA00 + i * 4).unwrap() as i32).collect();
+    assert_eq!(widths.iter().sum::<i32>(), natural - 4);
+    let (font, _) = ttfont::dc_font(&ctx, hdc).unwrap();
+    // The last four glyphs a pixel less each.
+    let own: Vec<i32> = "Fit this line".chars().map(|c| font.char_advance(c as u32)).collect();
+    assert_eq!(widths.iter().zip(&own).map(|(w, o)| o - w).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1]);
     // The blanks take it.
     assert_eq!(usp(&ctx, &mut memory, "ScriptStringGetLogicalWidths", &[wide, 0xA00]), S_OK);
     let (font, _) = ttfont::dc_font(&ctx, hdc).unwrap();

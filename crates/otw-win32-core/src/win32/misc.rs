@@ -1027,22 +1027,12 @@ pub fn dispatch(
             } else {
                 unicode::ansi_to_wide(&memory.read_bytes(args[1], length as usize).unwrap_or_default())
             };
-            // A line with a complex script (or preset classes that make
-            // some of it right to left): as the language pack places it
-            // (`complex_placement`), reordered with GCP_REORDER, else
-            // taken as in display order already.
+            // A line of a TrueType font, or one with a complex script (or
+            // preset classes that make some of it right to left): as the
+            // language pack places it (`complex_placement`), reordered
+            // with GCP_REORDER, else taken as in display order already.
             if let Some(value) = complex_placement(ctx, memory, args[0], &units, args[3] as i32, args[4], args[5], wide) {
                 return Some(ApiOutcome::new(value, count));
-            }
-            // GCP_JUSTIFY: without its trailing spaces (all spaces: an
-            // error).
-            let mut units = units;
-            if args[5] & GCP_JUSTIFY != 0 && args[5] & GCP_MAXEXTENT != 0 {
-                let trailing = lpk_trailing(&units);
-                if trailing == units.len() && !units.is_empty() {
-                    return Some(ApiOutcome::new(0, count));
-                }
-                units.truncate(units.len() - trailing);
             }
             let measured = crate::win32::ttfont::wide_advances(ctx, args[0], &units, wide);
             let (advances, height) = match measured {
@@ -1106,10 +1096,10 @@ pub const GCP_DIACRITIC: u32 = 0x0100;
 pub const GCP_JUSTIFY: u32 = 0x0001_0000;
 /// GCP_CLASSIN: lpClass holds preset classes.
 pub const GCP_CLASSIN: u32 = 0x0008_0000;
-/// GCP_DISPLAYZWG, GCP_SYMSWAPOFF, GCP_NUMERICOVERRIDE,
-/// GCP_NEUTRALOVERRIDE and GCP_NUMERICSLOCAL: Uniscribe's fDisplayZWG,
-/// fInhibitSymSwap, fNumericOverride, fNeutralOverride and
-/// fDigitSubstitute (`gcp_shaping`).
+/// GCP_DISPLAYZWG, GCP_NUMERICOVERRIDE, GCP_NEUTRALOVERRIDE and
+/// GCP_NUMERICSLOCAL: Uniscribe's fDisplayZWG, fNumericOverride,
+/// fNeutralOverride and fDigitSubstitute (`gcp_shaping`);
+/// GCP_SYMSWAPOFF changes nothing.
 pub const GCP_DISPLAYZWG: u32 = 0x0040_0000;
 pub const GCP_SYMSWAPOFF: u32 = 0x0080_0000;
 pub const GCP_NUMERICOVERRIDE: u32 = 0x0100_0000;
@@ -1129,14 +1119,10 @@ fn write_out_string(memory: &mut dyn GuestMemory, at: u32, units: &[u16], wide: 
     }
 }
 
-fn lpk_trailing(units: &[u16]) -> usize {
-    crate::win32::lpk::trailing_spaces(units)
-}
-
 /// GetCharacterPlacement's flags as Uniscribe's SCRIPT_CONTROL and
 /// SCRIPT_STATE bits: GCP_NEUTRALOVERRIDE fNeutralOverride (21),
-/// GCP_NUMERICOVERRIDE fNumericOverride (22), GCP_SYMSWAPOFF
-/// fInhibitSymSwap (state 6), GCP_DISPLAYZWG fDisplayZWG (10),
+/// GCP_NUMERICOVERRIDE fNumericOverride (22), GCP_DISPLAYZWG
+/// fDisplayZWG (10; GCP_SYMSWAPOFF is not fInhibitSymSwap: measured),
 /// GCP_NUMERICSLOCAL fDigitSubstitute (8) with fContextDigits (16): the
 /// digits in the script of the text before them.
 pub fn gcp_shaping(flags: u32) -> (u32, u16) {
@@ -1152,13 +1138,17 @@ pub fn gcp_shaping(flags: u32) -> (u32, u16) {
         control |= 1 << 16;
         state |= 1 << 8;
     }
-    if flags & GCP_SYMSWAPOFF != 0 {
-        state |= 1 << 6;
-    }
     if flags & GCP_DISPLAYZWG != 0 {
         state |= 1 << 10;
     }
     (control, state)
+}
+
+/// GCPGLYPH_LINKBEFORE (0x8000) and GCPGLYPH_LINKAFTER (0x4000) of
+/// lpGlyphs[0] as SCRIPT_CONTROL's fLinkStringBefore (bit 19) and
+/// fLinkStringAfter (20).
+pub fn gcp_links(first_glyph: u16) -> u32 {
+    (u32::from(first_glyph & 0x8000 != 0) << 19) | (u32::from(first_glyph & 0x4000 != 0) << 20)
 }
 
 /// A line GetCharacterPlacement places: shaped, the code unit of the
@@ -1205,33 +1195,56 @@ pub fn placed_text(units: &[u16], reorder: bool, shape: impl Fn(&[u16], Option<&
     Some(Placed { line, logical, from })
 }
 
-/// GetCharacterPlacement of text with a complex script
-/// (`lpk::needs_shaping`, or preset classes that reorder it), as
-/// Windows' language pack answers it: the line shaped as ExtTextOut
-/// draws it on the DC (its TrueType font, or its bitmap face's TrueType
-/// fallback, `gdi::mixed::line_on_dc`), the paragraph right to left with
-/// the DC's TA_RTLREADING; with GCP_CLASSIN the preset classes given to
-/// the bidi algorithm (and kept in lpClass); without GCP_REORDER the
-/// string taken as in display order (`placed_text`: lpOutString is the
-/// string, lpOrder each character's own place, or its glyph); cut at
-/// nMaxExtent with GCP_MAXEXTENT and shaped again; with GCP_JUSTIFY
-/// widened to it (`Line::justify`); then every array of GCP_RESULTS
-/// asked for (`lpk::placement`), and nGlyphs and nMaxFit. None when the
-/// text needs no shaping or nothing shapes it.
+/// GetCharacterPlacement as Windows' language pack answers it: the line
+/// shaped as ExtTextOut draws it on the DC. On a TrueType font every
+/// line is (Windows gives "abc" its glyphs and classes, and "office" in
+/// DejaVu Sans its ffi ligature, #833); on a bitmap face a line with a
+/// complex script (`lpk::needs_shaping`, or preset classes that reorder
+/// it), in the face's TrueType fallback (`gdi::mixed::line_on_dc`). The
+/// paragraph is right to left with the DC's TA_RTLREADING; with
+/// GCP_CLASSIN the preset classes are given to the bidi algorithm (and
+/// kept in lpClass); without GCP_REORDER the string is taken as in
+/// display order (`placed_text`: lpOutString is the string); it is cut
+/// at nMaxExtent with GCP_MAXEXTENT and shaped again; with GCP_JUSTIFY
+/// widened to it (`Line::justify`, a space that ends it kept and
+/// counted); then every array of GCP_RESULTS asked for
+/// (`lpk::placement`), nGlyphs and nMaxFit. None when nothing shapes
+/// the text.
+///
+/// Measured on Windows 10.0.26100 (#833, runs 50312675457 and
+/// 50315332375):
+/// - GCP_GLYPHSHAPE, GCP_LIGATE and GCP_DIACRITIC change no array; nGlyphs
+///   is the glyphs' count with GCP_GLYPHSHAPE or GCP_LIGATE, else the
+///   string's length (salam: 3 glyphs written, nGlyphs 4);
+/// - a character the DC's font has no glyph for is its blank glyph with
+///   no width: no linked font's glyph ("a", U+65E5, "b" in Tahoma: glyphs
+///   68 3 69, lpDx 13 0 13, where GetTextExtentPoint32W gives 50);
+/// - lpGlyphs[0]'s ligature limit changes nothing; GCP_KASHIDA is not
+///   implemented (#833).
 #[allow(clippy::too_many_arguments)]
 fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, units: &[u16], max_extent: i32, results: u32, flags: u32, wide: bool) -> Option<u32> {
     use crate::win32::{lpk, ttfont};
     // GCP_CLASSIN: the caller's classes, 0 for a character's own.
     let class_at = if results != 0 && flags & GCP_CLASSIN != 0 { crate::win32::x64::View::new(memory, &GCP_RESULTS, results).get32(memory, 5) } else { 0 };
     let preset: Option<Vec<u8>> = (class_at != 0).then(|| memory.read_bytes(class_at, units.len()).unwrap_or_default());
-    if !lpk::needs_shaping(units) && !preset.as_deref().is_some_and(lpk::classes_reorder) {
+    let truetype = ttfont::truetype_dc(ctx, hdc);
+    if truetype.is_none() && !lpk::needs_shaping(units) && !preset.as_deref().is_some_and(lpk::classes_reorder) {
         return None;
     }
     let align = ctx.shared.borrow().gdi.dcs.get(&hdc)?.attrs.text_align;
     let rtl = align & lpk::TA_RTLREADING != 0;
     let reorder = flags & GCP_REORDER != 0;
-    let (control, state) = gcp_shaping(flags);
-    let truetype = ttfont::truetype_dc(ctx, hdc);
+    let (mut control, state) = gcp_shaping(flags);
+    // lpGlyphs[0] in, with GCP_GLYPHSHAPE: GCPGLYPH_LINKBEFORE and
+    // GCPGLYPH_LINKAFTER, the string joined to letters before and after
+    // it (Windows, #833, run 50312675457, DejaVu Sans: a lone seen, 1377,
+    // is its final form 5292 with LINKBEFORE, its initial 5293 with
+    // LINKAFTER, its medial 5294 with both).
+    if results != 0 && flags & GCP_GLYPHSHAPE != 0 {
+        let glyphs_at = crate::win32::x64::View::new(memory, &GCP_RESULTS, results).get32(memory, 6);
+        let first = if glyphs_at != 0 { memory.read_bytes(glyphs_at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])) } else { 0 };
+        control |= gcp_links(first);
+    }
     let height = match &truetype {
         Some((font, _)) => font.text_metrics().height,
         None => crate::win32::gdi::mixed::layout_on_dc_as(ctx, hdc, &[], false)?.1.height,
@@ -1239,11 +1252,13 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
     // `text` (a piece of the caller's) shaped, its classes those of
     // `classes` (the caller's for the same units).
     let shape_one = |text: &[u16], classes: Option<&[u8]>| -> Option<lpk::Line> {
-        let how = lpk::Shaping { rtl, dx: None, classes, control, state };
+        let how = lpk::Shaping { rtl, dx: None, classes, control, state, force: truetype.is_some() };
         match &truetype {
             Some((font, attrs)) => {
                 let linked = ttfont::link_on_dc(ctx, attrs, font, text);
-                lpk::shape_with(&linked, text, &how)
+                let mut line = lpk::shape_with(&linked, text, &how)?;
+                own_glyphs_only(&mut line, font.glyph(0x20));
+                Some(line)
             }
             None => crate::win32::gdi::mixed::line_on_dc(ctx, hdc, text, &how),
         }
@@ -1261,63 +1276,32 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
             shape_one(t, classes.as_deref())
         })
     };
+    let empty = || Placed { line: lpk::Line::default(), logical: Vec::new(), from: Vec::new() };
     let mut count = units.len();
-    let justify = flags & GCP_JUSTIFY != 0 && flags & GCP_MAXEXTENT != 0 && max_extent >= 0;
-    if justify {
-        let trailing = lpk::trailing_spaces(units);
-        if trailing == units.len() {
-            return Some(0);
-        }
-        count -= trailing;
-    }
-    let mut placed = place(count)?;
+    let mut placed = if count == 0 { empty() } else { place(count)? };
     if flags & GCP_MAXEXTENT != 0 && max_extent >= 0 {
         let fit = character_placement(&placed.input_widths(), max_extent, flags).fit;
         if fit < count {
             count = fit;
-            placed = if count == 0 { Placed { line: lpk::Line::default(), logical: Vec::new(), from: Vec::new() } } else { place(count).unwrap_or(Placed { line: lpk::Line::default(), logical: Vec::new(), from: Vec::new() }) };
+            placed = if count == 0 { empty() } else { place(count).unwrap_or_else(empty) };
         }
     }
     let text = &units[..count];
-    if justify {
+    if flags & GCP_JUSTIFY != 0 && flags & GCP_MAXEXTENT != 0 && max_extent >= 0 {
         placed.line.justify(&placed.logical, max_extent);
     }
-    let glyphs = flags & (GCP_GLYPHSHAPE | GCP_LIGATE) != 0;
-    let nominal_font = placed.line.fonts.first().cloned();
-    let logical = &placed.logical;
-    let mut placement = lpk::placement(&placed.line, logical, glyphs, flags & GCP_DIACRITIC != 0, |u| {
-        let code = u32::from(logical[u]);
-        nominal_font.as_ref().map_or(0, |f| f.glyph(code))
-    });
-    // Back to the caller's order: lpOrder, lpCaretPos and lpClass are
-    // per input character.
-    if placed.from.iter().enumerate().any(|(k, &i)| k != i) {
-        let remap = |values: &[u32]| {
-            let mut out = values.to_vec();
-            for (k, &i) in placed.from.iter().enumerate() {
-                out[i] = values[k];
-            }
-            out
-        };
-        placement.order = remap(&placement.order);
-        let carets: Vec<u32> = placement.carets.iter().map(|&c| c as u32).collect();
-        placement.carets = remap(&carets).into_iter().map(|c| c as i32).collect();
-        let classes: Vec<u32> = placement.classes.iter().map(|&c| u32::from(c)).collect();
-        placement.classes = remap(&classes).into_iter().map(|c| c as u8).collect();
-    }
+    let mut placement = lpk::placement(&placed.line, &placed.logical, &placed.from, reorder);
     if !reorder {
-        // Not reordered: the string as it is, each character where it
-        // is (with glyphs: its glyph, set above).
+        // Not reordered: the string as it is.
         placement.out = text.to_vec();
-        if !glyphs {
-            placement.order = (0..text.len() as u32).collect();
-        }
     }
-    // GCP_CLASSIN: the preset classes stay as they were.
+    // GCP_CLASSIN: a preset class stays as it was; lpClass[0]'s bounds
+    // (its high bits) do not: Windows writes "! shin lamed" given
+    // GCPCLASS_PREBOUNDRTL as 2 2 2 2 (run 50315332375).
     if let Some(preset) = &preset {
         for (class, &given) in placement.classes.iter_mut().zip(preset) {
-            if given != 0 {
-                *class = given;
+            if given & 0x0F != 0 {
+                *class = given & 0x0F;
             }
         }
     }
@@ -1345,27 +1329,51 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
         if glyph_at != 0 {
             let _ = memory.write_bytes(glyph_at, &placement.glyphs[..cap(placement.glyphs.len())].iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<u8>>());
         }
-        view.set(memory, 7, cap(placement.glyphs.len()) as u32);
+        view.set(memory, 7, cap(glyph_count(flags, placement.glyphs.len(), units.len())) as u32);
         view.set(memory, 8, text.len() as u32);
     }
     Some(((height as u32) << 16) | (placement.width as u32 & 0xFFFF))
 }
 
+/// GCP_RESULTS' nGlyphs out: the glyphs' count with GCP_GLYPHSHAPE or
+/// GCP_LIGATE, else the string's length, whatever fits and however many
+/// glyphs were written (Windows, #833: salam with GCP_REORDER alone 4,
+/// with GCP_GLYPHSHAPE 3; "abcdef" cut to five characters by
+/// GCP_MAXEXTENT still 6).
+pub fn glyph_count(flags: u32, glyphs: usize, length: usize) -> usize {
+    if flags & (GCP_GLYPHSHAPE | GCP_LIGATE) != 0 { glyphs } else { length }
+}
+
+/// A shaped line as GetCharacterPlacement reports it: a glyph of a
+/// linked font, or the missing glyph (a character the DC's font lacks),
+/// is the DC's font's `blank` glyph with no width, its cluster's logical
+/// width less by it.
+pub fn own_glyphs_only(line: &mut crate::win32::lpk::Line, blank: u16) {
+    for g in 0..line.glyphs.len() {
+        if line.glyphs[g].font == 0 && line.glyphs[g].glyph != 0 {
+            continue;
+        }
+        line.glyphs[g] = crate::win32::ttfont::LinkedGlyph { font: 0, glyph: blank, visible: false };
+        let advance = core::mem::take(&mut line.advances[g]);
+        if let Some(w) = line.owners.get(g).and_then(|&o| line.widths.get_mut(o)) {
+            *w -= advance;
+        }
+    }
+}
+
 /// GCP_JUSTIFY of a plain line (a code unit per character, in display
-/// order): its distances widened to `target`, the extra shared among its
-/// spaces (or all its characters but the last when it has none), and
-/// the carets and width moved with them.
+/// order): its distances widened to `target` as `lpk::justified` shares
+/// the extra (its spaces but one that ends it, or all its characters
+/// but the last), and the carets and width moved with them.
 pub fn justify_placement(placement: &mut Placement, units: &[u16], target: i32) {
+    use crate::win32::lpk::{justified, JUSTIFY_BLANK, JUSTIFY_CHARACTER};
     let n = placement.dx.len().min(units.len());
     let extra = target - placement.width;
     if extra <= 0 || n == 0 {
         return;
     }
-    let spaces: Vec<usize> = (0..n.saturating_sub(1)).filter(|&i| units[i] == 0x20).collect();
-    let chosen: Vec<usize> = if spaces.is_empty() { (0..n.saturating_sub(1).max(1)).collect() } else { spaces };
-    for (&i, add) in chosen.iter().zip(crate::win32::lpk::justify_shares(extra, chosen.len())) {
-        placement.dx[i] += add;
-    }
+    let kinds: Vec<u8> = units[..n].iter().map(|&u| if u == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER }).collect();
+    placement.dx = justified(&kinds, &[], &placement.dx[..n], extra);
     let mut at = 0;
     for (k, caret) in placement.carets.iter_mut().enumerate() {
         *caret = at;
@@ -2119,7 +2127,9 @@ mod tests {
         assert_eq!(gcp_shaping(GCP_REORDER | GCP_GLYPHSHAPE), (0, 0));
         assert_eq!(gcp_shaping(GCP_NEUTRALOVERRIDE | GCP_NUMERICOVERRIDE), (1 << 21 | 1 << 22, 0));
         assert_eq!(gcp_shaping(GCP_NUMERICSLOCAL), (1 << 16, 1 << 8));
-        assert_eq!(gcp_shaping(GCP_SYMSWAPOFF | GCP_DISPLAYZWG), (0, 1 << 6 | 1 << 10));
+        // GCP_SYMSWAPOFF: nothing (Windows mirrors the bracket of
+        // "alef ( bet" all the same, run 50315332375).
+        assert_eq!(gcp_shaping(GCP_SYMSWAPOFF | GCP_DISPLAYZWG), (0, 1 << 10));
     }
 
     /// Without GCP_REORDER the string is in display order (#819): its
@@ -2161,6 +2171,31 @@ mod tests {
         let units: Vec<u16> = "abc".encode_utf16().collect();
         let mut p = character_placement(&[5, 5, 5], 100, GCP_MAXEXTENT);
         justify_placement(&mut p, &units, 20);
-        assert_eq!((p.dx, p.width), (vec![8, 7, 5], 20));
+        assert_eq!((p.dx, p.width), (vec![7, 8, 5], 20));
+        // A space that ends the line is kept and not widened (Windows,
+        // #833: "ab cd ef " justified keeps nMaxFit 9, its last space 8).
+        let units: Vec<u16> = "ab c ".encode_utf16().collect();
+        let mut p = character_placement(&[5, 5, 4, 5, 4], 100, GCP_MAXEXTENT);
+        justify_placement(&mut p, &units, 30);
+        assert_eq!((p.dx, p.fit, p.width), (vec![5, 5, 11, 5, 4], 5, 30));
+    }
+
+    /// nGlyphs and the glyphs of a linked font, as Windows reports them
+    /// (#833, runs 50312675457 and 50315332375).
+    #[test]
+    fn placement_counts_glyphs_only_when_shaping_is_asked_and_blanks_linked_glyphs() {
+        use crate::win32::{lpk::Line, ttfont::LinkedGlyph};
+        // salam: 4 characters, 3 glyphs.
+        assert_eq!(glyph_count(GCP_REORDER, 3, 4), 4);
+        assert_eq!(glyph_count(GCP_REORDER | GCP_GLYPHSHAPE, 3, 4), 3);
+        assert_eq!(glyph_count(GCP_LIGATE, 3, 4), 3);
+        assert_eq!(glyph_count(GCP_REORDER | GCP_DIACRITIC | GCP_MAXEXTENT, 5, 6), 6);
+        assert_eq!((gcp_links(0), gcp_links(0x8000), gcp_links(0x4000), gcp_links(0xC001)), (0, 1 << 19, 1 << 20, 3 << 19));
+        // "a", U+65E5, "b" in Tahoma: glyphs 68 3 69, lpDx 13 0 13.
+        let glyph = |font: usize, glyph: u16| LinkedGlyph { font, glyph, visible: true };
+        let mut line = Line { glyphs: vec![glyph(0, 68), glyph(1, 900), glyph(0, 69), glyph(0, 0)], advances: vec![13, 24, 13, 9], owners: vec![0, 1, 2, 3], widths: vec![13, 24, 13, 9], ..Line::default() };
+        own_glyphs_only(&mut line, 3);
+        assert_eq!(line.glyphs.iter().map(|g| (g.font, g.glyph)).collect::<Vec<_>>(), [(0, 68), (0, 3), (0, 69), (0, 3)]);
+        assert_eq!((line.advances.clone(), line.widths.clone(), line.width()), (vec![13, 0, 13, 0], vec![13, 0, 13, 0], 26));
     }
 }

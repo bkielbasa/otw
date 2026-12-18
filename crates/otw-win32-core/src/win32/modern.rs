@@ -630,13 +630,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let size = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
             let length = args[2];
             let mut fit = 0;
+            // With lpnFit the extents are written for the characters
+            // that fit alone (measured on Windows, #829).
             for index in 1..=length {
                 call(ctx, memory, "GDI32.dll", extent_of, &[args[0], args[1], index, size]);
                 let width = memory.read_u32(size).unwrap_or(0);
-                if args[5] != 0 {
+                let fits = (width as i32) <= args[3] as i32;
+                if args[5] != 0 && (args[4] == 0 || fits) {
                     let _ = memory.write_u32(args[5] + (index - 1) * 4, width);
                 }
-                if (width as i32) <= args[3] as i32 {
+                if fits {
                     fit = index;
                 }
             }

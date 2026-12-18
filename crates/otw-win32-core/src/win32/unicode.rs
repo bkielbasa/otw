@@ -215,8 +215,9 @@ pub const WC_NO_BEST_FIT_CHARS: u32 = 0x400;
 const ERROR_NO_UNICODE_TRANSLATION: u32 = 1113;
 
 /// The precomposed character of a letter and a combining mark
-/// (WC_COMPOSITECHECK), if Unicode has one.
-fn compose(base: u16, mark: u16) -> Option<u16> {
+/// (WC_COMPOSITECHECK; Uniscribe's shaping of a letter with one mark,
+/// #829), if Unicode has one.
+pub fn compose(base: u16, mark: u16) -> Option<u16> {
     bestfit::COMPOSE.binary_search_by_key(&(base, mark), |&(b, m, _)| (b, m)).ok().map(|index| bestfit::COMPOSE[index].2)
 }
 
