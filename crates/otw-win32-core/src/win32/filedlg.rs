@@ -3565,7 +3565,7 @@ mod tests {
             {
                 let (ctx, said) = (ctx.clone(), said.clone());
                 memory.hook = Some(Box::new(move |memory: &mut Memory, [hwnd, msg, _wparam, lparam]| {
-                    let mut say = |line: String| said.borrow_mut().push(line);
+                    let say = |line: String| said.borrow_mut().push(line);
                     let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap();
                     if msg == user::WM_INITDIALOG {
                         say(format!("multi init-lparam-is-ofn {}", u32::from(lparam == OFN)));
