@@ -27,6 +27,11 @@ const ORACLE: &str = include_str!("../testdata/sendmsg-windows.txt");
 /// (windows-oracle run 50344909612, the 64-bit build).
 const ORACLE_PROCESS: &str = include_str!("../testdata/sendmsg-process-windows.txt");
 
+/// `sendmsg.exe process 513` (#871): the "not responding" part again, to
+/// a process that Windows takes for started (its first thread made a
+/// window that is shown, and waited for a message).
+const ORACLE_STARTED: &str = include_str!("../testdata/sendmsg-process-started-windows.txt");
+
 const WM_APP: u32 = 0x8000;
 const M_PROBE: u32 = WM_APP + 10;
 const M_REPLY: u32 = WM_APP + 11;
@@ -984,8 +989,9 @@ fn flags_to_another_process(ptr: u32) {
     assert!(t.receiver.ctx.shared.borrow().gui.receiving.is_empty());
     t.end();
 
-    // A thread of another process that is not responding counts as
-    // responding for SMTO_ABORTIFHUNG and SMTO_NOTIMEOUTIFNOTHUNG.
+    // A thread of another process that is not responding (#871; the
+    // receiver stays so to the end): SMTO_ABORTIFHUNG gives up at once,
+    // SMTO_NOTIMEOUTIFNOTHUNG keeps the time limit.
     let mut t = Pair::new(ptr);
     let hung = |t: &mut Pair| {
         let hung = t.sender_api("IsHungAppWindow", &[u64::from(t.hwnd)]).0;
@@ -994,19 +1000,18 @@ fn flags_to_another_process(ptr: u32) {
     t.receiver.looks(RECEIVER);
     t.receiver.not_responding(true);
     hung(&mut t);
-    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, SHORT))), 1000, &[pass]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, LONG))), 1000, &[]);
     t.across(t.call("not responding", M_PROBE, 0, Some((0, SHORT))), 300, &[pass]);
-    let free: &dyn Fn(&mut Program) = &|receiver: &mut Program| {
-        receiver.not_responding(false);
-        receiver.looks(RECEIVER);
-    };
-    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_NOTIMEOUTIFNOTHUNG, SHORT))), 300, &[pass, free]);
-    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, LONG))), 300, &[looks]);
-    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, LONG))), 1000, &[looks]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_NOTIMEOUTIFNOTHUNG, SHORT))), 300, &[pass]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, LONG))), 300, &[]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, LONG))), 1000, &[]);
     hung(&mut t);
-    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, 0))), 0, &[looks]);
+    t.across(t.call("not responding", M_PROBE, 0, Some((SMTO_ABORTIFHUNG, 0))), 0, &[]);
+    t.receiver.not_responding(false);
+    t.receiver.looks(RECEIVER);
     t.line("not responding: the receiver looks again");
-    same(t.lines(), process_oracle("the receiver has not looked for messages for 6 s (of 12 s)", ptr));
+    same(t.lines(), oracle_of(ORACLE_STARTED, "from another process: the receiver has not looked for messages for 6 s (of 12 s)", ptr));
+    assert!(t.sender.borrow().ctx.shared.borrow().gui.remote_sends.is_empty());
     t.end();
 
     // SMTO_BLOCK: what the receiver sends back waits, and runs out of time.
@@ -1026,8 +1031,9 @@ fn flags_to_another_process(ptr: u32) {
 /// every flag but SMTO_NOTIMEOUTIFNOTHUNG, which keeps none; a message
 /// begun when its sender's time ran out sees ISMEX_REPLIED and its
 /// ReplyMessage is refused; SMTO_BLOCK keeps what the receiver sends back
-/// from the waiting sender; and a thread that is not responding still
-/// counts as responding from another process. (OTW ignored the flags.)
+/// from the waiting sender; and a thread that is not responding
+/// is one from another process too (#871: OTW took it for responding, as
+/// Windows does only while the receiving process is still starting).
 #[test]
 fn send_message_timeouts_flags_hold_for_another_processs_window() {
     flags_to_another_process(4);

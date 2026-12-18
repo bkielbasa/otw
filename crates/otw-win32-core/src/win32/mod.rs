@@ -770,6 +770,20 @@ pub struct SentMessage {
     pub destroys: bool,
 }
 
+/// A SendMessage or SendMessageTimeout to HWND_BROADCAST in progress
+/// (#871): the windows it has still to go to, one after another.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Broadcast {
+    /// The thread that sends it.
+    pub thread: u32,
+    pub message: u32,
+    /// Each window still to get it, with its process (0: this one); the
+    /// first is the one the thread waits for.
+    pub targets: VecDeque<(u32, u32)>,
+    /// What the last window so far answered (0: nothing in time).
+    pub result: u64,
+}
+
 /// A message from another thread (or process) that a thread is carrying
 /// out (#847): what InSendMessageEx tells of and ReplyMessage answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1074,6 +1088,8 @@ pub struct GuiState {
     /// Messages this process's threads sent to other processes and wait
     /// for.
     pub remote_sends: Vec<crate::win32::xmsg::Pending>,
+    /// The broadcasts this process's threads are waiting in (#871).
+    pub broadcasts: Vec<Broadcast>,
     /// Hooks other threads set for a thread that ended since (#856):
     /// UnhookWindowsHookEx refuses each once, without an error code, as
     /// measured on Windows (threadend.c).
@@ -1276,6 +1292,7 @@ impl Default for GuiState {
             receiving: Vec::new(),
             remote: HashMap::new(),
             remote_sends: Vec::new(),
+            broadcasts: Vec::new(),
             dead_hooks: Vec::new(),
             input: VecDeque::new(),
             input_since: None,
@@ -3520,6 +3537,10 @@ pub fn dispatch_forwarded(
         return crate::win32::ole::dispatch(ctx, memory, dll, name, args);
     }
     if let ImportName::ByName(text) = name {
+        // To HWND_BROADCAST: each top-level window in turn (#871).
+        if let Some(outcome) = user::broadcast(ctx, memory, text, args) {
+            return Some(outcome);
+        }
         // To a window of another process: delivered there.
         if let Some(outcome) = xmsg_dispatch(ctx, memory, text, args) {
             return Some(outcome);
@@ -4948,11 +4969,14 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         ctx.shared.borrow_mut().last_error = code;
         Some(ApiOutcome::new(value, count))
     };
-    if hwnd == xmsg::BROADCAST {
-        // The other processes' top-level windows get it too (without
-        // waiting for them); this process's own are left to the call.
-        let kind = if name.starts_with("PostMessage") { Kind::Posted } else { Kind::Notify };
-        let _ = xmsg::post(ctx, memory, None, kind, wide, message);
+    if user::is_broadcast(hwnd) {
+        // A posted broadcast: into the other processes' queues too; this
+        // process's own windows are left to the call. (The ways of
+        // sending one: `user::broadcast`, #871.)
+        // (PostMessageW comes by here again as PostMessageA.)
+        if name == "PostMessageA" {
+            let _ = xmsg::post(ctx, memory, None, Kind::Posted, wide, [xmsg::BROADCAST, args[1], args[2], args[3]]);
+        }
         return None;
     }
     // (Or the call made again for a message on its way to a window that
@@ -4977,7 +5001,7 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         "SendMessageA" | "SendMessageW" => match xmsg::send(ctx, memory, target, wide, message, None) {
             Sent::Answered(whole) => Some(ApiOutcome::new(crate::win32::x64::give_back(ctx, whole), count)),
             Sent::Again | Sent::Gone => Some(ApiOutcome::new(0, count)),
-            Sent::NoWindow | Sent::TimedOut => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
+            Sent::NoWindow | Sent::TimedOut | Sent::Hung => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
         },
         // SendMessageTimeout(window, message, wParam, lParam, flags,
         // timeout, &result): nonzero when answered in time.
@@ -4994,6 +5018,12 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             Sent::Gone if args[4] & user::SMTO_ERRORONEXIT == 0 => {
                 user::write_send_result(memory, args[6], 0);
                 Some(ApiOutcome::new(1, count))
+            }
+            // SMTO_ABORTIFHUNG and a thread that is not responding: 0, the
+            // last error as it was (#871).
+            Sent::Hung => {
+                user::write_send_result(memory, args[6], 0);
+                Some(ApiOutcome::new(0, count))
             }
             // (The result is 0 when the call fails, as on Windows.)
             Sent::TimedOut => {

@@ -30,6 +30,8 @@ pub const DESKTOP_HWND: u32 = 0x0000_0010;
 pub mod rtl;
 pub mod scrollinfo;
 #[cfg(test)]
+mod broadcast_tests;
+#[cfg(test)]
 mod sendmsg_tests;
 #[cfg(test)]
 mod threadend_tests;
@@ -2425,16 +2427,13 @@ const HWND_BROADCAST: u32 = 0xFFFF;
 /// caller's own thread gets it at once and the callback follows at once; a
 /// window of another thread gets it when that thread next looks for
 /// messages, and the caller is called back when it next does
-/// (GetMessage, PeekMessage). HWND_BROADCAST: each top-level window, a
-/// call back for each.
+/// (GetMessage, PeekMessage). (HWND_BROADCAST: `broadcast`, a call back
+/// for each window.)
 pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> u32 {
     let (hwnd, message, wparam, lparam, callback) = (args[0], args[1], args[2], args[3], args[4]);
     // A 64-bit program's data, whole (#283).
     let data = crate::win32::x64::whole(ctx, args[5]);
-    let targets: Vec<u32> = if hwnd == HWND_BROADCAST {
-        let shared = ctx.shared.borrow();
-        shared.gui.windows.iter().filter(|w| w.parent == 0 || w.style & WS_CHILD == 0).map(|w| w.hwnd).collect()
-    } else if is_window(ctx, hwnd) {
+    let targets: Vec<u32> = if is_window(ctx, hwnd) {
         vec![hwnd]
     } else if let Some(sent) = crate::win32::xmsg::other_process(ctx, hwnd).and_then(|pid| crate::win32::xmsg::send_callback(ctx, memory, pid, wide, [hwnd, message, wparam, lparam])) {
         // Another process's window (#857): its thread carries the message
@@ -2489,6 +2488,213 @@ pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
         call_send_callback(memory, callback, target, message, data, result);
     }
     1
+}
+
+/// HWND_BROADCAST, or (HWND)-1, which Windows takes for it (#871).
+pub fn is_broadcast(hwnd: u32) -> bool {
+    hwnd == HWND_BROADCAST || hwnd == u32::MAX
+}
+
+/// This process's windows a broadcast reaches (#871), the topmost first,
+/// as measured on Windows (scripts/windows-oracle/sendmsg.c `broadcast`,
+/// testdata/sendmsg-broadcast-windows.txt): every top-level window, shown
+/// or not, enabled or not, the popups other windows own too; no child
+/// window and no message-only one. A posted broadcast (`posted`) passes
+/// over the windows another window owns.
+pub fn broadcast_windows(gui: &GuiState, posted: bool) -> Vec<u32> {
+    gui.windows.iter().rev().filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.owner != HWND_MESSAGE && !(posted && w.owner != 0)).map(|w| w.hwnd).collect()
+}
+
+/// Every window a sent broadcast of this process goes to, with its
+/// process (0: this one): the other processes' it may reach, the newest
+/// first, then its own, the topmost first.
+fn broadcast_targets(ctx: &ApiContext) -> std::collections::VecDeque<(u32, u32)> {
+    let me = ctx.shared.borrow().pid;
+    let mut targets: std::collections::VecDeque<(u32, u32)> = crate::win32::xmsg::broadcast_reach(me).into_iter().collect();
+    targets.extend(broadcast_windows(&ctx.shared.borrow().gui, false).into_iter().map(|hwnd| (hwnd, 0)));
+    targets
+}
+
+/// A program's SendMessage, SendMessageTimeout, SendNotifyMessage or
+/// SendMessageCallback to HWND_BROADCAST (#871), as measured on Windows
+/// (sendmsg.c `broadcast`): the message goes to every top-level window
+/// (`broadcast_windows`), each one's procedure run by the window's own
+/// thread, once.
+///
+/// - SendMessage waits for one window after another, however long each
+///   takes (also one whose thread is not responding), and returns 1.
+/// - SendMessageTimeout gives each window the time limit and the flags
+///   anew (seven windows of a thread that does not look for 300 ms each:
+///   2.1 s; with SMTO_ABORTIFHUNG a thread that is not responding costs
+///   nothing); a window that did not answer in time does not get the
+///   message later. It returns 1 whatever the windows did; `*lpdwResult`
+///   is what the last window answered (0 when that one did not).
+/// - SendNotifyMessage and SendMessageCallback do not wait: the calling
+///   thread's own windows get the message before the call returns (the
+///   callback too), the others when their threads next look; the callback
+///   is called once for each window that answered.
+///
+/// All four leave a last error of 0. (PostMessage to HWND_BROADCAST goes
+/// through the queues, to the windows no window owns, and leaves the last
+/// error alone: the call's own handler and `xmsg::post`.) None: not such
+/// a call.
+pub fn broadcast(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<crate::win32::ApiOutcome> {
+    let (call, count) = match name {
+        "SendMessageA" | "SendMessageW" => (0, 4),
+        "SendMessageTimeoutA" | "SendMessageTimeoutW" => (1, 7),
+        "SendNotifyMessageA" | "SendNotifyMessageW" => (2, 4),
+        "SendMessageCallbackA" | "SendMessageCallbackW" => (3, 6),
+        _ => return None,
+    };
+    if args.len() < count || !is_broadcast(args[0]) {
+        return None;
+    }
+    let wide = name.ends_with('W');
+    let done = match call {
+        0 => broadcast_waited(ctx, memory, wide, &args[..4], None).is_some(),
+        1 => match broadcast_waited(ctx, memory, wide, &args[..4], Some((args[4], args[5]))) {
+            Some(result) => {
+                write_send_result(memory, args[6], result);
+                true
+            }
+            None => false,
+        },
+        2 => {
+            broadcast_unwaited(ctx, memory, wide, &args[..4], None);
+            true
+        }
+        _ => {
+            broadcast_unwaited(ctx, memory, wide, &args[..4], Some((args[4], args[5])));
+            true
+        }
+    };
+    // (Not done: the thread came off the CPU, and makes the call again.)
+    if done {
+        ctx.shared.borrow_mut().last_error = 0;
+    }
+    Some(crate::win32::ApiOutcome::new(u32::from(done), count))
+}
+
+/// A message to a window of the calling thread, carried out at once: the
+/// procedure's result, whole.
+fn send_to_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, one: [u32; 4], whole: (u64, u64)) -> u64 {
+    let name = if wide { "SendMessageW" } else { "SendMessageA" };
+    let relayed = [u64::from(one[0]), u64::from(one[1]), whole.0, whole.1];
+    let result = crate::win32::x64::with_whole(ctx, &relayed, || {
+        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &one, 0).map_or(0, |o| o.value)
+    });
+    if ctx.shared.borrow().x64 {
+        crate::win32::x64::result_whole(ctx, result)
+    } else {
+        u64::from(result)
+    }
+}
+
+/// SendMessage (`limit` None) or SendMessageTimeout (its flags and
+/// milliseconds) to HWND_BROADCAST: one window after another, each waited
+/// for as a message to that window alone is. What the last one answered;
+/// None while the thread is off the CPU (the call is made again, and goes
+/// on with the window it was waiting for).
+fn broadcast_waited(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], limit: Option<(u32, u32)>) -> Option<u64> {
+    let (message, wparam, lparam) = (args[1], args[2], args[3]);
+    let me = memory.current_thread();
+    let whole = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
+    if !ctx.shared.borrow().gui.broadcasts.iter().any(|b| b.thread == me && b.message == message) {
+        let targets = broadcast_targets(ctx);
+        ctx.shared.borrow_mut().gui.broadcasts.push(crate::win32::Broadcast { thread: me, message, targets, result: 0 });
+    }
+    loop {
+        let next = ctx.shared.borrow().gui.broadcasts.iter().find(|b| b.thread == me && b.message == message).and_then(|b| b.targets.front().copied());
+        let Some((hwnd, pid)) = next else { break };
+        let one = [hwnd, message, wparam, lparam];
+        let answer = if pid != 0 {
+            let (flags, timeout) = limit.unwrap_or((0, 0));
+            broadcast_to_process(ctx, memory, pid, wide, one, flags, timeout)?
+        } else {
+            match cross(ctx, memory, wide, &one, limit) {
+                Some(Crossed::Again) => return None,
+                Some(Crossed::Answered(whole)) => whole,
+                Some(Crossed::GaveUp(_)) => 0,
+                // The calling thread's own window.
+                None if is_window(ctx, hwnd) => send_to_own(ctx, memory, wide, one, whole),
+                None => 0,
+            }
+        };
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(broadcast) = shared.gui.broadcasts.iter_mut().find(|b| b.thread == me && b.message == message) {
+            broadcast.targets.pop_front();
+            broadcast.result = answer;
+        }
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let broadcasts = &mut shared.gui.broadcasts;
+    let index = broadcasts.iter().position(|b| b.thread == me && b.message == message)?;
+    Some(broadcasts.remove(index).result)
+}
+
+/// A broadcast's message to the window `one[0]` of process `pid`, waited
+/// for: its answer (0: none in time, or no such window any more); None
+/// while the thread is off the CPU.
+fn broadcast_to_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, wide: bool, one: [u32; 4], flags: u32, timeout: u32) -> Option<u64> {
+    use crate::win32::xmsg::Sent;
+    // (The time that ran out is not the call's last error.)
+    let error = ctx.shared.borrow().last_error;
+    let answer = {
+            match crate::win32::xmsg::send_with(ctx, memory, pid, wide, one, flags, Some(timeout).filter(|&ms| ms != 0), None) {
+                Sent::Again => return None,
+                Sent::Answered(whole) => whole,
+                // (With SMTO_ABORTIFHUNG a thread that is not responding
+                // is passed over.)
+                Sent::NoWindow | Sent::Gone | Sent::TimedOut | Sent::Hung => 0,
+            }
+    };
+    ctx.shared.borrow_mut().last_error = error;
+    Some(answer)
+}
+
+/// SendNotifyMessage (`callback` None) or SendMessageCallback (its
+/// callback and data, as the call gave them) to HWND_BROADCAST: nobody
+/// waits for any window.
+fn broadcast_unwaited(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], callback: Option<(u32, u32)>) {
+    let (message, wparam, lparam) = (args[1], args[2], args[3]);
+    let whole = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
+    let from = memory.current_thread();
+    match callback {
+        // The other processes' windows, as each process takes it in.
+        None => {
+            let _ = crate::win32::xmsg::post(ctx, memory, None, crate::win32::xmsg::Kind::Notify, wide, [HWND_BROADCAST, message, wparam, lparam]);
+        }
+        // Each of them by itself: its answer is the callback's.
+        Some((callback, data)) => {
+            let data = crate::win32::x64::whole(ctx, data);
+            let me = ctx.shared.borrow().pid;
+            for (hwnd, pid) in crate::win32::xmsg::broadcast_reach(me) {
+                let Some(sent) = crate::win32::xmsg::send_callback(ctx, memory, pid, wide, [hwnd, message, wparam, lparam]) else { continue };
+                let mut shared = ctx.shared.borrow_mut();
+                let since = shared.ticks();
+                shared.gui.next_sent += 1;
+                let id = shared.gui.next_sent;
+                shared.gui.sent.push(crate::win32::SentMessage { id, from, to: 0, hwnd, message, wparam, lparam, wide, taken: true, since, remote: sent, callback: Some((callback, data)), ..Default::default() });
+            }
+        }
+    }
+    let own = broadcast_windows(&ctx.shared.borrow().gui, false);
+    for hwnd in own {
+        if !is_window(ctx, hwnd) {
+            continue;
+        }
+        let one = [hwnd, message, wparam, lparam];
+        match callback {
+            None => {
+                if !notify_across_threads(ctx, memory, wide, &one) {
+                    send_to_own(ctx, memory, wide, one, whole);
+                }
+            }
+            Some((callback, data)) => {
+                send_message_callback(ctx, memory, wide, &[hwnd, message, wparam, lparam, callback, data]);
+            }
+        }
+    }
 }
 
 /// A SENDASYNCPROC: `(hwnd, msg, data, result)`.
@@ -3687,6 +3893,7 @@ pub fn create_window(
             // (A W caller's title whole, #677.)
             title: ctx.shared.borrow().gui.window(hwnd).map(|w| w.title.clone()).unwrap_or_default(),
             message_only: parent == HWND_MESSAGE,
+            owned: owner != 0 && parent != HWND_MESSAGE,
         };
         crate::win32::kobj::with(|k| k.add_top_level(window));
     }
@@ -9174,6 +9381,8 @@ fn dispatch_call(
                         walk(&shared.gui, args[0], &mut all);
                         (args[1], args[2], all)
                     }
+                    // (The thread's own top-level windows, #873; another
+                    // process's thread has none here.)
                     "EnumThreadWindows" => (
                         args[1],
                         args[2],
@@ -9182,7 +9391,7 @@ fn dispatch_call(
                             .windows
                             .iter()
                             .rev()
-                            .filter(|w| w.style & WS_CHILD == 0)
+                            .filter(|w| w.style & WS_CHILD == 0 && (w.thread == 0 || w.thread == asked) && crate::win32::tid::process_of(asked).is_none_or(|pid| pid == shared.pid))
                             .map(|w| w.hwnd)
                             .collect(),
                     ),
@@ -9194,7 +9403,7 @@ fn dispatch_call(
                             .windows
                             .iter()
                             .rev()
-                            .filter(|w| w.style & WS_CHILD == 0 && (w.thread == 0 || w.thread == asked) && crate::win32::tid::process_of(asked).is_none_or(|pid| pid == shared.pid))
+                            .filter(|w| w.style & WS_CHILD == 0)
                             .map(|w| w.hwnd)
                             .collect(),
                     ),
@@ -9977,16 +10186,9 @@ fn dispatch_call(
             ok(result)
         }
         "PostMessageA" => {
-            if args[0] == 0xFFFF {
-                let tops: Vec<u32> = ctx
-                    .shared
-                    .borrow()
-                    .gui
-                    .windows
-                    .iter()
-                    .filter(|w| w.style & WS_CHILD == 0)
-                    .map(|w| w.hwnd)
-                    .collect();
+            if is_broadcast(args[0]) {
+                // (The last error is left as it was: #871.)
+                let tops = broadcast_windows(&ctx.shared.borrow().gui, true);
                 for top in tops {
                     post(ctx, top, args[1], args[2], args[3]);
                 }
@@ -15069,7 +15271,7 @@ mod tests {
         use crate::win32::kobj::{Kernel, TopLevel};
         let mut k = Kernel::default();
         assert_eq!(k.foreground_top_level(), None);
-        k.add_top_level(TopLevel { hwnd: 0x1010, pid: 1, class: "#32770".into(), title: "Save As".into(), message_only: false });
+        k.add_top_level(TopLevel { hwnd: 0x1010, pid: 1, class: "#32770".into(), title: "Save As".into(), message_only: false, owned: false });
         k.set_foreground(1, 0x1010);
         assert_eq!(k.foreground_top_level(), Some(("#32770".into(), "Save As".into())));
         k.set_top_level_title(0x1010, "Open");

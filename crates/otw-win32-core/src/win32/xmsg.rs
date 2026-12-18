@@ -271,9 +271,10 @@ pub fn take(ctx: &ApiContext) -> bool {
                 message.kind, message.message, message.hwnd, message.from, message.wparam, message.lparam
             );
         }
-        // A broadcast reaches each top-level window here.
+        // A broadcast reaches each top-level window here (a posted one
+        // those no window owns; none reaches a message-only one, #871).
         let targets: Vec<u32> = if message.hwnd == BROADCAST {
-            shared.gui.windows.iter().filter(|w| w.style & crate::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect()
+            crate::win32::user::broadcast_windows(&shared.gui, message.kind == Kind::Posted)
         } else {
             vec![message.hwnd]
         };
@@ -529,6 +530,9 @@ pub enum Sent {
     /// waited (#857).
     Gone,
     TimedOut,
+    /// SMTO_ABORTIFHUNG, and the window's thread is not responding: not
+    /// sent at all (#871).
+    Hung,
     /// The thread came off the CPU: the call is made again later (and
     /// finds its message on its way).
     Again,
@@ -550,6 +554,7 @@ pub fn send_carrying(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32
 
 /// SendMessageTimeout's flags, as `user` has them.
 const SMTO_BLOCK: u32 = 0x0001;
+const SMTO_ABORTIFHUNG: u32 = 0x0002;
 const SMTO_NOTIMEOUTIFNOTHUNG: u32 = 0x0008;
 
 /// `send_carrying` with SendMessageTimeout's `flags` (#857), as measured
@@ -557,12 +562,17 @@ const SMTO_NOTIMEOUTIFNOTHUNG: u32 = 0x0008;
 /// sendmsg-process-windows.txt): SMTO_BLOCK keeps what is sent to the
 /// waiting thread from it meanwhile; SMTO_NOTIMEOUTIFNOTHUNG keeps no
 /// time at all (an answer that comes after the time leaves ERROR_TIMEOUT
-/// behind). Unlike for a window of the sender's own process, a thread of
-/// another process that has not looked for messages for 5 s
-/// (IsHungAppWindow TRUE) counted as responding for both hung flags in
-/// every run (three, 64- and 32-bit): SMTO_ABORTIFHUNG waited its whole
-/// time and gave ERROR_TIMEOUT, SMTO_NOTIMEOUTIFNOTHUNG waited until the
-/// thread looked again. So SMTO_ABORTIFHUNG changes nothing here.
+/// behind). A thread that is not responding (it has not looked for
+/// messages for 5 s: IsHungAppWindow TRUE) is one for both hung flags as
+/// it is for a window of the sender's own process (#871, `sendmsg.exe
+/// process 513`, testdata/sendmsg-process-started-windows.txt):
+/// SMTO_ABORTIFHUNG gives up at once, without an error code, and
+/// SMTO_NOTIMEOUTIFNOTHUNG keeps the time limit. (Not so on Windows while
+/// the receiving process has not yet shown a window of its first thread
+/// and waited for a message there, which is how sendmsg.c's receiver was
+/// when #857 measured this: Windows then takes the thread for responding
+/// however long it has not looked, though IsHungAppWindow says TRUE. OTW
+/// does not tell such a process apart.)
 #[allow(clippy::too_many_arguments)]
 pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4], flags: u32, timeout: Option<u32>, carried: Option<Vec<u8>>) -> Sent {
     let [hwnd, message, wparam, lparam] = args;
@@ -571,11 +581,15 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
     // The call made again after the thread came off the CPU finds its
     // message already sent.
     let pending = ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.thread == thread && p.hwnd == hwnd && p.message == message).copied();
+    let hung = || crate::win32::procs::window_hung(target, hwnd, crate::win32::procs::now());
     let pending = match pending {
         Some(pending) => pending,
         None => {
             if !kobj::with(|k| k.answers(target)) {
                 return Sent::NoWindow;
+            }
+            if flags & SMTO_ABORTIFHUNG != 0 && hung() {
+                return Sent::Hung;
             }
             let x64 = memory.ptr_size() == 8;
             let data = match carried {
@@ -621,7 +635,7 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
             abandon(target, pending.id);
             return Sent::Gone;
         }
-        if timeout.is_some_and(|limit| waited >= limit as u64) && flags & SMTO_NOTIMEOUTIFNOTHUNG == 0 {
+        if timeout.is_some_and(|limit| waited >= limit as u64) && (flags & SMTO_NOTIMEOUTIFNOTHUNG == 0 || hung()) {
             finish(ctx);
             abandon(target, pending.id);
             return Sent::TimedOut;
@@ -659,6 +673,28 @@ pub fn send_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32
     let x64 = memory.ptr_size() == 8;
     let data = marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize));
     Some(deliver_to(target, Message { id: 0, high: high_halves(ctx, message, wparam, lparam), from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Callback, data }))
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The unit tests run side by side in one process and share the
+    /// system's registry of windows: a test's sent broadcasts reach other
+    /// processes only where the test says which (or one test would wait
+    /// for the windows another left behind); what a test that names its
+    /// processes broadcasts without waiting stays among them too.
+    pub static TEST_REACH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The windows of other processes a broadcast `me` sends goes to, each
+/// with its process, the newest first (#871): `kobj::broadcast_targets`
+/// of the processes it may use the windows of (its desktop's, its
+/// job's: `sandbox`).
+pub fn broadcast_reach(me: u32) -> Vec<(u32, u32)> {
+    let mut targets = kobj::with(|k| k.broadcast_targets(me, false));
+    targets.retain(|&(_, pid)| crate::win32::sandbox::may_reach(me, pid));
+    #[cfg(test)]
+    TEST_REACH.with(|reach| targets.retain(|(_, pid)| reach.borrow().contains(pid)));
+    targets
 }
 
 /// The process `thread` waits for an answer from to `message` for
@@ -728,6 +764,9 @@ pub fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Option<u32>,
     // Only the windows it may use (its desktop's, its job's: `sandbox`).
     if target.is_none() {
         targets.retain(|&pid| crate::win32::sandbox::may_reach(me, pid));
+        // (A test that names its processes: those alone.)
+        #[cfg(test)]
+        TEST_REACH.with(|reach| targets.retain(|pid| reach.borrow().is_empty() || reach.borrow().contains(pid)));
     }
     for pid in targets {
         if trace() {

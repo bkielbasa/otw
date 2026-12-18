@@ -1,0 +1,1056 @@
+pointer size 8
+the desktop: the program's own
+the desktop: windows that refuse a posted message with ERROR_ACCESS_DENIED: none
+# broadcasts: every thread looks for messages
+idle: SendMessage(HWND_BROADCAST)
+idle: returned 0x1, error 0, at once
+idle: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+idle: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+idle: SendMessageTimeout(HWND_BROADCAST) SMTO_NORMAL 1000 ms
+idle: returned 1, error 0, result 0x100, at once
+idle: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+idle: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+idle: SendMessageTimeout(HWND_BROADCAST) SMTO_NORMAL 0 ms
+idle: returned 1, error 0, result 0x100, at once
+idle: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+idle: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+idle: SendMessageTimeout(HWND_BROADCAST) SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG|SMTO_ERRORONEXIT 1000 ms
+idle: returned 1, error 0, result 0x100, at once
+idle: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+idle: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+idle: SendNotifyMessage(HWND_BROADCAST)
+idle: returned 1, error 0, at once
+idle: as it returned: S 1 times
+idle: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+idle: SendMessageCallback(HWND_BROADCAST)
+idle: returned 1, error 0, at once
+idle: as it returned: S 1 times, called back for S 1 times
+idle: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+idle: the callbacks:
+  for S: 1 time, result 0x100 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RV: 1 time, result 0x101 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RI: 1 time, result 0x102 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RD: 1 time, result 0x103 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RP: 1 time, result 0x104 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RQ: 1 time, result 0x105 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RU: 1 time, result 0x106 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RT: 1 time, result 0x107 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RC: none
+  for RM: none
+  for QV: 1 time, result 0x10a data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QI: 1 time, result 0x10b data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QP: 1 time, result 0x10c data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QC: none
+  for QM: none
+  for QW: 1 time, result 0x10f data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QX: 1 time, result 0x110 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+idle: PostMessage(HWND_BROADCAST)
+idle: returned 1, error 57005, at once
+idle: as it returned: S 0 times
+idle: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RD: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RP: not at all
+  RQ: not at all
+  RU: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RT: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QX: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+# broadcasts: (HWND)-1
+minus one: SendMessage((HWND)-1)
+minus one: returned 0x1, error 0, at once
+minus one: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+minus one: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+minus one: PostMessage((HWND)-1)
+minus one: returned 1, error 57005, at once
+minus one: as it returned: S 0 times
+minus one: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RD: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RP: not at all
+  RQ: not at all
+  RU: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RT: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QX: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+# broadcasts: the other thread of the sender's process does not look for messages
+thread not looking: SendMessageTimeout(HWND_BROADCAST) SMTO_NORMAL 300 ms
+thread not looking: returned 1, error 0, result 0x100, after about 2700 ms
+thread not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV S
+thread not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+thread not looking: it looks again
+thread not looking: SendMessageTimeout(HWND_BROADCAST) SMTO_ABORTIFHUNG 300 ms
+thread not looking: returned 1, error 0, result 0x100, after about 2700 ms
+thread not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV S
+thread not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+thread not looking: it looks again
+thread not looking: SendMessageTimeout(HWND_BROADCAST) SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+thread not looking: returned 1, error 0, result 0x100, when the receiver was free
+thread not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+thread not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+thread not looking: it looks again
+thread not looking: SendMessage(HWND_BROADCAST)
+thread not looking: returned 0x1, error 0, when the receiver was free
+thread not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+thread not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+thread not looking: it looks again
+thread not looking: SendNotifyMessage(HWND_BROADCAST)
+thread not looking: returned 1, error 0, at once
+thread not looking: as it returned: S 1 times
+thread not looking: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+thread not looking: it looks again
+thread not looking: SendMessageCallback(HWND_BROADCAST)
+thread not looking: returned 1, error 0, at once
+thread not looking: as it returned: S 1 times, called back for S 1 times
+thread not looking: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+thread not looking: the callbacks:
+  for S: 1 time, result 0x100 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RV: 1 time, result 0x101 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RI: 1 time, result 0x102 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RD: 1 time, result 0x103 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RP: 1 time, result 0x104 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RQ: 1 time, result 0x105 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RU: 1 time, result 0x106 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RT: 1 time, result 0x107 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RC: none
+  for RM: none
+  for QV: 1 time, result 0x10a data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QI: 1 time, result 0x10b data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QP: 1 time, result 0x10c data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QC: none
+  for QM: none
+  for QW: 1 time, result 0x10f data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QX: 1 time, result 0x110 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+thread not looking: it looks again
+thread not looking: PostMessage(HWND_BROADCAST)
+thread not looking: returned 1, error 57005, at once
+thread not looking: as it returned: S 0 times
+thread not looking: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RD: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RP: not at all
+  RQ: not at all
+  RU: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RT: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QX: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+thread not looking: it looks again
+# broadcasts: the other process's thread does not look for messages
+process not looking: SendMessageTimeout(HWND_BROADCAST) SMTO_NORMAL 300 ms
+process not looking: returned 1, error 0, result 0x100, after about 1500 ms
+process not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW RI RQ RT RU RP RV RD S
+process not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+process not looking: it looks again
+process not looking: SendMessageTimeout(HWND_BROADCAST) SMTO_ABORTIFHUNG 300 ms
+process not looking: returned 1, error 0, result 0x100, after about 1500 ms
+process not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW RI RQ RT RU RP RV RD S
+process not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+process not looking: it looks again
+process not looking: SendMessageTimeout(HWND_BROADCAST) SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+process not looking: returned 1, error 0, result 0x100, after about 1800 ms
+process not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+process not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+process not looking: it looks again
+process not looking: SendMessage(HWND_BROADCAST)
+process not looking: returned 0x1, error 0, after about 1300 ms
+process not looking: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+process not looking: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+process not looking: it looks again
+process not looking: SendNotifyMessage(HWND_BROADCAST)
+process not looking: returned 1, error 0, at once
+process not looking: as it returned: S 1 times
+process not looking: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x2
+process not looking: it looks again
+process not looking: SendMessageCallback(HWND_BROADCAST)
+process not looking: returned 1, error 0, at once
+process not looking: as it returned: S 1 times, called back for S 1 times
+process not looking: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x4
+process not looking: the callbacks:
+  for S: 1 time, result 0x100 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RV: 1 time, result 0x101 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RI: 1 time, result 0x102 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RD: 1 time, result 0x103 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RP: 1 time, result 0x104 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RQ: 1 time, result 0x105 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RU: 1 time, result 0x106 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RT: 1 time, result 0x107 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for RC: none
+  for RM: none
+  for QV: 1 time, result 0x10a data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QI: 1 time, result 0x10b data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QP: 1 time, result 0x10c data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QC: none
+  for QM: none
+  for QW: 1 time, result 0x10f data 0x100001234 InSendMessage=0 InSendMessageEx=0
+  for QX: 1 time, result 0x110 data 0x100001234 InSendMessage=0 InSendMessageEx=0
+process not looking: it looks again
+process not looking: PostMessage(HWND_BROADCAST)
+process not looking: returned 1, error 57005, at once
+process not looking: as it returned: S 0 times
+process not looking: after every thread looked:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RD: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RP: not at all
+  RQ: not at all
+  RU: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RT: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QI: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  QX: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+process not looking: it looks again
+# broadcasts: the other thread of the sender's process has not looked for messages for 6 s (of 18 s)
+thread not responding: IsHungAppWindow=1
+thread not responding, to RV alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+thread not responding, to RV alone: returned 0, error 57005, result 0, at once
+thread not responding: SendMessageTimeout(HWND_BROADCAST) SMTO_ABORTIFHUNG 300 ms
+thread not responding: returned 1, error 0, result 0x100, at once
+thread not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV S
+thread not responding: SendMessageTimeout(HWND_BROADCAST) SMTO_NORMAL 300 ms
+thread not responding: returned 1, error 0, result 0x100, after about 2700 ms
+thread not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV S
+thread not responding: SendMessageTimeout(HWND_BROADCAST) SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+thread not responding: returned 1, error 0, result 0x100, after about 2700 ms
+thread not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV S
+thread not responding: IsHungAppWindow=1
+thread not responding, to RV alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+thread not responding, to RV alone: returned 0, error 1460, result 0, at the timeout
+thread not responding: SendMessage(HWND_BROADCAST)
+thread not responding: returned 0x1, error 0, when the receiver was free
+thread not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+thread not responding: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+thread not responding: it looks again
+# broadcasts: the other process's thread has not looked for messages for 6 s (of 18 s)
+process not responding: IsHungAppWindow=1
+process not responding, to QV alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+process not responding, to QV alone: returned 0, error 57005, result 0, at once
+process not responding: SendMessageTimeout(HWND_BROADCAST) SMTO_ABORTIFHUNG 300 ms
+process not responding: returned 1, error 0, result 0x100, at once
+process not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW RI RQ RT RU RP RV RD S
+process not responding: SendMessageTimeout(HWND_BROADCAST) SMTO_NORMAL 300 ms
+process not responding: returned 1, error 0, result 0x100, after about 1500 ms
+process not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW RI RQ RT RU RP RV RD S
+process not responding: SendMessageTimeout(HWND_BROADCAST) SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+process not responding: returned 1, error 0, result 0x100, after about 1500 ms
+process not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW RI RQ RT RU RP RV RD S
+process not responding: IsHungAppWindow=1
+process not responding, to QV alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+process not responding, to QV alone: returned 0, error 1460, result 0, at the timeout
+process not responding: SendMessage(HWND_BROADCAST)
+process not responding: returned 0x1, error 0, after about 8500 ms
+process not responding: as it returned:
+  S: 1 time, on its own thread, InSendMessage=0 InSendMessageEx=0
+  RV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RD: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RQ: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RU: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RT: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  RC: not at all
+  RM: not at all
+  QV: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QI: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QP: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QC: not at all
+  QM: not at all
+  QW: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  QX: 1 time, on its own thread, InSendMessage=1 InSendMessageEx=0x1
+  in turn: QX QW QI QP QV RI RQ RT RU RP RV RD S
+process not responding: after every thread looked:
+  S: not at all
+  RV: not at all
+  RI: not at all
+  RD: not at all
+  RP: not at all
+  RQ: not at all
+  RU: not at all
+  RT: not at all
+  RC: not at all
+  RM: not at all
+  QV: not at all
+  QI: not at all
+  QP: not at all
+  QC: not at all
+  QM: not at all
+  QW: not at all
+  QX: not at all
+process not responding: it looks again
+# one window's SendMessageTimeout: a thread that has not looked for messages for 6 s
+the sender asks about another thread of its own process: IsHungAppWindow(RV)=1
+the sender asks about another thread of its own process, to RV alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the sender asks about another thread of its own process, to RV alone: returned 0, error 57005, result 0, at once
+the sender asks about another thread of its own process: IsHungAppWindow(RI)=1
+the sender asks about another thread of its own process, to RI alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the sender asks about another thread of its own process, to RI alone: returned 0, error 57005, result 0, at once
+the sender asks about another thread of its own process, to RV alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+the sender asks about another thread of its own process, to RV alone: returned 0, error 1460, result 0, at the timeout
+the sender asks about another thread of its own process: it looks again
+the sender asks about the other process's first thread: IsHungAppWindow(QV)=1
+the sender asks about the other process's first thread, to QV alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the sender asks about the other process's first thread, to QV alone: returned 0, error 57005, result 0, at once
+the sender asks about the other process's first thread: IsHungAppWindow(QI)=1
+the sender asks about the other process's first thread, to QI alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the sender asks about the other process's first thread, to QI alone: returned 0, error 57005, result 0, at once
+the sender asks about the other process's first thread, to QV alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+the sender asks about the other process's first thread, to QV alone: returned 0, error 1460, result 0, at the timeout
+the sender asks about the other process's first thread: it looks again
+the sender asks about the other process's second thread: IsHungAppWindow(QW)=1
+the sender asks about the other process's second thread, to QW alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the sender asks about the other process's second thread, to QW alone: returned 0, error 57005, result 0, at once
+the sender asks about the other process's second thread: IsHungAppWindow(QX)=1
+the sender asks about the other process's second thread, to QX alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the sender asks about the other process's second thread, to QX alone: returned 0, error 57005, result 0, at once
+the sender asks about the other process's second thread, to QW alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+the sender asks about the other process's second thread, to QW alone: returned 0, error 1460, result 0, at the timeout
+the sender asks about the other process's second thread: it looks again
+the other process asks about the sender's process's second thread: IsHungAppWindow(RV)=1
+the other process asks about the sender's process's second thread, to RV alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the other process asks about the sender's process's second thread, to RV alone: returned 0, error 57005, result 0, at once
+the other process asks about the sender's process's second thread: IsHungAppWindow(RI)=1
+the other process asks about the sender's process's second thread, to RI alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the other process asks about the sender's process's second thread, to RI alone: returned 0, error 57005, result 0, at once
+the other process asks about the sender's process's second thread, to RV alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+the other process asks about the sender's process's second thread, to RV alone: returned 0, error 1460, result 0, at the timeout
+the other process asks about the sender's process's second thread: it looks again
+the other process asks about the sender's process's first thread: IsHungAppWindow(S)=1
+the other process asks about the sender's process's first thread, to S alone: SendMessageTimeout SMTO_ABORTIFHUNG 300 ms
+the other process asks about the sender's process's first thread, to S alone: returned 0, error 57005, result 0, at once
+the other process asks about the sender's process's first thread, to S alone: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+the other process asks about the sender's process's first thread, to S alone: returned 0, error 1460, result 0, at the timeout
+the other process asks about the sender's process's first thread: it looks again
+done

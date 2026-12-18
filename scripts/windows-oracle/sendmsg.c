@@ -17,6 +17,18 @@
  * (`sendmsg.exe victim`: a process of its own with the window, started
  * for each such case); wParam, lParam and results wider than 32 bits.
  *
+ *     sendmsg.exe broadcast > sendmsg-broadcast.txt 2> ms.txt
+ *
+ * (#871) a registered message of its own to HWND_BROADCAST with each way
+ * of sending (kept as testdata/sendmsg-broadcast-windows.txt): which
+ * top-level windows get it, on which thread, how often, and what each
+ * call returns and waits for when a thread of the sender's process or of
+ * another one (`sendmsg.exe bpeer`) does not look or is not responding.
+ * On a desktop of the program's own (CreateDesktop), so that no other
+ * program's window gets the message; `sendmsg.exe broadcast shared` is
+ * the same on the desktop the program was started on (not kept: every
+ * call there leaves the last error of some other program's window).
+ *
  * The main thread ("the sender") has a window and sends to the window of
  * a second thread ("the receiver"), which is idle, does not look for
  * messages for a while (in its loop, or inside a window procedure), is
@@ -55,6 +67,7 @@
 #define TM_BUSY (WM_APP + 20)  /* thread message: no looking for messages for wParam ms */
 #define TM_LEAVE (WM_APP + 21) /* after wParam ms: lParam 0 return, 1 destroy the window, wait, return, 2 ExitProcess */
 #define TM_QUIT (WM_APP + 22)
+#define TM_ASK (WM_APP + 23)   /* after lParam ms: SendMessageTimeout to the windows wParam names */
 
 #ifdef _WIN64
 #define HIGH ((LRESULT)1 << 32)
@@ -63,6 +76,7 @@
 #endif
 
 static CRITICAL_SECTION lock;
+static UINT bmsg; /* the broadcasts' registered message (#871) */
 static HWND ws; /* the sender's window */
 static HWND quiet; /* another process's receiver: its lines come before the sender's own */
 static HANDLE started, handled, after_reply;
@@ -453,9 +467,41 @@ static int victim(void)
     return 0;
 }
 
+/* The receiver (thread `tid` of another process) has not looked for
+ * messages for 6 s (of 12 s). */
+static void not_responding(HWND hwnd, DWORD tid, UINT message, UINT limit)
+{
+    struct receiver none = {0};
+    none.hwnd = hwnd;
+    out("# from another process: the receiver has not looked for messages for 6 s (of 12 s)");
+    busy_from_afar(tid, 12000);
+    Sleep(6000);
+    out("not responding: IsHungAppWindow=%d", (int)IsHungAppWindow(hwnd));
+    /* (No waiting for the receiver after each call here.) */
+    quiet = 0;
+    timed("not responding", hwnd, message, 0, SMTO_ABORTIFHUNG, limit, 5850);
+    timed("not responding", hwnd, message, 0, SMTO_NORMAL, 300, 4850);
+    timed("not responding", hwnd, message, 0, SMTO_NOTIMEOUTIFNOTHUNG, 300, 4550);
+    timed("not responding", hwnd, message, 0, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 300, 4250);
+    timed("not responding", hwnd, message, 0, SMTO_ABORTIFHUNG, limit, 3950);
+    out("not responding: IsHungAppWindow=%d", (int)IsHungAppWindow(hwnd));
+    timed("not responding", hwnd, message, 0, SMTO_ABORTIFHUNG, 0, 2950);
+    quiet = hwnd;
+    settle(&none);
+    out("not responding: the receiver looks again");
+}
+
 /* #857: to the window `hwnd` (thread `tid`) of the process that started
- * this one, and to victims' windows. */
-static int child2(HWND hwnd, DWORD tid)
+ * this one, and to victims' windows. `variant` (#871, to find what the
+ * "not responding" lines depend on; 0 is the run that is kept): 1 that
+ * section alone, 2 with a registered message, 4 with 300 ms, 32 after
+ * the "slow procedure" section, 64 after the "not looking" one; 16 this
+ * process has a window and has looked for messages; and in the
+ * receiving process (main): 8 it has shown its first thread's window,
+ * 128 its first thread has waited in GetMessage, 256 the receiver's
+ * window is shown, 512 its first thread has made a window that is shown
+ * at once and waited in GetMessage for any message. */
+static int child2(HWND hwnd, DWORD tid, int variant)
 {
     static const UINT flags[] = {SMTO_NORMAL, SMTO_BLOCK, SMTO_ABORTIFHUNG, SMTO_NOTIMEOUTIFNOTHUNG, SMTO_ERRORONEXIT};
     struct receiver none = {0};
@@ -469,6 +515,31 @@ static int child2(HWND hwnd, DWORD tid)
     ws = CreateWindowExW(0, L"otw-sendmsg", L"sender", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, GetModuleHandleW(0), 0);
 
     out("pointer size %d", (int)sizeof(void *));
+    if (variant) {
+        out("variant %d", variant);
+        if (variant & 16) {
+            MSG msg;
+            HWND own = CreateWindowExW(0, L"otw-sendmsg", L"asker", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 100, 100, 0, 0, GetModuleHandleW(0), 0);
+            SetTimer(own, 1, 50, 0);
+            GetMessageW(&msg, 0, WM_TIMER, WM_TIMER);
+            KillTimer(own, 1);
+            pump();
+        }
+        if (variant & 64) {
+            busy_from_afar(tid, 1500);
+            timed("not looking", hwnd, M_PROBE, 0, SMTO_NORMAL, 300, 1350);
+            settle(&none);
+        }
+        if (variant & 32) {
+            timed("slow procedure", hwnd, M_SLOW, 1500, SMTO_NORMAL, 300, 1500);
+            settle(&none);
+            timed("slow procedure", hwnd, M_SLOW, 1500, SMTO_NOTIMEOUTIFNOTHUNG, 300, 1500);
+            settle(&none);
+        }
+        not_responding(hwnd, tid, variant & 2 ? bmsg : M_PROBE, variant & 4 ? 300 : 1000);
+        out("done");
+        return 0;
+    }
     out("# from another process: the receiver does not look for messages for 1500 ms");
     for (i = 0; i < 5; i++) {
         busy_from_afar(tid, 1500);
@@ -487,22 +558,7 @@ static int child2(HWND hwnd, DWORD tid)
     timed("slow procedure", hwnd, M_SLOW, 1500, SMTO_NOTIMEOUTIFNOTHUNG, 300, 1500);
     settle(&none);
 
-    out("# from another process: the receiver has not looked for messages for 6 s (of 12 s)");
-    busy_from_afar(tid, 12000);
-    Sleep(6000);
-    out("not responding: IsHungAppWindow=%d", (int)IsHungAppWindow(hwnd));
-    /* (No waiting for the receiver after each call here.) */
-    quiet = 0;
-    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG, 1000, 5850);
-    timed("not responding", hwnd, M_PROBE, 0, SMTO_NORMAL, 300, 4850);
-    timed("not responding", hwnd, M_PROBE, 0, SMTO_NOTIMEOUTIFNOTHUNG, 300, 4550);
-    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 300, 4250);
-    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG, 1000, 3950);
-    out("not responding: IsHungAppWindow=%d", (int)IsHungAppWindow(hwnd));
-    timed("not responding", hwnd, M_PROBE, 0, SMTO_ABORTIFHUNG, 0, 2950);
-    quiet = hwnd;
-    settle(&none);
-    out("not responding: the receiver looks again");
+    not_responding(hwnd, tid, M_PROBE, 1000);
 
     out("# from another process: the receiver sends back to the sender's window while the sender waits");
     plain("sending back", hwnd, M_BACK, (WPARAM)ws, 0);
@@ -592,6 +648,528 @@ static int child2(HWND hwnd, DWORD tid)
     return 0;
 }
 
+/* ---- #871: broadcasts (`sendmsg.exe broadcast`) ----
+ *
+ * A message of its own (RegisterWindowMessage: no other program knows it)
+ * to HWND_BROADCAST with each way of sending. The windows that count how
+ * often they got it, on which thread and how InSendMessageEx described
+ * it, on a board both processes share:
+ *
+ *   S   the sender's own (its thread makes the calls)
+ *   of another thread of the sender's process:
+ *   RV  visible          RI  never shown       RD  disabled
+ *   RP  RV's popup       RQ  RV's popup, never shown
+ *   RU  a popup nobody owns                    RT  a tool window
+ *   RC  RV's child       RM  message-only
+ *   of another process (`sendmsg.exe bpeer`):
+ *   QV  visible  QI  never shown  QP  QV's popup  QC  QV's child
+ *   QM  message-only
+ *   of that process's second thread:
+ *   QW  visible  QX  never shown
+ */
+#define BSLOTS 17
+enum { BS, BRV, BRI, BRD, BRP, BRQ, BRU, BRT, BRC, BRM, BQV, BQI, BQP, BQC, BQM, BQW, BQX };
+static const char *const bnames[BSLOTS] = {"S", "RV", "RI", "RD", "RP", "RQ", "RU", "RT", "RC", "RM", "QV", "QI", "QP", "QC", "QM", "QW", "QX"};
+/* Who asks about whose thread (the last part of the broadcast mode). */
+static const char *const asks[] = {
+    "the sender asks about another thread of its own process",
+    "the sender asks about the other process's first thread",
+    "the sender asks about the other process's second thread",
+    "the other process asks about the sender's process's second thread",
+    "the other process asks about the sender's process's first thread",
+};
+static HANDLE asked;
+
+struct seen {
+    LONG count, elsewhere, inside, how, order;
+};
+struct board {
+    LONG next;
+    LONG64 hwnd[BSLOTS];
+    struct seen seen[BSLOTS];
+};
+static struct board *board;
+/* The desktop of the program's own that the broadcasts stay on. */
+static HDESK bdesk;
+#define BDESK "otw-sendmsg-871"
+static struct {
+    int count;
+    DWORD_PTR result, data;
+    BOOL inside;
+    DWORD how;
+} called[BSLOTS];
+static DWORD free_at;
+
+static LRESULT CALLBACK bproc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (message == bmsg && board) {
+        int slot = (int)GetWindowLongPtrW(hwnd, GWLP_USERDATA) - 1;
+        if (slot >= 0 && slot < BSLOTS) {
+            struct seen *seen = &board->seen[slot];
+            seen->inside = (LONG)InSendMessage();
+            seen->how = (LONG)InSendMessageEx(NULL);
+            seen->order = InterlockedIncrement(&board->next);
+            if (GetCurrentThreadId() != GetWindowThreadProcessId(hwnd, NULL))
+                InterlockedIncrement(&seen->elsewhere);
+            InterlockedIncrement(&seen->count);
+            return 0x100 + slot;
+        }
+    }
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+static HWND bmake(int slot, DWORD ex, DWORD style, HWND parent)
+{
+    HWND hwnd = CreateWindowExW(ex, L"otw-sendmsg-b", L"b", style, 40, 40, 160, 120, parent, 0, GetModuleHandleW(0), 0);
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, slot + 1);
+    board->hwnd[slot] = (LONG64)(ULONG_PTR)hwnd;
+    return hwnd;
+}
+
+static void bopen(void)
+{
+    HANDLE mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, 0, PAGE_READWRITE, 0, sizeof(struct board), "otw-sendmsg-board");
+    board = MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(struct board));
+}
+
+static HWND bwindow(int slot)
+{
+    return (HWND)(ULONG_PTR)board->hwnd[slot];
+}
+
+/* Whether Windows calls the window's thread not responding, and what
+ * SendMessageTimeout to that window alone does about it. */
+static void ask(int which, int slot, UINT flags)
+{
+    char text[160];
+    if (flags == SMTO_ABORTIFHUNG)
+        out("%s: IsHungAppWindow(%s)=%d", asks[which], bnames[slot], (int)IsHungAppWindow(bwindow(slot)));
+    sprintf(text, "%s, to %s alone", asks[which], bnames[slot]);
+    timed(text, bwindow(slot), bmsg, 0, flags, 300, 0);
+}
+
+static void ask_all(int which, int first, int second)
+{
+    ask(which, first, SMTO_ABORTIFHUNG);
+    if (second != first)
+        ask(which, second, SMTO_ABORTIFHUNG);
+    ask(which, first, SMTO_NOTIMEOUTIFNOTHUNG);
+}
+
+/* Messages until TM_QUIT; TM_BUSY: no looking for wParam ms. */
+static void bloop(void)
+{
+    MSG msg;
+    while (GetMessageW(&msg, 0, 0, 0) > 0) {
+        if (!msg.hwnd && msg.message == TM_BUSY) {
+            SetEvent(started);
+            Sleep((DWORD)msg.wParam);
+            continue;
+        }
+        if (!msg.hwnd && msg.message == TM_ASK) {
+            Sleep((DWORD)msg.lParam);
+            ask_all((int)(msg.wParam >> 16), (int)(msg.wParam & 0xFF), (int)((msg.wParam >> 8) & 0xFF));
+            SetEvent(asked);
+            continue;
+        }
+        if (!msg.hwnd && msg.message == TM_QUIT)
+            break;
+        DispatchMessageW(&msg);
+    }
+}
+
+static DWORD WINAPI breceiver_thread(void *param)
+{
+    struct receiver *r = param;
+    MSG msg;
+    HWND rv;
+    if (bdesk && !SetThreadDesktop(bdesk))
+        out("the receiver's thread: not on the program's desktop, error %lu", (unsigned long)GetLastError());
+    rv = bmake(BRV, 0, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0);
+    bmake(BRI, 0, WS_OVERLAPPEDWINDOW, 0);
+    bmake(BRD, 0, WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_DISABLED, 0);
+    bmake(BRP, 0, WS_POPUP | WS_VISIBLE, rv);
+    bmake(BRQ, 0, WS_POPUP, rv);
+    bmake(BRU, 0, WS_POPUP | WS_VISIBLE, 0);
+    bmake(BRT, WS_EX_TOOLWINDOW, WS_POPUP | WS_VISIBLE, 0);
+    bmake(BRC, 0, WS_CHILD | WS_VISIBLE, rv);
+    bmake(BRM, 0, 0, HWND_MESSAGE);
+    r->hwnd = rv;
+    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
+    SetEvent(r->ready);
+    bloop();
+    return 0;
+}
+
+static DWORD WINAPI watchdog(void *param)
+{
+    Sleep((DWORD)(ULONG_PTR)param);
+    out("watchdog: the program took too long");
+    ExitProcess(9);
+}
+
+static DWORD WINAPI bpeer_second(void *param)
+{
+    MSG msg;
+    bmake(BQW, 0, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0);
+    bmake(BQX, 0, WS_OVERLAPPEDWINDOW, 0);
+    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
+    SetEvent((HANDLE)param);
+    bloop();
+    return 0;
+}
+
+static int bpeer(void)
+{
+    HANDLE up, second;
+    HWND qv;
+    MSG msg;
+    CloseHandle(CreateThread(0, 0, watchdog, (void *)(ULONG_PTR)400000, 0, 0));
+    bopen();
+    asked = OpenEventA(EVENT_MODIFY_STATE, FALSE, "otw-sendmsg-asked");
+    qv = bmake(BQV, 0, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0);
+    bmake(BQI, 0, WS_OVERLAPPEDWINDOW, 0);
+    bmake(BQP, 0, WS_POPUP | WS_VISIBLE, qv);
+    bmake(BQC, 0, WS_CHILD | WS_VISIBLE, qv);
+    bmake(BQM, 0, 0, HWND_MESSAGE);
+    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
+    second = CreateEventW(0, FALSE, FALSE, 0);
+    CloseHandle(CreateThread(0, 0, bpeer_second, second, 0, 0));
+    WaitForSingleObject(second, 10000);
+    up = OpenEventA(EVENT_MODIFY_STATE, FALSE, "otw-sendmsg-bpeer");
+    SetEvent(up);
+    bloop();
+    return 0;
+}
+
+static DWORD until_free(void)
+{
+    int left = (int)(free_at - GetTickCount());
+    return left > 0 ? (DWORD)left : 0;
+}
+
+/* What each window got since the last report; `turns`: and in which
+ * order (a waited-for broadcast goes to one window after another). */
+static void breport(const char *name, const char *at, BOOL turns)
+{
+    struct seen seen[BSLOTS];
+    char order[200];
+    int i, j;
+    memcpy(seen, board->seen, sizeof seen);
+    memset(board->seen, 0, sizeof board->seen);
+    out("%s: %s:", name, at);
+    for (i = 0; i < BSLOTS; i++) {
+        if (!seen[i].count)
+            out("  %s: not at all", bnames[i]);
+        else
+            out("  %s: %ld time%s, %s, InSendMessage=%ld InSendMessageEx=%#lx", bnames[i], (long)seen[i].count, seen[i].count == 1 ? "" : "s",
+                seen[i].elsewhere ? "NOT on its own thread" : "on its own thread", (long)seen[i].inside, (unsigned long)seen[i].how);
+    }
+    if (!turns)
+        return;
+    order[0] = 0;
+    for (;;) {
+        int first = -1;
+        for (j = 0; j < BSLOTS; j++)
+            if (seen[j].count && (first < 0 || seen[j].order < seen[first].order))
+                first = j;
+        if (first < 0)
+            break;
+        strcat(order, " ");
+        strcat(order, bnames[first]);
+        seen[first].count = 0;
+    }
+    out("  in turn:%s", order);
+}
+
+static void CALLBACK bcallback(HWND hwnd, UINT message, ULONG_PTR data, LRESULT result)
+{
+    int i;
+    (void)message;
+    for (i = 0; i < BSLOTS; i++)
+        if (bwindow(i) == hwnd) {
+            called[i].count++;
+            called[i].result = (DWORD_PTR)result;
+            called[i].data = data;
+            called[i].inside = InSendMessage();
+            called[i].how = InSendMessageEx(NULL);
+        }
+}
+
+static void breport_callbacks(const char *name)
+{
+    int i;
+    out("%s: the callbacks:", name);
+    for (i = 0; i < BSLOTS; i++) {
+        if (!called[i].count)
+            out("  for %s: none", bnames[i]);
+        else
+            out("  for %s: %d time%s, result %#Ix data %#Ix InSendMessage=%d InSendMessageEx=%#lx", bnames[i], called[i].count, called[i].count == 1 ? "" : "s", called[i].result, called[i].data,
+                (int)called[i].inside, (unsigned long)called[i].how);
+    }
+    memset(called, 0, sizeof called);
+}
+
+/* Until every thread has taken what was sent and posted so far. */
+static void bsettle(void)
+{
+    int round;
+    for (round = 0; round < 2; round++) {
+        Sleep(150);
+        SendMessageW(bwindow(BRV), WM_NULL, 0, 0);
+        SendMessageW(bwindow(BQV), WM_NULL, 0, 0);
+        pump();
+    }
+}
+
+static void bsend(const char *name, HWND to, const char *to_name)
+{
+    DWORD error, begun, free_after = until_free();
+    LRESULT result;
+    out("%s: SendMessage(%s)", name, to_name);
+    SetLastError(0xDEAD);
+    begun = GetTickCount();
+    result = SendMessageW(to, bmsg, 0, 0);
+    error = GetLastError();
+    begun = GetTickCount() - begun;
+    out("%s: returned %#Ix, error %lu, %s", name, (DWORD_PTR)result, (unsigned long)error, when(begun, 0, free_after));
+    breport(name, "as it returned", TRUE);
+    bsettle();
+    breport(name, "after every thread looked", FALSE);
+}
+
+static void btimed(const char *name, UINT flags, UINT timeout, BOOL settle_after)
+{
+    DWORD_PTR result = 0xBAD;
+    DWORD error, begun, free_after = until_free();
+    LRESULT sent;
+    char text[40];
+    out("%s: SendMessageTimeout(HWND_BROADCAST) %s %u ms", name, flag_names(flags), timeout);
+    SetLastError(0xDEAD);
+    begun = GetTickCount();
+    sent = SendMessageTimeoutW(HWND_BROADCAST, bmsg, 0, 0, flags, timeout, &result);
+    error = GetLastError();
+    begun = GetTickCount() - begun;
+    if (result == 0xBAD)
+        strcpy(text, "untouched");
+    else
+        sprintf(text, "%#Ix", result);
+    out("%s: returned %d, error %lu, result %s, %s", name, (int)sent, (unsigned long)error, text, when(begun, timeout, free_after));
+    breport(name, "as it returned", TRUE);
+    if (settle_after) {
+        bsettle();
+        breport(name, "after every thread looked", FALSE);
+    }
+}
+
+/* kind 0: SendNotifyMessage, 1: SendMessageCallback, 2: PostMessage. */
+static void bunwaited(const char *name, int kind, HWND to, const char *to_name)
+{
+    static const char *const calls[] = {"SendNotifyMessage", "SendMessageCallback", "PostMessage"};
+    DWORD error, begun, free_after = until_free();
+    BOOL sent;
+    LONG own;
+    int own_called;
+    out("%s: %s(%s)", name, calls[kind], to_name);
+    SetLastError(0xDEAD);
+    begun = GetTickCount();
+    if (kind == 0)
+        sent = SendNotifyMessageW(to, bmsg, 0, 0);
+    else if (kind == 1)
+        sent = SendMessageCallbackW(to, bmsg, 0, 0, bcallback, 0x1234 | HIGH);
+    else
+        sent = PostMessageW(to, bmsg, 0, 0);
+    error = GetLastError();
+    begun = GetTickCount() - begun;
+    own = board->seen[BS].count;
+    own_called = called[BS].count;
+    out("%s: returned %d, error %lu, %s", name, (int)sent, (unsigned long)error, when(begun, 0, free_after));
+    if (kind == 1)
+        out("%s: as it returned: S %ld times, called back for S %d times", name, (long)own, own_called);
+    else
+        out("%s: as it returned: S %ld times", name, (long)own);
+    bsettle();
+    breport(name, "after every thread looked", FALSE);
+    if (kind == 1)
+        breport_callbacks(name);
+}
+
+/* SendMessageTimeout to one window alone, beside the broadcasts. */
+static void bdirect(const char *name, int slot, UINT flags, UINT timeout)
+{
+    char text[80];
+    sprintf(text, "%s, to %s alone", name, bnames[slot]);
+    timed(text, bwindow(slot), bmsg, 0, flags, timeout, until_free());
+    memset(board->seen, 0, sizeof board->seen);
+}
+
+/* (The runner's desktop only: which of its windows refuse the message.) */
+static BOOL CALLBACK probe_window(HWND hwnd, LPARAM lparam)
+{
+    int *counts = (int *)lparam;
+    char cls[80] = "";
+    DWORD pid = 0, error;
+    GetWindowThreadProcessId(hwnd, &pid);
+    counts[0]++;
+    SetLastError(0xDEAD);
+    if (!PostMessageW(hwnd, bmsg, 0, 0)) {
+        error = GetLastError();
+        GetClassNameA(hwnd, cls, sizeof cls);
+        fprintf(stderr, "    refused: error %lu, process %lu%s, class %s\n", (unsigned long)error, (unsigned long)pid, pid == GetCurrentProcessId() ? " (this one)" : "", cls);
+        counts[error == ERROR_ACCESS_DENIED ? 1 : 2]++;
+    }
+    return TRUE;
+}
+
+static void bbusy(struct receiver *r, DWORD qtid, BOOL peer, DWORD ms)
+{
+    if (peer)
+        busy_from_afar(qtid, ms);
+    else
+        busy(r, ms);
+    free_at = GetTickCount() + ms;
+}
+
+static int broadcasts(BOOL shared)
+{
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    char path[MAX_PATH], command[MAX_PATH + 40], station[80] = "", desktop[200];
+    struct receiver r = {0};
+    HANDLE up;
+    DWORD qtid, q2tid;
+    int peer, kind, which;
+
+    CloseHandle(CreateThread(0, 0, watchdog, (void *)(ULONG_PTR)300000, 0, 0));
+    /* A desktop of the program's own: a broadcast reaches the top-level
+     * windows of the caller's desktop, so no other program's window gets
+     * these, and none of them answers for the calls' last errors. */
+    if (!shared) {
+        bdesk = CreateDesktopA(BDESK, 0, 0, 0, GENERIC_ALL, 0);
+        if (!bdesk || !SetThreadDesktop(bdesk)) {
+            out("the desktop: not the program's own, error %lu", (unsigned long)GetLastError());
+            return 1;
+        }
+        GetUserObjectInformationA(GetProcessWindowStation(), UOI_NAME, station, sizeof station, 0);
+        sprintf(desktop, "%s\\%s", station, BDESK);
+        si.lpDesktop = desktop;
+    }
+    bopen();
+    memset(board, 0, sizeof *board);
+    bmake(BS, 0, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0);
+    r.ready = CreateEventW(0, FALSE, FALSE, 0);
+    r.thread = CreateThread(0, 0, breceiver_thread, &r, 0, &r.id);
+    WaitForSingleObject(r.ready, INFINITE);
+    up = CreateEventA(0, TRUE, FALSE, "otw-sendmsg-bpeer");
+    asked = CreateEventA(0, FALSE, FALSE, "otw-sendmsg-asked");
+    GetModuleFileNameA(0, path, MAX_PATH);
+    sprintf(command, "\"%s\" bpeer", path);
+    if (!CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+        out("the other process: not started, error %lu", (unsigned long)GetLastError());
+        return 1;
+    }
+    WaitForSingleObject(up, 10000);
+    qtid = GetWindowThreadProcessId(bwindow(BQV), 0);
+    q2tid = GetWindowThreadProcessId(bwindow(BQW), 0);
+    pump();
+    bsettle();
+    memset(board->seen, 0, sizeof board->seen);
+
+    out("pointer size %d", (int)sizeof(void *));
+    out("the desktop: %s", shared ? "the one the program was started on, with other programs' windows" : "the program's own");
+    {
+        int counts[3] = {0, 0, 0};
+        EnumWindows(probe_window, (LPARAM)counts);
+        fprintf(stderr, "    %d top-level windows on the desktop; a posted message refused by %d with error 5, by %d otherwise\n", counts[0], counts[1], counts[2]);
+        out("the desktop: windows that refuse a posted message with ERROR_ACCESS_DENIED: %s", counts[1] ? "some" : "none");
+        bsettle();
+        memset(board->seen, 0, sizeof board->seen);
+    }
+    out("# broadcasts: every thread looks for messages");
+    bsend("idle", HWND_BROADCAST, "HWND_BROADCAST");
+    btimed("idle", SMTO_NORMAL, 1000, TRUE);
+    btimed("idle", SMTO_NORMAL, 0, TRUE);
+    btimed("idle", SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG | SMTO_ERRORONEXIT, 1000, TRUE);
+    for (kind = 0; kind < 3; kind++)
+        bunwaited("idle", kind, HWND_BROADCAST, "HWND_BROADCAST");
+
+    out("# broadcasts: (HWND)-1");
+    bsend("minus one", (HWND)(LONG_PTR)-1, "(HWND)-1");
+    bunwaited("minus one", 2, (HWND)(LONG_PTR)-1, "(HWND)-1");
+
+    for (peer = 0; peer < 2; peer++) {
+        const char *name = peer ? "process not looking" : "thread not looking";
+        out(peer ? "# broadcasts: the other process's thread does not look for messages" : "# broadcasts: the other thread of the sender's process does not look for messages");
+        bbusy(&r, qtid, peer, 4000);
+        btimed(name, SMTO_NORMAL, 300, TRUE);
+        out("%s: it looks again", name);
+        bbusy(&r, qtid, peer, 4000);
+        btimed(name, SMTO_ABORTIFHUNG, 300, TRUE);
+        out("%s: it looks again", name);
+        bbusy(&r, qtid, peer, 2000);
+        btimed(name, SMTO_NOTIMEOUTIFNOTHUNG, 300, TRUE);
+        out("%s: it looks again", name);
+        bbusy(&r, qtid, peer, 1500);
+        bsend(name, HWND_BROADCAST, "HWND_BROADCAST");
+        out("%s: it looks again", name);
+        for (kind = 0; kind < 3; kind++) {
+            bbusy(&r, qtid, peer, 1000);
+            bunwaited(name, kind, HWND_BROADCAST, "HWND_BROADCAST");
+            out("%s: it looks again", name);
+        }
+    }
+
+    for (peer = 0; peer < 2; peer++) {
+        const char *name = peer ? "process not responding" : "thread not responding";
+        out(peer ? "# broadcasts: the other process's thread has not looked for messages for 6 s (of 18 s)" : "# broadcasts: the other thread of the sender's process has not looked for messages for 6 s (of 18 s)");
+        bbusy(&r, qtid, peer, 18000);
+        Sleep(6000);
+        out("%s: IsHungAppWindow=%d", name, (int)IsHungAppWindow(bwindow(peer ? BQV : BRV)));
+        bdirect(name, peer ? BQV : BRV, SMTO_ABORTIFHUNG, 300);
+        btimed(name, SMTO_ABORTIFHUNG, 300, FALSE);
+        btimed(name, SMTO_NORMAL, 300, FALSE);
+        btimed(name, SMTO_NOTIMEOUTIFNOTHUNG, 300, FALSE);
+        out("%s: IsHungAppWindow=%d", name, (int)IsHungAppWindow(bwindow(peer ? BQV : BRV)));
+        bdirect(name, peer ? BQV : BRV, SMTO_NOTIMEOUTIFNOTHUNG, 300);
+        bsend(name, HWND_BROADCAST, "HWND_BROADCAST");
+        out("%s: it looks again", name);
+    }
+
+    /* Beside the broadcasts: for SendMessageTimeout to one window, which
+     * thread that has not looked for messages for 6 s (of 8.5 s) is "not
+     * responding": SMTO_ABORTIFHUNG gives up at once for one that is, and
+     * SMTO_NOTIMEOUTIFNOTHUNG keeps the time limit. */
+    out("# one window's SendMessageTimeout: a thread that has not looked for messages for 6 s");
+    for (which = 0; which < 5; which++) {
+        static const int windows[5][2] = {{BRV, BRI}, {BQV, BQI}, {BQW, BQX}, {BRV, BRI}, {BS, BS}};
+        DWORD tid = which == 0 || which == 3 ? r.id : which == 1 ? qtid : which == 2 ? q2tid : 0;
+        if (which < 3) {
+            busy_from_afar(tid, 8500);
+            Sleep(5850);
+            ask_all(which, windows[which][0], windows[which][1]);
+            SendMessageW(bwindow(windows[which][0]), WM_NULL, 0, 0);
+        } else {
+            ResetEvent(asked);
+            PostThreadMessageW(qtid, TM_ASK, (WPARAM)(windows[which][0] | windows[which][1] << 8 | which << 16), 6000);
+            if (tid)
+                busy_from_afar(tid, 8500);
+            else
+                Sleep(8500);
+            /* (Looking for messages, as the program's `process` mode waits.) */
+            while (MsgWaitForMultipleObjects(1, &asked, FALSE, 20000, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+                pump();
+            if (tid)
+                SendMessageW(r.hwnd, WM_NULL, 0, 0);
+        }
+        pump();
+        out("%s: it looks again", asks[which]);
+    }
+
+    out("done");
+    TerminateProcess(pi.hProcess, 0);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     WNDCLASSW cls = {0};
@@ -608,11 +1186,21 @@ int main(int argc, char **argv)
     after_reply = CreateEventW(0, FALSE, FALSE, 0);
     if (argc == 3 && !strcmp(argv[1], "child"))
         return child((HWND)(ULONG_PTR)_strtoui64(argv[2], NULL, 16));
-    if (argc == 4 && !strcmp(argv[1], "child2"))
-        return child2((HWND)(ULONG_PTR)_strtoui64(argv[2], NULL, 16), (DWORD)strtoul(argv[3], NULL, 10));
+    bmsg = RegisterWindowMessageW(L"otw-sendmsg-broadcast");
+    if (argc == 5 && !strcmp(argv[1], "child2"))
+        return child2((HWND)(ULONG_PTR)_strtoui64(argv[2], NULL, 16), (DWORD)strtoul(argv[3], NULL, 10), atoi(argv[4]));
     if (argc == 2 && !strcmp(argv[1], "victim"))
         return victim();
-    if (argc == 2 && !strcmp(argv[1], "process")) {
+    cls.lpfnWndProc = bproc;
+    cls.lpszClassName = L"otw-sendmsg-b";
+    RegisterClassW(&cls);
+    if (argc == 2 && !strcmp(argv[1], "bpeer"))
+        return bpeer();
+    if (argc == 2 && !strcmp(argv[1], "broadcast"))
+        return broadcasts(FALSE);
+    if (argc == 3 && !strcmp(argv[1], "broadcast") && !strcmp(argv[2], "shared"))
+        return broadcasts(TRUE);
+    if ((argc == 2 || argc == 3) && !strcmp(argv[1], "process")) {
         STARTUPINFOA si = {sizeof si};
         PROCESS_INFORMATION pi;
         char path[MAX_PATH], command[MAX_PATH + 60];
@@ -621,8 +1209,37 @@ int main(int argc, char **argv)
         ws = CreateWindowExW(0, L"otw-sendmsg", L"sender", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, cls.hInstance, 0);
         start(&r);
         pump();
+        if (argc == 3 && atoi(argv[2]) & 8) {
+            ShowWindow(ws, SW_SHOWNA);
+            pump();
+        }
+        if (argc == 3 && atoi(argv[2]) & 512) {
+            /* As a program with a window in front that waits for its
+             * messages. */
+            MSG msg;
+            HWND front = CreateWindowExW(0, L"otw-sendmsg", L"front", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 100, 100, 0, 0, cls.hInstance, 0);
+            SetForegroundWindow(front);
+            pump();
+            SetTimer(front, 1, 300, 0);
+            while (GetMessageW(&msg, 0, 0, 0) > 0 && msg.message != WM_TIMER)
+                DispatchMessageW(&msg);
+            KillTimer(front, 1);
+            pump();
+        }
+        if (argc == 3 && atoi(argv[2]) & 256) {
+            ShowWindow(r.hwnd, SW_SHOWNA);
+            SendMessageW(r.hwnd, WM_NULL, 0, 0);
+            pump();
+        }
+        if (argc == 3 && atoi(argv[2]) & 128) {
+            MSG msg;
+            SetTimer(ws, 1, 50, 0);
+            GetMessageW(&msg, 0, WM_TIMER, WM_TIMER);
+            KillTimer(ws, 1);
+            pump();
+        }
         GetModuleFileNameA(0, path, MAX_PATH);
-        sprintf(command, "\"%s\" child2 %Ix %lu", path, (ULONG_PTR)r.hwnd, (unsigned long)r.id);
+        sprintf(command, "\"%s\" child2 %Ix %lu %d", path, (ULONG_PTR)r.hwnd, (unsigned long)r.id, argc == 3 ? atoi(argv[2]) : 0);
         if (CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
             while (MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, 180000, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
                 pump();

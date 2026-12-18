@@ -565,4 +565,4 @@ fn image_size(memory: &mut dyn GuestMemory, base: u32) -> u32 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -1,0 +1,19 @@
+pointer size 8
+variant 513
+# from another process: the receiver has not looked for messages for 6 s (of 12 s)
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_NORMAL 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 1460, result 0, at the timeout
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG|SMTO_NOTIMEOUTIFNOTHUNG 300 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 1000 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: IsHungAppWindow=1
+not responding: SendMessageTimeout SMTO_ABORTIFHUNG 0 ms
+not responding: returned 0, error 57005, result 0, at once
+not responding: the receiver looks again
+done

@@ -184,6 +184,9 @@ pub struct TopLevel {
     /// `FindWindow` passes over it, `FindWindowEx(HWND_MESSAGE, ...)`
     /// looks only among those.
     pub message_only: bool,
+    /// Another window owns it (a popup made with an owner): a posted
+    /// broadcast passes over it (#871).
+    pub owned: bool,
 }
 
 /// A completion packet for a port of another process: (port, bytes,
@@ -843,6 +846,20 @@ impl Kernel {
     /// oldest first: what the end of the session asks (#51).
     pub fn top_levels_of(&self, pid: u32) -> Vec<u32> {
         self.top_levels.iter().filter(|w| w.pid == pid && !w.message_only).map(|w| w.hwnd).collect()
+    }
+
+    /// The windows of the processes other than `me` that a broadcast
+    /// reaches (#871), each with its process, the newest first: the
+    /// top-level windows that are not message-only, of processes that
+    /// run; a posted one (`posted`) only those no window owns. As
+    /// measured on Windows (scripts/windows-oracle/sendmsg.c `broadcast`).
+    pub fn broadcast_targets(&self, me: u32, posted: bool) -> Vec<(u32, u32)> {
+        self.top_levels
+            .iter()
+            .rev()
+            .filter(|w| w.pid != me && !w.message_only && !(posted && w.owned) && self.running(w.pid) && self.windows.contains_key(&w.hwnd))
+            .map(|w| (w.hwnd, w.pid))
+            .collect()
     }
 
     /// A top-level window's title changed.
@@ -1754,7 +1771,7 @@ mod tests {
     #[test]
     fn a_process_s_top_level_windows_are_those_the_session_s_end_asks() {
         let mut k = Kernel::default();
-        let top = |hwnd, pid, message_only| TopLevel { hwnd, pid, class: "C".into(), title: String::new(), message_only };
+        let top = |hwnd, pid, message_only| TopLevel { hwnd, pid, class: "C".into(), title: String::new(), message_only, owned: false };
         k.add_top_level(top(0x10, 1, false));
         k.add_top_level(top(0x20, 2, false));
         k.add_top_level(top(0x11, 1, true));
