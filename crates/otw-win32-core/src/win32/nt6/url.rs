@@ -38,7 +38,7 @@ pub const URL_ESCAPE_SEGMENT_ONLY: u32 = 0x0000_2000;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PathIsURLW" | "PathRemoveBackslashW" | "StrToIntW" => 1,
-        "StrCmpW" | "StrCmpIW" | "StrChrW" | "StrChrIW" => 2,
+        "StrCmpW" | "StrCmpIW" | "StrChrW" | "StrChrIW" | "StrCmpLogicalW" => 2,
         "StrCmpNW" | "StrCmpNIW" | "StrRChrW" => 3,
         "UrlCanonicalizeW" | "UrlUnescapeW" | "UrlEscapeW" | "PathCreateFromUrlW" | "UrlCreateFromPathW" => 4,
         "UrlGetPartW" | "UrlCombineW" => 5,
@@ -86,6 +86,13 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
                 core::cmp::Ordering::Greater => 1,
             }
         }
+        // Explorer's order (#697): without case, with accents beside
+        // their letters, digits as numbers ("file2" before "file10").
+        "StrCmpLogicalW" => match crate::win32::collate::compare_logical(&text(memory, p(0)), &text(memory, p(1))) {
+            core::cmp::Ordering::Less => u32::MAX as u64 | 0xFFFF_FFFF_0000_0000,
+            core::cmp::Ordering::Equal => 0,
+            core::cmp::Ordering::Greater => 1,
+        },
         // (string, character): its first occurrence.
         "StrChrW" | "StrChrIW" => {
             if p(0) == 0 {
@@ -454,6 +461,22 @@ mod tests {
     use crate::platform::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn str_cmp_logical_sorts_as_explorer() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut cmp = |a: &str, b: &str| {
+            unicode::write_wide(&mut memory, 0x1000, &a.encode_utf16().collect::<Vec<_>>(), true);
+            unicode::write_wide(&mut memory, 0x2000, &b.encode_utf16().collect::<Vec<_>>(), true);
+            call(&ctx, &mut memory, "StrCmpLogicalW", &[0x1000, 0x2000]).unwrap() as u32 as i32
+        };
+        assert_eq!(cmp("file2.txt", "file10.txt"), -1);
+        assert_eq!(cmp("ÉCOLE.doc", "egg.txt"), -1);
+        assert_eq!(cmp("Żółw.txt", "zebra.txt"), 1);
+        assert_eq!(cmp("README", "readme"), 0);
+        assert_eq!(arg_count("StrCmpLogicalW"), Some(2));
+    }
 
     #[test]
     fn a_path_canonicalizes_to_a_file_url() {

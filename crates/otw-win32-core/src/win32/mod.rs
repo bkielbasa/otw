@@ -44,6 +44,7 @@ pub mod native;
 pub mod x64;
 pub mod x86;
 pub mod clock;
+pub mod collate;
 pub mod netcfg;
 pub mod notifyicon;
 pub mod jobs;
