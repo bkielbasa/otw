@@ -1062,7 +1062,7 @@ pub fn dispatch(
             }
         }
         "GetACP" => ok(1252),
-        "GetOEMCP" => ok(437),
+        "GetOEMCP" => ok(crate::win32::unicode::OEMCP),
         "GetProcessHeap" => ok(0x0050_0001),
         "ResumeThread" => ok(0),
         "SetThreadPriority" => ok(1),

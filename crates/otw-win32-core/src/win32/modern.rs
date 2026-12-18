@@ -1139,13 +1139,13 @@ fn language_of(lcid: u32) -> u32 {
 /// user's changes to their own locale first, a locale's own values
 /// (`LOCALES`), its code pages (LOCALE_IDEFAULTANSICODEPAGE: 1250 for
 /// Polish, 1251 for Russian; LOCALE_IDEFAULTCODEPAGE, the OEM one: 852,
-/// 866), then en-US's.
+/// 866, 437 for en-US, 850 for the other Western ones, #787), then
+/// en-US's.
 pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
     let language = language_of(lcid);
-    let ansi = crate::win32::unicode::code_page_of_language(language);
     match lctype {
-        0x1004 => return Some(ansi.to_string()),
-        0x0B if ansi != 1252 => return Some(if ansi == 1250 { "852" } else { "866" }.into()),
+        0x1004 => return Some(crate::win32::unicode::code_page_of_language(language).to_string()),
+        0x0B => return Some(crate::win32::unicode::oem_code_page_of_language(language).to_string()),
         _ => {}
     }
     if language == 0x0409 {
@@ -1417,6 +1417,9 @@ mod tests {
         assert_eq!(a(0x0415, SNATIVECTRYNAME), (7, b"Polska".to_vec()));
         assert_eq!(a(0x0415, 0x1004), (5, b"1250".to_vec()), "LOCALE_IDEFAULTANSICODEPAGE");
         assert_eq!(a(0x0415, 0x0B), (4, b"852".to_vec()), "LOCALE_IDEFAULTCODEPAGE");
+        assert_eq!(a(0x0419, 0x0B), (4, b"866".to_vec()));
+        assert_eq!(a(0x0409, 0x0B), (4, b"437".to_vec()));
+        assert_eq!(a(0x0407, 0x0B), (4, b"850".to_vec()), "German");
         // Russian: русский in 1251; 1252 has nothing for it.
         assert_eq!(a(0x0419, SNATIVELANGNAME), (8, b"\xF0\xF3\xF1\xF1\xEA\xE8\xE9".to_vec()));
         assert_eq!(a(0x0419, SNATIVELANGNAME | USE_CP_ACP), (8, b"???????".to_vec()));

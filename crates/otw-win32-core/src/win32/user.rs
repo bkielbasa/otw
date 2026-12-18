@@ -9595,8 +9595,10 @@ fn dispatch_call(
             ok(args[1])
         }
         "OemToCharA" | "CharToOemA" => {
+            // Between the code pages, as Windows converts (#787).
             let text = read_cstr(memory, args[0]);
-            let _ = write_cstr(memory, args[1], &text);
+            let converted = if name == "CharToOemA" { crate::win32::unicode::ansi_to_oem(&text) } else { crate::win32::unicode::oem_to_ansi(&text) };
+            let _ = write_cstr(memory, args[1], &converted);
             ok(1)
         }
         "wsprintfA" => {

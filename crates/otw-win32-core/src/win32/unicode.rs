@@ -21,6 +21,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 mod bestfit;
+mod oem;
 
 use crate::{
     kernel::pe::ImportName,
@@ -34,6 +35,10 @@ use crate::{
 /// a layout's own code page is the input code page (`input_code_page`),
 /// which only typed characters follow (#696).
 pub const ACP: u32 = 1252;
+
+/// The OEM code page (GetOEMCP, CP_OEMCP): 437, an English (US)
+/// system's, the code page a console starts in (#787).
+pub const OEMCP: u32 = 437;
 
 /// Windows-1252's characters at 0x80-0xFF, as MultiByteToWideChar gives
 /// them: its five undefined bytes (0x81, 0x8D, 0x8F, 0x90, 0x9D) as the
@@ -99,11 +104,16 @@ const CP1251: [u16; 128] = [
     0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
 ];
 
-/// The upper half of a code page OTW has (1250, 1251; any other: 1252).
+/// The upper half of a code page OTW has (1250, 1251, the OEM ones 437,
+/// 850, 852 and 866; any other: 1252).
 fn upper_half(code_page: u32) -> &'static [u16; 128] {
     match code_page {
         1250 => &CP1250,
         1251 => &CP1251,
+        437 => &oem::CP437,
+        850 => &oem::CP850,
+        852 => &oem::CP852,
+        866 => &oem::CP866,
         _ => &CP1252,
     }
 }
@@ -129,11 +139,14 @@ pub fn cp_to_wide(code_page: u32, bytes: &[u8]) -> Vec<u16> {
     bytes.iter().map(|&byte| cp_unit(code_page, byte)).collect()
 }
 
-/// The best-fit mappings of `code_page` (`upper_half`'s code pages).
+/// The best-fit mappings of `code_page` (`upper_half`'s code pages). The
+/// OEM code pages have none OTW knows of (no published table, #781): a
+/// character they lack is the default character.
 fn best_fits(code_page: u32) -> &'static [(u16, u8)] {
     match code_page {
         1250 => bestfit::BEST_FIT_1250,
         1251 => bestfit::BEST_FIT_1251,
+        437 | 850 | 852 | 866 => &[],
         _ => bestfit::BEST_FIT_1252,
     }
 }
@@ -272,6 +285,32 @@ pub fn code_page_of_language(langid: u32) -> u32 {
     }
 }
 
+/// CharToOemA: ANSI text in the OEM code page, as Windows converts it
+/// (through UTF-16, a character the OEM code page lacks as the default
+/// character, #787).
+pub fn ansi_to_oem(bytes: &[u8]) -> Vec<u8> {
+    wide_to_cp(OEMCP, &cp_to_wide(ACP, bytes))
+}
+
+/// OemToCharA: OEM text in the ANSI code page (a character Windows-1252
+/// lacks as its best fit: ╔ as '+').
+pub fn oem_to_ansi(bytes: &[u8]) -> Vec<u8> {
+    wide_to_cp(ACP, &cp_to_wide(OEMCP, bytes))
+}
+
+/// The OEM code page of a language (LOCALE_IDEFAULTCODEPAGE): 852 for
+/// Central European languages, 866 for Cyrillic ones, 437 for English
+/// (United States), 850 for the other Western ones (English (United
+/// Kingdom), German, French, ...), as Windows gives them.
+pub fn oem_code_page_of_language(langid: u32) -> u32 {
+    match code_page_of_language(langid) {
+        1250 => 852,
+        1251 => 866,
+        _ if langid & 0xFFFF == 0x0409 => OEMCP,
+        _ => 850,
+    }
+}
+
 /// The character set (LOGFONT, WM_INPUTLANGCHANGE) of a code page:
 /// EASTEUROPE_CHARSET (238) for 1250, RUSSIAN_CHARSET (204) for 1251,
 /// ANSI_CHARSET (0) for 1252.
@@ -284,11 +323,13 @@ pub fn charset_of_code_page(code_page: u32) -> u32 {
 }
 
 /// The code page a MultiByteToWideChar or WideCharToMultiByte call names:
-/// CP_ACP (0), CP_OEMCP (1), CP_THREAD_ACP (3) and code pages OTW lacks
-/// as the ANSI code page; 1250, 1251 and 1252 as themselves.
+/// CP_OEMCP (1) as the OEM code page (437), CP_ACP (0), CP_THREAD_ACP (3)
+/// and code pages OTW lacks as the ANSI one; 1250, 1251, 1252 and the OEM
+/// code pages 437, 850, 852 and 866 as themselves (#787).
 pub fn named_code_page(code_page: u32) -> u32 {
     match code_page {
-        1250 | 1251 | 1252 => code_page,
+        1250 | 1251 | 1252 | 437 | 850 | 852 | 866 => code_page,
+        1 => OEMCP,
         _ => ACP,
     }
 }
@@ -3194,7 +3235,49 @@ mod tests {
         assert_eq!((charset_of_code_page(1250), charset_of_code_page(1251), charset_of_code_page(1252)), (238, 204, 0));
         assert_eq!(named_code_page(0), ACP);
         assert_eq!(named_code_page(1250), 1250);
-        assert_eq!(named_code_page(437), ACP);
+        assert_eq!(named_code_page(3), ACP, "CP_THREAD_ACP");
+        assert_eq!(named_code_page(932), ACP, "a code page OTW lacks");
+    }
+
+    /// #787: CP_OEMCP is 437 and the OEM code pages convert with their own
+    /// tables, not Windows-1252's; what they lack is the default character
+    /// (no best fits of theirs are published, #781).
+    #[test]
+    fn oem_code_pages() {
+        assert_eq!(named_code_page(1), OEMCP);
+        assert_eq!(OEMCP, 437);
+        for code_page in [437, 850, 852, 866] {
+            assert_eq!(named_code_page(code_page), code_page);
+            for byte in 0..=255u8 {
+                assert_eq!(cp_byte(code_page, cp_unit(code_page, byte)), Some(byte), "{code_page}: {byte:#x}");
+            }
+        }
+        // MultiByteToWideChar(CP_OEMCP, "\x82") is é, not 1252's ‚.
+        assert_eq!(cp_to_wide(named_code_page(1), b"\x82"), [0x00E9]);
+        // Box drawing: ╔═╗ │ ░ █.
+        assert_eq!(cp_to_wide(437, b"\xC9\xCD\xBB\xB3\xB0\xDB"), [0x2554, 0x2550, 0x2557, 0x2502, 0x2591, 0x2588]);
+        assert_eq!(cp_to_wide(850, b"\x9D\xB5"), [0x00D8, 0x00C1], "850: Ø Á where 437 has ¥ ╡");
+        assert_eq!(cp_to_wide(437, b"\x9D\xB5"), [0x00A5, 0x2561]);
+        assert_eq!(cp_to_wide(852, b"\xA5\x88\xBE"), [0x0105, 0x0142, 0x017C], "852: ą ł ż");
+        assert_eq!(cp_to_wide(866, b"\x8F\xE0\xA8"), [0x041F, 0x0440, 0x0438], "866: При");
+        // WideCharToMultiByte back.
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+        assert_eq!(wide_to_multibyte(850, 0, &wide("Ø"), None), Ok((vec![0x9D], false)));
+        assert_eq!(wide_to_multibyte(named_code_page(1), 0, &wide("é╔═╗"), None), Ok((b"\x82\xC9\xCD\xBB".to_vec(), false)));
+        assert_eq!(wide_to_multibyte(852, 0, &wide("Żółw"), None), Ok((b"\xBD\xA2\x88w".to_vec(), false)));
+        // A character the code page lacks: the default character, "used",
+        // with no best fit (ż is no 'z' in 437, € no 0x80).
+        assert_eq!(wide_to_multibyte(437, 0, &wide("ż€"), None), Ok((b"??".to_vec(), true)));
+        assert_eq!(wide_to_multibyte(437, 0, &wide("ż"), Some(b'#')), Ok((b"#".to_vec(), true)));
+        // CharToOem and OemToChar.
+        assert_eq!(ansi_to_oem(b"caf\xE9 \x80"), b"caf\x82 ?");
+        assert_eq!(oem_to_ansi(b"caf\x82"), b"caf\xE9");
+        // The OEM code page of a language (LOCALE_IDEFAULTCODEPAGE).
+        assert_eq!(oem_code_page_of_language(0x0409), 437);
+        assert_eq!(oem_code_page_of_language(0x0809), 850, "English (United Kingdom)");
+        assert_eq!(oem_code_page_of_language(0x0407), 850, "German");
+        assert_eq!(oem_code_page_of_language(0x0415), 852, "Polish");
+        assert_eq!(oem_code_page_of_language(0x0419), 866, "Russian");
     }
 
     /// #696: a character typed under the Polish layout reaches an ANSI

@@ -844,13 +844,14 @@ pub fn dispatch(
         "BroadcastSystemMessage" => 1,
         "CallMsgFilterW" => 0,
         "CharToOemW" => {
-            let text = unicode::wide_to_ansi(&unicode::read_wstr(memory, args[0]));
+            // In the OEM code page (#787).
+            let text = unicode::wide_to_cp(unicode::OEMCP, &unicode::read_wstr(memory, args[0]));
             let _ = memory.write_bytes(args[1], &[text.as_slice(), &[0]].concat());
             1
         }
         "OemToCharW" => {
             let text = crate::win32::read_cstr(memory, args[0]);
-            unicode::write_wide(memory, args[1], &unicode::ansi_to_wide(&text), true);
+            unicode::write_wide(memory, args[1], &unicode::cp_to_wide(unicode::OEMCP, &text), true);
             1
         }
         "RegisterClipboardFormatW" => {
