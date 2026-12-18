@@ -3290,8 +3290,9 @@ mod tests {
 
     // ── #793: hooks in their own form ──
 
-    /// A module a hook for every thread is in.
-    const MODULE: u32 = 0x40_0000;
+    /// A module a hook for every thread is in: a DLL (USER32's handle;
+    /// Windows refuses the program's own EXE and what is no module, #835).
+    const MODULE: u32 = 0xBFF6_0000;
     const CBT_A: u32 = 0x40_5000;
     const CBT_W: u32 = 0x40_5100;
     const CWP_A: u32 = 0x40_5200;
@@ -3702,8 +3703,8 @@ mod tests {
         assert_eq!(errors(MODULE, me), thread_only);
         // A thread there is not: ERROR_INVALID_PARAMETER for each.
         assert_eq!(errors(0, 0x7FFF_FFF0), [87; 13]);
-        // (Every thread with a module: OTW makes each; what Windows does
-        // with a program's own module there is not settled, #835.)
+        // Every thread with a DLL's module: each (the program's own EXE
+        // and other handles: `user`'s tests, #835).
         assert_eq!(errors(MODULE, 0), [0; 13]);
         assert!(ctx.shared.borrow().gui.hooks.is_empty());
         // The W function the same.

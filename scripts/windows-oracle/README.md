@@ -19,6 +19,7 @@ compare with it.
 | `objctx.cpp` | COM's object contexts: CoGetContextToken and CoGetObjectContext outside an apartment, in single-threaded ones, in the multithreaded one (joined and implicit); the interfaces the context object answers, its AddRef and Release, IContextCallback::ContextCallback from inside the context (#466) | inline, in `crates/otw-win32-core/src/win32/nt6/objctx.rs`'s tests |
 | `textanalyzer.cpp` | what DirectWrite's IDWriteTextAnalyzer(1) answers for a few strings and `fonts/LiberationSans-Regular.ttf`: AnalyzeScript's runs and script numbers, AnalyzeBidi's explicit and resolved levels (with marks, embeddings, overrides, an isolate and paired brackets: #818), AnalyzeLineBreakpoints' conditions (of a whole text and a part of one), AnalyzeNumberSubstitution's sink calls, GetGlyphs' clusters, glyphs and shaping properties, the advances of GetGlyphPlacements and GetGdiCompatibleGlyphPlacements, GetScriptProperties, GetTextComplexity (#439) | inline, in `crates/otw-win32-dwrite/src/win32/dwrite/analyzer.rs`'s tests |
 | `oemfit.py` (Python, ctypes; no build) | WideCharToMultiByte of every BMP code point in code pages 437, 850, 852 and 866, with best fit and with WC_NO_BEST_FIT_CHARS (bytes, lpUsedDefaultChar), MultiByteToWideChar of every byte (plain, MB_USEGLYPHCHARS, MB_ERR_INVALID_CHARS), CharToOemA/W and OemToCharA/W, and each unit through a console screen buffer (WriteConsoleOutputCharacterW, ReadConsoleOutputCharacterA); `console-wide.txt`: what a double-width character takes of a screen buffer (the W and A reads of its cells, their attributes, ReadConsoleOutput, the cursor after WriteConsoleW, fills, the last column, writing over a half; #827; `OEMFIT_ONLY=console-wide` runs that alone); `meta.txt` names the Windows build and the run (#781) | not kept: `scripts/gen-oem-bestfit.py --dir out/oemfit` generates `crates/otw-win32-core/src/win32/unicode/oem_bestfit.rs` from it, after checking the plain mappings against `oem.rs` |
+| `hookmod.c` + `hookdll.c` (its hook DLL) | which module handles SetWindowsHookEx takes: each kind of hook for every thread, the calling thread and another one, with no module, the program's own EXE, a hook DLL, USER32, a DLL loaded as a data file and a handle that is no module's, the procedure in the EXE or in the DLL; which refusal comes first (no procedure, no such thread, no such module, no such kind) (#835) | inline, in `crates/otw-win32-core/src/win32/user.rs`'s `hook_refused` and its test |
 | `guests.py` | OTW's own guest programs from `binaries/guests` (WCTOMB, ARGV32, MIRROR, USP, HOOKS), run as their tests run them under OTW, each with a time limit: exit code and output, to compare with what the tests in `tests/` expect (#781) | not kept: differences are filed as issues |
 
 ## Running it
@@ -125,3 +126,14 @@ what the second printed. In the first, SetWindowsHookExA for every thread
 with the program's own module (`GetModuleHandleA(0)`) failed with
 ERROR_HOOK_NEEDS_HMOD for every kind but the low-level ones; that check
 is no longer in the program (#835).
+Runs 50318464717 and 50319092095 (2026-12-18, Windows Server 2025
+10.0.26100.34034, `cl /LD hookdll.c user32.lib`, `cl hookmod.c user32.lib`
+and the same again with `/link /FIXED /DYNAMICBASE:NO`, `hookdll.dll`
+copied to `hookdata.dll`, run as `hookmod.exe`, for x64 and x86
+(`ilammy/msvc-dev-cmd` with each `arch`), from a workflow of its own on
+branch `ci-835`): #835. A hook for every thread is refused with the
+program's own EXE as its module as with none (ERROR_HOOK_NEEDS_HMOD, but
+the low-level kinds), however the EXE is linked, and made with any loaded
+DLL (the hook DLL, USER32) wherever its procedure is; a handle that is no
+loaded module's (a data file's, a number) gives ERROR_MOD_NOT_FOUND
+before anything else; 64-bit and 32-bit the same.

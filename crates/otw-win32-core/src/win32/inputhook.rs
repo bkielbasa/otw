@@ -480,9 +480,9 @@ mod tests {
     }
 
     fn set_hook(ctx: &ApiContext, memory: &mut Hooks, kind: i32, proc_va: u32, thread: u32) -> u32 {
-        // (In a module: Windows refuses a hook for every thread without
-        // one, #825.)
-        call(ctx, memory, "SetWindowsHookExA", &[kind as u32, proc_va, 0x40_0000, thread])
+        // (In a DLL, USER32's handle: Windows refuses a hook for every
+        // thread without one, #825, or in the program's own EXE, #835.)
+        call(ctx, memory, "SetWindowsHookExA", &[kind as u32, proc_va, 0xBFF6_0000, thread])
     }
 
     fn u32_at(bytes: &[u8], at: usize) -> u32 {

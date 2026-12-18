@@ -2521,34 +2521,62 @@ fn send_hooked(
     result
 }
 
-/// Why SetWindowsHookEx refuses a hook of `kind` for `thread` (0: every
-/// thread) with `module`, called on thread `current`: the error, as
-/// Windows gives it (Server 2025 10.0.26100.34034, WCTOMB.EXE in the
-/// windows-oracle runs 50307884638 and 50309333321, each kind of hook
-/// from WH_MSGFILTER to WH_MOUSE_LL but the journal ones; #825):
+/// Why SetWindowsHookEx refuses a hook of `kind` with procedure `proc`
+/// for `thread` (0: every thread) with `module`, called on thread
+/// `current`: the error, as Windows gives it (Server 2025
+/// 10.0.26100.34034: WCTOMB.EXE in the windows-oracle runs 50307884638
+/// and 50309333321, #825, and scripts/windows-oracle/hookmod.c with its
+/// hook DLL in runs 50318464717 and 50319092095, 64-bit and 32-bit, #835;
+/// each kind of hook from WH_MSGFILTER to WH_MOUSE_LL but the journal
+/// ones). The first that holds:
+/// - a module handle that is no loaded module's (one loaded as a data
+///   file, a number): ERROR_MOD_NOT_FOUND, whatever the rest;
+/// - a kind there is not (below WH_MSGFILTER, above WH_MOUSE_LL; 8 is
+///   taken): ERROR_INVALID_HOOK_FILTER (measured only against the
+///   module's error, which comes first);
 /// - a thread there is not: ERROR_INVALID_PARAMETER;
-/// - WH_KEYBOARD_LL, WH_MOUSE_LL and WH_SYSMSGFILTER for one thread:
-///   ERROR_GLOBAL_ONLY_HOOK;
-/// - any other kind for every thread with no module:
-///   ERROR_HOOK_NEEDS_HMOD (the low-level ones need none: they are
-///   called in the thread that set them).
-///
-/// (There the program's own module was refused for every thread as no
-/// module is, which is not understood: OTW takes any module, #835.)
-fn hook_refused(ctx: &ApiContext, kind: i32, module: u32, thread: u32, current: u32) -> Option<u32> {
+/// - no procedure: ERROR_INVALID_FILTER_PROC;
+/// - for one thread (the calling one or another), WH_SYSMSGFILTER and
+///   the low-level ones, which are for every thread only:
+///   ERROR_GLOBAL_ONLY_HOOK; the others are made with any module or none;
+/// - for every thread, any other kind than the low-level ones (called in
+///   the thread that set them) with no module or with the program's own
+///   EXE: ERROR_HOOK_NEEDS_HMOD. Its procedure is to run in other
+///   programs, so its module must be a DLL: any loaded one is taken (the
+///   hook DLL, USER32), wherever the procedure is. The program's EXE is
+///   refused however it is linked (with relocations or at a fixed base).
+fn hook_refused(ctx: &ApiContext, kind: i32, proc: u32, module: u32, thread: u32, current: u32) -> Option<u32> {
     const WH_SYSMSGFILTER: i32 = 6;
     const ERROR_INVALID_PARAMETER: u32 = 87;
+    const ERROR_MOD_NOT_FOUND: u32 = 126;
+    const ERROR_INVALID_HOOK_FILTER: u32 = 1426;
+    const ERROR_INVALID_FILTER_PROC: u32 = 1427;
     const ERROR_HOOK_NEEDS_HMOD: u32 = 1428;
     const ERROR_GLOBAL_ONLY_HOOK: u32 = 1429;
     let low_level = matches!(kind, crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL);
+    let own_exe = module != 0 && module == ctx.image_base;
+    let loaded = own_exe
+        || ctx.modules.borrow().iter().any(|m| m.image_base == module)
+        || crate::win32::kernel32::process_module_name(ctx, module).is_some();
+    if module != 0 && !loaded {
+        return Some(ERROR_MOD_NOT_FOUND);
+    }
+    if !(-1..=crate::win32::llhook::WH_MOUSE_LL).contains(&kind) {
+        return Some(ERROR_INVALID_HOOK_FILTER);
+    }
     if thread != 0 {
         let exists = thread == current || crate::win32::tid::alive(thread) || crate::win32::sync::thread_exists(ctx, thread);
         if !exists {
             return Some(ERROR_INVALID_PARAMETER);
         }
+    }
+    if proc == 0 {
+        return Some(ERROR_INVALID_FILTER_PROC);
+    }
+    if thread != 0 {
         return (low_level || kind == WH_SYSMSGFILTER).then_some(ERROR_GLOBAL_ONLY_HOOK);
     }
-    (!low_level && module == 0).then_some(ERROR_HOOK_NEEDS_HMOD)
+    (!low_level && (module == 0 || own_exe)).then_some(ERROR_HOOK_NEEDS_HMOD)
 }
 
 /// Whether the calling thread's WH_CBT hooks refuse `code` (one returned
@@ -9459,7 +9487,7 @@ fn dispatch_call(
                 eprintln!("[hook] set {} proc={:#x} thread={}", a(0), args[1], args[3]);
             }
             // (kind, procedure, module, thread id: 0 for all threads)
-            if let Some(error) = hook_refused(ctx, a(0), args[2], args[3], memory.current_thread()) {
+            if let Some(error) = hook_refused(ctx, a(0), args[1], args[2], args[3], memory.current_thread()) {
                 ctx.shared.borrow_mut().last_error = error;
                 return ok(0);
             }
@@ -12555,6 +12583,77 @@ mod tests {
         threads.thread = 3;
         assert_eq!(timeout(&mut threads), Some(1));
         assert_eq!(threads.read_bytes(RESULT, 8).unwrap(), ANSWER_2.to_le_bytes());
+    }
+
+    /// #835: which module handles SetWindowsHookEx takes, as
+    /// scripts/windows-oracle/hookmod.c measured with a hook DLL on
+    /// Windows Server 2025 (10.0.26100.34034, windows-oracle runs
+    /// 50318464717 and 50319092095, 64-bit and 32-bit the same, the EXE
+    /// with relocations and at a fixed base the same), each kind from
+    /// WH_MSGFILTER to WH_MOUSE_LL but the journal ones, in its lines'
+    /// order. OTW made a hook for every thread with the program's own EXE
+    /// as its module, and with any number as its module.
+    #[test]
+    fn set_windows_hook_ex_takes_the_modules_windows_takes() {
+        const KINDS: [i32; 13] = [-1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14];
+        const EXE: u32 = 0x0040_0000;
+        const HOOK_DLL: u32 = 0x1000_0000;
+        const USER32: u32 = 0xBFF6_0000;
+        const BOGUS: u32 = 0x1234_0000;
+        const PROC: u32 = 0x0040_1000;
+        const NO_THREAD: u32 = 0x7FFF_FFF0;
+        let ctx = ApiContext { image_base: EXE, ..ApiContext::default() };
+        for (name, image_base) in [("HOOKMOD.EXE", EXE), ("HOOKDLL.DLL", HOOK_DLL)] {
+            ctx.modules.borrow_mut().push(crate::win32::LoadedModule { name: name.into(), image_base, size: 0x1000, ..Default::default() });
+        }
+        crate::win32::sync::new_thread_handle(&ctx, 2);
+        let errors = |module: u32, thread: u32, proc: u32| -> Vec<u32> { KINDS.iter().map(|&kind| hook_refused(&ctx, kind, proc, module, thread, 1).unwrap_or(0)).collect() };
+        let needs_module = [[1428; 11].as_slice(), &[0, 0]].concat();
+        let thread_only = [0, 0, 0, 0, 0, 1429, 0, 0, 0, 0, 0, 1429, 1429];
+        // Every thread: no module and the program's own EXE alike (only
+        // the low-level kinds); any loaded DLL, each kind.
+        assert_eq!(errors(0, 0, PROC), needs_module, "every-thread module=none");
+        assert_eq!(errors(EXE, 0, PROC), needs_module, "every-thread module=exe");
+        assert_eq!(errors(HOOK_DLL, 0, PROC), [0; 13], "every-thread module=dll");
+        assert_eq!(errors(USER32, 0, PROC), [0; 13], "every-thread module=user32");
+        // One thread, this or another: any module or none.
+        for thread in [1, 2] {
+            for module in [0, EXE, HOOK_DLL, USER32] {
+                assert_eq!(errors(module, thread, PROC), thread_only, "thread {thread} module {module:#x}");
+            }
+        }
+        // No module at that handle: ERROR_MOD_NOT_FOUND, before all else.
+        for (thread, proc) in [(0, PROC), (1, PROC), (2, PROC), (NO_THREAD, PROC), (0, 0), (1, 0)] {
+            assert_eq!(errors(BOGUS, thread, proc), [126; 13], "module=bogus thread {thread:#x} proc {proc:#x}");
+        }
+        assert_eq!(hook_refused(&ctx, 100, 0, BOGUS, NO_THREAD, 1), Some(126));
+        // A thread there is not: ERROR_INVALID_PARAMETER, with a procedure
+        // or none.
+        for (module, proc) in [(0, PROC), (EXE, PROC), (HOOK_DLL, PROC), (0, 0)] {
+            assert_eq!(errors(module, NO_THREAD, proc), [87; 13], "no-such-thread module {module:#x}");
+        }
+        // No procedure: ERROR_INVALID_FILTER_PROC, before the kind's own.
+        for (module, thread) in [(HOOK_DLL, 0), (0, 0), (EXE, 0), (0, 1)] {
+            assert_eq!(errors(module, thread, 0), [1427; 13], "proc=null module {module:#x} thread {thread}");
+        }
+        // Kinds there are not: ERROR_INVALID_HOOK_FILTER; 8 is taken.
+        for kind in [-2, 15, 100] {
+            assert_eq!(hook_refused(&ctx, kind, PROC, 0, 1, 1), Some(1426), "kind {kind}");
+            assert_eq!(hook_refused(&ctx, kind, PROC, HOOK_DLL, 0, 1), Some(1426), "kind {kind}");
+        }
+        assert_eq!(hook_refused(&ctx, 8, PROC, 0, 1, 1), None);
+        assert_eq!(hook_refused(&ctx, 8, PROC, HOOK_DLL, 0, 1), None);
+        // Through SetWindowsHookExA: no hook, and the error.
+        let mut memory = Sparse(Default::default(), 1);
+        let mut set = |module: u32| {
+            ctx.shared.borrow_mut().last_error = 0;
+            let hook = dispatch(&ctx, &mut memory, &ImportName::ByName("SetWindowsHookExA".into()), &[WH_CBT as u32, PROC, module, 0], 0).unwrap().value;
+            (hook != 0, ctx.shared.borrow().last_error)
+        };
+        assert_eq!(set(EXE), (false, 1428));
+        assert_eq!(set(BOGUS), (false, 126));
+        assert_eq!(set(HOOK_DLL), (true, 0));
+        assert_eq!(ctx.shared.borrow().gui.hooks.len(), 1);
     }
 
     #[test]
