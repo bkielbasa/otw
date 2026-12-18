@@ -702,8 +702,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetMenuItemRect" | "GetMenuBarInfo" => ok(0),
         "wsprintfW" | "wvsprintfW" => {
             // %s and %c are wide here and %S/%C narrow: swap them for the
-            // ANSI formatter.
-            let format: Vec<u8> = wide_text(memory, args[1]);
+            // formatter. The text is formatted in UTF-8, whole (#706: a
+            // path made with wsprintfW lost what the code page lacks).
+            let format: Vec<u8> = String::from_utf16_lossy(&unicode::read_wstr(memory, args[1])).into_bytes();
             let mut swapped = Vec::with_capacity(format.len());
             let mut in_spec = false;
             for &b in &format {
@@ -716,7 +717,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         _ => b,
                     };
                     swapped.push(mapped);
-                    if b.is_ascii_alphabetic() && !b"hlLIwq".contains(&b) || b == b'%' {
+                    if b.is_ascii_alphabetic() && !b"hlLIwq".contains(&b) || b == b'%' || !b.is_ascii() {
                         in_spec = false;
                     }
                     continue;
@@ -730,9 +731,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 args[2..].to_vec()
             };
-            let text = crate::win32::controls::format_printf(memory, &swapped, &values, None);
-            unicode::write_wide(memory, args[0], &unicode::ansi_to_wide(&text), true);
-            Some(ApiOutcome::new(text.len() as u32, if name == "wvsprintfW" { 3 } else { 0 }))
+            let text = crate::win32::controls::format_printf_text(memory, &swapped, &values, None, true);
+            let units: Vec<u16> = String::from_utf8_lossy(&text).encode_utf16().collect();
+            unicode::write_wide(memory, args[0], &units, true);
+            Some(ApiOutcome::new(units.len() as u32, if name == "wvsprintfW" { 3 } else { 0 }))
         }
         // The dialog is Unicode: the path comes back whole (#714).
         "GetOpenFileNameW" | "GetSaveFileNameW" => ok(crate::win32::filedlg::get_file_name(ctx, memory, args[0], name == "GetSaveFileNameW", true)),

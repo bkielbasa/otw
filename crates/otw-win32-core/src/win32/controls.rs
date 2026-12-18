@@ -5610,6 +5610,19 @@ pub fn format_printf(
     args: &[u32],
     va_list: Option<u32>,
 ) -> Vec<u8> {
+    format_printf_text(memory, format, args, va_list, false)
+}
+
+/// The same, in UTF-8 if `unicode` (wsprintfW's: its strings and
+/// characters whole, a narrow one's from the code page; widths and
+/// precisions in characters), else in the code page.
+pub fn format_printf_text(
+    memory: &mut dyn GuestMemory,
+    format: &[u8],
+    args: &[u32],
+    va_list: Option<u32>,
+    unicode: bool,
+) -> Vec<u8> {
     let mut out = Vec::new();
     let mut arg_index = 0usize;
     let mut va = va_list.unwrap_or(0);
@@ -5755,9 +5768,28 @@ pub fn format_printf(
                 }
                 s
             }
+            b'c' | b'C' if unicode => {
+                let value = next(memory);
+                let units = if wide || spec == b'C' { vec![value as u16] } else { crate::win32::unicode::ansi_to_wide(&[value as u8]) };
+                String::from_utf16_lossy(&units).into_bytes()
+            }
             b'c' | b'C' => {
                 let value = next(memory);
                 vec![if (wide || spec == b'C') && value > 0xFF { b'?' } else { value as u8 }]
+            }
+            b's' | b'S' if unicode => {
+                let ptr = next(memory);
+                let text = if ptr == 0 {
+                    "(null)".into()
+                } else if wide || spec == b'S' {
+                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, ptr))
+                } else {
+                    crate::win32::unicode::ansi_to_string(&read_cstr(memory, ptr))
+                };
+                match precision {
+                    Some(p) => text.chars().take(p).collect::<String>().into_bytes(),
+                    None => text.into_bytes(),
+                }
             }
             b's' | b'S' => {
                 let ptr = next(memory);
@@ -5800,8 +5832,9 @@ pub fn format_printf(
             }
             other => vec![b'%', other],
         };
-        if body.len() < width {
-            let pad = width - body.len();
+        let length = if unicode { String::from_utf8_lossy(&body).chars().count() } else { body.len() };
+        if length < width {
+            let pad = width - length;
             if left {
                 body.extend(std::iter::repeat_n(b' ', pad));
             } else if zero && !matches!(spec, b's' | b'c') {

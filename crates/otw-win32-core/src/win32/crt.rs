@@ -2820,6 +2820,20 @@ mod unicode_paths {
     }
 
     #[test]
+    fn wsprintfw_makes_a_path_of_any_characters() {
+        // A program building a path with wsprintfW (IDLIST, #706): the
+        // emoji and the Japanese came out as '?'.
+        both(|mut p| {
+            let (format, folder, name) = (p.wide(ARG, "%s\\%s|%-4s|%.2s|%c%S"), p.wide(ARG2, "C:\\Zażółć 漢字"), p.wide(ARG2 + 0x100, "gęś 🐢.txt"));
+            let (short, narrow) = (p.wide(ARG2 + 0x200, "ż"), p.ansi(ARG2 + 0x300, b"caf\xe9"));
+            let length = p.call("USER32.dll", "wsprintfW", &[OUT, format, folder, name, short, name, 0x0142, narrow, 0]);
+            let expected = "C:\\Zażółć 漢字\\gęś 🐢.txt|ż   |gę|łcafé";
+            assert_eq!(p.read_wide(OUT), expected);
+            assert_eq!(length, expected.encode_utf16().count() as u32);
+        });
+    }
+
+    #[test]
     fn names_match_in_any_case_of_any_letter() {
         use crate::win32::kernel32::wildcard_match;
         assert!(otw_fs::filesystem::same_name("ŻÓŁW.TXT", "żółw.txt"));
