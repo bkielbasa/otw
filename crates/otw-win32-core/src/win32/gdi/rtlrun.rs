@@ -102,7 +102,7 @@ pub fn simple(units: &[u16]) -> bool {
 
 /// Each character's level in a right-to-left paragraph: 1 right to
 /// left, 2 left to right (letters, numbers).
-fn levels(units: &[u16]) -> Vec<u8> {
+pub fn levels(units: &[u16]) -> Vec<u8> {
     use Class::*;
     let n = units.len();
     let mut types: Vec<Class> = units.iter().map(|&u| class(u)).collect();

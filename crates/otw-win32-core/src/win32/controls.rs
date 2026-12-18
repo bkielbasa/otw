@@ -1216,6 +1216,9 @@ pub(crate) struct EditFont {
     /// what EC_USEFONTINFO's margins come from.
     pub(crate) average: i32,
     pub(crate) truetype: bool,
+    /// A TrueType font's least left and right side bearings
+    /// (GetCharWidthInfo's), which its margins are no wider than.
+    pub(crate) bearings: (i32, i32),
     face: &'static gfx::FontFace,
     /// The TrueType font, for the characters the code page lacks (#668).
     font: Option<crate::win32::ttfont::Font>,
@@ -1249,8 +1252,9 @@ impl EditFont {
         // TrueType font GDI realizes for its LOGFONT (by pitch: Arial,
         // Courier New), as a font linked to it.
         let is_truetype = truetype.is_some();
+        let bearings = truetype.as_ref().map_or((0, 0), |font| font.min_side_bearings());
         let font = truetype.or_else(|| crate::win32::ttfont::Font::realize(&shared.ttfont, &shared.gdi.font(handle)));
-        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: is_truetype, face, font }
+        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: is_truetype, bearings, face, font }
     }
 
     /// Where the pen goes after a byte: a tab to eight spaces.
@@ -1380,27 +1384,56 @@ fn edit_font(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) 
     EditFont::of(shared, w.font)
 }
 
-/// An edit control's left and right margins: EM_SETMARGINS's, else a
-/// pixel either side.
+/// How far an edit control's border keeps its formatting rectangle from
+/// its client area's edges: a pixel inside a client edge
+/// (WS_EX_CLIENTEDGE), two inside the WS_BORDER line it draws in its own
+/// client area (`ControlState::border`), nothing with neither. Windows
+/// (#862: Server 2022 and 2025, runs 50366315121 and 50367855888), an
+/// edit made 150 x 24 in the System font: none, client 150 x 24,
+/// EM_GETRECT 0 0 150 16; WS_BORDER, client 150 x 24, 2 2 148 18;
+/// WS_EX_CLIENTEDGE (with or without WS_BORDER), 1 1 145 17 of 146 x 20
+/// (1 1 143 17 of 144 x 18); WS_EX_STATICEDGE 0 0 148 16.
+fn edit_inset(w: &crate::win32::GuestWindow) -> i32 {
+    const WS_EX_CLIENTEDGE: u32 = 0x200;
+    if w.ex_style & WS_EX_CLIENTEDGE != 0 {
+        1
+    } else if w.control.border {
+        2
+    } else {
+        0
+    }
+}
+
+/// An edit control's margins as EM_GETMARGINS says them: EM_SETMARGINS's
+/// or its TrueType font's, else none.
+fn edit_set_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
+    w.control.margins.unwrap_or((0, 0))
+}
+
+/// How far an edit control's formatting rectangle is from its client
+/// area's left and right edges: its border's inset and its margin.
 fn edit_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
-    w.control.margins.unwrap_or((1, 1))
+    let (inset, (left, right)) = (edit_inset(w), edit_set_margins(w));
+    (inset + left, inset + right)
 }
 
 /// Where an edit control's text starts down its client area, the top of
 /// its formatting rectangle (EM_GETRECT), single-line or multiline: at
-/// the top; a pixel down inside a border (WS_EX_CLIENTEDGE or
-/// WS_BORDER) when the client area has room for a line and a pixel
-/// above and below it. As Windows' edit does (#844: Server 2022 and
-/// 2025, run 50324295889): in the System font, 16 high, a client-edged
-/// field with a client area 20 or 36 high has its text and caret at
-/// y 1, one 14 or 17 high at 0, one with no border at 0. (Windows' own
-/// WS_BORDER edit keeps the border in its client area and says 2 there:
-/// the same place.) The text is not centred in a tall field.
+/// the top; the border's inset down (`edit_inset`: 1 or 2) when the
+/// client area has room for a line and the inset above and below it.
+/// As Windows' edit does (#844: Server 2022 and 2025, run 50324295889):
+/// in the System font, 16 high, a client-edged field with a client area
+/// 20 or 36 high has its text and caret at y 1, one 14 or 17 high at 0,
+/// one with no border at 0. A WS_BORDER one 20 or 24 high at 2, one 19
+/// or 17 high at 0 (#862: run 50366315121). The text is not centred in
+/// a tall field.
 fn edit_text_top(w: &crate::win32::GuestWindow, client_height: i32, line_height: i32) -> i32 {
-    const WS_BORDER: u32 = 0x0080_0000;
-    const WS_EX_CLIENTEDGE: u32 = 0x200;
-    let bordered = w.ex_style & WS_EX_CLIENTEDGE != 0 || w.style & WS_BORDER != 0;
-    i32::from(bordered && client_height >= line_height + 2)
+    let inset = edit_inset(w);
+    if client_height >= line_height + 2 * inset {
+        inset
+    } else {
+        0
+    }
 }
 
 /// How an edit places a line narrower than its field: ES_CENTER (1),
@@ -1416,17 +1449,40 @@ fn edit_align(style: u32, ex_style: u32) -> u32 {
     }
 }
 
-/// The margins EC_USEFONTINFO gives an edit control in this font, as
-/// Windows does: half the average character width either side for a
-/// TrueType font (none for a raster one), unless the control is too
-/// narrow for them and two characters.
-fn font_margins(font: &EditFont, client_width: i32) -> Option<(i32, i32)> {
+/// The margins a TrueType font gives an edit control (WM_SETFONT, and
+/// EM_SETMARGINS's EC_USEFONTINFO), as Windows does; None for a raster
+/// font, which gives none. Each side's is how far the font's glyphs
+/// reach past their cells there (its least side bearing, when negative:
+/// `EditFont::bearings`), half the average character width (of a-z and
+/// A-Z) at most. A control whose formatting rectangle (`room` wide
+/// between its borders; 0: not known) is narrower than "'**'" and the
+/// two margins keeps the margins it has (`current`).
+///
+/// Measured (#862: Windows Server 2022 and 2025, run 50367855888; the
+/// bearings are gdi32's GetCharWidthInfo's): Arial at 16 pixels,
+/// bearings -11 and -11, average 9: 4 and 4; at 12, 24 and 40: 3, 7
+/// and 11. Courier New at 13, bearings -2 and -1: 2 and 1; at 24, -3
+/// and -2: 3 and 2. Consolas at 13, -6 and -3, average 7: 3 and 3.
+/// Georgia at 16, -3 and -3, average 9: 3 and 3. Microsoft Sans Serif
+/// and Lucida Console, bearings 0: none. Arial at 16 ("'**'" 18 wide)
+/// in a client-edged control with a client area 28 wide: 4 and 4; one
+/// 27 wide or less: none (it had none). One 150 wide made 24 wide and
+/// given the font again keeps 4 and 4.
+fn font_margins(font: &EditFont, room: i32, current: (i32, i32)) -> Option<(i32, i32)> {
     if !font.truetype {
         return None;
     }
-    let side = font.average / 2;
-    let width = if client_width > 0 { client_width } else { 80 };
-    (width >= 2 * side + 2 * font.average).then_some((side, side))
+    let half = font.average / 2;
+    let side = |bearing: i32| if bearing < 0 { (-bearing).min(half) } else { 0 };
+    let (left, right) = (side(font.bearings.0), side(font.bearings.1));
+    let least = 2 * font.advance(b'\'') + 2 * font.advance(b'*') + left + right;
+    Some(if room > 0 && room < least { current } else { (left, right) })
+}
+
+/// The width of an edit control's client area between its borders'
+/// insets: what `font_margins` needs room in.
+fn edit_room(w: &crate::win32::GuestWindow) -> i32 {
+    client_size(w).0 - 2 * edit_inset(w)
 }
 
 /// The lines an edit control shows: one for a single-line control; a
@@ -1518,7 +1574,50 @@ impl EditLayout {
         let index = index.min(self.display.len());
         let row = line_of(&self.lines, index);
         let start = self.lines[row].0.min(index);
-        (self.line_x(row) + self.font.units_width(&self.units, start, index), self.y + (row as i32 - self.scroll_line as i32) * self.font.height)
+        let index = index.min(self.lines[row].1.max(start));
+        let y = self.y + (row as i32 - self.scroll_line as i32) * self.font.height;
+        if let Some(order) = self.visual(row) {
+            // A right-to-left paragraph's reordered line: the line's
+            // first character's leading edge, else the trailing edge of
+            // the character before (a right-to-left one's leading edge
+            // is its right). Windows, #862 (run 50366315121), Arial -16
+            // from x 5: "(abc)" has its characters at 41, 36, 19, 28
+            // and 36; "12 abc" at 35, 44, 53, 31, 14, 23; "abc!?" at 19,
+            // 28, 37, 45, 14.
+            let (line_start, line_end) = self.lines[row];
+            let (wanted, leading) = if index <= line_start { (line_start, true) } else { (index.min(line_end) - 1, false) };
+            let mut pen = self.line_x(row);
+            for (at, _, rtl) in order {
+                let advance = self.font.unit_advance(&self.units, at);
+                if at == wanted {
+                    return (if leading != rtl { pen } else { pen + advance }, y);
+                }
+                pen += advance;
+            }
+        }
+        (self.line_x(row) + self.font.units_width(&self.units, start, index), y)
+    }
+
+    /// Line `row` of a right-to-left paragraph (WS_EX_RTLREADING) as it
+    /// shows, left to right: each place's character index, the unit
+    /// drawn there (a bracket in a right-to-left run mirrored) and
+    /// whether it reads right to left. None when the line shows in its
+    /// own order: a left-to-right paragraph, letters and digits alone,
+    /// or text with characters from U+0590 on (the language pack's).
+    /// (#862: `gdi::rtlrun`, the order TextOut gives such text.)
+    fn visual(&self, row: usize) -> Option<Vec<(usize, u16, bool)>> {
+        use crate::win32::gdi::rtlrun;
+        if !self.rtl_reading {
+            return None;
+        }
+        let &(start, end) = self.lines.get(row)?;
+        let units = self.units.get(start..end)?;
+        if !rtlrun::simple(units) {
+            return None;
+        }
+        let order = rtlrun::visual(units)?;
+        let levels = rtlrun::levels(units);
+        Some(order.into_iter().map(|(at, unit)| (start + at, unit, levels.get(at).is_some_and(|level| level % 2 == 1))).collect())
     }
 
     /// The character nearest a client point (the one whose left half or
@@ -1544,6 +1643,35 @@ impl EditLayout {
                 return (start, row);
             }
         }
+        if let Some(order) = self.visual(row) {
+            // A reordered line: each character's own half nearer its
+            // leading edge is the character, the other the next one. A
+            // right-to-left character has the pixels after its left
+            // edge up to its right edge, a left-to-right one those from
+            // its left edge to before its right; the pixel between a
+            // left-to-right character and a right-to-left one after it
+            // is the first one's end. Windows, #862 (run 50366315121),
+            // "(abc)" in Arial -16, shown ")abc(" from x 5 with "c" at
+            // 28..36 and "(" at 36..41: 5 from 0, 4 from 8, 1 from 11,
+            // 2 from 15, 3 from 24, 4 from 32 (36 too), 1 from 37, 0
+            // from 39.
+            let mut cells = Vec::with_capacity(order.len());
+            for (at, _, rtl) in order {
+                let advance = self.font.unit_advance(&self.units, at);
+                cells.push((at, rtl, pen, pen + advance));
+                pen += advance;
+            }
+            if let Some(&(at, _, left, right)) = cells.iter().find(|c| c.1 && x > c.2 && x <= c.3) {
+                return (if right - x < (right - left + 1) / 2 { at } else { at + 1 }, row);
+            }
+            if let Some(&(at, _, left, right)) = cells.iter().find(|c| !c.1 && x >= c.2 && x < c.3) {
+                return (if x < left + (right - left + 1) / 2 { at } else { at + 1 }, row);
+            }
+            // (On an edge that is nobody's: the end of the character
+            // that ends there, else of the line's first.)
+            let before = cells.iter().find(|c| !c.1 && c.3 == x).or(cells.first());
+            return (before.map_or(end, |c| c.0 + 1), row);
+        }
         for index in start..end {
             let advance = self.font.unit_advance(&self.units, index);
             // (A character 7 wide at 17 is hit to 20 and the next from
@@ -1559,9 +1687,13 @@ impl EditLayout {
 
 /// The row of `lines` holding byte `index`.
 fn line_of(lines: &[(usize, usize)], index: usize) -> usize {
+    // (An index between two lines, a line break's second character, is
+    // of the line it ends: Windows' edit says the place of the "\n" of
+    // "ab.\r\ncd!" is the first line's end, #862, run 50366315121.)
     lines
         .iter()
         .position(|(s, e)| index >= *s && index <= *e)
+        .or_else(|| lines.iter().rposition(|(s, _)| index >= *s))
         .unwrap_or(lines.len().saturating_sub(1))
 }
 
@@ -1625,16 +1757,24 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
         if y > ch {
             break;
         }
+        // (The line's characters in the order they show: a
+        // right-to-left paragraph's reordered, #862.)
+        let cells: Vec<(usize, u16)> = match layout.visual(row) {
+            Some(order) => order.into_iter().map(|(at, unit, _)| (at, unit)).collect(),
+            None => (start..end).map(|at| (at, units[at])).collect(),
+        };
+        let is_selected = |at: usize| focused && at >= selection_start && at < selection_end;
         let mut x = layout.line_x(row);
-        let mut index = start;
-        while index < end {
-            let selected = focused && index >= selection_start && index < selection_end;
-            let mut stop = index;
-            while stop < end && (focused && stop >= selection_start && stop < selection_end) == selected {
+        let mut index = 0;
+        while index < cells.len() {
+            let selected = is_selected(cells[index].0);
+            let (mut stop, mut width, mut text) = (index, 0, Vec::new());
+            while stop < cells.len() && is_selected(cells[stop].0) == selected {
+                width += font.unit_advance(units, cells[stop].0);
+                text.push(cells[stop].1);
                 stop += 1;
             }
-            let width = font.units_width(units, index, stop);
-            runs.push((x, y, units[index..stop].to_vec(), if selected { sys_color(14) } else { text_rgb }, selected));
+            runs.push((x, y, text, if selected { sys_color(14) } else { text_rgb }, selected));
             x += width;
             index = stop;
         }
@@ -1643,6 +1783,14 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(device, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+        if window.control.border {
+            // (Its WS_BORDER line, which it draws in its client area:
+            // #862.)
+            let frame = gfx::Fill::Solid(sys_color(6));
+            for (left, top, right, bottom) in [(0, 0, cw, 1), (0, ch - 1, cw, ch), (0, 0, 1, ch), (cw - 1, 0, cw, ch)] {
+                target.fill_rect(dctx.rect(left, top, right, bottom), &frame, gfx::R2_COPYPEN, (0, 0), dctx.mono);
+            }
+        }
         for (x, y, run, rgb, selected) in &runs {
             // (In a mirrored window a line ends at the mirrored point, its
             // characters left to right, as ExtTextOut draws it, its
@@ -2385,9 +2533,14 @@ fn edit_window_proc(
                 let Some(w) = shared.gui.window(hwnd) else {
                     return 0;
                 };
-                let current = edit_margins(w);
-                let default = font_margins(&edit_font(&shared, w), client_size(w).0).unwrap_or((1, 1));
-                let (flags, left, right) = if wparam & 0xFFFF == 0xFFFF { (3, 0xFFFF, 0xFFFF) } else { (wparam, lparam & 0xFFFF, lparam >> 16) };
+                // (#862, Windows Server 2022 and 2025, run 50366315121:
+                // a raster font's EC_USEFONTINFO margin is none, a
+                // TrueType one's `font_margins`; EC_USEFONTINFO as wParam
+                // is both flags, the widths still lParam's: with 0 there
+                // Arial's 4 and 4 become 0 and 0.)
+                let current = edit_set_margins(w);
+                let default = font_margins(&edit_font(&shared, w), edit_room(w), current).unwrap_or((0, 0));
+                let (flags, left, right) = (wparam, lparam & 0xFFFF, lparam >> 16);
                 let side = |flag: u32, value: u32, current: i32, default: i32| match (flags & flag != 0, value) {
                     (false, _) => current,
                     (true, 0xFFFF) => default,
@@ -2404,7 +2557,7 @@ fn edit_window_proc(
         }
         // EM_GETMARGINS: MAKELONG(left, right).
         0x00D4 => ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| {
-            let (left, right) = edit_margins(w);
+            let (left, right) = edit_set_margins(w);
             make_long(left, right)
         }),
         // EM_POSFROMCHAR: the character's top-left in the client area,
@@ -2446,7 +2599,7 @@ fn edit_window_proc(
                 // (A multiline one's ends with its last whole line; a
                 // single-line one's with its line, or the client area.)
                 let lines = if layout.multiline { ((ch - 2 * layout.y) / layout.font.height.max(1)).max(1) } else { 1 };
-                Rect::new(left, layout.y, cw - right, (layout.y + lines * layout.font.height).min(ch.max(layout.y)))
+                Rect::new(left, layout.y, cw - right, (layout.y + lines * layout.font.height).min((ch - layout.y).max(layout.y)))
             };
             if lparam != 0 {
                 let _ = gdi::write_rect(memory, lparam, rect);
@@ -2569,15 +2722,19 @@ fn edit_window_proc(
             edit_replace(ctx, memory, hwnd, &[], true);
             0
         }
-        // WM_SETFONT: the font's margins (EC_USEFONTINFO), as Windows
-        // sets them with a new font.
+        // WM_SETFONT: a TrueType font's margins (`font_margins`), as
+        // Windows sets them with a new font; a raster font leaves the
+        // margins as they are (#862, run 50366315121: Arial -24's 7 and
+        // 7 stay when the System font is set after it).
         WM_SETFONT => {
             {
                 let mut shared = ctx.shared.borrow_mut();
-                let margins = shared.gui.window(hwnd).and_then(|w| font_margins(&EditFont::of(&shared, wparam), client_size(w).0));
+                let margins = shared.gui.window(hwnd).and_then(|w| font_margins(&EditFont::of(&shared, wparam), edit_room(w), edit_set_margins(w)));
                 if let Some(w) = shared.gui.window_mut(hwnd) {
                     w.font = wparam;
-                    w.control.margins = margins;
+                    if margins.is_some() {
+                        w.control.margins = margins;
+                    }
                 }
             }
             edit_sync_scroll(ctx, hwnd);
@@ -3091,6 +3248,25 @@ fn list_message(
             }
         }
         0x01A1 => ctx.shared.borrow().gui.window(hwnd).map(|w| lb_item_height(w) as u32)?,
+        // LB_GETITEMRECT: the item's row across the client area (#859:
+        // 0 0 129 16 for the first of a list 129 wide inside its bar;
+        // run 50364178613).
+        0x0198 => {
+            let rect = {
+                let shared = ctx.shared.borrow();
+                let w = shared.gui.window(hwnd)?;
+                if wparam as usize >= w.control.items.len() {
+                    return Some(err);
+                }
+                let height = lb_item_height(w);
+                let top = (wparam as i32 - w.control.top) * height;
+                Rect::new(0, top, client_size(w).0, top + height)
+            };
+            if lparam != 0 {
+                let _ = gdi::write_rect(memory, lparam, rect);
+            }
+            1
+        }
         // LB_SETITEMHEIGHT: (index, height); a fixed-height list's items
         // are all that high.
         0x01A0 => {
@@ -3248,25 +3424,6 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     crate::win32::unicode::write_wide(memory, va, &units, true);
                 } else {
                     let _ = write_cstr(memory, va, &crate::win32::unicode::ansi_per_unit(&units));
-        // LB_GETITEMRECT: the item's row across the client area (#859:
-        // 0 0 129 16 for the first of a list 129 wide inside its bar;
-        // run 50364178613).
-        0x0198 => {
-            let rect = {
-                let shared = ctx.shared.borrow();
-                let w = shared.gui.window(hwnd)?;
-                if wparam as usize >= w.control.items.len() {
-                    return Some(err);
-                }
-                let height = lb_item_height(w);
-                let top = (wparam as i32 - w.control.top) * height;
-                Rect::new(0, top, client_size(w).0, top + height)
-            };
-            if lparam != 0 {
-                let _ = gdi::write_rect(memory, lparam, rect);
-            }
-            1
-        }
                 }
             }
             1
@@ -4083,6 +4240,9 @@ fn scrollbar_proc(
             if let Some(window) = window {
                 let (cw, ch) = client_size(&window);
                 let (min, max, pos, page) = window.scroll[0];
+                // (A size box, SBS_SIZEBOX or SBS_SIZEGRIP, is the corner
+                // between two bars with its grip: #859.)
+                let size_box = window.style & (user::scrollinfo::SBS_SIZEBOX | user::scrollinfo::SBS_SIZEGRIP) != 0;
                 with_client(ctx, hwnd, |p| {
                     if size_box {
                         let area = Rect::new(0, 0, cw, ch);
@@ -4142,6 +4302,11 @@ fn scrollbar_proc(
             let along = if vertical { hi(lparam) } else { lo(lparam) };
             let (min, max, pos, page) = window.scroll[0];
             let arrow = user::SCROLL_SIZE.min(length / 2);
+            // (An arrow EnableScrollBar disabled scrolls nothing, #859.)
+            let disabled = window.scroll_disabled[0];
+            if disabled == user::ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {
+                return 0;
+            }
             let code = if along < arrow {
                 0
             } else if along >= length - arrow {
@@ -4246,9 +4411,6 @@ pub(crate) fn rich_edit_proc(
                 w.props.retain(|(name, _)| name != RICH_BACKGROUND);
                 if let Some(color) = color {
                     w.props.push((RICH_BACKGROUND.into(), color));
-                // (A size box, SBS_SIZEBOX or SBS_SIZEGRIP, is the corner
-                // between two bars with its grip: #859.)
-                let size_box = window.style & (user::scrollinfo::SBS_SIZEBOX | user::scrollinfo::SBS_SIZEGRIP) != 0;
                 }
                 previous
             });
@@ -4302,11 +4464,6 @@ fn streamed_text(format: u32, data: Vec<u8>) -> Vec<u8> {
 /// colour and style tables and `{\* ...}` destinations skipped.
 pub fn rtf_text(rtf: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-            // (An arrow EnableScrollBar disabled scrolls nothing, #859.)
-            let disabled = window.scroll_disabled[0];
-            if disabled == user::ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {
-                return 0;
-            }
     let mut skip_depth: Option<usize> = None;
     let mut depth = 0usize;
     let mut i = 0;
@@ -6569,10 +6726,20 @@ mod tests {
         ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(lf))
     }
 
+    /// Takes `edit_with_font`'s client edge off: an edit with no border,
+    /// its client area the same size.
+    fn no_border(ctx: &ApiContext, hwnd: u32) {
+        let mut shared = ctx.shared.borrow_mut();
+        let w = shared.gui.window_mut(hwnd).unwrap();
+        (w.ex_style, w.width, w.height) = (w.ex_style & !0x200, w.width - 4, w.height - 4);
+    }
+
     /// An edit control of this style and size, given `font` with WM_SETFONT.
     fn edit_with_font(ctx: &ApiContext, memory: &mut Sparse, style: u32, width: i32, height: i32, font: u32, text: &[u8]) -> u32 {
         let hwnd = 0x240 + 4 * ctx.shared.borrow().gui.windows.len() as u32;
-        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Edit".into(), style, width, height, ..Default::default() });
+        // (WS_EX_CLIENTEDGE, as the edits Windows was measured with: a
+        // client area `width` by `height` inside the edge.)
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Edit".into(), style, ex_style: 0x200, width: width + 4, height: height + 4, ..Default::default() });
         if font != 0 {
             edit_proc(ctx, memory, hwnd, WM_SETFONT, font, 0);
         }
@@ -6623,7 +6790,7 @@ mod tests {
         let hit = |memory: &mut Sparse, hwnd: u32, x: i32| edit_proc(&ctx, memory, hwnd, 0x00D7, 0, make_long(x, 8)) & 0xFFFF;
         // (ES_LEFT: WS_EX_RIGHT alone puts the text at the right.)
         let rtl = edit_with_font(&ctx, &mut memory, 0x80, 146, 20, 0, b"abcdef");
-        ctx.shared.borrow_mut().gui.window_mut(rtl).unwrap().ex_style = 0x3000;
+        ctx.shared.borrow_mut().gui.window_mut(rtl).unwrap().ex_style |= 0x3000;
         assert_eq!((edit_align(0, 0x1000), edit_align(1, 0x1000), edit_align(0, 0x2000), edit_align(2, 0)), (2, 1, 0, 2));
         let firsts = |memory: &mut Sparse, hwnd: u32| {
             let mut seen = vec![(0, hit(memory, hwnd, 0))];
@@ -6641,7 +6808,7 @@ mod tests {
         // Past the text's right: its start. (ES_LEFT, the text at 1..44;
         // in Arial at 93..141 Windows answers 6 at 141 and 0 at 142.)
         let alone = edit_with_font(&ctx, &mut memory, 0x80, 146, 20, 0, b"abcdef");
-        ctx.shared.borrow_mut().gui.window_mut(alone).unwrap().ex_style = 0x2000;
+        ctx.shared.borrow_mut().gui.window_mut(alone).unwrap().ex_style |= 0x2000;
         assert_eq!((hit(&mut memory, alone, 0), hit(&mut memory, alone, 1), hit(&mut memory, alone, 44), hit(&mut memory, alone, 45)), (6, 0, 6, 0));
     }
 
@@ -7329,6 +7496,26 @@ mod tests {
         assert_eq!(kept(&ctx, edit), "Gęślą \u{2019}");
     }
 
+    /// #862 (Windows Server 2022 and 2025, run 50366315121): an edit
+    /// made with WS_BORDER drops the style (50000080 of 50800080) and
+    /// keeps its whole window as its client area, 150 x 24, drawing the
+    /// border there; with WS_EX_CLIENTEDGE too it keeps the style and
+    /// the border is the window's (a client area 144 x 18).
+    #[test]
+    fn an_edit_made_with_ws_border_draws_it_in_its_client_area() {
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let mut make = |ex_style: u32| {
+            let params = CreateParams { class: "Edit".into(), style: WS_CHILD | 0x0080_0080, ex_style, parent: 0x20, width: 150, height: 24, ..CreateParams::default() };
+            let hwnd = user::create_window(&ctx, &mut memory, params);
+            let shared = ctx.shared.borrow();
+            let w = shared.gui.window(hwnd).unwrap();
+            (w.style & 0x0080_0000 != 0, w.control.border, client_size(w))
+        };
+        assert_eq!(make(0), (false, true, (150, 24)));
+        assert_eq!(make(0x200), (true, false, (144, 18)));
+    }
+
     /// #678: a Unicode edit's EM_GETHANDLE buffer holds its text as
     /// UTF-16, and EM_SETHANDLE takes UTF-16; an ANSI edit's holds its
     /// bytes, as before.
@@ -7443,18 +7630,27 @@ mod tests {
     #[test]
     fn an_edits_text_starts_at_the_top_a_pixel_down_inside_a_border_with_room() {
         let edit = |style: u32, ex_style: u32| crate::win32::GuestWindow { style, ex_style, ..Default::default() };
-        let (edge, border) = (edit(0, 0x200), edit(0x0080_0000, 0));
+        // (A WS_BORDER edit dropped the style and draws the line in its
+        // client area: #862.)
+        let (edge, mut border) = (edit(0, 0x200), edit(0, 0));
+        border.control.border = true;
         // WS_EX_CLIENTEDGE: client areas 20 and 36 high, then 14, 17, 18.
         assert_eq!(edit_text_top(&edge, 20, 16), 1);
         assert_eq!(edit_text_top(&edge, 36, 16), 1, "not centred in a tall field");
         assert_eq!(edit_text_top(&edge, 14, 16), 0);
         assert_eq!(edit_text_top(&edge, 17, 16), 0);
         assert_eq!(edit_text_top(&edge, 18, 16), 1);
-        // WS_BORDER 24, 20 and 18 high (Windows' client area includes
-        // the border there and says 2, 2 and 0): 22, 18 and 16 inside.
-        assert_eq!(edit_text_top(&border, 22, 16), 1);
-        assert_eq!(edit_text_top(&border, 18, 16), 1);
-        assert_eq!(edit_text_top(&border, 16, 16), 0);
+        // WS_BORDER 24, 20, 19 and 17 high (its client area includes the
+        // border): 2, 2, 0 and 0 (#862: run 50366315121).
+        assert_eq!(edit_text_top(&border, 24, 16), 2);
+        assert_eq!(edit_text_top(&border, 20, 16), 2);
+        assert_eq!(edit_text_top(&border, 19, 16), 0);
+        assert_eq!(edit_text_top(&border, 17, 16), 0);
+        // With WS_EX_CLIENTEDGE too the border is the window's: 1.
+        let mut both = edit(0x0080_0000, 0x200);
+        assert_eq!(edit_text_top(&both, 18, 16), 1);
+        both.control.border = true;
+        assert_eq!((edit_inset(&both), edit_inset(&border), edit_inset(&edge), edit_inset(&edit(0, 0x0002_0000))), (1, 2, 1, 0), "the client edge first; WS_EX_STATICEDGE none");
         // No border.
         assert_eq!(edit_text_top(&edit(0, 0), 24, 16), 0);
         // Multiline alike: 1 inside the edge, 0 with no border.
@@ -7473,6 +7669,7 @@ mod tests {
         let mut memory = Sparse::default();
         let Some((handle, font)) = dejavu(&ctx) else { return };
         let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 300, 200, handle, b"Wil\r\nmm");
+        no_border(&ctx, hwnd);
         let send = |memory: &mut Sparse, msg: u32, wparam: u32, lparam: u32| edit_proc(&ctx, memory, hwnd, msg, wparam, lparam);
         // DejaVu Sans at 16 pixels: W 16, i 4, l 4, m 16; a-z A-Z average 9.
         let advance = |c: char| font.char_advance(c as u32);
@@ -7533,6 +7730,172 @@ mod tests {
         assert_eq!(ctx.shared.borrow().gui.window(tall).unwrap().control.scroll_line, 2, "line 5 at the bottom of three");
     }
 
+    /// The formatting rectangle (EM_GETRECT) of an edit 150 wide in the
+    /// System font, 16 high, by its border, and where its characters 0
+    /// and 3 of "abcdef" are, as Windows' (#862: Server 2022 and 2025,
+    /// run 50366315121).
+    #[test]
+    fn an_edits_formatting_rectangle_is_inside_its_border() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        // (style, ex style, its own WS_BORDER line, window height) and
+        // Windows' EM_GETRECT and x of characters 0 and 3.
+        let cases: [((u32, u32, bool, i32), [i32; 4], (i32, i32)); 9] = [
+            ((0x80, 0, false, 24), [0, 0, 150, 16], (0, 23)),
+            ((0x4, 0, false, 60), [0, 0, 150, 48], (0, 23)),
+            ((0x80, 0, true, 24), [2, 2, 148, 18], (2, 25)),
+            ((0x80, 0, true, 20), [2, 2, 148, 18], (2, 25)),
+            ((0x80, 0, true, 19), [2, 0, 148, 16], (2, 25)),
+            ((0x80, 0, true, 17), [2, 0, 148, 16], (2, 25)),
+            ((0x4, 0, true, 60), [2, 2, 148, 50], (2, 25)),
+            // WS_EX_CLIENTEDGE, made 154 x 24: a client area 150 x 20.
+            ((0x80, 0x200, false, 24), [1, 1, 149, 17], (1, 24)),
+            // WS_EX_STATICEDGE, made 152 x 24: 150 x 22.
+            ((0x80, 0x0002_0000, false, 24), [0, 0, 150, 16], (0, 23)),
+        ];
+        for (index, ((style, ex_style, border, height), rect, (first, fourth))) in cases.into_iter().enumerate() {
+            let hwnd = 0x400 + 4 * index as u32;
+            let edge = match ex_style {
+                0x200 => 4,
+                0 => 0,
+                _ => 2,
+            };
+            let mut window = crate::win32::GuestWindow { hwnd, class: "Edit".into(), style, ex_style, width: 150 + edge, height, ..Default::default() };
+            window.control.border = border;
+            ctx.shared.borrow_mut().gui.windows.push(window);
+            assert_eq!(client_size(ctx.shared.borrow().gui.window(hwnd).unwrap()).0, 150, "case {index}");
+            let _ = memory.write_bytes(0x3000, b"abcdef\0");
+            edit_proc(&ctx, &mut memory, hwnd, WM_SETTEXT, 0, 0x3000);
+            edit_proc(&ctx, &mut memory, hwnd, 0x00B2, 0, 0x5000);
+            let bytes = memory.read_bytes(0x5000, 16).unwrap();
+            let got: Vec<i32> = bytes.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            assert_eq!(got, rect, "case {index}");
+            let x = |memory: &mut Sparse, at: u32| edit_proc(&ctx, memory, hwnd, 0x00D6, at, 0) as u16 as i16 as i32;
+            assert_eq!((x(&mut memory, 0), x(&mut memory, 3)), (first, fourth), "case {index}");
+            assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), 0, "case {index}: no margins");
+        }
+    }
+
+    /// #862 (Windows Server 2022 and 2025, run 50367855888): a TrueType
+    /// font's margins are its least side bearings (when negative), half
+    /// the average character width at most; a raster font gives none; a
+    /// control narrower than "'**'" and the margins keeps what it has.
+    #[test]
+    fn a_truetype_fonts_margins_are_its_side_bearings_up_to_half_a_character() {
+        let ctx = ApiContext::default();
+        let system = || EditFont::of(&ctx.shared.borrow(), 0);
+        assert_eq!(font_margins(&system(), 0, (5, 9)), None, "a raster font");
+        let font = |average: i32, bearings: (i32, i32)| EditFont { truetype: true, average, bearings, ..system() };
+        // Arial -16, -12, -24, -40; Courier New -13, -24; Consolas -13;
+        // Verdana -11; Georgia -16; Microsoft Sans Serif -11.
+        for (average, bearings, margins) in [
+            (9, (-11, -11), (4, 4)),
+            (7, (-8, -8), (3, 3)),
+            (14, (-16, -17), (7, 7)),
+            (23, (-27, -28), (11, 11)),
+            (8, (-2, -1), (2, 1)),
+            (14, (-3, -2), (3, 2)),
+            (7, (-6, -3), (3, 3)),
+            (7, (-6, -4), (3, 3)),
+            (9, (-3, -3), (3, 3)),
+            (6, (0, 0), (0, 0)),
+        ] {
+            assert_eq!(font_margins(&font(average, bearings), 0, (0, 0)), Some(margins), "average {average}, bearings {bearings:?}");
+        }
+        // Arial -16 ("'**'" 18 wide there): 26 between the borders is
+        // room for 4 and 4, 25 is not.
+        let arial = font(9, (-11, -11));
+        let quoted = 2 * arial.advance(b'\'') + 2 * arial.advance(b'*');
+        assert_eq!(font_margins(&arial, quoted + 8, (0, 0)), Some((4, 4)));
+        assert_eq!(font_margins(&arial, quoted + 7, (0, 0)), Some((0, 0)), "too narrow: the margins it had");
+        assert_eq!(font_margins(&arial, quoted + 7, (4, 4)), Some((4, 4)));
+    }
+
+    /// #862 (run 50366315121): EM_SETMARGINS in the System font: one side
+    /// alone; EC_USEFONTINFO gives a raster font's, none; WM_SETFONT of a
+    /// raster font leaves the margins as they are.
+    #[test]
+    fn a_raster_fonts_edit_has_the_margins_it_is_given() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x80, 146, 20, 0, b"abcdef");
+        let state = |memory: &mut Sparse| {
+            edit_proc(&ctx, memory, hwnd, 0x00B2, 0, 0x5000);
+            let bytes = memory.read_bytes(0x5000, 16).unwrap();
+            let rect: Vec<i32> = bytes.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let margins = edit_proc(&ctx, memory, hwnd, 0x00D4, 0, 0);
+            ((margins & 0xFFFF, margins >> 16), (rect[0], rect[1], rect[2], rect[3]))
+        };
+        assert_eq!(state(&mut memory), ((0, 0), (1, 1, 145, 17)));
+        edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 1, make_long(5, 9));
+        assert_eq!(state(&mut memory), ((5, 0), (6, 1, 145, 17)));
+        edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(0xFFFF, 0xFFFF));
+        assert_eq!(state(&mut memory), ((0, 0), (1, 1, 145, 17)));
+        edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(5, 9));
+        assert_eq!(state(&mut memory), ((5, 9), (6, 1, 136, 17)));
+        edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 2, make_long(7, 3));
+        assert_eq!(state(&mut memory), ((5, 3), (6, 1, 142, 17)));
+        let raster = font_handle(&ctx, "MS Sans Serif", -11);
+        edit_proc(&ctx, &mut memory, hwnd, WM_SETFONT, raster, 0);
+        assert_eq!(state(&mut memory).0, (5, 3), "a raster font leaves them");
+    }
+
+    /// #862 (run 50366315121): a right-to-left reading edit's line is
+    /// laid out as a right-to-left paragraph. Windows, the System font,
+    /// WS_EX_CLIENTEDGE | WS_EX_RTLREADING, "abcde.": the full stop is
+    /// at the line's left, 1..5, and the letters after it, so
+    /// EM_POSFROMCHAR 0..5 says 5, 13, 21, 28, 36, 44 and
+    /// EM_CHARFROMPOS 6 at x 0, 5 at 4, 0 at 6, 1 at 9, 2 at 17, 3 at
+    /// 25, 4 at 32, 5 at 40 and 0 at 45. "(abc)" shows ")abc(" (Arial:
+    /// its characters at 41, 36, 19, 28, 36 from x 5): character 0 at
+    /// the line's right end, 1 and 4 a bracket's width left of it.
+    #[test]
+    fn an_rtl_reading_edit_orders_its_line_as_a_right_to_left_paragraph() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let rtl_edit = |memory: &mut Sparse, text: &[u8]| {
+            let hwnd = edit_with_font(&ctx, memory, 0x80, 146, 20, 0, text);
+            ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().ex_style |= 0x2000;
+            hwnd
+        };
+        let x = |memory: &mut Sparse, hwnd: u32, at: u32| edit_proc(&ctx, memory, hwnd, 0x00D6, at, 0) as u16 as i16 as i32;
+        let hit = |memory: &mut Sparse, hwnd: u32, x: i32| edit_proc(&ctx, memory, hwnd, 0x00D7, 0, make_long(x, 8)) & 0xFFFF;
+        let stop = rtl_edit(&mut memory, b"abcde.");
+        assert_eq!((0..6).map(|at| x(&mut memory, stop, at)).collect::<Vec<_>>(), [5, 13, 21, 28, 36, 44]);
+        assert_eq!([0, 4, 6, 9, 17, 25, 32, 40, 45].map(|at| hit(&mut memory, stop, at)), [6, 5, 0, 1, 2, 3, 4, 5, 0]);
+        // (The full stop has the pixels after 1 up to 5: Windows turns
+        // to 5 at 4 and to 0 at 6.)
+        assert_eq!([1, 3, 5, 44].map(|at| hit(&mut memory, stop, at)), [6, 6, 5, 5]);
+        let font = EditFont::of(&ctx.shared.borrow(), 0);
+        let (bracket, letters) = (font.advance(b'('), font.width(b"abc"));
+        let brackets = rtl_edit(&mut memory, b"(abc)");
+        let end = 1 + 2 * bracket + letters;
+        assert_eq!((0..5).map(|at| x(&mut memory, brackets, at)).collect::<Vec<_>>(), [end, end - bracket, 1 + bracket + font.advance(b'a'), 1 + bracket + font.width(b"ab"), end - bracket]);
+        // (The pixel between "c" and the bracket after it is c's end, 4,
+        // as Windows' 36; the line's right edge is the bracket's, 0.)
+        assert_eq!((hit(&mut memory, brackets, 0), hit(&mut memory, brackets, end), hit(&mut memory, brackets, end - bracket), hit(&mut memory, brackets, end - bracket + 1), hit(&mut memory, brackets, bracket)), (5, 0, 4, 1, 4));
+        // A line break's characters are at their line's end, the left:
+        // Windows' "ab.\r\ncd!" has 3 and 4 at x 5 of the first line.
+        let lines = rtl_edit(&mut memory, b"");
+        ctx.shared.borrow_mut().gui.window_mut(lines).unwrap().style |= 0x4;
+        let _ = memory.write_bytes(0x3000, b"ab.\r\ncd!\0");
+        edit_proc(&ctx, &mut memory, lines, WM_SETTEXT, 0, 0x3000);
+        let place = |memory: &mut Sparse, at: u32| {
+            let at = edit_proc(&ctx, memory, lines, 0x00D6, at, 0);
+            (at as u16 as i16 as i32, (at >> 16) as u16 as i16 as i32)
+        };
+        let stop_width = font.advance(b'.');
+        assert_eq!([0, 2, 3, 4].map(|at| place(&mut memory, at)), [(1 + stop_width, 1), (1 + stop_width + font.width(b"ab"), 1), (1, 1), (1, 1)]);
+        assert_eq!(place(&mut memory, 5), (1 + font.advance(b'!'), 1 + font.height));
+        // Numbers before letters swap: "12 abc" shows "abc 12".
+        let numbers = rtl_edit(&mut memory, b"12 abc");
+        assert_eq!(x(&mut memory, numbers, 0), 1 + letters + font.advance(b' '));
+        assert_eq!(x(&mut memory, numbers, 4), 1 + font.advance(b'a'));
+        // Letters and what is between them stay: "ab, cd".
+        let plain = rtl_edit(&mut memory, b"ab, cd");
+        assert_eq!((0..6).map(|at| x(&mut memory, plain, at)).collect::<Vec<_>>(), (0..6).map(|at| 1 + font.width(&b"ab, cd"[..at])).collect::<Vec<_>>());
+    }
+
     /// #481: EM_SETMARGINS sets either margin or both (EC_USEFONTINFO:
     /// the font's); a raster font (MS Sans Serif) or none keeps OTW's
     /// bitmap face and its pixel either side.
@@ -7546,30 +7909,35 @@ mod tests {
         let font = EditFont::of(&ctx.shared.borrow(), raster);
         assert!(!font.truetype);
         assert_eq!((font.width(b"Wil"), font.height), (face.text_width(b"Wil"), face.height));
-        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(1, 1));
+        // (No margins of its own: the pixel is the client edge's, #862.)
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(0, 0));
         let x = |memory: &mut Sparse| edit_proc(&ctx, memory, hwnd, 0x00D6, 2, 0) as u16 as i32;
         assert_eq!(x(&mut memory), 1 + face.text_width(b"Wi"));
         // EC_LEFTMARGIN alone.
         edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 1, make_long(6, 9));
-        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(6, 1));
-        assert_eq!(x(&mut memory), 6 + face.text_width(b"Wi"));
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(6, 0));
+        assert_eq!(x(&mut memory), 1 + 6 + face.text_width(b"Wi"));
         edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(4, 9));
         assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(4, 9));
         // EM_GETRECT: inside the margins.
         edit_proc(&ctx, &mut memory, hwnd, 0x00B2, 0, 0x5000);
         let rect = memory.read_bytes(0x5000, 16).unwrap();
         let rect: Vec<i32> = rect.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-        assert_eq!((rect[0], rect[2]), (4, 200 - 9));
+        assert_eq!((rect[0], rect[2]), (1 + 4, 200 - 1 - 9));
         if let Some((handle, font)) = dejavu(&ctx) {
-            // EC_USEFONTINFO for both: half the average width.
+            // EC_USEFONTINFO for both: the font's margins (which
+            // WM_SETFONT gave it too).
             edit_proc(&ctx, &mut memory, hwnd, WM_SETFONT, handle, 0);
+            let edit_font = EditFont::of(&ctx.shared.borrow(), handle);
+            let sides = font_margins(&edit_font, 0, (0, 0)).unwrap();
+            assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(sides.0, sides.1));
             edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(0, 0));
+            edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(0xFFFF, 0xFFFF));
+            assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(sides.0, sides.1));
+            assert_eq!(x(&mut memory), 1 + sides.0 + font.ansi_width(b"Wi"));
+            // EC_USEFONTINFO as wParam: both flags, lParam's widths.
             edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 0xFFFF, 0);
-            let side = EditFont::of(&ctx.shared.borrow(), handle).average / 2;
-            assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(side, side));
-            assert_eq!(x(&mut memory), side + font.ansi_width(b"Wi"));
-            // A control too narrow for them and two characters has none.
-            assert_eq!(font_margins(&EditFont::of(&ctx.shared.borrow(), handle), 20), None);
+            assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(0, 0));
         }
         // No font: the System font, a bitmap face too (#549).
         assert!(!EditFont::of(&ctx.shared.borrow(), 0).truetype);
@@ -7665,6 +8033,7 @@ mod tests {
         let mut memory = Sparse::default();
         let Some((handle, font)) = dejavu(&ctx) else { return };
         let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 80, 30, handle, b"W");
+        no_border(&ctx, hwnd);
         ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
             w.control.caret = 1;

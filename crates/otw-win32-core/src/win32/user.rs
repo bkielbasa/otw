@@ -3894,6 +3894,14 @@ pub fn create_window(
         }
         let ex_style = crate::win32::gdi::mirror::inherited_ex_style(ex_style, style, shared.gui.window(parent_hwnd).map(|p| p.ex_style));
         let (style, ex_style) = if is_edit { rtl::edit_styles(style, ex_style) } else { (style, ex_style) };
+        // An edit made with WS_BORDER and no client edge has no border
+        // of the window's: it drops the style, its client area is the
+        // whole window, and it draws the line itself (#862: Windows'
+        // says style 50000080 and a client area 150 x 24 for one made
+        // 150 x 24 with WS_BORDER; with WS_EX_CLIENTEDGE too it keeps
+        // the style, 50800080, and has 144 x 18. Run 50366315121.)
+        let edit_border = is_edit && style & WS_CAPTION == WS_BORDER && ex_style & WS_EX_CLIENTEDGE == 0;
+        let style = if edit_border { style & !WS_BORDER } else { style };
         // The title as UTF-16: a template's, or CreateWindowExW's whole
         // (#668, #677).
         let title_units = params.title_wide.clone().or_else(|| match &shared.gui.wide_arg {
@@ -3938,6 +3946,7 @@ pub fn create_window(
                     _ => Vec::new(),
                 },
                 code_page: if is_edit && !params.wide { input_code_page } else { 0 },
+                border: edit_border,
                 ..Default::default()
             },
             wide_created: params.wide,
@@ -4432,15 +4441,6 @@ pub fn destroy_window(
         if child {
             invalidate_parent_area(&mut ctx.shared.borrow_mut().gui, parent, rect);
         }
-    }
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        if shared.gui.capture == hwnd {
-            shared.gui.capture = 0;
-        }
-    }
-    // The clipboard's owner renders what it promised (WM_RENDERALLFORMATS)
-    // before its WM_DESTROY, as on Windows.
         let device = {
             let shared = ctx.shared.borrow();
             shared.gui.window(hwnd).map(|w| (rtl::device_left(&shared.gui, w), w.y, w.width, w.height))
@@ -4485,6 +4485,15 @@ pub fn destroy_window(
     }
     if !is_window(ctx, hwnd) {
         return true;
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if shared.gui.capture == hwnd {
+            shared.gui.capture = 0;
+        }
+    }
+    // The clipboard's owner renders what it promised (WM_RENDERALLFORMATS)
+    // before its WM_DESTROY, as on Windows.
     crate::win32::clipboard::window_destroyed(ctx, memory, hwnd);
     send(ctx, memory, hwnd, WM_DESTROY, 0, 0);
     // Destroy children bottom-up after the parent saw WM_DESTROY.
@@ -4738,6 +4747,10 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
         }
         _ => {}
     }
+    // Shown and activated (not by SW_SHOWNA and its like).
+    let already_active = !child && ctx.shared.borrow().gui.active_hwnd == hwnd;
+    let activating = show && !child && !matches!(cmd, 4 | 7 | 8) && !(already_active && !was_visible);
+    let mut activated = false;
     if show != was_visible {
         // (ShowWindow's alone: SetWindowPos's SWP_SHOWWINDOW and
         // SWP_HIDEWINDOW send no WM_SHOWWINDOW. #860: run 50366315121.)
@@ -4745,22 +4758,18 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
             send(ctx, memory, hwnd, WM_SHOWWINDOW, show as u32, 0);
         }
         let wp = if tell { scratch(ctx, 48) } else { 0 };
+        // (A hidden window that is the active one already, as a dialog
+        // made hidden is, is shown as a child is: 0x0057 and 0x1857.)
+        let flags = show_flags(child || (show && already_active), show, if show { activating } else { already_active });
         if tell {
             let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
             for (index, value) in [hwnd, 0, 0, 0, 0, 0, flags].iter().enumerate() {
                 view.set(memory, index, *value);
             }
             send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
-    // Shown and activated (not by SW_SHOWNA and its like).
-    let already_active = !child && ctx.shared.borrow().gui.active_hwnd == hwnd;
-    let activating = show && !child && !matches!(cmd, 4 | 7 | 8) && !(already_active && !was_visible);
-    let mut activated = false;
         }
         {
             let mut shared = ctx.shared.borrow_mut();
-        // (A hidden window that is the active one already, as a dialog
-        // made hidden is, is shown as a child is: 0x0057 and 0x1857.)
-        let flags = show_flags(child || (show && already_active), show, if show { activating } else { already_active });
             if let Some(window) = shared.gui.window_mut(hwnd) {
                 window.visible = show;
             }
@@ -4772,14 +4781,6 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
             shared.gui.mark_dirty();
         }
         if tell {
-            let device = {
-                let shared = ctx.shared.borrow();
-                shared.gui.window(hwnd).map(|w| (rtl::device_left(&shared.gui, w), w.y, w.width, w.height))
-            };
-            if let Some((x, y, w, h)) = device {
-                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
-                let changed = changed_flags(if raised { flags } else { flags | 0x4 }, false, false);
-                for (index, value) in [hwnd, 0, x as u32, y as u32, w as u32, h as u32, changed].iter().enumerate() {
             // A top-level window is activated before its
             // WM_WINDOWPOSCHANGED: the window that was active is told,
             // then this one gets a second WM_WINDOWPOSCHANGING (0x0003)
@@ -4805,6 +4806,14 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                 // sets the focus in its WM_INITDIALOG.)
                 activate(ctx, memory, hwnd, 1);
             }
+            let device = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).map(|w| (rtl::device_left(&shared.gui, w), w.y, w.width, w.height))
+            };
+            if let Some((x, y, w, h)) = device {
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+                let changed = changed_flags(if raised { flags } else { flags | 0x4 }, false, false);
+                for (index, value) in [hwnd, 0, x as u32, y as u32, w as u32, h as u32, changed].iter().enumerate() {
                     view.set(memory, index, *value);
                 }
                 send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
@@ -4946,15 +4955,6 @@ pub fn flash_window(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
 
 /// Activate a top-level window: z-order, WM_NCACTIVATE, WM_ACTIVATE, focus.
 pub fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: u32) {
-    let top = {
-        let shared = ctx.shared.borrow();
-        shared.gui.top_level_for(hwnd)
-    };
-    let Some(top) = top else {
-        return;
-    };
-    let previous = ctx.shared.borrow().gui.active_hwnd;
-    // A WH_CBT hook may keep it from being activated (HCBT_ACTIVATE, #793):
     activate_told(ctx, memory, hwnd, how, PosTold::Nothing);
 }
 
@@ -4974,6 +4974,15 @@ pub enum PosTold {
 
 /// [`activate`], with the window position messages of `told`.
 pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: u32, told: PosTold) {
+    let top = {
+        let shared = ctx.shared.borrow();
+        shared.gui.top_level_for(hwnd)
+    };
+    let Some(top) = top else {
+        return;
+    };
+    let previous = ctx.shared.borrow().gui.active_hwnd;
+    // A WH_CBT hook may keep it from being activated (HCBT_ACTIVATE, #793):
     // CBTACTIVATESTRUCT (whether by a click, the window active now).
     if previous != top && hooked(ctx, memory, WH_CBT) {
         let cbt = scratch(ctx, 16);
@@ -5045,15 +5054,6 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         send(ctx, memory, previous, WM_NCACTIVATE, 0, 0);
         send(ctx, memory, previous, WM_ACTIVATE, 0, top);
     }
-    ctx.shared.borrow_mut().gui.active_hwnd = top;
-    if previous == 0 {
-        send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);
-    }
-    send(ctx, memory, top, WM_NCACTIVATE, 1, 0);
-    let minimized = ctx
-        .shared
-        .borrow()
-        .gui
     if told != PosTold::Nothing {
         let wp = scratch(ctx, 48);
         let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
@@ -5073,6 +5073,15 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             return;
         }
     }
+    ctx.shared.borrow_mut().gui.active_hwnd = top;
+    if previous == 0 {
+        send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);
+    }
+    send(ctx, memory, top, WM_NCACTIVATE, 1, 0);
+    let minimized = ctx
+        .shared
+        .borrow()
+        .gui
         .window(top)
         .map(|w| w.minimized)
         .unwrap_or(false);
@@ -8385,6 +8394,11 @@ fn scroll_track(
     };
     let arrow = SCROLL_SIZE.min(length / 2);
     let thumb = scroll_thumb(length, min, max, pos, page);
+    // (An arrow EnableScrollBar disabled scrolls nothing, and a bar with
+    // both disabled nothing at all, #859.)
+    if disabled == ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {
+        return;
+    }
     let code = if along < arrow {
         0 // SB_LINEUP
     } else if along >= length - arrow {
@@ -8394,11 +8408,6 @@ fn scroll_track(
             2
         } else if along >= start + size {
             3
-    // (An arrow EnableScrollBar disabled scrolls nothing, and a bar with
-    // both disabled nothing at all, #859.)
-    if disabled == ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {
-        return;
-    }
         } else {
             5 // SB_THUMBTRACK
         }
@@ -14384,15 +14393,6 @@ mod tests {
         assert_eq!((changed_flags(0x4, true, false), changed_flags(0x4, false, true), changed_flags(0x27, false, false)), (0x805, 0x1006, 0x1827));
     }
 
-    const FRAME_WINDOW: u32 = 0x00CF_0000;
-
-    fn framed_window(ctx: &ApiContext) {
-        let mut shared = ctx.shared.borrow_mut();
-        shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "MozillaWindowClass".into(), style: FRAME_WINDOW, wndproc: PROGRAM_PROC, visible: true, x: 50, y: 40, width: 800, height: 600, ..Default::default() });
-        shared.gui.active_hwnd = 0x10;
-    }
-
-    /// The messages of `sent` that `minimize_and_restore` tests look at.
     /// A program whose window procedure hands every message to
     /// DefWindowProc and records the ones #860 is about: (window,
     /// message, wParam's low word or WINDOWPOS's flags).
@@ -14668,6 +14668,15 @@ mod tests {
         );
     }
 
+    const FRAME_WINDOW: u32 = 0x00CF_0000;
+
+    fn framed_window(ctx: &ApiContext) {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "MozillaWindowClass".into(), style: FRAME_WINDOW, wndproc: PROGRAM_PROC, visible: true, x: 50, y: 40, width: 800, height: 600, ..Default::default() });
+        shared.gui.active_hwnd = 0x10;
+    }
+
+    /// The messages of `sent` that `minimize_and_restore` tests look at.
     fn window_state_messages(sent: &[(u32, u32, u32, (bool, bool), u32)]) -> Vec<(u32, u32, (bool, bool))> {
         sent.iter()
             .filter(|m| matches!(m.1, WM_QUERYOPEN | WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED | WM_SIZE | WM_SYSCOMMAND))

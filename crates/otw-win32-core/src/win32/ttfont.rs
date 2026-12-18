@@ -382,6 +382,17 @@ impl Font {
         glyph
     }
 
+    /// The least left and right side bearings of the font's glyphs in
+    /// pixels (hhea's minLeftSideBearing and minRightSideBearing), as
+    /// gdi32's GetCharWidthInfo says them: Arial's at 16 pixels -11 and
+    /// -11, at 24 -16 and -17, at 40 -27 and -28 (#862: Windows Server
+    /// 2022 and 2025, run 50367855888). An edit control's margins come
+    /// from them.
+    pub fn min_side_bearings(&self) -> (i32, i32) {
+        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
+        (self.sx(hhea(12)), self.sx(hhea(14)))
+    }
+
     /// TEXTMETRIC's values.
     pub fn text_metrics(&self) -> TextMetrics {
         let (ascent_units, descent_units) = self.win_metrics();

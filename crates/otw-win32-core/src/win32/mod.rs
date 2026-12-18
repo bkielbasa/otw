@@ -692,8 +692,12 @@ pub struct ControlState {
     pub anchor: usize,
     pub scroll_line: i32,
     /// EDIT: its left and right margins (EM_SETMARGINS, or a TrueType
-    /// WM_SETFONT font's); None: OTW's pixel either side.
+    /// WM_SETFONT font's); None: none.
     pub margins: Option<(i32, i32)>,
+    /// EDIT: made with WS_BORDER (and no WS_EX_CLIENTEDGE), it dropped
+    /// the style and draws the border itself, inside its client area
+    /// (#862).
+    pub border: bool,
     /// LISTBOX / COMBOBOX items with their item data, and their text as
     /// UTF-16 when it says more than its ANSI form (a unit for each of
     /// its bytes; empty: the ANSI text is all), #677.
