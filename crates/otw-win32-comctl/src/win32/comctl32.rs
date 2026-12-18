@@ -862,6 +862,12 @@ const LVIS_FOCUSED: u32 = 0x1;
 const LVIS_SELECTED: u32 = 0x2;
 const LVIS_STATEIMAGEMASK: u32 = 0xF000;
 const LVN_ITEMCHANGED: u32 = -101i32 as u32;
+/// An item dragged with the left or the right button (#741).
+const LVN_BEGINDRAG: u32 = -109i32 as u32;
+const LVN_BEGINRDRAG: u32 = -111i32 as u32;
+const LVS_SINGLESEL: u32 = 0x4;
+const MK_SHIFT: u32 = 0x4;
+const MK_CONTROL: u32 = 0x8;
 const NM_CLICK: u32 = -2i32 as u32;
 const NM_DBLCLK: u32 = -3i32 as u32;
 const NM_RETURN: u32 = -4i32 as u32;
@@ -1109,6 +1115,9 @@ pub struct ListView {
     /// An LVM_SORTITEMS(EX) calling the program (#712): another one
     /// meanwhile fails.
     sorting: bool,
+    /// The selection mark (LVM_GETSELECTIONMARK): where a Shift click's
+    /// range starts (#743).
+    mark: Option<usize>,
 }
 
 /// A label edited in place (LVM_EDITLABEL): its Edit control and item;
@@ -1136,6 +1145,7 @@ impl ListView {
         if let Some((item, _)) = &mut self.slow_click {
             *item = new(*item);
         }
+        self.mark = self.mark.map(&new);
     }
 }
 
@@ -1359,11 +1369,57 @@ fn list_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: 
     notify_list(ctx, memory, hwnd, code, item, 0, new_state, old_state);
 }
 
+/// NM_CLICK, NM_DBLCLK, NM_RCLICK (an NMITEMACTIVATE), LVN_BEGINDRAG
+/// and LVN_BEGINRDRAG (an NMLISTVIEW) of item `item` (-1: none) at
+/// client point `at` (ptAction); the parent's answer.
+fn notify_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, at: (i32, i32)) -> u32 {
+    notify_list_at(ctx, memory, hwnd, code, item, 0, 0, 0, at)
+}
+
+/// What a press in the list is on.
+enum Pressed {
+    Item(usize),
+    Nothing,
+    /// The report view's scroll bar, which stepped or paged.
+    Scrolled,
+}
+
+/// The item under client point (x, y) pressed; in report view the
+/// scroll bar's arrows step and its track pages.
+fn pressed_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32) -> Pressed {
+    let view = view_of(ctx, hwnd);
+    if view != LVS_REPORT {
+        return icon_item_at(ctx, memory, hwnd, view, x, y).map_or(Pressed::Nothing, Pressed::Item);
+    }
+    let header = header_height(ctx, hwnd);
+    let row_height = row_height(ctx, hwnd);
+    let (width, _) = client_size(ctx, hwnd);
+    let rows = visible_rows(ctx, hwnd);
+    let (top, total) = with_list(ctx, hwnd, |list| (list.top, list.items.len()));
+    if total > rows && x >= width - crate::win32::user::SCROLL_SIZE {
+        // The scroll bar: arrows step, the track pages.
+        let step: isize = if y < header + 16 { -1 } else if y > header + (rows as i32 * row_height) - 16 { 1 } else if y < header + (rows as i32 * row_height) / 2 { -(rows as isize) } else { rows as isize };
+        with_list(ctx, hwnd, |list| list.top = (list.top as isize + step).clamp(0, (total - rows) as isize) as usize);
+        invalidate_control(ctx, hwnd);
+        return Pressed::Scrolled;
+    }
+    if y < header {
+        return Pressed::Scrolled;
+    }
+    let index = top + ((y - header) / row_height) as usize;
+    if index >= total { Pressed::Nothing } else { Pressed::Item(index) }
+}
+
 /// WM_NOTIFY with an NMLISTVIEW of item `item` (-1: none) and subitem
 /// `sub` (LVN_COLUMNCLICK's column), in the process's layout; the
 /// parent's answer.
 #[allow(clippy::too_many_arguments)]
 fn notify_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32) -> u32 {
+    notify_list_at(ctx, memory, hwnd, code, item, sub, new_state, old_state, (0, 0))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32, at: (i32, i32)) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
         None => return 0,
@@ -1381,7 +1437,7 @@ fn notify_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: 
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMLISTVIEW, block);
     let changed = if code == LVN_ITEMCHANGED { 8 } else { 0 };
-    for (index, value) in [(0, hwnd), (1, id), (2, code), (4, item as u32), (5, sub), (6, new_state), (7, old_state), (8, changed), (11, lparam)] {
+    for (index, value) in [(0, hwnd), (1, id), (2, code), (4, item as u32), (5, sub), (6, new_state), (7, old_state), (8, changed), (9, at.0 as u32), (10, at.1 as u32), (11, lparam)] {
         view.set(memory, index, value);
     }
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
@@ -1411,39 +1467,157 @@ fn list_key_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key:
     ctx.shared.borrow_mut().heap.free(block);
 }
 
-/// Change an item's state bits, notifying the parent.
-fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32) {
-    let change = with_list(ctx, hwnd, |list| {
-        // Selecting one item clears the others (single selection).
+/// Change rows' state bits, notifying the parent of each row that
+/// changed, in order: (row, state, mask).
+fn set_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, wanted: &[(usize, u32, u32)]) {
+    let changes = with_list(ctx, hwnd, |list| {
         let mut changes = Vec::new();
-        if mask & state & LVIS_SELECTED != 0 {
-            for (i, old) in list.items.states() {
-                if i != index && old & (LVIS_SELECTED | LVIS_FOCUSED) != 0 {
-                    let new = old & !(LVIS_SELECTED | LVIS_FOCUSED);
-                    list.items.set_state(i, new);
-                    changes.push((i, new, old));
+        for &(index, state, mask) in wanted {
+            if let Some(old) = list.items.state(index) {
+                let new = (old & !mask) | (state & mask);
+                if new != old {
+                    list.items.set_state(index, new);
+                    changes.push((index, new, old));
                 }
-            }
-        }
-        if let Some(old) = list.items.state(index) {
-            let new = (old & !mask) | (state & mask);
-            list.items.set_state(index, new);
-            if new != old {
-                changes.push((index, new, old));
             }
         }
         changes
     });
-    for (index, new, old) in change {
+    for (index, new, old) in changes {
         list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, index as i32, new, old);
     }
     invalidate_control(ctx, hwnd);
 }
 
+/// The rows other than `keep` with any of the `bits`, those bits cleared.
+fn others_cleared(list: &ListView, keep: impl Fn(usize) -> bool, bits: u32) -> Vec<(usize, u32, u32)> {
+    list.items.states().into_iter().filter(|&(i, s)| !keep(i) && s & bits != 0).map(|(i, _)| (i, 0, bits)).collect()
+}
+
+fn single_selection(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SINGLESEL != 0)
+}
+
+/// Change an item's state bits (LVM_SETITEMSTATE's), notifying the
+/// parent. Only that item changes, as on Windows (#744): selecting it
+/// adds it to the selection, but for an LVS_SINGLESEL list's; focusing it
+/// takes the focus from the item that had it (one item has the focus),
+/// and the first item focused is the selection mark when there is none.
+fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32) {
+    let single = single_selection(ctx, hwnd);
+    let wanted = with_list(ctx, hwnd, |list| {
+        if list.items.state(index).is_none() {
+            return Vec::new();
+        }
+        let set = state & mask;
+        let clear = (if set & LVIS_SELECTED != 0 && single { LVIS_SELECTED } else { 0 }) | (set & LVIS_FOCUSED);
+        if set & LVIS_FOCUSED != 0 && list.mark.is_none() && list.items.next(0, LVIS_FOCUSED).is_none() {
+            list.mark = Some(index);
+        }
+        let mut wanted = if clear != 0 { others_cleared(list, |i| i == index, clear) } else { Vec::new() };
+        wanted.push((index, state, mask));
+        wanted
+    });
+    set_states(ctx, memory, hwnd, &wanted);
+}
+
+/// Item `index` selected and focused alone, the selection mark (a click,
+/// an arrow key without Shift or Ctrl).
+fn set_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
+    let wanted = with_list(ctx, hwnd, |list| {
+        if list.items.state(index).is_none() {
+            return Vec::new();
+        }
+        list.mark = Some(index);
+        let mut wanted = others_cleared(list, |i| i == index, LVIS_SELECTED | LVIS_FOCUSED);
+        wanted.push((index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED));
+        wanted
+    });
+    set_states(ctx, memory, hwnd, &wanted);
+}
+
+/// Every item deselected (a click on no item).
+fn deselect_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let wanted = with_list(ctx, hwnd, |list| others_cleared(list, |_| false, LVIS_SELECTED));
+    set_states(ctx, memory, hwnd, &wanted);
+}
+
+/// Shift with a click or an arrow: the items from the selection mark to
+/// `index` selected (the mark is `index` without one), the others
+/// deselected unless `add` (Ctrl too); `index` takes the focus.
+fn select_range(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, add: bool) {
+    let wanted = with_list(ctx, hwnd, |list| {
+        if list.items.state(index).is_none() {
+            return Vec::new();
+        }
+        let mark = *list.mark.get_or_insert(index);
+        let range = mark.min(index)..=mark.max(index).min(list.items.len().saturating_sub(1));
+        let mut wanted = if add { Vec::new() } else { others_cleared(list, |i| range.contains(&i), LVIS_SELECTED) };
+        wanted.extend(range.map(|i| (i, LVIS_SELECTED, LVIS_SELECTED)));
+        wanted
+    });
+    set_states(ctx, memory, hwnd, &wanted);
+    set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+}
+
+/// Item `index` pressed with the left button and the keys of the
+/// message's wParam (MK_CONTROL, MK_SHIFT), as Windows' list selects
+/// (#743): Ctrl toggles it, Shift selects the range from the selection
+/// mark, both add that range; without them it is selected alone, unless
+/// it is selected already: then the selection stays until the button is
+/// let go without a drag (true), so all of it can be dragged. An
+/// LVS_SINGLESEL list selects the one item.
+fn click_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, keys: u32) -> bool {
+    let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
+    let (ctrl, shift) = (keys & MK_CONTROL != 0, keys & MK_SHIFT != 0);
+    if single_selection(ctx, hwnd) || !(ctrl || shift) {
+        if selected {
+            set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+            return !single_selection(ctx, hwnd);
+        }
+        set_selection(ctx, memory, hwnd, index);
+    } else if ctrl && shift {
+        select_range(ctx, memory, hwnd, index, true);
+    } else if ctrl {
+        set_state(ctx, memory, hwnd, index, if selected { 0 } else { LVIS_SELECTED } | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        with_list(ctx, hwnd, |list| list.mark = Some(index));
+    } else {
+        select_range(ctx, memory, hwnd, index, false);
+    }
+    false
+}
+
+/// A key moved to item `index` (Space: on it), as Windows' list selects
+/// (#743): alone without Shift or Ctrl (and in an LVS_SINGLESEL list);
+/// Shift selects the range from the selection mark; Ctrl moves only the
+/// focus, and Ctrl+Space toggles the item.
+fn key_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, space: bool) {
+    let (shift, ctrl) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.keys[0x10] & 0x80 != 0, shared.gui.keys[0x11] & 0x80 != 0)
+    };
+    if single_selection(ctx, hwnd) || !(shift || ctrl) {
+        set_selection(ctx, memory, hwnd, index);
+    } else if shift {
+        select_range(ctx, memory, hwnd, index, false);
+    } else {
+        if space {
+            let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
+            set_state(ctx, memory, hwnd, index, if selected { 0 } else { LVIS_SELECTED }, LVIS_SELECTED);
+            if !selected {
+                with_list(ctx, hwnd, |list| list.mark = Some(index));
+            }
+        }
+        set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+    }
+    ensure_visible(ctx, hwnd, index);
+}
+
 /// LVM_SETITEMSTATE of every row (-1) of a virtual list: the rows that
 /// have a state are changed, and the parent hears of it once, of row -1,
 /// as Windows tells it. Setting a state on every row is FALSE: focus on
-/// all of them is not allowed, and this list keeps one selection.
+/// all of them is not allowed, and a virtual list keeps the states of the
+/// rows that have one, not one for each of its (millions of) rows.
 fn set_virtual_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, state: u32, mask: u32) -> u32 {
     if state & mask != 0 {
         return 0;
@@ -3043,7 +3217,7 @@ fn begin_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
     if !is_window(ctx, hwnd) || index >= with_list(ctx, hwnd, |list| list.items.len()) {
         return 0;
     }
-    set_state(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    set_selection(ctx, memory, hwnd, index);
     ensure_visible(ctx, hwnd, index);
     let Some(rects) = item_rects(ctx, memory, hwnd, index) else { return 0 };
     let text = display_text(ctx, memory, hwnd, index, 0);
@@ -3324,7 +3498,12 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 }
                 let mut item = ListItem { state, lparam: item_lparam, image, ..ListItem::default() };
                 item.set_text(0, label);
-                list.items.insert(index, item)
+                let at = list.items.insert(index, item);
+                // The selection mark stays on its item.
+                if list.mark.is_some_and(|m| m >= at) && !list.items.is_virtual() {
+                    list.mark = list.mark.map(|m| m + 1);
+                }
+                at
             });
             invalidate_control(ctx, hwnd);
             at as u32
@@ -3399,7 +3578,14 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             if with_list(ctx, hwnd, |list| list.edit.is_some_and(|e| e.item == wparam as usize)) {
                 end_label_edit(ctx, memory, hwnd, false);
             }
-            let removed = with_list(ctx, hwnd, |list| list.items.remove(wparam as usize));
+            let removed = with_list(ctx, hwnd, |list| {
+                let removed = list.items.remove(wparam as usize);
+                if removed {
+                    let gone = wparam as usize;
+                    list.mark = list.mark.and_then(|m| if m == gone { None } else if m > gone { Some(m - 1) } else { Some(m) });
+                }
+                removed
+            });
             invalidate_control(ctx, hwnd);
             u32::from(removed)
         }
@@ -3408,6 +3594,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             with_list(ctx, hwnd, |list| {
                 list.items.clear();
                 list.top = 0;
+                list.mark = None;
             });
             invalidate_control(ctx, hwnd);
             1
@@ -3676,12 +3863,29 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             if wparam as i32 == -1 && with_list(ctx, hwnd, |list| list.items.is_virtual()) {
                 return set_virtual_states(ctx, memory, hwnd, state, mask);
             }
-            let indices: Vec<usize> = if wparam as i32 == -1 { (0..count()).collect() } else { vec![wparam as usize] };
-            for index in indices {
-                set_state(ctx, memory, hwnd, index, state, mask);
+            if wparam as i32 == -1 {
+                // Every item: never the focus, nor a selection in an
+                // LVS_SINGLESEL list (#744).
+                if state & mask & LVIS_FOCUSED != 0 || (state & mask & LVIS_SELECTED != 0 && single_selection(ctx, hwnd)) {
+                    return 0;
+                }
+                let wanted: Vec<_> = (0..count()).map(|i| (i, state, mask)).collect();
+                set_states(ctx, memory, hwnd, &wanted);
+                return 1;
             }
+            set_state(ctx, memory, hwnd, wparam as usize, state, mask);
             1
         }
+        // LVM_GETSELECTIONMARK, LVM_SETSELECTIONMARK(0, index): the
+        // mark a Shift click's range starts from; the old one (#743).
+        0x1042 => with_list(ctx, hwnd, |list| list.mark.map_or(u32::MAX, |m| m as u32)),
+        0x1043 => with_list(ctx, hwnd, |list| {
+            let old = list.mark.map_or(u32::MAX, |m| m as u32);
+            if (-1..list.items.len() as i64).contains(&(lparam as i32 as i64)) {
+                list.mark = (lparam as i32 >= 0).then_some(lparam as usize);
+            }
+            old
+        }),
         0x102C => with_list(ctx, hwnd, |list| list.items.state(wparam as usize).map(|state| state & lparam).unwrap_or(0)),
         // LVM_GETITEMTEXTA/W, LVM_SETITEMTEXTA/W
         0x102D | 0x1073 => {
@@ -3867,7 +4071,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             0
         }
         0x0014 => 1, // WM_ERASEBKGND
-        // WM_LBUTTONDOWN / WM_LBUTTONDBLCLK: select; the checkbox toggles.
+        // WM_LBUTTONDOWN / WM_LBUTTONDBLCLK: select (Ctrl and Shift
+        // select several, #743); the checkbox toggles. A press on an item
+        // that moves past the drag rectangle is LVN_BEGINDRAG (#741).
         0x0201 | 0x0203 => {
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
             // A second click on a selected item's label, in a list that
@@ -3891,48 +4097,100 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 edit_timer(ctx, memory, hwnd, true);
             }
             user::set_focus(ctx, memory, hwnd);
-            let view = view_of(ctx, hwnd);
-            if view != LVS_REPORT {
-                let Some(index) = icon_item_at(ctx, memory, hwnd, view, x, y) else { return 0 };
-                set_state(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-                list_notify(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, index as i32, 0, 0);
-                if msg == 0x0203 {
-                    list_notify(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, 0, 0);
+            let index = match pressed_item(ctx, memory, hwnd, x, y) {
+                Pressed::Scrolled => return 0,
+                Pressed::Item(index) => Some(index),
+                Pressed::Nothing => None,
+            };
+            let (ctrl, shift) = (wparam & MK_CONTROL != 0, wparam & MK_SHIFT != 0);
+            let Some(index) = index else {
+                // No item: the selection goes (but with Ctrl or Shift).
+                if !(ctrl || shift) {
+                    deselect_all(ctx, memory, hwnd);
                 }
+                notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, -1, (x, y));
                 return 0;
-            }
-            let header = header_height(ctx, hwnd);
-            let row_height = row_height(ctx, hwnd);
-            let (width, _) = client_size(ctx, hwnd);
-            let rows = visible_rows(ctx, hwnd);
-            let (top, total) = with_list(ctx, hwnd, |list| (list.top, list.items.len()));
-            if total > rows && x >= width - crate::win32::user::SCROLL_SIZE {
-                // The scroll bar: arrows step, the track pages.
-                let step: isize = if y < header + 16 { -1 } else if y > header + (rows as i32 * row_height) - 16 { 1 } else if y < header + (rows as i32 * row_height) / 2 { -(rows as isize) } else { rows as isize };
-                with_list(ctx, hwnd, |list| list.top = (list.top as isize + step).clamp(0, (total - rows) as isize) as usize);
-                invalidate_control(ctx, hwnd);
-                return 0;
-            }
-            if y < header {
-                return 0;
-            }
-            let index = top + ((y - header) / row_height) as usize;
-            if index >= total {
-                return 0;
-            }
+            };
             let checkboxes = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0);
-            if checkboxes && x < 18 {
+            if checkboxes && x < 18 && view_of(ctx, hwnd) == LVS_REPORT {
                 let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
                 let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
                 set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
             }
-            set_state(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-            list_notify(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, index as i32, 0, 0);
             if msg == 0x0203 {
+                // The first click selected already; a double click on one
+                // of several selected items opens them all.
+                if with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED == 0) && !(ctrl || shift) {
+                    set_selection(ctx, memory, hwnd, index);
+                }
+                notify_at(ctx, memory, hwnd, NM_DBLCLK, index as i32, (x, y));
                 list_notify(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, 0, 0);
+                return 0;
+            }
+            let keep = click_selection(ctx, memory, hwnd, index, wparam);
+            // As Windows' list: the button followed until it is let go
+            // (a click) or the pointer leaves the drag rectangle (a drag
+            // of the selected items).
+            let screen = {
+                let shared = ctx.shared.borrow();
+                let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+                (cx + x, cy + y)
+            };
+            if user::drag_detect(ctx, memory, screen, 0) {
+                with_list(ctx, hwnd, |list| list.slow_click = None);
+                edit_timer(ctx, memory, hwnd, false);
+                notify_at(ctx, memory, hwnd, LVN_BEGINDRAG, index as i32, (x, y));
+                return 0;
+            }
+            if keep {
+                set_selection(ctx, memory, hwnd, index);
+            }
+            notify_at(ctx, memory, hwnd, NM_CLICK, index as i32, (x, y));
+            0
+        }
+        // WM_RBUTTONDOWN: the item pressed takes the focus (and the
+        // selection, unless selected or with Ctrl or Shift); a drag is
+        // LVN_BEGINRDRAG (#741), else NM_RCLICK and, unless the parent
+        // answers it, WM_CONTEXTMENU, as Windows' list does in its own
+        // loop: WM_RBUTTONUP never comes after it.
+        0x0204 => {
+            let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+            user::set_focus(ctx, memory, hwnd);
+            let index = match pressed_item(ctx, memory, hwnd, x, y) {
+                Pressed::Scrolled => return 0,
+                Pressed::Item(index) => Some(index),
+                Pressed::Nothing => None,
+            };
+            match index {
+                Some(index) => {
+                    set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+                    let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
+                    if wparam & (MK_CONTROL | MK_SHIFT) == 0 && !selected {
+                        set_selection(ctx, memory, hwnd, index);
+                    }
+                }
+                None => deselect_all(ctx, memory, hwnd),
+            }
+            let screen = {
+                let shared = ctx.shared.borrow();
+                let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+                (cx + x, cy + y)
+            };
+            if user::drag_detect(ctx, memory, screen, 1) {
+                if let Some(index) = index {
+                    notify_at(ctx, memory, hwnd, LVN_BEGINRDRAG, index as i32, (x, y));
+                }
+                return 0;
+            }
+            if notify_at(ctx, memory, hwnd, crate::win32::header::NM_RCLICK, index.map_or(-1, |i| i as i32), (x, y)) == 0 && is_window(ctx, hwnd) {
+                let (sx, sy) = ctx.shared.borrow().gui.cursor;
+                user::send(ctx, memory, hwnd, user::WM_CONTEXTMENU, hwnd, (sx as u32 & 0xFFFF) | (sy as u32) << 16);
             }
             0
         }
+        // WM_RBUTTONUP: taken by WM_RBUTTONDOWN's loop (sent by a program
+        // after it, it is no second context menu).
+        0x0205 => 0,
         // WM_MOUSEWHEEL
         0x020A => {
             let delta = (wparam >> 16) as i16 as i32;
@@ -3971,23 +4229,29 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 }
                 return 0;
             }
+            // The keys move from the focused item (#743).
+            let focused = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED)).or(current);
             let next = match wparam {
-                0x26 => current.map(|c| c.saturating_sub(1)).unwrap_or(0),
-                0x28 => current.map(|c| (c + 1).min(total - 1)).unwrap_or(0),
+                0x26 => focused.map(|c| c.saturating_sub(1)).unwrap_or(0),
+                0x28 => focused.map(|c| (c + 1).min(total - 1)).unwrap_or(0),
                 0x24 => 0,
                 0x23 => total - 1,
+                // Space: the focused item's checkbox toggles, and it is
+                // selected (Ctrl+Space: toggled).
                 0x20 => {
-                    if let Some(index) = current {
+                    let Some(index) = focused else { return 0 };
+                    if with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
                         let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
                         let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
                         set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
                     }
-                    return 0;
+                    index
                 }
                 _ => return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
             };
-            set_state(ctx, memory, hwnd, next, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-            ensure_visible(ctx, hwnd, next);
+            if Some(next) != focused || wparam == 0x20 {
+                key_selection(ctx, memory, hwnd, next, wparam == 0x20);
+            }
             0
         }
         // WM_GETDLGCODE: the arrow keys belong to the list.
@@ -4377,12 +4641,13 @@ mod tests {
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1032, 0, 0), 1); // LVM_GETSELECTEDCOUNT
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x100C, u32::MAX, 2), 99_999_998); // LVM_GETNEXTITEM(LVNI_SELECTED)
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x100C, 5, 0), 6); // LVNI_ALL
-        // Selecting another clears it (one selection).
+        // Selecting and focusing another adds it to the selection and
+        // takes the focus (#744).
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102B, 7, item), 1);
-        assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(7, LVIS_SELECTED | LVIS_FOCUSED)]);
-        // A row deleted above it moves it up; one inserted is the last.
+        assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(7, LVIS_SELECTED | LVIS_FOCUSED), (99_999_998, LVIS_SELECTED)]);
+        // A row deleted above them moves them up; one inserted is the last.
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1008, 3, 0), 1); // LVM_DELETEITEM
-        assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(6, LVIS_SELECTED | LVIS_FOCUSED)]);
+        assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(6, LVIS_SELECTED | LVIS_FOCUSED), (99_999_997, LVIS_SELECTED)]);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 99_999_999);
         let blank = state_item(&mut memory, 0, 0);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1007, 0, blank), 99_999_999); // LVM_INSERTITEMA
@@ -4726,6 +4991,12 @@ mod tests {
         compares: Vec<(u32, u32, u32)>,
         compare: Option<fn(u32, u32, u32) -> i32>,
         compare_fails_at: usize,
+        /// A desktop is attached (modal loops wait for input, #741), and
+        /// how often they waited.
+        host: bool,
+        waits: u32,
+        /// The WM_CONTEXTMENUs the parent was sent: wParam, lParam.
+        context_menus: Vec<(u32, u32)>,
     }
 
     /// A program's PFNLVCOMPARE (#712).
@@ -4733,7 +5004,7 @@ mod tests {
 
     impl Program {
         fn new(ptr_size: u32) -> Self {
-            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX }
+            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new() }
         }
 
         /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -4762,6 +5033,13 @@ mod tests {
         fn ptr_size(&self) -> u32 {
             self.memory.ptr_size()
         }
+        fn has_host(&self) -> bool {
+            self.host
+        }
+        fn pump(&mut self, _block: bool) {
+            self.waits += 1;
+            assert!(self.waits < 100, "waited for input that will not come");
+        }
         fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
             if func == COMPARE_PROC {
                 assert_eq!(args.len(), 3, "compare(lParam1, lParam2, lParamSort)");
@@ -4778,6 +5056,9 @@ mod tests {
             }
             if msg == 0x0114 || msg == 0x0115 {
                 self.scrolls.push((msg, wparam, lparam));
+            }
+            if msg == 0x007B {
+                self.context_menus.push((wparam, lparam));
             }
             use crate::win32::x64::{View, LVITEM, NMHDR, NMLISTVIEW};
             if msg == 0x002B {
@@ -4951,6 +5232,13 @@ mod tests {
                     let wide = code < -150;
                     let text = (text != 0).then(|| crate::win32::nt6::read_text(self, text, wide));
                     Seen(code, lvitem.get32(self, 1) as i32, lvitem.get32(self, 8) as i32, text)
+                }
+                // LVN_BEGINDRAG, LVN_BEGINRDRAG, NM_RCLICK: ptAction too
+                // (#741).
+                -109 | -111 | -5 => {
+                    let view = View::new(&self.memory, &NMLISTVIEW, lparam);
+                    let at = format!("{} {}", view.get32(self, 9) as i32, view.get32(self, 10) as i32);
+                    Seen(code, view.get32(self, 4) as i32, view.get32(self, 5) as i32, Some(at))
                 }
                 _ => {
                     let view = View::new(&self.memory, &NMLISTVIEW, lparam);
@@ -5418,6 +5706,229 @@ mod tests {
             if editable {
                 assert_eq!(ctx.shared.borrow().gui.window(edit).unwrap().text, b"Two");
             }
+        }
+    }
+
+    /// The selected items, and the focused one.
+    fn selection(ctx: &ApiContext, program: &mut Program, list: u32) -> (Vec<usize>, Option<usize>) {
+        let count = listview_proc(ctx, program, list, 0x1004, 0, 0) as usize;
+        let selected = (0..count).filter(|&i| listview_proc(ctx, program, list, 0x102C, i as u32, LVIS_SELECTED) != 0).collect();
+        let focused = listview_proc(ctx, program, list, 0x100C, u32::MAX, 1);
+        (selected, (focused != u32::MAX).then_some(focused as usize))
+    }
+
+    /// LVM_SETITEMSTATE(index, LVITEM with state and stateMask).
+    fn set_item_state(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, state: u32, mask: u32) -> u32 {
+        let item = 0x5_8000;
+        let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVITEM, item);
+        view.set(program, 3, state);
+        view.set(program, 4, mask);
+        listview_proc(ctx, program, list, 0x102B, index, item)
+    }
+
+    /// The items LVN_ITEMCHANGED told the parent of, and forget them.
+    fn changed(program: &mut Program) -> Vec<i32> {
+        let seen = core::mem::take(&mut program.seen);
+        seen.iter().filter(|s| s.0 == LVN_ITEMCHANGED as i32).map(|s| s.1).collect()
+    }
+
+    /// #744: LVM_SETITEMSTATE changes the item it names: selecting one
+    /// adds it to the selection (LVS_SINGLESEL keeps one), focusing one
+    /// takes the focus from the other; every item (-1) may be selected
+    /// but not focused. The first item focused is the selection mark.
+    #[test]
+    fn setitemstate_adds_to_the_selection_but_in_a_single_selection_list() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b", "c", "d"]);
+            changed(&mut program);
+            assert_eq!(set_item_state(&ctx, &mut program, list, 0, LVIS_SELECTED, LVIS_SELECTED), 1);
+            assert_eq!(set_item_state(&ctx, &mut program, list, 2, LVIS_SELECTED, LVIS_SELECTED), 1);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), 2, "LVM_GETSELECTEDCOUNT");
+            assert_eq!(selection(&ctx, &mut program, list), (vec![0, 2], None));
+            assert_eq!(changed(&mut program), vec![0, 2], "one LVN_ITEMCHANGED each");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1042, 0, 0), u32::MAX, "no selection mark yet");
+            set_item_state(&ctx, &mut program, list, 1, LVIS_FOCUSED, LVIS_FOCUSED);
+            set_item_state(&ctx, &mut program, list, 3, LVIS_FOCUSED | LVIS_SELECTED, LVIS_FOCUSED | LVIS_SELECTED);
+            assert_eq!(selection(&ctx, &mut program, list), (vec![0, 2, 3], Some(3)), "one focus");
+            assert_eq!(changed(&mut program), vec![1, 1, 3], "item 1 focused, then not");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1042, 0, 0), 1, "the first item focused");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1043, 0, 2), 1, "LVM_SETSELECTIONMARK: the old one");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1043, 0, 9), 2, "past the items: kept");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1042, 0, 0), 2);
+            // Deselecting one leaves the others.
+            set_item_state(&ctx, &mut program, list, 0, 0, LVIS_SELECTED);
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![2, 3]);
+            // Every item: selected; focused, refused.
+            assert_eq!(set_item_state(&ctx, &mut program, list, u32::MAX, LVIS_SELECTED, LVIS_SELECTED), 1);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), 4);
+            assert_eq!(set_item_state(&ctx, &mut program, list, u32::MAX, LVIS_FOCUSED, LVIS_FOCUSED), 0);
+            assert_eq!(selection(&ctx, &mut program, list).1, Some(3));
+            // The mark follows its item when one is deleted before it.
+            listview_proc(&ctx, &mut program, list, 0x1008, 0, 0);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1042, 0, 0), 1);
+
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | LVS_SINGLESEL);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b", "c", "d"]);
+            set_item_state(&ctx, &mut program, list, 0, LVIS_SELECTED, LVIS_SELECTED);
+            changed(&mut program);
+            set_item_state(&ctx, &mut program, list, 2, LVIS_SELECTED, LVIS_SELECTED);
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![2], "LVS_SINGLESEL keeps one");
+            assert_eq!(changed(&mut program), vec![0, 2]);
+            assert_eq!(set_item_state(&ctx, &mut program, list, u32::MAX, LVIS_SELECTED, LVIS_SELECTED), 0, "not all of them");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), 1);
+        }
+    }
+
+    /// A press of the left button on item `index`'s label with `keys`
+    /// (MK_CONTROL, MK_SHIFT).
+    fn press(ctx: &ApiContext, program: &mut Program, list: u32, index: usize, keys: u32) {
+        let label = item_rects(ctx, program, list, index).unwrap().text;
+        send(ctx, program, list, 0x0201, 1 | keys, at(label.left + 3, label.top + 3));
+    }
+
+    /// #743: Ctrl+click toggles an item, Shift+click selects the range
+    /// from the selection mark, both add it; a plain click selects one
+    /// item, and on one of several selected items (its button let go
+    /// without a drag) it ends with that one alone; a click on no item
+    /// deselects all. An LVS_SINGLESEL list keeps one.
+    #[test]
+    fn ctrl_and_shift_clicks_select_several_items() {
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+        fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b", "c", "d", "e"]);
+        program.take();
+        press(&ctx, &mut program, list, 1, 0);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)));
+        assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, 1, 0, None)]);
+        press(&ctx, &mut program, list, 3, MK_CONTROL);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1, 3], Some(3)));
+        press(&ctx, &mut program, list, 1, MK_CONTROL);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![3], Some(1)), "Ctrl toggles it off; the focus moves");
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1042, 0, 0), 1, "the mark");
+        press(&ctx, &mut program, list, 4, MK_SHIFT);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1, 2, 3, 4], Some(4)), "from the mark");
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1042, 0, 0), 1, "the mark stays");
+        press(&ctx, &mut program, list, 0, MK_SHIFT);
+        assert_eq!(selection(&ctx, &mut program, list).0, vec![0, 1], "the range again: the rest deselected");
+        press(&ctx, &mut program, list, 3, MK_CONTROL);
+        press(&ctx, &mut program, list, 4, MK_CONTROL | MK_SHIFT);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![0, 1, 3, 4], Some(4)), "Ctrl+Shift adds the range");
+        program.take();
+        // A click (let go at once) on one of them: it alone.
+        press(&ctx, &mut program, list, 1, 0);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)));
+        // On no item: none.
+        send(&ctx, &mut program, list, 0x0201, 1, at(50, 190));
+        assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new());
+        assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, 1, 0, None), Seen(NM_CLICK as i32, -1, 0, None)]);
+
+        // The icon views alike.
+        listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
+        for (index, keys) in [(0, 0), (2, MK_CONTROL)] {
+            let rect = item_rects(&ctx, &mut program, list, index).unwrap().text;
+            send(&ctx, &mut program, list, 0x0201, 1 | keys, at(rect.left + 2, rect.top + 2));
+        }
+        assert_eq!(selection(&ctx, &mut program, list), (vec![0, 2], Some(2)));
+
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT | LVS_SINGLESEL);
+        fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b", "c"]);
+        press(&ctx, &mut program, list, 0, 0);
+        press(&ctx, &mut program, list, 2, MK_CONTROL);
+        press(&ctx, &mut program, list, 1, MK_SHIFT);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)), "LVS_SINGLESEL: one");
+    }
+
+    /// #743: the keys move the focus: an arrow selects the item alone,
+    /// Shift+arrow the range from the mark, Ctrl+arrow only moves the
+    /// focus and Ctrl+Space toggles the focused item; Space selects it.
+    #[test]
+    fn shift_and_ctrl_with_the_keys_select_several_items() {
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+        fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b", "c", "d", "e"]);
+        let key = |ctx: &ApiContext, program: &mut Program, vk: u32, shift: bool, ctrl: bool| {
+            ctx.shared.borrow_mut().gui.keys[0x10] = if shift { 0x80 } else { 0 };
+            ctx.shared.borrow_mut().gui.keys[0x11] = if ctrl { 0x80 } else { 0 };
+            send(ctx, program, list, 0x0100, vk, 0);
+        };
+        const DOWN: u32 = 0x28;
+        const UP: u32 = 0x26;
+        const SPACE: u32 = 0x20;
+        key(&ctx, &mut program, DOWN, false, false);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![0], Some(0)));
+        key(&ctx, &mut program, DOWN, false, false);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)));
+        key(&ctx, &mut program, DOWN, true, false);
+        key(&ctx, &mut program, DOWN, true, false);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1, 2, 3], Some(3)), "Shift: from the mark");
+        key(&ctx, &mut program, UP, true, false);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1, 2], Some(2)));
+        key(&ctx, &mut program, DOWN, false, true);
+        key(&ctx, &mut program, DOWN, false, true);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1, 2], Some(4)), "Ctrl moves the focus alone");
+        key(&ctx, &mut program, SPACE, false, true);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![1, 2, 4], Some(4)), "Ctrl+Space adds it");
+        key(&ctx, &mut program, SPACE, false, true);
+        assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2], "and takes it out");
+        key(&ctx, &mut program, SPACE, false, false);
+        assert_eq!(selection(&ctx, &mut program, list), (vec![4], Some(4)), "Space: it alone");
+    }
+
+    /// #741: a press on an item that moves past the drag rectangle
+    /// (SM_CXDRAG x SM_CYDRAG) with the button held is LVN_BEGINDRAG
+    /// (iItem, ptAction where it was pressed), the selection kept and no
+    /// NM_CLICK; one that stays in it is a click. The right button's:
+    /// LVN_BEGINRDRAG, or NM_RCLICK and WM_CONTEXTMENU.
+    #[test]
+    fn dragging_an_item_is_lvn_begindrag() {
+        use crate::win32::RawInput;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["a", "b", "c", "d"]);
+            press(&ctx, &mut program, list, 1, 0);
+            press(&ctx, &mut program, list, 3, MK_CONTROL);
+            program.take();
+            program.host = true;
+            let label = item_rects(&ctx, &mut program, list, 1).unwrap().text;
+            let (x, y) = (label.left + 3, label.top + 3);
+            let (sx, sy) = {
+                let shared = ctx.shared.borrow();
+                let (cx, cy) = user::client_screen_origin(&shared.gui, list);
+                (cx + x, cy + y)
+            };
+            let input = |ctx: &ApiContext, button: u8, events: &[RawInput]| {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.keys[1 + button as usize] = 0x80;
+                for event in events {
+                    shared.gui.push_input(*event);
+                }
+            };
+            let up = |button| RawInput::Button { x: sx + 4, y: sy, button, down: false };
+            // Pressed on a selected item, dragged: the selection stays.
+            input(&ctx, 0, &[RawInput::Move { x: sx + 2, y: sy }, RawInput::Move { x: sx + 4, y: sy }, up(0)]);
+            send(&ctx, &mut program, list, 0x0201, 1, at(x, y));
+            assert_eq!(program.take(), vec![Seen(LVN_BEGINDRAG as i32, 1, 0, Some(format!("{x} {y}")))]);
+            assert_eq!(selection(&ctx, &mut program, list), (vec![1, 3], Some(1)));
+            assert_eq!(ctx.shared.borrow_mut().gui.input.drain(..).collect::<Vec<_>>(), vec![up(0)], "the release is the drag's");
+            // Let go in the rectangle: a click; it alone.
+            input(&ctx, 0, &[RawInput::Move { x: sx + 3, y: sy - 3 }, up(0)]);
+            send(&ctx, &mut program, list, 0x0201, 1, at(x, y));
+            assert_eq!(program.take(), vec![Seen(NM_CLICK as i32, 1, 0, None)]);
+            assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)));
+            // The right button, on another item: it is selected; dragged.
+            let third = item_rects(&ctx, &mut program, list, 2).unwrap().text;
+            let (tx, ty) = (third.left + 3, third.top + 3);
+            input(&ctx, 1, &[RawInput::Move { x: sx, y: sy + (ty - y) + 6 }]);
+            send(&ctx, &mut program, list, 0x0204, 2, at(tx, ty));
+            assert_eq!(program.take(), vec![Seen(LVN_BEGINRDRAG as i32, 2, 0, Some(format!("{tx} {ty}")))]);
+            assert_eq!(selection(&ctx, &mut program, list), (vec![2], Some(2)));
+            // Let go: NM_RCLICK, then the context menu (the parent's).
+            input(&ctx, 1, &[RawInput::Button { x: sx, y: sy + (ty - y), button: 1, down: false }]);
+            send(&ctx, &mut program, list, 0x0204, 2, at(tx, ty));
+            assert_eq!(program.take(), vec![Seen(crate::win32::header::NM_RCLICK as i32, 2, 0, Some(format!("{tx} {ty}")))]);
+            assert_eq!(program.context_menus, vec![(list, (sx as u32 & 0xFFFF) | ((sy + ty - y) as u32) << 16)]);
+            send(&ctx, &mut program, list, 0x0205, 0, at(tx, ty));
+            assert_eq!(program.context_menus.len(), 1, "WM_RBUTTONUP is no second menu");
+            assert_eq!(program.waits, 0, "never waited");
         }
     }
 
