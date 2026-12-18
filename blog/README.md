@@ -20,6 +20,7 @@ the templates in `_layouts/` and `_includes/`.
 ## Posts
 
 - [lstrcmpW("a", "B") is -1: how Windows' CompareString orders text](2026-12-18-how-comparestring-orders-text.md) (#700)
+- [A tooltip that said ＋: two USER32 lookups Notepad++ depends on](2026-12-18-notepadpp-tooltip-two-lookups.md) (#729)
 - [A drop that outlives its file: why IDropTarget::Drop has to finish before it returns](2026-12-18-a-drop-that-outlives-its-file.md) (#662, #664, #665)
 - [How Firefox knows it was restored: SWP_FRAMECHANGED, not WM_SIZE, and the thread a window procedure runs on](2026-12-18-how-firefox-knows-it-was-restored.md) (#683, #713)
 - [DHCP options QEMU's user network cannot send, and the filters that run backwards](2026-12-17-dhcp-options-qemu-cannot-send.md) (#528, #637, #638)
