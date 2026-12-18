@@ -15,7 +15,12 @@
  *   times  SetFileTime's times read back by GetFileTime, FindFirstFile
  *          and GetFileAttributesExW (#738, #753: on an NTFS drive too);
  *          a time of -1 stops the handle's own writes changing it until
- *          it closes, -2 lets them again (#752).
+ *          it closes, -2 lets them again (#752); times with parts of a
+ *          second to the 100 ns read back through GetFileTime,
+ *          GetFileInformationByHandle, FindFirstFile and
+ *          GetFileAttributesExW as the drive keeps them (#778): all of
+ *          them on NTFS and a host drive, on FAT the creation time to 10
+ *          ms, the access date and the write time rounded up to 2 s.
  *
  * pattern and times run again on drive D: when there is one (an NTFS
  * drive on the bare-metal kernel), their lines as d-pattern, d-times.
@@ -54,6 +59,7 @@ IMPORT DWORD WINAPI GetLongPathNameW(LPCWSTR, LPWSTR, DWORD);
 IMPORT BOOL WINAPI FindNextFileA(HANDLE, void *);
 IMPORT BOOL WINAPI SetFileTime(HANDLE, const void *, const void *, const void *);
 IMPORT BOOL WINAPI GetFileTime(HANDLE, void *, void *, void *);
+IMPORT BOOL WINAPI GetFileInformationByHandle(HANDLE, void *);
 
 #define INVALID ((HANDLE)(LONG_PTR)-1)
 #define MAXW 300
@@ -319,6 +325,12 @@ static void case_pattern(const char *root, const char *name) {
 #define ACCESSED 0x01cd571c752a0000ULL
 #define WRITTEN 0x01cd4af345131800ULL
 
+/* The same with parts of a second (#778): 03:04:06.2434567,
+ * 00:00:00.9876543, 12:34:57.5555555. */
+#define SUB_CREATED (CREATED + 1234567ULL)
+#define SUB_ACCESSED (ACCESSED + 9876543ULL)
+#define SUB_WRITTEN (WRITTEN + 15555555ULL)
+
 /* A file's times as FindFirstFile and GetFileAttributesExW give them. */
 static void say_listed(const char *word_find, const char *word_ex, const char *path) {
     BYTE find[600];
@@ -376,6 +388,34 @@ static void case_times(const char *root, const char *name) {
     say_result("folder-set", SetFileTime(file, 0, 0, &written));
     CloseHandle(file);
     say_listed("folder-written", 0, path);
+    /* Parts of a second (#778), through every call that reads them. */
+    join(path, root, "\\ATTRTEST\\subsec.txt");
+    make_file(path);
+    created = SUB_CREATED, accessed = SUB_ACCESSED, written = SUB_WRITTEN;
+    file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 3, 0, 3, 0x80, 0);
+    say_result("sub-set", SetFileTime(file, &created, &accessed, &written));
+    got[0] = got[1] = got[2] = 0;
+    GetFileTime(file, &got[0], &got[1], &got[2]);
+    say64("sub-get-created", got[0]);
+    say64("sub-get-accessed", got[1]);
+    say64("sub-get-written", got[2]);
+    CloseHandle(file);
+    file = CreateFileA(path, GENERIC_READ, 3, 0, 3, 0x80, 0);
+    BYTE info[60];
+    memset(info, 0, sizeof info);
+    GetFileInformationByHandle(file, info);
+    say64("sub-info-created", u64_at(info + 4));
+    say64("sub-info-accessed", u64_at(info + 12));
+    say64("sub-info-written", u64_at(info + 20));
+    CloseHandle(file);
+    say_listed("sub-find-written", "sub-ex-written", path);
+    WCHAR wide[MAXW];
+    BYTE data[40];
+    widen(path, wide);
+    memset(data, 0, sizeof data);
+    GetFileAttributesExW(wide, 0, data);
+    say64("sub-ex-created", u64_at(data + 4));
+    say64("sub-ex-accessed", u64_at(data + 12));
 }
 
 void start(void) {

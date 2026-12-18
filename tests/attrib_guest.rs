@@ -13,6 +13,9 @@
 //! SetFileTime's times read back through GetFileTime, FindFirstFile and
 //! GetFileAttributesExW (#738), and a time of -1 keeps the handle's own
 //! writes from changing it until it closes, -2 lets them again (#752).
+//! Times with parts of a second read back to the 100 ns (#778): a host
+//! drive keeps them so (on the bare-metal kernel NTFS does; FAT rounds
+//! them as Windows' FAT driver does, pinned by otw-fs's FAT tests).
 
 const ATTRIB_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB.EXE");
 const ATTRIB32_EXE: &[u8] = include_bytes!("../binaries/guests/ATTRIB32.EXE");
@@ -83,6 +86,17 @@ const EXPECTED: &[&str] = &[
     "times resumed-moved 1",
     "times folder-set 1",
     "times folder-written 01cd4af345131800",
+    "times sub-set 1",
+    "times sub-get-created 01cbaa29b7b17d07",
+    "times sub-get-accessed 01cd571c75c0b43f",
+    "times sub-get-written 01cd4af3460073e3",
+    "times sub-info-created 01cbaa29b7b17d07",
+    "times sub-info-accessed 01cd571c75c0b43f",
+    "times sub-info-written 01cd4af3460073e3",
+    "times sub-find-written 01cd4af3460073e3",
+    "times sub-ex-written 01cd4af3460073e3",
+    "times sub-ex-created 01cbaa29b7b17d07",
+    "times sub-ex-accessed 01cd571c75c0b43f",
     "end done 0",
 ];
 
@@ -108,8 +122,9 @@ fn a_program_keeps_attributes_and_finds_8_3_names() {
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
         let lines: Vec<&str> = stdout.lines().map(str::trim).filter(|l| ["attr ", "short ", "pattern ", "times ", "end "].iter().any(|c| l.starts_with(c))).collect();
         // (Linux keeps a birth time no call sets: macOS and Windows set it.)
-        let expected: Vec<&str> = EXPECTED.iter().copied().filter(|l| cfg!(target_os = "macos") || !l.starts_with("times get-created")).collect();
-        let lines: Vec<&str> = lines.into_iter().filter(|l| cfg!(target_os = "macos") || !l.starts_with("times get-created")).collect();
+        let settable = |l: &&str| cfg!(target_os = "macos") || !(l.starts_with("times ") && l.contains("-created "));
+        let expected: Vec<&str> = EXPECTED.iter().copied().filter(settable).collect();
+        let lines: Vec<&str> = lines.into_iter().filter(settable).collect();
         assert_eq!(lines, expected, "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }
