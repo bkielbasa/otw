@@ -16,8 +16,9 @@
 //! (on a metafile DC too), the item chain on the System raster font and
 //! Arabic-Indic digits in DejaVu Sans. Then (#798) GDI's own TextOutW,
 //! GetTextExtentPoint32W and DrawTextW of Arabic and Hebrew against
-//! ScriptStringOut. Exit code: the number of failed checks; each prints
-//! a FAIL line.
+//! ScriptStringOut, and (#806, #807) bracket pairs (rule N0) against
+//! fUseStandardBidi, and fArabicNumContext. Exit code: the number of
+//! failed checks; each prints a FAIL line.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -93,6 +94,15 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             "ab shalom cd: TextOutW draws as ScriptStringOut",
             "salam: DrawTextW draws as TextOutW",
             "salam: TextOutW differs from ExtTextOutW(ETO_IGNORELANGUAGE)",
+            // #806: rule N0 pairs the brackets; fUseStandardBidi does not.
+            "alef bet xy (abc) gimel: character 10 at level 2",
+            "alef bet xy (abc) gimel (fUseStandardBidi): character 10 at level 1",
+            "alef ab [x(y)z] bet: character 11 at level 2",
+            "alef ab [x(y)z] bet (fUseStandardBidi): character 11 at level 1",
+            "HEBREW book(s): character 13 at level 2",
+            // #807: fArabicNumContext.
+            "12$: '$' at level 2, with fArabicNumContext 1",
+            "12 ab 34 context 1: first digits' glyphs 1410 1411",
         ] {
             assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }

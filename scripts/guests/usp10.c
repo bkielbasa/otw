@@ -44,6 +44,10 @@
  * Tahoma draws ScriptStringOut's pixels and GetTextExtentPoint32W
  * measures its width, DrawTextW draws as TextOutW, and
  * ExtTextOutW(ETO_IGNORELANGUAGE) draws the letters unshaped.
+ * Last (#806, #807): Hebrew with "(abc)" and "[x(y)z]" and UAX #9's
+ * "ARABIC book(s)" in a right-to-left paragraph, itemized and drawn with
+ * the bracket pairs (rule N0) and with fUseStandardBidi; fArabicNumContext
+ * on "12$" and with fContextDigits on "12 ab 34" in DejaVu Sans.
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
@@ -70,7 +74,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 1120
+#define H 1240
 
 static DWORD *bits_a, *bits_b;
 
@@ -918,6 +922,91 @@ static void gdi_complex(HDC dc, HDC ref, int y) {
     DeleteObject(tahoma);
 }
 
+/* #806: paired brackets (UAX #9 rule N0) and SCRIPT_CONTROL's
+ * fUseStandardBidi; #807: SCRIPT_STATE's fArabicNumContext. Each string
+ * itemized and drawn by ScriptStringOut in a right-to-left paragraph
+ * (SSA_RTL: ScriptStringAnalyse takes the paragraph's level from it, not
+ * from the state), with the matching pair algorithm (left) and without
+ * (right). */
+static void bracket_row(HDC dc, const WCHAR *s, int y, int cp, int want, int want_standard, const char *what) {
+    SCRIPT_ITEM items[16];
+    SCRIPT_CONTROL control = {0};
+    SCRIPT_STATE state = {0};
+    char label[96];
+    state.uBidiLevel = 1;
+    for (int standard = 0; standard <= 1; standard++) {
+        control.fUseStandardBidi = standard;
+        snprintf(label, sizeof label, "%s%s", what, standard ? " (fUseStandardBidi)" : "");
+        int count = items_of(s, &control, &state, items, label);
+        int got = level_at(items, count, cp);
+        printf("%s: character %d at level %d\n", label, cp, got);
+        check(got == (standard ? want_standard : want), standard ? "fUseStandardBidi skips the bracket pairs" : "rule N0 pairs the brackets", -4);
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, s, SSA_RTL, 0, &control, &state, 0, label);
+        if (ssa) {
+            ScriptStringOut(ssa, standard ? 330 : 10, y, 0, 0, 0, 0, FALSE);
+            ScriptStringFree(&ssa);
+        }
+    }
+}
+
+static void issue806(HDC dc, int y) {
+    HFONT dejavu = font_of(L"DejaVu Sans", 20);
+    HGDIOBJ old = SelectObject(dc, dejavu);
+    /* Hebrew, Latin "xy (abc)": the pair has only L inside and L before
+     * it, so ')' (10) is L, level 2; without N0 it sits between 'c' and
+     * Hebrew, at the paragraph's level 1. */
+    bracket_row(dc, L"\x05d0\x05d1 xy (abc) \x05d2", y, 10, 2, 1, "alef bet xy (abc) gimel");
+    /* Nested "[x(y)z]" after Latin "ab": ']' (11) the same way. */
+    bracket_row(dc, L"\x05d0 ab [x(y)z] \x05d1", y + 26, 11, 2, 1, "alef ab [x(y)z] bet");
+    /* UAX #9's third N0 example: "ARABIC book(s)" in Hebrew letters. */
+    bracket_row(dc, L"\x05d0\x05d1\x05d2 book(s)", y + 52, 13, 2, 1, "HEBREW book(s)");
+    /* fArabicNumContext: "12$" in a right-to-left paragraph; European
+     * digits keep '$' with them (level 2), Arabic numbers (rule W2 with
+     * Arabic before the paragraph) leave it neutral (level 1). */
+    SCRIPT_ITEM items[16];
+    SCRIPT_CONTROL control = {0};
+    SCRIPT_STATE state = {0};
+    state.uBidiLevel = 1;
+    int count = items_of(L"12$", &control, &state, items, "12$ (RTL)");
+    int plain = level_at(items, count, 2);
+    state.fArabicNumContext = 1;
+    count = items_of(L"12$", &control, &state, items, "12$ (RTL, fArabicNumContext)");
+    int arabic = level_at(items, count, 2);
+    printf("12$: '$' at level %d, with fArabicNumContext %d\n", plain, arabic);
+    check(plain == 2 && arabic == 1, "fArabicNumContext makes leading digits Arabic numbers", -4);
+    /* With fContextDigits and fDigitSubstitute the first digits are
+     * Arabic-Indic under fArabicNumContext, European without. */
+    control.fContextDigits = 1;
+    state.fDigitSubstitute = 1;
+    WORD glyphs[32], arabic_digits[2], latin_digits[2];
+    SCRIPT_VISATTR va[32];
+    SCRIPT_CACHE sc = 0;
+    HRESULT hr;
+    ScriptGetCMap(dc, &sc, L"\x0661\x0662", 2, 0, arabic_digits);
+    ScriptGetCMap(dc, &sc, L"12", 2, 0, latin_digits);
+    ScriptFreeCache(&sc);
+    for (int context = 1; context >= 0; context--) {
+        state.fArabicNumContext = context;
+        count = items_of(L"12 ab 34", &control, &state, items, context ? "12 ab 34 (fContextDigits, fArabicNumContext)" : "12 ab 34 (fContextDigits)");
+        int k = 0;
+        while (k + 1 < count && items[k + 1].iCharPos <= 0)
+            k++;
+        SCRIPT_ANALYSIS a = items[k].a;
+        int ng = shape_one(dc, L"12", &a, glyphs, va, &hr);
+        printf("12 ab 34 context %d: first digits' glyphs %u %u (U+0661.. %u %u, 1 2 %u %u)\n", context, glyphs[0], glyphs[1], arabic_digits[0], arabic_digits[1], latin_digits[0],
+               latin_digits[1]);
+        int want = context ? arabic_digits[0] : latin_digits[0];
+        check(ng == 2 && glyphs[0] == want && arabic_digits[0] != latin_digits[0], context ? "fArabicNumContext: Arabic-Indic digits first" : "without it European digits", -4);
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, L"12 ab 34", SSA_RTL, 0, &control, &state, 0, "12 ab 34");
+        if (ssa) {
+            ScriptStringOut(ssa, context ? 10 : 330, y + 78, 0, 0, 0, 0, FALSE);
+            ScriptStringFree(&ssa);
+        }
+    }
+    SelectObject(dc, old);
+    DeleteObject(dejavu);
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
     HDC a = dib(&bits_a), b = dib(&bits_b);
@@ -933,6 +1022,7 @@ int main(void) {
     controls(a, b, 480);
     issue799(a, b, 800);
     gdi_complex(a, b, 900);
+    issue806(a, 1110);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;
