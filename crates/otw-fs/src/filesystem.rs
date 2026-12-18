@@ -32,6 +32,88 @@ pub fn same_name(a: &str, b: &str) -> bool {
     a.chars().map(upper).eq(b.chars().map(upper))
 }
 
+/// The characters an 8.3 name may hold besides letters and digits.
+const SHORT_EXTRA: &str = "$%'-_@~`!(){}^#&";
+
+/// Whether `name` is an 8.3 name itself (a name of up to eight
+/// characters, a dot and up to three, of letters, digits and
+/// `$%'-_@~`!(){}^#&`, in any case): NTFS gives it no other.
+pub fn fits_short(name: &str) -> bool {
+    let plain = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || SHORT_EXTRA.contains(c));
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) => (stem, ext),
+        None => (name, ""),
+    };
+    !stem.is_empty() && stem.len() <= 8 && ext.len() <= 3 && plain(stem) && plain(ext) && !(name.ends_with('.'))
+}
+
+/// A character as an 8.3 name holds it: capitals, a letter with a
+/// diacritic its base letter (as a code page's best fit gives it: Ż is
+/// Z), a space or a dot none, anything else not allowed `_`.
+fn short_char(c: char) -> Option<char> {
+    let base = match c.to_lowercase().next().unwrap_or(c) {
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ą' | 'ă' | 'ā' => 'a',
+        'ć' | 'č' | 'ç' => 'c',
+        'ď' | 'đ' => 'd',
+        'é' | 'è' | 'ê' | 'ë' | 'ę' | 'ě' | 'ē' => 'e',
+        'ğ' => 'g',
+        'í' | 'ì' | 'î' | 'ï' | 'ı' | 'ī' => 'i',
+        'ł' | 'ľ' | 'ĺ' => 'l',
+        'ń' | 'ñ' | 'ň' => 'n',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ő' | 'ō' => 'o',
+        'ř' | 'ŕ' => 'r',
+        'ś' | 'š' | 'ş' | 'ș' => 's',
+        'ť' | 'ţ' | 'ț' => 't',
+        'ú' | 'ù' | 'û' | 'ü' | 'ů' | 'ű' | 'ū' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        _ => c,
+    };
+    match base {
+        ' ' | '.' => None,
+        c if c.is_ascii_alphanumeric() || SHORT_EXTRA.contains(c) => Some(c.to_ascii_uppercase()),
+        _ => Some('_'),
+    }
+}
+
+/// The 8.3 names NTFS gives the names of one folder, in their order:
+/// None for a name that is one itself ([`fits_short`]); else up to six
+/// characters of its name, `~` and a number, and up to three of its
+/// extension (`Zażółć gęślą.txt` is `ZAZOLC~1.TXT`), the number the
+/// first not taken, counted in the names' order without case (NTFS
+/// counts in the order the files were made, which a drive kept on
+/// another file system does not know).
+pub fn short_names(names: &[&str]) -> Vec<Option<String>> {
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by_cached_key(|&i| names[i].to_lowercase());
+    let mut taken: Vec<String> = names.iter().filter(|n| fits_short(n)).map(|n| n.to_ascii_uppercase()).collect();
+    let mut out = vec![None; names.len()];
+    for i in order {
+        let name = names[i];
+        if fits_short(name) {
+            continue;
+        }
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((stem, ext)) if !stem.trim_start_matches('.').is_empty() => (stem, ext),
+            _ => (name, ""),
+        };
+        let stem: String = stem.chars().filter_map(short_char).collect();
+        let ext: String = ext.chars().filter_map(short_char).take(3).collect();
+        for n in 1u32.. {
+            let tail = format!("~{n}");
+            let keep = 8usize.saturating_sub(tail.len()).min(6);
+            let base: String = stem.chars().take(keep).collect();
+            let alias = if ext.is_empty() { format!("{base}{tail}") } else { format!("{base}{tail}.{ext}") };
+            if !taken.contains(&alias) {
+                taken.push(alias.clone());
+                out[i] = Some(alias);
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// A file or directory as a drive lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FsEntry {
@@ -323,6 +405,27 @@ mod tests {
     use super::*;
     use crate::fat32::MemoryVolume;
     use alloc::sync::Arc;
+
+    /// 8.3 names (#748): a name that is one keeps it; a long one gets six
+    /// characters, ~N and three of its extension, capitals, diacritics
+    /// their base letters, the number counted in the names' order.
+    #[test]
+    fn long_names_get_8_3_names_numbered_in_order() {
+        let names = ["Zażółć gęślą.txt", "notatki.TXT", "a b.txt", "Zażółć inne.txt", "README", "archive.tar.gz", "ab.txt", "x.htmlx"];
+        let short = short_names(&names);
+        let short: Vec<Option<&str>> = short.iter().map(|s| s.as_deref()).collect();
+        assert_eq!(
+            short,
+            [Some("ZAZOLC~1.TXT"), None, Some("AB~1.TXT"), Some("ZAZOLC~2.TXT"), None, Some("ARCHIV~1.GZ"), None, Some("X~1.HTM")]
+        );
+        assert!(fits_short("notatki.TXT") && fits_short("README") && fits_short("a$b.c"));
+        assert!(!fits_short("a b.txt") && !fits_short("toolongname.txt") && !fits_short("a.b.c") && !fits_short("żaba.txt"));
+        // Ten and more of one stem: five characters before ~10.
+        let many: Vec<String> = (0..11).map(|i| format!("long name {i:02}.txt")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(short_names(&many)[10].as_deref(), Some("LONGN~11.TXT"));
+        assert_eq!(short_names(&many)[8].as_deref(), Some("LONGNA~9.TXT"));
+    }
 
     fn check(fs: &dyn FileSystem) {
         assert!(fs.writable());

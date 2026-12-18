@@ -415,18 +415,30 @@ pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
     translate(guest).map(|(host, _)| host)
 }
 
+/// The name in a folder of `names` whose 8.3 name is `alias`
+/// (`otw_fs::filesystem::short_names`: what the file dialogs give an
+/// old-style program for a name with a space, #748).
+pub fn short_alias_of(names: &[String], alias: &str) -> Option<String> {
+    if !alias.contains('~') {
+        return None;
+    }
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let short = otw_fs::filesystem::short_names(&refs);
+    short.iter().position(|s| s.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(alias))).map(|i| names[i].clone())
+}
+
 /// `components` below `root`, each spelled as its directory stores it
-/// when it is there (any case names an entry), else as given.
+/// when it is there (any case names an entry, and its 8.3 name), else as
+/// given.
 #[cfg(feature = "std")]
 fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
     let mut path = root.to_path_buf();
     let mut names = Vec::new();
     for component in components {
-        let matched = std::fs::read_dir(&path).ok().and_then(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .find(|entry| otw_fs::filesystem::same_name(&entry.file_name().to_string_lossy(), component))
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        let listed = || std::fs::read_dir(&path).ok().into_iter().flatten().filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned());
+        let matched = listed().find(|name| otw_fs::filesystem::same_name(name, component)).or_else(|| {
+            // (Listed again only for a name that may be an 8.3 one.)
+            component.contains('~').then(|| short_alias_of(&listed().collect::<Vec<_>>(), component)).flatten()
         });
         let name = matched.unwrap_or_else(|| component.to_string());
         path.push(&name);
