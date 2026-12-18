@@ -2,7 +2,9 @@
 //! toolbar, an address box) laid out in one row along the top of the
 //! parent. Bands are added and changed with `REBARBANDINFO`, read in the
 //! process's layout. A band's header (its gripper, image and label, as
-//! Wine's rebar.c measures them) comes before its child (#731).
+//! Wine's rebar.c measures them) comes before its child (#731). Each
+//! band's background is its colour (clrBack, the bar's RB_SETBKCOLOR by
+//! default) or its bitmap (hbmBack), its label in clrFore (#779).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -12,7 +14,7 @@ use crate::platform::prelude::*;
 use crate::win32::{
     commctrl::{ImageLists, LabelFont},
     gdi::sys_color,
-    gfx::Rect,
+    gfx::{colorref_to_rgb, rgb_to_colorref, Fill, PatternPixel, Rect, Rgb, Surface},
     icon::draw_image,
     ttfont::FaceLine,
     user,
@@ -29,6 +31,8 @@ const REBARBANDINFO: Layout = Layout::sized(&[
 ]);
 
 const RBBIM_STYLE: u32 = 0x1;
+const RBBIM_COLORS: u32 = 0x2;
+const RBBIM_BACKGROUND: u32 = 0x80;
 const RBBIM_TEXT: u32 = 0x4;
 const RBBIM_IMAGE: u32 = 0x8;
 const RBBIM_CHILD: u32 = 0x10;
@@ -40,6 +44,9 @@ const RBBIM_LPARAM: u32 = 0x400;
 const RBBIM_HEADERSIZE: u32 = 0x800;
 const RBBS_FIXEDSIZE: u32 = 0x2;
 const RBBS_HIDDEN: u32 = 0x8;
+/// The band's bitmap is tiled from the band's corner, not the bar's, so
+/// it stays put when the band moves or is resized.
+const RBBS_FIXEDBMP: u32 = 0x20;
 const RBBS_GRIPPERALWAYS: u32 = 0x80;
 const RBBS_NOGRIPPER: u32 = 0x100;
 const RBBS_HIDETITLE: u32 = 0x400;
@@ -48,6 +55,11 @@ const RBBS_HIDETITLE: u32 = 0x400;
 const RBBS_FIXEDHEADER: u32 = 0x4000_0000;
 /// RBIM_IMAGELIST.
 const RBIM_IMAGELIST: u32 = 0x1;
+/// No colour given: the system's.
+const CLR_NONE: u32 = 0xFFFF_FFFF;
+const CLR_DEFAULT: u32 = 0xFF00_0000;
+const COLOR_BTNFACE: u32 = 15;
+const COLOR_BTNTEXT: u32 = 18;
 
 // The header's parts (Wine's rebar.c, measured on Windows): space before
 // the gripper, its width, space after it (or before an image or label
@@ -80,15 +92,21 @@ pub struct Band {
     /// The header's width as the program gave it (RBBIM_HEADERSIZE);
     /// used with RBBS_FIXEDHEADER.
     header: i32,
+    /// Its label's and background's colours (RBBIM_COLORS, COLORREFs;
+    /// CLR_NONE or CLR_DEFAULT: the system's).
+    fore: u32,
+    back: u32,
+    /// Its background bitmap (RBBIM_BACKGROUND), 0 for none.
+    bitmap: u32,
 }
 
 impl Band {
     fn new() -> Self {
-        Self { image: -1, ..Self::default() }
+        Self { image: -1, fore: CLR_NONE, back: CLR_NONE, ..Self::default() }
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Rebar {
     bands: Vec<Band>,
     /// RB_SETBARINFO's image list.
@@ -97,6 +115,101 @@ pub struct Rebar {
     image_size: (i32, i32),
     /// The labels' font (WM_SETFONT's, else the GUI face, #750).
     font: LabelFont,
+    /// RB_SETBKCOLOR's and RB_SETTEXTCOLOR's colours, which bands added
+    /// after take (CLR_NONE: the system's).
+    back: u32,
+    text: u32,
+}
+
+impl Default for Rebar {
+    fn default() -> Self {
+        Self { bands: Vec::new(), image_list: 0, image_size: (0, 0), font: LabelFont::default(), back: CLR_NONE, text: CLR_NONE }
+    }
+}
+
+impl Rebar {
+    /// A new band (Wine's REBAR_InsertBandT): its colours the bar's, or
+    /// the system's button text and face.
+    fn new_band(&self) -> Band {
+        let or_system = |colour: u32, index: u32| if colour == CLR_NONE { rgb_to_colorref(sys_color(index)) } else { colour };
+        Band { fore: or_system(self.text, COLOR_BTNTEXT), back: or_system(self.back, COLOR_BTNFACE), ..Band::new() }
+    }
+}
+
+/// A band's background colour (Wine's REBAR_DrawBandBackground): its
+/// clrBack, the face for CLR_NONE or CLR_DEFAULT; a themed bar ignores
+/// it.
+fn back_colour(band: &Band, themed: bool) -> Rgb {
+    match band.back {
+        _ if themed => sys_color(COLOR_BTNFACE),
+        CLR_NONE | CLR_DEFAULT => sys_color(COLOR_BTNFACE),
+        colour => colorref_to_rgb(colour),
+    }
+}
+
+/// A band's label colour (Wine's REBAR_DrawBand): its clrFore, the
+/// button text's for CLR_NONE or CLR_DEFAULT.
+fn fore_colour(band: &Band) -> Rgb {
+    match band.fore {
+        CLR_NONE | CLR_DEFAULT => sys_color(COLOR_BTNTEXT),
+        colour => colorref_to_rgb(colour),
+    }
+}
+
+/// A bitmap as a brush's tiles: its colours, a monochrome one's bits in
+/// the DC's colours.
+fn bitmap_fill(surface: &Surface) -> Fill {
+    let mono = surface.is_mono();
+    let pixels = surface.pixels.iter().map(|&p| if mono { PatternPixel::Mono(p & 0xFF_FFFF == 0xFF_FFFF) } else { PatternPixel::Color(p & 0xFF_FFFF) }).collect();
+    Fill::Pattern { width: surface.width, height: surface.height, pixels }
+}
+
+/// What the bar's background is, in its client coordinates (Wine's
+/// REBAR_EraseBkGnd): the face over all of it, then each visible band's
+/// rectangle in its colour and, with a bitmap, tiled with it from the
+/// bar's corner, or the band's with RBBS_FIXEDBMP (a themed bar keeps
+/// the bitmap). Each part: its rectangle, its fill, the tiles' origin.
+fn background(rebar: &Rebar, placed: &[Placed], size: (i32, i32), themed: bool, bitmaps: &dyn Fn(u32) -> Option<Fill>) -> Vec<(Rect, Fill, (i32, i32))> {
+    let mut parts = vec![(Rect::new(0, 0, size.0, size.1), Fill::Solid(sys_color(COLOR_BTNFACE)), (0, 0))];
+    for placed in placed {
+        let band = &rebar.bands[placed.index];
+        let r = placed.rect;
+        parts.push((r, Fill::Solid(back_colour(band, themed)), (0, 0)));
+        if let Some(fill) = (band.bitmap != 0).then(|| bitmaps(band.bitmap)).flatten() {
+            let origin = if band.style & RBBS_FIXEDBMP != 0 { (r.left, r.top) } else { (0, 0) };
+            parts.push((r, fill, origin));
+        }
+    }
+    parts
+}
+
+/// Draw the bar's background on `hdc` (WM_ERASEBKGND), or on the bar
+/// itself when the DC is not one GDI knows.
+fn erase(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
+    let (width, height) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height)).unwrap_or((0, 0));
+    let rebar = with_rebar(ctx, hwnd, |r| r.clone());
+    let themed = ctx.shared.borrow().uxtheme.window_themed(hwnd);
+    let placed = place(&rebar, width);
+    let parts = {
+        let shared = ctx.shared.borrow();
+        background(&rebar, &placed, (width, height), themed, &|bitmap| shared.gdi.bitmap_surface(bitmap).map(bitmap_fill))
+    };
+    let drawn = crate::win32::gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        for (rect, fill, origin) in &parts {
+            let (ox, oy) = dctx.pt(origin.0, origin.1);
+            target.fill_rect(dctx.rect(rect.left, rect.top, rect.right, rect.bottom), fill, crate::win32::gfx::R2_COPYPEN, (ox, oy), dctx.mono);
+        }
+    });
+    if drawn.is_none() {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            let mono = crate::win32::gfx::MonoColors { foreground: 0, background: 0xFF_FFFF };
+            let mut target = crate::win32::gfx::Target { surface: &mut *p.surface, clip: &p.clip };
+            for (rect, fill, origin) in &parts {
+                target.fill_rect(rect.offset(p.ox, p.oy), fill, crate::win32::gfx::R2_COPYPEN, (origin.0 + p.ox, origin.1 + p.oy), mono);
+            }
+        });
+    }
 }
 
 /// What a band's header holds (Wine's REBAR_ValidateBand, a horizontal
@@ -197,6 +310,13 @@ fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32, wide: bool) {
     if mask & RBBIM_IMAGE != 0 {
         band.image = v.get32(memory, 7) as i32;
     }
+    if mask & RBBIM_COLORS != 0 {
+        band.fore = v.get32(memory, 3);
+        band.back = v.get32(memory, 4);
+    }
+    if mask & RBBIM_BACKGROUND != 0 {
+        band.bitmap = v.get32(memory, 12);
+    }
     if mask & RBBIM_HEADERSIZE != 0 {
         band.header = v.get32(memory, 19) as i32;
         band.style |= RBBS_FIXEDHEADER;
@@ -240,8 +360,14 @@ fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32, wide: bool) {
             let _ = memory.write_bytes(at, &bytes);
         }
     }
+    // clrBack's CLR_DEFAULT reads back as the face (Wine's
+    // REBAR_GetBandInfoT).
+    let back = if band.back == CLR_DEFAULT { rgb_to_colorref(sys_color(COLOR_BTNFACE)) } else { band.back };
     for (bit, index, value) in [
         (RBBIM_STYLE, 2, band.style),
+        (RBBIM_COLORS, 3, band.fore),
+        (RBBIM_COLORS, 4, back),
+        (RBBIM_BACKGROUND, 12, band.bitmap),
         (RBBIM_IMAGE, 7, band.image as u32),
         (RBBIM_CHILD, 8, band.child),
         (RBBIM_CHILDSIZE, 9, band.min_cx as u32),
@@ -354,7 +480,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let band = &rebar.bands[placed.index];
             let (_, _, text) = header_parts(&rebar, placed);
             let (x, y) = label_origin(&rebar.font, text, band.text_width);
-            rebar.font.draw_on_dc(ctx, memory, hdc, x, y, &band.text, sys_color(18), text);
+            rebar.font.draw_on_dc(ctx, memory, hdc, x, y, &band.text, fore_colour(band), text);
         }
     }
     for placed in placed.iter().filter(|p| p.header.image) {
@@ -385,7 +511,7 @@ fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lin
             let (x, y) = label_origin(&rebar.font, text, line.width(face));
             let saved = p.clip.clone();
             p.clip = saved.intersect_rect(&text.offset(p.ox, p.oy));
-            p.line_in(face, x, y, line, sys_color(18));
+            p.line_in(face, x, y, line, fore_colour(&rebar.bands[placed.index]));
             p.clip = saved;
         }
     }
@@ -395,7 +521,7 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
     match msg {
         // RB_INSERTBANDA/W (index, info)
         0x0401 | 0x040A => {
-            let mut band = Band::new();
+            let mut band = with_rebar(ctx, hwnd, |r| r.new_band());
             apply(memory, &mut band, lparam, msg == 0x040A);
             band.text_width = text_width(ctx, &with_rebar(ctx, hwnd, |r| r.font), &band.text);
             if band.child != 0 {
@@ -500,8 +626,18 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             }
             1
         }
-        // RB_SETBKCOLOR, RB_MAXIMIZEBAND, RB_MINIMIZEBAND, RB_SETPARENT, ...
-        0x0413 | 0x0414 | 0x041E | 0x041F | 0x0407 => 1,
+        // RB_SETBKCOLOR, RB_SETTEXTCOLOR: the colours of bands added
+        // after; the old one back (Wine's REBAR_SetBkColor).
+        0x0413 => with_rebar(ctx, hwnd, |r| core::mem::replace(&mut r.back, lparam)),
+        0x0415 => with_rebar(ctx, hwnd, |r| core::mem::replace(&mut r.text, lparam)),
+        // RB_GETBKCOLOR (CLR_DEFAULT as the face), RB_GETTEXTCOLOR.
+        0x0414 => match with_rebar(ctx, hwnd, |r| r.back) {
+            CLR_DEFAULT => rgb_to_colorref(sys_color(COLOR_BTNFACE)),
+            colour => colour,
+        },
+        0x0416 => with_rebar(ctx, hwnd, |r| r.text),
+        // RB_MAXIMIZEBAND, RB_MINIMIZEBAND, RB_SETPARENT, ...
+        0x041E | 0x041F | 0x0407 => 1,
         // RB_GETBANDBORDERS (index, RECT*): the space around the child,
         // the header's on the left.
         0x0422 => {
@@ -542,19 +678,11 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             paint(ctx, memory, hwnd);
             0
         }
-        // WM_ERASEBKGND: the bar's face on the DC given, so a transparent
-        // toolbar's DC (its origin moved under the band, #769) gets the
-        // part under it.
+        // WM_ERASEBKGND: the bands' colours and bitmaps on the DC given,
+        // so a transparent toolbar's DC (its origin moved under the band,
+        // #769) gets the part under it (#779).
         user::WM_ERASEBKGND => {
-            let (width, height) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height)).unwrap_or((0, 0));
-            let filled = crate::win32::gdi::with_dc(ctx, memory, wparam, |target, dctx| {
-                let rect = dctx.rect(0, 0, width, height);
-                target.fill_rect(rect, &crate::win32::gfx::Fill::Solid(sys_color(15)), crate::win32::gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
-            });
-            if filled.is_none() {
-                let mut shared = ctx.shared.borrow_mut();
-                user::with_painter(&mut shared, hwnd, true, |p| p.fill(Rect::new(0, 0, width, height), sys_color(15)));
-            }
+            erase(ctx, memory, hwnd, wparam);
             1
         }
         // Notifications and commands from the bands' children go to the
@@ -565,6 +693,16 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
+}
+
+/// A fixed band holding `child`, its colour `back`, for other modules'
+/// tests (a toolbar in a band, #779).
+#[cfg(test)]
+pub(crate) fn test_band(ctx: &ApiContext, hwnd: u32, child: u32, min: (i32, i32), back: Rgb) {
+    with_rebar(ctx, hwnd, |r| {
+        let band = Band { child, min_cx: min.0, min_cy: min.1, style: RBBS_FIXEDSIZE, back: rgb_to_colorref(back), ..r.new_band() };
+        r.bands.push(band);
+    });
 }
 
 #[cfg(test)]
@@ -787,5 +925,169 @@ mod tests {
         rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1);
         insert(&ctx, &mut memory, hwnd, RBBS_NOGRIPPER, "Address", 0, (10, 10));
         assert_eq!(header_of(&ctx, &mut memory, hwnd, 1).0, 4 + wide + 4);
+    }
+
+    // ── #779: colours and bitmaps ────────────────────────────────────
+
+    /// RB_GETBANDINFOW's clrFore, clrBack and hbmBack for band `band`.
+    fn colours_of(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, band: u32) -> (u32, u32, u32) {
+        let info = 0x2_4000;
+        let v = View::new(memory, &REBARBANDINFO, info);
+        v.set(memory, 0, REBARBANDINFO.size(false));
+        v.set(memory, 1, RBBIM_COLORS | RBBIM_BACKGROUND);
+        assert_eq!(rebar_proc(ctx, memory, hwnd, 0x041C, band, info), 1);
+        (v.get32(memory, 3), v.get32(memory, 4), v.get32(memory, 12))
+    }
+
+    /// #779, as Wine's REBAR_InsertBandT, REBAR_SetBkColor and
+    /// REBAR_GetBandInfoT: a band takes the bar's RB_SETBKCOLOR and
+    /// RB_SETTEXTCOLOR colours when added (the button face and text
+    /// before any); each answers the old colour, RB_GETBKCOLOR and
+    /// RB_GETTEXTCOLOR the new; RBBIM_COLORS and RBBIM_BACKGROUND set and
+    /// read a band's, CLR_DEFAULT's background reading back as the face.
+    #[test]
+    fn a_bands_colours_come_from_the_bar_and_read_back() {
+        let (ctx, mut memory, hwnd) = bar();
+        let (face, text) = (rgb_to_colorref(sys_color(15)), rgb_to_colorref(sys_color(18)));
+        assert_eq!((rebar_proc(&ctx, &mut memory, hwnd, 0x0414, 0, 0), rebar_proc(&ctx, &mut memory, hwnd, 0x0416, 0, 0)), (CLR_NONE, CLR_NONE));
+        insert(&ctx, &mut memory, hwnd, 0, "A", 0, (10, 10));
+        assert_eq!(colours_of(&ctx, &mut memory, hwnd, 0), (text, face, 0), "the system's");
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0413, 0, 0x336699), CLR_NONE, "RB_SETBKCOLOR");
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0415, 0, 0x0000C0), CLR_NONE, "RB_SETTEXTCOLOR");
+        assert_eq!((rebar_proc(&ctx, &mut memory, hwnd, 0x0414, 0, 0), rebar_proc(&ctx, &mut memory, hwnd, 0x0416, 0, 0)), (0x336699, 0x0000C0));
+        insert(&ctx, &mut memory, hwnd, 0, "B", 0, (10, 10));
+        assert_eq!(colours_of(&ctx, &mut memory, hwnd, 1), (0x0000C0, 0x336699, 0), "the bar's");
+        assert_eq!(colours_of(&ctx, &mut memory, hwnd, 0), (text, face, 0), "the first as it was");
+        let info = 0x2_1000;
+        let v = View::new(&memory, &REBARBANDINFO, info);
+        for (field, value) in [(1, RBBIM_COLORS | RBBIM_BACKGROUND), (3, CLR_DEFAULT), (4, CLR_DEFAULT), (12, 0x1234)] {
+            v.set(&mut memory, field, value);
+        }
+        rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 1, info);
+        assert_eq!(colours_of(&ctx, &mut memory, hwnd, 1), (CLR_DEFAULT, face, 0x1234));
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0413, 0, CLR_DEFAULT), 0x336699);
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0414, 0, 0), face, "CLR_DEFAULT as the face");
+    }
+
+    /// #779, as Wine's REBAR_EraseBkGnd: the face, then each band's
+    /// rectangle in its colour (the face for CLR_NONE and CLR_DEFAULT,
+    /// and in a themed bar), then its bitmap tiled from the bar's corner,
+    /// or the band's with RBBS_FIXEDBMP, themed too.
+    #[test]
+    fn a_bars_background_is_its_bands_colours_and_bitmaps() {
+        let mut rebar = Rebar::default();
+        for (back, bitmap, style) in [(rgb_to_colorref(0x336699), 0, 0), (CLR_DEFAULT, 7, 0), (CLR_NONE, 7, RBBS_FIXEDBMP)] {
+            rebar.bands.push(Band { back, bitmap, style: style | RBBS_FIXEDSIZE, min_cx: 50, min_cy: 20, ..Band::new() });
+        }
+        let placed = place(&rebar, 400);
+        let tiles = |b: u32| (b == 7).then(|| Fill::Solid(0x00FF00));
+        let solid = |f: &Fill| match f {
+            Fill::Solid(c) => *c,
+            _ => panic!("solid"),
+        };
+        for themed in [false, true] {
+            let parts = background(&rebar, &placed, (400, 24), themed, &tiles);
+            let summary: Vec<(Rect, u32, (i32, i32))> = parts.iter().map(|(r, f, o)| (*r, solid(f), *o)).collect();
+            let (r0, r1, r2) = (placed[0].rect, placed[1].rect, placed[2].rect);
+            assert_eq!(r2.right, 400, "the last to the end");
+            let first = if themed { sys_color(15) } else { 0x336699 };
+            assert_eq!(
+                summary,
+                [
+                    (Rect::new(0, 0, 400, 24), sys_color(15), (0, 0)),
+                    (r0, first, (0, 0)),
+                    (r1, sys_color(15), (0, 0)),
+                    (r1, 0x00FF00, (0, 0)),
+                    (r2, sys_color(15), (0, 0)),
+                    (r2, 0x00FF00, (r2.left, r2.top)),
+                ],
+                "themed {themed}"
+            );
+        }
+        // A bitmap GDI does not know: no tiles.
+        let parts = background(&rebar, &placed, (400, 24), false, &|_| None);
+        assert_eq!(parts.len(), 4);
+    }
+
+    /// #779: WM_ERASEBKGND draws the bands on the DC it is given, its
+    /// origin moved as a transparent toolbar's in a band is (#769): the
+    /// toolbar gets its band's colour, and the band's bitmap tiled from
+    /// the band's corner (RBBS_FIXEDBMP), only where the toolbar is; the
+    /// band's label in its clrFore.
+    #[test]
+    fn a_toolbar_in_a_band_gets_the_bands_colour_and_bitmap() {
+        use crate::win32::gdi::{Bitmap, DcTarget, GdiObject};
+        let (ctx, mut memory, hwnd) = bar();
+        let child = 0x900;
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().style = 0x5000_0000;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: child, parent: 0x800, style: 0x4000_0000, width: 10, height: 10, visible: true, ..Default::default() });
+        insert(&ctx, &mut memory, hwnd, RBBS_FIXEDSIZE, "", 0, (100, 22));
+        insert(&ctx, &mut memory, hwnd, RBBS_FIXEDSIZE | RBBS_FIXEDBMP, "", child, (100, 22));
+        // A 2 x 1 bitmap: red, blue.
+        let mut surface = Surface::new(2, 1, 24);
+        surface.pixels = vec![0xFF0000, 0x0000FF];
+        let bitmap = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(Bitmap { surface, dib: None }));
+        let info = 0x2_1000;
+        let v = View::new(&memory, &REBARBANDINFO, info);
+        for (field, value) in [(1, RBBIM_COLORS), (3, CLR_DEFAULT), (4, rgb_to_colorref(0x00AA00))] {
+            v.set(&mut memory, field, value);
+        }
+        rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 0, info);
+        let (x, y, width) = ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.y, w.width)).unwrap();
+        assert!(x > 100 && width > 100, "the child in the second band: {x} {width}");
+        user::ensure_surface(&mut ctx.shared.borrow_mut(), 0x800);
+        let erase = |memory: &mut crate::win32::nt6::testing::Sparse| {
+            let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Window { hwnd: child, client: true, paint: None });
+            ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc).unwrap().attrs.window_org = (x, y);
+            assert_eq!(rebar_proc(&ctx, memory, hwnd, user::WM_ERASEBKGND, hdc, 0), 1);
+            ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+            ctx.shared.borrow().gdi.surfaces[&0x800].clone()
+        };
+        // Its colour: the bar's (the face) here; band 0's green not on it.
+        let s = erase(&mut memory);
+        let at = |s: &Surface, px: i32, py: i32| s.get(px, py).unwrap() & 0xFF_FFFF;
+        assert_eq!(at(&s, x + 5, y + 5), sys_color(15));
+        assert_ne!(at(&s, 10, 10), 0x00AA00, "nothing outside the child");
+        // Its bitmap, from the band's corner.
+        v.set(&mut memory, 1, RBBIM_BACKGROUND);
+        v.set(&mut memory, 12, bitmap);
+        rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 1, info);
+        let band = with_rebar(&ctx, hwnd, |r| place(r, 400)[1].rect);
+        let s = erase(&mut memory);
+        for dx in 0..4 {
+            let px = x + 5 + dx;
+            let wanted = if (px - band.left) % 2 == 0 { 0xFF0000 } else { 0x0000FF };
+            assert_eq!(at(&s, px, y + 3), wanted, "{px}");
+        }
+        // Without RBBS_FIXEDBMP, from the bar's.
+        v.set(&mut memory, 1, RBBIM_STYLE);
+        v.set(&mut memory, 2, RBBS_FIXEDSIZE);
+        rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 1, info);
+        let s = erase(&mut memory);
+        assert_eq!(at(&s, x + 5, y + 3), if (x + 5) % 2 == 0 { 0xFF0000 } else { 0x0000FF });
+    }
+
+    /// #779: a band's label is drawn in its clrFore (CLR_DEFAULT: the
+    /// button text).
+    #[test]
+    fn a_bands_label_is_drawn_in_its_colour() {
+        use crate::win32::gfx::Region;
+        let ctx = ApiContext::default();
+        let mut rebar = Rebar::default();
+        for fore in [rgb_to_colorref(0xC00000), CLR_DEFAULT] {
+            let units: Vec<u16> = "Label".encode_utf16().collect();
+            rebar.bands.push(Band { text_width: text_width(&ctx, &LabelFont::default(), &units), text: units, min_cy: 22, min_cx: 50, fore, style: RBBS_FIXEDSIZE, ..Band::new() });
+        }
+        let placed = place(&rebar, 400);
+        let face = crate::win32::gfx::pick_face(13, false);
+        let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| Some(FaceLine::new(&ctx, face, &rebar.bands[p.index].text))).collect();
+        let (w, h) = (400, 26);
+        let mut surface = Surface::new(w, h, 32);
+        surface.pixels = vec![sys_color(15); (w * h) as usize];
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        draw_headers(&mut p, &rebar, &placed, &lines);
+        let count = |r: Rect, c: u32| (r.left..r.right).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == c).count();
+        assert!(count(placed[0].rect, 0xC00000) > 20, "the first in its colour");
+        assert!(count(placed[1].rect, sys_color(18) & 0xFFFFFF) > 20 && count(placed[1].rect, 0xC00000) == 0, "the second in the button text");
     }
 }

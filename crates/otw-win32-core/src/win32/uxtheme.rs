@@ -69,6 +69,13 @@ impl State {
             0
         }
     }
+
+    /// Whether window `hwnd` draws themed: the program is, and the window
+    /// was not themed off (`SetWindowTheme(hwnd, L"", L"")`), as
+    /// comctl32 6's `GetWindowTheme` check.
+    pub fn window_themed(&self, hwnd: u32) -> bool {
+        self.themed && !self.unthemed_windows.contains(&hwnd)
+    }
 }
 
 /// The handle of a class.
