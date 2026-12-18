@@ -6896,7 +6896,10 @@ mod tests {
         let wide = made(&ctx, &mut memory, true, "Edit", POLISH_TITLE, 0x4);
         let handle = call_w(&ctx, &mut memory, "SendMessageW", &[wide, 0x00BD, 0, 0]);
         assert_ne!(handle, 0);
-        assert_eq!(read_wide(&mut memory, handle), POLISH_TITLE);
+        // The handle is a moveable HLOCAL: the text is where LocalLock
+        // says (#661).
+        let locked = |ctx: &ApiContext, handle: u32| ctx.shared.borrow().heap.global_data(handle).unwrap().0;
+        assert_eq!(read_wide(&mut memory, locked(&ctx, handle)), POLISH_TITLE);
         // A document handed over in a buffer of WCHARs (several pages).
         let document: String = "Gęślą jaźń 😀\r\n".repeat(400);
         let buffer = ctx.shared.borrow_mut().heap.alloc(document.len() as u32 * 2 + 2).unwrap();
@@ -6904,11 +6907,11 @@ mod tests {
         call_w(&ctx, &mut memory, "SendMessageW", &[wide, 0x00BC, buffer, 0]);
         assert_eq!(kept(&ctx, wide), document);
         let handle = call_w(&ctx, &mut memory, "SendMessageW", &[wide, 0x00BD, 0, 0]);
-        assert_eq!(crate::win32::unicode::read_long_wstr(&mut memory, handle), units(&document));
+        assert_eq!(crate::win32::unicode::read_long_wstr(&mut memory, locked(&ctx, handle)), units(&document));
         // An ANSI edit: bytes.
         let ansi = made(&ctx, &mut memory, false, "Edit", "caf\u{e9}", 0x4);
         let handle = user::send(&ctx, &mut memory, ansi, 0x00BD, 0, 0);
-        assert_eq!(read_cstr(&mut memory, handle), b"caf\xe9");
+        assert_eq!(read_cstr(&mut memory, locked(&ctx, handle)), b"caf\xe9");
         let _ = memory.write_bytes(0x2_9600, b"na\xefve \x93q\x94\0");
         user::send(&ctx, &mut memory, ansi, 0x00BC, 0x2_9600, 0);
         assert_eq!(ctx.shared.borrow().gui.window(ansi).unwrap().text, b"na\xefve \x93q\x94");
