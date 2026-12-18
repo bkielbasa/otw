@@ -136,7 +136,7 @@ fn colours_key(hkcu: &str) -> String {
 }
 
 fn text(path: &str, value: &str) -> Option<String> {
-    registry::query(path, value).map(|(_, data)| crate::win32::unicode::ansi_to_string(&data))
+    registry::query(path, value).map(|(_, data)| String::from_utf8_lossy(&data).into_owned())
 }
 
 /// `"R G B"`, as Windows writes colours.
@@ -184,8 +184,7 @@ impl Wallpaper {
     pub fn save(&self, hkcu: &str) {
         let desktop = desktop_key(hkcu);
         let (style, tile) = self.fit.registry();
-        let ansi = crate::win32::unicode::string_to_ansi;
-        registry::set_string(&desktop, "Wallpaper", &ansi(&self.image));
+        registry::set_string(&desktop, "Wallpaper", self.image.as_bytes());
         registry::set_string(&desktop, "WallpaperStyle", style.as_bytes());
         registry::set_string(&desktop, "TileWallpaper", tile.as_bytes());
         registry::set_string(&desktop, "OtwBackground", self.preset.unwrap_or("").as_bytes());

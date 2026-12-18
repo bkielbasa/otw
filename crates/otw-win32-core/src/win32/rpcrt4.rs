@@ -97,7 +97,6 @@ pub fn read_proxy_files(memory: &mut dyn GuestMemory, list: u32, clsid: u32) -> 
 /// (#483).
 pub fn register_proxy(proxy: &ProxyRegistration, dll: &str, x86: bool) {
     use crate::win32::registry::set_string;
-    let ansi = crate::win32::unicode::string_to_ansi;
     let view = |key: String| if x86 { crate::win32::registry::wow64_key(&key) } else { key };
     for (iid, name, methods) in &proxy.interfaces {
         let key = view(format!("HKEY_CLASSES_ROOT\\Interface\\{iid}"));
@@ -112,7 +111,7 @@ pub fn register_proxy(proxy: &ProxyRegistration, dll: &str, x86: bool) {
     }
     let class = view(format!("HKEY_CLASSES_ROOT\\CLSID\\{}", proxy.clsid));
     set_string(&class, "", b"PSFactoryBuffer");
-    set_string(&format!("{class}\\InprocServer32"), "", &ansi(dll));
+    set_string(&format!("{class}\\InprocServer32"), "", dll.as_bytes());
     set_string(&format!("{class}\\InprocServer32"), "ThreadingModel", b"Both");
 }
 
@@ -150,7 +149,7 @@ pub fn dispatch(
         "NdrDllRegisterProxy" | "NdrDllUnregisterProxy" => {
             let path = crate::win32::module::module_path(ctx, args[0]).unwrap_or_default();
             let proxy = read_proxy_files(memory, args[1], args[2]);
-            let path = crate::win32::unicode::ansi_to_string(&path);
+            let path = String::from_utf8_lossy(&path).into_owned();
             let x86 = crate::win32::wow64(ctx);
             if name == "NdrDllRegisterProxy" {
                 register_proxy(&proxy, &path, x86);

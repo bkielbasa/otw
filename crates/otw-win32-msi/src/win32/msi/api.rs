@@ -360,7 +360,8 @@ impl OtwSystem<'_> {
 
 fn to_registry(kind: u32, data: &[u8]) -> Vec<u8> {
     match kind {
-        engine::REG_SZ | engine::REG_EXPAND_SZ | engine::REG_MULTI_SZ => unicode::wide_to_ansi(&String::from_utf8_lossy(data).encode_utf16().collect::<Vec<_>>()),
+        // (The registry keeps strings whole, in UTF-8, as the engine does, #728.)
+        engine::REG_SZ | engine::REG_EXPAND_SZ | engine::REG_MULTI_SZ => String::from_utf8_lossy(data).into_owned().into_bytes(),
         _ => data.to_vec(),
     }
 }
@@ -368,7 +369,7 @@ fn to_registry(kind: u32, data: &[u8]) -> Vec<u8> {
 fn from_registry(kind: u32, data: Vec<u8>) -> Vec<u8> {
     match kind {
         engine::REG_SZ | engine::REG_EXPAND_SZ | engine::REG_MULTI_SZ => {
-            String::from_utf16_lossy(&unicode::ansi_to_wide(&data)).into_bytes()
+            String::from_utf8_lossy(&data).into_owned().into_bytes()
         }
         _ => data,
     }

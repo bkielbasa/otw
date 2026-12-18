@@ -176,7 +176,7 @@ pub fn services() -> Vec<Config> {
 /// (`HKLM\SYSTEM\CurrentControlSet\Control\ServiceGroupOrder`, `List`).
 pub fn group_order() -> Vec<String> {
     crate::win32::registry::query("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\ServiceGroupOrder", "List")
-        .map(|(_, data)| data.split(|&b| b == 0).filter(|s| !s.is_empty()).map(crate::win32::unicode::ansi_to_string).collect())
+        .map(|(_, data)| data.split(|&b| b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
         .unwrap_or_default()
 }
 

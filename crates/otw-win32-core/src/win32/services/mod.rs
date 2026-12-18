@@ -254,7 +254,7 @@ fn dword(path: &str, value: &str) -> Option<u32> {
 }
 
 fn string(path: &str, value: &str) -> String {
-    crate::win32::registry::query(path, value).map(|(_, data)| crate::win32::unicode::ansi_to_string(&data)).unwrap_or_default()
+    crate::win32::registry::query(path, value).map(|(_, data)| String::from_utf8_lossy(&data).into_owned()).unwrap_or_default()
 }
 
 fn set_dword(path: &str, value: &str, data: u32) {
@@ -262,7 +262,7 @@ fn set_dword(path: &str, value: &str, data: u32) {
 }
 
 fn set_text(path: &str, value: &str, kind: u32, text: &str) {
-    crate::win32::registry::set(path, value, kind, &crate::win32::unicode::string_to_ansi(text));
+    crate::win32::registry::set(path, value, kind, text.as_bytes());
 }
 
 /// The service's name as its key has it, if there is such a service.
@@ -289,7 +289,7 @@ pub fn config(name: &str) -> Option<Config> {
     let path = key(&name);
     let list = |value: &str| -> Vec<String> {
         crate::win32::registry::query(&path, value)
-            .map(|(_, data)| data.split(|&b| b == 0).filter(|s| !s.is_empty()).map(crate::win32::unicode::ansi_to_string).collect())
+            .map(|(_, data)| data.split(|&b| b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
             .unwrap_or_default()
     };
     let mut dependencies = list("DependOnService");
@@ -329,7 +329,7 @@ fn write_config(config: &Config) {
         if items.is_empty() {
             crate::win32::registry::delete_value(&path, value);
         } else {
-            let mut data: Vec<u8> = items.iter().flat_map(|d| crate::win32::unicode::string_to_ansi(d).into_iter().chain([0])).collect();
+            let mut data: Vec<u8> = items.iter().flat_map(|d| d.as_bytes().iter().copied().chain([0])).collect();
             data.push(0);
             crate::win32::registry::set(&path, value, 7, &data); // REG_MULTI_SZ
         }

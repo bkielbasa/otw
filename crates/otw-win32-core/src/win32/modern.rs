@@ -108,6 +108,14 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, a
         .unwrap_or(0)
 }
 
+/// [`call`] with the program's own arguments passed on: an A function's
+/// text in the code page, as the program's call has it (#706, #728).
+fn forward(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_forwarded(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
+        .map(|o| o.value)
+        .unwrap_or(0)
+}
+
 fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
 }
@@ -667,7 +675,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // installer registers it, #158).
         "SHDeleteKeyA" | "SHDeleteKeyW" => {
             let tree = if name.ends_with('W') { "RegDeleteTreeW" } else { "RegDeleteTreeA" };
-            ok(call(ctx, memory, "ADVAPI32.dll", tree, &args[..2]))
+            ok(forward(ctx, memory, "ADVAPI32.dll", tree, &args[..2]))
         }
         // SHGetValue(key, subkey, value, &type, data, &size): a value of a
         // subkey, read in one call (the subkey opened for reading).
@@ -675,13 +683,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let wide = name.ends_with('W');
             let (open, query) = if wide { ("RegOpenKeyExW", "RegQueryValueExW") } else { ("RegOpenKeyExA", "RegQueryValueExA") };
             let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
-            let status = call(ctx, memory, "ADVAPI32.dll", open, &[args[0], args[1], 0, 0x2_0019, slot]);
+            let status = forward(ctx, memory, "ADVAPI32.dll", open, &[args[0], args[1], 0, 0x2_0019, slot]);
             let key = memory.read_u32(slot).unwrap_or(0);
             ctx.shared.borrow_mut().heap.free(slot);
             if status != 0 {
                 return ok(status);
             }
-            let status = call(ctx, memory, "ADVAPI32.dll", query, &[key, args[2], 0, args[3], args[4], args[5]]);
+            let status = forward(ctx, memory, "ADVAPI32.dll", query, &[key, args[2], 0, args[3], args[4], args[5]]);
             call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
             ok(status)
         }

@@ -15,8 +15,12 @@
 //! reads see that store over the real keys.
 //!
 //! Names are case-insensitive and keep the case they were created with.
-//! String data is stored in the ANSI code page (as Windows 95 does) and
-//! converted for the `W` functions.
+//! Names and string data are kept whole, as Unicode (string data in
+//! UTF-8, OTW's form of text), as Windows NT keeps them in UTF-16: a `W`
+//! function's text is stored and given back whole, an `A` function's
+//! converted from and to the code page (UTF-8 for OTW's own call,
+//! `crt::PathText`), '?' for what it lacks (#728). The subsystem's own
+//! lookups (`query`, `set_string`) take and give UTF-8.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -72,13 +76,13 @@ impl Key {
     }
 
     fn child(&self, name: &str) -> Option<&Key> {
-        self.subkeys.iter().find(|k| k.name.eq_ignore_ascii_case(name))
+        self.subkeys.iter().find(|k| same_name(&k.name, name))
     }
 
     fn child_mut(&mut self, name: &str) -> Option<&mut Key> {
         self.subkeys
             .iter_mut()
-            .find(|k| k.name.eq_ignore_ascii_case(name))
+            .find(|k| same_name(&k.name, name))
     }
 
     fn find(&self, path: &[String]) -> Option<&Key> {
@@ -104,11 +108,11 @@ impl Key {
     }
 
     fn value(&self, name: &str) -> Option<&Value> {
-        self.values.iter().find(|v| v.name.eq_ignore_ascii_case(name))
+        self.values.iter().find(|v| same_name(&v.name, name))
     }
 
     fn set_value(&mut self, name: &str, kind: u32, data: Vec<u8>) {
-        match self.values.iter_mut().find(|v| v.name.eq_ignore_ascii_case(name)) {
+        match self.values.iter_mut().find(|v| same_name(&v.name, name)) {
             Some(value) => {
                 value.kind = kind;
                 value.data = data;
@@ -234,7 +238,7 @@ fn merge(real: &mut Key, base: Option<&Key>, work: &Key, path: &mut Vec<String>,
     }
     for value in base.map(|b| b.values.as_slice()).unwrap_or_default() {
         if work.value(&value.name).is_none() {
-            real.values.retain(|v| !v.name.eq_ignore_ascii_case(&value.name));
+            real.values.retain(|v| !same_name(&v.name, &value.name));
             touched = true;
         }
     }
@@ -250,7 +254,7 @@ fn merge(real: &mut Key, base: Option<&Key>, work: &Key, path: &mut Vec<String>,
     }
     for sub in base.map(|b| b.subkeys.as_slice()).unwrap_or_default() {
         if work.child(&sub.name).is_none() {
-            real.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(&sub.name));
+            real.subkeys.retain(|k| !same_name(&k.name, &sub.name));
             touched = true;
         }
     }
@@ -497,6 +501,9 @@ struct Open {
 }
 
 thread_local! {
+    /// The current call is an A function's that OTW's own code made: its
+    /// strings are UTF-8, not in the code page (`crt::PathText`, #728).
+    static A_UTF8: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This host thread leaves the registry file to others: it runs a
     /// helper process (a browser's content process), whose parent saves.
     static READ_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -899,7 +906,7 @@ fn replace_subtree(root: &mut Key, path: &[String], from: Option<&Key>) {
         }
         None => {
             if let Some(parent) = root.find_mut(parent) {
-                parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
+                parent.subkeys.retain(|k| !same_name(&k.name, last));
             }
         }
     }
@@ -1067,7 +1074,7 @@ pub fn delete_key(path: &str) {
     with(|r| {
         if let Some(parent) = r.root.find_mut(parent) {
             let before = parent.subkeys.len();
-            parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
+            parent.subkeys.retain(|k| !same_name(&k.name, last));
             if parent.subkeys.len() != before {
                 r.changed(&path);
             }
@@ -1081,7 +1088,7 @@ pub fn delete_value(path: &str, value: &str) {
     with(|r| {
         if let Some(key) = r.root.find_mut(&path) {
             let before = key.values.len();
-            key.values.retain(|v| !v.name.eq_ignore_ascii_case(value));
+            key.values.retain(|v| !same_name(&v.name, value));
             if key.values.len() != before {
                 r.changed(&path);
             }
@@ -1219,14 +1226,25 @@ fn sz(text: &[u8]) -> Vec<u8> {
     data
 }
 
+/// Key and value names match in any case of their letters (any
+/// letters', as Windows NT matches them).
+fn same_name(a: &str, b: &str) -> bool {
+    otw_fs::filesystem::same_name(a, b)
+}
+
 fn is_string(kind: u32) -> bool {
     matches!(kind, REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ)
 }
 
 // ── REGEDIT4 files ─────────────────────────────────────────────────────────
 
+/// The comment after the header of a file whose text is UTF-8: names and
+/// string data whole (#728). A file without it has its string data in the
+/// code page, one character per byte (as OTW kept it before).
+const UTF8_TEXT: &str = ";OTW-Text=UTF-8";
+
 fn format(root: &Key) -> String {
-    let mut out = String::from("REGEDIT4\r\n");
+    let mut out = format!("REGEDIT4\r\n{UTF8_TEXT}\r\n");
     fn walk(key: &Key, path: &str, out: &mut String) {
         if !path.is_empty() {
             out.push_str(&format!("\r\n[{path}]\r\n"));
@@ -1238,7 +1256,7 @@ fn format(root: &Key) -> String {
                 let name = if value.name.is_empty() {
                     "@".to_owned()
                 } else {
-                    format!("\"{}\"", escape(value.name.as_bytes()))
+                    format!("\"{}\"", escape(&value.name))
                 };
                 out.push_str(&format!("{name}={}\r\n", format_data(value)));
             }
@@ -1256,25 +1274,26 @@ fn format(root: &Key) -> String {
     out
 }
 
-fn escape(bytes: &[u8]) -> String {
-    let mut text = String::new();
-    for &byte in bytes {
-        match byte {
-            b'\\' => text.push_str("\\\\"),
-            b'"' => text.push_str("\\\""),
-            _ => text.push(byte as char),
+fn escape(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            _ => out.push(c),
         }
     }
-    text
+    out
 }
 
 fn format_data(value: &Value) -> String {
     let data = &value.data;
     let plain = value.kind == REG_SZ
         && data.last() == Some(&0)
-        && !data[..data.len() - 1].iter().any(|&b| b == 0 || b == b'\r' || b == b'\n');
+        && !data[..data.len() - 1].iter().any(|&b| b == 0 || b == b'\r' || b == b'\n')
+        && std::str::from_utf8(&data[..data.len() - 1]).is_ok();
     if plain {
-        return format!("\"{}\"", escape(&data[..data.len() - 1]));
+        return format!("\"{}\"", escape(&String::from_utf8_lossy(&data[..data.len() - 1])));
     }
     if value.kind == 4 && data.len() == 4 {
         return format!("dword:{:08x}", u32::from_le_bytes([data[0], data[1], data[2], data[3]]));
@@ -1292,6 +1311,8 @@ fn format_data(value: &Value) -> String {
 const LAST_WRITE: &str = ";LastWrite=";
 
 fn parse(text: &str) -> Key {
+    // (A file from before #728: its string data in the code page.)
+    let utf8 = text.lines().take(2).any(|line| line.trim_end_matches('\r') == UTF8_TEXT);
     let mut root = Key::default();
     let mut current: Option<Vec<String>> = None;
     let mut lines = text.lines().map(str::to_owned).collect::<Vec<_>>().into_iter();
@@ -1320,26 +1341,38 @@ fn parse(text: &str) -> Key {
             }
             continue;
         }
-        let Some((name, data)) = parse_value(line) else {
+        let Some((name, (kind, data))) = parse_value(line, utf8) else {
             continue;
         };
+        let data = if utf8 || !is_string(kind) { data } else { stored_text(&data) };
         if let Some(key) = root.find_mut(path) {
-            key.set_value(&name, data.0, data.1);
+            key.set_value(&name, kind, data);
         }
     }
     root
 }
 
-/// One `name=data` line.
-fn parse_value(line: &str) -> Option<(String, (u32, Vec<u8>))> {
+/// String data of a file from before #728 (in the code page, one
+/// character per byte) as it is kept now, in UTF-8: what is UTF-8 already
+/// (the subsystem's own values) stays.
+fn stored_text(data: &[u8]) -> Vec<u8> {
+    if data.is_ascii() || std::str::from_utf8(data).is_ok() {
+        data.to_vec()
+    } else {
+        crate::win32::unicode::ansi_to_string(data).into_bytes()
+    }
+}
+
+/// One `name=data` line (`utf8`: the file's text is UTF-8, #728).
+fn parse_value(line: &str, utf8: bool) -> Option<(String, (u32, Vec<u8>))> {
     let (name, rest) = if let Some(rest) = line.strip_prefix('@') {
         (String::new(), rest.strip_prefix('=')?)
     } else {
-        let (name, rest) = parse_quoted(line.strip_prefix('"')?)?;
+        let (name, rest) = parse_quoted(line.strip_prefix('"')?, utf8)?;
         (String::from_utf8_lossy(&name).into_owned(), rest.strip_prefix('=')?)
     };
     let data = if let Some(text) = rest.strip_prefix('"') {
-        (REG_SZ, sz(&parse_quoted(text)?.0))
+        (REG_SZ, sz(&parse_quoted(text, utf8)?.0))
     } else if let Some(hex) = rest.strip_prefix("dword:") {
         (4, u32::from_str_radix(hex.trim(), 16).ok()?.to_le_bytes().to_vec())
     } else if let Some(hex) = rest.strip_prefix("hex:") {
@@ -1353,18 +1386,27 @@ fn parse_value(line: &str) -> Option<(String, (u32, Vec<u8>))> {
     Some((name, data))
 }
 
-/// The bytes of a quoted string (after its opening quote) and the rest.
-fn parse_quoted(text: &str) -> Option<(Vec<u8>, &str)> {
+/// The bytes of a quoted string (after its opening quote) and the rest:
+/// its text in UTF-8 (`utf8`), or one byte per character (a file from
+/// before #728).
+fn parse_quoted(text: &str, utf8: bool) -> Option<(Vec<u8>, &str)> {
     let mut bytes = Vec::new();
+    let mut push = |c: char| {
+        if utf8 {
+            bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+        } else {
+            bytes.push(c as u32 as u8);
+        }
+    };
     let mut chars = text.char_indices();
     while let Some((index, c)) = chars.next() {
         match c {
             '\\' => {
                 let (_, next) = chars.next()?;
-                bytes.push(next as u32 as u8);
+                push(next);
             }
             '"' => return Some((bytes, &text[index + 1..])),
-            _ => bytes.push(c as u32 as u8),
+            _ => push(c),
         }
     }
     None
@@ -1400,64 +1442,68 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// A string argument: ANSI, or UTF-16 for the `W` functions.
+/// A string argument, whole: UTF-16 for the `W` functions, the code page
+/// for the `A` ones (UTF-8 for OTW's own call, #728).
 fn read_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
-    let bytes = if wide { read_wide(memory, va) } else { read_cstr(memory, va) };
-    bytes.iter().map(|&b| b as char).collect()
-}
-
-/// A UTF-16 string as ANSI bytes.
-fn read_wide(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut at = va;
-    while let Some(unit) = memory.read_bytes(at, 2) {
-        let unit = u16::from_le_bytes([unit[0], unit[1]]);
-        if unit == 0 || out.len() > 1 << 16 {
-            break;
-        }
-        out.push(if unit < 0x100 { unit as u8 } else { b'?' });
-        at += 2;
+    if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    } else {
+        narrow_text(&read_cstr(memory, va))
     }
-    out
 }
 
-fn to_wide(bytes: &[u8]) -> Vec<u8> {
-    bytes.iter().flat_map(|&b| [b, 0]).collect()
+/// An A function's text as a string: from the code page, or UTF-8 for
+/// OTW's own call.
+fn narrow_text(bytes: &[u8]) -> String {
+    if A_UTF8.with(|u| u.get()) {
+        String::from_utf8_lossy(bytes).into_owned()
+    } else {
+        crate::win32::unicode::ansi_to_string(bytes)
+    }
 }
 
-fn from_wide(bytes: &[u8]) -> Vec<u8> {
-    bytes
-        .chunks_exact(2)
-        .map(|c| {
-            let unit = u16::from_le_bytes([c[0], c[1]]);
-            if unit < 0x100 {
-                unit as u8
-            } else {
-                b'?'
-            }
-        })
-        .collect()
+/// Text as an A function gives it: in the code page ('?' for what it
+/// lacks), or UTF-8 for OTW's own call.
+fn narrow_bytes(text: &str) -> Vec<u8> {
+    if A_UTF8.with(|u| u.get()) {
+        text.as_bytes().to_vec()
+    } else {
+        crate::win32::unicode::string_to_ansi(text)
+    }
 }
 
-/// Write a name into a buffer of `capacity` characters (with terminator).
-/// Returns false when it does not fit.
+/// A name as the caller's characters (UTF-16 units, or bytes).
+fn name_units(name: &str, wide: bool) -> Vec<u16> {
+    if wide {
+        name.encode_utf16().collect()
+    } else {
+        narrow_bytes(name).into_iter().map(u16::from).collect()
+    }
+}
+
+/// Write a name into a buffer of `capacity` characters (with terminator):
+/// its length in the caller's characters, or `None` when it does not fit.
 fn write_name(
     memory: &mut dyn GuestMemory,
     va: u32,
     capacity: u32,
     name: &str,
     wide: bool,
-) -> bool {
-    let bytes: Vec<u8> = name.chars().map(|c| c as u32 as u8).collect();
-    if bytes.len() as u32 >= capacity {
-        return false;
+) -> Option<u32> {
+    let units = name_units(name, wide);
+    if units.len() as u32 >= capacity {
+        return None;
     }
-    let mut data = if wide { to_wide(&bytes) } else { bytes };
-    data.extend_from_slice(if wide { &[0, 0] } else { &[0] });
-    memory.write_bytes(va, &data).is_some()
+    let data: Vec<u8> = if wide {
+        units.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect()
+    } else {
+        units.iter().map(|&u| u as u8).chain([0]).collect()
+    };
+    memory.write_bytes(va, &data)?;
+    Some(units.len() as u32)
 }
 
 /// Copy value data to a caller's buffer (`size_va` holds its size in bytes
@@ -1483,12 +1529,17 @@ fn write_data(
     SUCCESS
 }
 
-/// Value data as a caller sees it: strings in UTF-16 for `W` functions.
+/// Value data as a caller sees it: strings (kept in UTF-8) in UTF-16 for
+/// `W` functions, in the code page for `A` ones (#728).
 fn visible(kind: u32, data: &[u8], wide: bool) -> Vec<u8> {
-    if wide && is_string(kind) {
-        to_wide(data)
+    if !is_string(kind) {
+        return data.to_vec();
+    }
+    let text = String::from_utf8_lossy(data);
+    if wide {
+        text.encode_utf16().flat_map(u16::to_le_bytes).collect()
     } else {
-        data.to_vec()
+        narrow_bytes(&text)
     }
 }
 
@@ -1504,6 +1555,9 @@ pub fn dispatch(
     }
     // RegRenameKey has only a Unicode form.
     let wide = name.ends_with('W') || name == "RegRenameKey";
+    // An A function's text: in the code page for the program's call,
+    // UTF-8 for OTW's own (#728).
+    A_UTF8.with(|u| u.set(!wide && crt::paths_utf8(ctx, memory)));
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W')).unwrap_or(name);
     let token = crate::win32::security::handles::effective(ctx);
     set_current_user(&token.hkcu());
@@ -1788,7 +1842,7 @@ fn merged_subkeys(root: &Key, paths: &[Vec<String>]) -> Option<Vec<String>> {
         if let Some(key) = root.find(path) {
             found = true;
             for sub in &key.subkeys {
-                if !names.iter().any(|n| n.eq_ignore_ascii_case(&sub.name)) {
+                if !names.iter().any(|n| same_name(&n, &sub.name)) {
                     names.push(sub.name.clone());
                 }
             }
@@ -1804,7 +1858,7 @@ fn merged_values(root: &Key, paths: &[Vec<String>]) -> Option<Vec<Value>> {
         if let Some(key) = root.find(path) {
             found = true;
             for value in &key.values {
-                if !values.iter().any(|v| v.name.eq_ignore_ascii_case(&value.name)) {
+                if !values.iter().any(|v| same_name(&v.name, &value.name)) {
                     values.push(value.clone());
                 }
             }
@@ -2047,13 +2101,16 @@ fn view_read_paths(token: &Token, path: &[String], x86: bool) -> Vec<Vec<String>
 const WRITE_ACCESS: u32 = 0x0002 | 0x0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0000;
 
 /// The data a value is set to (`size` bytes at `va`), as it is kept:
-/// strings in ANSI, with their terminator.
+/// strings whole, in UTF-8, with their terminator (#728).
 fn value_data(memory: &mut dyn GuestMemory, kind: u32, va: u32, size: u32, wide: bool) -> Vec<u8> {
     let mut data = memory.read_bytes(va, size as usize).unwrap_or_default();
     if is_string(kind) {
-        if wide {
-            data = from_wide(&data);
-        }
+        data = if wide {
+            let units: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            String::from_utf16_lossy(&units).into_bytes()
+        } else {
+            narrow_text(&data).into_bytes()
+        };
         // A string's stored length covers its terminator.
         if data.last() != Some(&0) {
             data.push(0);
@@ -2074,7 +2131,7 @@ fn delete_key_at(token: &Token, path: &[String]) -> u32 {
     with(|r| {
         let removed = r.root.find_mut(parent).is_some_and(|parent| {
             let before = parent.subkeys.len();
-            parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
+            parent.subkeys.retain(|k| !same_name(&k.name, last));
             parent.subkeys.len() != before
         });
         if removed {
@@ -2121,7 +2178,7 @@ fn delete_value_at(token: &Token, path: &[String], value: &str) -> u32 {
     with(|r| {
         let removed = r.root.find_mut(&target).is_some_and(|key| {
             let before = key.values.len();
-            key.values.retain(|v| !v.name.eq_ignore_ascii_case(value));
+            key.values.retain(|v| !same_name(&v.name, value));
             key.values.len() != before
         });
         if removed {
@@ -2291,7 +2348,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                     return NOT_FOUND;
                 };
                 let last = target.last().expect("a key under a root");
-                if !last.eq_ignore_ascii_case(&new_name) && parent_key.child(&new_name).is_some() {
+                if !same_name(&last, &new_name) && parent_key.child(&new_name).is_some() {
                     return ACCESS_DENIED;
                 }
                 let Some(key) = parent_key.child_mut(last) else {
@@ -2302,7 +2359,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                 // virtual-store copy's).
                 for prefix in [&path, &target] {
                     for handle_path in r.handles.values_mut() {
-                        if handle_path.len() >= prefix.len() && handle_path.iter().zip(prefix.iter()).all(|(a, b)| a.eq_ignore_ascii_case(b)) {
+                        if handle_path.len() >= prefix.len() && handle_path.iter().zip(prefix.iter()).all(|(a, b)| same_name(&a, b)) {
                             handle_path[prefix.len() - 1] = new_name.clone();
                         }
                     }
@@ -2335,10 +2392,10 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                 Ok(target) => target,
                 Err(code) => return code,
             };
-            let text = if wide { read_wide(memory, args[3]) } else { read_cstr(memory, args[3]) };
+            let text = read_name(memory, args[3], wide);
             with(|r| {
                 r.root.create(&target);
-                r.root.find_mut(&target).expect("created").set_value("", REG_SZ, sz(&text));
+                r.root.find_mut(&target).expect("created").set_value("", REG_SZ, sz(text.as_bytes()));
                 r.changed(&target);
                 SUCCESS
             })
@@ -2432,17 +2489,17 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                 return NO_MORE_ITEMS;
             };
             if name == "RegEnumKey" {
-                return if write_name(memory, args[2], args[3], &child, wide) {
+                return if write_name(memory, args[2], args[3], &child, wide).is_some() {
                     SUCCESS
                 } else {
                     MORE_DATA
                 };
             }
             let capacity = memory.read_u32(args[3]).unwrap_or(0);
-            if !write_name(memory, args[2], capacity, &child, wide) {
+            let Some(length) = write_name(memory, args[2], capacity, &child, wide) else {
                 return MORE_DATA;
-            }
-            let _ = memory.write_u32(args[3], child.len() as u32);
+            };
+            let _ = memory.write_u32(args[3], length);
             if args[5] != 0 && args[6] != 0 {
                 let capacity = memory.read_u32(args[6]).unwrap_or(0);
                 let _ = write_name(memory, args[5], capacity, "", wide);
@@ -2463,10 +2520,10 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                 return NO_MORE_ITEMS;
             };
             let capacity = memory.read_u32(args[3]).unwrap_or(0);
-            if !write_name(memory, args[2], capacity, &value.name, wide) {
+            let Some(length) = write_name(memory, args[2], capacity, &value.name, wide) else {
                 return MORE_DATA;
-            }
-            let _ = memory.write_u32(args[3], value.name.len() as u32);
+            };
+            let _ = memory.write_u32(args[3], length);
             if args[5] != 0 {
                 let _ = memory.write_u32(args[5], value.kind);
             }
@@ -2483,18 +2540,14 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             let Some(info) = with(|r| {
                 let subkeys = merged_subkeys(&r.root, &paths)?;
                 let values = merged_values(&r.root, &paths)?;
-                let unit = if wide { 2 } else { 1 };
+                // (In the caller's characters and bytes, #728.)
                 Some([
                     subkeys.len() as u32,
-                    subkeys.iter().map(|k| k.len() as u32).max().unwrap_or(0),
+                    subkeys.iter().map(|k| name_units(k, wide).len() as u32).max().unwrap_or(0),
                     0,
                     values.len() as u32,
-                    values.iter().map(|v| v.name.len() as u32).max().unwrap_or(0),
-                    values
-                        .iter()
-                        .map(|v| v.data.len() as u32 * if is_string(v.kind) { unit } else { 1 })
-                        .max()
-                        .unwrap_or(0),
+                    values.iter().map(|v| name_units(&v.name, wide).len() as u32).max().unwrap_or(0),
+                    values.iter().map(|v| visible(v.kind, &v.data, wide).len() as u32).max().unwrap_or(0),
                     0,
                 ])
             }) else {
@@ -3983,5 +4036,214 @@ mod tests {
         crate::win32::security::object_acl::forget_tree(&crate::win32::security::object_acl::key(&split(&format!("{}\\Software\\Otw452", app.token.hkcu().join("\\")))));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// Registry text is Unicode end to end (#728): what a W function stores
+/// (names, REG_SZ, REG_EXPAND_SZ, REG_MULTI_SZ) comes back whole from the
+/// W functions and in the code page from the A ones; a file from before
+/// keeps reading as it did; for 32- and 64-bit programs, as their imports
+/// call the functions.
+#[cfg(test)]
+mod unicode_text {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::{nt6::testing::Sparse, unicode};
+
+    const HKCU: u32 = 0x8000_0001;
+    const PATH: &str = "C:\\Programy\\Zażółć 漢字 🐢";
+    const NAME: u32 = 0x0001_0000;
+    const DATA: u32 = 0x0001_4000;
+    const OUT: u32 = 0x0002_0000;
+    const SIZE: u32 = 0x0002_8000;
+    const KIND: u32 = 0x0002_8010;
+    const KEY: u32 = 0x0002_8020;
+
+    struct Program {
+        ctx: ApiContext,
+        memory: Sparse,
+        x64: bool,
+    }
+
+    impl Program {
+        fn new(tag: &str, x64: bool) -> Self {
+            let root = crate::win32::crt::TestDir::drive(&format!("regtext-{tag}-{}", if x64 { 64 } else { 32 })).kept();
+            std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            Self { ctx, memory: Sparse::new(if x64 { 8 } else { 4 }), x64 }
+        }
+
+        fn advapi(&mut self, name: &str, args: &[u32]) -> u32 {
+            let import = ImportName::ByName(name.into());
+            let args = if self.x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
+            SystemCalls::call(&self.ctx, &mut self.memory, "ADVAPI32.dll", &import, &args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+        }
+
+        fn wide(&mut self, va: u32, text: &str) -> u32 {
+            unicode::write_wide(&mut self.memory, va, &text.encode_utf16().collect::<Vec<_>>(), true);
+            va
+        }
+
+        fn narrow(&mut self, va: u32, bytes: &[u8]) -> u32 {
+            let _ = self.memory.write_bytes(va, &[bytes, &[0]].concat());
+            va
+        }
+
+        /// HKCU\Software\`name` made with RegCreateKeyExW: its handle.
+        fn key_w(&mut self, name: &str) -> u32 {
+            let sub = self.wide(NAME, name);
+            assert_eq!(self.advapi("RegCreateKeyExW", &[HKCU, sub, 0, 0, 0, 0xF003F, 0, KEY, 0]), 0);
+            self.memory.read_u32(KEY).unwrap()
+        }
+
+        fn set_w(&mut self, key: u32, value: &str, kind: u32, units: &[u16]) -> u32 {
+            let name = self.wide(NAME, value);
+            let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+            let _ = self.memory.write_bytes(DATA, &bytes);
+            self.advapi("RegSetValueExW", &[key, name, 0, kind, DATA, bytes.len() as u32])
+        }
+
+        /// RegQueryValueExW: the type and the data's UTF-16 units.
+        fn query_w(&mut self, key: u32, value: &str) -> (u32, Vec<u16>) {
+            let name = self.wide(NAME, value);
+            let _ = self.memory.write_u32(SIZE, 0x1000);
+            assert_eq!(self.advapi("RegQueryValueExW", &[key, name, 0, KIND, OUT, SIZE]), 0, "RegQueryValueExW {value}");
+            let size = self.memory.read_u32(SIZE).unwrap();
+            let bytes = self.memory.read_bytes(OUT, size as usize).unwrap();
+            (self.memory.read_u32(KIND).unwrap(), bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+        }
+
+        /// RegQueryValueExA (the name in the code page): the data's bytes.
+        fn query_a(&mut self, key: u32, value: &[u8]) -> Vec<u8> {
+            let name = self.narrow(NAME, value);
+            let _ = self.memory.write_u32(SIZE, 0x1000);
+            assert_eq!(self.advapi("RegQueryValueExA", &[key, name, 0, KIND, OUT, SIZE]), 0, "RegQueryValueExA");
+            let size = self.memory.read_u32(SIZE).unwrap();
+            self.memory.read_bytes(OUT, size as usize).unwrap()
+        }
+    }
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    fn both(test: impl Fn(Program)) {
+        for x64 in [false, true] {
+            test(Program::new("t", x64));
+        }
+    }
+
+    #[test]
+    fn strings_set_with_the_w_functions_come_back_whole() {
+        both(|mut p| {
+            let key = p.key_w("Software\\Żółw 漢字");
+            // REG_SZ, REG_EXPAND_SZ and REG_MULTI_SZ, under a Unicode name.
+            assert_eq!(p.set_w(key, "InstallLocation", REG_SZ, &units(PATH)), 0);
+            assert_eq!(p.set_w(key, "Ścieżka", REG_EXPAND_SZ, &units("%ProgramFiles%\\Żółw")), 0);
+            let multi: Vec<u16> = "Żółw\0漢字\0🐢\0\0".encode_utf16().collect();
+            assert_eq!(p.set_w(key, "Lista", REG_MULTI_SZ, &multi), 0);
+            assert_eq!(p.query_w(key, "InstallLocation"), (REG_SZ, units(PATH)));
+            assert_eq!(p.query_w(key, "ŚCIEŻKA"), (REG_EXPAND_SZ, units("%ProgramFiles%\\Żółw")), "a name in any case");
+            assert_eq!(p.query_w(key, "Lista"), (REG_MULTI_SZ, multi.clone()));
+            // The subsystem's own lookups see UTF-8.
+            let hkcu = crate::win32::security::handles::effective(&p.ctx).hkcu().join("\\");
+            assert_eq!(query(&format!("{hkcu}\\Software\\Żółw 漢字"), "InstallLocation"), Some((REG_SZ, PATH.as_bytes().to_vec())));
+            // The A function: the code page, '?' for what it lacks.
+            assert_eq!(p.query_a(key, b"InstallLocation"), [unicode::string_to_ansi(PATH), vec![0]].concat());
+            // RegEnumValueW: the name whole, its length in UTF-16 units.
+            let mut values = Vec::new();
+            for index in 0..3 {
+                let _ = p.memory.write_u32(SIZE, 260);
+                let _ = p.memory.write_u32(SIZE + 4, 0x1000);
+                assert_eq!(p.advapi("RegEnumValueW", &[key, index, OUT + 0x2000, SIZE, 0, KIND, OUT, SIZE + 4]), 0);
+                values.push((String::from_utf16_lossy(&unicode::read_wstr(&mut p.memory, OUT + 0x2000)), p.memory.read_u32(SIZE).unwrap()));
+            }
+            assert!(values.contains(&("Ścieżka".to_string(), 7)), "{values:?}");
+            // RegEnumKeyExW under Software: the key's name whole.
+            let software = p.wide(NAME, "Software");
+            assert_eq!(p.advapi("RegOpenKeyExW", &[HKCU, software, 0, 0x2_0019, KEY]), 0);
+            let parent = p.memory.read_u32(KEY).unwrap();
+            let mut names = Vec::new();
+            for index in 0.. {
+                let _ = p.memory.write_u32(SIZE, 260);
+                if p.advapi("RegEnumKeyExW", &[parent, index, OUT, SIZE, 0, 0, 0, 0]) != 0 {
+                    break;
+                }
+                names.push(String::from_utf16_lossy(&unicode::read_wstr(&mut p.memory, OUT)));
+            }
+            assert!(names.contains(&"Żółw 漢字".to_string()), "{names:?}");
+            // RegOpenKeyExW by the name in other capitals.
+            let upper = p.wide(NAME, "Software\\ŻÓŁW 漢字");
+            assert_eq!(p.advapi("RegOpenKeyExW", &[HKCU, upper, 0, 0x2_0019, KEY]), 0);
+        });
+    }
+
+    #[test]
+    fn strings_set_with_the_a_functions_are_in_the_code_page() {
+        both(|mut p| {
+            let key = p.key_w("Software\\Kawiarnia");
+            // "Café" in Windows-1252; a W reader sees it whole.
+            let (name, data) = (p.narrow(NAME, b"Caf\xe9"), p.narrow(DATA, b"C:\\Caf\xe9\\na\xefve"));
+            assert_eq!(p.advapi("RegSetValueExA", &[key, name, 0, REG_SZ, data, 14]), 0);
+            assert_eq!(p.query_w(key, "Café"), (REG_SZ, units("C:\\Café\\naïve")));
+            assert_eq!(p.query_a(key, b"Caf\xe9"), b"C:\\Caf\xe9\\na\xefve\0");
+        });
+    }
+
+    #[test]
+    fn otw_s_own_a_calls_take_and_give_utf8() {
+        // The shell, a W function: an A function OTW's code calls has its
+        // strings in UTF-8, whole.
+        let mut p = Program::new("own", false);
+        let key = p.key_w("Software\\Own");
+        let (name, data) = (p.narrow(NAME, b"Path"), p.narrow(DATA, PATH.as_bytes()));
+        let set = crate::win32::dispatch_with_memory(&p.ctx, &mut p.memory, "ADVAPI32.dll", &ImportName::ByName("RegSetValueExA".into()), &[key, name, 0, REG_SZ, data, PATH.len() as u32 + 1], 0).unwrap().value;
+        assert_eq!(set, 0);
+        assert_eq!(p.query_w(key, "Path"), (REG_SZ, units(PATH)));
+    }
+
+    #[test]
+    fn query_info_counts_in_the_callers_characters() {
+        both(|mut p| {
+            let key = p.key_w("Software\\Info");
+            assert_eq!(p.set_w(key, "Żółw", REG_SZ, &units("漢字🐢")), 0);
+            let out = |i: u32| OUT + 4 * i;
+            assert_eq!(p.advapi("RegQueryInfoKeyW", &[key, 0, 0, 0, out(0), out(1), out(2), out(3), out(4), out(5), 0, 0]), 0);
+            // The longest name: 4 characters; the longest data: 5 UTF-16
+            // units with the NUL, 10 bytes (at least).
+            assert_eq!(p.memory.read_u32(out(4)).unwrap(), 4);
+            assert!(p.memory.read_u32(out(5)).unwrap() >= 10);
+        });
+    }
+
+    #[test]
+    fn files_keep_text_whole_and_ones_from_before_read_as_they_did() {
+        // A file written now: names and data whole, read back the same.
+        let mut root = Key::default();
+        let path = split("HKEY_USERS\\.DEFAULT\\Software\\Żółw 漢字");
+        root.create(&path);
+        let key = root.find_mut(&path).unwrap();
+        key.set_value("Ścieżka", REG_SZ, sz(PATH.as_bytes()));
+        key.set_value("Lista", REG_MULTI_SZ, "Żółw\0🐢\0\0".as_bytes().to_vec());
+        key.set_value("Quote \"x\"", REG_SZ, sz(b"a\\b \"c\""));
+        let text = format(&root);
+        assert!(text.contains(UTF8_TEXT), "{text}");
+        assert!(text.contains(&format!("\"Ścieżka\"=\"{}\"", PATH.replace('\\', "\\\\"))), "{text}");
+        let again = parse(&text);
+        assert_eq!(again.find(&path), root.find(&path));
+        // A file from before: its string data in the code page, one
+        // character per byte (é is 0xE9); names as they were written. What
+        // the subsystem wrote in UTF-8 itself stays UTF-8.
+        let old = "REGEDIT4\r\n\r\n[HKEY_USERS\\.DEFAULT\\Software\\Caf\u{e9}]\r\n\"Caf\u{c3}\u{a9}\"=\"C:\\\\Caf\u{e9}\"\r\n\"Own\"=\"\u{c5}\u{bb}\u{c3}\u{b3}\u{c5}\u{82}w\"\r\n\"Multi\"=hex(7):6e,61,ef,76,65,00,00\r\n";
+        let read = parse(old);
+        let key = read.find(&split("HKEY_USERS\\.DEFAULT\\Software\\Café")).expect("the key");
+        assert_eq!(key.value("Café").map(|v| v.data.clone()), Some(sz("C:\\Café".as_bytes())));
+        assert_eq!(key.value("Own").map(|v| v.data.clone()), Some(sz("Żółw".as_bytes())));
+        assert_eq!(key.value("Multi").map(|v| v.data.clone()), Some("naïve\0\0".as_bytes().to_vec()));
     }
 }
