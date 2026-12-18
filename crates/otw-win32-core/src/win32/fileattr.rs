@@ -690,3 +690,620 @@ mod tests {
         assert_eq!(split_prefix("a\\b"), ("", "a\\b"));
     }
 }
+
+/// ATTRIB.EXE and ATTRIB32.EXE's `attr`, `short`, `pattern` and `times`
+/// cases (scripts/guests/attrib.c; #772, #773, #775, #738, #752, #778,
+/// #784) line by line, without the programs: the same calls in the same
+/// order on a host drive C:, as a 32- and a 64-bit program makes them,
+/// saying what the guest says. (Its `msvcrt` and `ucrt` cases, #789, are
+/// the tests of ucrt/stat.rs, msvcrt.rs and msvcrt64.rs.)
+#[cfg(test)]
+mod attrib_guest {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::{nt6::testing::Sparse, ApiContext, GuestMemory};
+
+    /// What the guest writes, a line per check.
+    const EXPECTED: &[&str] = &[
+        "attr plain 20",
+        "attr folder 10",
+        "attr set-ro 1",
+        "attr ro 1",
+        "attr ro-ex 1",
+        "attr ro-find 1",
+        "attr ro-write 10005",
+        "attr ro-read 1",
+        "attr ro-delete 10005",
+        "attr ro-replace 10005",
+        "attr ro-copy-over 10005",
+        "attr ro-copy 1",
+        "attr copy 1",
+        "attr ro-move 1",
+        "attr moved 1",
+        "attr set-hidden 1",
+        "attr hidden 6",
+        "attr hidden-find 6",
+        "attr set-normal 1",
+        "attr normal 80",
+        "attr normal-write 1",
+        "attr normal-delete 1",
+        "attr moved-delete 1",
+        "attr set-folder-ro 1",
+        "attr folder-ro 11",
+        "attr in-ro-folder 1",
+        "attr folder-again 10",
+        "attr missing 2",
+        "short a-length 18",
+        "short a C:\\ATTRTEST\\LONGFI~1.TXT",
+        "short w-length 1b",
+        "short w C:\\ATTRTEST\\SUBFOL~1\\in.txt",
+        "short small 19",
+        "short plain C:\\ATTRTEST\\plain.txt",
+        "short missing 20000",
+        "short long-a-length 1e",
+        "short long-a C:\\ATTRTEST\\Long File Name.txt",
+        "short long-w c:\\ATTRTEST\\Sub Folder\\in.txt",
+        "short find-a Long File Name.txt",
+        "short find-a-alt LONGFI~1.TXT",
+        "short find-w Sub Folder",
+        "short find-w-alt SUBFOL~1",
+        "short find-plain-alt 0",
+        "short open-short 1",
+        "short open-short-folder 1",
+        "pattern htm index.htm,page.html",
+        "pattern tilde Program Files,Readme first.txt,page.html",
+        "pattern readme Readme first.txt",
+        "pattern exact Program Files",
+        "pattern none 10002",
+        "pattern w page.html",
+        "times set 1",
+        "times get-created 01cbaa29b79ea680",
+        "times get-accessed 01cd571c752a0000",
+        "times get-written 01cd4af345131800",
+        "times find-written 01cd4af345131800",
+        "times ex-written 01cd4af345131800",
+        "times keep 1",
+        "times kept-get 01cd4af345131800",
+        "times kept-closed 01cd4af345131800",
+        "times resume 1",
+        "times resumed-moved 1",
+        "times folder-set 1",
+        "times folder-written 01cd4af345131800",
+        "times sub-set 1",
+        "times sub-get-created 01cbaa29b7b17d07",
+        "times sub-get-accessed 01cd571c75c0b43f",
+        "times sub-get-written 01cd4af3460073e3",
+        "times sub-info-created 01cbaa29b7b17d07",
+        "times sub-info-accessed 01cd571c75c0b43f",
+        "times sub-info-written 01cd4af3460073e3",
+        "times sub-find-written 01cd4af3460073e3",
+        "times sub-ex-written 01cd4af3460073e3",
+        "times sub-ex-created 01cbaa29b7b17d07",
+        "times sub-ex-accessed 01cd571c75c0b43f",
+        "times y1965-set 1",
+        "times y1965-created 0198990b3a637687",
+        "times y1965-written 0198990b3a637687",
+        "times y1965-find 0198990b3a637687",
+        "times y1965-ex 0198990b3a637687",
+        "times y1601-set 1",
+        "times y1601-written FIRST",
+        "times y1601-find FIRST",
+        "times y1601-ex FIRST",
+        "times y1979-set 1",
+        "times y1979-written 01a8e73b4ca0a000",
+        "times y1979-find 01a8e73b4ca0a000",
+        "times y1979-ex 01a8e73b4ca0a000",
+    ];
+
+    const INVALID: u32 = u32::MAX;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    /// Where a call's results go.
+    const OUT: u32 = 0x8_0000;
+
+    // 2011-01-02 03:04:06.12, 2012-07-01 00:00, 2012-06-15 12:34:56 (UTC);
+    // the same with parts of a second; 1965-06-15 12:00:00.1234567, the
+    // first time a FILETIME names, and 1979-12-31 12:00.
+    const CREATED: u64 = 0x01cb_aa29_b79e_a680;
+    const ACCESSED: u64 = 0x01cd_571c_752a_0000;
+    const WRITTEN: u64 = 0x01cd_4af3_4513_1800;
+    const OLD_WRITTEN: u64 = 0x0198_990b_3a63_7687;
+    const FIRST: u64 = 1;
+    const DEC_1979: u64 = 0x01a8_e73b_4ca0_a000;
+
+    struct Guest {
+        ctx: ApiContext,
+        m: Sparse,
+        x64: bool,
+        case: &'static str,
+        lines: Vec<String>,
+        /// Where the next string argument is written.
+        next: u32,
+    }
+
+    impl Guest {
+        fn call(&mut self, name: &str, args: &[u32]) -> u32 {
+            let import = ImportName::ByName(name.into());
+            let args = if self.x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
+            SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+        }
+
+        fn error(&self) -> u32 {
+            self.ctx.shared.borrow().last_error
+        }
+
+        fn clear_error(&self) {
+            self.ctx.shared.borrow_mut().last_error = 0;
+        }
+
+        fn place(&mut self, bytes: &[u8]) -> u32 {
+            let at = self.next;
+            self.next = 0x1_0000 + (self.next - 0x1_0000 + bytes.len() as u32 + 16) % 0x4_0000;
+            self.m.write_bytes(at, bytes).unwrap();
+            at
+        }
+
+        fn a(&mut self, text: &str) -> u32 {
+            self.place(&[text.as_bytes(), &[0]].concat())
+        }
+
+        fn w(&mut self, text: &str) -> u32 {
+            self.place(&crate::win32::nt6::testing::wide(text))
+        }
+
+        fn time(&mut self, value: u64) -> u32 {
+            self.place(&value.to_le_bytes())
+        }
+
+        fn u64_at(&mut self, at: u32) -> u64 {
+            u64::from_le_bytes(self.m.read_bytes(at, 8).unwrap().try_into().unwrap())
+        }
+
+        fn text_at(&mut self, at: u32) -> String {
+            let bytes = self.m.read_bytes(at, 300).unwrap();
+            String::from_utf8_lossy(&bytes[..bytes.iter().position(|&b| b == 0).unwrap()]).into_owned()
+        }
+
+        fn wide_at(&mut self, at: u32) -> String {
+            let units: Vec<u16> = self.m.read_bytes(at, 600).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            String::from_utf16_lossy(&units)
+        }
+
+        fn say_text(&mut self, word: &str, text: &str) {
+            self.lines.push(format!("{} {word} {text}", self.case));
+        }
+
+        fn say(&mut self, word: &str, value: u32) {
+            self.say_text(word, &format!("{value:x}"));
+        }
+
+        fn say64(&mut self, word: &str, value: u64) {
+            self.say_text(word, &format!("{value:016x}"));
+        }
+
+        /// A call's result and, when it failed, its error.
+        fn say_result(&mut self, word: &str, done: u32) {
+            let value = if done != 0 { 1 } else { 0x10000 | self.error() };
+            self.say(word, value);
+        }
+
+        fn attributes(&mut self, path: &str) -> u32 {
+            let path = self.a(path);
+            self.call("GetFileAttributesA", &[path])
+        }
+
+        fn set_attributes(&mut self, path: &str, attributes: u32) -> u32 {
+            let path = self.a(path);
+            self.call("SetFileAttributesA", &[path, attributes])
+        }
+
+        fn open(&mut self, path: &str, access: u32, disposition: u32, flags: u32) -> u32 {
+            let path = self.a(path);
+            self.call("CreateFileA", &[path, access, 3, 0, disposition, flags, 0])
+        }
+
+        fn close(&mut self, handle: u32) {
+            self.call("CloseHandle", &[handle]);
+        }
+
+        fn write(&mut self, file: u32, data: &[u8]) {
+            let at = self.place(data);
+            self.call("WriteFile", &[file, at, data.len() as u32, OUT + 0x800, 0]);
+        }
+
+        fn make_file(&mut self, path: &str) {
+            let path = self.a(path);
+            let file = self.call("CreateFileA", &[path, GENERIC_WRITE, 0, 0, 2, 0x80, 0]);
+            assert_ne!(file, INVALID, "error {}", self.error());
+            self.write(file, b"data");
+            self.close(file);
+        }
+
+        /// Whether a file opens (1), else the error.
+        fn say_made(&mut self, word: &str, path: &str, access: u32, disposition: u32) {
+            self.clear_error();
+            let file = self.open(path, access, disposition, 0x80);
+            if file == INVALID {
+                let error = self.error();
+                self.say(word, 0x10000 | error);
+            } else {
+                self.close(file);
+                self.say(word, 1);
+            }
+        }
+
+        /// FindFirstFileA of `pattern` into OUT: whether it found one.
+        fn find(&mut self, pattern: &str) -> bool {
+            let pattern = self.a(pattern);
+            let search = self.call("FindFirstFileA", &[pattern, OUT]);
+            if search != INVALID {
+                self.call("FindClose", &[search]);
+            }
+            search != INVALID
+        }
+
+        fn delete(&mut self, path: &str) -> u32 {
+            let path = self.a(path);
+            self.call("DeleteFileA", &[path])
+        }
+
+        fn case_attr(&mut self) {
+            self.case = "attr";
+            const RO: &str = "C:\\ATTRTEST\\ro.txt";
+            const PLAIN: &str = "C:\\ATTRTEST\\plain.txt";
+            const SUB: &str = "C:\\ATTRTEST\\Sub Folder";
+            let value = self.attributes(PLAIN);
+            self.say("plain", value);
+            let value = self.attributes(SUB);
+            self.say("folder", value);
+            let done = self.set_attributes(RO, 1);
+            self.say_result("set-ro", done);
+            let value = self.attributes(RO);
+            self.say("ro", value);
+            let wide = self.w(RO);
+            self.m.write_u32(OUT, 0).unwrap();
+            self.call("GetFileAttributesExW", &[wide, 0, OUT]);
+            let value = self.m.read_u32(OUT).unwrap();
+            self.say("ro-ex", value);
+            let value = if self.find(RO) { self.m.read_u32(OUT).unwrap() } else { u32::MAX };
+            self.say("ro-find", value);
+            self.say_made("ro-write", RO, GENERIC_WRITE, 3);
+            self.say_made("ro-read", RO, GENERIC_READ, 3);
+            self.clear_error();
+            let done = self.delete(RO);
+            self.say_result("ro-delete", done);
+            let (from, to) = (self.a(PLAIN), self.a(RO));
+            let done = self.call("MoveFileExA", &[from, to, 1]);
+            self.say_result("ro-replace", done);
+            let (from, to) = (self.a(PLAIN), self.a(RO));
+            let done = self.call("CopyFileA", &[from, to, 0]);
+            self.say_result("ro-copy-over", done);
+            let (from, to) = (self.a(RO), self.a("C:\\ATTRTEST\\copy.txt"));
+            let done = self.call("CopyFileA", &[from, to, 0]);
+            self.say_result("ro-copy", done);
+            let value = self.attributes("C:\\ATTRTEST\\copy.txt");
+            self.say("copy", value);
+            let (from, to) = (self.a("C:\\ATTRTEST\\copy.txt"), self.a("C:\\ATTRTEST\\moved.txt"));
+            let done = self.call("MoveFileA", &[from, to]);
+            self.say_result("ro-move", done);
+            let value = self.attributes("C:\\ATTRTEST\\moved.txt");
+            self.say("moved", value);
+            let done = self.set_attributes(PLAIN, 2 | 4);
+            self.say_result("set-hidden", done);
+            let value = self.attributes(PLAIN);
+            self.say("hidden", value);
+            let value = if self.find("C:\\ATTRTEST\\pl*") { self.m.read_u32(OUT).unwrap() } else { u32::MAX };
+            self.say("hidden-find", value);
+            let done = self.set_attributes(RO, 0x80);
+            self.say_result("set-normal", done);
+            let value = self.attributes(RO);
+            self.say("normal", value);
+            self.say_made("normal-write", RO, GENERIC_WRITE, 3);
+            let done = self.delete(RO);
+            self.say_result("normal-delete", done);
+            self.set_attributes("C:\\ATTRTEST\\moved.txt", 0);
+            let done = self.delete("C:\\ATTRTEST\\moved.txt");
+            self.say_result("moved-delete", done);
+            let done = self.set_attributes(SUB, 1);
+            self.say_result("set-folder-ro", done);
+            let value = self.attributes(SUB);
+            self.say("folder-ro", value);
+            self.say_made("in-ro-folder", "C:\\ATTRTEST\\Sub Folder\\in.txt", GENERIC_WRITE, 2);
+            self.set_attributes(SUB, 0x10);
+            let value = self.attributes(SUB);
+            self.say("folder-again", value);
+            self.set_attributes(PLAIN, 0x20);
+            let value = if self.attributes("C:\\ATTRTEST\\none.txt") == u32::MAX { self.error() } else { 0 };
+            self.say("missing", value);
+        }
+
+        fn case_short(&mut self) {
+            self.case = "short";
+            const LONG: &str = "C:\\ATTRTEST\\Long File Name.txt";
+            let path = self.a(LONG);
+            let n = self.call("GetShortPathNameA", &[path, OUT, 300]);
+            self.say("a-length", n);
+            let text = self.text_at(OUT);
+            self.say_text("a", &text);
+            let path = self.w("C:\\ATTRTEST\\Sub Folder\\in.txt");
+            let n = self.call("GetShortPathNameW", &[path, OUT, 300]);
+            self.say("w-length", n);
+            let text = self.wide_at(OUT);
+            self.say_text("w", &text);
+            let path = self.a(LONG);
+            let n = self.call("GetShortPathNameA", &[path, OUT, 5]);
+            self.say("small", n);
+            let path = self.a("C:\\ATTRTEST\\plain.txt");
+            self.call("GetShortPathNameA", &[path, OUT, 300]);
+            let text = self.text_at(OUT);
+            self.say_text("plain", &text);
+            self.clear_error();
+            let path = self.a("C:\\ATTRTEST\\No Such File.txt");
+            let n = self.call("GetShortPathNameA", &[path, OUT, 300]);
+            let error = self.error();
+            self.say("missing", n | error << 16);
+            let path = self.a("C:\\ATTRTEST\\LONGFI~1.TXT");
+            let n = self.call("GetLongPathNameA", &[path, OUT, 300]);
+            self.say("long-a-length", n);
+            let text = self.text_at(OUT);
+            self.say_text("long-a", &text);
+            let path = self.w("c:\\attrtest\\subfol~1\\IN.TXT");
+            self.call("GetLongPathNameW", &[path, OUT, 300]);
+            let text = self.wide_at(OUT);
+            self.say_text("long-w", &text);
+            let found = self.find("C:\\ATTRTEST\\Long*");
+            let (name, alternate) = if found { (self.text_at(OUT + 44), self.text_at(OUT + 304)) } else { ("-".into(), "-".into()) };
+            self.say_text("find-a", &name);
+            self.say_text("find-a-alt", &alternate);
+            let pattern = self.w("C:\\ATTRTEST\\Sub*");
+            let search = self.call("FindFirstFileW", &[pattern, OUT]);
+            let (name, alternate) = if search != INVALID { (self.wide_at(OUT + 44), self.wide_at(OUT + 564)) } else { ("-".into(), "-".into()) };
+            self.say_text("find-w", &name);
+            self.say_text("find-w-alt", &alternate);
+            if search != INVALID {
+                self.call("FindClose", &[search]);
+            }
+            let value = if self.find("C:\\ATTRTEST\\plain.txt") { u32::from(self.m.read_bytes(OUT + 304, 1).unwrap()[0]) } else { 0xFFFF };
+            self.say("find-plain-alt", value);
+            self.say_made("open-short", "C:\\ATTRTEST\\LONGFI~1.TXT", GENERIC_READ, 3);
+            self.say_made("open-short-folder", "C:\\ATTRTEST\\SUBFOL~1\\in.txt", GENERIC_READ, 3);
+        }
+
+        /// The names a search finds, in its order, comma-separated; or
+        /// the error.
+        fn say_found(&mut self, word: &str, pattern: &str) {
+            self.clear_error();
+            let pattern = self.a(pattern);
+            let search = self.call("FindFirstFileA", &[pattern, OUT]);
+            if search == INVALID {
+                let error = self.error();
+                return self.say(word, 0x10000 | error);
+            }
+            let mut names = Vec::new();
+            loop {
+                names.push(self.text_at(OUT + 44));
+                if self.call("FindNextFileA", &[search, OUT]) == 0 {
+                    break;
+                }
+            }
+            self.call("FindClose", &[search]);
+            self.say_text(word, &names.join(","));
+        }
+
+        fn case_pattern(&mut self) {
+            self.case = "pattern";
+            for folder in ["C:\\ATTRTEST\\PATTERNS", "C:\\ATTRTEST\\PATTERNS\\Program Files"] {
+                let folder = self.a(folder);
+                self.call("CreateDirectoryA", &[folder, 0]);
+            }
+            for name in ["page.html", "index.htm", "Readme first.txt", "notes.txt"] {
+                self.make_file(&format!("C:\\ATTRTEST\\PATTERNS\\{name}"));
+            }
+            self.say_found("htm", "C:\\ATTRTEST\\PATTERNS\\*.htm");
+            self.say_found("tilde", "C:\\ATTRTEST\\PATTERNS\\*~1*");
+            self.say_found("readme", "C:\\ATTRTEST\\PATTERNS\\README~1.*");
+            self.say_found("exact", "C:\\ATTRTEST\\PATTERNS\\progra~1");
+            self.say_found("none", "C:\\ATTRTEST\\PATTERNS\\*.doc");
+            let pattern = self.w("C:\\ATTRTEST\\PATTERNS\\PAGE~1.HTM");
+            let search = self.call("FindFirstFileW", &[pattern, OUT]);
+            let name = if search != INVALID { self.wide_at(OUT + 44) } else { "-".into() };
+            self.say_text("w", &name);
+            if search != INVALID {
+                self.call("FindClose", &[search]);
+            }
+        }
+
+        /// The file's times as GetFileTime gives them.
+        fn file_times(&mut self, file: u32) -> [u64; 3] {
+            self.m.write_bytes(OUT, &[0; 24]).unwrap();
+            self.call("GetFileTime", &[file, OUT, OUT + 8, OUT + 16]);
+            [self.u64_at(OUT), self.u64_at(OUT + 8), self.u64_at(OUT + 16)]
+        }
+
+        /// A file's write time as FindFirstFileA gives it.
+        fn found_written(&mut self, path: &str) -> Option<u64> {
+            self.find(path).then(|| self.u64_at(OUT + 20))
+        }
+
+        /// A file's WIN32_FILE_ATTRIBUTE_DATA at OUT.
+        fn attribute_data(&mut self, path: &str) {
+            let wide = self.w(path);
+            self.m.write_bytes(OUT, &[0; 40]).unwrap();
+            self.call("GetFileAttributesExW", &[wide, 0, OUT]);
+        }
+
+        fn say_listed(&mut self, word_find: &str, word_ex: Option<&str>, path: &str) {
+            let written = self.found_written(path).unwrap_or(0);
+            self.say64(word_find, written);
+            if let Some(word) = word_ex {
+                self.attribute_data(path);
+                let written = self.u64_at(OUT + 20);
+                self.say64(word, written);
+            }
+        }
+
+        /// A time set on an open file, read back through GetFileTime, and
+        /// through FindFirstFile and GetFileAttributesExW once closed: its
+        /// write time, or "kept" for the one it had (a time refused).
+        fn say_old(&mut self, word: &str, created: u64, written: u64) {
+            const PATH: &str = "C:\\ATTRTEST\\old.txt";
+            self.make_file(PATH);
+            let file = self.open(PATH, GENERIC_READ | GENERIC_WRITE, 3, 0x80);
+            let before = self.file_times(file);
+            let (created_at, written_at) = (if created != 0 { self.time(created) } else { 0 }, self.time(written));
+            let done = self.call("SetFileTime", &[file, created_at, 0, written_at]);
+            self.say_result(&format!("{word}-set"), done);
+            let got = self.file_times(file);
+            let say_time = |guest: &mut Self, word: String, time: u64, before: u64| {
+                if time == before {
+                    guest.say_text(&word, "kept");
+                } else {
+                    guest.say64(&word, time);
+                }
+            };
+            if created != 0 {
+                say_time(self, format!("{word}-created"), got[0], before[0]);
+            }
+            say_time(self, format!("{word}-written"), got[2], before[2]);
+            self.close(file);
+            let found = self.found_written(PATH).unwrap_or(0);
+            say_time(self, format!("{word}-find"), found, before[2]);
+            self.attribute_data(PATH);
+            let listed = self.u64_at(OUT + 20);
+            say_time(self, format!("{word}-ex"), listed, before[2]);
+            self.delete(PATH);
+        }
+
+        fn case_times(&mut self) {
+            self.case = "times";
+            const PATH: &str = "C:\\ATTRTEST\\times.txt";
+            self.make_file(PATH);
+            let file = self.open(PATH, GENERIC_READ | GENERIC_WRITE, 3, 0x80);
+            let (created, accessed, written) = (self.time(CREATED), self.time(ACCESSED), self.time(WRITTEN));
+            let done = self.call("SetFileTime", &[file, created, accessed, written]);
+            self.say_result("set", done);
+            let got = self.file_times(file);
+            self.say64("get-created", got[0]);
+            self.say64("get-accessed", got[1]);
+            self.say64("get-written", got[2]);
+            self.close(file);
+            self.say_listed("find-written", Some("ex-written"), PATH);
+            // -1: this handle's writes leave the write time.
+            let file = self.open(PATH, GENERIC_WRITE, 3, 0x80);
+            let keep = self.time(u64::MAX);
+            let done = self.call("SetFileTime", &[file, 0, 0, keep]);
+            self.say_result("keep", done);
+            self.write(file, b"more data");
+            let got = self.file_times(file);
+            self.say64("kept-get", got[2]);
+            self.close(file);
+            self.say_listed("kept-closed", None, PATH);
+            // -2 after it: they change it again.
+            let file = self.open(PATH, GENERIC_WRITE, 3, 0x80);
+            let (keep, resume) = (self.time(u64::MAX), self.time(u64::MAX - 1));
+            self.call("SetFileTime", &[file, 0, 0, keep]);
+            let done = self.call("SetFileTime", &[file, 0, 0, resume]);
+            self.say_result("resume", done);
+            self.write(file, b"and more");
+            self.close(file);
+            let moved = self.found_written(PATH).is_some_and(|written| written > WRITTEN);
+            self.say("resumed-moved", u32::from(moved));
+            // A folder's times.
+            const FOLDER: &str = "C:\\ATTRTEST\\PATTERNS";
+            let file = self.open(FOLDER, GENERIC_WRITE, 3, 0x0200_0000);
+            let written = self.time(WRITTEN);
+            let done = self.call("SetFileTime", &[file, 0, 0, written]);
+            self.say_result("folder-set", done);
+            self.close(file);
+            self.say_listed("folder-written", None, FOLDER);
+            // Parts of a second (#778), through every call that reads them.
+            const SUBSEC: &str = "C:\\ATTRTEST\\subsec.txt";
+            self.make_file(SUBSEC);
+            let file = self.open(SUBSEC, GENERIC_READ | GENERIC_WRITE, 3, 0x80);
+            let (created, accessed, written) = (self.time(CREATED + 1_234_567), self.time(ACCESSED + 9_876_543), self.time(WRITTEN + 15_555_555));
+            let done = self.call("SetFileTime", &[file, created, accessed, written]);
+            self.say_result("sub-set", done);
+            let got = self.file_times(file);
+            self.say64("sub-get-created", got[0]);
+            self.say64("sub-get-accessed", got[1]);
+            self.say64("sub-get-written", got[2]);
+            self.close(file);
+            let file = self.open(SUBSEC, GENERIC_READ, 3, 0x80);
+            self.m.write_bytes(OUT, &[0; 60]).unwrap();
+            self.call("GetFileInformationByHandle", &[file, OUT]);
+            for (word, at) in [("sub-info-created", 4), ("sub-info-accessed", 12), ("sub-info-written", 20)] {
+                let time = self.u64_at(OUT + at);
+                self.say64(word, time);
+            }
+            self.close(file);
+            self.say_listed("sub-find-written", Some("sub-ex-written"), SUBSEC);
+            self.attribute_data(SUBSEC);
+            let (created, accessed) = (self.u64_at(OUT + 4), self.u64_at(OUT + 12));
+            self.say64("sub-ex-created", created);
+            self.say64("sub-ex-accessed", accessed);
+            // Before 1970 and in 1601 (#784); 1979-12-31 (FAT's edge).
+            self.say_old("y1965", OLD_WRITTEN, OLD_WRITTEN);
+            self.say_old("y1601", 0, FIRST);
+            self.say_old("y1979", 0, DEC_1979);
+        }
+    }
+
+    /// What the host's file system makes of 1601-01-01 00:00:00.0000001 as
+    /// a file's write time, as a FILETIME (ext4 keeps nothing before 1901
+    /// and sets its first second; tmpfs keeps it); None if it refuses it.
+    fn host_first_time(folder: &::std::path::Path) -> Option<u64> {
+        const EPOCH: u64 = 116_444_736_000_000_000;
+        let probe = folder.join("first-time.probe");
+        ::std::fs::write(&probe, b"x").unwrap();
+        let file = ::std::fs::OpenOptions::new().write(true).open(&probe).unwrap();
+        let first = ::std::time::UNIX_EPOCH.checked_sub(::std::time::Duration::new((EPOCH - 1) / 10_000_000, ((EPOCH - 1) % 10_000_000) as u32 * 100))?;
+        let set = file.set_times(::std::fs::FileTimes::new().set_modified(first));
+        let got = ::std::fs::metadata(&probe).unwrap().modified().unwrap();
+        let _ = ::std::fs::remove_file(&probe);
+        set.ok()?;
+        Some(match got.duration_since(::std::time::UNIX_EPOCH) {
+            Ok(after) => EPOCH + (after.as_nanos() / 100) as u64,
+            Err(before) => EPOCH - before.duration().as_nanos().div_ceil(100) as u64,
+        })
+    }
+
+    #[test]
+    fn attrib_guest_lines_attributes_8_3_names_patterns_and_times() {
+        for x64 in [false, true] {
+            let drive = crate::win32::crt::TestDir::drive(&format!("attrib-guest-{}", if x64 { 64 } else { 32 }));
+            let first = host_first_time(&drive);
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            let mut guest = Guest { ctx, m: Sparse::new(if x64 { 8 } else { 4 }), x64, case: "", lines: Vec::new(), next: 0x1_0000 };
+            // The guest's `start`.
+            for folder in ["C:\\ATTRTEST", "C:\\ATTRTEST\\Sub Folder"] {
+                let folder = guest.a(folder);
+                assert_eq!(guest.call("CreateDirectoryA", &[folder, 0]), 1);
+            }
+            for name in ["plain.txt", "ro.txt", "Long File Name.txt"] {
+                guest.make_file(&format!("C:\\ATTRTEST\\{name}"));
+            }
+            guest.case_attr();
+            guest.case_short();
+            guest.case_pattern();
+            guest.case_times();
+            // (Linux keeps a birth time no call sets: macOS and Windows set it.)
+            let settable = |l: &&str| cfg!(target_os = "macos") || !(l.starts_with("times ") && l.contains("-created "));
+            // (1601 as the host keeps it; not looked at if it keeps none.)
+            let in_1601 = |l: &&str| first.is_some() || !l.starts_with("times y1601-");
+            let first = format!("{:016x}", first.unwrap_or(0));
+            let expected: Vec<String> = EXPECTED.iter().copied().filter(settable).filter(in_1601).map(|l| l.replace("FIRST", &first)).collect();
+            let lines: Vec<&str> = guest.lines.iter().map(String::as_str).filter(settable).filter(in_1601).collect();
+            for (got, expected) in lines.iter().zip(&expected) {
+                assert_eq!(got, expected, "x64 {x64}");
+            }
+            assert_eq!(lines.len(), expected.len(), "x64 {x64}");
+            // (Read-only files go with their folder.)
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            drop(drive);
+        }
+    }
+}

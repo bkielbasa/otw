@@ -10,7 +10,6 @@
 # leaves: otw-win32-audio,otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-d3dcompiler,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-gfx3d,otw-win32-msi,otw-win32-net,otw-win32-shell
 #
 # test file	leaf crates ("-": the core only)	calls/functions per leaf (from the trace)
-attrib_guest	-	not traced (scripts/guests/attrib.c, #772, #773): the core only (kernel32's file attributes, 8.3 names and file calls)
 wctomb_guest	-	not traced (scripts/guests/wctomb.c, #707): the core only (kernel32's WideCharToMultiByte, user32's window text and clipboard)
 dotnet_ilspy	otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-net	not traced (ILSpy 9.1, a real .NET 8 WPF program, #58): WIC (in otw-win32-gdiplus) for its bitmaps, DirectWrite for its text, BCrypt for its single-instance mutex name, urlmon for its pack URIs, COM/OLE by its runtime
 dotnet_winforms	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-shell	not traced (a .NET 8 WinForms program, #171): GDI+ for drawing, comctl32 for its ListView and ImageList, shell32 icons, COM/OLE, DirectWrite by its runtime

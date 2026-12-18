@@ -41,7 +41,13 @@
  *
  * Each line: "CASE WORD VALUE" (numbers in hex, text as is); "done" last.
  * The lines go to standard output and to C:\ATTRTEST\RESULT64.LOG (or
- * RESULT32.LOG), read back from a bare-metal drive. */
+ * RESULT32.LOG), read back from a bare-metal drive.
+ *
+ * OTW's unit test of the attr, short, pattern and times lines on a host
+ * drive, without the program:
+ * `attrib_guest_lines_attributes_8_3_names_patterns_and_times` in
+ * crates/otw-win32-core/src/win32/fileattr.rs; the msvcrt and ucrt lines
+ * are the tests of ucrt/stat.rs, msvcrt.rs and msvcrt64.rs. */
 #include "win.h"
 
 typedef unsigned short WCHAR;
