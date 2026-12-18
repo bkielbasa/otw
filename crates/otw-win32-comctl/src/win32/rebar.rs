@@ -542,10 +542,19 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             paint(ctx, memory, hwnd);
             0
         }
+        // WM_ERASEBKGND: the bar's face on the DC given, so a transparent
+        // toolbar's DC (its origin moved under the band, #769) gets the
+        // part under it.
         user::WM_ERASEBKGND => {
             let (width, height) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height)).unwrap_or((0, 0));
-            let mut shared = ctx.shared.borrow_mut();
-            user::with_painter(&mut shared, hwnd, true, |p| p.fill(Rect::new(0, 0, width, height), sys_color(15)));
+            let filled = crate::win32::gdi::with_dc(ctx, memory, wparam, |target, dctx| {
+                let rect = dctx.rect(0, 0, width, height);
+                target.fill_rect(rect, &crate::win32::gfx::Fill::Solid(sys_color(15)), crate::win32::gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+            });
+            if filled.is_none() {
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| p.fill(Rect::new(0, 0, width, height), sys_color(15)));
+            }
             1
         }
         // Notifications and commands from the bands' children go to the

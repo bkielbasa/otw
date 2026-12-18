@@ -338,7 +338,13 @@ const BTNS_NOPREFIX: u8 = 0x20;
 const BTNS_SHOWTEXT: u8 = 0x40;
 const BTNS_WHOLEDROPDOWN: u8 = 0x80;
 const TBSTATE_INDETERMINATE: u8 = 0x10;
+/// TB_MARKBUTTON's highlight (#769).
+const TBSTATE_MARKED: u8 = 0x80;
 const TBSTYLE_FLAT: u32 = 0x800;
+/// NM_CUSTOMDRAW's erase stages around the background (#769).
+const TBSTYLE_CUSTOMERASE: u32 = 0x2000;
+/// The parent draws the background (#769).
+const TBSTYLE_TRANSPARENT: u32 = 0x8000;
 const TBSTYLE_LIST: u32 = 0x1000;
 const TBSTYLE_EX_DRAWDDARROWS: u32 = 0x1;
 const TBSTYLE_EX_MIXEDBUTTONS: u32 = 0x8;
@@ -390,13 +396,23 @@ const TBCD_HLSTRINGBKMODE: usize = 21;
 const TBCDRF_NOEDGES: u32 = 0x1_0000;
 const TBCDRF_HILITEHOTTRACK: u32 = 0x2_0000;
 const TBCDRF_NOOFFSET: u32 = 0x4_0000;
+const TBCDRF_NOMARK: u32 = 0x8_0000;
 const TBCDRF_NOETCHEDEFFECT: u32 = 0x10_0000;
+/// The image blended 50 % with the background (#769).
+const TBCDRF_BLENDICON: u32 = 0x20_0000;
 const TBCDRF_NOBACKGROUND: u32 = 0x40_0000;
+/// The parent's text colours even in a themed program (#769).
+const TBCDRF_USECDCOLORS: u32 = 0x80_0000;
+/// NM_CUSTOMDRAW's erase stages and the answer asking for the second.
+const CDDS_PREERASE: u32 = 0x3;
+const CDDS_POSTERASE: u32 = 0x4;
+const CDRF_NOTIFYPOSTERASE: u32 = 0x40;
 /// NMCUSTOMDRAW's uItemState bits a toolbar sets.
 const CDIS_SELECTED: u32 = 0x1;
 const CDIS_DISABLED: u32 = 0x4;
 const CDIS_CHECKED: u32 = 0x8;
 const CDIS_HOT: u32 = 0x40;
+const CDIS_MARKED: u32 = 0x80;
 const CDIS_INDETERMINATE: u32 = 0x100;
 const CCS_NORESIZE: u32 = 0x4;
 const CCS_NOPARENTALIGN: u32 = 0x8;
@@ -1286,6 +1302,9 @@ fn item_state(button: &Button, hot: bool) -> u32 {
     if button.state & TBSTATE_INDETERMINATE != 0 {
         state |= CDIS_INDETERMINATE;
     }
+    if button.state & TBSTATE_MARKED != 0 {
+        state |= CDIS_MARKED;
+    }
     if hot {
         state |= CDIS_HOT;
     }
@@ -1382,18 +1401,16 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let divider = style_of(ctx, hwnd) & CCS_NODIVIDER == 0;
     let flat = style_of(ctx, hwnd) & TBSTYLE_FLAT != 0;
     let themed = ctx.shared.borrow().uxtheme.themed;
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, hwnd, true, |p| {
-            p.fill(Rect::new(0, 0, width, height), sys_color(15));
-            if divider {
-                p.hline(0, width, 0, sys_color(16));
-                p.hline(0, width, 1, sys_color(20));
-            }
-        });
-    }
     let draw = CustomDraw::new(ctx, memory, hwnd, hdc);
     let client = Rect::new(0, 0, width, height);
+    erase_background(ctx, memory, hwnd, hdc, draw.as_ref());
+    if divider {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            p.hline(0, width, 0, sys_color(16));
+            p.hline(0, width, 1, sys_color(20));
+        });
+    }
     let base = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, client, None).0);
     if base & CDRF_SKIPDEFAULT == 0 {
         for (index, (button, rect)) in toolbar.buttons.iter().zip(&rects).enumerate() {
@@ -1431,9 +1448,30 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             // TBCDRF_NOOFFSET: a pressed or checked button's label and
             // image stay where they are.
             let placed = if flags & TBCDRF_NOOFFSET != 0 { Button { state: button.state & !(TBSTATE_PRESSED | TBSTATE_CHECKED), ..button.clone() } } else { button.clone() };
+            // Themed, the label keeps the theme's colours unless the
+            // parent says TBCDRF_USECDCOLORS (#769).
+            let text_colours = if themed && flags & TBCDRF_USECDCOLORS == 0 {
+                let default = ItemColours::default();
+                ItemColours { text: default.text, text_highlight: default.text_highlight, ..colours }
+            } else {
+                colours
+            };
+            // A marked button (TB_MARKBUTTON, #769) but with
+            // TBCDRF_NOMARK: its label in clrTextHighlight on clrMark,
+            // its image blended with the highlight.
+            let marked = state & CDIS_MARKED != 0 && flags & TBCDRF_NOMARK == 0;
+            let mut backs = Vec::new();
             let label = label_for(ctx, &toolbar, &m, &placed, rect).map(|mut label| {
                 label.clip = Rect::new(label.clip.left, label.clip.top, label.clip.right.min(text_rect.right), label.clip.bottom.min(text_rect.bottom));
-                label.colour = crate::win32::gfx::colorref_to_rgb(if hot && flags & TBCDRF_HILITEHOTTRACK != 0 { colours.text_highlight } else { colours.text });
+                let (colour, back) = label_look(state, flags, &text_colours, &colours);
+                label.colour = crate::win32::gfx::colorref_to_rgb(colour);
+                if let Some(back) = back {
+                    // nHLStringBkMode OPAQUE: each line's cell filled.
+                    for line in &label.lines {
+                        let cell = Rect::new(line.at.0, line.at.1, line.at.0 + m.font.width(ctx, &line.units), line.at.1 + m.text_height);
+                        backs.push((cell.intersect(&label.clip), crate::win32::gfx::colorref_to_rgb(back)));
+                    }
+                }
                 label.highlight = crate::win32::gfx::colorref_to_rgb(colours.highlight);
                 label.etched = flags & TBCDRF_NOETCHEDEFFECT == 0;
                 label
@@ -1443,6 +1481,9 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
                     draw_face(p, &toolbar, button, rect, state, flags, &colours, (flat, themed));
+                    for (cell, colour) in &backs {
+                        p.fill(*cell, *colour);
+                    }
                     draw_labels(p, &label, &m.font);
                 });
             }
@@ -1464,7 +1505,15 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).and_then(|l| l.images.get(button.image as usize).cloned());
                 if let Some(image) = image {
                     let (x, y) = image_origin(&toolbar, &m, &placed, rect, (image.width, image.height));
-                    draw_image(ctx, memory, hdc, x, y, &image, None, !enabled && list != toolbar.disabled_list);
+                    let greyed = !enabled && list != toolbar.disabled_list;
+                    if marked && !greyed {
+                        // ILD_BLEND50: half the highlight colour.
+                        draw_blended(ctx, memory, hdc, x, y, &image, Some(crate::win32::gfx::colorref_to_rgb(ItemColours::default().mark)));
+                    } else if flags & TBCDRF_BLENDICON != 0 && !greyed {
+                        draw_blended(ctx, memory, hdc, x, y, &image, None);
+                    } else {
+                        draw_image(ctx, memory, hdc, x, y, &image, None, greyed);
+                    }
                 }
             }
             if let Some(draw) = draw.as_ref().filter(|_| item_answer & CDRF_NOTIFYPOSTPAINT != 0) {
@@ -1480,6 +1529,104 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// A label's text colour and the colour behind it (None: none), as
+/// Wine's TOOLBAR_DrawString: the hot one's clrTextHighlight with
+/// TBCDRF_HILITEHOTTRACK; a disabled or indeterminate one's grey (see
+/// `label_colours`); a marked one's clrTextHighlight on clrMark (but
+/// with TBCDRF_NOMARK); else clrText. COLORREFs; `text` are the text
+/// colours to use (the theme's unless TBCDRF_USECDCOLORS), `given` the
+/// parent's.
+fn label_look(state: u32, flags: u32, text: &ItemColours, given: &ItemColours) -> (u32, Option<u32>) {
+    if state & CDIS_HOT != 0 && flags & TBCDRF_HILITEHOTTRACK != 0 {
+        (text.text_highlight, None)
+    } else if state & (CDIS_DISABLED | CDIS_INDETERMINATE) != 0 {
+        (text.text, None)
+    } else if state & CDIS_MARKED != 0 && flags & TBCDRF_NOMARK == 0 {
+        (text.text_highlight, Some(given.mark))
+    } else {
+        (text.text, None)
+    }
+}
+
+/// Draw `image` half blended (#769): with `colour` (ImageList_Draw's
+/// ILD_BLEND50, a marked button's image) or, None, with what is under it
+/// (TBCDRF_BLENDICON); its see-through pixels left alone.
+fn draw_blended(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, image: &IconImage, colour: Option<Rgb>) {
+    let half = |a: Rgb, b: Rgb| (((a >> 16 & 0xFF) + (b >> 16 & 0xFF)) / 2) << 16 | (((a >> 8 & 0xFF) + (b >> 8 & 0xFF)) / 2) << 8 | ((a & 0xFF) + (b & 0xFF)) / 2;
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        for dy in 0..image.height {
+            for dx in 0..image.width {
+                let Some(Some(pixel)) = image.pixels.get((dy * image.width + dx) as usize) else { continue };
+                let (px, py) = dctx.pt(x + dx, y + dy);
+                let Some(under) = colour.or_else(|| target.surface.get(px, py)) else { continue };
+                target.plot(px, py, half(*pixel & 0xFF_FFFF, under & 0xFF_FFFF), crate::win32::gfx::R2_COPYPEN);
+            }
+        }
+    });
+}
+
+/// The toolbar's background (Wine's TOOLBAR_DoEraseBackground, done in
+/// WM_PAINT as comctl32 v6 does, #769): with TBSTYLE_CUSTOMERASE the
+/// parent is asked first (CDDS_PREERASE; CDRF_SKIPDEFAULT: it erased);
+/// the face colour; then a TBSTYLE_TRANSPARENT toolbar's parent draws
+/// its own background under it (`parent_background`); CDDS_POSTERASE
+/// when the parent asked for it (CDRF_NOTIFYPOSTERASE).
+fn erase_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, draw: Option<&CustomDraw>) {
+    use crate::win32::header::CDRF_SKIPDEFAULT;
+    let style = style_of(ctx, hwnd);
+    let zero = Rect::new(0, 0, 0, 0);
+    let answer = match draw {
+        Some(draw) if style & TBSTYLE_CUSTOMERASE != 0 => draw.ask(ctx, memory, CDDS_PREERASE, zero, None).0 & 0xFFFF,
+        _ => 0,
+    };
+    if answer & CDRF_SKIPDEFAULT != 0 {
+        return;
+    }
+    let (width, height) = client(ctx, hwnd);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| p.fill(Rect::new(0, 0, width, height), sys_color(15)));
+    }
+    if style & TBSTYLE_TRANSPARENT != 0 {
+        parent_background(ctx, memory, hwnd, hdc);
+    }
+    if let (Some(draw), true) = (draw, answer & CDRF_NOTIFYPOSTERASE != 0) {
+        draw.ask(ctx, memory, CDDS_POSTERASE, zero, None);
+    }
+}
+
+/// A transparent toolbar's parent draws its background on the toolbar's
+/// DC, its origin moved so the parent's client coordinates land under
+/// the toolbar (Wine: OffsetWindowOrgEx, then WM_ERASEBKGND). In a
+/// themed program as DrawThemeParentBackground does: WM_PRINTCLIENT
+/// after it (a WinForms panel paints its colour only then), but not to
+/// a built-in control, which paints its background on WM_ERASEBKGND.
+fn parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
+    const WM_PRINTCLIENT: u32 = 0x0318;
+    const PRF_CLIENT: u32 = 0x4;
+    let (parent, offset, builtin) = {
+        let shared = ctx.shared.borrow();
+        let Some(parent) = shared.gui.window(hwnd).map(|w| w.parent).filter(|&p| p != 0) else { return };
+        let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+        let (px, py) = user::client_screen_origin(&shared.gui, parent);
+        let builtin = shared.gui.window(parent).is_some_and(|w| ctx.procs.get(&w.wndproc).is_some_and(|name| name.starts_with("OTW_")));
+        (parent, (cx - px, cy - py), builtin)
+    };
+    let saved = ctx.shared.borrow().gdi.dcs.get(&hdc).map(|dc| dc.attrs.window_org);
+    let Some(saved) = saved else { return };
+    let set = |org: (i32, i32)| {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.window_org = org;
+        }
+    };
+    set((saved.0 + offset.0, saved.1 + offset.1));
+    user::send(ctx, memory, parent, user::WM_ERASEBKGND, hdc, 0);
+    if ctx.shared.borrow().uxtheme.themed && !builtin {
+        user::send(ctx, memory, parent, WM_PRINTCLIENT, hdc, PRF_CLIENT);
+    }
+    set(saved);
 }
 
 /// The button at (`x`, `y`) of the toolbar's client area that can be hot:
@@ -1750,10 +1897,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             }
             0
         }
-        // TB_ENABLEBUTTON, TB_CHECKBUTTON, TB_PRESSBUTTON, TB_HIDEBUTTON, TB_INDETERMINATE
-        0x401..=0x405 => {
+        // TB_ENABLEBUTTON, TB_CHECKBUTTON, TB_PRESSBUTTON, TB_HIDEBUTTON,
+        // TB_INDETERMINATE, TB_MARKBUTTON (#769)
+        0x401..=0x406 => {
             let Some(index) = index_of(ctx, hwnd, wparam) else { return 0 };
-            let bit = [TBSTATE_ENABLED, TBSTATE_CHECKED, TBSTATE_PRESSED, TBSTATE_HIDDEN, 0x10][(msg - 0x401) as usize];
+            let bit = [TBSTATE_ENABLED, TBSTATE_CHECKED, TBSTATE_PRESSED, TBSTATE_HIDDEN, TBSTATE_INDETERMINATE, TBSTATE_MARKED][(msg - 0x401) as usize];
             with_toolbar(ctx, hwnd, |t| {
                 let state = &mut t.buttons[index].state;
                 if lparam & 0xFFFF != 0 { *state |= bit } else { *state &= !bit }
@@ -3171,10 +3319,27 @@ mod tests {
         /// CDDS_ITEMPREPAINT: (field, COLORREF).
         answers: HashMap<u32, u32>,
         colours: Vec<(usize, u32)>,
+        /// #769: the program's window paints its background in this
+        /// colour on WM_ERASEBKGND (on the DC given, over its client
+        /// area), and what it was sent: the message and the DC's window
+        /// origin then.
+        background: Option<(ApiContext, Rgb)>,
+        erases: Vec<(u32, (i32, i32))>,
     }
 
     impl TbProgram {
-        fn parent_proc(&mut self, msg: u32, lparam: u32) -> u32 {
+        fn parent_proc(&mut self, msg: u32, wparam: u32, lparam: u32) -> u32 {
+            if matches!(msg, 0x0014 | 0x0318) {
+                let Some((ctx, colour)) = self.background.clone() else { return 0 };
+                let origin = ctx.shared.borrow().gdi.dcs.get(&wparam).map(|dc| dc.attrs.window_org).unwrap();
+                self.erases.push((msg, origin));
+                if msg == 0x0014 {
+                    gdi::with_dc(&ctx, self, wparam, |target, dctx| {
+                        target.fill_rect(dctx.rect(0, 0, 640, 200), &crate::win32::gfx::Fill::Solid(colour), crate::win32::gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+                    });
+                }
+                return 1;
+            }
             if msg != WM_NOTIFY {
                 return 0;
             }
@@ -3253,11 +3418,11 @@ mod tests {
         }
         fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
             assert_eq!(func, TB_PARENT_PROC);
-            Some(self.parent_proc(args[1], args[3]))
+            Some(self.parent_proc(args[1], args[2], args[3]))
         }
         fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
             assert_eq!(func, u64::from(TB_PARENT_PROC));
-            Some(u64::from(self.parent_proc(args[1] as u32, args[3] as u32)))
+            Some(u64::from(self.parent_proc(args[1] as u32, args[2] as u32, args[3] as u32)))
         }
     }
 
@@ -3289,6 +3454,8 @@ mod tests {
             given: Vec::new(),
             answers: HashMap::new(),
             colours: Vec::new(),
+            background: None,
+            erases: Vec::new(),
         };
         let size = button_size(&program);
         for (n, (image, command, state, style, text, data)) in buttons.iter().enumerate() {
@@ -3558,6 +3725,170 @@ mod tests {
         program.answers.insert(CDDS_ITEMPREPAINT, CDRF_SKIPDEFAULT);
         let s = program.paint(&ctx);
         assert_eq!(count(&s, open, sys_color(18)) + count(&s, save, 0xE0E0E0), 0, "neither drawn");
+    }
+
+    /// The toolbar invalidated and painted (its images go through the
+    /// paint DC, clipped to what is invalid).
+    fn repaint(ctx: &ApiContext, program: &mut TbProgram) -> Surface {
+        invalidate(ctx, TB_HWND);
+        program.paint(ctx)
+    }
+
+    // ── #769: erase stages, a transparent background, marked buttons ─
+
+    /// #769, as Wine's TOOLBAR_DoEraseBackground: a TBSTYLE_CUSTOMERASE
+    /// toolbar asks its parent CDDS_PREERASE (only the DC, the rest
+    /// zero) before CDDS_PREPAINT, and CDDS_POSTERASE after the
+    /// background when answered CDRF_NOTIFYPOSTERASE; CDRF_SKIPDEFAULT
+    /// leaves the background to the parent. Without the style, no erase
+    /// stages. Both layouts.
+    #[test]
+    fn a_custom_erase_toolbar_asks_its_parent_around_the_background() {
+        use crate::win32::header::{CDDS_PREPAINT, CDRF_SKIPDEFAULT};
+        let zero = Rect::new(0, 0, 0, 0);
+        for ptr in [4u32, 8] {
+            let (ctx, mut program) = hot_toolbar(ptr, TBSTYLE_FLAT, &HOT_BUTTONS);
+            repaint(&ctx, &mut program);
+            assert_eq!(program.drawn.iter().map(|d| d.0).collect::<Vec<_>>(), [CDDS_PREPAINT], "{ptr}: no erase stages");
+
+            let (ctx, mut program) = hot_toolbar(ptr, TBSTYLE_FLAT | TBSTYLE_CUSTOMERASE, &HOT_BUTTONS);
+            repaint(&ctx, &mut program);
+            assert_eq!(program.drawn[..2], [(CDDS_PREERASE, 0, 0, zero, 0), (CDDS_PREPAINT, 0, 0, Rect::new(0, 0, 600, 40), 0)], "{ptr}");
+            program.drawn.clear();
+            program.answers.insert(CDDS_PREERASE, CDRF_NOTIFYPOSTERASE);
+            repaint(&ctx, &mut program);
+            assert_eq!(program.drawn.iter().map(|d| d.0).collect::<Vec<_>>(), [CDDS_PREERASE, CDDS_POSTERASE, CDDS_PREPAINT], "{ptr}");
+            assert_eq!(program.drawn[1], (CDDS_POSTERASE, 0, 0, zero, 0));
+            // Skipped: the parent erased; what was there stays.
+            program.drawn.clear();
+            program.answers.insert(CDDS_PREERASE, CDRF_SKIPDEFAULT | CDRF_NOTIFYPOSTERASE);
+            ctx.shared.borrow_mut().gdi.surfaces.get_mut(&TB_PARENT).unwrap().put(590, 30, 0x123456);
+            let s = repaint(&ctx, &mut program);
+            assert_eq!(pixel(&s, 590, 30), 0x123456, "{ptr}: not erased");
+            assert_eq!(program.drawn.iter().map(|d| d.0).collect::<Vec<_>>(), [CDDS_PREERASE, CDDS_PREPAINT], "{ptr}: no CDDS_POSTERASE");
+            program.answers.clear();
+            let s = repaint(&ctx, &mut program);
+            assert_eq!(pixel(&s, 590, 30), sys_color(15), "{ptr}: erased");
+        }
+    }
+
+    /// #769: a TBSTYLE_TRANSPARENT toolbar's parent draws its background
+    /// under it: WM_ERASEBKGND on the toolbar's DC with its origin moved
+    /// by the toolbar's place in the parent (Wine's OffsetWindowOrgEx),
+    /// put back after; in a themed program WM_PRINTCLIENT too (as
+    /// DrawThemeParentBackground). Its buttons are drawn over it. A
+    /// toolbar without the style is the face colour and asks nothing.
+    #[test]
+    fn a_transparent_toolbars_parent_draws_its_background() {
+        for (transparent, themed) in [(true, false), (true, true), (false, false)] {
+            let style = TBSTYLE_FLAT | TBSTYLE_LIST | if transparent { TBSTYLE_TRANSPARENT } else { 0 };
+            let (ctx, mut program) = hot_toolbar(4, style, &[(-2, 1, TBSTATE_ENABLED | TBSTATE_CHECKED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0)]);
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(TB_HWND).unwrap();
+                window.x = 20;
+                window.y = 30;
+            }
+            program.background = Some((ctx.clone(), 0x336699));
+            let open = program.rect_of(&ctx, 0);
+            let s = repaint(&ctx, &mut program);
+            let at = |x: i32, y: i32| pixel(&s, 20 + x, 30 + y);
+            let label = format!("transparent {transparent} themed {themed}");
+            if !transparent {
+                assert_eq!(program.erases, [], "{label}");
+                assert_eq!(at(590, 30), sys_color(15), "{label}");
+                continue;
+            }
+            let mut wanted = vec![(0x0014, (20, 30))];
+            if themed {
+                wanted.push((0x0318, (20, 30)));
+            }
+            assert_eq!(program.erases, wanted, "{label}");
+            assert_eq!(at(590, 30), 0x336699, "{label}: the parent's colour beside the buttons");
+            assert_eq!(at(0, 39), 0x336699, "{label}: to the toolbar's corner");
+            assert_ne!(at(-1, -1), 0x336699, "{label}: nothing outside the toolbar");
+            assert!(count(&s, open.offset(20, 30), sys_color(18)) > 10, "{label}: its label over it");
+            assert!(program.erases.len() < 3);
+        }
+    }
+
+    /// #769, as Wine's TOOLBAR_MarkButton, TOOLBAR_DrawString and
+    /// TOOLBAR_DrawImage: TB_MARKBUTTON marks a button (TBSTATE_MARKED,
+    /// TB_ISBUTTONHIGHLIGHTED) and takes the mark off; the parent sees
+    /// CDIS_MARKED; its label is drawn in clrTextHighlight on clrMark and
+    /// its image blended half with the highlight colour, but with
+    /// TBCDRF_NOMARK as any other. An unknown command is refused.
+    #[test]
+    fn a_marked_button_is_highlighted() {
+        use crate::win32::gfx::rgb_to_colorref;
+        use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
+        let buttons = [(0, 1, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0), (0, 2, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Save", 0)];
+        let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT | TBSTYLE_LIST, &buttons);
+        let blue = solid_list(&ctx, &[0x0000FF]);
+        program.send(&ctx, 0x430, 0, blue);
+        assert_eq!(program.send(&ctx, 0x406, 2, 1), 1, "TB_MARKBUTTON");
+        assert_eq!(program.send(&ctx, 0x406, 99, 1), 0, "no such button");
+        assert_eq!(program.send(&ctx, 0x40E, 2, 0), 1, "TB_ISBUTTONHIGHLIGHTED");
+        assert_eq!(program.send(&ctx, 0x40E, 1, 0), 0);
+        assert_eq!(program.send(&ctx, 0x412, 2, 0) as u8, TBSTATE_ENABLED | TBSTATE_MARKED, "TB_GETSTATE");
+        program.answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+        program.colours = vec![(TBCD_MARK, rgb_to_colorref(0x00AA00)), (TBCD_TEXT_HIGHLIGHT, rgb_to_colorref(0xFFFF00))];
+        let (open, save) = (program.rect_of(&ctx, 0), program.rect_of(&ctx, 1));
+        let s = repaint(&ctx, &mut program);
+        let states: Vec<u32> = program.drawn.iter().filter(|d| d.0 == CDDS_ITEMPREPAINT).map(|d| d.2).collect();
+        assert_eq!(states, [0, CDIS_MARKED]);
+        assert!(count(&s, save, 0x00AA00) > 20, "clrMark behind its label");
+        assert!(count(&s, save, 0xFFFF00) > 10, "its label in clrTextHighlight");
+        assert_eq!(count(&s, open, 0x00AA00) + count(&s, open, 0xFFFF00), 0, "the other plain");
+        let half = |a: u32, b: u32| ((a >> 16 & 0xFF) + (b >> 16 & 0xFF)) / 2 << 16 | ((a >> 8 & 0xFF) + (b >> 8 & 0xFF)) / 2 << 8 | ((a & 0xFF) + (b & 0xFF)) / 2;
+        let blended = half(0x0000FF, sys_color(13));
+        assert!(count(&s, save, blended) >= 16 * 15, "its image blended with the highlight");
+        assert!(count(&s, open, 0x0000FF) >= 16 * 15, "the other's image as it is");
+        // TBCDRF_NOMARK: as any other.
+        program.answers.insert(CDDS_ITEMPREPAINT, TBCDRF_NOMARK);
+        let s = repaint(&ctx, &mut program);
+        assert_eq!(count(&s, save, 0x00AA00) + count(&s, save, 0xFFFF00) + count(&s, save, blended), 0, "TBCDRF_NOMARK");
+        assert!(count(&s, save, 0x0000FF) >= 16 * 15);
+        // The mark off.
+        program.answers.remove(&CDDS_ITEMPREPAINT);
+        assert_eq!(program.send(&ctx, 0x406, 2, 0), 1);
+        assert_eq!(program.send(&ctx, 0x40E, 2, 0), 0);
+        let s = repaint(&ctx, &mut program);
+        assert_eq!(count(&s, save, 0x00AA00), 0, "unmarked");
+    }
+
+    /// #769: TBCDRF_BLENDICON blends a button's image half with what is
+    /// under it (the face here); TBCDRF_USECDCOLORS makes a themed
+    /// program's toolbar use the parent's clrText, which it otherwise
+    /// leaves for the theme's (unthemed it is always used).
+    #[test]
+    fn blendicon_and_usecdcolors_answers() {
+        use crate::win32::gfx::rgb_to_colorref;
+        use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
+        let buttons = [(0, 1, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0)];
+        let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT | TBSTYLE_LIST, &buttons);
+        let list = solid_list(&ctx, &[0x0000FF]);
+        program.send(&ctx, 0x430, 0, list);
+        let open = program.rect_of(&ctx, 0);
+        program.answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+        program.answers.insert(CDDS_ITEMPREPAINT, TBCDRF_BLENDICON);
+        let s = repaint(&ctx, &mut program);
+        let half = ((sys_color(15) >> 16 & 0xFF) / 2) << 16 | ((sys_color(15) >> 8 & 0xFF) / 2) << 8 | ((sys_color(15) & 0xFF) + 0xFF) / 2;
+        assert!(count(&s, open, half) >= 16 * 15, "half the face");
+        assert_eq!(count(&s, open, 0x0000FF), 0);
+        // clrText: unthemed it shows; themed only with TBCDRF_USECDCOLORS.
+        program.colours = vec![(TBCD_TEXT, rgb_to_colorref(0xCC0000))];
+        program.answers.insert(CDDS_ITEMPREPAINT, 0);
+        let s = repaint(&ctx, &mut program);
+        assert!(count(&s, open, 0xCC0000) > 10, "unthemed: the parent's colour");
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let s = repaint(&ctx, &mut program);
+        assert_eq!(count(&s, open, 0xCC0000), 0, "themed: the theme's");
+        assert!(count(&s, open, sys_color(18)) > 10);
+        program.answers.insert(CDDS_ITEMPREPAINT, TBCDRF_USECDCOLORS);
+        let s = repaint(&ctx, &mut program);
+        assert!(count(&s, open, 0xCC0000) > 10, "TBCDRF_USECDCOLORS");
     }
 
     // ── #750: WM_SETFONT and text rows ───────────────────────────────
