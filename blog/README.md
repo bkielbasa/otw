@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [GDI's character widths are computed by the font's own bytecode, and Windows reads DELTA instructions differently from FreeType](2026-12-18-gdi-advances-come-from-the-fonts-bytecode.md) (#888)
 - [A timed-out SendMessageTimeout takes its message back: what Windows does with messages between threads, measured](2026-12-18-what-sendmessagetimeout-does-when-time-runs-out.md) (#846, #847, #857, #871)
 - [Which Windows controls kern their labels: DrawText or TextOut, control by control, and how comctl32 version 6 changed it](2026-12-18-which-windows-controls-kern-their-labels.md) (#866)
 - [A timed-out SendMessageTimeout takes its message back: what Windows does with messages between threads, measured](2026-12-18-what-sendmessagetimeout-does-when-time-runs-out.md) (#846, #847)
