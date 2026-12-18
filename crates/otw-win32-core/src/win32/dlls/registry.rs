@@ -266,7 +266,7 @@ pub trait Dll: Sync {
     /// A line of GDI's text with characters of a complex script, linked
     /// to its fonts, shaped as the language pack shapes it (`lpk`): the
     /// shaper's (Uniscribe's) answer, None when the leaf shapes nothing.
-    fn shape_line(&self, _linked: &crate::win32::ttfont::Linked, _units: &[u16], _rtl: bool, _dx: Option<&[i32]>) -> Option<crate::win32::lpk::Line> {
+    fn shape_line(&self, _linked: &crate::win32::ttfont::Linked, _units: &[u16], _how: &crate::win32::lpk::Shaping) -> Option<crate::win32::lpk::Line> {
         None
     }
 }
@@ -453,8 +453,8 @@ pub fn builtin_is64(file: &str, command_line: &[u8], directory: &[u8]) -> Option
 }
 
 /// A line shaped by the first leaf that shapes text ([`Dll::shape_line`]).
-pub fn shape_line(linked: &crate::win32::ttfont::Linked, units: &[u16], rtl: bool, dx: Option<&[i32]>) -> Option<crate::win32::lpk::Line> {
-    dlls().iter().find_map(|leaf| leaf.shape_line(linked, units, rtl, dx))
+pub fn shape_line(linked: &crate::win32::ttfont::Linked, units: &[u16], how: &crate::win32::lpk::Shaping) -> Option<crate::win32::lpk::Line> {
+    dlls().iter().find_map(|leaf| leaf.shape_line(linked, units, how))
 }
 
 /// The publisher a leaf verifies for a program file.

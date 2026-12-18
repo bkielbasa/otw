@@ -2855,6 +2855,32 @@ pub fn text_run(
     dx: Option<&[i32]>,
     opaque_rect: Option<Rect>,
 ) -> i32 {
+    text_run_rising(target, ctx, x, y, text, dx, &[], opaque_rect)
+}
+
+/// ExtTextOut's lpDx as read (`pdy`: ETO_PDY's pairs): the x of each
+/// character, and how far up the pen moves after each (empty without
+/// ETO_PDY).
+pub fn split_pdy(read: Option<Vec<i32>>, pdy: bool) -> (Option<Vec<i32>>, Vec<i32>) {
+    match read {
+        Some(pairs) if pdy => (Some(pairs.iter().step_by(2).copied().collect()), pairs.iter().skip(1).step_by(2).copied().collect()),
+        other => (other, Vec::new()),
+    }
+}
+
+/// `text_run`, the pen moved up by `rises[i]` after character i
+/// (ExtTextOut's ETO_PDY; y up).
+#[allow(clippy::too_many_arguments)]
+pub fn text_run_rising(
+    target: &mut Target<'_>,
+    ctx: &DrawCtx,
+    x: i32,
+    y: i32,
+    text: &[u8],
+    dx: Option<&[i32]>,
+    rises: &[i32],
+    opaque_rect: Option<Rect>,
+) -> i32 {
     let face = ctx.face;
     let width = match dx {
         Some(widths) => widths.iter().take(text.len()).sum(),
@@ -2870,8 +2896,10 @@ pub fn text_run(
         );
     }
     let mut pen_x = x;
+    let mut lift = 0;
     for (index, byte) in text.iter().enumerate() {
-        gfx::draw_text(target, face, pen_x, y, &[*byte], ctx.text_color(), false);
+        gfx::draw_text(target, face, pen_x, y - lift, &[*byte], ctx.text_color(), false);
+        lift += rises.get(index).copied().unwrap_or(0);
         if ctx.font.italic {
             // Built-in faces are upright; italic requests render upright.
         }
@@ -2993,6 +3021,28 @@ impl LineFont {
         match self {
             LineFont::Bitmap(face, _) if !crate::win32::ttfont::beyond_bitmap(units) => face.text_width(&crate::win32::unicode::wide_to_ansi(units)),
             _ => self.advances(ctx, units).iter().sum(),
+        }
+    }
+
+    /// A line as DrawText draws it (`text_line_dir`) when it is shaped
+    /// (`lpk`): its glyphs from the left, the cluster (first code unit)
+    /// each is of and its advance. None when it is drawn a character
+    /// after another in logical order.
+    fn shaped(&self, ctx: &ApiContext, units: &[u16], rtl: bool) -> Option<(Vec<usize>, Vec<i32>)> {
+        let options = if rtl { crate::win32::lpk::ETO_RTLREADING } else { 0 };
+        match self {
+            LineFont::Bitmap(_, hdc) if crate::win32::ttfont::beyond_bitmap(units) => {
+                let (mixed, _) = mixed::layout_on_dc_dir(ctx, *hdc, units, Some(rtl))?;
+                mixed.shaped.is_some().then_some((mixed.starts, mixed.advances))
+            }
+            LineFont::Bitmap(..) => None,
+            LineFont::TrueType(font, attrs) => {
+                let mut attrs = attrs.clone();
+                attrs.text_align = 0;
+                let linked = crate::win32::ttfont::link_on_dc(ctx, &attrs, font, units);
+                let line = crate::win32::ttfont::shaped_line(&linked, &attrs, units, options, None)?;
+                Some((line.owners, line.advances))
+            }
         }
     }
 
@@ -3138,11 +3188,18 @@ pub fn draw_text_wide(
         }
     };
     // Where a prefixed character's underline goes: its left and width.
+    // In a shaped line (a complex script, or DT_RTLREADING's right to
+    // left runs), under its cluster's glyphs where they are drawn (#820).
+    let rtl = format & DT_RTLREADING != 0;
     let underline_at = |line: &[u16], position: usize| -> Option<(i32, i32)> {
-        (position < line.len()).then(|| {
-            let advances = font.advances(ctx, line);
-            (advances[..position].iter().sum(), advances[position])
-        })
+        if position >= line.len() {
+            return None;
+        }
+        if let Some((owners, advances)) = font.shaped(ctx, line, rtl) {
+            return crate::win32::lpk::cluster_span(&owners, &advances, position);
+        }
+        let advances = font.advances(ctx, line);
+        Some((advances[..position].iter().sum(), advances[position]))
     };
     // On a metafile DC each line is an ExtTextOut, clipped to the
     // rectangle unless DT_NOCLIP, and a prefixed letter's underline a
@@ -5619,8 +5676,11 @@ pub fn dispatch(
                 memory.read_bytes(text_va, length).unwrap_or_default()
             };
             let rect = read_rect(memory, rect_va);
-            let dx: Option<Vec<i32>> = if dx_va != 0 {
-                memory.read_bytes(dx_va, length * 4).map(|bytes| {
+            // ETO_PDY: lpDx holds pairs, each character's x and how far
+            // up the pen moves after it.
+            let pdy = options & crate::win32::ttfont::ETO_PDY != 0;
+            let read: Option<Vec<i32>> = if dx_va != 0 {
+                memory.read_bytes(dx_va, length * if pdy { 8 } else { 4 }).map(|bytes| {
                     bytes
                         .chunks_exact(4)
                         .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -5629,6 +5689,7 @@ pub fn dispatch(
             } else {
                 None
             };
+            let (dx, rises) = split_pdy(read, pdy);
             let mut new_pos = None;
             if std::env::var_os("OTW_TRACE_GDI").is_some() {
                 eprintln!("[gdi] {name} hdc={hdc:#x} at ({x},{y}) opts={options:#x} rect={rect:?} text={:?}", String::from_utf8_lossy(&text));
@@ -5684,7 +5745,7 @@ pub fn dispatch(
                     surface: target.surface,
                     clip: &clip,
                 };
-                text_run(&mut sub, dctx, sx, sy, &text, dx.as_deref(), opaque);
+                text_run_rising(&mut sub, dctx, sx, sy, &text, dx.as_deref(), &rises, opaque);
                 if align & 1 != 0 {
                     new_pos = Some((lx + width, ly));
                 }

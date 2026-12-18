@@ -1955,10 +1955,20 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
 /// (`rtl`: right to left), its items in visual order. `dx`: ExtTextOut's
 /// lpDx, each character's width (piDx).
 pub fn shape_gdi_line(linked: &ttfont::Linked, units: &[u16], rtl: bool, dx: Option<&[i32]>) -> Option<crate::win32::lpk::Line> {
+    shape_gdi_line_with(linked, units, &crate::win32::lpk::Shaping { rtl, dx, ..Default::default() })
+}
+
+/// `shape_gdi_line` as `how` says (#819): GetCharacterPlacement's preset
+/// classes as pbInClass, its flags as SCRIPT_CONTROL and SCRIPT_STATE
+/// bits (fNeutralOverride, fNumericOverride, fInhibitSymSwap,
+/// fDigitSubstitute, fDisplayZWG).
+pub fn shape_gdi_line_with(linked: &ttfont::Linked, units: &[u16], how: &crate::win32::lpk::Shaping) -> Option<crate::win32::lpk::Line> {
+    let (rtl, dx) = (how.rtl, how.dx);
     if linked.fonts.is_empty() || units.is_empty() {
         return None;
     }
-    let items = itemize_with(units, &Controls::at_level(u8::from(rtl)));
+    let controls = Controls { control: Some(how.control), state: Some((how.state & !0x1F) | u16::from(rtl)) };
+    let items = itemize_classes(units, &controls, how.classes);
     let text = substituted_text(units, &items);
     let glyph_at: HashMap<usize, LinkedGlyph> = linked.starts.iter().zip(&linked.glyphs).map(|(&start, &g)| (start, g)).collect();
     let shaper = Shaper { fonts: &linked.fonts, glyph_at, raster: None, face_kept: None };
@@ -2188,7 +2198,7 @@ pub fn raster_mixed(ctx: &ApiContext, hdc: u32, laid: &RasterLine<'_>) -> Option
         .collect();
     let n = pieces.len();
     let offsets = if laid.outline { laid.offsets.to_vec() } else { vec![(0, 0); n] };
-    Some((gdi::mixed::Mixed { fonts, pieces, starts: (0..n).collect(), advances: laid.advances.to_vec(), units: n, shaped: Some((offsets, Vec::new())) }, face))
+    Some((gdi::mixed::Mixed { fonts, pieces, starts: (0..n).collect(), advances: laid.advances.to_vec(), units: n, shaped: Some((offsets, Vec::new())), rises: Vec::new() }, face))
 }
 
 /// The code units and lpDx a raster run is drawn with: each glyph's
@@ -3446,8 +3456,8 @@ impl crate::win32::dlls::Dll for Uniscribe {
     }
     /// GDI's text of complex scripts, shaped as the language pack shapes
     /// it (`lpk`).
-    fn shape_line(&self, linked: &ttfont::Linked, units: &[u16], rtl: bool, dx: Option<&[i32]>) -> Option<crate::win32::lpk::Line> {
-        shape_gdi_line(linked, units, rtl, dx)
+    fn shape_line(&self, linked: &ttfont::Linked, units: &[u16], how: &crate::win32::lpk::Shaping) -> Option<crate::win32::lpk::Line> {
+        shape_gdi_line_with(linked, units, how)
     }
 }
 

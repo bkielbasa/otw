@@ -455,3 +455,48 @@ fn tabbed_text_w_measures_and_draws_its_pieces_as_text_out_w() {
         assert!(shot(&ctx, &mut memory, hdc) != drawn);
     }
 }
+
+/// ExtTextOutW(ETO_PDY) on the System font (#820): lpDx's pairs place
+/// the characters (x) and lift the pen after each (y up): a rise of 5
+/// after 'b' draws "cd" 5 rows higher, as ExtTextOutW of the pieces
+/// there does; pairs without rises draw as lpDx of their x's. (The USP
+/// guest checks text past the face, "abЖЖ", the same way.)
+#[test]
+fn eto_pdy_rises_lift_a_bitmap_faces_text() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = system_dc(&ctx, &mut memory);
+    let n = wide(&mut memory, 0x600, "abcd");
+    let xs: Vec<i32> = b"abcd".iter().map(|&c| face().advance(c) + 1).collect();
+    let put = |memory: &mut Sparse, at: u32, values: &[i32]| {
+        let _ = memory.write_bytes(at, &values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    };
+    let pairs: Vec<i32> = (0..4).flat_map(|i| [xs[i], if i == 1 { 5 } else { 0 }]).collect();
+    put(&mut memory, 0x800, &pairs);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 4, 10, crate::win32::ttfont::ETO_PDY, 0, 0x600, n, 0x800]);
+    let drawn = shot(&ctx, &mut memory, hdc);
+    white(&ctx, &mut memory, hdc);
+    put(&mut memory, 0x900, &xs);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 4, 10, 0, 0, 0x600, 2, 0x900]);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, (4 + xs[0] + xs[1]) as u32, 5, 0, 0, 0x604, 2, 0x908]);
+    let pieces = shot(&ctx, &mut memory, hdc);
+    assert!(inked(&drawn) > 0);
+    assert!(drawn == pieces, "ETO_PDY's rise lifts the rest");
+    // Pairs of (x, 0) draw as lpDx of the x's.
+    white(&ctx, &mut memory, hdc);
+    let flat: Vec<i32> = xs.iter().flat_map(|&x| [x, 0]).collect();
+    put(&mut memory, 0x800, &flat);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 4, 10, crate::win32::ttfont::ETO_PDY, 0, 0x600, n, 0x800]);
+    let level = shot(&ctx, &mut memory, hdc);
+    white(&ctx, &mut memory, hdc);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 4, 10, 0, 0, 0x600, n, 0x900]);
+    assert!(level == shot(&ctx, &mut memory, hdc), "pairs without rises draw as lpDx");
+}
+
+/// ETO_PDY's lpDx split into the x's and the rises.
+#[test]
+fn pdy_pairs_split_into_widths_and_rises() {
+    assert_eq!(gdi::split_pdy(Some(vec![5, 1, 6, 0]), true), (Some(vec![5, 6]), vec![1, 0]));
+    assert_eq!(gdi::split_pdy(Some(vec![5, 6]), false), (Some(vec![5, 6]), vec![]));
+    assert_eq!(gdi::split_pdy(None, true), (None, vec![]));
+}

@@ -80,6 +80,9 @@ pub struct Mixed {
     /// A shaped line's: each piece's GOFFSET (du, dv up), and each code
     /// unit's logical width.
     pub shaped: Option<(Vec<(i32, i32)>, Vec<i32>)>,
+    /// ExtTextOut's ETO_PDY: how far up the pen moves after each piece
+    /// (empty: nowhere).
+    pub rises: Vec<i32>,
 }
 
 impl Mixed {
@@ -134,7 +137,15 @@ pub fn layout_as(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i3
 /// `layout` in a paragraph of this direction (`Some(true)`: right to
 /// left, ETO_RTLREADING); None: unshaped (`layout_as`).
 pub fn layout_dir(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], dir: Option<bool>) -> Mixed {
-    layout_linked(face, lf, char_extra, units, dir, |fallback| {
+    layout_dir_dx(ctx, face, lf, char_extra, units, dir, None)
+}
+
+/// `layout_dir` with ExtTextOut's lpDx (each code unit's advance), given
+/// to a shaped line's clusters (a glyph the face keeps at lpDx's width
+/// too, not the face's advance).
+#[allow(clippy::too_many_arguments)]
+pub fn layout_dir_dx(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], dir: Option<bool>, dx: Option<&[i32]>) -> Mixed {
+    layout_linked(face, lf, char_extra, units, dir, dx, |fallback| {
         let base = Font::realize(&ctx.shared.borrow().ttfont, fallback)?;
         Some(ttfont::link_with(ctx, fallback, &base, units, true))
     })
@@ -143,21 +154,22 @@ pub fn layout_dir(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i
 /// `layout` by code that holds the process's state (a window frame
 /// painted under its lock, #727): the linked fonts read while holding it.
 pub fn layout_in(shared: &crate::win32::SharedState, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16]) -> Mixed {
-    layout_linked(face, lf, char_extra, units, Some(false), |fallback| {
+    layout_linked(face, lf, char_extra, units, Some(false), None, |fallback| {
         let base = Font::realize(&shared.ttfont, fallback)?;
         Some(ttfont::link_text_as(crate::win32::fonts::db(), &shared.ttfont, fallback, &base, units, true))
     })
 }
 
-fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], dir: Option<bool>, link: impl FnOnce(&LogFont) -> Option<ttfont::Linked>) -> Mixed {
+#[allow(clippy::too_many_arguments)]
+fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], dir: Option<bool>, dx: Option<&[i32]>, link: impl FnOnce(&LogFont) -> Option<ttfont::Linked>) -> Mixed {
     let points = fontlink::code_points(units);
-    let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len(), shaped: None };
+    let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len(), shaped: None, rises: Vec::new() };
     let fallback = fallback_logfont(face, lf);
     let linked = lacks(units).then(|| link(&fallback)).flatten();
     if let Some(linked) = &linked {
         mixed.fonts = linked.fonts.clone();
-        if let Some(line) = dir.and_then(|rtl| lpk::shape(linked, units, rtl, None)) {
-            return shaped(face, char_extra, units, linked, line);
+        if let Some(line) = dir.and_then(|rtl| lpk::shape(linked, units, rtl, dx)) {
+            return shaped(face, char_extra, units, linked, line, dx.is_some());
         }
     }
     for (k, &(start, code)) in points.iter().enumerate() {
@@ -186,10 +198,11 @@ fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], 
 
 /// A shaped line (`lpk`) as pieces: a cluster of one character the face
 /// has, still its own glyph and not moved, the face's byte at the face's
-/// advance; every other glyph TrueType's, where shaping put it.
-fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Linked, line: lpk::Line) -> Mixed {
+/// advance (`given`: lpDx's, the line's); every other glyph TrueType's,
+/// where shaping put it.
+fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Linked, line: lpk::Line, given: bool) -> Mixed {
     let mut widths = line.widths.clone();
-    let mut mixed = Mixed { fonts: line.fonts.clone(), pieces: Vec::new(), starts: line.owners.clone(), advances: Vec::new(), units: units.len(), shaped: None };
+    let mut mixed = Mixed { fonts: line.fonts.clone(), pieces: Vec::new(), starts: line.owners.clone(), advances: Vec::new(), units: units.len(), shaped: None, rises: line.rises.clone() };
     let points = fontlink::code_points(units);
     for (g, (&glyph, &owner)) in line.glyphs.iter().zip(&line.owners).enumerate() {
         // The cluster's code units: to the next cluster's first.
@@ -202,7 +215,7 @@ fn shaped(face: &FontFace, char_extra: i32, units: &[u16], linked: &ttfont::Link
         });
         match own.and_then(|k| bitmap_byte(points[k].1)) {
             Some(byte) => {
-                let advance = face.advance(byte) + char_extra;
+                let advance = if given { line.advances[g] } else { face.advance(byte) + char_extra };
                 widths[owner] = advance;
                 mixed.pieces.push(Piece::Bitmap(byte));
                 mixed.advances.push(advance);
@@ -258,14 +271,14 @@ pub fn fallback_linked(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<ttfo
 /// draws it (`layout_dir`): the shaped line, the advances and logical
 /// widths those of what is drawn (a character the face keeps at the
 /// face's advance). None when it needs no shaping.
-pub fn line_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16], rtl: bool) -> Option<lpk::Line> {
-    if !lpk::needs_shaping(units) {
+pub fn line_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16], how: &lpk::Shaping) -> Option<lpk::Line> {
+    if !lpk::needs_shaping(units) && !how.classes.is_some_and(lpk::classes_reorder) {
         return None;
     }
     let (face, _, attrs) = dc_face(ctx, hdc)?;
     let linked = fallback_linked(ctx, hdc, units)?;
-    let mut line = lpk::shape(&linked, units, rtl, None)?;
-    let mixed = shaped(face, attrs.char_extra, units, &linked, line.clone());
+    let mut line = lpk::shape_with(&linked, units, how)?;
+    let mixed = shaped(face, attrs.char_extra, units, &linked, line.clone(), false);
     line.advances = mixed.advances;
     if let Some((_, widths)) = mixed.shaped {
         line.widths = widths;
@@ -290,9 +303,11 @@ pub fn advances_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<
 /// piece `step` after the one before (its advance, or lpDx's).
 #[allow(clippy::too_many_arguments)]
 pub fn draw(target: &mut Target<'_>, face: &FontFace, mixed: &Mixed, x: i32, y: i32, steps: &[i32], color: gfx::Rgb, antialias: bool) {
-    let baseline = (y + face.ascent) as f32;
     let mut pen = x;
+    // ETO_PDY: the pen moved up after a piece (`Mixed::rises`).
+    let mut lift = 0;
     for (k, (piece, &step)) in mixed.pieces.iter().zip(steps).enumerate() {
+        let (y, baseline) = (y - lift, (y - lift + face.ascent) as f32);
         match *piece {
             Piece::Bitmap(byte) => {
                 gfx::draw_text(target, face, pen, y, &[byte], color, false);
@@ -322,6 +337,7 @@ pub fn draw(target: &mut Target<'_>, face: &FontFace, mixed: &Mixed, x: i32, y: 
             Piece::Nothing => {}
         }
         pen += step;
+        lift += mixed.rises.get(k).copied().unwrap_or(0);
     }
 }
 
@@ -353,13 +369,45 @@ pub fn line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32
 fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>, aligned: bool) -> u32 {
     // ETO_RTLREADING, or the DC's TA_RTLREADING where it is aligned.
     let align = if aligned { dc_face(ctx, hdc).map_or(0, |(_, _, attrs)| attrs.text_align) } else { 0 };
-    let Some((mixed, face)) = layout_on_dc_dir(ctx, hdc, units, lpk::direction(options, align)) else { return 0 };
-    let steps: Vec<i32> = match dx {
-        // A shaped line's glyphs are not in the characters' order.
-        Some(dx) if mixed.shaped.is_none() => ttfont::glyph_dx(dx, &mixed.starts, units.len(), false),
-        _ => mixed.advances.clone(),
-    };
+    let Some((face, lf, attrs)) = dc_face(ctx, hdc) else { return 0 };
+    let (mixed, steps) = laid_with_dx(ctx, face, &lf, attrs.char_extra, units, lpk::direction(options, align), dx, options & ttfont::ETO_PDY != 0);
     draw_laid(ctx, memory, hdc, x, y, options, rect, &mixed, face, &steps, aligned)
+}
+
+/// A line laid out for ExtTextOutW with lpDx (`pdy`: ETO_PDY's pairs, x
+/// and y up, per code unit): the pieces and each one's step. A shaped
+/// line's clusters take the x's (`layout_dir_dx`) and rise by the sum
+/// of their characters' y after their last glyph (`Line::set_rises`);
+/// an unshaped one's pieces take their characters' sums.
+#[allow(clippy::too_many_arguments)]
+pub fn laid_with_dx(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], dir: Option<bool>, dx: Option<&[i32]>, pdy: bool) -> (Mixed, Vec<i32>) {
+    let (xs, ys): (Option<Vec<i32>>, Vec<i32>) = match dx {
+        Some(dx) if pdy => (Some(dx.iter().step_by(2).copied().collect()), dx.iter().skip(1).step_by(2).copied().collect()),
+        Some(dx) => (Some(dx.to_vec()), Vec::new()),
+        None => (None, Vec::new()),
+    };
+    let mut mixed = layout_dir_dx(ctx, face, lf, char_extra, units, dir, xs.as_deref());
+    if mixed.shaped.is_some() {
+        if !ys.is_empty() {
+            let glyph = ttfont::LinkedGlyph { font: 0, glyph: 0, visible: true };
+            let mut line = lpk::Line { glyphs: vec![glyph; mixed.starts.len()], owners: mixed.starts.clone(), ..lpk::Line::default() };
+            line.set_rises(&ys);
+            mixed.rises = line.rises;
+        }
+        let steps = mixed.advances.clone();
+        return (mixed, steps);
+    }
+    let Some(dx) = dx else {
+        let steps = mixed.advances.clone();
+        return (mixed, steps);
+    };
+    let pairs = ttfont::glyph_dx(dx, &mixed.starts, units.len(), pdy);
+    if pdy {
+        mixed.rises = pairs.iter().skip(1).step_by(2).copied().collect();
+        (mixed, pairs.iter().step_by(2).copied().collect())
+    } else {
+        (mixed, pairs)
+    }
 }
 
 /// A line laid out (`Mixed`, in the DC's bitmap face `face`) drawn as

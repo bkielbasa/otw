@@ -461,3 +461,42 @@ fn draw_text_in_a_bitmap_face_lays_its_line_out_mirrored() {
     call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[prefixed, 0x320, 3, 0x600, DT_SINGLELINE]);
     assert_eq!(text_shot(&ctx, &mut memory, prefixed), moved);
 }
+
+/// DrawText's prefix underline on a mirrored DC (#820): "&Hi" at logical
+/// [5, ...) is drawn left to right where its run lies mirrored, and the
+/// underline goes under the H there, as on an unmirrored DC moved by the
+/// same shift: the picture is the unmirrored one's, moved.
+#[test]
+fn a_prefix_underline_follows_the_mirrored_run() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let _ = memory.write_bytes(0x300, b"&Hi");
+    let _ = memory.write_bytes(0x310, b"Hi");
+    let rect = |memory: &mut Sparse, left: i32| {
+        let bytes: Vec<u8> = [left, 0, W2, H2].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = memory.write_bytes(0x500, &bytes);
+    };
+    let plain = text_dc(&ctx, &mut memory);
+    rect(&mut memory, 0);
+    call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[plain, 0x300, 3, 0x500, 0x20]);
+    let expected = text_shot(&ctx, &mut memory, plain);
+    gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[plain, 0x310, 2, 0x400]);
+    let width = i32::from_le_bytes(memory.read_bytes(0x400, 4).unwrap().try_into().unwrap());
+    gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[plain, 0x310, 1, 0x400]);
+    let h = i32::from_le_bytes(memory.read_bytes(0x400, 4).unwrap().try_into().unwrap());
+    // The underline is H's: some row is inked across [0, h) alone.
+    assert!(expected.iter().any(|row| inked(row) == (0..h as usize).collect::<Vec<_>>()), "underlined H");
+    let mirrored = text_dc(&ctx, &mut memory);
+    gdi(&ctx, &mut memory, "SetLayout", &[mirrored, LAYOUT_RTL]);
+    rect(&mut memory, 5);
+    call(&ctx, &mut memory, "USER32.dll", "DrawTextA", &[mirrored, 0x300, 3, 0x500, 0x20]);
+    let shift = (W2 - 5 - width) as usize;
+    let moved: Vec<Vec<u32>> = expected.iter().map(|row| {
+        let mut out = vec![WHITE; W2 as usize];
+        for (x, &p) in row.iter().enumerate().take(width as usize) {
+            out[x + shift] = p;
+        }
+        out
+    }).collect();
+    assert_eq!(text_shot(&ctx, &mut memory, mirrored), moved);
+}

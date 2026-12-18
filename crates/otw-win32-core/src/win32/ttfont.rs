@@ -2057,13 +2057,10 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                     return None;
                 }
                 // The bitmap face, and TrueType for what it lacks.
-                // ETO_PDY's pairs: the x of each (the bitmap face's text
-                // stays on its baseline).
+                // ETO_PDY's pairs: the x of each, and how far up the pen
+                // moves after it (`mixed::laid_with_dx`).
                 let pdy = args[3] & ETO_PDY != 0;
-                let dx = (args[7] != 0).then(|| {
-                    let read = i32s(memory, args[7], units.len() * if pdy { 2 } else { 1 });
-                    if pdy { read.into_iter().step_by(2).collect() } else { read }
-                });
+                let dx = (args[7] != 0).then(|| i32s(memory, args[7], units.len() * if pdy { 2 } else { 1 }));
                 let rect = gdi::read_rect(memory, args[4]);
                 return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], rect, &units, dx.as_deref()), 8));
             }
