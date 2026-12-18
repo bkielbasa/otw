@@ -13,6 +13,8 @@
 
 #[path = "common/stubs.rs"]
 mod stubs;
+#[path = "common/tooltip.rs"]
+mod tooltip;
 
 use std::{
     cell::RefCell,
@@ -57,7 +59,9 @@ fn copy_folder(from: &Path, to: &Path) {
 /// date picker, and a raw status bar, toolbar and rebar. What each
 /// control's W messages give back is the text given, whole (the report's
 /// "wtext NAME same ..."), and the controls draw it with linked fonts:
-/// the screenshot is kept with OTW_WINFORMS_SHOTS.
+/// the screenshot is kept with OTW_WINFORMS_SHOTS. Then the pointer
+/// rests on the tree, whose WinForms ToolTip (TTF_SUBCLASS | TTF_IDISHWND)
+/// shows "Żółw ąę 😀 漢字.txt" below it (#729).
 #[test]
 #[ignore = "runs a .NET 8 WinForms program (CoreCLR's JIT under the emulator): slow; `make test-real`"]
 fn a_winforms_programs_common_controls_keep_unicode_text() {
@@ -84,17 +88,20 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "120");
     let shot = drive.join("unicode.ppm");
-    std::env::set_var("OTW_INPUT", format!("f OTW 300; t 4; s {}; k 27; t 30", shot.display()));
+    // #729: then the pointer rests on the tree, whose ToolTip shows.
+    let tip_shot = drive.join("tip.ppm");
+    std::env::set_var("OTW_INPUT", format!("f OTW 300; t 4; s {}; {}; k 27; t 30", shot.display(), tooltip::hover(TREE_POINT, &tip_shot)));
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let program = format!("C:\\{APP}\\{APP}.exe");
-    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt unicode").as_bytes(), shared).unwrap();
+    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt unicode").as_bytes(), shared.clone()).unwrap();
     let exit = vm.run().expect("it exits cleanly").exit_code;
 
     let report = fs::read_to_string(drive.join("TEMP/report.txt")).expect("the program's report");
     if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
         let _ = fs::create_dir_all(&keep);
         let _ = fs::copy(&shot, Path::new(&keep).join("unicode.ppm"));
+        let _ = fs::copy(&tip_shot, Path::new(&keep).join("unicode-tip.ppm"));
         let _ = fs::write(Path::new(&keep).join("unicode-report.txt"), &report);
     }
     assert!(!report.contains("exception"), "{report}");
@@ -112,9 +119,14 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
         assert!(numbers[n - 1] == numbers[n - 2], "{line}");
     }
     assert!(shot.is_file(), "the screenshot");
+    // The tree's ToolTip (TTF_SUBCLASS, #729): its text whole, shown on
+    // COLOR_INFOBK below the pointer.
+    let shown = tooltip::texts(&shared);
+    assert!(shown.iter().any(|t| t == "Żółw ąę 😀 漢字.txt"), "{shown:?}\n{report}");
+    let count = tooltip::infobk_below(&tip_shot, TREE_POINT);
+    assert!(count > 200, "the tip's background below the pointer ({count} pixels)\n{report}");
 }
 
-/// The bare-metal kernel's heap refuses a block too large to give, where
-/// Linux would promise it: the runner here does too (#348).
-#[global_allocator]
-static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;
+/// Where the pointer rests on the tree (the screen point; the form at
+/// (40, 40), the tree at (10, 40) in its client area, 200 x 120).
+const TREE_POINT: (i32, i32) = (150, 180);

@@ -802,6 +802,8 @@ class UnicodeForm : Form
     readonly DateTimePicker date = new DateTimePicker();
     readonly Panel statusHost = new Panel();
     readonly Panel toolHost = new Panel();
+    // #729: a WinForms ToolTip (tooltips_class32, TTF_SUBCLASS) on the tree.
+    readonly ToolTip tips = new ToolTip();
     IntPtr rawStatus, rawTools, rawRebar;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -875,6 +877,7 @@ class UnicodeForm : Form
         var root = tree.Nodes.Add(Text1);
         root.Nodes.Add(Text2);
         root.Expand();
+        tips.SetToolTip(tree, Text2);
         details.Location = new Point(220, 40);
         details.Size = new Size(410, 120);
         details.View = View.Details;

@@ -64,3 +64,24 @@ pub fn print_preview(drive: &Path, install: &Path, exe: &str, program: &str) {
         assert!(print.contains(&line), "{line} in the [Print] section: {print:?}");
     }
 }
+
+/// IrfanView's toolbar tooltips (#729): its toolbar (TBSTYLE_TOOLTIPS)
+/// makes its tooltip, which asks IrfanView for a button's text
+/// (TTN_GETDISPINFOA) and shows it below the pointer, on COLOR_INFOBK.
+/// The pointer rests on the toolbar button at the screen point `at`; the
+/// screenshot is kept in `OTW_TIP_SHOTS` when that is set. Needs
+/// `common/tooltip.rs` as `mod tooltip` beside this module.
+pub fn toolbar_tip(drive: &Path, install: &Path, exe: &str, program: &str, at: (i32, i32)) {
+    let shot = drive.join("tip.ppm");
+    std::env::set_var("OTW_INPUT", format!("w 3; {}", crate::tooltip::hover(at, &shot)));
+    let image = PeImage::parse(fs::read(install.join(exe)).unwrap()).unwrap();
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    let vm = Vm::with_modules_shared(vec![(exe.into(), image)], shared.clone(), format!("\"{program}\" C:\\PICTURE.BMP")).unwrap();
+    vm.set_program_path(program.as_bytes());
+    assert_eq!(vm.run().expect("IrfanView exits cleanly").exit_code, 0);
+    crate::tooltip::keep(&shot, &format!("{exe}-tip.ppm"));
+    let shown = crate::tooltip::texts(&shared);
+    assert_eq!(shown, ["Save as"], "the Save button's tip");
+    let count = crate::tooltip::infobk_below(&shot, at);
+    assert!(count > 200, "the tip's background below the pointer ({count} pixels)");
+}

@@ -6,7 +6,8 @@
 //!
 //! Then the installed IrfanView starts with a picture on its command line
 //! and shows it, and its Print Preview's up-downs step the margins
-//! and the copies (`common/irfanview.rs`, #644).
+//! and the copies (`common/irfanview.rs`, #644), and its toolbar shows a
+//! button's tooltip on hover (#729).
 //!
 //! The installer is not distributed with OTW. Put `iview476_x64_setup.exe` in
 //! the repository root or in `binaries/apps/` to run this test.
@@ -18,6 +19,8 @@ mod test_dir;
 mod stubs;
 #[path = "common/irfanview.rs"]
 mod irfanview;
+#[path = "common/tooltip.rs"]
+mod tooltip;
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
@@ -145,6 +148,8 @@ fn irfanview_64_installs_and_shows_a_picture() {
 
     // Its Print Preview: the up-downs stepped by mouse and keyboard (#644).
     irfanview::print_preview(&drive, &install, "i_view64.exe", "C:\\Program Files\\IrfanView\\i_view64.exe");
+    // Its toolbar's tooltips (#729).
+    irfanview::toolbar_tip(&drive, &install, "i_view64.exe", "C:\\Program Files\\IrfanView\\i_view64.exe", tooltip::point((60, 52)));
 
     let _ = fs::remove_dir_all(&drive);
 }
