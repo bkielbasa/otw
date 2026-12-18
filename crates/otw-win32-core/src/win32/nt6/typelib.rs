@@ -16,8 +16,9 @@
 //! The library read here is the binary "MSFT" format MIDL writes. What is
 //! registered is what Windows' RegisterTypeLib writes under
 //! `HKEY_CLASSES_ROOT`:
-//! - `TypeLib\{libid}\{major}.{minor}`: its help string (else its name),
-//!   `FLAGS`, `HELPDIR`, and `{lcid}\win32` / `win64` naming the file;
+//! - `TypeLib\{libid}\{major}.{minor}` (in hexadecimal, as Windows writes
+//!   it: 1.10 is `1.a`): its help string (else its name), `FLAGS`,
+//!   `HELPDIR`, and `{lcid}\win32` / `win64` naming the file;
 //! - `Interface\{iid}` for each dispinterface and each OLE automation
 //!   interface: its name, `ProxyStubClsid` and `ProxyStubClsid32` (the
 //!   universal marshaler, `PSOAInterface`, or `PSDispatch` for a pure
@@ -620,7 +621,7 @@ pub fn from_file(bytes: &[u8], resource: u32) -> Option<TypeLib> {
 /// `HKEY_CLASSES_ROOT`: (key, value name, string).
 pub fn registration(lib: &TypeLib, path: &str, help_dir: Option<&str>) -> Vec<(String, String, String)> {
     let libid = crate::win32::shell::guid_text(&lib.libid);
-    let version = format!("{}.{}", lib.major, lib.minor);
+    let version = version_key(lib.major, lib.minor);
     let key = format!("TypeLib\\{libid}\\{version}");
     let platform = if lib.syskind == 3 { "win64" } else { "win32" };
     let folder = |file: &str| file.rsplit_once('\\').map_or(String::new(), |(dir, _)| dir.to_string());
@@ -669,10 +670,61 @@ pub fn register(token: &crate::win32::security::Token, lib: &TypeLib, path: &str
     Ok(())
 }
 
-/// The file a registered library is kept in (LoadRegTypeLib): its
-/// version's folder for `lcid`, else the neutral language's; the
-/// platform's own first.
+/// The name of a library version's key: `major.minor` in hexadecimal, as
+/// Windows' RegisterTypeLib writes it (Wine's `%x.%x`).
+fn version_key(major: u16, minor: u16) -> String {
+    format!("{major:x}.{minor:x}")
+}
+
+/// The registered version of `libid` that LoadRegTypeLib and
+/// QueryPathOfRegTypeLib take for `major`.`minor`, as Windows (and Wine's
+/// `find_typelib_key`) picks it among the library's version keys:
+/// `major`.`minor` itself if it is there, else the highest minor of
+/// `major` above `minor`; for 0xFFFF.0xFFFF the newest version
+/// registered. A minor of 0xFFFF with a major of its own matches only
+/// itself.
+fn registered_version(token: &crate::win32::security::Token, libid: &[u8; 16], major: u16, minor: u16) -> Option<(u16, u16)> {
+    let libid_text = crate::win32::shell::guid_text(libid);
+    let versions = classes_roots(token)
+        .iter()
+        .flat_map(|root| registry::subkeys(&format!("{root}\\TypeLib\\{libid_text}")))
+        .filter_map(|name| parse_version(&name))
+        .collect::<Vec<_>>();
+    pick_version(&versions, major, minor)
+}
+
+/// A version key's name (`1.a`) as major and minor.
+fn parse_version(name: &str) -> Option<(u16, u16)> {
+    let (major, minor) = name.split_once('.')?;
+    Some((u16::from_str_radix(major, 16).ok()?, u16::from_str_radix(minor, 16).ok()?))
+}
+
+/// The version of `versions` that `major`.`minor` asks for (see
+/// `registered_version`).
+fn pick_version(versions: &[(u16, u16)], major: u16, minor: u16) -> Option<(u16, u16)> {
+    if major == 0xFFFF && minor == 0xFFFF {
+        return versions.iter().copied().max();
+    }
+    if versions.contains(&(major, minor)) {
+        return Some((major, minor));
+    }
+    if minor == 0xFFFF {
+        return None;
+    }
+    versions.iter().copied().filter(|&(v_major, v_minor)| v_major == major && v_minor >= minor).max()
+}
+
+/// HKEY_CLASSES_ROOT as it reads: the user's classes, then the machine's.
+fn classes_roots(token: &crate::win32::security::Token) -> [String; 2] {
+    [format!("{}\\Software\\Classes", token.hkcu().join("\\")), "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes".to_string()]
+}
+
+/// The file a registered library is kept in (LoadRegTypeLib,
+/// QueryPathOfRegTypeLib): the version `registered_version` picks, its
+/// folder for `lcid`, else the neutral language's; the platform's own
+/// first.
 pub fn registered_path(token: &crate::win32::security::Token, libid: &[u8; 16], major: u16, minor: u16, lcid: u32, x64: bool) -> Option<String> {
+    let (major, minor) = registered_version(token, libid, major, minor)?;
     // The process's own platform, then the other one, as Windows'
     // QueryPathOfRegTypeLib.
     let platforms: &[&str] = if x64 { &["win64", "win32"] } else { &["win32", "win64"] };
@@ -683,9 +735,8 @@ pub fn registered_path(token: &crate::win32::security::Token, libid: &[u8; 16], 
 /// `win64`): its version's folder for `lcid`, its primary language's,
 /// else the neutral one's.
 fn registered_for(token: &crate::win32::security::Token, libid: &[u8; 16], major: u16, minor: u16, lcid: u32, platform: &str) -> Option<String> {
-    // HKEY_CLASSES_ROOT as it reads: the user's classes, then the machine's.
-    let classes = [format!("{}\\Software\\Classes", token.hkcu().join("\\")), "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes".to_string()];
-    let key = format!("TypeLib\\{}\\{major}.{minor}", crate::win32::shell::guid_text(libid));
+    let classes = classes_roots(token);
+    let key = format!("TypeLib\\{}\\{}", crate::win32::shell::guid_text(libid), version_key(major, minor));
     for root in &classes {
         // LOCALE_USER_DEFAULT (0x400) and LOCALE_SYSTEM_DEFAULT (0x800)
         // are the user's language, as ConvertDefaultLocale gives it (English,
@@ -732,7 +783,7 @@ pub fn unregister(ctx: &ApiContext, token: &crate::win32::security::Token, libid
     let Ok(library) = registry::write_path(token, &format!("{root}\\TypeLib\\{libid_text}")) else {
         return TYPE_E_REGISTRYACCESS;
     };
-    let version = format!("{library}\\{major}.{minor}");
+    let version = format!("{library}\\{}", version_key(major, minor));
     if !registry::key_exists(&version) {
         return TYPE_E_REGISTRYACCESS;
     }
@@ -1402,6 +1453,59 @@ mod tests {
         admin(&ctx, false);
         assert_eq!(call(&mut memory, "UnRegisterTypeLib", &[0x3000, 1, 2, 0x409, 1]), TYPE_E_REGISTRYACCESS);
         assert!(registry::key_exists(&format!("{version}\\409\\win32")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_version_asked_for_is_matched_as_windows_find_typelib_key_does() {
+        let versions = [(1, 1), (1, 2), (2, 5), (0x10, 0)];
+        // 1.0: the highest minor of major 1.
+        assert_eq!(pick_version(&versions, 1, 0), Some((1, 2)));
+        assert_eq!(pick_version(&versions, 1, 1), Some((1, 1)), "the very version");
+        assert_eq!(pick_version(&versions, 1, 3), None, "no minor high enough");
+        assert_eq!(pick_version(&versions, 3, 0), None, "no such major");
+        assert_eq!(pick_version(&versions, 2, 0), Some((2, 5)));
+        // 0xFFFF.0xFFFF: the newest registered.
+        assert_eq!(pick_version(&versions, 0xFFFF, 0xFFFF), Some((0x10, 0)));
+        assert_eq!(pick_version(&[], 0xFFFF, 0xFFFF), None);
+        // A minor of 0xFFFF with a major of its own: only itself.
+        assert_eq!(pick_version(&versions, 1, 0xFFFF), None);
+        // Version keys are hexadecimal.
+        assert_eq!(parse_version("1.a"), Some((1, 10)));
+        assert_eq!(parse_version("10.0"), Some((0x10, 0)));
+        assert_eq!(parse_version("FLAGS"), None);
+        assert_eq!(version_key(1, 10), "1.a");
+    }
+
+    /// LoadRegTypeLib(&libid, 1, 0, …) of a library registered as 1.2 and
+    /// 1.a (#688): Windows hands back 1.a, the highest minor of major 1;
+    /// 2.0 is not registered; 0xFFFF.0xFFFF is the newest.
+    #[test]
+    fn load_reg_type_lib_takes_the_newest_registered_minor_of_the_major_asked_for() {
+        let root = drive_with_library("minor", 1);
+        let (ctx, mut memory) = super::super::testing::x86();
+        admin(&ctx, true);
+        let library = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\TypeLib\\{B0B0B0B0-B0B0-B0B0-B0B0-B0B0B0B0B0B0}";
+        registry::set_string(&format!("{library}\\1.2\\0\\win32"), "", b"C:\\Thing\\old.dll");
+        registry::set_string(&format!("{library}\\1.a\\0\\win32"), "", b"C:\\Thing\\thing.dll");
+        registry::set_string(&format!("{library}\\3.0\\0\\win32"), "", b"C:\\Thing\\three.dll");
+        memory.write_bytes(0x3000, &guid(0xB0)).unwrap();
+        let call = |memory: &mut Sparse, name: &str, args: &[u64]| super::super::testing::call(&ctx, memory, name, args);
+        let path = |memory: &mut Sparse, major: u64, minor: u64| -> Option<String> {
+            if call(memory, "QueryPathOfRegTypeLib", &[0x3000, major, minor, 0x409, OUT + 8]) != S_OK {
+                return None;
+            }
+            let bstr = memory.read_u32(OUT as u32 + 8).unwrap();
+            Some(super::super::testing::read_wide(memory, bstr))
+        };
+        assert_eq!(path(&mut memory, 1, 0).as_deref(), Some("C:\\Thing\\thing.dll"), "1.a, not 1.2");
+        assert_eq!(path(&mut memory, 1, 2).as_deref(), Some("C:\\Thing\\old.dll"), "1.2 itself");
+        assert_eq!(path(&mut memory, 1, 0xB), None, "no 1.b or above");
+        assert_eq!(path(&mut memory, 2, 0), None, "no 2.x");
+        assert_eq!(path(&mut memory, 0xFFFF, 0xFFFF).as_deref(), Some("C:\\Thing\\three.dll"), "the newest");
+        assert_eq!(call(&mut memory, "LoadRegTypeLib", &[0x3000, 1, 0, 0x409, OUT]), S_OK);
+        assert_ne!(memory.read_u32(OUT as u32), Some(0));
+        assert_eq!(call(&mut memory, "LoadRegTypeLib", &[0x3000, 2, 0, 0x409, OUT]), TYPE_E_LIBNOTREGISTERED);
         let _ = std::fs::remove_dir_all(root);
     }
 
