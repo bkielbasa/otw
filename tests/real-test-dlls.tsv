@@ -60,6 +60,7 @@ notepadnext_single	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdi
 notepadnext_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
 notepadnext_setup_user	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
 notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
+notepadpp_unicode	otw-win32-comctl,otw-win32-shell	not traced (#706): as notepadpp_setup, and the common item dialogs (shell)
 olepic_guest	otw-win32-com	not traced (scripts/guests/olepic.c, #623, #625): oleaut32 CreateDispTypeInfo/CreateStdDispatch (the core), OleLoadPicture and IPicture in otw-win32-com
 paint_alloc	-	core only
 tvsort_guest	otw-win32-comctl	not traced (scripts/guests/tvsort.c, #724): its tree views sorted by TVM_SORTCHILDREN(CB) and TVI_SORT
