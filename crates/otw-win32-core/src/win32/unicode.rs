@@ -131,6 +131,35 @@ pub fn ansi_byte(unit: u16) -> u8 {
     }
 }
 
+/// The UTF-16 unit a WM_CHAR's wParam is inside OTW: a UTF-16 unit (the
+/// keyboard's, a Unicode window's), but 0x80 to 0x9F, which are no
+/// characters in Unicode, as the code page's bytes (an ANSI program's
+/// euro sign, its curly quotes), #668, #676.
+pub fn char_unit(wparam: u32) -> u16 {
+    let unit = wparam as u16;
+    if (0x80..=0x9F).contains(&unit) {
+        ansi_to_wide(&[unit as u8])[0]
+    } else {
+        unit
+    }
+}
+
+/// WM_CHAR, WM_DEADCHAR, WM_SYSCHAR and WM_SYSDEADCHAR: the messages
+/// whose wParam is a character.
+pub fn is_char_message(msg: u32) -> bool {
+    matches!(msg, 0x0102 | 0x0103 | 0x0106 | 0x0107)
+}
+
+/// A character message's wParam as an ANSI window procedure gets it: the
+/// character in the code page, '?' if it lacks it (each half of a
+/// surrogate pair too), as Windows converts it (#676).
+pub fn ansi_char(wparam: u32) -> u32 {
+    if wparam > 0xFFFF {
+        return wparam;
+    }
+    u32::from(ansi_byte(char_unit(wparam)))
+}
+
 /// Whether `units` say more than their ANSI form `ansi` does (characters
 /// the code page lacks).
 fn says_more(ansi: &[u8], units: &[u16]) -> bool {
@@ -144,6 +173,18 @@ fn says_more(ansi: &[u8], units: &[u16]) -> bool {
 pub fn wide_arg(ctx: &ApiContext, ansi: &[u8]) -> Option<Vec<u16>> {
     let shared = ctx.shared.borrow();
     shared.gui.wide_arg.as_ref().filter(|(a, _)| a == ansi).map(|(_, units)| units.clone())
+}
+
+/// The text `ansi` a window is given (WM_SETTEXT, LB_ADDSTRING...) as
+/// UTF-16: a W caller's whole (`wide_arg`), else through the code page.
+pub fn text_units(ctx: &ApiContext, ansi: &[u8]) -> Vec<u16> {
+    wide_arg(ctx, ansi).unwrap_or_else(|| ansi_to_wide(ansi))
+}
+
+/// A window's title (kept as a string) as UTF-16 with one unit for each
+/// byte of its ANSI form (`string_to_ansi`): without byte-order marks.
+pub fn title_units(title: &str) -> Vec<u16> {
+    title.encode_utf16().filter(|&unit| unit != 0xFEFF).collect()
 }
 
 /// Offer `units` (passed on as `ansi`) as `wide_arg` for a call; what to
@@ -215,6 +256,49 @@ pub fn read_wstr(memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
             units.push(unit);
         }
         offset += 64;
+    }
+    units
+}
+
+/// Read a NUL-terminated UTF-16 string of any length (a document an
+/// EDIT is handed with EM_SETHANDLE, #678), a page at a time: no page past
+/// the string's own is read.
+pub fn read_long_wstr(memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
+    const LIMIT: u32 = 1 << 28;
+    let mut units = Vec::new();
+    if va == 0 {
+        return units;
+    }
+    let mut odd: Option<u8> = None;
+    let mut offset = 0u32;
+    while offset < LIMIT {
+        let at = va.wrapping_add(offset);
+        let chunk = 0x1000 - (at & 0xFFF);
+        let Some(bytes) = memory.read_bytes(at, chunk as usize) else {
+            break;
+        };
+        let mut bytes = bytes.as_slice();
+        if let Some(low) = odd.take() {
+            let Some((&high, rest)) = bytes.split_first() else { break };
+            let unit = u16::from_le_bytes([low, high]);
+            if unit == 0 {
+                return units;
+            }
+            units.push(unit);
+            bytes = rest;
+        }
+        for pair in bytes.chunks(2) {
+            if pair.len() == 1 {
+                odd = Some(pair[0]);
+                break;
+            }
+            let unit = u16::from_le_bytes([pair[0], pair[1]]);
+            if unit == 0 {
+                return units;
+            }
+            units.push(unit);
+        }
+        offset = offset.wrapping_add(chunk);
     }
     units
 }
@@ -574,7 +658,12 @@ fn wrap(
             }
         }
     }
+    if a_name == "CreateWindowExA" {
+        // (A Unicode window, #675: CreateWindowExA takes the mark.)
+        ctx.shared.borrow_mut().gui.creating_wide = true;
+    }
     let outcome = dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller);
+    ctx.shared.borrow_mut().gui.creating_wide = false;
     restore_wide_arg(ctx, offered);
     let mut outcome = outcome?;
     for (original, temp, capacity) in outputs {
@@ -670,7 +759,11 @@ pub fn convert_message(
             read_wstr(memory, va)
         }
     };
-    let result = if lparam >= 0x10000
+    let result = if to_wide && is_char_message(msg) {
+        // A character an ANSI caller gave in the code page reaches a
+        // Unicode procedure as UTF-16 (#676); OTW's own are UTF-16 already.
+        call(memory, u32::from(char_unit(wparam)), lparam)
+    } else if lparam >= 0x10000
         && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | EM_REPLACESEL)
             || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
@@ -713,12 +806,11 @@ pub fn convert_message(
             }
             let _ = memory.write_bytes(lparam, &out);
             // (A W caller further out gets the UTF-16 text whole.)
-            if matches!(msg, WM_GETTEXT | EM_GETLINE) {
-                wide_reply(ctx, &bytes, &units);
-            }
+            wide_reply(ctx, &bytes, &units);
         } else {
             let bytes = memory.read_bytes(temp, copied.min(capacity.max(1)) as usize).unwrap_or_default();
-            let units = if matches!(msg, WM_GETTEXT | EM_GETLINE) { reply_units(ctx, &bytes) } else { ansi_to_wide(&bytes) };
+            // (The UTF-16 text the window gave, #668, #677.)
+            let units = reply_units(ctx, &bytes);
             write_wide(memory, lparam, &units, msg != EM_GETLINE);
         }
         copied
@@ -733,7 +825,8 @@ pub fn convert_message(
         for index in [9, 10] {
             let va = view.get32(memory, index);
             if va >= 0x10000 {
-                let text = read(memory, va);
+                // (The title CreateWindowExW gave, whole, #677.)
+                let text = if to_wide && index == 9 { text_units(ctx, &read_cstr(memory, va)) } else { read(memory, va) };
                 let converted = if to_wide { temps.wide(ctx, memory, &text) } else { temps.bytes(ctx, memory, &wide_to_ansi(&text)) };
                 view.set(memory, index, converted);
             }
@@ -758,6 +851,8 @@ pub fn call_proc(
     lparam: u32,
 ) -> Option<u32> {
     if !is_unicode_proc(ctx, proc_va) {
+        // (A character in the code page, #676.)
+        let wparam = if is_char_message(msg) { ansi_char(wparam) } else { wparam };
         return call_proc_as_is(ctx, memory, proc_va, hwnd, msg, wparam, lparam);
     }
     let mut result = None;
@@ -1863,6 +1958,77 @@ mod tests {
         assert_eq!(call(&mut m, "PathQuoteSpacesW"), 0);
         assert_eq!(read(&mut m), r"C:\WINDOWS\notepad.exe");
         assert_eq!(call(&mut m, "PathUnquoteSpacesW"), 0);
+    }
+
+    /// #676: a character message reaches an ANSI window procedure in the
+    /// code page and a Unicode one as UTF-16, whoever gave it: the
+    /// keyboard's UTF-16 WM_CHAR (dispatched or sent), an ANSI program's
+    /// byte (SendMessageA, PostMessageA), a W caller's unit (SendMessageW).
+    /// A character the code page lacks is '?' to the ANSI procedure. In a
+    /// 32-bit and a 64-bit process.
+    #[test]
+    fn a_character_reaches_an_ansi_procedure_in_its_code_page() {
+        const ANSI: u32 = 0x40_1000;
+        const WIDE: u32 = 0x40_2000;
+        const WM_CHAR: u32 = 0x0102;
+        const WM_SYSCHAR: u32 = 0x0106;
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI, ..Default::default() });
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x14, wndproc: WIDE, ..Default::default() });
+            }
+            mark_unicode(&ctx, WIDE);
+            let mut memory = crate::win32::nt6::testing::Calls::new(crate::win32::nt6::testing::Sparse::new(if x64 { 8 } else { 4 }));
+            // What the window procedure got as wParam, the message sent
+            // inside OTW (TranslateMessage's WM_CHAR, a SendMessageA).
+            let got = |memory: &mut crate::win32::nt6::testing::Calls, hwnd: u32, msg: u32, wparam: u32| {
+                memory.calls.clear();
+                crate::win32::user::send(&ctx, memory, hwnd, msg, wparam, 1);
+                let (to, args) = memory.calls.pop().expect("the procedure is called");
+                assert_eq!(to, u64::from(if hwnd == 0x10 { ANSI } else { WIDE }));
+                args[2] as u32
+            };
+            // The keyboard's right single quotation mark.
+            assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x2019), 0x92, "x64 {x64}");
+            assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x2019), 0x2019);
+            // A letter the code page lacks.
+            assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x017C), u32::from(b'?'));
+            assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x017C), 0x017C);
+            // Each half of an emoji.
+            assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0xD83D), u32::from(b'?'));
+            assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0xD83D), 0xD83D);
+            // An ANSI program's byte: as it is to an ANSI procedure, as
+            // UTF-16 to a Unicode one.
+            assert_eq!(got(&mut memory, 0x10, WM_CHAR, 0x92), 0x92);
+            assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x92), 0x2019);
+            assert_eq!(got(&mut memory, 0x14, WM_CHAR, 0x80), 0x25BC, "OTW's symbol byte");
+            // Latin-1 is itself either way; WM_SYSCHAR too.
+            assert_eq!(got(&mut memory, 0x10, WM_SYSCHAR, 0xE9), 0xE9);
+            assert_eq!(got(&mut memory, 0x14, WM_SYSCHAR, 0xE9), 0xE9);
+            assert_eq!(got(&mut memory, 0x10, WM_SYSCHAR, 0x0105), u32::from(b'?'));
+            // Other messages keep their wParam.
+            assert_eq!(got(&mut memory, 0x10, 0x0100, 0x2019), 0x2019, "WM_KEYDOWN");
+            // A W caller's SendMessageW to the ANSI window.
+            memory.calls.clear();
+            dispatch(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[0x10, WM_CHAR, 0x2019, 1], 0).unwrap();
+            assert_eq!(memory.calls.pop().unwrap().1[2], 0x92);
+            memory.calls.clear();
+            dispatch(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[0x14, WM_CHAR, 0x017C, 1], 0).unwrap();
+            assert_eq!(memory.calls.pop().unwrap().1[2], 0x017C);
+        }
+        // DispatchMessageW of a MSG the keyboard queued (32-bit).
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI, ..Default::default() });
+        let mut memory = crate::win32::nt6::testing::Calls::new(crate::win32::nt6::testing::Sparse::new(4));
+        let msg = 0x2_0000;
+        for (at, value) in [(0, 0x10), (4, WM_CHAR), (8, 0x2019), (12, 1)] {
+            memory.write_u32(msg + at, value).unwrap();
+        }
+        dispatch(&ctx, &mut memory, "USER32.dll", "DispatchMessageW", &[msg], 0).unwrap();
+        assert_eq!(memory.calls.pop().unwrap().1[2], 0x92);
     }
 
     #[test]

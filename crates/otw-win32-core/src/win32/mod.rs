@@ -638,6 +638,10 @@ pub struct GuestWindow {
     pub minimized: bool,
     /// Built-in control state (EDIT text lives in `text`).
     pub control: ControlState,
+    /// Made by a W function (CreateWindowExW, a dialog whose procedure is
+    /// Unicode): a built-in control's IsWindowUnicode, and the form of an
+    /// EDIT's EM_GETHANDLE buffer (UTF-16), #675, #678.
+    pub wide_created: bool,
     /// Dialog procedure for dialog windows.
     pub dlg_proc: u32,
     pub dlg_result: Option<u32>,
@@ -673,8 +677,10 @@ pub struct ControlState {
     /// EDIT: its left and right margins (EM_SETMARGINS, or a TrueType
     /// WM_SETFONT font's); None: OTW's pixel either side.
     pub margins: Option<(i32, i32)>,
-    /// LISTBOX / COMBOBOX items with their item data.
-    pub items: Vec<(Vec<u8>, u32)>,
+    /// LISTBOX / COMBOBOX items with their item data, and their text as
+    /// UTF-16 when it says more than its ANSI form (a unit for each of
+    /// its bytes; empty: the ANSI text is all), #677.
+    pub items: Vec<(Vec<u8>, u32, Vec<u16>)>,
     pub selected: i32,
     pub top: i32,
     pub limit: u32,
@@ -688,10 +694,10 @@ pub struct ControlState {
     /// COMBOBOX: its field's height (CB_SETITEMHEIGHT -1; 0: its font's,
     /// #569).
     pub field_height: i32,
-    /// EDIT: its text as UTF-16, one unit for each byte of the window's
-    /// ANSI `text` (which holds '?' where the code page lacks the
-    /// character), #668. Stale (and not used) once `text` was changed
-    /// without it: `controls::edit_units`.
+    /// EDIT and COMBOBOX: its text as UTF-16, one unit for each byte of
+    /// the window's ANSI `text` (which holds '?' where the code page lacks
+    /// the character), #668, #677. Stale (and not used) once `text` was
+    /// changed without it: `controls::edit_units`.
     pub wide: Vec<u16>,
 }
 
@@ -969,6 +975,9 @@ pub struct GuiState {
     /// WM_GETTEXT or EM_GETLINE with, for the W caller it goes back to
     /// (#668). `unicode::wide_reply`.
     pub wide_reply: Option<(Vec<u8>, Vec<u16>)>,
+    /// CreateWindowExW is calling CreateWindowExA: the window it makes is
+    /// a Unicode one (#675). Taken as CreateWindowExA starts.
+    pub creating_wide: bool,
     /// HPROPSHEETPAGEs made by CreatePropertySheetPageW.
     pub unicode_pages: std::collections::HashSet<u32>,
     /// The leaves' state that goes with the windows (the common
@@ -1067,6 +1076,7 @@ impl Default for GuiState {
             unicode_procs: std::collections::HashSet::new(),
             wide_arg: None,
             wide_reply: None,
+            creating_wide: false,
             unicode_pages: std::collections::HashSet::new(),
             ext: dlls::Ext::default(),
             deferred: std::collections::HashMap::new(),

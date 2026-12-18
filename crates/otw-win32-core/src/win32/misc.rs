@@ -246,6 +246,23 @@ fn icon_from_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: u32,
     handle
 }
 
+/// IsWindowUnicode (#675): as Windows answers it, by the window's
+/// procedure. A procedure of the program's is Unicode when it came
+/// through a W function (RegisterClassW, SetWindowLongW(GWL_WNDPROC), a
+/// W dialog's); a built-in control's procedure is the one its maker
+/// asked for, CreateWindowExW's (or a Unicode dialog's) the W one.
+pub fn is_window_unicode(ctx: &ApiContext, hwnd: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    let Some(window) = shared.gui.window(hwnd) else {
+        return false;
+    };
+    if ctx.procs.contains_key(&window.wndproc) {
+        window.wide_created
+    } else {
+        shared.gui.unicode_procs.contains(&window.wndproc)
+    }
+}
+
 pub fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -824,7 +841,7 @@ pub fn dispatch(
             ctx.shared.borrow_mut().heap.free(temp);
             format
         }
-        "IsWindowUnicode" => 0,
+        "IsWindowUnicode" => is_window_unicode(ctx, args[0]) as u32,
         "GetMenuDefaultItem" => u32::MAX,
         "SetMenuContextHelpId" => 1,
         "VkKeyScanA" | "VkKeyScanW" => {

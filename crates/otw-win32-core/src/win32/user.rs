@@ -2258,6 +2258,12 @@ pub struct CreateParams {
     pub menu: u32,
     pub instance: u32,
     pub param: u32,
+    /// Made by a W function (CreateWindowExW, a Unicode dialog's
+    /// template): IsWindowUnicode of a built-in control (#675).
+    pub wide: bool,
+    /// The title as UTF-16 (a dialog template's), when it says more than
+    /// `title` (#677).
+    pub title_wide: Option<Vec<u16>>,
 }
 
 /// A window's style as GetWindowLong(GWL_STYLE) gives it: the bits OTW
@@ -2431,12 +2437,21 @@ pub fn create_window(
         if is_edit {
             shared.gui.edit_hwnd = hwnd;
         }
+        // The title as UTF-16: a template's, or CreateWindowExW's whole
+        // (#668, #677).
+        let title_units = params.title_wide.clone().or_else(|| match &shared.gui.wide_arg {
+            Some((ansi, units)) if *ansi == params.title => Some(units.clone()),
+            _ => None,
+        });
         let window = GuestWindow {
             hwnd,
             thread: memory.current_thread(),
             class: class_record.name.clone(),
             combo,
-            title: crate::win32::unicode::ansi_to_string(&params.title),
+            title: match &title_units {
+                Some(units) => String::from_utf16_lossy(units),
+                None => crate::win32::unicode::ansi_to_string(&params.title),
+            },
             parent: parent_hwnd,
             x,
             y,
@@ -2452,19 +2467,20 @@ pub fn create_window(
             extra: vec![0; class_record.wnd_extra.min(4096) as usize],
             disabled: style & WS_DISABLED != 0,
             nc_dirty: true,
-            text: if is_edit {
-                params.title.clone()
-            } else {
-                Vec::new()
+            text: match (&title_units, is_edit) {
+                (Some(units), true) => crate::win32::unicode::ansi_per_unit(units),
+                (None, true) => params.title.clone(),
+                _ => Vec::new(),
             },
             // (CreateWindowExW's text whole, #668.)
             control: crate::win32::ControlState {
-                wide: match &shared.gui.wide_arg {
-                    Some((ansi, units)) if is_edit && *ansi == params.title => units.clone(),
+                wide: match &title_units {
+                    Some(units) if is_edit => units.clone(),
                     _ => Vec::new(),
                 },
                 ..Default::default()
             },
+            wide_created: params.wide,
             ..GuestWindow::default()
         };
         if child {
@@ -3621,10 +3637,12 @@ pub fn def_window_proc(
             if lparam != 0 {
                 let title_va = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get32(memory, 9);
                 if title_va >= 0x10000 {
+                    // (CreateWindowExW's title whole, #677.)
                     let title = read_cstr(memory, title_va);
+                    let units = crate::win32::unicode::text_units(ctx, &title);
                     let mut shared = ctx.shared.borrow_mut();
                     if let Some(window) = shared.gui.window_mut(hwnd) {
-                        window.title = crate::win32::unicode::ansi_to_string(&title);
+                        window.title = String::from_utf16_lossy(&units);
                         if window.style & WS_CHILD == 0 {
                             crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
                         }
@@ -3714,13 +3732,15 @@ pub fn def_window_proc(
             0
         }
         WM_SETTEXT => {
+            // (A W caller's text whole, #677.)
             let text = read_cstr(memory, lparam);
+            let title = String::from_utf16_lossy(&crate::win32::unicode::text_units(ctx, &text));
             if std::env::var_os("OTW_TRACE_TITLES").is_some() {
-                eprintln!("[title] {hwnd:#x} {}", crate::win32::unicode::ansi_to_string(&text));
+                eprintln!("[title] {hwnd:#x} {title}");
             }
             let mut shared = ctx.shared.borrow_mut();
             if let Some(window) = shared.gui.window_mut(hwnd) {
-                window.title = crate::win32::unicode::ansi_to_string(&text);
+                window.title = title;
                 window.nc_dirty = true;
                 if window.style & WS_CHILD == 0 {
                     crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
@@ -3730,19 +3750,22 @@ pub fn def_window_proc(
             1
         }
         WM_GETTEXT => {
-            let title = ctx
+            let units = ctx
                 .shared
                 .borrow()
                 .gui
                 .window(hwnd)
-                .map(|w| crate::win32::unicode::string_to_ansi(&w.title))
+                .map(|w| crate::win32::unicode::title_units(&w.title))
                 .unwrap_or_default();
             if wparam == 0 {
                 return 0;
             }
-            let mut title = title;
-            title.truncate(wparam as usize - 1);
+            let mut units = units;
+            units.truncate(wparam as usize - 1);
+            let title = crate::win32::unicode::ansi_per_unit(&units);
             let _ = write_cstr(memory, lparam, &title);
+            // (The UTF-16 title for a W caller, #677.)
+            crate::win32::unicode::wide_reply(ctx, &title, &units);
             title.len() as u32
         }
         WM_GETTEXTLENGTH => ctx
@@ -6788,6 +6811,8 @@ fn dispatch_call(
 
         // ── Window lifecycle ──
         "CreateWindowExA" => {
+            // (Called by CreateWindowExW: a Unicode window, #675.)
+            let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.creating_wide);
             let class = class_name_from(ctx, memory, args[1]);
             let title = if args[2] >= 0x10000 {
                 read_cstr(memory, args[2])
@@ -6809,6 +6834,8 @@ fn dispatch_call(
                 menu: args[9],
                 instance: args[10],
                 param: args[11],
+                wide,
+                title_wide: None,
             };
             ok(create_window(ctx, memory, params))
         }

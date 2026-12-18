@@ -112,13 +112,13 @@ fn control_text(
     memory: &mut dyn GuestMemory,
     hdc: u32,
     rect: Rect,
-    text: &[u8],
+    text: &[u16],
     format: u32,
 ) {
-    let va = user::scratch(ctx, 16 + text.len() as u32 + 1);
+    // (UTF-16: a Unicode program's labels whole, #677.)
+    let va = user::scratch(ctx, 16);
     let _ = gdi::write_rect(memory, va, rect);
-    let _ = memory.write_bytes(va + 16, text);
-    gdi::draw_text_api(ctx, memory, hdc, text, va, format);
+    gdi::draw_text_wide(ctx, memory, hdc, text, va, format);
     user::free_scratch(ctx, va);
 }
 
@@ -195,26 +195,38 @@ fn control_truetype(ctx: &ApiContext, hwnd: u32) -> bool {
 
 /// A control's text as shown: each `&` marking a mnemonic dropped, `&&`
 /// one `&`.
-fn without_mnemonic(text: &[u8]) -> Vec<u8> {
+fn without_mnemonic(text: &[u16]) -> Vec<u16> {
     let mut out = Vec::with_capacity(text.len());
-    let mut bytes = text.iter();
-    while let Some(&b) = bytes.next() {
-        if b == b'&' {
-            if let Some(&next) = bytes.next() {
+    let mut units = text.iter();
+    while let Some(&unit) = units.next() {
+        if unit == u16::from(b'&') {
+            if let Some(&next) = units.next() {
                 out.push(next);
             }
         } else {
-            out.push(b);
+            out.push(unit);
         }
     }
     out
+}
+
+/// The size of UTF-16 text in the DC's font (#677): by its TrueType
+/// font and the fonts linked to it, else as its bitmap face draws the
+/// code page's form.
+fn units_extent(ctx: &ApiContext, hdc: u32, units: &[u16]) -> (i32, i32) {
+    if crate::win32::ttfont::is_truetype(ctx, hdc) {
+        if let Some((advances, height)) = crate::win32::ttfont::linked_advances(ctx, hdc, units) {
+            return (advances.iter().sum(), height);
+        }
+    }
+    gdi::text_extent(ctx, hdc, &crate::win32::unicode::ansi_per_unit(units))
 }
 
 /// A control's label drawn with DrawText (`format`, its mnemonic
 /// underlined) in the TrueType font selected into `hdc`, in the button
 /// text colour, or embossed grey when disabled, as Windows draws a
 /// disabled control's text.
-fn truetype_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rect, text: &[u8], format: u32, disabled: bool) {
+fn truetype_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rect, text: &[u16], format: u32, disabled: bool) {
     let set_color = |color: gfx::Rgb| {
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
             dc.attrs.text_color = gfx::rgb_to_colorref(color);
@@ -259,7 +271,10 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
     let rect = Rect::new(0, 0, cw, ch);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let disabled = window.disabled;
-    let text = crate::win32::unicode::string_to_ansi(&window.title);
+    // Its label as UTF-16 (the TrueType font draws it whole, #677) and in
+    // the code page (the bitmap faces').
+    let units = crate::win32::unicode::title_units(&window.title);
+    let text = crate::win32::unicode::ansi_per_unit(&units);
     select_font(ctx, hwnd, hdc);
     match kind {
         0 | 1 if ctx.shared.borrow().uxtheme.themed => {
@@ -281,7 +296,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
-            control_text(ctx, memory, hdc, rect, &text, 0x1 | 0x4 | 0x20);
+            control_text(ctx, memory, hdc, rect, &units, 0x1 | 0x4 | 0x20);
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-3, -3)));
             }
@@ -322,7 +337,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                 memory,
                 hdc,
                 rect.offset(offset, offset),
-                &text,
+                &units,
                 0x1 | 0x4 | 0x20,
             );
             if focused {
@@ -337,7 +352,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             // The caption's size: in the control's TrueType font, else in
             // its bitmap face.
             let (label_width, label_height) = if truetype {
-                gdi::text_extent(ctx, hdc, &without_mnemonic(&text))
+                units_extent(ctx, hdc, &without_mnemonic(&units))
             } else {
                 (user::text_width_in(face, &text), face.height)
             };
@@ -378,7 +393,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                 }
             });
             if truetype && label_width > 0 {
-                truetype_label(ctx, memory, hdc, Rect::new(9, 0, cw, label_height), &text, 0x20, disabled);
+                truetype_label(ctx, memory, hdc, Rect::new(9, 0, cw, label_height), &units, 0x20, disabled);
             }
         }
         2 | 3 | 4 | 5 | 6 | 9 => {
@@ -497,9 +512,9 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             });
             if truetype {
                 // The label in the control's TrueType font, beside the box.
-                let (width, height) = gdi::text_extent(ctx, hdc, &without_mnemonic(&text));
+                let (width, height) = units_extent(ctx, hdc, &without_mnemonic(&units));
                 let ty = (ch - height) / 2;
-                truetype_label(ctx, memory, hdc, Rect::new(17, 0, cw, ch), &text, 0x20 | 0x4, disabled);
+                truetype_label(ctx, memory, hdc, Rect::new(17, 0, cw, ch), &units, 0x20 | 0x4, disabled);
                 if focused {
                     with_client(ctx, hwnd, |p| focus_rect(p, Rect::new(15, ty - 1, 19 + width, ty + height + 1)));
                 }
@@ -847,7 +862,8 @@ fn static_proc(
                         memory,
                         hdc,
                         rect,
-                        &crate::win32::unicode::string_to_ansi(&window.title),
+                        // (UTF-16: a Unicode program's label whole, #677.)
+                        &crate::win32::unicode::title_units(&window.title),
                         align | wrap | prefix | 0x40,
                     );
                 }
@@ -1247,12 +1263,7 @@ fn pair_at(units: &[u16], index: usize) -> bool {
 /// 0x9F, which are no characters in Unicode, as the code page's bytes (an
 /// ANSI program's euro sign, its curly quotes).
 fn char_unit(wparam: u32) -> u16 {
-    let unit = wparam as u16;
-    if (0x80..=0x9F).contains(&unit) {
-        crate::win32::unicode::ansi_to_wide(&[unit as u8])[0]
-    } else {
-        unit
-    }
+    crate::win32::unicode::char_unit(wparam)
 }
 
 /// The font an edit control draws its text with.
@@ -1680,12 +1691,21 @@ fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
 }
 
 fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
-    let text = ctx
+    // A Unicode edit's buffer holds WCHARs (#678), an ANSI one's bytes.
+    let (wide, text) = ctx
         .shared
         .borrow()
         .gui
         .window(hwnd)
-        .map(|w| w.text.clone())
+        .map(|w| {
+            if w.wide_created {
+                let units = edit_units(w);
+                let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).chain([0, 0]).collect();
+                (true, bytes)
+            } else {
+                (false, w.text.clone())
+            }
+        })
         .unwrap_or_default();
     let existing = ctx.shared.borrow().gui.window(hwnd).and_then(|w| {
         w.props
@@ -1693,7 +1713,7 @@ fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32
             .find(|(k, _)| k == "otw_edithandle")
             .map(|(_, v)| *v)
     });
-    let needed = text.len() as u32 + 1;
+    let needed = text.len() as u32 + if wide { 0 } else { 1 };
     // As on Windows, a moveable local block (LMEM_MOVEABLE): the program
     // LocalLocks it for the text, and may LocalReAlloc it (#661).
     let heap = ctx.shared.borrow().heap.same();
@@ -1712,7 +1732,11 @@ fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32
         }
     };
     if let Some((data, _)) = heap.global_data(handle) {
-        let _ = write_cstr(memory, data, &text);
+        if wide {
+            let _ = memory.write_bytes(data, &text);
+        } else {
+            let _ = write_cstr(memory, data, &text);
+        }
     }
     handle
 }
@@ -2068,10 +2092,16 @@ fn edit_window_proc(
         // far longer than a page).
         0x00BC => {
             // (The buffer is an HLOCAL, often LMEM_MOVEABLE: its text is
-            // where the handle says, #661.)
+            // where the handle says, #661.) A Unicode edit's buffer holds
+            // WCHARs (#678).
             let buffer = ctx.shared.borrow().heap.global_data(wparam).map_or(wparam, |(data, _)| data);
-            let text = crate::kernel::memory::read_long_cstr(memory, buffer);
-            edit_set_text(ctx, hwnd, crate::win32::unicode::ansi_to_wide(&text));
+            let wide = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.wide_created);
+            let units = if wide {
+                crate::win32::unicode::read_long_wstr(memory, buffer)
+            } else {
+                crate::win32::unicode::ansi_to_wide(&crate::kernel::memory::read_long_cstr(memory, buffer))
+            };
+            edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
             0
         }
@@ -2417,7 +2447,7 @@ fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, win
     let (cw, ch) = client_size(window);
     let height = lb_item_height(window);
     let focused = ctx.shared.borrow().gui.focus_hwnd == window.hwnd;
-    for (index, (_, data)) in window.control.items.iter().enumerate().skip(window.control.top.max(0) as usize) {
+    for (index, (_, data, _)) in window.control.items.iter().enumerate().skip(window.control.top.max(0) as usize) {
         let y = (index as i32 - window.control.top) * height;
         if y >= ch {
             break;
@@ -2447,8 +2477,9 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
     let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
     let height = lb_item_height(&window);
     let truetype = control_truetype(ctx, hwnd);
-    // The items a TrueType font draws once the rows are: (top, text, colour).
-    let mut labels: Vec<(i32, Vec<u8>, gfx::Rgb)> = Vec::new();
+    // The items a TrueType font draws once the rows are: (top, text,
+    // colour); UTF-16, a Unicode program's whole (#677).
+    let mut labels: Vec<(i32, Vec<u16>, gfx::Rgb)> = Vec::new();
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(
@@ -2461,13 +2492,14 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
         if owner_drawn {
             return;
         }
-        for (index, (text, _)) in window
+        for (index, item) in window
             .control
             .items
             .iter()
             .enumerate()
             .skip(window.control.top.max(0) as usize)
         {
+            let text = &item.0;
             let y = (index as i32 - window.control.top) * height;
             if y > ch {
                 break;
@@ -2485,7 +2517,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             }
             let color = if selected { sys_color(14) } else { sys_color(8) };
             if truetype {
-                labels.push((y, text.clone(), color));
+                labels.push((y, item_units(item), color));
             } else {
                 gfx::draw_text(target, face, sx + 2, sy, text, color, false);
             }
@@ -2503,8 +2535,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             }
         }
     });
-    for (y, text, color) in labels {
-        let units = crate::win32::unicode::ansi_to_wide(&text);
+    for (y, units, color) in labels {
         crate::win32::ttfont::draw_text_at(ctx, memory, hdc, 2, y, &units, gfx::rgb_to_colorref(color));
     }
     if owner_drawn {
@@ -2512,12 +2543,35 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
     }
 }
 
-fn find_item(items: &[(Vec<u8>, u32)], start: i32, text: &[u8], exact: bool) -> i32 {
-    let text = text.to_ascii_lowercase();
+/// A list item's text as UTF-16 (#677): what it was given whole, else
+/// its ANSI text through the code page.
+pub(crate) fn item_units(item: &(Vec<u8>, u32, Vec<u16>)) -> Vec<u16> {
+    if !item.2.is_empty() && item.2.len() == item.0.len() {
+        item.2.clone()
+    } else {
+        crate::win32::unicode::ansi_to_wide(&item.0)
+    }
+}
+
+/// A list item made of `units` (the text it was given): its ANSI text, a
+/// byte a unit, and the UTF-16 text when that says more (#677).
+fn list_item(units: Vec<u16>, data: u32) -> (Vec<u8>, u32, Vec<u16>) {
+    let ansi = crate::win32::unicode::ansi_per_unit(&units);
+    let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
+    (ansi, data, wide)
+}
+
+/// LB_FINDSTRING(EXACT) and its CB_ forms: the first item from after
+/// `start` (round to it) that is `text` or starts with it, ignoring the
+/// case of ASCII letters; compared as UTF-16, so a Unicode program's
+/// Polish items are told apart (#677).
+fn find_item(items: &[(Vec<u8>, u32, Vec<u16>)], start: i32, text: &[u16], exact: bool) -> i32 {
+    let lower = |units: &[u16]| -> Vec<u16> { units.iter().map(|&u| if u < 0x80 { u16::from((u as u8).to_ascii_lowercase()) } else { u }).collect() };
+    let text = lower(text);
     let n = items.len();
     for offset in 0..n {
         let index = ((start + 1).max(0) as usize + offset) % n;
-        let item = items[index].0.to_ascii_lowercase();
+        let item = lower(&item_units(&items[index]));
         if (exact && item == text) || (!exact && item.starts_with(&text)) {
             return index as i32;
         }
@@ -2537,17 +2591,17 @@ fn list_message(
     has_strings: bool,
 ) -> Option<u32> {
     let err = u32::MAX;
+    // (A W caller's text whole, #677.)
     let read_item = |memory: &mut dyn GuestMemory| {
         if has_strings {
-            read_cstr(memory, lparam)
+            crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam))
         } else {
             Vec::new()
         }
     };
     Some(match lb_msg {
         0x0180 | 0x0181 => {
-            let text = read_item(memory);
-            let data = if has_strings { 0 } else { lparam };
+            let (text, data, wide) = list_item(read_item(memory), if has_strings { 0 } else { lparam });
             let sorted =
                 window_style(ctx, hwnd) & 0x2 != 0 && lb_msg == 0x0180 && !is_combo(ctx, hwnd)
                     || (is_combo(ctx, hwnd)
@@ -2561,12 +2615,12 @@ fn list_message(
                 w.control
                     .items
                     .iter()
-                    .position(|(t, _)| t.to_ascii_lowercase() > text.to_ascii_lowercase())
+                    .position(|(t, _, _)| t.to_ascii_lowercase() > text.to_ascii_lowercase())
                     .unwrap_or(w.control.items.len())
             } else {
                 w.control.items.len()
             };
-            w.control.items.insert(index, (text, data));
+            w.control.items.insert(index, (text, data, wide));
             drop(shared);
             redraw(ctx, hwnd);
             index as u32
@@ -2614,15 +2668,9 @@ fn list_message(
                 }
             }
             if is_combo_window(w) {
-                w.text = w
-                    .control
-                    .items
-                    .get(index.max(0) as usize)
-                    .map(|(t, _)| t.clone())
-                    .unwrap_or_default();
-                if index < 0 {
-                    w.text.clear();
-                }
+                // The field shows the item (whole, #677).
+                let units = w.control.items.get(index.max(0) as usize).filter(|_| index >= 0).map(item_units).unwrap_or_default();
+                set_edit_units(w, units);
             }
             drop(shared);
             redraw(ctx, hwnd);
@@ -2661,9 +2709,12 @@ fn list_message(
                 .window(hwnd)
                 .and_then(|w| w.control.items.get(wparam as usize).cloned());
             match text {
-                Some((text, data)) => {
+                Some(item) => {
+                    let (text, data) = (&item.0, item.1);
                     if has_strings {
-                        let _ = write_cstr(memory, lparam, &text);
+                        let _ = write_cstr(memory, lparam, text);
+                        // (The UTF-16 text for a W caller, #677.)
+                        crate::win32::unicode::wide_reply(ctx, text, &item_units(&item));
                         text.len() as u32
                     } else {
                         let _ = memory.write_u32(lparam, data);
@@ -2682,7 +2733,7 @@ fn list_message(
                 w.control
                     .items
                     .get(wparam as usize)
-                    .map(|(t, _)| t.len() as u32)
+                    .map(|(t, _, _)| t.len() as u32)
             })
             .unwrap_or(err),
         0x018B => ctx
@@ -2692,7 +2743,7 @@ fn list_message(
             .window(hwnd)
             .map(|w| w.control.items.len() as u32)?,
         0x018C | 0x018F | 0x01A2 => {
-            let text = read_cstr(memory, lparam);
+            let text = crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam));
             let items = ctx
                 .shared
                 .borrow()
@@ -2733,7 +2784,7 @@ fn list_message(
             .borrow()
             .gui
             .window(hwnd)
-            .and_then(|w| w.control.items.get(wparam as usize).map(|(_, d)| *d))
+            .and_then(|w| w.control.items.get(wparam as usize).map(|(_, d, _)| *d))
             .unwrap_or(err),
         0x019A => {
             let mut shared = ctx.shared.borrow_mut();
@@ -2852,25 +2903,27 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // CBEM_INSERTITEMA/W: the text, at iItem (-1: the end).
         0x0401 | 0x040B => {
             let wide = msg == 0x040B;
-            let text = if field(memory, 0) & CBEIF_TEXT != 0 {
+            // (CBEM_INSERTITEMW's text whole, #677.)
+            let units = if field(memory, 0) & CBEIF_TEXT != 0 {
                 let va = field(memory, 2);
                 if va < 0x10000 || va == u32::MAX {
                     Vec::new()
                 } else if wide {
-                    crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, va))
+                    crate::win32::unicode::read_wstr(memory, va)
                 } else {
-                    read_cstr(memory, va)
+                    crate::win32::unicode::ansi_to_wide(&read_cstr(memory, va))
                 }
             } else {
                 Vec::new()
             };
             let index = field(memory, 1) as i32;
             let data = if field(memory, 0) & CBEIF_LPARAM != 0 { field(memory, 8) } else { 0 };
+            let (text, data, wide_text) = list_item(units, data);
             let at = {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window_mut(hwnd) else { return u32::MAX };
                 let at = if index < 0 { w.control.items.len() } else { (index as usize).min(w.control.items.len()) };
-                w.control.items.insert(at, (text, data));
+                w.control.items.insert(at, (text, data, wide_text));
                 at
             };
             redraw(ctx, hwnd);
@@ -2883,24 +2936,25 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 return 1;
             }
             let index = field(memory, 1) as i32;
-            let text = if index < 0 {
-                ctx.shared.borrow().gui.window(hwnd).map(|w| w.text.clone()).unwrap_or_default()
+            // (UTF-16 whole for CBEM_GETITEMW, #677.)
+            let units = if index < 0 {
+                ctx.shared.borrow().gui.window(hwnd).map(edit_units).unwrap_or_default()
             } else {
                 ctx.shared
                     .borrow()
                     .gui
                     .window(hwnd)
-                    .and_then(|w| w.control.items.get(index as usize).map(|item| item.0.clone()))
+                    .and_then(|w| w.control.items.get(index as usize).map(item_units))
                     .unwrap_or_default()
             };
             let (va, capacity) = (field(memory, 2), field(memory, 3));
             if va != 0 && capacity > 0 {
-                let mut text = text;
-                text.truncate(capacity as usize - 1);
+                let mut units = units;
+                units.truncate(capacity as usize - 1);
                 if wide {
-                    crate::win32::unicode::write_wide(memory, va, &crate::win32::unicode::ansi_to_wide(&text), true);
+                    crate::win32::unicode::write_wide(memory, va, &units, true);
                 } else {
-                    let _ = write_cstr(memory, va, &text);
+                    let _ = write_cstr(memory, va, &crate::win32::unicode::ansi_per_unit(&units));
                 }
             }
             1
@@ -3181,6 +3235,8 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     let height = ch.min(combo_closed_height(ctx, hwnd));
     let face = control_face(ctx, hwnd);
     let text = window.text.clone();
+    // (Its UTF-16 text for the TrueType font, #677.)
+    let units = edit_units(&window);
     let truetype = control_truetype(ctx, hwnd);
     let highlighted = kind == 3 && focused;
     with_client(ctx, hwnd, |p| {
@@ -3244,7 +3300,7 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
             dc.attrs.text_color = gfx::rgb_to_colorref(color);
         }
         // DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX.
-        control_text(ctx, memory, hdc, Rect::new(4, 0, cw - 20, height), &text, 0x20 | 0x4 | 0x800);
+        control_text(ctx, memory, hdc, Rect::new(4, 0, cw - 20, height), &units, 0x20 | 0x4 | 0x800);
     }
 }
 
@@ -3282,7 +3338,7 @@ fn paint_combo_list(
     memory: &mut dyn GuestMemory,
     combo: u32,
     popup: u32,
-    items: &[(Vec<u8>, u32)],
+    items: &[(Vec<u8>, u32, Vec<u16>)],
     hot: i32,
     top: i32,
     visible: i32,
@@ -3303,9 +3359,10 @@ fn paint_combo_list(
             p.vline(full.right - 1, 0, full.bottom, 0);
             for row in 0..visible {
                 let index = top + row;
-                let Some((text, _)) = items.get(index as usize) else {
+                let Some(item) = items.get(index as usize) else {
                     break;
                 };
+                let text = &item.0;
                 let y = 1 + row * item_height;
                 let selected = index == hot;
                 if selected {
@@ -3313,7 +3370,7 @@ fn paint_combo_list(
                 }
                 let color = if selected { sys_color(14) } else { sys_color(8) };
                 if truetype.is_some() {
-                    labels.push((y, text.clone(), color));
+                    labels.push((y, item_units(item), color));
                 } else {
                     p.text_in(face, 3, y, text, color);
                 }
@@ -3326,8 +3383,7 @@ fn paint_combo_list(
             dc.attrs.font = font;
         }
         let cell = truetype.text_metrics().height;
-        for (y, text, color) in labels {
-            let units = crate::win32::unicode::ansi_to_wide(&text);
+        for (y, units, color) in labels {
             let clip = Rect::new(1, y, width - 1, y + item_height);
             crate::win32::ttfont::draw_text_in(ctx, memory, hdc, 3, y + (item_height - cell) / 2, &units, gfx::rgb_to_colorref(color), Some(clip));
         }
@@ -3509,13 +3565,18 @@ fn combo_proc(
         }
         WM_CHAR => {
             if window_style(ctx, hwnd) & 0x3 == 2 || window_style(ctx, hwnd) & 0x3 == 1 {
-                let ch = wparam as u8;
+                // A UTF-16 unit, as the edit takes it (#677); Backspace
+                // takes a surrogate pair whole.
+                let ch = char_unit(wparam);
                 if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    let mut units = edit_units(w);
                     if ch == 0x08 {
-                        w.text.pop();
+                        let back = if units.len() >= 2 && pair_at(&units, units.len() - 2) { 2 } else { 1 };
+                        units.truncate(units.len().saturating_sub(back));
                     } else if ch >= 0x20 {
-                        w.text.push(ch);
+                        units.push(ch);
                     }
+                    set_edit_units(w, units);
                 }
                 redraw(ctx, hwnd);
                 notify_parent(ctx, memory, hwnd, CBN_EDITCHANGE);
@@ -3544,27 +3605,31 @@ fn combo_proc(
             0
         }
         WM_SETTEXT => {
-            let text = read_cstr(memory, lparam);
+            // (A W caller's text whole, #677.)
+            let units = crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam));
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.text = text;
+                set_edit_units(w, units);
             }
             redraw(ctx, hwnd);
             1
         }
         WM_GETTEXT => {
-            let text = ctx
+            let (text, units) = ctx
                 .shared
                 .borrow()
                 .gui
                 .window(hwnd)
-                .map(|w| w.text.clone())
+                .map(|w| (w.text.clone(), edit_units(w)))
                 .unwrap_or_default();
             if wparam == 0 {
                 return 0;
             }
-            let mut text = text;
+            let (mut text, mut units) = (text, units);
             text.truncate(wparam as usize - 1);
+            units.truncate(text.len());
             let _ = write_cstr(memory, lparam, &text);
+            // (The UTF-16 text for a W caller, #677.)
+            crate::win32::unicode::wide_reply(ctx, &text, &units);
             text.len() as u32
         }
         WM_GETTEXTLENGTH => ctx
@@ -4304,6 +4369,16 @@ fn read_sz_or_ord(
     memory: &mut dyn GuestMemory,
     cursor: &mut u32,
 ) -> (Option<u32>, Vec<u8>) {
+    let (ordinal, units) = read_sz_or_ord_wide(memory, cursor);
+    (ordinal, units.iter().map(|&unit| if unit <= 0xFF { unit as u8 } else { b'?' }).collect())
+}
+
+/// A template's string or ordinal, the string as the UTF-16 it is
+/// (#677).
+fn read_sz_or_ord_wide(
+    memory: &mut dyn GuestMemory,
+    cursor: &mut u32,
+) -> (Option<u32>, Vec<u16>) {
     let first = memory
         .read_bytes(*cursor, 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
@@ -4326,7 +4401,7 @@ fn read_sz_or_ord(
         if unit == 0 {
             break;
         }
-        text.push(if unit <= 0xFF { unit as u8 } else { b'?' });
+        text.push(unit);
     }
     (None, text)
 }
@@ -4343,6 +4418,8 @@ pub struct TemplateItem {
     pub id: u32,
     pub class: String,
     pub title: Vec<u8>,
+    /// The title as UTF-16 when it says more than `title` (#677).
+    pub title_wide: Vec<u16>,
     /// Creation data (the item's extra bytes), or 0.
     pub extra_va: u32,
 }
@@ -4371,6 +4448,8 @@ pub struct DialogTemplate {
     pub cy: i32,
     pub class: Option<String>,
     pub title: Vec<u8>,
+    /// The title as UTF-16 when it says more than `title` (#677).
+    pub title_wide: Vec<u16>,
     /// Its font, when its style has DS_SETFONT.
     pub font: Option<TemplateFont>,
     pub items: Vec<TemplateItem>,
@@ -4393,7 +4472,8 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
     let mut cursor = header + 10;
     let _menu = read_sz_or_ord(memory, &mut cursor);
     let (class_ord, class_name) = read_sz_or_ord(memory, &mut cursor);
-    let (_, title) = read_sz_or_ord(memory, &mut cursor);
+    let (_, title) = read_sz_or_ord_wide(memory, &mut cursor);
+    let (title, title_wide) = template_text(title);
     let font = (style & DS_SETFONT != 0).then(|| {
         // DS_SETFONT: point size (and weight, italic, charset), typeface.
         let point_size = read16(memory, cursor);
@@ -4427,7 +4507,7 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
         let icy = read16(memory, geometry + 6) as i16 as i32;
         cursor = next;
         let (class_ord, class_text) = read_sz_or_ord(memory, &mut cursor);
-        let (title_ord, title_text) = read_sz_or_ord(memory, &mut cursor);
+        let (title_ord, title_text) = read_sz_or_ord_wide(memory, &mut cursor);
         let extra = read16(memory, cursor) as u32;
         let extra_va = if extra > 0 { cursor + 2 } else { 0 };
         cursor += 2 + extra;
@@ -4443,13 +4523,22 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
         };
         // A resource ordinal title (an icon or bitmap of a static) is kept
         // as "#id" text, as Windows passes it to the control.
-        let title = match title_ord {
-            Some(ordinal) => format!("#{ordinal}").into_bytes(),
-            None => title_text,
+        let (title, title_wide) = match title_ord {
+            Some(ordinal) => (format!("#{ordinal}").into_bytes(), Vec::new()),
+            None => template_text(title_text),
         };
-        items.push(TemplateItem { style: item_style, ex_style: item_ex, x: ix, y: iy, cx: icx, cy: icy, id, class, title, extra_va });
+        items.push(TemplateItem { style: item_style, ex_style: item_ex, x: ix, y: iy, cx: icx, cy: icy, id, class, title, title_wide, extra_va });
     }
-    Some(DialogTemplate { style, ex_style, x, y, cx, cy, class, title, font, items })
+    Some(DialogTemplate { style, ex_style, x, y, cx, cy, class, title, title_wide, font, items })
+}
+
+/// A template's text (UTF-16, as templates hold it) as a window takes it:
+/// its ANSI form and, when it says more, the text itself (#677). The
+/// ANSI form is Latin-1 with '?' for the rest, as before.
+fn template_text(units: Vec<u16>) -> (Vec<u8>, Vec<u16>) {
+    let ansi: Vec<u8> = units.iter().map(|&unit| if unit <= 0xFF { unit as u8 } else { b'?' }).collect();
+    let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
+    (ansi, wide)
 }
 
 /// Size in pixels of dialog units of the system font (a dialog with no
@@ -4572,6 +4661,8 @@ pub fn create_dialog_from(
             ex_style: ex,
             class,
             title: title.clone(),
+            title_wide: (!template.title_wide.is_empty()).then(|| template.title_wide.clone()),
+            wide: crate::win32::unicode::is_unicode_proc(ctx, dlg_proc),
             style: window_style,
             x: px,
             y: py,
@@ -4623,6 +4714,10 @@ pub fn create_dialog_from(
                 ex_style: item.ex_style,
                 class: item.class.clone(),
                 title: item.title.clone(),
+                // (Its text whole, a Unicode dialog's controls Unicode,
+                // #675, #677.)
+                title_wide: (!item.title_wide.is_empty()).then(|| item.title_wide.clone()),
+                wide: crate::win32::unicode::is_unicode_proc(ctx, dlg_proc),
                 style: item.style | WS_CHILD,
                 x: item_x,
                 y: item_y,
@@ -5369,7 +5464,7 @@ fn file_dialog_command(
                 w.control
                     .items
                     .get(w.control.selected.max(0) as usize)
-                    .map(|(t, _)| t.clone())
+                    .map(|(t, _, _)| t.clone())
             });
             if let Some(name) = name {
                 edit_set_text(ctx, edit, crate::win32::unicode::ansi_to_wide(&name));
@@ -5597,7 +5692,7 @@ pub fn file_dialog(
         2,
     );
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(list) {
-        window.control.items = names.into_iter().map(|n| (n, 0)).collect();
+        window.control.items = names.into_iter().map(|n| (n, 0, Vec::new())).collect();
         window.control.selected = -1;
     }
     use_default_gui_font(ctx, dialog);
@@ -6464,6 +6559,394 @@ mod tests {
         write_wide(&mut memory, 0x2_3000, "Żółw ");
         call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, 0x00C2, 0, 0x2_3000]);
         assert_eq!(kept(&ctx, hwnd), "Żółw Zażółć\r\njaźń 😀");
+    }
+
+    // ── #675-#679: Unicode windows beyond the edit ─────────────────────
+
+    const LISTBOX_PROC: u32 = 0x7000_0220;
+    const COMBO_PROC: u32 = 0x7000_0224;
+    const DEF_PROC: u32 = 0x7000_0228;
+
+    /// The built-in controls' procedures and classes, so that windows are
+    /// made through CreateWindowExA/W and reached through USER32.
+    fn unicode_ctx() -> ApiContext {
+        let procs = [
+            (BUTTON_PROC, "OTW_ButtonProc"),
+            (STATIC_PROC, "OTW_StaticProc"),
+            (EDIT_PROC, "OTW_EditProc"),
+            (DEF_DLG_PROC, "DefDlgProcA"),
+            (LISTBOX_PROC, "OTW_ListBoxProc"),
+            (COMBO_PROC, "OTW_ComboBoxProc"),
+            (DEF_PROC, "DefWindowProcA"),
+        ];
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            ..ApiContext::default()
+        };
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            for (name, wndproc) in [("Button", BUTTON_PROC), ("Static", STATIC_PROC), ("Edit", EDIT_PROC), ("ListBox", LISTBOX_PROC), ("ComboBox", COMBO_PROC), ("Frame", DEF_PROC)] {
+                shared.gui.classes.push(crate::win32::GuestClass { name: name.into(), wndproc, ..Default::default() });
+            }
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, class: "Frame".into(), wndproc: DEF_PROC, visible: true, width: 300, height: 200, ..Default::default() });
+        }
+        ctx
+    }
+
+    /// A child of window 0x20 made by CreateWindowExW (`wide`) or
+    /// CreateWindowExA, its title `title` in that form.
+    fn made(ctx: &ApiContext, memory: &mut Sparse, wide: bool, class: &str, title: &str, style: u32) -> u32 {
+        let (class_va, title_va) = (0x2_8000, 0x2_8800);
+        if wide {
+            write_wide(memory, class_va, class);
+            write_wide(memory, title_va, title);
+        } else {
+            memory.write_bytes(class_va, &[class.as_bytes(), b"\0"].concat()).unwrap();
+            memory.write_bytes(title_va, &[crate::win32::unicode::string_to_ansi(title).as_slice(), b"\0"].concat()).unwrap();
+        }
+        let args = [0, class_va, title_va, WS_CHILD | WS_VISIBLE | style, 10, 10, 250, 40, 0x20, 0, 0, 0];
+        if wide {
+            call_w(ctx, memory, "CreateWindowExW", &args)
+        } else {
+            crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", crate::kernel::pe::ImportName::named("CreateWindowExA"), &args, 0).map_or(0, |o| o.value)
+        }
+    }
+
+    fn get_text_w(ctx: &ApiContext, memory: &mut Sparse, hwnd: u32) -> String {
+        let _ = memory.write_bytes(0x2_9000, &[0; 256]);
+        call_w(ctx, memory, "GetWindowTextW", &[hwnd, 0x2_9000, 64]);
+        read_wide(memory, 0x2_9000)
+    }
+
+    fn set_text_w(ctx: &ApiContext, memory: &mut Sparse, hwnd: u32, text: &str) {
+        write_wide(memory, 0x2_3000, text);
+        call_w(ctx, memory, "SetWindowTextW", &[hwnd, 0x2_3000]);
+    }
+
+    /// #675: IsWindowUnicode answers by the window's procedure: a
+    /// procedure of the program's that came through a W function
+    /// (RegisterClassW, SetWindowLongW), or a built-in control made by
+    /// CreateWindowExW, is Unicode; CreateWindowExA's control and an A
+    /// procedure are not.
+    #[test]
+    fn is_window_unicode_follows_the_procedure_and_its_maker() {
+        use crate::win32::misc::is_window_unicode;
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let wide_edit = made(&ctx, &mut memory, true, "Edit", "", 0);
+        let ansi_edit = made(&ctx, &mut memory, false, "Edit", "", 0);
+        let wide_button = made(&ctx, &mut memory, true, "Button", "OK", 0);
+        assert!(wide_edit != 0 && ansi_edit != 0 && wide_button != 0);
+        assert!(is_window_unicode(&ctx, wide_edit), "CreateWindowExW's edit");
+        assert!(is_window_unicode(&ctx, wide_button), "CreateWindowExW's button");
+        assert!(!is_window_unicode(&ctx, ansi_edit), "CreateWindowExA's edit");
+        assert!(!ctx.shared.borrow().gui.creating_wide, "the mark does not outlive the call");
+        // Through the USER32 call, as a program makes it.
+        let call = |memory: &mut Sparse, hwnd: u32| crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &crate::kernel::pe::ImportName::ByName("IsWindowUnicode".into()), &[hwnd], 0).map_or(9, |o| o.value);
+        assert_eq!(call(&mut memory, wide_edit), 1);
+        assert_eq!(call(&mut memory, ansi_edit), 0);
+        assert_eq!(call(&mut memory, 0x9999), 0, "no such window");
+        // A program's procedures: a W class's, an A class's.
+        const W_PROC: u32 = 0x40_9100;
+        const A_PROC: u32 = 0x40_9200;
+        const SUBCLASS: u32 = 0x40_9300;
+        crate::win32::unicode::mark_unicode(&ctx, W_PROC);
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x60, wndproc: W_PROC, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x64, wndproc: A_PROC, ..Default::default() });
+        assert!(is_window_unicode(&ctx, 0x60));
+        assert!(!is_window_unicode(&ctx, 0x64));
+        // Subclassed with SetWindowLongW(GWL_WNDPROC): Unicode now.
+        call_w(&ctx, &mut memory, "SetWindowLongW", &[0x64, (-4i32) as u32, SUBCLASS]);
+        assert_eq!(ctx.shared.borrow().gui.window(0x64).unwrap().wndproc, SUBCLASS);
+        assert!(is_window_unicode(&ctx, 0x64));
+        // ... and CreateWindowExA's edit subclassed so by a Unicode
+        // program (WinForms' NativeWindow).
+        call_w(&ctx, &mut memory, "SetWindowLongW", &[ansi_edit, (-4i32) as u32, SUBCLASS]);
+        assert!(is_window_unicode(&ctx, ansi_edit));
+    }
+
+    const POLISH_TITLE: &str = "Zażółć gęślą jaźń 😀";
+
+    /// #677: a window's title and a static's or button's text given by a
+    /// W caller (SetWindowTextW, CreateWindowExW) come back whole through
+    /// GetWindowTextW and WM_GETTEXT; GetWindowTextLengthW counts its
+    /// UTF-16 units; an ANSI caller gets the code page's form, as before.
+    #[test]
+    fn titles_and_static_and_button_text_keep_unicode() {
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        for class in ["Static", "Button", "Frame"] {
+            let hwnd = made(&ctx, &mut memory, true, class, POLISH_TITLE, 0);
+            assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().title, POLISH_TITLE, "{class}: CreateWindowExW's title whole");
+            assert_eq!(get_text_w(&ctx, &mut memory, hwnd), POLISH_TITLE, "{class}");
+            set_text_w(&ctx, &mut memory, hwnd, "Gęślą");
+            assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().title, "Gęślą", "{class}: SetWindowTextW's");
+            assert_eq!(get_text_w(&ctx, &mut memory, hwnd), "Gęślą", "{class}");
+            set_text_w(&ctx, &mut memory, hwnd, POLISH_TITLE);
+            assert_eq!(call_w(&ctx, &mut memory, "GetWindowTextLengthW", &[hwnd]), 20, "{class}: UTF-16 units");
+            // SendMessageW(WM_GETTEXT), cut to the buffer.
+            assert_eq!(call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, WM_GETTEXT, 7, 0x2_9100]), 6);
+            assert_eq!(read_wide(&mut memory, 0x2_9100), "Zażółć", "{class}");
+            // An ANSI caller: the code page's form.
+            let _ = memory.write_bytes(0x2_9200, &[0; 64]);
+            user::send(&ctx, &mut memory, hwnd, WM_GETTEXT, 64, 0x2_9200);
+            assert_eq!(read_cstr(&mut memory, 0x2_9200), b"Za?\xf3?? g??l? ja?? ??", "{class}");
+        }
+        // The top-level window's title is what the taskbar and caption show.
+        let frame = made(&ctx, &mut memory, true, "Frame", POLISH_TITLE, 0);
+        assert_eq!(ctx.shared.borrow().gui.window(frame).unwrap().title, POLISH_TITLE);
+        // An ANSI program's titles keep their bytes (its quotation mark
+        // as such).
+        let ansi = made(&ctx, &mut memory, false, "Static", "", 0);
+        let _ = memory.write_bytes(0x2_9300, b"It\x92s \xe9t\xe9\0");
+        crate::win32::dispatch_with_memory(&ctx, &mut memory, "USER32.dll", crate::kernel::pe::ImportName::named("SetWindowTextA"), &[ansi, 0x2_9300], 0);
+        user::send(&ctx, &mut memory, ansi, WM_GETTEXT, 64, 0x2_9400);
+        assert_eq!(read_cstr(&mut memory, 0x2_9400), b"It\x92s \xe9t\xe9");
+        assert_eq!(get_text_w(&ctx, &mut memory, ansi), "It\u{2019}s été");
+        assert!(ctx.shared.borrow().gui.wide_arg.is_none());
+    }
+
+    /// #677: LB_ADDSTRING and CB_ADDSTRING from a W caller keep their
+    /// items whole: LB_GETTEXT, CB_GETLBTEXT and the combo's field (its
+    /// WM_GETTEXT once an item is chosen) give them back; LB_FINDSTRING
+    /// tells apart items that differ only outside the code page. ANSI
+    /// callers get the code page's form and their bytes back.
+    #[test]
+    fn list_and_combo_boxes_keep_unicode_items() {
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let list = made(&ctx, &mut memory, true, "ListBox", "", 0);
+        let combo = made(&ctx, &mut memory, true, "ComboBox", "", 3); // CBS_DROPDOWNLIST
+        let send_w = |memory: &mut Sparse, hwnd: u32, msg: u32, wparam: u32, text: &str| {
+            write_wide(memory, 0x2_3000, text);
+            call_w(&ctx, memory, "SendMessageW", &[hwnd, msg, wparam, 0x2_3000])
+        };
+        for (hwnd, add, get, find_exact) in [(list, 0x0180, 0x0189, 0x01A2), (combo, 0x0143, 0x0148, 0x0158)] {
+            assert_eq!(send_w(&mut memory, hwnd, add, 0, POLISH_TITLE), 0);
+            assert_eq!(send_w(&mut memory, hwnd, add, 0, "Zaźółć"), 1);
+            assert_eq!(send_w(&mut memory, hwnd, add, 0, "Żółw"), 2);
+            let _ = memory.write_bytes(0x2_9000, &[0; 128]);
+            assert_eq!(call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, get, 0, 0x2_9000]), 20, "{hwnd:#x}: its length in UTF-16 units");
+            assert_eq!(read_wide(&mut memory, 0x2_9000), POLISH_TITLE);
+            call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, get, 1, 0x2_9000]);
+            assert_eq!(read_wide(&mut memory, 0x2_9000), "Zaźółć");
+            // "Zażółć" and "Zaźółć" are both "Za?ó??" in the code page.
+            assert_eq!(send_w(&mut memory, hwnd, find_exact, u32::MAX, "Zaźółć"), 1, "{hwnd:#x}: LB/CB_FINDSTRINGEXACT");
+            assert_eq!(send_w(&mut memory, hwnd, find_exact, u32::MAX, "zaźółć"), 1, "ASCII letters in any case");
+            assert_eq!(send_w(&mut memory, hwnd, find_exact - if hwnd == list { 0x13 } else { 0xC }, u32::MAX, "Żół"), 2, "{hwnd:#x}: LB/CB_FINDSTRING, a prefix");
+            // An ANSI caller.
+            let _ = memory.write_bytes(0x2_9000, &[0; 128]);
+            user::send(&ctx, &mut memory, hwnd, get, 2, 0x2_9000);
+            assert_eq!(read_cstr(&mut memory, 0x2_9000), b"?\xf3?w", "{hwnd:#x}: an ANSI caller, the code page's form");
+            let _ = memory.write_bytes(0x2_9100, b"caf\xe9 \x93x\x94\0");
+            user::send(&ctx, &mut memory, hwnd, add, 0, 0x2_9100);
+            user::send(&ctx, &mut memory, hwnd, get, 3, 0x2_9200);
+            assert_eq!(read_cstr(&mut memory, 0x2_9200), b"caf\xe9 \x93x\x94", "{hwnd:#x}: an ANSI program's bytes");
+            call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, get, 3, 0x2_9000]);
+            assert_eq!(read_wide(&mut memory, 0x2_9000), "café \u{201C}x\u{201D}");
+        }
+        // The combo's field shows the chosen item whole.
+        call_w(&ctx, &mut memory, "SendMessageW", &[combo, 0x014E, 0, 0]); // CB_SETCURSEL
+        assert_eq!(get_text_w(&ctx, &mut memory, combo), POLISH_TITLE);
+        call_w(&ctx, &mut memory, "SendMessageW", &[combo, 0x014E, 1, 0]);
+        assert_eq!(get_text_w(&ctx, &mut memory, combo), "Zaźółć");
+        // GetDlgItemTextW of the combo, as a dialog reads it.
+        ctx.shared.borrow_mut().gui.window_mut(combo).unwrap().id = 7;
+        call_w(&ctx, &mut memory, "GetDlgItemTextW", &[0x20, 7, 0x2_9500, 64]);
+        assert_eq!(read_wide(&mut memory, 0x2_9500), "Zaźółć");
+    }
+
+    /// #676, #677: a drop-down combo's field takes typed UTF-16
+    /// characters (the keyboard's, a Unicode window's), Backspace a
+    /// surrogate pair whole; SetWindowTextW sets it whole.
+    #[test]
+    fn a_combo_boxs_field_takes_typed_unicode() {
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let combo = made(&ctx, &mut memory, true, "ComboBox", "", 2); // CBS_DROPDOWN
+        for unit in units("Gęś 😀") {
+            call_w(&ctx, &mut memory, "SendMessageW", &[combo, WM_CHAR, u32::from(unit), 1]);
+        }
+        assert_eq!(get_text_w(&ctx, &mut memory, combo), "Gęś 😀");
+        call_w(&ctx, &mut memory, "SendMessageW", &[combo, WM_CHAR, 0x08, 1]);
+        assert_eq!(get_text_w(&ctx, &mut memory, combo), "Gęś ", "Backspace takes the pair");
+        // An ANSI program's curly quotation mark (its code page's byte).
+        user::send(&ctx, &mut memory, combo, WM_CHAR, 0x92, 1);
+        assert_eq!(get_text_w(&ctx, &mut memory, combo), "Gęś \u{2019}");
+        set_text_w(&ctx, &mut memory, combo, POLISH_TITLE);
+        assert_eq!(get_text_w(&ctx, &mut memory, combo), POLISH_TITLE);
+    }
+
+    /// #677: a check box's, a group box's and a push button's labels, a
+    /// list box's items and a combo box's field are drawn with the
+    /// characters themselves in the control's TrueType font: text the
+    /// code page lacks ("ЖЖЖЖЖЖ") is as wide as the font makes it, not
+    /// as wide as "??????".
+    #[test]
+    fn controls_draw_unicode_text_in_their_truetype_font() {
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let Some((font, face)) = dejavu(&ctx) else { return };
+        let label = "ЖЖЖЖЖЖ";
+        let width: i32 = label.chars().map(|c| face.char_advance(c as u32)).sum();
+        assert!(width - 6 * face.char_advance(u32::from('?')) > 12, "{width}: wider than the '?'s");
+        let check = made(&ctx, &mut memory, true, "Button", label, 3);
+        let group = made(&ctx, &mut memory, true, "Button", label, 7);
+        let list = made(&ctx, &mut memory, true, "ListBox", "", 0x40);
+        let combo = made(&ctx, &mut memory, true, "ComboBox", "", 3);
+        let places = [(check, 10, 15), (group, 40, 40), (list, 100, 40), (combo, 150, 30)];
+        for (hwnd, y, height) in places {
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(hwnd).unwrap();
+            (w.y, w.height, w.font, w.visible) = (y, height, font, true);
+        }
+        write_wide(&mut memory, 0x2_3000, label);
+        call_w(&ctx, &mut memory, "SendMessageW", &[list, 0x0180, 0, 0x2_3000]);
+        call_w(&ctx, &mut memory, "SendMessageW", &[combo, 0x0143, 0, 0x2_3000]);
+        call_w(&ctx, &mut memory, "SendMessageW", &[combo, 0x014E, 0, 0]);
+        let get_dc = |memory: &mut Sparse, hwnd: u32| crate::win32::user::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[hwnd], 0).unwrap().value;
+        for hwnd in [check, group] {
+            let hdc = get_dc(&mut memory, hwnd);
+            paint_button(&ctx, &mut memory, hwnd, hdc);
+        }
+        let hdc = get_dc(&mut memory, list);
+        listbox_paint(&ctx, &mut memory, list, hdc);
+        let hdc = get_dc(&mut memory, combo);
+        combo_paint(&ctx, &mut memory, combo, hdc);
+        let shared = ctx.shared.borrow();
+        let surface = shared.gdi.surfaces.get(&0x20).unwrap();
+        // The rightmost dark (text) pixel in rows top..bottom, from `from`
+        // to the control's right (the combo's: left of its button).
+        let right = |from: i32, top: i32, bottom: i32, to: i32| {
+            (from..to).rev().find(|&x| (top..bottom).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300)))
+        };
+        // The check box's label starts 17 pixels in, the group box's 9, the
+        // list's items 2, the combo's field 4 (inside its sunken frame).
+        for (name, left, top, bottom) in [("check box", 10 + 17, 10, 25), ("group box", 10 + 9, 40, 40 + 19), ("list box", 10 + 2, 100, 100 + 19), ("combo box", 10 + 4, 153, 150 + 17)] {
+            let to = if name == "combo box" { 10 + 250 - 20 } else { 300 };
+            let end = right(left + 1, top, bottom, to).unwrap_or(0);
+            assert!((left + width - 4..=left + width).contains(&end), "{name}'s text ends at {end}, {width} pixels from {left}");
+        }
+    }
+
+    /// #677: a dialog template's strings are UTF-16: a control's text and
+    /// the dialog's title are kept whole (their ANSI form as before), and
+    /// a window made with such a title keeps it.
+    #[test]
+    fn a_dialog_templates_text_is_kept_whole() {
+        let mut t = Vec::new();
+        t.extend_from_slice(&0x80C8_0000u32.to_le_bytes()); // style
+        t.extend_from_slice(&0u32.to_le_bytes());
+        for value in [1u16, 0, 0, 100, 60, 0, 0] {
+            t.extend_from_slice(&value.to_le_bytes());
+        }
+        t.extend(wide_z("Zażółć"));
+        while t.len() % 4 != 0 {
+            t.push(0);
+        }
+        t.extend_from_slice(&0x5000_0000u32.to_le_bytes());
+        t.extend_from_slice(&0u32.to_le_bytes());
+        for value in [7u16, 7, 50, 14, 1] {
+            t.extend_from_slice(&value.to_le_bytes());
+        }
+        t.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        t.extend_from_slice(&0x0082u16.to_le_bytes()); // Static
+        t.extend(wide_z("Gęślą \u{2019}"));
+        t.extend_from_slice(&0u16.to_le_bytes());
+        let template = parsed(&t);
+        assert_eq!(template.title, b"Za?\xf3??", "the ANSI form as before");
+        assert_eq!(String::from_utf16_lossy(&template.title_wide), "Zażółć");
+        assert_eq!(template.items[0].title, b"G??l? ?");
+        assert_eq!(String::from_utf16_lossy(&template.items[0].title_wide), "Gęślą \u{2019}");
+        // Plain Latin-1 needs no UTF-16 copy.
+        assert!(parsed(&dialog_template(0, false, None)).items[0].title_wide.is_empty());
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let item = &template.items[0];
+        let params = CreateParams { class: "Static".into(), title: item.title.clone(), title_wide: Some(item.title_wide.clone()), style: WS_CHILD, parent: 0x20, width: 50, height: 14, ..CreateParams::default() };
+        let hwnd = user::create_window(&ctx, &mut memory, params);
+        assert_eq!(get_text_w(&ctx, &mut memory, hwnd), "Gęślą \u{2019}");
+        let params = CreateParams { class: "Edit".into(), title: item.title.clone(), title_wide: Some(item.title_wide.clone()), style: WS_CHILD, parent: 0x20, width: 50, height: 14, ..CreateParams::default() };
+        let edit = user::create_window(&ctx, &mut memory, params);
+        assert_eq!(kept(&ctx, edit), "Gęślą \u{2019}");
+    }
+
+    /// #678: a Unicode edit's EM_GETHANDLE buffer holds its text as
+    /// UTF-16, and EM_SETHANDLE takes UTF-16; an ANSI edit's holds its
+    /// bytes, as before.
+    #[test]
+    fn em_gethandle_of_a_unicode_edit_holds_utf16() {
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let wide = made(&ctx, &mut memory, true, "Edit", POLISH_TITLE, 0x4);
+        let handle = call_w(&ctx, &mut memory, "SendMessageW", &[wide, 0x00BD, 0, 0]);
+        assert_ne!(handle, 0);
+        assert_eq!(read_wide(&mut memory, handle), POLISH_TITLE);
+        // A document handed over in a buffer of WCHARs (several pages).
+        let document: String = "Gęślą jaźń 😀\r\n".repeat(400);
+        let buffer = ctx.shared.borrow_mut().heap.alloc(document.len() as u32 * 2 + 2).unwrap();
+        write_wide(&mut memory, buffer, &document);
+        call_w(&ctx, &mut memory, "SendMessageW", &[wide, 0x00BC, buffer, 0]);
+        assert_eq!(kept(&ctx, wide), document);
+        let handle = call_w(&ctx, &mut memory, "SendMessageW", &[wide, 0x00BD, 0, 0]);
+        assert_eq!(crate::win32::unicode::read_long_wstr(&mut memory, handle), units(&document));
+        // An ANSI edit: bytes.
+        let ansi = made(&ctx, &mut memory, false, "Edit", "caf\u{e9}", 0x4);
+        let handle = user::send(&ctx, &mut memory, ansi, 0x00BD, 0, 0);
+        assert_eq!(read_cstr(&mut memory, handle), b"caf\xe9");
+        let _ = memory.write_bytes(0x2_9600, b"na\xefve \x93q\x94\0");
+        user::send(&ctx, &mut memory, ansi, 0x00BC, 0x2_9600, 0);
+        assert_eq!(ctx.shared.borrow().gui.window(ansi).unwrap().text, b"na\xefve \x93q\x94");
+    }
+
+    /// #679: WM_SETTEXT and WM_GETTEXT a W caller of another process
+    /// sends to this process's edit come and go as UTF-16 whole; an ANSI
+    /// sender gets the code page's form.
+    #[test]
+    fn settext_and_gettext_from_another_process_keep_unicode() {
+        use crate::win32::xmsg::{self, Kind, Message};
+        let (owner, other) = crate::win32::kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let receiver = unicode_ctx();
+        receiver.shared.borrow_mut().pid = owner;
+        let mut memory = Sparse::default();
+        let edit = made(&receiver, &mut memory, true, "Edit", "", 0);
+        // Its handle in the receiver's range, known to the other process.
+        let hwnd = crate::win32::kobj::window_slot(owner) << crate::win32::kobj::HWND_SLOT_SHIFT | 0x1000;
+        {
+            let mut shared = receiver.shared.borrow_mut();
+            let w = shared.gui.window_mut(edit).unwrap();
+            w.hwnd = hwnd;
+            w.thread = memory.current_thread();
+        }
+        crate::win32::kobj::with(|k| k.add_window(hwnd, owner));
+        // The sender's memory: its text and its buffer.
+        let mut sender = Sparse::default();
+        write_wide(&mut sender, 0x5000, POLISH_TITLE);
+        let mut read = |at: u32, len: u32| sender.read_bytes(at, len as usize);
+        for wide in [true, false] {
+            let message = |msg: u32, wparam: u32, data| Message { id: 0, from: other, thread: 1, hwnd, message: msg, wparam, lparam: 0x6000, wide, kind: Kind::Sent, data };
+            if wide {
+                let data = xmsg::marshal(WM_SETTEXT, 0, 0x5000, true, false, &mut read);
+                let id = xmsg::deliver_to(owner, message(WM_SETTEXT, 0, data));
+                assert!(crate::win32::user::deliver_sent(&receiver, &mut memory));
+                assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(1));
+                assert_eq!(kept(&receiver, hwnd), POLISH_TITLE, "the sender's text whole");
+            }
+            let data = xmsg::marshal(WM_GETTEXT, 64, 0x6000, wide, false, &mut read);
+            let id = xmsg::deliver_to(owner, message(WM_GETTEXT, 64, data));
+            assert!(crate::win32::user::deliver_sent(&receiver, &mut memory));
+            let reply = xmsg::take_answer(id).unwrap();
+            assert_eq!(reply.result, 20);
+            let back = reply.data.unwrap();
+            if wide {
+                let got: Vec<u16> = back.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+                assert_eq!(String::from_utf16_lossy(&got), POLISH_TITLE, "the receiver's text whole");
+            } else {
+                assert_eq!(&back[..21], b"Za?\xf3?? g??l? ja?? ??\0", "an ANSI sender: the code page's form");
+            }
+        }
+        crate::win32::kobj::with(|k| k.end(owner, 0));
     }
 
     /// The edit draws and measures the characters the code page lacks in
@@ -7639,7 +8122,7 @@ mod tests {
         let state = |hwnd: u32| {
             let shared = ctx.shared.borrow();
             let w = shared.gui.window(hwnd).unwrap();
-            let items: Vec<String> = w.control.items.iter().map(|(t, _)| String::from_utf8_lossy(t).into_owned()).collect();
+            let items: Vec<String> = w.control.items.iter().map(|(t, _, _)| String::from_utf8_lossy(t).into_owned()).collect();
             (items, w.control.selected, String::from_utf8_lossy(&w.text).into_owned())
         };
         assert_eq!(state(0x31), (vec!["Wil mm".into(), "Second item".into(), "Third".into()], 0, "Wil mm".into()), "in the order added");
@@ -7711,7 +8194,7 @@ mod tests {
             assert_eq!(combo_list_row_at(100, 100 + height, 0, height), 0);
             assert_eq!(combo_list_row_at(100, 101 + height, 0, height), 1);
             assert_eq!(combo_list_row_at(100, 101 + 2 * height, 4, height), 6);
-            let items: Vec<(Vec<u8>, u32)> = [label, "Two", "Three"].iter().map(|t| (t.as_bytes().to_vec(), 0)).collect();
+            let items: Vec<(Vec<u8>, u32, Vec<u16>)> = [label, "Two", "Three"].iter().map(|t| (t.as_bytes().to_vec(), 0, Vec::new())).collect();
             {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.gui.windows.push(crate::win32::GuestWindow { hwnd: popup, class: "ComboLBox".into(), style: WS_POPUP, width: 250, height: 3 * height + 2, font, visible: true, ..Default::default() });
@@ -7756,7 +8239,7 @@ mod tests {
         assert_eq!(height, system.height.max(LB_ITEM_HEIGHT));
         assert_eq!(height, 16);
         assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0154, 0, 0), 16, "CB_GETITEMHEIGHT");
-        let items: Vec<(Vec<u8>, u32)> = [label, "Two"].iter().map(|t| (t.as_bytes().to_vec(), 0)).collect();
+        let items: Vec<(Vec<u8>, u32, Vec<u16>)> = [label, "Two"].iter().map(|t| (t.as_bytes().to_vec(), 0, Vec::new())).collect();
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.gui.windows.push(crate::win32::GuestWindow { hwnd: popup, class: "ComboLBox".into(), style: WS_POPUP, width: 250, height: 2 * height + 2, visible: true, ..Default::default() });

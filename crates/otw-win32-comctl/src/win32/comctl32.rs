@@ -355,6 +355,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         id,
         class: "Button".into(),
         title: label.to_vec(),
+        title_wide: Vec::new(),
         extra_va: 0,
     };
     let cancel_x = width - 7 - 50;
@@ -368,6 +369,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         id: ID_TABS,
         class: "SysTabControl32".into(),
         title: Vec::new(),
+        title_wide: Vec::new(),
         extra_va: 0,
     }];
     if wizard {
@@ -383,6 +385,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
             id: ID_LINE,
             class: "Static".into(),
             title: Vec::new(),
+            title_wide: Vec::new(),
             extra_va: 0,
         });
         items.push(button(ID_BACK, back_x, b"< &Back", true));
@@ -412,6 +415,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         cy: height,
         class: None,
         title: caption,
+        title_wide: Vec::new(),
         font,
         items,
     };
@@ -3825,6 +3829,7 @@ mod tests {
             cy: 50,
             class: None,
             title: Vec::new(),
+            title_wide: Vec::new(),
             font: font.map(|(points, face)| TemplateFont { point_size: points, weight: 0, italic: false, charset: 1, face: face.as_bytes().to_vec() }),
             items: Vec::new(),
         };
