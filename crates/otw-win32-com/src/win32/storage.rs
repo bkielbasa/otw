@@ -1085,7 +1085,98 @@ const STGM_FAILIFTHERE: u32 = 0;
 /// How much of a stream goes to the destination's Write at a time.
 const COPY_CHUNK: usize = 0x1000;
 
+const STGM_CONVERT: u32 = 0x2_0000;
+const STGM_PRIORITY: u32 = 0x4_0000;
+const STGM_NOSCRATCH: u32 = 0x10_0000;
+const STGM_NOSNAPSHOT: u32 = 0x20_0000;
+const STGM_DIRECT_SWMR: u32 = 0x40_0000;
+const STGM_DELETEONRELEASE: u32 = 0x400_0000;
+const STGM_SIMPLE: u32 = 0x800_0000;
 const STGM_SHARE_DENY_WRITE: u32 = 0x20;
+const STG_E_INVALIDPARAMETER: u32 = 0x8003_0057;
+
+/// Whether ole32 takes `mode` at all (Wine's validateSTGM): flags it
+/// knows, one access, one share mode (none only transacted), one create
+/// mode, and none of the pairs it refuses.
+fn valid_mode(mode: u32) -> bool {
+    let known = 0xF0FF | STGM_TRANSACTED | STGM_CONVERT | STGM_PRIORITY | STGM_NOSCRATCH | STGM_NOSNAPSHOT | STGM_DIRECT_SWMR | STGM_DELETEONRELEASE | STGM_SIMPLE;
+    let (access, share, create) = (mode & 0xF, mode & 0xF0, mode & 0xF000);
+    let transacted = mode & STGM_TRANSACTED != 0;
+    mode & !known == 0
+        && access <= STGM_READWRITE
+        && (share != 0 || transacted)
+        && share <= 0x40
+        && (create == STGM_CREATE || create == STGM_FAILIFTHERE)
+        && !(transacted && mode & STGM_SIMPLE != 0)
+        && !(create == STGM_CREATE && mode & STGM_CONVERT != 0)
+        && !(mode & STGM_NOSCRATCH != 0 && !transacted)
+        && !(mode & STGM_NOSNAPSHOT != 0 && (!transacted || share == STGM_SHARE_EXCLUSIVE || share == STGM_SHARE_DENY_WRITE))
+}
+
+/// What ole32 answers when a storage opened with `parent` mode is asked
+/// to open or make an element with `mode` (#737), before it looks for
+/// the element; None if it goes on. As Wine's StorageBaseImpl_OpenStream,
+/// OpenStorage, CreateStream and CreateStorage, whose tests native
+/// Windows passes: an element needs STGM_SHARE_EXCLUSIVE (a storage made
+/// does not); a stream is neither deleted on release nor transacted; a
+/// storage not transacted gives no element more access than its own
+/// (STGM_READ < STGM_WRITE < STGM_READWRITE), and makes none if it was
+/// opened only to read.
+fn refused_mode(call: &str, parent: u32, mode: u32) -> Option<u32> {
+    let share_exclusive = mode & 0xF0 == STGM_SHARE_EXCLUSIVE;
+    let wider = parent & STGM_TRANSACTED == 0 && mode & 0xF > parent & 0xF;
+    let read_only = parent & STGM_TRANSACTED == 0 && parent & 0xF == 0;
+    match call {
+        "Stg_OpenStream" => {
+            if !valid_mode(mode) || !share_exclusive {
+                Some(STG_E_INVALIDFLAG)
+            } else if mode & (STGM_DELETEONRELEASE | STGM_TRANSACTED) != 0 {
+                Some(STG_E_INVALIDFUNCTION)
+            } else if wider {
+                Some(STG_E_INVALIDFLAG)
+            } else {
+                None
+            }
+        }
+        "Stg_OpenStorage" => {
+            if parent & STGM_SIMPLE != 0 {
+                Some(STG_E_INVALIDFUNCTION)
+            } else if !valid_mode(mode) {
+                Some(STG_E_INVALIDFLAG)
+            } else if !share_exclusive || mode & (STGM_DELETEONRELEASE | STGM_PRIORITY) != 0 {
+                Some(STG_E_INVALIDFUNCTION)
+            } else if wider {
+                Some(STG_E_ACCESSDENIED)
+            } else {
+                None
+            }
+        }
+        "Stg_CreateStream" => {
+            if !valid_mode(mode) || !share_exclusive {
+                Some(STG_E_INVALIDFLAG)
+            } else if mode & (STGM_DELETEONRELEASE | STGM_TRANSACTED) != 0 {
+                Some(STG_E_INVALIDFUNCTION)
+            } else if read_only || wider {
+                Some(STG_E_ACCESSDENIED)
+            } else if parent & STGM_SIMPLE != 0 && mode & STGM_CREATE != 0 {
+                Some(STG_E_INVALIDFLAG)
+            } else {
+                None
+            }
+        }
+        _ => {
+            if parent & STGM_SIMPLE != 0 {
+                Some(STG_E_INVALIDFUNCTION)
+            } else if !valid_mode(mode) || mode & STGM_DELETEONRELEASE != 0 {
+                Some(STG_E_INVALIDFLAG)
+            } else if wider {
+                Some(STG_E_ACCESSDENIED)
+            } else {
+                None
+            }
+        }
+    }
+}
 
 /// One of the program's methods called with `name` as a wide string and
 /// a pointer for what it makes: (its HRESULT, what it made).
@@ -1302,6 +1393,11 @@ fn on_hglobal(ctx: &ApiContext, memory: &mut dyn GuestMemory, hglobal: u32, dele
     // discarded one's size 0.)
     let size = ctx.shared.borrow().heap.global_data(hglobal).map_or(0, |(_, size)| size);
     Some(Store::on_global(hglobal, size, delete_on_release))
+}
+
+/// The mode a storage object was opened (or made) with.
+fn storage_mode(ctx: &ApiContext, storage: u32) -> u32 {
+    ctx.shared.borrow().ext.find::<StorageState>().and_then(|state| state.storages.get(&storage)).map_or(0, |s| s.mode)
 }
 
 /// A storage object's tree, its root and whether it is the root.
@@ -1740,6 +1836,12 @@ pub fn dispatch(
             let Some((node, root, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
+            if create && (args[3] != 0 || args[4] != 0) {
+                return ok(STG_E_INVALIDPARAMETER);
+            }
+            if let Some(hr) = refused_mode(name, storage_mode(ctx, args[0]), mode) {
+                return ok(hr);
+            }
             let existing = node.borrow().get(&element);
             let replaced = create && existing.is_some();
             let data = match (existing, create) {
@@ -1776,7 +1878,19 @@ pub fn dispatch(
             let Some((node, root, _)) = storage_parts(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
+            // (OpenStorage's SNB to leave out: none, as documented.)
+            if !create && args[4] != 0 {
+                return ok(STG_E_INVALIDPARAMETER);
+            }
+            let parent = storage_mode(ctx, args[0]);
+            if let Some(hr) = refused_mode(name, parent, mode) {
+                return ok(hr);
+            }
             let existing = node.borrow().get(&element);
+            // (One opened only to read, not transacted, makes nothing.)
+            if create && parent & STGM_TRANSACTED == 0 && parent & 0xF == 0 {
+                return ok(if existing.is_some() { STG_E_FILEALREADYEXISTS } else { STG_E_ACCESSDENIED });
+            }
             let replaced = create && existing.is_some();
             let (child, element) = match (existing, create) {
                 // (Open from this storage already: refused, #720.)
@@ -4339,6 +4453,120 @@ mod hglobal_tests {
                 assert_eq!(ole(ctx, m, x64, name, &[object]), 0, "{name}");
             }
         }
+    }
+
+    const STG_E_INVALIDFLAG: u64 = 0x8003_00FF;
+    const STG_E_INVALIDFUNCTION: u64 = 0x8003_0001;
+    const STG_E_INVALIDPARAMETER: u64 = 0x8003_0057;
+    const READWRITE_EXCL: u64 = 0x12;
+    const WRITE_EXCL: u64 = 0x11;
+
+    #[test]
+    fn element_modes_are_refused_as_ole32_refuses_them() {
+        // #737: what Wine's StorageBaseImpl_OpenStream, OpenStorage,
+        // CreateStream and CreateStorage answer, whose tests (storage32's
+        // test_storage_stream, test_open_storage, test_access) Windows
+        // passes. OLEPIC checks them on MODES.DOC.
+        let drive = crate::win32::crt::TestDir::drive("storage-modes").kept();
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            let path = named(m, NAME2, "C:\\modes.doc");
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfile", &[path, STGM_RW_CREATE, 0, OUT]), S_OK);
+            let doc = out(m);
+            put_stream(ctx, m, x64, doc, "Data", b"data");
+            let sub = put_storage(ctx, m, x64, doc, "Sub");
+            put_stream(ctx, m, x64, sub, "Leaf", b"leaf");
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
+            let create = |m: &mut Sparse, storage: u64, name: &str, mode: u64| {
+                let at = named(m, NAME, name);
+                ole(ctx, m, x64, "Stg_CreateStream", &[storage, at, mode, 0, 0, OUT])
+            };
+            let open = |m: &mut Sparse, storage: u64, name: &str, mode: u64| {
+                let at = named(m, NAME, name);
+                ole(ctx, m, x64, "Stg_OpenStream", &[storage, at, 0, mode, 0, OUT])
+            };
+            let open_storage = |m: &mut Sparse, storage: u64, name: &str, mode: u64| {
+                let at = named(m, NAME, name);
+                ole(ctx, m, x64, "Stg_OpenStorage", &[storage, at, 0, mode, 0, 0, OUT])
+            };
+            let create_storage = |m: &mut Sparse, storage: u64, name: &str, mode: u64| {
+                let at = named(m, NAME, name);
+                ole(ctx, m, x64, "Stg_CreateStorage", &[storage, at, mode, 0, 0, OUT])
+            };
+            // A stream: STGM_SHARE_EXCLUSIVE or STG_E_INVALIDFLAG; deleted
+            // on release or transacted, STG_E_INVALIDFUNCTION.
+            for mode in [0x2, 0x0, 0x1, 0x42, 0x40] {
+                assert_eq!(create(m, doc, "New", mode), STG_E_INVALIDFLAG, "x64 {x64}: CreateStream {mode:#x}");
+            }
+            assert_eq!(open(m, doc, "Data", 0x20), STG_E_INVALIDFLAG, "deny write");
+            assert_eq!(open(m, doc, "Data", 0x10 | 0x1_0000), STG_E_INVALIDFUNCTION, "transacted");
+            assert_eq!(open(m, doc, "Data", 0x10 | 0x400_0000), STG_E_INVALIDFUNCTION, "deleted on release");
+            assert_eq!(create(m, doc, "New", READWRITE_EXCL | 0x1_0000), STG_E_INVALIDFUNCTION);
+            assert_eq!(create(m, doc, "New", 0x8000_0012), STG_E_INVALIDFLAG, "a flag ole32 does not know");
+            assert_eq!(create(m, doc, "New", 0x3012), STG_E_INVALIDFLAG, "two create modes");
+            // Reserved arguments of CreateStream: STG_E_INVALIDPARAMETER.
+            let at = named(m, NAME, "New");
+            assert_eq!(ole(ctx, m, x64, "Stg_CreateStream", &[doc, at, READWRITE_EXCL, 1, 0, OUT]), STG_E_INVALIDPARAMETER);
+            assert_eq!(out(m), 0, "no stream given");
+            // A storage opened: STGM_SHARE_EXCLUSIVE, no priority, not
+            // deleted on release, or STG_E_INVALIDFUNCTION; one made
+            // deleted on release: STG_E_INVALIDFLAG; an SNB: none.
+            assert_eq!(open_storage(m, doc, "Sub", 0x20), STG_E_INVALIDFUNCTION);
+            assert_eq!(open_storage(m, doc, "Sub", 0x10 | 0x4_0000), STG_E_INVALIDFUNCTION);
+            assert_eq!(open_storage(m, doc, "Sub", 0x10 | 0x400_0000), STG_E_INVALIDFUNCTION);
+            assert_eq!(open_storage(m, doc, "Sub", 0x3), STG_E_INVALIDFLAG, "no access mode 3");
+            assert_eq!(create_storage(m, doc, "Other", READWRITE_EXCL | 0x400_0000), STG_E_INVALIDFLAG);
+            let at = named(m, NAME, "Sub");
+            assert_eq!(ole(ctx, m, x64, "Stg_OpenStorage", &[doc, at, 0, STGM_READ_EXCL, 0x1234, 0, OUT]), STG_E_INVALIDPARAMETER);
+            // (A storage made needs no STGM_SHARE_EXCLUSIVE, as in Wine.)
+            assert_eq!(create_storage(m, doc, "Shared", 0x22), S_OK);
+            let made = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[made]), 0);
+
+            // A sub-storage opened to read, its root not transacted: no
+            // element wider, nothing made in it.
+            assert_eq!(open_storage(m, doc, "Sub", STGM_READ_EXCL), S_OK);
+            let reading = out(m);
+            assert_eq!(open(m, reading, "Leaf", READWRITE_EXCL), STG_E_INVALIDFLAG);
+            assert_eq!(open(m, reading, "None", READWRITE_EXCL), STG_E_INVALIDFLAG, "before it looks");
+            assert_eq!(get_stream(ctx, m, x64, reading, "Leaf"), Ok(b"leaf".to_vec()));
+            assert_eq!(create(m, reading, "New", STGM_READ_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(create_storage(m, reading, "New", STGM_READ_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(create_storage(m, reading, "Leaf", STGM_READ_EXCL | 0x1000), STG_E_FILEALREADYEXISTS, "a name taken");
+            assert_eq!(open_storage(m, reading, "None", READWRITE_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[reading]), 0);
+            // Opened to write only: nothing to read and write from it.
+            assert_eq!(open_storage(m, doc, "Sub", WRITE_EXCL), S_OK);
+            let writing = out(m);
+            assert_eq!(create(m, writing, "New", READWRITE_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(create_storage(m, writing, "New", READWRITE_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(open_storage(m, writing, "None", READWRITE_EXCL), STG_E_ACCESSDENIED);
+            assert_eq!(create(m, writing, "Written", WRITE_EXCL | 0x1000), S_OK);
+            let made = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[made]), 0);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[writing]), 0);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[doc]), 0);
+
+            // Transacted and opened to read: its elements may ask for more.
+            let path = named(m, NAME2, "C:\\modes.doc");
+            assert_eq!(ole(ctx, m, x64, "StgOpenStorage", &[path, 0, 0x1_0000, 0, 0, OUT]), S_OK, "read, deny none, transacted");
+            let transacted = out(m);
+            assert_eq!(open(m, transacted, "Data", READWRITE_EXCL), S_OK);
+            let made = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[made]), 0);
+            assert_eq!(open(m, transacted, "None", READWRITE_EXCL), STG_E_FILENOTFOUND);
+            assert_eq!(open_storage(m, transacted, "Sub", READWRITE_EXCL), S_OK);
+            let sub = out(m);
+            // (Its sub-storage, not transacted itself, keeps to its own.)
+            assert_eq!(create(m, sub, "Wider", READWRITE_EXCL), S_OK);
+            let made = out(m);
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[made]), 0);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[sub]), 0);
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[transacted]), 0);
+            let _ = std::fs::remove_file(drive.join("modes.doc"));
+        }
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     }
 
     #[test]
