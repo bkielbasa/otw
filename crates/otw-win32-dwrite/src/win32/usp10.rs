@@ -1022,9 +1022,12 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         }
         i += units;
     }
-    // A combining mark goes with the character before it.
+    // A combining mark goes with the character before it, and the two
+    // are an item apart from the letters after them (`marked`).
+    let mark = |i: usize, scripts: &[u16]| scripts[i] == DIACRITICAL || matches!(text[i], 0x20D0..=0x20FF | 0xFE20..=0xFE2F);
+    let marked = marked_runs(text, &scripts, &mark);
     for i in 1..n {
-        if scripts[i] == DIACRITICAL {
+        if mark(i, &scripts) {
             scripts[i] = scripts[i - 1];
         }
     }
@@ -1245,6 +1248,9 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         layout_rtl = if strength[0] == 2 { odd(layout_levels[0]) } else { base_level != 0 || odd(layout_levels[0]) };
     }
     let mut items = vec![Item { pos: 0, analysis: make(scripts[cnt], 0, layout_rtl) }];
+    // Whether the item's characters so far are of a marked run (None:
+    // only spaces so far, which go with either).
+    let mut in_marked = (text[0] != NUMERIC_SPACE).then_some(marked[0]);
     for cnt in 1..n {
         let new_script = if text[cnt] != NUMERIC_SPACE {
             scripts[cnt]
@@ -1275,7 +1281,14 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         let level_break = levels.as_ref().is_some_and(|l| l[cnt] != items.last().map_or(0, |it| it.analysis.level()));
         let strength_break = !level_break && !strength.is_empty() && text[cnt] != NUMERIC_SPACE && str_ != strength[cnt];
         let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL;
-        let new_run = level_break || strength_break || script_break;
+        // Letters with a mark are an item of their own (`marked_runs`).
+        let marked_break = text[cnt] != NUMERIC_SPACE && in_marked.is_some_and(|m| m != marked[cnt]);
+        let new_run = level_break || strength_break || script_break || marked_break;
+        if text[cnt] != NUMERIC_SPACE {
+            in_marked = Some(marked[cnt]);
+        } else if new_run {
+            in_marked = None;
+        }
         if levels.is_some() && !new_run && str_ == 2 {
             layout_rtl = odd(layout_levels[cnt]);
             if let Some(last) = items.last_mut() {
@@ -1307,6 +1320,48 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         }
     }
     items
+}
+
+/// The characters Windows itemizes apart because of a combining mark
+/// (`mark`: U+0300 to U+036F, U+1DC0 to U+1DFF, U+20D0 to U+20FF, U+FE20
+/// to U+FE2F): a run of characters of one script up to the last mark in
+/// it, and marks that start the text or follow a space only when they
+/// start the text. Windows gives such an item a script of its own (73 on
+/// Windows 10.0.26100), whose properties keep its clusters whole; OTW
+/// keeps the letters' script and breaks the items where Windows does.
+///
+/// Measured (#868, run 50362900312, uspprobe's `items3` lines of the mark
+/// texts, with a SCRIPT_CONTROL and without, at paragraph level 0 and 1):
+/// "abx́cd" is [abx́] [cd]; "ab x́ cd" is [ab ] [x́ ] [cd]; "x́y" [x́] [y];
+/// "áb́c" [áb́] [c]; "á b́" one item; "a b́" [a ] [b́]; "12á" [12] [á];
+/// "a.́" [a] [.́]; "aж́" [a] [ж́]; "́a" [́] [a]; "1́" one item; " ́" one item
+/// (a mark after a space is no such run).
+fn marked_runs(text: &[u16], scripts: &[u16], mark: &dyn Fn(usize, &[u16]) -> bool) -> Vec<bool> {
+    use script::*;
+    let n = text.len();
+    let mut marked = vec![false; n];
+    let mut start = 0;
+    while start < n {
+        if mark(start, scripts) {
+            // Marks with no letter before them: an item when they start
+            // the text; after a space they are the space's.
+            let end = (start..n).find(|&i| !mark(i, scripts)).unwrap_or(n);
+            if start == 0 {
+                marked[..end].fill(true);
+            }
+            start = end;
+            continue;
+        }
+        let base = scripts[start];
+        let end = (start..n).find(|&i| !mark(i, scripts) && scripts[i] != base).unwrap_or(n);
+        if !matches!(base, CR | CONTROL | UNDEFINED) {
+            if let Some(last) = (start..end).rev().find(|&i| mark(i, scripts)) {
+                marked[start..=last].fill(true);
+            }
+        }
+        start = end;
+    }
+    marked
 }
 
 /// ScriptLayout: the visual order of runs at these bidi levels (each

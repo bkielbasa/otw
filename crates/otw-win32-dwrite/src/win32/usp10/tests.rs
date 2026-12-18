@@ -65,7 +65,9 @@ fn latin_punctuation_digits_and_controls_are_items() {
 
 #[test]
 fn a_combining_mark_and_a_joiner_join_their_neighbours() {
-    assert_eq!(items_of("e\u{301}x"), [(0, LATIN, false, 0)]);
+    // (The letters after the mark are the next item: #868.)
+    assert_eq!(items_of("e\u{301}x"), [(0, LATIN, false, 0), (2, LATIN, false, 0)]);
+    assert_eq!(items_of("xe\u{301}"), [(0, LATIN, false, 0)]);
     assert_eq!(items_of("a\u{200d}b"), [(0, LATIN, false, 0)]);
 }
 
@@ -1212,6 +1214,111 @@ fn numeric_override_items_are_windows() {
     let mut wrong = Vec::new();
     for &(text, level, expected) in table {
         let got = item_places(text, Controls { control: Some(1 << 22), state: Some(level) });
+        if got != expected {
+            wrong.push(format!("{:?} level {level}: {got:?}, Windows {expected:?}", text.escape_unicode().to_string()));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), table.len(), wrong.join("\n"));
+}
+
+/// Letters with a combining mark are an item apart from the letters
+/// after them (#868, run 50362900312, `items3` lines of the mark texts):
+/// each text at a paragraph level and its items' (position, level).
+#[test]
+fn letters_with_a_mark_are_items_of_their_own_as_on_windows() {
+    let table: &[(&str, u16, &[(usize, u8)])] = &[
+        ("x\u{301}", 0, &[(0, 0)]), // x acute
+        ("x\u{301}", 1, &[(0, 2)]), // x acute
+        ("ab x\u{301} cd", 0, &[(0, 0), (3, 0), (6, 0)]), // ab x acute cd
+        ("ab x\u{301} cd", 1, &[(0, 2), (3, 2), (6, 2)]), // ab x acute cd
+        ("abx\u{301}cd", 0, &[(0, 0), (4, 0)]), // abx acute cd
+        ("abx\u{301}cd", 1, &[(0, 2), (4, 2)]), // abx acute cd
+        ("x\u{301}y", 0, &[(0, 0), (2, 0)]), // x acute y
+        ("x\u{301}y", 1, &[(0, 2), (2, 2)]), // x acute y
+        ("ab\u{301}", 0, &[(0, 0)]), // ab acute
+        ("ab\u{301}", 1, &[(0, 2)]), // ab acute
+        ("\u{e9}", 0, &[(0, 0)]), // e-acute
+        ("\u{e9}", 1, &[(0, 2)]), // e-acute
+        ("ab \u{e9} cd", 0, &[(0, 0)]), // ab e-acute cd
+        ("ab \u{e9} cd", 1, &[(0, 2)]), // ab e-acute cd
+        ("\u{436}\u{301}", 0, &[(0, 0)]), // zhe acute
+        ("\u{436}\u{301}", 1, &[(0, 2)]), // zhe acute
+        ("ab \u{436}\u{301} cd", 0, &[(0, 0), (3, 0), (6, 0)]), // ab zhe acute cd
+        ("ab \u{436}\u{301} cd", 1, &[(0, 2), (3, 2), (6, 2)]), // ab zhe acute cd
+        ("\u{3b1}\u{301}", 0, &[(0, 0)]), // alpha acute
+        ("\u{3b1}\u{301}", 1, &[(0, 2)]), // alpha acute
+        ("1\u{301}", 0, &[(0, 0)]), // 1 acute
+        ("1\u{301}", 1, &[(0, 2)]), // 1 acute
+        (" \u{301}", 0, &[(0, 0)]), // space acute
+        (" \u{301}", 1, &[(0, 2)]), // space acute
+        ("\u{301}", 0, &[(0, 0)]), // acute
+        ("\u{301}", 1, &[(0, 2)]), // acute
+        ("\u{301}a", 0, &[(0, 0), (1, 0)]), // acute a
+        ("\u{301}a", 1, &[(0, 2), (1, 2)]), // acute a
+        ("a\u{301}\u{301}b", 0, &[(0, 0), (3, 0)]), // a acute acute b
+        ("a\u{301}\u{301}b", 1, &[(0, 2), (3, 2)]), // a acute acute b
+        ("a\u{301}b\u{301}c", 0, &[(0, 0), (4, 0)]), // a acute b acute c
+        ("a\u{301}b\u{301}c", 1, &[(0, 2), (4, 2)]), // a acute b acute c
+        ("a\u{301} b\u{301}", 0, &[(0, 0)]), // a acute space b acute
+        ("a\u{301} b\u{301}", 1, &[(0, 2)]), // a acute space b acute
+        ("x\u{301} \u{5d0}", 0, &[(0, 0), (3, 1)]), // x acute space alef
+        ("x\u{301} \u{5d0}", 1, &[(0, 2), (2, 1)]), // x acute space alef
+        ("\u{5d0} x\u{301}", 0, &[(0, 1), (1, 0)]), // alef space x acute
+        ("\u{5d0} x\u{301}", 1, &[(0, 1), (2, 2)]), // alef space x acute
+        ("a\u{200d}b", 0, &[(0, 0)]), // a ZWJ b
+        ("a\u{200d}b", 1, &[(0, 2)]), // a ZWJ b
+        ("a\u{301}12", 0, &[(0, 0), (2, 0)]), // a acute 12
+        ("a\u{301}12", 1, &[(0, 2), (2, 2)]), // a acute 12
+        ("12a\u{301}", 0, &[(0, 0), (2, 0)]), // 12 a acute
+        ("12a\u{301}", 1, &[(0, 2), (2, 2)]), // 12 a acute
+        ("a.\u{301}", 0, &[(0, 0), (1, 0)]), // a dot acute
+        ("a.\u{301}", 1, &[(0, 2), (1, 2)]), // a dot acute
+        ("a\u{20dd}b", 0, &[(0, 0), (2, 0)]), // a enclosing circle b
+        ("a\u{20dd}b", 1, &[(0, 2), (2, 2)]), // a enclosing circle b
+        ("a\u{483}b", 0, &[(0, 0)]), // a titlo b
+        ("a\u{483}b", 1, &[(0, 2)]), // a titlo b
+        ("\u{436}\u{483}", 0, &[(0, 0), (1, 0)]), // zhe titlo
+        ("\u{436}\u{483}", 1, &[(0, 2), (1, 2)]), // zhe titlo
+        ("a\u{5b0}b", 0, &[(0, 0), (1, 1), (2, 0)]), // a sheva b
+        ("a\u{5b0}b", 1, &[(0, 2), (1, 1), (2, 2)]), // a sheva b
+        ("a\u{64e}b", 0, &[(0, 0), (2, 0)]), // a fatha b
+        ("a\u{64e}b", 1, &[(0, 2), (2, 2)]), // a fatha b
+        ("abcx\u{301}", 0, &[(0, 0)]), // abcx acute
+        ("abcx\u{301}", 1, &[(0, 2)]), // abcx acute
+        ("x\u{301}abc", 0, &[(0, 0), (2, 0)]), // x acute abc
+        ("x\u{301}abc", 1, &[(0, 2), (2, 2)]), // x acute abc
+        ("a b\u{301}", 0, &[(0, 0), (2, 0)]), // a space b acute
+        ("a b\u{301}", 1, &[(0, 2), (2, 2)]), // a space b acute
+        ("a\u{fe20}b", 0, &[(0, 0), (2, 0)]), // a half mark b
+        ("a\u{fe20}b", 1, &[(0, 2), (2, 2)]), // a half mark b
+        ("a\u{1dc0}b", 0, &[(0, 0), (2, 0)]), // a 1dc0 b
+        ("a\u{1dc0}b", 1, &[(0, 2), (2, 2)]), // a 1dc0 b
+        ("ab", 0, &[(0, 0)]), // ab
+        ("ab", 1, &[(0, 2)]), // ab
+        ("a b", 0, &[(0, 0)]), // a b
+        ("a b", 1, &[(0, 2)]), // a b
+        ("\u{436}", 0, &[(0, 0)]), // zhe
+        ("\u{436}", 1, &[(0, 2)]), // zhe
+        ("a\u{436}", 0, &[(0, 0), (1, 0)]), // a zhe
+        ("a\u{436}", 1, &[(0, 2), (1, 2)]), // a zhe
+        ("a\u{436}\u{301}", 0, &[(0, 0), (1, 0)]), // a zhe acute
+        ("a\u{436}\u{301}", 1, &[(0, 2), (1, 2)]), // a zhe acute
+    ];
+    // Not OTW's yet: a Cyrillic titlo and an Arabic fatha after a Latin
+    // letter (Windows: "a titlo b" one item, "zhe titlo" two, "a fatha
+    // b" the letter and the fatha one item).
+    let skipped = ["a\u{483}b", "\u{436}\u{483}", "a\u{64e}b"];
+    // Nor, in a right-to-left paragraph: a mark that starts the text or
+    // follows a digit, a space or a full stop is at level 2 with what it
+    // follows on Windows (the item reads left to right), and a Hebrew
+    // point after a Latin letter at level 1.
+    let skipped_rtl = ["1\u{301}", " \u{301}", "\u{301}", "\u{301}a", "a.\u{301}", "a\u{5b0}b"];
+    let mut wrong = Vec::new();
+    for &(text, level, expected) in table {
+        if skipped.contains(&text) || (level == 1 && skipped_rtl.contains(&text)) {
+            continue;
+        }
+        let got: Vec<(usize, u8)> = itemize_with(&w(text), &state(level)).into_iter().map(|it| (it.pos, it.analysis.level())).collect();
         if got != expected {
             wrong.push(format!("{:?} level {level}: {got:?}, Windows {expected:?}", text.escape_unicode().to_string()));
         }
