@@ -39,8 +39,14 @@
 //! stream and a sub-storage open from a storage refused when opened again,
 //! renamed or moved (STG_E_ACCESSDENIED), kept open by a stream's clone
 //! and a sub-storage's enumerator; (#721) sets OPEN.DOC's own times with
-//! SetElementTimes on its root, which stay on the host's file. Exit code:
-//! the number of failed checks.
+//! SetElementTimes on its root, which stay on the host's file; (#737)
+//! sees elements asked for without STGM_SHARE_EXCLUSIVE or with more
+//! access than their storage refused with ole32's errors; (#736) sees a
+//! sub-storage's last Release revert what was opened through it; (#738)
+//! sets TIMES.TXT's times with SetFileTime and OPEN.DOC's with
+//! StgSetTimes, read back by GetFileTime, FindFirstFile and
+//! GetFileAttributesEx and kept on the host's files. Exit code: the number
+//! of failed checks.
 
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
 const OLEPIC32_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC32.EXE");
@@ -62,12 +68,21 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             .env_remove("OTW_IDLE_EXIT")
             .output()
             .expect("otw-vm starts");
-        // (#721: the modification time SetElementTimes gave OPEN.DOC's
-        // root, 2012-02-28, on the host's file.)
-        let open_doc = std::fs::metadata(drive.join("OTW").join("OPEN.DOC")).and_then(|m| m.modified()).ok();
+        // (#721, #738: the modification time SetElementTimes, then
+        // StgSetTimes gave OPEN.DOC, and SetFileTime TIMES.TXT,
+        // 2003-04-05 06:07:08.5, on the host's files; the creation time
+        // 2001-02-03 04:05:07.1234567 where the host sets one.)
+        let metadata = |name: &str| std::fs::metadata(drive.join("OTW").join(name)).ok();
+        let (open_doc, times) = (metadata("OPEN.DOC"), metadata("TIMES.TXT"));
         let _ = std::fs::remove_dir_all(&drive);
-        let changed_at = std::time::UNIX_EPOCH + std::time::Duration::from_nanos((0x01CC_F5B0_6F0A_4800u64 - 116_444_736_000_000_000) * 100);
-        assert_eq!(open_doc, Some(changed_at), "{exe}: OPEN.DOC's modification time on the host");
+        let at = |filetime: u64| std::time::UNIX_EPOCH + std::time::Duration::from_nanos((filetime - 116_444_736_000_000_000) * 100);
+        let written = at(0x01C2_FB39_9702_1940);
+        assert_eq!(open_doc.and_then(|m| m.modified().ok()), Some(written), "{exe}: OPEN.DOC's modification time on the host");
+        assert_eq!(times.as_ref().and_then(|m| m.modified().ok()), Some(written), "{exe}: TIMES.TXT's modification time on the host");
+        let made_set = cfg!(target_os = "macos");
+        if made_set {
+            assert_eq!(times.and_then(|m| m.created().ok()), Some(at(0x01C0_8D96_7E60_7207)), "{exe}: TIMES.TXT's creation time on macOS");
+        }
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         println!("{exe}:\n{stdout}");
         for line in [
@@ -151,6 +166,18 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             "its clone open: OpenStream 0x80030005; both let go: 4 bytes, RenameElement 0".to_string(),
             "an open storage: OpenStorage 0x80030005, NULL; RenameElement 0x80030005, MoveElementTo 0x80030005; held by its enumerator: Release left references, OpenStorage 0x80030005; let go 0".to_string(),
             "SetElementTimes(NULL) on a file's root: 0; Stat's access and modification times as set, all three the file's yes; after a Commit (0) and the last Release the file's modification time as set".to_string(),
+            // #737
+            "modes: CreateStream without share exclusive 0x800300ff, deny none 0x800300ff; OpenStream deny write 0x800300ff, transacted 0x80030001, delete on release 0x80030001; OpenStorage deny write 0x80030001, priority 0x80030001; CreateStorage delete on release 0x800300ff".to_string(),
+            "a sub-storage opened to read: OpenStream to write 0x800300ff, to read 0; CreateStream 0x80030005, CreateStorage 0x80030005; a missing one to write 0x800300ff; opened to write only: CreateStream to read and write 0x80030005, OpenStorage 0x80030005".to_string(),
+            "transacted, opened to read: OpenStream to write 0, a missing one 0x80030002".to_string(),
+            // #736
+            "a sub-storage's last Release (none left): its stream's Write 0x80030102; a storage made in it: Stat 0x80030102, SetStateBits 0x80030102, its stream's Write 0x80030102, its enumerator's Next 0x80030102; opened again 0, 4 bytes kept".to_string(),
+            // #738 (a host that sets no creation time leaves it)
+            format!(
+                "SetFileTime 1, GetFileTime 1: write time as set; 0 and -1 left them 1, a negative one 0 (error 87); closed: write time as set, access time as set, creation time {}; FindFirstFile the same yes",
+                if made_set { "as set" } else { "not as set" }
+            ),
+            "StgSetTimes 0: OPEN.DOC's write time as set, Stat the same yes; on a file that is no compound file 0x80030050, on none 0x80030002".to_string(),
             "result: 0 failed".to_string(),
         ] {
             assert!(stdout.contains(&line), "{exe}: {line:?} not in\n{stdout}");

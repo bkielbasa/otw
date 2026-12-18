@@ -74,6 +74,19 @@
  * which Stat gives back and which stay past a Commit and the last
  * Release.
  *
+ * #737: an element asked for without STGM_SHARE_EXCLUSIVE, or with more
+ * access than a storage not transacted has, is refused with ole32's
+ * errors (MODES.DOC). #736: a sub-storage's last Release reverts the
+ * streams, storages and enumerators opened through it (PARENT.DOC).
+ * #738: SetFileTime sets TIMES.TXT's times, which GetFileTime,
+ * FindFirstFile and GetFileAttributesEx read back (to FAT's 2 s, 10 ms
+ * and day where the drive is FAT, as Windows' FAT driver keeps them),
+ * and StgSetTimes sets OPEN.DOC's.
+ *
+ * With an argument, what it prints goes to that file, and its files are
+ * made in that file's folder (a run on the desktop, from the Startup
+ * folder: a VM has no console to read).
+ *
  * Exit code: the number of failed checks (0: all as on Windows). */
 #define COBJMACROS
 #include <windows.h>
@@ -1702,6 +1715,32 @@ static void foreign_storages(void) {
     IStorage_Release(trans);
 }
 
+/* ── File times as a drive keeps them (#721, #738) ─────────────────── */
+
+/* Which time: as Windows' FAT driver keeps them, the write time rounded
+ * up to 2 s, the creation time down to 10 ms, the access time's day
+ * (NTFS keeps each to the 100 ns). */
+enum { WRITE_TIME, CREATION_TIME, ACCESS_TIME };
+
+static ULONGLONG ticks(const FILETIME *t) {
+    return (ULONGLONG)t->dwHighDateTime << 32 | t->dwLowDateTime;
+}
+
+/* "as set", "as FAT keeps it" or "not as set". */
+static const char *kept_as(const FILETIME *got, const FILETIME *set, int which) {
+    ULONGLONG unit = which == WRITE_TIME ? 20000000ULL : which == CREATION_TIME ? 100000ULL : 864000000000ULL;
+    ULONGLONG fat = which == WRITE_TIME ? (ticks(set) + unit - 1) / unit * unit : ticks(set) / unit * unit;
+    if (ticks(got) == ticks(set))
+        return "as set";
+    if (ticks(got) == fat)
+        return "as FAT keeps it";
+    return "not as set";
+}
+
+static int kept_ok(const char *how) {
+    return strcmp(how, "not as set") != 0;
+}
+
 /* ── #720: an element open from a storage not opened, renamed or moved
  * again; #721: SetElementTimes(NULL) on a file's root sets its times ── */
 
@@ -1796,7 +1835,10 @@ static void open_elements(void) {
     WIN32_FILE_ATTRIBUTE_DATA file;
     memset(&file, 0, sizeof file);
     GetFileAttributesExW(path, GetFileExInfoStandard, &file);
-    int as_set = CompareFileTime(&stat.mtime, &changed_at) == 0 && CompareFileTime(&stat.atime, &read_at) == 0;
+    /* (On FAT: as Windows' FAT driver keeps them.) */
+    const char *mtime_as = kept_as(&stat.mtime, &changed_at, WRITE_TIME), *atime_as = kept_as(&stat.atime, &read_at, ACCESS_TIME);
+    int as_set = kept_ok(mtime_as) && kept_ok(atime_as);
+    const char *how = !as_set ? "not as set" : strcmp(mtime_as, "as set") == 0 && strcmp(atime_as, "as set") == 0 ? "as set" : "as FAT keeps them";
     int the_files = CompareFileTime(&stat.mtime, &file.ftLastWriteTime) == 0 && CompareFileTime(&stat.atime, &file.ftLastAccessTime) == 0 &&
                     CompareFileTime(&stat.ctime, &file.ftCreationTime) == 0;
     put_stream(doc, L"More", "more", 4);
@@ -1804,15 +1846,250 @@ static void open_elements(void) {
     IStorage_Release(doc);
     memset(&file, 0, sizeof file);
     GetFileAttributesExW(path, GetFileExInfoStandard, &file);
-    int kept = CompareFileTime(&file.ftLastWriteTime, &changed_at) == 0;
+    const char *kept_how = kept_as(&file.ftLastWriteTime, &changed_at, WRITE_TIME);
+    int kept = kept_ok(kept_how);
     printf("SetElementTimes(NULL) on a file's root: %#lx; Stat's access and modification times %s, all three the file's %s; "
            "after a Commit (%#lx) and the last Release the file's modification time %s\n",
-           (unsigned long)set, as_set ? "as set" : "not as set", the_files ? "yes" : "no", (unsigned long)committed,
-           kept ? "as set" : "not as set");
+           (unsigned long)set, how, the_files ? "yes" : "no", (unsigned long)committed, kept_how);
     CHECK(set == S_OK && as_set && the_files && committed == S_OK && kept, "SetElementTimes on a file's root");
 }
 
-int main(void) {
+/* ── #737: element modes refused as ole32 refuses them ───────────────── */
+
+static void element_modes(void) {
+    WCHAR path[MAX_PATH];
+    GetFullPathNameW(L"MODES.DOC", MAX_PATH, path, NULL);
+    IStorage *doc = NULL;
+    StgCreateDocfile(path, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &doc);
+    if (!doc) {
+        CHECK(0, "StgCreateDocfile(MODES.DOC)");
+        return;
+    }
+    put_stream(doc, L"Data", "data", 4);
+    IStorage *made = NULL;
+    IStorage_CreateStorage(doc, L"Sub", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &made);
+    if (made) {
+        put_stream(made, L"Leaf", "leaf", 4);
+        IStorage_Release(made);
+    }
+    IStream *stream = NULL;
+    IStorage *storage = NULL;
+    /* Without STGM_SHARE_EXCLUSIVE; a stream deleted on release or
+     * transacted; a storage with STGM_PRIORITY. */
+    HRESULT create_shared = IStorage_CreateStream(doc, L"New", STGM_READWRITE, 0, 0, &stream);
+    HRESULT create_deny = IStorage_CreateStream(doc, L"New", STGM_READWRITE | STGM_SHARE_DENY_NONE, 0, 0, &stream);
+    HRESULT open_shared = IStorage_OpenStream(doc, L"Data", NULL, STGM_READ | STGM_SHARE_DENY_WRITE, 0, &stream);
+    HRESULT open_transacted = IStorage_OpenStream(doc, L"Data", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE | STGM_TRANSACTED, 0, &stream);
+    HRESULT open_delete = IStorage_OpenStream(doc, L"Data", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE | STGM_DELETEONRELEASE, 0, &stream);
+    HRESULT storage_shared = IStorage_OpenStorage(doc, L"Sub", NULL, STGM_READ | STGM_SHARE_DENY_WRITE, NULL, 0, &storage);
+    HRESULT storage_priority = IStorage_OpenStorage(doc, L"Sub", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE | STGM_PRIORITY, NULL, 0, &storage);
+    HRESULT storage_delete = IStorage_CreateStorage(doc, L"Other", STGM_READWRITE | STGM_SHARE_EXCLUSIVE | STGM_DELETEONRELEASE, 0, 0, &storage);
+    printf("modes: CreateStream without share exclusive %#lx, deny none %#lx; OpenStream deny write %#lx, transacted %#lx, delete on release %#lx; "
+           "OpenStorage deny write %#lx, priority %#lx; CreateStorage delete on release %#lx\n",
+           (unsigned long)create_shared, (unsigned long)create_deny, (unsigned long)open_shared, (unsigned long)open_transacted,
+           (unsigned long)open_delete, (unsigned long)storage_shared, (unsigned long)storage_priority, (unsigned long)storage_delete);
+    CHECK(create_shared == STG_E_INVALIDFLAG && create_deny == STG_E_INVALIDFLAG && open_shared == STG_E_INVALIDFLAG &&
+              open_transacted == STG_E_INVALIDFUNCTION && open_delete == STG_E_INVALIDFUNCTION && storage_shared == STG_E_INVALIDFUNCTION &&
+              storage_priority == STG_E_INVALIDFUNCTION && storage_delete == STG_E_INVALIDFLAG && !stream && !storage,
+          "element modes");
+
+    /* A sub-storage opened to read, in a storage not transacted: nothing
+     * wider from it, nothing made in it. */
+    IStorage *reading = NULL;
+    IStorage_OpenStorage(doc, L"Sub", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &reading);
+    if (!reading) {
+        CHECK(0, "OpenStorage(Sub, STGM_READ)");
+        IStorage_Release(doc);
+        return;
+    }
+    HRESULT wider_stream = IStorage_OpenStream(reading, L"Leaf", NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &stream);
+    HRESULT read_stream_ok = IStorage_OpenStream(reading, L"Leaf", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream);
+    if (stream)
+        IStream_Release(stream);
+    stream = NULL;
+    HRESULT made_stream = IStorage_CreateStream(reading, L"New", STGM_READ | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    HRESULT made_storage = IStorage_CreateStorage(reading, L"New", STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &storage);
+    HRESULT missing = IStorage_OpenStream(reading, L"None", NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &stream);
+    IStorage_Release(reading);
+    /* Opened to write only: no stream to read and write made in it. */
+    IStorage *writing = NULL;
+    IStorage_OpenStorage(doc, L"Sub", NULL, STGM_WRITE | STGM_SHARE_EXCLUSIVE, NULL, 0, &writing);
+    HRESULT wider_made = E_FAIL, wider_storage = E_FAIL;
+    if (writing) {
+        wider_made = IStorage_CreateStream(writing, L"New", STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+        wider_storage = IStorage_OpenStorage(writing, L"None", NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, NULL, 0, &storage);
+        IStorage_Release(writing);
+    }
+    printf("a sub-storage opened to read: OpenStream to write %#lx, to read %#lx; CreateStream %#lx, CreateStorage %#lx; a missing one to write %#lx; "
+           "opened to write only: CreateStream to read and write %#lx, OpenStorage %#lx\n",
+           (unsigned long)wider_stream, (unsigned long)read_stream_ok, (unsigned long)made_stream, (unsigned long)made_storage,
+           (unsigned long)missing, (unsigned long)wider_made, (unsigned long)wider_storage);
+    CHECK(wider_stream == STG_E_INVALIDFLAG && read_stream_ok == S_OK && made_stream == STG_E_ACCESSDENIED &&
+              made_storage == STG_E_ACCESSDENIED && missing == STG_E_INVALIDFLAG && wider_made == STG_E_ACCESSDENIED &&
+              wider_storage == STG_E_ACCESSDENIED,
+          "a storage's access");
+    IStorage_Release(doc);
+
+    /* Transacted, opened to read: its elements may ask for more. */
+    IStorage *transacted = NULL;
+    StgOpenStorage(path, NULL, STGM_READ | STGM_SHARE_DENY_NONE | STGM_TRANSACTED, NULL, 0, &transacted);
+    HRESULT in_transacted = E_FAIL, missing_transacted = E_FAIL;
+    if (transacted) {
+        stream = NULL;
+        in_transacted = IStorage_OpenStream(transacted, L"Data", NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &stream);
+        if (stream)
+            IStream_Release(stream);
+        missing_transacted = IStorage_OpenStream(transacted, L"None", NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &stream);
+        IStorage_Release(transacted);
+    }
+    printf("transacted, opened to read: OpenStream to write %#lx, a missing one %#lx\n", (unsigned long)in_transacted,
+           (unsigned long)missing_transacted);
+    CHECK(in_transacted == S_OK && missing_transacted == STG_E_FILENOTFOUND, "a transacted storage's access");
+}
+
+/* ── #736: a sub-storage's last Release reverts what was opened through it */
+
+static void parent_release(void) {
+    WCHAR path[MAX_PATH];
+    GetFullPathNameW(L"PARENT.DOC", MAX_PATH, path, NULL);
+    IStorage *doc = NULL, *parent = NULL, *child = NULL;
+    IStream *leaf = NULL, *deep = NULL;
+    IEnumSTATSTG *elements = NULL;
+    StgCreateDocfile(path, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &doc);
+    if (doc)
+        IStorage_CreateStorage(doc, L"Parent", STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &parent);
+    if (!parent) {
+        CHECK(0, "CreateStorage(Parent)");
+        if (doc)
+            IStorage_Release(doc);
+        return;
+    }
+    IStorage_CreateStream(parent, L"Leaf", STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &leaf);
+    IStorage_CreateStorage(parent, L"Child", STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &child);
+    if (!leaf || !child) {
+        CHECK(0, "Parent's elements");
+        return;
+    }
+    IStream_Write(leaf, "kept", 4, NULL);
+    IStorage_CreateStream(child, L"Deep", STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &deep);
+    IStorage_EnumElements(child, 0, NULL, 0, &elements);
+    ULONG left = IStorage_Release(parent);
+    HRESULT wrote = IStream_Write(leaf, "this should fail", 16, NULL);
+    STATSTG stat;
+    HRESULT stat_child = IStorage_Stat(child, &stat, STATFLAG_NONAME);
+    HRESULT bits = IStorage_SetStateBits(child, 1, 1);
+    HRESULT deep_wrote = deep ? IStream_Write(deep, "x", 1, NULL) : E_FAIL;
+    ULONG got = 0;
+    HRESULT next = elements ? IEnumSTATSTG_Next(elements, 1, &stat, &got) : E_FAIL;
+    if (elements)
+        IEnumSTATSTG_Release(elements);
+    if (deep)
+        IStream_Release(deep);
+    IStream_Release(leaf);
+    IStorage_Release(child);
+    /* Opened again from the root: as written before. */
+    parent = NULL;
+    HRESULT again = IStorage_OpenStorage(doc, L"Parent", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &parent);
+    char buffer[32];
+    long kept = parent ? read_stream(parent, L"Leaf", buffer, sizeof buffer) : -1;
+    if (parent)
+        IStorage_Release(parent);
+    IStorage_Release(doc);
+    printf("a sub-storage's last Release (%s left): its stream's Write %#lx; a storage made in it: Stat %#lx, SetStateBits %#lx, "
+           "its stream's Write %#lx, its enumerator's Next %#lx; opened again %#lx, %ld bytes kept\n",
+           left ? "references" : "none", (unsigned long)wrote, (unsigned long)stat_child, (unsigned long)bits, (unsigned long)deep_wrote,
+           (unsigned long)next, (unsigned long)again, kept);
+    CHECK(!left && wrote == STG_E_REVERTED && stat_child == STG_E_REVERTED && bits == STG_E_REVERTED && deep_wrote == STG_E_REVERTED &&
+              next == STG_E_REVERTED && again == S_OK && kept == 4,
+          "a sub-storage's last Release");
+}
+
+/* ── #738: SetFileTime and StgSetTimes ───────────────────────────────── */
+
+static const FILETIME file_made = {0x7E607207, 0x01C08D96};    /* 2001-02-03 04:05:07.1234567 */
+static const FILETIME file_read = {0x7871AB40, 0x01DD78D7};    /* 2026-11-20 10:11:12.5 */
+static const FILETIME file_written = {0x97021940, 0x01C2FB39}; /* 2003-04-05 06:07:08.5 */
+static void file_times(void) {
+    WCHAR path[MAX_PATH];
+    GetFullPathNameW(L"TIMES.TXT", MAX_PATH, path, NULL);
+    /* As an installer extracts a file: written, its times set, closed. */
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        CHECK(0, "CreateFile(TIMES.TXT)");
+        return;
+    }
+    DWORD n = 0;
+    WriteFile(file, "extracted", 9, &n, NULL);
+    BOOL set = SetFileTime(file, &file_made, &file_read, &file_written);
+    FILETIME made, read, written;
+    BOOL got = GetFileTime(file, &made, &read, &written);
+    const char *by_handle = kept_as(&written, &file_written, WRITE_TIME);
+    /* Zero and 0xFFFFFFFF'FFFFFFFF leave a time; another negative one is
+     * refused. */
+    FILETIME zero = {0, 0}, all_ones = {0xFFFFFFFF, 0xFFFFFFFF}, negative = {0, 0x80000000};
+    BOOL left = SetFileTime(file, &zero, NULL, &all_ones);
+    BOOL refused = SetFileTime(file, NULL, NULL, &negative);
+    DWORD refused_error = GetLastError();
+    CloseHandle(file);
+
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    memset(&data, 0, sizeof data);
+    GetFileAttributesExW(path, GetFileExInfoStandard, &data);
+    WIN32_FIND_DATAW found;
+    memset(&found, 0, sizeof found);
+    HANDLE search = FindFirstFileW(path, &found);
+    if (search != INVALID_HANDLE_VALUE)
+        FindClose(search);
+    const char *closed_written = kept_as(&data.ftLastWriteTime, &file_written, WRITE_TIME);
+    const char *closed_read = kept_as(&data.ftLastAccessTime, &file_read, ACCESS_TIME);
+    const char *closed_made = kept_as(&data.ftCreationTime, &file_made, CREATION_TIME);
+    int found_same = CompareFileTime(&found.ftLastWriteTime, &data.ftLastWriteTime) == 0 &&
+                     CompareFileTime(&found.ftLastAccessTime, &data.ftLastAccessTime) == 0 &&
+                     CompareFileTime(&found.ftCreationTime, &data.ftCreationTime) == 0;
+    printf("SetFileTime %d, GetFileTime %d: write time %s; 0 and -1 left them %d, a negative one %d (error %lu); closed: write time %s, "
+           "access time %s, creation time %s; FindFirstFile the same %s\n",
+           set, got, by_handle, left, refused, (unsigned long)refused_error, closed_written, closed_read, closed_made,
+           found_same ? "yes" : "no");
+    CHECK(set && got && kept_ok(by_handle) && left && !refused && refused_error == ERROR_INVALID_PARAMETER && kept_ok(closed_written) &&
+              kept_ok(closed_read) && found_same,
+          "SetFileTime");
+
+    /* StgSetTimes: a compound file's own times; not on another file. */
+    WCHAR doc[MAX_PATH], none[MAX_PATH];
+    GetFullPathNameW(L"OPEN.DOC", MAX_PATH, doc, NULL);
+    GetFullPathNameW(L"NONE.DOC", MAX_PATH, none, NULL);
+    HRESULT stg = StgSetTimes(doc, &file_made, &file_read, &file_written);
+    HRESULT not_one = StgSetTimes(path, NULL, NULL, &file_written);
+    HRESULT missing = StgSetTimes(none, NULL, NULL, &file_written);
+    memset(&data, 0, sizeof data);
+    GetFileAttributesExW(doc, GetFileExInfoStandard, &data);
+    const char *doc_written = kept_as(&data.ftLastWriteTime, &file_written, WRITE_TIME);
+    IStorage *opened = NULL;
+    STATSTG stat;
+    memset(&stat, 0, sizeof stat);
+    StgOpenStorage(doc, NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &opened);
+    if (opened) {
+        IStorage_Stat(opened, &stat, STATFLAG_NONAME);
+        IStorage_Release(opened);
+    }
+    int stat_same = CompareFileTime(&stat.mtime, &data.ftLastWriteTime) == 0;
+    printf("StgSetTimes %#lx: OPEN.DOC's write time %s, Stat the same %s; on a file that is no compound file %#lx, on none %#lx\n",
+           (unsigned long)stg, doc_written, stat_same ? "yes" : "no", (unsigned long)not_one, (unsigned long)missing);
+    CHECK(stg == S_OK && kept_ok(doc_written) && stat_same && not_one == STG_E_FILEALREADYEXISTS && missing == STG_E_FILENOTFOUND,
+          "StgSetTimes");
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1) {
+        /* Run from a shortcut: its files beside the log. */
+        char full[MAX_PATH], *name = NULL;
+        if (GetFullPathNameA(argv[1], MAX_PATH, full, &name) && name) {
+            *name = 0;
+            SetCurrentDirectoryA(full);
+        }
+        freopen(argv[1], "w", stdout);
+        setvbuf(stdout, NULL, _IONBF, 0);
+    }
     OleInitialize(NULL);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
     automation();
@@ -1826,6 +2103,9 @@ int main(void) {
     storage_elements();
     foreign_storages();
     open_elements();
+    element_modes();
+    parent_release();
+    file_times();
     printf("result: %d failed\n", failures);
     OleUninitialize();
     return failures;
