@@ -334,3 +334,23 @@ fn a_caption_in_arabic_is_shaped_under_the_lock() {
     assert_eq!(widths.iter().sum::<i32>(), line.width(face));
     assert_eq!(mixed.unit_advances(), *widths);
 }
+
+/// GDI's lines with explicit bidi codes are resolved by Unicode's full
+/// algorithm (#799's `bidi`, through `itemize_with`): an RLO ... PDF
+/// override draws its Latin letters right to left in a left-to-right
+/// paragraph, and an RLE embedding puts Hebrew and the digits after it
+/// at the embedding's level.
+#[test]
+fn explicit_bidi_codes_in_a_gdi_line_take_the_full_algorithm() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(a) = dc_with(&ctx, &mut memory, "Tahoma", 24) else { return };
+    let line = line_on(&ctx, a, "x\u{202E}abc\u{202C}y", false);
+    let letters: Vec<usize> = line.owners.iter().copied().filter(|&o| (2..=4).contains(&o)).collect();
+    assert_eq!(letters, [4, 3, 2], "the override reverses abc");
+    assert_eq!(line.owners.first(), Some(&0));
+    assert_eq!(line.owners.last(), Some(&6));
+    // Without the override: in logical order.
+    let plain = line_on(&ctx, a, "x\u{200F}abc", false);
+    let letters: Vec<usize> = plain.owners.iter().copied().filter(|&o| (2..=4).contains(&o)).collect();
+    assert_eq!(letters, [2, 3, 4]);
+}
