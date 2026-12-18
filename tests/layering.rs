@@ -149,8 +149,8 @@ fn allowed(package: &str, dependency: &str, workspace: &[String]) -> Option<bool
     None
 }
 
-/// The workspace's packages and the names of their dependencies (all
-/// kinds), from `cargo metadata --no-deps`.
+/// The workspace's packages and the names of their dependencies (but
+/// dev-dependencies), from `cargo metadata --no-deps`.
 fn workspace_dependencies() -> Vec<(String, Vec<String>)> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let output = std::process::Command::new(&cargo)
@@ -164,7 +164,16 @@ fn workspace_dependencies() -> Vec<(String, Vec<String>)> {
         .array()
         .iter()
         .map(|p| {
-            let deps = p.get("dependencies").array().iter().map(|d| d.get("name").string().to_owned()).collect();
+            // A dev-dependency is not built into the crate: a family's unit
+            // tests may bring a family beside it (comctl's bring Uniscribe,
+            // to see the kerning of a label, #866).
+            let deps = p
+                .get("dependencies")
+                .array()
+                .iter()
+                .filter(|d| d.get("kind").string() != "dev")
+                .map(|d| d.get("name").string().to_owned())
+                .collect();
             (p.get("name").string().to_owned(), deps)
         })
         .collect()
