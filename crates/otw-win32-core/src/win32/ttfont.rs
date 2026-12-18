@@ -1278,6 +1278,15 @@ pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, attrs:
         let what = if indices { format!("glyphs {glyphs:?}") } else { format!("text {:?}", String::from_utf16_lossy(glyphs)) };
         eprintln!("[gdi] ExtTextOut {what} hdc={hdc:#x} at ({x},{y}) opts={options:#x} face={:?} ppem={}", run.font.face.full_name, run.font.ppem);
     }
+    draw_run(ctx, memory, hdc, options, rect, &run)
+}
+
+/// A run laid out on a DC (`layout_linked`) drawn as ExtTextOut draws
+/// it: ETO_OPAQUE's rectangle or an OPAQUE background's cell, the
+/// glyphs clipped to the rectangle with ETO_CLIPPED, smoothed in the
+/// DC's text colour, underline and strikeout; the current position
+/// moved with TA_UPDATECP. Uniscribe draws its glyph runs so (#718).
+pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, options: u32, rect: Option<crate::win32::gfx::Rect>, run: &Run) -> u32 {
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let (ox, oy) = dctx.origin;
         if let Some(r) = rect.filter(|_| options & ETO_OPAQUE != 0) {
