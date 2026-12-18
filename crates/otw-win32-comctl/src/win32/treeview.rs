@@ -2677,4 +2677,304 @@ mod tests {
         program.send(0x1101, 0, TVI_ROOT);
         assert_eq!(width(), 200, "emptied");
     }
+
+    /// "NAME(CHILD CHILD(...)) NAME": the items from `first` on, depth
+    /// first, read as TVSORT.EXE reads them (TVM_GETNEXTITEM and
+    /// TVM_GETITEMA's texts, a callback's asked of the parent).
+    fn shape(program: &mut Program, first: u32) -> String {
+        let mut out = String::new();
+        let mut item = first;
+        while item != 0 {
+            if item != first {
+                out.push(' ');
+            }
+            out.push_str(&program.get(item, TVIF_TEXT, false).0);
+            let child = program.send(0x110A, 4, item);
+            if child != 0 {
+                out.push_str(&format!("({})", shape(program, child)));
+            }
+            item = program.send(0x110A, 1, item);
+        }
+        out
+    }
+
+    fn whole(program: &mut Program) -> String {
+        let root = program.send(0x110A, 0, 0);
+        shape(program, root)
+    }
+
+    ::std::thread_local! {
+        /// The calls of a comparison function that answers by a counter.
+        static COUNTED: core::cell::Cell<i32> = const { core::cell::Cell::new(0) };
+    }
+
+    /// What TVSORT.EXE and TVSORT32.EXE (scripts/guests/tvsort.c, #724)
+    /// print of their first tree, line by line as on Windows (the
+    /// comments quote them): "Fruit" with "pear", "Apple", "banana" ("z",
+    /// "a"), "apple", "0", "cherry", then "Animals" with "cat", each
+    /// lParam a key (above 4 GiB in the 64-bit program); banana selected.
+    /// TVM_SORTCHILDREN, TVI_SORT, TVM_SORTCHILDRENCB down and up, the
+    /// caret staying on banana, whose label is in the fifth row and
+    /// cherry's in the eighth, where a click selects cherry. Both
+    /// layouts.
+    #[test]
+    fn tvsorts_tree_sorts_as_on_windows() {
+        for ptr_size in [4u32, 8] {
+            let high: u64 = if ptr_size == 8 { 1 << 40 } else { 0 };
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            let fruit = program.insert(TVI_ROOT, TVI_LAST, "Fruit", high);
+            let items: Vec<u32> = [("pear", 6), ("Apple", 2), ("banana", 3), ("apple", 1), ("0", 7), ("cherry", 4)].into_iter().map(|(name, key)| program.insert(fruit, TVI_LAST, name, high | key)).collect();
+            let (banana, cherry) = (items[2], items[5]);
+            program.insert(banana, TVI_LAST, "z", high | 2);
+            program.insert(banana, TVI_LAST, "a", high | 1);
+            let animals = program.insert(TVI_ROOT, TVI_LAST, "Animals", high);
+            program.insert(animals, TVI_LAST, "cat", high);
+            program.send(0x1102, 2, fruit);
+            program.send(0x1102, 2, banana);
+            program.send(0x110B, 9, banana);
+            let caret = |program: &mut Program| program.send(0x110A, 9, 0);
+            assert_eq!(whole(&mut program), "Fruit(pear Apple banana(z a) apple 0 cherry) Animals(cat)", "{ptr_size}: before");
+            // "children 1: ...": lstrcmpiW, stable, banana's children
+            // kept though fRecurse is TRUE; "caret banana".
+            assert_eq!(program.send(0x1113, 1, fruit), 1, "{ptr_size}");
+            assert_eq!(whole(&mut program), "Fruit(0 Apple apple banana(z a) cherry pear) Animals(cat)", "{ptr_size}: children");
+            assert_eq!(caret(&mut program), banana, "{ptr_size}: caret banana");
+            // "roots 1: ...", "leaf 0".
+            assert_eq!(program.send(0x1113, 0, TVI_ROOT), 1, "{ptr_size}");
+            assert_eq!(whole(&mut program), "Animals(cat) Fruit(0 Apple apple banana(z a) cherry pear)", "{ptr_size}: roots");
+            assert_eq!(program.send(0x1113, 0, cherry), 0, "{ptr_size}: leaf");
+            // "tvisort ...": lstrcmpW, "apple" before "Apple".
+            program.insert(fruit, TVI_SORT, "kiwi", high | 5);
+            program.insert(fruit, TVI_SORT, "apple", high | 8);
+            assert_eq!(whole(&mut program), "Animals(cat) Fruit(0 apple Apple apple banana(z a) cherry kiwi pear)", "{ptr_size}: tvisort");
+            // "cb 0 1: ..." by the keys down, then up; no lParam or
+            // lParamSort cut (the guest's BAD count 0).
+            program.answer = |a, b, way| {
+                let w = if way & 0xFFFF == 1 { 1 } else { -1 };
+                w * ((a & 0xFFFF) as i32 - (b & 0xFFFF) as i32)
+            };
+            for (way, expected) in [(0xFFFF, "Animals(cat) Fruit(apple 0 pear kiwi cherry banana(z a) Apple apple)"), (1, "Animals(cat) Fruit(apple Apple banana(z a) cherry kiwi pear 0 apple)")] {
+                program.calls.clear();
+                assert_eq!(program.sort_cb(fruit, high | way), 1, "{ptr_size}");
+                assert!(!program.calls.is_empty());
+                let bad = program.calls.iter().filter(|&&(a, b, sort)| a & !0xFFFF != high || b & !0xFFFF != high || sort != high | way).count();
+                assert_eq!(bad, 0, "{ptr_size}: {:x?}", program.calls);
+                assert_eq!(whole(&mut program), expected, "{ptr_size}: cb {way:x}");
+            }
+            assert_eq!(caret(&mut program), banana, "{ptr_size}: caret banana still");
+            // "at banana X Y", "at cherry X Y": the fifth and the eighth
+            // rows, 16 high; the click on cherry's label: "selected
+            // cherry".
+            let label = |program: &mut Program, item: u32| {
+                let rect = 0x1_6000;
+                program.write_ptr(rect, u64::from(item));
+                assert_eq!(program.send(0x1104, 1, rect), 1);
+                crate::win32::gdi::read_rect(program, rect).unwrap()
+            };
+            let (b, c) = (label(&mut program, banana), label(&mut program, cherry));
+            assert_eq!(((b.top + b.bottom) / 2, (c.top + c.bottom) / 2), (4 * 16 + 8, 7 * 16 + 8), "{ptr_size}");
+            let point = ((c.left + c.right) / 2) as u32 | (((c.top + c.bottom) / 2) as u32) << 16;
+            program.send(0x0201, 0, point);
+            program.send(0x0202, 0, point);
+            assert_eq!(caret(&mut program), cherry, "{ptr_size}: selected cherry");
+            assert_eq!(whole(&mut program), "Animals(cat) Fruit(apple Apple banana(z a) cherry kiwi pear 0 apple)", "{ptr_size}: final");
+        }
+    }
+
+    /// TVSORT's hidden tree (scripts/guests/tvsort.c, #724, #759), 100 x
+    /// 100: "p" with 20 children, keys 0..19, sorted by functions that
+    /// do not order: "always 1 20 190", "random 1 20 190" (a running
+    /// counter), "nested 1 0 21" (a sort from inside fails, the outer one
+    /// goes on), "deleting 0 20" (a child deleted meanwhile); then
+    /// "chaosclient W W W CX": its client width collapsed, expanded (the
+    /// scroll bar at once) and collapsed again. Both layouts.
+    #[test]
+    fn tvsorts_hidden_tree_survives_its_callbacks_as_on_windows() {
+        for ptr_size in [4u32, 8] {
+            let high: u64 = if ptr_size == 8 { 1 << 40 } else { 0 };
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            let hwnd = program.hwnd;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(hwnd).unwrap();
+                (window.width, window.height) = (100, 100);
+            }
+            let parent = program.insert(TVI_ROOT, TVI_LAST, "p", high);
+            for key in 0..20 {
+                program.insert(parent, TVI_LAST, "x", high | key);
+            }
+            let count_and_sum = |program: &mut Program| {
+                let (mut count, mut sum, mut item) = (0, 0, program.send(0x110A, 4, parent));
+                while item != 0 {
+                    count += 1;
+                    sum += with_tree(&ctx, hwnd, |tree| tree.items[&item].lparam) & 0xFFFF;
+                    item = program.send(0x110A, 1, item);
+                }
+                (count, sum)
+            };
+            program.answer = |_, _, _| 1;
+            assert_eq!(program.sort_cb(parent, 0), 1, "{ptr_size}: always");
+            assert_eq!(count_and_sum(&mut program), (20, 190), "{ptr_size}: always");
+            COUNTED.with(|c| c.set(0));
+            program.answer = |_, _, _| {
+                COUNTED.with(|c| {
+                    c.set(c.get() + 1);
+                    c.get() % 3 - 1
+                })
+            };
+            assert_eq!(program.sort_cb(parent, 0), 1, "{ptr_size}: random");
+            assert_eq!(count_and_sum(&mut program), (20, 190), "{ptr_size}: random");
+            program.answer = |a, b, _| (a & 0xFFFF) as i32 - (b & 0xFFFF) as i32;
+            program.calls.clear();
+            (program.meanwhile_at, program.meanwhile) = (1, Meanwhile::SortAgain(parent));
+            assert_eq!(program.sort_cb(parent, 0), 1, "{ptr_size}: nested");
+            assert_eq!((program.inner, program.send(0x1105, 0, 0)), (Some(0), 21), "{ptr_size}: nested");
+            program.calls.clear();
+            let first = program.send(0x110A, 4, parent);
+            (program.meanwhile_at, program.meanwhile) = (3, Meanwhile::Delete(first));
+            assert_eq!(program.sort_cb(parent, 0), 0, "{ptr_size}: deleting");
+            assert_eq!(program.send(0x1105, 0, 0), 20, "{ptr_size}: deleting");
+            let mut widths = vec![client_size(&ctx, hwnd).0];
+            for how in [2, 1] {
+                program.send(0x1102, how, parent);
+                widths.push(client_size(&ctx, hwnd).0);
+            }
+            assert_eq!(widths, [100, 100 - user::SCROLL_SIZE, 100], "{ptr_size}: chaosclient");
+            assert!(user::SCROLL_SIZE > 0);
+        }
+    }
+
+    /// TVSORT's second tree (scripts/guests/tvsort.c, #733), whose texts
+    /// are all the parent's (LPSTR_TEXTCALLBACK, TVN_GETDISPINFOA by the
+    /// lParams): "Birds" (cChildren I_CHILDRENCALLBACK, answered 1),
+    /// "Mammals" (expanded: "zebra", "lion", "Kangaroo") and "Fish"
+    /// (answered with TVIF_DI_SETITEM). The comments quote the guest's
+    /// lines. Both layouts.
+    #[test]
+    fn tvsorts_callback_tree_sorts_by_its_parents_texts_as_on_windows() {
+        for ptr_size in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            program.parented(false);
+            let hwnd = program.hwnd;
+            // The guest's insert_cb: the text a callback, the lParam the
+            // key, cChildren the parent's too when asked.
+            let insert_cb = |program: &mut Program, parent: u32, after: u32, text: &'static str, key: u64, children: Option<i32>, keep: bool| {
+                let next = with_tree(&ctx, hwnd, |tree| tree.next);
+                program.answers.insert(next, (text, 0, children.unwrap_or(0), keep));
+                let block = 0x1_0000;
+                program.write_bytes(block, &[0; 0x80]);
+                program.write_ptr(block, u64::from(parent));
+                program.write_ptr(block + ptr_size, u64::from(after));
+                let item = View::new(program, &TVITEM, block + 2 * ptr_size);
+                item.set(program, 0, TVIF_TEXT | TVIF_PARAM | if children.is_some() { TVIF_CHILDREN } else { 0 });
+                item.set_wide(program, 4, u64::MAX >> (64 - 8 * ptr_size));
+                item.set(program, 8, if children.is_some() { I_CALLBACK as u32 } else { 0 });
+                item.set_wide(program, 9, key);
+                assert_eq!(program.send(0x1100, 0, block), next);
+                next
+            };
+            let birds = insert_cb(&mut program, TVI_ROOT, TVI_LAST, "Birds", 0, Some(1), false);
+            let mammals = insert_cb(&mut program, TVI_ROOT, TVI_LAST, "Mammals", 1, None, false);
+            for (key, name) in [(2, "zebra"), (3, "lion"), (4, "Kangaroo")] {
+                insert_cb(&mut program, mammals, TVI_LAST, name, key, None, false);
+            }
+            let fish = insert_cb(&mut program, TVI_ROOT, TVI_LAST, "Fish", 5, None, true);
+            program.send(0x1102, 2, mammals);
+            assert_eq!(whole(&mut program), "Birds Mammals(zebra lion Kangaroo) Fish", "{ptr_size}: cbbefore");
+            // "cbchildren 1: ...", "cbtvisort ...".
+            assert_eq!(program.send(0x1113, 0, mammals), 1, "{ptr_size}");
+            assert_eq!(whole(&mut program), "Birds Mammals(Kangaroo lion zebra) Fish", "{ptr_size}: cbchildren");
+            let koala = insert_cb(&mut program, mammals, TVI_SORT, "koala", 6, None, false);
+            assert_eq!(whole(&mut program), "Birds Mammals(Kangaroo koala lion zebra) Fish", "{ptr_size}: cbtvisort");
+            // "cbkids 1": Birds' cChildren, the parent's answer.
+            assert_eq!(program.get(birds, TVIF_CHILDREN, false).2, 1, "{ptr_size}: cbkids");
+            // Birds' label clicked ("cbselected Birds"), then "k" and
+            // "ko" typed: Kangaroo, koala.
+            let rect = 0x1_6000;
+            program.write_ptr(rect, u64::from(birds));
+            assert_eq!(program.send(0x1104, 1, rect), 1);
+            let r = crate::win32::gdi::read_rect(&mut program, rect).unwrap();
+            assert_eq!((r.top + r.bottom) / 2, 8, "{ptr_size}: Birds in the first row");
+            let point = ((r.left + r.right) / 2) as u32 | 8 << 16;
+            program.send(0x0201, 0, point);
+            program.send(0x0202, 0, point);
+            let caret = |program: &mut Program| program.send(0x110A, 9, 0);
+            assert_eq!(caret(&mut program), birds, "{ptr_size}: cbselected Birds");
+            letter_key(&ctx, &mut program, hwnd, u32::from(b'k'), 1000);
+            let kangaroo = program.send(0x110A, 4, mammals);
+            assert_eq!(caret(&mut program), kangaroo, "{ptr_size}: cbselected Kangaroo");
+            letter_key(&ctx, &mut program, hwnd, u32::from(b'o'), 1100);
+            assert_eq!(caret(&mut program), koala, "{ptr_size}: cbselected koala");
+            program.send(user::WM_PAINT, 0, 0);
+            assert_eq!(whole(&mut program), "Birds Mammals(Kangaroo koala lion zebra) Fish", "{ptr_size}: cbfinal");
+            // "fish 1": asked once, its answer kept.
+            assert_eq!(program.asked.iter().filter(|a| a.1 == fish).count(), 1, "{ptr_size}: fish");
+        }
+    }
+
+    /// TVSORT's third tree (scripts/guests/tvsort.c, #746, #754, #755):
+    /// "Night" (expanded: "owl", "moon") and "Day" ("sun"). "colors -1
+    /// -1 4202512 4202512 -1 -1 -1 65535 65535 -1 0 0 255": the
+    /// background's and the text's GET, SET (the old one back), GET, SET
+    /// -1, GET, then the insertion mark's GET, SET, GET; "marks 1 1":
+    /// TVM_SETINSERTMARK before Day, and moon the drop target. Painted
+    /// unfocused without TVS_SHOWSELALWAYS: dark blue behind the rows,
+    /// the labels yellow, owl's selection hidden, moon highlighted, the
+    /// red mark at the top of Day's row. Both layouts.
+    #[test]
+    fn tvsorts_coloured_tree_answers_and_paints_as_on_windows() {
+        for ptr_size in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, ptr_size);
+            program.parented(false);
+            {
+                let gui = &mut ctx.shared.borrow_mut().gui;
+                let tree = gui.window_mut(program.hwnd).unwrap();
+                // WS_CHILD | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT.
+                (tree.style, tree.visible) = (0x4000_0000 | 0x7, true);
+                gui.window_mut(PARENT).unwrap().visible = true;
+            }
+            let night = program.insert(TVI_ROOT, TVI_LAST, "Night", 0);
+            let owl = program.insert(night, TVI_LAST, "owl", 0);
+            let moon = program.insert(night, TVI_LAST, "moon", 0);
+            let day = program.insert(TVI_ROOT, TVI_LAST, "Day", 0);
+            program.insert(day, TVI_LAST, "sun", 0);
+            program.send(0x1102, 2, night);
+            let mut seen = Vec::new();
+            for (get, set, colour) in [(0x111F, 0x111D, 0x40_2010), (0x1120, 0x111E, 0x00_FFFF)] {
+                for (msg, lparam) in [(get, 0), (set, colour), (get, 0), (set, u32::MAX), (get, 0)] {
+                    seen.push(program.send(msg, 0, lparam) as i32);
+                }
+            }
+            for (msg, lparam) in [(0x1126, 0), (0x1125, 0xFF), (0x1126, 0)] {
+                seen.push(program.send(msg, 0, lparam) as i32);
+            }
+            assert_eq!(seen, [-1, -1, 4202512, 4202512, -1, -1, -1, 65535, 65535, -1, 0, 0, 255], "{ptr_size}: colors");
+            program.send(0x111D, 0, 0x40_2010);
+            program.send(0x111E, 0, 0x00_FFFF);
+            program.send(0x110B, 9, owl);
+            program.send(0x110B, 8, moon);
+            assert_eq!((program.send(0x111A, 0, day), program.send(0x110A, 8, 0) == moon), (1, true), "{ptr_size}: marks 1 1");
+            // As the screenshot showed it (0xRRGGBB: COLORREF 0x402010 is
+            // the dark blue 0x102040, 0x00FFFF the yellow 0xFFFF00).
+            let s = paint_of(&mut program);
+            let (back, text, line, red) = (0x10_2040, 0xFF_FF00, crate::win32::gdi::sys_color(17), 0xFF_0000);
+            assert_eq!((at(&s, 150, 70), at(&s, 190, 199)), (back, back), "{ptr_size}: the background");
+            assert_eq!((at(&s, 5, 6), at(&s, 6, 7), at(&s, 7, 10), at(&s, 11, 10), at(&s, 9, 8)), (line, back, text, text, back), "{ptr_size}: Night's button, a yellow minus");
+            assert_eq!((at(&s, 5, 54), at(&s, 9, 56), at(&s, 7, 58), at(&s, 6, 55)), (line, text, text, back), "{ptr_size}: Day's button, a yellow plus");
+            assert_eq!((at(&s, 9, 16), at(&s, 9, 17)), (line, back), "{ptr_size}: the dotted line");
+            for (name, x, y) in [("Night", 19, 0), ("owl", 38, 16), ("Day", 19, 48)] {
+                assert!(count_in(&s, (x, y, x + 40, y + 16), text) > 10, "{ptr_size}: {name}'s label in yellow");
+                assert_eq!(count_in(&s, (x, y, x + 40, y + 16), 0), 0, "{ptr_size}: {name}'s label not black");
+            }
+            let (face, highlight) = (crate::win32::gdi::sys_color(15), crate::win32::gdi::sys_color(13));
+            assert_eq!(count_in(&s, (38, 16, 78, 32), face) + count_in(&s, (38, 16, 78, 32), highlight), 0, "{ptr_size}: owl's selection hidden");
+            assert!(count_in(&s, (38, 32, 68, 48), highlight) > 100, "{ptr_size}: moon highlighted");
+            assert!(count_in(&s, (15, 48, 60, 50), red) > 40, "{ptr_size}: the insertion mark before Day");
+            assert_eq!(count_in(&s, (30, 53, 60, 64), red), 0, "{ptr_size}: only there");
+        }
+    }
 }

@@ -24,7 +24,7 @@
  *   INNER is FALSE), "deleting R N" (a child deleted meanwhile: FALSE);
  *   SUM is the keys' sum, 190 while no child is lost;
  * - "at NAME X Y": where on the screen banana's and cherry's labels are
- *   (TVM_GETITEMRECT), for the test to look and click;
+ *   (TVM_GETITEMRECT), for whoever drives it to look and click;
  * - "selected NAME" on TVN_SELCHANGED.
  * Beside it, at (300, 0), 300 x 270, a tree whose items' texts are all
  * LPSTR_TEXTCALLBACK, given in TVN_GETDISPINFOA by their lParams (#733):
@@ -34,7 +34,7 @@
  * - "cbbefore TREE", "cbchildren R: TREE" after TVM_SORTCHILDREN of
  *   Mammals (by the parent's texts), "cbtvisort TREE" after "koala"
  *   inserted with TVI_SORT; "cbkids N": Birds' cChildren (TVM_GETITEM);
- * - "at NAME X Y" for Birds, where the test clicks; "cbselected NAME"
+ * - "at NAME X Y" for Birds, where to click; "cbselected NAME"
  *   on its TVN_SELCHANGED (typing "ko" there selects koala);
  * - at the end "cbfinal TREE" and "fish N": how often Fish was asked.
  * Below them, at (0, 280), 300 x 200, a tree in its own colours (#746):
@@ -50,7 +50,10 @@
  * (#755): "marks R DROP". The hidden tree's client width, its 20
  * children collapsed, expanded, collapsed, then SM_CXVSCROLL:
  * "chaosclient W W W CX" (#759).
- * Escape closes it: "final TREE". */
+ * Escape closes it: "final TREE".
+ *
+ * What it writes on Windows is held by unit tests of OTW's tree view
+ * (crates/otw-win32-comctl/src/win32/treeview.rs, the tvsorts_ tests). */
 #include "win.h"
 
 typedef struct { HWND hwndFrom; UINT_PTR idFrom; UINT code; } NMHDR;
