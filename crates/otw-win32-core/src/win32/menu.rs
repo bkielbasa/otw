@@ -1475,6 +1475,21 @@ fn translate_accelerator(
     0
 }
 
+/// ModifyMenu's new item for `old`: without MF_POPUP, an item that opens a
+/// submenu keeps it, as Windows changes only the text, type, state and ID
+/// (it sets the item as SetMenuItemInfo does, without MIIM_SUBMENU: Wine's
+/// MENU_mnu2mnuii). Notepad++ names its menu bar's entries in its
+/// language so, `ModifyMenuW(bar, i, MF_BYPOSITION, 0, name)`: replaced
+/// whole, its menus opened nothing (#771).
+fn keep_submenu(old: &MenuItem, mut new: MenuItem) -> MenuItem {
+    if new.flags & MF_POPUP == 0 && old.submenu != 0 {
+        new.submenu = old.submenu;
+        new.flags |= MF_POPUP;
+        new.id = 0;
+    }
+    new
+}
+
 // ── Item text in and out ─────────────────────────────────────────────────
 
 /// A string a menu function was given: UTF-16 from a W function, else as
@@ -1930,7 +1945,8 @@ pub fn dispatch(
                     return ok(0);
                 };
                 let mut shared = ctx.shared.borrow_mut();
-                shared.gui.menus.get_mut(&target).unwrap().items[index] = item;
+                let slot = &mut shared.gui.menus.get_mut(&target).unwrap().items[index];
+                *slot = keep_submenu(slot, item);
                 shared.gui.mark_dirty();
                 return ok(1);
             }
@@ -2239,6 +2255,18 @@ mod unicode_text {
         write_wide(&mut memory, 0x18400, &units("Ędycja ✓"), true);
         assert_eq!(call(&ctx, &mut memory, "ModifyMenuW", &[menu, 3, 0, 3, 0x18400], true), 1);
         assert_eq!(string_w(&ctx, &mut memory, menu, 3, 0).1, units("Ędycja ✓"));
+        // ModifyMenuW of a popup's item without MF_POPUP (Notepad++ naming
+        // its menu bar in its language): the text changes, the submenu
+        // stays.
+        let bar = call(&ctx, &mut memory, "CreateMenu", &[], true);
+        write_wide(&mut memory, 0x18500, &units("&File"), true);
+        assert_eq!(call(&ctx, &mut memory, "AppendMenuW", &[bar, super::MF_POPUP, menu, 0x18500], true), 1);
+        write_wide(&mut memory, 0x18600, &units("ファイル(&F)"), true);
+        assert_eq!(call(&ctx, &mut memory, "ModifyMenuW", &[bar, 0, 0x400, 0, 0x18600], true), 1);
+        assert_eq!(string_w(&ctx, &mut memory, bar, 0, 0x400).1, units("ファイル(&F)"));
+        assert_eq!(call(&ctx, &mut memory, "GetSubMenu", &[bar, 0], true), menu, "the submenu kept");
+        assert_eq!(call(&ctx, &mut memory, "GetMenuState", &[bar, 0, 0x400], true) & super::MF_POPUP, super::MF_POPUP);
+        assert_eq!(string_w(&ctx, &mut memory, bar, 3, 0).1, units("Ędycja ✓"), "its items found through it");
     }
 
     #[test]
