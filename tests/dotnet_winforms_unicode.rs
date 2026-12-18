@@ -88,9 +88,23 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "120");
     let shot = drive.join("unicode.ppm");
-    // #729: then the pointer rests on the tree, whose ToolTip shows.
+    // #757: the pointer rests on the ToolStrip's button, whose tip
+    // WinForms shows after WM_MOUSEHOVER; #729: then on the tree, whose
+    // ToolTip shows; #751: then on the raw flat toolbar's first button,
+    // which is hot.
+    let strip_shot = drive.join("strip-tip.ppm");
     let tip_shot = drive.join("tip.ppm");
-    std::env::set_var("OTW_INPUT", format!("f OTW 300; t 4; s {}; {}; k 27; t 30", shot.display(), tooltip::hover(TREE_POINT, &tip_shot)));
+    let hot_shot = drive.join("hot.ppm");
+    std::env::set_var(
+        "OTW_INPUT",
+        format!(
+            "f OTW 300; t 4; s {}; {}; {}; {}; k 27; t 30",
+            shot.display(),
+            tooltip::hover(STRIP_POINT, &strip_shot),
+            tooltip::hover(TREE_POINT, &tip_shot),
+            tooltip::hover(TOOL_POINT, &hot_shot)
+        ),
+    );
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
     let program = format!("C:\\{APP}\\{APP}.exe");
@@ -102,6 +116,8 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
         let _ = fs::create_dir_all(&keep);
         let _ = fs::copy(&shot, Path::new(&keep).join("unicode.ppm"));
         let _ = fs::copy(&tip_shot, Path::new(&keep).join("unicode-tip.ppm"));
+        let _ = fs::copy(&strip_shot, Path::new(&keep).join("unicode-strip-tip.ppm"));
+        let _ = fs::copy(&hot_shot, Path::new(&keep).join("unicode-hot.ppm"));
         let _ = fs::write(Path::new(&keep).join("unicode-report.txt"), &report);
     }
     assert!(!report.contains("exception"), "{report}");
@@ -125,7 +141,29 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     assert!(shown.iter().any(|t| t == "Żółw ąę 😀 漢字.txt"), "{shown:?}\n{report}");
     let count = tooltip::infobk_below(&tip_shot, TREE_POINT);
     assert!(count > 200, "the tip's background below the pointer ({count} pixels)\n{report}");
+    // #757: the ToolStrip button's tip, shown after WM_MOUSEHOVER (a
+    // cursor's height below the pointer, as WinForms places it). Before,
+    // its hover timer took SPI_GETMOUSEHOVERTIME's 0 and WinForms showed
+    // "Value '0' is not a valid value for Interval".
+    let count = tooltip::infobk_below(&strip_shot, STRIP_POINT);
+    assert!(count > 200, "the ToolStrip button's tip ({count} pixels)\n{report}");
+    // #751: the raw flat toolbar's first button is hot under the pointer
+    // (the theme's hot look: it changed from before the hover), the
+    // second not.
+    let (width, before) = tooltip::ppm_pixels(&fs::read(&shot).unwrap());
+    let (_, after) = tooltip::ppm_pixels(&fs::read(&hot_shot).unwrap());
+    let changed = |x0: i32, x1: i32| (TOOL_POINT.1 - 10..TOOL_POINT.1 + 10).flat_map(|y| (x0..x1).map(move |x| (y * width + x) as usize)).filter(|&i| before[i] != after[i]).count();
+    let (first, second) = (changed(TOOL_POINT.0 - 30, TOOL_POINT.0 + 30), changed(TOOL_POINT.0 + 90, TOOL_POINT.0 + 200));
+    assert!(first > 300 && second == 0, "the hot button ({first} pixels changed, {second} beside it)\n{report}");
 }
+
+/// Where the pointer rests on the ToolStrip's button (the strip along the
+/// top of the form's client area, at (44, 62)).
+const STRIP_POINT: (i32, i32) = (80, 74);
+
+/// Where the pointer rests on the raw toolbar's first button (its panel
+/// at (54, 342) on the screen, the toolbar at its top).
+const TOOL_POINT: (i32, i32) = (94, 354);
 
 /// Where the pointer rests on the tree (the screen point; the form at
 /// (40, 40), the tree at (10, 40) in its client area, 200 x 120).
