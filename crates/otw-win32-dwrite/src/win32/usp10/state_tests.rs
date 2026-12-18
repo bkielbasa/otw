@@ -2,7 +2,8 @@
 //! overrides, isolates, directional marks), SCRIPT_CONTROL's
 //! fNeutralOverride, fNumericOverride, fInvertPreBoundDir,
 //! fInvertPostBoundDir and fLinkStringBefore/After, ScriptStringAnalyse's
-//! pbInClass, SSA_METAFILE, SSA_GCP and SSA_LAYOUTRTL, SCRIPT_STATE's
+//! pbInClass, SSA_METAFILE, SSA_GCP and SSA_LAYOUTRTL (#805: a mirrored
+//! DC's paragraph and drawing), SCRIPT_STATE's
 //! fInhibitSymSwap, fCharShape, fInhibitLigate and fDisplayZWG in
 //! ScriptShape, ScriptBreak's SCRIPT_ANALYSIS, and the item chain on a
 //! raster font's DC: what the USP10 guest (scripts/guests/usp10.c) saw,
@@ -326,7 +327,9 @@ fn ssa_metafile_writes_the_items_as_textoutw_draws_them() {
 }
 
 #[test]
-fn ssa_gcp_and_ssa_layoutrtl_change_nothing_on_an_unmirrored_dc() {
+fn ssa_gcp_and_ssa_layoutrtl_leave_left_to_right_text_as_it_is() {
+    // (SSA_LAYOUTRTL makes the paragraph right to left, #805: Latin
+    // letters alone are drawn as they were.)
     if !segoe_present() {
         return;
     }
@@ -339,6 +342,66 @@ fn ssa_gcp_and_ssa_layoutrtl_change_nothing_on_an_unmirrored_dc() {
     assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[plain, 4, 8, 0, 0, 0, 0, 0]), S_OK);
     assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[flagged, 4, 8, 0, 0, 0, 0, 0]), S_OK);
     assert_eq!(pixels(&ctx, &mut memory, a), pixels(&ctx, &mut memory, b));
+}
+
+#[test]
+fn a_mirrored_layout_turns_ssa_rtls_meaning_round() {
+    // #805: "SSA_RTL ... in combination with the layout of the device
+    // context": right to left is a mirrored DC's own direction.
+    assert_eq!(paragraph_level(0, false), 0);
+    assert_eq!(paragraph_level(SSA_RTL, false), 1);
+    assert_eq!(paragraph_level(SSA_LAYOUTRTL, false), 1);
+    assert_eq!(paragraph_level(SSA_LAYOUTRTL | SSA_RTL, false), 0);
+    assert_eq!(paragraph_level(0, true), 1, "the DC's LAYOUT_RTL");
+    assert_eq!(paragraph_level(SSA_RTL, true), 0);
+    assert_eq!(paragraph_level(SSA_LAYOUTRTL, true), 1, "the flag and the DC say one thing");
+    // A part of a string 100 wide drawn from 20: 10 from its visual left
+    // and 30 wide.
+    assert_eq!(part_left(false, 20, 100, 10, 30), 30);
+    assert_eq!(part_left(true, 20, 100, 10, 30), 80, "logical [80, 110): the mirrored DC shows it 10 from the left");
+}
+
+#[test]
+fn ssa_layoutrtl_orders_mixed_text_as_ssa_rtl_does() {
+    if !segoe_present() {
+        return;
+    }
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let len = put_text(&mut memory, 0x1000, "ab \u{5d0}\u{5d1}");
+    let drawn = |memory: &mut Sparse, flags: u32| {
+        let hdc = dc(&ctx, memory, "Segoe UI");
+        let ssa = analyse(&ctx, memory, hdc, len, flags, 0);
+        assert_eq!(usp(&ctx, memory, "ScriptStringOut", &[ssa, 4, 8, 0, 0, 0, 0, 0]), S_OK);
+        pixels(&ctx, memory, hdc)
+    };
+    let (plain, rtl, layout, both) = (drawn(&mut memory, 0), drawn(&mut memory, SSA_RTL), drawn(&mut memory, SSA_LAYOUTRTL), drawn(&mut memory, SSA_LAYOUTRTL | SSA_RTL));
+    assert!(plain != rtl, "the Hebrew first in a right-to-left paragraph");
+    assert!(layout == rtl, "SSA_LAYOUTRTL: right to left");
+    assert!(both == plain, "with SSA_RTL: left to right");
+}
+
+#[test]
+fn script_string_out_on_a_mirrored_dc_draws_the_string_and_its_selection_unreflected() {
+    if !segoe_present() {
+        return;
+    }
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let len = put_text(&mut memory, 0x1000, "Hello world");
+    // Unmirrored at 0 with TA_LEFT; mirrored at 320 with TA_RIGHT (its
+    // logical right end is the device's left edge): one picture.
+    let plain = dc(&ctx, &mut memory, "Segoe UI");
+    let ssa = analyse(&ctx, &mut memory, plain, len, 0, 0);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 0, 8, 0, 0, 2, 7, 0]), S_OK);
+    let expected = pixels(&ctx, &mut memory, plain);
+    let mirrored = dc(&ctx, &mut memory, "Segoe UI");
+    gdi(&ctx, &mut memory, "SetLayout", &[mirrored, 1]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[mirrored, 2]);
+    let ssa = analyse(&ctx, &mut memory, mirrored, len, 0, 0);
+    assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, 320, 8, 0, 0, 2, 7, 0]), S_OK);
+    gdi(&ctx, &mut memory, "SetLayout", &[mirrored, 0]);
+    let got = pixels(&ctx, &mut memory, mirrored);
+    assert!(expected.iter().any(|&p| p != 0xFFFFFF));
+    assert!(got == expected, "the same picture: glyphs and highlight not reflected");
 }
 
 #[test]

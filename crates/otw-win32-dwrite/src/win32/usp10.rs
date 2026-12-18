@@ -61,7 +61,12 @@
 //! fInhibitLigate and fDisplayZWG in ScriptShape (fCharShape, which
 //! Windows does not implement, read and ignored); ScriptBreak by its
 //! item's script; SSA_METAFILE (ExtTextOutW of the items' characters),
-//! SSA_GCP and SSA_LAYOUTRTL (nothing to change on OTW's DCs).
+//! SSA_GCP.
+//!
+//! #805: SSA_LAYOUTRTL, or a mirrored DC (SetLayout's LAYOUT_RTL), turns
+//! SSA_RTL's meaning round: the paragraph is right to left without it,
+//! left to right with it; ScriptStringOut's selection and hotkey are
+//! drawn where a mirrored DC shows their glyphs.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -106,10 +111,30 @@ pub const SSA_GCP: u32 = 0x200;
 /// ScriptStringOut writes each item with ExtTextOutW of its characters,
 /// not with glyphs (#799): what a metafile DC records as text.
 pub const SSA_METAFILE: u32 = 0x800;
-/// usp10.h: internal, for a mirrored DC (SetLayout's LAYOUT_RTL). OTW's
-/// DCs are never mirrored (SetLayout keeps left to right), so it
-/// changes nothing: accepted (#799).
+/// usp10.h: internal, for a mirrored DC (SetLayout's LAYOUT_RTL): the
+/// string's base level is SSA_RTL's "in combination with the layout of
+/// the device context" (#805, `paragraph_level`).
 pub const SSA_LAYOUTRTL: u32 = 0x2000_0000;
+
+/// A string analysis' paragraph level: 1 (right to left) for SSA_RTL,
+/// the other way round on a mirrored DC (SSA_LAYOUTRTL, or the DC's
+/// LAYOUT_RTL), where right to left is the layout's own direction and
+/// SSA_RTL, as WS_EX_RTLREADING there, reverses it (#805).
+pub fn paragraph_level(flags: u32, dc_mirrored: bool) -> u16 {
+    let mirrored = flags & SSA_LAYOUTRTL != 0 || dc_mirrored;
+    u16::from((flags & SSA_RTL != 0) != mirrored)
+}
+
+/// Where a part of a string drawn from logical `left` (`total` wide)
+/// starts: `offset` from its visual left and `width` wide. On a
+/// mirrored DC the string's visual left is its logical right (#805).
+pub fn part_left(mirrored: bool, left: i32, total: i32, offset: i32, width: i32) -> i32 {
+    if mirrored {
+        left + total - offset - width
+    } else {
+        left + offset
+    }
+}
 pub const SSA_HOTKEY: u32 = 0x400;
 pub const SSA_LINK: u32 = 0x1000;
 pub const SSA_HIDEHOTKEY: u32 = 0x2000;
@@ -1947,7 +1972,8 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
     // The items by the caller's SCRIPT_CONTROL and SCRIPT_STATE (none:
     // all 0); the state's uBidiLevel is not the paragraph's, SSA_RTL is.
     let given = read_controls(memory, a[7], state);
-    let level = u16::from(flags & SSA_RTL != 0);
+    let dc_mirrored = hdc != 0 && ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.mirrored());
+    let level = paragraph_level(flags, dc_mirrored);
     let controls = Controls { control: Some(given.control.unwrap_or(0)), state: Some((given.state.unwrap_or(0) & !0x1F) | level) };
     let tabs = read_tabdef(memory, tabdef);
     let dx = (a[9] != 0).then(|| read_i32s(memory, a[9], text.len()));
@@ -2106,7 +2132,8 @@ fn write_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, 
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
         dc.attrs.text_align = align & 24;
     }
-    let mut left = x;
+    let total: i32 = runs.iter().map(|(_, widths)| widths.iter().sum::<i32>()).sum();
+    let mut offset = 0;
     let mut ok = true;
     for (chars, widths) in runs {
         if chars.is_empty() {
@@ -2121,11 +2148,13 @@ fn write_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, 
         write_u16s(memory, u64::from(block), chars);
         let dx_at = block + chars.len() as u32 * 2;
         write_i32s(memory, u64::from(dx_at), widths);
+        let width: i32 = widths.iter().sum();
+        let left = part_left(attrs.mirrored(), x, total, offset, width);
         let args = [hdc, left as u32, y as u32, (options & (ETO_OPAQUE | ETO_CLIPPED)) | ETO_IGNORELANGUAGE, rect_at as u32, block, chars.len() as u32, dx_at];
         let drawn = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName("ExtTextOutW".into()), &args, 0).is_some_and(|o| o.value != 0);
         free(ctx, block);
         ok &= drawn;
-        left += widths.iter().sum::<i32>();
+        offset += width;
     }
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
         dc.attrs.text_align = align;
@@ -2189,15 +2218,18 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
             _ => y,
         };
         let clip = rect.filter(|_| options & ETO_CLIPPED != 0);
+        // (On a mirrored DC under its glyphs there, #805.)
+        let left = part_left(attrs.mirrored(), start_x + shift, total, left, width);
+        let line = top + ascent + 1;
         gdi::with_dc(ctx, memory, hdc, |target, dctx| {
             let device_clip = match clip {
                 Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
                 None => target.clip.clone(),
             };
             let mut sub = gfx::Target { surface: target.surface, clip: &device_clip };
-            let (sx, sy) = dctx.pt(start_x + shift + left, top + ascent + 1);
-            for px in sx..sx + width {
-                sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
+            let under = dctx.rect(left, line, left + width, line + 1);
+            for px in under.left..under.right {
+                sub.plot(px, under.top, dctx.text_color(), gfx::R2_COPYPEN);
             }
         });
     }
@@ -2219,10 +2251,10 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         }
     }
     let mut g = 0;
-    let mut left = start_x + shift;
+    let mut offset = 0;
     while g < glyphs.len() {
         if !selected[g] {
-            left += advances[g];
+            offset += advances[g];
             g += 1;
             continue;
         }
@@ -2230,8 +2262,10 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         while g < glyphs.len() && selected[g] {
             g += 1;
         }
-        draw_part(memory, left, from, g);
-        left += advances[from..g].iter().sum::<i32>();
+        let width = advances[from..g].iter().sum::<i32>();
+        // (On a mirrored DC its visual left is the string's logical right, #805.)
+        draw_part(memory, part_left(attrs.mirrored(), start_x + shift, total, offset, width), from, g);
+        offset += width;
     }
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
         dc.attrs.bk_mode = attrs.bk_mode;
