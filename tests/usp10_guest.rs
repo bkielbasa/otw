@@ -25,14 +25,21 @@
 //! GetCharacterPlacementW's GCP_CLASSIN against pbInClass, GCP_GLYPHSHAPE
 //! of display-order text, GCP_JUSTIFY and GCP_DIACRITIC, and (#820)
 //! DrawTextW's prefix underline in a right-to-left line and ETO_PDY's
-//! rises on the System font. Exit code: the number of failed checks;
-//! each prints a FAIL line.
+//! rises on the System font; (#816, #817) bidi controls in TextOutW and a
+//! right-to-left paragraph of Latin text. Every check is what Windows
+//! does (#829: scripts/windows-oracle/guests.py runs the same programs
+//! there, with the same two font files beside them). Exit code: the
+//! number of failed checks; each prints a FAIL line.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
 
 const USP_EXE: &[u8] = include_bytes!("../binaries/guests/USP.EXE");
 const USP32_EXE: &[u8] = include_bytes!("../binaries/guests/USP32.EXE");
+/// The fonts the guest loads from beside itself (AddFontResourceExW), on
+/// Windows too (scripts/windows-oracle/guests.py), so both shape the same
+/// font files.
+const FONTS: [(&str, &[u8]); 2] = [("DejaVuSans.ttf", include_bytes!("../fonts/DejaVuSans.ttf")), ("Carlito-Regular.ttf", include_bytes!("../fonts/Carlito-Regular.ttf"))];
 
 #[test]
 #[ignore = "runs a guest program in the headless runner: `make test-real`"]
@@ -41,6 +48,9 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
         let drive = test_dir::TestDir::new(&format!("usp10-{exe}"));
         std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
+        for (name, font) in FONTS {
+            std::fs::write(drive.join("OTW").join(name), font).unwrap();
+        }
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
             .arg(drive.join("OTW").join(exe))
@@ -58,42 +68,57 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             assert!(stdout.contains(&format!("line {line}: ScriptStringOut draws as TextOutW")), "{exe} line {line}:\n{stdout}");
             assert!(stdout.contains(&format!("line {line}: chain glyphs")), "{exe} line {line}:\n{stdout}");
         }
-        // OpenType (#794): salam's joining forms and lam-alef in Tahoma
-        // (meem, lam-alef, seen.init from the right); in Segoe UI alone
-        // not in the font; Calibri's ffi ligature and kerned AV (18
-        // against 19 unkerned); the acutes on their bases (the capital's
-        // ccmp form, 6 up).
+        // What the guest prints is what Windows prints (#829: the oracle's
+        // run 50331373638 passes every one of the 267 checks, and the lines below with
+        // glyph numbers are the same there: DejaVu Sans and Carlito are
+        // loaded from beside the program on both). Lines with pixel
+        // widths are OTW's own rasterizer's (Windows hints DejaVu Sans'
+        // advances a pixel or two narrower) and its fallback fonts'.
+        //
+        // OpenType (#794): salam's joining forms and lam-alef in DejaVu
+        // Sans (meem, lam-alef, seen.init from the right); Carlito's ffi
+        // ligature and kerned AV (18 against 19 unkerned); a letter and
+        // its combining acute the precomposed glyph. Segoe UI alone:
+        // OTW's stand-in has no Arabic (Windows' has).
         for want in [
-            "salam Tahoma item 0: script 6 rtl ScriptShape hr=00000000 glyphs 449 848 775 clusters 2 1 1 0",
+            "salam DejaVu Sans item 0: rtl ScriptShape hr=00000000 glyphs 1390 5366 5293 clusters 2 1 1 0",
             "salam Segoe UI ScriptShape hr=80040200",
-            "latin Calibri item 0: script 1 ScriptShape hr=00000000 glyphs 111 76 49 59 2 3 40 clusters 0 1 1 1 2 3 4 5 6 advances 17 26 14 16 7 18 18",
-            "acute Verdana item 0: script 1 ScriptShape hr=00000000 glyphs 68 690 3 36 5923 clusters 0 0 2 3 3 advances 20 0 10 22 0 offsets 0,0 -3,0 0,0 0,0 -3,6",
-            "Tahoma seen 436 init -> 775",
+            "latin Carlito item 0: ScriptShape hr=00000000 glyphs 111 76 49 59 2 3 40 clusters 0 1 1 1 2 3 4 5 6 advances 17 26 14 16 7 18 18",
+            "acute DejaVu Sans item 0: ScriptShape hr=00000000 glyphs 163 3 131 clusters 0 0 1 2 2",
+            "DejaVu Sans seen 1377 init -> 5293",
+            "office ScriptShapeOpenType with no script tag hr=80070057",
+            "office ScriptShapeOpenType hr=00000000 glyphs 4",
             "office ScriptShapeOpenType liga off hr=00000000 glyphs 6",
-            "AV ScriptPlaceOpenType kern off hr=00000000 advances 19 18",
+            "office ScriptShapeOpenType with a range of no features hr=00000000 glyphs 6",
+            "AV ScriptPlaceOpenType hr=00000000 advances 18 18, kern off 19 18",
+            "AV ScriptPlaceOpenType with no script tag hr=80070057",
         ] {
             assert!(stdout.contains(want), "{exe}: no {want:?}:\n{stdout}");
         }
         // #795: the hotkey modes, SSA_FIT, piDx and the System raster font.
         for line in [
             "hotkey SSA_HOTKEY draws as DrawTextW",
+            // The hidden '&' shares F's cell.
+            "hotkey SSA_HOTKEY: F at 5-10",
             "hotkey SSA_HIDEHOTKEY draws as TextOutW of File",
             "hotkey SSA_HOTKEYONLY: 1 inked rows",
             "piDx 20 30 40: hr=00000000 size 90x",
             "System font: ScriptStringOut draws as TextOutW",
             "System font SSA_HOTKEY draws as DrawTextW",
-            // #799.
-            "items of a RLE b PDF c: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0] [2 level 2",
-            "items of RLO abc PDF: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0] [1 level 1 rtl 1 override 1",
-            "items of a RLI b PDI c: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0] [3 level 2 rtl 0 override 0 linkb 0 linka 0] [4 level 0",
-            "Hebrew bracket fInhibitSymSwap: glyphs 3: 1320 11 1319",
+            // #799, as Windows answers (#829): the embedding codes are
+            // items of their own, the isolates letters.
+            "items of a RLE b PDF c: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0] [1 level 0 rtl 1 override 0 linkb 0 linka 0] [2 level 2",
+            "items of RLO abc PDF: hr=00000000 [0 level 0 rtl 1 override 0 linkb 0 linka 0] [1 level 1 rtl 1 override 1",
+            "items of a RLI b PDI c: hr=00000000 [0 level 0 rtl 0 override 0 linkb 0 linka 0]",
+            "Hebrew bracket fInhibitSymSwap: glyphs 3: 1320 12 1319",
+            "right-to-left bracket item: at 1 rtl 1 glyph 12, with fInhibitSymSwap 11",
             "ZWJ: zero width 1, with fDisplayZWG 0",
-            "salam Tahoma: 3 glyphs, fInhibitLigate 4",
+            "salam DejaVu Sans: 3 glyphs, fInhibitLigate 3",
             "ksha ScriptBreak char stops 100",
-            "Thai lone vowel ScriptBreak fInvalid 1",
+            "Thai vowel ScriptBreak fInvalid: after a space 0, alone 1, a second one 001",
             "DejaVu Arabic digits: glyphs 1410 1411 1412, cmap U+0661.. 1410 1411 1412, of 1 2 3 20 21 22",
             "SSA_METAFILE draws as TextOutW",
-            "Raster chain: fNoGlyphIndex 1, width 82 (GetTextExtentPoint32W 82), height 16 (16), ScriptTextOut draws as TextOutW",
+            "Raster chain: fNoGlyphIndex 0, width 82 (GetTextExtentPoint32W 82), height 16 (16), ScriptTextOut draws as TextOutW",
             // #798: GDI's own text of complex scripts, shaped as
             // Uniscribe shapes it.
             "salam: TextOutW draws as ScriptStringOut",
@@ -108,36 +133,46 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             "alef ab [x(y)z] bet: character 11 at level 2",
             "alef ab [x(y)z] bet (fUseStandardBidi): character 11 at level 1",
             "HEBREW book(s): character 13 at level 2",
-            // #807: fArabicNumContext.
+            // #807: fArabicNumContext (the digits stay European with it).
             "12$: '$' at level 2, with fArabicNumContext 1",
-            "12 ab 34 context 1: first digits' glyphs 1410 1411",
+            "12 ab 34 context 1: first digits' glyphs 20 21",
+            "12 ab 34 context 0: first digits' glyphs 20 21",
             // #809: DrawTextW's DT_RTLREADING, GetCharacterPlacementW's
-            // reordering and ExtTextOutW's ETO_PDY of complex scripts.
+            // reordering; ExtTextOutW's ETO_PDY draws unshaped.
             "ab shalom: DrawTextW(DT_RTLREADING) draws as TextOutW(TA_RTLREADING)",
             "salam alaykum 12: DrawTextW(DT_RTLREADING) draws as TextOutW(TA_RTLREADING)",
+            "salam GetCharacterPlacementW: width 49 height 28 nGlyphs 3 nMaxFit 4 glyphs 1390 5366 5293 dx 15 14 20 order 2 1 1 0 carets 48 28 28 14 classes 2 2 2 2 out 0645 0627 0644 0633",
             "salam: ExtTextOutW(ETO_GLYPH_INDEX) of GetCharacterPlacementW's glyphs draws as TextOutW",
-            "salam GetCharacterPlacementW(GCP_REORDER): nGlyphs 4 order 3 2 1 0",
-            "salam: ExtTextOutW(ETO_PDY) draws as ExtTextOutW(lpDx)",
+            "salam GetCharacterPlacementW(GCP_REORDER): nGlyphs 4 order 2 1 1 0",
+            "salam: ExtTextOutW(ETO_PDY) draws as ExtTextOutW(ETO_IGNORELANGUAGE, lpDx)",
             // #810: Arabic on the System raster font shaped.
             "System salam: ScriptStringOut draws as TextOutW",
             "System ab salam.txt: ScriptStringOut draws as TextOutW",
             // #819: GetCharacterPlacementW's preset classes, display-order
-            // shaping, justification and diacritics.
-            "CLASSIN ab shin lamed: width 64 nGlyphs 5 nMaxFit 5 order 4 3 2 1 0",
-            "pbInClass ab shin lamed: ScriptStringCPtoX 64 51 38 31 14 (GetCharacterPlacementW's lpCaretPos the same)",
+            // shaping, justification (the trailing space kept) and
+            // diacritics (GCP_DIACRITIC changes nothing).
+            "nGlyphs 5 nMaxFit 5 order 4 3 2 1 0",
+            "(GetCharacterPlacementW's lpCaretPos the same)",
             "'!' at 0, with GCPCLASS_PREBOUNDRTL at 3",
+            "nGlyphs 4 nMaxFit 4 order 3 2 1 0",
+            "classes 2 2 2 2 glyphs 1331 1344 3 4 out 05dc 05e9 0020 0021",
             "salam GCP_GLYPHSHAPE without GCP_REORDER: glyphs are the reordered call's, out is the input",
             "salam display order: ExtTextOutW(ETO_GLYPH_INDEX) of GCP_GLYPHSHAPE's glyphs draws as TextOutW",
-            "JUSTIFY shalom olam: target 134, lpDx sum 134, width 134, nMaxFit 9",
-            "JUSTIFY ab cd ef: target 98, lpDx sum 98, width 98, nMaxFit 8",
-            "dagesh's lpDx 0, with GCP_DIACRITIC 9",
-            // #820: DrawTextW's prefix underline under shin; ETO_PDY's
-            // rises on the System font.
-            "Tahoma &shalom: underline 47..63, shin 47..63",
-            "Tahoma &shalom DT_RTLREADING: underline 47..63, shin 47..63",
-            "System &shalom: underline 33..43, shin 33..43",
+            "JUSTIFY shalom olam: target 135, lpDx sum 135, width 135, nMaxFit 10",
+            "JUSTIFY ab cd ef: target 110, lpDx sum 110, width 110, nMaxFit 9",
+            "dagesh's lpDx 17, with GCP_DIACRITIC 17",
+            // #820: DrawTextW's prefix underline under shin, a pixel to
+            // the right of its cell; ETO_PDY's rises on the System font.
+            "DejaVu Sans &shalom: underline 48..64, shin 47..63",
+            "DejaVu Sans &shalom DT_RTLREADING: underline 48..64, shin 47..63",
+            "System &shalom: underline 35..45, shin 34..44",
             "System abcd: ExtTextOutW(ETO_PDY) with a rise draws as TextOutW of the pieces",
             "System ab zhe zhe: ExtTextOutW(ETO_PDY) with a rise draws as TextOutW of the pieces",
+            // #817, #816.
+            "DejaVu Sans: a right-to-left paragraph of abc. (abc) 12. .abc draws as .abc (abc) .12 abc.",
+            "System: a right-to-left paragraph of abc. (abc) 12. .abc draws as .abc (abc) .12 abc.",
+            "DejaVu Sans: a ALM LRM LRE PDF b draws as ab, width 30 (ab 30); a RLI b is wider: 1",
+            "System: a ALM LRM LRE PDF b draws as ab, width 16 (ab 16); a RLI b is wider: 1",
         ] {
             assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }

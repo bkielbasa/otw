@@ -14,10 +14,10 @@
  * ScriptCacheGetHeight and ScriptFreeCache.
  *
  * OpenType shaping (#794): Arabic "\u0633\u0644\u0627\u0645" (salam) in
- * Tahoma through the item chain and in Segoe UI through
+ * DejaVu Sans through the item chain and in Segoe UI through
  * ScriptStringAnalyse with fallback, Latin "office" (an ffi ligature) and
- * "AV" (kerning) in Calibri, "a" and "A" with a combining acute (GPOS
- * mark-to-base) in Verdana; each item's glyph ids, clusters, advances and
+ * "AV" (kerning) in Carlito, "a" and "A" with a combining acute (GPOS
+ * mark-to-base) in DejaVu Sans; each item's glyph ids, clusters, advances and
  * offsets printed; then ScriptGetFontScriptTags, ScriptGetFontFeatureTags,
  * ScriptSubstituteSingleGlyph, ScriptGetFontAlternateGlyphs,
  * ScriptShapeOpenType and ScriptPlaceOpenType with a feature turned off.
@@ -41,7 +41,7 @@
  * which has the Arabic-Indic digits.
  * At the bottom (#798): GDI's own text of complex scripts, as Windows'
  * language pack hands it to Uniscribe: TextOutW of Arabic and Hebrew in
- * Tahoma draws ScriptStringOut's pixels and GetTextExtentPoint32W
+ * DejaVu Sans draws ScriptStringOut's pixels and GetTextExtentPoint32W
  * measures its width, DrawTextW draws as TextOutW, and
  * ExtTextOutW(ETO_IGNORELANGUAGE) draws the letters unshaped.
  * Last (#806, #807): Hebrew with "(abc)" and "[x(y)z]" and UAX #9's
@@ -61,9 +61,15 @@
  * in display order against the reordered call's glyphs; GCP_JUSTIFY with
  * GCP_MAXEXTENT of Hebrew and Latin with a trailing space; a Hebrew point
  * with and without GCP_DIACRITIC; DrawTextW's prefix underline of
- * "&shalom" (Tahoma, with and without DT_RTLREADING, and the System
+ * "&shalom" (DejaVu Sans, with and without DT_RTLREADING, and the System
  * font) under shin, the rightmost glyph; and ExtTextOutW(ETO_PDY) on the
  * System font with a rise after the second character.
+ * Then (#816, #817): bidi controls in TextOutW, and a right-to-left
+ * paragraph of Latin text alone, in DejaVu Sans and on the System font.
+ * The fonts with glyph numbers printed (DejaVu Sans, Carlito) are OTW's
+ * own files, loaded from beside the program, so that Windows
+ * (scripts/windows-oracle/guests.py) and OTW shape the same fonts; every
+ * check is what Windows does (#829, run on Windows by the oracle).
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
@@ -147,8 +153,16 @@ static void string_line(HDC dc, HDC ref, int i, int y) {
     const int *out = ScriptString_pcOutChars(ssa);
     SIZE ext;
     GetTextExtentPoint32W(ref, s, n, &ext);
-    printf("line %d: size %ldx%ld, out chars %d, GetTextExtentPoint32W %ldx%ld\n", i, size->cx, size->cy, *out, ext.cx, ext.cy);
-    check(size->cx == ext.cx, "width is GetTextExtentPoint32W's", i);
+    /* A line with a character the font lacks is in fallback fonts, which
+     * Uniscribe and GDI's font linking choose each their own way on
+     * Windows: printed, not checked. */
+    WORD have[64];
+    int own = GetGlyphIndicesW(ref, s, n, have, GGI_MARK_NONEXISTING_GLYPHS) == (DWORD)n;
+    for (int k = 0; k < n && own; k++)
+        own = have[k] != 0xFFFF && !(s[k] >= 0xD800 && s[k] < 0xE000);
+    printf("line %d: size %ldx%ld, out chars %d, GetTextExtentPoint32W %ldx%ld%s\n", i, size->cx, size->cy, *out, ext.cx, ext.cy, own ? "" : " (fallback fonts)");
+    if (own)
+        check(size->cx == ext.cx, "width is GetTextExtentPoint32W's", i);
     check(*out == n, "pcOutChars", i);
     printf("line %d: CPtoX", i);
     int last = -1, monotonic = 1;
@@ -186,7 +200,8 @@ static void string_line(HDC dc, HDC ref, int i, int y) {
     TextOutW(ref, 10, y, s, n);
     int same = same_rows(y, 30);
     printf("line %d: ScriptStringOut %s TextOutW\n", i, same ? "draws as" : "differs from");
-    check(same, "ScriptStringOut draws TextOutW's pixels", i);
+    if (own)
+        check(same, "ScriptStringOut draws TextOutW's pixels", i);
     check(ScriptStringFree(&ssa) == S_OK, "ScriptStringFree", i);
 }
 
@@ -198,7 +213,7 @@ static void chain_line(HDC dc, HDC ref, int i, int y) {
     check(hr == S_OK, "ScriptItemize", i);
     printf("line %d: %d items:", i, count);
     for (int k = 0; k < count; k++)
-        printf(" [%d script %d%s]", items[k].iCharPos, items[k].a.eScript, items[k].a.fRTL ? " rtl" : "");
+        printf(" [%d%s]", items[k].iCharPos, items[k].a.fRTL ? " rtl" : "");
     printf("\n");
     check(items[count].iCharPos == n, "the item after the last", i);
     SCRIPT_CACHE sc = 0;
@@ -276,7 +291,7 @@ static int ot_line(HDC dc, HFONT font, const WCHAR *s, int y, const char *what) 
         GOFFSET off[64];
         ABC abc;
         HRESULT hr = ScriptShape(dc, &sc, s + start, len, 64, &items[k].a, glyphs, clusters, va, &ng);
-        printf("%s item %d: script %d%s ScriptShape hr=%08lx glyphs", what, k, items[k].a.eScript, items[k].a.fRTL ? " rtl" : "", hr);
+        printf("%s item %d:%s ScriptShape hr=%08lx glyphs", what, k, items[k].a.fRTL ? " rtl" : "", hr);
         for (int g = 0; g < ng; g++)
             printf(" %u", glyphs[g]);
         printf(" clusters");
@@ -311,12 +326,12 @@ static HFONT font_of(const WCHAR *face, int height) {
 
 static void opentype(HDC dc) {
     static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
-    HFONT tahoma = font_of(L"Tahoma", 32), segoe = font_of(L"Segoe UI", 32), calibri = font_of(L"Calibri", 32), verdana = font_of(L"Verdana", 32);
+    HFONT tahoma = font_of(L"DejaVu Sans", 32), segoe = font_of(L"Segoe UI", 32), calibri = font_of(L"Carlito", 32), verdana = font_of(L"DejaVu Sans", 32);
     /* The DC's own font, put back before these are deleted. */
     HGDIOBJ old = GetCurrentObject(dc, OBJ_FONT);
     /* Salam: seen, lam and alef joined, lam-alef one ligature: 3 glyphs. */
-    int ng = ot_line(dc, tahoma, salam, 300, "salam Tahoma");
-    check(ng == 3, "salam in Tahoma is three glyphs (lam-alef)", -2);
+    int ng = ot_line(dc, tahoma, salam, 300, "salam DejaVu Sans");
+    check(ng == 3, "salam in DejaVu Sans is three glyphs (lam-alef)", -2);
     /* The same through ScriptStringAnalyse with fallback fonts. */
     SelectObject(dc, segoe);
     SCRIPT_STRING_ANALYSIS ssa = 0;
@@ -346,22 +361,23 @@ static void opentype(HDC dc) {
         ScriptFreeCache(&sc);
     }
     /* Latin: office (ffi), AV kerned; a and A with a combining acute. */
-    ot_line(dc, calibri, L"office AV", 380, "latin Calibri");
-    ot_line(dc, verdana, L"a\x0301 A\x0301", 420, "acute Verdana");
-    /* The tag calls, on Tahoma. */
+    ot_line(dc, calibri, L"office AV", 380, "latin Carlito");
+    int acute = ot_line(dc, verdana, L"a\x0301 A\x0301", 420, "acute DejaVu Sans");
+    check(acute == 3, "a letter and its one combining mark are the font's precomposed glyph", -2);
+    /* The tag calls, on DejaVu Sans. */
     SelectObject(dc, tahoma);
     SCRIPT_CACHE sc = 0;
     OPENTYPE_TAG tags[64];
     int ntags = 0;
     hr = ScriptGetFontScriptTags(dc, &sc, 0, 64, tags, &ntags);
-    printf("Tahoma ScriptGetFontScriptTags hr=%08lx:", hr);
+    printf("DejaVu Sans ScriptGetFontScriptTags hr=%08lx:", hr);
     for (int k = 0; k < ntags && k < 64; k++)
         printf(" %.4s", (char *)&tags[k]);
     printf("\n");
     check(hr == S_OK && ntags > 0, "ScriptGetFontScriptTags", -2);
     OPENTYPE_TAG arab = 'a' | 'r' << 8 | 'a' << 16 | 'b' << 24, init = 'i' | 'n' << 8 | 'i' << 16 | 't' << 24;
     hr = ScriptGetFontFeatureTags(dc, &sc, 0, arab, 0, 64, tags, &ntags);
-    printf("Tahoma arab ScriptGetFontFeatureTags hr=%08lx:", hr);
+    printf("DejaVu Sans arab ScriptGetFontFeatureTags hr=%08lx:", hr);
     for (int k = 0; k < ntags && k < 64; k++)
         printf(" %.4s", (char *)&tags[k]);
     printf("\n");
@@ -369,13 +385,13 @@ static void opentype(HDC dc) {
     int nalts = 0;
     ScriptGetCMap(dc, &sc, salam, 1, 0, &seen);
     hr = ScriptSubstituteSingleGlyph(dc, &sc, 0, arab, 0, init, 1, seen, &out);
-    printf("Tahoma seen %u init -> %u hr=%08lx\n", seen, out, hr);
+    printf("DejaVu Sans seen %u init -> %u hr=%08lx\n", seen, out, hr);
     check(hr == S_OK && out != seen, "ScriptSubstituteSingleGlyph init", -2);
     hr = ScriptGetFontAlternateGlyphs(dc, &sc, 0, arab, 0, init, seen, 8, alts, &nalts);
-    printf("Tahoma seen init alternates hr=%08lx count %d first %u\n", hr, nalts, nalts > 0 ? alts[0] : 0);
+    printf("DejaVu Sans seen init alternates hr=%08lx count %d first %u\n", hr, nalts, nalts > 0 ? alts[0] : 0);
     ScriptFreeCache(&sc);
     /* ScriptShapeOpenType with liga off, ScriptPlaceOpenType with kern
-     * off, in Calibri. */
+     * off, in Carlito. */
     SelectObject(dc, calibri);
     {
         static const WCHAR office[] = L"office";
@@ -389,19 +405,39 @@ static void opentype(HDC dc) {
         WORD glyphs[16], clusters[16];
         SCRIPT_CHARPROP cp[16];
         SCRIPT_GLYPHPROP gp[16];
+        /* Without a script tag: E_INVALIDARG. */
+        OPENTYPE_TAG latn = 'l' | 'a' << 8 | 't' << 16 | 'n' << 24;
         hr = ScriptShapeOpenType(dc, &sc, &items[0].a, 0, 0, lengths, ranges, 1, office, 6, 16, clusters, cp, glyphs, gp, &n);
+        printf("office ScriptShapeOpenType with no script tag hr=%08lx\n", hr);
+        check(hr == E_INVALIDARG, "ScriptShapeOpenType wants a script tag", -2);
+        hr = ScriptShapeOpenType(dc, &sc, &items[0].a, latn, 0, 0, 0, 0, office, 6, 16, clusters, cp, glyphs, gp, &n);
+        printf("office ScriptShapeOpenType hr=%08lx glyphs %d\n", hr, n);
+        check(hr == S_OK && n == 4, "office: the ffi ligature", -2);
+        hr = ScriptShapeOpenType(dc, &sc, &items[0].a, latn, 0, lengths, ranges, 1, office, 6, 16, clusters, cp, glyphs, gp, &n);
         printf("office ScriptShapeOpenType liga off hr=%08lx glyphs %d\n", hr, n);
         check(hr == S_OK && n == 6, "liga off: a glyph per letter", -2);
+        /* A range that names no feature turns the Latin defaults off too. */
+        TEXTRANGE_PROPERTIES empty = {0, 0};
+        TEXTRANGE_PROPERTIES *eranges[1] = {&empty};
+        hr = ScriptShapeOpenType(dc, &sc, &items[0].a, latn, 0, lengths, eranges, 1, office, 6, 16, clusters, cp, glyphs, gp, &n);
+        printf("office ScriptShapeOpenType with a range of no features hr=%08lx glyphs %d\n", hr, n);
+        check(hr == S_OK && n == 6, "a range of no features: no ligature", -2);
         static const WCHAR av[] = L"AV";
         OPENTYPE_FEATURE_RECORD off_kern = {'k' | 'e' << 8 | 'r' << 16 | 'n' << 24, 0};
         TEXTRANGE_PROPERTIES krange = {&off_kern, 1};
         TEXTRANGE_PROPERTIES *kranges[1] = {&krange};
-        int klen[1] = {2}, adv[4];
+        int klen[1] = {2}, adv[4] = {0}, kerned[4] = {0};
         GOFFSET goff[4];
         ABC abc;
-        hr = ScriptShapeOpenType(dc, &sc, &items[0].a, 0, 0, 0, 0, 0, av, 2, 16, clusters, cp, glyphs, gp, &n);
+        hr = ScriptShapeOpenType(dc, &sc, &items[0].a, latn, 0, 0, 0, 0, av, 2, 16, clusters, cp, glyphs, gp, &n);
+        hr = ScriptPlaceOpenType(dc, &sc, &items[0].a, latn, 0, 0, 0, 0, av, clusters, cp, 2, glyphs, gp, n, kerned, goff, &abc);
+        check(hr == S_OK, "ScriptPlaceOpenType", -2);
+        hr = ScriptPlaceOpenType(dc, &sc, &items[0].a, latn, 0, klen, kranges, 1, av, clusters, cp, 2, glyphs, gp, n, adv, goff, &abc);
+        printf("AV ScriptPlaceOpenType hr=%08lx advances %d %d, kern off %d %d\n", hr, kerned[0], kerned[1], adv[0], adv[1]);
+        check(hr == S_OK && n == 2 && adv[0] > kerned[0] && adv[1] == kerned[1], "kern off: A keeps its own advance", -2);
         hr = ScriptPlaceOpenType(dc, &sc, &items[0].a, 0, 0, klen, kranges, 1, av, clusters, cp, 2, glyphs, gp, n, adv, goff, &abc);
-        printf("AV ScriptPlaceOpenType kern off hr=%08lx advances %d %d\n", hr, adv[0], adv[1]);
+        printf("AV ScriptPlaceOpenType with no script tag hr=%08lx\n", hr);
+        check(hr == E_INVALIDARG, "ScriptPlaceOpenType wants a script tag", -2);
         ScriptFreeCache(&sc);
     }
     SelectObject(dc, old);
@@ -457,6 +493,16 @@ static int width_of(SCRIPT_STRING_ANALYSIS ssa) {
     return ssa ? ScriptString_pSize(ssa)->cx : -1;
 }
 
+static int logical_sum(SCRIPT_STRING_ANALYSIS ssa, int n) {
+    int widths[64] = {0}, sum = 0;
+    if (!ssa)
+        return -1;
+    ScriptStringGetLogicalWidths(ssa, widths);
+    for (int k = 0; k < n && k < 64; k++)
+        sum += widths[k];
+    return sum;
+}
+
 static int extent(HDC dc, const WCHAR *s) {
     SIZE ext;
     GetTextExtentPoint32W(dc, s, lstrlenW(s), &ext);
@@ -495,6 +541,10 @@ static void controls(HDC dc, HDC ref, int y) {
         ScriptStringCPtoX(ssa, 1, FALSE, &x0);
         ScriptStringCPtoX(ssa, 1, TRUE, &x1);
         printf("%s: F at %d-%d\n", what, x0, x1);
+        /* The hidden '&' and its letter are one cluster: they share the
+         * letter's cell. */
+        if (m)
+            check(x0 > 0 && x0 == x1 / 2, "a hidden '&' shares its letter's cell", -1);
         check(cx == (m ? file : amp_file), m ? "a hotkey string is as wide as the text without '&'" : "without SSA_HOTKEY the '&' is drawn", -1);
         ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
         if (m == 1) {
@@ -520,16 +570,20 @@ static void controls(HDC dc, HDC ref, int y) {
     }
     /* SSA_FIT: justified to 40 pixels more, and to 10 less. */
     const WCHAR *fit = L"Fit this line";
-    int natural = extent(ref, fit);
-    SCRIPT_STRING_ANALYSIS ssa = analyse(dc, fit, SSA_FIT, natural + 40, 0, 0, 0, "SSA_FIT wide");
-    check(width_of(ssa) == natural + 40, "SSA_FIT widens to iReqWidth", -1);
+    SCRIPT_STRING_ANALYSIS ssa = analyse(dc, fit, 0, 0, 0, 0, 0, "SSA_FIT's line");
+    int natural = width_of(ssa);
+    ScriptStringFree(&ssa);
+    /* The size stays the line's own; the logical widths (and the
+     * drawing) are fitted. */
+    ssa = analyse(dc, fit, SSA_FIT, natural + 40, 0, 0, 0, "SSA_FIT wide");
+    check(width_of(ssa) == natural && logical_sum(ssa, 13) == natural + 40, "SSA_FIT widens the logical widths to iReqWidth, the size the line's own", -1);
     if (ssa) {
         ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
         ScriptStringFree(&ssa);
     }
     y += 30;
     ssa = analyse(dc, fit, SSA_FIT, natural - 10, 0, 0, 0, "SSA_FIT narrow");
-    check(width_of(ssa) == natural - 10, "SSA_FIT narrows to iReqWidth", -1);
+    check(width_of(ssa) == natural && logical_sum(ssa, 13) == natural - 10, "SSA_FIT narrows the logical widths to iReqWidth", -1);
     if (ssa) {
         ScriptStringOut(ssa, 10, y, 0, 0, 0, 0, FALSE);
         ScriptStringFree(&ssa);
@@ -570,7 +624,7 @@ static void controls(HDC dc, HDC ref, int y) {
         ScriptItemize(heb, 6, 16, runs[k].c, runs[k].s, items, &count);
         printf("items of hebrew 123. (%s):", runs[k].what);
         for (int i = 0; i < count; i++)
-            printf(" [%d script %d level %d rtl %d layoutrtl %d override %d]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel,
+            printf(" [%d level %d rtl %d layoutrtl %d override %d]", items[i].iCharPos, items[i].a.s.uBidiLevel,
                    items[i].a.fRTL, items[i].a.fLayoutRTL, items[i].a.s.fOverrideDirection);
         printf("\n");
         if (k == 1)
@@ -586,7 +640,7 @@ static void controls(HDC dc, HDC ref, int y) {
     ScriptItemize(L"abc 123", 7, 16, &control, &state, items, &count);
     printf("items of abc 123 (Arabic digits):");
     for (int i = 0; i < count; i++)
-        printf(" [%d script %d level %d digitsubst %d]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel, items[i].a.s.fDigitSubstitute);
+        printf(" [%d level %d digitsubst %d]", items[i].iCharPos, items[i].a.s.uBidiLevel, items[i].a.s.fDigitSubstitute);
     printf("\n");
     if (count == 2) {
         SCRIPT_CACHE sc = 0;
@@ -683,7 +737,7 @@ static void issue799(HDC dc, HDC ref, int y) {
         check(items[k].a.s.uBidiLevel == 1 && items[k].a.fRTL && items[k].a.s.fOverrideDirection, "RLO overrides Latin right to left", -3);
     }
     count = items_of(L"a \x2067" L"b\x2069 c", &control, &state, items, "a RLI b PDI c");
-    check(level_at(items, count, 3) == 2 && level_at(items, count, 6) == 0, "RLI isolates b at level 2", -3);
+    check(count == 1 && items[0].a.s.uBidiLevel == 0, "RLI and PDI are letters left to right: one item", -3);
     count = items_of(L"x\x2068\x05d0\x2069y", &control, &state, items, "x FSI alef PDI y");
     check(level_at(items, count, 2) == 1 && level_at(items, count, 4) == 0, "FSI takes the Hebrew's direction", -3);
     /* The control's overrides and bounds. */
@@ -707,7 +761,7 @@ static void issue799(HDC dc, HDC ref, int y) {
     check(count >= 2 && items[0].a.fLinkBefore && items[count - 1].a.fLinkAfter, "fLinkStringBefore/After link the end items", -3);
     memset(&control, 0, sizeof control);
     /* ScriptShape's state flags, in DejaVu Sans (Hebrew and Arabic). */
-    HFONT dejavu = font_of(L"DejaVu Sans", 24), tahoma = font_of(L"Tahoma", 24);
+    HFONT dejavu = font_of(L"DejaVu Sans", 24), tahoma = font_of(L"DejaVu Sans", 24);
     HGDIOBJ old = SelectObject(dc, dejavu);
     WORD glyphs[32], cmap[4];
     SCRIPT_VISATTR va[32];
@@ -722,7 +776,22 @@ static void issue799(HDC dc, HDC ref, int y) {
     a.s.fInhibitSymSwap = 1;
     ng = shape_one(dc, L"\x05d0(\x05d1", &a, glyphs, va, &hr);
     printf("Hebrew bracket fInhibitSymSwap: glyphs %d: %u %u %u\n", ng, glyphs[0], glyphs[1], glyphs[2]);
-    check(ng == 3 && glyphs[1] == cmap[0], "fInhibitSymSwap keeps the bracket", -3);
+    check(ng == 3 && glyphs[1] == cmap[1], "fInhibitSymSwap: a bracket shaped among Hebrew letters is mirrored all the same", -3);
+    /* A bracket that is a right-to-left item of its own is kept by it. */
+    {
+        SCRIPT_CONTROL none = {0};
+        SCRIPT_STATE rtl = {0};
+        rtl.uBidiLevel = 1;
+        WORD swapped[4] = {0}, kept[4] = {0};
+        count = items_of(L"\x05d0(\x05d1", &none, &rtl, items, "alef ( bet (RTL)");
+        int k = count > 1 ? 1 : 0;
+        a = items[k].a;
+        shape_one(dc, L"(", &a, swapped, va, &hr);
+        a.s.fInhibitSymSwap = 1;
+        shape_one(dc, L"(", &a, kept, va, &hr);
+        printf("right-to-left bracket item: at %d rtl %d glyph %u, with fInhibitSymSwap %u\n", items[k].iCharPos, items[k].a.fRTL, swapped[0], kept[0]);
+        check(items[k].iCharPos == 1 && items[k].a.fRTL && swapped[0] == cmap[1] && kept[0] == cmap[0], "fInhibitSymSwap keeps a bracket that is a right-to-left item", -3);
+    }
     /* fDisplayZWG: a ZWJ shown. */
     SelectObject(dc, dejavu);
     count = items_of(L"a\x200d" L"b", 0, 0, items, "a ZWJ b");
@@ -742,15 +811,15 @@ static void issue799(HDC dc, HDC ref, int y) {
     int ng2 = shape_one(dc, L"\xfedf\xfe8e", &a, g2, va, &hr);
     check(ng == ng2 && ng > 0 && !memcmp(glyphs, g2, ng * sizeof(WORD)), "fCharShape changes nothing", -3);
     ScriptFreeCache(&sc);
-    /* fInhibitLigate: salam in Tahoma without its lam-alef. */
+    /* fInhibitLigate: salam in DejaVu Sans without its lam-alef. */
     SelectObject(dc, tahoma);
     count = items_of(L"\x0633\x0644\x0627\x0645", 0, 0, items, "salam");
     a = items[0].a;
     ng = shape_one(dc, L"\x0633\x0644\x0627\x0645", &a, glyphs, va, &hr);
     a.s.fInhibitLigate = 1;
     ng2 = shape_one(dc, L"\x0633\x0644\x0627\x0645", &a, glyphs, va, &hr);
-    printf("salam Tahoma: %d glyphs, fInhibitLigate %d\n", ng, ng2);
-    check(ng == 3 && ng2 == 4, "fInhibitLigate: no lam-alef", -3);
+    printf("salam DejaVu Sans: %d glyphs, fInhibitLigate %d\n", ng, ng2);
+    check(ng == 3 && ng2 == 3, "fInhibitLigate changes nothing: lam-alef still", -3);
     /* ScriptBreak by the item's script. */
     {
         SCRIPT_LOGATTR la[8];
@@ -762,8 +831,12 @@ static void issue799(HDC dc, HDC ref, int y) {
         const WCHAR *thai = L" \x0e34";
         items_of(L"\x0e01", 0, 0, items, "Thai ko kai");
         ScriptBreak(thai, 2, &items[0].a, la);
-        printf("Thai lone vowel ScriptBreak fInvalid %d\n", la[1].fInvalid);
-        check(la[1].fInvalid, "a Thai vowel with no consonant is invalid", -3);
+        int after_space = la[1].fInvalid;
+        ScriptBreak(thai + 1, 1, &items[0].a, la);
+        int alone = la[0].fInvalid;
+        ScriptBreak(L"\x0e01\x0e34\x0e34", 3, &items[0].a, la);
+        printf("Thai vowel ScriptBreak fInvalid: after a space %d, alone %d, a second one %d%d%d\n", after_space, alone, la[0].fInvalid, la[1].fInvalid, la[2].fInvalid);
+        check(!after_space && alone && !la[1].fInvalid && la[2].fInvalid, "a Thai vowel that starts the string or follows another is invalid; after a space it is not", -3);
     }
     /* fDigitSubstitute in DejaVu Sans: Arabic-Indic digits it has. */
     SelectObject(dc, dejavu);
@@ -858,7 +931,7 @@ static void issue799(HDC dc, HDC ref, int y) {
     HGDIOBJ old_a = SelectObject(dc, GetStockObject(SYSTEM_FONT)), old_b = SelectObject(ref, GetStockObject(SYSTEM_FONT));
     {
         const WCHAR *sys = L"Raster chain";
-        int n = lstrlenW(sys), x = 10, total = 0, noglyph = 1;
+        int n = lstrlenW(sys), x = 10, total = 0, noglyph = 0, codes = 1;
         count = items_of(sys, 0, 0, items, "Raster chain");
         sc = 0;
         for (int k = 0; k < count; k++) {
@@ -867,7 +940,8 @@ static void issue799(HDC dc, HDC ref, int y) {
             GOFFSET off[32];
             ABC abc;
             hr = ScriptShape(dc, &sc, sys + start, len, 32, &items[k].a, glyphs, cl, va, &ng);
-            noglyph &= SUCCEEDED(hr) && items[k].a.fNoGlyphIndex && glyphs[0] == sys[start];
+            noglyph |= items[k].a.fNoGlyphIndex;
+            codes &= SUCCEEDED(hr) && glyphs[0] == sys[start];
             hr = ScriptPlace(dc, &sc, glyphs, ng, va, &items[k].a, adv, off, &abc);
             ScriptTextOut(dc, &sc, x, y, 0, 0, &items[k].a, 0, 0, glyphs, ng, adv, 0, off);
             for (int g = 0; g < ng; g++)
@@ -882,7 +956,7 @@ static void issue799(HDC dc, HDC ref, int y) {
         int same = same_rows(y, 30);
         printf("Raster chain: fNoGlyphIndex %d, width %d (GetTextExtentPoint32W %d), height %ld (%ld), ScriptTextOut %s TextOutW\n", noglyph, total, extent(ref, sys), height,
                tm.tmHeight, same ? "draws as" : "differs from");
-        check(noglyph, "ScriptShape on a raster font sets fNoGlyphIndex", -3);
+        check(!noglyph && codes, "ScriptShape on a raster font: the characters' codes, fNoGlyphIndex left clear", -3);
         check(total == extent(ref, sys) && height == tm.tmHeight, "the raster chain measures as GetTextExtentPoint32W", -3);
         check(same, "the raster chain draws TextOutW's pixels", -3);
     }
@@ -899,7 +973,7 @@ static void gdi_complex(HDC dc, HDC ref, int y) {
     static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
     static const WCHAR *texts[] = {salam, L"\x05e9\x05dc\x05d5\x05dd", L"\x0633\x0644\x0627\x0645 \x0639\x0644\x064a\x0643\x0645", L"ab \x05e9\x05dc\x05d5\x05dd cd"};
     static const char *names[] = {"salam", "shalom", "salam alaykum", "ab shalom cd"};
-    HFONT tahoma = font_of(L"Tahoma", 24);
+    HFONT tahoma = font_of(L"DejaVu Sans", 24);
     HGDIOBJ old_a = SelectObject(dc, tahoma), old_b = SelectObject(ref, tahoma);
     for (int k = 0; k < 4; k++) {
         const WCHAR *s = texts[k];
@@ -1011,8 +1085,7 @@ static void issue806(HDC dc, int y) {
         int ng = shape_one(dc, L"12", &a, glyphs, va, &hr);
         printf("12 ab 34 context %d: first digits' glyphs %u %u (U+0661.. %u %u, 1 2 %u %u)\n", context, glyphs[0], glyphs[1], arabic_digits[0], arabic_digits[1], latin_digits[0],
                latin_digits[1]);
-        int want = context ? arabic_digits[0] : latin_digits[0];
-        check(ng == 2 && glyphs[0] == want && arabic_digits[0] != latin_digits[0], context ? "fArabicNumContext: Arabic-Indic digits first" : "without it European digits", -4);
+        check(ng == 2 && glyphs[0] == latin_digits[0] && arabic_digits[0] != latin_digits[0], context ? "fArabicNumContext: the first digits European all the same" : "without it European digits", -4);
         SCRIPT_STRING_ANALYSIS ssa = analyse(dc, L"12 ab 34", SSA_RTL, 0, &control, &state, 0, "12 ab 34");
         if (ssa) {
             ScriptStringOut(ssa, context ? 10 : 330, y + 78, 0, 0, 0, 0, FALSE);
@@ -1030,7 +1103,7 @@ static void issue809(HDC dc, HDC ref, int y) {
     static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
     static const WCHAR *rtl_texts[] = {L"ab \x05e9\x05dc\x05d5\x05dd", L"\x0633\x0644\x0627\x0645 \x0639\x0644\x064a\x0643\x0645 12"};
     static const char *rtl_names[] = {"ab shalom", "salam alaykum 12"};
-    HFONT tahoma = font_of(L"Tahoma", 24);
+    HFONT tahoma = font_of(L"DejaVu Sans", 24);
     HGDIOBJ old_a = SelectObject(dc, tahoma), old_b = SelectObject(ref, tahoma);
     RECT r;
     for (int k = 0; k < 2; k++) {
@@ -1086,14 +1159,15 @@ static void issue809(HDC dc, HDC ref, int y) {
     printf("\n");
     check((int)(placed & 0xFFFF) == extent(ref, salam), "GetCharacterPlacementW's width is GetTextExtentPoint32W's", -5);
     check(gcp.nGlyphs == 3 && order[1] == order[2] && out[0] == 0x0645 && out[3] == 0x0633, "GCP_REORDER | GCP_LIGATE: three glyphs, lam-alef one, display order", -5);
-    check(carets[0] == (int)(placed & 0xFFFF) && carets[3] == dx[0], "the carets are the right edges of right-to-left characters", -5);
+    check(carets[0] == (int)(placed & 0xFFFF) - 1 && carets[3] == dx[0] - 1, "the carets are the right edges of right-to-left characters, less one", -5);
     ExtTextOutW(dc, 10, y, ETO_GLYPH_INDEX, 0, glyphs, gcp.nGlyphs, dx);
     TextOutW(ref, 10, y, salam, 4);
     int same = same_rows(y, 30);
     printf("salam: ExtTextOutW(ETO_GLYPH_INDEX) of GetCharacterPlacementW's glyphs %s TextOutW\n", same ? "draws as" : "differs from");
     check(same, "GetCharacterPlacementW's glyphs draw as TextOutW", -5);
     y += 34;
-    /* GCP_REORDER alone: a glyph per character, in display order. */
+    /* GCP_REORDER alone: shaped all the same (lpOrder the three
+     * glyphs'), nGlyphs the string's length. */
     memset(&gcp, 0, sizeof gcp);
     gcp.lStructSize = sizeof gcp;
     gcp.lpOrder = order;
@@ -1101,21 +1175,23 @@ static void issue809(HDC dc, HDC ref, int y) {
     gcp.nGlyphs = 16;
     GetCharacterPlacementW(dc, salam, 4, 0, &gcp, GCP_REORDER);
     printf("salam GetCharacterPlacementW(GCP_REORDER): nGlyphs %u order %u %u %u %u\n", gcp.nGlyphs, order[0], order[1], order[2], order[3]);
-    check(gcp.nGlyphs == 4 && order[0] == 3 && order[3] == 0, "GCP_REORDER alone: a glyph per character", -5);
-    /* ETO_PDY: pairs of each character's width and 0 draw as lpDx. */
+    check(gcp.nGlyphs == 4 && order[0] == 2 && order[1] == 1 && order[2] == 1 && order[3] == 0, "GCP_REORDER alone: the shaped glyphs' order, nGlyphs the string's length", -5);
+    /* ETO_PDY: the characters as they are, not shaped or reordered:
+     * pairs of each character's width and 0 draw as ETO_IGNORELANGUAGE
+     * with lpDx. */
     int fit = 0, ext[16], pairs[32], widths[16];
     SIZE size;
-    GetTextExtentExPointW(dc, salam, 4, 0, &fit, ext, &size);
+    GetTextExtentExPointW(dc, salam, 4, 10000, &fit, ext, &size);
     for (int i = 0; i < 4; i++) {
         widths[i] = ext[i] - (i ? ext[i - 1] : 0);
         pairs[i * 2] = widths[i];
         pairs[i * 2 + 1] = 0;
     }
     ExtTextOutW(dc, 10, y, ETO_PDY, 0, salam, 4, pairs);
-    ExtTextOutW(ref, 10, y, 0, 0, salam, 4, widths);
+    ExtTextOutW(ref, 10, y, ETO_IGNORELANGUAGE, 0, salam, 4, widths);
     same = same_rows(y, 30);
-    printf("salam: ExtTextOutW(ETO_PDY) %s ExtTextOutW(lpDx)\n", same ? "draws as" : "differs from");
-    check(same, "ETO_PDY pairs draw the shaped line as lpDx", -5);
+    printf("salam: ExtTextOutW(ETO_PDY) %s ExtTextOutW(ETO_IGNORELANGUAGE, lpDx)\n", same ? "draws as" : "differs from");
+    check(same, "ETO_PDY draws the characters unshaped, as ETO_IGNORELANGUAGE with lpDx", -5);
     /* And a rise after meem lifts the rest (drawn on the right). */
     pairs[7] = 6;
     ExtTextOutW(dc, 330, y, ETO_PDY, 0, salam, 4, pairs);
@@ -1191,7 +1267,7 @@ static DWORD gcp_of(HDC dc, const WCHAR *s, int n, int max, DWORD flags, const c
  * fonts) with pbInClass: each character's leading edge
  * (ScriptStringCPtoX), printed; 1 when GetCharacterPlacementW's
  * lpCaretPos is the same. */
-static int ssa_carets_are(HDC dc, const WCHAR *s, int n, const char *classes, const int *carets, const char *what) {
+static int ssa_carets_are(HDC dc, const WCHAR *s, int n, const char *classes, const int *carets, const char *placed, int *xs, const char *what) {
     SCRIPT_STRING_ANALYSIS ssa = 0;
     BYTE in[32];
     memcpy(in, classes, n);
@@ -1206,7 +1282,9 @@ static int ssa_carets_are(HDC dc, const WCHAR *s, int n, const char *classes, co
         int x = -1;
         ScriptStringCPtoX(ssa, i, FALSE, &x);
         printf(" %d", x);
-        same &= x == carets[i];
+        xs[i] = x;
+        /* A right-to-left character's caret is its right edge less one. */
+        same &= carets[i] == x - (placed[i] == GCPCLASS_HEBREW ? 1 : 0);
     }
     ScriptStringFree(&ssa);
     printf(" (GetCharacterPlacementW's lpCaretPos %s)\n", same ? "the same" : "differs");
@@ -1231,7 +1309,7 @@ static void issue819(HDC dc, HDC ref, int y) {
     int dx[32], carets[32];
     char classes[32];
     GCP_RESULTSW gcp;
-    HFONT tahoma = font_of(L"Tahoma", 24);
+    HFONT tahoma = font_of(L"DejaVu Sans", 24);
     HGDIOBJ old_a = SelectObject(dc, tahoma), old_b = SelectObject(ref, tahoma);
     /* GCP_CLASSIN: "ab" given GCPCLASS_HEBREW, so the line is all right
      * to left; then "! shin lamed" with GCPCLASS_PREBOUNDRTL. */
@@ -1240,17 +1318,22 @@ static void issue819(HDC dc, HDC ref, int y) {
     gcp_of(dc, ab_heb, 5, 0, GCP_REORDER | GCP_CLASSIN, ab_classes, &gcp, out, order, dx, carets, classes, glyphs, "CLASSIN ab shin lamed");
     check(order[0] == 4 && order[4] == 0, "GCP_CLASSIN: Latin given GCPCLASS_HEBREW is right to left", -6);
     check(classes[0] == GCPCLASS_HEBREW && classes[1] == GCPCLASS_HEBREW, "GCP_CLASSIN: the preset classes stay", -6);
-    check(ssa_carets_are(dc, ab_heb, 5, ab_classes, carets, "pbInClass ab shin lamed"), "GCP_CLASSIN places the carets as pbInClass", -6);
+    int xs[8], xs_none[8];
+    check(ssa_carets_are(dc, ab_heb, 5, ab_classes, carets, classes, xs, "pbInClass ab shin lamed"), "GCP_CLASSIN places the carets as pbInClass (a right-to-left one a pixel less)", -6);
     static const WCHAR bang[] = L"! \x05e9\x05dc";
     static const char none[] = {0, 0, 0, 0};
     static const char bound[] = {GCPCLASS_PREBOUNDRTL, 0, 0, 0};
     gcp_of(dc, bang, 4, 0, GCP_REORDER, 0, &gcp, out, order, dx, carets, classes, glyphs, "! shin lamed");
     int plain_bang = order[0];
-    check(ssa_carets_are(dc, bang, 4, none, carets, "pbInClass none ! shin lamed"), "GetCharacterPlacementW places the carets as ScriptStringAnalyse", -6);
+    check(ssa_carets_are(dc, bang, 4, none, carets, classes, xs_none, "pbInClass none ! shin lamed"), "GetCharacterPlacementW places the carets as ScriptStringAnalyse", -6);
     gcp_of(dc, bang, 4, 0, GCP_REORDER | GCP_CLASSIN, bound, &gcp, out, order, dx, carets, classes, glyphs, "CLASSIN PREBOUNDRTL ! shin lamed");
     printf("'!' at %d, with GCPCLASS_PREBOUNDRTL at %u\n", plain_bang, order[0]);
     check(plain_bang == 0 && order[0] == 3, "GCPCLASS_PREBOUNDRTL binds the leading neutral right to left", -6);
-    check(ssa_carets_are(dc, bang, 4, bound, carets, "pbInClass PREBOUNDRTL ! shin lamed"), "GCPCLASS_PREBOUNDRTL places the carets as pbInClass", -6);
+    check(classes[0] == GCPCLASS_HEBREW, "lpClass[0] comes back the character's class, not the bound", -6);
+    /* ScriptStringAnalyse's pbInClass takes no bound: its edges are
+     * those with no classes. */
+    ssa_carets_are(dc, bang, 4, bound, carets, classes, xs, "pbInClass PREBOUNDRTL ! shin lamed");
+    check(memcmp(xs, xs_none, 4 * sizeof(int)) == 0, "pbInClass's GCPCLASS_PREBOUNDRTL changes nothing in ScriptStringAnalyse", -6);
     /* GCP_GLYPHSHAPE without GCP_REORDER: salam already in display
      * order is joined as salam reordered is. */
     static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
@@ -1271,8 +1354,8 @@ static void issue819(HDC dc, HDC ref, int y) {
     printf("salam display order: ExtTextOutW(ETO_GLYPH_INDEX) of GCP_GLYPHSHAPE's glyphs %s TextOutW\n", same ? "draws as" : "differs from");
     check(same, "GCP_GLYPHSHAPE's glyphs of display-order text draw as TextOutW", -6);
     y += 34;
-    /* GCP_JUSTIFY with GCP_MAXEXTENT: the trailing space dropped, the
-     * line widened to nMaxExtent. */
+    /* GCP_JUSTIFY with GCP_MAXEXTENT: the line, its trailing space with
+     * it, widened to nMaxExtent. */
     static const WCHAR olam[] = L"\x05e9\x05dc\x05d5\x05dd \x05e2\x05d5\x05dc\x05dd ";
     int target = extent(ref, L"\x05e9\x05dc\x05d5\x05dd \x05e2\x05d5\x05dc\x05dd") + 21;
     DWORD placed = gcp_of(dc, olam, 10, target, GCP_REORDER | GCP_JUSTIFY | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "JUSTIFY shalom olam");
@@ -1281,7 +1364,7 @@ static void issue819(HDC dc, HDC ref, int y) {
         sum += dx[g];
     printf("JUSTIFY shalom olam: target %d, lpDx sum %d, width %lu, nMaxFit %d\n", target, sum, placed & 0xFFFF, gcp.nMaxFit);
     check(sum == target && (int)(placed & 0xFFFF) == target, "GCP_JUSTIFY widens lpDx to nMaxExtent", -6);
-    check(gcp.nMaxFit == 9, "GCP_JUSTIFY drops the trailing space", -6);
+    check(gcp.nMaxFit == 10 && gcp.nGlyphs == 10, "GCP_JUSTIFY keeps the trailing space", -6);
     ExtTextOutW(dc, 10, y, ETO_IGNORELANGUAGE, 0, out, gcp.nMaxFit, dx);
     static const WCHAR latin[] = L"ab cd ef ";
     target = extent(ref, L"ab cd ef") + 13;
@@ -1290,7 +1373,7 @@ static void issue819(HDC dc, HDC ref, int y) {
     for (int i = 0; i < gcp.nMaxFit; i++)
         sum += dx[i];
     printf("JUSTIFY ab cd ef: target %d, lpDx sum %d, width %lu, nMaxFit %d\n", target, sum, placed & 0xFFFF, gcp.nMaxFit);
-    check(sum == target && gcp.nMaxFit == 8, "GCP_JUSTIFY of Latin widens lpDx to nMaxExtent", -6);
+    check(sum == target && gcp.nMaxFit == 9, "GCP_JUSTIFY of Latin widens lpDx to nMaxExtent", -6);
     ExtTextOutW(dc, 330, y, 0, 0, latin, gcp.nMaxFit, dx);
     y += 34;
     /* GCP_DIACRITIC: shin with a dagesh, lamed. */
@@ -1299,12 +1382,12 @@ static void issue819(HDC dc, HDC ref, int y) {
     int dagesh = dx[order[1]];
     gcp_of(dc, pointed, 3, 0, GCP_REORDER | GCP_DIACRITIC, 0, &gcp, out, order, dx, carets, classes, glyphs, "shin dagesh lamed DIACRITIC");
     printf("dagesh's lpDx %d, with GCP_DIACRITIC %d\n", dagesh, dx[order[1]]);
-    check(dagesh == 0, "without GCP_DIACRITIC a diacritic is zero-width", -6);
+    check(dagesh == dx[order[1]] && order[1] == order[0], "GCP_DIACRITIC changes nothing: the point is in its letter's cluster either way", -6);
     /* #820: DrawTextW's prefix underline under shin, the rightmost glyph
      * of "&shalom", with and without DT_RTLREADING. */
     TEXTMETRICW tm;
     for (int k = 0; k < 3; k++) {
-        static const char *names[] = {"Tahoma &shalom", "Tahoma &shalom DT_RTLREADING", "System &shalom"};
+        static const char *names[] = {"DejaVu Sans &shalom", "DejaVu Sans &shalom DT_RTLREADING", "System &shalom"};
         if (k == 2) {
             SelectObject(dc, GetStockObject(SYSTEM_FONT));
             SelectObject(ref, GetStockObject(SYSTEM_FONT));
@@ -1319,9 +1402,14 @@ static void issue819(HDC dc, HDC ref, int y) {
         differing(y + tm.tmAscent + 1, &first, &last);
         int width = extent(ref, L"\x05e9\x05dc\x05d5\x05dd"), shin = extent(ref, L"\x05e9");
         printf("%s: underline %d..%d, shin %d..%d\n", names[k], first, last, 10 + width - shin, 10 + width - 1);
-        check(first == 10 + width - shin && last == 10 + width - 1, "DrawTextW's prefix underline is under shin, the rightmost glyph", -7);
-        /* The rest alike: the underline row aside. */
-        check(same_rows(y, tm.tmAscent + 1), "DrawTextW of &shalom draws shalom", -7);
+        /* Under shin, a pixel to the right of its cell (a right-to-left
+         * letter's). On the System font Hebrew is a fallback font's,
+         * Windows' and OTW's each their own: printed alone. */
+        if (k < 2) {
+            check(first == 10 + width - shin + 1 && last == 10 + width, "DrawTextW's prefix underline is under shin, the rightmost glyph, a pixel to the right", -7);
+            /* The rest alike: the underline row aside. */
+            check(same_rows(y, tm.tmAscent + 1), "DrawTextW of &shalom draws shalom", -7);
+        }
         PatBlt(ref, 0, y, W, 30, WHITENESS);
         y += 30;
     }
@@ -1333,7 +1421,7 @@ static void issue819(HDC dc, HDC ref, int y) {
         const WCHAR *s = pdy_texts[k];
         int fit = 0, ext[8], pairs[16];
         SIZE size;
-        GetTextExtentExPointW(ref, s, 4, 0, &fit, ext, &size);
+        GetTextExtentExPointW(ref, s, 4, 10000, &fit, ext, &size);
         for (int i = 0; i < 4; i++) {
             pairs[i * 2] = ext[i] - (i ? ext[i - 1] : 0);
             pairs[i * 2 + 1] = i == 1 ? 5 : 0;
@@ -1350,7 +1438,7 @@ static void issue819(HDC dc, HDC ref, int y) {
      * leftmost glyph: the rest drawn higher (drawn only). */
     int fit = 0, ext[8], pairs[16];
     SIZE size;
-    GetTextExtentExPointW(ref, L"\x05e9\x05dc\x05d5\x05dd", 4, 0, &fit, ext, &size);
+    GetTextExtentExPointW(ref, L"\x05e9\x05dc\x05d5\x05dd", 4, 10000, &fit, ext, &size);
     for (int i = 0; i < 4; i++) {
         pairs[i * 2] = ext[i] - (i ? ext[i - 1] : 0);
         pairs[i * 2 + 1] = i == 3 ? 5 : 0;
@@ -1361,8 +1449,68 @@ static void issue819(HDC dc, HDC ref, int y) {
     DeleteObject(tahoma);
 }
 
+/* #817: a right-to-left paragraph (ETO_RTLREADING, TA_RTLREADING,
+ * DT_RTLREADING) of Latin text alone is ordered too: "abc." is drawn
+ * ".abc", "(abc)" as it is. #816: the Arabic letter mark, a mark of
+ * direction and an embedding draw nothing and take no room in TextOutW;
+ * an isolate (a letter to GDI and Uniscribe) has a width. In DejaVu
+ * Sans and on the System font. */
+static void issue816(HDC dc, HDC ref, int y) {
+    HFONT dejavu = font_of(L"DejaVu Sans", 24);
+    HGDIOBJ old_a = SelectObject(dc, dejavu), old_b = SelectObject(ref, dejavu);
+    for (int k = 0; k < 2; k++) {
+        const char *name = k ? "System" : "DejaVu Sans";
+        if (k) {
+            SelectObject(dc, GetStockObject(SYSTEM_FONT));
+            SelectObject(ref, GetStockObject(SYSTEM_FONT));
+        }
+        RECT r;
+        ExtTextOutW(dc, 10, y, ETO_RTLREADING, 0, L"abc.", 4, 0);
+        ExtTextOutW(dc, 110, y, ETO_RTLREADING, 0, L"(abc)", 5, 0);
+        UINT align = SetTextAlign(dc, TA_RTLREADING);
+        TextOutW(dc, 210, y, L"12.", 3);
+        SetTextAlign(dc, align);
+        SetRect(&r, 310, y, 400, y + 30);
+        DrawTextW(dc, L".abc", 4, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX | DT_RTLREADING);
+        TextOutW(ref, 10, y, L".abc", 4);
+        TextOutW(ref, 110, y, L"(abc)", 5);
+        TextOutW(ref, 210, y, L".12", 3);
+        TextOutW(ref, 310, y, L"abc.", 4);
+        int same = same_rows(y, 30);
+        printf("%s: a right-to-left paragraph of abc. (abc) 12. .abc %s .abc (abc) .12 abc.\n", name, same ? "draws as" : "differs from");
+        check(same, "a right-to-left paragraph orders Latin text", -8);
+        static const WCHAR marks[] = L"a\x061c\x200e\x202a\x202c" L"b";
+        TextOutW(dc, 410, y, marks, 6);
+        TextOutW(ref, 410, y, L"ab", 2);
+        same = same_rows(y, 30);
+        int with = extent(ref, marks), without = extent(ref, L"ab"), isolate = extent(ref, L"a\x2067" L"b");
+        printf("%s: a ALM LRM LRE PDF b %s ab, width %d (ab %d); a RLI b is wider: %d\n", name, same ? "draws as" : "differs from", with, without, isolate > without);
+        check(same && with == without, "the bidi controls draw nothing and take no room", -8);
+        check(isolate > without, "an isolate has a width", -8);
+        y += 30;
+    }
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+    DeleteObject(dejavu);
+}
+
+/* The fonts OTW ships, beside the program (the checks that print glyph
+ * numbers use them, so Windows and OTW shape the same font files). */
+static void load_fonts(void) {
+    static const WCHAR *files[] = {L"DejaVuSans.ttf", L"Carlito-Regular.ttf"};
+    WCHAR path[MAX_PATH + 32];
+    DWORD n = GetModuleFileNameW(0, path, MAX_PATH);
+    while (n > 0 && path[n - 1] != '\\')
+        n--;
+    for (int k = 0; k < 2; k++) {
+        lstrcpyW(path + n, files[k]);
+        printf("AddFontResourceExW(%ls): %d\n", files[k], AddFontResourceExW(path, FR_PRIVATE, 0));
+    }
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
+    load_fonts();
     HDC a = dib(&bits_a), b = dib(&bits_b);
     HFONT font = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
     SelectObject(a, font);
@@ -1379,6 +1527,7 @@ int main(void) {
     issue806(a, 1110);
     issue809(a, b, 1230);
     issue819(a, b, 1440);
+    issue816(a, b, 1735);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;

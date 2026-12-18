@@ -45,7 +45,7 @@ static HFONT make(int index) {
 
 /* The width of each measure of `text` on `dc`. */
 typedef struct {
-    int extent, height, ex_last, ex_fit, gcp_sum, gcp_width, calc_width;
+    int extent, height, ex_last, ex_fit, gcp_sum, gcp_width, calc_width, linked;
 } Measures;
 
 static Measures measure(HDC dc, const WCHAR *text, int *dx) {
@@ -63,6 +63,15 @@ static Measures measure(HDC dc, const WCHAR *text, int *dx) {
     gcp.nGlyphs = n;
     DWORD placed = GetCharacterPlacementW(dc, text, n, 0, &gcp, 0);
     m.gcp_width = LOWORD(placed);
+    /* A TrueType font's characters it lacks (drawn in linked fonts):
+     * GetCharacterPlacementW gives those the blank glyph and no width
+     * (Windows, #833), so its width is less than the extent. */
+    TEXTMETRICW tm;
+    WORD have[64];
+    GetTextMetricsW(dc, &tm);
+    if ((tm.tmPitchAndFamily & TMPF_TRUETYPE) && GetGlyphIndicesW(dc, text, n, have, GGI_MARK_NONEXISTING_GLYPHS) == (DWORD)n)
+        for (int i = 0; i < n; i++)
+            m.linked |= have[i] == 0xFFFF;
     for (int i = 0; i < n; i++)
         m.gcp_sum += dx[i];
     RECT r = {0, 0, 1000, 100};
@@ -103,8 +112,8 @@ static void report_tabbed(HDC dc, const char *font) {
 }
 
 static void report(const char *font, int index, Measures m) {
-    int ok = m.extent == m.ex_last && m.extent == m.gcp_sum && m.extent == m.gcp_width && m.extent == m.calc_width &&
-             m.ex_fit == lstrlenW(texts[index]) && m.extent > 0;
+    int gcp_ok = m.linked ? m.gcp_sum == m.gcp_width && m.gcp_width < m.extent : m.extent == m.gcp_sum && m.extent == m.gcp_width;
+    int ok = m.extent == m.ex_last && gcp_ok && m.extent == m.calc_width && m.ex_fit == lstrlenW(texts[index]) && m.extent > 0;
     printf("%s: %s line %d: extent %d x %d, ex %d (fit %d), gcp %d / %d, calcrect %d\n", ok ? "ok" : "FAILED", font, index, m.extent,
            m.height, m.ex_last, m.ex_fit, m.gcp_sum, m.gcp_width, m.calc_width);
     failures += !ok;
