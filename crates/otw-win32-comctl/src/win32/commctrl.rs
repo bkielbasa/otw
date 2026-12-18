@@ -2413,9 +2413,19 @@ fn place_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
     let (width, height) = client(ctx, parent);
     if style_of(ctx, hwnd) & (CCS_NORESIZE | CCS_NOPARENTALIGN) == 0 {
-        user::set_window_pos(ctx, memory, hwnd, 0, 0, height - STATUS_HEIGHT, width, STATUS_HEIGHT, 0x4 | 0x10);
+        let bar = status_height(ctx, hwnd);
+        user::set_window_pos(ctx, memory, hwnd, 0, 0, height - bar, width, bar, 0x4 | 0x10);
     }
     invalidate(ctx, hwnd);
+}
+
+/// How high a status bar is: the GUI face's 20, and as much as its font
+/// needs: a line and 7 in comctl32 version 5, a line and 4 in version 6
+/// (#885; Windows, LABELS guests, run 50394543470: in DejaVu Sans 16, a
+/// line of 19, the bar is 26 high and 23).
+fn status_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let line = LabelFont::of_window(ctx, hwnd).height();
+    STATUS_HEIGHT.max(line + if ctx.shared.borrow().uxtheme.themed { 4 } else { 7 })
 }
 
 fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
@@ -2425,23 +2435,19 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let status = with_status(ctx, hwnd, |s| s.clone());
     let (width, height) = client(ctx, hwnd);
     let grip = style_of(ctx, hwnd) & SBARS_SIZEGRIP != 0;
-    // Each part's text laid out in the face, the characters it lacks
-    // linked as TextOutW draws them (#717): a tab centres the text after
-    // it, two tabs right-align it.
-    let face = crate::win32::gfx::pick_face(13, false);
-    let parts: Vec<(u32, usize, crate::win32::ttfont::FaceLine)> = (0..rects.len())
-        .map(|index| {
-            let (text, flags) = if status.simple { (status.simple_text.clone(), 0) } else { status.texts.get(&(index as u32)).cloned().unwrap_or_default() };
-            let tabs = text.iter().take_while(|&&u| u == u16::from(b'\t')).count();
-            let shown: Vec<u16> = text[tabs..].iter().map(|&u| if u == u16::from(b'\t') { u16::from(b' ') } else { u }).collect();
-            (flags, tabs, crate::win32::ttfont::FaceLine::new(ctx, face, &shown))
-        })
-        .collect();
+    // Each part's text in the bar's font (#885): the one WM_SETFONT gave
+    // it, else the GUI face. A bitmap face's line is laid out with the
+    // characters it lacks linked as TextOutW draws them (#717); a
+    // TrueType font's is drawn on the paint DC afterwards. A tab centres
+    // the text after it, two tabs right-align it.
+    let font = status_font(ctx, hwnd);
+    let parts = status_texts(ctx, &status, &font, &rects);
+    let mut on_dc: Vec<(i32, i32, Vec<u16>, Rect)> = Vec::new();
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
         p.fill(Rect::new(0, 0, width, height), sys_color(15));
-        for (rect, (flags, tabs, line)) in rects.iter().zip(&parts) {
-            let (flags, tabs) = (*flags, *tabs);
+        for (rect, part) in rects.iter().zip(&parts) {
+            let flags = part.flags;
             if flags & SBT_NOBORDERS == 0 {
                 p.hline(rect.left, rect.right, rect.top, sys_color(16));
                 p.vline(rect.left, rect.top, rect.bottom, sys_color(16));
@@ -2451,16 +2457,16 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             if flags & SBT_OWNERDRAW != 0 {
                 continue;
             }
-            let text_width = line.width(face);
-            let x = match tabs {
-                0 => rect.left + 4,
-                1 => rect.left + (rect.width() - text_width) / 2,
-                _ => rect.right - 4 - text_width,
-            };
-            let saved = p.clip.clone();
-            p.clip = p.clip.intersect_rect(&p.device(rect.inflate(-1, -1)));
-            p.line_in(face, x, rect.top + 2, line, sys_color(18));
-            p.clip = saved;
+            let (x, y) = part.at;
+            match (&font, &part.line) {
+                (LabelFont::Face(face), Some(line)) => {
+                    let saved = p.clip.clone();
+                    p.clip = p.clip.intersect_rect(&p.device(rect.inflate(-1, -1)));
+                    p.line_in(face, x, y, line, sys_color(18));
+                    p.clip = saved;
+                }
+                _ => on_dc.push((x, y, part.units.clone(), rect.inflate(-1, -1))),
+            }
         }
         if grip {
             for i in 0..3 {
@@ -2476,8 +2482,58 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         }
     });
     drop(shared);
+    for (x, y, units, clip) in on_dc {
+        font.draw_on_dc(ctx, memory, hdc, x, y, &units, sys_color(18), clip);
+    }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// A status bar part's text laid out to draw.
+struct StatusText {
+    /// SBT_* of the part.
+    flags: u32,
+    units: Vec<u16>,
+    /// Its bitmap-face layout (None in a TrueType font, drawn on the DC).
+    line: Option<crate::win32::ttfont::FaceLine>,
+    at: (i32, i32),
+}
+
+/// Each part's text in the bar's font, where it is drawn in its part's
+/// rectangle: at the left, or centred after a tab, or at the right after
+/// two.
+fn status_texts(ctx: &ApiContext, status: &StatusBar, font: &LabelFont, rects: &[Rect]) -> Vec<StatusText> {
+    rects
+        .iter()
+        .enumerate()
+        .map(|(index, rect)| {
+            let (text, flags) = if status.simple { (status.simple_text.clone(), 0) } else { status.texts.get(&(index as u32)).cloned().unwrap_or_default() };
+            let tabs = text.iter().take_while(|&&u| u == u16::from(b'\t')).count();
+            let units: Vec<u16> = text[tabs..].iter().map(|&u| if u == u16::from(b'\t') { u16::from(b' ') } else { u }).collect();
+            let (line, width) = (font.line(ctx, &units), font.width(ctx, &units));
+            let x = match tabs {
+                0 => rect.left + 4,
+                1 => rect.left + (rect.width() - width) / 2,
+                _ => rect.right - 4 - width,
+            };
+            StatusText { flags, units, line, at: (x, rect.top + 2) }
+        })
+        .collect()
+}
+
+/// The font a status bar's text is measured and drawn in (#885): the one
+/// WM_SETFONT gave it (DefWindowProc keeps it), else the GUI face. A
+/// TrueType font's line is TextOut's in comctl32 version 5 and
+/// DrawText's, kerned, in version 6 (LABELS guest on Windows, runs
+/// 50367668728 and 50375896949: "AVATAR To office" in DejaVu Sans 16
+/// inks 135 pixels in version 5 and 127 in version 6).
+pub(crate) fn status_font(ctx: &ApiContext, hwnd: u32) -> LabelFont {
+    let font = LabelFont::of_window(ctx, hwnd);
+    if ctx.shared.borrow().uxtheme.themed {
+        font.drawn()
+    } else {
+        font
+    }
 }
 
 /// A status bar's parts as its tooltip sees them (#729): each one's
@@ -2528,6 +2584,13 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             0
         }
         0x0014 => 1,
+        // WM_SETFONT (#885): the bar keeps the font (DefWindowProc), is
+        // as high as it needs and draws its text in it.
+        user::WM_SETFONT => {
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            place_status(ctx, memory, hwnd);
+            0
+        }
         // WM_SETTEXT sets part 0 (a W caller's text whole).
         0x000C => {
             let text = unicode::text_units(ctx, &read_cstr(memory, lparam));
@@ -4097,6 +4160,63 @@ mod tests {
         assert_eq!(metrics(&ctx, hwnd).font.width(&ctx, &units), drawn);
         add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_SHOWTEXT | BTNS_AUTOSIZE, "AVATAR To office")]);
         assert_eq!(with_toolbar(&ctx, hwnd, |t| t.buttons[0].label_width), drawn);
+    }
+
+    /// #885, as Windows (LABELS and LABELS6 guests, run 50394543470,
+    /// DejaVu Sans 16): a status bar draws and measures its text in the
+    /// font WM_SETFONT gave it, as TextOut in comctl32 version 5 ("AVATAR
+    /// To office" 136 wide) and as DrawText, kerned, in version 6 (128);
+    /// it is a line and 7 high in version 5 (26) and a line and 4 in
+    /// version 6 (23), 20 in the GUI face. A centred or right-aligned
+    /// part is placed by that width.
+    #[test]
+    fn a_status_bar_draws_in_the_font_wm_setfont_gives() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (parent, hwnd) = (0x300, 0x400);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 400, height: 300, visible: true, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD, class: "msctls_statusbar32".into(), width: 400, height: 20, visible: true, ..Default::default() });
+        }
+        let units: Vec<u16> = "AVATAR To office".encode_utf16().collect();
+        assert!(matches!(status_font(&ctx, hwnd), LabelFont::Face(_)), "the GUI face without a font");
+        assert_eq!(status_height(&ctx, hwnd), STATUS_HEIGHT);
+        let dejavu = font(&ctx, "DejaVu Sans", -16);
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, dejavu, 1), 0);
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), dejavu, "WM_GETFONT");
+        let tabbed: Vec<u16> = "\t\t".encode_utf16().chain(units.iter().copied()).collect();
+        with_status(&ctx, hwnd, |s| {
+            s.parts = vec![200, -1];
+            s.texts.insert(0, (units.clone(), 0));
+            s.texts.insert(1, (tabbed.clone(), 0));
+        });
+        for (themed, width, height) in [(false, 136, 26), (true, 128, 23)] {
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let font = status_font(&ctx, hwnd);
+            assert!(matches!(font, LabelFont::TrueType { handle, lines, .. } if handle == dejavu && lines == themed), "version 6: {themed}");
+            assert_eq!(font.width(&ctx, &units), width, "version 6: {themed}");
+            assert_eq!(status_height(&ctx, hwnd), height, "version 6: {themed}");
+            status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 0);
+            let placed = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.height)).unwrap();
+            assert_eq!(placed.1, height, "WM_SIZE: along the parent's bottom, as high as its font needs");
+            let rects = status_rects(&ctx, hwnd);
+            let status = with_status(&ctx, hwnd, |s| s.clone());
+            let texts = status_texts(&ctx, &status, &font, &rects);
+            assert_eq!(texts[0].units, units);
+            assert!(texts[0].line.is_none(), "drawn on the DC");
+            assert_eq!(texts[0].at, (rects[0].left + 4, rects[0].top + 2));
+            assert_eq!(texts[1].units, units, "the tabs taken off");
+            assert_eq!(texts[1].at.0, rects[1].right - 4 - width, "right-aligned by its width as drawn");
+        }
+        // WM_SETFONT(0): the GUI face again.
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, 0, 1);
+        assert!(matches!(status_font(&ctx, hwnd), LabelFont::Face(_)));
+        assert_eq!(status_height(&ctx, hwnd), STATUS_HEIGHT);
     }
 
     /// #750: DT_WORDBREAK: words go onto a line while they fit, the

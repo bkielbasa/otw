@@ -32,6 +32,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::{
+    commctrl::LabelFont,
     gdi::sys_color,
     gfx::{self, Rect, Region},
     ttfont::FaceLine,
@@ -683,16 +684,48 @@ fn faces() -> (&'static gfx::FontFace, &'static gfx::FontFace) {
     (gfx::pick_face(13, false), gfx::pick_face(13, true))
 }
 
-/// A tip's text laid out: its lines in the face, the text's width and
-/// height (DrawText's DT_CALCRECT).
-fn layout_text(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> (Vec<FaceLine>, i32, i32) {
-    let (face, _) = faces();
+/// The font a tip's text is measured and drawn in (#885): the one
+/// WM_SETFONT gave it, else the GUI face. A TrueType font's line is
+/// TextOut's in comctl32 version 5 and DrawText's, kerned, in version 6
+/// (LABELS guest on Windows, run 50375896949: "AVATAR To office" in
+/// DejaVu Sans 16 inks 135 pixels in a version 5 tip, as wide as
+/// GetTextExtentPoint32W's 136 and 6, and 127 in a version 6 one, as
+/// wide as DT_CALCRECT's 128 and 13).
+fn tip_font(ctx: &ApiContext, hwnd: u32) -> LabelFont {
+    let font = LabelFont::of(ctx, with_tip(ctx, hwnd, |t| t.font));
+    if ctx.shared.borrow().uxtheme.themed {
+        font.drawn()
+    } else {
+        font
+    }
+}
+
+/// What a tip without a title or a balloon's stem has round its text
+/// inside its border (left, top, right, bottom), and what TTM_ADJUSTRECT
+/// puts round a text rectangle. Windows' (#885; LABELS guests, run
+/// 50394543470, a line of 19 in DejaVu Sans 16): a comctl32 version 5
+/// tip's window is its text and 6 wide and a line and 4 high, a version
+/// 6 one's its text and 13 and a line and 5; TTM_ADJUSTRECT makes
+/// (100,100)-(200,120) (97,98)-(202,121) in version 5 and
+/// (94,98)-(205,121) in version 6.
+fn plain_margins(ctx: &ApiContext) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+    if ctx.shared.borrow().uxtheme.themed {
+        ((5, 1, 6, 2), (6, 2, 5, 1))
+    } else {
+        ((2, 1, 2, 1), (3, 2, 2, 1))
+    }
+}
+
+/// A tip's text laid out: its lines, the text's width and height
+/// (DrawText's DT_CALCRECT) in the tip's font.
+fn layout_text(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> (Vec<Vec<u16>>, i32, i32) {
+    let font = tip_font(ctx, hwnd);
     let (max_width, no_prefix) = (with_tip(ctx, hwnd, |t| t.max_width), style_of(ctx, hwnd) & TTS_NOPREFIX != 0);
-    let mut width_of = |units: &[u16]| FaceLine::new(ctx, face, units).width(face);
+    let mut width_of = |units: &[u16]| font.width(ctx, units);
     let lines = tip_lines(text, &mut width_of, (max_width > -1).then_some(max_width), no_prefix);
-    let laid: Vec<FaceLine> = lines.iter().map(|l| FaceLine::new(ctx, face, l)).collect();
-    let width = laid.iter().map(|l| l.width(face)).max().unwrap_or(0);
-    (laid, width, lines.len() as i32 * face.height)
+    let width = lines.iter().map(|l| font.width(ctx, l)).max().unwrap_or(0);
+    let height = lines.len() as i32 * font.height();
+    (lines, width, height)
 }
 
 /// The tip's client size for its text (Wine's TOOLTIPS_CalcTipSize): the
@@ -710,7 +743,8 @@ pub fn tip_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
             title_h + height + 2 * BALLOON_TEXT_MARGIN + margin.top + margin.bottom + BALLOON_STEMHEIGHT,
         )
     } else {
-        (width + 2 * NORMAL_TEXT_MARGIN + margin.left + margin.right, height + 2 * NORMAL_TEXT_MARGIN + margin.top + margin.bottom)
+        let ((left, top, right, bottom), _) = plain_margins(ctx);
+        (width + left + right + margin.left + margin.right, height + top + bottom + margin.top + margin.bottom)
     }
 }
 
@@ -1343,12 +1377,12 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 tool.text = info.text.clone();
                 (t.current, t.active, t.tracking)
             });
-            if current.is_some() {
-                if active {
-                    show(ctx, memory, hwnd, false);
-                } else if tracking {
-                    show(ctx, memory, hwnd, true);
-                }
+            // A tip that is up shows the new text, as big as it needs
+            // (a tracked one too, which has no current tool: #885).
+            if current.is_some() && active {
+                show(ctx, memory, hwnd, false);
+            } else if tracking {
+                show(ctx, memory, hwnd, true);
             }
             0
         }
@@ -1467,19 +1501,24 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             if named(ctx, memory, hwnd, lparam, false).is_none() {
                 return 0;
             }
+            // The tip's window (Windows, LABELS guests, run 50394543470:
+            // 156 x 23 for a version 5 tip 156 x 23, 164 x 25 for a
+            // version 6 one 163 x 24).
             let (w, h) = tip_size(ctx, hwnd);
-            (w as u32 & 0xFFFF) | ((h as u32 & 0xFFFF) << 16)
+            let border = if style_of(ctx, hwnd) & WS_BORDER != 0 { 2 } else { 0 } + i32::from(ctx.shared.borrow().uxtheme.themed);
+            ((w + border) as u32 & 0xFFFF) | (((h + border) as u32 & 0xFFFF) << 16)
         }
         // TTM_ADJUSTRECT(text rect to window rect, or back).
         TTM_ADJUSTRECT => {
             let Some(mut rect) = (lparam != 0).then(|| crate::win32::gdi::read_rect(memory, lparam)).flatten() else { return 0 };
             let sign = if wparam != 0 { 1 } else { -1 };
             let (balloon, margin, titled) = (style_of(ctx, hwnd) & TTS_BALLOON != 0, with_tip(ctx, hwnd, |t| t.margin), with_tip(ctx, hwnd, |t| !t.title.is_empty()));
-            let m = if balloon || titled { BALLOON_TEXT_MARGIN } else { NORMAL_TEXT_MARGIN };
-            rect.left -= sign * (m + margin.left);
-            rect.top -= sign * (m + margin.top);
-            rect.right += sign * (m + margin.right);
-            rect.bottom += sign * (m + margin.bottom);
+            let m = BALLOON_TEXT_MARGIN;
+            let (left, top, right, bottom) = if balloon || titled { (m, m, m, m) } else { plain_margins(ctx).1 };
+            rect.left -= sign * (left + margin.left);
+            rect.top -= sign * (top + margin.top);
+            rect.right += sign * (right + margin.right);
+            rect.bottom += sign * (bottom + margin.bottom);
             let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
             1
         }
@@ -1527,7 +1566,11 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let tip = with_tip(ctx, hwnd, |t| t.clone());
     let balloon = style_of(ctx, hwnd) & TTS_BALLOON != 0;
     let (lines, _, _) = layout_text(ctx, hwnd, &tip.text);
-    let (face, bold) = faces();
+    let (_, bold) = faces();
+    let font = tip_font(ctx, hwnd);
+    let laid: Vec<Option<FaceLine>> = lines.iter().map(|l| font.line(ctx, l)).collect();
+    let (plain, _) = plain_margins(ctx);
+    let mut on_dc: Vec<(i32, i32, &[u16])> = Vec::new();
     let title = (!tip.title.is_empty()).then(|| FaceLine::new(ctx, bold, &tip.title));
     let (width, height, region) = {
         let shared = ctx.shared.borrow();
@@ -1552,11 +1595,16 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 text.top += bold.height + BALLOON_TITLE_TEXT_SPACING;
             }
         } else {
-            let m = NORMAL_TEXT_MARGIN;
-            text = Rect::new(text.left + m + tip.margin.left, text.top + m + tip.margin.top, text.right - m - tip.margin.right, text.bottom - m - tip.margin.bottom);
+            text = Rect::new(text.left + plain.0 + tip.margin.left, text.top + plain.1 + tip.margin.top, text.right - plain.2 - tip.margin.right, text.bottom - plain.3 - tip.margin.bottom);
         }
-        for (i, line) in lines.iter().enumerate() {
-            p.line_in(face, text.left, text.top + i as i32 * face.height, line, fore);
+        for (i, (units, line)) in lines.iter().zip(&laid).enumerate() {
+            let y = text.top + i as i32 * font.height();
+            match (&font, line) {
+                (LabelFont::Face(face), Some(line)) => {
+                    p.line_in(face, text.left, y, line, fore);
+                }
+                _ => on_dc.push((text.left, y, units)),
+            }
         }
         // A balloon's frame: its region's edge (the default frame is the
         // window's rectangle).
@@ -1572,6 +1620,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         }
     });
     drop(shared);
+    for (x, y, units) in on_dc {
+        font.draw_on_dc(ctx, memory, hdc, x, y, units, fore, Rect::new(0, 0, width, height));
+    }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
 }
@@ -1906,9 +1957,8 @@ fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, bl
     let part = view.get32(memory, 1);
     let parts = crate::win32::commctrl::status_parts(ctx, hwnd);
     let Some((rect, text)) = parts.get(part as usize) else { return 0 };
-    let (face, _) = faces();
     let shown: Vec<u16> = text.iter().copied().filter(|&u| u != u16::from(b'\t')).collect();
-    let fits = !shown.is_empty() && FaceLine::new(ctx, face, &shown).width(face) <= rect.width() - 8;
+    let fits = !shown.is_empty() && crate::win32::commctrl::status_font(ctx, hwnd).width(ctx, &shown) <= rect.width() - 8;
     if fits {
         return 0;
     }
@@ -2236,6 +2286,72 @@ mod tests {
         ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.visible)
     }
 
+    /// #885, as Windows (LABELS and LABELS6 guests, run 50394543470,
+    /// DejaVu Sans 16, a line of 19): a tip measures and draws its text in
+    /// the font WM_SETFONT gave it, as TextOut in comctl32 version 5 and
+    /// as DrawText, kerned, in version 6. A version 5 tip's window is its
+    /// text (GetTextExtentPoint32W's: 136 and 150) and 6 wide, a line
+    /// and 4 high: 142 and 156 by 23; a version 6 one's its text
+    /// (DT_CALCRECT's: 128 and 150) and 13 wide, a line and 5 high: 141
+    /// and 163 by 24. TTM_ADJUSTRECT's rectangles are Windows' too.
+    #[test]
+    fn a_tip_is_as_big_as_windows_makes_it_in_the_font_wm_setfont_gives() {
+        let (ctx, mut p) = program(8, true);
+        let tip = create_tip(&ctx, &mut p, TTS_NOPREFIX);
+        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let dejavu = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        assert!(matches!(tip_font(&ctx, tip), LabelFont::Face(_)), "the GUI face without a font");
+        send(&ctx, &mut p, tip, 0x0030, dejavu, 1);
+        assert_eq!(send(&ctx, &mut p, tip, 0x0031, 0, 0), dejavu, "WM_GETFONT");
+        // (text, GetTextExtentPoint32W's width, DT_CALCRECT's.)
+        for (text, extent, drawn) in [("AVATAR To office", 136, 128), ("nnnnn mm nnnnnn", 150, 150)] {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            with_tip(&ctx, tip, |t| t.text = units.clone());
+            // The window is its client area and a border of 1.
+            for (themed, size) in [(false, (extent + 6, 19 + 4)), (true, (drawn + 13, 19 + 5))] {
+                ctx.shared.borrow_mut().uxtheme.themed = themed;
+                let font = tip_font(&ctx, tip);
+                assert!(matches!(font, LabelFont::TrueType { handle, lines, .. } if handle == dejavu && lines == themed), "version 6: {themed}");
+                let (lines, width, height) = layout_text(&ctx, tip, &units);
+                assert_eq!((lines, width, height), (vec![units.clone()], if themed { drawn } else { extent }, 19), "{text}, version 6: {themed}");
+                let (w, h) = tip_size(&ctx, tip);
+                assert_eq!((w + 2, h + 2), size, "{text}, version 6: {themed}");
+            }
+        }
+        // TTM_ADJUSTRECT: a text rectangle's window rectangle, and back.
+        for (themed, window) in [(false, Rect::new(97, 98, 202, 121)), (true, Rect::new(94, 98, 205, 121))] {
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let _ = crate::win32::gdi::write_rect(&mut p, BUF, Rect::new(100, 100, 200, 120));
+            assert_eq!(send(&ctx, &mut p, tip, TTM_ADJUSTRECT, 1, BUF), 1);
+            assert_eq!(crate::win32::gdi::read_rect(&mut p, BUF), Some(window), "version 6: {themed}");
+            send(&ctx, &mut p, tip, TTM_ADJUSTRECT, 0, BUF);
+            assert_eq!(crate::win32::gdi::read_rect(&mut p, BUF), Some(Rect::new(100, 100, 200, 120)));
+        }
+        // A tracked tip that is up takes a new text's size, and
+        // TTM_GETBUBBLESIZE is its window's (a pixel more in version 6).
+        for (themed, kerned, plain, bubble) in [(false, (142, 23), (156, 23), (156, 23)), (true, (141, 24), (163, 24), (164, 25))] {
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let size = |ctx: &ApiContext| ctx.shared.borrow().gui.window(tip).map(|w| (w.width, w.height)).unwrap();
+            let t = text_at(&mut p, TEXT, "AVATAR To office", true);
+            info(&mut p, 0, TTF_TRACK | TTF_ABSOLUTE, PARENT, 9, Rect::new(0, 0, 100, 100), t, 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI);
+            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 10 | (10 << 16));
+            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 1, TI);
+            assert_eq!(size(&ctx), kerned, "version 6: {themed}");
+            let t = text_at(&mut p, TEXT, "nnnnn mm nnnnnn", true);
+            info(&mut p, 0, 0, PARENT, 9, Rect::default(), t, 0);
+            send(&ctx, &mut p, tip, TTM_UPDATETIPTEXTW, 0, TI);
+            assert_eq!(size(&ctx), plain, "version 6: {themed}");
+            assert_eq!(send(&ctx, &mut p, tip, TTM_GETBUBBLESIZE, 0, TI), bubble.0 | bubble.1 << 16, "version 6: {themed}");
+            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 0, TI);
+            send(&ctx, &mut p, tip, TTM_DELTOOLW, 0, TI);
+        }
+    }
+
     /// #729: resting on a tool shows its tip after the initial delay:
     /// TTN_SHOW to the tool's window, then topmost and visible 20 pixels
     /// below the pointer, sized for its text, not activated; a move on the
@@ -2262,7 +2378,7 @@ mod tests {
         };
         assert_eq!((x, y), (120 - 1, 120 + 20 - 1), "below the pointer, its border round the text");
         let (face, _) = faces();
-        assert_eq!((width, height), (face.text_width(b"Open a file") + 2 * NORMAL_TEXT_MARGIN + 2, face.height + 2 * NORMAL_TEXT_MARGIN + 2));
+        assert_eq!((width, height), (face.text_width(b"Open a file") + 2 * NORMAL_TEXT_MARGIN + 2, face.height + 2 + 2), "its text and 6 by a line and 4, as Windows (#885)");
         assert!(ex & crate::win32::user::WS_EX_TOPMOST != 0 && ex & WS_EX_TOOLWINDOW != 0);
         assert_eq!(active, PARENT, "not activated");
         assert_eq!(send(&ctx, &mut p, tip, TTM_GETCURRENTTOOLA, 0, 0), 1);
@@ -2411,9 +2527,10 @@ mod tests {
         let (face, _) = faces();
         with_tip(&ctx, tip, |t| t.text = "one two three four".encode_utf16().collect());
         let one = tip_size(&ctx, tip);
-        assert_eq!(one, (face.text_width(b"one two three four") + 4, face.height + 4));
+        // (The client area: the text, 2 either side, 1 above and below.)
+        assert_eq!(one, (face.text_width(b"one two three four") + 4, face.height + 2));
         send(&ctx, &mut p, tip, TTM_SETMAXTIPWIDTH, 0, face.text_width(b"one two three") as u32);
-        assert_eq!(tip_size(&ctx, tip), (face.text_width(b"one two three") + 4, 2 * face.height + 4));
+        assert_eq!(tip_size(&ctx, tip), (face.text_width(b"one two three") + 4, 2 * face.height + 2));
         let balloon = create_tip(&ctx, &mut p, TTS_BALLOON);
         assert_eq!(ctx.shared.borrow().gui.window(balloon).unwrap().style & WS_BORDER, 0, "a balloon frames its region itself");
         with_tip(&ctx, balloon, |t| t.text = "one".encode_utf16().collect());
