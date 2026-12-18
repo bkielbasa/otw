@@ -94,6 +94,19 @@ static const wchar_t* STRINGS[] = {
     L"e\x0301 \xD83D\xDE00 A",
     L"\x0391\x03B2\x03B3 \x0416\x0436 \x0627\x0644",
     L"\x00AD\x200B\x00A0 \x2028z",
+    // #808, #813: directional marks, embeddings, an override, an
+    // isolate and paired brackets (AnalyzeBidi's explicit and resolved
+    // levels).
+    L"\x05D0\x05D1\x05D2!\x200F",
+    L"abc!\x200E",
+    L"\x061C" L"12",
+    L"a\x202B" L"b c\x202C" L"d",
+    L"x\x202E" L"abc\x202C" L"y",
+    L"\x05D0\x202A\x05D1 1\x202C",
+    L"a \x2067" L"b\x2069 c",
+    L"a (b \x05D0) \x05D1",
+    L"\x05D0\x05D1(\x05D2\x05D3[&ef]!)gh",
+    L"\x0627\x0644 book(s)",
     L"",
 };
 
