@@ -795,10 +795,36 @@ fn release_storage(ctx: &ApiContext, memory: &mut dyn GuestMemory, storage: u32)
     let Some(object) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().storages.remove(&storage) else {
         return 0;
     };
-    // What was opened from it is on its lists no more (#720).
+    // What was opened from it is on its lists no more (#720). A
+    // sub-storage's last Release also reverts what was opened through it,
+    // and through those in turn, and the enumerators over them: they
+    // answer STG_E_REVERTED from now on, as ole32's
+    // StorageInternalImpl_Destroy invalidates them (Wine's
+    // StorageBaseImpl_DeleteAll, test_parent_free; #736). A root's
+    // reverts all that is in it below.
     {
         let mut shared = ctx.shared.borrow_mut();
         let state = shared.ext.get_mut::<StorageState>();
+        let mut through = HashSet::new();
+        through.insert(storage);
+        if !object.is_root {
+            loop {
+                let more: Vec<u32> = state.storages.iter().filter(|(id, s)| through.contains(&s.from) && !through.contains(*id)).map(|(id, _)| *id).collect();
+                if more.is_empty() {
+                    break;
+                }
+                through.extend(more);
+            }
+            for (id, child) in state.storages.iter_mut() {
+                child.reverted |= through.contains(id);
+            }
+            for stream in state.streams.values_mut().filter(|s| through.contains(&s.from)) {
+                stream.reverted = true;
+            }
+            for enumerator in state.enums.values_mut().filter(|e| through.contains(&e.holds)) {
+                enumerator.reverted = true;
+            }
+        }
         for stream in state.streams.values_mut().filter(|s| s.from == storage) {
             stream.from = 0;
         }
@@ -4567,6 +4593,66 @@ mod hglobal_tests {
             let _ = std::fs::remove_file(drive.join("modes.doc"));
         }
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_sub_storages_last_release_reverts_what_was_opened_through_it() {
+        // #736: as Wine's test_parent_free finds Windows does
+        // (StorageInternalImpl_Destroy -> StorageBaseImpl_DeleteAll): its
+        // streams, the storages made or opened in it and what was opened
+        // through those, and the enumerators over them, answer
+        // STG_E_REVERTED. OLEPIC checks it on PARENT.DOC.
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            let root = scratch(ctx, m, x64);
+            let parent = put_storage(ctx, m, x64, root, "Parent");
+            let at = named(m, NAME, "Leaf");
+            assert_eq!(ole(ctx, m, x64, "Stg_CreateStream", &[parent, at, STGM_RW_CREATE, 0, 0, OUT]), S_OK);
+            let leaf = out(m);
+            assert_eq!(write(ctx, m, x64, leaf, b"kept"), S_OK);
+            let child = put_storage(ctx, m, x64, parent, "Child");
+            put_stream(ctx, m, x64, child, "Deep", b"deep");
+            let deep = open_stream(ctx, m, x64, child, "Deep");
+            let grandchild = put_storage(ctx, m, x64, child, "Grandchild");
+            assert_eq!(ole(ctx, m, x64, "Stg_EnumElements", &[child, 0, 0, 0, OUT]), S_OK);
+            let elements = out(m);
+            // Another storage in the root and its stream: not through it.
+            let other = put_storage(ctx, m, x64, root, "Other");
+            put_stream(ctx, m, x64, other, "Own", b"own");
+            let own = open_stream(ctx, m, x64, other, "Own");
+
+            assert_eq!(ole(ctx, m, x64, "Stg_Release", &[parent]), 0, "x64 {x64}");
+            assert_eq!(write(ctx, m, x64, leaf, b"x"), STG_E_REVERTED);
+            assert!(storage_reverted(ctx, m, x64, child));
+            assert_eq!(ole(ctx, m, x64, "Stg_SetStateBits", &[child, 1, 1]), STG_E_REVERTED);
+            assert!(stream_reverted(ctx, m, x64, deep));
+            assert!(storage_reverted(ctx, m, x64, grandchild), "a grandchild");
+            assert_eq!(ole(ctx, m, x64, "Sen_Next", &[elements, 1, STATS, COUNT]), STG_E_REVERTED, "its enumerator");
+            assert!(!stream_reverted(ctx, m, x64, own));
+            assert!(!storage_reverted(ctx, m, x64, other));
+            assert!(!storage_reverted(ctx, m, x64, root));
+            // Each still counts its references down; the elements are
+            // there, as written, and open again.
+            for (name, object) in [("Stm_Release", leaf), ("Stm_Release", deep), ("Stg_Release", grandchild), ("Sen_Release", elements), ("Stg_Release", child)] {
+                assert_eq!(ole(ctx, m, x64, name, &[object]), 0, "{name}");
+            }
+            let at = named(m, NAME, "Parent");
+            assert_eq!(ole(ctx, m, x64, "Stg_OpenStorage", &[root, at, 0, STGM_READ_EXCL, 0, 0, OUT]), S_OK);
+            let parent = out(m);
+            assert_eq!(get_stream(ctx, m, x64, parent, "Leaf"), Ok(b"kept".to_vec()));
+            let at = named(m, NAME, "Child");
+            assert_eq!(ole(ctx, m, x64, "Stg_OpenStorage", &[parent, at, 0, STGM_READ_EXCL, 0, 0, OUT]), S_OK);
+            let child = out(m);
+            assert_eq!(get_stream(ctx, m, x64, child, "Deep"), Ok(b"deep".to_vec()));
+            for storage in [child, parent] {
+                assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            }
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[own]), 0);
+            for storage in [other, root] {
+                assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+            }
+        }
     }
 
     #[test]
