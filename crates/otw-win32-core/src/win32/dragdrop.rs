@@ -25,7 +25,14 @@
 //! messages between processes, `xmsg`) and waits for the effect, and the
 //! target is given a data object holding a copy of what the source
 //! offers, taken when the drag first leaves its program (cross-process
-//! COM would call back into the source; the copy answers the same).
+//! COM would call back into the source; the copy answers the same). The
+//! files a drag offers that are not on a disk are not copied: each one's
+//! FileContents is asked of the source when the target wants it
+//! (`Asks`, #680), during DragOver or at the Drop, as on Windows.
+//!
+//! The image a source gives the drag image helper (CLSID_DragDropHelper's
+//! IDragSourceHelper, #666) goes along under the pointer while the drag
+//! goes on, over every window: the desktop draws it with the pointer.
 //!
 //! Over the shell (its folder window, the desktop) the shell is the
 //! target: it takes files (`CF_HDROP`) as Explorer does, moving them by
@@ -502,7 +509,12 @@ fn object_file_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u3
     let _ = memory.write_bytes(format, &bytes);
     layout.write_medium(memory, medium, 0, 0);
     let mut out = None;
-    if com_call(memory, data, 3, &[format, medium]) == Some(S_OK) {
+    let hr = com_call(memory, data, 3, &[format, medium]);
+    if trace() {
+        let (tymed, handle, _) = layout.read_medium(memory, medium);
+        eprintln!("[dragdrop] GetData(FileContents, lindex {index}): {hr:x?}, tymed {tymed} handle {handle:#x}");
+    }
+    if hr == Some(S_OK) {
         let (tymed, handle, release) = layout.read_medium(memory, medium);
         match tymed {
             TYMED_HGLOBAL => out = clipboard::global_bytes(ctx, memory, handle),
@@ -517,6 +529,9 @@ fn object_file_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u3
                         read.extend_from_slice(&memory.read_bytes(buffer, n as usize).unwrap_or_default());
                     }
                     if hr & 0x8000_0000 != 0 || n == 0 || read.len() >= MOST || memory.stopping() {
+                        if trace() {
+                            eprintln!("[dragdrop] the stream gave {} bytes, its last Read {hr:#x}", read.len());
+                        }
                         break;
                     }
                 }
@@ -1076,6 +1091,18 @@ impl Drag {
         Payload { session: self.session, at: self.at, keys: self.keys, allowed: self.allowed, entries }
     }
 
+    /// Send another program's window a drag message and wait for its
+    /// target's answer, answering meanwhile what its target asks of the
+    /// source (each file's FileContents, #680). A drop is waited for as
+    /// long as the shell's (Windows' Drop is done when it returns).
+    fn remote(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, hwnd: u32, message: u32, entries: Vec<(ClipFormat, Vec<u8>)>) -> Option<u32> {
+        let payload = self.payload(entries);
+        let (session, data) = (self.session, self.data);
+        let files = virtual_files(self.copy.as_deref().unwrap_or_default());
+        let wait = if message == DRAG_DROP { SHELL_WAIT_MS } else { REMOTE_WAIT_MS };
+        send_remote(ctx, memory, pid, hwnd, message, &payload, wait, &mut |ctx, memory| answer_asks(ctx, memory, session, data, &files))
+    }
+
     fn enter(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, under: Under) {
         self.under = under;
         self.current = Current::None;
@@ -1101,7 +1128,7 @@ impl Drag {
             }
             Under::Remote { pid, hwnd } => {
                 let entries = self.copy(ctx, memory);
-                let effect = send_remote(ctx, memory, pid, hwnd, DRAG_ENTER, &self.payload(entries));
+                let effect = self.remote(ctx, memory, pid, hwnd, DRAG_ENTER, entries);
                 self.current = Current::Remote { pid, hwnd };
                 self.effect = effect.filter(|&e| e != NO_TARGET).unwrap_or(0) & self.allowed;
             }
@@ -1121,7 +1148,7 @@ impl Drag {
             Current::None | Current::Local(Local::None) => {}
             Current::Local(local) => self.effect = self.calls.over(memory, local, self.keys, self.at, self.allowed),
             Current::Remote { pid, hwnd } => {
-                let effect = send_remote(ctx, memory, pid, hwnd, DRAG_OVER, &self.payload(Vec::new()));
+                let effect = self.remote(ctx, memory, pid, hwnd, DRAG_OVER, Vec::new());
                 self.effect = effect.filter(|&e| e != NO_TARGET).unwrap_or(0) & self.allowed;
             }
             Current::Shell => self.effect = shell_drop_effect(&shell_takes(self.copy.as_deref().unwrap_or_default()), self.keys, self.allowed),
@@ -1132,7 +1159,7 @@ impl Drag {
         match std::mem::replace(&mut self.current, Current::None) {
             Current::Local(local) => self.calls.leave(memory, local),
             Current::Remote { pid, hwnd } => {
-                send_remote(ctx, memory, pid, hwnd, DRAG_LEAVE, &self.payload(Vec::new()));
+                self.remote(ctx, memory, pid, hwnd, DRAG_LEAVE, Vec::new());
             }
             Current::None | Current::Shell => {}
         }
@@ -1186,7 +1213,7 @@ impl Drag {
                 }
             }
             Current::Remote { pid, hwnd } => {
-                let effect = send_remote(ctx, memory, pid, hwnd, DRAG_DROP, &self.payload(Vec::new()));
+                let effect = self.remote(ctx, memory, pid, hwnd, DRAG_DROP, Vec::new());
                 self.effect = effect.filter(|&e| e != NO_TARGET).unwrap_or(0) & self.allowed;
             }
             Current::Shell => {
@@ -1285,10 +1312,17 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
         result: DRAGDROP_S_CANCEL,
         done: false,
     };
+    // Targets in other programs may ask for its files meanwhile (#680).
+    let me = ctx.shared.borrow().pid;
+    with_asks(|asks| asks.live.push((drag.session, me)));
     // As ole32's drag loop has the mouse captured: every input is the
     // drag's (the desktop gives the program all of it meanwhile).
+    // The image the source helper was given for the data object goes
+    // along under the pointer (#666).
+    let image = drag_image_of(ctx, data);
     let saved = {
         let shared = ctx.shared.borrow();
+        shared.gui.shown.set_drag_image(image);
         shared.gui.shown.set_in_drag(true);
         shared.gui.shown.cursor_handle()
     };
@@ -1316,17 +1350,23 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
                 }
             }
         }
+        let files = virtual_files(drag.copy.as_deref().unwrap_or_default());
+        answer_asks(ctx, memory, drag.session, drag.data, &files);
         let shared = ctx.shared.borrow();
         drag.at = shared.gui.cursor;
         drag.keys = key_state(&shared.gui.keys);
     }
+    // Asked no more: what is still asked is answered with nothing.
+    drag_over(drag.session);
     {
         let shared = ctx.shared.borrow();
         shared.gui.shown.set_in_drag(false);
+        shared.gui.shown.set_drag_image(None);
         shared.gui.shown.set_cursor_handle(saved);
         shared.gui.shown.mark_layer_changed();
     }
     ctx.shared.borrow_mut().heap.free(cell);
+    ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.remove(&data);
     let _ = memory.write_u32(effect_out, drag.effect);
     if trace() {
         eprintln!("[dragdrop] DoDragDrop ends {:#x}, effect {:#x}", drag.result, drag.effect);
@@ -1335,9 +1375,11 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
 }
 
 /// Send a drag message to process `pid`'s window `hwnd` and wait (here:
-/// a modal loop cannot come off the CPU) for its target's answer. None
-/// when it did not answer.
-fn send_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, hwnd: u32, message: u32, payload: &Payload) -> Option<u32> {
+/// a modal loop cannot come off the CPU) for its target's answer, at most
+/// `wait_ms` since it last heard from it (`serve` answers what the target
+/// asks meanwhile: true when it asked). None when it did not answer.
+#[allow(clippy::too_many_arguments)]
+fn send_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, hwnd: u32, message: u32, payload: &Payload, wait_ms: u64, serve: &mut dyn FnMut(&ApiContext, &mut dyn GuestMemory) -> bool) -> Option<u32> {
     use crate::win32::xmsg::{abandon, deliver_to, take_answer, Kind, Message};
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
@@ -1346,19 +1388,150 @@ fn send_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32, hwnd: u
         return None;
     }
     let id = deliver_to(pid, Message { id: 0, from: me, thread, hwnd, message, wparam: bytes.len() as u32, lparam: 1, wide: true, kind: Kind::Sent, data: Some(bytes) });
-    let since = crate::win32::clock::uptime_us();
+    let mut since = crate::win32::clock::uptime_us();
     loop {
         crate::win32::user::deliver_sent(ctx, memory);
+        if serve(ctx, memory) {
+            since = crate::win32::clock::uptime_us();
+        }
         if let Some(reply) = take_answer(id) {
             return Some(reply.result);
         }
         let waited = crate::win32::clock::uptime_us().saturating_sub(since) / 1000;
-        if memory.stopping() || !crate::win32::kobj::with(|k| k.answers(pid)) || waited >= REMOTE_WAIT_MS {
+        if memory.stopping() || !crate::win32::kobj::with(|k| k.answers(pid)) || waited >= wait_ms {
             abandon(pid, id);
             return None;
         }
         memory.pump(true);
     }
+}
+
+// ── Files a target in another program asks the source for (#680) ────────
+
+/// What targets in other programs ask of the sources of the drags going
+/// on: as on Windows a target's `GetData(FileContents, lindex)` reaches
+/// the source's own data object (cross-process COM), the source's drag
+/// loop reads file `lindex` from it when asked, while the drag goes on
+/// (during DragOver, at the Drop), not only a copy taken at its start.
+struct Asks {
+    /// The drags going on: their session and the source's process.
+    live: Vec<(u64, u32)>,
+    next: u64,
+    /// Asked, not answered yet: (ask, session, file index).
+    asked: Vec<(u64, u64, u32)>,
+    /// Answered: (ask, the file's bytes; None, the source has none).
+    answered: Vec<(u64, Option<Vec<u8>>)>,
+}
+
+impl Asks {
+    const fn new() -> Self {
+        Asks { live: Vec::new(), next: 0, asked: Vec::new(), answered: Vec::new() }
+    }
+}
+
+static ASKS: Mutex<Asks> = Mutex::new(Asks::new());
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    static TEST_ASKS: Mutex<Asks> = const { Mutex::new(Asks::new()) };
+    /// A unit test's source process: run while a target waits for it.
+    static TEST_SOURCE: std::cell::RefCell<Option<Box<dyn FnMut()>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn with_asks<T>(f: impl FnOnce(&mut Asks) -> T) -> T {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_ASKS.with(|a| f(&mut a.lock().unwrap_or_else(PoisonError::into_inner)));
+    }
+    f(&mut ASKS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// How long a target waits for the source to read a file it asked for:
+/// a source that hangs does not hang the target for good.
+const ASK_WAIT_MS: u64 = 30_000;
+
+/// Drag `session` is over: what its targets still ask is answered with
+/// nothing, and they ask no more.
+fn drag_over(session: u64) {
+    with_asks(|asks| {
+        asks.live.retain(|&(s, _)| s != session);
+        let gone: Vec<u64> = asks.asked.iter().filter(|a| a.1 == session).map(|a| a.0).collect();
+        asks.asked.retain(|a| a.1 != session);
+        asks.answered.extend(gone.into_iter().map(|id| (id, None)));
+    });
+}
+
+/// The source's side: read each file the targets asked for of drag
+/// `session` from its data object `data` (`files`, what its descriptor
+/// names: a folder has no bytes). The target gets every byte the source
+/// gives, as cross-process COM hands it the source's stream: the size a
+/// descriptor names is only what the source expects (Firefox names 0 for
+/// a picture it has shown before, and gives all of it). Whether any was
+/// asked.
+fn answer_asks(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u64, data: u32, files: &[Virtual]) -> bool {
+    let asked: Vec<(u64, u32)> = with_asks(|asks| {
+        let mine = asks.asked.iter().filter(|a| a.1 == session).map(|a| (a.0, a.2)).collect();
+        asks.asked.retain(|a| a.1 != session);
+        mine
+    });
+    for &(id, index) in &asked {
+        let file = files.get(index as usize);
+        let bytes = if file.is_some_and(|f| f.dir) { None } else { object_file_contents(ctx, memory, data, index, None) };
+        if trace() {
+            eprintln!("[dragdrop] a target asked for FileContents {index} (its descriptor's size {:?}): {:?} bytes", file.and_then(|f| f.size), bytes.as_ref().map(Vec::len));
+        }
+        with_asks(|asks| asks.answered.push((id, bytes)));
+    }
+    !asked.is_empty()
+}
+
+/// The target's side: ask the source of drag `session` for file `index`
+/// and wait for its bytes. None when the drag is not going on any more,
+/// the source has no such file, or it did not answer.
+fn ask_source(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u64, index: u32) -> Option<Vec<u8>> {
+    let pid = with_asks(|asks| asks.live.iter().find(|l| l.0 == session).map(|l| l.1))?;
+    let id = with_asks(|asks| {
+        asks.next += 1;
+        asks.asked.push((asks.next, session, index));
+        asks.next
+    });
+    let since = crate::win32::clock::uptime_us();
+    loop {
+        if let Some(bytes) = with_asks(|asks| asks.answered.iter().position(|a| a.0 == id).map(|at| asks.answered.remove(at).1)) {
+            return bytes;
+        }
+        let waited = crate::win32::clock::uptime_us().saturating_sub(since) / 1000;
+        if !drag_going_on(session) || memory.stopping() || waited >= ASK_WAIT_MS || !source_alive(pid) {
+            with_asks(|asks| {
+                asks.asked.retain(|a| a.0 != id);
+                asks.answered.retain(|a| a.0 != id);
+            });
+            return None;
+        }
+        #[cfg(any(test, feature = "testing"))]
+        if crate::unit_tests() {
+            let source = TEST_SOURCE.with(|s| s.borrow_mut().take());
+            let Some(mut source) = source else { continue };
+            source();
+            TEST_SOURCE.with(|s| *s.borrow_mut() = Some(source));
+            continue;
+        }
+        // (What is sent to this program meanwhile is answered.)
+        crate::win32::user::deliver_sent(ctx, memory);
+        memory.pump(true);
+    }
+}
+
+/// Whether drag `session` of a program goes on (its source answers).
+fn drag_going_on(session: u64) -> bool {
+    with_asks(|asks| asks.live.iter().any(|l| l.0 == session))
+}
+
+fn source_alive(pid: u32) -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return true;
+    }
+    crate::win32::kobj::with(|k| k.answers(pid))
 }
 
 // ── A drag served for another program ────────────────────────────────────
@@ -1413,6 +1586,7 @@ fn serve_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut state: Served,
             state.session = payload.session;
             state.entries = payload.entries.clone();
             state.object = snapshot_object(ctx, memory, state.entries.clone());
+            snapshot_live(ctx, state.object, payload.session);
             let files = !files_of(&state.entries).is_empty();
             let (under, local) = local_at(ctx, Some(hwnd), payload.at, files);
             state.under = under;
@@ -1496,25 +1670,53 @@ fn serve_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut state: Served,
 /// its reference count and what it offers.
 #[derive(Default)]
 struct Snapshots {
-    objects: std::collections::HashMap<u32, (u32, Vec<(ClipFormat, Vec<u8>)>)>,
+    objects: std::collections::HashMap<u32, Snapshot>,
+}
+
+struct Snapshot {
+    refs: u32,
+    entries: Vec<(ClipFormat, Vec<u8>)>,
+    /// The drag whose source is asked for each file's FileContents while
+    /// it goes on (#680).
+    live: Option<u64>,
 }
 
 /// An IDataObject (`DropData_`) offering `entries`, with one reference.
 pub fn snapshot_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, entries: Vec<(ClipFormat, Vec<u8>)>) -> u32 {
     let object = crate::win32::ole::com_object_of(ctx, memory, DATA_METHODS, "DropData_", 0);
     if object != 0 {
-        ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.insert(object, (1, entries));
+        ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.insert(object, Snapshot { refs: 1, entries, live: None });
     }
     object
 }
 
+/// The snapshot `object` is of drag `session` of a program: its files'
+/// FileContents are asked of the source while the drag goes on.
+fn snapshot_live(ctx: &ApiContext, object: u32, session: u64) {
+    if let Some(snapshot) = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get_mut(&object) {
+        snapshot.live = Some(session);
+    }
+}
+
 /// The bytes of format `cf` a snapshot offers (with the text and DIB
-/// forms Windows makes of each other); FileContents: file `lindex`'s.
-fn snapshot_bytes(ctx: &ApiContext, object: u32, cf: u32, lindex: i32) -> Option<Vec<u8>> {
+/// forms Windows makes of each other); FileContents: file `lindex`'s,
+/// asked of the source while its drag goes on (#680).
+fn snapshot_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, cf: u32, lindex: i32) -> Option<Vec<u8>> {
     let format = clipboard::format_of(ctx, cf);
-    let entries = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&object)?.1.clone();
+    let (entries, live) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let snapshot = shared.ext.get_mut::<Snapshots>().objects.get(&object)?;
+        (snapshot.entries.clone(), snapshot.live)
+    };
     if format == ClipFormat::Named(FILE_CONTENTS.into()) {
-        return contents_of(&entries).get(usize::try_from(lindex).ok()?).map(|b| b.to_vec());
+        let index = u32::try_from(lindex).ok()?;
+        // A program's drag: its source is asked while the drag goes on
+        // (what the copy took of FileContents without an index is no
+        // file's).
+        if let Some(session) = live {
+            return ask_source(ctx, memory, session, index);
+        }
+        return contents_of(&entries).get(index as usize).map(|b| b.to_vec());
     }
     let stored = |cf: u32| {
         let format = clipboard::format_of(ctx, cf);
@@ -1549,9 +1751,9 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
             match shared.ext.get_mut::<Snapshots>().objects.get_mut(&this) {
-                Some((refs, _)) => {
-                    *refs += 1;
-                    *refs
+                Some(snapshot) => {
+                    snapshot.refs += 1;
+                    snapshot.refs
                 }
                 None => 0,
             }
@@ -1561,9 +1763,9 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
                 let mut shared = ctx.shared.borrow_mut();
                 let objects = &mut shared.ext.get_mut::<Snapshots>().objects;
                 match objects.get_mut(&this) {
-                    Some((refs, _)) => {
-                        *refs = refs.saturating_sub(1);
-                        let left = *refs;
+                    Some(snapshot) => {
+                        snapshot.refs = snapshot.refs.saturating_sub(1);
+                        let left = snapshot.refs;
                         if left == 0 {
                             objects.remove(&this);
                         }
@@ -1584,7 +1786,12 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
         "GetData" | "QueryGetData" => {
             let (cf, tymed) = layout.read_formatetc(memory, args[1]);
             let lindex = read_lindex(layout, memory, args[1]);
-            let Some(bytes) = snapshot_bytes(ctx, this, cf, lindex) else { return DV_E_FORMATETC };
+            // Whether it is offered: a file's bytes are not read for that.
+            if method == "QueryGetData" && clipboard::format_of(ctx, cf) == ClipFormat::Named(FILE_CONTENTS.into()) {
+                let offered = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&this).is_some_and(|s| s.entries.iter().any(|(f, _)| *f == ClipFormat::Named(FILE_CONTENTS.into())));
+                return if !offered { DV_E_FORMATETC } else if tymed & TYMED_HGLOBAL == 0 { DV_E_TYMED } else { S_OK };
+            }
+            let Some(bytes) = snapshot_bytes(ctx, memory, this, cf, lindex) else { return DV_E_FORMATETC };
             if tymed & TYMED_HGLOBAL == 0 {
                 return DV_E_TYMED;
             }
@@ -1615,9 +1822,9 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
             }
             let bytes = clipboard::global_bytes(ctx, memory, handle).unwrap_or_default();
             let format = clipboard::format_of(ctx, cf);
-            if let Some((_, entries)) = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get_mut(&this) {
-                entries.retain(|(f, _)| *f != format);
-                entries.push((format, bytes));
+            if let Some(snapshot) = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get_mut(&this) {
+                snapshot.entries.retain(|(f, _)| *f != format);
+                snapshot.entries.push((format, bytes));
             }
             if args[3] != 0 {
                 clipboard::release_medium(ctx, memory, args[2]);
@@ -1631,7 +1838,7 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
                 }
                 return 0x8000_4001; // E_NOTIMPL
             }
-            let formats: Vec<ClipFormat> = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&this).map(|(_, e)| e.iter().map(|(f, _)| f.clone()).collect()).unwrap_or_default();
+            let formats: Vec<ClipFormat> = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&this).map(|s| s.entries.iter().map(|(f, _)| f.clone()).collect()).unwrap_or_default();
             let ids: Vec<u32> = formats.iter().map(|f| clipboard::id_of(ctx, f)).collect();
             let enumerator = crate::win32::ole::format_enumerator(ctx, memory, &ids, 0);
             if args[2] != 0 {
@@ -1674,6 +1881,212 @@ pub fn data_arg_count(name: &str) -> Option<usize> {
         "DropData_DAdvise" => 5,
         _ => return None,
     })
+}
+
+// ── Drag images: CLSID_DragDropHelper (#666) ─────────────────────────────
+
+/// A GUID's bytes from its parts, as Windows keeps one.
+const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> [u8; 16] {
+    let a = d1.to_le_bytes();
+    let b = d2.to_le_bytes();
+    let c = d3.to_le_bytes();
+    [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d4[0], d4[1], d4[2], d4[3], d4[4], d4[5], d4[6], d4[7]]
+}
+
+/// CLSID_DragDropHelper: the shell's drag image helper, one object with
+/// IDragSourceHelper(2) and IDropTargetHelper.
+pub const CLSID_DRAG_DROP_HELPER: [u8; 16] = guid(0x4657_278A, 0x411B, 0x11D2, [0x83, 0x9A, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0xD0]);
+const IID_IDRAGSOURCEHELPER: [u8; 16] = guid(0xDE5B_F786, 0x477A, 0x11D2, [0x83, 0x9D, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0xD0]);
+const IID_IDRAGSOURCEHELPER2: [u8; 16] = guid(0x83E0_7D0D, 0x0C5F, 0x4163, [0xBF, 0x1A, 0x60, 0xB2, 0x74, 0x05, 0x1E, 0x40]);
+const IID_IDROPTARGETHELPER: [u8; 16] = guid(0x4657_278B, 0x411B, 0x11D2, [0x83, 0x9A, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0xD0]);
+const E_FAIL: u32 = 0x8000_4005;
+const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
+
+/// IDragSourceHelper2's methods, then IDropTargetHelper's: the helper is
+/// one object with a vtable pointer for each (the second right after the
+/// first), and its reference count after them.
+pub const HELPER_METHODS: &[&str] = &[
+    "DragSrcHelper_QueryInterface",
+    "DragSrcHelper_AddRef",
+    "DragSrcHelper_Release",
+    "DragSrcHelper_InitializeFromBitmap",
+    "DragSrcHelper_InitializeFromWindow",
+    "DragSrcHelper_SetFlags",
+    "DropTgtHelper_QueryInterface",
+    "DropTgtHelper_AddRef",
+    "DropTgtHelper_Release",
+    "DropTgtHelper_DragEnter",
+    "DropTgtHelper_DragLeave",
+    "DropTgtHelper_DragOver",
+    "DropTgtHelper_Drop",
+    "DropTgtHelper_Show",
+];
+const SOURCE_HELPER_COUNT: u32 = 6;
+
+/// Their argument counts, `this` included.
+pub fn helper_arg_count(name: &str) -> Option<usize> {
+    let method = name.strip_prefix("DragSrcHelper_").or_else(|| name.strip_prefix("DropTgtHelper_"))?;
+    Some(match method {
+        "AddRef" | "Release" | "DragLeave" => 1,
+        "SetFlags" | "Show" => 2,
+        "QueryInterface" | "InitializeFromBitmap" | "DragOver" => 3,
+        "InitializeFromWindow" | "Drop" => 4,
+        "DragEnter" => 5,
+        _ => return None,
+    })
+}
+
+/// The drag images the source helper was given, by data object: shown
+/// under the pointer while the data object is dragged.
+#[derive(Default)]
+struct DragImages(std::collections::HashMap<u32, std::sync::Arc<crate::win32::cursor::PointerImage>>);
+
+/// The drag image of data object `data`, if the source helper was given
+/// one for it.
+pub fn drag_image_of(ctx: &ApiContext, data: u32) -> Option<std::sync::Arc<crate::win32::cursor::PointerImage>> {
+    ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.get(&data).cloned()
+}
+
+/// CoCreateInstance(CLSID_DragDropHelper, outer, ..., iid, out): the
+/// helper, as the interface `iid` (at that address) asks.
+pub fn create_helper(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u32, iid: u32, out: u32) -> u32 {
+    let _ = memory.write_ptr(out, 0);
+    if outer != 0 {
+        return CLASS_E_NOAGGREGATION;
+    }
+    let size = memory.ptr_size();
+    let count = HELPER_METHODS.len() as u32;
+    let Some(block) = ctx.shared.borrow_mut().heap.alloc(2 * size + 8 + count * size) else { return E_OUTOFMEMORY };
+    let vtables = block + 2 * size + 8;
+    let _ = memory.write_ptr(block, u64::from(vtables));
+    let _ = memory.write_ptr(block + size, u64::from(vtables + SOURCE_HELPER_COUNT * size));
+    let _ = memory.write_u32(block + 2 * size, 0);
+    for (index, name) in HELPER_METHODS.iter().enumerate() {
+        let _ = memory.write_ptr(vtables + index as u32 * size, u64::from(ctx.builtin_proc(name)));
+    }
+    let hr = helper_method(ctx, memory, "DragSrcHelper_QueryInterface", &[block, iid, out]);
+    if hr != S_OK {
+        ctx.shared.borrow_mut().heap.free(block);
+    }
+    hr
+}
+
+/// Read a SHDRAGIMAGE at `at` { SIZE size; POINT offset; HBITMAP bitmap;
+/// COLORREF key }: its image, the bitmap let go of (the helper owns it,
+/// as Windows' does).
+fn read_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Option<crate::win32::cursor::PointerImage> {
+    let size = memory.ptr_size();
+    let word = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0) as i32;
+    let (width, height) = (word(memory, 0), word(memory, 4));
+    let offset = (word(memory, 8), word(memory, 12));
+    let bitmap = memory.read_ptr(at + 16).unwrap_or(0) as u32;
+    let key = memory.read_u32(at + 16 + size).unwrap_or(0);
+    let surface = crate::win32::gdi::bitmap_argb(ctx, memory, bitmap)?;
+    let (width, height) = (width.min(surface.width), height.min(surface.height));
+    let pixels: Vec<u32> = (0..height).flat_map(|y| surface.pixels[(y * surface.width) as usize..][..width as usize].iter().copied()).collect();
+    // COLORREF is 0x00BBGGRR; the pixels 0x00RRGGBB.
+    let key = (key & 0xFF) << 16 | (key & 0xFF00) | (key >> 16 & 0xFF);
+    let image = crate::win32::cursor::PointerImage::drag_image(width, height, &pixels, surface.alpha && surface.bits_per_pixel == 32, key, offset);
+    if image.is_some() {
+        let _ = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", crate::kernel::pe::ImportName::named("DeleteObject"), &[bitmap], 0);
+    }
+    image
+}
+
+/// A method of the drag image helper, `args[0]` the interface it was
+/// called through.
+pub fn helper_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    let size = memory.ptr_size();
+    let target_side = name.starts_with("DropTgtHelper_");
+    let this = if target_side { args[0].wrapping_sub(size) } else { args[0] };
+    let refs_at = this + 2 * size;
+    let method = name.split_once('_').map_or(name, |(_, m)| m);
+    match method {
+        "QueryInterface" => {
+            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            let found = if iid == IID_IUNKNOWN || iid == IID_IDRAGSOURCEHELPER || iid == IID_IDRAGSOURCEHELPER2 {
+                Some(this)
+            } else if iid == IID_IDROPTARGETHELPER {
+                Some(this + size)
+            } else {
+                None
+            };
+            if args[2] != 0 {
+                let _ = memory.write_ptr(args[2], u64::from(found.unwrap_or(0)));
+            }
+            match found {
+                Some(_) => {
+                    let refs = memory.read_u32(refs_at).unwrap_or(0) + 1;
+                    let _ = memory.write_u32(refs_at, refs);
+                    S_OK
+                }
+                None => E_NOINTERFACE,
+            }
+        }
+        "AddRef" => {
+            let refs = memory.read_u32(refs_at).unwrap_or(0) + 1;
+            let _ = memory.write_u32(refs_at, refs);
+            refs
+        }
+        "Release" => {
+            let refs = memory.read_u32(refs_at).unwrap_or(1).saturating_sub(1);
+            let _ = memory.write_u32(refs_at, refs);
+            if refs == 0 {
+                ctx.shared.borrow_mut().heap.free(this);
+            }
+            refs
+        }
+        // InitializeFromBitmap(SHDRAGIMAGE*, data object): the image is
+        // the data object's, shown under the pointer while it is dragged.
+        "InitializeFromBitmap" => {
+            if args[1] == 0 || args[2] == 0 {
+                return E_INVALIDARG;
+            }
+            let Some(image) = read_drag_image(ctx, memory, args[1]) else { return E_FAIL };
+            if trace() {
+                let see_through = image.pixels.iter().filter(|p| *p >> 24 != 0xFF).count();
+                eprintln!("[dragdrop] drag image {}x{} at {:?} for {:#x}, {see_through} pixels not opaque, the middle one {:#010x}", image.width, image.height, image.hot, args[2], image.pixels[image.pixels.len() / 2]);
+            }
+            ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.insert(args[2], std::sync::Arc::new(image));
+            S_OK
+        }
+        // InitializeFromWindow(window, &point, data object): the window
+        // draws its image when sent DI_GETDRAGIMAGE ("ShellGetDragImage")
+        // with a SHDRAGIMAGE to fill.
+        "InitializeFromWindow" => {
+            if args[1] == 0 || args[3] == 0 || !crate::win32::user::is_window(ctx, args[1]) {
+                return E_FAIL;
+            }
+            let message = crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, "ShellGetDragImage");
+            let Some(info) = ctx.shared.borrow_mut().heap.alloc(32) else { return E_OUTOFMEMORY };
+            let _ = memory.write_bytes(info, &[0; 32]);
+            let answered = crate::win32::user::send(ctx, memory, args[1], message, 0, info) != 0;
+            let image = if answered { read_drag_image(ctx, memory, info) } else { None };
+            ctx.shared.borrow_mut().heap.free(info);
+            match image {
+                Some(image) => {
+                    ctx.shared.borrow_mut().ext.get_mut::<DragImages>().0.insert(args[3], std::sync::Arc::new(image));
+                    S_OK
+                }
+                None => E_FAIL,
+            }
+        }
+        // SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT): drop descriptions are not
+        // drawn; taken.
+        "SetFlags" => S_OK,
+        // The target's side: the image is drawn by the dragging program
+        // wherever the pointer is, so a target has nothing to do but hide
+        // it while it draws (Show(FALSE)) and show it again.
+        "DragEnter" | "DragLeave" | "DragOver" | "Drop" => S_OK,
+        "Show" => {
+            let shared = ctx.shared.borrow();
+            if shared.gui.shown.in_drag() {
+                shared.gui.shown.show_drag_image(args[1] != 0);
+            }
+            S_OK
+        }
+        _ => E_NOINTERFACE,
+    }
 }
 
 #[cfg(test)]
@@ -2599,5 +3012,210 @@ mod tests {
         let drops = take_shell_drops();
         assert_eq!(shell_takes(&drops[0].entries), ShellTakes::Files(vec![temp.into()]));
         assert!(!calls(&log).iter().any(|c| c.0 == "FileContents"));
+    }
+
+    /// A source offering three files not on a disk (a picture of 12
+    /// bytes, a folder, a text file), each one's FileContents a stream.
+    fn virtual_source(log: &Log, answers: Vec<u32>) -> (ApiContext, Guest, Vec<Virtual>, Vec<(ClipFormat, Vec<u8>)>) {
+        let ctx = process(&moves(1));
+        let files = vec![
+            Virtual { name: "a.png".into(), dir: false, size: Some(12), written: None },
+            Virtual { name: "Album".into(), dir: true, size: None, written: None },
+            Virtual { name: "Album\\b.txt".into(), dir: false, size: None, written: None },
+        ];
+        let descriptor = clipboard::id_of(&ctx, &ClipFormat::Named(FILE_DESCRIPTOR_W.into()));
+        let contents = clipboard::id_of(&ctx, &ClipFormat::Named(FILE_CONTENTS.into()));
+        let offered = vec![(descriptor, file_group_descriptor(&files)), (contents, b"nothing".to_vec())];
+        let streams = vec![b"PNG bytes and more past its size".to_vec(), Vec::new(), b"text in b".to_vec()];
+        let handles = globals(&ctx, &offered);
+        let memory = guest_offering(4, log, answers, COPY, S_OK, offered, streams, handles);
+        // What a copy of it holds: the descriptor, and FileContents read
+        // without an index (no file's).
+        let copy = vec![(ClipFormat::Named(FILE_DESCRIPTOR_W.into()), file_group_descriptor(&files)), (ClipFormat::Named(FILE_CONTENTS.into()), b"nothing".to_vec())];
+        (ctx, memory, files, copy)
+    }
+
+    /// GetData of FileContents file `index` from data object `object`:
+    /// its HRESULT and bytes.
+    fn file_contents(ctx: &ApiContext, memory: &mut Guest, object: u32, index: u32, method: &str) -> (u32, Vec<u8>) {
+        let contents = clipboard::id_of(ctx, &ClipFormat::Named(FILE_CONTENTS.into()));
+        let mut format = OleLayout { x64: false }.formatetc(contents, TYMED_HGLOBAL);
+        format[12..16].copy_from_slice(&index.to_le_bytes());
+        memory.write_bytes(0x3800, &format).unwrap();
+        let hr = data_method(ctx, memory, method, &[object, 0x3800, 0x3900]);
+        if hr != S_OK || method != "GetData" {
+            return (hr, Vec::new());
+        }
+        let handle = memory.read_u32(0x3904).unwrap();
+        let size = ctx.shared.borrow().heap.size_of(handle).unwrap_or(0) as usize;
+        (hr, memory.read_bytes(handle, size).unwrap())
+    }
+
+    #[test]
+    fn a_target_in_another_program_gets_each_file_from_the_source_while_the_drag_goes_on() {
+        // #680: Firefox's picture (FileGroupDescriptorW + FileContents)
+        // dragged over another program: its target's GetData(FileContents,
+        // lindex) is read from the source's own data object, then and
+        // there, as cross-process COM gives it on Windows.
+        let source_log = Log::default();
+        let (source_ctx, mut source_memory, files, copy) = virtual_source(&source_log, vec![]);
+        with_asks(|asks| asks.live.push((77, 5)));
+        TEST_SOURCE.with(|s| {
+            *s.borrow_mut() = Some(Box::new(move || {
+                answer_asks(&source_ctx, &mut source_memory, 77, DATA, &files);
+            }))
+        });
+        // The target's program: a copy of what the source offers, of drag 77.
+        let ctx = process(&[]);
+        let mut memory = guest(4, &Log::default(), vec![], COPY, S_OK, None, 0);
+        let object = snapshot_object(&ctx, &mut memory, copy);
+        snapshot_live(&ctx, object, 77);
+        assert_eq!(file_contents(&ctx, &mut memory, object, 2, "GetData"), (S_OK, b"text in b".to_vec()));
+        assert_eq!(file_contents(&ctx, &mut memory, object, 0, "GetData"), (S_OK, b"PNG bytes and more past its size".to_vec()), "all the source gives, whatever size the descriptor names");
+        assert_eq!(file_contents(&ctx, &mut memory, object, 1, "GetData").0, DV_E_FORMATETC, "a folder has no bytes");
+        assert_eq!(file_contents(&ctx, &mut memory, object, 9, "GetData").0, DV_E_FORMATETC, "no such file");
+        let asked: Vec<u32> = calls(&source_log).iter().filter(|c| c.0 == "FileContents").map(|c| c.1).collect();
+        assert_eq!(asked, [2, 0], "read from the source when asked (not the folder, not a file it lacks)");
+        // QueryGetData says it is offered without reading a file.
+        assert_eq!(file_contents(&ctx, &mut memory, object, 0, "QueryGetData").0, S_OK);
+        assert_eq!(calls(&source_log).iter().filter(|c| c.0 == "FileContents").count(), 2);
+        // Once the drag is over the source is not asked, and what the copy
+        // took without an index is no file's.
+        drag_over(77);
+        assert_eq!(file_contents(&ctx, &mut memory, object, 2, "GetData").0, DV_E_FORMATETC);
+        assert_eq!(file_contents(&ctx, &mut memory, object, 0, "GetData").0, DV_E_FORMATETC);
+        assert_eq!(calls(&source_log).iter().filter(|c| c.0 == "FileContents").count(), 2);
+        TEST_SOURCE.with(|s| s.borrow_mut().take());
+    }
+
+    #[test]
+    fn the_drag_loop_answers_what_targets_ask_until_it_ends() {
+        // The source's side: while DoDragDrop goes on its loop reads the
+        // files targets in other programs ask for; when it ends, what is
+        // still asked is answered with nothing and the drag is asked no more.
+        let log = Log::default();
+        let (ctx, mut memory, _, _) = virtual_source(&log, vec![S_OK, S_OK, DRAGDROP_S_DROP]);
+        let mut inner = std::mem::replace(&mut memory.code, Box::new(|_, _, _| 0));
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        let mut queries = 0;
+        memory.code = Box::new(move |bytes, func, args| {
+            if func == 0x9003 {
+                queries += 1;
+                // (Each QueryContinueDrag: what a target asks meanwhile.)
+                let session = with_asks(|asks| asks.live.last().map(|l| l.0)).expect("the drag is going on");
+                // (No copy was taken, nor sizes read, for a target of
+                // this program: each file whole.)
+                let index = match queries {
+                    1 => 2,
+                    _ => 0,
+                };
+                with_asks(|asks| {
+                    asks.next += 1;
+                    asks.asked.push((asks.next, session, index));
+                    seen.borrow_mut().push((asks.next, session));
+                });
+            }
+            inner(bytes, func, args)
+        });
+        assert_eq!(register(&ctx, &mut memory, 0x40, TARGET), S_OK);
+        assert_eq!(do_drag_drop(&ctx, &mut memory, DATA, Some(SOURCE), COPY, 0x400), DRAGDROP_S_DROP);
+        let asked = asked.borrow().clone();
+        assert_eq!(asked.len(), 3);
+        let session = asked[0].1;
+        let answer = |id: u64| with_asks(|asks| asks.answered.iter().find(|a| a.0 == id).map(|a| a.1.clone()));
+        assert_eq!(answer(asked[0].0), Some(Some(b"text in b".to_vec())));
+        assert_eq!(answer(asked[1].0), Some(Some(b"PNG bytes and more past its size".to_vec())));
+        // Asked as the source dropped: answered with nothing.
+        assert_eq!(answer(asked[2].0), Some(None));
+        assert!(!drag_going_on(session));
+        with_asks(|asks| asks.answered.clear());
+    }
+
+    #[test]
+    fn the_drag_image_the_source_helper_is_given_goes_along_under_the_pointer() {
+        // #666: Firefox makes CLSID_DragDropHelper, gives its
+        // IDragSourceHelper the picture of what it drags
+        // (InitializeFromBitmap) and calls DoDragDrop: the image is shown
+        // under the pointer while the drag goes on. Qt asks the same object
+        // for IDropTargetHelper in its drop target.
+        let log = Log::default();
+        let ctx = process(&moves(2));
+        let shown = ctx.shared.borrow().gui.shown.share();
+        let mut memory = guest(4, &log, vec![S_OK, S_OK, DRAGDROP_S_DROP], COPY, S_OK, None, 0);
+        memory.write_bytes(0x3000, &IID_IDRAGSOURCEHELPER).unwrap();
+        assert_eq!(create_helper(&ctx, &mut memory, 0x99, 0x3000, 0x3100), CLASS_E_NOAGGREGATION);
+        assert_eq!(create_helper(&ctx, &mut memory, 0, 0x3000, 0x3100), S_OK);
+        let source = memory.read_u32(0x3100).unwrap();
+        assert_ne!(source, 0);
+        memory.write_bytes(0x3000, &IID_IDROPTARGETHELPER).unwrap();
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_QueryInterface", &[source, 0x3000, 0x3104]), S_OK);
+        let target = memory.read_u32(0x3104).unwrap();
+        assert_eq!(target, source + 4, "its second interface");
+        assert_ne!(memory.read_u32(target).unwrap(), memory.read_u32(source).unwrap(), "with its own vtable");
+        memory.write_bytes(0x3000, &IID_IDRAGSOURCEHELPER2).unwrap();
+        assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_QueryInterface", &[target, 0x3000, 0x3108]), S_OK);
+        assert_eq!(memory.read_u32(0x3108), Some(source));
+        memory.write_bytes(0x3000, &IID_IDATAOBJECT).unwrap();
+        assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_QueryInterface", &[target, 0x3000, 0x310C]), E_NOINTERFACE);
+        assert_eq!(memory.read_u32(0x310C), Some(0));
+        // The target's calls are taken.
+        assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_DragEnter", &[target, 0x40, DATA, 0x3000, COPY]), S_OK);
+        assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_DragLeave", &[target]), S_OK);
+        // SHDRAGIMAGE { 2 x 2, picked up at (1, 1), a 32-bit bitmap with
+        // alpha, no colour key }.
+        let mut surface = crate::win32::gfx::Surface::new(2, 2, 32);
+        surface.alpha = true;
+        surface.pixels.copy_from_slice(&[0xFFFF_0000, 0x8040_0000, 0, 0xFF00_00FF]);
+        let bitmap = crate::win32::gdi::insert_bitmap(&ctx, surface);
+        for (at, value) in [(0, 2), (4, 2), (8, 1), (12, 1), (16, bitmap), (20, 0)] {
+            memory.write_u32(0x3200 + at, value).unwrap();
+        }
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_InitializeFromBitmap", &[source, 0x3200, 0]), E_INVALIDARG);
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_InitializeFromBitmap", &[source, 0x3200, DATA]), S_OK);
+        assert!(crate::win32::gdi::bitmap_argb(&ctx, &mut memory, bitmap).is_none(), "the helper owns the bitmap and let it go");
+        let image = drag_image_of(&ctx, DATA).unwrap();
+        assert_eq!((image.width, image.height, image.hot), (2, 2, (1, 1)));
+        assert_eq!(image.pixels, [0xFFFF_0000, 0x807F_0000, 0, 0xFF00_00FF]);
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_SetFlags", &[source, 1]), S_OK);
+        // While the drag goes on the desktop draws it under the pointer.
+        let mut inner = std::mem::replace(&mut memory.code, Box::new(|_, _, _| 0));
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let during = seen.clone();
+        let watching = shown.clone();
+        memory.code = Box::new(move |bytes, func, args| {
+            if func == 0x9003 {
+                during.borrow_mut().push(watching.pointer().drag.map(|d| (d.width, d.hot)));
+            }
+            inner(bytes, func, args)
+        });
+        assert_eq!(drag(&ctx, &mut memory, COPY), (DRAGDROP_S_DROP, COPY));
+        assert_eq!(seen.borrow().as_slice(), [Some((2, (1, 1))); 3]);
+        assert!(shown.pointer().drag.is_none(), "gone with the drag");
+        assert!(drag_image_of(&ctx, DATA).is_none());
+        // Its references: two more were taken (the second interface, the
+        // first again); the last Release frees it.
+        assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_Release", &[target]), 2);
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_Release", &[source]), 1);
+        assert_eq!(helper_method(&ctx, &mut memory, "DragSrcHelper_Release", &[source]), 0);
+        assert_eq!(helper_arg_count("DropTgtHelper_DragEnter"), Some(5));
+        assert_eq!(helper_arg_count("DragSrcHelper_InitializeFromWindow"), Some(4));
+        assert!(HELPER_METHODS.iter().all(|m| helper_arg_count(m).is_some()));
+    }
+
+    #[test]
+    fn the_drag_image_helper_is_made_by_cocreateinstance() {
+        assert_eq!(crate::win32::shell::guid_text(&CLSID_DRAG_DROP_HELPER), "{4657278A-411B-11D2-839A-00C04FD918D0}");
+        assert_eq!(crate::win32::shell::guid_text(&IID_IDROPTARGETHELPER), "{4657278B-411B-11D2-839A-00C04FD918D0}");
+        assert_eq!(crate::win32::shell::guid_text(&IID_IDRAGSOURCEHELPER), "{DE5BF786-477A-11D2-839D-00C04FD918D0}");
+        let ctx = process(&[]);
+        let mut memory = guest(4, &Log::default(), vec![], COPY, S_OK, None, 0);
+        memory.write_bytes(0x3000, &CLSID_DRAG_DROP_HELPER).unwrap();
+        memory.write_bytes(0x3010, &IID_IDROPTARGETHELPER).unwrap();
+        let made = crate::win32::com::dispatch(&ctx, &mut memory, "CoCreateInstance", &[0x3000, 0, 1, 0x3010, 0x3020]).unwrap().value;
+        assert_eq!(made, S_OK);
+        let target = memory.read_u32(0x3020).unwrap();
+        assert_ne!(target, 0);
+        assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_Show", &[target, 0]), S_OK);
     }
 }

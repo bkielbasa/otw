@@ -10,6 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::gfx::Rect;
+use std::sync::Arc;
 
 /// A shape the pointer can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -223,6 +224,200 @@ pub struct Image {
 impl Image {
     pub fn size(&self) -> (i32, i32) {
         (self.rows.iter().map(|r| r.len()).max().unwrap_or(0) as i32, self.rows.len() as i32)
+    }
+}
+
+/// A picture the pointer shows that is not one of the system shapes: a
+/// program's own cursor (CreateIconIndirect, #666), or the image a drag
+/// carries along under the pointer (IDragSourceHelper's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PointerImage {
+    pub width: i32,
+    pub height: i32,
+    /// The point of it that is at the pointer: a cursor's hot spot, the
+    /// place in a drag image where it was picked up.
+    pub hot: (i32, i32),
+    /// Its pixels, rows top-down, 0xAARRGGBB with straight alpha.
+    pub pixels: Vec<u32>,
+}
+
+/// `over` (0xAARRGGBB, straight alpha) over `under` (0x00RRGGBB).
+pub fn blend(over: u32, under: u32) -> u32 {
+    let alpha = over >> 24;
+    match alpha {
+        0 => under,
+        255 => over & 0xFF_FFFF,
+        _ => {
+            let channel = |shift: u32| {
+                let (o, u) = (over >> shift & 0xFF, under >> shift & 0xFF);
+                ((o * alpha + u * (255 - alpha) + 127) / 255) << shift
+            };
+            channel(16) | channel(8) | channel(0)
+        }
+    }
+}
+
+impl PointerImage {
+    /// The screen area (x0, y0, x1, y1) it covers with `hot` at `at`.
+    pub fn bounds(&self, at: (i32, i32)) -> (i32, i32, i32, i32) {
+        let (x, y) = (at.0 - self.hot.0, at.1 - self.hot.1);
+        (x, y, x + self.width, y + self.height)
+    }
+
+    /// Draw it with `hot` at `at`, over what is there (`below(x, y)`,
+    /// 0x00RRGGBB): `put(x, y, colour)` for each pixel not see-through.
+    pub fn draw(&self, at: (i32, i32), below: impl Fn(i32, i32) -> u32, mut put: impl FnMut(i32, i32, u32)) {
+        let (x0, y0, _, _) = self.bounds(at);
+        for (index, &pixel) in self.pixels.iter().enumerate() {
+            if pixel >> 24 == 0 || self.width <= 0 {
+                continue;
+            }
+            let (x, y) = (x0 + index as i32 % self.width, y0 + index as i32 / self.width);
+            put(x, y, blend(pixel, below(x, y)));
+        }
+    }
+
+    /// Its pixel at screen point (x, y) with `hot` at `at`, if it covers it.
+    pub fn pixel_at(&self, at: (i32, i32), x: i32, y: i32) -> Option<u32> {
+        let (x0, y0, x1, y1) = self.bounds(at);
+        if x < x0 || y < y0 || x >= x1 || y >= y1 {
+            return None;
+        }
+        self.pixels.get(((y - y0) * self.width + (x - x0)) as usize).copied()
+    }
+
+    /// A cursor or icon made of a mask and a colour bitmap (ICONINFO), as
+    /// Windows draws one: a colour bitmap with alpha (32 bits, any pixel's
+    /// alpha set) by its alpha, premultiplied as Windows keeps it; else
+    /// opaque where the AND mask is 0. Without a colour bitmap the mask is
+    /// twice as tall, AND above XOR: 0/0 black, 0/1 white, 1/0
+    /// see-through, 1/1 (the screen inverted) shown black. Pixels
+    /// 0x00RRGGBB (0xAARRGGBB for a colour bitmap with alpha); a mask's
+    /// set bits are white.
+    pub fn from_icon(mask: (i32, i32, &[u32]), colour: Option<(i32, i32, &[u32], bool)>, hot: (i32, i32)) -> Option<PointerImage> {
+        let (mw, mh, mask) = mask;
+        let set = |x: i32, y: i32| mask.get((y * mw + x) as usize).is_some_and(|&p| p & 0xFF_FFFF != 0);
+        let (width, height) = match colour {
+            Some((w, h, _, _)) => (w, h),
+            None => (mw, mh / 2),
+        };
+        if width <= 0 || height <= 0 || width > 512 || height > 512 {
+            return None;
+        }
+        let mut pixels = Vec::with_capacity((width * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let pixel = match colour {
+                    Some((_, _, colours, alpha)) => {
+                        let c = colours.get((y * width + x) as usize).copied().unwrap_or(0);
+                        if alpha {
+                            unpremultiply(c)
+                        } else if x < mw && y < mh && set(x, y) {
+                            0
+                        } else {
+                            0xFF00_0000 | c & 0xFF_FFFF
+                        }
+                    }
+                    None => match (set(x, y), set(x, y + height)) {
+                        (true, false) => 0,
+                        (false, true) => 0xFFFF_FFFF,
+                        _ => 0xFF00_0000,
+                    },
+                };
+                pixels.push(pixel);
+            }
+        }
+        Some(PointerImage { width, height, hot, pixels })
+    }
+
+    /// A drag image (SHDRAGIMAGE): a bitmap with alpha (premultiplied, as
+    /// Windows' drag images are) by it; else opaque but for the pixels of
+    /// the colour key (0x00RRGGBB). `offset`: where the pointer is in it.
+    pub fn drag_image(width: i32, height: i32, pixels: &[u32], alpha: bool, key: u32, offset: (i32, i32)) -> Option<PointerImage> {
+        if width <= 0 || height <= 0 || width > 2048 || height > 2048 || pixels.len() < (width * height) as usize {
+            return None;
+        }
+        let alpha = alpha && pixels.iter().any(|p| p >> 24 != 0);
+        let pixels = pixels[..(width * height) as usize]
+            .iter()
+            .map(|&p| match alpha {
+                true => unpremultiply(p),
+                false if p & 0xFF_FFFF == key & 0xFF_FFFF => 0,
+                false => 0xFF00_0000 | p & 0xFF_FFFF,
+            })
+            .collect();
+        Some(PointerImage { width, height, hot: offset, pixels })
+    }
+}
+
+/// A premultiplied 0xAARRGGBB pixel with straight alpha.
+fn unpremultiply(pixel: u32) -> u32 {
+    let alpha = pixel >> 24;
+    if alpha == 0 || alpha == 255 {
+        return if alpha == 0 { 0 } else { pixel };
+    }
+    let channel = |shift: u32| ((pixel >> shift & 0xFF) * 255 / alpha).min(255) << shift;
+    alpha << 24 | channel(16) | channel(8) | channel(0)
+}
+
+/// What the pointer shows: a system shape or a program's own image, over
+/// the image a drag carries (if any).
+#[derive(Clone, Debug)]
+pub struct Pointer {
+    pub shape: Shape,
+    /// The program's own cursor, shown in place of `shape`.
+    pub image: Option<Arc<PointerImage>>,
+    /// The drag image, under the pointer.
+    pub drag: Option<Arc<PointerImage>>,
+}
+
+impl From<Shape> for Pointer {
+    fn from(shape: Shape) -> Self {
+        Pointer { shape, image: None, drag: None }
+    }
+}
+
+impl PartialEq for Pointer {
+    fn eq(&self, other: &Self) -> bool {
+        let same = |a: &Option<Arc<PointerImage>>, b: &Option<Arc<PointerImage>>| match (a, b) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        self.shape == other.shape && same(&self.image, &other.image) && same(&self.drag, &other.drag)
+    }
+}
+
+impl Pointer {
+    /// The screen area (x0, y0, x1, y1) it covers at `at`.
+    pub fn bounds(&self, at: (i32, i32)) -> (i32, i32, i32, i32) {
+        let mut parts = vec![match (&self.image, self.shape) {
+            (_, Shape::Hidden) => (at.0, at.1, at.0, at.1),
+            (Some(image), _) => image.bounds(at),
+            (None, shape) => shape.bounds(at),
+        }];
+        if let Some(drag) = &self.drag {
+            parts.push(drag.bounds(at));
+        }
+        parts.into_iter().filter(|b| b.0 < b.2 && b.1 < b.3).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))).unwrap_or((at.0, at.1, at.0, at.1))
+    }
+
+    /// Draw it at `at` over what is there (`below`, 0x00RRGGBB): the drag
+    /// image, then the pointer over it.
+    pub fn draw(&self, at: (i32, i32), below: impl Fn(i32, i32) -> u32, mut put: impl FnMut(i32, i32, u32)) {
+        if let Some(drag) = &self.drag {
+            drag.draw(at, &below, &mut put);
+        }
+        // (What the pointer's own image is blended over: the drag image.)
+        let under = |x: i32, y: i32| {
+            let b = below(x, y);
+            self.drag.as_ref().and_then(|d| d.pixel_at(at, x, y)).map_or(b, |p| blend(p, b))
+        };
+        match (&self.image, self.shape) {
+            (_, Shape::Hidden) => {}
+            (Some(image), _) => image.draw(at, under, &mut put),
+            (None, shape) => shape.draw(at, &mut put),
+        }
     }
 }
 
@@ -722,5 +917,76 @@ mod tests {
         assert_eq!(program_shape(&shared), Shape::SizeNs);
         shared.gui.shown.set_cursor_count(-1);
         assert_eq!(program_shape(&shared), Shape::Hidden);
+    }
+
+    #[test]
+    fn a_pointer_image_is_blended_over_the_screen_by_its_alpha() {
+        assert_eq!(blend(0x0012_3456, 0x00AB_CDEF), 0x00AB_CDEF, "see-through");
+        assert_eq!(blend(0xFF12_3456, 0x00AB_CDEF), 0x0012_3456, "opaque");
+        assert_eq!(blend(0x80FF_0000, 0x0000_00FF), 0x0080_007F, "half");
+        // Premultiplied as Windows keeps it: straight once read.
+        assert_eq!(unpremultiply(0x8040_2000), 0x807F_3F00);
+        assert_eq!(unpremultiply(0x0012_3456), 0);
+    }
+
+    #[test]
+    fn a_cursor_made_from_a_mask_and_colours_is_drawn_as_windows_draws_it() {
+        const W: u32 = 0x00FF_FFFF;
+        // 2 x 1, colour bitmap without alpha: the AND mask's set pixel is
+        // see-through.
+        let image = PointerImage::from_icon((2, 1, &[0, W]), Some((2, 1, &[0x0011_2233, 0x0044_5566], false)), (1, 0)).unwrap();
+        assert_eq!(image.pixels, [0xFF11_2233, 0]);
+        assert_eq!(image.bounds((10, 10)), (9, 10, 11, 11), "its hot spot at the pointer");
+        // With alpha (32 bits): by it, the mask not looked at.
+        let image = PointerImage::from_icon((2, 1, &[W, W]), Some((2, 1, &[0xFF11_2233, 0x8040_2000], true)), (0, 0)).unwrap();
+        assert_eq!(image.pixels, [0xFF11_2233, 0x807F_3F00]);
+        // Monochrome: AND over XOR, twice as tall.
+        let image = PointerImage::from_icon((4, 2, &[0, 0, W, W, 0, W, 0, W]), None, (0, 0)).unwrap();
+        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0xFF00_0000], "black, white, see-through, inverted (black)");
+        assert!(PointerImage::from_icon((0, 0, &[]), None, (0, 0)).is_none());
+    }
+
+    #[test]
+    fn a_drag_image_keeps_its_alpha_or_leaves_out_its_colour_key() {
+        let image = PointerImage::drag_image(2, 1, &[0xFF00_00FF, 0x0000_0000], true, 0, (1, 0)).unwrap();
+        assert_eq!(image.pixels, [0xFF00_00FF, 0]);
+        // No alpha anywhere: opaque, the key's pixels see-through.
+        let image = PointerImage::drag_image(2, 1, &[0x00FF_00FF, 0x0012_3456], true, 0x00FF_00FF, (0, 0)).unwrap();
+        assert_eq!(image.pixels, [0, 0xFF12_3456]);
+        assert!(PointerImage::drag_image(2, 2, &[0; 3], false, 0, (0, 0)).is_none(), "too few pixels");
+    }
+
+    #[test]
+    fn the_pointer_is_drawn_over_the_drag_image_it_carries() {
+        // A 4 x 4 red drag image, half see-through, picked up at (2, 2).
+        let drag = Arc::new(PointerImage { width: 4, height: 4, hot: (2, 2), pixels: vec![0x80FF_0000; 16] });
+        let pointer = Pointer { shape: Shape::Arrow, image: None, drag: Some(drag.clone()) };
+        let (x0, y0, x1, y1) = pointer.bounds((50, 50));
+        let arrow = Shape::Arrow.bounds((50, 50));
+        assert_eq!((x0, y0), (48, 48), "the drag image reaches up and left of the pointer");
+        assert_eq!((x1, y1), (arrow.2.max(52), arrow.3.max(52)));
+        let mut screen = std::collections::BTreeMap::new();
+        pointer.draw((50, 50), |_, _| 0x0000_00FF, |x, y, c| {
+            screen.insert((x, y), c);
+        });
+        assert_eq!(screen[&(48, 48)], 0x0080_007F, "the drag image over the screen");
+        assert_eq!(screen[&(50, 50)], 0, "the arrow's black tip over it");
+        // A program's own cursor in place of the shape, blended over the
+        // drag image.
+        let own = Arc::new(PointerImage { width: 1, height: 1, hot: (0, 0), pixels: vec![0x8000_FF00] });
+        let pointer = Pointer { shape: Shape::Arrow, image: Some(own.clone()), drag: Some(drag) };
+        let mut screen = std::collections::BTreeMap::new();
+        pointer.draw((50, 50), |_, _| 0x0000_00FF, |x, y, c| {
+            screen.insert((x, y), c);
+        });
+        assert_eq!(screen[&(50, 50)], blend(0x8000_FF00, 0x0080_007F));
+        assert_eq!(screen[&(50, 51)], 0x0080_007F, "no arrow drawn: the drag image there");
+        // Equal when they show the same images.
+        let same = Pointer { shape: Shape::Arrow, image: Some(own), drag: None };
+        assert_eq!(same.clone(), same);
+        assert_ne!(same, Pointer::from(Shape::Arrow));
+        // Hidden: nothing but the drag image.
+        let hidden = Pointer { shape: Shape::Hidden, image: None, drag: None };
+        assert_eq!(hidden.bounds((5, 5)), (5, 5, 5, 5));
     }
 }

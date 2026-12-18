@@ -16,7 +16,8 @@ use crate::platform::prelude::*;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::win32::cursor::Shape;
+use crate::win32::cursor::{Pointer, PointerImage, Shape};
+use std::sync::Mutex;
 use crate::win32::gfx::{Rect, Region};
 use crate::win32::user::WS_CHILD;
 use crate::win32::GuiState;
@@ -56,6 +57,13 @@ pub struct Shown {
     /// (`ActivateKeyboardLayout`), and when it has answered the request,
     /// its old one back if its window refused (#692).
     layout: AtomicU32,
+    /// The image of the program's own cursor (CreateIconIndirect) SetCursor
+    /// last set, with its handle (#666).
+    cursor_image: Mutex<Option<(u32, Arc<PointerImage>)>>,
+    /// The image its drag carries under the pointer (IDragSourceHelper),
+    /// and whether it is shown (IDropTargetHelper::Show).
+    drag_image: Mutex<Option<Arc<PointerImage>>>,
+    drag_image_hidden: AtomicBool,
 }
 
 impl Shown {
@@ -96,6 +104,19 @@ impl Shown {
         }
         Shape::of_handle(self.cursor_handle.load(Ordering::Acquire))
     }
+
+    /// What the pointer shows for the program: its shape, the image of
+    /// its own cursor, and (in its drag) the drag image.
+    pub fn pointer(&self) -> Pointer {
+        let shape = self.cursor();
+        let handle = self.cursor_handle.load(Ordering::Acquire);
+        let image = self.cursor_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().filter(|(h, _)| *h == handle).map(|(_, image)| image.clone());
+        let drag = match self.in_drag() && !self.drag_image_hidden.load(Ordering::Acquire) {
+            true => self.drag_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+            false => None,
+        };
+        Pointer { shape, image, drag }
+    }
 }
 
 /// A program's side of [`Shown`] (in its `GuiState`). A copy of a
@@ -115,6 +136,9 @@ impl Default for Published {
             menu: AtomicBool::new(false),
             drag: AtomicBool::new(false),
             layout: AtomicU32::new(0),
+            cursor_image: Mutex::new(None),
+            drag_image: Mutex::new(None),
+            drag_image_hidden: AtomicBool::new(false),
         }))
     }
 }
@@ -130,6 +154,9 @@ impl Clone for Published {
             menu: AtomicBool::new(self.0.menu.load(Ordering::Acquire)),
             drag: AtomicBool::new(self.0.drag.load(Ordering::Acquire)),
             layout: AtomicU32::new(self.0.layout.load(Ordering::Acquire)),
+            cursor_image: Mutex::new(self.0.cursor_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
+            drag_image: Mutex::new(self.0.drag_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
+            drag_image_hidden: AtomicBool::new(self.0.drag_image_hidden.load(Ordering::Acquire)),
         }))
     }
 }
@@ -212,6 +239,32 @@ impl Published {
     /// SetCursor: the handle it replaced.
     pub fn set_cursor_handle(&self, handle: u32) -> u32 {
         self.0.cursor_handle.swap(handle, Ordering::AcqRel)
+    }
+
+    /// The image of the program's own cursor `handle` (None: a system
+    /// cursor, or one without an image).
+    pub fn set_cursor_image(&self, handle: u32, image: Option<Arc<PointerImage>>) {
+        *self.0.cursor_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = image.map(|image| (handle, image));
+    }
+
+    /// The image the program's drag carries (None: none, or the drag is
+    /// over), shown.
+    pub fn set_drag_image(&self, image: Option<Arc<PointerImage>>) {
+        *self.0.drag_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = image;
+        self.0.drag_image_hidden.store(false, Ordering::Release);
+        self.mark_layer_changed();
+    }
+
+    /// IDropTargetHelper::Show: the drag image shown (true) or hidden
+    /// while a target draws.
+    pub fn show_drag_image(&self, shown: bool) {
+        self.0.drag_image_hidden.store(!shown, Ordering::Release);
+        self.mark_layer_changed();
+    }
+
+    /// See [`Shown::pointer`].
+    pub fn pointer(&self) -> Pointer {
+        self.0.pointer()
     }
 
     pub fn cursor_count(&self) -> i32 {
@@ -314,6 +367,15 @@ pub fn shape(views: &[View], at: Option<(i32, i32)>) -> Option<Shape> {
         None => !v.background && v.has_window,
     })?;
     Some(view.shown.cursor())
+}
+
+/// [`shape`], with the program's own cursor image: what the desktop draws.
+pub fn pointer(views: &[View], at: Option<(i32, i32)>) -> Option<Pointer> {
+    let view = views.iter().rev().find(|v| match at {
+        Some((x, y)) => v.at(x, y),
+        None => !v.background && v.has_window,
+    })?;
+    Some(view.shown.pointer())
 }
 
 /// How long the desktop waits for a program's lock at most while the
@@ -573,6 +635,34 @@ mod tests {
         assert_eq!(shape(&views, Some((5, 5))), Some(Shape::Hand), "SetCursor between frames");
         gui.shown.add_cursor_count(-1);
         assert_eq!(shape(&views, Some((5, 5))), Some(Shape::Hidden));
+    }
+
+    #[test]
+    fn the_desktop_draws_a_programs_own_cursor_and_its_drag_image() {
+        use crate::win32::cursor::PointerImage;
+        let gui = program(vec![window(1, 0, 0, 100, 100)], Shape::Arrow);
+        let views = [View::of(&gui, false)];
+        let own = Arc::new(PointerImage { width: 1, height: 1, hot: (0, 0), pixels: vec![0xFF00_0000] });
+        gui.shown.set_cursor_handle(0x0050_0001);
+        gui.shown.set_cursor_image(0x0050_0001, Some(own.clone()));
+        let at = pointer(&views, Some((5, 5))).unwrap();
+        assert!(at.image.as_ref().is_some_and(|i| Arc::ptr_eq(i, &own)), "SetCursor of a cursor it made");
+        // Another cursor set since: not that image.
+        gui.shown.set_cursor_handle(Shape::Hand.handle());
+        assert_eq!(pointer(&views, Some((5, 5))).unwrap(), Shape::Hand.into());
+        // The drag image shows only while it drags, and not while a
+        // target hides it (IDropTargetHelper::Show(FALSE)).
+        let drag = Arc::new(PointerImage { width: 2, height: 2, hot: (1, 1), pixels: vec![0xFF00_0000; 4] });
+        gui.shown.set_drag_image(Some(drag.clone()));
+        assert!(views[0].shown.pointer().drag.is_none(), "not dragging");
+        gui.shown.set_in_drag(true);
+        assert!(views[0].shown.pointer().drag.is_some_and(|d| Arc::ptr_eq(&d, &drag)));
+        gui.shown.show_drag_image(false);
+        assert!(views[0].shown.pointer().drag.is_none());
+        gui.shown.show_drag_image(true);
+        assert!(views[0].shown.pointer().drag.is_some());
+        gui.shown.set_drag_image(None);
+        assert!(views[0].shown.pointer().drag.is_none());
     }
 
     #[test]

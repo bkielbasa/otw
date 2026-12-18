@@ -596,6 +596,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     match (dll.as_str(), name) {
         ("ole32.dll", ImportName::ByName(name)) => crate::win32::shellfolder::arg_count(name)
             .or_else(|| crate::win32::dragdrop::data_arg_count(name))
+            .or_else(|| crate::win32::dragdrop::helper_arg_count(name))
             .or_else(|| crate::win32::com::arg_count(name))
             .or_else(|| ole32_args(name)),
         ("oleaut32.dll", ImportName::Ordinal(ordinal)) => oleaut32_args(*ordinal),
@@ -1131,6 +1132,7 @@ pub fn dispatch(
                     ok(crate::win32::dragdrop::do_drag_drop(ctx, memory, args[0], Some(args[1]), args[2], args[3]))
                 }
                 _ if name.starts_with("DropData_") => ok(crate::win32::dragdrop::data_method(ctx, memory, &name[9..], args)),
+                _ if name.starts_with("DragSrcHelper_") || name.starts_with("DropTgtHelper_") => ok(crate::win32::dragdrop::helper_method(ctx, memory, name, args)),
                 "OleIsRunning" => ok(S_FALSE),
                 "OleQueryCreateFromData" | "OleQueryLinkFromData" => ok(S_FALSE),
                 "IsAccelerator" => ok(0),

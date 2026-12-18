@@ -296,7 +296,10 @@ pub fn dispatch(
         }
         "CoCreateInstance" => {
             let clsid = read_guid(memory, args[0]);
-            if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut *memory, &clsid, args[1], args[3], args[4]) {
+            if clsid == crate::win32::dragdrop::CLSID_DRAG_DROP_HELPER {
+                // The shell's drag image helper (#666).
+                crate::win32::dragdrop::create_helper(ctx, memory, args[1], args[3], args[4])
+            } else if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut *memory, &clsid, args[1], args[3], args[4]) {
                 // The leaves' classes (the category manager, MSXML's
                 // documents, sound's devices, the Task Scheduler, the
                 // shell's objects, ...).

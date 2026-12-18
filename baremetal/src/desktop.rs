@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 
 use otw_vm::shell::volume::Volume;
 use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
-use otw_vm::win32::cursor::Shape;
+use otw_vm::win32::cursor::{Pointer, Shape};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::{shown_rects, top_level_at, WHEEL_DELTA, WS_CHILD};
 use otw_vm::win32::{RawInput, SharedState};
@@ -919,7 +919,7 @@ impl Desktop {
             let blinked = self.shell_caret.as_mut().and_then(|caret| caret.blink(&mut self.frame, otw_vm::win32::caret::now_us()));
             if let Some(rect) = blinked {
                 self.screen.show_rect(&self.frame, rect, self.input.pointer, shape);
-            } else if self.input.pointer != pointer_before || shape != self.screen.shape {
+            } else if self.input.pointer != pointer_before || shape != self.screen.pointer_now {
                 self.screen.move_pointer(self.input.pointer, shape);
             }
         }
@@ -1036,30 +1036,32 @@ impl Desktop {
     }
 
     /// The pointer's shape: the shell's over its own parts, else that of
-    /// the program under it (or the one a held button went to). From the
-    /// programs as the last frame showed them, without their locks.
-    fn pointer_shape(&self) -> Shape {
-        use otw_vm::win32::published::shape;
+    /// the program under it (or the one a held button went to), with the
+    /// image of a cursor it made (#666). From the programs as the last
+    /// frame showed them, without their locks.
+    fn pointer_shape(&self) -> Pointer {
+        use otw_vm::win32::published::pointer;
         let (x, y) = self.input.pointer;
-        // A program's drag: the pointer it sets (OLE's drag cursors), over
-        // whatever it is (#516).
+        // A program's drag: the pointer it sets (OLE's drag cursors, or
+        // its own), with the image the drag carries, over whatever it is
+        // (#516, #666).
         if let Some(view) = otw_vm::win32::published::dragging(&self.views) {
-            return view.shown.cursor();
+            return view.shown.pointer();
         }
         // The shell's drag of files over a program.
         if let Some(shape) = self.shell.drag_cursor(x, y, self.over_program(x, y)) {
-            return shape;
+            return shape.into();
         }
         if self.program_pressed {
-            if let Some(shape) = shape(&self.views, None) {
-                return shape;
+            if let Some(pointer) = pointer(&self.views, None) {
+                return pointer;
             }
         }
         let over = self.over_program(x, y);
         if let Some(shape) = self.shell.cursor(x, y, over) {
-            return shape;
+            return shape.into();
         }
-        shape(&self.views, Some((x, y))).unwrap_or(Shape::Arrow)
+        pointer(&self.views, Some((x, y))).unwrap_or_else(|| Shape::Arrow.into())
     }
 
     fn draw(&mut self) {
@@ -1295,7 +1297,7 @@ impl Desktop {
         let frozen = otw_vm::shell::capture::Frozen {
             image: self.frame.clone(),
             pointer: self.input.pointer,
-            shape: self.pointer_shape(),
+            shape: self.pointer_shape().shape,
             windows: self.targets.clone(),
             active: self.active_target,
             // One screen until there are several (#23).
@@ -2007,7 +2009,7 @@ struct ScreenCopy {
     pixels: Vec<u32>,
     row: Vec<u32>,
     pointer: (i32, i32),
-    shape: Shape,
+    pointer_now: Pointer,
 }
 
 impl ScreenCopy {
@@ -2022,12 +2024,12 @@ impl ScreenCopy {
             pixels: vec![0xFF00_0000; info.width * info.height],
             row: vec![0; info.width],
             pointer: (-100, -100),
-            shape: Shape::Arrow,
+            pointer_now: Shape::Arrow.into(),
         }
     }
 
     /// Show `frame`; returns how many rows changed.
-    fn show(&mut self, frame: &Surface, pointer: (i32, i32), shape: Shape) -> usize {
+    fn show(&mut self, frame: &Surface, pointer: (i32, i32), shape: Pointer) -> usize {
         let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop show]")));
         let width = self.width.min(frame.width as usize);
         let mut changed = 0;
@@ -2060,7 +2062,7 @@ impl ScreenCopy {
 
     /// Show only `rect` of `frame` (a caret's blink, #647), and the
     /// pointer over it.
-    fn show_rect(&mut self, frame: &Surface, rect: Rect, pointer: (i32, i32), shape: Shape) {
+    fn show_rect(&mut self, frame: &Surface, rect: Rect, pointer: (i32, i32), shape: Pointer) {
         let x0 = rect.left.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
         let x1 = rect.right.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
         if x1 > x0 {
@@ -2082,10 +2084,10 @@ impl ScreenCopy {
 
     /// Put back what was under the pointer and draw it at `pointer` with
     /// `shape`.
-    fn move_pointer(&mut self, pointer: (i32, i32), shape: Shape) {
+    fn move_pointer(&mut self, pointer: (i32, i32), shape: Pointer) {
         self.restore_pointer_area();
         self.pointer = pointer;
-        self.shape = shape;
+        self.pointer_now = shape;
         self.draw_pointer();
     }
 
@@ -2100,7 +2102,7 @@ impl ScreenCopy {
     }
 
     fn restore_pointer_area(&self) {
-        let (x0, y0, x1, y1) = self.shape.bounds(self.pointer);
+        let (x0, y0, x1, y1) = self.pointer_now.bounds(self.pointer);
         let x0 = x0.clamp(0, self.width as i32) as usize;
         let x1 = x1.clamp(0, self.width as i32) as usize;
         for y in y0.max(0)..y1.min(self.height as i32) {
@@ -2112,10 +2114,20 @@ impl ScreenCopy {
 
     fn draw_pointer(&self) {
         let (width, height) = (self.width as i32, self.height as i32);
-        // The pointer's images are black and white: the same in RGB and BGR.
-        self.shape.draw(self.pointer, |x, y, colour| {
+        // The screen's pixels are 0x00RRGGBB on a BGR screen, swapped on
+        // an RGB one: the pointer's images (a drag image's colours, a
+        // program's cursor) are drawn over them as 0x00RRGGBB.
+        let swap = |p: u32| if self.bgr { p } else { (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF) };
+        let below = |x: i32, y: i32| {
             if x >= 0 && x < width && y >= 0 && y < height {
-                unsafe { *self.framebuffer.add(y as usize * self.stride + x as usize) = colour };
+                swap(self.pixels[y as usize * self.width + x as usize])
+            } else {
+                0
+            }
+        };
+        self.pointer_now.draw(self.pointer, below, |x, y, colour| {
+            if x >= 0 && x < width && y >= 0 && y < height {
+                unsafe { *self.framebuffer.add(y as usize * self.stride + x as usize) = swap(colour) };
             }
         });
     }

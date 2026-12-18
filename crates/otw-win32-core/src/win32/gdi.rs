@@ -2310,6 +2310,14 @@ pub fn bitmap_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
     Some(surface)
 }
 
+/// A copy of a bitmap's pixels with their alpha, when it keeps one
+/// (`Surface::alpha`: a 32-bit bitmap's top byte).
+pub fn bitmap_argb(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> Option<Surface> {
+    let mut shared = ctx.shared.borrow_mut();
+    sync_in(memory, &mut shared, handle);
+    shared.gdi.bitmap_surface(handle).cloned()
+}
+
 /// A new device-dependent bitmap object holding `surface`.
 pub fn insert_bitmap(ctx: &ApiContext, surface: Surface) -> u32 {
     ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(Bitmap { surface, dib: None }))

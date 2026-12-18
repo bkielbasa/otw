@@ -2023,6 +2023,7 @@ pub fn entry_points() -> Vec<(String, String)> {
             .iter()
             .chain(shellfolder::METHODS)
             .chain(dragdrop::DATA_METHODS)
+            .chain(dragdrop::HELPER_METHODS)
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
     // The leaves' COM methods (DirectWrite's, Direct3D 11's, sound's, the

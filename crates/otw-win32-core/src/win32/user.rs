@@ -6914,6 +6914,39 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+/// The images of the cursors and icons the program made, by handle.
+#[derive(Default)]
+struct CursorImages(std::collections::HashMap<u32, std::sync::Arc<crate::win32::cursor::PointerImage>>);
+
+/// The image of cursor `handle` the program made, if it has one.
+pub fn cursor_image(ctx: &ApiContext, handle: u32) -> Option<std::sync::Arc<crate::win32::cursor::PointerImage>> {
+    ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.get(&handle).cloned()
+}
+
+/// The image an ICONINFO at `info` makes (CreateIconIndirect): its
+/// colour bitmap (with alpha, or the mask's see-through pixels) or, for a
+/// monochrome one, its mask; a cursor's hot spot, an icon's centre.
+fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32) -> Option<crate::win32::cursor::PointerImage> {
+    // ICONINFO { BOOL fIcon; DWORD xHotspot, yHotspot; HBITMAP hbmMask, hbmColor }.
+    let x64 = memory.ptr_size() == 8;
+    let icon = memory.read_u32(info)? != 0;
+    let hot = (memory.read_u32(info + 4)? as i32, memory.read_u32(info + 8)? as i32);
+    let (mask_at, colour_at) = if x64 { (16, 24) } else { (12, 16) };
+    let mask = memory.read_ptr(info + mask_at).unwrap_or(0) as u32;
+    let colour = memory.read_ptr(info + colour_at).unwrap_or(0) as u32;
+    let mask = crate::win32::gdi::bitmap_argb(ctx, memory, mask)?;
+    let colour = if colour != 0 { crate::win32::gdi::bitmap_argb(ctx, memory, colour) } else { None };
+    let mut image = crate::win32::cursor::PointerImage::from_icon(
+        (mask.width, mask.height, &mask.pixels),
+        colour.as_ref().map(|c| (c.width, c.height, c.pixels.as_slice(), c.alpha && c.bits_per_pixel == 32)),
+        hot,
+    )?;
+    if icon {
+        image.hot = (image.width / 2, image.height / 2);
+    }
+    Some(image)
+}
+
 #[allow(clippy::cognitive_complexity)]
 pub fn dispatch(
     ctx: &ApiContext,
@@ -8393,7 +8426,11 @@ fn dispatch_call(
         }
         "ClipCursor" => ok(1),
         "SetCursor" => {
+            // A cursor the program made shows its own image (#666: Qt's
+            // drag cursors carry the dragged picture).
+            let image = cursor_image(ctx, args[0]);
             let shared = ctx.shared.borrow();
+            shared.gui.shown.set_cursor_image(args[0], image);
             ok(shared.gui.shown.set_cursor_handle(args[0]))
         }
         "GetCursor" => ok(ctx.shared.borrow().gui.shown.cursor_handle()),
@@ -8710,11 +8747,18 @@ fn dispatch_call(
             ok(handle | 0x0050_0000)
         }
         "LoadBitmapA" => ok(load_bitmap(ctx, memory, args[0], args[1])),
-        "DestroyCursor" | "DestroyIcon" => ok(1),
+        "DestroyCursor" | "DestroyIcon" => {
+            ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.remove(&args[0]);
+            ok(1)
+        }
         "CreateIcon" | "CreateIconIndirect" => {
-            let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_handle();
-            ok(handle | 0x0050_0000)
+            let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
+            if name == "CreateIconIndirect" {
+                if let Some(image) = icon_indirect_image(ctx, memory, args[0]) {
+                    ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
+                }
+            }
+            ok(handle)
         }
 
         // ── System ──
@@ -10697,6 +10741,39 @@ mod tests {
         assert_eq!(call(&mut memory, "ChangeDisplaySettingsA", &[0x1000, 0]), Some(0));
         assert_eq!(ctx.shared.borrow().gui.screen, (800, 600));
         assert_eq!(call(&mut memory, "GetSystemMetrics", &[0]), Some(800));
+    }
+
+    #[test]
+    fn a_cursor_the_program_makes_shows_its_own_image() {
+        // #666: Qt draws the dragged picture into the drag cursors it
+        // makes (CreateIconIndirect of a 32-bit bitmap with alpha) and
+        // sets them in GiveFeedback: the desktop draws that image.
+        use crate::kernel::pe::ImportName;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let mut colour = gfx::Surface::new(2, 2, 32);
+        colour.alpha = true;
+        colour.pixels.copy_from_slice(&[0xFF11_2233, 0, 0x8040_2000, 0xFF00_0000]);
+        let colour = crate::win32::gdi::insert_bitmap(&ctx, colour);
+        let mask = crate::win32::gdi::insert_bitmap(&ctx, gfx::Surface::new(2, 2, 1));
+        // ICONINFO { fIcon FALSE, hot spot (1, 0), mask, colour }.
+        for (at, value) in [(0, 0), (4, 1), (8, 0), (12, mask), (16, colour)] {
+            memory.write_u32(0x600 + at, value);
+        }
+        let cursor = call(&mut memory, "CreateIconIndirect", &[0x600]);
+        assert_ne!(cursor, 0);
+        call(&mut memory, "SetCursor", &[cursor]);
+        let pointer = ctx.shared.borrow().gui.shown.pointer();
+        let image = pointer.image.expect("its image");
+        assert_eq!((image.width, image.height, image.hot), (2, 2, (1, 0)));
+        assert_eq!(image.pixels, [0xFF11_2233, 0, 0x807F_3F00, 0xFF00_0000]);
+        // A system cursor set again: no image; destroyed, none to set.
+        call(&mut memory, "SetCursor", &[crate::win32::cursor::Shape::Hand.handle()]);
+        assert!(ctx.shared.borrow().gui.shown.pointer().image.is_none());
+        call(&mut memory, "DestroyCursor", &[cursor]);
+        call(&mut memory, "SetCursor", &[cursor]);
+        assert!(ctx.shared.borrow().gui.shown.pointer().image.is_none());
     }
 
     #[test]
