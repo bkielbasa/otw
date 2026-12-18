@@ -6727,6 +6727,67 @@ fn a_drag_that_left_a_program_for_the_desktop_tells_it_dragleave() {
     assert!(disk(&f, "WINDOWS/Desktop/note.txt").exists());
 }
 
+/// #704: Esc while the shell drags files ends the drag as Explorer's
+/// does: nothing dropped, the program it was over hears DragLeave, the
+/// pointer is the usual one, and the release (wherever) does nothing.
+#[test]
+fn esc_cancels_the_shells_drag_of_files() {
+    use crate::win32::dragdrop::{DRAG_ENTER, DRAG_LEAVE, DROPEFFECT_COPY};
+    let mut f = fixture("drag-esc");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    // Not dragging: Esc is not the drag's.
+    assert!(!f.shell.cancel_file_drag());
+    // Over a program, which said copy: Esc, and it hears DragLeave.
+    let from = row_of(&f.shell, "note.txt");
+    let over = (rect.right + 20, rect.top + 40);
+    let mut wire = TestWire::default();
+    let program = Some((7, 0x40));
+    f.shell.last_click = None;
+    f.shell.pointer_move(from.0, from.1);
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    f.shell.pointer_move(over.0, over.1);
+    f.shell.program_drag_step(&mut wire, program, 1_000);
+    wire.answer_last(DROPEFFECT_COPY);
+    f.shell.program_drag_step(&mut wire, program, 2_000);
+    assert_eq!(f.shell.drag_cursor(over.0, over.1, true), Some(Shape::DragCopy));
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.dragging_files());
+    assert_eq!(f.shell.drag_cursor(over.0, over.1, true), None, "the usual pointer");
+    for drop in f.shell.take_file_drops() {
+        assert!(!drop.deliver(&mut wire, program), "nothing dropped");
+    }
+    assert_eq!(wire.messages(), [(7, 0x40, DRAG_ENTER), (7, 0x40, DRAG_LEAVE)]);
+    // The pointer moves on with the button down: no drag again, the
+    // program hears nothing more; let go over it: nothing either.
+    f.shell.pointer_move(over.0 + 30, over.1 + 30);
+    assert!(!f.shell.dragging_files());
+    assert!(!f.shell.program_drag_step(&mut wire, program, 3_000));
+    assert!(!f.shell.cancel_file_drag(), "once");
+    f.shell.pointer_up(over.0 + 30, over.1 + 30, Button::Left, true);
+    assert!(f.shell.take_file_drops().is_empty());
+    assert_eq!(wire.sent.len(), 2);
+    assert!(disk(&f, "My Documents/note.txt").exists());
+    // Over the desktop: Esc (the desktop sends it whoever has the
+    // keyboard), let go there: not moved.
+    let desktop = (rect.right + 20, rect.bottom - 10);
+    f.shell.last_click = None;
+    let from = row_of(&f.shell, "note.txt");
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    f.shell.pointer_move(desktop.0, desktop.1);
+    assert_eq!(f.shell.drag_cursor(desktop.0, desktop.1, false), Some(Shape::DragMove));
+    assert!(f.shell.cancel_file_drag());
+    f.shell.pointer_up(desktop.0, desktop.1, Button::Left, false);
+    assert!(disk(&f, "My Documents/note.txt").exists());
+    assert!(!disk(&f, "WINDOWS/Desktop/note.txt").exists());
+    // The next drag works as ever.
+    f.shell.last_click = None;
+    let from = row_of(&f.shell, "note.txt");
+    drag_with(&mut f.shell, from, desktop, Mods::default());
+    assert!(disk(&f, "WINDOWS/Desktop/note.txt").exists());
+}
+
 /// Drag item `name` of the folder window onto its row `onto`, with Ctrl
 /// held to copy.
 fn drag_row(f: &mut Fixture, name: &str, onto: &str, copy: bool) {
@@ -6895,7 +6956,7 @@ fn a_drag_into_a_folder_only_an_administrator_may_change_offers_to_continue_as_o
     f.shell.focus_explorer();
     let source = vec![join(&documents, "app.cfg")];
     let windows = row_of(&f.shell, "WINDOWS");
-    f.shell.file_drag = Some(dragfiles::FileDrag { from: windows, at: windows, moving: true, paths: source, defer: None, out: None });
+    f.shell.file_drag = Some(dragfiles::FileDrag { from: windows, at: windows, moving: true, paths: source, defer: None, out: None, cancelled: false });
     f.shell.pointer_up(windows.0, windows.1, Button::Left, false);
     assert_eq!(f.shell.dialog_title(), Some("Destination Folder Access Denied"));
     let lines = f.shell.dialog.as_ref().unwrap().lines.join(" ");
@@ -6907,7 +6968,7 @@ fn a_drag_into_a_folder_only_an_administrator_may_change_offers_to_continue_as_o
     // Continue: User Account Control, then moved with an administrator's
     // rights.
     let source = vec![join(&documents, "app.cfg")];
-    f.shell.file_drag = Some(dragfiles::FileDrag { from: windows, at: windows, moving: true, paths: source, defer: None, out: None });
+    f.shell.file_drag = Some(dragfiles::FileDrag { from: windows, at: windows, moving: true, paths: source, defer: None, out: None, cancelled: false });
     f.shell.pointer_up(windows.0, windows.1, Button::Left, false);
     let go = center(f.shell.dialog_button_rect("Continue").unwrap());
     click(&mut f.shell, go);
@@ -6918,7 +6979,7 @@ fn a_drag_into_a_folder_only_an_administrator_may_change_offers_to_continue_as_o
     // A file in the way there: asked, and replaced with the same rights.
     std::fs::write(volume.host_path(&join(&documents, "app.cfg")).unwrap(), b"cfg 2").unwrap();
     let source = vec![join(&documents, "app.cfg")];
-    f.shell.file_drag = Some(dragfiles::FileDrag { from: windows, at: windows, moving: true, paths: source, defer: None, out: None });
+    f.shell.file_drag = Some(dragfiles::FileDrag { from: windows, at: windows, moving: true, paths: source, defer: None, out: None, cancelled: false });
     f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
     f.shell.pointer_up(windows.0, windows.1, Button::Left, false);
     f.shell.set_modifiers(Mods::default());

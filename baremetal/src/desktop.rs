@@ -1624,6 +1624,11 @@ impl Desktop {
         if matches!(scan, 0x2A | 0x36 | 0x1D | 0x38) && self.shell.drag_modifiers(mods) && !released {
             return true;
         }
+        // Esc ends it, nothing dropped, as in Explorer (#704): the program
+        // it was over hears DragLeave, the one with the keyboard nothing.
+        if scan == 0x01 && !released && !mods.ctrl && self.shell.cancel_file_drag() {
+            return true;
+        }
         let to_program = self.has_programs() && !self.shell.wants_keyboard();
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());

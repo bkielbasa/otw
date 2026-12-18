@@ -25,6 +25,10 @@
 //! Ctrl+Shift, held; or a source that allows only linking) makes
 //! shortcuts where it lands, named as Windows 10's Explorer names them:
 //! `X - Shortcut.lnk` ([`shortcut_stem`]).
+//!
+//! Esc ends the drag with nothing dropped, as Explorer's drag loop does
+//! (#704): the program it was over hears DragLeave, the pointer is the
+//! usual one again, and the button's release does nothing.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -57,6 +61,8 @@ pub(super) struct FileDrag {
     pub defer: Option<(Place, usize)>,
     /// The drag as programs' windows hear it (#665).
     pub out: Option<Outgoing>,
+    /// Esc ended the drag (#704): the button's release does nothing.
+    pub cancelled: bool,
 }
 
 /// Files the shell's drag let go of over a program's window, for the
@@ -147,7 +153,7 @@ impl Shell {
         } else {
             Vec::new()
         };
-        self.file_drag = Some(FileDrag { from: (x, y), at: (x, y), moving: false, paths, defer: keep.then_some((place, hit)), out: None });
+        self.file_drag = Some(FileDrag { from: (x, y), at: (x, y), moving: false, paths, defer: keep.then_some((place, hit)), out: None, cancelled: false });
         keep
     }
 
@@ -166,6 +172,9 @@ impl Shell {
     /// changed) while they are being dragged.
     pub(super) fn file_drag_move(&mut self, x: i32, y: i32) -> Option<bool> {
         let drag = self.file_drag.as_mut()?;
+        if drag.cancelled {
+            return Some(false);
+        }
         drag.at = (x, y);
         if !drag.moving && ((x - drag.from.0).abs() > DRAG_DISTANCE || (y - drag.from.1).abs() > DRAG_DISTANCE) {
             drag.moving = true;
@@ -177,6 +186,9 @@ impl Shell {
     /// (dropped where it is).
     pub(super) fn file_drag_up(&mut self, x: i32, y: i32, program_hit: bool) -> bool {
         let Some(mut drag) = self.file_drag.take() else { return false };
+        if drag.cancelled {
+            return true;
+        }
         if !drag.moving {
             if let Some((place, hit)) = drag.defer {
                 self.click_select(place, Some(hit), Button::Left);
@@ -223,6 +235,24 @@ impl Shell {
     /// Whether files are being dragged.
     pub fn dragging_files(&self) -> bool {
         self.file_drag.as_ref().is_some_and(|d| d.moving)
+    }
+
+    /// Esc while the shell drags files (#704): the drag ends with nothing
+    /// dropped, as in Explorer. The program window it was over hears
+    /// DragLeave (the desktop hands it over, [`Shell::take_file_drops`]),
+    /// the pointer is the usual one again, and the button's release, when
+    /// it comes, does nothing. Whether there was a drag to end.
+    pub fn cancel_file_drag(&mut self) -> bool {
+        let keys = key_state(self.mods);
+        let Some(drag) = self.file_drag.as_mut().filter(|d| d.moving && !d.cancelled) else { return false };
+        drag.cancelled = true;
+        drag.moving = false;
+        drag.defer = None;
+        let (at, out) = (drag.at, drag.out.take());
+        if let Some(out) = out.filter(|o| o.target().is_some()) {
+            self.file_drops.push(FileDrop { at, keys, paths: Vec::new(), out: Some(out) });
+        }
+        true
     }
 
     /// Ctrl, Shift or Alt pressed or let go while the shell drags files

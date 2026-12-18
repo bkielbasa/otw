@@ -4711,6 +4711,10 @@ impl Shell {
         if self.clip_takes_key(key, mods) {
             return true;
         }
+        // Esc ends the shell's drag of files, nothing dropped (#704).
+        if key == Key::Escape && !mods.ctrl && self.cancel_file_drag() {
+            return true;
+        }
         // The logo key's shortcuts, whoever has the keyboard.
         if mods.logo && key != Key::Logo {
             return self.logo_shortcut(key, mods);
