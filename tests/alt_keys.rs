@@ -18,6 +18,8 @@
 #[path = "common/test_dir.rs"]
 mod test_dir;
 
+#[path = "common/notepadpp.rs"]
+mod notepadpp;
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -63,13 +65,7 @@ fn install_notepadpp(setup: &PathBuf, drive: &std::path::Path) {
         return;
     }
     std::env::set_var("OTW_IDLE_EXIT", "3");
-    const BUTTON: &str = "m 643 516; d; u";
-    const RUN_BOX: &str = "m 449 332; d; u";
-    let mut script = format!("t 6; k 13; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}");
-    for _ in 0..120 {
-        script.push_str(&format!("; t 4; {RUN_BOX}; t 1; k 13 #13"));
-    }
-    std::env::set_var("OTW_INPUT", script);
+    std::env::set_var("OTW_INPUT", format!("{}; k 13 #13", notepadpp::to_finish()));
     let image = PeImage::parse(fs::read(setup).unwrap()).unwrap();
     let shared = Rc::new(RefCell::new(SharedState::default()));
     let vm = Vm::with_modules_shared(vec![(NPP_SETUP.into(), image)], shared.clone(), NPP_SETUP.into()).unwrap();

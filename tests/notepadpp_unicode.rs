@@ -11,6 +11,8 @@
 //! `binaries/apps/` to run this test. `OTW_TEST_DRIVE` names a drive C:
 //! folder to keep between runs (the installer runs only once into it).
 
+#[path = "common/notepadpp.rs"]
+mod notepadpp;
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -86,16 +88,9 @@ fn notepadpp_saves_and_opens_a_file_named_in_polish_and_japanese() {
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     if !drive.join("Program Files (x86)/Notepad++/notepad++.exe").is_file() {
-        // As tests/notepadpp_setup.rs clicks through the wizard.
         fs::copy(&setup, drive.join(SETUP)).unwrap();
         std::env::set_var("OTW_IDLE_EXIT", "3");
-        const BUTTON: &str = "m 643 516; d; u";
-        const RUN_BOX: &str = "m 449 332; d; u";
-        let mut script = format!("t 6; k 13; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}");
-        for _ in 0..120 {
-            script.push_str(&format!("; t 4; {RUN_BOX}; t 1; {BUTTON}"));
-        }
-        assert_eq!(run(&format!("C:\\{SETUP}"), SETUP, &script).0, 0);
+        assert_eq!(run(&format!("C:\\{SETUP}"), SETUP, &notepadpp::wizard()), (0, 0), "Finish ended the installer");
         assert!(drive.join("Program Files (x86)/Notepad++/notepad++.exe").is_file());
     }
     let shots = std::env::var("OTW_NPP_SHOTS").ok();

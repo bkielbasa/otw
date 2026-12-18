@@ -11,6 +11,8 @@
 #[path = "common/test_dir.rs"]
 mod test_dir;
 
+#[path = "common/notepadpp.rs"]
+mod notepadpp;
 #[path = "common/stubs.rs"]
 mod stubs;
 
@@ -53,16 +55,9 @@ fn notepadpp_installs_and_finish_closes_setup() {
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_IDLE_EXIT", "3");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    // OK on the language box (Enter); Next, I Agree, Next, Next and Install
-    // (all at the same place); then the same button again until it is
-    // Finish and ends the installer. Clicks before that hit a disabled
-    // Next. "Run Notepad++" is unticked first, so as not to start it.
-    const BUTTON: &str = "m 643 516; d; u";
-    const RUN_BOX: &str = "m 449 332; d; u";
-    let mut script = format!("t 6; k 13; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}");
-    for _ in 0..120 {
-        script.push_str(&format!("; t 4; {RUN_BOX}; t 1; {BUTTON}"));
-    }
+    // The wizard, with "Run Notepad++" unticked on the Finish page, so as
+    // not to start it (`notepadpp::wizard`).
+    let script = notepadpp::wizard();
     std::env::set_var("OTW_INPUT", script);
 
     let image = PeImage::parse(fs::read(&setup).unwrap()).unwrap();
