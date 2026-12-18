@@ -327,8 +327,25 @@ const BTNS_SEP: u8 = 0x01;
 const BTNS_CHECK: u8 = 0x02;
 const BTNS_GROUP: u8 = 0x04;
 const BTNS_DROPDOWN: u8 = 0x08;
+const BTNS_AUTOSIZE: u8 = 0x10;
+const BTNS_NOPREFIX: u8 = 0x20;
+const BTNS_SHOWTEXT: u8 = 0x40;
 const BTNS_WHOLEDROPDOWN: u8 = 0x80;
+const TBSTATE_INDETERMINATE: u8 = 0x10;
+const TBSTYLE_LIST: u32 = 0x1000;
 const TBSTYLE_EX_DRAWDDARROWS: u32 = 0x1;
+const TBSTYLE_EX_MIXEDBUTTONS: u32 = 0x8;
+/// The padding around a button's image and label (Wine's DEFPAD_CX/CY,
+/// what TB_GETPADDING gives).
+const PAD: (i32, i32) = (7, 6);
+/// Between a TBSTYLE_LIST button's image and label (DEFLISTGAP).
+const LIST_GAP: i32 = 4;
+/// A list button's vertical padding without an image (LISTPAD_CY).
+const LIST_PAD_CY: i32 = 9;
+/// SM_CXEDGE.
+const EDGE: i32 = 2;
+/// I_IMAGECALLBACK: the parent names the image.
+const I_IMAGECALLBACK: i32 = -1;
 const TBN_DROPDOWN: u32 = -710i32 as u32;
 const CCS_NORESIZE: u32 = 0x4;
 const CCS_NOPARENTALIGN: u32 = 0x8;
@@ -344,6 +361,11 @@ struct Button {
     data: u32,
     /// Its label, as UTF-16 (a W program's whole, #717).
     text: Vec<u16>,
+    /// Its own width (TBIF_SIZE), 0 for the toolbar's.
+    cx: i32,
+    /// Its label's width as drawn (its `&` prefixes taken out), in the
+    /// toolbar's face (`label_face`).
+    label_width: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -362,6 +384,11 @@ pub struct Toolbar {
     /// TB_ADDSTRING's strings, as UTF-16.
     strings: Vec<Vec<u16>>,
     indent: i32,
+    /// TB_SETMAXTEXTROWS: 0 shows no labels.
+    max_text_rows: i32,
+    /// TB_SETBUTTONWIDTH's limits (-1: none).
+    cx_min: i32,
+    cx_max: i32,
 }
 
 impl Default for Toolbar {
@@ -379,6 +406,9 @@ impl Default for Toolbar {
             pressed: None,
             strings: Vec::new(),
             indent: 0,
+            max_text_rows: 1,
+            cx_min: -1,
+            cx_max: -1,
         }
     }
 }
@@ -443,25 +473,175 @@ fn read_button(memory: &mut dyn GuestMemory, va: u32, wide: bool, strings: &[Vec
     let string = v.get32(memory, 6);
     let (image, command, state, style, data) =
         (v.get32(memory, 0), v.get32(memory, 1), v.get32(memory, 2) as u8, v.get32(memory, 3) as u8, v.get32(memory, 5));
-    let text = if string >= 0x10000 {
+    // (-1: none.)
+    let text = if string == u32::MAX {
+        Vec::new()
+    } else if string >= 0x10000 {
         read_units(memory, string, wide)
     } else {
         strings.get(string as usize).cloned().unwrap_or_default()
     };
-    Button { image: image as i32, command, state, style, data, text }
+    Button { image: image as i32, command, state, style, data, text, ..Default::default() }
 }
 
-fn button_width(toolbar: &Toolbar, button: &Button) -> i32 {
-    if button.style & BTNS_SEP != 0 {
-        return if button.image > 0 { button.image } else { 8 };
+/// What a toolbar's layout reads from outside its own state.
+#[derive(Clone, Copy, Debug)]
+struct Metrics {
+    /// TBSTYLE_LIST: labels beside the images, not below them.
+    list: bool,
+    /// The images' size: the image list's, else TB_SETBITMAPSIZE's.
+    bitmap: (i32, i32),
+    /// The images in the default list (0: no list, or an empty one).
+    images: usize,
+    /// A label line's height in `label_face`.
+    text_height: i32,
+}
+
+impl Default for Metrics {
+    fn default() -> Self {
+        Self { list: false, bitmap: (16, 15), images: 0, text_height: label_face().height }
     }
-    let arrow = button.style & BTNS_DROPDOWN != 0 && toolbar.ex_style & TBSTYLE_EX_DRAWDDARROWS != 0;
-    toolbar.button_size.0 + if arrow { DROPDOWN_ARROW } else { 0 }
+}
+
+/// The face a toolbar's labels are drawn in: the GUI font's (MS Sans
+/// Serif 8), with what it lacks linked (`ttfont::FaceLine`).
+fn label_face() -> &'static crate::win32::gfx::FontFace {
+    crate::win32::gfx::pick_face(13, false)
+}
+
+/// A label as DrawText shows it without DT_NOPREFIX: each `&` taken out,
+/// `&&` kept as one (BTNS_NOPREFIX keeps them all). The underline it
+/// marks stays hidden, as Windows draws it while keyboard cues are off.
+fn shown_label(text: &[u16], no_prefix: bool) -> Vec<u16> {
+    if no_prefix {
+        return text.to_vec();
+    }
+    let amp = u16::from(b'&');
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == amp {
+            i += 1;
+            if i < text.len() {
+                out.push(text[i]);
+            }
+        } else {
+            out.push(text[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The width of a label as drawn.
+fn label_width(ctx: &ApiContext, text: &[u16], no_prefix: bool) -> i32 {
+    let face = label_face();
+    crate::win32::ttfont::FaceLine::new(ctx, face, &shown_label(text, no_prefix)).width(face)
+}
+
+/// Whether a button shows its label (Wine's TOOLBAR_MeasureString): text
+/// rows allowed, not hidden, and under TBSTYLE_EX_MIXEDBUTTONS only a
+/// BTNS_SHOWTEXT button's.
+fn shows_label(toolbar: &Toolbar, button: &Button) -> bool {
+    toolbar.max_text_rows > 0
+        && button.state & TBSTATE_HIDDEN == 0
+        && (toolbar.ex_style & TBSTYLE_EX_MIXEDBUTTONS == 0 || button.style & BTNS_SHOWTEXT != 0)
+        && !button.text.is_empty()
+}
+
+/// Whether the toolbar has text at all: its buttons are then sized by
+/// it; a toolbar of images alone keeps the sizes it was given.
+fn has_labels(toolbar: &Toolbar) -> bool {
+    !toolbar.strings.is_empty() || toolbar.buttons.iter().any(|b| !b.text.is_empty())
+}
+
+/// A button's label size as measured, (0, 0) when it shows none.
+fn string_size(toolbar: &Toolbar, button: &Button, m: &Metrics) -> (i32, i32) {
+    if shows_label(toolbar, button) { (button.label_width, m.text_height) } else { (0, 0) }
+}
+
+/// The widest and tallest label (TOOLBAR_CalcStrings): a toolbar with
+/// strings and no buttons yet is a line tall.
+fn calc_strings(toolbar: &Toolbar, m: &Metrics) -> (i32, i32) {
+    if toolbar.max_text_rows <= 0 {
+        return (0, 0);
+    }
+    let mut size = (0, if toolbar.buttons.is_empty() && !toolbar.strings.is_empty() { m.text_height } else { 0 });
+    for button in &toolbar.buttons {
+        let (w, h) = string_size(toolbar, button, m);
+        size = (size.0.max(w), size.1.max(h));
+    }
+    size
+}
+
+/// A button's size for a label of `string` (TOOLBAR_MeasureButton): in a
+/// TBSTYLE_LIST toolbar the label beside the image, else below it.
+fn measure_button(m: &Metrics, string: (i32, i32), has_bitmap: bool, valid_list: bool) -> (i32, i32) {
+    let (bw, bh) = m.bitmap;
+    if m.list {
+        let mut cy = (if has_bitmap { bh } else { 0 }).max(string.1);
+        cy += if !valid_list { PAD.1 } else if has_bitmap { PAD.1 } else { LIST_PAD_CY };
+        let mut cx = 2 * EDGE + bw + LIST_GAP;
+        if string.0 > 0 {
+            cx += string.0 + PAD.0;
+        }
+        (cx, cy)
+    } else if has_bitmap {
+        (PAD.0 + string.0.max(bw), bh + PAD.1 + if string.1 > 0 { 1 + string.1 } else { 0 })
+    } else {
+        (PAD.0 + (2 * EDGE + string.0).max(bw), string.1 + PAD.1 + 2)
+    }
+}
+
+/// Size the buttons to their labels (TOOLBAR_CalcToolbar), as the
+/// toolbar does when buttons, strings, the image size, the text rows or
+/// the button width limits change. A toolbar without text keeps its
+/// size. Returns whether the size changed.
+fn calc(toolbar: &mut Toolbar, m: &Metrics) -> bool {
+    if !has_labels(toolbar) {
+        return false;
+    }
+    let (mut cx, cy) = measure_button(m, calc_strings(toolbar, m), true, m.images > 0);
+    if toolbar.cx_min >= 0 && cx < toolbar.cx_min {
+        cx = toolbar.cx_min;
+    }
+    if toolbar.cx_max > 0 && cx > toolbar.cx_max {
+        cx = toolbar.cx_max;
+    }
+    let old = std::mem::replace(&mut toolbar.button_size, (cx, cy));
+    old != toolbar.button_size
+}
+
+fn has_arrow(toolbar: &Toolbar, button: &Button) -> bool {
+    button.style & BTNS_DROPDOWN != 0 && toolbar.ex_style & TBSTYLE_EX_DRAWDDARROWS != 0
+}
+
+fn button_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
+    if button.style & BTNS_SEP != 0 {
+        return if button.cx > 0 {
+            button.cx
+        } else if button.image > 0 {
+            button.image
+        } else {
+            8
+        };
+    }
+    if button.cx != 0 {
+        return button.cx;
+    }
+    // A BTNS_AUTOSIZE button showing a label is as wide as it.
+    let width = if button.style & BTNS_AUTOSIZE != 0 && shows_label(toolbar, button) {
+        let valid_image = (button.image >= 0 && (button.image as usize) < m.images) || button.image == I_IMAGECALLBACK;
+        measure_button(m, string_size(toolbar, button, m), valid_image, m.images > 0).0
+    } else {
+        toolbar.button_size.0
+    };
+    width + if has_arrow(toolbar, button) { DROPDOWN_ARROW } else { 0 }
 }
 
 /// Button rectangles in client coordinates (hidden buttons are empty),
 /// wrapping onto more rows when the toolbar is too narrow.
-fn layout(toolbar: &Toolbar, width: i32, top: i32) -> Vec<Rect> {
+fn layout(toolbar: &Toolbar, m: &Metrics, width: i32, top: i32) -> Vec<Rect> {
     let mut x = toolbar.indent;
     let mut y = top;
     let (_, h) = toolbar.button_size;
@@ -472,7 +652,7 @@ fn layout(toolbar: &Toolbar, width: i32, top: i32) -> Vec<Rect> {
             if button.state & TBSTATE_HIDDEN != 0 {
                 return Rect::new(x, y, x, y);
             }
-            let w = button_width(toolbar, button);
+            let w = button_width(toolbar, m, button);
             if x + w > width && x > toolbar.indent && button.style & BTNS_SEP == 0 && width > 0 {
                 x = toolbar.indent;
                 y += h;
@@ -482,6 +662,42 @@ fn layout(toolbar: &Toolbar, width: i32, top: i32) -> Vec<Rect> {
             rect
         })
         .collect()
+}
+
+/// The toolbar's metrics: its style, its default image list's image size
+/// and count.
+fn metrics(ctx: &ApiContext, hwnd: u32) -> Metrics {
+    let list = style_of(ctx, hwnd) & TBSTYLE_LIST != 0;
+    let (image_list, own_list, bitmap) = with_toolbar(ctx, hwnd, |t| (t.image_list, t.own_list, t.bitmap_size));
+    let shared = ctx.shared.borrow();
+    let lists = shared.ext.get::<ImageLists>();
+    let (bitmap, images) = match lists.get(&image_list) {
+        Some(l) if image_list != 0 => ((l.width, l.height), l.images.len()),
+        _ => (bitmap, lists.get(&own_list).filter(|_| own_list != 0).map(|l| l.images.len()).unwrap_or(0)),
+    };
+    Metrics { list, bitmap, images, ..Metrics::default() }
+}
+
+/// Measure the buttons' labels again (after a label or the buttons
+/// changed).
+fn measure_labels(ctx: &ApiContext, hwnd: u32) {
+    let texts: Vec<(Vec<u16>, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().map(|b| (b.text.clone(), b.style & BTNS_NOPREFIX != 0)).collect());
+    let widths: Vec<i32> = texts.iter().map(|(text, no_prefix)| if text.is_empty() { 0 } else { label_width(ctx, text, *no_prefix) }).collect();
+    with_toolbar(ctx, hwnd, |t| {
+        for (button, width) in t.buttons.iter_mut().zip(widths) {
+            button.label_width = width;
+        }
+    });
+}
+
+/// Size the buttons to their labels; a toolbar that may size itself
+/// follows a new button height.
+fn recalc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let m = metrics(ctx, hwnd);
+    if with_toolbar(ctx, hwnd, |t| calc(t, &m)) {
+        auto_size(ctx, memory, hwnd);
+    }
+    invalidate(ctx, hwnd);
 }
 
 fn client(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
@@ -507,7 +723,8 @@ fn toolbar_top(ctx: &ApiContext, hwnd: u32) -> i32 {
 fn rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
     let width = client(ctx, hwnd).0;
     let top = toolbar_top(ctx, hwnd);
-    with_toolbar(ctx, hwnd, |toolbar| layout(toolbar, width, top))
+    let m = metrics(ctx, hwnd);
+    with_toolbar(ctx, hwnd, |toolbar| layout(toolbar, &m, width, top))
 }
 
 fn invalidate(ctx: &ApiContext, hwnd: u32) {
@@ -534,7 +751,8 @@ fn auto_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let width = client(ctx, parent).0;
     let rects = {
         let top = toolbar_top(ctx, hwnd);
-        with_toolbar(ctx, hwnd, |toolbar| layout(toolbar, width, top))
+        let m = metrics(ctx, hwnd);
+        with_toolbar(ctx, hwnd, |toolbar| layout(toolbar, &m, width, top))
     };
     let button_height = with_toolbar(ctx, hwnd, |t| t.button_size.1);
     let bottom = rects.iter().map(|r| r.bottom).max().unwrap_or(toolbar_top(ctx, hwnd) + button_height);
@@ -547,11 +765,146 @@ fn index_of(ctx: &ApiContext, hwnd: u32, command: u32) -> Option<usize> {
     with_toolbar(ctx, hwnd, |toolbar| toolbar.buttons.iter().position(|b| b.command == command))
 }
 
+/// Where a button's label goes (Wine's rcText): the button less its
+/// drop-down arrow and edges; in a TBSTYLE_LIST toolbar right of the
+/// image, else below it. A pressed or checked button's moves down and
+/// right with it.
+fn text_rect(toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect) -> Rect {
+    let mut r = rect;
+    if has_arrow(toolbar, button) {
+        r.right = (r.right - DROPDOWN_ARROW).max(r.left);
+    }
+    r = Rect::new(r.left + EDGE, r.top, r.right - EDGE, r.bottom);
+    if m.list {
+        r.left += m.bitmap.0 + LIST_GAP + 2;
+    } else if m.images > 0 {
+        r.top += PAD.1 / 2 + m.bitmap.1 + 1;
+    } else {
+        r.top += PAD.1 / 2 + 2;
+    }
+    if button.state & (TBSTATE_PRESSED | TBSTATE_CHECKED) != 0 {
+        r = r.offset(1, 1);
+    }
+    r
+}
+
+/// A label of `width` in its text rectangle: a list toolbar's left and
+/// centred on the line (DT_LEFT | DT_VCENTER | DT_SINGLELINE), else
+/// centred along the top (DT_CENTER).
+fn text_origin(m: &Metrics, r: Rect, width: i32) -> (i32, i32) {
+    if m.list {
+        (r.left, r.top + (r.height() - m.text_height) / 2)
+    } else {
+        (r.left + (r.width() - width) / 2, r.top)
+    }
+}
+
+/// Where a button's image goes: centred in a toolbar without text, as
+/// before; with labels where Windows puts it (Wine's rcBitmap): at the
+/// padding's half from the top, centred across or, in a list toolbar,
+/// at the left.
+fn image_origin(toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect, image: (i32, i32)) -> (i32, i32) {
+    let arrow = if has_arrow(toolbar, button) { DROPDOWN_ARROW } else { 0 };
+    let shift = i32::from(button.state & (TBSTATE_PRESSED | TBSTATE_CHECKED) != 0);
+    if !has_labels(toolbar) {
+        return (rect.left + (rect.width() - arrow - image.0) / 2 + shift, rect.top + (rect.height() - image.1) / 2 + shift);
+    }
+    let x = if m.list {
+        rect.left + EDGE + if shows_label(toolbar, button) { PAD.0 / 2 } else { LIST_GAP / 2 }
+    } else {
+        rect.left + (rect.width() - arrow - m.bitmap.0) / 2
+    };
+    (x + shift, rect.top + PAD.1 / 2 + shift)
+}
+
+/// A button's label laid out to draw: its line, origin, clip and state.
+struct Label {
+    line: crate::win32::ttfont::FaceLine,
+    at: (i32, i32),
+    clip: Rect,
+    /// TBSTATE_ENABLED off: embossed, white under grey.
+    disabled: bool,
+    /// TBSTATE_INDETERMINATE: grey.
+    indeterminate: bool,
+}
+
+/// A label cut to `room` pixels with "..." after what fits
+/// (DT_END_ELLIPSIS); whole when it fits.
+fn fit_label(ctx: &ApiContext, text: &[u16], room: i32) -> Vec<u16> {
+    let face = label_face();
+    let width = |units: &[u16]| crate::win32::ttfont::FaceLine::new(ctx, face, units).width(face);
+    if width(text) <= room {
+        return text.to_vec();
+    }
+    let dots: Vec<u16> = "...".encode_utf16().collect();
+    // Whole characters only: a surrogate pair stays together.
+    let mut cut = text.len();
+    while cut > 0 {
+        cut -= 1;
+        if cut > 0 && (0xDC00..0xE000).contains(&text[cut]) {
+            continue;
+        }
+        let candidate: Vec<u16> = text[..cut].iter().chain(&dots).copied().collect();
+        if width(&candidate) <= room {
+            return candidate;
+        }
+    }
+    dots
+}
+
+/// The labels the toolbar's buttons show, laid out.
+fn labels(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics, rects: &[Rect]) -> Vec<Option<Label>> {
+    let face = label_face();
+    toolbar
+        .buttons
+        .iter()
+        .zip(rects)
+        .map(|(button, rect)| {
+            if rect.is_empty() || button.style & BTNS_SEP != 0 || !shows_label(toolbar, button) {
+                return None;
+            }
+            let r = text_rect(toolbar, m, button, *rect);
+            let shown = fit_label(ctx, &shown_label(&button.text, button.style & BTNS_NOPREFIX != 0), r.width());
+            let line = crate::win32::ttfont::FaceLine::new(ctx, face, &shown);
+            let at = text_origin(m, r, line.width(face));
+            Some(Label {
+                line,
+                at,
+                clip: r,
+                disabled: button.state & TBSTATE_ENABLED == 0,
+                indeterminate: button.state & TBSTATE_INDETERMINATE != 0,
+            })
+        })
+        .collect()
+}
+
+/// Draw the labels (Wine's TOOLBAR_DrawString): button text, a disabled
+/// one embossed (white one pixel down and right, grey over it), an
+/// indeterminate one grey; each cut at its text rectangle.
+fn draw_labels(p: &mut user::Painter<'_>, labels: &[Option<Label>]) {
+    let face = label_face();
+    for label in labels.iter().flatten() {
+        let saved = p.clip.clone();
+        let (x, y) = label.at;
+        if label.disabled {
+            // The white copy cut at the rectangle moved with it.
+            p.clip = saved.intersect_rect(&label.clip.offset(1, 1).offset(p.ox, p.oy));
+            p.line_in(face, x + 1, y + 1, &label.line, sys_color(20));
+        }
+        let colour = if label.disabled || label.indeterminate { sys_color(16) } else { sys_color(18) };
+        p.clip = saved.intersect_rect(&label.clip.offset(p.ox, p.oy));
+        p.line_in(face, x, y, &label.line, colour);
+        p.clip = saved;
+    }
+}
+
 fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let toolbar = with_toolbar(ctx, hwnd, |t| t.clone());
     let rects = rects(ctx, hwnd);
+    let m = metrics(ctx, hwnd);
+    let labels = labels(ctx, &toolbar, &m, &rects);
     let (width, height) = client(ctx, hwnd);
     let divider = style_of(ctx, hwnd) & CCS_NODIVIDER == 0;
     {
@@ -579,7 +932,7 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 if down {
                     p.edge(*rect, sys_color(16), sys_color(16), sys_color(20), sys_color(20));
                 }
-                if button.style & BTNS_DROPDOWN != 0 && toolbar.ex_style & TBSTYLE_EX_DRAWDDARROWS != 0 {
+                if has_arrow(&toolbar, button) {
                     let ax = rect.right - DROPDOWN_ARROW + 3;
                     let ay = rect.top + rect.height() / 2 - 1;
                     for i in 0..3 {
@@ -587,9 +940,10 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     }
                 }
             }
+            draw_labels(p, &labels);
         });
     }
-    // Images through the DC, centred in their buttons.
+    // Images through the DC.
     for (button, rect) in toolbar.buttons.iter().zip(&rects) {
         if rect.is_empty() || button.style & BTNS_SEP != 0 || button.image < 0 {
             continue;
@@ -604,10 +958,7 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         };
         let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).and_then(|l| l.images.get(button.image as usize).cloned());
         if let Some(image) = image {
-            let arrow = if button.style & BTNS_DROPDOWN != 0 && toolbar.ex_style & TBSTYLE_EX_DRAWDDARROWS != 0 { DROPDOWN_ARROW } else { 0 };
-            let shift = i32::from(button.state & (TBSTATE_PRESSED | TBSTATE_CHECKED) != 0);
-            let x = rect.left + (rect.width() - arrow - image.width) / 2 + shift;
-            let y = rect.top + (rect.height() - image.height) / 2 + shift;
+            let (x, y) = image_origin(&toolbar, &m, button, *rect, (image.width, image.height));
             draw_image(ctx, memory, hdc, x, y, &image, None, !enabled && list != toolbar.disabled_list);
         }
     }
@@ -806,7 +1157,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // TB_SETSTATE, TB_GETSTATE
         0x411 => {
             let Some(index) = index_of(ctx, hwnd, wparam) else { return 0 };
-            with_toolbar(ctx, hwnd, |t| t.buttons[index].state = lparam as u8);
+            let was_hidden = with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.buttons[index].state, lparam as u8) & TBSTATE_HIDDEN);
+            if was_hidden != lparam as u8 & TBSTATE_HIDDEN {
+                recalc(ctx, memory, hwnd);
+            }
             invalidate(ctx, hwnd);
             1
         }
@@ -829,6 +1183,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     t.buttons.insert(at + offset, button);
                 }
             });
+            // Labels size the buttons (TOOLBAR_InternalInsertButtonsT).
+            measure_labels(ctx, hwnd);
+            recalc(ctx, memory, hwnd);
             auto_size_if_needed(ctx, memory, hwnd);
             let _ = wide_text;
             1
@@ -877,11 +1234,16 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     added.push(text);
                 }
             }
-            with_toolbar(ctx, hwnd, |t| {
+            let added_any = !added.is_empty();
+            let first = with_toolbar(ctx, hwnd, |t| {
                 let first = t.strings.len() as u32;
                 t.strings.extend(added);
                 first
-            })
+            });
+            if added_any {
+                recalc(ctx, memory, hwnd);
+            }
+            first
         }
         // TB_GETITEMRECT(index), TB_GETRECT(command)
         0x41D | 0x433 => {
@@ -903,6 +1265,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 if msg == 0x41F {
                     // Never smaller than the images and their padding.
                     t.button_size = (size.0.max(t.bitmap_size.0 + 7), size.1.max(t.bitmap_size.1 + 6));
+                } else if has_labels(t) {
+                    // -1 keeps that side; the buttons are measured again.
+                    t.bitmap_size = (if size.0 == 0xFFFF { t.bitmap_size.0 } else { size.0.max(1) }, if size.1 == 0xFFFF { t.bitmap_size.1 } else { size.1.max(1) });
                 } else {
                     t.bitmap_size = size;
                     if t.button_size.0 < size.0 + 7 || t.button_size.1 < size.1 + 6 {
@@ -910,6 +1275,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     }
                 }
             });
+            if msg == 0x420 {
+                recalc(ctx, memory, hwnd);
+            }
             1
         }
         // TB_AUTOSIZE
@@ -935,7 +1303,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             1
         }
         // TB_SETIMAGELIST / GET, hot and disabled lists
-        0x430 => with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.image_list, lparam)),
+        0x430 => {
+            let old = with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.image_list, lparam));
+            recalc(ctx, memory, hwnd);
+            old
+        }
         0x431 => with_toolbar(ctx, hwnd, |t| t.image_list),
         0x434 => with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.hot_list, lparam)),
         0x435 => with_toolbar(ctx, hwnd, |t| t.hot_list),
@@ -952,8 +1324,20 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         0x439 => style_of(ctx, hwnd) & 0xFFFF,
         // TB_GETBUTTONSIZE
         0x43A => with_toolbar(ctx, hwnd, |t| (t.button_size.0 as u32 & 0xFFFF) | ((t.button_size.1 as u32) << 16)),
-        // TB_SETBUTTONWIDTH, TB_SETMAXTEXTROWS
-        0x43B | 0x43C => 1,
+        // TB_SETBUTTONWIDTH(MAKELPARAM(min, max)), TB_SETMAXTEXTROWS(rows):
+        // the buttons measured again; TB_GETTEXTROWS.
+        0x43B | 0x43C => {
+            with_toolbar(ctx, hwnd, |t| {
+                if msg == 0x43B {
+                    (t.cx_min, t.cx_max) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+                } else {
+                    t.max_text_rows = wparam as i32;
+                }
+            });
+            recalc(ctx, memory, hwnd);
+            1
+        }
+        0x43D => with_toolbar(ctx, hwnd, |t| t.max_text_rows as u32),
         // TB_GETBUTTONINFOW/A, TB_SETBUTTONINFOW/A
         0x43F | 0x441 | 0x440 | 0x442 => {
             let wide = msg == 0x43F || msg == 0x440;
@@ -979,8 +1363,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     info.set(memory, 5, button.style as u32);
                 }
                 if mask & 0x40 != 0 {
-                    let width = with_toolbar(ctx, hwnd, |t| button_width(t, &button));
-                    info.set(memory, 6, width as u32);
+                    // A separator's own width; a button's as laid out.
+                    let width = if button.style & BTNS_SEP != 0 { button.cx } else { rects(ctx, hwnd).get(index).map(|r| r.width()).unwrap_or(0) };
+                    info.set(memory, 6, width as u32 & 0xFFFF);
                 }
                 if mask & 0x10 != 0 {
                     info.set(memory, 7, button.data);
@@ -995,6 +1380,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 let image = info.get32(memory, 3) as i32;
                 let flags = [info.get32(memory, 4) as u8, info.get32(memory, 5) as u8];
                 let data = info.get32(memory, 7);
+                let cx = info.get32(memory, 6) as u16 as i32;
                 let text_va = info.get32(memory, 8);
                 let text = (mask & 0x2 != 0 && text_va >= 0x10000).then(|| read_units(memory, text_va, wide));
                 with_toolbar(ctx, hwnd, |t| {
@@ -1014,10 +1400,14 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     if mask & 0x10 != 0 {
                         button.data = data;
                     }
+                    if mask & 0x40 != 0 {
+                        button.cx = cx;
+                    }
                     if let Some(text) = text {
                         button.text = text;
                     }
                 });
+                measure_labels(ctx, hwnd);
                 invalidate(ctx, hwnd);
                 1
             }
@@ -1059,8 +1449,15 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             1
         }
         // TB_SETEXTENDEDSTYLE, TB_GETEXTENDEDSTYLE
+        // (wParam a mask of the styles to change, 0 for all.)
         0x454 => {
-            let old = with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.ex_style, lparam));
+            let old = with_toolbar(ctx, hwnd, |t| {
+                let new = if wparam != 0 { (t.ex_style & !wparam) | (lparam & wparam) } else { lparam };
+                std::mem::replace(&mut t.ex_style, new)
+            });
+            if (old ^ with_toolbar(ctx, hwnd, |t| t.ex_style)) & TBSTYLE_EX_MIXEDBUTTONS != 0 {
+                recalc(ctx, memory, hwnd);
+            }
             invalidate(ctx, hwnd);
             old
         }
@@ -1672,7 +2069,7 @@ mod tests {
         for style in [0, BTNS_SEP, 0, 0] {
             toolbar.buttons.push(Button { style, state: TBSTATE_ENABLED, ..Default::default() });
         }
-        let rects = layout(&toolbar, 60, 2);
+        let rects = layout(&toolbar, &Metrics::default(), 60, 2);
         assert_eq!(rects[0], Rect::new(0, 2, 23, 24));
         assert_eq!(rects[1], Rect::new(23, 2, 31, 24));
         assert_eq!(rects[2], Rect::new(31, 2, 54, 24));
@@ -1788,5 +2185,244 @@ mod tests {
             let button = with_toolbar(&ctx, hwnd, |t| t.buttons[1].clone());
             assert_eq!((button.text, button.data), (units.clone(), 0x1234), "{ptr}: TB_SETBUTTONINFOW");
         }
+    }
+
+    // ── #730: labels ─────────────────────────────────────────────────
+
+    /// A toolbar window of `style` (CCS_NORESIZE: it keeps its size).
+    fn labelled_toolbar(ptr: u32, style: u32) -> (ApiContext, crate::win32::nt6::testing::Sparse, u32) {
+        let ctx = ApiContext::default();
+        let memory = crate::win32::nt6::testing::Sparse::new(ptr);
+        let hwnd = 0x700;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd,
+            class: "ToolbarWindow32".into(),
+            style: style | CCS_NORESIZE | CCS_NODIVIDER,
+            width: 600,
+            height: 40,
+            visible: true,
+            ..Default::default()
+        });
+        (ctx, memory, hwnd)
+    }
+
+    /// TB_ADDBUTTONSW of buttons (image, command, style, label).
+    fn add_buttons(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, buttons: &[(i32, u32, u8, &str)]) {
+        let size = button_size(memory);
+        for (n, (image, command, style, text)) in buttons.iter().enumerate() {
+            let text_at = 0x3_0000 + n as u32 * 0x100;
+            let units: Vec<u16> = text.encode_utf16().collect();
+            unicode::write_wide(memory, text_at, &units, true);
+            let string = if text.is_empty() { u32::MAX } else { text_at };
+            crate::win32::x64::write_struct(memory, &TBBUTTON, 0x2_2000 + n as u32 * size, &[*image as u32, *command, TBSTATE_ENABLED as u32, *style as u32, 0, 0, string]);
+        }
+        assert_eq!(toolbar_proc(ctx, memory, hwnd, 0x444, buttons.len() as u32, 0x2_2000), 1, "TB_ADDBUTTONSW");
+    }
+
+    fn item_rect(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, index: u32) -> Rect {
+        assert_eq!(toolbar_proc(ctx, memory, hwnd, 0x41D, index, 0x2_8000), 1, "TB_GETITEMRECT {index}");
+        Rect::new(memory.read_u32(0x2_8000).unwrap() as i32, memory.read_u32(0x2_8004).unwrap() as i32, memory.read_u32(0x2_8008).unwrap() as i32, memory.read_u32(0x2_800C).unwrap() as i32)
+    }
+
+    fn size_of_buttons(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32) -> (i32, i32) {
+        let size = toolbar_proc(ctx, memory, hwnd, 0x43A, 0, 0);
+        ((size & 0xFFFF) as i32, (size >> 16) as i32)
+    }
+
+    fn width_of(ctx: &ApiContext, text: &str) -> i32 {
+        label_width(ctx, &text.encode_utf16().collect::<Vec<u16>>(), false)
+    }
+
+    /// #730: OtwForms' raw toolbar: TBSTYLE_LIST, no images (I_IMAGENONE),
+    /// BTNS_SHOWTEXT | BTNS_AUTOSIZE. Each button is as wide as its label
+    /// beside the (empty) image place: 2 edges, the image's width, the list
+    /// gap, the label and the padding (Wine's TOOLBAR_MeasureButton); the
+    /// toolbar's button size is the widest label's; TB_GETITEMRECT follows.
+    /// Both layouts.
+    #[test]
+    fn a_list_toolbars_autosize_buttons_are_as_wide_as_their_labels() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut memory, hwnd) = labelled_toolbar(ptr, TBSTYLE_LIST);
+            add_buttons(&ctx, &mut memory, hwnd, &[(-2, 701, BTNS_SHOWTEXT | BTNS_AUTOSIZE, NAME), (-2, 702, BTNS_SHOWTEXT | BTNS_AUTOSIZE, "Open")]);
+            let (long, short) = (width_of(&ctx, NAME), width_of(&ctx, "Open"));
+            assert!(long > short && short > 0);
+            let height = 15.max(13) + PAD.1;
+            assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + LIST_GAP + long + PAD.0, height), "{ptr}: TB_GETBUTTONSIZE");
+            let first = item_rect(&ctx, &mut memory, hwnd, 0);
+            assert_eq!(first, Rect::new(0, 0, 2 * EDGE + 16 + LIST_GAP + long + PAD.0, height));
+            assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(first.right, 0, first.right + 2 * EDGE + 16 + LIST_GAP + short + PAD.0, height));
+            // TBIF_SIZE gives the width as laid out.
+            let info = 0x2_4000;
+            let view = crate::win32::x64::View::new(&memory, &TBBUTTONINFO, info);
+            view.set(&mut memory, 0, TBBUTTONINFO.size(ptr == 8));
+            view.set(&mut memory, 1, 0x40);
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x43F, 702, info);
+            assert_eq!(view.get32(&mut memory, 6) as i32, 2 * EDGE + 16 + LIST_GAP + short + PAD.0);
+        }
+    }
+
+    /// #730: labels under the images (no TBSTYLE_LIST): the button is as
+    /// wide as the widest label and a text line taller than the image
+    /// and its padding; a button without BTNS_AUTOSIZE takes the
+    /// toolbar's width. TB_ADDSTRING alone (no buttons yet) makes room
+    /// for a line (Wine's test_sizes).
+    #[test]
+    fn labels_under_the_images_make_the_buttons_taller_and_as_wide_as_the_widest() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(4, 0);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (23, 22), "the default");
+        let _ = memory.write_bytes(0x2_1000, b"One\0Two\0\0");
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x41C, 0, 0x2_1000), 0, "TB_ADDSTRINGA");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + 16, 15 + PAD.1 + 1 + 13), "a line's room");
+        add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, "A rather long label"), (1, 2, 0, "B")]);
+        let long = width_of(&ctx, "A rather long label");
+        let size = (PAD.0 + long, 15 + PAD.1 + 1 + 13);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), size);
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(size.0, 0, 2 * size.0, size.1), "as wide as the widest");
+        // TB_SETBUTTONSIZE may crop the text again; never below the image
+        // and its padding.
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x41F, 0, 3 | 3 << 16);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (16 + 7, 15 + 6));
+    }
+
+    /// #730: TBSTYLE_EX_MIXEDBUTTONS shows only BTNS_SHOWTEXT labels; a
+    /// TB_SETEXTENDEDSTYLE that changes it measures the buttons again,
+    /// and its mask (wParam) keeps the other styles.
+    #[test]
+    fn mixed_buttons_show_only_showtext_labels() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(4, TBSTYLE_LIST);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x454, 0, TBSTYLE_EX_DRAWDDARROWS);
+        add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_AUTOSIZE, "Hidden label"), (-2, 2, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Shown")]);
+        let with_both = size_of_buttons(&ctx, &mut memory, hwnd);
+        assert_eq!(with_both.0, 2 * EDGE + 16 + LIST_GAP + width_of(&ctx, "Hidden label") + PAD.0);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x454, TBSTYLE_EX_MIXEDBUTTONS, TBSTYLE_EX_MIXEDBUTTONS);
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x455, 0, 0), TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DRAWDDARROWS, "the mask keeps the others");
+        let shown = 2 * EDGE + 16 + LIST_GAP + width_of(&ctx, "Shown") + PAD.0;
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).0, shown);
+        // The first shows no label: the toolbar's width (no BTNS_AUTOSIZE
+        // without a label shown); the second its own.
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0).width(), shown);
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1).width(), shown);
+        let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
+        let m = metrics(&ctx, hwnd);
+        let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
+        assert!(labels[0].is_none() && labels[1].is_some(), "only BTNS_SHOWTEXT's is drawn");
+    }
+
+    /// #730: TB_SETMAXTEXTROWS(0) hides the labels and sizes the buttons
+    /// to their images; TB_GETTEXTROWS gives it back. TB_SETBUTTONWIDTH's
+    /// limits bound the width.
+    #[test]
+    fn text_rows_and_button_width_limits_size_the_buttons() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(4, 0);
+        add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, "Properties")]);
+        let wide = PAD.0 + width_of(&ctx, "Properties");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).0, wide);
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 30 | 40 << 16), 1, "TB_SETBUTTONWIDTH");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).0, 40.min(wide).max(30));
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 90 | 120 << 16);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).0, 90.max(wide.min(120)));
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 0xFFFF | 0xFFFF << 16);
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 0, 0), 1, "TB_SETMAXTEXTROWS");
+        assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43D, 0, 0), 0, "TB_GETTEXTROWS");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + 16, 15 + PAD.1), "the image and its padding");
+    }
+
+    /// #730: a toolbar of images alone keeps the sizes it was given:
+    /// TB_SETBUTTONSIZE stays through TB_SETMAXTEXTROWS,
+    /// TB_SETBITMAPSIZE, TB_SETIMAGELIST and more buttons, and its images
+    /// stay centred in their buttons.
+    #[test]
+    fn a_toolbar_of_images_alone_keeps_its_sizes() {
+        let (ctx, mut memory, hwnd) = labelled_toolbar(4, TBSTYLE_LIST);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, 16 | 16 << 16);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x41F, 0, 30 | 28 << 16);
+        add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, BTNS_AUTOSIZE, ""), (1, 2, 0, "")]);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 0, 0);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, 16 | 16 << 16);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, 0);
+        add_buttons(&ctx, &mut memory, hwnd, &[(2, 3, 0, "")]);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (30, 28));
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0), Rect::new(0, 0, 30, 28), "BTNS_AUTOSIZE without a label");
+        let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
+        let m = metrics(&ctx, hwnd);
+        assert_eq!(image_origin(&toolbar, &m, &toolbar.buttons[1], Rect::new(30, 0, 60, 28), (16, 16)), (37, 6), "centred");
+    }
+
+    /// #730: a label's `&` is a mnemonic, not shown; `&&` shows one;
+    /// BTNS_NOPREFIX shows them as they are.
+    #[test]
+    fn a_labels_prefixes_are_taken_out() {
+        let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(shown_label(&units("&File"), false), units("File"));
+        assert_eq!(shown_label(&units("Save && &Quit"), false), units("Save & Quit"));
+        assert_eq!(shown_label(&units("End&"), false), units("End"));
+        assert_eq!(shown_label(&units("&File"), true), units("&File"));
+        let ctx = ApiContext::default();
+        assert_eq!(label_width(&ctx, &units("&File"), false), width_of(&ctx, "File"));
+    }
+
+    /// #730: where a label and its image go (Wine's TOOLBAR_DrawButton):
+    /// a list toolbar's label right of the image place, centred on the
+    /// line; else below the image, centred across; a pressed button's one
+    /// pixel down and right. A long label is cut with "...".
+    #[test]
+    fn labels_go_beside_or_below_the_image() {
+        let ctx = ApiContext::default();
+        let mut toolbar = Toolbar::default();
+        toolbar.buttons.push(Button { image: 0, state: TBSTATE_ENABLED, text: "Go".encode_utf16().collect(), ..Default::default() });
+        let button = toolbar.buttons[0].clone();
+        let rect = Rect::new(10, 2, 70, 23);
+        let list = Metrics { list: true, ..Metrics::default() };
+        let r = text_rect(&toolbar, &list, &button, rect);
+        assert_eq!(r, Rect::new(10 + EDGE + 16 + LIST_GAP + 2, 2, 70 - EDGE, 23));
+        assert_eq!(text_origin(&list, r, 12), (r.left, 2 + (21 - 13) / 2));
+        assert_eq!(image_origin(&toolbar, &list, &button, rect, (16, 15)), (10 + EDGE + PAD.0 / 2, 2 + PAD.1 / 2));
+        let under = Metrics { images: 1, ..Metrics::default() };
+        let rect = Rect::new(0, 0, 50, 36);
+        let r = text_rect(&toolbar, &under, &button, rect);
+        assert_eq!(r, Rect::new(EDGE, PAD.1 / 2 + 15 + 1, 50 - EDGE, 36));
+        assert_eq!(text_origin(&under, r, 10), (EDGE + (46 - 10) / 2, r.top));
+        assert_eq!(image_origin(&toolbar, &under, &button, rect, (16, 15)), ((50 - 16) / 2, PAD.1 / 2));
+        let pressed = Button { state: TBSTATE_ENABLED | TBSTATE_PRESSED, ..button.clone() };
+        assert_eq!(text_rect(&toolbar, &under, &pressed, rect), r.offset(1, 1));
+        // DT_END_ELLIPSIS.
+        let long: Vec<u16> = "Properties of the selection".encode_utf16().collect();
+        let cut = fit_label(&ctx, &long, 40);
+        assert!(String::from_utf16_lossy(&cut).ends_with("...") && cut.len() < long.len(), "{}", String::from_utf16_lossy(&cut));
+        assert!(width_of(&ctx, &String::from_utf16_lossy(&cut)) <= 40);
+        assert_eq!(fit_label(&ctx, &long, 1000), long);
+    }
+
+    /// #730: the labels are drawn in button text; a disabled one
+    /// embossed (white one pixel down and right, grey over it), never in
+    /// the text colour; each cut at its rectangle. Past the code page
+    /// through linked fonts.
+    #[test]
+    fn labels_are_drawn_enabled_and_disabled() {
+        use crate::win32::gfx::Region;
+        let ctx = ApiContext::default();
+        let face = label_face();
+        let units: Vec<u16> = NAME.encode_utf16().collect();
+        let line = |ctx: &ApiContext| crate::win32::ttfont::FaceLine::new(ctx, face, &units);
+        let clip = Rect::new(4, 2, 4 + line(&ctx).width(face), 2 + face.height);
+        let labels = vec![
+            Some(Label { line: line(&ctx), at: (4, 2), clip, disabled: false, indeterminate: false }),
+            Some(Label { line: line(&ctx), at: (4, 22), clip: clip.offset(0, 20), disabled: true, indeterminate: false }),
+            Some(Label { line: line(&ctx), at: (4, 42), clip: Rect::new(4, 42, 20, 42 + face.height), disabled: false, indeterminate: false }),
+        ];
+        let (w, h) = (clip.right + 40, 70);
+        let mut surface = Surface::new(w, h, 32);
+        surface.pixels = vec![0x00C0C0C0; (w * h) as usize];
+        let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0 };
+        draw_labels(&mut p, &labels);
+        let count = |rows: std::ops::Range<i32>, cols: std::ops::Range<i32>, colour: u32| {
+            rows.flat_map(|y| cols.clone().map(move |x| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFFFFFF == colour & 0xFFFFFF).count()
+        };
+        assert!(count(0..20, 0..w, sys_color(18)) > 20, "the enabled label in button text");
+        assert_eq!(count(0..20, clip.right..w, sys_color(18)), 0, "nothing past its rectangle");
+        assert!(count(20..40, 0..w, sys_color(16)) > 20, "the disabled one grey");
+        assert!(count(20..40, 0..w, sys_color(20)) > 5, "over white");
+        assert_eq!(count(20..40, 0..w, sys_color(18)), 0);
+        assert!(count(40..60, 0..20, sys_color(18)) > 0 && count(40..60, 20..w, sys_color(18)) == 0, "cut at its rectangle");
     }
 }
