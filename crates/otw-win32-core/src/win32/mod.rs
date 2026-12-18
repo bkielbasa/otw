@@ -3854,10 +3854,11 @@ mod msvcrt20 {
             }
 
             "_mkdir" => ApiOutcome::cdecl(0),
-            "_stat" => {
-                ctx.shared.borrow_mut().last_error = 2;
-                ApiOutcome::cdecl(u32::MAX)
-            }
+            // (path, struct _stat): a 32-bit time and size (#789).
+            "_stat" => match crate::win32::ucrt::x86::call(ctx, memory, "_stat32", args) {
+                Some(outcome) => ApiOutcome { arg_count: 0, ..outcome },
+                None => ApiOutcome::cdecl(u32::MAX),
+            },
             "_getdcwd" => {
                 let text = b"C:\\";
                 let capacity = args[2] as usize;

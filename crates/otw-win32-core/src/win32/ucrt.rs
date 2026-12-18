@@ -24,6 +24,7 @@ use crate::{
 mod io;
 pub mod locale;
 mod process;
+mod stat;
 pub mod runtime;
 pub mod x86;
 
@@ -175,7 +176,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_wsetlocale" | "_create_locale" | "_putenv_s" | "_wputenv_s" | "fopen" | "_wfopen"
         | "fputc" | "fputs" | "fputwc" | "fgetpos" | "fsetpos" | "ungetc" | "ungetwc" | "setbuf" | "ftell"
         | "_ftelli64" | "_access" | "_waccess" | "_wrename" | "_wchmod" | "_setmode" | "_open_osfhandle"
-        | "_fstat64i32" | "_wstat64" | "_wstat64i32" | "_stat64" | "_stat64i32" | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
+        | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
         | "_chsize" | "__std_exception_copy" | "_rotl" | "div"
         | "_difftime64" | "_wcsupr_s" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf" | "modff"
         | "_control87" | "strchr" | "strrchr" | "wcschr" | "wcsrchr" | "strstr" | "wcsstr" => 2,
@@ -207,11 +208,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_seh_filter_exe" | "_seh_filter_dll" => 2,
         "getenv_s" | "_wgetenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
         "_makepath_s" | "_wsopen_dispatch" | "_sopen_dispatch" => 6,
-        // MSVCRT's (`msvcrt64::find`); LibreOffice 26.8 calls them as it
-        // starts. Stubbed, each "found" garbage for good (#482).
-        "_findfirst64i32" | "_wfindfirst64i32" | "_findnext64i32" | "_wfindnext64i32" => 2,
-        "_findclose" => 1,
-        _ => return io::arg_count(name).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name)),
+        _ => return io::arg_count(name)
+            .or_else(|| stat::arg_count(name)).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name)),
     })
 }
 
@@ -1742,37 +1740,6 @@ fn path_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, wide: bool)
         let bytes = cstr(memory, va);
         crt::path_in(ctx, memory, bytes)
     }
-}
-
-/// Fill a `struct _stat64` (or `_stat64i32`) for a host path.
-fn write_stat(memory: &mut dyn GuestMemory, va: u32, metadata: &std::fs::Metadata, small: bool) {
-    let directory = metadata.is_dir();
-    let mut mode: u16 = if directory { 0x4000 | 0x49 } else { 0x8000 };
-    mode |= 0x124; // readable
-    if !metadata.permissions().readonly() {
-        mode |= 0x92;
-    }
-    let seconds = |time: std::io::Result<std::time::SystemTime>| {
-        time.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)
-    };
-    let (atime, mtime, ctime) = (seconds(metadata.accessed()), seconds(metadata.modified()), seconds(metadata.modified()));
-    let mut bytes = vec![0u8; if small { 48 } else { 56 }];
-    bytes[0..4].copy_from_slice(&2u32.to_le_bytes()); // st_dev: drive C:
-    bytes[6..8].copy_from_slice(&mode.to_le_bytes());
-    bytes[8..10].copy_from_slice(&1u16.to_le_bytes());
-    bytes[16..20].copy_from_slice(&2u32.to_le_bytes());
-    let size = if directory { 0 } else { metadata.len() };
-    let times_at = if small {
-        bytes[20..24].copy_from_slice(&(size.min(i32::MAX as u64) as u32).to_le_bytes());
-        24
-    } else {
-        bytes[24..32].copy_from_slice(&size.to_le_bytes());
-        32
-    };
-    for (index, time) in [atime, mtime, ctime].into_iter().enumerate() {
-        bytes[times_at + index * 8..times_at + index * 8 + 8].copy_from_slice(&time.to_le_bytes());
-    }
-    let _ = memory.write_bytes(va, &bytes);
 }
 
 // ── Strings for the "C" locale's time names ──────────────────────────────
@@ -3396,11 +3363,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_getdrives" => ok(crt::drive_letters() as u64),
         // ── Files and descriptors ──
         "__acrt_iob_func" => ok(standard_stream(ctx, memory, p(0).min(2)) as u64),
-        "_findfirst64i32" | "_wfindfirst64i32" | "_findnext64i32" | "_wfindnext64i32" | "_findclose" => {
-            let value = crate::win32::msvcrt64::find(ctx, memory, name, p(0), p(1));
-            // A handle of a 32-bit process, or -1, as an intptr_t.
-            ok(if value == u64::MAX && size == 4 { u64::from(u32::MAX) } else { value })
-        }
         // (_sopen_dispatch is what an inlined _sopen_s calls: LibreOffice
         // 26.8's, #482.)
         "_open" | "_wopen" | "_sopen_s" | "_wsopen_s" | "_wsopen_dispatch" | "_sopen_dispatch" => {
@@ -3472,36 +3434,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             None => signed(-1),
         },
         "_open_osfhandle" => ok(new_fd(ctx, Fd::File(p(0))) as u64),
-        "_fstat64i32" => match fd_of(ctx, p(0) as i32) {
-            Some(Fd::File(handle)) => {
-                let metadata = ctx.shared.borrow().files.get(&handle).and_then(|f| f.metadata().ok());
-                match metadata {
-                    Some(metadata) => {
-                        write_stat(memory, p(1), &metadata, true);
-                        ok(0)
-                    }
-                    None => signed(-1),
-                }
-            }
-            _ => {
-                let _ = memory.write_bytes(p(1), &[0u8; 48]);
-                let _ = memory.write_bytes(p(1) + 6, &0x2000u16.to_le_bytes());
-                ok(0)
-            }
-        },
-        "_wstat64" | "_wstat64i32" | "_stat64" | "_stat64i32" => {
-            let path = path_arg(ctx, memory, arg(0), name.starts_with("_w"));
-            match crt::host_path_in(ctx, &path).and_then(|host| std::fs::metadata(host).ok()) {
-                Some(metadata) => {
-                    write_stat(memory, p(1), &metadata, name.ends_with("i32"));
-                    ok(0)
-                }
-                None => {
-                    set_dos_error(ctx, memory, 2); // ERROR_FILE_NOT_FOUND
-                    signed(-1)
-                }
-            }
-        }
         "_access" | "_waccess" => {
             let path = path_arg(ctx, memory, arg(0), name == "_waccess");
             if crt::host_path_in(ctx, &path).is_some_and(|host| host.exists()) {
@@ -4001,7 +3933,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(0) + size, &[0]);
             ok(0)
         }
-        _ => io::call(ctx, memory, name, a).or_else(|| runtime::call(ctx, memory, name, a)).or_else(|| process::call(ctx, memory, name, a)),
+        _ => io::call(ctx, memory, name, a)
+            .or_else(|| stat::call(ctx, memory, name, a))
+            .or_else(|| runtime::call(ctx, memory, name, a)).or_else(|| process::call(ctx, memory, name, a)),
     }
 }
 

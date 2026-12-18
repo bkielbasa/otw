@@ -23,7 +23,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         | "_tell" | "_commit" | "_eof" | "_filelength" | "_filelengthi64" | "_umask" | "_unlink" | "_wunlink"
         | "_rmdir" | "_wmkdir" | "_mktemp" | "_wmktemp" | "_putws" | "_get_fmode" | "_fgetc_nolock"
         | "_getc_nolock" | "_fflush_nolock" => 1,
-        "putc" | "putwc" | "fputws" | "_dup2" | "_chsize_s" | "_fstat64" | "_umask_s" | "rename" | "_fputc_nolock"
+        "putc" | "putwc" | "fputws" | "_dup2" | "_chsize_s" | "_umask_s" | "rename" | "_fputc_nolock"
         | "_putc_nolock" | "_ungetc_nolock" => 2,
         "fgetws" | "_lseeki64" | "_locking" => 3,
         _ => return None,
@@ -234,30 +234,6 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 signed(-1)
             }
         },
-        "_fstat64" => match fd_of(ctx, p(0) as i32) {
-            Some(Fd::File(handle)) => {
-                let metadata = ctx.shared.borrow().files.get(&handle).and_then(|f| f.metadata().ok());
-                match metadata {
-                    Some(metadata) => {
-                        write_stat(memory, p(1), &metadata, false);
-                        ok(0)
-                    }
-                    // A pipe: a FIFO.
-                    None => {
-                        character_device(memory, p(1), 0x1000);
-                        ok(0)
-                    }
-                }
-            }
-            Some(Fd::Std(_)) => {
-                character_device(memory, p(1), 0x2000);
-                ok(0)
-            }
-            None => {
-                set_errno(ctx, memory, EBADF);
-                signed(-1)
-            }
-        },
         // ── The file-creation mask ──
         "_umask" => {
             let previous = state(ctx, |s| std::mem::replace(&mut s.umask, p(0) & 0x180));
@@ -389,14 +365,6 @@ fn duplicate(ctx: &ApiContext, fd: Fd) -> Fd {
         // A pipe: the same handle.
         None => fd,
     }
-}
-
-/// A `struct _stat64` for a device or pipe (`mode`: `_S_IFCHR`, `_S_IFIFO`).
-fn character_device(memory: &mut dyn GuestMemory, va: u32, mode: u16) {
-    let mut bytes = [0u8; 56];
-    bytes[6..8].copy_from_slice(&(mode | 0x1B6).to_le_bytes());
-    bytes[8..10].copy_from_slice(&1u16.to_le_bytes());
-    let _ = memory.write_bytes(va, &bytes);
 }
 
 /// `_mktemp`'s name: the template's six trailing X's become a letter and

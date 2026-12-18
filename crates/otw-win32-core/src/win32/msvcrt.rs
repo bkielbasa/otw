@@ -100,8 +100,38 @@ fn floating_point(name: &str) -> bool {
     ) || ucrt::is_math(name)
 }
 
+/// The UCRT's names of MSVCRT's file-status and file-time functions: a
+/// 32-bit MSVCRT's time_t is 32-bit; `_stat`, `_findfirst` take a 32-bit
+/// size, their i64 forms a 64-bit one (#789). (`_stat64`, `_findfirst64`,
+/// `_utime64` are the UCRT's names already.)
+fn alias(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "_stat" => "_stat32",
+        "_wstat" => "_wstat32",
+        "_fstat" => "_fstat32",
+        "_stati64" => "_stat32i64",
+        "_wstati64" => "_wstat32i64",
+        "_fstati64" => "_fstat32i64",
+        "_findfirst" => "_findfirst32",
+        "_wfindfirst" => "_wfindfirst32",
+        "_findnext" => "_findnext32",
+        "_wfindnext" => "_wfindnext32",
+        "_findfirsti64" => "_findfirst32i64",
+        "_wfindfirsti64" => "_wfindfirst32i64",
+        "_findnexti64" => "_findnext32i64",
+        "_wfindnexti64" => "_wfindnext32i64",
+        "_utime" => "_utime32",
+        "_wutime" => "_wutime32",
+        "_futime" => "_futime32",
+        _ => return None,
+    })
+}
+
 /// How many stack slots an MSVCRT function reads; `None` if OTW lacks it.
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(ucrt_name) = alias(name) {
+        return ucrt::x86::arg_count(ucrt_name);
+    }
     if let Some((fixed, _)) = variadic(name) {
         return Some(fixed + VARIADIC_SLOTS);
     }
@@ -113,7 +143,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// Call an MSVCRT function from 32-bit code.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
     let text = name.as_str()?;
-    let outcome = if let Some((fixed, kind)) = variadic(text) {
+    let outcome = if let Some(ucrt_name) = alias(text) {
+        ucrt::x86::call(ctx, memory, ucrt_name, args)
+    } else if let Some((fixed, kind)) = variadic(text) {
         printf(ctx, memory, kind, &args[..fixed], &args[fixed..])
     } else if own_arg_count(text).is_some() {
         own(ctx, memory, text, args)
@@ -593,6 +625,47 @@ mod tests {
         fn current_tib(&self) -> u32 {
             0
         }
+    }
+
+    #[test]
+    fn stat_and_utime_are_the_32_bit_time_forms() {
+        // #789: a 32-bit MSVCRT's _stat is the UCRT's _stat32 (36 bytes,
+        // st_mtime at 28), _stati64 its _stat32i64 (st_mtime at 36),
+        // _utime its _utime32; a file of 1965 is -1, and 1965 is not set.
+        for name in ["_stat", "_wstat", "_fstat", "_stati64", "_findfirst", "_wfindnexti64", "_utime", "_futime", "_findclose", "_stat64", "_utime64"] {
+            assert_eq!(arg_count(name), Some(if name == "_findclose" { 1 } else { 2 }), "{name}");
+        }
+        let drive = crate::win32::crt::TestDir::drive("msvcrt32-stat").kept();
+        std::fs::write(drive.join("OLD.TXT"), b"old").unwrap();
+        std::fs::write(drive.join("NEW.TXT"), b"new!").unwrap();
+        let (y1965, billion) = (0x0198990b3a637687u64, 116_444_736_000_000_000 + 10_000_000_000_000_000u64);
+        assert!(crate::win32::kernel32::set_host_times(&drive.join("OLD.TXT"), None, Some(y1965), Some(y1965)));
+        assert!(crate::win32::kernel32::set_host_times(&drive.join("NEW.TXT"), None, Some(billion), Some(billion)));
+        let ctx = ApiContext::default();
+        let mut m = Flat(vec![0; 0x400]);
+        m.write_bytes(0x100, b"C:\\OLD.TXT\0").unwrap();
+        m.write_bytes(0x140, b"C:\\NEW.TXT\0").unwrap();
+        let value = |m: &mut Flat, name: &str, args: &[u32]| call(&ctx, m, &ImportName::ByName(name.into()), args).unwrap().value;
+        assert_eq!(value(&mut m, "_stat", &[0x100, 0x200]), 0);
+        assert_eq!((m.read_u32(0x200 + 20), m.read_u32(0x200 + 28)), (Some(3), Some(u32::MAX)), "size, st_mtime");
+        m.write_bytes(0x200, &[0xAA; 0x40]).unwrap();
+        assert_eq!(value(&mut m, "_stat", &[0x140, 0x200]), 0);
+        assert_eq!(m.read_u32(0x200 + 28), Some(1_000_000_000));
+        assert_eq!(m.read_u32(0x200 + 36), Some(0xAAAA_AAAA), "36 bytes written");
+        assert_eq!(value(&mut m, "_stati64", &[0x100, 0x200]), 0);
+        assert_eq!((m.read_u64(0x200 + 24), m.read_u32(0x200 + 36)), (Some(3), Some(u32::MAX)));
+        // _utime with 1965 (a negative 32-bit time): -1, the file kept.
+        m.write_bytes(0x300, &(-143_467_200i32).to_le_bytes()).unwrap();
+        m.write_bytes(0x304, &(-143_467_200i32).to_le_bytes()).unwrap();
+        assert_eq!(value(&mut m, "_utime", &[0x140, 0x300]), u32::MAX);
+        let written = crate::win32::kernel32::metadata_times(&std::fs::metadata(drive.join("NEW.TXT")).unwrap()).2;
+        assert_eq!(written, billion);
+        m.write_bytes(0x304, &500_000_000i32.to_le_bytes()).unwrap();
+        m.write_bytes(0x300, &500_000_000i32.to_le_bytes()).unwrap();
+        assert_eq!(value(&mut m, "_utime", &[0x140, 0x300]), 0);
+        assert_eq!(value(&mut m, "_stat", &[0x140, 0x200]), 0);
+        assert_eq!(m.read_u32(0x200 + 28), Some(500_000_000));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     }
 
     fn put(memory: &mut Flat, va: u32, text: &str) {

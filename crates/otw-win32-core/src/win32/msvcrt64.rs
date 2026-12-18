@@ -101,6 +101,25 @@ fn alias(name: &str) -> Option<&'static str> {
         "_wcstoi64" => "wcstoll",
         "_wcstoui64" => "wcstoull",
         "_strtoui64" => "strtoull",
+        // A 64-bit MSVCRT's time_t is 64-bit; `_stat`, `_findfirst` take
+        // a 32-bit size, their i64 forms a 64-bit one (#789).
+        "_stat" => "_stat64i32",
+        "_wstat" => "_wstat64i32",
+        "_fstat" => "_fstat64i32",
+        "_stati64" => "_stat64",
+        "_wstati64" => "_wstat64",
+        "_fstati64" => "_fstat64",
+        "_findfirst" => "_findfirst64i32",
+        "_wfindfirst" => "_wfindfirst64i32",
+        "_findnext" => "_findnext64i32",
+        "_wfindnext" => "_wfindnext64i32",
+        "_findfirsti64" => "_findfirst64",
+        "_wfindfirsti64" => "_wfindfirst64",
+        "_findnexti64" => "_findnext64",
+        "_wfindnexti64" => "_wfindnext64",
+        "_utime" => "_utime64",
+        "_wutime" => "_wutime64",
+        "_futime" => "_futime64",
         _ => return None,
     })
 }
@@ -113,10 +132,8 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" => 1,
         "wcscat" | "wcsspn" | "wcscspn" | "iswctype" | "_setjmp" | "setjmp" | "longjmp" | "_setjmpex" | "_XcptFilter" => 2,
         "wcsncat" | "_assert" | "__dllonexit" => 3,
-        "_findclose" | "_filbuf" => 1,
+        "_filbuf" => 1,
         "_flsbuf" => 2,
-        "_findfirst" | "_wfindfirst" | "_findnext" | "_wfindnext" | "_findfirst64i32" | "_wfindfirst64i32"
-        | "_findnext64i32" | "_wfindnext64i32" => 2,
         "__getmainargs" | "__wgetmainargs" => 5,
         _ => return None,
     })
@@ -252,8 +269,6 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             long_jump(memory, p(0), arg(1));
             ok(arg(1))
         }
-        "_findfirst" | "_wfindfirst" | "_findnext" | "_wfindnext" | "_findfirst64i32" | "_wfindfirst64i32"
-        | "_findnext64i32" | "_wfindnext64i32" | "_findclose" => ok(find(ctx, memory, name, p(0), p(1))),
         // MinGW's putc and getc macros count down the FILE's _cnt (at 8)
         // and call these when it runs out; OTW's streams keep no buffer
         // in the FILE (_cnt stays 0): each character goes through.
@@ -267,79 +282,6 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         }
         _ => None,
     }
-}
-
-/// `_findfirst`, `_findnext` and `_findclose` (and their wide forms):
-/// a folder's entries, as MinGW-w64's `opendir` and `readdir` read them
-/// (VLC finds its plugins with them). KERNEL32's FindFirstFile does the
-/// search; the entry is copied into MSVCRT's `_finddata_t`, which for a
-/// 64-bit program is `_finddata64i32_t`: the attributes (u32), the
-/// creation, access and write times (64-bit Unix times at 8, 16 and 24),
-/// the size (u32 at 32) and the name at 36. Failure: -1, errno from the
-/// search's Win32 error (ENOENT for a name not found).
-pub(crate) fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a0: u32, a1: u32) -> u64 {
-    const FAILED: u64 = u64::MAX;
-    // (Passed on with the program's own pattern: an A search's paths are
-    // in the code page, as the program's call takes them, #706.)
-    let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
-        let import = crate::kernel::pe::ImportName::ByName(function.into());
-        crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &import, args, 0).map_or(0, |o| o.value)
-    };
-    let fail = |memory: &mut dyn GuestMemory| {
-        // FindFirstFile's error (no such file or folder: ENOENT).
-        let error = match ctx.shared.borrow().last_error {
-            0 => 2,
-            error => error,
-        };
-        ucrt::set_dos_error(ctx, memory, error);
-        FAILED
-    };
-    if name == "_findclose" {
-        return if kernel32(memory, "FindClose", &[a0]) != 0 { 0 } else { fail(memory) };
-    }
-    let wide = name.starts_with("_w");
-    let first = name.contains("first");
-    // WIN32_FIND_DATAA or W, for the search to fill.
-    let size = if wide { 592 } else { 320 };
-    let Some(data) = ctx.shared.borrow_mut().heap.alloc(size) else {
-        return fail(memory);
-    };
-    let suffix = if wide { "W" } else { "A" };
-    let found = if first {
-        kernel32(memory, &format!("FindFirstFile{suffix}"), &[a0, data])
-    } else {
-        kernel32(memory, &format!("FindNextFile{suffix}"), &[a0, data])
-    };
-    let result = if (first && found == u32::MAX) || (!first && found == 0) {
-        fail(memory)
-    } else {
-        let entry = memory.read_bytes(data, size as usize).unwrap_or_default();
-        let _ = memory.write_bytes(a1, &finddata(&entry, wide));
-        if first { u64::from(found) } else { 0 }
-    };
-    ctx.shared.borrow_mut().heap.free(data);
-    result
-}
-
-/// MSVCRT's `_finddata64i32_t` (`_wfinddata64i32_t` when `wide`) for a
-/// WIN32_FIND_DATA.
-fn finddata(entry: &[u8], wide: bool) -> Vec<u8> {
-    let u32_at = |at: usize| entry.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
-    // FILETIME (100 ns since 1601) to seconds since 1970.
-    let unix = |at: usize| {
-        let filetime = u64::from(u32_at(at)) | u64::from(u32_at(at + 4)) << 32;
-        (filetime / 10_000_000) as i64 - 11_644_473_600
-    };
-    let mut out = vec![0u8; if wide { 560 } else { 296 }];
-    out[0..4].copy_from_slice(&u32_at(0).to_le_bytes());
-    for (i, at) in [4, 12, 20].into_iter().enumerate() {
-        let time = if u32_at(at) | u32_at(at + 4) == 0 { -1 } else { unix(at) };
-        out[8 + 8 * i..16 + 8 * i].copy_from_slice(&time.to_le_bytes());
-    }
-    out[32..36].copy_from_slice(&u32_at(32).to_le_bytes());
-    let name = &entry[44..(44 + if wide { 520 } else { 260 }).min(entry.len())];
-    out[36..36 + name.len()].copy_from_slice(name);
-    out
 }
 
 /// Point `_pgmptr` and `_wpgmptr` at the program's full path, which the
@@ -648,29 +590,6 @@ mod tests {
     }
 
     #[test]
-    fn finddata_is_the_64_bit_msvcrt_layout() {
-        // WIN32_FIND_DATAW: a folder, written 2001-09-09 01:46:40 UTC
-        // (10^9 seconds after 1970), 0x1234 bytes, "plugins".
-        let mut entry = vec![0u8; 592];
-        entry[0..4].copy_from_slice(&0x10u32.to_le_bytes());
-        let filetime: u64 = (1_000_000_000 + 11_644_473_600) * 10_000_000;
-        entry[20..28].copy_from_slice(&filetime.to_le_bytes());
-        entry[32..36].copy_from_slice(&0x1234u32.to_le_bytes());
-        entry[44..60].copy_from_slice(&wide("plugins")[..16]);
-        let out = finddata(&entry, true);
-        assert_eq!(out.len(), 560);
-        assert_eq!(u32::from_le_bytes(out[0..4].try_into().unwrap()), 0x10, "attrib");
-        assert_eq!(i64::from_le_bytes(out[8..16].try_into().unwrap()), -1, "no creation time");
-        assert_eq!(i64::from_le_bytes(out[24..32].try_into().unwrap()), 1_000_000_000, "time_write");
-        assert_eq!(u32::from_le_bytes(out[32..36].try_into().unwrap()), 0x1234, "size");
-        assert_eq!(&out[36..52], &wide("plugins")[..16]);
-        // The ANSI form: 260 bytes of name.
-        let mut entry = vec![0u8; 320];
-        entry[44..48].copy_from_slice(b"a.d\0");
-        assert_eq!(&finddata(&entry, false)[36..40], b"a.d\0");
-    }
-
-    #[test]
     fn the_find_functions_list_a_folder() {
         // MinGW-w64's opendir/readdir (VLC's plugin scan): _wfindfirst,
         // _wfindnext until -1, _findclose.
@@ -727,6 +646,32 @@ mod tests {
         assert_eq!(value(&ctx, &mut m, "_stat64", &[0x10_0000, 0x10_2000]) as i32, -1);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&drive);
+    }
+
+    #[test]
+    fn stat_and_findfirst_are_the_64_bit_time_forms() {
+        // #789: a 64-bit MSVCRT's _stat is the UCRT's _stat64i32
+        // (st_mtime at 32), _stati64 its _stat64 (at 40), _findfirst its
+        // _findfirst64i32 (time_write at 24); a file of 1965 is -1.
+        let drive = crate::win32::crt::TestDir::drive("msvcrt64-old").kept();
+        std::fs::write(drive.join("OLD.TXT"), b"old").unwrap();
+        assert!(crate::win32::kernel32::set_host_times(&drive.join("OLD.TXT"), None, Some(0x0198990b3a637687), Some(0x0198990b3a637687)));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = Sparse::default();
+        m.write_bytes(0x10_0000, b"C:\\OLD.TXT\0").unwrap();
+        assert_eq!(value(&ctx, &mut m, "_stat", &[0x10_0000, 0x10_2000]), 0);
+        assert_eq!((m.read_u32(0x10_2000 + 20), m.read_u64(0x10_2000 + 32)), (Some(3), Some(u64::MAX)));
+        assert_eq!(value(&ctx, &mut m, "_stati64", &[0x10_0000, 0x10_2000]), 0);
+        assert_eq!((m.read_u64(0x10_2000 + 24), m.read_u64(0x10_2000 + 40)), (Some(3), Some(u64::MAX)));
+        let handle = value(&ctx, &mut m, "_findfirst", &[0x10_0000, 0x10_2000]);
+        assert_ne!(handle as i64, -1);
+        assert_eq!((m.read_u64(0x10_2000 + 24), m.read_u32(0x10_2000 + 32)), (Some(u64::MAX), Some(3)));
+        assert_eq!(value(&ctx, &mut m, "_findclose", &[handle]), 0);
+        for name in ["_fstat", "_wstat", "_fstati64", "_findnexti64", "_utime", "_wutime", "_futime"] {
+            assert_eq!(arg_count(name), Some(2), "{name}");
+        }
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     }
 
     #[test]
