@@ -1283,6 +1283,116 @@ pub struct BlitParams<'a> {
     pub src_background: Rgb,
 }
 
+/// How a blit's source pixels fall on its destination pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Stretch {
+    /// OTW's own drawing: the nearest source pixel for each destination
+    /// pixel, a pixel whose source lies outside its surface left alone.
+    #[default]
+    Nearest,
+    /// As Windows' BitBlt, StretchBlt and StretchDIBits do it (#863; see
+    /// [`StretchAxis`]). `mode` is SetStretchBltMode's: BLACKONWHITE (1,
+    /// the default) ANDs the source pixels that fall on one destination
+    /// pixel, WHITEONBLACK (2) ORs them, COLORONCOLOR (3) keeps the last
+    /// of them; HALFTONE (4), which Windows averages, is taken as
+    /// COLORONCOLOR. `by_one`: StretchBlt's rule for extents that differ
+    /// by one (StretchDIBits has none).
+    Gdi { mode: u32, by_one: bool },
+}
+
+/// One axis of a Windows stretch (#863): `n` source pixels from `s0` onto
+/// `m` destination pixels, the source surface `size` long.
+///
+/// Measured on Windows Server 2022 and 2025, 32- and 64-bit
+/// (scripts/windows-oracle/blt863.c, run 50361996015; every line of its
+/// output follows from this):
+///
+/// * Growing (`m >= n`): destination pixel `j` takes the source pixel
+///   under its centre, `(2j + 1) n / 2m`.
+/// * Shrinking: source pixel `k` goes to destination pixel
+///   `(2km + n - 1) / 2n` — the nearest to `k m / n`, a half rounded
+///   down — and the source pixels that land past the last destination
+///   pixel are dropped: 3 to 1 is the first two, 12 to 1 the first
+///   seven, 8 to 2 pixels 0-2 and 3-6.
+/// * StretchBlt (not StretchDIBits) of a picture whose width and height
+///   are both within one of the source's, not reflected either way:
+///   pixel for pixel; an axis that grows by one repeats the last source
+///   pixel, one that shrinks by one drops it (4 x 4 to 3 x 3 is the
+///   first three of the first three rows; to 2 x 3 the rows are 0, 1
+///   and 2 together, 3).
+/// * A reflected picture (extents of different signs) is walked from its
+///   other end, by the same two rules.
+/// * A source rectangle that lies partly outside its surface is clipped
+///   to it first, and it is the part inside that is reflected, where it
+///   lay: to 40, -8 from -1, 4 is `c c b b a a` at 35..41 (33 and 34
+///   left alone), not at 33. A destination pixel is painted when the
+///   last source pixel that falls on it is inside; those before it that
+///   are not are left out of the AND or OR.
+#[derive(Clone, Copy, Debug)]
+pub struct StretchAxis {
+    s0: i64,
+    n: i64,
+    m: i64,
+    reflected: bool,
+    inside: (i64, i64),
+    by_one: bool,
+}
+
+impl StretchAxis {
+    pub fn new(s0: i32, n: i32, m: i32, reflected: bool, size: i32, by_one: bool) -> Self {
+        let (s0, n, m) = (s0 as i64, n as i64, m as i64);
+        StretchAxis { s0, n, m, reflected, inside: (s0.max(0), (s0 + n).min(size as i64)), by_one: by_one && !reflected && (m - n).abs() == 1 }
+    }
+
+    /// The steps along the source (`from..to`, each a
+    /// [`source`](Self::source)) that fall on destination pixel `j`.
+    pub fn steps(&self, j: i32) -> (i64, i64) {
+        let (j, n, m) = (j as i64, self.n, self.m);
+        if m >= n {
+            let k = if self.by_one { j.min(n - 1) } else { (2 * j + 1) * n / (2 * m) };
+            (k, k + 1)
+        } else if self.by_one {
+            (j, j + 1)
+        } else {
+            // The least k with (2km + n - 1) / 2n >= j.
+            let first = |j: i64| (2 * n * j - n + 1 + 2 * m - 1).div_euclid(2 * m).clamp(0, n);
+            (first(j), first(j + 1))
+        }
+    }
+
+    /// The source pixel at step `k`, none outside the surface.
+    pub fn source(&self, k: i64) -> Option<i32> {
+        let x = self.s0 + k;
+        let (from, to) = self.inside;
+        if x < from || x >= to {
+            None
+        } else if self.reflected {
+            Some((from + to - 1 - x) as i32)
+        } else {
+            Some(x as i32)
+        }
+    }
+
+    /// The source pixels that make destination pixel `j`, in step order;
+    /// none when the pixel is left alone.
+    pub fn sources(&self, j: i32) -> Option<impl Iterator<Item = i32> + '_> {
+        let (from, to) = self.steps(j);
+        if to <= from || self.source(to - 1).is_none() {
+            return None;
+        }
+        Some((from..to).filter_map(|k| self.source(k)))
+    }
+
+    /// The last of them: COLORONCOLOR's pixel.
+    fn last(&self, j: i32) -> Option<i32> {
+        let (from, to) = self.steps(j);
+        if to <= from {
+            return None;
+        }
+        self.source(to - 1)
+    }
+}
+
 /// Which pixels of a blit get which raster operation.
 #[derive(Clone, Copy)]
 pub enum BlitSelect<'a> {
@@ -1377,6 +1487,19 @@ pub fn blit_select(
     params: &BlitParams<'_>,
     select: BlitSelect<'_>,
 ) {
+    blit_stretch(dest_surface, clip, source, params, select, Stretch::Nearest)
+}
+
+/// [`blit_select`] with the source's pixels falling on the destination's
+/// as `stretch` says.
+pub fn blit_stretch(
+    dest_surface: &mut Surface,
+    clip: &Region,
+    source: Option<&Surface>,
+    params: &BlitParams<'_>,
+    select: BlitSelect<'_>,
+    stretch: Stretch,
+) {
     let BlitParams {
         dest,
         src_x,
@@ -1442,10 +1565,42 @@ pub fn blit_select(
     };
     let uses_source = rop_uses_source(rop) || rop_uses_source(other) || matches!(select, BlitSelect::Transparent(_));
     let uses_pattern = rop_uses_pattern(rop) || rop_uses_pattern(other);
+    let src_mono = source.map(|src| src.is_mono()).unwrap_or(false);
+    // A source pixel as the destination takes it.
+    let convert = |raw: u32| -> u32 {
+        if src_mono && !dest_mono {
+            // Mono to colour: 0 -> text colour, 1 -> background.
+            if raw & 0xFF_FFFF == 0xFF_FFFF {
+                dest_colors.background
+            } else {
+                dest_colors.foreground
+            }
+        } else if !src_mono && dest_mono {
+            // Colour to mono: background colour -> 1, else 0.
+            if raw & 0xFF_FFFF == src_background & 0xFF_FFFF {
+                0xFF_FFFF
+            } else {
+                0
+            }
+        } else {
+            raw
+        }
+    };
+    // Windows' own mapping (#863), each axis by itself.
+    let gdi = match (stretch, source) {
+        (Stretch::Gdi { mode, by_one }, Some(src)) if uses_source && sw > 0 && sh > 0 => {
+            // (Pixel for pixel only when both extents are within one
+            // of the source's: 4 x 4 to 3 x 3, not to 2 x 3.)
+            let by_one = by_one && !mirror_x && !mirror_y && (dw - sw).abs() <= 1 && (dh - sh).abs() <= 1;
+            Some((StretchAxis::new(sx0, sw, dw, mirror_x, src.width, by_one), StretchAxis::new(sy0, sh, dh, mirror_y, src.height, by_one), mode, src))
+        }
+        (Stretch::Gdi { .. }, _) if uses_source => return,
+        _ => None,
+    };
     for band in &region.rects {
         for y in band.top..band.bottom {
             let mut fy = y - dest_n.top;
-            if mirror_y {
+            if mirror_y && gdi.is_none() {
                 fy = dh - 1 - fy;
             }
             let sy = sy0
@@ -1460,10 +1615,38 @@ pub fn blit_select(
                     _ => rop,
                 };
                 let mut fx = x - dest_n.left;
-                if mirror_x {
+                if mirror_x && gdi.is_none() {
                     fx = dw - 1 - fx;
                 }
-                let s = if uses_source {
+                let s = if let Some((across, down, mode, src)) = &gdi {
+                    // The source pixels that fall on this one: ANDed,
+                    // ORed, or the last of them.
+                    if matches!(mode, 1 | 2) && (sw > dw || sh > dh) {
+                        let (Some(columns), Some(rows)) = (across.sources(fx), down.sources(fy)) else { continue };
+                        let columns: Vec<i32> = columns.collect();
+                        let mut value = None;
+                        for row in rows {
+                            for column in &columns {
+                                let Some(pixel) = src.get(*column, row) else { continue };
+                                let pixel = convert(pixel);
+                                value = Some(match value {
+                                    None => pixel,
+                                    Some(v) if *mode == 1 => v & pixel,
+                                    Some(v) => v | pixel,
+                                });
+                            }
+                        }
+                        let Some(value) = value else { continue };
+                        value
+                    } else {
+                        let (Some(column), Some(row)) = (across.last(fx), down.last(fy)) else { continue };
+                        let Some(pixel) = src.get(column, row) else { continue };
+                        if matches!(select, BlitSelect::Transparent(key) if pixel & 0xFF_FFFF == key & 0xFF_FFFF) {
+                            continue;
+                        }
+                        convert(pixel)
+                    }
+                } else if uses_source {
                     let sx = sx0
                         + if sw == dw {
                             fx
@@ -1478,24 +1661,7 @@ pub fn blit_select(
                     if matches!(select, BlitSelect::Transparent(key) if raw & 0xFF_FFFF == key & 0xFF_FFFF) {
                         continue;
                     }
-                    let src_mono = source.map(|src| src.is_mono()).unwrap_or(false);
-                    if src_mono && !dest_mono {
-                        // Mono to colour: 0 -> text colour, 1 -> background.
-                        if raw & 0xFF_FFFF == 0xFF_FFFF {
-                            dest_colors.background
-                        } else {
-                            dest_colors.foreground
-                        }
-                    } else if !src_mono && dest_mono {
-                        // Colour to mono: background colour -> 1, else 0.
-                        if raw & 0xFF_FFFF == src_background & 0xFF_FFFF {
-                            0xFF_FFFF
-                        } else {
-                            0
-                        }
-                    } else {
-                        raw
-                    }
+                    convert(raw)
                 } else {
                     0
                 };

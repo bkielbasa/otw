@@ -27,6 +27,7 @@ compare with it.
 | `sendmsg.c` run as `sendmsg.exe process 513` | the "not responding" part of the same again, to a receiving process whose first thread has made a window that is shown and waited for a message (#871; the other numbers are the variants that did not matter, listed at `child2`) | `crates/otw-win32-core/src/win32/testdata/sendmsg-process-started-windows.txt` (compared in `user/sendmsg_tests.rs`) |
 | `sendmsg.c` run as `sendmsg.exe broadcast` | messages to HWND_BROADCAST and (HWND)-1 (#871), a registered message of its own, on a desktop of its own (`broadcast shared`: the desktop it was started on): which of 17 windows of two processes and four threads get it (shown or not, disabled, owned popup, tool window, child, message-only), how often, on which thread and as what (InSendMessageEx), for SendMessage, SendMessageTimeout, SendNotifyMessage, SendMessageCallback (its callbacks too) and PostMessage; return values and last errors; with a thread of either process not looking for messages, and not responding; and SendMessageTimeout to one window of a thread that is not responding, asked by each process about each kind of thread | `crates/otw-win32-core/src/win32/testdata/sendmsg-broadcast-windows.txt`, compared in `user/broadcast_tests.rs` |
 | `threadend.c` | what becomes of a thread's windows when it ends (returns, ExitThread, TerminateThread; #856): which are still windows (its own top-level, child, owned and message-only ones; another thread's child and owned popup of its window; its child and owned popup of another thread's window), every WM_DESTROY, WM_NCDESTROY, WM_PARENTNOTIFY, activation, focus and capture message any procedure got and on which thread, what the calls naming such a window or thread answer, the hooks it set and those set for it, and the foreground, active, focus and capture windows afterwards; and what the calls that name a thread answer for one that ended, one that runs but made no USER call, and an id that never was (#873: EnumThreadWindows, GetGUIThreadInfo, PostThreadMessage, AttachThreadInput, GetKeyboardLayout, SetWindowsHookEx, GetThreadDesktop) | `crates/otw-win32-core/src/win32/testdata/threadend-windows.txt` (compared in `user/threadend_tests.rs`) |
+| `blt863.c` | which source pixels BitBlt, StretchBlt and StretchDIBits put on each destination pixel: shrinking and growing every size from 1-12 to 1-16 in each SetStretchBltMode (the sources' pixels have one bit clear or set each, so a destination pixel names the pixels ANDed or ORed into it), extents of either sign, both axes, a source rectangle partly outside its bitmap, on mirrored and orientation-preserving DCs too; BitBlt with negative extents between mirrored and unmirrored DCs; a few HALFTONE colours (#863) | `crates/otw-win32-core/src/win32/testdata/blt863-windows.txt` (every fourth line or so), replayed line by line in `gdi/mirror/tests.rs` (`blt863`) |
 
 ## Running it
 
@@ -305,3 +306,24 @@ takes the width. The last run (50375896949): USP and USP32 494 checks,
 0 failed; LABELS 34 and LABELS6 35, 0 failed; MIRROR and MIRROR32 164,
 0 failed. Kashida is still not used: the rule fitted to the `sj` lines
 explains all but 26 of the 6000 random ones (#849, #833).
+Run 50361996015 (2026-12-18, Windows Server 2025 10.0.26100.34034 and
+Server 2022 10.0.20348.6019, `cl /nologo /W3 blt863.c gdi32.lib
+user32.lib`, run as `blt863.exe > blt863.txt` for x64 and x86, from a
+workflow of its own on branch `ci-863`): #863. The four outputs are the
+same (8176 lines). What it settled: growing takes the source pixel under
+each destination pixel's centre; shrinking sends source pixel k to
+destination pixel (2km + n - 1) / 2n and drops what lands past the end
+(3 to 1 is the first two pixels, 12 to 1 the first seven); extents that
+differ by one go pixel for pixel in StretchBlt when the picture is not
+reflected (not in StretchDIBits); BLACKONWHITE ANDs and WHITEONBLACK ORs
+the pixels of a group, COLORONCOLOR keeps the last, on both axes at once;
+a source rectangle partly outside its bitmap is clipped first and the
+part inside is reflected where it lay; a destination pixel whose last
+source pixel is outside is left alone; BitBlt with a negative width
+copies [x + w, x) from [sx + w, sx), and between a mirrored and an
+unmirrored DC goes as StretchBlt does with a source as wide as the
+destination. HALFTONE averages with weights of its own (2 to 1 of red and
+green is 7f7f00, 4 to 2 of red, green, blue, black 9f9f00 00009f): not
+implemented. The program reads the wrong column for the `y` lines on an
+orientation-preserving DC (it prints "nothing" there); those lines are
+not kept.

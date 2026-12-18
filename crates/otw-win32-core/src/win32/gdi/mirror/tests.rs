@@ -825,3 +825,324 @@ fn a_mixed_font_runs_opaque_background_covers_the_mirrored_point_too() {
     let w2 = W2 as usize;
     assert_eq!((left, right), (w2 - 1 - 5 - width, w2 - 1 - 5), "the run and the mirrored point");
 }
+
+/// #863: which source pixels BitBlt, StretchBlt and StretchDIBits put on
+/// each destination pixel. `testdata/blt863-windows.txt` is what
+/// scripts/windows-oracle/blt863.c printed on Windows Server 2025
+/// (10.0.26100.34034; Server 2022 and the 32-bit build printed the very
+/// same; GitHub Actions run 50361996015 of bkielbasa/otw), thinned to a
+/// quarter. Every line is a call and the row or column it painted, each
+/// pixel named by the source pixels it is made of (the sources' colours
+/// have one bit clear, or for WHITEONBLACK one bit set); here the same
+/// calls are made of OTW and must give the same lines.
+mod blt863 {
+    use super::*;
+
+    const ORACLE: &str = include_str!("../../testdata/blt863-windows.txt");
+    const DW: i32 = 64;
+    const DH: i32 = 48;
+    const UNTOUCHED: u32 = 0x55_5555;
+    const SRCCOPY: u32 = 0x00CC_0020;
+
+    struct Bench {
+        ctx: ApiContext,
+        memory: Sparse,
+        dc: u32,
+        across: u32,
+        down: u32,
+        square: u32,
+        or_mode: Option<bool>,
+    }
+
+    fn bitmap_dc(ctx: &ApiContext, memory: &mut Sparse, w: i32, h: i32) -> u32 {
+        let _ = memory.write_bytes(0x100, b"DISPLAY\0");
+        let screen = gdi(ctx, memory, "CreateDCA", &[0x100, 0, 0, 0]);
+        let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[screen]);
+        let bitmap = gdi(ctx, memory, "CreateCompatibleBitmap", &[screen, w as u32, h as u32]);
+        gdi(ctx, memory, "SelectObject", &[hdc, bitmap]);
+        hdc
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let ctx = ApiContext::default();
+            let mut memory = Sparse::new(4);
+            let dc = bitmap_dc(&ctx, &mut memory, DW, DH);
+            brush(&ctx, &mut memory, dc, UNTOUCHED);
+            let across = bitmap_dc(&ctx, &mut memory, 16, 1);
+            let down = bitmap_dc(&ctx, &mut memory, 1, 16);
+            let square = bitmap_dc(&ctx, &mut memory, 4, 4);
+            // StretchDIBits' DIB: 16 x 1, 32 bits, top-down.
+            let mut info = vec![0u8; 40];
+            info[0..4].copy_from_slice(&40u32.to_le_bytes());
+            info[4..8].copy_from_slice(&16i32.to_le_bytes());
+            info[8..12].copy_from_slice(&(-1i32).to_le_bytes());
+            info[12..14].copy_from_slice(&1u16.to_le_bytes());
+            info[14..16].copy_from_slice(&32u16.to_le_bytes());
+            let _ = memory.write_bytes(0x800, &info);
+            Bench { ctx, memory, dc, across, down, square, or_mode: None }
+        }
+
+        fn gdi(&mut self, name: &str, args: &[u32]) -> u32 {
+            gdi(&self.ctx, &mut self.memory, name, args)
+        }
+
+        /// The sources' colours: pixel i all bits but bit i, or bit i
+        /// alone.
+        fn colours(&mut self, or_mode: bool) {
+            if self.or_mode == Some(or_mode) {
+                return;
+            }
+            self.or_mode = Some(or_mode);
+            let (across, down, square) = (self.across, self.down, self.square);
+            let mut bits = Vec::new();
+            for i in 0..16u32 {
+                let colour = if or_mode { 1 << i } else { 0xFF_FFFF & !(1 << i) };
+                self.gdi("SetPixel", &[across, i, 0, colour]);
+                self.gdi("SetPixel", &[down, 0, i, colour]);
+                self.gdi("SetPixel", &[square, i % 4, i / 4, colour]);
+                // (A DIB's bytes are blue, green, red.)
+                bits.extend_from_slice(&[(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, 0]);
+            }
+            let _ = self.memory.write_bytes(0x900, &bits);
+        }
+
+        fn layout(&mut self, name: &str) {
+            let layout = match name {
+                "clip-mirrored" | "mirrored" => LAYOUT_RTL,
+                "clip-preserved" | "mirrored, preserved" => LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED,
+                _ => 0,
+            };
+            let dc = self.dc;
+            self.gdi("SetLayout", &[dc, layout]);
+        }
+
+        fn clear(&mut self) {
+            let dc = self.dc;
+            self.gdi("PatBlt", &[dc, 0, 0, DW as u32, DH as u32, 0x00F0_0021]);
+        }
+
+        /// The destination's pixels as they are in memory.
+        fn pixel(&mut self, x: i32, y: i32) -> u32 {
+            let dc = self.dc;
+            let layout = self.gdi("SetLayout", &[dc, 0]);
+            let pixel = self.gdi("GetPixel", &[dc, x as u32, y as u32]);
+            self.gdi("SetLayout", &[dc, layout]);
+            pixel
+        }
+
+        /// The painted pixels of a row (or a column): "at L tok tok".
+        fn painted(&mut self, vertical: bool, line: i32) -> String {
+            let or_mode = self.or_mode == Some(true);
+            let length = if vertical { DH } else { DW };
+            let pixels: Vec<u32> = (0..length).map(|i| if vertical { self.pixel(line, i) } else { self.pixel(i, line) }).collect();
+            let Some(lo) = pixels.iter().position(|&p| p != UNTOUCHED) else { return "nothing".into() };
+            let hi = pixels.iter().rposition(|&p| p != UNTOUCHED).unwrap();
+            let mut out = format!("at {lo}");
+            for &pixel in &pixels[lo..=hi] {
+                out.push(' ');
+                let members = if or_mode { pixel } else { !pixel & 0xFF_FFFF };
+                if pixel == UNTOUCHED {
+                    out.push('.');
+                } else if members == 0 || members >> 16 != 0 {
+                    out.push_str(&format!("?{pixel:06x}"));
+                } else {
+                    out.extend((0..16u8).filter(|i| members >> i & 1 != 0).map(|i| (b'a' + i) as char));
+                }
+            }
+            out
+        }
+
+        fn rows(&mut self, rows: core::ops::Range<i32>) -> String {
+            let mut out = String::new();
+            for y in rows {
+                let row = self.painted(false, y);
+                if row != "nothing" {
+                    out.push_str(&format!(" row {y} {row};"));
+                }
+            }
+            out
+        }
+    }
+
+    fn mode_of(name: &str) -> u32 {
+        match name {
+            "BLACKONWHITE" => 1,
+            "WHITEONBLACK" => 2,
+            "COLORONCOLOR" => 3,
+            _ => 4,
+        }
+    }
+
+    /// "10,-4" as two numbers.
+    fn pair(text: &str) -> (i32, i32) {
+        let (a, b) = text.split_once(',').unwrap();
+        (a.trim().parse().unwrap(), b.trim().parse().unwrap())
+    }
+
+    /// One line of the oracle's output made again by OTW.
+    fn replay(bench: &mut Bench, line: &str) -> Option<String> {
+        let (call, _) = line.split_once(": ")?;
+        let words: Vec<&str> = call.split(' ').collect();
+        let u = |v: i32| v as u32;
+        let (dc, across, down, square) = (bench.dc, bench.across, bench.down, bench.square);
+        if words[0] == "2d" {
+            // 2d MODE to W x H
+            let mode = mode_of(words[1]);
+            let (w, h): (i32, i32) = (words[3].parse().unwrap(), words[5].parse().unwrap());
+            bench.layout("");
+            bench.colours(mode == 2);
+            bench.clear();
+            bench.gdi("SetStretchBltMode", &[dc, mode]);
+            bench.gdi("StretchBlt", &[dc, if w < 0 { 20 } else { 10 }, if h < 0 { 20 } else { 10 }, u(w), u(h), square, 0, 0, 4, 4, SRCCOPY]);
+            return Some(format!("{call}:{}", bench.rows(8..24)));
+        }
+        if words[0] == "bitblt" {
+            // bitblt LAYOUT x|y X,W from [a mirrored source's ]S[, height -2 at 20]
+            let axis = words.iter().position(|w| *w == "x" || *w == "y")?;
+            let layout = words[1..axis].join(" ");
+            let vertical = words[axis] == "y";
+            let (x, w) = pair(words[axis + 1]);
+            let mirrored_source = call.contains("a mirrored source's");
+            let tall = call.contains("height -2");
+            let from = words[if mirrored_source { axis + 6 } else { axis + 3 }].trim_end_matches(',').parse::<i32>().unwrap();
+            bench.layout(&layout);
+            bench.colours(false);
+            bench.clear();
+            bench.gdi("SetLayout", &[across, if mirrored_source { LAYOUT_RTL } else { 0 }]);
+            let (result, painted) = if tall {
+                let result = bench.gdi("BitBlt", &[dc, u(x), 20, u(w), u(-2), across, u(from), 0, SRCCOPY]);
+                (result, bench.rows(16..24))
+            } else if vertical {
+                let result = bench.gdi("BitBlt", &[dc, 30, u(x), 1, u(w), down, 0, u(from), SRCCOPY]);
+                (result, format!(" {}", bench.painted(true, if layout == "unmirrored" { 30 } else { DW - 1 - 30 })))
+            } else {
+                let result = bench.gdi("BitBlt", &[dc, u(x), 3, u(w), 1, across, u(from), 0, SRCCOPY]);
+                (result, format!(" {}", bench.painted(false, 3)))
+            };
+            bench.gdi("SetLayout", &[across, 0]);
+            return Some(format!("{call}: {result},{painted}"));
+        }
+        if !matches!(words.get(1), Some(&"StretchBlt") | Some(&"StretchDIBits")) {
+            return None;
+        }
+        // SECTION API MODE x|y D,DE from S,SE
+        let dib = words[1] == "StretchDIBits";
+        let mode = mode_of(words[2]);
+        let vertical = words[3] == "y";
+        let ((d, de), (s, se)) = (pair(words[4]), pair(words[6]));
+        bench.layout(words[0]);
+        bench.colours(mode == 2);
+        bench.clear();
+        bench.gdi("SetStretchBltMode", &[dc, mode]);
+        let result = match (dib, vertical) {
+            (false, false) => bench.gdi("StretchBlt", &[dc, u(d), 3, u(de), 1, across, u(s), 0, u(se), 1, SRCCOPY]),
+            (false, true) => bench.gdi("StretchBlt", &[dc, 30, u(d), 1, u(de), down, 0, u(s), 1, u(se), SRCCOPY]),
+            (true, _) => bench.gdi("StretchDIBits", &[dc, u(d), 3, u(de), 1, u(s), 0, u(se), 1, 0x900, 0x800, 0, SRCCOPY]),
+        };
+        let line = if vertical { if words[0] == "clip-mirrored" { DW - 1 - 30 } else { 30 } } else { 3 };
+        Some(format!("{call}: {result}, {}", bench.painted(vertical, line)))
+    }
+
+    #[test]
+    fn every_line_of_the_oracle_is_what_otw_paints() {
+        let mut bench = Bench::new();
+        let (mut made, mut wrong) = (0, Vec::new());
+        for line in ORACLE.lines() {
+            if line.starts_with("halftone") {
+                continue; // (HALFTONE's averages are not implemented.)
+            }
+            let Some(ours) = replay(&mut bench, line) else { continue };
+            made += 1;
+            if ours != line {
+                wrong.push(format!("Windows: {line}\n    OTW: {ours}"));
+            }
+        }
+        assert!(made > 2300, "the oracle's lines were replayed: {made}");
+        assert!(wrong.is_empty(), "{} of {made} lines differ:\n{}", wrong.len(), wrong.iter().take(25).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
+    /// The rule itself, in the oracle's own examples.
+    #[test]
+    fn the_axis_rule_in_windows_examples() {
+        use crate::win32::gfx::StretchAxis;
+        let groups = |axis: StretchAxis, m: i32| -> Vec<Option<Vec<i32>>> { (0..m).map(|j| axis.sources(j).map(|s| s.collect())).collect() };
+        let some = |groups: &[&[i32]]| -> Vec<Option<Vec<i32>>> { groups.iter().map(|g| Some(g.to_vec())).collect() };
+        // "scale StretchBlt BLACKONWHITE x 10,1 from 2,3: 1, at 10 cd":
+        // the third is dropped; 12 to 1 is the first seven.
+        assert_eq!(groups(StretchAxis::new(2, 3, 1, false, 16, true), 1), some(&[&[2, 3]]));
+        assert_eq!(groups(StretchAxis::new(2, 12, 1, false, 16, true), 1), some(&[&[2, 3, 4, 5, 6, 7, 8]]));
+        // "x 10,2 from 2,8: at 10 cde fghi", "x 10,4 from 2,6: at 10 c de f gh".
+        assert_eq!(groups(StretchAxis::new(2, 8, 2, false, 16, true), 2), some(&[&[2, 3, 4], &[5, 6, 7, 8]]));
+        assert_eq!(groups(StretchAxis::new(2, 6, 4, false, 16, true), 4), some(&[&[2], &[3, 4], &[5], &[6, 7]]));
+        // By one: "x 10,3 from 2,4: at 10 c d e", "x 10,4 from 2,3: at 10
+        // c d e e"; StretchDIBits has no such rule ("c de f", "c d d e"),
+        // nor has a reflected picture ("x 30,-2 from 2,3: at 29 e cd").
+        assert_eq!(groups(StretchAxis::new(2, 4, 3, false, 16, true), 3), some(&[&[2], &[3], &[4]]));
+        assert_eq!(groups(StretchAxis::new(2, 3, 4, false, 16, true), 4), some(&[&[2], &[3], &[4], &[4]]));
+        assert_eq!(groups(StretchAxis::new(2, 4, 3, false, 16, false), 3), some(&[&[2], &[3, 4], &[5]]));
+        assert_eq!(groups(StretchAxis::new(2, 3, 4, false, 16, false), 4), some(&[&[2], &[3], &[3], &[4]]));
+        assert_eq!(groups(StretchAxis::new(2, 3, 2, true, 16, true), 2), some(&[&[4], &[3, 2]]));
+        // Growing: the pixel under the centre ("x 10,8 from 2,3: at 10 c
+        // c c d d e e e").
+        assert_eq!(groups(StretchAxis::new(2, 3, 8, false, 16, true), 8), some(&[&[2], &[2], &[2], &[3], &[3], &[4], &[4], &[4]]));
+        // Outside the surface: "x 40,-8 from -1,4: at 35 c c b b a a" (the
+        // part inside reflected where it lay), and the MIRROR guest's
+        // "x 10,3 from 2,-6: at 11 BK" of a surface 8 long (runs
+        // 50324295889 and 50333635996): nothing, then pixel 2 alone, then
+        // 1 and 0.
+        assert_eq!(groups(StretchAxis::new(-1, 4, 8, true, 16, true), 8), vec![None, None, Some(vec![2]), Some(vec![2]), Some(vec![1]), Some(vec![1]), Some(vec![0]), Some(vec![0])]);
+        assert_eq!(groups(StretchAxis::new(-3, 6, 3, true, 8, true), 3), vec![None, Some(vec![2]), Some(vec![1, 0])]);
+        // A pixel whose last source pixel is outside is left alone: "x
+        // 40,-6 from 16,-12: at 35 fg hi jk lm no" (p and the pixel past
+        // the end).
+        assert_eq!(groups(StretchAxis::new(5, 12, 6, false, 16, true), 6).last(), Some(&None));
+    }
+
+    /// The MIRROR guest's lines of #842 that OTW did not give (Windows
+    /// Server 2022 and 2025, runs 50324295889 and 50333635996; the source
+    /// RGBKCMY?, here 1 to 8, on a DC 200 wide there and 32 here).
+    #[test]
+    fn the_mirror_guests_lines_of_863() {
+        const WIDE: i32 = 32;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let src = source8(&ctx, &mut memory);
+        let mut blt = |layout: u32, (x, w): (i32, i32), (sx, sw): (i32, i32)| {
+            let hdc = memory_dc(&ctx, &mut memory, WIDE);
+            gdi(&ctx, &mut memory, "SetLayout", &[hdc, layout]);
+            if sw == 0 {
+                assert_eq!(gdi(&ctx, &mut memory, "BitBlt", &[hdc, x as u32, 0, w as u32, 1, src, sx as u32, 0, 0x00CC_0020]), 1);
+            } else {
+                assert_eq!(gdi(&ctx, &mut memory, "StretchBlt", &[hdc, x as u32, 0, w as u32, 1, src, sx as u32, 0, sw as u32, 1, 0x00CC_0020]), 1);
+            }
+            let row = row(&ctx, &mut memory, hdc, 0, WIDE);
+            if row.iter().all(|&p| p == WHITE) {
+                None
+            } else {
+                Some(painted(&row))
+            }
+        };
+        // "unmirrored BitBlt x 18,-8 from 0: returned 1, nothing";
+        // "mirrored BitBlt x 18,-8 from 0: returned 1, at 188 R".
+        assert_eq!(blt(0, (18, -8), (0, 0)), None);
+        assert_eq!(blt(LAYOUT_RTL, (18, -8), (0, 0)), Some((20, vec![1])));
+        // "unmirrored StretchBlt x 10,3 from 2,-6: at 11 BK" (K: red and
+        // green ANDed), "x 13,-3 from 2,6: at 11 ?BK" (grey and yellow,
+        // magenta and cyan, black and blue).
+        assert_eq!(blt(0, (10, 3), (2, -6)), Some((11, vec![3, 1 & 2])));
+        assert_eq!(blt(0, (13, -3), (2, 6)), Some((11, vec![8 & 7, 6 & 5, 4 & 3])));
+        // "x 10,16 from 8,-8: at 10 ??YYMMCCKKBBGG" (24 and 25 left).
+        assert_eq!(blt(0, (10, 16), (8, -8)), Some((10, vec![8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 2, 2])));
+        // "mirrored StretchBlt x 10,8 from -1,4: at 184 BBGGRR", "from
+        // 6,4: at 182 ??YY"; "mirrored, preserved ... from -1,4: at 183
+        // RRGGBB".
+        assert_eq!(blt(LAYOUT_RTL, (10, 8), (-1, 4)), Some((16, vec![3, 3, 2, 2, 1, 1])));
+        assert_eq!(blt(LAYOUT_RTL, (10, 8), (6, 4)), Some((14, vec![8, 8, 7, 7])));
+        assert_eq!(blt(LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED, (10, 8), (-1, 4)), Some((15, vec![1, 1, 2, 2, 3, 3])));
+        // "mirrored StretchBlt x 10,3 from 2,-6: at 188 RK", "x 13,-3 from
+        // 2,6: at 186 KB?".
+        assert_eq!(blt(LAYOUT_RTL, (10, 3), (2, -6)), Some((20, vec![1, 2 & 3])));
+        assert_eq!(blt(LAYOUT_RTL, (13, -3), (2, 6)), Some((18, vec![3 & 4, 5 & 6, 7 & 8])));
+    }
+}

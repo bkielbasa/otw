@@ -5598,6 +5598,16 @@ pub fn dispatch(
             // (StretchDIBits answers the DIB's scan lines, whatever it
             // drew: 8 for one 8 high stretched to 4 or to nothing.)
             let lines = if stretch { info.height.abs() } else { h.abs() };
+            // (And 0, drawing nothing, for a source rectangle that lies
+            // wholly outside the DIB: Windows, #863, run 50361996015,
+            // measured along x.)
+            if stretch {
+                let span = |from: i32, extent: i32| (from.min(from + extent), from.max(from + extent));
+                let ((left, right), (top, bottom)) = (span(sx, sw), span(sy, sh));
+                if right <= 0 || left >= info.width.abs() || bottom <= 0 || top >= info.height.abs() {
+                    return ok(0);
+                }
+            }
             with_dc(ctx, memory, hdc, |target, dctx| {
                 let (dw, dh) = (dctx.attrs.scale_x(w), dctx.attrs.scale_x(h));
                 let fill = dctx.fill.clone();
@@ -5617,7 +5627,11 @@ pub fn dispatch(
                     dest_colors: dctx.mono,
                     src_background: 0xFFFFFF,
                 };
-                gfx::blit(target.surface, target.clip, Some(&source), &params);
+                // (StretchDIBits shrinks and grows as StretchBlt does,
+                // in the DC's mode, but for extents that differ by one:
+                // Windows, #863.)
+                let how = if stretch { gfx::Stretch::Gdi { mode: dctx.attrs.stretch_mode, by_one: false } } else { gfx::Stretch::Nearest };
+                gfx::blit_stretch(target.surface, target.clip, Some(&source), &params, gfx::BlitSelect::All, how);
             });
             ok(lines as u32)
         }
@@ -6090,8 +6104,12 @@ fn blit_dcs(
         let mut dest_rect = dst.blit_dest(x, y, dw, dh, source_mirrored);
         let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match source {
             // StretchBlt (and the calls that stretch as it does): where
-            // Windows puts extents of either sign (#842).
-            Some((surface, info)) if !bit_blt => {
+            // Windows puts extents of either sign (#842). BitBlt between
+            // a mirrored DC and an unmirrored one goes the same way, its
+            // source as wide as its destination (#863: to 18, -8 of a
+            // mirrored DC from an unmirrored one's 0 is that one's first
+            // pixel alone).
+            Some((surface, info)) if !bit_blt || info.attrs.mirrored() != dst.attrs.mirrored() => {
                 let (sw, sh) = (info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
                 let (to, from) = mirror::stretch_rects(dst.device_extent(x, y, dw, dh, true), info.device_extent(src.0, src.1, sw, sh, false));
                 dest_rect = to;
@@ -6102,6 +6120,14 @@ fn blit_dcs(
                 (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
             }
             None => (None, 0, 0, src.2, src.3, 0xFFFFFF),
+        };
+        // Which source pixels make each destination pixel: Windows' own
+        // rules for BitBlt and StretchBlt (#863), in the destination's
+        // SetStretchBltMode; TransparentBlt's are not measured and stay
+        // the nearest pixel.
+        let stretch = match select {
+            Select::Transparent(_) => gfx::Stretch::Nearest,
+            _ => gfx::Stretch::Gdi { mode: dst.attrs.stretch_mode, by_one: true },
         };
         let fill = dst.fill.clone();
         // TransparentBlt makes a monochrome source black and white
@@ -6127,7 +6153,7 @@ fn blit_dcs(
             (Select::Transparent(key), _) => gfx::BlitSelect::Transparent(key),
             _ => gfx::BlitSelect::All,
         };
-        gfx::blit_select(surface, clip, src_surface, &params, select);
+        gfx::blit_stretch(surface, clip, src_surface, &params, select, stretch);
     })
 }
 

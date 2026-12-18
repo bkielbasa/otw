@@ -1,0 +1,2381 @@
+blt863: Windows 10.0.26100, pointer size 8
+[scale] n source pixels from 2 to m at 10
+scale StretchBlt BLACKONWHITE x 10,1 from 2,1: 1, at 10 c
+scale StretchBlt BLACKONWHITE x 10,2 from 2,1: 1, at 10 c c
+scale StretchBlt BLACKONWHITE x 10,3 from 2,1: 1, at 10 c c c
+scale StretchBlt BLACKONWHITE x 10,4 from 2,1: 1, at 10 c c c c
+scale StretchBlt BLACKONWHITE x 10,5 from 2,1: 1, at 10 c c c c c
+scale StretchBlt BLACKONWHITE x 10,6 from 2,1: 1, at 10 c c c c c c
+scale StretchBlt BLACKONWHITE x 10,7 from 2,1: 1, at 10 c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,8 from 2,1: 1, at 10 c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,9 from 2,1: 1, at 10 c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,10 from 2,1: 1, at 10 c c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,11 from 2,1: 1, at 10 c c c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,12 from 2,1: 1, at 10 c c c c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,13 from 2,1: 1, at 10 c c c c c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,14 from 2,1: 1, at 10 c c c c c c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,15 from 2,1: 1, at 10 c c c c c c c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,16 from 2,1: 1, at 10 c c c c c c c c c c c c c c c c
+scale StretchBlt BLACKONWHITE x 10,1 from 2,2: 1, at 10 c
+scale StretchBlt BLACKONWHITE x 10,2 from 2,2: 1, at 10 c d
+scale StretchBlt BLACKONWHITE x 10,3 from 2,2: 1, at 10 c d d
+scale StretchBlt BLACKONWHITE x 10,4 from 2,2: 1, at 10 c c d d
+scale StretchBlt BLACKONWHITE x 10,5 from 2,2: 1, at 10 c c d d d
+scale StretchBlt BLACKONWHITE x 10,6 from 2,2: 1, at 10 c c c d d d
+scale StretchBlt BLACKONWHITE x 10,7 from 2,2: 1, at 10 c c c d d d d
+scale StretchBlt BLACKONWHITE x 10,8 from 2,2: 1, at 10 c c c c d d d d
+scale StretchBlt BLACKONWHITE x 10,9 from 2,2: 1, at 10 c c c c d d d d d
+scale StretchBlt BLACKONWHITE x 10,10 from 2,2: 1, at 10 c c c c c d d d d d
+scale StretchBlt BLACKONWHITE x 10,11 from 2,2: 1, at 10 c c c c c d d d d d d
+scale StretchBlt BLACKONWHITE x 10,12 from 2,2: 1, at 10 c c c c c c d d d d d d
+scale StretchBlt BLACKONWHITE x 10,13 from 2,2: 1, at 10 c c c c c c d d d d d d d
+scale StretchBlt BLACKONWHITE x 10,14 from 2,2: 1, at 10 c c c c c c c d d d d d d d
+scale StretchBlt BLACKONWHITE x 10,15 from 2,2: 1, at 10 c c c c c c c d d d d d d d d
+scale StretchBlt BLACKONWHITE x 10,16 from 2,2: 1, at 10 c c c c c c c c d d d d d d d d
+scale StretchBlt BLACKONWHITE x 10,1 from 2,3: 1, at 10 cd
+scale StretchBlt BLACKONWHITE x 10,2 from 2,3: 1, at 10 c d
+scale StretchBlt BLACKONWHITE x 10,3 from 2,3: 1, at 10 c d e
+scale StretchBlt BLACKONWHITE x 10,4 from 2,3: 1, at 10 c d e e
+scale StretchBlt BLACKONWHITE x 10,5 from 2,3: 1, at 10 c c d e e
+scale StretchBlt BLACKONWHITE x 10,6 from 2,3: 1, at 10 c c d d e e
+scale StretchBlt BLACKONWHITE x 10,7 from 2,3: 1, at 10 c c d d d e e
+scale StretchBlt BLACKONWHITE x 10,8 from 2,3: 1, at 10 c c c d d e e e
+scale StretchBlt BLACKONWHITE x 10,9 from 2,3: 1, at 10 c c c d d d e e e
+scale StretchBlt BLACKONWHITE x 10,10 from 2,3: 1, at 10 c c c d d d d e e e
+scale StretchBlt BLACKONWHITE x 10,11 from 2,3: 1, at 10 c c c c d d d e e e e
+scale StretchBlt BLACKONWHITE x 10,12 from 2,3: 1, at 10 c c c c d d d d e e e e
+scale StretchBlt BLACKONWHITE x 10,13 from 2,3: 1, at 10 c c c c d d d d d e e e e
+scale StretchBlt BLACKONWHITE x 10,14 from 2,3: 1, at 10 c c c c c d d d d e e e e e
+scale StretchBlt BLACKONWHITE x 10,15 from 2,3: 1, at 10 c c c c c d d d d d e e e e e
+scale StretchBlt BLACKONWHITE x 10,16 from 2,3: 1, at 10 c c c c c d d d d d d e e e e e
+scale StretchBlt BLACKONWHITE x 10,1 from 2,4: 1, at 10 cde
+scale StretchBlt BLACKONWHITE x 10,2 from 2,4: 1, at 10 cd ef
+scale StretchBlt BLACKONWHITE x 10,3 from 2,4: 1, at 10 c d e
+scale StretchBlt BLACKONWHITE x 10,4 from 2,4: 1, at 10 c d e f
+scale StretchBlt BLACKONWHITE x 10,5 from 2,4: 1, at 10 c d e f f
+scale StretchBlt BLACKONWHITE x 10,6 from 2,4: 1, at 10 c d d e f f
+scale StretchBlt BLACKONWHITE x 10,7 from 2,4: 1, at 10 c c d e e f f
+scale StretchBlt BLACKONWHITE x 10,8 from 2,4: 1, at 10 c c d d e e f f
+scale StretchBlt BLACKONWHITE x 10,9 from 2,4: 1, at 10 c c d d e e e f f
+scale StretchBlt BLACKONWHITE x 10,10 from 2,4: 1, at 10 c c d d d e e f f f
+scale StretchBlt BLACKONWHITE x 10,11 from 2,4: 1, at 10 c c c d d e e e f f f
+scale StretchBlt BLACKONWHITE x 10,12 from 2,4: 1, at 10 c c c d d d e e e f f f
+scale StretchBlt BLACKONWHITE x 10,13 from 2,4: 1, at 10 c c c d d d e e e e f f f
+scale StretchBlt BLACKONWHITE x 10,14 from 2,4: 1, at 10 c c c d d d d e e e f f f f
+scale StretchBlt BLACKONWHITE x 10,15 from 2,4: 1, at 10 c c c c d d d e e e e f f f f
+scale StretchBlt BLACKONWHITE x 10,16 from 2,4: 1, at 10 c c c c d d d d e e e e f f f f
+scale StretchBlt BLACKONWHITE x 10,1 from 2,5: 1, at 10 cde
+scale StretchBlt BLACKONWHITE x 10,2 from 2,5: 1, at 10 cd ef
+scale StretchBlt BLACKONWHITE x 10,3 from 2,5: 1, at 10 c de fg
+scale StretchBlt BLACKONWHITE x 10,4 from 2,5: 1, at 10 c d e f
+scale StretchBlt BLACKONWHITE x 10,5 from 2,5: 1, at 10 c d e f g
+scale StretchBlt BLACKONWHITE x 10,6 from 2,5: 1, at 10 c d e f g g
+scale StretchBlt BLACKONWHITE x 10,7 from 2,5: 1, at 10 c d d e f f g
+scale StretchBlt BLACKONWHITE x 10,8 from 2,5: 1, at 10 c c d e e f g g
+scale StretchBlt BLACKONWHITE x 10,9 from 2,5: 1, at 10 c c d d e f f g g
+scale StretchBlt BLACKONWHITE x 10,10 from 2,5: 1, at 10 c c d d e e f f g g
+scale StretchBlt BLACKONWHITE x 10,11 from 2,5: 1, at 10 c c d d e e e f f g g
+scale StretchBlt BLACKONWHITE x 10,12 from 2,5: 1, at 10 c c d d d e e f f f g g
+scale StretchBlt BLACKONWHITE x 10,13 from 2,5: 1, at 10 c c c d d e e e f f g g g
+scale StretchBlt BLACKONWHITE x 10,14 from 2,5: 1, at 10 c c c d d d e e f f f g g g
+scale StretchBlt BLACKONWHITE x 10,15 from 2,5: 1, at 10 c c c d d d e e e f f f g g g
+scale StretchBlt BLACKONWHITE x 10,16 from 2,5: 1, at 10 c c c d d d e e e e f f f g g g
+scale StretchBlt BLACKONWHITE x 10,1 from 2,6: 1, at 10 cdef
+scale StretchBlt BLACKONWHITE x 10,2 from 2,6: 1, at 10 cd efg
+scale StretchBlt BLACKONWHITE x 10,3 from 2,6: 1, at 10 cd ef gh
+scale StretchBlt BLACKONWHITE x 10,4 from 2,6: 1, at 10 c de f gh
+scale StretchBlt BLACKONWHITE x 10,5 from 2,6: 1, at 10 c d e f g
+scale StretchBlt BLACKONWHITE x 10,6 from 2,6: 1, at 10 c d e f g h
+scale StretchBlt BLACKONWHITE x 10,7 from 2,6: 1, at 10 c d e f g h h
+scale StretchBlt BLACKONWHITE x 10,8 from 2,6: 1, at 10 c d d e f g g h
+scale StretchBlt BLACKONWHITE x 10,9 from 2,6: 1, at 10 c d d e f f g h h
+scale StretchBlt BLACKONWHITE x 10,10 from 2,6: 1, at 10 c c d e e f f g h h
+scale StretchBlt BLACKONWHITE x 10,11 from 2,6: 1, at 10 c c d d e f f g g h h
+scale StretchBlt BLACKONWHITE x 10,12 from 2,6: 1, at 10 c c d d e e f f g g h h
+scale StretchBlt BLACKONWHITE x 10,13 from 2,6: 1, at 10 c c d d e e f f f g g h h
+scale StretchBlt BLACKONWHITE x 10,14 from 2,6: 1, at 10 c c d d d e e f f g g g h h
+scale StretchBlt BLACKONWHITE x 10,15 from 2,6: 1, at 10 c c d d d e e f f f g g h h h
+scale StretchBlt BLACKONWHITE x 10,16 from 2,6: 1, at 10 c c c d d e e e f f f g g h h h
+scale StretchBlt BLACKONWHITE x 10,1 from 2,7: 1, at 10 cdef
+scale StretchBlt BLACKONWHITE x 10,2 from 2,7: 1, at 10 cd efgh
+scale StretchBlt BLACKONWHITE x 10,3 from 2,7: 1, at 10 cd ef gh
+scale StretchBlt BLACKONWHITE x 10,4 from 2,7: 1, at 10 c de fg hi
+scale StretchBlt BLACKONWHITE x 10,5 from 2,7: 1, at 10 c de f g hi
+scale StretchBlt BLACKONWHITE x 10,6 from 2,7: 1, at 10 c d e f g h
+scale StretchBlt BLACKONWHITE x 10,7 from 2,7: 1, at 10 c d e f g h i
+scale StretchBlt BLACKONWHITE x 10,8 from 2,7: 1, at 10 c d e f g h i i
+scale StretchBlt BLACKONWHITE x 10,9 from 2,7: 1, at 10 c d d e f g h h i
+scale StretchBlt BLACKONWHITE x 10,10 from 2,7: 1, at 10 c d d e f f g h h i
+scale StretchBlt BLACKONWHITE x 10,11 from 2,7: 1, at 10 c c d e e f g g h i i
+scale StretchBlt BLACKONWHITE x 10,12 from 2,7: 1, at 10 c c d e e f f g g h i i
+scale StretchBlt BLACKONWHITE x 10,13 from 2,7: 1, at 10 c c d d e e f g g h h i i
+scale StretchBlt BLACKONWHITE x 10,14 from 2,7: 1, at 10 c c d d e e f f g g h h i i
+scale StretchBlt BLACKONWHITE x 10,15 from 2,7: 1, at 10 c c d d e e f f f g g h h i i
+scale StretchBlt BLACKONWHITE x 10,16 from 2,7: 1, at 10 c c d d d e e f f g g h h h i i
+scale StretchBlt BLACKONWHITE x 10,1 from 2,8: 1, at 10 cdefg
+scale StretchBlt BLACKONWHITE x 10,2 from 2,8: 1, at 10 cde fghi
+scale StretchBlt BLACKONWHITE x 10,3 from 2,8: 1, at 10 cd efg hi
+scale StretchBlt BLACKONWHITE x 10,4 from 2,8: 1, at 10 cd ef gh ij
+scale StretchBlt BLACKONWHITE x 10,5 from 2,8: 1, at 10 c de fg h ij
+scale StretchBlt BLACKONWHITE x 10,6 from 2,8: 1, at 10 c de f g hi j
+scale StretchBlt BLACKONWHITE x 10,7 from 2,8: 1, at 10 c d e f g h i
+scale StretchBlt BLACKONWHITE x 10,8 from 2,8: 1, at 10 c d e f g h i j
+scale StretchBlt BLACKONWHITE x 10,9 from 2,8: 1, at 10 c d e f g h i j j
+scale StretchBlt BLACKONWHITE x 10,10 from 2,8: 1, at 10 c d e e f g h i i j
+scale StretchBlt BLACKONWHITE x 10,11 from 2,8: 1, at 10 c d d e f g g h i i j
+scale StretchBlt BLACKONWHITE x 10,12 from 2,8: 1, at 10 c d d e f f g h h i j j
+scale StretchBlt BLACKONWHITE x 10,13 from 2,8: 1, at 10 c c d e e f g g h h i j j
+scale StretchBlt BLACKONWHITE x 10,14 from 2,8: 1, at 10 c c d e e f f g g h i i j j
+scale StretchBlt BLACKONWHITE x 10,15 from 2,8: 1, at 10 c c d d e e f g g h h i i j j
+scale StretchBlt BLACKONWHITE x 10,16 from 2,8: 1, at 10 c c d d e e f f g g h h i i j j
+scale StretchBlt BLACKONWHITE x 10,1 from 2,9: 1, at 10 cdefg
+scale StretchBlt BLACKONWHITE x 10,2 from 2,9: 1, at 10 cde fghi
+scale StretchBlt BLACKONWHITE x 10,3 from 2,9: 1, at 10 cd efg hij
+scale StretchBlt BLACKONWHITE x 10,4 from 2,9: 1, at 10 cd ef gh ij
+scale StretchBlt BLACKONWHITE x 10,5 from 2,9: 1, at 10 c de fg hi jk
+scale StretchBlt BLACKONWHITE x 10,6 from 2,9: 1, at 10 c de f gh i jk
+scale StretchBlt BLACKONWHITE x 10,7 from 2,9: 1, at 10 c d ef g h ij k
+scale StretchBlt BLACKONWHITE x 10,8 from 2,9: 1, at 10 c d e f g h i j
+scale StretchBlt BLACKONWHITE x 10,9 from 2,9: 1, at 10 c d e f g h i j k
+scale StretchBlt BLACKONWHITE x 10,10 from 2,9: 1, at 10 c d e f g h i j k k
+scale StretchBlt BLACKONWHITE x 10,11 from 2,9: 1, at 10 c d e e f g h i i j k
+scale StretchBlt BLACKONWHITE x 10,12 from 2,9: 1, at 10 c d d e f g g h i j j k
+scale StretchBlt BLACKONWHITE x 10,13 from 2,9: 1, at 10 c d d e f f g h h i j j k
+scale StretchBlt BLACKONWHITE x 10,14 from 2,9: 1, at 10 c c d e e f g g h i i j k k
+scale StretchBlt BLACKONWHITE x 10,15 from 2,9: 1, at 10 c c d e e f f g h h i i j k k
+scale StretchBlt BLACKONWHITE x 10,16 from 2,9: 1, at 10 c c d d e f f g g h h i j j k k
+scale StretchBlt BLACKONWHITE x 10,1 from 2,10: 1, at 10 cdefgh
+scale StretchBlt BLACKONWHITE x 10,2 from 2,10: 1, at 10 cde fghij
+scale StretchBlt BLACKONWHITE x 10,3 from 2,10: 1, at 10 cd efgh ijk
+scale StretchBlt BLACKONWHITE x 10,4 from 2,10: 1, at 10 cd ef ghi jk
+scale StretchBlt BLACKONWHITE x 10,5 from 2,10: 1, at 10 cd ef gh ij kl
+scale StretchBlt BLACKONWHITE x 10,6 from 2,10: 1, at 10 c de fg h ij kl
+scale StretchBlt BLACKONWHITE x 10,7 from 2,10: 1, at 10 c de f gh i j kl
+scale StretchBlt BLACKONWHITE x 10,8 from 2,10: 1, at 10 c d ef g h i jk l
+scale StretchBlt BLACKONWHITE x 10,9 from 2,10: 1, at 10 c d e f g h i j k
+scale StretchBlt BLACKONWHITE x 10,10 from 2,10: 1, at 10 c d e f g h i j k l
+scale StretchBlt BLACKONWHITE x 10,11 from 2,10: 1, at 10 c d e f g h i j k l l
+scale StretchBlt BLACKONWHITE x 10,12 from 2,10: 1, at 10 c d e e f g h i j j k l
+scale StretchBlt BLACKONWHITE x 10,13 from 2,10: 1, at 10 c d d e f g h h i j k k l
+scale StretchBlt BLACKONWHITE x 10,14 from 2,10: 1, at 10 c d d e f f g h i i j k k l
+scale StretchBlt BLACKONWHITE x 10,15 from 2,10: 1, at 10 c d d e f f g h h i j j k l l
+scale StretchBlt BLACKONWHITE x 10,16 from 2,10: 1, at 10 c c d e e f g g h h i j j k l l
+scale StretchBlt BLACKONWHITE x 10,1 from 2,11: 1, at 10 cdefgh
+scale StretchBlt BLACKONWHITE x 10,2 from 2,11: 1, at 10 cde fghijk
+scale StretchBlt BLACKONWHITE x 10,3 from 2,11: 1, at 10 cd efgh ijkl
+scale StretchBlt BLACKONWHITE x 10,4 from 2,11: 1, at 10 cd efg hi jkl
+scale StretchBlt BLACKONWHITE x 10,5 from 2,11: 1, at 10 cd ef gh ij kl
+scale StretchBlt BLACKONWHITE x 10,6 from 2,11: 1, at 10 c de fg hi jk lm
+scale StretchBlt BLACKONWHITE x 10,7 from 2,11: 1, at 10 c de f gh ij k lm
+scale StretchBlt BLACKONWHITE x 10,8 from 2,11: 1, at 10 c de f g hi j k lm
+scale StretchBlt BLACKONWHITE x 10,9 from 2,11: 1, at 10 c d ef g h i j kl m
+scale StretchBlt BLACKONWHITE x 10,10 from 2,11: 1, at 10 c d e f g h i j k l
+scale StretchBlt BLACKONWHITE x 10,11 from 2,11: 1, at 10 c d e f g h i j k l m
+scale StretchBlt BLACKONWHITE x 10,12 from 2,11: 1, at 10 c d e f g h i j k l m m
+scale StretchBlt BLACKONWHITE x 10,13 from 2,11: 1, at 10 c d e e f g h i j k k l m
+scale StretchBlt BLACKONWHITE x 10,14 from 2,11: 1, at 10 c d d e f g h h i j k l l m
+scale StretchBlt BLACKONWHITE x 10,15 from 2,11: 1, at 10 c d d e f g g h i i j k l l m
+scale StretchBlt BLACKONWHITE x 10,16 from 2,11: 1, at 10 c d d e f f g h h i j j k l l m
+scale StretchBlt BLACKONWHITE x 10,1 from 2,12: 1, at 10 cdefghi
+scale StretchBlt BLACKONWHITE x 10,2 from 2,12: 1, at 10 cdef ghijkl
+scale StretchBlt BLACKONWHITE x 10,3 from 2,12: 1, at 10 cde fghi jklm
+scale StretchBlt BLACKONWHITE x 10,4 from 2,12: 1, at 10 cd efg hij klm
+scale StretchBlt BLACKONWHITE x 10,5 from 2,12: 1, at 10 cd ef ghi jk lm
+scale StretchBlt BLACKONWHITE x 10,6 from 2,12: 1, at 10 cd ef gh ij kl mn
+scale StretchBlt BLACKONWHITE x 10,7 from 2,12: 1, at 10 c de fg hi j kl mn
+scale StretchBlt BLACKONWHITE x 10,8 from 2,12: 1, at 10 c de f gh i jk l mn
+scale StretchBlt BLACKONWHITE x 10,9 from 2,12: 1, at 10 c de f g hi j k lm n
+scale StretchBlt BLACKONWHITE x 10,10 from 2,12: 1, at 10 c d ef g h i j kl m n
+scale StretchBlt BLACKONWHITE x 10,11 from 2,12: 1, at 10 c d e f g h i j k l m
+scale StretchBlt BLACKONWHITE x 10,12 from 2,12: 1, at 10 c d e f g h i j k l m n
+scale StretchBlt BLACKONWHITE x 10,13 from 2,12: 1, at 10 c d e f g h i j k l m n n
+scale StretchBlt BLACKONWHITE x 10,14 from 2,12: 1, at 10 c d e f f g h i j k l l m n
+scale StretchBlt BLACKONWHITE x 10,15 from 2,12: 1, at 10 c d e e f g h i i j k l m m n
+scale StretchBlt BLACKONWHITE x 10,16 from 2,12: 1, at 10 c d d e f g g h i j j k l m m n
+scale StretchBlt WHITEONBLACK x 10,1 from 2,1: 1, at 10 c
+scale StretchBlt WHITEONBLACK x 10,2 from 2,1: 1, at 10 c c
+scale StretchBlt WHITEONBLACK x 10,1 from 2,2: 1, at 10 c
+scale StretchBlt WHITEONBLACK x 10,2 from 2,2: 1, at 10 c d
+scale StretchBlt WHITEONBLACK x 10,3 from 2,2: 1, at 10 c d d
+scale StretchBlt WHITEONBLACK x 10,4 from 2,2: 1, at 10 c c d d
+scale StretchBlt WHITEONBLACK x 10,1 from 2,3: 1, at 10 cd
+scale StretchBlt WHITEONBLACK x 10,2 from 2,3: 1, at 10 c d
+scale StretchBlt WHITEONBLACK x 10,3 from 2,3: 1, at 10 c d e
+scale StretchBlt WHITEONBLACK x 10,4 from 2,3: 1, at 10 c d e e
+scale StretchBlt WHITEONBLACK x 10,6 from 2,3: 1, at 10 c c d d e e
+scale StretchBlt WHITEONBLACK x 10,1 from 2,4: 1, at 10 cde
+scale StretchBlt WHITEONBLACK x 10,2 from 2,4: 1, at 10 cd ef
+scale StretchBlt WHITEONBLACK x 10,3 from 2,4: 1, at 10 c d e
+scale StretchBlt WHITEONBLACK x 10,4 from 2,4: 1, at 10 c d e f
+scale StretchBlt WHITEONBLACK x 10,5 from 2,4: 1, at 10 c d e f f
+scale StretchBlt WHITEONBLACK x 10,8 from 2,4: 1, at 10 c c d d e e f f
+scale StretchBlt WHITEONBLACK x 10,1 from 2,5: 1, at 10 cde
+scale StretchBlt WHITEONBLACK x 10,2 from 2,5: 1, at 10 cd ef
+scale StretchBlt WHITEONBLACK x 10,3 from 2,5: 1, at 10 c de fg
+scale StretchBlt WHITEONBLACK x 10,4 from 2,5: 1, at 10 c d e f
+scale StretchBlt WHITEONBLACK x 10,5 from 2,5: 1, at 10 c d e f g
+scale StretchBlt WHITEONBLACK x 10,6 from 2,5: 1, at 10 c d e f g g
+scale StretchBlt WHITEONBLACK x 10,10 from 2,5: 1, at 10 c c d d e e f f g g
+scale StretchBlt WHITEONBLACK x 10,1 from 2,6: 1, at 10 cdef
+scale StretchBlt WHITEONBLACK x 10,2 from 2,6: 1, at 10 cd efg
+scale StretchBlt WHITEONBLACK x 10,3 from 2,6: 1, at 10 cd ef gh
+scale StretchBlt WHITEONBLACK x 10,4 from 2,6: 1, at 10 c de f gh
+scale StretchBlt WHITEONBLACK x 10,5 from 2,6: 1, at 10 c d e f g
+scale StretchBlt WHITEONBLACK x 10,6 from 2,6: 1, at 10 c d e f g h
+scale StretchBlt WHITEONBLACK x 10,7 from 2,6: 1, at 10 c d e f g h h
+scale StretchBlt WHITEONBLACK x 10,12 from 2,6: 1, at 10 c c d d e e f f g g h h
+scale StretchBlt WHITEONBLACK x 10,1 from 2,7: 1, at 10 cdef
+scale StretchBlt WHITEONBLACK x 10,2 from 2,7: 1, at 10 cd efgh
+scale StretchBlt WHITEONBLACK x 10,3 from 2,7: 1, at 10 cd ef gh
+scale StretchBlt WHITEONBLACK x 10,4 from 2,7: 1, at 10 c de fg hi
+scale StretchBlt WHITEONBLACK x 10,5 from 2,7: 1, at 10 c de f g hi
+scale StretchBlt WHITEONBLACK x 10,6 from 2,7: 1, at 10 c d e f g h
+scale StretchBlt WHITEONBLACK x 10,7 from 2,7: 1, at 10 c d e f g h i
+scale StretchBlt WHITEONBLACK x 10,8 from 2,7: 1, at 10 c d e f g h i i
+scale StretchBlt WHITEONBLACK x 10,14 from 2,7: 1, at 10 c c d d e e f f g g h h i i
+scale StretchBlt WHITEONBLACK x 10,1 from 2,8: 1, at 10 cdefg
+scale StretchBlt WHITEONBLACK x 10,2 from 2,8: 1, at 10 cde fghi
+scale StretchBlt WHITEONBLACK x 10,3 from 2,8: 1, at 10 cd efg hi
+scale StretchBlt WHITEONBLACK x 10,4 from 2,8: 1, at 10 cd ef gh ij
+scale StretchBlt WHITEONBLACK x 10,5 from 2,8: 1, at 10 c de fg h ij
+scale StretchBlt WHITEONBLACK x 10,6 from 2,8: 1, at 10 c de f g hi j
+scale StretchBlt WHITEONBLACK x 10,7 from 2,8: 1, at 10 c d e f g h i
+scale StretchBlt WHITEONBLACK x 10,8 from 2,8: 1, at 10 c d e f g h i j
+scale StretchBlt WHITEONBLACK x 10,9 from 2,8: 1, at 10 c d e f g h i j j
+scale StretchBlt WHITEONBLACK x 10,16 from 2,8: 1, at 10 c c d d e e f f g g h h i i j j
+scale StretchBlt WHITEONBLACK x 10,1 from 2,9: 1, at 10 cdefg
+scale StretchBlt WHITEONBLACK x 10,2 from 2,9: 1, at 10 cde fghi
+scale StretchBlt WHITEONBLACK x 10,3 from 2,9: 1, at 10 cd efg hij
+scale StretchBlt WHITEONBLACK x 10,4 from 2,9: 1, at 10 cd ef gh ij
+scale StretchBlt WHITEONBLACK x 10,5 from 2,9: 1, at 10 c de fg hi jk
+scale StretchBlt WHITEONBLACK x 10,6 from 2,9: 1, at 10 c de f gh i jk
+scale StretchBlt WHITEONBLACK x 10,7 from 2,9: 1, at 10 c d ef g h ij k
+scale StretchBlt WHITEONBLACK x 10,8 from 2,9: 1, at 10 c d e f g h i j
+scale StretchBlt WHITEONBLACK x 10,9 from 2,9: 1, at 10 c d e f g h i j k
+scale StretchBlt WHITEONBLACK x 10,10 from 2,9: 1, at 10 c d e f g h i j k k
+scale StretchBlt WHITEONBLACK x 10,1 from 2,10: 1, at 10 cdefgh
+scale StretchBlt WHITEONBLACK x 10,2 from 2,10: 1, at 10 cde fghij
+scale StretchBlt WHITEONBLACK x 10,3 from 2,10: 1, at 10 cd efgh ijk
+scale StretchBlt WHITEONBLACK x 10,4 from 2,10: 1, at 10 cd ef ghi jk
+scale StretchBlt WHITEONBLACK x 10,5 from 2,10: 1, at 10 cd ef gh ij kl
+scale StretchBlt WHITEONBLACK x 10,6 from 2,10: 1, at 10 c de fg h ij kl
+scale StretchBlt WHITEONBLACK x 10,7 from 2,10: 1, at 10 c de f gh i j kl
+scale StretchBlt WHITEONBLACK x 10,8 from 2,10: 1, at 10 c d ef g h i jk l
+scale StretchBlt WHITEONBLACK x 10,9 from 2,10: 1, at 10 c d e f g h i j k
+scale StretchBlt WHITEONBLACK x 10,10 from 2,10: 1, at 10 c d e f g h i j k l
+scale StretchBlt WHITEONBLACK x 10,11 from 2,10: 1, at 10 c d e f g h i j k l l
+scale StretchBlt WHITEONBLACK x 10,1 from 2,11: 1, at 10 cdefgh
+scale StretchBlt WHITEONBLACK x 10,2 from 2,11: 1, at 10 cde fghijk
+scale StretchBlt WHITEONBLACK x 10,3 from 2,11: 1, at 10 cd efgh ijkl
+scale StretchBlt WHITEONBLACK x 10,4 from 2,11: 1, at 10 cd efg hi jkl
+scale StretchBlt WHITEONBLACK x 10,5 from 2,11: 1, at 10 cd ef gh ij kl
+scale StretchBlt WHITEONBLACK x 10,6 from 2,11: 1, at 10 c de fg hi jk lm
+scale StretchBlt WHITEONBLACK x 10,7 from 2,11: 1, at 10 c de f gh ij k lm
+scale StretchBlt WHITEONBLACK x 10,8 from 2,11: 1, at 10 c de f g hi j k lm
+scale StretchBlt WHITEONBLACK x 10,9 from 2,11: 1, at 10 c d ef g h i j kl m
+scale StretchBlt WHITEONBLACK x 10,10 from 2,11: 1, at 10 c d e f g h i j k l
+scale StretchBlt WHITEONBLACK x 10,11 from 2,11: 1, at 10 c d e f g h i j k l m
+scale StretchBlt WHITEONBLACK x 10,12 from 2,11: 1, at 10 c d e f g h i j k l m m
+scale StretchBlt WHITEONBLACK x 10,1 from 2,12: 1, at 10 cdefghi
+scale StretchBlt WHITEONBLACK x 10,2 from 2,12: 1, at 10 cdef ghijkl
+scale StretchBlt WHITEONBLACK x 10,3 from 2,12: 1, at 10 cde fghi jklm
+scale StretchBlt WHITEONBLACK x 10,4 from 2,12: 1, at 10 cd efg hij klm
+scale StretchBlt WHITEONBLACK x 10,5 from 2,12: 1, at 10 cd ef ghi jk lm
+scale StretchBlt WHITEONBLACK x 10,6 from 2,12: 1, at 10 cd ef gh ij kl mn
+scale StretchBlt WHITEONBLACK x 10,7 from 2,12: 1, at 10 c de fg hi j kl mn
+scale StretchBlt WHITEONBLACK x 10,8 from 2,12: 1, at 10 c de f gh i jk l mn
+scale StretchBlt WHITEONBLACK x 10,9 from 2,12: 1, at 10 c de f g hi j k lm n
+scale StretchBlt WHITEONBLACK x 10,10 from 2,12: 1, at 10 c d ef g h i j kl m n
+scale StretchBlt WHITEONBLACK x 10,11 from 2,12: 1, at 10 c d e f g h i j k l m
+scale StretchBlt WHITEONBLACK x 10,12 from 2,12: 1, at 10 c d e f g h i j k l m n
+scale StretchBlt WHITEONBLACK x 10,13 from 2,12: 1, at 10 c d e f g h i j k l m n n
+scale StretchBlt COLORONCOLOR x 10,1 from 2,1: 1, at 10 c
+scale StretchBlt COLORONCOLOR x 10,2 from 2,1: 1, at 10 c c
+scale StretchBlt COLORONCOLOR x 10,1 from 2,2: 1, at 10 c
+scale StretchBlt COLORONCOLOR x 10,2 from 2,2: 1, at 10 c d
+scale StretchBlt COLORONCOLOR x 10,3 from 2,2: 1, at 10 c d d
+scale StretchBlt COLORONCOLOR x 10,4 from 2,2: 1, at 10 c c d d
+scale StretchBlt COLORONCOLOR x 10,1 from 2,3: 1, at 10 d
+scale StretchBlt COLORONCOLOR x 10,2 from 2,3: 1, at 10 c d
+scale StretchBlt COLORONCOLOR x 10,3 from 2,3: 1, at 10 c d e
+scale StretchBlt COLORONCOLOR x 10,4 from 2,3: 1, at 10 c d e e
+scale StretchBlt COLORONCOLOR x 10,6 from 2,3: 1, at 10 c c d d e e
+scale StretchBlt COLORONCOLOR x 10,1 from 2,4: 1, at 10 e
+scale StretchBlt COLORONCOLOR x 10,2 from 2,4: 1, at 10 d f
+scale StretchBlt COLORONCOLOR x 10,3 from 2,4: 1, at 10 c d e
+scale StretchBlt COLORONCOLOR x 10,4 from 2,4: 1, at 10 c d e f
+scale StretchBlt COLORONCOLOR x 10,5 from 2,4: 1, at 10 c d e f f
+scale StretchBlt COLORONCOLOR x 10,8 from 2,4: 1, at 10 c c d d e e f f
+scale StretchBlt COLORONCOLOR x 10,1 from 2,5: 1, at 10 e
+scale StretchBlt COLORONCOLOR x 10,2 from 2,5: 1, at 10 d f
+scale StretchBlt COLORONCOLOR x 10,3 from 2,5: 1, at 10 c e g
+scale StretchBlt COLORONCOLOR x 10,4 from 2,5: 1, at 10 c d e f
+scale StretchBlt COLORONCOLOR x 10,5 from 2,5: 1, at 10 c d e f g
+scale StretchBlt COLORONCOLOR x 10,6 from 2,5: 1, at 10 c d e f g g
+scale StretchBlt COLORONCOLOR x 10,10 from 2,5: 1, at 10 c c d d e e f f g g
+scale StretchBlt COLORONCOLOR x 10,1 from 2,6: 1, at 10 f
+scale StretchBlt COLORONCOLOR x 10,2 from 2,6: 1, at 10 d g
+scale StretchBlt COLORONCOLOR x 10,3 from 2,6: 1, at 10 d f h
+scale StretchBlt COLORONCOLOR x 10,4 from 2,6: 1, at 10 c e f h
+scale StretchBlt COLORONCOLOR x 10,5 from 2,6: 1, at 10 c d e f g
+scale StretchBlt COLORONCOLOR x 10,6 from 2,6: 1, at 10 c d e f g h
+scale StretchBlt COLORONCOLOR x 10,7 from 2,6: 1, at 10 c d e f g h h
+scale StretchBlt COLORONCOLOR x 10,12 from 2,6: 1, at 10 c c d d e e f f g g h h
+scale StretchBlt COLORONCOLOR x 10,1 from 2,7: 1, at 10 f
+scale StretchBlt COLORONCOLOR x 10,2 from 2,7: 1, at 10 d h
+scale StretchBlt COLORONCOLOR x 10,3 from 2,7: 1, at 10 d f h
+scale StretchBlt COLORONCOLOR x 10,4 from 2,7: 1, at 10 c e g i
+scale StretchBlt COLORONCOLOR x 10,5 from 2,7: 1, at 10 c e f g i
+scale StretchBlt COLORONCOLOR x 10,6 from 2,7: 1, at 10 c d e f g h
+scale StretchBlt COLORONCOLOR x 10,7 from 2,7: 1, at 10 c d e f g h i
+scale StretchBlt COLORONCOLOR x 10,8 from 2,7: 1, at 10 c d e f g h i i
+scale StretchBlt COLORONCOLOR x 10,14 from 2,7: 1, at 10 c c d d e e f f g g h h i i
+scale StretchBlt COLORONCOLOR x 10,1 from 2,8: 1, at 10 g
+scale StretchBlt COLORONCOLOR x 10,2 from 2,8: 1, at 10 e i
+scale StretchBlt COLORONCOLOR x 10,3 from 2,8: 1, at 10 d g i
+scale StretchBlt COLORONCOLOR x 10,4 from 2,8: 1, at 10 d f h j
+scale StretchBlt COLORONCOLOR x 10,5 from 2,8: 1, at 10 c e g h j
+scale StretchBlt COLORONCOLOR x 10,6 from 2,8: 1, at 10 c e f g i j
+scale StretchBlt COLORONCOLOR x 10,7 from 2,8: 1, at 10 c d e f g h i
+scale StretchBlt COLORONCOLOR x 10,8 from 2,8: 1, at 10 c d e f g h i j
+scale StretchBlt COLORONCOLOR x 10,9 from 2,8: 1, at 10 c d e f g h i j j
+scale StretchBlt COLORONCOLOR x 10,16 from 2,8: 1, at 10 c c d d e e f f g g h h i i j j
+scale StretchBlt COLORONCOLOR x 10,1 from 2,9: 1, at 10 g
+scale StretchBlt COLORONCOLOR x 10,2 from 2,9: 1, at 10 e i
+scale StretchBlt COLORONCOLOR x 10,3 from 2,9: 1, at 10 d g j
+scale StretchBlt COLORONCOLOR x 10,4 from 2,9: 1, at 10 d f h j
+scale StretchBlt COLORONCOLOR x 10,5 from 2,9: 1, at 10 c e g i k
+scale StretchBlt COLORONCOLOR x 10,6 from 2,9: 1, at 10 c e f h i k
+scale StretchBlt COLORONCOLOR x 10,7 from 2,9: 1, at 10 c d f g h j k
+scale StretchBlt COLORONCOLOR x 10,8 from 2,9: 1, at 10 c d e f g h i j
+scale StretchBlt COLORONCOLOR x 10,9 from 2,9: 1, at 10 c d e f g h i j k
+scale StretchBlt COLORONCOLOR x 10,10 from 2,9: 1, at 10 c d e f g h i j k k
+scale StretchBlt COLORONCOLOR x 10,1 from 2,10: 1, at 10 h
+scale StretchBlt COLORONCOLOR x 10,2 from 2,10: 1, at 10 e j
+scale StretchBlt COLORONCOLOR x 10,3 from 2,10: 1, at 10 d h k
+scale StretchBlt COLORONCOLOR x 10,4 from 2,10: 1, at 10 d f i k
+scale StretchBlt COLORONCOLOR x 10,5 from 2,10: 1, at 10 d f h j l
+scale StretchBlt COLORONCOLOR x 10,6 from 2,10: 1, at 10 c e g h j l
+scale StretchBlt COLORONCOLOR x 10,7 from 2,10: 1, at 10 c e f h i j l
+scale StretchBlt COLORONCOLOR x 10,8 from 2,10: 1, at 10 c d f g h i k l
+scale StretchBlt COLORONCOLOR x 10,9 from 2,10: 1, at 10 c d e f g h i j k
+scale StretchBlt COLORONCOLOR x 10,10 from 2,10: 1, at 10 c d e f g h i j k l
+scale StretchBlt COLORONCOLOR x 10,11 from 2,10: 1, at 10 c d e f g h i j k l l
+scale StretchBlt COLORONCOLOR x 10,1 from 2,11: 1, at 10 h
+scale StretchBlt COLORONCOLOR x 10,2 from 2,11: 1, at 10 e k
+scale StretchBlt COLORONCOLOR x 10,3 from 2,11: 1, at 10 d h l
+scale StretchBlt COLORONCOLOR x 10,4 from 2,11: 1, at 10 d g i l
+scale StretchBlt COLORONCOLOR x 10,5 from 2,11: 1, at 10 d f h j l
+scale StretchBlt COLORONCOLOR x 10,6 from 2,11: 1, at 10 c e g i k m
+scale StretchBlt COLORONCOLOR x 10,7 from 2,11: 1, at 10 c e f h j k m
+scale StretchBlt COLORONCOLOR x 10,8 from 2,11: 1, at 10 c e f g i j k m
+scale StretchBlt COLORONCOLOR x 10,9 from 2,11: 1, at 10 c d f g h i j l m
+scale StretchBlt COLORONCOLOR x 10,10 from 2,11: 1, at 10 c d e f g h i j k l
+scale StretchBlt COLORONCOLOR x 10,11 from 2,11: 1, at 10 c d e f g h i j k l m
+scale StretchBlt COLORONCOLOR x 10,12 from 2,11: 1, at 10 c d e f g h i j k l m m
+scale StretchBlt COLORONCOLOR x 10,1 from 2,12: 1, at 10 i
+scale StretchBlt COLORONCOLOR x 10,2 from 2,12: 1, at 10 f l
+scale StretchBlt COLORONCOLOR x 10,3 from 2,12: 1, at 10 e i m
+scale StretchBlt COLORONCOLOR x 10,4 from 2,12: 1, at 10 d g j m
+scale StretchBlt COLORONCOLOR x 10,5 from 2,12: 1, at 10 d f i k m
+scale StretchBlt COLORONCOLOR x 10,6 from 2,12: 1, at 10 d f h j l n
+scale StretchBlt COLORONCOLOR x 10,7 from 2,12: 1, at 10 c e g i j l n
+scale StretchBlt COLORONCOLOR x 10,8 from 2,12: 1, at 10 c e f h i k l n
+scale StretchBlt COLORONCOLOR x 10,9 from 2,12: 1, at 10 c e f g i j k m n
+scale StretchBlt COLORONCOLOR x 10,10 from 2,12: 1, at 10 c d f g h i j l m n
+scale StretchBlt COLORONCOLOR x 10,11 from 2,12: 1, at 10 c d e f g h i j k l m
+scale StretchBlt COLORONCOLOR x 10,12 from 2,12: 1, at 10 c d e f g h i j k l m n
+scale StretchBlt COLORONCOLOR x 10,13 from 2,12: 1, at 10 c d e f g h i j k l m n n
+[scale-at] the same from 3 at 11, and from 0 at 0
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,2: 1, at 0 a
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,2: 1, at 0 a b
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,2: 1, at 0 a b b
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,2: 1, at 0 a a b b
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,2: 1, at 0 a a b b b
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,2: 1, at 0 a a a b b b
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,2: 1, at 0 a a a b b b b
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,2: 1, at 0 a a a a b b b b
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,2: 1, at 0 a a a a b b b b b
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,2: 1, at 0 a a a a a b b b b b
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,2: 1, at 0 a a a a a b b b b b b
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,3: 1, at 0 ab
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,3: 1, at 0 a b
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,3: 1, at 0 a b c
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,3: 1, at 0 a b c c
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,3: 1, at 0 a a b c c
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,3: 1, at 0 a a b b c c
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,3: 1, at 0 a a b b b c c
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,3: 1, at 0 a a a b b c c c
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,3: 1, at 0 a a a b b b c c c
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,3: 1, at 0 a a a b b b b c c c
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,3: 1, at 0 a a a a b b b c c c c
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,4: 1, at 0 abc
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,4: 1, at 0 ab cd
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,4: 1, at 0 a b c
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,4: 1, at 0 a b c d
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,4: 1, at 0 a b c d d
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,4: 1, at 0 a b b c d d
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,4: 1, at 0 a a b c c d d
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,4: 1, at 0 a a b b c c d d
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,4: 1, at 0 a a b b c c c d d
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,4: 1, at 0 a a b b b c c d d d
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,4: 1, at 0 a a a b b c c c d d d
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,5: 1, at 0 abc
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,5: 1, at 0 ab cd
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,5: 1, at 0 a bc de
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,5: 1, at 0 a b c d
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,5: 1, at 0 a b c d e
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,5: 1, at 0 a b c d e e
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,5: 1, at 0 a b b c d d e
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,5: 1, at 0 a a b c c d e e
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,5: 1, at 0 a a b b c d d e e
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,5: 1, at 0 a a b b c c d d e e
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,5: 1, at 0 a a b b c c c d d e e
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,6: 1, at 0 abcd
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,6: 1, at 0 ab cde
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,6: 1, at 0 ab cd ef
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,6: 1, at 0 a bc d ef
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,6: 1, at 0 a b c d e
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,6: 1, at 0 a b c d e f
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,6: 1, at 0 a b c d e f f
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,6: 1, at 0 a b b c d e e f
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,6: 1, at 0 a b b c d d e f f
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,6: 1, at 0 a a b c c d d e f f
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,6: 1, at 0 a a b b c d d e e f f
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,7: 1, at 0 abcd
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,7: 1, at 0 ab cdef
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,7: 1, at 0 ab cd ef
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,7: 1, at 0 a bc de fg
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,7: 1, at 0 a bc d e fg
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,7: 1, at 0 a b c d e f
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,7: 1, at 0 a b c d e f g
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,7: 1, at 0 a b c d e f g g
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,7: 1, at 0 a b b c d e f f g
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,7: 1, at 0 a b b c d d e f f g
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,7: 1, at 0 a a b c c d e e f g g
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,8: 1, at 0 abcde
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,8: 1, at 0 abc defg
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,8: 1, at 0 ab cde fg
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,8: 1, at 0 ab cd ef gh
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,8: 1, at 0 a bc de f gh
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,8: 1, at 0 a bc d e fg h
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,8: 1, at 0 a b c d e f g
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,8: 1, at 0 a b c d e f g h
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,8: 1, at 0 a b c d e f g h h
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,8: 1, at 0 a b c c d e f g g h
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,8: 1, at 0 a b b c d e e f g g h
+scale-at StretchBlt BLACKONWHITE x 0,1 from 0,9: 1, at 0 abcde
+scale-at StretchBlt BLACKONWHITE x 0,2 from 0,9: 1, at 0 abc defg
+scale-at StretchBlt BLACKONWHITE x 0,3 from 0,9: 1, at 0 ab cde fgh
+scale-at StretchBlt BLACKONWHITE x 0,4 from 0,9: 1, at 0 ab cd ef gh
+scale-at StretchBlt BLACKONWHITE x 0,5 from 0,9: 1, at 0 a bc de fg hi
+scale-at StretchBlt BLACKONWHITE x 0,6 from 0,9: 1, at 0 a bc d ef g hi
+scale-at StretchBlt BLACKONWHITE x 0,7 from 0,9: 1, at 0 a b cd e f gh i
+scale-at StretchBlt BLACKONWHITE x 0,8 from 0,9: 1, at 0 a b c d e f g h
+scale-at StretchBlt BLACKONWHITE x 0,9 from 0,9: 1, at 0 a b c d e f g h i
+scale-at StretchBlt BLACKONWHITE x 0,10 from 0,9: 1, at 0 a b c d e f g h i i
+scale-at StretchBlt BLACKONWHITE x 0,11 from 0,9: 1, at 0 a b c c d e f g g h i
+[signs] negative extents
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-1: 1, at 10 m
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,1: 1, at 29 c c
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-1: 1, at 29 m m
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-1: 1, at 10 m m m
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,1: 1, at 27 c c c c
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-1: 1, at 27 m m m m
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-1: 1, at 10 m m m m m
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,1: 1, at 25 c c c c c c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-1: 1, at 25 m m m m m m
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-1: 1, at 10 m m m m m m m
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,1: 1, at 23 c c c c c c c c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-1: 1, at 23 m m m m m m m m
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-1: 1, at 10 m m m m m m m m m
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,1: 1, at 21 c c c c c c c c c c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-1: 1, at 21 m m m m m m m m m m
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-2: 1, at 10 lm
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,2: 1, at 29 d c
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-2: 1, at 28 k l
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-2: 1, at 10 m l l
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,2: 1, at 27 d d c c
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-2: 1, at 27 l l m m
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-2: 1, at 10 m m l l l
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,2: 1, at 25 d d d c c c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-2: 1, at 25 l l l m m m
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-2: 1, at 10 m m m l l l l
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,2: 1, at 23 d d d d c c c c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-2: 1, at 23 l l l l m m m m
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-2: 1, at 10 m m m m l l l l l
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,2: 1, at 21 d d d d d c c c c c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-2: 1, at 21 l l l l l m m m m m
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-3: 1, at 10 lm
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,3: 1, at 29 e cd
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-3: 1, at 29 k l
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-3: 1, at 10 m l k
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,3: 1, at 27 e d d c
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-3: 1, at 27 k l m m
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-3: 1, at 10 m m l k k
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,3: 1, at 25 e e d d c c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-3: 1, at 25 k k l l m m
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-3: 1, at 10 m m l l l k k
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,3: 1, at 23 e e e d d c c c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-3: 1, at 23 k k k l l m m m
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-3: 1, at 10 m m m l l l k k k
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,3: 1, at 21 e e e d d d d c c c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-3: 1, at 21 k k k l l l l m m m
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-4: 1, at 10 klm
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,4: 1, at 29 ef cd
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-4: 1, at 29 jk lm
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-4: 1, at 10 m kl j
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,4: 1, at 27 f e d c
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-4: 1, at 26 i j k l
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-4: 1, at 10 m l k k j
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,4: 1, at 25 f e e d c c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-4: 1, at 25 j k k l m m
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-4: 1, at 10 m m l k k j j
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,4: 1, at 23 f f e e d d c c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-4: 1, at 23 j j k k l l m m
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-4: 1, at 10 m m l l k k k j j
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,4: 1, at 21 f f e e e d d c c c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-4: 1, at 21 j j k k k l l m m m
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-5: 1, at 10 klm
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,5: 1, at 29 fg de
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-5: 1, at 29 ij kl
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-5: 1, at 10 m kl ij
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,5: 1, at 27 g f de c
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-5: 1, at 27 i j k l
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-5: 1, at 10 m l k j i
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,5: 1, at 25 g f e e d c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-5: 1, at 25 i j k l m m
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-5: 1, at 10 m l l k j j i
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,5: 1, at 23 g g f e e d c c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-5: 1, at 23 i i j k k l m m
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-5: 1, at 10 m m l l k j j i i
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,5: 1, at 21 g g f f e e d d c c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-5: 1, at 21 i i j j k k l l m m
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-6: 1, at 10 jklm
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,6: 1, at 29 gh def
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-6: 1, at 29 hi jkl
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-6: 1, at 10 lm jk hi
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,6: 1, at 27 h fg e cd
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-6: 1, at 27 h ij k lm
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-6: 1, at 10 m l jk i h
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,6: 1, at 25 h g f e d c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-6: 1, at 24 g h i j k l
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-6: 1, at 10 m l k j j i h
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,6: 1, at 23 h g g f e d d c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-6: 1, at 23 h i i j k l l m
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-6: 1, at 10 m l l k j j i h h
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,6: 1, at 21 h h g f f e e d c c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-6: 1, at 21 h h i j j k k l m m
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-7: 1, at 10 jklm
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,7: 1, at 29 hi defg
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-7: 1, at 29 gh ijkl
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-7: 1, at 10 lm jk hi
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,7: 1, at 27 i gh ef cd
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-7: 1, at 27 g hi jk lm
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-7: 1, at 10 m kl j i gh
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,7: 1, at 25 i h g ef d c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-7: 1, at 25 g h i j k l
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-7: 1, at 10 m l k j i h g
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,7: 1, at 23 i h g f f e d c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-7: 1, at 23 g h i j k l m m
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-7: 1, at 10 m l l k j i h h g
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,7: 1, at 21 i h h g f f e d d c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-7: 1, at 21 g h h i j j k l l m
+signs StretchBlt BLACKONWHITE x 10,1 from 12,-8: 1, at 10 ijklm
+signs StretchBlt BLACKONWHITE x 30,-2 from 2,8: 1, at 29 hij defg
+signs StretchBlt BLACKONWHITE x 30,-2 from 12,-8: 1, at 29 fgh ijkl
+signs StretchBlt BLACKONWHITE x 10,3 from 12,-8: 1, at 10 lm ijk gh
+signs StretchBlt BLACKONWHITE x 30,-4 from 2,8: 1, at 27 ij gh ef cd
+signs StretchBlt BLACKONWHITE x 30,-4 from 12,-8: 1, at 27 fg hi jk lm
+signs StretchBlt BLACKONWHITE x 10,5 from 12,-8: 1, at 10 m kl ij h fg
+signs StretchBlt BLACKONWHITE x 30,-6 from 2,8: 1, at 25 j hi g f de c
+signs StretchBlt BLACKONWHITE x 30,-6 from 12,-8: 1, at 25 f gh i j kl m
+signs StretchBlt BLACKONWHITE x 10,7 from 12,-8: 1, at 10 m l k ij h g f
+signs StretchBlt BLACKONWHITE x 30,-8 from 2,8: 1, at 23 j i h g f e d c
+signs StretchBlt BLACKONWHITE x 30,-8 from 12,-8: 1, at 22 e f g h i j k l
+signs StretchBlt BLACKONWHITE x 10,9 from 12,-8: 1, at 10 m l k j i i h g f
+signs StretchBlt BLACKONWHITE x 30,-10 from 2,8: 1, at 21 j i h h g f e d d c
+signs StretchBlt BLACKONWHITE x 30,-10 from 12,-8: 1, at 21 f g h h i j k l l m
+[y] along y
+y StretchBlt BLACKONWHITE y 10,2 from 2,1: 1, at 10 c c
+y StretchBlt BLACKONWHITE y 10,3 from 2,1: 1, at 10 c c c
+y StretchBlt BLACKONWHITE y 10,4 from 2,1: 1, at 10 c c c c
+y StretchBlt BLACKONWHITE y 10,5 from 2,1: 1, at 10 c c c c c
+y StretchBlt BLACKONWHITE y 10,6 from 2,1: 1, at 10 c c c c c c
+y StretchBlt BLACKONWHITE y 10,7 from 2,1: 1, at 10 c c c c c c c
+y StretchBlt BLACKONWHITE y 10,8 from 2,1: 1, at 10 c c c c c c c c
+y StretchBlt BLACKONWHITE y 10,9 from 2,1: 1, at 10 c c c c c c c c c
+y StretchBlt BLACKONWHITE y 10,10 from 2,1: 1, at 10 c c c c c c c c c c
+y StretchBlt BLACKONWHITE y 10,1 from 2,2: 1, at 10 c
+y StretchBlt BLACKONWHITE y 10,2 from 2,2: 1, at 10 c d
+y StretchBlt BLACKONWHITE y 30,-3 from 2,2: 1, at 28 d c c
+y StretchBlt BLACKONWHITE y 30,-4 from 2,2: 1, at 27 d d c c
+y StretchBlt BLACKONWHITE y 30,-5 from 2,2: 1, at 26 d d c c c
+y StretchBlt BLACKONWHITE y 30,-6 from 2,2: 1, at 25 d d d c c c
+y StretchBlt BLACKONWHITE y 30,-7 from 2,2: 1, at 24 d d d c c c c
+y StretchBlt BLACKONWHITE y 30,-8 from 2,2: 1, at 23 d d d d c c c c
+y StretchBlt BLACKONWHITE y 30,-9 from 2,2: 1, at 22 d d d d c c c c c
+y StretchBlt BLACKONWHITE y 30,-10 from 2,2: 1, at 21 d d d d d c c c c c
+y StretchBlt BLACKONWHITE y 30,-1 from 2,3: 1, at 30 de
+y StretchBlt BLACKONWHITE y 30,-2 from 2,3: 1, at 29 e cd
+y StretchBlt BLACKONWHITE y 10,4 from 2,3: 1, at 10 c d e e
+y StretchBlt BLACKONWHITE y 10,5 from 2,3: 1, at 10 c c d e e
+y StretchBlt BLACKONWHITE y 10,6 from 2,3: 1, at 10 c c d d e e
+y StretchBlt BLACKONWHITE y 10,7 from 2,3: 1, at 10 c c d d d e e
+y StretchBlt BLACKONWHITE y 10,8 from 2,3: 1, at 10 c c c d d e e e
+y StretchBlt BLACKONWHITE y 10,9 from 2,3: 1, at 10 c c c d d d e e e
+y StretchBlt BLACKONWHITE y 10,10 from 2,3: 1, at 10 c c c d d d d e e e
+y StretchBlt BLACKONWHITE y 10,1 from 2,4: 1, at 10 cde
+y StretchBlt BLACKONWHITE y 10,2 from 2,4: 1, at 10 cd ef
+y StretchBlt BLACKONWHITE y 10,3 from 2,4: 1, at 10 c d e
+y StretchBlt BLACKONWHITE y 10,4 from 2,4: 1, at 10 c d e f
+y StretchBlt BLACKONWHITE y 30,-5 from 2,4: 1, at 26 f e d d c
+y StretchBlt BLACKONWHITE y 30,-6 from 2,4: 1, at 25 f e e d c c
+y StretchBlt BLACKONWHITE y 30,-7 from 2,4: 1, at 24 f f e d d c c
+y StretchBlt BLACKONWHITE y 30,-8 from 2,4: 1, at 23 f f e e d d c c
+y StretchBlt BLACKONWHITE y 30,-9 from 2,4: 1, at 22 f f e e d d d c c
+y StretchBlt BLACKONWHITE y 30,-10 from 2,4: 1, at 21 f f e e e d d c c c
+y StretchBlt BLACKONWHITE y 30,-1 from 2,5: 1, at 30 efg
+y StretchBlt BLACKONWHITE y 30,-2 from 2,5: 1, at 29 fg de
+y StretchBlt BLACKONWHITE y 30,-3 from 2,5: 1, at 28 g ef cd
+y StretchBlt BLACKONWHITE y 30,-4 from 2,5: 1, at 27 g f de c
+y StretchBlt BLACKONWHITE y 10,6 from 2,5: 1, at 10 c d e f g g
+y StretchBlt BLACKONWHITE y 10,7 from 2,5: 1, at 10 c d d e f f g
+y StretchBlt BLACKONWHITE y 10,8 from 2,5: 1, at 10 c c d e e f g g
+y StretchBlt BLACKONWHITE y 10,9 from 2,5: 1, at 10 c c d d e f f g g
+y StretchBlt BLACKONWHITE y 10,10 from 2,5: 1, at 10 c c d d e e f f g g
+y StretchBlt BLACKONWHITE y 10,1 from 2,6: 1, at 10 cdef
+y StretchBlt BLACKONWHITE y 10,2 from 2,6: 1, at 10 cd efg
+y StretchBlt BLACKONWHITE y 10,3 from 2,6: 1, at 10 cd ef gh
+y StretchBlt BLACKONWHITE y 10,4 from 2,6: 1, at 10 c de f gh
+y StretchBlt BLACKONWHITE y 10,5 from 2,6: 1, at 10 c d e f g
+y StretchBlt BLACKONWHITE y 10,6 from 2,6: 1, at 10 c d e f g h
+y StretchBlt BLACKONWHITE y 30,-7 from 2,6: 1, at 24 h g f e e d c
+y StretchBlt BLACKONWHITE y 30,-8 from 2,6: 1, at 23 h g g f e d d c
+y StretchBlt BLACKONWHITE y 30,-9 from 2,6: 1, at 22 h g g f e e d c c
+y StretchBlt BLACKONWHITE y 30,-10 from 2,6: 1, at 21 h h g f f e e d c c
+y StretchBlt BLACKONWHITE y 30,-1 from 2,7: 1, at 30 fghi
+y StretchBlt BLACKONWHITE y 30,-2 from 2,7: 1, at 29 hi defg
+y StretchBlt BLACKONWHITE y 30,-3 from 2,7: 1, at 28 hi fg de
+y StretchBlt BLACKONWHITE y 30,-4 from 2,7: 1, at 27 i gh ef cd
+y StretchBlt BLACKONWHITE y 30,-5 from 2,7: 1, at 26 i gh f e cd
+y StretchBlt BLACKONWHITE y 30,-6 from 2,7: 1, at 25 i h g ef d c
+y StretchBlt BLACKONWHITE y 10,8 from 2,7: 1, at 10 c d e f g h i i
+y StretchBlt BLACKONWHITE y 10,9 from 2,7: 1, at 10 c d d e f g h h i
+y StretchBlt BLACKONWHITE y 10,10 from 2,7: 1, at 10 c d d e f f g h h i
+y StretchBlt BLACKONWHITE y 10,1 from 2,8: 1, at 10 cdefg
+y StretchBlt BLACKONWHITE y 10,2 from 2,8: 1, at 10 cde fghi
+y StretchBlt BLACKONWHITE y 10,3 from 2,8: 1, at 10 cd efg hi
+y StretchBlt BLACKONWHITE y 10,4 from 2,8: 1, at 10 cd ef gh ij
+y StretchBlt BLACKONWHITE y 10,5 from 2,8: 1, at 10 c de fg h ij
+y StretchBlt BLACKONWHITE y 10,6 from 2,8: 1, at 10 c de f g hi j
+y StretchBlt BLACKONWHITE y 10,7 from 2,8: 1, at 10 c d e f g h i
+y StretchBlt BLACKONWHITE y 10,8 from 2,8: 1, at 10 c d e f g h i j
+y StretchBlt BLACKONWHITE y 30,-9 from 2,8: 1, at 22 j i h g f f e d c
+y StretchBlt BLACKONWHITE y 30,-10 from 2,8: 1, at 21 j i h h g f e d d c
+[halftone]
+halftone 2 (RGBKCMY?) to 1: 1, 7f7f00
+halftone 4 (RGBKCMY?) to 2: 1, 9f9f00 00009f
+halftone 4 (RGBKCMY?) to 1: 1, 3f3f3f
+halftone 3 (RGBKCMY?) to 2: 1, d45500 0054d4
+halftone 8 (RGBKCMY?) to 3: 1, 6f5f27 0053c3 fb9b63
+halftone 2 (RGBKCMY?) to 4: 1, ff0000 ff0000 00ff00 00ff00
+halftone 3 (RGBKCMY?) to 5: 1, ff0000 ff0000 00ff00 0000ff 0000ff
+halftone 4 (RGBKCMY?) to 4: 1, ff0000 00ff00 0000ff 000000
+[2d] a 4 x 4 block (pixel x,y is letter 4y+x)
+2d BLACKONWHITE to 2 x 2: row 10 at 10 abef cdgh; row 11 at 10 ijmn klop;
+2d BLACKONWHITE to 2 x 4: row 10 at 10 ab cd; row 11 at 10 ef gh; row 12 at 10 ij kl; row 13 at 10 mn op;
+2d BLACKONWHITE to 4 x 2: row 10 at 10 ae bf cg dh; row 11 at 10 im jn ko lp;
+2d BLACKONWHITE to 3 x 3: row 10 at 10 a b c; row 11 at 10 e f g; row 12 at 10 i j k;
+2d BLACKONWHITE to 1 x 1: row 10 at 10 abcefgijk;
+2d BLACKONWHITE to 2 x 3: row 10 at 10 ab cd; row 11 at 10 efij ghkl; row 12 at 10 mn op;
+2d BLACKONWHITE to 8 x 2: row 10 at 10 ae ae bf bf cg cg dh dh; row 11 at 10 im im jn jn ko ko lp lp;
+2d BLACKONWHITE to -2 x 2: row 10 at 19 cdgh abef; row 11 at 19 klop ijmn;
+2d BLACKONWHITE to 2 x -2: row 19 at 10 ijmn klop; row 20 at 10 abef cdgh;
+2d WHITEONBLACK to 2 x 2: row 10 at 10 abef cdgh; row 11 at 10 ijmn klop;
+2d WHITEONBLACK to 2 x 4: row 10 at 10 ab cd; row 11 at 10 ef gh; row 12 at 10 ij kl; row 13 at 10 mn op;
+2d WHITEONBLACK to 4 x 2: row 10 at 10 ae bf cg dh; row 11 at 10 im jn ko lp;
+2d WHITEONBLACK to 3 x 3: row 10 at 10 a b c; row 11 at 10 e f g; row 12 at 10 i j k;
+2d WHITEONBLACK to 1 x 1: row 10 at 10 abcefgijk;
+2d WHITEONBLACK to 2 x 3: row 10 at 10 ab cd; row 11 at 10 efij ghkl; row 12 at 10 mn op;
+2d WHITEONBLACK to 8 x 2: row 10 at 10 ae ae bf bf cg cg dh dh; row 11 at 10 im im jn jn ko ko lp lp;
+2d WHITEONBLACK to -2 x 2: row 10 at 19 cdgh abef; row 11 at 19 klop ijmn;
+2d WHITEONBLACK to 2 x -2: row 19 at 10 ijmn klop; row 20 at 10 abef cdgh;
+2d COLORONCOLOR to 2 x 2: row 10 at 10 f h; row 11 at 10 n p;
+2d COLORONCOLOR to 2 x 4: row 10 at 10 b d; row 11 at 10 f h; row 12 at 10 j l; row 13 at 10 n p;
+2d COLORONCOLOR to 4 x 2: row 10 at 10 e f g h; row 11 at 10 m n o p;
+2d COLORONCOLOR to 3 x 3: row 10 at 10 a b c; row 11 at 10 e f g; row 12 at 10 i j k;
+2d COLORONCOLOR to 1 x 1: row 10 at 10 k;
+2d COLORONCOLOR to 2 x 3: row 10 at 10 b d; row 11 at 10 j l; row 12 at 10 n p;
+2d COLORONCOLOR to 8 x 2: row 10 at 10 e e f f g g h h; row 11 at 10 m m n n o o p p;
+2d COLORONCOLOR to -2 x 2: row 10 at 19 g e; row 11 at 19 o m;
+2d COLORONCOLOR to 2 x -2: row 19 at 10 j l; row 20 at 10 b d;
+[clip]
+clip StretchBlt COLORONCOLOR x 10,5 from -6,-12: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-6 from -5,-12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-24 from -4,-12: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -4,-12: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -3,-12: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-6 from -2,-12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-24 from -1,-12: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -1,-12: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,24 from 0,-12: 1, at 32 a a
+clip StretchBlt BLACKONWHITE x 10,6 from 0,-12: 1, at 15 a
+clip StretchBlt COLORONCOLOR x 10,5 from 0,-12: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,24 from 1,-12: 1, at 30 b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 1,-12: 1, at 15 ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 1,-12: 1, at 40 a
+clip StretchBlt COLORONCOLOR x 10,24 from 2,-12: 1, at 28 c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 2,-12: 1, at 14 c ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 2,-12: 1, at 40 ab
+clip StretchBlt COLORONCOLOR x 10,24 from 3,-12: 1, at 26 d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 3,-12: 1, at 14 cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 3,-12: 1, at 39 a bc
+clip StretchBlt COLORONCOLOR x 10,24 from 4,-12: 1, at 24 e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 4,-12: 1, at 13 e cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 4,-12: 1, at 39 ab cd
+clip StretchBlt COLORONCOLOR x 10,24 from 5,-12: 1, at 22 f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 5,-12: 1, at 13 ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 5,-12: 1, at 38 a bc de
+clip StretchBlt COLORONCOLOR x 10,24 from 6,-12: 1, at 20 g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 6,-12: 1, at 12 g ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 6,-12: 1, at 38 ab cd ef
+clip StretchBlt COLORONCOLOR x 10,24 from 7,-12: 1, at 18 h h g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 7,-12: 1, at 12 gh ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 7,-12: 1, at 38 abc de fg
+clip StretchBlt COLORONCOLOR x 10,24 from 8,-12: 1, at 16 i i h h g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 8,-12: 1, at 11 i gh ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 8,-12: 1, at 37 a bcd ef gh
+clip StretchBlt COLORONCOLOR x 10,24 from 9,-12: 1, at 14 j j i i h h g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 9,-12: 1, at 11 ij gh ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 9,-12: 1, at 37 ab cde fg hi
+clip StretchBlt COLORONCOLOR x 10,24 from 10,-12: 1, at 12 k k j j i i h h g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 10,-12: 1, at 10 k ij gh ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 10,-12: 1, at 36 a bc def gh ij
+clip StretchBlt COLORONCOLOR x 10,24 from 11,-12: 1, at 10 l l k k j j i i h h g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,6 from 11,-12: 1, at 10 kl ij gh ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 11,-12: 1, at 36 ab cd efg hi jk
+clip StretchBlt COLORONCOLOR x 10,24 from 15,-12: 1, at 10 p p o o n n m m l l k k j j i i h h g g f f e e
+clip StretchBlt BLACKONWHITE x 10,6 from 15,-12: 1, at 10 op mn kl ij gh ef
+clip StretchBlt BLACKONWHITE x 40,-5 from 15,-12: 1, at 36 ef gh ijk lm no
+clip StretchBlt COLORONCOLOR x 10,24 from 16,-12: 1, at 10 p p o o n n m m l l k k j j i i h h g g f f
+clip StretchBlt BLACKONWHITE x 10,6 from 16,-12: 1, at 10 op mn kl ij gh
+clip StretchBlt BLACKONWHITE x 40,-5 from 16,-12: 1, at 36 fg hi jkl mn op
+clip StretchBlt COLORONCOLOR x 10,24 from 17,-12: 1, at 10 p p o o n n m m l l k k j j i i h h g g
+clip StretchBlt BLACKONWHITE x 10,6 from 17,-12: 1, at 10 op mn kl ij gh
+clip StretchBlt BLACKONWHITE x 40,-5 from 17,-12: 1, at 36 gh ij klm no
+clip StretchBlt COLORONCOLOR x 10,24 from 18,-12: 1, at 10 p p o o n n m m l l k k j j i i h h
+clip StretchBlt BLACKONWHITE x 10,6 from 18,-12: 1, at 10 op mn kl ij
+clip StretchBlt BLACKONWHITE x 40,-5 from 18,-12: 1, at 36 hi jk lmn op
+clip StretchBlt COLORONCOLOR x 10,24 from 19,-12: 1, at 10 p p o o n n m m l l k k j j i i
+clip StretchBlt BLACKONWHITE x 10,6 from 19,-12: 1, at 10 op mn kl ij
+clip StretchBlt BLACKONWHITE x 40,-5 from 19,-12: 1, at 36 ij kl mno
+clip StretchBlt COLORONCOLOR x 10,24 from 20,-12: 1, at 10 p p o o n n m m l l k k j j
+clip StretchBlt BLACKONWHITE x 10,6 from 20,-12: 1, at 10 op mn kl
+clip StretchBlt BLACKONWHITE x 40,-5 from 20,-12: 1, at 36 jk lm nop
+clip StretchBlt COLORONCOLOR x 10,24 from 21,-12: 1, at 10 p p o o n n m m l l k k
+clip StretchBlt BLACKONWHITE x 10,6 from 21,-12: 1, at 10 op mn kl
+clip StretchBlt BLACKONWHITE x 40,-5 from 21,-12: 1, at 36 kl mn
+clip StretchBlt COLORONCOLOR x 10,24 from 22,-12: 1, at 10 p p o o n n m m l l
+clip StretchBlt BLACKONWHITE x 10,6 from 22,-12: 1, at 10 op mn
+clip StretchBlt BLACKONWHITE x 40,-5 from 22,-12: 1, at 36 lm no
+clip StretchBlt COLORONCOLOR x 40,-16 from -6,-8: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -6,-8: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -5,-8: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-4 from -4,-8: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-16 from -3,-8: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -3,-8: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -2,-8: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-4 from -1,-8: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,16 from 0,-8: 1, at 24 a a
+clip StretchBlt BLACKONWHITE x 10,4 from 0,-8: 1, at 13 a
+clip StretchBlt BLACKONWHITE x 40,-5 from 0,-8: 1, at 40 a
+clip StretchBlt COLORONCOLOR x 10,16 from 1,-8: 1, at 22 b b a a
+clip StretchBlt BLACKONWHITE x 10,4 from 1,-8: 1, at 13 ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 1,-8: 1, at 40 ab
+clip StretchBlt COLORONCOLOR x 10,16 from 2,-8: 1, at 20 c c b b a a
+clip StretchBlt BLACKONWHITE x 10,4 from 2,-8: 1, at 12 c ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 2,-8: 1, at 39 a bc
+clip StretchBlt COLORONCOLOR x 10,16 from 3,-8: 1, at 18 d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,4 from 3,-8: 1, at 12 cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 3,-8: 1, at 38 a b cd
+clip StretchBlt COLORONCOLOR x 10,16 from 4,-8: 1, at 16 e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,4 from 4,-8: 1, at 11 e cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 4,-8: 1, at 38 ab c de
+clip StretchBlt COLORONCOLOR x 10,16 from 5,-8: 1, at 14 f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,4 from 5,-8: 1, at 11 ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 5,-8: 1, at 37 a bc d ef
+clip StretchBlt COLORONCOLOR x 10,16 from 6,-8: 1, at 12 g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,4 from 6,-8: 1, at 10 g ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 6,-8: 1, at 37 ab cd e fg
+clip StretchBlt COLORONCOLOR x 10,16 from 7,-8: 1, at 10 h h g g f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,4 from 7,-8: 1, at 10 gh ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 7,-8: 1, at 36 a bc de f gh
+clip StretchBlt COLORONCOLOR x 10,16 from 15,-8: 1, at 10 p p o o n n m m l l k k j j i i
+clip StretchBlt BLACKONWHITE x 10,4 from 15,-8: 1, at 10 op mn kl ij
+clip StretchBlt BLACKONWHITE x 40,-5 from 15,-8: 1, at 36 i jk lm n op
+clip StretchBlt COLORONCOLOR x 10,16 from 16,-8: 1, at 10 p p o o n n m m l l k k j j
+clip StretchBlt BLACKONWHITE x 10,4 from 16,-8: 1, at 10 op mn kl
+clip StretchBlt BLACKONWHITE x 40,-5 from 16,-8: 1, at 36 j kl mn o
+clip StretchBlt COLORONCOLOR x 10,16 from 17,-8: 1, at 10 p p o o n n m m l l k k
+clip StretchBlt BLACKONWHITE x 10,4 from 17,-8: 1, at 10 op mn kl
+clip StretchBlt BLACKONWHITE x 40,-5 from 17,-8: 1, at 36 k lm no p
+clip StretchBlt COLORONCOLOR x 10,16 from 18,-8: 1, at 10 p p o o n n m m l l
+clip StretchBlt BLACKONWHITE x 10,4 from 18,-8: 1, at 10 op mn
+clip StretchBlt BLACKONWHITE x 40,-5 from 18,-8: 1, at 36 l mn op
+clip StretchBlt COLORONCOLOR x 10,16 from 19,-8: 1, at 10 p p o o n n m m
+clip StretchBlt BLACKONWHITE x 10,4 from 19,-8: 1, at 10 op mn
+clip StretchBlt BLACKONWHITE x 40,-5 from 19,-8: 1, at 36 m no
+clip StretchBlt COLORONCOLOR x 10,16 from 20,-8: 1, at 10 p p o o n n
+clip StretchBlt BLACKONWHITE x 10,4 from 20,-8: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 40,-5 from 20,-8: 1, at 36 n op
+clip StretchBlt COLORONCOLOR x 10,16 from 21,-8: 1, at 10 p p o o
+clip StretchBlt BLACKONWHITE x 10,4 from 21,-8: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 40,-5 from 21,-8: 1, at 36 o
+clip StretchBlt COLORONCOLOR x 10,16 from 22,-8: 1, at 10 p p
+clip StretchBlt BLACKONWHITE x 40,-5 from 22,-8: 1, at 36 p
+clip StretchBlt COLORONCOLOR x 10,5 from -6,-6: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-3 from -5,-6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-12 from -4,-6: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -4,-6: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -3,-6: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-3 from -2,-6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-12 from -1,-6: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -1,-6: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,12 from 0,-6: 1, at 20 a a
+clip StretchBlt BLACKONWHITE x 10,3 from 0,-6: 1, at 12 a
+clip StretchBlt COLORONCOLOR x 10,12 from 1,-6: 1, at 18 b b a a
+clip StretchBlt BLACKONWHITE x 10,3 from 1,-6: 1, at 12 ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 1,-6: 1, at 40 a
+clip StretchBlt COLORONCOLOR x 10,12 from 2,-6: 1, at 16 c c b b a a
+clip StretchBlt BLACKONWHITE x 10,3 from 2,-6: 1, at 11 c ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 2,-6: 1, at 39 a b
+clip StretchBlt COLORONCOLOR x 10,12 from 3,-6: 1, at 14 d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,3 from 3,-6: 1, at 11 cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 3,-6: 1, at 38 a b c
+clip StretchBlt COLORONCOLOR x 10,12 from 4,-6: 1, at 12 e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,3 from 4,-6: 1, at 10 e cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 4,-6: 1, at 37 a b c d
+clip StretchBlt COLORONCOLOR x 10,12 from 5,-6: 1, at 10 f f e e d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,3 from 5,-6: 1, at 10 ef cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 5,-6: 1, at 36 a b c d e
+clip StretchBlt COLORONCOLOR x 10,12 from 15,-6: 1, at 10 p p o o n n m m l l k k
+clip StretchBlt BLACKONWHITE x 10,3 from 15,-6: 1, at 10 op mn kl
+clip StretchBlt BLACKONWHITE x 40,-5 from 15,-6: 1, at 36 k l m n o
+clip StretchBlt COLORONCOLOR x 10,12 from 16,-6: 1, at 10 p p o o n n m m l l
+clip StretchBlt BLACKONWHITE x 10,3 from 16,-6: 1, at 10 op mn
+clip StretchBlt BLACKONWHITE x 40,-5 from 16,-6: 1, at 36 l m n o p
+clip StretchBlt COLORONCOLOR x 10,12 from 17,-6: 1, at 10 p p o o n n m m
+clip StretchBlt BLACKONWHITE x 10,3 from 17,-6: 1, at 10 op mn
+clip StretchBlt BLACKONWHITE x 40,-5 from 17,-6: 1, at 36 m n o p
+clip StretchBlt COLORONCOLOR x 10,12 from 18,-6: 1, at 10 p p o o n n
+clip StretchBlt BLACKONWHITE x 10,3 from 18,-6: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 40,-5 from 18,-6: 1, at 36 n o p
+clip StretchBlt COLORONCOLOR x 10,12 from 19,-6: 1, at 10 p p o o
+clip StretchBlt BLACKONWHITE x 10,3 from 19,-6: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 40,-5 from 19,-6: 1, at 36 o p
+clip StretchBlt COLORONCOLOR x 10,12 from 20,-6: 1, at 10 p p
+clip StretchBlt BLACKONWHITE x 40,-5 from 20,-6: 1, at 36 p
+clip StretchBlt COLORONCOLOR x 10,5 from 21,-6: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-3 from 22,-6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-8 from -6,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -6,-4: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -5,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-2 from -4,-4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-8 from -3,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from -3,-4: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -2,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-2 from -1,-4: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,8 from 0,-4: 1, at 16 a a
+clip StretchBlt BLACKONWHITE x 10,2 from 0,-4: 1, at 11 a
+clip StretchBlt BLACKONWHITE x 40,-5 from 0,-4: 1, at 39 a a
+clip StretchBlt COLORONCOLOR x 10,8 from 1,-4: 1, at 14 b b a a
+clip StretchBlt BLACKONWHITE x 10,2 from 1,-4: 1, at 11 ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 1,-4: 1, at 38 a b b
+clip StretchBlt COLORONCOLOR x 10,8 from 2,-4: 1, at 12 c c b b a a
+clip StretchBlt BLACKONWHITE x 10,2 from 2,-4: 1, at 10 c ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 2,-4: 1, at 37 a b c c
+clip StretchBlt COLORONCOLOR x 10,8 from 3,-4: 1, at 10 d d c c b b a a
+clip StretchBlt BLACKONWHITE x 10,2 from 3,-4: 1, at 10 cd ab
+clip StretchBlt BLACKONWHITE x 40,-5 from 3,-4: 1, at 36 a b c d d
+clip StretchBlt COLORONCOLOR x 10,8 from 4,-4: 1, at 10 e e d d c c b b
+clip StretchBlt BLACKONWHITE x 10,2 from 4,-4: 1, at 10 de bc
+clip StretchBlt BLACKONWHITE x 40,-5 from 4,-4: 1, at 36 b c d e e
+clip StretchBlt COLORONCOLOR x 10,8 from 15,-4: 1, at 10 p p o o n n m m
+clip StretchBlt BLACKONWHITE x 10,2 from 15,-4: 1, at 10 op mn
+clip StretchBlt BLACKONWHITE x 40,-5 from 15,-4: 1, at 36 m n o p p
+clip StretchBlt COLORONCOLOR x 10,8 from 16,-4: 1, at 10 p p o o n n
+clip StretchBlt BLACKONWHITE x 10,2 from 16,-4: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 40,-5 from 16,-4: 1, at 36 n o p
+clip StretchBlt COLORONCOLOR x 10,8 from 17,-4: 1, at 10 p p o o
+clip StretchBlt BLACKONWHITE x 10,2 from 17,-4: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 40,-5 from 17,-4: 1, at 36 o p
+clip StretchBlt COLORONCOLOR x 10,8 from 18,-4: 1, at 10 p p
+clip StretchBlt BLACKONWHITE x 40,-2 from 18,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from 18,-4: 1, at 36 p
+clip StretchBlt COLORONCOLOR x 40,-8 from 19,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from 19,-4: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from 20,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-2 from 21,-4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-8 from 22,-4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from 22,-4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-3 from -5,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,3 from -4,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-6 from -3,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,6 from -2,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -1,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,6 from 0,-3: 1, at 14 a a
+clip StretchBlt BLACKONWHITE x 40,-5 from 0,-3: 1, at 39 a a
+clip StretchBlt COLORONCOLOR x 10,6 from 1,-3: 1, at 12 b b a a
+clip StretchBlt BLACKONWHITE x 40,-5 from 1,-3: 1, at 38 a b b
+clip StretchBlt COLORONCOLOR x 10,6 from 2,-3: 1, at 10 c c b b a a
+clip StretchBlt BLACKONWHITE x 40,-5 from 2,-3: 1, at 36 a a b c c
+clip StretchBlt COLORONCOLOR x 10,6 from 4,-3: 1, at 10 e e d d c c
+clip StretchBlt BLACKONWHITE x 40,-5 from 4,-3: 1, at 36 c c d e e
+clip StretchBlt COLORONCOLOR x 10,6 from 15,-3: 1, at 10 p p o o n n
+clip StretchBlt BLACKONWHITE x 40,-5 from 15,-3: 1, at 36 n n o p p
+clip StretchBlt COLORONCOLOR x 10,6 from 16,-3: 1, at 10 p p o o
+clip StretchBlt BLACKONWHITE x 40,-5 from 16,-3: 1, at 36 o o p
+clip StretchBlt COLORONCOLOR x 10,6 from 17,-3: 1, at 10 p p
+clip StretchBlt BLACKONWHITE x 40,-5 from 17,-3: 1, at 36 p p
+clip StretchBlt COLORONCOLOR x 10,6 from 18,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from 19,-3: 1, nothing
+clip StretchBlt BLACKONWHITE x 10,5 from 20,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 21,-3: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from 22,-3: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-2 from -5,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from -4,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-2 from -2,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from -1,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,2 from 0,-1: 1, at 10 a a
+clip StretchBlt COLORONCOLOR x 10,1 from 4,-1: 1, at 10 e
+clip StretchBlt COLORONCOLOR x 40,-5 from 4,-1: 1, at 36 e e e e e
+clip StretchBlt COLORONCOLOR x 10,2 from 15,-1: 1, at 10 p p
+clip StretchBlt COLORONCOLOR x 40,-2 from 17,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 18,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-2 from 20,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 21,-1: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,2 from -6,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from -5,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,2 from -3,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from -2,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-2 from 4,1: 1, at 39 e e
+clip StretchBlt COLORONCOLOR x 40,-1 from 15,1: 1, at 40 p
+clip StretchBlt COLORONCOLOR x 40,-5 from 15,1: 1, at 36 p p p p p
+clip StretchBlt COLORONCOLOR x 10,2 from 17,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 18,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,2 from 20,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 21,1: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,6 from -6,3: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-6 from -5,3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from -4,3: 1, nothing
+clip StretchBlt BLACKONWHITE x 10,5 from -3,3: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-3 from -2,3: 1, at 40 a
+clip StretchBlt BLACKONWHITE x 10,5 from -2,3: 1, at 13 a a
+clip StretchBlt COLORONCOLOR x 40,-3 from -1,3: 1, at 39 b a
+clip StretchBlt BLACKONWHITE x 10,5 from -1,3: 1, at 12 a b b
+clip StretchBlt COLORONCOLOR x 40,-3 from 4,3: 1, at 38 g f e
+clip StretchBlt BLACKONWHITE x 10,5 from 4,3: 1, at 10 e e f g g
+clip StretchBlt COLORONCOLOR x 40,-3 from 13,3: 1, at 38 p o n
+clip StretchBlt BLACKONWHITE x 10,5 from 13,3: 1, at 10 n n o p p
+clip StretchBlt COLORONCOLOR x 40,-3 from 14,3: 1, at 38 p o
+clip StretchBlt BLACKONWHITE x 10,5 from 14,3: 1, at 10 o o p
+clip StretchBlt COLORONCOLOR x 40,-3 from 15,3: 1, at 38 p
+clip StretchBlt BLACKONWHITE x 10,5 from 15,3: 1, at 10 p p
+clip StretchBlt COLORONCOLOR x 40,-6 from 16,3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,5 from 17,3: 1, nothing
+clip StretchBlt BLACKONWHITE x 10,5 from 18,3: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 19,3: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-5 from 20,3: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,3 from 22,3: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-4 from -6,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from -6,4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-2 from -5,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,2 from -4,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-4 from -3,4: 1, at 40 a
+clip StretchBlt BLACKONWHITE x 10,2 from -3,4: 1, at 11 a
+clip StretchBlt BLACKONWHITE x 10,5 from -3,4: 1, at 13 a a
+clip StretchBlt COLORONCOLOR x 40,-4 from -2,4: 1, at 39 b a
+clip StretchBlt BLACKONWHITE x 10,2 from -2,4: 1, at 11 ab
+clip StretchBlt BLACKONWHITE x 10,5 from -2,4: 1, at 12 a b b
+clip StretchBlt COLORONCOLOR x 40,-4 from -1,4: 1, at 38 c b a
+clip StretchBlt BLACKONWHITE x 10,2 from -1,4: 1, at 10 a bc
+clip StretchBlt BLACKONWHITE x 10,5 from -1,4: 1, at 11 a b c c
+clip StretchBlt COLORONCOLOR x 40,-4 from 4,4: 1, at 37 h g f e
+clip StretchBlt BLACKONWHITE x 10,2 from 4,4: 1, at 10 ef gh
+clip StretchBlt BLACKONWHITE x 10,5 from 4,4: 1, at 10 e f g h h
+clip StretchBlt COLORONCOLOR x 40,-4 from 12,4: 1, at 37 p o n m
+clip StretchBlt BLACKONWHITE x 10,2 from 12,4: 1, at 10 mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 12,4: 1, at 10 m n o p p
+clip StretchBlt COLORONCOLOR x 40,-4 from 13,4: 1, at 37 p o n
+clip StretchBlt BLACKONWHITE x 10,2 from 13,4: 1, at 10 no
+clip StretchBlt BLACKONWHITE x 10,5 from 13,4: 1, at 10 n o p
+clip StretchBlt COLORONCOLOR x 40,-4 from 14,4: 1, at 37 p o
+clip StretchBlt BLACKONWHITE x 10,2 from 14,4: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 10,5 from 14,4: 1, at 10 o p
+clip StretchBlt COLORONCOLOR x 40,-4 from 15,4: 1, at 37 p
+clip StretchBlt BLACKONWHITE x 40,-2 from 15,4: 1, nothing
+clip StretchBlt BLACKONWHITE x 10,5 from 15,4: 1, at 10 p
+clip StretchBlt COLORONCOLOR x 10,2 from 16,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-4 from 17,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 17,4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-2 from 18,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,2 from 19,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-4 from 20,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 20,4: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-2 from 21,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,2 from 22,4: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-6 from -6,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from -6,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-6 from -5,6: 1, at 40 a
+clip StretchBlt BLACKONWHITE x 10,3 from -5,6: 1, at 12 a
+clip StretchBlt COLORONCOLOR x 40,-6 from -4,6: 1, at 39 b a
+clip StretchBlt BLACKONWHITE x 10,3 from -4,6: 1, at 12 ab
+clip StretchBlt BLACKONWHITE x 10,5 from -4,6: 1, at 14 a
+clip StretchBlt COLORONCOLOR x 40,-6 from -3,6: 1, at 38 c b a
+clip StretchBlt BLACKONWHITE x 10,3 from -3,6: 1, at 11 a bc
+clip StretchBlt BLACKONWHITE x 10,5 from -3,6: 1, at 13 a b
+clip StretchBlt COLORONCOLOR x 40,-6 from -2,6: 1, at 37 d c b a
+clip StretchBlt BLACKONWHITE x 10,3 from -2,6: 1, at 11 ab cd
+clip StretchBlt BLACKONWHITE x 10,5 from -2,6: 1, at 12 a b c
+clip StretchBlt COLORONCOLOR x 40,-6 from -1,6: 1, at 36 e d c b a
+clip StretchBlt BLACKONWHITE x 10,3 from -1,6: 1, at 10 a bc de
+clip StretchBlt BLACKONWHITE x 10,5 from -1,6: 1, at 11 a b c d
+clip StretchBlt COLORONCOLOR x 40,-6 from 4,6: 1, at 35 j i h g f e
+clip StretchBlt BLACKONWHITE x 10,3 from 4,6: 1, at 10 ef gh ij
+clip StretchBlt BLACKONWHITE x 10,5 from 4,6: 1, at 10 e f g h i
+clip StretchBlt COLORONCOLOR x 40,-6 from 10,6: 1, at 35 p o n m l k
+clip StretchBlt BLACKONWHITE x 10,3 from 10,6: 1, at 10 kl mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 10,6: 1, at 10 k l m n o
+clip StretchBlt COLORONCOLOR x 40,-6 from 11,6: 1, at 35 p o n m l
+clip StretchBlt BLACKONWHITE x 10,3 from 11,6: 1, at 10 lm no
+clip StretchBlt BLACKONWHITE x 10,5 from 11,6: 1, at 10 l m n o p
+clip StretchBlt COLORONCOLOR x 40,-6 from 12,6: 1, at 35 p o n m
+clip StretchBlt BLACKONWHITE x 10,3 from 12,6: 1, at 10 mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 12,6: 1, at 10 m n o p
+clip StretchBlt COLORONCOLOR x 40,-6 from 13,6: 1, at 35 p o n
+clip StretchBlt BLACKONWHITE x 10,3 from 13,6: 1, at 10 no
+clip StretchBlt BLACKONWHITE x 10,5 from 13,6: 1, at 10 n o p
+clip StretchBlt COLORONCOLOR x 40,-6 from 14,6: 1, at 35 p o
+clip StretchBlt BLACKONWHITE x 10,3 from 14,6: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 10,5 from 14,6: 1, at 10 o p
+clip StretchBlt COLORONCOLOR x 40,-6 from 15,6: 1, at 35 p
+clip StretchBlt BLACKONWHITE x 10,5 from 15,6: 1, at 10 p
+clip StretchBlt BLACKONWHITE x 40,-3 from 16,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,3 from 17,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-6 from 18,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 18,6: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-3 from 19,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,3 from 20,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-6 from 21,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 21,6: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-3 from 22,6: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-8 from -6,8: 1, at 39 b a
+clip StretchBlt BLACKONWHITE x 10,4 from -6,8: 1, at 13 ab
+clip StretchBlt BLACKONWHITE x 10,5 from -6,8: 1, at 14 ab
+clip StretchBlt COLORONCOLOR x 40,-8 from -5,8: 1, at 38 c b a
+clip StretchBlt BLACKONWHITE x 10,4 from -5,8: 1, at 12 a bc
+clip StretchBlt BLACKONWHITE x 10,5 from -5,8: 1, at 13 a bc
+clip StretchBlt COLORONCOLOR x 40,-8 from -4,8: 1, at 37 d c b a
+clip StretchBlt BLACKONWHITE x 10,4 from -4,8: 1, at 12 ab cd
+clip StretchBlt BLACKONWHITE x 10,5 from -4,8: 1, at 12 a b cd
+clip StretchBlt COLORONCOLOR x 40,-8 from -3,8: 1, at 36 e d c b a
+clip StretchBlt BLACKONWHITE x 10,4 from -3,8: 1, at 11 a bc de
+clip StretchBlt BLACKONWHITE x 10,5 from -3,8: 1, at 12 ab c de
+clip StretchBlt COLORONCOLOR x 40,-8 from -2,8: 1, at 35 f e d c b a
+clip StretchBlt BLACKONWHITE x 10,4 from -2,8: 1, at 11 ab cd ef
+clip StretchBlt BLACKONWHITE x 10,5 from -2,8: 1, at 11 a bc d ef
+clip StretchBlt COLORONCOLOR x 40,-8 from -1,8: 1, at 34 g f e d c b a
+clip StretchBlt BLACKONWHITE x 10,4 from -1,8: 1, at 10 a bc de fg
+clip StretchBlt BLACKONWHITE x 10,5 from -1,8: 1, at 11 ab cd e fg
+clip StretchBlt COLORONCOLOR x 40,-8 from 4,8: 1, at 33 l k j i h g f e
+clip StretchBlt BLACKONWHITE x 10,4 from 4,8: 1, at 10 ef gh ij kl
+clip StretchBlt BLACKONWHITE x 10,5 from 4,8: 1, at 10 e fg hi j kl
+clip StretchBlt COLORONCOLOR x 40,-8 from 8,8: 1, at 33 p o n m l k j i
+clip StretchBlt BLACKONWHITE x 10,4 from 8,8: 1, at 10 ij kl mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 8,8: 1, at 10 i jk lm n op
+clip StretchBlt COLORONCOLOR x 40,-8 from 9,8: 1, at 33 p o n m l k j
+clip StretchBlt BLACKONWHITE x 10,4 from 9,8: 1, at 10 jk lm no
+clip StretchBlt BLACKONWHITE x 10,5 from 9,8: 1, at 10 j kl mn o
+clip StretchBlt COLORONCOLOR x 40,-8 from 10,8: 1, at 33 p o n m l k
+clip StretchBlt BLACKONWHITE x 10,4 from 10,8: 1, at 10 kl mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 10,8: 1, at 10 k lm no p
+clip StretchBlt COLORONCOLOR x 40,-8 from 11,8: 1, at 33 p o n m l
+clip StretchBlt BLACKONWHITE x 10,4 from 11,8: 1, at 10 lm no
+clip StretchBlt BLACKONWHITE x 10,5 from 11,8: 1, at 10 l mn op
+clip StretchBlt COLORONCOLOR x 40,-8 from 12,8: 1, at 33 p o n m
+clip StretchBlt BLACKONWHITE x 10,4 from 12,8: 1, at 10 mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 12,8: 1, at 10 m no
+clip StretchBlt COLORONCOLOR x 40,-8 from 13,8: 1, at 33 p o n
+clip StretchBlt BLACKONWHITE x 10,4 from 13,8: 1, at 10 no
+clip StretchBlt BLACKONWHITE x 10,5 from 13,8: 1, at 10 n op
+clip StretchBlt COLORONCOLOR x 40,-8 from 14,8: 1, at 33 p o
+clip StretchBlt BLACKONWHITE x 10,4 from 14,8: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 10,5 from 14,8: 1, at 10 o
+clip StretchBlt COLORONCOLOR x 40,-8 from 15,8: 1, at 33 p
+clip StretchBlt BLACKONWHITE x 40,-4 from 15,8: 1, nothing
+clip StretchBlt BLACKONWHITE x 10,5 from 15,8: 1, at 10 p
+clip StretchBlt COLORONCOLOR x 10,4 from 16,8: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-8 from 17,8: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 17,8: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-4 from 18,8: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,4 from 19,8: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-8 from 20,8: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 20,8: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-4 from 21,8: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,4 from 22,8: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-12 from -6,12: 1, at 35 f e d c b a
+clip StretchBlt BLACKONWHITE x 10,6 from -6,12: 1, at 13 ab cd ef
+clip StretchBlt BLACKONWHITE x 10,5 from -6,12: 1, at 12 a bc de
+clip StretchBlt COLORONCOLOR x 40,-12 from -5,12: 1, at 34 g f e d c b a
+clip StretchBlt BLACKONWHITE x 10,6 from -5,12: 1, at 12 a bc de fg
+clip StretchBlt BLACKONWHITE x 10,5 from -5,12: 1, at 12 ab cd ef
+clip StretchBlt COLORONCOLOR x 40,-12 from -4,12: 1, at 33 h g f e d c b a
+clip StretchBlt BLACKONWHITE x 10,6 from -4,12: 1, at 12 ab cd ef gh
+clip StretchBlt BLACKONWHITE x 10,5 from -4,12: 1, at 12 abc de fg
+clip StretchBlt COLORONCOLOR x 40,-12 from -3,12: 1, at 32 i h g f e d c b a
+clip StretchBlt BLACKONWHITE x 10,6 from -3,12: 1, at 11 a bc de fg hi
+clip StretchBlt BLACKONWHITE x 10,5 from -3,12: 1, at 11 a bcd ef gh
+clip StretchBlt COLORONCOLOR x 40,-12 from -2,12: 1, at 31 j i h g f e d c b a
+clip StretchBlt BLACKONWHITE x 10,6 from -2,12: 1, at 11 ab cd ef gh ij
+clip StretchBlt BLACKONWHITE x 10,5 from -2,12: 1, at 11 ab cde fg hi
+clip StretchBlt COLORONCOLOR x 40,-12 from -1,12: 1, at 30 k j i h g f e d c b a
+clip StretchBlt BLACKONWHITE x 10,6 from -1,12: 1, at 10 a bc de fg hi jk
+clip StretchBlt BLACKONWHITE x 10,5 from -1,12: 1, at 10 a bc def gh ij
+clip StretchBlt COLORONCOLOR x 40,-12 from 4,12: 1, at 29 p o n m l k j i h g f e
+clip StretchBlt BLACKONWHITE x 10,6 from 4,12: 1, at 10 ef gh ij kl mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 4,12: 1, at 10 ef gh ijk lm no
+clip StretchBlt COLORONCOLOR x 40,-12 from 5,12: 1, at 29 p o n m l k j i h g f
+clip StretchBlt BLACKONWHITE x 10,6 from 5,12: 1, at 10 fg hi jk lm no
+clip StretchBlt BLACKONWHITE x 10,5 from 5,12: 1, at 10 fg hi jkl mn op
+clip StretchBlt COLORONCOLOR x 40,-12 from 6,12: 1, at 29 p o n m l k j i h g
+clip StretchBlt BLACKONWHITE x 10,6 from 6,12: 1, at 10 gh ij kl mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 6,12: 1, at 10 gh ij klm no
+clip StretchBlt COLORONCOLOR x 40,-12 from 7,12: 1, at 29 p o n m l k j i h
+clip StretchBlt BLACKONWHITE x 10,6 from 7,12: 1, at 10 hi jk lm no
+clip StretchBlt BLACKONWHITE x 10,5 from 7,12: 1, at 10 hi jk lmn op
+clip StretchBlt COLORONCOLOR x 40,-12 from 8,12: 1, at 29 p o n m l k j i
+clip StretchBlt BLACKONWHITE x 10,6 from 8,12: 1, at 10 ij kl mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 8,12: 1, at 10 ij kl mno
+clip StretchBlt COLORONCOLOR x 40,-12 from 9,12: 1, at 29 p o n m l k j
+clip StretchBlt BLACKONWHITE x 10,6 from 9,12: 1, at 10 jk lm no
+clip StretchBlt BLACKONWHITE x 10,5 from 9,12: 1, at 10 jk lm nop
+clip StretchBlt COLORONCOLOR x 40,-12 from 10,12: 1, at 29 p o n m l k
+clip StretchBlt BLACKONWHITE x 10,6 from 10,12: 1, at 10 kl mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 10,12: 1, at 10 kl mn
+clip StretchBlt COLORONCOLOR x 40,-12 from 11,12: 1, at 29 p o n m l
+clip StretchBlt BLACKONWHITE x 10,6 from 11,12: 1, at 10 lm no
+clip StretchBlt BLACKONWHITE x 10,5 from 11,12: 1, at 10 lm no
+clip StretchBlt COLORONCOLOR x 40,-12 from 12,12: 1, at 29 p o n m
+clip StretchBlt BLACKONWHITE x 10,6 from 12,12: 1, at 10 mn op
+clip StretchBlt BLACKONWHITE x 10,5 from 12,12: 1, at 10 mn op
+clip StretchBlt COLORONCOLOR x 40,-12 from 13,12: 1, at 29 p o n
+clip StretchBlt BLACKONWHITE x 10,6 from 13,12: 1, at 10 no
+clip StretchBlt BLACKONWHITE x 10,5 from 13,12: 1, at 10 no
+clip StretchBlt COLORONCOLOR x 40,-12 from 14,12: 1, at 29 p o
+clip StretchBlt BLACKONWHITE x 10,6 from 14,12: 1, at 10 op
+clip StretchBlt BLACKONWHITE x 10,5 from 14,12: 1, at 10 op
+clip StretchBlt COLORONCOLOR x 40,-12 from 15,12: 1, at 29 p
+clip StretchBlt COLORONCOLOR x 10,6 from 15,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-12 from 16,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 16,12: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-6 from 17,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,6 from 18,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-12 from 19,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 19,12: 1, nothing
+clip StretchBlt BLACKONWHITE x 40,-6 from 20,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 10,6 from 21,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-12 from 22,12: 1, nothing
+clip StretchBlt COLORONCOLOR x 40,-5 from 22,12: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-24 from -5,-12: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,-12 from -3,-12: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,24 from 1,-12: 1, at 30 b b a a
+clip StretchBlt COLORONCOLOR y 40,-24 from 3,-12: 1, at 33 a a b b c c d d
+clip StretchBlt COLORONCOLOR y 10,-12 from 5,-12: 1, at 5 a b c d e
+clip StretchBlt COLORONCOLOR y 10,24 from 9,-12: 1, at 14 j j i i h h g g f f e e d d c c b b a a
+clip StretchBlt COLORONCOLOR y 40,-24 from 11,-12: 1, at 17 a a b b c c d d e e f f g g h h i i j j k k l l
+clip StretchBlt COLORONCOLOR y 10,-12 from 15,-12: 1, at 0 f g h i j k l m n o
+clip StretchBlt COLORONCOLOR y 10,24 from 19,-12: 1, at 10 p p o o n n m m l l k k j j i i
+clip StretchBlt COLORONCOLOR y 40,-24 from 21,-12: 1, at 17 k k l l m m n n o o p p
+clip StretchBlt COLORONCOLOR y 10,-8 from -5,-8: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,16 from -1,-8: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-16 from 1,-8: 1, at 37 a a b b
+clip StretchBlt COLORONCOLOR y 10,-8 from 3,-8: 1, at 7 a b c
+clip StretchBlt COLORONCOLOR y 10,16 from 7,-8: 1, at 10 h h g g f f e e d d c c b b a a
+clip StretchBlt COLORONCOLOR y 40,-16 from 15,-8: 1, at 25 i i j j k k l l m m n n o o p p
+clip StretchBlt COLORONCOLOR y 10,-8 from 17,-8: 1, at 2 j k l m n o p
+clip StretchBlt COLORONCOLOR y 10,16 from 21,-8: 1, at 10 p p o o
+clip StretchBlt COLORONCOLOR y 40,-12 from -5,-6: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,-6 from -3,-6: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,12 from 1,-6: 1, at 18 b b a a
+clip StretchBlt COLORONCOLOR y 40,-12 from 3,-6: 1, at 33 a a b b c c d d
+clip StretchBlt COLORONCOLOR y 10,-6 from 5,-6: 1, at 5 a b c d e
+clip StretchBlt COLORONCOLOR y 10,12 from 17,-6: 1, at 10 p p o o n n m m
+clip StretchBlt COLORONCOLOR y 40,-12 from 19,-6: 1, at 29 o o p p
+clip StretchBlt COLORONCOLOR y 10,-6 from 21,-6: 1, at 4 p
+clip StretchBlt COLORONCOLOR y 10,8 from -3,-4: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-8 from -1,-4: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,-4 from 1,-4: 1, at 9 a
+clip StretchBlt COLORONCOLOR y 10,8 from 15,-4: 1, at 10 p p o o n n m m
+clip StretchBlt COLORONCOLOR y 40,-8 from 17,-4: 1, at 33 o o p p
+clip StretchBlt COLORONCOLOR y 10,-4 from 19,-4: 1, at 6 p
+clip StretchBlt COLORONCOLOR y 10,6 from -5,-3: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-6 from -3,-3: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,-3 from -1,-3: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,6 from 15,-3: 1, at 10 p p o o n n
+clip StretchBlt COLORONCOLOR y 40,-6 from 17,-3: 1, at 35 p p
+clip StretchBlt COLORONCOLOR y 10,-3 from 19,-3: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,2 from -5,-1: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-2 from -3,-1: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,-1 from -1,-1: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,2 from 17,-1: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-2 from 19,-1: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,-1 from 21,-1: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,2 from -3,1: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-2 from -1,1: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,1 from 15,1: 1, at 10 p
+clip StretchBlt COLORONCOLOR y 10,2 from 19,1: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-2 from 21,1: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,3 from -5,3: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,6 from -1,3: 1, at 12 a a b b
+clip StretchBlt COLORONCOLOR y 40,-6 from 13,3: 1, at 35 p p o o n n
+clip StretchBlt COLORONCOLOR y 10,3 from 15,3: 1, at 10 p
+clip StretchBlt COLORONCOLOR y 10,6 from 19,3: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-6 from 21,3: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,4 from -5,4: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,8 from -1,4: 1, at 12 a a b b c c
+clip StretchBlt COLORONCOLOR y 40,-8 from 13,4: 1, at 33 p p o o n n
+clip StretchBlt COLORONCOLOR y 10,4 from 15,4: 1, at 10 p
+clip StretchBlt COLORONCOLOR y 10,8 from 19,4: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-8 from 21,4: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,6 from -5,6: 1, at 15 a
+clip StretchBlt COLORONCOLOR y 10,12 from -1,6: 1, at 12 a a b b c c d d e e
+clip StretchBlt COLORONCOLOR y 40,-12 from 11,6: 1, at 29 p p o o n n m m l l
+clip StretchBlt COLORONCOLOR y 10,6 from 13,6: 1, at 10 n o p
+clip StretchBlt COLORONCOLOR y 10,12 from 17,6: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-12 from 19,6: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,6 from 21,6: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,16 from -3,8: 1, at 16 a a b b c c d d e e
+clip StretchBlt COLORONCOLOR y 40,-16 from -1,8: 1, at 27 g g f f e e d d c c b b a a
+clip StretchBlt COLORONCOLOR y 10,8 from 9,8: 1, at 10 j k l m n o p
+clip StretchBlt COLORONCOLOR y 10,16 from 13,8: 1, at 10 n n o o p p
+clip StretchBlt COLORONCOLOR y 40,-16 from 15,8: 1, at 25 p p
+clip StretchBlt COLORONCOLOR y 10,8 from 17,8: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,16 from 21,8: 1, nothing
+clip StretchBlt COLORONCOLOR y 40,-24 from -5,12: 1, at 27 g g f f e e d d c c b b a a
+clip StretchBlt COLORONCOLOR y 10,12 from -3,12: 1, at 13 a b c d e f g h i
+clip StretchBlt COLORONCOLOR y 10,24 from 5,12: 1, at 10 f f g g h h i i j j k k l l m m n n o o p p
+clip StretchBlt COLORONCOLOR y 40,-24 from 7,12: 1, at 17 p p o o n n m m l l k k j j i i h h
+clip StretchBlt COLORONCOLOR y 10,12 from 9,12: 1, at 10 j k l m n o p
+clip StretchBlt COLORONCOLOR y 10,24 from 13,12: 1, at 10 n n o o p p
+clip StretchBlt COLORONCOLOR y 40,-24 from 15,12: 1, at 17 p p
+clip StretchBlt COLORONCOLOR y 10,12 from 17,12: 1, nothing
+clip StretchBlt COLORONCOLOR y 10,24 from 21,12: 1, nothing
+clip StretchDIBits COLORONCOLOR x 40,-24 from -2,-12: 0, nothing
+clip StretchDIBits COLORONCOLOR x 10,24 from 4,-12: 1, at 24 e e d d c c b b a a
+clip StretchDIBits COLORONCOLOR x 40,-24 from 7,-12: 1, at 25 a a b b c c d d e e f f g g h h
+clip StretchDIBits COLORONCOLOR x 10,-12 from 10,-12: 1, at 0 a b c d e f g h i j k
+clip StretchDIBits COLORONCOLOR x 10,24 from 19,-12: 1, at 10 p p o o n n m m l l k k j j i i
+clip StretchDIBits COLORONCOLOR x 10,16 from 4,-8: 1, at 16 e e d d c c b b a a
+clip StretchDIBits COLORONCOLOR x 40,-16 from 7,-8: 1, at 25 a a b b c c d d e e f f g g h h
+clip StretchDIBits COLORONCOLOR x 10,-8 from 16,-8: 1, at 3 j k l m n o p
+clip StretchDIBits COLORONCOLOR x 40,-12 from -2,-6: 0, nothing
+clip StretchDIBits COLORONCOLOR x 10,-6 from 1,-6: 1, at 9 a b
+clip StretchDIBits COLORONCOLOR x 10,12 from 16,-6: 1, at 10 p p o o n n m m l l
+clip StretchDIBits COLORONCOLOR x 40,-12 from 19,-6: 1, at 29 o o p p
+clip StretchDIBits COLORONCOLOR x 40,-8 from -2,-4: 0, nothing
+clip StretchDIBits COLORONCOLOR x 10,8 from 1,-4: 1, at 14 b b a a
+clip StretchDIBits COLORONCOLOR x 40,-8 from 16,-4: 1, at 33 n n o o p p
+clip StretchDIBits COLORONCOLOR x 40,-8 from 19,-4: 0, nothing
+clip StretchDIBits COLORONCOLOR x 40,-6 from 1,-3: 1, at 37 a a b b
+clip StretchDIBits COLORONCOLOR x 10,-3 from 16,-3: 1, at 8 o p
+clip StretchDIBits COLORONCOLOR x 40,-2 from -5,-1: 0, nothing
+clip StretchDIBits COLORONCOLOR x 40,-2 from 19,-1: 0, nothing
+clip StretchDIBits COLORONCOLOR x 40,-2 from 16,1: 0, nothing
+clip StretchDIBits COLORONCOLOR x 40,-6 from -2,3: 1, at 39 a a
+clip StretchDIBits COLORONCOLOR x 10,3 from 13,3: 1, at 10 n o p
+clip StretchDIBits COLORONCOLOR x 40,-6 from 19,3: 0, nothing
+clip StretchDIBits COLORONCOLOR x 10,4 from -2,4: 1, at 12 a b
+clip StretchDIBits COLORONCOLOR x 10,6 from -5,6: 1, at 15 a
+clip StretchDIBits COLORONCOLOR x 10,12 from 10,6: 1, at 10 k k l l m m n n o o p p
+clip StretchDIBits COLORONCOLOR x 40,-12 from 13,6: 1, at 29 p p o o n n
+clip StretchDIBits COLORONCOLOR x 10,16 from -5,8: 1, at 20 a a b b c c
+clip StretchDIBits COLORONCOLOR x 40,-16 from -2,8: 1, at 29 f f e e d d c c b b a a
+clip StretchDIBits COLORONCOLOR x 10,8 from 10,8: 1, at 10 k l m n o p
+clip StretchDIBits COLORONCOLOR x 10,12 from -5,12: 1, at 15 a b c d e f g
+clip StretchDIBits COLORONCOLOR x 10,24 from 4,12: 1, at 10 e e f f g g h h i i j j k k l l m m n n o o p p
+clip StretchDIBits COLORONCOLOR x 40,-24 from 7,12: 1, at 17 p p o o n n m m l l k k j j i i h h
+clip StretchDIBits COLORONCOLOR x 10,12 from 10,12: 1, at 10 k l m n o p
+clip StretchDIBits COLORONCOLOR x 40,-24 from 16,12: 0, nothing
+clip StretchBlt BLACKONWHITE x 10,1 from 12,-2: 1, at 10 lm
+clip StretchBlt BLACKONWHITE x 10,2 from 2,3: 1, at 10 c d
+clip StretchBlt BLACKONWHITE x 30,-1 from 2,4: 1, at 30 def
+clip StretchBlt BLACKONWHITE x 10,2 from 12,-4: 1, at 10 lm jk
+clip StretchBlt BLACKONWHITE x 10,1 from 2,5: 1, at 10 cde
+clip StretchBlt BLACKONWHITE x 30,-2 from 2,5: 1, at 29 fg de
+clip StretchBlt BLACKONWHITE x 10,3 from 12,-5: 1, at 10 m kl ij
+clip StretchBlt BLACKONWHITE x 10,1 from 2,6: 1, at 10 cdef
+clip StretchBlt BLACKONWHITE x 30,-2 from 2,6: 1, at 29 gh def
+clip StretchBlt BLACKONWHITE x 10,3 from 12,-6: 1, at 10 lm jk hi
+clip StretchBlt BLACKONWHITE x 10,5 from 2,6: 1, at 10 c d e f g
+clip StretchBlt BLACKONWHITE x 30,-1 from 2,7: 1, at 30 fghi
+clip StretchBlt BLACKONWHITE x 10,2 from 12,-7: 1, at 10 lm hijk
+clip StretchBlt BLACKONWHITE x 10,4 from 2,7: 1, at 10 c de fg hi
+clip StretchBlt BLACKONWHITE x 30,-5 from 2,7: 1, at 26 i gh f e cd
+clip StretchBlt BLACKONWHITE x 10,6 from 12,-7: 1, at 10 m l k ij h g
+clip StretchBlt BLACKONWHITE x 10,2 from 2,8: 1, at 10 cde fghi
+clip StretchBlt BLACKONWHITE x 30,-3 from 2,8: 1, at 28 ij fgh de
+clip StretchBlt BLACKONWHITE x 10,4 from 12,-8: 1, at 10 lm jk hi fg
+clip StretchBlt BLACKONWHITE x 10,6 from 2,8: 1, at 10 c de f g hi j
+clip StretchBlt BLACKONWHITE x 30,-7 from 2,8: 1, at 24 j i h fg e d c
+[clip-mirrored]
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from -4,-12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from -2,-12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from -1,-12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 0,-12: 1, at 52 a a
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 2,-12: 1, at 48 a a b b c c
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 2,-12: 1, at 27 b
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 4,-12: 1, at 44 a a b b c c d d e e
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 4,-12: 1, at 26 d b
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 6,-12: 1, at 40 a a b b c c d d e e f f g g
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 6,-12: 1, at 25 f d b
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 8,-12: 1, at 36 a a b b c c d d e e f f g g h h i i
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 8,-12: 1, at 24 i f d b
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 10,-12: 1, at 32 a a b b c c d d e e f f g g h h i i j j k k
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 10,-12: 1, at 23 k i f d b
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 15,-12: 1, at 30 e e f f g g h h i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,-12: 1, at 23 o m j h f
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 16,-12: 1, at 30 f f g g h h i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 16,-12: 1, at 23 o m j h f
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 17,-12: 1, at 30 g g h h i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 17,-12: 1, at 23 o m j h
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 18,-12: 1, at 30 h h i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 18,-12: 1, at 23 o m j h
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 20,-12: 1, at 30 j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 20,-12: 1, at 23 o m j
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 22,-12: 1, at 30 l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 22,-12: 1, at 23 o m
+clip-mirrored StretchBlt COLORONCOLOR x 10,5 from -6,-8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -4,-8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-8 from -1,-8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,8 from 0,-8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 0,-8: 1, at 52 a a
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 0,-8: 1, at 27 a
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 2,-8: 1, at 48 a a b b c c
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 2,-8: 1, at 26 c a
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 4,-8: 1, at 44 a a b b c c d d e e
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 4,-8: 1, at 25 d c a
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 6,-8: 1, at 40 a a b b c c d d e e f f g g
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 6,-8: 1, at 24 f d c a
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 15,-8: 1, at 38 i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,-8: 1, at 23 p n l k i
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 16,-8: 1, at 38 j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 16,-8: 1, at 23 p n l k
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 17,-8: 1, at 38 k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 17,-8: 1, at 23 p n l k
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 18,-8: 1, at 38 l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 18,-8: 1, at 23 p n l
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 20,-8: 1, at 38 n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 20,-8: 1, at 23 p n
+clip-mirrored StretchBlt COLORONCOLOR x 10,16 from 22,-8: 1, at 38 p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 22,-8: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from -6,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from -4,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-3 from -2,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from -1,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 0,-6: 1, at 52 a a
+clip-mirrored StretchBlt COLORONCOLOR x 10,5 from 0,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 0,-6: 1, at 27 a
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 2,-6: 1, at 48 a a b b c c
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 2,-6: 1, at 25 c b a
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 4,-6: 1, at 44 a a b b c c d d e e
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 4,-6: 1, at 24 e c b a
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 15,-6: 1, at 42 k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,-6: 1, at 23 p o m l k
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 16,-6: 1, at 42 l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 16,-6: 1, at 23 p o m l
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 17,-6: 1, at 42 m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 17,-6: 1, at 23 p o m
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 18,-6: 1, at 42 n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 18,-6: 1, at 23 p o
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 20,-6: 1, at 42 p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-3 from 20,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 20,-6: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from 22,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,5 from -6,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -4,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-4 from -1,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,4 from 0,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,8 from 0,-4: 1, at 52 a a
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 0,-4: 1, at 27 a
+clip-mirrored StretchBlt COLORONCOLOR x 10,8 from 2,-4: 1, at 48 a a b b c c
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 2,-4: 1, at 24 c b b a
+clip-mirrored StretchBlt COLORONCOLOR x 10,8 from 15,-4: 1, at 46 m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,-4: 1, at 23 p o n n m
+clip-mirrored StretchBlt COLORONCOLOR x 10,8 from 16,-4: 1, at 46 n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 16,-4: 1, at 23 p o n n
+clip-mirrored StretchBlt COLORONCOLOR x 10,8 from 17,-4: 1, at 46 o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 17,-4: 1, at 23 p o
+clip-mirrored StretchBlt COLORONCOLOR x 10,8 from 18,-4: 1, at 46 p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 18,-4: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 20,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-3 from -6,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from -4,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-3 from -1,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from 0,-3: 1, at 52 a a
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from 2,-3: 1, at 51 a b
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 2,-3: 1, at 23 c c b a a
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from 15,-3: 1, at 48 n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from 16,-3: 1, at 50 n o p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 16,-3: 1, at 23 p p o
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from 17,-3: 1, at 48 p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-3 from 18,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from 18,-3: 1, at 50 p
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from 20,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-1 from -6,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,2 from -4,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-1 from -1,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,2 from 0,-1: 1, at 52 a a
+clip-mirrored StretchBlt COLORONCOLOR x 10,1 from 15,-1: 1, at 52 o
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,-1: 1, at 23 p p p p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-1 from 16,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,2 from 17,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-1 from 20,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,2 from 22,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,1 from -4,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-2 from -2,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-1 from 15,1: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,1: 1, at 23 p p p p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-2 from 16,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,1 from 18,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-2 from 20,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from -6,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-6 from -4,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-3 from -2,3: 1, at 25 a
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -2,3: 1, at 26 a a
+clip-mirrored StretchBlt COLORONCOLOR x 40,-6 from -1,3: 1, at 25 a a b b
+clip-mirrored StretchBlt COLORONCOLOR x 40,-3 from 14,3: 1, at 23 o p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 14,3: 1, at 23 o o p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-6 from 15,3: 1, at 23 p p
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from 16,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-6 from 17,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,3 from 20,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-6 from 22,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,5 from -6,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -4,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-8 from -2,4: 1, at 27 a a b b
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -2,4: 1, at 25 a b b
+clip-mirrored StretchBlt COLORONCOLOR x 40,-8 from -1,4: 1, at 25 a a b b c c
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -1,4: 1, at 24 a b c c
+clip-mirrored StretchBlt COLORONCOLOR x 40,-8 from 12,4: 1, at 23 m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 12,4: 1, at 23 m n o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-8 from 14,4: 1, at 23 o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 14,4: 1, at 23 o p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-8 from 15,4: 1, at 23 p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,4: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 10,2 from 16,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-2 from 17,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,5 from 18,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 20,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from -6,6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from -4,6: 1, at 31 a a b b
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -4,6: 1, at 27 a
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from -2,6: 1, at 27 a a b b c c d d
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -2,6: 1, at 25 a b c
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from -1,6: 1, at 25 a a b b c c d d e e
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -1,6: 1, at 24 a b c d
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from 10,6: 1, at 23 k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 10,6: 1, at 23 k l m n o
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from 12,6: 1, at 23 m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 12,6: 1, at 23 m n o p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from 14,6: 1, at 23 o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 14,6: 1, at 23 o p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from 15,6: 1, at 23 p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,6: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from 17,6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-6 from 18,6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,12 from 20,6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-12 from 22,6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from -6,8: 1, at 35 a a b b
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -6,8: 1, at 27 b
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from -4,8: 1, at 31 a a b b c c d d
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -4,8: 1, at 25 a b d
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from -2,8: 1, at 27 a a b b c c d d e e f f
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -2,8: 1, at 24 a c d f
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from -1,8: 1, at 25 a a b b c c d d e e f f g g
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -1,8: 1, at 24 b d e g
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from 8,8: 1, at 23 i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 8,8: 1, at 23 i k m n p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from 10,8: 1, at 23 k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 10,8: 1, at 23 k m o p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from 12,8: 1, at 23 m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 12,8: 1, at 23 m o
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from 14,8: 1, at 23 o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 14,8: 1, at 23 o
+clip-mirrored StretchBlt COLORONCOLOR x 40,-16 from 15,8: 1, at 23 p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 15,8: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 10,4 from 16,8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-4 from 17,8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,5 from 18,8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 20,8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from -6,12: 1, at 35 a a b b c c d d e e f f
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -6,12: 1, at 25 a c e
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from -4,12: 1, at 31 a a b b c c d d e e f f g g h h
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -4,12: 1, at 25 c e g
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from -2,12: 1, at 27 a a b b c c d d e e f f g g h h i i j j
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -2,12: 1, at 24 b e g i
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from -1,12: 1, at 25 a a b b c c d d e e f f g g h h i i j j k k
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from -1,12: 1, at 23 a c f h j
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 4,12: 1, at 23 e e f f g g h h i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 4,12: 1, at 23 f h k m o
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 6,12: 1, at 23 g g h h i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 6,12: 1, at 23 h j m o
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 8,12: 1, at 23 i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 8,12: 1, at 23 j l o
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 10,12: 1, at 23 k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 10,12: 1, at 23 l n
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 12,12: 1, at 23 m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 12,12: 1, at 23 n p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 14,12: 1, at 23 o o p p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-5 from 14,12: 1, at 23 p
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 15,12: 1, at 23 p p
+clip-mirrored StretchBlt COLORONCOLOR x 10,24 from 16,12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-24 from 17,12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,6 from 18,12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 40,-6 from 20,12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR x 10,5 from 22,12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,24 from -3,-12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-24 from -1,-12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,-12 from 1,-12: 1, at 9 a b
+clip-mirrored StretchBlt COLORONCOLOR y 10,24 from 5,-12: 1, at 22 f f e e d d c c b b a a
+clip-mirrored StretchBlt COLORONCOLOR y 40,-24 from 7,-12: 1, at 25 a a b b c c d d e e f f g g h h
+clip-mirrored StretchBlt COLORONCOLOR y 10,-12 from 9,-12: 1, at 1 a b c d e f g h i j
+clip-mirrored StretchBlt COLORONCOLOR y 10,24 from 15,-12: 1, at 10 p p o o n n m m l l k k j j i i h h g g f f e e
+clip-mirrored StretchBlt COLORONCOLOR y 40,-24 from 17,-12: 1, at 17 g g h h i i j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR y 10,-12 from 19,-12: 1, at 0 j k l m n o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,16 from -5,-8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-16 from -3,-8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,-8 from -1,-8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,16 from 3,-8: 1, at 18 d d c c b b a a
+clip-mirrored StretchBlt COLORONCOLOR y 40,-16 from 5,-8: 1, at 29 a a b b c c d d e e f f
+clip-mirrored StretchBlt COLORONCOLOR y 10,-8 from 7,-8: 1, at 3 a b c d e f g h
+clip-mirrored StretchBlt COLORONCOLOR y 10,16 from 17,-8: 1, at 10 p p o o n n m m l l k k
+clip-mirrored StretchBlt COLORONCOLOR y 40,-16 from 19,-8: 1, at 25 m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR y 10,-8 from 21,-8: 1, at 3 o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from -3,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-12 from -1,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,-6 from 1,-6: 1, at 9 a b
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from 5,-6: 1, at 10 f f e e d d c c b b a a
+clip-mirrored StretchBlt COLORONCOLOR y 40,-12 from 15,-6: 1, at 29 k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR y 10,-6 from 17,-6: 1, at 5 m n o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from 21,-6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-8 from -5,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,-4 from -3,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,8 from 1,-4: 1, at 14 b b a a
+clip-mirrored StretchBlt COLORONCOLOR y 40,-8 from 3,-4: 1, at 33 a a b b c c d d
+clip-mirrored StretchBlt COLORONCOLOR y 10,-4 from 15,-4: 1, at 7 m n o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,8 from 19,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-8 from 21,-4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,-3 from -5,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,6 from -1,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-6 from 1,-3: 1, at 37 a a b b
+clip-mirrored StretchBlt COLORONCOLOR y 10,-3 from 15,-3: 1, at 8 n o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,6 from 19,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-6 from 21,-3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,-1 from -5,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,2 from -1,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-2 from 15,-1: 1, at 39 p p
+clip-mirrored StretchBlt COLORONCOLOR y 10,-1 from 17,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,2 from 21,-1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-2 from -5,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,1 from -3,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,2 from 15,1: 1, at 10 p p
+clip-mirrored StretchBlt COLORONCOLOR y 40,-2 from 17,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,1 from 19,1: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,6 from -5,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-6 from -3,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,3 from -1,3: 1, at 11 a b
+clip-mirrored StretchBlt COLORONCOLOR y 10,6 from 15,3: 1, at 10 p p
+clip-mirrored StretchBlt COLORONCOLOR y 40,-6 from 17,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,3 from 19,3: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,8 from -5,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-8 from -3,4: 1, at 39 a a
+clip-mirrored StretchBlt COLORONCOLOR y 10,4 from -1,4: 1, at 11 a b c
+clip-mirrored StretchBlt COLORONCOLOR y 10,8 from 15,4: 1, at 10 p p
+clip-mirrored StretchBlt COLORONCOLOR y 40,-8 from 17,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,4 from 19,4: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from -5,6: 1, at 20 a a
+clip-mirrored StretchBlt COLORONCOLOR y 40,-12 from -3,6: 1, at 35 c c b b a a
+clip-mirrored StretchBlt COLORONCOLOR y 10,6 from -1,6: 1, at 11 a b c d e
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from 13,6: 1, at 10 n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR y 40,-12 from 15,6: 1, at 29 p p
+clip-mirrored StretchBlt COLORONCOLOR y 10,6 from 17,6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from 21,6: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-16 from -5,8: 1, at 35 c c b b a a
+clip-mirrored StretchBlt COLORONCOLOR y 10,8 from -3,8: 1, at 13 a b c d e
+clip-mirrored StretchBlt COLORONCOLOR y 10,16 from 9,8: 1, at 10 j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR y 40,-16 from 11,8: 1, at 25 p p o o n n m m l l
+clip-mirrored StretchBlt COLORONCOLOR y 10,8 from 13,8: 1, at 10 n o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,16 from 17,8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-16 from 19,8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,8 from 21,8: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,24 from -3,12: 1, at 16 a a b b c c d d e e f f g g h h i i
+clip-mirrored StretchBlt COLORONCOLOR y 40,-24 from -1,12: 1, at 19 k k j j i i h h g g f f e e d d c c b b a a
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from 5,12: 1, at 10 f g h i j k l m n o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,24 from 9,12: 1, at 10 j j k k l l m m n n o o p p
+clip-mirrored StretchBlt COLORONCOLOR y 40,-24 from 11,12: 1, at 17 p p o o n n m m l l
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from 13,12: 1, at 10 n o p
+clip-mirrored StretchBlt COLORONCOLOR y 10,24 from 17,12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 40,-24 from 19,12: 1, nothing
+clip-mirrored StretchBlt COLORONCOLOR y 10,12 from 21,12: 1, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-24 from -2,-12: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-24 from 1,-12: 1, at 44 b b a a
+clip-mirrored StretchDIBits COLORONCOLOR x 10,-12 from 4,-12: 1, at 61 e d c
+clip-mirrored StretchDIBits COLORONCOLOR x 10,24 from 10,-12: 1, at 32 a a b b c c d d e e f f g g h h i i j j k k
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-24 from 16,-12: 1, at 24 p p o o n n m m l l k k j j i i h h g g f f
+clip-mirrored StretchDIBits COLORONCOLOR x 10,-12 from 19,-12: 1, at 54 p o n m l k j i
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-16 from 1,-8: 1, at 36 b b a a
+clip-mirrored StretchDIBits COLORONCOLOR x 10,-8 from 4,-8: 1, at 57 e d c b a
+clip-mirrored StretchDIBits COLORONCOLOR x 10,16 from 16,-8: 1, at 38 j j k k l l m m n n o o p p
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-16 from 19,-8: 1, at 24 p p o o n n m m
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-12 from -2,-6: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 10,12 from 1,-6: 1, at 50 a a b b
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-12 from 4,-6: 1, at 26 e e d d c c b b a a
+clip-mirrored StretchDIBits COLORONCOLOR x 10,-6 from 16,-6: 1, at 54 p o n m l
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-8 from -2,-4: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 10,-4 from 1,-4: 1, at 56 b a
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-8 from 19,-4: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 10,6 from 16,-3: 1, at 48 o o p p
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-2 from -5,-1: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-2 from 19,-1: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-2 from 16,1: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 10,6 from 13,3: 1, at 48 p p o o n n
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-6 from 19,3: 0, nothing
+clip-mirrored StretchDIBits COLORONCOLOR x 10,8 from -2,4: 1, at 50 b b a a
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-8 from 13,4: 1, at 24 n n o o p p
+clip-mirrored StretchDIBits COLORONCOLOR x 10,12 from -5,6: 1, at 52 a a
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-12 from -2,6: 1, at 28 a a b b c c d d
+clip-mirrored StretchDIBits COLORONCOLOR x 10,6 from 10,6: 1, at 48 p o n m l k
+clip-mirrored StretchDIBits COLORONCOLOR x 10,8 from -5,8: 1, at 51 c b a
+clip-mirrored StretchDIBits COLORONCOLOR x 10,16 from 10,8: 1, at 38 p p o o n n m m l l k k
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-16 from 13,8: 1, at 24 n n o o p p
+clip-mirrored StretchDIBits COLORONCOLOR x 10,24 from -5,12: 1, at 40 g g f f e e d d c c b b a a
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-24 from -2,12: 1, at 28 a a b b c c d d e e f f g g h h i i j j
+clip-mirrored StretchDIBits COLORONCOLOR x 10,12 from 4,12: 1, at 42 p o n m l k j i h g f e
+clip-mirrored StretchDIBits COLORONCOLOR x 10,24 from 10,12: 1, at 30 p p o o n n m m l l k k
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-24 from 13,12: 1, at 24 n n o o p p
+clip-mirrored StretchDIBits COLORONCOLOR x 40,-24 from 16,12: 0, nothing
+clip-mirrored StretchBlt BLACKONWHITE x 10,1 from 2,2: 1, at 53 cd
+clip-mirrored StretchBlt BLACKONWHITE x 30,-1 from 2,3: 1, at 33 cd
+clip-mirrored StretchBlt BLACKONWHITE x 10,2 from 12,-3: 1, at 52 k l
+clip-mirrored StretchBlt BLACKONWHITE x 10,2 from 2,4: 1, at 52 ef cd
+clip-mirrored StretchBlt BLACKONWHITE x 30,-3 from 2,4: 1, at 33 c d e
+clip-mirrored StretchBlt BLACKONWHITE x 10,1 from 12,-5: 1, at 53 ijk
+clip-mirrored StretchBlt BLACKONWHITE x 10,3 from 2,5: 1, at 51 g ef cd
+clip-mirrored StretchBlt BLACKONWHITE x 30,-4 from 2,5: 1, at 33 c d e f
+clip-mirrored StretchBlt BLACKONWHITE x 10,1 from 12,-6: 1, at 53 hijk
+clip-mirrored StretchBlt BLACKONWHITE x 10,3 from 2,6: 1, at 51 gh ef cd
+clip-mirrored StretchBlt BLACKONWHITE x 30,-4 from 2,6: 1, at 33 c de f gh
+clip-mirrored StretchBlt BLACKONWHITE x 10,5 from 12,-6: 1, at 49 h i j k l
+clip-mirrored StretchBlt BLACKONWHITE x 10,2 from 2,7: 1, at 52 hi defg
+clip-mirrored StretchBlt BLACKONWHITE x 30,-3 from 2,7: 1, at 33 cd ef gh
+clip-mirrored StretchBlt BLACKONWHITE x 10,4 from 12,-7: 1, at 50 g hi jk lm
+clip-mirrored StretchBlt BLACKONWHITE x 10,6 from 2,7: 1, at 48 i h g ef d c
+clip-mirrored StretchBlt BLACKONWHITE x 30,-1 from 2,8: 1, at 33 cdefg
+clip-mirrored StretchBlt BLACKONWHITE x 10,2 from 12,-8: 1, at 52 fgh ijkl
+clip-mirrored StretchBlt BLACKONWHITE x 10,4 from 2,8: 1, at 50 ij gh ef cd
+clip-mirrored StretchBlt BLACKONWHITE x 30,-5 from 2,8: 1, at 33 c de fg h ij
+clip-mirrored StretchBlt BLACKONWHITE x 10,6 from 12,-8: 1, at 48 f gh i j kl m
+[clip-preserved]
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from -4,-12: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from -2,-12: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from -1,-12: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 0,-12: 1, at 51 a a
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 2,-12: 1, at 47 c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 2,-12: 1, at 28 b
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 4,-12: 1, at 43 e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 4,-12: 1, at 27 b d
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 6,-12: 1, at 39 g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 6,-12: 1, at 26 b d f
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 8,-12: 1, at 35 i i h h g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 8,-12: 1, at 25 a d f h
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 10,-12: 1, at 31 k k j j i i h h g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 10,-12: 1, at 24 a c f h j
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 15,-12: 1, at 29 p p o o n n m m l l k k j j i i h h g g f f e e
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,-12: 1, at 24 f h k m o
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 16,-12: 1, at 29 p p o o n n m m l l k k j j i i h h g g f f
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 16,-12: 1, at 24 g i l n p
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 17,-12: 1, at 29 p p o o n n m m l l k k j j i i h h g g
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 17,-12: 1, at 24 h j m o
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 18,-12: 1, at 29 p p o o n n m m l l k k j j i i h h
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 18,-12: 1, at 24 i k n p
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 20,-12: 1, at 29 p p o o n n m m l l k k j j
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 20,-12: 1, at 24 k m p
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 22,-12: 1, at 29 p p o o n n m m l l
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 22,-12: 1, at 24 m o
+clip-preserved StretchBlt COLORONCOLOR x 10,5 from -6,-8: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -4,-8: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-8 from -1,-8: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 0,-8: 1, at 51 a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 0,-8: 1, at 28 a
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 2,-8: 1, at 47 c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 2,-8: 1, at 27 a c
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 4,-8: 1, at 43 e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 4,-8: 1, at 26 b c e
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 6,-8: 1, at 39 g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 6,-8: 1, at 25 b d e g
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 15,-8: 1, at 37 p p o o n n m m l l k k j j i i
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,-8: 1, at 24 i k m n p
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 16,-8: 1, at 37 p p o o n n m m l l k k j j
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 16,-8: 1, at 24 j l n o
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 17,-8: 1, at 37 p p o o n n m m l l k k
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 17,-8: 1, at 24 k m o p
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 18,-8: 1, at 37 p p o o n n m m l l
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 18,-8: 1, at 24 l n p
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 20,-8: 1, at 37 p p o o n n
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 20,-8: 1, at 24 n p
+clip-preserved StretchBlt COLORONCOLOR x 10,16 from 22,-8: 1, at 37 p p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 22,-8: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from -6,-6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from -4,-6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-3 from -2,-6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,3 from -1,-6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 0,-6: 1, at 51 a a
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 2,-6: 1, at 47 c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 2,-6: 1, at 27 a b
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 4,-6: 1, at 43 e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 4,-6: 1, at 25 a b c d
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 15,-6: 1, at 41 p p o o n n m m l l k k
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,-6: 1, at 24 k l m n o
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 16,-6: 1, at 41 p p o o n n m m l l
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 16,-6: 1, at 24 l m n o p
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 17,-6: 1, at 41 p p o o n n m m
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 17,-6: 1, at 24 m n o p
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 18,-6: 1, at 41 p p o o n n
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 18,-6: 1, at 24 n o p
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 20,-6: 1, at 41 p p
+clip-preserved StretchBlt COLORONCOLOR x 40,-3 from 20,-6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 20,-6: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 10,3 from 22,-6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,5 from -6,-4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -4,-4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-4 from -1,-4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,8 from 0,-4: 1, at 51 a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 0,-4: 1, at 27 a a
+clip-preserved StretchBlt COLORONCOLOR x 10,8 from 2,-4: 1, at 47 c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 2,-4: 1, at 25 a b c c
+clip-preserved StretchBlt COLORONCOLOR x 10,8 from 15,-4: 1, at 45 p p o o n n m m
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,-4: 1, at 24 m n o p p
+clip-preserved StretchBlt COLORONCOLOR x 10,8 from 16,-4: 1, at 45 p p o o n n
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 16,-4: 1, at 24 n o p
+clip-preserved StretchBlt COLORONCOLOR x 10,8 from 17,-4: 1, at 45 p p o o
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 17,-4: 1, at 24 o p
+clip-preserved StretchBlt COLORONCOLOR x 10,8 from 18,-4: 1, at 45 p p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 18,-4: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 20,-4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-3 from -6,-3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from -4,-3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-3 from -1,-3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from 0,-3: 1, at 51 a a
+clip-preserved StretchBlt COLORONCOLOR x 10,3 from 2,-3: 1, at 50 c b a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 2,-3: 1, at 24 a a b c c
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from 15,-3: 1, at 47 p p o o n n
+clip-preserved StretchBlt COLORONCOLOR x 10,3 from 16,-3: 1, at 50 p o
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 16,-3: 1, at 24 o o p
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from 17,-3: 1, at 47 p p
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from 20,-3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-1 from -6,-1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,2 from -4,-1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-1 from -1,-1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,2 from 0,-1: 1, at 51 a a
+clip-preserved StretchBlt COLORONCOLOR x 10,1 from 15,-1: 1, at 52 p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,-1: 1, at 24 p p p p p
+clip-preserved StretchBlt COLORONCOLOR x 10,2 from 17,-1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-1 from 20,-1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,2 from 22,-1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,1 from -4,1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-2 from -2,1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-1 from 15,1: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,1: 1, at 24 p p p p p
+clip-preserved StretchBlt COLORONCOLOR x 40,-2 from 16,1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,1 from 18,1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-2 from 20,1: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,3 from -6,3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-6 from -4,3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-3 from -2,3: 1, at 26 a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -2,3: 1, at 27 a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-6 from -1,3: 1, at 26 b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-3 from 14,3: 1, at 24 p o
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 14,3: 1, at 24 p p o
+clip-preserved StretchBlt COLORONCOLOR x 40,-6 from 15,3: 1, at 24 p p
+clip-preserved StretchBlt COLORONCOLOR x 10,3 from 16,3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-6 from 17,3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,3 from 20,3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-6 from 22,3: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,5 from -6,4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -4,4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-8 from -2,4: 1, at 28 b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -2,4: 1, at 26 b b a
+clip-preserved StretchBlt COLORONCOLOR x 40,-8 from -1,4: 1, at 26 c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -1,4: 1, at 25 c b b a
+clip-preserved StretchBlt COLORONCOLOR x 40,-8 from 12,4: 1, at 24 p p o o n n m m
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 12,4: 1, at 24 p o n n m
+clip-preserved StretchBlt COLORONCOLOR x 40,-8 from 14,4: 1, at 24 p p o o
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 14,4: 1, at 24 p o
+clip-preserved StretchBlt COLORONCOLOR x 40,-8 from 15,4: 1, at 24 p p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,4: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 10,2 from 16,4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-2 from 17,4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,5 from 18,4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 20,4: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from -6,6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from -4,6: 1, at 32 b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -4,6: 1, at 27 b a
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from -2,6: 1, at 28 d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -2,6: 1, at 26 c b a
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from -1,6: 1, at 26 e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -1,6: 1, at 25 e c b a
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from 10,6: 1, at 24 p p o o n n m m l l k k
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 10,6: 1, at 24 p o m l k
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from 12,6: 1, at 24 p p o o n n m m
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 12,6: 1, at 24 p o m
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from 14,6: 1, at 24 p p o o
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 14,6: 1, at 24 p o
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from 15,6: 1, at 24 p p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,6: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from 17,6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-6 from 18,6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,12 from 20,6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-12 from 22,6: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from -6,8: 1, at 36 b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -6,8: 1, at 28 a
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from -4,8: 1, at 32 d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -4,8: 1, at 26 d c a
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from -2,8: 1, at 28 f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -2,8: 1, at 25 f d c a
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from -1,8: 1, at 26 g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -1,8: 1, at 25 f d c a
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from 8,8: 1, at 24 p p o o n n m m l l k k j j i i
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 8,8: 1, at 24 p n l k i
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from 10,8: 1, at 24 p p o o n n m m l l k k
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 10,8: 1, at 24 p n l k
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from 12,8: 1, at 24 p p o o n n m m
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 12,8: 1, at 24 p n
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from 14,8: 1, at 24 p p o o
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 14,8: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 40,-16 from 15,8: 1, at 24 p p
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 15,8: 1, at 24 p
+clip-preserved StretchBlt COLORONCOLOR x 10,4 from 16,8: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-4 from 17,8: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,5 from 18,8: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 20,8: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from -6,12: 1, at 36 f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -6,12: 1, at 26 f d b
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from -4,12: 1, at 32 h h g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -4,12: 1, at 26 f d b
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from -2,12: 1, at 28 j j i i h h g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -2,12: 1, at 25 i f d b
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from -1,12: 1, at 26 k k j j i i h h g g f f e e d d c c b b a a
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from -1,12: 1, at 24 k i f d b
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 4,12: 1, at 24 p p o o n n m m l l k k j j i i h h g g f f e e
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 4,12: 1, at 24 o m j h f
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 6,12: 1, at 24 p p o o n n m m l l k k j j i i h h g g
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 6,12: 1, at 24 o m j h
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 8,12: 1, at 24 p p o o n n m m l l k k j j i i
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 8,12: 1, at 24 o m j
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 10,12: 1, at 24 p p o o n n m m l l k k
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 10,12: 1, at 24 o m
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 12,12: 1, at 24 p p o o n n m m
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 12,12: 1, at 24 o m
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 14,12: 1, at 24 p p o o
+clip-preserved StretchBlt COLORONCOLOR x 40,-5 from 14,12: 1, at 24 o
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 15,12: 1, at 24 p p
+clip-preserved StretchBlt COLORONCOLOR x 10,24 from 16,12: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-24 from 17,12: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,6 from 18,12: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 40,-6 from 20,12: 1, nothing
+clip-preserved StretchBlt COLORONCOLOR x 10,5 from 22,12: 1, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 40,-24 from -2,-12: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 40,-24 from 1,-12: 1, at 44 b b a a
+clip-preserved StretchDIBits COLORONCOLOR x 10,-12 from 4,-12: 1, at 61 e d c
+clip-preserved StretchDIBits COLORONCOLOR x 10,24 from 10,-12: 1, at 32 a a b b c c d d e e f f g g h h i i j j k k
+clip-preserved StretchDIBits COLORONCOLOR x 40,-24 from 16,-12: 1, at 24 p p o o n n m m l l k k j j i i h h g g f f
+clip-preserved StretchDIBits COLORONCOLOR x 10,-12 from 19,-12: 1, at 54 p o n m l k j i
+clip-preserved StretchDIBits COLORONCOLOR x 40,-16 from 1,-8: 1, at 36 b b a a
+clip-preserved StretchDIBits COLORONCOLOR x 10,-8 from 4,-8: 1, at 57 e d c b a
+clip-preserved StretchDIBits COLORONCOLOR x 10,16 from 16,-8: 1, at 38 j j k k l l m m n n o o p p
+clip-preserved StretchDIBits COLORONCOLOR x 40,-16 from 19,-8: 1, at 24 p p o o n n m m
+clip-preserved StretchDIBits COLORONCOLOR x 40,-12 from -2,-6: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 10,12 from 1,-6: 1, at 50 a a b b
+clip-preserved StretchDIBits COLORONCOLOR x 40,-12 from 4,-6: 1, at 26 e e d d c c b b a a
+clip-preserved StretchDIBits COLORONCOLOR x 10,-6 from 16,-6: 1, at 54 p o n m l
+clip-preserved StretchDIBits COLORONCOLOR x 40,-8 from -2,-4: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 10,-4 from 1,-4: 1, at 56 b a
+clip-preserved StretchDIBits COLORONCOLOR x 40,-8 from 19,-4: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 10,6 from 16,-3: 1, at 48 o o p p
+clip-preserved StretchDIBits COLORONCOLOR x 40,-2 from -5,-1: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 40,-2 from 19,-1: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 40,-2 from 16,1: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 10,6 from 13,3: 1, at 48 p p o o n n
+clip-preserved StretchDIBits COLORONCOLOR x 40,-6 from 19,3: 0, nothing
+clip-preserved StretchDIBits COLORONCOLOR x 10,8 from -2,4: 1, at 50 b b a a
+clip-preserved StretchDIBits COLORONCOLOR x 40,-8 from 13,4: 1, at 24 n n o o p p
+clip-preserved StretchDIBits COLORONCOLOR x 10,12 from -5,6: 1, at 52 a a
+clip-preserved StretchDIBits COLORONCOLOR x 40,-12 from -2,6: 1, at 28 a a b b c c d d
+clip-preserved StretchDIBits COLORONCOLOR x 10,6 from 10,6: 1, at 48 p o n m l k
+clip-preserved StretchDIBits COLORONCOLOR x 10,8 from -5,8: 1, at 51 c b a
+clip-preserved StretchDIBits COLORONCOLOR x 10,16 from 10,8: 1, at 38 p p o o n n m m l l k k
+clip-preserved StretchDIBits COLORONCOLOR x 40,-16 from 13,8: 1, at 24 n n o o p p
+clip-preserved StretchDIBits COLORONCOLOR x 10,24 from -5,12: 1, at 40 g g f f e e d d c c b b a a
+clip-preserved StretchDIBits COLORONCOLOR x 40,-24 from -2,12: 1, at 28 a a b b c c d d e e f f g g h h i i j j
+clip-preserved StretchDIBits COLORONCOLOR x 10,12 from 4,12: 1, at 42 p o n m l k j i h g f e
+clip-preserved StretchDIBits COLORONCOLOR x 10,24 from 10,12: 1, at 30 p p o o n n m m l l k k
+clip-preserved StretchDIBits COLORONCOLOR x 40,-24 from 13,12: 1, at 24 n n o o p p
+clip-preserved StretchDIBits COLORONCOLOR x 40,-24 from 16,12: 0, nothing
+clip-preserved StretchBlt BLACKONWHITE x 10,1 from 2,2: 1, at 52 c
+clip-preserved StretchBlt BLACKONWHITE x 30,-1 from 2,3: 1, at 34 de
+clip-preserved StretchBlt BLACKONWHITE x 10,2 from 12,-3: 1, at 51 m kl
+clip-preserved StretchBlt BLACKONWHITE x 10,2 from 2,4: 1, at 51 cd ef
+clip-preserved StretchBlt BLACKONWHITE x 30,-3 from 2,4: 1, at 34 f de c
+clip-preserved StretchBlt BLACKONWHITE x 10,1 from 12,-5: 1, at 52 klm
+clip-preserved StretchBlt BLACKONWHITE x 10,3 from 2,5: 1, at 50 c de fg
+clip-preserved StretchBlt BLACKONWHITE x 30,-4 from 2,5: 1, at 34 g f de c
+clip-preserved StretchBlt BLACKONWHITE x 10,1 from 12,-6: 1, at 52 jklm
+clip-preserved StretchBlt BLACKONWHITE x 10,3 from 2,6: 1, at 50 cd ef gh
+clip-preserved StretchBlt BLACKONWHITE x 30,-4 from 2,6: 1, at 34 h fg e cd
+clip-preserved StretchBlt BLACKONWHITE x 10,5 from 12,-6: 1, at 48 m l jk i h
+clip-preserved StretchBlt BLACKONWHITE x 10,2 from 2,7: 1, at 51 cd efgh
+clip-preserved StretchBlt BLACKONWHITE x 30,-3 from 2,7: 1, at 34 hi fg de
+clip-preserved StretchBlt BLACKONWHITE x 10,4 from 12,-7: 1, at 49 m kl ij gh
+clip-preserved StretchBlt BLACKONWHITE x 10,6 from 2,7: 1, at 47 c d e f g h
+clip-preserved StretchBlt BLACKONWHITE x 30,-1 from 2,8: 1, at 34 fghij
+clip-preserved StretchBlt BLACKONWHITE x 10,2 from 12,-8: 1, at 51 klm ghij
+clip-preserved StretchBlt BLACKONWHITE x 10,4 from 2,8: 1, at 49 cd ef gh ij
+clip-preserved StretchBlt BLACKONWHITE x 30,-5 from 2,8: 1, at 34 j hi fg e cd
+clip-preserved StretchBlt BLACKONWHITE x 10,6 from 12,-8: 1, at 47 m kl j i gh f
+[dib] StretchDIBits shrinking and growing
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,1: 1, at 10 c
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,1: 1, at 10 c c
+dib StretchDIBits BLACKONWHITE x 30,-2 from 2,1: 1, at 29 c c
+dib StretchDIBits BLACKONWHITE x 10,2 from 12,-1: 1, at 10 m m
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,1: 1, at 10 c c c
+dib StretchDIBits BLACKONWHITE x 30,-3 from 2,1: 1, at 28 c c c
+dib StretchDIBits BLACKONWHITE x 10,3 from 12,-1: 1, at 10 m m m
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,1: 1, at 10 c c c c
+dib StretchDIBits BLACKONWHITE x 30,-4 from 2,1: 1, at 27 c c c c
+dib StretchDIBits BLACKONWHITE x 10,4 from 12,-1: 1, at 10 m m m m
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,1: 1, at 10 c c c c c
+dib StretchDIBits BLACKONWHITE x 30,-5 from 2,1: 1, at 26 c c c c c
+dib StretchDIBits BLACKONWHITE x 10,5 from 12,-1: 1, at 10 m m m m m
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,1: 1, at 10 c c c c c c
+dib StretchDIBits BLACKONWHITE x 30,-6 from 2,1: 1, at 25 c c c c c c
+dib StretchDIBits BLACKONWHITE x 10,6 from 12,-1: 1, at 10 m m m m m m
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,1: 1, at 10 c c c c c c c
+dib StretchDIBits BLACKONWHITE x 30,-7 from 2,1: 1, at 24 c c c c c c c
+dib StretchDIBits BLACKONWHITE x 10,7 from 12,-1: 1, at 10 m m m m m m m
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,1: 1, at 10 c c c c c c c c
+dib StretchDIBits BLACKONWHITE x 30,-8 from 2,1: 1, at 23 c c c c c c c c
+dib StretchDIBits BLACKONWHITE x 10,8 from 12,-1: 1, at 10 m m m m m m m m
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,1: 1, at 10 c c c c c c c c c
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,1: 1, at 22 c c c c c c c c c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-1: 1, at 10 m m m m m m m m m
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,1: 1, at 10 c c c c c c c c c c
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,1: 1, at 21 c c c c c c c c c c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-1: 1, at 10 m m m m m m m m m m
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,2: 1, at 10 cd
+dib StretchDIBits BLACKONWHITE x 30,-1 from 2,2: 1, at 30 cd
+dib StretchDIBits BLACKONWHITE x 10,1 from 12,-2: 1, at 10 lm
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,2: 1, at 10 c d
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,2: 1, at 10 c d d
+dib StretchDIBits BLACKONWHITE x 30,-3 from 2,2: 1, at 28 d c c
+dib StretchDIBits BLACKONWHITE x 10,3 from 12,-2: 1, at 10 m l l
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,2: 1, at 10 c c d d
+dib StretchDIBits BLACKONWHITE x 30,-4 from 2,2: 1, at 27 d d c c
+dib StretchDIBits BLACKONWHITE x 10,4 from 12,-2: 1, at 10 m m l l
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,2: 1, at 10 c c d d d
+dib StretchDIBits BLACKONWHITE x 30,-5 from 2,2: 1, at 26 d d c c c
+dib StretchDIBits BLACKONWHITE x 10,5 from 12,-2: 1, at 10 m m l l l
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,2: 1, at 10 c c c d d d
+dib StretchDIBits BLACKONWHITE x 30,-6 from 2,2: 1, at 25 d d d c c c
+dib StretchDIBits BLACKONWHITE x 10,6 from 12,-2: 1, at 10 m m m l l l
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,2: 1, at 10 c c c d d d d
+dib StretchDIBits BLACKONWHITE x 30,-7 from 2,2: 1, at 24 d d d c c c c
+dib StretchDIBits BLACKONWHITE x 10,7 from 12,-2: 1, at 10 m m m l l l l
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,2: 1, at 10 c c c c d d d d
+dib StretchDIBits BLACKONWHITE x 30,-8 from 2,2: 1, at 23 d d d d c c c c
+dib StretchDIBits BLACKONWHITE x 10,8 from 12,-2: 1, at 10 m m m m l l l l
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,2: 1, at 10 c c c c d d d d d
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,2: 1, at 22 d d d d c c c c c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-2: 1, at 10 m m m m l l l l l
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,2: 1, at 10 c c c c c d d d d d
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,2: 1, at 21 d d d d d c c c c c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-2: 1, at 10 m m m m m l l l l l
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,3: 1, at 10 cd
+dib StretchDIBits BLACKONWHITE x 30,-1 from 2,3: 1, at 30 de
+dib StretchDIBits BLACKONWHITE x 10,1 from 12,-3: 1, at 10 lm
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,3: 1, at 10 c de
+dib StretchDIBits BLACKONWHITE x 30,-2 from 2,3: 1, at 29 e cd
+dib StretchDIBits BLACKONWHITE x 10,2 from 12,-3: 1, at 10 m kl
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,3: 1, at 10 c d e
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,3: 1, at 10 c d d e
+dib StretchDIBits BLACKONWHITE x 30,-4 from 2,3: 1, at 27 e d d c
+dib StretchDIBits BLACKONWHITE x 10,4 from 12,-3: 1, at 10 m l l k
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,3: 1, at 10 c c d e e
+dib StretchDIBits BLACKONWHITE x 30,-5 from 2,3: 1, at 26 e e d c c
+dib StretchDIBits BLACKONWHITE x 10,5 from 12,-3: 1, at 10 m m l k k
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,3: 1, at 10 c c d d e e
+dib StretchDIBits BLACKONWHITE x 30,-6 from 2,3: 1, at 25 e e d d c c
+dib StretchDIBits BLACKONWHITE x 10,6 from 12,-3: 1, at 10 m m l l k k
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,3: 1, at 10 c c d d d e e
+dib StretchDIBits BLACKONWHITE x 30,-7 from 2,3: 1, at 24 e e d d d c c
+dib StretchDIBits BLACKONWHITE x 10,7 from 12,-3: 1, at 10 m m l l l k k
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,3: 1, at 10 c c c d d e e e
+dib StretchDIBits BLACKONWHITE x 30,-8 from 2,3: 1, at 23 e e e d d c c c
+dib StretchDIBits BLACKONWHITE x 10,8 from 12,-3: 1, at 10 m m m l l k k k
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,3: 1, at 10 c c c d d d e e e
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,3: 1, at 22 e e e d d d c c c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-3: 1, at 10 m m m l l l k k k
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,3: 1, at 10 c c c d d d d e e e
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,3: 1, at 21 e e e d d d d c c c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-3: 1, at 10 m m m l l l l k k k
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,4: 1, at 10 cde
+dib StretchDIBits BLACKONWHITE x 30,-1 from 2,4: 1, at 30 def
+dib StretchDIBits BLACKONWHITE x 10,1 from 12,-4: 1, at 10 klm
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,4: 1, at 10 cd ef
+dib StretchDIBits BLACKONWHITE x 30,-2 from 2,4: 1, at 29 ef cd
+dib StretchDIBits BLACKONWHITE x 10,2 from 12,-4: 1, at 10 lm jk
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,4: 1, at 10 c de f
+dib StretchDIBits BLACKONWHITE x 30,-3 from 2,4: 1, at 28 f de c
+dib StretchDIBits BLACKONWHITE x 10,3 from 12,-4: 1, at 10 m kl j
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,4: 1, at 10 c d e f
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,4: 1, at 10 c d e e f
+dib StretchDIBits BLACKONWHITE x 30,-5 from 2,4: 1, at 26 f e d d c
+dib StretchDIBits BLACKONWHITE x 10,5 from 12,-4: 1, at 10 m l k k j
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,4: 1, at 10 c d d e f f
+dib StretchDIBits BLACKONWHITE x 30,-6 from 2,4: 1, at 25 f e e d c c
+dib StretchDIBits BLACKONWHITE x 10,6 from 12,-4: 1, at 10 m l l k j j
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,4: 1, at 10 c c d e e f f
+dib StretchDIBits BLACKONWHITE x 30,-7 from 2,4: 1, at 24 f f e d d c c
+dib StretchDIBits BLACKONWHITE x 10,7 from 12,-4: 1, at 10 m m l k k j j
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,4: 1, at 10 c c d d e e f f
+dib StretchDIBits BLACKONWHITE x 30,-8 from 2,4: 1, at 23 f f e e d d c c
+dib StretchDIBits BLACKONWHITE x 10,8 from 12,-4: 1, at 10 m m l l k k j j
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,4: 1, at 10 c c d d e e e f f
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,4: 1, at 22 f f e e d d d c c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-4: 1, at 10 m m l l k k k j j
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,4: 1, at 10 c c d d d e e f f f
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,4: 1, at 21 f f e e e d d c c c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-4: 1, at 10 m m l l l k k j j j
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,5: 1, at 10 cde
+dib StretchDIBits BLACKONWHITE x 30,-1 from 2,5: 1, at 30 efg
+dib StretchDIBits BLACKONWHITE x 10,1 from 12,-5: 1, at 10 klm
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,5: 1, at 10 cd ef
+dib StretchDIBits BLACKONWHITE x 30,-2 from 2,5: 1, at 29 fg de
+dib StretchDIBits BLACKONWHITE x 10,2 from 12,-5: 1, at 10 lm jk
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,5: 1, at 10 c de fg
+dib StretchDIBits BLACKONWHITE x 30,-3 from 2,5: 1, at 28 g ef cd
+dib StretchDIBits BLACKONWHITE x 10,3 from 12,-5: 1, at 10 m kl ij
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,5: 1, at 10 c d ef g
+dib StretchDIBits BLACKONWHITE x 30,-4 from 2,5: 1, at 27 g f de c
+dib StretchDIBits BLACKONWHITE x 10,4 from 12,-5: 1, at 10 m l jk i
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,5: 1, at 10 c d e f g
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,5: 1, at 10 c d e e f g
+dib StretchDIBits BLACKONWHITE x 30,-6 from 2,5: 1, at 25 g f e e d c
+dib StretchDIBits BLACKONWHITE x 10,6 from 12,-5: 1, at 10 m l k k j i
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,5: 1, at 10 c d d e f f g
+dib StretchDIBits BLACKONWHITE x 30,-7 from 2,5: 1, at 24 g f f e d d c
+dib StretchDIBits BLACKONWHITE x 10,7 from 12,-5: 1, at 10 m l l k j j i
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,5: 1, at 10 c c d e e f g g
+dib StretchDIBits BLACKONWHITE x 30,-8 from 2,5: 1, at 23 g g f e e d c c
+dib StretchDIBits BLACKONWHITE x 10,8 from 12,-5: 1, at 10 m m l k k j i i
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,5: 1, at 10 c c d d e f f g g
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,5: 1, at 22 g g f f e d d c c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-5: 1, at 10 m m l l k j j i i
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,5: 1, at 10 c c d d e e f f g g
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,5: 1, at 21 g g f f e e d d c c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-5: 1, at 10 m m l l k k j j i i
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,6: 1, at 10 cdef
+dib StretchDIBits BLACKONWHITE x 30,-1 from 2,6: 1, at 30 efgh
+dib StretchDIBits BLACKONWHITE x 10,1 from 12,-6: 1, at 10 jklm
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,6: 1, at 10 cd efg
+dib StretchDIBits BLACKONWHITE x 30,-2 from 2,6: 1, at 29 gh def
+dib StretchDIBits BLACKONWHITE x 10,2 from 12,-6: 1, at 10 lm ijk
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,6: 1, at 10 cd ef gh
+dib StretchDIBits BLACKONWHITE x 30,-3 from 2,6: 1, at 28 gh ef cd
+dib StretchDIBits BLACKONWHITE x 10,3 from 12,-6: 1, at 10 lm jk hi
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,6: 1, at 10 c de f gh
+dib StretchDIBits BLACKONWHITE x 30,-4 from 2,6: 1, at 27 h fg e cd
+dib StretchDIBits BLACKONWHITE x 10,4 from 12,-6: 1, at 10 m kl j hi
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,6: 1, at 10 c d ef g h
+dib StretchDIBits BLACKONWHITE x 30,-5 from 2,6: 1, at 26 h g ef d c
+dib StretchDIBits BLACKONWHITE x 10,5 from 12,-6: 1, at 10 m l jk i h
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,6: 1, at 10 c d e f g h
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,6: 1, at 10 c d e f f g h
+dib StretchDIBits BLACKONWHITE x 30,-7 from 2,6: 1, at 24 h g f e e d c
+dib StretchDIBits BLACKONWHITE x 10,7 from 12,-6: 1, at 10 m l k j j i h
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,6: 1, at 10 c d d e f g g h
+dib StretchDIBits BLACKONWHITE x 30,-8 from 2,6: 1, at 23 h g g f e d d c
+dib StretchDIBits BLACKONWHITE x 10,8 from 12,-6: 1, at 10 m l l k j i i h
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,6: 1, at 10 c d d e f f g h h
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,6: 1, at 22 h g g f e e d c c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-6: 1, at 10 m l l k j j i h h
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,6: 1, at 10 c c d e e f f g h h
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,6: 1, at 21 h h g f f e e d c c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-6: 1, at 10 m m l k k j j i h h
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,7: 1, at 10 cdef
+dib StretchDIBits BLACKONWHITE x 30,-1 from 2,7: 1, at 30 fghi
+dib StretchDIBits BLACKONWHITE x 10,1 from 12,-7: 1, at 10 jklm
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,7: 1, at 10 cd efgh
+dib StretchDIBits BLACKONWHITE x 30,-2 from 2,7: 1, at 29 hi defg
+dib StretchDIBits BLACKONWHITE x 10,2 from 12,-7: 1, at 10 lm hijk
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,7: 1, at 10 cd ef gh
+dib StretchDIBits BLACKONWHITE x 30,-3 from 2,7: 1, at 28 hi fg de
+dib StretchDIBits BLACKONWHITE x 10,3 from 12,-7: 1, at 10 lm jk hi
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,7: 1, at 10 c de fg hi
+dib StretchDIBits BLACKONWHITE x 30,-4 from 2,7: 1, at 27 i gh ef cd
+dib StretchDIBits BLACKONWHITE x 10,4 from 12,-7: 1, at 10 m kl ij gh
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,7: 1, at 10 c de f g hi
+dib StretchDIBits BLACKONWHITE x 30,-5 from 2,7: 1, at 26 i gh f e cd
+dib StretchDIBits BLACKONWHITE x 10,5 from 12,-7: 1, at 10 m kl j i gh
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,7: 1, at 10 c d e fg h i
+dib StretchDIBits BLACKONWHITE x 30,-6 from 2,7: 1, at 25 i h g ef d c
+dib StretchDIBits BLACKONWHITE x 10,6 from 12,-7: 1, at 10 m l k ij h g
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,7: 1, at 10 c d e f g h i
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,7: 1, at 10 c d e f f g h i
+dib StretchDIBits BLACKONWHITE x 30,-8 from 2,7: 1, at 23 i h g f f e d c
+dib StretchDIBits BLACKONWHITE x 10,8 from 12,-7: 1, at 10 m l k j j i h g
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,7: 1, at 10 c d d e f g h h i
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,7: 1, at 22 i h h g f e d d c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-7: 1, at 10 m l l k j i h h g
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,7: 1, at 10 c d d e f f g h h i
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,7: 1, at 21 i h h g f f e d d c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-7: 1, at 10 m l l k j j i h h g
+dib StretchDIBits BLACKONWHITE x 10,1 from 2,8: 1, at 10 cdefg
+dib StretchDIBits BLACKONWHITE x 30,-1 from 2,8: 1, at 30 fghij
+dib StretchDIBits BLACKONWHITE x 10,1 from 12,-8: 1, at 10 ijklm
+dib StretchDIBits BLACKONWHITE x 10,2 from 2,8: 1, at 10 cde fghi
+dib StretchDIBits BLACKONWHITE x 30,-2 from 2,8: 1, at 29 hij defg
+dib StretchDIBits BLACKONWHITE x 10,2 from 12,-8: 1, at 10 klm ghij
+dib StretchDIBits BLACKONWHITE x 10,3 from 2,8: 1, at 10 cd efg hi
+dib StretchDIBits BLACKONWHITE x 30,-3 from 2,8: 1, at 28 ij fgh de
+dib StretchDIBits BLACKONWHITE x 10,3 from 12,-8: 1, at 10 lm ijk gh
+dib StretchDIBits BLACKONWHITE x 10,4 from 2,8: 1, at 10 cd ef gh ij
+dib StretchDIBits BLACKONWHITE x 30,-4 from 2,8: 1, at 27 ij gh ef cd
+dib StretchDIBits BLACKONWHITE x 10,4 from 12,-8: 1, at 10 lm jk hi fg
+dib StretchDIBits BLACKONWHITE x 10,5 from 2,8: 1, at 10 c de fg h ij
+dib StretchDIBits BLACKONWHITE x 30,-5 from 2,8: 1, at 26 j hi fg e cd
+dib StretchDIBits BLACKONWHITE x 10,5 from 12,-8: 1, at 10 m kl ij h fg
+dib StretchDIBits BLACKONWHITE x 10,6 from 2,8: 1, at 10 c de f g hi j
+dib StretchDIBits BLACKONWHITE x 30,-6 from 2,8: 1, at 25 j hi g f de c
+dib StretchDIBits BLACKONWHITE x 10,6 from 12,-8: 1, at 10 m kl j i gh f
+dib StretchDIBits BLACKONWHITE x 10,7 from 2,8: 1, at 10 c d e fg h i j
+dib StretchDIBits BLACKONWHITE x 30,-7 from 2,8: 1, at 24 j i h fg e d c
+dib StretchDIBits BLACKONWHITE x 10,7 from 12,-8: 1, at 10 m l k ij h g f
+dib StretchDIBits BLACKONWHITE x 10,8 from 2,8: 1, at 10 c d e f g h i j
+dib StretchDIBits BLACKONWHITE x 10,9 from 2,8: 1, at 10 c d e f g g h i j
+dib StretchDIBits BLACKONWHITE x 30,-9 from 2,8: 1, at 22 j i h g f f e d c
+dib StretchDIBits BLACKONWHITE x 10,9 from 12,-8: 1, at 10 m l k j i i h g f
+dib StretchDIBits BLACKONWHITE x 10,10 from 2,8: 1, at 10 c d e e f g h i i j
+dib StretchDIBits BLACKONWHITE x 30,-10 from 2,8: 1, at 21 j i h h g f e d d c
+dib StretchDIBits BLACKONWHITE x 10,10 from 12,-8: 1, at 10 m l k k j i h g g f
+dib StretchDIBits WHITEONBLACK x 10,1 from 2,2: 1, at 10 cd
+dib StretchDIBits WHITEONBLACK x 10,1 from 2,3: 1, at 10 cd
+dib StretchDIBits WHITEONBLACK x 10,2 from 2,3: 1, at 10 c de
+dib StretchDIBits WHITEONBLACK x 10,1 from 2,4: 1, at 10 cde
+dib StretchDIBits WHITEONBLACK x 10,2 from 2,4: 1, at 10 cd ef
+dib StretchDIBits WHITEONBLACK x 10,3 from 2,4: 1, at 10 c de f
+dib StretchDIBits WHITEONBLACK x 10,1 from 2,5: 1, at 10 cde
+dib StretchDIBits WHITEONBLACK x 10,2 from 2,5: 1, at 10 cd ef
+dib StretchDIBits WHITEONBLACK x 10,3 from 2,5: 1, at 10 c de fg
+dib StretchDIBits WHITEONBLACK x 10,4 from 2,5: 1, at 10 c d ef g
+dib StretchDIBits WHITEONBLACK x 10,1 from 2,6: 1, at 10 cdef
+dib StretchDIBits WHITEONBLACK x 10,2 from 2,6: 1, at 10 cd efg
+dib StretchDIBits WHITEONBLACK x 10,3 from 2,6: 1, at 10 cd ef gh
+dib StretchDIBits WHITEONBLACK x 10,4 from 2,6: 1, at 10 c de f gh
+dib StretchDIBits WHITEONBLACK x 10,5 from 2,6: 1, at 10 c d ef g h
+dib StretchDIBits WHITEONBLACK x 10,1 from 2,7: 1, at 10 cdef
+dib StretchDIBits WHITEONBLACK x 10,2 from 2,7: 1, at 10 cd efgh
+dib StretchDIBits WHITEONBLACK x 10,3 from 2,7: 1, at 10 cd ef gh
+dib StretchDIBits WHITEONBLACK x 10,4 from 2,7: 1, at 10 c de fg hi
+dib StretchDIBits WHITEONBLACK x 10,5 from 2,7: 1, at 10 c de f g hi
+dib StretchDIBits WHITEONBLACK x 10,6 from 2,7: 1, at 10 c d e fg h i
+dib StretchDIBits WHITEONBLACK x 10,1 from 2,8: 1, at 10 cdefg
+dib StretchDIBits WHITEONBLACK x 10,2 from 2,8: 1, at 10 cde fghi
+dib StretchDIBits WHITEONBLACK x 10,3 from 2,8: 1, at 10 cd efg hi
+dib StretchDIBits WHITEONBLACK x 10,4 from 2,8: 1, at 10 cd ef gh ij
+dib StretchDIBits WHITEONBLACK x 10,5 from 2,8: 1, at 10 c de fg h ij
+dib StretchDIBits WHITEONBLACK x 10,6 from 2,8: 1, at 10 c de f g hi j
+dib StretchDIBits WHITEONBLACK x 10,7 from 2,8: 1, at 10 c d e fg h i j
+dib StretchDIBits COLORONCOLOR x 10,1 from 2,2: 1, at 10 d
+dib StretchDIBits COLORONCOLOR x 10,1 from 2,3: 1, at 10 d
+dib StretchDIBits COLORONCOLOR x 10,2 from 2,3: 1, at 10 c e
+dib StretchDIBits COLORONCOLOR x 10,1 from 2,4: 1, at 10 e
+dib StretchDIBits COLORONCOLOR x 10,2 from 2,4: 1, at 10 d f
+dib StretchDIBits COLORONCOLOR x 10,3 from 2,4: 1, at 10 c e f
+dib StretchDIBits COLORONCOLOR x 10,1 from 2,5: 1, at 10 e
+dib StretchDIBits COLORONCOLOR x 10,2 from 2,5: 1, at 10 d f
+dib StretchDIBits COLORONCOLOR x 10,3 from 2,5: 1, at 10 c e g
+dib StretchDIBits COLORONCOLOR x 10,4 from 2,5: 1, at 10 c d f g
+dib StretchDIBits COLORONCOLOR x 10,1 from 2,6: 1, at 10 f
+dib StretchDIBits COLORONCOLOR x 10,2 from 2,6: 1, at 10 d g
+dib StretchDIBits COLORONCOLOR x 10,3 from 2,6: 1, at 10 d f h
+dib StretchDIBits COLORONCOLOR x 10,4 from 2,6: 1, at 10 c e f h
+dib StretchDIBits COLORONCOLOR x 10,5 from 2,6: 1, at 10 c d f g h
+dib StretchDIBits COLORONCOLOR x 10,1 from 2,7: 1, at 10 f
+dib StretchDIBits COLORONCOLOR x 10,2 from 2,7: 1, at 10 d h
+dib StretchDIBits COLORONCOLOR x 10,3 from 2,7: 1, at 10 d f h
+dib StretchDIBits COLORONCOLOR x 10,4 from 2,7: 1, at 10 c e g i
+dib StretchDIBits COLORONCOLOR x 10,5 from 2,7: 1, at 10 c e f g i
+dib StretchDIBits COLORONCOLOR x 10,6 from 2,7: 1, at 10 c d e g h i
+dib StretchDIBits COLORONCOLOR x 10,1 from 2,8: 1, at 10 g
+dib StretchDIBits COLORONCOLOR x 10,2 from 2,8: 1, at 10 e i
+dib StretchDIBits COLORONCOLOR x 10,3 from 2,8: 1, at 10 d g i
+dib StretchDIBits COLORONCOLOR x 10,4 from 2,8: 1, at 10 d f h j
+dib StretchDIBits COLORONCOLOR x 10,5 from 2,8: 1, at 10 c e g h j
+dib StretchDIBits COLORONCOLOR x 10,6 from 2,8: 1, at 10 c e f g i j
+dib StretchDIBits COLORONCOLOR x 10,7 from 2,8: 1, at 10 c d e g h i j
+[bitblt] BitBlt(dc, x, y, w, h, src, sx, 0): the row or column painted
+bitblt unmirrored x 18,-8 from 0: 1, nothing
+bitblt unmirrored y 18,-8 from 0: 1, nothing
+bitblt unmirrored x 18,-8 from 0, height -2 at 20: 1,
+bitblt unmirrored x 18,-8 from 2: 1, at 16 a b
+bitblt unmirrored y 18,-8 from 2: 1, at 16 a b
+bitblt unmirrored x 18,-8 from 2, height -2 at 20: 1,
+bitblt unmirrored x 18,-1 from 0: 1, nothing
+bitblt unmirrored y 18,-1 from 0: 1, nothing
+bitblt unmirrored x 18,-1 from 0, height -2 at 20: 1,
+bitblt unmirrored x 18,-2 from 0: 1, nothing
+bitblt unmirrored y 18,-2 from 0: 1, nothing
+bitblt unmirrored x 18,-2 from 0, height -2 at 20: 1,
+bitblt unmirrored x 18,-2 from 5: 1, at 16 d e
+bitblt unmirrored y 18,-2 from 5: 1, at 16 d e
+bitblt unmirrored x 18,-2 from 5, height -2 at 20: 1,
+bitblt unmirrored x 18,-16 from 0: 1, nothing
+bitblt unmirrored y 18,-16 from 0: 1, nothing
+bitblt unmirrored x 18,-16 from 0, height -2 at 20: 1,
+bitblt unmirrored x 18,-20 from 0: 1, nothing
+bitblt unmirrored y 18,-20 from 0: 1, nothing
+bitblt unmirrored x 18,-20 from 0, height -2 at 20: 1,
+bitblt unmirrored x 18,8 from 0: 1, at 18 a b c d e f g h
+bitblt unmirrored y 18,8 from 0: 1, at 18 a b c d e f g h
+bitblt unmirrored x 18,8 from 0, height -2 at 20: 1,
+bitblt unmirrored x 18,0 from 0: 1, nothing
+bitblt unmirrored y 18,0 from 0: 1, nothing
+bitblt unmirrored x 18,0 from 0, height -2 at 20: 1,
+bitblt unmirrored x 0,-4 from 0: 1, nothing
+bitblt unmirrored y 0,-4 from 0: 1, nothing
+bitblt unmirrored x 0,-4 from 0, height -2 at 20: 1,
+bitblt unmirrored x 63,-4 from 0: 1, nothing
+bitblt unmirrored y 63,-4 from 0: 1, nothing
+bitblt unmirrored x 63,-4 from 0, height -2 at 20: 1,
+bitblt unmirrored x 18,-8 from 12: 1, at 10 e f g h i j k l
+bitblt unmirrored y 18,-8 from 12: 1, at 10 e f g h i j k l
+bitblt unmirrored x 18,-8 from 12, height -2 at 20: 1,
+bitblt unmirrored x 18,-8 from -2: 1, nothing
+bitblt unmirrored y 18,-8 from -2: 1, nothing
+bitblt unmirrored x 18,-8 from -2, height -2 at 20: 1,
+bitblt unmirrored x 18,-8 from a mirrored source's 0: 1, at 11 p
+bitblt unmirrored x 18,-8 from a mirrored source's 2: 1, at 11 p o n
+bitblt unmirrored x 18,-1 from a mirrored source's 0: 1, at 18 p
+bitblt unmirrored x 18,-2 from a mirrored source's 0: 1, at 17 p
+bitblt unmirrored x 18,-2 from a mirrored source's 5: 1, at 17 l k
+bitblt unmirrored x 18,-16 from a mirrored source's 0: 1, at 3 p
+bitblt unmirrored x 18,-20 from a mirrored source's 0: 1, nothing
+bitblt unmirrored x 18,8 from a mirrored source's 0: 1, at 18 p o n m l k j i
+bitblt unmirrored x 18,0 from a mirrored source's 0: 1, nothing
+bitblt unmirrored x 0,-4 from a mirrored source's 0: 1, nothing
+bitblt unmirrored x 63,-4 from a mirrored source's 0: 1, at 60 p
+bitblt unmirrored x 18,-8 from a mirrored source's 12: 1, at 11 k j i h g f e d
+bitblt unmirrored x 18,-8 from a mirrored source's -2: 1, nothing
+bitblt mirrored x 18,-8 from 0: 1, at 52 a
+bitblt mirrored y 18,-8 from 0: 1, at 18 a
+bitblt mirrored x 18,-8 from 0, height -2 at 20: 1, row 20 at 52 a;
+bitblt mirrored x 18,-8 from 2: 1, at 50 c b a
+bitblt mirrored y 18,-8 from 2: 1, at 16 a b c
+bitblt mirrored x 18,-8 from 2, height -2 at 20: 1, row 20 at 50 c b a;
+bitblt mirrored x 18,-1 from 0: 1, at 45 a
+bitblt mirrored y 18,-1 from 0: 1, at 18 a
+bitblt mirrored x 18,-1 from 0, height -2 at 20: 1, row 20 at 45 a;
+bitblt mirrored x 18,-2 from 0: 1, at 46 a
+bitblt mirrored y 18,-2 from 0: 1, at 18 a
+bitblt mirrored x 18,-2 from 0, height -2 at 20: 1, row 20 at 46 a;
+bitblt mirrored x 18,-2 from 5: 1, at 45 f e
+bitblt mirrored y 18,-2 from 5: 1, at 17 e f
+bitblt mirrored x 18,-2 from 5, height -2 at 20: 1, row 20 at 45 f e;
+bitblt mirrored x 18,-16 from 0: 1, at 60 a
+bitblt mirrored y 18,-16 from 0: 1, at 18 a
+bitblt mirrored x 18,-16 from 0, height -2 at 20: 1, row 20 at 60 a;
+bitblt mirrored x 18,-20 from 0: 1, nothing
+bitblt mirrored y 18,-20 from 0: 1, at 18 a
+bitblt mirrored x 18,-20 from 0, height -2 at 20: 1,
+bitblt mirrored x 18,8 from 0: 1, at 38 h g f e d c b a
+bitblt mirrored y 18,8 from 0: 1, at 18 a b c d e f g h
+bitblt mirrored x 18,8 from 0, height -2 at 20: 1, row 20 at 38 h g f e d c b a;
+bitblt mirrored x 18,0 from 0: 1, nothing
+bitblt mirrored y 18,0 from 0: 1, nothing
+bitblt mirrored x 18,0 from 0, height -2 at 20: 1,
+bitblt mirrored x 0,-4 from 0: 1, nothing
+bitblt mirrored y 0,-4 from 0: 1, at 0 a
+bitblt mirrored x 0,-4 from 0, height -2 at 20: 1,
+bitblt mirrored x 63,-4 from 0: 1, at 3 a
+bitblt mirrored y 63,-4 from 0: 1, nothing
+bitblt mirrored x 63,-4 from 0, height -2 at 20: 1, row 20 at 3 a;
+bitblt mirrored x 18,-8 from 12: 1, at 45 m l k j i h g f
+bitblt mirrored y 18,-8 from 12: 1, at 11 f g h i j k l m
+bitblt mirrored x 18,-8 from 12, height -2 at 20: 1, row 20 at 45 m l k j i h g f;
+bitblt mirrored x 18,-8 from -2: 1, nothing
+bitblt mirrored y 18,-8 from -2: 1, nothing
+bitblt mirrored x 18,-8 from -2, height -2 at 20: 1,
+bitblt mirrored x 18,-8 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 18,-8 from a mirrored source's 2: 1, at 46 o p
+bitblt mirrored x 18,-1 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 18,-2 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 18,-2 from a mirrored source's 5: 1, at 46 l m
+bitblt mirrored x 18,-16 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 18,-20 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 18,8 from a mirrored source's 0: 1, at 38 i j k l m n o p
+bitblt mirrored x 18,0 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 0,-4 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 63,-4 from a mirrored source's 0: 1, nothing
+bitblt mirrored x 18,-8 from a mirrored source's 12: 1, at 46 e f g h i j k l
+bitblt mirrored x 18,-8 from a mirrored source's -2: 1, nothing
+bitblt mirrored, preserved x 18,-8 from 0: 1, nothing
+bitblt mirrored, preserved x 18,-8 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-8 from 2: 1, at 51 a b
+bitblt mirrored, preserved x 18,-8 from 2, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-1 from 0: 1, nothing
+bitblt mirrored, preserved x 18,-1 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-2 from 0: 1, nothing
+bitblt mirrored, preserved x 18,-2 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-2 from 5: 1, at 45 d e
+bitblt mirrored, preserved x 18,-2 from 5, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-16 from 0: 1, nothing
+bitblt mirrored, preserved x 18,-16 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-20 from 0: 1, nothing
+bitblt mirrored, preserved x 18,-20 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,8 from 0: 1, at 37 a b c d e f g h
+bitblt mirrored, preserved x 18,8 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,0 from 0: 1, nothing
+bitblt mirrored, preserved x 18,0 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 0,-4 from 0: 1, nothing
+bitblt mirrored, preserved x 0,-4 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 63,-4 from 0: 1, nothing
+bitblt mirrored, preserved x 63,-4 from 0, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-8 from 12: 1, at 45 e f g h i j k l
+bitblt mirrored, preserved x 18,-8 from 12, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-8 from -2: 1, nothing
+bitblt mirrored, preserved x 18,-8 from -2, height -2 at 20: 1,
+bitblt mirrored, preserved x 18,-8 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 18,-8 from a mirrored source's 2: 1, at 46 o p
+bitblt mirrored, preserved x 18,-1 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 18,-2 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 18,-2 from a mirrored source's 5: 1, at 46 l m
+bitblt mirrored, preserved x 18,-16 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 18,-20 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 18,8 from a mirrored source's 0: 1, at 38 i j k l m n o p
+bitblt mirrored, preserved x 18,0 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 0,-4 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 63,-4 from a mirrored source's 0: 1, nothing
+bitblt mirrored, preserved x 18,-8 from a mirrored source's 12: 1, at 46 e f g h i j k l
+bitblt mirrored, preserved x 18,-8 from a mirrored source's -2: 1, nothing
+done
