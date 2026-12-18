@@ -31,7 +31,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
-        "UnRegisterTypeLib" => 5,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" => 2,
         "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
@@ -660,11 +659,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let tree = if name.ends_with('W') { "RegDeleteTreeW" } else { "RegDeleteTreeA" };
             ok(call(ctx, memory, "ADVAPI32.dll", tree, &args[..2]))
         }
-        // UnRegisterTypeLib(libid, major, minor, lcid, syskind): OTW
-        // registers no type libraries (RegisterTypeLib is not there), so
-        // there is none to remove: TYPE_E_REGISTRYACCESS, Windows' answer
-        // for a library that is not registered.
-        "UnRegisterTypeLib" => ok(0x8002_801C),
         // SHGetValue(key, subkey, value, &type, data, &size): a value of a
         // subkey, read in one call (the subkey opened for reading).
         "SHGetValueA" | "SHGetValueW" => {
@@ -1375,7 +1369,7 @@ mod tests {
         assert_eq!(open, 2, "the deeper key went with it");
         assert_eq!(call32(&ctx, &mut m, "ADVAPI32.dll", "RegOpenKeyExW", &[HKCU, 0x1200, 0, 0x2_0019, 0x1400]), 2);
         assert_eq!(call32(&ctx, &mut m, "SHLWAPI.dll", "SHDeleteKeyW", &[HKCU, 0x1200]), 2, "ERROR_FILE_NOT_FOUND the second time");
-        // No type library is registered on OTW.
+        // A type library that is not registered (`nt6::typelib`).
         m.write_bytes(0x1600, &[0x11; 16]).unwrap();
         assert_eq!(call32(&ctx, &mut m, "OLEAUT32.dll", "UnRegisterTypeLib", &[0x1600, 1, 0, 0, 3]), 0x8002_801C);
     }

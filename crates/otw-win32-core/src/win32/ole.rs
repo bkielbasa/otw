@@ -198,6 +198,17 @@ fn alloc_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, bytes
     block + 4
 }
 
+/// A new BSTR holding `text` (0: out of memory), for SysFreeString to
+/// free.
+pub fn bstr_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+    let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let bstr = alloc_bstr(ctx, memory, 0, units.len() as u32);
+    if bstr != 0 {
+        let _ = memory.write_bytes(bstr, &units);
+    }
+    bstr
+}
+
 /// The length in characters of a NUL-terminated UTF-16 string.
 fn wide_length(memory: &mut dyn GuestMemory, va: u32) -> usize {
     if va == 0 {
@@ -224,6 +235,40 @@ fn oleaut32_ordinal(name: &str) -> Option<u16> {
         "SetErrorInfo" => 201,
         _ => return None,
     })
+}
+
+/// OLEAUT32's exports that OTW has by name only (the type library
+/// functions, `nt6::typelib`; OleLoadPicturePath), by their ordinals in
+/// Windows' oleaut32.dll. Programs import them by ordinal too: LibreOffice's
+/// spsupp_x86.dll and spsupp_x64.dll import LoadTypeLib as #161 (#681).
+pub fn oleaut32_ordinal_name(ordinal: u16) -> Option<&'static str> {
+    Some(match ordinal {
+        161 => "LoadTypeLib",
+        162 => "LoadRegTypeLib",
+        163 => "RegisterTypeLib",
+        164 => "QueryPathOfRegTypeLib",
+        183 => "LoadTypeLibEx",
+        186 => "UnRegisterTypeLib",
+        424 => "OleLoadPicturePath",
+        442 => "RegisterTypeLibForUser",
+        443 => "UnRegisterTypeLibForUser",
+        _ => return None,
+    })
+}
+
+/// The import as OTW looks it up: one of OLEAUT32's imported by an
+/// ordinal [`oleaut32_ordinal_name`] knows becomes the import of its name
+/// (in 32- and 64-bit processes alike); any other, as it is.
+pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
+    match name {
+        ImportName::Ordinal(ordinal) if dll.eq_ignore_ascii_case("oleaut32.dll") => {
+            match oleaut32_ordinal_name(*ordinal) {
+                Some(named) => ImportName::named(named),
+                None => name,
+            }
+        }
+        _ => name,
+    }
 }
 
 fn oleaut32_args(ordinal: u16) -> Option<usize> {
@@ -1177,6 +1222,40 @@ mod tests {
         assert_eq!(by_name("SysStringLen"), Some(1));
         assert_eq!(by_name("VariantChangeType"), None);
         assert_eq!(arg_count("OLE32.dll", &ImportName::ByName("SysAllocString".into())), None);
+    }
+
+    /// OLEAUT32's ordinals in Windows' oleaut32.dll (and Wine's
+    /// oleaut32.spec) for the functions OTW has by name (#681).
+    #[test]
+    fn oleaut32_functions_imported_by_ordinal_are_their_named_functions() {
+        for (ordinal, name, args) in [
+            (161, "LoadTypeLib", 2),
+            (162, "LoadRegTypeLib", 5),
+            (163, "RegisterTypeLib", 3),
+            (164, "QueryPathOfRegTypeLib", 5),
+            (183, "LoadTypeLibEx", 3),
+            (186, "UnRegisterTypeLib", 5),
+            (442, "RegisterTypeLibForUser", 3),
+            (443, "UnRegisterTypeLibForUser", 5),
+        ] {
+            assert_eq!(oleaut32_ordinal_name(ordinal), Some(name));
+            // None of them is one of the ordinals handled here by number.
+            assert_eq!(oleaut32_args(ordinal), None, "#{ordinal}");
+            let import = ImportName::Ordinal(ordinal);
+            assert_eq!(import_as_named("OLEAUT32.dll", &import), &ImportName::ByName(name.into()));
+            assert_eq!(import_as_named("oleaut32.dll", &import).as_str(), Some(name));
+            // In a 32-bit process and a 64-bit one.
+            assert_eq!(crate::win32::arg_count("OLEAUT32.dll", &import), Some(args), "#{ordinal} for 32-bit callers");
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = true;
+            assert_eq!(crate::win32::x64::arg_count(&ctx, "OLEAUT32.dll", &import), Some(args), "#{ordinal} for 64-bit callers");
+        }
+        assert_eq!(oleaut32_ordinal_name(424), Some("OleLoadPicturePath"));
+        // Another DLL's ordinal, or one of OLEAUT32's handled by number: as
+        // they are.
+        assert_eq!(import_as_named("ole32.dll", &ImportName::Ordinal(161)), &ImportName::Ordinal(161));
+        assert_eq!(import_as_named("OLEAUT32.dll", &ImportName::Ordinal(2)), &ImportName::Ordinal(2));
+        assert_eq!(import_as_named("OLEAUT32.dll", &ImportName::ByName("LoadTypeLib".into())).as_str(), Some("LoadTypeLib"));
     }
 
     /// Memory anywhere, made as it is written.

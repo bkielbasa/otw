@@ -750,6 +750,8 @@ fn by_name(name: &ImportName) -> Option<&str> {
 
 /// The x64 argument count of an import.
 pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize> {
+    // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
+    let name = crate::win32::ole::import_as_named(dll, name);
     if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
         return crate::win32::ucrt::arg_count(by_name(name)?);
     }
@@ -834,6 +836,7 @@ pub fn call(
     args: &crate::kernel::syscall::Args,
     caller: u32,
 ) -> Option<ApiOutcome> {
+    let name = crate::win32::ole::import_as_named(dll, name);
     let count = args.len();
     let args = args.all_wide();
     // What confines the process (`sandbox`): checked before anything runs.

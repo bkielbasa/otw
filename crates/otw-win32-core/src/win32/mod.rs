@@ -2000,6 +2000,8 @@ impl ApiContext {
         let (dll_in, name_in) = (dll, name);
         let resolved = self.resolve(dll, name)?;
         let (dll, name) = (resolved.dll(), resolved.name());
+        // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
+        let name = ole::import_as_named(dll, name);
         // A file call's disk work may run without the process's lock (`slow`).
         let _file_call = name.as_str().and_then(slow::file_call);
         // Now and then the process tells the others about itself (`procs`).
@@ -2727,6 +2729,8 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
 /// A 32-bit import's stack slots: its own 32-bit handlers', else the
 /// functions written for the 64-bit path (`x86`, #166).
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
+    // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
+    let name = ole::import_as_named(dll, name);
     own_arg_count(dll, name).or_else(|| name.as_str().and_then(|text| x86::arg_count(dll, text)))
 }
 
@@ -3110,6 +3114,7 @@ pub fn dispatch_with_memory(
     caller: u32,
 ) -> Option<ApiOutcome> {
     let dll = api_set_host(dll).unwrap_or(dll);
+    let name = ole::import_as_named(dll, name);
     // Fault injection for testing error paths: OTW_FAIL_API=Name=value.
     if let Some(value) = fail_api::injected(fail_api::from_env(), name) {
         if let Some(count) = arg_count(dll, name) {

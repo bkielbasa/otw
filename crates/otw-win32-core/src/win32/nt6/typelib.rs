@@ -1,5 +1,8 @@
 //! Type libraries (OLEAUT32): `LoadTypeLib`, `LoadTypeLibEx`,
-//! `LoadRegTypeLib`, `RegisterTypeLib` and `RegisterTypeLibForUser`.
+//! `LoadRegTypeLib`, `QueryPathOfRegTypeLib`, `RegisterTypeLib`,
+//! `RegisterTypeLibForUser`, `UnRegisterTypeLib` and
+//! `UnRegisterTypeLibForUser`. Programs import them by name or by their
+//! ordinals (`ole::oleaut32_ordinal_name`).
 //!
 //! An ActiveX control or automation server describes its interfaces in a
 //! type library, kept as resource 1 of type `TYPELIB` in its DLL (or in a
@@ -670,10 +673,19 @@ pub fn register(token: &crate::win32::security::Token, lib: &TypeLib, path: &str
 /// version's folder for `lcid`, else the neutral language's; the
 /// platform's own first.
 pub fn registered_path(token: &crate::win32::security::Token, libid: &[u8; 16], major: u16, minor: u16, lcid: u32, x64: bool) -> Option<String> {
+    // The process's own platform, then the other one, as Windows'
+    // QueryPathOfRegTypeLib.
+    let platforms: &[&str] = if x64 { &["win64", "win32"] } else { &["win32", "win64"] };
+    platforms.iter().find_map(|platform| registered_for(token, libid, major, minor, lcid, platform))
+}
+
+/// The file a library is registered as for one platform (`win32`,
+/// `win64`): its version's folder for `lcid`, its primary language's,
+/// else the neutral one's.
+fn registered_for(token: &crate::win32::security::Token, libid: &[u8; 16], major: u16, minor: u16, lcid: u32, platform: &str) -> Option<String> {
     // HKEY_CLASSES_ROOT as it reads: the user's classes, then the machine's.
     let classes = [format!("{}\\Software\\Classes", token.hkcu().join("\\")), "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes".to_string()];
     let key = format!("TypeLib\\{}\\{major}.{minor}", crate::win32::shell::guid_text(libid));
-    let platforms: &[&str] = if x64 { &["win64", "win32"] } else { &["win32"] };
     for root in &classes {
         // LOCALE_USER_DEFAULT (0x400) and LOCALE_SYSTEM_DEFAULT (0x800)
         // are the user's language, as ConvertDefaultLocale gives it (English,
@@ -681,17 +693,73 @@ pub fn registered_path(token: &crate::win32::security::Token, libid: &[u8; 16], 
         // the library it registered as 409.
         let lcid = if matches!(lcid, 0x400 | 0x800) { 0x409 } else { lcid };
         for language in [lcid, lcid & 0x3FF, 0] {
-            for platform in platforms {
-                if let Some((1 | 2, data)) = registry::query(&format!("{root}\\{key}\\{language:x}\\{platform}"), "") {
-                    let text = String::from_utf8_lossy(&data).trim_end_matches('\0').to_string();
-                    if !text.is_empty() {
-                        return Some(text);
-                    }
+            if let Some((1 | 2, data)) = registry::query(&format!("{root}\\{key}\\{language:x}\\{platform}"), "") {
+                let text = String::from_utf8_lossy(&data).trim_end_matches('\0').to_string();
+                if !text.is_empty() {
+                    return Some(text);
                 }
             }
         }
     }
     None
+}
+
+/// Delete the key at `path` if nothing is under it (RegDeleteKey).
+fn delete_if_empty(path: &str) {
+    if registry::key_exists(path) && registry::subkeys(path).is_empty() {
+        registry::delete_key(path);
+    }
+}
+
+/// UnRegisterTypeLib(ForUser): what RegisterTypeLib wrote for the library
+/// `libid` `major`.`minor` of `lcid` and `syskind`, taken away as Windows
+/// does: the library's interfaces (read from its registered file), its
+/// language's file, and then, when no other language or platform is left,
+/// the version's FLAGS and HELPDIR, the version and the library's key.
+pub fn unregister(ctx: &ApiContext, token: &crate::win32::security::Token, libid: &[u8; 16], major: u16, minor: u16, lcid: u32, syskind: u32, for_user: bool) -> u64 {
+    let platform = match syskind {
+        0 => "win16",
+        1 => "win32",
+        3 => "win64",
+        _ => return E_INVALIDARG,
+    };
+    let Some(path) = registered_for(token, libid, major, minor, lcid, platform) else {
+        // Windows' answer for a library that is not registered.
+        return TYPE_E_REGISTRYACCESS;
+    };
+    let root = if for_user { format!("{}\\Software\\Classes", token.hkcu().join("\\")) } else { "HKEY_CLASSES_ROOT".to_string() };
+    let libid_text = crate::win32::shell::guid_text(libid);
+    let Ok(library) = registry::write_path(token, &format!("{root}\\TypeLib\\{libid_text}")) else {
+        return TYPE_E_REGISTRYACCESS;
+    };
+    let version = format!("{library}\\{major}.{minor}");
+    if !registry::key_exists(&version) {
+        return TYPE_E_REGISTRYACCESS;
+    }
+    let Ok(lib) = load_file(ctx, &path) else {
+        return TYPE_E_INVALIDSTATE;
+    };
+    for info in &lib.types {
+        let automation = info.kind == TKIND_DISPATCH || (info.kind == TKIND_INTERFACE && info.flags & TYPEFLAG_FOLEAUTOMATION != 0);
+        let Some(guid) = info.guid.filter(|_| automation) else { continue };
+        let Ok(interface) = registry::write_path(token, &format!("{root}\\Interface\\{}", crate::win32::shell::guid_text(&guid))) else { continue };
+        for sub in ["ProxyStubClsid", "ProxyStubClsid32", "TypeLib"] {
+            delete_if_empty(&format!("{interface}\\{sub}"));
+        }
+        delete_if_empty(&interface);
+    }
+    let language = format!("{version}\\{lcid:x}");
+    delete_if_empty(&format!("{language}\\{platform}"));
+    delete_if_empty(&language);
+    let others = registry::subkeys(&version).iter().any(|k| !k.eq_ignore_ascii_case("FLAGS") && !k.eq_ignore_ascii_case("HELPDIR"));
+    if !others {
+        delete_if_empty(&format!("{version}\\FLAGS"));
+        delete_if_empty(&format!("{version}\\HELPDIR"));
+        delete_if_empty(&version);
+        delete_if_empty(&library);
+    }
+    registry::flush();
+    S_OK
 }
 
 /// The library object's methods, in `ITypeLib`'s vtable order.
@@ -718,7 +786,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "LoadTypeLib" => 2,
         "LoadTypeLibEx" | "RegisterTypeLib" | "RegisterTypeLibForUser" => 3,
-        "LoadRegTypeLib" => 5,
+        "LoadRegTypeLib" | "QueryPathOfRegTypeLib" | "UnRegisterTypeLib" | "UnRegisterTypeLibForUser" => 5,
         "TypeLib_QueryInterface" | "TypeLib_GetTypeInfo" | "TypeLib_GetTypeInfoType" | "TypeLib_GetTypeInfoOfGuid" => 3,
         "TypeLib_GetLibAttr" | "TypeLib_GetTypeComp" | "TypeLib_ReleaseTLibAttr" => 2,
         "TypeLib_GetDocumentation" => 6,
@@ -848,6 +916,36 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(TYPE_E_LIBNOTREGISTERED);
             };
             load(ctx, memory, &path, 2, a[4])
+        }
+        // (&libid, major, minor, lcid, &path): the file as a BSTR.
+        "QueryPathOfRegTypeLib" => {
+            if a[4] == 0 || a[0] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            let Some(libid) = memory.read_bytes_at(a[0], 16).and_then(|b| <[u8; 16]>::try_from(b).ok()) else { return Some(E_INVALIDARG) };
+            let token = ctx.shared.borrow().token.clone();
+            let x64 = memory.ptr_size() == 8;
+            let Some(path) = registered_path(&token, &libid, a[1] as u16, a[2] as u16, a[3] as u32, x64) else {
+                return Some(TYPE_E_LIBNOTREGISTERED);
+            };
+            let bstr = crate::win32::ole::bstr_from(ctx, memory, &path);
+            if bstr == 0 {
+                return Some(E_OUTOFMEMORY);
+            }
+            write_ptr(memory, a[4], u64::from(bstr));
+            S_OK
+        }
+        // (&libid, major, minor, lcid, syskind)
+        "UnRegisterTypeLib" | "UnRegisterTypeLibForUser" => {
+            let Some(libid) = memory.read_bytes_at(a[0], 16).and_then(|b| <[u8; 16]>::try_from(b).ok()).filter(|_| a[0] != 0) else {
+                return Some(E_INVALIDARG);
+            };
+            let token = ctx.shared.borrow().token.clone();
+            let result = unregister(ctx, &token, &libid, a[1] as u16, a[2] as u16, a[3] as u32, a[4] as u32, name == "UnRegisterTypeLibForUser");
+            if std::env::var_os("OTW_TRACE_COM").is_some() {
+                eprintln!("[com] {name} {} {}.{}: {result:#x}", crate::win32::shell::guid_text(&libid), a[1] as u16, a[2] as u16);
+            }
+            result
         }
         // (lib, path, help dir): the library is read again from `path`,
         // the file it is registered as.
@@ -1200,12 +1298,111 @@ mod tests {
     const OUT: u64 = 0x2000;
 
     fn drive_with_dll(tag: &str) -> std::path::PathBuf {
+        drive_with_library(tag, 3)
+    }
+
+    /// A drive with C:\Thing\thing.dll, whose type library is for
+    /// `syskind` (1: SYS_WIN32, 3: SYS_WIN64).
+    fn drive_with_library(tag: &str, syskind: u32) -> std::path::PathBuf {
         let root = crate::win32::crt::TestDir::drive(&format!("typelib-{tag}")).kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
         std::fs::create_dir_all(root.join("Thing")).unwrap();
-        let dll = crate::kernel::resources::testing::image_with_types(true, &["TYPELIB"], &[(0x8000_0000, 1, sample(3))]);
+        let dll = crate::kernel::resources::testing::image_with_types(syskind == 3, &["TYPELIB"], &[(0x8000_0000, 1, sample(syskind))]);
         std::fs::write(root.join("Thing").join("thing.dll"), dll).unwrap();
         root
+    }
+
+    /// A program's call of OLEAUT32's export `ordinal`, imported by
+    /// ordinal, through the system call interface as its import makes it
+    /// (a 32-bit one's arguments on its stack): its result.
+    fn by_ordinal(ctx: &ApiContext, memory: &mut Sparse, ordinal: u16, args: &[u64]) -> u64 {
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let import = ImportName::Ordinal(ordinal);
+        let x64 = memory.ptr_size() == 8;
+        let count = SystemCalls::arg_count(ctx, "OLEAUT32.dll", &import).unwrap_or_else(|| panic!("#{ordinal}: no implementation"));
+        assert_eq!(count, args.len(), "#{ordinal}'s arguments");
+        let call = if x64 {
+            SystemCalls::call(ctx, memory, "OLEAUT32.dll", &import, &Args::new(args.to_vec(), true), 0)
+        } else {
+            let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+            SystemCalls::call(ctx, memory, "OLEAUT32.dll", &import, &Args::narrow(&narrow), 0)
+        };
+        let outcome = call.unwrap_or_else(|| panic!("#{ordinal}: not handled"));
+        outcome.wide.unwrap_or(u64::from(outcome.value)) & 0xFFFF_FFFF
+    }
+
+    fn value(path: &str) -> Option<String> {
+        registry::query(path, "").map(|(_, d)| String::from_utf8_lossy(&d).trim_end_matches('\0').to_string())
+    }
+
+    /// LibreOffice's spsupp_x86.dll and spsupp_x64.dll (#681): their
+    /// DllRegisterServer (ATL's) imports LoadTypeLib (#161) and
+    /// RegisterTypeLib (#163) by ordinal, and DllUnregisterServer
+    /// UnRegisterTypeLib (#186); in a 32-bit process and a 64-bit one alike.
+    #[test]
+    fn type_library_functions_imported_by_ordinal_register_and_unregister_a_library() {
+        for (syskind, platform) in [(1, "win32"), (3, "win64")] {
+            let root = drive_with_library(&format!("ordinal-{platform}"), syskind);
+            let (ctx, mut memory) = if syskind == 3 { x64() } else { super::super::testing::x86() };
+            admin(&ctx, true);
+            memory.write_bytes(PATH as u32, &wide("C:\\Thing\\thing.dll")).unwrap();
+            // LoadTypeLib(full path, &lib): loaded, not registered yet.
+            assert_eq!(by_ordinal(&ctx, &mut memory, 161, &[PATH, OUT]), S_OK, "{platform}");
+            let lib = if syskind == 3 { memory.read_u64(OUT as u32).unwrap() } else { u64::from(memory.read_u32(OUT as u32).unwrap()) };
+            assert_ne!(lib, 0);
+            let classes = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+            let version = format!("{classes}\\TypeLib\\{{A0A0A0A0-A0A0-A0A0-A0A0-A0A0A0A0A0A0}}\\1.2");
+            assert!(!registry::key_exists(&version));
+            // RegisterTypeLib(lib, path, NULL).
+            assert_eq!(by_ordinal(&ctx, &mut memory, 163, &[lib, PATH, 0]), S_OK);
+            assert_eq!(value(&format!("{version}\\409\\{platform}")).as_deref(), Some("C:\\Thing\\thing.dll"));
+            let dual = format!("{classes}\\Interface\\{{A1A1A1A1-A1A1-A1A1-A1A1-A1A1A1A1A1A1}}");
+            assert!(registry::key_exists(&format!("{dual}\\ProxyStubClsid32")));
+            // QueryPathOfRegTypeLib(&libid, 1, 2, lcid, &path): a BSTR.
+            memory.write_bytes(0x3000, &guid(0xA0)).unwrap();
+            assert_eq!(by_ordinal(&ctx, &mut memory, 164, &[0x3000, 1, 2, 0x409, OUT + 8]), S_OK);
+            let bstr = memory.read_u32(OUT as u32 + 8).unwrap();
+            assert_eq!(super::super::testing::read_wide(&mut memory, bstr), "C:\\Thing\\thing.dll");
+            assert_eq!(memory.read_u32(bstr - 4), Some(2 * 18), "its length in bytes before it");
+            assert_eq!(by_ordinal(&ctx, &mut memory, 164, &[0x3000, 1, 3, 0x409, OUT + 8]), TYPE_E_LIBNOTREGISTERED);
+            // LoadRegTypeLib (#162) and LoadTypeLibEx (#183).
+            assert_eq!(by_ordinal(&ctx, &mut memory, 162, &[0x3000, 1, 2, 0x409, OUT]), S_OK);
+            assert_eq!(by_ordinal(&ctx, &mut memory, 183, &[PATH, 2, OUT]), S_OK);
+            // UnRegisterTypeLib(&libid, 1, 2, lcid, syskind): all of it gone.
+            assert_eq!(by_ordinal(&ctx, &mut memory, 186, &[0x3000, 1, 2, 0x409, u64::from(syskind)]), S_OK);
+            assert!(!registry::key_exists(&dual), "{platform}: the interface");
+            assert!(!registry::key_exists(&format!("{classes}\\TypeLib\\{{A0A0A0A0-A0A0-A0A0-A0A0-A0A0A0A0A0A0}}")), "{platform}: the library");
+            // Not registered any more.
+            assert_eq!(by_ordinal(&ctx, &mut memory, 186, &[0x3000, 1, 2, 0x409, u64::from(syskind)]), TYPE_E_REGISTRYACCESS);
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+
+    #[test]
+    fn unregistering_one_platform_keeps_the_others_and_the_language_neutral_keys_with_them() {
+        let root = drive_with_dll("unregister-keep");
+        let (ctx, mut memory) = x64();
+        admin(&ctx, true);
+        assert_eq!(load_ex(&ctx, &mut memory, "C:\\Thing\\thing.dll", REGKIND_REGISTER), S_OK);
+        let classes = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+        let version = format!("{classes}\\TypeLib\\{{A0A0A0A0-A0A0-A0A0-A0A0-A0A0A0A0A0A0}}\\1.2");
+        // The same library also registered for 32-bit programs.
+        registry::set_string(&format!("{version}\\409\\win32"), "", b"C:\\Thing\\thing32.dll");
+        memory.write_bytes(0x3000, &guid(0xA0)).unwrap();
+        let call = |memory: &mut Sparse, name: &str, args: &[u64]| super::super::testing::call(&ctx, memory, name, args);
+        // SYS_MAC: no such platform.
+        assert_eq!(call(&mut memory, "UnRegisterTypeLib", &[0x3000, 1, 2, 0x409, 2]), E_INVALIDARG);
+        assert_eq!(call(&mut memory, "UnRegisterTypeLib", &[0x3000, 1, 2, 0x409, 3]), S_OK);
+        assert!(!registry::key_exists(&format!("{version}\\409\\win64")));
+        assert_eq!(value(&format!("{version}\\409\\win32")).as_deref(), Some("C:\\Thing\\thing32.dll"), "the other platform's");
+        assert!(registry::key_exists(&format!("{version}\\FLAGS")) && registry::key_exists(&format!("{version}\\HELPDIR")));
+        // Its interfaces went with it, as Windows does.
+        assert!(!registry::key_exists(&format!("{classes}\\Interface\\{{A1A1A1A1-A1A1-A1A1-A1A1-A1A1A1A1A1A1}}")));
+        // Not elevated: the machine's classes may not be changed.
+        admin(&ctx, false);
+        assert_eq!(call(&mut memory, "UnRegisterTypeLib", &[0x3000, 1, 2, 0x409, 1]), TYPE_E_REGISTRYACCESS);
+        assert!(registry::key_exists(&format!("{version}\\409\\win32")));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// The process runs as an administrator, elevated or not.
