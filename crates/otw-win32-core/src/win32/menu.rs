@@ -208,43 +208,41 @@ pub fn load_menu(
 
 /// Locate an item by command id (searching submenus) or by position.
 /// Returns (menu handle, index).
+///
+/// By command, Windows' order (Wine's find_menu_item): the items in
+/// turn, a popup's submenu searched where the popup is, before the items
+/// after it; a popup whose submenu handle is the id only when no item has
+/// it. Notepad++ has File > New and a "＋" on its menu bar with the same
+/// command and names a toolbar button's tip by GetMenuString: File's New
+/// comes first (#729).
 fn locate(ctx: &ApiContext, menu: u32, item: u32, flags: u32) -> Option<(u32, usize)> {
     let shared = ctx.shared.borrow();
     if flags & MF_BYPOSITION != 0 {
         let m = shared.gui.menus.get(&menu)?;
         return ((item as usize) < m.items.len()).then_some((menu, item as usize));
     }
-    fn search(
-        gui: &crate::win32::GuiState,
-        menu: u32,
-        id: u32,
-        depth: usize,
-    ) -> Option<(u32, usize)> {
-        if depth > 8 {
-            return None;
-        }
-        let m = gui.menus.get(&menu)?;
-        for (index, item) in m.items.iter().enumerate() {
-            if item.flags & MF_POPUP == 0 && item.id == id && item.flags & MF_SEPARATOR == 0 {
-                return Some((menu, index));
-            }
-        }
-        for item in &m.items {
-            if item.submenu != 0 {
-                if let Some(found) = search(gui, item.submenu, id, depth + 1) {
-                    return Some(found);
-                }
-            }
-        }
-        // A popup item can also be addressed by its submenu handle.
-        for (index, item) in m.items.iter().enumerate() {
-            if item.submenu == id && id != 0 {
-                return Some((menu, index));
-            }
-        }
-        None
+    search_command(&shared.gui, menu, item, 0)
+}
+
+fn search_command(gui: &crate::win32::GuiState, menu: u32, id: u32, depth: usize) -> Option<(u32, usize)> {
+    if depth > 8 {
+        return None;
     }
-    search(&shared.gui, menu, item, 0)
+    let m = gui.menus.get(&menu)?;
+    let mut fallback = None;
+    for (index, item) in m.items.iter().enumerate() {
+        if item.submenu != 0 {
+            if let Some(found) = search_command(gui, item.submenu, id, depth + 1) {
+                return Some(found);
+            }
+            if item.submenu == id && id != 0 && fallback.is_none() {
+                fallback = Some((menu, index));
+            }
+        } else if item.flags & MF_POPUP == 0 && item.id == id && item.flags & MF_SEPARATOR == 0 {
+            return Some((menu, index));
+        }
+    }
+    fallback
 }
 
 /// Show a window's window menu (the system menu) and carry out the chosen
@@ -1654,5 +1652,38 @@ mod placing {
         // Too tall for either way: as low as it goes, never off the top.
         assert_eq!(place_tracked(300, 100, (100, 1000), screen, 0), (300, 52));
         assert_eq!(place_tracked(300, 100, (100, 2000), screen, 0).1, 0);
+    }
+}
+
+#[cfg(test)]
+mod by_command {
+    use crate::kernel::memory::GuestMemory;
+    use crate::win32::{ApiContext, GuestMenu, MenuItem};
+
+    /// #729: by command, items are searched in order, a popup's submenu
+    /// where the popup is (Wine's find_menu_item): Notepad++'s menu bar
+    /// has File > "&New\tCtrl+N" and, at its end, a "＋" with the same
+    /// command; GetMenuString gives File's. A popup whose submenu handle is
+    /// the id counts only when no item has it.
+    #[test]
+    fn a_command_is_found_depth_first_in_order() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        const BAR: u32 = 0x6000;
+        const FILE: u32 = 0x6004;
+        const NEW: u32 = 41001;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let item = |flags: u32, id: u32, text: &str, submenu: u32| MenuItem { flags, id, text: text.as_bytes().to_vec(), submenu };
+            shared.gui.menus.insert(FILE, GuestMenu { items: vec![item(0, NEW, "&New\tCtrl+N", 0), item(0, 41002, "&Open", 0)], popup: true });
+            shared.gui.menus.insert(BAR, GuestMenu { items: vec![item(super::MF_POPUP, FILE, "&File", FILE), item(0, NEW, "+", 0), item(0, FILE, "same as a handle", 0)], popup: false });
+        }
+        let text = |memory: &mut crate::win32::nt6::testing::Sparse, id: u32| {
+            let n = crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &crate::kernel::pe::ImportName::ByName("GetMenuStringA".into()), &[BAR, id, 0x100, 64, 0], 0).map_or(0, |o| o.value);
+            String::from_utf8_lossy(&memory.read_bytes(0x100, n as usize).unwrap_or_default()).into_owned()
+        };
+        assert_eq!(text(&mut memory, NEW), "&New\tCtrl+N", "File's, before the bar's own");
+        assert_eq!(text(&mut memory, 41002), "&Open");
+        assert_eq!(text(&mut memory, FILE), "same as a handle", "an item's id before a popup's handle");
     }
 }
