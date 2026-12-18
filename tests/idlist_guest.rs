@@ -6,7 +6,9 @@
 //! `Shell IDList Array` the shell drags or copies), and bind a drive's
 //! list to its parent, the desktop; and (#703) does all that, and
 //! SHParseDisplayName and IShellFolder::ParseDisplayName, for a name the
-//! code page cannot say, "Żółw ąę.txt". Exit code: the number of failed
+//! code page cannot say, "Żółw ąę.txt", which it makes with CreateFileW;
+//! and (#706) makes, lists, renames, copies, reads, loads and deletes
+//! files and a folder named in Polish, Japanese and an emoji. Exit code: the number of failed
 //! checks. (Run without `test`, the guest is a drop target that logs what
 //! the shell's drag and clipboard carry: the desktop check of #663.)
 
@@ -19,8 +21,7 @@ fn id_lists_resolve_through_shbindtoparent_and_shgetpathfromidlist() {
     for (exe, bytes) in [("IDLIST.EXE", IDLIST_EXE), ("IDLIST32.EXE", IDLIST32_EXE)] {
         let drive = std::env::temp_dir().join(format!("otw-idlist-{}-{exe}", std::process::id()));
         let _ = std::fs::remove_dir_all(&drive);
-        std::fs::create_dir_all(drive.join("OTW").join("IDLTEST")).unwrap();
-        std::fs::write(drive.join("OTW").join("IDLTEST").join("Żółw ąę.txt"), b"x").unwrap();
+        std::fs::create_dir_all(drive.join("OTW")).unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
@@ -41,6 +42,19 @@ fn id_lists_resolve_through_shbindtoparent_and_shgetpathfromidlist() {
             "ok: the parent folder names the file by its path",
             "ok: SHBindToParent of a drive: the desktop",
             "ok: SHBindToParent for another interface",
+            // #706: made by the guest with CreateFileW, and the rest of
+            // the W file functions with Polish, Japanese and emoji names.
+            "ok: CreateFileW of a Unicode name",
+            "ok: FindFirstFileW lists it whole",
+            "ok: GetCurrentDirectoryW gives it whole, its length in UTF-16 units",
+            "ok: GetFullPathNameW: the whole path and its file part",
+            "ok: FindFirstFileW finds the emoji's name",
+            "ok: '?' in a pattern is one character",
+            "ok: MoveFileW to a Japanese name",
+            "ok: CreateFileW reads it back",
+            "ok: LoadLibraryExW of a DLL named with an emoji",
+            "ok: GetCurrentDirectoryA: '?' for what the code page lacks",
+            "ok: RemoveDirectoryW of the folder",
             "unicode: path C:\\OTW\\IDLTEST\\Żółw ąę.txt; SHBindToParent 0x0, parsing C:\\OTW\\IDLTEST\\Żółw ąę.txt, name Żółw ąę.txt",
             "ok: SHGetPathFromIDListW gives the Unicode path whole",
             "ok: SHGetPathFromIDListA gives it in the code page",

@@ -63,6 +63,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -78,6 +79,23 @@ static class Program
         File.AppendAllText(Report, line + "\r\n");
     }
 
+    /// #706: a file and a folder named in Polish, Japanese and an emoji,
+    /// made, listed, renamed, read back and removed with System.IO beside
+    /// the report (CreateFileW, FindFirstFileExW, MoveFileExW...).
+    static void UnicodeFiles()
+    {
+        if (Report == null) return;
+        string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Report)), "Zażółć 漢字");
+        Directory.CreateDirectory(folder);
+        string file = Path.Combine(folder, "gęślą jaźń 😀.txt");
+        File.WriteAllText(file, "Zażółć gęślą jaźń");
+        string listed = string.Join("|", Directory.GetFiles(folder).Select(Path.GetFileName));
+        string moved = Path.Combine(folder, "Żółw.txt");
+        File.Move(file, moved);
+        File.Copy(moved, Path.Combine(folder, "kopia ę.txt"));
+        Log("unifile " + listed + " " + File.ReadAllText(moved) + " " + File.Exists(file) + " " + string.Join("|", Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal)));
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -90,6 +108,7 @@ static class Program
         {
             ApplicationConfiguration.Initialize();
             Log("started");
+            UnicodeFiles();
             Application.Run(new MainForm());
             Log("closed");
             return 0;

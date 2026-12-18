@@ -246,10 +246,86 @@ static void check(int ok, const char *what) {
     failures += !ok;
 }
 
-/* #703: a name the code page cannot say ("Żółw ąę.txt", which the test
- * puts in C:\OTW\IDLTEST) round-trips through ID lists. */
+/* #703: a name the code page cannot say ("Żółw ąę.txt", which
+ * unicode_files makes in C:\OTW\IDLTEST) round-trips through ID lists. */
 #define ZOLW L"\u017B\u00F3\u0142w \u0105\u0119.txt"
 #define ZOLW_PATH L"C:\\OTW\\IDLTEST\\" ZOLW
+/* #706: a folder and files named in Polish, Japanese and an emoji. */
+#define UNI_DIR L"C:\\OTW\\IDLTEST\\Za\u017C\u00F3\u0142\u0107 \u6F22\u5B57"
+#define UNI_FILE L"g\u0119\u015Bl\u0105 \U0001F422.txt"
+#define UNI_MOVED L"\u30B3\u30D4\u30FC.txt"
+
+static int found(const WCHAR *pattern, const WCHAR *name) {
+    WIN32_FIND_DATAW data;
+    HANDLE find = FindFirstFileW(pattern, &data);
+    int seen = 0;
+    if (find == INVALID_HANDLE_VALUE)
+        return 0;
+    do
+        seen |= lstrcmpW(data.cFileName, name) == 0;
+    while (FindNextFileW(find, &data));
+    FindClose(find);
+    return seen;
+}
+
+static int write_file(const WCHAR *path, const char *text) {
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    if (file == INVALID_HANDLE_VALUE)
+        return 0;
+    WriteFile(file, text, (DWORD)strlen(text), &written, NULL);
+    CloseHandle(file);
+    return written == strlen(text);
+}
+
+/* #706: the W file functions take names the code page cannot say whole:
+ * make, list, rename, copy, read, load and delete them. */
+static void unicode_files(void) {
+    WCHAR path[MAX_PATH], other[MAX_PATH], text[MAX_PATH];
+    check(write_file(ZOLW_PATH, "x"), "CreateFileW of a Unicode name");
+    check(found(L"C:\\OTW\\IDLTEST\\*", ZOLW), "FindFirstFileW lists it whole");
+    check(CreateDirectoryW(UNI_DIR, NULL), "CreateDirectoryW of a Polish and Japanese name");
+    check(GetFileAttributesW(UNI_DIR) == FILE_ATTRIBUTE_DIRECTORY, "GetFileAttributesW of the folder");
+    check(SetCurrentDirectoryW(UNI_DIR), "SetCurrentDirectoryW into it");
+    DWORD length = GetCurrentDirectoryW(MAX_PATH, text);
+    check(length == (DWORD)lstrlenW(UNI_DIR) && lstrcmpW(text, UNI_DIR) == 0, "GetCurrentDirectoryW gives it whole, its length in UTF-16 units");
+    check(write_file(UNI_FILE, "Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87"), "CreateFileW of an emoji's name, relative");
+    WCHAR *part = NULL;
+    length = GetFullPathNameW(UNI_FILE, MAX_PATH, path, &part);
+    wsprintfW(other, L"%s\\%s", UNI_DIR, UNI_FILE);
+    check(length == (DWORD)lstrlenW(other) && lstrcmpW(path, other) == 0 && part && lstrcmpW(part, UNI_FILE) == 0, "GetFullPathNameW: the whole path and its file part");
+    wsprintfW(path, L"%s\\*.txt", UNI_DIR);
+    check(found(path, UNI_FILE), "FindFirstFileW finds the emoji's name");
+    check(found(L"?\u0119*", UNI_FILE), "'?' in a pattern is one character");
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    check(GetFileAttributesExW(UNI_FILE, GetFileExInfoStandard, &data) && data.nFileSizeLow == 10, "GetFileAttributesExW: its size");
+    check(MoveFileW(UNI_FILE, UNI_MOVED), "MoveFileW to a Japanese name");
+    check(GetFileAttributesW(UNI_FILE) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(UNI_MOVED) != INVALID_FILE_ATTRIBUTES, "it is there by its new name only");
+    check(CopyFileW(UNI_MOVED, UNI_FILE, TRUE), "CopyFileW back to the emoji's name");
+    HANDLE file = CreateFileW(L"\u30B3\u30D4\u30FC.TXT", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    char bytes[32] = "";
+    DWORD read = 0;
+    if (file != INVALID_HANDLE_VALUE) {
+        ReadFile(file, bytes, sizeof bytes - 1, &read, NULL);
+        CloseHandle(file);
+    }
+    check(read == 10 && memcmp(bytes, "Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87", 10) == 0, "CreateFileW reads it back");
+    /* A copy of this program by an emoji's name: LoadLibraryExW finds it. */
+    WCHAR self[MAX_PATH];
+    DWORD self_length = GetModuleFileNameW(NULL, self, MAX_PATH);
+    check(self_length > 0 && self_length < MAX_PATH, "GetModuleFileNameW");
+    check(CopyFileW(self, L"\U0001F422 \u017C\u00F3\u0142w.dll", FALSE), "CopyFileW of this program to an emoji's name");
+    HMODULE module = LoadLibraryExW(L"\U0001F422 \u017C\u00F3\u0142w.dll", NULL, LOAD_LIBRARY_AS_DATAFILE);
+    check(module != NULL, "LoadLibraryExW of a DLL named with an emoji");
+    if (module)
+        FreeLibrary(module);
+    char ansi[MAX_PATH];
+    check(GetCurrentDirectoryA(MAX_PATH, ansi) > 0 && strchr(ansi, '?') != NULL, "GetCurrentDirectoryA: '?' for what the code page lacks");
+    check(DeleteFileW(UNI_FILE) && DeleteFileW(UNI_MOVED) && DeleteFileW(L"\U0001F422 \u017C\u00F3\u0142w.dll"), "DeleteFileW of each");
+    check(SetCurrentDirectoryW(L"C:\\OTW"), "SetCurrentDirectoryW out of it");
+    check(RemoveDirectoryW(UNI_DIR), "RemoveDirectoryW of the folder");
+    check(GetFileAttributesW(UNI_DIR) == INVALID_FILE_ATTRIBUTES, "the folder is gone");
+}
 static void unicode_names(void) {
     WCHAR wide[MAX_PATH];
     LPITEMIDLIST full = ILCreateFromPathW(ZOLW_PATH);
@@ -319,6 +395,7 @@ static int test(void) {
     check(SHBindToParent(full, &IID_IDropTarget, (void **)&folder, &last) == E_NOINTERFACE, "SHBindToParent for another interface");
     ILFree(drive);
     ILFree(full);
+    unicode_files();
     unicode_names();
     say("%d failed", failures);
     return failures;

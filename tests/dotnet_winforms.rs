@@ -184,6 +184,15 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     for expected in ["started", "shown", "click 1", "click 2", "closed"] {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
     }
+    // #706: System.IO makes, lists, moves, copies and reads back files
+    // named in Polish, Japanese and an emoji, and they are on the disk by
+    // those names. (A program built before this has no "unifile" line.)
+    if let Some(line) = lines.iter().find_map(|line| line.strip_prefix("unifile ")) {
+        assert_eq!(line, "gęślą jaźń 😀.txt Zażółć gęślą jaźń False kopia ę.txt|Żółw.txt", "{report}");
+        let folder = drive.join("TEMP/Zażółć 漢字");
+        assert_eq!(fs::read_to_string(folder.join("Żółw.txt")).unwrap(), "Zażółć gęślą jaźń");
+        assert!(folder.join("kopia ę.txt").is_file());
+    }
     // Where each control is on the screen: (x, y, width, height).
     let places: HashMap<&str, [i32; 4]> = lines
         .iter()
