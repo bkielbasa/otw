@@ -263,7 +263,8 @@ impl Keyboard {
     /// The character a key types (not extended), with the shifts and locks.
     fn printable(&self, scan: u8) -> Option<char> {
         if let Some(index) = keypad_index(scan) {
-            return self.keypad_digits().then_some(['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.'][index]);
+            // The decimal key types the layout's (',' in German, #701).
+            return self.keypad_digits().then_some(['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', self.layout().decimal()][index]);
         }
         match scan {
             0x37 => return Some('*'),
@@ -308,7 +309,7 @@ impl Keyboard {
             return Typing { before: None, ch };
         };
         self.dead = None;
-        match kbdlayout::compose(accent, c) {
+        match self.layout().compose(accent, c) {
             Some(composed) => Typing { before: None, ch: Some(composed as u32) },
             None => Typing { before: Some(accent as u32), ch: Some(c as u32) },
         }
@@ -623,6 +624,39 @@ mod tests {
     }
 
     #[test]
+    fn the_keypads_decimal_key_types_the_layouts_separator() {
+        // #701: German and Polish type ',' (KBDGR, KBDPL1), US '.'.
+        let mut k = Keyboard { layout: kbdlayout::GERMAN.hkl(), ..Keyboard::default() };
+        press(&mut k, NUM_LOCK);
+        assert_eq!(k.character(0x53, false), Some(',' as u32));
+        assert_eq!(k.virtual_key(0x53, false), Some(0x6E));
+        k.layout = kbdlayout::POLISH.hkl();
+        assert_eq!(k.character(0x53, false), Some(',' as u32));
+        k.layout = 0;
+        assert_eq!(k.character(0x53, false), Some('.' as u32));
+    }
+
+    #[test]
+    fn the_new_layouts_type_through_the_desktop() {
+        // #693: Czech (SGCAPS), Russian, Spanish's dead accent.
+        let mut k = Keyboard { layout: kbdlayout::CZECH.hkl(), ..Keyboard::default() };
+        assert_eq!(k.character(0x04, false), Some('š' as u32));
+        assert_eq!(k.virtual_key(0x04, false), Some(0x33));
+        press(&mut k, CAPS_LOCK);
+        assert_eq!(k.character(0x04, false), Some('Š' as u32));
+        press(&mut k, CAPS_LOCK);
+        k.layout = kbdlayout::RUSSIAN.hkl();
+        assert_eq!(k.character(0x10, false), Some('й' as u32));
+        assert_eq!(k.virtual_key(0x10, false), Some(0x51));
+        k.layout = kbdlayout::SPANISH.hkl();
+        assert_eq!(k.typing(0x28, false), Typing::default(), "´ waits");
+        assert_eq!(k.typing(0x18, false), Typing { before: None, ch: Some('ó' as u32) });
+        k.layout = kbdlayout::US_INTERNATIONAL.hkl();
+        k.typing(0x28, false);
+        assert_eq!(k.typing(0x1F, false), Typing { before: Some('\'' as u32), ch: Some('s' as u32) }, "' then s: both");
+    }
+
+    #[test]
     fn a_layout_change_changes_what_keys_type() {
         let mut k = Keyboard::default();
         assert_eq!(k.character(0x2C, false), Some('z' as u32));
@@ -631,7 +665,7 @@ mod tests {
         k.layout = kbdlayout::FRENCH.hkl();
         assert_eq!(k.character(0x10, false), Some('a' as u32));
         assert_eq!(k.character(0x03, false), Some('é' as u32));
-        k.layout = 0x0419_0419;
-        assert_eq!(k.character(0x2C, false), Some('z' as u32), "a layout OTW lacks: US");
+        k.layout = 0x0422_0422;
+        assert_eq!(k.character(0x2C, false), Some('z' as u32), "a layout OTW lacks (Ukrainian): US");
     }
 }

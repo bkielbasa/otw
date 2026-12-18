@@ -355,24 +355,39 @@ fn vk_to_char(layout: &kbdlayout::Layout, vk: u32) -> u32 {
         0x6A => u32::from(b'*'),
         0x6B => u32::from(b'+'),
         0x6D => u32::from(b'-'),
-        0x6E => u32::from(b'.'),
+        // The keypad's decimal key: the layout's (',' in German, #701).
+        0x6E => layout.decimal() as u32,
         0x6F => u32::from(b'/'),
         _ => 0,
     }
 }
 
-/// `GetKeyNameText`'s name of a main-block key in `hkl` (lParam as a key
-/// message has it): the character it types alone (Windows' layouts name
-/// only the keys that type none); None for the others (and Space), whose
-/// names are every layout's.
+/// `GetKeyNameText`'s name of a key in `hkl` (lParam as a key message
+/// has it), named as Windows names it (#694, #701): the keys that type
+/// no character by the layout's name table, in its language (German
+/// Ctrl: "Strg", Delete: "Entf"; OTW's own words, scripts/kbdkeynames.py);
+/// a main-block key by the character it types alone (German 0x1A: "ü", a
+/// letter's capital); a dead key by its name ("Akut-Akzent"), or its
+/// accent where the layout names none. None for a key the layout does not
+/// name (the caller's English names).
 pub fn key_name_in(hkl: u32, lparam: u32) -> Option<String> {
     let scan = (lparam >> 16 & 0xFF) as u8;
-    if lparam & 1 << 24 != 0 || scan == 0x39 {
+    let extended = lparam & 1 << 24 != 0;
+    let layout = kbdlayout::of(hkl);
+    if let Some(name) = layout.key_name(scan, extended) {
+        return Some(name.to_string());
+    }
+    if extended {
         return None;
     }
-    let layout = kbdlayout::of(hkl);
     let vk = layout.virtual_key(scan)?;
-    let c = char::from_u32(vk_to_char(layout, vk) & 0xFFFF).filter(|&c| c != '\0')?;
+    let code = vk_to_char(layout, vk);
+    let c = char::from_u32(code & 0xFFFF).filter(|&c| c != '\0')?;
+    if code & 0x8000_0000 != 0 {
+        if let Some(name) = layout.dead_key_name(c) {
+            return Some(name.to_string());
+        }
+    }
     Some(c.to_string())
 }
 
@@ -407,6 +422,8 @@ pub fn translate(hkl: u32, vk: u32, scan: u32, state: &[u8], pending: &mut u16) 
     let layouts_key = layout.scan_of(u32::from(vk)).is_some() && (!(ctrl || alt) || (ctrl && alt && layout.altgr));
     let typed = match key_char_in(hkl, vk, state) {
         Some(typed) => Some(typed),
+        // The keypad's decimal key: the layout's (',' in German, #701).
+        None if vk == 0x6E && !(ctrl || alt) => Some(Ok(layout.decimal() as u16)),
         None if !layouts_key => crate::win32::misc::key_char(vk, state).map(Ok),
         None => None,
     };
@@ -421,7 +438,7 @@ pub fn translate(hkl: u32, vk: u32, scan: u32, state: &[u8], pending: &mut u16) 
             (vec![dead], -1)
         }
         (accent, Ok(c)) => {
-            let composed = char::from_u32(u32::from(accent)).zip(char::from_u32(u32::from(c))).and_then(|(a, b)| kbdlayout::compose(a, b));
+            let composed = char::from_u32(u32::from(accent)).zip(char::from_u32(u32::from(c))).and_then(|(a, b)| layout.compose(a, b));
             match composed {
                 Some(one) if (one as u32) <= 0xFFFF => (vec![one as u16], 1),
                 _ => (vec![accent, c], 2),
@@ -548,11 +565,24 @@ mod tests {
         let de = GERMAN.hkl();
         assert_eq!(key_name_in(de, 0x1A << 16), Some("ü".into()));
         assert_eq!(key_name_in(de, 0x15 << 16), Some("Z".into()));
-        assert_eq!(key_name_in(de, 0x0D << 16), Some("´".into()), "a dead key: its accent");
         assert_eq!(key_name_in(kbdlayout::HKL_US, 0x27 << 16), Some(";".into()));
-        assert_eq!(key_name_in(de, 0x39 << 16), None, "Space: every layout's name");
-        assert_eq!(key_name_in(de, 0x3B << 16), None, "F1");
-        assert_eq!(key_name_in(de, 0x1C << 16 | 1 << 24), None, "extended");
+        // #701: the keys that type nothing in the layout's language, as
+        // German names them in German; dead keys by their name.
+        assert_eq!(key_name_in(de, 0x0D << 16), Some("Akut-Akzent".into()), "a dead key: its name");
+        assert_eq!(key_name_in(de, 0x29 << 16), Some("Zirkumflex-Akzent".into()));
+        assert_eq!(key_name_in(de, 0x1D << 16), Some("Strg".into()));
+        assert_eq!(key_name_in(de, 0x1D << 16 | 1 << 24), Some("Strg rechts".into()));
+        assert_eq!(key_name_in(de, 0x2A << 16), Some("Umschalt".into()));
+        assert_eq!(key_name_in(de, 0x39 << 16), Some("Leertaste".into()));
+        assert_eq!(key_name_in(de, 0x3B << 16), Some("F1".into()));
+        assert_eq!(key_name_in(de, 0x53 << 16 | 1 << 24), Some("Entf".into()));
+        assert_eq!(key_name_in(de, 0x53 << 16), Some("Ziffernblock ,".into()));
+        assert_eq!(key_name_in(de, 0x1C << 16 | 1 << 24), Some("Ziffernblock Eingabe".into()));
+        assert_eq!(key_name_in(FRENCH.hkl(), 0x2A << 16), Some("Maj".into()));
+        assert_eq!(key_name_in(FRENCH.hkl(), 0x1A << 16), Some("Accent circonflexe".into()));
+        assert_eq!(key_name_in(kbdlayout::HKL_US, 0x1D << 16), Some("Ctrl".into()));
+        assert_eq!(key_name_in(kbdlayout::HKL_US, 0x53 << 16 | 1 << 24), Some("Delete".into()));
+        assert_eq!(key_name_in(de, 0x5F << 16), None, "a key the layout does not name");
         // WM_KEYDOWN's lParam: the key's scan code in the layout.
         assert_eq!(key_lparam_in(de, 0x5A) >> 16 & 0xFF, 0x15);
         assert_eq!(key_lparam_in(kbdlayout::HKL_US, 0x5A) >> 16 & 0xFF, 0x2C);
@@ -597,6 +627,78 @@ mod tests {
         assert_eq!(translate(FRENCH.hkl(), 0xDE, 0x29, &shift, &mut pending), (vec![], 0));
         // Keys outside the main block: as before.
         assert_eq!(translate(de, 0x0D, 0x1C, &plain, &mut pending), (vec![0x0D], 1));
+    }
+
+    #[test]
+    fn the_keypads_decimal_key_types_the_layouts_separator() {
+        // #701: KBDGR's and KBDPL1's VK_DECIMAL is ',', KBDUS's '.'.
+        let plain = [0u8; 256];
+        let mut pending = 0;
+        assert_eq!(translate(GERMAN.hkl(), 0x6E, 0x53, &plain, &mut pending), (vec![',' as u16], 1));
+        assert_eq!(translate(POLISH.hkl(), 0x6E, 0x53, &plain, &mut pending), (vec![',' as u16], 1));
+        assert_eq!(translate(kbdlayout::HKL_US, 0x6E, 0x53, &plain, &mut pending), (vec!['.' as u16], 1));
+        assert_eq!(map_virtual_key(GERMAN.hkl(), 0x6E, MAPVK_VK_TO_CHAR), ',' as u32);
+        assert_eq!(map_virtual_key(kbdlayout::HKL_US, 0x6E, MAPVK_VK_TO_CHAR), '.' as u32);
+        assert_eq!(map_virtual_key(GERMAN.hkl(), 0x6E, MAPVK_VK_TO_VSC), 0x53);
+    }
+
+    #[test]
+    fn every_layouts_keys_round_trip_through_vk_key_scan_and_to_unicode() {
+        // #693: for each layout, what VkKeyScanEx says types a character
+        // types it through ToUnicodeEx (the shift state's keys held).
+        for layout in kbdlayout::LAYOUTS {
+            let hkl = layout.hkl();
+            for key in layout.table.keys {
+                for (at, &c) in key.chars.iter().enumerate() {
+                    if c == '\0' || c as u32 > 0xFFFF {
+                        continue;
+                    }
+                    let found = vk_key_scan(c as u32, hkl);
+                    assert_ne!(found, 0xFFFF, "{} {c}", layout.name);
+                    let mut state = [0u8; 256];
+                    if found & 0x100 != 0 {
+                        state[0x10] = 0x80;
+                    }
+                    if found & 0x600 == 0x600 {
+                        state[0x11] = 0x80;
+                        state[0x12] = 0x80;
+                    }
+                    let mut pending = 0;
+                    let (units, n) = translate(hkl, found & 0xFF, 0, &state, &mut pending);
+                    assert_eq!(units.first().copied(), Some(c as u16), "{} {c} (vk {found:#x}, level {at})", layout.name);
+                    assert!(n == 1 || n == -1, "{} {c}: {n}", layout.name);
+                }
+            }
+        }
+        // A few as Windows answers them.
+        assert_eq!(vk_key_scan('ñ' as u32, kbdlayout::SPANISH.hkl()), 0xC0);
+        assert_eq!(vk_key_scan('@' as u32, kbdlayout::SPANISH.hkl()), 0x632, "AltGr+2");
+        assert_eq!(vk_key_scan('š' as u32, kbdlayout::CZECH.hkl()), 0x33);
+        assert_eq!(vk_key_scan('3' as u32, kbdlayout::CZECH.hkl()), 0x133, "Shift+3");
+        assert_eq!(vk_key_scan('й' as u32, kbdlayout::RUSSIAN.hkl()), 0x51);
+        assert_eq!(vk_key_scan('Я' as u32, kbdlayout::RUSSIAN.hkl()), 0x15A);
+        assert_eq!(vk_key_scan('å' as u32, kbdlayout::SWEDISH.hkl()), 0xDD);
+        assert_eq!(vk_key_scan('ł' as u32, kbdlayout::POLISH_214.hkl()), 0xBA);
+    }
+
+    #[test]
+    fn dead_keys_of_the_new_layouts_compose_through_to_unicode() {
+        // #693: Czech ˇ then c: č; US-International ' then e: é, ' then
+        // s: both.
+        let plain = [0u8; 256];
+        let mut shift = [0u8; 256];
+        shift[0x10] = 0x80;
+        let cz = kbdlayout::CZECH.hkl();
+        let mut pending = 0;
+        assert_eq!(translate(cz, 0xBF, 0x0D, &shift, &mut pending), (vec!['ˇ' as u16], -1));
+        assert_eq!(translate(cz, 0x43, 0x2E, &plain, &mut pending), (vec!['č' as u16], 1));
+        let intl = kbdlayout::US_INTERNATIONAL.hkl();
+        assert_eq!(translate(intl, 0xDE, 0x28, &plain, &mut pending), (vec!['\'' as u16], -1));
+        assert_eq!(translate(intl, 0x45, 0x12, &plain, &mut pending), (vec!['é' as u16], 1));
+        translate(intl, 0xDE, 0x28, &plain, &mut pending);
+        assert_eq!(translate(intl, 0x53, 0x1F, &plain, &mut pending), (vec!['\'' as u16, 's' as u16], 2));
+        translate(intl, 0xDE, 0x28, &plain, &mut pending);
+        assert_eq!(translate(intl, 0x20, 0x39, &plain, &mut pending), (vec!['\'' as u16], 1));
     }
 
     #[test]

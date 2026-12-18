@@ -709,7 +709,7 @@ mod tests {
         let mut p = Prefs::default();
         assert!(p.add(POLISH.hkl()));
         assert!(!p.add(POLISH.hkl()), "once");
-        assert!(!p.add(0x0419_0419), "a layout OTW lacks");
+        assert!(!p.add(0x0422_0422), "a layout OTW lacks (Ukrainian)");
         assert!(p.add(GERMAN.hkl()));
         assert!(p.shift(GERMAN.hkl(), -1));
         assert_eq!(p.layouts, vec![HKL_US, GERMAN.hkl(), POLISH.hkl()]);
