@@ -307,7 +307,17 @@ fn a_functions_give_program_names_in_the_code_page_as_their_best_fit() {
     assert_eq!(read_wide(&mut memory, BUFFER), "Żółw 漢.EXE");
     memory.write_u32(OUT, 260).unwrap();
     assert_eq!(call(&ctx, &mut memory, "QueryFullProcessImageNameA", &[handle, 0, BUFFER as u64, OUT as u64]), 1);
-    assert_eq!((ansi(&mut memory), memory.read_u32(OUT)), (path.to_vec(), Some(path.len() as u32)));
+    // QueryFullProcessImageNameA alone converts without best fit (#824):
+    // WCTOMB.EXE run from C:\OTW\Żółw on Windows Server 2025
+    // (10.0.26100.34034, windows-oracle run 50305170450; the same on
+    // Server 2022) gets C:\OTW\?ó?w\WCTOMB.EXE from it and
+    // C:\OTW\Zólw\WCTOMB.EXE from GetModuleFileNameA.
+    let exact = b"C:\\Program Files\\?\xf3?w ?.EXE";
+    assert_eq!((ansi(&mut memory), memory.read_u32(OUT)), (exact.to_vec(), Some(exact.len() as u32)));
+    // Too small a buffer for it and its zero: ERROR_INSUFFICIENT_BUFFER.
+    memory.write_u32(OUT, exact.len() as u32).unwrap();
+    assert_eq!(call(&ctx, &mut memory, "QueryFullProcessImageNameA", &[handle, 0, BUFFER as u64, OUT as u64]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 122);
     assert_eq!(call(&ctx, &mut memory, "K32GetProcessImageFileNameA", &[handle, BUFFER as u64, 260]), 48);
     assert_eq!(ansi(&mut memory), b"\\Device\\HarddiskVolume1\\Program Files\\Z\xf3lw ?.EXE");
     // Toolhelp's PROCESSENTRY32 (szExeFile at 36 in a 32-bit one).

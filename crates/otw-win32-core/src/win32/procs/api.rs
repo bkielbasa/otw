@@ -177,6 +177,15 @@ fn text_units(text: &str, wide: bool) -> u32 {
     }
 }
 
+/// `text` in the ANSI code page without best fits: a character the code
+/// page lacks is '?' (WideCharToMultiByte with WC_NO_BEST_FIT_CHARS),
+/// as QueryFullProcessImageNameA gives a path (#824).
+fn no_best_fit(text: &str) -> Vec<u8> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let flags = crate::win32::unicode::WC_NO_BEST_FIT_CHARS;
+    crate::win32::unicode::wide_to_multibyte(crate::win32::unicode::ACP, flags, &units, None).map(|(bytes, _)| bytes).unwrap_or_default()
+}
+
 /// Write `text` into a buffer of `room` characters, cut to fit and
 /// terminated (an A function's in the code page, `text_units`); returns
 /// the characters written (without the zero).
@@ -407,6 +416,20 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             };
             let text = if p(1) & 1 != 0 { device_path(&info.path) } else { info.path.clone() };
             let room = memory.read_u32(p(3)).unwrap_or(0);
+            if !wide {
+                // The A function converts without best fit, unlike the
+                // other A functions here: what the code page lacks is '?'
+                // (Windows Server 2022 and 2025, #824).
+                let mut bytes = no_best_fit(&text);
+                if bytes.len() as u32 >= room {
+                    return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
+                }
+                let units = bytes.len() as u32;
+                bytes.push(0);
+                let _ = memory.write_bytes(p(2), &bytes);
+                let _ = memory.write_u32(p(3), units);
+                return Some(1);
+            }
             let units = text_units(&text, wide);
             if units >= room {
                 return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
