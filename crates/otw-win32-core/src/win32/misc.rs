@@ -2007,6 +2007,32 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
 
+    /// #892: WININIT.INI's renames and deletions in the fonts folder act
+    /// on the drive's own files, never on a font OTW only shows there (on
+    /// a host a committed file of `fonts/`).
+    #[test]
+    fn wininit_in_the_fonts_folder_leaves_otws_own_fonts_alone() {
+        let drive = crate::win32::crt::TestDir::drive("wininit-fonts");
+        ::std::fs::create_dir_all(drive.join("WINDOWS/Fonts")).unwrap();
+        ::std::fs::create_dir_all(drive.join("TEMP")).unwrap();
+        ::std::fs::write(drive.join("TEMP/new.ttf"), b"an installer's font").unwrap();
+        ::std::fs::write(
+            drive.join("WINDOWS/WININIT.INI"),
+            b"[rename]\r\nC:\\WINDOWS\\Fonts\\Gelasio-Bold.ttf=C:\\TEMP\\new.ttf\r\nNUL=C:\\WINDOWS\\Fonts\\Gelasio-Italic.ttf\r\nC:\\TEMP\\taken.ttf=C:\\WINDOWS\\Fonts\\Gelasio-Italic.ttf\r\n",
+        )
+        .unwrap();
+        let otws = |name: &str| crate::win32::fonts::db().host_path(name).expect("in OTW's set");
+        let state = |name: &str| {
+            let metadata = ::std::fs::metadata(otws(name)).unwrap();
+            (::std::fs::read(otws(name)).unwrap(), metadata.modified().unwrap(), metadata.permissions().readonly())
+        };
+        let before = [state("Gelasio-Bold.ttf"), state("Gelasio-Italic.ttf")];
+        apply_wininit(&ApiContext::default());
+        assert_eq!(::std::fs::read(drive.join("WINDOWS/Fonts/Gelasio-Bold.ttf")).unwrap(), b"an installer's font");
+        assert!(!drive.join("TEMP/taken.ttf").exists());
+        assert!(before == [state("Gelasio-Bold.ttf"), state("Gelasio-Italic.ttf")], "OTW's own fonts were changed");
+    }
+
     #[test]
     fn common_unimp_stub_fails_as_windows_9x_does() {
         // KERNEL32 ordinal 17, as a 32-bit program's import calls it after

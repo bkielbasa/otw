@@ -99,6 +99,13 @@ fn font_dirs() -> Vec<PathBuf> {
     font_dirs_for(named, own_fonts_dir())
 }
 
+/// Whether `host` is in (or under) one of the folders fonts are read
+/// from. Nothing is read: asked on every file a program opens to write
+/// (`crt::shown_only`).
+pub fn is_in_font_dirs(host: &std::path::Path) -> bool {
+    font_dirs().iter().any(|dir| host.starts_with(dir))
+}
+
 /// The folders fonts are read from: those OTW_FONT_DIRS names, else OTW's
 /// own set. On a host that is `fonts/` beside the sources, the files bare
 /// metal has in C:\WINDOWS\FONTS, and never the host's own fonts (#389:

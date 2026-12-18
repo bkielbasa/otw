@@ -423,9 +423,53 @@ pub fn path_wide(path: &[u8]) -> Vec<u16> {
 
 /// Translate a guest path to a host path. Existing components are matched
 /// case-insensitively; missing ones are kept as given.
+///
+/// Always the drive's own file, never one OTW only shows there (a font
+/// of OTW's set in the fonts folder: [`shown_path`]): what comes back
+/// may be written, renamed or deleted, and callers do (a move put off
+/// until restart, a sandbox's broker deleting for its child, attributes
+/// set through a handle: #892).
 pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
+    translate_for(guest, true).map(|(host, _)| host)
+}
+
+/// The host file a guest path shows, to read and never to change: the
+/// drive's own file, or where it has none a file OTW shows in its place
+/// (a font of OTW's set in C:\WINDOWS\Fonts, on a host a file of
+/// `fonts/` beside the sources).
+pub fn shown_path(guest: &[u8]) -> Option<PathBuf> {
     translate(guest).map(|(host, _)| host)
 }
+
+/// Whether `host` is a file OTW shows on the drive without the drive
+/// holding it: one in a folder OTW's fonts are read from that is not on
+/// a drive. No guest call may change such a file (on a host it is the
+/// checkout's `fonts/`, or the host's own fonts with OTW_FONT_DIRS).
+/// Never on bare metal, where OTW's fonts are drive C:'s own files.
+pub fn shown_only(host: &std::path::Path) -> bool {
+    crate::win32::fonts::is_in_font_dirs(host) && !(b'C'..=b'Z').filter_map(root_of).any(|root| host.starts_with(root))
+}
+
+/// Whether the guest path `guest` (absolute) shows such a file
+/// ([`shown_only`]): a font of OTW's set the drive has no file of its
+/// own for.
+pub fn shows_only(guest: &[u8]) -> bool {
+    // (Asked on every open: nothing is looked up for a path elsewhere.)
+    in_fonts_folder(guest) && translate(guest).is_some_and(|(host, _)| shown_only(&host))
+}
+
+/// Whether a guest path is a file's in C:\WINDOWS\Fonts.
+fn in_fonts_folder(guest: &[u8]) -> bool {
+    const FOLDER: &[u8] = b"C:\\WINDOWS\\FONTS\\";
+    let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
+    guest.len() > FOLDER.len() && guest[..FOLDER.len()].iter().zip(FOLDER).all(|(&a, &b)| a.to_ascii_uppercase() == b || (a == b'/' && b == b'\\'))
+}
+
+/// The rights of a file handle that change the file beside its data
+/// (which `kernel32::file_access` reads): FILE_WRITE_EA,
+/// FILE_WRITE_ATTRIBUTES (SetFileTime, SetFileInformationByHandle),
+/// DELETE, WRITE_DAC, WRITE_OWNER.
+pub const CHANGING_RIGHTS: u32 = 0x10 | 0x100 | 0x1_0000 | 0x4_0000 | 0x8_0000;
 
 /// The name in a folder of `names` whose 8.3 name is `alias`
 /// (`otw_fs::filesystem::short_names`: what the file dialogs give an
@@ -760,7 +804,8 @@ pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Optio
 
 fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
     use crate::win32::security::object_acl;
-    let (host, stored) = translate_for(guest, matches!(op, FileOp::Write | FileOp::Delete)).ok_or(3u32)?;
+    // (Anything but reading and listing: making a folder too.)
+    let (host, stored) = translate_for(guest, !matches!(op, FileOp::Read | FileOp::List)).ok_or(3u32)?;
     // A font of OTW's set the program opens to write: its own copy on
     // the drive (#891).
     let font = if op == FileOp::Write && !host.exists() { translate(guest).map(|(font, _)| font).filter(|font| *font != host && font.is_file()) } else { None };
@@ -1075,6 +1120,12 @@ pub fn open_host_with(
 ) -> Result<std::fs::File, u32> {
     if must_not_exist && host.exists() {
         return Err(80); // ERROR_FILE_EXISTS
+    }
+    // A file OTW only shows on the drive (a font of its own set) is never
+    // opened to write, whatever path led here (#892): `resolve` gives a
+    // write the drive's own copy.
+    if (write || create || truncate || append) && shown_only(host) {
+        return Err(5); // ERROR_ACCESS_DENIED
     }
     // A read-only file is not written (#773): not on a host that would
     // let OTW (as root, or a drive without permissions), not on FAT.
@@ -2309,6 +2360,39 @@ mod access_tests {
         assert_ne!(resolve(&ctx, guest, FileOp::Delete).ok(), Some(own.clone()));
         assert_ne!(resolve(&ctx, b"C:\\WINDOWS\\Fonts\\Carlito-Regular.ttf", FileOp::Delete).ok(), crate::win32::fonts::db().host_path("Carlito-Regular.ttf"));
         assert!(own.is_file());
+    }
+
+    /// #892: `host_path` is the drive's own file for every path, a font
+    /// of OTW's set in the fonts folder too: its callers rename, delete
+    /// and mark what they get (moves put off until restart, a broker's
+    /// delete, attributes set through a handle). The file OTW shows there
+    /// is `shown_path`'s, to read; `shown_only` knows it, and a path that
+    /// shows one, until the drive has a file of the name.
+    #[test]
+    fn host_path_is_the_drives_own_file_never_one_otw_only_shows() {
+        let drive = TestDir::drive("fonts-host-path");
+        let ctx = ApiContext::default();
+        let guest = b"C:\\WINDOWS\\Fonts\\Carlito-Bold.ttf";
+        let own = crate::win32::fonts::db().host_path("Carlito-Bold.ttf").expect("in OTW's set");
+        let on_drive = host_path(guest).unwrap();
+        assert!(on_drive != own && on_drive.starts_with(&*drive), "{}", on_drive.display());
+        assert!(!on_drive.exists());
+        assert_eq!(shown_path(guest).unwrap(), own);
+        assert!(shown_only(&own) && !shown_only(&on_drive));
+        assert!(shows_only(guest) && shows_only(b"c:/windows/fonts/carlito-bold.ttf") && shows_only(b"\\\\?\\C:\\WINDOWS\\Fonts\\Carlito-Bold.ttf"));
+        assert!(!shows_only(b"C:\\WINDOWS\\Fonts\\not-a-font.ttf") && !shows_only(b"C:\\WINDOWS\\Fonts") && !shows_only(b"C:\\WINDOWS\\WIN.INI"));
+        // Reading and listing are of the file shown; every other kind of
+        // access is the drive's.
+        for op in [FileOp::Read, FileOp::List] {
+            assert_eq!(resolve(&ctx, guest, op).unwrap(), own, "{op:?}");
+        }
+        for op in [FileOp::Delete, FileOp::CreateFolder, FileOp::Write] {
+            assert_ne!(resolve(&ctx, guest, op).ok(), Some(own.clone()), "{op:?}");
+        }
+        // The drive has its own now (the write copied it): shown.
+        assert!(on_drive.is_file());
+        assert_eq!(shown_path(guest).unwrap(), on_drive);
+        assert!(!shows_only(guest));
     }
 
     #[test]

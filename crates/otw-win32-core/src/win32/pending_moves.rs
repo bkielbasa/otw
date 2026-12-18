@@ -359,6 +359,42 @@ mod tests {
         assert_eq!(carry_out(), Report::default());
     }
 
+    /// #892: a move put off until restart whose target or source is a
+    /// font OTW only shows in the fonts folder (an installer replacing a
+    /// font "in use") changes the drive's own file, never OTW's (on a
+    /// host a committed file of `fonts/`).
+    #[test]
+    fn a_delayed_move_in_the_fonts_folder_leaves_otws_own_fonts_alone() {
+        let drive = drive("fonts");
+        let root = &drive.0;
+        std::fs::create_dir_all(root.join("WINDOWS/Fonts")).unwrap();
+        std::fs::write(root.join("App/new.ttf"), b"an installer's font").unwrap();
+        std::fs::write(root.join("WINDOWS/WININIT.INI"), b"[rename]\r\nC:\\WINDOWS\\Fonts\\Caladea-Italic.ttf=C:\\App\\ini.ttf\r\nNUL=C:\\WINDOWS\\Fonts\\Caladea-Bold.ttf\r\n").unwrap();
+        std::fs::write(root.join("App/ini.ttf"), b"from WININIT.INI").unwrap();
+        let otws = |name: &str| crate::win32::fonts::db().host_path(name).expect("in OTW's set");
+        let names = ["Carlito-Italic.ttf", "Carlito-BoldItalic.ttf", "Caladea-Italic.ttf", "Caladea-Bold.ttf"];
+        let state = |name: &str| {
+            let metadata = std::fs::metadata(otws(name)).unwrap();
+            (std::fs::read(otws(name)).unwrap(), metadata.modified().unwrap(), metadata.permissions().readonly())
+        };
+        let before: Vec<_> = names.iter().map(|name| state(name)).collect();
+        let admin = user(true, true);
+        let delay = MOVEFILE_DELAY_UNTIL_REBOOT;
+        record(&admin, b"C:\\App\\new.ttf", Some(b"C:\\WINDOWS\\Fonts\\Carlito-Italic.ttf"), delay | MOVEFILE_REPLACE_EXISTING).unwrap();
+        record(&admin, b"C:\\WINDOWS\\Fonts\\Carlito-BoldItalic.ttf", None, delay).unwrap();
+        record(&admin, b"C:\\WINDOWS\\Fonts\\Carlito-BoldItalic.ttf", Some(b"C:\\App\\taken.ttf"), delay).unwrap();
+        let report = carry_out();
+        assert_eq!((report.done, report.failed.len()), (2, 3), "{report:?}");
+        // The drive has the installer's fonts, and shows them.
+        assert_eq!(std::fs::read(root.join("WINDOWS/Fonts/Carlito-Italic.ttf")).unwrap(), b"an installer's font");
+        assert_eq!(std::fs::read(root.join("WINDOWS/Fonts/Caladea-Italic.ttf")).unwrap(), b"from WININIT.INI");
+        assert_eq!(crate::win32::crt::shown_path(b"C:\\WINDOWS\\Fonts\\Carlito-Italic.ttf").unwrap(), root.join("WINDOWS/Fonts/Carlito-Italic.ttf"));
+        assert!(!root.join("App/taken.ttf").exists());
+        for (name, before) in names.iter().zip(&before) {
+            assert!(state(name) == *before, "{name}: OTW's own file was changed");
+        }
+    }
+
     #[test]
     fn a_folder_with_files_left_stays() {
         let drive = drive("folder");

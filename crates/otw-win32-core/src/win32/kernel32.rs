@@ -595,6 +595,16 @@ pub fn set_handle_times(ctx: &ApiContext, handle: u32, created: u64, accessed: u
         TimeToSet::Set(time) => Some(time),
         _ => None,
     };
+    // A handle to a file OTW only shows on the drive (a font of its set)
+    // was opened without the right to change it (CreateFile gives one
+    // that asks for it the drive's own copy): Windows' answer for a
+    // handle without FILE_WRITE_ATTRIBUTES, and the host's file, which a
+    // host would let be touched through a handle opened to read, keeps
+    // its times (#892).
+    let path = ctx.shared.borrow().file_paths.get(&handle).cloned();
+    if path.is_some_and(|guest| crt::shows_only(&crt::absolute(ctx, &guest))) {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     let Some(file) = shared.files.get(&handle) else {
@@ -1476,6 +1486,11 @@ pub fn dispatch(
             let opened = crate::win32::slow::io(ctx, || {
                 // Opening one that is there: not there is "not found"
                 // whatever the caller's rights (#162).
+                // A file OTW only shows on the drive (a font of its set),
+                // opened with a right to change it beside its data (its
+                // times and attributes, to delete it): the drive's own
+                // copy, as for a write (#892).
+                let op = if op == FileOp::Read && access & crt::CHANGING_RIGHTS != 0 && crt::shows_only(&paths.absolute(&path)) { FileOp::Write } else { op };
                 let host = if create { paths.resolve(&path, op) } else { paths.resolve_existing(&path, op) }.map_err(Failed::Resolve)?;
                 let made = create && !host.exists();
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
@@ -3830,5 +3845,144 @@ mod tests {
         assert!(b.abs_diff(a) <= 2, "{a} and {b}");
         let (a, b) = (counter(&parent, &mut memory), counter(&child, &mut memory));
         assert!(b >= a && b - a < 20_000, "{a} and {b}");
+    }
+
+    /// #892: no file call changes a file OTW only shows on the drive (a
+    /// font of its own set in C:\WINDOWS\Fonts: on a host a committed
+    /// file of `fonts/`, which LibreOffice's installer wrote over, #891).
+    /// Each call that would write, replace, rename, delete or mark such a
+    /// file acts on the drive's own file of that name, which is what the
+    /// program sees there afterwards; OTW's file keeps its bytes, its
+    /// time and its permissions.
+    #[test]
+    fn no_file_call_changes_a_font_otw_only_shows() {
+        use crate::win32::{GuestMemory, ImportName};
+        let drive = crate::win32::crt::TestDir::drive("fonts-untouched");
+        ::std::fs::create_dir_all(drive.join("TEMP")).unwrap();
+        ::std::fs::create_dir_all(drive.join("WINDOWS/Fonts")).unwrap();
+        let ctx = crate::win32::ApiContext::default();
+        let mut m = crate::win32::nt6::testing::Sparse::new(4);
+        let api = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, strings: &[&str], rest: &[u32]| -> (u32, u32) {
+            let mut args = Vec::new();
+            for (i, text) in strings.iter().enumerate() {
+                // (Away from where a W function's wrapper keeps its A copies.)
+                let at = 0x0001_0000 + 0x4000 * i as u32;
+                if name.ends_with('W') {
+                    m.write_bytes(at, &crate::win32::nt6::testing::wide(text)).unwrap();
+                } else {
+                    m.write_bytes(at, &[text.as_bytes(), &[0]].concat()).unwrap();
+                }
+                args.push(at);
+            }
+            args.extend_from_slice(rest);
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value;
+            (value, ctx.shared.borrow().last_error)
+        };
+        let call = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| -> (u32, u32) {
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = if name == "SetFileInformationByHandle" {
+                let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+                crate::win32::nt::call(&ctx, m, name, &wide).unwrap().value
+            } else {
+                crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value
+            };
+            (value, ctx.shared.borrow().last_error)
+        };
+        // OTW's file of a name, and all a call could change of it.
+        let otws = |name: &str| crate::win32::fonts::db().host_path(name).unwrap_or_else(|| panic!("{name} is in OTW's set"));
+        let state = |name: &str| {
+            let path = otws(name);
+            let metadata = ::std::fs::metadata(&path).unwrap();
+            (::std::fs::read(&path).unwrap(), metadata.modified().unwrap(), metadata.permissions().readonly(), crate::win32::fileattr::of(&path, &metadata))
+        };
+        let guest = |name: &str| format!("C:\\WINDOWS\\Fonts\\{name}");
+        let own = |name: &str| drive.join("WINDOWS/Fonts").join(name);
+        let fresh = |tag: &str| -> String {
+            ::std::fs::write(drive.join("TEMP").join(tag), format!("an installer's {tag}")).unwrap();
+            format!("C:\\TEMP\\{tag}")
+        };
+        const NAMES: [&str; 12] = [
+            "DejaVuSans.ttf", "Carlito-Regular.ttf", "Carlito-Bold.ttf", "Caladea-Regular.ttf", "Caladea-Bold.ttf", "LiberationSans-Regular.ttf",
+            "LiberationSans-Bold.ttf", "LiberationSerif-Regular.ttf", "LiberationMono-Regular.ttf", "DejaVuSerif.ttf", "DejaVuSansMono.ttf", "Gelasio-Regular.ttf",
+        ];
+        let before: Vec<_> = NAMES.iter().map(|name| state(name)).collect();
+        for name in NAMES {
+            assert_eq!(api(&mut m, "GetFileAttributesA", &[&guest(name)], &[]).1, 0, "{name} shows in the fonts folder");
+            assert!(!own(name).exists());
+        }
+
+        // Opened to write and written: the drive's copy (#891).
+        let file = api(&mut m, "CreateFileA", &[&guest(NAMES[0])], &[0x4000_0000, 3, 0, 3, 0, 0]).0;
+        assert_ne!(file, u32::MAX);
+        m.write_bytes(0x3000, b"written").unwrap();
+        assert_eq!(call(&mut m, "WriteFile", &[file, 0x3000, 7, 0x3100, 0]).0, 1);
+        assert_eq!(call(&mut m, "CloseHandle", &[file]).0, 1);
+        assert!(::std::fs::read(own(NAMES[0])).unwrap().starts_with(b"written"));
+        // Made anew there (CREATE_ALWAYS), as an installer puts its font.
+        let file = api(&mut m, "CreateFileA", &[&guest(NAMES[1])], &[0x4000_0000, 0, 0, 2, 0, 0]).0;
+        assert_ne!(file, u32::MAX);
+        assert_eq!(call(&mut m, "CloseHandle", &[file]).0, 1);
+        assert_eq!(::std::fs::read(own(NAMES[1])).unwrap(), b"");
+        // Copied over, moved over, moved over with MoveFileEx, replaced.
+        let source = fresh("copy.ttf");
+        assert_eq!(api(&mut m, "CopyFileA", &[&source, &guest(NAMES[2])], &[0]), (1, 0));
+        assert_eq!(::std::fs::read(own(NAMES[2])).unwrap(), b"an installer's copy.ttf");
+        let source = fresh("move.ttf");
+        assert_eq!(api(&mut m, "MoveFileA", &[&source, &guest(NAMES[3])], &[]).0, 1);
+        assert_eq!(::std::fs::read(own(NAMES[3])).unwrap(), b"an installer's move.ttf");
+        let source = fresh("moveex.ttf");
+        assert_eq!(api(&mut m, "MoveFileExA", &[&source, &guest(NAMES[4])], &[1]).0, 1);
+        assert_eq!(::std::fs::read(own(NAMES[4])).unwrap(), b"an installer's moveex.ttf");
+        let source = fresh("replace.ttf");
+        assert_eq!(api(&mut m, "ReplaceFileW", &[&guest(NAMES[5]), &source], &[0, 0, 0, 0]), (1, 0));
+        assert_eq!(::std::fs::read(own(NAMES[5])).unwrap(), b"an installer's replace.ttf");
+        // What the program put there is what it reads back.
+        let file = api(&mut m, "CreateFileA", &[&guest(NAMES[2])], &[0x8000_0000, 1, 0, 3, 0, 0]).0;
+        assert_eq!(call(&mut m, "ReadFile", &[file, 0x3200, 64, 0x3100, 0]).0, 1);
+        assert_eq!(m.read_bytes(0x3200, 23).unwrap(), b"an installer's copy.ttf");
+        assert_eq!(call(&mut m, "CloseHandle", &[file]).0, 1);
+        // Moved away or deleted: OTW's file does not go.
+        assert_eq!(api(&mut m, "MoveFileA", &[&guest(NAMES[6]), "C:\\TEMP\\taken.ttf"], &[]).0, 0);
+        assert_eq!(api(&mut m, "MoveFileExA", &[&guest(NAMES[6]), "C:\\TEMP\\taken.ttf"], &[1]).0, 0);
+        assert!(!drive.join("TEMP/taken.ttf").exists());
+        assert_eq!(api(&mut m, "DeleteFileA", &[&guest(NAMES[6])], &[]).0, 0);
+        assert_eq!(api(&mut m, "MoveFileExA", &[&guest(NAMES[6])], &[0, 0]).0, 0, "MoveFileEx to nowhere deletes");
+        assert_eq!(api(&mut m, "RemoveDirectoryA", &[&guest(NAMES[6])], &[]).0, 0);
+        // Its attributes set: the drive's copy is read-only.
+        assert_eq!(api(&mut m, "SetFileAttributesA", &[&guest(NAMES[7])], &[1]), (1, 0));
+        assert!(crate::win32::fileattr::read_only(&own(NAMES[7])));
+        assert_eq!(::std::fs::read(own(NAMES[7])).unwrap(), before[7].0, "a copy of what was shown");
+        // Its times set through a handle opened to read: refused, as for
+        // a handle without FILE_WRITE_ATTRIBUTES (a host would touch a
+        // file through a handle opened to read).
+        m.write_bytes(0x3300, &0x01D0_0000_0000_0000u64.to_le_bytes()).unwrap();
+        let file = api(&mut m, "CreateFileA", &[&guest(NAMES[8])], &[0x8000_0000, 1, 0, 3, 0, 0]).0;
+        assert_ne!(file, u32::MAX);
+        assert_eq!(call(&mut m, "SetFileTime", &[file, 0, 0, 0x3300]), (0, 5));
+        // (FILE_BASIC_INFO: four times, then the attributes.)
+        m.write_bytes(0x3400, &[0u8; 40]).unwrap();
+        m.write_bytes(0x3400 + 32, &1u32.to_le_bytes()).unwrap();
+        assert_eq!(call(&mut m, "SetFileInformationByHandle", &[file, 0, 0x3400, 40]).0, 0);
+        assert_eq!(call(&mut m, "CloseHandle", &[file]).0, 1);
+        assert!(!own(NAMES[8]).exists(), "nothing was changed: no copy");
+        // Opened with FILE_WRITE_ATTRIBUTES and dated: the drive's copy.
+        let file = api(&mut m, "CreateFileA", &[&guest(NAMES[9])], &[0x100, 7, 0, 3, 0, 0]).0;
+        assert_ne!(file, u32::MAX);
+        assert_eq!(call(&mut m, "SetFileTime", &[file, 0, 0, 0x3300]).0, 1);
+        assert_eq!(call(&mut m, "CloseHandle", &[file]).0, 1);
+        assert_eq!(metadata_times(&::std::fs::metadata(own(NAMES[9])).unwrap()).2, 0x01D0_0000_0000_0000);
+        assert_eq!(::std::fs::read(own(NAMES[9])).unwrap(), before[9].0);
+        // A folder made by a font's name: there already.
+        assert_eq!(api(&mut m, "CreateDirectoryA", &[&guest(NAMES[10])], &[0]), (0, 183));
+        // The host file itself is never opened to write, whoever asks.
+        for (write, create, truncate, append) in [(true, false, false, false), (false, true, false, false), (true, false, true, false), (true, false, false, true)] {
+            assert_eq!(crt::open_host_with(&otws(NAMES[11]), true, write, create, truncate, false, append).err(), Some(5));
+        }
+        assert!(crt::open_host(&otws(NAMES[11]), true, false, false, false, false).is_ok(), "it is read");
+
+        for (name, before) in NAMES.iter().zip(&before) {
+            assert!(state(name) == *before, "{name}: OTW's own file was changed");
+        }
     }
 }
