@@ -16,8 +16,9 @@
 //! (#782). Text a W function hands an ANSI program's procedure or hook
 //! is its best fit too (#788). The OEM code pages (437, 850, 852, 866,
 //! CP_OEMCP as 437) convert with their own tables, CharToOem and
-//! OemToChar between the code pages (#787). A Unicode WH_CBT hook gets
-//! CREATESTRUCTW's names in UTF-16 and the other CBT codes;
+//! OemToChar between the code pages (#787); what they lack is its best
+//! fit as measured on Windows, CharToOem's default '_' (#781). A Unicode
+//! WH_CBT hook gets CREATESTRUCTW's names in UTF-16 and the other CBT codes;
 //! WH_CALLWNDPROC(RET) hooks are called around a sent message, the text in
 //! each hook's form (#793).
 
@@ -87,6 +88,11 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "850 ret=1 err=0 used=0 bytes=9d",
             "852 ret=4 err=0 used=0 bytes=bd a2 88 77",
             "437-missing ret=1 err=0 used=1 bytes=3f",
+            // #781: best fits as measured on Windows.
+            "437-fit ret=4 err=0 used=0 bytes=5a a2 6c 77",
+            "866-fit ret=4 err=0 used=0 bytes=5a 6f 6c 77",
+            "850-fit ret=3 err=0 used=0 bytes=38 01 27",
+            "437-nobestfit ret=4 err=0 used=1 bytes=3f a2 3f 77",
             // é ╔ ═ ╗; ¥ ╡ │ █ in 437, Ø Á │ █ in 850; Żół; При.
             "mb-oemcp ret=4 err=0 used=- bytes=e9 00 54 25 50 25 57 25",
             "mb-437 ret=4 err=0 used=- bytes=a5 00 61 25 02 25 88 25",
@@ -96,6 +102,9 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "getoemcp ret=437 err=0 used=- bytes=",
             "chartooem ret=4 err=0 used=- bytes=63 61 66 82",
             "oemtochar ret=4 err=0 used=- bytes=63 61 66 e9",
+            // € š ¿ and Ż € 中 ?: best fits, '_' where none.
+            "chartooem-fit ret=3 err=0 used=- bytes=5f 73 a8",
+            "chartooemw ret=4 err=0 used=- bytes=5a 5f 5f 3f",
             // What Windows converts for an ANSI program on its own.
             "getwindowtexta ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",
             "cf_text ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",

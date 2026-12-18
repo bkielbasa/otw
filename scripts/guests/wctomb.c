@@ -31,6 +31,8 @@
  * in 437, 850, 852, 866 and CP_OEMCP (UTF-16 units as bytes), and
  * WideCharToMultiByte back; CharToOemA and OemToCharA between the code
  * pages; LOCALE_IDEFAULTCODEPAGE of en-US, de-DE, pl-PL and ru-RU.
+ * #781: what the OEM code pages lack is their best fit, as measured on
+ * Windows; CharToOemA/W best-fit too, '_' for what has none.
  *
  * #793: a Unicode WH_CBT hook (SetWindowsHookExW) gets CREATESTRUCTW:
  * CreateWindowExW's and CreateWindowExA's names in UTF-16, and the other
@@ -56,6 +58,7 @@ IMPORT int WINAPI MultiByteToWideChar(UINT, DWORD, LPCSTR, int, WCHAR *, int);
 IMPORT UINT WINAPI GetOEMCP(void);
 IMPORT BOOL WINAPI CharToOemA(LPCSTR, char *);
 IMPORT BOOL WINAPI OemToCharA(LPCSTR, char *);
+IMPORT BOOL WINAPI CharToOemW(LPCWSTR, char *);
 IMPORT DWORD WINAPI GetLastError(void);
 IMPORT void WINAPI SetLastError(DWORD);
 IMPORT HWND WINAPI CreateWindowExW(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, void *);
@@ -434,6 +437,13 @@ void start(void) {
     convert("850", 850, 0, o_slash, 1, 64, 0, 1);
     convert("852", 852, 0, turtle_w, 4, 64, 0, 1);
     convert("437-missing", 437, 0, han, 1, 64, 0, 1);
+    /* #781: their best fits, as measured on Windows: Żółw as Zólw (Zolw in
+     * 866), ∞ ☺ ‘ as 8, 0x01 and ' in 850; none with WC_NO_BEST_FIT_CHARS. */
+    static const WCHAR fits_850[] = {0x221E, 0x263A, 0x2018, 0};
+    convert("437-fit", 437, 0, turtle_w, 4, 64, 0, 1);
+    convert("866-fit", 866, 0, turtle_w, 4, 64, 0, 1);
+    convert("850-fit", 850, 0, fits_850, 3, 64, 0, 1);
+    convert("437-nobestfit", 437, WC_NO_BEST_FIT_CHARS, turtle_w, 4, 64, 0, 1);
     static const struct { const char *name; UINT cp; const char *bytes; int count; } oem[] = {
         {"mb-oemcp", 1, "\x82\xC9\xCD\xBB", 4},
         {"mb-437", 437, "\x9D\xB5\xB3\xDB", 4},
@@ -455,6 +465,14 @@ void start(void) {
     report("chartooem", 4, 0, 0, 0, oem_text, 4);
     OemToCharA("caf\x82", oem_text);
     report("oemtochar", 4, 0, 0, 0, oem_text, 4);
+    /* #781: CharToOem best-fits too, and what has none (€, 中) is '_'. */
+    memset(oem_text, 0, sizeof oem_text);
+    CharToOemA("\x80\x9A\xBF", oem_text);
+    report("chartooem-fit", 3, 0, 0, 0, oem_text, 3);
+    static const WCHAR oem_w[] = {0x17B, 0x20AC, 0x4E2D, '?', 0};
+    memset(oem_text, 0, sizeof oem_text);
+    CharToOemW(oem_w, oem_text);
+    report("chartooemw", 4, 0, 0, 0, oem_text, 4);
 
     /* GetWindowTextA of a window titled by CreateWindowExW. */
     HWND hwnd = CreateWindowExW(0, L"Static", polish, WS_POPUP, 0, 0, 100, 20, 0, 0, GetModuleHandleA(0), 0);
