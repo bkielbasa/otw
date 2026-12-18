@@ -794,3 +794,34 @@ fn a_mirrored_dcs_text_is_a_right_to_left_paragraph() {
     gdi(&ctx, &mut memory, "TextOutA", &[hdc, 10, 2, 0x7000_0200, 3]);
     assert_eq!(inked(&row(&ctx, &mut memory, hdc, 8, 200)).first(), Some(&176));
 }
+
+/// #845: a run that needs a linked font beside the bitmap face ("Hi" and
+/// a Cyrillic letter in the System font) has the same OPAQUE background
+/// as a single-font run: one wider on a mirrored DC, covering the
+/// mirrored point too.
+#[test]
+fn a_mixed_font_runs_opaque_background_covers_the_mirrored_point_too() {
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        eprintln!("skipping: no DejaVu Sans");
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let units: Vec<u8> = "Hi\u{416}".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let _ = memory.write_bytes(0x7000_0300, &units);
+    let background = |memory: &mut Sparse, layout: u32| {
+        let hdc = text_dc(&ctx, memory);
+        gdi(&ctx, memory, "SetLayout", &[hdc, layout]);
+        gdi(&ctx, memory, "SetBkMode", &[hdc, 2]);
+        gdi(&ctx, memory, "SetBkColor", &[hdc, 0x00FF_FF00]);
+        gdi(&ctx, memory, "TextOutW", &[hdc, 5, 0, 0x7000_0300, 3]);
+        gdi(&ctx, memory, "GetTextExtentPoint32W", &[hdc, 0x7000_0300, 3, 0x7000_0400]);
+        let width = i32::from_le_bytes(memory.read_bytes(0x7000_0400, 4).unwrap().try_into().unwrap());
+        (columns(&text_shot(&ctx, memory, hdc)), width as usize)
+    };
+    let ((left, right), width) = background(&mut memory, 0);
+    assert_eq!((left, right), (5, 5 + width - 1), "unmirrored: its run");
+    let ((left, right), width) = background(&mut memory, LAYOUT_RTL);
+    let w2 = W2 as usize;
+    assert_eq!((left, right), (w2 - 1 - 5 - width, w2 - 1 - 5), "the run and the mirrored point");
+}
