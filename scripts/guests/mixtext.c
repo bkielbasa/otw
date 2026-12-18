@@ -7,10 +7,17 @@
  * in its font for the characters the font has and takes the rest one by
  * one from linked fonts; what is measured must be what is drawn.
  *
+ * A tabbed line ("Żółw\t😀 漢字\tx", tab stops at 90 and 180) goes
+ * through TabbedTextOutW and GetTabbedTextExtentW: each piece measured
+ * as GetTextExtentPoint32W measures it, not through the code page
+ * (#719).
+ *
  *   MIXTEXT.EXE test   measures every line on a memory DC and checks the
  *                      measures agree (GetTextExtentPoint32W,
  *                      GetTextExtentExPointW, GetCharacterPlacementW,
- *                      DrawTextW's DT_CALCRECT), printing ok / FAILED
+ *                      DrawTextW's DT_CALCRECT; the tabbed line's
+ *                      GetTabbedTextExtentW and TabbedTextOutW against
+ *                      its pieces' extents), printing ok / FAILED
  *   MIXTEXT.EXE        the window, to look at
  */
 #include <windows.h>
@@ -64,6 +71,37 @@ static Measures measure(HDC dc, const WCHAR *text, int *dx) {
     return m;
 }
 
+static const WCHAR *tabbed = L"Żółw\t\xD83D\xDE00 漢字\tx";
+static const WCHAR *pieces[] = {L"Żółw", L"\xD83D\xDE00 漢字", L"x"};
+static int stops[] = {90, 180};
+
+/* The tabbed line's width from its pieces' extents: each piece after a
+ * tab at the first stop past the end of the one before. */
+static int tabbed_width(HDC dc) {
+    int x = 0;
+    for (int i = 0; i < 3; i++) {
+        if (i > 0)
+            x = x < stops[0] ? stops[0] : stops[1];
+        SIZE size;
+        GetTextExtentPoint32W(dc, pieces[i], lstrlenW(pieces[i]), &size);
+        x += size.cx;
+    }
+    return x;
+}
+
+static void report_tabbed(HDC dc, const char *font) {
+    int n = lstrlenW(tabbed);
+    int want = tabbed_width(dc);
+    DWORD extent = GetTabbedTextExtentW(dc, tabbed, n, 2, stops);
+    LONG drawn = TabbedTextOutW(dc, 0, 0, tabbed, n, 2, stops, 0);
+    SIZE size;
+    GetTextExtentPoint32W(dc, L"X", 1, &size);
+    int ok = LOWORD(extent) == want && HIWORD(extent) == size.cy && (DWORD)drawn == extent;
+    printf("%s: %s tabbed: pieces %d, GetTabbedTextExtentW %d x %d, TabbedTextOutW %d x %d\n", ok ? "ok" : "FAILED", font, want,
+           LOWORD(extent), HIWORD(extent), LOWORD(drawn), HIWORD(drawn));
+    failures += !ok;
+}
+
 static void report(const char *font, int index, Measures m) {
     int ok = m.extent == m.ex_last && m.extent == m.gcp_sum && m.extent == m.gcp_width && m.extent == m.calc_width &&
              m.ex_fit == lstrlenW(texts[index]) && m.extent > 0;
@@ -82,6 +120,7 @@ static int test(void) {
             int dx[64] = {0};
             report(names[f], i, measure(dc, texts[i], dx));
         }
+        report_tabbed(dc, names[f]);
     }
     DeleteDC(dc);
     printf("%d failed\n", failures);
@@ -117,6 +156,11 @@ static void paint(HDC dc) {
             frame(dc, 528, y, m.calc_width, m.height, RGB(0, 160, 0));
             y += m.height + 6;
         }
+        /* TabbedTextOutW, framed by GetTabbedTextExtentW. */
+        DWORD extent = GetTabbedTextExtentW(dc, tabbed, lstrlenW(tabbed), 2, stops);
+        TabbedTextOutW(dc, 8, y, tabbed, lstrlenW(tabbed), 2, stops, 0);
+        frame(dc, 8, y, LOWORD(extent), HIWORD(extent), RGB(255, 0, 255));
+        y += HIWORD(extent) + 6;
         y += 6;
     }
 }
@@ -154,7 +198,7 @@ int main(int argc, char **argv) {
     wc.lpszClassName = L"MixText";
     RegisterClassW(&wc);
     CreateWindowW(L"MixText", L"MIXTEXT: Żółw ąę \xD83D\xDE00 漢字", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40,
-                  800, 400, NULL, NULL, wc.hInstance, NULL);
+                  800, 520, NULL, NULL, wc.hInstance, NULL);
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);

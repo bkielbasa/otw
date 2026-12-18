@@ -6,7 +6,9 @@
 //! Shell Dlg, with GetTextExtentPoint32W, GetTextExtentExPointW,
 //! GetCharacterPlacementW (its lpDx, in a 64-bit process's GCP_RESULTS)
 //! and DrawTextW's DT_CALCRECT: they must agree, each character measured
-//! in the font it is drawn in. Exit code: the number of lines that
+//! in the font it is drawn in. A tabbed line's GetTabbedTextExtentW and
+//! TabbedTextOutW must be its pieces' GetTextExtentPoint32W widths at
+//! its tab stops (#719). Exit code: the number of lines that
 //! disagree. (Run without `test`, the guest draws every line with
 //! TextOutW, ExtTextOutW and DrawTextW, framed by its measures, to look
 //! at.)
@@ -38,6 +40,8 @@ fn mixed_script_lines_measure_alike_in_every_text_function() {
             let prefix = format!("ok: {font} line {line}: ");
             assert!(stdout.lines().any(|l| l.starts_with(&prefix)), "{prefix:?} not in\n{stdout}");
         }
+        let prefix = format!("ok: {font} tabbed: ");
+        assert!(stdout.lines().any(|l| l.starts_with(&prefix)), "{prefix:?} not in\n{stdout}");
     }
     assert!(stdout.contains("0 failed"), "{stdout}");
     assert_eq!(output.status.code(), Some(0), "{stdout}");
