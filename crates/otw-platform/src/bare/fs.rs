@@ -385,8 +385,7 @@ impl File {
         let filetime = |time: Option<SystemTime>| time.map(|t| t.filetime());
         system()
             .set_times(file.path.as_str(), filetime(times.created), filetime(times.accessed), filetime(times.modified))
-            .then_some(())
-            .ok_or_else(|| Error::from(ErrorKind::Unsupported))
+            .map_err(Error::from)
     }
     pub fn set_modified(&self, time: SystemTime) -> io::Result<()> {
         self.set_times(FileTimes::new().set_modified(time))

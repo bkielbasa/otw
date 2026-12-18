@@ -97,9 +97,11 @@ pub trait System: Send + Sync {
     fn rename(&self, from: &str, to: &str) -> bool;
     /// Set the times of the file or directory at `path` (FILETIMEs, see
     /// `filetime`; None leaves one), as far as its drive keeps them;
-    /// whether they were.
-    fn set_times(&self, _path: &str, _created: Option<u64>, _accessed: Option<u64>, _written: Option<u64>) -> bool {
-        false
+    /// Err why not: `InvalidInput` for a time the drive cannot keep (FAT:
+    /// before 1980 or after 2107, as Windows' FAT driver refuses it,
+    /// #784), else `Unsupported`.
+    fn set_times(&self, _path: &str, _created: Option<u64>, _accessed: Option<u64>, _written: Option<u64>) -> Result<(), io::ErrorKind> {
+        Err(io::ErrorKind::Unsupported)
     }
     /// Set the read-only, hidden, system and archive attributes
     /// (FILE_ATTRIBUTE_*) of the file or directory at `path`, as far as
@@ -392,68 +394,11 @@ pub mod time {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct SystemTime(Duration);
+    /// A FILETIME (`filetime::Time`): from 1601 on, before 1970 too
+    /// (#784).
+    pub use crate::filetime::{Time as SystemTime, TimeError as SystemTimeError};
 
-    pub const UNIX_EPOCH: SystemTime = SystemTime(Duration::ZERO);
-
-    #[derive(Clone, Copy, Debug)]
-    pub struct SystemTimeError(Duration);
-
-    impl SystemTimeError {
-        pub fn duration(&self) -> Duration {
-            self.0
-        }
-    }
-
-    impl core::fmt::Display for SystemTimeError {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            write!(f, "time before the epoch")
-        }
-    }
-
-    impl SystemTime {
-        pub const UNIX_EPOCH: SystemTime = UNIX_EPOCH;
-        pub fn now() -> Self {
-            SystemTime(Duration::from_micros(super::system().unix_time_us()))
-        }
-        pub fn duration_since(&self, earlier: SystemTime) -> Result<Duration, SystemTimeError> {
-            self.0.checked_sub(earlier.0).ok_or_else(|| SystemTimeError(earlier.0 - self.0))
-        }
-        pub fn elapsed(&self) -> Result<Duration, SystemTimeError> {
-            SystemTime::now().duration_since(*self)
-        }
-        pub fn checked_add(&self, d: Duration) -> Option<SystemTime> {
-            self.0.checked_add(d).map(SystemTime)
-        }
-        /// None before 1970 (the system keeps no earlier time).
-        pub fn checked_sub(&self, d: Duration) -> Option<SystemTime> {
-            self.0.checked_sub(d).map(SystemTime)
-        }
-        /// A FILETIME's time, to the 100 ns (1970 for one before it: the
-        /// system keeps no earlier time).
-        pub(crate) fn from_filetime(filetime: u64) -> SystemTime {
-            SystemTime(crate::filetime::since_unix(filetime).unwrap_or(Duration::ZERO))
-        }
-        /// The time as a FILETIME (100 ns since 1601).
-        pub(crate) fn filetime(&self) -> u64 {
-            crate::filetime::from_unix(self.0)
-        }
-    }
-
-    impl core::ops::Add<Duration> for SystemTime {
-        type Output = SystemTime;
-        fn add(self, d: Duration) -> SystemTime {
-            SystemTime(self.0 + d)
-        }
-    }
-
-    impl core::ops::Sub<Duration> for SystemTime {
-        type Output = SystemTime;
-        fn sub(self, d: Duration) -> SystemTime {
-            SystemTime(self.0.saturating_sub(d))
-        }
-    }
+    pub const UNIX_EPOCH: SystemTime = SystemTime::UNIX_EPOCH;
 }
 
 pub mod env {

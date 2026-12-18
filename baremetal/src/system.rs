@@ -13,6 +13,7 @@ use alloc::vec::Vec;
 use otw_vm::fat32::{Fat32Entry, Fat32FileSystem};
 use otw_vm::filesystem::{FileSystem, FsEntry};
 use otw_vm::platform::{filetime, FileInfo, System};
+use otw_vm::platform::io::ErrorKind;
 
 use crate::sync::SpinLock;
 use crate::{apic, io, log};
@@ -163,7 +164,7 @@ fn name(path: &str) -> &str {
 /// try and expect to fail).
 fn note_failure(what: &str, path: &str, error: otw_vm::fat32::Fat32Error) -> bool {
     use otw_vm::fat32::Fat32Error::*;
-    if !matches!(error, NotFound(_) | AlreadyExists(_) | DirectoryNotEmpty(_) | IsADirectory(_) | NotADirectory(_) | InvalidName(_)) {
+    if !matches!(error, NotFound(_) | AlreadyExists(_) | DirectoryNotEmpty(_) | IsADirectory(_) | NotADirectory(_) | InvalidName(_) | TimeOutOfRange(_)) {
         log!("OTW kernel: {what} C:/{path}: {error}");
     }
     false
@@ -493,16 +494,25 @@ impl System for Kernel {
         true
     }
 
-    fn set_times(&self, path: &str, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> bool {
+    fn set_times(&self, path: &str, created: Option<u64>, accessed: Option<u64>, written: Option<u64>) -> Result<(), ErrorKind> {
+        // (A time the drive keeps none of, as a FAT drive refuses one
+        // before 1980: ERROR_INVALID_PARAMETER, #784.)
+        let why = |invalid: bool| if invalid { ErrorKind::InvalidInput } else { ErrorKind::Unsupported };
         if let Some((fs, rest)) = self.other(path) {
-            return Self::other_result("setting times of", path, fs.set_times(&rest, created, accessed, written));
+            let result = fs.set_times(&rest, created, accessed, written);
+            let invalid = result.as_ref().is_err_and(|e| e.kind == otw_vm::filesystem::FsErrorKind::InvalidParameter);
+            return Self::other_result("setting times of", path, result).then_some(()).ok_or(why(invalid));
         }
-        let Some(path) = on_drive(path) else { return false };
+        let Some(path) = on_drive(path) else { return Err(ErrorKind::Unsupported) };
         // (Files kept in memory over a drive that cannot be written keep
         // no times.)
         match self.writable_drive() {
-            Some(drive) => drive.set_times(&path, created, accessed, written).map_or_else(|e| note_failure("setting times of", &path, e), |()| true),
-            None => false,
+            Some(drive) => drive.set_times(&path, created, accessed, written).map_err(|e| {
+                let invalid = matches!(e, otw_vm::fat32::Fat32Error::TimeOutOfRange(_));
+                note_failure("setting times of", &path, e);
+                why(invalid)
+            }),
+            None => Err(ErrorKind::Unsupported),
         }
     }
 
