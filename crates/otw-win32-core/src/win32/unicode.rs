@@ -190,30 +190,48 @@ fn compose(base: u16, mark: u16) -> Option<u16> {
     bestfit::COMPOSE.binary_search_by_key(&(base, mark), |&(b, m, _)| (b, m)).ok().map(|index| bestfit::COMPOSE[index].2)
 }
 
+/// Whether WC_COMPOSITECHECK takes `unit` for a nonspacing mark: the
+/// combining diacritical marks (the acute, circumflex, breve and dot
+/// above were measured, #823; every mark `bestfit::COMPOSE` composes is
+/// one of them; other scripts' marks are not measured, #838).
+fn nonspacing(unit: u16) -> bool {
+    (0x0300..=0x036F).contains(&unit)
+}
+
 /// WideCharToMultiByte's conversion of `units` to `code_page` (as the
 /// program named it: CP_UTF8, or one `named_code_page` takes) with
 /// `flags` and the program's default character (`lpDefaultChar`): the
 /// bytes and whether a character became the default one
-/// (`lpUsedDefaultChar`), or the error (#707). As Windows (and Wine's
-/// `wcstombs_sbcs_slow`):
+/// (`lpUsedDefaultChar`), or the error (#707). As measured on Windows
+/// Server 2025 (10.0.26100.34034; WCTOMB.EXE in the windows-oracle runs
+/// 50305170450, 50307884638 and 50309333321; the first the same on
+/// Server 2022), #823:
 /// - a character the code page lacks is its best fit, unless
 ///   WC_NO_BEST_FIT_CHARS, else the default character ('?' or the
 ///   program's), and only then is the default character "used": ¿ to
 ///   1250's '?' is, a '?' given is not;
-/// - WC_COMPOSITECHECK makes a letter and a combining mark the code
-///   page's precomposed character; when it has none, WC_DEFAULTCHAR makes
-///   the pair the default character, WC_DISCARDNS drops the mark, and
-///   WC_SEPCHARS (the default) converts both;
-/// - other flags: ERROR_INVALID_FLAGS;
-/// - UTF-8 takes no flag but WC_ERR_INVALID_CHARS, with which a lone
-///   surrogate is ERROR_NO_UNICODE_TRANSLATION (else U+FFFD); its
-///   default character and "used" are allowed (Windows 10 1709 and
-///   later) and say whether a U+FFFD was put in.
+/// - WC_COMPOSITECHECK makes a letter and the nonspacing mark after it
+///   the precomposed character Unicode has for the two, which is then
+///   converted as any character (é as 1252's own, ż as its best fit 'z',
+///   й or ż without best fits as the default character), whatever
+///   WC_SEPCHARS, WC_DISCARDNS and WC_DEFAULTCHAR say. Those three are
+///   for the marks left over (after a letter with no such composition, a
+///   second mark, a mark with no letter): WC_DEFAULTCHAR makes the letter
+///   and its marks one default character, WC_DISCARDNS drops the marks,
+///   and WC_SEPCHARS (the default) converts each mark on its own;
+/// - WC_SEPCHARS, WC_DISCARDNS and WC_DEFAULTCHAR without
+///   WC_COMPOSITECHECK, WC_ERR_INVALID_CHARS in any code page but UTF-8,
+///   and other flags: ERROR_INVALID_FLAGS;
+/// - UTF-8 takes all of these flags and heeds only WC_ERR_INVALID_CHARS,
+///   with which a lone surrogate is ERROR_NO_UNICODE_TRANSLATION (else
+///   U+FFFD); nothing is composed. Its default character and "used" are
+///   allowed and say whether a U+FFFD was put in.
 pub fn wide_to_multibyte(code_page: u32, flags: u32, units: &[u16], default: Option<u8>) -> Result<(Vec<u8>, bool), u32> {
+    let composing = WC_DISCARDNS | WC_SEPCHARS | WC_DEFAULTCHAR;
+    if flags & !(composing | WC_ERR_INVALID_CHARS | WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS) != 0 {
+        return Err(ERROR_INVALID_FLAGS);
+    }
     if code_page == CP_UTF8 {
-        if flags & !WC_ERR_INVALID_CHARS != 0 {
-            return Err(ERROR_INVALID_FLAGS);
-        }
         let mut bytes = Vec::with_capacity(units.len());
         let mut used = false;
         for decoded in char::decode_utf16(units.iter().copied()) {
@@ -230,7 +248,7 @@ pub fn wide_to_multibyte(code_page: u32, flags: u32, units: &[u16], default: Opt
         }
         return Ok((bytes, used));
     }
-    if flags & !(WC_DISCARDNS | WC_SEPCHARS | WC_DEFAULTCHAR | WC_ERR_INVALID_CHARS | WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS) != 0 {
+    if flags & WC_ERR_INVALID_CHARS != 0 || (flags & composing != 0 && flags & WC_COMPOSITECHECK == 0) {
         return Err(ERROR_INVALID_FLAGS);
     }
     let code_page = named_code_page(code_page);
@@ -243,33 +261,53 @@ pub fn wide_to_multibyte(code_page: u32, flags: u32, units: &[u16], default: Opt
     };
     let mut bytes = Vec::with_capacity(units.len());
     let mut used = false;
+    let convert = |bytes: &mut Vec<u8>, used: &mut bool, unit: u16| match good(unit) {
+        Some(byte) => bytes.push(byte),
+        None => {
+            bytes.push(default);
+            *used = true;
+        }
+    };
+    if flags & WC_COMPOSITECHECK == 0 {
+        for &unit in units {
+            convert(&mut bytes, &mut used, unit);
+        }
+        return Ok((bytes, used));
+    }
     let mut index = 0;
     while index < units.len() {
-        let unit = units[index];
-        index += 1;
-        if flags & WC_COMPOSITECHECK != 0 {
-            if let Some(composed) = units.get(index).and_then(|&mark| compose(unit, mark)) {
-                if let Some(byte) = good(composed) {
-                    bytes.push(byte);
-                    index += 1;
-                    continue;
-                }
-                if flags & WC_DEFAULTCHAR != 0 {
-                    bytes.push(default);
-                    used = true;
-                    index += 1;
-                    continue;
-                }
-                if flags & WC_DISCARDNS != 0 {
-                    // (The mark goes; the letter converts below.)
-                    index += 1;
-                }
+        // A letter (none when a mark comes first), with the mark after
+        // it when Unicode has a character for the two. Only that one: a
+        // second mark is left over even where Unicode composes it too (a,
+        // a circumflex and an acute are â and an acute, not ấ).
+        let mut letter = None;
+        if !nonspacing(units[index]) {
+            let mut composed = units[index];
+            index += 1;
+            if let Some(next) = units.get(index).filter(|&&mark| nonspacing(mark)).and_then(|&mark| compose(composed, mark)) {
+                composed = next;
+                index += 1;
+            }
+            letter = Some(composed);
+        }
+        // The marks left over.
+        let left = index;
+        while units.get(index).is_some_and(|&unit| nonspacing(unit)) {
+            index += 1;
+        }
+        if left != index && flags & WC_DEFAULTCHAR != 0 {
+            bytes.push(default);
+            used = true;
+            continue;
+        }
+        if let Some(letter) = letter {
+            convert(&mut bytes, &mut used, letter);
+        }
+        if flags & WC_DISCARDNS == 0 {
+            for &mark in &units[left..index] {
+                convert(&mut bytes, &mut used, mark);
             }
         }
-        bytes.push(good(unit).unwrap_or_else(|| {
-            used = true;
-            default
-        }));
     }
     Ok((bytes, used))
 }
@@ -3977,28 +4015,134 @@ mod tests {
         assert_eq!(got(1252, 0, "e\u{301}"), (b"e\xB4".to_vec(), false), "U+0301's best fit (´), separately");
         assert_eq!(got(1252, WC_COMPOSITECHECK, "z\u{307}"), (b"z".to_vec(), false));
         assert_eq!(got(1250, WC_COMPOSITECHECK, "z\u{307}"), (b"\xBF".to_vec(), false));
-        // ... with no best fit: separate (WC_SEPCHARS), the mark dropped
-        // (WC_DISCARDNS) or the default character for both (WC_DEFAULTCHAR).
-        let no_fit = WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS;
-        assert_eq!(got(1252, no_fit, "z\u{307}"), (b"z?".to_vec(), true));
-        assert_eq!(got(1252, no_fit | WC_SEPCHARS, "z\u{307}"), (b"z?".to_vec(), true));
-        assert_eq!(got(1252, no_fit | WC_DISCARDNS, "z\u{307}x"), (b"zx".to_vec(), false));
-        assert_eq!(convert(1252, no_fit | WC_DEFAULTCHAR, "z\u{307}x", Some(b'#')).unwrap(), (b"#x".to_vec(), true));
         // Unknown flags.
         for flags in [0x100, 0x800, 1] {
             assert_eq!(convert(1252, flags, "a", None), Err(1004), "{flags:#x}");
-        }
-        assert!(convert(1252, WC_ERR_INVALID_CHARS, "a", None).is_ok(), "ignored outside UTF-8, as Wine");
-        // UTF-8: WC_ERR_INVALID_CHARS only; a lone surrogate is U+FFFD
-        // or, with it, ERROR_NO_UNICODE_TRANSLATION.
-        assert_eq!(got(CP_UTF8, 0, "ż€😀"), ("ż€😀".as_bytes().to_vec(), false));
-        for flags in [WC_NO_BEST_FIT_CHARS, WC_COMPOSITECHECK, WC_DEFAULTCHAR, 0x100] {
             assert_eq!(convert(CP_UTF8, flags, "a", None), Err(1004), "{flags:#x}");
         }
+        assert_eq!(got(CP_UTF8, 0, "ż€😀"), ("ż€😀".as_bytes().to_vec(), false));
         let lone = [u16::from(b'a'), 0xD800, u16::from(b'b')];
         assert_eq!(wide_to_multibyte(CP_UTF8, 0, &lone, None), Ok((b"a\xEF\xBF\xBDb".to_vec(), true)));
         assert_eq!(wide_to_multibyte(CP_UTF8, WC_ERR_INVALID_CHARS, &lone, None), Err(1113));
         assert_eq!(wide_to_multibyte(CP_UTF8, WC_ERR_INVALID_CHARS, &[0xD83D, 0xDE00], None), Ok(("😀".as_bytes().to_vec(), false)));
+    }
+
+    /// #823: WideCharToMultiByte's flags as WCTOMB.EXE measured them on
+    /// Windows Server 2025 (10.0.26100.34034, windows-oracle runs
+    /// 50305170450, 50307884638 and 50309333321; the four lines of the
+    /// first the same on Server 2022 20348, run 50303745427). Each case
+    /// is a line the program printed there: the bytes and
+    /// lpUsedDefaultChar, lpDefaultChar '#'.
+    #[test]
+    fn wide_char_to_multi_byte_composes_and_takes_flags_as_windows_does() {
+        const CC: u32 = WC_COMPOSITECHECK;
+        const NBF: u32 = WC_NO_BEST_FIT_CHARS;
+        let convert = |code_page: u32, flags: u32, units: &[u16]| wide_to_multibyte(code_page, flags, units, Some(b'#'));
+        let x = u16::from(b'x');
+        // (name there, code page, the text, then for no flag more,
+        // WC_SEPCHARS, WC_DISCARDNS and WC_DEFAULTCHAR: the result
+        // without best fits and with them.)
+        type Row = [(&'static [u8], bool); 4];
+        let cases: [(&str, u32, &[u16], Row, Row); 11] = [
+            // é: Windows-1252's own, whatever the flags.
+            ("cc-eacute", 1252, &[0x65, 0x301, x], [(b"\xE9x", false); 4], [(b"\xE9x", false); 4]),
+            // ż: composed, then 'z' by best fit or the default character;
+            // WC_SEPCHARS and WC_DISCARDNS do not take it apart again.
+            ("cc-zdot", 1252, &[0x7A, 0x307, x], [(b"#x", true); 4], [(b"zx", false); 4]),
+            ("cc-zdot-437", 437, &[0x7A, 0x307, x], [(b"#x", true); 4], [(b"zx", false); 4]),
+            // й: no best fit in 1252 either; 1251's own.
+            ("cc-ibreve", 1252, &[0x438, 0x306, x], [(b"#x", true); 4], [(b"#x", true); 4]),
+            ("cc-ibreve-1251", 1251, &[0x438, 0x306, x], [(b"\xE9x", false); 4], [(b"\xE9x", false); 4]),
+            // q and an acute, which Unicode does not compose: the mark on
+            // its own (´ by best fit), dropped, or one default character
+            // for the two.
+            (
+                "cc-qacute",
+                1252,
+                &[0x71, 0x301, x],
+                [(b"q#x", true), (b"q#x", true), (b"qx", false), (b"#x", true)],
+                [(b"q\xB4x", false), (b"q\xB4x", false), (b"qx", false), (b"#x", true)],
+            ),
+            // e, an acute and a circumflex: é, the second mark left over.
+            (
+                "cc-two",
+                1252,
+                &[0x65, 0x301, 0x302, x],
+                [(b"\xE9#x", true), (b"\xE9#x", true), (b"\xE9x", false), (b"#x", true)],
+                [(b"\xE9^x", false), (b"\xE9^x", false), (b"\xE9x", false), (b"#x", true)],
+            ),
+            // a, a circumflex and an acute: â and the acute, though
+            // Unicode has ấ for the three.
+            (
+                "cc-atwo",
+                1252,
+                &[0x61, 0x302, 0x301, x],
+                [(b"\xE2#x", true), (b"\xE2#x", true), (b"\xE2x", false), (b"#x", true)],
+                [(b"\xE2\xB4x", false), (b"\xE2\xB4x", false), (b"\xE2x", false), (b"#x", true)],
+            ),
+            // A mark with no letter, and two of them.
+            (
+                "cc-lone",
+                1252,
+                &[0x301, x],
+                [(b"#x", true), (b"#x", true), (b"x", false), (b"#x", true)],
+                [(b"\xB4x", false), (b"\xB4x", false), (b"x", false), (b"#x", true)],
+            ),
+            (
+                "cc-twolone",
+                1252,
+                &[0x301, 0x302, x],
+                [(b"##x", true), (b"##x", true), (b"x", false), (b"#x", true)],
+                [(b"\xB4^x", false), (b"\xB4^x", false), (b"x", false), (b"#x", true)],
+            ),
+            // A digit and two acutes.
+            (
+                "cc-digit",
+                1252,
+                &[0x31, 0x301, 0x301, x],
+                [(b"1##x", true), (b"1##x", true), (b"1x", false), (b"#x", true)],
+                [(b"1\xB4\xB4x", false), (b"1\xB4\xB4x", false), (b"1x", false), (b"#x", true)],
+            ),
+        ];
+        for (name, code_page, text, exact, fit) in cases {
+            for (index, mode) in [0, WC_SEPCHARS, WC_DISCARDNS, WC_DEFAULTCHAR].into_iter().enumerate() {
+                let (bytes, used) = exact[index];
+                assert_eq!(convert(code_page, CC | NBF | mode, text), Ok((bytes.to_vec(), used)), "{name}-nobestfit, mode {mode:#x}");
+                let (bytes, used) = fit[index];
+                assert_eq!(convert(code_page, CC | mode, text), Ok((bytes.to_vec(), used)), "{name}, mode {mode:#x}");
+            }
+        }
+        // 1252-composite-sepchars and -discardns (#823's first lines, '?'
+        // the default character there), 1252-sep-discard.
+        let z_dot = [0x7A, 0x307, x];
+        assert_eq!(wide_to_multibyte(1252, CC | NBF | WC_SEPCHARS, &z_dot, None), Ok((b"?x".to_vec(), true)));
+        assert_eq!(wide_to_multibyte(1252, CC | NBF | WC_DISCARDNS, &z_dot, None), Ok((b"?x".to_vec(), true)));
+        assert_eq!(convert(1252, CC | WC_SEPCHARS | WC_DISCARDNS, &z_dot), Ok((b"zx".to_vec(), false)));
+        // 1252-sepchars-alone, -discardns-alone, -defaultchar-alone: the
+        // three need WC_COMPOSITECHECK (ERROR_INVALID_FLAGS).
+        for flags in [WC_SEPCHARS, WC_DISCARDNS, WC_DEFAULTCHAR, WC_SEPCHARS | NBF] {
+            assert_eq!(convert(1252, flags, &z_dot), Err(1004), "{flags:#x}");
+        }
+        // 1252-errinvalid, 437-, 1250-, acp-, oemcp-errinvalid,
+        // 1252-errinvalid-nobestfit: WC_ERR_INVALID_CHARS is UTF-8's.
+        for code_page in [1252, 437, 1250, 0, 1] {
+            assert_eq!(convert(code_page, WC_ERR_INVALID_CHARS, &z_dot), Err(1004), "{code_page}");
+        }
+        assert_eq!(convert(1252, WC_ERR_INVALID_CHARS | NBF, &z_dot), Err(1004));
+        // UTF-8 takes them all and composes nothing (utf8-nobestfit,
+        // utf8-composite, -sepchars, -discardns, -defaultchar,
+        // -composite-discardns, -errinvalid): e and U+0301 stay two.
+        let e_acute = [0x65, 0x301];
+        for flags in [0, NBF, CC, WC_SEPCHARS, WC_DISCARDNS, WC_DEFAULTCHAR, CC | WC_DISCARDNS, WC_ERR_INVALID_CHARS] {
+            assert_eq!(wide_to_multibyte(CP_UTF8, flags, &e_acute, None), Ok((b"e\xCC\x81".to_vec(), false)), "{flags:#x}");
+        }
+        // utf8-badflag; utf8-nobestfit-lone (U+FFFD), -lone-err
+        // (ERROR_NO_UNICODE_TRANSLATION); utf8-default: "used", '#' not.
+        assert_eq!(wide_to_multibyte(CP_UTF8, 0x100, &e_acute, None), Err(1004));
+        let lone = [u16::from(b'a'), 0xD800, u16::from(b'b')];
+        assert_eq!(wide_to_multibyte(CP_UTF8, NBF, &lone, None), Ok((b"a\xEF\xBF\xBDb".to_vec(), true)));
+        assert_eq!(wide_to_multibyte(CP_UTF8, NBF | WC_ERR_INVALID_CHARS, &lone, None), Err(1113));
+        assert_eq!(convert(CP_UTF8, 0, &lone), Ok((b"a\xEF\xBF\xBDb".to_vec(), true)));
     }
 
     /// #707: WideCharToMultiByte through KERNEL32: lpUsedDefaultChar
@@ -4046,8 +4190,15 @@ mod tests {
         // Bad flags.
         assert_eq!(call(&mut memory, &[1252, 0x100, 0x1000, u32::MAX, 0x2000, 16, 0, 0]), 0);
         assert_eq!(error(), 1004);
-        assert_eq!(call(&mut memory, &[CP_UTF8, WC_NO_BEST_FIT_CHARS, 0x1000, u32::MAX, 0x2000, 16, 0, 0]), 0);
+        // (WC_NO_BEST_FIT_CHARS is one UTF-8 takes, #823; a flag there
+        // is not, and WC_ERR_INVALID_CHARS in a code page, leave
+        // lpUsedDefaultChar as it was.)
+        assert_eq!(call(&mut memory, &[CP_UTF8, WC_NO_BEST_FIT_CHARS, 0x1000, u32::MAX, 0x2000, 16, 0, 0]), 8);
+        assert_eq!(call(&mut memory, &[CP_UTF8, 0x100, 0x1000, u32::MAX, 0x2000, 16, 0, 0]), 0);
         assert_eq!(error(), 1004);
+        memory.write_u32(0x3100, 7).unwrap();
+        assert_eq!(call(&mut memory, &[1252, WC_ERR_INVALID_CHARS, 0x1000, u32::MAX, 0x2000, 16, 0, 0x3100]), 0);
+        assert_eq!((error(), memory.read_u32(0x3100)), (1004, Some(7)));
         // UTF-8 takes lpDefaultChar and lpUsedDefaultChar (Windows 10
         // 1709 and later).
         assert_eq!(call(&mut memory, &[CP_UTF8, 0, 0x1000, u32::MAX, 0x2000, 16, 0x3000, 0x3100]), 8);
