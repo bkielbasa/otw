@@ -414,6 +414,9 @@ const CDIS_CHECKED: u32 = 0x8;
 const CDIS_HOT: u32 = 0x40;
 const CDIS_MARKED: u32 = 0x80;
 const CDIS_INDETERMINATE: u32 = 0x100;
+/// CCS_TOP, and CCS_NOMOVEY (CCS_BOTTOM is both).
+const CCS_TOP: u32 = 0x1;
+const CCS_NOMOVEY: u32 = 0x2;
 const CCS_NORESIZE: u32 = 0x4;
 const CCS_NOPARENTALIGN: u32 = 0x8;
 const CCS_NODIVIDER: u32 = 0x40;
@@ -1567,6 +1570,29 @@ fn draw_blended(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32
     });
 }
 
+/// The style a toolbar is created with, as Windows' (Wine's
+/// TOOLBAR_NCCreate, #780): one with neither CCS_TOP nor CCS_NOMOVEY gets
+/// CCS_TOP, and TBSTYLE_TRANSPARENT too when it is TBSTYLE_FLAT, so a
+/// flat toolbar shows its parent's background round its buttons. Only at
+/// creation: a style set later is kept as given.
+fn created_style(ctx: &ApiContext, hwnd: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(window) = shared.gui.window_mut(hwnd) else { return };
+    if window.style & (CCS_TOP | CCS_NOMOVEY) == 0 {
+        window.style |= CCS_TOP;
+        if window.style & TBSTYLE_FLAT != 0 {
+            window.style |= TBSTYLE_TRANSPARENT;
+        }
+    }
+}
+
+/// Whether the toolbar draws its parent's background under its buttons:
+/// a TBSTYLE_TRANSPARENT one, or any themed one (Wine:
+/// TOOLBAR_IsThemed in TOOLBAR_DoEraseBackground, #780).
+fn shows_parent(ctx: &ApiContext, hwnd: u32) -> bool {
+    style_of(ctx, hwnd) & TBSTYLE_TRANSPARENT != 0 || ctx.shared.borrow().uxtheme.window_themed(hwnd)
+}
+
 /// The toolbar's background (Wine's TOOLBAR_DoEraseBackground, done in
 /// WM_PAINT as comctl32 v6 does, #769): with TBSTYLE_CUSTOMERASE the
 /// parent is asked first (CDDS_PREERASE; CDRF_SKIPDEFAULT: it erased);
@@ -1589,7 +1615,7 @@ fn erase_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, h
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| p.fill(Rect::new(0, 0, width, height), sys_color(15)));
     }
-    if style & TBSTYLE_TRANSPARENT != 0 {
+    if shows_parent(ctx, hwnd) {
         parent_background(ctx, memory, hwnd, hdc);
     }
     if let (Some(draw), true) = (draw, answer & CDRF_NOTIFYPOSTERASE != 0) {
@@ -1601,18 +1627,17 @@ fn erase_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, h
 /// DC, its origin moved so the parent's client coordinates land under
 /// the toolbar (Wine: OffsetWindowOrgEx, then WM_ERASEBKGND). In a
 /// themed program as DrawThemeParentBackground does: WM_PRINTCLIENT
-/// after it (a WinForms panel paints its colour only then), but not to
-/// a built-in control, which paints its background on WM_ERASEBKGND.
+/// after it (a WinForms panel paints its colour only then; a built-in
+/// parent, a rebar, paints itself without its children, #780).
 fn parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     const WM_PRINTCLIENT: u32 = 0x0318;
     const PRF_CLIENT: u32 = 0x4;
-    let (parent, offset, builtin) = {
+    let (parent, offset) = {
         let shared = ctx.shared.borrow();
         let Some(parent) = shared.gui.window(hwnd).map(|w| w.parent).filter(|&p| p != 0) else { return };
         let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
         let (px, py) = user::client_screen_origin(&shared.gui, parent);
-        let builtin = shared.gui.window(parent).is_some_and(|w| ctx.procs.get(&w.wndproc).is_some_and(|name| name.starts_with("OTW_")));
-        (parent, (cx - px, cy - py), builtin)
+        (parent, (cx - px, cy - py))
     };
     let saved = ctx.shared.borrow().gdi.dcs.get(&hdc).map(|dc| dc.attrs.window_org);
     let Some(saved) = saved else { return };
@@ -1623,7 +1648,7 @@ fn parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     };
     set((saved.0 + offset.0, saved.1 + offset.1));
     user::send(ctx, memory, parent, user::WM_ERASEBKGND, hdc, 0);
-    if ctx.shared.borrow().uxtheme.themed && !builtin {
+    if ctx.shared.borrow().uxtheme.themed {
         user::send(ctx, memory, parent, WM_PRINTCLIENT, hdc, PRF_CLIENT);
     }
     set(saved);
@@ -1755,6 +1780,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
     }
     let wide_text = matches!(msg, 0x444 | 0x443 | 0x43F | 0x440 | 0x44D | 0x44B);
     match msg {
+        // WM_NCCREATE (#780).
+        user::WM_NCCREATE => {
+            created_style(ctx, hwnd);
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
         0x0001 => {
             // WM_CREATE: the owner is the parent.
             let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
@@ -3325,6 +3355,9 @@ mod tests {
         /// origin then.
         background: Option<(ApiContext, Rgb)>,
         erases: Vec<(u32, (i32, i32))>,
+        /// #779: the program's window is a rebar: WM_ERASEBKGND goes to
+        /// rebar_proc.
+        rebar: bool,
     }
 
     impl TbProgram {
@@ -3333,7 +3366,9 @@ mod tests {
                 let Some((ctx, colour)) = self.background.clone() else { return 0 };
                 let origin = ctx.shared.borrow().gdi.dcs.get(&wparam).map(|dc| dc.attrs.window_org).unwrap();
                 self.erases.push((msg, origin));
-                if msg == 0x0014 {
+                if msg == 0x0014 && self.rebar {
+                    crate::win32::rebar::rebar_proc(&ctx, self, TB_PARENT, msg, wparam, lparam);
+                } else if msg == 0x0014 {
                     gdi::with_dc(&ctx, self, wparam, |target, dctx| {
                         target.fill_rect(dctx.rect(0, 0, 640, 200), &crate::win32::gfx::Fill::Solid(colour), crate::win32::gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
                     });
@@ -3456,6 +3491,7 @@ mod tests {
             colours: Vec::new(),
             background: None,
             erases: Vec::new(),
+            rebar: false,
         };
         let size = button_size(&program);
         for (n, (image, command, state, style, text, data)) in buttons.iter().enumerate() {
@@ -3777,10 +3813,13 @@ mod tests {
     /// by the toolbar's place in the parent (Wine's OffsetWindowOrgEx),
     /// put back after; in a themed program WM_PRINTCLIENT too (as
     /// DrawThemeParentBackground). Its buttons are drawn over it. A
-    /// toolbar without the style is the face colour and asks nothing.
+    /// toolbar without the style is the face colour and asks nothing,
+    /// unless themed (#780: Wine's TOOLBAR_IsThemed): then the parent
+    /// draws under it all the same, but not when SetWindowTheme turned
+    /// its theme off.
     #[test]
     fn a_transparent_toolbars_parent_draws_its_background() {
-        for (transparent, themed) in [(true, false), (true, true), (false, false)] {
+        for (transparent, themed) in [(true, false), (true, true), (false, false), (false, true)] {
             let style = TBSTYLE_FLAT | TBSTYLE_LIST | if transparent { TBSTYLE_TRANSPARENT } else { 0 };
             let (ctx, mut program) = hot_toolbar(4, style, &[(-2, 1, TBSTATE_ENABLED | TBSTATE_CHECKED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0)]);
             ctx.shared.borrow_mut().uxtheme.themed = themed;
@@ -3792,10 +3831,16 @@ mod tests {
             }
             program.background = Some((ctx.clone(), 0x336699));
             let open = program.rect_of(&ctx, 0);
+            if !transparent && themed {
+                ctx.shared.borrow_mut().uxtheme.unthemed_windows.insert(TB_HWND);
+                repaint(&ctx, &mut program);
+                assert_eq!(program.erases, [], "themed off");
+                ctx.shared.borrow_mut().uxtheme.unthemed_windows.clear();
+            }
             let s = repaint(&ctx, &mut program);
             let at = |x: i32, y: i32| pixel(&s, 20 + x, 30 + y);
             let label = format!("transparent {transparent} themed {themed}");
-            if !transparent {
+            if !transparent && !themed {
                 assert_eq!(program.erases, [], "{label}");
                 assert_eq!(at(590, 30), sys_color(15), "{label}");
                 continue;
@@ -3811,6 +3856,55 @@ mod tests {
             assert!(count(&s, open.offset(20, 30), sys_color(18)) > 10, "{label}: its label over it");
             assert!(program.erases.len() < 3);
         }
+    }
+
+    /// #780, as Wine's TOOLBAR_NCCreate: a TBSTYLE_FLAT toolbar made
+    /// with neither CCS_TOP nor CCS_NOMOVEY gets TBSTYLE_TRANSPARENT (and
+    /// CCS_TOP); with either (CCS_BOTTOM is both), or not flat, it keeps
+    /// its style but for CCS_TOP.
+    #[test]
+    fn a_flat_toolbar_is_made_transparent() {
+        for (given, wanted) in [
+            (TBSTYLE_FLAT, TBSTYLE_FLAT | TBSTYLE_TRANSPARENT | CCS_TOP),
+            (TBSTYLE_FLAT | TBSTYLE_LIST | CCS_NORESIZE, TBSTYLE_FLAT | TBSTYLE_LIST | CCS_NORESIZE | TBSTYLE_TRANSPARENT | CCS_TOP),
+            (TBSTYLE_FLAT | CCS_TOP, TBSTYLE_FLAT | CCS_TOP),
+            (TBSTYLE_FLAT | CCS_NOMOVEY, TBSTYLE_FLAT | CCS_NOMOVEY),
+            (TBSTYLE_FLAT | CCS_TOP | CCS_NOMOVEY, TBSTYLE_FLAT | CCS_TOP | CCS_NOMOVEY),
+            (TBSTYLE_LIST, TBSTYLE_LIST | CCS_TOP),
+        ] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: TB_HWND, class: "ToolbarWindow32".into(), style: 0x5000_0000 | given, ..Default::default() });
+            toolbar_proc(&ctx, &mut memory, TB_HWND, user::WM_NCCREATE, 0, 0);
+            assert_eq!(style_of(&ctx, TB_HWND), 0x5000_0000 | wanted, "{given:#x}");
+        }
+    }
+
+    /// #779, #780: a flat toolbar in a rebar's band (made transparent at
+    /// creation) shows the band's colour round its buttons: the rebar's
+    /// WM_ERASEBKGND on the toolbar's DC fills the band with its clrBack
+    /// where the toolbar is.
+    #[test]
+    fn a_flat_toolbar_in_a_band_shows_the_bands_colour() {
+        let buttons = [(-2, 1, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Open", 0)];
+        let (ctx, mut program) = hot_toolbar(4, TBSTYLE_FLAT | TBSTYLE_LIST, &buttons);
+        toolbar_proc(&ctx, &mut program, TB_HWND, user::WM_NCCREATE, 0, 0);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let window = shared.gui.window_mut(TB_HWND).unwrap();
+            (window.x, window.y) = (20, 2);
+        }
+        crate::win32::rebar::test_band(&ctx, TB_PARENT, 0, (10, 60), 0x00AA00);
+        crate::win32::rebar::test_band(&ctx, TB_PARENT, TB_HWND, (300, 60), 0xCC8833);
+        program.background = Some((ctx.clone(), 0));
+        program.rebar = true;
+        let open = program.rect_of(&ctx, 0);
+        let s = repaint(&ctx, &mut program);
+        assert_eq!(program.erases, [(0x0014, (20, 2))]);
+        let at = |x: i32, y: i32| pixel(&s, 20 + x, 2 + y);
+        assert_eq!((at(590, 30), at(0, 39)), (0xCC8833, 0xCC8833), "the band's colour beside the buttons");
+        assert_ne!(pixel(&s, 5, 50), 0x00AA00, "the rebar's own pixels not drawn on");
+        assert!(count(&s, open.offset(20, 2), sys_color(18)) > 10, "its label over it");
     }
 
     /// #769, as Wine's TOOLBAR_MarkButton, TOOLBAR_DrawString and
