@@ -69,7 +69,7 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             assert!(stdout.contains(&format!("line {line}: chain glyphs")), "{exe} line {line}:\n{stdout}");
         }
         // What the guest prints is what Windows prints (#829: the oracle's
-        // run 50331373638 passes every one of the 267 checks, and the lines below with
+        // run 50343763129 passes every one of the 470 checks, and the lines below with
         // glyph numbers are the same there: DejaVu Sans and Carlito are
         // loaded from beside the program on both). Lines with pixel
         // widths are OTW's own rasterizer's (Windows hints DejaVu Sans'
@@ -173,6 +173,36 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
             "System: a right-to-left paragraph of abc. (abc) 12. .abc draws as .abc (abc) .12 abc.",
             "DejaVu Sans: a ALM LRM LRE PDF b draws as ab, width 30 (ab 30); a RLI b is wider: 1",
             "System: a ALM LRM LRE PDF b draws as ab, width 16 (ab 16); a RLI b is wider: 1",
+            // #853: DrawTextW's line is Uniscribe's, kerned and ligated;
+            // a hidden prefix is one more character of the cluster after
+            // it. #850: the edges and the underline inside a ligature
+            // and a marked cluster, the far edge of a right-to-left
+            // line, a mark's fZeroWidth and fDiacritic.
+            "DrawTextW of File, AV, To, office draws as ScriptStringOut",
+            "DrawTextW of File, AV, To, office differs from TextOutW",
+            "&salam: edges 49..39 39..29 29..22 22..15 15..0",
+            "s&alam: edges 49..29 29..24 24..19 19..15 15..0",
+            "s&alam: underline 30..39, the prefix's and the letter's edges 30..39",
+            "sa&lam (lam &alef): underline 26..34, the prefix's and the letter's edges 26..34",
+            "&beh fatha beh: edges 31..28 28..26 26..24 24..0",
+            "beh &fatha beh: underline 35..38, the prefix's and the letter's edges 35..38",
+            "salam: x 0 is 4/0",
+            "shin dagesh lamed: x 0 is 2/1",
+            "shin dagesh lamed: 1 item(s), glyphs 1331(zw 0 dia 0 cs 1) 1309(zw 1 dia 1 cs 0) 1344(zw 0 dia 0 cs 1)",
+            "beh fatha beh: 1 item(s), glyphs 5258(zw 0 dia 0 cs 1) 1399(zw 1 dia 1 cs 0) 5259(zw 0 dia 0 cs 1)",
+            "x acute: 1 item(s), glyphs 91(zw 0 dia 0 cs 1) 690(zw 1 dia 1 cs 0)",
+            // #852: GetCharacterPlacementW on the System font (Windows'
+            // very lines).
+            "System a zhe b: width 16 nGlyphs 3 nMaxFit 3 order 0 1 2 dx 8 0 8 carets 0 8 8 classes 1 1 1 glyphs 97 32 98 out 0061 0416 0062",
+            "System ab shalom cd REORDER: width 39 nGlyphs 10 nMaxFit 10 order 0 1 2 6 5 4 3 7 8 9 dx 8 8 4 0 0 0 0 4 7 8 carets 0 8 16 19 19 19 19 20 24 31 classes 1 1 1 2 2 2 2 1 1 1 glyphs 97 98 32 32 32 32 32 32 99 100",
+            "System shin lamed 12 REORDER: width 20 nGlyphs 5 nMaxFit 5 order 4 3 2 0 1 dx 8 8 4 0 0 carets 20 20 19 7 15 classes 2 2 2 4 4 glyphs 49 50 32 32 32 out 0031 0032 0020 05dc 05e9",
+            "System shalom JUSTIFY to 70: width 70 nGlyphs 4 nMaxFit 4 order 3 2 1 0 dx 23 23 24 0 carets 69 69 45 22 classes 2 2 2 2 glyphs 32 32 32 32",
+            "System abc JUSTIFY +40: width 63 nGlyphs 3 nMaxFit 3 order 0 1 2 dx 28 28 7 carets 0 28 56 classes 1 1 1 glyphs 97 98 99",
+            // #851: signs beside numbers, fDigitSubstitute's digits.
+            "items of $12 in a right-to-left paragraph: hr=00000000 [0 level 2 rtl 0 override 0 linkb 0 linka 0]\n",
+            "items of 123 abc with fDigitSubstitute: hr=00000000 [0 level 2 rtl 0 override 0 linkb 0 linka 0] [3 level 0 rtl 0 override 0 linkb 0 linka 0]",
+            "items of 12 34 with fDigitSubstitute: hr=00000000 [0 level 2 rtl 0 override 0 linkb 0 linka 0] [2 level 0 rtl 0 override 0 linkb 0 linka 0] [3 level 2 rtl 0 override 0 linkb 0 linka 0]",
+            "items of 12.5 with fDigitSubstitute: hr=00000000 [0 level 2 rtl 0 override 0 linkb 0 linka 0]\n",
         ] {
             assert!(stdout.contains(line), "{exe}: no {line:?}:\n{stdout}");
         }

@@ -66,6 +66,15 @@
  * System font with a rise after the second character.
  * Then (#816, #817): bidi controls in TextOutW, and a right-to-left
  * paragraph of Latin text alone, in DejaVu Sans and on the System font.
+ * Then (#853, #850, #852): DrawTextW of Latin text is Uniscribe's line,
+ * kerned and ligated, where TextOutW's is not; a hidden prefix does not
+ * part the letters around it (kerning, a ligature) and is one more
+ * character of the cluster after it; the underline inside a ligature
+ * and a marked cluster; ScriptStringCPtoX and ScriptStringXtoCP inside
+ * clusters (shared in Arabic and a Latin ligature, whole in Hebrew); a
+ * mark's fZeroWidth and fDiacritic; and GetCharacterPlacementW on the
+ * System font (the characters it lacks blank and of no width); and
+ * (#851) the items of signs beside numbers and of substituted digits.
  * The fonts with glyph numbers printed (DejaVu Sans, Carlito) are OTW's
  * own files, loaded from beside the program, so that Windows
  * (scripts/windows-oracle/guests.py) and OTW shape the same fonts; every
@@ -96,7 +105,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 1800
+#define H 2400
 
 static DWORD *bits_a, *bits_b;
 
@@ -1494,6 +1503,284 @@ static void issue816(HDC dc, HDC ref, int y) {
     DeleteObject(dejavu);
 }
 
+/* The analysis' logical widths and each character's edges. */
+static void measures_of(SCRIPT_STRING_ANALYSIS ssa, int n, int *widths, int *lead, int *trail) {
+    ScriptStringGetLogicalWidths(ssa, widths);
+    for (int i = 0; i < n; i++) {
+        ScriptStringCPtoX(ssa, i, FALSE, &lead[i]);
+        ScriptStringCPtoX(ssa, i, TRUE, &trail[i]);
+    }
+}
+
+static int calc_width(HDC dc, const WCHAR *s, UINT flags) {
+    RECT r = {0, 0, 1000, 100};
+    DrawTextW(dc, s, lstrlenW(s), &r, DT_CALCRECT | DT_SINGLELINE | flags);
+    return r.right - r.left;
+}
+
+/* ScriptStringXtoCP at every x of a cluster of `n` characters from
+ * `first`, `w` wide, `at` from the string's start (its right end when
+ * `rtl`; `total` the string's width): the exact n-th part x is in,
+ * trailing from that part's middle on. */
+static int cluster_hits(SCRIPT_STRING_ANALYSIS ssa, int first, int n, int at, int w, int total, int rtl) {
+    int ok = 1;
+    for (int g = rtl ? 1 : 0; g < w; g++) {
+        int x = rtl ? total - at - g : at + g, ch = -9, trailing = -9;
+        ScriptStringXtoCP(ssa, x, &ch, &trailing);
+        int k = g * n / w;
+        ok &= ch == first + k && trailing == (2 * n * g >= (2 * k + 1) * w);
+    }
+    return ok;
+}
+
+/* #853, #850, #852. */
+static void issue853(HDC dc, HDC ref, int y) {
+    HFONT dejavu = font_of(L"DejaVu Sans", 24);
+    HGDIOBJ old_a = SelectObject(dc, dejavu), old_b = SelectObject(ref, dejavu);
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    int widths[32], lead[32], trail[32];
+    RECT r;
+    /* DrawTextW of plain Latin text: ScriptStringOut's line (kerned,
+     * "office" with its ffi ligature), not TextOutW's. */
+    static const WCHAR *plain[] = {L"File", L"AV", L"To", L"office"};
+    int x = 10;
+    for (int k = 0; k < 4; k++) {
+        const WCHAR *s = plain[k];
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, s, SSA_FALLBACK, 0, 0, 0, 0, "DejaVu Sans plain");
+        int shaped = width_of(ssa), gdi = extent(dc, s), calc = calc_width(dc, s, DT_NOPREFIX), calc_prefix = calc_width(dc, s, 0);
+        SetRect(&r, x, y, x + 150, y + 30);
+        DrawTextW(dc, s, -1, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+        ScriptStringFree(&ssa);
+        printf("DrawTextW of %ls: DT_CALCRECT %d (without DT_NOPREFIX %d), ScriptString_pSize %d, GetTextExtentPoint32W %d\n", s, calc, calc_prefix, shaped, gdi);
+        check(calc == shaped && calc_prefix == shaped, "DrawTextW measures a line as Uniscribe shapes it", -9);
+        check(k == 3 ? shaped <= gdi : shaped < gdi, "DrawTextW kerns where GetTextExtentPoint32W does not", -9);
+        x += 150;
+    }
+    /* The reference: ScriptStringOut's lines. */
+    x = 10;
+    for (int k = 0; k < 4; k++) {
+        SCRIPT_STRING_ANALYSIS ssa = analyse(ref, plain[k], SSA_FALLBACK, 0, 0, 0, 0, "DejaVu Sans plain, reference");
+        ScriptStringOut(ssa, x, y, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&ssa);
+        x += 150;
+    }
+    int same = same_rows(y, 30);
+    printf("DrawTextW of File, AV, To, office %s ScriptStringOut\n", same ? "draws as" : "differs from");
+    check(same, "DrawTextW draws a Latin line as ScriptStringOut does", -9);
+    PatBlt(ref, 0, y, W, 30, WHITENESS);
+    x = 10;
+    for (int k = 0; k < 4; k++) {
+        TextOutW(ref, x, y, plain[k], lstrlenW(plain[k]));
+        x += 150;
+    }
+    same = same_rows(y, 30);
+    printf("DrawTextW of File, AV, To, office %s TextOutW\n", same ? "draws as" : "differs from");
+    check(!same, "TextOutW does not kern or ligate as DrawTextW does", -9);
+    PatBlt(ref, 0, y, W, 30, WHITENESS);
+    y += 30;
+    /* A hidden prefix: the line is that of the text without it, the
+     * prefix one more character of the cluster after it, the underline
+     * from the prefix's leading edge to the letter's trailing one. */
+    static const WCHAR *hot[] = {L"&File", L"F&ile", L"T&o", L"o&ffice", L"of&fice", L"off&ice", L"s&alam", L"&\x0633\x0644\x0627\x0645", L"\x0633&\x0644\x0627\x0645", L"\x0633\x0644&\x0627\x0645",
+                                 L"&\x05e9\x05bc\x05dc", L"\x05e9&\x05bc\x05dc", L"&\x0628\x064e\x0628", L"\x0628&\x064e\x0628"};
+    static const char *hot_names[] = {"&File", "F&ile", "T&o", "o&ffice", "of&fice", "off&ice", "s&alam (Latin)", "&salam", "s&alam", "sa&lam (lam &alef)", "&shin dagesh lamed", "shin &dagesh lamed",
+                                      "&beh fatha beh", "beh &fatha beh"};
+    /* The cluster the prefix is in: its first character, its count
+     * (prefix included), whether its characters share it. */
+    static const int cluster_first[] = {0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0};
+    static const int cluster_count[] = {2, 2, 2, 4, 4, 4, 2, 2, 3, 3, 3, 3, 3, 3};
+    static const int cluster_whole[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0};
+    for (int k = 0; k < 14; k++) {
+        const WCHAR *s = hot[k];
+        int n = lstrlenW(s), amp = 0;
+        WCHAR bare[32];
+        while (s[amp] != '&')
+            amp++;
+        for (int i = 0, j = 0; i <= n; i++)
+            if (i != amp)
+                bare[j++] = s[i];
+        int rtl = s[amp + 1] >= 0x590;
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, s, SSA_FALLBACK | SSA_HOTKEY, 0, 0, 0, 0, hot_names[k]);
+        SCRIPT_STRING_ANALYSIS plain_ssa = analyse(dc, bare, SSA_FALLBACK, 0, 0, 0, 0, "without the prefix");
+        int total = width_of(ssa), without = width_of(plain_ssa), bare_widths[32];
+        ScriptStringGetLogicalWidths(plain_ssa, bare_widths);
+        ScriptStringFree(&plain_ssa);
+        measures_of(ssa, n, widths, lead, trail);
+        printf("%s: edges", hot_names[k]);
+        for (int i = 0; i < n; i++)
+            printf(" %d..%d", lead[i], trail[i]);
+        printf("\n");
+        check(total == without && calc_width(dc, s, 0) == without, "a hidden prefix does not part the letters around it: the line is as wide as without it", -9);
+        /* The cluster's width, and each character's part of it. */
+        int first = cluster_first[k], count = cluster_count[k], cw = 0, shares = 1, edges = 1;
+        for (int i = first; i < first + count; i++)
+            cw += widths[i];
+        int bare_cw = 0;
+        for (int i = first; i < first + count - 1; i++)
+            bare_cw += bare_widths[i];
+        check(cw == bare_cw, "the prefix takes its width from the cluster after it", -9);
+        int left = rtl ? lead[first] - cw : lead[first];
+        for (int i = 0; i < count; i++) {
+            shares &= widths[first + i] == (i + 1) * cw / count - i * cw / count;
+            if (cluster_whole[k])
+                edges &= rtl ? lead[first + i] == left + cw && trail[first + i] == left : lead[first + i] == left && trail[first + i] == left + cw;
+            else if (rtl)
+                edges &= lead[first + i] == left + (count - i) * cw / count && trail[first + i] == left + (count - i - 1) * cw / count;
+            else
+                edges &= lead[first + i] == left + i * cw / count && trail[first + i] == left + (i + 1) * cw / count;
+        }
+        check(shares, "a cluster's logical widths: each character ends at floor((k + 1) W / n)", -9);
+        check(edges, cluster_whole[k] ? "a Hebrew cluster's characters all have its edges" : "a shared cluster's edges are at floor(k W / n) from its left", -9);
+        /* The underline. */
+        SetRect(&r, 10, y, 400, y + 30);
+        DrawTextW(dc, s, n, &r, DT_SINGLELINE | DT_NOCLIP);
+        DrawTextW(ref, bare, n - 1, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+        int from, to;
+        differing(y + tm.tmAscent + 1, &from, &to);
+        int want_from = rtl ? 10 + trail[amp + 1] + 1 : 10 + lead[amp], want_to = rtl ? 10 + lead[amp] : 10 + trail[amp + 1] - 1;
+        printf("%s: underline %d..%d, the prefix's and the letter's edges %d..%d\n", hot_names[k], from, to, want_from, want_to);
+        check(from == want_from && to == want_to, "the underline goes from the prefix's leading edge to the letter's trailing one", -9);
+        check(same_rows(y, tm.tmAscent + 1), "DrawTextW of a prefixed line draws the line without the prefix", -9);
+        /* ScriptStringOut(SSA_HOTKEY) draws the same. */
+        PatBlt(ref, 0, y, W, 30, WHITENESS);
+        SCRIPT_STRING_ANALYSIS again = analyse(ref, s, SSA_FALLBACK | SSA_HOTKEY, 0, 0, 0, 0, "the reference");
+        ScriptStringOut(again, 10, y, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&again);
+        check(same_rows(y, 30), "ScriptStringOut(SSA_HOTKEY) draws as DrawTextW", -9);
+        /* ScriptStringXtoCP inside the cluster. */
+        if (!cluster_whole[k]) {
+            int at = rtl ? total - (left + cw) : left;
+            check(cluster_hits(ssa, first, count, at, cw, total, rtl), "ScriptStringXtoCP takes the exact n-th part of a shared cluster", -9);
+        } else {
+            int ch = -9, trailing = -9;
+            ScriptStringXtoCP(ssa, left + cw - 1, &ch, &trailing);
+            check(ch == first && trailing == 0, "a whole cluster's leading half is its first character", -9);
+            ScriptStringXtoCP(ssa, left + 1, &ch, &trailing);
+            check(ch == first && trailing > 1, "a whole cluster's trailing half answers its characters' count", -9);
+        }
+        ScriptStringFree(&ssa);
+        PatBlt(ref, 0, y, W, 30, WHITENESS);
+        y += 30;
+    }
+    /* The far edge of a right-to-left line: past the end in Arabic, the
+     * last character in Hebrew. */
+    {
+        int ch = -9, trailing = -9;
+        SCRIPT_STRING_ANALYSIS ssa = analyse(dc, L"\x0633\x0644\x0627\x0645", SSA_FALLBACK, 0, 0, 0, 0, "salam");
+        ScriptStringXtoCP(ssa, 0, &ch, &trailing);
+        printf("salam: x 0 is %d/%d\n", ch, trailing);
+        check(ch == 4 && trailing == 0, "x 0 of an Arabic line is past its end", -9);
+        measures_of(ssa, 4, widths, lead, trail);
+        check(cluster_hits(ssa, 1, 2, width_of(ssa) - lead[1], widths[1] + widths[2], width_of(ssa), 1), "lam-alef's halves in ScriptStringXtoCP", -9);
+        ScriptStringFree(&ssa);
+        ssa = analyse(dc, L"\x05e9\x05bc\x05dc", SSA_FALLBACK, 0, 0, 0, 0, "shin dagesh lamed");
+        ScriptStringXtoCP(ssa, 0, &ch, &trailing);
+        printf("shin dagesh lamed: x 0 is %d/%d\n", ch, trailing);
+        check(ch == 2 && trailing == 1, "x 0 of a Hebrew line is its last character's trailing half", -9);
+        ScriptStringXtoCP(ssa, -1, &ch, &trailing);
+        check(ch == 3 && trailing == 0, "x -1 of a Hebrew line is past its end", -9);
+        ScriptStringFree(&ssa);
+        /* "x acute": a letter and its mark are whole too. */
+        ssa = analyse(dc, L"x\x0301", SSA_FALLBACK, 0, 0, 0, 0, "x acute");
+        measures_of(ssa, 2, widths, lead, trail);
+        ScriptStringXtoCP(ssa, trail[0] - 1, &ch, &trailing);
+        printf("x acute: edges %d..%d %d..%d, its last pixel is %d/%d\n", lead[0], trail[0], lead[1], trail[1], ch, trailing);
+        check(lead[0] == 0 && lead[1] == 0 && trail[0] == trail[1] && trail[0] == width_of(ssa), "a letter and its combining mark have the cluster's edges", -9);
+        check(ch == 0 && trailing == 2, "the cluster's trailing half answers 2 characters", -9);
+        check(widths[0] == trail[0] / 2 && widths[0] + widths[1] == trail[0], "its logical widths are halves", -9);
+        ScriptStringFree(&ssa);
+    }
+    /* A mark's fZeroWidth and fDiacritic: DejaVu Sans' GDEF classes the
+     * dagesh, the fatha and the acute as marks. */
+    {
+        static const WCHAR *marked[] = {L"\x05e9\x05bc\x05dc", L"\x0628\x064e\x0628", L"x\x0301"};
+        static const char *names[] = {"shin dagesh lamed", "beh fatha beh", "x acute"};
+        for (int k = 0; k < 3; k++) {
+            SCRIPT_ITEM items[8];
+            WORD glyphs[16];
+            SCRIPT_VISATTR va[16];
+            HRESULT hr;
+            int count = items_of(marked[k], 0, 0, items, names[k]);
+            int n = shape_one(dc, marked[k], &items[0].a, glyphs, va, &hr);
+            int marks = 0, others = 0;
+            printf("%s: %d item(s), glyphs", names[k], count);
+            for (int g = 0; g < n; g++) {
+                printf(" %u(zw %d dia %d cs %d)", glyphs[g], va[g].fZeroWidth, va[g].fDiacritic, va[g].fClusterStart);
+                marks += va[g].fZeroWidth && va[g].fDiacritic && !va[g].fClusterStart;
+                others += !va[g].fZeroWidth && !va[g].fDiacritic && va[g].fClusterStart;
+            }
+            printf("\n");
+            check(hr == S_OK && marks == 1 && others == n - 1, "a mark's glyph is fZeroWidth and fDiacritic by the font's GDEF, the letters neither", -9);
+        }
+    }
+    /* #852: GetCharacterPlacementW on the System font. */
+    {
+        WCHAR out[32], glyphs[32];
+        UINT order[32];
+        int dx[32], carets[32];
+        char classes[32];
+        GCP_RESULTSW gcp;
+        SelectObject(dc, GetStockObject(SYSTEM_FONT));
+        int a = extent(dc, L"a"), b = extent(dc, L"b"), c = extent(dc, L"c"), d = extent(dc, L"d"), space = extent(dc, L" ");
+        gcp_of(dc, L"a\x0416" L"b", 3, 0, 0, 0, &gcp, out, order, dx, carets, classes, glyphs, "System a zhe b");
+        check(glyphs[0] == 'a' && glyphs[1] == 32 && glyphs[2] == 'b', "a raster font's glyphs are its characters, one it lacks the space", -9);
+        check(dx[0] == a && dx[1] == 0 && dx[2] == b && carets[1] == a && carets[2] == a, "a character a raster font lacks has no width", -9);
+        static const WCHAR mixed[] = L"ab \x05e9\x05dc\x05d5\x05dd cd";
+        DWORD placed = gcp_of(dc, mixed, 10, 0, GCP_REORDER, 0, &gcp, out, order, dx, carets, classes, glyphs, "System ab shalom cd REORDER");
+        static const UINT want_order[] = {0, 1, 2, 6, 5, 4, 3, 7, 8, 9};
+        static const char want_classes[] = {1, 1, 1, 2, 2, 2, 2, 1, 1, 1};
+        int blank = 1;
+        for (int i = 3; i < 7; i++)
+            blank &= glyphs[i] == 32 && dx[i] == 0 && carets[i] == a + b + space - 1;
+        check(memcmp(order, want_order, sizeof want_order) == 0 && memcmp(classes, want_classes, 10) == 0, "GCP_REORDER on a raster font orders the line and classes it", -9);
+        check(blank && (int)(placed & 0xFFFF) == a + b + 2 * space + c + d, "Hebrew on a raster font: blank glyphs of no width, the extent without them", -9);
+        check(out[3] == 0x05dd && out[6] == 0x05e9 && carets[7] == a + b + space && carets[9] == a + b + 2 * space + c, "lpOutString is reordered and the carets are the glyphs' edges", -9);
+        static const WCHAR digits[] = L"\x05e9\x05dc 12";
+        int one = extent(dc, L"1"), two = extent(dc, L"2");
+        gcp_of(dc, digits, 5, 0, GCP_REORDER, 0, &gcp, out, order, dx, carets, classes, glyphs, "System shin lamed 12 REORDER");
+        check(order[0] == 4 && order[1] == 3 && order[2] == 2 && order[3] == 0 && order[4] == 1 && classes[0] == 2 && classes[2] == 2 && classes[3] == 4 && classes[4] == 4,
+              "digits beside Hebrew: class 4, drawn first from the left", -9);
+        check(carets[3] == one - 1 && carets[4] == one + two - 1 && carets[2] == one + two + space - 1 && carets[0] == one + two + space && carets[1] == one + two + space,
+              "lpCaretPos takes its side from the class at the glyph's place", -9);
+        static const WCHAR shalom[] = L"\x05e9\x05dc\x05d5\x05dd";
+        gcp_of(dc, shalom, 4, 70, GCP_REORDER | GCP_JUSTIFY | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "System shalom JUSTIFY to 70");
+        check(dx[0] == 23 && dx[1] == 23 && dx[2] == 24 && dx[3] == 0 && carets[0] == 69 && carets[3] == 22, "GCP_JUSTIFY on a raster font widens every glyph but the last", -9);
+        gcp_of(dc, L"abc", 3, a + b + c + 40, GCP_JUSTIFY | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "System abc JUSTIFY +40");
+        check(dx[0] == a + 20 && dx[1] == b + 20 && dx[2] == c, "GCP_JUSTIFY on a raster font: Latin letters too", -9);
+    }
+    /* #851: a sign beside a number at level 2 is in its item; with
+     * fDigitSubstitute in a left-to-right paragraph the digits are at
+     * level 2, laid out left to right, and a space is not theirs. */
+    {
+        SCRIPT_ITEM items[17];
+        SCRIPT_CONTROL control = {0};
+        SCRIPT_STATE state = {0};
+        state.uBidiLevel = 1;
+        int count = items_of(L"12$", &control, &state, items, "12$ in a right-to-left paragraph");
+        check(count == 1 && items[0].a.s.uBidiLevel == 2, "a currency sign after a number is in the number's item", -10);
+        count = items_of(L"$12", &control, &state, items, "$12 in a right-to-left paragraph");
+        check(count == 1 && items[0].a.s.uBidiLevel == 2, "a currency sign before a number is in the number's item", -10);
+        count = items_of(L"(12)", &control, &state, items, "(12) in a right-to-left paragraph");
+        check(count == 3, "brackets are not", -10);
+        state.uBidiLevel = 0;
+        count = items_of(L"12$", &control, &state, items, "12$");
+        check(count == 2, "a number at level 0 keeps its sign apart", -10);
+        state.fDigitSubstitute = 1;
+        control.uDefaultLanguage = MAKELANGID(LANG_ARABIC, SUBLANG_ARABIC_EGYPT);
+        count = items_of(L"123 abc", &control, &state, items, "123 abc with fDigitSubstitute");
+        check(count == 2 && items[0].a.s.uBidiLevel == 2 && !items[0].a.fLayoutRTL && items[1].iCharPos == 3 && items[1].a.s.uBidiLevel == 0,
+              "fDigitSubstitute's digits are at level 2, left to right, the space after them the next item's", -10);
+        count = items_of(L"12 34", &control, &state, items, "12 34 with fDigitSubstitute");
+        check(count == 3 && items[1].iCharPos == 2 && items[1].a.s.uBidiLevel == 0 && items[2].iCharPos == 3 && items[2].a.s.uBidiLevel == 2, "a space between substituted numbers is an item at level 0", -10);
+        count = items_of(L"12.5", &control, &state, items, "12.5 with fDigitSubstitute");
+        check(count == 1 && items[0].a.s.uBidiLevel == 2 && !items[0].a.fLayoutRTL, "a separator between substituted digits is in their item", -10);
+    }
+    SelectObject(dc, old_a);
+    SelectObject(ref, old_b);
+    DeleteObject(dejavu);
+}
+
 /* The fonts OTW ships, beside the program (the checks that print glyph
  * numbers use them, so Windows and OTW shape the same font files). */
 static void load_fonts(void) {
@@ -1528,6 +1815,7 @@ int main(void) {
     issue809(a, b, 1230);
     issue819(a, b, 1440);
     issue816(a, b, 1735);
+    issue853(a, b, 1800);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;
