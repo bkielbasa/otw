@@ -395,10 +395,13 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     let explicit = levels.clone();
 
     // fNeutralOverride, fNumericOverride: strong in their embedding's
-    // direction.
+    // direction. European digits only: Arabic-Indic ones stay numbers
+    // (Windows, #867, run 50334625634: U+0661 U+0662 with
+    // fNumericOverride at paragraph level 1 is an item at level 2, as
+    // without it).
     for i in 0..n {
         let t = types[i];
-        if (options.neutral_override && matches!(t, WS | ON | S)) || (options.numeric_override && matches!(t, EN | AN)) {
+        if (options.neutral_override && matches!(t, WS | ON | S)) || (options.numeric_override && t == EN) {
             types[i] = dir_of(levels[i]);
         }
     }

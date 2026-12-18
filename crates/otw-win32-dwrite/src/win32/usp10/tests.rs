@@ -1119,6 +1119,106 @@ fn signs_beside_numbers_and_substituted_digits_are_windows_items() {
     assert_eq!(item_places("123", substitute_rtl), [(0, 2, false, true)]);
     assert_eq!(item_places("abc 123", substitute_rtl), [(0, 2, false, false), (4, 2, false, false)]);
 }
+
+/// fNumericOverride's items as Windows gives them (#867, run
+/// 50334625634, uspprobe's `items3` lines with numericoverride 1): each
+/// text at a paragraph level, and its items' (position, level, fRTL,
+/// fLayoutRTL).
+#[test]
+fn numeric_override_items_are_windows() {
+    type Places = [(usize, u8, bool, bool)];
+    let table: &[(&str, u16, &Places)] = &[
+        ("abc 123", 0, &[(0, 0, false, false), (4, 0, false, false)]),
+        ("abc 123", 1, &[(0, 2, false, false), (3, 1, true, true)]),
+        ("123", 0, &[(0, 0, false, false)]),
+        ("123", 1, &[(0, 1, true, true)]),
+        ("123 abc", 0, &[(0, 0, false, false), (4, 0, false, false)]),
+        ("123 abc", 1, &[(0, 1, true, true), (4, 2, false, false)]),
+        ("abc 123 def", 0, &[(0, 0, false, false), (4, 0, false, false), (8, 0, false, false)]),
+        ("abc 123 def", 1, &[(0, 2, false, false), (3, 1, true, true), (8, 2, false, false)]),
+        ("\u{5d0} 123", 0, &[(0, 1, true, true), (1, 0, false, false)]),
+        ("\u{5d0} 123", 1, &[(0, 1, true, true), (2, 1, true, true)]),
+        ("\u{5d0} 12", 0, &[(0, 1, true, true), (1, 0, false, false)]),
+        ("\u{5d0} 12", 1, &[(0, 1, true, true), (2, 1, true, true)]),
+        ("12 \u{5d0}", 0, &[(0, 0, false, false), (3, 1, true, true)]),
+        ("12 \u{5d0}", 1, &[(0, 1, true, true), (3, 1, true, true)]),
+        ("\u{5d0} 12 \u{5d1}", 0, &[(0, 1, true, true), (1, 0, false, false), (5, 1, true, true)]),
+        ("\u{5d0} 12 \u{5d1}", 1, &[(0, 1, true, true), (2, 1, true, true), (5, 1, true, true)]),
+        ("a 12", 0, &[(0, 0, false, false), (2, 0, false, false)]),
+        ("a 12", 1, &[(0, 2, false, false), (1, 1, true, true)]),
+        ("12$", 0, &[(0, 0, false, false), (2, 0, false, false)]),
+        ("12$", 1, &[(0, 1, true, true), (2, 1, true, true)]),
+        ("$12", 0, &[(0, 0, false, false), (1, 0, false, false)]),
+        ("$12", 1, &[(0, 1, true, true), (1, 1, true, true)]),
+        ("12 34", 0, &[(0, 0, false, false)]),
+        ("12 34", 1, &[(0, 1, true, true)]),
+        ("a 12$", 0, &[(0, 0, false, false), (2, 0, false, false), (4, 0, false, false)]),
+        ("a 12$", 1, &[(0, 2, false, false), (1, 1, true, true), (4, 1, true, true)]),
+        ("12.5", 0, &[(0, 0, false, false), (2, 0, false, false), (3, 0, false, false)]),
+        ("12.5", 1, &[(0, 1, true, true), (2, 1, true, true), (3, 1, true, true)]),
+        ("12%", 0, &[(0, 0, false, false), (2, 0, false, false)]),
+        ("12%", 1, &[(0, 1, true, true), (2, 1, true, true)]),
+        ("\u{5d0} 12$", 0, &[(0, 1, true, true), (1, 0, false, false), (4, 0, false, false)]),
+        ("\u{5d0} 12$", 1, &[(0, 1, true, true), (2, 1, true, true), (4, 1, true, true)]),
+        ("\u{5d0}12", 0, &[(0, 1, true, true), (1, 0, false, false)]),
+        ("\u{5d0}12", 1, &[(0, 1, true, true), (1, 1, true, true)]),
+        ("12", 0, &[(0, 0, false, false)]),
+        ("12", 1, &[(0, 1, true, true)]),
+        ("1", 0, &[(0, 0, false, false)]),
+        ("1", 1, &[(0, 1, true, true)]),
+        ("\u{5d0}\u{61c}12", 0, &[(0, 1, true, true), (1, 1, true, true), (2, 0, false, false)]),
+        ("\u{5d0}\u{61c}12", 1, &[(0, 1, true, true), (1, 1, true, true)]),
+        ("\u{61c}", 0, &[(0, 1, true, true)]),
+        ("\u{61c}", 1, &[(0, 1, true, true)]),
+        ("\u{633}\u{61c}", 0, &[(0, 1, true, true)]),
+        ("\u{633}\u{61c}", 1, &[(0, 1, true, true)]),
+        ("a\u{61c}b", 0, &[(0, 0, false, false), (1, 1, true, true), (2, 0, false, false)]),
+        ("a\u{61c}b", 1, &[(0, 2, false, false), (1, 1, true, true), (2, 2, false, false)]),
+        ("\u{633} 12", 0, &[(0, 1, true, true), (1, 0, false, false)]),
+        ("\u{633} 12", 1, &[(0, 1, true, true)]),
+        ("\u{633}12", 0, &[(0, 1, true, true), (1, 0, false, false)]),
+        ("\u{633}12", 1, &[(0, 1, true, true)]),
+        ("12 \u{633}", 0, &[(0, 0, false, false), (3, 1, true, true)]),
+        ("12 \u{633}", 1, &[(0, 1, true, true)]),
+        ("\u{5d0}\u{2067}1\u{2069}\u{5d1}", 0, &[(0, 1, true, true), (1, 0, false, false), (4, 1, true, true)]),
+        ("\u{5d0}\u{2067}1\u{2069}\u{5d1}", 1, &[(0, 1, true, true), (1, 2, false, false), (2, 1, true, true), (3, 2, false, false), (4, 1, true, true)]),
+        ("\u{5d0}\u{2067}12 a\u{2069}\u{5d1}", 0, &[(0, 1, true, true), (1, 0, false, false), (7, 1, true, true)]),
+        ("\u{5d0}\u{2067}12 a\u{2069}\u{5d1}", 1, &[(0, 1, true, true), (1, 2, false, false), (2, 1, true, true), (5, 2, false, false), (7, 1, true, true)]),
+        ("\u{2067}12\u{2069}", 0, &[(0, 0, false, false), (1, 0, false, false), (3, 0, false, false)]),
+        ("\u{2067}12\u{2069}", 1, &[(0, 2, false, false), (1, 1, true, true), (3, 2, false, false)]),
+        ("a\u{2067}12\u{2069}b", 0, &[(0, 0, false, false), (2, 0, false, false), (4, 0, false, false)]),
+        ("a\u{2067}12\u{2069}b", 1, &[(0, 2, false, false), (2, 1, true, true), (4, 2, false, false)]),
+        ("\u{5d0} 12 34 \u{5d1}", 0, &[(0, 1, true, true), (1, 0, false, false), (8, 1, true, true)]),
+        ("\u{5d0} 12 34 \u{5d1}", 1, &[(0, 1, true, true), (2, 1, true, true), (8, 1, true, true)]),
+        ("\u{5d0} 1+2 \u{5d1}", 0, &[(0, 1, true, true), (1, 0, false, false), (3, 0, false, false), (4, 0, false, false), (6, 1, true, true)]),
+        ("\u{5d0} 1+2 \u{5d1}", 1, &[(0, 1, true, true), (2, 1, true, true), (3, 1, true, true), (4, 1, true, true), (6, 1, true, true)]),
+        ("\u{5d0} 12,5 \u{5d1}", 0, &[(0, 1, true, true), (1, 0, false, false), (4, 0, false, false), (5, 0, false, false), (7, 1, true, true)]),
+        ("\u{5d0} 12,5 \u{5d1}", 1, &[(0, 1, true, true), (2, 1, true, true), (4, 1, true, true), (5, 1, true, true), (7, 1, true, true)]),
+        ("12 a", 0, &[(0, 0, false, false), (3, 0, false, false)]),
+        ("12 a", 1, &[(0, 1, true, true), (3, 2, false, false)]),
+        ("12 \u{5d0} 34", 0, &[(0, 0, false, false), (3, 1, true, true), (4, 0, false, false)]),
+        ("12 \u{5d0} 34", 1, &[(0, 1, true, true), (3, 1, true, true), (5, 1, true, true)]),
+        ("\u{661}\u{662}", 0, &[(0, 2, false, true)]),
+        ("\u{661}\u{662}", 1, &[(0, 2, false, true)]),
+        ("a \u{661}\u{662}", 0, &[(0, 0, false, false), (2, 2, false, true)]),
+        ("a \u{661}\u{662}", 1, &[(0, 2, false, false), (1, 1, true, true), (2, 2, false, true)]),
+        ("\u{5d0} \u{661}\u{662}", 0, &[(0, 1, true, true), (2, 2, false, true)]),
+        ("\u{5d0} \u{661}\u{662}", 1, &[(0, 1, true, true), (2, 2, false, true)]),
+        ("12-34", 0, &[(0, 0, false, false), (2, 0, false, false), (3, 0, false, false)]),
+        ("12-34", 1, &[(0, 1, true, true), (2, 1, true, true), (3, 1, true, true)]),
+        ("(12)", 0, &[(0, 0, false, false), (1, 0, false, false), (3, 0, false, false)]),
+        ("(12)", 1, &[(0, 1, true, true), (1, 1, true, true), (3, 1, true, true)]),
+    ];
+    let mut wrong = Vec::new();
+    for &(text, level, expected) in table {
+        let got = item_places(text, Controls { control: Some(1 << 22), state: Some(level) });
+        if got != expected {
+            wrong.push(format!("{:?} level {level}: {got:?}, Windows {expected:?}", text.escape_unicode().to_string()));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), table.len(), wrong.join("\n"));
+}
+
 /// #865: ScriptJustify's S_FALSE (`justify_does_nothing`), and the
 /// blanks' limit from the average of the glyphs that have a class, as
 /// the USP guest's made-up lines gave them on Windows (run 50375119556).

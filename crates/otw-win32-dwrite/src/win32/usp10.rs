@@ -1124,6 +1124,29 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         }
     }
     if let Some(mut levels_v) = levels.take() {
+        if controls.numeric_override() {
+            // fNumericOverride: European digits are letters of their
+            // embedding's direction, not numbers: at an even level with
+            // the Latin letters' items, at an odd one right to left with
+            // the Arabic ones' (a space beside them theirs, a sign between
+            // them an item of its own). Arabic-Indic digits stay numbers.
+            // A left-to-right line with nothing right to left in it has
+            // no levels and keeps its number items.
+            // (Windows, #867, run 50334625634, `items3` lines: "abc 123"
+            // at paragraph level 1 is [abc, level 2] [" 123", level 1,
+            // fRTL]; "alef 12" at level 0 [alef] [" 12", level 0]; "12.5"
+            // at level 1 three items; "seen 12" at level 1 one item; run
+            // 50362900312, `numeric` lines: ScriptStringOut draws "123"
+            // at level 1 as TextOutW draws "321".)
+            for i in 0..n {
+                if (0x30..=0x39).contains(&text[i]) && scripts[i] == NUMERIC {
+                    scripts[i] = if levels_v[i] & 1 != 0 { ARABIC } else { LATIN };
+                    if let Some(s) = strength.get_mut(i) {
+                        *s = 2;
+                    }
+                }
+            }
+        }
         {
             // Punctuation between numbers joins them.
             let mut i = 1;
@@ -1269,6 +1292,18 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
                 layout_rtl = layout_levels[cnt] != 0 && (layout_rtl || odd(layout_levels[cnt]));
             }
             items.push(Item { pos: cnt, analysis: make(new_script, cnt, layout_rtl) });
+        }
+    }
+    if levels.is_some() && controls.numeric_override() {
+        // Arabic-Indic digits stay a number at level 2 under
+        // fNumericOverride, and their layout is right to left wherever
+        // they stand (Windows, #867, run 50334625634: "a" and U+0661
+        // U+0662 at paragraph level 0 is fLayoutRTL 1, as after alef and
+        // at level 1).
+        for item in &mut items {
+            if item.analysis.script() == ARABIC_NUMERIC {
+                item.analysis = item.analysis.with(11, true);
+            }
         }
     }
     items
