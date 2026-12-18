@@ -8707,4 +8707,110 @@ mod tests {
         assert_eq!(result.map(|r| r.value), Some(1));
         assert_eq!(row(&ctx, &mut memory, dc, 0, 2), [GREEN, WHITE]);
     }
+
+    // ── What GDIBLT.EXE checked besides (scripts/guests/gdiblt.c, #893) ──
+    //
+    // The guest's other checks are the tests above, value for value; these
+    // are the ones it made that no test here did.
+
+    #[test]
+    fn transparent_blt_does_not_compare_a_32_bit_dibs_alpha_byte() {
+        // A 32-bit DIB's 0xFFFFFFFF is white: with white as the key it is
+        // left out, whatever its alpha byte.
+        let (ctx, mut memory) = setup();
+        let (src, _) = section_dc(&ctx, &mut memory, 1, &[0xFFFF_FFFF], 0x1000);
+        let one = colour_dc(&ctx, &mut memory, 1, 1, 0x56_3412);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiTransparentBlt", &[one, 0, 0, 1, 1, src, 0, 0, 1, 1, WHITE]), 1);
+        assert_eq!(row(&ctx, &mut memory, one, 0, 1), [0x56_3412]);
+    }
+
+    #[test]
+    fn round_and_elliptic_regions_start_where_windows_starts_them() {
+        let (ctx, mut memory) = setup();
+        let ellipse = gdi(&ctx, &mut memory, "CreateEllipticRgn", &[0, 0, 10, 10]);
+        let top: Vec<u32> = (0..4).map(|x| gdi(&ctx, &mut memory, "PtInRegion", &[ellipse, x, 0])).collect();
+        assert_eq!(top, [0, 0, 0, 1], "the ellipse's top row starts at x 3");
+        let round = gdi(&ctx, &mut memory, "CreateRoundRectRgn", &[0, 0, 20, 12, 8, 6]);
+        let top: Vec<u32> = (0..3).map(|x| gdi(&ctx, &mut memory, "PtInRegion", &[round, x, 0])).collect();
+        assert_eq!(top, [0, 0, 1], "the rounded corner's top row starts at x 2");
+    }
+
+    #[test]
+    fn gradient_fill_draws_the_guests_small_pictures() {
+        let (ctx, mut memory) = setup();
+        // Vertical, moved a row down by the viewport origin: rows 1 to 4
+        // from green down to (not including) black.
+        let tall = colour_dc(&ctx, &mut memory, 1, 6, WHITE);
+        gdi(&ctx, &mut memory, "SetViewportOrgEx", &[tall, 0, 1, 0]);
+        assert_eq!(fill(&ctx, &mut memory, tall, &[vertex(0, 0, 0, 0xFF00, 0, 0), vertex(1, 4, 0, 0, 0, 0)], &[0, 1], RECT_V), 1);
+        gdi(&ctx, &mut memory, "SetViewportOrgEx", &[tall, 0, 0, 0]);
+        let column: Vec<u32> = (0..6).map(|y| gdi(&ctx, &mut memory, "GetPixel", &[tall, 0, y])).collect();
+        assert_eq!(column, [WHITE, GREEN, 0x00_BF00, 0x00_7F00, 0x00_3F00, WHITE]);
+        // A triangle: red (0, 0), green (4, 0), blue (0, 4); at (1, 1) the
+        // weights 8, 4, 4 of 16. Rows of 4, 3, 2, 1 pixels.
+        let square = colour_dc(&ctx, &mut memory, 5, 5, WHITE);
+        let tri = [vertex(0, 0, 0xFF00, 0, 0, 0), vertex(4, 0, 0, 0xFF00, 0, 0), vertex(0, 4, 0, 0, 0xFF00, 0)];
+        assert_eq!(fill(&ctx, &mut memory, square, &tri, &[2, 0, 1], TRIANGLE), 1);
+        let at = |memory: &mut Reads, x: u32, y: u32| gdi(&ctx, memory, "GetPixel", &[square, x, y]);
+        assert_eq!([at(&mut memory, 0, 0), at(&mut memory, 1, 1)], [RED, 0x3F_3F7F]);
+        assert_eq!([at(&mut memory, 3, 0), at(&mut memory, 4, 0)], [0x00_BF3F, WHITE]);
+        assert_eq!([at(&mut memory, 2, 2), at(&mut memory, 0, 3), at(&mut memory, 1, 3)], [WHITE, 0xBF_003F, WHITE]);
+        // (4, 0), (0, 4), (0, 4): rows but no area. Refused, no error set.
+        ctx.shared.borrow_mut().last_error = 0xDEAD_BEEF;
+        assert_eq!(fill(&ctx, &mut memory, square, &tri, &[1, 2, 2], TRIANGLE), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 0xDEAD_BEEF);
+    }
+
+    /// A visible window at (300, 200) with a surface; its DC from GetDC.
+    fn window_dc(ctx: &ApiContext, memory: &mut Reads, hwnd: u32, size: (i32, i32), style: u32) -> u32 {
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, x: 300, y: 200, width: size.0, height: size.1, style, visible: true, ..Default::default() });
+            crate::win32::user::ensure_surface(&mut shared, hwnd);
+        }
+        user32(ctx, memory, "GetDC", &[hwnd])
+    }
+
+    fn user32(ctx: &ApiContext, memory: &mut Reads, name: &str, args: &[u32]) -> u32 {
+        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+    }
+
+    #[test]
+    fn mask_blt_draws_on_a_windows_client_area() {
+        // An overlapped window (a caption and a frame round its client
+        // area): the DC's (0, 0) is the client area's.
+        let (ctx, mut memory) = setup();
+        let dc = window_dc(&ctx, &mut memory, 0x1_0040, (200, 120), 0x10CF_0000);
+        gdi(&ctx, &mut memory, "PatBlt", &[dc, 0, 0, 8, 1, 0x00FF_0062]);
+        let src = colour_dc(&ctx, &mut memory, 4, 1, GREEN);
+        let mask = mono(&ctx, &mut memory, &["1010"]);
+        assert_eq!(gdi(&ctx, &mut memory, "MaskBlt", &[dc, 2, 0, 4, 1, src, 0, 0, mask, 0, 0, 0xAACC_0020]), 1);
+        assert_eq!(row(&ctx, &mut memory, dc, 0, 8), [WHITE, WHITE, GREEN, WHITE, GREEN, WHITE, WHITE, WHITE]);
+        assert_eq!(user32(&ctx, &mut memory, "ReleaseDC", &[0x1_0040, dc]), 1);
+    }
+
+    #[test]
+    fn a_window_regions_dc_draws_and_reads_only_inside_it() {
+        // SetWindowRgn (#259) through the calls a program makes: a popup
+        // 40 by 30 with an elliptic region.
+        let (ctx, mut memory) = setup();
+        const WINDOW: u32 = 0x1_0050;
+        let dc = window_dc(&ctx, &mut memory, WINDOW, (40, 30), 0x9000_0000);
+        user32(&ctx, &mut memory, "ReleaseDC", &[WINDOW, dc]);
+        let ellipse = gdi(&ctx, &mut memory, "CreateEllipticRgn", &[0, 0, 40, 30]);
+        assert_eq!(user32(&ctx, &mut memory, "SetWindowRgn", &[WINDOW, ellipse, 1]), 1);
+        // The mouse: the corner is not the window's, the middle is.
+        assert_ne!(user32(&ctx, &mut memory, "WindowFromPoint", &[300, 200]), WINDOW);
+        assert_eq!(user32(&ctx, &mut memory, "WindowFromPoint", &[320, 215]), WINDOW);
+        // Drawing: clipped to the ellipse; outside it GetPixel has no pixel.
+        let dc = user32(&ctx, &mut memory, "GetDC", &[WINDOW]);
+        gdi(&ctx, &mut memory, "PatBlt", &[dc, 0, 0, 40, 30, 0x00FF_0062]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 20, 15]), WHITE);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 0, 0]), u32::MAX, "CLR_INVALID: outside the clip");
+        user32(&ctx, &mut memory, "ReleaseDC", &[WINDOW, dc]);
+        // A null region: the rectangle again.
+        assert_eq!(user32(&ctx, &mut memory, "SetWindowRgn", &[WINDOW, 0, 1]), 1);
+        assert_eq!(user32(&ctx, &mut memory, "GetWindowRgnBox", &[WINDOW, 0x2000]), 0);
+        assert_eq!(user32(&ctx, &mut memory, "WindowFromPoint", &[300, 200]), WINDOW);
+    }
 }

@@ -35,8 +35,9 @@
  *                   triangle, the alpha into a 32-bit section, the
  *                   viewport origin, what it refuses (#267)
  * on memory DCs and on a window's DC. It ends with 0 when every check
- * passed, else 100 * (the first failed check) + the number failed
- * (tests/gdiblt_vm.rs). */
+ * passed, else 100 * (the first failed check) + the number failed.
+ * OTW holds the same values in unit tests
+ * (crates/otw-win32-core/src/win32/gdi.rs and user.rs's tests). */
 #include "win.h"
 
 typedef DWORD COLORREF;
