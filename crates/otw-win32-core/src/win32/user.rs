@@ -5566,15 +5566,28 @@ pub(crate) fn drop_after_out_of_time(script: &mut std::collections::VecDeque<Str
     before - script.len()
 }
 
+/// Where to write the step that ended a script (`OTW_INPUT_FAIL_FILE`,
+/// with `OTW_INPUT_FAIL_FAST`), if anywhere.
+fn fail_file() -> Option<String> {
+    std::env::var("OTW_INPUT_FAIL_FILE").ok().filter(|path| !path.is_empty())
+}
+
 /// A step of the script ran out of time: the script goes on as written,
-/// or (`fail_fast`: `OTW_INPUT_FAIL_FAST`) ends here.
-pub(crate) fn out_of_time(gui: &mut GuiState, command: &str, fail_fast: bool) {
+/// or (`fail_fast`: `OTW_INPUT_FAIL_FAST`) ends here, and the step is
+/// written to `fail_file` (`OTW_INPUT_FAIL_FILE`): a test whose program
+/// ends only through the script's last keys (a WPF window closed with
+/// Escape) learns there that it will not, and fails at once rather than
+/// waiting out its own deadline for the program's end (#758).
+pub(crate) fn out_of_time(gui: &mut GuiState, command: &str, fail_fast: bool, fail_file: Option<&str>) {
     if !fail_fast {
         eprintln!("[script] {command}: out of time; the script goes on");
         return;
     }
     let dropped = drop_after_out_of_time(script(gui));
     eprintln!("[script] {command}: out of time; the script ends here (OTW_INPUT_FAIL_FAST): {dropped} steps after it dropped, its screenshots taken and its q kept");
+    if let Some(path) = fail_file {
+        let _ = std::fs::write(path, format!("{command}\n"));
+    }
 }
 
 /// Scripted input for headless runs (`OTW_INPUT`), e.g.
@@ -5596,7 +5609,7 @@ pub(crate) fn out_of_time(gui: &mut GuiState, command: &str, fail_fast: bool) {
 /// (`RRGGBB`) or, as `<N`, darker than N (red + green + blue: text).
 /// Out of time, they say so and the script goes on; with
 /// `OTW_INPUT_FAIL_FAST=1` (`f` too) only its `s` and `q` steps do, at
-/// once (#745).
+/// once (#745), and `OTW_INPUT_FAIL_FILE`, if set, gets the step (#758).
 /// Returns true if an event was fed.
 pub fn feed_script(ctx: &ApiContext) -> bool {
     // Lent to a program this one started, until that ends (or, while this
@@ -5643,7 +5656,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
                 script(&mut shared.gui).push_front(again);
                 shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
             }
-            Look::OutOfTime => out_of_time(&mut shared.gui, &command, fail_fast()),
+            Look::OutOfTime => out_of_time(&mut shared.gui, &command, fail_fast(), fail_file().as_deref()),
             Look::Done => {}
         }
         return true;
@@ -5658,7 +5671,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
                 script(&mut shared.gui).push_front(again);
                 shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(SCREEN_POLL_MS));
             }
-            Look::OutOfTime => out_of_time(&mut shared.gui, &command, fail_fast()),
+            Look::OutOfTime => out_of_time(&mut shared.gui, &command, fail_fast(), fail_file().as_deref()),
             Look::Done => {}
         }
         return true;
@@ -13188,15 +13201,37 @@ mod tests {
         // Through the step's own handling: off, nothing changes.
         let mut gui = GuiState::default();
         gui.script = Some(written());
-        out_of_time(&mut gui, "p 0 0 4 3 FF0000 1 0.00", false);
+        out_of_time(&mut gui, "p 0 0 4 3 FF0000 1 0.00", false, None);
         assert_eq!(gui.script, Some(written()), "the script goes on as written");
-        out_of_time(&mut gui, "p 0 0 4 3 FF0000 1 0.00", true);
+        out_of_time(&mut gui, "p 0 0 4 3 FF0000 1 0.00", true, None);
         assert_eq!(gui.script, Some(["s /tmp/active.ppm", "s", "s /tmp/last.ppm", "q"].map(String::from).into()));
         // A script with nothing to keep ends.
         let mut gui = GuiState::default();
         gui.script = Some(["k 13", "t 600"].map(String::from).into());
-        out_of_time(&mut gui, "f Save 0.0", true);
+        out_of_time(&mut gui, "f Save 0.0", true, None);
         assert_eq!(gui.script, Some(std::collections::VecDeque::new()));
+    }
+
+    /// #758: a test whose program ends only through the script's last keys
+    /// (WPF's window closed with Escape) names a file
+    /// (`OTW_INPUT_FAIL_FILE`): the step that ended the script is written
+    /// there, so the test fails at once with it rather than waiting out
+    /// its own deadline for the program's end. A step out of time without
+    /// fail-fast, or a script that went well, writes nothing.
+    #[test]
+    fn the_step_that_ended_a_script_is_written_to_the_fail_file() {
+        let folder = std::env::temp_dir().join(format!("otw-failfile-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("failed.txt");
+        let path = file.to_str().unwrap();
+        let mut gui = GuiState::default();
+        gui.script = Some(["k 32", "c 220 214 16 16 30 300", "s /tmp/x.ppm", "k 27", "t 30"].map(String::from).into());
+        out_of_time(&mut gui, "p 40 40 400 260 FF0000 4800 0.00", false, Some(path));
+        assert!(!file.exists(), "the script goes on: nothing to tell");
+        out_of_time(&mut gui, "p 40 40 400 260 FF0000 4800 0.00", true, Some(path));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "p 40 40 400 260 FF0000 4800 0.00\n");
+        assert_eq!(gui.script, Some(["s /tmp/x.ppm"].map(String::from).into()), "Escape and the wait dropped");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// Fed from a program's script without the option (the default), a
