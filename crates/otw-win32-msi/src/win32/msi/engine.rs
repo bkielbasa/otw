@@ -97,6 +97,9 @@ pub trait System {
     /// written) where the system may do other work: let the desktop
     /// look at the program, bring a progress window up to date.
     fn breathe(&mut self) {}
+    /// Set a file's attributes (FILE_ATTRIBUTE_* read-only, hidden,
+    /// system), as the File table's msidbFileAttributes ask (#773).
+    fn set_attributes(&mut self, _path: &str, _attributes: u32) {}
     /// The registry string of a key's value, if it is one.
     fn reg_string(&mut self, key: &str, name: &str) -> Option<String> {
         let (kind, data) = self.reg_get(key, name)?;
@@ -210,12 +213,18 @@ enum Source {
     Loose(String),
 }
 
+/// msidbFileAttributesReadOnly, msidbFileAttributesHidden and
+/// msidbFileAttributesSystem: FILE_ATTRIBUTE_READONLY, _HIDDEN, _SYSTEM.
+const FILE_ATTRIBUTES: u32 = 0x7;
+
 /// A file InstallFiles copies: to `dir` as `name`.
 #[derive(Clone, Debug)]
 struct FileCopy {
     dir: String,
     name: String,
     size: i32,
+    /// The File table's Attributes (msidbFileAttributes*).
+    attributes: i32,
     version: String,
     source: Source,
 }
@@ -1350,7 +1359,7 @@ impl Session {
                 let source = self.source_dirs.get(&directory).cloned().unwrap_or_default();
                 Source::Loose(format!("{source}{name}"))
             };
-            plan.push(FileCopy { dir, name, size, version: file_version, source });
+            plan.push(FileCopy { dir, name, size, attributes, version: file_version, source });
         }
         // The files of one cabinet's folder, one after another as their
         // sequence numbers go, from one pass over the folder.
@@ -1420,6 +1429,13 @@ impl Session {
         }
         self.make_dir(sys, dir);
         self.write_file(sys, &target, data)?;
+        // msidbFileAttributesReadOnly, Hidden, System: the file's
+        // FILE_ATTRIBUTE_* of the same values (#773).
+        let attributes = copy.attributes as u32 & FILE_ATTRIBUTES;
+        if attributes != 0 {
+            sys.set_attributes(&target, attributes);
+            self.note(format!("InstallFiles: {target} gets attributes {attributes:#x}"));
+        }
         self.note(format!("InstallFiles: {target} ({} bytes)", data.len()));
         self.messages.push(Message::Progress([2, size.max(0), 0, 0]));
         Ok(())
@@ -1769,7 +1785,7 @@ mod tests {
 
     fn copy(name: &str, offset: u32, length: u32) -> FileCopy {
         let source = Source::Cabinet { cabinet: "#one.cab".into(), folder: 0, offset, length };
-        FileCopy { dir: "C:\\App\\".into(), name: name.into(), size: length as i32, version: String::new(), source }
+        FileCopy { dir: "C:\\App\\".into(), name: name.into(), size: length as i32, attributes: 0, version: String::new(), source }
     }
 
     /// #482: LibreOffice's cabinet holds its 6000 files in one folder that

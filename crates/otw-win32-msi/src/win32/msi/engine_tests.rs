@@ -32,6 +32,8 @@ fn installs_files_registry_and_the_product() {
     let (result, session) = install(&mut sys, testing::package(PRODUCT, "14.44.35211", true), &[]);
     assert_eq!(result, ERROR_SUCCESS, "{:#?}", session.log);
     assert_eq!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").map(|d| d.as_slice()), Some(&b"MZ v1.0"[..]));
+    // msidbFileAttributesReadOnly: the file is read-only (#773).
+    assert_eq!(sys.attributes.get("c:\\windows\\system\\runtime.dll"), Some(&1));
     // Its component's condition (CHOOSE) is not met.
     assert!(sys.file("C:\\Test App\\chosen.txt").is_none());
     let key = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Test\\Runtimes\\x64";

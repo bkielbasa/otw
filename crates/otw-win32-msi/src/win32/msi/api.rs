@@ -384,10 +384,21 @@ impl System for OtwSystem<'_> {
         if let Some(parent) = host.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
+        // A file it installed read-only is replaced all the same, as
+        // Windows Installer clears its read-only first (#773).
+        crate::win32::fileattr::make_writable(&host);
         std::fs::write(&host, data).map_err(|_| 5u32)
     }
     fn delete(&mut self, path: &str) -> bool {
-        self.host(path, crate::win32::security::FileOp::Write).is_some_and(|h| std::fs::remove_file(h).is_ok())
+        self.host(path, crate::win32::security::FileOp::Write).is_some_and(|h| {
+            crate::win32::fileattr::make_writable(&h);
+            std::fs::remove_file(h).is_ok()
+        })
+    }
+    fn set_attributes(&mut self, path: &str, attributes: u32) {
+        if let Some(host) = self.host(path, crate::win32::security::FileOp::Write) {
+            let _ = crate::win32::fileattr::set(&host, attributes);
+        }
     }
     fn create_dir(&mut self, path: &str) -> Result<(), u32> {
         let host = self.host(path, crate::win32::security::FileOp::CreateFolder).ok_or(5u32)?;
@@ -982,6 +993,9 @@ impl System for Showing<'_, '_> {
     }
     fn delete(&mut self, path: &str) -> bool {
         self.sys.delete(path)
+    }
+    fn set_attributes(&mut self, path: &str, attributes: u32) {
+        self.sys.set_attributes(path, attributes)
     }
     fn create_dir(&mut self, path: &str) -> Result<(), u32> {
         self.sys.create_dir(path)

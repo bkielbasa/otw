@@ -23,6 +23,8 @@ pub struct MemSystem {
     pub cluster: u32,
     /// How often the engine let it do other work (`System::breathe`).
     pub breaths: usize,
+    /// Attributes set on files (`System::set_attributes`), by path.
+    pub attributes: BTreeMap<String, u32>,
 }
 
 fn norm(path: &str) -> String {
@@ -52,7 +54,11 @@ impl System for MemSystem {
         Ok(())
     }
     fn delete(&mut self, path: &str) -> bool {
+        self.attributes.remove(&norm(path));
         self.files.remove(&norm(path)).is_some()
+    }
+    fn set_attributes(&mut self, path: &str, attributes: u32) {
+        self.attributes.insert(norm(path), attributes);
     }
     fn create_dir(&mut self, path: &str) -> Result<(), u32> {
         self.dirs.push(norm(path));
@@ -318,7 +324,8 @@ pub fn package_with(code: &str, version: &str, embedded: bool, x64: bool, extra:
                 db::int_column("Sequence", 2, false, false),
             ],
             vec![
-                vec![s("runtime.dll"), s("Runtime"), s("RUNTIME.DLL|runtime.dll"), i(7), s(""), i(512), i(1)],
+                // (Vital and read-only: msidbFileAttributesReadOnly.)
+                vec![s("runtime.dll"), s("Runtime"), s("RUNTIME.DLL|runtime.dll"), i(7), s(""), i(512 | 1), i(1)],
                 vec![s("chosen.txt"), s("Chosen"), s("chosen.txt"), i(6), s(""), i(512), i(2)],
             ],
         ),
