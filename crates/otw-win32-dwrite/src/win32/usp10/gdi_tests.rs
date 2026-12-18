@@ -354,3 +354,24 @@ fn explicit_bidi_codes_in_a_gdi_line_take_the_full_algorithm() {
     let letters: Vec<usize> = plain.owners.iter().copied().filter(|&o| (2..=4).contains(&o)).collect();
     assert_eq!(letters, [2, 3, 4]);
 }
+
+/// GDI's lines with an opening bracket take the full algorithm too, with
+/// rule N0 (#806): `itemize_with` at the paragraph's level has a
+/// SCRIPT_CONTROL without fUseStandardBidi. In a right-to-left paragraph
+/// "אב xy (abc) ג" keeps ')' with "abc" (level 2), so the Latin run is
+/// drawn whole, ')' right after 'c'; without N0 it would sit at level 1,
+/// left of "xy".
+#[test]
+fn a_gdi_lines_brackets_are_paired_by_rule_n0() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(a) = dc_with(&ctx, &mut memory, "Tahoma", 24) else { return };
+    let text = "\u{5d0}\u{5d1} xy (abc) \u{5d2}";
+    let items = itemize_with(&w(text), &Controls::at_level(1));
+    let at = |pos: usize| items.iter().rev().find(|it| it.pos <= pos).unwrap().analysis.level();
+    assert_eq!(at(10), 2, "')' takes the Latin run's level");
+    let line = line_on(&ctx, a, text, true);
+    let index = |owner: usize| line.owners.iter().position(|&o| o == owner).unwrap();
+    assert_eq!(index(10), index(9) + 1, "')' right after 'c': {:?}", line.owners);
+    assert!(index(3) < index(10));
+    assert_eq!(line.owners.first(), Some(&12));
+}
