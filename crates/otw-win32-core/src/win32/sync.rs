@@ -6365,11 +6365,16 @@ mod tests {
         ctx.shared.borrow_mut().pid = 0x7_600C;
         let left = crate::win32::GuestMessage { hwnd: GONE, message: 0x0401, wparam: 1, lparam: 2 };
         ctx.shared.borrow_mut().gui.posted.push_back(left);
-        let due = ctx.shared.borrow().ticks() + 40;
+        // (GetMessage waits a quarter of a second: with 40 ms, the other
+        // thread below, kept off the CPU by 64 test threads on 20 cores,
+        // now and then asked for the lock only after the wait, 1 run of
+        // all the tests in 100, #878.)
+        const WAIT_MS: u64 = 250;
+        let due = ctx.shared.borrow().ticks() + WAIT_MS;
         // A timer of another window, overdue, and one of the window the
         // call is for.
         ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: GONE, thread: 5, id: 3, interval: 1, proc_va: 0, due: 0 });
-        ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: MINE, thread: 5, id: 7, interval: 40, proc_va: 0, due });
+        ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: MINE, thread: 5, id: 7, interval: WAIT_MS as u32, proc_va: 0, due });
         let returned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut thread = on_desktop();
         let (lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "GetMessageW");
