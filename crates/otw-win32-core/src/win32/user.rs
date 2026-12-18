@@ -6168,6 +6168,54 @@ pub fn drag_detect(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32
     false
 }
 
+/// What a loop following the left button held gets next (a list view's
+/// marquee, #764).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// The pointer moved to this screen point.
+    Move(i32, i32),
+    /// The time went by without input (a host is attached): the loop's
+    /// timer (the marquee scrolls held past the list's edge).
+    Tick,
+    /// The button was let go or another pressed, or the process is
+    /// stopping, or (no host) the input ran out.
+    Released,
+}
+
+/// The next event while the left button is held, waiting at most
+/// `timeout_us`, taken as DragDetect's loop takes them: the thread's
+/// mouse messages already queued first, then the raw input; the moves
+/// and the release are never messages.
+pub fn next_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64) -> Held {
+    let thread = memory.current_thread();
+    loop {
+        let queued = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
+            position.and_then(|p| gui.queue.remove(p)).map(|m| {
+                let (cx, cy) = client_screen_origin(gui, m.hwnd);
+                (m.message, (cx + lo(m.lparam), cy + hi(m.lparam)))
+            })
+        };
+        match queued {
+            Some((WM_MOUSEMOVE, (x, y))) => return Held::Move(x, y),
+            Some(_) => return Held::Released,
+            None => break,
+        }
+    }
+    let until = crate::win32::clock::uptime_us().saturating_add(timeout_us);
+    loop {
+        match next_raw_input_by(ctx, memory, left_button_up, Some(until)) {
+            Some(RawInput::Move { x, y }) => return Held::Move(x, y),
+            Some(RawInput::Button { .. }) => return Held::Released,
+            Some(_) => {}
+            None if !memory.stopping() && memory.has_host() && !left_button_up(&ctx.shared.borrow().gui) && crate::win32::clock::uptime_us() >= until => return Held::Tick,
+            None => return Held::Released,
+        }
+    }
+}
+
 fn next_raw_input_until(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
