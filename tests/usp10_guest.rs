@@ -2,7 +2,8 @@
 //! (scripts/guests/usp10.c, built by scripts/build-usp10-guest.sh) draw
 //! Polish, Japanese and emoji through ScriptStringAnalyse(SSA_GLYPHS |
 //! SSA_FALLBACK) and ScriptStringOut, and through ScriptItemize,
-//! ScriptShape, ScriptPlace and ScriptTextOut. A string's width must be
+//! ScriptShape, ScriptPlace and ScriptTextOut; then OpenType shaping
+//! (#794): Arabic, a Latin ligature and kerning, combining acutes. A string's width must be
 //! GetTextExtentPoint32W's, its logical widths and CPtoX edges must add
 //! up to it, XtoCP past its end must be its length, and ScriptStringOut
 //! (ScriptTextOut for text the font has) must draw TextOutW's very
@@ -38,6 +39,22 @@ fn uniscribe_measures_and_draws_text_as_gdi_does() {
         for line in 0..4 {
             assert!(stdout.contains(&format!("line {line}: ScriptStringOut draws as TextOutW")), "{exe} line {line}:\n{stdout}");
             assert!(stdout.contains(&format!("line {line}: chain glyphs")), "{exe} line {line}:\n{stdout}");
+        }
+        // OpenType (#794): salam's joining forms and lam-alef in Tahoma
+        // (meem, lam-alef, seen.init from the right); in Segoe UI alone
+        // not in the font; Calibri's ffi ligature and kerned AV (18
+        // against 19 unkerned); the acutes on their bases (the capital's
+        // ccmp form, 6 up).
+        for want in [
+            "salam Tahoma item 0: script 6 rtl ScriptShape hr=00000000 glyphs 449 848 775 clusters 2 1 1 0",
+            "salam Segoe UI ScriptShape hr=80040200",
+            "latin Calibri item 0: script 1 ScriptShape hr=00000000 glyphs 111 76 49 59 2 3 40 clusters 0 1 1 1 2 3 4 5 6 advances 17 26 14 16 7 18 18",
+            "acute Verdana item 0: script 1 ScriptShape hr=00000000 glyphs 68 690 3 36 5923 clusters 0 0 2 3 3 advances 20 0 10 22 0 offsets 0,0 -3,0 0,0 0,0 -3,6",
+            "Tahoma seen 436 init -> 775",
+            "office ScriptShapeOpenType liga off hr=00000000 glyphs 6",
+            "AV ScriptPlaceOpenType kern off hr=00000000 advances 19 18",
+        ] {
+            assert!(stdout.contains(want), "{exe}: no {want:?}:\n{stdout}");
         }
         let failed: Vec<&str> = stdout.lines().filter(|l| l.starts_with("FAIL")).collect();
         assert!(failed.is_empty(), "{exe}: {failed:#?}");

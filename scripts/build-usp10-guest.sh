@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build binaries/guests/USP.EXE (64-bit) and USP32.EXE (32-bit) from
 # scripts/guests/usp10.c: Polish, Japanese and emoji through Uniscribe's
-# ScriptStringAnalyse/Out and ScriptItemize/Shape/Place/TextOut (#718). With llvm-mingw
+# ScriptStringAnalyse/Out and ScriptItemize/Shape/Place/TextOut (#718), and
+# OpenType shaping: Arabic, ligatures, kerning, marks (#794). With llvm-mingw
 # (scripts/toolchain.sh; OTW_NO_FETCH=1 to use only one already there).
 set -euo pipefail
 

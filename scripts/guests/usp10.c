@@ -13,9 +13,18 @@
  * ScriptGetProperties, ScriptLayout, ScriptGetFontProperties,
  * ScriptCacheGetHeight and ScriptFreeCache.
  *
- * It saves the picture as USP10.BMP beside itself (upper half:
- * ScriptStringOut with fallback fonts; lower half: the item chain in the
- * DC's font alone, a character it lacks drawn as the default glyph).
+ * OpenType shaping (#794): Arabic "\u0633\u0644\u0627\u0645" (salam) in
+ * Tahoma through the item chain and in Segoe UI through
+ * ScriptStringAnalyse with fallback, Latin "office" (an ffi ligature) and
+ * "AV" (kerning) in Calibri, "a" and "A" with a combining acute (GPOS
+ * mark-to-base) in Verdana; each item's glyph ids, clusters, advances and
+ * offsets printed; then ScriptGetFontScriptTags, ScriptGetFontFeatureTags,
+ * ScriptSubstituteSingleGlyph, ScriptGetFontAlternateGlyphs,
+ * ScriptShapeOpenType and ScriptPlaceOpenType with a feature turned off.
+ *
+ * It saves the picture as USP10.BMP beside itself (top: ScriptStringOut
+ * with fallback fonts; then the item chain in the DC's font alone, a
+ * character it lacks drawn as the default glyph; then the OpenType rows).
  * Exit code: the number of failed checks; each prints a FAIL line.
  */
 #include <windows.h>
@@ -41,7 +50,7 @@ static const WCHAR *lines[] = {
 };
 #define LINES (sizeof lines / sizeof lines[0])
 #define W 640
-#define H 300
+#define H 480
 
 static DWORD *bits_a, *bits_b;
 
@@ -209,6 +218,156 @@ static void chain_line(HDC dc, HDC ref, int i, int y) {
     check(sc == 0, "ScriptFreeCache", i);
 }
 
+/* A line through ScriptItemize, ScriptShape, ScriptPlace and
+ * ScriptTextOut in `font`, every item's glyphs, clusters, advances and
+ * offsets printed. The glyph count of the last item. */
+static int ot_line(HDC dc, HFONT font, const WCHAR *s, int y, const char *what) {
+    int n = lstrlenW(s), count = 0, last = 0;
+    SCRIPT_ITEM items[16];
+    HGDIOBJ old = SelectObject(dc, font);
+    check(ScriptItemize(s, n, 16, 0, 0, items, &count) == S_OK, what, -2);
+    SCRIPT_CACHE sc = 0;
+    int x = 10;
+    for (int k = 0; k < count; k++) {
+        int start = items[k].iCharPos, len = items[k + 1].iCharPos - start;
+        WORD glyphs[64], clusters[64];
+        SCRIPT_VISATTR va[64];
+        int ng = 0, adv[64];
+        GOFFSET off[64];
+        ABC abc;
+        HRESULT hr = ScriptShape(dc, &sc, s + start, len, 64, &items[k].a, glyphs, clusters, va, &ng);
+        printf("%s item %d: script %d%s ScriptShape hr=%08lx glyphs", what, k, items[k].a.eScript, items[k].a.fRTL ? " rtl" : "", hr);
+        for (int g = 0; g < ng; g++)
+            printf(" %u", glyphs[g]);
+        printf(" clusters");
+        for (int c = 0; c < len; c++)
+            printf(" %u", clusters[c]);
+        if (FAILED(hr)) {
+            printf("\n");
+            continue;
+        }
+        hr = ScriptPlace(dc, &sc, glyphs, ng, va, &items[k].a, adv, off, &abc);
+        printf(" advances");
+        for (int g = 0; g < ng; g++)
+            printf(" %d", adv[g]);
+        printf(" offsets");
+        for (int g = 0; g < ng; g++)
+            printf(" %ld,%ld", (long)off[g].du, (long)off[g].dv);
+        printf("\n");
+        check(hr == S_OK, "ScriptPlace", -2);
+        check(ScriptTextOut(dc, &sc, x, y, 0, 0, &items[k].a, 0, 0, glyphs, ng, adv, 0, off) == S_OK, "ScriptTextOut", -2);
+        for (int g = 0; g < ng; g++)
+            x += adv[g];
+        last = ng;
+    }
+    ScriptFreeCache(&sc);
+    SelectObject(dc, old);
+    return last;
+}
+
+static HFONT font_of(const WCHAR *face, int height) {
+    return CreateFontW(-height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, face);
+}
+
+static void opentype(HDC dc) {
+    static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
+    HFONT tahoma = font_of(L"Tahoma", 32), segoe = font_of(L"Segoe UI", 32), calibri = font_of(L"Calibri", 32), verdana = font_of(L"Verdana", 32);
+    /* Salam: seen, lam and alef joined, lam-alef one ligature: 3 glyphs. */
+    int ng = ot_line(dc, tahoma, salam, 300, "salam Tahoma");
+    check(ng == 3, "salam in Tahoma is three glyphs (lam-alef)", -2);
+    /* The same through ScriptStringAnalyse with fallback fonts. */
+    SelectObject(dc, segoe);
+    SCRIPT_STRING_ANALYSIS ssa = 0;
+    HRESULT hr = ScriptStringAnalyse(dc, salam, 4, 32, -1, SSA_GLYPHS | SSA_FALLBACK, 0, 0, 0, 0, 0, 0, &ssa);
+    check(hr == S_OK, "ScriptStringAnalyse(salam)", -2);
+    if (hr == S_OK) {
+        const SIZE *size = ScriptString_pSize(ssa);
+        int widths[4] = {0}, sum = 0;
+        ScriptStringGetLogicalWidths(ssa, widths);
+        for (int k = 0; k < 4; k++)
+            sum += widths[k];
+        printf("salam Segoe UI string: size %ldx%ld, logical widths %d %d %d %d\n", size->cx, size->cy, widths[0], widths[1], widths[2], widths[3]);
+        check(sum == size->cx, "salam's logical widths add up", -2);
+        ScriptStringOut(ssa, 10, 340, 0, 0, 0, 0, FALSE);
+        ScriptStringFree(&ssa);
+    }
+    /* Without fallback, in Segoe UI alone (OTW's Selawik has no Arabic). */
+    {
+        SCRIPT_ITEM items[4];
+        int count = 0, n = 0;
+        WORD glyphs[16], clusters[16];
+        SCRIPT_VISATTR va[16];
+        SCRIPT_CACHE sc = 0;
+        ScriptItemize(salam, 4, 4, 0, 0, items, &count);
+        hr = ScriptShape(dc, &sc, salam, 4, 16, &items[0].a, glyphs, clusters, va, &n);
+        printf("salam Segoe UI ScriptShape hr=%08lx\n", hr);
+        ScriptFreeCache(&sc);
+    }
+    /* Latin: office (ffi), AV kerned; a and A with a combining acute. */
+    ot_line(dc, calibri, L"office AV", 380, "latin Calibri");
+    ot_line(dc, verdana, L"a\x0301 A\x0301", 420, "acute Verdana");
+    /* The tag calls, on Tahoma. */
+    SelectObject(dc, tahoma);
+    SCRIPT_CACHE sc = 0;
+    OPENTYPE_TAG tags[64];
+    int ntags = 0;
+    hr = ScriptGetFontScriptTags(dc, &sc, 0, 64, tags, &ntags);
+    printf("Tahoma ScriptGetFontScriptTags hr=%08lx:", hr);
+    for (int k = 0; k < ntags && k < 64; k++)
+        printf(" %.4s", (char *)&tags[k]);
+    printf("\n");
+    check(hr == S_OK && ntags > 0, "ScriptGetFontScriptTags", -2);
+    OPENTYPE_TAG arab = 'a' | 'r' << 8 | 'a' << 16 | 'b' << 24, init = 'i' | 'n' << 8 | 'i' << 16 | 't' << 24;
+    hr = ScriptGetFontFeatureTags(dc, &sc, 0, arab, 0, 64, tags, &ntags);
+    printf("Tahoma arab ScriptGetFontFeatureTags hr=%08lx:", hr);
+    for (int k = 0; k < ntags && k < 64; k++)
+        printf(" %.4s", (char *)&tags[k]);
+    printf("\n");
+    WORD seen = 0, out = 0, alts[8];
+    int nalts = 0;
+    ScriptGetCMap(dc, &sc, salam, 1, 0, &seen);
+    hr = ScriptSubstituteSingleGlyph(dc, &sc, 0, arab, 0, init, 1, seen, &out);
+    printf("Tahoma seen %u init -> %u hr=%08lx\n", seen, out, hr);
+    check(hr == S_OK && out != seen, "ScriptSubstituteSingleGlyph init", -2);
+    hr = ScriptGetFontAlternateGlyphs(dc, &sc, 0, arab, 0, init, seen, 8, alts, &nalts);
+    printf("Tahoma seen init alternates hr=%08lx count %d first %u\n", hr, nalts, nalts > 0 ? alts[0] : 0);
+    ScriptFreeCache(&sc);
+    /* ScriptShapeOpenType with liga off, ScriptPlaceOpenType with kern
+     * off, in Calibri. */
+    SelectObject(dc, calibri);
+    {
+        static const WCHAR office[] = L"office";
+        SCRIPT_ITEM items[4];
+        int count = 0, n = 0;
+        ScriptItemize(office, 6, 4, 0, 0, items, &count);
+        OPENTYPE_FEATURE_RECORD off_liga = {'l' | 'i' << 8 | 'g' << 16 | 'a' << 24, 0};
+        TEXTRANGE_PROPERTIES range = {&off_liga, 1};
+        TEXTRANGE_PROPERTIES *ranges[1] = {&range};
+        int lengths[1] = {6};
+        WORD glyphs[16], clusters[16];
+        SCRIPT_CHARPROP cp[16];
+        SCRIPT_GLYPHPROP gp[16];
+        hr = ScriptShapeOpenType(dc, &sc, &items[0].a, 0, 0, lengths, ranges, 1, office, 6, 16, clusters, cp, glyphs, gp, &n);
+        printf("office ScriptShapeOpenType liga off hr=%08lx glyphs %d\n", hr, n);
+        check(hr == S_OK && n == 6, "liga off: a glyph per letter", -2);
+        static const WCHAR av[] = L"AV";
+        OPENTYPE_FEATURE_RECORD off_kern = {'k' | 'e' << 8 | 'r' << 16 | 'n' << 24, 0};
+        TEXTRANGE_PROPERTIES krange = {&off_kern, 1};
+        TEXTRANGE_PROPERTIES *kranges[1] = {&krange};
+        int klen[1] = {2}, adv[4];
+        GOFFSET goff[4];
+        ABC abc;
+        hr = ScriptShapeOpenType(dc, &sc, &items[0].a, 0, 0, 0, 0, 0, av, 2, 16, clusters, cp, glyphs, gp, &n);
+        hr = ScriptPlaceOpenType(dc, &sc, &items[0].a, 0, 0, klen, kranges, 1, av, clusters, cp, 2, glyphs, gp, n, adv, goff, &abc);
+        printf("AV ScriptPlaceOpenType kern off hr=%08lx advances %d %d\n", hr, adv[0], adv[1]);
+        ScriptFreeCache(&sc);
+    }
+    DeleteObject(tahoma);
+    DeleteObject(segoe);
+    DeleteObject(calibri);
+    DeleteObject(verdana);
+}
+
 static void helpers(void) {
     SCRIPT_LOGATTR la[16];
     const WCHAR *hw = L"Hello world";
@@ -243,6 +402,7 @@ int main(void) {
     for (int i = 0; i < (int)LINES; i++)
         chain_line(a, b, i, 156 + i * 34);
     helpers();
+    opentype(a);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;
