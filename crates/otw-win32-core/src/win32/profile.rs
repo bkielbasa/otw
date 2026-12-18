@@ -24,55 +24,67 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// One parsed file: its lines, kept verbatim so writes preserve the rest.
-/// A file that starts with a UTF-16 byte-order mark stays UTF-16.
+/// How a file's text is kept on the disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// The ANSI code page (no byte-order mark), as Windows makes them.
+    Ansi,
+    /// UTF-16 with its byte-order mark: Windows' profile functions read
+    /// and write such a file in UTF-16, whole.
+    Utf16,
+    /// UTF-8 with its byte-order mark.
+    Utf8,
+}
+
+/// One parsed file: its lines (whole, as Unicode text), kept verbatim so
+/// writes preserve the rest. A file keeps its form; an ANSI one that is
+/// given text its code page lacks (by a W function) becomes UTF-16, as a
+/// program makes one to keep such text, so that the text stays whole
+/// (#728).
 struct Ini {
-    lines: Vec<Vec<u8>>,
-    utf16: bool,
+    lines: Vec<String>,
+    form: Form,
 }
 
-fn trim(bytes: &[u8]) -> &[u8] {
-    let start = bytes.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(bytes.len());
-    let end = bytes.iter().rposition(|b| !b.is_ascii_whitespace()).map(|i| i + 1).unwrap_or(start);
-    &bytes[start..end.max(start)]
+/// Whitespace around a name or value, as Windows trims it.
+fn trim(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_ascii_whitespace())
 }
 
-fn section_name(line: &[u8]) -> Option<&[u8]> {
+/// Section and key names match in any case of their letters.
+fn same(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b) || (!a.is_ascii() && a.to_lowercase() == b.to_lowercase())
+}
+
+fn section_name(line: &str) -> Option<&str> {
     let line = trim(line);
-    (line.first() == Some(&b'[')).then(|| {
-        let end = line.iter().position(|&b| b == b']').unwrap_or(line.len());
-        trim(&line[1..end])
-    })
+    line.strip_prefix('[').map(|rest| trim(&rest[..rest.find(']').unwrap_or(rest.len())]))
 }
 
-fn key_value(line: &[u8]) -> Option<(&[u8], &[u8])> {
+fn key_value(line: &str) -> Option<(&str, &str)> {
     let line = trim(line);
-    if line.is_empty() || line[0] == b';' {
+    if line.is_empty() || line.starts_with(';') {
         return None;
     }
     // A line without `=` is a key with no value (INF file lists).
-    match line.iter().position(|&b| b == b'=') {
+    match line.find('=') {
         Some(eq) => Some((trim(&line[..eq]), trim(&line[eq + 1..]))),
-        None => Some((line, &line[line.len()..])),
+        None => Some((line, "")),
     }
 }
 
 impl Ini {
     fn parse(raw: &[u8]) -> Self {
-        let utf16 = raw.starts_with(&[0xFF, 0xFE]);
-        let decoded;
-        let text = if utf16 {
-            let units: Vec<u16> = raw[2..].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
-            decoded = unicode::wide_to_ansi(&units);
-            decoded.as_slice()
+        let (text, form) = if let Some(rest) = raw.strip_prefix(&[0xFF, 0xFE]) {
+            let units: Vec<u16> = rest.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+            (String::from_utf16_lossy(&units), Form::Utf16)
+        } else if let Some(rest) = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+            (String::from_utf8_lossy(rest).into_owned(), Form::Utf8)
         } else {
-            raw
+            (unicode::ansi_to_string(raw), Form::Ansi)
         };
-        let lines = text
-            .split(|&b| b == b'\n')
-            .map(|line| line.strip_suffix(b"\r").unwrap_or(line).to_vec())
-            .collect::<Vec<_>>();
-        let mut ini = Self { lines, utf16 };
+        let lines = text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_string()).collect::<Vec<_>>();
+        let mut ini = Self { lines, form };
         while ini.lines.last().is_some_and(|l| l.is_empty()) {
             ini.lines.pop();
         }
@@ -80,25 +92,26 @@ impl Ini {
     }
 
     fn render(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+        let mut text = String::new();
         for line in &self.lines {
-            out.extend_from_slice(line);
-            out.extend_from_slice(b"\r\n");
+            text.push_str(line);
+            text.push_str("\r\n");
         }
-        if self.utf16 {
-            let mut wide = vec![0xFF, 0xFE];
-            wide.extend(unicode::ansi_to_wide(&out).iter().flat_map(|unit| unit.to_le_bytes()));
-            return wide;
+        // Text the code page lacks: the file becomes UTF-16 (#728).
+        let form = match self.form {
+            Form::Ansi if unicode::ansi_to_string(&unicode::string_to_ansi(&text)) != text => Form::Utf16,
+            form => form,
+        };
+        match form {
+            Form::Ansi => unicode::string_to_ansi(&text),
+            Form::Utf16 => [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
+            Form::Utf8 => [0xEF, 0xBB, 0xBF].into_iter().chain(text.bytes()).collect(),
         }
-        out
     }
 
     /// Line range of a section's body: (header line, end of body).
-    fn section(&self, name: &[u8]) -> Option<(usize, usize)> {
-        let start = self
-            .lines
-            .iter()
-            .position(|line| section_name(line).is_some_and(|s| s.eq_ignore_ascii_case(name)))?;
+    fn section(&self, name: &str) -> Option<(usize, usize)> {
+        let start = self.lines.iter().position(|line| section_name(line).is_some_and(|s| same(s, name)))?;
         let end = self.lines[start + 1..]
             .iter()
             .position(|line| section_name(line).is_some())
@@ -107,23 +120,23 @@ impl Ini {
         Some((start, end))
     }
 
-    fn sections(&self) -> Vec<Vec<u8>> {
-        self.lines.iter().filter_map(|line| section_name(line).map(<[u8]>::to_vec)).collect()
+    fn sections(&self) -> Vec<String> {
+        self.lines.iter().filter_map(|line| section_name(line).map(str::to_string)).collect()
     }
 
-    fn entries(&self, section: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fn entries(&self, section: &str) -> Vec<(String, String)> {
         let Some((start, end)) = self.section(section) else {
             return Vec::new();
         };
         self.lines[start + 1..end]
             .iter()
-            .filter_map(|line| key_value(line).map(|(k, v)| (k.to_vec(), v.to_vec())))
+            .filter_map(|line| key_value(line).map(|(k, v)| (k.to_string(), v.to_string())))
             .collect()
     }
 
     /// A section's lines as written (`key=value`, or a bare line), without
     /// comments and blank lines.
-    fn section_lines(&self, section: &[u8]) -> Vec<Vec<u8>> {
+    fn section_lines(&self, section: &str) -> Vec<String> {
         let Some((start, end)) = self.section(section) else {
             return Vec::new();
         };
@@ -131,32 +144,31 @@ impl Ini {
             .iter()
             .filter_map(|line| {
                 let (key, value) = key_value(line)?;
-                Some(if trim(line).contains(&b'=') { [key, b"=", value].concat() } else { key.to_vec() })
+                Some(if trim(line).contains('=') { format!("{key}={value}") } else { key.to_string() })
             })
             .collect()
     }
 
-    fn get(&self, section: &[u8], key: &[u8]) -> Option<Vec<u8>> {
-        self.entries(section).into_iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v)
+    fn get(&self, section: &str, key: &str) -> Option<String> {
+        self.entries(section).into_iter().find(|(k, _)| same(k, key)).map(|(_, v)| v)
     }
 
     /// Set (`Some`) or delete (`None`) a key; deleting a missing key is a no-op.
-    fn set(&mut self, section: &[u8], key: &[u8], value: Option<&[u8]>) {
+    fn set(&mut self, section: &str, key: &str, value: Option<&str>) {
         let (start, end) = match self.section(section) {
             Some(range) => range,
             None if value.is_none() => return,
             None => {
                 if self.lines.last().is_some_and(|l| !l.is_empty()) {
-                    self.lines.push(Vec::new());
+                    self.lines.push(String::new());
                 }
-                self.lines.push([b"[".as_slice(), section, b"]"].concat());
+                self.lines.push(format!("[{section}]"));
                 (self.lines.len() - 1, self.lines.len())
             }
         };
-        let existing = (start + 1..end)
-            .find(|&i| key_value(&self.lines[i]).is_some_and(|(k, _)| k.eq_ignore_ascii_case(key)));
+        let existing = (start + 1..end).find(|&i| key_value(&self.lines[i]).is_some_and(|(k, _)| same(k, key)));
         match (existing, value) {
-            (Some(i), Some(value)) => self.lines[i] = [key, b"=", value].concat(),
+            (Some(i), Some(value)) => self.lines[i] = format!("{key}={value}"),
             (Some(i), None) => {
                 self.lines.remove(i);
             }
@@ -166,13 +178,13 @@ impl Ini {
                 while at > start + 1 && trim(&self.lines[at - 1]).is_empty() {
                     at -= 1;
                 }
-                self.lines.insert(at, [key, b"=", value].concat());
+                self.lines.insert(at, format!("{key}={value}"));
             }
             (None, None) => {}
         }
     }
 
-    fn remove_section(&mut self, section: &[u8]) {
+    fn remove_section(&mut self, section: &str) {
         if let Some((start, end)) = self.section(section) {
             self.lines.drain(start..end);
         }
@@ -207,25 +219,60 @@ fn save(ctx: &ApiContext, file: &[u8], ini: &Ini) -> bool {
     }
 }
 
-/// Read a string argument (NULL stays `None`).
-fn arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<Vec<u8>> {
-    (va != 0).then(|| {
+/// How the call's strings are: UTF-16 (a W function), the code page (an
+/// A function the program calls) or UTF-8 (an A function OTW's own code
+/// calls, `crt::PathText`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Text {
+    Wide,
+    CodePage,
+    Utf8,
+}
+
+impl Text {
+    fn of(ctx: &ApiContext, memory: &dyn GuestMemory, wide: bool) -> Self {
         if wide {
-            unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+            Self::Wide
+        } else if crt::paths_utf8(ctx, memory) {
+            Self::Utf8
         } else {
-            read_cstr(memory, va)
+            Self::CodePage
         }
+    }
+
+    /// `text` as the caller's characters (code units for UTF-16, bytes
+    /// otherwise).
+    fn encode(self, text: &str) -> Vec<u16> {
+        match self {
+            Self::Wide => text.encode_utf16().collect(),
+            Self::CodePage => unicode::string_to_ansi(text).into_iter().map(u16::from).collect(),
+            Self::Utf8 => text.bytes().map(u16::from).collect(),
+        }
+    }
+
+    fn unit(self) -> u32 {
+        if self == Self::Wide { 2 } else { 1 }
+    }
+}
+
+/// Read a string argument (NULL stays `None`), whole.
+fn arg(memory: &mut dyn GuestMemory, va: u32, form: Text) -> Option<String> {
+    (va != 0).then(|| match form {
+        Text::Wide => String::from_utf16_lossy(&unicode::read_wstr(memory, va)),
+        Text::CodePage => unicode::ansi_to_string(&read_cstr(memory, va)),
+        Text::Utf8 => String::from_utf8_lossy(&read_cstr(memory, va)).into_owned(),
     })
 }
 
 /// Copy `text` to a buffer of `capacity` characters with one NUL, truncating
 /// like Win32; the result is the number of characters copied.
-fn put_string(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &[u8], wide: bool) -> u32 {
+fn put_string(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str, form: Text) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
-    let count = text.len().min(capacity as usize - 1);
-    put_raw(memory, va, &[&text[..count], b"\0"].concat(), wide);
+    let units = form.encode(text);
+    let count = units.len().min(capacity as usize - 1);
+    put_raw(memory, va, &[&units[..count], &[0]].concat(), form);
     count as u32
 }
 
@@ -249,20 +296,20 @@ fn put_default_wide(memory: &mut dyn GuestMemory, va: u32, capacity: u32, defaul
 
 /// Copy a list of strings as NUL-separated items ending with an extra NUL.
 /// A list that does not fit is cut and the result is `capacity - 2`.
-fn put_list(memory: &mut dyn GuestMemory, va: u32, capacity: u32, items: &[Vec<u8>], wide: bool) -> u32 {
+fn put_list(memory: &mut dyn GuestMemory, va: u32, capacity: u32, items: &[String], form: Text) -> u32 {
     if va == 0 || capacity < 2 {
         return 0;
     }
     let mut block = Vec::new();
     for item in items {
-        block.extend_from_slice(item);
+        block.extend(form.encode(item));
         block.push(0);
     }
     let capacity = capacity as usize;
     if block.len() + 1 > capacity {
         block.truncate(capacity - 2);
-        block.extend_from_slice(b"\0\0");
-        put_raw(memory, va, &block, wide);
+        block.extend_from_slice(&[0, 0]);
+        put_raw(memory, va, &block, form);
         return capacity as u32 - 2;
     }
     let length = block.len();
@@ -270,21 +317,22 @@ fn put_list(memory: &mut dyn GuestMemory, va: u32, capacity: u32, items: &[Vec<u
     if items.is_empty() {
         block.push(0);
     }
-    put_raw(memory, va, &block, wide);
+    put_raw(memory, va, &block, form);
     length as u32
 }
 
-fn put_raw(memory: &mut dyn GuestMemory, va: u32, bytes: &[u8], wide: bool) {
-    if wide {
-        unicode::write_wide(memory, va, &unicode::ansi_to_wide(bytes), false);
+/// Characters as [`Text::encode`] gives them, written in the caller's width.
+fn put_raw(memory: &mut dyn GuestMemory, va: u32, units: &[u16], form: Text) {
+    if form == Text::Wide {
+        unicode::write_wide(memory, va, units, false);
     } else {
-        let _ = memory.write_bytes(va, bytes);
+        let _ = memory.write_bytes(va, &units.iter().map(|&u| u as u8).collect::<Vec<u8>>());
     }
 }
 
 /// GetPrivateProfileInt's parse: optional sign, decimal or 0x hex digits.
-fn parse_int(text: &[u8]) -> Option<u32> {
-    let text = trim(text);
+fn parse_int(text: &str) -> Option<u32> {
+    let text = trim(text).as_bytes();
     let (negative, digits) = match text.first() {
         Some(b'-') => (true, &text[1..]),
         Some(b'+') => (false, &text[1..]),
@@ -306,7 +354,7 @@ fn parse_int(text: &[u8]) -> Option<u32> {
 /// is missing or empty (Windows reads the value as a string first and
 /// parses only a non-empty one; InstallOptions writes "CancelEnabled="
 /// and expects its -1 default back).
-fn int_value(value: Option<Vec<u8>>, default: u32) -> u32 {
+fn int_value(value: Option<String>, default: u32) -> u32 {
     value
         .filter(|v| !trim(v).is_empty())
         .and_then(|v| parse_int(&v))
@@ -314,11 +362,13 @@ fn int_value(value: Option<Vec<u8>>, default: u32) -> u32 {
 }
 
 /// Values are returned without one pair of surrounding quotes.
-fn unquote(value: Vec<u8>) -> Vec<u8> {
-    match value.as_slice() {
-        [q, inner @ .., e] if q == e && (*q == b'"' || *q == b'\'') => inner.to_vec(),
-        _ => value,
+fn unquote(value: String) -> String {
+    for quote in ['"', '\''] {
+        if value.len() >= 2 && value.starts_with(quote) && value.ends_with(quote) {
+            return value[1..value.len() - 1].to_string();
+        }
     }
+    value
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -327,6 +377,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let wide = name.ends_with('W');
+    // The strings: a W function's whole, an A function's in the code page
+    // (UTF-8 for OTW's own call); the file keeps them whole (#728).
+    let form = Text::of(ctx, memory, wide);
     let base = &name[..name.len() - 1];
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     // The file argument's position; the plain Profile functions use WIN.INI.
@@ -342,18 +395,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetPrivateProfileString" | "GetProfileString" => {
             let file = if base == "GetProfileString" { win_ini() } else { file_arg(5, memory) };
             let ini = load(ctx, &file);
-            let section = arg(memory, args[0], wide);
-            let key = arg(memory, args[1], wide);
+            let section = arg(memory, args[0], form);
+            let key = arg(memory, args[1], form);
             let (buffer, size) = (args[3], args[4]);
             match (section, key) {
-                (None, _) => ok(put_list(memory, buffer, size, &ini.sections(), wide)),
+                (None, _) => ok(put_list(memory, buffer, size, &ini.sections(), form)),
                 (Some(section), None) => {
                     let keys: Vec<_> = ini.entries(&section).into_iter().map(|(k, _)| k).collect();
-                    ok(put_list(memory, buffer, size, &keys, wide))
+                    ok(put_list(memory, buffer, size, &keys, form))
                 }
                 (Some(section), Some(key)) => {
                     // WIN.INI's printer keys: the one printer (#644).
-                    let printer = (base == "GetProfileString").then(|| crate::win32::gdi::printer::win_ini_value(&section, &key)).flatten();
+                    let printer = (base == "GetProfileString")
+                        .then(|| crate::win32::gdi::printer::win_ini_value(section.as_bytes(), key.as_bytes()))
+                        .flatten()
+                        .map(|value| String::from_utf8_lossy(&value).into_owned());
                     let value = match ini.get(&section, &key).or(printer) {
                         Some(value) => unquote(value),
                         // The default, character for character, without
@@ -361,46 +417,44 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         // and checks it came back to see a missing key.
                         None if wide => return ok(put_default_wide(memory, buffer, size, args[2])),
                         None => {
-                            let default = arg(memory, args[2], wide).unwrap_or_default();
-                            let end = default.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
-                            default[..end].to_vec()
+                            let default = arg(memory, args[2], form).unwrap_or_default();
+                            default.trim_end_matches(' ').to_string()
                         }
                     };
                     if std::env::var_os("OTW_TRACE_FILES").is_some() {
-                        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-                        eprintln!("[ini] {} [{}] {} = {}", text(&file), text(&section), text(&key), text(&value));
+                        eprintln!("[ini] {} [{section}] {key} = {value}", String::from_utf8_lossy(&file));
                     }
-                    ok(put_string(memory, buffer, size, &value, wide))
+                    ok(put_string(memory, buffer, size, &value, form))
                 }
             }
         }
         "GetPrivateProfileInt" | "GetProfileInt" => {
             let file = if base == "GetProfileInt" { win_ini() } else { file_arg(3, memory) };
-            let (Some(section), Some(key)) = (arg(memory, args[0], wide), arg(memory, args[1], wide)) else {
+            let (Some(section), Some(key)) = (arg(memory, args[0], form), arg(memory, args[1], form)) else {
                 return ok(args[2]);
             };
             ok(int_value(load(ctx, &file).get(&section, &key), args[2]))
         }
         "GetPrivateProfileSectionNames" => {
             let ini = load(ctx, &file_arg(2, memory));
-            ok(put_list(memory, args[0], args[1], &ini.sections(), wide))
+            ok(put_list(memory, args[0], args[1], &ini.sections(), form))
         }
         "GetPrivateProfileSection" | "GetProfileSection" => {
             let file = if base == "GetProfileSection" { win_ini() } else { file_arg(3, memory) };
-            let section = arg(memory, args[0], wide).unwrap_or_default();
+            let section = arg(memory, args[0], form).unwrap_or_default();
             let lines = load(ctx, &file).section_lines(&section);
-            ok(put_list(memory, args[1], args[2], &lines, wide))
+            ok(put_list(memory, args[1], args[2], &lines, form))
         }
         "WritePrivateProfileString" | "WriteProfileString" => {
             let file = if base == "WriteProfileString" { win_ini() } else { file_arg(3, memory) };
-            let Some(section) = arg(memory, args[0], wide) else {
+            let Some(section) = arg(memory, args[0], form) else {
                 return ok(1); // flush the cache: nothing is cached
             };
             let mut ini = load(ctx, &file);
-            match arg(memory, args[1], wide) {
+            match arg(memory, args[1], form) {
                 None => ini.remove_section(&section),
                 Some(key) => {
-                    let value = arg(memory, args[2], wide);
+                    let value = arg(memory, args[2], form);
                     ini.set(&section, &key, value.as_deref());
                 }
             }
@@ -408,7 +462,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "WritePrivateProfileSection" | "WriteProfileSection" => {
             let file = if base == "WriteProfileSection" { win_ini() } else { file_arg(2, memory) };
-            let Some(section) = arg(memory, args[0], wide) else {
+            let Some(section) = arg(memory, args[0], form) else {
                 return ok(0);
             };
             let mut ini = load(ctx, &file);
@@ -416,15 +470,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             match args[1] {
                 0 => {}
                 mut va => loop {
-                    let Some(line) = arg(memory, va, wide) else { break };
+                    let Some(line) = arg(memory, va, form) else { break };
                     if line.is_empty() {
                         // An empty section is still written.
                         if ini.section(&section).is_none() {
-                            ini.lines.push([b"[".as_slice(), &section, b"]"].concat());
+                            ini.lines.push(format!("[{section}]"));
                         }
                         break;
                     }
-                    va += (line.len() as u32 + 1) * if wide { 2 } else { 1 };
+                    // (Past the line as the caller wrote it, in its units.)
+                    va += (form.encode(&line).len() as u32 + 1) * form.unit();
                     if let Some((key, value)) = key_value(&line) {
                         ini.set(&section, key, Some(value));
                     }
@@ -435,13 +490,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetPrivateProfileStruct" => {
             // Stored as hex digits followed by a checksum byte (sum mod 256).
             let file = file_arg(4, memory);
-            let (Some(section), Some(key)) = (arg(memory, args[0], wide), arg(memory, args[1], wide)) else {
+            let (Some(section), Some(key)) = (arg(memory, args[0], form), arg(memory, args[1], form)) else {
                 return ok(0);
             };
             let Some(hex) = load(ctx, &file).get(&section, &key) else {
                 return ok(0);
             };
             let bytes: Option<Vec<u8>> = hex
+                .as_bytes()
                 .chunks(2)
                 .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
                 .collect();
@@ -459,17 +515,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "WritePrivateProfileStruct" => {
             let file = file_arg(4, memory);
-            let Some(section) = arg(memory, args[0], wide) else {
+            let Some(section) = arg(memory, args[0], form) else {
                 return ok(0);
             };
             let mut ini = load(ctx, &file);
-            match (arg(memory, args[1], wide), args[2]) {
+            match (arg(memory, args[1], form), args[2]) {
                 (Some(key), 0) => ini.set(&section, &key, None),
                 (Some(key), data) => {
                     let bytes = memory.read_bytes(data, args[3] as usize).unwrap_or_default();
                     let checksum = bytes.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
                     let hex: String = bytes.iter().chain([&checksum]).map(|b| format!("{b:02X}")).collect();
-                    ini.set(&section, &key, Some(hex.as_bytes()));
+                    ini.set(&section, &key, Some(&hex));
                 }
                 (None, _) => ini.remove_section(&section),
             }
@@ -490,16 +546,16 @@ mod tests {
     #[test]
     fn edits_keep_the_rest_of_the_file() {
         let mut ini = Ini::parse(b"; comment\r\n[One]\r\na=1\r\n\r\n[Two]\r\nb = 2\r\n");
-        assert_eq!(ini.get(b"two", b"B"), Some(b"2".to_vec()));
-        ini.set(b"One", b"c", Some(b"3"));
-        ini.set(b"Two", b"b", None);
-        ini.set(b"Three", b"d", Some(b"4"));
+        assert_eq!(ini.get("two", "B"), Some("2".to_string()));
+        ini.set("One", "c", Some("3"));
+        ini.set("Two", "b", None);
+        ini.set("Three", "d", Some("4"));
         assert_eq!(
             ini.render(),
             b"; comment\r\n[One]\r\na=1\r\nc=3\r\n\r\n[Two]\r\n\r\n[Three]\r\nd=4\r\n".to_vec()
         );
-        assert_eq!(ini.sections(), vec![b"One".to_vec(), b"Two".to_vec(), b"Three".to_vec()]);
-        ini.remove_section(b"two");
+        assert_eq!(ini.sections(), vec!["One".to_string(), "Two".to_string(), "Three".to_string()]);
+        ini.remove_section("two");
         assert_eq!(ini.sections().len(), 2);
     }
 
@@ -507,27 +563,27 @@ mod tests {
     fn utf16_files_stay_utf16() {
         let text: Vec<u8> = [0xFF, 0xFE].into_iter().chain("[A]\r\nk=v\r\n".encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
         let mut ini = Ini::parse(&text);
-        assert_eq!(ini.get(b"a", b"k"), Some(b"v".to_vec()));
-        ini.set(b"A", b"n", Some(b"1"));
+        assert_eq!(ini.get("a", "k"), Some("v".to_string()));
+        ini.set("A", "n", Some("1"));
         let expected: Vec<u8> = [0xFF, 0xFE].into_iter().chain("[A]\r\nk=v\r\nn=1\r\n".encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
         assert_eq!(ini.render(), expected);
     }
 
     #[test]
     fn integers_parse_like_windows() {
-        assert_eq!(parse_int(b" 42abc"), Some(42));
-        assert_eq!(parse_int(b"0x1F"), Some(31));
-        assert_eq!(parse_int(b"-3"), Some(-3i32 as u32));
-        assert_eq!(parse_int(b"x"), Some(0));
+        assert_eq!(parse_int(" 42abc"), Some(42));
+        assert_eq!(parse_int("0x1F"), Some(31));
+        assert_eq!(parse_int("-3"), Some(-3i32 as u32));
+        assert_eq!(parse_int("x"), Some(0));
     }
 
     #[test]
     fn empty_integers_take_the_default() {
-        assert_eq!(int_value(Some(b"".to_vec()), u32::MAX), u32::MAX);
-        assert_eq!(int_value(Some(b"  ".to_vec()), 7), 7);
+        assert_eq!(int_value(Some(String::new()), u32::MAX), u32::MAX);
+        assert_eq!(int_value(Some("  ".into()), 7), 7);
         assert_eq!(int_value(None, 7), 7);
-        assert_eq!(int_value(Some(b"0".to_vec()), 7), 0);
-        assert_eq!(int_value(Some(b"abc".to_vec()), 7), 0);
+        assert_eq!(int_value(Some("0".into()), 7), 0);
+        assert_eq!(int_value(Some("abc".into()), 7), 0);
     }
 
     #[derive(Default)]
@@ -566,5 +622,137 @@ mod tests {
         assert_eq!(unicode::read_wstr(&mut m, 0x400), " 丁".encode_utf16().collect::<Vec<_>>());
         assert_eq!(put_default_wide(&mut m, 0x400, 10, 0), 0);
         assert_eq!(m.read_bytes(0x400, 2).unwrap(), vec![0, 0]);
+    }
+
+    /// INI text is Unicode end to end (#728): what the W functions write
+    /// comes back whole from them and in the code page from the A ones
+    /// (the file turns UTF-16 when the code page lacks some of it); an
+    /// ANSI file keeps reading as it did; for 32- and 64-bit programs.
+    mod unicode_text {
+        #[allow(unused_imports)]
+        use crate::platform as std;
+        #[allow(unused_imports)]
+        use crate::platform::prelude::*;
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        use crate::win32::{nt6::testing::Sparse, unicode, ApiContext, GuestMemory};
+
+        const SECTION: u32 = 0x0001_0000;
+        const KEY: u32 = 0x0001_1000;
+        const VALUE: u32 = 0x0001_2000;
+        const FILE: u32 = 0x0001_3000;
+        const OUT: u32 = 0x0002_0000;
+        const PATH: &str = "C:\\Programy\\Zażółć 漢字 🐢";
+
+        struct Program {
+            ctx: ApiContext,
+            memory: Sparse,
+            x64: bool,
+            root: std::path::PathBuf,
+        }
+
+        impl Program {
+            fn new(tag: &str, x64: bool) -> Self {
+                let root = crate::win32::crt::TestDir::drive(&format!("initext-{tag}-{}", if x64 { 64 } else { 32 })).kept();
+                std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+                std::fs::create_dir_all(root.join("Dane")).unwrap();
+                let ctx = ApiContext::default();
+                ctx.shared.borrow_mut().x64 = x64;
+                Self { ctx, memory: Sparse::new(if x64 { 8 } else { 4 }), x64, root }
+            }
+
+            fn kernel32(&mut self, name: &str, args: &[u32]) -> u32 {
+                let import = ImportName::ByName(name.into());
+                let args = if self.x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
+                SystemCalls::call(&self.ctx, &mut self.memory, "KERNEL32.dll", &import, &args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+            }
+
+            fn wide(&mut self, va: u32, text: &str) -> u32 {
+                unicode::write_wide(&mut self.memory, va, &text.encode_utf16().collect::<Vec<_>>(), true);
+                va
+            }
+
+            fn narrow(&mut self, va: u32, bytes: &[u8]) -> u32 {
+                let _ = self.memory.write_bytes(va, &[bytes, &[0]].concat());
+                va
+            }
+
+            fn units_at(&mut self, va: u32, count: u32) -> Vec<u16> {
+                let bytes = self.memory.read_bytes(va, count as usize * 2).unwrap();
+                bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+            }
+
+            fn get_w(&mut self, file: &str, section: &str, key: &str) -> String {
+                let (s, k, f) = (self.wide(SECTION, section), self.wide(KEY, key), self.wide(FILE, file));
+                let n = self.kernel32("GetPrivateProfileStringW", &[s, k, 0, OUT, 260, f]);
+                let text = String::from_utf16_lossy(&unicode::read_wstr(&mut self.memory, OUT));
+                assert_eq!(n as usize, text.encode_utf16().count(), "its length in UTF-16 units");
+                text
+            }
+
+            fn set_w(&mut self, file: &str, section: &str, key: &str, value: &str) {
+                let (s, k, v, f) = (self.wide(SECTION, section), self.wide(KEY, key), self.wide(VALUE, value), self.wide(FILE, file));
+                assert_eq!(self.kernel32("WritePrivateProfileStringW", &[s, k, v, f]), 1);
+            }
+        }
+
+        fn both(test: impl Fn(Program)) {
+            for x64 in [false, true] {
+                test(Program::new("t", x64));
+            }
+        }
+
+        #[test]
+        fn strings_written_with_the_w_functions_come_back_whole() {
+            both(|mut p| {
+                let file = "C:\\Dane\\żółw.ini";
+                p.set_w(file, "Ostatnie 漢字", "Plik1", PATH);
+                p.set_w(file, "Ostatnie 漢字", "Ścieżka", "🐢");
+                assert_eq!(p.get_w(file, "Ostatnie 漢字", "Plik1"), PATH);
+                assert_eq!(p.get_w(file, "OSTATNIE 漢字", "ŚCIEŻKA"), "🐢", "names in any case");
+                // The file is UTF-16 now (the code page lacks some of it).
+                let raw = std::fs::read(p.root.join("Dane/żółw.ini")).unwrap();
+                assert_eq!(&raw[..2], &[0xFF, 0xFE]);
+                // The A function: the code page's form, '?' for what it lacks.
+                p.set_w("C:\\Dane\\uni.ini", "Ostatnie", "Plik1", PATH);
+                let (s, k, f) = (p.narrow(SECTION, b"Ostatnie"), p.narrow(KEY, b"Plik1"), p.narrow(FILE, b"C:\\Dane\\uni.ini"));
+                let n = p.kernel32("GetPrivateProfileStringA", &[s, k, 0, OUT, 260, f]);
+                let ansi = unicode::string_to_ansi(PATH);
+                assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), ansi);
+                assert_eq!(n as usize, ansi.len());
+                // The section's names and lines, whole.
+                let fw = p.wide(FILE, file);
+                let n = p.kernel32("GetPrivateProfileSectionNamesW", &[OUT, 260, fw]);
+                let names = p.units_at(OUT, n);
+                assert_eq!(String::from_utf16_lossy(&names), "Ostatnie 漢字\0");
+                let (s, fw) = (p.wide(SECTION, "Ostatnie 漢字"), p.wide(FILE, file));
+                let n = p.kernel32("GetPrivateProfileSectionW", &[s, OUT, 0x400, fw]);
+                let lines = p.units_at(OUT, n);
+                assert_eq!(String::from_utf16_lossy(&lines), format!("Plik1={PATH}\0Ścieżka=🐢\0"));
+            });
+        }
+
+        #[test]
+        fn the_a_functions_read_and_write_the_code_page() {
+            both(|mut p| {
+                // An ANSI file (é is 0xE9) stays ANSI when what is written fits.
+                std::fs::write(p.root.join("WINDOWS/app.ini"), b"[Caf\xe9]\r\nNazwa=na\xefve\r\n").unwrap();
+                assert_eq!(p.get_w("app.ini", "Café", "Nazwa"), "naïve");
+                let (s, k, f) = (p.narrow(SECTION, b"Caf\xe9"), p.narrow(KEY, b"Nazwa"), p.narrow(FILE, b"app.ini"));
+                assert_eq!(p.kernel32("GetPrivateProfileStringA", &[s, k, 0, OUT, 260, f]), 5);
+                assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"na\xefve");
+                let (s, k, v, f) = (p.narrow(SECTION, b"Caf\xe9"), p.narrow(KEY, b"Inna"), p.narrow(VALUE, b"\xe9t\xe9"), p.narrow(FILE, b"app.ini"));
+                assert_eq!(p.kernel32("WritePrivateProfileStringA", &[s, k, v, f]), 1);
+                assert_eq!(std::fs::read(p.root.join("WINDOWS/app.ini")).unwrap(), b"[Caf\xe9]\r\nNazwa=na\xefve\r\nInna=\xe9t\xe9\r\n");
+                // A W write of text the code page lacks: read by the A
+                // function with '?' for it.
+                p.set_w("app.ini", "Café", "Żółw", PATH);
+                let (s, f) = (p.narrow(SECTION, b"Caf\xe9"), p.narrow(FILE, b"app.ini"));
+                let all = p.kernel32("GetPrivateProfileSectionA", &[s, OUT, 0x400, f]);
+                let block = p.memory.read_bytes(OUT, all as usize).unwrap();
+                let expected = [b"Nazwa=na\xefve\0Inna=\xe9t\xe9\0".as_slice(), &unicode::string_to_ansi(&format!("Żółw={PATH}")), b"\0"].concat();
+                assert_eq!(block, expected);
+                assert_eq!(p.get_w("app.ini", "Café", "Żółw"), PATH);
+            });
+        }
     }
 }
