@@ -96,7 +96,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if line.is_empty() || capacity == 0 {
                 return ok(0);
             }
-            put_w(memory, buffer, &unicode::ansi_to_wide(&line));
+            // In the C locale (#785): a line with bytes that are no
+            // character in it is NULL and EILSEQ.
+            let Ok(units) = crt_ctype(ctx).widen(&line) else {
+                set_errno(ctx, memory, EILSEQ);
+                return ok(0);
+            };
+            put_w(memory, buffer, &units);
             ok(buffer as u64)
         }
         "clearerr" => {

@@ -188,6 +188,11 @@ pub fn take_signal_handler(ctx: &ApiContext, number: u32) -> Option<u64> {
     Some(handler)
 }
 
+/// Bytes as the units `write_units` writes narrow (one each).
+fn widen_bytes(bytes: Vec<u8>) -> Vec<u16> {
+    bytes.into_iter().map(u16::from).collect()
+}
+
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__fpe_flt_rounds" | "__sys_errlist" | "__sys_nerr" | "_heapmin" | "_get_thread_local_invalid_parameter_handler"
@@ -195,7 +200,9 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         "_set_thread_local_invalid_parameter_handler" | "_get_errno" | "_get_doserrno" | "raise" => 1,
         "__pxcptinfoptrs" | "__fpecode" => 0,
         "signal" => 2,
-        "wcsxfrm" | "strxfrm" | "mbstowcs" => 3,
+        "btowc" => 1,
+        "mblen" => 2,
+        "wcsxfrm" | "strxfrm" | "mbstowcs" | "mbtowc" => 3,
         "mbstowcs_s" | "wcstombs_s" => 5,
         _ => return None,
     })
@@ -270,6 +277,46 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "__threadid" => ok(memory.current_thread() as u64),
         "__threadhandle" => ok(crate::kernel::syscall::widen(0xFFFF_FFFE)),
         "_heapmin" => ok(0),
+        "mbtowc" | "mblen" => {
+            // (destination or NULL, bytes, most) / (bytes, most): how many
+            // bytes the first character takes, 0 for the terminator or no
+            // bytes, -1 and EILSEQ for what is no character in the C
+            // locale (#785).
+            let (destination, source, most) = if name == "mbtowc" { (p(0), p(1), arg(2)) } else { (0, p(0), arg(1)) };
+            if source == 0 || most == 0 {
+                return ok(0);
+            }
+            let ctype = crt_ctype(ctx);
+            let bytes = memory.read_bytes(source, most.min(u64::from(ctype.max_bytes())) as usize).unwrap_or_default();
+            if bytes.first() == Some(&0) {
+                if destination != 0 {
+                    let _ = memory.write_bytes(destination, &[0, 0]);
+                }
+                return ok(0);
+            }
+            let Some((c, length)) = ctype.character(&bytes) else {
+                set_errno(ctx, memory, EILSEQ);
+                return Some(ApiOutcome::wide(u64::MAX, count));
+            };
+            if destination != 0 {
+                let mut buffer = [0; 2];
+                let _ = memory.write_bytes(destination, &c.encode_utf16(&mut buffer)[0].to_le_bytes());
+            }
+            ok(length as u64)
+        }
+        "btowc" => {
+            // A byte as a one-byte character (WEOF for EOF and for what
+            // is not one in the locale).
+            const WEOF: u64 = 0xFFFF;
+            let c = p(0) as i32;
+            if !(0..256).contains(&c) {
+                return ok(WEOF);
+            }
+            match crt_ctype(ctx).character(&[c as u8]) {
+                Some((c, 1)) => ok(u64::from(c as u32)),
+                _ => ok(WEOF),
+            }
+        }
         "wcsxfrm" | "strxfrm" => {
             // The "C" locale collates by code: the string as it is. The
             // length it needs back; written only when it fits.
@@ -282,8 +329,17 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         }
         "mbstowcs" => {
             // (destination or NULL, source, most units): units converted,
-            // the terminator written only when there is room for it.
-            let units = unicode::ansi_to_wide(&cstr(memory, arg(1)));
+            // the terminator written only when there is room for it. In
+            // the C locale (#785): a byte sequence that is no character
+            // before `most` units is -1 and EILSEQ.
+            let units = match crt_ctype(ctx).widen(&cstr(memory, arg(1))) {
+                Ok(units) => units,
+                Err(before) if p(0) != 0 && before.len() as u64 >= arg(2) => before,
+                Err(_) => {
+                    set_errno(ctx, memory, EILSEQ);
+                    return Some(ApiOutcome::wide(u64::MAX, count));
+                }
+            };
             if p(0) == 0 {
                 return ok(units.len() as u64);
             }
@@ -296,24 +352,26 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // counts the terminator; errno values back.
             let (out, destination, capacity, limit) = (p(0), p(1), arg(2), arg(4));
             let to_wide = name == "mbstowcs_s";
-            let mut text: Vec<u16> = if to_wide {
-                unicode::ansi_to_wide(&cstr(memory, arg(3)))
+            // In the C locale (#782, #785): a character it cannot convert
+            // before `most` units or bytes is EILSEQ, the destination
+            // emptied.
+            let converted = if to_wide {
+                crt_ctype(ctx).widen(&cstr(memory, arg(3)))
             } else {
-                // In the C locale (#782): a character it cannot convert
-                // before `most` bytes is EILSEQ, the destination emptied.
-                match crt_ctype(ctx).narrow(&wstr(memory, arg(3))) {
-                    Ok(bytes) => bytes.into_iter().map(u16::from).collect(),
-                    Err(before) if limit != TRUNCATE && before.len() as u64 >= limit => before.into_iter().map(u16::from).collect(),
-                    Err(_) => {
-                        if destination != 0 && capacity > 0 {
-                            write_units(memory, destination, &[], false, true);
-                        }
-                        if out != 0 {
-                            let _ = memory.write_ptr(out, 0);
-                        }
-                        set_errno(ctx, memory, EILSEQ);
-                        return ok(u64::from(EILSEQ));
+                crt_ctype(ctx).narrow(&wstr(memory, arg(3))).map(widen_bytes).map_err(widen_bytes)
+            };
+            let mut text: Vec<u16> = match converted {
+                Ok(units) => units,
+                Err(before) if limit != TRUNCATE && before.len() as u64 >= limit => before,
+                Err(_) => {
+                    if destination != 0 && capacity > 0 {
+                        write_units(memory, destination, &[], to_wide, true);
                     }
+                    if out != 0 {
+                        let _ = memory.write_ptr(out, 0);
+                    }
+                    set_errno(ctx, memory, EILSEQ);
+                    return ok(u64::from(EILSEQ));
                 }
             };
             if limit != TRUNCATE {
@@ -530,6 +588,73 @@ mod tests {
         // A name it does not know: NULL.
         m.write_bytes(0x9000, b"Klingon\0").unwrap();
         assert_eq!(value(&ctx, &mut m, "setlocale", &[0, 0x9000]), 0);
+    }
+
+    fn units(m: &mut Sparse, va: u64) -> Vec<u16> {
+        wstr(m, va)
+    }
+
+    /// #785: mbstowcs, mbstowcs_s, mbsrtowcs, mbtowc, mblen, btowc and
+    /// `%s` in a wide printf convert in the C locale's LC_CTYPE, as
+    /// Microsoft's C run-time does: in "C" a byte is the character of the
+    /// same number, in a code page locale MultiByteToWideChar's, and in
+    /// ".UTF8" a bad sequence fails (-1, EILSEQ).
+    #[test]
+    fn narrow_text_goes_wide_in_the_c_locale() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        m.write_bytes(0x1000, b"\x80\xB3\0").unwrap();
+        m.write_bytes(0x1100, "\u{17C}a\0".as_bytes()).unwrap();
+        m.write_bytes(0x1200, b"a\x80\0").unwrap();
+        let format = put_wide(&mut m, 0x1300, "[%hs|%s|%c]");
+        // "C".
+        assert_eq!(value(&ctx, &mut m, "mbstowcs", &[0x2000, 0x1000, 8]), 2);
+        assert_eq!(units(&mut m, 0x2000), [0x80, 0xB3], "not the euro sign");
+        assert_eq!(value(&ctx, &mut m, "mbtowc", &[0x2100, 0x1000, 4]), 1);
+        assert_eq!(m.read_bytes(0x2100, 2).unwrap(), 0x80u16.to_le_bytes());
+        assert_eq!(value(&ctx, &mut m, "btowc", &[0x80]), 0x80);
+        // `%hs` and (legacy off) `%s` of a wide printf, `%c` too.
+        m.write_ptr(0x5000, 0x1000).unwrap();
+        m.write_ptr(0x5008, 0x1000).unwrap();
+        m.write_ptr(0x5010, 0xB3).unwrap();
+        assert_eq!(value(&ctx, &mut m, "__stdio_common_vswprintf", &[0, 0x6000, 64, format, 0, 0x5000]), 9);
+        assert_eq!(units(&mut m, 0x6000), [0x5B, 0x80, 0xB3, 0x7C, 0x80, 0xB3, 0x7C, 0xB3, 0x5D]);
+
+        // ".1250": 0xB3 is ł.
+        assert_eq!(set_locale(&ctx, &mut m, b".1250"), b"English_United States.1250");
+        assert_eq!(value(&ctx, &mut m, "mbstowcs", &[0x2000, 0x1000, 8]), 2);
+        assert_eq!(units(&mut m, 0x2000), [0x20AC, 0x0142]);
+        assert_eq!(value(&ctx, &mut m, "mbstowcs_s", &[0x3000, 0x2000, 8, 0x1000, TRUNCATE]), 0);
+        assert_eq!(units(&mut m, 0x2000), [0x20AC, 0x0142]);
+        assert_eq!(value(&ctx, &mut m, "btowc", &[0xB3]), 0x0142);
+        assert_eq!(value(&ctx, &mut m, "__stdio_common_vswprintf", &[0, 0x6000, 64, format, 0, 0x5000]), 9);
+        assert_eq!(units(&mut m, 0x6000), "[\u{20AC}\u{142}|\u{20AC}\u{142}|\u{142}]".encode_utf16().collect::<Vec<_>>());
+        // The OEM code page (#787): 0x82 is é.
+        assert_eq!(set_locale(&ctx, &mut m, b".OCP"), b"English_United States.437");
+        m.write_bytes(0x1400, b"\x82\xC9\0").unwrap();
+        assert_eq!(value(&ctx, &mut m, "mbstowcs", &[0x2000, 0x1400, 8]), 2);
+        assert_eq!(units(&mut m, 0x2000), [0x00E9, 0x2554]);
+
+        // ".UTF8": a character's bytes, a stray 0x80 fails.
+        assert_eq!(set_locale(&ctx, &mut m, b".UTF8"), b"English_United States.utf8");
+        assert_eq!(value(&ctx, &mut m, "mbstowcs", &[0x2000, 0x1100, 8]), 2);
+        assert_eq!(units(&mut m, 0x2000), [0x017C, 0x61]);
+        assert_eq!(value(&ctx, &mut m, "mbtowc", &[0x2100, 0x1100, 4]), 2);
+        assert_eq!(m.read_bytes(0x2100, 2).unwrap(), 0x017Cu16.to_le_bytes());
+        assert_eq!(value(&ctx, &mut m, "mblen", &[0x1100, 1]), u64::MAX, "only the start of ż");
+        assert_eq!(value(&ctx, &mut m, "mblen", &[0x1100 + 2, 4]), 1);
+        assert_eq!(value(&ctx, &mut m, "mbtowc", &[0, 0, 0]), 0, "no shift states");
+        assert_eq!(value(&ctx, &mut m, "btowc", &[0x80]), 0xFFFF, "WEOF");
+        assert_eq!(value(&ctx, &mut m, "mbstowcs", &[0x2000, 0x1200, 8]), u64::MAX);
+        assert_eq!(errno(&ctx, &mut m), EILSEQ);
+        assert_eq!(value(&ctx, &mut m, "mbstowcs", &[0, 0x1200, 0]), u64::MAX);
+        assert_eq!(value(&ctx, &mut m, "mbstowcs_s", &[0x3000, 0x2000, 8, 0x1200, TRUNCATE]), u64::from(EILSEQ));
+        assert_eq!(units(&mut m, 0x2000), [], "the destination emptied");
+        m.write_ptr(0x7000, 0x1200).unwrap();
+        assert_eq!(value(&ctx, &mut m, "mbsrtowcs", &[0x2000, 0x7000, 8, 0]), u64::MAX);
+        m.write_ptr(0x5000, 0x1200).unwrap();
+        assert_eq!(value(&ctx, &mut m, "__stdio_common_vswprintf", &[0, 0x6000, 64, format, 0, 0x5000]), u64::MAX);
+        assert_eq!(units(&mut m, 0x6000), [0x5B, 0x61], "what came before");
     }
 }
 

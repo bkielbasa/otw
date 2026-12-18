@@ -788,8 +788,11 @@ const FLOAT_PRECISION_LARGEST: usize = u16::MAX as usize;
 /// wide format, as in the Microsoft C library by default. Narrow output
 /// has a wide string or character (`%ls`, `%lc`) in the C locale's
 /// LC_CTYPE (`ctype`): one it cannot convert ends it, Err with what was
-/// made until then (printf gives -1, #782). The narrow output's units
-/// are its bytes as `unicode::ansi_to_wide` gives them.
+/// made until then (printf gives -1, #782). Wide output has a narrow
+/// string or character (`%hs`, `%s` in a wide format) in the locale too,
+/// bytes that are no character in it end it the same way (#785). The
+/// narrow output's units are its bytes as `unicode::ansi_to_wide` gives
+/// them.
 fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy_wide: bool, ctype: locale::Ctype) -> Result<Vec<u16>, Vec<u16>> {
     let slot = memory.ptr_size();
     let mut args = VaList { at: va, slot };
@@ -975,7 +978,12 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                     Some(w) => w,
                     None => (conversion == b'C') != (wide && legacy_wide),
                 };
-                let units = if !is_wide {
+                let units = if !is_wide && wide {
+                    match ctype.widen(&[value as u8]) {
+                        Ok(units) => units,
+                        Err(_) => return Err(out),
+                    }
+                } else if !is_wide {
                     unicode::ansi_to_wide(&[value as u8])
                 } else if wide {
                     vec![value as u16]
@@ -1017,6 +1025,15 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                             units
                         }
                         None => wstr(memory, pointer),
+                    }
+                } else if wide {
+                    // (The precision counts the wide characters.)
+                    match ctype.widen(&cstr(memory, pointer)) {
+                        Ok(units) => units,
+                        Err(before) => {
+                            out.extend(before);
+                            return Err(out);
+                        }
                     }
                 } else {
                     let mut bytes = cstr(memory, pointer);
@@ -2862,8 +2879,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "mbsrtowcs" => {
             // mbsrtowcs(dest, &source, count, state)
+            // In the C locale (#785); what is no character: -1, EILSEQ.
             let source = memory.read_ptr(p(1)).unwrap_or(0);
-            let text = unicode::ansi_to_wide(&cstr(memory, source));
+            let Ok(text) = crt_ctype(ctx).widen(&cstr(memory, source)) else {
+                set_errno(ctx, memory, EILSEQ);
+                return signed(-1);
+            };
             if p(0) == 0 {
                 return ok(text.len() as u64);
             }
@@ -3649,12 +3670,36 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(0), &bytes);
             ok(bytes.len() as u64 / unit)
         }
-        "fgetc" | "fgetwc" => {
+        "fgetwc" => {
+            // A character of a narrow stream in the C locale (#785): a
+            // UTF-8 one's bytes all read; what is no character is WEOF
+            // and EILSEQ.
+            let ctype = crt_ctype(ctx);
+            let mut bytes = stream_read(ctx, arg(0), 1);
+            let Some(&first) = bytes.first() else { return ok(0xFFFF) };
+            let more = match (ctype, first) {
+                (locale::Ctype::Utf8, 0xC2..=0xDF) => 1,
+                (locale::Ctype::Utf8, 0xE0..=0xEF) => 2,
+                (locale::Ctype::Utf8, 0xF0..=0xF4) => 3,
+                _ => 0,
+            };
+            if more > 0 {
+                bytes.extend(stream_read(ctx, arg(0), more));
+            }
+            match ctype.character(&bytes) {
+                // (A character past U+FFFF: its first half.)
+                Some((c, _)) => ok(u64::from(c.encode_utf16(&mut [0; 2])[0])),
+                None => {
+                    set_errno(ctx, memory, EILSEQ);
+                    ok(0xFFFF)
+                }
+            }
+        }
+        "fgetc" => {
             let bytes = stream_read(ctx, arg(0), 1);
             match bytes.first() {
-                Some(&b) if name == "fgetwc" => ok(unicode::ansi_to_wide(&[b]).first().copied().unwrap_or(b as u16) as u64),
                 Some(&b) => ok(b as u64),
-                None => ok(if name == "fgetwc" { 0xFFFF } else { u32::MAX as u64 }),
+                None => ok(u32::MAX as u64),
             }
         }
         "fgets" => {

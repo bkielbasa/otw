@@ -1,16 +1,20 @@
 //! The C run-time's locale (setlocale, _wsetlocale) as far as text
 //! conversions go: LC_CTYPE says how the narrow functions convert wide
 //! text (wcstombs, wcstombs_s, `%ls` in printf, fputwc and fputws on a
-//! narrow stream), as Microsoft's C run-time converts it (#782).
+//! narrow stream, #782) and narrow text to wide (mbstowcs, mbtowc, `%s`
+//! in wprintf, fgetwc on a narrow stream, #785), as Microsoft's C
+//! run-time converts it.
 //!
 //! - The "C" locale, the one a program starts in: a character up to
 //!   U+00FF is its byte (Latin-1), any other fails (EILSEQ), without
-//!   best fits.
+//!   best fits; a byte is the character of the same number (0x80 is
+//!   U+0080, not the euro sign).
 //! - A code page locale ("", ".ACP", ".1250", "Polish_Poland.1250",
-//!   "pl-PL"): WideCharToMultiByte of the code page with no flags, so a
-//!   character it lacks is its best fit (ż as 'z' in 1252); one with no
-//!   best fit fails (the run-time checks lpUsedDefaultChar).
-//! - ".UTF8": UTF-8; a lone surrogate fails.
+//!   "pl-PL", ".OCP"): WideCharToMultiByte of the code page with no
+//!   flags, so a character it lacks is its best fit (ż as 'z' in 1252);
+//!   one with no best fit fails (the run-time checks lpUsedDefaultChar).
+//!   A byte is MultiByteToWideChar's character (0xB3 is ł in 1250).
+//! - ".UTF8": UTF-8; a lone surrogate fails, so does a bad sequence.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -25,7 +29,8 @@ pub enum Ctype {
     /// The "C" locale: Latin-1.
     #[default]
     C,
-    /// A code page OTW has (1250, 1251, 1252; 437, 850 as a console's).
+    /// A code page OTW has (1250, 1251, 1252; the OEM ones 437, 850, 852,
+    /// 866).
     CodePage(u32),
     /// ".UTF8".
     Utf8,
@@ -57,14 +62,49 @@ impl Ctype {
     fn byte(self, unit: u16) -> Option<u8> {
         match self {
             Ctype::C | Ctype::Utf8 => u8::try_from(unit).ok(),
-            Ctype::CodePage(cp @ (437 | 850)) => {
-                let byte = crate::win32::console::codepage::encode_unit(cp, unit);
-                (byte != b'?' || unit == u16::from(b'?')).then_some(byte)
-            }
             Ctype::CodePage(cp) => match unicode::wide_to_multibyte(cp, 0, &[unit], None) {
                 Ok((bytes, false)) => bytes.first().copied(),
                 _ => None,
             },
+        }
+    }
+
+    /// Narrow text in the locale as wide (mbstowcs); Err with the units
+    /// of the characters before the first that does not convert (EILSEQ:
+    /// only UTF-8 has bytes that do not, a bad or cut-short sequence).
+    pub fn widen(self, bytes: &[u8]) -> Result<Vec<u16>, Vec<u16>> {
+        let mut units = Vec::with_capacity(bytes.len());
+        let mut at = 0;
+        while at < bytes.len() {
+            let Some((c, length)) = self.character(&bytes[at..]) else { return Err(units) };
+            let mut buffer = [0; 2];
+            units.extend_from_slice(c.encode_utf16(&mut buffer));
+            at += length;
+        }
+        Ok(units)
+    }
+
+    /// The first character of `bytes` (not empty) and how many bytes it
+    /// takes (mbtowc); None: they are no character, or only the start of
+    /// one.
+    pub fn character(self, bytes: &[u8]) -> Option<(char, usize)> {
+        let &first = bytes.first()?;
+        match self {
+            Ctype::C => Some((char::from(first), 1)),
+            Ctype::CodePage(cp) => Some((char::from_u32(u32::from(unicode::cp_unit(cp, first)))?, 1)),
+            Ctype::Utf8 => {
+                let length = match first {
+                    0x00..=0x7F => 1,
+                    0xC2..=0xDF => 2,
+                    0xE0..=0xEF => 3,
+                    0xF0..=0xF4 => 4,
+                    _ => return None,
+                };
+                // (from_utf8 refuses overlong forms, surrogates and what
+                // is past U+10FFFF.)
+                let text = core::str::from_utf8(bytes.get(..length)?).ok()?;
+                Some((text.chars().next()?, length))
+            }
         }
     }
 
@@ -92,15 +132,15 @@ impl Default for Locales {
 }
 
 /// Languages setlocale knows by their English names, their countries,
-/// their ISO codes and their ANSI code pages.
+/// their ISO codes and their LANGIDs (which give their code pages).
 const LANGUAGES: &[(&str, &str, &str, u32)] = &[
-    ("English", "United States", "en-US", 1252),
-    ("Polish", "Poland", "pl-PL", 1250),
-    ("Russian", "Russia", "ru-RU", 1251),
-    ("German", "Germany", "de-DE", 1252),
-    ("French", "France", "fr-FR", 1252),
-    ("Czech", "Czechia", "cs-CZ", 1250),
-    ("Ukrainian", "Ukraine", "uk-UA", 1251),
+    ("English", "United States", "en-US", 0x0409),
+    ("Polish", "Poland", "pl-PL", 0x0415),
+    ("Russian", "Russia", "ru-RU", 0x0419),
+    ("German", "Germany", "de-DE", 0x0407),
+    ("French", "France", "fr-FR", 0x040C),
+    ("Czech", "Czechia", "cs-CZ", 0x0405),
+    ("Ukrainian", "Ukraine", "uk-UA", 0x0422),
 ];
 
 /// A locale name as setlocale takes it: the name it gives back and how
@@ -114,7 +154,7 @@ pub fn parse(name: &str) -> Option<(String, Ctype)> {
         None => (name, None),
     };
     // (The user's language for "" and ".ACP": English (United States).)
-    let (english, country, _, default) = if language.is_empty() {
+    let (english, country, _, langid) = if language.is_empty() {
         LANGUAGES[0]
     } else {
         let lower = language.to_ascii_lowercase();
@@ -128,17 +168,13 @@ pub fn parse(name: &str) -> Option<(String, Ctype)> {
         *found
     };
     let ctype = match code_page.map(str::to_ascii_lowercase).as_deref() {
-        None | Some("acp") => Ctype::CodePage(default),
-        Some("ocp") => Ctype::CodePage(match default {
-            1250 => 852,
-            1251 => 866,
-            _ => 437,
-        }),
+        None | Some("acp") => Ctype::CodePage(unicode::code_page_of_language(langid)),
+        Some("ocp") => Ctype::CodePage(unicode::oem_code_page_of_language(langid)),
         Some("utf8" | "utf-8") => Ctype::Utf8,
         Some(number) => Ctype::CodePage(number.parse().ok()?),
     };
     match ctype {
-        Ctype::CodePage(1250 | 1251 | 1252 | 437 | 850) | Ctype::Utf8 => {}
+        Ctype::CodePage(1250 | 1251 | 1252 | 437 | 850 | 852 | 866) | Ctype::Utf8 => {}
         _ => return None,
     }
     let suffix = match ctype {
@@ -248,6 +284,24 @@ mod tests {
         assert_eq!(acp.max_bytes(), 1);
     }
 
+    /// #785: narrow to wide in the locale.
+    #[test]
+    fn narrow_text_widens_in_the_locale() {
+        // "C": the byte's own number, not Windows-1252's euro.
+        assert_eq!(Ctype::C.widen(b"a\x80\xE9"), Ok(vec![0x61, 0x80, 0xE9]));
+        assert_eq!(Ctype::CodePage(1252).widen(b"\x80"), Ok(vec![0x20AC]));
+        assert_eq!(Ctype::CodePage(1250).widen(b"\xB3"), Ok(vec![0x0142]));
+        assert_eq!(Ctype::CodePage(437).widen(b"\x82\xC9"), Ok(vec![0x00E9, 0x2554]));
+        assert_eq!(Ctype::Utf8.widen("ż😀".as_bytes()), Ok(wide("ż😀")));
+        // A stray continuation byte, a sequence cut short, an overlong one.
+        assert_eq!(Ctype::Utf8.widen(b"a\x80"), Err(vec![0x61]));
+        assert_eq!(Ctype::Utf8.widen(b"\xC5"), Err(vec![]));
+        assert_eq!(Ctype::Utf8.widen(b"\xC0\xAF"), Err(vec![]));
+        assert_eq!(Ctype::Utf8.character("żx".as_bytes()), Some(('ż', 2)));
+        assert_eq!(Ctype::C.character(b"\xFF"), Some(('\u{FF}', 1)));
+        assert_eq!(Ctype::Utf8.character(b""), None);
+    }
+
     #[test]
     fn setlocale_names_as_the_microsoft_run_time_gives_them() {
         let mut l = Locales::default();
@@ -259,6 +313,12 @@ mod tests {
         assert_eq!(l.set(0, Some(".1250")).as_deref(), Some("English_United States.1250"));
         assert_eq!(l.ctype(), Ctype::CodePage(1250));
         assert_eq!(l.set(0, Some(".OCP")).as_deref(), Some("English_United States.437"));
+        // The OEM code page of the language (#787).
+        assert_eq!(l.set(0, Some("Polish.OCP")).as_deref(), Some("Polish_Poland.852"));
+        assert_eq!(l.ctype(), Ctype::CodePage(852));
+        assert_eq!(l.set(0, Some("Russian.OCP")).as_deref(), Some("Russian_Russia.866"));
+        assert_eq!(l.set(0, Some("German.OCP")).as_deref(), Some("German_Germany.850"));
+        assert_eq!(l.set(0, Some(".850")).as_deref(), Some("English_United States.850"));
         assert_eq!(l.set(0, Some(".UTF8")).as_deref(), Some("English_United States.utf8"));
         assert_eq!(l.ctype(), Ctype::Utf8);
         assert_eq!(l.set(0, Some("Polish")).as_deref(), Some("Polish_Poland.1250"));
