@@ -831,6 +831,480 @@ static void second(HFONT tahoma, HFONT dejavu, HFONT system_font, HFONT carlito)
     }
 }
 
+/* The third round (#853, #850, #852, #851, #849, #833): kerning across a
+ * hidden prefix, the edges inside clusters, raster fonts in
+ * GetCharacterPlacementW, items around digits, and kashida. */
+static void diff(const char *what, SHOT a, SHOT b) {
+    printf(" %s %s", what, a.hash == b.hash ? "same" : "differs");
+}
+
+static void kern(const char *face_name) {
+    static const WCHAR *texts[] = {L"File", L"AV", L"office", L"&File", L"F&ile", L"&AV", L"A&V", L"o&ffice", L"of&fice", L"Fi&le", L"&&File", L"T&o", L"&To"};
+    for (int k = 0; k < 13; k++) {
+        WCHAR plain[16];
+        int n = lstrlenW(texts[k]), m = 0, amp = -1, fit_n = 0, ext[16], widths[16];
+        SIZE size;
+        RECT r = {10, 4, 400, 44}, rc = {10, 4, 400, 44}, rn = {10, 4, 400, 44};
+        for (int i = 0; i < n; i++)
+            if (texts[k][i] == '&' && amp < 0 && texts[k][i + 1] != '&')
+                amp = i;
+            else if (texts[k][i] == '&' && texts[k][i + 1] == '&')
+                plain[m++] = texts[k][i++];
+            else
+                plain[m++] = texts[k][i];
+        UINT flags = DT_SINGLELINE | DT_NOCLIP;
+        GetTextExtentExPointW(dc, plain, m, 10000, &fit_n, ext, &size);
+        DrawTextW(dc, texts[k], n, &rc, flags | DT_CALCRECT);
+        DrawTextW(dc, plain, m, &rn, flags | DT_CALCRECT | DT_NOPREFIX);
+        printf("kern %s (", face_name);
+        hex(texts[k], n);
+        printf("): extents");
+        for (int i = 0; i < m; i++)
+            printf(" %d", ext[i]);
+        printf(", DT_CALCRECT %ld, of the plain text with DT_NOPREFIX %ld;", rc.right - rc.left, rn.right - rn.left);
+        clear();
+        TextOutW(dc, 10, 4, plain, m);
+        SHOT t = shot();
+        clear();
+        DrawTextW(dc, plain, m, &r, flags | DT_NOPREFIX);
+        SHOT np = shot();
+        clear();
+        DrawTextW(dc, texts[k], n, &r, flags | DT_HIDEPREFIX);
+        SHOT hide = shot();
+        clear();
+        DrawTextW(dc, texts[k], n, &r, flags);
+        SHOT d = shot();
+        printf(" ink: TextOutW %d..%d, DrawTextW(DT_NOPREFIX) %d..%d, DrawTextW %d..%d;", t.left, t.right, np.left, np.right, d.left, d.right);
+        diff("DT_NOPREFIX/TextOutW", np, t);
+        diff("DT_HIDEPREFIX/TextOutW", hide, t);
+        diff("DT_HIDEPREFIX/DT_NOPREFIX", hide, np);
+        diff("DrawTextW/TextOutW", d, t);
+        /* DrawTextW against TextOutW of the plain text: what changed. */
+        clear();
+        TextOutW(dc, 10, 4, plain, m);
+        keep();
+        clear();
+        DrawTextW(dc, texts[k], n, &r, flags);
+        printf("; DrawTextW against TextOutW: ");
+        print_changed();
+        clear();
+        DrawTextW(dc, texts[k], n, &r, flags | DT_PREFIXONLY);
+        SHOT only = shot();
+        printf("; DT_PREFIXONLY ink %d..%d rows %d..%d", only.left, only.right, only.top, only.bottom);
+        for (int mode = 0; mode < 4; mode++) {
+            static const DWORD modes[] = {0, SSA_HOTKEY, SSA_HIDEHOTKEY, SSA_HOTKEYONLY};
+            static const char *names[] = {"plain", "SSA_HOTKEY", "SSA_HIDEHOTKEY", "SSA_HOTKEYONLY"};
+            SCRIPT_STRING_ANALYSIS ssa = 0;
+            const WCHAR *s = mode ? texts[k] : plain;
+            int len = mode ? n : m;
+            if (ScriptStringAnalyse(dc, s, len, 64, -1, SSA_GLYPHS | SSA_FALLBACK | modes[mode], 0, 0, 0, 0, 0, 0, &ssa) != S_OK)
+                continue;
+            ScriptStringGetLogicalWidths(ssa, widths);
+            printf("; %s: size %ld widths", names[mode], ScriptString_pSize(ssa)->cx);
+            for (int i = 0; i < len; i++)
+                printf(" %d", widths[i]);
+            clear();
+            ScriptStringOut(ssa, 10, 4, 0, 0, 0, 0, FALSE);
+            SHOT u = shot();
+            printf(" ink %d..%d", u.left, u.right);
+            diff("/TextOutW", u, t);
+            diff("/DrawTextW", u, d);
+            ScriptStringFree(&ssa);
+        }
+        printf("\n");
+    }
+}
+
+/* The edges of characters inside clusters, by ScriptStringCPtoX and by
+ * ScriptCPtoX, and their logical widths. */
+static void edges(const char *face_name) {
+    static const WCHAR *texts[] = {L"\x0628\x064e\x0628", L"\x05e9\x05bc\x05dc", L"\x0628\x064e\x0651\x0628", L"x\x0301" L"b", L"a\x0301" L"b", L"\x0644\x064e\x0627", L"\x0633\x0644\x0627\x0645",
+                                   L"\x0e01\x0e34\x0e48\x0e01", L"\x05e9\x05bc\x05b8\x05dc", L"office", L"\x0915\x094d\x0937", L"e\x0301\x0301", L"\x0644\x0627\x064e", L"\x05d1\x05bc", L"\x0628\x064e"};
+    static const char *names[] = {"beh fatha beh", "shin dagesh lamed", "beh fatha shadda beh", "x acute b", "a acute b", "lam fatha alef", "salam", "ko kai i mai-ek ko kai", "shin dagesh qamats lamed",
+                                  "office", "ksha", "e acute acute", "lam alef fatha", "bet dagesh", "beh fatha"};
+    for (int k = 0; k < 15; k++) {
+        const WCHAR *s = texts[k];
+        int n = lstrlenW(s), count = 0, widths[32];
+        SCRIPT_ITEM items[16];
+        SCRIPT_CONTROL control = {0};
+        SCRIPT_STATE state = {0};
+        SCRIPT_CACHE sc = 0;
+        SCRIPT_STRING_ANALYSIS ssa = 0;
+        if (ScriptStringAnalyse(dc, s, n, 64, -1, SSA_GLYPHS | SSA_FALLBACK, 0, &control, &state, 0, 0, 0, &ssa) == S_OK) {
+            printf("edges %s %s: size %ld ScriptStringCPtoX", face_name, names[k], ScriptString_pSize(ssa)->cx);
+            for (int i = 0; i < n; i++) {
+                int x0 = -1, x1 = -1;
+                ScriptStringCPtoX(ssa, i, FALSE, &x0);
+                ScriptStringCPtoX(ssa, i, TRUE, &x1);
+                printf(" %d..%d", x0, x1);
+            }
+            ScriptStringGetLogicalWidths(ssa, widths);
+            printf(" logical widths");
+            for (int i = 0; i < n; i++)
+                printf(" %d", widths[i]);
+            printf(" XtoCP");
+            for (int x = -1; x <= ScriptString_pSize(ssa)->cx; x++) {
+                int cp = -9, trailing = -9;
+                ScriptStringXtoCP(ssa, x, &cp, &trailing);
+                printf(" %d/%d", cp, trailing);
+            }
+            printf("\n");
+            ScriptStringFree(&ssa);
+        }
+        ScriptItemize(s, n, 15, &control, &state, items, &count);
+        for (int i = 0; i < count; i++) {
+            int start = items[i].iCharPos, len = items[i + 1].iCharPos - start, ng = 0, adv[32];
+            WORD glyphs[32], clusters[32];
+            SCRIPT_VISATTR va[32];
+            GOFFSET off[32];
+            ABC abc;
+            if (FAILED(ScriptShape(dc, &sc, s + start, len, 32, &items[i].a, glyphs, clusters, va, &ng)))
+                continue;
+            ScriptPlace(dc, &sc, glyphs, ng, va, &items[i].a, adv, off, &abc);
+            printf("edges %s %s item %d script %d rtl %d: glyphs", face_name, names[k], i, items[i].a.eScript, items[i].a.fRTL);
+            for (int g = 0; g < ng; g++)
+                printf(" %u", glyphs[g]);
+            printf(" clusters");
+            for (int c = 0; c < len; c++)
+                printf(" %u", clusters[c]);
+            printf(" advances");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", adv[g]);
+            printf(" clusterstart");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].fClusterStart);
+            printf(" diacritic");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].fDiacritic);
+            printf(" zerowidth");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].fZeroWidth);
+            printf(" ScriptCPtoX");
+            for (int c = 0; c < len; c++) {
+                int x0 = -1, x1 = -1;
+                ScriptCPtoX(c, FALSE, len, ng, clusters, va, adv, &items[i].a, &x0);
+                ScriptCPtoX(c, TRUE, len, ng, clusters, va, adv, &items[i].a, &x1);
+                printf(" %d..%d", x0, x1);
+            }
+            ScriptGetLogicalWidths(&items[i].a, len, ng, adv, clusters, va, widths);
+            printf(" ScriptGetLogicalWidths");
+            for (int c = 0; c < len; c++)
+                printf(" %d", widths[c]);
+            printf(" ScriptXtoCP");
+            for (int x = -1; x <= abc.abcA + (int)abc.abcB + abc.abcC; x++) {
+                int cp = -9, trailing = -9;
+                ScriptXtoCP(x, len, ng, clusters, va, adv, &items[i].a, &cp, &trailing);
+                printf(" %d/%d", cp, trailing);
+            }
+            SCRIPT_LOGATTR la[32];
+            ScriptBreak(s + start, len, &items[i].a, la);
+            printf(" char stops");
+            for (int c = 0; c < len; c++)
+                printf(" %d", la[c].fCharStop);
+            printf("\n");
+        }
+        ScriptFreeCache(&sc);
+    }
+    /* A prefix inside a cluster. */
+    static const WCHAR *pre[] = {L"&\x0644\x0627", L"\x0644&\x0627", L"\x0633\x0644&\x0627\x0645", L"&\x05e9\x05bc\x05dc", L"\x05e9&\x05bc\x05dc", L"o&ffice", L"of&fice", L"off&ice", L"&\x0628\x064e\x0628",
+                                 L"\x0628&\x064e\x0628", L"\x0628\x064e&\x0628", L"&x\x0301", L"\x0633&\x0644\x0627\x0645", L"&\x0633\x0644\x0627\x0645", L"\x0633\x0644\x0627&\x0645"};
+    static const char *pre_names[] = {"&lam alef", "lam &alef", "seen lam &alef meem", "&shin dagesh lamed", "shin &dagesh lamed", "o&ffice", "of&fice", "off&ice", "&beh fatha beh", "beh &fatha beh",
+                                      "beh fatha &beh", "&x acute", "s&alam", "&salam", "sala&m"};
+    for (int k = 0; k < 15; k++) {
+        WCHAR plain[16];
+        int n = lstrlenW(pre[k]), m = 0, amp = 0, widths[16];
+        RECT r = {10, 4, 400, 44};
+        for (int i = 0; i < n; i++)
+            if (pre[k][i] == '&')
+                amp = i;
+            else
+                plain[m++] = pre[k][i];
+        clear();
+        DrawTextW(dc, plain, m, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+        keep();
+        clear();
+        DrawTextW(dc, pre[k], n, &r, DT_SINGLELINE | DT_NOCLIP);
+        SHOT drawn = shot();
+        printf("prefix %s %s: extent %d, DrawTextW against DT_NOPREFIX: ", face_name, pre_names[k], extent(plain, m));
+        print_changed();
+        SCRIPT_STRING_ANALYSIS ssa = 0;
+        if (ScriptStringAnalyse(dc, pre[k], n, 64, -1, SSA_GLYPHS | SSA_FALLBACK | SSA_HOTKEY, 0, 0, 0, 0, 0, 0, &ssa) == S_OK) {
+            printf("; SSA_HOTKEY size %ld CPtoX", ScriptString_pSize(ssa)->cx);
+            for (int i = 0; i < n; i++) {
+                int x0 = -1, x1 = -1;
+                ScriptStringCPtoX(ssa, i, FALSE, &x0);
+                ScriptStringCPtoX(ssa, i, TRUE, &x1);
+                printf(" %d..%d", x0, x1);
+            }
+            ScriptStringGetLogicalWidths(ssa, widths);
+            printf(" widths");
+            for (int i = 0; i < n; i++)
+                printf(" %d", widths[i]);
+            clear();
+            ScriptStringOut(ssa, 10, 4, 0, 0, 0, 0, FALSE);
+            SHOT u = shot();
+            printf(", ScriptStringOut %s DrawTextW's pixels (prefix at %d)", u.hash == drawn.hash ? "draws" : "does not draw", amp);
+            ScriptStringFree(&ssa);
+        }
+        printf("\n");
+    }
+}
+
+static void gcp_wide(const char *what, const WCHAR *s, int n, int max, DWORD flags) {
+    WCHAR out[96], glyphs[96];
+    UINT order[96];
+    int dx[96], carets[96];
+    char classes[96];
+    GCP_RESULTSW r = {sizeof r, out, order, dx, carets, classes, glyphs, 96, 0};
+    memset(out, 0, sizeof out);
+    memset(glyphs, 0, sizeof glyphs);
+    memset(order, 0xEE, sizeof order);
+    memset(dx, 0xEE, sizeof dx);
+    memset(carets, 0xEE, sizeof carets);
+    memset(classes, 0, sizeof classes);
+    DWORD placed = GetCharacterPlacementW(dc, s, n, max, &r, flags);
+    printf("gcp %s: flags %06lx max %d: ret %08lx nGlyphs %u nMaxFit %d order", what, flags, max, placed, r.nGlyphs, r.nMaxFit);
+    for (int i = 0; i < n; i++)
+        printf(" %d", (int)order[i]);
+    printf(" dx");
+    for (UINT g = 0; g < r.nGlyphs && g < 96; g++)
+        printf(" %d", dx[g]);
+    printf(" carets");
+    for (int i = 0; i < n; i++)
+        printf(" %d", carets[i]);
+    printf(" classes");
+    for (int i = 0; i < n; i++)
+        printf(" %d", (unsigned char)classes[i]);
+    printf(" glyphs");
+    for (UINT g = 0; g < r.nGlyphs && g < 96; g++)
+        printf(" %u", glyphs[g]);
+    printf(" out");
+    for (int i = 0; i < n; i++)
+        printf(" %04x", out[i]);
+    /* Drawn by its glyphs against TextOutW of the text. */
+    if (r.nGlyphs && r.nGlyphs < 96 && (flags & GCP_REORDER)) {
+        clear();
+        ExtTextOutW(dc, 10, 4, ETO_GLYPH_INDEX, 0, glyphs, r.nGlyphs, dx);
+        SHOT a = shot();
+        printf(" ink of the glyphs %d..%d", a.left, a.right);
+    }
+    printf("\n");
+}
+
+static void kashida(const char *face_name, int full) {
+    static const WCHAR *words[] = {L"\x0633\x0644\x0627\x0645", L"\x0639\x0644\x064a\x0643\x0645", L"\x0645\x062d\x0645\x062f", L"\x0643\x062a\x0627\x0628", L"\x0628\x064a\x062a", L"\x0628\x064a\x0631",
+                                   L"\x0628\x0631", L"\x0645\x062f\x0631\x0633\x0629", L"\x0627\x0644\x0644\x0647", L"\x0634\x0645\x0633", L"\x0635\x0628\x0627\x062d", L"\x0641\x064a",
+                                   L"\x0639\x0644\x0649", L"\x062f\x0627\x0631", L"\x0645\x0646", L"\x0643\x0644", L"\x0647\x0630\x0647", L"\x0637\x0627\x0644\x0628", L"\x0642\x0644\x0645",
+                                   L"\x0646\x0648\x0631", L"\x0645\x0639", L"\x062d\x0642", L"\x0628\x0640\x062a", L"\x0645\x0633\x0644\x0645", L"\x062e\x0628\x0632", L"\x062a\x0645\x0631",
+                                   L"\x064a\x0648\x0645", L"\x0644\x0627", L"\x0643\x0644\x0627\x0645", L"\x0628\x0628", L"\x0628\x0628\x0628", L"\x0628\x0628\x0628\x0628", L"\x0628\x0628\x0628\x0628\x0628",
+                                   L"\x0633\x0633\x0633", L"\x0628\x0633\x0628", L"\x0628\x0647", L"\x0628\x0627", L"\x0628\x062f", L"\x0628\x0643", L"\x0628\x0644", L"\x0628\x0648", L"\x0628\x0639",
+                                   L"\x0628\x0629", L"\x0628\x0649", L"\x0628\x064a", L"\x0628\x0637", L"\x0628\x0628\x064a", L"\x0628\x0628\x0631", L"\x0633\x0628\x0631", L"\x0635\x0628",
+                                   L"\x0628\x0635\x0628", L"\x0628\x064e\x0628\x064e\x0628", L"\x0633\x0644\x0627\x0645 \x0639\x0644\x064a\x0643\x0645", L"\x0645\x0646 \x062f\x0627\x0631", L"\x062f\x0627\x0631 \x062f\x0648\x0631",
+                                   L"\x0643\x062a\x0627\x0628 \x0645\x062d\x0645\x062f \x062c\x0645\x064a\x0644", L"\x0628\x0628 \x0628\x0628 \x0628\x0628", L"ab \x0628\x0628\x0628 cd", L"\x0628\x0628\x0628 12 \x0628\x0628\x0628",
+                                   L" \x0628\x0628\x0628 ", L"\x0628\x0633\x0645 \x0627\x0644\x0644\x0647 \x0627\x0644\x0631\x062d\x0645\x0646 \x0627\x0644\x0631\x062d\x064a\x0645"};
+    int count_words = sizeof words / sizeof words[0];
+    for (int k = 0; k < count_words; k++) {
+        const WCHAR *s = words[k];
+        int n = lstrlenW(s), count = 0, natural = extent(s, n);
+        SCRIPT_ITEM items[16];
+        SCRIPT_CONTROL control = {0};
+        SCRIPT_STATE state = {0};
+        SCRIPT_CACHE sc = 0;
+        if (!full && k != 0 && k != 1 && k != 52 && k != 55)
+            continue;
+        ScriptItemize(s, n, 15, &control, &state, items, &count);
+        for (int i = 0; i < count; i++) {
+            int start = items[i].iCharPos, len = items[i + 1].iCharPos - start, ng = 0, adv[64], out[64];
+            WORD glyphs[64], clusters[64];
+            SCRIPT_VISATTR va[64];
+            GOFFSET off[64];
+            ABC abc;
+            if (FAILED(ScriptShape(dc, &sc, s + start, len, 64, &items[i].a, glyphs, clusters, va, &ng)))
+                continue;
+            ScriptPlace(dc, &sc, glyphs, ng, va, &items[i].a, adv, off, &abc);
+            printf("kashida %s (", face_name);
+            hex(s, n);
+            printf(") item %d rtl %d: glyphs", i, items[i].a.fRTL);
+            for (int g = 0; g < ng; g++)
+                printf(" %u", glyphs[g]);
+            printf(" clusters");
+            for (int c = 0; c < len; c++)
+                printf(" %u", clusters[c]);
+            printf(" uJustification");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].uJustification);
+            printf(" advances");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", adv[g]);
+            static const int tries[][2] = {{13, 1}, {40, 1}, {3, 1}, {1, 1}, {100, 1}, {13, 7}, {13, 13}, {13, 14}, {40, 20}, {40, 21}, {13, 0}, {40, 0}, {13, -1}};
+            for (int t = 0; t < 13; t++) {
+                HRESULT hr = ScriptJustify(va, adv, ng, tries[t][0], tries[t][1], out);
+                printf("; ScriptJustify(%d, min %d) hr=%08lx", tries[t][0], tries[t][1], hr);
+                for (int g = 0; g < ng; g++)
+                    printf(" %d", out[g] - adv[g]);
+            }
+            printf("\n");
+        }
+        ScriptFreeCache(&sc);
+        static const int more[] = {13, 14, 40, 5, 100, 1, 7};
+        for (int pass = 0; pass < 7; pass++) {
+            SCRIPT_STRING_ANALYSIS ssa = 0;
+            int want = natural + more[pass], widths[64] = {0};
+            if (ScriptStringAnalyse(dc, s, n, 96, -1, SSA_GLYPHS | SSA_FIT | SSA_FALLBACK, want, &control, &state, 0, 0, 0, &ssa) != S_OK)
+                continue;
+            ScriptStringGetLogicalWidths(ssa, widths);
+            printf("kashida %s (", face_name);
+            hex(s, n);
+            printf("): natural %d SSA_FIT +%d: logical widths", natural, more[pass]);
+            for (int i = 0; i < n; i++)
+                printf(" %d", widths[i]);
+            clear();
+            ScriptStringOut(ssa, 10, 4, 0, 0, 0, 0, FALSE);
+            SHOT a = shot();
+            printf(" ink %d..%d hash %08x\n", a.left, a.right, a.hash);
+            ScriptStringFree(&ssa);
+        }
+        char what[160], *p = what;
+        p += sprintf(p, "%s (", face_name);
+        for (int i = 0; i < n; i++)
+            p += sprintf(p, "%s%04x", i ? " " : "", s[i]);
+        static const int gmore[] = {13, 40, 3, 100};
+        for (int pass = 0; pass < 4; pass++) {
+            sprintf(p, ") JUSTIFY KASHIDA +%d", gmore[pass]);
+            gcp_wide(what, s, n, natural + gmore[pass], GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE | GCP_JUSTIFY | GCP_KASHIDA | GCP_MAXEXTENT);
+        }
+        sprintf(p, ") JUSTIFY +40");
+        gcp_wide(what, s, n, natural + 40, GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE | GCP_JUSTIFY | GCP_MAXEXTENT);
+        sprintf(p, ") JUSTIFY KASHIDA +40 without GLYPHSHAPE");
+        gcp_wide(what, s, n, natural + 40, GCP_REORDER | GCP_JUSTIFY | GCP_KASHIDA | GCP_MAXEXTENT);
+        sprintf(p, ") JUSTIFY KASHIDA -5");
+        gcp_wide(what, s, n, natural - 5, GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE | GCP_JUSTIFY | GCP_KASHIDA | GCP_MAXEXTENT);
+        sprintf(p, ") plain");
+        gcp_wide(what, s, n, 0, GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE);
+        /* The same picture? TextOutW with SetTextJustification. */
+        clear();
+        TextOutW(dc, 10, 4, s, n);
+        SHOT plain = shot();
+        printf("kashida %s (", face_name);
+        hex(s, n);
+        printf("): TextOutW ink %d..%d hash %08x\n", plain.left, plain.right, plain.hash);
+    }
+    /* Each letter alone, first, in the middle and last (beside behs). */
+    if (!full)
+        return;
+    for (WCHAR c = 0x0621; c <= 0x06d5; c++) {
+        if (c >= 0x063b && c <= 0x063f)
+            continue;
+        if (c >= 0x064b && c <= 0x0670)
+            continue;
+        if (c > 0x064a && c != 0x0671 && c != 0x067e && c != 0x0686 && c != 0x0698 && c != 0x06a9 && c != 0x06af && c != 0x06cc && c != 0x06c1 && c != 0x06d2 && c != 0x06d5 && c != 0x0679 && c != 0x0688 &&
+            c != 0x0691 && c != 0x06ba && c != 0x06be)
+            continue;
+        WCHAR forms[5][4] = {{c, 0}, {c, 0x0628, 0}, {0x0628, c, 0x0628, 0}, {0x0628, c, 0}, {0x0644, c, 0}};
+        printf("letter %s %04x:", face_name, c);
+        for (int f = 0; f < 5; f++) {
+            SCRIPT_ITEM items[8];
+            int count = 0, n = lstrlenW(forms[f]), ng = 0;
+            WORD glyphs[16], clusters[16];
+            SCRIPT_VISATTR va[16];
+            SCRIPT_CACHE sc = 0;
+            ScriptItemize(forms[f], n, 7, 0, 0, items, &count);
+            static const char *fn[] = {"alone", "first", "middle", "last", "after lam"};
+            printf(" %s", fn[f]);
+            if (count != 1 || FAILED(ScriptShape(dc, &sc, forms[f], n, 16, &items[0].a, glyphs, clusters, va, &ng))) {
+                printf(" (%d items)", count);
+                ScriptFreeCache(&sc);
+                continue;
+            }
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].uJustification);
+            printf(" (clusters");
+            for (int i = 0; i < n; i++)
+                printf(" %u", clusters[i]);
+            printf(")");
+            ScriptFreeCache(&sc);
+        }
+        printf("\n");
+    }
+}
+
+static void items_with(const char *what, const WCHAR *s, int level, int digit_substitute, int numeric_override, int with_control) {
+    SCRIPT_CONTROL control = {0};
+    SCRIPT_STATE state = {0};
+    SCRIPT_ITEM items[32];
+    int count = 0;
+    state.uBidiLevel = level;
+    state.fDigitSubstitute = digit_substitute;
+    control.fNumericOverride = numeric_override;
+    if (digit_substitute)
+        control.uDefaultLanguage = MAKELANGID(LANG_ARABIC, SUBLANG_ARABIC_EGYPT);
+    HRESULT hr = ScriptItemize(s, lstrlenW(s), 31, with_control ? &control : 0, with_control ? &state : 0, items, &count);
+    printf("items3 %s (", what);
+    hex(s, lstrlenW(s));
+    printf(") %s level %d substitute %d numericoverride %d: hr=%08lx", with_control ? "control" : "no control", level, digit_substitute, numeric_override, hr);
+    for (int i = 0; i < count; i++)
+        printf(" [%d script %d level %d rtl %d layoutrtl %d override %d digits %d]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel, items[i].a.fRTL, items[i].a.fLayoutRTL,
+               items[i].a.s.fOverrideDirection, items[i].a.s.fDigitSubstitute);
+    printf("\n");
+}
+
+static void third(HFONT tahoma, HFONT dejavu, HFONT system_font, HFONT carlito) {
+    struct { HFONT f; const char *name; } fonts[] = {{dejavu, "DejaVu Sans"}, {tahoma, "Tahoma"}, {carlito, "Carlito"}, {system_font, "System"}};
+    for (int f = 0; f < 4; f++) {
+        SelectObject(dc, fonts[f].f);
+        kern(fonts[f].name);
+        if (f != 2)
+            edges(fonts[f].name);
+        if (f < 2)
+            kashida(fonts[f].name, 1);
+        if (f == 3)
+            kashida(fonts[f].name, 0);
+    }
+    /* A raster font in GetCharacterPlacementW. */
+    SelectObject(dc, system_font);
+    {
+        static const WCHAR *texts[] = {L"abc", L"ab \x05e9\x05dc\x05d5\x05dd cd", L"\x05e9\x05dc\x05d5\x05dd", L"a\x0301" L"b", L"a\x0e01\x0e34" L"b", L"\x05e9\x05dc 12", L"a\x0416" L"b", L"a\x200f" L"b",
+                                       L"ab \x0633\x0644\x0627\x0645 cd", L"a\x00e9\x0142" L"b"};
+        static const char *names[] = {"abc", "ab shalom cd", "shalom", "a acute b", "a ko-kai i b", "shin lamed 12", "a zhe b", "a RLM b", "ab salam cd", "a e-acute l-stroke b"};
+        for (int k = 0; k < 10; k++) {
+            char what[96];
+            int n = lstrlenW(texts[k]);
+            WORD idx[16];
+            GetGlyphIndicesW(dc, texts[k], n, idx, GGI_MARK_NONEXISTING_GLYPHS);
+            printf("gcp System %s: extent %d, GetGlyphIndices", names[k], extent(texts[k], n));
+            for (int i = 0; i < n; i++)
+                printf(" %u", idx[i]);
+            printf("\n");
+            sprintf(what, "System %s plain", names[k]);
+            gcp_wide(what, texts[k], n, 0, 0);
+            sprintf(what, "System %s REORDER", names[k]);
+            gcp_wide(what, texts[k], n, 0, GCP_REORDER);
+            sprintf(what, "System %s REORDER GLYPHSHAPE", names[k]);
+            gcp_wide(what, texts[k], n, 0, GCP_REORDER | GCP_GLYPHSHAPE);
+            sprintf(what, "System %s JUSTIFY +40", names[k]);
+            gcp_wide(what, texts[k], n, extent(texts[k], n) + 40, GCP_REORDER | GCP_JUSTIFY | GCP_MAXEXTENT);
+            sprintf(what, "System %s MAXEXTENT -5", names[k]);
+            gcp_wide(what, texts[k], n, extent(texts[k], n) - 5, GCP_REORDER | GCP_MAXEXTENT);
+        }
+    }
+    /* Items around digits and the Arabic letter mark. */
+    static const WCHAR *digit_texts[] = {L"abc 123", L"123", L"123 abc", L"abc 123 def", L"\x05d0 123", L"\x05d0 12", L"12 \x05d0", L"\x05d0 12 \x05d1", L"a 12", L"12$", L"$12", L"12 34", L"a 12$", L"12.5",
+                                         L"12%", L"\x05d0 12$", L"\x05d0" L"12", L"12", L"1", L"\x05d0\x061c" L"12", L"\x061c", L"\x0633\x061c", L"a\x061c" L"b", L"\x0633 12", L"\x0633" L"12", L"12 \x0633",
+                                         L"\x05d0\x2067" L"1\x2069\x05d1", L"\x05d0\x2067" L"12 a\x2069\x05d1", L"\x2067" L"12\x2069", L"a\x2067" L"12\x2069" L"b", L"\x05d0 12 34 \x05d1", L"\x05d0 1+2 \x05d1",
+                                         L"\x05d0 12,5 \x05d1", L"12 a", L"12 \x05d0 34", L"\x0661\x0662", L"a \x0661\x0662", L"\x05d0 \x0661\x0662", L"12-34", L"(12)"};
+    static const char *digit_names[] = {"abc 123", "123", "123 abc", "abc 123 def", "alef 123", "alef 12", "12 alef", "alef 12 bet", "a 12", "12$", "$12", "12 34", "a 12$", "12.5", "12%", "alef 12$", "alef12",
+                                        "12", "1", "alef ALM 12", "ALM", "seen ALM", "a ALM b", "seen 12", "seen12", "12 seen", "alef RLI 1 PDI bet", "alef RLI 12 a PDI bet", "RLI 12 PDI", "a RLI 12 PDI b",
+                                        "alef 12 34 bet", "alef 1+2 bet", "alef 12,5 bet", "12 a", "12 alef 34", "arabic 12", "a arabic 12", "alef arabic 12", "12-34", "(12)"};
+    for (int k = 0; k < 40; k++) {
+        items_with(digit_names[k], digit_texts[k], 0, 0, 0, 0);
+        for (int level = 0; level < 2; level++) {
+            items_with(digit_names[k], digit_texts[k], level, 0, 0, 1);
+            items_with(digit_names[k], digit_texts[k], level, 1, 0, 1);
+            items_with(digit_names[k], digit_texts[k], level, 0, 1, 1);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     static const char *files[] = {"DejaVuSans.ttf", "Carlito-Regular.ttf", "Caladea-Regular.ttf", "LiberationSans-Regular.ttf"};
     OSVERSIONINFOW version = {sizeof version};
@@ -914,5 +1388,6 @@ int main(int argc, char **argv) {
     }
     misc(dejavu, tahoma, caladea, carlito, liberation, verdana);
     second(tahoma, dejavu, system_font, carlito);
+    third(tahoma, dejavu, system_font, carlito);
     return 0;
 }
