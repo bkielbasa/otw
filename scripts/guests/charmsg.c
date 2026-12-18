@@ -16,7 +16,11 @@
  * It writes a line for each: "ROUND get X" (the MSG's wParam, in hex, as
  * the loop got it) and "ROUND procA X" or "ROUND procW X" (the wParam the
  * window procedure got); for the posted ones "postA-getW X" and
- * "postW-peekA X". At the end "done". */
+ * "postW-peekA X". At the end "done".
+ *
+ * OTW's unit test of the same lines, without the program:
+ * `charmsg_guest_lines_typed_and_posted_characters` in
+ * crates/otw-win32-core/src/win32/unicode.rs. Keep the two alike. */
 #include "win.h"
 
 typedef unsigned short WCHAR;

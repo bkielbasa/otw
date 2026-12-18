@@ -3054,6 +3054,84 @@ mod tests {
         }
     }
 
+    /// CHARMSG.EXE and CHARMSG32.EXE (scripts/guests/charmsg.c, #691) line
+    /// by line, without the program: "’éż" typed four times, fetched with
+    /// GetMessageA, GetMessageW, GetMessageA and PeekMessageW in turn and
+    /// dispatched with the same letter's DispatchMessage, into an ANSI
+    /// window (rounds 1 and 2) and a Unicode one (3 and 4); then a
+    /// character posted with PostMessageA fetched by GetMessageW and one
+    /// posted with PostMessageW fetched by PeekMessageA and dispatched to
+    /// the ANSI window. What the loop got in its MSG and what the window
+    /// procedure got, as Windows (code page 1252): ż, which the code page
+    /// lacks, is its best fit 'z' (#707) to the A functions and stays so
+    /// for a Unicode procedure reached through them.
+    #[test]
+    fn charmsg_guest_lines_typed_and_posted_characters() {
+        const ANSI: u32 = 0x40_1000;
+        const WIDE: u32 = 0x40_2000;
+        const WM_CHAR: u32 = 0x0102;
+        const MSG: u32 = 0x2_0000;
+        let expected = [
+            // GetMessageA, DispatchMessageA to the ANSI window.
+            "1 get 92", "1 procA 92", "1 get e9", "1 procA e9", "1 get 7a", "1 procA 7a",
+            // GetMessageW, DispatchMessageW to the ANSI window.
+            "2 get 2019", "2 procA 92", "2 get e9", "2 procA e9", "2 get 17c", "2 procA 7a",
+            // GetMessageA, DispatchMessageA to the Unicode window: what the
+            // code page lacks stays its best fit.
+            "3 get 92", "3 procW 2019", "3 get e9", "3 procW e9", "3 get 7a", "3 procW 7a",
+            // PeekMessageW, DispatchMessageW to the Unicode window.
+            "4 get 2019", "4 procW 2019", "4 get e9", "4 procW e9", "4 get 17c", "4 procW 17c",
+            // Posted: PostMessageA's 0x92 to GetMessageW, PostMessageW's ż
+            // to PeekMessageA (then dispatched to the ANSI window).
+            "p postA-getW 2019", "p postW-peekA 7a", "p procA 7a",
+        ];
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI, ..Default::default() });
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x14, wndproc: WIDE, ..Default::default() });
+            }
+            mark_unicode(&ctx, WIDE);
+            let mut memory = crate::win32::nt6::testing::Calls::new(crate::win32::nt6::testing::Sparse::new(if x64 { 8 } else { 4 }));
+            let api = |memory: &mut crate::win32::nt6::testing::Calls, name: &str, args: &[u32]| {
+                crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).expect(name).value
+            };
+            let wparam = |memory: &mut crate::win32::nt6::testing::Calls| {
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, MSG);
+                assert_eq!(view.get32(memory, 1), WM_CHAR);
+                view.get32(memory, 2)
+            };
+            // DispatchMessage `letter`: what the procedure got, as the guest says it.
+            let dispatched = |memory: &mut crate::win32::nt6::testing::Calls, round: &str, letter: &str| {
+                memory.calls.clear();
+                api(memory, &format!("DispatchMessage{letter}"), &[MSG]);
+                let (to, args) = memory.calls.pop().expect("the procedure is called");
+                format!("{round} proc{} {:x}", if to == u64::from(ANSI) { "A" } else { "W" }, args[2] as u32)
+            };
+            let mut lines = Vec::new();
+            for (round, focus, get, letter) in [("1", 0x10, "GetMessageA", "A"), ("2", 0x10, "GetMessageW", "W"), ("3", 0x14, "GetMessageA", "A"), ("4", 0x14, "PeekMessageW", "W")] {
+                for typed in [0x2019, 0xE9, 0x017C] {
+                    // As the keyboard's TranslateMessage queues it.
+                    ctx.shared.borrow_mut().gui.posted.push_back(crate::win32::GuestMessage { hwnd: focus, message: WM_CHAR, wparam: typed, lparam: 1 });
+                    let got = if get == "PeekMessageW" { api(&mut memory, get, &[MSG, 0, 0, 0, 1]) } else { api(&mut memory, get, &[MSG, 0, 0, 0]) };
+                    assert_eq!(got, 1, "{get}");
+                    lines.push(format!("{round} get {:x}", wparam(&mut memory)));
+                    lines.push(dispatched(&mut memory, round, letter));
+                }
+            }
+            assert_ne!(api(&mut memory, "PostMessageA", &[0x14, WM_CHAR, 0x92, 0]), 0);
+            assert_eq!(api(&mut memory, "GetMessageW", &[MSG, 0, 0, 0]), 1);
+            lines.push(format!("p postA-getW {:x}", wparam(&mut memory)));
+            assert_ne!(api(&mut memory, "PostMessageW", &[0x10, WM_CHAR, 0x17C, 0]), 0);
+            assert_eq!(api(&mut memory, "PeekMessageA", &[MSG, 0, WM_CHAR, WM_CHAR, 1]), 1);
+            lines.push(format!("p postW-peekA {:x}", wparam(&mut memory)));
+            lines.push(dispatched(&mut memory, "p", "A"));
+            assert_eq!(lines, expected, "x64 {x64}");
+        }
+    }
+
     #[test]
     fn call_window_proc_w_passes_text_as_it_is_but_to_ansi_procedures() {
         // #461: WPF's HwndWrapper window procedure passes each message on
