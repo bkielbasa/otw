@@ -20,6 +20,7 @@ the templates in `_layouts/` and `_includes/`.
 ## Posts
 
 - [One pixel left of the mirror: how Windows places text and bitmaps on an RTL device context](2026-12-18-one-pixel-left-of-the-mirror.md) (#828)
+- [What a low-level keyboard hook really sees of SendInput: an unfilled scan code, a Shift that will not turn right, and two key states that disagree](2026-12-18-what-a-low-level-hook-sees-of-sendinput.md) (#840)
 - [lstrcmpW("a", "B") is -1: how Windows' CompareString orders text](2026-12-18-how-comparestring-orders-text.md) (#700)
 - [A tooltip that said ＋: two USER32 lookups Notepad++ depends on](2026-12-18-notepadpp-tooltip-two-lookups.md) (#729)
 - [A drop that outlives its file: why IDropTarget::Drop has to finish before it returns](2026-12-18-a-drop-that-outlives-its-file.md) (#662, #664, #665)

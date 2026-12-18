@@ -20,7 +20,7 @@ compare with it.
 | `textanalyzer.cpp` | what DirectWrite's IDWriteTextAnalyzer(1) answers for a few strings and `fonts/LiberationSans-Regular.ttf`: AnalyzeScript's runs and script numbers, AnalyzeBidi's explicit and resolved levels (with marks, embeddings, overrides, an isolate and paired brackets: #818), AnalyzeLineBreakpoints' conditions (of a whole text and a part of one), AnalyzeNumberSubstitution's sink calls, GetGlyphs' clusters, glyphs and shaping properties, the advances of GetGlyphPlacements and GetGdiCompatibleGlyphPlacements, GetScriptProperties, GetTextComplexity (#439) | inline, in `crates/otw-win32-dwrite/src/win32/dwrite/analyzer.rs`'s tests |
 | `oemfit.py` (Python, ctypes; no build) | WideCharToMultiByte of every BMP code point in code pages 437, 850, 852 and 866, with best fit and with WC_NO_BEST_FIT_CHARS (bytes, lpUsedDefaultChar), MultiByteToWideChar of every byte (plain, MB_USEGLYPHCHARS, MB_ERR_INVALID_CHARS), CharToOemA/W and OemToCharA/W, and each unit through a console screen buffer (WriteConsoleOutputCharacterW, ReadConsoleOutputCharacterA); `console-wide.txt`: what a double-width character takes of a screen buffer (the W and A reads of its cells, their attributes, ReadConsoleOutput, the cursor after WriteConsoleW, fills, the last column, writing over a half; #827; `OEMFIT_ONLY=console-wide` runs that alone); `meta.txt` names the Windows build and the run (#781) | not kept: `scripts/gen-oem-bestfit.py --dir out/oemfit` generates `crates/otw-win32-core/src/win32/unicode/oem_bestfit.rs` from it, after checking the plain mappings against `oem.rs` |
 | `hookmod.c` + `hookdll.c` (its hook DLL) | which module handles SetWindowsHookEx takes: each kind of hook for every thread, the calling thread and another one, with no module, the program's own EXE, a hook DLL, USER32, a DLL loaded as a data file and a handle that is no module's, the procedure in the EXE or in the DLL; which refusal comes first (no procedure, no such thread, no such module, no such kind) (#835) | inline, in `crates/otw-win32-core/src/win32/user.rs`'s `hook_refused` and its test |
-| `guests.py` | OTW's own guest programs from `binaries/guests` (WCTOMB, ARGV32, MIRROR, USP, HOOKS), run as their tests run them under OTW, each with a time limit: exit code and output, to compare with what the tests in `tests/` expect (#781). USP gets `fonts/DejaVuSans.ttf` and `fonts/Carlito-Regular.ttf` beside it and loads them (AddFontResourceExW), so its glyph numbers are the same fonts' on Windows and OTW (#829) | not kept: differences are filed as issues |
+| `guests.py` | OTW's own guest programs from `binaries/guests` (WCTOMB, ARGV32, MIRROR, USP, HOOKS), run as their tests run them under OTW, each with a time limit: exit code and output, to compare with what the tests in `tests/` expect (#781). USP gets `fonts/DejaVuSans.ttf` and `fonts/Carlito-Regular.ttf` beside it and loads them (AddFontResourceExW), so its glyph numbers are the same fonts' on Windows and OTW (#829). `HOOKS.EXE inject` drives itself there (SendInput works on the runner's session): what a WH_KEYBOARD_LL hook, the window and GetKeyState/GetAsyncKeyState get for 61 KEYBDINPUTs (#840) | not kept: differences are filed as issues; the lines are in `tests/hooks_guest.rs` and `inputhook.rs`'s tests |
 | `uspprobe.c` | Uniscribe and GDI's complex text, printed for a few fonts (Tahoma, Segoe UI, the System font, and OTW's DejaVu Sans, Carlito, Caladea and Liberation Sans loaded from `fonts/`): ScriptItemize(OpenType)'s items through bidi controls, ScriptShape/Place(OpenType) with tags and feature ranges, the SCRIPT_STATE flags, ScriptBreak of Thai, digit substitution, ScriptJustify and SSA_FIT, SSA_HOTKEY's edges and underline; TextOutW of bidi controls, ETO_RTLREADING/TA_RTLREADING/DT_RTLREADING of Latin text, ETO_PDY, DrawTextW's prefix underline, and GetCharacterPlacementW with each GCP_ flag (#829, #816, #817, #833) | inline, in the tests of `crates/otw-win32-dwrite/src/win32/usp10*` and `crates/otw-win32-core/src/win32/{lpk,misc}.rs`, each citing its run |
 
 ## Running it
@@ -145,3 +145,17 @@ Runs 50312675457, 50315332375, 50325078160, 50328168861 and 50331373638
 USP guest as it was (256 checks, 28 failed on Windows); the last ran it
 with its checks changed to what Windows does (USP and USP32: 267 checks,
 0 failed).
+Run 50322233212 (2026-12-18, Windows Server 2025 10.0.26100.34034, image
+windows-2025-vs2026 20261213.340.1, `guests.py` alone from a workflow on
+branch `ci-840` made from master with the new HOOKS binaries): `HOOKS.EXE
+inject` and `HOOKS32.EXE inject` (#840), the same lines from both. The
+window was the foreground one and SendInput typed every key. What it
+settled: a hook's scanCode is wScan as given (0 stays 0) and
+LLKHF_EXTENDED is KEYEVENTF_EXTENDEDKEY, but the right Shift is always
+extended; VK_CONTROL and VK_MENU with the flag are the right key, VK_SHIFT
+stays the left one (the right one only by scan code 0x36); a side named
+stays (VK_RCONTROL without the flag: the right Ctrl for the hook and
+GetAsyncKeyState, not extended, and the left one for GetKeyState, which
+goes by the message's extended bit); the Alt let go is WM_KEYUP for the
+hook; KEYEVENTF_SCANCODE ignores wVk and gives 0xFF for a scan code
+without a key; the window's lParam has wScan and the flag too (#848).

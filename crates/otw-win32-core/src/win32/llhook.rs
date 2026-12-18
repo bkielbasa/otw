@@ -68,9 +68,11 @@ pub struct Info {
     pub time: u32,
     pub extra: u64,
     /// A key's scan code and whether it is of the extended set, where the
-    /// producer knows them (the keyboard's keys); None: those of the
+    /// producer knows them: the keyboard's keys, and what a program typed
+    /// (SendInput's wScan, as it gave it, and KEYEVENTF_EXTENDEDKEY: a
+    /// hook gets those, not the key's own, #840). None: those of the
     /// virtual key in the layout.
-    pub key: Option<(u8, bool)>,
+    pub key: Option<(u16, bool)>,
     /// A mouse move made relative to the pointer (SendInput's without
     /// MOUSEEVENTF_ABSOLUTE): how far. The event's own point is from the
     /// cursor as the program that made it last saw it; a desktop moves
@@ -328,7 +330,13 @@ pub fn take_injected() -> Vec<(RawInput, Info)> {
 /// VK_MENU): one that came without its side is the left key's. The scan
 /// code is the side's key's, and the right ones are LLKHF_EXTENDED: the
 /// right Shift too, though its key message is not (Windows' layouts mark
-/// it so for the hooks).
+/// it so for the hooks). Where the producer gave the scan code and the
+/// extended flag (`Info::key`) the hook gets those as they are (#840:
+/// SendInput's wScan, 0 too, and KEYEVENTF_EXTENDEDKEY; the right Shift
+/// is extended whatever was given). The last Alt let go is WM_KEYUP for
+/// a hook (LLKHF_ALTDOWN is off by then), though the window's message is
+/// WM_SYSKEYUP. Measured on Windows Server 2025, windows-oracle run
+/// 50322233212 (`HOOKS.EXE inject`).
 fn describe(r: &mut Registry, event: &RawInput, info: Info, now_ms: u64) -> Option<(i32, u32, Vec<u64>)> {
     let time = u64::from(if info.time != 0 { info.time } else { now_ms as u32 });
     match *event {
@@ -346,14 +354,14 @@ fn describe(r: &mut Registry, event: &RawInput, info: Info, now_ms: u64) -> Opti
             let (scan, extended) = info.key.map_or_else(
                 || {
                     let lparam = crate::win32::kbdapi::key_lparam_in(crate::win32::kbdlayout::current(), vk);
-                    (((lparam >> 16) & 0xFF) as u8, lparam & 1 << 24 != 0)
+                    ((lparam >> 16) & 0xFF, lparam & 1 << 24 != 0)
                 },
-                |(scan, extended)| (scan & 0x7F, extended),
+                |(scan, extended)| (u32::from(scan), extended),
             );
             let extended = extended || vk == 0xA1;
             let alt = r.alt != 0;
             let menu = matches!(vk, 0xA4 | 0xA5);
-            let sys = (alt && r.ctrl == 0) || menu || vk == 0x79;
+            let sys = (alt && r.ctrl == 0) || (menu && down) || vk == 0x79;
             let message = match (down, sys) {
                 (true, false) => crate::win32::user::WM_KEYDOWN,
                 (false, false) => crate::win32::user::WM_KEYUP,
@@ -391,6 +399,15 @@ fn describe(r: &mut Registry, event: &RawInput, info: Info, now_ms: u64) -> Opti
         }
         RawInput::Layout { .. } => None,
     }
+}
+
+/// What the hooks get for a key (wParam, vkCode, scanCode, flags), for
+/// the tests of what makes the events (`inputhook`): the test's own
+/// keyboard, which follows the keys as they come.
+#[cfg(test)]
+pub fn describe_for_tests(event: &RawInput, info: Info) -> (u32, u32, u32, u32) {
+    let (_, wparam, fields) = with(|r| describe(r, event, info, 1)).expect("a key");
+    (wparam, fields[0] as u32, fields[1] as u32, fields[2] as u32)
 }
 
 /// An event held while the hooks are asked about it.
@@ -1175,7 +1192,7 @@ mod tests {
         assert_eq!(hook(&mut r, 0x12, true, plain), (sysdown, 0xA4, 0x38, alt), "VK_MENU: the left key");
         assert_eq!(hook(&mut r, 0xA5, false, plain), (sysup, 0xA5, 0x38, ext | alt | released), "the left Alt still held");
         assert_eq!(hook(&mut r, 0x41, true, plain), (sysdown, 0x41, 0x1E, alt));
-        assert_eq!(hook(&mut r, 0xA4, false, plain), (sysup, 0xA4, 0x38, released));
+        assert_eq!(hook(&mut r, 0xA4, false, plain), (up, 0xA4, 0x38, released), "the last Alt let go: WM_KEYUP for a hook (#840)");
         assert_eq!(hook(&mut r, 0x41, false, plain), (up, 0x41, 0x1E, released));
         // The keyboard's own scan code and extended bit.
         assert_eq!(hook(&mut r, 0x0D, true, Info { key: Some((0x1C, true)), ..plain }), (down, 0x0D, 0x1C, ext), "the keypad's Enter");

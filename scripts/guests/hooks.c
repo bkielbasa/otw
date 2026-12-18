@@ -68,7 +68,23 @@
  * Win key go): on W it types the left Win key with SendInput (Start
  * opens), on T Alt+Tab, on C it moves the pointer to the screen's bottom
  * left corner and clicks there with mouse_event (the taskbar's Menu
- * button; "bg-llclick X Y 1"). */
+ * button; "bg-llclick X Y 1").
+ *
+ * "HOOKS.EXE inject" (#840) drives itself, for a run on real Windows too
+ * (scripts/windows-oracle/guests.py): a popup window "HOOKS3" and a
+ * second thread with a WH_KEYBOARD_LL hook; the first thread types one
+ * key after another with SendInput, down then up, and says what came of
+ * each:
+ *   "inj-case N VK SCAN FLAGS"     the KEYBDINPUT (wVk, wScan, dwFlags)
+ *   "inj-ll MSG VK SCAN FLAGS"     the hook's wParam and KBDLLHOOKSTRUCT
+ *   "inj-wnd MSG WPARAM LPARAM"    the window's key message
+ *   "inj-state VK G L R AG AL AR"  for Shift, Ctrl and Alt once the key
+ *       is down: GetKeyState of the key without a side, the left and the
+ *       right one (1: down), then GetAsyncKeyState of the three
+ *   "inj-map VK SCAN"              MapVirtualKeyA(VK, MAPVK_VK_TO_VSC)
+ * "inj-fg 1": the window is the foreground one (it gets the keys);
+ * "inj-fail N ERROR": SendInput typed nothing. It ends by itself
+ * ("done"). */
 #include "win.h"
 
 typedef LRESULT(WINAPI *HOOKPROC)(int, WPARAM, LPARAM);
@@ -116,6 +132,13 @@ IMPORT UINT WINAPI SendInput(UINT, void *, int);
 IMPORT void WINAPI keybd_event(BYTE, BYTE, DWORD, UINT_PTR);
 IMPORT void WINAPI mouse_event(DWORD, DWORD, DWORD, DWORD, UINT_PTR);
 IMPORT short WINAPI GetKeyState(int);
+IMPORT short WINAPI GetAsyncKeyState(int);
+IMPORT UINT WINAPI MapVirtualKeyA(UINT, UINT);
+IMPORT BOOL WINAPI PeekMessageA(MSG *, HWND, UINT, UINT, UINT);
+IMPORT BOOL WINAPI SetForegroundWindow(HWND);
+IMPORT HWND WINAPI GetForegroundWindow(void);
+IMPORT DWORD WINAPI GetLastError(void);
+IMPORT BOOL WINAPI PostThreadMessageA(DWORD, UINT, WPARAM, LPARAM);
 
 #define WS_POPUP 0x80000000
 #define WS_VSCROLL 0x00200000
@@ -156,12 +179,11 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
     return d;
 }
 
-/* "WORD A B C": the numbers in hex, as many as `count`. */
-static void say(const char *word, int count, UINT_PTR a, UINT_PTR b, UINT_PTR c) {
-    char line[96];
+/* "WORD A B ...": the `count` numbers of `values` in hex. */
+static void say_all(const char *word, int count, const UINT_PTR *values) {
+    char line[192];
     int used = 0;
     while (*word) line[used++] = *word++;
-    UINT_PTR values[3] = {a, b, c};
     for (int i = 0; i < count; i++) {
         UINT_PTR value = values[i];
         line[used++] = ' ';
@@ -176,6 +198,12 @@ static void say(const char *word, int count, UINT_PTR a, UINT_PTR b, UINT_PTR c)
     line[used++] = '\n';
     DWORD written;
     WriteFile(GetStdHandle((DWORD)-11), line, (DWORD)used, &written, 0);
+}
+
+/* "WORD A B C": the numbers in hex, as many as `count`. */
+static void say(const char *word, int count, UINT_PTR a, UINT_PTR b, UINT_PTR c) {
+    UINT_PTR values[3] = {a, b, c};
+    say_all(word, count, values);
 }
 
 static HWND window;
@@ -499,11 +527,180 @@ static void two(HINSTANCE instance) {
     ExitProcess(0);
 }
 
+/* ── "inject" (#840) ────────────────────────────────────────────────── */
+
+#define KEYEVENTF_UNICODE 4
+#define KEYEVENTF_SCANCODE 8
+#define WM_SYSKEYUP 0x0105
+
+static LRESULT WINAPI inject_keyboard(int code, WPARAM wparam, LPARAM lparam) {
+    const KBDLLHOOKSTRUCT *hook = (const KBDLLHOOKSTRUCT *)lparam;
+    if (code >= 0) {
+        UINT_PTR values[4] = {wparam, hook->vkCode, hook->scanCode, hook->flags};
+        say_all("inj-ll", 4, values);
+    }
+    return CallNextHookEx(0, code, wparam, lparam);
+}
+
+static DWORD WINAPI inject_thread(void *instance) {
+    say("inj-hook", 1, SetWindowsHookExA(WH_KEYBOARD_LL, inject_keyboard, (HINSTANCE)instance, 0) != 0, 0, 0);
+    SetEvent(thread_ready);
+    MSG msg;
+    while (GetMessageA(&msg, 0, 0, 0) > 0) DispatchMessageA(&msg);
+    return 0;
+}
+
+static LRESULT WINAPI inject_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    switch (msg) {
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+        say("inj-wnd", 3, msg, wparam, (UINT_PTR)(DWORD)lparam);
+        return 0;
+    case WM_SYSCOMMAND:
+        /* Alt let go would open the window's menu. */
+        if ((wparam & 0xFFF0) == 0xF100) return 0;
+        break;
+    case WM_DESTROY:
+        return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wparam, lparam);
+}
+
+/* The window's messages for a moment: what the key typed became. */
+static void inject_pump(void) {
+    for (int i = 0; i < 6; i++) {
+        MSG msg;
+        while (PeekMessageA(&msg, 0, 0, 0, 1)) DispatchMessageA(&msg);
+        Sleep(10);
+    }
+}
+
+static int inject_number;
+
+static void inject_send(WORD vk, WORD scan, DWORD flags) {
+    INPUT in;
+    memset(&in, 0, sizeof in);
+    in.type = 1;
+    in.u.ki.wVk = vk;
+    in.u.ki.wScan = scan;
+    in.u.ki.dwFlags = flags;
+    if (SendInput(1, &in, sizeof(INPUT)) != 1) say("inj-fail", 2, (UINT_PTR)inject_number, GetLastError(), 0);
+    inject_pump();
+}
+
+/* One key down and up; `family`: VK_SHIFT, VK_CONTROL or VK_MENU whose
+ * states to tell while it is down (0: none). */
+static void inject_case(WORD vk, WORD scan, DWORD flags, int family) {
+    UINT_PTR head[4] = {(UINT_PTR)++inject_number, vk, scan, flags};
+    say_all("inj-case", 4, head);
+    inject_send(vk, scan, flags);
+    if (family) {
+        int left = family == 0x10 ? 0xA0 : family == 0x11 ? 0xA2 : 0xA4;
+        UINT_PTR values[7] = {(UINT_PTR)family,
+                              (GetKeyState(family) >> 15) & 1,
+                              (GetKeyState(left) >> 15) & 1,
+                              (GetKeyState(left + 1) >> 15) & 1,
+                              (GetAsyncKeyState(family) >> 15) & 1,
+                              (GetAsyncKeyState(left) >> 15) & 1,
+                              (GetAsyncKeyState(left + 1) >> 15) & 1};
+        say_all("inj-state", 7, values);
+    }
+    inject_send(vk, scan, flags | KEYEVENTF_KEYUP);
+}
+
+static void inject(HINSTANCE instance) {
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = inject_proc;
+    wc.hInstance = instance;
+    wc.lpszClassName = "OtwHooks3";
+    RegisterClassA(&wc);
+    window = CreateWindowExA(0, "OtwHooks3", "HOOKS3", WS_POPUP | WS_VISIBLE, 100, 100, 300, 200, 0, 0, instance, 0);
+    SetForegroundWindow(window);
+    SetFocus(window);
+    thread_ready = CreateEventA(0, TRUE, FALSE, 0);
+    DWORD id;
+    HANDLE thread = CreateThread(0, 0, inject_thread, instance, 0, &id);
+    WaitForSingleObject(thread_ready, 10000);
+    inject_pump();
+    say("inj-fg", 1, GetForegroundWindow() == window, 0, 0);
+    static const WORD mapped[] = {0x10, 0xA0, 0xA1, 0x11, 0xA2, 0xA3, 0x12, 0xA4, 0xA5, 0x41, 0x0D, 0x25, 0x2D, 0x60};
+    for (int i = 0; i < (int)(sizeof mapped / sizeof *mapped); i++) say("inj-map", 2, mapped[i], MapVirtualKeyA(mapped[i], 0), 0);
+    const DWORD E = KEYEVENTF_EXTENDEDKEY, S = KEYEVENTF_SCANCODE;
+    /* Shift, Ctrl and Alt without a side, and with one; plain and with
+     * KEYEVENTF_EXTENDEDKEY; no scan code. */
+    for (int family = 0x10; family <= 0x12; family++) {
+        int left = family == 0x10 ? 0xA0 : family == 0x11 ? 0xA2 : 0xA4;
+        inject_case((WORD)family, 0, 0, family);
+        inject_case((WORD)family, 0, E, family);
+        inject_case((WORD)left, 0, 0, family);
+        inject_case((WORD)left, 0, E, family);
+        inject_case((WORD)(left + 1), 0, 0, family);
+        inject_case((WORD)(left + 1), 0, E, family);
+    }
+    /* With the scan code of the key, and of the other side's. */
+    inject_case(0x10, 0x2A, 0, 0x10);
+    inject_case(0x10, 0x36, 0, 0x10);
+    inject_case(0xA1, 0x36, 0, 0x10);
+    inject_case(0xA0, 0x36, 0, 0x10);
+    inject_case(0x11, 0x1D, 0, 0x11);
+    inject_case(0x11, 0x1D, E, 0x11);
+    inject_case(0x12, 0x38, E, 0x12);
+    /* Other keys: no scan code, their own, another key's, one above a
+     * byte; KEYEVENTF_EXTENDEDKEY on keys of either set. */
+    inject_case('A', 0, 0, 0);
+    inject_case('A', 0x1E, 0, 0);
+    inject_case('A', 0x55, 0, 0);
+    inject_case('A', 0x1234, 0, 0);
+    inject_case('A', 0x9E, 0, 0);
+    inject_case('A', 0, E, 0);
+    inject_case('A', 0x1E, E, 0);
+    inject_case(0x0D, 0, 0, 0);
+    inject_case(0x0D, 0x1C, E, 0);
+    inject_case(0x25, 0, 0, 0);
+    inject_case(0x25, 0, E, 0);
+    inject_case(0x25, 0x4B, E, 0);
+    inject_case(0x2D, 0, 0, 0);
+    inject_case(0x64, 0, 0, 0);
+    inject_case(0x09, 0, 0, 0);
+    /* KEYEVENTF_SCANCODE: the key is the scan code's. */
+    inject_case(0, 0x1E, S, 0);
+    inject_case('B', 0x1E, S, 0);
+    inject_case(0, 0x2A, S, 0x10);
+    inject_case(0, 0x36, S, 0x10);
+    inject_case(0, 0x36, S | E, 0x10);
+    inject_case(0, 0x1D, S, 0x11);
+    inject_case(0, 0x1D, S | E, 0x11);
+    inject_case(0, 0xE01D, S, 0x11);
+    inject_case(0, 0x38, S, 0x12);
+    inject_case(0, 0x38, S | E, 0x12);
+    inject_case(0, 0x1C, S, 0);
+    inject_case(0, 0x1C, S | E, 0);
+    inject_case(0, 0x4B, S, 0);
+    inject_case(0, 0x4B, S | E, 0);
+    inject_case(0, 0x52, S, 0);
+    inject_case(0, 0x52, S | E, 0);
+    inject_case(0, 0x9E, S, 0);
+    inject_case(0, 0x7F, S, 0);
+    inject_case(0, 0, S, 0);
+    /* KEYEVENTF_UNICODE: a character, VK_PACKET. */
+    inject_case(0, 0x17C, KEYEVENTF_UNICODE, 0);
+    /* Nothing at all. */
+    inject_case(0, 0, 0, 0);
+    PostThreadMessageA(id, 0x0012, 0, 0);
+    WaitForSingleObject(thread, 10000);
+    say("done", 0, 0, 0, 0);
+    ExitProcess(0);
+}
+
 void start(void) {
     HINSTANCE instance = GetModuleHandleA(0);
     const char *command = GetCommandLineA();
     if (has_word(command, " watch")) watch(instance);
     if (has_word(command, " two")) two(instance);
+    if (has_word(command, " inject")) inject(instance);
     WNDCLASSA wc;
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = proc;

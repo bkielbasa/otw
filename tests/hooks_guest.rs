@@ -243,7 +243,8 @@ fn low_level_hooks_and_key_states_tell_left_from_right() {
             "thr-llkey 100 a3", "bg-llkey a3 11 0", "thr-next a3 0", "wnd-key 11", "wnd-sides 11 0 1",
             // W: the window types the left Win key; injected, it goes on.
             "thr-llkey 100 57", "bg-llkey 57 0 0", "thr-next 57 0", "wnd-key 57", "wnd-char 77",
-            "thr-llkey 100 5b", "bg-llkey 5b 11 0", "thr-next 5b 0", "wnd-key 5b",
+            // (Not LLKHF_EXTENDED: typed without KEYEVENTF_EXTENDEDKEY, #840.)
+            "thr-llkey 100 5b", "bg-llkey 5b 10 0", "thr-next 5b 0", "wnd-key 5b",
             "thr-llkey 100 53", "bg-llkey 53 0 0", "thr-next 53 0", "wnd-key 53", "wnd-char 73", "bg-late", "bg-done",
             "thr-llkey 100 51", "thr-next 51 0", "wnd-key 51", "wnd-char 71",
             "done",
@@ -251,6 +252,173 @@ fn low_level_hooks_and_key_states_tell_left_from_right() {
         let window = |l: &&str| l.starts_with("wnd-") || *l == "done";
         let (window_lines, hook_lines): (Vec<&str>, Vec<&str>) = lines.iter().copied().partition(window);
         let (window_expected, hook_expected): (Vec<&str>, Vec<&str>) = expected.iter().copied().partition(window);
+        assert_eq!(hook_lines, hook_expected, "{context}");
+        assert_eq!(window_lines, window_expected, "{context}");
+        assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
+    }
+}
+
+/// #840: what a low-level keyboard hook, the window and the key states
+/// get for keys typed with SendInput. `HOOKS.EXE inject` drives itself: a
+/// WH_KEYBOARD_LL hook on a second thread, a window with the focus, and
+/// 61 KEYBDINPUTs typed down and up ("inj-case N VK SCAN FLAGS"): the
+/// hook's "inj-ll MSG VK SCAN FLAGS", the window's "inj-wnd MSG WPARAM",
+/// and for Shift, Ctrl and Alt "inj-state VK G L R AG AL AR" while the
+/// key is down (GetKeyState of the key without a side, the left and the
+/// right one, then GetAsyncKeyState of the three).
+///
+/// Every line expected is what the same two programs printed on real
+/// Windows: Windows Server 2025, build 10.0.26100.34034 (GitHub's
+/// windows-latest runner, image windows-2025-vs2026 20261213.340.1,
+/// scripts/windows-oracle/guests.py), run
+/// https://github.com/bkielbasa/otw/actions/runs/50322233212; the 32-bit
+/// and the 64-bit program printed the same. Two things OTW does not do
+/// as Windows yet (#848) are left out of the comparison, and
+/// said so below: the window message's lParam (Windows puts wScan and
+/// KEYEVENTF_EXTENDEDKEY there too; here it is the key's own), and
+/// GetKeyState's side where the flag and the key named disagree.
+#[test]
+#[ignore = "runs a guest program in the headless runner: `make test-real`"]
+fn a_hook_gets_sendinputs_keys_as_on_windows() {
+    #[rustfmt::skip]
+    let windows = [
+        "inj-hook 1", "inj-fg 1",
+        "inj-map 10 2a", "inj-map a0 2a", "inj-map a1 36", "inj-map 11 1d", "inj-map a2 1d", "inj-map a3 1d", "inj-map 12 38", "inj-map a4 38", "inj-map a5 38", "inj-map 41 1e", "inj-map d 1c", "inj-map 25 4b", "inj-map 2d 52", "inj-map 60 52",
+        // VK_SHIFT, VK_LSHIFT, VK_RSHIFT, each plain and with
+        // KEYEVENTF_EXTENDEDKEY (no scan code): the hook's key is the left
+        // Shift but for VK_RSHIFT, which is extended whatever the flag.
+        "inj-case 1 10 0 0", "inj-ll 100 a0 0 10", "inj-wnd 100 10 1", "inj-state 10 1 1 0 1 1 0", "inj-ll 101 a0 0 90", "inj-wnd 101 10 c0000001",
+        "inj-case 2 10 0 1", "inj-ll 100 a0 0 11", "inj-wnd 100 10 1", "inj-state 10 1 0 1 1 1 0", "inj-ll 101 a0 0 91", "inj-wnd 101 10 c0000001",
+        "inj-case 3 a0 0 0", "inj-ll 100 a0 0 10", "inj-wnd 100 10 1", "inj-state 10 1 1 0 1 1 0", "inj-ll 101 a0 0 90", "inj-wnd 101 10 c0000001",
+        "inj-case 4 a0 0 1", "inj-ll 100 a0 0 11", "inj-wnd 100 10 1", "inj-state 10 1 0 1 1 1 0", "inj-ll 101 a0 0 91", "inj-wnd 101 10 c0000001",
+        "inj-case 5 a1 0 0", "inj-ll 100 a1 0 11", "inj-wnd 100 10 1", "inj-state 10 1 0 1 1 0 1", "inj-ll 101 a1 0 91", "inj-wnd 101 10 c0000001",
+        "inj-case 6 a1 0 1", "inj-ll 100 a1 0 11", "inj-wnd 100 10 1", "inj-state 10 1 0 1 1 0 1", "inj-ll 101 a1 0 91", "inj-wnd 101 10 c0000001",
+        // VK_CONTROL, VK_LCONTROL, VK_RCONTROL: VK_CONTROL with the flag is
+        // the right Ctrl; a side named stays, extended only by the flag.
+        "inj-case 7 11 0 0", "inj-ll 100 a2 0 10", "inj-wnd 100 11 1", "inj-state 11 1 1 0 1 1 0", "inj-ll 101 a2 0 90", "inj-wnd 101 11 c0000001",
+        "inj-case 8 11 0 1", "inj-ll 100 a3 0 11", "inj-wnd 100 11 1000001", "inj-state 11 1 0 1 1 0 1", "inj-ll 101 a3 0 91", "inj-wnd 101 11 c1000001",
+        "inj-case 9 a2 0 0", "inj-ll 100 a2 0 10", "inj-wnd 100 11 1", "inj-state 11 1 1 0 1 1 0", "inj-ll 101 a2 0 90", "inj-wnd 101 11 c0000001",
+        "inj-case a a2 0 1", "inj-ll 100 a2 0 11", "inj-wnd 100 11 1000001", "inj-state 11 1 0 1 1 1 0", "inj-ll 101 a2 0 91", "inj-wnd 101 11 c1000001",
+        "inj-case b a3 0 0", "inj-ll 100 a3 0 10", "inj-wnd 100 11 1", "inj-state 11 1 1 0 1 0 1", "inj-ll 101 a3 0 90", "inj-wnd 101 11 c0000001",
+        "inj-case c a3 0 1", "inj-ll 100 a3 0 11", "inj-wnd 100 11 1000001", "inj-state 11 1 0 1 1 0 1", "inj-ll 101 a3 0 91", "inj-wnd 101 11 c1000001",
+        // VK_MENU, VK_LMENU, VK_RMENU: as Ctrl; WM_SYSKEYDOWN with
+        // LLKHF_ALTDOWN (0x20), the Alt let go WM_KEYUP for the hook.
+        "inj-case d 12 0 0", "inj-ll 104 a4 0 30", "inj-wnd 104 12 20000001", "inj-state 12 1 1 0 1 1 0", "inj-ll 101 a4 0 90", "inj-wnd 105 12 c0000001",
+        "inj-case e 12 0 1", "inj-ll 104 a5 0 31", "inj-wnd 104 12 21000001", "inj-state 12 1 0 1 1 0 1", "inj-ll 101 a5 0 91", "inj-wnd 105 12 c1000001",
+        "inj-case f a4 0 0", "inj-ll 104 a4 0 30", "inj-wnd 104 12 20000001", "inj-state 12 1 1 0 1 1 0", "inj-ll 101 a4 0 90", "inj-wnd 105 12 c0000001",
+        "inj-case 10 a4 0 1", "inj-ll 104 a4 0 31", "inj-wnd 104 12 21000001", "inj-state 12 1 0 1 1 1 0", "inj-ll 101 a4 0 91", "inj-wnd 105 12 c1000001",
+        "inj-case 11 a5 0 0", "inj-ll 104 a5 0 30", "inj-wnd 104 12 20000001", "inj-state 12 1 1 0 1 0 1", "inj-ll 101 a5 0 90", "inj-wnd 105 12 c0000001",
+        "inj-case 12 a5 0 1", "inj-ll 104 a5 0 31", "inj-wnd 104 12 21000001", "inj-state 12 1 0 1 1 0 1", "inj-ll 101 a5 0 91", "inj-wnd 105 12 c1000001",
+        // With a scan code: the hook gets it; VK_SHIFT with the right
+        // Shift's (0x36) is the right Shift.
+        "inj-case 13 10 2a 0", "inj-ll 100 a0 2a 10", "inj-wnd 100 10 2a0001", "inj-state 10 1 1 0 1 1 0", "inj-ll 101 a0 2a 90", "inj-wnd 101 10 c02a0001",
+        "inj-case 14 10 36 0", "inj-ll 100 a1 36 11", "inj-wnd 100 10 360001", "inj-state 10 1 0 1 1 0 1", "inj-ll 101 a1 36 91", "inj-wnd 101 10 c0360001",
+        "inj-case 15 a1 36 0", "inj-ll 100 a1 36 11", "inj-wnd 100 10 360001", "inj-state 10 1 0 1 1 0 1", "inj-ll 101 a1 36 91", "inj-wnd 101 10 c0360001",
+        "inj-case 16 a0 36 0", "inj-ll 100 a0 36 10", "inj-wnd 100 10 360001", "inj-state 10 1 1 0 1 1 0", "inj-ll 101 a0 36 90", "inj-wnd 101 10 c0360001",
+        "inj-case 17 11 1d 0", "inj-ll 100 a2 1d 10", "inj-wnd 100 11 1d0001", "inj-state 11 1 1 0 1 1 0", "inj-ll 101 a2 1d 90", "inj-wnd 101 11 c01d0001",
+        "inj-case 18 11 1d 1", "inj-ll 100 a3 1d 11", "inj-wnd 100 11 11d0001", "inj-state 11 1 0 1 1 0 1", "inj-ll 101 a3 1d 91", "inj-wnd 101 11 c11d0001",
+        "inj-case 19 12 38 1", "inj-ll 104 a5 38 31", "inj-wnd 104 12 21380001", "inj-state 12 1 0 1 1 0 1", "inj-ll 101 a5 38 91", "inj-wnd 105 12 c1380001",
+        // Other keys: the scan code as given (0 stays 0, another key's,
+        // the low byte), LLKHF_EXTENDED as KEYEVENTF_EXTENDEDKEY.
+        "inj-case 1a 41 0 0", "inj-ll 100 41 0 10", "inj-wnd 100 41 1", "inj-ll 101 41 0 90", "inj-wnd 101 41 c0000001",
+        "inj-case 1b 41 1e 0", "inj-ll 100 41 1e 10", "inj-wnd 100 41 1e0001", "inj-ll 101 41 1e 90", "inj-wnd 101 41 c01e0001",
+        "inj-case 1c 41 55 0", "inj-ll 100 41 55 10", "inj-wnd 100 41 550001", "inj-ll 101 41 55 90", "inj-wnd 101 41 c0550001",
+        "inj-case 1d 41 1234 0", "inj-ll 100 41 34 10", "inj-wnd 100 41 340001", "inj-ll 101 41 34 90", "inj-wnd 101 41 c0340001",
+        "inj-case 1e 41 9e 0", "inj-ll 100 41 9e 10", "inj-wnd 100 41 9e0001", "inj-ll 101 41 9e 90", "inj-wnd 101 41 c09e0001",
+        "inj-case 1f 41 0 1", "inj-ll 100 41 0 11", "inj-wnd 100 41 1000001", "inj-ll 101 41 0 91", "inj-wnd 101 41 c1000001",
+        "inj-case 20 41 1e 1", "inj-ll 100 41 1e 11", "inj-wnd 100 41 11e0001", "inj-ll 101 41 1e 91", "inj-wnd 101 41 c11e0001",
+        "inj-case 21 d 0 0", "inj-ll 100 d 0 10", "inj-wnd 100 d 1", "inj-ll 101 d 0 90", "inj-wnd 101 d c0000001",
+        "inj-case 22 d 1c 1", "inj-ll 100 d 1c 11", "inj-wnd 100 d 11c0001", "inj-ll 101 d 1c 91", "inj-wnd 101 d c11c0001",
+        "inj-case 23 25 0 0", "inj-ll 100 25 0 10", "inj-wnd 100 25 1", "inj-ll 101 25 0 90", "inj-wnd 101 25 c0000001",
+        "inj-case 24 25 0 1", "inj-ll 100 25 0 11", "inj-wnd 100 25 1000001", "inj-ll 101 25 0 91", "inj-wnd 101 25 c1000001",
+        "inj-case 25 25 4b 1", "inj-ll 100 25 4b 11", "inj-wnd 100 25 14b0001", "inj-ll 101 25 4b 91", "inj-wnd 101 25 c14b0001",
+        "inj-case 26 2d 0 0", "inj-ll 100 2d 0 10", "inj-wnd 100 2d 1", "inj-ll 101 2d 0 90", "inj-wnd 101 2d c0000001",
+        "inj-case 27 64 0 0", "inj-ll 100 64 0 10", "inj-wnd 100 64 1", "inj-ll 101 64 0 90", "inj-wnd 101 64 c0000001",
+        "inj-case 28 9 0 0", "inj-ll 100 9 0 10", "inj-wnd 100 9 1", "inj-ll 101 9 0 90", "inj-wnd 101 9 c0000001",
+        // KEYEVENTF_SCANCODE: the key is the scan code's (wVk not looked
+        // at), the extended ones with the flag; none: 0xFF (extended: 0).
+        "inj-case 29 0 1e 8", "inj-ll 100 41 1e 10", "inj-wnd 100 41 1e0001", "inj-ll 101 41 1e 90", "inj-wnd 101 41 c01e0001",
+        "inj-case 2a 42 1e 8", "inj-ll 100 41 1e 10", "inj-wnd 100 41 1e0001", "inj-ll 101 41 1e 90", "inj-wnd 101 41 c01e0001",
+        "inj-case 2b 0 2a 8", "inj-ll 100 a0 2a 10", "inj-wnd 100 10 2a0001", "inj-state 10 1 1 0 1 1 0", "inj-ll 101 a0 2a 90", "inj-wnd 101 10 c02a0001",
+        "inj-case 2c 0 36 8", "inj-ll 100 a1 36 11", "inj-wnd 100 10 360001", "inj-state 10 1 0 1 1 0 1", "inj-ll 101 a1 36 91", "inj-wnd 101 10 c0360001",
+        "inj-case 2d 0 36 9", "inj-ll 100 0 36 11", "inj-wnd 100 0 1360001", "inj-state 10 0 0 0 0 0 0", "inj-ll 101 0 36 91", "inj-wnd 101 0 81360001",
+        "inj-case 2e 0 1d 8", "inj-ll 100 a2 1d 10", "inj-wnd 100 11 1d0001", "inj-state 11 1 1 0 1 1 0", "inj-ll 101 a2 1d 90", "inj-wnd 101 11 c01d0001",
+        "inj-case 2f 0 1d 9", "inj-ll 100 a3 1d 11", "inj-wnd 100 11 11d0001", "inj-state 11 1 0 1 1 0 1", "inj-ll 101 a3 1d 91", "inj-wnd 101 11 c11d0001",
+        "inj-case 30 0 e01d 8", "inj-ll 100 a2 1d 10", "inj-wnd 100 11 1d0001", "inj-state 11 1 1 0 1 1 0", "inj-ll 101 a2 1d 90", "inj-wnd 101 11 c01d0001",
+        "inj-case 31 0 38 8", "inj-ll 104 a4 38 30", "inj-wnd 104 12 20380001", "inj-state 12 1 1 0 1 1 0", "inj-ll 101 a4 38 90", "inj-wnd 105 12 c0380001",
+        "inj-case 32 0 38 9", "inj-ll 104 a5 38 31", "inj-wnd 104 12 21380001", "inj-state 12 1 0 1 1 0 1", "inj-ll 101 a5 38 91", "inj-wnd 105 12 c1380001",
+        "inj-case 33 0 1c 8", "inj-ll 100 d 1c 10", "inj-wnd 100 d 1c0001", "inj-ll 101 d 1c 90", "inj-wnd 101 d c01c0001",
+        "inj-case 34 0 1c 9", "inj-ll 100 d 1c 11", "inj-wnd 100 d 11c0001", "inj-ll 101 d 1c 91", "inj-wnd 101 d c11c0001",
+        "inj-case 35 0 4b 8", "inj-ll 100 25 4b 10", "inj-wnd 100 25 4b0001", "inj-ll 101 25 4b 90", "inj-wnd 101 25 c04b0001",
+        "inj-case 36 0 4b 9", "inj-ll 100 25 4b 11", "inj-wnd 100 25 14b0001", "inj-ll 101 25 4b 91", "inj-wnd 101 25 c14b0001",
+        "inj-case 37 0 52 8", "inj-ll 100 2d 52 10", "inj-wnd 100 2d 520001", "inj-ll 101 2d 52 90", "inj-wnd 101 2d c0520001",
+        "inj-case 38 0 52 9", "inj-ll 100 2d 52 11", "inj-wnd 100 2d 1520001", "inj-ll 101 2d 52 91", "inj-wnd 101 2d c1520001",
+        "inj-case 39 0 9e 8", "inj-ll 100 41 1e 10", "inj-wnd 100 41 1e0001", "inj-ll 101 41 1e 90", "inj-wnd 101 41 c01e0001",
+        "inj-case 3a 0 7f 8", "inj-ll 100 ff 7f 10", "inj-wnd 100 ff 7f0001", "inj-ll 101 ff 7f 90", "inj-wnd 101 ff c07f0001",
+        "inj-case 3b 0 0 8", "inj-ll 100 ff 0 10", "inj-wnd 100 ff 1", "inj-ll 101 ff 0 90", "inj-wnd 101 ff c0000001",
+        // KEYEVENTF_UNICODE: VK_PACKET, the character as the scan code.
+        "inj-case 3c 0 17c 4", "inj-ll 100 e7 17c 10", "inj-wnd 100 e7 1", "inj-ll 101 e7 17c 90", "inj-wnd 101 e7 c0000001",
+        // No key at all: typed as it is.
+        "inj-case 3d 0 0 0", "inj-ll 100 0 0 10", "inj-wnd 100 0 1", "inj-ll 101 0 0 90", "inj-wnd 101 0 80000001",
+        "done",
+    ];
+    // GetKeyState tells the side by the message's extended bit on
+    // Windows (VK_SHIFT, VK_LSHIFT, VK_LCONTROL, VK_LMENU with
+    // KEYEVENTF_EXTENDEDKEY: the right key; VK_RCONTROL, VK_RMENU without
+    // it: the left one) while the hook and GetAsyncKeyState have the key
+    // named. OTW's key message has the side of the key named: in these
+    // cases its GetKeyState says what GetAsyncKeyState says (#848).
+    const KEY_STATE_AS_ASYNC: [&str; 6] = ["2", "4", "a", "b", "10", "11"];
+    let mut expected = Vec::new();
+    let mut case = "";
+    for line in windows {
+        let words: Vec<&str> = line.split(' ').collect();
+        match words[0] {
+            "inj-case" => case = words[1],
+            // (The lParam: not compared.)
+            "inj-wnd" => {
+                expected.push(words[..3].join(" "));
+                continue;
+            }
+            "inj-state" if KEY_STATE_AS_ASYNC.contains(&case) => {
+                expected.push(format!("inj-state {} {} {}", words[1], words[5..8].join(" "), words[5..8].join(" ")));
+                continue;
+            }
+            _ => {}
+        }
+        expected.push(line.to_string());
+    }
+    for (exe, bytes) in [("HOOKS.EXE", HOOKS_EXE), ("HOOKS32.EXE", HOOKS32_EXE)] {
+        let drive = test_dir::TestDir::new(&format!("hooks-inject-{exe}"));
+        std::fs::create_dir_all(drive.join("OTW")).unwrap();
+        std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+            .arg("--run")
+            .arg(drive.join("OTW").join(exe))
+            .arg("--args")
+            .arg("inject")
+            .env("OTW_DRIVE_C", &drive)
+            .env("OTW_HOST_CLIPBOARD", "0")
+            .env_remove("OTW_INPUT")
+            .env_remove("OTW_IDLE_EXIT")
+            .output()
+            .expect("otw-vm runs");
+        let _ = std::fs::remove_dir_all(&drive);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
+        let lines: Vec<String> = stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("inj-") || *l == "done")
+            .map(|l| if l.starts_with("inj-wnd ") { l.split(' ').take(3).collect::<Vec<_>>().join(" ") } else { l.to_string() })
+            .collect();
+        // The hook is called on its own thread as each key is typed, the
+        // window takes the key when its loop gets to it: each in its
+        // order (the hook's lines come before the window's on Windows,
+        // where SendInput waits for the hook).
+        let hook = |l: &&String| l.starts_with("inj-ll") || l.starts_with("inj-hook");
+        let (hook_lines, window_lines): (Vec<&String>, Vec<&String>) = lines.iter().partition(hook);
+        let (hook_expected, window_expected): (Vec<&String>, Vec<&String>) = expected.iter().partition(hook);
         assert_eq!(hook_lines, hook_expected, "{context}");
         assert_eq!(window_lines, window_expected, "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");

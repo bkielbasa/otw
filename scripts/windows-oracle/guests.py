@@ -36,6 +36,9 @@ GUESTS = [
     ("USP32", "USP32.EXE", "OTW", None, USP_FONTS),
     ("HOOKS", "HOOKS.EXE", "OTW", None, []),
     ("HOOKS-two", "HOOKS.EXE", "OTW", r'"C:\OTW\HOOKS.EXE" two', []),
+    # Drives itself (SendInput works on the runner's session): #840.
+    ("HOOKS-inject", "HOOKS.EXE", "OTW", r'"C:\OTW\HOOKS.EXE" inject', []),
+    ("HOOKS32-inject", "HOOKS32.EXE", "OTW", r'"C:\OTW\HOOKS32.EXE" inject', []),
 ]
 LIMIT = 120
 

@@ -276,38 +276,70 @@ pub fn move_size_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 
 // ── SendInput, keybd_event, mouse_event ──────────────────────────────────
 
+/// A KEYBDINPUT (or a keybd_event call) as the key event it makes, and
+/// the scan code and extended flag a low-level hook gets with it
+/// (`llhook::Info::key`), as Windows makes them (#840; measured on
+/// Windows Server 2025, windows-oracle run 50322233212, `HOOKS.EXE
+/// inject`, the same for a 32-bit and a 64-bit program):
+///
+/// - the hook's scanCode is wScan's low byte as the program gave it (0
+///   stays 0: Windows does not look the key's own up), and LLKHF_EXTENDED
+///   is KEYEVENTF_EXTENDEDKEY; the window's key and the keyboard's state
+///   follow the virtual key;
+/// - VK_CONTROL and VK_MENU are the left key's, with
+///   KEYEVENTF_EXTENDEDKEY the right one's; VK_SHIFT is the left Shift
+///   whatever the flag, the right one only by its scan code (0x36);
+///   VK_LSHIFT ... VK_RMENU stay the side they name (VK_RCONTROL without
+///   the flag is the right Ctrl, not extended for the hook; VK_LCONTROL
+///   with it the left one, extended);
+/// - the right Shift is LLKHF_EXTENDED for a hook whatever the flag;
+/// - KEYEVENTF_SCANCODE: wVk is not looked at; the key is that of the
+///   scan code's low seven bits in the layout, of the extended set with
+///   KEYEVENTF_EXTENDEDKEY (0x1D: the right Ctrl); a scan code without a
+///   key is 0xFF, an extended one without (0x36) 0; the keypad's keys
+///   are the navigation keys' (Num Lock was off there);
+/// - KEYEVENTF_UNICODE: VK_PACKET, the hook's scanCode the character;
+/// - a virtual key of 0 is typed as it is (WM_KEYDOWN with wParam 0).
+pub fn injected_key(gui: &GuiState, vk: u16, scan: u16, flags: u32) -> (RawInput, (u16, bool)) {
+    let down = flags & 2 == 0; // KEYEVENTF_KEYUP
+    let extended = flags & 1 != 0; // KEYEVENTF_EXTENDEDKEY
+    if flags & 4 != 0 {
+        // KEYEVENTF_UNICODE
+        return (RawInput::Key { vk: 0xE7, down, ch: down.then_some(u32::from(scan)), origin: None }, (scan, extended));
+    }
+    let hkl = match gui.keyboard_layout {
+        0 => crate::win32::kbdlayout::current(),
+        hkl => hkl,
+    };
+    let (vk, scan) = if flags & 8 != 0 {
+        // KEYEVENTF_SCANCODE
+        let scan = scan & 0x7F;
+        let code = u32::from(scan) | if extended { 0xE000 } else { 0 };
+        let vk = match crate::win32::kbdapi::map_virtual_key(hkl, code, crate::win32::kbdapi::MAPVK_VSC_TO_VK_EX) {
+            0 if !extended => 0xFF,
+            vk => vk,
+        };
+        (vk, scan)
+    } else {
+        let vk = match vk {
+            0x10 if scan & 0xFF == 0x36 => 0xA1,
+            0x11 | 0x12 if extended => crate::win32::keystate::sided(u32::from(vk), true),
+            vk => u32::from(vk),
+        };
+        (vk, scan & 0xFF)
+    };
+    let ch = down.then(|| crate::win32::kbdapi::key_char_in(hkl, vk as u8, &gui.async_keys)).flatten().and_then(|c| c.ok()).map(u32::from);
+    (RawInput::Key { vk, down, ch, origin: None }, (scan, extended || vk == 0xA1))
+}
+
 /// One INPUT of SendInput (or a keybd_event, a mouse_event call) as the
 /// raw input events it makes, in screen coordinates: the mouse's moves
 /// (MOUSEEVENTF_ABSOLUTE: 0..65535 across the screen, else relative to
 /// the cursor) before its buttons and wheel; a key with its character
-/// (KEYEVENTF_UNICODE: the character alone, VK_PACKET).
+/// (KEYEVENTF_UNICODE: the character alone, VK_PACKET; `injected_key`).
 pub fn injected_events(gui: &GuiState, input: Injected) -> Vec<RawInput> {
     match input {
-        Injected::Key { vk, scan, flags } => {
-            let down = flags & 2 == 0; // KEYEVENTF_KEYUP
-            if flags & 4 != 0 {
-                // KEYEVENTF_UNICODE
-                return vec![RawInput::Key { vk: 0xE7, down, ch: down.then_some(u32::from(scan)), origin: None }];
-            }
-            let hkl = match gui.keyboard_layout {
-                0 => crate::win32::kbdlayout::current(),
-                hkl => hkl,
-            };
-            let vk = if vk == 0 && flags & 8 != 0 {
-                // KEYEVENTF_SCANCODE
-                crate::win32::kbdapi::map_virtual_key(hkl, u32::from(scan), 1) as u16
-            } else {
-                vk
-            };
-            if vk == 0 {
-                return Vec::new();
-            }
-            // VK_SHIFT, VK_CONTROL and VK_MENU with KEYEVENTF_EXTENDEDKEY
-            // are the right key's (without: the left one's, #830).
-            let vk = if flags & 1 != 0 { crate::win32::keystate::sided(u32::from(vk), true) as u16 } else { vk };
-            let ch = down.then(|| crate::win32::kbdapi::key_char_in(hkl, vk as u8, &gui.async_keys)).flatten().and_then(|c| c.ok()).map(u32::from);
-            vec![RawInput::Key { vk: u32::from(vk), down, ch, origin: None }]
-        }
+        Injected::Key { vk, scan, flags } => vec![injected_key(gui, vk, scan, flags).0],
         Injected::Mouse { dx, dy, data, flags } => {
             let (x, y) = if flags & 0x8000 != 0 {
                 let (w, h) = gui.screen;
@@ -355,7 +387,13 @@ pub fn injected_inputs(gui: &GuiState, inputs: &[(Injected, u32, u64)]) -> Vec<(
                 Injected::Mouse { dx, dy, flags, .. } if flags & 0x8001 == 1 => Some((dx, dy)),
                 _ => None,
             };
-            injected_events(gui, input).into_iter().map(move |event| (event, crate::win32::llhook::Info { by: by.filter(|_| matches!(event, RawInput::Move { .. })), ..info }))
+            // (A key: with the scan code and extended flag the program
+            // gave, which the hooks get, #840.)
+            let key = match input {
+                Injected::Key { vk, scan, flags } => Some(injected_key(gui, vk, scan, flags).1),
+                Injected::Mouse { .. } => None,
+            };
+            injected_events(gui, input).into_iter().map(move |event| (event, crate::win32::llhook::Info { by: by.filter(|_| matches!(event, RawInput::Move { .. })), key, ..info }))
         })
         .collect()
 }
@@ -824,14 +862,100 @@ mod tests {
                 (RawInput::Move { x: 400, y: 300 }, crate::win32::llhook::Info { injected: true, ..Default::default() }),
             ]
         );
-        // #830: KEYEVENTF_EXTENDEDKEY makes VK_CONTROL, VK_MENU and
-        // VK_SHIFT the right key's; a side named stays.
+        // #830, #840: KEYEVENTF_EXTENDEDKEY makes VK_CONTROL and VK_MENU
+        // the right key's (not VK_SHIFT: Windows keeps it the left one);
+        // a side named stays.
         let vks = |vk: u16, flags: u32| match injected_events(&gui, Injected::Key { vk, scan: 0, flags })[..] {
             [RawInput::Key { vk, down, .. }] => (vk, down),
             _ => panic!("one key"),
         };
-        assert_eq!((vks(0x11, 1), vks(0x12, 1 | 2), vks(0x10, 1)), ((0xA3, true), (0xA5, false), (0xA1, true)));
+        assert_eq!((vks(0x11, 1), vks(0x12, 1 | 2), vks(0x10, 1)), ((0xA3, true), (0xA5, false), (0x10, true)));
         assert_eq!((vks(0x11, 0), vks(0xA2, 1), vks(0xA5, 0), vks(0x41, 1)), ((0x11, true), (0xA2, true), (0xA5, true), (0x41, true)));
+    }
+
+    /// #840: what a low-level keyboard hook gets for each key SendInput
+    /// types, as Windows Server 2025 gave it to `HOOKS.EXE inject`
+    /// (windows-oracle run 50322233212; its "inj-case N VK SCAN FLAGS" and
+    /// the "inj-ll MSG VK SCAN FLAGS" of the key going down and up, the
+    /// same for the 32-bit and the 64-bit program). Each key is typed down
+    /// and up through `injected_inputs` and `llhook::describe`, one
+    /// keyboard for all of them, as there.
+    #[test]
+    fn a_hook_gets_sendinputs_scan_code_and_extended_flag_as_windows_gives_them() {
+        let _desktop = crate::win32::llhook::TestDesktop::new();
+        let gui = GuiState::default();
+        // (wVk, wScan, dwFlags) and the hook's (message, vkCode,
+        // scanCode, flags) for the press; the release is the same with
+        // LLKHF_UP and without LLKHF_ALTDOWN, WM_KEYUP (the Alt's too).
+        const E: u32 = 1; // KEYEVENTF_EXTENDEDKEY
+        const S: u32 = 8; // KEYEVENTF_SCANCODE
+        #[rustfmt::skip]
+        let windows: &[((u16, u16, u32), (u32, u32, u32, u32))] = &[
+            // Shift, Ctrl and Alt without a scan code: the key without a
+            // side, the left one, the right one; each plain and with
+            // KEYEVENTF_EXTENDEDKEY.
+            ((0x10, 0, 0), (0x100, 0xA0, 0, 0x10)), ((0x10, 0, E), (0x100, 0xA0, 0, 0x11)),
+            ((0xA0, 0, 0), (0x100, 0xA0, 0, 0x10)), ((0xA0, 0, E), (0x100, 0xA0, 0, 0x11)),
+            ((0xA1, 0, 0), (0x100, 0xA1, 0, 0x11)), ((0xA1, 0, E), (0x100, 0xA1, 0, 0x11)),
+            ((0x11, 0, 0), (0x100, 0xA2, 0, 0x10)), ((0x11, 0, E), (0x100, 0xA3, 0, 0x11)),
+            ((0xA2, 0, 0), (0x100, 0xA2, 0, 0x10)), ((0xA2, 0, E), (0x100, 0xA2, 0, 0x11)),
+            ((0xA3, 0, 0), (0x100, 0xA3, 0, 0x10)), ((0xA3, 0, E), (0x100, 0xA3, 0, 0x11)),
+            ((0x12, 0, 0), (0x104, 0xA4, 0, 0x30)), ((0x12, 0, E), (0x104, 0xA5, 0, 0x31)),
+            ((0xA4, 0, 0), (0x104, 0xA4, 0, 0x30)), ((0xA4, 0, E), (0x104, 0xA4, 0, 0x31)),
+            ((0xA5, 0, 0), (0x104, 0xA5, 0, 0x30)), ((0xA5, 0, E), (0x104, 0xA5, 0, 0x31)),
+            // With a scan code: VK_SHIFT is the right Shift by 0x36 (a
+            // side named is not changed by it).
+            ((0x10, 0x2A, 0), (0x100, 0xA0, 0x2A, 0x10)), ((0x10, 0x36, 0), (0x100, 0xA1, 0x36, 0x11)),
+            ((0xA1, 0x36, 0), (0x100, 0xA1, 0x36, 0x11)), ((0xA0, 0x36, 0), (0x100, 0xA0, 0x36, 0x10)),
+            ((0x11, 0x1D, 0), (0x100, 0xA2, 0x1D, 0x10)), ((0x11, 0x1D, E), (0x100, 0xA3, 0x1D, 0x11)),
+            ((0x12, 0x38, E), (0x104, 0xA5, 0x38, 0x31)),
+            // Other keys: the scan code as given (none, another key's,
+            // its low byte), the flag as given.
+            ((0x41, 0, 0), (0x100, 0x41, 0, 0x10)), ((0x41, 0x1E, 0), (0x100, 0x41, 0x1E, 0x10)),
+            ((0x41, 0x55, 0), (0x100, 0x41, 0x55, 0x10)), ((0x41, 0x1234, 0), (0x100, 0x41, 0x34, 0x10)),
+            ((0x41, 0x9E, 0), (0x100, 0x41, 0x9E, 0x10)), ((0x41, 0, E), (0x100, 0x41, 0, 0x11)),
+            ((0x41, 0x1E, E), (0x100, 0x41, 0x1E, 0x11)), ((0x0D, 0, 0), (0x100, 0x0D, 0, 0x10)),
+            ((0x0D, 0x1C, E), (0x100, 0x0D, 0x1C, 0x11)), ((0x25, 0, 0), (0x100, 0x25, 0, 0x10)),
+            ((0x25, 0, E), (0x100, 0x25, 0, 0x11)), ((0x25, 0x4B, E), (0x100, 0x25, 0x4B, 0x11)),
+            ((0x2D, 0, 0), (0x100, 0x2D, 0, 0x10)), ((0x64, 0, 0), (0x100, 0x64, 0, 0x10)),
+            ((0x09, 0, 0), (0x100, 0x09, 0, 0x10)),
+            // KEYEVENTF_SCANCODE: the scan code's key, wVk not looked at.
+            ((0, 0x1E, S), (0x100, 0x41, 0x1E, 0x10)), ((0x42, 0x1E, S), (0x100, 0x41, 0x1E, 0x10)),
+            ((0, 0x2A, S), (0x100, 0xA0, 0x2A, 0x10)), ((0, 0x36, S), (0x100, 0xA1, 0x36, 0x11)),
+            ((0, 0x36, S | E), (0x100, 0, 0x36, 0x11)),
+            ((0, 0x1D, S), (0x100, 0xA2, 0x1D, 0x10)), ((0, 0x1D, S | E), (0x100, 0xA3, 0x1D, 0x11)),
+            ((0, 0xE01D, S), (0x100, 0xA2, 0x1D, 0x10)),
+            ((0, 0x38, S), (0x104, 0xA4, 0x38, 0x30)), ((0, 0x38, S | E), (0x104, 0xA5, 0x38, 0x31)),
+            ((0, 0x1C, S), (0x100, 0x0D, 0x1C, 0x10)), ((0, 0x1C, S | E), (0x100, 0x0D, 0x1C, 0x11)),
+            ((0, 0x4B, S), (0x100, 0x25, 0x4B, 0x10)), ((0, 0x4B, S | E), (0x100, 0x25, 0x4B, 0x11)),
+            ((0, 0x52, S), (0x100, 0x2D, 0x52, 0x10)), ((0, 0x52, S | E), (0x100, 0x2D, 0x52, 0x11)),
+            ((0, 0x9E, S), (0x100, 0x41, 0x1E, 0x10)), ((0, 0x7F, S), (0x100, 0xFF, 0x7F, 0x10)),
+            ((0, 0, S), (0x100, 0xFF, 0, 0x10)),
+            // KEYEVENTF_UNICODE: VK_PACKET, the character as the scan code.
+            ((0, 0x17C, 4), (0x100, 0xE7, 0x17C, 0x10)),
+            // No key at all.
+            ((0, 0, 0), (0x100, 0, 0, 0x10)),
+        ];
+        for &((vk, scan, flags), press) in windows {
+            let mut seen = Vec::new();
+            for flags in [flags, flags | 2] {
+                let typed = injected_inputs(&gui, &[(Injected::Key { vk, scan, flags }, 0, 0)]);
+                assert_eq!(typed.len(), 1, "{vk:#x} {scan:#x} {flags:#x}");
+                let (event, info) = typed[0];
+                assert!(info.injected);
+                seen.push(crate::win32::llhook::describe_for_tests(&event, info));
+            }
+            let release = (0x101, press.1, press.2, press.3 & !0x20 | 0x80);
+            assert_eq!(seen, vec![press, release], "SendInput of vk {vk:#x} scan {scan:#x} flags {flags:#x}");
+        }
+        // The keyboard's state follows the hook's key (GetAsyncKeyState
+        // there: the left Shift for VK_SHIFT with the flag, the right
+        // Ctrl for VK_RCONTROL without it).
+        let key = |vk: u16, scan: u16, flags: u32| match injected_key(&gui, vk, scan, flags).0 {
+            RawInput::Key { vk, .. } => crate::win32::keystate::sided(vk, false),
+            _ => unreachable!(),
+        };
+        assert_eq!((key(0x10, 0, E), key(0xA3, 0, 0), key(0xA2, 0, E), key(0x10, 0x36, 0)), (0xA0, 0xA3, 0xA2, 0xA1));
     }
 
     /// A WH_MSGFILTER answer that takes Escape's press, as HOOKS.EXE's.

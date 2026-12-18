@@ -1971,7 +1971,7 @@ impl Desktop {
         }
         // (The hooks get the left or right Shift, Ctrl, Alt and logo key
         // and the key's own scan code, #830.)
-        let event = self.input.keyboard.sided_key(scan, extended).map(|vk| (RawInput::Key { vk, down: !released, ch: None, origin: None }, Info { key: Some((scan, extended)), ..Info::default() }));
+        let event = self.input.keyboard.sided_key(scan, extended).map(|vk| (RawInput::Key { vk, down: !released, ch: None, origin: None }, Info { key: Some((u16::from(scan), extended)), ..Info::default() }));
         if self.hold(HeldEvent::Key { code, extended, injected: false }, event) {
             return false;
         }
