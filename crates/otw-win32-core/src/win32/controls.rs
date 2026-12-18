@@ -5305,7 +5305,12 @@ pub fn create_dialog_from(
         show_window(ctx, memory, hwnd, 5);
     }
     if focus_default != 0 && first != 0 {
+        // (A dialog made hidden is activated here, hidden as it is: its
+        // WM_WINDOWPOSCHANGING 0x0003 right after WM_INITDIALOG. #882.)
         set_focus(ctx, memory, first);
+    } else if focus_default != 0 && style & WS_CHILD == 0 {
+        // No control takes the focus: the dialog itself does.
+        set_focus(ctx, memory, hwnd);
     }
     hwnd
 }

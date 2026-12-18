@@ -4516,6 +4516,30 @@ pub fn destroy_window(
     if !is_window(ctx, hwnd) {
         return true;
     }
+    // WM_DESTROY to the window and then to every window inside it, a
+    // parent before its children and the children front to back; then
+    // WM_NCDESTROY to each, the children's before their parent's. The
+    // windows inside get nothing else: no hiding, and their parents no
+    // WM_PARENTNOTIFY (#882: Windows Server 2022 and 2025, windows-oracle
+    // run 50393678413: T, H, C, G then H, G, C, T for a window T with a
+    // hidden child H over a child C that has a child G).
+    send_destroy(ctx, memory, hwnd);
+    finish_destroy(ctx, memory, hwnd);
+    true
+}
+
+/// The children of `parent` front to back: the last made is in front.
+fn children_front_to_back(gui: &GuiState, parent: u32) -> Vec<u32> {
+    let mut kids = children(gui, parent);
+    kids.reverse();
+    kids
+}
+
+/// WM_DESTROY to `hwnd`, then to its children (see [`destroy_window`]).
+fn send_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if !is_window(ctx, hwnd) {
+        return;
+    }
     {
         let mut shared = ctx.shared.borrow_mut();
         if shared.gui.capture == hwnd {
@@ -4526,10 +4550,26 @@ pub fn destroy_window(
     // before its WM_DESTROY, as on Windows.
     crate::win32::clipboard::window_destroyed(ctx, memory, hwnd);
     send(ctx, memory, hwnd, WM_DESTROY, 0, 0);
-    // Destroy children bottom-up after the parent saw WM_DESTROY.
-    let kids = children(&ctx.shared.borrow().gui, hwnd);
+    let kids = children_front_to_back(&ctx.shared.borrow().gui, hwnd);
     for kid in kids {
-        destroy_window(ctx, memory, kid);
+        // (A popup a child owns goes before the child, whole.)
+        let owned: Vec<u32> = ctx.shared.borrow().gui.windows.iter().filter(|w| w.owner == kid && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
+        for popup in owned {
+            destroy_window(ctx, memory, popup);
+        }
+        send_destroy(ctx, memory, kid);
+    }
+}
+
+/// WM_NCDESTROY to the children of `hwnd`, then to `hwnd`, each gone
+/// after its own (see [`destroy_window`]).
+fn finish_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some(child) = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style & WS_CHILD != 0) else {
+        return;
+    };
+    let kids = children_front_to_back(&ctx.shared.borrow().gui, hwnd);
+    for kid in kids {
+        finish_destroy(ctx, memory, kid);
     }
     send(ctx, memory, hwnd, WM_NCDESTROY, 0, 0);
     let (was_active, was_focus, is_main, owner) = {
@@ -4562,10 +4602,9 @@ pub fn destroy_window(
         ctx.shared.borrow_mut().gui.active_hwnd = 0;
         let next = other_window(&ctx.shared.borrow().gui, hwnd, owner);
         if let Some(next) = next {
-            activate(ctx, memory, next, 1);
+            activate_told(ctx, memory, next, 1, PosTold::Nothing);
         }
     }
-    true
 }
 
 /// The window activated when the active window `hwnd` (owned by `owner`)
@@ -4787,6 +4826,10 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
         if tell {
             send(ctx, memory, hwnd, WM_SHOWWINDOW, show as u32, 0);
         }
+        // (A child inside a hidden window gets WM_SHOWWINDOW alone, shown
+        // or hidden, made WS_VISIBLE or by ShowWindow: #882, run
+        // 50393678413.)
+        let tell = tell && !(child && !is_visible_chain(&ctx.shared.borrow().gui, parent));
         let wp = if tell { scratch(ctx, 48) } else { 0 };
         // (A hidden window that is the active one already, as a dialog
         // made hidden is, is shown as a child is: 0x0057 and 0x1857.)
@@ -4824,8 +4867,7 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                 raised = {
                     let shared = ctx.shared.borrow();
                     let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
-                    let owned = |w: &GuestWindow| w.hwnd == top || w.owner == top;
-                    shared.gui.windows.iter().skip_while(|w| w.hwnd != top).any(|w| w.style & WS_CHILD == 0 && w.visible && !owned(w))
+                    window_behind_another(&shared.gui, top)
                 };
                 activate_told(ctx, memory, hwnd, 1, PosTold::Changing);
                 activated = true;
@@ -4834,7 +4876,7 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                 // foreground nor its place above the others: it does
                 // now, with no message. IrfanView's Print Preview, which
                 // sets the focus in its WM_INITDIALOG.)
-                activate(ctx, memory, hwnd, 1);
+                activate_told(ctx, memory, hwnd, 1, PosTold::Nothing);
             }
             let device = {
                 let shared = ctx.shared.borrow();
@@ -4984,8 +5026,32 @@ pub fn flash_window(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
 }
 
 /// Activate a top-level window: z-order, WM_NCACTIVATE, WM_ACTIVATE, focus.
+/// As SetActiveWindow, SetForegroundWindow, SetFocus (of a window in
+/// another top-level window) and a click do (#882: Windows Server 2022
+/// and 2025, windows-oracle run 50393678413, testdata/
+/// frame883-windows.txt): after the window that was active is told, the
+/// window gets WM_WINDOWPOSCHANGING with SWP_NOSIZE | SWP_NOMOVE
+/// (0x0003), and WM_WINDOWPOSCHANGED (0x1803) if that brought it above
+/// another window: not when it is hidden (a dialog made hidden, whose
+/// first control takes the focus) or in front already.
 pub fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: u32) {
-    activate_told(ctx, memory, hwnd, how, PosTold::Nothing);
+    let told = {
+        let shared = ctx.shared.borrow();
+        let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
+        if shared.gui.window(top).is_some_and(|w| w.visible) && window_behind_another(&shared.gui, top) {
+            PosTold::Both
+        } else {
+            PosTold::Changing
+        }
+    };
+    activate_told(ctx, memory, hwnd, how, told);
+}
+
+/// Whether another window on show is in front of the top-level window
+/// `top`: not one it owns.
+fn window_behind_another(gui: &GuiState, top: u32) -> bool {
+    let owned = |w: &GuestWindow| w.hwnd == top || w.owner == top;
+    gui.windows.iter().skip_while(|w| w.hwnd != top).any(|w| w.style & WS_CHILD == 0 && w.visible && !owned(w))
 }
 
 /// Which of the window position messages an activation sends the window
@@ -5416,6 +5482,7 @@ pub fn set_window_pos(
     const SWP_FRAMECHANGED: u32 = 0x20;
     const SWP_SHOWWINDOW: u32 = 0x40;
     const SWP_HIDEWINDOW: u32 = 0x80;
+    let visible_chain_before = is_visible_chain(&ctx.shared.borrow().gui, hwnd);
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -5550,7 +5617,11 @@ pub fn set_window_pos(
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map_or(new, |w| Rect::sized(rtl::device_left(&shared.gui, w), new.top, new.width(), new.height()))
     };
-    write_wp(memory, (device.left, device.top, device.width(), device.height()), changed_flags(flags, moved, sized));
+    // (A window nobody sees, itself hidden or inside a hidden window, and
+    // not shown by this: SWP_NOREDRAW is added, 0x001c for a MoveWindow.
+    // #882, run 50393678413.)
+    let unseen = !shown && !visible_chain_before && !is_visible_chain(&ctx.shared.borrow().gui, hwnd);
+    write_wp(memory, (device.left, device.top, device.width(), device.height()), changed_flags(flags | if unseen { SWP_NOREDRAW } else { 0 }, moved, sized));
     if sized || flags & SWP_FRAMECHANGED != 0 {
         calc_nc_size(ctx, memory, hwnd);
     }
@@ -6338,7 +6409,24 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                     .window(top)
                     .map(|w| w.class == "#32768")
                     .unwrap_or(false);
-                if top != active && !is_menu {
+                // A press on a child tells its parent first, and the
+                // parent's parent, up to the top-level window
+                // (WM_PARENTNOTIFY with the button's message and the
+                // pointer's place in that window): before
+                // WM_MOUSEACTIVATE. #882, run 50393678413.
+                let mut at = target;
+                loop {
+                    let up = {
+                        let shared = ctx.shared.borrow();
+                        shared.gui.window(at).filter(|w| w.style & WS_CHILD != 0 && w.ex_style & WS_EX_NOPARENTNOTIFY == 0 && w.parent != 0).map(|w| (w.parent, rtl::screen_to_client(&shared.gui, w.parent, x, y)))
+                    };
+                    let Some((parent, (px, py))) = up else { break };
+                    send(ctx, memory, parent, WM_PARENTNOTIFY, WM_MOUSEMOVE + msg_base, make_long(px, py));
+                    at = parent;
+                }
+                // (WM_MOUSEACTIVATE for every press, in the active window
+                // too: #882, run 50393678413.)
+                if !is_menu {
                     let result = send(
                         ctx,
                         memory,
@@ -6347,7 +6435,7 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                         top,
                         make_long(hit, (WM_MOUSEMOVE + msg_base) as i32),
                     );
-                    if result != 3 && result != 4 {
+                    if top != active && result != 3 && result != 4 {
                         activate(ctx, memory, top, 2);
                     }
                     if result == 4 || result == 2 {
@@ -11678,6 +11766,7 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         16 => sw,
         17 => sh - TASKBAR_HEIGHT - CAPTION_HEIGHT,
         19 => 1,
+        // The least a window is: a caption between two frames.
         28 => 112,
         29 => CAPTION_HEIGHT + 2 * (SIZE_FRAME + PADDED_BORDER),
         30 => CAPTION_BUTTON.0,
@@ -11710,6 +11799,7 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         79 => sh,
         // Monitors; all of the same colour format.
         80 | 81 => 1,
+        92 => PADDED_BORDER,
         _ => 0,
     }
 }
@@ -11768,7 +11858,6 @@ fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: 
     gdi_call(memory, "PatBlt", &[memdc, 0, 0, cx as u32, cy as u32, 0x00F0_0021]); // PATCOPY
     gdi_call(memory, "SetTextColor", &[memdc, 0xFF_FFFF]);
     gdi_call(memory, "SetBkColor", &[memdc, 0]);
-        // The least a window is: a caption between two frames.
     let font = gdi_call(memory, "GetCurrentObject", &[hdc, 6]); // OBJ_FONT
     let old_font = if font != 0 { gdi_call(memory, "SelectObject", &[memdc, font]) } else { 0 };
     let result = if output_proc != 0 {
@@ -11799,7 +11888,6 @@ fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: 
     let saved_brush = gdi_call(memory, "SelectObject", &[hdc, brush]);
     let fg = gdi_call(memory, "SetTextColor", &[hdc, 0]);
     let bg = gdi_call(memory, "SetBkColor", &[hdc, 0xFF_FFFF]);
-        92 => PADDED_BORDER,
     gdi_call(memory, "BitBlt", &[hdc, x as u32, y as u32, cx as u32, cy as u32, memdc, 0, 0, 0x00E2_0746]);
     gdi_call(memory, "SetTextColor", &[hdc, fg]);
     gdi_call(memory, "SetBkColor", &[hdc, bg]);
@@ -14000,7 +14088,8 @@ mod tests {
         // #467: WPF keeps its element focus apart from Win32's. The click
         // on a row of ILSpy's assembly tree reaches its one HWND (the
         // window active and focused since it was shown) as WM_LBUTTONDOWN
-        // alone: no WM_MOUSEACTIVATE, no WM_KILLFOCUS/WM_SETFOCUS (which
+        // and its WM_MOUSEACTIVATE (which Windows sends the active window
+        // too, #882): no WM_KILLFOCUS/WM_SETFOCUS (which
         // would run WPF's focus restoring, HwndKeyboardInputProvider's
         // OnSetFocus). Each Focus() of a WPF element then asks
         // GetFocus, SetFocus(itself), GetFocus: SetFocus of the window
@@ -14015,7 +14104,7 @@ mod tests {
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x1008;
         assert!(route_input(&ctx, &mut program, RawInput::Button { x: 100, y: 207, button: 0, down: true }));
         let sent: Vec<u32> = program.sent.iter().map(|&(_, message, _, _)| message).collect();
-        for message in [WM_MOUSEACTIVATE, WM_ACTIVATE, WM_NCACTIVATE, WM_KILLFOCUS, WM_SETFOCUS] {
+        for message in [WM_ACTIVATE, WM_NCACTIVATE, WM_KILLFOCUS, WM_SETFOCUS, WM_WINDOWPOSCHANGING, WM_WINDOWPOSCHANGED] {
             assert!(!sent.contains(&message), "{message:#x} sent: {sent:x?}");
         }
         let messages: Vec<u32> = take_all(&ctx, &mut program).iter().map(|&(_, message, _, _)| message).collect();
@@ -14673,6 +14762,230 @@ mod tests {
         assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x10);
     }
 
+    /// The lines of one section of the #882 measurement (testdata/
+    /// frame883-windows.txt, windows-oracle run 50393678413): those
+    /// between the line `title` and the next line that is not a message.
+    fn oracle_882(title: &str) -> Vec<&'static str> {
+        const ORACLE: &str = include_str!("testdata/frame883-windows.txt");
+        let mut lines = ORACLE.lines().skip_while(|l| l.trim_start() != title);
+        assert!(lines.next().is_some(), "no section {title:?}");
+        lines.take_while(|l| l.starts_with("  ")).map(|l| l.trim()).filter(|l| !l.starts_with('(')).collect()
+    }
+
+    /// #882: DestroyWindow sends WM_DESTROY to the window and then to
+    /// every window inside it (a parent before its children, the child
+    /// made last first), then WM_NCDESTROY to each, children before
+    /// parents; the windows inside are not told they are hidden and their
+    /// parents get no WM_PARENTNOTIFY. Windows: T, H, C, G then H, G, C,
+    /// T for T with a child C (which has a child G) and a hidden child H
+    /// made after C.
+    #[test]
+    fn a_destroyed_windows_children_get_wm_destroy_first_and_wm_ncdestroy_after() {
+        let windows = oracle_882("(C and G made again) a WS_POPUP owned by T (O) made visible, then DestroyWindow(T):");
+        let tail: Vec<&str> = windows.iter().copied().skip_while(|l| *l != "T: WM_DESTROY").collect();
+        assert_eq!(tail, ["T: WM_DESTROY", "H: WM_DESTROY", "C: WM_DESTROY", "G: WM_DESTROY", "H: WM_NCDESTROY", "G: WM_NCDESTROY", "C: WM_NCDESTROY", "T: WM_NCDESTROY"]);
+        let (t, c, h, g) = (0x20, 0x30, 0x40, 0x50);
+        let family = |ctx: &ApiContext| {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.window_mut(t).unwrap().visible = true;
+            let child = |hwnd: u32, parent: u32, visible: bool| GuestWindow { hwnd, class: "MirrorProbe".into(), style: WS_CHILD, parent, wndproc: PROGRAM_PROC, visible, x: 10, y: 10, width: 80, height: 24, ..Default::default() };
+            shared.gui.windows.extend([child(c, t, true), child(h, t, false), child(g, c, true)]);
+        };
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, FRAME_WINDOW);
+        family(&ctx);
+        destroy_window(&ctx, &mut program, t);
+        let ends: Vec<(u32, u32)> = program.seen.iter().filter(|m| matches!(m.1, WM_DESTROY | WM_NCDESTROY | WM_PARENTNOTIFY | WM_SHOWWINDOW)).map(|m| (m.0, m.1)).collect();
+        assert_eq!(ends, [(t, WM_DESTROY), (h, WM_DESTROY), (c, WM_DESTROY), (g, WM_DESTROY), (h, WM_NCDESTROY), (g, WM_NCDESTROY), (c, WM_NCDESTROY), (t, WM_NCDESTROY)]);
+        assert!(!program.seen.iter().any(|m| [c, h, g].contains(&m.0) && matches!(m.1, WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED)), "the children are not told they are hidden");
+        assert!(ctx.shared.borrow().gui.windows.iter().all(|w| w.hwnd == 0x10), "all four are gone");
+        // A child destroyed by itself: its parent is told first, it is
+        // hidden, then it and its own child go the same way.
+        assert_eq!(
+            oracle_882("(G made again) DestroyWindow(C):")[..8],
+            ["T: WM_PARENTNOTIFY 0002", "C: WM_SHOWWINDOW 0", "C: WM_WINDOWPOSCHANGING flags 0097", "C: WM_WINDOWPOSCHANGED flags 1897", "C: WM_DESTROY", "G: WM_DESTROY", "G: WM_NCDESTROY", "C: WM_NCDESTROY"]
+        );
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, FRAME_WINDOW);
+        family(&ctx);
+        destroy_window(&ctx, &mut program, c);
+        assert_eq!(
+            program.seen,
+            [(t, WM_PARENTNOTIFY, WM_DESTROY), (c, WM_SHOWWINDOW, 0), (c, WM_WINDOWPOSCHANGING, 0x97), (c, WM_WINDOWPOSCHANGED, 0x1897), (c, WM_DESTROY, 0), (g, WM_DESTROY, 0), (g, WM_NCDESTROY, 0), (c, WM_NCDESTROY, 0)]
+        );
+    }
+
+    /// #882: a child inside a hidden window gets WM_SHOWWINDOW alone when
+    /// it is shown or hidden (ShowWindow, or made WS_VISIBLE), no
+    /// WM_WINDOWPOSCHANGING or WM_WINDOWPOSCHANGED; and a window nobody
+    /// sees that is moved has SWP_NOREDRAW added in its
+    /// WM_WINDOWPOSCHANGED (0x001c for a MoveWindow's 0x0014).
+    #[test]
+    fn a_child_in_a_hidden_window_is_shown_with_wm_showwindow_alone_and_moved_with_noredraw() {
+        assert_eq!(oracle_882("ShowWindow(C, SW_SHOW) in the hidden T:"), ["C: WM_SHOWWINDOW 1"]);
+        assert_eq!(oracle_882("ShowWindow(C, SW_HIDE):"), ["C: WM_SHOWWINDOW 0"]);
+        for section in ["a hidden WS_OVERLAPPEDWINDOW (T), MoveWindow to 110,300, 260 x 150:", "MoveWindow of the visible child of the hidden T:"] {
+            let lines = oracle_882(section);
+            assert_eq!(lines[lines.len() - 2..].iter().map(|l| &l[3..]).collect::<Vec<_>>(), ["WM_WINDOWPOSCHANGING flags 0014", "WM_WINDOWPOSCHANGED flags 001c"], "{section}");
+        }
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, FRAME_WINDOW);
+        let (t, c) = (0x20, 0x30);
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: c, class: "MirrorProbe".into(), style: WS_CHILD, parent: t, wndproc: PROGRAM_PROC, x: 10, y: 10, width: 80, height: 24, ..Default::default() });
+        let pos = |program: &OrderProgram| program.seen.iter().filter(|m| matches!(m.1, WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED | WM_SHOWWINDOW)).copied().collect::<Vec<_>>();
+        // The hidden top-level window, moved and sized.
+        set_window_pos(&ctx, &mut program, t, 0, 110, 300, 260, 150, 0x14);
+        assert_eq!(pos(&program), [(t, WM_WINDOWPOSCHANGING, 0x14), (t, WM_WINDOWPOSCHANGED, 0x1c)]);
+        program.seen.clear();
+        // Its hidden child, moved and sized.
+        set_window_pos(&ctx, &mut program, c, 0, 12, 10, 90, 24, 0x14);
+        assert_eq!(pos(&program), [(c, WM_WINDOWPOSCHANGING, 0x14), (c, WM_WINDOWPOSCHANGED, 0x1c)]);
+        program.seen.clear();
+        // The child shown in the hidden window, moved, and hidden.
+        show_window(&ctx, &mut program, c, 5);
+        assert_eq!(program.seen, [(c, WM_SHOWWINDOW, 1)]);
+        assert!(ctx.shared.borrow().gui.window(c).unwrap().visible);
+        program.seen.clear();
+        set_window_pos(&ctx, &mut program, c, 0, 10, 10, 80, 24, 0x14);
+        assert_eq!(pos(&program), [(c, WM_WINDOWPOSCHANGING, 0x14), (c, WM_WINDOWPOSCHANGED, 0x1c)]);
+        program.seen.clear();
+        show_window(&ctx, &mut program, c, 0);
+        assert_eq!(program.seen, [(c, WM_SHOWWINDOW, 0)]);
+        program.seen.clear();
+        // In a window on show it is told as before, and moved without
+        // SWP_NOREDRAW.
+        ctx.shared.borrow_mut().gui.window_mut(t).unwrap().visible = true;
+        show_window(&ctx, &mut program, c, 5);
+        assert_eq!(program.seen, [(c, WM_SHOWWINDOW, 1), (c, WM_WINDOWPOSCHANGING, 0x57), (c, WM_WINDOWPOSCHANGED, 0x1857)]);
+        program.seen.clear();
+        set_window_pos(&ctx, &mut program, c, 0, 12, 10, 90, 24, 0x14);
+        assert_eq!(pos(&program), [(c, WM_WINDOWPOSCHANGING, 0x14), (c, WM_WINDOWPOSCHANGED, 0x14)]);
+    }
+
+    /// #882: SetActiveWindow, SetForegroundWindow, SetFocus of a window in
+    /// another top-level window and a click activate alike: the active
+    /// window's WM_NCACTIVATE and WM_ACTIVATE 0, then the new one's
+    /// WM_WINDOWPOSCHANGING 0x0003, WM_WINDOWPOSCHANGED 0x1803 (if it
+    /// came above another window), WM_NCACTIVATE, WM_ACTIVATE, and the
+    /// focus.
+    #[test]
+    fn an_activation_by_a_call_tells_the_window_its_place_first() {
+        let want = ["A: WM_NCACTIVATE 0", "A: WM_ACTIVATE 0 (minimized 0) other \"B\"", "B: WM_WINDOWPOSCHANGING flags 0003", "B: WM_WINDOWPOSCHANGED flags 1803", "B: WM_NCACTIVATE 1", "B: WM_ACTIVATE 1 (minimized 0) other \"A\"", "A: WM_KILLFOCUS", "B: WM_SETFOCUS"];
+        assert_eq!(oracle_882("SetActiveWindow(B):"), want);
+        let swapped = ["B: WM_NCACTIVATE 0", "B: WM_ACTIVATE 0 (minimized 0) other \"A\"", "A: WM_WINDOWPOSCHANGING flags 0003", "A: WM_WINDOWPOSCHANGED flags 1803", "A: WM_NCACTIVATE 1", "A: WM_ACTIVATE 1 (minimized 0) other \"B\"", "B: WM_KILLFOCUS", "A: WM_SETFOCUS"];
+        assert_eq!(oracle_882("SetForegroundWindow(A):"), swapped);
+        assert_eq!(oracle_882("SetActiveWindow(B) again:"), [""; 0]);
+        let (a, b) = (0x10, 0x20);
+        let expected = |changed: bool| {
+            let mut all = vec![(a, WM_NCACTIVATE, 0), (a, WM_ACTIVATE, 0), (b, WM_WINDOWPOSCHANGING, 0x3), (b, WM_WINDOWPOSCHANGED, 0x1803), (b, WM_NCACTIVATE, 1), (b, WM_ACTIVATE, 1), (a, WM_KILLFOCUS, b), (b, WM_SETFOCUS, a)];
+            if !changed {
+                all.remove(3);
+            }
+            all
+        };
+        for name in ["SetActiveWindow", "SetForegroundWindow", "SetFocus"] {
+            let ctx = ApiContext::default();
+            let mut program = order_program(&ctx, FRAME_WINDOW);
+            {
+                // B on show, behind A.
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.window_mut(b).unwrap().visible = true;
+                shared.gui.windows.swap(0, 1);
+            }
+            dispatch(&ctx, &mut program, &ImportName::ByName(name.into()), &[b], 0).unwrap();
+            assert_eq!(program.seen, expected(true), "{name}");
+            assert_eq!(ctx.shared.borrow().gui.windows.last().map(|w| w.hwnd), Some(b), "{name}: in front");
+            program.seen.clear();
+            dispatch(&ctx, &mut program, &ImportName::ByName(name.into()), &[b], 0).unwrap();
+            assert_eq!(program.seen, [], "{name} again");
+        }
+        // In front already (SetWindowPos(HWND_TOP, SWP_NOACTIVATE) before
+        // SetFocus(B's child) on Windows): no WM_WINDOWPOSCHANGED.
+        let lines = oracle_882("SetFocus(B's child):");
+        assert_eq!(lines[2..4], ["B: WM_WINDOWPOSCHANGING flags 0003", "B: WM_NCACTIVATE 1"]);
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, FRAME_WINDOW);
+        ctx.shared.borrow_mut().gui.window_mut(b).unwrap().visible = true;
+        activate(&ctx, &mut program, b, 1);
+        assert_eq!(program.seen, expected(false));
+    }
+
+    /// #882: a modeless dialog made hidden is activated as it is made
+    /// (its first control takes the focus): WM_WINDOWPOSCHANGING 0x0003
+    /// and no WM_WINDOWPOSCHANGED, hidden as it is; ShowWindow then shows
+    /// it as a child is shown, 0x0057 and 0x1857, with no activation.
+    #[test]
+    fn a_hidden_windows_control_taking_the_focus_activates_it_hidden() {
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, WS_POPUP | WS_CAPTION);
+        let (dialog, control) = (0x20, 0x30);
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: control, class: "MirrorProbe".into(), style: WS_CHILD, parent: dialog, wndproc: PROGRAM_PROC, visible: true, x: 10, y: 10, width: 80, height: 24, ..Default::default() });
+        set_focus(&ctx, &mut program, control);
+        let of_dialog: Vec<(u32, u32)> = program.seen.iter().filter(|m| m.0 == dialog && matches!(m.1, WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED | WM_NCACTIVATE | WM_ACTIVATE)).map(|m| (m.1, m.2)).collect();
+        assert_eq!(of_dialog, [(WM_WINDOWPOSCHANGING, 0x3), (WM_NCACTIVATE, 1), (WM_ACTIVATE, 1)]);
+        assert_eq!((ctx.shared.borrow().gui.active_hwnd, ctx.shared.borrow().gui.focus_hwnd), (dialog, control));
+        program.seen.clear();
+        show_window(&ctx, &mut program, dialog, 5);
+        assert_eq!(program.seen, [(dialog, WM_SHOWWINDOW, 1), (dialog, WM_WINDOWPOSCHANGING, 0x57), (dialog, WM_WINDOWPOSCHANGED, 0x1857)]);
+    }
+
+    /// #882: a press on a child tells the child's parent first
+    /// (WM_PARENTNOTIFY with the button's message), then asks the child
+    /// (WM_MOUSEACTIVATE, which DefWindowProc passes to the parent), in
+    /// the active window too; in another window it then activates it
+    /// (WM_ACTIVATE 2: by a click).
+    #[test]
+    fn a_press_tells_the_parent_asks_for_the_activation_and_activates() {
+        assert_eq!(
+            oracle_882("a click in A's child again (A is active):"),
+            ["A: WM_PARENTNOTIFY 0201", "A's child: WM_MOUSEACTIVATE hit 1 message 0201", "A: WM_MOUSEACTIVATE hit 1 message 0201", "A's child: WM_LBUTTONDOWN", "A's child: WM_LBUTTONUP"]
+        );
+        let lines = oracle_882("a click in A's child:");
+        assert_eq!(lines[..3], ["A: WM_PARENTNOTIFY 0201", "A's child: WM_MOUSEACTIVATE hit 1 message 0201", "A: WM_MOUSEACTIVATE hit 1 message 0201"]);
+        assert_eq!(lines[3..11], ["B: WM_NCACTIVATE 0", "B: WM_ACTIVATE 0 (minimized 0) other \"A\"", "A: WM_WINDOWPOSCHANGING flags 0003", "A: WM_WINDOWPOSCHANGED flags 1803", "A: WM_NCACTIVATE 1", "A: WM_ACTIVATE 2 (minimized 0) other \"B\"", "B: WM_KILLFOCUS", "A: WM_SETFOCUS"]);
+        // B (0x10, active, 100,100 400 x 300) and A (0x20 at 520,100,
+        // 200 x 100, behind it) with a child at 10,10, 80 x 24.
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        let (b, a, child) = (0x10, 0x20, 0x30);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.screen = (1024, 768);
+            let window = |hwnd: u32, parent: u32, style: u32, x: i32, y: i32, width: i32, height: i32| GuestWindow { hwnd, parent, style, wndproc: PROGRAM_PROC, visible: true, x, y, width, height, ..Default::default() };
+            shared.gui.windows.extend([window(a, 0, WS_POPUP, 520, 100, 200, 100), window(child, a, WS_CHILD, 10, 10, 80, 24), window(b, 0, WS_POPUP, 100, 100, 400, 300)]);
+            shared.gui.active_hwnd = b;
+            shared.gui.focus_hwnd = b;
+        }
+        let press = RawInput::Button { x: 540, y: 115, button: 0, down: true };
+        assert!(route_input(&ctx, &mut program, press));
+        let sent: Vec<(u32, u32, u32)> = program.sent.iter().filter(|m| !matches!(m.1, WM_NCHITTEST | WM_SETCURSOR | WM_GETTEXT)).map(|&(hwnd, message, wparam, _)| (hwnd, message, wparam & 0xFFFF)).collect();
+        let place = program.sent.iter().find(|m| m.1 == WM_PARENTNOTIFY).map(|m| (lo(m.3), hi(m.3)));
+        assert_eq!(place, Some((20, 15)), "the pointer's place in the parent");
+        assert_eq!(
+            sent,
+            [
+                (a, WM_PARENTNOTIFY, WM_LBUTTONDOWN),
+                (child, WM_MOUSEACTIVATE, a),
+                (b, WM_NCACTIVATE, 0),
+                (b, WM_ACTIVATE, 0),
+                (a, WM_WINDOWPOSCHANGING, 0),
+                (a, WM_WINDOWPOSCHANGED, 0),
+                (a, WM_NCACTIVATE, 1),
+                (a, WM_ACTIVATE, 2),
+                (b, WM_KILLFOCUS, a),
+                (a, WM_SETFOCUS, b),
+            ]
+        );
+        // Again, A active now: the two alone.
+        program.sent.clear();
+        assert!(route_input(&ctx, &mut program, RawInput::Button { x: 540, y: 115, button: 0, down: false }));
+        take_all(&ctx, &mut program);
+        program.sent.clear();
+        assert!(route_input(&ctx, &mut program, press));
+        let sent: Vec<(u32, u32)> = program.sent.iter().filter(|m| !matches!(m.1, WM_NCHITTEST | WM_SETCURSOR)).map(|&(hwnd, message, ..)| (hwnd, message)).collect();
+        assert_eq!(sent, [(a, WM_PARENTNOTIFY), (child, WM_MOUSEACTIVATE)]);
+    }
+
     /// #860 (run 50366315121): a window on show with an owned popup on
     /// show: the owner is hidden (and told) before its popup is
     /// destroyed, and gets WM_DESTROY after the popup's WM_NCDESTROY.
@@ -15258,6 +15571,8 @@ mod tests {
         assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0);
         program.sent.clear();
         activate(&ctx, &mut program, 0x10, 1);
+        // (Its WM_WINDOWPOSCHANGING first, #882.)
+        assert_eq!(program.sent.remove(0).1, WM_WINDOWPOSCHANGING);
         assert_eq!(
             program.sent,
             [(0x10, WM_ACTIVATEAPP, 1, 0), (0x10, WM_NCACTIVATE, 1, 0), (0x10, WM_ACTIVATE, 1, 0), (0x10, WM_SETFOCUS, 0, 0)]
