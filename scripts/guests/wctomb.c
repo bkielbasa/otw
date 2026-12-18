@@ -32,6 +32,15 @@
  * WideCharToMultiByte back; CharToOemA and OemToCharA between the code
  * pages; LOCALE_IDEFAULTCODEPAGE of en-US, de-DE, pl-PL and ru-RU.
  *
+ * #793: a Unicode WH_CBT hook (SetWindowsHookExW) gets CREATESTRUCTW:
+ * CreateWindowExW's and CreateWindowExA's names in UTF-16, and the other
+ * CBT codes (HCBT_MINMAX, HCBT_SYSCOMMAND, HCBT_SETFOCUS, HCBT_ACTIVATE,
+ * HCBT_DESTROYWND), refusing one when it returns nonzero. WH_CALLWNDPROC
+ * and WH_CALLWNDPROCRET hooks, one ANSI and one Unicode of each, are
+ * called around SendMessageW (not for a dispatched message), each with the
+ * text in its own form, chained with CallNextHookEx, and one unhooking
+ * itself while it runs still hands on.
+ *
  * A line for each case: "NAME ret=R err=E used=U bytes=XX XX ..." (R the
  * function's result, E GetLastError, U what lpUsedDefaultChar was set to,
  * or '-' without one, the bytes it wrote in hex). At the end "done". */
@@ -84,6 +93,13 @@ typedef LRESULT(WINAPI *HOOKPROC)(int, WPARAM, LPARAM);
 IMPORT HANDLE WINAPI SetWindowsHookExA(int, HOOKPROC, HINSTANCE, DWORD);
 IMPORT BOOL WINAPI UnhookWindowsHookEx(HANDLE);
 IMPORT LRESULT WINAPI CallNextHookEx(HANDLE, int, WPARAM, LPARAM);
+IMPORT HANDLE WINAPI SetWindowsHookExW(int, HOOKPROC, HINSTANCE, DWORD);
+IMPORT HWND WINAPI SetFocus(HWND);
+IMPORT HWND WINAPI SetActiveWindow(HWND);
+IMPORT BOOL WINAPI ShowWindow(HWND, int);
+IMPORT BOOL WINAPI IsWindow(HWND);
+IMPORT BOOL WINAPI PostMessageA(HWND, UINT, WPARAM, LPARAM);
+IMPORT BOOL WINAPI PeekMessageA(MSG *, HWND, UINT, UINT, UINT);
 #ifdef _WIN64
 IMPORT LONG_PTR WINAPI SetWindowLongPtrA(HWND, int, LONG_PTR);
 #else
@@ -110,6 +126,19 @@ IMPORT LONG WINAPI SetWindowLongA(HWND, int, LONG);
 #define WM_GETTEXT 0x000D
 #define WM_NCCREATE 0x0081
 #define LB_ADDSTRING 0x0180
+#define WH_CALLWNDPROC 4
+#define WH_CALLWNDPROCRET 12
+#define HCBT_MINMAX 1
+#define HCBT_DESTROYWND 4
+#define HCBT_ACTIVATE 5
+#define HCBT_SYSCOMMAND 8
+#define HCBT_SETFOCUS 9
+#define WM_SYSCOMMAND 0x0112
+#define WM_USER 0x0400
+#define SC_MINIMIZE 0xF020
+#define SW_MINIMIZE 6
+#define WS_CHILD 0x40000000
+#define PM_REMOVE 1
 
 /* CREATESTRUCTA and CBT_CREATEWNDA. */
 typedef struct {
@@ -126,6 +155,34 @@ typedef struct {
     CREATESTRUCTA *lpcs;
     HWND hwndInsertAfter;
 } CBT_CREATEWNDA;
+/* CREATESTRUCTW and CBT_CREATEWNDW: the names in UTF-16. */
+typedef struct {
+    void *lpCreateParams;
+    HINSTANCE hInstance;
+    HMENU hMenu;
+    HWND hwndParent;
+    int cy, cx, y, x;
+    LONG style;
+    LPCWSTR lpszName, lpszClass;
+    DWORD dwExStyle;
+} CREATESTRUCTW;
+typedef struct {
+    CREATESTRUCTW *lpcs;
+    HWND hwndInsertAfter;
+} CBT_CREATEWNDW;
+typedef struct {
+    LPARAM lParam;
+    WPARAM wParam;
+    UINT message;
+    HWND hwnd;
+} CWPSTRUCT;
+typedef struct {
+    LRESULT lResult;
+    LPARAM lParam;
+    WPARAM wParam;
+    UINT message;
+    HWND hwnd;
+} CWPRETSTRUCT;
 
 void *memset(void *d, int c, UINT_PTR n) {
     BYTE *p = d;
@@ -243,6 +300,88 @@ static LRESULT WINAPI ansi_class(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         return n;
     }
     return DefWindowProcA(hwnd, msg, wparam, lparam);
+}
+
+/* #793: what the Unicode CBT hook and the message hooks see. */
+static HANDLE cbt_w_hook, cwp_a_hook, cwp_w_hook, ret_a_hook, ret_w_hook;
+static char cbt_codes[32];
+static int cbt_count;
+static int refuse_code = -1;
+static HWND cbt_window;
+static UINT hook_watch;
+static char seen_name[64], seen_class[64], cwp_a_text[64], cwp_w_text[64], ret_a_text[64], ret_w_text[64];
+static int seen_name_len, seen_class_len, cwp_a_len, cwp_w_len, ret_a_len, ret_w_len;
+static int cwp_a_calls, cwp_w_calls, ret_a_calls, ret_w_calls, cwp_sent, ret_result, unhook_inside;
+
+/* UTF-16 text's bytes (at most 30 units), or -1 for none. */
+static int copy_w(char *to, LPCWSTR text) {
+    if ((UINT_PTR)text < 0x10000) return -1;
+    int n = 0;
+    while (text[n] && n < 30) {
+        to[2 * n] = (char)(text[n] & 0xFF);
+        to[2 * n + 1] = (char)(text[n] >> 8);
+        n++;
+    }
+    return 2 * n;
+}
+static int copy_a(char *to, LPCSTR text) {
+    if ((UINT_PTR)text < 0x10000) return -1;
+    int n = 0;
+    while (text[n] && n < 60) {
+        to[n] = text[n];
+        n++;
+    }
+    return n;
+}
+static LRESULT WINAPI cbt_w(int code, WPARAM wparam, LPARAM lparam) {
+    if ((cbt_window && (HWND)wparam == cbt_window) || code == HCBT_SYSCOMMAND) {
+        if (cbt_count < 30) cbt_codes[cbt_count++] = (char)code;
+    }
+    if (code == HCBT_CREATEWND) {
+        CBT_CREATEWNDW *create = (CBT_CREATEWNDW *)lparam;
+        seen_name_len = copy_w(seen_name, create->lpcs->lpszName);
+        seen_class_len = copy_w(seen_class, create->lpcs->lpszClass);
+    }
+    if (code == refuse_code) return 1;
+    return CallNextHookEx(cbt_w_hook, code, wparam, lparam);
+}
+static LRESULT WINAPI cwp_a(int code, WPARAM wparam, LPARAM lparam) {
+    CWPSTRUCT *cwp = (CWPSTRUCT *)lparam;
+    if (cwp->message == hook_watch) {
+        cwp_a_calls++;
+        cwp_sent = wparam != 0;
+        cwp_a_len = copy_a(cwp_a_text, (LPCSTR)cwp->lParam);
+        if (unhook_inside) UnhookWindowsHookEx(cwp_a_hook);
+    }
+    return CallNextHookEx(cwp_a_hook, code, wparam, lparam);
+}
+static LRESULT WINAPI cwp_w(int code, WPARAM wparam, LPARAM lparam) {
+    CWPSTRUCT *cwp = (CWPSTRUCT *)lparam;
+    if (cwp->message == hook_watch) {
+        cwp_w_calls++;
+        cwp_w_len = copy_w(cwp_w_text, (LPCWSTR)cwp->lParam);
+    }
+    return CallNextHookEx(cwp_w_hook, code, wparam, lparam);
+}
+static LRESULT WINAPI ret_a(int code, WPARAM wparam, LPARAM lparam) {
+    CWPRETSTRUCT *ret = (CWPRETSTRUCT *)lparam;
+    if (ret->message == hook_watch) {
+        ret_a_calls++;
+        ret_result = (int)ret->lResult;
+        ret_a_len = copy_a(ret_a_text, (LPCSTR)ret->lParam);
+    }
+    return CallNextHookEx(ret_a_hook, code, wparam, lparam);
+}
+static LRESULT WINAPI ret_w(int code, WPARAM wparam, LPARAM lparam) {
+    CWPRETSTRUCT *ret = (CWPRETSTRUCT *)lparam;
+    if (ret->message == hook_watch) {
+        ret_w_calls++;
+        ret_w_len = copy_w(ret_w_text, (LPCWSTR)ret->lParam);
+    }
+    return CallNextHookEx(ret_w_hook, code, wparam, lparam);
+}
+static void report_text(const char *name, int calls, const char *text, int len) {
+    report(name, len < 0 ? -1 : calls, 0, 0, 0, text, len < 0 ? 0 : len);
 }
 
 void start(void) {
@@ -458,6 +597,86 @@ void start(void) {
     report("ansi-gettext-w", got, 0, 0, 0, (const char *)wide_value, got > 0 ? 2 * got : 0);
     answer_gettext = 0;
     DestroyWindow(ansi_window);
+
+    /* #793: a Unicode WH_CBT hook gets CREATESTRUCTW names. */
+    cbt_w_hook = SetWindowsHookExW(WH_CBT, cbt_w, 0, GetCurrentThreadId());
+    HWND wide_made = CreateWindowExW(0, static_w, turtle, WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    report("cbt-w-name", seen_name_len, 0, 0, 0, seen_name, seen_name_len < 0 ? 0 : seen_name_len);
+    report("cbt-w-class", seen_class_len, 0, 0, 0, seen_class, seen_class_len < 0 ? 0 : seen_class_len);
+    DestroyWindow(wide_made);
+    HWND ansi_made = CreateWindowExA(0, "Static", "caf\xE9", WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    report("cbt-w-name-a", seen_name_len, 0, 0, 0, seen_name, seen_name_len < 0 ? 0 : seen_name_len);
+    report("cbt-w-class-a", seen_class_len, 0, 0, 0, seen_class, seen_class_len < 0 ? 0 : seen_class_len);
+    DestroyWindow(ansi_made);
+    /* The other codes, for a window of its own: shown, minimized by
+     * WM_SYSCOMMAND, a child focused, then destroyed. */
+    HWND frame = CreateWindowExW(0, static_w, turtle, WS_POPUP | WS_VISIBLE, 0, 0, 200, 100, 0, 0, module, 0);
+    HWND child = CreateWindowExW(0, static_w, turtle, WS_CHILD | WS_VISIBLE, 0, 0, 50, 20, frame, 0, module, 0);
+    cbt_window = frame;
+    cbt_count = 0;
+    SendMessageW(frame, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+    report("cbt-w-syscommand", cbt_count, 0, 0, 0, cbt_codes, cbt_count);
+    cbt_count = 0;
+    ShowWindow(frame, 9 /* SW_RESTORE */);
+    SetFocus(frame);
+    cbt_window = child;
+    cbt_count = 0;
+    SetFocus(child);
+    report("cbt-w-setfocus", cbt_count, 0, 0, 0, cbt_codes, cbt_count);
+    cbt_window = frame;
+    cbt_count = 0;
+    refuse_code = HCBT_DESTROYWND;
+    BOOL destroyed = DestroyWindow(frame);
+    report("cbt-w-destroy-refused", destroyed, 0, 0, 0, cbt_codes, cbt_count);
+    report("cbt-w-still-there", IsWindow(frame), 0, 0, 0, "", 0);
+    refuse_code = -1;
+    cbt_count = 0;
+    destroyed = DestroyWindow(frame);
+    report("cbt-w-destroy", destroyed, 0, 0, 0, cbt_codes, cbt_count);
+    refuse_code = HCBT_CREATEWND;
+    HWND refused = CreateWindowExW(0, static_w, turtle, WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    report("cbt-w-create-refused", refused != 0, 0, 0, 0, "", 0);
+    refuse_code = -1;
+    UnhookWindowsHookEx(cbt_w_hook);
+    cbt_window = 0;
+
+    /* WH_CALLWNDPROC and WH_CALLWNDPROCRET, ANSI and Unicode, around
+     * SendMessageW's WM_SETTEXT: each its text in its own form. */
+    HWND target = CreateWindowExW(0, static_w, pl_name, WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    cwp_w_hook = SetWindowsHookExW(WH_CALLWNDPROC, cwp_w, 0, GetCurrentThreadId());
+    cwp_a_hook = SetWindowsHookExA(WH_CALLWNDPROC, cwp_a, 0, GetCurrentThreadId());
+    ret_w_hook = SetWindowsHookExW(WH_CALLWNDPROCRET, ret_w, 0, GetCurrentThreadId());
+    ret_a_hook = SetWindowsHookExA(WH_CALLWNDPROCRET, ret_a, 0, 0);
+    hook_watch = WM_SETTEXT;
+    SendMessageW(target, WM_SETTEXT, 0, (LPARAM)turtle);
+    report_text("cwp-a-settext", cwp_a_calls, cwp_a_text, cwp_a_len);
+    report_text("cwp-w-settext", cwp_w_calls, cwp_w_text, cwp_w_len);
+    report("cwp-sent-here", cwp_sent, 0, 0, 0, "", 0);
+    report_text("cwpret-a-settext", ret_a_calls, ret_a_text, ret_a_len);
+    report_text("cwpret-w-settext", ret_w_calls, ret_w_text, ret_w_len);
+    report("cwpret-result", ret_result, 0, 0, 0, "", 0);
+    /* A posted message dispatched: no hook. */
+    hook_watch = WM_USER + 7;
+    cwp_a_calls = cwp_w_calls = ret_a_calls = ret_w_calls = 0;
+    PostMessageA(target, WM_USER + 7, 0, 0);
+    MSG msg;
+    while (PeekMessageA(&msg, 0, 0, 0, PM_REMOVE)) DispatchMessageA(&msg);
+    report("cwp-dispatched", cwp_a_calls + cwp_w_calls + ret_a_calls + ret_w_calls, 0, 0, 0, "", 0);
+    SendMessageW(target, WM_USER + 7, 0, 0);
+    report("cwp-sent", cwp_a_calls + cwp_w_calls + ret_a_calls + ret_w_calls, 0, 0, 0, "", 0);
+    /* The ANSI hook unhooks itself while it runs: CallNextHookEx still
+     * reaches the Unicode one, and the next message only that. */
+    unhook_inside = 1;
+    cwp_a_calls = cwp_w_calls = 0;
+    SendMessageW(target, WM_USER + 7, 0, 0);
+    SendMessageW(target, WM_USER + 7, 0, 0);
+    report("cwp-unhooked-inside", cwp_a_calls, 0, 0, 0, "", 0);
+    report("cwp-next-after-unhook", cwp_w_calls, 0, 0, 0, "", 0);
+    hook_watch = 0;
+    UnhookWindowsHookEx(cwp_w_hook);
+    UnhookWindowsHookEx(ret_a_hook);
+    UnhookWindowsHookEx(ret_w_hook);
+    DestroyWindow(target);
     put("done");
     flush();
     ExitProcess(0);

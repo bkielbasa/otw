@@ -16,7 +16,10 @@
 //! (#782). Text a W function hands an ANSI program's procedure or hook
 //! is its best fit too (#788). The OEM code pages (437, 850, 852, 866,
 //! CP_OEMCP as 437) convert with their own tables, CharToOem and
-//! OemToChar between the code pages (#787).
+//! OemToChar between the code pages (#787). A Unicode WH_CBT hook gets
+//! CREATESTRUCTW's names in UTF-16 and the other CBT codes;
+//! WH_CALLWNDPROC(RET) hooks are called around a sent message, the text in
+//! each hook's form (#793).
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -135,6 +138,36 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             // The ANSI procedure's "\x92o\x0Ek" to GetWindowTextW, through
             // the code page: U+2019 o U+000E k.
             "ansi-gettext-w ret=4 err=0 used=- bytes=19 20 6f 00 0e 00 6b 00",
+            // #793: a Unicode WH_CBT hook's CREATESTRUCTW, UTF-16 names:
+            // CreateWindowExW's Żółw whole, CreateWindowExA's café through
+            // the code page.
+            "cbt-w-name ret=8 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
+            "cbt-w-class ret=12 err=0 used=- bytes=53 00 74 00 61 00 74 00 69 00 63 00",
+            "cbt-w-name-a ret=8 err=0 used=- bytes=63 00 61 00 66 00 e9 00",
+            "cbt-w-class-a ret=12 err=0 used=- bytes=53 00 74 00 61 00 74 00 69 00 63 00",
+            // The other codes: HCBT_SYSCOMMAND then HCBT_MINMAX for
+            // SC_MINIMIZE, HCBT_SETFOCUS, HCBT_DESTROYWND (refused: the
+            // window stays), and HCBT_CREATEWND refused.
+            "cbt-w-syscommand ret=2 err=0 used=- bytes=08 01",
+            "cbt-w-setfocus ret=1 err=0 used=- bytes=09",
+            "cbt-w-destroy-refused ret=0 err=0 used=- bytes=04",
+            "cbt-w-still-there ret=1 err=0 used=- bytes=",
+            "cbt-w-destroy ret=1 err=0 used=- bytes=04",
+            "cbt-w-create-refused ret=0 err=0 used=- bytes=",
+            // WH_CALLWNDPROC(RET), ANSI and Unicode, around SendMessageW's
+            // WM_SETTEXT: the best fit and the UTF-16 text, sent here, the
+            // result 1; none for a dispatched message, four for a sent one;
+            // a hook unhooking itself inside still hands on.
+            "cwp-a-settext ret=1 err=0 used=- bytes=5a f3 6c 77",
+            "cwp-w-settext ret=1 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
+            "cwp-sent-here ret=1 err=0 used=- bytes=",
+            "cwpret-a-settext ret=1 err=0 used=- bytes=5a f3 6c 77",
+            "cwpret-w-settext ret=1 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
+            "cwpret-result ret=1 err=0 used=- bytes=",
+            "cwp-dispatched ret=0 err=0 used=- bytes=",
+            "cwp-sent ret=4 err=0 used=- bytes=",
+            "cwp-unhooked-inside ret=1 err=0 used=- bytes=",
+            "cwp-next-after-unhook ret=2 err=0 used=- bytes=",
             "done",
         ];
         assert_eq!(lines, expected, "{context}");
