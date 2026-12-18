@@ -34,6 +34,9 @@ struct Input8042 {
     /// The logo key: Start alone, the shell's shortcuts with a key.
     logo: crate::keymap::LogoKey,
     extended: bool,
+    /// The right Alt went down as AltGr: programs got a Ctrl with it,
+    /// which goes up with it (#505).
+    altgr_ctrl: bool,
 }
 
 /// A program on the desktop: its windows, and where its input goes.
@@ -378,6 +381,7 @@ pub fn run(system: &System) -> ! {
             mouse: crate::ps2mouse::Packets::new(io::ps2_mouse_id()),
             keyboard: crate::keymap::Keyboard::default(),
             logo: crate::keymap::LogoKey::default(),
+            altgr_ctrl: false,
             extended: false,
         },
         frame: Surface::new(width as i32, height as i32, 24),
@@ -428,6 +432,14 @@ pub fn run(system: &System) -> ! {
         // A window the launcher switched to comes to the front.
         if let Some((pid, hwnd)) = desktop.shell.take_switch() {
             desktop.switch_to(pid, hwnd);
+            desktop.dirty = true;
+        }
+        // A keyboard layout picked in the notification area, or at log-on
+        // (#505); and the indicator shows what the keys type now (the
+        // program with the keyboard may have its own).
+        desktop.apply_layout_switch();
+        let layout = desktop.typing_layout();
+        if desktop.shell.set_layout_shown(layout) {
             desktop.dirty = true;
         }
         // An item picked from clipboard history: Ctrl+V for the program
@@ -1326,7 +1338,7 @@ impl Desktop {
     fn to_program(&self, event: RawInput) {
         let at = match event {
             RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => Some((x, y)),
-            RawInput::Key { .. } => None,
+            RawInput::Key { .. } | RawInput::Layout { .. } => None,
         };
         let kept = &self.kept;
         let mut running = RUNNING.lock().unwrap();
@@ -1546,8 +1558,74 @@ impl Desktop {
         changed
     }
 
-    /// A scan code byte (set 1) from a keyboard.
+    /// The keyboard layout the keys type in now: that of the program
+    /// with the keyboard (its own, else the system's), or the system's
+    /// when the shell has it (#505). Read without any program's lock.
+    fn typing_layout(&self) -> u32 {
+        use otw_vm::win32::kbdlayout;
+        if self.shell.wants_keyboard() {
+            return kbdlayout::current();
+        }
+        let running = RUNNING.lock().unwrap();
+        let shown: Vec<&Running> = running.0.iter().filter(|r| on_screen(r) && !r.background).collect();
+        let programs: Vec<(u32, bool)> = shown.iter().map(|r| (r.pid, self.kept.get(&r.id).is_some_and(|k| k.view.has_window))).collect();
+        match otw_vm::win32::foreground::keyboard_program(&programs, otw_vm::win32::foreground::current()).map(|at| shown[at].shown.layout()) {
+            Some(hkl) if hkl != 0 => hkl,
+            _ => kbdlayout::current(),
+        }
+    }
+
+    /// The program with the keyboard (the desktop's id), if one has it.
+    fn keyboard_program_id(&self) -> Option<u64> {
+        if self.shell.wants_keyboard() {
+            return None;
+        }
+        let running = RUNNING.lock().unwrap();
+        let shown: Vec<&Running> = running.0.iter().filter(|r| on_screen(r) && !r.background).collect();
+        let programs: Vec<(u32, bool)> = shown.iter().map(|r| (r.pid, self.kept.get(&r.id).is_some_and(|k| k.view.has_window))).collect();
+        otw_vm::win32::foreground::keyboard_program(&programs, otw_vm::win32::foreground::current()).map(|at| shown[at].id)
+    }
+
+    /// Carry out the layout switch the shell asked for, if any: every
+    /// program (the same layout everywhere) or the one with the keyboard
+    /// (one each) is told, WM_INPUTLANGCHANGEREQUEST in order with its
+    /// keys, and types in it at once; the system's (the shell's, new
+    /// programs') follows too unless a program alone switched.
+    fn apply_layout_switch(&mut self) -> bool {
+        use otw_vm::shell::layouts::Scope;
+        let Some(switch) = self.shell.take_layout_switch() else {
+            return false;
+        };
+        let event = RawInput::Layout { hkl: switch.hkl, flags: otw_vm::win32::kbdapi::request_flags(switch.hkl, switch.back) };
+        let targets: Vec<u64> = match switch.scope {
+            Scope::Everywhere => RUNNING.lock().unwrap().0.iter().filter(|r| !r.background).map(|r| r.id).collect(),
+            Scope::Keyboard => self.keyboard_program_id().into_iter().collect(),
+        };
+        if switch.scope == Scope::Everywhere || targets.is_empty() {
+            otw_vm::win32::kbdlayout::set_current(switch.hkl);
+        }
+        for id in targets {
+            if let Some(r) = RUNNING.lock().unwrap().0.iter().find(|r| r.id == id) {
+                r.shown.set_layout(switch.hkl);
+            }
+            self.to_program_id(id, event);
+        }
+        if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
+            log!("OTW kernel: [input] keyboard layout {:#010x} ({:?})", switch.hkl, switch.scope);
+        }
+        self.input.keyboard.layout = switch.hkl;
+        self.dirty = true;
+        true
+    }
+
+    /// A scan code byte (set 1) from a keyboard; then the layout switch
+    /// it asked for, if it did, before the next key.
     fn key(&mut self, code: u8) -> bool {
+        let changed = self.key_event(code);
+        self.apply_layout_switch() || changed
+    }
+
+    fn key_event(&mut self, code: u8) -> bool {
         let extended = core::mem::take(&mut self.input.extended);
         // The PS/2 keyboard's answers to the lights' command, not keys.
         if !extended && matches!(code, 0xFA | 0xFE) {
@@ -1555,10 +1633,34 @@ impl Desktop {
         }
         let released = code & 0x80 != 0;
         let scan = code & 0x7F;
+        // Keys type in the layout of what has the keyboard.
+        if !released {
+            self.input.keyboard.layout = self.typing_layout();
+        }
         if self.input.keyboard.key(scan, extended, released) {
             set_lights(self.input.keyboard.locks);
         }
         let mods = self.input.keyboard.mods;
+        // Left Alt+Shift, Ctrl+Shift: the next layout, on their release,
+        // whoever has the keyboard (they reach the program too, as on
+        // Windows). (E0 2A, E0 36: a PS/2 keyboard's pretend shifts.)
+        {
+            use otw_vm::shell::layouts::ChordKey;
+            let chord = match (scan, extended) {
+                (0x2A | 0x36, true) => None,
+                (0x2A | 0x36, false) => Some(ChordKey::Shift),
+                (0x1D, _) => Some(ChordKey::Ctrl),
+                (0x38, false) => Some(ChordKey::Alt),
+                _ => Some(ChordKey::Other),
+            };
+            if let Some(chord) = chord {
+                self.shell.layout_chord(chord, !released);
+            }
+        }
+        // The logo key let go: Win+Space's list of layouts goes.
+        if extended && matches!(scan, 0x5B | 0x5C) && released && self.shell.logo_released() {
+            self.dirty = true;
+        }
         // Shift down or up while a shape is drawn in the markup window
         // (#615) constrains it at once.
         if self.shell.modifiers(mods) && matches!(scan, 0x2A | 0x36) {
@@ -1635,8 +1737,24 @@ impl Desktop {
         }
         if to_program {
             if let Some(vk) = self.input.keyboard.virtual_key(scan, extended) {
-                let ch = if released { None } else { self.input.keyboard.character(scan, extended) };
-                self.to_program(RawInput::Key { vk, down: !released, ch });
+                // AltGr: Ctrl+Alt for programs, as Windows makes it.
+                let altgr_key = scan == 0x38 && extended;
+                if altgr_key && !released && self.input.keyboard.right_alt_is_altgr() {
+                    self.input.altgr_ctrl = true;
+                    self.to_program(RawInput::Key { vk: 0x11, down: true, ch: None });
+                }
+                // A dead key types nothing yet; one the next key does not
+                // go with types before it (VK_PACKET, as SendInput's
+                // characters come).
+                let typing = if released { crate::keymap::Typing::default() } else { self.input.keyboard.typing(scan, extended) };
+                if let Some(before) = typing.before {
+                    self.to_program(RawInput::Key { vk: 0xE7, down: true, ch: Some(before) });
+                    self.to_program(RawInput::Key { vk: 0xE7, down: false, ch: None });
+                }
+                self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch });
+                if altgr_key && released && core::mem::take(&mut self.input.altgr_ctrl) {
+                    self.to_program(RawInput::Key { vk: 0x11, down: false, ch: None });
+                }
                 if !released && crate::profile::on() {
                     self.key_at.get_or_insert(apic::now_us());
                 }
@@ -1646,7 +1764,23 @@ impl Desktop {
         if released || matches!(scan, 0x2A | 0x36 | 0x1D | 0x38) {
             return false;
         }
-        match self.input.keyboard.shell_key(scan, extended) {
+        let key = self.input.keyboard.shell_key(scan, extended);
+        // AltGr's characters are characters, not Ctrl+Alt shortcuts.
+        let typed_mods = if self.input.keyboard.altgr() { Mods { ctrl: false, alt: false, ..mods } } else { mods };
+        // A dead key, or the key after one: what they type together.
+        if !extended && (key.is_none() || self.input.keyboard.dead_pending()) {
+            let typing = self.input.keyboard.typing(scan, extended);
+            let mut handled = false;
+            if let Some(before) = typing.before.and_then(char::from_u32) {
+                handled |= self.shell.key(Key::Char(before), typed_mods);
+            }
+            return match typing.ch.and_then(char::from_u32).filter(|c| !c.is_control()) {
+                Some(c) => self.shell.key(Key::Char(c), typed_mods) || handled,
+                None => key.is_some_and(|key| self.shell.key(key, mods)) || handled,
+            };
+        }
+        match key {
+            Some(key @ Key::Char(_)) => self.shell.key(key, typed_mods),
             Some(key) => self.shell.key(key, mods),
             None => false,
         }

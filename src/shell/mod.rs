@@ -40,7 +40,9 @@ mod form;
 pub mod glyphs;
 pub mod icons;
 pub mod launch;
+pub mod keyboard_page;
 pub mod launcher;
+pub mod layouts;
 pub mod clip_history;
 pub mod login;
 pub mod markup;
@@ -638,6 +640,8 @@ pub struct Shell {
     screenshots: screenshots::State,
     /// Clipboard history (Win+V): what was copied, its panel (#503).
     cliphist: clip_history::State,
+    /// Keyboard layouts: the user's, the one on, switching (#505).
+    layouts: layouts::State,
 }
 
 /// The shell's windows that can be resized.
@@ -896,6 +900,7 @@ impl Shell {
             launcher: launcher::State::default(),
             screenshots: screenshots::State::default(),
             cliphist: clip_history::State::default(),
+            layouts: layouts::State::default(),
             running: Vec::new(),
             quit: false,
             settings: None,
@@ -950,6 +955,7 @@ impl Shell {
         shell.refresh();
         shell.load_wallpaper();
         shell.restore_volume();
+        shell.load_layouts();
         shell
     }
 
@@ -1083,6 +1089,8 @@ impl Shell {
         }
         self.places = Places::of(&token);
         self.user = Some(token);
+        // Their keyboard layouts (#505).
+        self.load_layouts();
         // Their own choices of which icons show (#500).
         self.refresh_tray_places();
         // A new logon: its startup programs run (`startup`).
@@ -1203,6 +1211,8 @@ impl Shell {
         self.session_end = Some(user);
         self.places = Places::of(&Token::legacy());
         self.focus = Focus::Desktop;
+        // The log-on screen types in the last user's layouts.
+        self.load_layouts();
         self.show_log_on();
         self.refresh();
     }
@@ -3497,7 +3507,7 @@ impl Shell {
 
     fn tray_rect(&self) -> Rect {
         let bell = if self.bell_shown() { notifications::BELL_W } else { 0 };
-        let width = 8 + (self.bar_count() as i32 + self.chevron_slots() + self.own_tray_icons()) * TRAY_SLOT + self.clock_width() + bell;
+        let width = 8 + (self.bar_count() as i32 + self.chevron_slots() + self.own_tray_icons()) * TRAY_SLOT + self.layout_indicator_width() + self.clock_width() + bell;
         Rect::new(
             self.screen.0 - 4 - width,
             self.screen.1 - TASKBAR_HEIGHT + 3,
@@ -3889,6 +3899,14 @@ impl Shell {
             return PointerOutcome::Handled;
         }
         if self.login.is_some() {
+            // The layout in the corner: the next one.
+            if self.login_layout_rect().is_some_and(|r| r.contains(x, y)) {
+                if button == Button::Left {
+                    self.cycle_layout(false);
+                }
+                self.captured = true;
+                return PointerOutcome::Handled;
+            }
             if self.text_box_press(x, y, button, TextAt::Login) {
                 self.captured = true;
                 return PointerOutcome::Handled;
@@ -4686,6 +4704,11 @@ impl Shell {
             self.elevation_request(request);
             return true;
         }
+        // Win+Space (Win+Shift+Space: back): the next keyboard layout,
+        // the log-on screen too (#505).
+        if mods.logo && key == Key::Char(' ') && self.power.is_none() {
+            return self.layout_hotkey(mods.shift);
+        }
         if let Some(login) = &mut self.login {
             let request = login.key(key, mods);
             return self.login_request(request);
@@ -5041,7 +5064,9 @@ impl Shell {
             // Over everything, programs' windows too.
             if layer == Layer::Top {
                 login.paint(&mut p, self.screen);
+                self.paint_login_layout(&mut p);
                 self.paint_field_menu(&mut p);
+                self.paint_layout_switcher(&mut p);
             }
             return;
         }
@@ -5099,6 +5124,8 @@ impl Shell {
                 self.paint_field_menu(&mut p);
                 // The screenshot overlay (or its countdown), over that.
                 self.paint_capture(&mut p);
+                // Win+Space's list of layouts, while the logo key is held.
+                self.paint_layout_switcher(&mut p);
             }
         }
     }
@@ -5476,6 +5503,7 @@ impl Shell {
             .or_else(|| self.network_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 2))
             .or_else(|| self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(bluetooth::TRAY_HOVER))
             .or_else(|| self.speaker_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(sound::TRAY_HOVER))
+            .or_else(|| self.layout_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(layouts::TRAY_HOVER))
             .or_else(|| self.clock_rect().contains(x, y).then_some(usize::MAX))
             .or_else(|| self.bell_rect().is_some_and(|r| r.contains(x, y)).then_some(BELL_HOVER))
     }
@@ -5490,6 +5518,7 @@ impl Shell {
         }
         self.paint_bluetooth_icon(p);
         self.paint_speaker_icon(p);
+        self.paint_layout_icon(p);
         self.paint_bell(p);
         self.paint_chevron(p);
         self.paint_bar_icons(p);
@@ -5527,6 +5556,7 @@ impl Shell {
             Some(index) if index == usize::MAX - 2 => self.network_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
             Some(sound::TRAY_HOVER) => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
+            Some(layouts::TRAY_HOVER) => layouts::tip(self.layouts.active()),
             // (Not over its own grid.)
             Some(overflow::HOVER) if !self.overflow_open() => overflow::NAME.to_owned(),
             Some(overflow::HOVER) => String::new(),

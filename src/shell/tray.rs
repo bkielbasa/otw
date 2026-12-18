@@ -39,6 +39,8 @@ pub enum TrayIcon {
     Speaker,
     /// A program's icon (`Shell::set_tray`'s order).
     Program(usize),
+    /// The keyboard layout ("ENG", "POL"), with two or more (#505).
+    Layout,
     Clock,
     /// The bell: the notification centre (#499).
     Bell,
@@ -51,6 +53,7 @@ pub fn view_of(icon: TrayIcon) -> Option<View> {
         TrayIcon::Bluetooth => Some(View::Bluetooth),
         TrayIcon::Speaker => Some(View::Main),
         TrayIcon::Clock => Some(View::Clock),
+        TrayIcon::Layout => Some(View::Keyboard),
         TrayIcon::Chevron | TrayIcon::Update | TrayIcon::Program(_) | TrayIcon::Bell => None,
     }
 }
@@ -62,6 +65,7 @@ fn settings_of(icon: TrayIcon) -> Option<Section> {
         TrayIcon::Bluetooth => Some(Section::Bluetooth),
         TrayIcon::Speaker => Some(Section::Sound),
         TrayIcon::Clock => Some(Section::DateTime),
+        TrayIcon::Layout => Some(Section::Keyboard),
         TrayIcon::Update => Some(Section::Updates),
         TrayIcon::Bell => Some(Section::Notifications),
         TrayIcon::Chevron => Some(Section::Taskbar),
@@ -94,6 +98,9 @@ impl Shell {
             icons.push((TrayIcon::Speaker, rect));
         }
         icons.extend((0..self.tray.len()).filter(|&i| self.on_bar(i)).map(|i| (TrayIcon::Program(i), self.tray_icon_rect(i))));
+        if let Some(rect) = self.layout_icon_rect() {
+            icons.push((TrayIcon::Layout, rect));
+        }
         if self.login.is_none() {
             icons.push((TrayIcon::Clock, self.clock_rect()));
         }
@@ -126,12 +133,16 @@ impl Shell {
                 clock::tip(&t, &self.clock_format(), &self.other_clocks())
             }
             TrayIcon::Bell => self.bell_tip(),
+            TrayIcon::Layout => super::layouts::tip(self.layouts.active()),
         }
     }
 
     /// What a screen reader says for what has the keyboard in the
     /// notification area or its panel, if anything there has it.
     pub fn spoken(&self) -> Option<String> {
+        if let Some(words) = self.layout_switcher_spoken() {
+            return Some(words);
+        }
         if let Some(words) = self.field_menu_spoken() {
             return Some(words);
         }
@@ -229,6 +240,8 @@ impl Shell {
             airplane: self.airplane_saved().0,
             clock,
             net: self.net_snapshot(),
+            layouts: self.layouts.prefs.layouts.clone(),
+            layout: self.layouts.active(),
         }
     }
 
@@ -236,7 +249,11 @@ impl Shell {
     /// at the speaker's or the clock's place). `keyboard`: the focus goes
     /// into it.
     pub(super) fn open_panel(&mut self, view: View, icon: Option<TrayIcon>, keyboard: bool) {
-        let fallback = if view == View::Clock { TrayIcon::Clock } else { TrayIcon::Speaker };
+        let fallback = match view {
+            View::Clock => TrayIcon::Clock,
+            View::Keyboard => TrayIcon::Layout,
+            _ => TrayIcon::Speaker,
+        };
         let anchor = icon.or(Some(fallback)).and_then(|i| self.tray_icon_rect_of(i)).unwrap_or_else(|| self.clock_rect());
         self.menu = None;
         self.tray_focus = None;
@@ -361,6 +378,12 @@ impl Shell {
                 self.close_panel(false);
                 self.open_settings_home();
                 self.focus_settings();
+            }
+            // A layout picked: on, and the panel closes (back to the icon
+            // when the keyboard opened it).
+            Outcome::Layout(hkl) => {
+                self.layouts.switch_to(hkl, false);
+                self.close_panel(true);
             }
         }
     }

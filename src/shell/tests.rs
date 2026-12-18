@@ -2081,6 +2081,31 @@ fn the_menu_search_finds_settings_taskbar() {
 }
 
 #[test]
+fn the_menu_search_finds_the_keyboard_layouts() {
+    // #505: "keyboard", "layout", "input language" and "language" find
+    // Settings → Keyboard, and Enter opens it there.
+    let mut f = fixture("search-keyboard");
+    for (typed, label) in [
+        ("keyboard", "Keyboard layouts"),
+        ("keyboard set", "Keyboard settings"),
+        ("input lang", "Input language"),
+        ("language", "Language and region"),
+        // The Menu search's matcher (#690): case for all of Unicode, and
+        // accents a little lower.
+        ("KEYBOARD", "Keyboard layouts"),
+        ("INPUT LANG", "Input language"),
+        ("l\u{E1}nguage", "Language and region"),
+    ] {
+        f.shell.close_settings();
+        press(&mut f.shell, Key::Logo);
+        type_text(&mut f.shell, typed);
+        assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some(label), "{typed}");
+        press(&mut f.shell, Key::Enter);
+        assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Keyboard), "{typed}");
+    }
+}
+
+#[test]
 fn settings_has_an_updates_page_reached_from_search() {
     let mut f = fixture("updates-page");
     press(&mut f.shell, Key::Logo);
@@ -6128,6 +6153,10 @@ fn the_log_on_forms_boxes_have_the_menu_and_passwords_never_copy() {
 /// redraws only its rectangle; `CursorBlinkRate` -1 keeps it on.
 #[test]
 fn the_text_box_caret_blinks_and_a_key_shows_it_again() {
+    // Its frames have the tray's speaker, drawn from the system's mixer:
+    // a sound test changing the volume between two paints is a change
+    // in them that is not the caret's.
+    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut f = fixture("caret-blink");
     let start = 10_000_000;
     f.shell.caret_clock = Some(start);
@@ -7239,4 +7268,113 @@ fn typing_a_letter_in_the_folder_window_finds_names_without_case_or_accents() {
     // A typed Polish letter (a Polish keyboard) finds its name too.
     press(&mut f.shell, Key::Char('\u{17C}'));
     assert_eq!(selected(&f).as_deref(), Some("\u{17B}\u{F3}\u{142}w \u{105}\u{119}.txt"));
+}
+
+#[test]
+fn the_keyboard_layout_indicator_switches_by_click_keys_and_chords_and_opens_its_settings() {
+    use crate::win32::kbdlayout::{GERMAN, HKL_US, POLISH};
+    use layouts::{ChordKey, Prefs, Scope, Switch};
+    let mut f = fixture("layouts");
+    // One layout: no indicator, and Win+Space does nothing.
+    assert!(f.shell.tray_icon_rect_of(tray::TrayIcon::Layout).is_none());
+    assert!(!logo(&mut f.shell, ' ', false));
+    assert_eq!(f.shell.take_layout_switch(), None);
+    // Two: "ENG" left of the clock, its tip naming it.
+    f.shell.set_layout_prefs(Prefs { layouts: vec![HKL_US, POLISH.hkl()], ..Prefs::default() });
+    assert_eq!(Prefs::load(&f.shell.user_key()).layouts, vec![HKL_US, POLISH.hkl()], "kept");
+    let icon = f.shell.tray_icon_rect_of(tray::TrayIcon::Layout).expect("the indicator");
+    assert_eq!(icon.right, f.shell.tray_icon_rect_of(tray::TrayIcon::Clock).unwrap().left);
+    assert_eq!(f.shell.tray_tip(tray::TrayIcon::Layout), "English (United States), US keyboard\nWin+Space to switch");
+    // A click opens its panel; a click on Polish switches, and it closes.
+    click(&mut f.shell, center(icon));
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Keyboard);
+    let polish = center(quick_item(&f.shell, quick::Id::Layout(POLISH.hkl())));
+    click(&mut f.shell, polish);
+    assert!(f.shell.quick.is_none());
+    assert_eq!(f.shell.take_layout_switch(), Some(Switch { hkl: POLISH.hkl(), back: false, scope: Scope::Everywhere }));
+    assert_eq!(f.shell.keyboard_layout(), POLISH.hkl());
+    // Win+Space: the next, with its list while the logo key is held.
+    assert!(logo(&mut f.shell, ' ', false));
+    assert_eq!(f.shell.keyboard_layout(), HKL_US);
+    assert_eq!(f.shell.spoken().as_deref(), Some("English (United States), US keyboard, 1 of 2"));
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    let list = layouts::switcher_rect(2, (1024, 700), TASKBAR_HEIGHT, f.shell.panel_scale());
+    let row = layouts::switcher_row(list, 0, f.shell.panel_scale());
+    assert_eq!(surface.get(row.right - 4, row.top + row.height() / 2), Some(theme::SELECTION), "the one on, marked");
+    assert!(f.shell.logo_released());
+    assert!(!f.shell.logo_released());
+    assert_eq!(f.shell.take_layout_switch().map(|s| s.hkl), Some(HKL_US));
+    // Left Alt+Shift: on their release.
+    f.shell.layout_chord(ChordKey::Alt, true);
+    f.shell.layout_chord(ChordKey::Shift, true);
+    assert!(f.shell.layout_chord(ChordKey::Shift, false));
+    f.shell.layout_chord(ChordKey::Alt, false);
+    assert_eq!(f.shell.keyboard_layout(), POLISH.hkl());
+    // A program with its own layout: the indicator shows it.
+    assert!(f.shell.set_layout_shown(GERMAN.hkl()));
+    assert_eq!(layouts::indicator_text(&f.shell.layouts.prefs.layouts, f.shell.keyboard_layout()), "DEU");
+    // Win+B, End, Left: the indicator (before the clock and the bell);
+    // Enter opens its panel on the layout that is on.
+    logo(&mut f.shell, 'b', false);
+    press(&mut f.shell, Key::End);
+    press(&mut f.shell, Key::Left);
+    press(&mut f.shell, Key::Left);
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Layout));
+    assert_eq!(f.shell.spoken().as_deref(), Some("German (Germany), German keyboard, Win+Space to switch, notification area icon"));
+    // Per window: the switch is for what has the keyboard.
+    press(&mut f.shell, Key::Escape);
+    f.shell.set_layout_prefs(Prefs { layouts: vec![HKL_US, POLISH.hkl()], per_window: true, ..Prefs::default() });
+    f.shell.take_layout_switch();
+    logo(&mut f.shell, ' ', false);
+    assert_eq!(f.shell.take_layout_switch().map(|s| s.scope), Some(Scope::Keyboard));
+    f.shell.logo_released();
+    // Its right button: Settings → Keyboard.
+    let icon = center(f.shell.tray_icon_rect_of(tray::TrayIcon::Layout).unwrap());
+    right_click(&mut f.shell, icon);
+    assert_eq!(f.shell.settings.as_ref().map(|w| w.section), Some(settings::Section::Keyboard));
+    assert!(f.shell.settings.as_ref().unwrap().keyboard.is_some(), "its page");
+}
+
+#[test]
+fn the_keyboard_page_in_settings_adds_a_layout_and_the_indicator_follows() {
+    use crate::win32::kbdlayout::{GERMAN, HKL_US};
+    let mut f = fixture("layout-page");
+    f.shell.open_settings(settings::Section::Keyboard);
+    let add = f.shell.settings.as_ref().unwrap().keyboard.as_ref().unwrap().items().into_iter().find(|i| i.id == keyboard_page::Part::Add(GERMAN.hkl())).unwrap().rect;
+    click(&mut f.shell, center(add));
+    assert_eq!(f.shell.layouts.prefs.layouts, vec![HKL_US, GERMAN.hkl()]);
+    assert!(f.shell.tray_icon_rect_of(tray::TrayIcon::Layout).is_some(), "two now: the indicator");
+    assert_eq!(layouts::Prefs::load(&f.shell.user_key()).layouts, vec![HKL_US, GERMAN.hkl()]);
+    // ms-settings:keyboard opens it.
+    assert_eq!(settings::section_of_page("keyboard"), (Some(settings::Section::Keyboard), false));
+}
+
+#[test]
+fn the_log_on_screen_has_the_last_users_layouts_and_switches_them() {
+    // #505: logged off, the log-on screen keeps the layouts the last user
+    // had, on the one they last had, beside Shut down (not over it); a
+    // click on it or Win+Space switches, so a password typed in Polish
+    // can be.
+    use crate::win32::kbdlayout::{GERMAN, HKL_US, POLISH};
+    let mut f = fixture("login-layouts");
+    with_accounts(&mut f);
+    assert!(f.shell.login_layout_rect().is_none(), "one layout: none");
+    create_first(&mut f, "ann", "pw1");
+    f.shell.set_layout_prefs(layouts::Prefs { layouts: vec![HKL_US, POLISH.hkl(), GERMAN.hkl()], ..layouts::Prefs::default() });
+    f.shell.cycle_layout(false);
+    assert_eq!(f.shell.take_layout_switch().map(|s| s.hkl), Some(POLISH.hkl()));
+    f.shell.log_off();
+    f.shell.take_session_end();
+    assert!(f.shell.login_shown());
+    let rect = f.shell.login_layout_rect().expect("the indicator");
+    let shut_down = f.shell.login.as_ref().unwrap().layout(f.shell.screen).shut_down;
+    assert!(rect.right <= shut_down.left && rect.top == shut_down.top, "{rect:?} beside {shut_down:?}");
+    assert_eq!(f.shell.keyboard_layout(), POLISH.hkl(), "the one the user had");
+    click(&mut f.shell, center(rect));
+    assert_eq!(f.shell.keyboard_layout(), GERMAN.hkl());
+    assert!(logo(&mut f.shell, ' ', false));
+    assert_eq!(f.shell.keyboard_layout(), HKL_US);
+    assert!(f.shell.login_shown(), "still there");
+    end_accounts();
 }

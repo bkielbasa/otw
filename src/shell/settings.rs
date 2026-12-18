@@ -62,6 +62,8 @@ pub enum Section {
     Launcher,
     /// The clock, the time zone and how the time is written.
     DateTime,
+    /// The keyboard layouts and how they switch (#505).
+    Keyboard,
     /// The network card, its addresses, names and the proxy.
     Network,
     /// The Bluetooth adapter and its devices.
@@ -91,6 +93,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
         "about" => Section::About,
         "clipboard" => Section::Clipboard,
         "launcher" => Section::Launcher,
+        "keyboard" | "regionlanguage" | "typing" | "keyboard-advanced" => Section::Keyboard,
         "taskbar" | "notifyicons" => Section::Taskbar,
         "windowsupdate" | "windowsupdate-action" => Section::Updates,
         "yourinfo" | "signinoptions" => Section::Account,
@@ -104,7 +107,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::Launcher, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::Launcher, Section::DateTime, Section::Keyboard, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
@@ -119,6 +122,7 @@ impl Section {
             Self::Clipboard => "Clipboard",
             Self::Launcher => "Launcher",
             Self::DateTime => "Date and time",
+            Self::Keyboard => "Keyboard",
             Self::Network => "Network",
             Self::Bluetooth => "Bluetooth & devices",
             Self::Apps => "Apps",
@@ -141,6 +145,7 @@ impl Section {
             Self::Clipboard => "Clipboard history (Win+V), and clearing what was copied.",
             Self::Launcher => "The keys that open it, its web search, what it shows, and what it learned.",
             Self::DateTime => "The clock, the time zone, and how the time is written.",
+            Self::Keyboard => "Your keyboard layouts, and the keys that switch between them.",
             Self::Network => "The network card, its addresses, names and the proxy.",
             Self::Bluetooth => "The Bluetooth adapter, and the keyboards and mice paired with it.",
             Self::Apps => "Uninstall programs, and choose which program opens each kind of file.",
@@ -162,6 +167,7 @@ impl Section {
             Self::Clipboard => Builtin::TextDocument,
             Self::Launcher => Builtin::Keyboard,
             Self::DateTime => Builtin::Clock,
+            Self::Keyboard => Builtin::Keyboard,
             Self::Network => Builtin::Network,
             Self::Bluetooth => Builtin::Bluetooth,
             Self::Apps => Builtin::Program,
@@ -230,6 +236,8 @@ pub struct Window {
     pub clipboard: Option<super::clip_history::page::Page>,
     /// The Launcher page, made when shown (#589).
     pub launcher: Option<super::launcher::page::Page>,
+    /// The Keyboard page, made when shown.
+    pub keyboard: Option<super::keyboard_page::Page>,
 }
 
 impl Window {
@@ -237,7 +245,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -335,7 +343,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => false,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => false,
         }
     }
 
@@ -388,6 +396,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.launcher {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.keyboard {
             page.rect = content;
         }
     }
@@ -476,6 +487,7 @@ impl Window {
             Section::Taskbar if self.taskbar.is_some() => self.taskbar.as_ref().expect("made").paint(p),
             Section::Clipboard if self.clipboard.is_some() => self.clipboard.as_ref().expect("made").paint(p),
             Section::Launcher if self.launcher.is_some() => self.launcher.as_ref().expect("made").paint(p),
+            Section::Keyboard if self.keyboard.is_some() => self.keyboard.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -584,6 +596,9 @@ impl Shell {
         if section == Section::Launcher {
             return self.show_launcher_page();
         }
+        if section == Section::Keyboard {
+            return self.show_keyboard_page();
+        }
         if !window.locked() {
             return;
         }
@@ -596,7 +611,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => return,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -717,6 +732,11 @@ impl Shell {
                 Section::Launcher => {
                     if let Some(outcome) = window.launcher.as_mut().map(|page| page.click(x, y)) {
                         self.launcher_page_outcome(outcome);
+                    }
+                }
+                Section::Keyboard => {
+                    if let Some(outcome) = window.keyboard.as_mut().map(|page| page.click(x, y)) {
+                        self.keyboard_page_outcome(outcome);
                     }
                 }
                 Section::About => {}
@@ -922,6 +942,20 @@ impl Shell {
                         _ => {}
                     },
                     Some(outcome) => self.launcher_page_outcome(outcome),
+                }
+            }
+            Section::Keyboard => {
+                let outcome = window.keyboard.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(super::keyboard_page::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.keyboard_page_outcome(outcome),
                 }
             }
             Section::Account => {

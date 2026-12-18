@@ -110,6 +110,9 @@ pub enum Role {
     /// reader needs ("Thursday, 24 December 2026, today"). The arrows move
     /// in the grid, and only one cell of it is a Tab stop.
     Cell,
+    /// One of a set of choices, one chosen (a keyboard layout): its
+    /// state says whether it is.
+    Radio,
 }
 
 impl Role {
@@ -124,6 +127,7 @@ impl Role {
             Self::Text => "text",
             Self::Edit => "edit",
             Self::Cell => "",
+            Self::Radio => "radio button",
         }
     }
 

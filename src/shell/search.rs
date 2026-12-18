@@ -210,6 +210,11 @@ impl Shell {
             ("Notification area icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
             ("System tray icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
             ("Show hidden icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
+            // #505: Settings → Keyboard, by the words people use for it.
+            ("Keyboard layouts", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
+            ("Keyboard settings", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
+            ("Input language", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
+            ("Language and region", Command::Settings(Some(super::settings::Section::Keyboard)), Builtin::Keyboard),
             ("Sound", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
             ("Volume", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
             ("Date and time", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),

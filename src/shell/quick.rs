@@ -51,6 +51,8 @@ const ROW_H: i32 = 32;
 const FOOTER_H: i32 = 48;
 const HEADER_H: i32 = 40;
 const LINE_H: i32 = 18;
+/// A keyboard layout's row.
+const LAYOUT_H: i32 = 40;
 
 // ── What it shows ───────────────────────────────────────────────────────
 
@@ -64,6 +66,8 @@ pub enum View {
     Sound,
     /// The clock's panel.
     Clock,
+    /// The keyboard layouts' (the input indicator's, #505).
+    Keyboard,
 }
 
 impl View {
@@ -74,6 +78,7 @@ impl View {
             Self::Network => "Network",
             Self::Sound => "Sound",
             Self::Clock => "Clock",
+            Self::Keyboard => "Keyboard layout",
         }
     }
 }
@@ -155,6 +160,9 @@ pub struct Snapshot {
     pub clock: ClockText,
     /// Wi-Fi, the internet, the remembered networks (`net_panel`).
     pub net: NetSnap,
+    /// The user's keyboard layouts (HKLs, in order) and the one on.
+    pub layouts: Vec<u32>,
+    pub layout: u32,
 }
 
 impl Snapshot {
@@ -212,6 +220,8 @@ pub enum Outcome {
     Net(net_panel::Ask),
     /// Take a screenshot (the panel closes first).
     Screenshot,
+    /// Switch to this keyboard layout (the panel closes).
+    Layout(u32),
 }
 
 /// The ids of the panel's items.
@@ -236,6 +246,8 @@ pub enum Id {
     Clock(clock::Part),
     /// A part of the Network page.
     Net(net_panel::Part),
+    /// A keyboard layout (its HKL).
+    Layout(u32),
 }
 
 /// Which way the volume row is laid out.
@@ -306,6 +318,10 @@ impl Quick {
         quick.place();
         if keyboard && view == View::Clock {
             quick.focus_today();
+        } else if keyboard && view == View::Keyboard {
+            // On the layout that is on.
+            quick.focus = Focus { id: Some(Id::Layout(quick.snap.layout)), ring: true };
+            quick.focus.settle(&quick.items());
         } else if keyboard {
             quick.focus = Focus::first(&quick.items());
         }
@@ -460,6 +476,25 @@ impl Quick {
                 let bottom = self.clock_layout(&mut items, left, right, y);
                 (items, bottom + s.px(PAD) - rect.top)
             }
+            View::Keyboard => {
+                // The title (painted), the layouts, how to switch, the
+                // way to Settings.
+                y += s.px(HEADER_H) - s.px(8);
+                let count = self.snap.layouts.len();
+                for (index, &hkl) in self.snap.layouts.iter().enumerate() {
+                    let layout = crate::win32::kbdlayout::of(hkl);
+                    let chosen = if hkl == self.snap.layout { "selected" } else { "not selected" };
+                    items.push(Item::new(Id::Layout(hkl), Rect::sized(left, y, right - left, s.px(LAYOUT_H)), Role::Radio, format!("{}, {}", layout.name, layout.language), format!("{chosen}, {} of {count}", index + 1)));
+                    y += s.px(LAYOUT_H) + s.px(2);
+                }
+                y += s.px(8);
+                let hint = "Windows logo key + Space switches to the next layout.";
+                let lines = panel::wrap(hint, right - left, TEXT, s).len().max(1) as i32;
+                text(&mut items, Rect::sized(left, y, right - left, lines * line), hint.into(), String::new());
+                y += lines * line + s.px(10);
+                y = self.link(&mut items, left, y, Section::Keyboard, "Keyboard settings");
+                (items, y + s.px(PAD) - rect.top)
+            }
             view => {
                 // A page: back, its title, then what it lists.
                 let back = s.px(ROW_H);
@@ -578,6 +613,7 @@ impl Quick {
             Id::Link(section) => Outcome::Settings(section),
             Id::AllSettings => Outcome::AllSettings,
             Id::Clock(part) => self.clock_activate(part, Mods::default()),
+            Id::Layout(hkl) => Outcome::Layout(hkl),
         }
     }
 
@@ -658,7 +694,7 @@ impl Quick {
             KeyAct::Nothing => Outcome::Nothing,
             KeyAct::Moved => Outcome::Redraw,
             KeyAct::Close => Outcome::Close,
-            KeyAct::Back if self.view != View::Main && self.view != View::Clock => {
+            KeyAct::Back if !matches!(self.view, View::Main | View::Clock | View::Keyboard) => {
                 self.go(View::Main);
                 Outcome::Redraw
             }
@@ -682,7 +718,11 @@ impl Quick {
         panel::frame(p, self.rect, s);
         let items = self.items();
         let focused = self.focus.ring.then(|| self.focus.id).flatten();
-        if self.view != View::Main && self.view != View::Clock {
+        if self.view == View::Keyboard {
+            let height = crate::win32::user::face_height(s.text(16), true);
+            panel::text(p, self.rect.left + s.px(PAD), self.rect.top + s.px(PAD) + (s.px(ROW_H) - height) / 2, self.view.title(), theme::TEXT, true, 16, s);
+        }
+        if !matches!(self.view, View::Main | View::Clock | View::Keyboard) {
             let back = items.iter().find(|i| i.id == Id::Back).map(|i| i.rect);
             let left = back.map_or(self.rect.left + s.px(PAD), |b| b.right + s.px(10));
             let top = back.map_or(self.rect.top + s.px(PAD), |b| b.top);
@@ -799,6 +839,13 @@ impl Quick {
             Id::Text(_) => self.paint_text(p, item),
             Id::Clock(part) => self.paint_clock_part(p, item, part),
             Id::Net(part) => self.paint_net(p, item, part),
+            Id::Layout(hkl) => {
+                let on = hkl == self.snap.layout;
+                if hot && !on {
+                    theme::rounded(p, r, s.px(6), panel::HOT);
+                }
+                super::layouts::paint_row(p, r, &self.snap.layouts, hkl, on, s);
+            }
         }
     }
 
@@ -898,7 +945,36 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default() }
+        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US }
+    }
+
+    #[test]
+    fn the_keyboard_panel_lists_the_layouts_marks_the_one_on_and_leads_to_settings() {
+        use crate::win32::kbdlayout::{GERMAN, HKL_US, POLISH};
+        // Opened by the keyboard: the focus is on the layout that is on.
+        let mut quick = Quick::open(View::Keyboard, Rect::sized(900, SCREEN.1 - 30, 40, 26), SCREEN, TASKBAR, Scale::NORMAL, snap(), DEFAULT_TILES.to_vec(), true);
+        assert_eq!(quick.spoken().as_deref(), Some("US, English (United States), radio button, selected, 1 of 3"));
+        assert_eq!(ids(&quick), vec![Id::Layout(HKL_US), Id::Layout(POLISH.hkl()), Id::Layout(GERMAN.hkl()), Id::Link(Section::Keyboard)]);
+        key(&mut quick, Key::Down);
+        assert_eq!(quick.spoken().as_deref(), Some("Polish (Programmers), Polish, radio button, not selected, 2 of 3"));
+        assert_eq!(key(&mut quick, Key::Enter), Outcome::Layout(POLISH.hkl()));
+        // Esc closes it; Backspace does not go to a page before it.
+        assert_eq!(key(&mut quick, Key::Escape), Outcome::Close);
+        assert_eq!(key(&mut quick, Key::Backspace), Outcome::Nothing);
+        assert_eq!(quick.view, View::Keyboard);
+        // A click on a layout picks it; the link goes to Settings.
+        let (x, y) = center(rect_of(&quick, Id::Layout(GERMAN.hkl())));
+        assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Layout(GERMAN.hkl()));
+        let (x, y) = center(rect_of(&quick, Id::Link(Section::Keyboard)));
+        assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Settings(Section::Keyboard));
+        // Right-aligned to the indicator, above the taskbar.
+        assert!(quick.rect.right <= 940 + panel::MARGIN && quick.rect.bottom <= SCREEN.1 - TASKBAR);
+        // Painted: the one on in the selection colour.
+        let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0 });
+        let on = rect_of(&quick, Id::Layout(HKL_US));
+        assert_eq!(surface.get(on.right - 4, on.top + on.height() / 2), Some(theme::SELECTION));
     }
 
     fn open(view: View, snap: Snapshot, keyboard: bool) -> Quick {
@@ -1156,7 +1232,7 @@ mod tests {
     fn every_page_fits_and_keeps_its_items_inside_at_every_scale_and_screen() {
         for scale in [Scale(100), Scale(125), Scale(150), Scale(200)] {
             for screen in [(640, 480), (800, 600), (1024, 768), (1920, 1080)] {
-                for view in [View::Main, View::Bluetooth, View::Network, View::Sound, View::Clock] {
+                for view in [View::Main, View::Bluetooth, View::Network, View::Sound, View::Clock, View::Keyboard] {
                     let anchor = Rect::sized(screen.0 - 80, screen.1 - 25, 16, 16);
                     let quick = Quick::open(view, anchor, screen, TASKBAR, scale, snap(), DEFAULT_TILES.to_vec(), true);
                     let r = quick.rect;
