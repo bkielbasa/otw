@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build binaries/guests/MIRROR.EXE (64-bit) and MIRROR32.EXE (32-bit) from
 # scripts/guests/mirror.c: mirrored DCs (SetLayout(LAYOUT_RTL), a
-# WS_EX_LAYOUTRTL window's DC) and Uniscribe's SSA_LAYOUTRTL (#805). With
+# WS_EX_LAYOUTRTL window's DC) and Uniscribe's SSA_LAYOUTRTL (#805);
+# mirrored windows, an RTL dialog and an MB_RTLREADING message box (#811). With
 # llvm-mingw (scripts/toolchain.sh; OTW_NO_FETCH=1 to use only one already
 # there).
 set -euo pipefail

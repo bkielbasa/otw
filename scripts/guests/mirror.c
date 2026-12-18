@@ -15,6 +15,18 @@
  * ScriptStringOut on a mirrored DC draws the picture an unmirrored one
  * draws, at the mirrored place.
  *
+ * Then mirrored windows (#811): a WS_EX_LAYOUTRTL form's button, edit
+ * and label are placed from its right edge (GetWindowRect,
+ * MapWindowPoints with its left and right swapped, one point mirrored,
+ * ClientToScreen and ScreenToClient, ChildWindowFromPoint,
+ * WindowFromPoint); it waits for the test's clicks on the button, the
+ * edit and the form (WM_LBUTTONDOWN's x from the right edge).
+ * SetProcessDefaultLayout mirrors a window with no parent, not an owned
+ * one. A DLGTEMPLATEEX with WS_EX_LAYOUTRTL is mirrored with its button
+ * where the template says, from its right edge (closed by Escape). A
+ * MessageBox with MB_RTLREADING | MB_RIGHT is mirrored, its text SS_RIGHT
+ * (closed by Enter).
+ *
  * It saves MIRROR.BMP beside itself: the mirrored memory DC's drawing on
  * top, the window's client area copied below it.
  * Exit code: the number of failed checks; each prints a FAIL line.
@@ -29,6 +41,9 @@
 #endif
 #ifndef SSA_LAYOUTRTL
 #define SSA_LAYOUTRTL 0x20000000
+#endif
+#ifndef LAYOUT_RTL
+#define LAYOUT_RTL 0x1
 #endif
 
 static int checks, failures;
@@ -373,6 +388,253 @@ static void uniscribe_checks(void) {
     DeleteDC(b);
 }
 
+/* ---- #811: mirrored windows ------------------------------------------ */
+
+static HWND form_button, form_edit;
+static int button_clicks, form_click_x = -1, form_click_y = -1, edit_focused;
+static int box_seen, box_mirrored = -1, box_text_right = -1;
+
+static LRESULT CALLBACK form_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_COMMAND:
+        if (LOWORD(wp) == 101 && HIWORD(wp) == BN_CLICKED) {
+            button_clicks++;
+            printf("form: button clicked\n");
+        }
+        if (LOWORD(wp) == 102 && HIWORD(wp) == EN_SETFOCUS)
+            edit_focused = 1;
+        return 0;
+    case WM_LBUTTONDOWN:
+        form_click_x = (short)LOWORD(lp);
+        form_click_y = (short)HIWORD(lp);
+        printf("form: WM_LBUTTONDOWN at %d,%d\n", form_click_x, form_click_y);
+        return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT mark = {0, 0, 8, 8};
+        HBRUSH red = CreateSolidBrush(RGB(255, 0, 0));
+        FillRect(dc, &mark, red);
+        DeleteObject(red);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+/* Messages until done() or `ms` pass. */
+static void pump(int (*done)(void), DWORD ms) {
+    DWORD start = GetTickCount();
+    UINT_PTR timer = SetTimer(0, 0, 50, 0);
+    MSG m;
+    while (!done() && GetTickCount() - start < ms && GetMessageW(&m, 0, 0, 0) > 0) {
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+    KillTimer(0, timer);
+}
+
+static int form_done(void) { return button_clicks && form_click_x >= 0 && edit_focused; }
+
+static void form_checks(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = form_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"MirrorForm";
+    wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    wc.hCursor = LoadCursor(0, IDC_ARROW);
+    RegisterClassW(&wc);
+    /* A frameless 300 x 200 form at (100, 100): its client area is its
+     * window, the arithmetic plain. */
+    HWND form = CreateWindowExW(WS_EX_LAYOUTRTL, L"MirrorForm", L"MirrorForm", WS_POPUP | WS_VISIBLE, 100, 100, 300, 200, 0, 0, inst, 0);
+    form_button = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 10, 10, 80, 24, form, (HMENU)101, inst, 0);
+    form_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"edit", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 50, 120, 22, form, (HMENU)102, inst, 0);
+    CreateWindowExW(0, L"STATIC", L"Label", WS_CHILD | WS_VISIBLE, 10, 90, 100, 20, form, (HMENU)103, inst, 0);
+    SetForegroundWindow(form);
+    UpdateWindow(form);
+
+    RECT rc;
+    GetWindowRect(form_button, &rc);
+    printf("button GetWindowRect: %ld %ld %ld %ld\n", rc.left, rc.top, rc.right, rc.bottom);
+    check(rc.left == 310 && rc.right == 390 && rc.top == 110, "a mirrored parent's child at x 10 from its right edge");
+    int mapped = MapWindowPoints(0, form, (POINT *)&rc, 2);
+    printf("MapWindowPoints(NULL, form, rect, 2): %ld %ld %ld %ld, returned %d,%d\n", rc.left, rc.top, rc.right, rc.bottom, (short)LOWORD(mapped), (short)HIWORD(mapped));
+    check(rc.left == 10 && rc.top == 10 && rc.right == 90 && rc.bottom == 34, "MapWindowPoints gives the rectangle back, left and right swapped");
+    POINT one = {310, 110};
+    MapWindowPoints(0, form, &one, 1);
+    printf("MapWindowPoints one point (310,110): %ld,%ld\n", one.x, one.y);
+    check(one.x == 90 && one.y == 10, "one point mirrored, not swapped");
+    POINT origin = {0, 0}, back = {380, 105};
+    ClientToScreen(form, &origin);
+    ScreenToClient(form, &back);
+    printf("ClientToScreen (0,0): %ld,%ld; ScreenToClient (380,105): %ld,%ld\n", origin.x, origin.y, back.x, back.y);
+    check(origin.x == 400 && origin.y == 100, "client x 0 is the client area's right edge");
+    check(back.x == 20 && back.y == 5, "ScreenToClient: x from the right edge");
+    POINT in_button = {15, 15}, in_form = {200, 15}, on_screen = {350, 120};
+    HWND at_button = ChildWindowFromPoint(form, in_button), at_form = ChildWindowFromPoint(form, in_form), under = WindowFromPoint(on_screen);
+    printf("ChildWindowFromPoint (15,15) button %d, (200,15) form %d; WindowFromPoint (350,120) button %d\n", at_button == form_button, at_form == form, under == form_button);
+    check(at_button == form_button && at_form == form, "ChildWindowFromPoint in client coordinates");
+    check(under == form_button, "WindowFromPoint finds the child where it is");
+    printf("edit ex style LAYOUTRTL %d\n", (GetWindowLongW(form_edit, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0);
+
+    /* The script clicks the button (350, 120), the edit (330, 160) and
+     * the form at (120, 280). */
+    printf("form: waiting for clicks\n");
+    fflush(stdout);
+    pump(form_done, 30000);
+    printf("form: button clicks %d, edit focused %d, click at %d,%d\n", button_clicks, edit_focused || GetFocus() == form_edit, form_click_x, form_click_y);
+    check(button_clicks == 1, "a click on the button where it shows");
+    check(edit_focused || GetFocus() == form_edit, "a click on the edit focuses it");
+    check(form_click_x == 280 && form_click_y == 180, "WM_LBUTTONDOWN's x from the right edge");
+    DestroyWindow(form);
+}
+
+static void process_layout_checks(void) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    DWORD layout = 99;
+    BOOL got = GetProcessDefaultLayout(&layout);
+    check(got && layout == 0, "GetProcessDefaultLayout: 0 at first");
+    SetLastError(0);
+    BOOL bad = SetProcessDefaultLayout(2);
+    DWORD error = GetLastError();
+    check(!bad && error == ERROR_INVALID_PARAMETER, "SetProcessDefaultLayout(2): ERROR_INVALID_PARAMETER");
+    check(SetProcessDefaultLayout(LAYOUT_RTL), "SetProcessDefaultLayout(LAYOUT_RTL)");
+    GetProcessDefaultLayout(&layout);
+    HWND top = CreateWindowExW(0, L"MirrorForm", L"Default", WS_POPUP, 0, 0, 50, 50, 0, 0, inst, 0);
+    HWND owned = CreateWindowExW(0, L"MirrorForm", L"Owned", WS_POPUP, 0, 0, 50, 50, top, 0, inst, 0);
+    int top_rtl = (GetWindowLongW(top, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0, owned_rtl = (GetWindowLongW(owned, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+    SetProcessDefaultLayout(0);
+    HWND after = CreateWindowExW(0, L"MirrorForm", L"After", WS_POPUP, 0, 0, 50, 50, 0, 0, inst, 0);
+    int after_rtl = (GetWindowLongW(after, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+    printf("SetProcessDefaultLayout: layout %lu, no parent %d, owned %d, after 0 %d\n", layout, top_rtl, owned_rtl, after_rtl);
+    check(layout == LAYOUT_RTL && top_rtl && !owned_rtl && !after_rtl, "the default layout mirrors windows with no parent or owner");
+    DestroyWindow(owned);
+    DestroyWindow(top);
+    DestroyWindow(after);
+}
+
+/* A DLGTEMPLATEEX with WS_EX_LAYOUTRTL and one button (IDCANCEL at 7, 7,
+ * 50 x 14 dialog units). */
+static WORD dialog_template[256];
+
+static WORD *put_string(WORD *p, const WCHAR *s) {
+    do
+        *p++ = *s;
+    while (*s++);
+    return p;
+}
+
+static const DLGTEMPLATE *mirrored_template(void) {
+    WORD *p = dialog_template;
+    *p++ = 1;      /* dlgVer */
+    *p++ = 0xFFFF; /* signature */
+    *(DWORD *)p = 0; p += 2;                 /* helpID */
+    *(DWORD *)p = WS_EX_LAYOUTRTL; p += 2;   /* exStyle */
+    *(DWORD *)p = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE | DS_MODALFRAME; p += 2;
+    *p++ = 1; /* cDlgItems */
+    *p++ = 40; *p++ = 40; *p++ = 160; *p++ = 60;
+    *p++ = 0; /* menu */
+    *p++ = 0; /* class */
+    p = put_string(p, L"MirrorDialog");
+    if ((ULONG_PTR)p & 2)
+        *p++ = 0;
+    *(DWORD *)p = 0; p += 2;                 /* helpID */
+    *(DWORD *)p = 0; p += 2;                 /* exStyle */
+    *(DWORD *)p = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON; p += 2;
+    *p++ = 7; *p++ = 7; *p++ = 50; *p++ = 14;
+    *(DWORD *)p = IDCANCEL; p += 2;
+    *p++ = 0xFFFF; *p++ = 0x0080; /* Button */
+    p = put_string(p, L"Cancel");
+    *p++ = 0; /* extra */
+    return (const DLGTEMPLATE *)dialog_template;
+}
+
+static HWND dialog;
+
+static INT_PTR CALLBACK dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG)
+        return TRUE;
+    if (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL) {
+        DestroyWindow(hwnd);
+        return TRUE;
+    }
+    if (msg == WM_DESTROY)
+        dialog = 0;
+    return FALSE;
+}
+
+static int dialog_done(void) { return dialog == 0; }
+
+static void dialog_checks(void) {
+    dialog = CreateDialogIndirectParamW(GetModuleHandleW(0), mirrored_template(), 0, dialog_proc, 0);
+    HWND cancel = GetDlgItem(dialog, IDCANCEL);
+    int rtl = (GetWindowLongW(dialog, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0, child_rtl = (GetWindowLongW(cancel, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+    RECT want = {7, 7, 57, 21}, rc;
+    MapDialogRect(dialog, &want);
+    GetWindowRect(cancel, &rc);
+    LONG screen_right = rc.right;
+    MapWindowPoints(0, dialog, (POINT *)&rc, 2);
+    POINT origin = {0, 0};
+    ClientToScreen(dialog, &origin);
+    printf("RTL dialog: LAYOUTRTL %d, its button %d; button at %ld %ld %ld %ld (template %ld %ld %ld %ld); its right edge %ld from the client's right\n", rtl, child_rtl, rc.left,
+           rc.top, rc.right, rc.bottom, want.left, want.top, want.right, want.bottom, origin.x - screen_right);
+    check(rtl && child_rtl, "a DLGTEMPLATEEX's WS_EX_LAYOUTRTL mirrors the dialog and its controls");
+    check(rc.left == want.left && rc.right == want.right && rc.top == want.top, "the control where its template puts it, in mirrored coordinates");
+    check(origin.x - screen_right == want.left, "the control's x measured from the dialog's right edge");
+    printf("dialog: waiting for Escape\n");
+    fflush(stdout);
+    DWORD start = GetTickCount();
+    UINT_PTR timer = SetTimer(0, 0, 50, 0);
+    MSG m;
+    while (dialog && GetTickCount() - start < 30000 && GetMessageW(&m, 0, 0, 0) > 0) {
+        if (!IsDialogMessageW(dialog, &m)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+    KillTimer(0, timer);
+    check(dialog_done(), "Escape closes the dialog");
+    if (dialog)
+        DestroyWindow(dialog);
+}
+
+static HHOOK cbt;
+
+static LRESULT CALLBACK cbt_proc(int code, WPARAM wp, LPARAM lp) {
+    if (code == HCBT_ACTIVATE && !box_seen) {
+        HWND box = (HWND)wp;
+        WCHAR title[32] = {0};
+        GetWindowTextW(box, title, 32);
+        if (wcscmp(title, L"MirrorBox") == 0) {
+            box_seen = 1;
+            box_mirrored = (GetWindowLongW(box, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+            HWND text = GetDlgItem(box, 0xFFFF);
+            box_text_right = text ? (GetWindowLongW(text, GWL_STYLE) & SS_TYPEMASK) == SS_RIGHT : -1;
+            /* Its text (at x 60, beside the icon) toward the right. */
+            RECT b, r;
+            GetWindowRect(box, &b);
+            GetWindowRect(text, &r);
+            printf("message box: text control at %ld..%ld of %ld..%ld\n", r.left - b.left, r.right - b.left, 0L, b.right - b.left);
+            check(r.right - b.left > (b.right - b.left) / 2, "the text toward the right of a mirrored box");
+        }
+    }
+    return CallNextHookEx(cbt, code, wp, lp);
+}
+
+static void message_box_checks(void) {
+    cbt = SetWindowsHookExW(WH_CBT, cbt_proc, 0, GetCurrentThreadId());
+    printf("message box: waiting for Enter\n");
+    fflush(stdout);
+    int result = MessageBoxW(0, L"A mirrored message box", L"MirrorBox", MB_OK | MB_ICONINFORMATION | MB_RTLREADING | MB_RIGHT);
+    UnhookWindowsHookEx(cbt);
+    printf("MB_RTLREADING | MB_RIGHT: seen %d, LAYOUTRTL %d, text SS_RIGHT %d, result %d\n", box_seen, box_mirrored, box_text_right, result);
+    check(box_seen && box_mirrored == 1, "MB_RTLREADING mirrors the message box");
+    check(box_text_right == 1, "MB_RIGHT right-justifies its text");
+    check(result == IDOK, "Enter is OK");
+}
+
 int main(void) {
     printf("pointer size %d\n", (int)sizeof(void *));
     DWORD *bits;
@@ -382,6 +644,10 @@ int main(void) {
     text_checks(L"System", (HFONT)GetStockObject(SYSTEM_FONT), 4);
     window_checks(dc);
     uniscribe_checks();
+    form_checks();
+    process_layout_checks();
+    dialog_checks();
+    message_box_checks();
     GdiFlush();
     char path[MAX_PATH];
     GetModuleFileNameA(0, path, MAX_PATH);
