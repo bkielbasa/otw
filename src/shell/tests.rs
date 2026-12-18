@@ -6450,6 +6450,139 @@ fn a_programs_files_dropped_on_the_shell_are_moved_or_copied_there() {
     assert!(!f.shell.drop_from_program(&drop((900, 600), DROPEFFECT_COPY, "C:\\Temp\\gone.txt")));
 }
 
+/// Drag `from` to `to` with `mods` held from the first move on (as a user
+/// presses Alt once the drag started), let go.
+fn drag_with(shell: &mut Shell, from: (i32, i32), to: (i32, i32), mods: Mods) -> Option<Shape> {
+    shell.last_click = None;
+    shell.pointer_move(from.0, from.1);
+    shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    shell.pointer_move(from.0 + 10, from.1 + 10);
+    shell.set_modifiers(mods);
+    shell.pointer_move(to.0, to.1);
+    let cursor = shell.drag_cursor(to.0, to.1, false);
+    shell.pointer_up(to.0, to.1, Button::Left, false);
+    shell.set_modifiers(Mods::default());
+    cursor
+}
+
+/// The shortcut file at `path` on the fixture's disk: its target and
+/// folder to start in.
+fn shortcut_at(f: &Fixture, path: &str) -> (String, String) {
+    let link = crate::win32::lnk::read(&std::fs::read(disk(f, path)).unwrap_or_else(|_| panic!("{path} made"))).expect("a shortcut");
+    (link.target, link.working_dir)
+}
+
+#[test]
+fn files_copied_and_dragged_carry_their_shell_idlist_array() {
+    use crate::win32::clipboard::ClipFormat;
+    use crate::win32::shellfolder::{cida_paths, SHELL_IDLIST};
+    let mut f = fixture("files-idlist");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    std::fs::write(disk(&f, "My Documents/other.txt"), b"o").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    f.shell.select_name(Place::Explorer, "note.txt");
+    ctrl(&mut f.shell, 'a');
+    ctrl(&mut f.shell, 'c');
+    let entries = clipboard().with(|c| c.entries.clone());
+    let cida = entries.iter().find(|(g, _)| *g == ClipFormat::Named(SHELL_IDLIST.into())).map(|(_, b)| b.clone()).expect("Shell IDList Array offered");
+    // Two items of one folder: the folder's list, then each name's.
+    assert_eq!(u32::from_le_bytes(cida[..4].try_into().unwrap()), 2);
+    let mut paths = cida_paths(&cida);
+    paths.sort();
+    assert_eq!(paths, ["C:\\My Documents\\note.txt", "C:\\My Documents\\other.txt"]);
+    // A program's drop of only that list (no CF_HDROP) is files too.
+    let only = vec![(ClipFormat::Named(SHELL_IDLIST.into()), cida)];
+    let mut names = crate::win32::dragdrop::files_of(&only);
+    names.sort();
+    assert_eq!(names, paths);
+    // The drag carries it as the clipboard does.
+    let mut wire = TestWire::default();
+    let drop = dragfiles::FileDrop { at: (10, 10), keys: 0, paths: vec!["C:\\My Documents\\note.txt".into()], out: None };
+    assert!(drop.deliver(&mut wire, Some((7, 0x40))));
+    let sent = &wire.sent[0].3.entries;
+    let cida = sent.iter().find(|(g, _)| *g == ClipFormat::Named(SHELL_IDLIST.into())).map(|(_, b)| b.clone()).expect("in the drag");
+    assert_eq!(cida_paths(&cida), ["C:\\My Documents\\note.txt"]);
+}
+
+#[test]
+fn an_alt_drag_makes_shortcuts_named_as_windows_10_names_them() {
+    let mut f = fixture("drag-link");
+    std::fs::write(disk(&f, "My Documents/note.txt"), b"hi").unwrap();
+    std::fs::create_dir_all(disk(&f, "My Documents/Sub")).unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    let desktop = (rect.right + 20, rect.bottom - 10);
+    let alt = Mods { alt: true, ..Mods::default() };
+    // Alt onto the desktop: the link pointer, then "note.txt - Shortcut"
+    // pointing at it, starting in its folder; the file stays.
+    let from = row_of(&f.shell, "note.txt");
+    assert_eq!(drag_with(&mut f.shell, from, desktop, alt), Some(Shape::DragLink));
+    assert_eq!(shortcut_at(&f, "WINDOWS/Desktop/note.txt - Shortcut.lnk"), ("C:\\My Documents\\note.txt".into(), "C:\\My Documents".into()));
+    assert!(disk(&f, "My Documents/note.txt").exists());
+    // Alt pressed while the drag rests: the link pointer at once (the
+    // drag took the key); not dragging, the key is not the drag's.
+    let from = row_of(&f.shell, "note.txt");
+    f.shell.last_click = None;
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    f.shell.pointer_move(desktop.0, desktop.1);
+    assert_eq!(f.shell.drag_cursor(desktop.0, desktop.1, false), Some(Shape::DragMove));
+    assert!(f.shell.drag_modifiers(alt));
+    assert_eq!(f.shell.drag_cursor(desktop.0, desktop.1, false), Some(Shape::DragLink));
+    assert!(f.shell.drag_modifiers(Mods::default()));
+    f.shell.pointer_up(desktop.0, desktop.1, Button::Left, false);
+    assert!(!f.shell.drag_modifiers(alt));
+    f.shell.set_modifiers(Mods::default());
+    // Without Alt, let go: moved there.
+    assert!(disk(&f, "WINDOWS/Desktop/note.txt").exists());
+    assert!(!disk(&f, "My Documents/note.txt").exists());
+    // (Back again.)
+    std::fs::rename(disk(&f, "WINDOWS/Desktop/note.txt"), disk(&f, "My Documents/note.txt")).unwrap();
+    f.shell.refresh();
+    // Again: the next free number, as Windows numbers it.
+    let from = row_of(&f.shell, "note.txt");
+    drag_with(&mut f.shell, from, desktop, alt);
+    assert!(disk(&f, "WINDOWS/Desktop/note.txt - Shortcut (2).lnk").exists());
+    // Ctrl+Shift onto a folder: the shortcut in it.
+    let (from, sub) = (row_of(&f.shell, "note.txt"), row_of(&f.shell, "Sub"));
+    let both = Mods { ctrl: true, shift: true, ..Mods::default() };
+    assert_eq!(drag_with(&mut f.shell, from, sub, both), Some(Shape::DragLink));
+    assert_eq!(shortcut_at(&f, "My Documents/Sub/note.txt - Shortcut.lnk").0, "C:\\My Documents\\note.txt");
+    assert!(disk(&f, "My Documents/note.txt").exists());
+    // Alt in the folder the file is in: there, beside it.
+    let from = row_of(&f.shell, "note.txt");
+    drag_with(&mut f.shell, from, (from.0, from.1 + 3 * ROW_HEIGHT), alt);
+    assert!(disk(&f, "My Documents/note.txt - Shortcut.lnk").exists());
+    // A folder: no folder to start in.
+    let from = row_of(&f.shell, "Sub");
+    drag_with(&mut f.shell, from, desktop, alt);
+    assert_eq!(shortcut_at(&f, "WINDOWS/Desktop/Sub - Shortcut.lnk"), ("C:\\My Documents\\Sub".into(), String::new()));
+    // A shortcut: a copy of it, named as it is shown.
+    f.shell.refresh();
+    let from = row_of(&f.shell, "note.txt - Shortcut.lnk");
+    drag_with(&mut f.shell, from, sub, alt);
+    assert_eq!(shortcut_at(&f, "My Documents/Sub/note.txt - Shortcut - Shortcut.lnk").0, "C:\\My Documents\\note.txt");
+    // The shortcut made opens what it points at.
+    let link = parse_path("C:\\WINDOWS\\Desktop\\note.txt - Shortcut.lnk");
+    assert_eq!(f.shell.resolve_link(&link).map(|(target, _)| target), Some(parse_path("C:\\My Documents\\note.txt")));
+}
+
+#[test]
+fn a_programs_link_drop_on_the_shell_makes_shortcuts() {
+    use crate::win32::dragdrop::{file_entries, shell_drop_effect, shell_takes, MK_ALT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
+    let mut f = fixture("drop-link");
+    std::fs::create_dir_all(disk(&f, "Temp")).unwrap();
+    std::fs::write(disk(&f, "Temp/a.txt"), b"a").unwrap();
+    let entries = file_entries(&["C:\\Temp\\a.txt"]);
+    // Alt held over the shell, or a source that allows only linking: a link.
+    let takes = shell_takes(&entries);
+    assert_eq!(shell_drop_effect(&takes, MK_ALT, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK), DROPEFFECT_LINK);
+    assert_eq!(shell_drop_effect(&takes, 0, DROPEFFECT_LINK), DROPEFFECT_LINK);
+    let drop = crate::win32::dragdrop::ShellDrop { id: 2, at: (900, 600), keys: MK_ALT, effect: DROPEFFECT_LINK, entries: file_entries(&["C:\\Temp\\a.txt"]) };
+    assert!(f.shell.drop_from_program(&drop));
+    assert_eq!(shortcut_at(&f, "WINDOWS/Desktop/a.txt - Shortcut.lnk"), ("C:\\Temp\\a.txt".into(), "C:\\Temp".into()));
+    assert!(disk(&f, "Temp/a.txt").exists(), "the file stays");
+}
+
 #[test]
 fn the_shell_tells_drags_where_its_windows_are() {
     use crate::win32::dragdrop::{locate, Over, Screen};

@@ -18,6 +18,13 @@
 //! While the shell drags files over a program, the program's drop target
 //! says what it would do, and the pointer shows it (#665,
 //! [`dragdrop::Outgoing`]).
+//!
+//! The drag and the clipboard also carry the items' ID lists (`Shell
+//! IDList Array`, #663), which programs resolve with
+//! `SHGetPathFromIDList` or `SHBindToParent`. A link drop (Alt, or
+//! Ctrl+Shift, held; or a source that allows only linking) makes
+//! shortcuts where it lands, named as Windows 10's Explorer names them:
+//! `X - Shortcut.lnk` ([`shortcut_stem`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -201,6 +208,11 @@ impl Shell {
         let cut = match dragdrop::shell_effect(keys, DROP_ALLOWED) {
             DROPEFFECT_MOVE => true,
             DROPEFFECT_COPY => false,
+            DROPEFFECT_LINK => {
+                let sources = self.shortcuts(&dir, &drag.paths);
+                self.transfer(Transfer { sources, cut: false, dir, done: Done::Nothing, drop: None });
+                return true;
+            }
             _ => return true,
         };
         let sources = drag.paths.into_iter().map(Incoming::Path).collect();
@@ -211,6 +223,19 @@ impl Shell {
     /// Whether files are being dragged.
     pub fn dragging_files(&self) -> bool {
         self.file_drag.as_ref().is_some_and(|d| d.moving)
+    }
+
+    /// Ctrl, Shift or Alt pressed or let go while the shell drags files
+    /// (#663): what a drop would do changes at once, pointer and all, as
+    /// in Explorer's drag loop, and programs do not hear the keys (Alt
+    /// would open the menu bar of the one with the keyboard). Whether the
+    /// drag took them.
+    pub fn drag_modifiers(&mut self, mods: Mods) -> bool {
+        if !self.dragging_files() {
+            return false;
+        }
+        self.mods = mods;
+        true
     }
 
     /// The shell's drag of files, each step of the desktop (#665): the
@@ -252,7 +277,7 @@ impl Shell {
             return Some(dragdrop::cursor_for(effect));
         }
         let Some(dir) = self.drop_dir_at(x, y, program_hit) else { return Some(Shape::No) };
-        let effect = dragdrop::shell_effect(key_state(self.mods), DROPEFFECT_COPY | DROPEFFECT_MOVE);
+        let effect = dragdrop::shell_effect(key_state(self.mods), DROP_ALLOWED);
         let nothing = drag.paths.iter().any(|p| same_path(p, &dir) || (effect == DROPEFFECT_MOVE && p.len() == dir.len() + 1 && same_path(&p[..dir.len()], &dir)));
         Some(if nothing { Shape::No } else { dragdrop::cursor_for(effect) })
     }
@@ -354,14 +379,19 @@ impl Shell {
         let sources = match dragdrop::shell_takes(&drop.entries) {
             ShellTakes::Files(names) => {
                 let paths = self.existing_paths(&names);
-                let cut = match drop.effect {
-                    DROPEFFECT_MOVE => true,
-                    DROPEFFECT_COPY => false,
-                    _ => return false,
-                };
                 if paths.is_empty() {
                     return false;
                 }
+                let cut = match drop.effect {
+                    DROPEFFECT_MOVE => true,
+                    DROPEFFECT_COPY => false,
+                    DROPEFFECT_LINK => {
+                        let sources = self.shortcuts(&dir, &paths);
+                        self.transfer(Transfer { sources, cut: false, dir, done: Done::Nothing, drop: Some(drop.id) });
+                        return true;
+                    }
+                    _ => return false,
+                };
                 self.transfer(Transfer { sources: paths.into_iter().map(Incoming::Path).collect(), cut, dir, done: Done::Nothing, drop: Some(drop.id) });
                 return true;
             }
@@ -394,6 +424,37 @@ impl Shell {
         };
         self.transfer(Transfer { sources, cut: false, dir, done: Done::Nothing, drop: Some(drop.id) });
         true
+    }
+
+    /// Shortcuts to `paths` for `dir`, as Explorer makes them on a link
+    /// drop: `X - Shortcut.lnk` (`X - Shortcut (2).lnk`, ... when that is
+    /// taken), pointing at the item and (a file) starting in its folder; a
+    /// shortcut's is a copy of it.
+    pub(super) fn shortcuts(&self, dir: &[String], paths: &[VolPath]) -> Vec<Incoming> {
+        let Some(volume) = &self.volume else { return Vec::new() };
+        let mut taken: Vec<String> = volume.list(dir).unwrap_or_default().into_iter().map(|e| e.name.to_ascii_lowercase()).collect();
+        paths
+            .iter()
+            .filter_map(|path| {
+                let name = path.last()?;
+                let bytes = if extension(name) == "LNK" {
+                    volume.read(path).ok()?
+                } else {
+                    let is_dir = volume.is_dir(path);
+                    let working_dir = match volume.parent(path) {
+                        Some(parent) if !is_dir => volume.guest_path(&parent),
+                        _ => String::new(),
+                    };
+                    lnk::write(&lnk::ShellLink { target: volume.guest_path(path), working_dir, ..Default::default() })
+                };
+                let stem = shortcut_stem(name);
+                let file = (1..)
+                    .map(|n: usize| if n == 1 { format!("{stem}.lnk") } else { format!("{stem} ({n}).lnk") })
+                    .find(|candidate| !taken.contains(&candidate.to_ascii_lowercase()))?;
+                taken.push(file.to_ascii_lowercase());
+                Some(Incoming::File { name: file, bytes, written: None })
+            })
+            .collect()
     }
 
     /// A file of a name of its own in `dir` (`stem.ext`, `stem (2).ext`,
@@ -763,6 +824,13 @@ pub(super) fn clipboard_files_of(entries: &[(ClipFormat, Vec<u8>)]) -> Option<(V
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .unwrap_or(DROPEFFECT_COPY);
     Some((names, effect & DROPEFFECT_MOVE != 0 && effect & DROPEFFECT_COPY == 0))
+}
+
+/// What Windows 10's Explorer calls a shortcut to an item named `name`:
+/// the name it shows (a shortcut's without its `.lnk`) and " - Shortcut".
+pub(super) fn shortcut_stem(name: &str) -> String {
+    let shown = if extension(name) == "LNK" { stem(name) } else { name };
+    format!("{shown} - Shortcut")
 }
 
 /// Whether two paths name the same item (names compare without case).

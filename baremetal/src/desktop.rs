@@ -1617,6 +1617,13 @@ impl Desktop {
             }
             return false;
         }
+        // The shell's drag of files hears Ctrl, Shift and Alt (what a drop
+        // does: move, copy or a shortcut, #663); programs are not told of
+        // them going down (Alt would open a menu bar), only of them coming
+        // up, so none stays down for a program that saw it pressed before.
+        if matches!(scan, 0x2A | 0x36 | 0x1D | 0x38) && self.shell.drag_modifiers(mods) && !released {
+            return true;
+        }
         let to_program = self.has_programs() && !self.shell.wants_keyboard();
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
