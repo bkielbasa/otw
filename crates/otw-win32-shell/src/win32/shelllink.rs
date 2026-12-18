@@ -530,4 +530,53 @@ mod tests {
         let saved = lnk::read(&lnk::write(&link)).unwrap();
         assert_eq!((saved.icon_location.as_str(), saved.icon_index), ("C:\\Firefox\\firefox.exe", 1));
     }
+
+    #[test]
+    fn a_link_saved_through_ipersistfile_is_a_file_with_its_target_and_arguments() {
+        // IrfanView's setup makes its Start Menu and desktop shortcuts so
+        // (IShellLinkW, then its IPersistFile's Save with a W path): the
+        // .lnk is on the drive under the name given, whole, and names the
+        // program and its arguments; loaded again it gives them back.
+        let drive = crate::win32::crt::TestDir::drive("shelllink-save").kept();
+        let menu = "WINDOWS/Start Menu/Programs/IrfanView";
+        std::fs::create_dir_all(drive.join(menu)).unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let wide = crate::win32::nt6::testing::wide;
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        let (out, text, iid, buffer) = (0x7000, 0x7100, 0x7600, 0x7800);
+        assert_eq!(create(&ctx, &mut memory, &IID_ISHELL_LINK_W, out), S_OK);
+        let this = memory.read_u32(out).unwrap();
+        memory.write_bytes(text, &wide("C:\\Program Files (x86)\\IrfanView\\i_view32.exe"));
+        assert_eq!(call(&mut memory, "ShellLinkW_SetPath", &[this, text]), S_OK);
+        memory.write_bytes(text, &wide("/thumbs"));
+        assert_eq!(call(&mut memory, "ShellLinkW_SetArguments", &[this, text]), S_OK);
+        memory.write_bytes(iid, &IID_IPERSIST_FILE);
+        assert_eq!(call(&mut memory, "ShellLinkW_QueryInterface", &[this, iid, out]), S_OK);
+        let file = memory.read_u32(out).unwrap();
+        assert_ne!(file, this, "IPersistFile is an interface of its own");
+        assert_eq!(call(&mut memory, "PersistFile_IsDirty", &[file]), S_OK);
+        for name in ["IrfanView - Thumbnails.lnk", "Żółw 漢字.lnk"] {
+            memory.write_bytes(text, &wide(&format!("C:\\WINDOWS\\Start Menu\\Programs\\IrfanView\\{name}")));
+            assert_eq!(call(&mut memory, "PersistFile_Save", &[file, text, 1]), S_OK, "{name}");
+            let saved = lnk::read(&std::fs::read(drive.join(menu).join(name)).unwrap()).unwrap();
+            assert_eq!((saved.target.as_str(), saved.arguments.as_str()), ("C:\\Program Files (x86)\\IrfanView\\i_view32.exe", "/thumbs"), "{name}");
+        }
+        assert_eq!(call(&mut memory, "PersistFile_IsDirty", &[file]), S_FALSE, "saved");
+        // A folder that is not there: no file, and the call says so.
+        memory.write_bytes(text, &wide("C:\\WINDOWS\\Nowhere\\x.lnk"));
+        assert_ne!(call(&mut memory, "PersistFile_Save", &[file, text, 1]), S_OK);
+        // Another link object loads the file: the same target and arguments.
+        assert_eq!(create(&ctx, &mut memory, &IID_IPERSIST_FILE, out), S_OK);
+        let second = memory.read_u32(out).unwrap();
+        memory.write_bytes(text, &wide("C:\\WINDOWS\\Start Menu\\Programs\\IrfanView\\IrfanView - Thumbnails.lnk"));
+        assert_eq!(call(&mut memory, "PersistFile_Load", &[second, text, 0]), S_OK);
+        memory.write_bytes(iid, &IID_ISHELL_LINK_W);
+        assert_eq!(call(&mut memory, "PersistFile_QueryInterface", &[second, iid, out]), S_OK);
+        let link = memory.read_u32(out).unwrap();
+        assert_eq!(call(&mut memory, "ShellLinkW_GetPath", &[link, buffer, 260, 0, 0]), S_OK);
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, buffer)), "C:\\Program Files (x86)\\IrfanView\\i_view32.exe");
+        assert_eq!(call(&mut memory, "ShellLinkW_GetArguments", &[link, buffer, 260]), S_OK);
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, buffer)), "/thumbs");
+    }
 }

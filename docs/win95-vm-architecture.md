@@ -122,7 +122,7 @@ Each program started from the desktop is a kernel `Process` with its own CPU and
 
 ### Programs built for later Windows
 
-The IrfanView 4.76 32-bit installer (`tests/irfanview_setup.rs`) is the first program built for Windows XP that runs: it is a Unicode, statically linked MFC wizard. What it needed:
+The IrfanView 4.76 32-bit installer is the first program built for Windows XP that runs: it is a Unicode, statically linked MFC wizard. What it needed:
 
 - **Unicode APIs** (`src/win32/unicode.rs`), the Microsoft Layer for Unicode approach: a `W` function converts its strings to ANSI, calls the `A` implementation and converts the results back; window procedures registered through `W` functions receive `WM_SETTEXT`/`WM_GETTEXT`/`WM_CREATE` and list-box strings as UTF-16.
 - **XP-era KERNEL32** (`src/win32/xp.rs`): performance counters, `SetUnhandledExceptionFilter`, pointer encoding, `RtlUnwind`, code-page information.
