@@ -9506,7 +9506,10 @@ fn dispatch_call(
                     if args[2] == 0 || args[1] == 0 {
                         return ok(0);
                     }
-                    let image = crate::win32::unicode::string_to_cp(&desk_wallpaper(ctx).image);
+                    // In the code page for the program (best fits), in
+                    // UTF-8 for OTW's own call: a W caller's path whole
+                    // (#782).
+                    let image = crate::win32::crt::path_out(ctx, memory, desk_wallpaper(ctx).image.as_bytes());
                     let copied = image.len().min(args[1] as usize - 1);
                     let _ = write_cstr(memory, args[2], &image[..copied]);
                     return ok(1);

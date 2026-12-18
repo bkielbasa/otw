@@ -4414,7 +4414,7 @@ mod kernel32_base {
                 ApiOutcome::new(unicode::lstrcmp(args[0], args[1], read, flags), count)
             }
 
-            "GetLocaleInfoA" => ApiOutcome::new(modern::get_locale_info(ctx, memory, args[1], args[2], args[3], false), count),
+            "GetLocaleInfoA" => ApiOutcome::new(modern::get_locale_info(ctx, memory, args[0], args[1], args[2], args[3], false), count),
             "GetTimeFormatA" | "GetDateFormatA" => {
                 if args[5] > 0 && args[4] != 0 {
                     let _ = write_cstr(memory, args[4], b"12:00");

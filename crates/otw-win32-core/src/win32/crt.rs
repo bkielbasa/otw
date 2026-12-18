@@ -400,6 +400,17 @@ pub fn path_out(ctx: &ApiContext, memory: &dyn GuestMemory, path: &[u8]) -> Vec<
     }
 }
 
+/// Text an A function was given (an environment variable's name or
+/// value, #783) as a string: from the code page for the program's call
+/// (0xE9 is é in Windows-1252), UTF-8 for OTW's own ([`path_in`]'s rule).
+pub fn text_in(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: &[u8]) -> String {
+    if paths_utf8(ctx, memory) {
+        String::from_utf8_lossy(bytes).into_owned()
+    } else {
+        String::from_utf16_lossy(&crate::win32::unicode::cp_to_wide(crate::win32::unicode::ACP, bytes))
+    }
+}
+
 /// A path a W function was given (UTF-16) as OTW's paths are (UTF-8).
 pub fn wide_path(units: &[u16]) -> Vec<u8> {
     String::from_utf16_lossy(units).into_bytes()
@@ -2828,6 +2839,91 @@ mod unicode_paths {
         let file = crate::win32::dispatch_with_memory(&p.ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("CreateFileA".into()), &[ARG, 0x4000_0000, 0, 0, 2, 0x80, 0], 0).unwrap().value;
         assert_ne!(file, u32::MAX);
         assert!(p.root.join(TURTLE).is_file());
+    }
+
+    /// The program runs as "Łukasz Żółw", whose folder Windows-1252 cannot
+    /// say all of.
+    fn polish_user(p: &Program) {
+        use crate::win32::security::{Sid, Token};
+        p.ctx.shared.borrow_mut().token = Token::user("Łukasz Żółw", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Łukasz Żółw", false);
+    }
+
+    fn narrow_at(p: &mut Program, va: u32) -> Vec<u8> {
+        crate::win32::read_cstr(&mut p.memory, va)
+    }
+
+    /// #783: the A environment functions give a value in the code page
+    /// with best fits, its length in its bytes, and read a program's names
+    /// and values through the code page, as Windows does.
+    #[test]
+    fn the_a_environment_functions_go_through_the_code_page() {
+        both(|mut p| {
+            polish_user(&p);
+            let name = p.ansi(ARG, b"USERPROFILE");
+            assert_eq!(p.kernel32("GetEnvironmentVariableA", &[name, OUT, 260]), 20);
+            assert_eq!(narrow_at(&mut p, OUT), b"C:\\Users\\Lukasz Z\xF3lw");
+            assert_eq!(p.kernel32("GetEnvironmentVariableA", &[name, OUT, 20]), 21, "too small: the room needed");
+            let wide_name = p.wide(ARG2, "USERPROFILE");
+            assert_eq!(p.kernel32("GetEnvironmentVariableW", &[wide_name, OUT, 260]), 20);
+            assert_eq!(p.read_wide(OUT), "C:\\Users\\Łukasz Żółw", "the W function's whole");
+            // A name and a value in Windows-1252: XÉ=café.
+            let (name, value) = (p.ansi(ARG, b"X\xC9"), p.ansi(ARG2, b"caf\xE9"));
+            assert_eq!(p.kernel32("SetEnvironmentVariableA", &[name, value]), 1);
+            let wide_name = p.wide(ARG2 + 0x100, "XÉ");
+            assert_eq!(p.kernel32("GetEnvironmentVariableW", &[wide_name, OUT, 260]), 4);
+            assert_eq!(p.read_wide(OUT), "café");
+            assert_eq!(p.kernel32("GetEnvironmentVariableA", &[name, OUT, 260]), 4, "the A name found");
+            assert_eq!(narrow_at(&mut p, OUT), b"caf\xE9");
+            // ExpandEnvironmentStringsA: its source from the code page, the
+            // text back in it (the length with the NUL).
+            let source = p.ansi(ARG, b"%X\xC9%\\%USERPROFILE%");
+            assert_eq!(p.kernel32("ExpandEnvironmentStringsA", &[source, OUT, 260]), 26);
+            assert_eq!(narrow_at(&mut p, OUT), b"caf\xE9\\C:\\Users\\Lukasz Z\xF3lw");
+            // GetEnvironmentStringsA's block too.
+            let block = p.kernel32("GetEnvironmentStringsA", &[]);
+            let bytes = p.memory.read_bytes(block, 4096).unwrap();
+            assert!(bytes.windows(32).any(|w| w == b"USERPROFILE=C:\\Users\\Lukasz Z\xF3lw"), "{bytes:?}");
+        });
+    }
+
+    /// #783: the C library's getenv gives the code page's form of a value
+    /// (best fits), `_wgetenv` the value whole; a narrow name is in the
+    /// code page.
+    #[test]
+    fn getenv_gives_the_code_page_and_wgetenv_the_whole_value() {
+        both(|mut p| {
+            polish_user(&p);
+            let dll = if p.x64 { "ucrtbase.dll" } else { "msvcrt.dll" };
+            let name = p.ansi(ARG, b"USERPROFILE");
+            let value = p.call(dll, "getenv", &[name]);
+            assert_eq!(narrow_at(&mut p, value), b"C:\\Users\\Lukasz Z\xF3lw");
+            let wide_name = p.wide(ARG2, "USERPROFILE");
+            let value = p.call(dll, "_wgetenv", &[wide_name]);
+            assert_eq!(p.read_wide(value), "C:\\Users\\Łukasz Żółw");
+            let (name, value) = (p.ansi(ARG, b"X\xC9"), p.ansi(ARG2, b"caf\xE9"));
+            assert_eq!(p.kernel32("SetEnvironmentVariableA", &[name, value]), 1);
+            let value = p.call(dll, "getenv", &[name]);
+            assert_eq!(narrow_at(&mut p, value), b"caf\xE9");
+        });
+    }
+
+    /// #782: SPI_SETDESKWALLPAPER and SPI_GETDESKWALLPAPER give a W
+    /// caller the picture's path whole, an A caller its code-page form.
+    #[test]
+    fn a_w_caller_sets_and_reads_a_wallpaper_path_whole() {
+        both(|mut p| {
+            std::fs::create_dir_all(p.root.join("Tapety")).unwrap();
+            let picture = std::fs::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("binaries/test-images/base420.jpg")).unwrap();
+            std::fs::write(p.root.join("Tapety").join("Żółw.jpg"), picture).unwrap();
+            let path = p.wide(ARG, "C:\\Tapety\\Żółw.jpg");
+            assert_eq!(p.call("USER32.dll", "SystemParametersInfoW", &[0x14, 0, path, 0]), 1, "SPI_SETDESKWALLPAPER");
+            assert_eq!(p.call("USER32.dll", "SystemParametersInfoW", &[0x73, 260, OUT, 0]), 1, "SPI_GETDESKWALLPAPER");
+            assert_eq!(p.read_wide(OUT), "C:\\Tapety\\Żółw.jpg");
+            assert_eq!(p.call("USER32.dll", "SystemParametersInfoW", &[0x73, 5, OUT, 0]), 1);
+            assert_eq!(p.read_wide(OUT), "C:\\T", "what fits");
+            assert_eq!(p.call("USER32.dll", "SystemParametersInfoA", &[0x73, 260, OUT, 0]), 1);
+            assert_eq!(narrow_at(&mut p, OUT), b"C:\\Tapety\\Z\xF3lw.jpg");
+        });
     }
 
     #[test]

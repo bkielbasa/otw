@@ -1593,12 +1593,18 @@ fn native(
         }
         "GetEnvironmentVariableW" | "GetEnvironmentVariableA" => {
             // (name, buffer, size in characters)
+            // An A caller's name in the code page and its value there, a
+            // character it lacks as its best fit (#783); OTW's own call in
+            // UTF-8 (`crt::text_in`, `crt::path_out`).
             let wide = name.ends_with('W');
-            let key = if wide { String::from_utf16_lossy(&read_wstr(memory, args[0])) } else { String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned() };
+            let key = if wide { String::from_utf16_lossy(&read_wstr(memory, args[0])) } else { {
+                let bytes = read_cstr(memory, args[0]);
+                crate::win32::crt::text_in(ctx, memory, &bytes)
+            } };
             match crate::win32::env::get(ctx, &key) {
                 Some(value) => {
                     let units: Vec<u16> = value.encode_utf16().collect();
-                    let bytes = wide_to_cp(ACP, &units);
+                    let bytes = if wide { Vec::new() } else { crate::win32::crt::path_out(ctx, memory, value.as_bytes()) };
                     let length = if wide { units.len() } else { bytes.len() } as u32;
                     if args[1] == 0 || args[2] <= length {
                         length + 1
@@ -1621,8 +1627,16 @@ fn native(
             }
         }
         "SetEnvironmentVariableW" | "SetEnvironmentVariableA" => {
+            // (An A caller's name and value in the code page, #783.)
             let wide = name.ends_with('W');
-            let read = |memory: &mut dyn GuestMemory, va: u32| if wide { String::from_utf16_lossy(&read_wstr(memory, va)) } else { String::from_utf8_lossy(&read_cstr(memory, va)).into_owned() };
+            let read = |memory: &mut dyn GuestMemory, va: u32| {
+                if wide {
+                    String::from_utf16_lossy(&read_wstr(memory, va))
+                } else {
+                    let bytes = read_cstr(memory, va);
+                    crate::win32::crt::text_in(ctx, memory, &bytes)
+                }
+            };
             let key = read(memory, args[0]);
             let value = (args[1] != 0).then(|| read(memory, args[1]));
             crate::win32::env::set(ctx, &key, value.as_deref());
@@ -2005,23 +2019,23 @@ fn native(
                 let _ = memory.write_bytes(args[2], &logfont_a_to_w(&ansi));
                 result
             }
-            // SPI_SETDESKWALLPAPER: the picture's path (or NULL, or -1).
+            // SPI_SETDESKWALLPAPER: the picture's path (or NULL, or -1),
+            // whole (`path_arg`, #782).
             0x14 => {
                 let mut a_args = args.to_vec();
                 if args[2] != u32::MAX {
-                    a_args[2] = ansi_arg(ctx, memory, &mut temps, args[2]);
+                    a_args[2] = path_arg(ctx, memory, &mut temps, args[2]);
                 }
                 call_a(ctx, memory, dll, "SystemParametersInfoA", &a_args, caller)
             }
-            // SPI_GETDESKWALLPAPER: uiParam is the buffer's size in characters.
+            // SPI_GETDESKWALLPAPER: uiParam is the buffer's size in
+            // characters; the path whole, not its code-page form (#782).
             0x73 => {
                 if args[2] == 0 || args[1] == 0 {
                     0
                 } else {
                     let size = args[1].min(32768);
-                    let temp = temps.zeroed(ctx, memory, size * 2 + 2);
-                    let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x73, size * 2, temp, args[3]], caller);
-                    let mut wide = ansi_to_wide(&read_cstr(memory, temp));
+                    let (result, mut wide) = a_path_out(ctx, memory, dll, "SystemParametersInfoA", &[0x73, 0, 0, args[3]], 2, Some(1), caller);
                     wide.truncate(size as usize - 1);
                     write_wide(memory, args[2], &wide, true);
                     result

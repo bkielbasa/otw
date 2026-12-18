@@ -18,7 +18,7 @@ use std::io::Write;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{crt, read_cstr, security::FileOp, unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{crt, security::FileOp, unicode, ApiContext, ApiOutcome, GuestMemory},
 };
 
 mod io;
@@ -362,7 +362,8 @@ fn static_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &str, size:
 
 /// A string made once and kept (static results such as `strerror`'s).
 fn static_cstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u8]) -> u32 {
-    let key = format!("a:{}", String::from_utf8_lossy(text));
+    // (By its bytes: two texts in the code page are not one, #783.)
+    let key = format!("a:{text:?}");
     if let Some(va) = state(ctx, |s| s.strings.get(&key).copied()) {
         return va;
     }
@@ -3167,19 +3168,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Environment ──
         "getenv" | "_wgetenv" => {
             let wide = name == "_wgetenv";
+            // The name in UTF-8 (`path_arg`: a narrow one from the code
+            // page); the value to `_wgetenv` whole, to `getenv` in the code
+            // page with best fits, as the C runtime's narrow environment
+            // has it (#783).
             let key = path_arg(ctx, memory, arg(0), wide);
-            let buffer = alloc(ctx, 4096);
-            let mut name_bytes = key.clone();
-            name_bytes.push(0);
-            let name_va = alloc(ctx, name_bytes.len() as u64);
-            let _ = memory.write_bytes(name_va, &name_bytes);
-            let length = win32(ctx, memory, "KERNEL32.dll", "GetEnvironmentVariableA", &[name_va, buffer, 4096]);
-            let value = if length > 0 && length < 4096 { Some(read_cstr(memory, buffer)) } else { None };
-            release(ctx, buffer);
-            release(ctx, name_va);
+            let value = crate::win32::env::get(ctx, &String::from_utf8_lossy(&key));
             let answer = match value {
-                Some(value) if wide => static_wstr(ctx, memory, &unicode::ansi_to_wide(&value)),
-                Some(value) => static_cstr(ctx, memory, &value),
+                Some(value) if wide => static_wstr(ctx, memory, &value.encode_utf16().collect::<Vec<_>>()),
+                Some(value) => static_cstr(ctx, memory, &unicode::string_to_cp(&value)),
                 None => 0,
             };
             // The same answer, until the environment changes, for a
@@ -3929,7 +3926,8 @@ pub fn getenv_s_result(value: Option<&str>, size: usize, wide: bool) -> (usize, 
     let Some(value) = value else {
         return (0, vec![0; unit.min(size * unit)]);
     };
-    let mut bytes: Vec<u8> = if wide { value.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { value.as_bytes().to_vec() };
+    // (Narrow: in the code page with best fits, #783.)
+    let mut bytes: Vec<u8> = if wide { value.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { unicode::string_to_cp(value) };
     let required = bytes.len() / unit + 1;
     if required > size {
         return (required, Vec::new());
@@ -3945,6 +3943,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+    use crate::win32::read_cstr;
 
     #[test]
     fn a_program_s_stderr_reaches_the_log_a_whole_line_at_a_time() {

@@ -67,9 +67,12 @@ fn known_folder(token: &crate::win32::security::Token, id: &[u8], wow64: bool) -
 }
 
 /// Replace `%NAME%` with the Windows 95 environment's value.
-fn expand_environment(ctx: &ApiContext, text: &[u8]) -> Vec<u8> {
-    let text = String::from_utf16_lossy(&unicode::ansi_to_wide(text));
-    unicode::string_to_cp(&crate::win32::env::expand(ctx, &text))
+fn expand_environment(ctx: &ApiContext, memory: &dyn GuestMemory, text: &[u8]) -> Vec<u8> {
+    // The program's text read in the code page and given back there (a
+    // character it lacks as its best fit); OTW's own call's in UTF-8
+    // (#783).
+    let text = crate::win32::crt::text_in(ctx, memory, text);
+    crate::win32::crt::path_out(ctx, memory, crate::win32::env::expand(ctx, &text).as_bytes())
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -603,7 +606,7 @@ pub fn dispatch(
                 return Some(ApiOutcome::new(needed, count));
             }
             let source = crate::win32::read_cstr(memory, args[0]);
-            let mut text = expand_environment(ctx, &source);
+            let mut text = expand_environment(ctx, memory, &source);
             text.push(0);
             let needed = text.len() as u32;
             if args[1] != 0 && args[2] >= needed {

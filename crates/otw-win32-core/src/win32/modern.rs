@@ -314,14 +314,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // Locale-name forms of the locale functions: the user's locale.
         "CompareStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "CompareStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
         "LCMapStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "LCMapStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
-        "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[1], args[2], args[3], true)),
+        "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[0], args[1], args[2], args[3], true)),
         // (name, type, buffer, capacity): NULL and the system default are
         // the user's locale.
         "GetLocaleInfoEx" => {
             let asked = (args[0] != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr(memory, args[0])));
             match asked.as_deref().and_then(|name| other_locale_value(name, args[1] & 0x0FFF_FFFF)) {
                 Some(text) => ok(give_locale_text(ctx, memory, text, args[1], args[2], args[3], true)),
-                None => ok(get_locale_info(ctx, memory, args[1], args[2], args[3], true)),
+                None => ok(get_locale_info(ctx, memory, LOCALE_USER_DEFAULT, args[1], args[2], args[3], true)),
             }
         }
         "GetDateFormatEx" => ok(call(ctx, memory, "KERNEL32.dll", "GetDateFormatW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
@@ -1068,25 +1068,121 @@ fn other_locale_value(name: &str, lctype: u32) -> Option<String> {
         0x6D => name.rsplit_once('-').map_or("", |(parent, _)| parent).into(), // LOCALE_SPARENT
         0x71 => if name.contains('-') { "0" } else { "1" }.into(),     // LOCALE_INEUTRAL
         0x59 => language.into(),                                         // LOCALE_SISO639LANGNAME
-        _ => return locale_value(lctype),
+        // A locale OTW has more of: its own values and code pages (#782).
+        _ => match LOCALES.iter().find(|l| l.name == name) {
+            Some(locale) => return lcid_value("", locale.lcid, lctype),
+            None => return locale_value(lctype),
+        },
     })
 }
 
-/// GetLocaleInfoA/W/Ex(type, buffer, capacity): characters written (or
-/// needed, with no buffer); LOCALE_RETURN_NUMBER gives a DWORD.
-pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
-    // What the user changed in their region settings first.
+/// LOCALE_USER_DEFAULT: the user's locale (en-US).
+pub const LOCALE_USER_DEFAULT: u32 = 0x0400;
+/// GetLocaleInfoA's flag: its text in the ANSI code page, not the
+/// locale's own.
+const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
+
+/// A locale OTW has more of than its name: its LCID, name and the values
+/// that are its own (the rest are en-US's, as for any other locale), as
+/// Windows 10 gives them (#782).
+pub struct Locale {
+    pub lcid: u32,
+    pub name: &'static str,
+    values: &'static [(u32, &'static str)],
+}
+
+impl Locale {
+    fn value(&self, lctype: u32) -> Option<String> {
+        self.values.iter().find(|(t, _)| *t == lctype).map(|(_, v)| (*v).into())
+    }
+}
+
+/// Polish and Russian: their names, countries and currencies, in their
+/// own scripts (what makes GetLocaleInfoA's code page show, #782).
+pub const LOCALES: &[Locale] = &[
+    Locale {
+        lcid: 0x0415,
+        name: "pl-PL",
+        values: &[
+            (0x01, "0415"), (0x09, "0415"), (0x02, "Polish (Poland)"), (0x03, "PLK"), (0x04, "polski"),
+            (0x05, "48"), (0x06, "Poland"), (0x07, "POL"), (0x08, "Polska"), (0x14, "z\u{142}"),
+            (0x15, "PLN"), (0x59, "pl"), (0x5A, "PL"), (0x5C, "pl-PL"), (0x67, "pol"), (0x68, "POL"),
+            (0x6E, "pl-PL"), (0x72, "Polish (Poland)"), (0x73, "polski (Polska)"), (0x1001, "Polish"),
+            (0x1002, "Poland"),
+        ],
+    },
+    Locale {
+        lcid: 0x0419,
+        name: "ru-RU",
+        values: &[
+            (0x01, "0419"), (0x09, "0419"), (0x02, "Russian (Russia)"), (0x03, "RUS"),
+            (0x04, "\u{440}\u{443}\u{441}\u{441}\u{43A}\u{438}\u{439}"), (0x05, "7"), (0x06, "Russia"), (0x07, "RUS"),
+            (0x08, "\u{420}\u{43E}\u{441}\u{441}\u{438}\u{44F}"), (0x14, "\u{20BD}"), (0x15, "RUB"), (0x59, "ru"),
+            (0x5A, "RU"), (0x5C, "ru-RU"), (0x67, "rus"), (0x68, "RUS"), (0x6E, "ru-RU"),
+            (0x72, "Russian (Russia)"),
+            (0x73, "\u{440}\u{443}\u{441}\u{441}\u{43A}\u{438}\u{439} (\u{420}\u{43E}\u{441}\u{441}\u{438}\u{44F})"),
+            (0x1001, "Russian"), (0x1002, "Russia"),
+        ],
+    },
+];
+
+/// The language of `lcid` (its LANGID): the user's (en-US) for
+/// LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT and LOCALE_NEUTRAL.
+fn language_of(lcid: u32) -> u32 {
+    match lcid & 0xFFFF {
+        0 | 0x0400 | 0x0800 => 0x0409,
+        langid => langid,
+    }
+}
+
+/// The value of `lctype` (without its flags) in locale `lcid`: the
+/// user's changes to their own locale first, a locale's own values
+/// (`LOCALES`), its code pages (LOCALE_IDEFAULTANSICODEPAGE: 1250 for
+/// Polish, 1251 for Russian; LOCALE_IDEFAULTCODEPAGE, the OEM one: 852,
+/// 866), then en-US's.
+pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
+    let language = language_of(lcid);
+    let ansi = crate::win32::unicode::code_page_of_language(language);
+    match lctype {
+        0x1004 => return Some(ansi.to_string()),
+        0x0B if ansi != 1252 => return Some(if ansi == 1250 { "852" } else { "866" }.into()),
+        _ => {}
+    }
+    if language == 0x0409 {
+        if let Some(text) = crate::win32::clock::format::user_locale_value(hkcu, lctype) {
+            return Some(text);
+        }
+    }
+    LOCALES.iter().find(|l| l.lcid == language).and_then(|l| l.value(lctype)).or_else(|| locale_value(lctype))
+}
+
+/// GetLocaleInfoA/W/Ex(locale, type, buffer, capacity): characters
+/// written (or needed, with no buffer); LOCALE_RETURN_NUMBER gives a
+/// DWORD. The A function's text is in the locale's own code page (1250
+/// for Polish), or the ANSI one with LOCALE_USE_CP_ACP, as Windows
+/// converts it (#782).
+pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
-    let Some(text) = crate::win32::clock::format::user_locale_value(&hkcu, lctype & 0x0FFF_FFFF).or_else(|| locale_value(lctype & 0x0FFF_FFFF)) else {
+    let Some(text) = lcid_value(&hkcu, lcid, lctype & 0x0FFF_FFFF) else {
         set_error(ctx, 1004); // ERROR_INVALID_FLAGS
         return 0;
     };
-    give_locale_text(ctx, memory, text, lctype, buffer, capacity, wide)
+    let code_page = match lctype & LOCALE_USE_CP_ACP {
+        0 => crate::win32::unicode::code_page_of_language(language_of(lcid)),
+        _ => unicode::ACP,
+    };
+    give_locale_text_in(ctx, memory, text, lctype, buffer, capacity, wide, code_page)
 }
 
 /// A locale value as GetLocaleInfo gives it: the text, or the number
 /// with LOCALE_RETURN_NUMBER.
 fn give_locale_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
+    give_locale_text_in(ctx, memory, text, lctype, buffer, capacity, wide, unicode::ACP)
+}
+
+/// `give_locale_text` with an A caller's text in `code_page`.
+#[allow(clippy::too_many_arguments)]
+fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u32, capacity: u32, wide: bool, code_page: u32) -> u32 {
     const RETURN_NUMBER: u32 = 0x2000_0000;
     if lctype & RETURN_NUMBER != 0 {
         let number: u32 = text.parse().unwrap_or(0);
@@ -1102,7 +1198,7 @@ fn give_locale_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String
         return needed;
     }
     let units: Vec<u16> = text.encode_utf16().collect();
-    let bytes = unicode::wide_to_cp(unicode::ACP, &units);
+    let bytes = unicode::wide_to_cp(code_page, &units);
     let needed = if wide { units.len() } else { bytes.len() } as u32 + 1;
     if capacity == 0 {
         return needed;
@@ -1297,6 +1393,53 @@ mod tests {
             culture = ask(Some(&culture), SPARENT);
         }
         assert_eq!(chain, ["zh-Hans-CN", "zh-Hans", "zh"]);
+    }
+
+    /// #782: GetLocaleInfoA gives a locale's text in that locale's own
+    /// ANSI code page (LOCALE_IDEFAULTANSICODEPAGE: 1250 for Polish, 1251
+    /// for Russian), in the system's with LOCALE_USE_CP_ACP (best fits
+    /// there); the code pages follow the locale asked about.
+    #[test]
+    fn get_locale_info_a_converts_in_the_locale_s_own_code_page() {
+        use crate::win32::nt6::testing::{call32, read_wide, wide, x86};
+        let (ctx, mut m) = x86();
+        let mut a = |lcid: u32, lctype: u32| -> (u32, Vec<u8>) {
+            let length = call32(&ctx, &mut m, "KERNEL32.dll", "GetLocaleInfoA", &[lcid, lctype, 0x2000, 85]);
+            (length as u32, crate::win32::read_cstr(&mut m, 0x2000))
+        };
+        const SCURRENCY: u32 = 0x14;
+        const SNATIVELANGNAME: u32 = 0x04;
+        const SNATIVECTRYNAME: u32 = 0x08;
+        const USE_CP_ACP: u32 = 0x4000_0000;
+        // Polish: zł in 1250, its best fit "zl" in 1252.
+        assert_eq!(a(0x0415, SCURRENCY), (3, b"z\xB3".to_vec()));
+        assert_eq!(a(0x0415, SCURRENCY | USE_CP_ACP), (3, b"zl".to_vec()));
+        assert_eq!(a(0x0415, SNATIVECTRYNAME), (7, b"Polska".to_vec()));
+        assert_eq!(a(0x0415, 0x1004), (5, b"1250".to_vec()), "LOCALE_IDEFAULTANSICODEPAGE");
+        assert_eq!(a(0x0415, 0x0B), (4, b"852".to_vec()), "LOCALE_IDEFAULTCODEPAGE");
+        // Russian: русский in 1251; 1252 has nothing for it.
+        assert_eq!(a(0x0419, SNATIVELANGNAME), (8, b"\xF0\xF3\xF1\xF1\xEA\xE8\xE9".to_vec()));
+        assert_eq!(a(0x0419, SNATIVELANGNAME | USE_CP_ACP), (8, b"???????".to_vec()));
+        assert_eq!(a(0x0419, 0x1004), (5, b"1251".to_vec()));
+        // ₽ is in neither.
+        assert_eq!(a(0x0419, SCURRENCY), (2, b"?".to_vec()));
+        // The user's locale (en-US) as before.
+        assert_eq!(a(0x0400, SCURRENCY), (2, b"$".to_vec()));
+        assert_eq!(a(0x0409, 0x1004), (5, b"1252".to_vec()));
+        assert_eq!(a(0x0800, SNATIVELANGNAME), (8, b"English".to_vec()));
+        // LOCALE_RETURN_NUMBER: the code page as a number.
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetLocaleInfoA", &[0x0415, 0x2000_1004, 0x2000, 4]), 4);
+        assert_eq!(m.read_u32(0x2000), Some(1250));
+        // The W function: the text whole, for the LCID and by name.
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetLocaleInfoW", &[0x0419, SNATIVECTRYNAME, 0x2000, 85]), 7);
+        assert_eq!(read_wide(&mut m, 0x2000), "Россия");
+        m.write_bytes(0x1000, &wide("pl-PL")).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetLocaleInfoEx", &[0x1000, SCURRENCY, 0x2000, 85]), 3);
+        assert_eq!(read_wide(&mut m, 0x2000), "zł");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetLocaleInfoEx", &[0x1000, 0x1004, 0x2000, 85]), 5);
+        assert_eq!(read_wide(&mut m, 0x2000), "1250");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetLocaleInfoEx", &[0x1000, 0x6D, 0x2000, 85]), 3);
+        assert_eq!(read_wide(&mut m, 0x2000), "pl", "its parent as before");
     }
 
     /// A 32-bit program under WOW64 sees SysWOW64 as its system folder;
