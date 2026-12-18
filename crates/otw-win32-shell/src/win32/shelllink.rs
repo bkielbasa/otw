@@ -175,8 +175,12 @@ fn string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
-    let bytes = if wide { unicode::wide_to_ansi(&unicode::read_wstr(memory, va)) } else { read_cstr(memory, va) };
-    bytes.iter().map(|&b| b as char).collect()
+    // (UTF-16 whole; an A caller's text through the code page, #706.)
+    if wide {
+        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+    } else {
+        unicode::ansi_to_string(&read_cstr(memory, va))
+    }
 }
 
 /// Write `text` to a buffer of `capacity` characters, truncated, with a NUL.
@@ -184,11 +188,13 @@ fn put(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str, wide: b
     if va == 0 || capacity == 0 {
         return;
     }
-    let bytes: Vec<u8> = text.chars().map(|c| if (c as u32) < 0x100 { c as u8 } else { b'?' }).collect();
-    let count = bytes.len().min(capacity as usize - 1);
     if wide {
-        unicode::write_wide(memory, va, &unicode::ansi_to_wide(&bytes[..count]), true);
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let count = units.len().min(capacity as usize - 1);
+        unicode::write_wide(memory, va, &units[..count], true);
     } else {
+        let bytes = unicode::string_to_ansi(text);
+        let count = bytes.len().min(capacity as usize - 1);
         let _ = memory.write_bytes(va, &[&bytes[..count], b"\0"].concat());
     }
 }

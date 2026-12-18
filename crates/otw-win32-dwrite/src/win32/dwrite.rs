@@ -1921,7 +1921,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 put_ptr(memory, p(3), object);
                 return ok(S_OK);
             }
-            let bytes = crate::win32::crt::host_path_in(ctx, unicode::string_to_ansi(&path).as_slice())
+            let bytes = crate::win32::crt::host_path_in(ctx, path.as_bytes())
                 .and_then(|host| crate::win32::slow::blocking(ctx, || std::fs::read(host).ok()));
             match bytes {
                 Some(bytes) => {

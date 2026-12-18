@@ -661,7 +661,8 @@ fn launch(ctx: &ApiContext, program: &str, line: &str) -> Result<u32, u32> {
     let Some(launcher) = ctx.shared.borrow().launcher.0.clone() else {
         return Err(ERROR_SERVICE_REQUEST_TIMEOUT);
     };
-    let path = crate::win32::unicode::string_to_ansi(program);
+    // (The program's path in UTF-8, as OTW's paths are, #706.)
+    let path = program.as_bytes().to_vec();
     let is64 = crate::win32::spawn::image_is64(&path).map_err(|_| 2u32)?; // ERROR_FILE_NOT_FOUND
     let options = crate::win32::LaunchOptions {
         service: true,

@@ -300,6 +300,115 @@ fn root_of(drive: u8) -> Option<PathBuf> {
     }
 }
 
+// ── A path's text ────────────────────────────────────────────────────────
+//
+// Inside OTW a guest path is UTF-8 (`translate` reads it so). A program's
+// A function takes and gives its paths in the ANSI code page, as on
+// Windows: "café" is 0x63 0x61 0x66 0xE9, and a name with a character the
+// code page lacks reaches it with '?' there. Its W function takes and
+// gives any Unicode name, and reaches the A function's code (OTW's W
+// functions call their A ones) with the path in UTF-8. Which form an A
+// function has is the call's: the program's own call (`SystemCalls::call`)
+// is in the code page, a call of OTW's own code (`dispatch_with_memory`:
+// a W function's, the shell's) in UTF-8 (#706).
+
+/// Which form the paths of a thread's current call are in, while it lasts
+/// (the form before it comes back when it is dropped).
+pub struct PathText<'a> {
+    ctx: &'a ApiContext,
+    thread: u32,
+    was_utf8: bool,
+    utf8: bool,
+}
+
+impl<'a> PathText<'a> {
+    /// OTW's own call: paths in UTF-8.
+    pub fn utf8(ctx: &'a ApiContext, thread: u32) -> Self {
+        Self::set(ctx, thread, true)
+    }
+
+    /// The program's call: paths in the code page.
+    pub fn code_page(ctx: &'a ApiContext, thread: u32) -> Self {
+        Self::set(ctx, thread, false)
+    }
+
+    fn set(ctx: &'a ApiContext, thread: u32, utf8: bool) -> Self {
+        let was_utf8 = mark_utf8(ctx, thread, utf8);
+        Self { ctx, thread, was_utf8, utf8 }
+    }
+}
+
+impl Drop for PathText<'_> {
+    fn drop(&mut self) {
+        if self.was_utf8 != self.utf8 {
+            mark_utf8(self.ctx, self.thread, self.was_utf8);
+        }
+    }
+}
+
+/// Mark `thread`'s paths UTF-8 or not; whether they were.
+fn mark_utf8(ctx: &ApiContext, thread: u32, utf8: bool) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let list = &mut shared.utf8_paths;
+    let at = list.iter().position(|&t| t == thread);
+    match (at, utf8) {
+        (Some(_), true) | (None, false) => {}
+        (None, true) => list.push(thread),
+        (Some(at), false) => {
+            list.swap_remove(at);
+        }
+    }
+    at.is_some()
+}
+
+/// Whether the current call of the thread `memory` runs takes its paths
+/// in UTF-8 (OTW's own call) rather than in the code page.
+pub fn paths_utf8(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    let thread = memory.current_thread();
+    ctx.shared.borrow().utf8_paths.contains(&thread)
+}
+
+/// A path an A function was given, as OTW's paths are (UTF-8): from the
+/// code page for the program's call.
+pub fn path_in(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.is_ascii() || paths_utf8(ctx, memory) {
+        bytes
+    } else {
+        ansi_path(&bytes)
+    }
+}
+
+/// Code-page bytes as a UTF-8 path.
+pub fn ansi_path(bytes: &[u8]) -> Vec<u8> {
+    crate::win32::unicode::ansi_to_string(bytes).into_bytes()
+}
+
+/// The NUL-terminated path an A function was given at `va` ([`path_in`]).
+pub fn read_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
+    let bytes = read_cstr(memory, va);
+    path_in(ctx, memory, bytes)
+}
+
+/// A path (UTF-8) as an A function gives it: in the code page for the
+/// program's call, '?' for what it lacks, as Windows gives it.
+pub fn path_out(ctx: &ApiContext, memory: &dyn GuestMemory, path: &[u8]) -> Vec<u8> {
+    if path.is_ascii() || paths_utf8(ctx, memory) {
+        path.to_vec()
+    } else {
+        crate::win32::unicode::string_to_ansi(&String::from_utf8_lossy(path))
+    }
+}
+
+/// A path a W function was given (UTF-16) as OTW's paths are (UTF-8).
+pub fn wide_path(units: &[u16]) -> Vec<u8> {
+    String::from_utf16_lossy(units).into_bytes()
+}
+
+/// A path (UTF-8) as a W function gives it.
+pub fn path_wide(path: &[u8]) -> Vec<u16> {
+    String::from_utf8_lossy(path).encode_utf16().collect()
+}
+
 /// Translate a guest path to a host path. Existing components are matched
 /// case-insensitively; missing ones are kept as given.
 pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
@@ -316,7 +425,7 @@ fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
         let matched = std::fs::read_dir(&path).ok().and_then(|entries| {
             entries
                 .filter_map(Result::ok)
-                .find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(component))
+                .find(|entry| otw_fs::filesystem::same_name(&entry.file_name().to_string_lossy(), component))
                 .map(|entry| entry.file_name().to_string_lossy().into_owned())
         });
         let name = matched.unwrap_or_else(|| component.to_string());
@@ -1820,7 +1929,7 @@ pub fn dispatch(
         }),
         "_fdopen" => cdecl(new_stream(ctx, memory, args[0])),
         "fopen" => {
-            let path = read_cstr(memory, args[0]);
+            let path = read_path(ctx, memory, args[0]);
             let mode = read_cstr(memory, args[1]);
             let write = mode.contains(&b'w') || mode.contains(&b'a') || mode.contains(&b'+');
             let read = mode.contains(&b'r') || mode.contains(&b'+');
@@ -2453,5 +2562,272 @@ mod access_tests {
             call(&mut memory, "fclose", &[stream]);
         }
         assert_eq!(std::fs::read(drive.0.join("log.txt")).unwrap(), b"x12");
+    }
+}
+
+/// Paths are Unicode end to end (#706): a W function's whole, an A
+/// function's through the code page, OTW's own calls' in UTF-8; for
+/// 32- and 64-bit programs, as their imports call the functions.
+#[cfg(test)]
+mod unicode_paths {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::{nt6::testing::Sparse, unicode, ApiContext, GuestMemory};
+
+    const TURTLE: &str = "Żółw ąę 🐢 漢字.txt";
+    const ARG: u32 = 0x0001_0000;
+    const ARG2: u32 = 0x0001_4000;
+    const OUT: u32 = 0x0002_0000;
+
+    /// A program of either width, with a drive C: of its own.
+    struct Program {
+        ctx: ApiContext,
+        memory: Sparse,
+        x64: bool,
+        root: std::path::PathBuf,
+    }
+
+    impl Program {
+        fn new(tag: &str, x64: bool) -> Self {
+            let root = super::TestDir::drive(&format!("unipath-{tag}-{}", if x64 { 64 } else { 32 })).kept();
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            Self { ctx, memory: Sparse::new(if x64 { 8 } else { 4 }), x64, root }
+        }
+
+        /// The program's call of `name`, as its import makes it.
+        fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
+            let import = ImportName::ByName(name.into());
+            let args = if self.x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
+            SystemCalls::call(&self.ctx, &mut self.memory, dll, &import, &args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+        }
+
+        fn kernel32(&mut self, name: &str, args: &[u32]) -> u32 {
+            self.call("KERNEL32.dll", name, args)
+        }
+
+        fn wide(&mut self, va: u32, text: &str) -> u32 {
+            unicode::write_wide(&mut self.memory, va, &text.encode_utf16().collect::<Vec<_>>(), true);
+            va
+        }
+
+        fn ansi(&mut self, va: u32, bytes: &[u8]) -> u32 {
+            let _ = self.memory.write_bytes(va, &[bytes, &[0]].concat());
+            va
+        }
+
+        fn read_wide(&mut self, va: u32) -> String {
+            String::from_utf16_lossy(&unicode::read_wstr(&mut self.memory, va))
+        }
+
+        fn error(&self) -> u32 {
+            self.ctx.shared.borrow().last_error
+        }
+
+        /// The names a W search of `pattern` finds.
+        fn find_wide(&mut self, pattern: &str) -> Vec<String> {
+            let pattern = self.wide(ARG, pattern);
+            let handle = self.kernel32("FindFirstFileW", &[pattern, OUT]);
+            assert_ne!(handle, u32::MAX, "FindFirstFileW: error {}", self.error());
+            let mut names = vec![self.read_wide(OUT + 44)];
+            while self.kernel32("FindNextFileW", &[handle, OUT]) != 0 {
+                names.push(self.read_wide(OUT + 44));
+            }
+            self.kernel32("FindClose", &[handle]);
+            names
+        }
+
+        /// The names an A search of `pattern` finds (code-page bytes).
+        fn find_ansi(&mut self, pattern: &[u8]) -> Vec<Vec<u8>> {
+            let pattern = self.ansi(ARG, pattern);
+            let handle = self.kernel32("FindFirstFileA", &[pattern, OUT]);
+            assert_ne!(handle, u32::MAX, "FindFirstFileA: error {}", self.error());
+            let mut names = vec![crate::win32::read_cstr(&mut self.memory, OUT + 44)];
+            while self.kernel32("FindNextFileA", &[handle, OUT]) != 0 {
+                names.push(crate::win32::read_cstr(&mut self.memory, OUT + 44));
+            }
+            self.kernel32("FindClose", &[handle]);
+            names
+        }
+    }
+
+    fn both(test: impl Fn(Program)) {
+        for x64 in [false, true] {
+            test(Program::new("t", x64));
+        }
+    }
+
+    #[test]
+    fn a_w_program_makes_lists_renames_copies_and_deletes_files_with_any_name() {
+        both(|mut p| {
+            std::fs::create_dir_all(p.root.join("UNI")).unwrap();
+            // CreateFileW: the file has its name whole on the disk.
+            let path = p.wide(ARG, &format!("C:\\UNI\\{TURTLE}"));
+            let file = p.kernel32("CreateFileW", &[path, 0x4000_0000, 0, 0, 2, 0x80, 0]);
+            assert_ne!(file, u32::MAX, "CreateFileW: error {}", p.error());
+            p.kernel32("CloseHandle", &[file]);
+            assert!(p.root.join("UNI").join(TURTLE).is_file(), "{:?}", std::fs::read_dir(p.root.join("UNI")).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
+            // Opened again in another case of its letters, as Windows does.
+            let upper = p.wide(ARG, &format!("C:\\UNI\\{}", TURTLE.to_uppercase()));
+            let again = p.kernel32("CreateFileW", &[upper, 0x8000_0000, 1, 0, 3, 0x80, 0]);
+            assert_ne!(again, u32::MAX, "opened by its capitals: error {}", p.error());
+            p.kernel32("CloseHandle", &[again]);
+            // FindFirstFileW lists it whole; a pattern with its letters finds it.
+            assert_eq!(p.find_wide("C:\\UNI\\*.txt"), vec![TURTLE.to_string()]);
+            assert_eq!(p.find_wide("C:\\UNI\\?ółw*"), vec![TURTLE.to_string()], "'?' is a character");
+            assert_eq!(p.find_wide("C:\\UNI\\ŻÓŁW*"), vec![TURTLE.to_string()], "in any case");
+            let path = p.wide(ARG, &format!("C:\\UNI\\{TURTLE}"));
+            assert_eq!(p.kernel32("GetFileAttributesW", &[path]), 0x20);
+            // MoveFileW, CopyFileW, DeleteFileW.
+            let (from, to) = (p.wide(ARG, &format!("C:\\UNI\\{TURTLE}")), p.wide(ARG2, "C:\\UNI\\Zażółć.txt"));
+            assert_eq!(p.kernel32("MoveFileW", &[from, to]), 1, "error {}", p.error());
+            assert!(p.root.join("UNI/Zażółć.txt").is_file());
+            let (from, to) = (p.wide(ARG, "C:\\UNI\\Zażółć.txt"), p.wide(ARG2, "C:\\UNI\\コピー.txt"));
+            assert_eq!(p.kernel32("CopyFileW", &[from, to, 1]), 1, "error {}", p.error());
+            assert!(p.root.join("UNI/コピー.txt").is_file());
+            let gone = p.wide(ARG, "C:\\UNI\\Zażółć.txt");
+            assert_eq!(p.kernel32("DeleteFileW", &[gone]), 1);
+            assert!(!p.root.join("UNI/Zażółć.txt").exists());
+            // CreateDirectoryW, SetCurrentDirectoryW, GetCurrentDirectoryW:
+            // the length in UTF-16 units, as Windows counts it.
+            let folder = p.wide(ARG, "C:\\UNI\\Katalog Łódź");
+            assert_eq!(p.kernel32("CreateDirectoryW", &[folder, 0]), 1);
+            assert!(p.root.join("UNI/Katalog Łódź").is_dir());
+            assert_eq!(p.kernel32("SetCurrentDirectoryW", &[folder]), 1, "error {}", p.error());
+            let length = p.kernel32("GetCurrentDirectoryW", &[260, OUT]);
+            assert_eq!(p.read_wide(OUT), "C:\\UNI\\Katalog Łódź");
+            assert_eq!(length, "C:\\UNI\\Katalog Łódź".encode_utf16().count() as u32);
+            assert_eq!(p.kernel32("GetCurrentDirectoryW", &[5, OUT]), length + 1, "too small: the room it needs");
+            // GetFullPathNameW of a relative name: whole, its file part.
+            let name = p.wide(ARG, "żółw.txt");
+            let length = p.kernel32("GetFullPathNameW", &[name, 260, OUT, OUT + 0x1000]);
+            assert_eq!(p.read_wide(OUT), "C:\\UNI\\Katalog Łódź\\żółw.txt");
+            assert_eq!(length, 28);
+            let part = p.memory.read_u32(OUT + 0x1000).unwrap();
+            assert_eq!(p.read_wide(part), "żółw.txt");
+            // GetTempFileNameW in it.
+            let (dir, prefix) = (p.wide(ARG, "C:\\UNI\\Katalog Łódź"), p.wide(ARG2, "żół"));
+            assert_eq!(p.kernel32("GetTempFileNameW", &[dir, prefix, 0x1234, OUT]), 0x1234);
+            assert_eq!(p.read_wide(OUT), "C:\\UNI\\Katalog Łódź\\żół1234.TMP");
+            let root = p.wide(ARG, "C:\\");
+            assert_eq!(p.kernel32("SetCurrentDirectoryW", &[root]), 1);
+            let folder = p.wide(ARG, "C:\\UNI\\Katalog Łódź");
+            assert_eq!(p.kernel32("RemoveDirectoryW", &[folder]), 1);
+            assert!(!p.root.join("UNI/Katalog Łódź").exists());
+            // LoadLibraryW finds a DLL by its Unicode name (this one is no
+            // DLL: ERROR_BAD_EXE_FORMAT, not ERROR_MOD_NOT_FOUND).
+            std::fs::write(p.root.join("UNI/Żółw 🐢.dll"), b"not a program").unwrap();
+            let dll = p.wide(ARG, "C:\\UNI\\Żółw 🐢.dll");
+            assert_eq!(p.kernel32("LoadLibraryW", &[dll]), 0);
+            assert_eq!(p.error(), 193, "found by its name");
+        });
+    }
+
+    #[test]
+    fn an_a_program_gives_and_gets_paths_in_its_code_page() {
+        both(|mut p| {
+            std::fs::create_dir_all(p.root.join("UNI")).unwrap();
+            std::fs::write(p.root.join("UNI").join("Żółw.txt"), b"x").unwrap();
+            // "café" in Windows-1252: é is 0xE9, the file's name is "café".
+            let path = p.ansi(ARG, b"C:\\UNI\\caf\xe9.txt");
+            let file = p.kernel32("CreateFileA", &[path, 0x4000_0000, 0, 0, 2, 0x80, 0]);
+            assert_ne!(file, u32::MAX, "CreateFileA: error {}", p.error());
+            p.kernel32("CloseHandle", &[file]);
+            assert!(p.root.join("UNI/café.txt").is_file());
+            // FindFirstFileA: names in the code page, '?' for what it lacks.
+            let mut names = p.find_ansi(b"C:\\UNI\\*.txt");
+            names.sort();
+            assert_eq!(names, vec![b"?\xf3?w.txt".to_vec(), b"caf\xe9.txt".to_vec()]);
+            // GetCurrentDirectoryA and GetFullPathNameA in a folder named
+            // in the code page.
+            std::fs::create_dir_all(p.root.join("UNI/Füße")).unwrap();
+            let folder = p.ansi(ARG, b"C:\\UNI\\F\xfc\xdfe");
+            assert_eq!(p.kernel32("SetCurrentDirectoryA", &[folder]), 1, "error {}", p.error());
+            assert_eq!(p.kernel32("GetCurrentDirectoryA", &[260, OUT]), 11);
+            assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"C:\\UNI\\F\xfc\xdfe");
+            let name = p.ansi(ARG, b"\xe9t\xe9.txt");
+            assert_eq!(p.kernel32("GetFullPathNameA", &[name, 260, OUT, 0]), 19);
+            assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"C:\\UNI\\F\xfc\xdfe\\\xe9t\xe9.txt");
+            // A W program in the same folder sees it whole.
+            assert_eq!(p.kernel32("GetCurrentDirectoryW", &[260, OUT]), 11);
+            assert_eq!(p.read_wide(OUT), "C:\\UNI\\Füße");
+        });
+    }
+
+    #[test]
+    fn module_file_names_are_whole_to_w_callers_and_in_the_code_page_to_a_ones() {
+        both(|mut p| {
+            p.ctx.shared.borrow_mut().program_path = "C:\\Programy\\Żółw\\app.exe".as_bytes().to_vec();
+            assert_eq!(p.kernel32("GetModuleFileNameW", &[0, OUT, 260]), 24);
+            assert_eq!(p.read_wide(OUT), "C:\\Programy\\Żółw\\app.exe");
+            // Cut to the buffer, NUL included, and ERROR_INSUFFICIENT_BUFFER.
+            assert_eq!(p.kernel32("GetModuleFileNameW", &[0, OUT, 5]), 5);
+            assert_eq!(p.read_wide(OUT), "C:\\P");
+            assert_eq!(p.error(), 122);
+            assert_eq!(p.kernel32("GetModuleFileNameA", &[0, OUT, 260]), 24);
+            assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"C:\\Programy\\?\xf3?w\\app.exe");
+        });
+    }
+
+    #[test]
+    fn otw_s_own_calls_give_a_functions_paths_in_utf8() {
+        // The shell, a W function: what they hand an A function is UTF-8,
+        // whole; a call of the program's made meanwhile (a call back into
+        // it) is in the code page again, and after it OTW's is UTF-8 still.
+        let p = Program::new("own", false);
+        let mut memory = Sparse::new(4);
+        let _ = memory.write_bytes(ARG, &[TURTLE.as_bytes(), &[0]].concat());
+        assert!(!super::paths_utf8(&p.ctx, &memory), "a call of no one's: the program's");
+        {
+            let _own = super::PathText::utf8(&p.ctx, memory.current_thread());
+            assert_eq!(super::read_path(&p.ctx, &mut memory, ARG), TURTLE.as_bytes());
+            assert_eq!(super::path_out(&p.ctx, &memory, TURTLE.as_bytes()), TURTLE.as_bytes());
+            {
+                let _program = super::PathText::code_page(&p.ctx, memory.current_thread());
+                // (Each half of a surrogate pair a '?', as WideCharToMultiByte gives it.)
+                assert_eq!(super::path_out(&p.ctx, &memory, "é🐢".as_bytes()), b"\xe9??");
+                assert_eq!(super::path_in(&p.ctx, &memory, b"\xe9".to_vec()), "é".as_bytes());
+            }
+            assert!(super::paths_utf8(&p.ctx, &memory));
+        }
+        assert!(!super::paths_utf8(&p.ctx, &memory));
+        // CreateFileA called by OTW (dispatch_with_memory) with UTF-8.
+        let file = crate::win32::dispatch_with_memory(&p.ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("CreateFileA".into()), &[ARG, 0x4000_0000, 0, 0, 2, 0x80, 0], 0).unwrap().value;
+        assert_ne!(file, u32::MAX);
+        assert!(p.root.join(TURTLE).is_file());
+    }
+
+    #[test]
+    fn the_c_library_s_wide_functions_take_any_name_and_narrow_ones_the_code_page() {
+        both(|mut p| {
+            let dll = if p.x64 { "ucrtbase.dll" } else { "msvcrt.dll" };
+            // _wfopen makes the file by its name whole; _wstat finds it.
+            let (path, mode) = (p.wide(ARG, &format!("C:\\{TURTLE}")), p.wide(ARG2, "w"));
+            let stream = p.call(dll, "_wfopen", &[path, mode]);
+            assert_ne!(stream, 0, "_wfopen");
+            p.call(dll, "fclose", &[stream]);
+            assert!(p.root.join(TURTLE).is_file());
+            // fopen's narrow path is in the code page.
+            let (path, mode) = (p.ansi(ARG, b"C:\\na\xefve.txt"), p.ansi(ARG2, b"w"));
+            let stream = p.call(dll, "fopen", &[path, mode]);
+            assert_ne!(stream, 0, "fopen");
+            p.call(dll, "fclose", &[stream]);
+            assert!(p.root.join("naïve.txt").is_file());
+        });
+    }
+
+    #[test]
+    fn names_match_in_any_case_of_any_letter() {
+        use crate::win32::kernel32::wildcard_match;
+        assert!(otw_fs::filesystem::same_name("ŻÓŁW.TXT", "żółw.txt"));
+        assert!(otw_fs::filesystem::same_name("ПРИВЕТ", "привет"));
+        assert!(!otw_fs::filesystem::same_name("żółw", "zolw"));
+        assert!(wildcard_match("*.TXT".as_bytes(), "Żółw.txt".as_bytes()));
+        assert!(wildcard_match("?ÓŁW.*".as_bytes(), "żółw.txt".as_bytes()));
+        assert!(wildcard_match("🐢?".as_bytes(), "🐢x".as_bytes()), "a character beyond the BMP is one character");
+        assert!(!wildcard_match("??ółw.txt".as_bytes(), "żółw.txt".as_bytes()));
     }
 }

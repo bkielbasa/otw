@@ -11,6 +11,27 @@ use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use crate::fat32::{Fat32Error, Fat32FileSystem, Volume};
 use crate::ntfs::{NtfsError, NtfsFileSystem};
 
+/// Whether two file names are one name to Windows, which compares them in
+/// any case: of every letter, not only ASCII ("ŻÓŁW.TXT" names
+/// "żółw.txt"), a character at a time as NTFS's upcase table does (a
+/// letter whose capital is more than one character, like ß, is itself).
+pub fn same_name(a: &str, b: &str) -> bool {
+    if a.eq_ignore_ascii_case(b) {
+        return true;
+    }
+    if a.is_ascii() && b.is_ascii() {
+        return false;
+    }
+    fn upper(c: char) -> char {
+        let mut upper = c.to_uppercase();
+        match (upper.next(), upper.next()) {
+            (Some(one), None) => one,
+            _ => c,
+        }
+    }
+    a.chars().map(upper).eq(b.chars().map(upper))
+}
+
 /// A file or directory as a drive lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FsEntry {

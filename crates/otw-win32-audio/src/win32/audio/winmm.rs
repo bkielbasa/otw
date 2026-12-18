@@ -962,7 +962,7 @@ fn sound_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u32, modul
     let name = if wide {
         String::from_utf16_lossy(&unicode::read_wstr(memory, sound))
     } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, sound)).into_owned()
+        String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, sound)).into_owned()
     };
     let alias = flags & SND_ALIAS != 0 || (flags & SND_FILENAME == 0 && is_alias(&name));
     let path = if alias {

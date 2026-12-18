@@ -509,7 +509,7 @@ fn load_picture_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) 
     if ![IID_IPICTURE, IID_IUNKNOWN, IID_IPICTUREDISP, IID_IDISPATCH].contains(&iid) {
         return E_NOINTERFACE;
     }
-    let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, a[0] as u32));
+    let path = crate::win32::crt::wide_path(&unicode::read_wstr(memory, a[0] as u32));
     let path = path.strip_prefix(b"file:///").unwrap_or(&path).to_vec();
     let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok()) else {
         return CTL_E_PATHFILEACCESSERROR;

@@ -398,6 +398,18 @@ fn ansi_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, v
     temps.bytes(ctx, memory, &text)
 }
 
+/// A path argument (`LPCWSTR`) as a copy in UTF-8, OTW's form of a
+/// path, which the A function the W one calls takes as it is (the call is
+/// OTW's own: `crt::PathText`, #706). Not through the code page: a name
+/// with a character it lacks is still that name.
+fn path_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u32) -> u32 {
+    if va < 0x10000 {
+        return va;
+    }
+    let path = crate::win32::crt::wide_path(&read_wstr(memory, va));
+    temps.bytes(ctx, memory, &path)
+}
+
 // ── Generic wrappers ────────────────────────────────────────────────────
 
 /// How a W function's argument differs from its A function's.
@@ -405,12 +417,12 @@ fn ansi_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, v
 enum P {
     /// A NUL-terminated input string.
     In(usize),
+    /// A NUL-terminated path, passed on in UTF-8 ([`path_arg`]).
+    Path(usize),
     /// An input string of `count` characters (or NUL-terminated if -1).
     Counted(usize, usize),
     /// An output buffer whose size in characters is in another argument.
     Out(usize, usize),
-    /// An output buffer of a size the function documents (MAX_PATH).
-    OutFixed(usize, u32),
 }
 
 /// What a W function becomes.
@@ -429,39 +441,40 @@ fn plan(name: &str) -> Option<Plan> {
     use Plan::*;
     Some(match name {
         // KERNEL32
-        "CreateFileW" => Wrap("CreateFileA", &[In(0)]),
-        "DeleteFileW" => Wrap("DeleteFileA", &[In(0)]),
-        "CreateDirectoryW" => Wrap("CreateDirectoryA", &[In(0)]),
-        "SetCurrentDirectoryW" => Wrap("SetCurrentDirectoryA", &[In(0)]),
-        "GetCurrentDirectoryW" => Wrap("GetCurrentDirectoryA", &[Out(1, 0)]),
+        // Paths pass in UTF-8, whole (#706).
+        "CreateFileW" => Wrap("CreateFileA", &[Path(0)]),
+        "DeleteFileW" => Wrap("DeleteFileA", &[Path(0)]),
+        "CreateDirectoryW" => Wrap("CreateDirectoryA", &[Path(0)]),
+        "SetCurrentDirectoryW" => Wrap("SetCurrentDirectoryA", &[Path(0)]),
+        "GetCurrentDirectoryW" => Native(2),
         "GetDriveTypeW" => Wrap("GetDriveTypeA", &[In(0)]),
         "GetVolumeInformationW" => Wrap("GetVolumeInformationA", &[In(0), Out(1, 2), Out(6, 7)]),
         "OutputDebugStringW" => Wrap("OutputDebugStringA", &[In(0)]),
         "GlobalAddAtomW" => Wrap("GlobalAddAtomA", &[In(0)]),
         "GlobalFindAtomW" => Wrap("GlobalFindAtomA", &[In(0)]),
-        "LoadLibraryW" => Wrap("LoadLibraryA", &[In(0)]),
-        "LoadLibraryExW" => Wrap("LoadLibraryExA", &[In(0)]),
-        "GetTempPathW" => Wrap("GetTempPathA", &[Out(1, 0)]),
-        "GetModuleFileNameW" => Wrap("GetModuleFileNameA", &[Out(1, 2)]),
-        "GetModuleHandleW" => Wrap("GetModuleHandleA", &[In(0)]),
-        "MoveFileExW" => Wrap("MoveFileExA", &[In(0), In(1)]),
+        "LoadLibraryW" => Wrap("LoadLibraryA", &[Path(0)]),
+        "LoadLibraryExW" => Wrap("LoadLibraryExA", &[Path(0)]),
+        "GetTempPathW" => Native(2),
+        "GetModuleFileNameW" => Native(3),
+        "GetModuleHandleW" => Wrap("GetModuleHandleA", &[Path(0)]),
+        "MoveFileExW" => Wrap("MoveFileExA", &[Path(0), Path(1)]),
         // (from, to, progress routine, its data, flags): moved at once.
-        "MoveFileWithProgressW" => WrapN("MoveFileA", &[In(0), In(1)], 5),
+        "MoveFileWithProgressW" => WrapN("MoveFileA", &[Path(0), Path(1)], 5),
         "GetCompressedFileSizeW" | "SetPriorityClass" => Native(2),
         "FindFirstChangeNotificationW" => Native(3),
         "FindNextChangeNotification" | "FindCloseChangeNotification" => Native(1),
-        "MoveFileW" => Wrap("MoveFileA", &[In(0), In(1)]),
+        "MoveFileW" => Wrap("MoveFileA", &[Path(0), Path(1)]),
         // (directory, prefix, unique, buffer of MAX_PATH characters)
-        "GetTempFileNameW" => Wrap("GetTempFileNameA", &[In(0), In(1), OutFixed(3, 260)]),
-        "CopyFileW" => Wrap("CopyFileA", &[In(0), In(1)]),
+        "GetTempFileNameW" => Native(4),
+        "CopyFileW" => Wrap("CopyFileA", &[Path(0), Path(1)]),
         "FindResourceW" => Wrap("FindResourceA", &[In(1), In(2)]),
         "GetDateFormatW" => Wrap("GetDateFormatA", &[In(3), Out(4, 5)]),
         "GetTimeFormatW" => Wrap("GetTimeFormatA", &[In(3), Out(4, 5)]),
         "GetSystemDirectoryW" => Wrap("GetSystemDirectoryA", &[Out(0, 1)]),
         "GetWindowsDirectoryW" => Wrap("GetWindowsDirectoryA", &[Out(0, 1)]),
-        "GetFileAttributesW" => Wrap("GetFileAttributesA", &[In(0)]),
-        "SetFileAttributesW" => Wrap("SetFileAttributesA", &[In(0)]),
-        "RemoveDirectoryW" => Wrap("RemoveDirectoryA", &[In(0)]),
+        "GetFileAttributesW" => Wrap("GetFileAttributesA", &[Path(0)]),
+        "SetFileAttributesW" => Wrap("SetFileAttributesA", &[Path(0)]),
+        "RemoveDirectoryW" => Wrap("RemoveDirectoryA", &[Path(0)]),
         "FindResourceExW" | "GetFullPathNameW" | "FindFirstFileW" | "FindNextFileW" | "GetFileAttributesExW"
         | "GetModuleHandleExW" | "GetModuleHandleExA" => Native(match name {
             "GetFullPathNameW" | "FindResourceExW" => 4,
@@ -628,7 +641,7 @@ fn wrap(
     for param in params {
         // Parameters past the arguments the A function reads are absent.
         let highest = match *param {
-            P::In(index) | P::OutFixed(index, _) => index,
+            P::In(index) | P::Path(index) => index,
             P::Counted(index, length) | P::Out(index, length) => index.max(length),
         };
         if highest >= args.len() {
@@ -642,7 +655,12 @@ fn wrap(
                 a_args[index] = temps.bytes(ctx, memory, &ansi);
                 offered = offer_wide_arg(ctx, &ansi, &units);
             }
+            // LoadImageW's name with LR_LOADFROMFILE: a file's path.
+            P::In(1) if a_name == "LoadImageA" && args.get(5).is_some_and(|flags| flags & 0x10 != 0) => {
+                a_args[1] = path_arg(ctx, memory, &mut temps, args[1]);
+            }
             P::In(index) => a_args[index] = ansi_arg(ctx, memory, &mut temps, args[index]),
+            P::Path(index) => a_args[index] = path_arg(ctx, memory, &mut temps, args[index]),
             P::Counted(index, length) => {
                 let va = args[index];
                 if va >= 0x10000 {
@@ -652,12 +670,6 @@ fn wrap(
                         read_wstr(memory, va)
                     };
                     a_args[index] = temps.bytes(ctx, memory, &wide_to_ansi(&units));
-                }
-            }
-            P::OutFixed(index, capacity) => {
-                if args[index] != 0 {
-                    a_args[index] = temps.zeroed(ctx, memory, capacity + 1);
-                    outputs.push((args[index], a_args[index], capacity));
                 }
             }
             P::Out(index, size) => {
@@ -702,6 +714,65 @@ fn wrap(
     temps.free(ctx);
     outcome.arg_count = count;
     Some(outcome)
+}
+
+/// Call the A function `a_name`, which gives a path in its argument
+/// `buffer` (with room for as many bytes as its argument `size` says):
+/// its value, and the path as UTF-16. The call is OTW's own, so the path
+/// comes in UTF-8, whole (`crt::PathText`, #706); the buffer is OTW's,
+/// with room for the longest.
+#[allow(clippy::too_many_arguments)]
+fn a_path_out(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dll: &str,
+    a_name: &'static str,
+    args: &[u32],
+    buffer: usize,
+    size: Option<usize>,
+    caller: u32,
+) -> (u32, Vec<u16>) {
+    let mut temps = Temps::default();
+    let room = TEXT_LARGEST * 3 + 1;
+    let block = temps.alloc(ctx, room);
+    let _ = memory.write_bytes(block, &[0]);
+    let mut a_args = args.to_vec();
+    a_args[buffer] = block;
+    if let Some(size) = size {
+        a_args[size] = room;
+    }
+    let value = call_a(ctx, memory, dll, a_name, &a_args, caller);
+    let path = crate::win32::crt::path_wide(&read_cstr(memory, block));
+    temps.free(ctx);
+    (value, path)
+}
+
+/// A path a W function gives in `buffer`, which has room for `capacity`
+/// characters: its length when it fits (written, with its NUL), else the
+/// room it needs, NUL included (nothing written), as GetCurrentDirectoryW,
+/// GetTempPathW and GetFullPathNameW give it.
+pub fn give_path(memory: &mut dyn GuestMemory, buffer: u32, capacity: u32, path: &[u16]) -> u32 {
+    if buffer != 0 && (path.len() as u32) < capacity {
+        write_wide(memory, buffer, path, true);
+        path.len() as u32
+    } else {
+        path.len() as u32 + 1
+    }
+}
+
+/// A WIN32_FIND_DATAW: the fields before the names (`head`, 44 bytes, as
+/// WIN32_FIND_DATAA has them), the name (MAX_PATH characters) and its
+/// alternate name (14).
+pub fn find_data_wide(head: &[u8], name: &[u16]) -> Vec<u8> {
+    let mut data = head.to_vec();
+    data.resize(44, 0);
+    let mut names = [0u16; 274];
+    let kept = name.len().min(259);
+    names[..kept].copy_from_slice(&name[..kept]);
+    let short = name.len().min(13);
+    names[260..260 + short].copy_from_slice(&name[..short]);
+    data.extend(names.iter().flat_map(|unit| unit.to_le_bytes()));
+    data
 }
 
 fn call_a(
@@ -1090,7 +1161,7 @@ fn native(
         }
         // (path, &high): the size the file takes, which is its size here.
         "GetCompressedFileSizeW" => {
-            let path = wide_to_ansi(&read_wstr(memory, args[0]));
+            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
             match crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::metadata(host).ok()) {
                 Some(metadata) if metadata.is_file() => {
                     let size = metadata.len();
@@ -1292,15 +1363,52 @@ fn native(
         }
         "FormatMessageW" => crate::win32::misc::format_message(ctx, memory, args, true),
         "WinExec" => 33,
+        // Paths given back whole, their lengths in UTF-16 units (#706).
         "GetFullPathNameW" => {
-            let result = wrap(ctx, memory, dll, "GetFullPathNameA", args, &[P::In(0), P::Out(2, 1)], count, caller)?.value;
-            if args[3] != 0 && result != 0 && result < args[1] {
-                // lpFilePart: the last path component.
-                let path = read_wstr(memory, args[2]);
-                let start = path.iter().rposition(|&u| u == b'\\' as u16).map(|i| i + 1).unwrap_or(0);
-                let _ = memory.write_u32(args[3], args[2] + start as u32 * 2);
+            let path = path_arg(ctx, memory, &mut temps, args[0]);
+            let (value, full) = a_path_out(ctx, memory, dll, "GetFullPathNameA", &[path, 0, 0, 0], 2, Some(1), caller);
+            if value == 0 {
+                0
+            } else {
+                let result = give_path(memory, args[2], args[1], &full);
+                if args[3] != 0 && result < args[1] {
+                    // lpFilePart: the last path component.
+                    let start = full.iter().rposition(|&u| u == b'\\' as u16).map(|i| i + 1).unwrap_or(0);
+                    let _ = memory.write_u32(args[3], args[2] + start as u32 * 2);
+                }
+                result
             }
-            result
+        }
+        "GetCurrentDirectoryW" | "GetTempPathW" => {
+            let a_name = if name == "GetCurrentDirectoryW" { "GetCurrentDirectoryA" } else { "GetTempPathA" };
+            let (value, path) = a_path_out(ctx, memory, dll, a_name, &[0, 0], 1, Some(0), caller);
+            if value == 0 { 0 } else { give_path(memory, args[1], args[0], &path) }
+        }
+        "GetModuleFileNameW" => {
+            let (value, path) = a_path_out(ctx, memory, dll, "GetModuleFileNameA", &[args[0], 0, 0], 1, Some(2), caller);
+            if value == 0 {
+                0
+            } else if args[2] == 0 {
+                set_last_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
+                0
+            } else if (path.len() as u32) < args[2] {
+                write_wide(memory, args[1], &path, true);
+                path.len() as u32
+            } else {
+                // Cut to the buffer, with its NUL, as Windows XP and later.
+                write_wide(memory, args[1], &path[..args[2] as usize - 1], true);
+                set_last_error(ctx, 122);
+                args[2]
+            }
+        }
+        // (directory, prefix, unique, buffer of MAX_PATH characters)
+        "GetTempFileNameW" => {
+            let (directory, prefix) = (path_arg(ctx, memory, &mut temps, args[0]), path_arg(ctx, memory, &mut temps, args[1]));
+            let (value, path) = a_path_out(ctx, memory, dll, "GetTempFileNameA", &[directory, prefix, args[2], 0], 3, None, caller);
+            if value != 0 && args[3] != 0 {
+                write_wide(memory, args[3], &path[..path.len().min(259)], true);
+            }
+            value
         }
         "FindResourceExW" => {
             // FindResourceExW(module, type, name, language) -> FindResourceA(module, name, type)
@@ -1309,28 +1417,32 @@ fn native(
             call_a(ctx, memory, dll, "FindResourceA", &[args[0], resource, kind], caller)
         }
         "FindFirstFileW" | "FindNextFileW" => {
-            // WIN32_FIND_DATAA (320 bytes) to WIN32_FIND_DATAW (592 bytes).
+            // WIN32_FIND_DATAA (320 bytes) to WIN32_FIND_DATAW (592 bytes),
+            // the name as the search found it (UTF-8), whole (#706).
             let data = temps.zeroed(ctx, memory, 320);
             let (a_name, first) = if name == "FindFirstFileW" {
-                ("FindFirstFileA", ansi_arg(ctx, memory, &mut temps, args[0]))
+                ("FindFirstFileA", path_arg(ctx, memory, &mut temps, args[0]))
             } else {
                 ("FindNextFileA", args[0])
             };
             let result = call_a(ctx, memory, dll, a_name, &[first, data], caller);
             if result != 0 && result != u32::MAX {
+                let handle = if name == "FindFirstFileW" { result } else { args[0] };
+                let found = {
+                    let shared = ctx.shared.borrow();
+                    shared.finds.get(&handle).and_then(|search| search.entries.get(search.next.checked_sub(1)?)).map(|(entry, _)| entry.clone())
+                };
                 let ansi = memory.read_bytes(data, 320).unwrap_or_else(|| vec![0; 320]);
-                let mut wide = ansi[..44].to_vec();
-                for (start, length) in [(44usize, 260usize), (304, 14)] {
-                    for &byte in &ansi[start..start + length] {
-                        wide.extend_from_slice(&(byte as u16).to_le_bytes());
-                    }
-                }
-                let _ = memory.write_bytes(args[1], &wide);
+                let units = match found {
+                    Some(entry) => crate::win32::crt::path_wide(&entry),
+                    None => ansi_to_wide(&ansi[44..44 + ansi[44..304].iter().position(|&b| b == 0).unwrap_or(260)]),
+                };
+                let _ = memory.write_bytes(args[1], &find_data_wide(&ansi[..44], &units));
             }
             result
         }
         "GetFileAttributesExW" => {
-            let path = wide_to_ansi(&read_wstr(memory, args[0]));
+            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
             let paths = crate::win32::crt::Paths::of(ctx);
             let found = crate::win32::slow::io(ctx, || paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(p).ok()));
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
@@ -1712,7 +1824,7 @@ fn native(
             u32::from(!root.is_empty())
         }
         "PathFileExistsW" => {
-            let path = wide_to_ansi(&read_wstr(memory, args[0]));
+            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
             u32::from(crate::win32::crt::host_path_in(ctx, &path).is_some_and(|p| p.exists()))
         }
         "PathRemoveFileSpecW" => {
@@ -1797,7 +1909,7 @@ fn native(
             match special_folder(ctx, csidl) {
                 Some(path) => {
                     let _ = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write).map(std::fs::create_dir_all);
-                    write_wide(memory, out, &ansi_to_wide(path.as_bytes()), true);
+                    write_wide(memory, out, &path.encode_utf16().collect::<Vec<_>>(), true);
                     if name == "SHGetFolderPathW" { 0 } else { 1 }
                 }
                 None => {
@@ -1813,10 +1925,12 @@ fn native(
         "SHChangeNotify" => 0,
         "ShellExecuteW" => {
             let operation = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[1]))).into_owned();
-            let file = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[2]))).into_owned();
+            // (The file and the folder are paths: UTF-8, whole, #706.)
+            let file = String::from_utf16_lossy(&read_wstr(memory, args[2]));
             let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
             let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
-            let (parameters, directory) = (read(memory, args[3]), read(memory, args[4]));
+            let parameters = read(memory, args[3]);
+            let directory = if args[4] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[4])) };
             // A folder: the shell's folder window (#122).
             if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {
                 return ok(42);
@@ -2250,7 +2364,8 @@ mod tests {
     #[test]
     fn temporary_file_names_in_utf16() {
         assert_eq!(arg_count("KERNEL32.dll", "GetTempFileNameW"), Some(4));
-        assert!(matches!(plan("GetTempFileNameW"), Some(Plan::Wrap("GetTempFileNameA", [P::In(0), P::In(1), P::OutFixed(3, 260)]))));
+        // (Its own: the name is given back whole, #706.)
+        assert!(matches!(plan("GetTempFileNameW"), Some(Plan::Native(4))));
     }
 
     #[test]

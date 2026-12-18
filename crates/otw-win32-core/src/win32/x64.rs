@@ -928,7 +928,7 @@ pub fn call(
         data.result = None;
         (!wide.is_empty() || !data.args.is_empty()).then(|| std::mem::replace(&mut data.args, wide))
     };
-    let outcome: Option<ApiOutcome> = crate::win32::dispatch_with_memory(ctx, memory, dll, name, narrow_args, caller);
+    let outcome: Option<ApiOutcome> = crate::win32::dispatch_forwarded(ctx, memory, dll, name, narrow_args, caller);
     if let Some(saved) = saved {
         ctx.shared.borrow_mut().wide_data.args = saved;
     }

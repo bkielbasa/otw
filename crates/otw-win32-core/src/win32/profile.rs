@@ -330,7 +330,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let base = &name[..name.len() - 1];
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     // The file argument's position; the plain Profile functions use WIN.INI.
-    let file_arg = |index: usize, memory: &mut dyn GuestMemory| arg(memory, args[index], wide).unwrap_or_else(|| b"WIN.INI".to_vec());
+    // (The file's path in UTF-8, whole from a W caller, from the code page
+    // from an A one, #706.)
+    let file_arg = |index: usize, memory: &mut dyn GuestMemory| match (args[index], wide) {
+        (0, _) => b"WIN.INI".to_vec(),
+        (va, true) => crt::wide_path(&unicode::read_wstr(memory, va)),
+        (va, false) => crt::read_path(ctx, memory, va),
+    };
     let win_ini = || b"WIN.INI".to_vec();
     match base {
         "GetPrivateProfileString" | "GetProfileString" => {

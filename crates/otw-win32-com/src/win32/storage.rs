@@ -669,9 +669,9 @@ fn write_lockbytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, lockbytes: u3
     .unwrap_or(E_OUTOFMEMORY)
 }
 
-/// A program's path from its wide string.
+/// A program's path from its wide string (UTF-8, whole: #706).
 fn wide_path(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
-    crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, va))
+    crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, va))
 }
 
 /// What a root storage's medium holds: None for nothing (no file, no

@@ -542,7 +542,7 @@ impl Fat32FileSystem {
         for component in components {
             let Ok(entries) = self.read_directory_at(cluster) else { break };
             let Some((entry, _)) = entries.iter().find(|(e, _)| {
-                e.name != "." && e.name != ".." && (e.name.eq_ignore_ascii_case(component) || e.short_name.eq_ignore_ascii_case(component))
+                e.name != "." && e.name != ".." && (crate::filesystem::same_name(&e.name, component) || e.short_name.eq_ignore_ascii_case(component))
             }) else {
                 break;
             };
@@ -583,7 +583,7 @@ impl Fat32FileSystem {
             let entries = self.read_directory_at(cluster)?;
             let last = index + 1 == components.len();
             let Some((entry, _)) = entries.iter().find(|(entry, _)| {
-                entry.name.eq_ignore_ascii_case(component)
+                crate::filesystem::same_name(&entry.name, component)
                     || entry.short_name.eq_ignore_ascii_case(component)
             }) else {
                 return Err(Fat32Error::NotFound(component.clone()));

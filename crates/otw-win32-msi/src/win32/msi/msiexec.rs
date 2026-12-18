@@ -126,7 +126,7 @@ fn per_machine(ctx: &ApiContext, package: &str, properties: &str) -> bool {
     if let Some((_, value)) = given.iter().find(|(n, _)| n == "ALLUSERS") {
         return !value.is_empty();
     }
-    let path = crate::win32::unicode::wide_to_ansi(&package.encode_utf16().collect::<Vec<_>>());
+    let path = package.as_bytes().to_vec();
     let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|h| std::fs::read(h).ok()) else {
         return false;
     };
@@ -157,7 +157,7 @@ pub fn package_is64(command_line: &[u8], directory: &[u8]) -> Option<bool> {
     if command.target.starts_with('{') {
         return None;
     }
-    let path = crate::win32::crt::absolute_in(directory, &crate::win32::unicode::string_to_ansi(&command.target));
+    let path = crate::win32::crt::absolute_in(directory, command.target.as_bytes());
     let bytes = std::fs::read(crate::win32::crt::host_path(&path)?).ok()?;
     let platform = Database::open(bytes).ok()?.summary.platform().to_ascii_lowercase();
     Some(platform.contains("x64") || platform.contains("amd64") || platform.contains("arm64"))

@@ -222,10 +222,12 @@ pub fn arguments(line: &[u16]) -> usize {
     line.len()
 }
 
-/// KERNEL32's `name` (`A`/`W` chosen by `wide`) with `args`.
+/// KERNEL32's `name` (`A`/`W` chosen by `wide`) with `args`: the
+/// program's own paths, passed on as its call takes them (an A path in the
+/// code page, #706).
 fn kernel32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, wide: bool, args: &[u32]) -> u32 {
     let name = format!("{name}{}", if wide { 'W' } else { 'A' });
-    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name), args, 0).map_or(0, |o| o.value)
+    crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name), args, 0).map_or(0, |o| o.value)
 }
 
 /// ANSI bytes at `va`: `length` of them, or up to the terminator (-1).
@@ -375,7 +377,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "PathFileExistsAW" => {
             let api = if is_wide(memory, va) { "GetFileAttributesW" } else { "GetFileAttributesA" };
-            let attributes = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(api.into()), &[va], 0)
+            let attributes = crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(api.into()), &[va], 0)
                 .map_or(u32::MAX, |outcome| outcome.value);
             u32::from(attributes != u32::MAX)
         }

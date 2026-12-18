@@ -843,7 +843,8 @@ fn dll_is64(dll: &str, directory: &[u8]) -> Option<bool> {
 /// The file of the DLL `dll` (a path relative to `directory`, or a bare
 /// name in the system folder); `None` when it is not found.
 fn dll_file(dll: &str, directory: &[u8]) -> Option<Vec<u8>> {
-    let name = crate::win32::unicode::string_to_ansi(dll);
+    // (OTW's paths are UTF-8, #706.)
+    let name = dll.as_bytes().to_vec();
     let guest = crate::win32::crt::absolute_in(directory, &name);
     let found = crate::win32::crt::host_path(&guest).filter(|host| host.is_file()).or_else(|| {
         // A bare name: the system folder.

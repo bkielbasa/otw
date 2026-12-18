@@ -276,7 +276,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "_wunlink" => same(memory, "_wremove", &[arg(0)]),
         "_rmdir" | "_wmkdir" => {
             let wide = name == "_wmkdir";
-            let path = path_arg(memory, arg(0), wide);
+            let path = path_arg(ctx, memory, arg(0), wide);
             let op = if wide { FileOp::CreateFolder } else { FileOp::Delete };
             let result = crt::resolve(ctx, &path, op).map(|host| {
                 if wide {
@@ -298,7 +298,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
         }
         "rename" => {
-            let (from, to) = (path_arg(memory, arg(0), false), path_arg(memory, arg(1), false));
+            let (from, to) = (path_arg(ctx, memory, arg(0), false), path_arg(ctx, memory, arg(1), false));
             match super::rename(ctx, &from, &to) {
                 Ok(()) => ok(0),
                 Err(error) => {
@@ -312,8 +312,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let wide = name == "_wmktemp";
             let template = units_at(memory, arg(0), wide);
             let pid = ctx.shared.borrow().pid;
+            let utf8 = crt::paths_utf8(ctx, memory);
             let Some(name) = temporary_name(&template, pid, |candidate| {
-                let path = unicode::wide_to_ansi(candidate);
+                // (A path: whole, or from the code page, #706.)
+                let bytes: Vec<u8> = candidate.iter().map(|&unit| unit as u8).collect();
+                let path = if wide { crt::wide_path(candidate) } else if utf8 { bytes } else { crt::ansi_path(&bytes) };
                 crt::host_path_in(ctx, &path).is_some_and(|host| host.exists())
             }) else {
                 set_errno(ctx, memory, EINVAL);

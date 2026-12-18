@@ -2308,7 +2308,7 @@ fn set_desk_wallpaper(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u
         0 => Wallpaper::default(),
         u32::MAX => Wallpaper::load(&hive),
         _ => {
-            let path = crate::win32::unicode::ansi_to_string(&read_cstr(memory, path_va));
+            let path = String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, path_va)).into_owned();
             let path = path.trim().to_string();
             if !path.is_empty() {
                 let readable = crate::win32::crt::host_path_in(ctx, path.as_bytes())
@@ -6702,7 +6702,7 @@ pub fn load_bitmap_file(
     width: i32,
     height: i32,
 ) -> u32 {
-    let path = read_cstr(memory, path_va);
+    let path = crate::win32::crt::read_path(ctx, memory, path_va);
     let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok())
     else {
         return 0;

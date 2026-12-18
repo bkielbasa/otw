@@ -1174,7 +1174,7 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
             } else if source.is_empty() {
                 None
             } else {
-                let path = unicode::wide_to_ansi(&source.encode_utf16().collect::<Vec<_>>());
+                let path = source.as_bytes().to_vec();
                 crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::read(host).ok())
             };
             let parsed = match bytes {
@@ -1218,7 +1218,7 @@ fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, met
             }
             let target = read_text(memory, args[3]);
             let text = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.xml(0)).unwrap_or_default();
-            let path = unicode::wide_to_ansi(&target.encode_utf16().collect::<Vec<_>>());
+            let path = target.as_bytes().to_vec();
             match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
                 Ok(host) if std::fs::write(&host, text.as_bytes()).is_ok() => S_OK,
                 _ => E_FAIL,

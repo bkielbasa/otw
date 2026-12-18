@@ -1692,8 +1692,15 @@ fn close_fd(ctx: &ApiContext, fd: i32) -> bool {
     }
 }
 
-fn path_arg(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u8> {
-    if wide { unicode::wide_to_ansi(&wstr(memory, va)) } else { cstr(memory, va) }
+/// A path (or other text the C library keeps as OTW does, in UTF-8): a
+/// wide one whole, a narrow one from the code page (#706).
+fn path_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u8> {
+    if wide {
+        crt::wide_path(&wstr(memory, va))
+    } else {
+        let bytes = cstr(memory, va);
+        crt::path_in(ctx, memory, bytes)
+    }
 }
 
 /// Fill a `struct _stat64` (or `_stat64i32`) for a host path.
@@ -3207,7 +3214,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Environment ──
         "getenv" | "_wgetenv" => {
             let wide = name == "_wgetenv";
-            let key = path_arg(memory, arg(0), wide);
+            let key = path_arg(ctx, memory, arg(0), wide);
             let buffer = alloc(ctx, 4096);
             let mut name_bytes = key.clone();
             name_bytes.push(0);
@@ -3236,7 +3243,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // size in characters (with its zero; 0 when not set), or ERANGE
             // (34) when the buffer is too small.
             let wide = name == "_wgetenv_s";
-            let key = String::from_utf8_lossy(&path_arg(memory, arg(3), wide)).into_owned();
+            let key = String::from_utf8_lossy(&path_arg(ctx, memory, arg(3), wide)).into_owned();
             let value = crate::win32::env::get(ctx, &key);
             let (required, result) = getenv_s_result(value.as_deref(), arg(2) as usize, wide);
             let _ = memory.write_ptr(p(0), required as u64);
@@ -3247,7 +3254,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_putenv" | "_wputenv" => {
             // "NAME=value"; an empty value removes the variable.
-            let text = String::from_utf8_lossy(&path_arg(memory, arg(0), name == "_wputenv")).into_owned();
+            let text = String::from_utf8_lossy(&path_arg(ctx, memory, arg(0), name == "_wputenv")).into_owned();
             let Some((key, value)) = text.split_once('=') else {
                 return ok(u32::MAX as u64);
             };
@@ -3256,8 +3263,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_putenv_s" | "_wputenv_s" => {
             let wide = name == "_wputenv_s";
-            let key = String::from_utf8_lossy(&path_arg(memory, arg(0), wide)).into_owned();
-            let value = String::from_utf8_lossy(&path_arg(memory, arg(1), wide)).into_owned();
+            let key = String::from_utf8_lossy(&path_arg(ctx, memory, arg(0), wide)).into_owned();
+            let value = String::from_utf8_lossy(&path_arg(ctx, memory, arg(1), wide)).into_owned();
             crate::win32::env::set(ctx, &key, (!value.is_empty()).then_some(value.as_str()));
             ok(0)
         }
@@ -3400,7 +3407,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 "_wsopen_dispatch" | "_sopen_dispatch" => (arg(0), p(1), p(4)),
                 _ => (arg(1), p(2), p(0)),
             };
-            let path = path_arg(memory, path, name.contains('w'));
+            let path = path_arg(ctx, memory, path, name.contains('w'));
             let result = open_path(ctx, &path, flags);
             match (result, out) {
                 (Ok(fd), 0) => ok(fd as u64),
@@ -3481,7 +3488,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         },
         "_wstat64" | "_wstat64i32" | "_stat64" | "_stat64i32" => {
-            let path = path_arg(memory, arg(0), name.starts_with("_w"));
+            let path = path_arg(ctx, memory, arg(0), name.starts_with("_w"));
             match crt::host_path_in(ctx, &path).and_then(|host| std::fs::metadata(host).ok()) {
                 Some(metadata) => {
                     write_stat(memory, p(1), &metadata, name.ends_with("i32"));
@@ -3494,7 +3501,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "_access" | "_waccess" => {
-            let path = path_arg(memory, arg(0), name == "_waccess");
+            let path = path_arg(ctx, memory, arg(0), name == "_waccess");
             if crt::host_path_in(ctx, &path).is_some_and(|host| host.exists()) {
                 ok(0)
             } else {
@@ -3503,7 +3510,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "_mkdir" | "_wrmdir" | "remove" | "_wremove" => {
-            let path = path_arg(memory, arg(0), name.starts_with("_w"));
+            let path = path_arg(ctx, memory, arg(0), name.starts_with("_w"));
             let op = if name == "_mkdir" { FileOp::CreateFolder } else { FileOp::Delete };
             let result = crt::resolve(ctx, &path, op).map(|host| {
                 let result = match name {
@@ -3529,7 +3536,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "_wrename" => {
-            let (from, to) = (path_arg(memory, arg(0), true), path_arg(memory, arg(1), true));
+            let (from, to) = (path_arg(ctx, memory, arg(0), true), path_arg(ctx, memory, arg(1), true));
             match rename(ctx, &from, &to) {
                 Ok(()) => ok(0),
                 Err(error) => {
@@ -3540,8 +3547,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_wchmod" => ok(0),
         "_chdir" | "_wchdir" => {
+            // (The program's own path, passed on as it takes it, #706.)
             let function = if name == "_chdir" { "SetCurrentDirectoryA" } else { "SetCurrentDirectoryW" };
-            let done = win32(ctx, memory, "KERNEL32.dll", function, &[p(0)]);
+            let done = crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(function.into()), &[p(0)], 0).map_or(0, |o| o.value);
             if done != 0 {
                 ok(0)
             } else {
@@ -3566,9 +3574,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_fullpath" | "_wfullpath" => {
             let wide = name == "_wfullpath";
-            let relative = path_arg(memory, arg(1), wide);
+            let relative = path_arg(ctx, memory, arg(1), wide);
             let absolute = crt::absolute(ctx, &relative);
-            let text: Vec<u16> = if wide { unicode::ansi_to_wide(&absolute) } else { absolute.iter().map(|&b| b as u16).collect() };
+            let text: Vec<u16> = if wide { crt::path_wide(&absolute) } else { crt::path_out(ctx, memory, &absolute).into_iter().map(u16::from).collect() };
             let target = if p(0) == 0 { alloc(ctx, (text.len() as u64 + 1) * 2) } else { p(0) };
             if p(0) != 0 && text.len() as u64 >= arg(2) {
                 return ok(0);
@@ -3630,8 +3638,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Streams ──
         "fopen" | "_wfopen" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" => {
             let wide = name.starts_with("_w");
-            let path = path_arg(memory, arg(0), wide);
-            let mode = path_arg(memory, arg(1), wide);
+            let path = path_arg(ctx, memory, arg(0), wide);
+            let mode = path_arg(ctx, memory, arg(1), wide);
             let Some(flags) = mode_flags(&mode) else {
                 set_errno(ctx, memory, EINVAL);
                 return ok(0);

@@ -467,14 +467,15 @@ fn resource_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, k
         .collect()
 }
 
-/// The NUL-separated list of a SHFILEOPSTRUCT path field.
-fn path_list(memory: &mut dyn GuestMemory, mut va: u32, wide: bool) -> Vec<Vec<u8>> {
+/// The NUL-separated list of a SHFILEOPSTRUCT path field, each string
+/// as its units (bytes of an A one).
+fn unit_list(memory: &mut dyn GuestMemory, mut va: u32, wide: bool) -> Vec<Vec<u16>> {
     let mut list = Vec::new();
     if va == 0 {
         return list;
     }
     loop {
-        let text = if wide { wide_text(memory, va) } else { read_cstr(memory, va) };
+        let text: Vec<u16> = if wide { unicode::read_wstr(memory, va) } else { read_cstr(memory, va).into_iter().map(u16::from).collect() };
         if text.is_empty() {
             break;
         }
@@ -482,6 +483,15 @@ fn path_list(memory: &mut dyn GuestMemory, mut va: u32, wide: bool) -> Vec<Vec<u
         list.push(text);
     }
     list
+}
+
+/// A SHFILEOPSTRUCT's paths, in UTF-8: whole from a W function, from the
+/// code page for an A one (#706).
+fn file_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<Vec<u8>> {
+    unit_list(memory, va, wide)
+        .iter()
+        .map(|text| if wide { crt::wide_path(text) } else { crt::path_in(ctx, memory, text.iter().map(|&unit| unit as u8).collect()) })
+        .collect()
 }
 
 fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
@@ -788,15 +798,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // Long names are the short names here.
         "GetShortPathNameW" | "GetShortPathNameA" => {
+            // (As it was given: UTF-16 whole, an A path in its code page.)
             let wide = name.ends_with('W');
-            let path = if wide { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
+            let path = if wide { unicode::read_wstr(memory, args[0]) } else { read_cstr(memory, args[0]).into_iter().map(u16::from).collect() };
             if (args[2] as usize) <= path.len() {
                 return ok(path.len() as u32 + 1);
             }
             if wide {
-                unicode::write_wide(memory, args[1], &unicode::ansi_to_wide(&path), true);
+                unicode::write_wide(memory, args[1], &path, true);
             } else {
-                let _ = memory.write_bytes(args[1], &[&path[..], b"\0"].concat());
+                let bytes: Vec<u8> = path.iter().map(|&unit| unit as u8).collect();
+                let _ = memory.write_bytes(args[1], &[&bytes[..], b"\0"].concat());
             }
             ok(path.len() as u32)
         }
@@ -955,11 +967,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let (verb, file, params) = (read(memory, verb_va), read(memory, file_va), read(memory, params_va));
             let directory_va = info.get32(memory, 6);
             let directory = read(memory, directory_va);
+            // The file and the folder are paths: UTF-8, whole (#706).
+            let path = |memory: &mut dyn GuestMemory, va: u32, bytes: Vec<u8>| match (va, wide) {
+                (0, _) => Vec::new(),
+                (_, true) => crate::win32::crt::wide_path(&unicode::read_wstr(memory, va)),
+                (_, false) => crate::win32::crt::path_in(ctx, memory, bytes),
+            };
+            let (file, directory) = (path(memory, file_va, file), path(memory, directory_va, directory));
             // SEE_MASK_IDLIST (or INVOKEIDLIST) without a file: the item
             // is lpIDList's.
             let file = if file.is_empty() && info.get32(memory, 1) & 0x4 != 0 {
                 let pidl = info.get32(memory, 9);
-                crate::win32::shellfolder::pidl_path(memory, pidl).map(|path| unicode::string_to_ansi(&path)).unwrap_or_default()
+                crate::win32::shellfolder::pidl_path(memory, pidl).map(String::into_bytes).unwrap_or_default()
             } else {
                 file
             };
@@ -1028,8 +1047,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let function = op.get32(memory, 1);
             let from_va = op.get32(memory, 2);
             let to_va = op.get32(memory, 3);
-            let from = path_list(memory, from_va, wide);
-            let to = path_list(memory, to_va, wide);
+            let from = file_list(ctx, memory, from_va, wide);
+            let to = file_list(ctx, memory, to_va, wide);
             let result = file_operation(ctx, function, &from, &to);
             op.set(memory, 5, 0);
             ok(result)
@@ -1058,9 +1077,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let path = if flags & 0x8 != 0 && args[0] < 0x10000 {
                 Vec::new()
             } else if wide {
-                wide_text(memory, args[0])
+                crt::wide_path(&unicode::read_wstr(memory, args[0]))
             } else {
-                read_cstr(memory, args[0])
+                crt::read_path(ctx, memory, args[0])
             };
             if args[2] == 0 {
                 return ok(1);
@@ -1076,10 +1095,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_bytes(args[2], &info);
             let name_va = args[2] + 12;
             let type_va = name_va + (name_size * char_size) as u32;
-            for (va, text) in [(name_va, &display[..display.len().min(259)]), (type_va, kind)] {
+            for (index, (va, text)) in [(name_va, &display[..]), (type_va, kind)].into_iter().enumerate() {
+                // (The name whole to a W caller, in the code page to an A one.)
                 if wide {
-                    unicode::write_wide(memory, va, &unicode::ansi_to_wide(text), true);
+                    let units = crt::path_wide(text);
+                    unicode::write_wide(memory, va, &units[..units.len().min(259)], true);
                 } else {
+                    let text = if index == 0 { crt::path_out(ctx, memory, text) } else { text.to_vec() };
+                    let text = &text[..text.len().min(259)];
                     let _ = memory.write_bytes(va, &[text, b"\0"].concat());
                 }
             }

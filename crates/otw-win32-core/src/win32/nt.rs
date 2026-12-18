@@ -1609,7 +1609,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let absolute = crate::win32::crt::absolute(ctx, &path);
             let mut text: Vec<u16> = if p(3) & 0xF == 0 { r"\\?\".encode_utf16().collect() } else { Vec::new() };
-            text.extend(unicode::ansi_to_wide(&absolute));
+            // (OTW's paths are UTF-8: the name whole, #706.)
+            text.extend(crate::win32::crt::path_wide(&absolute));
             if (p(2) as usize) <= text.len() {
                 return ok(text.len() as u64 + 1);
             }

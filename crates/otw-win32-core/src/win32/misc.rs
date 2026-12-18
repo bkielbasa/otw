@@ -548,12 +548,13 @@ pub fn dispatch(
             // nErrCode, reserved[4], szPathName[128] }.
             const OF_EXIST: u32 = 0x4000;
             const OF_CREATE: u32 = 0x1000;
-            let path = crate::win32::read_cstr(memory, args[0]);
+            let path = crate::win32::crt::read_path(ctx, memory, args[0]);
             let full = crate::win32::crt::absolute(ctx, &path);
             if args[1] != 0 {
                 let mut record = vec![0u8; 136];
                 record[0] = 136;
                 record[1] = 1;
+                let full = crate::win32::crt::path_out(ctx, memory, &full);
                 let length = full.len().min(127);
                 record[8..8 + length].copy_from_slice(&full[..length]);
                 let _ = memory.write_bytes(args[1], &record);
@@ -586,18 +587,25 @@ pub fn dispatch(
         }
         "ExpandEnvironmentStringsA" | "ExpandEnvironmentStringsW" => {
             let wide = name.ends_with('W');
-            let source = if wide {
-                unicode::wide_to_ansi(&unicode::read_wstr(memory, args[0]))
-            } else {
-                crate::win32::read_cstr(memory, args[0])
-            };
+            // (A W caller's text whole: a path under a user's folder
+            // keeps its name, #706.)
+            if wide {
+                let source = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+                let mut units: Vec<u16> = crate::win32::env::expand(ctx, &source).encode_utf16().collect();
+                units.push(0);
+                let needed = units.len() as u32;
+                if args[1] != 0 && args[2] >= needed {
+                    unicode::write_wide(memory, args[1], &units, false);
+                }
+                return Some(ApiOutcome::new(needed, count));
+            }
+            let source = crate::win32::read_cstr(memory, args[0]);
             let mut text = expand_environment(ctx, &source);
             text.push(0);
             let needed = text.len() as u32;
             if args[1] != 0 && args[2] >= needed {
                 if wide {
-                    let units = unicode::ansi_to_wide(&text);
-                    unicode::write_wide(memory, args[1], &units, false);
+                    unreachable!("a W caller's text is expanded above");
                 } else {
                     let _ = memory.write_bytes(args[1], &text);
                 }

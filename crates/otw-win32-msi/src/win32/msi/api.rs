@@ -354,7 +354,7 @@ pub struct OtwSystem<'a> {
 impl OtwSystem<'_> {
     fn host(&self, path: &str, op: crate::win32::security::FileOp) -> Option<std::path::PathBuf> {
         // Windows Installer is a 64-bit service: no file system redirector.
-        crate::win32::crt::resolve_unredirected(self.ctx, &unicode::wide_to_ansi(&path.encode_utf16().collect::<Vec<_>>()), op).ok()
+        crate::win32::crt::resolve_unredirected(self.ctx, path.as_bytes(), op).ok()
     }
 }
 

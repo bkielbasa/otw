@@ -445,7 +445,7 @@ fn field(memory: &mut dyn GuestMemory, base: u32, fields: &[F], index: usize) ->
 /// The host file behind a program's wide path.
 fn host_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: u32) -> Result<std::path::PathBuf, u32> {
     let units = crate::win32::unicode::read_wstr(memory, path);
-    let guest = crate::win32::unicode::wide_to_ansi(&units);
+    let guest = crate::win32::crt::wide_path(&units);
     let paths = crate::win32::crt::Paths::of(ctx);
     paths.resolve(&guest, crate::win32::security::access::FileOp::Read)
 }

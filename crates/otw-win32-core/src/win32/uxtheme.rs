@@ -150,7 +150,8 @@ pub fn activation_context_manifest(ctx: &ApiContext, memory: &mut dyn GuestMemor
     if source == 0 {
         return None;
     }
-    let path = if wide { unicode::wide_to_ansi(&unicode::read_wstr(memory, source)) } else { crate::win32::read_cstr(memory, source) };
+    // (A path: UTF-8, whole from a W caller, #706.)
+    let path = if wide { crate::win32::crt::wide_path(&unicode::read_wstr(memory, source)) } else { crate::win32::crt::read_path(ctx, memory, source) };
     let host = crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Read).ok()?;
     let bytes = std::fs::read(host).ok()?;
     if bytes.starts_with(b"MZ") {

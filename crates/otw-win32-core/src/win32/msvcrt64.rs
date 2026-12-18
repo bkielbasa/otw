@@ -278,9 +278,11 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
 /// search's Win32 error (ENOENT for a name not found).
 pub(crate) fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a0: u32, a1: u32) -> u64 {
     const FAILED: u64 = u64::MAX;
+    // (Passed on with the program's own pattern: an A search's paths are
+    // in the code page, as the program's call takes them, #706.)
     let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
         let import = crate::kernel::pe::ImportName::ByName(function.into());
-        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &import, args, 0).map_or(0, |o| o.value)
+        crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &import, args, 0).map_or(0, |o| o.value)
     };
     let fail = |memory: &mut dyn GuestMemory| {
         // FindFirstFile's error (no such file or folder: ENOENT).
@@ -348,7 +350,7 @@ fn program_path_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if path.is_empty() {
         return;
     }
-    let units = unicode::ansi_to_wide(&path);
+    let units = crate::win32::crt::path_wide(&path);
     for (name, wide) in [("_pgmptr", false), ("_wpgmptr", true)] {
         if let Some(&variable) = ctx.builtin.get(&format!("__variable_{name}")) {
             let text = ucrt::static_text(ctx, memory, &units, wide);

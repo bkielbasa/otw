@@ -345,12 +345,12 @@ fn add_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: u32, page: Bi
 
 /// The host path a file name argument writes to.
 fn write_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<std::path::PathBuf> {
-    let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, va));
+    let path = crate::win32::crt::wide_path(&unicode::read_wstr(memory, va));
     crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write).ok()
 }
 
 fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<Vec<u8>> {
-    let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, va));
+    let path = crate::win32::crt::wide_path(&unicode::read_wstr(memory, va));
     crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::read(host).ok())
 }
 

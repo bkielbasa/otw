@@ -426,7 +426,8 @@ pub fn dispatch(
         "SHGetPathFromIDListA" => match unicode::pidl_path(memory, args[0]) {
             Some(path) => {
                 // (In the code page, '?' for what it lacks, #703.)
-                let _ = crate::win32::write_cstr(memory, args[1], &unicode::string_to_ansi(&path));
+                let path = crate::win32::crt::path_out(ctx, memory, path.as_bytes());
+                let _ = crate::win32::write_cstr(memory, args[1], &path);
                 1
             }
             None => 0,

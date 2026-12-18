@@ -247,7 +247,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let mut from_text = from.clone();
             from_text.push(0);
-            let mut to_text = crate::win32::unicode::string_to_ansi(&to);
+            // (UTF-8, whole: MoveFileExA takes OTW's own call's so, #706.)
+            let mut to_text = to.into_bytes();
             to_text.push(0);
             let block = ctx.shared.borrow_mut().heap.alloc((from_text.len() + to_text.len()) as u32).unwrap_or(0);
             let _ = memory.write_bytes(block, &from_text);

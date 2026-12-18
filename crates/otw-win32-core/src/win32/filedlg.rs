@@ -7,6 +7,11 @@
 //! with characters past U+00FF (ż, €, й, an emoji) stays whole. A W caller
 //! gets the path back in UTF-16; an A caller in its code page ('?' for a
 //! character the code page lacks), never as truncated code units.
+//!
+//! Paths are UTF-8 inside OTW (#706): the folder listed and the path
+//! chosen reach `crt` whole, and an A caller's paths are read and written
+//! as its other A functions' are (`crt::read_path`, `crt::path_out`): in
+//! the code page for the program's own call, in UTF-8 for OTW's.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -99,7 +104,7 @@ pub fn is_file_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
 /// (in the process's layout, its strings ANSI or UTF-16 as `wide` says)
 /// shown as a dialog; TRUE and the chosen path written back, or FALSE.
 pub fn get_file_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, save: bool, wide: bool) -> u32 {
-    let request = read_request(memory, ofn, save, wide);
+    let request = read_request(ctx, memory, ofn, save, wide);
     if std::env::var_os("OTW_TRACE_DIALOGS").is_some() {
         eprintln!("[comdlg] {} {request:?}", if save { "Save As" } else { "Open" });
     }
@@ -108,7 +113,7 @@ pub fn get_file_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, s
         eprintln!("[comdlg] chosen: {choice:?}");
     }
     match choice {
-        Some(choice) => u32::from(write_choice(memory, ofn, wide, &choice)),
+        Some(choice) => u32::from(write_choice(ctx, memory, ofn, wide, &choice)),
         None => 0,
     }
 }
@@ -122,6 +127,19 @@ fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
         String::from_utf16_lossy(&unicode::read_wstr(memory, va))
     } else {
         unicode::ansi_to_string(&read_cstr(memory, va))
+    }
+}
+
+/// A path field of an OPENFILENAME: UTF-16 whole, or an A caller's as
+/// its A file functions take it (`crt::read_path`: the code page for the
+/// program's call, UTF-8 for OTW's own, #706).
+fn read_path_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+    if va == 0 {
+        String::new()
+    } else if wide {
+        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+    } else {
+        String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, va)).into_owned()
     }
 }
 
@@ -148,7 +166,7 @@ fn read_filter(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<(String
 }
 
 /// The request an OPENFILENAME(A or W) makes.
-pub fn read_request(memory: &mut dyn GuestMemory, ofn: u32, save: bool, wide: bool) -> Request {
+pub fn read_request(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, save: bool, wide: bool) -> Request {
     let view = View::new(memory, &OPENFILENAME, ofn);
     let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, index);
     let (owner, filter, filter_index, file, title, initial_dir, default_ext) =
@@ -160,9 +178,9 @@ pub fn read_request(memory: &mut dyn GuestMemory, ofn: u32, save: bool, wide: bo
         caption: (title != 0).then(|| read_text(memory, title, wide)).filter(|t| !t.is_empty()),
         filter: if filter != 0 { read_filter(memory, filter, wide) } else { Vec::new() },
         filter_index,
-        file: read_text(memory, file, wide),
-        initial_dir: read_text(memory, initial_dir, wide),
-        default_ext: read_text(memory, default_ext, wide),
+        file: read_path_text(ctx, memory, file, wide),
+        initial_dir: read_path_text(ctx, memory, initial_dir, wide),
+        default_ext: read_path_text(ctx, memory, default_ext, wide),
     }
 }
 
@@ -177,9 +195,10 @@ fn name_offsets<T: Copy + Into<u32>>(path: &[T]) -> (usize, usize) {
 
 /// Write the user's choice into the OPENFILENAME: lpstrFile (the whole
 /// path), lpstrFileTitle (its name), nFileOffset, nFileExtension and
-/// nFilterIndex, in characters of the caller's kind. False when
+/// nFilterIndex, in characters of the caller's kind (an A caller's path
+/// as its A file functions give one, `crt::path_out`). False when
 /// lpstrFile is too small (the path is not written).
-pub fn write_choice(memory: &mut dyn GuestMemory, ofn: u32, wide: bool, choice: &Choice) -> bool {
+pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wide: bool, choice: &Choice) -> bool {
     let view = View::new(memory, &OPENFILENAME, ofn);
     let (file, max_file, title, max_title) = (view.get32(memory, 7), view.get32(memory, 8), view.get32(memory, 9), view.get32(memory, 10));
     if file == 0 {
@@ -198,7 +217,7 @@ pub fn write_choice(memory: &mut dyn GuestMemory, ofn: u32, wide: bool, choice: 
         }
         (name_offsets(&units), units.len())
     } else {
-        let bytes = unicode::string_to_ansi(&choice.path);
+        let bytes = crate::win32::crt::path_out(ctx, memory, choice.path.as_bytes());
         if bytes.len() + 1 > max_file as usize {
             return false;
         }
@@ -907,28 +926,57 @@ mod tests {
     /// ANSI ones.
     #[test]
     fn an_a_callers_request_is_read_through_the_code_page() {
+        let ctx = ApiContext::default();
         for ptr in [4, 8] {
             let mut memory = Memory::new(ptr);
             ofn(&mut memory, false, "C:\\Dokumenty\\caf\u{e9}.txt", "C:\\", 2);
-            let request = read_request(&mut memory, OFN, false, false);
+            let request = read_request(&ctx, &mut memory, OFN, false, false);
             assert_eq!(request.file, "C:\\Dokumenty\\café.txt");
             assert_eq!(request.filter, [("Pliki tekstowe — ?".to_string(), "*.txt".to_string()), ("Wszystkie pliki".into(), "*.*".into())]);
             assert_eq!((request.filter_index, request.default_ext.as_str(), request.wide), (2, "txt", false));
             let mut memory = Memory::new(ptr);
             ofn(&mut memory, true, "C:\\Dokumenty\\Zażółć 😀.txt", "C:\\", 1);
-            let request = read_request(&mut memory, OFN, true, true);
+            let request = read_request(&ctx, &mut memory, OFN, true, true);
             assert_eq!(request.file, "C:\\Dokumenty\\Zażółć 😀.txt");
             assert_eq!(request.filter[0].0, "Pliki tekstowe — ż");
+        }
+    }
+
+    /// #706: GetOpenFileNameA called by OTW's own code (its paths UTF-8,
+    /// as a W function's reach their A code) takes lpstrFile in UTF-8
+    /// and gives the path back in UTF-8, whole, its offsets in its bytes;
+    /// the program's own call keeps the code page.
+    #[test]
+    fn an_a_call_of_otws_own_takes_and_gives_its_paths_in_utf8() {
+        let ctx = ApiContext::default();
+        for ptr in [4, 8] {
+            let mut memory = Memory::new(ptr);
+            ofn(&mut memory, false, "", "", 1);
+            let view = View::new(&memory, &OPENFILENAME, OFN);
+            let _ = write_cstr(&mut memory, FILE, "C:\\Żółw\\漢字.txt".as_bytes());
+            let thread = memory.current_thread();
+            let path = "C:\\Dokumenty\\Zażółć 🐢.txt";
+            {
+                let _utf8 = crate::win32::crt::PathText::utf8(&ctx, thread);
+                assert_eq!(read_request(&ctx, &mut memory, OFN, false, false).file, "C:\\Żółw\\漢字.txt");
+                assert!(write_choice(&ctx, &mut memory, OFN, false, &Choice { path: path.into(), filter_index: 1 }));
+                assert_eq!(read_cstr(&mut memory, FILE), path.as_bytes());
+                let name = path.len() - "Zażółć 🐢.txt".len();
+                assert_eq!((view.get32(&mut memory, 14), view.get32(&mut memory, 15)), (name as u32, path.len() as u32 - 3), "offsets in its bytes");
+            }
+            assert!(write_choice(&ctx, &mut memory, OFN, false, &Choice { path: path.into(), filter_index: 1 }));
+            assert_eq!(read_cstr(&mut memory, FILE), unicode::string_to_ansi(path), "the program's call: the code page");
         }
     }
 
     /// lpstrFile too small: FALSE, nothing written.
     #[test]
     fn a_path_longer_than_lpstr_file_is_not_written() {
+        let ctx = ApiContext::default();
         let mut memory = Memory::new(4);
         ofn(&mut memory, true, "", "", 1);
         View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 8, 10);
-        assert!(!write_choice(&mut memory, OFN, true, &Choice { path: "C:\\Dokumenty\\x.txt".into(), filter_index: 1 }));
+        assert!(!write_choice(&ctx, &mut memory, OFN, true, &Choice { path: "C:\\Dokumenty\\x.txt".into(), filter_index: 1 }));
         assert_eq!(read_back(&mut memory, FILE, true), "");
     }
 }

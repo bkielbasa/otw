@@ -356,7 +356,7 @@ impl Fat32FileSystem {
         Ok(self
             .read_directory_at(directory)?
             .iter()
-            .find(|(e, _)| e.name != "." && e.name != ".." && (e.name.eq_ignore_ascii_case(name) || e.short_name.eq_ignore_ascii_case(name)))
+            .find(|(e, _)| e.name != "." && e.name != ".." && (crate::filesystem::same_name(&e.name, name) || e.short_name.eq_ignore_ascii_case(name)))
             .map(|(entry, place)| Found { entry: entry.clone(), place: *place, parent: directory }))
     }
 
@@ -794,7 +794,7 @@ impl Fat32FileSystem {
         let from_components = normalize_path(from);
         let inside_itself = source.entry.is_directory()
             && to_components.len() > from_components.len()
-            && from_components.iter().zip(&to_components).all(|(a, b)| a.eq_ignore_ascii_case(b));
+            && from_components.iter().zip(&to_components).all(|(a, b)| crate::filesystem::same_name(a, b));
         if inside_itself {
             return Err(Fat32Error::InvalidName(to.to_string()));
         }

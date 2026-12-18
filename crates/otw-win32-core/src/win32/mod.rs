@@ -1519,6 +1519,10 @@ pub struct SharedState {
     /// The threads of a 32-bit process that turned the file system
     /// redirector off (Wow64DisableWow64FsRedirection, `crt::wow64_path`).
     pub fs_redirection_off: std::collections::BTreeSet<u32>,
+    /// The threads whose current call is OTW's own (not the program's):
+    /// an A function such a call reaches takes and gives paths in UTF-8,
+    /// OTW's own form, not in the code page (`crt::PathText`, #706).
+    pub utf8_paths: Vec<u32>,
     /// The id of the process's first thread: system-wide, as every thread
     /// id (`tid`), set as the process starts (1 for code run without a
     /// runner, such as unit tests).
@@ -1622,6 +1626,7 @@ impl Default for SharedState {
             pending_token: None,
             current_thread: 1,
             fs_redirection_off: Default::default(),
+            utf8_paths: Vec::new(),
             main_thread: 1,
             stubbed: Default::default(),
             code_thunks: Default::default(),
@@ -2195,7 +2200,7 @@ impl ApiContext {
         if let Some(text) = name.as_str().filter(|text| x86::serves(&dll, text) && own_arg_count(&dll, &name).is_none()) {
             return x86::call(self, memory, &dll, text, args);
         }
-        dispatch_with_memory(self, memory, &dll, &name, args, caller)
+        dispatch_forwarded(self, memory, &dll, &name, args, caller)
     }
 }
 
@@ -2278,6 +2283,9 @@ impl SystemCalls for ApiContext {
         caller: u32,
     ) -> Option<ApiOutcome> {
         let own = own_last_error(self, memory, args.x64());
+        // The program's call: its A functions' paths are in the code page
+        // (a call back into it from OTW's own call too, #706).
+        let _code_page = crt::PathText::code_page(self, memory.current_thread());
         let outcome = self.call_subsystem(memory, dll, name, args, caller);
         // An alertable wait that ended for calls has them made on its way
         // out (#314).
@@ -3191,7 +3199,27 @@ pub fn program_files(ctx: &ApiContext) -> &'static str {
 /// Dispatch one import call. `args` are the raw stack arguments in order and
 /// `caller` is the guest return address, used to identify the importing module
 /// for resource lookups with a null instance handle.
+///
+/// This is how OTW's own code calls a function: the paths it gives an A
+/// function, and those it gets back, are UTF-8 (`crt::PathText`, #706).
+/// A program's own call comes through [`dispatch_forwarded`].
 pub fn dispatch_with_memory(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dll: &str,
+    name: &ImportName,
+    args: &[u32],
+    caller: u32,
+) -> Option<ApiOutcome> {
+    let _utf8 = crt::PathText::utf8(ctx, memory.current_thread());
+    dispatch_forwarded(ctx, memory, dll, name, args, caller)
+}
+
+/// [`dispatch_with_memory`] for a call made with the caller's own
+/// arguments: the program's call (its A functions' paths in the code
+/// page), or one OTW passes on for it unchanged. The paths are taken as
+/// the call that passes them on takes its own.
+pub fn dispatch_forwarded(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,
@@ -4170,7 +4198,7 @@ mod kernel32_base {
                 }
             }
             "LoadLibraryA" => {
-                let name = String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned();
+                let name = String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, args[0])).into_owned();
                 if let Some(module) = ctx
                     .modules
                     .borrow().iter()
@@ -4429,6 +4457,8 @@ mod shell32 {
                 // verb is "runas"); other files have nothing to open them.
                 let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else { read_cstr(memory, va) };
                 let (verb, file, parameters, directory) = (read(memory, args[1]), read(memory, args[2]), read(memory, args[3]), read(memory, args[4]));
+                // (The file and the folder: paths, from the code page, #706.)
+                let (file, directory) = (crate::win32::crt::path_in(ctx, memory, file), crate::win32::crt::path_in(ctx, memory, directory));
                 if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
                     // A folder: the shell's folder window (#122).
                     return Some(ApiOutcome::new(42, count));

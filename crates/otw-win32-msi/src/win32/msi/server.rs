@@ -216,7 +216,7 @@ pub fn parse(arguments: &str) -> Option<(u64, String, String)> {
 /// told Windows 10 and its registry writes go to the 32-bit view. `None`
 /// when it loads in the process (or is no DLL to read).
 pub fn server_width(ctx: &ApiContext, dll: &str, process64: bool, windows95: bool) -> Option<bool> {
-    let path = crate::win32::unicode::string_to_ansi(dll);
+    let path = dll.as_bytes().to_vec();
     let host = crate::win32::crt::resolve_unredirected(ctx, &path, crate::win32::security::FileOp::Read).ok()?;
     let bytes = std::fs::read(host).ok()?;
     let dll64 = crate::win32::spawn::headers_are_64bit(&bytes)?;

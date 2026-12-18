@@ -395,17 +395,30 @@ pub fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
 }
 
 pub(crate) fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
-    let pattern = pattern.to_ascii_lowercase();
-    let name = name.to_ascii_lowercase();
     // "*.*" matches names without a dot too, as on FAT.
     if pattern == b"*.*" || pattern == b"*" {
         return true;
     }
-    fn go(p: &[u8], n: &[u8]) -> bool {
+    // A character at a time (a UTF-8 path's are several bytes: '?' is one
+    // of them), in any case, of any letter (#706).
+    fn folded(text: &[u8]) -> Vec<char> {
+        String::from_utf8_lossy(text)
+            .chars()
+            .map(|c| {
+                let mut lower = c.to_lowercase();
+                match (lower.next(), lower.next()) {
+                    (Some(one), None) => one,
+                    _ => c,
+                }
+            })
+            .collect()
+    }
+    let (pattern, name) = (folded(pattern), folded(name));
+    fn go(p: &[char], n: &[char]) -> bool {
         match (p.first(), n.first()) {
             (None, None) => true,
-            (Some(b'*'), _) => go(&p[1..], n) || (!n.is_empty() && go(p, &n[1..])),
-            (Some(b'?'), Some(_)) => go(&p[1..], &n[1..]),
+            (Some('*'), _) => go(&p[1..], n) || (!n.is_empty() && go(p, &n[1..])),
+            (Some('?'), Some(_)) => go(&p[1..], &n[1..]),
             (Some(a), Some(b)) if a == b => go(&p[1..], &n[1..]),
             _ => false,
         }
@@ -1068,7 +1081,7 @@ pub fn dispatch(
                 return ok(ctx.image_base);
             }
             let requested =
-                String::from_utf8_lossy(&read_cstr(memory, args[0])).to_ascii_lowercase();
+                String::from_utf8_lossy(&crt::read_path(ctx, memory, args[0])).to_lowercase();
             // A full path names the module by its file name (hostfxr pins
             // itself by its path).
             let requested = requested.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
@@ -1077,7 +1090,7 @@ pub fn dispatch(
                 .trim_end_matches(".exe")
                 .to_string();
             let found = ctx.modules.borrow().iter().find(|m| {
-                let n = m.name.to_ascii_lowercase();
+                let n = m.name.to_lowercase();
                 let n = std::path::Path::new(&n)
                     .file_name()
                     .map(|f| f.to_string_lossy().into_owned())
@@ -1108,7 +1121,7 @@ pub fn dispatch(
             }
         }
         "LoadLibraryA" | "LoadLibraryExA" => {
-            let requested = String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned();
+            let requested = String::from_utf8_lossy(&crt::read_path(ctx, memory, args[0])).into_owned();
             let flags = if name == "LoadLibraryExA" { args[2] } else { 0 };
             match crate::win32::module::load_library(ctx, memory, &requested, flags) {
                 Ok(handle) => {
@@ -1127,7 +1140,7 @@ pub fn dispatch(
             }
         }
         "GetModuleFileNameA" => {
-            let path = module_path(ctx, args[0]);
+            let path = crt::path_out(ctx, memory, &module_path(ctx, args[0]));
             let (bytes, length, truncated) = module_file_name(&path, args[2]);
             if !bytes.is_empty() {
                 let _ = memory.write_bytes(args[1], &bytes);
@@ -1212,7 +1225,7 @@ pub fn dispatch(
 
         // ── Files ──
         "CreateFileA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             let access = args[1];
             let disposition = args[4];
             let (read, write, append) = file_access(access);
@@ -1320,7 +1333,7 @@ pub fn dispatch(
             }
         }
         "_lopen" | "_lcreat" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             let result = if name == "_lcreat" {
                 crt::open_file(ctx, &path, true, true, true, true, false)
             } else {
@@ -1618,7 +1631,7 @@ pub fn dispatch(
             ok(1)
         }
         "GetFileAttributesA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 let found = crt::host_path_in(ctx, &path).is_some_and(|p| p.exists());
                 eprintln!("[file] GetFileAttributes {:?}: {}", String::from_utf8_lossy(&path), if found { "found" } else { "missing" });
@@ -1646,7 +1659,7 @@ pub fn dispatch(
         // Attributes are not kept; changing them is still a change the
         // process must be allowed to make.
         "SetFileAttributesA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             match crt::resolve_existing(ctx, &path, FileOp::Write) {
                 Ok(host) if host.exists() => ok(1),
                 Ok(_) => {
@@ -1660,7 +1673,7 @@ pub fn dispatch(
             }
         }
         "DeleteFileA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             // Found, checked and deleted without the process's lock
             // (`slow`): Ok(deleted), Err((code, a sharing violation)).
             let paths = crt::Paths::of(ctx);
@@ -1699,8 +1712,8 @@ pub fn dispatch(
             }
         }
         "MoveFileA" | "CopyFileA" => {
-            let from = read_cstr(memory, args[0]);
-            let to = read_cstr(memory, args[1]);
+            let from = crt::read_path(ctx, memory, args[0]);
+            let to = crt::read_path(ctx, memory, args[1]);
             let from_op = if name == "MoveFileA" { FileOp::Delete } else { FileOp::Read };
             let moving = name == "MoveFileA";
             // MoveFileA has two arguments; only CopyFileA has bFailIfExists.
@@ -1752,7 +1765,7 @@ pub fn dispatch(
             ok(done as u32)
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             // A folder that is there already is reported so, whoever asks
             // (before whether they may make folders in its parent):
             // NSIS makes each folder of a path in turn, and a standard
@@ -1840,10 +1853,11 @@ pub fn dispatch(
                 };
                 search.next += 1;
                 drop(shared);
+                let entry_name = crt::path_out(ctx, memory, &entry_name);
                 write_find_data(memory, args[1], &entry_name, &metadata);
                 return ok(1);
             }
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] FindFirstFile {:?}", String::from_utf8_lossy(&path));
             }
@@ -1895,7 +1909,7 @@ pub fn dispatch(
             // as if it were in the folder.
             if let Some(store) = crt::virtual_dir(ctx, dir) {
                 for (entry_name, metadata) in list(&store) {
-                    match entries.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&entry_name)) {
+                    match entries.iter_mut().find(|(n, _)| otw_fs::filesystem::same_name(&String::from_utf8_lossy(n), &String::from_utf8_lossy(&entry_name))) {
                         Some(existing) => existing.1 = metadata,
                         None => entries.push((entry_name, metadata)),
                     }
@@ -1923,7 +1937,8 @@ pub fn dispatch(
             }
             match entries.first() {
                 Some((entry_name, metadata)) => {
-                    write_find_data(memory, args[1], entry_name, metadata);
+                    let entry_name = crt::path_out(ctx, memory, entry_name);
+                    write_find_data(memory, args[1], &entry_name, metadata);
                     let mut shared = ctx.shared.borrow_mut();
                     let handle = shared.alloc_handle() | 0x0071_0000;
                     shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1 });
@@ -1941,10 +1956,11 @@ pub fn dispatch(
         }
         "GetCurrentDirectoryA" => {
             let current = ctx.shared.borrow().current_dir.clone();
+            let current = crt::path_out(ctx, memory, &current);
             ok(crate::win32::copy_path(memory, args[1], args[0], &current))
         }
         "SetCurrentDirectoryA" => {
-            let path = crt::absolute(ctx, &read_cstr(memory, args[0]));
+            let path = crt::absolute(ctx, &crt::read_path(ctx, memory, args[0]));
             if let Err(code) = crt::resolve(ctx, &path, FileOp::List) {
                 set_error(ctx, code);
                 return ok(0);
@@ -1968,15 +1984,17 @@ pub fn dispatch(
             if let Some(path) = crt::host_path(temp.as_bytes()) {
                 let _ = std::fs::create_dir_all(path);
             }
-            ok(crate::win32::copy_path(memory, args[1], args[0], format!("{temp}\\").as_bytes()))
+            let temp = crt::path_out(ctx, memory, format!("{temp}\\").as_bytes());
+            ok(crate::win32::copy_path(memory, args[1], args[0], &temp))
         }
         "GetTempFileNameA" => {
-            let mut directory = read_cstr(memory, args[0]);
+            let mut directory = crt::read_path(ctx, memory, args[0]);
             if !directory.ends_with(b"\\") {
                 directory.push(b'\\');
             }
-            let mut prefix = read_cstr(memory, args[1]);
-            prefix.truncate(3);
+            // (Three characters: a W function's may be any.)
+            let prefix = crt::read_path(ctx, memory, args[1]);
+            let prefix: Vec<u8> = String::from_utf8_lossy(&prefix).chars().take(3).collect::<String>().into_bytes();
             let mut unique = args[2];
             if unique == 0 {
                 unique = (ctx.shared.borrow().ticks() as u32 & 0xFFFF).max(1);
@@ -1998,13 +2016,14 @@ pub fn dispatch(
                     }
                 }
             }
+            let path = crt::path_out(ctx, memory, &path);
             let _ = write_cstr(memory, args[3], &path);
             ok(unique)
         }
         "GetFullPathNameA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
             let current = ctx.shared.borrow().current_dir.clone();
-            let full = crt::full_path_name(&current, &path);
+            let full = crt::path_out(ctx, memory, &crt::full_path_name(&current, &path));
             let length = crate::win32::copy_path(memory, args[2], args[1], &full);
             if args[3] != 0 && args[2] != 0 && length < args[1] {
                 let file_part = full
@@ -2017,14 +2036,15 @@ pub fn dispatch(
             ok(length)
         }
         "GetShortPathNameA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::path_out(ctx, memory, &path);
             ok(crate::win32::copy_path(memory, args[1], args[2], &path))
         }
         "SearchPathA" => {
-            let file = read_cstr(memory, args[1]);
+            let file = crt::read_path(ctx, memory, args[1]);
             let mut extended = file.clone();
             if args[2] != 0 && !file.contains(&b'.') {
-                extended.extend_from_slice(&read_cstr(memory, args[2]));
+                extended.extend_from_slice(&crt::read_path(ctx, memory, args[2]));
             }
             for directory in [
                 b"C:\\".as_slice(),
@@ -2036,6 +2056,7 @@ pub fn dispatch(
                     .map(|p| p.exists())
                     .unwrap_or(false)
                 {
+                    let candidate = crt::path_out(ctx, memory, &candidate);
                     return ok(crate::win32::copy_path(
                         memory, args[4], args[3], &candidate,
                     ));
