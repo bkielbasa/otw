@@ -578,6 +578,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // GetMenuBarInfo(hwnd, object, item, MENUBARINFO*).
         "GetMenuBarInfo" => {
+            // (OBJID_SYSMENU: the system menu is made when first asked for.)
+            if args[1] == 0xFFFF_FFFF {
+                crate::win32::menu::ensure_sys_menu(ctx, args[0]);
+            }
             let info = crate::win32::menu::bar_info(&ctx.shared.borrow(), args[0], args[1], args[2]);
             match info {
                 Ok(info) if args[3] != 0 => {
