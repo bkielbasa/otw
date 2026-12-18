@@ -277,6 +277,8 @@ static HFONT font_of(const WCHAR *face, int height) {
 static void opentype(HDC dc) {
     static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
     HFONT tahoma = font_of(L"Tahoma", 32), segoe = font_of(L"Segoe UI", 32), calibri = font_of(L"Calibri", 32), verdana = font_of(L"Verdana", 32);
+    /* The DC's own font, put back before these are deleted. */
+    HGDIOBJ old = GetCurrentObject(dc, OBJ_FONT);
     /* Salam: seen, lam and alef joined, lam-alef one ligature: 3 glyphs. */
     int ng = ot_line(dc, tahoma, salam, 300, "salam Tahoma");
     check(ng == 3, "salam in Tahoma is three glyphs (lam-alef)", -2);
@@ -367,6 +369,7 @@ static void opentype(HDC dc) {
         printf("AV ScriptPlaceOpenType kern off hr=%08lx advances %d %d\n", hr, adv[0], adv[1]);
         ScriptFreeCache(&sc);
     }
+    SelectObject(dc, old);
     DeleteObject(tahoma);
     DeleteObject(segoe);
     DeleteObject(calibri);
