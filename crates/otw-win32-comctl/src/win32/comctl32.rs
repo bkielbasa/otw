@@ -54,6 +54,8 @@ pub struct Controls {
 }
 
 const PSH_PROPTITLE: u32 = 0x1;
+/// No Apply button.
+const PSH_NOAPPLYNOW: u32 = 0x80;
 const PSH_PROPSHEETPAGE: u32 = 0x8;
 const PSH_WIZARD: u32 = 0x20;
 const PSH_USEPSTARTPAGE: u32 = 0x40;
@@ -65,6 +67,9 @@ const PSH_WIZARD_LITE: u32 = 0x0040_0000;
 const PSH_AEROWIZARD: u32 = 0x4000;
 
 const PSP_DLGINDIRECT: u32 = 0x1;
+/// The page's tab is titled by pszTitle (a string or a string resource's
+/// id), not by its template's caption.
+const PSP_USETITLE: u32 = 0x8;
 const PSP_USECALLBACK: u32 = 0x80;
 
 const PSN_SETACTIVE: u32 = -200i32 as u32;
@@ -75,6 +80,12 @@ const PSN_WIZBACK: u32 = -206i32 as u32;
 const PSN_WIZNEXT: u32 = -207i32 as u32;
 const PSN_WIZFINISH: u32 = -208i32 as u32;
 const PSN_QUERYCANCEL: u32 = -209i32 as u32;
+/// A page's answers to PSN_APPLY: PSNRET_INVALID (go to the page) and
+/// PSNRET_INVALID_NOCHANGEPAGE (stay); either stops the sheet closing.
+const PSNRET_INVALID: u32 = 1;
+
+const TCN_SELCHANGE: u32 = -551i32 as u32;
+const TCN_SELCHANGING: u32 = -552i32 as u32;
 
 const ID_BACK: u32 = 0x3023;
 const ID_NEXT: u32 = 0x3024;
@@ -95,8 +106,15 @@ const WM_DESTROY: u32 = 0x0002;
 /// A page of a sheet.
 #[derive(Clone, Debug)]
 pub struct Page {
+    /// The page as the program named it: its HPROPSHEETPAGE, or its
+    /// PROPSHEETPAGE in the header's array (PSM_SETCURSEL,
+    /// PSM_REMOVEPAGE and PSM_INDEXTOPAGE name pages by it).
+    handle: u32,
     /// The sheet's copy of the page's PROPSHEETPAGE (passed to the page).
     psp: u32,
+    /// Its tab's title (#732): PSP_USETITLE's pszTitle, else its
+    /// template's caption; UTF-16, a W program's whole.
+    title: Vec<u16>,
     template: u32,
     dlg_proc: u32,
     /// Resource id of the page's template (for PSN_WIZNEXT jumps).
@@ -115,6 +133,15 @@ pub struct Sheet {
     /// Where pages go, in dialog units.
     page_x: i32,
     page_y: i32,
+    /// Where pages go in the frame's client area, in pixels: inside the
+    /// tab control's display area (#732), or where the wizard's are.
+    page_at: (i32, i32),
+    /// The tab control showing a tab a page (0: none yet; a wizard's has
+    /// no tabs).
+    tabs: u32,
+    /// The pages that sent PSM_CHANGED since the last apply: Apply is
+    /// enabled while there are some.
+    changed: Vec<u32>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -209,6 +236,27 @@ pub(crate) fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
+/// A page's tab title (#732): with PSP_USETITLE its pszTitle, a string
+/// (A or W) or a string resource's id in its module; else its template's
+/// caption, kept whole (#677).
+fn page_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, instance: u32, title_va: u32, template: Option<&DialogTemplate>, wide: bool) -> Vec<u16> {
+    if flags & PSP_USETITLE != 0 {
+        if title_va >= 0x10000 {
+            return text(memory, title_va, wide);
+        }
+        if title_va != 0 {
+            let module = if instance != 0 { instance } else { ctx.image_base };
+            return user::resource_string_units(memory, module, title_va).unwrap_or_default();
+        }
+        return Vec::new();
+    }
+    match template {
+        Some(t) if !t.title_wide.is_empty() => t.title_wide.clone(),
+        Some(t) => unicode::ansi_to_wide(&t.title),
+        None => Vec::new(),
+    }
+}
+
 /// Build a page from a PROPSHEETPAGE in guest memory.
 fn load_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, psp: u32, wide: bool) -> Option<Page> {
     let size = rd(memory, psp).clamp(40, 160);
@@ -234,7 +282,10 @@ fn load_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, psp: u32, wide: boo
     if wide {
         unicode::mark_unicode(ctx, dlg_proc);
     }
-    Some(Page { psp: copy, template, dlg_proc, resource_id, hwnd: 0 })
+    let parsed = controls::parse_template(memory, template);
+    let title_va = rd(memory, copy + psp_field(ctx, 5));
+    let title = page_title(ctx, memory, flags, instance, title_va, parsed.as_ref(), wide);
+    Some(Page { handle: psp, psp: copy, title, template, dlg_proc, resource_id, hwnd: 0 })
 }
 
 /// A DLGTEMPLATE for the sheet frame (so the program's sheet callback can
@@ -360,6 +411,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
     let width = max_cx + 14;
     let buttons_y = page_y + max_cy + 11;
     let height = buttons_y + 14 + 7;
+    let no_apply = flags & PSH_NOAPPLYNOW != 0;
     let button = |id: u32, x: i32, label: &[u8], visible: bool| TemplateItem {
         // WS_CHILD | WS_VISIBLE | WS_TABSTOP, BS_DEFPUSHBUTTON for Next/OK.
         style: {
@@ -369,6 +421,10 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
             }
             if !visible {
                 style &= !0x1000_0000;
+            }
+            // Apply stays disabled until a page sends PSM_CHANGED.
+            if id == ID_APPLY {
+                style |= 0x0800_0000;
             }
             style
         },
@@ -423,7 +479,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         let ok_x = cancel_x - 6 - 50;
         items.push(button(IDOK, ok_x, b"OK", true));
         items.push(button(IDCANCEL, cancel_x, b"Cancel", true));
-        items.push(button(ID_APPLY, apply_x, b"&Apply", true));
+        items.push(button(ID_APPLY, apply_x, b"&Apply", !no_apply));
     }
     if flags & PSH_HASHELP != 0 {
         items.push(button(IDHELP, 7, b"&Help", true));
@@ -458,7 +514,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
     let modeless = flags & PSH_MODELESS != 0;
     frame.style &= !0x1000_0000; // shown once the first page is ready
     let proc_va = ctx.builtin_proc("OTW_PropSheetProc");
-    let sheet = Sheet { wizard, wide, instance, pages, current: usize::MAX, page_x, page_y };
+    let sheet = Sheet { wizard, wide, instance, pages, current: usize::MAX, page_x, page_y, page_at: (0, 0), tabs: 0, changed: Vec::new() };
     // The sheet is registered before WM_INITDIALOG reaches its procedure.
     ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(0, sheet);
     let hwnd = controls::create_dialog_from(ctx, memory, instance, &frame, parent, proc_va, 0);
@@ -470,6 +526,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         return u32::MAX;
     }
     ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(hwnd, sheet);
+    lay_out_tabs(ctx, memory, hwnd, (max_cx, max_cy));
     if callback != 0 {
         // PSCB_INITIALIZED
         memory.call_guest(callback, &[hwnd, 1, 0]);
@@ -484,19 +541,87 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
     result
 }
 
+/// Put a tab a page in the sheet's tab control, titled by the page
+/// (#732), and lay the frame out round it as Windows does: the tab
+/// control as large as the largest page and its tabs and borders
+/// (TCM_ADJUSTRECT), the pages in its display area, the buttons below it,
+/// the frame grown to hold it. A wizard shows no tabs: its tab control
+/// stays hidden and its pages go where it is.
+fn lay_out_tabs(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, (page_cx, page_cy): (i32, i32)) {
+    let Some(sheet) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).cloned() else {
+        return;
+    };
+    let tabs = controls::dialog_item_of(ctx, sheet_hwnd, ID_TABS);
+    let (units, tab_at, frame) = {
+        let shared = ctx.shared.borrow();
+        let units = controls::dialog_base_units(&shared, sheet_hwnd);
+        let tab_at = shared.gui.window(tabs).map(|w| (w.x, w.y));
+        let frame = shared.gui.window(sheet_hwnd).map(|w| (w.x, w.y, w.width, w.height));
+        (units, tab_at, frame)
+    };
+    let tab_at = tab_at.unwrap_or_else(|| controls::map_dialog_units(sheet.page_x, sheet.page_y, units));
+    if tabs != 0 {
+        // A wizard's hidden tab control has them too: MFC counts and
+        // finds the pages by it (TCM_GETITEMCOUNT, TCM_GETCURSEL).
+        for (index, page) in sheet.pages.iter().enumerate() {
+            crate::win32::tabs::insert_tab(ctx, tabs, index, page.title.clone());
+        }
+    }
+    if sheet.wizard || tabs == 0 {
+        with_sheet(ctx, sheet_hwnd, |s| {
+            s.page_at = tab_at;
+            s.tabs = tabs;
+        });
+        return;
+    }
+    let (page_w, page_h) = controls::map_dialog_units(page_cx, page_cy, units);
+    let (left, top, right, bottom) = crate::win32::tabs::frame_insets(ctx, tabs);
+    // SWP_NOZORDER | SWP_NOACTIVATE.
+    let flags = 0x4 | 0x10;
+    user::set_window_pos(ctx, memory, tabs, 0, tab_at.0, tab_at.1, page_w + left + right, page_h + top + bottom, flags);
+    // The buttons below the tab control, those right of it moved with
+    // its right edge.
+    let (grow_x, grow_y) = (left + right, top + bottom);
+    let buttons: Vec<(u32, i32, i32)> = ctx
+        .shared
+        .borrow()
+        .gui
+        .windows
+        .iter()
+        .filter(|w| w.parent == sheet_hwnd && w.hwnd != tabs && w.y > tab_at.1)
+        .map(|w| (w.hwnd, w.x, w.y))
+        .collect();
+    for (button, x, y) in buttons {
+        let x = if x > tab_at.0 { x + grow_x } else { x };
+        user::set_window_pos(ctx, memory, button, 0, x, y + grow_y, 0, 0, flags | 0x1);
+    }
+    if let Some((x, y, width, height)) = frame {
+        user::set_window_pos(ctx, memory, sheet_hwnd, 0, x - grow_x / 2, y - grow_y / 2, width + grow_x, height + grow_y, flags);
+    }
+    with_sheet(ctx, sheet_hwnd, |s| {
+        s.page_at = (tab_at.0 + left, tab_at.1 + top);
+        s.tabs = tabs;
+    });
+}
+
 fn with_sheet<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Sheet) -> R) -> Option<R> {
     ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.get_mut(&hwnd).map(f)
 }
 
 /// Send a PSN_* notification to a page; returns its DWL_MSGRESULT.
 fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet: u32, page: u32, code: u32) -> u32 {
+    notify_with(ctx, memory, sheet, page, code, 0)
+}
+
+/// `notify` with PSHNOTIFY's lParam (PSN_APPLY's: TRUE for OK).
+fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet: u32, page: u32, code: u32, lparam: u32) -> u32 {
     if page == 0 {
         return 0;
     }
     // PSHNOTIFY (header, lParam) in the process's layout.
     let block = ctx.shared.borrow_mut().heap.alloc(32).unwrap_or(0);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::PSHNOTIFY, block);
-    for (index, value) in [sheet, 0, code, 0].into_iter().enumerate() {
+    for (index, value) in [sheet, 0, code, lparam].into_iter().enumerate() {
         view.set(memory, index, value);
     }
     controls::set_msg_result(ctx, page, 0);
@@ -515,20 +640,27 @@ fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, ind
         let Some(page) = sheet.pages.get(index).cloned() else {
             return;
         };
-        // The page is already the current one (the tab control reports it)
-        // while it is created and while it decides whether to show.
+        // The page is already the current one (the tab control reports it:
+        // MFC's GetActiveIndex is its TCM_GETCURSEL) while it is created
+        // and while it decides whether to show.
         let previous_index = sheet.current;
-        with_sheet(ctx, sheet_hwnd, |sheet| sheet.current = index);
+        let set_current = |index: usize| {
+            with_sheet(ctx, sheet_hwnd, |sheet| sheet.current = index);
+            if sheet.tabs != 0 {
+                crate::win32::tabs::select_tab(ctx, sheet.tabs, index);
+            }
+        };
+        set_current(index);
         let hwnd = if page.hwnd != 0 { page.hwnd } else { create_page(ctx, memory, sheet_hwnd, &sheet, index) };
         if hwnd == 0 {
-            with_sheet(ctx, sheet_hwnd, |sheet| sheet.current = previous_index);
+            set_current(previous_index);
             return;
         }
         // PSN_SETACTIVE: 0 accepts, -1 skips the page, another value is the
         // resource id of the page to show instead.
         let answer = notify(ctx, memory, sheet_hwnd, hwnd, PSN_SETACTIVE) as i32;
         if answer != 0 {
-            with_sheet(ctx, sheet_hwnd, |sheet| sheet.current = previous_index);
+            set_current(previous_index);
         }
         if answer == -1 {
             let next = if forward { index + 1 } else { index.wrapping_sub(1) };
@@ -550,7 +682,7 @@ fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, ind
         if let Some(previous) = previous {
             user::show_window(ctx, memory, previous, 0);
         }
-        with_sheet(ctx, sheet_hwnd, |sheet| sheet.current = index);
+        set_current(index);
         user::show_window(ctx, memory, hwnd, 5);
         if let Some(first) = controls::first_tab_stop(ctx, hwnd) {
             user::set_focus(ctx, memory, first);
@@ -585,6 +717,11 @@ fn create_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, 
     let instance = rd(memory, page.psp + psp_field(ctx, 2));
     let instance = if instance != 0 { instance } else { sheet.instance };
     let hwnd = controls::create_dialog_from(ctx, memory, instance, &template, sheet_hwnd, page.dlg_proc, page.psp);
+    if hwnd != 0 && sheet.page_at != (0, 0) {
+        // In the tab control's display area (SWP_NOSIZE | SWP_NOZORDER |
+        // SWP_NOACTIVATE).
+        user::set_window_pos(ctx, memory, hwnd, 0, sheet.page_at.0, sheet.page_at.1, 0, 0, 0x1 | 0x4 | 0x10);
+    }
     with_sheet(ctx, sheet_hwnd, |sheet| sheet.pages[index].hwnd = hwnd);
     hwnd
 }
@@ -646,11 +783,20 @@ fn press(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, button
             if notify(ctx, memory, sheet_hwnd, page, PSN_KILLACTIVE) != 0 {
                 return;
             }
-            for page in sheet.pages.iter().filter(|p| p.hwnd != 0) {
-                if notify(ctx, memory, sheet_hwnd, page.hwnd, PSN_APPLY) != 0 {
+            // PSHNOTIFY's lParam: TRUE when OK was pressed.
+            for (at, page) in sheet.pages.iter().enumerate().filter(|(_, p)| p.hwnd != 0) {
+                let answer = notify_with(ctx, memory, sheet_hwnd, page.hwnd, PSN_APPLY, u32::from(button == 3));
+                if answer != 0 {
+                    // PSNRET_INVALID: that page is shown.
+                    if answer == PSNRET_INVALID && at != index {
+                        activate(ctx, memory, sheet_hwnd, at, true);
+                    }
                     return;
                 }
             }
+            // Applied: nothing is changed now, Apply is disabled.
+            with_sheet(ctx, sheet_hwnd, |s| s.changed.clear());
+            set_apply(ctx, memory, sheet_hwnd, false);
             if button == 3 {
                 end(ctx, memory, sheet_hwnd, 1);
             }
@@ -678,6 +824,109 @@ fn set_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, i
         user::invalidate(&mut ctx.shared.borrow_mut().gui, item, None, true, true);
         ctx.shared.borrow_mut().gui.mark_dirty();
     }
+}
+
+/// Enable or disable Apply, where it is shown.
+fn set_apply(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, enabled: bool) {
+    let item = controls::dialog_item_of(ctx, sheet_hwnd, ID_APPLY);
+    let visible = ctx.shared.borrow().gui.window(item).is_some_and(|w| w.visible);
+    if item != 0 {
+        set_button(ctx, memory, sheet_hwnd, ID_APPLY, visible, enabled);
+    }
+}
+
+/// Whether the current page lets the sheet leave it: PSN_KILLACTIVE,
+/// which a page refuses (with its data invalid) by answering TRUE.
+fn can_leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32) -> bool {
+    let (_, page) = current_page(ctx, sheet_hwnd);
+    notify(ctx, memory, sheet_hwnd, page, PSN_KILLACTIVE) == 0
+}
+
+/// Select page `index` as a program or the user does (PSM_SETCURSEL, a
+/// tab clicked, Ctrl+Tab): the current page is asked to let go
+/// (PSN_KILLACTIVE), then the new one is activated (PSN_SETACTIVE). The
+/// tab control follows the page shown. Returns whether it was selected.
+fn select_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, index: usize) -> bool {
+    let (current, page) = current_page(ctx, sheet_hwnd);
+    let count = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).map(|s| s.pages.len()).unwrap_or(0);
+    if index >= count {
+        return false;
+    }
+    if page != 0 && current != index && !can_leave(ctx, memory, sheet_hwnd) {
+        sync_tab(ctx, sheet_hwnd);
+        return false;
+    }
+    activate(ctx, memory, sheet_hwnd, index, index >= current || current == usize::MAX);
+    sync_tab(ctx, sheet_hwnd);
+    true
+}
+
+/// The tab control's selection on the page shown.
+fn sync_tab(ctx: &ApiContext, sheet_hwnd: u32) {
+    let (tabs, current) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).map(|s| (s.tabs, s.current)).unwrap_or((0, usize::MAX));
+    if tabs != 0 && current != usize::MAX {
+        crate::win32::tabs::select_tab(ctx, tabs, current);
+    }
+}
+
+/// PSM_ADDPAGE: a page (an HPROPSHEETPAGE) added at the end, with its tab.
+fn add_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, handle: u32) -> bool {
+    let Some(wide) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).map(|s| s.wide) else {
+        return false;
+    };
+    let page_wide = wide || ctx.shared.borrow().gui.unicode_pages.contains(&handle);
+    let Some(page) = load_page(ctx, memory, handle, page_wide) else {
+        return false;
+    };
+    let title = page.title.clone();
+    let Some((tabs, index)) = with_sheet(ctx, sheet_hwnd, |s| {
+        s.pages.push(page);
+        (s.tabs, s.pages.len() - 1)
+    }) else {
+        return false;
+    };
+    if tabs != 0 {
+        crate::win32::tabs::insert_tab(ctx, tabs, index, title);
+    }
+    true
+}
+
+/// PSM_REMOVEPAGE: a page (by its handle, else its index) taken out with
+/// its tab and its window; the current one is first replaced by the next
+/// page (or the one before the last).
+fn remove_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, index: usize, handle: u32) -> bool {
+    let Some(sheet) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).cloned() else {
+        return false;
+    };
+    let index = if handle != 0 { sheet.pages.iter().position(|p| p.handle == handle) } else { Some(index) };
+    let Some(index) = index.filter(|&i| i < sheet.pages.len()) else {
+        return false;
+    };
+    if index == sheet.current && sheet.pages.len() > 1 {
+        let next = if index + 1 < sheet.pages.len() { index + 1 } else { index - 1 };
+        activate(ctx, memory, sheet_hwnd, next, next > index);
+    }
+    let removed = with_sheet(ctx, sheet_hwnd, |s| {
+        let page = s.pages.remove(index);
+        if s.current == index {
+            s.current = usize::MAX;
+        } else if s.current != usize::MAX && s.current > index {
+            s.current -= 1;
+        }
+        s.changed.retain(|&h| h != page.hwnd);
+        page
+    });
+    if let Some(page) = removed {
+        if page.hwnd != 0 {
+            user::destroy_window(ctx, memory, page.hwnd);
+        }
+        ctx.shared.borrow_mut().heap.free(page.psp);
+    }
+    if sheet.tabs != 0 {
+        crate::win32::tabs::delete_tab(ctx, sheet.tabs, index);
+    }
+    sync_tab(ctx, sheet_hwnd);
+    true
 }
 
 /// The sheet frame's dialog procedure.
@@ -708,17 +957,60 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             }
             1
         }
-        // PSM_SETCURSEL
+        // PSM_SETCURSEL (index, or the page's handle): PSN_KILLACTIVE to
+        // the current page, PSN_SETACTIVE to the new one.
         0x465 => {
             let index = if lparam != 0 {
-                ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).and_then(|s| s.pages.iter().position(|p| p.psp == lparam))
+                ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).and_then(|s| s.pages.iter().position(|p| p.handle == lparam))
             } else {
                 Some(wparam as usize)
             };
-            if let Some(index) = index {
-                activate(ctx, memory, hwnd, index, true);
+            let selected = index.is_some_and(|index| select_page(ctx, memory, hwnd, index));
+            answer(u32::from(selected))
+        }
+        // PSM_ADDPAGE (HPROPSHEETPAGE), PSM_REMOVEPAGE (index, handle).
+        0x467 => answer(u32::from(add_page(ctx, memory, hwnd, lparam))),
+        0x466 => answer(u32::from(remove_page(ctx, memory, hwnd, wparam as usize, lparam))),
+        // PSM_CHANGED (the page): Apply enabled; PSM_UNCHANGED: disabled
+        // again once no page is changed.
+        0x468 => {
+            with_sheet(ctx, hwnd, |s| {
+                if !s.changed.contains(&wparam) {
+                    s.changed.push(wparam);
+                }
+            });
+            set_apply(ctx, memory, hwnd, true);
+            answer(0)
+        }
+        0x46D => {
+            let any = with_sheet(ctx, hwnd, |s| {
+                s.changed.retain(|&h| h != wparam);
+                !s.changed.is_empty()
+            });
+            set_apply(ctx, memory, hwnd, any.unwrap_or(false));
+            answer(0)
+        }
+        // From the tab control (#732): a tab clicked. TCN_SELCHANGING
+        // asks the current page (PSN_KILLACTIVE: TRUE keeps it, and the
+        // tab); TCN_SELCHANGE shows the tab's page.
+        WM_NOTIFY if wparam == ID_TABS => {
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, lparam);
+            match view.get32(memory, 2) {
+                TCN_SELCHANGING => {
+                    let refuse = !can_leave(ctx, memory, hwnd);
+                    answer(u32::from(refuse))
+                }
+                TCN_SELCHANGE => {
+                    let tabs = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).map(|s| s.tabs).unwrap_or(0);
+                    let index = crate::win32::tabs::current_tab(ctx, tabs);
+                    if index >= 0 {
+                        activate(ctx, memory, hwnd, index as usize, true);
+                    }
+                    sync_tab(ctx, hwnd);
+                    answer(0)
+                }
+                _ => 0,
             }
-            answer(1)
         }
         // PSM_SETCURSELID
         0x472 => {
@@ -753,9 +1045,19 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             set_button(ctx, memory, hwnd, ID_FINISH, true, true);
             answer(0)
         }
-        // PSM_SETTITLEA/W
+        // PSM_SETTITLEA/W (style, text or a string resource's id):
+        // PSH_PROPTITLE puts "Properties for " before it.
         0x46F | 0x478 => {
-            let title = text(memory, lparam, msg == 0x478);
+            let mut title = if lparam < 0x10000 {
+                let instance = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).map(|s| s.instance).unwrap_or(0);
+                let module = if instance != 0 { instance } else { ctx.image_base };
+                user::resource_string_units(memory, module, lparam).unwrap_or_default()
+            } else {
+                text(memory, lparam, msg == 0x478)
+            };
+            if wparam & PSH_PROPTITLE != 0 {
+                title = [units("Properties for "), title].concat();
+            }
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 window.title = String::from_utf16_lossy(&title);
                 window.nc_dirty = true;
@@ -796,16 +1098,16 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             let value = match msg {
                 0x481 => pages.get(wparam as usize).map(|p| p.hwnd).unwrap_or(0),
                 0x482 => pages.iter().position(|p| p.hwnd == wparam).map(|i| i as u32).unwrap_or(u32::MAX),
-                0x483 => pages.get(wparam as usize).map(|p| p.psp).unwrap_or(0),
-                0x484 => pages.iter().position(|p| p.psp == lparam).map(|i| i as u32).unwrap_or(u32::MAX),
+                0x483 => pages.get(wparam as usize).map(|p| p.handle).unwrap_or(0),
+                0x484 => pages.iter().position(|p| p.handle == lparam).map(|i| i as u32).unwrap_or(u32::MAX),
                 _ => pages.get(wparam as usize).map(|p| p.resource_id).unwrap_or(0),
             };
             answer(value)
         }
         // PSM_GETTABCONTROL
         0x474 => answer(controls::dialog_item_of(ctx, hwnd, ID_TABS)),
-        // PSM_CHANGED, PSM_UNCHANGED, PSM_SETHEADERTITLE, PSM_SETHEADERSUBTITLE, PSM_RECALCPAGESIZES
-        0x468 | 0x46D | 0x47D..=0x480 | 0x488 => answer(0),
+        // PSM_SETHEADERTITLE, PSM_SETHEADERSUBTITLE, PSM_RECALCPAGESIZES
+        0x47D..=0x480 | 0x488 => answer(0),
         WM_DESTROY => {
             let _ = wide;
             0
@@ -814,28 +1116,11 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
     }
 }
 
-/// SysTabControl32. Property sheets keep one (hidden in wizards); tabs are
-/// not drawn yet, so it answers TCM_* queries as an empty control.
+/// SysTabControl32 (`tabs`). A property sheet's holds a tab a page
+/// (#732; none in a wizard, where it is hidden), which the sheet keeps on
+/// its current page; MFC reads it (TCM_GETITEMCOUNT, TCM_GETCURSEL).
 pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
-    if !ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.contains_key(&parent) {
-        return crate::win32::tabs::tab_proc(ctx, memory, hwnd, msg, wparam, lparam);
-    }
-    match msg {
-        // The sheet's page count and current page.
-        0x1304 | 0x130B => {
-            let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
-            let shared = ctx.shared.borrow();
-            match shared.gui.ext.get::<Controls>().property_sheets.get(&parent) {
-                Some(sheet) if msg == 0x1304 => sheet.pages.len() as u32,
-                Some(sheet) if sheet.current < sheet.pages.len() => sheet.current as u32,
-                _ => if msg == 0x1304 { 0 } else { u32::MAX },
-            }
-        }
-        // TCM_SETCURSEL and the rest
-        0x1300..=0x13FF => 0,
-        _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
-    }
+    crate::win32::tabs::tab_proc(ctx, memory, hwnd, msg, wparam, lparam)
 }
 
 // ── List view (SysListView32) ───────────────────────────────────────────
@@ -9024,6 +9309,181 @@ mod tests {
         unicode::write_wide(&mut memory, 0x2_9000, &units, true);
         sheet_proc(&ctx, &mut memory, hwnd, 0x478, 0, 0x2_9000);
         assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().title, caption);
+    }
+
+    /// #732: a page's tab title: PSP_USETITLE's pszTitle (a W program's
+    /// whole, an A one's through the code page), else its template's
+    /// caption, UTF-16 as the template holds it; no title without either.
+    #[test]
+    fn a_pages_tab_title_comes_from_psz_title_or_its_templates_caption() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let polish = units("Ogólne 漢字 😀");
+        unicode::write_wide(&mut memory, 0x2_0000, &polish, true);
+        assert_eq!(page_title(&ctx, &mut memory, PSP_USETITLE, 0, 0x2_0000, None, true), polish);
+        let _ = memory.write_bytes(0x2_1000, b"Caf\xE9\0");
+        assert_eq!(page_title(&ctx, &mut memory, PSP_USETITLE, 0, 0x2_1000, None, false), unicode::ansi_to_wide(b"Caf\xE9"));
+        let caption = units("Zaawansowane ✓");
+        let template = DialogTemplate { style: 0, ex_style: 0, x: 0, y: 0, cx: 10, cy: 10, class: None, title: unicode::wide_to_ansi(&caption), title_wide: caption.clone(), font: None, items: Vec::new() };
+        assert_eq!(page_title(&ctx, &mut memory, 0, 0, 0x2_0000, Some(&template), true), caption, "the caption without PSP_USETITLE");
+        let plain = DialogTemplate { title: b"General".to_vec(), title_wide: Vec::new(), ..template.clone() };
+        assert_eq!(page_title(&ctx, &mut memory, 0, 0, 0, Some(&plain), false), units("General"));
+        assert_eq!(page_title(&ctx, &mut memory, PSP_USETITLE, 0, 0, Some(&plain), false), Vec::<u16>::new(), "PSP_USETITLE without a title");
+    }
+
+    /// A property sheet frame (0x500, 400 x 300 at (100, 100)) with its
+    /// tab control at (10, 10) and OK, Cancel, Apply (disabled) below,
+    /// pages titled A, B, C whose windows exist (0x601...), laid out.
+    fn sheet_with_tabs(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+        let sheet = 0x500;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let window = |hwnd: u32, parent: u32, class: &str, id: u32, (x, y, w, h): (i32, i32, i32, i32)| crate::win32::GuestWindow { hwnd, parent, class: class.into(), id, x, y, width: w, height: h, style: if parent != 0 { 0x4000_0000 } else { 0 }, visible: true, extra: vec![0; 32], ..Default::default() };
+            shared.gui.windows.push(window(sheet, 0, "#32770", 0, (100, 100, 400, 300)));
+            shared.gui.windows.push(window(0x510, sheet, "SysTabControl32", ID_TABS, (10, 10, 300, 200)));
+            for (n, id) in [IDOK, IDCANCEL, ID_APPLY].into_iter().enumerate() {
+                shared.gui.windows.push(window(0x520 + n as u32, sheet, "Button", id, (100 + 60 * n as i32, 220, 50, 20)));
+            }
+            shared.gui.window_mut(0x522).unwrap().disabled = true;
+            for n in 0..3 {
+                let mut page = window(0x601 + n, sheet, "#32770", 0, (0, 0, 280, 180));
+                page.visible = false;
+                shared.gui.windows.push(page);
+            }
+        }
+        let pages = ["A", "B", "C"].iter().enumerate().map(|(n, t)| Page { handle: 0x7000 + n as u32, psp: 0, title: units(t), template: 0, dlg_proc: 0, resource_id: 0, hwnd: 0x601 + n as u32 }).collect();
+        let state = Sheet { wizard: false, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new() };
+        ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(sheet, state);
+        lay_out_tabs(ctx, memory, sheet, (140, 100));
+        sheet
+    }
+
+    fn sheet_state(ctx: &ApiContext, sheet: u32) -> Sheet {
+        ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet).cloned().unwrap()
+    }
+
+    /// #732: the sheet's tab control holds a tab a page, titled by it;
+    /// it is as large as the largest page (140 x 100 dialog units, in
+    /// the system font's base units here) and its tabs and borders
+    /// (TCM_ADJUSTRECT), the pages go in its display area, the buttons
+    /// move below it (those right of its left edge with its right edge)
+    /// and the frame grows by as much.
+    #[test]
+    fn a_sheets_tab_control_holds_a_tab_a_page_and_the_frame_grows_round_it() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let sheet = sheet_with_tabs(&ctx, &mut memory);
+        assert_eq!(crate::win32::tabs::tab_texts(&ctx, 0x510), vec![units("A"), units("B"), units("C")]);
+        let (left, top, right, bottom) = crate::win32::tabs::frame_insets(&ctx, 0x510);
+        let (page_w, page_h) = controls::map_dialog_units(140, 100, controls::dialog_base_units(&ctx.shared.borrow(), sheet));
+        let shared = ctx.shared.borrow();
+        let tab = shared.gui.window(0x510).unwrap();
+        assert_eq!((tab.x, tab.y, tab.width, tab.height), (10, 10, page_w + left + right, page_h + top + bottom));
+        let (grow_x, grow_y) = (left + right, top + bottom);
+        let ok = shared.gui.window(0x520).unwrap();
+        assert_eq!((ok.x, ok.y), (100 + grow_x, 220 + grow_y), "OK moved below the tabs");
+        let frame = shared.gui.window(sheet).unwrap();
+        assert_eq!((frame.width, frame.height), (400 + grow_x, 300 + grow_y));
+        drop(shared);
+        let state = sheet_state(&ctx, sheet);
+        assert_eq!((state.page_at, state.tabs), ((10 + left, 10 + top), 0x510));
+    }
+
+    /// #732: PSM_SETCURSEL shows a page and selects its tab; a tab
+    /// clicked (TCN_SELCHANGE) shows its page; PSM_ADDPAGE adds a page
+    /// with its tab (its PSP_USETITLE title whole), PSM_REMOVEPAGE takes
+    /// one out by handle or index, the current one replaced by its
+    /// neighbour. PSM_CHANGED enables Apply until PSM_UNCHANGED.
+    #[test]
+    fn a_sheets_tabs_follow_its_pages() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let sheet = sheet_with_tabs(&ctx, &mut memory);
+        let current = |ctx: &ApiContext| (sheet_state(ctx, sheet).current, crate::win32::tabs::current_tab(ctx, 0x510));
+        sheet_proc(&ctx, &mut memory, sheet, 0x465, 1, 0); // PSM_SETCURSEL
+        assert_eq!(current(&ctx), (1, 1));
+        assert!(ctx.shared.borrow().gui.window(0x602).unwrap().visible, "B shown");
+        sheet_proc(&ctx, &mut memory, sheet, 0x465, 0, 0x7002); // by its handle
+        assert_eq!(current(&ctx), (2, 2));
+        assert!(!ctx.shared.borrow().gui.window(0x602).unwrap().visible, "B hidden again");
+        // A tab clicked: the tab control selected it, then TCN_SELCHANGE.
+        crate::win32::tabs::select_tab(&ctx, 0x510, 0);
+        let nmhdr = 0x3_0000;
+        let view = crate::win32::x64::View::new(&memory, &crate::win32::x64::NMHDR, nmhdr);
+        for (field, value) in [(0, 0x510), (1, ID_TABS), (2, TCN_SELCHANGING)] {
+            view.set(&mut memory, field, value);
+        }
+        assert_eq!(sheet_proc(&ctx, &mut memory, sheet, WM_NOTIFY, ID_TABS, nmhdr), 1);
+        assert_eq!(controls::msg_result(&ctx, sheet), 0, "the page lets go");
+        view.set(&mut memory, 2, TCN_SELCHANGE);
+        sheet_proc(&ctx, &mut memory, sheet, WM_NOTIFY, ID_TABS, nmhdr);
+        assert_eq!(current(&ctx), (0, 0));
+        // PSM_ADDPAGE: a PROPSHEETPAGEW (PSP_DLGINDIRECT | PSP_USETITLE).
+        let title = units("Właściwości 漢字");
+        unicode::write_wide(&mut memory, 0x4_1000, &title, true);
+        let template = 0x4_2000;
+        for (at, value) in [(0u32, 0x4000_0000u32), (4, 0)] {
+            let _ = memory.write_u32(template + at, value);
+        }
+        let _ = memory.write_bytes(template + 8, &[0; 14]);
+        let psp = 0x4_0000;
+        for (at, value) in [(0u32, 40u32), (4, PSP_DLGINDIRECT | PSP_USETITLE), (12, template), (20, 0x4_1000)] {
+            let _ = memory.write_u32(psp + at, value);
+        }
+        ctx.shared.borrow_mut().gui.unicode_pages.insert(psp);
+        assert_eq!(sheet_proc(&ctx, &mut memory, sheet, 0x467, 0, psp), 1, "PSM_ADDPAGE");
+        assert_eq!(controls::msg_result(&ctx, sheet), 1);
+        assert_eq!(crate::win32::tabs::tab_texts(&ctx, 0x510), vec![units("A"), units("B"), units("C"), title.clone()]);
+        // PSM_REMOVEPAGE: the added one by its handle, A by its index.
+        sheet_proc(&ctx, &mut memory, sheet, 0x466, 0, psp);
+        assert_eq!(crate::win32::tabs::tab_texts(&ctx, 0x510).len(), 3);
+        sheet_proc(&ctx, &mut memory, sheet, 0x465, 2, 0);
+        sheet_proc(&ctx, &mut memory, sheet, 0x466, 0, 0);
+        assert_eq!(crate::win32::tabs::tab_texts(&ctx, 0x510), vec![units("B"), units("C")]);
+        assert_eq!(current(&ctx), (1, 1), "C still shown");
+        assert!(ctx.shared.borrow().gui.window(0x601).is_none(), "A's window destroyed");
+        // The current one (the last): the one before it shown.
+        sheet_proc(&ctx, &mut memory, sheet, 0x466, 1, 0);
+        assert_eq!(crate::win32::tabs::tab_texts(&ctx, 0x510), vec![units("B")]);
+        assert_eq!(current(&ctx), (0, 0));
+        assert!(ctx.shared.borrow().gui.window(0x602).unwrap().visible);
+        // Apply.
+        let apply = |ctx: &ApiContext| !ctx.shared.borrow().gui.window(0x522).unwrap().disabled;
+        assert!(!apply(&ctx), "disabled at first");
+        sheet_proc(&ctx, &mut memory, sheet, 0x468, 0x602, 0); // PSM_CHANGED
+        assert!(apply(&ctx));
+        sheet_proc(&ctx, &mut memory, sheet, 0x46D, 0x602, 0); // PSM_UNCHANGED
+        assert!(!apply(&ctx));
+    }
+
+    /// #732: the tab control reports the page being activated as the
+    /// current one (MFC's GetActiveIndex is its TCM_GETCURSEL: IrfanView's
+    /// setup, an MFC wizard, looks its pages up by it from PSN_SETACTIVE)
+    /// and goes back to the page shown when the new one cannot be made.
+    #[test]
+    fn a_sheets_tab_control_reports_the_page_being_activated() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let sheet = sheet_with_tabs(&ctx, &mut memory);
+        sheet_proc(&ctx, &mut memory, sheet, 0x465, 1, 0);
+        assert_eq!(crate::win32::tabs::tab_proc(&ctx, &mut memory, 0x510, 0x130B, 0, 0), 1, "TCM_GETCURSEL");
+        // C's window not made yet, and no template to make it from.
+        ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.get_mut(&sheet).unwrap().pages[2].hwnd = 0;
+        activate(&ctx, &mut memory, sheet, 2, true);
+        assert_eq!((sheet_state(&ctx, sheet).current, crate::win32::tabs::current_tab(&ctx, 0x510)), (1, 1), "back on B");
+    }
+
+    /// #732: PSM_SETTITLE with PSH_PROPTITLE puts "Properties for "
+    /// before the title.
+    #[test]
+    fn psm_settitle_with_proptitle_says_properties_for() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = 0x500;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, ..Default::default() });
+        unicode::write_wide(&mut memory, 0x2_9000, &units("Plik 漢字"), true);
+        sheet_proc(&ctx, &mut memory, hwnd, 0x478, PSH_PROPTITLE, 0x2_9000);
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().title, "Properties for Plik 漢字");
     }
 
     /// #717: a tree's items named past the code page (WinForms'

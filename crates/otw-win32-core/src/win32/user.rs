@@ -6877,6 +6877,12 @@ pub fn resource_string(
     module: u32,
     id: u32,
 ) -> Option<Vec<u8>> {
+    resource_string_units(memory, module, id).map(|units| crate::win32::unicode::wide_to_ansi(&units))
+}
+
+/// A string table entry as the resource holds it, UTF-16 (a property
+/// sheet page's PSP_USETITLE id, #732); None when absent or empty.
+pub fn resource_string_units(memory: &mut dyn GuestMemory, module: u32, id: u32) -> Option<Vec<u16>> {
     let (va, size) = find_resource(memory, module, &ResName::Id(6), &ResName::Id(id / 16 + 1))?;
     let bytes = memory.read_bytes(va, size.min(0x1_0000) as usize)?;
     let index = (id % 16) as usize;
@@ -6895,8 +6901,7 @@ pub fn resource_string(
             if units == 0 {
                 return None;
             }
-            let units: Vec<u16> = bytes[offset..end].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            return Some(crate::win32::unicode::wide_to_ansi(&units));
+            return Some(bytes[offset..end].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect());
         }
         offset = end;
     }

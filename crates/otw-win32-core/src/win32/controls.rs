@@ -5048,6 +5048,53 @@ fn translate_and_dispatch(
 }
 
 /// IsDialogMessage: keyboard navigation inside a dialog.
+/// A property sheet's own keys (#732), as its message loop and
+/// PSM_ISDIALOGMESSAGE take them before the dialog's: Ctrl+Tab and
+/// Ctrl+PgDn select the next page, Ctrl+Shift+Tab and Ctrl+PgUp the one
+/// before, round the ends (PSM_SETCURSEL, which asks the current page to
+/// let go). A sheet is the dialog holding a visible tab control with the
+/// sheet's id (0x3020); a wizard's is hidden.
+fn property_sheet_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, vk: u32) -> bool {
+    const ID_TABS: u32 = 0x3020;
+    const PSM_SETCURSEL: u32 = 0x465;
+    let (ctrl, shift) = {
+        let keys = &ctx.shared.borrow().gui.keys;
+        (keys[0x11] & 0x80 != 0, keys[0x10] & 0x80 != 0)
+    };
+    let Some(step) = sheet_key_step(vk, ctrl, shift) else {
+        return false;
+    };
+    let tabs = dialog_item(ctx, dialog, ID_TABS);
+    let shown = ctx.shared.borrow().gui.window(tabs).is_some_and(|w| w.visible && w.class.eq_ignore_ascii_case("SysTabControl32"));
+    if !shown {
+        return false;
+    }
+    // TCM_GETITEMCOUNT, TCM_GETCURSEL.
+    let count = send(ctx, memory, tabs, 0x1304, 0, 0) as i32;
+    let current = send(ctx, memory, tabs, 0x130B, 0, 0) as i32;
+    if count <= 1 || current < 0 {
+        return count > 0;
+    }
+    send(ctx, memory, dialog, PSM_SETCURSEL, next_sheet_page(current, count, step) as u32, 0);
+    true
+}
+
+/// Which way a key moves through a property sheet's pages: Ctrl+Tab and
+/// Ctrl+PgDn forward, Ctrl+Shift+Tab and Ctrl+PgUp back; None for others.
+fn sheet_key_step(vk: u32, ctrl: bool, shift: bool) -> Option<i32> {
+    match vk {
+        0x09 if ctrl => Some(if shift { -1 } else { 1 }),
+        0x22 if ctrl => Some(1),
+        0x21 if ctrl => Some(-1),
+        _ => None,
+    }
+}
+
+/// The page `step` from `current` of `count`, round the ends.
+fn next_sheet_page(current: i32, count: i32, step: i32) -> i32 {
+    (current + step).rem_euclid(count)
+}
+
 fn is_dialog_message(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -5058,6 +5105,9 @@ fn is_dialog_message(
         return false;
     }
     let dialog = msg_destination(ctx, dialog);
+    if message.message == WM_KEYDOWN && property_sheet_key(ctx, memory, dialog, message.wparam) {
+        return true;
+    }
     if message.message == WM_KEYDOWN {
         let code = send(ctx, memory, message.hwnd, WM_GETDLGCODE, message.wparam, 0);
         match message.wparam {
@@ -6187,6 +6237,23 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// #732: a property sheet's keys: Ctrl+Tab and Ctrl+PgDn the next
+    /// page, Ctrl+Shift+Tab and Ctrl+PgUp the one before, round the
+    /// ends; Tab and PgDn alone are the dialog's.
+    #[test]
+    fn ctrl_tab_and_ctrl_page_keys_move_through_a_sheets_pages() {
+        assert_eq!(sheet_key_step(0x09, true, false), Some(1));
+        assert_eq!(sheet_key_step(0x09, true, true), Some(-1));
+        assert_eq!(sheet_key_step(0x22, true, false), Some(1));
+        assert_eq!(sheet_key_step(0x21, true, true), Some(-1));
+        assert_eq!(sheet_key_step(0x09, false, false), None);
+        assert_eq!(sheet_key_step(0x22, false, false), None);
+        assert_eq!(sheet_key_step(0x0D, true, false), None);
+        assert_eq!(next_sheet_page(0, 3, 1), 1);
+        assert_eq!(next_sheet_page(2, 3, 1), 0, "round the end");
+        assert_eq!(next_sheet_page(0, 3, -1), 2, "round the start");
+    }
 
     struct Flat(Vec<u8>);
     impl GuestMemory for Flat {

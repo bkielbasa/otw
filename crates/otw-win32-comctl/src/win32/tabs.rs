@@ -1,4 +1,4 @@
-//! The tab control (`SysTabControl32`) outside property sheets: a row of
+//! The tab control (`SysTabControl32`), a property sheet's too (#732): a row of
 //! tabs along the top, each with a label, an image index and an
 //! application value. Owner-drawn tab controls (`TCS_OWNERDRAWFIXED`) have
 //! their parent draw each tab through WM_DRAWITEM; the others are drawn
@@ -310,6 +310,72 @@ fn hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> i32 {
         .position(|r| r.contains(x, y))
         .map(|i| i as i32)
         .unwrap_or(-1)
+}
+
+// ── For a property sheet's tab control (#732) ──────────────────────────
+
+/// Insert a tab labelled `text` (UTF-16, whole) at `at`, as
+/// TCM_INSERTITEMW does.
+pub fn insert_tab(ctx: &ApiContext, hwnd: u32, at: usize, text: Vec<u16>) {
+    with_tabs(ctx, hwnd, |t| {
+        let at = at.min(t.tabs.len());
+        t.tabs.insert(at, Tab { text, image: -1, ..Tab::default() });
+        if t.current < 0 {
+            t.current = 0;
+        } else if t.current >= at as i32 && t.tabs.len() > 1 {
+            t.current += 1;
+        }
+    });
+    invalidate(ctx, hwnd);
+}
+
+/// Take tab `at` out, as TCM_DELETEITEM does.
+pub fn delete_tab(ctx: &ApiContext, hwnd: u32, at: usize) {
+    with_tabs(ctx, hwnd, |t| {
+        if at >= t.tabs.len() {
+            return;
+        }
+        t.tabs.remove(at);
+        let at = at as i32;
+        if t.current == at {
+            t.current = -1;
+        } else if t.current > at {
+            t.current -= 1;
+        }
+    });
+    invalidate(ctx, hwnd);
+}
+
+/// Select a tab without notifications, as TCM_SETCURSEL does.
+pub fn select_tab(ctx: &ApiContext, hwnd: u32, index: usize) {
+    let changed = with_tabs(ctx, hwnd, |t| {
+        if index >= t.tabs.len() || t.current == index as i32 {
+            return false;
+        }
+        t.current = index as i32;
+        t.focus = index as i32;
+        true
+    });
+    if changed {
+        invalidate(ctx, hwnd);
+    }
+}
+
+/// The tabs' labels, left to right.
+pub fn tab_texts(ctx: &ApiContext, hwnd: u32) -> Vec<Vec<u16>> {
+    with_tabs(ctx, hwnd, |t| t.tabs.iter().map(|tab| tab.text.clone()).collect())
+}
+
+/// The selected tab (-1: none).
+pub fn current_tab(ctx: &ApiContext, hwnd: u32) -> i32 {
+    with_tabs(ctx, hwnd, |t| t.current)
+}
+
+/// How much taller and wider than its display area the control is, as
+/// TCM_ADJUSTRECT(TRUE) grows a rectangle: (left, top, right, bottom).
+pub fn frame_insets(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
+    let strip = with_tabs(ctx, hwnd, |t| tab_height(t)) + 2;
+    (2, strip + 2, 2, 2)
 }
 
 pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
