@@ -20,6 +20,8 @@ the templates in `_layouts/` and `_includes/`.
 ## Posts
 
 - [A timed-out SendMessageTimeout takes its message back: what Windows does with messages between threads, measured](2026-12-18-what-sendmessagetimeout-does-when-time-runs-out.md) (#846, #847, #857, #871)
+- [Which Windows controls kern their labels: DrawText or TextOut, control by control, and how comctl32 version 6 changed it](2026-12-18-which-windows-controls-kern-their-labels.md) (#866)
+- [A timed-out SendMessageTimeout takes its message back: what Windows does with messages between threads, measured](2026-12-18-what-sendmessagetimeout-does-when-time-runs-out.md) (#846, #847)
 - [One pixel left of the mirror: how Windows places text and bitmaps on an RTL device context](2026-12-18-one-pixel-left-of-the-mirror.md) (#828)
 - [What a low-level keyboard hook really sees of SendInput: an unfilled scan code, a Shift that will not turn right, and two key states that disagree](2026-12-18-what-a-low-level-hook-sees-of-sendinput.md) (#840)
 - [lstrcmpW("a", "B") is -1: how Windows' CompareString orders text](2026-12-18-how-comparestring-orders-text.md) (#700)
