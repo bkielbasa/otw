@@ -443,6 +443,22 @@ pub fn own_window_hung(ctx: &ApiContext, thread: u32) -> bool {
     beat.hung(thread, now())
 }
 
+/// Whether the window of this process that the keyboard goes to does not
+/// answer at `now` (#872): the foreground window `front` when it is this
+/// process's, else its active window, else its topmost visible top-level
+/// one that is not minimized. A process that shows no window has none
+/// to close.
+pub fn front_window_hung(shared: &crate::win32::SharedState, front: u32, now: u64) -> bool {
+    let gui = &shared.gui;
+    let window = [front, gui.active_hwnd]
+        .into_iter()
+        .filter(|&hwnd| hwnd != 0)
+        .find_map(|hwnd| gui.window(hwnd))
+        .filter(|w| w.visible)
+        .or_else(|| gui.windows.iter().rev().find(|w| (w.parent == 0 || w.style & crate::win32::user::WS_CHILD == 0) && w.visible && !w.minimized));
+    window.is_some_and(|w| shared.procs.heartbeat.hung(w.thread, now))
+}
+
 /// A call of this process: about once a second, it tells of itself.
 pub fn tick(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     {

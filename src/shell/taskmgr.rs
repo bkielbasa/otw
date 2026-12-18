@@ -886,6 +886,20 @@ impl Shell {
         self.show_not_responding(pid, &name);
     }
 
+    /// The user asked the window in front to close (Alt+F4) and its
+    /// process `pid` does not respond (#872): offer to close the program,
+    /// as a click on the window does, also after they chose to wait on
+    /// it (the key asks again, as Windows' stand-in window does). Whether
+    /// the question shows now.
+    pub fn close_not_responding(&mut self, pid: u32) -> bool {
+        if self.dialog.is_some() {
+            return false;
+        }
+        self.waited.retain(|&waited| waited != pid);
+        self.program_not_responding(pid);
+        matches!(self.dialog.as_ref().map(|d| &d.kind), Some(super::DialogKind::Hung(asked)) if *asked == pid)
+    }
+
     /// Programs answer again: they may be asked about once more.
     pub(super) fn forget_waits(&mut self) {
         if self.waited.is_empty() {

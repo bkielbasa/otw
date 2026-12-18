@@ -28,6 +28,14 @@ pub fn is_print_screen(scan: u8, extended: bool) -> bool {
     (scan == 0x37 && extended) || (scan == SYS_RQ && !extended)
 }
 
+/// Whether a key is Alt+F4 going down (Shift or not; not with Ctrl, and
+/// so not AltGr's): the window in front is asked to close. A program
+/// that responds hears the keys itself; for one that does not, the shell
+/// asks whether to close it (#872).
+pub fn is_close_window(scan: u8, extended: bool, released: bool, mods: Mods) -> bool {
+    scan == 0x3E && !extended && !released && mods.alt && !mods.ctrl
+}
+
 /// The lock keys' states (one for the whole session: every keyboard's
 /// lights show it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1068,6 +1076,21 @@ mod tests {
         // Win+Shift+S: S with Shift held.
         k.key(0x2A, false, false);
         assert_eq!(logo.key(&k, 0x1F, false, false), Logo::Shortcut(Key::Char('S')));
+    }
+
+    /// #872: Alt+F4 (and Alt+Shift+F4) going down asks the window in
+    /// front to close; F4 alone, its release, Ctrl+Alt+F4 (AltGr+F4) and
+    /// other keys with Alt do not.
+    #[test]
+    fn alt_f4_asks_the_window_in_front_to_close() {
+        let alt = Mods { alt: true, ..Mods::default() };
+        assert!(is_close_window(0x3E, false, false, alt));
+        assert!(is_close_window(0x3E, false, false, Mods { shift: true, ..alt }));
+        assert!(!is_close_window(0x3E, false, true, alt), "let go");
+        assert!(!is_close_window(0x3E, false, false, Mods::default()), "F4 alone");
+        assert!(!is_close_window(0x3E, false, false, Mods { ctrl: true, ..alt }), "Ctrl+Alt+F4, AltGr+F4");
+        assert!(!is_close_window(0x3D, false, false, alt), "Alt+F3");
+        assert!(!is_close_window(0x3E, true, false, alt), "an extended key");
     }
 
     #[test]

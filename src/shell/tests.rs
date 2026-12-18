@@ -2937,6 +2937,46 @@ fn a_program_that_does_not_respond_can_be_closed_or_waited_for() {
     assert!(crate::win32::kobj::exit_code(info.pid).is_some(), "ended at once");
 }
 
+/// #872: Alt+F4 on a window that does not respond asks the same question
+/// as a click on it (the desktop calls `close_not_responding` for the
+/// process with the keyboard); the question has the keyboard and is
+/// answered by key (Esc and W wait, C closes); the key asks again after
+/// "Wait", which a click does not; and it leaves another question that
+/// shows alone.
+#[test]
+fn alt_f4_on_a_program_that_does_not_respond_asks_to_close_it_or_wait() {
+    let mut f = fixture("not-responding-key");
+    let info = running("HANG.EXE", Token::legacy());
+    assert!(f.shell.close_not_responding(info.pid), "the question shows");
+    assert_eq!(f.shell.dialog_title(), Some("HANG.EXE - window"));
+    assert!(f.shell.dialog_button_rect("Close the program").is_some() && f.shell.dialog_button_rect("Wait").is_some());
+    assert!(f.shell.wants_keyboard(), "the next keys are the question's");
+    // Asked while it shows: nothing new.
+    assert!(!f.shell.close_not_responding(info.pid));
+    // W: wait.
+    press(&mut f.shell, Key::Char('w'));
+    assert!(f.shell.dialog_title().is_none());
+    assert_eq!(f.shell.waited, vec![info.pid]);
+    assert_eq!(crate::win32::kobj::exit_code(info.pid), None);
+    // A click does not ask again, the key does.
+    f.shell.program_not_responding(info.pid);
+    assert!(f.shell.dialog_title().is_none());
+    assert!(f.shell.close_not_responding(info.pid));
+    assert!(f.shell.waited.is_empty());
+    // Esc: wait, too.
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.dialog_title().is_none());
+    assert_eq!(crate::win32::kobj::exit_code(info.pid), None);
+    // C: the program is ended at once.
+    assert!(f.shell.close_not_responding(info.pid));
+    press(&mut f.shell, Key::Char('c'));
+    assert!(f.shell.dialog_title().is_none());
+    assert!(crate::win32::kobj::exit_code(info.pid).is_some(), "ended at once");
+    // A process that is no more: no question.
+    assert!(!f.shell.close_not_responding(0x7FFF_FFF0));
+    assert!(f.shell.dialog_title().is_none());
+}
+
 #[test]
 fn a_window_that_does_not_respond_is_washed_out_and_says_so() {
     let mut surface = Surface::new(400, 300, 24);

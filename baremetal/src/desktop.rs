@@ -2278,6 +2278,21 @@ impl Desktop {
             return true;
         }
         let to_program = self.has_programs() && !self.shell.wants_keyboard();
+        // Alt+F4 with a window in front that does not respond (#872): its
+        // program would never hear the keys, so the shell asks whether to
+        // close it, as for a click on the window. The program saw Alt go
+        // down: it comes up for it, with a key between so Alt alone does
+        // not open its menu bar once it answers again.
+        if to_program && crate::keymap::is_close_window(scan, extended, released, mods) {
+            if let Some(pid) = self.hung_in_front() {
+                if self.shell.close_not_responding(pid) {
+                    for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
+                        self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
+                    }
+                    return true;
+                }
+            }
+        }
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
         }
@@ -2433,6 +2448,22 @@ fn menu_program() -> Option<u64> {
 }
 
 impl Desktop {
+    /// The process with the keyboard, if its window in front does not
+    /// respond (#872): its lock busy for five seconds (#563), or the
+    /// window's thread stopped looking for messages.
+    fn hung_in_front(&self) -> Option<u32> {
+        let id = self.keyboard_program_id()?;
+        let now = otw_vm::win32::procs::now();
+        let front = otw_vm::win32::foreground::current().hwnd;
+        let running = RUNNING.lock().unwrap();
+        let r = running.0.iter().find(|r| r.id == id)?;
+        let hung = match look_state(r, Look::Input) {
+            Some(shared) => otw_vm::win32::procs::front_window_hung(&shared, front, now).then_some(shared.pid),
+            None => r.answering.unanswered().then_some(r.pid),
+        };
+        hung
+    }
+
     /// The process whose window at (x, y) does not respond, if it does
     /// not: one whose windows are drawn as they last were, its lock busy
     /// for five seconds (#563), or one that stopped looking for messages.

@@ -95,6 +95,53 @@ fn a_thread_that_stops_looking_for_messages_is_not_responding_after_five_seconds
     assert!(!beat.hung(0, 100 * HUNG_AFTER_US));
 }
 
+/// #872: the window Alt+F4 would close does not answer when its thread
+/// stopped looking for messages: the foreground window if it is the
+/// process's, else its active window, else its topmost visible one.
+#[test]
+fn the_window_with_the_keyboard_does_not_answer_when_its_thread_stopped_looking() {
+    let (ctx, _memory) = process(false, "C:\\HANG.EXE", "Hang");
+    let (first, beat) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let first = shared.gui.windows[0].hwnd;
+        // A second window, of a thread that goes on looking.
+        shared.gui.windows.push(GuestWindow { hwnd: first + 2, thread: 2, title: "Alive".into(), visible: true, ..GuestWindow::default() });
+        (first, shared.procs.heartbeat.clone())
+    };
+    let second = first + 2;
+    let at = 10 * HUNG_AFTER_US;
+    beat.pumped(1, at - HUNG_AFTER_US);
+    beat.pumped(2, at - 1);
+    let hung = |front: u32| front_window_hung(&ctx.shared.borrow(), front, at);
+    // The foreground window decides.
+    assert!(hung(first), "thread 1 stopped looking five seconds ago");
+    assert!(!hung(second), "thread 2 looks");
+    // Not this process's (or none): its active window.
+    ctx.shared.borrow_mut().gui.active_hwnd = first;
+    assert!(hung(0) && hung(0x7777_0000));
+    ctx.shared.borrow_mut().gui.active_hwnd = second;
+    assert!(!hung(0));
+    // No active window: the topmost visible one that is not minimized.
+    ctx.shared.borrow_mut().gui.active_hwnd = 0;
+    assert!(!hung(0), "the second window is on top");
+    ctx.shared.borrow_mut().gui.windows[1].minimized = true;
+    assert!(hung(0), "the first one is what shows");
+    // A thread waiting for a message answers.
+    beat.waits(1, at - HUNG_AFTER_US);
+    assert!(!hung(first));
+    // The process's lock kept from the desktop: nothing answers (#563).
+    beat.set_unanswered(true);
+    assert!(hung(first) && hung(second));
+    beat.set_unanswered(false);
+    // Nothing shown: nothing to close.
+    for window in ctx.shared.borrow_mut().gui.windows.iter_mut() {
+        window.visible = false;
+    }
+    beat.pumped(1, 0);
+    assert!(!hung(0));
+    ended(ctx.shared.borrow().pid);
+}
+
 /// #563: a process whose lock the desktop could not have for five
 /// seconds does not answer, whatever its threads last did: its windows,
 /// the process in Task Manager (and End task ends it at once rather than

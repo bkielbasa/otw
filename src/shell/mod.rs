@@ -4835,6 +4835,10 @@ impl Shell {
         if let Some(dialog) = &mut self.dialog {
             let choice = match (&mut dialog.kind, key) {
                 (DialogKind::Hung(_), Key::Enter | Key::Escape) => Some(DialogButton::Choice(1)),
+                // (Its buttons' underlined letters, #872: reached by key,
+                // it is answered by key.)
+                (DialogKind::Hung(_), Key::Char('c' | 'C')) => Some(DialogButton::Choice(0)),
+                (DialogKind::Hung(_), Key::Char('w' | 'W')) => Some(DialogButton::Choice(1)),
                 (DialogKind::Stopped, Key::Enter | Key::Escape) => Some(DialogButton::Choice(0)),
                 (_, Key::Enter) => Some(match dialog.kind {
                     DialogKind::Confirm(_) => DialogButton::Yes,
