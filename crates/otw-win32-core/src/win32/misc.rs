@@ -117,7 +117,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CoMarshalInterThreadInterfaceInStream" => 3,
         "EnumFontsW" | "EnumObjects" | "GetCharABCWidthsA" | "GetCharABCWidthsW" => 4,
         "ToAscii" => 5,
-        "ToUnicode" => 6,
+        "ToUnicode" | "ToAsciiEx" => 6,
         "ToUnicodeEx" => 7,
         "CoGetMarshalSizeMax" => 6,
         "ScrollDC" => 7,
@@ -785,43 +785,47 @@ pub fn dispatch(
             }
             1
         }
-        // (virtual key, scan code, key state, &char, flags): the character
-        // of a US keyboard.
-        "ToAscii" => {
-            let state = memory.read_bytes(args[2], 256).unwrap_or_else(|| vec![0; 256]);
-            match key_char(args[0] as u8, &state) {
-                Some(c) if c < 0x80 => {
-                    let _ = memory.write_bytes(args[3], &[c as u8, 0]);
-                    1
+        // (virtual key, scan code, key state, &char, flags[, layout]): the
+        // key's character in the program's layout (ToAsciiEx: the one
+        // given) as a byte of the system's ANSI code page, as Windows
+        // converts it; -1 for a dead key, its accent written, and the
+        // next key composed with it (#694).
+        "ToAscii" | "ToAsciiEx" => {
+            let Some(state) = (args[2] != 0).then(|| memory.read_bytes(args[2], 256)).flatten() else {
+                return Some(ApiOutcome::new(0, count));
+            };
+            let hkl = if name == "ToAsciiEx" && args[5] != 0 { args[5] } else { crate::win32::kbdapi::layout(ctx) };
+            let (units, result) = crate::win32::kbdapi::translate_for(ctx, hkl, args[0], args[1], &state, args[4]);
+            if !units.is_empty() && args[3] != 0 {
+                let mut bytes: Vec<u8> = units.iter().take(2).map(|&u| unicode::wide_to_ansi(&[u]).first().copied().unwrap_or(b'?')).collect();
+                if bytes.len() < 2 {
+                    bytes.push(0);
                 }
-                _ => 0,
+                let _ = memory.write_bytes(args[3], &bytes);
             }
+            result as u32
         }
         // (virtual key, scan code, key state, buffer, its length in
         // characters, flags[, layout]): Firefox asks each key's character
         // this way.
         // In the program's layout (ToUnicodeEx: the one given): -1 for a
-        // dead key, its accent written.
+        // dead key, its accent written; the next key composed with it.
         "ToUnicode" | "ToUnicodeEx" => {
-            let state = memory.read_bytes(args[2], 256).unwrap_or_else(|| vec![0; 256]);
-            let hkl = if name == "ToUnicodeEx" && args[6] != 0 { args[6] } else { crate::win32::kbdapi::layout(ctx) };
-            let (unit, result) = match crate::win32::kbdapi::key_char_in(hkl, args[0] as u8, &state) {
-                Some(Ok(c)) => (Some(c), 1),
-                Some(Err(accent)) => (Some(accent), u32::MAX),
-                None => (key_char(args[0] as u8, &state), 1),
+            let Some(state) = (args[2] != 0).then(|| memory.read_bytes(args[2], 256)).flatten() else {
+                return Some(ApiOutcome::new(0, count));
             };
-            match unit {
-                Some(c) if args[4] > 0 && args[3] != 0 => {
-                    let mut units = vec![c];
-                    if args[4] > 1 {
-                        units.push(0);
-                    }
-                    let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-                    let _ = memory.write_bytes(args[3], &bytes);
-                    result
-                }
-                _ => 0,
+            if args[4] == 0 || args[3] == 0 {
+                return Some(ApiOutcome::new(0, count));
             }
+            let hkl = if name == "ToUnicodeEx" && args[6] != 0 { args[6] } else { crate::win32::kbdapi::layout(ctx) };
+            let (mut units, result) = crate::win32::kbdapi::translate_for(ctx, hkl, args[0], args[1], &state, args[5]);
+            units.truncate(args[4] as usize);
+            if units.len() < args[4] as usize {
+                units.push(0);
+            }
+            let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+            let _ = memory.write_bytes(args[3], &bytes);
+            result as u32
         }
         "BroadcastSystemMessage" => 1,
         "CallMsgFilterW" => 0,
@@ -1541,6 +1545,33 @@ mod tests {
         assert_eq!(dispatch(&ctx, &mut memory, "ToUnicode", &[0x70, 0x3B, 0x100, 0x200, 4, 0]).unwrap().value, 0); // F1
         assert_eq!(dispatch(&ctx, &mut memory, "ToAscii", &[b'Q' as u32, 0x10, 0x100, 0x300, 0]).unwrap().value, 1);
         assert_eq!(memory.read_bytes(0x300, 1), Some(vec![b'Q']));
+    }
+
+    #[test]
+    fn to_ascii_ex_composes_dead_keys_in_the_layout_given() {
+        // #694: German ´ is dead (-1, the accent written), then E types
+        // é (0xE9 in the ANSI code page); flags bit 2 leaves the dead key
+        // where it was; no key state: nothing.
+        const GERMAN: u32 = 0x0407_0407;
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        assert_eq!(arg_count("ToAsciiEx"), Some(6));
+        let to_ascii = |memory: &mut Small, vk: u32, scan: u32, flags: u32| dispatch(&ctx, memory, "ToAsciiEx", &[vk, scan, 0x100, 0x300, flags, GERMAN]).unwrap().value as i32;
+        assert_eq!(to_ascii(&mut memory, 0xDD, 0x0D, 0), -1);
+        assert_eq!(memory.read_bytes(0x300, 1), Some(vec![0xB4]));
+        assert_eq!(to_ascii(&mut memory, 0x45, 0x12, 4), 1, "not changing the state: é");
+        assert_eq!(memory.read_bytes(0x300, 1), Some(vec![0xE9]));
+        assert_eq!(to_ascii(&mut memory, 0x58, 0x2D, 0), 2, "still waiting: ´ and x");
+        assert_eq!(memory.read_bytes(0x300, 2), Some(vec![0xB4, b'x']));
+        assert_eq!(to_ascii(&mut memory, 0x5A, 0x15, 0), 1);
+        assert_eq!(memory.read_bytes(0x300, 1), Some(vec![b'z']));
+        assert_eq!(to_ascii(&mut memory, 0xBA, 0x1A, 0), 1);
+        assert_eq!(memory.read_bytes(0x300, 1), Some(vec![0xFC]), "ü");
+        assert_eq!(dispatch(&ctx, &mut memory, "ToAsciiEx", &[0x0D, 0x1C, 0, 0x300, 0, GERMAN]).unwrap().value, 0, "no key state");
+        // ToUnicodeEx keeps the same dead key.
+        assert_eq!(dispatch(&ctx, &mut memory, "ToUnicodeEx", &[0xDD, 0x0D, 0x100, 0x200, 4, 0, GERMAN]).unwrap().value as i32, -1);
+        assert_eq!(dispatch(&ctx, &mut memory, "ToAsciiEx", &[0x41, 0x1E, 0x100, 0x300, 0, GERMAN]).unwrap().value, 1);
+        assert_eq!(memory.read_bytes(0x300, 1), Some(vec![0xE1]), "á");
     }
 
     #[test]

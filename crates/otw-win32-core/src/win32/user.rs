@@ -4542,7 +4542,13 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 (true, true) => WM_SYSKEYDOWN,
                 (false, true) => WM_SYSKEYUP,
             };
-            let mut lparam = key_lparam(vk);
+            // The scan code of the key where the program's layout has it
+            // (#694).
+            let hkl = match shared.gui.keyboard_layout {
+                0 => crate::win32::kbdlayout::current(),
+                hkl => hkl,
+            };
+            let mut lparam = crate::win32::kbdapi::key_lparam_in(hkl, vk);
             if alt {
                 lparam |= 1 << 29;
             }

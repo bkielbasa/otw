@@ -217,6 +217,213 @@ pub fn key_char_in(hkl: u32, vk: u8, state: &[u8]) -> Option<Result<u16, u16>> {
     })
 }
 
+/// The virtual keys of the main block, whose key (and character) is the
+/// layout's: the digits, the letters, Space and the OEM keys.
+fn main_block_vk(vk: u32) -> bool {
+    matches!(vk, 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE1 | 0xE2)
+}
+
+pub const MAPVK_VK_TO_VSC: u32 = 0;
+pub const MAPVK_VSC_TO_VK: u32 = 1;
+pub const MAPVK_VK_TO_CHAR: u32 = 2;
+pub const MAPVK_VSC_TO_VK_EX: u32 = 3;
+pub const MAPVK_VK_TO_VSC_EX: u32 = 4;
+
+/// `MapVirtualKeyEx(code, kind, hkl)` in the layout `hkl` (#694): a
+/// German Z is scan 0x15, a French A 0x10. The keys outside the main
+/// block are every layout's (US's table); left and right Shift, Ctrl and
+/// Alt are told apart by the _EX kinds, and MAPVK_VK_TO_VSC_EX gives the
+/// right Ctrl and Alt (and the logo keys, keypad /) their 0xE0 prefix, as
+/// Windows does (the arrows' scan has none there: their VK is the
+/// keypad's key's too).
+pub fn map_virtual_key(hkl: u32, code: u32, kind: u32) -> u32 {
+    let layout = kbdlayout::of(hkl);
+    match kind {
+        MAPVK_VK_TO_VSC | MAPVK_VK_TO_VSC_EX => vk_to_scan(layout, code, kind == MAPVK_VK_TO_VSC_EX),
+        MAPVK_VSC_TO_VK | MAPVK_VSC_TO_VK_EX => scan_to_vk(layout, code, kind == MAPVK_VSC_TO_VK_EX),
+        MAPVK_VK_TO_CHAR => vk_to_char(layout, code),
+        _ => 0,
+    }
+}
+
+fn vk_to_scan(layout: &kbdlayout::Layout, vk: u32, ex: bool) -> u32 {
+    if vk > 0xFF {
+        return 0;
+    }
+    if main_block_vk(vk) {
+        return layout.scan_of(vk).map_or(0, u32::from);
+    }
+    let (scan, extended) = match vk {
+        0x10 | 0xA0 => (0x2A, false),
+        0xA1 => (0x36, false),
+        0x11 | 0xA2 => (0x1D, false),
+        0xA3 => (0x1D, true),
+        0x12 | 0xA4 => (0x38, false),
+        0xA5 => (0x38, true),
+        0x13 if ex => return 0xE11D,
+        0x2C => (0x54, false),
+        0x5B..=0x5D => (vk, true),
+        0x6A => (0x37, false),
+        0x6E => (0x53, false),
+        0x6F => (0x35, true),
+        0x90 => (0x45, false),
+        0x91 => (0x46, false),
+        _ => (crate::win32::xp_user::scan_of(vk), false),
+    };
+    if ex && extended {
+        0xE000 | scan
+    } else {
+        scan
+    }
+}
+
+fn scan_to_vk(layout: &kbdlayout::Layout, code: u32, ex: bool) -> u32 {
+    let prefix = code >> 8;
+    let scan = code & 0xFF;
+    let vk = match prefix {
+        0 => match scan {
+            0x2A => 0xA0,
+            0x36 => 0xA1,
+            0x1D => 0xA2,
+            0x38 => 0xA4,
+            0x37 => 0x6A,
+            0x45 => 0x90,
+            0x46 => 0x91,
+            0x4C => 0x0C,
+            _ => layout.virtual_key(scan as u8).unwrap_or_else(|| crate::win32::xp_user::vk_of(scan)),
+        },
+        0xE0 => match scan {
+            0x1D => 0xA3,
+            0x38 => 0xA5,
+            0x1C => 0x0D,
+            0x35 => 0x6F,
+            0x37 => 0x2C,
+            0x46 => 0x03,
+            0x5B..=0x5D => scan,
+            0x47..=0x53 if scan != 0x4A && scan != 0x4C && scan != 0x4E => crate::win32::xp_user::vk_of(scan),
+            _ => 0,
+        },
+        _ if code == 0xE11D => 0x13,
+        _ => 0,
+    };
+    if ex {
+        return vk;
+    }
+    match vk {
+        0xA0 | 0xA1 => 0x10,
+        0xA2 | 0xA3 => 0x11,
+        0xA4 | 0xA5 => 0x12,
+        _ => vk,
+    }
+}
+
+/// MAPVK_VK_TO_CHAR: what the key types alone (a letter's capital, as
+/// Windows has always answered), a dead key's accent with the top bit set.
+fn vk_to_char(layout: &kbdlayout::Layout, vk: u32) -> u32 {
+    if (0x41..=0x5A).contains(&vk) {
+        return vk;
+    }
+    if main_block_vk(vk) {
+        return match layout.scan_of(vk).and_then(|scan| layout.typed(scan, kbdlayout::Level::default())) {
+            Some(kbdlayout::Typed::Char(c)) => c as u32,
+            Some(kbdlayout::Typed::Dead(c)) => c as u32 | 0x8000_0000,
+            None => 0,
+        };
+    }
+    match vk {
+        0x03 | 0x08 | 0x09 | 0x0D | 0x1B => vk,
+        0x60..=0x69 => u32::from(b'0') + vk - 0x60,
+        0x6A => u32::from(b'*'),
+        0x6B => u32::from(b'+'),
+        0x6D => u32::from(b'-'),
+        0x6E => u32::from(b'.'),
+        0x6F => u32::from(b'/'),
+        _ => 0,
+    }
+}
+
+/// `GetKeyNameText`'s name of a main-block key in `hkl` (lParam as a key
+/// message has it): the character it types alone (Windows' layouts name
+/// only the keys that type none); None for the others (and Space), whose
+/// names are every layout's.
+pub fn key_name_in(hkl: u32, lparam: u32) -> Option<String> {
+    let scan = (lparam >> 16 & 0xFF) as u8;
+    if lparam & 1 << 24 != 0 || scan == 0x39 {
+        return None;
+    }
+    let layout = kbdlayout::of(hkl);
+    let vk = layout.virtual_key(scan)?;
+    let c = char::from_u32(vk_to_char(layout, vk) & 0xFFFF).filter(|&c| c != '\0')?;
+    Some(c.to_string())
+}
+
+/// A key message's lParam for `vk` in the layout `hkl` (#694): the key's
+/// scan code is where the layout has the key (a German Z: 0x15).
+pub fn key_lparam_in(hkl: u32, vk: u32) -> u32 {
+    let lparam = crate::win32::user::key_lparam(vk);
+    if !main_block_vk(vk) {
+        return lparam;
+    }
+    match kbdlayout::of(hkl).scan_of(vk) {
+        Some(scan) => lparam & !0x00FF_0000 | u32::from(scan) << 16,
+        None => lparam,
+    }
+}
+
+/// `ToUnicodeEx`'s answer (and ToAscii's before its code page): the
+/// characters key `vk` types with `state` in `hkl`, the program's pending
+/// dead key (`pending`, 0 for none) taken into account and kept, as
+/// Windows keeps it for a thread: a dead key writes its accent, waits and
+/// gives -1; the next key's letter comes accented (1), or, when the two do
+/// not compose, both come (2); a key that types nothing (Shift) leaves it
+/// waiting. A key release (bit 15 of `scan`) types nothing.
+pub fn translate(hkl: u32, vk: u32, scan: u32, state: &[u8], pending: &mut u16) -> (Vec<u16>, i32) {
+    if scan & 0x8000 != 0 {
+        return (Vec::new(), 0);
+    }
+    let layout = kbdlayout::of(hkl);
+    let down = |key: usize| state.get(key).is_some_and(|b| b & 0x80 != 0);
+    let (ctrl, alt) = (down(0x11), down(0x12));
+    let vk = vk as u8;
+    let layouts_key = layout.scan_of(u32::from(vk)).is_some() && (!(ctrl || alt) || (ctrl && alt && layout.altgr));
+    let typed = match key_char_in(hkl, vk, state) {
+        Some(typed) => Some(typed),
+        None if !layouts_key => crate::win32::misc::key_char(vk, state).map(Ok),
+        None => None,
+    };
+    let Some(typed) = typed else {
+        return (Vec::new(), 0);
+    };
+    let accent = core::mem::take(pending);
+    match (accent, typed) {
+        (0, Ok(c)) => (vec![c], 1),
+        (0, Err(dead)) => {
+            *pending = dead;
+            (vec![dead], -1)
+        }
+        (accent, Ok(c)) => {
+            let composed = char::from_u32(u32::from(accent)).zip(char::from_u32(u32::from(c))).and_then(|(a, b)| kbdlayout::compose(a, b));
+            match composed {
+                Some(one) if (one as u32) <= 0xFFFF => (vec![one as u16], 1),
+                _ => (vec![accent, c], 2),
+            }
+        }
+        (accent, Err(dead)) => (vec![accent, dead], 2),
+    }
+}
+
+/// `translate` for the program: its pending dead key is kept between
+/// calls, unless `flags` has bit 2 (Windows 10's "keyboard state is not
+/// changed").
+pub fn translate_for(ctx: &ApiContext, hkl: u32, vk: u32, scan: u32, state: &[u8], flags: u32) -> (Vec<u16>, i32) {
+    let mut pending = ctx.shared.borrow().gui.dead_key;
+    let answer = translate(hkl, vk, scan, state, &mut pending);
+    if flags & 4 == 0 {
+        ctx.shared.borrow_mut().gui.dead_key = pending;
+    }
+    answer
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -252,6 +459,125 @@ mod tests {
         state[0x12] = 0;
         assert_eq!(key_char_in(FRENCH.hkl(), 0xDD, &state), Some(Err('^' as u16)), "the dead circumflex");
         assert_eq!(key_char_in(kbdlayout::HKL_US, 0x70, &state), None, "F1: not the main block's");
+    }
+
+    #[test]
+    fn map_virtual_key_follows_the_layout() {
+        // #694: Windows' answers (MapVirtualKeyEx; the _EX kinds as
+        // Wine's tests check them on Windows).
+        let (de, fr, pl, us) = (GERMAN.hkl(), FRENCH.hkl(), POLISH.hkl(), kbdlayout::HKL_US);
+        assert_eq!(map_virtual_key(de, 0x5A, MAPVK_VK_TO_VSC), 0x15, "a German Z is where US has Y");
+        assert_eq!(map_virtual_key(de, 0x59, MAPVK_VK_TO_VSC), 0x2C);
+        assert_eq!(map_virtual_key(us, 0x5A, MAPVK_VK_TO_VSC), 0x2C);
+        assert_eq!(map_virtual_key(de, 0x15, MAPVK_VSC_TO_VK), 0x5A);
+        assert_eq!(map_virtual_key(de, 0x2C, MAPVK_VSC_TO_VK), 0x59);
+        assert_eq!(map_virtual_key(de, 0x1A, MAPVK_VSC_TO_VK), 0xBA, "ü is VK_OEM_1");
+        assert_eq!(map_virtual_key(de, 0xBA, MAPVK_VK_TO_VSC), 0x1A);
+        assert_eq!(map_virtual_key(fr, 0x41, MAPVK_VK_TO_VSC), 0x10, "a French A is where US has Q");
+        assert_eq!(map_virtual_key(fr, 0x10, MAPVK_VSC_TO_VK), 0x41);
+        assert_eq!(map_virtual_key(fr, 0x32, MAPVK_VSC_TO_VK), 0xBC, "the comma where US has M");
+        assert_eq!(map_virtual_key(pl, 0x5A, MAPVK_VK_TO_VSC), 0x2C, "Polish (Programmers) is QWERTY");
+        // Keys outside the main block are every layout's.
+        assert_eq!(map_virtual_key(de, 0x70, MAPVK_VK_TO_VSC), 0x3B);
+        assert_eq!(map_virtual_key(de, 0x0D, MAPVK_VK_TO_VSC), 0x1C);
+        assert_eq!(map_virtual_key(de, 0x26, MAPVK_VK_TO_VSC_EX), 0x48, "an arrow: no prefix");
+        // Left and right.
+        assert_eq!(map_virtual_key(de, 0x2A, MAPVK_VSC_TO_VK), 0x10);
+        assert_eq!(map_virtual_key(de, 0x36, MAPVK_VSC_TO_VK), 0x10);
+        assert_eq!(map_virtual_key(de, 0x2A, MAPVK_VSC_TO_VK_EX), 0xA0);
+        assert_eq!(map_virtual_key(de, 0x36, MAPVK_VSC_TO_VK_EX), 0xA1);
+        assert_eq!(map_virtual_key(de, 0x1D, MAPVK_VSC_TO_VK_EX), 0xA2);
+        assert_eq!(map_virtual_key(de, 0xE01D, MAPVK_VSC_TO_VK_EX), 0xA3);
+        assert_eq!(map_virtual_key(de, 0xE01D, MAPVK_VSC_TO_VK), 0x11);
+        assert_eq!(map_virtual_key(de, 0x37, MAPVK_VSC_TO_VK_EX), 0x6A);
+        assert_eq!(map_virtual_key(de, 0xE037, MAPVK_VSC_TO_VK_EX), 0x2C);
+        assert_eq!(map_virtual_key(de, 0x45, MAPVK_VSC_TO_VK_EX), 0x90);
+        assert_eq!(map_virtual_key(de, 0x46, MAPVK_VSC_TO_VK_EX), 0x91);
+        assert_eq!(map_virtual_key(de, 0x4B, MAPVK_VSC_TO_VK), 0x25, "the arrow, not the keypad's 4");
+        assert_eq!(map_virtual_key(de, 0x011D, MAPVK_VSC_TO_VK_EX), 0);
+        assert_eq!(map_virtual_key(de, 0xA3, MAPVK_VK_TO_VSC), 0x1D);
+        assert_eq!(map_virtual_key(de, 0xA3, MAPVK_VK_TO_VSC_EX), 0xE01D);
+        assert_eq!(map_virtual_key(de, 0xA5, MAPVK_VK_TO_VSC_EX), 0xE038);
+        assert_eq!(map_virtual_key(de, 0xA1, MAPVK_VK_TO_VSC_EX), 0x36);
+        assert_eq!(map_virtual_key(de, 0x10, MAPVK_VK_TO_VSC), 0x2A);
+        assert_eq!(map_virtual_key(de, 0x6A, MAPVK_VK_TO_VSC_EX), 0x37);
+        assert_eq!(map_virtual_key(de, 0x90, MAPVK_VK_TO_VSC_EX), 0x45);
+        assert_eq!(map_virtual_key(de, 0x91, MAPVK_VK_TO_VSC_EX), 0x46);
+        assert_eq!(map_virtual_key(de, 0x2C, MAPVK_VK_TO_VSC_EX), 0x54);
+    }
+
+    #[test]
+    fn map_virtual_key_to_char_is_the_unshifted_character_and_marks_dead_keys() {
+        let (de, fr) = (GERMAN.hkl(), FRENCH.hkl());
+        assert_eq!(map_virtual_key(de, 0x41, MAPVK_VK_TO_CHAR), 'A' as u32, "letters: the capital");
+        assert_eq!(map_virtual_key(de, 0xBA, MAPVK_VK_TO_CHAR), 'ü' as u32, "VK_OEM_1 is ü, unshifted");
+        assert_eq!(map_virtual_key(de, 0xDB, MAPVK_VK_TO_CHAR), 'ß' as u32);
+        assert_eq!(map_virtual_key(de, 0xDD, MAPVK_VK_TO_CHAR), 0x8000_0000 | '´' as u32, "a dead key: the top bit");
+        assert_eq!(map_virtual_key(de, 0xDC, MAPVK_VK_TO_CHAR), 0x8000_0000 | '^' as u32);
+        assert_eq!(map_virtual_key(de, 0x32, MAPVK_VK_TO_CHAR), '2' as u32);
+        assert_eq!(map_virtual_key(fr, 0x32, MAPVK_VK_TO_CHAR), 'é' as u32, "French 2 types é alone");
+        assert_eq!(map_virtual_key(fr, 0xDD, MAPVK_VK_TO_CHAR), 0x8000_0000 | '^' as u32);
+        assert_eq!(map_virtual_key(kbdlayout::HKL_US, 0xBA, MAPVK_VK_TO_CHAR), ';' as u32);
+        assert_eq!(map_virtual_key(de, 0x0D, MAPVK_VK_TO_CHAR), 0x0D);
+        assert_eq!(map_virtual_key(de, 0x20, MAPVK_VK_TO_CHAR), 0x20);
+        assert_eq!(map_virtual_key(de, 0x63, MAPVK_VK_TO_CHAR), '3' as u32);
+        assert_eq!(map_virtual_key(de, 0x70, MAPVK_VK_TO_CHAR), 0, "F1 types nothing");
+    }
+
+    #[test]
+    fn key_names_and_key_messages_scan_codes_follow_the_layout() {
+        let de = GERMAN.hkl();
+        assert_eq!(key_name_in(de, 0x1A << 16), Some("ü".into()));
+        assert_eq!(key_name_in(de, 0x15 << 16), Some("Z".into()));
+        assert_eq!(key_name_in(de, 0x0D << 16), Some("´".into()), "a dead key: its accent");
+        assert_eq!(key_name_in(kbdlayout::HKL_US, 0x27 << 16), Some(";".into()));
+        assert_eq!(key_name_in(de, 0x39 << 16), None, "Space: every layout's name");
+        assert_eq!(key_name_in(de, 0x3B << 16), None, "F1");
+        assert_eq!(key_name_in(de, 0x1C << 16 | 1 << 24), None, "extended");
+        // WM_KEYDOWN's lParam: the key's scan code in the layout.
+        assert_eq!(key_lparam_in(de, 0x5A) >> 16 & 0xFF, 0x15);
+        assert_eq!(key_lparam_in(kbdlayout::HKL_US, 0x5A) >> 16 & 0xFF, 0x2C);
+        assert_eq!(key_lparam_in(FRENCH.hkl(), 0x41) >> 16 & 0xFF, 0x10);
+        assert_eq!(key_lparam_in(de, 0xBA), 0x001A_0001);
+        assert_eq!(key_lparam_in(de, 0x25), crate::win32::user::key_lparam(0x25), "an arrow: as before, extended");
+    }
+
+    #[test]
+    fn a_dead_key_waits_and_composes_with_the_next() {
+        let de = GERMAN.hkl();
+        let plain = [0u8; 256];
+        let mut shift = [0u8; 256];
+        shift[0x10] = 0x80;
+        let mut pending = 0;
+        // ´ then e: é.
+        assert_eq!(translate(de, 0xDD, 0x0D, &plain, &mut pending), (vec!['´' as u16], -1));
+        assert_eq!(pending, '´' as u16);
+        assert_eq!(translate(de, 0x45, 0x12, &plain, &mut pending), (vec!['é' as u16], 1));
+        assert_eq!(pending, 0);
+        // Shift alone keeps it waiting; then Shift+E: É.
+        translate(de, 0xDD, 0x0D, &plain, &mut pending);
+        assert_eq!(translate(de, 0x10, 0x2A, &shift, &mut pending), (vec![], 0));
+        assert_eq!(translate(de, 0x45, 0x12, &shift, &mut pending), (vec!['É' as u16], 1));
+        // ´ then x: both.
+        translate(de, 0xDD, 0x0D, &plain, &mut pending);
+        assert_eq!(translate(de, 0x58, 0x2D, &plain, &mut pending), (vec!['´' as u16, 'x' as u16], 2));
+        // ^ then Space: the accent alone.
+        translate(de, 0xDC, 0x29, &plain, &mut pending);
+        assert_eq!(translate(de, 0x20, 0x39, &plain, &mut pending), (vec!['^' as u16], 1));
+        // ^ twice: both.
+        translate(de, 0xDC, 0x29, &plain, &mut pending);
+        assert_eq!(translate(de, 0xDC, 0x29, &plain, &mut pending), (vec!['^' as u16, '^' as u16], 2));
+        assert_eq!(pending, 0);
+        // A release types nothing and changes nothing.
+        assert_eq!(translate(de, 0x45, 0x8012, &plain, &mut pending), (vec![], 0));
+        // Ctrl+Z: Z's control character, where German has Z.
+        let mut ctrl = [0u8; 256];
+        ctrl[0x11] = 0x80;
+        assert_eq!(translate(de, 0x5A, 0x15, &ctrl, &mut pending), (vec![0x1A], 1));
+        // A key the layout types nothing with (French Shift+²) is not US's.
+        assert_eq!(translate(FRENCH.hkl(), 0xDE, 0x29, &shift, &mut pending), (vec![], 0));
+        // Keys outside the main block: as before.
+        assert_eq!(translate(de, 0x0D, 0x1C, &plain, &mut pending), (vec![0x0D], 1));
     }
 
     #[test]

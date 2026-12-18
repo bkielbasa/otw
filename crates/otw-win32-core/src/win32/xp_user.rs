@@ -162,7 +162,7 @@ pub(crate) fn scan_of(vk: u32) -> u32 {
     }
 }
 
-fn vk_of(scan: u32) -> u32 {
+pub(crate) fn vk_of(scan: u32) -> u32 {
     if let Some(i) = DIGIT_SCANS.iter().position(|&s| s == scan) {
         return 0x30 + i as u32;
     }
@@ -900,28 +900,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(1)
         }
-        "MapVirtualKeyA" | "MapVirtualKeyW" | "MapVirtualKeyExW" | "MapVirtualKeyExA" => ok(match args[1] {
-            0 => scan_of(args[0]),
-            1 | 3 => vk_of(args[0]),
-            2 => match args[0] {
-                0x30..=0x39 | 0x41..=0x5A | 0x20 => args[0],
-                0x0D => 0x0D,
-                0x08 => 0x08,
-                0x09 => 0x09,
-                0x1B => 0x1B,
-                0xBA..=0xDE => KEYS.iter().find(|k| k.0 == args[0]).and_then(|k| k.2.bytes().next()).unwrap_or(0) as u32,
-                _ => 0,
-            },
-            _ => 0,
-        }),
+        // (code, kind[, layout]): in the program's layout, or the one
+        // given (#694).
+        "MapVirtualKeyA" | "MapVirtualKeyW" | "MapVirtualKeyExW" | "MapVirtualKeyExA" => {
+            let hkl = if name.starts_with("MapVirtualKeyEx") && args[2] != 0 { args[2] } else { crate::win32::kbdapi::layout(ctx) };
+            ok(crate::win32::kbdapi::map_virtual_key(hkl, args[0], args[1]))
+        }
         "GetKeyNameTextW" | "GetKeyNameTextA" => {
-            let text = key_name((args[0] >> 16) & 0xFF, args[0] & 0x0100_0000 != 0);
-            let n = text.len().min(args[2].saturating_sub(1) as usize);
+            let text = crate::win32::kbdapi::key_name_in(crate::win32::kbdapi::layout(ctx), args[0]).unwrap_or_else(|| key_name((args[0] >> 16) & 0xFF, args[0] & 0x0100_0000 != 0));
+            // A German "ü": one character, in the ANSI code page for the A
+            // version (#694).
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let n = units.len().min(args[2].saturating_sub(1) as usize);
             if name.ends_with('W') {
-                let units: Vec<u16> = text[..n].encode_utf16().collect();
-                unicode::write_wide(memory, args[1], &units, true);
+                unicode::write_wide(memory, args[1], &units[..n], true);
             } else {
-                let _ = memory.write_bytes(args[1], &[&text.as_bytes()[..n], b"\0"].concat());
+                let _ = memory.write_bytes(args[1], &[unicode::wide_to_ansi(&units[..n]).as_slice(), b"\0"].concat());
             }
             ok(n as u32)
         }
@@ -1398,6 +1392,23 @@ mod tests {
                 assert_eq!(scan_of(vk), scan);
             }
         }
+    }
+
+    #[test]
+    fn map_virtual_key_and_key_names_are_the_programs_layouts() {
+        // #694: a program in German (KBDLANG's checks 28-29).
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        ctx.shared.borrow_mut().gui.keyboard_layout = 0x0407_0407;
+        assert_eq!(dispatch(&ctx, &mut memory, "MapVirtualKeyA", &[0x5A, 0]).unwrap().value, 0x15);
+        assert_eq!(dispatch(&ctx, &mut memory, "MapVirtualKeyExW", &[0x5A, 0, 0x0409_0409]).unwrap().value, 0x2C, "the layout given");
+        assert_eq!(dispatch(&ctx, &mut memory, "MapVirtualKeyExW", &[0x5A, 0, 0]).unwrap().value, 0x15, "none given: the program's");
+        assert_eq!(dispatch(&ctx, &mut memory, "GetKeyNameTextA", &[0x1A << 16, 0x4000, 16]).unwrap().value, 1);
+        assert_eq!(memory.read_bytes(0x4000, 2), Some(vec![0xFC, 0]), "ü, one ANSI byte");
+        assert_eq!(dispatch(&ctx, &mut memory, "GetKeyNameTextW", &[0x1A << 16, 0x4000, 16]).unwrap().value, 1);
+        assert_eq!(memory.read_bytes(0x4000, 4), Some(vec![0xFC, 0, 0, 0]));
+        assert_eq!(dispatch(&ctx, &mut memory, "GetKeyNameTextA", &[0x3B << 16, 0x4000, 16]).unwrap().value, 2);
+        assert_eq!(memory.read_bytes(0x4000, 3), Some(b"F1\0".to_vec()));
     }
 
     #[test]

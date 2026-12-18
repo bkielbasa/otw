@@ -1027,6 +1027,10 @@ pub struct GuiState {
     /// The program's keyboard layout (an HKL; 0: the system's), as it
     /// took it (`kbdapi`).
     pub keyboard_layout: u32,
+    /// The accent of a dead key `ToUnicode`/`ToAscii` was last given,
+    /// waiting for the next key (0: none), as Windows keeps it for a
+    /// thread (#694).
+    pub dead_key: u16,
     /// The windows' geometry as last published for other processes
     /// (`embed::publish`).
     pub published: Vec<(u32, embed::Geometry)>,
@@ -1107,6 +1111,7 @@ impl Default for GuiState {
             script_lent: false,
             alt_alone: false,
             keyboard_layout: 0,
+            dead_key: 0,
             published: Vec::new(),
         }
     }
