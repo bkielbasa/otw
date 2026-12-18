@@ -15527,6 +15527,36 @@ mod tests {
         assert_eq!(key_lparam(0x53) >> 16 & 0xFF, crate::win32::xp_user::scan_of(0x53));
     }
 
+    /// #134, #135: the Visual C++ redistributable's window is driven by
+    /// keys alone, Alt+A, Alt+I, Alt+C. A letter typed while Alt is held
+    /// is a system key: WM_SYSKEYDOWN with Alt's context bit, and its
+    /// character waits for TranslateMessage as WM_SYSCHAR (what
+    /// IsDialogMessage looks a mnemonic up by), not WM_CHAR.
+    #[test]
+    fn a_letter_typed_under_alt_is_a_system_key_and_its_character_wm_syschar() {
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        for (vk, down, ch) in [(0x12, true, None), (0x41, true, Some('a' as u32)), (0x41, false, None), (0x12, false, None), (0x41, true, Some('a' as u32))] {
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch, origin: None, given: None });
+        }
+        let mut seen = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_SYSKEYUP, true, false) {
+            if !matches!(m.message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP) {
+                continue;
+            }
+            seen.push((m.message, m.wparam, m.lparam));
+        }
+        // Alt, then the letter with Alt's context bit (29) and its scan
+        // code; once Alt is up again the letter is an ordinary key.
+        assert_eq!(seen.len(), 5, "{seen:x?}");
+        assert_eq!(seen[..2], [(WM_SYSKEYDOWN, 0x12, 0x2038_0001), (WM_SYSKEYDOWN, 0x41, 0x201E_0001)]);
+        assert_eq!((seen[2].0, seen[2].1), (WM_SYSKEYUP, 0x41));
+        assert_eq!(seen[4], (WM_KEYDOWN, 0x41, 0x001E_0001));
+        let chars: Vec<(u32, u32, u32)> = ctx.shared.borrow().gui.pending_chars.iter().map(|m| (m.message, m.wparam, m.lparam)).collect();
+        assert_eq!(chars, [(WM_SYSCHAR, 'a' as u32, 0x201E_0001), (WM_CHAR, 'a' as u32, 0x001E_0001)]);
+    }
+
     /// #830: the keyboard's (and SendInput's) left and right Shift, Ctrl
     /// and Alt come with their side; the key message has VK_SHIFT,
     /// VK_CONTROL or VK_MENU with the side in its lParam (the right
