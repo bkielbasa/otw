@@ -851,7 +851,7 @@ class UnicodeForm : Form
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref TBBUTTONINFO lparam);
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, ref REBARBANDINFO lparam);
-    const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, CCS_NORESIZE = 0x4, CCS_NOPARENTALIGN = 0x8, CCS_NODIVIDER = 0x40;
+    const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, CCS_NORESIZE = 0x4, CCS_NOPARENTALIGN = 0x8, CCS_NODIVIDER = 0x40, RBS_VARHEIGHT = 0x200, RBS_BANDBORDERS = 0x400;
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
     [DllImport("user32.dll")]
@@ -905,7 +905,7 @@ class UnicodeForm : Form
         Text = "OTW Unicode " + Text1;
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(640, 420);
+        ClientSize = new Size(640, 456);
         strip.Items.Add(new ToolStripButton(Text1) { DisplayStyle = ToolStripItemDisplayStyle.Text, ToolTipText = Text2 });
         status.Items.Add(new ToolStripStatusLabel(Text1));
         tree.Location = new Point(10, 40);
@@ -928,7 +928,7 @@ class UnicodeForm : Form
         statusHost.Location = new Point(10, 210);
         statusHost.Size = new Size(620, 60);
         toolHost.Location = new Point(10, 280);
-        toolHost.Size = new Size(620, 96);
+        toolHost.Size = new Size(620, 132);
         toolHost.BackColor = ToolHostColour;
         Controls.AddRange(new Control[] { strip, status, tree, details, date, statusHost, toolHost });
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
@@ -961,8 +961,10 @@ class UnicodeForm : Form
             Marshal.FreeHGlobal(text);
             // #769: the second button marked (TB_MARKBUTTON).
             Program.Log($"tmark {(int)SendMessage(rawTools, 0x406, (IntPtr)702, (IntPtr)1)} {(int)SendMessage(rawTools, 0x40E, (IntPtr)702, IntPtr.Zero)}");
-            // A raw rebar with one band named in Unicode.
-            rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 0, 50, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
+            // A raw rebar with one band named in Unicode. #790: etched
+            // lines between its bands and rows (RBS_BANDBORDERS), rows of
+            // their own heights (RBS_VARHEIGHT).
+            rawRebar = CreateWindowEx(0, "ReBarWindow32", "", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | RBS_VARHEIGHT | RBS_BANDBORDERS, 0, 50, 620, 30, toolHost.Handle, (IntPtr)602, IntPtr.Zero, IntPtr.Zero);
             // #779: unthemed, so that its bands' colours show (a themed
             // rebar draws the theme's background instead).
             SetWindowTheme(rawRebar, "", "");
@@ -992,6 +994,12 @@ class UnicodeForm : Form
             for (int i = 0; i < 64; i++) tiles[i] = ((i % 8) + (i / 8)) % 2 == 0 ? 0xFF0000 : 0x0000FF;
             var bitmapBand = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x1 | 0x20 | 0x80 | 0x100, fStyle = 0x2 | 0x20, hbmBack = CreateBitmap(8, 8, 1, 32, tiles), cxMinChild = 60, cyMinChild = 24, wID = 3 }; // RBBIM_BACKGROUND; RBBS_FIXEDBMP
             SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref bitmapBand);
+            // #790: a fourth band on a row of its own (RBBS_BREAK), fixed
+            // but with a gripper (RBBS_GRIPPERALWAYS), labelled.
+            var rowText = Marshal.StringToHGlobalUni("Wiersz 2");
+            var rowBand = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x1 | 0x4 | 0x20 | 0x100, fStyle = 0x1 | 0x2 | 0x80, lpText = rowText, cxMinChild = 0, cyMinChild = 20, wID = 4 }; // RBBS_BREAK | RBBS_FIXEDSIZE | RBBS_GRIPPERALWAYS
+            SendMessage(rawRebar, 0x40A, (IntPtr)(-1), ref rowBand);
+            Marshal.FreeHGlobal(rowText);
             Report();
         };
     }
@@ -1082,7 +1090,9 @@ class UnicodeForm : Form
         // where they are on the screen (RB_GETRECT), the band's toolbar's
         // button (TB_GETITEMRECT).
         GetWindowRect(rawRebar, out var bar);
-        for (int i = 0; i < 3; i++)
+        // #790: its rows (RB_GETROWCOUNT).
+        Program.Log($"rrows {(int)SendMessage(rawRebar, 0x40D, IntPtr.Zero, IntPtr.Zero)}");
+        for (int i = 0; i < 4; i++)
         {
             var colours = new REBARBANDINFO { cbSize = (uint)Marshal.SizeOf<REBARBANDINFO>(), fMask = 0x2 };
             SendMessage(rawRebar, 0x41C, (IntPtr)i, ref colours);

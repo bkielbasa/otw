@@ -7,7 +7,8 @@
 //! reports any that changed. The raw toolbar and rebar are given Segoe
 //! UI 14 with WM_SETFONT and measure their labels in it (#750). The rebar
 //! draws its bands' colours and bitmap round a flat toolbar in one (#779,
-//! #780). Its own process: the test sets the OTW_*
+//! #780), in two rows with etched lines between its bands and rows
+//! (RBS_BANDBORDERS, #790). Its own process: the test sets the OTW_*
 //! variables the runner reads.
 //!
 //! The program is built, not kept in the repository (see
@@ -211,6 +212,20 @@ fn a_winforms_programs_common_controls_keep_unicode_text() {
     assert!(band > 400, "and round the toolbar ({band} pixels)\n{report}");
     let (red, blue) = (colour(band2[0], band2[2], band2[1], band2[3], 0xFF0000), colour(band2[0], band2[2], band2[1], band2[3], 0x0000FF));
     assert!(red > 200 && blue > 200, "the third band's bitmap ({red} red, {blue} blue pixels)\n{report}");
+    // #790: the rebar has RBS_BANDBORDERS and RBS_VARHEIGHT, and its
+    // fourth band starts a second row (RBBS_BREAK): 2 pixels between the
+    // bands and between the rows, an etched line in each (the shadow,
+    // then the highlight); the second row its own height.
+    let band3 = value("rband3");
+    assert!(report.lines().any(|l| l == "rrows 2"), "two rows\n{report}");
+    assert_eq!((band1[0] - band0[2], band2[0] - band1[2], band3[1] - band0[3]), (2, 2, 2), "2 pixels between bands and rows\n{report}");
+    assert_eq!(band3[0], band0[0], "the second row from the bar's left\n{report}");
+    let at = |x: i32, y: i32| before[(y * width + x) as usize];
+    let mid = (band0[1] + band0[3]) / 2;
+    assert_eq!([at(band1[0] - 2, mid), at(band1[0] - 1, mid)], [0xA0A0A0, 0xFFFFFF], "the line between the first bands\n{report}");
+    assert_eq!([at(band2[0] - 2, mid), at(band2[0] - 1, mid)], [0xA0A0A0, 0xFFFFFF], "and the next\n{report}");
+    assert_eq!([at(band3[0] + 40, band0[3]), at(band3[2] - 5, band0[3] + 1)], [0xA0A0A0, 0xFFFFFF], "the line below the first row\n{report}");
+    assert!(band3[3] - band3[1] < band0[3] - band0[1], "the second row its own height: {band3:?} {band0:?}\n{report}");
 }
 
 /// Where the pointer rests on the ToolStrip's button (the strip along the
