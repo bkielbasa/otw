@@ -9,7 +9,10 @@
 # lists below; no Windows SDK), as build-graphics-guests.sh builds its
 # programs. The test pictures (gdip_images.py; the JPEG through
 # ImageMagick) become a header of byte arrays. Run it on the build
-# machine: tools come from nixpkgs.
+# machine: tools come from nixpkgs. OTW's unit tests of the same checks
+# (crates/otw-win32-gdiplus/src/win32/gdiplus/tests/guest.rs) read the
+# pictures from testdata/gdip beside them: when gdip_images.py changes,
+# copy its output (and quad.jpg, exif.jpg) there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Homebrew's LLVM and macOS's sips do on a Mac.

@@ -9,9 +9,13 @@
  * translate, rotate and scale; page units), pens (widths, dash styles,
  * joins, caps), brushes (solid, linear gradient, texture, hatch) and
  * antialiasing. Then it opens a window and paints a scene in it through
- * a Graphics made from its DC, for a test to compare (tests/gdiplus_vm.rs).
- * When its window is closed it ends with 0 when every check passed, else
- * 100 * (the first failed check) + the number failed. */
+ * a Graphics made from its DC, to look at. When its window is closed it
+ * ends with 0 when every check passed, else 100 * (the first failed
+ * check) + the number failed. It is run by hand (`otw-vm --run`, Windows);
+ * OTW's tests make the same checks, and compare the scene's pixels, of
+ * the GDI+ code itself, with the same pictures:
+ * crates/otw-win32-gdiplus/src/win32/gdiplus/tests/guest.rs. A check
+ * changed here is changed there. */
 #include "win.h"
 
 typedef unsigned short WCHAR;
@@ -1680,7 +1684,7 @@ static void text(void) {
 
 static GpImage *picture;
 
-/* Client coordinates (tests/gdiplus_vm.rs checks them):
+/* Client coordinates (tests/guest.rs of OTW's GDI+ checks them):
  *   (10,10)-(90,70)    red rectangle
  *   (110,10)-(190,70)  blue ellipse, antialiased
  *   (10,90)-(190,110)  red to blue gradient, left to right

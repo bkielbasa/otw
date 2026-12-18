@@ -1603,3 +1603,5 @@ fn gdiplus_calls_reach_it_through_the_dll_registry() {
     assert_eq!(call(&mut memory, "GdipGetImageWidth", &[u64::from(bitmap), u64::from(out + 8)]), Some(OK));
     assert_eq!(memory.read_u32(out + 8), Some(5));
 }
+
+mod guest;
