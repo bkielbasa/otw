@@ -43,6 +43,15 @@
  * text in its own form, chained with CallNextHookEx, and one unhooking
  * itself while it runs still hands on.
  *
+ * #823: WC_COMPOSITECHECK with each of WC_SEPCHARS, WC_DISCARDNS and
+ * WC_DEFAULTCHAR, with and without WC_NO_BEST_FIT_CHARS, for a pair whose
+ * composition the code page has, best-fits, lacks, and a pair with no
+ * composition; the flags code pages and UTF-8 refuse. #826: OemToCharA/W
+ * and MB_USEGLYPHCHARS for the bytes with glyphs. #825: which hooks
+ * SetWindowsHookEx refuses without a module or for one thread, the text
+ * each hook of a chain gets in either order, wParam for a message another
+ * thread sent.
+ *
  * A line for each case: "NAME ret=R err=E used=U bytes=XX XX ..." (R the
  * function's result, E GetLastError, U what lpUsedDefaultChar was set to,
  * or '-' without one, the bytes it wrote in hex). At the end "done". */
@@ -59,6 +68,11 @@ IMPORT UINT WINAPI GetOEMCP(void);
 IMPORT BOOL WINAPI CharToOemA(LPCSTR, char *);
 IMPORT BOOL WINAPI OemToCharA(LPCSTR, char *);
 IMPORT BOOL WINAPI CharToOemW(LPCWSTR, char *);
+IMPORT BOOL WINAPI OemToCharW(LPCSTR, WCHAR *);
+IMPORT HANDLE WINAPI CreateThread(void *, UINT_PTR, DWORD(WINAPI *)(void *), void *, DWORD, DWORD *);
+IMPORT void WINAPI Sleep(DWORD);
+IMPORT DWORD WINAPI WaitForSingleObject(HANDLE, DWORD);
+IMPORT BOOL WINAPI CloseHandle(HANDLE);
 IMPORT DWORD WINAPI GetLastError(void);
 IMPORT void WINAPI SetLastError(DWORD);
 IMPORT HWND WINAPI CreateWindowExW(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, void *);
@@ -88,6 +102,7 @@ IMPORT DWORD WINAPI ExpandEnvironmentStringsA(LPCSTR, char *, DWORD);
 IMPORT int WINAPI GetLocaleInfoA(DWORD, DWORD, char *, int);
 IMPORT LRESULT WINAPI CallWindowProcA(WNDPROC, HWND, UINT, WPARAM, LPARAM);
 IMPORT LRESULT WINAPI SendMessageW(HWND, UINT, WPARAM, LPARAM);
+IMPORT LRESULT WINAPI SendMessageA(HWND, UINT, WPARAM, LPARAM);
 IMPORT BOOL WINAPI SetWindowTextW(HWND, LPCWSTR);
 IMPORT int WINAPI GetWindowTextW(HWND, WCHAR *, int);
 IMPORT BOOL WINAPI DestroyWindow(HWND);
@@ -315,6 +330,8 @@ static UINT hook_watch;
 static char seen_name[64], seen_class[64], cwp_a_text[64], cwp_w_text[64], ret_a_text[64], ret_w_text[64];
 static int seen_name_len, seen_class_len, cwp_a_len, cwp_w_len, ret_a_len, ret_w_len;
 static int cwp_a_calls, cwp_w_calls, ret_a_calls, ret_w_calls, cwp_sent, ret_result, unhook_inside;
+static int ret_sent, order, cwp_a_order, cwp_w_order, ret_a_order, ret_w_order;
+static volatile int sender_done;
 
 /* UTF-16 text's bytes (at most 30 units), or -1 for none. */
 static int copy_w(char *to, LPCWSTR text) {
@@ -352,7 +369,8 @@ static LRESULT WINAPI cwp_a(int code, WPARAM wparam, LPARAM lparam) {
     CWPSTRUCT *cwp = (CWPSTRUCT *)lparam;
     if (cwp->message == hook_watch) {
         cwp_a_calls++;
-        cwp_sent = wparam != 0;
+        cwp_a_order = ++order;
+        cwp_sent = (int)wparam;
         cwp_a_len = copy_a(cwp_a_text, (LPCSTR)cwp->lParam);
         if (unhook_inside) UnhookWindowsHookEx(cwp_a_hook);
     }
@@ -362,6 +380,7 @@ static LRESULT WINAPI cwp_w(int code, WPARAM wparam, LPARAM lparam) {
     CWPSTRUCT *cwp = (CWPSTRUCT *)lparam;
     if (cwp->message == hook_watch) {
         cwp_w_calls++;
+        cwp_w_order = ++order;
         cwp_w_len = copy_w(cwp_w_text, (LPCWSTR)cwp->lParam);
     }
     return CallNextHookEx(cwp_w_hook, code, wparam, lparam);
@@ -370,6 +389,8 @@ static LRESULT WINAPI ret_a(int code, WPARAM wparam, LPARAM lparam) {
     CWPRETSTRUCT *ret = (CWPRETSTRUCT *)lparam;
     if (ret->message == hook_watch) {
         ret_a_calls++;
+        ret_a_order = ++order;
+        ret_sent = (int)wparam;
         ret_result = (int)ret->lResult;
         ret_a_len = copy_a(ret_a_text, (LPCSTR)ret->lParam);
     }
@@ -379,12 +400,59 @@ static LRESULT WINAPI ret_w(int code, WPARAM wparam, LPARAM lparam) {
     CWPRETSTRUCT *ret = (CWPRETSTRUCT *)lparam;
     if (ret->message == hook_watch) {
         ret_w_calls++;
+        ret_w_order = ++order;
         ret_w_len = copy_w(ret_w_text, (LPCWSTR)ret->lParam);
     }
     return CallNextHookEx(ret_w_hook, code, wparam, lparam);
 }
 static void report_text(const char *name, int calls, const char *text, int len) {
     report(name, len < 0 ? -1 : calls, 0, 0, 0, text, len < 0 ? 0 : len);
+}
+static LRESULT WINAPI idle_hook(int code, WPARAM wparam, LPARAM lparam) {
+    return CallNextHookEx(0, code, wparam, lparam);
+}
+/* #825: SetWindowsHookExA of each kind of hook with `module` and `thread`:
+ * GetLastError of each (two bytes, 0 for a hook made), how many were made. */
+static void hook_kinds(const char *name, HINSTANCE module, DWORD thread) {
+    static const signed char kinds[] = {-1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14};
+    char errors[2 * sizeof kinds];
+    int made = 0;
+    for (int i = 0; i < (int)sizeof kinds; i++) {
+        SetLastError(0);
+        HANDLE hook = SetWindowsHookExA(kinds[i], idle_hook, module, thread);
+        DWORD err = hook ? 0 : GetLastError();
+        if (hook) {
+            made++;
+            UnhookWindowsHookEx(hook);
+        }
+        errors[2 * i] = (char)(err & 0xFF);
+        errors[2 * i + 1] = (char)(err >> 8);
+    }
+    report(name, made, 0, 0, 0, errors, (int)sizeof errors);
+}
+static DWORD WINAPI sender(void *window) {
+    SendMessageW((HWND)window, WM_USER + 9, 0, 0);
+    sender_done = 1;
+    return 0;
+}
+/* #823: `text` to 1252 (or `cp`) with WC_COMPOSITECHECK and each way of
+ * treating a pair it cannot compose, with best fits and without. */
+static void composite(const char *name, UINT cp, LPCWSTR text, int units) {
+    static const struct { const char *name; DWORD flags; } modes[] = {
+        {"", 0}, {"-sepchars", WC_SEPCHARS}, {"-discardns", WC_DISCARDNS}, {"-defaultchar", WC_DEFAULTCHAR},
+    };
+    for (int fit = 0; fit < 2; fit++) {
+        for (int mode = 0; mode < 4; mode++) {
+            char full[64];
+            int n = 0;
+            for (const char *p = "cc-"; *p; p++) full[n++] = *p;
+            for (const char *p = name; *p; p++) full[n++] = *p;
+            for (const char *p = fit ? "" : "-nobestfit"; *p; p++) full[n++] = *p;
+            for (const char *p = modes[mode].name; *p; p++) full[n++] = *p;
+            full[n] = 0;
+            convert(full, cp, WC_COMPOSITECHECK | modes[mode].flags | (fit ? 0 : WC_NO_BEST_FIT_CHARS), text, units, 64, "#", 1);
+        }
+    }
 }
 
 void start(void) {
@@ -426,6 +494,52 @@ void start(void) {
     convert("utf8-nobestfit", CP_UTF8, WC_NO_BEST_FIT_CHARS, polish, -1, 64, 0, 0);
     convert("utf8-used", CP_UTF8, 0, lone, 3, 64, 0, 1);
     convert("utf8-small", CP_UTF8, 0, polish, -1, 3, 0, 0);
+    /* #823: é and ż composed (1252 has é, best-fits ż), й (neither), q
+     * and an acute (no such character), two marks, a mark alone; й in
+     * 1251, which has it. */
+    static const WCHAR i_breve[] = {0x438, 0x306, 'x', 0};
+    static const WCHAR q_acute[] = {'q', 0x301, 'x', 0};
+    static const WCHAR two_marks[] = {'e', 0x301, 0x302, 'x', 0};
+    static const WCHAR lone_mark[] = {0x301, 'x', 0};
+    static const WCHAR e_acute_x[] = {'e', 0x301, 'x', 0};
+    composite("eacute", 1252, e_acute_x, 3);
+    composite("zdot", 1252, z_dot, 3);
+    composite("ibreve", 1252, i_breve, 3);
+    composite("qacute", 1252, q_acute, 3);
+    composite("two", 1252, two_marks, 4);
+    composite("lone", 1252, lone_mark, 2);
+    composite("ibreve-1251", 1251, i_breve, 3);
+    composite("zdot-437", 437, z_dot, 3);
+    /* A letter and two marks Unicode composes one after the other (a, a
+     * circumflex, an acute: ấ, which 1252 best-fits), two marks alone, a
+     * mark after a character that takes none. */
+    static const WCHAR a_two[] = {'a', 0x302, 0x301, 'x', 0};
+    static const WCHAR two_lone[] = {0x301, 0x302, 'x', 0};
+    static const WCHAR digit_mark[] = {'1', 0x301, 0x301, 'x', 0};
+    composite("atwo", 1252, a_two, 4);
+    composite("twolone", 1252, two_lone, 3);
+    composite("digit", 1252, digit_mark, 4);
+    /* The ways alone, without WC_COMPOSITECHECK. */
+    convert("1252-sepchars-alone", 1252, WC_SEPCHARS, z_dot, 3, 64, "#", 1);
+    convert("1252-discardns-alone", 1252, WC_DISCARDNS, z_dot, 3, 64, "#", 1);
+    convert("1252-defaultchar-alone", 1252, WC_DEFAULTCHAR, z_dot, 3, 64, "#", 1);
+    convert("1252-sep-discard", 1252, WC_COMPOSITECHECK | WC_SEPCHARS | WC_DISCARDNS, z_dot, 3, 64, "#", 1);
+    /* WC_ERR_INVALID_CHARS outside UTF-8, the other flags in UTF-8. */
+    convert("437-errinvalid", 437, WC_ERR_INVALID_CHARS, polish, -1, 64, 0, 0);
+    convert("1250-errinvalid", 1250, WC_ERR_INVALID_CHARS, polish, -1, 64, 0, 0);
+    convert("acp-errinvalid", 0, WC_ERR_INVALID_CHARS, polish, -1, 64, 0, 0);
+    convert("oemcp-errinvalid", 1, WC_ERR_INVALID_CHARS, polish, -1, 64, 0, 0);
+    convert("1252-errinvalid-nobestfit", 1252, WC_ERR_INVALID_CHARS | WC_NO_BEST_FIT_CHARS, polish, -1, 64, 0, 0);
+    convert("utf8-errinvalid", CP_UTF8, WC_ERR_INVALID_CHARS, polish, -1, 64, 0, 0);
+    convert("utf8-composite", CP_UTF8, WC_COMPOSITECHECK, e_acute, 2, 64, 0, 0);
+    convert("utf8-sepchars", CP_UTF8, WC_SEPCHARS, e_acute, 2, 64, 0, 0);
+    convert("utf8-discardns", CP_UTF8, WC_DISCARDNS, e_acute, 2, 64, 0, 0);
+    convert("utf8-defaultchar", CP_UTF8, WC_DEFAULTCHAR, e_acute, 2, 64, 0, 0);
+    convert("utf8-composite-discardns", CP_UTF8, WC_COMPOSITECHECK | WC_DISCARDNS, e_acute, 2, 64, 0, 0);
+    convert("utf8-badflag", CP_UTF8, 0x100, polish, -1, 64, 0, 0);
+    convert("utf8-nobestfit-lone", CP_UTF8, WC_NO_BEST_FIT_CHARS, lone, 3, 64, 0, 0);
+    convert("utf8-nobestfit-lone-err", CP_UTF8, WC_NO_BEST_FIT_CHARS | WC_ERR_INVALID_CHARS, lone, 3, 64, 0, 0);
+    convert("utf8-default", CP_UTF8, 0, lone, 3, 64, "#", 1);
 
     /* #787: the OEM code pages. é╔═╗ and Żółw, 中 (in no code page). */
     static const WCHAR box[] = {0xE9, 0x2554, 0x2550, 0x2557, 0};
@@ -473,6 +587,35 @@ void start(void) {
     memset(oem_text, 0, sizeof oem_text);
     CharToOemW(oem_w, oem_text);
     report("chartooemw", 4, 0, 0, 0, oem_text, 4);
+    /* #826: the bytes with glyphs (☺ • ☼ ¶ § ▼ ⌂) and Ç: OemToCharA,
+     * OemToCharW, MultiByteToWideChar with MB_USEGLYPHCHARS. */
+    static const char glyphs[] = "\x01\x07\x0F\x14\x15\x1F\x7F\x80";
+    WCHAR glyph_units[16];
+    memset(oem_text, 0, sizeof oem_text);
+    OemToCharA(glyphs, oem_text);
+    report("oemtochar-glyphs", 8, 0, 0, 0, oem_text, 8);
+    memset(glyph_units, 0, sizeof glyph_units);
+    OemToCharW(glyphs, glyph_units);
+    report("oemtocharw-glyphs", 8, 0, 0, 0, (const char *)glyph_units, 16);
+    memset(oem_text, 0, sizeof oem_text);
+    CharToOemA(glyphs, oem_text);
+    report("chartooem-controls", 8, 0, 0, 0, oem_text, 8);
+    static const struct { const char *name; UINT cp; DWORD flags; } glyph_pages[] = {
+        {"mb-437-glyphs", 437, 4}, {"mb-oemcp-glyphs", 1, 4}, {"mb-850-glyphs", 850, 4}, {"mb-1252-glyphs", 1252, 4},
+        {"mb-437-glyphs-precomposed", 437, 5}, {"mb-437-glyphs-errinvalid", 437, 12}, {"mb-utf8-glyphs", CP_UTF8, 4},
+        /* MultiByteToWideChar's other flags, in UTF-8 and in 1252:
+         * MB_PRECOMPOSED, MB_COMPOSITE, both, one there is not. */
+        {"mb-utf8-precomposed", CP_UTF8, 1}, {"mb-utf8-composite", CP_UTF8, 2}, {"mb-utf8-both", CP_UTF8, 3},
+        {"mb-utf8-badflag", CP_UTF8, 0x10}, {"mb-utf8-errinvalid", CP_UTF8, 8},
+        {"mb-1252-precomposed", 1252, 1}, {"mb-1252-composite", 1252, 2}, {"mb-1252-both", 1252, 3},
+        {"mb-1252-badflag", 1252, 0x10}, {"mb-1252-errinvalid", 1252, 8},
+    };
+    for (int i = 0; i < (int)(sizeof glyph_pages / sizeof glyph_pages[0]); i++) {
+        memset(glyph_units, 0, sizeof glyph_units);
+        SetLastError(0);
+        int got = MultiByteToWideChar(glyph_pages[i].cp, glyph_pages[i].flags, glyphs, 7, glyph_units, 16);
+        report(glyph_pages[i].name, got, GetLastError(), 0, 0, (const char *)glyph_units, 2 * got);
+    }
 
     /* GetWindowTextA of a window titled by CreateWindowExW. */
     HWND hwnd = CreateWindowExW(0, L"Static", polish, WS_POPUP, 0, 0, 100, 20, 0, 0, GetModuleHandleA(0), 0);
@@ -692,8 +835,88 @@ void start(void) {
     report("cwp-next-after-unhook", cwp_w_calls, 0, 0, 0, "", 0);
     hook_watch = 0;
     UnhookWindowsHookEx(cwp_w_hook);
-    UnhookWindowsHookEx(ret_a_hook);
+    SetLastError(0);
+    BOOL unhooked = UnhookWindowsHookEx(ret_a_hook);
+    report("cwpret-a-unhook", unhooked, GetLastError(), 0, 0, "", 0);
     UnhookWindowsHookEx(ret_w_hook);
+    /* #825: that ANSI WH_CALLWNDPROCRET hook was for every thread with no
+     * module. Which kinds of hook Windows makes so, with the program's
+     * module, for this thread alone, and for a thread there is not. */
+    SetLastError(0);
+    ret_a_hook = SetWindowsHookExA(WH_CALLWNDPROCRET, ret_a, 0, 0);
+    report("hook-global-nomodule", ret_a_hook != 0, GetLastError(), 0, 0, "", 0);
+    if (ret_a_hook) UnhookWindowsHookEx(ret_a_hook);
+    hook_kinds("hooks-global-nomodule", 0, 0);
+    hook_kinds("hooks-thread-nomodule", 0, GetCurrentThreadId());
+    hook_kinds("hooks-thread-module", module, GetCurrentThreadId());
+    hook_kinds("hooks-no-such-thread", 0, 0x7FFFFFF0);
+    /* Each hook for this thread, the Unicode ones set last (called first)
+     * around SendMessageW's WM_SETTEXT, then the ANSI ones last: the order
+     * they are called in and the text each gets. */
+    for (int ansi_first = 0; ansi_first < 2; ansi_first++) {
+        DWORD me = GetCurrentThreadId();
+        if (ansi_first) {
+            cwp_w_hook = SetWindowsHookExW(WH_CALLWNDPROC, cwp_w, 0, me);
+            ret_w_hook = SetWindowsHookExW(WH_CALLWNDPROCRET, ret_w, 0, me);
+        }
+        cwp_a_hook = SetWindowsHookExA(WH_CALLWNDPROC, cwp_a, 0, me);
+        ret_a_hook = SetWindowsHookExA(WH_CALLWNDPROCRET, ret_a, 0, me);
+        if (!ansi_first) {
+            cwp_w_hook = SetWindowsHookExW(WH_CALLWNDPROC, cwp_w, 0, me);
+            ret_w_hook = SetWindowsHookExW(WH_CALLWNDPROCRET, ret_w, 0, me);
+        }
+        unhook_inside = 0;
+        cwp_a_calls = cwp_w_calls = ret_a_calls = ret_w_calls = order = 0;
+        cwp_a_len = cwp_w_len = ret_a_len = ret_w_len = 0;
+        cwp_sent = ret_sent = ret_result = -1;
+        hook_watch = WM_SETTEXT;
+        SendMessageW(target, WM_SETTEXT, 0, (LPARAM)turtle);
+        hook_watch = 0;
+        report_text(ansi_first ? "cwp-a-first-a" : "cwp-w-first-a", cwp_a_order, cwp_a_text, cwp_a_len);
+        report_text(ansi_first ? "cwp-a-first-w" : "cwp-w-first-w", cwp_w_order, cwp_w_text, cwp_w_len);
+        report_text(ansi_first ? "cwpret-a-first-a" : "cwpret-w-first-a", ret_a_order, ret_a_text, ret_a_len);
+        report_text(ansi_first ? "cwpret-a-first-w" : "cwpret-w-first-w", ret_w_order, ret_w_text, ret_w_len);
+        report(ansi_first ? "cwp-a-first-wparam" : "cwp-w-first-wparam", cwp_sent, 0, 0, 0, "", 0);
+        report(ansi_first ? "cwpret-a-first-wparam" : "cwpret-w-first-wparam", ret_sent, 0, 0, 0, "", 0);
+        report(ansi_first ? "cwpret-a-first-result" : "cwpret-w-first-result", ret_result, 0, 0, 0, "", 0);
+        /* The window's title is the text whole. */
+        memset(wide_value, 0, sizeof wide_value);
+        got = GetWindowTextW(target, wide_value, 32);
+        report(ansi_first ? "cwp-a-first-title" : "cwp-w-first-title", got, 0, 0, 0, (const char *)wide_value, got > 0 ? 2 * got : 0);
+        /* SendMessageA's text, in the code page: café. */
+        cwp_a_calls = cwp_w_calls = ret_a_calls = ret_w_calls = order = 0;
+        cwp_a_len = cwp_w_len = ret_a_len = ret_w_len = 0;
+        hook_watch = WM_SETTEXT;
+        SendMessageA(target, WM_SETTEXT, 0, (LPARAM) "caf\xE9");
+        hook_watch = 0;
+        report_text(ansi_first ? "cwp-a-first-a-sent-a" : "cwp-w-first-a-sent-a", cwp_a_order, cwp_a_text, cwp_a_len);
+        report_text(ansi_first ? "cwp-a-first-w-sent-a" : "cwp-w-first-w-sent-a", cwp_w_order, cwp_w_text, cwp_w_len);
+        if (ansi_first) {
+            /* Another thread's SendMessageW, taken here by PeekMessage:
+             * the hooks' wParam. */
+            cwp_sent = ret_sent = -1;
+            cwp_a_calls = 0;
+            hook_watch = WM_USER + 9;
+            sender_done = 0;
+            HANDLE thread = CreateThread(0, 0, sender, target, 0, 0);
+            for (int i = 0; i < 5000 && !sender_done; i++) {
+                while (PeekMessageA(&msg, 0, 0, 0, PM_REMOVE)) DispatchMessageA(&msg);
+                Sleep(1);
+            }
+            if (thread) {
+                WaitForSingleObject(thread, 5000);
+                CloseHandle(thread);
+            }
+            hook_watch = 0;
+            report("cwp-other-thread", cwp_a_calls, 0, 0, 0, "", 0);
+            report("cwp-other-thread-wparam", cwp_sent, 0, 0, 0, "", 0);
+            report("cwpret-other-thread-wparam", ret_sent, 0, 0, 0, "", 0);
+        }
+        UnhookWindowsHookEx(cwp_a_hook);
+        UnhookWindowsHookEx(cwp_w_hook);
+        UnhookWindowsHookEx(ret_a_hook);
+        UnhookWindowsHookEx(ret_w_hook);
+    }
     DestroyWindow(target);
     put("done");
     flush();

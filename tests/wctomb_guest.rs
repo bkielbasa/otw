@@ -6,7 +6,7 @@
 //! GetWindowTextA and CF_UNICODETEXT as CF_TEXT. As Windows: a character
 //! the code page lacks is its best fit from Microsoft's tables (ż as 'z',
 //! ∞ as '8' in 1252), unless WC_NO_BEST_FIT_CHARS; lpUsedDefaultChar says
-//! whether the default character was put in; UTF-8 takes only
+//! whether the default character was put in; UTF-8 heeds only
 //! WC_ERR_INVALID_CHARS; too small a buffer is ERROR_INSUFFICIENT_BUFFER.
 //! The program runs from C:\OTW\Żółw, with a file zażółć.txt there: the A
 //! file functions give their names in the code page, Żółw as Zólw and
@@ -21,6 +21,17 @@
 //! WH_CBT hook gets CREATESTRUCTW's names in UTF-16 and the other CBT codes;
 //! WH_CALLWNDPROC(RET) hooks are called around a sent message, the text in
 //! each hook's form (#793).
+//!
+//! Every line expected here is what the same two programs printed on real
+//! Windows: Windows Server 2025 Datacenter 24H2, build 10.0.26100.34034
+//! (GitHub's windows-latest runner, scripts/windows-oracle/guests.py),
+//! run https://github.com/bkielbasa/otw/actions/runs/50309333321; the
+//! lines that were there before it the same in run 50305170450 and on
+//! Server 2022 (10.0.20348.6019, run 50303745427). That is where #823
+//! (WideCharToMultiByte's flags), #824 (QueryFullProcessImageNameA
+//! without best fit), #825 (the hooks SetWindowsHookEx refuses, the text
+//! converted along a hook chain, the hooks' wParam) and #826 (the OEM
+//! code page's glyph characters) come from.
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -68,20 +79,139 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "1252-sep ret=2 err=0 used=0 bytes=65 b4",
             "1252-composite ret=1 err=0 used=0 bytes=e9",
             "1252-composite-fit ret=2 err=0 used=0 bytes=7a 78",
-            "1252-composite-sepchars ret=3 err=0 used=1 bytes=7a 3f 78",
-            "1252-composite-discardns ret=2 err=0 used=0 bytes=7a 78",
+            // #823: ż composed has no byte without best fits: the default
+            // character, whatever WC_SEPCHARS and WC_DISCARDNS say.
+            "1252-composite-sepchars ret=2 err=0 used=1 bytes=3f 78",
+            "1252-composite-discardns ret=2 err=0 used=1 bytes=3f 78",
             "1252-composite-defaultchar ret=2 err=0 used=1 bytes=23 78",
             "1252-surrogates ret=2 err=0 used=1 bytes=3f 3f",
             "1252-size ret=7 err=0 used=0 bytes=",
             "1252-small ret=0 err=122 used=0 bytes=5a 61 7a",
             "1252-badflag ret=0 err=1004 used=- bytes=",
-            "1252-errinvalid ret=7 err=0 used=- bytes=5a 61 7a f3 6c 63 00",
+            // #823: WC_ERR_INVALID_CHARS is UTF-8's (ERROR_INVALID_FLAGS).
+            "1252-errinvalid ret=0 err=1004 used=- bytes=",
             "utf8 ret=11 err=0 used=- bytes=5a 61 c5 bc c3 b3 c5 82 c4 87 00",
             "utf8-lone ret=5 err=0 used=- bytes=61 ef bf bd 62",
             "utf8-lone-err ret=0 err=1113 used=- bytes=",
-            "utf8-nobestfit ret=0 err=1004 used=- bytes=",
+            // #823: UTF-8 takes WC_NO_BEST_FIT_CHARS.
+            "utf8-nobestfit ret=11 err=0 used=- bytes=5a 61 c5 bc c3 b3 c5 82 c4 87 00",
             "utf8-used ret=5 err=0 used=1 bytes=61 ef bf bd 62",
             "utf8-small ret=0 err=122 used=- bytes=5a 61 00",
+            // #823: WC_COMPOSITECHECK (default character '#'), without best
+            // fits and with them, with no flag more, WC_SEPCHARS,
+            // WC_DISCARDNS and WC_DEFAULTCHAR: é, ż, й, q and an acute, e
+            // and two marks, a mark alone, й in 1251, ż in 437, a and two
+            // marks, two marks alone, a digit and two marks.
+            "cc-eacute-nobestfit ret=2 err=0 used=0 bytes=e9 78",
+            "cc-eacute-nobestfit-sepchars ret=2 err=0 used=0 bytes=e9 78",
+            "cc-eacute-nobestfit-discardns ret=2 err=0 used=0 bytes=e9 78",
+            "cc-eacute-nobestfit-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+            "cc-eacute ret=2 err=0 used=0 bytes=e9 78",
+            "cc-eacute-sepchars ret=2 err=0 used=0 bytes=e9 78",
+            "cc-eacute-discardns ret=2 err=0 used=0 bytes=e9 78",
+            "cc-eacute-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+            "cc-zdot-nobestfit ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot-nobestfit-discardns ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot ret=2 err=0 used=0 bytes=7a 78",
+            "cc-zdot-sepchars ret=2 err=0 used=0 bytes=7a 78",
+            "cc-zdot-discardns ret=2 err=0 used=0 bytes=7a 78",
+            "cc-zdot-defaultchar ret=2 err=0 used=0 bytes=7a 78",
+            "cc-ibreve-nobestfit ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve-nobestfit-discardns ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve-sepchars ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve-discardns ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-qacute-nobestfit ret=3 err=0 used=1 bytes=71 23 78",
+            "cc-qacute-nobestfit-sepchars ret=3 err=0 used=1 bytes=71 23 78",
+            "cc-qacute-nobestfit-discardns ret=2 err=0 used=0 bytes=71 78",
+            "cc-qacute-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-qacute ret=3 err=0 used=0 bytes=71 b4 78",
+            "cc-qacute-sepchars ret=3 err=0 used=0 bytes=71 b4 78",
+            "cc-qacute-discardns ret=2 err=0 used=0 bytes=71 78",
+            "cc-qacute-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-two-nobestfit ret=3 err=0 used=1 bytes=e9 23 78",
+            "cc-two-nobestfit-sepchars ret=3 err=0 used=1 bytes=e9 23 78",
+            "cc-two-nobestfit-discardns ret=2 err=0 used=0 bytes=e9 78",
+            "cc-two-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-two ret=3 err=0 used=0 bytes=e9 5e 78",
+            "cc-two-sepchars ret=3 err=0 used=0 bytes=e9 5e 78",
+            "cc-two-discardns ret=2 err=0 used=0 bytes=e9 78",
+            "cc-two-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-lone-nobestfit ret=2 err=0 used=1 bytes=23 78",
+            "cc-lone-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+            "cc-lone-nobestfit-discardns ret=1 err=0 used=0 bytes=78",
+            "cc-lone-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-lone ret=2 err=0 used=0 bytes=b4 78",
+            "cc-lone-sepchars ret=2 err=0 used=0 bytes=b4 78",
+            "cc-lone-discardns ret=1 err=0 used=0 bytes=78",
+            "cc-lone-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-ibreve-1251-nobestfit ret=2 err=0 used=0 bytes=e9 78",
+            "cc-ibreve-1251-nobestfit-sepchars ret=2 err=0 used=0 bytes=e9 78",
+            "cc-ibreve-1251-nobestfit-discardns ret=2 err=0 used=0 bytes=e9 78",
+            "cc-ibreve-1251-nobestfit-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+            "cc-ibreve-1251 ret=2 err=0 used=0 bytes=e9 78",
+            "cc-ibreve-1251-sepchars ret=2 err=0 used=0 bytes=e9 78",
+            "cc-ibreve-1251-discardns ret=2 err=0 used=0 bytes=e9 78",
+            "cc-ibreve-1251-defaultchar ret=2 err=0 used=0 bytes=e9 78",
+            "cc-zdot-437-nobestfit ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot-437-nobestfit-sepchars ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot-437-nobestfit-discardns ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot-437-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-zdot-437 ret=2 err=0 used=0 bytes=7a 78",
+            "cc-zdot-437-sepchars ret=2 err=0 used=0 bytes=7a 78",
+            "cc-zdot-437-discardns ret=2 err=0 used=0 bytes=7a 78",
+            "cc-zdot-437-defaultchar ret=2 err=0 used=0 bytes=7a 78",
+            "cc-atwo-nobestfit ret=3 err=0 used=1 bytes=e2 23 78",
+            "cc-atwo-nobestfit-sepchars ret=3 err=0 used=1 bytes=e2 23 78",
+            "cc-atwo-nobestfit-discardns ret=2 err=0 used=0 bytes=e2 78",
+            "cc-atwo-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-atwo ret=3 err=0 used=0 bytes=e2 b4 78",
+            "cc-atwo-sepchars ret=3 err=0 used=0 bytes=e2 b4 78",
+            "cc-atwo-discardns ret=2 err=0 used=0 bytes=e2 78",
+            "cc-atwo-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-twolone-nobestfit ret=3 err=0 used=1 bytes=23 23 78",
+            "cc-twolone-nobestfit-sepchars ret=3 err=0 used=1 bytes=23 23 78",
+            "cc-twolone-nobestfit-discardns ret=1 err=0 used=0 bytes=78",
+            "cc-twolone-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-twolone ret=3 err=0 used=0 bytes=b4 5e 78",
+            "cc-twolone-sepchars ret=3 err=0 used=0 bytes=b4 5e 78",
+            "cc-twolone-discardns ret=1 err=0 used=0 bytes=78",
+            "cc-twolone-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-digit-nobestfit ret=4 err=0 used=1 bytes=31 23 23 78",
+            "cc-digit-nobestfit-sepchars ret=4 err=0 used=1 bytes=31 23 23 78",
+            "cc-digit-nobestfit-discardns ret=2 err=0 used=0 bytes=31 78",
+            "cc-digit-nobestfit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            "cc-digit ret=4 err=0 used=0 bytes=31 b4 b4 78",
+            "cc-digit-sepchars ret=4 err=0 used=0 bytes=31 b4 b4 78",
+            "cc-digit-discardns ret=2 err=0 used=0 bytes=31 78",
+            "cc-digit-defaultchar ret=2 err=0 used=1 bytes=23 78",
+            // The three without WC_COMPOSITECHECK, WC_ERR_INVALID_CHARS in a
+            // code page: ERROR_INVALID_FLAGS. UTF-8 takes them all and
+            // composes nothing.
+            "1252-sepchars-alone ret=0 err=1004 used=7 bytes=",
+            "1252-discardns-alone ret=0 err=1004 used=7 bytes=",
+            "1252-defaultchar-alone ret=0 err=1004 used=7 bytes=",
+            "1252-sep-discard ret=2 err=0 used=0 bytes=7a 78",
+            "437-errinvalid ret=0 err=1004 used=- bytes=",
+            "1250-errinvalid ret=0 err=1004 used=- bytes=",
+            "acp-errinvalid ret=0 err=1004 used=- bytes=",
+            "oemcp-errinvalid ret=0 err=1004 used=- bytes=",
+            "1252-errinvalid-nobestfit ret=0 err=1004 used=- bytes=",
+            "utf8-errinvalid ret=11 err=0 used=- bytes=5a 61 c5 bc c3 b3 c5 82 c4 87 00",
+            "utf8-composite ret=3 err=0 used=- bytes=65 cc 81",
+            "utf8-sepchars ret=3 err=0 used=- bytes=65 cc 81",
+            "utf8-discardns ret=3 err=0 used=- bytes=65 cc 81",
+            "utf8-defaultchar ret=3 err=0 used=- bytes=65 cc 81",
+            "utf8-composite-discardns ret=3 err=0 used=- bytes=65 cc 81",
+            "utf8-badflag ret=0 err=1004 used=- bytes=",
+            "utf8-nobestfit-lone ret=5 err=0 used=- bytes=61 ef bf bd 62",
+            "utf8-nobestfit-lone-err ret=0 err=1113 used=- bytes=",
+            "utf8-default ret=5 err=0 used=1 bytes=61 ef bf bd 62",
             // #787: the OEM code pages' own tables, CP_OEMCP as 437.
             "437 ret=4 err=0 used=0 bytes=82 c9 cd bb",
             "oemcp ret=4 err=0 used=0 bytes=82 c9 cd bb",
@@ -105,12 +235,38 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             // € š ¿ and Ż € 中 ?: best fits, '_' where none.
             "chartooem-fit ret=3 err=0 used=- bytes=5f 73 a8",
             "chartooemw ret=4 err=0 used=- bytes=5a 5f 5f 3f",
+            // #826: the bytes 01 07 0F 14 15 1F 7F 80 from the OEM code page:
+            // OemToCharA keeps the control bytes but ☼ ¶ § (¤ ¶ §),
+            // OemToCharW and MB_USEGLYPHCHARS give the characters they are
+            // drawn as (☺ • ☼ ¶ § ▼ ⌂); the flags MultiByteToWideChar takes.
+            "oemtochar-glyphs ret=8 err=0 used=- bytes=01 07 a4 b6 a7 1f 7f c7",
+            "oemtocharw-glyphs ret=8 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23 c7 00",
+            "chartooem-controls ret=8 err=0 used=- bytes=01 07 0f 14 15 1f 7f 5f",
+            "mb-437-glyphs ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+            "mb-oemcp-glyphs ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+            "mb-850-glyphs ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+            "mb-1252-glyphs ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-437-glyphs-precomposed ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+            "mb-437-glyphs-errinvalid ret=7 err=0 used=- bytes=3a 26 22 20 3c 26 b6 00 a7 00 bc 25 02 23",
+            "mb-utf8-glyphs ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-utf8-precomposed ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-utf8-composite ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-utf8-both ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-utf8-badflag ret=0 err=1004 used=- bytes=",
+            "mb-utf8-errinvalid ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-1252-precomposed ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-1252-composite ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
+            "mb-1252-both ret=0 err=1004 used=- bytes=",
+            "mb-1252-badflag ret=0 err=1004 used=- bytes=",
+            "mb-1252-errinvalid ret=7 err=0 used=- bytes=01 00 07 00 0f 00 14 00 15 00 1f 00 7f 00",
             // What Windows converts for an ANSI program on its own.
             "getwindowtexta ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",
             "cf_text ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",
             // #716: C:\OTW\Zólw\WCTOMB.EXE and its folder, best fits.
             &format!("module-a ret={} err=0 used=- bytes={}", 12 + exe.len(), hex(&format!("C:\\OTW\\Zólw\\{exe}"))),
-            &format!("image-a ret={} err=0 used=- bytes={}", 12 + exe.len(), hex(&format!("C:\\OTW\\Zólw\\{exe}"))),
+            // #824: QueryFullProcessImageNameA alone without best fit:
+            // C:\OTW\?ó?w\WCTOMB.EXE.
+            &format!("image-a ret={} err=0 used=- bytes={}", 12 + exe.len(), hex(&format!("C:\\OTW\\?ó?w\\{exe}"))),
             &format!("curdir-a ret=11 err=0 used=- bytes={}", hex("C:\\OTW\\Zólw")),
             &format!("fullpath-a ret=17 err=0 used=- bytes={}", hex("C:\\OTW\\Zólw\\a.txt")),
             &format!("find-a ret=1 err=0 used=- bytes={}", hex("zazólc.txt")),
@@ -164,21 +320,81 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "cbt-w-destroy ret=1 err=0 used=- bytes=04",
             "cbt-w-create-refused ret=0 err=0 used=- bytes=",
             // WH_CALLWNDPROC(RET), ANSI and Unicode, around SendMessageW's
-            // WM_SETTEXT: the best fit and the UTF-16 text, sent here, the
-            // result 1; none for a dispatched message, four for a sent one;
-            // a hook unhooking itself inside still hands on.
+            // WM_SETTEXT. #825: the ANSI hook, called first, gets the best
+            // fit and the Unicode one after it that text in UTF-16; wParam is
+            // 0 for the thread's own message; the ANSI WH_CALLWNDPROCRET hook
+            // (for every thread, no module) was refused, so only the Unicode
+            // one is called, with the text whole. None for a dispatched
+            // message, three for a sent one; a hook unhooking itself inside
+            // still hands on.
             "cwp-a-settext ret=1 err=0 used=- bytes=5a f3 6c 77",
-            "cwp-w-settext ret=1 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
-            "cwp-sent-here ret=1 err=0 used=- bytes=",
-            "cwpret-a-settext ret=1 err=0 used=- bytes=5a f3 6c 77",
+            "cwp-w-settext ret=1 err=0 used=- bytes=5a 00 f3 00 6c 00 77 00",
+            "cwp-sent-here ret=0 err=0 used=- bytes=",
+            "cwpret-a-settext ret=0 err=0 used=- bytes=",
             "cwpret-w-settext ret=1 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
-            "cwpret-result ret=1 err=0 used=- bytes=",
+            "cwpret-result ret=0 err=0 used=- bytes=",
             "cwp-dispatched ret=0 err=0 used=- bytes=",
-            "cwp-sent ret=4 err=0 used=- bytes=",
+            "cwp-sent ret=3 err=0 used=- bytes=",
             "cwp-unhooked-inside ret=1 err=0 used=- bytes=",
             "cwp-next-after-unhook ret=2 err=0 used=- bytes=",
+            // #825: UnhookWindowsHookEx of the hook that was not made
+            // (ERROR_INVALID_HOOK_HANDLE); it was refused with
+            // ERROR_HOOK_NEEDS_HMOD. Each kind of hook (WH_MSGFILTER,
+            // WH_KEYBOARD, WH_GETMESSAGE, WH_CALLWNDPROC, WH_CBT,
+            // WH_SYSMSGFILTER, WH_MOUSE, WH_DEBUG, WH_SHELL,
+            // WH_FOREGROUNDIDLE, WH_CALLWNDPROCRET, WH_KEYBOARD_LL,
+            // WH_MOUSE_LL) for every thread with no module (1428 but the
+            // low-level ones), for this thread without and with a module
+            // (1429 for WH_SYSMSGFILTER and the low-level ones), for a
+            // thread there is not (87): its error, two bytes each.
+            "cwpret-a-unhook ret=0 err=1404 used=- bytes=",
+            "hook-global-nomodule ret=0 err=1428 used=- bytes=",
+            "hooks-global-nomodule ret=2 err=0 used=- bytes=94 05 94 05 94 05 94 05 94 05 94 05 94 05 94 05 94 05 94 05 94 05 00 00 00 00",
+            "hooks-thread-nomodule ret=10 err=0 used=- bytes=00 00 00 00 00 00 00 00 00 00 95 05 00 00 00 00 00 00 00 00 00 00 95 05 95 05",
+            "hooks-thread-module ret=10 err=0 used=- bytes=00 00 00 00 00 00 00 00 00 00 95 05 00 00 00 00 00 00 00 00 00 00 95 05 95 05",
+            "hooks-no-such-thread ret=0 err=0 used=- bytes=57 00 57 00 57 00 57 00 57 00 57 00 57 00 57 00 57 00 57 00 57 00 57 00 57 00",
+            // #825: the hooks for this thread, the Unicode ones called first
+            // then the ANSI ones called first: the order each was called in
+            // and its text (converted along the chain: after an ANSI hook a
+            // Unicode one gets Zólw), wParam 0, the result 1, the window's
+            // title whole; SendMessageA's café to each.
+            "cwp-w-first-a ret=2 err=0 used=- bytes=5a f3 6c 77",
+            "cwp-w-first-w ret=1 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
+            "cwpret-w-first-a ret=4 err=0 used=- bytes=5a f3 6c 77",
+            "cwpret-w-first-w ret=3 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
+            "cwp-w-first-wparam ret=0 err=0 used=- bytes=",
+            "cwpret-w-first-wparam ret=0 err=0 used=- bytes=",
+            "cwpret-w-first-result ret=1 err=0 used=- bytes=",
+            "cwp-w-first-title ret=4 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
+            "cwp-w-first-a-sent-a ret=2 err=0 used=- bytes=63 61 66 e9",
+            "cwp-w-first-w-sent-a ret=1 err=0 used=- bytes=63 00 61 00 66 00 e9 00",
+            "cwp-a-first-a ret=1 err=0 used=- bytes=5a f3 6c 77",
+            "cwp-a-first-w ret=2 err=0 used=- bytes=5a 00 f3 00 6c 00 77 00",
+            "cwpret-a-first-a ret=3 err=0 used=- bytes=5a f3 6c 77",
+            "cwpret-a-first-w ret=4 err=0 used=- bytes=5a 00 f3 00 6c 00 77 00",
+            "cwp-a-first-wparam ret=0 err=0 used=- bytes=",
+            "cwpret-a-first-wparam ret=0 err=0 used=- bytes=",
+            "cwpret-a-first-result ret=1 err=0 used=- bytes=",
+            "cwp-a-first-title ret=4 err=0 used=- bytes=7b 01 f3 00 42 01 77 00",
+            "cwp-a-first-a-sent-a ret=1 err=0 used=- bytes=63 61 66 e9",
+            "cwp-a-first-w-sent-a ret=2 err=0 used=- bytes=63 00 61 00 66 00 e9 00",
+            // Another thread's SendMessageW: wParam 1.
+            "cwp-other-thread ret=1 err=0 used=- bytes=",
+            "cwp-other-thread-wparam ret=1 err=0 used=- bytes=",
+            "cwpret-other-thread-wparam ret=1 err=0 used=- bytes=",
             "done",
         ];
+        // Not Windows' lines, #839: in a 64-bit program OTW's sender calls
+        // another thread's window procedure itself, on its own thread,
+        // so the window's thread's hooks are not called (0 calls, no
+        // wParam seen). Windows printed the three lines above for both.
+        let mut expected = expected.map(str::to_string);
+        if exe == "WCTOMB.EXE" {
+            for (name, value) in [("cwp-other-thread", 0), ("cwp-other-thread-wparam", -1), ("cwpret-other-thread-wparam", -1)] {
+                let line = expected.iter_mut().find(|line| line.starts_with(&format!("{name} "))).expect(name);
+                *line = format!("{name} ret={value} err=0 used=- bytes=");
+            }
+        }
         assert_eq!(lines, expected, "{context}");
         assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
     }
