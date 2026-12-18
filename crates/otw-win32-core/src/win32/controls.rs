@@ -5562,7 +5562,7 @@ pub fn file_dialog(
                 .collect()
         })
         .unwrap_or_default();
-    names.sort_by_key(|n| n.to_ascii_lowercase());
+    names.sort_by_cached_key(|n| crate::win32::collate::sort_key(&String::from_utf8_lossy(n)));
     let caption = if caption_va != 0 {
         read_cstr(memory, caption_va)
     } else if save {

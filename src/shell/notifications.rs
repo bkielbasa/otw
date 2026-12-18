@@ -226,7 +226,7 @@ impl Shell {
                 App { id, name }
             })
             .collect();
-        others.sort_by_key(|a| a.name.to_ascii_lowercase());
+        crate::win32::collate::sort_by_name(&mut others, |a| &a.name);
         apps.extend(others);
         apps.into_iter().map(|a| {
             let prefs = self.app_prefs(&a.id);

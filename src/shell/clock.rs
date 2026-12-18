@@ -15,7 +15,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::fold::{self, Fold};
+use super::fold;
 use super::panel::{self, Focus, Item, Point, Role, TEXT};
 use super::quick::{Id, Outcome, Quick, View};
 use super::settings::Section;
@@ -190,7 +190,7 @@ pub fn find_places(filter: &str) -> Vec<Place> {
     let rank = |p: &Place| {
         let start = fold::starts_with(&p.name, filter);
         let within = fold::contains(&p.name, filter);
-        (start.is_none(), within.is_none(), start.or(within), fold::key(&p.name, Fold::Case))
+        (start.is_none(), within.is_none(), start.or(within), crate::win32::collate::sort_key(&p.name))
     };
     all.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.zone.cmp(&b.zone)));
     all
@@ -1442,7 +1442,11 @@ pub(crate) mod tests {
     fn places_come_from_the_zones_names_and_are_found_by_any_part() {
         let all = find_places("");
         assert!(all.len() > 100, "{}", all.len());
-        assert!(all.windows(2).all(|w| w[0].name.to_ascii_lowercase() <= w[1].name.to_ascii_lowercase()));
+        // By name as Explorer sorts (#697): "Port Moresby", "Port of Spain",
+        // "Port-au-Prince", "Porto-Novo".
+        assert!(all.windows(2).all(|w| crate::win32::collate::compare(&w[0].name, &w[1].name).is_le()));
+        let port: Vec<&str> = all.iter().map(|p| p.name.as_str()).filter(|n| n.starts_with("Port")).collect();
+        assert_eq!(port, ["Port Moresby", "Port of Spain", "Port-au-Prince", "Porto-Novo"]);
         let london = find_places("lond");
         assert_eq!(london[0], Place { name: "London".into(), zone: "GMT Standard Time".into(), offset: "UTC+00:00".into() });
         let names: Vec<&str> = london.iter().map(|p| p.name.as_str()).collect();

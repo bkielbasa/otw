@@ -153,7 +153,7 @@ fn sort(items: &mut [Shown]) {
             .cmp(&a.score)
             .then(a.entry.kind.cmp(&b.entry.kind))
             .then(a.entry.title.len().cmp(&b.entry.title.len()))
-            .then_with(|| a.entry.title.to_ascii_lowercase().cmp(&b.entry.title.to_ascii_lowercase()))
+            .then_with(|| crate::win32::collate::compare(&a.entry.title, &b.entry.title))
     });
 }
 

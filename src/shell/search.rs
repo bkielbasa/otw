@@ -104,12 +104,7 @@ pub fn find<'a>(candidates: &'a [Candidate], query: &str) -> Vec<&'a Candidate> 
         .filter_map(|c| match_rank(query, &c.name).map(|rank| (rank, c)))
         .collect();
     found.sort_by(|(ra, a), (rb, b)| {
-        (ra, a.source, a.name.len(), fold::key(&a.name, Fold::Case)).cmp(&(
-            rb,
-            b.source,
-            b.name.len(),
-            fold::key(&b.name, Fold::Case),
-        ))
+        (ra, a.source, a.name.len()).cmp(&(rb, b.source, b.name.len())).then_with(|| crate::win32::collate::compare(&a.name, &b.name))
     });
     found
         .into_iter()

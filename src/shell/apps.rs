@@ -32,6 +32,7 @@ use super::icons::{self, Bitmap, Builtin};
 use super::{about::size_text, fit, Edit, Key, Mods};
 use crate::win32::assoc::{self, Handler};
 use crate::win32::gfx::Rect;
+use crate::win32::collate;
 use crate::win32::registry;
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -271,10 +272,10 @@ impl Page {
             .filter(|a| query.is_empty() || fold::contains(&a.name, query).is_some() || fold::contains(&a.publisher, query).is_some())
             .collect();
         match self.sort {
-            Sort::Name => list.sort_by_key(|a| a.name.to_ascii_lowercase()),
+            Sort::Name => list.sort_by(|a, b| collate::compare(&a.name, &b.name)),
             // Biggest and newest first; unknown last.
-            Sort::Size => list.sort_by(|a, b| b.size.cmp(&a.size).then(a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))),
-            Sort::Date => list.sort_by(|a, b| b.date.cmp(&a.date).then(a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))),
+            Sort::Size => list.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| collate::compare(&a.name, &b.name))),
+            Sort::Date => list.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| collate::compare(&a.name, &b.name))),
         }
         list
     }
@@ -1068,6 +1069,14 @@ mod tests {
         page.click(x, y);
         page.key(Key::Char('M'), Mods::default());
         assert_eq!(names(&page), ["gamma"]);
+    }
+
+    #[test]
+    fn names_sort_with_accents_beside_their_letters_and_numbers_by_value() {
+        let mut page = Page::new(Rect::sized(200, 50, 640, 500));
+        page.apps = ["Żółw Notatnik", "zebra", "ÉCOLE Suite", "Editor", "Tool 10", "Tool 2"].into_iter().map(|n| app(n, None, None)).collect();
+        let names = page.shown().iter().map(|a| a.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names, ["ÉCOLE Suite", "Editor", "Tool 2", "Tool 10", "zebra", "Żółw Notatnik"]);
     }
 
     #[test]

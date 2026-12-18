@@ -23,6 +23,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
+use crate::win32::collate;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -258,14 +259,14 @@ impl Window {
         let key = self.sort;
         self.rows.sort_by(|a, b| {
             let order = match key {
-                Column::Name => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
+                Column::Name => collate::compare(&a.name, &b.name),
                 Column::Pid => a.pid.cmp(&b.pid),
-                Column::User => a.user.to_ascii_lowercase().cmp(&b.user.to_ascii_lowercase()),
+                Column::User => collate::compare(&a.user, &b.user),
                 Column::Cpu => a.cpu.partial_cmp(&b.cpu).unwrap_or(core::cmp::Ordering::Equal),
                 Column::Memory => a.memory.cmp(&b.memory),
                 Column::Threads => a.threads.cmp(&b.threads),
                 Column::Handles => a.handles.cmp(&b.handles),
-                Column::Title => a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()),
+                Column::Title => collate::compare(&a.title, &b.title),
             };
             let order = order.then(a.pid.cmp(&b.pid));
             if self.descending { order.reverse() } else { order }
@@ -921,6 +922,15 @@ mod tests {
         let hung = |i: &Info| i.pid == 0x100C;
         w.show(&infos, &shares, &hung, Machine { cpus: 4, cpu: 62.0, memory_total: 100, memory_used: 25, ..Machine::default() });
         w
+    }
+
+    #[test]
+    fn names_sort_with_accents_beside_their_letters_and_numbers_by_value() {
+        let mut w = Window::new((1024, 768));
+        let infos = [info(1, "Żółw.exe", "ann", 1), info(2, "zebra.exe", "ann", 1), info(3, "ÉCOLE.exe", "ann", 1), info(4, "app10.exe", "ann", 1), info(5, "app2.exe", "ann", 1)];
+        w.show(&infos, &BTreeMap::new(), &|_| false, Machine::default());
+        let names: Vec<&str> = w.rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["app2.exe", "app10.exe", "ÉCOLE.exe", "zebra.exe", "Żółw.exe"]);
     }
 
     #[test]

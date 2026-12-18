@@ -308,7 +308,7 @@ pub fn installed_programs(hkcu: &str) -> Vec<Handler> {
         let handler = handler(&prog_id, hkcu).filter(|h| h.program().eq_ignore_ascii_case(&path));
         out.push(handler.unwrap_or_else(|| Handler { prog_id, name: friendly(&file), command: format!("\"{path}\" \"%1\"") }));
     }
-    out.sort_by_key(|h| h.name.to_ascii_lowercase());
+    crate::win32::collate::sort_by_name(&mut out, |h| &h.name);
     out
 }
 
@@ -337,7 +337,7 @@ pub fn applications(hkcu: &str) -> Vec<Handler> {
             }
         }
     }
-    out.sort_by_key(|h| h.name.to_ascii_lowercase());
+    crate::win32::collate::sort_by_name(&mut out, |h| &h.name);
     out
 }
 
@@ -641,7 +641,7 @@ pub fn app_path_names(hkcu: &str) -> Vec<String> {
             }
         }
     }
-    out.sort_by_key(|n| n.to_ascii_lowercase());
+    crate::win32::collate::sort_by_name(&mut out, |n| n);
     out
 }
 

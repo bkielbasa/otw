@@ -326,7 +326,7 @@ fn registered_matching(hkcu: &str, assocs: &[&str]) -> Vec<Browser> {
             .unwrap_or_else(|| assoc::friendly(&file));
         out.push(Browser { app, name, command, classes });
     }
-    out.sort_by_key(|b| b.name.to_ascii_lowercase());
+    crate::win32::collate::sort_by_name(&mut out, |b| &b.name);
     out
 }
 

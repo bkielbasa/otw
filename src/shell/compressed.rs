@@ -20,7 +20,10 @@ const HEIGHT: i32 = 136;
 
 /// A folder of an archive as the folder window lists it.
 pub(super) fn zip_entries(listing: &crate::archive::zip::Listing, inner: &[String]) -> Vec<Entry> {
-    listing.list(inner).into_iter().map(|item| Entry { name: item.name, is_dir: item.is_dir, size: item.size }).collect()
+    let mut entries: Vec<Entry> = listing.list(inner).into_iter().map(|item| Entry { name: item.name, is_dir: item.is_dir, size: item.size }).collect();
+    // As the folder window sorts a folder (#697).
+    entries.sort_by_cached_key(|e| (!e.is_dir, crate::win32::collate::sort_key(&e.name)));
+    entries
 }
 
 /// A folder's path as typed: `C:\A\B`, or on another drive `D:\A`.

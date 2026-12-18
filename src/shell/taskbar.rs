@@ -237,7 +237,7 @@ impl Shell {
             .collect();
         // By name, as Windows lists them; a program with several icons
         // has each named by its number.
-        rows.sort_by_key(|r| (r.name.to_ascii_lowercase(), r.detail.to_ascii_lowercase()));
+        rows.sort_by_cached_key(|r| (crate::win32::collate::sort_key(&r.name), crate::win32::collate::sort_key(&r.detail)));
         rows
     }
 

@@ -155,7 +155,7 @@ pub fn items(listing: &[(String, bool)], read: &dyn Fn(&str) -> Option<Vec<u8>>)
             Some(Item { key: key.to_string(), original: info.original, size: info.size, deleted: info.deleted, dir: *dir })
         })
         .collect();
-    out.sort_by(|a, b| b.deleted.cmp(&a.deleted).then_with(|| a.original.cmp(&b.original)));
+    out.sort_by(|a, b| b.deleted.cmp(&a.deleted).then_with(|| crate::win32::collate::compare(&a.original, &b.original)));
     out
 }
 
@@ -431,6 +431,23 @@ mod tests {
         assert_eq!(totals(&found), (2, 14));
         assert_eq!(summary(&found), "2 items, 14 bytes");
         assert_eq!(summary(&[]), "Empty");
+    }
+
+    #[test]
+    fn items_deleted_together_sort_by_name_as_explorer() {
+        let listing: Vec<(String, bool)> = ["A", "B", "C", "D"].iter().flat_map(|k| [(format!("$I{k}"), false), (format!("$R{k}"), false)]).collect();
+        let read = |name: &str| {
+            let original = match name {
+                "$IA" => "C:\\Żółw.txt",
+                "$IB" => "C:\\zebra.txt",
+                "$IC" => "C:\\file10.txt",
+                "$ID" => "C:\\ÉCOLE.doc",
+                _ => return None,
+            };
+            Some(encode(&Info { original: original.into(), size: 1, deleted: 5 }))
+        };
+        let names: Vec<String> = items(&listing, &read).iter().map(|i| i.name().to_string()).collect();
+        assert_eq!(names, ["ÉCOLE.doc", "file10.txt", "zebra.txt", "Żółw.txt"]);
     }
 
     #[test]

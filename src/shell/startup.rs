@@ -245,7 +245,7 @@ fn values_of(key: &str, source: Source, out: &mut Vec<Entry>) {
 
 fn files_of(folder: &str, files: &[String], source: Source, out: &mut Vec<Entry>) {
     let mut files: Vec<&String> = files.iter().filter(|f| !f.eq_ignore_ascii_case("desktop.ini")).collect();
-    files.sort_by_key(|f| f.to_ascii_lowercase());
+    crate::win32::collate::sort_by_name(&mut files, |f| f);
     for file in files {
         let path = format!("{}\\{file}", folder.trim_end_matches('\\'));
         out.push(Entry { source, key: folder.to_string(), name: file.clone(), command: path });

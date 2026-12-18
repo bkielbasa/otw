@@ -14,6 +14,7 @@ use std::{
 };
 
 use crate::fat32::Fat32FileSystem;
+use crate::win32::collate;
 
 /// A path on the volume as its components, root first. Empty is the root
 /// of drive C:; a first component `D:` is another drive's root, and
@@ -310,13 +311,8 @@ impl Volume {
                 })
                 .collect(),
         };
-        entries.sort_by(|a, b| {
-            b.is_dir.cmp(&a.is_dir).then_with(|| {
-                a.name
-                    .to_ascii_lowercase()
-                    .cmp(&b.name.to_ascii_lowercase())
-            })
-        });
+        // Folders first, then by name as Explorer sorts them (#697).
+        entries.sort_by_cached_key(|e| (!e.is_dir, collate::sort_key(&e.name)));
         Ok(entries)
     }
 
@@ -523,6 +519,25 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         (Volume::Host(root.clone()), root)
+    }
+
+    /// The folder of #697: folders first, then names as Explorer sorts
+    /// them, accents with their letters and numbers by value.
+    #[test]
+    fn a_folder_lists_as_explorer_sorts_it() {
+        let (volume, root) = temp_volume("collate");
+        for name in ["Żółw.txt", "zebra.txt", "ÉCOLE.doc", "egg.txt", "Straße.txt", "file2.txt", "file10.txt"] {
+            fs::write(root.join(name), b"x").unwrap();
+        }
+        for name in ["Zdjęcia", "Archiwum 10", "Archiwum 9"] {
+            fs::create_dir(root.join(name)).unwrap();
+        }
+        let names: Vec<String> = volume.list(&[]).unwrap().into_iter().map(|e| e.name).collect();
+        assert_eq!(
+            names,
+            ["Archiwum 9", "Archiwum 10", "Zdjęcia", "ÉCOLE.doc", "egg.txt", "file2.txt", "file10.txt", "Straße.txt", "zebra.txt", "Żółw.txt"]
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

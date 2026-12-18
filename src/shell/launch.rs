@@ -149,11 +149,7 @@ fn parent_path(path: &str) -> String {
 pub fn scan_executables(fs: &Fat32FileSystem) -> Vec<DesktopShortcut> {
     let mut programs = Vec::new();
     scan_directory(fs, "/", &mut programs, 0);
-    programs.sort_by(|a, b| {
-        a.path
-            .to_ascii_lowercase()
-            .cmp(&b.path.to_ascii_lowercase())
-    });
+    crate::win32::collate::sort_by_name(&mut programs, |p| &p.path);
     programs
 }
 

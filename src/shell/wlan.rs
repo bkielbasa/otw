@@ -307,7 +307,7 @@ pub fn sort(mut entries: Vec<Entry>, known: &[Known]) -> Vec<Entry> {
             .cmp(&b.hidden())
             .then(is_known(b).cmp(&is_known(a)))
             .then(b.signal.cmp(&a.signal))
-            .then(a.ssid.to_lowercase().cmp(&b.ssid.to_lowercase()))
+            .then_with(|| crate::win32::collate::compare(&a.ssid, &b.ssid))
     });
     entries
 }

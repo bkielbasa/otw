@@ -451,7 +451,8 @@ fn list_folder(path: &str) -> Vec<Vec<u8>> {
                 .collect()
         })
         .unwrap_or_default();
-    entries.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.to_ascii_lowercase().cmp(&b.1.to_ascii_lowercase())));
+    // Folders first, then by name as Explorer sorts them (#697).
+    entries.sort_by_cached_key(|(dir, name)| (!*dir, crate::win32::collate::sort_key(name)));
     entries
         .into_iter()
         .map(|(dir, name)| name_item(if dir { ITEM_FOLDER } else { ITEM_FILE }, &name))
