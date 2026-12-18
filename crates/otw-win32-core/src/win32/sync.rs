@@ -2800,6 +2800,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     if let Some(previous) = &previous {
         wait.wake_count = previous.wake_count;
     }
+    // A new wait with a time limit gives the CPU up once before its time
+    // is up (see the deadline below).
+    let mut first_look = previous.is_none() && timeout != 0;
     wait.deadline = match previous {
         Some(previous) => previous.deadline,
         None if timeout == INFINITE => None,
@@ -2939,9 +2942,15 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             return Outcome::Signaled(wait.handles.len() as u32);
         }
         let now = ctx.shared.borrow().ticks();
-        if wait.deadline.is_some_and(|deadline| now >= deadline) {
+        // Not at the wait's first look: Sleep(10), or a wait of 10 ms,
+        // lets the threads that can go on run, as on Windows, however
+        // long the look took. A thread inside a callback (it cannot come
+        // off the CPU) whose first look took the 10 ms, the host busy,
+        // came back with nobody else having run (#878).
+        if wait.deadline.is_some_and(|deadline| now >= deadline) && !std::mem::take(&mut first_look) {
             return Outcome::Timeout;
         }
+        first_look = false;
         drop(doing);
         if memory.suspend_thread() {
             ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
@@ -5038,6 +5047,85 @@ mod tests {
             dispatch(&ctx, &mut spinning, name, &args).unwrap();
             assert_eq!(spinning.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "{name}{args:?}");
         }
+    }
+
+    /// A host on which a wait's first look takes `.1` milliseconds: the
+    /// time passes on the test's clock as the wait asks whether the
+    /// process is ending, before it looks at its deadline.
+    struct SlowLook<M>(M, u64);
+    impl<M: GuestMemory> GuestMemory for SlowLook<M> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.0.ptr_size()
+        }
+        fn current_thread(&self) -> u32 {
+            self.0.current_thread()
+        }
+        fn waiting_threads(&self) -> Vec<u32> {
+            self.0.waiting_threads()
+        }
+        fn suspend_thread(&mut self) -> bool {
+            self.0.suspend_thread()
+        }
+        fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+            self.0.run_thread(id)
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            self.0.callback_levels()
+        }
+        fn stopping(&self) -> bool {
+            crate::win32::clock::pass(self.1);
+            false
+        }
+    }
+
+    /// #878: Sleep(10), or a wait of 10 ms, whose first look took more
+    /// than the 10 ms (a busy host) still lets the others run, as on
+    /// Windows, where a thread that sleeps gives the CPU up. Inside a
+    /// callback the others run nested in it; elsewhere the thread comes
+    /// off the CPU, and is out of time when it is next on. It came back
+    /// at once, nobody else having run: `yielding_inside_a_callback_lets_
+    /// the_others_run` failed so in 1 or 2 of 60 runs of all the tests on
+    /// 64 threads.
+    #[test]
+    fn a_wait_whose_first_look_took_all_its_time_still_gives_the_cpu_up() {
+        let other = |_: &ApiContext, threads: &mut Threads<'_>| {
+            threads.write_u32(0x40, 1).unwrap();
+            ThreadRun::Exited(0)
+        };
+        for name in ["Sleep", "WaitForSingleObject"] {
+            let ctx = ApiContext::default();
+            let event = create(&ctx, None, Object::Event { manual: true, signaled: false });
+            let args = if name == "Sleep" { vec![10, 0] } else { vec![event, 10] };
+            let threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![3], run: other };
+            let mut slow = SlowLook(InCallback { threads, levels: vec![0x5440_f9d8] }, 50);
+            let outcome = dispatch(&ctx, &mut slow, name, &args).unwrap();
+            assert_eq!(slow.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "{name}: the other thread ran");
+            if name != "Sleep" {
+                assert_eq!(outcome.value, WAIT_TIMEOUT);
+            }
+        }
+        // A thread that can come off the CPU does, and its wait made again
+        // is out of time.
+        let ctx = ApiContext::default();
+        let threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![], run: other };
+        let mut slow = SlowLook(threads, 50);
+        assert!(matches!(wait(&ctx, &mut slow, Wait::default(), 10), Outcome::Suspended));
+        assert!(ctx.shared.borrow().sync.waits.contains_key(&2));
+        assert!(matches!(wait(&ctx, &mut slow, Wait::default(), 10), Outcome::Timeout));
+        // A look at something (no time to wait) gives nothing up.
+        let event = create(&ctx, None, Object::Event { manual: true, signaled: false });
+        let spec = Wait { handles: vec![event], ..Wait::default() };
+        assert!(matches!(wait(&ctx, &mut slow, spec, 0), Outcome::Timeout));
+        assert!(!ctx.shared.borrow().sync.waits.contains_key(&2));
     }
 
     #[test]
