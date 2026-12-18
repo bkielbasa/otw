@@ -1014,12 +1014,19 @@ pub fn dispatch(
             // as TextOutW draws it, each character in the font it is drawn
             // in (`ttfont::wide_advances`, #708).
             let wide = name.ends_with('W');
-            let count = args[2].min(8192);
+            let length = args[2].min(8192);
             let units: Vec<u16> = if wide {
-                memory.read_bytes(args[1], count as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+                memory.read_bytes(args[1], length as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
             } else {
-                unicode::ansi_to_wide(&memory.read_bytes(args[1], count as usize).unwrap_or_default())
+                unicode::ansi_to_wide(&memory.read_bytes(args[1], length as usize).unwrap_or_default())
             };
+            // GCP_REORDER of a line with a complex script: as the language
+            // pack places it (`complex_placement`).
+            if args[5] & GCP_REORDER != 0 {
+                if let Some(value) = complex_placement(ctx, memory, args[0], &units, args[3] as i32, args[4], args[5], wide) {
+                    return Some(ApiOutcome::new(value, count));
+                }
+            }
             let measured = crate::win32::ttfont::wide_advances(ctx, args[0], &units, wide);
             let (advances, height) = match measured {
                 Some(found) => found,
@@ -1047,6 +1054,15 @@ pub fn dispatch(
             let placement = character_placement(&advances, args[3] as i32, args[5]);
             if args[4] != 0 {
                 placement.write(memory, args[4]);
+                // The string as it is (in display order already), each
+                // character where it was.
+                let view = crate::win32::x64::View::new(memory, &GCP_RESULTS, args[4]);
+                let (out, order) = (view.get32(memory, 1), view.get32(memory, 2));
+                let kept = &units[..placement.fit.min(units.len())];
+                write_out_string(memory, out, kept, wide);
+                if order != 0 {
+                    let _ = memory.write_bytes(order, &(0..kept.len() as u32).flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+                }
             }
             ((height as u32) << 16) | (placement.width as u32 & 0xFFFF)
         }
@@ -1058,6 +1074,98 @@ pub fn dispatch(
 /// GCP_MAXEXTENT: GetCharacterPlacement stops at the characters that fit
 /// nMaxExtent.
 const GCP_MAXEXTENT: u32 = 0x0010_0000;
+/// GCP_REORDER: the string is reordered for display; GCP_GLYPHSHAPE and
+/// GCP_LIGATE: its glyphs are shaped (joining forms, ligatures).
+pub const GCP_REORDER: u32 = 0x0002;
+pub const GCP_GLYPHSHAPE: u32 = 0x0010;
+pub const GCP_LIGATE: u32 = 0x0020;
+
+/// GCP_RESULTS' lpOutString: the characters (an A function's in the
+/// code page).
+fn write_out_string(memory: &mut dyn GuestMemory, at: u32, units: &[u16], wide: bool) {
+    if at == 0 {
+        return;
+    }
+    if wide {
+        let _ = memory.write_bytes(at, &units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
+    } else {
+        let _ = memory.write_bytes(at, &unicode::wide_to_ansi(units));
+    }
+}
+
+/// GetCharacterPlacement with GCP_REORDER of text with a complex script
+/// (`lpk::needs_shaping`), as Windows' language pack answers it: the
+/// line shaped as ExtTextOut draws it on the DC (its TrueType font, or
+/// its bitmap face's TrueType fallback, `gdi::mixed::line_on_dc`), the
+/// paragraph right to left with the DC's TA_RTLREADING; cut at
+/// nMaxExtent with GCP_MAXEXTENT and shaped again; then every array of
+/// GCP_RESULTS asked for (`lpk::placement`), and nGlyphs and nMaxFit.
+/// None when the text needs no shaping or nothing shapes it.
+#[allow(clippy::too_many_arguments)]
+fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, units: &[u16], max_extent: i32, results: u32, flags: u32, wide: bool) -> Option<u32> {
+    use crate::win32::{lpk, ttfont};
+    if !lpk::needs_shaping(units) {
+        return None;
+    }
+    let align = ctx.shared.borrow().gdi.dcs.get(&hdc)?.attrs.text_align;
+    let rtl = align & lpk::TA_RTLREADING != 0;
+    let truetype = ttfont::truetype_dc(ctx, hdc);
+    let shape = |text: &[u16]| -> Option<(lpk::Line, i32)> {
+        match &truetype {
+            Some((font, attrs)) => {
+                let linked = ttfont::link_on_dc(ctx, attrs, font, text);
+                Some((lpk::shape(&linked, text, rtl, None)?, font.text_metrics().height))
+            }
+            None => {
+                let height = crate::win32::gdi::mixed::layout_on_dc_as(ctx, hdc, &[], false)?.1.height;
+                Some((crate::win32::gdi::mixed::line_on_dc(ctx, hdc, text, rtl)?, height))
+            }
+        }
+    };
+    let (mut line, height) = shape(units)?;
+    let mut text = units;
+    if flags & GCP_MAXEXTENT != 0 && max_extent >= 0 {
+        let fit = character_placement(&line.widths, max_extent, flags).fit;
+        if fit < units.len() {
+            text = &units[..fit];
+            line = if text.is_empty() { lpk::Line::default() } else { shape(text).map(|(l, _)| l).unwrap_or_default() };
+        }
+    }
+    let glyphs = flags & (GCP_GLYPHSHAPE | GCP_LIGATE) != 0;
+    let nominal_font = line.fonts.first().cloned();
+    let placement = lpk::placement(&line, text, glyphs, |u| {
+        let code = u32::from(text[u]);
+        nominal_font.as_ref().map_or(0, |f| f.glyph(code))
+    });
+    if results != 0 {
+        let view = crate::win32::x64::View::new(memory, &GCP_RESULTS, results);
+        let field = |memory: &mut dyn GuestMemory, k: usize| view.get32(memory, k);
+        // nGlyphs in: the arrays' size (0: as many as there are).
+        let room = field(memory, 7) as usize;
+        let cap = |n: usize| if room == 0 { n } else { n.min(room) };
+        let ints = |values: &[i32]| values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        let (out, order, dx, carets, class, glyph_at) = (field(memory, 1), field(memory, 2), field(memory, 3), field(memory, 4), field(memory, 5), field(memory, 6));
+        write_out_string(memory, out, &placement.out[..cap(placement.out.len())], wide);
+        if order != 0 {
+            let _ = memory.write_bytes(order, &placement.order[..cap(placement.order.len())].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+        }
+        if dx != 0 {
+            let _ = memory.write_bytes(dx, &ints(&placement.dx[..cap(placement.dx.len())]));
+        }
+        if carets != 0 {
+            let _ = memory.write_bytes(carets, &ints(&placement.carets[..cap(placement.carets.len())]));
+        }
+        if class != 0 {
+            let _ = memory.write_bytes(class, &placement.classes[..cap(placement.classes.len())]);
+        }
+        if glyph_at != 0 {
+            let _ = memory.write_bytes(glyph_at, &placement.glyphs[..cap(placement.glyphs.len())].iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<u8>>());
+        }
+        view.set(memory, 7, cap(placement.glyphs.len()) as u32);
+        view.set(memory, 8, text.len() as u32);
+    }
+    Some(((height as u32) << 16) | (placement.width as u32 & 0xFFFF))
+}
 
 /// What GetCharacterPlacement reports of text: each code unit's advance
 /// (lpDx), where each starts (lpCaretPos), how many fit (nMaxFit) and the

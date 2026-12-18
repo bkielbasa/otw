@@ -128,7 +128,13 @@ pub fn layout(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, 
 /// `layout`; unless `shape`, a line with a complex script is left as it is
 /// (ETO_IGNORELANGUAGE: characters in their order, a glyph each).
 pub fn layout_as(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], shape: bool) -> Mixed {
-    layout_linked(face, lf, char_extra, units, shape, |fallback| {
+    layout_dir(ctx, face, lf, char_extra, units, shape.then_some(false))
+}
+
+/// `layout` in a paragraph of this direction (`Some(true)`: right to
+/// left, ETO_RTLREADING); None: unshaped (`layout_as`).
+pub fn layout_dir(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], dir: Option<bool>) -> Mixed {
+    layout_linked(face, lf, char_extra, units, dir, |fallback| {
         let base = Font::realize(&ctx.shared.borrow().ttfont, fallback)?;
         Some(ttfont::link_with(ctx, fallback, &base, units, true))
     })
@@ -137,20 +143,20 @@ pub fn layout_as(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra: i3
 /// `layout` by code that holds the process's state (a window frame
 /// painted under its lock, #727): the linked fonts read while holding it.
 pub fn layout_in(shared: &crate::win32::SharedState, face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16]) -> Mixed {
-    layout_linked(face, lf, char_extra, units, true, |fallback| {
+    layout_linked(face, lf, char_extra, units, Some(false), |fallback| {
         let base = Font::realize(&shared.ttfont, fallback)?;
         Some(ttfont::link_text_as(crate::win32::fonts::db(), &shared.ttfont, fallback, &base, units, true))
     })
 }
 
-fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], shape: bool, link: impl FnOnce(&LogFont) -> Option<ttfont::Linked>) -> Mixed {
+fn layout_linked(face: &FontFace, lf: &LogFont, char_extra: i32, units: &[u16], dir: Option<bool>, link: impl FnOnce(&LogFont) -> Option<ttfont::Linked>) -> Mixed {
     let points = fontlink::code_points(units);
     let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len(), shaped: None };
     let fallback = fallback_logfont(face, lf);
     let linked = lacks(units).then(|| link(&fallback)).flatten();
     if let Some(linked) = &linked {
         mixed.fonts = linked.fonts.clone();
-        if let Some(line) = lpk::shape(linked, units, false, None).filter(|_| shape) {
+        if let Some(line) = dir.and_then(|rtl| lpk::shape(linked, units, rtl, None)) {
             return shaped(face, char_extra, units, linked, line);
         }
     }
@@ -230,8 +236,48 @@ pub fn layout_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Mixed,
 
 /// `layout_on_dc`, shaped or not (`layout_as`).
 pub fn layout_on_dc_as(ctx: &ApiContext, hdc: u32, units: &[u16], shape: bool) -> Option<(Mixed, &'static FontFace)> {
+    layout_on_dc_dir(ctx, hdc, units, shape.then_some(false))
+}
+
+/// `layout_on_dc` in a paragraph of this direction (`layout_dir`).
+pub fn layout_on_dc_dir(ctx: &ApiContext, hdc: u32, units: &[u16], dir: Option<bool>) -> Option<(Mixed, &'static FontFace)> {
     let (face, lf, attrs) = dc_face(ctx, hdc)?;
-    Some((layout_as(ctx, face, &lf, attrs.char_extra, units, shape), face))
+    Some((layout_dir(ctx, face, &lf, attrs.char_extra, units, dir), face))
+}
+
+/// The TrueType fonts a bitmap face's line is shaped in: DejaVu Sans
+/// (`fallback_logfont`) and the fonts linked to it, for `units`.
+pub fn fallback_linked(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<ttfont::Linked> {
+    let (face, lf, _) = dc_face(ctx, hdc)?;
+    let fallback = fallback_logfont(face, &lf);
+    let base = Font::realize(&ctx.shared.borrow().ttfont, &fallback)?;
+    Some(ttfont::link_with(ctx, &fallback, &base, units, true))
+}
+
+/// A line with a complex script on a bitmap face's DC shaped as TextOutW
+/// draws it (`layout_dir`): the shaped line, the advances and logical
+/// widths those of what is drawn (a character the face keeps at the
+/// face's advance). None when it needs no shaping.
+pub fn line_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16], rtl: bool) -> Option<lpk::Line> {
+    if !lpk::needs_shaping(units) {
+        return None;
+    }
+    let (face, _, attrs) = dc_face(ctx, hdc)?;
+    let linked = fallback_linked(ctx, hdc, units)?;
+    let mut line = lpk::shape(&linked, units, rtl, None)?;
+    let mixed = shaped(face, attrs.char_extra, units, &linked, line.clone());
+    line.advances = mixed.advances;
+    if let Some((_, widths)) = mixed.shaped {
+        line.widths = widths;
+    }
+    Some(line)
+}
+
+/// Whether a glyph of a line shaped in the TrueType fallback stays the
+/// bitmap face's: a cluster of one character the face has, still that
+/// character's own glyph (`own`), not moved. The face's byte for it.
+pub fn kept_byte(code: u32, alone: bool, own: bool, offset: (i32, i32)) -> Option<u8> {
+    if alone && own && offset == (0, 0) { bitmap_byte(code) } else { None }
 }
 
 /// Each code unit's advance in the DC's bitmap face and its cell height.
@@ -290,19 +336,40 @@ pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32
 /// A line of USER's text functions (DrawTextW) at a logical point, the
 /// top left of its cell, whatever the DC's alignment; clipped to `clip`.
 pub fn line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>) {
-    let options = if clip.is_some() { ttfont::ETO_CLIPPED } else { 0 };
+    line_dir(ctx, memory, hdc, x, y, units, clip, false);
+}
+
+/// `line` in a paragraph right to left when `rtl` (DT_RTLREADING).
+#[allow(clippy::too_many_arguments)]
+pub fn line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>, rtl: bool) {
+    let mut options = if clip.is_some() { ttfont::ETO_CLIPPED } else { 0 };
+    if rtl {
+        options |= lpk::ETO_RTLREADING;
+    }
     out(ctx, memory, hdc, x, y, options, clip, units, None, false);
 }
 
 #[allow(clippy::too_many_arguments)]
 fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>, aligned: bool) -> u32 {
-    let shape = options & lpk::ETO_IGNORELANGUAGE == 0;
-    let Some((mixed, face)) = layout_on_dc_as(ctx, hdc, units, shape) else { return 0 };
+    // ETO_RTLREADING, or the DC's TA_RTLREADING where it is aligned.
+    let align = if aligned { dc_face(ctx, hdc).map_or(0, |(_, _, attrs)| attrs.text_align) } else { 0 };
+    let Some((mixed, face)) = layout_on_dc_dir(ctx, hdc, units, lpk::direction(options, align)) else { return 0 };
     let steps: Vec<i32> = match dx {
         // A shaped line's glyphs are not in the characters' order.
         Some(dx) if mixed.shaped.is_none() => ttfont::glyph_dx(dx, &mixed.starts, units.len(), false),
         _ => mixed.advances.clone(),
     };
+    draw_laid(ctx, memory, hdc, x, y, options, rect, &mixed, face, &steps, aligned)
+}
+
+/// A line laid out (`Mixed`, in the DC's bitmap face `face`) drawn as
+/// ExtTextOutW draws it, each piece `steps` after the one before:
+/// aligned by the DC's alignment unless `aligned` is false (USER's text
+/// is placed by its cell's top left), filled and clipped as ExtTextOut's
+/// options say. Uniscribe's ScriptStringOut draws a raster font's glyphs
+/// so.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool) -> u32 {
     let width: i32 = steps.iter().sum();
     let mut new_pos = None;
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
@@ -327,7 +394,7 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
         };
         let mut sub = Target { surface: target.surface, clip: &clip };
         let color = dctx.text_color();
-        draw(&mut sub, face, &mixed, sx, sy, &steps, color, dctx.font.quality != 3);
+        draw(&mut sub, face, mixed, sx, sy, steps, color, dctx.font.quality != 3);
         if dctx.font.underline {
             let uy = sy + face.ascent + 1;
             for px in sx..sx + width {

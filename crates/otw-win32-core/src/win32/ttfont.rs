@@ -1156,12 +1156,20 @@ pub fn run_contours(ctx: &ApiContext, hdc: u32, attrs: &DcAttrs, x: i32, y: i32,
 
 /// Linked text shaped as the language pack shapes it, when it has a
 /// complex script and ExtTextOut's options (and the DC's alignment) let
-/// it be (`lpk::direction`; lpDx's pairs, ETO_PDY, keep GDI's path).
+/// it be (`lpk::direction`). With ETO_PDY lpDx's pairs give the
+/// clusters their widths (the x of each) and move the pen up after each
+/// cluster by the sum of its characters' y (`Line::set_rises`).
 pub fn shaped_line(linked: &Linked, attrs: &DcAttrs, text: &[u16], options: u32, dx: Option<&[i32]>) -> Option<lpk::Line> {
-    if options & ETO_PDY != 0 {
-        return None;
-    }
     let rtl = lpk::direction(options, attrs.text_align)?;
+    if options & ETO_PDY != 0 {
+        if let Some(pairs) = dx {
+            let xs: Vec<i32> = pairs.iter().step_by(2).copied().collect();
+            let ys: Vec<i32> = pairs.iter().skip(1).step_by(2).copied().collect();
+            let mut line = lpk::shape(linked, text, rtl, Some(&xs))?;
+            line.set_rises(&ys);
+            return Some(line);
+        }
+    }
     lpk::shape(linked, text, rtl, dx)
 }
 
@@ -2049,7 +2057,13 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                     return None;
                 }
                 // The bitmap face, and TrueType for what it lacks.
-                let dx = (args[7] != 0).then(|| i32s(memory, args[7], units.len()));
+                // ETO_PDY's pairs: the x of each (the bitmap face's text
+                // stays on its baseline).
+                let pdy = args[3] & ETO_PDY != 0;
+                let dx = (args[7] != 0).then(|| {
+                    let read = i32s(memory, args[7], units.len() * if pdy { 2 } else { 1 });
+                    if pdy { read.into_iter().step_by(2).collect() } else { read }
+                });
                 let rect = gdi::read_rect(memory, args[4]);
                 return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], rect, &units, dx.as_deref()), 8));
             }

@@ -20,6 +20,12 @@
 //! TA_RTLREADING alignment) makes its paragraph right to left, and text
 //! by glyph index (ETO_GLYPH_INDEX) is never shaped: it is what shaping
 //! made.
+//!
+//! #809: DrawTextW's DT_RTLREADING draws its lines as ExtTextOut with
+//! ETO_RTLREADING (DT_LEFT, DT_CENTER and DT_RIGHT still place them);
+//! ExtTextOutW's ETO_PDY pairs give the clusters their widths and rises;
+//! GetCharacterPlacementW with GCP_REORDER reports a shaped line in
+//! display order ([`placement`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -103,6 +109,14 @@ pub struct Line {
     /// Each code unit's logical width (its cluster's advance shared
     /// among its characters), as GetTextExtentExPoint reports them.
     pub widths: Vec<i32>,
+    /// Each code unit's bidi embedding level (its item's): odd is right
+    /// to left. Empty when the shaper did not say.
+    pub levels: Vec<u8>,
+    /// Each code unit's GetCharacterPlacement class (GCPCLASS_*).
+    pub classes: Vec<u8>,
+    /// ExtTextOut's ETO_PDY: how far up the pen moves after each glyph
+    /// besides its offsets (empty: nowhere).
+    pub rises: Vec<i32>,
 }
 
 impl Line {
@@ -115,8 +129,152 @@ impl Line {
     /// how far the first moves from the origin (x, and y down), and each
     /// glyph's (dx, dy up) to the next.
     pub fn pdy(&self) -> ((i32, i32), Vec<i32>) {
-        offset_dx(&self.advances, &self.offsets, 1)
+        let (start, mut dx) = offset_dx(&self.advances, &self.offsets, 1);
+        for (g, &rise) in self.rises.iter().enumerate() {
+            if let Some(dy) = dx.get_mut(g * 2 + 1) {
+                *dy += rise;
+            }
+        }
+        (start, dx)
     }
+
+    /// The cluster each code unit is of: the first code unit of it (the
+    /// greatest glyph owner not past the unit).
+    pub fn cluster_of(&self, unit: usize) -> usize {
+        self.owners.iter().copied().filter(|&o| o <= unit).max().unwrap_or(0)
+    }
+
+    /// ExtTextOut's ETO_PDY rises (each code unit's, y up) given to the
+    /// clusters: the sum of a cluster's after its last glyph from the
+    /// left, where the pen leaves it.
+    pub fn set_rises(&mut self, rises: &[i32]) {
+        let mut out = vec![0; self.glyphs.len()];
+        let mut owners: Vec<usize> = self.owners.clone();
+        owners.sort_unstable();
+        owners.dedup();
+        for (k, &owner) in owners.iter().enumerate() {
+            let end = owners.get(k + 1).copied().unwrap_or(rises.len().max(owner + 1));
+            let sum: i32 = (owner..end).map(|u| rises.get(u).copied().unwrap_or(0)).sum();
+            if let Some(last) = self.owners.iter().rposition(|&o| o == owner) {
+                out[last] += sum;
+            }
+        }
+        self.rises = out;
+    }
+}
+
+/// GCPCLASS_LATIN, _HEBREW (and _ARABIC), _NEUTRAL, _LOCALNUMBER and
+/// _LATINNUMBER: GetCharacterPlacement's classes of characters.
+pub const GCPCLASS_LATIN: u8 = 1;
+pub const GCPCLASS_HEBREW: u8 = 2;
+pub const GCPCLASS_NEUTRAL: u8 = 3;
+pub const GCPCLASS_LOCALNUMBER: u8 = 4;
+pub const GCPCLASS_LATINNUMBER: u8 = 5;
+
+/// What GetCharacterPlacementW reports of a line it reorders
+/// (GCP_REORDER) as the language pack does: the characters in display
+/// order (lpOutString); for each character where it went (lpOrder: in
+/// the glyphs with glyph shaping, else in the output string); the
+/// distances (lpDx) and glyphs (lpGlyphs) in display order; each
+/// character's caret position (lpCaretPos, in input order: its leading
+/// edge, the right one in right-to-left text) and class (lpClass).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Placement {
+    pub out: Vec<u16>,
+    pub order: Vec<u32>,
+    pub dx: Vec<i32>,
+    pub carets: Vec<i32>,
+    pub classes: Vec<u8>,
+    pub glyphs: Vec<u16>,
+    pub width: i32,
+}
+
+/// The code units of a line in display order: each code point's units
+/// kept together, the runs at each level from the highest down to the
+/// lowest odd one reversed (UAX #9 rule L2).
+pub fn visual_units(units: &[u16], levels: &[u8]) -> Vec<usize> {
+    let points = fontlink::code_points(units);
+    let level = |k: usize| levels.get(points[k].0).copied().unwrap_or(0);
+    let mut order: Vec<usize> = (0..points.len()).collect();
+    let highest = (0..points.len()).map(level).max().unwrap_or(0);
+    let lowest_odd = (0..points.len()).map(level).filter(|l| l % 2 == 1).min().unwrap_or(highest + 1);
+    let mut at = highest;
+    while at >= lowest_odd && at > 0 {
+        let mut i = 0;
+        while i < order.len() {
+            if level(order[i]) < at {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < order.len() && level(order[i]) >= at {
+                i += 1;
+            }
+            order[start..i].reverse();
+        }
+        at -= 1;
+    }
+    let mut out = Vec::with_capacity(units.len());
+    for k in order {
+        let start = points[k].0;
+        let end = points.get(k + 1).map_or(units.len(), |p| p.0);
+        out.extend(start..end);
+    }
+    out
+}
+
+/// GetCharacterPlacementW's outputs for a shaped line of `units`:
+/// `glyphs` (GCP_GLYPHSHAPE or GCP_LIGATE) the shaped glyphs, else a
+/// glyph per character (`nominal`, of its code unit) in display order.
+pub fn placement(line: &Line, units: &[u16], glyphs: bool, nominal: impl Fn(usize) -> u16) -> Placement {
+    let n = units.len();
+    let rtl = |u: usize| line.levels.get(u).is_some_and(|l| l % 2 == 1);
+    let visual = visual_units(units, &line.levels);
+    let out: Vec<u16> = visual.iter().map(|&u| units[u]).collect();
+    let classes = (0..n).map(|u| line.classes.get(u).copied().unwrap_or(GCPCLASS_LATIN)).collect();
+    let width_of = |u: usize| line.widths.get(u).copied().unwrap_or(0);
+    // Each cluster's left edge and width, by its first code unit.
+    let mut boxes: Vec<(usize, i32, i32)> = Vec::new();
+    let (order, dx, glyph_ids) = if glyphs {
+        let mut x = 0;
+        for (g, &owner) in line.owners.iter().enumerate() {
+            let advance = line.advances[g];
+            match boxes.iter_mut().find(|b| b.0 == owner) {
+                Some(b) => {
+                    let right = (b.1 + b.2).max(x + advance);
+                    b.1 = b.1.min(x);
+                    b.2 = right - b.1;
+                }
+                None => boxes.push((owner, x, advance)),
+            }
+            x += advance;
+        }
+        let order = (0..n).map(|u| {
+            let cluster = line.cluster_of(u);
+            line.owners.iter().position(|&o| o == cluster).unwrap_or(0) as u32
+        });
+        (order.collect(), line.advances.clone(), line.glyphs.iter().map(|g| g.glyph).collect())
+    } else {
+        let mut x = 0;
+        let mut order = vec![0u32; n];
+        for (p, &u) in visual.iter().enumerate() {
+            order[u] = p as u32;
+            boxes.push((u, x, width_of(u)));
+            x += width_of(u);
+        }
+        (order, visual.iter().map(|&u| width_of(u)).collect(), visual.iter().map(|&u| nominal(u)).collect())
+    };
+    // Each character's leading edge: its cluster's left (right to left:
+    // right) edge moved past the characters of the cluster before it.
+    let carets = (0..n)
+        .map(|u| {
+            let cluster = if glyphs { line.cluster_of(u) } else { u };
+            let Some(&(_, left, width)) = boxes.iter().find(|b| b.0 == cluster) else { return 0 };
+            let before: i32 = (cluster..u).map(width_of).sum();
+            if rtl(u) { left + width - before } else { left + before }
+        })
+        .collect();
+    Placement { out, order, dx, carets, classes, glyphs: glyph_ids, width: line.width() }
 }
 
 /// ExtTextOutW's ETO_PDY pairs (y up) for glyphs with these advances
@@ -201,6 +359,81 @@ mod tests {
         let line = Line { advances: vec![10, 0, 8], offsets: vec![(0, 0), (-3, 6), (0, 0)], ..Line::default() };
         assert_eq!(line.width(), 18);
         assert_eq!(line.pdy().1.iter().step_by(2).sum::<i32>(), 18, "the pairs add up to the width");
+    }
+
+    /// UAX #9 rule L2: a right-to-left run reversed, a left-to-right one
+    /// inside it (level 2) back in its order; a surrogate pair stays a
+    /// pair.
+    #[test]
+    fn display_order_reverses_the_runs_by_level() {
+        assert_eq!(visual_units(&wide("abcd"), &[0, 0, 0, 0]), [0, 1, 2, 3]);
+        assert_eq!(visual_units(&wide("abcd"), &[0, 1, 1, 0]), [0, 2, 1, 3]);
+        assert_eq!(visual_units(&wide("abcde"), &[1, 1, 2, 2, 1]), [4, 2, 3, 1, 0]);
+        assert_eq!(visual_units(&wide("a\u{1F600}b"), &[1, 1, 1, 1]), [3, 1, 2, 0]);
+    }
+
+    /// GetCharacterPlacement of salam as the shaper gives it (three
+    /// glyphs from the left: meem, lam-alef, seen): with glyph shaping
+    /// lpOrder points into the glyphs, lpDx is the glyphs' advances;
+    /// without, a glyph per character in display order. The carets are
+    /// each character's right edge (right to left), in input order.
+    #[test]
+    fn placement_of_a_shaped_right_to_left_line() {
+        let line = Line {
+            glyphs: [449u16, 848, 775].iter().map(|&glyph| LinkedGlyph { font: 0, glyph, visible: true }).collect(),
+            advances: vec![10, 12, 8],
+            offsets: vec![(0, 0); 3],
+            owners: vec![3, 1, 0],
+            widths: vec![8, 6, 6, 10],
+            levels: vec![1; 4],
+            classes: vec![GCPCLASS_HEBREW; 4],
+            ..Line::default()
+        };
+        let units = wide("\u{633}\u{644}\u{627}\u{645}");
+        let shaped = placement(&line, &units, true, |_| 0);
+        assert_eq!(shaped.out, wide("\u{645}\u{627}\u{644}\u{633}"));
+        assert_eq!(shaped.glyphs, [449, 848, 775]);
+        assert_eq!(shaped.order, [2, 1, 1, 0]);
+        assert_eq!(shaped.dx, [10, 12, 8]);
+        // seen 22..30 (right 30), lam-alef 10..22: lam at 22, alef 16;
+        // meem 0..10, right 10.
+        assert_eq!(shaped.carets, [30, 22, 16, 10]);
+        assert_eq!(shaped.classes, [GCPCLASS_HEBREW; 4]);
+        assert_eq!(shaped.width, 30);
+        let plain = placement(&line, &units, false, |u| 100 + u as u16);
+        assert_eq!(plain.glyphs, [103, 102, 101, 100]);
+        assert_eq!(plain.order, [3, 2, 1, 0]);
+        assert_eq!(plain.dx, [10, 6, 6, 8]);
+        assert_eq!(plain.carets, [30, 22, 16, 10]);
+    }
+
+    /// Left to right, a caret is the character's left edge.
+    #[test]
+    fn placement_of_a_left_to_right_line() {
+        let line = Line {
+            glyphs: vec![LinkedGlyph { font: 0, glyph: 1, visible: true }, LinkedGlyph { font: 0, glyph: 2, visible: true }],
+            advances: vec![5, 7],
+            offsets: vec![(0, 0); 2],
+            owners: vec![0, 1],
+            widths: vec![5, 7],
+            levels: vec![0, 0],
+            ..Line::default()
+        };
+        let p = placement(&line, &wide("ab"), true, |_| 0);
+        assert_eq!((p.order, p.carets, p.out), (vec![0, 1], vec![0, 5], wide("ab")));
+    }
+
+    /// ETO_PDY's y of a cluster's characters moves the pen up after the
+    /// cluster's last glyph from the left.
+    #[test]
+    fn pdy_rises_go_after_their_clusters() {
+        let mut line = Line { advances: vec![10, 12, 8], offsets: vec![(0, 0); 3], owners: vec![3, 1, 0], ..Line::default() };
+        line.glyphs = vec![LinkedGlyph { font: 0, glyph: 1, visible: true }; 3];
+        line.set_rises(&[1, 2, 3, 4]);
+        // meem (3): 4; lam-alef (1, 2): 5; seen (0): 1.
+        assert_eq!(line.rises, [4, 5, 1]);
+        assert_eq!(line.pdy().1, [10, 4, 12, 5, 8, 1]);
+        assert_eq!(line.cluster_of(2), 1);
     }
 
     /// Nothing is shaped without a shaper registered (the core alone).

@@ -52,6 +52,10 @@
 //! functions measure and draw its characters in the bitmap face, as
 //! TextOutW does (`gdi::mixed`); so does the item chain (#799), whose
 //! ScriptShape marks such an item fNoGlyphIndex and gives its characters.
+//! A raster font's string with a complex script (Arabic, Hebrew, marks:
+//! `lpk::needs_shaping`) is shaped in the bitmap face's TrueType fallback
+//! as TextOutW shapes it on that DC (#810), the face keeping a character
+//! of its own that shaping left alone.
 //!
 //! #799: Unicode's full bidi algorithm (`bidi`: embeddings, overrides,
 //! isolates and directional marks) for text that needs it, with
@@ -1479,6 +1483,10 @@ struct StringAnalysis {
     /// The DC's font is a raster font: the glyphs are the bitmap face's
     /// characters (`RunGlyphs::codes`), its ascent this.
     raster: Option<i32>,
+    /// On a raster font's DC, a string with a complex script (#810):
+    /// shaped in the bitmap face's TrueType fallback (`fonts`), a glyph
+    /// with no character (`RunGlyphs::codes`) one of those fonts'.
+    outline: bool,
 }
 
 impl StringAnalysis {
@@ -1724,7 +1732,7 @@ pub fn apply_logical_widths(clusters_of: &[u16], advances: &mut [i32], reversed:
 #[allow(clippy::too_many_arguments)]
 fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Controls, tabs: &(Vec<i32>, i32, i32), dx: Option<&[i32]>, req_width: i32, classes: Option<&[u8]>) -> Result<StringAnalysis, u32> {
     let items = itemize_classes(&text, controls, classes);
-    let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false, hotkey: None, raster: None };
+    let mut analysis = StringAnalysis { hdc, flags, text, items, runs: Vec::new(), fonts: Vec::new(), visual: Vec::new(), size: (0, 0), invalid: false, hotkey: None, raster: None, outline: false };
     let levels: Vec<u8> = analysis.items.iter().map(|it| it.analysis.level()).collect();
     analysis.visual = layout(&levels).0;
     let (hidden, hotkey) = if flags & SSA_HOTKEYONLY != 0 { hotkey_prefixes(&analysis.text) } else { (vec![false; analysis.text.len()], None) };
@@ -1741,7 +1749,16 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Co
     // Each character's glyph: the DC's font's, or with fallback the
     // linked fonts', as TextOutW takes them.
     let mut glyph_at: HashMap<usize, LinkedGlyph> = HashMap::new();
-    if flags & (SSA_FALLBACK | SSA_LINK) != 0 && !raster {
+    // A raster font's string with a complex script: shaped in TrueType
+    // as TextOutW shapes it on that DC (`gdi::mixed`, #810).
+    let fallback = if raster && crate::win32::lpk::needs_shaping(&shaping) { gdi::mixed::fallback_linked(ctx, hdc, &shaping) } else { None };
+    if let Some(linked) = fallback {
+        for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
+            glyph_at.insert(start, *g);
+        }
+        analysis.fonts = linked.fonts;
+        analysis.outline = true;
+    } else if flags & (SSA_FALLBACK | SSA_LINK) != 0 && !raster {
         let linked = ttfont::link_with(ctx, &lf, &base, &shaping, false);
         for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
             glyph_at.insert(start, *g);
@@ -1751,7 +1768,11 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Co
         analysis.fonts = vec![base.clone()];
     }
     let measure = |codes: &[u32]| raster_advances(ctx, hdc, codes);
-    let shaper = Shaper { fonts: &analysis.fonts, glyph_at, raster: if raster { Some(&measure as &dyn Fn(&[u32]) -> Vec<i32>) } else { None } };
+    let shaper = if analysis.outline {
+        Shaper { fonts: &analysis.fonts, glyph_at, raster: None, face_kept: Some(&measure as &dyn Fn(&[u32]) -> Vec<i32>) }
+    } else {
+        Shaper { fonts: &analysis.fonts, glyph_at, raster: if raster { Some(&measure as &dyn Fn(&[u32]) -> Vec<i32>) } else { None }, face_kept: None }
+    };
     let runs = shape_items(&shaper, &shaping, &analysis.items, flags, &hidden, tabs, dx);
     analysis.runs = runs;
     // SSA_FIT: the string justified to the width asked for.
@@ -1797,6 +1818,10 @@ struct Shaper<'a> {
     fonts: &'a [Font],
     glyph_at: HashMap<usize, LinkedGlyph>,
     raster: Option<&'a dyn Fn(&[u32]) -> Vec<i32>>,
+    /// A raster font's string shaped in TrueType (#810): the advances of
+    /// characters in the bitmap face, which keeps a glyph that is a
+    /// character of its own (`gdi::mixed::kept_byte`).
+    face_kept: Option<&'a dyn Fn(&[u32]) -> Vec<i32>>,
 }
 
 /// Each item of a string shaped and placed, as ScriptStringAnalyse(SSA_GLYPHS)
@@ -1879,6 +1904,27 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
         } else {
             vec![(0, 0); advances.len()]
         };
+        // On a raster font's DC the bitmap face keeps what TextOutW keeps
+        // of a shaped line: a cluster of one character it has, still that
+        // character's glyph and not moved, at the face's advance.
+        if let Some(measure) = shaper.face_kept {
+            codes = vec![0; shaped.glyphs.len()];
+            for (start, count, range) in clusters(&shaped.clusters, shaped.glyphs.len(), item.analysis.reversed()) {
+                let g = range.start;
+                let (Some(&glyph), Some(&unit)) = (shaped.glyphs.get(g), piece.get(start)) else { continue };
+                let own = shaper.glyph_at.get(&(item.pos + start)).is_some_and(|l| l.font == glyph.font && l.glyph == glyph.glyph);
+                let code = u32::from(unit);
+                if glyph.visible && shaped.visattrs[g] & ZERO_WIDTH == 0 && gdi::mixed::kept_byte(code, count == 1 && range.len() == 1, own, offsets[g]).is_some() {
+                    codes[g] = code;
+                }
+            }
+            let kept = measure(&codes);
+            for (g, &code) in codes.iter().enumerate() {
+                if code != 0 {
+                    advances[g] = kept[g];
+                }
+            }
+        }
         // SSA_TAB: a tab to the next tab stop.
         if flags & SSA_TAB != 0 {
             let x: i32 = runs.iter().flat_map(|r: &RunGlyphs| r.advances.iter()).sum();
@@ -1912,15 +1958,38 @@ pub fn shape_gdi_line(linked: &ttfont::Linked, units: &[u16], rtl: bool, dx: Opt
     let items = itemize_with(units, &Controls::at_level(u8::from(rtl)));
     let text = substituted_text(units, &items);
     let glyph_at: HashMap<usize, LinkedGlyph> = linked.starts.iter().zip(&linked.glyphs).map(|(&start, &g)| (start, g)).collect();
-    let shaper = Shaper { fonts: &linked.fonts, glyph_at, raster: None };
+    let shaper = Shaper { fonts: &linked.fonts, glyph_at, raster: None, face_kept: None };
     let flags = SSA_GLYPHS | SSA_FALLBACK;
     let runs = shape_items(&shaper, &text, &items, flags, &vec![false; units.len()], &(Vec::new(), 0, 0), dx);
     let levels: Vec<u8> = items.iter().map(|it| it.analysis.level()).collect();
     let visual = layout(&levels).0;
-    let analysis = StringAnalysis { hdc: 0, flags, text: units.to_vec(), items, runs, fonts: Vec::new(), visual, size: (0, 0), invalid: false, hotkey: None, raster: None };
+    let analysis = StringAnalysis { hdc: 0, flags, text: units.to_vec(), items, runs, fonts: Vec::new(), visual, size: (0, 0), invalid: false, hotkey: None, raster: None, outline: false };
     let (glyphs, advances, offsets, owners, _) = visual_glyphs(&analysis);
     let widths = (0..analysis.items.len()).flat_map(|k| analysis.item_widths(k)).collect();
-    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths })
+    let mut levels = vec![u8::from(rtl); units.len()];
+    for (k, item) in analysis.items.iter().enumerate() {
+        let end = analysis.item_end(k);
+        levels[item.pos..end].fill(item.analysis.level());
+    }
+    let classes = units.iter().map(|&u| gcp_class_of(u32::from(u))).collect();
+    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths, levels, classes, rises: Vec::new() })
+}
+
+/// GetCharacterPlacement's class of a character (lpClass, GCPCLASS_*) by
+/// its bidi class: left to right letters GCPCLASS_LATIN, Hebrew and
+/// Arabic letters GCPCLASS_HEBREW (GCPCLASS_ARABIC is the same value),
+/// European digits GCPCLASS_LATINNUMBER, Arabic ones
+/// GCPCLASS_LOCALNUMBER, the rest GCPCLASS_NEUTRAL; the inverse of the
+/// classes pbInClass reads (`bidi::gcp_class`).
+pub fn gcp_class_of(code: u32) -> u8 {
+    use crate::win32::lpk::{GCPCLASS_HEBREW, GCPCLASS_LATIN, GCPCLASS_LATINNUMBER, GCPCLASS_LOCALNUMBER, GCPCLASS_NEUTRAL};
+    match bidi::class(code, false) {
+        bidi::Class::L => GCPCLASS_LATIN,
+        bidi::Class::R | bidi::Class::AL => GCPCLASS_HEBREW,
+        bidi::Class::EN => GCPCLASS_LATINNUMBER,
+        bidi::Class::AN => GCPCLASS_LOCALNUMBER,
+        _ => GCPCLASS_NEUTRAL,
+    }
 }
 
 /// Each raster glyph's advance, its character's in the DC's bitmap face
@@ -2067,14 +2136,56 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32,
     draw(ctx, memory, hdc, x + sx, y + sy, options, rect, fonts, glyphs, &dx)
 }
 
-/// A raster font's glyphs (their characters, 0 none) drawn as
-/// ExtTextOutW draws the characters in the DC's bitmap face, each at its
-/// advance: what TextOutW draws.
+/// A raster font's glyphs drawn as ExtTextOutW draws the characters in
+/// the DC's bitmap face, each at its advance: what TextOutW draws. A
+/// glyph's character (`codes`, 0 none) is the face's (or, when it lacks
+/// it, TrueType's as TextOutW takes it); with `outline` (#810) a glyph
+/// with none is one of `fonts` (the face's TrueType fallback), moved by
+/// its GOFFSET.
 #[allow(clippy::too_many_arguments)]
-fn draw_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, codes: &[u32], advances: &[i32]) -> bool {
-    let (units, dx) = raster_units(codes, advances);
-    let options = options & (ETO_OPAQUE | ETO_CLIPPED) | crate::win32::lpk::ETO_IGNORELANGUAGE;
-    gdi::mixed::text_out(ctx, memory, hdc, x, y, options, rect, &units, Some(&dx)) != 0
+fn draw_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, laid: &RasterLine<'_>) -> bool {
+    let Some((mixed, face)) = raster_mixed(ctx, hdc, laid) else { return false };
+    gdi::mixed::draw_laid(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &mixed, face, laid.advances, true) != 0
+}
+
+/// A raster font's glyphs as `draw_raster` draws them.
+pub struct RasterLine<'a> {
+    pub fonts: &'a [Font],
+    pub outline: bool,
+    pub glyphs: &'a [LinkedGlyph],
+    pub codes: &'a [u32],
+    pub advances: &'a [i32],
+    pub offsets: &'a [(i32, i32)],
+}
+
+/// A raster font's glyphs as pieces of a line in the DC's bitmap face
+/// (`gdi::mixed`): each character as ExtTextOutW(ETO_IGNORELANGUAGE)
+/// lays it out, each TrueType glyph (`outline`) of the fonts after
+/// those, a blank glyph nothing.
+pub fn raster_mixed(ctx: &ApiContext, hdc: u32, laid: &RasterLine<'_>) -> Option<(gdi::mixed::Mixed, &'static gfx::FontFace)> {
+    use gdi::mixed::Piece;
+    let shown: Vec<u32> = laid.codes.iter().copied().filter(|&c| c != 0).collect();
+    let units: Vec<u16> = shown.iter().flat_map(|&c| char::from_u32(c).unwrap_or('\u{FFFD}').encode_utf16(&mut [0; 2]).to_vec()).collect();
+    let (chars, face) = gdi::mixed::layout_on_dc_as(ctx, hdc, &units, false)?;
+    let mut fonts = chars.fonts.clone();
+    let first = fonts.len();
+    if laid.outline {
+        fonts.extend(laid.fonts.iter().cloned());
+    }
+    let mut next = chars.pieces.into_iter();
+    let pieces: Vec<Piece> = laid
+        .glyphs
+        .iter()
+        .zip(laid.codes)
+        .map(|(g, &code)| match code {
+            0 if laid.outline && g.visible => Piece::Outline { font: first + g.font, glyph: g.glyph },
+            0 => Piece::Nothing,
+            _ => next.next().unwrap_or(Piece::Nothing),
+        })
+        .collect();
+    let n = pieces.len();
+    let offsets = if laid.outline { laid.offsets.to_vec() } else { vec![(0, 0); n] };
+    Some((gdi::mixed::Mixed { fonts, pieces, starts: (0..n).collect(), advances: laid.advances.to_vec(), units: n, shaped: Some((offsets, Vec::new())) }, face))
 }
 
 /// The code units and lpDx a raster run is drawn with: each glyph's
@@ -2174,8 +2285,8 @@ pub fn hotkey_span(owners: &[usize], advances: &[i32], hotkey: usize) -> Option<
 #[allow(clippy::too_many_arguments)]
 fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (ssa, x, y, options, rect_at, min_sel, max_sel, disabled) = (a[0], a[1] as u32 as i32, a[2] as u32 as i32, a[3] as u32, a[4], a[5] as u32 as i32, a[6] as u32 as i32, a[7] != 0);
-    let Some(Some((hdc, flags, fonts, (glyphs, advances, offsets, owners, codes), hotkey, raster))) = with_string(ctx, ssa, |s| {
-        (s.flags & SSA_GLYPHS != 0).then(|| (s.hdc, s.flags, s.fonts.clone(), visual_glyphs(s), s.hotkey, s.raster))
+    let Some(Some((hdc, flags, fonts, (glyphs, advances, offsets, owners, codes), hotkey, raster, outline))) = with_string(ctx, ssa, |s| {
+        (s.flags & SSA_GLYPHS != 0).then(|| (s.hdc, s.flags, s.fonts.clone(), visual_glyphs(s), s.hotkey, s.raster, s.outline))
     }) else {
         return E_INVALIDARG;
     };
@@ -2189,7 +2300,10 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         _ => 0,
     };
     let draw_part = |memory: &mut dyn GuestMemory, left: i32, from: usize, to: usize| match raster {
-        Some(_) => draw_raster(ctx, memory, hdc, left, y, options, rect, &codes[from..to], &advances[from..to]),
+        Some(_) => {
+            let laid = RasterLine { fonts: &fonts, outline, glyphs: &glyphs[from..to], codes: &codes[from..to], advances: &advances[from..to], offsets: &offsets[from..to] };
+            draw_raster(ctx, memory, hdc, left, y, options, rect, &laid)
+        }
         None => draw_placed(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..to], &advances[from..to], &offsets[from..to]),
     };
     // SSA_HOTKEYONLY: the underline alone; SSA_METAFILE: the items'

@@ -2922,16 +2922,26 @@ pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
 /// the DC's font, by USER's text functions: as TrueType (an ExtTextOut,
 /// clipped to `clip` when given) or in the bitmap face.
 pub fn text_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>) {
+    text_line_dir(ctx, memory, hdc, x, y, units, clip, false);
+}
+
+/// `text_line` in a paragraph right to left when `rtl` (DrawText's
+/// DT_RTLREADING: its lines drawn as ExtTextOut with ETO_RTLREADING).
+#[allow(clippy::too_many_arguments)]
+pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>, rtl: bool) {
     if let Some((_, mut attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
         // From the cell's top left, the current position left alone.
         attrs.text_align = 0;
-        let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+        let mut options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+        if rtl {
+            options |= crate::win32::lpk::ETO_RTLREADING;
+        }
         crate::win32::ttfont::text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
         return;
     }
     if crate::win32::ttfont::beyond_bitmap(units) {
         // The bitmap face, and TrueType for what it lacks.
-        mixed::line(ctx, memory, hdc, x, y, units, clip);
+        mixed::line_dir(ctx, memory, hdc, x, y, units, clip, rtl);
         return;
     }
     let bytes = crate::win32::unicode::wide_to_ansi(units);
@@ -3028,6 +3038,10 @@ pub fn draw_text_wide(
     const DT_NOCLIP: u32 = 0x100;
     const DT_CALCRECT: u32 = 0x400;
     const DT_NOPREFIX: u32 = 0x800;
+    // The paragraph right to left (each line as ExtTextOut with
+    // ETO_RTLREADING draws it); DT_LEFT, DT_CENTER and DT_RIGHT place
+    // the lines as they say whatever the reading order.
+    const DT_RTLREADING: u32 = 0x20000;
     const NL: u16 = b'\n' as u16;
     const CR: u16 = b'\r' as u16;
     const AMP: u16 = b'&' as u16;
@@ -3147,7 +3161,7 @@ pub fn draw_text_wide(
     let mut line_y = y;
     for (line, underline) in &lines {
         let x = x_of(font.width(ctx, line));
-        text_line(ctx, memory, hdc, x, line_y, line, clip);
+        text_line_dir(ctx, memory, hdc, x, line_y, line, clip, format & DT_RTLREADING != 0);
         if let Some((left, width)) = underline.and_then(|p| underline_at(line, p)) {
             with_dc(ctx, memory, hdc, |target, dctx| {
                 let device_clip = match clip {

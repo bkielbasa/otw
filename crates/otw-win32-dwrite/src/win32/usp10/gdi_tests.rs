@@ -375,3 +375,254 @@ fn a_gdi_lines_brackets_are_paired_by_rule_n0() {
     assert!(index(3) < index(10));
     assert_eq!(line.owners.first(), Some(&12));
 }
+
+/// A RECT at 0x980.
+fn rect(memory: &mut Sparse, r: [i32; 4]) {
+    for (i, v) in r.iter().enumerate() {
+        let _ = memory.write_u32(0x980 + i as u32 * 4, *v as u32);
+    }
+}
+
+const DT_RIGHT: u32 = 0x2;
+const DT_SINGLELINE: u32 = 0x20;
+const DT_NOCLIP: u32 = 0x100;
+const DT_RTLREADING: u32 = 0x20000;
+
+/// DrawTextW with DT_RTLREADING (#809) lays its line out in a right to
+/// left paragraph, as TextOutW does after SetTextAlign(TA_RTLREADING):
+/// "ab שלום" with the Hebrew first from the left. Without it the line is
+/// ordered otherwise. DT_RIGHT still puts the line's end at the
+/// rectangle's right: the reading order does not change the alignment.
+#[test]
+fn drawtextw_rtlreading_draws_a_right_to_left_paragraph() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some((a, b)) = pair(&ctx, &mut memory, "Tahoma", 24) else { return };
+    let len = put(&mut memory, 0x1000, "ab שלום");
+    rect(&mut memory, [4, 8, 300, 40]);
+    user(&ctx, &mut memory, "DrawTextW", &[a, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP | DT_RTLREADING]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[b, lpk::TA_RTLREADING]);
+    gdi(&ctx, &mut memory, "TextOutW", &[b, 4, 8, 0x1000, len]);
+    let pa = pixels(&ctx, &mut memory, a);
+    assert!(inked(&pa));
+    assert_eq!(pa, pixels(&ctx, &mut memory, b), "DrawTextW(DT_RTLREADING) draws as TextOutW with TA_RTLREADING");
+    let c = dc_with(&ctx, &mut memory, "Tahoma", 24).unwrap();
+    user(&ctx, &mut memory, "DrawTextW", &[c, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP]);
+    assert_ne!(pixels(&ctx, &mut memory, c), pa, "left to right it is ordered otherwise");
+    // DT_RIGHT: the ink ends at the rectangle's right.
+    let d = dc_with(&ctx, &mut memory, "Tahoma", 24).unwrap();
+    user(&ctx, &mut memory, "DrawTextW", &[d, 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP | DT_RTLREADING | DT_RIGHT]);
+    let (left, right) = ink_span(&pixels(&ctx, &mut memory, d));
+    assert!(right <= 300 && right >= 296, "{right}");
+    assert!(left > 100, "{left}");
+}
+
+/// The same on a bitmap face's DC (the System font): DrawTextW with
+/// DT_RTLREADING draws as ExtTextOutW with ETO_RTLREADING, and
+/// TextOutW with TA_RTLREADING alike.
+#[test]
+fn drawtextw_rtlreading_on_a_bitmap_face() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        return;
+    }
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    let dcs: Vec<u32> = (0..4).map(|_| dc_with(&ctx, &mut memory, "Tahoma", 24).unwrap()).collect();
+    for &dc in &dcs {
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, system]);
+    }
+    let len = put(&mut memory, 0x1000, "ab שלום");
+    rect(&mut memory, [4, 8, 300, 40]);
+    user(&ctx, &mut memory, "DrawTextW", &[dcs[0], 0x1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP | DT_RTLREADING]);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[dcs[1], 4, 8, ETO_RTLREADING, 0, 0x1000, len, 0]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[dcs[2], lpk::TA_RTLREADING]);
+    gdi(&ctx, &mut memory, "TextOutW", &[dcs[2], 4, 8, 0x1000, len]);
+    gdi(&ctx, &mut memory, "TextOutW", &[dcs[3], 4, 8, 0x1000, len]);
+    let pa = pixels(&ctx, &mut memory, dcs[0]);
+    assert!(inked(&pa));
+    assert_eq!(pa, pixels(&ctx, &mut memory, dcs[1]));
+    assert_eq!(pa, pixels(&ctx, &mut memory, dcs[2]));
+    assert_ne!(pa, pixels(&ctx, &mut memory, dcs[3]));
+}
+
+/// GCP_RESULTSW at 0x3000 (32-bit): lpOutString 0x3100, lpOrder 0x3200,
+/// lpDx 0x3300, lpCaretPos 0x3400, lpClass 0x3500, lpGlyphs 0x3600,
+/// nGlyphs `room`. GetCharacterPlacementW of the text at 0x1000.
+fn character_placement(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, len: u32, flags: u32, room: u32) -> u32 {
+    let fields = [36, 0x3100, 0x3200, 0x3300, 0x3400, 0x3500, 0x3600, room, 0];
+    for (i, v) in fields.iter().enumerate() {
+        let _ = memory.write_u32(0x3000 + i as u32 * 4, *v);
+    }
+    gdi(ctx, memory, "GetCharacterPlacementW", &[hdc, 0x1000, len, 0, 0x3000, flags])
+}
+
+fn u32s(memory: &mut Sparse, at: u32, n: usize) -> Vec<u32> {
+    (0..n as u32).map(|i| memory.read_u32(at + i * 4).unwrap()).collect()
+}
+
+fn i32s(memory: &mut Sparse, at: u32, n: usize) -> Vec<i32> {
+    u32s(memory, at, n).into_iter().map(|v| v as i32).collect()
+}
+
+fn u16s(memory: &mut Sparse, at: u32, n: usize) -> Vec<u16> {
+    let bytes = memory.read_bytes(at, n * 2).unwrap();
+    bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+const GCP_REORDER: u32 = 0x2;
+const GCP_GLYPHSHAPE: u32 = 0x10;
+const GCP_LIGATE: u32 = 0x20;
+
+/// GetCharacterPlacementW with GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE
+/// of salam in Tahoma (#809): the shaped line's three glyphs from the
+/// left (meem, lam-alef, seen.init) with their advances, lpOrder the
+/// glyph of each character (lam and alef the ligature), the characters
+/// reversed in lpOutString, each caret its character's right edge,
+/// every class Arabic; the width TextOutW's. Without the glyph flags: a
+/// glyph per character, in display order.
+#[test]
+fn getcharacterplacementw_reorders_and_shapes_arabic() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(a) = dc_with(&ctx, &mut memory, "Tahoma", 24) else { return };
+    let len = put(&mut memory, 0x1000, "سلام");
+    let line = line_on(&ctx, a, "سلام", false);
+    let value = character_placement(&ctx, &mut memory, a, len, GCP_REORDER | GCP_GLYPHSHAPE | GCP_LIGATE, 16);
+    assert_eq!((value & 0xFFFF) as i32, line.width());
+    assert_eq!((value & 0xFFFF) as i32, extent(&ctx, &mut memory, a, len));
+    assert_eq!(memory.read_u32(0x3000 + 28).unwrap(), 3, "nGlyphs");
+    assert_eq!(memory.read_u32(0x3000 + 32).unwrap(), 4, "nMaxFit");
+    assert_eq!(u16s(&mut memory, 0x3600, 3), [449, 848, 775]);
+    assert_eq!(i32s(&mut memory, 0x3300, 3), line.advances);
+    assert_eq!(u32s(&mut memory, 0x3200, 4), [2, 1, 1, 0]);
+    assert_eq!(u16s(&mut memory, 0x3100, 4), w("مالس"));
+    let carets = i32s(&mut memory, 0x3400, 4);
+    assert_eq!(carets[0], line.width(), "seen's right edge is the line's");
+    assert_eq!(carets[3], line.advances[0], "meem's right edge");
+    assert!(carets[1] > carets[2] && carets[2] > carets[3], "{carets:?}");
+    assert_eq!(memory.read_bytes(0x3500, 4).unwrap(), [2, 2, 2, 2]);
+    // GCP_REORDER alone: four glyphs, each character's own.
+    character_placement(&ctx, &mut memory, a, len, GCP_REORDER, 16);
+    assert_eq!(memory.read_u32(0x3000 + 28).unwrap(), 4);
+    assert_eq!(u32s(&mut memory, 0x3200, 4), [3, 2, 1, 0]);
+    let (font, attrs) = ttfont::dc_font(&ctx, a).unwrap();
+    let linked = ttfont::link_on_dc(&ctx, &attrs, &font, &w("سلام"));
+    let nominal: Vec<u16> = w("مالس").iter().map(|&u| linked.fonts[0].glyph(u32::from(u))).collect();
+    assert_eq!(u16s(&mut memory, 0x3600, 4), nominal);
+    let mut widths = line.widths.clone();
+    widths.reverse();
+    assert_eq!(i32s(&mut memory, 0x3300, 4), widths);
+}
+
+/// Latin before Hebrew in a left-to-right paragraph: "ab" keeps its
+/// place, the Hebrew is reversed after it; classes Latin, neutral (the
+/// space) and Hebrew. With the DC's TA_RTLREADING the Hebrew comes
+/// first.
+#[test]
+fn getcharacterplacementw_orders_mixed_text_by_the_paragraph() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(a) = dc_with(&ctx, &mut memory, "Tahoma", 24) else { return };
+    let len = put(&mut memory, 0x1000, "ab שלום");
+    character_placement(&ctx, &mut memory, a, len, GCP_REORDER, 16);
+    assert_eq!(u16s(&mut memory, 0x3100, 7), w("ab םולש"));
+    assert_eq!(u32s(&mut memory, 0x3200, 7), [0, 1, 2, 6, 5, 4, 3]);
+    assert_eq!(memory.read_bytes(0x3500, 7).unwrap(), [1, 1, 3, 2, 2, 2, 2]);
+    let carets = i32s(&mut memory, 0x3400, 7);
+    assert_eq!(carets[0], 0);
+    assert!(carets[3] > carets[6], "shin's caret right of final mem's: {carets:?}");
+    gdi(&ctx, &mut memory, "SetTextAlign", &[a, lpk::TA_RTLREADING]);
+    character_placement(&ctx, &mut memory, a, len, GCP_REORDER, 16);
+    assert_eq!(u16s(&mut memory, 0x3100, 7), w("םולש ab"));
+    // nGlyphs as the arrays' room: no more written.
+    let _ = memory.write_u32(0x3200 + 8, 0xDEAD);
+    character_placement(&ctx, &mut memory, a, len, GCP_REORDER, 2);
+    assert_eq!(memory.read_u32(0x3000 + 28).unwrap(), 2);
+    assert_eq!(memory.read_u32(0x3200 + 8).unwrap(), 0xDEAD);
+}
+
+/// ExtTextOutW with ETO_PDY on a shaped line (#809): pairs of (width, 0)
+/// draw as lpDx of the widths alone; a rise lifts the glyphs after it.
+#[test]
+fn exttextoutw_pdy_shapes_the_line() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some((a, b)) = pair(&ctx, &mut memory, "Tahoma", 24) else { return };
+    let len = put(&mut memory, 0x1000, "سلام");
+    let line = line_on(&ctx, a, "سلام", false);
+    for (i, &w) in line.widths.iter().enumerate() {
+        let _ = memory.write_u32(0x1100 + i as u32 * 8, w as u32);
+        let _ = memory.write_u32(0x1104 + i as u32 * 8, 0);
+        let _ = memory.write_u32(0x1200 + i as u32 * 4, w as u32);
+    }
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[a, 4, 8, ttfont::ETO_PDY, 0, 0x1000, len, 0x1100]);
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[b, 4, 8, 0, 0, 0x1000, len, 0x1200]);
+    let pa = pixels(&ctx, &mut memory, a);
+    assert!(inked(&pa));
+    assert_eq!(pa, pixels(&ctx, &mut memory, b), "ETO_PDY pairs draw the shaped line");
+    // Unshaped it would be other pixels.
+    let c = dc_with(&ctx, &mut memory, "Tahoma", 24).unwrap();
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[c, 4, 8, ETO_IGNORELANGUAGE, 0, 0x1000, len, 0x1200]);
+    assert_ne!(pixels(&ctx, &mut memory, c), pa);
+    // Meem's rise (the last character, the first glyph from the left)
+    // lifts the glyphs right of it.
+    let _ = memory.write_u32(0x1104 + 3 * 8, 6);
+    let d = dc_with(&ctx, &mut memory, "Tahoma", 24).unwrap();
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[d, 4, 8, ttfont::ETO_PDY, 0, 0x1000, len, 0x1100]);
+    let pd = pixels(&ctx, &mut memory, d);
+    let top = |p: &[u32], from: u32| (0..H).find(|&y| (from..W).any(|x| p[(y * W + x) as usize] != 0xFFFFFF)).unwrap();
+    let right = 4 + line.advances[0] as u32 + 2;
+    assert!(top(&pd, right) < top(&pa, right), "lifted");
+}
+
+/// ScriptStringOut of Arabic on a raster font's DC (#810): shaped in the
+/// System font's TrueType fallback, as TextOutW draws it on that DC —
+/// the same pixels and width, "ab" and ".txt" the face's own.
+#[test]
+fn scriptstringout_of_arabic_on_a_raster_dc_is_shaped() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        return;
+    }
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    for text in ["سلام", "ab سلام.txt", "שלום x"] {
+        let (a, b) = pair(&ctx, &mut memory, "Tahoma", 24).unwrap();
+        gdi(&ctx, &mut memory, "SelectObject", &[a, system]);
+        gdi(&ctx, &mut memory, "SelectObject", &[b, system]);
+        let len = put(&mut memory, 0x1000, text);
+        let width = script_string_out(&ctx, &mut memory, a, len);
+        gdi(&ctx, &mut memory, "TextOutW", &[b, 4, 8, 0x1000, len]);
+        let pa = pixels(&ctx, &mut memory, a);
+        assert!(inked(&pa));
+        assert_eq!(pa, pixels(&ctx, &mut memory, b), "{text}: ScriptStringOut draws as TextOutW");
+        assert_eq!(width, extent(&ctx, &mut memory, b, len), "{text}");
+        // Unshaped (the letters one by one) it would be other pixels.
+        let c = dc_with(&ctx, &mut memory, "Tahoma", 24).unwrap();
+        gdi(&ctx, &mut memory, "SelectObject", &[c, system]);
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[c, 4, 8, ETO_IGNORELANGUAGE, 0, 0x1000, len, 0]);
+        if text.starts_with('س') {
+            assert_ne!(pixels(&ctx, &mut memory, c), pa, "{text}");
+        }
+    }
+}
+
+/// The raster glyphs as pieces: a character the face has its byte, a
+/// TrueType glyph (`outline`) of the fonts after the face's links, a
+/// blank one nothing.
+#[test]
+fn raster_glyphs_become_pieces() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(a) = dc_with(&ctx, &mut memory, "Tahoma", 24) else { return };
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        return;
+    }
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    gdi(&ctx, &mut memory, "SelectObject", &[a, system]);
+    let font = gdi::mixed::fallback_linked(&ctx, a, &w("\u{633}")).unwrap().fonts.remove(0);
+    let glyphs = [LinkedGlyph { font: 0, glyph: 0, visible: true }, LinkedGlyph { font: 0, glyph: 775, visible: true }, LinkedGlyph { font: 0, glyph: 3, visible: false }];
+    let laid = RasterLine { fonts: core::slice::from_ref(&font), outline: true, glyphs: &glyphs, codes: &[u32::from(b'a'), 0, 0], advances: &[7, 9, 4], offsets: &[(0, 0), (1, 2), (0, 0)] };
+    let (mixed, _) = raster_mixed(&ctx, a, &laid).unwrap();
+    assert_eq!(mixed.pieces[0], gdi::mixed::Piece::Bitmap(b'a'));
+    assert_eq!(mixed.pieces[1], gdi::mixed::Piece::Outline { font: 0, glyph: 775 });
+    assert_eq!(mixed.pieces[2], gdi::mixed::Piece::Nothing);
+    assert_eq!(mixed.advances, [7, 9, 4]);
+    assert_eq!(mixed.shaped.as_ref().unwrap().0[1], (1, 2));
+    let plain = RasterLine { outline: false, ..laid };
+    assert_eq!(raster_mixed(&ctx, a, &plain).unwrap().0.pieces[1], gdi::mixed::Piece::Nothing);
+}
