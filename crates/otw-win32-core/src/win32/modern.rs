@@ -1102,7 +1102,7 @@ fn give_locale_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String
         return needed;
     }
     let units: Vec<u16> = text.encode_utf16().collect();
-    let bytes = unicode::wide_to_ansi(&units);
+    let bytes = unicode::wide_to_cp(unicode::ACP, &units);
     let needed = if wide { units.len() } else { bytes.len() } as u32 + 1;
     if capacity == 0 {
         return needed;

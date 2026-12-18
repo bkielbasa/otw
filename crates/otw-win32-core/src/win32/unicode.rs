@@ -588,7 +588,20 @@ pub fn string_to_cp(text: &str) -> Vec<u8> {
     wide_to_cp(ACP, &text.encode_utf16().collect::<Vec<_>>())
 }
 
-/// A Rust string as ANSI text.
+/// `text` in the ANSI code page when the code page says all of it (its
+/// bytes read back as `text`), else None: for a file or structure that
+/// holds text in the code page or, when that would lose some, in UTF-16
+/// (an INI file, a STRRET, #728, #703). OTW's symbols are no program's
+/// characters: text with them is not said by the code page (#777).
+pub fn string_to_cp_exact(text: &str) -> Option<Vec<u8>> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let bytes = wide_to_cp(ACP, &units);
+    (cp_to_wide(ACP, &bytes) == units).then_some(bytes)
+}
+
+/// A Rust string as the ANSI text OTW holds for itself (`wide_to_ansi`:
+/// OTW's symbols at their bytes, '?' for what the code page lacks). Text
+/// a program is given converts with `string_to_cp` (#707, #777).
 pub fn string_to_ansi(text: &str) -> Vec<u8> {
     wide_to_ansi(&text.encode_utf16().collect::<Vec<_>>())
 }
@@ -1585,7 +1598,7 @@ fn native(
             match crate::win32::env::get(ctx, &key) {
                 Some(value) => {
                     let units: Vec<u16> = value.encode_utf16().collect();
-                    let bytes = wide_to_ansi(&units);
+                    let bytes = wide_to_cp(ACP, &units);
                     let length = if wide { units.len() } else { bytes.len() } as u32;
                     if args[1] == 0 || args[2] <= length {
                         length + 1
@@ -2822,6 +2835,11 @@ mod tests {
         // registry functions): best fits, '?' for the rest (#707).
         assert_eq!(string_to_cp("Zażółć 漢"), b"Zaz\xF3lc ?");
         assert_eq!(string_to_ansi("Zażółć 漢"), b"Za?\xF3?? ?", "the text OTW holds keeps '?'");
+        // Text a file or structure keeps in the code page only when the
+        // code page says all of it (#777): a symbol of OTW's is not said.
+        assert_eq!(string_to_cp_exact("Café € naïve").as_deref(), Some(&b"Caf\xE9 \x80 na\xEFve"[..]));
+        assert_eq!(string_to_cp_exact("Żółw"), None, "a best fit is not the text");
+        assert_eq!(string_to_cp_exact("Files ▼"), None, "OTW's symbols are no program's");
         // A W caller's symbol says more than its ANSI form: the UTF-16
         // text goes along (`wide_arg`).
         assert!(says_more(&wide_to_ansi(&[0x25BC]), &[0x25BC]));

@@ -575,7 +575,7 @@ impl Font {
             if wide {
                 out.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
             } else {
-                out.extend(unicode::string_to_ansi(text));
+                out.extend(unicode::string_to_cp(text));
                 out.push(0);
             }
         }

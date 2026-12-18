@@ -422,8 +422,7 @@ fn write_strret(ctx: &ApiContext, memory: &mut dyn GuestMemory, strret: u32, tex
     const STRRET_WSTR: u32 = 0;
     const STRRET_CSTR: u32 = 2;
     let union = strret + memory.ptr_size();
-    let ansi = unicode::string_to_ansi(text);
-    if unicode::ansi_to_string(&ansi) == text {
+    if let Some(ansi) = unicode::string_to_cp_exact(text) {
         let bytes: Vec<u8> = ansi.into_iter().take(259).collect();
         let _ = memory.write_u32(strret, STRRET_CSTR);
         let _ = memory.write_bytes(union, &[bytes.as_slice(), &[0]].concat());

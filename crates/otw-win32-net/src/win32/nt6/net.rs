@@ -443,7 +443,7 @@ fn address_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, query: &str, 
         let name_bytes: Vec<u8> = match charset {
             1 => query.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect(),
             2 => [query.as_bytes(), &[0]].concat(),
-            _ => [crate::win32::unicode::string_to_ansi(query).as_slice(), &[0]].concat(),
+            _ => [crate::win32::unicode::string_to_cp(query).as_slice(), &[0]].concat(),
         };
         let record = super::alloc(ctx, record_size + name_bytes.len() as u32);
         let _ = memory.write_bytes(record, &vec![0u8; record_size as usize]);

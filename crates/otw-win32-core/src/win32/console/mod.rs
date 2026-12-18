@@ -1659,7 +1659,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 crate::win32::unicode::write_wide(memory, p(0), &title[..n], true);
                 ok(n as u64)
             } else {
-                let bytes = crate::win32::unicode::wide_to_ansi(&title);
+                // In the console's code page, as conhost converts it
+                // (`gci.CP`), not the ANSI one (#777).
+                let cp = with(|s| s.console_of(me).and_then(|c| s.consoles.get(&c)).map(|c| c.input_cp)).unwrap_or(codepage::OEM);
+                let bytes = codepage::encode(cp, &title);
                 let n = bytes.len().min(size - 1);
                 let _ = crate::win32::write_cstr(memory, p(0), &bytes[..n]);
                 ok(n as u64)

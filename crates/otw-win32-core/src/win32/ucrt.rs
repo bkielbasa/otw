@@ -1233,7 +1233,7 @@ fn set_zone_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     for (index, name) in [standard, summer].iter().enumerate() {
         // Each name in a buffer of its own, kept (64 bytes, as the CRT's).
         let buffer = static_block(ctx, memory, if index == 0 { "tzname0" } else { "tzname1" }, 64);
-        let mut bytes = crate::win32::unicode::string_to_ansi(name);
+        let mut bytes = crate::win32::unicode::string_to_cp(name);
         bytes.truncate(63);
         bytes.push(0);
         let _ = memory.write_bytes(buffer, &bytes);
@@ -1802,7 +1802,8 @@ fn argv(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> (u32, u32
             put_w(memory, va, arg);
             va
         } else {
-            let bytes = unicode::wide_to_ansi(arg);
+            // (In the code page, best fits as GetCommandLineA's, #777.)
+            let bytes = unicode::wide_to_cp(unicode::ACP, arg);
             let va = alloc(ctx, bytes.len() as u64 + 1);
             put_c(memory, va, &bytes);
             va
@@ -1831,7 +1832,7 @@ fn environment(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> u3
     let table = alloc(ctx, (variables.len() as u64 + 1) * size as u64);
     for (index, variable) in variables.iter().enumerate() {
         let units: Vec<u16> = variable.encode_utf16().collect();
-        let text = if wide { static_wstr(ctx, memory, &units) } else { static_cstr(ctx, memory, &unicode::wide_to_ansi(&units)) };
+        let text = if wide { static_wstr(ctx, memory, &units) } else { static_cstr(ctx, memory, &unicode::wide_to_cp(unicode::ACP, &units)) };
         let _ = memory.write_ptr(table + index as u32 * size, text as u64);
     }
     let _ = memory.write_ptr(table + variables.len() as u32 * size, 0);
@@ -2430,7 +2431,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(if name.contains("wide") {
                 static_wstr(ctx, memory, rest)
             } else {
-                static_cstr(ctx, memory, &unicode::wide_to_ansi(rest))
+                static_cstr(ctx, memory, &unicode::wide_to_cp(unicode::ACP, rest))
             } as u64)
         }
         "_initterm" | "_initterm_e" => {

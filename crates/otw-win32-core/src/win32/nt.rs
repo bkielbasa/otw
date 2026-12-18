@@ -1132,7 +1132,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(STATUS_SUCCESS)
         }
         "RtlUnicodeStringToAnsiString" => {
-            let text = unicode::wide_to_ansi(&unicode_string(memory, p(1)));
+            // (As RtlUnicodeToMultiByteN: best fits, #777.)
+            let text = unicode::wide_to_cp(unicode::ACP, &unicode_string(memory, p(1)));
             let target = if arg(2) != 0 {
                 let block = alloc(ctx, text.len() as u32 + 1);
                 write_counted(memory, p(0), text.len() as u16, text.len() as u16 + 1, block);

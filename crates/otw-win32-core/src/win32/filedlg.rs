@@ -572,7 +572,7 @@ pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wi
                 unicode::write_wide(memory, custom, &units, false);
             }
         } else {
-            let bytes = [unicode::string_to_ansi(&description), vec![0], unicode::string_to_ansi(&choice.patterns), vec![0]].concat();
+            let bytes = [unicode::string_to_cp(&description), vec![0], unicode::string_to_cp(&choice.patterns), vec![0]].concat();
             if bytes.len() <= max_custom as usize {
                 let _ = memory.write_bytes(custom, &bytes);
             }
@@ -1967,7 +1967,7 @@ fn put_text(memory: &mut dyn GuestMemory, wide: bool, text: &str, size: u32, va:
         }
         units.len() as u32 + 1
     } else {
-        let bytes = unicode::string_to_ansi(text);
+        let bytes = unicode::string_to_cp(text);
         if va != 0 && size > 0 {
             let _ = memory.write_bytes(va, &[&bytes[..bytes.len().min(size as usize - 1)], b"\0"].concat());
         }

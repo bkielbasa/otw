@@ -116,12 +116,13 @@ fn text_from_a(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: &[u8]) -> Vec<
     }
 }
 
-/// An item's text as an A function gives it.
+/// An item's text as an A function gives it: in the code page, best fits
+/// for what it lacks (#777).
 fn text_to_a(ctx: &ApiContext, memory: &dyn GuestMemory, units: &[u16]) -> Vec<u8> {
     if crate::win32::crt::paths_utf8(ctx, memory) {
         String::from_utf16_lossy(units).into_bytes()
     } else {
-        crate::win32::unicode::wide_to_ansi(units)
+        crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, units)
     }
 }
 
@@ -2202,8 +2203,8 @@ mod unicode_text {
                 assert_eq!(string_w(&ctx, &mut memory, menu, 201, 0), (10, units("Emoji 😀 ✓")), "{context}");
                 assert_eq!(string_w(&ctx, &mut memory, menu, 1, 0x400), (7, units("&Ędycja")), "{context}: a popup by position");
                 // GetMenuStringA of the program: the code page's form
-                // ('?' for what it lacks), its length in bytes.
-                assert_eq!(string_a(&ctx, &mut memory, menu, 101, 0), (12, b"&?\xF3?w\tCtrl+?".to_vec()), "{context}");
+                // (best fits, '?' for the rest, #777), its length in bytes.
+                assert_eq!(string_a(&ctx, &mut memory, menu, 101, 0), (12, b"&Z\xF3lw\tCtrl+Z".to_vec()), "{context}");
                 assert_eq!(string_a(&ctx, &mut memory, menu, 102, 0).1, b"??? ??", "{context}: one '?' a UTF-16 unit");
                 // No buffer: the length, in each side's characters.
                 assert_eq!(call(&ctx, &mut memory, "GetMenuStringW", &[menu, 102, 0, 0, 0], true), 6, "{context}");
@@ -2302,10 +2303,11 @@ mod unicode_text {
             fill(&mut memory, super::MIIM_STRING, 0, 0, 0x19100, 4);
             call(&ctx, &mut memory, "GetMenuItemInfoW", &[bar, 7, 0, INFO], true);
             assert_eq!((super::mii(&mut memory, INFO, 10), read_wstr(&mut memory, 0x19100)), (3, units("Zaż")), "{ptr_size}");
-            // GetMenuItemInfoA of the program: the code page's form.
+            // GetMenuItemInfoA of the program: the code page's form, best
+            // fits (#777).
             fill(&mut memory, super::MIIM_STRING, 0, 0, 0x19200, 32);
             call(&ctx, &mut memory, "GetMenuItemInfoA", &[bar, 7, 0, INFO], true);
-            assert_eq!(crate::win32::read_cstr(&mut memory, 0x19200), b"Za?\xF3?? ??", "{ptr_size}");
+            assert_eq!(crate::win32::read_cstr(&mut memory, 0x19200), b"Zaz\xF3lc ??", "{ptr_size}");
             assert_eq!(super::mii(&mut memory, INFO, 10), 9);
             // SetMenuItemInfoW by command, in the popup: whole.
             write_wide(&mut memory, 0x18200, &units("漢字 ✓"), true);

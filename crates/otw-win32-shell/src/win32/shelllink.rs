@@ -193,7 +193,7 @@ fn put(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str, wide: b
         let count = units.len().min(capacity as usize - 1);
         unicode::write_wide(memory, va, &units[..count], true);
     } else {
-        let bytes = unicode::string_to_ansi(text);
+        let bytes = unicode::string_to_cp(text);
         let count = bytes.len().min(capacity as usize - 1);
         let _ = memory.write_bytes(va, &[&bytes[..count], b"\0"].concat());
     }

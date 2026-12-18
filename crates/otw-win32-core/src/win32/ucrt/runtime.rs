@@ -345,9 +345,11 @@ pub(crate) fn release_scratch(ctx: &ApiContext, va: u32) {
     release(ctx, va);
 }
 
-/// A string made once and kept, narrow or wide.
+/// A string made once and kept, narrow or wide: the narrow one in the
+/// ANSI code page, a best fit or '?' for what it lacks, as Windows gives a
+/// program its text (`_acmdln`, `_pgmptr`; #707, #777).
 pub(crate) fn static_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16], wide: bool) -> u32 {
-    if wide { static_wstr(ctx, memory, units) } else { static_cstr(ctx, memory, &unicode::wide_to_ansi(units)) }
+    if wide { static_wstr(ctx, memory, units) } else { static_cstr(ctx, memory, &unicode::wide_to_cp(unicode::ACP, units)) }
 }
 
 /// A pointer-sized variable made once (named `key`), holding `value`.

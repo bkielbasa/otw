@@ -1066,7 +1066,7 @@ pub fn write_header_info(memory: &mut dyn GuestMemory, text: &str, info: u32, bu
         let bytes: Vec<u8> = [year, month, weekday, day, hour, minute, second, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
         write_option_checked(memory, buffer, length, &bytes)?;
     } else {
-        let units: Vec<u16> = if wide { text.encode_utf16().collect() } else { crate::win32::unicode::string_to_ansi(text).into_iter().map(u16::from).collect() };
+        let units: Vec<u16> = if wide { text.encode_utf16().collect() } else { crate::win32::unicode::string_to_cp(text).into_iter().map(u16::from).collect() };
         let unit = if wide { 2 } else { 1 };
         let needed = (units.len() as u32 + 1) * unit;
         if buffer == 0 || room < needed {

@@ -211,7 +211,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // copied, at most length - 1 and a NUL; with no buffer, 0.
         "VerLanguageNameA" | "VerLanguageNameW" => {
             let name = language_name(args[0]);
-            let units: Vec<u16> = if wide { name.encode_utf16().collect() } else { crate::win32::unicode::wide_to_ansi(&name.encode_utf16().collect::<Vec<_>>()).into_iter().map(u16::from).collect() };
+            let units: Vec<u16> = if wide { name.encode_utf16().collect() } else { crate::win32::unicode::string_to_cp(&name).into_iter().map(u16::from).collect() };
             if args[1] == 0 || args[2] == 0 {
                 0
             } else {
@@ -240,7 +240,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                             .map(|c| u16::from_le_bytes([c[0], c[1]]))
                             .take_while(|&u| u != 0)
                             .collect();
-                        let ansi = crate::win32::unicode::wide_to_ansi(&units);
+                        let ansi = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units);
                         let copy = ctx.shared.borrow_mut().heap.alloc(ansi.len() as u32 + 1).unwrap_or(0);
                         let _ = memory.write_bytes(copy, &[ansi.as_slice(), &[0]].concat());
                         (copy, ansi.len() as u32 + 1)

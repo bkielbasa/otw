@@ -976,7 +976,7 @@ pub fn file_entries(paths: &[&str]) -> Vec<(ClipFormat, Vec<u8>)> {
     let mut entries = vec![(ClipFormat::Standard(CF_HDROP), clipboard::dropfiles(paths, (0, 0), true))];
     if let Some(first) = paths.first() {
         let wide: Vec<u8> = first.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
-        let ansi: Vec<u8> = crate::win32::unicode::string_to_ansi(first).into_iter().chain([0]).collect();
+        let ansi: Vec<u8> = crate::win32::unicode::string_to_cp(first).into_iter().chain([0]).collect();
         entries.push((ClipFormat::Named("FileNameW".into()), wide));
         entries.push((ClipFormat::Named("FileName".into()), ansi));
     }

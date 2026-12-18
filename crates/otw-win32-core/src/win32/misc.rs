@@ -69,7 +69,7 @@ fn known_folder(token: &crate::win32::security::Token, id: &[u8], wow64: bool) -
 /// Replace `%NAME%` with the Windows 95 environment's value.
 fn expand_environment(ctx: &ApiContext, text: &[u8]) -> Vec<u8> {
     let text = String::from_utf16_lossy(&unicode::ansi_to_wide(text));
-    unicode::wide_to_ansi(&crate::win32::env::expand(ctx, &text).encode_utf16().collect::<Vec<_>>())
+    unicode::string_to_cp(&crate::win32::env::expand(ctx, &text))
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

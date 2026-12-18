@@ -193,7 +193,7 @@ fn write_text(memory: &mut dyn GuestMemory, va: u32, text: &str, wide: bool) {
         let units: Vec<u16> = text.encode_utf16().collect();
         unicode::write_wide(memory, va, &units, true);
     } else {
-        let mut bytes = unicode::string_to_ansi(text);
+        let mut bytes = unicode::string_to_cp(text);
         bytes.push(0);
         let _ = memory.write_bytes(va, &bytes);
     }

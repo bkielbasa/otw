@@ -711,7 +711,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if name.ends_with('W') {
                 unicode::write_wide(memory, args[1], &units[..n], true);
             } else {
-                let _ = memory.write_bytes(args[1], &[unicode::wide_to_ansi(&units[..n]).as_slice(), b"\0"].concat());
+                let _ = memory.write_bytes(args[1], &[unicode::wide_to_cp(unicode::ACP, &units[..n]).as_slice(), b"\0"].concat());
             }
             ok(n as u32)
         }

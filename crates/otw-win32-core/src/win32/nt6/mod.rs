@@ -178,7 +178,7 @@ pub fn write_text(memory: &mut dyn GuestMemory, va: u32, text: &str, wide: bool)
         let units: Vec<u16> = text.encode_utf16().collect();
         crate::win32::unicode::write_wide(memory, va, &units, true);
     } else {
-        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        let mut bytes = crate::win32::unicode::string_to_cp(text);
         bytes.push(0);
         let _ = memory.write_bytes(va, &bytes);
     }
@@ -197,7 +197,7 @@ pub fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
 
 /// The length of `text` in the units a W (UTF-16) or A function counts.
 pub fn text_units(text: &str, wide: bool) -> u32 {
-    if wide { text.encode_utf16().count() as u32 } else { crate::win32::unicode::string_to_ansi(text).len() as u32 }
+    if wide { text.encode_utf16().count() as u32 } else { crate::win32::unicode::string_to_cp(text).len() as u32 }
 }
 
 /// Whether `handle` names this process (its pseudo-handle or a handle

@@ -283,7 +283,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // (ANSI out, its size, UTF-16 in, its length or -1).
         "OleStrToStrN" => {
-            let text: Vec<u16> = crate::win32::unicode::wide_to_ansi(&read_counted(memory, args[2], args[3])).into_iter().map(u16::from).collect();
+            let text: Vec<u16> = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &read_counted(memory, args[2], args[3])).into_iter().map(u16::from).collect();
             return Some(ApiOutcome::new(u32::from(give(memory, args[0], args[1], &text, false)), count));
         }
         // (UTF-16 out of MAX_PATH, ANSI in, or UTF-16 on NT): its length

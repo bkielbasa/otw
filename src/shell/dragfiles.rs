@@ -1036,7 +1036,7 @@ pub(super) fn scrap_name(text: &str) -> String {
 /// code page when that holds it, else UTF-16 with its byte order mark
 /// (as Notepad saves "Unicode").
 pub(super) fn text_file(text: &str) -> Vec<u8> {
-    use crate::win32::unicode::{ansi_to_string, string_to_ansi};
+    use crate::win32::unicode::string_to_cp_exact;
     let mut crlf = String::with_capacity(text.len() + 16);
     let mut previous = '\0';
     for c in text.chars() {
@@ -1046,8 +1046,7 @@ pub(super) fn text_file(text: &str) -> Vec<u8> {
         crlf.push(c);
         previous = c;
     }
-    let ansi = string_to_ansi(&crlf);
-    if ansi_to_string(&ansi) == crlf {
+    if let Some(ansi) = string_to_cp_exact(&crlf) {
         return ansi;
     }
     [0xFF, 0xFE].into_iter().chain(crlf.encode_utf16().flat_map(u16::to_le_bytes)).collect()

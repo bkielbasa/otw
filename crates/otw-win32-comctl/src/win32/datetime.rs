@@ -424,7 +424,7 @@ fn encode(text: &str, wide: bool) -> Vec<u8> {
     if wide {
         text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
     } else {
-        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        let mut bytes = crate::win32::unicode::string_to_cp(text);
         bytes.push(0);
         bytes
     }

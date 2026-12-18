@@ -169,7 +169,7 @@ fn text_units(text: &str, wide: bool) -> u32 {
     if wide {
         text.encode_utf16().count() as u32
     } else {
-        crate::win32::unicode::string_to_ansi(text).len() as u32
+        crate::win32::unicode::string_to_cp(text).len() as u32
     }
 }
 
@@ -185,7 +185,7 @@ fn write_cut(memory: &mut dyn GuestMemory, va: u32, room: u32, text: &str, wide:
         crate::win32::unicode::write_wide(memory, va, &units, true);
         units.len() as u32
     } else {
-        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        let mut bytes = crate::win32::unicode::string_to_cp(text);
         bytes.truncate(room as usize - 1);
         let n = bytes.len() as u32;
         bytes.push(0);
@@ -204,7 +204,7 @@ fn field(text: &str, chars: usize, wide: bool) -> Vec<u8> {
         }
         out.resize(chars * 2, 0);
     } else {
-        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        let mut bytes = crate::win32::unicode::string_to_cp(text);
         bytes.truncate(chars - 1);
         out.extend(bytes);
         out.resize(chars, 0);

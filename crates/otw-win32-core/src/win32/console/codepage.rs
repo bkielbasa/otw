@@ -57,11 +57,12 @@ pub fn decode_byte(cp: u32, byte: u8) -> u16 {
         (_, Some(table)) => table[byte as usize - 0x80],
         (20127, _) => b'?' as u16,
         (28591, _) => byte as u16,
-        _ => crate::win32::unicode::ansi_to_wide(&[byte])[0],
+        _ => crate::win32::unicode::cp_unit(1252, byte),
     }
 }
 
-/// One character in code page `cp` (not UTF-8); `?` when it has none.
+/// One character in code page `cp` (not UTF-8); `?` when it has none
+/// (Windows-1252: its best fit first, as Windows converts, #707, #777).
 pub fn encode_unit(cp: u32, unit: u16) -> u8 {
     if unit < 0x80 {
         return unit as u8;
@@ -70,7 +71,7 @@ pub fn encode_unit(cp: u32, unit: u16) -> u8 {
         (_, Some(table)) => table.iter().position(|&c| c == unit).map_or(b'?', |i| 0x80 + i as u8),
         (28591, _) if unit <= 0xFF => unit as u8,
         (20127 | 28591, _) => b'?',
-        _ => crate::win32::unicode::wide_to_ansi(&[unit]).first().copied().unwrap_or(b'?'),
+        _ => crate::win32::unicode::cp_fit_byte(1252, unit).unwrap_or(b'?'),
     }
 }
 
@@ -144,6 +145,11 @@ mod tests {
     fn ansi_and_latin1() {
         assert_eq!(decode_byte(1252, 0xE9), 0xE9);
         assert_eq!(encode_unit(1252, 0xE9), 0xE9);
+        // A program's text: Windows' best fits, '?' for the rest, and no
+        // symbol of OTW's (#777).
+        assert_eq!(encode(1252, &"Żółw 漢".encode_utf16().collect::<Vec<_>>()), b"Z\xF3lw ?");
+        assert_ne!(encode_unit(1252, 0x25BC), 0x0E, "▼ is no control byte");
+        assert_eq!(decode_byte(1252, 0x0E), 0x0E, "a control byte is itself");
         assert_eq!(decode_byte(28591, 0xE9), 0xE9);
         assert!(supported(65001) && !supported(932));
     }

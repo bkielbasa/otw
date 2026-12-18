@@ -470,7 +470,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetEnvironmentStrings" | "GetEnvironmentStringsA" => {
             let mut bytes: Vec<u8> = Vec::new();
             for entry in crate::win32::env::block(ctx) {
-                bytes.extend(crate::win32::unicode::wide_to_ansi(&entry.encode_utf16().collect::<Vec<_>>()));
+                bytes.extend(crate::win32::unicode::string_to_cp(&entry));
                 bytes.push(0);
             }
             bytes.extend_from_slice(&[0, 0]);

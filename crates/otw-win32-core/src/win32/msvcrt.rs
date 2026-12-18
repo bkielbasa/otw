@@ -470,7 +470,7 @@ pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> O
             DataImport::EmptyList => wide_globals(ctx, memory).environment_block,
             DataImport::Arguments | DataImport::ArgumentCount => {
                 let line = crate::win32::command_line_wide(ctx, memory);
-                let narrow = |arg: &[u16]| crate::win32::unicode::wide_to_ansi(arg).into_iter().chain([0]).collect();
+                let narrow = |arg: &[u16]| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, arg).into_iter().chain([0]).collect();
                 let (list, count) = argument_list(&mut ctx.shared.borrow_mut(), memory, &line, narrow);
                 if let DataImport::ArgumentCount = data {
                     count
@@ -493,7 +493,7 @@ pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> O
                 let bytes: Vec<u8> = if matches!(data, DataImport::WideProgramPath) {
                     program.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
                 } else {
-                    crate::win32::unicode::string_to_ansi(program).into_iter().chain([0]).collect()
+                    crate::win32::unicode::string_to_cp(program).into_iter().chain([0]).collect()
                 };
                 let text = alloc(bytes.len() as u32);
                 memory.write_bytes(text, &bytes)?;

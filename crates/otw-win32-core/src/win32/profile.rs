@@ -81,7 +81,8 @@ impl Ini {
         } else if let Some(rest) = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
             (String::from_utf8_lossy(rest).into_owned(), Form::Utf8)
         } else {
-            (unicode::ansi_to_string(raw), Form::Ansi)
+            // (A program's bytes: its control characters are its own, #777.)
+            (String::from_utf16_lossy(&unicode::cp_to_wide(unicode::ACP, raw)), Form::Ansi)
         };
         let lines = text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_string()).collect::<Vec<_>>();
         let mut ini = Self { lines, form };
@@ -98,12 +99,13 @@ impl Ini {
             text.push_str("\r\n");
         }
         // Text the code page lacks: the file becomes UTF-16 (#728).
+        let ansi = unicode::string_to_cp_exact(&text);
         let form = match self.form {
-            Form::Ansi if unicode::ansi_to_string(&unicode::string_to_ansi(&text)) != text => Form::Utf16,
+            Form::Ansi if ansi.is_none() => Form::Utf16,
             form => form,
         };
         match form {
-            Form::Ansi => unicode::string_to_ansi(&text),
+            Form::Ansi => ansi.unwrap_or_default(),
             Form::Utf16 => [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
             Form::Utf8 => [0xEF, 0xBB, 0xBF].into_iter().chain(text.bytes()).collect(),
         }
@@ -245,7 +247,7 @@ impl Text {
     fn encode(self, text: &str) -> Vec<u16> {
         match self {
             Self::Wide => text.encode_utf16().collect(),
-            Self::CodePage => unicode::string_to_ansi(text).into_iter().map(u16::from).collect(),
+            Self::CodePage => unicode::string_to_cp(text).into_iter().map(u16::from).collect(),
             Self::Utf8 => text.bytes().map(u16::from).collect(),
         }
     }
@@ -259,7 +261,7 @@ impl Text {
 fn arg(memory: &mut dyn GuestMemory, va: u32, form: Text) -> Option<String> {
     (va != 0).then(|| match form {
         Text::Wide => String::from_utf16_lossy(&unicode::read_wstr(memory, va)),
-        Text::CodePage => unicode::ansi_to_string(&read_cstr(memory, va)),
+        Text::CodePage => String::from_utf16_lossy(&unicode::cp_to_wide(unicode::ACP, &read_cstr(memory, va))),
         Text::Utf8 => String::from_utf8_lossy(&read_cstr(memory, va)).into_owned(),
     })
 }
@@ -712,11 +714,13 @@ mod tests {
                 // The file is UTF-16 now (the code page lacks some of it).
                 let raw = std::fs::read(p.root.join("Dane/żółw.ini")).unwrap();
                 assert_eq!(&raw[..2], &[0xFF, 0xFE]);
-                // The A function: the code page's form, '?' for what it lacks.
+                // The A function: the code page's form, best fits and '?'
+                // for what it lacks (#777).
                 p.set_w("C:\\Dane\\uni.ini", "Ostatnie", "Plik1", PATH);
                 let (s, k, f) = (p.narrow(SECTION, b"Ostatnie"), p.narrow(KEY, b"Plik1"), p.narrow(FILE, b"C:\\Dane\\uni.ini"));
                 let n = p.kernel32("GetPrivateProfileStringA", &[s, k, 0, OUT, 260, f]);
-                let ansi = unicode::string_to_ansi(PATH);
+                let ansi = unicode::string_to_cp(PATH);
+                assert_eq!(ansi, b"C:\\Programy\\Zaz\xF3lc ?? ??");
                 assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), ansi);
                 assert_eq!(n as usize, ansi.len());
                 // The section's names and lines, whole.
@@ -744,12 +748,12 @@ mod tests {
                 assert_eq!(p.kernel32("WritePrivateProfileStringA", &[s, k, v, f]), 1);
                 assert_eq!(std::fs::read(p.root.join("WINDOWS/app.ini")).unwrap(), b"[Caf\xe9]\r\nNazwa=na\xefve\r\nInna=\xe9t\xe9\r\n");
                 // A W write of text the code page lacks: read by the A
-                // function with '?' for it.
+                // function with its best fits, '?' for the rest (#777).
                 p.set_w("app.ini", "Café", "Żółw", PATH);
                 let (s, f) = (p.narrow(SECTION, b"Caf\xe9"), p.narrow(FILE, b"app.ini"));
                 let all = p.kernel32("GetPrivateProfileSectionA", &[s, OUT, 0x400, f]);
                 let block = p.memory.read_bytes(OUT, all as usize).unwrap();
-                let expected = [b"Nazwa=na\xefve\0Inna=\xe9t\xe9\0".as_slice(), &unicode::string_to_ansi(&format!("Żółw={PATH}")), b"\0"].concat();
+                let expected = [b"Nazwa=na\xefve\0Inna=\xe9t\xe9\0".as_slice(), &unicode::string_to_cp(&format!("Żółw={PATH}")), b"\0"].concat();
                 assert_eq!(block, expected);
                 assert_eq!(p.get_w("app.ini", "Café", "Żółw"), PATH);
             });

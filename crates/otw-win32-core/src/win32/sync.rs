@@ -2365,7 +2365,7 @@ fn rundll32(ctx: &ApiContext, memory: &mut dyn GuestMemory, application: &[u8], 
     };
     // (The command line is whole, UTF-8; the A entry takes its arguments
     // in the code page, #726.)
-    let arguments = crate::win32::unicode::string_to_ansi(arguments);
+    let arguments = crate::win32::unicode::string_to_cp(arguments);
     let text = ctx.shared.borrow_mut().heap.alloc(arguments.len() as u32 + 1).unwrap_or(0);
     let _ = memory.write_bytes(text, &[arguments.as_slice(), &[0]].concat());
     memory.call_guest(function, &[0, module, text, 1]);
@@ -7804,7 +7804,7 @@ mod unicode_command_lines {
         /// them, `Image::load`).
         fn started_with(tag: &str, x64: bool, line: &str) -> Self {
             let mut p = Self::new(tag, x64);
-            let narrow = unicode::string_to_ansi(line);
+            let narrow = unicode::string_to_cp(line);
             let _ = p.memory.write_bytes(NARROW, &[narrow.as_slice(), &[0]].concat());
             p.ctx.command_line_va = NARROW;
             p.ctx.shared.borrow_mut().command_line = line.to_string();
@@ -7914,8 +7914,9 @@ mod unicode_command_lines {
     fn the_command_line_is_whole_to_w_readers_and_in_the_code_page_to_a_ones() {
         both(|x64| {
             let mut p = Program::started_with("get", x64, LINE);
-            let narrow = unicode::string_to_ansi(LINE);
+            let narrow = unicode::string_to_cp(LINE);
             assert!(narrow.contains(&b'?'), "the code page lacks some of it");
+            assert!(narrow.starts_with(b"\"C:\\Programy\\Z\xF3lw\\app.exe\" \"C:\\Dane\\Zaz\xF3lc"), "best fits (#777)");
             // GetCommandLineW / GetCommandLineA.
             let wide = p.call("KERNEL32.dll", "GetCommandLineW", &[]);
             assert_eq!(p.read_wide(wide), LINE);
@@ -7949,10 +7950,15 @@ mod unicode_command_lines {
             assert_eq!(p.wide_list(list, n)[1], "C:\\Dane\\Zażółć 漢字 🐢.txt");
             let argv = p.call("ucrtbase.dll", "__p___argv", &[]);
             let list = p.ptr(argv);
-            assert_eq!(p.narrow_list(list, n)[1], unicode::string_to_ansi("C:\\Dane\\Zażółć 漢字 🐢.txt"));
+            assert_eq!(p.narrow_list(list, n)[1], unicode::string_to_cp("C:\\Dane\\Zażółć 漢字 🐢.txt"));
+            // Best fits as GetCommandLineA's, '?' for the rest (#777).
+            assert_eq!(p.narrow_list(list, n)[1], b"C:\\Dane\\Zaz\xF3lc ?? ??.txt");
             // _get_wide_winmain_command_line: the arguments, whole.
             let rest = p.call("ucrtbase.dll", "_get_wide_winmain_command_line", &[]);
             assert_eq!(p.read_wide(rest), "\"C:\\Dane\\Zażółć 漢字 🐢.txt\" /D=C:\\Programy\\Żółw");
+            // _get_narrow_winmain_command_line: in the code page, best fits (#777).
+            let rest = p.call("ucrtbase.dll", "_get_narrow_winmain_command_line", &[]);
+            assert_eq!(p.read_narrow(rest), b"\"C:\\Dane\\Zaz\xF3lc ?? ??.txt\" /D=C:\\Programy\\Z\xF3lw");
         });
     }
 
@@ -7966,7 +7972,7 @@ mod unicode_command_lines {
         assert_eq!(p.wide_list(list, n), ["C:\\Programy\\Żółw\\app.exe", "C:\\Dane\\Zażółć 漢字 🐢.txt", "/D=C:\\Programy\\Żółw"]);
         assert_eq!(p.call("msvcrt.dll", "__getmainargs", &[argc, argv, env, 0, OUT + 24]), 0);
         let list = p.ptr(argv);
-        assert_eq!(p.narrow_list(list, n)[2], unicode::string_to_ansi("/D=C:\\Programy\\Żółw"));
+        assert_eq!(p.narrow_list(list, n)[2], unicode::string_to_cp("/D=C:\\Programy\\Żółw"));
     }
 
     /// A 32-bit `wmain`/`main` program built against msvcrt.dll (MinGW,
@@ -7985,7 +7991,8 @@ mod unicode_command_lines {
         let list = p.ptr(argv);
         assert_eq!(p.wide_list(list, n), want);
         assert_eq!(p.ptr(list + 12), 0, "ended by NULL");
-        let narrow: Vec<Vec<u8>> = want.iter().map(|a| unicode::string_to_ansi(a)).collect();
+        let narrow: Vec<Vec<u8>> = want.iter().map(|a| unicode::string_to_cp(a)).collect();
+        assert_eq!(narrow[2], b"/D=C:\\Programy\\Z\xF3lw", "best fits (#777)");
         assert_eq!(p.call("msvcrt.dll", "__getmainargs", &[argc + 0x40, argv + 0x40, env + 0x40, 0, OUT + 0x50]), 0);
         assert_eq!(p.memory.read_u32(argc + 0x40), Some(3));
         let list = p.ptr(argv + 0x40);

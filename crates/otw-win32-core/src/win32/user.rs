@@ -2417,10 +2417,6 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
 const SPI_SETDESKWALLPAPER: u32 = 0x14;
 const SPI_GETDESKWALLPAPER: u32 = 0x73;
 
-fn string_to_ansi(text: &str) -> Vec<u8> {
-    crate::win32::unicode::string_to_ansi(text)
-}
-
 /// The program's user's `HKEY_CURRENT_USER` key path.
 fn user_hive(ctx: &ApiContext) -> String {
     ctx.shared.borrow().token.hkcu().join("\\")
@@ -9204,7 +9200,7 @@ fn dispatch_call(
         // ── Resources ──
         "LoadStringA" => {
             let text = load_string_entry(ctx, memory, args[0], args[1], caller)
-                .map(|(_, units)| crate::win32::unicode::wide_to_ansi(&units))
+                .map(|(_, units)| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units))
                 .unwrap_or_default();
             if args[2] == 0 || args[3] == 0 {
                 return ok(0);
@@ -9362,7 +9358,7 @@ fn dispatch_call(
                     if args[2] == 0 || args[1] == 0 {
                         return ok(0);
                     }
-                    let image = string_to_ansi(&desk_wallpaper(ctx).image);
+                    let image = crate::win32::unicode::string_to_cp(&desk_wallpaper(ctx).image);
                     let copied = image.len().min(args[1] as usize - 1);
                     let _ = write_cstr(memory, args[2], &image[..copied]);
                     return ok(1);
@@ -14174,10 +14170,11 @@ mod tests {
             assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 40, 0x9c00, 10]), 0, "no such block");
             assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 40, 0x9c00, 0]), 0);
             assert_eq!(load(&mut memory, "LoadStringW", &[BASE, 16, 0, 10]), 0, "no buffer");
-            // LoadStringA still gives the code page's text.
+            // LoadStringA still gives the code page's text, best fits
+            // for what it lacks (#777).
             assert_eq!(load(&mut memory, "LoadStringA", &[BASE, 18, 0xa000, 10]), 2);
             assert_eq!(crate::win32::read_cstr(&mut memory, 0xa000), b"OK");
-            let ansi = crate::win32::unicode::wide_to_ansi(&units);
+            let ansi = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units);
             assert_eq!(load(&mut memory, "LoadStringA", &[BASE, 16, 0xa000, 100]), ansi.len() as u32);
             assert_eq!(crate::win32::read_cstr(&mut memory, 0xa000), ansi);
         }

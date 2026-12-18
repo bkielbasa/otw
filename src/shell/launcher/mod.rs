@@ -94,7 +94,7 @@ pub fn copy_text(text: &str) {
     use crate::win32::clipboard::ClipFormat;
     let mut unicode: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     unicode.extend([0, 0]);
-    let mut ansi = crate::win32::unicode::string_to_ansi(text);
+    let mut ansi = crate::win32::unicode::string_to_cp(text);
     ansi.push(0);
     // One whole change (clipboard history keeps it).
     super::clipboard().replace_from_shell(vec![(ClipFormat::Standard(13), unicode), (ClipFormat::Standard(1), ansi)]);

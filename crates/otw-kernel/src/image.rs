@@ -293,7 +293,7 @@ impl Image {
         let cmd_offset = command_line_va
             .checked_sub(image_base)
             .ok_or(ImageError::CommandLineOutsideImage)? as usize;
-        // The narrow form (the code page's: a character it lacks is '?'),
+        // The narrow form (the code page's: a best fit or '?' for what it lacks),
         // as a program's GetCommandLineA and `_acmdln` read it; the wide
         // form is the line whole (#726).
         let narrow = policy.narrow(command_line);

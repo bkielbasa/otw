@@ -1774,7 +1774,7 @@ pub fn dropfiles(paths: &[&str], point: (i32, i32), wide: bool) -> Vec<u8> {
             out.extend(path.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()));
         } else {
             let units: Vec<u16> = path.encode_utf16().collect();
-            out.extend(crate::win32::unicode::wide_to_ansi(&units).into_iter().chain([0]));
+            out.extend(crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units).into_iter().chain([0]));
         }
     }
     out.extend_from_slice(if wide { &[0, 0] } else { &[0] });
@@ -1813,7 +1813,7 @@ pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32
         return names.len() as u32;
     }
     let Some(name) = names.get(index as usize) else { return 0 };
-    let text: Vec<u8> = if wide { Vec::new() } else { crate::win32::unicode::wide_to_ansi(name) };
+    let text: Vec<u8> = if wide { Vec::new() } else { crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, name) };
     let length = if wide { name.len() } else { text.len() };
     if buffer == 0 {
         return length as u32;
@@ -3320,7 +3320,8 @@ mod tests {
         assert_eq!(drag_query_file(&ctx, &mut memory, drop, 1, 0x200, 5, true), 4, "cut to fit");
         assert_eq!(wide_at(&mut memory, 0x200), "C:\\b");
         assert_eq!(drag_query_file(&ctx, &mut memory, drop, 0, 0x300, 64, false), 25);
-        assert_eq!(memory.read_bytes(0x300, 26).unwrap(), b"C:\\Users\\admin\\Za?\xF3??.txt\0");
+        // DragQueryFileA: the code page's form, best fits (#777).
+        assert_eq!(memory.read_bytes(0x300, 26).unwrap(), b"C:\\Users\\admin\\Zaz\xF3lc.txt\0");
         assert_eq!(drag_query_file(&ctx, &mut memory, drop, 2, 0x300, 64, true), 0, "no third file");
         assert_eq!(drag_query_point(&ctx, &mut memory, drop, 0x400), 1, "in the client area");
         assert_eq!(memory.read_bytes(0x400, 8).unwrap(), [5, 0, 0, 0, 7, 0, 0, 0]);

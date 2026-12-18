@@ -509,7 +509,7 @@ impl Item {
         let text = self.text.replace('\n', "\r\n");
         let mut unicode: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         unicode.extend([0, 0]);
-        let mut ansi = crate::win32::unicode::string_to_ansi(&text);
+        let mut ansi = crate::win32::unicode::string_to_cp(&text);
         ansi.push(0);
         Some(vec![(ClipFormat::Standard(CF_UNICODETEXT), unicode), (ClipFormat::Standard(CF_TEXT), ansi)])
     }

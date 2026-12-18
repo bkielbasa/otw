@@ -390,7 +390,7 @@ fn set_buddy_int(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> b
     if buddy_text(ctx, memory, ud.buddy).eq_ignore_ascii_case(&text) {
         return false;
     }
-    let mut bytes = crate::win32::unicode::string_to_ansi(&text);
+    let mut bytes = crate::win32::unicode::string_to_cp(&text);
     bytes.push(0);
     let block = user::scratch(ctx, bytes.len() as u32);
     if block == 0 {

@@ -3589,7 +3589,7 @@ mod msvcrt20 {
         let line = crate::win32::command_line_wide(ctx, memory);
         let (globals, count) = {
             let mut shared = ctx.shared.borrow_mut();
-            let narrow = |arg: &[u16]| crate::win32::unicode::wide_to_ansi(arg).into_iter().chain([0]).collect();
+            let narrow = |arg: &[u16]| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, arg).into_iter().chain([0]).collect();
             let (argv, count) = crate::win32::msvcrt::argument_list(&mut shared, memory, &line, narrow);
             let globals = CrtGlobals {
                 initialized: true,
