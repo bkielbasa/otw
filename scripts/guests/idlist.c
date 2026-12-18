@@ -13,7 +13,8 @@
  *                     else copy); named IDLINK.EXE it always asks for
  *                     DROPEFFECT_LINK. A click reads the clipboard.
  *
- * Every line goes to the console, the window and C:\OTW\IDLIST.LOG. */
+ * Every line goes to the console, the window and C:\OTW\IDLIST.LOG, in
+ * UTF-8 (names the code page cannot say, #703). */
 #define COBJMACROS
 #include <windows.h>
 #include <ole2.h>
@@ -24,7 +25,7 @@
 
 #define LINES 18
 static HWND window;
-static char lines[LINES][160];
+static WCHAR lines[LINES][160];
 static int line_count;
 static int always_link;
 static UINT cf_idlist, cf_effect;
@@ -47,27 +48,40 @@ static void say(const char *format, ...) {
         memmove(lines[0], lines[1], sizeof lines[0] * (LINES - 1));
         line_count--;
     }
-    snprintf(lines[line_count++], sizeof lines[0], "%s", text);
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, lines[line_count++], 160);
     if (window)
         InvalidateRect(window, NULL, TRUE);
 }
 
-/* A STRRET as text (its three kinds). */
-static void strret_text(STRRET *s, LPCITEMIDLIST item, char *out, int size) {
+/* UTF-16 as UTF-8, for the log. */
+static void utf8(const WCHAR *text, char *out, int size) {
+    if (!WideCharToMultiByte(CP_UTF8, 0, text, -1, out, size, NULL, NULL))
+        snprintf(out, size, "(?)");
+}
+
+/* A STRRET as UTF-16 (its three kinds). */
+static void strret_wide(STRRET *s, LPCITEMIDLIST item, WCHAR *out, int count) {
     switch (s->uType) {
     case STRRET_WSTR:
-        WideCharToMultiByte(CP_ACP, 0, s->pOleStr, -1, out, size, NULL, NULL);
+        lstrcpynW(out, s->pOleStr, count);
         CoTaskMemFree(s->pOleStr);
         break;
     case STRRET_OFFSET:
-        snprintf(out, size, "%s", (const char *)item + s->uOffset);
+        MultiByteToWideChar(CP_ACP, 0, (const char *)item + s->uOffset, -1, out, count);
         break;
     case STRRET_CSTR:
-        snprintf(out, size, "%s", s->cStr);
+        MultiByteToWideChar(CP_ACP, 0, s->cStr, -1, out, count);
         break;
     default:
-        snprintf(out, size, "(STRRET type %u)", s->uType);
+        _snwprintf(out, count, L"(STRRET type %u)", s->uType);
     }
+}
+
+/* A STRRET as UTF-8. */
+static void strret_text(STRRET *s, LPCITEMIDLIST item, char *out, int size) {
+    WCHAR wide[MAX_PATH * 2];
+    strret_wide(s, item, wide, MAX_PATH * 2);
+    utf8(wide, out, size);
 }
 
 /* An absolute ID list resolved both ways. */
@@ -75,7 +89,7 @@ static void resolve(const char *label, LPITEMIDLIST full) {
     WCHAR wide[MAX_PATH];
     char path[MAX_PATH * 2] = "(none)", parsing[MAX_PATH * 2] = "(none)", name[MAX_PATH] = "(none)";
     if (SHGetPathFromIDListW(full, wide))
-        WideCharToMultiByte(CP_ACP, 0, wide, -1, path, sizeof path, NULL, NULL);
+        utf8(wide, path, sizeof path);
     IShellFolder *folder = NULL;
     LPCITEMIDLIST last = NULL;
     HRESULT hr = SHBindToParent(full, &IID_IShellFolder, (void **)&folder, &last);
@@ -122,7 +136,9 @@ static void read_data(const char *what, IDataObject *data) {
         WCHAR first[MAX_PATH] = L"";
         UINT count = DragQueryFileW((HDROP)medium.hGlobal, 0xFFFFFFFF, NULL, 0);
         DragQueryFileW((HDROP)medium.hGlobal, 0, first, MAX_PATH);
-        say("%s: CF_HDROP of %u, first %ls", what, count, first);
+        char text[MAX_PATH * 3];
+        utf8(first, text, sizeof text);
+        say("%s: CF_HDROP of %u, first %s", what, count, text);
         ReleaseStgMedium(&medium);
     }
     format.cfFormat = (CLIPFORMAT)cf_effect;
@@ -202,7 +218,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd, &ps);
         for (int i = 0; i < line_count; i++)
-            TextOutA(dc, 6, 4 + i * 18, lines[i], (int)strlen(lines[i]));
+            TextOutW(dc, 6, 4 + i * 18, lines[i], lstrlenW(lines[i]));
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -228,6 +244,51 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
 static void check(int ok, const char *what) {
     say("%s: %s", ok ? "ok" : "FAILED", what);
     failures += !ok;
+}
+
+/* #703: a name the code page cannot say ("Żółw ąę.txt", which the test
+ * puts in C:\OTW\IDLTEST) round-trips through ID lists. */
+#define ZOLW L"\u017B\u00F3\u0142w \u0105\u0119.txt"
+#define ZOLW_PATH L"C:\\OTW\\IDLTEST\\" ZOLW
+static void unicode_names(void) {
+    WCHAR wide[MAX_PATH];
+    LPITEMIDLIST full = ILCreateFromPathW(ZOLW_PATH);
+    check(full != NULL, "ILCreateFromPathW of a Unicode name");
+    resolve("unicode:", full);
+    check(SHGetPathFromIDListW(full, wide) && lstrcmpW(wide, ZOLW_PATH) == 0, "SHGetPathFromIDListW gives the Unicode path whole");
+    char ansi[MAX_PATH], expected[MAX_PATH];
+    WideCharToMultiByte(CP_ACP, 0, ZOLW_PATH, -1, expected, MAX_PATH, NULL, NULL);
+    check(SHGetPathFromIDListA(full, ansi) && strcmp(ansi, expected) == 0, "SHGetPathFromIDListA gives it in the code page");
+    IShellFolder *folder = NULL;
+    LPCITEMIDLIST last = NULL;
+    if (SHBindToParent(full, &IID_IShellFolder, (void **)&folder, &last) == S_OK && folder) {
+        STRRET s;
+        WCHAR text[MAX_PATH];
+        check(IShellFolder_GetDisplayNameOf(folder, last, SHGDN_FORPARSING, &s) == S_OK, "GetDisplayNameOf a Unicode name");
+        strret_wide(&s, last, text, MAX_PATH);
+        check(lstrcmpW(text, ZOLW_PATH) == 0, "GetDisplayNameOf for parsing: the Unicode path");
+        check(IShellFolder_GetDisplayNameOf(folder, last, SHGDN_INFOLDER, &s) == S_OK, "GetDisplayNameOf in its folder");
+        strret_wide(&s, last, text, MAX_PATH);
+        check(lstrcmpW(text, ZOLW) == 0, "GetDisplayNameOf in its folder: the Unicode name");
+        IShellFolder_Release(folder);
+    } else {
+        check(0, "SHBindToParent of a Unicode name");
+    }
+    LPITEMIDLIST parsed = NULL;
+    check(SHParseDisplayName(ZOLW_PATH, NULL, &parsed, 0, NULL) == S_OK && parsed, "SHParseDisplayName of a Unicode name");
+    check(parsed && SHGetPathFromIDListW(parsed, wide) && lstrcmpW(wide, ZOLW_PATH) == 0, "SHParseDisplayName's list resolves to the Unicode path");
+    IShellFolder *desktop = NULL;
+    LPITEMIDLIST parsed2 = NULL;
+    if (SHGetDesktopFolder(&desktop) == S_OK && desktop) {
+        WCHAR name[MAX_PATH];
+        lstrcpyW(name, ZOLW_PATH);
+        check(IShellFolder_ParseDisplayName(desktop, NULL, NULL, name, NULL, &parsed2, NULL) == S_OK && parsed2, "IShellFolder::ParseDisplayName of a Unicode name");
+        check(parsed2 && SHGetPathFromIDListW(parsed2, wide) && lstrcmpW(wide, ZOLW_PATH) == 0, "ParseDisplayName's list resolves to the Unicode path");
+        IShellFolder_Release(desktop);
+    }
+    ILFree(parsed2);
+    ILFree(parsed);
+    ILFree(full);
 }
 
 static int test(void) {
@@ -258,6 +319,7 @@ static int test(void) {
     check(SHBindToParent(full, &IID_IDropTarget, (void **)&folder, &last) == E_NOINTERFACE, "SHBindToParent for another interface");
     ILFree(drive);
     ILFree(full);
+    unicode_names();
     say("%d failed", failures);
     return failures;
 }

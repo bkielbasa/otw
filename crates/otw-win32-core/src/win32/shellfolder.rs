@@ -3,7 +3,10 @@
 //! `IEnumIDList` to list a folder.
 //!
 //! Item ID lists (PIDLs) for files are one item per path component: a
-//! drive item (`C:\`) then folder and file items, each its name. Items of
+//! drive item (`C:\`) then folder and file items, each its name: in the
+//! code page, and (a name the code page cannot say) in UTF-16 in a
+//! `BEEF0004` extension block after it, as Windows keeps a long name
+//! ([`name_item`], #703). Items of
 //! type 0x1F hold a class ID (a "regitem", such as Internet Explorer's
 //! Internet folder); binding to one creates that class and initialises it
 //! with its absolute ID list, so namespace extensions supply their own
@@ -167,9 +170,41 @@ pub fn path_items(base: &str, path: &str) -> Option<Vec<u8>> {
     for part in rest.split('\\').filter(|p| !p.is_empty()) {
         current = format!("{current}\\{part}");
         let kind = if is_dir(&current) { ITEM_FOLDER } else { ITEM_FILE };
-        list.extend(item(kind, &[part.as_bytes(), b"\0"].concat()));
+        list.extend(name_item(kind, part));
     }
     Some(list)
+}
+
+/// The signature of the extension block that holds an item's long name
+/// in UTF-16 (Windows' `BEEF0004`).
+const NAME_BLOCK: u32 = 0xBEEF_0004;
+
+/// A folder or file item named `name`: the name in the code page, then,
+/// when that loses characters (any name the code page cannot say:
+/// "Żółw ąę.txt" in Windows-1252), the extension block Windows keeps
+/// the long name in (#703): its size, version 3, `BEEF0004`, the
+/// creation and access times (none), an identifier (0x14), the name in
+/// UTF-16 with its NUL, and the block's offset in the item. The block
+/// starts at an even offset in the item, as Windows aligns it.
+pub fn name_item(kind: u8, name: &str) -> Vec<u8> {
+    let ansi = unicode::string_to_ansi(name);
+    let mut data = [ansi.as_slice(), b"\0"].concat();
+    if unicode::ansi_to_string(&ansi) != name {
+        if (3 + data.len()) % 2 == 1 {
+            data.push(0);
+        }
+        let start = (3 + data.len()) as u16;
+        let units: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let size = (20 + 2 * units.len()) as u16;
+        data.extend(size.to_le_bytes());
+        data.extend(3u16.to_le_bytes());
+        data.extend(NAME_BLOCK.to_le_bytes());
+        data.extend([0; 8]);
+        data.extend(0x14u16.to_le_bytes());
+        data.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        data.extend(start.to_le_bytes());
+    }
+    item(kind, &data)
 }
 
 fn is_dir(guest: &str) -> bool {
@@ -195,9 +230,21 @@ pub fn read_items(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<(u8, Vec<u8>)>
     items
 }
 
+/// The name a folder, file or drive item holds: its long name in UTF-16
+/// when it has a `BEEF0004` block ([`name_item`]), else its name in the
+/// code page (#703: was read a byte a character, Latin-1).
 fn name_of(data: &[u8]) -> String {
     let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
-    data[..end].iter().map(|&b| b as char).collect()
+    let signature = NAME_BLOCK.to_le_bytes();
+    let long = (end + 1..data.len().saturating_sub(4)).find(|&at| data[at..at + 4] == signature).map(|at| {
+        let units: Vec<u16> = data[(at + 14).min(data.len())..]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .take_while(|&unit| unit != 0)
+            .collect();
+        String::from_utf16_lossy(&units)
+    });
+    long.filter(|name| !name.is_empty()).unwrap_or_else(|| unicode::ansi_to_string(&data[..end]))
 }
 
 /// The file-system path an ID list names below `base`, if it is one.
@@ -366,15 +413,27 @@ fn attributes(base: &str, items: &[(u8, Vec<u8>)]) -> u32 {
     }
 }
 
-/// Write a name into a STRRET (as STRRET_CSTR).
-/// A STRRET of `text` (STRRET_CSTR): its type, then the union, which
-/// holds a pointer (`pOleStr`) and so starts at 8 in a 64-bit program
-/// (#663: there the text lost its first four characters).
-fn write_strret(memory: &mut dyn GuestMemory, strret: u32, text: &str) {
-    let bytes: Vec<u8> = text.chars().map(|c| c as u32 as u8).take(259).collect();
-    let _ = memory.write_u32(strret, 2);
+/// A STRRET of `text`: its type, then the union, which holds a pointer
+/// (`pOleStr`) and so starts at 8 in a 64-bit program (#663: there the
+/// text lost its first four characters). Text the code page can say is
+/// a STRRET_CSTR; other text (#703) a STRRET_WSTR, UTF-16 the caller
+/// frees with CoTaskMemFree, as Windows' file folders give names.
+fn write_strret(ctx: &ApiContext, memory: &mut dyn GuestMemory, strret: u32, text: &str) {
+    const STRRET_WSTR: u32 = 0;
+    const STRRET_CSTR: u32 = 2;
     let union = strret + memory.ptr_size();
-    let _ = memory.write_bytes(union, &[bytes.as_slice(), &[0]].concat());
+    let ansi = unicode::string_to_ansi(text);
+    if unicode::ansi_to_string(&ansi) == text {
+        let bytes: Vec<u8> = ansi.into_iter().take(259).collect();
+        let _ = memory.write_u32(strret, STRRET_CSTR);
+        let _ = memory.write_bytes(union, &[bytes.as_slice(), &[0]].concat());
+        return;
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let block = ctx.shared.borrow_mut().heap.alloc(2 * units.len() as u32 + 2).unwrap_or(0);
+    unicode::write_wide(memory, block, &units, true);
+    let _ = memory.write_u32(strret, STRRET_WSTR);
+    let _ = memory.write_ptr(union, u64::from(block));
 }
 
 /// The items of a folder, sorted, as ID lists of one item.
@@ -395,7 +454,7 @@ fn list_folder(path: &str) -> Vec<Vec<u8>> {
     entries.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.to_ascii_lowercase().cmp(&b.1.to_ascii_lowercase())));
     entries
         .into_iter()
-        .map(|(dir, name)| item(if dir { ITEM_FOLDER } else { ITEM_FILE }, &[name.as_bytes(), b"\0"].concat()))
+        .map(|(dir, name)| name_item(if dir { ITEM_FOLDER } else { ITEM_FILE }, &name))
         .collect()
 }
 
@@ -453,10 +512,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
         }
         "ParseDisplayName" => {
             // (window, bind context, name, &eaten, &pidl, &attributes)
-            let mut text: String = unicode::wide_to_ansi(&unicode::read_wstr(memory, args[3]))
-                .iter()
-                .map(|&b| b as char)
-                .collect();
+            let mut text = String::from_utf16_lossy(&unicode::read_wstr(memory, args[3]));
             if let Some(rest) = text.strip_prefix("file:") {
                 text = rest.trim_start_matches('/').replace('/', "\\").replace('|', ":");
             }
@@ -548,7 +604,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
                     _ => None,
                 };
                 if let Some(name) = name {
-                    write_strret(memory, args[3], name);
+                    write_strret(ctx, memory, args[3], name);
                     return S_OK;
                 }
             }
@@ -565,7 +621,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
                     name
                 }
             };
-            write_strret(memory, args[3], &text);
+            write_strret(ctx, memory, args[3], &text);
             S_OK
         }
         "SetNameOf" => {
@@ -668,14 +724,15 @@ fn enumeration(ctx: &ApiContext, memory: &mut dyn GuestMemory, method_name: &str
 }
 
 /// The path an ID list (relative to the desktop) names, for
-/// `SHGetPathFromIDList`.
-pub fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<Vec<u8>> {
+/// `SHGetPathFromIDList`: Unicode, which the W function gives as it is
+/// and the A one in the code page (#703).
+pub fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<String> {
     let items = read_items(memory, pidl);
     if pidl != 0 && items.is_empty() {
         // The desktop.
-        return Some(b"C:\\WINDOWS\\Desktop".to_vec());
+        return Some("C:\\WINDOWS\\Desktop".to_owned());
     }
-    items_path("", &items).map(|p| p.chars().map(|c| c as u32 as u8).collect())
+    items_path("", &items)
 }
 
 /// The clipboard format of Explorer's list of the items it drags or puts
@@ -850,7 +907,7 @@ mod tests {
         use crate::win32::nt6::testing::Sparse;
         for (size, at) in [(4u32, 0x104u32), (8, 0x108)] {
             let mut memory = Sparse::new(size);
-            write_strret(&mut memory, 0x100, "C:\\a.txt");
+            write_strret(&ApiContext::default(), &mut memory, 0x100, "C:\\a.txt");
             assert_eq!(memory.read_u32(0x100), Some(2), "STRRET_CSTR");
             assert_eq!(memory.read_bytes(at, 9).unwrap(), b"C:\\a.txt\0", "{size}-byte pointers");
         }
@@ -874,6 +931,93 @@ mod tests {
         assert_eq!(bind_to_parent(&ctx, &mut memory, 0x1000, 0x2100, 0x3000, 0x3010), E_NOINTERFACE);
         assert_eq!(bind_to_parent(&ctx, &mut memory, 0, 0x2000, 0x3000, 0x3010), E_INVALIDARG);
         assert_eq!(memory.read_u32(0x3000), Some(0), "no folder");
+    }
+
+    /// #703: an item keeps a name the code page cannot say in UTF-16, in
+    /// Windows' `BEEF0004` block after its ANSI name, and is read back
+    /// whole; a name the code page says (ASCII, "café") has no block.
+    #[test]
+    fn an_items_name_round_trips_for_all_of_unicode() {
+        for name in ["Żółw ąę.txt", "Zażółć gęślą.txt", "日本語", "😀 emoji.txt", "Ελληνικά", "café.txt", "a.txt", "x"] {
+            let item = name_item(ITEM_FILE, name);
+            assert_eq!(u16::from_le_bytes([item[0], item[1]]) as usize, item.len(), "{name}: the item's size");
+            let data = &item[3..];
+            assert_eq!(name_of(data), name, "read back");
+            let simple = name.chars().all(|c| unicode::ansi_to_string(&unicode::string_to_ansi(&c.to_string())) == c.to_string());
+            let at = data.windows(4).position(|w| w == NAME_BLOCK.to_le_bytes());
+            assert_eq!(at.is_none(), simple, "{name}: a block only for what the code page lacks");
+            if let Some(at) = at {
+                // The block: size, version, signature ...; even in the item;
+                // its last word its offset in the item.
+                let start = 3 + at - 4;
+                assert_eq!(start % 2, 0, "{name}: aligned");
+                assert_eq!(u16::from_le_bytes([item[start], item[start + 1]]) as usize, item.len() - start, "{name}: the block's size");
+                assert_eq!(u16::from_le_bytes([item[start + 2], item[start + 3]]), 3, "version 3");
+                let end = item.len();
+                assert_eq!(u16::from_le_bytes([item[end - 2], item[end - 1]]) as usize, start, "{name}: the block's offset");
+                // The ANSI name before it: '?' for what the code page lacks.
+                assert_eq!(&data[..data.iter().position(|&b| b == 0).unwrap()], unicode::string_to_ansi(name).as_slice());
+            }
+        }
+        // Whole paths, and the CIDA the shell drags and copies.
+        let path = "C:\\Żółw\\Zażółć ąę.txt";
+        let list = path_items("", path).unwrap();
+        assert_eq!(items_path("", &items_at(&list, 0)).as_deref(), Some(path));
+        let list = cida(&["C:\\Temp\\Żółw ąę.txt", "C:\\Temp\\日本.txt"]).unwrap();
+        assert_eq!(cida_paths(&list), ["C:\\Temp\\Żółw ąę.txt", "C:\\Temp\\日本.txt"]);
+        // An item made elsewhere with only an ANSI name: through the code page.
+        assert_eq!(name_of(&[b'c', b'a', b'f', 0xE9, 0]), "café");
+    }
+
+    /// #703: SHGetPathFromIDListW gives the whole Unicode path,
+    /// SHGetPathFromIDListA it in the code page ('?' for what it lacks);
+    /// ILCreateFromPathW and ILCreateFromPathA make the lists.
+    #[test]
+    fn shgetpathfromidlist_gives_unicode_paths_whole() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let path = "C:\\Temp\\Żółw ąę.txt";
+        unicode::write_wide(&mut memory, 0x1000, &path.encode_utf16().collect::<Vec<_>>(), true);
+        let pidl = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathW", &[0x1000]).unwrap().value;
+        assert_ne!(pidl, 0);
+        assert_eq!(pidl_path(&mut memory, pidl).as_deref(), Some(path));
+        let wide = crate::win32::unicode::dispatch(&ctx, &mut memory, "shell32.dll", "SHGetPathFromIDListW", &[pidl, 0x2000], 0);
+        assert_eq!(wide.map(|o| o.value), Some(1));
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x2000)), path);
+        assert_eq!(crate::win32::shell::dispatch(&ctx, &mut memory, "SHGetPathFromIDListA", &[pidl, 0x3000]).unwrap().value, 1);
+        assert_eq!(read_cstr(&mut memory, 0x3000), unicode::string_to_ansi(path));
+        assert_eq!(read_cstr(&mut memory, 0x3000), b"C:\\Temp\\?\xF3?w ??.txt");
+        // An ANSI path's code-page letters ("café", 0xE9) are kept.
+        memory.write_bytes(0x4000, b"C:\\caf\xE9.txt\0").unwrap();
+        let pidl = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathA", &[0x4000]).unwrap().value;
+        assert_eq!(pidl_path(&mut memory, pidl).as_deref(), Some("C:\\café.txt"));
+    }
+
+    /// #703: GetDisplayNameOf names a Unicode item in a STRRET_WSTR (the
+    /// code page cannot hold it), its path for parsing, its name in its
+    /// folder; an ASCII one stays a STRRET_CSTR.
+    #[test]
+    fn get_display_name_of_a_unicode_item_is_a_wide_strret() {
+        use crate::win32::nt6::testing::Sparse;
+        for ptr in [4u32, 8] {
+            let ctx = ApiContext::default();
+            let mut memory = Sparse::new(ptr);
+            let desktop = desktop(&ctx, &mut memory);
+            let list = path_items("", "C:\\Temp\\Żółw ąę.txt").unwrap();
+            memory.write_bytes(0x1000, &[list.as_slice(), &[0, 0]].concat()).unwrap();
+            for (flags, expected) in [(0x8000, "C:\\Temp\\Żółw ąę.txt"), (0x8001, "Żółw ąę.txt"), (0x1, "Żółw ąę.txt")] {
+                let outcome = dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[desktop, 0x1000, flags, 0x2000]).unwrap();
+                assert_eq!(outcome.value, S_OK);
+                assert_eq!(memory.read_u32(0x2000), Some(0), "STRRET_WSTR");
+                let text = memory.read_u32(0x2000 + ptr).unwrap();
+                assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, text)), expected, "{ptr}-byte pointers, flags {flags:#x}");
+            }
+            let list = path_items("", "C:\\a.txt").unwrap();
+            memory.write_bytes(0x1000, &[list.as_slice(), &[0, 0]].concat()).unwrap();
+            dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[desktop, 0x1000, 0x8000, 0x2000]).unwrap();
+            assert_eq!(memory.read_u32(0x2000), Some(2), "STRRET_CSTR");
+        }
     }
 
     #[test]

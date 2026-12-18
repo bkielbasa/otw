@@ -249,6 +249,18 @@ fn read_aw(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
     }
 }
 
+/// A string an `AW` export takes ([`read_aw`]) as text: UTF-16 as it
+/// is, ANSI through the code page (#703: a path's non-ASCII letters
+/// were lost either way).
+fn text_aw(memory: &mut dyn GuestMemory, va: u32) -> String {
+    let probe = memory.read_bytes(va, 2).unwrap_or_default();
+    if probe.len() == 2 && probe[0] != 0 && probe[1] == 0 {
+        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+    } else {
+        unicode::ansi_to_string(&read_cstr(memory, va))
+    }
+}
+
 pub fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -338,7 +350,7 @@ pub fn dispatch(
         }
         "ILLoadFromStream" | "ILSaveToStream" => E_NOTIMPL,
         "ILCreateFromPath" | "SHSimpleIDListFromPath" | "ILCreateFromPathA" => {
-            let path = String::from_utf8_lossy(&read_aw(memory, args[0])).into_owned();
+            let path = text_aw(memory, args[0]);
             unicode::make_pidl(ctx, memory, &path)
         }
         "ILCreateFromPathW" => {
@@ -406,14 +418,15 @@ pub fn dispatch(
         "SHRestricted" => 0,
         "SHILCreateFromPath" => {
             // (path, &pidl, &attributes)
-            let path = String::from_utf8_lossy(&read_aw(memory, args[0])).into_owned();
+            let path = text_aw(memory, args[0]);
             let pidl = unicode::make_pidl(ctx, memory, &path);
             let _ = memory.write_u32(args[1], pidl);
             S_OK
         }
         "SHGetPathFromIDListA" => match unicode::pidl_path(memory, args[0]) {
             Some(path) => {
-                let _ = crate::win32::write_cstr(memory, args[1], &path);
+                // (In the code page, '?' for what it lacks, #703.)
+                let _ = crate::win32::write_cstr(memory, args[1], &unicode::string_to_ansi(&path));
                 1
             }
             None => 0,

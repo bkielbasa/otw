@@ -863,7 +863,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // folder in the shell's folder window, the items selected (#122).
         "SHOpenFolderAndSelectItems" => {
             let Some(folder) = crate::win32::shellfolder::pidl_path(memory, args[0]) else { return ok(E_INVALIDARG) };
-            let folder = String::from_utf8_lossy(&folder).into_owned();
             let ptr = memory.ptr_size();
             let items: Vec<String> = (0..args[1].min(256))
                 .filter_map(|i| {

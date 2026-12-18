@@ -1035,7 +1035,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // is lpIDList's.
             let file = if file.is_empty() && info.get32(memory, 1) & 0x4 != 0 {
                 let pidl = info.get32(memory, 9);
-                crate::win32::shellfolder::pidl_path(memory, pidl).unwrap_or_default()
+                crate::win32::shellfolder::pidl_path(memory, pidl).map(|path| unicode::string_to_ansi(&path)).unwrap_or_default()
             } else {
                 file
             };

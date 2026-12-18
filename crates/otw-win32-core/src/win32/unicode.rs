@@ -1742,7 +1742,8 @@ fn native(
         }
         "SHGetPathFromIDListW" => match pidl_path(memory, args[0]) {
             Some(path) => {
-                write_wide(memory, args[1], &ansi_to_wide(&path), true);
+                // (The whole name, #703: not through the code page.)
+                write_wide(memory, args[1], &path.encode_utf16().collect::<Vec<_>>(), true);
                 1
             }
             None => 0,
@@ -1854,7 +1855,7 @@ pub(crate) fn make_pidl(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &s
     crate::win32::shellfolder::alloc_list(ctx, memory, &list)
 }
 
-pub(crate) fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<Vec<u8>> {
+pub(crate) fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<String> {
     crate::win32::shellfolder::pidl_path(memory, pidl)
 }
 

@@ -4,7 +4,9 @@
 //! ILCreateFromPathW, resolve it with SHGetPathFromIDListW and with
 //! SHBindToParent + IShellFolder::GetDisplayNameOf (as programs resolve a
 //! `Shell IDList Array` the shell drags or copies), and bind a drive's
-//! list to its parent, the desktop. Exit code: the number of failed
+//! list to its parent, the desktop; and (#703) does all that, and
+//! SHParseDisplayName and IShellFolder::ParseDisplayName, for a name the
+//! code page cannot say, "Żółw ąę.txt". Exit code: the number of failed
 //! checks. (Run without `test`, the guest is a drop target that logs what
 //! the shell's drag and clipboard carry: the desktop check of #663.)
 
@@ -17,7 +19,8 @@ fn id_lists_resolve_through_shbindtoparent_and_shgetpathfromidlist() {
     for (exe, bytes) in [("IDLIST.EXE", IDLIST_EXE), ("IDLIST32.EXE", IDLIST32_EXE)] {
         let drive = std::env::temp_dir().join(format!("otw-idlist-{}-{exe}", std::process::id()));
         let _ = std::fs::remove_dir_all(&drive);
-        std::fs::create_dir_all(drive.join("OTW")).unwrap();
+        std::fs::create_dir_all(drive.join("OTW").join("IDLTEST")).unwrap();
+        std::fs::write(drive.join("OTW").join("IDLTEST").join("Żółw ąę.txt"), b"x").unwrap();
         std::fs::write(drive.join("OTW").join(exe), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
@@ -38,6 +41,13 @@ fn id_lists_resolve_through_shbindtoparent_and_shgetpathfromidlist() {
             "ok: the parent folder names the file by its path",
             "ok: SHBindToParent of a drive: the desktop",
             "ok: SHBindToParent for another interface",
+            "unicode: path C:\\OTW\\IDLTEST\\Żółw ąę.txt; SHBindToParent 0x0, parsing C:\\OTW\\IDLTEST\\Żółw ąę.txt, name Żółw ąę.txt",
+            "ok: SHGetPathFromIDListW gives the Unicode path whole",
+            "ok: SHGetPathFromIDListA gives it in the code page",
+            "ok: GetDisplayNameOf for parsing: the Unicode path",
+            "ok: GetDisplayNameOf in its folder: the Unicode name",
+            "ok: SHParseDisplayName's list resolves to the Unicode path",
+            "ok: ParseDisplayName's list resolves to the Unicode path",
             "0 failed",
         ] {
             assert!(stdout.contains(line), "{exe}: {line:?} not in\n{stdout}");
