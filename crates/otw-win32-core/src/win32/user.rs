@@ -1633,22 +1633,125 @@ pub fn call_wndproc(
     crate::win32::unicode::call_proc(ctx, memory, proc_va, hwnd, msg, wparam, lparam).unwrap_or(0)
 }
 
-fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32) {
+/// WM_PRINT / WM_PRINTCLIENT (`flags`: PRF_*) to a built-in control: it
+/// paints itself, then its client area is copied into `target`. Without
+/// PRF_CHILDREN its children are left out, as a control answering
+/// WM_PRINTCLIENT(PRF_CLIENT) paints only itself (#780): it paints its
+/// whole client area, under its children too, that picture is taken and
+/// the screen put back, its children's pixels and what was left to paint
+/// untouched, and the picture drawn into `target`. A transparent toolbar
+/// in a rebar asks this of the rebar while it paints (its DC on the same
+/// surface), and got its own old pixels back before.
+fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32, flags: u32) {
+    const PRF_CHILDREN: u32 = 0x10;
     let Some((width, height)) = ctx.shared.borrow().gui.window(hwnd).map(client_size) else { return };
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        invalidate(&mut shared.gui, hwnd, None, true, false);
-    }
-    builtin_proc(ctx, memory, name, &[hwnd, WM_PAINT, 0, 0]);
     let call = |memory: &mut dyn GuestMemory, dll: &str, function: &str, args: &[u32]| {
         crate::win32::dispatch_with_memory(ctx, memory, dll, &crate::kernel::pe::ImportName::ByName(function.into()), args, 0)
             .map(|o| o.value)
             .unwrap_or(0)
     };
-    let dc = call(memory, "USER32.dll", "GetDC", &[hwnd]);
-    if dc != 0 {
-        call(memory, "GDI32.dll", "BitBlt", &[target, 0, 0, width as u32, height as u32, dc, 0, 0, 0x00CC_0020]);
-        call(memory, "USER32.dll", "ReleaseDC", &[hwnd, dc]);
+    let copy = |memory: &mut dyn GuestMemory| {
+        let dc = call(memory, "USER32.dll", "GetDC", &[hwnd]);
+        if dc != 0 {
+            call(memory, "GDI32.dll", "BitBlt", &[target, 0, 0, width as u32, height as u32, dc, 0, 0, 0x00CC_0020]);
+            call(memory, "USER32.dll", "ReleaseDC", &[hwnd, dc]);
+        }
+    };
+    let with_children = flags & PRF_CHILDREN != 0 || {
+        let shared = ctx.shared.borrow();
+        !children(&shared.gui, hwnd).iter().any(|&c| shared.gui.window(c).is_some_and(|w| w.visible))
+    };
+    let saved = if with_children { None } else { Painted::save(ctx, hwnd) };
+    let Some(saved) = saved else {
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            invalidate(&mut shared.gui, hwnd, None, true, false);
+        }
+        builtin_proc(ctx, memory, name, &[hwnd, WM_PAINT, 0, 0]);
+        copy(memory);
+        return;
+    };
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        window.style &= !WS_CLIPCHILDREN;
+        window.update = Region::from_rect(Rect::new(0, 0, width, height));
+        window.erase = true;
+    }
+    builtin_proc(ctx, memory, name, &[hwnd, WM_PAINT, 0, 0]);
+    let picture = saved.picture(ctx, width, height);
+    saved.restore(ctx, hwnd);
+    crate::win32::gdi::draw_frame(ctx, memory, target, width, height, &picture);
+}
+
+/// What a control's own painting for WM_PRINTCLIENT changes, kept to be
+/// put back: its style, what is left to paint, and the pixels of its
+/// client area on its top-level window's surface.
+struct Painted {
+    style: u32,
+    update: Region,
+    erase: bool,
+    top: u32,
+    /// The client area's origin on the surface, and the part of it
+    /// there.
+    origin: (i32, i32),
+    area: Rect,
+    pixels: Vec<u32>,
+}
+
+impl Painted {
+    fn save(ctx: &ApiContext, hwnd: u32) -> Option<Self> {
+        let mut shared = ctx.shared.borrow_mut();
+        let shared = &mut *shared;
+        let (top, ox, oy, _) = dc_geometry(&shared.gui, hwnd, true)?;
+        let window = shared.gui.window(hwnd)?;
+        let (w, h) = client_size(window);
+        let (style, update, erase) = (window.style, window.update.clone(), window.erase);
+        ensure_surface(shared, top);
+        let surface = shared.gdi.surfaces.get(&top)?;
+        let area = Rect::sized(ox, oy, w, h).intersect(&surface.bounds());
+        let area = if area.is_empty() { Rect::new(0, 0, 0, 0) } else { area };
+        let mut pixels = Vec::with_capacity((area.width().max(0) * area.height().max(0)) as usize);
+        for y in area.top..area.bottom {
+            let row = (y * surface.width) as usize;
+            pixels.extend_from_slice(&surface.pixels[row + area.left as usize..row + area.right as usize]);
+        }
+        Some(Self { style, update, erase, top, origin: (ox, oy), area, pixels })
+    }
+
+    /// The client area (`width` x `height`) as painted now: the face
+    /// where it is off the surface.
+    fn picture(&self, ctx: &ApiContext, width: i32, height: i32) -> Vec<u32> {
+        let mut picture = vec![sys_color(15); (width.max(0) * height.max(0)) as usize];
+        let shared = ctx.shared.borrow();
+        let Some(surface) = shared.gdi.surfaces.get(&self.top) else { return picture };
+        for y in self.area.top..self.area.bottom.min(surface.height) {
+            for x in self.area.left..self.area.right.min(surface.width) {
+                let (cx, cy) = (x - self.origin.0, y - self.origin.1);
+                if cx < width && cy < height {
+                    picture[(cy * width + cx) as usize] = surface.pixels[(y * surface.width + x) as usize] & 0xFF_FFFF;
+                }
+            }
+        }
+        picture
+    }
+
+    fn restore(self, ctx: &ApiContext, hwnd: u32) {
+        let mut shared = ctx.shared.borrow_mut();
+        let shared = &mut *shared;
+        if let Some(window) = shared.gui.window_mut(hwnd) {
+            window.style = self.style;
+            window.update = self.update;
+            window.erase = self.erase;
+        }
+        if let Some(surface) = shared.gdi.surfaces.get_mut(&self.top) {
+            if surface.bounds().intersect(&self.area) == self.area {
+                let width = self.area.width().max(0) as usize;
+                for (n, y) in (self.area.top..self.area.bottom).enumerate() {
+                    let row = (y * surface.width + self.area.left) as usize;
+                    surface.pixels[row..row + width].copy_from_slice(&self.pixels[n * width..(n + 1) * width]);
+                }
+            }
+        }
+        shared.gui.mark_dirty();
     }
 }
 
@@ -1666,7 +1769,7 @@ fn builtin_proc(
         && !matches!(name, "OTW_SubclassProc" | "OTW_MenuProc")
         && (msg == 0x0318 || lparam & 0x4 != 0)
     {
-        print_client(ctx, memory, name, hwnd, wparam);
+        print_client(ctx, memory, name, hwnd, wparam, lparam);
         return 0;
     }
     // The leaves' window classes (the common controls').

@@ -8859,6 +8859,58 @@ mod tests {
         let units = dispatch(&ctx, &mut program, "GetDialogBaseUnits", &[], 0, 0).unwrap().value;
         assert_eq!((units & 0xFFFF, units >> 16), (8, 16));
     }
+
+    /// #780: WM_PRINTCLIENT(PRF_CLIENT) to a built-in control that has a
+    /// child (a toolbar in a rebar) gives the control as it paints
+    /// itself, under its child too: not the child's pixels, which the
+    /// screen keeps, nor its own update region lost. With PRF_CHILDREN the
+    /// child is in the picture, as before.
+    #[test]
+    fn a_controls_printed_client_area_leaves_out_its_children() {
+        use crate::win32::gfx::{Region, Surface};
+        const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let gdi_call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value);
+        let control = made(&ctx, &mut memory, true, "Static", "", WS_CLIPCHILDREN);
+        let child = 0x990;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: child, parent: control, style: WS_CHILD | WS_VISIBLE, x: 5, y: 5, width: 20, height: 10, visible: true, ..Default::default() });
+            let shared = &mut *shared;
+            user::ensure_surface(shared, 0x20);
+            let surface = shared.gdi.surfaces.get_mut(&0x20).unwrap();
+            // The child's pixels on the screen: the static at (10, 10).
+            for y in 15..25 {
+                for x in 15..35 {
+                    surface.put(x, y, 0x123456);
+                }
+            }
+            shared.gui.window_mut(control).unwrap().update = Region::from_rect(Rect::new(0, 0, 3, 3));
+        }
+        let print = |memory: &mut Sparse, flags: u32| {
+            let dc = gdi_call(memory, "CreateCompatibleDC", &[0]);
+            let bitmap = gdi_call(memory, "CreateBitmap", &[250, 40, 1, 32, 0]);
+            gdi_call(memory, "SelectObject", &[dc, bitmap]);
+            send(&ctx, memory, control, 0x0318, dc, flags);
+            let picture = ctx.shared.borrow().gdi.bitmap_surface(bitmap).cloned().unwrap();
+            gdi_call(memory, "DeleteDC", &[dc]);
+            picture
+        };
+        let at = |s: &Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+        let picture = print(&mut memory, 0x4);
+        let face = at(&picture, 100, 30);
+        assert_ne!(face, 0x123456);
+        assert_eq!((at(&picture, 6, 6), at(&picture, 24, 14)), (face, face), "the control's own background under its child");
+        let shared = ctx.shared.borrow();
+        let screen = shared.gdi.surfaces.get(&0x20).unwrap();
+        assert_eq!(screen.get(20, 20).map(|p| p & 0xFF_FFFF), Some(0x123456), "the child's pixels kept on the screen");
+        let window = shared.gui.window(control).unwrap();
+        assert_eq!((window.update.bounds(), window.style & WS_CLIPCHILDREN), (Rect::new(0, 0, 3, 3), WS_CLIPCHILDREN), "its update region and style as they were");
+        drop(shared);
+        let picture = print(&mut memory, 0x4 | 0x10);
+        assert_eq!(at(&picture, 10, 8), 0x123456, "PRF_CHILDREN: the child in it");
+    }
 }
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
