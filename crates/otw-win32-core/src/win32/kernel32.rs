@@ -1517,6 +1517,13 @@ pub fn dispatch(
                 }
             }
         }
+        // _lwrite of no bytes ends the file where its pointer is (as
+        // _hwrite does): Windows 95 Notepad saves over a longer file by
+        // OpenFile (no OF_CREATE), _lwrite of the text, then _lwrite of 0.
+        "_lwrite" if args[2] == 0 => {
+            let ended = dispatch(ctx, memory, "SetEndOfFile", &[args[0]]).map_or(0, |r| r.value);
+            ok(if ended != 0 { 0 } else { u32::MAX })
+        }
         "WriteFile" | "_lwrite" => {
             let Some(bytes) = memory.read_bytes(args[1], args[2] as usize) else {
                 return ok(0);
@@ -2944,6 +2951,25 @@ mod tests {
         fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
             self.write_bytes(va, &value.to_le_bytes())
         }
+    }
+
+    /// _lwrite of 0 bytes cuts the file at its pointer: what Windows 95
+    /// Notepad's Save As over a longer file relies on (#740).
+    #[test]
+    fn lwrite_of_nothing_ends_the_file_there() {
+        let root = crate::win32::crt::TestDir::drive("kernel32-lwrite");
+        std::fs::write(root.join("old.txt"), b"hello\r\n").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let _ = memory.write_bytes(0x100, b"C:\\old.txt\0");
+        let _ = memory.write_bytes(0x200, b"x");
+        // (Notepad's OpenFile without OF_CREATE:) the file as it is.
+        let handle = dispatch(&ctx, &mut memory, "CreateFileA", &[0x100, 0xC000_0000, 3, 0, 3, 0x80, 0]).unwrap().value;
+        assert_ne!(handle, INVALID);
+        assert_eq!(dispatch(&ctx, &mut memory, "_lwrite", &[handle, 0x200, 1]).unwrap().value, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "_lwrite", &[handle, 0x200, 0]).unwrap().value, 0);
+        dispatch(&ctx, &mut memory, "_lclose", &[handle]);
+        assert_eq!(std::fs::read(root.join("old.txt")).unwrap(), b"x");
     }
 
     /// Firefox's content process, as its sandbox (level 9) leaves it: every
