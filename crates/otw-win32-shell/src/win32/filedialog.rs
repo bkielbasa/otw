@@ -1209,6 +1209,32 @@ mod tests {
         assert!(!ctx.shared.borrow().ext.get::<Objects>().contains_key(&item));
     }
 
+    /// #706, #798: what Notepad++ reads from its Save and Open dialogs
+    /// (IFileDialog::GetResult, then IShellItem::GetDisplayName) is the
+    /// path whole, in UTF-16, whatever its language: Polish and Japanese
+    /// the code page lacks, Arabic, a character outside the BMP.
+    #[test]
+    fn a_shell_item_names_a_path_in_any_language_whole() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        for name in ["Zażółć 漢字.txt", "سلام.txt", "😀 Żółw.txt"] {
+            let path = format!("C:\\TEMP\\Żółw 漢字\\{name}");
+            let item = create_item(&ctx, &mut memory, &path);
+            for (sigdn, expected) in [(SIGDN_FILESYSPATH, path.as_str()), (0, name)] {
+                assert_eq!(call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[item, sigdn, OUT]), 0, "{name}");
+                let text = memory.read_u32(OUT).unwrap();
+                assert_eq!(read_string(&mut memory, text), expected);
+            }
+            call(&ctx, &mut memory, "ShellItem_GetParent", &[item, OUT]);
+            let parent = memory.read_u32(OUT).unwrap();
+            call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[parent, SIGDN_FILESYSPATH, OUT]);
+            let text = memory.read_u32(OUT).unwrap();
+            assert_eq!(read_string(&mut memory, text), "C:\\TEMP\\Żółw 漢字");
+        }
+        assert_eq!(file_part("C:\\TEMP\\سلام.txt"), "سلام.txt");
+        assert_eq!(parent_of("C:\\TEMP\\Zażółć 漢字.txt").as_deref(), Some("C:\\TEMP"));
+    }
+
     #[test]
     fn paths_split_into_folder_and_name() {
         assert_eq!(file_part("C:\\Users\\a.txt"), "a.txt");
