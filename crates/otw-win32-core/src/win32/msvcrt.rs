@@ -784,7 +784,7 @@ mod tests {
         let ctx = ApiContext::default();
         let mut m = Sparse::default();
         let by_name = |name: &str| ImportName::ByName(name.into());
-        let mut run = |m: &mut Sparse, name: &str, args: &[u32]| {
+        let run = |m: &mut Sparse, name: &str, args: &[u32]| {
             let outcome = call(&ctx, m, &by_name(name), args).unwrap();
             assert_eq!(outcome.arg_count, 0, "cdecl");
             outcome.value
