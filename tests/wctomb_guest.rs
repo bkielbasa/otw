@@ -13,7 +13,8 @@
 //! zażółć as zazólc, as Windows does; FindFirstFileW the name whole (#716).
 //! The A environment functions read and give text in the code page with
 //! best fits (#783); GetLocaleInfoA converts in the locale's own code page
-//! (#782).
+//! (#782). Text a W function hands an ANSI program's procedure or hook
+//! is its best fit too (#788).
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -101,6 +102,17 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "locale-ru-name ret=8 err=0 used=- bytes=f0 f3 f1 f1 ea e8 e9",
             "locale-ru-name-acp ret=8 err=0 used=- bytes=3f 3f 3f 3f 3f 3f 3f",
             "locale-ru-acp ret=5 err=0 used=- bytes=31 32 35 31",
+            // #788: Żółw from a W function to an ANSI program's code: an
+            // ANSI subclass's WM_SETTEXT and LB_ADDSTRING, an ANSI WH_CBT
+            // hook's and an ANSI class's CREATESTRUCTA name, best fits.
+            "subclass-settext ret=4 err=0 used=- bytes=5a f3 6c 77",
+            "subclass-addstring ret=4 err=0 used=- bytes=5a f3 6c 77",
+            "cbt-createwnd ret=4 err=0 used=- bytes=5a f3 6c 77",
+            "ansi-nccreate ret=4 err=0 used=- bytes=5a f3 6c 77",
+            "ansi-create ret=4 err=0 used=- bytes=5a f3 6c 77",
+            // The ANSI procedure's "\x92o\x0Ek" to GetWindowTextW, through
+            // the code page: U+2019 o U+000E k.
+            "ansi-gettext-w ret=4 err=0 used=- bytes=19 20 6f 00 0e 00 6b 00",
             "done",
         ];
         assert_eq!(lines, expected, "{context}");

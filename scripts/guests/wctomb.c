@@ -17,6 +17,15 @@
  * locale's text in that locale's own code page (1250 for Polish, 1251 for
  * Russian), in the ANSI one with LOCALE_USE_CP_ACP.
  *
+ * #788: text a W function hands an ANSI program's code is its best fit
+ * too: an ANSI procedure a W Static is subclassed with gets
+ * SetWindowTextW's text in WM_SETTEXT, a W ListBox's SendMessageW
+ * LB_ADDSTRING's; an ANSI WH_CBT hook and an ANSI class's procedure get
+ * CreateWindowExW's name (HCBT_CREATEWND, WM_NCCREATE, WM_CREATE); and
+ * what an ANSI procedure answers WM_GETTEXT with reaches GetWindowTextW
+ * through the code page (bytes of its UTF-16 units: 0x92 as U+2019, a
+ * control byte as itself).
+ *
  * A line for each case: "NAME ret=R err=E used=U bytes=XX XX ..." (R the
  * function's result, E GetLastError, U what lpUsedDefaultChar was set to,
  * or '-' without one, the bytes it wrote in hex). At the end "done". */
@@ -55,6 +64,22 @@ IMPORT DWORD WINAPI GetEnvironmentVariableA(LPCSTR, char *, DWORD);
 IMPORT DWORD WINAPI GetEnvironmentVariableW(LPCWSTR, WCHAR *, DWORD);
 IMPORT DWORD WINAPI ExpandEnvironmentStringsA(LPCSTR, char *, DWORD);
 IMPORT int WINAPI GetLocaleInfoA(DWORD, DWORD, char *, int);
+IMPORT LRESULT WINAPI CallWindowProcA(WNDPROC, HWND, UINT, WPARAM, LPARAM);
+IMPORT LRESULT WINAPI SendMessageW(HWND, UINT, WPARAM, LPARAM);
+IMPORT BOOL WINAPI SetWindowTextW(HWND, LPCWSTR);
+IMPORT int WINAPI GetWindowTextW(HWND, WCHAR *, int);
+IMPORT BOOL WINAPI DestroyWindow(HWND);
+IMPORT DWORD WINAPI GetCurrentThreadId(void);
+typedef LRESULT(WINAPI *HOOKPROC)(int, WPARAM, LPARAM);
+IMPORT HANDLE WINAPI SetWindowsHookExA(int, HOOKPROC, HINSTANCE, DWORD);
+IMPORT BOOL WINAPI UnhookWindowsHookEx(HANDLE);
+IMPORT LRESULT WINAPI CallNextHookEx(HANDLE, int, WPARAM, LPARAM);
+#ifdef _WIN64
+IMPORT LONG_PTR WINAPI SetWindowLongPtrA(HWND, int, LONG_PTR);
+#else
+IMPORT LONG WINAPI SetWindowLongA(HWND, int, LONG);
+#define SetWindowLongPtrA SetWindowLongA
+#endif
 
 #define CP_UTF8 65001
 #define WC_DISCARDNS 0x10
@@ -67,6 +92,30 @@ IMPORT int WINAPI GetLocaleInfoA(DWORD, DWORD, char *, int);
 #define CF_TEXT 1
 #define CF_UNICODETEXT 13
 #define GMEM_MOVEABLE 2
+#define GWLP_WNDPROC (-4)
+#define WH_CBT 5
+#define HCBT_CREATEWND 3
+#define WM_CREATE 0x0001
+#define WM_SETTEXT 0x000C
+#define WM_GETTEXT 0x000D
+#define WM_NCCREATE 0x0081
+#define LB_ADDSTRING 0x0180
+
+/* CREATESTRUCTA and CBT_CREATEWNDA. */
+typedef struct {
+    void *lpCreateParams;
+    HINSTANCE hInstance;
+    HMENU hMenu;
+    HWND hwndParent;
+    int cy, cx, y, x;
+    LONG style;
+    LPCSTR lpszName, lpszClass;
+    DWORD dwExStyle;
+} CREATESTRUCTA;
+typedef struct {
+    CREATESTRUCTA *lpcs;
+    HWND hwndInsertAfter;
+} CBT_CREATEWNDA;
 
 void *memset(void *d, int c, UINT_PTR n) {
     BYTE *p = d;
@@ -141,6 +190,49 @@ static void convert(const char *name, UINT cp, DWORD flags, LPCWSTR text, int un
     int ret = WideCharToMultiByte(cp, flags, text, units, size ? out : 0, size, def, ask_used ? &used : 0);
     DWORD err = GetLastError();
     report(name, ret, err, ask_used, used, out, ret ? (size ? ret : 0) : (size <= 8 ? size : 0));
+}
+
+/* #788: what the ANSI procedures and hook below were handed. */
+static char seen[64];
+static int seen_len = -1;
+static WNDPROC old_proc;
+static HANDLE cbt_hook;
+static UINT watch;
+static int answer_gettext;
+
+static void see(LPCSTR text) {
+    seen_len = 0;
+    if ((UINT_PTR)text < 0x10000) return;
+    while (text[seen_len] && seen_len < 60) {
+        seen[seen_len] = text[seen_len];
+        seen_len++;
+    }
+}
+static void report_seen(const char *name) {
+    report(name, seen_len, 0, 0, 0, seen, seen_len < 0 ? 0 : seen_len);
+    seen_len = -1;
+}
+static LRESULT WINAPI ansi_subclass(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (msg == watch) see((LPCSTR)lparam);
+    return CallWindowProcA(old_proc, hwnd, msg, wparam, lparam);
+}
+static LRESULT WINAPI cbt(int code, WPARAM wparam, LPARAM lparam) {
+    if (code == HCBT_CREATEWND) see(((CBT_CREATEWNDA *)lparam)->lpcs->lpszName);
+    return CallNextHookEx(cbt_hook, code, wparam, lparam);
+}
+static LRESULT WINAPI ansi_class(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (msg == watch && (msg == WM_NCCREATE || msg == WM_CREATE)) see(((CREATESTRUCTA *)lparam)->lpszName);
+    if (msg == WM_GETTEXT && answer_gettext) {
+        static const char answer[] = "\x92o\x0Ek";
+        int n = 0;
+        while (answer[n] && n + 1 < (int)wparam) {
+            ((char *)lparam)[n] = answer[n];
+            n++;
+        }
+        ((char *)lparam)[n] = 0;
+        return n;
+    }
+    return DefWindowProcA(hwnd, msg, wparam, lparam);
 }
 
 void start(void) {
@@ -273,6 +365,53 @@ void start(void) {
         int got = GetLocaleInfoA(locales[i].lcid, locales[i].type, name, sizeof name);
         report(locales[i].name, got, 0, 0, 0, name, got ? got - 1 : 0);
     }
+    /* #788: a W window subclassed by an ANSI procedure. */
+    static const WCHAR static_w[] = {'S', 't', 'a', 't', 'i', 'c', 0};
+    static const WCHAR listbox_w[] = {'L', 'i', 's', 't', 'B', 'o', 'x', 0};
+    static const WCHAR ansi_w[] = {'O', 't', 'w', 'A', 'n', 's', 'i', 0};
+    HINSTANCE module = GetModuleHandleA(0);
+    HWND sub = CreateWindowExW(0, static_w, pl_name, WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    old_proc = (WNDPROC)SetWindowLongPtrA(sub, GWLP_WNDPROC, (LONG_PTR)ansi_subclass);
+    watch = WM_SETTEXT;
+    SetWindowTextW(sub, turtle);
+    report_seen("subclass-settext");
+    DestroyWindow(sub);
+    HWND list = CreateWindowExW(0, listbox_w, 0, WS_POPUP, 0, 0, 100, 100, 0, 0, module, 0);
+    old_proc = (WNDPROC)SetWindowLongPtrA(list, GWLP_WNDPROC, (LONG_PTR)ansi_subclass);
+    watch = LB_ADDSTRING;
+    SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)turtle);
+    report_seen("subclass-addstring");
+    DestroyWindow(list);
+    watch = 0;
+    /* An ANSI WH_CBT hook sees CreateWindowExW's name. */
+    cbt_hook = SetWindowsHookExA(WH_CBT, cbt, 0, GetCurrentThreadId());
+    HWND hooked = CreateWindowExW(0, static_w, turtle, WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    UnhookWindowsHookEx(cbt_hook);
+    report_seen("cbt-createwnd");
+    DestroyWindow(hooked);
+    /* An ANSI class's procedure: WM_NCCREATE and WM_CREATE. */
+    WNDCLASSA class_a;
+    memset(&class_a, 0, sizeof class_a);
+    class_a.lpfnWndProc = ansi_class;
+    class_a.hInstance = module;
+    class_a.lpszClassName = "OtwAnsi";
+    RegisterClassA(&class_a);
+    watch = WM_NCCREATE;
+    HWND ansi_window = CreateWindowExW(0, ansi_w, turtle, WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    report_seen("ansi-nccreate");
+    DestroyWindow(ansi_window);
+    watch = WM_CREATE;
+    ansi_window = CreateWindowExW(0, ansi_w, turtle, WS_POPUP, 0, 0, 100, 20, 0, 0, module, 0);
+    report_seen("ansi-create");
+    watch = 0;
+    /* Its answer to WM_GETTEXT, to GetWindowTextW: 0x92 as U+2019, 0x0E
+     * as U+000E. */
+    answer_gettext = 1;
+    memset(wide_value, 0, sizeof wide_value);
+    got = GetWindowTextW(ansi_window, wide_value, 32);
+    report("ansi-gettext-w", got, 0, 0, 0, (const char *)wide_value, got > 0 ? 2 * got : 0);
+    answer_gettext = 0;
+    DestroyWindow(ansi_window);
     put("done");
     flush();
     ExitProcess(0);
