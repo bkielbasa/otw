@@ -2,7 +2,8 @@
 # Build binaries/guests/ARGV32.EXE from scripts/guests/argv.c: a 32-bit
 # msvcrt.dll program's arguments from __getmainargs, __wgetmainargs,
 # __argc, __argv and __wargv (#756); setlocale, wcstombs and printf's
-# %ls (#782); _putenv, getenv and _wgetenv (#783). With clang, lld-link and llvm-dlltool
+# %ls (#782); _putenv, getenv and _wgetenv (#783); mbstowcs, swprintf,
+# sprintf and _snprintf (#785, #786). With clang, lld-link and llvm-dlltool
 # (import libraries from the .def lists below; no Windows SDK), as
 # scripts/build-dbgstr-guests.sh.
 set -euo pipefail
@@ -16,7 +17,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 printf 'LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\nGetEnvironmentVariableW@12\n' > "$work/kernel32.def"
-printf 'LIBRARY msvcrt.dll\nEXPORTS\n__getmainargs\n__wgetmainargs\n__argc DATA\n__argv DATA\n__wargv DATA\nsetlocale\nwcstombs\nprintf\n_putenv\ngetenv\n_wgetenv\n' > "$work/msvcrt.def"
+printf 'LIBRARY msvcrt.dll\nEXPORTS\n__getmainargs\n__wgetmainargs\n__argc DATA\n__argv DATA\n__wargv DATA\nsetlocale\nwcstombs\nprintf\n_putenv\ngetenv\n_wgetenv\nmbstowcs\nswprintf\nsprintf\n_snprintf\n' > "$work/msvcrt.def"
 for dll in kernel32 msvcrt; do
   llvm-dlltool -m i386 -k -d "$work/$dll.def" -l "$work/$dll.lib"
 done

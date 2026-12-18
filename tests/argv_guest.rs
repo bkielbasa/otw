@@ -7,8 +7,12 @@
 //! line as `argv[0]`. It then converts wide text in the C locale
 //! (setlocale; wcstombs, printf's `%ls`: "C" fails past U+00FF, ".ACP"
 //! best-fits, #782) and reads a variable `_putenv` set in the code page
-//! with getenv, `_wgetenv` and GetEnvironmentVariableW (#783). Exit code:
-//! 0, else 100 * the first failed check + the number failed.
+//! with getenv, `_wgetenv` and GetEnvironmentVariableW (#783). Narrow
+//! text goes wide in the locale too (mbstowcs, swprintf's `%hs`: "C"
+//! gives 0x80 as U+0080, ".ACP" as the euro sign, ".OCP" in code page
+//! 437, #785, #787), and sprintf, `_snprintf` format as printf does
+//! (`%ls` in the locale, `%.2f`, `%I64d`, #786). Exit code: 0, else
+//! 100 * the first failed check + the number failed.
 
 use std::{cell::RefCell, rc::Rc};
 

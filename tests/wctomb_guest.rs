@@ -14,7 +14,9 @@
 //! The A environment functions read and give text in the code page with
 //! best fits (#783); GetLocaleInfoA converts in the locale's own code page
 //! (#782). Text a W function hands an ANSI program's procedure or hook
-//! is its best fit too (#788).
+//! is its best fit too (#788). The OEM code pages (437, 850, 852, 866,
+//! CP_OEMCP as 437) convert with their own tables, CharToOem and
+//! OemToChar between the code pages (#787).
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
@@ -76,6 +78,21 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "utf8-nobestfit ret=0 err=1004 used=- bytes=",
             "utf8-used ret=5 err=0 used=1 bytes=61 ef bf bd 62",
             "utf8-small ret=0 err=122 used=- bytes=5a 61 00",
+            // #787: the OEM code pages' own tables, CP_OEMCP as 437.
+            "437 ret=4 err=0 used=0 bytes=82 c9 cd bb",
+            "oemcp ret=4 err=0 used=0 bytes=82 c9 cd bb",
+            "850 ret=1 err=0 used=0 bytes=9d",
+            "852 ret=4 err=0 used=0 bytes=bd a2 88 77",
+            "437-missing ret=1 err=0 used=1 bytes=3f",
+            // é ╔ ═ ╗; ¥ ╡ │ █ in 437, Ø Á │ █ in 850; Żół; При.
+            "mb-oemcp ret=4 err=0 used=- bytes=e9 00 54 25 50 25 57 25",
+            "mb-437 ret=4 err=0 used=- bytes=a5 00 61 25 02 25 88 25",
+            "mb-850 ret=4 err=0 used=- bytes=d8 00 c1 00 02 25 88 25",
+            "mb-852 ret=3 err=0 used=- bytes=7b 01 f3 00 42 01",
+            "mb-866 ret=3 err=0 used=- bytes=1f 04 40 04 38 04",
+            "getoemcp ret=437 err=0 used=- bytes=",
+            "chartooem ret=4 err=0 used=- bytes=63 61 66 82",
+            "oemtochar ret=4 err=0 used=- bytes=63 61 66 e9",
             // What Windows converts for an ANSI program on its own.
             "getwindowtexta ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",
             "cf_text ret=6 err=0 used=- bytes=5a 61 7a f3 6c 63",
@@ -102,6 +119,11 @@ fn wide_char_to_multi_byte_best_fits_as_windows_does() {
             "locale-ru-name ret=8 err=0 used=- bytes=f0 f3 f1 f1 ea e8 e9",
             "locale-ru-name-acp ret=8 err=0 used=- bytes=3f 3f 3f 3f 3f 3f 3f",
             "locale-ru-acp ret=5 err=0 used=- bytes=31 32 35 31",
+            // #787: the OEM code page of each.
+            "locale-us-oem ret=4 err=0 used=- bytes=34 33 37",
+            "locale-de-oem ret=4 err=0 used=- bytes=38 35 30",
+            "locale-pl-oem ret=4 err=0 used=- bytes=38 35 32",
+            "locale-ru-oem ret=4 err=0 used=- bytes=38 36 36",
             // #788: Żółw from a W function to an ANSI program's code: an
             // ANSI subclass's WM_SETTEXT and LB_ADDSTRING, an ANSI WH_CBT
             // hook's and an ANSI class's CREATESTRUCTA name, best fits.

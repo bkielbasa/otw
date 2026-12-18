@@ -26,6 +26,12 @@
  * through the code page (bytes of its UTF-16 units: 0x92 as U+2019, a
  * control byte as itself).
  *
+ * #787: the OEM code pages convert with their own tables, CP_OEMCP as
+ * 437 (GetOEMCP): MultiByteToWideChar of box drawing and accented bytes
+ * in 437, 850, 852, 866 and CP_OEMCP (UTF-16 units as bytes), and
+ * WideCharToMultiByte back; CharToOemA and OemToCharA between the code
+ * pages; LOCALE_IDEFAULTCODEPAGE of en-US, de-DE, pl-PL and ru-RU.
+ *
  * A line for each case: "NAME ret=R err=E used=U bytes=XX XX ..." (R the
  * function's result, E GetLastError, U what lpUsedDefaultChar was set to,
  * or '-' without one, the bytes it wrote in hex). At the end "done". */
@@ -37,6 +43,10 @@ typedef const WCHAR *LPCWSTR;
 IMPORT HANDLE WINAPI GetStdHandle(DWORD);
 IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
 IMPORT int WINAPI WideCharToMultiByte(UINT, DWORD, LPCWSTR, int, char *, int, LPCSTR, BOOL *);
+IMPORT int WINAPI MultiByteToWideChar(UINT, DWORD, LPCSTR, int, WCHAR *, int);
+IMPORT UINT WINAPI GetOEMCP(void);
+IMPORT BOOL WINAPI CharToOemA(LPCSTR, char *);
+IMPORT BOOL WINAPI OemToCharA(LPCSTR, char *);
 IMPORT DWORD WINAPI GetLastError(void);
 IMPORT void WINAPI SetLastError(DWORD);
 IMPORT HWND WINAPI CreateWindowExW(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, void *);
@@ -275,6 +285,38 @@ void start(void) {
     convert("utf8-used", CP_UTF8, 0, lone, 3, 64, 0, 1);
     convert("utf8-small", CP_UTF8, 0, polish, -1, 3, 0, 0);
 
+    /* #787: the OEM code pages. é╔═╗ and Żółw, 中 (in no code page). */
+    static const WCHAR box[] = {0xE9, 0x2554, 0x2550, 0x2557, 0};
+    static const WCHAR o_slash[] = {0xD8, 0};
+    static const WCHAR turtle_w[] = {0x17B, 0xF3, 0x142, 'w', 0};
+    static const WCHAR han[] = {0x4E2D, 0};
+    convert("437", 437, 0, box, 4, 64, 0, 1);
+    convert("oemcp", 1, 0, box, 4, 64, 0, 1);
+    convert("850", 850, 0, o_slash, 1, 64, 0, 1);
+    convert("852", 852, 0, turtle_w, 4, 64, 0, 1);
+    convert("437-missing", 437, 0, han, 1, 64, 0, 1);
+    static const struct { const char *name; UINT cp; const char *bytes; int count; } oem[] = {
+        {"mb-oemcp", 1, "\x82\xC9\xCD\xBB", 4},
+        {"mb-437", 437, "\x9D\xB5\xB3\xDB", 4},
+        {"mb-850", 850, "\x9D\xB5\xB3\xDB", 4},
+        {"mb-852", 852, "\xBD\xA2\x88", 3},
+        {"mb-866", 866, "\x8F\xE0\xA8", 3},
+    };
+    for (int i = 0; i < (int)(sizeof oem / sizeof oem[0]); i++) {
+        WCHAR units[16];
+        memset(units, 0, sizeof units);
+        SetLastError(0);
+        int got = MultiByteToWideChar(oem[i].cp, 0, oem[i].bytes, oem[i].count, units, 16);
+        report(oem[i].name, got, GetLastError(), 0, 0, (const char *)units, 2 * got);
+    }
+    char oem_text[16];
+    memset(oem_text, 0, sizeof oem_text);
+    report("getoemcp", (int)GetOEMCP(), 0, 0, 0, "", 0);
+    CharToOemA("caf\xE9", oem_text);
+    report("chartooem", 4, 0, 0, 0, oem_text, 4);
+    OemToCharA("caf\x82", oem_text);
+    report("oemtochar", 4, 0, 0, 0, oem_text, 4);
+
     /* GetWindowTextA of a window titled by CreateWindowExW. */
     HWND hwnd = CreateWindowExW(0, L"Static", polish, WS_POPUP, 0, 0, 100, 20, 0, 0, GetModuleHandleA(0), 0);
     char text[64];
@@ -359,6 +401,10 @@ void start(void) {
         {"locale-ru-name", 0x419, 0x04},
         {"locale-ru-name-acp", 0x419, 0x40000004},
         {"locale-ru-acp", 0x419, 0x1004},
+        {"locale-us-oem", 0x409, 0x0B},
+        {"locale-de-oem", 0x407, 0x0B},
+        {"locale-pl-oem", 0x415, 0x0B},
+        {"locale-ru-oem", 0x419, 0x0B},
     };
     for (int i = 0; i < (int)(sizeof locales / sizeof locales[0]); i++) {
         memset(name, 0, sizeof name);
