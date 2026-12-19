@@ -3750,6 +3750,223 @@ static void flagged945(const char *self, const char *fonts, int first, int count
     printf("sj945: lines to %d, %d did not return\n", count, hangs);
 }
 
+/* The round `sj1002` (#943): ScriptJustify with two diacritics before a
+ * KASHIDA, SEEN or SEEN_M glyph whose taker another word's point shares:
+ * a point X right before the diacritics (mode 0: a letter whose taker is
+ * the first diacritic; mode 1: the first diacritic itself of X's class),
+ * every class of the diacritics, the letter, the glyph before and after;
+ * iDx 89, iMinKashida 1 and 7. Each line in a child process, as
+ * `flagged945` runs `line945`. */
+#define LINES1002 (7 * 4 * 4 * 3 * 5 * 3 * 2 + 7 * 4 * 3 * 5 * 3 * 2)
+/* `sj1002b` (from LINES1002 on): the first diacritic of an Arabic
+ * letter's class too, and a third point after the letter (a BA and a
+ * character: the BA gives its width to the last glyph; or a KASHIDA). */
+#define LINES1002B (7 * 8 * 4 * 3 * 4 * 2 * 2)
+
+/* `sj1002c` (from LINES1002 + LINES1002B on): words after the letter
+ * that have no point (a character and a NORMAL, a character and a glyph
+ * of no class, ...), iDx 89 and 34, iMinKashida 1. */
+#define LINES1002C (4 * 4 * 3 * 2 * 8 * 2 * 2)
+
+static int line1002c(int k, int *c, int *a, int *dx) {
+    static const int x_[] = {7, 10, 13, 14}, d1_[] = {0, 7, 8, 15}, d_[] = {1, 2, 4}, l_[] = {8, 14}, dx_[] = {89, 34};
+    static const int after_[8][4] = {{2, 7, -1}, {2, 0, 7, -1}, {2, 0, -1}, {0x402, 0, 7, -1}, {4, 7, -1}, {2, 12, -1}, {7, 2, 0, -1}, {2, -1}};
+    int i = k, n = 0;
+    *dx = dx_[i % 2];
+    i /= 2;
+    int before = i % 2;
+    i /= 2;
+    int after = i % 8;
+    i /= 8;
+    int l = l_[i % 2];
+    i /= 2;
+    int d2 = d_[i % 3];
+    i /= 3;
+    int d1 = d1_[i % 4];
+    i /= 4;
+    int x = x_[i % 4];
+    if (before)
+        c[n] = 2, a[n++] = 11;
+    c[n] = x, a[n++] = 13;
+    c[n] = d1 | 0x200, a[n++] = 5;
+    c[n] = d2 | 0x200, a[n++] = 6;
+    c[n] = l, a[n++] = 12;
+    for (int j = 0; after_[after][j] >= 0; j++)
+        c[n] = after_[after][j], a[n++] = 7 + j;
+    return n;
+}
+
+static int line1002b(int k, int *c, int *a, int *min) {
+    static const int x_[] = {7, 13, 10, 11, 8, 14, 15}, d1_[] = {0, 7, 8, 10, 11, 13, 14, 15}, d_[] = {0, 1, 2, 4}, l_[] = {8, 14, 15}, before_[] = {-1, 2}, min_[] = {1, 7};
+    int i = k, n = 0;
+    *min = min_[i % 2];
+    i /= 2;
+    int before = before_[i % 2];
+    i /= 2;
+    int after = i % 4;
+    i /= 4;
+    int l = l_[i % 3];
+    i /= 3;
+    int d2 = d_[i % 4];
+    i /= 4;
+    int d1 = d1_[i % 8];
+    i /= 8;
+    int x = x_[i % 7];
+    if (before >= 0)
+        c[n] = before, a[n++] = 11;
+    c[n] = x, a[n++] = 13;
+    c[n] = d1 | 0x200, a[n++] = 5;
+    c[n] = d2 | 0x200, a[n++] = 6;
+    c[n] = l, a[n++] = 12;
+    if (after == 1)
+        c[n] = 2, a[n++] = 9;
+    if (after == 2)
+        c[n] = 4, a[n++] = 9, c[n] = 12, a[n++] = 7, c[n] = 2, a[n++] = 10;
+    if (after == 3)
+        c[n] = 2, a[n++] = 9, c[n] = 8, a[n++] = 7, c[n] = 2, a[n++] = 10;
+    return n;
+}
+
+static void line1002(int k) {
+    static const int x_[] = {7, 13, 10, 11, 8, 14, 15}, d_[] = {0, 1, 2, 4}, l_[] = {8, 14, 15}, after_[] = {-1, 2, 4, 7, 0}, before_[] = {-1, 2, 4}, min_[] = {1, 7};
+    int i = k, mode = 0;
+    if (i >= 7 * 4 * 4 * 3 * 5 * 3 * 2) {
+        i -= 7 * 4 * 4 * 3 * 5 * 3 * 2;
+        mode = 1;
+    }
+    int min = min_[i % 2];
+    i /= 2;
+    int before = before_[i % 3];
+    i /= 3;
+    int after = after_[i % 5];
+    i /= 5;
+    int l = l_[i % 3];
+    i /= 3;
+    int d2 = d_[i % 4];
+    i /= 4;
+    int d1 = 0;
+    if (!mode) {
+        d1 = d_[i % 4];
+        i /= 4;
+    }
+    int x = x_[i % 7];
+    int c[12], a[12], out[12], n = 0, dx = 89;
+    SCRIPT_VISATTR va[12];
+    if (k >= LINES1002 + LINES1002B) {
+        n = line1002c(k - LINES1002 - LINES1002B, c, a, &dx);
+        min = 1;
+        goto run;
+    }
+    if (k >= LINES1002) {
+        n = line1002b(k - LINES1002, c, a, &min);
+        goto run;
+    }
+    if (before >= 0)
+        c[n] = before, a[n++] = 11;
+    if (mode) {
+        c[n] = x | 0x200, a[n++] = 5;
+    } else {
+        c[n] = x, a[n++] = 13;
+        c[n] = d1 | 0x200, a[n++] = 5;
+    }
+    c[n] = d2 | 0x200, a[n++] = 6;
+    c[n] = l, a[n++] = 12;
+    if (after >= 0)
+        c[n] = after, a[n++] = 9;
+run:
+    memset(va, 0, sizeof va);
+    for (int g = 0; g < n; g++) {
+        va[g].uJustification = c[g] & 15;
+        va[g].fClusterStart = 1;
+        va[g].fDiacritic = (c[g] & 0x200) != 0;
+        va[g].fZeroWidth = (c[g] & 0x400) != 0;
+    }
+    printf("sj1002 %d c", k);
+    for (int g = 0; g < n; g++)
+        printf(" %d%s%s", c[g] & 15, c[g] & 0x200 ? "d" : "", c[g] & 0x400 ? "z" : "");
+    printf(" a");
+    for (int g = 0; g < n; g++)
+        printf(" %d", a[g]);
+    printf(" dx %d min %d", dx, min);
+    fflush(stdout);
+    HRESULT hr = ScriptJustify(va, a, n, dx, min, out);
+    printf(" hr=%lx:", hr);
+    for (int g = 0; g < n; g++)
+        printf(" %d", out[g] - a[g]);
+    printf("\n");
+    fflush(stdout);
+}
+
+static void child1002(int first, int count, const char *state) {
+    for (int k = first; k < count; k++) {
+        FILE *f = fopen(state, "w");
+        if (f) {
+            fprintf(f, "%d\n", k);
+            fclose(f);
+        }
+        line1002(k);
+    }
+}
+
+/* `flagged945` for `line1002`. */
+static void flagged1002(const char *self, const char *fonts, int first, int count) {
+    const char *state = "sj1002.state";
+    int hangs = 0;
+    DeleteFileA(state);
+    while (first < count && hangs < 3000) {
+        char command[2 * MAX_PATH + 64];
+        STARTUPINFOA si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        snprintf(command, sizeof command, "\"%s\" \"%s\" sj1002child %d %d %s", self, fonts, first, count, state);
+        fflush(stdout);
+        if (!CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+            printf("sj1002 CreateProcess failed %lu\n", GetLastError());
+            return;
+        }
+        int at = -1, still = 0, waited = 0, done = 0;
+        for (;;) {
+            if (WaitForSingleObject(pi.hProcess, 250) == WAIT_OBJECT_0) {
+                done = 1;
+                break;
+            }
+            int now = -1;
+            FILE *f = fopen(state, "r");
+            if (f) {
+                if (fscanf(f, "%d", &now) != 1)
+                    now = -1;
+                fclose(f);
+            }
+            if (now < first) {
+                if (++waited >= 80)
+                    break;
+                continue;
+            }
+            still = now == at ? still + 1 : 0;
+            at = now;
+            if (still >= 4)
+                break;
+        }
+        if (done) {
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+            break;
+        }
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        if (at < first) {
+            printf("sj1002 child did not start\n");
+            return;
+        }
+        printf(" HANG\n");
+        fflush(stdout);
+        hangs++;
+        first = at + 1;
+    }
+    printf("sj1002: lines to %d, %d did not return\n", count, hangs);
+}
+
 /* #946: SSA_FIT and GCP_KASHIDA in a font with Arabic and no kashida
  * glyph: DejaVu Sans with U+0640 taken out of its cmap and its family
  * renamed "OTW NoKashida" (made by the workflow), at `path`. */
@@ -3862,6 +4079,10 @@ int main(int argc, char **argv) {
         child60(atoi(argv[3]), atoi(argv[4]), argv[5]);
         return 0;
     }
+    if (argc > 5 && !strcmp(argv[2], "sj1002child")) {
+        child1002(atoi(argv[3]), atoi(argv[4]), argv[5]);
+        return 0;
+    }
     if (argc > 5 && !strcmp(argv[2], "sj945child")) {
         child945(atoi(argv[3]), atoi(argv[4]), argv[5]);
         return 0;
@@ -3891,6 +4112,18 @@ int main(int argc, char **argv) {
     printf("GetVersion %08lx\n", GetVersion());
     if (argc > 3 && !strcmp(argv[2], "r1002")) {
         r1002(argv[3]);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "sj1002c")) {
+        flagged1002(argv[0], argv[1], LINES1002 + LINES1002B, LINES1002 + LINES1002B + LINES1002C);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "sj1002b")) {
+        flagged1002(argv[0], argv[1], LINES1002, LINES1002 + LINES1002B);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "sj1002")) {
+        flagged1002(argv[0], argv[1], 0, LINES1002);
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "r949")) {

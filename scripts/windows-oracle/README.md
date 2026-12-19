@@ -62,6 +62,7 @@ compare with it.
 | `items979.c` | ScriptItemize's items of "a", each BMP character but the surrogates, "b" with no SCRIPT_CONTROL and with fMergeNeutralItems (`q979` lines: Windows' script 88, the symbols, general punctuation to dingbats, is an item of its own either way, #983), and of a variation selector or U+0301 after tabs, line ends, C0 controls, LRM, RLM, ALM, the paragraph separator and the embedding codes at paragraph levels 0 and 1 (`vs979` lines, #988) | `crates/otw-win32-dwrite/src/win32/usp10/testdata/vs988-windows.txt` (the `vs979` lines) and `symbol983-windows.txt` (the `q979` lines with script 88), replayed by `usp10::tests::a_selector_after_a_control_character_is_itemized_as_on_windows` and `symbols_are_items_of_their_own_with_neutrals_merged_too` |
 | `items979.c m1002` and `items979.c e1002` | (#1002) ScriptItemize of every three of 16 characters (letters, digits, punctuation, a space, U+00A9, U+2019, alef, beh, U+0661, U+0301) with no SCRIPT_CONTROL, with fMergeNeutralItems and no SCRIPT_STATE, and with both (`m1002` lines); SCRIPT_PROPERTIES of scripts 0, 5, 23, 88, 93 and 195 and ScriptItemizeOpenType's items and tags of "a", an emoji, an unassigned code point, an invisible operator or a Latin-1 symbol, "b" (`e1002` lines) | `crates/otw-win32-dwrite/src/win32/usp10/testdata/merge1002-windows.txt` (the `m1002` lines) and `items1002-windows.txt` (`q979` lines of U+0020 to U+02FF, U+2000 to U+2BFF and every BMP character of scripts 0, 23 and 195), replayed by `usp10::tests::neutral_items_merge_without_a_state_as_on_windows` and `items_between_letters_are_windows_plain_and_merged` |
 | `circle1002.py` with `uspprobe.c` round `r1002` | (#949) Tahoma, Arial, Segoe UI, DejaVu Sans and Liberation Sans each with one thing changed (no GSUB, GPOS, GDEF, kern or DSIG; no U+25CC; no `hebr` or `DFLT` script in GSUB or GPOS; the Hebrew code page bits on or off; the Hebrew points' GDEF classes 0, 1 or 3; another vendor; the ligatures that start with U+25CC taken out, or one of the circle and each point into the point added to `hebr` `ccmp`) and renamed, shaped as `fonts945` shapes the Windows fonts; the fonts' tables, OS/2 fields, scripts and point classes as `info1002` lines | not kept (Microsoft fonts' data); the rule is pinned by `usp10::opentype_tests::a_hebrew_point_is_put_on_a_circle_the_fonts_gsub_may_take_out` |
+| `uspprobe.c` rounds `sj1002`, `sj1002b`, `sj1002c` | (#943) ScriptJustify (iDx 89 or 34, iMinKashida 1 or 7) with two diacritics before a KASHIDA, SEEN or SEEN_M glyph and another word's point right before them, whose taker is the first diacritic too: every class of the point, the diacritics and the letter, the glyphs before, and words after the letter with and without a point; each line in a child process as `sj945` | `crates/otw-win32-core/src/win32/testdata/justify1002-windows.txt` (the 8274 lines in which two points share a taker), replayed by `lpk::tests::two_points_with_one_taker_are_windows` |
 
 Runs 50471923468 (2026-12-19, Windows Server 2025 and 2022, branch
 `ci-904`; the same on both but one pixel of DejaVu Sans' `v` at 16) and
@@ -1539,3 +1540,12 @@ from a workflow of its own on the throwaway branch `ci-1002`): #1002 and
   Tahoma's, Arial's and Segoe UI's GSUB take it out again with
   ligatures of the circle and a point: without those ligatures Tahoma
   shows the circle, and DejaVu Sans with one added does not.
+
+Runs 50510770440, 50511538084 and 50511844354 (2026-12-19, Windows
+Server 2025 10.0.26100.34034, `uspprobe.exe FONTS sj1002`, `sj1002b`
+and `sj1002c`, from a workflow of its own on the throwaway branch
+`ci-1002`; 26424 lines, none hung): #943. Two kashida points with one
+taker (the first diacritic before a KASHIDA, SEEN or SEEN_M, that the
+word before them gives its width to as well): the second is no point
+at all when it is in the line's last word, and a point whose share is
+lost when another word follows.

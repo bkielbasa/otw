@@ -615,7 +615,15 @@ pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<u
 ///   min(points, dx / iMinKashida) of them, those with a taker first,
 ///   evenly, the earlier ones one more of what does not divide; a
 ///   point's share with no taker is lost (the line then ends up less
-///   than `dx` wider);
+///   than `dx` wider). A point whose taker an earlier point has (the
+///   letter after two diacritics whose first takes the kashida of the
+///   word before them too) counts as no point when it is in the line's
+///   last word ("7 0d 1d 8" 89 wider: 89 to the diacritic) and as one
+///   with no taker before it ("7 0d 1d 8 2 7" 89 wider: 45 to the
+///   diacritic, 44 lost; #943, runs 50510770440, 50511538084 and
+///   50511844354, uspprobe's `sj1002` lines, all 26424 of them, kept as
+///   `testdata/justify1002-windows.txt`, and 11 of the 14 `sj60` lines
+///   that differed);
 /// - else (no point, iMinKashida 0 or less, or `dx` under iMinKashida)
 ///   the blanks and characters before the last glyph take it as in
 ///   `justified`, the blanks' limit three times the average advance of
@@ -631,7 +639,8 @@ pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<u
 /// none: a mark's class is 0) keeps nothing of the blanks' and
 /// characters' width (#930; runs 50470916569 and 50481723269, the
 /// `sj6` and `sj60` lines, every one of the 12151 Windows returned for
-/// but 14 where a second diacritic stands between it and the letter):
+/// but 3 with iMinKashida 0 or 200 where a second diacritic stands
+/// between it and the letter, #943):
 /// - as a blank it is the first of the blanks, and what would be its
 ///   share goes evenly to the other blanks and characters ("4 4 12 1d
 ///   15" 58 wider with iMinKashida 0: 19 19 20 among three blanks, the
@@ -661,9 +670,24 @@ fn justified_or_stuck(kinds: &[u8], zero_width: &[bool], diacritics: &[bool], ad
     let mut out = advances.to_vec();
     let points = kashida_points(kinds, diacritics);
     if min_kashida > 0 && !points.is_empty() {
-        let used = points.len().min((dx / min_kashida) as usize);
+        // A point whose taker an earlier point has already: in the line's
+        // last word it is no point at all, before it a point whose share
+        // is lost (#943).
+        let mut shares: Vec<Option<usize>> = Vec::with_capacity(points.len());
+        for &(point, taker) in &points {
+            let last_word = !(point + 1..n - 1).any(|i| parts_words(kinds[i]));
+            match taker {
+                Some(t) if shares.contains(&Some(t)) => {
+                    if !last_word {
+                        shares.push(None);
+                    }
+                }
+                _ => shares.push(taker),
+            }
+        }
+        let used = shares.len().min((dx / min_kashida) as usize);
         if used > 0 {
-            let takers = points.iter().filter_map(|p| p.1).map(Some).chain(points.iter().filter(|p| p.1.is_none()).map(|_| None)).take(used);
+            let takers = shares.iter().filter_map(|&t| t).map(Some).chain(shares.iter().filter(|t| t.is_none()).map(|_| None)).take(used);
             let (each, rest) = (dx / used as i32, (dx % used as i32) as usize);
             for (k, taker) in takers.enumerate() {
                 if let Some(taker) = taker {
@@ -1446,6 +1470,40 @@ mod tests {
         }
         assert_eq!(checked, 8640 + 4563);
         assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// Two points with one taker (#943): the first diacritic before a
+    /// KASHIDA, SEEN or SEEN_M that the word before it gives its width to
+    /// too. Windows 10.0.26100 (`testdata/justify1002-windows.txt`, runs
+    /// 50510770440, 50511538084 and 50511844354, and 11 `sj60` lines of
+    /// run 50481723269): in the line's last word the second is no point,
+    /// before it one whose share is lost.
+    #[test]
+    fn two_points_with_one_taker_are_windows() {
+        let mut wrong = Vec::new();
+        let mut checked = 0;
+        for line in include_str!("testdata/justify1002-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let (flags, advances, dx, min) = (field(" c "), field(" a "), field(" dx ")[0], field(" min ")[0]);
+            let kinds: Vec<u8> = flags.iter().map(|f| (f & 0xF) as u8).collect();
+            let zero: Vec<bool> = flags.iter().map(|f| f & 0x400 != 0).collect();
+            let diacritics: Vec<bool> = flags.iter().map(|f| f & 0x200 != 0).collect();
+            let got: Vec<i32> = justified_kashida(&kinds, &zero, &diacritics, &advances, dx, min).iter().zip(&advances).map(|(o, a)| o - a).collect();
+            checked += 1;
+            if got != numbers(line.split_once(": ").unwrap().1) {
+                wrong.push(format!("{line} | OTW {got:?}"));
+            }
+        }
+        assert_eq!(checked, 8285);
+        assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+        let d = |at: &[usize], n: usize| (0..n).map(|i| at.contains(&i)).collect::<Vec<bool>>();
+        let gained = |kinds: &[u8], advances: &[i32]| -> Vec<i32> {
+            justified_kashida(kinds, &[], &d(&[1, 2], kinds.len()), advances, 89, 1).iter().zip(advances).map(|(o, a)| o - a).collect()
+        };
+        // The letter in the last word: no point of its own.
+        assert_eq!(gained(&[7, 0, 1, 8], &[13, 5, 6, 12]), [0, 89, 0, 0]);
+        // Before it: two shares, the letter's lost.
+        assert_eq!(gained(&[7, 0, 1, 8, 2, 7], &[13, 5, 6, 12, 9, 10]), [0, 45, 0, 0, 0, 0]);
     }
 
     /// A diacritic with a class of its own before a letter that takes
