@@ -397,11 +397,452 @@ static void run_blits(void)
     }
 }
 
+/* ------------------------------------------------- round caps1032b */
+
+/* The outline WidenPath makes of the path in the DC, in sixteenths of a
+   device pixel, each figure on a line of its own. */
+static void outline16(HDC d, const char *label)
+{
+    static POINT pts[4096];
+    static BYTE types[4096];
+    int k, count;
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    int gm = GetGraphicsMode(d);
+    SaveDC(d);
+    if (gm == GM_ADVANCED)
+        SetWorldTransform(d, &id);
+    SetGraphicsMode(d, GM_COMPATIBLE);
+    SetMapMode(d, MM_ANISOTROPIC);
+    SetWindowOrgEx(d, 0, 0, NULL);
+    SetViewportOrgEx(d, 0, 0, NULL);
+    SetWindowExtEx(d, 16, 16, NULL);
+    SetViewportExtEx(d, 1, 1, NULL);
+    count = GetPath(d, pts, types, 4096);
+    RestoreDC(d, -1);
+    printf("  %s %d", label, count);
+    for (k = 0; k < count; k++) {
+        if (types[k] == PT_MOVETO && k)
+            printf(" |");
+        printf(" %ld,%ld", pts[k].x, pts[k].y);
+    }
+    printf("\n");
+}
+
+/* The nib: round caps of pens 1 to 40 wide along three lines, in MM_TEXT,
+   then pens 1 to 6 wide in mappings and world transforms. */
+static void run_nib(void)
+{
+    static const struct { int x1, y1; } dirs[] = {{140, 100}, {100, 140}, {137, 113}, {129, 141}};
+    static const struct { const char *name; int wex, wey, vex, vey; } nmaps[] = {
+        {"x1.5", 2, 2, 3, 3}, {"x1.25", 4, 4, 5, 5}, {"x0.5", 2, 2, 1, 1}, {"x0.75", 4, 4, 3, 3},
+        {"x2y3", 1, 1, 2, 3}, {"x3y2", 1, 1, 3, 2}, {"x1y2", 1, 1, 1, 2}, {"x2y1", 1, 1, 2, 1},
+        {"x4/3y3/2", 3, 2, 4, 3}, {"x2y-2", 1, 1, 2, -2}, {"x1y3", 1, 1, 1, 3},
+    };
+    static const struct { const char *name; float m11, m12, m21, m22; } worlds[] = {
+        {"scale2", 2, 0, 0, 2}, {"scale1.5", 1.5f, 0, 0, 1.5f}, {"rot30", 0.8660254f, 0.5f, -0.5f, 0.8660254f},
+        {"rot45", 0.70710678f, 0.70710678f, -0.70710678f, 0.70710678f}, {"x2y3", 2, 0, 0, 3},
+        {"shear", 1, 0, 0.5f, 1},
+    };
+    int w, d, m;
+    HDC h = canvas(64, 64, &bits, 32);
+    for (w = 1; w <= 40; w++)
+        for (d = 0; d < 4; d++) {
+            HPEN pen = CreatePen(PS_SOLID, w, 0), old = SelectObject(h, pen);
+            printf("nib text %d 100,100 %d,%d\n", w, dirs[d].x1, dirs[d].y1);
+            BeginPath(h);
+            MoveToEx(h, 100, 100, NULL);
+            LineTo(h, dirs[d].x1, dirs[d].y1);
+            EndPath(h);
+            WidenPath(h);
+            outline16(h, "outline16");
+            SelectObject(h, old);
+            DeleteObject(pen);
+        }
+    for (m = 0; m < (int)(sizeof(nmaps) / sizeof(nmaps[0])); m++)
+        for (w = 1; w <= 6; w++)
+            for (d = 0; d < 4; d++) {
+                HPEN pen = CreatePen(PS_SOLID, w, 0), old = SelectObject(h, pen);
+                /* 12 * (100..141 less 100) + 48: the device points are
+                   whole in every mapping here */
+                int x1 = 48 + 12 * (dirs[d].x1 - 100), y1 = 48 + 12 * (dirs[d].y1 - 100);
+                printf("nib %s %d 48,48 %d,%d\n", nmaps[m].name, w, x1, y1);
+                map(h, MM_ANISOTROPIC, nmaps[m].wex, nmaps[m].wey, nmaps[m].vex, nmaps[m].vey);
+                BeginPath(h);
+                MoveToEx(h, 48, 48, NULL);
+                LineTo(h, x1, y1);
+                EndPath(h);
+                WidenPath(h);
+                outline16(h, "outline16");
+                map(h, MM_TEXT, 0, 0, 0, 0);
+                SelectObject(h, old);
+                DeleteObject(pen);
+            }
+    for (m = 0; m < (int)(sizeof(worlds) / sizeof(worlds[0])); m++)
+        for (w = 1; w <= 6; w++)
+            for (d = 0; d < 2; d++) {
+                XFORM x = {worlds[m].m11, worlds[m].m12, worlds[m].m21, worlds[m].m22, 0, 0};
+                XFORM id = {1, 0, 0, 1, 0, 0};
+                HPEN pen = CreatePen(PS_SOLID, w, 0), old = SelectObject(h, pen);
+                printf("nib world-%s %d 40,40 %d,%d\n", worlds[m].name, w, dirs[d].x1 - 60, dirs[d].y1 - 60);
+                SetGraphicsMode(h, GM_ADVANCED);
+                SetWorldTransform(h, &x);
+                BeginPath(h);
+                MoveToEx(h, 40, 40, NULL);
+                LineTo(h, dirs[d].x1 - 60, dirs[d].y1 - 60);
+                EndPath(h);
+                WidenPath(h);
+                outline16(h, "outline16");
+                SetWorldTransform(h, &id);
+                SetGraphicsMode(h, GM_COMPATIBLE);
+                SelectObject(h, old);
+                DeleteObject(pen);
+            }
+}
+
+/* Corners and closed figures: what Polyline, Polygon, Rectangle, Ellipse
+   and RoundRect draw with wide pens, and whether that is FillPath of
+   WidenPath of the same figure. */
+static const struct { const char *name; DWORD style; } jpens[] = {
+    {"pen", 0},
+    {"miter", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_MITER},
+    {"bevel", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_BEVEL},
+    {"roundj", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_ROUND},
+    {"square", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_MITER},
+    {"inside", PS_INSIDEFRAME},
+};
+
+static HPEN jpen(int p, int width)
+{
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    if (jpens[p].style == 0 || jpens[p].style == PS_INSIDEFRAME)
+        return CreatePen(jpens[p].style, width, 0);
+    return ExtCreatePen(jpens[p].style, width, &lb, 0, NULL);
+}
+
+enum { F_POLYLINE, F_POLYGON, F_RECT, F_ELLIPSE, F_ROUNDRECT };
+
+static void figure(HDC d, int kind, const POINT *pts, int n)
+{
+    switch (kind) {
+    case F_POLYLINE: Polyline(d, pts, n); break;
+    case F_POLYGON: Polygon(d, pts, n); break;
+    case F_RECT: Rectangle(d, pts[0].x, pts[0].y, pts[1].x, pts[1].y); break;
+    case F_ELLIPSE: Ellipse(d, pts[0].x, pts[0].y, pts[1].x, pts[1].y); break;
+    case F_ROUNDRECT: RoundRect(d, pts[0].x, pts[0].y, pts[1].x, pts[1].y, pts[2].x, pts[2].y); break;
+    }
+}
+
+static void one_figure(const char *label, int p, int width, int kind, const POINT *pts, int n)
+{
+    static DWORD drawn[CW * CH];
+    HPEN pen = jpen(p, width), old;
+    int i, same = 1;
+    printf("%s %s %d", label, jpens[p].name, width);
+    for (i = 0; i < n; i++)
+        printf(" %ld,%ld", pts[i].x, pts[i].y);
+    printf("\n");
+    clear();
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    old = SelectObject(dc, pen);
+    figure(dc, kind, pts, n);
+    GdiFlush();
+    memcpy(drawn, bits, sizeof(drawn));
+    grid(bits);
+    clear();
+    BeginPath(dc);
+    figure(dc, kind, pts, n);
+    EndPath(dc);
+    WidenPath(dc);
+    outline16(dc, "outline16");
+    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    SetPolyFillMode(dc, WINDING);
+    FillPath(dc);
+    GdiFlush();
+    for (i = 0; i < CW * CH; i++)
+        if ((drawn[i] & 0xFFFFFF) != (bits[i] & 0xFFFFFF))
+            same = 0;
+    if (same) {
+        printf("  path same\n");
+    } else {
+        printf("  path differs\n");
+        grid(bits);
+    }
+    SelectObject(dc, old);
+    DeleteObject(pen);
+}
+
+static void run_joins(void)
+{
+    static const POINT turns[] = {{20, 0}, {20, 7}, {20, 20}, {7, 20}, {0, 20}, {-7, 20}, {-20, 20},
+        {-20, 7}, {-20, 2}, {-20, 0}, {20, -7}, {0, -20}, {-20, -20}, {13, 5}};
+    static const int widths[] = {2, 3, 4, 5, 6, 8};
+    int t, p, w;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < 5; p++)
+        for (w = 0; w < 6; w++)
+            for (t = 0; t < (int)(sizeof(turns) / sizeof(turns[0])); t++) {
+                POINT pts[3] = {{12, 32}, {32, 32}, {32 + turns[t].x, 32 + turns[t].y}};
+                one_figure("join", p, widths[w], F_POLYLINE, pts, 3);
+            }
+    for (p = 0; p < 6; p++)
+        for (w = 1; w < 6; w++) {
+            POINT tri[3] = {{10, 50}, {30, 12}, {52, 44}};
+            POINT box[3] = {{10, 12}, {41, 33}, {12, 9}};
+            POINT oval[2] = {{10, 12}, {47, 37}};
+            POINT dia[4] = {{32, 8}, {54, 30}, {32, 52}, {10, 30}};
+            one_figure("polygon", p, widths[w], F_POLYGON, tri, 3);
+            one_figure("diamond", p, widths[w], F_POLYGON, dia, 4);
+            one_figure("rectangle", p, widths[w], F_RECT, box, 2);
+            one_figure("ellipse", p, widths[w], F_ELLIPSE, oval, 2);
+            one_figure("roundrect", p, widths[w], F_ROUNDRECT, box, 3);
+        }
+}
+
+/* #1036: null-pen rectangles and ellipses, and pens, under world
+   transforms and mappings that scale. */
+static void run_world(void)
+{
+    static const struct { const char *name; float sx, sy, dx, dy; } ws[] = {
+        {"2", 2, 2, 0, 0}, {"0.5+8,6", 0.5f, 0.5f, 8, 6}, {"1.5", 1.5f, 1.5f, 0, 0}, {"0.75", 0.75f, 0.75f, 0, 0},
+        {"2.5", 2.5f, 2.5f, 0, 0}, {"48/31,24/23", 48.0f / 31, 24.0f / 23, 0, 0}, {"2+0.25", 2, 2, 0.25f, 0.25f},
+        {"1+0.5", 1, 1, 0.5f, 0.5f}, {"1+0.25", 1, 1, 0.25f, 0.75f}, {"1.25", 1.25f, 1.25f, 0, 0}, {"1", 1, 1, 0, 0},
+    };
+    static const struct { const char *name; int wex, wey, vex, vey; } ms[] = {
+        {"x2", 1, 1, 2, 2}, {"x0.5", 2, 2, 1, 1}, {"x1.5", 2, 2, 3, 3}, {"48/31,24/23", 31, 23, 48, 24},
+        {"x0.75", 4, 4, 3, 3}, {"x2.5", 2, 2, 5, 5},
+    };
+    static const RECT rects[] = {{2, 2, 15, 11}, {3, 5, 14, 14}, {1, 1, 6, 6}, {0, 0, 7, 5}, {5, 3, 6, 4}, {4, 4, 9, 13}};
+    int i, r, k, l, t, rr, b, n, pw;
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (k = 0; k < 2; k++)
+        for (i = 0; i < (int)(k ? sizeof(ms) / sizeof(ms[0]) : sizeof(ws) / sizeof(ws[0])); i++)
+            for (r = 0; r < (int)(sizeof(rects) / sizeof(rects[0])); r++) {
+                const char *shape[] = {"rect", "ellipse", "rect-pen", "fillrect"};
+                int s;
+                for (s = 0; s < 4; s++) {
+                    clear();
+                    if (k == 0) {
+                        XFORM x = {ws[i].sx, 0, 0, ws[i].sy, ws[i].dx, ws[i].dy};
+                        SetGraphicsMode(dc, GM_ADVANCED);
+                        SetWorldTransform(dc, &x);
+                    } else {
+                        map(dc, MM_ANISOTROPIC, ms[i].wex, ms[i].wey, ms[i].vex, ms[i].vey);
+                    }
+                    SelectObject(dc, s == 2 ? GetStockObject(BLACK_PEN) : GetStockObject(NULL_PEN));
+                    SelectObject(dc, s == 2 ? GetStockObject(NULL_BRUSH) : GetStockObject(BLACK_BRUSH));
+                    if (s == 1)
+                        Ellipse(dc, rects[r].left, rects[r].top, rects[r].right, rects[r].bottom);
+                    else if (s == 3)
+                        FillRect(dc, &rects[r], GetStockObject(BLACK_BRUSH));
+                    else
+                        Rectangle(dc, rects[r].left, rects[r].top, rects[r].right, rects[r].bottom);
+                    SetWorldTransform(dc, &id);
+                    SetGraphicsMode(dc, GM_COMPATIBLE);
+                    map(dc, MM_TEXT, 0, 0, 0, 0);
+                    n = box(bits, &l, &t, &rr, &b);
+                    printf("world %s %s %s %ld,%ld,%ld,%ld", k ? "map" : "xform", k ? ms[i].name : ws[i].name, shape[s],
+                        rects[r].left, rects[r].top, rects[r].right, rects[r].bottom);
+                    if (!n)
+                        printf(" nothing\n");
+                    else
+                        printf(" box %d %d %d %d n %d\n", l, t, rr + 1, b + 1, n);
+                    if (s == 1 || s == 2)
+                        grid(bits);
+                }
+            }
+    /* pens: 0 to 3 wide, a line and a polyline corner */
+    for (k = 0; k < 2; k++)
+        for (i = 0; i < (int)(k ? sizeof(ms) / sizeof(ms[0]) : sizeof(ws) / sizeof(ws[0])); i++)
+            for (pw = 0; pw <= 3; pw++) {
+                HPEN pen = CreatePen(PS_SOLID, pw, 0), old;
+                POINT pts[3] = {{2, 4}, {16, 4}, {16, 12}};
+                clear();
+                if (k == 0) {
+                    XFORM x = {ws[i].sx, 0, 0, ws[i].sy, ws[i].dx, ws[i].dy};
+                    SetGraphicsMode(dc, GM_ADVANCED);
+                    SetWorldTransform(dc, &x);
+                } else {
+                    map(dc, MM_ANISOTROPIC, ms[i].wex, ms[i].wey, ms[i].vex, ms[i].vey);
+                }
+                old = SelectObject(dc, pen);
+                Polyline(dc, pts, 3);
+                MoveToEx(dc, 1, 16, NULL);
+                LineTo(dc, 13, 19);
+                SetWorldTransform(dc, &id);
+                SetGraphicsMode(dc, GM_COMPATIBLE);
+                map(dc, MM_TEXT, 0, 0, 0, 0);
+                printf("world %s %s pen %d\n", k ? "map" : "xform", k ? ms[i].name : ws[i].name, pw);
+                grid(bits);
+                SelectObject(dc, old);
+                DeleteObject(pen);
+            }
+}
+
+/* #1039: an enhanced metafile's header when it is made without a frame:
+   the reference DC's sizes, the bounds and the frame Windows works out. */
+static void run_frame(void)
+{
+    static const RECT rs[] = {{0, 0, 31, 23}, {0, 0, 32, 24}, {-5, -7, 40, 30}, {3, 4, 100, 77}, {0, 0, 1, 1},
+        {0, 0, 2, 2}, {-100, -50, -3, -2}, {10, 10, 11, 11}, {0, 0, 300, 200}, {7, 9, 513, 389}, {-1, -1, 0, 0}};
+    HDC screen = GetDC(NULL);
+    int i, k;
+    ENHMETAHEADER hd;
+    printf("frame screen HORZSIZE %d VERTSIZE %d HORZRES %d VERTRES %d LOGPIXELSX %d LOGPIXELSY %d DESKTOPHORZRES %d DESKTOPVERTRES %d\n",
+        GetDeviceCaps(screen, HORZSIZE), GetDeviceCaps(screen, VERTSIZE), GetDeviceCaps(screen, HORZRES),
+        GetDeviceCaps(screen, VERTRES), GetDeviceCaps(screen, LOGPIXELSX), GetDeviceCaps(screen, LOGPIXELSY),
+        GetDeviceCaps(screen, DESKTOPHORZRES), GetDeviceCaps(screen, DESKTOPVERTRES));
+    for (k = 0; k < 2; k++)
+        for (i = 0; i < (int)(sizeof(rs) / sizeof(rs[0])) + 100; i++) {
+            RECT r;
+            HDC m = CreateEnhMetaFileA(NULL, NULL, NULL, NULL);
+            HENHMETAFILE e;
+            if (i < (int)(sizeof(rs) / sizeof(rs[0])))
+                r = rs[i];
+            else
+                SetRect(&r, 0, 0, i - (int)(sizeof(rs) / sizeof(rs[0])) + 1, 3 * (i - (int)(sizeof(rs) / sizeof(rs[0]))) + 2);
+            if (k == 0) {
+                SelectObject(m, GetStockObject(NULL_PEN));
+                Rectangle(m, r.left, r.top, r.right + 1, r.bottom + 1);
+            } else {
+                /* a pixel at each corner */
+                SetPixel(m, r.left, r.top, 0);
+                SetPixel(m, r.right, r.bottom, 0);
+            }
+            e = CloseEnhMetaFile(m);
+            GetEnhMetaFileHeader(e, sizeof(hd), &hd);
+            printf("frame %s %ld,%ld,%ld,%ld bounds %ld %ld %ld %ld frame %ld %ld %ld %ld device %ld %ld mm %ld %ld um %ld %ld\n",
+                k ? "pixels" : "rect", r.left, r.top, r.right, r.bottom,
+                hd.rclBounds.left, hd.rclBounds.top, hd.rclBounds.right, hd.rclBounds.bottom,
+                hd.rclFrame.left, hd.rclFrame.top, hd.rclFrame.right, hd.rclFrame.bottom,
+                hd.szlDevice.cx, hd.szlDevice.cy, hd.szlMillimeters.cx, hd.szlMillimeters.cy,
+                hd.szlMicrometers.cx, hd.szlMicrometers.cy);
+            DeleteEnhMetaFile(e);
+        }
+    ReleaseDC(NULL, screen);
+}
+
+/* #1045: which source pixel each destination pixel of a PlgBlt and a
+   TransparentBlt takes, for many sizes, plain and through mappings. */
+static void run_plg(void)
+{
+    static const struct { const char *name; int wex, wey, vex, vey, vox, voy; } pm[] = {
+        {"text", 1, 1, 1, 1, 0, 0}, {"x1.5", 2, 2, 3, 3, 0, 0}, {"x4/3", 3, 3, 4, 4, 0, 0}, {"x0.5", 2, 2, 1, 1, 0, 0},
+        {"xflip", 1, 1, -1, 1, 190, 0}, {"yflip", 1, 1, 1, -1, 0, 190}, {"xflip1.5", 2, 2, -3, 3, 190, 0},
+    };
+    static const int sws[] = {3, 5, 7, 8};
+    int m, s, w, x;
+    cw = BW; ch = BH;
+    dc = canvas(BW, BH, &bits, 32);
+    src = canvas(SW, SH, &sbits, 32);
+    for (x = 0; x < SW * SH; x++)
+        sbits[x] = ((x % SW) << 16) | ((x / SW) << 8) | 1;
+    for (m = 0; m < (int)(sizeof(pm) / sizeof(pm[0])); m++)
+        for (s = 0; s < 4; s++)
+            for (w = 1; w <= 24; w++) {
+                int c;
+                for (c = 0; c < 3; c++) {
+                    int l, t, r, b, n;
+                    BOOL ret;
+                    char cell[32];
+                    clear();
+                    SetMapMode(dc, MM_ANISOTROPIC);
+                    SetWindowExtEx(dc, pm[m].wex, pm[m].wey, NULL);
+                    SetViewportExtEx(dc, pm[m].vex, pm[m].vey, NULL);
+                    SetViewportOrgEx(dc, pm[m].vox, pm[m].voy, NULL);
+                    if (c == 0) {
+                        POINT plg[3] = {{3, 5}, {3 + w, 5}, {3, 5 + w}};
+                        ret = PlgBlt(dc, plg, src, 2, 3, sws[s], sws[s], NULL, 0, 0);
+                    } else if (c == 1) {
+                        ret = TransparentBlt(dc, 3, 5, w, w, src, 2, 3, sws[s], sws[s], 0x00FEFEFE);
+                    } else {
+                        ret = StretchBlt(dc, 3, 5, w, w, src, 2, 3, sws[s], sws[s], SRCCOPY);
+                    }
+                    SetMapMode(dc, MM_TEXT);
+                    SetViewportOrgEx(dc, 0, 0, NULL);
+                    n = box(bits, &l, &t, &r, &b);
+                    printf("plg %s %s %d from %d ret %d", c == 0 ? "PlgBlt" : c == 1 ? "TransparentBlt" : "StretchBlt",
+                        pm[m].name, w, sws[s], ret ? 1 : 0);
+                    if (!n) {
+                        printf(" nothing\n");
+                        continue;
+                    }
+                    printf(" box %d %d %d %d n %d\n  top", l, t, r + 1, b + 1, n);
+                    for (x = l; x <= r; x++) {
+                        from(bits[t * cw + x], cell);
+                        printf("%s", cell);
+                    }
+                    printf("\n  left");
+                    for (x = t; x <= b; x++) {
+                        from(bits[x * cw + l], cell);
+                        printf("%s", cell);
+                    }
+                    printf("\n");
+                }
+            }
+}
+
+/* Single lines fanned out over the first quadrant (40,k and k,40):
+   the outline of each, for flat, square and round caps, pens of many
+   widths, in MM_TEXT and in two mappings that make the pen an ellipse. */
+static void run_fan(void)
+{
+    static const int ws[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 20, 40};
+    static const struct { const char *name; int wex, wey, vex, vey; } fm[] = {
+        {"text", 1, 1, 1, 1}, {"x2y3", 1, 1, 2, 3}, {"x3y2", 1, 1, 3, 2},
+    };
+    static const char *capn[] = {"flat", "square", "round"};
+    static const DWORD capv[] = {PS_ENDCAP_FLAT, PS_ENDCAP_SQUARE, PS_ENDCAP_ROUND};
+    HDC h = canvas(64, 64, &bits, 32);
+    int m, c, w, k;
+    for (m = 0; m < 3; m++)
+        for (c = 0; c < 3; c++)
+            for (w = 0; w < (int)(sizeof(ws) / sizeof(ws[0])); w++) {
+                if (m && ws[w] > 3)
+                    break;
+                for (k = 0; k < 81; k++) {
+                    LOGBRUSH lb = {BS_SOLID, 0, 0};
+                    HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | capv[c] | PS_JOIN_ROUND, ws[w], &lb, 0, NULL), old;
+                    int dx = k <= 40 ? 40 : k - 41, dy = k <= 40 ? k : 40;
+                    char label[64];
+                    old = SelectObject(h, pen);
+                    SetMapMode(h, MM_ANISOTROPIC);
+                    SetWindowExtEx(h, fm[m].wex, fm[m].wey, NULL);
+                    SetViewportExtEx(h, fm[m].vex, fm[m].vey, NULL);
+                    BeginPath(h);
+                    MoveToEx(h, 100, 100, NULL);
+                    LineTo(h, 100 + dx, 100 + dy);
+                    EndPath(h);
+                    WidenPath(h);
+                    sprintf(label, "fan %s %s %d %d,%d", fm[m].name, capn[c], ws[w], dx, dy);
+                    printf("%s\n", label);
+                    outline16(h, "outline16");
+                    SetMapMode(h, MM_TEXT);
+                    SelectObject(h, old);
+                    DeleteObject(pen);
+                }
+            }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "fan"))
+        run_fan();
     if (argc < 2 || !strcmp(argv[1], "line"))
         run_lines();
     if (argc < 2 || !strcmp(argv[1], "blit"))
         run_blits();
+    if (argc >= 2 && !strcmp(argv[1], "nib"))
+        run_nib();
+    if (argc >= 2 && !strcmp(argv[1], "join"))
+        run_joins();
+    if (argc >= 2 && !strcmp(argv[1], "world"))
+        run_world();
+    if (argc >= 2 && !strcmp(argv[1], "frame"))
+        run_frame();
+    if (argc >= 2 && !strcmp(argv[1], "plg"))
+        run_plg();
     return 0;
 }

@@ -3727,19 +3727,8 @@ mod tests {
         dc
     }
 
-    /// Compare a grid with Windows', showing both where they differ. One
-    /// pixel OTW is known to paint otherwise, not through the clipboard,
-    /// is taken as Windows has it: the start of the 2-pixel round-capped
-    /// line the 1-unit pen becomes at twice the size, whose upper row
-    /// Windows starts a pixel later (#1032).
-    fn same_grid(mut ours: Vec<String>, windows: Vec<String>, what: &str) {
-        let first = |rows: &[String], y: usize, x: usize| rows.get(y).and_then(|r| r.as_bytes().get(x).copied());
-        for y in 0..ours.len() {
-            let upper_start = first(&windows, y, 0) == Some(b'.') && first(&windows, y, 1) == Some(b'B') && first(&windows, y + 1, 0) == Some(b'B');
-            if upper_start && first(&ours, y, 0) == Some(b'B') {
-                ours[y].replace_range(0..1, ".");
-            }
-        }
+    /// Compare a grid with Windows', showing both where they differ.
+    fn same_grid(ours: Vec<String>, windows: Vec<String>, what: &str) {
         if ours != windows {
             let rows: Vec<String> = ours.iter().zip(&windows).enumerate().map(|(y, (a, b))| format!("{y:2} {a} {b}{}", if a != b { " <" } else { "" })).collect();
             panic!("{what}: OTW (left) and Windows (right) differ\n{}", rows.join("\n"));

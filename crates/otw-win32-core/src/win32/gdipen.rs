@@ -16,8 +16,12 @@
 //!   hatch or a pattern. A dashed wide pen's dashes are each such a
 //!   polyline, with their own caps.
 //!
-//! The geometry is Wine's dib driver's (dlls/win32u/dibdrv/objects.c:
-//! `wide_line_segment`, `add_cap`, `add_join`, `create_miter_region`,
+//! A solid wide polyline or polygon is built as Windows builds it
+//! (#1032, [`fixed`]): its outline in sixteenths of a pixel round the
+//! pen's polygon, filled by the pixel-corner rule, as measured on
+//! Windows. Rectangles, ellipses, arcs and dashed wide pens keep the
+//! older geometry below, which is Wine's dib driver's
+//! (dlls/win32u/dibdrv/objects.c: `wide_line_segment`, `add_cap`, `add_join`, `create_miter_region`,
 //! `dashed_wide_pen_lines`), whose results match Windows' in Wine's
 //! dlls/gdi32/tests/dib.c ("wide pen", "wide pen - flat caps, mitred",
 //! "wide pen - square caps, bevelled", "wide brushed pen", "dashed wide
@@ -81,6 +85,10 @@ pub struct PenDraw {
     pub mono: MonoColors,
     /// The DC's mitre limit (SetMiterLimit).
     pub miter: f32,
+    /// The pen's device width and height, each rounded half up (they
+    /// differ under an anisotropic mapping): the polygon a solid wide
+    /// line is widened with (#1032).
+    pub nib: (i32, i32),
 }
 
 impl PenDraw {
@@ -100,6 +108,7 @@ impl PenDraw {
             origin: (0, 0),
             mono: MonoColors { foreground: 0, background: 0xFF_FFFF },
             miter: 10.0,
+            nib: (1, 1),
         }
     }
 
@@ -341,8 +350,21 @@ pub fn stroke(target: &mut Target<'_>, pen: &PenDraw, points: &[(i32, i32)], clo
         return;
     }
     let mut cover = Coverage::default();
-    outline(pen, points, close, &mut cover);
+    outline_widened(pen, points, close, &mut cover);
     paint(target, pen, &cover);
+}
+
+/// [`outline`] of a polyline or polygon: a solid wide pen's as Windows
+/// widens it (#1032), the rest as before. (Rectangle, ellipses and arcs
+/// keep [`outline`]: Windows' Rectangle is not its widened path.)
+pub fn outline_widened(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Coverage) {
+    if pen.null || points.len() < 2 {
+        return;
+    }
+    if pen.width > 1 && pen.dashes.is_empty() && widen_fixed(pen, points, close, cover) {
+        return;
+    }
+    outline(pen, points, close, cover);
 }
 
 /// Paint what a pen covers with its brush.
@@ -371,6 +393,30 @@ pub fn outline(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Co
     } else {
         wide.dashed(points, close, &mut dash);
     }
+}
+
+/// A solid wide polyline as Windows widens it (#1032): its outline in
+/// sixteenths of a pixel, filled by the pixel-corner rule. False when
+/// it has no length (the old geometry draws its dot).
+fn widen_fixed(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Coverage) -> bool {
+    let cap = match pen.endcap {
+        PS_ENDCAP_SQUARE => fixed::Cap::Square,
+        PS_ENDCAP_FLAT => fixed::Cap::Flat,
+        _ => fixed::Cap::Round,
+    };
+    let join = match pen.join {
+        PS_JOIN_BEVEL => fixed::Join::Bevel,
+        PS_JOIN_MITER => fixed::Join::Miter,
+        _ => fixed::Join::Round,
+    };
+    let size = if pen.nib.0 > 1 || pen.nib.1 > 1 { pen.nib } else { (pen.width, pen.width) };
+    let fpen = fixed::Pen { size, cap, join, miter: pen.miter };
+    let pts: Vec<fixed::P16> = points.iter().map(|&(x, y)| (x * 16, y * 16)).collect();
+    let Some(figures) = fixed::outline(fpen, &pts, close && points.len() > 2) else { return false };
+    for (y, x0, x1) in fixed::fill(&figures) {
+        cover.add_span(y, x0, x1);
+    }
+    true
 }
 
 /// A one-pixel cosmetic pen: plotted pixel by pixel.
@@ -880,6 +926,8 @@ fn skip_empty_ends(points: &[(i32, i32)]) -> &[(i32, i32)] {
     }
     p
 }
+
+pub mod fixed;
 
 #[cfg(test)]
 mod tests;

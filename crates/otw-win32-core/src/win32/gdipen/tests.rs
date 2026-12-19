@@ -86,8 +86,9 @@ fn a_wide_line_is_a_band_its_caps_flat_square_or_round() {
     // to 19 (the end left out, as with any line).
     for (style, expect) in [
         (FLAT, ".........##########......"),
-        // Square: half the width (2) more at each end.
-        (PS_GEOMETRIC | PS_ENDCAP_SQUARE, ".......##############...."),
+        // Square: half the width (2.5) more at each end, x 7.5 to 22.5;
+        // a pixel is in by its top left corner (Windows, #1032).
+        (PS_GEOMETRIC | PS_ENDCAP_SQUARE, ".......###############..."),
         // Round: the elliptic region of the pen's size at each end point
         // (x 8 to 12 round 10, 18 to 22 round 20).
         (PS_GEOMETRIC | PS_ENDCAP_ROUND, ".......###############..."),
@@ -467,21 +468,16 @@ fn a_diagonal_band_is_filled_by_windows_polygon_region_rule() {
     let pen = ext_pen(&ctx, &mut m, FLAT, 3, [0, RED, 0], &[]);
     gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
     line(&ctx, &mut m, dc, (10, 10), (20, 20));
-    // The band is the polygon (9,11) (12,8) (22,18) (19,21): from the
-    // ends, 1 (round(2.12 / 2)) one way and 2 (round(3.12 / 2)) the
-    // other, in x and in y. A row y takes an edge's x at y itself,
-    // rounded up, from the left edge to before the right one: the edges
-    // from (12,8) cross row 9 at 11 and 13, row 8 at 12 and 12 (nothing).
-    // Sampling pixel centres, row 8 would have had (12,8).
+    // Windows widens it (#1032, the caps1032 line round: "flat 3 diag")
+    // to the band (11,9) (9,11) (19,21) (21,19), its sides a pixel out
+    // along each axis, and a pixel is in when its top left corner is:
+    // the top corner (11,9) alone takes nothing.
     assert_eq!(row(&ctx, &mut m, dc, 8, 8, 23, RED), "................");
-    assert_eq!(row(&ctx, &mut m, dc, 9, 8, 23, RED), "...##...........");
-    assert_eq!(row(&ctx, &mut m, dc, 10, 8, 23, RED), "..####..........");
-    // From (9,11) to (19,21) on the left, from (12,8) to (22,18) on
-    // the right: x y-2 to y+3.
-    assert_eq!(row(&ctx, &mut m, dc, 11, 8, 23, RED), ".######.........");
-    assert_eq!(row(&ctx, &mut m, dc, 17, 8, 23, RED), ".......######...");
-    // The right edge from (22,18) to (19,21).
-    assert_eq!(row(&ctx, &mut m, dc, 18, 8, 23, RED), "........######..");
+    assert_eq!(row(&ctx, &mut m, dc, 9, 8, 23, RED), "................");
+    assert_eq!(row(&ctx, &mut m, dc, 10, 8, 23, RED), "..##............");
+    assert_eq!(row(&ctx, &mut m, dc, 11, 8, 23, RED), ".####...........");
+    assert_eq!(row(&ctx, &mut m, dc, 17, 8, 23, RED), ".......####.....");
+    assert_eq!(row(&ctx, &mut m, dc, 19, 8, 23, RED), ".........####...");
     assert_eq!(row(&ctx, &mut m, dc, 20, 8, 23, RED), "..........##....");
     assert_eq!(row(&ctx, &mut m, dc, 21, 8, 23, RED), "................");
 }

@@ -486,6 +486,19 @@ impl DcAttrs {
     }
 
     /// Scale a logical width to device units (absolute).
+    /// A pen `width` wide in device pixels across and down, each
+    /// rounded half up (as Windows picks the pen's polygon, #1032).
+    pub fn pen_size(&self, width: i32) -> (i32, i32) {
+        if self.map_mode == 1 || self.window_ext.0 == 0 || self.window_ext.1 == 0 {
+            return (width, width);
+        }
+        let scale = |v: i32, w: i32| {
+            let (v, w) = (v.unsigned_abs() as i64, w.unsigned_abs().max(1) as i64);
+            ((width as i64 * v * 2 + w) / (2 * w)).max(1) as i32
+        };
+        (scale(self.viewport_ext.0, self.window_ext.0), scale(self.viewport_ext.1, self.window_ext.1))
+    }
+
     pub fn scale_x(&self, length: i32) -> i32 {
         if self.map_mode == 1 || self.window_ext.0 == 0 {
             return length;
@@ -1173,7 +1186,7 @@ impl GdiState {
         };
         let color = if dc.pen == DC_PEN { dc.dc_pen_color } else { pen.color };
         // An extended cosmetic pen is always one pixel wide.
-        let cosmetic_ext = pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK != gdipen::PS_GEOMETRIC;
+        let cosmetic_ext = cosmetic_ext(&pen);
         let width = if cosmetic_ext { 1 } else { dc.scale_x(pen.width.max(1)).max(1) };
         (pen, width, color)
     }
@@ -1216,6 +1229,7 @@ impl GdiState {
             origin: (dc.brush_org.0 + origin.0, dc.brush_org.1 + origin.1),
             mono: self.mono_colors(dc),
             miter: dc.miter_limit,
+            nib: if cosmetic_ext(&pen) { (1, 1) } else { dc.pen_size(pen.width.max(1)) },
         }
     }
 
@@ -2828,6 +2842,11 @@ fn draw_rect_region(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
     gdipen::paint(target, pen, &outline);
 }
 
+/// An extended cosmetic pen: always one pixel wide.
+fn cosmetic_ext(pen: &Pen) -> bool {
+    pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK != gdipen::PS_GEOMETRIC
+}
+
 fn draw_rect_shape(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
     if ctx.pen.region && !ctx.pen.null {
         draw_rect_region(target, ctx, rect);
@@ -2905,17 +2924,26 @@ fn region_spans(region: &Region) -> Vec<(i32, i32, i32)> {
 /// through a region takes its pixels from the interior, and each is
 /// painted once; any other pen draws over the painted interior.
 fn paint_shape(target: &mut Target<'_>, ctx: &DrawCtx, points: &[(i32, i32)], close: bool, interior: Option<Vec<(i32, i32, i32)>>) {
-    paint_shapes(target, ctx, &[points], close, interior);
+    paint_figures(target, ctx, &[points], close, interior, false);
 }
 
-/// `paint_shape` of several polylines with one interior (PolyPolygon).
+/// `paint_shape` of several polylines with one interior (PolyPolygon),
+/// a wide pen's outline as Windows widens a polygon (#1032).
 fn paint_shapes(target: &mut Target<'_>, ctx: &DrawCtx, figures: &[&[(i32, i32)]], close: bool, interior: Option<Vec<(i32, i32, i32)>>) {
+    paint_figures(target, ctx, figures, close, interior, true);
+}
+
+fn paint_figures(target: &mut Target<'_>, ctx: &DrawCtx, figures: &[&[(i32, i32)]], close: bool, interior: Option<Vec<(i32, i32, i32)>>, widened: bool) {
     let pen = &ctx.pen;
     let interior = interior.filter(|_| !ctx.fill.is_null());
     if pen.region && !pen.null {
         let mut outline = gdipen::Coverage::default();
         for points in figures {
-            gdipen::outline(pen, points, close, &mut outline);
+            if widened {
+                gdipen::outline_widened(pen, points, close, &mut outline);
+            } else {
+                gdipen::outline(pen, points, close, &mut outline);
+            }
         }
         if let Some(interior) = interior {
             target.fill_spans(&outline.uncovered(&interior), &ctx.fill, ctx.attrs.rop2, ctx.brush_origin(), ctx.mono);
