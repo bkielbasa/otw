@@ -331,6 +331,35 @@ fn click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32) 
     notify(ctx, memory, hwnd, TCN_SELCHANGE);
 }
 
+/// The tab a key selects from tab `current` of `count`, or None when
+/// it selects none: Right the next and Left the one before, stopping at
+/// the ends; Home the first, End the last. In a mirrored
+/// (WS_EX_LAYOUTRTL) tab control, whose tabs run from its right, Left
+/// and Right are the other way round, so each still goes to the tab on
+/// that side of the screen. Up and Down do nothing.
+///
+/// Windows Server 2022 and 2025, comctl32 version 5 (the MIRROR guest's
+/// run 50470740686, #845), four tabs: from tab 1 Right gives 2, Left 0,
+/// Home 0, End 3; from 3 Right stays, from 0 Left stays; mirrored from
+/// tab 1 Right gives 0 and Left 2, from 3 Right gives 2 and Left stays,
+/// from 0 Left gives 1 and Right stays, Home 0 and End 3 as before.
+/// Each change is told with TCN_SELCHANGE.
+fn key_tab(vk: u32, current: i32, count: usize, mirrored: bool) -> Option<i32> {
+    let last = count as i32 - 1;
+    if last < 0 {
+        return None;
+    }
+    let step = |by: i32| Some(current + by).filter(|to| (0..=last).contains(to));
+    let to = match vk {
+        0x24 => Some(0),
+        0x23 => Some(last),
+        0x25 => step(if mirrored { 1 } else { -1 }),
+        0x27 => step(if mirrored { -1 } else { 1 }),
+        _ => None,
+    };
+    to.filter(|&to| to != current)
+}
+
 fn hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> i32 {
     let tabs = with_tabs(ctx, hwnd, |t| t.clone());
     rects(ctx, hwnd, &tabs)
@@ -599,6 +628,17 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             }
             0
         }
+        user::WM_KEYDOWN => {
+            let mirrored = ctx.shared.borrow().gui.window(hwnd).is_some_and(user::rtl::mirrored);
+            let (current, count) = with_tabs(ctx, hwnd, |t| (t.current, t.tabs.len()));
+            if let Some(to) = key_tab(wparam, current, count, mirrored) {
+                click(ctx, memory, hwnd, to);
+            }
+            0
+        }
+        // WM_GETDLGCODE: DLGC_WANTARROWS | DLGC_WANTCHARS, so that a
+        // dialog leaves the arrows to it.
+        0x0087 => 0x1 | 0x80,
         user::WM_SIZE => {
             invalidate(ctx, hwnd);
             0
@@ -701,6 +741,51 @@ mod tests {
         let width = rects(&ctx, hwnd, &tabs)[0].width();
         assert_eq!(width, crate::win32::ttfont::font_text_width(&ctx, 0, &units) + 2 * PADDING);
     }
+    /// #845: the arrow keys, Home and End select tabs; a mirrored tab
+    /// control's Left and Right are turned round. The answers are
+    /// Windows' (the MIRROR guest, run 50470740686).
+    #[test]
+    fn the_arrow_keys_select_tabs_and_a_mirrored_control_turns_them_round() {
+        const LEFT: u32 = 0x25;
+        const RIGHT: u32 = 0x27;
+        // (from, key, unmirrored, mirrored): None where it stays.
+        for (from, key, plain, mirrored) in [
+            (1, RIGHT, Some(2), Some(0)),
+            (1, LEFT, Some(0), Some(2)),
+            (1, 0x24, Some(0), Some(0)),
+            (1, 0x23, Some(3), Some(3)),
+            (3, RIGHT, None, Some(2)),
+            (3, LEFT, Some(2), None),
+            (0, LEFT, None, Some(1)),
+            (0, RIGHT, Some(1), None),
+            (1, 0x28, None, None),
+            (0, 0x24, None, None),
+        ] {
+            assert_eq!(key_tab(key, from, 4, false), plain, "from {from}, key {key:#x}");
+            assert_eq!(key_tab(key, from, 4, true), mirrored, "mirrored, from {from}, key {key:#x}");
+        }
+        assert_eq!(key_tab(RIGHT, -1, 0, false), None, "no tabs");
+
+        // Through the window: the selection moves and the parent hears
+        // TCN_SELCHANGING, then TCN_SELCHANGE.
+        for (ex_style, after_right) in [(0, 2), (user::rtl::WS_EX_LAYOUTRTL, 0)] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            let hwnd = 0x400;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), ex_style, ..Default::default() });
+            for at in 0..4 {
+                insert_tab(&ctx, hwnd, at, "Tab".encode_utf16().collect());
+            }
+            tab_proc(&ctx, &mut memory, hwnd, 0x130C, 1, 0); // TCM_SETCURSEL
+            tab_proc(&ctx, &mut memory, hwnd, user::WM_KEYDOWN, RIGHT, 0);
+            assert_eq!(tab_proc(&ctx, &mut memory, hwnd, 0x130B, 0, 0), after_right, "ex style {ex_style:#x}");
+            assert_eq!(tab_proc(&ctx, &mut memory, hwnd, 0x132F, 0, 0), after_right, "the focus goes with it");
+            tab_proc(&ctx, &mut memory, hwnd, user::WM_KEYDOWN, 0x23, 0);
+            assert_eq!(tab_proc(&ctx, &mut memory, hwnd, 0x130B, 0, 0), 3, "End");
+            assert_eq!(tab_proc(&ctx, &mut memory, hwnd, 0x0087, 0, 0) & 1, 1, "DLGC_WANTARROWS");
+        }
+    }
+
     /// #866: comctl32 version 6 (a program with the manifest for it)
     /// sizes a tab by its label as DrawText measures it, kerned; version
     /// 5 by GetTextExtentPoint32W (Windows, LABELS and LABELS6 guests,
