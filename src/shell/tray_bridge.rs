@@ -410,6 +410,10 @@ impl Bridge {
                     notice = notice.picture(picture);
                 }
                 shell.show_toast(notice, replaces, toast.suppress_popup);
+                // Its ExpirationTime, ahead (#1016).
+                if toast.expires_us != 0 {
+                    shell.expire_notice_at(token, toast.expires_us);
+                }
             }
             Request::Hide(key) => {
                 let gone: Vec<u64> = self.toasts.iter().filter(|t| t.program == program && t.key == key).map(|t| t.token).collect();

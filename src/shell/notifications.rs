@@ -83,6 +83,10 @@ pub struct State {
     /// Sounds played, and the one playing.
     pub sounds: u32,
     stream: Option<u32>,
+    /// Programs' notices that go at a time of their own (a toast's
+    /// `ExpirationTime`, #1016): their tokens and when (Unix
+    /// microseconds).
+    pub expiring: Vec<(u64, i64)>,
 }
 
 impl State {
@@ -504,7 +508,27 @@ impl Shell {
 
     /// Notice `token` taken back by its program: gone, from the list too.
     pub fn hide_notice(&mut self, token: u64) -> bool {
+        self.notify.expiring.retain(|e| e.0 != token);
         self.notify.board.hide_token(token, false)
+    }
+
+    /// Notice `token` goes at `when` (Unix microseconds): off the screen
+    /// and out of the list, its program told nothing, as a toast's
+    /// `ExpirationTime` does on Windows (measured, exp1016.cpp).
+    pub fn expire_notice_at(&mut self, token: u64, when: i64) {
+        self.notify.expiring.retain(|e| e.0 != token);
+        self.notify.expiring.push((token, when));
+    }
+
+    /// The notices whose time came by `now_us`: gone. Whether any went.
+    pub fn expire_notices(&mut self, now_us: i64) -> bool {
+        let due: Vec<u64> = self.notify.expiring.iter().filter(|e| e.1 <= now_us).map(|e| e.0).collect();
+        self.notify.expiring.retain(|e| e.1 > now_us);
+        let mut changed = false;
+        for token in due {
+            changed |= self.notify.board.hide_token(token, false);
+        }
+        changed
     }
 
     /// Notice `token`'s icon went (its program ended): off the screen,
@@ -593,7 +617,8 @@ impl Shell {
             let priority: Vec<String> = self.notify.board.waiting.iter().filter(|(n, ..)| self.app_prefs(&n.app.id).priority).map(|(n, ..)| n.app.id.clone()).collect();
             self.notify.board.quiet_waiting(|n| n.urgent || priority.contains(&n.app.id))
         };
-        let mut changed = self.notify.board.tick(now, seconds, show) || flushed;
+        let expired = !self.notify.expiring.is_empty() && self.expire_notices(crate::win32::clock::now_us());
+        let mut changed = self.notify.board.tick(now, seconds, show) || flushed || expired;
         // A waived do not disturb comes back with its next reason.
         let raw = notice::quiet(&self.notice_prefs(), Self::minute_now(), self.notify.full_screen, self.notify.duplicating);
         if self.notify.waived.is_some() && raw != self.notify.waived {

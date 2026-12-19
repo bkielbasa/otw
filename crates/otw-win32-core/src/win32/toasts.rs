@@ -78,6 +78,10 @@ pub struct Toast {
     pub group: String,
     /// `SuppressPopup`: into the notification centre without a card.
     pub suppress_popup: bool,
+    /// Its `ExpirationTime`, ahead (Unix microseconds; 0: none): it goes
+    /// from the screen and the list then, its program told nothing
+    /// (measured, #1016).
+    pub expires_us: i64,
 }
 
 /// How long a `duration="long"` toast stays (Windows: 25 seconds).

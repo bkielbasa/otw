@@ -352,12 +352,21 @@ fn a_document_that_is_not_a_toast_or_an_expired_toast_shows_nothing() {
     m.value = 130_000_000_000_000_000;
     assert_eq!(method(&ctx, &mut m, notifier, "Show", &[u64::from(toast)]), S_OK);
     assert!(ctx.shared.borrow_mut().gui.take_toast_requests().is_empty());
-    // In the future: shown.
+    // In the future: shown, and the desktop told when it goes (#1016:
+    // out of the list then, measured with exp1016.cpp).
     let (notifier, toast) = notifier_and_toast(&ctx, &mut m, "App.Id", GOOD);
     method(&ctx, &mut m, toast, "put_ExpirationTime", &[expires]);
     m.value = 200_000_000_000_000_000;
     assert_eq!(method(&ctx, &mut m, notifier, "Show", &[u64::from(toast)]), S_OK);
-    assert_eq!(ctx.shared.borrow_mut().gui.take_toast_requests().len(), 1);
+    let shown = ctx.shared.borrow_mut().gui.take_toast_requests();
+    let [Request::Show(shown)] = shown.as_slice() else { panic!("{shown:?}") };
+    assert_eq!(shown.expires_us, unix_us(200_000_000_000_000_000));
+    assert_eq!(unix_us(UNIX_EPOCH + 10_000_000), 1_000_000, "a second after 1970");
+    // Without one: none.
+    let (notifier, toast) = notifier_and_toast(&ctx, &mut m, "App.Id", GOOD);
+    method(&ctx, &mut m, notifier, "Show", &[u64::from(toast)]);
+    let shown = ctx.shared.borrow_mut().gui.take_toast_requests();
+    assert!(matches!(shown.as_slice(), [Request::Show(t)] if t.expires_us == 0));
     assert!(is_past(UNIX_EPOCH - 1, 0) && !is_past(UNIX_EPOCH + 10, 1));
 }
 
@@ -769,4 +778,68 @@ fn character_data_and_the_tree_edits() {
     assert_eq!(dom::items(&doc, &dom::ListOf::Tag(0, "*".into())), [root, text]);
     assert_eq!(dom::node_value(&doc, root), None);
     assert_eq!(dom::node_value(&doc, attribute).as_deref(), Some("x"));
+}
+
+// ── Scheduled toasts (#1016), as measured with exp1016.cpp ─────────────────
+
+fn schedule_for(ptr_size: u32) {
+    let (ctx, mut m) = process(ptr_size);
+    let m = &mut m;
+    let (notifier, _) = notifier_and_toast(&ctx, m, "App.Id", GOOD);
+    let doc = document(&ctx, m, GOOD);
+    let factory_ = factory(&ctx, m, SCHEDULED, iid(Face::ScheduledFactory));
+    let now = crate::win32::clock::now_us();
+    let filetime = |us: i64| us * 10 + UNIX_EPOCH;
+    let create = |m: &mut Program, when: i64| {
+        let args: Vec<u64> = if ptr_size == 8 { vec![u64::from(doc), when as u64] } else { vec![u64::from(doc), when as u64 & 0xFFFF_FFFF, (when as u64) >> 32] };
+        give(&ctx, m, factory_, "CreateScheduledToastNotification", &args)
+    };
+    // Due in the past: E_INVALIDARG.
+    assert_eq!(create(m, filetime(now - 60_000_000)), (E_INVALIDARG, 0));
+    let due = filetime(now + 3_600_000_000);
+    let (hr, scheduled) = create(m, due);
+    assert_eq!(hr, S_OK);
+    assert_eq!(class_name(&ctx, m, scheduled), SCHEDULED);
+    let _ = m.write_u64(OUT, 0);
+    assert_eq!(method(&ctx, m, scheduled, "get_DeliveryTime", &[u64::from(OUT)]), S_OK);
+    assert_eq!(m.read_u64(OUT), Some(due as u64));
+    assert_eq!(give(&ctx, m, scheduled, "get_Id", &[]), (S_OK, 0), "empty");
+    let id = hstring(&ctx, m, "soon-id");
+    assert_eq!(method(&ctx, m, scheduled, "put_Id", &[id]), S_OK);
+    assert_eq!(read_text(&ctx, m, scheduled, "get_Id"), "soon-id");
+    let second = qi(&ctx, m, scheduled, iid(Face::Scheduled2)).unwrap();
+    let tag = hstring(&ctx, m, "scheduled");
+    assert_eq!(method(&ctx, m, second, "put_Tag", &[tag]), S_OK);
+    // Added twice: there twice.
+    assert_eq!(method(&ctx, m, notifier, "AddToSchedule", &[u64::from(scheduled)]), S_OK);
+    assert_eq!(method(&ctx, m, notifier, "AddToSchedule", &[u64::from(scheduled)]), S_OK);
+    let (hr, list) = give(&ctx, m, notifier, "GetScheduledToastNotifications", &[]);
+    assert_eq!(hr, S_OK);
+    assert_eq!(read_u32(&ctx, m, list, "get_Size"), 2);
+    assert_eq!(give(&ctx, m, list, "GetAt", &[0]), (S_OK, scheduled));
+    assert_eq!(give(&ctx, m, list, "GetAt", &[2]).0, dom::E_BOUNDS);
+    // Removed (again: S_OK), added again.
+    assert_eq!(method(&ctx, m, notifier, "RemoveFromSchedule", &[u64::from(scheduled)]), S_OK);
+    assert_eq!(method(&ctx, m, notifier, "RemoveFromSchedule", &[u64::from(scheduled)]), S_OK);
+    let (_, list) = give(&ctx, m, notifier, "GetScheduledToastNotifications", &[]);
+    assert_eq!(read_u32(&ctx, m, list, "get_Size"), 0);
+    method(&ctx, m, notifier, "AddToSchedule", &[u64::from(scheduled)]);
+    // Not due: nothing; due: shown once, and off the schedule.
+    deliver_scheduled(&ctx, m, now);
+    assert!(ctx.shared.borrow_mut().gui.take_toast_requests().is_empty());
+    deliver_scheduled(&ctx, m, now + 3_600_000_000);
+    let shown = ctx.shared.borrow_mut().gui.take_toast_requests();
+    let [Request::Show(shown)] = shown.as_slice() else { panic!("{shown:?}") };
+    assert_eq!((shown.title.as_str(), shown.tag.as_str(), shown.app_id.as_str()), ("Title", "scheduled", "App.Id"));
+    let (_, list) = give(&ctx, m, notifier, "GetScheduledToastNotifications", &[]);
+    assert_eq!(read_u32(&ctx, m, list, "get_Size"), 0);
+    // Something not a scheduled toast: E_INVALIDARG.
+    assert_eq!(method(&ctx, m, notifier, "AddToSchedule", &[u64::from(doc)]), E_INVALIDARG);
+}
+
+#[test]
+fn a_scheduled_toast_shows_when_it_is_due() {
+    schedule_for(8);
+    schedule_for(4);
+    assert_eq!(arg_count32("WT_ScheduledFactory_CreateScheduledToastNotification"), Some(5), "a DateTime is two slots");
 }

@@ -39,9 +39,16 @@
 //! hero and an inline picture) go to the desktop, which reads them from
 //! their files (#1015).
 //!
-//! Not here (yet): activating a program that has quit (its
-//! `ToastActivatorCLSID`), ids from Start-menu shortcuts, inputs and
-//! scheduled toasts (#1016).
+//! A toast's `ExpirationTime` ahead goes to the desktop, which takes the
+//! toast away then, its program told nothing; a `ScheduledToastNotification`
+//! added to a notifier's schedule shows when it is due, while its program
+//! runs (#1016, measured with scripts/windows-oracle/exp1016.cpp: a
+//! delivery time in the past is `E_INVALIDARG`, a toast added twice is on
+//! the schedule twice, `RemoveFromSchedule` of one not there is S_OK).
+//!
+//! Not here (yet, #1016): activating a program that has quit (its
+//! `ToastActivatorCLSID`), ids from Start-menu shortcuts, inputs, progress
+//! bars, and a schedule kept after its program ends.
 //!
 //! As the other WinRT objects (`winrt`): for 64-bit and 32-bit programs
 //! (32-bit callers' methods are `stdcall`, each popping its own
@@ -89,10 +96,11 @@ pub const XML_BAD: u64 = 0xC00C_E553;
 pub const MANAGER: &str = "Windows.UI.Notifications.ToastNotificationManager";
 pub const NOTIFICATION: &str = "Windows.UI.Notifications.ToastNotification";
 pub const XML_DOCUMENT: &str = "Windows.Data.Xml.Dom.XmlDocument";
+pub const SCHEDULED: &str = "Windows.UI.Notifications.ScheduledToastNotification";
 
 /// The classes served.
 pub fn is_class(class: &str) -> bool {
-    [MANAGER, NOTIFICATION, XML_DOCUMENT].contains(&class)
+    [MANAGER, NOTIFICATION, XML_DOCUMENT, SCHEDULED].contains(&class)
 }
 
 const IUNKNOWN: &str = "00000000-0000-0000-c000-000000000046";
@@ -135,9 +143,15 @@ enum Face {
     Iterator,
     /// `IPropertyValue` of a boxed string (a node's value).
     Boxed,
+    // Scheduled toasts' (#1016).
+    ScheduledFactory,
+    Scheduled,
+    Scheduled2,
+    /// `IVectorView<ScheduledToastNotification>`.
+    ScheduledView,
 }
 
-const FACES: [Face; 29] = [
+const FACES: [Face; 33] = [
     Face::ManagerActivation,
     Face::Statics,
     Face::Statics2,
@@ -167,6 +181,10 @@ const FACES: [Face; 29] = [
     Face::Iterable,
     Face::Iterator,
     Face::Boxed,
+    Face::ScheduledFactory,
+    Face::Scheduled,
+    Face::Scheduled2,
+    Face::ScheduledView,
 ];
 
 const INSPECTABLE: [&str; 6] = ["QueryInterface", "AddRef", "Release", "GetIids", "GetRuntimeClassName", "GetTrustLevel"];
@@ -296,6 +314,11 @@ fn methods(face: Face) -> &'static [(&'static str, usize)] {
         Face::Iterable => &[("First", 2)],
         Face::Iterator => &[("get_Current", 2), ("get_HasCurrent", 2), ("MoveNext", 2), ("GetMany", 4)],
         Face::Boxed => &BOXED,
+        // A DateTime is an INT64: two slots for a 32-bit caller.
+        Face::ScheduledFactory => &[("CreateScheduledToastNotification", 5), ("CreateScheduledToastNotificationRecurring", 8)],
+        Face::Scheduled => &[("get_Content", 2), ("get_DeliveryTime", 2), ("get_SnoozeInterval", 2), ("get_MaximumSnoozeCount", 2), ("put_Id", 2), ("get_Id", 2)],
+        Face::Scheduled2 => &[("put_Tag", 2), ("get_Tag", 2), ("put_Group", 2), ("get_Group", 2), ("put_SuppressPopup", 2), ("get_SuppressPopup", 2)],
+        Face::ScheduledView => &[("GetAt", 3), ("get_Size", 2), ("IndexOf", 4), ("GetMany", 5)],
     }
 }
 
@@ -373,6 +396,10 @@ fn iid(face: Face) -> &'static str {
         Face::Iterable => "f1146ffc-8c92-56e8-93f1-711f86722633",
         Face::Iterator => "3833a35e-2c61-56bd-b093-3694165f8898",
         Face::Boxed => "4bd682dd-7554-40e9-9a9b-82654ede7e62",
+        Face::ScheduledFactory => "e7bed191-0bb9-4189-8394-31761b476fd7",
+        Face::Scheduled => "79f577f8-0de7-48cd-9740-9b370490c838",
+        Face::Scheduled2 => "a66ea09c-31b4-43b0-b5dd-7a40e85363b1",
+        Face::ScheduledView => "ba0aff1f-6a8a-5a7e-a9f7-505b6266a436",
     }
 }
 
@@ -396,6 +423,9 @@ enum Class {
     NamedMap,
     Iterator,
     Boxed,
+    ScheduledFactory,
+    Scheduled,
+    ScheduledList,
 }
 
 impl Class {
@@ -419,6 +449,9 @@ impl Class {
             Class::NamedMap => (&[Face::NamedMap, Face::View, Face::Iterable], true),
             Class::Iterator => (&[Face::Iterator], true),
             Class::Boxed => (&[Face::Boxed], true),
+            Class::ScheduledFactory => (&[Face::ScheduledFactory], false),
+            Class::Scheduled => (&[Face::Scheduled, Face::Scheduled2], true),
+            Class::ScheduledList => (&[Face::ScheduledView], true),
             Class::History => (&[Face::History], false),
             Class::Activated => (&[Face::ActivatedArgs], true),
             Class::Dismissed => (&[Face::DismissedArgs], true),
@@ -446,6 +479,8 @@ impl Class {
             Class::NamedMap => Some("Windows.Data.Xml.Dom.XmlNamedNodeMap"),
             Class::Iterator => Some("Windows.Foundation.Collections.IIterator`1<Windows.Data.Xml.Dom.IXmlNode>"),
             Class::Boxed => Some("Windows.Foundation.IReference`1<String>"),
+            Class::Scheduled => Some(SCHEDULED),
+            Class::ScheduledList => Some("Windows.Foundation.Collections.IVectorView`1<Windows.UI.Notifications.ScheduledToastNotification>"),
             _ => None,
         }
     }
@@ -534,6 +569,13 @@ pub struct State {
     lists: HashMap<u32, (u32, dom::ListOf)>,
     iterators: HashMap<u32, (u32, u32)>,
     boxed: HashMap<u32, String>,
+    /// Scheduled toasts (#1016; their tag, group and document are in
+    /// `notifications`): when each is due (a DateTime) and its id; each
+    /// notifier's schedule (in order, one toast there twice if added
+    /// twice, as measured); a schedule's list given out.
+    scheduled: HashMap<u32, (i64, String)>,
+    schedules: HashMap<u32, Vec<u32>>,
+    scheduled_lists: HashMap<u32, Vec<u32>>,
     /// An event's arguments object: the text (Arguments) or the number
     /// (Reason, ErrorCode).
     args: HashMap<u32, (String, u32)>,
@@ -603,6 +645,7 @@ pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class:
         MANAGER => Class::Manager,
         NOTIFICATION => Class::NotificationFactory,
         XML_DOCUMENT => Class::DocumentFactory,
+        SCHEDULED => Class::ScheduledFactory,
         _ => {
             put_ptr(memory, out, 0);
             return REGDB_E_CLASSNOTREG;
@@ -942,10 +985,110 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             }
         }
-        "AddToSchedule" | "RemoveFromSchedule" => ok(E_NOTIMPL),
+        // ── The schedule (#1016) ──
+        "AddToSchedule" | "RemoveFromSchedule" => {
+            let scheduled = {
+                let s = ctx.shared.borrow();
+                let state = s.ext.get::<State>();
+                state.objects.get(&p(1)).map(|o| o.0).filter(|o| state.scheduled.contains_key(o))
+            };
+            let Some(scheduled) = scheduled else { return ok(E_INVALIDARG) };
+            state(ctx, |s| {
+                let list = s.schedules.entry(object).or_default();
+                if method == "AddToSchedule" {
+                    list.push(scheduled);
+                } else {
+                    list.retain(|&t| t != scheduled);
+                }
+            });
+            ok(S_OK)
+        }
         "GetScheduledToastNotifications" => {
-            put_ptr(memory, p(1), 0);
+            let list = ctx.shared.borrow().ext.get::<State>().schedules.get(&object).cloned().unwrap_or_default();
+            let view = new_object(ctx, memory, Class::ScheduledList);
+            state(ctx, |s| s.scheduled_lists.insert(view, list));
+            put_ptr(memory, p(1), view as u64);
+            ok(S_OK)
+        }
+        "CreateScheduledToastNotification" => {
+            // A DateTime: one argument, or a 32-bit caller's two slots.
+            let (when, out) = if memory.ptr_size() == 8 { (arg(2) as i64, p(3)) } else { ((arg(2) | (arg(3) << 32)) as i64, p(4)) };
+            let doc = document_of(ctx, p(1));
+            // Due in the past: E_INVALIDARG (measured).
+            let (Some(doc), false) = (doc, is_past(when, crate::win32::clock::now_us())) else {
+                put_ptr(memory, out, 0);
+                return ok(E_INVALIDARG);
+            };
+            let toast = new_object(ctx, memory, Class::Scheduled);
+            state(ctx, |s| {
+                s.notifications.insert(toast, Notification { document: doc, ..Notification::default() });
+                s.scheduled.insert(toast, (when, String::new()));
+            });
+            put_ptr(memory, out, toast as u64);
+            ok(S_OK)
+        }
+        "CreateScheduledToastNotificationRecurring" => {
+            let out = p(if memory.ptr_size() == 8 { 5 } else { 7 });
+            put_ptr(memory, out, 0);
             ok(E_NOTIMPL)
+        }
+        "get_DeliveryTime" => {
+            let when = ctx.shared.borrow().ext.get::<State>().scheduled.get(&object).map_or(0, |s| s.0);
+            let _ = memory.write_u64(p(1), when as u64);
+            ok(S_OK)
+        }
+        "get_SnoozeInterval" => {
+            put_ptr(memory, p(1), 0);
+            ok(S_OK)
+        }
+        "get_MaximumSnoozeCount" => {
+            let _ = memory.write_u32(p(1), 0);
+            ok(S_OK)
+        }
+        "put_Id" => {
+            let id = text_arg(memory, arg(1));
+            state(ctx, |s| s.scheduled.get_mut(&object).map(|t| t.1 = id));
+            ok(S_OK)
+        }
+        "get_Id" => {
+            let id = ctx.shared.borrow().ext.get::<State>().scheduled.get(&object).map(|t| t.1.clone()).unwrap_or_default();
+            ok(put_hstring(ctx, memory, p(1), &id))
+        }
+        "GetAt" | "get_Size" | "IndexOf" | "GetMany" => {
+            let list = ctx.shared.borrow().ext.get::<State>().scheduled_lists.get(&object).cloned().unwrap_or_default();
+            match method {
+                "get_Size" => {
+                    let _ = memory.write_u32(p(1), list.len() as u32);
+                    ok(S_OK)
+                }
+                "GetAt" => match list.get(p(1) as usize) {
+                    Some(&t) => {
+                        put_ptr(memory, p(2), t as u64);
+                        ok(S_OK)
+                    }
+                    None => {
+                        put_ptr(memory, p(2), 0);
+                        ok(dom::E_BOUNDS)
+                    }
+                },
+                "IndexOf" => {
+                    let wanted = ctx.shared.borrow().ext.get::<State>().objects.get(&p(1)).map(|o| o.0);
+                    let at = list.iter().position(|&t| Some(t) == wanted);
+                    let _ = memory.write_u32(p(2), at.unwrap_or(0) as u32);
+                    let _ = memory.write_bytes(p(3), &[u8::from(at.is_some())]);
+                    ok(S_OK)
+                }
+                _ => {
+                    let start = (p(1) as usize).min(list.len());
+                    let taken = (list.len() - start).min(p(2) as usize);
+                    let size = memory.ptr_size();
+                    for (i, &t) in list[start..start + taken].iter().enumerate() {
+                        let _ = memory.write_ptr(p(3) + size * i as u32, t as u64);
+                    }
+                    let _ = memory.write_u32(p(4), taken as u32);
+                    ok(S_OK)
+                }
+            }
         }
         // ── The toast factory ──
         "CreateToastNotification" => {
@@ -1081,8 +1224,10 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, app_id: &st
         return ALREADY_POSTED;
     }
     state(ctx, |s| s.notifications.get_mut(&object).map(|n| n.posted = Posted::Shown));
-    // Expired: shown as done, and nothing shows (measured).
-    if n.expires != 0 && expired(ctx, memory, n.expires) {
+    // Expired: shown as done, and nothing shows (measured); ahead: it
+    // goes then.
+    let expires = if n.expires != 0 { expiry(ctx, memory, n.expires) } else { None };
+    if expires.is_some_and(|when| is_past(when, crate::win32::clock::now_us())) {
         return S_OK;
     }
     let toast = {
@@ -1095,24 +1240,54 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, app_id: &st
         toast.tag = n.tag;
         toast.group = n.group;
         toast.suppress_popup = n.suppress;
+        toast.expires_us = expires.map_or(0, unix_us);
         ctx.shared.borrow_mut().gui.toast_request(Request::Show(toast));
     }
     S_OK
 }
 
+/// The scheduled toasts due by `now_us` (Unix microseconds): shown, as
+/// their notifiers would, and off the schedule (measured: in the history
+/// after their time, the schedule empty).
+pub fn deliver_scheduled(ctx: &ApiContext, memory: &mut dyn GuestMemory, now_us: i64) {
+    let due: Vec<(u32, u32)> = {
+        let s = ctx.shared.borrow();
+        let state = s.ext.get::<State>();
+        if state.schedules.values().all(Vec::is_empty) {
+            return;
+        }
+        state
+            .schedules
+            .iter()
+            .flat_map(|(&notifier, list)| list.iter().filter(|t| state.scheduled.get(*t).is_some_and(|d| is_past(d.0, now_us + 1))).map(move |&t| (notifier, t)))
+            .collect()
+    };
+    for (notifier, toast) in due {
+        state(ctx, |s| s.schedules.get_mut(&notifier).map(|l| l.retain(|&t| t != toast)));
+        let app_id = ctx.shared.borrow().ext.get::<State>().notifiers.get(&notifier).cloned().unwrap_or_default();
+        // A toast added twice shows once.
+        show(ctx, memory, toast, &app_id);
+    }
+}
+
 /// FILETIME's count (100 ns since 1601) at Unix time 0.
 const UNIX_EPOCH: i64 = 116_444_736_000_000_000;
 
-/// Whether an `IReference<DateTime>` (the program's: its `get_Value` is
-/// the seventh method) is in the past.
-fn expired(ctx: &ApiContext, memory: &mut dyn GuestMemory, reference: u64) -> bool {
+/// The DateTime (FILETIME's count) an `IReference<DateTime>` holds (the
+/// program's: its `get_Value` is the seventh method).
+fn expiry(ctx: &ApiContext, memory: &mut dyn GuestMemory, reference: u64) -> Option<i64> {
     let get_value = guest_method(memory, reference, 6);
-    let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(8) else { return false };
+    let scratch = ctx.shared.borrow_mut().heap.alloc(8)?;
     let _ = memory.write_u64(scratch, 0);
     let read = get_value != 0 && memory.call_guest_at(get_value, &[reference, u64::from(scratch)]).is_some_and(|hr| hr as u32 == 0);
     let when = memory.read_u64(scratch).unwrap_or(0) as i64;
     ctx.shared.borrow_mut().heap.free(scratch);
-    read && is_past(when, crate::win32::clock::now_us())
+    read.then_some(when)
+}
+
+/// A DateTime (FILETIME's count) as Unix microseconds.
+pub fn unix_us(when: i64) -> i64 {
+    when.saturating_sub(UNIX_EPOCH) / 10
 }
 
 /// Whether a DateTime (FILETIME's count) is before `now_us` (Unix
@@ -1160,6 +1335,7 @@ fn calls_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: &Event) -> V
 /// Each step of the process (the leaf's poll): what became of its toasts
 /// is heard, each handler called on a thread of its own.
 pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    deliver_scheduled(ctx, memory, crate::win32::clock::now_us());
     if !ctx.shared.borrow().gui.has_toast_events() {
         return;
     }

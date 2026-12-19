@@ -4565,10 +4565,31 @@ fn the_bridge_shows_a_programs_toasts_and_hands_what_the_user_does_back() {
     bridge.take(&mut f.shell);
     assert!(bridge.take_toast_events().is_empty());
     // SuppressPopup: into the list, no card.
-    chat.toast_request(Request::Show(Toast { key: 0x45, suppress_popup: true, ..toast }));
+    chat.toast_request(Request::Show(Toast { key: 0x45, suppress_popup: true, ..toast.clone() }));
     step(&mut bridge, &mut f.shell, &mut chat);
     assert!(f.shell.notices().banners.is_empty() && f.shell.notices().waiting.is_empty());
     assert_eq!(f.shell.notices().count(), 1);
+    // An ExpirationTime ahead (#1016): there until then, then gone from
+    // the list, its program told nothing (measured, exp1016.cpp).
+    let soon = crate::win32::clock::now_us() + 3_600_000_000;
+    chat.toast_request(Request::Show(Toast { key: 0x46, tag: "exp".into(), suppress_popup: true, expires_us: soon, ..toast.clone() }));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    assert_eq!(f.shell.notices().count(), 2);
+    assert!(!f.shell.expire_notices(soon - 1));
+    assert_eq!(f.shell.notices().count(), 2);
+    assert!(f.shell.expire_notices(soon));
+    assert_eq!(f.shell.notices().count(), 1);
+    // The clock past it as the notices tick (the step's own tick may
+    // already take it).
+    chat.toast_request(Request::Show(Toast { key: 0x47, tag: "past".into(), suppress_popup: true, expires_us: 1, ..toast }));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    f.shell.tick_notice(now + Duration::from_secs(60));
+    assert_eq!(f.shell.notices().count(), 1);
+    bridge.take(&mut f.shell);
+    // (A card's timing out is heard as on Windows, which the probe saw
+    // too; the expiry itself is not.)
+    let heard = bridge.take_toast_events();
+    assert!(heard.iter().all(|d| matches!(d.event, Event::Dismissed(_, toasts::TIMED_OUT))), "{heard:?}");
     notifyicon::publish(Vec::new(), None, 0, &[]);
 }
 
