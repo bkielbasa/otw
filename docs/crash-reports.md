@@ -21,7 +21,12 @@ The other CPUs halt at their next interrupt.
   demangled). The kernel reads it at start and uses it only if its
   timestamp is the image's own (the PE header's TimeDateStamp). Without it,
   frames are `otw-kernel.efi+0xRVA`: symbolize them with the map of the same
-  build.
+  build. An update brings the new kernel's symbol file and installs it as
+  `KERNEL.SYM`, the old one kept as `PREVIOUS.SYM` with `PREVIOUS.EFI`
+  (#486, `docs/updates.md`); the kernel takes whichever of `KERNEL.SYM`,
+  `STAGED.SYM` (a kernel on trial) and `PREVIOUS.SYM` is its build's. Each
+  release keeps its symbol files as assets (`otw-kernel.sym`,
+  `otw-kernel-aarch64.sym`) for `otw-disk crash-stack`.
 - **The report file.** At start the kernel makes `EFI\OTW\CRASH.BIN`
   (64 KiB) and notes its disk sectors. When it stops it writes the report
   there with the disk driver alone (no file system, no heap for the

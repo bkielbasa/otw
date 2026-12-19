@@ -6,7 +6,7 @@ signature (otw-update.json.sig: the 64 signature bytes), as OTW reads them
   make-update-manifest.py --release v0.2.0 --key signing.pem --out dist \
       [--manifest-name otw-update.json] \
       [--notes-file notes.md] [--notes-url URL] [--published 2026-12-01T10:00:00Z] \
-      --part kernel OTW 0.2.0 path/to/otw-kernel.efi \
+      --part kernel OTW 0.2.0 path/to/otw-kernel.efi path/to/otw-kernel.sym \
       --part app-center "App Center" 0.1.0 path/to/app-center.exe path/to/libunwind.dll
 
 Each file is a release asset of its own name (its base name), or
@@ -15,6 +15,12 @@ architecture suffix (for example `dist/app-center-aarch64.exe:app-center.exe`
 in `otw-update-aarch64.json`). The key is an Ed25519 private key in PEM
 (openssl genpkey -algorithm ed25519); the signature is made with openssl.
 The manifest is written to --out, which should be where the assets are.
+
+The kernel part may carry the kernel's symbol file (`*.sym`, from
+`otw-disk symbols MAP OUT`), which OTW installs with the kernel so that its
+crash screen names the stack (#486). It must be the kernel's own (its
+`OTW-SYMBOLS` timestamp is the kernel image's TimeDateStamp), and it comes
+after the kernel: an OTW from before #486 stages the part's first file.
 """
 import argparse
 import datetime
@@ -65,6 +71,46 @@ def describe(spec):
     return entry
 
 
+def pe_timestamp(path):
+    """The COFF TimeDateStamp of a PE image, or None."""
+    data = open(path, "rb").read(4096)
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        return None
+    at = int.from_bytes(data[0x3C:0x40], "little")
+    if data[at:at + 4] != b"PE\0\0":
+        return None
+    return int.from_bytes(data[at + 8:at + 12], "little")
+
+
+def symbols_timestamp(path):
+    """The build a symbol file is for (its `OTW-SYMBOLS <hex>` line), or None."""
+    first = open(path, "rb").readline().decode("ascii", "replace").strip()
+    if not first.startswith("OTW-SYMBOLS "):
+        return None
+    try:
+        return int(first[len("OTW-SYMBOLS "):], 16)
+    except ValueError:
+        return None
+
+
+def check_symbols(part_id, files):
+    """A part's symbol files are its kernel's, and come after it."""
+    paths = [f.rsplit(":", 1)[0] if ":" in f and not os.path.exists(f) else f for f in files]
+    symbol_files = [p for p in paths if p.lower().endswith(".sym")]
+    if not symbol_files:
+        return
+    if paths[0].lower().endswith(".sym"):
+        sys.exit(f"part {part_id}: the kernel comes before its symbol file")
+    kernel = pe_timestamp(paths[0])
+    for path in symbol_files:
+        built = symbols_timestamp(path)
+        if built is None:
+            sys.exit(f"{path} is not a symbol file")
+        if kernel != built:
+            kernel_text = "not a PE image" if kernel is None else f"build {kernel:08x}"
+            sys.exit(f"{path} is build {built:08x}'s symbol file, but {paths[0]} is {kernel_text}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--release", required=True, help="the release's tag, v0.2.0")
@@ -89,6 +135,7 @@ def main():
         part_id, name, version, files = spec[0], spec[1], spec[2], spec[3:]
         if not VERSION.match(version):
             sys.exit(f"part {part_id}: bad version {version!r}")
+        check_symbols(part_id, files)
         described = [describe(f) for f in files]
         installed_in_part = set()
         for f in described:

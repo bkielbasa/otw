@@ -8,7 +8,9 @@
 //! - once the disks are found, with OTW's own FAT32 on the ESP
 //!   ([`after_disks`]): the rollback or the clean-up decided at boot;
 //! - once the desktop is up ([`desktop_up`]): a kernel on trial installs
-//!   itself (`EFI\BOOT\BOOTX64.EFI`, the old one kept as `PREVIOUS.EFI`);
+//!   itself (`EFI\BOOT\BOOTX64.EFI`, the old one kept as `PREVIOUS.EFI`)
+//!   and the symbol file it came with (`KERNEL.SYM`, the old one kept as
+//!   `PREVIOUS.SYM`);
 //! - a kernel on trial that stops restarts the machine after a few seconds
 //!   ([`on_trial`], used by `fatal`), so that the rollback needs nobody.
 
@@ -117,7 +119,8 @@ pub fn after_disks() {
             Some(marker) => boot::roll_back(&esp, &marker.version),
             None => boot::clean_up(&esp),
         },
-        _ => boot::clean_up(&esp),
+        // An install cut short may have left the symbol file to put in place.
+        _ => boot::finish(&esp, VERSION),
     };
     if let Err(why) = result {
         log!("OTW kernel: the update's files could not be tidied: {why}");

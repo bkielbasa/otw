@@ -4,7 +4,8 @@
 //! - [`unwind`]: the stack walk (x64 unwind data; ARM64 frame records);
 //! - [`Symbols`]: function names for its addresses, from the symbol file
 //!   the image carries (`EFI\OTW\KERNEL.SYM`, made from the linker's map
-//!   by `scripts/kernel-symbols.py`), when it is this build's;
+//!   by `otw-disk symbols`; after an update the one it brought, and
+//!   `PREVIOUS.SYM` for the kernel before), when it is this build's;
 //! - [`LogRing`]: the last lines of the kernel's log, kept in memory;
 //! - [`Report`]: the report itself, as text for the file and as lines for
 //!   the screen;
@@ -82,6 +83,18 @@ impl Symbols {
             let _ = writeln!(out, "{rva:x} {name}");
         }
         out
+    }
+
+    /// The symbol file among `files` that is the build `timestamp`'s (the
+    /// running image's). A kernel and its symbol file are written one
+    /// after the other (an update, #486), so nothing else pairs them:
+    /// another build's file would name every frame wrongly.
+    /// Read one at a time, until it is found.
+    pub fn own<B: AsRef<[u8]>>(timestamp: u32, files: impl IntoIterator<Item = B>) -> Option<Symbols> {
+        files
+            .into_iter()
+            .filter_map(|bytes| Symbols::parse(core::str::from_utf8(bytes.as_ref()).ok()?))
+            .find(|symbols| symbols.timestamp == timestamp)
     }
 
     /// The function `rva` is in, and how far into it.
@@ -356,6 +369,24 @@ mod tests {
         assert_eq!(symbols.find(0x9999), Some(("rust_begin_unwind", 0x7599)));
         assert_eq!(symbols.find(0xFFF), None);
         assert_eq!(Symbols::parse("not a symbol file"), None);
+    }
+
+    #[test]
+    fn only_the_running_build_s_symbol_file_is_used() {
+        // KERNEL.SYM, STAGED.SYM, PREVIOUS.SYM after an update: the old
+        // kernel's KERNEL.SYM is left when the power went between the
+        // kernel's write and its symbols'.
+        let old = b"OTW-SYMBOLS 00000001\n1000 old_kernel::fatal\n".as_slice();
+        let new = b"OTW-SYMBOLS 00000002\n1000 new_kernel::fatal\n".as_slice();
+        let found = Symbols::own(2, [old, b"garbage".as_slice(), new]).unwrap();
+        assert_eq!(found.find(0x1010), Some(("new_kernel::fatal", 0x10)));
+        assert_eq!(Symbols::own(1, [old, new]).unwrap().find(0x1000), Some(("old_kernel::fatal", 0)));
+        // None of them this build's: addresses only, never another's names.
+        assert_eq!(Symbols::own(3, [old, new]), None);
+        let report = Report::name_frames(&[0x1_0000_1010], 0x1_0000_0000, Symbols::own(3, [old, new]).as_ref());
+        assert_eq!(report, vec![(0x1_0000_1010, None)]);
+        let report = Report::name_frames(&[0x1_0000_1010], 0x1_0000_0000, Symbols::own(2, [old, new]).as_ref());
+        assert_eq!(report, vec![(0x1_0000_1010, Some((String::from("new_kernel::fatal"), 0x10)))]);
     }
 
     #[test]

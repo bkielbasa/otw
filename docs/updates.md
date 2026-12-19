@@ -4,7 +4,7 @@ OTW updates its own parts from its GitHub releases:
 
 | Part | Files | Installed at | Its version |
 |---|---|---|---|
-| `kernel`: the kernel, with the shell and Settings | `otw-kernel.efi` (`x86_64`), `otw-kernel-aarch64.efi` (`aarch64`) | `EFI\BOOT\BOOTX64.EFI` (`x86_64`) or `EFI\BOOT\BOOTAA64.EFI` (`aarch64`) on the EFI system partition (ESP) | `OTW_VERSION` when built (the release tag without `v`), else the crate's (`otw_vm::update::VERSION`); About shows it |
+| `kernel`: the kernel, with the shell and Settings, and its symbol file | `otw-kernel.efi` and `otw-kernel.sym` (`x86_64`), `otw-kernel-aarch64.efi` and `otw-kernel-aarch64.sym` (`aarch64`) | `EFI\BOOT\BOOTX64.EFI` (`x86_64`) or `EFI\BOOT\BOOTAA64.EFI` (`aarch64`) on the EFI system partition (ESP); the symbol file as `EFI\OTW\KERNEL.SYM` | `OTW_VERSION` when built (the release tag without `v`), else the crate's (`otw_vm::update::VERSION`); About shows it |
 | `app-center`: the App Center and the updater | `app-center.exe`, `app-center-gui.exe`, `otw-update.exe`, `libunwind.dll` (`*-aarch64.*` in the ARM64 release assets, installed under those names via `"as"`) | `C:\Program Files\App Center` | the programs' version resource (`ProductVersion`, from `apps/app-center/Cargo.toml`, `APP_CENTER_VERSION` to override) |
 
 The code: `crates/otw-fs/src/update/` (manifest, signature, versions, the kernel's staging and rollback, when to look), `src/shell/updates.rs` (the Updates page, the notifications, downloading and installing), `baremetal/src/update.rs` (the boot path), `apps/app-center/src/fetch.rs` (the updater), `scripts/make-update-manifest.py` (the release's manifest), `.github/workflows/release.yml`.
@@ -32,6 +32,8 @@ Each release has, besides the `x86_64` (`otw-<tag>.img.xz`) and ARM64 (`otw-<tag
   ```
 
 - `otw-update.json.sig`: the 64-byte Ed25519 signature of the manifest's exact bytes.
+
+The kernel part carries the kernel's symbol file after the kernel (#486): its function names, from the linker's map (`otw-disk symbols MAP OUT`), which the crash screen names the stack with. It is signed as every file is, through its SHA-256 in the manifest; `make-update-manifest.py` refuses one that is not the kernel's (its `OTW-SYMBOLS` timestamp is not the kernel image's TimeDateStamp). Compatibility: an OTW from before #486 checks every file of the part and stages the first, the kernel, so it still takes such a release (without the names); a release without a symbol file (from before #486) still installs, and then leaves no `KERNEL.SYM` claiming to be the new kernel's. The symbol files stay among the release's assets: `otw-disk crash-stack otw-kernel.sym 'OTW1|...'` names the stack of a crash report with bare addresses (`docs/crash-reports.md`).
 
 The workflow signs with the private key in the `OTW_UPDATE_SIGNING_KEY` secret (PEM, `openssl genpkey -algorithm ed25519`); the public half is `RELEASE_KEY_HEX` in `crates/otw-fs/src/update/mod.rs`, built into the kernel. `tests/update_release.rs` checks that what the script makes is what OTW accepts.
 
@@ -71,17 +73,22 @@ The machine must stay bootable at every step, so the kernel the firmware boots (
 | `STAGED.EFI` | the new kernel, checked |
 | `STAGED.TXT` | its marker: `version=`, `size=`, `sha256=`. Without it nothing is staged |
 | `TRIAL.TXT` | `attempts=N`: the starts the staged kernel has had |
+| `STAGED.SYM` | the new kernel's symbol file, when the release has one; its SHA-256 is the marker's `symbols=` |
+| `KERNEL.SYM` | the installed kernel's symbol file |
 | `PREVIOUS.EFI` | the kernel before the last update |
+| `PREVIOUS.SYM` | its symbol file |
 | `REFUSED.TXT` | versions that failed to start, one per line: never offered again |
 | `NOTICE.TXT` | `updated=X` or `rolledback=X`, for the next desktop |
 
-1. **Staging** (the shell, with OTW's FAT32 driver): `STAGED.NEW` is written, read back and checked, renamed `STAGED.EFI`; the marker is written last.
+1. **Staging** (the shell, with OTW's FAT32 driver): `STAGED.NEW` is written, read back and checked, renamed `STAGED.EFI`; the symbol file, if it is the kernel's, is written as `STAGED.SYM` and read back; the marker is written last (`symbols=` after the kernel's fields, which a kernel reading the marker at boot in 256 bytes finds first).
 2. **Next start** (`baremetal/src/update.rs`, before ExitBootServices, with the firmware's file protocol and no heap): the installed kernel reads the marker and `TRIAL.TXT`, and decides (`update::boot::decide`):
    - attempts left: it *first* writes `TRIAL.TXT` with the attempt counted, then reads `STAGED.EFI`, checks its SHA-256 against the marker, and starts it with UEFI `LoadImage`/`StartImage` (as if loaded from `\EFI\OTW\STAGED.EFI` on the ESP) and the load options `OTW-TRIAL`;
    - the attempts used up (3): it boots itself, and once the disks are up, puts the version in `REFUSED.TXT`, writes `rolledback=X` and removes the staging;
    - the staged version is its own (installed, the clean-up interrupted): it removes the staging.
-3. **On trial**, the new kernel does nothing before it is up. Ten seconds after its desktop (the log-on screen counts) is on the screen it installs itself: the old `BOOTX64.EFI` is kept as `PREVIOUS.EFI`, the staged file (checked again) replaces `BOOTX64.EFI`, `updated=X` is noted, the staging removed.
+3. **On trial**, the new kernel does nothing before it is up. Ten seconds after its desktop (the log-on screen counts) is on the screen it installs itself: the old `BOOTX64.EFI` is kept as `PREVIOUS.EFI` and its `KERNEL.SYM` (if it is that kernel's) as `PREVIOUS.SYM`, the staged file (checked again) replaces `BOOTX64.EFI`, `STAGED.SYM` (checked against the marker) becomes `KERNEL.SYM` — or, staged without one, `KERNEL.SYM` is removed —, `updated=X` is noted, the staging removed.
 4. **Rollback**: a kernel on trial that stops (a blue screen) says so and restarts the machine after 10 seconds; one that hangs needs a reset. Either way the installed kernel counts the attempt at the next start, and after the third rolls back: the machine is back on the version it had, and its desktop says "OTW 0.2.0 did not start, OTW went back to 0.1.0 and will not offer 0.2.0 again".
+
+A kernel and its symbol file are two files, so a cut can come between them; the crash screen uses only a symbol file whose timestamp is the running image's (it looks in `KERNEL.SYM`, `STAGED.SYM` and `PREVIOUS.SYM`), so a kernel is never named with another's symbols, and the next start (`update::boot::finish`) puts the staged symbol file in place before removing the staging.
 
 Atomicity: the installed kernel is never written until the new one has run. Files are replaced with OTW's FAT32 `write_file`, which writes the new contents to free clusters and then switches the directory entry to them in one sector write: a power cut leaves the old file or the new one (renaming over a file would first remove the old name). New files are written under a temporary name and renamed. Every step is idempotent: a start after a cut repeats or finishes it.
 

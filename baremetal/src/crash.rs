@@ -8,9 +8,10 @@
 //! is copied to `EFI\OTW\CRASH.TXT` and offered on the desktop; the
 //! report's file `EFI\OTW\CRASH.BIN` is made ready at its full size and
 //! its sectors noted; this build's symbols are read
-//! (`EFI\OTW\KERNEL.SYM`). When it stops ([`stop`]): the other CPUs are
-//! halted, the report written into those sectors with the disk driver
-//! alone (no file system, no lock waited for), and drawn.
+//! (`EFI\OTW\KERNEL.SYM`, or an update's `STAGED.SYM`/`PREVIOUS.SYM`).
+//! When it stops ([`stop`]): the other CPUs are halted, the report
+//! written into those sectors with the disk driver alone (no file system,
+//! no lock waited for), and drawn.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -131,17 +132,20 @@ pub fn after_disks() -> bool {
     found
 }
 
-/// This build's symbols from `EFI\OTW\KERNEL.SYM`, if they are its own.
+/// This build's symbols: `EFI\OTW\KERNEL.SYM`, or after an update the
+/// staged or previous kernel's file (`STAGED.SYM`, `PREVIOUS.SYM`), the
+/// one whose timestamp is this image's.
 fn load_symbols(esp: &otw_vm::fat32::Fat32FileSystem) {
     let Some(image) = image() else { return };
-    let Some(symbols) = esp.read_file("EFI/OTW/KERNEL.SYM").ok().and_then(|bytes| Symbols::parse(core::str::from_utf8(&bytes).ok()?)) else {
-        log!("OTW kernel: no symbol file: the crash screen gives addresses only");
+    let mut found = 0;
+    let files = otw_vm::update::boot::SYMBOL_FILES.iter().filter_map(|path| esp.read_file(path).ok()).inspect(|_| found += 1);
+    let Some(symbols) = Symbols::own(image.timestamp, files) else {
+        match found {
+            0 => log!("OTW kernel: no symbol file: the crash screen gives addresses only"),
+            _ => log!("OTW kernel: the symbol files are other builds' (this is {:08x}): not used", image.timestamp),
+        }
         return;
     };
-    if symbols.timestamp != image.timestamp {
-        log!("OTW kernel: the symbol file is another build's ({:08x}, this is {:08x}): not used", symbols.timestamp, image.timestamp);
-        return;
-    }
     log!("OTW kernel: {} function names for the crash screen", symbols.entries.len());
     *SYMBOLS.lock() = Some(symbols);
 }

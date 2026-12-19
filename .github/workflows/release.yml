@@ -16,10 +16,12 @@
 #   otw-<tag>.img.xz (+ .sha256) for x86_64 and
 #   otw-<tag>-aarch64.img.xz (+ .sha256) for ARM64;
 # - each part OTW updates, as its own file:
-#   - x86_64: otw-kernel.efi (EFI\BOOT\BOOTX64.EFI) and the App Center's
+#   - x86_64: otw-kernel.efi (EFI\BOOT\BOOTX64.EFI), its symbol file
+#     otw-kernel.sym (EFI\OTW\KERNEL.SYM) and the App Center's
 #     programs (app-center.exe, app-center-gui.exe, otw-update.exe,
 #     libunwind.dll);
-#   - ARM64: otw-kernel-aarch64.efi (EFI\BOOT\BOOTAA64.EFI) and the ARM64
+#   - ARM64: otw-kernel-aarch64.efi (EFI\BOOT\BOOTAA64.EFI), its symbol
+#     file otw-kernel-aarch64.sym and the ARM64
 #     App Center's programs (app-center-aarch64.exe, app-center-gui-aarch64.exe,
 #     otw-update-aarch64.exe, libunwind-aarch64.dll);
 # - the signed update manifests and their Ed25519 signatures:
@@ -27,6 +29,11 @@
 #   for ARM64, made by scripts/make-update-manifest.py with the private key in
 #   the OTW_UPDATE_SIGNING_KEY secret (PEM). OTW checks them against the
 #   public key in the kernel (crates/otw-fs/src/update/mod.rs) before installing anything.
+#
+# The symbol files (the kernels' function names, from the linker's maps, by
+# `otw-disk symbols`) go with the kernel in its update (#486), and stay with
+# the release: `otw-disk crash-stack otw-kernel.sym 'OTW1|...'` names the
+# stack of a crash report that has bare addresses.
 #
 # Run by hand (workflow_dispatch), it keeps them as a workflow artifact
 # instead (signed only if the secret is there).
@@ -132,6 +139,11 @@ jobs:
           cp "$apps_x64"/app-center.exe "$apps_x64"/app-center-gui.exe "$apps_x64"/otw-update.exe "$apps_x64"/libunwind.dll dist/
 
           cp baremetal/target/aarch64-unknown-uefi/release/otw-kernel.efi dist/otw-kernel-aarch64.efi
+          # Each kernel's symbol file, from the map its link wrote (the
+          # newest; make-update-manifest.py checks it is that kernel's).
+          newest_map() { find "$1" -name otw_kernel.map -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-; }
+          target/debug/otw-disk symbols "$(newest_map baremetal/target/x86_64-otw-uefi/release)" dist/otw-kernel.sym
+          target/debug/otw-disk symbols "$(newest_map baremetal/target/aarch64-unknown-uefi/release)" dist/otw-kernel-aarch64.sym
           apps_aa64=apps/app-center/target/aarch64-pc-windows-gnullvm/release
           cp "$apps_aa64/app-center.exe" dist/app-center-aarch64.exe
           cp "$apps_aa64/app-center-gui.exe" dist/app-center-gui-aarch64.exe
@@ -173,7 +185,7 @@ jobs:
             --manifest-name otw-update.json \
             --notes-file "$notes" \
             --notes-url "https://github.com/${{ github.repository }}/releases/tag/$tag" \
-            --part kernel OTW "${{ steps.version.outputs.version }}" dist/otw-kernel.efi \
+            --part kernel OTW "${{ steps.version.outputs.version }}" dist/otw-kernel.efi dist/otw-kernel.sym \
             --part app-center "App Center" "${{ steps.version.outputs.app_center }}" \
               dist/app-center.exe dist/app-center-gui.exe dist/otw-update.exe dist/libunwind.dll
 
@@ -182,7 +194,7 @@ jobs:
             --manifest-name otw-update-aarch64.json \
             --notes-file "$notes" \
             --notes-url "https://github.com/${{ github.repository }}/releases/tag/$tag" \
-            --part kernel OTW "${{ steps.version.outputs.version }}" dist/otw-kernel-aarch64.efi \
+            --part kernel OTW "${{ steps.version.outputs.version }}" dist/otw-kernel-aarch64.efi dist/otw-kernel-aarch64.sym \
             --part app-center "App Center" "${{ steps.version.outputs.app_center }}" \
               dist/app-center-aarch64.exe:app-center.exe \
               dist/app-center-gui-aarch64.exe:app-center-gui.exe \

@@ -7,15 +7,19 @@
 //!    its signature and SHA-256 checked, is written as `EFI\OTW\STAGED.NEW`,
 //!    read back and checked, renamed `STAGED.EFI`; then its marker
 //!    `STAGED.TXT` (version, size, SHA-256) is written. The marker is what
-//!    makes it staged: without it a `STAGED.EFI` is ignored.
+//!    makes it staged: without it a `STAGED.EFI` is ignored. The kernel's
+//!    symbol file, when the release has one (#486), is staged with it as
+//!    `STAGED.SYM`, its SHA-256 in the marker (`symbols=`).
 //! 2. **Tried** (the next start, before ExitBootServices): the installed
 //!    kernel counts the attempt in `TRIAL.TXT` *first*, then checks
 //!    `STAGED.EFI` against the marker and starts it (UEFI LoadImage and
 //!    StartImage), telling it it is on trial (its load options).
 //! 3. **Installed** (the new kernel, once its desktop is up): the old
-//!    `BOOTX64.EFI` is kept as `EFI\OTW\PREVIOUS.EFI`, the new one replaces
-//!    `BOOTX64.EFI`, "updated" is noted for the desktop (`NOTICE.TXT`) and
-//!    the staging is removed.
+//!    `BOOTX64.EFI` is kept as `EFI\OTW\PREVIOUS.EFI` (and its symbol file
+//!    `KERNEL.SYM`, when it is that kernel's, as `PREVIOUS.SYM`), the new
+//!    one replaces `BOOTX64.EFI` and its symbol file `KERNEL.SYM` (none
+//!    staged: `KERNEL.SYM` is removed), "updated" is noted for the desktop
+//!    (`NOTICE.TXT`) and the staging is removed.
 //! 4. **Rolled back**: when a start finds the attempts used up
 //!    ([`MAX_ATTEMPTS`]: the new kernel never reached its desktop, or could
 //!    not even be started), the installed kernel — which never stopped
@@ -29,6 +33,12 @@
 //! to them in one sector write, so a power cut leaves the old file or the
 //! new one, never neither (renaming over a file would remove the old
 //! name first). New files are written under a temporary name and renamed.
+//!
+//! A kernel and its symbol file are two files, so no write pairs them: the
+//! crash screen uses a symbol file only when its timestamp is the running
+//! image's (see [`pairs`]), and a cut between the two writes leaves at
+//! worst a kernel whose symbols are not used until [`finish`] puts them
+//! in place at the next start.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -59,6 +69,16 @@ const STAGED_NEW: &str = "EFI/OTW/STAGED.NEW";
 pub const MARKER: &str = "EFI/OTW/STAGED.TXT";
 pub const TRIAL: &str = "EFI/OTW/TRIAL.TXT";
 pub const PREVIOUS: &str = "EFI/OTW/PREVIOUS.EFI";
+/// The installed kernel's symbol file (function names for the crash
+/// screen, `otw_vm::kernel::crash::Symbols`).
+pub const KERNEL_SYM: &str = "EFI/OTW/KERNEL.SYM";
+/// `PREVIOUS.EFI`'s symbol file.
+pub const PREVIOUS_SYM: &str = "EFI/OTW/PREVIOUS.SYM";
+/// The staged kernel's symbol file.
+pub const STAGED_SYM: &str = "EFI/OTW/STAGED.SYM";
+/// Every place a kernel's symbol file may be: the crash screen takes the
+/// one whose timestamp is the running image's.
+pub const SYMBOL_FILES: [&str; 3] = [KERNEL_SYM, STAGED_SYM, PREVIOUS_SYM];
 pub const REFUSED: &str = "EFI/OTW/REFUSED.TXT";
 pub const NOTICE: &str = "EFI/OTW/NOTICE.TXT";
 /// The same paths as the firmware names them.
@@ -108,27 +128,69 @@ impl Files for crate::fat32::Fat32FileSystem {
     }
 }
 
-/// `STAGED.TXT`: the kernel waiting in `STAGED.EFI`.
+/// The COFF TimeDateStamp of PE image `image` (what a symbol file names
+/// as its build).
+pub fn pe_timestamp(image: &[u8]) -> Option<u32> {
+    let at = u32::from_le_bytes(image.get(0x3C..0x40)?.try_into().ok()?) as usize;
+    if image.get(..2)? != b"MZ" || image.get(at..at.checked_add(4)?)? != b"PE\0\0" {
+        return None;
+    }
+    Some(u32::from_le_bytes(image.get(at + 8..at + 12)?.try_into().ok()?))
+}
+
+/// The build a symbol file is for: its first line, `OTW-SYMBOLS
+/// <timestamp, hex>`.
+pub fn symbols_timestamp(symbols: &[u8]) -> Option<u32> {
+    let first = symbols.split(|&b| b == b'\n').next()?;
+    let hex = core::str::from_utf8(first).ok()?.strip_prefix("OTW-SYMBOLS ")?.trim();
+    u32::from_str_radix(hex, 16).ok()
+}
+
+/// Whether `symbols` are kernel image `kernel`'s.
+pub fn pairs(kernel: &[u8], symbols: &[u8]) -> bool {
+    matches!((pe_timestamp(kernel), symbols_timestamp(symbols)), (Some(a), Some(b)) if a == b)
+}
+
+/// `STAGED.TXT`: the kernel waiting in `STAGED.EFI`, and the SHA-256 of
+/// its symbol file in `STAGED.SYM` when one is staged with it (written
+/// last: a kernel that reads markers in a 256-byte buffer, at boot, finds
+/// the kernel's fields first; one that does not know `symbols=` ignores
+/// it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Marker {
     pub version: String,
     pub size: u64,
     pub sha256: [u8; 32],
+    pub symbols: Option<[u8; 32]>,
 }
 
 impl Marker {
     pub fn of(version: &str, bytes: &[u8]) -> Self {
-        Self { version: version.into(), size: bytes.len() as u64, sha256: sha256::digest(bytes) }
+        Self { version: version.into(), size: bytes.len() as u64, sha256: sha256::digest(bytes), symbols: None }
     }
 
     pub fn text(&self) -> String {
-        format!("version={}\nsize={}\nsha256={}\n", self.version, self.size, sha256::hex(&self.sha256))
+        let mut text = format!("version={}\nsize={}\nsha256={}\n", self.version, self.size, sha256::hex(&self.sha256));
+        if let Some(symbols) = &self.symbols {
+            text.push_str(&format!("symbols={}\n", sha256::hex(symbols)));
+        }
+        text
     }
 
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let marker = MarkerRef::parse(bytes)?;
         Version::parse(marker.version)?;
-        Some(Self { version: marker.version.into(), size: marker.size, sha256: marker.sha256 })
+        let symbols = core::str::from_utf8(bytes)
+            .ok()?
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("symbols=").map(str::trim))
+            .and_then(sha256::from_hex::<32>);
+        Some(Self { version: marker.version.into(), size: marker.size, sha256: marker.sha256, symbols })
+    }
+
+    /// Whether `bytes` are the staged symbol file.
+    pub fn symbols_match(&self, bytes: &[u8]) -> bool {
+        self.symbols == Some(sha256::digest(bytes))
     }
 
     /// Whether `bytes` are the staged kernel.
@@ -220,20 +282,40 @@ pub fn staged(files: &dyn Files) -> Option<Marker> {
 /// Stage `kernel` (checked already: the release's signed SHA-256) as
 /// version `version`, for the next start.
 pub fn stage(files: &dyn Files, kernel: &[u8], version: &str) -> Result<(), String> {
+    stage_with_symbols(files, kernel, None, version).map(|_| ())
+}
+
+/// Stage `kernel` and its symbol file `symbols` (both checked already
+/// against the release's signed SHA-256s). A symbol file that is not this
+/// kernel's ([`pairs`]) is left out. Returns whether the symbol file was
+/// staged.
+pub fn stage_with_symbols(files: &dyn Files, kernel: &[u8], symbols: Option<&[u8]>, version: &str) -> Result<bool, String> {
     files.make_dir(DIR);
     // An earlier staging is void before any of it is replaced.
     files.remove(MARKER)?;
     files.remove(TRIAL)?;
     files.remove(STAGED_NEW)?;
+    files.remove(STAGED_SYM)?;
     files.write(STAGED_NEW, kernel)?;
-    let marker = Marker::of(version, kernel);
+    let mut marker = Marker::of(version, kernel);
     if !files.read(STAGED_NEW).is_some_and(|written| marker.matches(&written)) {
         let _ = files.remove(STAGED_NEW);
         return Err(String::from("the new kernel did not read back as written"));
     }
     files.remove(STAGED)?;
     files.rename(STAGED_NEW, STAGED)?;
-    files.write(MARKER, marker.text().as_bytes())
+    // The symbols are a help, not the update: a symbol file that cannot
+    // be staged leaves the kernel staged without it.
+    if let Some(symbols) = symbols.filter(|s| pairs(kernel, s)) {
+        let digest = sha256::digest(symbols);
+        if files.write(STAGED_SYM, symbols).is_ok() && files.read(STAGED_SYM).is_some_and(|w| sha256::digest(&w) == digest) {
+            marker.symbols = Some(digest);
+        } else {
+            let _ = files.remove(STAGED_SYM);
+        }
+    }
+    files.write(MARKER, marker.text().as_bytes())?;
+    Ok(marker.symbols.is_some())
 }
 
 /// Remove the staging (marker first: then nothing is staged).
@@ -241,7 +323,41 @@ pub fn clean_up(files: &dyn Files) -> Result<(), String> {
     files.remove(MARKER)?;
     files.remove(TRIAL)?;
     files.remove(STAGED)?;
-    files.remove(STAGED_NEW)
+    files.remove(STAGED_NEW)?;
+    files.remove(STAGED_SYM)
+}
+
+/// The staged symbol file, if the marker names one and it is the one
+/// staged, and it is the staged kernel `kernel`'s.
+fn staged_symbols(files: &dyn Files, marker: &Marker, kernel: &[u8]) -> Option<Vec<u8>> {
+    files.read(STAGED_SYM).filter(|s| marker.symbols_match(s) && pairs(kernel, s))
+}
+
+/// Make `KERNEL.SYM` the installed kernel `kernel`'s symbol file: the
+/// staged one, or none (an update without one: the old `KERNEL.SYM` is
+/// another kernel's).
+fn install_symbols(files: &dyn Files, symbols: Option<&[u8]>) -> Result<(), String> {
+    match symbols {
+        Some(symbols) => files.write(KERNEL_SYM, symbols),
+        None => files.remove(KERNEL_SYM),
+    }
+}
+
+/// A start of the installed kernel (version `own`) found the staging
+/// left over: an update to it was interrupted after `BOOTX64.EFI` was
+/// replaced. Put its symbol file in place if that was not done, then
+/// remove the staging.
+pub fn finish(files: &dyn Files, own: &str) -> Result<(), String> {
+    if let Some(marker) = staged(files).filter(|m| m.version == own) {
+        if let Some(installed) = files.read(BOOT_FILE).filter(|k| marker.matches(k)) {
+            let symbols = staged_symbols(files, &marker, &installed);
+            let current = files.read(KERNEL_SYM);
+            if current.as_deref() != symbols.as_deref() {
+                install_symbols(files, symbols.as_deref())?;
+            }
+        }
+    }
+    clean_up(files)
 }
 
 /// The versions refused (they failed to start).
@@ -274,15 +390,23 @@ pub fn install(files: &dyn Files, own: &str) -> Result<(), String> {
         return Err(format!("the staged kernel is {}, this is {own}", marker.version));
     }
     let new = files.read(STAGED).filter(|bytes| marker.matches(bytes)).ok_or("the staged kernel is not the one checked")?;
+    let symbols = staged_symbols(files, &marker, &new);
     if let Some(old) = files.read(BOOT_FILE) {
         if !marker.matches(&old) {
             files.write(PREVIOUS, &old)?;
+            // The old kernel's names go with it; a KERNEL.SYM of yet
+            // another kernel goes nowhere.
+            match files.read(KERNEL_SYM).filter(|s| pairs(&old, s)) {
+                Some(old_symbols) => files.write(PREVIOUS_SYM, &old_symbols)?,
+                None => files.remove(PREVIOUS_SYM)?,
+            }
         }
     }
     files.write(BOOT_FILE, &new)?;
     if !files.read(BOOT_FILE).is_some_and(|written| marker.matches(&written)) {
         return Err(String::from("the new kernel did not read back as written"));
     }
+    install_symbols(files, symbols.as_deref())?;
     files.write(NOTICE, Notice::Updated(own.into()).text().as_bytes())?;
     clean_up(files)
 }
@@ -537,6 +661,185 @@ pub(crate) mod tests {
         assert_eq!(staged(&fs), None);
         assert!(fs.read_file(STAGED).is_err() && fs.read_file(TRIAL).is_err());
         assert_eq!(Notice::take(&fs, "0.2.0"), Some(Notice::Updated("0.2.0".into())));
+    }
+
+    /// A PE image of build `timestamp` (what [`pe_timestamp`] reads), and
+    /// `tag` to tell images apart.
+    fn kernel(timestamp: u32, tag: &[u8]) -> Vec<u8> {
+        let mut image = vec![0u8; 0x60];
+        image[..2].copy_from_slice(b"MZ");
+        image[0x3C..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        image[0x40..0x44].copy_from_slice(b"PE\0\0");
+        image[0x48..0x4C].copy_from_slice(&timestamp.to_le_bytes());
+        image.extend_from_slice(tag);
+        image
+    }
+
+    /// A symbol file of build `timestamp`.
+    fn symbols(timestamp: u32) -> Vec<u8> {
+        format!("OTW-SYMBOLS {timestamp:08x}\n1000 efi_main\n2000 otw_baremetal::fatal\n").into_bytes()
+    }
+
+    #[test]
+    fn a_symbol_file_pairs_with_the_kernel_of_its_timestamp() {
+        let k = kernel(0x12CE_A600, b"k");
+        assert_eq!(pe_timestamp(&k), Some(0x12CE_A600));
+        assert_eq!(symbols_timestamp(&symbols(0x12CE_A600)), Some(0x12CE_A600));
+        assert!(pairs(&k, &symbols(0x12CE_A600)));
+        assert!(!pairs(&k, &symbols(0x12CE_A601)));
+        assert!(!pairs(OLD, &symbols(0)), "not a PE image");
+        assert!(!pairs(&k, b"not a symbol file"));
+        assert_eq!(pe_timestamp(b"MZ"), None);
+        let mut bad = k.clone();
+        bad[0x40] = b'X';
+        assert_eq!(pe_timestamp(&bad), None);
+    }
+
+    #[test]
+    fn a_marker_names_the_staged_symbols_after_the_kernel_s_fields() {
+        let new = kernel(2, b"new");
+        let mut marker = Marker::of("10.100.1000-rc.10.dev.15", &new);
+        marker.symbols = Some(sha256::digest(&symbols(2)));
+        let text = marker.text();
+        assert_eq!(Marker::parse(text.as_bytes()), Some(marker.clone()));
+        assert!(marker.symbols_match(&symbols(2)) && !marker.symbols_match(&symbols(3)));
+        // The boot path reads markers in 256 bytes, without allocating: the
+        // kernel's fields come first and all of it fits.
+        assert!(text.len() <= 256, "{}", text.len());
+        assert!(text.find("symbols=").unwrap() > text.find("sha256=").unwrap());
+        let borrowed = MarkerRef::parse(text.as_bytes()).unwrap();
+        assert!(borrowed.matches(&new));
+        // A marker an older OTW wrote has no symbols.
+        let old_style = Marker::of("0.2.0", &new).text();
+        assert!(!old_style.contains("symbols="));
+        assert_eq!(Marker::parse(old_style.as_bytes()).unwrap().symbols, None);
+    }
+
+    #[test]
+    fn staging_keeps_the_kernel_s_symbols_beside_it() {
+        let new = kernel(2, b"new");
+        let esp = Memory::with(&[(BOOT_FILE, &kernel(1, b"old")), (STAGED_SYM, b"an earlier staging's")]);
+        assert_eq!(stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0"), Ok(true));
+        assert_eq!(esp.get(STAGED_SYM), Some(symbols(2)));
+        assert!(staged(&esp).unwrap().symbols_match(&symbols(2)));
+        // Another build's symbol file is left out; the kernel is staged.
+        assert_eq!(stage_with_symbols(&esp, &new, Some(&symbols(9)), "0.2.0"), Ok(false));
+        assert!(!esp.has(STAGED_SYM));
+        assert_eq!(staged(&esp).unwrap().symbols, None);
+        assert_eq!(esp.get(STAGED), Some(new.clone()));
+        // A symbol file that cannot be written: the kernel is staged without it.
+        let esp = Memory { fail_writes_to: Some(STAGED_SYM), ..Memory::with(&[(BOOT_FILE, &kernel(1, b"old"))]) };
+        assert_eq!(stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0"), Ok(false));
+        assert_eq!(staged(&esp).unwrap().symbols, None);
+        // Cleaning up takes the staged symbols too.
+        let esp = Memory::with(&[(BOOT_FILE, &kernel(1, b"old"))]);
+        stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0").unwrap();
+        clean_up(&esp).unwrap();
+        assert!(!esp.has(STAGED_SYM) && !esp.has(MARKER));
+    }
+
+    #[test]
+    fn installing_moves_each_kernel_s_symbols_with_it() {
+        let (old, new) = (kernel(1, b"old"), kernel(2, b"new"));
+        let esp = Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1)), (PREVIOUS_SYM, &symbols(0))]);
+        stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0").unwrap();
+        install(&esp, "0.2.0").unwrap();
+        assert_eq!(esp.get(BOOT_FILE), Some(new.clone()));
+        assert_eq!(esp.get(KERNEL_SYM), Some(symbols(2)));
+        assert_eq!(esp.get(PREVIOUS), Some(old.clone()));
+        assert_eq!(esp.get(PREVIOUS_SYM), Some(symbols(1)), "the previous kernel keeps its own names");
+        assert!(!esp.has(STAGED_SYM));
+    }
+
+    #[test]
+    fn an_update_without_symbols_leaves_no_other_kernel_s_symbols_as_its_own() {
+        // A release from before #486, or staged by an OTW from before it.
+        let (old, new) = (kernel(1, b"old"), kernel(2, b"new"));
+        let esp = Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1))]);
+        stage(&esp, &new, "0.2.0").unwrap();
+        assert_eq!(staged(&esp).unwrap().symbols, None);
+        install(&esp, "0.2.0").unwrap();
+        assert_eq!(esp.get(BOOT_FILE), Some(new.clone()));
+        assert!(!esp.has(KERNEL_SYM), "the old kernel's names are not the new one's");
+        assert_eq!(esp.get(PREVIOUS_SYM), Some(symbols(1)));
+        // A KERNEL.SYM that was not even the old kernel's goes nowhere.
+        let esp = Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(7)), (PREVIOUS_SYM, &symbols(0))]);
+        stage(&esp, &new, "0.2.0").unwrap();
+        install(&esp, "0.2.0").unwrap();
+        assert!(!esp.has(KERNEL_SYM) && !esp.has(PREVIOUS_SYM));
+    }
+
+    #[test]
+    fn a_changed_staged_symbol_file_is_not_installed() {
+        let (old, new) = (kernel(1, b"old"), kernel(2, b"new"));
+        let esp = Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1))]);
+        stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0").unwrap();
+        // Same build, other names: not the file checked against the release.
+        esp.files.borrow_mut().insert(STAGED_SYM.into(), b"OTW-SYMBOLS 00000002\n1000 evil\n".to_vec());
+        install(&esp, "0.2.0").unwrap();
+        assert_eq!(esp.get(BOOT_FILE), Some(new.clone()), "the kernel is still installed");
+        assert!(!esp.has(KERNEL_SYM));
+    }
+
+    #[test]
+    fn a_cut_between_the_kernel_and_its_symbols_is_finished_at_the_next_start() {
+        let (old, new) = (kernel(1, b"old"), kernel(2, b"new"));
+        let esp = Memory { fail_writes_to: Some(KERNEL_SYM), ..Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1))]) };
+        stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0").unwrap();
+        // The power goes after BOOTX64.EFI was written.
+        assert!(install(&esp, "0.2.0").is_err());
+        assert_eq!(esp.get(BOOT_FILE), Some(new.clone()));
+        // The kernel and the symbol file left are not a pair: not used.
+        assert!(!pairs(&new, &esp.get(KERNEL_SYM).unwrap()));
+        // The next start is the new kernel's, the staging still there.
+        assert_eq!(decide("0.2.0", false, staged(&esp).as_ref().map(|m| m.version.as_str()), 1), Decision::CleanUp);
+        let esp = Memory { fail_writes_to: None, files: esp.files };
+        finish(&esp, "0.2.0").unwrap();
+        assert_eq!(esp.get(KERNEL_SYM), Some(symbols(2)));
+        assert_eq!(esp.get(PREVIOUS_SYM), Some(symbols(1)));
+        assert!(!esp.has(STAGED_SYM) && !esp.has(MARKER) && !esp.has(STAGED));
+        // Finishing again, or with nothing staged, changes nothing.
+        finish(&esp, "0.2.0").unwrap();
+        assert_eq!(esp.get(KERNEL_SYM), Some(symbols(2)));
+    }
+
+    #[test]
+    fn finishing_another_version_s_staging_only_cleans_up() {
+        let (old, new) = (kernel(1, b"old"), kernel(2, b"new"));
+        let esp = Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1))]);
+        stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0").unwrap();
+        finish(&esp, "0.1.0").unwrap();
+        assert_eq!(esp.get(KERNEL_SYM), Some(symbols(1)));
+        assert!(!esp.has(STAGED_SYM) && !esp.has(MARKER));
+    }
+
+    #[test]
+    fn rolling_back_takes_the_staged_symbols_and_keeps_the_installed_ones() {
+        let (old, new) = (kernel(1, b"old"), kernel(2, b"new"));
+        let esp = Memory::with(&[(BOOT_FILE, &old), (KERNEL_SYM, &symbols(1))]);
+        stage_with_symbols(&esp, &new, Some(&symbols(2)), "0.2.0").unwrap();
+        roll_back(&esp, "0.2.0").unwrap();
+        assert_eq!(esp.get(KERNEL_SYM), Some(symbols(1)));
+        assert!(!esp.has(STAGED_SYM));
+    }
+
+    #[test]
+    fn the_whole_cycle_with_symbols_on_fat32() {
+        let fs = crate::fat32::Fat32FileSystem::from_volume(std::sync::Arc::new(crate::fat32::MemoryVolume::new(crate::fat32::tests::test_image()))).unwrap();
+        let (old, new) = (kernel(1, b"old"), kernel(2, b"new"));
+        fs.create_dir("EFI").unwrap();
+        fs.create_dir("EFI/BOOT").unwrap();
+        fs.create_dir("EFI/OTW").unwrap();
+        fs.write_file(BOOT_FILE, &old).unwrap();
+        fs.write_file(KERNEL_SYM, &symbols(1)).unwrap();
+        assert_eq!(stage_with_symbols(&fs, &new, Some(&symbols(2)), "0.2.0"), Ok(true));
+        fs.write_file(TRIAL, &attempts_text(1)).unwrap();
+        install(&fs, "0.2.0").unwrap();
+        assert_eq!(fs.read_file(BOOT_FILE).unwrap(), new);
+        assert_eq!(fs.read_file(KERNEL_SYM).unwrap(), symbols(2));
+        assert_eq!(fs.read_file(PREVIOUS).unwrap(), old);
+        assert_eq!(fs.read_file(PREVIOUS_SYM).unwrap(), symbols(1));
+        assert!(fs.read_file(STAGED_SYM).is_err());
     }
 
     #[test]

@@ -146,3 +146,59 @@ fn the_generator_refuses_unsafe_names() {
         assert!(!status.status.success(), "{release} {version}");
     }
 }
+
+/// A kernel image of build `timestamp` (the PE header the script reads).
+fn pe_kernel(timestamp: u32) -> Vec<u8> {
+    let mut image = vec![0u8; 0x60];
+    image[..2].copy_from_slice(b"MZ");
+    image[0x3C..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+    image[0x40..0x44].copy_from_slice(b"PE\0\0");
+    image[0x48..0x4C].copy_from_slice(&timestamp.to_le_bytes());
+    image.extend_from_slice(&[0x4D; 1000]);
+    image
+}
+
+#[test]
+fn the_kernel_part_carries_its_own_symbol_file_after_the_kernel() {
+    if !have("openssl") || !have("python3") {
+        eprintln!("skipping: openssl or python3 missing");
+        return;
+    }
+    let dir = Temp(test_dir::TestDir::new("release-sym"));
+    let assets = dir.0.join("dist");
+    std::fs::create_dir_all(&assets).unwrap();
+    let (key, public) = key_pair(&dir.0);
+    let kernel = pe_kernel(0x6000_0001);
+    let symbols = b"OTW-SYMBOLS 60000001\n1000 efi_main\n".to_vec();
+    std::fs::write(assets.join("otw-kernel.efi"), &kernel).unwrap();
+    std::fs::write(assets.join("otw-kernel.sym"), &symbols).unwrap();
+    std::fs::write(assets.join("other.sym"), b"OTW-SYMBOLS 5fffffff\n1000 efi_main\n").unwrap();
+    std::fs::write(assets.join("broken.sym"), b"not symbols").unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/make-update-manifest.py");
+    let make = |files: &[&str]| {
+        let mut command = Command::new("python3");
+        command.arg("-I").arg(&script).args(["--release", "v0.2.0", "--out"]).arg(&assets).arg("--key").arg(&key).args(["--part", "kernel", "OTW", "0.2.0"]);
+        for file in files {
+            command.arg(assets.join(file));
+        }
+        command.output().unwrap()
+    };
+    let made = make(&["otw-kernel.efi", "otw-kernel.sym"]);
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let json = std::fs::read(assets.join("otw-update.json")).unwrap();
+    let signature = std::fs::read(assets.join("otw-update.json.sig")).unwrap();
+    let found = manifest::verify(&json, &signature, &public).expect("the verifier accepts it");
+    // The signature covers the symbol file through its SHA-256; the kernel
+    // stays first, the file an OTW from before #486 stages.
+    let files = &found.parts[0].files;
+    assert_eq!(files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["otw-kernel.efi", "otw-kernel.sym"]);
+    assert!(files[0].check(&kernel).is_ok());
+    assert!(files[1].check(&symbols).is_ok());
+    assert!(files[1].check(b"OTW-SYMBOLS 60000001\n1000 evil\n").is_err());
+    // Another build's symbol file, one that is none, or the symbols first:
+    // no manifest.
+    for wrong in [&["otw-kernel.efi", "other.sym"][..], &["otw-kernel.efi", "broken.sym"], &["otw-kernel.sym", "otw-kernel.efi"]] {
+        let made = make(wrong);
+        assert!(!made.status.success(), "{wrong:?}");
+    }
+}

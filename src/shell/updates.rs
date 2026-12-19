@@ -534,7 +534,7 @@ impl Updates {
         let mut app_center = None;
         for (part, files) in checked {
             match part.id.as_str() {
-                KERNEL => match self.stage_kernel(volume, host, &part, &files[0].1) {
+                KERNEL => match self.stage_kernel(volume, host, &part, &files) {
                     Ok(()) => {
                         done.push(part.id.clone());
                         staged = Some(part.version.clone());
@@ -564,9 +564,18 @@ impl Updates {
         vec![Event::Toast(toast)]
     }
 
-    fn stage_kernel(&mut self, volume: &Volume, host: &dyn Host, part: &Part, data: &[u8]) -> Result<(), String> {
+    /// Stage the kernel part's files (checked): the kernel, and its symbol
+    /// file (`*.sym`, #486) when the release has one. The kernel comes
+    /// first in the part: an OTW from before #486 stages the first file.
+    fn stage_kernel(&mut self, volume: &Volume, host: &dyn Host, part: &Part, files: &[(String, Vec<u8>)]) -> Result<(), String> {
         let esp = host.esp().ok_or("the EFI system partition was not found")?;
-        boot::stage(&esp, data, &part.version)?;
+        let is_symbols = |name: &str| name.to_ascii_lowercase().ends_with(".sym");
+        let kernel = files.iter().find(|(name, _)| !is_symbols(name)).ok_or("the release has no kernel")?;
+        let symbols = files.iter().find(|(name, _)| is_symbols(name));
+        let staged_symbols = boot::stage_with_symbols(&esp, &kernel.1, symbols.map(|(_, data)| data.as_slice()), &part.version)?;
+        if let (Some((name, _)), false) = (symbols, staged_symbols) {
+            eprintln!("[updates] {name} is not the symbol file of OTW {}'s kernel: the kernel is staged without it", part.version);
+        }
         self.staged = Some(part.version.clone());
         // What is new, for the desktop after the restart.
         if let Some(found) = &self.manifest {
@@ -1178,6 +1187,75 @@ mod tests {
         // Looking again does not offer the staged kernel.
         s.check_now();
         assert!(s.updates.offers.is_empty());
+    }
+
+    /// A kernel image of build `timestamp` (a PE header is all staging reads).
+    fn pe_kernel(timestamp: u32) -> Vec<u8> {
+        let mut image = vec![0u8; 0x60];
+        image[..2].copy_from_slice(b"MZ");
+        image[0x3C..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        image[0x40..0x44].copy_from_slice(b"PE\0\0");
+        image[0x48..0x4C].copy_from_slice(&timestamp.to_le_bytes());
+        image.extend_from_slice(b"OTW kernel 0.9.0");
+        image
+    }
+
+    fn symbol_file(timestamp: u32) -> Vec<u8> {
+        format!("OTW-SYMBOLS {timestamp:08x}\n1000 efi_main\n").into_bytes()
+    }
+
+    #[test]
+    fn the_kernel_s_symbol_file_is_staged_with_it() {
+        let mut s = setup("install-sym");
+        let (kernel, symbols) = (pe_kernel(0x6000_0001), symbol_file(0x6000_0001));
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", &kernel), ("otw-kernel.sym", &symbols)])], true);
+        s.check_now();
+        assert_eq!(titles(&s.install()), ["Restart to finish installing OTW 0.9.0"]);
+        let marker = boot::staged(&s.fake.esp).unwrap();
+        assert!(marker.matches(&kernel));
+        assert!(marker.symbols_match(&symbols));
+        assert_eq!(s.fake.esp.read_file(boot::STAGED_SYM).unwrap(), symbols);
+        assert!(!s.volume().exists(&join(&dir(), "otw-kernel.sym")), "the download is cleared");
+    }
+
+    #[test]
+    fn a_tampered_symbol_file_refuses_the_update() {
+        let mut s = setup("install-sym-tampered");
+        let (kernel, symbols) = (pe_kernel(0x6000_0001), symbol_file(0x6000_0001));
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", &kernel), ("otw-kernel.sym", &symbols)])], true);
+        s.check_now();
+        let url = releases::file_url(releases::base_url(), "v0.9.0", "otw-kernel.sym");
+        s.fake.served.borrow_mut().insert(url, symbol_file(0x6000_0002));
+        assert!(s.install().is_empty());
+        assert!(s.updates.message.as_deref().unwrap().contains("otw-kernel.sym"));
+        assert_eq!(boot::staged(&s.fake.esp), None);
+        assert!(s.fake.esp.read_file(boot::STAGED_SYM).is_err());
+    }
+
+    #[test]
+    fn a_signed_symbol_file_of_another_build_is_left_out() {
+        let mut s = setup("install-sym-other");
+        let (kernel, symbols) = (pe_kernel(0x6000_0001), symbol_file(0x5000_0000));
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", &kernel), ("otw-kernel.sym", &symbols)])], true);
+        s.check_now();
+        assert_eq!(titles(&s.install()), ["Restart to finish installing OTW 0.9.0"]);
+        let marker = boot::staged(&s.fake.esp).unwrap();
+        assert!(marker.matches(&kernel));
+        assert_eq!(marker.symbols, None);
+        assert!(s.fake.esp.read_file(boot::STAGED_SYM).is_err());
+    }
+
+    #[test]
+    fn a_release_without_a_symbol_file_still_installs() {
+        // Releases from before #486.
+        let mut s = setup("install-nosym");
+        let kernel = pe_kernel(0x6000_0001);
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", &kernel)])], true);
+        s.check_now();
+        assert_eq!(titles(&s.install()), ["Restart to finish installing OTW 0.9.0"]);
+        let marker = boot::staged(&s.fake.esp).unwrap();
+        assert!(marker.matches(&kernel));
+        assert_eq!(marker.symbols, None);
     }
 
     #[test]
