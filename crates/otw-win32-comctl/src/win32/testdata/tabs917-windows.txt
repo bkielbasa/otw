@@ -1,0 +1,1016 @@
+tabs917: Windows 6.2.9200, SM_CXHSCROLL 17, SM_CXVSCROLL 17, SM_CYHSCROLL 17, SM_CXEDGE 2, SM_CXBORDER 1
+an unmirrored window at 100,100, 400 x 300
+  the tab control
+   TCS_FIXEDWIDTH tabs 50 x 20 in a control 220 x 28, one more at a time:
+    1 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22; no up-down
+    2 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22; no up-down
+    3 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    4 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22; no up-down
+    5 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22 202,2..252,22; up-down shown at 180,0..220,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    6 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22 202,2..252,22 252,2..302,22; up-down shown at 180,0..220,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 10:0,4 45:0,6 52:1,6 60:1,4 95:1,6 102:2,6 110:2,4 145:2,6 152:3,6 160:3,4 195:3,6 202:4,6 210:4,4
+    TCM_HITTEST along x at y 1 (item, flags): 0:-1,1
+    TCM_HITTEST along x at y 23 (item, flags): 0:-1,1
+   the last deleted, one at a time:
+    5 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22 202,2..252,22; up-down shown at 180,0..220,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    4 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22; up-down hidden at 180,0..220,20 style 40000040 ex 00000000 id 1 range 0..2 position 0
+    3 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 180,0..220,20 style 40000040 ex 00000000 id 1 range 0..2 position 0
+   3 tabs 50 wide (their end at 152), a new control's width changing:
+    158 wide: client 158 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    157 wide: client 157 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    156 wide: client 156 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    155 wide: client 155 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    154 wide: client 154 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    153 wide: client 153 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    152 wide: client 152 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 112,0..152,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    151 wide: client 151 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 111,0..151,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    150 wide: client 150 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 110,0..150,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    149 wide: client 149 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 109,0..149,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    148 wide: client 148 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 108,0..148,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    147 wide: client 147 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 107,0..147,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    146 wide: client 146 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 106,0..146,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    back to 147 wide: client 147 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 107,0..147,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    back to 148 wide: client 148 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 108,0..148,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    back to 149 wide: client 149 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 109,0..149,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    back to 150 wide: client 150 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 110,0..150,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    back to 151 wide: client 151 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 111,0..151,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    back to 152 wide: client 152 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 112,0..152,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    back to 153 wide: client 153 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00000000 id 1 range 0..1 position 0
+    back to 154 wide: client 154 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00000000 id 1 range 0..1 position 0
+    back to 155 wide: client 155 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00000000 id 1 range 0..1 position 0
+    back to 156 wide: client 156 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00000000 id 1 range 0..1 position 0
+    back to 157 wide: client 157 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00000000 id 1 range 0..1 position 0
+    back to 158 wide: client 158 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00000000 id 1 range 0..1 position 0
+   new controls 28 high with 3 tabs 50 wide:
+    150 wide: client 150 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 110,0..150,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    151 wide: client 151 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 111,0..151,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    152 wide: client 152 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 112,0..152,20 style 50000040 ex 00000000 id 1 range 0..1 position 0
+    153 wide: client 153 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    154 wide: client 154 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+   which tab a selection scrolls to, six TCS_FIXEDWIDTH tabs 54 x 20:
+    200 wide, at first: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 1: client 200 x 28, selected 1, focus 1, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 2: client 200 x 28, selected 2, focus 2, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 1
+    200 wide, TCM_SETCURSEL 3: client 200 x 28, selected 3, focus 3, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 4: client 200 x 28, selected 4, focus 4, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 3
+    200 wide, TCM_SETCURSEL 5: client 200 x 28, selected 5, focus 5, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 4
+    200 wide, TCM_SETCURSEL 4: client 200 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 4
+    200 wide, TCM_SETCURSEL 3: client 200 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 3
+    200 wide, TCM_SETCURSEL 2: client 200 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 1: client 200 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 1
+    200 wide, TCM_SETCURSEL 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 5: client 200 x 28, selected 5, focus 5, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 4
+    200 wide, TCM_SETCURSEL 2: client 200 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 3: client 200 x 28, selected 3, focus 3, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 4: client 200 x 28, selected 4, focus 4, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 3
+    200 wide, from 0 a click at 155,12: client 200 x 28, selected 2, focus 2, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 1
+    200 wide, from 0 a click at 165,12: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    200 wide, End: client 200 x 28, selected 5, focus 5, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 4
+    200 wide, Left twice: client 200 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 3
+    250 wide, at first: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 1: client 250 x 28, selected 1, focus 1, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 2: client 250 x 28, selected 2, focus 2, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 3: client 250 x 28, selected 3, focus 3, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 1
+    250 wide, TCM_SETCURSEL 4: client 250 x 28, selected 4, focus 4, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 2
+    250 wide, TCM_SETCURSEL 5: client 250 x 28, selected 5, focus 5, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 4: client 250 x 28, selected 4, focus 4, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 3: client 250 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 2: client 250 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 2
+    250 wide, TCM_SETCURSEL 1: client 250 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 1
+    250 wide, TCM_SETCURSEL 0: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 5: client 250 x 28, selected 5, focus 5, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 2: client 250 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 2
+    250 wide, TCM_SETCURSEL 0: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 3: client 250 x 28, selected 3, focus 3, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 1
+    250 wide, TCM_SETCURSEL 0: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 4: client 250 x 28, selected 4, focus 4, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 2
+    250 wide, from 0 a click at 205,12: client 250 x 28, selected 3, focus 3, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 1
+    250 wide, from 0 a click at 215,12: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 0
+    250 wide, End: client 250 x 28, selected 5, focus 5, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 3
+    250 wide, Left twice: client 250 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00000000 id 1 range 0..3 position 3
+    300 wide, at first: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 1: client 300 x 28, selected 1, focus 1, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 2: client 300 x 28, selected 2, focus 2, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 3: client 300 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 4: client 300 x 28, selected 4, focus 4, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 1
+    300 wide, TCM_SETCURSEL 5: client 300 x 28, selected 5, focus 5, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 4: client 300 x 28, selected 4, focus 4, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 3: client 300 x 28, selected 3, focus 3, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 2: client 300 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 1: client 300 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 1
+    300 wide, TCM_SETCURSEL 0: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 5: client 300 x 28, selected 5, focus 5, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 2: client 300 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 0: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 3: client 300 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 0: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 4: client 300 x 28, selected 4, focus 4, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 1
+    300 wide, from 0 a click at 255,12: client 300 x 28, selected 4, focus 4, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 1
+    300 wide, from 0 a click at 265,12: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 0
+    300 wide, End: client 300 x 28, selected 5, focus 5, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    300 wide, Left twice: client 300 x 28, selected 3, focus 3, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+   the up-down's place, six TCS_FIXEDWIDTH tabs 54 wide:
+    control 120 x 28, item height 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    control 120 x 28, item height 16: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,18 56,2..110,18 110,2..164,18 164,2..218,18 218,2..272,18 272,2..326,18; up-down shown at 80,-4..120,16 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    control 120 x 28, item height 21: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    control 120 x 28, item height 30: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,32 56,2..110,32 110,2..164,32 164,2..218,32 218,2..272,32 272,2..326,32; up-down shown at 80,10..120,30 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    control 120 x 60, item height 30: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,2..56,32 56,2..110,32 110,2..164,32 164,2..218,32 218,2..272,32 272,2..326,32; up-down shown at 80,10..120,30 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    control 120 x 60, item height 40: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,2..56,42 56,2..110,42 110,2..164,42 164,2..218,42 218,2..272,42 272,2..326,42; up-down shown at 80,20..120,40 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    control 120 x 60, item height 0: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    control 200 x 28, item height 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 160,1..200,21 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    control 200 x 100, item height 12: client 200 x 100, selected 0, focus 0, rows 1; tabs 2,2..56,14 56,2..110,14 110,2..164,14 164,2..218,14 218,2..272,14 272,2..326,14; up-down shown at 160,-8..200,12 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    control 200 x 100, item height 60: client 200 x 100, selected 0, focus 0, rows 1; tabs 2,2..56,62 56,2..110,62 110,2..164,62 164,2..218,62 218,2..272,62 272,2..326,62; up-down shown at 160,40..200,60 style 50000040 ex 00000000 id 1 range 0..4 position 0
+    labels "Tab N" in the default font, 120 x 28: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    labels "Tab N", 380 x 28: WM_GETFONT a font, "Tab 0" is 36 x 16 by GetTextExtentPoint32W, the font 16 high
+    labels "Tab N" in the default font, 380 x 28: client 380 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; no up-down
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 44:0,6 56:1,6 63:1,4 98:1,6 110:2,6 117:2,4 152:2,6 164:3,6 171:3,4 206:3,6 218:4,6 225:4,4 260:4,6 272:5,6 279:5,4 314:5,6 326:-1,1
+    TCM_HITTEST along y at x 20 (item, flags): -1:-1,1 2:0,4 23:-1,1
+    TCM_HITTEST along y at x 70 (item, flags): -1:-1,1 2:1,4 23:-1,1
+    WS_BORDER and WS_EX_CLIENTEDGE, 120 x 40: client 114 x 34, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 74,1..114,21 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    TCS_MULTILINE, 120 x 60: client 120 x 60, selected 0, focus 0, rows 3; tabs 2,44..56,65 56,44..110,65 2,2..56,23 56,2..110,23 2,23..56,44 56,23..110,44; no up-down
+    TCS_BUTTONS, 120 x 28: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,0..56,24 59,0..113,24 116,0..170,24 173,0..227,24 230,0..284,24 287,0..341,24; no up-down
+    TCS_BOTTOM, 120 x 60: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,37..56,58 56,37..110,58 110,37..164,58 164,37..218,58 218,37..272,58 272,37..326,58; up-down shown at 80,39..120,59 style 50000040 ex 00000000 id 1 range 0..5 position 0
+   six TCS_FIXEDWIDTH tabs 54 x 20 in a control 120 x 28, the up-down's buttons:
+    at first: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 12:0,4 47:0,6 56:1,6 66:1,4 101:1,6 110:2,6
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta 1
+      the tab control: UDN_DELTAPOS position 0, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 1, delta 1
+      the tab control: UDN_DELTAPOS position 1, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 2 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 2 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 2, delta 1
+      the tab control: UDN_DELTAPOS position 2, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 3 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta 1
+      the tab control: UDN_DELTAPOS position 3, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 4
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta 1
+      the tab control: UDN_DELTAPOS position 4, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+    TCM_HITTEST along x at y 12 (item, flags): 0:4,6 2:5,6 12:5,4 47:5,6 56:-1,1
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta -1
+      the tab control: UDN_DELTAPOS position 5, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 4
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta -1
+      the tab control: UDN_DELTAPOS position 4, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 3 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta -1
+      the tab control: UDN_DELTAPOS position 3, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 2 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 2 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 2, delta -1
+      the tab control: UDN_DELTAPOS position 2, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 1, delta -1
+      the tab control: UDN_DELTAPOS position 1, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta -1
+      the tab control: UDN_DELTAPOS position 0, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta -1
+      the tab control: UDN_DELTAPOS position 0, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+   TCM_SETCURSEL:
+    TCM_SETCURSEL 1: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+    TCM_SETCURSEL 2: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+    TCM_SETCURSEL 3: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+    TCM_SETCURSEL 4: client 120 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 4
+    TCM_SETCURSEL 5: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+    TCM_SETCURSEL 4: client 120 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 4
+    TCM_SETCURSEL 3: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+    TCM_SETCURSEL 2: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+    TCM_SETCURSEL 1: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    TCM_SETCURSEL 5: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    TCM_SETCURSEL 3: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+   scrolled to the end with tab 3 selected, then to the start:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta 1
+      the tab control: UDN_DELTAPOS position 3, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta 1
+      the tab control: UDN_DELTAPOS position 4, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    at the end: client 120 x 28, selected 3, focus 3, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta -1
+      the tab control: UDN_DELTAPOS position 5, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta -1
+      the tab control: UDN_DELTAPOS position 4, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 3 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta -1
+      the tab control: UDN_DELTAPOS position 3, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 2 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 2 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 2, delta -1
+      the tab control: UDN_DELTAPOS position 2, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 1, delta -1
+      the tab control: UDN_DELTAPOS position 1, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta -1
+      the tab control: UDN_DELTAPOS position 0, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    at the start: client 120 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    TCM_SETCURSEL 3 again (already selected): client 120 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    TCM_SETCURFOCUS 5: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+   the keys, from tab 0:
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Right: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Right: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Right: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Right: client 120 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 4
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Right: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 4
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    End: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Home: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+   a click on the tab cut off by the up-down (client 70,12), then again:
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    then: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    then: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    then: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+   WM_HSCROLL sent by the program:
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+      the tab control: WM_HSCROLL code 4, position 3 from 
+    SB_THUMBPOSITION 3, lParam 0: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+    SB_THUMBPOSITION 1 from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 1
+      the tab control: WM_HSCROLL code 4, position 9 from msctls_updown32
+    SB_THUMBPOSITION 9 from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+      the tab control: WM_HSCROLL code 1, position 0 from msctls_updown32
+    SB_LINERIGHT from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 5
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+    SB_THUMBPOSITION 0 from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    UDM_SETPOS32 2 on the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+   scrolled by 3, then tabs deleted from the end, then the control made wider:
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+    scrolled to 3: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+    tab 5 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..4 position 3
+    tab 4 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..3 position 3
+    tab 3 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    tab 2 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22; up-down hidden at 80,0..120,20 style 40000040 ex 00000000 id 1 range 0..2 position 2
+    six tabs again: client 120 x 28, selected 0, focus 0, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 2
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+    scrolled to 3: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 3
+    200 wide: client 200 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00000000 id 1 range 0..4 position 3
+    280 wide: client 280 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 240,0..280,20 style 50000040 ex 00000000 id 1 range 0..2 position 2
+    330 wide: client 330 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down hidden at 240,0..280,20 style 40000040 ex 00000000 id 1 range 0..2 position 0
+    400 wide: client 400 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down hidden at 240,0..280,20 style 40000040 ex 00000000 id 1 range 0..2 position 0
+    120 wide: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00000000 id 1 range 0..5 position 0
+    TCM_DELETEALLITEMS: client 120 x 28, selected -1, focus -1, rows 0; tabs; up-down hidden at 80,0..120,20 style 40000040 ex 00000000 id 1 range 0..5 position 0
+  a header 360 wide, HDM_HITTEST along x at y 10
+    items 60 80 (flags, item): 0:2,0 52:4,0 68:2,1 132:4,1 148:1,-1
+    items 60 80, HDS_BUTTONS (flags, item): 0:2,0 52:4,0 68:2,1 132:4,1 148:1,-1
+    items 60 0 80 (flags, item): 0:2,0 52:4,0 60:4,1 61:8,1 68:2,2 132:4,2 148:1,-1
+    items 60 10 80 (flags, item): 0:2,0 52:4,0 62:2,1 68:4,1 78:2,2 142:4,2 158:1,-1
+    items 60 16 17 18 80 (flags, item): 0:2,0 52:4,0 64:2,1 72:4,1 80:2,2 89:4,2 97:2,3 107:4,3 119:2,4 183:4,4 199:1,-1
+    items 5 5 60 (flags, item): 0:2,0 4:4,0 6:2,1 9:4,1 18:2,2 62:4,2 78:1,-1
+    items 60 0 0 40 (flags, item): 0:2,0 52:4,0 60:4,2 61:8,2 68:2,3 92:4,3 108:1,-1
+    items 0 60 (flags, item): 0:4,0 1:8,0 8:2,1 52:4,1 68:1,-1
+    items 300 60 (flags, item): 0:2,0 292:4,0 308:2,1 352:4,1
+    items 300 52 (flags, item): 0:2,0 292:4,0 308:2,1 344:4,1 354:1,-1
+    items 20 24 30 (flags, item): 0:2,0 15:4,0 26:2,1 38:4,1 51:2,2 67:4,2 82:1,-1
+  a tree view 300 x 80 with WS_EX_CLIENTEDGE, "Root" and under it "Leaf"
+    no style: indent 19, item height 18
+     row 0: text rectangle 0 0 29 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:4 30:20
+     row 1: text rectangle 19 18 45 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:4 46:20
+    TVS_HASLINES: indent 19, item height 18
+     row 0: text rectangle 0 0 29 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:4 30:20
+     row 1: text rectangle 19 18 45 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:4 46:20
+    TVS_HASBUTTONS: indent 19, item height 18
+     row 0: text rectangle 0 0 29 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:4 30:20
+     row 1: text rectangle 19 18 45 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:4 46:20
+    TVS_LINESATROOT: indent 19, item height 18
+     row 0: text rectangle 0 0 29 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:4 30:20
+     row 1: text rectangle 19 18 45 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:4 46:20
+    TVS_HASLINES | TVS_LINESATROOT: indent 19, item height 18
+     row 0: text rectangle 19 0 48 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:8 19:4 49:20
+     row 1: text rectangle 38 18 64 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:4 65:20
+    TVS_HASBUTTONS | TVS_LINESATROOT: indent 19, item height 18
+     row 0: text rectangle 19 0 48 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:4 49:20
+     row 1: text rectangle 38 18 64 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:4 65:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS: indent 19, item height 18
+     row 0: text rectangle 19 0 48 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:4 49:20
+     row 1: text rectangle 38 18 64 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:4 65:20
+    TVS_HASLINES | TVS_HASBUTTONS: indent 19, item height 18
+     row 0: text rectangle 0 0 29 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:4 30:20
+     row 1: text rectangle 19 18 45 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:4 46:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS | TVS_FULLROWSELECT: indent 19, item height 18
+     row 0: text rectangle 19 0 48 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:4 49:20
+     row 1: text rectangle 38 18 64 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:4 65:20
+    TVS_FULLROWSELECT: indent 19, item height 18
+     row 0: text rectangle 0 0 29 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:4 30:20
+     row 1: text rectangle 19 18 45 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:4 46:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS | TVS_CHECKBOXES: indent 19, item height 18
+     row 0: text rectangle 35 0 64 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:40 35:4 65:20
+     row 1: text rectangle 54 18 80 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:40 54:4 81:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, images 16, state images 0: indent 19, item height 18
+     row 0: text rectangle 38 0 67 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:2 38:4 68:20
+     row 1: text rectangle 57 18 83 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:2 57:4 84:20
+    no style, images 16, state images 0: indent 19, item height 18
+     row 0: text rectangle 19 0 48 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:2 19:4 49:20
+     row 1: text rectangle 38 18 64 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:2 38:4 65:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, images 0, state images 16: indent 19, item height 18
+     row 0: text rectangle 35 0 64 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:40 35:4 65:20
+     row 1: text rectangle 54 18 80 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:40 54:4 81:20
+    no style, images 0, state images 16: indent 19, item height 18
+     row 0: text rectangle 16 0 45 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:40 16:4 46:20
+     row 1: text rectangle 35 18 61 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:40 35:4 62:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, images 16, state images 16: indent 19, item height 18
+     row 0: text rectangle 54 0 83 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:40 35:2 54:4 84:20
+     row 1: text rectangle 73 18 99 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:40 54:2 73:4 100:20
+    no style, images 16, state images 16: indent 19, item height 18
+     row 0: text rectangle 35 0 64 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:40 16:2 35:4 65:20
+     row 1: text rectangle 54 18 80 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:40 35:2 54:4 81:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, images 32, state images 0: indent 35, item height 32
+     row 0: text rectangle 70 0 99 32, row 0 0 296 32; TVM_HITTEST along x (flags): 0:10 35:2 70:4 100:20
+     row 1: text rectangle 105 32 131 64, row 0 32 296 64; TVM_HITTEST along x (flags): 0:8 70:2 105:4 132:20
+    no style, images 32, state images 0: indent 35, item height 32
+     row 0: text rectangle 35 0 64 32, row 0 0 296 32; TVM_HITTEST along x (flags): 0:2 35:4 65:20
+     row 1: text rectangle 70 32 96 64, row 0 32 296 64; TVM_HITTEST along x (flags): 0:8 35:2 70:4 97:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, images 24, state images 16: indent 27, item height 24
+     row 0: text rectangle 70 0 99 24, row 0 0 296 24; TVM_HITTEST along x (flags): 0:10 27:40 43:2 70:4 100:20
+     row 1: text rectangle 97 24 123 48, row 0 24 296 48; TVM_HITTEST along x (flags): 0:8 54:40 70:2 97:4 124:20
+    no style, images 24, state images 16: indent 27, item height 24
+     row 0: text rectangle 43 0 72 24, row 0 0 296 24; TVM_HITTEST along x (flags): 0:40 16:2 43:4 73:20
+     row 1: text rectangle 70 24 96 48, row 0 24 296 48; TVM_HITTEST along x (flags): 0:8 27:40 43:2 70:4 97:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, images 16, state images 13: indent 19, item height 18
+     row 0: text rectangle 51 0 80 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 19:40 32:2 51:4 81:20
+     row 1: text rectangle 70 18 96 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 38:40 51:2 70:4 97:20
+    no style, images 16, state images 13: indent 19, item height 18
+     row 0: text rectangle 32 0 61 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:40 13:2 32:4 62:20
+     row 1: text rectangle 51 18 77 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 19:40 32:2 51:4 78:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, TVM_SETINDENT 30: indent 30, item height 18
+     row 0: text rectangle 30 0 59 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 30:4 60:20
+     row 1: text rectangle 60 18 86 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 60:4 87:20
+    TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, TVM_SETINDENT 30, images 16: indent 30, item height 18
+     row 0: text rectangle 49 0 78 18, row 0 0 296 18; TVM_HITTEST along x (flags): 0:10 30:2 49:4 79:20
+     row 1: text rectangle 79 18 105 36, row 0 18 296 36; TVM_HITTEST along x (flags): 0:8 60:2 79:4 106:20
+  a toolbar 300 x 60 (CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER), buttons without images
+    two buttons; TB_GETITEMRECT 0:0,2..23,24 1:23,2..46,24
+     TB_HITTEST along x at y -1: -3:2
+     TB_HITTEST along x at y 0: -3:2
+     TB_HITTEST along x at y 1: -3:2
+     TB_HITTEST along x at y 10: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 21: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 22: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 23: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 30: -3:-3
+     TB_HITTEST along x at y 45: -3:-3
+     TB_HITTEST along x at y 59: -3:-3
+     TB_HITTEST along x at y 60: -3:-3
+    two buttons, TBSTYLE_FLAT; TB_GETITEMRECT 0:0,0..23,22 1:23,0..46,22
+     TB_HITTEST along x at y -1: -3:2
+     TB_HITTEST along x at y 0: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 1: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 10: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 21: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 22: -3:2
+     TB_HITTEST along x at y 23: -3:-3
+     TB_HITTEST along x at y 30: -3:-3
+     TB_HITTEST along x at y 45: -3:-3
+     TB_HITTEST along x at y 59: -3:-3
+     TB_HITTEST along x at y 60: -3:-3
+    two buttons, TBSTYLE_LIST; TB_GETITEMRECT 0:0,2..27,24 1:27,2..54,24
+     TB_HITTEST along x at y -1: -3:2
+     TB_HITTEST along x at y 0: -3:2
+     TB_HITTEST along x at y 1: -3:2
+     TB_HITTEST along x at y 10: -3:-3 0:0 27:1 54:-3
+     TB_HITTEST along x at y 21: -3:-3 0:0 27:1 54:-3
+     TB_HITTEST along x at y 22: -3:-3 0:0 27:1 54:-3
+     TB_HITTEST along x at y 23: -3:-3 0:0 27:1 54:-3
+     TB_HITTEST along x at y 30: -3:-3
+     TB_HITTEST along x at y 45: -3:-3
+     TB_HITTEST along x at y 59: -3:-3
+     TB_HITTEST along x at y 60: -3:-3
+    a button, a separator 8 wide, two buttons; TB_GETITEMRECT 0:0,2..23,24 1:23,2..31,24 2:31,2..54,24 3:54,2..77,24
+     TB_HITTEST along x at y -1: -3:4
+     TB_HITTEST along x at y 0: -3:4
+     TB_HITTEST along x at y 1: -3:4
+     TB_HITTEST along x at y 10: -3:-5 0:0 23:-2 31:2 54:3 77:-5
+     TB_HITTEST along x at y 21: -3:-5 0:0 23:-2 31:2 54:3 77:-5
+     TB_HITTEST along x at y 22: -3:-5 0:0 23:-2 31:2 54:3 77:-5
+     TB_HITTEST along x at y 23: -3:-5 0:0 23:-2 31:2 54:3 77:-5
+     TB_HITTEST along x at y 30: -3:-5
+     TB_HITTEST along x at y 45: -3:-5
+     TB_HITTEST along x at y 59: -3:-5
+     TB_HITTEST along x at y 60: -3:-5
+    a button, a hidden one, a button; TB_GETITEMRECT 0:0,2..23,24 1:0,0..0,0(0) 2:23,2..46,24
+     TB_HITTEST along x at y -1: -3:3
+     TB_HITTEST along x at y 0: -3:3
+     TB_HITTEST along x at y 1: -3:3
+     TB_HITTEST along x at y 10: -3:-4 0:0 23:2 46:-4
+     TB_HITTEST along x at y 21: -3:-4 0:0 23:2 46:-4
+     TB_HITTEST along x at y 22: -3:-4 0:0 23:2 46:-4
+     TB_HITTEST along x at y 23: -3:-4 0:0 23:2 46:-4
+     TB_HITTEST along x at y 30: -3:-4
+     TB_HITTEST along x at y 45: -3:-4
+     TB_HITTEST along x at y 59: -3:-4
+     TB_HITTEST along x at y 60: -3:-4
+    a button, a disabled one, a button; TB_GETITEMRECT 0:0,2..23,24 1:23,2..46,24 2:46,2..69,24
+     TB_HITTEST along x at y -1: -3:3
+     TB_HITTEST along x at y 0: -3:3
+     TB_HITTEST along x at y 1: -3:3
+     TB_HITTEST along x at y 10: -3:-4 0:0 23:1 46:2 69:-4
+     TB_HITTEST along x at y 21: -3:-4 0:0 23:1 46:2 69:-4
+     TB_HITTEST along x at y 22: -3:-4 0:0 23:1 46:2 69:-4
+     TB_HITTEST along x at y 23: -3:-4 0:0 23:1 46:2 69:-4
+     TB_HITTEST along x at y 30: -3:-4
+     TB_HITTEST along x at y 45: -3:-4
+     TB_HITTEST along x at y 59: -3:-4
+     TB_HITTEST along x at y 60: -3:-4
+    a button, one with TBSTATE_WRAP, two buttons; TB_GETITEMRECT 0:0,2..23,24 1:23,2..46,24 2:0,24..23,46 3:23,24..46,46
+     TB_HITTEST along x at y -1: -3:4
+     TB_HITTEST along x at y 0: -3:4
+     TB_HITTEST along x at y 1: -3:4
+     TB_HITTEST along x at y 10: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 21: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 22: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 23: -3:-3 0:0 23:1 46:-3
+     TB_HITTEST along x at y 30: -3:-5 0:2 23:3 46:-5
+     TB_HITTEST along x at y 45: -3:-5 0:2 23:3 46:-5
+     TB_HITTEST along x at y 59: -3:-5
+     TB_HITTEST along x at y 60: -3:-5
+    separator, button, two separators, button, separator; TB_GETITEMRECT 0:0,2..8,24 1:8,2..31,24 2:31,2..39,24 3:39,2..47,24 4:47,2..70,24 5:70,2..78,24
+     TB_HITTEST along x at y -1: -3:6
+     TB_HITTEST along x at y 0: -3:6
+     TB_HITTEST along x at y 1: -3:6
+     TB_HITTEST along x at y 10: -3:-7 0:-1 8:1 31:-3 39:-4 47:4 70:-6 78:-7
+     TB_HITTEST along x at y 21: -3:-7 0:-1 8:1 31:-3 39:-4 47:4 70:-6 78:-7
+     TB_HITTEST along x at y 22: -3:-7 0:-1 8:1 31:-3 39:-4 47:4 70:-6 78:-7
+     TB_HITTEST along x at y 23: -3:-7 0:-1 8:1 31:-3 39:-4 47:4 70:-6 78:-7
+     TB_HITTEST along x at y 30: -3:-7
+     TB_HITTEST along x at y 45: -3:-7
+     TB_HITTEST along x at y 59: -3:-7
+     TB_HITTEST along x at y 60: -3:-7
+    one button; TB_GETITEMRECT 0:0,2..23,24
+     TB_HITTEST along x at y -1: -3:1
+     TB_HITTEST along x at y 0: -3:1
+     TB_HITTEST along x at y 1: -3:1
+     TB_HITTEST along x at y 10: -3:-2 0:0 23:-2
+     TB_HITTEST along x at y 21: -3:-2 0:0 23:-2
+     TB_HITTEST along x at y 22: -3:-2 0:0 23:-2
+     TB_HITTEST along x at y 23: -3:-2 0:0 23:-2
+     TB_HITTEST along x at y 30: -3:-2
+     TB_HITTEST along x at y 45: -3:-2
+     TB_HITTEST along x at y 59: -3:-2
+     TB_HITTEST along x at y 60: -3:-2
+    no buttons; TB_GETITEMRECT
+     TB_HITTEST along x at y -1: -3:-1
+     TB_HITTEST along x at y 0: -3:-1
+     TB_HITTEST along x at y 1: -3:-1
+     TB_HITTEST along x at y 10: -3:-1
+     TB_HITTEST along x at y 21: -3:-1
+     TB_HITTEST along x at y 22: -3:-1
+     TB_HITTEST along x at y 23: -3:-1
+     TB_HITTEST along x at y 30: -3:-1
+     TB_HITTEST along x at y 45: -3:-1
+     TB_HITTEST along x at y 59: -3:-1
+     TB_HITTEST along x at y 60: -3:-1
+  tracking tooltips "A tip" of a window at 100,100..500,400 (the screen 1024 x 768)
+    TTF_TRACK | TTF_ABSOLUTE, TTM_TRACKPOSITION 300,250: window 300,250..331,269, client 301,251..330,268, style 94800003, visible 1
+     then TTM_TRACKPOSITION 337,261: window 337,261..368,280
+    TTF_TRACK, TTM_TRACKPOSITION 300,250: window 300,250..331,269, client 301,251..330,268, style 94800003, visible 1
+     then TTM_TRACKPOSITION 337,261: window 337,261..368,280
+    TTF_TRACK, off the window, TTM_TRACKPOSITION 600,450: window 600,450..631,469, client 601,451..630,468, style 94800003, visible 1
+     then TTM_TRACKPOSITION 637,461: window 637,461..668,480
+    TTF_TRACK | TTF_ABSOLUTE, off the window, TTM_TRACKPOSITION 600,450: window 600,450..631,469, client 601,451..630,468, style 94800003, visible 1
+     then TTM_TRACKPOSITION 637,461: window 637,461..668,480
+    TTF_TRACK | TTF_ABSOLUTE | TTF_CENTERTIP, TTM_TRACKPOSITION 300,250: window 285,241..316,260, client 286,242..315,259, style 94800003, visible 1
+     then TTM_TRACKPOSITION 337,261: window 322,252..353,271
+    TTF_TRACK | TTF_CENTERTIP, off the window, TTM_TRACKPOSITION 600,450: window 585,441..616,460, client 586,442..615,459, style 94800003, visible 1
+     then TTM_TRACKPOSITION 637,461: window 622,452..653,471
+    TTS_BALLOON, TTF_TRACK | TTF_ABSOLUTE, TTM_TRACKPOSITION 300,250: window 300,250..351,296, client 300,250..351,296, style 94000043, visible 1
+     then TTM_TRACKPOSITION 337,261: window 337,261..388,307
+    TTS_BALLOON, TTF_TRACK, off the window, TTM_TRACKPOSITION 600,450: window 584,450..635,496, client 584,450..635,496, style 94000043, visible 1
+     then TTM_TRACKPOSITION 637,461: window 621,461..672,507
+    TTS_BALLOON, TTF_TRACK | TTF_ABSOLUTE | TTF_CENTERTIP, TTM_TRACKPOSITION 300,250: window 275,250..326,296, client 275,250..326,296, style 94000043, visible 1
+     then TTM_TRACKPOSITION 337,261: window 312,261..363,307
+  date pickers in an unmirrored window at 100,100..500,400
+    a date picker 150 x 24 at the parent's 10,150, style 0000, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 4..182, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 110,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 200,150, style 0000, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 4..182, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 300,250); its style 84800000, ex style 00000000
+    a date picker 250 x 24 at the parent's 10,150, style 0000, ex style 0 (client 246 x 20):
+      DTN_DROPDOWN: the calendar at 4..182, 23..178 of the date picker's 0..250, 0..24 on the screen (the picker at 110,250); its style 84800000, ex style 00000000
+    a date picker 100 x 30 at the parent's 10,150, style 0000, ex style 0 (client 96 x 26):
+      DTN_DROPDOWN: the calendar at 4..182, 29..184 of the date picker's 0..100, 0..30 on the screen (the picker at 110,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,150, style 0020, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at -48..130, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 110,250); its style 84800000, ex style 00000000
+    a date picker 250 x 24 at the parent's 100,150, style 0020, ex style 0 (client 246 x 20):
+      DTN_DROPDOWN: the calendar at 52..230, 23..178 of the date picker's 0..250, 0..24 on the screen (the picker at 200,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 200,150, style 0020, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at -48..130, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 300,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,150, style 0000, ex style 200 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 4..182, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 110,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,150, style 800000, ex style 0 (client 144 x 18):
+      DTN_DROPDOWN: the calendar at 5..183, 22..177 of the date picker's 0..150, 0..24 on the screen (the picker at 110,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,20, style 0000, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 4..182, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 110,120); its style 84800000, ex style 00000000
+a WS_EX_LAYOUTRTL window at 100,100, 400 x 300
+  the tab control in a WS_EX_LAYOUTRTL window
+   TCS_FIXEDWIDTH tabs 50 x 20 in a control 220 x 28, one more at a time:
+    1 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22; no up-down
+    2 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22; no up-down
+    3 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    4 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22; no up-down
+    5 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22 202,2..252,22; up-down shown at 180,0..220,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    6 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22 202,2..252,22 252,2..302,22; up-down shown at 180,0..220,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 10:0,4 45:0,6 52:1,6 60:1,4 95:1,6 102:2,6 110:2,4 145:2,6 152:3,6 160:3,4 195:3,6 202:4,6 210:4,4
+    TCM_HITTEST along x at y 1 (item, flags): 0:-1,1
+    TCM_HITTEST along x at y 23 (item, flags): 0:-1,1
+   the last deleted, one at a time:
+    5 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22 202,2..252,22; up-down shown at 180,0..220,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    4 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22 152,2..202,22; up-down hidden at 180,0..220,20 style 40000040 ex 00400000 id 1 range 0..2 position 0
+    3 tabs: client 220 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 180,0..220,20 style 40000040 ex 00400000 id 1 range 0..2 position 0
+   3 tabs 50 wide (their end at 152), a new control's width changing:
+    158 wide: client 158 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    157 wide: client 157 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    156 wide: client 156 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    155 wide: client 155 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    154 wide: client 154 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    153 wide: client 153 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    152 wide: client 152 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 112,0..152,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    151 wide: client 151 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 111,0..151,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    150 wide: client 150 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 110,0..150,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    149 wide: client 149 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 109,0..149,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    148 wide: client 148 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 108,0..148,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    147 wide: client 147 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 107,0..147,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    146 wide: client 146 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 106,0..146,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    back to 147 wide: client 147 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 107,0..147,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    back to 148 wide: client 148 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 108,0..148,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    back to 149 wide: client 149 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 109,0..149,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    back to 150 wide: client 150 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 110,0..150,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    back to 151 wide: client 151 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 111,0..151,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    back to 152 wide: client 152 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 112,0..152,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    back to 153 wide: client 153 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00400000 id 1 range 0..1 position 0
+    back to 154 wide: client 154 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00400000 id 1 range 0..1 position 0
+    back to 155 wide: client 155 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00400000 id 1 range 0..1 position 0
+    back to 156 wide: client 156 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00400000 id 1 range 0..1 position 0
+    back to 157 wide: client 157 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00400000 id 1 range 0..1 position 0
+    back to 158 wide: client 158 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down hidden at 112,0..152,20 style 40000040 ex 00400000 id 1 range 0..1 position 0
+   new controls 28 high with 3 tabs 50 wide:
+    150 wide: client 150 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 110,0..150,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    151 wide: client 151 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 111,0..151,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    152 wide: client 152 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; up-down shown at 112,0..152,20 style 50000040 ex 00400000 id 1 range 0..1 position 0
+    153 wide: client 153 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+    154 wide: client 154 x 28, selected 0, focus 0, rows 1; tabs 2,2..52,22 52,2..102,22 102,2..152,22; no up-down
+   which tab a selection scrolls to, six TCS_FIXEDWIDTH tabs 54 x 20:
+    200 wide, at first: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 1: client 200 x 28, selected 1, focus 1, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 2: client 200 x 28, selected 2, focus 2, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 1
+    200 wide, TCM_SETCURSEL 3: client 200 x 28, selected 3, focus 3, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 4: client 200 x 28, selected 4, focus 4, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 3
+    200 wide, TCM_SETCURSEL 5: client 200 x 28, selected 5, focus 5, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 4
+    200 wide, TCM_SETCURSEL 4: client 200 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 4
+    200 wide, TCM_SETCURSEL 3: client 200 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 3
+    200 wide, TCM_SETCURSEL 2: client 200 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 1: client 200 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 1
+    200 wide, TCM_SETCURSEL 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 5: client 200 x 28, selected 5, focus 5, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 4
+    200 wide, TCM_SETCURSEL 2: client 200 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 3: client 200 x 28, selected 3, focus 3, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 2
+    200 wide, TCM_SETCURSEL 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    200 wide, TCM_SETCURSEL 4: client 200 x 28, selected 4, focus 4, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 3
+    200 wide, from 0 a click at 155,12: client 200 x 28, selected 2, focus 2, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 1
+    200 wide, from 0 a click at 165,12: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    200 wide, End: client 200 x 28, selected 5, focus 5, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 4
+    200 wide, Left twice: client 200 x 28, selected 5, focus 5, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 4
+    250 wide, at first: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 1: client 250 x 28, selected 1, focus 1, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 2: client 250 x 28, selected 2, focus 2, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 3: client 250 x 28, selected 3, focus 3, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 1
+    250 wide, TCM_SETCURSEL 4: client 250 x 28, selected 4, focus 4, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 2
+    250 wide, TCM_SETCURSEL 5: client 250 x 28, selected 5, focus 5, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 4: client 250 x 28, selected 4, focus 4, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 3: client 250 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 2: client 250 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 2
+    250 wide, TCM_SETCURSEL 1: client 250 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 1
+    250 wide, TCM_SETCURSEL 0: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 5: client 250 x 28, selected 5, focus 5, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 3
+    250 wide, TCM_SETCURSEL 2: client 250 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 2
+    250 wide, TCM_SETCURSEL 0: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 3: client 250 x 28, selected 3, focus 3, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 1
+    250 wide, TCM_SETCURSEL 0: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    250 wide, TCM_SETCURSEL 4: client 250 x 28, selected 4, focus 4, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 2
+    250 wide, from 0 a click at 205,12: client 250 x 28, selected 3, focus 3, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 1
+    250 wide, from 0 a click at 215,12: client 250 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 0
+    250 wide, End: client 250 x 28, selected 5, focus 5, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 3
+    250 wide, Left twice: client 250 x 28, selected 5, focus 5, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 210,0..250,20 style 50000040 ex 00400000 id 1 range 0..3 position 3
+    300 wide, at first: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 1: client 300 x 28, selected 1, focus 1, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 2: client 300 x 28, selected 2, focus 2, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 3: client 300 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 4: client 300 x 28, selected 4, focus 4, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 1
+    300 wide, TCM_SETCURSEL 5: client 300 x 28, selected 5, focus 5, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 4: client 300 x 28, selected 4, focus 4, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 3: client 300 x 28, selected 3, focus 3, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 2: client 300 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 1: client 300 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 1
+    300 wide, TCM_SETCURSEL 0: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 5: client 300 x 28, selected 5, focus 5, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 2: client 300 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    300 wide, TCM_SETCURSEL 0: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 3: client 300 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 0: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, TCM_SETCURSEL 4: client 300 x 28, selected 4, focus 4, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 1
+    300 wide, from 0 a click at 255,12: client 300 x 28, selected 4, focus 4, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 1
+    300 wide, from 0 a click at 265,12: client 300 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 0
+    300 wide, End: client 300 x 28, selected 5, focus 5, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    300 wide, Left twice: client 300 x 28, selected 5, focus 5, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 260,0..300,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+   the up-down's place, six TCS_FIXEDWIDTH tabs 54 wide:
+    control 120 x 28, item height 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    control 120 x 28, item height 16: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,18 56,2..110,18 110,2..164,18 164,2..218,18 218,2..272,18 272,2..326,18; up-down shown at 80,-4..120,16 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    control 120 x 28, item height 21: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    control 120 x 28, item height 30: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,32 56,2..110,32 110,2..164,32 164,2..218,32 218,2..272,32 272,2..326,32; up-down shown at 80,10..120,30 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    control 120 x 60, item height 30: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,2..56,32 56,2..110,32 110,2..164,32 164,2..218,32 218,2..272,32 272,2..326,32; up-down shown at 80,10..120,30 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    control 120 x 60, item height 40: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,2..56,42 56,2..110,42 110,2..164,42 164,2..218,42 218,2..272,42 272,2..326,42; up-down shown at 80,20..120,40 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    control 120 x 60, item height 0: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    control 200 x 28, item height 0: client 200 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 160,1..200,21 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    control 200 x 100, item height 12: client 200 x 100, selected 0, focus 0, rows 1; tabs 2,2..56,14 56,2..110,14 110,2..164,14 164,2..218,14 218,2..272,14 272,2..326,14; up-down shown at 160,-8..200,12 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    control 200 x 100, item height 60: client 200 x 100, selected 0, focus 0, rows 1; tabs 2,2..56,62 56,2..110,62 110,2..164,62 164,2..218,62 218,2..272,62 272,2..326,62; up-down shown at 160,40..200,60 style 50000040 ex 00400000 id 1 range 0..4 position 0
+    labels "Tab N" in the default font, 120 x 28: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 80,1..120,21 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    labels "Tab N", 380 x 28: WM_GETFONT a font, "Tab 0" is 36 x 16 by GetTextExtentPoint32W, the font 16 high
+    labels "Tab N" in the default font, 380 x 28: client 380 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; no up-down
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 44:0,6 56:1,6 63:1,4 98:1,6 110:2,6 117:2,4 152:2,6 164:3,6 171:3,4 206:3,6 218:4,6 225:4,4 260:4,6 272:5,6 279:5,4 314:5,6 326:-1,1
+    TCM_HITTEST along y at x 20 (item, flags): -1:-1,1 2:0,4 23:-1,1
+    TCM_HITTEST along y at x 70 (item, flags): -1:-1,1 2:1,4 23:-1,1
+    WS_BORDER and WS_EX_CLIENTEDGE, 120 x 40: client 114 x 34, selected 0, focus 0, rows 1; tabs 2,2..56,23 56,2..110,23 110,2..164,23 164,2..218,23 218,2..272,23 272,2..326,23; up-down shown at 74,1..114,21 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    TCS_MULTILINE, 120 x 60: client 120 x 60, selected 0, focus 0, rows 3; tabs 2,44..56,65 56,44..110,65 2,2..56,23 56,2..110,23 2,23..56,44 56,23..110,44; no up-down
+    TCS_BUTTONS, 120 x 28: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,0..56,24 59,0..113,24 116,0..170,24 173,0..227,24 230,0..284,24 287,0..341,24; no up-down
+    TCS_BOTTOM, 120 x 60: client 120 x 60, selected 0, focus 0, rows 1; tabs 2,37..56,58 56,37..110,58 110,37..164,58 164,37..218,58 218,37..272,58 272,37..326,58; up-down shown at 80,39..120,59 style 50000040 ex 00400000 id 1 range 0..5 position 0
+   six TCS_FIXEDWIDTH tabs 54 x 20 in a control 120 x 28, the up-down's buttons:
+    at first: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 12:0,4 47:0,6 56:1,6 66:1,4 101:1,6 110:2,6
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta 1
+      the tab control: UDN_DELTAPOS position 0, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 1, delta 1
+      the tab control: UDN_DELTAPOS position 1, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 2 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 2 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 2, delta 1
+      the tab control: UDN_DELTAPOS position 2, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 3 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta 1
+      the tab control: UDN_DELTAPOS position 3, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 4
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta 1
+      the tab control: UDN_DELTAPOS position 4, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+    TCM_HITTEST along x at y 12 (item, flags): 0:4,6 2:5,6 12:5,4 47:5,6 56:-1,1
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta -1
+      the tab control: UDN_DELTAPOS position 5, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 4
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta -1
+      the tab control: UDN_DELTAPOS position 4, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 3 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta -1
+      the tab control: UDN_DELTAPOS position 3, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 2 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 2 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 2, delta -1
+      the tab control: UDN_DELTAPOS position 2, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 1, delta -1
+      the tab control: UDN_DELTAPOS position 1, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta -1
+      the tab control: UDN_DELTAPOS position 0, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta -1
+      the tab control: UDN_DELTAPOS position 0, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+   TCM_SETCURSEL:
+    TCM_SETCURSEL 1: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+    TCM_SETCURSEL 2: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+    TCM_SETCURSEL 3: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+    TCM_SETCURSEL 4: client 120 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 4
+    TCM_SETCURSEL 5: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+    TCM_SETCURSEL 4: client 120 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 4
+    TCM_SETCURSEL 3: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+    TCM_SETCURSEL 2: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+    TCM_SETCURSEL 1: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    TCM_SETCURSEL 5: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    TCM_SETCURSEL 3: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+   scrolled to the end with tab 3 selected, then to the start:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta 1
+      the tab control: UDN_DELTAPOS position 3, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta 1
+      the tab control: UDN_DELTAPOS position 4, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta 1
+      the tab control: UDN_DELTAPOS position 5, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 5 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 5 from msctls_updown32
+    at the end: client 120 x 28, selected 3, focus 3, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 5, delta -1
+      the tab control: UDN_DELTAPOS position 5, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 4 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 4 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 4, delta -1
+      the tab control: UDN_DELTAPOS position 4, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 3 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 3, delta -1
+      the tab control: UDN_DELTAPOS position 3, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 2 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 2 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 2, delta -1
+      the tab control: UDN_DELTAPOS position 2, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 1, delta -1
+      the tab control: UDN_DELTAPOS position 1, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta -1
+      the tab control: UDN_DELTAPOS position 0, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 0 from msctls_updown32
+    at the start: client 120 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    TCM_SETCURSEL 3 again (already selected): client 120 x 28, selected 3, focus 3, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    TCM_SETCURFOCUS 5: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+   the keys, from tab 0:
+    Right: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    Right: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    Right: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    Right: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    Right: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 4, focus 4, rows 1; tabs -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 4
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Left: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+    End: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    Home: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+   a click on the tab cut off by the up-down (client 70,12), then again:
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    then: client 120 x 28, selected 1, focus 1, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    then: client 120 x 28, selected 2, focus 2, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+      the parent: TCN_SELCHANGING
+      the parent: TCN_SELCHANGE
+    then: client 120 x 28, selected 3, focus 3, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+   WM_HSCROLL sent by the program:
+    TCM_SETCURSEL 0: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+      the tab control: WM_HSCROLL code 4, position 3 from 
+    SB_THUMBPOSITION 3, lParam 0: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+    SB_THUMBPOSITION 1 from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+      the tab control: WM_HSCROLL code 4, position 9 from msctls_updown32
+    SB_THUMBPOSITION 9 from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+      the tab control: WM_HSCROLL code 1, position 0 from msctls_updown32
+    SB_LINERIGHT from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+      the tab control: WM_HSCROLL code 4, position 0 from msctls_updown32
+    SB_THUMBPOSITION 0 from the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    UDM_SETPOS32 2 on the up-down: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+   scrolled by 3, then tabs deleted from the end, then the control made wider:
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+    scrolled to 3: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+    tab 5 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..4 position 3
+    tab 4 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..3 position 3
+    tab 3 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    tab 2 deleted: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22; up-down hidden at 80,0..120,20 style 40000040 ex 00400000 id 1 range 0..2 position 2
+    six tabs again: client 120 x 28, selected 0, focus 0, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+      the tab control: WM_HSCROLL code 4, position 3 from msctls_updown32
+    scrolled to 3: client 120 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 3
+    200 wide: client 200 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 160,0..200,20 style 50000040 ex 00400000 id 1 range 0..4 position 3
+    280 wide: client 280 x 28, selected 0, focus 0, rows 1; tabs -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22; up-down shown at 240,0..280,20 style 50000040 ex 00400000 id 1 range 0..2 position 2
+    330 wide: client 330 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down hidden at 240,0..280,20 style 40000040 ex 00400000 id 1 range 0..2 position 0
+    400 wide: client 400 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down hidden at 240,0..280,20 style 40000040 ex 00400000 id 1 range 0..2 position 0
+    120 wide: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+    TCM_DELETEALLITEMS: client 120 x 28, selected -1, focus -1, rows 0; tabs; up-down hidden at 80,0..120,20 style 40000040 ex 00400000 id 1 range 0..5 position 0
+   a WS_EX_LAYOUTRTL control (its parent's), six TCS_FIXEDWIDTH tabs 54 x 20 in 120 x 28:
+    the control's ex style 00400000; the up-down on the screen at 0..40 of the control's 0..120
+    at first: client 120 x 28, selected 0, focus 0, rows 1; tabs 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22 272,2..326,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 0
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 0, delta 1
+      the tab control: UDN_DELTAPOS position 0, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+     a click 5 inside the up-down's client right:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 1, delta 1
+      the tab control: UDN_DELTAPOS position 1, delta 1: answered 0
+      the tab control: WM_HSCROLL code 4, position 2 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 2 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -106,2..-52,22 -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 2
+     a click 5 inside the up-down's client left:
+      the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id 1, wParam 1): position 2, delta -1
+      the tab control: UDN_DELTAPOS position 2, delta -1: answered 0
+      the tab control: WM_HSCROLL code 4, position 1 from msctls_updown32
+      the tab control: WM_HSCROLL code 8, position 1 from msctls_updown32
+    then: client 120 x 28, selected 0, focus 0, rows 1; tabs -52,2..2,22 2,2..56,22 56,2..110,22 110,2..164,22 164,2..218,22 218,2..272,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 1
+    TCM_SETCURSEL 5: client 120 x 28, selected 5, focus 5, rows 1; tabs -268,2..-214,22 -214,2..-160,22 -160,2..-106,22 -106,2..-52,22 -52,2..2,22 2,2..56,22; up-down shown at 80,0..120,20 style 50000040 ex 00400000 id 1 range 0..5 position 5
+  date pickers in a WS_EX_LAYOUTRTL window at 100,100..500,400
+    a date picker 150 x 24 at the parent's 10,150, style 0000, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 20..198, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 340,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 200,150, style 0000, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 20..198, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 150,250); its style 84800000, ex style 00000000
+    a date picker 250 x 24 at the parent's 10,150, style 0000, ex style 0 (client 246 x 20):
+      DTN_DROPDOWN: the calendar at 20..198, 23..178 of the date picker's 0..250, 0..24 on the screen (the picker at 240,250); its style 84800000, ex style 00000000
+    a date picker 100 x 30 at the parent's 10,150, style 0000, ex style 0 (client 96 x 26):
+      DTN_DROPDOWN: the calendar at 20..198, 29..184 of the date picker's 0..100, 0..30 on the screen (the picker at 390,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,150, style 0020, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at -32..146, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 340,250); its style 84800000, ex style 00000000
+    a date picker 250 x 24 at the parent's 100,150, style 0020, ex style 0 (client 246 x 20):
+      DTN_DROPDOWN: the calendar at 68..246, 23..178 of the date picker's 0..250, 0..24 on the screen (the picker at 150,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 200,150, style 0020, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at -32..146, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 150,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,150, style 0000, ex style 200 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 20..198, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 340,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,150, style 800000, ex style 0 (client 144 x 18):
+      DTN_DROPDOWN: the calendar at 21..199, 22..177 of the date picker's 0..150, 0..24 on the screen (the picker at 340,250); its style 84800000, ex style 00000000
+    a date picker 150 x 24 at the parent's 10,20, style 0000, ex style 0 (client 146 x 20):
+      DTN_DROPDOWN: the calendar at 20..198, 23..178 of the date picker's 0..150, 0..24 on the screen (the picker at 340,120); its style 84800000, ex style 00000000
+done

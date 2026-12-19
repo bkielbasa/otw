@@ -4,6 +4,16 @@
 //! their parent draw each tab through WM_DRAWITEM; the others are drawn
 //! here. Selecting a tab with the mouse sends TCN_SELCHANGING and
 //! TCN_SELCHANGE. TCITEM is read in the process's layout.
+//!
+//! Tabs that do not fit in the one row are scrolled (#917): the control
+//! makes an up-down child (`msctls_updown32`, UDS_HORZ, id 1) at its
+//! right end, whose position is the first tab shown; its UDN_DELTAPOS is
+//! handed on to the control's parent, and its WM_HSCROLL
+//! (SB_THUMBPOSITION), or a program's own, scrolls the tabs. A tab
+//! selected out of view is brought into it. What Windows does is
+//! measured: `scripts/windows-oracle/tabs917.c`, kept as
+//! `testdata/tabs917-windows.txt` (Windows Server 2022 and 2025,
+//! comctl32 version 5, run 50482346371).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -26,6 +36,8 @@ const TCIF_IMAGE: u32 = 0x2;
 const TCIF_PARAM: u32 = 0x8;
 const TCIF_STATE: u32 = 0x10;
 
+const TCS_BUTTONS: u32 = 0x0100;
+const TCS_MULTILINE: u32 = 0x0200;
 const TCS_FIXEDWIDTH: u32 = 0x0400;
 const TCS_OWNERDRAWFIXED: u32 = 0x2000;
 
@@ -33,6 +45,17 @@ const TCN_SELCHANGE: u32 = -551i32 as u32;
 const TCN_SELCHANGING: u32 = -552i32 as u32;
 const WM_NOTIFY: u32 = 0x004E;
 const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_HSCROLL: u32 = 0x0114;
+const SB_THUMBPOSITION: u32 = 4;
+
+/// The up-down that scrolls the tabs: 40 x 20 at the control's client
+/// right, its bottom 2 above the tabs' (Windows, tabs917: "up-down shown
+/// at 80,0..120,20" for tabs 2..22 high, "80,10..120,30" for 2..32),
+/// WS_CHILD | WS_VISIBLE | UDS_HORZ, id 1.
+const SCROLL_WIDTH: i32 = 40;
+const SCROLL_HEIGHT: i32 = 20;
+const SCROLL_STYLE: u32 = 0x5000_0000 | crate::win32::updown::UDS_HORZ;
+const SCROLL_ID: u32 = 1;
 
 /// Space either side of a label, and the default tab height.
 const PADDING: i32 = 6;
@@ -59,11 +82,17 @@ pub struct Tabs {
     extended: u32,
     /// TCM_SETPADDING: space either side of a label (and above it).
     padding: (i32, i32),
+    /// The first tab shown, while the tabs are scrolled (#917).
+    first: usize,
+    /// The up-down that scrolls them (0: never needed yet), and whether
+    /// it is shown: it is hidden, not destroyed, when the tabs fit again.
+    updown: u32,
+    scrolling: bool,
 }
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: 0, extended: 0, padding: (PADDING, 3) }
+        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: 0, extended: 0, padding: (PADDING, 3), first: 0, updown: 0, scrolling: false }
     }
 }
 
@@ -80,42 +109,188 @@ fn tab_height(tabs: &Tabs) -> i32 {
     if tabs.item_size.1 > 0 { tabs.item_size.1 } else { TAB_HEIGHT }
 }
 
-/// Each tab's rectangle, left to right along the top: the label in the
-/// control's font, the padding either side, and the image.
-fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
-    let style = style(ctx, hwnd);
-    let shared = ctx.shared.borrow();
-    let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
+/// Each label's width in the control's font.
+fn label_widths(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<i32> {
+    let (font, draw_text) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0), shared.uxtheme.themed)
+    };
     // A label is as wide as GetTextExtentPoint32W measures it in the
     // control's font (TrueType, or the bitmap face with what it lacks
     // linked); comctl32 version 6 draws it with DrawText and sizes the
     // tab by DT_CALCRECT's width, a kerned line's (#866: LABELS guest,
     // run 50367668728: "AVATAR To office" in DejaVu Sans 16, a tab 148
     // wide in version 5 and 140 in version 6, the padding 12 in both).
-    let draw_text = shared.uxtheme.themed;
-    let label_width = |text: &[u16]| match draw_text.then(|| crate::win32::gdi::font_draw_text_width(ctx, font, text)).flatten() {
-        Some(width) => width,
-        None => crate::win32::ttfont::font_text_width(ctx, font, text),
-    };
+    tabs.tabs
+        .iter()
+        .map(|tab| match draw_text.then(|| crate::win32::gdi::font_draw_text_width(ctx, font, &tab.text)).flatten() {
+            Some(width) => width,
+            None => crate::win32::ttfont::font_text_width(ctx, font, &tab.text),
+        })
+        .collect()
+}
+
+/// Each tab's rectangle were the tabs not scrolled, left to right along
+/// the top: the label in the control's font, the padding either side,
+/// and the image.
+fn places(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
+    let style = style(ctx, hwnd);
+    let widths = label_widths(ctx, hwnd, tabs);
     let height = tab_height(tabs);
-    let icon_width = shared.ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
+    let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
     let mut x = 2;
     tabs.tabs
         .iter()
-        .map(|tab| {
+        .zip(widths)
+        .map(|(tab, label)| {
             let width = if style & TCS_FIXEDWIDTH != 0 && tabs.item_size.0 > 0 {
                 tabs.item_size.0
             } else {
                 // An image takes its width and one more padding (the
                 // label's padding either side, and between image and label).
                 let image = if tabs.image_list != 0 && tab.image >= 0 { icon_width + tabs.padding.0 } else { 0 };
-                (label_width(&tab.text) + 2 * tabs.padding.0 + image).max(tabs.min_width.max(0))
+                (label + 2 * tabs.padding.0 + image).max(tabs.min_width.max(0))
             };
             let rect = Rect::new(x, 2, x + width, 2 + height);
             x += width;
             rect
         })
         .collect()
+}
+
+/// Each tab's rectangle (TCM_GETITEMRECT): its place, moved left while
+/// the tabs are scrolled so that the first one shown starts at 2 (#917:
+/// six tabs 54 wide scrolled by one, "tabs -52,2..2,22 2,2..56,22 ...").
+fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
+    let mut rects = places(ctx, hwnd, tabs);
+    let by = if tabs.scrolling { rects.get(tabs.first).map_or(0, |r| r.left - 2) } else { 0 };
+    for rect in &mut rects {
+        rect.left -= by;
+        rect.right -= by;
+    }
+    rects
+}
+
+/// The last tab that can be the first one shown, when the tabs need
+/// scrolling in a client area `width` wide (None: they fit). They need
+/// it when the last one's end is at or past the client area's (three
+/// tabs ending at 152: an up-down in a control 152 wide, none in one
+/// 153 wide), and can scroll until the last one ends left of the up-down
+/// (six tabs 54 wide: "range 0..5" in 120, "0..4" in 200, "0..3" in 250,
+/// "0..2" in 300).
+fn scroll_range(places: &[Rect], width: i32) -> Option<usize> {
+    let end = places.last()?.right;
+    if end < width {
+        return None;
+    }
+    let room = width - SCROLL_WIDTH;
+    Some(places.iter().position(|r| end - (r.left - 2) <= room).unwrap_or(places.len() - 1))
+}
+
+/// The first tab to show so that tab `selected` is in view, from
+/// `first`: itself when it is before the first one; else the tabs
+/// scrolled on by as few as bring its end left of the up-down (six tabs
+/// 54 wide in a control 200 wide, from the start: tab 1 stays, tab 2
+/// scrolls by one, tab 4 by three; going back from the end, tab 4 stays
+/// and tab 3 becomes the first).
+fn first_showing(places: &[Rect], first: usize, selected: usize, width: i32) -> usize {
+    if selected <= first {
+        return selected;
+    }
+    let room = width - SCROLL_WIDTH;
+    (first..selected).find(|&k| places[selected].right - (places[k].left - 2) <= room).unwrap_or(selected)
+}
+
+fn client_width(ctx: &ApiContext, hwnd: u32) -> i32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| user::client_size(w).0)
+}
+
+/// Keep the up-down in step with the tabs and the control's size (#917):
+/// made the first time the tabs do not fit (not with TCS_MULTILINE or
+/// TCS_BUTTONS), put at the client area's right end, its range the tabs
+/// that can be first; hidden where it was when they fit again.
+fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    use crate::win32::updown::{UDM_SETPOS32, UDM_SETRANGE32};
+    if ctx.shared.borrow().gui.window(hwnd).is_none() {
+        return;
+    }
+    let tabs = with_tabs(ctx, hwnd, |t| t.clone());
+    let width = client_width(ctx, hwnd);
+    let range = if style(ctx, hwnd) & (TCS_MULTILINE | TCS_BUTTONS) != 0 { None } else { scroll_range(&places(ctx, hwnd, &tabs), width) };
+    let mut updown = if ctx.shared.borrow().gui.window(tabs.updown).is_some_and(|w| w.parent == hwnd) { tabs.updown } else { 0 };
+    let Some(last) = range else {
+        if updown != 0 && tabs.scrolling {
+            user::show_window(ctx, memory, updown, 0);
+        }
+        with_tabs(ctx, hwnd, |t| {
+            t.scrolling = false;
+            t.first = 0;
+            t.updown = updown;
+        });
+        return;
+    };
+    let (x, y) = (width - SCROLL_WIDTH, tab_height(&tabs) - SCROLL_HEIGHT);
+    if updown == 0 {
+        let params = user::CreateParams { class: "msctls_updown32".into(), style: SCROLL_STYLE, parent: hwnd, x, y, width: SCROLL_WIDTH, height: SCROLL_HEIGHT, menu: SCROLL_ID, ..Default::default() };
+        updown = user::create_window(ctx, memory, params);
+        if updown == 0 {
+            return;
+        }
+    } else {
+        // SWP_NOZORDER | SWP_NOACTIVATE, then SW_SHOWNA.
+        user::set_window_pos(ctx, memory, updown, 0, x, y, SCROLL_WIDTH, SCROLL_HEIGHT, 0x14);
+        if !tabs.scrolling {
+            user::show_window(ctx, memory, updown, 8);
+        }
+    }
+    let first = tabs.first.min(last);
+    with_tabs(ctx, hwnd, |t| {
+        t.updown = updown;
+        t.scrolling = true;
+        t.first = first;
+    });
+    user::send(ctx, memory, updown, UDM_SETRANGE32, 0, last as u32);
+    user::send(ctx, memory, updown, UDM_SETPOS32, 0, first as u32);
+}
+
+/// Scroll the tabs so that `first` is the first one shown, the up-down
+/// told.
+fn scroll_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, first: usize) {
+    let updown = with_tabs(ctx, hwnd, |t| {
+        t.first = first;
+        t.updown
+    });
+    user::send(ctx, memory, updown, crate::win32::updown::UDM_SETPOS32, 0, first as u32);
+    invalidate(ctx, hwnd);
+}
+
+/// Bring the selected tab into view (a click, a key, TCM_SETCURSEL).
+fn show_selected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let tabs = with_tabs(ctx, hwnd, |t| t.clone());
+    if !tabs.scrolling || tabs.current < 0 {
+        return;
+    }
+    let places = places(ctx, hwnd, &tabs);
+    let selected = tabs.current as usize;
+    if selected >= places.len() {
+        return;
+    }
+    let first = first_showing(&places, tabs.first, selected, client_width(ctx, hwnd));
+    if first != tabs.first {
+        scroll_to(ctx, memory, hwnd, first);
+    }
+}
+
+/// Where a tab's label starts in its rectangle `rect`: after the padding
+/// and the image; in a TCS_FIXEDWIDTH tab without an image, in the
+/// middle (tabs917's TCM_HITTEST: the label of a tab 50 wide is 8 in
+/// for a text 36 wide, of one 54 wide 10 in).
+fn label_start(tabs: &Tabs, style: u32, tab: &Tab, rect: &Rect, label: i32, icon_width: i32) -> i32 {
+    let image = tabs.image_list != 0 && tab.image >= 0;
+    if style & TCS_FIXEDWIDTH != 0 && tabs.item_size.0 > 0 && !image {
+        return rect.left + ((rect.width() - label) / 2).max(0);
+    }
+    rect.left + tabs.padding.0 + if image { icon_width + tabs.padding.0 } else { 0 }
 }
 
 fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
@@ -230,7 +405,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // height; the label after it and one more padding.
     let images: Vec<Option<crate::win32::icon::IconImage>> = tabs.tabs.iter().map(|tab| tab_image(ctx, &tabs, tab)).collect();
     let icon_width = crate::win32::comctl32::list_image(ctx, tabs.image_list, -1).0.map_or(16, |(w, _)| w);
-    let label_x = |tab: &Tab, r: &Rect| r.left + tabs.padding.0 + if tabs.image_list != 0 && tab.image >= 0 { icon_width + tabs.padding.0 } else { 0 };
+    let widths = label_widths(ctx, hwnd, &tabs);
+    let label_x = |index: usize, tab: &Tab, r: &Rect| label_start(&tabs, style, tab, r, widths[index], icon_width);
     let tab_rect = |index: usize, rect: &Rect| if index as i32 == tabs.current { Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 1) } else { *rect };
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -248,7 +424,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     crate::win32::comctl32::paint_image(p, r.left + tabs.padding.0, r.top + (r.height() - image.height) / 2, image);
                 }
                 if !owner_drawn && truetype.is_none() && !crate::win32::ttfont::beyond_bitmap(&tab.text) {
-                    p.text(label_x(tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), sys_color(18), false);
+                    p.text(label_x(index, tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), sys_color(18), false);
                 }
             }
         });
@@ -267,9 +443,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let y = r.top + (r.height() - height) / 2;
             let colour = crate::win32::gfx::rgb_to_colorref(sys_color(18));
             if draw_text {
-                crate::win32::gdi::draw_text_line(ctx, memory, hdc, label_x(tab, &r), y, &tab.text, colour, None);
+                crate::win32::gdi::draw_text_line(ctx, memory, hdc, label_x(index, tab, &r), y, &tab.text, colour, None);
             } else {
-                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), y, &tab.text, colour);
+                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab, &r), y, &tab.text, colour);
             }
         }
     } else if !owner_drawn {
@@ -281,7 +457,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
             if crate::win32::ttfont::beyond_bitmap(&tab.text) {
                 let r = tab_rect(index, rect);
-                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), r.top + 3, &tab.text, crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab, &r), r.top + 3, &tab.text, crate::win32::gfx::rgb_to_colorref(sys_color(18)));
             }
         }
     }
@@ -328,6 +504,7 @@ fn click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32) 
         t.focus = index;
     });
     invalidate(ctx, hwnd);
+    show_selected(ctx, memory, hwnd);
     notify(ctx, memory, hwnd, TCN_SELCHANGE);
 }
 
@@ -361,12 +538,24 @@ fn key_tab(vk: u32, current: i32, count: usize, mirrored: bool) -> Option<i32> {
 }
 
 fn hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> i32 {
+    hit_flags(ctx, hwnd, x, y).0
+}
+
+/// The tab at a point and TCM_HITTEST's flags for it: TCHT_NOWHERE (1)
+/// off the tabs; TCHT_ONITEMLABEL (4) on a tab's label, which is the
+/// text's width less one from one past its start, the tab's whole
+/// height; TCHT_ONITEM (6) on the rest of a tab. Windows, tabs917: tabs
+/// 54 wide labelled "Tab N" (36 wide, the padding 6): "0:-1,1 2:0,6
+/// 9:0,4 44:0,6 56:1,6 63:1,4 98:1,6 ..."; along y, "2:0,4 23:-1,1".
+/// (A tab with an image is not measured: its image answers 6 here.)
+fn hit_flags(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (i32, u32) {
     let tabs = with_tabs(ctx, hwnd, |t| t.clone());
-    rects(ctx, hwnd, &tabs)
-        .iter()
-        .position(|r| r.contains(x, y))
-        .map(|i| i as i32)
-        .unwrap_or(-1)
+    let Some(index) = rects(ctx, hwnd, &tabs).iter().position(|r| r.contains(x, y)) else { return (-1, 1) };
+    let rect = rects(ctx, hwnd, &tabs)[index];
+    let label = label_widths(ctx, hwnd, &tabs)[index];
+    let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
+    let start = label_start(&tabs, style(ctx, hwnd), &tabs.tabs[index], &rect, label, icon_width);
+    (index as i32, if x > start && x < start + label { 4 } else { 6 })
 }
 
 // ── For a property sheet's tab control (#732) ──────────────────────────
@@ -465,6 +654,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         0x1302 => with_tabs(ctx, hwnd, |t| t.image_list),
         0x1303 => {
             let old = with_tabs(ctx, hwnd, |t| std::mem::replace(&mut t.image_list, lparam));
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             old
         }
@@ -483,6 +673,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             let Some(mut tab) = with_tabs(ctx, hwnd, |t| t.tabs.get(wparam as usize).cloned()) else { return 0 };
             apply(memory, &mut tab, lparam, wide);
             with_tabs(ctx, hwnd, |t| t.tabs[wparam as usize] = tab);
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             1
         }
@@ -498,8 +689,13 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 } else if t.current >= at as i32 && t.tabs.len() > 1 {
                     t.current += 1;
                 }
+                // (The tab with the focus is the selected one: the
+                // first tab put in has both, "1 tabs: ... selected 0,
+                // focus 0" in tabs917.)
+                t.focus = t.current;
                 at as u32
             });
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             at
         }
@@ -519,6 +715,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 }
                 true
             });
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             u32::from(removed)
         }
@@ -527,7 +724,9 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             with_tabs(ctx, hwnd, |t| {
                 t.tabs.clear();
                 t.current = -1;
+                t.focus = -1;
             });
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             1
         }
@@ -544,6 +743,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         }
         // TCM_GETCURSEL, TCM_SETCURSEL (no notifications)
         0x130B => with_tabs(ctx, hwnd, |t| t.current as u32),
+        // (A tab selected out of view is scrolled into it, #917.)
         0x130C => {
             let old = with_tabs(ctx, hwnd, |t| {
                 let old = t.current;
@@ -553,6 +753,9 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 }
                 old
             });
+            if old != with_tabs(ctx, hwnd, |t| t.current) {
+                show_selected(ctx, memory, hwnd);
+            }
             invalidate(ctx, hwnd);
             old as u32
         }
@@ -560,8 +763,8 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         0x130D => {
             let x = memory.read_u32(lparam).unwrap_or(0) as i32;
             let y = memory.read_u32(lparam + 4).unwrap_or(0) as i32;
-            let index = hit(ctx, hwnd, x, y);
-            let _ = memory.write_u32(lparam + 8, if index >= 0 { 6 } else { 1 });
+            let (index, flags) = hit_flags(ctx, hwnd, x, y);
+            let _ = memory.write_u32(lparam + 8, flags);
             index as u32
         }
         // TCM_SETITEMEXTRA
@@ -587,25 +790,39 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 t.item_size = (cx, cy);
                 old
             });
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             (old.0 as u32 & 0xFFFF) | ((old.1 as u32) << 16)
         }
         // TCM_SETPADDING
         0x132B => {
             with_tabs(ctx, hwnd, |t| t.padding = ((lparam & 0xFFFF) as i32, (lparam >> 16) as i32));
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             0
         }
-        // TCM_GETROWCOUNT
-        0x132C => 1,
+        // TCM_GETROWCOUNT (none without tabs)
+        0x132C => with_tabs(ctx, hwnd, |t| u32::from(!t.tabs.is_empty())),
         // TCM_GETCURFOCUS, TCM_SETCURFOCUS
         0x132F => with_tabs(ctx, hwnd, |t| t.focus as u32),
+        // (Without TCS_BUTTONS the tab with the focus is the selected
+        // one: it is selected as a click selects it. Windows, tabs917:
+        // "TCM_SETCURFOCUS 5" tells the parent TCN_SELCHANGING and
+        // TCN_SELCHANGE and tab 5 is selected.)
         0x1330 => {
-            with_tabs(ctx, hwnd, |t| t.focus = wparam as i32);
+            if style(ctx, hwnd) & TCS_BUTTONS != 0 {
+                with_tabs(ctx, hwnd, |t| t.focus = wparam as i32);
+            } else if (wparam as usize) < with_tabs(ctx, hwnd, |t| t.tabs.len()) {
+                click(ctx, memory, hwnd, wparam as i32);
+            }
             0
         }
         // TCM_SETMINTABWIDTH: the old minimum.
-        0x1331 => with_tabs(ctx, hwnd, |t| std::mem::replace(&mut t.min_width, lparam as i32) as u32),
+        0x1331 => {
+            let old = with_tabs(ctx, hwnd, |t| std::mem::replace(&mut t.min_width, lparam as i32) as u32);
+            sync_scroll(ctx, memory, hwnd);
+            old
+        }
         // TCM_SETEXTENDEDSTYLE, TCM_GETEXTENDEDSTYLE
         0x1334 => with_tabs(ctx, hwnd, |t| {
             let old = t.extended;
@@ -620,10 +837,13 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             0
         }
         user::WM_ERASEBKGND => 1,
+        // (Not from the up-down's left on, where it covers the tabs:
+        // tabs917, "200 wide, from 0 a click at 165,12: selected 0".)
         WM_LBUTTONDOWN => {
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
             let index = hit(ctx, hwnd, x, y);
-            if index >= 0 {
+            let covered = with_tabs(ctx, hwnd, |t| t.scrolling) && x >= client_width(ctx, hwnd) - SCROLL_WIDTH;
+            if index >= 0 && !covered {
                 click(ctx, memory, hwnd, index);
             }
             0
@@ -640,7 +860,44 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // dialog leaves the arrows to it.
         0x0087 => 0x1 | 0x80,
         user::WM_SIZE => {
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
+            0
+        }
+        // WM_SETFONT: the labels' widths change.
+        0x0030 => {
+            let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            sync_scroll(ctx, memory, hwnd);
+            answer
+        }
+        // The up-down's UDN_DELTAPOS goes on to the parent, whose answer
+        // is the control's (#917: "the parent: WM_NOTIFY UDN_DELTAPOS
+        // from msctls_updown32 (id 1, wParam 1): position 0, delta 1").
+        WM_NOTIFY => {
+            let from = View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 0);
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            if from != 0 && from == with_tabs(ctx, hwnd, |t| t.updown) && parent != 0 {
+                return user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam);
+            }
+            0
+        }
+        // WM_HSCROLL, the up-down's or a program's own: SB_THUMBPOSITION
+        // with a tab that can be the first one shown scrolls to it; the
+        // up-down is given the position in any case, which it keeps
+        // within its range ("SB_THUMBPOSITION 3, lParam 0" scrolls to
+        // tab 3; "SB_THUMBPOSITION 9 from the up-down" leaves the tabs
+        // and the up-down is at 5, the end of its range).
+        WM_HSCROLL => {
+            let (code, position) = (wparam & 0xFFFF, (wparam >> 16) as i16 as i32);
+            let tabs = with_tabs(ctx, hwnd, |t| t.clone());
+            if code == SB_THUMBPOSITION && tabs.scrolling {
+                let last = scroll_range(&places(ctx, hwnd, &tabs), client_width(ctx, hwnd)).unwrap_or(0);
+                if (0..=last as i32).contains(&position) {
+                    scroll_to(ctx, memory, hwnd, position as usize);
+                } else {
+                    user::send(ctx, memory, tabs.updown, crate::win32::updown::UDM_SETPOS32, 0, position as u32);
+                }
+            }
             0
         }
         user::WM_DESTROY => {
@@ -817,5 +1074,445 @@ mod tests {
         ctx.shared.borrow_mut().uxtheme.themed = true;
         assert_eq!(rects(&ctx, hwnd, &tabs)[0].width(), drawn + 2 * PADDING);
     }
-}
 
+    // ── Tabs that do not fit: the up-down (#917) ──
+
+    const ORACLE: &str = include_str!("testdata/tabs917-windows.txt");
+    const PARENT: u32 = 0x100;
+    const PARENT_PROC: u32 = 0x40_9000;
+    const UDN_DELTAPOS: u32 = crate::win32::updown::UDN_DELTAPOS;
+
+    /// A program whose window holds the tab control: its memory, and
+    /// what its window procedure was told, worded as tabs917 prints it.
+    struct Host {
+        memory: crate::win32::nt6::testing::Sparse,
+        log: Vec<String>,
+        /// What it answers UDN_DELTAPOS.
+        refuse: u32,
+    }
+
+    impl GuestMemory for Host {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(func, PARENT_PROC);
+            let (msg, wparam, lparam) = (args[1], args[2], args[3]);
+            if msg != WM_NOTIFY {
+                return Some(0);
+            }
+            let header = View::new(&self.memory, &crate::win32::x64::NMHDR, lparam);
+            let (id, code) = (header.get32(self, 1), header.get32(self, 2));
+            if code == UDN_DELTAPOS {
+                let view = View::new(&self.memory, &crate::win32::updown::NMUPDOWN, lparam);
+                let (position, delta) = (view.get32(self, 4) as i32, view.get32(self, 5) as i32);
+                self.log.push(format!("the parent: WM_NOTIFY UDN_DELTAPOS from msctls_updown32 (id {id}, wParam {wparam}): position {position}, delta {delta}"));
+                return Some(self.refuse);
+            }
+            if code == TCN_SELCHANGING || code == TCN_SELCHANGE {
+                self.log.push(format!("the parent: {}", if code == TCN_SELCHANGE { "TCN_SELCHANGE" } else { "TCN_SELCHANGING" }));
+            }
+            Some(0)
+        }
+    }
+
+    const TEXT: u32 = 0x7_0000;
+    const BLOCK: u32 = 0x7_1000;
+
+    /// A tab control `size` big at (10, 10) of the program's window
+    /// (mirrored: a WS_EX_LAYOUTRTL one), with TCM_SETITEMSIZE `item`
+    /// (unless 0, 0) and `count` tabs labelled `label`.
+    fn control(ptr_size: u32, mirrored: bool, style: u32, size: (i32, i32), count: usize, item: (i32, i32)) -> (ApiContext, Host, u32) {
+        const PROCS: [(u32, &str); 2] = [(0x7000_0300, "OTW_TabProc"), (0x7000_0304, "OTW_UpDownProc")];
+        let ctx = ApiContext {
+            builtin: std::rc::Rc::new(PROCS.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            procs: std::rc::Rc::new(PROCS.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().x64 = ptr_size == 8;
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let ex_style = if mirrored { user::rtl::WS_EX_LAYOUTRTL } else { 0 };
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, x: 100, y: 100, width: 400, height: 300, visible: true, class: "Program".into(), ex_style, ..Default::default() });
+        ctx.shared.borrow_mut().gui.active_hwnd = PARENT;
+        let mut host = Host { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), log: Vec::new(), refuse: 0 };
+        let params = user::CreateParams { class: "SysTabControl32".into(), style: 0x5000_0000 | style, parent: PARENT, x: 10, y: 10, width: size.0, height: size.1, menu: 64, ..Default::default() };
+        let tabs = user::create_window(&ctx, &mut host, params);
+        assert_ne!(tabs, 0);
+        if item != (0, 0) {
+            user::send(&ctx, &mut host, tabs, 0x1329, 0, item.0 as u32 | (item.1 as u32) << 16);
+        }
+        for at in 0..count {
+            insert(&ctx, &mut host, tabs, at);
+        }
+        host.log.clear();
+        (ctx, host, tabs)
+    }
+
+    /// A label 36 wide in the control's font, as tabs917's "Tab 0" is in
+    /// Windows' (the labels' places in TCS_FIXEDWIDTH tabs follow from
+    /// it).
+    fn label(ctx: &ApiContext) -> Vec<u16> {
+        let width = |text: &[u16]| crate::win32::ttfont::font_text_width(ctx, 0, text);
+        let letters: Vec<(u16, i32)> = ('a'..='z').map(|c| (c as u16, width(&[c as u16]))).collect();
+        // The letters' widths add up: any that make 36.
+        let mut made: Vec<Option<Vec<u16>>> = vec![None; 37];
+        made[0] = Some(Vec::new());
+        for total in 1..=36usize {
+            made[total] = letters.iter().filter(|l| l.1 > 0 && l.1 as usize <= total).find_map(|&(c, w)| {
+                made[total - w as usize].clone().map(|mut text| {
+                    text.push(c);
+                    text
+                })
+            });
+        }
+        let text = made[36].clone().expect("a label 36 wide");
+        assert_eq!(width(&text), 36);
+        text
+    }
+
+    /// TCM_INSERTITEMW of a tab at `at`.
+    fn insert(ctx: &ApiContext, host: &mut Host, tabs: u32, at: usize) {
+        let text = label(ctx);
+        unicode::write_wide(host, TEXT, &text, true);
+        let view = View::new(host, &TCITEM, BLOCK);
+        view.set(host, 0, TCIF_TEXT);
+        view.set(host, 3, TEXT);
+        assert_eq!(user::send(ctx, host, tabs, 0x133E, at as u32, BLOCK), at as u32);
+    }
+
+    fn updown_of(ctx: &ApiContext, tabs: u32) -> Option<crate::win32::GuestWindow> {
+        ctx.shared.borrow().gui.windows.iter().find(|w| w.parent == tabs && w.class.eq_ignore_ascii_case("msctls_updown32")).cloned()
+    }
+
+    /// The control as tabs917's `dump_tabs` prints it.
+    fn state(ctx: &ApiContext, host: &mut Host, tabs: u32) -> String {
+        use core::fmt::Write;
+        let (cw, ch) = ctx.shared.borrow().gui.window(tabs).map(user::client_size).unwrap();
+        let answer = |host: &mut Host, msg: u32| user::send(ctx, host, tabs, msg, 0, 0) as i32;
+        let mut line = format!("client {cw} x {ch}, selected {}, focus {}, rows {}; tabs", answer(host, 0x130B), answer(host, 0x132F), answer(host, 0x132C));
+        for index in 0..answer(host, 0x1304) as u32 {
+            assert_eq!(user::send(ctx, host, tabs, 0x130A, index, BLOCK), 1);
+            let r = gdi::read_rect(host, BLOCK).unwrap();
+            write!(line, " {},{}..{},{}", r.left, r.top, r.right, r.bottom).unwrap();
+        }
+        let Some(ud) = updown_of(ctx, tabs) else { return line + "; no up-down" };
+        user::send(ctx, host, ud.hwnd, crate::win32::updown::UDM_GETRANGE32, BLOCK, BLOCK + 4);
+        let (low, high) = (host.read_u32(BLOCK).unwrap() as i32, host.read_u32(BLOCK + 4).unwrap() as i32);
+        let position = user::send(ctx, host, ud.hwnd, crate::win32::updown::UDM_GETPOS32, 0, 0) as i32;
+        write!(line, "; up-down {} at {},{}..{},{} style {:08x} ex {:08x} id {} range {low}..{high} position {position}", if ud.visible { "shown" } else { "hidden" }, ud.x, ud.y, ud.x + ud.width, ud.y + ud.height, user::full_style(&ud), ud.ex_style, ud.id).unwrap();
+        line
+    }
+
+    /// TCM_HITTEST along x at `y`, as tabs917 prints where it changes.
+    fn hits(ctx: &ApiContext, host: &mut Host, tabs: u32, y: i32, to: i32) -> String {
+        let mut line = String::new();
+        let mut last = (-9, u32::MAX);
+        for x in 0..to {
+            let _ = host.write_u32(BLOCK, x as u32);
+            let _ = host.write_u32(BLOCK + 4, y as u32);
+            let item = user::send(ctx, host, tabs, 0x130D, 0, BLOCK) as i32;
+            let now = (item, host.read_u32(BLOCK + 8).unwrap());
+            if now != last {
+                line += &format!(" {x}:{},{:x}", now.0, now.1);
+                last = now;
+            }
+        }
+        line.trim_start().to_string()
+    }
+
+    /// A walk through the lines tabs917 printed for one window.
+    struct Replay {
+        lines: Vec<&'static str>,
+        at: usize,
+    }
+
+    impl Replay {
+        /// The lines of the unmirrored window, or the WS_EX_LAYOUTRTL one.
+        fn new(mirrored: bool) -> Self {
+            let start = ORACLE.find("a WS_EX_LAYOUTRTL window at").unwrap();
+            let block = if mirrored { &ORACLE[start..] } else { &ORACLE[..start] };
+            Self { lines: block.lines().collect(), at: 0 }
+        }
+
+        /// The next line that starts with `label`: what follows it, and
+        /// what the parent was told since the line before.
+        fn next(&mut self, label: &str) -> (&'static str, Vec<String>) {
+            let mut told = Vec::new();
+            while let Some(line) = self.lines.get(self.at) {
+                self.at += 1;
+                let line = line.trim_start();
+                if let Some(rest) = line.strip_prefix(label).and_then(|rest| rest.strip_prefix(": ")) {
+                    return (rest, told);
+                }
+                if line.starts_with("the parent:") {
+                    told.push(line.to_string());
+                } else if !line.starts_with("the tab control:") && !line.starts_with("a click 5 inside") {
+                    told.clear();
+                }
+            }
+            panic!("no line \"{label}\" left");
+        }
+
+        /// The control is as the next line labelled `label` says, and
+        /// the parent was told what the lines before it say (with
+        /// `told`: the program printed it there).
+        fn expect(&mut self, label: &str, ctx: &ApiContext, host: &mut Host, tabs: u32, told: bool) {
+            let (line, parent) = self.next(label);
+            let ours = state(ctx, host, tabs);
+            // A hidden up-down's range and position are what they were.
+            let cut = |text: &str| if text.contains("up-down hidden") { text.split(" range").next().unwrap().to_string() } else { text.to_string() };
+            assert_eq!(cut(&ours), cut(line), "{label} (line {})", self.at);
+            let log = core::mem::take(&mut host.log);
+            if told {
+                assert_eq!(log, parent, "{label} (line {})", self.at);
+            }
+        }
+    }
+
+    fn resize(ctx: &ApiContext, host: &mut Host, tabs: u32, width: i32) {
+        // SWP_NOMOVE | SWP_NOZORDER
+        user::set_window_pos(ctx, host, tabs, 0, 0, 0, width, 28, 0x6);
+    }
+
+    /// A click on the up-down, 5 inside its client right or left.
+    fn press(ctx: &ApiContext, host: &mut Host, tabs: u32, right: bool) {
+        let ud = updown_of(ctx, tabs).expect("an up-down").hwnd;
+        let at = (if right { SCROLL_WIDTH - 5 } else { 5 }) as u32 | 10 << 16;
+        user::send(ctx, host, ud, WM_LBUTTONDOWN, 1, at);
+        user::send(ctx, host, ud, 0x0202, 0, at);
+    }
+
+    fn click_tab(ctx: &ApiContext, host: &mut Host, tabs: u32, x: i32) {
+        user::send(ctx, host, tabs, WM_LBUTTONDOWN, 1, x as u32 | 12 << 16);
+        user::send(ctx, host, tabs, 0x0202, 0, x as u32 | 12 << 16);
+    }
+
+    fn key(ctx: &ApiContext, host: &mut Host, tabs: u32, vk: u32) {
+        user::send(ctx, host, tabs, user::WM_KEYDOWN, vk, 0);
+        user::send(ctx, host, tabs, 0x0101, vk, 0);
+    }
+
+    /// #917: a tab control whose tabs do not fit scrolls them with an
+    /// up-down, as Windows' does: every line tabs917 printed of it on
+    /// Windows Server 2022 and 2025 (comctl32 version 5, run
+    /// 50482346371), in an unmirrored and in a WS_EX_LAYOUTRTL window,
+    /// in both layouts. When the up-down comes (the last tab's end at or
+    /// past the client area's) and goes (hidden where it was); its place
+    /// by the control's width and the tabs' height, its style, id and
+    /// range; a click on its buttons (UDN_DELTAPOS handed to the parent,
+    /// the tabs a tab further); which tab TCM_SETCURSEL, the keys, a
+    /// click on a tab cut off by the up-down and TCM_SETCURFOCUS scroll
+    /// to; WM_HSCROLL from the program; tabs deleted while scrolled;
+    /// TCM_HITTEST's label. Left out: the lines with the default tab
+    /// height (21 on Windows, 20 here), TCS_BOTTOM, and what Windows
+    /// shows after the tabs scrolled past the new range are deleted or
+    /// the control is made wider (its rectangles and its up-down
+    /// disagree there until the next change).
+    #[test]
+    fn tabs_that_do_not_fit_scroll_with_an_up_down_as_windows_does() {
+        for (ptr_size, mirrored) in [(4, false), (8, false), (4, true), (8, true)] {
+            let mut replay = Replay::new(mirrored);
+            let r = &mut replay;
+
+            // One more tab at a time.
+            let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (220, 28), 0, (50, 20));
+            for count in 1..=6 {
+                insert(&ctx, &mut host, tabs, count - 1);
+                r.expect(&format!("{count} tabs"), &ctx, &mut host, tabs, false);
+            }
+            for y in [12, 1, 23] {
+                assert_eq!(hits(&ctx, &mut host, tabs, y, 220), r.next(&format!("TCM_HITTEST along x at y {y} (item, flags)")).0, "y {y}");
+            }
+            for count in [5, 4, 3] {
+                user::send(&ctx, &mut host, tabs, 0x1308, count, 0);
+                r.expect(&format!("{count} tabs"), &ctx, &mut host, tabs, false);
+            }
+
+            // The control's width against the tabs' end.
+            let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (220, 28), 3, (50, 20));
+            for width in (146..=158).rev() {
+                resize(&ctx, &mut host, tabs, width);
+                r.expect(&format!("{width} wide"), &ctx, &mut host, tabs, false);
+            }
+            for width in 147..=158 {
+                resize(&ctx, &mut host, tabs, width);
+                r.expect(&format!("back to {width} wide"), &ctx, &mut host, tabs, false);
+            }
+            for width in 150..=154 {
+                let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (width, 28), 3, (50, 20));
+                r.expect(&format!("{width} wide"), &ctx, &mut host, tabs, false);
+            }
+
+            // Which tab a selection scrolls to.
+            for width in [200, 250, 300] {
+                let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (width, 28), 6, (54, 20));
+                r.expect(&format!("{width} wide, at first"), &ctx, &mut host, tabs, false);
+                for select in [1, 2, 3, 4, 5, 4, 3, 2, 1, 0, 5, 2, 0, 3, 0, 4] {
+                    user::send(&ctx, &mut host, tabs, 0x130C, select, 0);
+                    r.expect(&format!("{width} wide, TCM_SETCURSEL {select}"), &ctx, &mut host, tabs, false);
+                }
+                user::send(&ctx, &mut host, tabs, 0x130C, 0, 0);
+                for x in [width - 45, width - 35] {
+                    click_tab(&ctx, &mut host, tabs, x);
+                    r.expect(&format!("{width} wide, from 0 a click at {x},12"), &ctx, &mut host, tabs, false);
+                    user::send(&ctx, &mut host, tabs, 0x130C, 0, 0);
+                }
+                user::send(&ctx, &mut host, tabs, user::WM_KEYDOWN, 0x23, 0);
+                r.expect(&format!("{width} wide, End"), &ctx, &mut host, tabs, false);
+                user::send(&ctx, &mut host, tabs, user::WM_KEYDOWN, 0x25, 0);
+                user::send(&ctx, &mut host, tabs, user::WM_KEYDOWN, 0x25, 0);
+                r.expect(&format!("{width} wide, Left twice"), &ctx, &mut host, tabs, false);
+            }
+
+            // The up-down's place by the tabs' height.
+            for (width, height, item) in [(120, 28, 16), (120, 28, 21), (120, 28, 30), (120, 60, 30), (120, 60, 40), (200, 100, 12), (200, 100, 60)] {
+                let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (width, height), 6, (54, item));
+                r.expect(&format!("control {width} x {height}, item height {item}"), &ctx, &mut host, tabs, false);
+            }
+            for (name, style) in [("TCS_MULTILINE, 120 x 60", TCS_MULTILINE), ("TCS_BUTTONS, 120 x 28", TCS_BUTTONS)] {
+                let (ctx, _, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH | style, (120, 60), 6, (54, 20));
+                assert!(r.next(name).0.ends_with("; no up-down"));
+                assert!(updown_of(&ctx, tabs).is_none(), "{name}");
+            }
+
+            // The up-down's buttons.
+            let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (120, 28), 6, (54, 20));
+            r.expect("at first", &ctx, &mut host, tabs, false);
+            assert_eq!(hits(&ctx, &mut host, tabs, 12, 120), r.next("TCM_HITTEST along x at y 12 (item, flags)").0);
+            for _ in 0..7 {
+                press(&ctx, &mut host, tabs, true);
+                r.expect("then", &ctx, &mut host, tabs, true);
+            }
+            assert_eq!(hits(&ctx, &mut host, tabs, 12, 120), r.next("TCM_HITTEST along x at y 12 (item, flags)").0);
+            for _ in 0..7 {
+                press(&ctx, &mut host, tabs, false);
+                r.expect("then", &ctx, &mut host, tabs, true);
+            }
+
+            // The selection brought into view.
+            for select in [1, 2, 3, 4, 5, 4, 3, 2, 1, 0, 5, 0, 3] {
+                user::send(&ctx, &mut host, tabs, 0x130C, select, 0);
+                r.expect(&format!("TCM_SETCURSEL {select}"), &ctx, &mut host, tabs, true);
+            }
+            for _ in 0..6 {
+                press(&ctx, &mut host, tabs, true);
+            }
+            r.expect("at the end", &ctx, &mut host, tabs, true);
+            for _ in 0..6 {
+                press(&ctx, &mut host, tabs, false);
+            }
+            r.expect("at the start", &ctx, &mut host, tabs, true);
+            user::send(&ctx, &mut host, tabs, 0x130C, 3, 0);
+            r.expect("TCM_SETCURSEL 3 again (already selected)", &ctx, &mut host, tabs, true);
+            user::send(&ctx, &mut host, tabs, 0x1330, 5, 0);
+            r.expect("TCM_SETCURFOCUS 5", &ctx, &mut host, tabs, true);
+            user::send(&ctx, &mut host, tabs, 0x130C, 0, 0);
+            r.expect("TCM_SETCURSEL 0", &ctx, &mut host, tabs, true);
+
+            // The keys.
+            for (vk, name) in [(0x27, "Right"), (0x27, "Right"), (0x27, "Right"), (0x27, "Right"), (0x27, "Right"), (0x25, "Left"), (0x25, "Left"), (0x25, "Left"), (0x25, "Left"), (0x25, "Left"), (0x23, "End"), (0x24, "Home")] {
+                key(&ctx, &mut host, tabs, vk);
+                r.expect(name, &ctx, &mut host, tabs, true);
+            }
+
+            // A click on the tab the up-down cuts off.
+            for _ in 0..3 {
+                click_tab(&ctx, &mut host, tabs, 70);
+                r.expect("then", &ctx, &mut host, tabs, true);
+            }
+
+            // WM_HSCROLL from the program.
+            let ud = updown_of(&ctx, tabs).unwrap().hwnd;
+            user::send(&ctx, &mut host, tabs, 0x130C, 0, 0);
+            r.expect("TCM_SETCURSEL 0", &ctx, &mut host, tabs, true);
+            for (name, code, position, from) in [
+                ("SB_THUMBPOSITION 3, lParam 0", SB_THUMBPOSITION, 3, 0),
+                ("SB_THUMBPOSITION 1 from the up-down", SB_THUMBPOSITION, 1, ud),
+                ("SB_THUMBPOSITION 9 from the up-down", SB_THUMBPOSITION, 9, ud),
+                ("SB_LINERIGHT from the up-down", 1, 0, ud),
+                ("SB_THUMBPOSITION 0 from the up-down", SB_THUMBPOSITION, 0, ud),
+            ] {
+                user::send(&ctx, &mut host, tabs, WM_HSCROLL, code | position << 16, from);
+                r.expect(name, &ctx, &mut host, tabs, true);
+            }
+            user::send(&ctx, &mut host, ud, crate::win32::updown::UDM_SETPOS32, 0, 2);
+            r.expect("UDM_SETPOS32 2 on the up-down", &ctx, &mut host, tabs, true);
+            user::send(&ctx, &mut host, ud, crate::win32::updown::UDM_SETPOS32, 0, 0);
+
+            // Tabs deleted while scrolled.
+            user::send(&ctx, &mut host, tabs, WM_HSCROLL, SB_THUMBPOSITION | 3 << 16, ud);
+            r.expect("scrolled to 3", &ctx, &mut host, tabs, true);
+            for index in [5, 4] {
+                user::send(&ctx, &mut host, tabs, 0x1308, index, 0);
+                r.expect(&format!("tab {index} deleted"), &ctx, &mut host, tabs, true);
+            }
+            user::send(&ctx, &mut host, tabs, 0x1309, 0, 0);
+            r.expect("TCM_DELETEALLITEMS", &ctx, &mut host, tabs, false);
+
+            // The mirrored window's own lines: the up-down is mirrored
+            // with the control, its client right the screen's left.
+            if mirrored {
+                let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (120, 28), 6, (54, 20));
+                assert!(r.lines.iter().any(|l| l.trim_start() == "the control's ex style 00400000; the up-down on the screen at 0..40 of the control's 0..120"));
+                let ud = updown_of(&ctx, tabs).unwrap().hwnd;
+                let (left, own) = {
+                    let shared = ctx.shared.borrow();
+                    (user::window_screen_origin(&shared.gui, ud).0, user::window_screen_origin(&shared.gui, tabs).0)
+                };
+                assert_eq!(left - own, 0, "at the control's left on the screen");
+                r.expect("at first", &ctx, &mut host, tabs, false);
+                for right in [true, true, false] {
+                    press(&ctx, &mut host, tabs, right);
+                    r.expect("then", &ctx, &mut host, tabs, true);
+                }
+                user::send(&ctx, &mut host, tabs, 0x130C, 5, 0);
+                r.expect("TCM_SETCURSEL 5", &ctx, &mut host, tabs, true);
+            }
+        }
+    }
+
+    /// #917: the parent's answer to the up-down's UDN_DELTAPOS is the
+    /// tab control's: refused, the tabs stay.
+    #[test]
+    fn a_parent_that_refuses_the_up_downs_step_keeps_the_tabs_in_place() {
+        let (ctx, mut host, tabs) = control(4, false, TCS_FIXEDWIDTH, (120, 28), 6, (54, 20));
+        host.refuse = 1;
+        press(&ctx, &mut host, tabs, true);
+        assert_eq!(host.log.len(), 1, "asked once");
+        assert_eq!(tab_rects(&ctx, tabs)[0].left, 2);
+        host.refuse = 0;
+        press(&ctx, &mut host, tabs, true);
+        assert_eq!(tab_rects(&ctx, tabs)[0].left, -52);
+    }
+
+    /// #918: TCM_HITTEST on a label answers TCHT_ONITEMLABEL, on the
+    /// rest of a tab TCHT_ONITEM. Windows (tabs917, tabs labelled
+    /// "Tab N", 36 wide): "0:-1,1 2:0,6 9:0,4 44:0,6 56:1,6 ...", the
+    /// label from one past the padding (6) for the text's width less
+    /// one; the MIRROR guest's "TCM_HITTEST at 10,12: tab 0 (flags 4)".
+    #[test]
+    fn tcm_hittest_tells_a_tabs_label_from_the_rest_of_it() {
+        let (ctx, mut host, tabs) = control(4, false, 0, (380, 28), 2, (0, 0));
+        let first = tab_rects(&ctx, tabs)[0];
+        assert_eq!((first.left, first.right), (2, 2 + 36 + 2 * PADDING));
+        let windows = ORACLE.lines().find(|l| l.contains("0:-1,1 2:0,6 9:0,4 44:0,6 56:1,6")).expect("the labelled tabs' line");
+        assert!(windows.contains("(item, flags): 0:-1,1 2:0,6 9:0,4 44:0,6 56:1,6"));
+        assert_eq!(hits(&ctx, &mut host, tabs, 12, first.right), "0:-1,1 2:0,6 9:0,4 44:0,6");
+        // Along y the label is the tab's height: "2:0,4 23:-1,1".
+        let _ = host.write_u32(BLOCK, 20);
+        for (y, expected) in [(1, (-1, 1)), (2, (0, 4)), (first.bottom - 1, (0, 4)), (first.bottom, (-1, 1))] {
+            let _ = host.write_u32(BLOCK + 4, y as u32);
+            let item = user::send(&ctx, &mut host, tabs, 0x130D, 0, BLOCK) as i32;
+            assert_eq!((item, host.read_u32(BLOCK + 8).unwrap()), expected, "y {y}");
+        }
+    }
+}

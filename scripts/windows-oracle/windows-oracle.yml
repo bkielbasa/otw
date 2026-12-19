@@ -2,7 +2,8 @@
 # (WidenPath), #418 (fxc and D3DReflect with interfaces), #438
 # (named-object security), #439 and #834 (DirectWrite's text analyzer),
 # #781 (the OEM code pages' conversions, and OTW's own guest programs on
-# Windows) and #890 (the labels the LABELS guest leaves out). Each measurement is a step of its own writing under out/ and
+# Windows), #890 (the labels the LABELS guest leaves out) and #917 (a tab
+# control's scrolling, with the hit tests of #918). Each measurement is a step of its own writing under out/ and
 # does not stop the others (continue-on-error); see README.md.
 name: windows-oracle
 on:
@@ -95,6 +96,16 @@ jobs:
           cl /nologo /W3 /DLABELS_V6 /Felabels890v6.exe labels890.c user32.lib gdi32.lib comctl32.lib
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "labels890v6.exe `"$font`" > out\labels890v6.txt 2>&1"
+      - name: Tab control scrolling and hit tests (#917, #918)
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 tabs917.c user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "tabs917.exe > out\tabs917.txt 2>&1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

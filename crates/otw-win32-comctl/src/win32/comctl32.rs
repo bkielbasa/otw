@@ -526,8 +526,10 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         extra_va: 0,
     };
     let cancel_x = width - 7 - 50;
+    // (The tab control is TCS_MULTILINE, as Windows' sheets' is: its tabs
+    // are never scrolled with an up-down, #917.)
     let mut items = vec![TemplateItem {
-        style: 0x4000_0000 | if wizard { 0 } else { 0x1000_0000 },
+        style: 0x4000_0000 | 0x200 | if wizard { 0 } else { 0x1000_0000 },
         ex_style: 0,
         x: page_x,
         y: page_y,
