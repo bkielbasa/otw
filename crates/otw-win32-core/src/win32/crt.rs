@@ -184,6 +184,7 @@ pub fn prepare_drive() {
         // Where Windows NT has it (System32), as Windows 95 in WINDOWS.
         ("WINDOWS/SYSTEM/rundll32.exe", "rundll32"),
         ("WINDOWS/SYSTEM/sc.exe", "the service control manager's sc"),
+        ("WINDOWS/SYSTEM/netsh.exe", "netsh"),
         ("WINDOWS/SYSTEM/services.exe", "the service control manager"),
     ] {
         let path = root.join(file);

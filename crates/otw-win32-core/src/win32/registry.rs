@@ -720,6 +720,17 @@ impl Registry {
                 }
             }
         }
+        // The DoH servers Windows knows (#526): its shipped list, unless
+        // the list is there (a server deleted stays deleted).
+        let doh = split(crate::win32::netcfg::doh::SERVERS);
+        if self.root.find(&doh).is_none() {
+            for (server, template) in crate::win32::netcfg::doh::WELL_KNOWN {
+                let mut path = doh.clone();
+                path.push(server.to_string());
+                self.root.create(&path);
+                self.root.find_mut(&path).expect("created").set_value("Template", REG_SZ, sz(template.as_bytes()));
+            }
+        }
         // The machine's processor, as installers look it up (Visual C++'s
         // tells x64 from ARM64 by it).
         let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");

@@ -154,7 +154,7 @@ pub fn failure_text(call: &str, code: u32) -> String {
 pub const USAGE: &str = "DESCRIPTION:\r\n        SC is a command line program used for communicating with the\r\n        Service Control Manager and services.\r\nUSAGE:\r\n        sc <command> [service name] <option1> <option2>...\r\n\r\n        Commands: query, queryex, qc, start, stop, delete, create,\r\n        config, description.\r\n";
 
 /// Print to the program's standard output.
-fn print(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) {
+pub(crate) fn print(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) {
     let bytes = crate::win32::unicode::string_to_ansi(text);
     let call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| {
         crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)

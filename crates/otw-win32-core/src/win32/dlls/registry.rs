@@ -272,6 +272,12 @@ pub trait Dll: Sync {
         None
     }
 
+    /// The HTTPS client DNS over HTTPS asks through (#526), when the
+    /// leaf has one (`netcfg::doh`).
+    fn doh_transport(&self) -> Option<&'static dyn crate::win32::netcfg::doh::Transport> {
+        None
+    }
+
     fn shape_line(&self, _linked: &crate::win32::ttfont::Linked, _units: &[u16], _how: &crate::win32::lpk::Shaping) -> Option<crate::win32::lpk::Line> {
         None
     }
@@ -400,6 +406,11 @@ pub fn nt6_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
 /// The first registered leaf's redirector (`netfs`).
 pub fn redirector() -> Option<&'static dyn crate::win32::netfs::Redirector> {
     dlls().iter().find_map(|leaf| leaf.redirector())
+}
+
+/// The first registered leaf's DNS-over-HTTPS client (`netcfg::doh`).
+pub fn doh_transport() -> Option<&'static dyn crate::win32::netcfg::doh::Transport> {
+    dlls().iter().find_map(|leaf| leaf.doh_transport())
 }
 
 pub fn nt6_for_32_bit(name: &str) -> bool {

@@ -3323,6 +3323,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = services::api::arg_count(name) {
         return Some(count);
     }
+    if let Some(count) = netcfg::doh::netsh::arg_count(name) {
+        return Some(count);
+    }
     if let Some(count) = dlls::registry::arg_count32(dll, name) {
         return count;
     }
@@ -3735,6 +3738,9 @@ pub fn dispatch_forwarded(
         }
         if services::api::arg_count(text).is_some() {
             return services::api::dispatch(ctx, memory, text, args);
+        }
+        if netcfg::doh::netsh::arg_count(text).is_some() {
+            return netcfg::doh::netsh::dispatch(ctx, memory, text, args);
         }
         // The leaves' DLLs served by name (GDI+, CABINET, MSI, ADVPACK,
         // CryptoAPI). Each is keyed by its own DLL's name, as RPCRT4 to

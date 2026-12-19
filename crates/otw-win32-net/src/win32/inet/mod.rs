@@ -37,6 +37,7 @@ pub mod autoproxy;
 pub mod challenges;
 pub mod client;
 pub mod digest;
+pub mod doh;
 pub mod handshake;
 pub mod handles;
 pub mod http;

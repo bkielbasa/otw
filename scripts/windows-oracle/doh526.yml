@@ -1,0 +1,38 @@
+# Real Windows as the oracle for #526 (DNS over HTTPS): doh526.ps1 on
+# Windows Server 2025 and 2022. See README.md.
+name: windows-oracle-doh526
+on:
+  push:
+    branches: [ci-doh526]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: The probe
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $ErrorActionPreference = 'Continue'
+          Get-ChildItem "${env:WindowsSdkDir}Include" -Recurse -Filter netioapi.h | ForEach-Object { "== $($_.FullName)"; Select-String -Path $_.FullName -Pattern 'DOH|DNS_SERVER_PROPERTY|INTERFACE_SETTINGS_VERSION|DNS_SETTING_' | ForEach-Object { $_.Line } } *> out/netioapi-${{ matrix.os }}.txt
+          cl /nologo /W3 doh526.c iphlpapi.lib ole32.lib *> out/build-${{ matrix.os }}.txt
+          ./doh526.ps1 -Round netsh *> out/doh526-netsh-${{ matrix.os }}.txt
+          ./doh526.ps1 -Round lookups *> out/doh526-lookups-${{ matrix.os }}.txt
+          ./doh526.ps1 -Round cards *> out/doh526-cards-${{ matrix.os }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: doh526-${{ matrix.os }}
+          path: scripts/windows-oracle/out

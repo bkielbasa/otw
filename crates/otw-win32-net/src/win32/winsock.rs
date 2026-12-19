@@ -56,6 +56,7 @@ const WSAESHUTDOWN: u32 = 10057;
 const WSAETIMEDOUT: u32 = 10060;
 const WSAECONNREFUSED: u32 = 10061;
 const WSAHOST_NOT_FOUND: u32 = 11001;
+const WSATRY_AGAIN: u32 = 11002;
 const WSATYPE_NOT_FOUND: u32 = 10109;
 const WSAVERNOTSUPPORTED: u32 = 10092;
 const WSANOTINITIALISED: u32 = 10093;
@@ -877,10 +878,16 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             if family != 0 && family != AF_INET as u32 {
                 return Some(ApiOutcome::new(WSAHOST_NOT_FOUND, count));
             }
-            let addresses = if node.is_empty() { vec![Ipv4Addr::LOCALHOST] } else { resolve_host(&node) };
+            let looked = if node.is_empty() { Ok(vec![Ipv4Addr::LOCALHOST]) } else { lookup_host(&node) };
             if std::env::var_os("OTW_TRACE_NET").is_some() {
-                eprintln!("[net] {name} {node} {service}: {addresses:?}");
+                eprintln!("[net] {name} {node} {service}: {looked:?}");
             }
+            // DNS over HTTPS required and not reached (#526): measured,
+            // WSATRY_AGAIN, not "no such host".
+            let Ok(addresses) = looked else {
+                shared.ext.get_mut::<WinSockState>().last_error = WSATRY_AGAIN;
+                return Some(ApiOutcome::new(WSATRY_AGAIN, count));
+            };
             if addresses.is_empty() {
                 shared.ext.get_mut::<WinSockState>().last_error = WSAHOST_NOT_FOUND;
                 return Some(ApiOutcome::new(WSAHOST_NOT_FOUND, count));
@@ -2009,6 +2016,11 @@ pub(crate) fn resolve_host(name: &str) -> Vec<Ipv4Addr> {
     crate::win32::netcfg::resolver::resolve(name)
 }
 
+/// `resolve_host`, a failure to ask the name servers told apart.
+pub(crate) fn lookup_host(name: &str) -> Result<Vec<Ipv4Addr>, crate::win32::netcfg::resolver::ServerFailure> {
+    crate::win32::netcfg::resolver::lookup(name)
+}
+
 /// A getaddrinfo service as a port: none, a number, or a service name.
 fn addrinfo_port(service: &str) -> Option<u16> {
     if service.is_empty() {
@@ -2183,6 +2195,11 @@ impl crate::win32::dlls::Dll for Network {
     fn redirector(&self) -> Option<&'static dyn crate::win32::netfs::Redirector> {
         // Network shares (#479).
         Some(&crate::win32::smb::redirector::REDIRECTOR)
+    }
+
+    fn doh_transport(&self) -> Option<&'static dyn crate::win32::netcfg::doh::Transport> {
+        // DNS over HTTPS (#526).
+        Some(&crate::win32::inet::doh::TRANSPORT)
     }
 
     fn wait_ready(&self, shared: &mut SharedState, thread: u32) -> Option<bool> {

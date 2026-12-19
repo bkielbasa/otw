@@ -23,6 +23,7 @@ use std::net::Ipv4Addr;
 pub use crate::platform::netcard::{CardConfig, CardStatus};
 use crate::win32::registry;
 
+pub mod doh;
 pub mod hosts;
 pub mod ncsi;
 pub mod proxy;

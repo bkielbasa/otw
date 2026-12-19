@@ -1755,6 +1755,7 @@ pub fn system_message(code: u32) -> Option<&'static str> {
         2250 => "This network connection does not exist.",
         2401 => "There are open files on this connection.",
         1155 => "No application is associated with the specified file for this operation.",
+        1168 => "Element not found.",
         1223 => "The operation was canceled by the user.",
         _ => return None,
     })

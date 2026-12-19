@@ -25,6 +25,7 @@ const ERROR_INVALID_HANDLE: u64 = 6;
 const ERROR_INVALID_PARAMETER: u64 = 87;
 const ERROR_BUFFER_OVERFLOW: u64 = 111;
 const ERROR_NO_DATA: u64 = 232;
+const DNS_ERROR_RCODE_SERVER_FAILURE: u64 = 9002;
 const DNS_ERROR_RCODE_NAME_ERROR: u64 = 9003;
 const DNS_ERROR_RCODE_NOT_IMPLEMENTED: u64 = 9004;
 
@@ -193,7 +194,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(1) & 0xFFFF != DNS_TYPE_A {
                 return Some(DNS_ERROR_RCODE_NOT_IMPLEMENTED);
             }
-            let addresses = crate::win32::winsock::resolve_host(query.trim_end_matches('.'));
+            // DNS over HTTPS required and not reached (#526): measured,
+            // DNS_ERROR_RCODE_SERVER_FAILURE.
+            let Ok(addresses) = crate::win32::winsock::lookup_host(query.trim_end_matches('.')) else {
+                return Some(DNS_ERROR_RCODE_SERVER_FAILURE);
+            };
             if addresses.is_empty() {
                 return Some(DNS_ERROR_RCODE_NAME_ERROR);
             }

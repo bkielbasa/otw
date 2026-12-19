@@ -1,0 +1,71 @@
+# DNS over HTTPS on Windows (#526): excerpts of scripts/windows-oracle/doh526.ps1
+# and doh526.c on GitHub Actions runners, OTW's notes. Runs (bkielbasa/otw):
+#   50550111322, 50550265124  first rounds (Server 2025 and 2022): shipped list, netsh, help
+#   50550927542, 50551217076  lookups (adapters, then netsh-set switches)
+#   50551535611               netsh and lookups round, Server 2025 build 26100
+#   50552651920               cards round (SetInterfaceDnsSettings), Server 2025
+# netsh's help text is not kept here (Microsoft's wording); OTW prints its own.
+
+== shipped DohWellKnownServers (2022 and 2025 the same): Template REG_SZ only, no Flags
+1.0.0.1 1.1.1.1 2606:4700:4700::1001 2606:4700:4700::1111  https://cloudflare-dns.com/dns-query
+8.8.4.4 8.8.8.8 2001:4860:4860::8844 2001:4860:4860::8888  https://dns.google/dns-query
+9.9.9.9 149.112.112.112 2620:fe::fe 2620:fe::9             https://dns.quad9.net/dns-query
+
+== netsh dns ... encryption: printed text | exit | registry under DohWellKnownServers\<server>
+add encryption server=192.0.2.53 dohtemplate=T                  | "\n" 0 | Template=T, Flags QWORD 0
+add ... autoupgrade=yes                                         | Flags 8
+add ... udpfallback=yes                                         | Flags 4
+add ... autoupgrade=YES udpfallback=Yes                         | Flags 0xC (yes/no any case)
+add encryption 192.0.2.70 https://doh526.example/q yes no       | positional; Flags 8
+add over an existing server                                     | both values replaced; switches not given = no
+set encryption of a server not listed                           | added, as add
+set/add without dohtemplate                                     | syntax error + usage, exit 0, nothing written
+dohtemplate=notaurl, dohtemplate=                               | "\n" exit 1, nothing written
+dohtemplate=http://...                                          | kept as given (case, port, query kept too)
+autoupgrade=maybe                                               | "Element not found.\n\n\n" exit 1
+extra=1                                                         | "'extra' is not a valid argument for this command." + syntax error + usage, exit 0
+server=notanip                                                  | "The parameter is incorrect.\n\n\n" exit 1
+server=::ffff:192.0.2.75                                        | key "::ffff:192.0.2.75"
+delete encryption server=S                                      | "\n" 0; Template and Flags go, the key stays
+delete of a server not listed                                   | "\n" 0
+delete ... protocol=dot                                         | the DoH values stay
+delete encryption                                               | "One or more essential parameters were not entered." / "Verify the required parameters, and reenter them." + syntax error + usage, exit 0
+netsh dnsx                                                      | "The following command was not found: dnsx." exit 1
+netsh dns foo                                                   | "The following command was not found: dns foo." exit 1
+
+== show encryption [server=S]
+"\n", then per server:
+"Encryption settings for <server> \n" (a space before the line's end), 70 '-',
+"DNS-over-HTTPS template     : <template>"
+"Auto-upgrade                : yes|no"
+"UDP-fallback                : yes|no", "" ; a server not listed: "\n" alone, exit 0.
+Order: IPv4 by the address's four bytes read as a little-endian number, highest
+first (149.112.112.112, 9.9.9.9, 8.8.8.8, 8.8.4.4, 1.1.1.1, 1.0.0.1), then IPv6
+in ascending byte order.
+
+== global: Dnscache\Parameters\EnableAutoDoh REG_DWORD
+add global doh=no 0 | yes 1 | auto 2 ; set global = add global ; none = "enabled"
+show global: "\nDoH settings                : enabled|disabled|auto enabled\n\n" (2025 adds a DoT line)
+add global (no value): syntax error exit 0 ; doh=maybe: "Element not found." exit 1
+
+== cards: SetInterfaceDnsSettings (DNS_SETTING_DOH, DnsServerDohProperty) writes
+Dnscache\InterfaceSpecificParameters\{guid in small letters}\DohInterfaceSettings\Doh\<server>
+  DohFlags REG_QWORD = the flags given; DohTemplate REG_SZ when given with flag 2
+  flags -1 (no property): the server's key goes
+GetInterfaceDnsSettings reports the property for flags 1, 2, 5, 6 only.
+
+== lookups (2025; card's server 1.1.1.1; switches set with netsh, which tells the
+   DNS Client; a registry write alone is not noticed)
+Flags 0                                     plain UDP
+Flags 8, right template                     TCP 443 to 1.1.1.1 (DoH), answered
+Flags 8, dns.google template at 1.1.1.1     Resolve-DnsName 9002 DNS_ERROR_RCODE_SERVER_FAILURE,
+                                            GetHostAddresses 11002 WSATRY_AGAIN, at once; no plain question
+Flags 12, same wrong certificate            answered (plain), at once
+Flags 8, template's path 404                9002 after 10 s ; Flags 12: answered after 10 s
+Flags 8, template with {?dns}               9002 after 10 s (not expanded by Windows; OTW asks by GET)
+Flags 4 alone                               plain
+global auto, Flags 0                        DoH ; with the wrong certificate: 9002 ; Flags 4: plain
+global no, Flags 8                          plain
+card DohFlags 1 or 2, wrong certificate     9002 / 11002
+card DohFlags 5 or 6, wrong certificate     answered (fallback)
+card DohFlags 3, 4, 7                       plain (DoH off)
