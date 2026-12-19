@@ -56,6 +56,7 @@ compare with it.
 | `lv977.c` | a list view's icon views past lvicon927.c (#977, #975, #978), comctl32 version 5, the system font: when items added take their places (a batch, one at a time after LVM_GETITEMRECT, LVM_GETITEMCOUNT, LVM_GETVIEWRECT, LVM_GETORIGIN, UpdateWindow or the message loop), LVM_GETITEMPOSITION in each view by image list, LVM_SETITEMPOSITION and LVM_SETITEMPOSITION32 in six styles and LVM_ARRANGE after them, items added after one was moved, large icons' labels that break into lines at three spacings (focused and not, with LVS_NOLABELWRAP), and LVM_ENSUREVISIBLE | `crates/otw-win32-comctl/src/win32/testdata/lv977-windows.txt` |
 | `bars985.c` | what the MIRROR guest's "leftovers" left unexplained (#985), comctl32 version 5: the font a toolbar, a status bar and a rebar have before WM_SETFONT and its metrics, TBSTYLE_LIST and other toolbars' TB_GETITEMRECT and TB_GETBUTTONSIZE without and with images and DEFAULT_GUI_FONT, status bars' heights and SB_GETRECT in several parents and fonts, RB_HITTEST along every row of rebars with and without grippers, labels, RBBS_CHILDEDGE and RBS_BANDBORDERS (and RB_GETBANDBORDERS, the children's places), the WM_MEASUREITEM owner-drawn list boxes send, SendInput's absolute moves | `crates/otw-win32-comctl/src/win32/testdata/bars985-windows.txt` (the rebar lines replayed in `rebar.rs`; the others in the tests of `commctrl.rs` and `crates/otw-win32-core/src/win32/controls.rs` that cite its run) |
 | `bars1008.c` | what bars985.c left open (#1008), comctl32 version 5: a toolbar's TB_GETBUTTONSIZE as made, after TB_SETBITMAPSIZE (0 x 0, 1 x 1, 16 x 15, 16 x 16, 20 x 10, 20 x 30), after the standard small images (and their image list's size) and after labelled or unlabelled buttons, list and not; status bars' SB_GETRECT and style in parents with and without WS_THICKFRAME, CCS_TOP, CCS_NOPARENTALIGN, a parent made sizable afterwards | `crates/otw-win32-comctl/src/win32/testdata/bars1008-windows.txt` (replayed in the tests of `commctrl.rs` that cite its run) |
+| `nc1018.c` (and built with `/DNC_V6`) | what DefWindowProc's WM_NCCALCSIZE leaves of a child window narrower or lower than its frame (#1018): thirteen styles (borders, edges, frames, captions, scroll bars, WS_EX_LEFTSCROLLBAR) 0 to 40 wide and high, GetClientRect, where the client area starts and WM_NCCALCSIZE (wParam 0); a toolbar's divider (#1027): toolbars with and without CCS_NODIVIDER, TBSTYLE_FLAT, TBSTYLE_LIST, WS_BORDER, CCS_BOTTOM and of a size given, the window, client area, a button and the screen's colours down it before and after TB_AUTOSIZE and CCS_NODIVIDER toggled; a toolbar's TB_GETBUTTONSIZE without labels (#1028): as made, after TB_SETBITMAPSIZE of several sizes, WM_SETFONT, TB_SETPADDING, TB_SETBUTTONSIZE, TB_SETBUTTONWIDTH, TB_SETSTYLE, TB_SETEXTENDEDSTYLE, TB_SETMAXTEXTROWS, TB_ADDSTRING and buttons with and without labels | `crates/otw-win32-core/src/win32/testdata/nc1018-windows.txt` (the nc rows), `crates/otw-win32-comctl/src/win32/testdata/nc1018-windows.txt` and `nc1018v6-windows.txt` (the toolbars) |
 | `lv989.c` | a list view's icons left of or above 0 (#989), past lv977.c: LVM_GETORIGIN, the bars and LVM_GETVIEWRECT as LVM_SETITEMPOSITION32 puts an item at negative points and back (large and small icons, two sizes, LVS_NOLABELWRAP's wide label), LVM_ARRANGE with the origin left of 0 in views of four widths, and LVM_ARRANGE(LVA_SNAPTOGRID) of items moved off their cells (large icons, LVS_ALIGNLEFT, small icons, LVS_AUTOARRANGE) | `crates/otw-win32-comctl/src/win32/testdata/lv989-windows.txt` |
 | `track925.c` | the smallest and largest size of a window (#925): SM_CXMINTRACK and the like, the size after CreateWindowEx, SetWindowPos, MoveWindow, DeferWindowPos and SetWindowPlacement of 10 x 10 and 30000 x 30000 for 44 styles, and the messages (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING before and after DefWindowProc, HCBT_CREATEWND) under eight window procedures; MenuItemFromPoint over an open popup menu, a menu bar and menus that are not there (#922) | `crates/otw-win32-core/src/win32/testdata/track925-windows.txt` |
 | `user940.c` (built twice: plain, and with `/DV6` for comctl32 6's manifest as `user940v6.exe`, run as `user940v6.exe combo`) | who is told the mouse capture moved (#940): SetCapture of another window, of the same one and of none, ReleaseCapture, a hidden or disabled window's capture, a popup menu, the keyboard and mouse move/size loops and scroll bars held (SendInput); a list box's caret in single- and multiple-selection lists and a combo's list (#939); how high a combo box's list drops for the height it was made with, CB_GETMINVISIBLE and CB_SETMINVISIBLE (#938), the list window's parent and owner, an owner-drawn combo's WM_MEASUREITEM, the wheel sent and typed to a closed and a dropped combo (#941); the styles CreateWindowEx and SetWindowLong add (#953); WM_GETMINMAXINFO in a sizing drag, the keyboard Size and maximizing with seven answers (#954) | `crates/otw-win32-core/src/win32/testdata/user940-windows.txt` and `user940-v6-windows.txt` (Server 2025) |
@@ -1160,6 +1161,49 @@ bars985.c above. What it settled:
 Not explained: a TBSTYLE_LIST toolbar's button size before it has
 labels (27 x 22 as made, the bitmap's width and 27 after
 TB_SETBITMAPSIZE).
+
+Runs 50516106991, 50516485587 and 50517496642 (2026-12-19, Windows
+Server 2025 10.0.26100 and Server 2022 10.0.20348, a workflow of its own
+on branch `ci-1018`: `cl /nologo /W3 nc1018.c user32.lib gdi32.lib
+comctl32.lib` and the same with `/DNC_V6 /Fenc1018v6.exe`; each run
+added rows, the last one's output is kept, split into the nc rows and the
+toolbars'; both images printed the same but for the colours of a WS_BORDER
+toolbar's border): #1018, #1027 and #1028. What it settled:
+
+* DefWindowProc's WM_NCCALCSIZE always takes the frame, the caption, the
+  menu bar and a static edge, the right and bottom then put back to the
+  left and top where they would pass them (GetClientRect 0, the client
+  area at the frame's inside corner). The client edge is taken only when
+  what the frame leaves is 4 x 4 or more, else not at all: a
+  WS_EX_CLIENTEDGE window 2 or 3 wide is all client area, 4 wide 0. The
+  vertical scroll bar is taken only when what is left is 17 or more wide,
+  the horizontal one only when it is more than 17 high, both judged before
+  either is taken, and neither when the frame leaves nothing. A child
+  window's WS_THICKFRAME is 7 wide, its WS_CAPTION's frame 8; a child with
+  WS_CAPTION | WS_THICKFRAME is kept at least 136 x 39.
+  WS_EX_LEFTSCROLLBAR puts the vertical bar at the left (#1038).
+* A toolbar without CCS_NODIVIDER takes 2 from its client area's top
+  after DefWindowProc (a WS_BORDER one's client area starts 3 down), even
+  when that leaves the rectangle upside down; it draws a line in
+  COLOR_3DSHADOW over one in COLOR_3DHILIGHT there, in both versions. Its
+  buttons are 2 down in the client area, a TBSTYLE_FLAT one's at 0
+  (version 6: every one's at 0); TB_AUTOSIZE makes the client area the
+  rows and 4, flat or not. CCS_NODIVIDER given or taken with
+  SWP_FRAMECHANGED moves the client area and sizes the toolbar again.
+* A TBSTYLE_LIST toolbar's buttons are 27 x 22 as made (not when the
+  style comes later). TB_SETBITMAPSIZE of a new size makes the buttons
+  the bitmap and 7 across, a TBSTYLE_LIST toolbar's the old bitmap's
+  width and 4 more (labels or none), as high as the labels and bitmaps
+  make them; the same size again changes nothing. WM_SETFONT,
+  TB_SETMAXTEXTROWS, TB_SETEXTENDEDSTYLE, TB_ADDSTRING and
+  TB_SETBUTTONWIDTH with new limits measure a toolbar without labels
+  again: the bitmap and its padding, a TBSTYLE_LIST one's as if its
+  label were as wide as the bitmap (twice the bitmap, 4 and 7), what
+  TB_SETBUTTONSIZE gave gone and TB_SETBUTTONWIDTH's limits not applied;
+  unlabelled buttons added measure nothing. TB_SETIMAGELIST(0) makes the
+  bitmaps 1 x 1 (28 x 7 for a TBSTYLE_LIST toolbar from 16), and
+  TB_SETPADDING's padding is the one TB_SETBITMAPSIZE adds: neither is
+  modelled (#1040).
 
 Run 50504499585 (2026-12-19, Windows Server 2025 and 2022, a workflow
 of its own on branch `ci-989`: `cl /nologo /W3 lv989.c user32.lib

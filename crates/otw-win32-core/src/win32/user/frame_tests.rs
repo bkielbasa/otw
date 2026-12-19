@@ -267,3 +267,123 @@ fn a_menu_bars_items_are_a_row_high_and_their_labels_and_fourteen_wide() {
     assert_eq!((rects[1].left, rects[1].width()), (rects[0].right, face.text_width(b"Window") + 14));
     assert_eq!(rects[0].height(), system_metric(55, 1024, 768), "SM_CYMENUSIZE");
 }
+
+/// #1018: what WM_NCCALCSIZE leaves of a window narrower or lower than
+/// its frame, replayed from Windows Server 2025 (`scripts/windows-oracle/
+/// nc1018.c`, runs 50516106991 and 50516485587, kept as
+/// testdata/nc1018-windows.txt; Server 2022 the same): child windows of
+/// thirteen styles from 0 to 40 wide and high, their client areas,
+/// where those start and what DefWindowProc's WM_NCCALCSIZE (wParam 0)
+/// makes of their rectangles. The frame is taken always, the client edge
+/// only with room for it, the scroll bars only with room for them. Where
+/// OTW's frame is narrower than Windows' (a thick frame's 4 against 7, a
+/// caption's 3 against 8) the window is that much smaller here and
+/// everything else the same. WS_EX_LEFTSCROLLBAR's bar is left out (OTW
+/// keeps it at the right: #1038).
+#[test]
+fn a_window_too_small_for_its_frame_is_fitted_as_on_windows() {
+    const NC: &str = include_str!("../testdata/nc1018-windows.txt");
+    let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !(c.is_ascii_digit() || c == '-')).filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+    let flags = |name: &str| {
+        let mut style = 0;
+        let mut ex = 0;
+        for part in name.split(" | ") {
+            match part {
+                "WS_EX_CLIENTEDGE" => ex |= WS_EX_CLIENTEDGE,
+                "WS_EX_STATICEDGE" => ex |= WS_EX_STATICEDGE,
+                "WS_EX_LEFTSCROLLBAR" => ex |= 0x4000,
+                "WS_BORDER" => style |= WS_BORDER,
+                "WS_DLGFRAME" => style |= WS_DLGFRAME,
+                "WS_THICKFRAME" => style |= WS_THICKFRAME,
+                "WS_CAPTION" => style |= WS_CAPTION,
+                "WS_VSCROLL" => style |= WS_VSCROLL,
+                "WS_HSCROLL" => style |= WS_HSCROLL,
+                other => panic!("{other}"),
+            }
+        }
+        (style, ex)
+    };
+    // Windows' frame of a child window of these styles.
+    let windows_frame = |style: u32| {
+        if style & WS_CAPTION == WS_CAPTION {
+            8
+        } else if style & WS_THICKFRAME != 0 {
+            7
+        } else if style & WS_DLGFRAME != 0 {
+            3
+        } else if style & WS_BORDER != 0 {
+            1
+        } else {
+            0
+        }
+    };
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let mut checked = 0;
+    let mut failed = Vec::new();
+    let mut case: Option<(String, u32, u32)> = None;
+    let mut sweep = "";
+    let mut index = 0;
+    for line in NC.lines() {
+        if !line.starts_with(' ') {
+            sweep = "";
+            continue;
+        }
+        if let Some((name, _)) = line.strip_prefix("  ").filter(|l| !l.starts_with(' ')).and_then(|l| l.split_once(": style")) {
+            let (style, ex) = flags(name);
+            case = Some((name.to_string(), style, ex));
+            continue;
+        }
+        if let Some(name) = line.strip_prefix("   ").filter(|l| !l.starts_with(' ')) {
+            sweep = name;
+            index = 0;
+            continue;
+        }
+        let Some(row) = line.strip_prefix("    ") else { continue };
+        let Some((name, style, ex)) = case.as_ref() else { continue };
+        let n = numbers(row);
+        // W x H: client CW x CH at OX,OY; WM_NCCALCSIZE l t r b
+        let (asked_w, asked_h) = match sweep {
+            s if s.starts_with("widths") => (index, 50),
+            s if s.starts_with("heights") => (100, index),
+            "both" => (index, index),
+            _ => (n[0], n[1]),
+        };
+        index += 1;
+        if ex & 0x4000 != 0 {
+            continue;
+        }
+        let d = windows_frame(*style) - frame_width(*style, *ex);
+        let (w, h) = (n[0] - 2 * d, n[1] - 2 * d);
+        let window = GuestWindow { width: w, height: h, style: style | WS_CHILD | WS_VISIBLE, ..window(0, *ex) };
+        if w >= 0 && h >= 0 {
+            let (l, t, _, _) = nc_insets(&window);
+            let ours = (client_size(&window), l, t);
+            let want = ((n[2], n[3]), n[4] - d, n[5] - d);
+            if ours != want {
+                failed.push(format!("{name}, {} x {}: client {ours:?}, Windows {want:?}", n[0], n[1]));
+            }
+        }
+        let (w, h) = (asked_w - 2 * d, asked_h - 2 * d);
+        if w >= 0 && h >= 0 {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.retain(|w| w.hwnd != HWND);
+                shared.gui.windows.push(window.clone());
+            }
+            let at = 0x2_0000;
+            for (i, value) in [0, 0, w, h].into_iter().enumerate() {
+                memory.write_u32(at + 4 * i as u32, value as u32).unwrap();
+            }
+            def_window_proc(&ctx, &mut memory, HWND, WM_NCCALCSIZE, 0, at);
+            let ours: Vec<i32> = (0..4).map(|i| memory.read_u32(at + 4 * i).unwrap() as i32).collect();
+            let want: Vec<i32> = n[6..10].iter().map(|v| v - d).collect();
+            if ours != want {
+                failed.push(format!("{name}, asked {asked_w} x {asked_h}: WM_NCCALCSIZE {ours:?}, Windows {want:?}"));
+            }
+        }
+        checked += 1;
+    }
+    assert!(failed.is_empty(), "{} of {checked}:\n{}", failed.len(), failed[..failed.len().min(40)].join("\n"));
+    assert!(checked > 1500, "{checked}");
+}

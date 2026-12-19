@@ -130,6 +130,8 @@ pub fn scroll_bar_left(ex_style: u32) -> bool {
 /// one (at the left of a mirrored window's client area), the horizontal
 /// one, and the size box where they meet.
 pub fn scroll_bar_rects(window: &GuestWindow, style: u32) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
+    // (None where the window has no room for it, #1018.)
+    let style = super::fitted_bars(window, style);
     let (l, t, r, b) = nc_insets(window);
     let (w, h) = (window.width, window.height);
     let left = scroll_bar_left(window.ex_style);

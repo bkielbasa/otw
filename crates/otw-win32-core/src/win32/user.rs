@@ -353,11 +353,91 @@ pub fn nc_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
 /// Server 2022 and 2025, run 50468784227). AdjustWindowRectEx knows of
 /// one row only, there as here.
 pub fn standard_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
-    let mut insets = nc_insets_for(scroll_style(window), window.ex_style, has_menu_bar(window));
-    if has_menu_bar(window) {
-        insets.1 += window.menu_rows * MENU_BUTTON;
+    window_fit(window).insets
+}
+
+/// What of a window's standard frame its size leaves room for
+/// (`nc_fit`).
+pub fn window_fit(window: &GuestWindow) -> NcFit {
+    let rows = if has_menu_bar(window) { window.menu_rows * MENU_BUTTON } else { 0 };
+    nc_fit(scroll_style(window), window.ex_style, has_menu_bar(window), rows, window.width, window.height)
+}
+
+/// A window's frame as DefWindowProc's WM_NCCALCSIZE fits it to a window
+/// `width` x `height` (#1018): the insets, and whether the client edge
+/// and the scroll bars are there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NcFit {
+    pub insets: (i32, i32, i32, i32),
+    pub client_edge: bool,
+    pub vscroll: bool,
+    pub hscroll: bool,
+}
+
+/// The standard frame of a window `width` x `height` (`style` as far as
+/// its own scroll bars go, `extra_rows` its menu bar's rows beyond the
+/// first). Windows Server 2025 and 2022 (#1018;
+/// `scripts/windows-oracle/nc1018.c`, runs 50516106991 and 50516485587,
+/// kept as `testdata/nc1018-windows.txt`): the frame, caption, menu bar
+/// and a static edge are always taken, the client area then empty (and
+/// at their inside corner) when they do not fit; the client edge only
+/// when the rest is 4 x 4 or more, and else not at all (a
+/// WS_EX_CLIENTEDGE window 2 or 3 wide is all client area); the vertical
+/// scroll bar only when the rest is at least 17 wide, the horizontal one
+/// only when it is more than 17 high, both judged before either is taken
+/// and neither when the frame leaves nothing (a WS_EX_CLIENTEDGE |
+/// WS_VSCROLL window 100 x 4 has its bar, 79 x 0 left).
+pub fn nc_fit(style: u32, ex_style: u32, menu: bool, extra_rows: i32, width: i32, height: i32) -> NcFit {
+    let frame = frame_width(style, ex_style);
+    let mut insets = (frame, frame, frame, frame);
+    if style & WS_CAPTION == WS_CAPTION {
+        insets.1 += CAPTION_HEIGHT;
     }
-    insets
+    if menu {
+        insets.1 += MENU_HEIGHT + extra_rows;
+    }
+    let client_edge_style = ex_style & WS_EX_CLIENTEDGE != 0;
+    if !client_edge_style && ex_style & WS_EX_STATICEDGE != 0 {
+        insets = (insets.0 + 1, insets.1 + 1, insets.2 + 1, insets.3 + 1);
+    }
+    let rest = |insets: (i32, i32, i32, i32)| ((width - insets.0 - insets.2).max(0), (height - insets.1 - insets.3).max(0));
+    let (framed_w, framed_h) = rest(insets);
+    let client_edge = client_edge_style && framed_w >= 4 && framed_h >= 4;
+    if client_edge {
+        insets = (insets.0 + 2, insets.1 + 2, insets.2 + 2, insets.3 + 2);
+    }
+    let (w, h) = rest(insets);
+    let vscroll = style & WS_VSCROLL != 0 && w >= SCROLL_SIZE && framed_h > 0;
+    let hscroll = style & WS_HSCROLL != 0 && h > SCROLL_SIZE && framed_w > 0;
+    if vscroll {
+        // (At the left of a mirrored window, #811.)
+        if rtl::scroll_bar_left(ex_style) {
+            insets.0 += SCROLL_SIZE;
+        } else {
+            insets.2 += SCROLL_SIZE;
+        }
+    }
+    if hscroll {
+        insets.3 += SCROLL_SIZE;
+    }
+    NcFit { insets, client_edge, vscroll, hscroll }
+}
+
+/// The scroll bar styles of `style` a window has room for (`nc_fit`); a
+/// window that chose its own frame keeps them all.
+pub fn fitted_bars(window: &GuestWindow, style: u32) -> u32 {
+    if window.nc_override.is_some() {
+        return style;
+    }
+    let fit = window_fit(window);
+    let mut style = style;
+    if !fit.vscroll {
+        style &= !WS_VSCROLL;
+    }
+    if !fit.hscroll {
+        style &= !WS_HSCROLL;
+    }
+    style
 }
 
 /// Ask a 64-bit program's window for its client area (WM_NCCALCSIZE with
@@ -1660,7 +1740,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             y = bar.bottom;
         }
         let edge_rect = Rect::new(frame, y, w - frame, h - frame);
-        if window.ex_style & WS_EX_CLIENTEDGE != 0 {
+        // (Not in a window too small for it, #1018.)
+        if window.ex_style & WS_EX_CLIENTEDGE != 0 && window_fit(&window).client_edge {
             // Two pixels: a top-level window's in its frame's colour; a
             // control's a grey line and its own (window) colour inside.
             let (outer, inner) = if window.style & WS_CHILD == 0 {
@@ -1675,7 +1756,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let inside = edge_rect.inflate(-1, -1);
             p.outline(inside, inner);
             // Scroll bars run up to the grey line.
-            let style = scroll_style(&window);
+            let style = fitted_bars(&window, scroll_style(&window));
             if style & WS_VSCROLL != 0 {
                 let x = if rtl::scroll_bar_left(window.ex_style) { inside.left } else { inside.right - 1 };
                 p.vline(x, inside.top, inside.bottom, crate::win32::theme::scroll_track());
@@ -6184,16 +6265,18 @@ pub fn def_window_proc(
         }
         WM_NCCALCSIZE => {
             // The standard frame: the proposed window rectangle less the
-            // borders, caption and menu bar.
-            if wparam != 0 && lparam != 0 {
-                let standard = {
-                    let shared = ctx.shared.borrow();
-                    shared.gui.window(hwnd).map(standard_insets)
-                };
-                if let (Some((l, t, r, b)), Some(rect)) = (standard, memory.read_bytes(lparam, 16)) {
+            // borders, caption and menu bar (wParam FALSE: lParam is that
+            // rectangle; TRUE: an NCCALCSIZE_PARAMS that starts with it).
+            if lparam != 0 {
+                // Fitted to the proposed rectangle's size, its right and
+                // bottom not before its left and top (#1018).
+                let window = ctx.shared.borrow().gui.window(hwnd).cloned();
+                if let (Some(window), Some(rect)) = (window, memory.read_bytes(lparam, 16)) {
                     let v: Vec<i32> = rect.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                    let (l, t, r, b) = window_fit(&GuestWindow { width: v[2] - v[0], height: v[3] - v[1], ..window }).insets;
+                    let (left, top) = (v[0] + l, v[1] + t);
                     let mut out = Vec::new();
-                    for value in [v[0] + l, v[1] + t, v[2] - r, v[3] - b] {
+                    for value in [left, top, (v[2] - r).max(left), (v[3] - b).max(top)] {
                         out.extend_from_slice(&value.to_le_bytes());
                     }
                     let _ = memory.write_bytes(lparam, &out);
