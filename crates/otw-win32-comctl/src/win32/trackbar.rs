@@ -34,10 +34,12 @@
 //! * a mirrored (WS_EX_LAYOUTRTL) trackbar turns Left and Right round and
 //!   nothing else (its client area is mirrored as any window's).
 //!
-//! Version 6 lays the thumb out by the theme's part sizes; OTW uses
-//! version 5's layout for both. Version 6's two differences in what the
-//! parent is told are kept: a press on the thumb says nothing until it
-//! moves, and TBS_NOTIFYBEFOREMOVE asks first (TRBN_THUMBPOSCHANGING).
+//! Version 6 lays the thumb out by the theme's part, 11 x 19 (#972; the
+//! probe built with TRACK_V6, `testdata/trackbar916v6-windows.txt`,
+//! which the layout, answer, key, press and buddy tests replay too).
+//! Version 6's two differences in what the parent is told are kept: a
+//! press on the thumb says nothing until it moves, and
+//! TBS_NOTIFYBEFOREMOVE asks first (TRBN_THUMBPOSCHANGING).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -150,6 +152,9 @@ const CDIS_FOCUS: u32 = 0x10;
 const THUMB_LENGTH: i32 = 22;
 const THUMB_LENGTH_SEL: i32 = 24;
 const THUMB_LENGTH_MIN: i32 = 4;
+/// Version 6's thumb: the theme's part, 11 x 19.
+const THUMB_LENGTH_V6: i32 = 19;
+const THUMB_WIDTH_V6: i32 = 11;
 /// The channel's height without a selection range.
 const CHANNEL: i32 = 4;
 /// Where the thumb starts across: with no ticks above it, with them.
@@ -210,11 +215,13 @@ pub struct Trackbar {
     pub wheel: i32,
     /// TBM_GETPTICS' copy of the ticks in the program's memory.
     pub ptics: u32,
+    /// Version 6 lays it out (a program with the manifest for it).
+    pub themed: bool,
 }
 
 impl Default for Trackbar {
     fn default() -> Self {
-        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, unicode: true, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0 }
+        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, unicode: true, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0, themed: false }
     }
 }
 
@@ -262,8 +269,24 @@ impl Geometry {
 /// The channel is inset by half the thumb and 3, 4 high (three quarters of
 /// the thumb with a selection range), about the thumb's middle: a pixel
 /// towards the thumb's flat end when ticks are on one side.
-pub fn geometry(style: u32, along: i32, across: i32, fixed: Option<i32>) -> Geometry {
+///
+/// Version 6 (`themed`, #972: `trackbar916.c` built with TRACK_V6, run
+/// 50483337421, `testdata/trackbar916v6-windows.txt`) sizes the thumb
+/// by the theme's 11 x 19 part unless it is TBS_BOTH or of a fixed
+/// length (those are version 5's): 19 long, with or without a selection
+/// range, when the control is at least 26 across (23 with TBS_NOTICKS);
+/// else what fits less 7 (less 4 with TBS_NOTICKS), and 19 again when
+/// that is under 4. Its width is the length's share of 11 in 19,
+/// rounded down, even ones too; the channel is inset by the width's
+/// larger half and 2 at its start and its smaller half and 3 at its end.
+pub fn geometry(style: u32, along: i32, across: i32, fixed: Option<i32>, themed: bool) -> Geometry {
     let sel = style & TBS_ENABLESELRANGE != 0;
+    if themed && fixed.is_none() && style & TBS_BOTH == 0 {
+        let fits = across - if style & TBS_NOTICKS != 0 { 4 } else { 7 };
+        let length = if (THUMB_LENGTH_MIN..THUMB_LENGTH_V6).contains(&fits) { fits } else { THUMB_LENGTH_V6 };
+        let width = length * THUMB_WIDTH_V6 / THUMB_LENGTH_V6;
+        return lay_channel(style, along, length, width, width - width / 2 + 2, width / 2 + 3);
+    }
     let (length, width) = match fixed {
         Some(length) if sel => (length, (length * 9 / 20) | 1),
         Some(length) => (length, (length / 2) | 1),
@@ -278,6 +301,13 @@ pub fn geometry(style: u32, along: i32, across: i32, fixed: Option<i32>) -> Geom
             (length, (length / 2) | 1)
         }
     };
+    lay_channel(style, along, length, width, width / 2 + 3, width / 2 + 3)
+}
+
+/// The thumb's place across and the channel's for a thumb `length` long
+/// and `width` wide, the channel inset `start` and `end` along.
+fn lay_channel(style: u32, along: i32, length: i32, width: i32, start: i32, end: i32) -> Geometry {
+    let sel = style & TBS_ENABLESELRANGE != 0;
     let height = if sel { 3 * (length / 4) } else { CHANNEL };
     let above = style & (TBS_TOP | TBS_BOTH) != 0 && style & TBS_NOTICKS == 0;
     let top = if above { THUMB_TOP_TICKS } else { THUMB_TOP };
@@ -289,8 +319,7 @@ pub fn geometry(style: u32, along: i32, across: i32, fixed: Option<i32>) -> Geom
         -1
     };
     let channel_top = top + (length - height) / 2 + nudge;
-    let inset = width / 2 + 3;
-    Geometry { length, width, top, channel: Rect::new(inset, channel_top, along - inset, channel_top + height) }
+    Geometry { length, width, top, channel: Rect::new(start, channel_top, along - end, channel_top + height) }
 }
 
 impl Trackbar {
@@ -306,7 +335,7 @@ impl Trackbar {
     /// The layout in a client area of `size`.
     pub fn geometry(&self, size: (i32, i32)) -> Geometry {
         let (along, across) = if self.vertical() { (size.1, size.0) } else { size };
-        geometry(self.style, along, across, self.fixed_length())
+        geometry(self.style, along, across, self.fixed_length(), self.themed)
     }
 
     /// Where the middle of a thumb at `pos` is along the control.
@@ -801,8 +830,9 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 created.unwrap_or_else(|| window.map_or((0, 0), |w| (w.parent, user::full_style(w))))
             };
             let size = client_size(ctx, hwnd);
+            let themed = crate::win32::uxtheme::themed(ctx);
             with_trackbar(ctx, hwnd, |t| {
-                *t = Trackbar { notify: parent, style, ..Trackbar::default() };
+                *t = Trackbar { notify: parent, style, themed, ..Trackbar::default() };
                 t.tip_side = if style & TBS_TOOLTIPS != 0 { default_tip_side(style) } else { TBTS_TOP };
                 t.lay_out(size);
             });
@@ -1357,6 +1387,7 @@ mod tests {
     /// What Windows Server 2025's comctl32 5 answered
     /// (scripts/windows-oracle/trackbar916.c, run 50483337421).
     const ORACLE: &str = include_str!("testdata/trackbar916-windows.txt");
+    const ORACLE_V6: &str = include_str!("testdata/trackbar916v6-windows.txt");
 
     const PARENT_PROC: u32 = 0x40_9000;
     const PARENT: u32 = 0x100;
@@ -1480,7 +1511,12 @@ mod tests {
 
     /// A program with one trackbar at (10, 10).
     fn track(ex_style: u32, style: u32, size: (i32, i32)) -> (ApiContext, Parent, u32) {
-        let (ctx, mut m) = program(false);
+        track_in(false, ex_style, style, size)
+    }
+
+    /// The same in a program with comctl32 version 6 (`themed`) or 5.
+    fn track_in(themed: bool, ex_style: u32, style: u32, size: (i32, i32)) -> (ApiContext, Parent, u32) {
+        let (ctx, mut m) = program(themed);
         let hwnd = track_at(&ctx, &mut m, ex_style, style, (10, 10), size);
         (ctx, m, hwnd)
     }
@@ -1551,7 +1587,12 @@ mod tests {
 
     /// The lines of the probe's section `name` (up to the next section).
     fn section(name: &str) -> Vec<&'static str> {
-        ORACLE.lines().skip_while(|l| !(l.starts_with(name) && !l.starts_with(' '))).skip(1).take_while(|l| l.starts_with(' ') || l.is_empty()).collect()
+        section_of(ORACLE, name)
+    }
+
+    /// The same of the probe's output `text`.
+    fn section_of(text: &'static str, name: &str) -> Vec<&'static str> {
+        text.lines().skip_while(|l| !(l.starts_with(name) && !l.starts_with(' '))).skip(1).take_while(|l| l.starts_with(' ') || l.is_empty()).collect()
     }
 
     fn hex(text: &str) -> u32 {
@@ -1616,15 +1657,21 @@ mod tests {
     /// #916: every message the probe sent and the state after each: the
     /// range and the position, the page and line sizes, the selection,
     /// the ticks, the thumb's length, the tip's side, a new size and
-    /// style.
+    /// style; in comctl32 version 5 and 6 (#972).
     #[test]
     fn its_answers_are_windows() {
+        for (oracle, themed) in [(ORACLE, false), (ORACLE_V6, true)] {
+            answers_are(oracle, themed);
+        }
+    }
+
+    fn answers_are(oracle: &'static str, themed: bool) {
         let mut current: Option<(ApiContext, Parent, u32)> = None;
         let (mut what, mut sent) = ("", 0);
-        for line in section("answers") {
+        for line in section_of(oracle, "answers") {
             if let Some(rest) = line.strip_prefix("  new style ") {
                 let fields: Vec<&str> = rest.split_whitespace().collect();
-                current = Some(track(0, hex(fields[0]), (number(fields[2]), number(fields[3].trim_end_matches(':')))));
+                current = Some(track_in(themed, 0, hex(fields[0]), (number(fields[2]), number(fields[3].trim_end_matches(':')))));
                 what = rest;
                 continue;
             }
@@ -1640,7 +1687,7 @@ mod tests {
                 if fields[0] == "WM_NCHITTEST" || (fields[0].starts_with("TBM_GETTIC") && wparam < 0) {
                     continue;
                 }
-                assert_eq!(send(ctx, m, hwnd, message(fields[0]), wparam as u32, lparam as u32), answer, "{what}: {did}");
+                assert_eq!(send(ctx, m, hwnd, message(fields[0]), wparam as u32, lparam as u32), answer, "{themed}, {what}: {did}");
                 sent += 1;
             } else if let Some(rest) = did.strip_prefix("resized ") {
                 let fields: Vec<&str> = rest.split_whitespace().collect();
@@ -1653,28 +1700,34 @@ mod tests {
             } else {
                 assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(user::full_style), Some(hex(after(did, "style")[0])), "{what}: creating it leaves the style");
             }
-            assert_eq!(state(ctx, m, hwnd), expected.trim_end(), "{what}: after {did}");
+            assert_eq!(state(ctx, m, hwnd), expected.trim_end(), "{themed}, {what}: after {did}");
         }
         assert!(sent > 600, "{sent} messages");
     }
 
     /// #916: where the thumb and the channel are, for every style, size
-    /// and range the probe laid out.
+    /// and range the probe laid out; in comctl32 version 5 and 6 (#972).
     #[test]
     fn its_layout_is_windows() {
+        for (oracle, themed) in [(ORACLE, false), (ORACLE_V6, true)] {
+            layout_is(oracle, themed);
+        }
+    }
+
+    fn layout_is(oracle: &'static str, themed: bool) {
         let mut laid_out = 0;
-        for line in section("geometry") {
+        for line in section_of(oracle, "geometry") {
             let Some((did, expected)) = line.split_once(" | ") else { continue };
             let style = hex(after(did, "style")[0]);
             let size = after(did, "size");
             let client = after(did, "client");
-            let (ctx, mut m, hwnd) = track(0, style, (number(size[0]), number(size[1])));
+            let (ctx, mut m, hwnd) = track_in(themed, 0, style, (number(size[0]), number(size[1])));
             assert_eq!(client_size(&ctx, hwnd), (number(client[0]), number(client[1])), "{did}");
             let pos = number(after(expected, "pos")[0]);
             let (min, max) = after(expected, "range")[0].split_once("..").map(|(a, b)| (number(a), number(b))).unwrap();
             send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, (min as u32 & 0xFFFF) | (max as u32 & 0xFFFF) << 16);
             send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, pos as u32);
-            assert_eq!(state(&ctx, &mut m, hwnd), expected.trim_end(), "{did}");
+            assert_eq!(state(&ctx, &mut m, hwnd), expected.trim_end(), "{themed}: {did}");
             laid_out += 1;
         }
         assert!(laid_out > 800, "{laid_out} layouts");
@@ -1713,13 +1766,19 @@ mod tests {
     /// WS_EX_RTLREADING and WS_EX_RIGHT change nothing.
     #[test]
     fn its_keys_are_windows() {
-        let lines = section("keys");
+        for (oracle, themed) in [(ORACLE, false), (ORACLE_V6, true)] {
+            its_keys_are_windows_in(oracle, themed);
+        }
+    }
+
+    fn its_keys_are_windows_in(oracle: &'static str, themed: bool) {
+        let lines = section_of(oracle, "keys");
         let mut current: Option<(ApiContext, Parent, u32)> = None;
         let (mut what, mut pressed) = ("", 0);
         for (index, line) in lines.iter().enumerate() {
             if let Some(rest) = line.strip_prefix("  keys style ") {
                 let size = after(line, "size");
-                let (ctx, mut m, hwnd) = track(hex(after(line, "ex")[0]), hex(after(line, "style")[0]), (number(size[0]), number(size[1])));
+                let (ctx, mut m, hwnd) = track_in(themed, hex(after(line, "ex")[0]), hex(after(line, "style")[0]), (number(size[0]), number(size[1])));
                 // Version 5 never asks before a move, whatever the parent
                 // would answer.
                 m.refuse = rest.contains("answering 1");
@@ -1865,14 +1924,20 @@ mod tests {
     /// only where the thumb's middle can be.
     #[test]
     fn presses_page_where_windows_pages() {
-        let lines = section("mouse");
+        for (oracle, themed) in [(ORACLE, false), (ORACLE_V6, true)] {
+            presses_page_where_windows_pages_in(oracle, themed);
+        }
+    }
+
+    fn presses_page_where_windows_pages_in(oracle: &'static str, themed: bool) {
+        let lines = section_of(oracle, "mouse");
         let mut current: Option<(ApiContext, Parent, u32, u32)> = None;
         let (mut what, mut pressed) = ("", 0);
         for (index, line) in lines.iter().enumerate() {
             if let Some(rest) = line.strip_prefix("  mouse style ") {
                 let size = after(line, "size");
                 let style = hex(after(line, "style")[0]);
-                let (ctx, mut m, hwnd) = track(hex(after(line, "ex")[0]), style, (number(size[0]), number(size[1])));
+                let (ctx, mut m, hwnd) = track_in(themed, hex(after(line, "ex")[0]), style, (number(size[0]), number(size[1])));
                 send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16);
                 send(&ctx, &mut m, hwnd, TBM_SETPAGESIZE, 0, 3);
                 send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 5);
@@ -2072,7 +2137,13 @@ mod tests {
     /// mirrored trackbar's are where Windows puts them.
     #[test]
     fn buddies_are_put_at_its_ends() {
-        let lines = section("buddies");
+        for (oracle, themed) in [(ORACLE, false), (ORACLE_V6, true)] {
+            buddies_are_put_at_its_ends_in(oracle, themed);
+        }
+    }
+
+    fn buddies_are_put_at_its_ends_in(oracle: &'static str, themed: bool) {
+        let lines = section_of(oracle, "buddies");
         let mut blocks = 0;
         for (index, line) in lines.iter().enumerate() {
             let Some(rest) = line.strip_prefix("  buddies ") else { continue };
@@ -2083,7 +2154,7 @@ mod tests {
             let size = after(rest, "size");
             let (w, h) = (number(size[0]), number(size[1]));
             let ex_style = if rest.contains("WS_EX_LAYOUTRTL") { 0x40_0000 } else { 0 };
-            let (ctx, mut m) = program(false);
+            let (ctx, mut m) = program(themed);
             let hwnd = track_at(&ctx, &mut m, ex_style, style, (x, y), (w, h));
             let buddy = |m: &mut Parent| user::create_window(&ctx, m, user::CreateParams { class: "Static".into(), style: 0x5000_0000, parent: PARENT, x: 5, y: 5, width: bw, height: bh, ..Default::default() });
             let (first, second) = (buddy(&mut m), buddy(&mut m));
