@@ -2780,14 +2780,9 @@ fn an_edits_text_is_placed_as_uniscribe_places_it() {
         checked += 1;
     }
     assert_eq!(checked, 55);
-    // All of it but the line that ends "Ty.": Windows' edit (and
-    // DT_CALCRECT) has the y kerned to the full stop, 2 narrower at 16,
-    // which ScriptStringAnalyse(SSA_GLYPHS) of the same text on Windows
-    // has not, and OTW's line has not either (#964): 63 of that text's
-    // lines in the 11 edits with it.
-    let (known, other): (Vec<&String>, Vec<&String>) = wrong.iter().partition(|line| line.contains("Ty."));
-    assert!(other.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(known.len(), 63, "{}", wrong.join("\n"));
+    // (The line that ends "Ty." too: the edit's line has its neutrals
+    // merged into the letters' item, the y kerned to the full stop, #964.)
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// uJustification and fZeroWidth of zero-width characters as Windows'
@@ -2856,4 +2851,107 @@ fn zero_width_glyphs_have_windows_classes() {
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
     assert!(checked >= 75 && zero_width >= 30 && blanks >= 30, "{checked} {zero_width} {blanks}");
+}
+
+/// One text of scripts/windows-oracle/text964.c's output and its lines
+/// by name (`items plain`, `ssa g-merge`, `calc`, ...).
+fn text964() -> Vec<(Vec<u16>, Vec<(String, String)>)> {
+    let mut texts: Vec<(Vec<u16>, Vec<(String, String)>)> = Vec::new();
+    for line in include_str!("testdata/text964-windows.txt").lines() {
+        if line.starts_with("scroll ") {
+            break;
+        }
+        if let Some(text) = line.strip_prefix("text \"").and_then(|t| t.strip_suffix('"')) {
+            texts.push((unescaped(text), Vec::new()));
+            continue;
+        }
+        let Some(text) = texts.last_mut() else { continue };
+        let words: Vec<&str> = line.splitn(3, ' ').collect();
+        match words[..] {
+            ["items" | "ssa", name, rest] => text.1.push((format!("{} {name}", words[0]), rest.into())),
+            [name, ..] => text.1.push((name.into(), line[name.len()..].trim_start().into())),
+            _ => {}
+        }
+    }
+    texts
+}
+
+/// A probe's printed text: \uXXXX for what is not plain ASCII.
+fn unescaped(text: &str) -> Vec<u16> {
+    let mut units = Vec::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            assert_eq!(chars.next(), Some('u'));
+            units.push(u16::from_str_radix(&chars.by_ref().take(4).collect::<String>(), 16).unwrap());
+        } else {
+            units.push(c as u16);
+        }
+    }
+    units
+}
+
+/// DrawText's and an edit control's line is shaped as
+/// ScriptStringAnalyse shapes it with SCRIPT_CONTROL's
+/// fMergeNeutralItems (#964): without it a full stop after a Latin
+/// letter is an item of its own and is not kerned to it, with it the
+/// line is one item. Windows Server 2025 and 2022 (run 50497184524,
+/// scripts/windows-oracle/text964.c, kept as
+/// `testdata/text964-windows.txt`), DejaVu Sans at 16: ScriptItemize's
+/// items with no SCRIPT_CONTROL and with fMergeNeutralItems,
+/// ScriptStringCPtoX of SSA_GLYPHS with each, and DT_CALCRECT's width,
+/// which is the merged line's on Windows for each of 33 texts ("Ty."
+/// 19, where SSA_GLYPHS alone measures 21).
+#[test]
+fn drawtext_shapes_its_line_with_neutrals_merged() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let Some(hdc) = dc_with(&ctx, &mut memory, "DejaVu Sans", 16) else { return };
+    let texts = text964();
+    assert_eq!(texts.len(), 33);
+    let mut wrong = Vec::new();
+    for (units, lines) in &texts {
+        let text = String::from_utf16_lossy(units);
+        let line = |name: &str| lines.iter().find(|l| l.0 == name).unwrap_or_else(|| panic!("{text:?}: no {name}")).1.clone();
+        // Where the items start (Windows' eScript numbers are its
+        // build's, OTW's its own).
+        for (name, controls) in [("items plain", None), ("items merge", Some((1u32 << 24, 0u16)))] {
+            let items = guest_items(&ctx, &mut memory, &text, controls);
+            let ours: Vec<String> = items.iter().map(|it| it.pos.to_string()).collect();
+            let printed = line(name);
+            let windows: Vec<&str> = printed.split(' ').map(|item| item.split(':').next().unwrap()).collect();
+            if ours != windows {
+                wrong.push(format!("{text:?} {name}: {}, Windows {}", ours.join(" "), line(name)));
+            }
+        }
+        // ScriptStringAnalyse(SSA_GLYPHS): the trailing edge of the last
+        // character, then each one's leading edge.
+        let len = put(&mut memory, 0x1000, &text);
+        let _ = memory.write_u32(0x1F00, 1 << 24);
+        let _ = memory.write_u32(0x1F10, 0);
+        for (name, control, state) in [("ssa g", 0, 0), ("ssa g-merge", 0x1F00, 0x1F10)] {
+            assert_eq!(usp(&ctx, &mut memory, "ScriptStringAnalyse", &[hdc, 0x1000, len, len * 3 / 2 + 16, u32::MAX, SSA_GLYPHS, 1000, control, state, 0, 0, 0, 0x800]), S_OK);
+            let ssa = memory.read_u32(0x800).unwrap();
+            let mut ours = vec![string_cp_to_x(&ctx, &mut memory, ssa, len - 1, 1)];
+            ours.extend((0..len).map(|i| string_cp_to_x(&ctx, &mut memory, ssa, i, 0)));
+            usp(&ctx, &mut memory, "ScriptStringFree", &[0x800]);
+            let ours: Vec<String> = ours.iter().map(i32::to_string).collect();
+            if ours.join(" ") != line(name) {
+                wrong.push(format!("{text:?} {name}: {}, Windows {}", ours.join(" "), line(name)));
+            }
+        }
+        // DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX: the width.
+        let _ = memory.write_bytes(0x980, &[0; 16]);
+        user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x1000, len, 0x980, 0x400 | 0x20 | 0x800]);
+        let width = memory.read_u32(0x988).unwrap() as i32;
+        let windows: i32 = line("calc").split(' ').next().unwrap().parse().unwrap();
+        if width != windows {
+            wrong.push(format!("{text:?} DT_CALCRECT {width}, Windows {windows}"));
+        }
+    }
+    // (A right single quotation mark is an item of its own on Windows,
+    // with the flag and without, in OTW the letters': #983.)
+    let (known, other): (Vec<&String>, Vec<&String>) = wrong.iter().partition(|line| line.starts_with("\"Ty\u{2019}\" items"));
+    assert!(other.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(known.len(), 2);
 }

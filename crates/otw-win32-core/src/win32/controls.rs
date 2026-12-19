@@ -2004,7 +2004,9 @@ impl EditFont {
             starts.push(start);
         }
         let linked = Linked { fonts: vec![font.clone()], glyphs, starts };
-        let how = crate::win32::lpk::Shaping { force: true, ..Default::default() };
+        // (Its neutrals merged into the letters' items, as DrawText's
+        // line: #964.)
+        let how = crate::win32::lpk::Shaping { force: true, control: crate::win32::gdi::MERGE_NEUTRAL_ITEMS, ..Default::default() };
         let line = crate::win32::lpk::shape_with(&linked, units, &how)?;
         if line.edges.len() != units.len() || line.levels.iter().any(|level| level % 2 == 1) {
             return None;

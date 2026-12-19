@@ -3133,6 +3133,15 @@ enum LineFont {
     TrueType(crate::win32::ttfont::Font, DcAttrs),
 }
 
+/// SCRIPT_CONTROL's fMergeNeutralItems, which DrawText and an edit
+/// control shape their lines with: the punctuation, spaces and digits of
+/// a left-to-right line are in its letters' item, and the font's
+/// kerning reaches them (#964; Windows Server 2025 and 2022, run
+/// 50497184524, scripts/windows-oracle/text964.c: DT_CALCRECT's width
+/// and an edit's places are ScriptStringAnalyse's with it for each of 33
+/// texts, "Ty." 19 where it is 21 without).
+pub const MERGE_NEUTRAL_ITEMS: u32 = 1 << 24;
+
 impl LineFont {
     fn of(ctx: &ApiContext, hdc: u32) -> LineFont {
         if let Some((font, attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
@@ -3169,7 +3178,8 @@ impl LineFont {
 
     /// A line as DrawText draws and measures it in a TrueType font: every
     /// line shaped as Uniscribe's ScriptStringAnalyse(SSA_GLYPHS |
-    /// SSA_FALLBACK) shapes it, plain Latin text too, with the font's
+    /// SSA_FALLBACK) shapes it with SCRIPT_CONTROL's fMergeNeutralItems
+    /// (`MERGE_NEUTRAL_ITEMS`), plain Latin text too, with the font's
     /// kerning and ligatures; the prefixed character (`prefix`, its
     /// place in `units`) with a hidden '&' before it as SSA_HOTKEY has
     /// one (`prefixed`). None on a bitmap face, with
@@ -3195,7 +3205,7 @@ impl LineFont {
         let rtl = rtlrun::paragraph(attrs.mirrored(), rtl, units);
         let (text, hidden) = prefixed(units, prefix);
         let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, &text);
-        let how = crate::win32::lpk::Shaping { rtl, force: true, hidden: hidden.as_deref(), ..Default::default() };
+        let how = crate::win32::lpk::Shaping { rtl, force: true, hidden: hidden.as_deref(), control: MERGE_NEUTRAL_ITEMS, ..Default::default() };
         crate::win32::lpk::shape_with(&linked, &text, &how)
     }
 

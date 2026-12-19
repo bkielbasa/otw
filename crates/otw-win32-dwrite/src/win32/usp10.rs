@@ -1174,6 +1174,31 @@ fn embedding_directions(text: &[u16], items: &mut [Item]) {
     }
 }
 
+/// fMergeNeutralItems in a line with nothing right to left (#964): what
+/// is not a strong letter — punctuation, spaces, digits — takes the
+/// script of the strong letter before it, or after it at the start, so
+/// that the line is one item and its font's kerning reaches across: "Ty."
+/// is one Latin item, the y kerned to the full stop, where without the
+/// flag the full stop is an item of its own. DrawText and an edit control
+/// shape their lines so (`gdi::LineFont::line`, `controls::EditFont`).
+/// Measured on Windows Server 2025 and 2022 (run 50497184524,
+/// scripts/windows-oracle/text964.c's `items` lines, kept in
+/// `usp10/testdata/text964-windows.txt`): "Ty. Ty.", "(Ty)", "y.1",
+/// "1.y", " .T" are each one item; "Ty" and a Hebrew letter after it
+/// stay two.
+fn merge_left_to_right_neutrals(scripts: &mut [u16], strength: &[u8]) {
+    let n = scripts.len().min(strength.len());
+    for i in 0..n {
+        if strength[i] >= 2 {
+            continue;
+        }
+        let take = |j: &usize| strength[*j] == 2 || (strength[i] == 0 && strength[*j] == 1);
+        if let Some(j) = (0..i).rev().find(take).or_else(|| (i + 1..n).find(take)) {
+            scripts[i] = scripts[j];
+        }
+    }
+}
+
 /// The items of numbers as Windows makes them with a SCRIPT_CONTROL and
 /// SCRIPT_STATE (#851, measured: run 50334625634, scripts/windows-oracle/
 /// uspprobe.c's `items3` lines):
@@ -1581,6 +1606,9 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
             }
             levels = Some(levels_v);
         }
+    }
+    if bidi && levels.is_none() && controls.merge_neutral_items() {
+        merge_left_to_right_neutrals(&mut scripts, &analyzer::bidi_strengths(&resolved_text, legacy));
     }
     let odd = |l: u8| l & 1 != 0;
     // The one space before a mark that joins nothing is of the mark's
