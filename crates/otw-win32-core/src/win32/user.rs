@@ -462,7 +462,9 @@ pub fn nc_fit(style: u32, ex_style: u32, menu: bool, extra_rows: i32, width: i32
         insets.1 += MENU_HEIGHT + extra_rows;
     }
     let client_edge_style = ex_style & WS_EX_CLIENTEDGE != 0;
-    if !client_edge_style && ex_style & WS_EX_STATICEDGE != 0 {
+    // (A static edge beside a client edge too, 3 in all, but not inside
+    // a wide frame, which takes it in: `edge_width`, #896.)
+    if ex_style & WS_EX_STATICEDGE != 0 && !wide_frame(style) {
         insets = (insets.0 + 1, insets.1 + 1, insets.2 + 1, insets.3 + 1);
     }
     let rest = |insets: (i32, i32, i32, i32)| ((width - insets.0 - insets.2).max(0), (height - insets.1 - insets.3).max(0));
