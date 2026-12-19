@@ -535,8 +535,8 @@ fn window(style: u32, ex_style: u32) -> GuestWindow {
 /// only with room for it, the scroll bars only with room for them. Where
 /// OTW's frame is narrower than Windows' (a thick frame's 4 against 7, a
 /// caption's 3 against 8) the window is that much smaller here and
-/// everything else the same. WS_EX_LEFTSCROLLBAR's bar is left out (OTW
-/// keeps it at the right: #1038).
+/// everything else the same. WS_EX_LEFTSCROLLBAR's bar is at the left
+/// (#1038).
 #[test]
 fn a_window_too_small_for_its_frame_is_fitted_as_on_windows() {
     const NC: &str = include_str!("../testdata/nc1018-windows.txt");
@@ -607,9 +607,6 @@ fn a_window_too_small_for_its_frame_is_fitted_as_on_windows() {
             _ => (n[0], n[1]),
         };
         index += 1;
-        if ex & 0x4000 != 0 {
-            continue;
-        }
         let d = windows_frame(*style) - frame_width(*style, *ex);
         let (w, h) = (n[0] - 2 * d, n[1] - 2 * d);
         let window = GuestWindow { width: w, height: h, style: style | WS_CHILD | WS_VISIBLE, ..window(0, *ex) };
@@ -643,4 +640,110 @@ fn a_window_too_small_for_its_frame_is_fitted_as_on_windows() {
     }
     assert!(failed.is_empty(), "{} of {checked}:\n{}", failed.len(), failed[..failed.len().min(40)].join("\n"));
     assert!(checked > 1500, "{checked}");
+}
+
+/// #1038: WS_EX_LEFTSCROLLBAR puts the vertical scroll bar at the left,
+/// replayed from Windows Server 2025 (`scripts/windows-oracle/nc1038.c`,
+/// run 50546922838, kept as testdata/nc1038-windows.txt; Server 2022 the
+/// same): child windows of four styles with WS_EX_LEFTSCROLLBAR alone and
+/// with WS_EX_LAYOUTRTL (the bar back at the right), WS_EX_RIGHT,
+/// WS_EX_RTLREADING and WS_EX_CLIENTEDGE, top-level windows, the style
+/// set and taken with SetWindowLong, and an EDIT and a LISTBOX in a
+/// mirrored parent. For each: where the client area starts and its size
+/// (WM_NCCALCSIZE), where GetScrollBarInfo has the bars, and WM_NCHITTEST
+/// across the window and at its bottom corners (the size box: HTSIZE, or
+/// HTBOTTOMLEFT / HTBOTTOMRIGHT on the bar's side in a sizing frame).
+/// Where OTW's thick frame is narrower than Windows' (4 against 7) the
+/// window is that much smaller here and the points that much further in;
+/// points on Windows' frame are not compared.
+#[test]
+fn ws_ex_leftscrollbar_puts_the_vertical_bar_at_the_left_as_on_windows() {
+    const NC: &str = include_str!("../testdata/nc1038-windows.txt");
+    let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !(c.is_ascii_digit() || c == '-')).filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+    let hit = |name: &str| match name {
+        "CLIENT" => HTCLIENT,
+        "VSCROLL" => HTVSCROLL,
+        "HSCROLL" => HTHSCROLL,
+        "BORDER" => HTBORDER,
+        "LEFT" => HTLEFT,
+        "RIGHT" => HTRIGHT,
+        "BOTTOM" => HTBOTTOM,
+        "BOTTOMLEFT" => HTBOTTOMLEFT,
+        "BOTTOMRIGHT" => HTBOTTOMRIGHT,
+        "SIZE" => HTSIZE,
+        other => panic!("{other}"),
+    };
+    let lines: Vec<&str> = NC.lines().collect();
+    let mut failed = Vec::new();
+    let mut checked = 0;
+    let mut sides = (0, 0);
+    for (i, line) in lines.iter().enumerate() {
+        let Some(head) = line.strip_prefix("    style ") else { continue };
+        let name = lines[i - 1].trim();
+        let n = numbers(head.split_once(';').unwrap().0.split_once(" window ").unwrap().1);
+        let (style, ex) = (u32::from_str_radix(&head[..8], 16).unwrap(), u32::from_str_radix(&head[12..20], 16).unwrap());
+        let (ww, wh) = (n[0], n[1]);
+        // client CW x CH, ClientToScreen(0,0) at OX,OY; WM_NCCALCSIZE l t r b
+        let rest = numbers(head.split_once(';').unwrap().1);
+        let (cw, ch, ox, oy, calc) = (rest[0], rest[1], rest[4], rest[5], &rest[6..10]);
+        // Windows' frame against OTW's.
+        let wf = if style & WS_THICKFRAME != 0 && style & WS_CHILD != 0 { 7 } else { frame_width(style, ex) };
+        let d = wf - frame_width(style, ex);
+        let window = GuestWindow { width: ww - 2 * d, height: wh - 2 * d, style, ex_style: ex, ..window(0, 0) };
+        let (l, t, r, b) = nc_insets(&window);
+        let ours = (client_size(&window), (l, t, window.width - r, window.height - b));
+        let want = ((cw, ch), (calc[0] - d, calc[1] - d, calc[2] - d, calc[3] - d));
+        if ours != want {
+            failed.push(format!("{name}: client {ours:?}, Windows {want:?}"));
+        }
+        // ClientToScreen(0,0): a mirrored window's client x starts at its right.
+        let origin = if rtl::mirrored(&window) { window.width - r } else { l };
+        if (origin, t) != (ox - d, oy - d) {
+            failed.push(format!("{name}: client origin {:?}, Windows {:?}", (origin, t), (ox - d, oy - d)));
+        }
+        let (vertical, horizontal, _) = rtl::scroll_bar_rects(&window, window.style);
+        for (k, ours) in [vertical, horizontal].into_iter().enumerate() {
+            let bar = numbers(lines[i + 1 + k].split_once(" bar ").unwrap().1);
+            if bar[4] == 8000 {
+                // (No such bar: the EDIT and LISTBOX have no WS_HSCROLL.)
+                continue;
+            }
+            let want = Rect::new(bar[0] - d, bar[1] - d, bar[2] - d, bar[3] - d);
+            if ours != Some(want) {
+                failed.push(format!("{name}: bar {k} {ours:?}, Windows {want:?}"));
+            }
+        }
+        if let Some(v) = vertical {
+            if v.left < window.width / 2 { sides.0 += 1 } else { sides.1 += 1 }
+        }
+        let across = lines[i + 3].trim();
+        let y = numbers(across.split_once(':').unwrap().0)[0];
+        let mut points: Vec<(i32, i32, &str)> = across.split_once(": ").unwrap().1.split(';').filter(|p| !p.trim().is_empty()).map(|p| {
+            let w: Vec<&str> = p.split_whitespace().collect();
+            (w[0].parse().unwrap(), y, w[1])
+        }).collect();
+        for p in lines[i + 4].trim().strip_prefix("bottom: ").unwrap().split(';').filter(|p| !p.trim().is_empty()) {
+            let w: Vec<&str> = p.split_whitespace().collect();
+            let (x, y) = w[0].split_once(',').unwrap();
+            points.push((x.parse().unwrap(), y.parse().unwrap(), w[1]));
+        }
+        for (x, y, answer) in points {
+            if x < wf || x >= ww - wf || y >= wh - wf {
+                continue;
+            }
+            let ours = nc_hit_test(&window, x - d, y - d);
+            if ours != hit(answer) {
+                failed.push(format!("{name}: WM_NCHITTEST {x},{y} {ours}, Windows {answer}"));
+            }
+            checked += 1;
+        }
+    }
+    assert!(failed.is_empty(), "{} failed:\n{}", failed.len(), failed.join("\n"));
+    assert!(checked > 300, "{checked}");
+    assert!(sides.0 > 15 && sides.1 > 15, "{sides:?}");
+    // An EDIT in a mirrored parent is not mirrored, WS_EX_LEFTSCROLLBAR
+    // given instead: its bar at the left as Windows has it.
+    let (_, ex) = rtl::edit_styles(0x5020_0004, WS_EX_CLIENTEDGE | rtl::WS_EX_LAYOUTRTL);
+    assert_eq!(ex, 0x7200);
+    assert!(NC.contains("  EDIT, WS_EX_CLIENTEDGE, WS_VSCROLL | ES_MULTILINE:\n    style 50200006 ex 00007200"));
 }

@@ -1,0 +1,258 @@
+nc1038: Windows 6.2.9200; SM_CXVSCROLL 17 SM_CYHSCROLL 17 SM_CXEDGE 2 SM_CXFRAME 4
+children (200 x 120 in a popup)
+  child, WS_VSCROLL, ex 0:
+    style 50300000 ex 00000000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 0,0; WM_NCCALCSIZE 0 0 183 103
+    OBJID_VSCROLL: 1 bar 183 0 200 103 state 0
+    OBJID_HSCROLL: 1 bar 0 103 183 120 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL, WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00004000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL, WS_EX_LAYOUTRTL:
+    style 50300000 ex 00400000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 200,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL, WS_EX_LAYOUTRTL | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00404000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 183,0; WM_NCCALCSIZE 0 0 183 103
+    OBJID_VSCROLL: 1 bar 183 0 200 103 state 0
+    OBJID_HSCROLL: 1 bar 0 103 183 120 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL, WS_EX_RIGHT | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00005000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL, WS_EX_RTLREADING | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00006000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL, WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00004200 window 200 x 120; client 179 x 99, ClientToScreen(0,0) at 19,2; WM_NCCALCSIZE 19 2 198 101
+    OBJID_VSCROLL: 1 bar 2 2 19 101 state 0
+    OBJID_HSCROLL: 1 bar 19 101 198 118 state 0
+    across at y 40: 1 BORDER 696969; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 BORDER e3e3e3;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL, WS_EX_LAYOUTRTL | WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00404200 window 200 x 120; client 179 x 99, ClientToScreen(0,0) at 181,2; WM_NCCALCSIZE 2 2 181 101
+    OBJID_VSCROLL: 1 bar 181 2 198 101 state 0
+    OBJID_HSCROLL: 1 bar 2 101 181 118 state 0
+    across at y 40: 1 BORDER e3e3e3; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 BORDER 696969;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL | WS_HSCROLL, ex 0:
+    style 50300000 ex 00000000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 0,0; WM_NCCALCSIZE 0 0 183 103
+    OBJID_VSCROLL: 1 bar 183 0 200 103 state 0
+    OBJID_HSCROLL: 1 bar 0 103 183 120 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL | WS_HSCROLL, WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00004000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL, WS_EX_LAYOUTRTL:
+    style 50300000 ex 00400000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 200,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL, WS_EX_LAYOUTRTL | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00404000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 183,0; WM_NCCALCSIZE 0 0 183 103
+    OBJID_VSCROLL: 1 bar 183 0 200 103 state 0
+    OBJID_HSCROLL: 1 bar 0 103 183 120 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL | WS_HSCROLL, WS_EX_RIGHT | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00005000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL, WS_EX_RTLREADING | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00006000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL, WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00004200 window 200 x 120; client 179 x 99, ClientToScreen(0,0) at 19,2; WM_NCCALCSIZE 19 2 198 101
+    OBJID_VSCROLL: 1 bar 2 2 19 101 state 0
+    OBJID_HSCROLL: 1 bar 19 101 198 118 state 0
+    across at y 40: 1 BORDER 696969; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 BORDER e3e3e3;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL, WS_EX_LAYOUTRTL | WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50300000 ex 00404200 window 200 x 120; client 179 x 99, ClientToScreen(0,0) at 181,2; WM_NCCALCSIZE 2 2 181 101
+    OBJID_VSCROLL: 1 bar 181 2 198 101 state 0
+    OBJID_HSCROLL: 1 bar 2 101 181 118 state 0
+    across at y 40: 1 BORDER e3e3e3; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 BORDER 696969;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, ex 0:
+    style 50340000 ex 00000100 window 200 x 120; client 169 x 89, ClientToScreen(0,0) at 7,7; WM_NCCALCSIZE 7 7 176 96
+    OBJID_VSCROLL: 1 bar 176 7 193 96 state 0
+    OBJID_HSCROLL: 1 bar 7 96 176 113 state 0
+    across at y 40: 1 LEFT window; 4 LEFT face; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 VSCROLL face; 190 VSCROLL face; 195 RIGHT face; 198 RIGHT a0a0a0;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 BOTTOMRIGHT face;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, WS_EX_LEFTSCROLLBAR:
+    style 50340000 ex 00004100 window 200 x 120; client 169 x 89, ClientToScreen(0,0) at 24,7; WM_NCCALCSIZE 24 7 193 96
+    OBJID_VSCROLL: 1 bar 7 7 24 96 state 0
+    OBJID_HSCROLL: 1 bar 24 96 193 113 state 0
+    across at y 40: 1 LEFT window; 4 LEFT face; 9 VSCROLL face; 20 VSCROLL face; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 RIGHT face; 198 RIGHT a0a0a0;
+    bottom: 100,111 HSCROLL face; 9,111 BOTTOMLEFT face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, WS_EX_LAYOUTRTL:
+    style 50340000 ex 00400100 window 200 x 120; client 169 x 89, ClientToScreen(0,0) at 193,7; WM_NCCALCSIZE 24 7 193 96
+    OBJID_VSCROLL: 1 bar 7 7 24 96 state 0
+    OBJID_HSCROLL: 1 bar 24 96 193 113 state 0
+    across at y 40: 1 LEFT a0a0a0; 4 LEFT face; 9 VSCROLL face; 20 VSCROLL face; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 RIGHT face; 198 RIGHT window;
+    bottom: 100,111 HSCROLL face; 9,111 BOTTOMLEFT face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, WS_EX_LAYOUTRTL | WS_EX_LEFTSCROLLBAR:
+    style 50340000 ex 00404100 window 200 x 120; client 169 x 89, ClientToScreen(0,0) at 176,7; WM_NCCALCSIZE 7 7 176 96
+    OBJID_VSCROLL: 1 bar 176 7 193 96 state 0
+    OBJID_HSCROLL: 1 bar 7 96 176 113 state 0
+    across at y 40: 1 LEFT a0a0a0; 4 LEFT face; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 VSCROLL face; 190 VSCROLL face; 195 RIGHT face; 198 RIGHT window;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 BOTTOMRIGHT face;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, WS_EX_RIGHT | WS_EX_LEFTSCROLLBAR:
+    style 50340000 ex 00005100 window 200 x 120; client 169 x 89, ClientToScreen(0,0) at 24,7; WM_NCCALCSIZE 24 7 193 96
+    OBJID_VSCROLL: 1 bar 7 7 24 96 state 0
+    OBJID_HSCROLL: 1 bar 24 96 193 113 state 0
+    across at y 40: 1 LEFT window; 4 LEFT face; 9 VSCROLL face; 20 VSCROLL face; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 RIGHT face; 198 RIGHT a0a0a0;
+    bottom: 100,111 HSCROLL face; 9,111 BOTTOMLEFT face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, WS_EX_RTLREADING | WS_EX_LEFTSCROLLBAR:
+    style 50340000 ex 00006100 window 200 x 120; client 169 x 89, ClientToScreen(0,0) at 24,7; WM_NCCALCSIZE 24 7 193 96
+    OBJID_VSCROLL: 1 bar 7 7 24 96 state 0
+    OBJID_HSCROLL: 1 bar 24 96 193 113 state 0
+    across at y 40: 1 LEFT window; 4 LEFT face; 9 VSCROLL face; 20 VSCROLL face; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 RIGHT face; 198 RIGHT a0a0a0;
+    bottom: 100,111 HSCROLL face; 9,111 BOTTOMLEFT face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50340000 ex 00004300 window 200 x 120; client 165 x 85, ClientToScreen(0,0) at 26,9; WM_NCCALCSIZE 26 9 191 94
+    OBJID_VSCROLL: 1 bar 9 9 26 94 state 0
+    OBJID_HSCROLL: 1 bar 26 94 191 111 state 0
+    across at y 40: 1 LEFT window; 4 LEFT face; 9 VSCROLL window; 20 VSCROLL face; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 RIGHT face; 198 RIGHT a0a0a0;
+    bottom: 100,111 BORDER e3e3e3; 9,111 BORDER e3e3e3; 191,111 BORDER e3e3e3;
+  child, WS_VSCROLL | WS_HSCROLL | WS_THICKFRAME, WS_EX_LAYOUTRTL | WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50340000 ex 00404300 window 200 x 120; client 165 x 85, ClientToScreen(0,0) at 174,9; WM_NCCALCSIZE 9 9 174 94
+    OBJID_VSCROLL: 1 bar 174 9 191 94 state 0
+    OBJID_HSCROLL: 1 bar 9 94 174 111 state 0
+    across at y 40: 1 LEFT a0a0a0; 4 LEFT face; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 VSCROLL face; 190 VSCROLL face; 195 RIGHT face; 198 RIGHT window;
+    bottom: 100,111 BORDER e3e3e3; 9,111 BORDER e3e3e3; 191,111 BORDER e3e3e3;
+  child, WS_VSCROLL | WS_BORDER, ex 0:
+    style 50b00000 ex 00000000 window 200 x 120; client 181 x 101, ClientToScreen(0,0) at 1,1; WM_NCCALCSIZE 1 1 182 102
+    OBJID_VSCROLL: 1 bar 182 1 199 102 state 0
+    OBJID_HSCROLL: 1 bar 1 102 182 119 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL | WS_BORDER, WS_EX_LEFTSCROLLBAR:
+    style 50b00000 ex 00004000 window 200 x 120; client 181 x 101, ClientToScreen(0,0) at 18,1; WM_NCCALCSIZE 18 1 199 102
+    OBJID_VSCROLL: 1 bar 1 1 18 102 state 0
+    OBJID_HSCROLL: 1 bar 18 102 199 119 state 0
+    across at y 40: 1 VSCROLL window; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_BORDER, WS_EX_LAYOUTRTL:
+    style 50b00000 ex 00400000 window 200 x 120; client 181 x 101, ClientToScreen(0,0) at 199,1; WM_NCCALCSIZE 18 1 199 102
+    OBJID_VSCROLL: 1 bar 1 1 18 102 state 0
+    OBJID_HSCROLL: 1 bar 18 102 199 119 state 0
+    across at y 40: 1 VSCROLL window; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_BORDER, WS_EX_LAYOUTRTL | WS_EX_LEFTSCROLLBAR:
+    style 50b00000 ex 00404000 window 200 x 120; client 181 x 101, ClientToScreen(0,0) at 182,1; WM_NCCALCSIZE 1 1 182 102
+    OBJID_VSCROLL: 1 bar 182 1 199 102 state 0
+    OBJID_HSCROLL: 1 bar 1 102 182 119 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  child, WS_VSCROLL | WS_BORDER, WS_EX_RIGHT | WS_EX_LEFTSCROLLBAR:
+    style 50b00000 ex 00005000 window 200 x 120; client 181 x 101, ClientToScreen(0,0) at 18,1; WM_NCCALCSIZE 18 1 199 102
+    OBJID_VSCROLL: 1 bar 1 1 18 102 state 0
+    OBJID_HSCROLL: 1 bar 18 102 199 119 state 0
+    across at y 40: 1 VSCROLL window; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_BORDER, WS_EX_RTLREADING | WS_EX_LEFTSCROLLBAR:
+    style 50b00000 ex 00006000 window 200 x 120; client 181 x 101, ClientToScreen(0,0) at 18,1; WM_NCCALCSIZE 18 1 199 102
+    OBJID_VSCROLL: 1 bar 1 1 18 102 state 0
+    OBJID_HSCROLL: 1 bar 18 102 199 119 state 0
+    across at y 40: 1 VSCROLL window; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_BORDER, WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50b00000 ex 00004200 window 200 x 120; client 177 x 97, ClientToScreen(0,0) at 20,3; WM_NCCALCSIZE 20 3 197 100
+    OBJID_VSCROLL: 1 bar 3 3 20 100 state 0
+    OBJID_HSCROLL: 1 bar 20 100 197 117 state 0
+    across at y 40: 1 BORDER a0a0a0; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 BORDER window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  child, WS_VSCROLL | WS_BORDER, WS_EX_LAYOUTRTL | WS_EX_CLIENTEDGE | WS_EX_LEFTSCROLLBAR:
+    style 50b00000 ex 00404200 window 200 x 120; client 177 x 97, ClientToScreen(0,0) at 180,3; WM_NCCALCSIZE 3 3 180 100
+    OBJID_VSCROLL: 1 bar 180 3 197 100 state 0
+    OBJID_HSCROLL: 1 bar 3 100 180 117 state 0
+    across at y 40: 1 BORDER window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 BORDER a0a0a0;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+top level (WS_OVERLAPPEDWINDOW 300 x 200)
+  top level, WS_VSCROLL | WS_HSCROLL, ex 0:
+    style 14ff0000 ex 00000100 window 300 x 200; client 267 x 144, ClientToScreen(0,0) at 8,31; WM_NCCALCSIZE 8 31 275 175
+    OBJID_VSCROLL: 1 bar 275 31 292 175 state 0
+    OBJID_HSCROLL: 1 bar 8 175 275 192 state 0
+    across at y 66: 1 LEFT 0c0c0c; 4 LEFT 0c0c0c; 9 CLIENT window; 20 CLIENT window; 150 CLIENT window; 279 VSCROLL face; 290 VSCROLL face; 295 RIGHT 0c0c0c; 298 RIGHT 0c0c0c;
+    bottom: 150,191 HSCROLL face; 9,191 HSCROLL face; 291,191 BOTTOMRIGHT face;
+  top level, WS_VSCROLL | WS_HSCROLL, WS_EX_LEFTSCROLLBAR:
+    style 14ff0000 ex 00004100 window 300 x 200; client 267 x 144, ClientToScreen(0,0) at 25,31; WM_NCCALCSIZE 25 31 292 175
+    OBJID_VSCROLL: 1 bar 8 31 25 175 state 0
+    OBJID_HSCROLL: 1 bar 25 175 292 192 state 0
+    across at y 66: 1 LEFT 0c0c0c; 4 LEFT 0c0c0c; 9 VSCROLL face; 20 VSCROLL face; 150 CLIENT window; 279 CLIENT window; 290 CLIENT window; 295 RIGHT 0c0c0c; 298 RIGHT 0c0c0c;
+    bottom: 150,191 HSCROLL face; 9,191 BOTTOMLEFT face; 291,191 HSCROLL face;
+  top level, WS_VSCROLL | WS_HSCROLL, WS_EX_LAYOUTRTL:
+    style 14ff0000 ex 00400100 window 300 x 200; client 267 x 144, ClientToScreen(0,0) at 292,31; WM_NCCALCSIZE 25 31 292 175
+    OBJID_VSCROLL: 1 bar 8 31 25 175 state 0
+    OBJID_HSCROLL: 1 bar 25 175 292 192 state 0
+    across at y 66: 1 LEFT 0c0c0c; 4 LEFT 0c0c0c; 9 VSCROLL face; 20 VSCROLL face; 150 CLIENT window; 279 CLIENT window; 290 CLIENT window; 295 RIGHT 0c0c0c; 298 RIGHT 0c0c0c;
+    bottom: 150,191 HSCROLL face; 9,191 BOTTOMLEFT face; 291,191 HSCROLL face;
+  top level, WS_VSCROLL | WS_HSCROLL, WS_EX_LAYOUTRTL | WS_EX_LEFTSCROLLBAR:
+    style 14ff0000 ex 00404100 window 300 x 200; client 267 x 144, ClientToScreen(0,0) at 275,31; WM_NCCALCSIZE 8 31 275 175
+    OBJID_VSCROLL: 1 bar 275 31 292 175 state 0
+    OBJID_HSCROLL: 1 bar 8 175 275 192 state 0
+    across at y 66: 1 LEFT 0c0c0c; 4 LEFT 0c0c0c; 9 CLIENT window; 20 CLIENT window; 150 CLIENT window; 279 VSCROLL face; 290 VSCROLL face; 295 RIGHT 0c0c0c; 298 RIGHT 0c0c0c;
+    bottom: 150,191 HSCROLL face; 9,191 HSCROLL face; 291,191 BOTTOMRIGHT face;
+toggled
+  as made:
+    style 50300000 ex 00000000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 0,0; WM_NCCALCSIZE 0 0 183 103
+    OBJID_VSCROLL: 1 bar 183 0 200 103 state 0
+    OBJID_HSCROLL: 1 bar 0 103 183 120 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+  WS_EX_LEFTSCROLLBAR by SetWindowLong, no SWP_FRAMECHANGED:
+    style 50300000 ex 00004000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  then SWP_FRAMECHANGED:
+    style 50300000 ex 00004000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 17,0; WM_NCCALCSIZE 17 0 200 103
+    OBJID_VSCROLL: 1 bar 0 0 17 103 state 0
+    OBJID_HSCROLL: 1 bar 17 103 200 120 state 0
+    across at y 40: 1 VSCROLL face; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,111 HSCROLL face; 9,111 SIZE face; 191,111 HSCROLL face;
+  taken away, SWP_FRAMECHANGED:
+    style 50300000 ex 00000000 window 200 x 120; client 183 x 103, ClientToScreen(0,0) at 0,0; WM_NCCALCSIZE 0 0 183 103
+    OBJID_VSCROLL: 1 bar 183 0 200 103 state 0
+    OBJID_HSCROLL: 1 bar 0 103 183 120 state 0
+    across at y 40: 1 CLIENT window; 4 CLIENT window; 9 CLIENT window; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 VSCROLL face; 195 VSCROLL face; 198 VSCROLL face;
+    bottom: 100,111 HSCROLL face; 9,111 HSCROLL face; 191,111 SIZE face;
+controls in a WS_EX_LAYOUTRTL parent
+  EDIT, WS_EX_CLIENTEDGE, WS_VSCROLL | ES_MULTILINE:
+    style 50200006 ex 00007200 window 200 x 80; client 179 x 76, ClientToScreen(0,0) at 19,2; WM_NCCALCSIZE 19 2 198 78
+    OBJID_VSCROLL: 1 bar 2 2 19 78 state 0
+    OBJID_HSCROLL: 1 bar -280 -20 -280 -20 state 8000
+    across at y 26: 1 BORDER 696969; 4 VSCROLL face; 9 VSCROLL face; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT 000000; 195 CLIENT 000000; 198 BORDER e3e3e3;
+    bottom: 100,71 CLIENT window; 9,71 VSCROLL face; 191,71 CLIENT window;
+  LISTBOX, WS_VSCROLL | WS_BORDER, 20 items:
+    style 50a00000 ex 00400000 window 200 x 66; client 181 x 64, ClientToScreen(0,0) at 199,1; WM_NCCALCSIZE 18 1 199 65
+    OBJID_VSCROLL: 1 bar 1 1 18 65 state 0
+    OBJID_HSCROLL: 1 bar -280 -150 -280 -150 state 8000
+    across at y 22: 1 VSCROLL window; 4 VSCROLL face; 9 VSCROLL 858585; 20 CLIENT window; 100 CLIENT window; 179 CLIENT window; 190 CLIENT window; 195 CLIENT window; 198 CLIENT window;
+    bottom: 100,57 CLIENT window; 9,57 VSCROLL face; 191,57 CLIENT window;
+done

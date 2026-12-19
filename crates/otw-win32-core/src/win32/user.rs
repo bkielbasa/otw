@@ -190,6 +190,8 @@ pub const HTNOWHERE: i32 = 0;
 pub const HTCLIENT: i32 = 1;
 pub const HTCAPTION: i32 = 2;
 pub const HTSYSMENU: i32 = 3;
+/// The size box between the scroll bars (HTGROWBOX).
+pub const HTSIZE: i32 = 4;
 pub const HTMENU: i32 = 5;
 pub const HTHSCROLL: i32 = 6;
 pub const HTVSCROLL: i32 = 7;
@@ -477,7 +479,8 @@ pub fn nc_fit(style: u32, ex_style: u32, menu: bool, extra_rows: i32, width: i32
     let vscroll = style & WS_VSCROLL != 0 && w >= SCROLL_SIZE && framed_h > 0;
     let hscroll = style & WS_HSCROLL != 0 && h > SCROLL_SIZE && framed_w > 0;
     if vscroll {
-        // (At the left of a mirrored window, #811.)
+        // (At the left of a mirrored window, #811, or one with
+        // WS_EX_LEFTSCROLLBAR, #1038.)
         if rtl::scroll_bar_left(ex_style) {
             insets.0 += SCROLL_SIZE;
         } else {
@@ -586,7 +589,8 @@ pub fn nc_insets_for(style: u32, ex_style: u32, menu: bool) -> (i32, i32, i32, i
     insets.2 += edge;
     insets.3 += edge;
     if style & WS_VSCROLL != 0 {
-        // (At the left of a mirrored window, #811.)
+        // (At the left of a mirrored window, #811, or one with
+        // WS_EX_LEFTSCROLLBAR, #1038.)
         if rtl::scroll_bar_left(ex_style) {
             insets.0 += SCROLL_SIZE;
         } else {
@@ -1192,8 +1196,13 @@ fn inner_hit(window: &GuestWindow, x: i32, y: i32) -> i32 {
         return HTHSCROLL;
     }
     // (The box between the bars sizes a window that sizes, #896.)
-    if corner.is_some_and(|rect| rect.contains(x, y)) && window.style & WS_THICKFRAME != 0 && !window.maximized {
-        return if rtl::scroll_bar_left(window.ex_style) { HTBOTTOMLEFT } else { HTBOTTOMRIGHT };
+    // (Else it is HTSIZE, which sizes nothing: Windows' answer there in
+    // a child without a sizing frame, nc1038.c, #1038.)
+    if corner.is_some_and(|rect| rect.contains(x, y)) {
+        if window.style & WS_THICKFRAME != 0 && !window.maximized {
+            return if rtl::scroll_bar_left(window.ex_style) { HTBOTTOMLEFT } else { HTBOTTOMRIGHT };
+        }
+        return HTSIZE;
     }
     if x >= l && y >= t && x < window.width - r && y < window.height - b {
         return HTCLIENT;
@@ -2055,7 +2064,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 sys_color(20),
             );
         }
-        // (The vertical bar at a mirrored window's left, #811.)
+        // (The vertical bar at a mirrored window's left, #811, or a
+        // WS_EX_LEFTSCROLLBAR one's, #1038.)
         let (vertical, horizontal, corner) = rtl::scroll_bar_rects(&window, scroll_style(&window));
         if let Some(rect) = vertical {
             let (min, max, pos, page) = window.scroll[1];

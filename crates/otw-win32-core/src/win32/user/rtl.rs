@@ -15,8 +15,9 @@
 //! The non-client area is mirrored: the caption buttons at the left, the
 //! icon (the window menu) at the right with the title right-aligned
 //! beside it, the menu bar right to left and the vertical scroll bar at
-//! the left. (WS_EX_LEFTSCROLLBAR is ignored, as on Windows whose shell
-//! language is not a right-to-left one.)
+//! the left. WS_EX_LEFTSCROLLBAR swaps the vertical bar's side, whatever
+//! the shell's language: at the left of a window laid out left to right,
+//! at the right of a mirrored one (#1038, `scroll_bar_left`).
 //!
 //! OTW keeps a child's `x` as the program gave it (logical) and window
 //! rectangles, update regions and surfaces in device (left to right)
@@ -121,13 +122,26 @@ pub fn map_points(gui: &GuiState, from: u32, to: u32, points: &mut [(i32, i32)])
     make_long(dx, dy)
 }
 
-/// The vertical scroll bar is at the window's left: a mirrored window's.
+/// WS_EX_LEFTSCROLLBAR.
+pub const WS_EX_LEFTSCROLLBAR: u32 = 0x4000;
+
+/// The vertical scroll bar is at the window's left (on the screen): a
+/// mirrored window's, or one's with WS_EX_LEFTSCROLLBAR, but not both.
+/// Windows Server 2022 and 2025 (#1038; `scripts/windows-oracle/
+/// nc1038.c`, run 50546922838, kept as testdata/nc1038-windows.txt):
+/// WS_EX_LEFTSCROLLBAR alone, with WS_EX_RIGHT, WS_EX_RTLREADING or
+/// WS_EX_CLIENTEDGE, in a child or a top-level window, puts the bar, the
+/// size box and the client area's start 17 further right of the window's
+/// left edge (WM_NCCALCSIZE 17 0 200 103 for a child 200 x 120,
+/// GetScrollBarInfo's bar 0 0 17 103); with WS_EX_LAYOUTRTL the bar is
+/// at the right again (WM_NCCALCSIZE 0 0 183 103), as if neither were
+/// given. Set or taken with SetWindowLong it moves at once.
 pub fn scroll_bar_left(ex_style: u32) -> bool {
-    ex_style & WS_EX_LAYOUTRTL != 0
+    (ex_style & WS_EX_LAYOUTRTL != 0) != (ex_style & WS_EX_LEFTSCROLLBAR != 0)
 }
 
 /// A window's standard scroll bars in window coordinates: the vertical
-/// one (at the left of a mirrored window's client area), the horizontal
+/// one (at the left of the client area where `scroll_bar_left`), the horizontal
 /// one, and the size box where they meet.
 pub fn scroll_bar_rects(window: &GuestWindow, style: u32) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
     // (None where the window has no room for it, #1018.)
