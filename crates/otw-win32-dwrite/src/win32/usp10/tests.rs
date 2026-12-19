@@ -1617,9 +1617,42 @@ fn an_arabic_items_glyphs_have_their_letters_classes() {
 #[test]
 fn justified_glyphs_are_drawn_behind_kashidas() {
     // Three behs 24 7 7, the medial one 15 wider, kashidas 7 wide.
-    assert_eq!(with_kashidas(&[24, 22, 7], &[24, 7, 7], &[true; 3], 7), [(Some(0), 24), (None, 1), (None, 7), (None, 7), (Some(1), 7), (Some(2), 7)]);
+    assert_eq!(with_kashidas(&[24, 22, 7], &[24, 7, 7], &[true; 3], 7), [(Some(0), 24), (None, 7), (None, 1), (None, 7), (Some(1), 7), (Some(2), 7)]);
     assert_eq!(with_kashidas(&[24, 13, 7], &[24, 7, 7], &[true; 3], 7), [(Some(0), 24), (Some(1), 13), (Some(2), 7)]);
     // A blank widened, and a line with no kashida glyph.
     assert_eq!(with_kashidas(&[24, 22, 7], &[24, 7, 7], &[true, false, true], 7), [(Some(0), 24), (Some(1), 22), (Some(2), 7)]);
     assert_eq!(with_kashidas(&[24, 22], &[24, 7], &[true; 2], 0), [(Some(0), 24), (Some(1), 22)]);
+}
+
+/// Where ScriptTextOut draws the narrower kashida (#931; Windows Server
+/// 2025 10.0.26100.34034, run 50481723269, uspprobe's `drawn60` lines
+/// in `testdata/drawn60-windows.txt`): each glyph of three behs, salam,
+/// "beh, space, two behs" and "beh, tatweel, beh" in DejaVu Sans made 1
+/// (or 13) to 64 (or 31) wider. Under the kashida's 7, and for the
+/// space at any width, the picture is the wider cell; else it is that
+/// of `lpk::kashida_fill_drawn`'s kashidas before the glyph.
+#[test]
+fn kashidas_are_drawn_where_windows_draws_them() {
+    let (mut cells, mut filled, mut told_apart) = (0, 0, 0);
+    for line in include_str!("testdata/drawn60-windows.txt").lines().filter(|l| l.contains(" glyph ") && l.contains(" class ")) {
+        let number = |word: &str| -> i32 { line.split_once(word).unwrap().1.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap() };
+        let (class, more) = (number(" class "), number(" +"));
+        // (As ScriptTextOut and ScriptStringOut ask: no blank takes one.)
+        let takes = class != 1 && class != 4;
+        let list = with_kashidas(&[10 + more], &[10], &[takes], 7);
+        if line.contains("the wider cell") {
+            assert_eq!(list, [(Some(0), 10 + more)], "{line}");
+            cells += 1;
+            continue;
+        }
+        let fill: Vec<i32> = list[..list.len() - 1].iter().map(|&(_, advance)| advance).collect();
+        assert_eq!(list.last(), Some(&(Some(0), 10)), "{line}");
+        assert_eq!(fill, crate::win32::lpk::kashida_fill_drawn(more, 7), "{line}");
+        let odd = fill.iter().position(|&w| w != 7).unwrap_or(0);
+        assert!(line.contains(&format!(" {} kashidas the odd one {odd} ({} wide);", fill.len(), fill[odd])), "{line}: {fill:?}");
+        filled += 1;
+        // The lines that tell the layouts apart: not the first narrower.
+        told_apart += usize::from(fill.len() > 2 && !line.contains(&format!(" {} kashidas the odd one 0 (", fill.len())));
+    }
+    assert!(cells >= 30 && filled >= 300 && told_apart >= 200, "{cells} {filled} {told_apart}");
 }

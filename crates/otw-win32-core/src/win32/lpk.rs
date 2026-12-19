@@ -713,16 +713,12 @@ pub fn justify_does_nothing(kinds: &[u8], diacritics: &[bool], dx: i32) -> bool 
 /// `width` wide: their advances from left to right, ceil(extra / width)
 /// of them, the first as much narrower as makes the sum `extra`. None
 /// when `extra` is under a kashida's width.
-/// As Windows lists them in GetCharacterPlacementW's GCP_KASHIDA and
-/// draws them in ScriptTextOut with piJustify and ScriptStringOut after
-/// SSA_FIT (measured, #833 and #849: run 50334625634, salam in DejaVu
-/// Sans, kashida 7 wide, 13 wider is two kashidas 6 and 7 before the
-/// seen, 40 wider six of 5 7 7 7 7 7; run 50470916569, `sweep5` and
-/// `drawn6`: every amount from 1 to 120 on eight lines in DejaVu Sans
-/// and Tahoma, and ScriptTextOut's picture the same as these glyphs
-/// drawn, for a glyph of any class of an Arabic item, when the amount
-/// is at least the kashida's width; under it nothing is drawn and the
-/// glyph stays at the left of its wider cell).
+/// As Windows lists them in GetCharacterPlacementW's GCP_KASHIDA
+/// (measured, #833 and #849: run 50334625634, salam in DejaVu Sans,
+/// kashida 7 wide, 13 wider is two kashidas 6 and 7 before the seen,
+/// 40 wider six of 5 7 7 7 7 7; run 50470916569, `sweep5`: every amount
+/// from 1 to 120 on eight lines in DejaVu Sans and Tahoma). Drawn, the
+/// narrower one stands elsewhere: `kashida_fill_drawn`.
 pub fn kashida_fill(extra: i32, width: i32) -> Vec<i32> {
     if width <= 0 || extra < width {
         return Vec::new();
@@ -730,6 +726,26 @@ pub fn kashida_fill(extra: i32, width: i32) -> Vec<i32> {
     let count = (extra + width - 1) / width;
     let mut out = vec![width; count as usize];
     out[0] = extra - (count - 1) * width;
+    out
+}
+
+/// The kashida glyphs ScriptTextOut with piJustify and ScriptStringOut
+/// after SSA_FIT draw to fill `extra` more width before a glyph, each
+/// `width` wide: `kashida_fill`'s count, but the narrower one is the
+/// last but one from the left, not the first (GetCharacterPlacementW's
+/// list). Measured on Windows (#931, run 50481723269, `drawn60`, kept
+/// in the usp10 tests' `drawn60-windows.txt`): DejaVu Sans, kashida 7
+/// wide, every amount from 7 to 64 before each glyph of four items —
+/// the picture is that of 7s with the odd one last but one (15 wider:
+/// 7 1 7; 23: 7 7 2 7; two kashidas: the first, as in the list), and of
+/// no other layout unless the pictures cannot be told apart (whole
+/// multiples; Tahoma's flat kashida at any place).
+pub fn kashida_fill_drawn(extra: i32, width: i32) -> Vec<i32> {
+    let mut out = kashida_fill(extra, width);
+    if out.len() > 2 {
+        let odd = out.len() - 2;
+        out.swap(0, odd);
+    }
     out
 }
 
@@ -1444,6 +1460,13 @@ mod tests {
         assert_eq!(kashida_fill(13, 7), [6, 7]);
         assert_eq!(kashida_fill(40, 7), [5, 7, 7, 7, 7, 7]);
         assert_eq!(kashida_fill(40, 0), [] as [i32; 0]);
+        // Drawn (#931): the narrower one last but one.
+        assert_eq!(kashida_fill_drawn(6, 7), [] as [i32; 0]);
+        assert_eq!(kashida_fill_drawn(7, 7), [7]);
+        assert_eq!(kashida_fill_drawn(13, 7), [6, 7]);
+        assert_eq!(kashida_fill_drawn(15, 7), [7, 1, 7]);
+        assert_eq!(kashida_fill_drawn(21, 7), [7, 7, 7]);
+        assert_eq!(kashida_fill_drawn(40, 7), [7, 7, 7, 7, 5, 7]);
     }
 
     /// GCP_KASHIDA and SSA_FIT as Windows 10.0.26100 widened eight lines

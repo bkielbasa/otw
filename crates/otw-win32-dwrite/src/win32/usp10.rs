@@ -2693,8 +2693,8 @@ pub fn font_kashida(font: &Font) -> Option<(u16, i32)> {
 /// visual order: each as (the glyph's index, its advance), a kashida
 /// glyph as (None, its advance). A glyph of `takes` whose justified
 /// advance is at least a kashida's `width` more than its own has
-/// kashidas drawn before it (`lpk::kashida_fill`) and keeps its own
-/// advance; any other glyph has the justified advance.
+/// kashidas drawn before it (`lpk::kashida_fill_drawn`) and keeps its
+/// own advance; any other glyph has the justified advance.
 ///
 /// As Windows draws them (measured, #849, run 50470916569, `drawn6`:
 /// ScriptTextOut with piJustify, each glyph of four Arabic words in
@@ -2702,14 +2702,15 @@ pub fn font_kashida(font: &Font) -> Option<(u16, i32)> {
 /// the picture is the one with the glyph at the left of a wider cell;
 /// from it on, the one with kashida glyphs before the glyph, whatever
 /// its uJustification — ScriptTextOut is given none. Latin's "abc" is
-/// always the wider cell). Not the same picture: DejaVu Sans with three
-/// kashidas or more whose first is narrower (15, 16, 23 and 30 wider
-/// there; Tahoma's are the same at every width): #931.
+/// always the wider cell). #931, run 50481723269, `drawn60`: of three
+/// kashidas or more the narrower one is the last but one, and an Arabic
+/// item's space (a blank glyph, not of `takes`) is only a wider cell
+/// however wide, in both fonts.
 pub fn with_kashidas(justified: &[i32], natural: &[i32], takes: &[bool], width: i32) -> Vec<(Option<usize>, i32)> {
     let mut out = Vec::with_capacity(justified.len());
     for (g, &advance) in justified.iter().enumerate() {
         let own = natural.get(g).copied().unwrap_or(advance);
-        let fill = if takes.get(g).copied().unwrap_or(false) { crate::win32::lpk::kashida_fill(advance - own, width) } else { Vec::new() };
+        let fill = if takes.get(g).copied().unwrap_or(false) { crate::win32::lpk::kashida_fill_drawn(advance - own, width) } else { Vec::new() };
         if fill.is_empty() {
             out.push((Some(g), advance));
         } else {
