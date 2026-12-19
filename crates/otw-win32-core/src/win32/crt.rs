@@ -21,6 +21,9 @@ use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
 thread_local! {
     /// A unit test's own drive C: (this thread only).
     pub static TEST_DRIVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// A unit test's own drives D: to Z: (this thread only): the letter,
+    /// its folder, and the host folder it only shows ([`drive_shows`]).
+    pub static TEST_DRIVES: std::cell::RefCell<Vec<(u8, PathBuf, Option<PathBuf>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Host directory backing guest drive C:.
@@ -210,12 +213,18 @@ pub const WOW64_BUILTINS: [&str; 4] = ["cmd.exe", "msiexec.exe", "regsvr32.exe",
 
 pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
     let host = host.canonicalize().ok()?;
-    let (letter, relative) = (b'C'..=b'Z')
-        .map(|letter| (letter, root_of(letter)))
-        .find_map(|(letter, root)| {
+    // A file of a folder a drive only shows (the program's own, #894) is
+    // on that drive: the drive's folder holds links to it.
+    let shown = shown_drives().into_iter().find_map(|(letter, _, shown)| {
+        let shown = shown.canonicalize().ok()?;
+        host.strip_prefix(&shown).ok().map(|r| (letter, r.to_path_buf()))
+    });
+    let (letter, relative) = shown.or_else(|| {
+        (b'C'..=b'Z').map(|letter| (letter, root_of(letter))).find_map(|(letter, root)| {
             let root = root?.canonicalize().ok()?;
             host.strip_prefix(&root).ok().map(|r| (letter, r.to_path_buf()))
-        })?;
+        })
+    })?;
     let mut path = vec![letter, b':'];
     for component in relative.components() {
         path.push(b'\\');
@@ -228,19 +237,290 @@ pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
 }
 
 /// Host directory backing drive D:, if any: the folder of a program
-/// started from outside drive C: (`OTW_DRIVE_D`), as if from a CD.
+/// started from outside drive C: (`OTW_DRIVE_D`), as if from a CD — one
+/// the program may write to: what it changes there is the drive's, not
+/// the host folder's ([`show_as_drive`]).
 pub fn drive_d_root() -> Option<PathBuf> {
     drive_letter_root(b'D')
 }
 
 /// The directory behind another drive, D: to Z: (`OTW_DRIVE_<letter>`):
-/// a program's folder on Linux, a disk's volume (NTFS) on bare metal.
+/// a host folder on a host, a disk's volume (NTFS) on bare metal.
 pub fn drive_letter_root(letter: u8) -> Option<PathBuf> {
     let letter = letter.to_ascii_uppercase();
     if !(b'D'..=b'Z').contains(&letter) {
         return None;
     }
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        if let Some(root) = TEST_DRIVES.with(|d| d.borrow().iter().find(|(l, ..)| *l == letter).map(|(_, root, _)| root.clone())) {
+            return Some(root);
+        }
+    }
     std::env::var_os(format!("OTW_DRIVE_{}", letter as char)).map(PathBuf::from)
+}
+
+// ── A host folder shown as a drive ───────────────────────────────────────
+//
+// The hosted runner shows the folder of a program started from outside
+// drive C: as drive D:. That folder is the user's: the checkout's
+// `binaries/guests`, a folder of installers, a download folder. With the
+// folder itself as the drive (before #894), a program that wrote, renamed
+// or deleted `D:\...` changed the user's files.
+//
+// The drive is a folder of its own instead (`OTW_DRIVE_<letter>`), which
+// holds a symbolic link to each entry of the folder it shows
+// (`OTW_DRIVE_<letter>_SHOWS`). Reading and listing go through the links,
+// so nothing is copied to start a program. What a program changes becomes
+// the drive's own first ([`own_on_shown_drive`]): a folder on the way to
+// what it changes becomes a real folder of links to the shown folder's
+// entries, a file it opens to write becomes a copy. Deleting or renaming
+// takes or moves a link. The program sees a drive it can write to, as it
+// did; the host folder keeps every byte, name and time.
+//
+// A drive the user names (`OTW_DRIVE_D=<folder>`) is that folder itself,
+// read and written: that is how to ask for the old behaviour. Bare metal
+// has no host folders.
+
+/// The host folder a drive only shows (`OTW_DRIVE_<letter>_SHOWS`): the
+/// drive's own folder holds links to its entries. None for a drive that
+/// is its folder (C:, one the user named), and on bare metal.
+pub fn drive_shows(letter: u8) -> Option<PathBuf> {
+    let letter = letter.to_ascii_uppercase();
+    if !(b'D'..=b'Z').contains(&letter) {
+        return None;
+    }
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        if let Some(shown) = TEST_DRIVES.with(|d| d.borrow().iter().find(|(l, ..)| *l == letter).map(|(.., shown)| shown.clone())) {
+            return shown;
+        }
+    }
+    shown_folders().into_iter().find(|(l, _)| *l == letter).map(|(_, shown)| shown)
+}
+
+/// The folders the process's drives show, by letter, as the environment
+/// says (`OTW_DRIVE_<letter>_SHOWS`). Asked on every file call: read
+/// once, and again when [`show_as_drive`] makes one.
+#[cfg(all(feature = "std", unix))]
+fn shown_folders() -> Vec<(u8, PathBuf)> {
+    if let Some(list) = SHOWN.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return list.clone();
+    }
+    let list: Vec<(u8, PathBuf)> =
+        (b'D'..=b'Z').filter_map(|letter| Some((letter, PathBuf::from(::std::env::var_os(format!("OTW_DRIVE_{}_SHOWS", letter as char))?)))).collect();
+    *SHOWN.write().unwrap_or_else(|e| e.into_inner()) = Some(list.clone());
+    list
+}
+
+/// (No host folders to show: bare metal, a host without links.)
+#[cfg(not(all(feature = "std", unix)))]
+fn shown_folders() -> Vec<(u8, PathBuf)> {
+    Vec::new()
+}
+
+#[cfg(all(feature = "std", unix))]
+static SHOWN: ::std::sync::RwLock<Option<Vec<(u8, PathBuf)>>> = ::std::sync::RwLock::new(None);
+
+/// Whether any drive shows a host folder (asked on every file call).
+fn any_shown_drive() -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() && TEST_DRIVES.with(|d| d.borrow().iter().any(|(.., shown)| shown.is_some())) {
+        return true;
+    }
+    !shown_folders().is_empty()
+}
+
+/// The drives that only show a host folder: letter, the drive's own
+/// folder, the folder shown.
+fn shown_drives() -> Vec<(u8, PathBuf, PathBuf)> {
+    if !any_shown_drive() {
+        return Vec::new();
+    }
+    (b'D'..=b'Z').filter_map(|letter| drive_shows(letter).and_then(|shown| Some((letter, drive_letter_root(letter)?, shown)))).collect()
+}
+
+/// Make `view` a folder that shows `folder`: a link to each of its
+/// entries (none to `view` itself, should it be in there).
+#[cfg(all(feature = "std", unix))]
+pub fn show_folder(view: &std::path::Path, folder: &std::path::Path) -> ::std::io::Result<()> {
+    ::std::fs::create_dir_all(view)?;
+    for entry in ::std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.path() != view {
+            ::std::os::unix::fs::symlink(entry.path(), view.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// A drive that shows a host folder, for as long as this is kept: its
+/// own folder is removed with it.
+#[cfg(all(feature = "std", unix))]
+pub struct ShownDrive {
+    view: PathBuf,
+}
+
+#[cfg(all(feature = "std", unix))]
+impl Drop for ShownDrive {
+    fn drop(&mut self) {
+        // (Links are removed, never followed.)
+        let _ = ::std::fs::remove_dir_all(&self.view);
+    }
+}
+
+/// Show the host folder `folder` as drive `letter` of this process and
+/// the programs it starts (`OTW_DRIVE_<letter>`, `_SHOWS`): the drive's
+/// own folder is `$TMPDIR/otw-drive-<letter>-<pid>`, gone when what comes
+/// back is dropped, and with it what the program wrote there. One left
+/// by a process that was killed is removed first.
+#[cfg(all(feature = "std", unix))]
+pub fn show_as_drive(letter: u8, folder: &std::path::Path) -> ::std::io::Result<ShownDrive> {
+    let letter = letter.to_ascii_uppercase() as char;
+    let drive = make_shown_drive(&::std::env::temp_dir(), letter, folder)?;
+    ::std::env::set_var(format!("OTW_DRIVE_{letter}"), &drive.view);
+    ::std::env::set_var(format!("OTW_DRIVE_{letter}_SHOWS"), folder);
+    *SHOWN.write().unwrap_or_else(|e| e.into_inner()) = None;
+    Ok(drive)
+}
+
+/// [`show_as_drive`]'s folder for the drive, made in `temp`.
+#[cfg(all(feature = "std", unix))]
+fn make_shown_drive(temp: &std::path::Path, letter: char, folder: &std::path::Path) -> ::std::io::Result<ShownDrive> {
+    let prefix = format!("otw-drive-{letter}-");
+    for entry in ::std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(pid) = name.strip_prefix(&prefix).and_then(|pid| pid.parse::<i32>().ok()) else { continue };
+        // SAFETY: signal 0 only asks whether the process exists.
+        let gone = unsafe { libc::kill(pid, 0) } != 0 && ::std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        if gone || pid as u32 == ::std::process::id() {
+            let _ = ::std::fs::remove_dir_all(entry.path());
+        }
+    }
+    let view = temp.join(format!("{prefix}{}", ::std::process::id()));
+    show_folder(&view, folder)?;
+    Ok(ShownDrive { view })
+}
+
+/// A unit test's drive `letter` (this thread's): the folder `view`,
+/// showing the host folder `folder` as [`show_as_drive`] makes one.
+#[cfg(all(any(test, feature = "testing"), feature = "std", unix))]
+pub fn test_show_as_drive(letter: u8, view: &std::path::Path, folder: &std::path::Path) {
+    show_folder(view, folder).unwrap();
+    TEST_DRIVES.with(|d| d.borrow_mut().push((letter.to_ascii_uppercase(), view.to_path_buf(), Some(folder.to_path_buf()))));
+}
+
+/// Whether `host` is in a folder a drive only shows and not the drive's
+/// own: reached through a link of the drive. No guest call may change
+/// such a file ([`shown_only`]).
+fn in_shown_folder(host: &std::path::Path) -> bool {
+    let drives = shown_drives();
+    if drives.is_empty() {
+        return false;
+    }
+    // (One that is not there yet is where its folder is.)
+    let real = host.canonicalize().ok().or_else(|| Some(host.parent()?.canonicalize().ok()?.join(host.file_name()?)));
+    let Some(real) = real else { return false };
+    drives.iter().any(|(_, view, shown)| {
+        let inside = |folder: &PathBuf| folder.canonicalize().is_ok_and(|folder| real.starts_with(folder));
+        inside(shown) && !inside(view)
+    })
+}
+
+/// Before a call changes `host`, a path on a drive that only shows a
+/// host folder: what it changes becomes the drive's own. Each folder on
+/// the way that is still a link becomes a real folder holding links to
+/// the shown folder's entries; the file itself, when it is a link and
+/// `write` (opened to write, its attributes set, a copy's or a move's
+/// target), becomes a copy of the file shown, with its time. A link that
+/// is deleted or renamed is left: the link goes, the file shown stays.
+#[cfg(all(feature = "std", unix))]
+fn own_on_shown_drive(host: &std::path::Path, write: bool) {
+    // (Two threads of a program may come for the same folder: file calls
+    // do their disk work without the process's lock.)
+    static MAKING: ::std::sync::Mutex<()> = ::std::sync::Mutex::new(());
+    if !any_shown_drive() {
+        return;
+    }
+    let Some((_, view, _)) = shown_drives().into_iter().find(|(_, view, _)| host.starts_with(view)) else { return };
+    let Ok(rest) = host.strip_prefix(&view) else { return };
+    let _making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    let parts: Vec<_> = rest.components().collect();
+    let mut at = view.clone();
+    for (index, part) in parts.iter().enumerate() {
+        at.push(part);
+        let Ok(metadata) = ::std::fs::symlink_metadata(&at) else { return };
+        if !metadata.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(shown) = ::std::fs::read_link(&at) else { return };
+        // (Beside it first, then in its place: nothing sees it half made.)
+        let beside = at.with_file_name(format!(".otw-own-{}", at.file_name().unwrap_or_default().to_string_lossy()));
+        let made = if shown.is_dir() {
+            let _ = ::std::fs::remove_dir_all(&beside);
+            show_folder(&beside, &shown).and_then(|()| ::std::fs::remove_file(&at)).and_then(|()| ::std::fs::rename(&beside, &at))
+        } else if index + 1 == parts.len() && write {
+            copy_with_time(&shown, &beside).and_then(|()| ::std::fs::rename(&beside, &at))
+        } else {
+            return;
+        };
+        if made.is_err() {
+            let _ = ::std::fs::remove_dir_all(&beside).or_else(|_| ::std::fs::remove_file(&beside));
+            return;
+        }
+    }
+}
+
+/// Copy a file with its time of last change.
+#[cfg(all(feature = "std", unix))]
+fn copy_with_time(from: &std::path::Path, to: &std::path::Path) -> ::std::io::Result<()> {
+    ::std::fs::copy(from, to)?;
+    if let Ok(modified) = ::std::fs::metadata(from).and_then(|m| m.modified()) {
+        // (A read-only file's copy is read-only: set through the path.)
+        let _ = ::std::fs::File::open(to).and_then(|file| file.set_modified(modified));
+    }
+    Ok(())
+}
+
+/// Move `from` to `to` (host files), as `std::fs::rename` does. What
+/// leaves a drive that only shows a host folder is copied out whole and
+/// then removed from the drive: a link moved to another drive would
+/// stay a link there, and a later write through it would change the
+/// file shown (#894).
+pub fn move_host(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(all(feature = "std", unix))]
+    own_on_shown_drive(to, false);
+    #[cfg(all(feature = "std", unix))]
+    if shown_drives().iter().any(|(_, view, _)| from.starts_with(view) && !to.starts_with(view)) {
+        fn copy_out(from: &std::path::Path, to: &std::path::Path) -> ::std::io::Result<()> {
+            if from.is_dir() {
+                ::std::fs::create_dir(to)?;
+                for entry in ::std::fs::read_dir(from)? {
+                    let entry = entry?;
+                    copy_out(&entry.path(), &to.join(entry.file_name()))?;
+                }
+                Ok(())
+            } else {
+                copy_with_time(from, to)
+            }
+        }
+        copy_out(from, to)?;
+        // (The links and the drive's own files: no link is followed.)
+        return if ::std::fs::symlink_metadata(from)?.is_dir() { ::std::fs::remove_dir_all(from) } else { ::std::fs::remove_file(from) };
+    }
+    std::fs::rename(from, to)
+}
+
+/// What a folder's entry is, as a program sees it: the file a link of a
+/// drive that shows a host folder leads to, not the link.
+pub fn entry_metadata(entry: &std::fs::DirEntry) -> std::io::Result<std::fs::Metadata> {
+    #[cfg(all(feature = "std", unix))]
+    if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+        if let Ok(metadata) = ::std::fs::metadata(entry.path()) {
+            return Ok(metadata);
+        }
+    }
+    entry.metadata()
 }
 
 /// The drives there are, as GetLogicalDrives says: bit 0 for A:, 2 for C:.
@@ -447,7 +727,7 @@ pub fn shown_path(guest: &[u8]) -> Option<PathBuf> {
 /// checkout's `fonts/`, or the host's own fonts with OTW_FONT_DIRS).
 /// Never on bare metal, where OTW's fonts are drive C:'s own files.
 pub fn shown_only(host: &std::path::Path) -> bool {
-    crate::win32::fonts::is_in_font_dirs(host) && !(b'C'..=b'Z').filter_map(root_of).any(|root| host.starts_with(root))
+    (crate::win32::fonts::is_in_font_dirs(host) && !(b'C'..=b'Z').filter_map(root_of).any(|root| host.starts_with(root))) || in_shown_folder(host)
 }
 
 /// Whether the guest path `guest` (absolute) shows such a file
@@ -455,7 +735,13 @@ pub fn shown_only(host: &std::path::Path) -> bool {
 /// own for.
 pub fn shows_only(guest: &[u8]) -> bool {
     // (Asked on every open: nothing is looked up for a path elsewhere.)
-    in_fonts_folder(guest) && translate(guest).is_some_and(|(host, _)| shown_only(&host))
+    if in_fonts_folder(guest) {
+        return translate(guest).is_some_and(|(host, _)| shown_only(&host));
+    }
+    // A file of the host folder a drive shows, until the drive has its
+    // own copy (#894).
+    let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
+    guest.len() >= 2 && guest[1] == b':' && drive_shows(guest[0]).is_some() && translate(guest).is_some_and(|(host, _)| host.exists() && in_shown_folder(&host))
 }
 
 /// Whether a guest path is a file's in C:\WINDOWS\Fonts.
@@ -544,7 +830,18 @@ fn translate_for(guest: &[u8], changing: bool) -> Option<(PathBuf, String)> {
             }
         }
     }
-    on_drive(&text)
+    let found = on_drive(&text);
+    // On a drive that only shows a host folder, what a caller may change
+    // is in folders of the drive's own (#894): never a file reached
+    // through a link to one of the host's folders, which deleting or
+    // making a file would change.
+    #[cfg(all(feature = "std", unix))]
+    if changing && any_shown_drive() {
+        if let Some((host, _)) = &found {
+            own_on_shown_drive(host, false);
+        }
+    }
+    found
 }
 
 /// The host file of a path on one of the drives, and the path as the
@@ -831,6 +1128,12 @@ fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> R
                     let _ = std::fs::create_dir_all(parent);
                 }
                 let _ = std::fs::copy(font, &host);
+            }
+            // On a drive that only shows a host folder: what the call
+            // changes is the drive's own first (#894).
+            #[cfg(all(feature = "std", unix))]
+            if op == FileOp::Write && any_shown_drive() {
+                own_on_shown_drive(&host, true);
             }
             Ok(host)
         }
@@ -2393,6 +2696,143 @@ mod access_tests {
         assert!(on_drive.is_file());
         assert_eq!(shown_path(guest).unwrap(), on_drive);
         assert!(!shows_only(guest));
+    }
+
+    /// #894: the folder of a program started from outside drive C: is
+    /// shown as drive D: through a folder of the run's own, which holds
+    /// links to its entries and is gone after the run, with what the
+    /// program wrote; the folder shown is as it was. One a killed run
+    /// left is removed by the next.
+    #[cfg(unix)]
+    #[test]
+    fn a_drive_that_shows_a_folder_is_made_for_the_run_and_gone_after_it() {
+        let temp = TestDir::new("shown-temp");
+        let host = TestDir::new("shown-host");
+        ::std::fs::create_dir_all(host.join("Data")).unwrap();
+        ::std::fs::write(host.join("SETUP.EXE"), b"MZ").unwrap();
+        ::std::fs::write(host.join("Data/a.cab"), b"cab").unwrap();
+        // What two runs left: one whose process is gone (no process has
+        // the largest id there is), one whose process is there (this
+        // test's parent, or the first process).
+        let gone = temp.join(format!("otw-drive-D-{}", i32::MAX));
+        let parent = ::std::os::unix::process::parent_id();
+        let live = temp.join(format!("otw-drive-D-{parent}"));
+        for left in [&gone, &live] {
+            ::std::fs::create_dir_all(left).unwrap();
+            ::std::os::unix::fs::symlink(host.join("SETUP.EXE"), left.join("SETUP.EXE")).unwrap();
+        }
+        ::std::fs::create_dir_all(temp.join("otw-drive-E-1x")).unwrap();
+        let drive = make_shown_drive(&temp, 'D', &host).unwrap();
+        assert_eq!(drive.view, temp.join(format!("otw-drive-D-{}", ::std::process::id())));
+        assert!(!gone.exists() && live.is_dir() && temp.join("otw-drive-E-1x").is_dir(), "only a run's that is over is removed");
+        // The drive's folder: a link to each entry, which reads as it.
+        let mut names: Vec<String> = ::std::fs::read_dir(&drive.view).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["Data", "SETUP.EXE"]);
+        for name in &names {
+            assert!(::std::fs::symlink_metadata(drive.view.join(name)).unwrap().file_type().is_symlink(), "{name}");
+        }
+        assert_eq!(::std::fs::read(drive.view.join("Data/a.cab")).unwrap(), b"cab");
+        // A program wrote a file of its own there; the run ends.
+        ::std::fs::write(drive.view.join("made.txt"), b"x").unwrap();
+        let view = drive.view.clone();
+        drop(drive);
+        assert!(!view.exists(), "gone with the run");
+        assert_eq!(::std::fs::read(host.join("SETUP.EXE")).unwrap(), b"MZ");
+        assert_eq!(::std::fs::read(host.join("Data/a.cab")).unwrap(), b"cab");
+        assert_eq!(::std::fs::read_dir(&*host).unwrap().count(), 2, "nothing was put there");
+        // A folder shown from inside itself (a program in the temporary
+        // folder) holds no link to itself.
+        let inside = host.join("view");
+        show_folder(&inside, &host).unwrap();
+        assert!(!inside.join("view").exists());
+        assert!(inside.join("SETUP.EXE").is_file());
+    }
+
+    /// #894: a file of the folder a drive shows is on that drive, by any
+    /// way of asking: the program's own path (`guest_path_of`), reading,
+    /// listing. Changing it gives the drive's own: a folder on the way
+    /// becomes a real folder of links, a file opened to write a copy with
+    /// the file's time; a file deleted or renamed is not copied first.
+    /// `shown_only` and `shows_only` know the host's file until then.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_program_changes_on_a_drive_that_shows_a_folder_is_the_drives_own() {
+        let _drive = TestDir::drive("shown-c");
+        let host = TestDir::new("shown-own-host");
+        let view = TestDir::new("shown-own-view");
+        ::std::fs::create_dir_all(host.join("Data/More")).unwrap();
+        for name in ["APP.EXE", "Data/a.txt", "Data/b.txt", "Data/More/c.txt"] {
+            ::std::fs::write(host.join(name), name).unwrap();
+        }
+        let old = ::std::time::SystemTime::UNIX_EPOCH + ::std::time::Duration::from_secs(1_000_000_000);
+        ::std::fs::File::options().write(true).open(host.join("Data/a.txt")).unwrap().set_modified(old).unwrap();
+        assert_eq!(drive_shows(b'D'), None);
+        assert!(!shows_only(b"D:\\APP.EXE"));
+        test_show_as_drive(b'D', &view, &host);
+        let link = |name: &str| ::std::fs::symlink_metadata(view.join(name)).unwrap().file_type().is_symlink();
+        assert_eq!(drive_shows(b'd').as_deref(), Some(&*host));
+        assert_eq!(drive_letter_root(b'D').as_deref(), Some(&*view));
+        assert_ne!(drive_letters() & 1 << 3, 0);
+        assert_eq!(drive_shows(b'C'), None);
+        // The program's own path, from the host file it was started from
+        // and from the drive's link to it.
+        assert_eq!(guest_path_of(&host.join("APP.EXE")).unwrap(), b"D:\\APP.EXE");
+        assert_eq!(guest_path_of(&view.join("APP.EXE")).unwrap(), b"D:\\APP.EXE");
+        assert_eq!(guest_path_of(&host.join("Data/More/c.txt")).unwrap(), b"D:\\Data\\More\\c.txt");
+        // Reading and listing change nothing: links all the way.
+        let ctx = ApiContext::default();
+        for op in [FileOp::Read, FileOp::List] {
+            let read = resolve(&ctx, b"d:\\data\\MORE\\C.TXT", op).unwrap();
+            assert_eq!(read, view.join("Data/More/c.txt"));
+            assert_eq!(::std::fs::read(read).unwrap(), b"Data/More/c.txt");
+        }
+        assert!(link("Data") && link("APP.EXE"));
+        assert!(shows_only(b"D:\\Data\\a.txt") && shows_only(b"\\\\?\\D:\\APP.EXE") && shown_only(&view.join("APP.EXE")) && shown_only(&host.join("Data/a.txt")));
+        assert!(!shows_only(b"D:\\Data\\none.txt") && !shows_only(b"C:\\TEMP\\x"));
+        // Deleting a file: its folder is the drive's own now, the file's
+        // link goes, and nothing was copied.
+        let gone = resolve(&ctx, b"D:\\Data\\b.txt", FileOp::Delete).unwrap();
+        assert!(!link("Data") && link("Data/b.txt") && link("Data/a.txt") && link("Data/More"));
+        ::std::fs::remove_file(gone).unwrap();
+        assert!(host.join("Data/b.txt").is_file());
+        // Writing: a copy, with the file's bytes and time.
+        let mine = resolve(&ctx, b"D:\\Data\\a.txt", FileOp::Write).unwrap();
+        assert_eq!(mine, view.join("Data/a.txt"));
+        assert!(!link("Data/a.txt"));
+        assert_eq!(::std::fs::read(&mine).unwrap(), b"Data/a.txt");
+        assert_eq!(::std::fs::metadata(&mine).unwrap().modified().unwrap(), old);
+        assert!(!shows_only(b"D:\\Data\\a.txt") && !shown_only(&mine));
+        ::std::fs::write(&mine, b"changed").unwrap();
+        assert_eq!(::std::fs::read(host.join("Data/a.txt")).unwrap(), b"Data/a.txt");
+        // A new file in a folder of the host's, and a new folder.
+        let new = resolve(&ctx, b"D:\\Data\\More\\new.txt", FileOp::Write).unwrap();
+        assert!(!link("Data/More") && link("Data/More/c.txt"));
+        assert!(!shown_only(&new), "{} is the drive's", new.display());
+        let folder = resolve(&ctx, b"D:\\Made", FileOp::CreateFolder).unwrap();
+        assert_eq!(folder, view.join("Made"));
+        // A folder of the host's about to be removed or renamed: the
+        // drive's own, with links to what the host's holds.
+        resolve(&ctx, b"D:\\Data\\More", FileOp::Delete).unwrap();
+        assert!(view.join("Data/More/c.txt").is_file());
+        // Moved within the drive: the link moves. Moved off it: a copy,
+        // and the drive's entry goes; the host's stays.
+        move_host(&view.join("APP.EXE"), &view.join("Data/APP2.EXE")).unwrap();
+        assert!(link("Data/APP2.EXE") && !view.join("APP.EXE").exists());
+        let out = TestDir::new("shown-own-out");
+        move_host(&view.join("Data"), &out.join("Data")).unwrap();
+        assert!(!view.join("Data").exists());
+        for (name, bytes) in [("a.txt", &b"changed"[..]), ("APP2.EXE", b"APP.EXE"), ("More/c.txt", b"Data/More/c.txt")] {
+            assert!(::std::fs::symlink_metadata(out.join("Data").join(name)).unwrap().is_file(), "{name}");
+            assert_eq!(::std::fs::read(out.join("Data").join(name)).unwrap(), bytes);
+        }
+        // The host folder: every file as it was, nothing more.
+        for name in ["APP.EXE", "Data/a.txt", "Data/b.txt", "Data/More/c.txt"] {
+            assert_eq!(::std::fs::read(host.join(name)).unwrap(), name.as_bytes(), "{name}");
+        }
+        assert_eq!(::std::fs::metadata(host.join("Data/a.txt")).unwrap().modified().unwrap(), old);
+        assert_eq!(::std::fs::read_dir(host.join("Data")).unwrap().count(), 3);
+        assert_eq!(::std::fs::read_dir(host.join("Data/More")).unwrap().count(), 1);
     }
 
     #[test]

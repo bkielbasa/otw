@@ -8,6 +8,11 @@
 //!   cargo run -- --boot [--vga] [path/to/BOOT.BIN] [--video-dump FILE]
 //!   cargo run -- --fat32 DISK.IMG --list-files [PATH]
 //!
+//! A program started from a host folder outside drive C: has that folder
+//! as drive D:, to read: what it writes or deletes there is kept apart for
+//! the run and the folder stays as it was. OTW_DRIVE_D=<folder> makes the
+//! folder itself drive D:, written to as the program asks.
+//!
 //! A headless runner for tests and debugging: OTW itself is the bare-metal
 //! kernel in baremetal/.
 
@@ -297,9 +302,24 @@ fn main() -> ExitCode {
     }
 
     // A program outside drive C: sees its own folder as drive D:, as if it
-    // ran from a CD.
+    // ran from a CD it can write to: the drive shows the folder, and what
+    // the program writes, renames or deletes there is the drive's own (a
+    // folder of this run), never the host folder's files (#894:
+    // `crt::show_as_drive`). To let a program change a host folder, name
+    // it as the drive: OTW_DRIVE_D=<folder>.
+    #[cfg(unix)]
+    let mut _drive_d = None;
     if otw_vm::win32::crt::guest_path_of(Path::new(&source)).is_none() && std::env::var_os("OTW_DRIVE_D").is_none() {
         if let Some(folder) = Path::new(&source).canonicalize().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
+            #[cfg(unix)]
+            {
+                match otw_vm::win32::crt::show_as_drive(b'D', &folder) {
+                    Ok(drive) => _drive_d = Some(drive),
+                    Err(error) => eprintln!("no drive D: for {}: {error}", folder.display()),
+                }
+            }
+            // (No links to show it through: the folder itself.)
+            #[cfg(not(unix))]
             std::env::set_var("OTW_DRIVE_D", folder);
         }
     }

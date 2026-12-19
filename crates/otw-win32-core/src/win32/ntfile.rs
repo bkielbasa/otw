@@ -365,7 +365,7 @@ fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
         let root = path.len() <= 3;
         let mut entries = crate::win32::slow::io(ctx, || {
             let mut entries: Vec<(Vec<u8>, std::fs::Metadata)> = std::fs::read_dir(&host)
-                .map(|it| it.filter_map(Result::ok).filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), e.metadata().ok()?))).collect())
+                .map(|it| it.filter_map(Result::ok).filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), crate::win32::crt::entry_metadata(&e).ok()?))).collect())
                 .unwrap_or_default();
             entries.sort_by_key(|(name, _)| name.to_ascii_uppercase());
             if !root {

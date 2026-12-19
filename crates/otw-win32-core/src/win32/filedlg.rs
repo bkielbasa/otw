@@ -770,7 +770,8 @@ fn folder_entries(ctx: &ApiContext, folder: &str, patterns: &[String]) -> Vec<(S
     if let Some(Ok(entries)) = host_folder(ctx, folder).map(std::fs::read_dir) {
         for entry in entries.filter_map(Result::ok) {
             let name = entry.file_name().to_string_lossy().into_owned();
-            match entry.file_type() {
+            // (What a link of a drive that shows a host folder leads to.)
+            match crate::win32::crt::entry_metadata(&entry) {
                 Ok(kind) if kind.is_dir() => folders.push(name),
                 Ok(kind) if kind.is_file() && patterns.iter().any(|p| pattern_matches(p, &name)) => files.push(name),
                 _ => {}

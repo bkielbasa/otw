@@ -1638,7 +1638,7 @@ fn open_path(ctx: &ApiContext, path: &[u8], flags: u32) -> Result<i32, u32> {
 fn rename(ctx: &ApiContext, from: &[u8], to: &[u8]) -> Result<(), u32> {
     let from = crt::resolve(ctx, from, FileOp::Delete)?;
     let to = crt::resolve(ctx, to, FileOp::Write)?;
-    std::fs::rename(&from, &to).map_err(|error| win32_error_of(&error))?;
+    crt::move_host(&from, &to).map_err(|error| win32_error_of(&error))?;
     crt::note_moved(&from, &to);
     Ok(())
 }

@@ -498,7 +498,7 @@ pub fn dispatch(
                         Ok(to) => {
                             let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
                             shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))
-                                .and_then(|()| std::fs::rename(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to)))
+                                .and_then(|()| crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to)))
                                 .map(|()| shares::with(|s| s.rename(&from_key, &to_key)))
                                 .map(|()| crate::win32::crt::note_moved(&from, &to))
                         }
@@ -1957,7 +1957,7 @@ fn apply_wininit(ctx: &ApiContext) {
             eprintln!("[process] WININIT: delete {}", source.trim());
         } else if let Some(target_host) = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, target.trim().as_bytes())) {
             let _ = std::fs::remove_file(&target_host);
-            let moved = std::fs::rename(&source_host, &target_host).is_ok();
+            let moved = crate::win32::crt::move_host(&source_host, &target_host).is_ok();
             if moved {
                 crate::win32::crt::note_moved(&source_host, &target_host);
             }

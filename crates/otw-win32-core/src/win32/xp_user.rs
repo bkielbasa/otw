@@ -542,7 +542,7 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
                         }
                         copied
                     }
-                    _ => std::fs::rename(&source_host, &target_host).inspect(|()| crt::note_moved(&source_host, &target_host)),
+                    _ => crt::move_host(&source_host, &target_host).inspect(|()| crt::note_moved(&source_host, &target_host)),
                 }
             }
             _ => return 0x78, // DE_INVALIDFILES
