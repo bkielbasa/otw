@@ -2181,6 +2181,11 @@ impl crate::win32::dlls::Dll for Network {
         select_ready(shared, thread)
     }
 
+    fn dialog_command(&self, ctx: &ApiContext, _memory: &mut dyn GuestMemory, dialog: u32, id: u32, code: u32) -> bool {
+        // InternetErrorDlg's credential dialog (#1005).
+        crate::win32::nt6::inet::dialog_command(ctx, dialog, id, code)
+    }
+
     fn reset_for_process(&self, shared: &mut SharedState) {
         shared.ext.reset::<WinSockState>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();

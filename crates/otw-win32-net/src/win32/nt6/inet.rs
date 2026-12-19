@@ -30,6 +30,9 @@ use crate::win32::inet::url::{self, HttpUrl};
 use crate::win32::inet::errors;
 use crate::win32::{ApiContext, GuestMemory};
 
+mod credentials;
+pub mod dialog;
+
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
@@ -59,6 +62,10 @@ const OPTION_USER_AGENT: u32 = 41;
 const OPTION_CONTEXT_VALUE: u32 = 45;
 const OPTION_CONNECTED_STATE: u32 = 50;
 const OPTION_PER_CONNECTION: u32 = 75;
+const OPTION_USERNAME: u32 = 28;
+const OPTION_PASSWORD: u32 = 29;
+const OPTION_PROXY_USERNAME: u32 = 43;
+const OPTION_PROXY_PASSWORD: u32 = 44;
 /// HTTP_QUERY_FLAG_*.
 const QUERY_FLAG_REQUEST_HEADERS: u32 = 0x8000_0000;
 const QUERY_FLAG_SYSTEMTIME: u32 = 0x4000_0000;
@@ -135,6 +142,7 @@ pub const FUNCTIONS: &[&str] = &[
     "InternetGetConnectedState",
     "InternetGetConnectedStateExW",
     "InternetGetConnectedStateExA",
+    "InternetErrorDlg",
 ];
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -147,7 +155,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "InternetWriteFile" | "HttpEndRequestW" | "HttpEndRequestA" | "InternetReadFileExW" | "InternetReadFileExA" | "InternetCrackUrlW"
         | "InternetCrackUrlA" => 4,
         "InternetOpenW" | "InternetOpenA" | "HttpSendRequestW" | "HttpSendRequestA" | "HttpQueryInfoW" | "HttpQueryInfoA" | "HttpSendRequestExW"
-        | "HttpSendRequestExA" => 5,
+        | "HttpSendRequestExA" | "InternetErrorDlg" => 5,
         "InternetOpenUrlW" | "InternetOpenUrlA" => 6,
         "InternetConnectW" | "InternetConnectA" | "HttpOpenRequestW" | "HttpOpenRequestA" => 8,
         _ => return None,
@@ -243,9 +251,16 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
         }
         let settings = settings(handles, handle, request);
         let outgoing = client::Request { verb: request.verb.clone(), url: request.url.clone(), version: request.version.clone(), headers, body };
-        Ok((outgoing, settings))
+        // The answer the request got before: sent again after its 401 or
+        // 407, it answers that challenge at once (#1005).
+        let last = match &request.stage {
+            Stage::Answered(answer) => Some((answer.head.status, handshake::challenges_of(&answer.head))),
+            _ => None,
+        };
+        let proxy_given = (!request.proxy_user.is_empty()).then(|| handshake::Credentials { user: request.proxy_user.clone(), password: request.proxy_password.clone(), scheme: None });
+        Ok((outgoing, settings, last, proxy_given))
     });
-    let (outgoing, mut settings) = match prepared {
+    let (outgoing, mut settings, last, proxy_given) = match prepared {
         Ok(prepared) => prepared,
         Err(code) => return fail(ctx, code),
     };
@@ -256,11 +271,47 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
     }
     // The connection's name and password (InternetConnect's, or
     // INTERNET_OPTION_USERNAME and _PASSWORD) answer a server's challenge
-    // by themselves, as WinHTTP's options do (measured with NTLM, #651).
-    let server = credentials_side(&outgoing.url);
-    let result = crate::win32::slow::blocking(ctx, move || handshake::exchange(outgoing, settings, &server, &handshake::Side::default()));
+    // by themselves, as WinHTTP's options do (measured with NTLM, #651);
+    // the proxy's, those kept for the process and the logged-on user's
+    // as `credentials` says (#1005).
+    let local = crate::win32::netcfg::host_name();
+    let logged_on = crate::win32::nt6::winhttp_requests::auth::logged_on_identity(ctx, &local);
+    let kept = ctx.shared.borrow().ext.find::<credentials::Kept>().cloned().unwrap_or_default();
+    let url = outgoing.url.clone();
+    let sent_url = outgoing.url.clone();
+    let result = crate::win32::slow::blocking(ctx, move || {
+        let challenged = |status: u16| last.as_ref().filter(|(s, _)| *s == status).map(|(_, c)| c.clone());
+        let server_given = credentials::Given {
+            credentials: (!url.user.is_empty()).then(|| handshake::Credentials { user: url.user.clone(), password: url.password.clone(), scheme: None }),
+            last_challenges: challenged(401),
+            host: url.host.clone(),
+        };
+        let server = credentials::side(server_given, kept.server(&url.host, url.port, &url.object), logged_on.clone(), false, &local);
+        let proxy_at = if matches!(settings.proxy, Proxy::Direct) { None } else { settings.proxy.for_url(&url) };
+        let proxy_key = proxy_at.as_ref().map(|(host, port)| format!("{host}:{port}"));
+        let proxy = match &proxy_at {
+            Some((host, _)) => {
+                let given = credentials::Given { credentials: proxy_given, last_challenges: challenged(407), host: host.clone() };
+                credentials::side(given, kept.proxy(proxy_key.as_deref().unwrap_or("")), logged_on, true, &local)
+            }
+            None => handshake::Side::default(),
+        };
+        handshake::exchange_used(outgoing, settings, &server, &proxy).map(|(response, used)| (response, used, server.credentials, proxy.credentials, proxy_key))
+    });
     match result {
-        Ok(response) => {
+        Ok((response, used, server_credentials, proxy_credentials, proxy_key)) => {
+            // Credentials that worked are kept for the process (measured).
+            let status = response.head.status;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let kept = shared.ext.get_mut::<credentials::Kept>();
+                if let (Some(scheme), Some(credentials), true) = (used.server, &server_credentials, status != 401) {
+                    kept.keep_server(&sent_url.host, sent_url.port, &sent_url.object, credentials, scheme);
+                }
+                if let (Some(scheme), Some(credentials), Some(key), true) = (used.proxy, &proxy_credentials, &proxy_key, status != 407) {
+                    kept.keep_proxy(key, credentials, scheme);
+                }
+            }
             if std::env::var_os("OTW_TRACE_NET").is_some() {
                 eprintln!("[wininet] {} from {}", response.head.status, response.url.text());
             }
@@ -280,11 +331,70 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
     }
 }
 
-/// The server's side of a request's handshake: its URL's name and
-/// password (from the connection), for any scheme.
-fn credentials_side(url: &crate::win32::inet::url::HttpUrl) -> handshake::Side {
-    let credentials = (!url.user.is_empty()).then(|| handshake::Credentials { user: url.user.clone(), password: url.password.clone(), scheme: None });
-    handshake::Side { credentials, host: url.host.clone(), local: crate::win32::netcfg::host_name(), ..handshake::Side::default() }
+/// InternetErrorDlg for `request`'s answer: the credentials typed in go
+/// in the request's (server's or proxy's) name and password.
+fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, flags: u32) -> u32 {
+    let found = with_handles(ctx, |handles| match handles.get(handle).map(|e| &e.item) {
+        Some(Item::Request(request)) => {
+            let head = match &request.stage {
+                Stage::Answered(answer) => Some(answer.head.clone()),
+                _ => None,
+            };
+            Some((head, request.url.clone(), request.session))
+        }
+        _ => None,
+    });
+    let Some((head, url, session)) = found else { return ERROR_INVALID_HANDLE };
+    let proxy = match dialog::decide(hwnd, head.as_ref().map(|h| h.status), flags) {
+        dialog::Decision::Return(code) => return code,
+        dialog::Decision::Ask { proxy } => proxy,
+    };
+    let head = head.unwrap_or_default();
+    let challenges = handshake::challenges_of(&head);
+    let realm = |scheme: u32| challenges.iter().find(|c| handshake::scheme_of(c) == scheme).map(|c| c.param("realm").unwrap_or("").to_string());
+    let kind = if let Some(realm) = realm(handshake::SCHEME_BASIC) {
+        dialog::Kind::Basic { realm, plain: !url.secure || proxy }
+    } else if let Some(realm) = realm(handshake::SCHEME_DIGEST) {
+        dialog::Kind::Digest { realm }
+    } else {
+        dialog::Kind::Other
+    };
+    // The proxy's name: the one the request went through.
+    let host = if proxy {
+        let proxy_setting = with_handles(ctx, |handles| match handles.get(session).map(|e| &e.item) {
+            Some(Item::Session(session)) => session.proxy.clone(),
+            _ => Proxy::Direct,
+        });
+        crate::win32::slow::blocking(ctx, move || proxy_setting.for_url(&url).map(|(host, _)| host)).unwrap_or_default()
+    } else {
+        url.host.clone()
+    };
+    let name = program(ctx);
+    let file = name.rsplit(['\\', '/']).next().unwrap_or(&name);
+    let program_name = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_string();
+    let prompt = dialog::Prompt { program: program_name, host, kind };
+    let Some((user, password)) = dialog::ask(ctx, memory, hwnd, &prompt) else { return 0 };
+    with_handles(ctx, |handles| {
+        if let Some(Item::Request(request)) = handles.get_mut(handle).map(|e| &mut e.item) {
+            if proxy {
+                request.proxy_user = user;
+                request.proxy_password = password;
+            } else {
+                request.url.user = user;
+                request.url.password = password;
+            }
+        }
+    });
+    dialog::ERROR_INTERNET_FORCE_RETRY
+}
+
+/// Whether `hwnd` is InternetErrorDlg's dialog; its OK and Cancel end it.
+pub fn dialog_command(ctx: &ApiContext, hwnd: u32, id: u32, code: u32) -> bool {
+    if !dialog::is_credentials_dialog(ctx, hwnd) {
+        return false;
+    }
+    dialog::command(ctx, hwnd, id, code);
+    true
 }
 
 /// Put a request in `stage`; false when it was closed meanwhile.
@@ -372,6 +482,12 @@ fn available(ctx: &ApiContext, handle: u32) -> Result<usize, u32> {
 
 /// Open a request (HttpOpenRequest, or InternetOpenUrl's own).
 fn open_request(ctx: &ApiContext, connect: Option<u32>, session: u32, verb: &str, url: HttpUrl, version: &str, headers: Headers, flags: u32, context: u64) -> u32 {
+    // The connect handle's proxy credentials are the request's
+    // (measured: queried on the request, #1005).
+    let (proxy_user, proxy_password) = with_handles(ctx, |handles| match connect.and_then(|c| handles.get(c)).map(|e| &e.item) {
+        Some(Item::Connect(c)) => (c.proxy_user.clone(), c.proxy_password.clone()),
+        _ => (String::new(), String::new()),
+    });
     let request = Request {
         connect,
         session,
@@ -381,6 +497,8 @@ fn open_request(ctx: &ApiContext, connect: Option<u32>, session: u32, verb: &str
         headers,
         flags,
         stage: Stage::Opened,
+        proxy_user,
+        proxy_password,
     };
     with_handles(ctx, |handles| handles.add(Item::Request(request), context))
 }
@@ -488,6 +606,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 port: p(2) as u16,
                 user: super::read_text(memory, p(3), wide),
                 password: super::read_text(memory, p(4), wide),
+                proxy_user: String::new(),
+                proxy_password: String::new(),
                 flags: p(6),
             };
             with_handles(ctx, |handles| handles.add(Item::Connect(connect), a[7])) as u64
@@ -716,6 +836,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             Ok(()) => 1,
             Err(code) => fail(ctx, code),
         },
+        // (window, request, error, flags, &data): the credential dialog
+        // for a 401 or a 407 (#1005; `dialog`).
+        "InternetErrorDlg" => error_dialog(ctx, memory, p(0), p(1), p(3)) as u64,
         "InternetCloseHandle" => {
             if with_handles(ctx, |handles| handles.close(p(0))) {
                 1
@@ -833,6 +956,9 @@ fn write_proxy_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u32,
 /// InternetSetOption on a handle.
 fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u32, length: u32, wide: bool) -> Result<(), u32> {
     let text = |memory: &mut dyn GuestMemory| read_counted(memory, buffer, length / if wide { 2 } else { 1 }, wide);
+    // A name or password: its length counts characters (measured:
+    // InternetSetOptionW(.., L"Domain\\User", 11) gives all of it, #1005).
+    let credential = |memory: &mut dyn GuestMemory| read_counted(memory, buffer, length, wide);
     match option {
         OPTION_USER_AGENT => {
             let agent = text(memory);
@@ -870,16 +996,34 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
             })
         }
         // Username and password of a connection.
-        28 | 29 => {
-            let value = text(memory);
+        OPTION_USERNAME | OPTION_PASSWORD => {
+            let value = credential(memory);
             with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
                 Some(Item::Connect(connect)) => {
-                    if option == 28 { connect.user = value } else { connect.password = value }
+                    if option == OPTION_USERNAME { connect.user = value } else { connect.password = value }
                     Ok(())
                 }
                 // On a request: its own (#651).
                 Some(Item::Request(request)) => {
-                    if option == 28 { request.url.user = value } else { request.url.password = value }
+                    if option == OPTION_USERNAME { request.url.user = value } else { request.url.password = value }
+                    Ok(())
+                }
+                Some(_) => Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
+                None => Err(ERROR_INVALID_HANDLE),
+            })
+        }
+        // The proxy's username and password (#1005): on a request or its
+        // connect handle, not on a session (measured).
+        OPTION_PROXY_USERNAME | OPTION_PROXY_PASSWORD => {
+            let value = credential(memory);
+            let user = option == OPTION_PROXY_USERNAME;
+            with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
+                Some(Item::Connect(connect)) => {
+                    if user { connect.proxy_user = value } else { connect.proxy_password = value }
+                    Ok(())
+                }
+                Some(Item::Request(request)) => {
+                    if user { request.proxy_user = value } else { request.proxy_password = value }
                     Ok(())
                 }
                 Some(_) => Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
@@ -940,6 +1084,21 @@ fn query_handle_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
                 }
                 _ => return Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
             },
+            // The credentials (#1005): empty when none were given
+            // (measured).
+            OPTION_USERNAME | OPTION_PASSWORD | OPTION_PROXY_USERNAME | OPTION_PROXY_PASSWORD => {
+                let (user, password, proxy_user, proxy_password) = match &entry.item {
+                    Item::Connect(c) => (&c.user, &c.password, &c.proxy_user, &c.proxy_password),
+                    Item::Request(r) => (&r.url.user, &r.url.password, &r.proxy_user, &r.proxy_password),
+                    Item::Session(_) => return Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
+                };
+                Value::Text(match option {
+                    OPTION_USERNAME => user,
+                    OPTION_PASSWORD => password,
+                    OPTION_PROXY_USERNAME => proxy_user,
+                    _ => proxy_password,
+                }.clone())
+            }
             OPTION_CONNECTED_STATE => Value::Number(if connected() { 1 } else { 2 }),
             OPTION_CONNECT_TIMEOUT => Value::Number(handles.option(handle, option).unwrap_or(60_000)),
             OPTION_SEND_TIMEOUT | OPTION_RECEIVE_TIMEOUT | OPTION_DATA_SEND_TIMEOUT | OPTION_DATA_RECEIVE_TIMEOUT => {
@@ -1627,5 +1786,172 @@ mod server_tests {
             assert!(seen[0].1.is_empty() && seen[1].1.starts_with("NTLM TlRMTVNTUAAB") && seen[2].1.starts_with("NTLM TlRMTVNTUAAD"), "{seen:?}");
             assert!(seen.iter().all(|(c, _)| *c == seen[0].0), "one connection: {seen:?}");
         }
+    }
+
+    /// A server (or proxy) wanting Basic: `challenge` until the header
+    /// `answer` carries a name and password, then the page.
+    fn basic_server(answer: &'static str, challenge: &'static str) -> Server {
+        Server::start(move |request| {
+            let given = request.lines().find_map(|l| l.strip_prefix(answer).and_then(|v| v.strip_prefix(": "))).unwrap_or("");
+            if given.starts_with("Basic ") && given.len() > 8 {
+                b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 7\r\n\r\nwelcome".to_vec()
+            } else {
+                format!("{challenge}Connection: close\r\nContent-Length: 6\r\n\r\ndenied").into_bytes()
+            }
+        })
+    }
+
+    fn status(ctx: &ApiContext, m: &mut Sparse, request: u64) -> u32 {
+        let _ = m.write_u32(0x3000, 4);
+        assert_eq!(api(ctx, m, "HttpQueryInfoW", &[request, 19 | 0x2000_0000, 0x3004, 0x3000, 0]), 1);
+        m.read_u32(0x3004).unwrap()
+    }
+
+    fn header_of(request: &str, name: &str) -> String {
+        request.lines().find_map(|l| l.strip_prefix(name).and_then(|v| v.strip_prefix(": "))).unwrap_or("").to_string()
+    }
+
+    /// A text option of a handle, as InternetQueryOptionW gives it.
+    fn text_option(ctx: &ApiContext, m: &mut Sparse, handle: u64, option: u64) -> String {
+        let _ = m.write_u32(0x3100, 256);
+        assert_eq!(api(ctx, m, "InternetQueryOptionW", &[handle, option, 0x3200, 0x3100]), 1, "option {option}");
+        super::super::testing::read_wide(m, 0x3200)
+    }
+
+    fn get(ctx: &ApiContext, m: &mut Sparse, connect: u64, object: &str) -> u64 {
+        let verb = text(m, 0x1200, "GET", true);
+        let object = text(m, 0x1300, object, true);
+        api(ctx, m, "HttpOpenRequestW", &[connect, verb, object, 0, 0, 0, 0, 0])
+    }
+
+    /// A session through the proxy at `port`.
+    fn through_proxy(ctx: &ApiContext, m: &mut Sparse, port: u16) -> u64 {
+        let proxy = text(m, 0x1000, &format!("127.0.0.1:{port}"), true);
+        let bypass = text(m, 0x1080, "<-loopback>", true);
+        api(ctx, m, "InternetOpenW", &[0, 3, proxy, bypass, 0])
+    }
+
+    #[test]
+    fn a_proxys_407_is_answered_with_the_proxy_options() {
+        // Measured (#1005, `auth1005.cpp`): INTERNET_OPTION_PROXY_USERNAME
+        // and _PASSWORD on the session fail
+        // (ERROR_INTERNET_INCORRECT_HANDLE_TYPE); on the connect handle
+        // they are its requests'; the first request goes bare, its 407
+        // is answered with them. A later request through the proxy, any
+        // session, sends Basic at once.
+        let proxy = basic_server("Proxy-Authorization", "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\n");
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        let session = through_proxy(&ctx, &mut m, proxy.port);
+        let user = text(&mut m, 0x1400, "Domain\\User", true);
+        let password = text(&mut m, 0x1500, "SecREt01", true);
+        assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[session, 43, user, 11]), 0);
+        assert_eq!(super::super::testing::last_error(&ctx), ERROR_INTERNET_INCORRECT_HANDLE_TYPE);
+        let host = text(&mut m, 0x1100, "example.test", true);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, 80, 0, 0, 3, 0, 0]);
+        assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[connect, 43, user, 11]), 1);
+        assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[connect, 44, password, 8]), 1);
+        let request = get(&ctx, &mut m, connect, "/p1");
+        assert_eq!(text_option(&ctx, &mut m, request, 43), "Domain\\User");
+        assert_eq!(text_option(&ctx, &mut m, request, 28), "", "no server name");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(status(&ctx, &mut m, request), 200);
+        let seen = proxy.requests.lock().unwrap().clone();
+        let answers: Vec<String> = seen.iter().map(|r| header_of(r, "Proxy-Authorization")).collect();
+        assert_eq!(answers, ["", "Basic RG9tYWluXFVzZXI6U2VjUkV0MDE="], "{seen:?}");
+        assert!(seen[0].starts_with("GET http://example.test/p1 HTTP/1.1"), "{seen:?}");
+
+        let session = through_proxy(&ctx, &mut m, proxy.port);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, 80, 0, 0, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/p2");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(status(&ctx, &mut m, request), 200);
+        let seen = proxy.requests.lock().unwrap().clone();
+        assert_eq!(seen.len(), 3, "kept: Basic at once {seen:?}");
+        assert_eq!(header_of(&seen[2], "Proxy-Authorization"), "Basic RG9tYWluXFVzZXI6U2VjUkV0MDE=");
+    }
+
+    #[test]
+    fn a_servers_basic_credentials_are_kept_for_the_process() {
+        // Measured: after Basic worked for /dir/a, a request from another
+        // session without credentials sends it at once below /dir/, and
+        // answers the 401 with it elsewhere.
+        let server = basic_server("Authorization", "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"otw\"\r\n");
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        let session = api(&ctx, &mut m, "InternetOpenW", &[0, 1, 0, 0, 0]);
+        let host = text(&mut m, 0x1100, "localhost", true);
+        let user = text(&mut m, 0x1400, "Domain\\User", true);
+        let password = text(&mut m, 0x1500, "SecREt01", true);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(server.port), user, password, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/dir/a");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(status(&ctx, &mut m, request), 200);
+        let session = api(&ctx, &mut m, "InternetOpenW", &[0, 1, 0, 0, 0]);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(server.port), 0, 0, 3, 0, 0]);
+        for object in ["/dir/b", "/other"] {
+            let request = get(&ctx, &mut m, connect, object);
+            assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+            assert_eq!(status(&ctx, &mut m, request), 200, "{object}");
+        }
+        let seen = server.requests.lock().unwrap().clone();
+        let answers: Vec<String> = seen.iter().map(|r| header_of(r, "Authorization")).collect();
+        let basic = "Basic RG9tYWluXFVzZXI6U2VjUkV0MDE=";
+        assert_eq!(answers, ["", basic, basic, "", basic], "{seen:?}");
+    }
+
+    #[test]
+    fn a_request_sent_again_after_its_401_answers_at_once() {
+        // Measured: after a 401 (here bare, no credentials), the name and
+        // password set on the request (as InternetErrorDlg sets them) go
+        // with the first request of the next send: Basic's header, or
+        // NTLM's first message.
+        let server = basic_server("Authorization", "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"otw\"\r\n");
+        let (ntlm_port, ntlm_seen) = ntlm_server();
+        for (port, ntlm) in [(server.port, false), (ntlm_port, true)] {
+            let ctx = ApiContext::default();
+            let mut m = Sparse::new(8);
+            let session = api(&ctx, &mut m, "InternetOpenW", &[0, 1, 0, 0, 0]);
+            let host = text(&mut m, 0x1100, "127.0.0.1", true);
+            let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(port), 0, 0, 3, 0, 0]);
+            let request = get(&ctx, &mut m, connect, "/again");
+            assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+            assert_eq!(status(&ctx, &mut m, request), 401);
+            let user = text(&mut m, 0x1400, "Domain\\User", true);
+            let password = text(&mut m, 0x1500, "SecREt01", true);
+            assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[request, 28, user, 11]), 1);
+            assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[request, 29, password, 8]), 1);
+            assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+            assert_eq!(status(&ctx, &mut m, request), 200, "ntlm: {ntlm}");
+        }
+        let seen = server.requests.lock().unwrap().clone();
+        let answers: Vec<String> = seen.iter().map(|r| header_of(r, "Authorization")).collect();
+        assert_eq!(answers, ["", "Basic RG9tYWluXFVzZXI6U2VjUkV0MDE="], "{seen:?}");
+        let seen = ntlm_seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        assert!(seen[0].1.is_empty() && seen[1].1.starts_with("NTLM TlRMTVNTUAAB") && seen[2].1.starts_with("NTLM TlRMTVNTUAAD"), "{seen:?}");
+    }
+
+    #[test]
+    fn internet_error_dlg_asks_only_for_a_401_or_a_407() {
+        // Measured: a NULL window, ERROR_INVALID_PARAMETER; NO_UI, or an
+        // answer that is no 401 or 407: ERROR_SUCCESS, no dialog.
+        let server = Server::start(|_| b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok".to_vec());
+        let denied = basic_server("Authorization", "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"otw\"\r\n");
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        let session = api(&ctx, &mut m, "InternetOpenW", &[0, 1, 0, 0, 0]);
+        let host = text(&mut m, 0x1100, "127.0.0.1", true);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, session, 0, 7, 0]), u64::from(ERROR_INVALID_HANDLE));
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(server.port), 0, 0, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, request, 0, 7, 0]), 0);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(denied.port), 0, 0, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0, request, 12014, 7, 0]), 87);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, request, 12014, 7 | 8, 0]), 0);
+        assert_eq!(text_option(&ctx, &mut m, request, 28), "", "nothing changed");
     }
 }

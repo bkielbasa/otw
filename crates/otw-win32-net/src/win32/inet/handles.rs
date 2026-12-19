@@ -34,6 +34,10 @@ pub struct Connect {
     pub port: u16,
     pub user: String,
     pub password: String,
+    /// INTERNET_OPTION_PROXY_USERNAME and _PASSWORD (#1005): its
+    /// requests take them.
+    pub proxy_user: String,
+    pub proxy_password: String,
     pub flags: u32,
 }
 
@@ -66,6 +70,9 @@ pub struct Request {
     pub headers: Headers,
     pub flags: u32,
     pub stage: Stage,
+    /// INTERNET_OPTION_PROXY_USERNAME and _PASSWORD (#1005).
+    pub proxy_user: String,
+    pub proxy_password: String,
 }
 
 pub enum Item {
@@ -171,7 +178,7 @@ mod tests {
         let mut handles = Handles::default();
         let session = handles.add(Item::Session(Session { agent: "a".into(), proxy: Proxy::Direct, flags: 0, callback: 0 }), 0);
         let connect = handles.add(
-            Item::Connect(Connect { session, host: "h".into(), port: 0, user: String::new(), password: String::new(), flags: 0 }),
+            Item::Connect(Connect { session, host: "h".into(), port: 0, user: String::new(), password: String::new(), proxy_user: String::new(), proxy_password: String::new(), flags: 0 }),
             7,
         );
         assert_eq!(session, 0x00CC_0004);

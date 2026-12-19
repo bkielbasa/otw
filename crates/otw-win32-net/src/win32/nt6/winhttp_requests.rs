@@ -169,7 +169,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-mod auth;
+pub(crate) mod auth;
 mod resolver;
 mod websocket;
 
