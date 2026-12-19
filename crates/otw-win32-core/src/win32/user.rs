@@ -4847,6 +4847,18 @@ fn show_window_quietly(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     show_window_as(ctx, memory, hwnd, cmd, false)
 }
 
+/// SWP_STATECHANGED: a placement that maximizes, minimizes or restores
+/// the window (WM_WINDOWPOSCHANGING says it, #996).
+const SWP_STATECHANGED: u32 = 0x8000;
+
+/// Where SW_RESTORE puts a maximized window back: where it was as it was
+/// maximized (its parent's client coordinates for a child).
+fn restore_rect(window: &GuestWindow) -> Option<Rect> {
+    let prop = |name: &str| window.props.iter().find(|(n, _)| n == name).map(|(_, v)| *v);
+    let (pos, size) = (prop("OTW_RESTORE")?, prop("OTW_RESTORE_SIZE")?);
+    Some(Rect::sized(hi(pos), lo(pos), hi(size), lo(size)))
+}
+
 fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32, tell: bool) -> bool {
     let info = {
         let shared = ctx.shared.borrow();
@@ -4881,15 +4893,20 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
         return was_visible;
     }
     match cmd {
-        3 if !child && !maximized => {
-            // SW_SHOWMAXIMIZED: fill the work area.
+        // SW_SHOWMAXIMIZED: fill the work area; a child its parent's
+        // client area (#996: Windows Server 2022 and 2025, user940.c
+        // `994`, run 50504955567: WM_GETMINMAXINFO given that area grown
+        // by the child's frame, placed there with SWP_FRAMECHANGED |
+        // SWP_STATECHANGED, WS_MAXIMIZE, show state 3; it stays so when
+        // the parent is resized, and SW_RESTORE puts it back).
+        3 if !maximized => {
             let (sw, sh) = ctx.shared.borrow().gui.screen;
             {
                 let mut shared = ctx.shared.borrow_mut();
                 if let Some(window) = shared.gui.window_mut(hwnd) {
                     window.maximized = true;
                     window.minimized = false;
-                    window.props.retain(|(name, _)| name != "OTW_RESTORE");
+                    window.props.retain(|(name, _)| name != "OTW_RESTORE" && name != "OTW_RESTORE_SIZE");
                     window.props.push((
                         "OTW_RESTORE".into(),
                         ((rect.left as u32 & 0xFFFF) << 16) | (rect.top as u32 & 0xFFFF),
@@ -4913,7 +4930,7 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                 min_track: (0, 0),
                 max_track: (0, 0),
             });
-            if style & WS_POPUP == 0 {
+            if style & (WS_POPUP | WS_CHILD) == 0 {
                 ctx.shared.borrow_mut().gui.fit_maximized = hwnd;
             }
             set_window_pos(
@@ -4925,7 +4942,7 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                 info.max_position.1,
                 info.max_size.0,
                 info.max_size.1,
-                0x0004 | 0x0020,
+                if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
             );
             ctx.shared.borrow_mut().gui.fit_maximized = 0;
         }
@@ -4978,7 +4995,8 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
             }
             return was_visible;
         }
-        1 | 9 if !child && (maximized || minimized) => {
+        // (A child maximized too, #996.)
+        1 | 9 if (!child && minimized) || maximized => {
             // Restored from the taskbar or its button: the program may
             // refuse (WM_QUERYOPEN). A window minimized from maximized is
             // maximized again (WPF_RESTORETOMAXIMIZED).
@@ -5016,7 +5034,7 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                     lo(pos),
                     hi(size),
                     lo(size),
-                    0x0004 | 0x0020,
+                    if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
                 );
             } else {
                 // Back from the taskbar in place: WM_WINDOWPOSCHANGED with
@@ -10743,7 +10761,9 @@ fn dispatch_call(
             } else {
                 1
             };
-            let normal = Rect::sized(window.x, window.y, window.width, window.height);
+            // (A maximized window's normal place is where SW_RESTORE puts
+            // it, #996, #954: run 50504955567's "normal 20 20 220 170".)
+            let normal = restore_rect(window).filter(|_| window.maximized).unwrap_or(Rect::sized(window.x, window.y, window.width, window.height));
             let values = [
                 44u32,
                 0,

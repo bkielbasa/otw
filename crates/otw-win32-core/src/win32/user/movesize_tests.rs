@@ -207,3 +207,112 @@ fn the_wheel_goes_under_the_pointer_whoever_has_the_capture() {
     }
     assert_eq!(steps, 12);
 }
+
+/// #996: user940.c's "996" sections: a child of six styles maximized
+/// fills its parent's client area grown by its frame (OTW's frame: #883;
+/// a child of none or a border the very numbers), is asked
+/// WM_GETMINMAXINFO first and placed with SWP_FRAMECHANGED |
+/// SWP_STATECHANGED, is zoomed with WS_MAXIMIZE and show state 3, and
+/// GetWindowPlacement's normal place is where it was; it stays so as the
+/// parent grows; SW_RESTORE puts it back; maximized again in the larger
+/// parent, SetWindowPos changes its size and leaves it maximized.
+#[test]
+fn a_child_maximized_fills_its_parents_client_area() {
+    let mut checked = 0;
+    for heading in ORACLE.lines().filter(|line| line.starts_with("996 a ")) {
+        let style_text = heading.strip_prefix("996 a ").unwrap().split(" child ").next().unwrap();
+        let (styles, ex) = style_text.split_once(", ex ").unwrap_or((style_text, ""));
+        let style = styles.split(" | ").fold(0, |all, name| {
+            all | match name {
+                "WS_CHILD" => WS_CHILD,
+                "WS_BORDER" => WS_BORDER,
+                "WS_CAPTION" => WS_CAPTION,
+                "WS_THICKFRAME" => WS_THICKFRAME,
+                "WS_OVERLAPPEDWINDOW" => 0x00CF_0000,
+                other => panic!("{other}"),
+            }
+        });
+        let ex_style = if ex == "WS_EX_CLIENTEDGE" { WS_EX_CLIENTEDGE } else { 0 };
+        let ctx = context(0x00CF_0000);
+        ctx.shared.borrow_mut().gui.classes.push(crate::win32::GuestClass { name: "Logged".into(), wndproc: super::capture_tests::PROC, ..Default::default() });
+        let mut program = program(&ctx);
+        let child = create_window(&ctx, &mut program, CreateParams { class: "Logged".into(), style: style | WS_VISIBLE, ex_style, x: 20, y: 20, width: 200, height: 150, parent: TOP, ..Default::default() });
+        let frame = frame_width(style, ex_style);
+        let (pw, ph) = ctx.shared.borrow().gui.window(TOP).map(client_size).unwrap();
+        let windows = section(heading);
+        // The messages by name (a WM_WINDOWPOSCHANGING with its flags, a
+        // WM_SIZE with its kind), whose numbers follow the frame.
+        let names = |lines: &[String]| -> Vec<String> {
+            lines
+                .iter()
+                .filter(|line| !line.trim().starts_with("then"))
+                .map(|line| {
+                    let line = line.trim().replace(&format!("{child:#x}"), "a Logged window");
+                    let (who, rest) = line.split_once(": ").unwrap();
+                    let name = rest.split(' ').next().unwrap();
+                    match name {
+                        "WM_WINDOWPOSCHANGING" => format!("{who}: {name} {}", rest.rsplit(' ').next().unwrap()),
+                        "WM_SIZE" => format!("{who}: {}", &rest[..9]),
+                        "after" => format!("{who}: after DefWindowProc"),
+                        _ => format!("{who}: {name}"),
+                    }
+                })
+                .collect()
+        };
+        let state = |ctx: &ApiContext, program: &mut Logged<'_>| -> String {
+            let w = ctx.shared.borrow().gui.window(child).cloned().unwrap();
+            const PLACEMENT: u32 = 0x6000;
+            super::capture_tests::call(program, "GetWindowPlacement", &[child, PLACEMENT]);
+            let n: Vec<i32> = (0..11).map(|i| program.memory.read_u32(PLACEMENT + 4 * i).unwrap() as i32).collect();
+            format!("{},{} {} x {}, zoomed {}, style has WS_MAXIMIZE {}, placement show {}, normal {} {} {} {}", w.x, w.y, w.width, w.height, w.maximized as u32, (full_style(&w) & WS_MAXIMIZE != 0) as u32, n[2], n[7], n[8], n[9], n[10])
+        };
+        // Windows' "then" line, its place and size made OTW's frame's.
+        let expected = |line: &str, maximized_in: Option<(i32, i32)>| -> String {
+            let rest = line.trim().strip_prefix("then at ").unwrap();
+            let numbers: Vec<i32> = rest.split(|c: char| !c.is_ascii_digit() && c != '-').filter_map(|w| w.parse().ok()).collect();
+            let (x, y, w, h) = match maximized_in {
+                Some((pw, ph)) => (-frame, -frame, pw + 2 * frame, ph + 2 * frame),
+                None => (numbers[0], numbers[1], numbers[2], numbers[3]),
+            };
+            let tail = rest.split_once(", zoomed").unwrap().1;
+            let tail: Vec<&str> = tail.split(", ").collect();
+            format!("{x},{y} {w} x {h}, zoomed{}, {}, {}, {}", tail[0], tail[1], tail[2], tail[3])
+        };
+        // SW_MAXIMIZE.
+        program.lines.clear();
+        super::capture_tests::call(&mut program, "ShowWindow", &[child, 3]);
+        let step: Vec<String> = windows.iter().take_while(|line| !line.starts_with("   then")).map(|line| line.to_string()).collect();
+        assert_eq!(names(&program.lines), names(&step), "{heading}: SW_MAXIMIZE");
+        let then = windows.iter().find(|line| line.starts_with("   then")).unwrap();
+        assert_eq!(state(&ctx, &mut program), expected(then, Some((pw, ph))), "{heading}: maximized");
+        // The parent made 500 x 400: the child stays as it was.
+        set_window_pos(&ctx, &mut program, TOP, 0, 0, 0, 500, 400, 0x6);
+        let at = windows.iter().position(|line| *line == "  the parent made 500 x 400:").unwrap();
+        let then = windows[at..].iter().find(|line| line.starts_with("   then")).unwrap();
+        assert_eq!(state(&ctx, &mut program), expected(then, Some((pw, ph))), "{heading}: the parent grown");
+        // SW_RESTORE.
+        program.lines.clear();
+        super::capture_tests::call(&mut program, "ShowWindow", &[child, 9]);
+        let at = windows.iter().position(|line| *line == "  SW_RESTORE:").unwrap();
+        let step: Vec<String> = windows[at + 1..].iter().take_while(|line| !line.starts_with("   then")).map(|line| line.to_string()).collect();
+        // (Windows' DefWindowProc asks a sizable window WM_GETMINMAXINFO
+        // at its WM_WINDOWPOSCHANGING.)
+        let without = |lines: Vec<String>| -> Vec<String> { lines.into_iter().filter(|line| !line.ends_with("WM_GETMINMAXINFO")).collect() };
+        assert_eq!(without(names(&program.lines)), without(names(&step)), "{heading}: SW_RESTORE");
+        let then = windows[at..].iter().find(|line| line.starts_with("   then")).unwrap();
+        assert_eq!(state(&ctx, &mut program), expected(then, None), "{heading}: restored");
+        // Maximized again, in the parent grown, then 100 x 80.
+        let (pw, ph) = ctx.shared.borrow().gui.window(TOP).map(client_size).unwrap();
+        super::capture_tests::call(&mut program, "ShowWindow", &[child, 3]);
+        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.y, w.width, w.height)), Some((-frame, -frame, pw + 2 * frame, ph + 2 * frame)), "{heading}");
+        set_window_pos(&ctx, &mut program, child, 0, 0, 0, 100, 80, 0x6);
+        let at = windows.iter().position(|line| line.starts_with("  SW_MAXIMIZE again")).unwrap();
+        let then = windows[at..].iter().find(|line| line.starts_with("   then")).unwrap();
+        assert!(then.contains("zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170"), "{then}");
+        let w = ctx.shared.borrow().gui.window(child).cloned().unwrap();
+        assert!(w.maximized && (w.x, w.y) == (-frame, -frame), "{heading}: still maximized, where it was");
+        assert_eq!(w.height, 80, "{heading}");
+        checked += 1;
+    }
+    assert_eq!(checked, 6);
+}
