@@ -882,12 +882,12 @@ fn work_area(ctx: &ApiContext) -> Rect {
 /// Where a tip of `size` (its window's) shows for `tool` (Wine's
 /// TOOLTIPS_Show): a tracking one at the track position (centred on it
 /// with TTF_CENTERTIP; not on the tool unless TTF_ABSOLUTE); else centred
-/// below the tool with TTF_CENTERTIP, or 20 pixels below the pointer;
-/// kept inside the work area, above the tool when it would go past its
-/// bottom. Also whether a balloon is below, and its stem's x on the
-/// screen.
+/// below the tool with TTF_CENTERTIP, or `drop` pixels below the pointer
+/// (`pointer_drop`); a balloon above it; kept inside the work area, above
+/// the tool when it would go past its bottom. Also whether a balloon is
+/// below, and its stem's x on the screen.
 #[allow(clippy::too_many_arguments)]
-pub fn placement(tool: &Tool, tool_rect: Rect, size: (i32, i32), track: Option<(i32, i32)>, cursor: (i32, i32), balloon: bool, work: Rect, screen_height: i32) -> (Rect, bool, i32) {
+pub fn placement(tool: &Tool, tool_rect: Rect, size: (i32, i32), track: Option<(i32, i32)>, cursor: (i32, i32), drop: i32, balloon: bool, work: Rect, screen_height: i32) -> (Rect, bool, i32) {
     let (cx, cy) = size;
     let (mut left, mut top, below, stem);
     if let (Some((tx, ty)), true) = (track, tool.flags & TTF_TRACK != 0) {
@@ -948,9 +948,9 @@ pub fn placement(tool: &Tool, tool_rect: Rect, size: (i32, i32), track: Option<(
                 below = true;
                 top += 20;
             }
-            left = (left - BALLOON_STEMINDENT).max(0);
+            left = (left - BALLOON_POINTER_INDENT).max(0);
         } else {
-            top += 20;
+            top += drop;
             below = true;
         }
     }
@@ -967,6 +967,43 @@ pub fn placement(tool: &Tool, tool_rect: Rect, size: (i32, i32), track: Option<(
         rect.top = rect.bottom - cy;
     }
     (Rect::sized(rect.left, rect.top, cx, cy), below, stem)
+}
+
+/// How far left of the pointer a balloon shown for it starts (#1009:
+/// `tips1003.c`, runs 50509662092 and 50510136646, comctl32 5 and 6:
+/// "tip 284,204..335,250, -16,-46 from the pointer" at 300,250, above it
+/// whatever the cursor).
+const BALLOON_POINTER_INDENT: i32 = 16;
+
+/// How far below the pointer a tip's window starts (#1009): as far as the
+/// cursor reaches below its hot spot. comctl32 (5 and 6 alike) puts the
+/// window's corner at the pointer's x and its lowest row's y
+/// (`tips1003.c`, runs 50509662092, 50510136646 and 50510467198, Server
+/// 2025 and 2022): IDC_ARROW (rows 0 to 18, hot spot 0,0) +18, IDC_IBEAM
+/// +8, IDC_HAND +23, IDC_SIZEWE +5; a program's cursor of 32 x 32 with its rows 0 to 9
+/// opaque +9, with its hot spot at 0,5 +4, rows 5 to 14 +14, XOR-only
+/// rows 0 to 11 +11; not less than 1. The system cursors' are Windows'
+/// own (OTW draws its own pictures of them).
+pub fn pointer_drop(pointer: &crate::win32::cursor::Pointer) -> i32 {
+    use crate::win32::cursor::Shape;
+    if let Some(image) = &pointer.image {
+        let width = image.width.max(1) as usize;
+        let lowest = image.pixels.chunks(width).rposition(|row| row.iter().any(|&p| p >> 24 != 0));
+        return lowest.map_or(0, |row| row as i32 - image.hot.1).max(1);
+    }
+    match pointer.shape {
+        Shape::IBeam => 8,
+        Shape::Hand | Shape::Help => 23,
+        Shape::Cross => 12,
+        Shape::Wait | Shape::SizeAll | Shape::SizeNs => 11,
+        Shape::No => 7,
+        Shape::SizeWe => 5,
+        Shape::SizeNwse => 9,
+        Shape::SizeNesw => 8,
+        // IDC_ARROW, IDC_APPSTARTING, IDC_UPARROW; OLE's drag cursors
+        // are the arrow with a page, and no cursor is taken as it.
+        _ => 18,
+    }
 }
 
 /// A balloon's window region (Wine's): a rounded rectangle, its stem a
@@ -1059,7 +1096,9 @@ pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, track: bo
     // 285,241..316,260", half the window's size up and left.
     let tracked = track && tool.flags & TTF_TRACK != 0;
     let size = if tracked { (cx + l + r, cy + t + b) } else { (cx, cy) };
-    let (rect, below, stem) = placement(&tool, tool_rect, size, track.then_some(track_pos), cursor, balloon, work_area(ctx), screen_height);
+    // (Shown for the pointer, the window, border and all, starts at it.)
+    let drop = pointer_drop(&ctx.shared.borrow().gui.shown.pointer());
+    let (rect, below, stem) = placement(&tool, tool_rect, size, track.then_some(track_pos), (cursor.0 + l, cursor.1 + t), drop, balloon, work_area(ctx), screen_height);
     let window = if tracked { rect } else { Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b) };
     with_tip(ctx, hwnd, |t| {
         t.below = below;
@@ -2520,7 +2559,7 @@ mod tests {
             let w = shared.gui.window(tip).unwrap();
             (w.x, w.y, w.width, w.height, w.ex_style, shared.gui.active_hwnd)
         };
-        assert_eq!((x, y), (120 - 1, 120 + 20 - 1), "below the pointer, its border round the text");
+        assert_eq!((x, y), (120, 120 + 18), "its window at the pointer's x and 18 below it (#1009: below the arrow)");
         let (face, _) = faces();
         assert_eq!((width, height), (face.text_width(b"Open a file") + 2 * NORMAL_TEXT_MARGIN + 2, face.height + 2 + 2), "its text and 6 by a line and 4, as Windows (#885)");
         assert!(ex & crate::win32::user::WS_EX_TOPMOST != 0 && ex & WS_EX_TOOLWINDOW != 0);
@@ -2931,6 +2970,85 @@ mod tests {
         assert_eq!(cut("", 50, &mut ten), [""]);
     }
 
+    /// #1009: a tip shown for the pointer starts where the cursor ends
+    /// below its hot spot, as `tips1003.c` saw comctl32 5 and 6 put it
+    /// on Windows (Server 2025, run 50510467198): every system cursor's
+    /// line replayed through the shape OTW shows for it, a program's own
+    /// cursors by their pictures; a balloon above the pointer, 16 left.
+    #[test]
+    fn a_tip_shows_below_the_pointers_cursor_as_on_windows() {
+        use crate::win32::cursor::{PointerImage, Shape};
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-' && c != '+').filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        let mut checked = 0;
+        for oracle in [include_str!("testdata/tips1003-windows.txt"), include_str!("testdata/tips1003v6-windows.txt")] {
+            let standard = oracle.lines().skip_while(|l| !l.starts_with("  standard tip")).skip(1).take_while(|l| l.starts_with("    "));
+            for line in standard {
+                let line = line.trim_start();
+                let offset = numbers(line.rsplit_once("; tip ").map_or("", |(_, t)| t.split_once(", ").unwrap().1));
+                if let Some(id) = line.strip_prefix("IDC_") {
+                    let name = id.split([' ', '(']).next().unwrap();
+                    let shape = match name {
+                        "ARROW" => Shape::Arrow,
+                        "IBEAM" => Shape::IBeam,
+                        "HAND" => Shape::Hand,
+                        "CROSS" => Shape::Cross,
+                        "WAIT" => Shape::Wait,
+                        "APPSTARTING" => Shape::AppStarting,
+                        "NO" => Shape::No,
+                        "SIZEALL" => Shape::SizeAll,
+                        "SIZENS" => Shape::SizeNs,
+                        "SIZEWE" => Shape::SizeWe,
+                        "SIZENWSE" => Shape::SizeNwse,
+                        "SIZENESW" => Shape::SizeNesw,
+                        "UPARROW" => Shape::UpArrow,
+                        "HELP" => Shape::Help,
+                        other => panic!("IDC_{other}"),
+                    };
+                    assert_eq!((0, pointer_drop(&shape.into())), (offset[0], offset[1]), "{line}");
+                    checked += 1;
+                } else if let Some(made) = line.strip_prefix("made ") {
+                    // "made 32 x 32, hot spot 0,5, AND rows 0..9, XOR rows 0..-1 (...)": what
+                    // shows is the AND rows' and the XOR rows' together.
+                    let n = numbers(made.split(" (").next().unwrap());
+                    let (w, h, hot, and, xor) = (n[0], n[1], n[3], (n[4], n[5]), (n[6], n[7]));
+                    // (16 x 16 ones are one lower, 64 x 64 ones stop at 31
+                    // and those reaching no lower than the hot spot hide or
+                    // are put 0 or 1 below: not followed.)
+                    let lowest = and.1.max(xor.1);
+                    if w == 16 || w == 64 || lowest <= hot {
+                        continue;
+                    }
+                    let mut pixels = vec![0u32; (w * h) as usize];
+                    for y in (and.0..=and.1).chain(xor.0..=xor.1) {
+                        pixels[(y * w) as usize] = 0xFF00_0000;
+                    }
+                    let image = std::sync::Arc::new(PointerImage { width: w, height: h, hot: (n[2], hot), pixels });
+                    let pointer = crate::win32::cursor::Pointer { shape: Shape::Arrow, image: Some(image), drag: None };
+                    assert_eq!((0, pointer_drop(&pointer)), (offset[0], offset[1]), "{line}");
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 2 * (16 + 11));
+        // A balloon: above the pointer, 16 to its left (51 x 46 there).
+        let line = include_str!("testdata/tips1003-windows.txt").lines().skip_while(|l| !l.starts_with("  balloon tip")).nth(1).unwrap();
+        assert!(line.ends_with("tip 284,204..335,250, -16,-46 from the pointer"), "{line}");
+        let tool = Tool { flags: TTF_IDISHWND | TTF_SUBCLASS, ..Tool::default() };
+        let work = Rect::new(0, 0, 1024, 738);
+        assert_eq!(placement(&tool, Rect::new(150, 150, 450, 350), (51, 46), None, (300, 250), 18, true, work, 768).0, Rect::sized(284, 204, 51, 46));
+        // On the program's window: the arrow, and a hand a program set.
+        let (ctx, mut p) = program(4, false);
+        let tip = create_tip(&ctx, &mut p, 0);
+        let t = text_at(&mut p, TEXT, "Open a file", false);
+        info(&mut p, 0, 0, PARENT, 5, TOOL, t, 0);
+        send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+        ctx.shared.borrow().gui.shown.set_cursor_handle(Shape::Hand.handle());
+        hover(&ctx, &mut p, tip, 20, 20);
+        send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+        let at = ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y)).unwrap();
+        assert_eq!(at, (120, 120 + 23), "below the hand");
+    }
+
     /// #729: DrawText's lines: at line feeds always, between words where
     /// a maximum width says (a long word whole), '&' prefixes out unless
     /// TTS_NOPREFIX.
@@ -2977,12 +3095,12 @@ mod tests {
         let work = Rect::new(0, 0, 1024, 740);
         let tool = Tool::default();
         let rect = Rect::new(100, 100, 200, 120);
-        assert_eq!(placement(&tool, rect, (50, 20), None, (150, 110), false, work, 768).0, Rect::sized(150, 130, 50, 20));
-        assert_eq!(placement(&tool, rect, (50, 20), None, (1000, 110), false, work, 768).0.right, 1022);
+        assert_eq!(placement(&tool, rect, (50, 20), None, (150, 110), 20, false, work, 768).0, Rect::sized(150, 130, 50, 20));
+        assert_eq!(placement(&tool, rect, (50, 20), None, (1000, 110), 20, false, work, 768).0.right, 1022);
         let low = Rect::new(100, 720, 200, 740);
-        assert_eq!(placement(&tool, low, (50, 20), None, (150, 730), false, work, 768).0, Rect::sized(150, 698, 50, 20), "above its tool");
+        assert_eq!(placement(&tool, low, (50, 20), None, (150, 730), 20, false, work, 768).0, Rect::sized(150, 698, 50, 20), "above its tool");
         let centred = Tool { flags: TTF_CENTERTIP, ..Tool::default() };
-        assert_eq!(placement(&centred, rect, (50, 20), None, (0, 0), false, work, 768).0, Rect::sized(125, 122, 50, 20));
+        assert_eq!(placement(&centred, rect, (50, 20), None, (0, 0), 20, false, work, 768).0, Rect::sized(125, 122, 50, 20));
     }
 
     /// #729: a shown tip is painted in COLOR_INFOBK with its text in
