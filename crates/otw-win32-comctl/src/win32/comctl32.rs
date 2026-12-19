@@ -8843,7 +8843,7 @@ mod tests {
             assert_eq!(hit_header(&ctx, &mut program, header, 150, 3), (HHT_ONDROPDOWN, 1), "{ptr_size}");
             assert_eq!(hit_header(&ctx, &mut program, header, 158, 3), (HHT_ONDIVIDER, 1), "its divider");
             assert_eq!(hit_header(&ctx, &mut program, header, 120, 3), (HHT_ONHEADER, 1));
-            assert_eq!(hit_header(&ctx, &mut program, header, 90, 3), (HHT_ONDIVIDER, 0), "another's divider");
+            assert_eq!(hit_header(&ctx, &mut program, header, 94, 3), (HHT_ONDIVIDER, 0), "another's divider");
             send(&ctx, &mut program, header, 0x0201, 0, at(150, 3));
             send(&ctx, &mut program, header, 0x0202, 0, at(150, 3));
             assert_eq!(program.take(), vec![Seen(N_DROPDOWN, 1, -1, None)], "{ptr_size}");
@@ -9572,7 +9572,10 @@ mod tests {
                 let window = shared.gui.window(mc).unwrap();
                 assert_eq!((window.class.as_str(), window.style & 0x8080_0000, window.visible), ("SysMonthCal32", 0x8080_0000, true), "{ptr_size}");
                 let (px, py) = user::window_screen_origin(&shared.gui, dtp);
-                assert_eq!((window.x, window.y), (px, py + 24), "under the picker");
+                let picker = shared.gui.window(dtp).unwrap();
+                let ((left, top, _, _), (_, client_height)) = (user::nc_insets(picker), user::client_size(picker));
+                // (#918: 2 in from the client area's left, 1 under it.)
+                assert_eq!((window.x, window.y), (px + left + 2, py + top + client_height + 1), "under the picker");
                 assert_eq!(shared.gui.capture, mc, "it has the mouse");
             }
             assert_eq!(send(&ctx, &mut program, mc, MCM_GETCURSEL, 0, ST), 1);

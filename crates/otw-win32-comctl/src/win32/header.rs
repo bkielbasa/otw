@@ -241,9 +241,9 @@ pub fn wide_code(code: u32) -> u32 {
     if (-309..=-300).contains(&(code as i32)) { code.wrapping_sub(20) } else { code }
 }
 
-/// How near a divider (each side of it) the pointer grabs it, as Wine's
-/// header has it.
-const DIVIDER_WIDTH: i32 = 10;
+/// How near a divider (each side of it) the pointer grabs it at most
+/// (Windows: 8, see `Header::hit`).
+const DIVIDER_WIDTH: i32 = 8;
 /// The default bitmap margin (3 * SM_CXEDGE).
 const BITMAP_MARGIN: i32 = 6;
 /// Where a title starts in from its item's edge.
@@ -517,36 +517,46 @@ impl Header {
     }
 
     /// What (x, y) is on (HHT_*) and which item, -1 for none; the header
-    /// `size` big. A divider is grabbed `DIVIDER_WIDTH` each side of it:
-    /// the item it ends (an item of no width: HHT_ONDIVOPEN).
+    /// `size` big. A divider is grabbed in the last part of the item it
+    /// ends and the first part of what comes after it (the next item, or
+    /// the header's empty rest): a quarter of that item's (or the
+    /// rest's) width, 8 at most. After an item of no width it is
+    /// HHT_ONDIVOPEN, but for the first pixel.
+    ///
+    /// Windows Server 2022 and 2025, comctl32 version 5
+    /// (`scripts/windows-oracle/tabs917.c`, run 50482346371; kept as
+    /// `testdata/tabs917-windows.txt`), a header 360 wide: items 60 and
+    /// 80 "0:2,0 52:4,0 68:2,1 132:4,1 148:1,-1"; 60, 10, 80 "0:2,0
+    /// 52:4,0 62:2,1 68:4,1 78:2,2 142:4,2 158:1,-1"; 60, 0, 80 "0:2,0
+    /// 52:4,0 60:4,1 61:8,1 68:2,2 ..."; 300 and 52 (8 left over)
+    /// "... 344:4,1 354:1,-1".
     pub fn hit(&self, x: i32, y: i32, size: (i32, i32)) -> (u32, i32) {
         let outside = if x < 0 { HHT_TOLEFT } else if x >= size.0 { HHT_TORIGHT } else { 0 } | if y < 0 { HHT_ABOVE } else if y >= size.1 { HHT_BELOW } else { 0 };
         if outside != 0 {
             return (outside, -1);
         }
         let rects = self.rects(size.1);
-        let divider = |index: usize| if self.items[index].width <= 0 { HHT_ONDIVOPEN } else { HHT_ONDIVIDER };
+        let margin = |width: i32| (width / 4).min(DIVIDER_WIDTH);
+        // The divider of the item before a part that starts at `start`.
+        let divider = |before: usize, start: i32| (if self.items[before].width <= 0 && x > start { HHT_ONDIVOPEN } else { HHT_ONDIVIDER }, before as i32);
         for (place, &index) in self.order.iter().enumerate() {
             let rect = rects[index];
             if !(x >= rect.left && x < rect.right) {
                 continue;
             }
-            if rect.width() <= 2 * DIVIDER_WIDTH {
-                return (HHT_ONHEADER, index as i32);
+            let margin = margin(rect.width());
+            if place > 0 && x < rect.left + margin {
+                return divider(self.order[place - 1], rect.left);
             }
-            if place > 0 && x < rect.left + DIVIDER_WIDTH {
-                let before = self.order[place - 1];
-                return (divider(before), before as i32);
-            }
-            if x >= rect.right - DIVIDER_WIDTH {
-                return (divider(index), index as i32);
+            if x >= rect.right - margin {
+                return (HHT_ONDIVIDER, index as i32);
             }
             return (HHT_ONHEADER, index as i32);
         }
         if let Some(&last) = self.order.last() {
             let right = rects[last].right;
-            if x >= right && x < right + DIVIDER_WIDTH {
-                return (divider(last), last as i32);
+            if x >= right && x < right + margin(size.0 - right) {
+                return divider(last, right);
             }
         }
         (HHT_NOWHERE, -1)
@@ -2234,24 +2244,53 @@ mod tests {
         assert!(!header.remove(3));
     }
 
-    /// A divider is grabbed `DIVIDER_WIDTH` either side of it: right of
-    /// an item's end it is that item's (the next one's left part), and
-    /// past the last item for as far; an item of no width has an open
-    /// divider; narrow items are all title.
+    /// A divider is grabbed up to `DIVIDER_WIDTH` either side of it:
+    /// right of an item's end it is that item's (the next one's left
+    /// part), and past the last item; an item of no width has an open
+    /// divider; a narrow item's dividers take a quarter of it each.
     #[test]
     fn a_hit_test_finds_titles_and_dividers() {
         let header = header_of(&[100, 50, 0]);
         let size = (300, 20);
         assert_eq!(header.hit(40, 5, size), (HHT_ONHEADER, 0));
-        assert_eq!(header.hit(95, 5, size), (HHT_ONDIVIDER, 0));
-        assert_eq!(header.hit(104, 5, size), (HHT_ONDIVIDER, 0), "the next item's left part");
-        assert_eq!(header.hit(125, 5, size), (HHT_ONHEADER, 1));
+        assert_eq!(header.hit(91, 5, size), (HHT_ONHEADER, 0));
+        assert_eq!(header.hit(92, 5, size), (HHT_ONDIVIDER, 0));
+        assert_eq!(header.hit(107, 5, size), (HHT_ONDIVIDER, 0), "the next item's left part");
+        assert_eq!(header.hit(108, 5, size), (HHT_ONHEADER, 1));
         assert_eq!(header.hit(145, 5, size), (HHT_ONDIVIDER, 1));
         assert_eq!(header.hit(152, 5, size), (HHT_ONDIVOPEN, 2), "past the last, of no width");
         assert_eq!(header.hit(200, 5, size), (HHT_NOWHERE, -1));
         assert_eq!(header.hit(-1, 5, size), (HHT_TOLEFT, -1));
         assert_eq!(header.hit(10, 25, size), (HHT_BELOW, -1));
-        assert_eq!(header_of(&[15]).hit(12, 5, size), (HHT_ONHEADER, 0), "a narrow item is all title");
+        assert_eq!(header_of(&[15]).hit(11, 5, size), (HHT_ONHEADER, 0));
+        assert_eq!(header_of(&[15]).hit(12, 5, size), (HHT_ONDIVIDER, 0), "a narrow item's last quarter");
+    }
+
+    /// #918: HDM_HITTEST along a header 360 wide, for every set of item
+    /// widths tabs917 printed on Windows (Server 2022 and 2025, comctl32
+    /// version 5, run 50482346371): where the answer changes, as
+    /// "x:flags,item".
+    #[test]
+    fn hdm_hittest_answers_along_a_header_as_windows_does() {
+        const ORACLE: &str = include_str!("testdata/tabs917-windows.txt");
+        let mut seen = 0;
+        for line in ORACLE.lines().filter_map(|l| l.trim_start().strip_prefix("items ")) {
+            let (widths, windows) = line.split_once(" (flags, item): ").unwrap();
+            let widths: Vec<i32> = widths.trim_end_matches(", HDS_BUTTONS").split(' ').map(|w| w.parse().unwrap()).collect();
+            let header = header_of(&widths);
+            let mut ours = Vec::new();
+            let mut last = (u32::MAX, -9);
+            for x in 0..360 {
+                let now = header.hit(x, 10, (360, 20));
+                if now != last {
+                    ours.push(format!("{x}:{:x},{}", now.0, now.1));
+                    last = now;
+                }
+            }
+            assert_eq!(ours.join(" "), windows, "items {widths:?}");
+            seen += 1;
+        }
+        assert_eq!(seen, 11);
     }
 
     #[test]

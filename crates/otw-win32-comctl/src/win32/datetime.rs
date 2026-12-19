@@ -861,15 +861,30 @@ pub fn drop_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u
         c.first = (date.year, date.month);
     });
     let (w, h) = monthcal::geometry(ctx, mc, None).min_size(true);
-    let (sx, sy, pw, ph, screen) = {
+    // Just under the picker's client area, 2 in from its left; with
+    // DTS_RIGHTALIGN its right edge 18 short of the client area's right.
+    // A mirrored (WS_EX_LAYOUTRTL) picker's sides are the other way
+    // round, on the screen too: the calendar itself is not mirrored.
+    //
+    // Windows Server 2022 and 2025, comctl32 version 5
+    // (`scripts/windows-oracle/tabs917.c`, run 50482346371, kept as
+    // `testdata/tabs917-windows.txt`): a calendar 178 wide of a picker
+    // 150 x 24 (client 146 x 20) is "at 4..182, 23..178 of the date
+    // picker's 0..150, 0..24 on the screen", with DTS_RIGHTALIGN at
+    // -48..130 (52..230 of one 250 wide); in a WS_EX_LAYOUTRTL window
+    // at 20..198, with DTS_RIGHTALIGN at -32..146 (68..246); with
+    // WS_BORDER too (client 144 x 18) at 5..183, 22..177.
+    let (sx, sy, (cl, ct), (cw, ch), mirrored, screen) = {
         let shared = ctx.shared.borrow();
         let (sx, sy) = user::window_screen_origin(&shared.gui, hwnd);
-        let (pw, ph) = shared.gui.window(hwnd).map_or((0, 0), |w| (w.width, w.height));
-        (sx, sy, pw, ph, shared.gui.screen)
+        let window = shared.gui.window(hwnd);
+        let (cl, ct, _, _) = window.map_or((0, 0, 0, 0), user::nc_insets);
+        (sx, sy, (cl, ct), window.map_or((0, 0), user::client_size), window.is_some_and(user::rtl::mirrored), shared.gui.screen)
     };
-    let x = if style & DTS_RIGHTALIGN != 0 { sx + pw - w } else { sx };
+    let place = drop_place((cw, ch), w, style & DTS_RIGHTALIGN != 0, mirrored);
+    let (x, below) = (sx + cl + place.0, sy + ct + place.1);
     // Above the picker when it would leave the screen below.
-    let y = if sy + ph + h > screen.1 && sy - h >= 0 { sy - h } else { sy + ph };
+    let y = if below + h > screen.1 && sy - h >= 0 { sy - h } else { below };
     let x = x.clamp(0, (screen.0 - w).max(0));
     // SWP_NOZORDER | SWP_NOACTIVATE, then SW_SHOWNA.
     user::set_window_pos(ctx, memory, mc, 0, x, y, w, h, 0x14);
@@ -879,6 +894,15 @@ pub fn drop_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u
     invalidate(ctx, hwnd);
     notify_plain(ctx, memory, hwnd, DTN_DROPDOWN);
     mc
+}
+
+/// Where the drop-down calendar's top left corner is from that of the
+/// picker's client area on the screen, for a client area `client` big
+/// and a calendar `calendar` wide (see `drop_down`).
+fn drop_place(client: (i32, i32), calendar: i32, right_align: bool, mirrored: bool) -> (i32, i32) {
+    // In the picker's own (for a mirrored one, right to left) units.
+    let logical = if right_align != mirrored { client.0 - calendar - 18 } else { 2 };
+    (if mirrored { client.0 - (logical + calendar) } else { logical }, client.1 + 1)
 }
 
 /// Close the drop-down calendar: gone, the parent told (DTN_CLOSEUP).
@@ -1565,6 +1589,42 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 mod tests {
     use super::*;
     use crate::win32::clock::calendar::Date;
+
+    /// #918: where a date picker's calendar drops: every picker tabs917
+    /// dropped on Windows (Server 2022 and 2025, comctl32 version 5, run
+    /// 50482346371), in an unmirrored and a WS_EX_LAYOUTRTL window, with
+    /// and without DTS_RIGHTALIGN, with borders: the calendar's place
+    /// from the picker's client area's on the screen.
+    #[test]
+    fn a_pickers_calendar_drops_where_windows_puts_it() {
+        const ORACLE: &str = include_str!("testdata/tabs917-windows.txt");
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        let mut mirrored = false;
+        let mut picker = None;
+        let mut seen = 0;
+        for line in ORACLE.lines().map(str::trim_start) {
+            if line.starts_with("date pickers in a") {
+                mirrored = line.contains("WS_EX_LAYOUTRTL");
+            } else if let Some(rest) = line.strip_prefix("a date picker ") {
+                // "150 x 24 at the parent's 10,150, style 0020, ex style 0 (client 146 x 20):"
+                let (size, rest) = rest.split_once(" at the parent's ").unwrap();
+                let size = numbers(size);
+                let style = u32::from_str_radix(rest.split_once("style ").unwrap().1.split(',').next().unwrap(), 16).unwrap();
+                let client = numbers(rest.split_once("(client ").unwrap().1);
+                picker = Some(((size[0], size[1]), style, (client[0], client[1])));
+            } else if let Some(rest) = line.strip_prefix("DTN_DROPDOWN: the calendar at ") {
+                // "4..182, 23..178 of the date picker's ..."
+                let at = numbers(rest.split_once(" of the date picker's").unwrap().0.replace("..", " ").as_str());
+                let ((width, height), style, client) = picker.take().expect("its picker's line");
+                // The client area is in the middle of the window.
+                let (left, top) = ((width - client.0) / 2, (height - client.1) / 2);
+                let place = drop_place(client, at[1] - at[0], style & DTS_RIGHTALIGN != 0, mirrored);
+                assert_eq!((left + place.0, top + place.1), (at[0], at[2]), "{line} (mirrored {mirrored}, style {style:#x})");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 20);
+    }
 
     fn kinds(format: &str) -> Vec<(Kind, usize, String)> {
         parse_format(format).into_iter().map(|f| (f.kind, f.len, f.text)).collect()

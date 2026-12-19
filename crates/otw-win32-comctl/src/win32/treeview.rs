@@ -122,6 +122,9 @@ pub struct TreeView {
     /// Normal and state image lists.
     normal_images: u32,
     state_images: u32,
+    /// The image lists' widths (0: not known, 16).
+    image_width: i32,
+    state_width: i32,
     indent: i32,
     /// The item height TVM_SETITEMHEIGHT gave; 0 while it follows the
     /// font and the images.
@@ -393,22 +396,33 @@ fn lines_at_root(style: u32) -> bool {
 }
 
 /// Where a row's parts start: (button, state image, image, text). The
-/// button's column (its lines, its button) is `indent` wide from there.
+/// button's column (its lines, its button) is `indent` wide and ends
+/// where the row's own parts start: the state image as wide as its
+/// list's images, the image 3 more than its list's, then the label.
+///
+/// Windows Server 2022 and 2025, comctl32 version 5
+/// (`scripts/windows-oracle/tabs917.c`, run 50482346371, kept as
+/// `testdata/tabs917-windows.txt`): the first row's label rectangle
+/// (TVM_GETITEMRECT) starts at 0 with no style and at 19 with
+/// TVS_HASLINES | TVS_LINESATROOT; with an image list of 16 x 16 at 19
+/// and 38, with a state image list of 16 at 16 and 35, of 13 and images
+/// of 16 at 32 and 51, with images of 32 (the indent 35) at 35 and 70.
 fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     let root_offset = i32::from(lines_at_root(style));
     // (Scrolled sideways, the rows start left of the client area, #899.)
     let base = (depth + root_offset) * tree.indent - tree.left;
     let button = base - tree.indent;
-    let mut x = base + 2;
+    let width = |known: i32| if known > 0 { known } else { 16 };
+    let mut x = base;
     let state = x;
     if tree.state_images != 0 {
-        x += 16;
+        x += width(tree.state_width);
     }
     let image = x;
     if tree.normal_images != 0 {
-        x += 18;
+        x += width(tree.image_width) + 3;
     }
-    (button, state, image, x + 2)
+    (button, state, image, x)
 }
 
 /// The height of every row (#533): what TVM_SETITEMHEIGHT gave, else
@@ -640,30 +654,40 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
         let rows = rows(tree);
         let row = (y / row_height) as usize + tree.top;
         let &(handle, depth) = rows.get(row)?;
-        Some((handle, layout(tree, style, depth), tree.items[&handle].text.clone(), tree.indent, tree.state_images, tree.normal_images))
+        let item = &tree.items[&handle];
+        // A button: TVS_HASBUTTONS, an item with children, not a top
+        // item without lines at the root.
+        let button = style & TVS_HASBUTTONS != 0 && (item.has_children || !item.children.is_empty()) && (depth > 0 || lines_at_root(style));
+        Some((handle, layout(tree, style, depth), item.text.clone(), button))
     });
-    let Some((handle, (button, state, image, text), label, indent, state_images, normal_images)) = found else {
+    let Some((handle, (button, state, image, text), label, has_button)) = found else {
         return (0, 0x1);
     };
+    // The parts follow each other without gaps: left of the row's own
+    // parts its button's column (TVHT_ONITEMBUTTON for an item with a
+    // button, else TVHT_ONITEMINDENT, as all further left is); the
+    // state image; the image; the label, to one past its rectangle;
+    // then TVHT_ONITEMRIGHT. Windows (tabs917, "Root" 25 wide, TVS_HASLINES |
+    // TVS_LINESATROOT | TVS_HASBUTTONS): the root "0:10 19:4 49:20", its
+    // leaf "0:8 38:4 65:20"; with images of 16 and state images of 16
+    // "0:10 19:40 35:2 54:4 84:20".
     let label_end = text + font.width(&label) + 4;
-    {
-        let flags = if x < button.max(0) {
-            0x8 // TVHT_ONITEMINDENT
-        } else if x < button + indent && style & TVS_HASBUTTONS != 0 && x < state {
+    let flags = if x < state {
+        if has_button && x >= button {
             0x10 // TVHT_ONITEMBUTTON
-        } else if state_images != 0 && x >= state && x < state + 16 {
-            0x40 // TVHT_ONITEMSTATEICON
-        } else if normal_images != 0 && x >= image && x < image + 16 {
-            0x2 // TVHT_ONITEMICON
-        } else if x >= text && x < label_end {
-            0x4 // TVHT_ONITEMLABEL
-        } else if x >= label_end {
-            0x20 // TVHT_ONITEMRIGHT
         } else {
-            0x8
-        };
-        (handle, flags)
-    }
+            0x8 // TVHT_ONITEMINDENT
+        }
+    } else if x < image {
+        0x40 // TVHT_ONITEMSTATEICON
+    } else if x < text {
+        0x2 // TVHT_ONITEMICON
+    } else if x <= label_end {
+        0x4 // TVHT_ONITEMLABEL
+    } else {
+        0x20 // TVHT_ONITEMRIGHT
+    };
+    (handle, flags)
 }
 
 /// The tree's scroll bars are its window's own, kept in step with its
@@ -1241,9 +1265,17 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_GETIMAGELIST, TVM_SETIMAGELIST (TVSIL_NORMAL 0, TVSIL_STATE 2)
         0x1108 => with_tree(ctx, hwnd, |tree| if wparam == 2 { tree.state_images } else { tree.normal_images }),
         0x1109 => {
+            let width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&lparam).map_or(0, |l| l.width);
             let old = with_tree(ctx, hwnd, |tree| {
-                let slot = if wparam == 2 { &mut tree.state_images } else { &mut tree.normal_images };
-                std::mem::replace(slot, lparam)
+                if wparam == 2 {
+                    tree.state_width = width;
+                    return std::mem::replace(&mut tree.state_images, lparam);
+                }
+                // The indent is at least the images' width and 3
+                // (tabs917: 19 with images of 16, 27 of 24, 35 of 32).
+                tree.image_width = width;
+                tree.indent = tree.indent.max(width + 3);
+                std::mem::replace(&mut tree.normal_images, lparam)
             });
             // (The rows' height follows the images.)
             sync_scroll(ctx, memory, hwnd);
@@ -2715,11 +2747,11 @@ mod tests {
         let ctx = ApiContext::default();
         let (mut program, (_, a1, a2, _)) = painted_tree(&ctx, TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT);
         let (red, window) = (0xFF0000, sys_color(5));
-        // A1's label from x 42 (its text at 44): the mark from x 40.
+        // A1's label from x 38 (its text at 40): the mark from x 36.
         assert_eq!(program.send(0x111A, 0, a1), 1, "before A1");
         let s = paint_of(&mut program);
         assert_eq!((at(&s, 45, 16), at(&s, 45, 17), at(&s, 45, 15)), (0, 0, window), "a black line at A1's top");
-        assert_eq!((at(&s, 40, 14), at(&s, 40, 20), at(&s, 39, 17), at(&s, 40, 21), at(&s, 40, 13)), (0, 0, 0, window, window), "the left tick");
+        assert_eq!((at(&s, 36, 14), at(&s, 36, 20), at(&s, 35, 17), at(&s, 36, 21), at(&s, 36, 13)), (0, 0, 0, window, window), "the left tick");
         program.send(0x1125, 0, crate::win32::gfx::rgb_to_colorref(red));
         assert_eq!(program.send(0x111A, 1, a1), 1, "after A1");
         let s = paint_of(&mut program);
@@ -3325,5 +3357,95 @@ mod tests {
             assert!(count_in(&s, (15, 48, 60, 50), red) > 40, "{ptr_size}: the insertion mark before Day");
             assert_eq!(count_in(&s, (30, 53, 60, 64), red), 0, "{ptr_size}: only there");
         }
+    }
+
+    /// #918: where a row's parts lie and what TVM_HITTEST says along it:
+    /// every tree tabs917 made on Windows (Server 2022 and 2025,
+    /// comctl32 version 5, run 50482346371) but the TVS_CHECKBOXES one:
+    /// eleven sets of styles, image and state image lists of several
+    /// sizes, TVM_SETINDENT. "Root" (25 wide there) and under it "Leaf"
+    /// (22 wide): each row's label rectangle's left and right
+    /// (TVM_GETITEMRECT) and where the hit test's flags change. The
+    /// indent follows the images' width (19, 27 for 24, 35 for 32).
+    #[test]
+    fn a_rows_parts_lie_and_hit_test_as_on_windows() {
+        const ORACLE: &str = include_str!("testdata/tabs917-windows.txt");
+        let start = ORACLE.find("  a tree view 300 x 80").unwrap();
+        let end = start + ORACLE[start..].find("  a toolbar 300 x 60").unwrap();
+        let mut lines = ORACLE[start..end].lines().skip(1);
+        let mut trees = 0;
+        while let Some(head) = lines.next() {
+            let (name, rest) = head.trim_start().rsplit_once(": indent ").unwrap();
+            let indent: u32 = rest.split(',').next().unwrap().parse().unwrap();
+            let rows = [lines.next().unwrap(), lines.next().unwrap()];
+            if name.contains("TVS_CHECKBOXES") {
+                continue;
+            }
+            let style = [("TVS_HASBUTTONS", TVS_HASBUTTONS), ("TVS_HASLINES", TVS_HASLINES), ("TVS_LINESATROOT", TVS_LINESATROOT), ("TVS_FULLROWSELECT", 0x1000)].iter().filter(|(n, _)| name.contains(n)).fold(0, |all, (_, bit)| all | bit);
+            let number = |after: &str| name.split_once(after).map_or(0, |(_, r)| r.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse::<i32>().unwrap());
+            let (images, state_images, set_indent) = (number(", images "), number("state images "), number("TVM_SETINDENT "));
+
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, 4);
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(program.hwnd).unwrap();
+                (window.style, window.width, window.height) = (style, 296, 76);
+                for (handle, side) in [(0x00A1_0001, images), (0x00A1_0002, state_images)] {
+                    shared.ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(handle, crate::win32::commctrl::ImageList { width: side, height: side, ..Default::default() });
+                }
+            }
+            if images != 0 {
+                program.send(0x1109, 0, 0x00A1_0001);
+            }
+            if state_images != 0 {
+                program.send(0x1109, 2, 0x00A1_0002);
+            }
+            if set_indent != 0 {
+                program.send(0x1107, set_indent as u32, 0);
+            }
+            assert_eq!(program.send(0x1106, 0, 0), indent, "{name}: the indent");
+            // Labels as wide as Windows' "Root" and "Leaf".
+            let font = ListFont::of(&ctx, program.hwnd);
+            let label = |width: usize| {
+                let letters: Vec<(char, usize)> = ('a'..='z').map(|c| (c, font.width(&[c as u16]) as usize)).filter(|l| l.1 > 0).collect();
+                let mut made: Vec<Option<String>> = vec![None; width + 1];
+                made[0] = Some(String::new());
+                for total in 1..=width {
+                    made[total] = letters.iter().filter(|l| l.1 <= total).find_map(|&(c, w)| made[total - w].clone().map(|text| format!("{text}{c}")));
+                }
+                let text = made[width].clone().expect("a label that wide");
+                assert_eq!(font.width(&text.encode_utf16().collect::<Vec<u16>>()), width as i32);
+                text
+            };
+            let root = program.insert(TVI_ROOT, TVI_LAST, &label(25), 0);
+            let leaf = program.insert(root, TVI_LAST, &label(22), 0);
+            program.send(0x1102, 2, root);
+            for (row, (item, windows)) in [root, leaf].into_iter().zip(rows).enumerate() {
+                // "row 0: text rectangle 19 0 48 18, row ...; TVM_HITTEST along x (flags): 0:10 19:4 49:20"
+                let windows = windows.trim_start().strip_prefix(&format!("row {row}: text rectangle ")).unwrap();
+                let rect: Vec<i32> = windows.split(',').next().unwrap().split(' ').map(|n| n.parse().unwrap()).collect();
+                let hits = windows.split_once("TVM_HITTEST along x (flags): ").unwrap().1;
+                program.write_ptr(0x3_0000, u64::from(item));
+                assert_eq!(program.send(0x1104, 1, 0x3_0000), 1);
+                let ours = crate::win32::gdi::read_rect(&mut program, 0x3_0000).unwrap();
+                assert_eq!((ours.left, ours.right), (rect[0], rect[2]), "{name}, row {row}: the label");
+                let mut found = Vec::new();
+                let mut last = u32::MAX;
+                for x in 0..296 {
+                    let _ = program.write_u32(0x3_0000, x);
+                    let _ = program.write_u32(0x3_0004, ((ours.top + ours.bottom) / 2) as u32);
+                    assert_eq!(program.send(0x1111, 0, 0x3_0000), item, "{name}, row {row}, x {x}");
+                    let flags = program.read_u32(0x3_0008).unwrap();
+                    if flags != last {
+                        found.push(format!("{x}:{flags:x}"));
+                        last = flags;
+                    }
+                }
+                assert_eq!(found.join(" "), hits, "{name}, row {row}");
+            }
+            trees += 1;
+        }
+        assert_eq!(trees, 10 + 12 + 2);
     }
 }

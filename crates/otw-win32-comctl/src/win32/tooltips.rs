@@ -926,10 +926,19 @@ pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, track: bo
         (shared.gui.cursor, shared.gui.screen.1)
     };
     let track_pos = with_tip(ctx, hwnd, |t| t.track_pos);
-    let (rect, below, stem) = placement(&tool, tool_rect, (cx, cy), track.then_some(track_pos), cursor, balloon, work_area(ctx), screen_height);
     // AdjustWindowRectEx: the border round the text.
     let (l, t, r, b) = user::nc_insets_for(style, ex_style, false);
-    let window = Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b);
+    // A tracking tip is put by its window, border and all, where
+    // TTM_TRACKPOSITION says; any other by its text. Windows Server 2022
+    // and 2025, comctl32 version 5 (`scripts/windows-oracle/tabs917.c`,
+    // run 50482346371): "TTF_TRACK | TTF_ABSOLUTE, TTM_TRACKPOSITION
+    // 300,250: window 300,250..331,269, client 301,251..330,268", the
+    // same without TTF_ABSOLUTE off its tool; with TTF_CENTERTIP "window
+    // 285,241..316,260", half the window's size up and left.
+    let tracked = track && tool.flags & TTF_TRACK != 0;
+    let size = if tracked { (cx + l + r, cy + t + b) } else { (cx, cy) };
+    let (rect, below, stem) = placement(&tool, tool_rect, size, track.then_some(track_pos), cursor, balloon, work_area(ctx), screen_height);
+    let window = if tracked { rect } else { Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b) };
     with_tip(ctx, hwnd, |t| {
         t.below = below;
         t.stem = stem - window.left;
@@ -2488,15 +2497,43 @@ mod tests {
             assert!(visible(&ctx, tip));
             let (x, y) = ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y)).unwrap();
             if absolute {
-                assert_eq!((x, y), (9, 9), "at the point, the border outside it");
+                assert_eq!((x, y), (10, 10), "its window at the point");
                 send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 300 | (200 << 16));
-                assert_eq!(ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y)), Some((299, 199)));
+                assert_eq!(ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y)), Some((300, 200)));
             } else {
                 assert!((x - 10).abs() > 2, "moved off its tool: {x}");
             }
             send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 0, TI);
             assert!(!visible(&ctx, tip));
             assert_eq!(p.codes(), vec![TTN_SHOW, TTN_SHOW, TTN_POP][if absolute { 0.. } else { 1.. }].to_vec());
+        }
+    }
+
+    /// #918: a tracking tip's window is where TTM_TRACKPOSITION says,
+    /// with and without TTF_ABSOLUTE (off its tool); with TTF_CENTERTIP
+    /// half its window's size up and left of there. Windows (tabs917,
+    /// run 50482346371; the MIRROR guest's run 50472016596): "window
+    /// 300,250..331,269" for both, then "337,261..368,280" once moved;
+    /// "TTF_TRACK | TTF_ABSOLUTE | TTF_CENTERTIP ... window
+    /// 285,241..316,260", a window 31 x 19.
+    #[test]
+    fn a_tracking_tips_window_is_at_the_point_it_is_put() {
+        for (flags, centred) in [(TTF_TRACK | TTF_ABSOLUTE, false), (TTF_TRACK, false), (TTF_TRACK | TTF_ABSOLUTE | TTF_CENTERTIP, true)] {
+            let (ctx, mut p) = program(4, false);
+            let tip = create_tip(&ctx, &mut p, 0);
+            let t = text_at(&mut p, TEXT, "A tip", false);
+            info(&mut p, 0, flags, PARENT, 1, Rect::default(), t, 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 300 | (250 << 16));
+            info(&mut p, 0, 0, PARENT, 1, Rect::default(), 0, 0);
+            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 1, TI);
+            let place = |ctx: &ApiContext| ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
+            let (x, y, w, h) = place(&ctx);
+            let by = if centred { (w / 2, h / 2) } else { (0, 0) };
+            assert_eq!((x, y), (300 - by.0, 250 - by.1), "flags {flags:#x}");
+            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 337 | (261 << 16));
+            let (x, y, ..) = place(&ctx);
+            assert_eq!((x, y), (337 - by.0, 261 - by.1), "flags {flags:#x}, moved");
         }
     }
 

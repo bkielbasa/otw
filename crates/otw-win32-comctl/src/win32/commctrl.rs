@@ -1689,6 +1689,46 @@ fn parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     set(saved);
 }
 
+/// TB_HITTEST's answer for (`x`, `y`) with the buttons' rectangles
+/// and whether each is a separator and hidden: the index of the button
+/// the point is in (a disabled one too); for a separator, the negative
+/// of one more than its index; off the buttons, the negative of two more
+/// than the index of the last button of the row the point is beside (of
+/// the last row, below them all: one more than the count); above the
+/// first row, the count.
+///
+/// Windows Server 2022 and 2025, comctl32 version 5
+/// (`scripts/windows-oracle/tabs917.c`, run 50482346371, kept as
+/// `testdata/tabs917-windows.txt`): two buttons 23 wide, "-3:-3 0:0
+/// 23:1 46:-3" along their row and "-3:-3" below it; a button, a
+/// separator, two buttons "-3:-5 0:0 23:-2 31:2 54:3 77:-5"; two rows of
+/// two "-3:-3 0:0 23:1 46:-3" and "-3:-5 0:2 23:3 46:-5"; no buttons
+/// -1. (Not modelled: a TBSTYLE_FLAT toolbar answers the count in the
+/// row of pixels under its buttons too.)
+fn hit_test(rects: &[Rect], kinds: &[(bool, bool)], x: i32, y: i32) -> i32 {
+    let shown = |i: usize| !kinds[i].1 && !rects[i].is_empty();
+    if let Some(i) = (0..rects.len()).find(|&i| shown(i) && rects[i].contains(x, y)) {
+        return if kinds[i].0 { -(i as i32) - 1 } else { i as i32 };
+    }
+    let count = rects.len() as i32;
+    let Some(first) = (0..rects.len()).find(|&i| shown(i)) else { return -count - 1 };
+    if y < rects[first].top {
+        return count;
+    }
+    // The rows: each starts with the first button shown at a new top.
+    let mut top = rects[first].top;
+    for i in (first + 1..rects.len()).filter(|&i| shown(i)) {
+        if rects[i].top != top {
+            // `i` starts a row: was the point beside the one before it?
+            if y < rects[i].top {
+                return -(i as i32) - 1;
+            }
+            top = rects[i].top;
+        }
+    }
+    -count - 1
+}
+
 /// The button at (`x`, `y`) of the toolbar's client area that can be hot:
 /// not a separator, not hidden (Wine's TOOLBAR_InternalHitTest).
 fn button_at(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Option<usize> {
@@ -2088,6 +2128,13 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 recalc(ctx, memory, hwnd);
             }
             first
+        }
+        // TB_HITTEST(0, POINT*)
+        0x445 => {
+            let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
+            let rects = rects(ctx, hwnd);
+            let kinds: Vec<(bool, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().map(|b| (b.style & BTNS_SEP != 0, b.state & TBSTATE_HIDDEN != 0)).collect());
+            hit_test(&rects, &kinds, x, y) as u32
         }
         // TB_GETITEMRECT(index), TB_GETRECT(command)
         0x41D | 0x433 => {
@@ -4363,5 +4410,86 @@ mod tests {
         // Labels that fit stay on one line: the buttons one line tall.
         toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 0xFFFF | 0xFFFF << 16);
         assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).1, 15 + PAD.1 + 1 + 13);
+    }
+
+    /// #918: TB_HITTEST answers a button's index, a negative for a
+    /// separator and off the buttons, the count above them: every line
+    /// tabs917 printed on Windows (Server 2022 and 2025, comctl32
+    /// version 5, run 50482346371) for ten toolbars, from Windows' own
+    /// TB_GETITEMRECTs. (But the row under a TBSTYLE_FLAT toolbar's
+    /// buttons, where Windows answers the count once more.)
+    #[test]
+    fn tb_hittest_answers_as_windows_does() {
+        const ORACLE: &str = include_str!("testdata/tabs917-windows.txt");
+        // (separator, hidden) of each toolbar's buttons, by its name.
+        let plain = (false, false);
+        let (sep, hidden) = ((true, false), (false, true));
+        let toolbars: [(&str, &[(bool, bool)]); 10] = [
+            ("two buttons", &[plain, plain]),
+            ("two buttons, TBSTYLE_FLAT", &[plain, plain]),
+            ("two buttons, TBSTYLE_LIST", &[plain, plain]),
+            ("a button, a separator 8 wide, two buttons", &[plain, sep, plain, plain]),
+            ("a button, a hidden one, a button", &[plain, hidden, plain]),
+            ("a button, a disabled one, a button", &[plain, plain, plain]),
+            ("a button, one with TBSTATE_WRAP, two buttons", &[plain, plain, plain, plain]),
+            ("separator, button, two separators, button, separator", &[sep, plain, sep, sep, plain, sep]),
+            ("one button", &[plain]),
+            ("no buttons", &[]),
+        ];
+        let mut lines = ORACLE.lines().skip_while(|l| !l.starts_with("  a toolbar 300 x 60")).skip(1).peekable();
+        let mut checked = 0;
+        for (name, kinds) in toolbars {
+            let head = lines.next().unwrap().trim_start();
+            let rest = head.strip_prefix(name).and_then(|r| r.strip_prefix("; TB_GETITEMRECT")).unwrap_or_else(|| panic!("{name}: {head}"));
+            // " 0:0,2..23,24 1:23,2..46,24"; a hidden button's has "(0)".
+            let rects: Vec<Rect> = rest
+                .split_whitespace()
+                .map(|part| {
+                    let numbers: Vec<i32> = part.split_once(':').unwrap().1.trim_end_matches("(0)").split([',', '.']).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect();
+                    Rect::new(numbers[0], numbers[1], numbers[2], numbers[3])
+                })
+                .collect();
+            assert_eq!(rects.len(), kinds.len(), "{name}");
+            while let Some(line) = lines.peek().copied().and_then(|l| l.trim_start().strip_prefix("TB_HITTEST along x at y ")) {
+                lines.next();
+                let (y, windows) = line.split_once(':').unwrap();
+                let y: i32 = y.parse().unwrap();
+                if name.ends_with("TBSTYLE_FLAT") && y == 22 {
+                    continue;
+                }
+                let mut ours = String::new();
+                let mut last = i32::MIN;
+                for x in -3..303 {
+                    let hit = hit_test(&rects, kinds, x, y);
+                    if hit != last {
+                        ours += &format!(" {x}:{hit}");
+                        last = hit;
+                    }
+                }
+                assert_eq!(ours, windows, "{name}, y {y}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 10 * 11 - 1);
+    }
+
+    /// #918: the message itself, as the MIRROR guest sends it (Windows:
+    /// "TB_HITTEST 5 inside button 0: 0; 30 past button 1: -3").
+    #[test]
+    fn tb_hittest_reads_its_point_and_answers_past_the_last_button() {
+        for ptr in [4, 8] {
+            let (ctx, mut memory, hwnd) = labelled_toolbar(ptr, 0);
+            add_buttons(&ctx, &mut memory, hwnd, &[(0, 800, 0, ""), (1, 801, 0, "")]);
+            let (first, second) = (item_rect(&ctx, &mut memory, hwnd, 0), item_rect(&ctx, &mut memory, hwnd, 1));
+            let mut hit = |x: i32, y: i32| {
+                let _ = memory.write_u32(0x2_9000, x as u32);
+                let _ = memory.write_u32(0x2_9004, y as u32);
+                toolbar_proc(&ctx, &mut memory, hwnd, 0x445, 0, 0x2_9000) as i32
+            };
+            assert_eq!(hit(first.left + 5, first.top + 8), 0, "{ptr}");
+            assert_eq!(hit(second.left + 5, second.top + 8), 1, "{ptr}");
+            assert_eq!(hit(second.right + 30, first.top + 8), -3, "{ptr}");
+            assert_eq!(hit(-1, first.top + 8), -3, "{ptr}");
+        }
     }
 }
