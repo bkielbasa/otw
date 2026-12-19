@@ -3917,13 +3917,10 @@ mod tests {
             let dc = gdi658(&ctx, m, "CreateEnhMetaFileA", &[0, 0, rect, 0]);
             draw_picture(&ctx, m, dc, false);
             let emf = gdi658(&ctx, m, "CloseEnhMetaFile", &[dc]);
-            // (Without one, Windows' frame is (0,0,820,608), OTW's
-            // (0,0,817,608), #1039: the METAFILEPICT takes its size either
-            // way.)
+            // Without one, Windows' frame is the bounds in 0.01 mm of a
+            // 271 x 203 mm screen (#1039).
             let expected_frame = frame_of(&ctx, m, emf);
-            if section == 3 {
-                assert_eq!(expected_frame, [0, 0, 847, 635]);
-            }
+            assert_eq!(expected_frame, if section == 3 { [0, 0, 847, 635] } else { [0, 0, 820, 608] });
             user32(&ctx, m, "OpenClipboard", &[0x10]);
             user32(&ctx, m, "EmptyClipboard", &[]);
             assert_eq!(user32(&ctx, m, "SetClipboardData", &[CF_ENHMETAFILE, emf]), emf);

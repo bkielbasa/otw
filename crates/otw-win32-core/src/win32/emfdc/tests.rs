@@ -274,9 +274,11 @@ fn the_header_has_the_bounds_and_a_frame_worked_out_from_them() {
     // Inclusive device pixels; the frame in 0.01 mm, rounded.
     assert_eq!(h.bounds, [10, 20, 109, 69]);
     assert_eq!(h.device, (1920, 1080));
-    assert_eq!(h.millimeters, (508, 285));
+    // 1920 x 1080 at 96 DPI: 508 x 285.75 mm, rounded (#1039).
+    assert_eq!(h.millimeters, (508, 286));
+    assert_eq!(h.micrometers, (508_000, 285_750));
     let mm = |v: i32, mm: i32, px: i32| (v as f64 * mm as f64 * 100.0 / px as f64).round() as i32;
-    assert_eq!(h.frame, [mm(10, 508, 1920), mm(20, 285, 1080), mm(109, 508, 1920), mm(69, 285, 1080)]);
+    assert_eq!(h.frame, [mm(10, 508, 1920), mm(20, 286, 1080), mm(109, 508, 1920), mm(69, 286, 1080)]);
     assert_eq!(h.records, 3);
     assert_eq!(h.handles, 1);
 
@@ -531,7 +533,7 @@ fn a_frame_rounded_from_the_bounds_plays_at_one_to_one() {
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);
     let (device, mm) = ((1441, 839), (508, 296));
-    let mut r = Recorder::new(device, mm, None, Vec::new());
+    let mut r = Recorder::new(device, mm, (508_000, 296_000), None, Vec::new());
     r.bounds = Some([10, 20, 1009, 519]);
     let header = emf::Header::parse(&r.finish()).unwrap();
     assert_eq!(header.frame[..2], [353, 706]);
@@ -962,3 +964,30 @@ fn a_played_metafile_draws_gray_strings_tabbed_text_and_frame_controls() {
     assert!(wrong.is_empty(), "{} pixels differ: {}", wrong.len(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("; "));
 }
 
+
+#[test]
+fn a_frameless_metafiles_header_is_windows() {
+    // caps1032b `frame` (#1039, Windows Server 2025 and 2022): a
+    // 1024 x 768 screen is 271 x 203 mm, 270933 x 203200 micrometres,
+    // and a metafile recorded without a frame gets its bounds in 0.01
+    // mm of those whole millimetres, rounded: all 222 headers.
+    let text = include_str!("../testdata/caps1032b-frame-windows.txt");
+    assert!(text.starts_with("frame screen HORZSIZE 271 VERTSIZE 203 HORZRES 1024 VERTRES 768"));
+    assert_eq!((gdi::screen_mm(1024), gdi::screen_mm(768)), (271, 203));
+    let mut n = 0;
+    for line in text.lines().skip(1) {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let at = |key: &str| f.iter().rposition(|w| *w == key).unwrap() + 1;
+        let nums = |i: usize, k: usize| -> Vec<i32> { f[i..i + k].iter().map(|v| v.parse().unwrap()).collect() };
+        let (bounds, frame) = (nums(at("bounds"), 4), nums(at("frame"), 4));
+        assert_eq!(nums(at("mm"), 2), [271, 203]);
+        assert_eq!(nums(at("um"), 2), [gdi::screen_um(1024) as i32, gdi::screen_um(768) as i32]);
+        let mut r = Recorder::new((1024, 768), (271, 203), (gdi::screen_um(1024), gdi::screen_um(768)), None, Vec::new());
+        r.bounds = Some([bounds[0], bounds[1], bounds[2], bounds[3]]);
+        let header = emf::Header::parse(&r.finish()).unwrap();
+        assert_eq!(header.frame.to_vec(), frame, "{line}");
+        assert_eq!(header.micrometers, (270_933, 203_200));
+        n += 1;
+    }
+    assert_eq!(n, 222);
+}

@@ -2842,6 +2842,18 @@ fn draw_rect_region(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
     gdipen::paint(target, pen, &outline);
 }
 
+/// The screen's size in millimetres for `pixels` at 96 DPI, rounded
+/// (HORZSIZE and VERTSIZE: 1024 x 768 is 271 x 203 on Windows, #1039).
+pub fn screen_mm(pixels: i32) -> i32 {
+    (pixels * 254 + 480) / 960
+}
+
+/// The same in micrometres, cut down (an enhanced metafile's
+/// szlMicrometers: 1024 x 768 is 270933 x 203200 on Windows, #1039).
+pub fn screen_um(pixels: i32) -> u32 {
+    (pixels.max(0) as u32 * 25400) / 96
+}
+
 /// An extended cosmetic pen: always one pixel wide.
 fn cosmetic_ext(pen: &Pen) -> bool {
     pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK != gdipen::PS_GEOMETRIC
@@ -5179,8 +5191,8 @@ pub fn dispatch(
             let value: i32 = match args[1] {
                 0 => 0x400,                // DRIVERVERSION
                 2 => 1,                    // TECHNOLOGY: DT_RASDISPLAY
-                4 => screen_w * 254 / 960, // HORZSIZE (mm)
-                6 => screen_h * 254 / 960, // VERTSIZE
+                4 => screen_mm(screen_w), // HORZSIZE (mm)
+                6 => screen_mm(screen_h), // VERTSIZE
                 8 => screen_w,
                 10 => screen_h,
                 // BITSPIXEL: the display's 32 (#268), or a monochrome

@@ -371,7 +371,7 @@ fn reference(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32) -> (i32, 
         }
     }
     let (w, h) = ctx.shared.borrow().gui.screen;
-    (w, h, w * 254 / 960, h * 254 / 960)
+    (w, h, super::gdi::screen_mm(w), super::gdi::screen_mm(h))
 }
 
 /// MulDiv: `a * b / c` rounded half away from zero.

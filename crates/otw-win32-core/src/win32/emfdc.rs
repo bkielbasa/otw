@@ -63,7 +63,7 @@ const DC_BRUSH_OBJECT: u32 = 1;
 const DC_PEN_OBJECT: u32 = 2;
 
 impl Recorder {
-    fn new(device: (i32, i32), millimeters: (i32, i32), frame: Option<RectL>, description: Vec<u16>) -> Recorder {
+    fn new(device: (i32, i32), millimeters: (i32, i32), micrometers: (u32, u32), frame: Option<RectL>, description: Vec<u16>) -> Recorder {
         Recorder {
             header: emf::Header {
                 bounds: emf::EMPTY,
@@ -78,7 +78,7 @@ impl Recorder {
                 millimeters,
                 pixel_format: (0, 0),
                 opengl: 0,
-                micrometers: (millimeters.0 as u32 * 1000, millimeters.1 as u32 * 1000),
+                micrometers,
             },
             frame_given: frame.is_some(),
             in_use: 1,
@@ -157,8 +157,9 @@ impl Recorder {
         let h = &mut self.header;
         h.bounds = self.bounds.unwrap_or(emf::EMPTY);
         if !self.frame_given {
-            // The frame is the bounds in 0.01 mm of the reference device,
-            // rounded (as Windows writes it).
+            // The frame is the bounds in 0.01 mm of the reference device
+            // (its whole millimetres), rounded: all 222 headers of the
+            // caps1032b `frame` round (#1039).
             let scale = |v: i32, mm: i32, px: i32| (v as f64 * mm as f64 * 100.0 / px.max(1) as f64).round() as i32;
             let (b, mm, dev) = (h.bounds, h.millimeters, h.device);
             h.frame = [scale(b[0], mm.0, dev.0), scale(b[1], mm.1, dev.1), scale(b[2], mm.0, dev.0), scale(b[3], mm.1, dev.1)];
@@ -290,9 +291,9 @@ pub fn is_recording(ctx: &ApiContext, hdc: u32) -> bool {
 
 /// The reference device: the screen, in pixels and millimetres (as
 /// GetDeviceCaps gives them).
-fn reference_device(ctx: &ApiContext) -> ((i32, i32), (i32, i32)) {
+fn reference_device(ctx: &ApiContext) -> ((i32, i32), (i32, i32), (u32, u32)) {
     let (w, h) = ctx.shared.borrow().gui.screen;
-    ((w, h), (w * 254 / 960, h * 254 / 960))
+    ((w, h), (gdi::screen_mm(w), gdi::screen_mm(h)), (gdi::screen_um(w), gdi::screen_um(h)))
 }
 
 /// A logical rectangle in the DC's device pixels, its corners in order.
@@ -1535,8 +1536,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 Vec::new()
             };
-            let (device, mm) = reference_device(ctx);
-            let mut rec = Recorder::new(device, mm, frame, description);
+            let (device, mm, um) = reference_device(ctx);
+            let mut rec = Recorder::new(device, mm, um, frame, description);
             rec.file = file;
             let mut shared = ctx.shared.borrow_mut();
             let hdc = shared.gdi.new_dc(gdi::DcTarget::Info);
