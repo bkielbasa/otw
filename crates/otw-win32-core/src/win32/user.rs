@@ -16660,8 +16660,17 @@ mod tests {
             }
             all
         };
+        // SetForegroundWindow follows the foreground rules, and there is
+        // one foreground for every test of the binary: a process another
+        // test runs and that has it would make the call a refusal (the
+        // button flashes, nothing is sent), now and then in a full run
+        // (#1025). This test's process is one the kernel knows and has
+        // the foreground while it holds the turn, as the user had picked
+        // its window.
+        let _turn = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for name in ["SetActiveWindow", "SetForegroundWindow", "SetFocus"] {
-            let ctx = ApiContext::default();
+            let ctx = own_process();
+            crate::win32::foreground::set_by_user(ctx.shared.borrow().pid, a);
             let mut program = order_program(&ctx, FRAME_WINDOW);
             {
                 // B on show, behind A.
@@ -16675,6 +16684,7 @@ mod tests {
             program.seen.clear();
             dispatch(&ctx, &mut program, &ImportName::ByName(name.into()), &[b], 0).unwrap();
             assert_eq!(program.seen, [], "{name} again");
+            end_process(&ctx);
         }
         // In front already (SetWindowPos(HWND_TOP, SWP_NOACTIVATE) before
         // SetFocus(B's child) on Windows): no WM_WINDOWPOSCHANGED.
