@@ -1664,30 +1664,29 @@ fn items_between_letters_are_windows_plain_and_merged() {
     assert_eq!(ours.len(), map.len(), "{map:?}");
 }
 
-/// #1002: fMergeNeutralItems with no SCRIPT_STATE merges punctuation and
-/// digits into the letters' item where Windows does (run 50509428693,
-/// items979.c's `m1002` lines: every three of 16 characters, with no
-/// SCRIPT_CONTROL and with the flag and no state; those without U+0301).
+/// #1002 and #1012: fMergeNeutralItems merges punctuation and digits into
+/// the letters' item where Windows does, with no SCRIPT_STATE and within
+/// each level with one; and a mark makes the run of its character an
+/// item apart as on Windows (run 50509428693, items979.c's `m1002` lines:
+/// every three of 16 characters, U+0301 among them, with no
+/// SCRIPT_CONTROL, with the flag and no state, and with the flag and a
+/// state of level 0, each item's level too).
 #[test]
-fn neutral_items_merge_without_a_state_as_on_windows() {
+fn neutral_items_merge_and_marks_as_on_windows() {
     let mut wrong = Vec::new();
     let mut checked = 0;
-    let mut map: std::collections::BTreeMap<u32, u16> = [(5, LATIN), (2, PUNCTUATION), (3, PUNCTUATION2), (4, NUMERIC), (88, SYMBOL), (24, HEBREW), (26, ARABIC)].into_iter().collect();
+    let mut map: std::collections::BTreeMap<u32, u16> = [(5, LATIN), (2, PUNCTUATION), (3, PUNCTUATION2), (4, NUMERIC), (88, SYMBOL), (24, HEBREW), (26, ARABIC), (27, ARABIC_NUMERIC), (73, DIACRITICAL)].into_iter().collect();
     for line in include_str!("testdata/merge1002-windows.txt").lines() {
         // "m1002 0061 002e 05d0 plain 0:5 1:2 2:24 merge 0:5 2:24 state 0:5:0 2:24:1"
         let Some(rest) = line.strip_prefix("m1002 ") else { continue };
         let (codes, rest) = rest.split_once(" plain ").unwrap();
         let (plain, rest) = rest.split_once(" merge ").unwrap();
-        let (merge, _with_state) = rest.split_once(" state ").unwrap();
-        // (The lines with U+0301 and the state column differ in other
-        // ways, #1012.)
-        if codes.contains("0301") {
-            continue;
-        }
+        let (merge, with_state) = rest.split_once(" state ").unwrap();
         let text: Vec<u16> = codes.split(' ').map(|c| u16::from_str_radix(c, 16).unwrap()).collect();
         let runs = [
             ("plain", plain, Controls::default()),
             ("merge", merge, Controls { control: Some(1 << 24), state: None }),
+            ("state", with_state, Controls { control: Some(1 << 24), state: Some(0) }),
         ];
         for (name, windows, controls) in runs {
             let items: Vec<Vec<u32>> = windows.split(' ').map(|item| item.split(':').map(|v| v.parse().unwrap()).collect()).collect();
@@ -1704,7 +1703,7 @@ fn neutral_items_merge_without_a_state_as_on_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(checked, 2 * 3375);
+    assert_eq!(checked, 3 * 4096);
 }
 
 /// The marked item's own script (#889): its SCRIPT_PROPERTIES are those
