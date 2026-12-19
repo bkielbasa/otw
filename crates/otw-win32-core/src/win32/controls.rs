@@ -11838,7 +11838,7 @@ mod tests {
         ] {
             let ctx = with_dialog_procs();
             let mut program = Program::default();
-            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80 | DS_SETFONT, extended, font));
+            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x8000_0080 | DS_SETFONT, extended, font));
             let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
             assert_ne!(w.font, 0, "{font:?}: the button was given a font");
             // 6 x 13 base units: 7, 7, 50, 14 dialog units.
@@ -11857,7 +11857,7 @@ mod tests {
     fn a_dialog_without_a_font_is_laid_out_in_the_system_fonts_units() {
         let ctx = with_dialog_procs();
         let mut program = Program::default();
-        let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80, false, None));
+        let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x8000_0080, false, None));
         let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
         // 7, 7, 50, 14 dialog units at 8 x 16.
         assert_eq!((w.x, w.y, w.width, w.height), (14, 14, 100, 28));

@@ -114,6 +114,13 @@ impl GuestMemory for Logged<'_> {
                 return Some(result);
             }
             WM_SIZE => self.lines.push(format!("{me}: WM_SIZE {wparam}: {} x {}", lparam & 0xFFFF, lparam >> 16)),
+            // (#953: CREATESTRUCT's style and ex style, and the window's.)
+            WM_NCCREATE => {
+                let mut given = |at: u32| self.memory.read_u32(lparam + at).unwrap_or(0);
+                let (style, ex_style) = (given(32), given(44));
+                let (now, now_ex) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (full_style(w), w.ex_style));
+                self.lines.push(format!("WM_NCCREATE: given {style:08x} ex {ex_style:08x}, the window's {now:08x} ex {now_ex:08x}"));
+            }
             _ => {}
         }
         Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
@@ -316,4 +323,63 @@ fn the_move_size_loop_tells_the_window_it_lost_the_mouse() {
     assert_eq!(ctx.shared.borrow().gui.capture, A);
     assert!(windows_after("  (SetCapture(A)) WM_SYSCOMMAND SC_MOVE sent to the window, then typed: Right, Enter:").iter().any(|line| line.contains("then: window 100 100 500 400") && line.ends_with("GetCapture A")));
     assert!(program.lines.iter().all(|line| !line.contains("WM_CAPTURECHANGED")), "{:?}", program.lines);
+}
+
+/// #953: the styles CreateWindowEx adds, as user940.c's "the styles"
+/// lines say for each style and ex style it made a window with: what
+/// WM_NCCREATE's CREATESTRUCT says and the window has then, what it has
+/// once made, and what SetWindowLong(GWL_STYLE, then GWL_EXSTYLE) of
+/// what it was made with leaves. (Not its client area: OTW's frames
+/// are thinner than Windows 11's.)
+#[test]
+fn create_window_adds_styles_as_windows_does() {
+    let ctx = context(0x00CF_0000);
+    ctx.shared.borrow_mut().gui.classes.push(crate::win32::GuestClass { name: "Logged".into(), wndproc: PROC, ..Default::default() });
+    let mut program = program(&ctx);
+    let names = |text: &str| -> u32 {
+        text.split(" | ").map(|name| match name.trim() {
+            "0" => 0,
+            "WS_BORDER" => WS_BORDER,
+            "WS_DLGFRAME" => WS_DLGFRAME,
+            "WS_CAPTION" => WS_CAPTION,
+            "WS_THICKFRAME" => WS_THICKFRAME,
+            "WS_SYSMENU" => 0x0008_0000,
+            "WS_MINIMIZEBOX" => 0x0002_0000,
+            "WS_CLIPCHILDREN" => 0x0200_0000,
+            "WS_VSCROLL" => WS_VSCROLL,
+            "WS_OVERLAPPEDWINDOW" => 0x00CF_0000,
+            "WS_POPUP" => WS_POPUP,
+            "WS_CHILD" => WS_CHILD,
+            "WS_EX_DLGMODALFRAME" => WS_EX_DLGMODALFRAME,
+            "WS_EX_TOOLWINDOW" => 0x80,
+            "WS_EX_CLIENTEDGE" => WS_EX_CLIENTEDGE,
+            "WS_EX_STATICEDGE" => 0x0002_0000,
+            "WS_EX_WINDOWEDGE" => WS_EX_WINDOWEDGE,
+            "WS_EX_APPWINDOW" => 0x0004_0000,
+            other => panic!("{other}"),
+        }).fold(0, |all, bit| all | bit)
+    };
+    let mut lines = ORACLE.lines().skip_while(|line| !line.starts_with("the styles CreateWindowEx adds")).skip(1).take_while(|line| line.starts_with(' ')).peekable();
+    let mut checked = 0;
+    while let Some(heading) = lines.next() {
+        let (style, ex_style) = heading.trim().trim_end_matches(':').rsplit_once(", ").unwrap();
+        let (style, ex_style) = (names(style), names(ex_style));
+        let windows: Vec<&str> = std::iter::from_fn(|| lines.next_if(|line| line.starts_with("   "))).collect();
+        program.lines.clear();
+        let params = CreateParams { class: "Logged".into(), style, ex_style, x: 50, y: 50, width: 200, height: 150, parent: if style & WS_CHILD != 0 { TOP } else { 0 }, ..Default::default() };
+        let hwnd = create_window(&ctx, &mut program, params);
+        let made = ctx.shared.borrow().gui.window(hwnd).map(|w| (full_style(w), w.ex_style)).unwrap();
+        call(&mut program, "SetWindowLongA", &[hwnd, (-16i32) as u32, style]);
+        call(&mut program, "SetWindowLongA", &[hwnd, (-20i32) as u32, ex_style]);
+        let set = ctx.shared.borrow().gui.window(hwnd).map(|w| (full_style(w), w.ex_style)).unwrap();
+        let nccreate = windows.iter().find(|line| line.trim().starts_with("WM_NCCREATE")).unwrap().trim();
+        assert_eq!(program.lines.iter().find(|line| line.starts_with("WM_NCCREATE")).map(String::as_str), Some(nccreate), "{heading}");
+        let made_line = windows.iter().find(|line| line.trim().starts_with("made: ")).unwrap().trim();
+        assert!(made_line.starts_with(&format!("made: {:08x} ex {:08x},", made.0, made.1)), "{heading}: {made_line}");
+        let set_line = windows.iter().find(|line| line.trim().starts_with("SetWindowLong: ")).unwrap().trim();
+        assert_eq!(set_line, format!("SetWindowLong: {:08x} ex {:08x}", set.0, set.1), "{heading}");
+        destroy_window(&ctx, &mut program, hwnd);
+        checked += 1;
+    }
+    assert_eq!(checked, 58);
 }

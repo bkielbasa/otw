@@ -3852,6 +3852,34 @@ pub fn full_style(window: &GuestWindow) -> u32 {
         | if window.minimized { WS_MINIMIZE } else { 0 }
 }
 
+/// WS_EX_WINDOWEDGE as CreateWindowEx and SetWindowLong(GWL_EXSTYLE)
+/// put it (#953, scripts/windows-oracle/user940.c, run 50496517569):
+/// there exactly when the style has WS_DLGFRAME or WS_THICKFRAME or the
+/// ex style WS_EX_DLGMODALFRAME, whatever was asked; CreateWindowEx's
+/// CREATESTRUCT says it already in HCBT_CREATEWND.
+pub fn with_window_edge(style: u32, ex_style: u32) -> u32 {
+    if style & (WS_DLGFRAME | WS_THICKFRAME) != 0 || ex_style & WS_EX_DLGMODALFRAME != 0 {
+        ex_style | WS_EX_WINDOWEDGE
+    } else {
+        ex_style & !WS_EX_WINDOWEDGE
+    }
+}
+
+/// The styles CreateWindowEx gives a window before WM_NCCREATE (#953,
+/// run 50496517569): one neither WS_POPUP nor WS_CHILD gets WS_CAPTION
+/// and WS_CLIPSIBLINGS, and with its caption WS_EX_WINDOWEDGE (style 0
+/// is 04c00000, ex style 100); a WS_POPUP one (WS_CHILD | WS_POPUP too)
+/// WS_CLIPSIBLINGS; a child nothing.
+pub fn made_styles(style: u32, ex_style: u32) -> (u32, u32) {
+    if style & WS_POPUP != 0 {
+        (style | WS_CLIPSIBLINGS, ex_style)
+    } else if style & WS_CHILD == 0 {
+        (style | WS_CAPTION | WS_CLIPSIBLINGS, ex_style | WS_EX_WINDOWEDGE)
+    } else {
+        (style, ex_style)
+    }
+}
+
 /// WM_CANCELMODE.
 pub const WM_CANCELMODE: u32 = 0x001F;
 
@@ -3894,11 +3922,18 @@ pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inde
             if window.minimized {
                 new |= WS_MINIMIZE;
             }
+            // (A top-level window keeps WS_CLIPSIBLINGS, a WS_POPUP
+            // one too with WS_CHILD, #953.)
+            if new & WS_CHILD == 0 || new & WS_POPUP != 0 {
+                new |= WS_CLIPSIBLINGS;
+            }
             window.style = new & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
             window.visible = new & WS_VISIBLE != 0;
             window.disabled = new & WS_DISABLED != 0;
         } else {
             new = (new & !WS_EX_TOPMOST) | (window.ex_style & WS_EX_TOPMOST);
+            // (WS_EX_WINDOWEDGE as the style says, #953.)
+            new = with_window_edge(window.style, new);
             window.ex_style = new;
         }
         window.nc_dirty = true;
@@ -3954,6 +3989,7 @@ pub fn create_window(
     // (After SetProcessDefaultLayout(LAYOUT_RTL) a window made with no
     // parent or owner is mirrored, #811.)
     let ex_style = rtl::with_process_layout(ex_style, parent, &class, ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default());
+    let ex_style = with_window_edge(style, ex_style);
     let (class_record, screen) = {
         let shared = ctx.shared.borrow();
         (find_class(&shared.gui, &class).cloned(), shared.gui.screen)
@@ -4188,6 +4224,11 @@ pub fn create_window(
     if memory.stopping() {
         free_scratch(ctx, cs);
         return 0;
+    }
+    // The styles it has from WM_NCCREATE on, CREATESTRUCT still saying
+    // what was asked (#953).
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        (window.style, window.ex_style) = made_styles(window.style, window.ex_style);
     }
 
     // Its size, held between its track sizes: WM_GETMINMAXINFO is the
@@ -17032,14 +17073,15 @@ mod tests {
     fn set_window_long_gives_back_the_style_get_window_long_gave() {
         // Qt reads the style, sets or clears WS_DISABLED and writes it back;
         // the value SetWindowLong returns has WS_VISIBLE and WS_DISABLED as
-        // GetWindowLong has them.
+        // GetWindowLong has them. (A top-level window keeps
+        // WS_CLIPSIBLINGS, which CreateWindowEx gave it: #953.)
         let ctx = ApiContext::default();
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);
-        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, style: 0x00CF_0000, visible: true, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, style: 0x04CF_0000, visible: true, ..Default::default() });
         let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
-        assert_eq!(call("GetWindowLongA", &[0x10, (-16i32) as u32]), 0x10CF_0000);
-        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x10CF_0000);
-        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]), 0x18CF_0000);
+        assert_eq!(call("GetWindowLongA", &[0x10, (-16i32) as u32]), 0x14CF_0000);
+        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x14CF_0000);
+        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]), 0x1CCF_0000);
         assert_eq!(call("IsWindowEnabled", &[0x10]), 1);
     }
 
@@ -17092,22 +17134,24 @@ mod tests {
             let ctx = ApiContext::default();
             ctx.shared.borrow_mut().x64 = ptr_size == 8;
             let mut program = StyleProgram { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), added: 0x4 };
-            ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, style: 0x00CF_0000, visible: true, wndproc: PROGRAM_PROC, ..Default::default() });
+            ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, style: 0x04CF_0000, visible: true, wndproc: PROGRAM_PROC, ..Default::default() });
             let call = |program: &mut StyleProgram, name: &str, args: &[u32]| dispatch(&ctx, program, &ImportName::ByName(name.into()), args, 0).unwrap().value;
-            assert_eq!(call(&mut program, "SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x10CF_0000, "{ptr_size}");
-            assert_eq!(program.seen, vec![(WM_STYLECHANGING, -16, 0x10CF_0000, 0x18CF_0000), (WM_STYLECHANGED, -16, 0x10CF_0000, 0x18CF_0004)], "{ptr_size}");
-            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-16i32) as u32]), 0x18CF_0004, "{ptr_size}: what the window left");
+            assert_eq!(call(&mut program, "SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x14CF_0000, "{ptr_size}");
+            // (WS_CLIPSIBLINGS kept on a top-level window, #953.)
+            assert_eq!(program.seen, vec![(WM_STYLECHANGING, -16, 0x14CF_0000, 0x18CF_0000), (WM_STYLECHANGED, -16, 0x14CF_0000, 0x1CCF_0004)], "{ptr_size}");
+            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-16i32) as u32]), 0x1CCF_0004, "{ptr_size}: what the window left");
             assert_eq!(call(&mut program, "IsWindowEnabled", &[0x10]), 0);
             program.seen.clear();
             ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().ex_style = 0x8;
             assert_eq!(call(&mut program, "SetWindowLongA", &[0x10, (-20i32) as u32, 0x200]), 0x8, "{ptr_size}");
-            assert_eq!(program.seen, vec![(WM_STYLECHANGING, -20, 0x8, 0x200), (WM_STYLECHANGED, -20, 0x8, 0x208)], "{ptr_size}: WS_EX_TOPMOST stays");
-            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-20i32) as u32]), 0x208);
+            // (WS_EX_WINDOWEDGE for its WS_THICKFRAME, #953.)
+            assert_eq!(program.seen, vec![(WM_STYLECHANGING, -20, 0x8, 0x200), (WM_STYLECHANGED, -20, 0x8, 0x308)], "{ptr_size}: WS_EX_TOPMOST stays");
+            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-20i32) as u32]), 0x308);
             // Minimized: WS_MINIMIZE kept.
             ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().minimized = true;
             program.added = 0;
             call(&mut program, "SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]);
-            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-16i32) as u32]), 0x30CF_0000, "{ptr_size}");
+            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-16i32) as u32]), 0x34CF_0000, "{ptr_size}");
             // No such window: 0, nothing sent.
             program.seen.clear();
             assert_eq!(call(&mut program, "SetWindowLongA", &[0x99, (-16i32) as u32, 0]), 0);
