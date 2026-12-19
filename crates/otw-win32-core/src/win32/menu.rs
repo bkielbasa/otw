@@ -1232,7 +1232,10 @@ fn open_bar_item(
                 tracker,
                 item.submenu,
                 left,
-                rect.bottom + 1,
+                // (At the item's bottom: Windows opens the popup of an
+                // item at 8 31 40 50 at 8,50, and of one in a third
+                // row at 8 69 74 88 at 8,88; #923, run 50468784227.)
+                rect.bottom,
                 index,
                 Some(*rect),
             );
@@ -2348,10 +2351,10 @@ pub fn dispatch(
             // The client area changed: same as SWP_FRAMECHANGED.
             user::set_window_pos(
                 ctx,
+                let frame = user::nc_insets(window);
                 memory,
                 args[0],
                 0,
-                let frame = user::nc_insets(window);
                 0,
                 0,
                 0,
@@ -3112,14 +3115,11 @@ mod tracking {
         let (ctx, ..) = narrow(false);
         let (walk, places, _) = walk_bar(ctx, 'v' as u32, &[]);
         assert_eq!(walk[0], (vec![VIEW], 704, VIEW, 0x80));
-        assert_eq!((places[0][0].0, places[0][0].2), (120 + 4, top + 2 * 19 + 1));
+        assert_eq!((places[0][0].0, places[0][0].2), (120 + 4, top + 2 * 19));
         // A mirrored window's rows run from its right.
         let (ctx, one_row, width) = narrow(true);
         let shared = ctx.shared.borrow();
         let rects = bar_rects(&shared, 0x10);
-        assert_eq!(rects[0].right, 120 + width - 4, "File at the right");
-        assert_eq!(rects[1].right, rects[0].left);
-        assert_eq!(rects[2], Rect::sized(120 + width - 4 - one_row[2].width(), top + 19, one_row[2].width(), 19), "View under File");
     /// #922: MenuItemFromPoint is the item whose rectangle holds the
     /// point. Every run Windows printed (Server 2022 and 2025; a menu
     /// bar of three rows in run 50468784227, an open popup with a
@@ -3215,6 +3215,9 @@ mod tracking {
         assert_eq!(item_from_point(&shared, 0x10, 0x12345, 310, 210), -1, "no menu");
     }
 
+        assert_eq!(rects[0].right, 120 + width - 4, "File at the right");
+        assert_eq!(rects[1].right, rects[0].left);
+        assert_eq!(rects[2], Rect::sized(120 + width - 4 - one_row[2].width(), top + 19, one_row[2].width(), 19), "View under File");
     }
 
     /// The ring itself; a window with no system menu goes round its
