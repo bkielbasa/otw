@@ -4,33 +4,71 @@
 //! GetGlyphOutline(GGO_BITMAP), and how dark each is with standard
 //! smoothing (ANTIALIASED_QUALITY, GGO_GRAY4_BITMAP).
 //!
-//! The TrueType rules, as measured on Windows:
+//! The TrueType rules (Microsoft's "Digitizing Letterform Designs",
+//! scan conversion rules 1 to 6, and the SCANTYPE instruction:
+//! learn.microsoft.com/typography/opentype/spec/ttch01 and
+//! tt_instructions), with what they leave open as measured on Windows:
 //!
-//! - A pixel is on when its centre is inside the outline or on it.
+//! - A pixel is on when its centre is inside the outline or on it. "On
+//!   it" is decided where a contour crosses the pixel centres' scan
+//!   line: ink starts at the first centre at or after a crossing that
+//!   goes up, and ends at the last one at or before a crossing that
+//!   goes down. A contour with its ink on its right (clockwise, as
+//!   TrueType's outer ones) so keeps the centres on its edges; one with
+//!   its ink on its left (a mirrored component's) loses them, the
+//!   stretch ending before it starts.
+//! - A flat stretch on the scan line counts by the turns into and out
+//!   of it: its two ends cross where the contour turns right there (the
+//!   stretch borders ink above or below it, of a clockwise contour),
+//!   and neither does where it turns left. A flat stretch inside a way
+//!   up crosses at its left end, inside a way down at its right end. A
+//!   peak without a flat stretch crosses twice, at the same place.
+//! - The point between two control points is their middle with the
+//!   half 64th rounded up, in the units being scanned.
+//! - A curve is cut where it turns back (its highest, lowest, leftmost
+//!   and rightmost points), and the new points are whole 64ths, each so
+//!   far along from the one before it, to the nearest: a curve's peak is
+//!   a whole 64th. Between those the curve is followed exactly. A centre
+//!   exactly on a curve is on the side of the curve's chord (inside
+//!   where the curve bulges out of the ink, outside where the ink
+//!   bulges).
 //! - Where the font's programs asked for dropout control (SCANCTRL,
 //!   SCANTYPE; `tthint::Outline::dropout`), a piece of the glyph that
 //!   passes between two neighbouring pixel centres without covering
-//!   either still turns one of them on: the left (or lower) one (rules 0
-//!   and 1), or the one nearer its middle (the "smart" rules 4 and 5;
-//!   the left or lower one of two as near). The rows are swept first,
-//!   then the columns (for thin horizontal pieces).
+//!   either still turns one of them on, unless the other is on already:
+//!   the left (or lower) one (rules 0 and 1), or the one nearer its
+//!   middle (the "smart" rules 4 and 5; the left or lower one of two as
+//!   near). The middle is taken of whole 64ths: a line's crossing to
+//!   the nearest (a half away from the line's start). The rows are
+//!   swept first, left to right, then the columns (for thin horizontal
+//!   pieces), each from its top down.
 //! - Rules 1 and 5 leave out stubs: the piece must go on both ways, that
 //!   is, the outline crosses the other three sides of the square between
 //!   those two centres and the two of the next row (or column) twice,
 //!   above and below. (The top of an H's stem between two columns is a
 //!   stub and stays empty.) A glyph thinner than a pixel, with no centre
 //!   inside its extent, keeps its stubs.
-//! - A font without programs gets rule 0.
+//! - A font without programs gets rule 0; SCANTYPE 2, 3, 6 and 7 are no
+//!   dropout control.
 //! - The bitmap's box is the pixels whose centres are within the
 //!   outline's extent (the first one right of its start where there is
 //!   none): GetGlyphOutline's gmBlackBox and gmptGlyphOrigin. A contour
 //!   of one point (an anchor) is not part of the glyph.
-//! - With standard smoothing the same conversion runs on the outline
-//!   four times as large; a pixel's level is how many of its 16 parts
-//!   are on, and the box is the pixels those parts are in.
+//! - With smoothing the same conversion, dropout rule and all, runs on
+//!   the outline four times as large (two and eight times for
+//!   GGO_GRAY2_BITMAP and GGO_GRAY8_BITMAP); a pixel's level is how many
+//!   of its 16 parts are on, and the box is the pixels those parts are
+//!   in.
 //!
-//! Checked against Windows for the fonts OTW ships:
-//! `ttfont/testdata/fontink-windows.txt` (scripts/windows-oracle/fontink.c).
+//! Checked against Windows for the fonts OTW ships
+//! (`ttfont/testdata/fontink-windows.txt`, scripts/windows-oracle/fontink.c)
+//! and for made-up glyphs that put one thing at a time on a pixel centre
+//! (`ttscan/testdata/ttscan1033-windows.txt`,
+//! scripts/windows-oracle/ttscan1033.py, #1033). Still not Windows': the
+//! whole 64th the smart rules take a curve's crossing for (the nearest
+//! of one going up and the one below of one going down fit all but
+//! Carlito's & at 13 pixels), and a centre exactly on a curve away from
+//! its quarters and its middle (Carlito's @ at 16).
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
@@ -60,176 +98,444 @@ impl Bitmap {
     }
 }
 
-type Point = (f64, f64);
+/// A point in 64ths of a pixel.
+type Point = (i64, i64);
 
-/// A quadratic curve as lines no further than 1/512 pixel from it.
-fn curve(out: &mut Vec<Point>, from: Point, control: Point, to: Point) {
-    let bend = ((from.0 - 2.0 * control.0 + to.0).abs()).max((from.1 - 2.0 * control.1 + to.1).abs());
-    let steps = ((bend * 128.0).sqrt().ceil() as usize).clamp(1, 128);
-    for i in 1..steps {
-        let t = i as f64 / steps as f64;
-        let s = 1.0 - t;
-        out.push((s * s * from.0 + 2.0 * s * t * control.0 + t * t * to.0, s * s * from.1 + 2.0 * s * t * control.1 + t * t * to.1));
-    }
-    out.push(to);
+/// A piece of a contour: a line, or a quadratic curve with its control
+/// point in the middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Segment {
+    Line(Point, Point),
+    Curve(Point, Point, Point),
 }
 
-/// A TrueType contour (26.6 pixels; on and off curve points) as a closed
-/// polygon in pixels: its last point joins its first.
-fn flatten(contour: &[(i32, i32, bool)]) -> Vec<Point> {
-    let n = contour.len();
-    if n < 2 {
-        return Vec::new();
-    }
-    let at = |i: usize| {
-        let p = contour[i % n];
-        ((p.0 as f64 / 64.0, p.1 as f64 / 64.0), p.2)
-    };
-    // From a point on the curve; of a contour without one, from between
-    // its first and last.
-    let (start, begin, count) = match (0..n).find(|&i| contour[i].2) {
-        Some(i) => (at(i).0, i + 1, n - 1),
-        None => {
-            let (a, b) = (at(0).0, at(n - 1).0);
-            (((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), 0, n)
+impl Segment {
+    /// The same with x and y exchanged, for the sweep of the columns.
+    fn turned(self) -> Segment {
+        let t = |p: Point| (p.1, p.0);
+        match self {
+            Segment::Line(a, b) => Segment::Line(t(a), t(b)),
+            Segment::Curve(a, c, b) => Segment::Curve(t(a), t(c), t(b)),
         }
+    }
+}
+
+/// `n / d` to the nearest whole, a half away from zero.
+fn nearest(n: i128, d: i128) -> i64 {
+    let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+    (if n >= 0 { (2 * n + d).div_euclid(2 * d) } else { -((-2 * n + d).div_euclid(2 * d)) }) as i64
+}
+
+/// A curve cut where it turns back (`t` = `n / d` of the way), each new
+/// point a whole 64th: so far along from the one before it, to the
+/// nearest.
+fn cut(from: Point, control: Point, to: Point, n: i64, d: i64) -> [Segment; 2] {
+    let along = |a: i64, b: i64| a + nearest(n as i128 * (b - a) as i128, d as i128);
+    let both = |a: Point, b: Point| (along(a.0, b.0), along(a.1, b.1));
+    let (first, second) = (both(from, control), both(control, to));
+    let middle = both(first, second);
+    [Segment::Curve(from, first, middle), Segment::Curve(middle, second, to)]
+}
+
+/// A curve as pieces that go one way up or down and one way left or
+/// right: cut at its highest or lowest point, then at its leftmost or
+/// rightmost.
+fn monotone(out: &mut Vec<Segment>, from: Point, control: Point, to: Point) {
+    // A control point on the line between the ends: a line.
+    let within = |a: i64, c: i64, b: i64| a.min(b) <= c && c <= a.max(b);
+    if (control.0 - from.0) * (to.1 - from.1) == (control.1 - from.1) * (to.0 - from.0) && within(from.0, control.0, to.0) && within(from.1, control.1, to.1) {
+        out.push(Segment::Line(from, to));
+        return;
+    }
+    let mut pieces = vec![Segment::Curve(from, control, to)];
+    for axis in [1, 0] {
+        let mut next = Vec::with_capacity(pieces.len() + 1);
+        for piece in pieces {
+            let Segment::Curve(a, c, b) = piece else { continue };
+            let of = |p: Point| if axis == 1 { p.1 } else { p.0 };
+            let (bend, lead) = (of(a) - 2 * of(c) + of(b), of(a) - of(c));
+            if bend != 0 && lead * bend.signum() > 0 && lead * bend.signum() < bend.abs() {
+                next.extend(cut(a, c, b, lead, bend));
+            } else {
+                next.push(piece);
+            }
+        }
+        pieces = next;
+    }
+    out.extend(pieces);
+}
+
+/// A contour's lines and curves. The point between two control points
+/// is their middle, a half 64th rounded up.
+fn segments(contour: &[(i32, i32, bool)]) -> Vec<Segment> {
+    let count = contour.len();
+    let point = |i: usize| (contour[i % count].0 as i64, contour[i % count].1 as i64);
+    let middle = |a: Point, b: Point| ((a.0 + b.0 + 1) >> 1, (a.1 + b.1 + 1) >> 1);
+    let mut out = Vec::with_capacity(count + 1);
+    if count < 2 {
+        return out;
+    }
+    let (start, begin, steps) = match contour.iter().position(|p| p.2) {
+        Some(first) => (point(first), first + 1, count - 1),
+        None => (middle(point(0), point(count - 1)), 0, count),
     };
-    let mut out = vec![start];
     let mut pen = start;
     let mut control: Option<Point> = None;
-    for k in 0..count {
-        let (point, on) = at(begin + k);
-        if on {
-            match control.take() {
-                Some(c) => curve(&mut out, pen, c, point),
-                None => out.push(point),
+    for i in 0..steps {
+        let (p, on) = (point(begin + i), contour[(begin + i) % count].2);
+        match (on, control) {
+            (true, Some(c)) => {
+                monotone(&mut out, pen, c, p);
+                control = None;
+                pen = p;
             }
-            pen = point;
-        } else {
-            if let Some(c) = control {
-                let middle = ((c.0 + point.0) / 2.0, (c.1 + point.1) / 2.0);
-                curve(&mut out, pen, c, middle);
-                pen = middle;
+            (true, None) => {
+                out.push(Segment::Line(pen, p));
+                pen = p;
             }
-            control = Some(point);
+            (false, Some(c)) => {
+                let between = middle(c, p);
+                monotone(&mut out, pen, c, between);
+                pen = between;
+                control = Some(p);
+            }
+            (false, None) => control = Some(p),
         }
     }
-    if let Some(c) = control {
-        curve(&mut out, pen, c, start);
-        out.pop();
+    match control {
+        Some(c) => monotone(&mut out, pen, c, start),
+        None => out.push(Segment::Line(pen, start)),
     }
     out
 }
 
-/// A piece of a contour that goes one way along the sweep (up or down):
-/// what crosses each scan line once.
-struct Run {
+/// Where a piece crosses a scan line: `whole + part` 64ths, and the
+/// whole 64th the smart dropout rules take it for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cross {
+    whole: i64,
+    /// 0 to 1 (not 1); 0 only where the crossing is the whole 64th.
+    part: f64,
+    smart: i64,
+}
+
+impl Cross {
+    fn at(whole: i64) -> Cross {
+        Cross { whole, part: 0.0, smart: whole }
+    }
+
+    fn ratio(n: i128, d: i128) -> Cross {
+        let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+        let (whole, rest) = (n.div_euclid(d) as i64, n.rem_euclid(d));
+        let part = if rest == 0 { 0.0 } else { (rest as f64 / d as f64).min(1.0 - f64::EPSILON) };
+        Cross { whole, part, smart: whole }
+    }
+
+    fn before(&self, other: &Cross) -> bool {
+        (self.whole, self.part) < (other.whole, other.part)
+    }
+
+    /// Between two whole 64ths, both counted.
+    fn within(&self, from: i64, to: i64) -> bool {
+        self.whole >= from && (self.whole < to || (self.whole == to && self.part == 0.0))
+    }
+
+    /// The first pixel whose centre is at it or after it, and the one
+    /// after it (`at`: a centre on it counts).
+    fn pixel_after(&self, at: bool) -> i64 {
+        let on_centre = self.part == 0.0 && (self.whole - 32).rem_euclid(64) == 0;
+        (self.whole - 32).div_euclid(64) + if on_centre && at { 0 } else { 1 }
+    }
+
+    /// The last pixel whose centre is at it or before it.
+    fn pixel_before(&self, at: bool) -> i64 {
+        let on_centre = self.part == 0.0 && (self.whole - 32).rem_euclid(64) == 0;
+        (self.whole - 32).div_euclid(64) - if on_centre && !at { 1 } else { 0 }
+    }
+}
+
+/// Which stretch of a curve a piece is: all of it, or the one before or
+/// after the point where it turns back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Whole,
+    First,
+    Second,
+}
+
+/// A stretch of a segment that goes one way: up or down.
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    segment: Segment,
+    part: Part,
     up: bool,
-    low: f64,
-    high: f64,
-    /// Its lines in the contour's order.
-    lines: Vec<(Point, Point)>,
+}
+
+fn pieces(out: &mut Vec<Piece>, segment: Segment) {
+    match segment {
+        Segment::Line(a, b) => {
+            if a.1 != b.1 {
+                out.push(Piece { segment, part: Part::Whole, up: b.1 > a.1 });
+            }
+        }
+        Segment::Curve(a, c, b) => {
+            let (bend, lead) = (a.1 - 2 * c.1 + b.1, a.1 - c.1);
+            if bend != 0 && lead * bend.signum() > 0 && lead * bend.signum() < bend.abs() {
+                out.push(Piece { segment, part: Part::First, up: bend < 0 });
+                out.push(Piece { segment, part: Part::Second, up: bend > 0 });
+            } else if a.1 != b.1 {
+                out.push(Piece { segment, part: Part::Whole, up: b.1 > a.1 });
+            }
+        }
+    }
+}
+
+impl Piece {
+    /// The x where it starts (None: where its curve turns back).
+    fn start(&self) -> Option<i64> {
+        match (self.segment, self.part) {
+            (Segment::Line(a, _), _) | (Segment::Curve(a, _, _), Part::Whole | Part::First) => Some(a.0),
+            _ => None,
+        }
+    }
+
+    fn end(&self) -> Option<i64> {
+        match (self.segment, self.part) {
+            (Segment::Line(_, b), _) | (Segment::Curve(_, _, b), Part::Whole | Part::Second) => Some(b.0),
+            _ => None,
+        }
+    }
+
+    /// Where it crosses the scan line `y`, its ends counted.
+    fn cross(&self, y: i64) -> Option<Cross> {
+        match self.segment {
+            Segment::Line(a, b) => {
+                if y < a.1.min(b.1) || y > a.1.max(b.1) {
+                    return None;
+                }
+                let (run, rise) = ((b.0 - a.0) as i128, (b.1 - a.1) as i128);
+                let mut cross = Cross::ratio(a.0 as i128 * rise + (y - a.1) as i128 * run, rise);
+                cross.smart = a.0 + nearest(run * (y - a.1) as i128, rise);
+                Some(cross)
+            }
+            Segment::Curve(a, c, b) => self.cross_curve(a, c, b, y),
+        }
+    }
+
+    fn cross_curve(&self, a: Point, c: Point, b: Point, y: i64) -> Option<Cross> {
+        let between = |p: i64, q: i64| y >= p.min(q) && y <= p.max(q);
+        let (bend, lead) = (a.1 - 2 * c.1 + b.1, a.1 - c.1);
+        // y(t) = a.1 - 2 lead t + bend t^2; the roots are
+        // (lead -+ sqrt(under)) / bend.
+        let under = lead as i128 * lead as i128 - bend as i128 * (a.1 - y) as i128;
+        let reached = match self.part {
+            Part::Whole => between(a.1, b.1),
+            Part::First => under >= 0 && if self.up { y >= a.1 } else { y <= a.1 },
+            Part::Second => under >= 0 && if self.up { y <= b.1 } else { y >= b.1 },
+        };
+        if !reached {
+            return None;
+        }
+        if y == a.1 && self.part != Part::Second {
+            return Some(Cross::at(a.0));
+        }
+        if y == b.1 && self.part != Part::First {
+            return Some(Cross::at(b.0));
+        }
+        let (bend_x, lead_x) = ((a.0 - 2 * c.0 + b.0) as i128, 2 * (c.0 - a.0) as i128);
+        // x(t) for t = n / d, where that is a ratio.
+        let exact = |n: i128, d: i128| Cross::ratio(a.0 as i128 * d * d + lead_x * n * d + bend_x * n * n, d * d);
+        let under = under.max(0);
+        let mut cross = if bend == 0 {
+            exact((a.1 - y) as i128, 2 * lead as i128)
+        } else {
+            // The later root is the one after the turn; of a piece
+            // without one, the root on its side of the turn.
+            let later = match self.part {
+                Part::First => false,
+                Part::Second => true,
+                Part::Whole => lead * bend.signum() <= 0,
+            };
+            let sign = if later == (bend > 0) { 1 } else { -1 };
+            let mut root = (under as f64).sqrt() as i128;
+            while root * root > under {
+                root -= 1;
+            }
+            while (root + 1) * (root + 1) <= under {
+                root += 1;
+            }
+            if root * root == under {
+                exact(lead as i128 + sign * root, bend as i128)
+            } else {
+                let t = (lead as f64 + sign as f64 * (under as f64).sqrt()) / bend as f64;
+                let x = (bend_x as f64 * t + lead_x as f64) * t + a.0 as f64;
+                let whole = x.floor();
+                Cross { whole: whole as i64, part: (x - whole).min(1.0 - f64::EPSILON), smart: 0 }
+            }
+        };
+        // A pixel centre exactly on the curve is on the side of the
+        // curve's chord: the curve is taken a hair towards it.
+        if cross.part == 0.0 && (cross.whole - 32).rem_euclid(64) == 0 {
+            let turn = bend_x * (c.1 - a.1) as i128 - bend as i128 * (c.0 - a.0) as i128;
+            if turn != 0 {
+                if (turn > 0) == self.up {
+                    cross.part = f64::MIN_POSITIVE;
+                } else {
+                    cross.whole -= 1;
+                    cross.part = 1.0 - f64::EPSILON;
+                }
+            }
+        }
+        // The smart rules' whole 64th: the nearest of a piece going up,
+        // the one below of a piece going down.
+        cross.smart = cross.whole + i64::from(self.up && cross.part >= 0.5);
+        Some(cross)
+    }
+}
+
+/// A stretch of a contour that goes one way, up or down: one crossing
+/// of every scan line it reaches.
+struct Run {
+    /// Ink starts at its crossing (it ends at the others').
+    on: bool,
+    pieces: Vec<Piece>,
+    /// The scan lines of its first and last points, where those do not
+    /// count (the contour turns away from the ink there).
+    not_first: Option<i64>,
+    not_last: Option<i64>,
+    low: i64,
+    high: i64,
 }
 
 impl Run {
-    /// Where the run crosses the scan line at `y`. Of two lines that meet
-    /// there the later is taken: past a flat piece between them.
-    fn cross(&self, y: f64) -> Option<f64> {
-        if y < self.low || y > self.high {
+    fn cross(&self, y: i64) -> Option<Cross> {
+        if y < self.low || y > self.high || self.not_first == Some(y) || self.not_last == Some(y) {
             return None;
         }
-        let (a, b) = self.lines.iter().rev().find(|(a, b)| a.1.min(b.1) <= y && y <= a.1.max(b.1))?;
-        Some(if a.1 == y {
-            a.0
-        } else if b.1 == y {
-            b.0
-        } else {
-            a.0 + (y - a.1) * (b.0 - a.0) / (b.1 - a.1)
-        })
+        // With a flat stretch inside it, the end on the ink's side.
+        let mut found: Option<Cross> = None;
+        for piece in &self.pieces {
+            let Some(cross) = piece.cross(y) else { continue };
+            found = match found {
+                Some(have) if cross.before(&have) != self.on => Some(have),
+                _ => Some(cross),
+            };
+        }
+        found
     }
 }
 
-/// The runs of closed polygons, swept along y.
-fn runs(polygons: &[Vec<Point>]) -> Vec<Run> {
+/// The runs of the contours. `turned`: the contours have x and y
+/// exchanged (the columns' sweep), which mirrors them.
+fn runs(contours: &[Vec<Segment>], turned: bool) -> Vec<Run> {
     let mut out: Vec<Run> = Vec::new();
-    for polygon in polygons {
-        let n = polygon.len();
-        // The lines that are not flat.
-        let lines: Vec<(Point, Point)> = (0..n).map(|i| (polygon[i], polygon[(i + 1) % n])).filter(|(a, b)| a.1 != b.1).collect();
-        let up = |line: &(Point, Point)| line.1 .1 > line.0 .1;
-        // From a line that turns.
-        let Some(first) = (0..lines.len()).find(|&i| up(&lines[i]) != up(&lines[(i + lines.len() - 1) % lines.len()])) else { continue };
-        for k in 0..lines.len() {
-            let line = lines[(first + k) % lines.len()];
-            let (low, high) = (line.0 .1.min(line.1 .1), line.0 .1.max(line.1 .1));
-            // (A contour's first line starts a run of its own.)
-            match out.last_mut().filter(|run| k != 0 && run.up == up(&line)) {
-                Some(run) => {
-                    run.low = run.low.min(low);
-                    run.high = run.high.max(high);
-                    run.lines.push(line);
+    for contour in contours {
+        let mut all = Vec::new();
+        for &segment in contour {
+            pieces(&mut all, if turned { segment.turned() } else { segment });
+        }
+        let count = all.len();
+        let Some(first) = (0..count).find(|&i| all[i].up != all[(i + count - 1) % count].up) else { continue };
+        let begin = out.len();
+        for k in 0..count {
+            let piece = all[(first + k) % count];
+            let (y0, y1) = match piece.segment {
+                Segment::Line(a, b) => (a.1.min(b.1), a.1.max(b.1)),
+                Segment::Curve(a, c, b) => (a.1.min(b.1).min(c.1), a.1.max(b.1).max(c.1)),
+            };
+            match out.last_mut() {
+                Some(run) if k != 0 && run.pieces.last().is_some_and(|p: &Piece| p.up == piece.up) => {
+                    run.low = run.low.min(y0);
+                    run.high = run.high.max(y1);
+                    run.pieces.push(piece);
                 }
-                None => out.push(Run { up: up(&line), low, high, lines: vec![line] }),
+                _ => out.push(Run { on: piece.up != turned, pieces: vec![piece], not_first: None, not_last: None, low: y0, high: y1 }),
             }
+        }
+        // Where two runs meet over a flat stretch, its two ends count
+        // when the contour turns right there (the stretch borders the
+        // ink of a contour with its ink on the right), and neither does
+        // when it turns left. A peak without a flat stretch counts
+        // twice.
+        let made = out.len() - begin;
+        for i in 0..made {
+            let (a, b) = (begin + i, begin + (i + 1) % made);
+            let (last, next) = (*out[a].pieces.last().unwrap(), out[b].pieces[0]);
+            let (Some(from), Some(to)) = (last.end(), next.start()) else { continue };
+            if from == to || ((to > from) == last.up) != turned {
+                continue;
+            }
+            let end_y = |piece: &Piece, start: bool| match piece.segment {
+                Segment::Line(p, q) => if start { p.1 } else { q.1 },
+                Segment::Curve(p, _, q) => if start { p.1 } else { q.1 },
+            };
+            out[a].not_last = Some(end_y(&last, false));
+            out[b].not_first = Some(end_y(&next, true));
         }
     }
     out
 }
 
-/// A stretch of a scan line inside the outline: from `from` to `to`.
+/// A stretch of ink along a scan line: from where a contour turns it
+/// on to where one turns it off.
 struct Span {
-    from: f64,
-    to: f64,
+    on: Cross,
+    off: Cross,
 }
 
-/// The stretches of the scan line at `y`: the runs going up and the
-/// runs going down that cross it, each kind in order, taken in pairs.
-fn spans(runs: &[Run], y: f64) -> Vec<Span> {
-    let (mut ups, mut downs) = (Vec::new(), Vec::new());
+/// The stretches of a scan line: the crossings that turn ink on, in
+/// order, each with the one that turns it off.
+fn spans(runs: &[Run], y: i64) -> Vec<Span> {
+    let (mut ons, mut offs): (Vec<Cross>, Vec<Cross>) = (Vec::new(), Vec::new());
     for run in runs {
-        if let Some(x) = run.cross(y) {
-            if run.up { &mut ups } else { &mut downs }.push(x);
+        if let Some(cross) = run.cross(y) {
+            if run.on { ons.push(cross) } else { offs.push(cross) }
         }
     }
-    let by_place = |a: &f64, b: &f64| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal);
-    ups.sort_by(by_place);
-    downs.sort_by(by_place);
-    ups.iter().zip(&downs).map(|(l, r)| Span { from: l.min(*r), to: l.max(*r) }).collect()
+    let order = |a: &Cross, b: &Cross| (a.whole, a.part).partial_cmp(&(b.whole, b.part)).unwrap_or(core::cmp::Ordering::Equal);
+    ons.sort_by(order);
+    offs.sort_by(order);
+    ons.into_iter().zip(offs).map(|(on, off)| Span { on, off }).collect()
 }
 
-/// How often the outline crosses the scan line at `at` between `from`
-/// and `to`.
-fn crossings(runs: &[Run], at: f64, from: f64, to: f64) -> usize {
-    runs.iter().filter_map(|run| run.cross(at)).filter(|x| (from..=to).contains(x)).count()
+/// How many runs cross the scan line `at` between `from` and `to`.
+fn crossings(runs: &[Run], at: i64, from: i64, to: i64) -> usize {
+    runs.iter().filter(|run| run.cross(at).is_some_and(|x| x.within(from, to))).count()
 }
 
-/// The pixels (by their index along the scan line) whose centres a
-/// stretch covers: first and last; none when the first is past the last.
+/// The pixels a stretch covers, first and last: those with their
+/// centres in it, or on its ends. (A stretch that ends before it
+/// starts, as a contour with its ink on the left makes, keeps the
+/// centres strictly between.)
 fn covered(span: &Span) -> (i64, i64) {
-    ((span.from - 0.5).ceil() as i64, (span.to - 0.5).floor() as i64)
+    if span.off.before(&span.on) {
+        (span.off.pixel_after(false), span.on.pixel_before(false))
+    } else {
+        (span.on.pixel_after(true), span.off.pixel_before(true))
+    }
 }
 
-/// The pixel a stretch that covers no centre turns on under the dropout
-/// rule `mode`, of the two it lies between (returned after it: the upper
-/// and the lower); none for a stub the rule leaves out, or a stretch
-/// that is not between neighbours. `runs` are those of this sweep,
-/// `across` those of the other; `thin`: no centre is inside the glyph's
-/// extent this way.
-fn dropout(mode: u8, span: &Span, runs: &[Run], across: &[Run], y: f64, thin: bool) -> Option<(i64, i64, i64)> {
+/// The pixel a stretch turns on by a dropout rule: `(pixel, the one
+/// after the stretch, the one before it)`. None when it covers a centre,
+/// spans more than the gap between two, or is a stub the rule leaves
+/// out. `across`: the runs of the other sweep.
+fn dropout(mode: u8, span: &Span, runs: &[Run], across: &[Run], y: i64, thin: bool) -> Option<(i64, i64, i64)> {
     let (first, last) = covered(span);
     if first != last + 1 {
         return None;
     }
     if mode & 1 != 0 && !thin {
-        // The square to the next scan line, each way: its far side and
-        // its two sides along the sweep.
-        let (a, b) = (last as f64 + 0.5, first as f64 + 0.5);
-        let goes_on = |far: f64, low: f64| crossings(runs, far, a, b) + crossings(across, a, low, low + 1.0) + crossings(across, b, low, low + 1.0) >= 2;
-        if !goes_on(y + 1.0, y) || !goes_on(y - 1.0, y - 1.0) {
+        // The two centres it passes between, and whether the outline
+        // goes on past the square between them and the next line's two.
+        let (a, b) = (64 * last + 32, 64 * first + 32);
+        let goes_on = |far: i64, low: i64| crossings(runs, far, a, b) + crossings(across, a, low, low + 64) + crossings(across, b, low, low + 64) >= 2;
+        if !goes_on(y + 64, y) || !goes_on(y - 64, y - 64) {
             return None;
         }
     }
-    let pixel = if mode & 4 != 0 { ((span.from + span.to) / 2.0 - 1.0).ceil() as i64 } else { last };
+    // The smart rules: the centre nearer the middle of the stretch, its
+    // two ends as whole 64ths; the one before of two as near.
+    let pixel = if mode & 4 != 0 && span.on.smart + span.off.smart > 128 * first { first } else { last };
     Some((pixel, first, last))
 }
 
@@ -257,13 +563,12 @@ pub fn scan(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>) -> Option<Bitm
         return None;
     }
     let mut bitmap = Bitmap { left, top, width, height, bits: vec![false; width * height] };
-    let polygons: Vec<Vec<Point>> = contours.iter().filter(|c| c.len() > 1).map(|c| flatten(c)).collect();
-    let rows = runs(&polygons);
-    let turned: Vec<Vec<Point>> = polygons.iter().map(|p| p.iter().map(|&(x, y)| (y, x)).collect()).collect();
-    let columns = runs(&turned);
+    let outline: Vec<Vec<Segment>> = contours.iter().filter(|c| c.len() > 1).map(|c| segments(c)).collect();
+    let rows = runs(&outline, false);
+    let columns = runs(&outline, true);
     let index = |column: i64, row: i64| (column >= left as i64 && column < right as i64 && row >= bottom as i64 && row < top as i64).then(|| (top as i64 - 1 - row) as usize * width + (column - left as i64) as usize);
     for row in bottom as i64..top as i64 {
-        let y = row as f64 + 0.5;
+        let y = 64 * row + 32;
         let stretches = spans(&rows, y);
         for span in &stretches {
             let (first, last) = covered(span);
@@ -291,11 +596,12 @@ pub fn scan(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>) -> Option<Bitm
             }
         }
     }
-    // The columns, for what passes between two rows' centres.
+    // The columns, for what passes between two rows' centres: each from
+    // its top down.
     if let Some(mode) = rule {
         for column in left as i64..right as i64 {
-            let x = column as f64 + 0.5;
-            for span in &spans(&columns, x) {
+            let x = 64 * column + 32;
+            for span in spans(&columns, x).iter().rev() {
                 let Some((mut pixel, first, last)) = dropout(mode, span, &columns, &rows, x, thin_y) else { continue };
                 if pixel < bottom as i64 {
                     pixel = first;
@@ -386,6 +692,9 @@ pub fn smooth(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>, parts: i32) 
 }
 
 #[cfg(test)]
+mod windows_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -412,6 +721,52 @@ mod tests {
         assert_eq!(rows(&bitmap), ["#", "#"]);
         assert_eq!(bitmap.pixels().collect::<Vec<_>>(), [(1, -2), (1, -1)]);
         assert_eq!(scan(&[], None), None);
+    }
+
+    #[test]
+    fn a_contour_with_its_ink_on_the_left_loses_the_centres_on_its_edges() {
+        // Edges through the centres of pixels 0 and 2, both ways.
+        assert_eq!(rows(&scan(&[square(32, 32, 160, 160)], None).unwrap()), ["###", "###", "###"]);
+        let turned: Vec<(i32, i32, bool)> = square(32, 32, 160, 160).into_iter().rev().collect();
+        assert_eq!(rows(&scan(&[turned], None).unwrap()), ["...", ".#.", "..."]);
+    }
+
+    #[test]
+    fn a_flat_stretch_on_a_scan_line_counts_where_the_contour_turns_right() {
+        // A step whose tread runs along row 1's centres from 1.5 to 3.5
+        // pixels: the ink is below it, the tread's pixels are on.
+        let step = vec![(0, 0, true), (0, 160, true), (96, 160, true), (96, 96, true), (224, 96, true), (224, 0, true)];
+        assert_eq!(rows(&scan(&[step.clone()], None).unwrap()), ["##..", "####", "####"]);
+        // The other way round, the tread and the edges on centres are
+        // out.
+        let turned: Vec<(i32, i32, bool)> = step.into_iter().rev().collect();
+        assert_eq!(rows(&scan(&[turned], None).unwrap()), ["....", "#...", "###."]);
+        // A peak on a centre is on with nothing else of its row.
+        let peak = vec![(0, 0, true), (96, 96, true), (192, 0, true)];
+        assert_eq!(rows(&scan(&[peak], None).unwrap()), [".#.", "###"]);
+    }
+
+    #[test]
+    fn the_point_between_two_control_points_is_rounded_up() {
+        let contour = [(0, 0, true), (1, 10, false), (2, 21, false), (30, 30, true)];
+        assert_eq!(segments(&contour)[..2], [Segment::Curve((0, 0), (1, 10), (2, 16)), Segment::Curve((2, 16), (2, 21), (30, 30))]);
+        let contour = [(0, 0, true), (-1, -10, false), (-2, -21, false), (-30, -30, true)];
+        assert_eq!(segments(&contour)[..2], [Segment::Curve((0, 0), (-1, -10), (-1, -15)), Segment::Curve((-1, -15), (-2, -21), (-30, -30))]);
+    }
+
+    #[test]
+    fn a_curves_peak_is_a_whole_64th() {
+        // The curve's top is at 96.5 64ths, above row 1's centre line
+        // (96) by half a 64th; cut there, the peak is at 96, on the
+        // centre of pixel 1.
+        let arc = vec![(0, 0, true), (96, 193, false), (192, 0, true)];
+        assert_eq!(segments(&arc)[..2], [Segment::Curve((0, 0), (48, 97), (96, 96)), Segment::Curve((96, 96), (144, 96), (192, 0))]);
+        assert_eq!(rows(&scan(&[arc], None).unwrap()), ["...", ".#.", "###"]);
+        // From 95.5 it goes to 95: under the centre.
+        let arc = vec![(0, 0, true), (96, 191, false), (192, 0, true)];
+        assert_eq!(rows(&scan(&[arc], None).unwrap()), ["...", "...", "###"]);
+        // A control point on the line between the ends: a line.
+        assert_eq!(segments(&[(0, 0, true), (10, 10, false), (30, 30, true)])[0], Segment::Line((0, 0), (30, 30)));
     }
 
     #[test]
@@ -449,6 +804,10 @@ mod tests {
         let right = || square(70, 0, 90, 192);
         assert_eq!(with(right(), Some(0)), [".#...", ".#...", ".#...", ".....", "#####"]);
         assert_eq!(with(right(), Some(4)), ["..#..", "..#..", "..#..", ".....", "#####"]);
+        // As near both (40 and 88 64ths, about 64): the left one; a 64th
+        // further right, the right one.
+        assert_eq!(with(square(40, 0, 88, 192), Some(4)), [".#...", ".#...", ".#...", ".....", "#####"]);
+        assert_eq!(with(square(41, 0, 88, 192), Some(4)), ["..#..", "..#..", "..#..", ".....", "#####"]);
     }
 
     #[test]

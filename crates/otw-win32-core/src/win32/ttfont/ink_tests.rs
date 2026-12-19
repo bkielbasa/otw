@@ -24,8 +24,9 @@
 //! smoothing (#966).
 //!
 //! OTW's interpreter leaves every measured outline where Windows' does
-//! (#966); some pixels still differ, by the scan conversion: each test
-//! holds how many glyphs differ, so that none is lost and a gain is seen.
+//! (#966), and the scan conversion turns on Windows' pixels but for two
+//! glyphs (#1033): each test holds how many glyphs differ, so that none
+//! is lost and a gain is seen.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -281,7 +282,9 @@ fn bitmaps_are_windows() {
             }
         }
     }
-    tally.holds(3 * 3 * 94, 27);
+    // (Carlito's & at 13 pixels: a stretch between two curves turns on
+    // the lower pixel of a column on Windows, #1033.)
+    tally.holds(3 * 3 * 94, 1);
 }
 
 /// GetGlyphOutline(GGO_GRAY4_BITMAP) in a font with standard smoothing:
@@ -302,9 +305,9 @@ fn smoothed_levels_are_windows() {
             }
         }
     }
-    // (Most of them by one level of a pixel or two: the outlines are
-    // Windows', the scan conversion is not yet.)
-    tally.holds(3 * 3 * 94, 65);
+    // (Carlito's @ at 16 pixels, by one level of one pixel: a part's
+    // centre exactly on a curve a third of the way along it, #1033.)
+    tally.holds(3 * 3 * 94, 1);
 }
 
 /// TextOut: the first and the last column a line's ink is in, without
@@ -377,9 +380,7 @@ fn smoothed_pixels_are_windows() {
             .collect();
         tally.add(ours == windows, || format!("U+{code:04X}\n  {}\n  Windows {}", ours.join("/"), windows.join("/")));
     }
-    // (Those whose levels differ as in `smoothed_levels_are_windows`: a
-    // level up or down of a pixel or two.)
-    tally.holds(94, 7);
+    tally.holds(94, 0);
 }
 
 /// The darkness of each level of sixteen (#966).
@@ -440,7 +441,5 @@ fn selawik_is_drawn_at_the_whole_em() {
             _ => {}
         }
     }
-    // (The outlines are all Windows'; 14 bitmaps still differ by a pixel
-    // or two of a curve, the scan conversion's: as `bitmaps_are_windows`.)
-    hold(&[(&outlines, 6 * 94, 0), (&bitmaps, 6 * 94, 14)]);
+    hold(&[(&outlines, 6 * 94, 0), (&bitmaps, 6 * 94, 0)]);
 }
