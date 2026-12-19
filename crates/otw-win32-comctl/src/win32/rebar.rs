@@ -120,6 +120,8 @@ const POST_TEXT: i32 = 4;
 const POST_CHILD: i32 = 4;
 /// The chevron's width (Wine's CHEVRON_WIDTH).
 const CHEVRON_WIDTH: i32 = 10;
+/// How wide the chevron is where it is placed and hit (Windows').
+const CHEVRON_PLACE: i32 = 12;
 /// How far the bar is moved down from the top without CCS_NODIVIDER
 /// (Wine's REBAR_DIVIDER).
 const DIVIDER: i32 = 2;
@@ -1079,8 +1081,14 @@ fn parts(rebar: &Rebar, placed: &Placed) -> Parts {
         };
         let mut chevron = None;
         if band.child != 0 && band.style & RBBS_USECHEVRON != 0 && child.width() < band.ideal {
-            child.right -= CHEVRON_WIDTH;
-            chevron = Some(Rect::new(child.right, child.top, child.right + CHEVRON_WIDTH, child.bottom));
+            // The band's last 12 columns, its whole height: Windows
+            // Server 2022 and 2025's band 0..150 has its chevron 138..150
+            // (RB_HITTEST, RBN_CHEVRONPUSHED's rc 138 0 150 24), mirrored
+            // or not (the MIRROR guest's "leftovers", run 50497192720,
+            // #845).
+            let c = Rect::new(r.right - CHEVRON_PLACE, r.top, r.right, r.bottom);
+            child.right = child.right.min(c.left);
+            chevron = Some(c);
         }
         Parts { gripper, image, text, child, chevron }
     } else {
@@ -3367,14 +3375,16 @@ mod tests {
         assert_eq!(hit(&mut p, 12, 10), (RBHT_CAPTION, 0, 0));
         assert_eq!(hit(&mut p, label + 10, 10), (RBHT_CLIENT, 0, 0), "past the header");
         assert_eq!(hit(&mut p, 350, 12), (RBHT_CLIENT, 1, 1));
-        // The child from 309 to 398, 10 less for the chevron.
+        // The child from 309 to 398, cut at the chevron: the band's last
+        // 12 columns, its whole height (Windows').
         assert_eq!(hit(&mut p, 392, 12), (RBHT_CHEVRON, 1, 1));
+        assert_eq!(hit(&mut p, 399, 1), (RBHT_CHEVRON, 1, 1));
         assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.width)), Some((309, 388 - 309)));
         assert_eq!(hit(&mut p, 500, 10), (RBHT_NOWHERE, -1, -1), "outside");
         assert_eq!(hit(&mut p, 10, 27), (RBHT_NOWHERE, -1, -1), "below the bar's 24 pixels");
         mouse(&ctx, &mut p, hwnd, WM_LBUTTONDOWN, (392, 12));
         assert_eq!(p.seen.last(), Some(&(RBN_CHEVRONPUSHED, 1)));
-        assert_eq!(p.chevron, Some(Rect::new(388, 2, 398, 22)));
+        assert_eq!(p.chevron, Some(Rect::new(388, 0, 400, 24)));
         // Wide enough for its ideal size: no chevron.
         with_rebar(&ctx, hwnd, |r| r.bands[1].ideal = 50);
         rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);

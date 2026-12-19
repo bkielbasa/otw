@@ -91,6 +91,19 @@ pub struct ImageList {
     pub overlays: [i16; 4],
 }
 
+/// `ILC_MIRROR`: the list's images are drawn unreflected on a mirrored
+/// DC.
+pub const ILC_MIRROR: u32 = 0x2000;
+
+/// An image turned round left to right.
+pub fn reflected(image: &IconImage) -> IconImage {
+    let mut pixels = image.pixels.clone();
+    for row in pixels.chunks_mut(image.width.max(1) as usize) {
+        row.reverse();
+    }
+    IconImage { pixels, ..image.clone() }
+}
+
 /// `CLR_NONE`.
 pub const CLR_NONE: u32 = 0xFFFF_FFFF;
 
@@ -2616,6 +2629,33 @@ pub fn status_parts(ctx: &ApiContext, hwnd: u32) -> Vec<(Rect, Vec<u16>)> {
         .collect()
 }
 
+/// A status bar's WM_NCHITTEST at the screen point `lparam` (x and y,
+/// 16 bits each) on its size grip: HTBOTTOMRIGHT along its last 17
+/// columns, its whole height; in a mirrored bar HTBOTTOMLEFT along the
+/// 18 at the screen's left. The window it is in need not be sizable.
+/// None elsewhere and without SBARS_SIZEGRIP (Windows Server 2022 and
+/// 2025, comctl32 5, a bar 404 wide: 387..403 and, mirrored, 0..17 of
+/// the screen; the MIRROR guest's "leftovers", run 50497192720, #845).
+pub fn status_grip_hit(gui: &crate::win32::GuiState, hwnd: u32, lparam: u32) -> Option<u32> {
+    const HTBOTTOMLEFT: u32 = 16;
+    const HTBOTTOMRIGHT: u32 = 17;
+    const WS_EX_LAYOUTRTL: u32 = 0x0040_0000;
+    let window = gui.window(hwnd)?;
+    if window.style & SBARS_SIZEGRIP == 0 {
+        return None;
+    }
+    let rect = user::window_screen_rect(gui, hwnd);
+    let (x, y) = (i32::from(lparam as u16 as i16), i32::from((lparam >> 16) as u16 as i16));
+    if y < rect.top || y >= rect.bottom || x < rect.left || x >= rect.right {
+        return None;
+    }
+    if window.ex_style & WS_EX_LAYOUTRTL != 0 {
+        (x - rect.left < 18).then_some(HTBOTTOMLEFT)
+    } else {
+        (rect.right - x <= 17).then_some(HTBOTTOMRIGHT)
+    }
+}
+
 pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     // Its tooltip (SBT_TOOLTIPS, #729).
     if let Some(answer) = crate::win32::tooltips::status_message(ctx, memory, hwnd, msg, wparam, lparam) {
@@ -2657,6 +2697,11 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             paint_status(ctx, memory, hwnd);
             0
         }
+        // WM_NCHITTEST: the size grip.
+        0x0084 => match status_grip_hit(&ctx.shared.borrow().gui, hwnd, lparam) {
+            Some(code) => code,
+            None => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        },
         0x0014 => 1,
         // WM_SETFONT (#885): the bar keeps the font (DefWindowProc), is
         // as high as it needs and draws its text in it.
@@ -2930,8 +2975,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "ImageList_Draw" | "ImageList_DrawEx" => {
             // Draw(list, index, dc, x, y, style), DrawEx(list, index, dc, x, y, dx, dy, bk, fg, style)
-            let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| l.images.get(args[1] as usize).cloned());
-            let Some(image) = image else { return ok(0) };
+            let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| Some((l.images.get(args[1] as usize).cloned()?, l.flags)));
+            let Some((mut image, flags)) = image else { return ok(0) };
+            // ILC_MIRROR: the images are drawn as they are on a mirrored
+            // DC, not reflected (comctl32 5 on Windows Server 2022 and
+            // 2025; ILD_MIRROR there changes nothing: the MIRROR guest's
+            // "leftovers", run 50496433591, #845).
+            if flags & ILC_MIRROR != 0 && ctx.shared.borrow().gdi.dcs.get(&args[2]).is_some_and(|dc| dc.attrs.mirrored()) {
+                image = reflected(&image);
+            }
             let size = if name == "ImageList_DrawEx" { Some((args[5] as i32, args[6] as i32)) } else { None };
             draw_image(ctx, memory, args[2], args[3] as i32, args[4] as i32, &image, size, false);
             ok(1)
@@ -3047,6 +3099,72 @@ mod tests {
             let surface = shared.gdi.bitmap_surface(colour).expect("the colour bitmap");
             assert_eq!((surface.width, surface.height), (32, 32), "{ptr}-byte pointers");
         }
+    }
+
+    /// #845, the MIRROR guest's "leftovers" (run 50496433591, comctl32
+    /// 5): an image list made with ILC_MIRROR draws its images as they
+    /// are on a mirrored DC (RGBK at 186..189 of a DC 200 wide), one
+    /// without it reflected (KBGR); ILD_MIRROR changes neither.
+    #[test]
+    fn an_ilc_mirror_lists_images_are_not_reflected_on_a_mirrored_dc() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let gdi = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value
+        };
+        let dc = gdi(&mut memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(&mut memory, "CreateBitmap", &[200, 60, 1, 32, 0]);
+        gdi(&mut memory, "SelectObject", &[dc, bitmap]);
+        let (r, g, b, k) = (0xFF_0000, 0x00_FF00, 0x00_00FF, 0);
+        for (flags, ild, mirrored, want) in [
+            (0x20u32, 0u32, false, [r, g, b, k]),
+            (0x20, 0, true, [k, b, g, r]),
+            (0x20, 0x2000, true, [k, b, g, r]),
+            (0x20 | ILC_MIRROR, 0, false, [r, g, b, k]),
+            (0x20 | ILC_MIRROR, 0, true, [r, g, b, k]),
+            (0x20 | ILC_MIRROR, 0x2000, true, [r, g, b, k]),
+        ] {
+            let list = dispatch(&ctx, &mut memory, "ImageList_Create", &[4, 1, flags, 1, 1]).unwrap().value;
+            ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list).unwrap().push(vec![IconImage { width: 4, height: 1, pixels: vec![Some(r), Some(g), Some(b), Some(k)] }]);
+            gdi(&mut memory, "PatBlt", &[dc, 0, 0, 200, 60, 0x00FF_0062]);
+            gdi(&mut memory, "SetLayout", &[dc, u32::from(mirrored)]);
+            assert_eq!(dispatch(&ctx, &mut memory, "ImageList_Draw", &[list, 0, dc, 10, 50, ild]).unwrap().value, 1);
+            let x = if mirrored { 186 } else { 10 };
+            let shared = ctx.shared.borrow();
+            let surface = shared.gdi.bitmap_surface(bitmap).unwrap();
+            let got: Vec<u32> = (x..x + 4).map(|x| surface.get(x, 50).unwrap() & 0xFF_FFFF).collect();
+            assert_eq!(got, want, "flags {flags:x}, ILD {ild:x}, mirrored {mirrored}");
+        }
+    }
+
+    /// #845, the MIRROR guest's "leftovers" (run 50497192720, comctl32
+    /// 5): a status bar 404 wide with SBARS_SIZEGRIP answers
+    /// WM_NCHITTEST with HTBOTTOMRIGHT along its last 17 columns, top to
+    /// bottom; a mirrored one with HTBOTTOMLEFT along the screen's first
+    /// 18; one without the style nothing of its own.
+    #[test]
+    fn a_status_bars_size_grip_is_at_its_screen_corner() {
+        let mut gui = crate::win32::GuiState::default();
+        let at = |x: i32, y: i32| (x as u32 & 0xFFFF) | ((y as u32) << 16);
+        for (hwnd, style, ex_style) in [(0x1010u32, SBARS_SIZEGRIP, 0u32), (0x1020, SBARS_SIZEGRIP, 0x0040_0000), (0x1030, 0, 0)] {
+            gui.windows.push(crate::win32::GuestWindow { hwnd, style, ex_style, x: 108, y: 400, width: 404, height: 22, visible: true, ..Default::default() });
+        }
+        let sweep = |gui: &crate::win32::GuiState, hwnd: u32, y: i32| -> Vec<(i32, Option<u32>)> {
+            let mut changes = Vec::new();
+            for x in 0..404 {
+                let hit = status_grip_hit(gui, hwnd, at(108 + x, y));
+                if changes.last().map(|&(_, h)| h) != Some(hit) {
+                    changes.push((x, hit));
+                }
+            }
+            changes
+        };
+        for y in [421, 410, 400] {
+            assert_eq!(sweep(&gui, 0x1010, y), [(0, None), (387, Some(17))], "row {y}");
+            assert_eq!(sweep(&gui, 0x1020, y), [(0, Some(16)), (18, None)], "row {y}");
+            assert_eq!(sweep(&gui, 0x1030, y), [(0, None)]);
+        }
+        assert_eq!(status_grip_hit(&gui, 0x1010, at(500, 422)), None, "below it");
     }
 
     #[test]
