@@ -71,14 +71,14 @@ fn direct3d_runs_the_programs_that_draw_with_it() {
     assert!(cargo.contains("otw-vm"), "{cargo}");
     let real: Vec<&str> = real.lines().collect();
     assert!(real.contains(&"firefox_start") && real.contains(&"vlc_play"), "{real:?}");
-    assert!(!real.contains(&"notepadpp_setup"), "{real:?}");
+    assert!(!real.contains(&"notepadpp_unicode"), "{real:?}");
 }
 
 #[test]
 fn a_test_file_runs_itself() {
-    // A real-program test of the table that is still there (#893 replaces
-    // them with unit tests, file by file): it runs itself. A test that is
-    // not one of them runs no real-program test.
+    // A real-program test of the table (the eight pre-release checks,
+    // #893) runs itself. A test that is not one of them runs no
+    // real-program test.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let table = std::fs::read_to_string(root.join("tests/real-test-dlls.tsv")).unwrap();
     let left = table.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split('\t').next()).find(|name| root.join(format!("tests/{name}.rs")).is_file());

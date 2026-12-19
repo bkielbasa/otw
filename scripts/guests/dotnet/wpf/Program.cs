@@ -1,4 +1,5 @@
-// A .NET 8 WPF program for OTW's tests (#58): a window (code, no XAML)
+// A .NET 8 WPF program to run on OTW by hand (#58; no test runs it since
+// #893, `scripts/build-dotnet-guests.sh wpf` builds it): a window (code, no XAML)
 // with a text block, a red rectangle, a blue ellipse, a green polygon and
 // a button that counts its clicks and a text box. Escape closes it. With
 // a file named on the command line it writes there what happened

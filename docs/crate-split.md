@@ -18,6 +18,11 @@ Everything below can be rerun:
 - `scripts/test-dlls.sh` runs every real-program (`#[ignore]`) test with
   `OTW_TRACE_API=1` and counts, per test, the calls into each DLL.
 
+The real-program tests counted here are the 34 of 2026-12-12. Since #893
+eight of them remain, as the pre-release check (`make test-release`);
+[section 4](#4-which-tests-load-which-dlls) has today's table, and the
+"of 34" figures below are of that day.
+
 ## Summary
 
 | | |
@@ -286,16 +291,64 @@ come later, but needs each leaf to list its names, which `match`-based
 
 ### Real-program tests
 
-Recorded from real runs: `scripts/test-dlls.sh` on mini2 (2026-12-12,
-20 min for all 34 `#[ignore]` tests in 28 files, three at a time, each
-under `timeout 15m`) with `OTW_TRACE_API=1`, which logs every call into
-the subsystem as `api DLL!Name`, COM methods and GetProcAddress thunks
-resolved to their (pseudo-)DLL. Tests that start the `otw-vm` binary
-(Firefox's browser, updater and tasks, VLC) send its stderr to a log in
-`target/tmp`; those logs were counted the same way. The trace slows the
-programs down, so many tests ran out of their own time limits: what is
-counted is what they called until then (Firefox's start: 1.4 million
-calls to 816 functions; Firefox 32-bit: 4.5 million to 961).
+Eight test files run a real program today (nine `#[ignore]` tests): the
+pre-release check, `make test-release` (#893). Everything else a real
+program needed is held by unit tests of OTW's code alone, which a change
+selects by crate. The table below is `tests/real-test-dlls.tsv`, which
+`scripts/affected-tests.py` reads to say which of the eight a change can
+affect:
+
+| Test file | Tests | Leaf crates its program calls | From (`tests/real-test-dlls.tsv`) |
+|---|---:|---|---|
+| `dotnet_ilspy` | 1 | com, crypto, dwrite, gdiplus, net | not traced (ILSpy 9.1, a real .NET 8 WPF program, #58): WIC (in otw-win32-gdiplus) for its bitmaps, DirectWrite for its text, BCrypt for its single-instance mutex name, urlmon for its pack URIs, COM/OLE by its runtime |
+| `dotnet_winforms` | 1 | com, comctl, dwrite, gdiplus, shell | not traced (a .NET 8 WinForms program, #171): GDI+ for drawing, comctl32 for its ListView and ImageList, shell32 icons, COM/OLE, DirectWrite by its runtime |
+| `firefox32_start` | 1 | audio, crypto, d3dcompiler, dwrite, gfx3d, net, shell | audio 1/1, crypto 30/3, d3dcompiler 14/1, dwrite 5249/64, gfx3d 2740/148, net 26067/40, shell 2/2 |
+| `firefox_setup` | 1 | com, dwrite, net, shell | com 57/42, dwrite 8/2, net 224/33, shell 105/16 |
+| `firefox_start` | 1 | audio, com, crypto, dwrite, gfx3d, net, shell | audio 1/1, com 6/3, crypto 30/3, dwrite 10417/74, gfx3d 6423/11, net 14430/40, shell 32/9 |
+| `libreoffice_setup` | 1 | dwrite, gdiplus, msi, net, shell | msiexec not traced (LibreOffice 26.8.3's MSI through the built-in msiexec, #482: Windows Installer's engine and its cabinet unpacking); soffice.exe/soffice.bin to the Start Center: dwrite 1145/41, gdiplus 1/1, net 6/3, shell 4/2 |
+| `notepadpp_unicode` | 1 | comctl, shell | not traced (#706): Notepad++'s installer and editor use the common controls and shell links, and the common item dialogs (shell) |
+| `vlc_play` | 2 | audio, com, crypto, gfx3d, net, shell | audio 2606564/8, com 4/2, crypto 1030/1, gfx3d 35869/53, net 18/3, shell 126/9 |
+
+`dotnet_ilspy`, `dotnet_winforms` and `notepadpp_unicode` were never
+traced (their rows are written by hand from what the programs use);
+`libreoffice_setup`'s is traced for LibreOffice itself, by hand for
+msiexec. `scripts/test-dlls.sh` rewrites the rows of the tests it traces.
+
+Turned around, with the leaf crates' own dependencies as `cargo metadata`
+gives them (a change to dwrite rebuilds comctl, which uses it; net ->
+crypto -> msi; d3dcompiler -> gfx3d):
+
+| A change in | Rebuilds (leaves) | Pre-release tests it can affect | of |
+|---|---|---|---:|
+| d3dcompiler | d3dcompiler, gfx3d | `firefox32_start`, `firefox_start`, `vlc_play` | 3 of 8 |
+| gfx3d | gfx3d | `firefox32_start`, `firefox_start`, `vlc_play` | 3 of 8 |
+| dwrite | comctl, dwrite | `dotnet_ilspy`, `dotnet_winforms`, `firefox32_start`, `firefox_setup`, `firefox_start`, `libreoffice_setup`, `notepadpp_unicode` | 7 of 8 |
+| gdiplus | gdiplus | `dotnet_ilspy`, `dotnet_winforms`, `libreoffice_setup` | 3 of 8 |
+| audio | audio | `firefox32_start`, `firefox_start`, `vlc_play` | 3 of 8 |
+| msi | msi | `libreoffice_setup` | 1 of 8 |
+| net | crypto, msi, net | `dotnet_ilspy`, `firefox32_start`, `firefox_setup`, `firefox_start`, `libreoffice_setup`, `vlc_play` | 6 of 8 |
+| crypto | crypto, msi | `dotnet_ilspy`, `firefox32_start`, `firefox_start`, `libreoffice_setup`, `vlc_play` | 5 of 8 |
+| comctl | comctl | `dotnet_winforms`, `notepadpp_unicode` | 2 of 8 |
+| shell | shell | `dotnet_winforms`, `firefox32_start`, `firefox_setup`, `firefox_start`, `libreoffice_setup`, `notepadpp_unicode`, `vlc_play` | 7 of 8 |
+| com | com | `dotnet_ilspy`, `dotnet_winforms`, `firefox_setup`, `firefox_start`, `vlc_play` | 5 of 8 |
+
+A change to the core, the kernel, the platform or another crate below
+the leaves can affect all eight.
+
+How the table was first made (2026-12-12, before #893): there were 34
+`#[ignore]` tests in 28 files then (Firefox's installers, updater and
+tasks, IE5, IrfanView, Notepad++, NotepadNext, the VC++ redistributable,
+VLC's installer, ANGLE and several guest programs besides the ones kept),
+and the numbers of the rest of this document that say "of 34" count
+those. `scripts/test-dlls.sh` ran them on mini2 (20 min, three at a time,
+each under `timeout 15m`) with `OTW_TRACE_API=1`, which logs every call
+into the subsystem as `api DLL!Name`, COM methods and GetProcAddress
+thunks resolved to their (pseudo-)DLL. Tests that start the `otw-vm`
+binary (Firefox, VLC) send its stderr to a log in `target/tmp`; those
+logs were counted the same way. The trace slows the programs down, so
+many tests ran out of their own time limits: what is counted is what they
+called until then (Firefox's start: 1.4 million calls to 816 functions;
+Firefox 32-bit: 4.5 million to 961).
 
 A call goes to a leaf crate when its DLL is the leaf's as a whole
 (d3d11, dxgi, dcomp, opengl32, d3dcompiler_47, dwrite, gdiplus, msi,
@@ -307,66 +360,14 @@ taskschd, msxml), or when the only dispatch that names the function
 GDI32, ADVAPI32's registry, the CRTs, is the core's
 (`scripts/module-deps.py --test-dlls DIR`).
 
-| Test file | Tests | DLLs outside the core it calls (leaf crate: calls / functions) | Leaf crates |
-|---|---:|---|---|
-| `alt_keys` | 1 | comctl 359/8, crypto 23/9, dwrite 2/2, shell 9/9 | comctl, crypto, dwrite, shell |
-| `angle_real` | 1 | (no calls traced: skipped here) | ? |
-| `firefox32_start` | 1 | audio 1/1, crypto 30/3, d3dcompiler 14/1, dwrite 5,249/64, gfx3d 2,740/148, net 26,067/40, shell 2/2 | audio, crypto, d3dcompiler, dwrite, gfx3d, net, shell |
-| `firefox_default_browser` | 1 | core only | core |
-| `firefox_setup` | 1 | com 57/42, dwrite 8/2, net 224/33, shell 105/16 | com, dwrite, net, shell |
-| `firefox_setup_account` | 1 | com 43/35, dwrite 4/2, net 116/33, shell 69/14 | com, dwrite, net, shell |
-| `firefox_setup_service` | 1 | com 57/42, dwrite 8/2, net 224/33, shell 105/16 | com, dwrite, net, shell |
-| `firefox_sfx_speed` | 1 | core only | core |
-| `firefox_start` | 1 | audio 1/1, com 6/3, crypto 30/3, dwrite 10,417/74, gfx3d 6,423/11, net 14,430/40, shell 32/9 | audio, com, crypto, dwrite, gfx3d, net, shell |
-| `firefox_stub` | 1 | net 107/11, shell 20/15 | net, shell |
-| `firefox_stub_download` | 1 | com 43/35, crypto 12/8, dwrite 6/2, net 518/37, shell 57/20 | com, crypto, dwrite, net, shell |
-| `firefox_tasks` | 2 | com 114/42, dwrite 10/2, net 212/33, shell 70/14 | com, dwrite, net, shell |
-| `firefox_update` | 3 | crypto 10/5, net 1,128,739/1 | crypto, net |
-| `fonts_vm` | 1 | core only | core |
-| `gdiblt_vm` | 2 | core only | core |
-| `gdiplus_vm` | 2 | gdiplus 78,678/138 | gdiplus |
-| `ie5_setup` | 1 | com 268/14, comctl 20/5, crypto 32/4, msi 560/17, net 27/17, shell 6/6 | com, comctl, crypto, msi, net, shell |
-| `irfanview_setup` | 1 | comctl 9/6, shell 61/8 | comctl, shell |
-| `irfanview_x64_setup` | 1 | comctl 9/6, shell 61/8 | comctl, shell |
-| `notepadnext_keys` | 1 | com 18,831/19, comctl 5/4, dwrite 47,423/50, gdiplus 8/8, msi 1,170/15, shell 38/25 | com, comctl, dwrite, gdiplus, msi, shell |
-| `notepadnext_runtime` | 1 | com 18,831/19, comctl 3/3, dwrite 45,380/50, gdiplus 8/8, msi 1,170/15, shell 38/25 | com, comctl, dwrite, gdiplus, msi, shell |
-| `notepadnext_setup` | 1 | comctl 3/3, shell 18/9 | comctl, shell |
-| `notepadpp_setup` | 1 | comctl 3/3, shell 9/9 | comctl, shell |
-| `paint_alloc` | 1 | core only | core |
-| `vcredist_keys` | 1 | com 18,827/16, gdiplus 8/8, msi 1,276/15 | com, gdiplus, msi |
-| `vcredist_setup` | 1 | com 56,481/16, gdiplus 24/8, msi 2,308/15 | com, gdiplus, msi |
-| `vlc_play` | 2 | audio 2,606,564/8, com 4/2, crypto 1,030/1, gfx3d 35,869/53, net 18/3, shell 126/9 | audio, com, crypto, gfx3d, net, shell |
-| `vlc_setup` | 1 | com 2/2, crypto 388/1, net 8/3, shell 63/9 | com, crypto, net, shell |
-
-`angle_real` skipped on mini2 (it needs ANGLE's DLLs); by its name and
-source it loads d3d11 and d3dcompiler. `firefox_default_browser`,
-`firefox_sfx_speed`, `fonts_vm`, `gdiblt_vm` and `paint_alloc` call only
-the core.
-
-Turned around, with the proposed crates' own dependencies (a change to
-dwrite rebuilds gfx3d and gdiplus, which use it):
-
-| A change in | Rebuilds | Real-program tests to rerun | of |
-|---|---|---|---:|
-| d3dcompiler | d3dcompiler, gfx3d | `angle_real`, `firefox32_start`, `firefox_start`, `vlc_play` | 5 of 34 |
-| gfx3d | gfx3d | `angle_real`, `firefox32_start`, `firefox_start`, `vlc_play` | 5 of 34 |
-| dwrite | dwrite, gdiplus, gfx3d | `alt_keys`, `angle_real`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub_download`, `firefox_tasks`, `gdiplus_vm`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup`, `vlc_play` | 18 of 34 |
-| gdiplus | gdiplus | `gdiplus_vm`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup` | 6 of 34 |
-| audio | audio | `firefox32_start`, `firefox_start`, `vlc_play` | 4 of 34 |
-| msi | msi | `ie5_setup`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup` | 5 of 34 |
-| net | crypto, msi, net | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `firefox_update`, `ie5_setup`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup`, `vlc_play`, `vlc_setup` | 21 of 34 |
-| crypto | crypto, msi | `alt_keys`, `firefox32_start`, `firefox_start`, `firefox_stub_download`, `firefox_update`, `ie5_setup`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup`, `vlc_play`, `vlc_setup` | 15 of 34 |
-| comctl | comctl, shell | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `ie5_setup`, `irfanview_setup`, `irfanview_x64_setup`, `notepadnext_keys`, `notepadnext_runtime`, `notepadnext_setup`, `notepadpp_setup`, `vlc_play`, `vlc_setup` | 20 of 34 |
-| shell | shell | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `ie5_setup`, `irfanview_setup`, `irfanview_x64_setup`, `notepadnext_keys`, `notepadnext_runtime`, `notepadnext_setup`, `notepadpp_setup`, `vlc_play`, `vlc_setup` | 20 of 34 |
-| com | com, shell | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `ie5_setup`, `irfanview_setup`, `irfanview_x64_setup`, `notepadnext_keys`, `notepadnext_runtime`, `notepadnext_setup`, `notepadpp_setup`, `vcredist_keys`, `vcredist_setup`, `vlc_play`, `vlc_setup` | 22 of 34 |
-
-Two kinds of leaf, then. The graphics and media ones (gfx3d,
-d3dcompiler, audio, gdiplus, msi) are loaded by 4-6 of the 34 tests, so
-a change there skips most of the real-program phase. The small COM,
-shell, common-control, networking and crypto families are loaded by
-nearly every installer (shell links, IXMLDOMDocument, image lists,
-WinVerifyTrust, sockets): splitting them out still shrinks the core and
-its build, but saves little test time.
+What the 34 showed, and what still holds for the eight: there are two
+kinds of leaf. The graphics and media ones (gfx3d, d3dcompiler, audio,
+gdiplus, msi) are loaded by few programs, so a change there leaves most
+of the real programs alone. The small COM, shell, common-control,
+networking and crypto families are loaded by nearly every installer and
+program (shell links, IXMLDOMDocument, image lists, WinVerifyTrust,
+sockets): splitting them out shrank the core and its build, but says
+little about which programs a change can affect.
 
 
 ### The other tests
@@ -380,8 +381,8 @@ its build, but saves little test time.
 - Integration tests that run a small guest program (`tests/*_vm.rs`,
   not ignored) belong to what their program exercises:
   `d3d11_vm` (14 tests) -> gfx3d + d3dcompiler, `opengl_vm` (5) ->
-  gfx3d, `gdiplus_vm` -> gdiplus, `fonts_vm` -> core (fonts) + dwrite,
-  `audio_vm`, `sound_vm` -> audio, `winsock_vm` -> net, `console*_vm`,
+  gfx3d (`gdiplus_vm` and `fonts_vm`, listed here at first, are unit
+  tests of gdiplus and of the core's fonts since #893), `audio_vm`, `sound_vm` -> audio, `winsock_vm` -> net, `console*_vm`,
   `spawn_vm`, `threads*_vm`, `tids_vm`, `hello*_vm`, `eh_vm`, `seh64_vm`,
   `dep_vm`, `dbgstr_vm`, `endsession_vm`, `tray_vm`, `window_menu`,
   `clipboard_color`, `paint_vm`, `pe_smoke`, `arm64_guests` -> core +
@@ -741,8 +742,10 @@ The rules, per changed file:
 | a script, `binaries/...` or test data | what uses it: the tests that name it, directly or through other scripts (`tests/d3d11_vm.rs` -> `build-graphics-guests.sh` -> `guests/d3d11tri.c`); everything if code names it (`include_str!`, a build script); nothing for a script nothing names (`run-os.sh`) |
 | anything else (`fonts/`, `Makefile`, `apps/`, ...) | everything |
 
-On the 300 commits before it (each commit's files against today's crates
-and module graph), the selection would have run 5,142 of the 10,200
+(The figures and examples below are of the day this was done, with 34
+real-program tests; eight remain, see section 4.) On the 300 commits
+before it (each commit's files against that day's crates and module
+graph), the selection would have run 5,142 of the 10,200
 real-program test runs (34 tests each time): 112 commits none (101 of
 them documentation), 42 some, 146 all of them. Examples:
 
@@ -888,7 +891,8 @@ reads every `crates/otw-win32-*` as the win32 layer, and
 `affected-tests.py` needed nothing: `cargo metadata` puts a file in
 its leaf crate, and a leaf's reverse dependencies select its
 real-program tests (`crates/otw-win32-gdiplus/...`: `-p otw-vm -p
-otw-win32-gdiplus`, gdiplus_vm, notepadnext and vcredist).
+otw-win32-gdiplus`, and then gdiplus_vm, notepadnext and vcredist; today
+`dotnet_ilspy`, `dotnet_winforms` and `libreoffice_setup`).
 
 Build times, measured as in step 5:
 

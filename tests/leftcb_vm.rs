@@ -10,7 +10,7 @@
 //! inside it. Before, it was until it returned to the callback's caller,
 //! which it never does: it could not come off the CPU and its wait timed
 //! out (exit code 22). .NET's finalizer thread so kept a WPF program from
-//! ever ending (tests/dotnet_wpf.rs).
+//! ever ending (scripts/guests/dotnet/wpf, run by hand).
 
 use std::{cell::RefCell, rc::Rc};
 

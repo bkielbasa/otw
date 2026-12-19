@@ -120,7 +120,7 @@ pub fn default_token() -> Token {
     // Off Linux nobody runs unattended: without a session, no elevation.
     // OTW_UNELEVATED runs the Linux runner's program as the shell starts
     // programs (unelevated), to see what a standard user meets.
-    let elevated = cfg!(feature = "std") && std::env::var_os("OTW_UNELEVATED").is_none();
+    let elevated = runner_elevated(std::env::var_os("OTW_UNELEVATED").is_some());
     let token = account.map(|a| token_for(&accounts, a, elevated)).unwrap_or_else(Token::legacy);
     // The runner's user is as good as logged on: their profile is made as
     // the shell makes it at log on.
@@ -149,4 +149,26 @@ pub fn prepare_profile(token: &Token) {
     crate::win32::registry::ensure_shell_folders(&hkcu, &folders);
     crate::win32::registry::ensure_internet_cache_settings();
     crate::win32::userchoice::ensure_browser_choices(&hkcu);
+}
+
+/// Whether the runner's own user runs elevated: on Linux (`std`) yes,
+/// unless the host's `OTW_UNELEVATED` is set, to whatever value
+/// (`unelevated`); on bare metal never.
+fn runner_elevated(unelevated: bool) -> bool {
+    cfg!(feature = "std") && !unelevated
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `OTW_UNELEVATED` (#910; tests/acl_restart.rs and
+    /// tests/libreoffice_setup.rs set it): the runner's administrator
+    /// starts as the shell would start a program, not elevated; without
+    /// it, elevated, since nobody is there to agree.
+    #[test]
+    fn the_runners_user_is_elevated_unless_the_host_says_unelevated() {
+        assert_eq!(runner_elevated(false), cfg!(feature = "std"));
+        assert!(!runner_elevated(true));
+    }
 }

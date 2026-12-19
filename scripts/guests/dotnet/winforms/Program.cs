@@ -56,7 +56,10 @@
 //     ClientSize after the node that overflows it is added leaves its
 //     scroll bar out (#759);
 //   - with "unicode" after the report's name, a second form instead
-//     (#717): a ToolStrip, a StatusStrip, a TreeView, a details
+//     (#717; by hand only, #910: tests/dotnet_winforms.rs does not start
+//     it since unit tests of the common controls hold what it found,
+//     #893; `otw-vm C:\OtwForms\OtwForms.exe C:\TEMP\report.txt unicode
+//     --run`, and the same on Windows to compare the reports): a ToolStrip, a StatusStrip, a TreeView, a details
 //     ListView with its column titles, a custom-format date picker, and
 //     a raw status bar, toolbar and rebar (CreateWindowEx), all holding
 //     "Zażółć 😀 漢字": what their W messages give back goes to the
@@ -147,7 +150,8 @@ static class Program
             Log("started");
             UnicodeFiles();
             // #717: with "unicode" after the report, a form of common
-            // controls holding text past the code page; otherwise the
+            // controls holding text past the code page (run by hand, no
+            // test asks for it: see the top of this file); otherwise the
             // argument is a Unicode path to keep (#726, #728).
             bool unicodeForm = args.Length > 1 && args[1] == "unicode";
             if (!unicodeForm) UnicodeArgumentsAndRegistry(args);

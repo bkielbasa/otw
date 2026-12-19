@@ -2,8 +2,8 @@
   <!-- A .NET 8 console program for OTW's tests (#437): exceptions thrown
        in finally blocks while an earlier exception unwinds through them
        (collided unwinds), with invariant globalization as WPF's trigger
-       had it. Built by scripts/build-dotnet-guests.sh, self-contained for
-       win-x64. -->
+       had it. A by-hand tool (#910): no test runs it; built by
+       `scripts/build-dotnet-guests.sh eh`, self-contained for win-x64. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

@@ -16,7 +16,7 @@
 //!   ([`recorded`]), and a process says what it was stubbed in the log as
 //!   it ends ([`ended`]); with `OTW_STUB_REPORT=<file>` the lines go to
 //!   that file too, for scripts and the test that fails on new ones
-//!   (`tests/missing_functions.rs`, `make test-real`);
+//!   (`tests/common/stubs.rs`, in the pre-release tests: `make test-release`);
 //! - the value returned fails where the function's kind is known
 //!   ([`fallback`]): a function that returns an NTSTATUS gets
 //!   STATUS_NOT_IMPLEMENTED, an HRESULT E_NOTIMPL, a Win32 error code

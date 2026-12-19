@@ -238,6 +238,15 @@ pub fn prompt_text(ask: Ask) -> (&'static str, &'static str) {
     }
 }
 
+/// Whether the Linux runner, with no desktop to ask on, agrees to an
+/// elevation by itself: only for an administrator, and only when the host's
+/// `OTW_ELEVATE` (`answer`) is exactly `yes` (an installer's pre-release
+/// test sets it; nothing else does).
+#[cfg(any(feature = "std", test))]
+fn runner_agrees(admin: bool, answer: Option<&str>) -> bool {
+    admin && answer == Some("yes")
+}
+
 /// Ask the user to let the program at `path` (described by `program`)
 /// run elevated, for a process with `token`, and wait for the answer
 /// (`wait` lets the desktop run a while and says whether the asker still
@@ -253,7 +262,7 @@ pub fn ask(token: &Token, path: &str, program: &Program, mut wait: impl FnMut() 
         // The Linux runner's tests stand in for an administrator who
         // agrees (OTW_ELEVATE=yes).
         #[cfg(feature = "std")]
-        if token.user.admin && std::env::var("OTW_ELEVATE").is_ok_and(|v| v == "yes") {
+        if runner_agrees(token.user.admin, std::env::var("OTW_ELEVATE").ok().as_deref()) {
             eprintln!("[uac] {path}: agreed (OTW_ELEVATE)");
             return elevated_token(token, &Answer::consent(), &super::store::load());
         }
@@ -287,6 +296,19 @@ mod tests {
     use super::*;
     use crate::win32::security::accounts::AccountType;
     use crate::win32::security::sid::Sid;
+
+    /// `OTW_ELEVATE=yes` (#910; tests/libreoffice_setup.rs runs its
+    /// installer so): an administrator's elevation is agreed to with no
+    /// desktop to ask on. Any other value, no value, or a standard user
+    /// (who would have to name an administrator): cancelled as before.
+    #[test]
+    fn the_runner_agrees_for_an_administrator_only_when_told_yes() {
+        assert!(runner_agrees(true, Some("yes")));
+        for answer in [None, Some(""), Some("1"), Some("YES"), Some("no"), Some("yes ")] {
+            assert!(!runner_agrees(true, answer), "{answer:?}");
+        }
+        assert!(!runner_agrees(false, Some("yes")));
+    }
 
     fn admin(elevated: bool) -> Token {
         Token::user("Alice", Sid::parse("S-1-5-21-1-2-3-1000").unwrap(), true, "C:\\Users\\Alice", elevated)

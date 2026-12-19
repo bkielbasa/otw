@@ -5,7 +5,13 @@
  * ICLRRuntimeHost::Start -> ExecuteInDefaultAppDomain, which calls
  * `static int Greeter.Run(string)` in Greeter.dll next to the program
  * (scripts/guests/dotnet/clrhost). Its exit code is what Run returned.
- * Built for x86 and x64 by scripts/build-clrhost-guest.sh. */
+ * Built for x86 and x64 by scripts/build-clrhost-guest.sh.
+ *
+ * A by-hand tool (#910): no test runs it and nothing builds it but that
+ * script. What OTW's MSCOREE does for it is pinned by the unit tests of
+ * crates/otw-win32-core/src/win32/mscoree.rs; run it to find and confirm
+ * (`otw-vm C:\apps\clrhost64\CLRHOST.EXE --run` on a drive with the .NET
+ * Framework). */
 #include <windows.h>
 #include <stdio.h>
 

@@ -494,8 +494,8 @@ def update_table(root, directory, path):
 
 def test_file_of(key, real):
     """test-dlls.sh's key -> the test file: `FILE__TEST`, or `log__NAME`
-    for the log of an otw-vm the test started (named after the test:
-    firefox_update_<tag>, firefox_tasks_register)."""
+    for the log of an otw-vm the test started (named after the test file:
+    firefox_start, firefox32_start; FILE_<tag> counts as FILE's too)."""
     if key.startswith("log__"):
         name = key[5:]
         cands = [t for t in real if name == t or name.startswith(t + "_")]
@@ -586,10 +586,10 @@ def fake_workspace():
 
 FAKE_TABLE = """# leaves: otw-win32-gfx3d,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi
 firefox_start\totw-win32-gfx3d,otw-win32-dwrite\tgfx3d 1/1
-gdiplus_vm\totw-win32-gdiplus\tgdiplus 2/2
-paint_alloc\t-\tcore only
+dotnet_winforms\totw-win32-gdiplus\tgdiplus 2/2
+core_only_real\t-\tcore only
 """
-FAKE_REAL = {"firefox_start": 1, "gdiplus_vm": 2, "paint_alloc": 1, "new_real": 1}
+FAKE_REAL = {"firefox_start": 1, "dotnet_winforms": 2, "core_only_real": 1, "new_real": 1}
 
 
 class FakeGraph:
@@ -658,13 +658,13 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(s.packages, {"otw-win32-gdiplus", "otw-vm"})
         self.assertFalse(s.all_real)
         # new_real is not in the table: it always runs.
-        self.assertEqual(s.real, {"gdiplus_vm", "new_real"})
+        self.assertEqual(s.real, {"dotnet_winforms", "new_real"})
         self.assertEqual(cargo_args(s, fake_workspace()), "-p otw-vm -p otw-win32-gdiplus")
 
     def test_a_leaf_other_leaves_use(self):
         s = self.sel(["crates/otw-win32-dwrite/src/lib.rs"])
         self.assertEqual(s.packages, {"otw-win32-dwrite", "otw-win32-gfx3d", "otw-win32-gdiplus", "otw-vm"})
-        self.assertEqual(s.real, {"firefox_start", "gdiplus_vm", "new_real"})
+        self.assertEqual(s.real, {"firefox_start", "dotnet_winforms", "new_real"})
 
     def test_a_library_below_the_core_runs_all_real_tests(self):
         # otw-shader is no leaf of the table: it may sit under anything.
@@ -682,16 +682,16 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(s.real, {"new_real"})
 
     def test_a_test_file_runs_itself(self):
-        s = self.sel(["tests/gdiplus_vm.rs", "tests/d3d11_vm.rs"])
+        s = self.sel(["tests/dotnet_winforms.rs", "tests/d3d11_vm.rs"])
         self.assertEqual(s.packages, {"otw-vm"})
-        self.assertEqual(s.real, {"gdiplus_vm"})
+        self.assertEqual(s.real, {"dotnet_winforms"})
 
     def test_support_files_follow_their_users(self):
-        users = {"scripts/guests/gdip.c": {"tests/gdiplus_vm.rs"},
+        users = {"scripts/guests/dotnet/winforms/Program.cs": {"tests/dotnet_winforms.rs"},
                  "scripts/build-font.py": {"crates/otw-fs/build.rs"},
                  "scripts/run-os.sh": set()}
-        s = self.sel(["scripts/guests/gdip.c"], users)
-        self.assertEqual((s.packages, s.real, s.everything), ({"otw-vm"}, {"gdiplus_vm"}, False))
+        s = self.sel(["scripts/guests/dotnet/winforms/Program.cs"], users)
+        self.assertEqual((s.packages, s.real, s.everything), ({"otw-vm"}, {"dotnet_winforms"}, False))
         self.assertTrue(self.sel(["scripts/build-font.py"], users).everything)
         s = self.sel(["scripts/run-os.sh"], users)
         self.assertEqual((s.packages, s.real, s.everything), (set(), set(), False))
@@ -711,7 +711,7 @@ class SelfTest(unittest.TestCase):
                        # The core's registration hook names the top crate: no way back down.
                        "otw": {"otw-win32-core"}})
         s = self.sel(["src/win32/gdiplus/region.rs"], graph=g)
-        self.assertEqual((s.packages, s.real, s.all_real), ({"otw-vm"}, {"gdiplus_vm", "new_real"}, False))
+        self.assertEqual((s.packages, s.real, s.all_real), ({"otw-vm"}, {"dotnet_winforms", "new_real"}, False))
         s = self.sel(["src/win32/d3d11/api.rs"], graph=g)
         self.assertEqual(s.real, {"firefox_start", "new_real"})
         # The core uses dwrite: all of them.
@@ -722,8 +722,8 @@ class SelfTest(unittest.TestCase):
         self.assertTrue(self.sel(["src/win32/gdiplus/region.rs"]).all_real)
 
     def test_union_of_several_files(self):
-        s = self.sel(["crates/otw-win32-gdiplus/src/a.rs", "blog/x.md", "tests/paint_alloc.rs"])
-        self.assertEqual(s.real, {"gdiplus_vm", "new_real", "paint_alloc"})
+        s = self.sel(["crates/otw-win32-gdiplus/src/a.rs", "blog/x.md", "tests/core_only_real.rs"])
+        self.assertEqual(s.real, {"dotnet_winforms", "new_real", "core_only_real"})
 
     def test_support_users_through_scripts(self):
         corpus = {
@@ -731,7 +731,7 @@ class SelfTest(unittest.TestCase):
             "scripts/build-graphics-guests.sh": 'cc "$ROOT/scripts/guests/d3d11tri.c"; python3 helper.py',
             "scripts/helper.py": "",
             "scripts/guests/d3d11tri.c": "",
-            "tests/fonts_vm.rs": 'Command::new("scripts/guests")',
+            "tests/opengl_vm.rs": 'Command::new("scripts/guests")',
             "scripts/build-gdi-guests.sh": 'cp x.exe "$ROOT/binaries/guests"',
             "crates/otw-fs/build.rs": 'Command::new("python3").arg("../../scripts/fetch-fonts.py")',
             "scripts/fetch-fonts.py": 'open("scripts/fonts.manifest")',
@@ -743,7 +743,7 @@ class SelfTest(unittest.TestCase):
             "tests/threads32_vm.rs": 'include_bytes!("../binaries/guests/THREADS32.EXE")',
             "tests/vlc_play.rs": 'join("tests/media/clip.mp4")',
         }
-        self.assertEqual(support_users(corpus, "scripts/guests/d3d11tri.c"), {"tests/d3d11_vm.rs", "tests/fonts_vm.rs"})
+        self.assertEqual(support_users(corpus, "scripts/guests/d3d11tri.c"), {"tests/d3d11_vm.rs", "tests/opengl_vm.rs"})
         self.assertEqual(support_users(corpus, "scripts/helper.py"), {"tests/d3d11_vm.rs"})
         self.assertEqual(support_users(corpus, "scripts/build-os-image.sh"), {"crates/otw-platform/src/kernel_target.rs"})
         self.assertEqual(support_users(corpus, "scripts/fonts.manifest"), {"crates/otw-fs/build.rs"})
@@ -771,16 +771,16 @@ class SelfTest(unittest.TestCase):
 
     def test_table_round_trip(self):
         t = Table(FAKE_TABLE)
-        self.assertEqual(t.tests["paint_alloc"], set())
+        self.assertEqual(t.tests["core_only_real"], set())
         self.assertIn("otw-win32-msi", t.leaves)
         t2 = Table(t.format())
         self.assertEqual((t2.tests, t2.leaves, t2.info), (t.tests, t.leaves, t.info))
 
     def test_test_file_of(self):
-        real = {"firefox_update": 3, "firefox_tasks": 2, "firefox_start": 1, "firefox32_start": 1}
-        self.assertEqual(test_file_of("firefox_tasks__register_and_uninstall", real), "firefox_tasks")
-        self.assertEqual(test_file_of("log__firefox_update_partial", real), "firefox_update")
-        self.assertEqual(test_file_of("log__firefox_tasks_register", real), "firefox_tasks")
+        real = {"vlc_play": 2, "firefox_setup": 1, "firefox_start": 1, "firefox32_start": 1}
+        self.assertEqual(test_file_of("vlc_play__vlc_plays_a_1080p_clip", real), "vlc_play")
+        self.assertEqual(test_file_of("log__firefox_start", real), "firefox_start")
+        self.assertEqual(test_file_of("log__firefox_setup_silent", real), "firefox_setup")
         self.assertEqual(test_file_of("log__firefox32_start", real), "firefox32_start")
         self.assertIsNone(test_file_of("log__vlc_1080", real))
         self.assertIsNone(test_file_of("d3d11_vm__x", real))

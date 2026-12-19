@@ -2,7 +2,8 @@
   <!-- A .NET 8 console program for OTW (#468): threads that allocate and
        call into the system (P/Invoke: preemptive and back to cooperative
        mode) while the GC runs, checking that no object has changed under
-       them. Built by scripts/build-dotnet-guests.sh, self-contained for
+       them. A by-hand tool (#910): no test runs it; built by
+       `scripts/build-dotnet-guests.sh gcstress`, self-contained for
        win-x64; run on the bare-metal kernel, where threads run on several
        processors at once. -->
   <PropertyGroup>

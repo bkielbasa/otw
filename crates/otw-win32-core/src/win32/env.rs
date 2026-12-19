@@ -154,13 +154,20 @@ fn defaults(kind: Kind, token: &crate::win32::security::Token, processors: u32) 
     }
     // An AppContainer's process: its own temporary and local folders.
     app_container_folders(&mut vars, token);
-    for (key, value) in std::env::vars() {
+    host_variables(&mut vars, std::env::vars());
+    vars
+}
+
+/// The host's `OTW_ENV_<NAME>` variables (`host`: every host variable)
+/// set `<NAME>` for the guest, in place of one of that name in any case;
+/// the host's other variables stay the host's.
+fn host_variables(vars: &mut Vec<(String, String)>, host: impl Iterator<Item = (String, String)>) {
+    for (key, value) in host {
         if let Some(name) = key.strip_prefix("OTW_ENV_") {
             vars.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
             vars.push((name.to_string(), value));
         }
     }
-    vars
 }
 
 /// The processor variables 64-bit Windows gives a process: `AMD64` to a
@@ -393,6 +400,20 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::security::{Sid, Token};
+
+    /// `OTW_ENV_<NAME>` on the host (#910; the pre-release tests pass
+    /// MOZ_CRASHREPORTER_DISABLE and DOTNET_STARTUP_HOOKS so): the guest
+    /// has `<NAME>`, once, whatever case it had it in before; the host's
+    /// other variables, and the prefix alone in the middle of a name, give
+    /// it nothing.
+    #[test]
+    fn host_variables_named_otw_env_are_the_guests() {
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let mut vars = vec![pair("Path", "C:\\WINDOWS"), pair("TEMP", "C:\\TEMP")];
+        let host = vec![pair("HOME", "/home/me"), pair("OTW_ENV_MOZ_CRASHREPORTER_DISABLE", "1"), pair("OTW_ENV_PATH", "C:\\bin"), pair("NOT_OTW_ENV_X", "2"), pair("OTW_TRACE_API", "1")];
+        host_variables(&mut vars, host.into_iter());
+        assert_eq!(vars, [pair("TEMP", "C:\\TEMP"), pair("MOZ_CRASHREPORTER_DISABLE", "1"), pair("PATH", "C:\\bin")]);
+    }
 
     /// Firefox's App Paths key names its folder for its PATH (#581): a
     /// program the shell starts gets it first, and the block ShellExecute

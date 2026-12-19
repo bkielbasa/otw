@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Which DLLs (and functions) each real-program test calls (#399).
 #
+# The real-program tests are the eight pre-release checks (#893, `make
+# test-release`: firefox_start, firefox32_start, firefox_setup, vlc_play,
+# libreoffice_setup, notepadpp_unicode, dotnet_winforms, dotnet_ilspy);
+# this is a by-hand tool to refresh their rows of tests/real-test-dlls.tsv.
+#
 # Runs every #[ignore] test of tests/*.rs on its own with OTW_TRACE_API=1
 # (the CPU loop logs each call into the subsystem as `api DLL!Name ...`,
 # COM methods and GetProcAddress thunks resolved to their DLL) and keeps,
@@ -57,8 +62,8 @@ run_one() {
 }
 export -f run_one
 export OUT
-# Longest (Firefox, VLC, installers) first.
-sort -t"$(printf '\t')" -k1,1 "$OUT/jobs" | awk -F'\t' '{ p = ($1 ~ /firefox|vlc|setup|ie5|notepad|vcredist|irfanview|alt_keys/) ? 0 : 1; print p "\t" $0 }' \
+# Longest (Firefox, VLC, LibreOffice's installer) first.
+sort -t"$(printf '\t')" -k1,1 "$OUT/jobs" | awk -F'\t' '{ p = ($1 ~ /firefox|vlc|libreoffice/) ? 0 : 1; print p "\t" $0 }' \
   | sort -s -n -k1,1 | cut -f2- \
   | xargs -d '\n' -P "${JOBS:-3}" -n 1 bash -c 'IFS="$(printf "\t")" read -r b e t <<< "$0"; run_one "$b" "$e" "$t"'
 # summary.tsv: per test and DLL, the calls and distinct functions.
