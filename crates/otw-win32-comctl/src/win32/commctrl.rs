@@ -484,6 +484,8 @@ pub struct Toolbar {
     /// TB_SETANCHORHIGHLIGHT: the hot button stays when the pointer
     /// leaves the buttons.
     anchor: bool,
+    /// TB_SETPADDING's room around a button's image and label (#1040).
+    padding: (i32, i32),
 }
 
 impl Default for Toolbar {
@@ -512,6 +514,7 @@ impl Default for Toolbar {
             cx_max: 0,
             hot: None,
             anchor: false,
+            padding: PAD,
         }
     }
 }
@@ -600,11 +603,13 @@ struct Metrics {
     font: LabelFont,
     /// A label line's height in it.
     text_height: i32,
+    /// TB_SETPADDING's room around the image and label (`PAD` at first).
+    pad: (i32, i32),
 }
 
 impl Default for Metrics {
     fn default() -> Self {
-        Self { list: false, bitmap: (16, 16), images: 0, font: LabelFont::default(), text_height: label_face().height }
+        Self { list: false, bitmap: (16, 16), images: 0, font: LabelFont::default(), text_height: label_face().height, pad: PAD }
     }
 }
 
@@ -802,16 +807,16 @@ fn measure_button_with(m: &Metrics, string: (i32, i32), has_bitmap: bool, valid_
     let (bw, bh) = m.bitmap;
     if m.list {
         let mut cy = (if has_bitmap { bh } else { 0 }).max(string.1);
-        cy += if !valid_list { PAD.1 } else if has_bitmap { PAD.1 } else { LIST_PAD_CY };
+        cy += if !valid_list { m.pad.1 } else if has_bitmap { m.pad.1 } else { LIST_PAD_CY };
         let mut cx = 2 * EDGE + image_room.map_or(0, |gap| bw + gap);
         if string.0 > 0 {
-            cx += string.0 + PAD.0;
+            cx += string.0 + m.pad.0;
         }
         (cx, cy)
     } else if has_bitmap {
-        (PAD.0 + string.0.max(bw), bh + PAD.1 + if string.1 > 0 { 1 + string.1 } else { 0 })
+        (m.pad.0 + string.0.max(bw), bh + m.pad.1 + if string.1 > 0 { 1 + string.1 } else { 0 })
     } else {
-        (PAD.0 + (2 * EDGE + string.0).max(bw), string.1 + PAD.1 + 2)
+        (m.pad.0 + (2 * EDGE + string.0).max(bw), string.1 + m.pad.1 + 2)
     }
 }
 
@@ -954,7 +959,8 @@ fn metrics(ctx: &ApiContext, hwnd: u32) -> Metrics {
     };
     drop(shared);
     let font = LabelFont::of_window(ctx, hwnd).drawn();
-    Metrics { list, bitmap, images, font, text_height: font.height() }
+    let pad = with_toolbar(ctx, hwnd, |t| t.padding);
+    Metrics { list, bitmap, images, font, text_height: font.height(), pad }
 }
 
 /// Measure the buttons' labels again (after a label or the buttons
@@ -1012,7 +1018,14 @@ fn style_of(ctx: &ApiContext, hwnd: u32) -> u32 {
 /// tabs917.c, run 50482346371; #1027, nc1018.c, run 50516485587): a
 /// toolbar's buttons are at 2, a TBSTYLE_FLAT one's at 0; without
 /// CCS_NODIVIDER the divider is non-client (`sync_divider`), above.
+///
+/// Version 6's are at 0 whatever the style (#1040; tb1040.c, run
+/// 50547136013: TBSTYLE_FLAT or not, TBSTYLE_LIST, TBSTYLE_TRANSPARENT,
+/// TBSTYLE_WRAPABLE, with labels or not).
 fn toolbar_top(ctx: &ApiContext, hwnd: u32) -> i32 {
+    if ctx.shared.borrow().uxtheme.themed {
+        return 0;
+    }
     top_margin(style_of(ctx, hwnd))
 }
 
@@ -1118,13 +1131,13 @@ fn text_rect(toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect) -> Rec
     }
     r = Rect::new(r.left + EDGE, r.top, r.right - EDGE, r.bottom);
     if m.list && button.image == I_IMAGENONE {
-        r.left += PAD.0 / 2;
+        r.left += m.pad.0 / 2;
     } else if m.list {
         r.left += m.bitmap.0 + LIST_GAP + 2;
     } else if m.images > 0 {
-        r.top += PAD.1 / 2 + m.bitmap.1 + 1;
+        r.top += m.pad.1 / 2 + m.bitmap.1 + 1;
     } else {
-        r.top += PAD.1 / 2 + 2;
+        r.top += m.pad.1 / 2 + 2;
     }
     if button.state & (TBSTATE_PRESSED | TBSTATE_CHECKED) != 0 {
         r = r.offset(1, 1);
@@ -1154,11 +1167,11 @@ fn image_origin(toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect, ima
         return (rect.left + (rect.width() - arrow - image.0) / 2 + shift, rect.top + (rect.height() - image.1) / 2 + shift);
     }
     let x = if m.list {
-        rect.left + EDGE + if shows_label(toolbar, button) { PAD.0 / 2 } else { LIST_GAP / 2 }
+        rect.left + EDGE + if shows_label(toolbar, button) { m.pad.0 / 2 } else { LIST_GAP / 2 }
     } else {
         rect.left + (rect.width() - arrow - m.bitmap.0) / 2
     };
-    (x + shift, rect.top + PAD.1 / 2 + shift)
+    (x + shift, rect.top + m.pad.1 / 2 + shift)
 }
 
 /// A line of a label laid out to draw: its text, its bitmap-face layout
@@ -1919,6 +1932,16 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
     let instance = memory.read_ptr(info).unwrap_or(0);
     let instance = if instance == u64::MAX { u32::MAX } else { instance as u32 };
     let id = memory.read_ptr(info + size).unwrap_or(0) as u32;
+    // HINST_COMMCTRL's small standard images (IDB_STD_SMALL_COLOR,
+    // IDB_VIEW_SMALL_COLOR, IDB_HIST_SMALL_COLOR) make the images 16 x 16
+    // as TB_SETBITMAPSIZE does, whatever size it gave before: Windows
+    // Server 2022 and 2025, comctl32 versions 5 and 6 (#1040; tb1040.c,
+    // run 50547136013): after TB_SETBITMAPSIZE 20 x 10, 8 x 8 or 32 x 32
+    // the buttons are 23 x 22, a TBSTYLE_LIST toolbar's 47, 35 and 59 x
+    // 22, and the toolbar's image list is 16 x 16.
+    if instance == u32::MAX && matches!(id, 0 | 4 | 8) && with_toolbar(ctx, hwnd, |t| t.image_list == 0 && t.own_list == 0) {
+        set_bitmap_size(ctx, memory, hwnd, (16, 16));
+    }
     let (bw, bh) = with_toolbar(ctx, hwnd, |t| t.bitmap_size);
     let list = with_toolbar(ctx, hwnd, |t| if t.image_list != 0 { t.image_list } else { t.own_list });
     let list = if list != 0 {
@@ -1956,6 +1979,38 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
         l.push(images);
     }
     first
+}
+
+/// The images' size made `size` (TB_SETBITMAPSIZE, TB_SETIMAGELIST,
+/// the standard images added): the buttons the images and the padding
+/// across, smaller too, a TBSTYLE_LIST toolbar's the old images' width
+/// and 4 more, labels or none; their height what the labels and the
+/// images make it. The same size again changes nothing (#730: the button
+/// size TB_SETBUTTONSIZE gave stays). Windows Server 2022 and 2025,
+/// comctl32 version 5 (#1008, bars1008.c, run 50509578644; #1028,
+/// nc1018.c, run 50516485587): 0 x 0 and 1 x 1 make buttons 8 x 7, 20 x
+/// 10 27 x 16, from the 23 x 22 a toolbar starts with; a TBSTYLE_LIST
+/// one's 16 x 15 after 16 43 x 21, 8 x 8 after 20 39 x 21 with labels.
+/// Returns whether the size changed.
+fn set_bitmap_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, size: (i32, i32)) -> bool {
+    let m = metrics(ctx, hwnd);
+    let m = Metrics { bitmap: size, ..m };
+    let rows = text_rows(ctx, &with_toolbar(ctx, hwnd, |t| t.clone()), &m);
+    let changed = with_toolbar(ctx, hwnd, |t| {
+        let old = t.bitmap_size;
+        if size == old {
+            return false;
+        }
+        t.bitmap_size = size;
+        let height = if has_labels(t) { calc_size(t, &m, rows).1 } else { size.1 + t.padding.1 };
+        t.button_size = (size.0 + t.padding.0 + if m.list { old.0 + LIST_GAP } else { 0 }, height);
+        true
+    });
+    if changed {
+        auto_size(ctx, memory, hwnd);
+        invalidate(ctx, hwnd);
+    }
+    changed
 }
 
 pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
@@ -2274,41 +2329,15 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let size = ((lparam & 0xFFFF) as i32, (lparam >> 16) as i32);
             if msg == 0x41F {
                 // Never smaller than the images and their padding.
-                with_toolbar(ctx, hwnd, |t| t.button_size = (size.0.max(t.bitmap_size.0 + 7), size.1.max(t.bitmap_size.1 + 6)));
+                // (TB_SETPADDING's padding, #1040: 5 x 5 after a padding
+                // of 20 x 10 makes buttons 36 x 26.)
+                with_toolbar(ctx, hwnd, |t| t.button_size = (size.0.max(t.bitmap_size.0 + t.padding.0), size.1.max(t.bitmap_size.1 + t.padding.1)));
                 return 1;
             }
-            // A side of 0 is 1 (-1 keeps that side), and the buttons are
-            // the images and their padding across, smaller too, a
-            // TBSTYLE_LIST toolbar's the old images' width and 4 more,
-            // labels or none; their height is what the labels and the
-            // images make it. The same size again changes nothing (#730:
-            // the button size TB_SETBUTTONSIZE gave stays). Windows Server
-            // 2022 and 2025, comctl32 version 5 (#1008, bars1008.c, run
-            // 50509578644; #1028, nc1018.c, run 50516485587): 0 x 0 and
-            // 1 x 1 make buttons 8 x 7, 20 x 10 27 x 16, from the 23 x 22
-            // a toolbar starts with; a TBSTYLE_LIST one's 16 x 15 after 16
-            // 43 x 21, 8 x 8 after 20 39 x 21 with labels.
-            let m = metrics(ctx, hwnd);
-            let rows = text_rows(ctx, &with_toolbar(ctx, hwnd, |t| t.clone()), &m);
-            let changed = with_toolbar(ctx, hwnd, |t| {
-                let old = t.bitmap_size;
-                let size = (if size.0 == 0xFFFF { old.0 } else { size.0.max(1) }, if size.1 == 0xFFFF { old.1 } else { size.1.max(1) });
-                if size == old {
-                    return false;
-                }
-                t.bitmap_size = size;
-                let height = if has_labels(t) {
-                    let m = Metrics { bitmap: size, ..m };
-                    calc_size(t, &m, rows).1
-                } else {
-                    size.1 + PAD.1
-                };
-                t.button_size = (size.0 + PAD.0 + if m.list { old.0 + LIST_GAP } else { 0 }, height);
-                true
-            });
-            if changed {
-                auto_size(ctx, memory, hwnd);
-            }
+            // A side of 0 is 1, -1 keeps that side.
+            let old = with_toolbar(ctx, hwnd, |t| t.bitmap_size);
+            let size = (if size.0 == 0xFFFF { old.0 } else { size.0.max(1) }, if size.1 == 0xFFFF { old.1 } else { size.1.max(1) });
+            set_bitmap_size(ctx, memory, hwnd, size);
             1
         }
         // TB_AUTOSIZE
@@ -2333,13 +2362,26 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             with_toolbar(ctx, hwnd, |t| t.indent = wparam as i32);
             1
         }
-        // TB_SETIMAGELIST / GET, hot and disabled lists
+        // TB_SETIMAGELIST / GET, hot and disabled lists. The images'
+        // size becomes the list's, or 1 x 1 without one, as
+        // TB_SETBITMAPSIZE makes it (`set_bitmap_size`). Windows Server
+        // 2022 and 2025, comctl32 versions 5 and 6 (#1040;
+        // `scripts/windows-oracle/tb1040.c`, run 50547136013): a toolbar
+        // with a list of 24 x 24 has buttons 31 x 30, with labels or
+        // not, a TBSTYLE_LIST one's 51 x 30 (the old 16, 4 and 7 more);
+        // TB_SETIMAGELIST 0 makes them 8 x 7 (8 x 23 with a line of
+        // labels), a TBSTYLE_LIST one's 36 x 7.
         0x430 => {
             let old = with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.image_list, lparam));
-            recalc(ctx, memory, hwnd);
+            let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&lparam).filter(|_| lparam != 0).map(|l| (l.width, l.height));
+            if !set_bitmap_size(ctx, memory, hwnd, size.unwrap_or((1, 1))) {
+                recalc(ctx, memory, hwnd);
+            }
             old
         }
-        0x431 => with_toolbar(ctx, hwnd, |t| t.image_list),
+        // (The one TB_ADDBITMAP made when none was set: #1040, tb1040.c,
+        // its image list 16 x 16 after the standard images.)
+        0x431 => with_toolbar(ctx, hwnd, |t| if t.image_list != 0 { t.image_list } else { t.own_list }),
         0x434 => {
             let old = with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.hot_list, lparam));
             invalidate(ctx, hwnd);
@@ -2532,7 +2574,26 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         0x455 => with_toolbar(ctx, hwnd, |t| t.ex_style),
         // TB_SETPADDING, TB_GETPADDING
-        0x457 | 0x456 => 0x0006_0007,
+        // TB_GETPADDING, TB_SETPADDING: the room around a button's image
+        // and label, 7 x 6 at first; a side of -1 keeps it. TB_SETPADDING
+        // answers the old one and leaves the buttons' size to what sizes
+        // them next. Windows Server 2022 and 2025, comctl32 versions 5 and
+        // 6 (#1040, tb1040.c, run 50547136013): a padding of 20 x 10, then
+        // TB_SETBITMAPSIZE 20 x 10, makes buttons 40 x 20, a TBSTYLE_LIST
+        // toolbar's 60 x 20; labelled buttons are 13 wider and 4 higher
+        // than with 7 x 6.
+        0x456 => with_toolbar(ctx, hwnd, |t| t.padding.0 as u16 as u32 | (t.padding.1 as u16 as u32) << 16),
+        0x457 => with_toolbar(ctx, hwnd, |t| {
+            let old = t.padding.0 as u16 as u32 | (t.padding.1 as u16 as u32) << 16;
+            let (cx, cy) = (lparam & 0xFFFF, lparam >> 16);
+            if cx != 0xFFFF {
+                t.padding.0 = cx as i32;
+            }
+            if cy != 0xFFFF {
+                t.padding.1 = cy as i32;
+            }
+            old
+        }),
         // CCM_SETVERSION, CCM_GETVERSION
         0x2007 | 0x2008 => 5,
         0x400..=0x4FF => 0,
@@ -5212,9 +5273,7 @@ mod tests {
     /// TBSTYLE_LIST toolbar without labels as if its label were as wide as
     /// the images. Labels are in Segoe UI 9 there and Selawik here (a line
     /// of 15 and 16), so what a label's width makes is left to #1008's
-    /// tests and the heights are taken 1 higher where labels show. Left
-    /// out (#1040): TB_SETPADDING (OTW's padding is fixed), the standard
-    /// images added after TB_SETBITMAPSIZE and TB_SETIMAGELIST(0).
+    /// tests and the heights are taken 1 higher where labels show.
     #[test]
     fn a_toolbars_buttons_size_before_and_after_labels_as_on_windows() {
         const ORACLE: &str = include_str!("testdata/nc1018-windows.txt");
@@ -5234,7 +5293,6 @@ mod tests {
         while let Some(section) = lines.next() {
             assert!(section.starts_with("list"), "{section}");
             while let Some(name) = lines.next_if(|l| l.starts_with("  ")).map(|l| l.trim_start()) {
-                let skip_case = name.contains("TB_SETPADDING") || name.contains("sizes, then unlabelled buttons with images") || name.contains("#730's steps");
                 let list = name.starts_with("TBSTYLE_LIST") && !name.contains("added by");
                 let (c, mut memory, hwnd) = labelled_toolbar(8, if list { TBSTYLE_LIST } else { 0 } | if name.contains("TBSTYLE_FLAT") { TBSTYLE_FLAT } else { 0 });
                 let ctx = c;
@@ -5247,10 +5305,10 @@ mod tests {
                 let mut gui_font = false;
                 let mut bitmap_height = 16;
                 while let Some(step) = lines.next_if(|l| l.starts_with("    ")).map(|l| l.trim_start()) {
-                    if let Some(rect) = step.strip_prefix("button 1:") {
+                    if let Some((index, rect)) = step.strip_prefix("button 1:").map(|r| (1, r)).or_else(|| step.strip_prefix("button 0:").map(|r| (0, r))) {
                         let n = numbers(rect);
-                        let ours = item_rect(&ctx, &mut memory, hwnd, 1);
-                        if !skip_case && !labels && ours != Rect::new(n[0], n[1], n[2], n[3]) {
+                        let ours = item_rect(&ctx, &mut memory, hwnd, index);
+                        if !labels && ours != Rect::new(n[0], n[1], n[2], n[3]) {
                             failed.push(format!("{name}, {step}: {ours:?}"));
                         }
                         continue;
@@ -5267,7 +5325,22 @@ mod tests {
                             gui_font = !name.contains("Arial");
                             toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, if gui_font { gui } else { arial }, 0);
                         }
-                        "after TB_SETPADDING" => {}
+                        "after TB_SETPADDING" => {
+                            let n = numbers(name.split_once("TB_SETPADDING ").unwrap().1);
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x457, 0, n[0] as u32 | (n[1] as u32) << 16);
+                        }
+                        "after TB_SETBUTTONSIZE 30 x 28" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x41F, 0, 30 | 28 << 16);
+                        }
+                        "after two buttons" => {
+                            add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, BTNS_AUTOSIZE, ""), (1, 2, 0, "")]);
+                        }
+                        "after a button" => {
+                            add_buttons(&ctx, &mut memory, hwnd, &[(2, 3, 0, "")]);
+                        }
+                        "after TB_SETIMAGELIST 0" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, 0);
+                        }
                         "after it" if name.ends_with("TB_SETMAXTEXTROWS 0") => {
                             toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 0, 0);
                         }
@@ -5278,7 +5351,6 @@ mod tests {
                         "after it" => {
                             toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 0);
                         }
-                        _ if skip_case => {}
                         "after TB_SETBUTTONSIZE" => {
                             let n = name.split_once("TB_SETBUTTONSIZE ").map(|(_, size)| numbers(size)).unwrap();
                             toolbar_proc(&ctx, &mut memory, hwnd, 0x41F, 0, n[0] as u32 | (n[1] as u32) << 16);
@@ -5296,7 +5368,7 @@ mod tests {
                         "after TB_SETEXTENDEDSTYLE" => {
                             toolbar_proc(&ctx, &mut memory, hwnd, 0x454, 0, TBSTYLE_EX_MIXEDBUTTONS);
                         }
-                        "after TB_SETMAXTEXTROWS" => {
+                        "after TB_SETMAXTEXTROWS" | "after TB_SETMAXTEXTROWS 0" => {
                             toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 0, 0);
                         }
                         "after TB_SETMAXTEXTROWS 1" => {
@@ -5332,9 +5404,6 @@ mod tests {
                         other => panic!("{name}: {other}"),
                     }
                     let ours = size_of_buttons(&ctx, &mut memory, hwnd);
-                    if skip_case {
-                        continue;
-                    }
                     if let Some(n) = &set_size {
                         bitmap_height = n[1].max(1);
                     }
@@ -5360,6 +5429,213 @@ mod tests {
         }
         assert!(failed.is_empty(), "{}", failed.join("\n"));
         assert!(checked >= 80, "{checked}");
+    }
+
+    /// #1040: TB_SETPADDING, TB_SETIMAGELIST (a list of another size,
+    /// none), the standard images after TB_SETBITMAPSIZE and where the
+    /// first row of buttons is, replayed from Windows Server 2025,
+    /// comctl32 versions 5 and 6 (`scripts/windows-oracle/tb1040.c`, run
+    /// 50547136013, kept as `testdata/tb1040-windows.txt` and
+    /// `tb1040v6-windows.txt`; Server 2022 the same). Compared at each
+    /// step: TB_GETBUTTONSIZE, TB_GETPADDING and the buttons' rectangles.
+    /// Labels are in Segoe UI 9 there and OTW's face here: a labelled
+    /// toolbar with a padding is compared by how far its sizes are from
+    /// the same toolbar's with 7 x 6 (Windows' and ours), elsewhere a
+    /// label's width is left out and a line taken as OTW's. Left out: what
+    /// BTNS_AUTOSIZE buttons keep across TB_SETIMAGELIST (Windows keeps
+    /// the width they were given) and version 6's widths after WM_SETFONT.
+    #[test]
+    fn a_toolbar_pads_and_sizes_its_buttons_by_its_images_as_windows() {
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+        // A step's line: (TB_GETBUTTONSIZE, TB_GETPADDING, rectangles).
+        type Seen = ((i32, i32), (i32, i32), Vec<Rect>);
+        let parse = |rest: &str| -> Seen {
+            let mut parts = rest.split("; ");
+            let n = numbers(parts.next().unwrap());
+            let rects = parts.map(|p| numbers(p)).map(|n| Rect::new(n[1], n[2], n[3], n[4])).collect();
+            ((n[0], n[1]), (n[2], n[3]), rects)
+        };
+        let mut checked = 0;
+        for (oracle, v6) in [(include_str!("testdata/tb1040-windows.txt"), false), (include_str!("testdata/tb1040v6-windows.txt"), true)] {
+            // (section, case, steps)
+            let mut cases: Vec<(&str, &str, Vec<&str>)> = Vec::new();
+            let mut section = "";
+            for line in oracle.lines().skip(1) {
+                if let Some(step) = line.strip_prefix("    ") {
+                    cases.last_mut().unwrap().2.push(step);
+                } else if let Some(name) = line.strip_prefix("  ") {
+                    cases.push((section, name, Vec::new()));
+                } else {
+                    section = line;
+                }
+            }
+            assert_eq!(cases.len(), 50 + 8 + 4 + 8 + 12, "v6 {v6}");
+            // Each case run here: what each step showed, and Windows'.
+            let run = |section: &str, name: &str, steps: &[&str]| -> Vec<(String, Seen, Seen, bool)> {
+                let list = name.starts_with("TBSTYLE_LIST");
+                let style = if section == "1040 tops" {
+                    let mut style = 0;
+                    for (flag, value) in [("TBSTYLE_FLAT", TBSTYLE_FLAT), ("TBSTYLE_LIST", TBSTYLE_LIST), ("TBSTYLE_TRANSPARENT", TBSTYLE_TRANSPARENT), ("TBSTYLE_WRAPABLE", 0x200)] {
+                        if name.split(", ").next().unwrap().contains(flag) {
+                            style |= value;
+                        }
+                    }
+                    style
+                } else if list {
+                    TBSTYLE_LIST
+                } else {
+                    0
+                };
+                let (ctx, mut memory, hwnd) = labelled_toolbar(8, style);
+                ctx.shared.borrow_mut().uxtheme.themed = v6;
+                toolbar_proc(&ctx, &mut memory, hwnd, user::WM_NCCREATE, 0, 0);
+                toolbar_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+                let images = |size: i32| {
+                    let handle = new_image_list(&ctx, size, size);
+                    let blank = IconImage { width: size, height: size, pixels: vec![None; (size * size) as usize] };
+                    ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&handle).unwrap().push(vec![blank; 3]);
+                    handle
+                };
+                let (big, small) = (images(24), images(16));
+                let labels = name.contains("then labelled") || name.contains(", labels");
+                let autosize = name.contains("BTNS_AUTOSIZE");
+                let add = |memory: &mut crate::win32::nt6::testing::Sparse, std: u8, labels: bool, autosize: bool| {
+                    if std == 1 {
+                        for (at, value) in [(0x2_6000, u32::MAX), (0x2_6004, u32::MAX), (0x2_6008, 0), (0x2_600C, 0)] {
+                            memory.write_u32(at, value).unwrap();
+                        }
+                        toolbar_proc(&ctx, memory, hwnd, 0x413, 0, 0x2_6000);
+                    }
+                    let texts = if labels { ["First", "Second", "Ab"] } else { [""; 3] };
+                    let style = if autosize { BTNS_AUTOSIZE } else { 0 };
+                    let image = |i: i32| if std > 0 { i } else { I_IMAGENONE };
+                    add_buttons(&ctx, memory, hwnd, &[(image(0), 1, style, texts[0]), (image(1), 2, style, texts[1]), (image(2), 3, style, texts[2])]);
+                };
+                let mut out = Vec::new();
+                for step in steps {
+                    if let Some(answer) = step.strip_prefix("TB_SETPADDING -> ") {
+                        let n = numbers(name.split_once("TB_SETPADDING ").unwrap().1);
+                        let side = |n: i32| if n < 0 { 0xFFFF } else { n as u32 };
+                        let old = toolbar_proc(&ctx, &mut memory, hwnd, 0x457, 0, side(n[0]) | side(n[1]) << 16);
+                        let w = numbers(answer);
+                        assert_eq!((old & 0xFFFF, old >> 16), (w[0] as u32, w[1] as u32), "v6 {v6}, {name}");
+                        continue;
+                    }
+                    if let Some(answer) = step.strip_prefix("TB_ADDBITMAP -> ") {
+                        for (at, value) in [(0x2_6000, u32::MAX), (0x2_6004, u32::MAX), (0x2_6008, 0), (0x2_600C, 0)] {
+                            memory.write_u32(at, value).unwrap();
+                        }
+                        let first = toolbar_proc(&ctx, &mut memory, hwnd, 0x413, 15, 0x2_6000);
+                        let list = toolbar_proc(&ctx, &mut memory, hwnd, 0x431, 0, 0);
+                        let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| (l.width, l.height));
+                        assert_eq!(format!("{first}, its image list set {} x {}", size.unwrap().0, size.unwrap().1), answer, "v6 {v6}, {name}");
+                        continue;
+                    }
+                    let (when, rest) = step.split_once(": ").unwrap();
+                    match when {
+                        "made" | "after TB_SETPADDING" => {}
+                        "after TB_SETBITMAPSIZE" => {
+                            let n = numbers(name.split_once("TB_SETBITMAPSIZE ").unwrap().1);
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, n[0] as u32 | (n[1] as u32) << 16);
+                        }
+                        _ if when.starts_with("after TB_SETBITMAPSIZE ") => {
+                            let n = numbers(when);
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, n[0] as u32 | (n[1] as u32) << 16);
+                        }
+                        "after TB_SETBUTTONSIZE 5 x 5" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x41F, 0, 5 | 5 << 16);
+                        }
+                        "after WM_SETFONT" => {
+                            let gui = font(&ctx, "MS Shell Dlg", -11);
+                            toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, gui, 0);
+                        }
+                        "after TB_AUTOSIZE" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x421, 0, 0);
+                        }
+                        "after TB_SETMAXTEXTROWS 0" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 0, 0);
+                        }
+                        "after TB_SETIMAGELIST 24 x 24" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, big);
+                        }
+                        "after TB_SETIMAGELIST 16 x 16" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, small);
+                        }
+                        "after TB_SETIMAGELIST 0" | "after TB_SETIMAGELIST 0 again" => {
+                            toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, 0);
+                        }
+                        "after TB_ADDBITMAP" => {}
+                        "after the buttons" => match section {
+                            "1040 padding" => add(&mut memory, u8::from(name.contains("standard images")), labels, false),
+                            "1040 image lists" => add(&mut memory, 2, labels, autosize),
+                            _ => add(&mut memory, 1, labels, false),
+                        },
+                        "after unlabelled buttons" => {
+                            if name.contains("first") {
+                                add(&mut memory, 0, false, true);
+                            } else {
+                                add(&mut memory, 2, false, false);
+                            }
+                        }
+                        other => panic!("v6 {v6}, {name}: {other}"),
+                    }
+                    let count = toolbar_proc(&ctx, &mut memory, hwnd, 0x418, 0, 0);
+                    let ours: Seen = (
+                        size_of_buttons(&ctx, &mut memory, hwnd),
+                        {
+                            let pad = toolbar_proc(&ctx, &mut memory, hwnd, 0x456, 0, 0);
+                            ((pad & 0xFFFF) as i32, (pad >> 16) as i32)
+                        },
+                        (0..count.min(3)).map(|i| item_rect(&ctx, &mut memory, hwnd, i)).collect(),
+                    );
+                    // The labels' line: OTW's, not 15.
+                    let m = metrics(&ctx, hwnd);
+                    let mut want = parse(rest);
+                    let shown = labels && count > 0;
+                    if shown && section != "1040 padding" {
+                        let line = m.text_height;
+                        let grow = if m.list { m.bitmap.1.max(line) - m.bitmap.1.max(15) } else { line - 15 };
+                        want.0 .1 += grow;
+                        for r in &mut want.2 {
+                            r.bottom += grow;
+                        }
+                    }
+                    out.push((when.to_string(), ours, want, shown || autosize || name.contains("first")));
+                }
+                out
+            };
+            let reference = |name: &str| name.replace(&name[name.find("TB_SETPADDING ").unwrap()..name.find(", then").unwrap()], "TB_SETPADDING 7 x 6");
+            for (section, name, steps) in &cases {
+                let ran = run(section, name, steps);
+                let ref_case = (*section == "1040 padding" && name.contains("labelled")).then(|| {
+                    let other = reference(name);
+                    let (s, n, st) = cases.iter().find(|c| c.1 == other).unwrap();
+                    run(s, n, st)
+                });
+                for (i, (when, ours, want, loose)) in ran.iter().enumerate() {
+                    let what = format!("v6 {v6}, {name}, {when}");
+                    assert_eq!(ours.1, want.1, "{what}: TB_GETPADDING");
+                    assert_eq!(ours.2.len(), want.2.len(), "{what}: buttons");
+                    for (o, w) in ours.2.iter().zip(&want.2) {
+                        assert_eq!(o.top, w.top, "{what}: the buttons' top");
+                    }
+                    if let Some(r) = &ref_case {
+                        let (_, ours_ref, want_ref, _) = &r[i];
+                        let d = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0, a.1 - b.1);
+                        assert_eq!(d(ours.0, ours_ref.0), d(want.0, want_ref.0), "{what}: from 7 x 6's");
+                    } else if !*loose {
+                        assert_eq!((ours.0, &ours.2), (want.0, &want.2), "{what}");
+                    } else if when.contains("TB_SET") && !name.contains("BTNS_AUTOSIZE") {
+                        // The images' size makes the buttons, labels or none.
+                        assert_eq!(ours.0, want.0, "{what}");
+                    } else {
+                        assert_eq!(ours.0 .1, want.0 .1, "{what}: height");
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 400, "{checked}");
     }
 
     /// #1008: where a status bar's last part ends, replayed from Windows
