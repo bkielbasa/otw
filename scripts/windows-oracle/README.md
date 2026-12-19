@@ -1848,3 +1848,31 @@ view (#1020):
 * A label grown past the client area does not bring the horizontal bar
   during TVM_SETITEM (its row alone is invalid); the bar is there by the
   next change, and stays after the label shrinks (#1037).
+
+What it settled for the tooltip (#1013), in both versions unless said:
+
+* A tip sends NM_CUSTOMDRAW (an NMTTCUSTOMDRAW, hwndFrom the tip,
+  idFrom the tool's id) to the tool's window, tracking or shown for the
+  pointer: CDDS_PREPAINT as it measures its text, before TTN_SHOW, in a
+  DC holding its font, rc the text's size in that font ("0 0 25 15" for
+  "A tip"), uDrawFlags DT_CALCRECT | DT_SINGLELINE (0x420), with
+  TTS_NOPREFIX DT_NOPREFIX too (0xc20), with TTM_SETMAXTIPWIDTH
+  DT_CALCRECT | DT_WORDBREAK | DT_EXPANDTABS | DT_EXTERNALLEADING
+  (0x650); then CDDS_PREPAINT as it paints, the same flags without
+  DT_CALCRECT, in the paint DC holding its font and text colour, rc
+  the text's rectangle (version 5: "2 1 27 16" in a client area of 29 x
+  17; version 6, whose tip has no border: "6 2 32 18" in 38 x 20). Each
+  time it shows or moves it measures again.
+* CDRF_NOTIFYPOSTPAINT brings CDDS_POSTPAINT with the same rectangle
+  after each (version 6's while painting a pixel longer: "6 2 33 19");
+  not with CDRF_SKIPDEFAULT. CDRF_NOTIFYITEMDRAW brings nothing more.
+* CDRF_SKIPDEFAULT does not stop the text being drawn. Version 6's
+  window is 2 smaller each way after it at measuring (36 x 18).
+* CDRF_NEWFONT at measuring: version 5 measures in the font the DC then
+  holds (a 30-pixel Arial: 63 x 39), version 6 in its own. At painting,
+  both draw in the DC's font; the DC's text colour is drawn with even
+  without CDRF_NEWFONT (red put there shows red).
+* A balloon's rectangles: version 5 "12 20 39 48" in 51 x 46, version 6
+  "12 20 38 47" and "12 20 39 48" in 50 x 45 (not matched by OTW yet,
+  #1041).
+

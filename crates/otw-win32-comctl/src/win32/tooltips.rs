@@ -33,6 +33,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{
     commctrl::LabelFont,
+    header::{CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NEWFONT, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT},
     gdi::sys_color,
     gfx::{self, Rect, Region},
     ttfont::FaceLine,
@@ -318,6 +319,9 @@ pub struct Tooltip {
     /// The balloon's stem's tip, from the window's left.
     pub stem: i32,
     pub font: u32,
+    /// The tool whose tip was shown last: the one told of its drawing
+    /// (#1013).
+    pub drawn_tool: Option<usize>,
 }
 
 impl Default for Tooltip {
@@ -343,6 +347,7 @@ impl Default for Tooltip {
             below: true,
             stem: 0,
             font: 0,
+            drawn_tool: None,
         };
         tip.set_delay(TTDT_AUTOMATIC, 0);
         tip
@@ -408,6 +413,7 @@ impl Tooltip {
         shift(&mut self.tool);
         shift(&mut self.track_tool);
         shift(&mut self.current);
+        shift(&mut self.drawn_tool);
         tool
     }
 }
@@ -796,7 +802,11 @@ fn plain_margins(ctx: &ApiContext) -> ((i32, i32, i32, i32), (i32, i32, i32, i32
 /// A tip's text laid out: its lines, the text's width and height
 /// (DrawText's DT_CALCRECT) in the tip's font.
 fn layout_text(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> (Vec<Vec<u16>>, i32, i32) {
-    let font = tip_font(ctx, hwnd);
+    layout_text_in(ctx, hwnd, text, tip_font(ctx, hwnd))
+}
+
+/// `layout_text` in `font` (one the tool's window gave, #1013).
+fn layout_text_in(ctx: &ApiContext, hwnd: u32, text: &[u16], font: LabelFont) -> (Vec<Vec<u16>>, i32, i32) {
     let (max_width, no_prefix) = (with_tip(ctx, hwnd, |t| t.max_width), style_of(ctx, hwnd) & TTS_NOPREFIX != 0);
     let mut width_of = |units: &[u16]| font.width(ctx, units);
     let themed = ctx.shared.borrow().uxtheme.themed;
@@ -844,8 +854,15 @@ fn balloon_title_row(ctx: &ApiContext, hwnd: u32, themed: bool) -> i32 {
 /// text and the margins; a balloon's (or a titled one's) wider margins,
 /// its title above and room for its stem.
 pub fn tip_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    tip_size_for(ctx, hwnd, tip_font(ctx, hwnd), 0)
+}
+
+/// `tip_size` with the text measured in `font` and `less` taken off its
+/// width and height (#1013).
+fn tip_size_for(ctx: &ApiContext, hwnd: u32, font: LabelFont, less: i32) -> (i32, i32) {
     let (text, title, margin) = with_tip(ctx, hwnd, |t| (t.text.clone(), t.title.clone(), t.margin));
-    let (_, width, height) = layout_text(ctx, hwnd, &text);
+    let (_, width, height) = layout_text_in(ctx, hwnd, &text, font);
+    let (width, height) = (width - less, height - less);
     let balloon = style_of(ctx, hwnd) & TTS_BALLOON != 0;
     if balloon {
         let themed = ctx.shared.borrow().uxtheme.themed;
@@ -1076,7 +1093,8 @@ pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, track: bo
             shown.push(text.clone());
         }
     }
-    let (cx, cy) = tip_size(ctx, hwnd);
+    with_tip(ctx, hwnd, |t| t.drawn_tool = Some(index));
+    let (cx, cy) = measure(ctx, memory, hwnd, &tool);
     let (style, ex_style) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.style, w.ex_style));
     let balloon = style & TTS_BALLOON != 0;
     let tool_rect = tool_screen_rect(ctx, &tool);
@@ -1124,6 +1142,89 @@ pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, track: bo
         set_timer(ctx, memory, hwnd, TIMER_POP, autopop);
         set_timer(ctx, memory, hwnd, TIMER_LEAVE, reshow);
     }
+}
+
+/// NMTTCUSTOMDRAW: NMCUSTOMDRAW and uDrawFlags.
+const NMTTCUSTOMDRAW: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::P, F::A(4), F::P, F::D, F::P, F::D]);
+const NMTT_DRAWFLAGS: usize = 10;
+const DT_SINGLELINE: u32 = 0x20;
+const DT_CALCRECT: u32 = 0x400;
+const DT_NOPREFIX: u32 = 0x800;
+/// DT_WORDBREAK | DT_EXPANDTABS | DT_EXTERNALLEADING.
+const DT_LINES: u32 = 0x250;
+
+/// The DrawText flags a tip tells its tool's window (uDrawFlags, #1013):
+/// one line, or with TTM_SETMAXTIPWIDTH lines, DT_NOPREFIX with
+/// TTS_NOPREFIX (`draw1013.c`: 0x20, 0x250, 0x820 as it draws, and
+/// DT_CALCRECT besides as it measures).
+fn draw_flags(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let lines = if with_tip(ctx, hwnd, |t| t.max_width) > -1 { DT_LINES } else { DT_SINGLELINE };
+    lines | if style_of(ctx, hwnd) & TTS_NOPREFIX != 0 { DT_NOPREFIX } else { 0 }
+}
+
+/// NM_CUSTOMDRAW (an NMTTCUSTOMDRAW) to the tool's window, from the tip,
+/// idFrom the tool's id: `stage` of `rect` in `hdc` with `flags`; no
+/// item, state or lParam. Its answer.
+#[allow(clippy::too_many_arguments)]
+fn custom_draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, tool: &Tool, stage: u32, hdc: u32, rect: Rect, flags: u32) -> u32 {
+    use crate::win32::header::{NMCD_HDC, NMCD_RECT, NMCD_STAGE, NM_CUSTOMDRAW};
+    let size = NMTTCUSTOMDRAW.size(memory.ptr_size() == 8);
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let view = View::new(memory, &NMTTCUSTOMDRAW, block);
+    view.set(memory, 0, hwnd);
+    view.set_wide(memory, 1, tool.id);
+    for (field, value) in [(2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, hdc), (NMTT_DRAWFLAGS, flags)] {
+        view.set(memory, field, value);
+    }
+    let _ = crate::win32::gdi::write_rect(memory, view.at(NMCD_RECT), rect);
+    let answer = user::send(ctx, memory, tool.hwnd, WM_NOTIFY, tool.id as u32, block);
+    user::free_scratch(ctx, block);
+    answer
+}
+
+/// The tip's size for its text as it is shown, measured as Windows
+/// measures it (#1013; `scripts/windows-oracle/draw1013.c`, run
+/// 50516098386, "tip", comctl32 5 and 6 on Server 2025 and 2022): first
+/// NM_CUSTOMDRAW CDDS_PREPAINT to the tool's window in a DC of the
+/// tip's with its font, the text's size as the rectangle ("rc 0 0 25
+/// 15" for "A tip") and DT_CALCRECT among the flags; CDDS_POSTPAINT the
+/// same when it answers CDRF_NOTIFYPOSTPAINT (not with
+/// CDRF_SKIPDEFAULT). Version 5 measures in the font the DC holds after
+/// a CDRF_NEWFONT answer (a 30-pixel Arial makes the window 63 x 39);
+/// version 6 in its own whatever the answer, and after CDRF_SKIPDEFAULT
+/// 2 less each way (36 x 18 for 38 x 20).
+fn measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, tool: &Tool) -> (i32, i32) {
+    let (text, own) = with_tip(ctx, hwnd, |t| (t.text.clone(), t.font));
+    let (_, width, height) = layout_text(ctx, hwnd, &text);
+    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), crate::win32::gdi::DcTarget::Window { hwnd, client: true, paint: None });
+    if own != 0 {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = own;
+        }
+    }
+    let flags = draw_flags(ctx, hwnd) | DT_CALCRECT;
+    let rect = Rect::new(0, 0, width, height);
+    let dc_font = |ctx: &ApiContext| ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.font);
+    let given = dc_font(ctx);
+    let answer = custom_draw(ctx, memory, hwnd, tool, CDDS_PREPAINT, hdc, rect, flags);
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    let font = dc_font(ctx);
+    let size = if answer & CDRF_NEWFONT != 0 && !themed && font != given {
+        tip_size_for(ctx, hwnd, LabelFont::of(ctx, font), 0)
+    } else if answer & CDRF_SKIPDEFAULT != 0 && themed {
+        tip_size_for(ctx, hwnd, tip_font(ctx, hwnd), 2)
+    } else {
+        tip_size(ctx, hwnd)
+    };
+    if answer & CDRF_NOTIFYPOSTPAINT != 0 && answer & CDRF_SKIPDEFAULT == 0 {
+        custom_draw(ctx, memory, hwnd, tool, CDDS_POSTPAINT, hdc, rect, flags);
+    }
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    size
 }
 
 /// TTN_SHOW or TTN_POP (an NMHDR) to the tool's window.
@@ -1738,6 +1839,18 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
 /// WM_PAINT: the background in its colour (a balloon's region framed),
 /// a title in bold, the text's lines in the face with the fonts linked to
 /// it for what it lacks.
+///
+/// The tool's window is told (#1013; `draw1013.c`, run 50516098386,
+/// "tip", comctl32 5 and 6): NM_CUSTOMDRAW CDDS_PREPAINT before the text
+/// is drawn, in the paint DC holding the tip's font and text colour, the
+/// rectangle the text is drawn in (version 5's "2 1 27 16" in a client
+/// area of 29 x 17; version 6's "6 2 32 18" in a borderless 38 x 20);
+/// CDDS_POSTPAINT after
+/// it when that answers CDRF_NOTIFYPOSTPAINT and not CDRF_SKIPDEFAULT,
+/// its rectangle version 6's a pixel longer ("6 2 33 19"). The text is
+/// drawn whatever the answer (CDRF_SKIPDEFAULT too), in the text colour
+/// the DC holds after it (red put there shows red without
+/// CDRF_NEWFONT), and with CDRF_NEWFONT in the DC's font.
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -1745,8 +1858,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let balloon = style_of(ctx, hwnd) & TTS_BALLOON != 0;
     let (lines, _, _) = drawn_lines(ctx, hwnd, &tip.text);
     let (_, bold) = faces();
-    let font = tip_font(ctx, hwnd);
-    let laid: Vec<Option<FaceLine>> = lines.iter().map(|l| font.line(ctx, l)).collect();
+    let tip_font = tip_font(ctx, hwnd);
     let (plain, _) = plain_margins(ctx);
     let mut on_dc: Vec<(i32, i32, &[u16])> = Vec::new();
     let themed = ctx.shared.borrow().uxtheme.themed;
@@ -1759,26 +1871,50 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             (cw, ch, w.region.clone())
         })
     };
-    let (back, fore) = (gfx::colorref_to_rgb(tip.back), gfx::colorref_to_rgb(tip.fore));
+    let (back, title_fore) = (gfx::colorref_to_rgb(tip.back), gfx::colorref_to_rgb(tip.fore));
+    // Where the title and the text go.
+    let mut text = Rect::new(0, 0, width, height);
+    let mut title_at = None;
+    if balloon || title.is_some() {
+        let m = BALLOON_TEXT_MARGIN;
+        let (left, top, right, bottom) = if balloon { BALLOON_ADJUST } else { (m, m, m, m) };
+        let margin = if balloon && themed { Rect::default() } else { tip.margin };
+        text = Rect::new(left + margin.left, top + margin.top, width - right - margin.right, height - bottom - margin.bottom);
+        if balloon && tip.below {
+            text.top += BALLOON_STEMHEIGHT;
+        }
+        if title.is_some() {
+            title_at = Some((text.left, text.top));
+            text.top += title_row;
+        }
+    } else {
+        text = Rect::new(text.left + plain.0 + tip.margin.left, text.top + plain.1 + tip.margin.top, text.right - plain.2 - tip.margin.right, text.bottom - plain.3 - tip.margin.bottom);
+    }
+    // NM_CUSTOMDRAW's rectangles: before the text is drawn and after.
+    // (Version 6's tip has no border on Windows, OTW's a border of 1: its
+    // client area is a pixel further in, and its rectangles are said
+    // from the window's corner.)
+    let after = if themed && !balloon && title.is_none() { Rect::new(text.left + 1, text.top + 1, text.right + 3, text.bottom + 3) } else { text };
+    let before = if themed { Rect::new(after.left, after.top, after.right - 1, after.bottom - 1) } else { after };
+    let tool = tip.drawn_tool.and_then(|i| tip.tools.get(i).cloned());
+    let flags = draw_flags(ctx, hwnd);
+    let set = (if tip.font != 0 { tip.font } else { ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.font) }, gfx::colorref_to_rgb(tip.fore));
+    crate::win32::header::dc_font_colour(ctx, hdc, Some(set));
+    let answer = tool.as_ref().map_or(0, |tool| custom_draw(ctx, memory, hwnd, tool, CDDS_PREPAINT, hdc, before, flags));
+    let (dc_font, fore) = crate::win32::header::dc_font_colour(ctx, hdc, None);
+    let font = if answer & CDRF_NEWFONT != 0 && dc_font != set.0 {
+        let font = LabelFont::of(ctx, dc_font);
+        if themed { font.drawn() } else { font }
+    } else {
+        tip_font
+    };
+    let laid: Vec<Option<FaceLine>> = lines.iter().map(|l| font.line(ctx, l)).collect();
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
         p.fill(Rect::new(0, 0, width, height), back);
-        let mut text = Rect::new(0, 0, width, height);
-        if balloon || title.is_some() {
-            let m = BALLOON_TEXT_MARGIN;
-            let (left, top, right, bottom) = if balloon { BALLOON_ADJUST } else { (m, m, m, m) };
-            let margin = if balloon && themed { Rect::default() } else { tip.margin };
-            text = Rect::new(left + margin.left, top + margin.top, width - right - margin.right, height - bottom - margin.bottom);
-            if balloon && tip.below {
-                text.top += BALLOON_STEMHEIGHT;
-            }
-            if let Some(title) = &title {
-                let title_face = if balloon && themed { gfx::pick_face(BALLOON_TITLE_FACE_V6, false) } else { bold };
-                p.line_in(title_face, text.left, text.top, title, fore);
-                text.top += title_row;
-            }
-        } else {
-            text = Rect::new(text.left + plain.0 + tip.margin.left, text.top + plain.1 + tip.margin.top, text.right - plain.2 - tip.margin.right, text.bottom - plain.3 - tip.margin.bottom);
+        if let (Some(title), Some((x, y))) = (&title, title_at) {
+            let title_face = if balloon && themed { gfx::pick_face(BALLOON_TITLE_FACE_V6, false) } else { bold };
+            p.line_in(title_face, x, y, title, title_fore);
         }
         for (i, (units, line)) in lines.iter().zip(&laid).enumerate() {
             let y = text.top + i as i32 * font.height();
@@ -1805,6 +1941,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     drop(shared);
     for (x, y, units) in on_dc {
         font.draw_on_dc(ctx, memory, hdc, x, y, units, fore, Rect::new(0, 0, width, height));
+    }
+    if let (Some(tool), true) = (&tool, answer & CDRF_NOTIFYPOSTPAINT != 0 && answer & CDRF_SKIPDEFAULT == 0) {
+        custom_draw(ctx, memory, hwnd, tool, CDDS_POSTPAINT, hdc, after, flags);
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
@@ -2186,11 +2325,49 @@ mod tests {
         reply: Option<String>,
         reply_flags: u32,
         info_tip: Option<String>,
+        /// #1013: NM_CUSTOMDRAW, as `draw1013.c` prints it (not in
+        /// `seen`); the answers while measuring and drawing, and what
+        /// to put in the DC: a font (for CDRF_NEWFONT), red (with
+        /// CDRF_NEWFONT, or always).
+        drawn: Vec<String>,
+        draw_answers: (u32, u32),
+        put_font: Option<u32>,
+        put_red: bool,
+        red_always: bool,
+        ctx: Option<ApiContext>,
     }
 
     impl Program {
         fn new(ptr_size: u32) -> Self {
-            Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None }
+            Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None, drawn: Vec::new(), draw_answers: (0, 0), put_font: None, put_red: false, red_always: false, ctx: None }
+        }
+
+        /// NM_CUSTOMDRAW from a tip, written down and answered (#1013).
+        fn custom_draw(&mut self, hwnd: u32, lparam: u32) -> u32 {
+            use crate::win32::header::{NMCD_HDC, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE};
+            let view = View::new(&self.memory, &NMTTCUSTOMDRAW, lparam);
+            let (stage, hdc, flags) = (view.get32(self, NMCD_STAGE), view.get32(self, NMCD_HDC), view.get32(self, NMTT_DRAWFLAGS));
+            let r = crate::win32::gdi::read_rect(self, view.at(NMCD_RECT)).unwrap();
+            let id = view.get32(self, 1);
+            let answer = if stage != CDDS_PREPAINT { 0 } else if flags & DT_CALCRECT != 0 { self.draw_answers.0 } else { self.draw_answers.1 };
+            if answer & CDRF_NEWFONT != 0 || (stage == CDDS_PREPAINT && self.red_always) {
+                if let Some(ctx) = &self.ctx {
+                    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+                        if let (Some(font), false) = (self.put_font, self.red_always) {
+                            dc.attrs.font = font;
+                        }
+                        if self.put_red || self.red_always {
+                            dc.attrs.text_color = 0xFF;
+                        }
+                    }
+                }
+            }
+            let who = if hwnd == PARENT { "the parent" } else { "the child" };
+            let id = if id == 0x180 { "the child".to_string() } else { id.to_string() };
+            let stage = if stage == CDDS_PREPAINT { "PREPAINT" } else { "POSTPAINT" };
+            let (item, state, param) = (view.get32(self, NMCD_ITEM), view.get32(self, NMCD_STATE), view.get32(self, NMCD_LPARAM));
+            self.drawn.push(format!("{who}: NM_CUSTOMDRAW from the tooltip id {id} {stage} rc {} {} {} {} hdc {} item {item} state {} lParam {param} uDrawFlags {flags:#x} -> {answer:#x}", r.left, r.top, r.right, r.bottom, if hdc != 0 { "set" } else { "0" }, if state == 0 { "0".to_string() } else { format!("{state:#x}") }));
+            answer
         }
 
         fn codes(&self) -> Vec<u32> {
@@ -2222,7 +2399,13 @@ mod tests {
             }
             let view = View::new(&self.memory, &crate::win32::x64::NMHDR, lparam);
             let (code, id) = (view.get32(self, 2), view.get32(self, 1));
+            if code == crate::win32::header::NM_CUSTOMDRAW {
+                return Some(self.custom_draw(hwnd, lparam));
+            }
             self.seen.push((hwnd, code, id));
+            if !matches!(code, TTN_GETDISPINFOA | TTN_GETDISPINFOW) {
+                self.drawn.push(format!("{}: WM_NOTIFY {} from the tooltip", if hwnd == PARENT { "the parent" } else { "the child" }, code as i32));
+            }
             match code {
                 TTN_GETDISPINFOA | TTN_GETDISPINFOW => {
                     let wide = code == TTN_GETDISPINFOW;
@@ -3130,6 +3313,205 @@ mod tests {
         assert!(region.contains(60, 40) && !region.contains(100, 2));
         let region = balloon_region(120, 60, false, 30);
         assert!(region.contains(30, 59), "the stem's tip at the bottom");
+    }
+
+    /// #1013: a tip tells its tool's window of its measuring and drawing
+    /// with NM_CUSTOMDRAW and heeds its answers as `draw1013.c` ("tip")
+    /// saw comctl32 5 and 6 do on Windows Server 2025 (run 50516098386;
+    /// Server 2022 the same but for the fields left unset), its nineteen
+    /// cases replayed: tracking tips (to the parent or to a child window,
+    /// TTS_NOPREFIX, TTM_SETMAXTIPWIDTH, a balloon) shown, repainted,
+    /// moved and hidden, and tips shown by the pointer, with the answers
+    /// CDRF_NOTIFYPOSTPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NEWFONT (a font
+    /// and red put in the DC), CDRF_SKIPDEFAULT at measuring, drawing or
+    /// both. Each notification's window, id, stage, flags and answer, in
+    /// order with TTN_SHOW and TTN_POP (a repaint repeated by one side's
+    /// window manager and not the other's counted once). The rectangles:
+    /// as it measures the text's size in the tip's font; as it draws
+    /// from the window's corners (OTW's fonts are not Windows'), a
+    /// balloon's not compared (#1041). The window's size against the
+    /// plain case's, and whether red is left in the tip.
+    #[test]
+    fn a_tip_tells_its_tools_window_of_its_drawing_as_windows() {
+        const CHILD: u32 = 0x180;
+        // (name, style, tracking, to the child, answers at measuring and
+        // drawing, a font put, red put, red without CDRF_NEWFONT,
+        // TTM_SETMAXTIPWIDTH, the text.)
+        type Case = (&'static str, u32, bool, bool, (u32, u32), bool, bool, bool, i32, &'static str);
+        let (t, long) = ("A tip", "A longer tip that breaks into lines");
+        let (post, item, newfont, skip) = (CDRF_NOTIFYPOSTPAINT, 0x20, CDRF_NEWFONT, CDRF_SKIPDEFAULT);
+        let cases: [Case; 19] = [
+            ("tracking, to the parent, answered 0", 0, true, false, (0, 0), false, false, false, -1, t),
+            ("tracking, TTS_NOPREFIX, answered 0", TTS_NOPREFIX, true, false, (0, 0), false, false, false, -1, t),
+            ("tracking, to the child, answered 0", 0, true, true, (0, 0), false, false, false, -1, t),
+            ("tracking, CDRF_NOTIFYPOSTPAINT", 0, true, false, (post, post), false, false, false, -1, t),
+            ("tracking, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT", 0, true, false, (item | post, item | post), false, false, false, -1, t),
+            ("tracking, CDRF_NEWFONT, nothing put in the DC", 0, true, false, (newfont, newfont), false, false, false, -1, t),
+            ("tracking, CDRF_NEWFONT, a 30-pixel Arial and red put in the DC at both", 0, true, false, (newfont, newfont), true, true, false, -1, t),
+            ("tracking, CDRF_NEWFONT, the font put at measuring only", 0, true, false, (newfont, 0), true, false, false, -1, t),
+            ("tracking, CDRF_NEWFONT, the font and red put at drawing only", 0, true, false, (0, newfont), true, true, false, -1, t),
+            ("tracking, red put in the DC without CDRF_NEWFONT", 0, true, false, (post, post), false, false, true, -1, t),
+            ("tracking, CDRF_SKIPDEFAULT at both", 0, true, false, (skip, skip), false, false, false, -1, t),
+            ("tracking, CDRF_SKIPDEFAULT at measuring only", 0, true, false, (skip, 0), false, false, false, -1, t),
+            ("tracking, CDRF_SKIPDEFAULT at drawing only", 0, true, false, (0, skip), false, false, false, -1, t),
+            ("tracking, CDRF_SKIPDEFAULT | CDRF_NOTIFYPOSTPAINT at drawing", 0, true, false, (0, skip | post), false, false, false, -1, t),
+            ("tracking, TTM_SETMAXTIPWIDTH 60, answered 0", 0, true, false, (0, 0), false, false, false, 60, long),
+            ("tracking, balloon, answered CDRF_NOTIFYPOSTPAINT", TTS_BALLOON, true, false, (post, post), false, false, false, -1, t),
+            ("the pointer, to the parent, answered 0", 0, false, false, (0, 0), false, false, false, -1, t),
+            ("the pointer, to the parent, CDRF_NOTIFYPOSTPAINT", 0, false, false, (post, post), false, false, false, -1, t),
+            ("the pointer, to the child, answered 0", 0, false, true, (0, 0), false, false, false, -1, t),
+        ];
+        let c_hex = |v: u32| if v == 0 { "0".to_string() } else { format!("{v:#x}") };
+        // A line as compared: the text's size as "text", the rest from
+        // the window's corners ("balloon" for a balloon's).
+        let normal = |line: &str, (w, h): (i32, i32), text: (i32, i32), balloon: bool| -> String {
+            let line = line.trim();
+            if !line.contains("NM_CUSTOMDRAW") {
+                return line.to_string();
+            }
+            let (head, answer) = line.split_once(" -> ").unwrap();
+            let head = head.split(" dc font").next().unwrap();
+            let words: Vec<&str> = head.split(' ').collect();
+            let at = words.iter().position(|&w| w == "rc").unwrap();
+            let n = |i: usize| words[at + i].parse::<i32>().unwrap();
+            let flags = u32::from_str_radix(words.last().unwrap().trim_start_matches("0x"), 16).unwrap();
+            let rect = if flags & DT_CALCRECT != 0 {
+                assert_eq!((n(1), n(2), n(3), n(4)), (0, 0, text.0, text.1), "{line}: the text's size");
+                "text".to_string()
+            } else if balloon {
+                "balloon".to_string()
+            } else {
+                format!("{} {} {} {}", n(1), n(2), n(3) - w, n(4) - h)
+            };
+            let answer = u32::from_str_radix(answer.trim_start_matches("0x"), 16).unwrap();
+            format!("{} rc {rect} {} uDrawFlags {} -> {}", words[..at].join(" "), words[at + 6..words.len() - 2].join(" "), c_hex(flags), c_hex(answer))
+        };
+        // Lines in units (a stage and its CDDS_POSTPAINT), a unit
+        // repeated at once counted once.
+        let units = |lines: Vec<String>| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for line in lines {
+                match out.last_mut() {
+                    Some(last) if line.contains(" POSTPAINT ") => *last = format!("{last} | {line}"),
+                    _ => out.push(line),
+                }
+            }
+            out.dedup();
+            out
+        };
+        let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"Arial".to_vec() };
+        let mut checked = 0;
+        for (oracle, themed) in [(include_str!("testdata/draw1013-windows.txt"), false), (include_str!("testdata/draw1013v6-windows.txt"), true)] {
+            let section: Vec<&str> = oracle.lines().skip_while(|l| !l.starts_with("tip (#1013)")).skip(1).take_while(|l| !l.starts_with("tree")).collect();
+            let starts: Vec<usize> = (0..section.len()).filter(|&i| section[i].starts_with("    ") && !section[i].starts_with("     ")).collect();
+            assert_eq!(starts.len(), cases.len());
+            let mut plain = None;
+            for (n, &start) in starts.iter().enumerate() {
+                let (name, style, tracking, to_child, answers, font, red, red_always, max_width, text) = cases[n];
+                assert_eq!(section[start].trim().trim_end_matches(':'), name);
+                let lines = &section[start + 1..starts.get(n + 1).copied().unwrap_or(section.len())];
+                let size_line = lines.iter().find(|l| l.trim_start().starts_with("shown, window")).unwrap();
+                let words: Vec<&str> = size_line.split([' ', ',', ';']).filter(|w| !w.is_empty()).collect();
+                let windows_size: (i32, i32) = (words[2].parse().unwrap(), words[4].parse().unwrap());
+                let windows_red = !size_line.contains(" 0 red");
+                let windows_text = lines.iter().find(|l| l.contains("uDrawFlags 0x4") || l.contains("uDrawFlags 0x6") || l.contains("uDrawFlags 0xc")).map(|l| {
+                    let w: Vec<&str> = l.split(' ').collect();
+                    let at = w.iter().position(|&x| x == "rc").unwrap();
+                    (w[at + 3].parse::<i32>().unwrap(), w[at + 4].parse::<i32>().unwrap())
+                }).unwrap();
+                // The steps and what Windows did in each.
+                let steps: Vec<(&str, Vec<String>)> = {
+                    let mut steps = Vec::new();
+                    for l in lines {
+                        if l.starts_with("     ") && !l.starts_with("      ") {
+                            steps.push((l.trim().trim_end_matches(':'), Vec::new()));
+                        } else if !l.trim_start().starts_with("shown,") {
+                            steps.last_mut().unwrap().1.push(normal(l, windows_size, windows_text, style & TTS_BALLOON != 0));
+                        }
+                    }
+                    steps
+                };
+                let (ctx, mut p) = program(4, true);
+                ctx.shared.borrow_mut().uxtheme.themed = themed;
+                ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: CHILD, wndproc: PARENT_PROC, parent: PARENT, style: WS_CHILD, x: 50, y: 50, width: 300, height: 200, visible: true, class: "Program".into(), ..Default::default() });
+                p.ctx = Some(ctx.clone());
+                p.draw_answers = answers;
+                p.put_font = font.then(|| ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf.clone())));
+                p.put_red = red;
+                p.red_always = red_always;
+                let tip = create_tip(&ctx, &mut p, style);
+                let words = text_at(&mut p, TEXT, text, true);
+                let owner = if to_child { CHILD } else { PARENT };
+                if tracking {
+                    info(&mut p, 0, TTF_TRACK | TTF_ABSOLUTE, owner, 1, Rect::default(), words, 0);
+                } else {
+                    info(&mut p, 0, TTF_IDISHWND, owner, u64::from(CHILD), Rect::default(), words, 0);
+                }
+                send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI);
+                if max_width > -1 {
+                    send(&ctx, &mut p, tip, TTM_SETMAXTIPWIDTH, 0, max_width as u32);
+                }
+                send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 300 | (250 << 16));
+                p.drawn.clear();
+                let mut ours_size = (0, 0);
+                for (step, expected) in &steps {
+                    match *step {
+                        "shown" => {
+                            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 1, TI);
+                        }
+                        "repainted" => {
+                            user::invalidate(&mut ctx.shared.borrow_mut().gui, tip, None, true, false);
+                            user::update_window(&ctx, &mut p, tip);
+                        }
+                        "moved (TTM_TRACKPOSITION 320,260)" => {
+                            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 320 | (260 << 16));
+                        }
+                        "hidden" => {
+                            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 0, TI);
+                        }
+                        "the pointer on the child" => {
+                            ctx.shared.borrow_mut().gui.cursor = (300, 250);
+                            let msg = 0x2_3000;
+                            crate::win32::x64::write_struct(&mut p, &crate::win32::x64::MSG, msg, &[CHILD, WM_MOUSEMOVE, 0, 150 | (100 << 16)]);
+                            send(&ctx, &mut p, tip, TTM_RELAYEVENT, 0, msg);
+                            send(&ctx, &mut p, tip, 0x0113, TIMER_SHOW as u32, 0);
+                        }
+                        "TTM_POP" => {
+                            send(&ctx, &mut p, tip, TTM_POP, 0, 0);
+                        }
+                        other => panic!("{other}"),
+                    }
+                    if *step == "shown" || *step == "the pointer on the child" {
+                        ours_size = ctx.shared.borrow().gui.window(tip).map(|w| (w.width, w.height)).unwrap();
+                    }
+                    let shown: Vec<u16> = with_tip(&ctx, tip, |t| t.text.clone());
+                    let (_, tw, th) = layout_text(&ctx, tip, &shown);
+                    let ours: Vec<String> = p.drawn.drain(..).map(|l| normal(&l, ours_size, (tw, th), style & TTS_BALLOON != 0)).collect();
+                    assert_eq!(units(ours), units(expected.clone()), "themed {themed}, {name}: {step}");
+                    checked += 1;
+                }
+                // The size against the plain tip's, and the red.
+                let (windows_plain, ours_plain) = *plain.get_or_insert((windows_size, ours_size));
+                if style & TTS_BALLOON == 0 && max_width < 0 {
+                    let grown = |a: (i32, i32), b: (i32, i32)| (a.0 > b.0, a.1 > b.1);
+                    if font {
+                        assert_eq!(grown(ours_size, ours_plain), grown(windows_size, windows_plain), "themed {themed}, {name}: grown");
+                    } else {
+                        assert_eq!((ours_size.0 - ours_plain.0, ours_size.1 - ours_plain.1), (windows_size.0 - windows_plain.0, windows_size.1 - windows_plain.1), "themed {themed}, {name}: the size");
+                    }
+                }
+                if tracking {
+                    // Shown again to look at its pixels.
+                    send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 1, TI);
+                    let shared = ctx.shared.borrow();
+                    let surface = &shared.gdi.surfaces[&tip];
+                    let (w, h) = ours_size;
+                    let reds = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| surface.get(x, y).is_some_and(|c| c & 0xFF_FFFF == 0xFF_0000)).count();
+                    assert_eq!(reds > 0, windows_red, "themed {themed}, {name}: red");
+                }
+            }
+        }
+        assert_eq!(checked, 2 * (16 * 4 + 3 * 2));
     }
 
     /// A toolbar (TBSTYLE_TOOLTIPS) in the program's window, with buttons
