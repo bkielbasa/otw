@@ -18,6 +18,7 @@ pub mod mirror;
 pub mod mixed;
 pub mod printer;
 pub mod rtlrun;
+pub mod scaled;
 pub mod screen;
 
 use crate::{
@@ -5249,7 +5250,8 @@ pub fn dispatch(
             let Some(dc) = shared.gdi.dcs.get_mut(&args[0]) else {
                 return ok(0);
             };
-            let (dx, dy) = (dc.attrs.scale_x(a(1)), dc.attrs.scale_x(a(2)));
+            // (Each axis by its own scale, signed: #1035.)
+            let (dx, dy) = dc.attrs.offset_to_dp(a(1), a(2));
             if let Some(clip) = &mut dc.attrs.clip {
                 clip.offset(dx, dy);
                 return ok(region_kind(clip));
@@ -5630,7 +5632,7 @@ pub fn dispatch(
                         dctx.origin
                     );
                 }
-                let (w, h) = (dctx.attrs.scale_x(a(3)), dctx.attrs.scale_x(a(4)));
+                let (w, h) = dctx.extent(a(1), a(2), a(3), a(4));
                 let rect = dctx.blit_rect(a(1), a(2), w, h).normalized();
                 target.pat_blt(rect, &dctx.fill, rop, dctx.brush_origin(), dctx.mono);
             });
@@ -5679,7 +5681,8 @@ pub fn dispatch(
         // src, sx, sy, sw, sh, colour): a stretched copy without the
         // source's pixels of that colour; it does not mirror.
         "GdiTransparentBlt" => {
-            if a(3) < 0 || a(4) < 0 || a(8) < 0 || a(9) < 0 {
+            // (Nor a source its mapping flips: Windows, #1035.)
+            if a(3) < 0 || a(4) < 0 || a(8) < 0 || a(9) < 0 || source_flipped(ctx, args[5], (a(6), a(7), a(8), a(9))) {
                 return ok(0);
             }
             let key = colorref_to_rgb(args[10] & 0xFF_FFFF);
@@ -5760,10 +5763,11 @@ pub fn dispatch(
             let stretch = name == "StretchDIBits";
             let (sx, sy) = if stretch {
                 mirror::dib_source(info.height.abs(), (sx, sw), (sy, sh))
-            } else if info.height > 0 {
-                (sx, info.height - sy - sh)
             } else {
-                (sx, sy)
+                // (SetDIBitsToDevice's ySrc counts from the DIB's bottom
+                // whether it is bottom-up or top-down: from 3 for 9 of a
+                // top-down one 64 high is rows 52..61, Windows, #1035.)
+                (sx, info.height.abs() - sy - sh)
             };
             // (StretchDIBits answers the DIB's scan lines, whatever it
             // drew: 8 for one 8 high stretched to 4 or to nothing.)
@@ -5779,14 +5783,9 @@ pub fn dispatch(
                 }
             }
             with_dc(ctx, memory, hdc, |target, dctx| {
-                // (The extents as far apart as the mapping (and a world
-                // transform, as PlayEnhMetaFile's) puts the corners: a
-                // metafile's picture played 48 x 24 from its 32 x 24
-                // window is 1.5 times as wide and as high as it was, its
-                // DIB too, #658; the sign the call's.)
-                let (x0, y0) = dctx.attrs.lp_to_dp_ltr(x, y);
-                let (x1, y1) = dctx.attrs.lp_to_dp_ltr(x.saturating_add(w), y.saturating_add(h));
-                let (dw, dh) = ((x1 - x0).abs() * w.signum(), (y1 - y0).abs() * h.signum());
+                // (SetDIBitsToDevice's picture keeps its size: only its
+                // point is mapped, #1035.)
+                let (dw, dh) = if stretch { dctx.extent(x, y, w, h) } else { (w, h) };
                 let fill = dctx.fill.clone();
                 let params = BlitParams {
                     // (Mirrored and reflected on a mirrored DC, #805;
@@ -6272,7 +6271,10 @@ fn blit_dcs(
         || matches!(select, Select::Mask { background, .. } if gfx::rop_uses_source(background));
     with_two_surfaces(ctx, memory, hdc, uses_source.then_some(src_dc), src, |surface, clip, dst, source| {
         let (x, y, w, h) = dest;
-        let (dw, dh) = (dst.attrs.scale_x(w), dst.attrs.scale_x(h));
+        // (Each extent from the mapped corners, signed; a source's from
+        // its own DC's mapping, so a BitBlt between DCs that map its
+        // size differently stretches: Windows, #1035.)
+        let (dw, dh) = dst.extent(x, y, w, h);
         // (On a mirrored DC, mirrored and the picture reflected, #805;
         // kept as it is with LAYOUT_BITMAPORIENTATIONPRESERVED, which
         // BitBlt from a mirrored DC ignores and StretchBlt does not: as
@@ -6286,24 +6288,27 @@ fn blit_dcs(
             // source as wide as its destination (#863: to 18, -8 of a
             // mirrored DC from an unmirrored one's 0 is that one's first
             // pixel alone).
-            Some((surface, info)) if !bit_blt || info.attrs.mirrored() != dst.attrs.mirrored() => {
-                let (sw, sh) = (info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
+            Some((surface, info)) if !bit_blt || info.attrs.mirrored() != dst.attrs.mirrored() || info.extent(src.0, src.1, src.2, src.3) != (dw, dh) => {
+                let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
                 let (to, from) = mirror::stretch_rects(dst.device_extent(x, y, dw, dh, true), info.device_extent(src.0, src.1, sw, sh, false));
                 dest_rect = to;
                 (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
             }
             Some((surface, info)) => {
-                let from = info.blit_rect(src.0, src.1, info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
+                let from = info.blit_rect(src.0, src.1, dw, dh);
                 (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
             }
-            None => (None, 0, 0, src.2, src.3, 0xFFFFFF),
+            None => {
+                dest_rect = dest_rect.normalized();
+                (None, 0, 0, dest_rect.width(), dest_rect.height(), 0xFFFFFF)
+            }
         };
         // Which source pixels make each destination pixel: Windows' own
         // rules for BitBlt and StretchBlt (#863), in the destination's
         // SetStretchBltMode; TransparentBlt's are not measured and stay
         // the nearest pixel.
         let stretch = match select {
-            Select::Transparent(_) => gfx::Stretch::Nearest,
+            Select::Transparent(_) => gfx::Stretch::Centre,
             _ => gfx::Stretch::Gdi { mode: dst.attrs.stretch_mode, by_one: true },
         };
         let fill = dst.fill.clone();
@@ -6331,6 +6336,17 @@ fn blit_dcs(
             _ => gfx::BlitSelect::All,
         };
         gfx::blit_stretch(surface, clip, src_surface, &params, select, stretch);
+    })
+}
+
+/// Whether the mapping of the DC `hdc` turns the logical rectangle
+/// `rect` round along either axis (TransparentBlt and AlphaBlend fail on
+/// such a source: Windows, #1035).
+fn source_flipped(ctx: &ApiContext, hdc: u32, rect: (i32, i32, i32, i32)) -> bool {
+    let shared = ctx.shared.borrow();
+    resolve(&shared, hdc).is_some_and(|s| {
+        let (w, h) = s.ctx.extent(rect.0, rect.1, rect.2, rect.3);
+        w < 0 || h < 0
     })
 }
 
@@ -6512,14 +6528,15 @@ fn alpha_blend(
             return false;
         };
         let (sx, sy) = s.ctx.pt(src.0, src.1);
-        let (sw, sh) = (s.ctx.attrs.scale_x(src.2), s.ctx.attrs.scale_x(src.3));
+        // (A source its mapping flips fails too: Windows, #1035.)
+        let (sw, sh) = s.ctx.extent(src.0, src.1, src.2, src.3);
         if sx < 0 || sy < 0 || sw < 0 || sh < 0 || sx + sw > width || sy + sh > height {
             return false;
         }
         if hdc == src_dc {
             let (dx, dy) = d.ctx.pt(dest.0, dest.1);
-            let (dw, dh) = (d.ctx.attrs.scale_x(dest.2), d.ctx.attrs.scale_x(dest.3));
-            if !Rect::new(sx, sy, sx + sw, sy + sh).intersect(&Rect::new(dx, dy, dx + dw, dy + dh)).is_empty() {
+            let (dw, dh) = d.ctx.extent(dest.0, dest.1, dest.2, dest.3);
+            if !Rect::new(sx, sy, sx + sw, sy + sh).intersect(&Rect::new(dx, dy, dx + dw, dy + dh).normalized()).is_empty() {
                 return false;
             }
         }
@@ -6538,20 +6555,34 @@ fn alpha_blend(
     };
     with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
         let Some((source, info)) = source else { return };
-        let (dx, dy) = dst.pt(dest.0, dest.1);
-        let (dw, dh) = (dst.attrs.scale_x(dest.2), dst.attrs.scale_x(dest.3));
+        let (px, py) = dst.pt(dest.0, dest.1);
+        // (The destination's extents from its mapped corners, signed: a
+        // flipped one placed as StretchBlt's and its picture reflected,
+        // #1035.)
+        let (dw, dh) = dst.extent(dest.0, dest.1, dest.2, dest.3);
         let (sx, sy) = info.pt(src.0, src.1);
-        let (sw, sh) = (info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
-        if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
+        let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
+        if dw == 0 || dh == 0 || sw <= 0 || sh <= 0 {
             return;
         }
+        let (to, _) = mirror::stretch_rects((px, py, dw, dh), (0, 0, sw, sh));
+        let (flip_x, flip_y) = (to.right < to.left, to.bottom < to.top);
+        let to = to.normalized();
+        let (dx, dy, dw, dh) = (to.left, to.top, to.width(), to.height());
+        // Each destination pixel takes the source pixel under its centre,
+        // growing or shrinking (Windows, #1035): a reflected axis is
+        // walked from its far end.
+        let centre = |j: i32, n: i32, m: i32, flip: bool| {
+            let j = if flip { m - 1 - j } else { j };
+            ((2 * j as i64 + 1) * n as i64 / (2 * m as i64)) as i32
+        };
         let source_alpha = source_alpha && source.alpha;
-        let region = clip.intersect_rect(&Rect::new(dx, dy, dx + dw, dy + dh).intersect(&surface.bounds()));
+        let region = clip.intersect_rect(&to.intersect(&surface.bounds()));
         for band in &region.rects {
             for y in band.top..band.bottom {
-                let source_y = sy + ((y - dy) as i64 * sh as i64 / dh as i64) as i32;
+                let source_y = sy + centre(y - dy, sh, dh, flip_y);
                 for x in band.left..band.right {
-                    let source_x = sx + ((x - dx) as i64 * sw as i64 / dw as i64) as i32;
+                    let source_x = sx + centre(x - dx, sw, dw, flip_x);
                     let Some(colour) = source.get(source_x, source_y) else { continue };
                     let alpha = if source_alpha { (colour >> 24) as u8 } else { 255 };
                     let below = surface.pixels[(y * surface.width + x) as usize];
@@ -6761,7 +6792,7 @@ fn with_two_surfaces(
             let s = resolve(&shared, src_dc)?;
             let handle = s.dib.filter(|_| s.key != dst.key)?;
             let (_, sy) = s.ctx.pt(src.0, src.1);
-            let sh = s.ctx.attrs.scale_x(src.3);
+            let (_, sh) = s.ctx.extent(src.0, src.1, src.2, src.3);
             let (top, bottom) = source_rows(sy, sh);
             Some((handle, top, bottom))
         })
@@ -6791,7 +6822,7 @@ fn with_two_surfaces(
     if let Some(s) = source_info.as_ref() {
         if let Some(handle) = s.dib.filter(|_| s.key != dst.key) {
             let (_, sy) = s.ctx.pt(src.0, src.1);
-            let sh = s.ctx.attrs.scale_x(src.3);
+            let (_, sh) = s.ctx.extent(src.0, src.1, src.2, src.3);
             let (top, bottom) = source_rows(sy, sh);
             let height = shared.gdi.bitmap_surface(handle).map_or(0, |s| s.height);
             let wanted = (handle, top.clamp(0, height), bottom.clamp(0, height));
@@ -6852,9 +6883,11 @@ fn plg_blt(
     };
     with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
         let Some((source, info)) = source else { return };
-        let corners = points.map(|(x, y)| dst.pt(x, y));
+        // (The points unrounded, the source's extents from its mapped
+        // corners: Windows, #1035.)
+        let corners = points.map(|(x, y)| dst.pt_f64(x, y));
         let (sx, sy) = info.pt(src.0, src.1);
-        let (sw, sh) = (info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
+        let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
         let mask = mask_bits.as_ref().map(|(m, x, y)| (m, *x, *y));
         gfx::plg_blit(surface, clip, corners, source, (sx, sy, sw, sh), mask, dst.mono, info.mono.background);
     })

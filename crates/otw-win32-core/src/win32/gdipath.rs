@@ -627,7 +627,7 @@ fn page_to_device(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
 
 /// A logical point in device units (relative to the DC), unrounded: a
 /// mirrored DC's mirrored (#805).
-fn to_device64(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
+pub(crate) fn to_device64(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
     let w = attrs.world.map(f64::from);
     let (x, y) = page_to_device(attrs, x * w[0] + y * w[2] + w[4], x * w[1] + y * w[3] + w[5]);
     (attrs.mirror_xf(x), y)

@@ -1298,6 +1298,11 @@ pub enum Stretch {
     /// COLORONCOLOR. `by_one`: StretchBlt's rule for extents that differ
     /// by one (StretchDIBits has none).
     Gdi { mode: u32, by_one: bool },
+    /// TransparentBlt's (Windows, #1035): each destination pixel takes
+    /// the source pixel under its centre, `(2j + 1) n / 2m`, growing or
+    /// shrinking. A reflected axis takes the mirror image of that source
+    /// pixel (`n - 1 -` it), which is near Windows' but not it (#1045).
+    Centre,
 }
 
 /// One axis of a Windows stretch (#863): `n` source pixels from `s0` onto
@@ -1600,11 +1605,17 @@ pub fn blit_stretch(
     for band in &region.rects {
         for y in band.top..band.bottom {
             let mut fy = y - dest_n.top;
-            if mirror_y && gdi.is_none() {
+            let centre = |j: i32, n: i32, m: i32, reflected: bool| {
+                let k = ((2 * j as i64 + 1) * n as i64 / (2 * m as i64)) as i32;
+                if reflected { n - 1 - k } else { k }
+            };
+            if mirror_y && gdi.is_none() && stretch != Stretch::Centre {
                 fy = dh - 1 - fy;
             }
             let sy = sy0
-                + if sh == dh {
+                + if stretch == Stretch::Centre {
+                    centre(fy, sh, dh, mirror_y)
+                } else if sh == dh {
                     fy
                 } else {
                     ((fy as i64 * sh as i64) / dh as i64) as i32
@@ -1615,7 +1626,7 @@ pub fn blit_stretch(
                     _ => rop,
                 };
                 let mut fx = x - dest_n.left;
-                if mirror_x && gdi.is_none() {
+                if mirror_x && gdi.is_none() && stretch != Stretch::Centre {
                     fx = dw - 1 - fx;
                 }
                 let s = if let Some((across, down, mode, src)) = &gdi {
@@ -1648,7 +1659,9 @@ pub fn blit_stretch(
                     }
                 } else if uses_source {
                     let sx = sx0
-                        + if sw == dw {
+                        + if stretch == Stretch::Centre {
+                            centre(fx, sw, dw, mirror_x)
+                        } else if sw == dw {
                             fx
                         } else {
                             ((fx as i64 * sw as i64) / dw as i64) as i32
@@ -1692,7 +1705,7 @@ pub fn blit_stretch(
 pub fn plg_blit(
     dest: &mut Surface,
     clip: &Region,
-    corners: [(i32, i32); 3],
+    corners: [(f64, f64); 3],
     source: &Surface,
     src: (i32, i32, i32, i32),
     mask: Option<(&Surface, i32, i32)>,
@@ -1703,7 +1716,7 @@ pub fn plg_blit(
     if sw == 0 || sh == 0 {
         return;
     }
-    let [a, b, c] = corners.map(|(x, y)| (x as f64, y as f64));
+    let [a, b, c] = corners;
     let (ux, uy, vx, vy) = (b.0 - a.0, b.1 - a.1, c.0 - a.0, c.1 - a.1);
     let det = ux * vy - uy * vx;
     if det == 0.0 {
@@ -1717,16 +1730,28 @@ pub fn plg_blit(
     let bounds = Rect::new(min(&xs), min(&ys), max(&xs), max(&ys)).intersect(&dest.bounds());
     let region = clip.intersect_rect(&bounds);
     let (dest_mono, src_mono) = (dest.is_mono(), source.is_mono());
+    // An axis that runs right (or down, straight up or down) starts at
+    // its edge that is in.
+    let (u_forward, v_forward) = (ux > 0.0 || (ux == 0.0 && uy > 0.0), vy > 0.0 || (vy == 0.0 && vx > 0.0));
+    let inside = |t: f64, forward: bool| if forward { (0.0..1.0).contains(&t) } else { t > 0.0 && t <= 1.0 };
     for band in &region.rects {
         for y in band.top..band.bottom {
             for x in band.left..band.right {
-                // The pixel's centre in the parallelogram's own axes.
-                let (px, py) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
-                let u = (px * vy - py * vx) / det;
-                let v = (ux * py - uy * px) / det;
-                if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                // Which pixels: those whose corner is in the
+                // parallelogram, its left and top edges in, its right
+                // and bottom ones out (Windows, #1035: from 4.5 to 21 is
+                // 5..21, from 7.67 to 22.33 8..23, from 185.5 back to
+                // 169 169..186).
+                let (cx, cy) = (x as f64 - a.0, y as f64 - a.1);
+                let cu = (cx * vy - cy * vx) / det;
+                let cv = (ux * cy - uy * cx) / det;
+                if !inside(cu, u_forward) || !inside(cv, v_forward) {
                     continue;
                 }
+                // What they take: the source under their centre.
+                let (px, py) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+                let u = ((px * vy - py * vx) / det).clamp(0.0, 1.0 - 1e-9);
+                let v = ((ux * py - uy * px) / det).clamp(0.0, 1.0 - 1e-9);
                 // A negative source extent runs the other way.
                 let col = (u * sw.abs() as f64).floor() as i32;
                 let row = (v * sh.abs() as f64).floor() as i32;
@@ -2318,18 +2343,18 @@ mod tests {
         let colours = MonoColors { foreground: 0, background: 0xFF_FFFF };
         let clip = Region::from_rect(Rect::new(0, 0, 8, 8)).subtract_rect(&Rect::new(4, 3, 5, 4));
         let mut plg = Surface::new(8, 8, 24);
-        plg_blit(&mut plg, &clip, [(1, 1), (7, 1), (1, 5)], &source, (0, 0, 3, 2), None, colours, 0xFF_FFFF);
+        plg_blit(&mut plg, &clip, [(1.0, 1.0), (7.0, 1.0), (1.0, 5.0)], &source, (0, 0, 3, 2), None, colours, 0xFF_FFFF);
         let mut stretched = Surface::new(8, 8, 24);
         blit(&mut stretched, &clip, Some(&source), &params(Rect::new(1, 1, 7, 5), 3, 2, 0xCC));
         assert_eq!(plg.pixels, stretched.pixels);
         // A mask aligned with the source, repeated: only its 1s copied.
         let mask = mono_rows(&["10"]);
         let mut masked = Surface::new(3, 1, 24);
-        plg_blit(&mut masked, &Region::from_rect(Rect::new(0, 0, 3, 1)), [(0, 0), (3, 0), (0, 1)], &source, (0, 0, 3, 1), Some((&mask, 0, 0)), colours, 0xFF_FFFF);
+        plg_blit(&mut masked, &Region::from_rect(Rect::new(0, 0, 3, 1)), [(0.0, 0.0), (3.0, 0.0), (0.0, 1.0)], &source, (0, 0, 3, 1), Some((&mask, 0, 0)), colours, 0xFF_FFFF);
         assert_eq!(masked.pixels, [0x10, 0, 0x30]);
         // A flat parallelogram draws nothing.
         let mut flat = Surface::new(3, 3, 24);
-        plg_blit(&mut flat, &Region::from_rect(Rect::new(0, 0, 3, 3)), [(0, 0), (3, 0), (3, 0)], &source, (0, 0, 3, 2), None, colours, 0xFF_FFFF);
+        plg_blit(&mut flat, &Region::from_rect(Rect::new(0, 0, 3, 3)), [(0.0, 0.0), (3.0, 0.0), (3.0, 0.0)], &source, (0, 0, 3, 2), None, colours, 0xFF_FFFF);
         assert!(flat.pixels.iter().all(|&p| p == 0));
     }
 
