@@ -1855,3 +1855,105 @@ r959 dialog 905, a progress bar above command links, with an icon (flags 0000021
   child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,143)-(340,184) 288 x 41, style 56000000, ex style 00000000
   child "Button" in "CtrlNotifySink", id 0, text "The second", (52,143)-(340,184) 288 x 41, style 5000200e, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 0x41, check 0
  returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+taskdlg round 991 part T (Windows Server 2025 10.0.26100, work area 1024 x 720), run 50505114731 (#991): Tab, Shift+Tab and Return through SysLinks in a plain dialog under IsDialogMessage and in a task dialog (dialog 9911); task dialogs too high for the work area (dialogs 9912 to 9918: their size, the scroll bar and where the parts are, as opened and after SB_LINEDOWN and SB_BOTTOM); trimmed to those lines
+r991 plain: styles: A 50010000, three 50010000, two 50000000, B 50010000
+r991 plain, Tab from A: "Button" 10 "A" link -1; told: WM_NOTIFY(-12 from 11) WM_NOTIFY(-12 from 12) WM_NOTIFY(-7 from 11) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 11); "SysLink" 11 "Three: <a " link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 11); "SysLink" 11 "Three: <a " link 1; [WM_GETDLGCODE: Tab 102, Shift+Tab 102, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 11); "SysLink" 11 "Three: <a " link 2; [WM_GETDLGCODE: Tab 100, Shift+Tab 102, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 11) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 13 "B" link -1; told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 10 "A" link -1; told: WM_NOTIFY(-7 from 11) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 11); "SysLink" 11 "Three: <a " link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 11); "SysLink" 11 "Three: <a " link 1; [WM_GETDLGCODE: Tab 102, Shift+Tab 102, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 11); "SysLink" 11 "Three: <a " link 2; [WM_GETDLGCODE: Tab 100, Shift+Tab 102, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 11) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 13 "B" link -1; told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 10 "A" link -1;
+r991 plain, Shift+Tab from B: "Button" 13 "B" link -1; told: WM_NOTIFY(-7 from 11) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 11) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "SysLink" 11 "Three: <a " link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 11); "Button" 10 "A" link -1; told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 13 "B" link -1; told: WM_NOTIFY(-7 from 11) WM_NOTIFY(-12 from 11) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "SysLink" 11 "Three: <a " link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 11); "Button" 10 "A" link -1; told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 13 "B" link -1; told: WM_NOTIFY(-7 from 11) WM_NOTIFY(-12 from 11) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "SysLink" 11 "Three: <a " link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 11); "Button" 10 "A" link -1; told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 13 "B" link -1; told: WM_NOTIFY(-7 from 11) WM_NOTIFY(-12 from 11) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "SysLink" 11 "Three: <a " link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100]
+r991 plain, Tab from the SysLink without WS_TABSTOP: "SysLink" 12 "Two: <a hr" link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 12); "SysLink" 12 "Two: <a hr" link 1; [WM_GETDLGCODE: Tab 100, Shift+Tab 102, Return 104, Tab's WM_CHAR 102, none 100] told: WM_NOTIFY(-12 from 12) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 13 "B" link -1; told: WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 13) WM_NOTIFY(-12 from 13); "Button" 10 "A" link -1; told: WM_NOTIFY(-7 from 11) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 10) WM_NOTIFY(-12 from 11); "SysLink" 11 "Three: <a " link 0; [WM_GETDLGCODE: Tab 102, Shift+Tab 100, Return 104, Tab's WM_CHAR 102, none 100]
+r991 plain, Return: "SysLink" 11 "Three: <a " link 0; told: NM_RETURN(link 0, state 0, mask 0, id "", url "one"); "SysLink" 11 "Three: <a " link 0;
+r991 plain, Return: "SysLink" 11 "Three: <a " link 1; told: NM_RETURN(link 1, state 0, mask 0, id "", url "two"); "SysLink" 11 "Three: <a " link 1;
+r991 plain, Return: "SysLink" 11 "Three: <a " link 2; told: NM_RETURN(link 2, state 0, mask 0, id "", url "three"); "SysLink" 11 "Three: <a " link 2;
+r991 plain, WM_KEYDOWN Return sent to the focused SysLink: answered, told: NM_RETURN(link 2, state 0, mask 0, id "", url "three")
+r991 dialog 9911, Tab and Return through hyperlinks:
+ opened: class "#32770", title "TaskProbe", window 366 x 206 at (321,226), client 350 x 167, style 86c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+r991 task dialog, Tab from the start: "Button" 0 "OK" link -1; "Button" 0 "Cancel" link -1; "SysLink" 0 "With <a hr" link 0; [WM_GETDLGCODE: Tab 103, Shift+Tab 103, Return 107, Tab's WM_CHAR 107, none 103] "SysLink" 0 "Content wi" link 0; [WM_GETDLGCODE: Tab 103, Shift+Tab 103, Return 107, Tab's WM_CHAR 107, none 103] "SysLink" 0 "Content wi" link 1; [WM_GETDLGCODE: Tab 103, Shift+Tab 103, Return 107, Tab's WM_CHAR 107, none 103] "SysLink" 0 "Content wi" link 2; [WM_GETDLGCODE: Tab 103, Shift+Tab 103, Return 107, Tab's WM_CHAR 107, none 103] "Button" 0 "OK" link -1; "Button" 0 "Cancel" link -1; "SysLink" 0 "With <a hr" link 0; [WM_GETDLGCODE: Tab 103, Shift+Tab 103, Return 107, Tab's WM_CHAR 107, none 103] "SysLink" 0 "Content wi" link 0; [WM_GETDLGCODE: Tab 103, Shift+Tab 103, Return 107, Tab's WM_CHAR 107, none 103]
+r991 task dialog, Shift+Tab on: "SysLink" 0 "Content wi" link 0; "SysLink" 0 "With <a hr" link 0; "Button" 0 "Cancel" link -1; "Button" 0 "OK" link -1; "SysLink" 0 "Content wi" link 0; "SysLink" 0 "With <a hr" link 0; "Button" 0 "Cancel" link -1; "Button" 0 "OK" link -1; "SysLink" 0 "Content wi" link 0; "SysLink" 0 "With <a hr" link 0;
+r991 task dialog, Return on link 0 (found): "SysLink" 0 "Content wi" link 0; the callback saw 3("one"); "SysLink" 0 "Content wi" link 0;
+r991 task dialog, Return on link 1 (found): "SysLink" 0 "Content wi" link 1; the callback saw 3("two"); "SysLink" 0 "Content wi" link 1;
+r991 task dialog, Return on link 2 (found): "SysLink" 0 "Content wi" link 2; the callback saw 3(""); "SysLink" 0 "Content wi" link 2;
+r991 task dialog, Return on link 3 (found): "SysLink" 0 "With <a hr" link 0; the callback saw 3("foot"); "SysLink" 0 "With <a hr" link 0;
+r991 dialog 9912, content of 60 lines:
+ opened: class "#32770", title "TaskProbe", window 779 x 720 at (114,0), client 763 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (736,46)-(753,625) 17 x 579, style 50000001, ex style 00000000
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (736,46)-(753,625) 17 x 579
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (10,46)-(736,946) 726 x 900
+  acc     role 9, state 100004, "OK", (685,649)-(753,672) 68 x 23, action "Push"
+ the scroll bar as opened: min 0, max 899, page 579, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 899, page 579, pos 10, track 10
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (10,36)-(736,936) 726 x 900
+ the scroll bar after SB_PAGEDOWN: min 0, max 899, page 579, pos 321, track 321
+ the scroll bar after SB_BOTTOM: min 0, max 899, page 579, pos 321, track 321
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (10,-275)-(736,625) 726 x 900
+r991 dialog 9913, 34 radio buttons:
+ opened: class "#32770", title "TaskProbe", window 722 x 720 at (143,0), client 706 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (689,0)-(706,681) 17 x 681, style 50000001, ex style 00000000
+  acc     role 9, state 100000, "Vertical", (689,0)-(706,681) 17 x 681
+  acc     role 9, state 100000, "R0", (20,61)-(669,78) 649 x 17
+  acc     role 9, state 100000, "R19", (20,479)-(669,496) 649 x 17
+  acc     role 9, state 10000, "R33", (20,787)-(669,804) 649 x 17
+  acc     role 9, state 10000, "OK", (611,828)-(679,851) 68 x 23, action "Push"
+ the scroll bar as opened: min 0, max 859, page 681, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 859, page 681, pos 10, track 10
+  acc     role 41, state 0, "The main instruction", (10,0)-(152,21) 142 x 21
+  acc     role 9, state 100000, "R0", (20,51)-(669,68) 649 x 17
+  acc     role 9, state 100000, "R19", (20,469)-(669,486) 649 x 17
+  acc     role 9, state 10000, "R33", (20,777)-(669,794) 649 x 17
+  acc     role 9, state 10000, "OK", (611,818)-(679,841) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 859, page 681, pos 179, track 179
+ the scroll bar after SB_BOTTOM: min 0, max 859, page 681, pos 179, track 179
+  acc     role 41, state 10000, "The main instruction", (10,-169)-(152,-148) 142 x 21
+  acc     role 9, state 10000, "R0", (20,-118)-(669,-101) 649 x 17
+  acc     role 9, state 100000, "R19", (20,300)-(669,317) 649 x 17
+  acc     role 9, state 100000, "R33", (20,608)-(669,625) 649 x 17
+  acc     role 9, state 100004, "OK", (611,649)-(679,672) 68 x 23, action "Push"
+r991 dialog 9914, 20 command links:
+ opened: class "#32770", title "TaskProbe", window 556 x 720 at (226,0), client 540 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "R0"
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (523,0)-(540,681) 17 x 681, style 50000001, ex style 00000000
+  acc     role 9, state 100000, "Vertical", (523,0)-(540,681) 17 x 681
+  acc     role 9, state 100004, "R0", (10,61)-(513,102) 503 x 41
+  acc     role 9, state 10000, "R19", (10,840)-(513,881) 503 x 41
+r991 dialog 9915, content of 30 lines and 20 radio buttons:
+ opened: class "#32770", title "TaskProbe", window 779 x 720 at (114,0), client 763 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (736,46)-(753,175) 17 x 129, style 50000001, ex style 00000000
+  acc     role 9, state 100000, "Vertical", (736,46)-(753,175) 17 x 129
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,46)-(736,496) 726 x 450
+  acc     role 9, state 100000, "R0", (20,190)-(743,207) 723 x 17
+  acc     role 9, state 100000, "R19", (20,608)-(743,625) 723 x 17
+r991 dialog 9916, content of 50 lines, a footer, a verification box, OK and Cancel:
+ opened: class "#32770", title "TaskProbe", window 734 x 720 at (137,0), client 718 x 681, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (691,46)-(708,590) 17 x 544, style 50000001, ex style 00000000
+  acc     role 9, state 100000, "Vertical", (691,46)-(708,590) 17 x 544
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,46)-(691,796) 681 x 750
+  acc     role 9, state 100004, "OK", (558,614)-(630,637) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Cancel", (636,614)-(708,637) 72 x 23, action "Push"
+  acc     role 41, state 0, "The footer", (10,657)-(708,672) 698 x 15
+r991 dialog 9917, content of a line and 34 radio buttons:
+ opened: class "#32770", title "TaskProbe", window 729 x 720 at (139,0), client 713 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (696,0)-(713,681) 17 x 681, style 50000001, ex style 00000000
+  acc     role 9, state 100000, "Vertical", (696,0)-(713,681) 17 x 681
+  acc     role 41, state 0, "first", (10,46)-(686,61) 676 x 15
+  acc     role 9, state 100000, "R0", (20,76)-(676,93) 656 x 17
+  acc     role 9, state 100000, "R19", (20,494)-(676,511) 656 x 17
+  acc     role 9, state 10000, "R33", (20,802)-(676,819) 656 x 17
+  acc     role 9, state 10000, "OK", (618,843)-(686,866) 68 x 23, action "Push"
+ the scroll bar as opened: min 0, max 874, page 681, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 874, page 681, pos 10, track 10
+  acc     role 41, state 0, "first", (10,36)-(686,51) 676 x 15
+  acc     role 9, state 100000, "R0", (20,66)-(676,83) 656 x 17
+  acc     role 9, state 100000, "R19", (20,484)-(676,501) 656 x 17
+  acc     role 9, state 10000, "R33", (20,792)-(676,809) 656 x 17
+  acc     role 9, state 10000, "OK", (618,833)-(686,856) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 874, page 681, pos 194, track 194
+ the scroll bar after SB_BOTTOM: min 0, max 874, page 681, pos 194, track 194
+  acc     role 41, state 10000, "The main instruction", (10,-184)-(152,-163) 142 x 21
+  acc     role 41, state 10000, "first", (10,-148)-(686,-133) 676 x 15
+  acc     role 9, state 10000, "R0", (20,-118)-(676,-101) 656 x 17
+  acc     role 9, state 100000, "R19", (20,300)-(676,317) 656 x 17
+  acc     role 9, state 100000, "R33", (20,608)-(676,625) 656 x 17
+  acc     role 9, state 100004, "OK", (618,649)-(686,672) 68 x 23, action "Push"
+r991 dialog 9918, an icon and content of 60 lines:
+ opened: class "#32770", title "TaskProbe", window 779 x 720 at (114,0), client 763 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (736,46)-(753,625) 17 x 579, style 50000001, ex style 00000000
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (52,46)-(736,946) 684 x 900

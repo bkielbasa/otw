@@ -280,6 +280,10 @@ pub struct Task {
     pub started: u64,
     /// The main instruction's font, freed with the dialog.
     font: u32,
+    /// How far a dialog too high for the work area is scrolled, and its
+    /// scroll bar (#991).
+    pub scroll: i32,
+    pub scroll_bar: u32,
 }
 
 /// The open task dialogs by window (`GuiState::ext`).
@@ -510,7 +514,47 @@ pub struct Layout {
     pub buttons: Vec<Rect>,
     pub footer_icon: Option<Rect>,
     pub footer: Option<Rect>,
+    /// A dialog too high for the work area scrolls (`layout_within`).
+    pub scroll: Option<Scroll>,
 }
+
+/// How a dialog too high for the work area scrolls (#991).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scroll {
+    /// The vertical scroll bar.
+    pub bar: Rect,
+    /// How high what scrolls is, and how much of it shows (its
+    /// SCROLLINFO: max total - 1, page).
+    pub total: i32,
+    pub page: i32,
+    /// Whether the content alone scrolls, in its own panel; else the
+    /// whole client area.
+    pub content: bool,
+}
+
+impl Layout {
+    /// Every part from `y` down moved `dy`.
+    fn shift_below(&mut self, y: i32, dy: i32) {
+        let moved = |r: &mut Rect| {
+            if r.top >= y {
+                *r = r.offset(0, dy);
+            }
+        };
+        for r in [&mut self.icon, &mut self.main, &mut self.expanded, &mut self.progress, &mut self.verification, &mut self.expander, &mut self.footer_icon, &mut self.footer].into_iter().flatten() {
+            moved(r);
+        }
+        for r in self.radios.iter_mut().chain(&mut self.links).chain(&mut self.buttons) {
+            moved(r);
+        }
+    }
+}
+
+/// A scroll bar's width.
+const SCROLL_BAR: i32 = 17;
+const WM_VSCROLL: u32 = 0x0115;
+const SB_THUMBTRACK: u32 = 5;
+/// How far a scroll bar's arrow scrolls a dialog.
+const SCROLL_LINE: i32 = 10;
 
 /// What of a dialog is there besides what its configuration says: its
 /// icons, and whether its expanded information is shown.
@@ -650,6 +694,61 @@ pub fn layout(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32)
     layout_at(config, shown, measure, width)
 }
 
+/// The dialog laid out no higher than `tallest` (its client area in the
+/// work area; #991, `taskdlg.c` round 991, runs 50504412777 and 50505114731, dialogs 9912
+/// to 9918 on work areas 720 and 728 high, client areas 681 and 689):
+/// as wide as its whole height asks (`width_for_height`), and then
+/// - with content higher than what is too much, the content alone
+///   scrolls: its text broken into 17 less, shown in a panel that much
+///   lower than it, a scroll bar 17 wide right of it as high as the
+///   panel, the parts below moved up;
+/// - otherwise the whole client area scrolls, laid out 17 narrower, the
+///   scroll bar along its right edge.
+pub fn layout_within(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32), tallest: i32) -> Layout {
+    let plan = layout(config, shown, measure);
+    if plan.client.1 <= tallest {
+        return plan;
+    }
+    let width = plan.client.0;
+    let too_much = plan.client.1 - tallest;
+    if plan.content.is_some_and(|c| c.height() > too_much) {
+        let mut plan = layout_at_inset(config, shown, measure, width, SCROLL_BAR);
+        let content = plan.content.unwrap_or_default();
+        let too_much = plan.client.1 - tallest;
+        let page = content.height() - too_much;
+        if page > 0 {
+            plan.shift_below(content.bottom, -too_much);
+            plan.client.1 = tallest;
+            plan.scroll = Some(Scroll { bar: Rect::sized(content.right, content.top, SCROLL_BAR, page), total: content.height(), page, content: true });
+            return plan;
+        }
+    }
+    let mut plan = layout_at(config, shown, measure, width - SCROLL_BAR);
+    let total = plan.client.1;
+    plan.client = (width, tallest);
+    plan.scroll = Some(Scroll { bar: Rect::sized(width - SCROLL_BAR, 0, SCROLL_BAR, tallest), total, page: tallest, content: false });
+    plan
+}
+
+/// Where a scroll bar's code (SB_*) and thumb take a dialog scrolled
+/// `pos` of `total` with `page` showing: an arrow 10, a page the page,
+/// SB_TOP and SB_BOTTOM the ends, no further than `total - page` (#991;
+/// run 50505114731: 10, then a page and SB_BOTTOM 321 of 900 by 579,
+/// 179 of 860 by 681).
+pub fn scrolled(pos: i32, code: u32, thumb: i32, total: i32, page: i32) -> i32 {
+    let next = match code {
+        0 => pos - SCROLL_LINE,
+        1 => pos + SCROLL_LINE,
+        2 => pos - page,
+        3 => pos + page,
+        4 | 5 => thumb,
+        6 => 0,
+        7 => total,
+        _ => pos,
+    };
+    next.clamp(0, (total - page).max(0))
+}
+
 /// TDF_SIZE_TO_CONTENT's widest: the text's width, 20 and where it
 /// begins (10, 52 beside the icon), no wider than this (#961; `taskdlg.c`
 /// round 959, run 50496667160: content 369 wide, 399; 493, 523; 555
@@ -689,6 +788,12 @@ pub fn link_parts(label: &[u16]) -> (Vec<u16>, Vec<u16>) {
 
 /// The dialog's parts laid out `client_w` wide.
 fn layout_at(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32), client_w: i32) -> Layout {
+    layout_at_inset(config, shown, measure, client_w, 0)
+}
+
+/// The dialog's parts laid out `client_w` wide, the content `inset`
+/// narrower (for a scroll bar beside it).
+fn layout_at_inset(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32), client_w: i32, inset: i32) -> Layout {
     let single = |text: &[u16]| measure(text, false, i32::MAX).0;
     let labels: Vec<i32> = config.row_buttons().iter().map(|(_, label)| single(&label_shown(label))).collect();
     let widths = button_widths(&labels);
@@ -717,7 +822,10 @@ fn layout_at(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) 
         y += 5;
     }
     // (Without content its place is still there, nothing high.)
-    let content = block(&config.content, false, left, y);
+    let content = {
+        let room = client_w - left - MARGIN - inset;
+        Rect::sized(left, y, room, if config.content.is_empty() { 0 } else { measure(&config.content, false, room).1 })
+    };
     y = content.bottom;
     out.content = (!config.content.is_empty()).then_some(content);
     if expander > 0 && !below {
@@ -908,7 +1016,13 @@ fn plan_of(ctx: &ApiContext, task: &Task) -> (Layout, [Vec<u16>; 4]) {
         (lines.iter().map(|l| extent(l).0).max().unwrap_or(0), extent(&[u16::from(b'X')]).1.max(1) * lines.len() as i32)
     };
     let shown = Shown { icon: task.icons.0 != 0, footer_icon: task.icons.1 != 0, open: task.open };
-    let plan = layout(config, shown, &measure);
+    // (No higher than the work area: #991.)
+    let tallest = {
+        let (style, ex_style) = styles(config);
+        let (_, t, _, b) = user::nc_insets_for(style, ex_style, false);
+        ctx.shared.borrow().gui.screen.1 - user::TASKBAR_HEIGHT - t - b
+    };
+    let plan = layout_within(config, shown, &measure, tallest);
     let wrap = |text: &[u16], main: bool, rect: Option<Rect>| -> Vec<u16> {
         font(main);
         controls::wrap_text(|units| controls::label_extent(ctx, hdc, units).0, text, rect.map_or(i32::MAX, |r| r.width()))
@@ -931,7 +1045,11 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
     user::set_window_pos(ctx, memory, dialog, 0, 0, 0, plan.client.0 + l + r, plan.client.1 + t + b, 0x2 | 0x4 | 0x10);
     let named = |units: &[u16]| (unicode::ansi_per_unit(units), Some(units.to_vec()));
-    let child = |memory: &mut dyn GuestMemory, class: &str, label: &[u16], style: u32, rect: Rect, id: u32| -> u32 {
+    // Scrolled (#991): the whole client area by `lift`, or the content
+    // in its panel by `pos`.
+    let pos = plan.scroll.map_or(0, |s| task.scroll.clamp(0, (s.total - s.page).max(0)));
+    let lift = if plan.scroll.is_some_and(|s| !s.content) { pos } else { 0 };
+    let child_at = |memory: &mut dyn GuestMemory, class: &str, label: &[u16], style: u32, rect: Rect, id: u32| -> u32 {
         user::create_window(
             ctx,
             memory,
@@ -951,6 +1069,7 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
             },
         )
     };
+    let child = |memory: &mut dyn GuestMemory, class: &str, label: &[u16], style: u32, rect: Rect, id: u32| -> u32 { child_at(memory, class, label, style, rect.offset(0, -lift), id) };
     // SS_ICON; the footer's stretched into its 16 pixels
     // (SS_REALSIZECONTROL).
     for (rect, icon, style) in [(plan.icon, task.icons.0, 0x3), (plan.footer_icon, task.icons.1, 0x43)] {
@@ -965,17 +1084,36 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     // TDF_ENABLE_HYPERLINKS the content, expanded information and footer
     // are SysLinks of their markup, LWS_TRANSPARENT (#960; `taskdlg.c`
     // round 959, run 50496667160, dialog 900: 50000001).
+    //
+    // Tab goes through a SysLink's links (#991; `taskdlg.c` round 991,
+    // run 50505114731, dialog 9911: from OK, Cancel, the footer's link,
+    // the content's three, OK again): they are tab stops, and the
+    // footer's comes after the buttons (`make_element`).
     let hyperlinks = config.flags & TDF_ENABLE_HYPERLINKS != 0;
     let mut elements = [0u32; 4];
-    for (index, rect) in [plan.content, plan.expanded, plan.footer, plan.main].into_iter().enumerate() {
-        if let Some(rect) = rect {
-            elements[index] = if hyperlinks && index < 3 {
-                let markup = [&config.content, &config.expanded, &config.footer][index];
-                child(memory, "SysLink", markup, crate::win32::syslink::LWS_TRANSPARENT, rect, 0xFFFF)
-            } else {
-                child(memory, "Static", &texts[index], 0x80, rect, 0xFFFF)
-            };
+    let make_element = |memory: &mut dyn GuestMemory, index: usize| -> u32 {
+        let Some(mut rect) = [plan.content, plan.expanded, plan.footer, plan.main][index] else { return 0 };
+        let mut text = texts[index].clone();
+        // Content that scrolls in its panel: the lines above it gone, the
+        // rest in the panel (and the line it cuts above it).
+        if let Some(scroll) = plan.scroll.filter(|s| s.content && index == 0) {
+            let lines = text.split(|&u| u == u16::from(b'\n')).count().max(1) as i32;
+            let line = (rect.height() / lines).max(1);
+            let (skip, cut) = if hyperlinks { (0, 0) } else { (pos / line, pos % line) };
+            if skip > 0 {
+                text = text.split(|&u| u == u16::from(b'\n')).skip(skip as usize).collect::<Vec<_>>().join(&u16::from(b'\n'));
+            }
+            rect = Rect::new(rect.left, rect.top - cut, rect.right, rect.top + scroll.page);
         }
+        if hyperlinks && index < 3 {
+            let markup = [&config.content, &config.expanded, &config.footer][index];
+            child(memory, "SysLink", markup, crate::win32::syslink::LWS_TRANSPARENT | WS_TABSTOP, rect, 0xFFFF)
+        } else {
+            child(memory, "Static", &text, 0x80, rect, 0xFFFF)
+        }
+    };
+    for index in [0, 1, 3] {
+        elements[index] = make_element(memory, index);
     }
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(elements[3]) {
         window.font = task.font;
@@ -1012,6 +1150,31 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let expander = plan.expander.map_or(0, |rect| child(memory, "Button", if task.open { &expanded } else { &collapsed }, WS_TABSTOP, rect, EXPANDER));
     // BS_AUTOCHECKBOX.
     let verification = plan.verification.map_or(0, |rect| child(memory, "Button", &config.verification, 0x3 | WS_TABSTOP, rect, VERIFICATION));
+    elements[2] = make_element(memory, 2);
+    // The scroll bar of a dialog too high for the work area (SBS_VERT),
+    // the one it had kept while it scrolls.
+    let mut scroll_bar = task.scroll_bar;
+    match plan.scroll {
+        Some(scroll) => {
+            if !ctx.shared.borrow().gui.window(scroll_bar).is_some_and(|w| w.parent == dialog) {
+                scroll_bar = child_at(memory, "ScrollBar", &[], 0x1, scroll.bar, 0);
+            } else {
+                // SWP_NOZORDER | SWP_NOACTIVATE.
+                user::set_window_pos(ctx, memory, scroll_bar, 0, scroll.bar.left, scroll.bar.top, scroll.bar.width(), scroll.bar.height(), 0x4 | 0x10);
+            }
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(scroll_bar) {
+                window.scroll[0] = (0, scroll.total - 1, pos, scroll.page as u32);
+            }
+        }
+        None => {
+            if scroll_bar != 0 {
+                user::destroy_window(ctx, memory, scroll_bar);
+            }
+            scroll_bar = 0;
+        }
+    }
+    task.scroll = pos;
+    task.scroll_bar = scroll_bar;
     for &(id, control) in &radios {
         set_check(ctx, control, id == task.radio);
     }
@@ -1083,8 +1246,9 @@ impl Task {
 fn rebuild(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let focus = ctx.shared.borrow().gui.focus_hwnd;
     let part = with_task(ctx, dialog, |t| t.part_of(focus)).flatten();
+    let bar = with_task(ctx, dialog, |t| t.scroll_bar).unwrap_or(0);
     let old = user::children(&ctx.shared.borrow().gui, dialog);
-    for control in old {
+    for control in old.into_iter().filter(|&c| c != bar) {
         user::destroy_window(ctx, memory, control);
     }
     build(ctx, memory, dialog);
@@ -1378,6 +1542,19 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
                 expand(ctx, memory, hwnd);
             } else if task.buttons.iter().any(|b| b.0 == id) || id == IDCANCEL && task.config.cancellable() {
                 click(ctx, memory, hwnd, id);
+            }
+            1
+        }
+        // The scroll bar of a dialog too high for the work area (#991):
+        // the dialog made again scrolled (on letting go of the thumb).
+        WM_VSCROLL if lparam != 0 && lparam == task.scroll_bar => {
+            if let Some(scroll) = task.plan.scroll {
+                let code = wparam & 0xFFFF;
+                let to = scrolled(task.scroll, code, (wparam >> 16) as i32, scroll.total, scroll.page);
+                if to != task.scroll && code != SB_THUMBTRACK {
+                    with_task(ctx, hwnd, |t| t.scroll = to);
+                    rebuild(ctx, memory, hwnd);
+                }
             }
             1
         }
@@ -2508,6 +2685,241 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 454, "the dialogs replayed");
+    }
+
+    /// #991: no dialog is higher than the work area lets it be
+    /// (`taskdlg.c` round 991, runs 50504412777 and 50505114731, dialogs 9912 to 9918:
+    /// on Windows Server 2025's work area of 720 a client area of 681, on
+    /// Server 2022's of 728, 689), as wide as its whole height asks; the
+    /// content alone scrolls when it is higher than what is too much, the
+    /// whole client area otherwise.
+    #[test]
+    fn a_task_dialog_too_high_for_the_work_area_scrolls_as_on_windows() {
+        let measure = |text: &[u16], main: bool, room: i32| -> (i32, i32) {
+            // ("Cancel" 36 wide, as the dialogs' buttons said.)
+            if !main && String::from_utf16_lossy(text) == "Cancel" { (36, 15) } else { round959_measure(text, main, room) }
+        };
+        let lines = |n: usize| -> Vec<u16> { units(&(0..n).map(|k| if k == 0 { "first" } else if k == n - 1 { "last" } else { "n" }).collect::<Vec<_>>().join("\n")) };
+        let radios = |n: u32| -> Vec<(u32, Vec<u16>)> { (0..n).map(|k| (200 + k, units(&format!("R{k}")))).collect() };
+        let main = Config { main: units("The main instruction"), ..Config::default() };
+        let at = |r: Rect| (r.left, r.top, r.right, r.bottom);
+        let scroll = |plan: &Layout| plan.scroll.map(|s| (at(s.bar), s.total, s.page, s.content));
+        // 9912: content of 60 lines: it scrolls in a panel 579 high, its
+        // text 17 narrower, the scroll bar right of it; 763 wide (1002).
+        let tall = Config { content: lines(60), ..main.clone() };
+        let plan = layout_within(&tall, Shown::default(), &measure, 681);
+        assert_eq!((plan.client, plan.content.map(at), scroll(&plan)), ((763, 681), Some((10, 46, 736, 946)), Some(((736, 46, 753, 625), 900, 579, true))));
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(685, 649, 753, 672)]);
+        // On Server 2022 (689): the panel and the button 8 lower.
+        let plan = layout_within(&tall, Shown::default(), &measure, 689);
+        assert_eq!((plan.client, scroll(&plan), plan.buttons[0].top), ((763, 689), Some(((736, 46, 753, 633), 900, 587, true)), 657));
+        // 9918: with an icon, the same beside it.
+        let plan = layout_within(&tall, Shown { icon: true, ..Shown::default() }, &measure, 681);
+        assert_eq!((plan.client, plan.main.map(|r| (r.left, r.top)), plan.content.map(at), scroll(&plan)), ((763, 681), Some((52, 10)), Some((52, 46, 736, 946)), Some(((736, 46, 753, 625), 900, 579, true))));
+        // 9913: 34 radio buttons and no content: the whole client area
+        // scrolls, laid out 17 narrower, 860 high in all.
+        let plan = layout_within(&Config { radios: radios(34), ..main.clone() }, Shown::default(), &measure, 681);
+        assert_eq!((plan.client, scroll(&plan)), ((706, 681), Some(((689, 0, 706, 681), 860, 681, false))));
+        assert_eq!((at(plan.radios[0]), at(plan.radios[33]), at(plan.buttons[0])), ((20, 61, 669, 78), (20, 787, 669, 804), (611, 828, 679, 851)));
+        // 9917: a line of content is less than what is too much: the
+        // whole client area scrolls.
+        let plan = layout_within(&Config { content: units("first"), radios: radios(34), ..main.clone() }, Shown::default(), &measure, 681);
+        assert_eq!((plan.client, scroll(&plan), plan.content.map(at)), ((713, 681), Some(((696, 0, 713, 681), 875, 681, false)), Some((10, 46, 686, 61))));
+        assert_eq!((at(plan.radios[0]), at(plan.buttons[0])), ((20, 76, 676, 93), (618, 843, 686, 866)));
+        // 9915: content of 30 lines and 20 radio buttons: the content's
+        // panel 129 high, the radio buttons (full width) below it.
+        let plan = layout_within(&Config { content: lines(30), radios: radios(20), ..main.clone() }, Shown::default(), &measure, 681);
+        assert_eq!((plan.client, scroll(&plan), plan.content.map(at)), ((763, 681), Some(((736, 46, 753, 175), 450, 129, true)), Some((10, 46, 736, 496))));
+        assert_eq!((at(plan.radios[0]), at(plan.radios[19]), at(plan.buttons[0])), ((20, 190, 743, 207), (20, 608, 743, 625), (685, 649, 753, 672)));
+        // 9916: content of 50 lines, a verification box, OK and Cancel
+        // and a footer: all below the panel moved up.
+        let config = Config { content: lines(50), footer: units("The footer"), verification: units("Verify"), common: 0x1 | TDCBF_CANCEL_BUTTON, ..main.clone() };
+        let plan = layout_within(&config, Shown::default(), &measure, 681);
+        assert_eq!((plan.client, scroll(&plan), plan.content.map(at)), ((718, 681), Some(((691, 46, 708, 590), 750, 544, true)), Some((10, 46, 691, 796))));
+        assert_eq!((plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), plan.footer.map(at)), (vec![(558, 614, 630, 637), (636, 614, 708, 637)], Some((10, 657, 708, 672))));
+        // Low enough: nothing scrolls.
+        assert_eq!(layout_within(&Config { content: lines(30), ..main.clone() }, Shown::default(), &measure, 681).scroll, None);
+        // Round 991's heights (`r992 h`) Windows made 681 high: as wide
+        // as the height they would have had asks.
+        let mut capped = 0;
+        for line in include_str!("testdata/taskdialog-widths-windows.txt").lines() {
+            let Some(rest) = line.strip_prefix("r992 h main ") else { continue };
+            let numbers: Vec<i32> = rest.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap()).collect();
+            let [main, content, radios, w, h] = numbers[..] else { panic!("{line}") };
+            if h < 681 {
+                continue;
+            }
+            let lines = |n: i32| -> Vec<u16> { units(&vec!["n"; n as usize].join("\n")) };
+            let config = Config { main: lines(main), content: lines(content), radios: (0..radios).map(|k| (200 + k as u32, units(&format!("R{k}")))).collect(), ..Config::default() };
+            assert_eq!(layout_within(&config, Shown::default(), &measure, 681).client, (w, h), "{line}");
+            capped += 1;
+        }
+        assert_eq!(capped, 80, "the dialogs replayed");
+    }
+
+    /// #991: what the scroll bar's arrows, pages and ends do (run
+    /// 50505114731: SB_LINEDOWN 10; SB_PAGEDOWN and SB_BOTTOM to 321 of
+    /// max 899 page 579, 179 of 859 by 681, 194 of 874 by 681).
+    #[test]
+    fn a_too_high_task_dialog_scrolls_by_windows_steps() {
+        for (total, page, end) in [(900, 579, 321), (860, 681, 179), (875, 681, 194)] {
+            assert_eq!(scrolled(0, 1, 0, total, page), 10, "SB_LINEDOWN");
+            assert_eq!(scrolled(10, 3, 0, total, page), end, "SB_PAGEDOWN");
+            assert_eq!(scrolled(end, 7, 0, total, page), end, "SB_BOTTOM");
+            assert_eq!(scrolled(end, 0, 0, total, page), end - 10, "SB_LINEUP");
+            assert_eq!(scrolled(end, 2, 0, total, page), (end - page).max(0), "SB_PAGEUP");
+            assert_eq!(scrolled(end, 6, 0, total, page), 0, "SB_TOP");
+            assert_eq!(scrolled(0, 4, 100, total, page), 100, "SB_THUMBPOSITION");
+            assert_eq!(scrolled(0, 0, 0, total, page), 0);
+        }
+    }
+
+    /// #991: a dialog too high for the work area has a scroll bar
+    /// (SBS_VERT, 0x50000001 as Windows' is) with its range, and
+    /// scrolled moves what scrolls: the whole client area, or the
+    /// content's lines in its panel.
+    #[test]
+    fn a_too_high_task_dialog_moves_what_scrolls() {
+        let (ctx, mut p) = program(8);
+        let radios: Vec<(u32, Vec<u16>)> = (0..40).map(|k| (200 + k, units(&format!("R{k}")))).collect();
+        let dialog = open(&ctx, &mut p, Config { main: units("The main instruction"), radios, ..Config::default() });
+        let task = with_task(&ctx, dialog, |t| t.clone()).unwrap();
+        let scroll = task.plan.scroll.unwrap();
+        let (style, client_h) = {
+            let shared = ctx.shared.borrow();
+            let bar = shared.gui.window(task.scroll_bar).unwrap();
+            let window = shared.gui.window(dialog).unwrap();
+            let (_, t, _, b) = user::nc_insets_for(window.style, window.ex_style, false);
+            assert_eq!(window.height - t - b, 768 - user::TASKBAR_HEIGHT - t - b, "the dialog as high as the work area");
+            assert_eq!((bar.class.as_str(), bar.scroll[0]), ("ScrollBar", (0, scroll.total - 1, 0, scroll.page as u32)));
+            (user::full_style(bar), window.height - t - b)
+        };
+        assert_eq!((style, scroll.page, scroll.content), (0x5000_0001, client_h, false));
+        let top = |ctx: &ApiContext, hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| w.y).unwrap();
+        let first = with_task(&ctx, dialog, |t| t.radios[0].1).unwrap();
+        let before = top(&ctx, first);
+        // SB_LINEDOWN from the bar: all 10 higher; the bar kept.
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 1, task.scroll_bar);
+        let (bar, first) = with_task(&ctx, dialog, |t| (t.scroll_bar, t.radios[0].1)).unwrap();
+        assert_eq!((bar, top(&ctx, first), with_task(&ctx, dialog, |t| t.scroll).unwrap()), (task.scroll_bar, before - 10, 10));
+        assert_eq!(ctx.shared.borrow().gui.window(bar).unwrap().scroll[0].2, 10);
+        // SB_THUMBTRACK waits for SB_THUMBPOSITION.
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 5 | (100 << 16), bar);
+        assert_eq!(with_task(&ctx, dialog, |t| t.scroll).unwrap(), 10);
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 4 | (100 << 16), bar);
+        assert_eq!(with_task(&ctx, dialog, |t| t.scroll).unwrap(), 100);
+
+        // Content that scrolls in its panel: the lines above it gone.
+        let content = units(&(0..80).map(|k| format!("line {k}")).collect::<Vec<_>>().join("\n"));
+        let dialog = open(&ctx, &mut p, Config { main: units("The main instruction"), content, ..Config::default() });
+        let task = with_task(&ctx, dialog, |t| t.clone()).unwrap();
+        let scroll = task.plan.scroll.unwrap();
+        assert!(scroll.content);
+        let text = |ctx: &ApiContext| {
+            let element = with_task(ctx, dialog, |t| t.elements[0]).unwrap();
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(element).unwrap();
+            (window.title.split('\n').next().unwrap().to_string(), window.y, window.height)
+        };
+        let (_, y, height) = text(&ctx);
+        assert_eq!(height, scroll.page, "the content as high as its panel");
+        let line = task.plan.content.unwrap().height() / 80;
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 4 | ((line as u32 * 3) << 16), task.scroll_bar);
+        assert_eq!(text(&ctx), ("line 3".to_string(), y, scroll.page));
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 1, task.scroll_bar);
+        assert_eq!(text(&ctx), ("line 3".to_string(), y - 10, scroll.page + 10), "a line cut above the panel");
+    }
+
+    /// #991: Tab goes through a task dialog's SysLinks' links, in
+    /// Windows' order, and Return on one tells TDN_HYPERLINK_CLICKED
+    /// (`taskdlg.c` round 991, run 50505114731, dialog 9911: from OK,
+    /// Cancel, the footer's link, the content's three links, OK; Shift+Tab
+    /// from the content's first link: the footer's, Cancel, OK, the
+    /// content's first; Return on the content's links "one", "two", "",
+    /// on the footer's "foot").
+    #[test]
+    fn tab_goes_through_a_task_dialogs_links_as_on_windows() {
+        let (ctx, mut p) = program(8);
+        let content = "Content with <a href=\"one\">the first link</a> and <A HREF=\"two\">another</A>, and <a>one without a target</a>.";
+        let config = Config {
+            flags: TDF_ENABLE_HYPERLINKS,
+            main: units("The main instruction"),
+            content: units(content),
+            footer: units("With <a href=\"foot\">a footer link</a>."),
+            common: 0x1 | TDCBF_CANCEL_BUTTON,
+            callback: CALLBACK,
+            data: DATA,
+            ..Config::default()
+        };
+        let dialog = open(&ctx, &mut p, config);
+        let task = with_task(&ctx, dialog, |t| t.clone()).unwrap();
+        let (content, footer) = (task.elements[0], task.elements[2]);
+        let ok = task.buttons.iter().find(|b| b.0 == IDOK).unwrap().1;
+        let cancel = task.buttons.iter().find(|b| b.0 == IDCANCEL).unwrap().1;
+        let name = |hwnd: u32| if hwnd == ok { "OK" } else if hwnd == cancel { "Cancel" } else if hwnd == content { "content" } else if hwnd == footer { "footer" } else { "?" };
+        let state = |ctx: &ApiContext| -> (String, Option<usize>) {
+            let focus = ctx.shared.borrow().gui.focus_hwnd;
+            let link = crate::win32::syslink::focused_link(ctx, focus);
+            (name(focus).to_string(), link)
+        };
+        let key = |ctx: &ApiContext, p: &mut Program, vk: u32, shift: bool| {
+            ctx.shared.borrow_mut().gui.keys[0x10] = if shift { 0x80 } else { 0 };
+            let focus = ctx.shared.borrow().gui.focus_hwnd;
+            // (A 64-bit MSG: hwnd, message, wParam, lParam 8 apart.)
+            p.write_bytes(0x5_0000, &[0; 48]).unwrap();
+            for (k, value) in [focus, 0x0100, vk, 1].into_iter().enumerate() {
+                p.write_u32(0x5_0000 + 8 * k as u32, value).unwrap();
+            }
+            controls::is_dialog_message_for(ctx, p, dialog, 0x5_0000);
+            ctx.shared.borrow_mut().gui.keys[0x10] = 0;
+        };
+        user::set_focus(&ctx, &mut p, ok);
+        let mut seen = vec![state(&ctx)];
+        for _ in 0..6 {
+            key(&ctx, &mut p, 0x09, false);
+            seen.push(state(&ctx));
+        }
+        let walk = |names: &[(&str, Option<usize>)]| names.iter().map(|&(n, l)| (n.to_string(), l)).collect::<Vec<_>>();
+        assert_eq!(seen, walk(&[("OK", None), ("Cancel", None), ("footer", Some(0)), ("content", Some(0)), ("content", Some(1)), ("content", Some(2)), ("OK", None)]));
+        // Shift+Tab: in through the content's first link, which goes back
+        // out.
+        key(&ctx, &mut p, 0x09, true);
+        let mut seen = vec![state(&ctx)];
+        for _ in 0..4 {
+            key(&ctx, &mut p, 0x09, true);
+            seen.push(state(&ctx));
+        }
+        assert_eq!(seen, walk(&[("content", Some(0)), ("footer", Some(0)), ("Cancel", None), ("OK", None), ("content", Some(0))]));
+        // What the SysLink answers WM_GETDLGCODE with a key's MSG on each
+        // link (round 991's plain dialog: Tab 102 102 100, Shift+Tab 100
+        // 102 102, Return 104, a WM_CHAR 102, no MSG 100).
+        user::set_focus(&ctx, &mut p, content);
+        let code = |ctx: &ApiContext, p: &mut Program, message: u32, vk: u32, shift: bool| -> u32 {
+            ctx.shared.borrow_mut().gui.keys[0x10] = if shift { 0x80 } else { 0 };
+            p.write_bytes(0x5_0000, &[0; 48]).unwrap();
+            for (k, value) in [content, message, vk].into_iter().enumerate() {
+                p.write_u32(0x5_0000 + 8 * k as u32, value).unwrap();
+            }
+            let answer = user::send(ctx, p, content, 0x0087, vk, 0x5_0000);
+            ctx.shared.borrow_mut().gui.keys[0x10] = 0;
+            answer
+        };
+        let mut codes = Vec::new();
+        for _ in 0..3 {
+            codes.push((code(&ctx, &mut p, 0x100, 0x09, false), code(&ctx, &mut p, 0x100, 0x09, true), code(&ctx, &mut p, 0x100, 0x0D, false), code(&ctx, &mut p, 0x102, 0x09, false), user::send(&ctx, &mut p, content, 0x0087, 0, 0)));
+            user::send(&ctx, &mut p, content, 0x0100, 0x09, 0);
+        }
+        assert_eq!(codes, [(0x102, 0x100, 0x104, 0x102, 0x100), (0x102, 0x102, 0x104, 0x102, 0x100), (0x100, 0x102, 0x104, 0x102, 0x100)]);
+        // Return on each link: TDN_HYPERLINK_CLICKED, the dialog open.
+        for (presses, href) in [(0, "foot"), (1, "one"), (2, "two"), (3, "")] {
+            user::set_focus(&ctx, &mut p, cancel);
+            for _ in 0..=presses {
+                key(&ctx, &mut p, 0x09, false);
+            }
+            p.seen.clear();
+            key(&ctx, &mut p, 0x0D, false);
+            assert_eq!((p.seen.as_slice(), p.hrefs.pop().as_deref(), result(&ctx, dialog)), (&[(TDN_HYPERLINK_CLICKED, 0)][..], Some(href), None), "{href}");
+        }
     }
 
     /// #960: with TDF_ENABLE_HYPERLINKS the content and the footer are

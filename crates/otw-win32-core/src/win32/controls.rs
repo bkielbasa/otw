@@ -7515,7 +7515,7 @@ fn is_dialog_message(
         return true;
     }
     if message.message == WM_KEYDOWN {
-        let code = send(ctx, memory, message.hwnd, WM_GETDLGCODE, message.wparam, 0);
+        let code = key_dlg_code(ctx, memory, message);
         match message.wparam {
             0x09 if code & 0x4 == 0 && code & 0x2 == 0 => {
                 let shift = ctx.shared.borrow().gui.keys[0x10] & 0x80 != 0;
@@ -7601,6 +7601,22 @@ fn is_dialog_message(
     }
     translate_and_dispatch(ctx, memory, message);
     true
+}
+
+/// WM_GETDLGCODE of the control a key went to, asked as Windows'
+/// IsDialogMessage asks it: the key in wParam and its MSG in lParam. A
+/// SysLink wants Tab only while it has a link to go on to (#991).
+fn key_dlg_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: GuestMessage) -> u32 {
+    let va = user::scratch(ctx, 48);
+    if va != 0 {
+        let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, va);
+        for (index, value) in [message.hwnd, message.message, message.wparam, message.lparam, 0, 0, 0].into_iter().enumerate() {
+            view.set(memory, index, value);
+        }
+    }
+    let code = send(ctx, memory, message.hwnd, WM_GETDLGCODE, message.wparam, va);
+    user::free_scratch(ctx, va);
+    code
 }
 
 /// The dialog IsDialogMessage works for (Windows' DIALOG_FindMsgDestination):

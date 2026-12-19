@@ -22,14 +22,16 @@
 //! - the focus coming in focuses the first link; Tab focuses the next
 //!   and answers 0, and past the last no link and answers 1 (as do the
 //!   other keys then); the focus going leaves no link focused;
-//!   WM_GETDLGCODE answers DLGC_STATIC;
+//!   WM_GETDLGCODE answers DLGC_STATIC, and with a key's MSG wants Tab
+//!   while there is a link to go on to and Return (`dlg_code`, #991), so
+//!   a dialog's Tab walks its links and Return on one tells NM_RETURN;
 //! - LM_GETIDEALHEIGHT (LM_GETIDEALSIZE) answers the height of the text
 //!   broken into the width given (0: on a line), and writes the widest
 //!   line and that height; LM_GETITEM and LM_SETITEM fail past the last
 //!   item; LM_SETITEM changes the state bits its mask names and the url.
 //!
-//! Return on a focused link telling NM_RETURN is Windows' documented
-//! behaviour; it was not seen in the run.
+//! Return on a focused link tells NM_RETURN with that link (round 991,
+//! runs 50504412777 and 50505114731).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -84,6 +86,8 @@ const VK_TAB: u32 = 0x09;
 const VK_RETURN: u32 = 0x0D;
 const VK_SHIFT: u32 = 0x10;
 const DLGC_STATIC: u32 = 0x100;
+const DLGC_WANTTAB: u32 = 0x2;
+const DLGC_WANTMESSAGE: u32 = 0x4;
 
 /// szID and szUrl of a LITEM, in characters.
 const ID_LENGTH: u32 = 48;
@@ -353,15 +357,20 @@ impl SysLink {
     /// Tab (Shift+Tab: `back`): the next (previous) enabled link
     /// focused, or none past the last; whether one is.
     pub fn tab(&mut self, back: bool) -> bool {
+        let next = self.next(back);
+        self.focus(next);
+        next.is_some()
+    }
+
+    /// The link Tab (Shift+Tab: `back`) would focus.
+    pub fn next(&self, back: bool) -> Option<usize> {
         let count = self.items.len();
-        let next = match (self.focused(), back) {
+        match (self.focused(), back) {
             (Some(at), false) => (at + 1..count).find(|&i| self.enabled(i)),
             (Some(at), true) => (0..at).rev().find(|&i| self.enabled(i)),
             (None, false) => (0..count).find(|&i| self.enabled(i)),
             (None, true) => (0..count).rev().find(|&i| self.enabled(i)),
-        };
-        self.focus(next);
-        next.is_some()
+        }
     }
 
     /// The focus coming in: the first link focused (none without one).
@@ -374,6 +383,11 @@ impl SysLink {
         self.focus(None);
         self.pressed = None;
     }
+}
+
+/// The focused link of a SysLink window (None: none, or no SysLink).
+pub fn focused_link(ctx: &ApiContext, hwnd: u32) -> Option<usize> {
+    ctx.shared.borrow_mut().gui.ext.get_mut::<SysLinks>().0.get(&hwnd).and_then(|l| l.focused())
 }
 
 fn with_link<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut SysLink) -> R) -> R {
@@ -558,6 +572,28 @@ fn shift_down(ctx: &ApiContext) -> bool {
     ctx.shared.borrow().gui.keys.get(VK_SHIFT as usize).is_some_and(|k| k & 0x80 != 0)
 }
 
+/// WM_GETDLGCODE (#991; `taskdlg.c` round 991, run 50504412777, a
+/// plain dialog under IsDialogMessage): DLGC_STATIC; asked with the MSG
+/// of a Tab's key going down (Shift held: backwards) and DLGC_WANTTAB
+/// too while there is a link to go on to, so Tab walks the links and
+/// then leaves; with a Return's, DLGC_WANTMESSAGE too (Return tells
+/// NM_RETURN); with a WM_CHAR's, DLGC_WANTTAB too.
+fn dlg_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) -> u32 {
+    if lparam == 0 {
+        return DLGC_STATIC;
+    }
+    let message = user::read_message(memory, lparam);
+    match (message.message, message.wparam) {
+        (WM_KEYDOWN, VK_TAB) => {
+            let back = shift_down(ctx);
+            DLGC_STATIC | if with_link(ctx, hwnd, |l| l.next(back)).is_some() { DLGC_WANTTAB } else { 0 }
+        }
+        (WM_KEYDOWN, VK_RETURN) => DLGC_STATIC | DLGC_WANTMESSAGE,
+        (WM_CHAR, _) => DLGC_STATIC | DLGC_WANTTAB,
+        _ => DLGC_STATIC,
+    }
+}
+
 /// The SysLink's window procedure (`OTW_SysLinkProc`).
 pub fn syslink_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
@@ -590,7 +626,7 @@ pub fn syslink_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             0
         }
         WM_ERASEBKGND => 1,
-        WM_GETDLGCODE => DLGC_STATIC,
+        WM_GETDLGCODE => dlg_code(ctx, memory, hwnd, lparam),
         WM_SETFOCUS => {
             // (A press focuses its link after this.)
             with_link(ctx, hwnd, |l| l.focus_in());
