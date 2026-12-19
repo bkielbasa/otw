@@ -573,8 +573,11 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
     // (LRM, RLM, LRE to RLO): each an item of its own on Windows, with or
     // without a SCRIPT_CONTROL (measured, #829). The isolates (U+2066 to
     // U+2069) are not among them: Uniscribe knows none, they are letters
-    // of the Latin run.
-    if ch.is_some_and(char::is_control) || matches!(code, 0x200E | 0x200F | 0x202A..=0x202E) {
+    // of the Latin run. The paragraph separator is one too, the line
+    // separator not (#945, run 50481723269, `zero60` lines: "a" U+2029
+    // "b" is three items, the separator's of the control script and at
+    // the paragraph's level; "a" U+2028 "b" one Latin item).
+    if ch.is_some_and(char::is_control) || matches!(code, 0x200E | 0x200F | 0x2029 | 0x202A..=0x202E) {
         return (CONTROL, units);
     }
     let Some(&(_, _, script, numeric, punct)) = RANGES.iter().find(|r| (r.0..=r.1).contains(&code)) else {

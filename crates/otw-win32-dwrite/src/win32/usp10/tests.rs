@@ -63,6 +63,19 @@ fn latin_punctuation_digits_and_controls_are_items() {
     assert_eq!(items_of("  ab"), [(0, LATIN, false, 0)]);
 }
 
+/// #945 (Windows, run 50481723269, `zero60` lines): the paragraph
+/// separator is an item of the control script, at the paragraph's level
+/// (fRTL in a right-to-left one); the line separator is a Latin letter.
+#[test]
+fn the_paragraph_separator_is_a_control_item_at_the_paragraphs_level() {
+    for level in [0u8, 1] {
+        let got: Vec<(usize, u16, bool)> = itemize_with(&w("a\u{2029}b"), &Controls::at_level(level)).into_iter().map(|it| (it.pos, it.analysis.script(), it.analysis.rtl())).collect();
+        assert_eq!(got, [(0, LATIN, false), (1, CONTROL, level == 1), (2, LATIN, false)], "level {level}");
+        let got: Vec<(usize, u16)> = itemize_with(&w("a\u{2028}b"), &Controls::at_level(level)).into_iter().map(|it| (it.pos, it.analysis.script())).collect();
+        assert_eq!(got, [(0, LATIN)], "level {level}");
+    }
+}
+
 #[test]
 fn a_combining_mark_and_a_joiner_join_their_neighbours() {
     // (The letters after the mark are the next item: #868.)
