@@ -2433,7 +2433,8 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
 /// and the Hebrew points of its `marks945` and `fonts945` lines (#948,
 /// run 50498365137, `testdata/hebrew948-windows.txt`: their order and
 /// which pairs take a circle) in DejaVu Sans and Liberation Sans, in
-/// visual and in logical order:
+/// visual and in logical order (and #950's variation selectors with
+/// nothing before them, `testdata/vs950-windows.txt`):
 /// ScriptShape's result, glyphs, clusters and each glyph's
 /// fClusterStart, fDiacritic and fZeroWidth.
 #[test]
@@ -2445,8 +2446,9 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
     for face in ["DejaVu Sans", "Liberation Sans"] {
         let Some(hdc) = dc_with(&ctx, &mut memory, face, 24) else { return };
         let points = include_str!("testdata/hebrew948-windows.txt").lines();
-        for line in include_str!("testdata/circle913-windows.txt").lines().chain(points) {
-            let Some((_, rest)) = line.split_once(' ').filter(|(round, _)| matches!(*round, "circle9" | "marks945" | "fonts945")) else { continue };
+        let selectors = include_str!("testdata/vs950-windows.txt").lines();
+        for line in include_str!("testdata/circle913-windows.txt").lines().chain(points).chain(selectors) {
+            let Some((_, rest)) = line.split_once(' ').filter(|(round, _)| matches!(*round, "circle9" | "marks945" | "fonts945" | "vs945")) else { continue };
             let Some(rest) = rest.strip_prefix(face) else { continue };
             // " NAME level 0 item 0 (HEX) script 26 rtl 1 logical 0 ScriptShape hr=00000000 glyphs .. clusterstart .. diacritic .. zerowidth .. justification .. clusters .. place .."
             let Some((name, rest)) = rest.split_once(" (") else { continue };
@@ -2459,6 +2461,7 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
                 24 => script::HEBREW,
                 26 => script::ARABIC,
                 31 => script::THAI,
+                93 => script::VARIATION_SELECTOR,
                 _ => continue,
             };
             let (hr, rest) = rest.split_once(" glyphs").unwrap();

@@ -384,7 +384,7 @@ fn script_properties_are_windows_bit_fields() {
     assert_eq!(u32::from_le_bytes(properties(HEBREW)[..4].try_into().unwrap()), 0x0d | 1 << 17 | 1 << 19 | 177 << 20);
     // Control: complex, fControl.
     assert_eq!(u32::from_le_bytes(properties(CONTROL)[..4].try_into().unwrap()), 0x09 | 1 << 17 | 1 << 28);
-    assert_eq!(SCRIPTS.len(), 82);
+    assert_eq!(SCRIPTS.len(), 83);
 }
 
 #[test]
@@ -692,10 +692,12 @@ fn a_selection_is_drawn_in_the_highlight_colours() {
 fn properties_layout_and_digits_through_the_calls() {
     let (ctx, mut memory) = crate::win32::nt6::testing::x86();
     assert_eq!(usp(&ctx, &mut memory, "ScriptGetProperties", &[0x900, 0x904]), S_OK);
-    assert_eq!(memory.read_u32(0x904), Some(82));
+    assert_eq!(memory.read_u32(0x904), Some(83));
     let table = memory.read_u32(0x900).unwrap();
     let latin = memory.read_u32(table + 4).unwrap();
     assert_eq!(memory.read_bytes(latin, 8).unwrap(), properties(LATIN));
+    // Windows' script 93 (#950, `props945`): 001a0000 00000000.
+    assert_eq!(properties(VARIATION_SELECTOR), [0, 0, 0x1A, 0, 0, 0, 0, 0]);
     assert_eq!(usp(&ctx, &mut memory, "ScriptGetProperties", &[0, 0]), E_INVALIDARG);
     // ScriptLayout of levels 0 1 1 0.
     let _ = memory.write_bytes(0xA00, &[0, 1, 1, 0]);
@@ -1488,13 +1490,22 @@ fn script_itemize_open_types_marks_are_windows() {
         34 => Some(DEVANAGARI),
         66 => Some(THAANA),
         73 => Some(DIACRITICAL),
+        93 => Some(VARIATION_SELECTOR),
         _ => None,
     };
     let mut wrong = Vec::new();
     let mut checked = 0;
-    for line in include_str!("testdata/tags911-windows.txt").lines() {
+    // (And #950's variation selectors, run 50498365137.)
+    let selectors = include_str!("testdata/vs950-windows.txt").lines();
+    for line in include_str!("testdata/tags911-windows.txt").lines().chain(selectors) {
         // "tags9 NAME (HEX) level L: hr=00000000 [0 script 5 level 2 rtl 0 tag latn] ..."
-        let (name, rest) = line.strip_prefix("tags9 ").unwrap().split_once(" (").unwrap();
+        let Some(line) = line.strip_prefix("tags9 ") else { continue };
+        // (A variation selector after an embedding code is of the code's
+        // item, at its level, on Windows; not OTW's yet, #988.)
+        if line.starts_with("RLE vs1 PDF ") {
+            continue;
+        }
+        let (name, rest) = line.split_once(" (").unwrap();
         let (text, rest) = rest.split_once(") level ").unwrap();
         let (level, items) = rest.split_once(": hr=00000000").unwrap();
         let text: Vec<u16> = text.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
@@ -1520,7 +1531,7 @@ fn script_itemize_open_types_marks_are_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(checked, 734);
+    assert_eq!(checked, 756);
 }
 
 /// The marked item's own script (#889): its SCRIPT_PROPERTIES are those

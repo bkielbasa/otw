@@ -254,6 +254,9 @@ pub mod script {
     pub const HEBREW_CURRENCY: u16 = 79;
     pub const VIETNAMESE_CURRENCY: u16 = 80;
     pub const THAI_CURRENCY: u16 = 81;
+    /// A variation selector with nothing before it: Windows' script 93,
+    /// OpenType tag `qavs` (#950), which Wine's table has not.
+    pub const VARIATION_SELECTOR: u16 = 82;
 }
 
 /// A script's SCRIPT_PROPERTIES and its SCRIPT_ANALYSIS defaults: the
@@ -276,7 +279,7 @@ const fn s(lang: u16, props: [u8; 14], rtl: u8, level: u8) -> Script {
 
 /// Every script, by its number: the values of Wine's table
 /// (`scriptInformation`, which its tests check against Windows).
-const SCRIPTS: [Script; 82] = [
+const SCRIPTS: [Script; 83] = [
     s(0x00, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // undefined
     s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Latin
     s(0x00, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // CR
@@ -359,6 +362,9 @@ const SCRIPTS: [Script; 82] = [
     s(0x0d, [0, 1, 0, 0, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Hebrew currency
     s(0x2a, [0, 0, 0, 0, 163, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Vietnamese currency
     s(0x1e, [0, 1, 0, 0, 222, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // Thai currency
+    // (Windows' script 93: complex, fNeedsCaretInfo, DEFAULT_CHARSET;
+    // #950, run 50498365137, `props945` lines.)
+    s(0x00, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // variation selector
 ];
 
 fn script_info(script: u16) -> Script {
@@ -550,6 +556,11 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
     }
     if unit == 0xFE2E {
         return (CYRILLIC, 1);
+    }
+    // A variation selector is of the character before it (`itemize`);
+    // with nothing before it, of a script of its own (#950).
+    if (0xFE00..=0xFE0F).contains(&unit) {
+        return (VARIATION_SELECTOR, 1);
     }
     // The end of ayah and the disputed end of ayah are Arabic numbers
     // to Windows, and it has no script for U+1ACF to U+1AFF (#912).
@@ -1117,6 +1128,7 @@ pub fn item_tag(s: u16) -> opentype::Tag {
     use script::*;
     match s {
         NUMERIC | NUMERIC2 | PUNCTUATION | DIACRITICAL | CR | CONTROL | UNDEFINED => [0; 4],
+        VARIATION_SELECTOR => *b"qavs",
         _ => shaping::script_tag(s),
     }
 }
@@ -1467,7 +1479,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 if let Some(digits) = language_digits(language) {
                     scripts[i] = digits;
                 }
-            } else if !is_numeric(s) && !matches!(s, UNDEFINED | CR | CONTROL | PUNCTUATION | PUNCTUATION2 | DIACRITICAL) {
+            } else if !is_numeric(s) && !matches!(s, UNDEFINED | CR | CONTROL | PUNCTUATION | PUNCTUATION2 | DIACRITICAL | VARIATION_SELECTOR) {
                 context = Some(script_info(s).lang);
             }
         }
@@ -2170,10 +2182,15 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
                 && analyzer::is_mark(code)
                 && !matches!(code, 0x034F | 0x180B..=0x180D | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
                 && u16::try_from(code).map_or(true, |u| !(if hebrew { hebrew_mark(u) } else { arabic_mark(u) }));
-            if (0xFE00..=0xFE0F).contains(&unit) && !glyphs.is_empty() && !own_marks {
+            // (An item of variation selectors alone is a cluster each,
+            // a character: two in DejaVu Sans are glyphs 5207 5208,
+            // classes 2 2, #950's `vs945` lines.)
+            let selectors = analysis.script() == script::VARIATION_SELECTOR;
+            if (0xFE00..=0xFE0F).contains(&unit) && !glyphs.is_empty() && !selectors {
                 // A variation selector the font has no sequence for is
                 // no glyph, of the cluster before it ("a" U+FE0F "b" in
-                // DejaVu Sans: glyphs 68 69, clusters 0 0 1; `zero60`).
+                // DejaVu Sans: glyphs 68 69, clusters 0 0 1; `zero60`;
+                // after an alef, a beh, ko kai alike: #950, `vs945`).
                 cluster_of[at] = cluster_of[at.saturating_sub(1)];
                 continue;
             }
@@ -2199,7 +2216,7 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
                 cluster_of[at] = glyphs.len();
                 glyphs.push(blank_glyph(blank));
                 attrs.push(justify | CLUSTER_START | ZERO_WIDTH);
-            } else if analyzer::is_mark(code) && !glyphs.is_empty() && !foreign {
+            } else if analyzer::is_mark(code) && !glyphs.is_empty() && !foreign && !selectors {
                 // In the cluster of the character before it.
                 let owner = cluster_of[at.saturating_sub(1)];
                 for c in cluster_of.iter_mut().skip(at).take(units) {

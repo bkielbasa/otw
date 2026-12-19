@@ -1,0 +1,42 @@
+# Variation selectors on Windows Server 2025 10.0.26100 (windows-oracle run 50498365137, #950):
+# ScriptItemizeOpenType's items (uspprobe's vs945 lines, as tags9 lines) and ScriptShape of each
+# item at paragraph level 1 in DejaVu Sans.
+tags9 vs1 (fe00) level 0: hr=00000000 [0 script 93 level 0 rtl 0 tag qavs]
+tags9 vs1 (fe00) level 1: hr=00000000 [0 script 93 level 2 rtl 0 tag qavs]
+tags9 vs16 (fe0f) level 0: hr=00000000 [0 script 93 level 0 rtl 0 tag qavs]
+tags9 vs16 (fe0f) level 1: hr=00000000 [0 script 93 level 2 rtl 0 tag qavs]
+tags9 vs1 a (fe00 0061) level 0: hr=00000000 [0 script 93 level 0 rtl 0 tag qavs] [1 script 5 level 0 rtl 0 tag latn]
+tags9 vs1 a (fe00 0061) level 1: hr=00000000 [0 script 93 level 2 rtl 0 tag qavs] [1 script 5 level 2 rtl 0 tag latn]
+tags9 a vs1 (0061 fe00) level 0: hr=00000000 [0 script 5 level 0 rtl 0 tag latn]
+tags9 a vs1 (0061 fe00) level 1: hr=00000000 [0 script 5 level 2 rtl 0 tag latn]
+tags9 space vs1 (0020 fe00) level 0: hr=00000000 [0 script 1 level 0 rtl 0 tag ----]
+tags9 space vs1 (0020 fe00) level 1: hr=00000000 [0 script 1 level 1 rtl 1 tag ----]
+tags9 vs1 vs2 (fe00 fe01) level 0: hr=00000000 [0 script 93 level 0 rtl 0 tag qavs]
+tags9 vs1 vs2 (fe00 fe01) level 1: hr=00000000 [0 script 93 level 2 rtl 0 tag qavs]
+tags9 alef vs1 (05d0 fe00) level 0: hr=00000000 [0 script 24 level 1 rtl 1 tag hebr]
+tags9 alef vs1 (05d0 fe00) level 1: hr=00000000 [0 script 24 level 1 rtl 1 tag hebr]
+tags9 beh vs1 (0628 fe00) level 0: hr=00000000 [0 script 26 level 1 rtl 1 tag arab]
+tags9 beh vs1 (0628 fe00) level 1: hr=00000000 [0 script 26 level 1 rtl 1 tag arab]
+tags9 vs1 alef (fe00 05d0) level 0: hr=00000000 [0 script 93 level 0 rtl 0 tag qavs] [1 script 24 level 1 rtl 1 tag hebr]
+tags9 vs1 alef (fe00 05d0) level 1: hr=00000000 [0 script 93 level 2 rtl 0 tag qavs] [1 script 24 level 1 rtl 1 tag hebr]
+tags9 RLE vs1 PDF (202b fe00 202c) level 0: hr=00000000 [0 script 23 level 0 rtl 1 tag ----] [2 script 23 level 0 rtl 1 tag ----]
+tags9 RLE vs1 PDF (202b fe00 202c) level 1: hr=00000000 [0 script 23 level 1 rtl 1 tag ----] [2 script 23 level 1 rtl 1 tag ----]
+tags9 ko kai vs1 (0e01 fe00) level 0: hr=00000000 [0 script 31 level 0 rtl 0 tag thai]
+tags9 ko kai vs1 (0e01 fe00) level 1: hr=00000000 [0 script 31 level 2 rtl 0 tag thai]
+tags9 1 vs1 (0031 fe00) level 0: hr=00000000 [0 script 4 level 0 rtl 0 tag ----]
+tags9 1 vs1 (0031 fe00) level 1: hr=00000000 [0 script 4 level 2 rtl 0 tag ----]
+vs945 DejaVu Sans vs1 level 1 item 0 (fe00) script 93 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 5207 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 place hr=00000000 advances 0 offsets 0,0
+vs945 DejaVu Sans vs16 level 1 item 0 (fe0f) script 93 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 5222 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 place hr=00000000 advances 0 offsets 0,0
+vs945 DejaVu Sans vs1 a level 1 item 0 (fe00) script 93 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 5207 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 place hr=00000000 advances 0 offsets 0,0
+vs945 DejaVu Sans vs1 a level 1 item 1 (0061) script 5 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 68 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 place hr=00000000 advances 14 offsets 0,0
+vs945 DejaVu Sans a vs1 level 1 item 0 (0061 fe00) script 5 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 68 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 0 place hr=00000000 advances 14 offsets 0,0
+vs945 DejaVu Sans space vs1 level 1 item 0 (0020 fe00) script 1 rtl 1 logical 0 ScriptShape hr=00000000 glyphs 3 clusterstart 1 diacritic 0 zerowidth 0 justification 4 clusters 0 0 place hr=00000000 advances 8 offsets 0,0
+vs945 DejaVu Sans vs1 vs2 level 1 item 0 (fe00 fe01) script 93 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 5207 5208 clusterstart 1 1 diacritic 0 0 zerowidth 0 0 justification 2 2 clusters 0 1 place hr=00000000 advances 0 0 offsets 0,0 0,0
+vs945 DejaVu Sans alef vs1 level 1 item 0 (05d0 fe00) script 24 rtl 1 logical 0 ScriptShape hr=00000000 glyphs 1319 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 0 place hr=00000000 advances 15 offsets 0,0
+vs945 DejaVu Sans beh vs1 level 1 item 0 (0628 fe00) script 26 rtl 1 logical 0 ScriptShape hr=00000000 glyphs 1366 clusterstart 1 diacritic 0 zerowidth 0 justification 0 clusters 0 0 place hr=00000000 advances 23 offsets 0,0
+vs945 DejaVu Sans vs1 alef level 1 item 0 (fe00) script 93 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 5207 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 place hr=00000000 advances 0 offsets 0,0
+vs945 DejaVu Sans vs1 alef level 1 item 1 (05d0) script 24 rtl 1 logical 0 ScriptShape hr=00000000 glyphs 1319 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 place hr=00000000 advances 15 offsets 0,0
+vs945 DejaVu Sans RLE vs1 PDF level 1 item 0 (202b fe00) script 23 rtl 1 logical 0 ScriptShape hr=00000000 glyphs 3 3 clusterstart 1 1 diacritic 0 0 zerowidth 1 1 justification 4 4 clusters 1 0 place hr=00000000 advances 0 0 offsets 0,0 0,0
+vs945 DejaVu Sans RLE vs1 PDF level 1 item 1 (202c) script 23 rtl 1 logical 0 ScriptShape hr=00000000 glyphs 3 clusterstart 1 diacritic 0 zerowidth 1 justification 4 clusters 0 place hr=00000000 advances 0 offsets 0,0
+vs945 DejaVu Sans ko kai vs1 level 1 item 0 (0e01 fe00) script 31 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 0 clusterstart 1 diacritic 0 zerowidth 0 justification 0 clusters 0 0 place hr=00000000 advances 14 offsets 0,0
+vs945 DejaVu Sans 1 vs1 level 1 item 0 (0031 fe00) script 4 rtl 0 logical 0 ScriptShape hr=00000000 glyphs 20 clusterstart 1 diacritic 0 zerowidth 0 justification 2 clusters 0 0 place hr=00000000 advances 15 offsets 0,0
