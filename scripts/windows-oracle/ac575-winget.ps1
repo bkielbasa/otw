@@ -7,7 +7,8 @@ param([string]$Out = "out")
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $common = @("--exact", "--source", "winget", "--accept-source-agreements",
-            "--accept-package-agreements", "--disable-interactivity")
+            "--disable-interactivity")
+$agree = @("--accept-package-agreements")
 
 function Dump([string]$id, [string]$file, [string]$label) {
     "==== $label" | Add-Content $file
@@ -35,6 +36,9 @@ function Dump([string]$id, [string]$file, [string]$label) {
     Get-ChildItem $links -Force -ErrorAction SilentlyContinue | ForEach-Object {
         "  link $($_.Name) type=$($_.LinkType) target=$($_.Target) attrs=$($_.Attributes)" | Add-Content $file
     }
+    Get-ChildItem $links -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        "  run $($_.Name): $((& $_.FullName --version 2>&1) -join ' / ')" | Add-Content $file
+    }
     "  userpath $([Environment]::GetEnvironmentVariable('Path', 'User'))" | Add-Content $file
 }
 
@@ -46,11 +50,11 @@ foreach ($id in @("jqlang.jq", "BurntSushi.ripgrep.MSVC")) {
     "versions: $($versions -join ' ')" | Add-Content $file
     $old = $versions[1]
     winget show --id $id @common --version $old *>> $file
-    winget install --id $id @common --version $old --scope user *>> $file
+    winget install --id $id @common @agree --version $old --scope user *>> $file
     "install exit $LASTEXITCODE" | Add-Content $file
     Dump $id $file "after install $old"
     winget list --id $id @common *>> $file
-    winget upgrade --id $id @common *>> $file
+    winget upgrade --id $id @common @agree *>> $file
     "upgrade exit $LASTEXITCODE" | Add-Content $file
     Dump $id $file "after upgrade"
     winget uninstall --id $id @common *>> $file
