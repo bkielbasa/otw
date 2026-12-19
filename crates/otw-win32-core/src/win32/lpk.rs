@@ -1423,6 +1423,31 @@ mod tests {
         assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
     }
 
+    /// ScriptJustify with two diacritics before a KASHIDA, SEEN or SEEN_M
+    /// glyph (#943) as Windows 10.0.26100 justified them: every class of
+    /// the diacritics, the letter and the glyphs beside them
+    /// (`testdata/justify943-windows.txt`, run 50498365137).
+    #[test]
+    fn two_diacritics_before_a_kashida_letter_are_windows() {
+        let mut wrong = Vec::new();
+        let mut checked = 0;
+        for line in include_str!("testdata/justify943-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let (flags, advances, dx, min) = (field(" c "), field(" a "), field(" dx ")[0], field(" min ")[0]);
+            let kinds: Vec<u8> = flags.iter().map(|f| (f & 0xF) as u8).collect();
+            let zero: Vec<bool> = flags.iter().map(|f| f & 0x400 != 0).collect();
+            let diacritics: Vec<bool> = flags.iter().map(|f| f & 0x200 != 0).collect();
+            let (out, stuck) = justified_or_stuck(&kinds, &zero, &diacritics, &advances, dx, min);
+            let got: Vec<i32> = out.iter().zip(&advances).map(|(o, a)| o - a).collect();
+            checked += 1;
+            if stuck || got != numbers(line.split_once(": ").unwrap().1) || justify_does_nothing(&kinds, &diacritics, dx) != line.contains("hr=1:") {
+                wrong.push(format!("{line} | OTW {got:?}{}", if stuck { " stuck" } else { "" }));
+            }
+        }
+        assert_eq!(checked, 8640 + 4563);
+        assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
     /// A diacritic with a class of its own before a letter that takes
     /// its kashida itself (#930).
     #[test]
