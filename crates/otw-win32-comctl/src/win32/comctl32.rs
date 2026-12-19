@@ -2428,20 +2428,9 @@ impl ListFont {
     /// column of 140 and of 300 alike, and as "AVATAR T..." (93) in one
     /// of 100; "AV" (21 and 22) as "A..." (26); "nnnnn mm nnnnnn", which
     /// no pair of kerns, whole. Version 6 draws DrawText's line whole.
-    /// (A rectangle's margins: the one of 100 holds 93 and not 103, so
-    /// they are -2 to 7 pixels; 4 here, the 2 the text starts at on
-    /// either side.)
+    /// (A rectangle's margins are 4, `LIST_LABEL_MARGINS`.)
     pub(crate) fn list_mode_label(&self, text: &[u16], label: i32) -> Vec<u16> {
-        let room = self.line_width(text).min(label - 4);
-        if self.extent_width(text) <= room {
-            return text.to_vec();
-        }
-        let dots = units("...");
-        let dots_width = self.extent_width(&dots);
-        let fits = |n: &usize| !(0xDC00..0xE000).contains(&text[*n]) && self.extent_width(&text[..*n]) + dots_width <= room;
-        let first = (1..text.len()).find(|&n| !(0xDC00..0xE000).contains(&text[n])).unwrap_or(text.len());
-        let kept = (1..text.len()).rev().find(fits).unwrap_or(first);
-        [&text[..kept], &dots[..]].concat()
+        list_mode_cut(text, self.line_width(text), label, |t| self.extent_width(t))
     }
 
     /// The font drawing as `other` does (a custom draw's font in the list
@@ -2551,6 +2540,30 @@ impl ListFont {
     pub(crate) fn fit(&self, text: &[u16], room: i32) -> Vec<u16> {
         ellipsize(text, room, |t| self.width(t))
     }
+}
+
+/// What a list-mode label's rectangle is wider than the room its text
+/// has (#921; Windows, labels890.c, run 50481418143, columns set to 84
+/// to 112 pixels: version 5 draws the longest cut whose
+/// GetTextExtentPoint32W width is the column's less 4 at most, "AVATAR
+/// T..." (93) from 97 and "AVATAR To..." (103) from 107; version 6 what
+/// DT_END_ELLIPSIS makes of the text in the column less 4).
+const LIST_LABEL_MARGINS: i32 = 4;
+
+/// `ListFont::list_mode_label`'s rule: `text`, whose DrawText line is
+/// `line` wide and whose pieces TextOut draws `extent` wide, in a label
+/// rectangle `label` wide.
+fn list_mode_cut(text: &[u16], line: i32, label: i32, extent: impl Fn(&[u16]) -> i32) -> Vec<u16> {
+    let room = line.min(label - LIST_LABEL_MARGINS);
+    if extent(text) <= room {
+        return text.to_vec();
+    }
+    let dots = units("...");
+    let dots_width = extent(&dots);
+    let fits = |n: &usize| !(0xDC00..0xE000).contains(&text[*n]) && extent(&text[..*n]) + dots_width <= room;
+    let first = (1..text.len()).find(|&n| !(0xDC00..0xE000).contains(&text[n])).unwrap_or(text.len());
+    let kept = (1..text.len()).rev().find(fits).unwrap_or(first);
+    [&text[..kept], &dots[..]].concat()
 }
 
 /// `text` as it fits in `room` pixels, measured by `width`: all of it,
@@ -3263,11 +3276,19 @@ fn icon_texts(font: &ListFont, items: &[(Vec<u16>, ItemRects, bool)], focused: b
 /// The font and the text an icon, small-icon or list view's item is
 /// labelled with in a label rectangle `width` wide: DrawText's line of
 /// its text, but in comctl32 version 5's list view TextOut's, cut
-/// (`ListFont::list_mode_label`).
+/// (`ListFont::list_mode_label`). Version 6's list view cuts DrawText's
+/// line as DT_END_ELLIPSIS does, to the rectangle less 4 (#921; Windows,
+/// labels890.c, run 50481418143: "AVATAR To office" in a column of 93
+/// to 99 is "AVATAR T...", what DrawText's ellipsis makes of it in 89
+/// to 95).
 fn item_label(font: ListFont, view: u32, themed: bool, text: &[u16], width: i32) -> (ListFont, Vec<u16>) {
     if view == LVS_LIST && !themed {
         let font = font.text_out();
         let label = font.list_mode_label(text, width);
+        return (font, label);
+    }
+    if view == LVS_LIST {
+        let label = ellipsize(text, width - LIST_LABEL_MARGINS, |t| font.line_width(t));
         return (font, label);
     }
     (font, text.to_vec())
@@ -8655,11 +8676,93 @@ mod tests {
         };
         let cut = String::from_utf16(&ListFont::of_handle(&ctx, handle).list_mode_label(&text, 140)).unwrap();
         assert!(cut.ends_with("...") && cut.starts_with("AVATAR To o"), "{cut:?}");
-        assert_eq!(drawn(LVS_LIST, false), (false, cut));
+        assert_eq!(drawn(LVS_LIST, false), (false, cut.clone()));
         assert_eq!(drawn(LVS_LIST, true), (true, "AVATAR To office".to_string()));
+        // #921: version 6 cuts it too in a column narrower than it, as
+        // DrawText's DT_END_ELLIPSIS does.
+        let narrow = String::from_utf16(&item_label(ListFont::of_handle(&ctx, handle).drawn(), LVS_LIST, true, &text, 100).1).unwrap();
+        assert!(narrow.starts_with("AVATAR ") && narrow.ends_with("...") && narrow.len() < cut.len(), "{narrow:?}");
         assert_eq!(drawn(LVS_SMALLICON, false), (true, "AVATAR To office".to_string()));
         assert_eq!(drawn(LVS_SMALLICON, true), (true, "AVATAR To office".to_string()));
         assert_eq!(drawn(LVS_ICON, false), (true, "AVATAR To office".to_string()));
+    }
+
+    /// #921 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50481418143 of scripts/windows-oracle/labels890.c, DejaVu Sans
+    /// 16; its "narrow" lines kept as testdata/labels921-windows.txt): a
+    /// list-mode label in a column set narrower than it, 84 to 112
+    /// pixels, a text with kerning pairs and one without. Version 5
+    /// draws TextOut's line of the longest start of the text that with
+    /// "..." is, as GetTextExtentPoint32W measures it, the column less 4
+    /// at most: "AVATAR ..." (84) in 88 to 96, "AVATAR T..." (93) in 97
+    /// to 106, "AVATAR To..." (103) from 107. Version 6 draws what
+    /// DrawText's DT_END_ELLIPSIS makes of the text in the column less
+    /// 4: the longest start whose own line and the dots' 15 fit
+    /// ("AVATAR T", 74, from a column of 93, though "AVATAR T..." is a
+    /// line of 87: the T and the dot kern). The rules are held to the
+    /// widths Windows printed, whatever OTW's own of the font are.
+    #[test]
+    fn a_list_mode_label_in_a_narrow_column_is_cut_as_windows_cuts_it() {
+        const ORACLE: &str = include_str!("testdata/labels921-windows.txt");
+        fn after(line: &str, key: &str) -> i32 {
+            line.split_once(key).unwrap().1.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap()
+        }
+        let (v5, v6) = ORACLE.split_once("comctl32 version 6:\n").unwrap();
+        let line_of = |lines: &'static str, head: String| lines.lines().find(|l| l.starts_with(&head)).unwrap_or_else(|| panic!("{head}"));
+        let dots = units("...");
+        for text in ["AVATAR To office", "nnnnn mm nnnnnn"] {
+            let all = units(text);
+            let len = all.len();
+            // Each cut ("the first `kept` and the dots"): its
+            // GetTextExtentPoint32W width, TextOutW's and DrawTextW's ink.
+            let cuts: Vec<(i32, i32, i32)> = (0..=len)
+                .map(|kept| {
+                    let measured = line_of(v5, format!("narrow cut \"{text}\" to {kept}: \""));
+                    let drawn = line_of(v5, format!("narrow cut \"{text}\" to {kept}: DrawTextW"));
+                    (after(measured, "GetTextExtentPoint32W "), after(measured, "TextOutW: ink "), after(drawn, "DrawTextW: ink "))
+                })
+                .collect();
+            let dots_width = cuts[0].0;
+            assert_eq!(dots_width, 15);
+            let line = after(line_of(v5, format!("narrow cut \"{text}\" to {len}: \"")), "DT_CALCRECT ");
+            let cut_to = |kept: usize| [&all[..kept], &dots[..]].concat();
+            // Version 5: TextOut's widths.
+            let extent = |t: &[u16]| if t == &dots[..] { dots_width } else if t.len() == len { cuts[len].0 } else { cuts[t.len()].0 - dots_width };
+            for column in 84..=112 {
+                let ink = after(line_of(v5, format!("narrow column {column} of \"{text}\": ink ")), ": ink ");
+                let kept = (0..len).find(|&kept| cuts[kept].1 == ink).unwrap_or_else(|| panic!("{text:?} in {column}: ink {ink}"));
+                assert_eq!(list_mode_cut(&all, line, column, extent), cut_to(kept), "version 5, {text:?} in {column}: Windows kept {kept}");
+            }
+            // Version 6: the width of each start of the text in DrawText's
+            // line is what DrawText's own ellipsis shows it to be, the
+            // first width it is kept in less the dots.
+            let mut starts: Vec<Option<i32>> = vec![None; len + 1];
+            let mut before = None;
+            for width in 60..=140 {
+                let made = line_of(v5, format!("narrow DrawTextW(DT_END_ELLIPSIS) of \"{text}\" into {width}: \""));
+                let made = made.split_once(&format!("into {width}: \"")).unwrap().1.split_once("\": ink").unwrap().0;
+                let kept = if made == text { len } else { made.len() - 3 };
+                if before.is_some_and(|b| b != kept) {
+                    starts[kept] = Some(if kept == len { width } else { width - dots_width });
+                }
+                before = Some(kept);
+            }
+            // (A text wider than the 140 tried is never whole.)
+            if line <= 140 {
+                assert_eq!(starts[len], Some(line), "the whole text from DT_CALCRECT's width on");
+            }
+            starts[len] = Some(line);
+            let width = |t: &[u16]| if t == &dots[..] { dots_width } else { starts[t.len()].unwrap_or(i32::MAX / 2) };
+            for column in 84..=112 {
+                let ink = after(line_of(v6, format!("narrow column {column} of \"{text}\": ink ")), ": ink ");
+                let kept = (0..len).find(|&kept| cuts[kept].2 == ink).unwrap_or_else(|| panic!("{text:?} in {column}: ink {ink}"));
+                assert_eq!(ellipsize(&all, column - LIST_LABEL_MARGINS, width), cut_to(kept), "version 6, {text:?} in {column}: Windows kept {kept}");
+            }
+        }
+        // What the issue asked: in a column of 100 version 5 drew
+        // "AVATAR T..." (93 wide) and not "AVATAR To..." (103).
+        assert!(v5.contains("narrow column 100 of \"AVATAR To office\": ink 91 wide") && v5.contains("narrow cut \"AVATAR To office\" to 8: \"AVATAR T...\" GetTextExtentPoint32W 93, DT_CALCRECT 87, TextOutW: ink 91 wide"));
+        assert!(v6.contains("narrow column 100 of \"AVATAR To office\": ink 94 wide") && v5.contains("narrow cut \"AVATAR To office\" to 9: DrawTextW: ink 94 wide"));
     }
 
     /// #609: painting a list asks its parent NM_CUSTOMDRAW with an

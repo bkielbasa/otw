@@ -14,7 +14,10 @@
  *    and with DejaVu Sans as the menu font (SPI_SETNONCLIENTMETRICS, put
  *    back afterwards);
  *  - a list-mode list view item (comctl32 version 5 cut it at 122 pixels
- *    in LABELS): its rectangles, column width and ink, column by column.
+ *    in LABELS): its rectangles, column width and ink, column by column;
+ *  - the same item in columns set to 84 to 112 pixels, a kerned and a
+ *    plain text (#921), with every cut of each text and DrawTextW's own
+ *    ellipsis into each width.
  *
  * Nothing is checked: it prints, with each ink the columns' counts of
  * dark pixels ("cols": '.' none, 1-9a-z) so that a line can be told
@@ -663,6 +666,78 @@ static void list_mode(void) {
     }
 }
 
+/* --- A list-mode label in a column narrower than it (#921) --------------- */
+
+static void list_columns(void) {
+    static const WCHAR *const texts[2] = {KERNED, PLAIN};
+    for (int t = 0; t < 2; t++)
+        for (int w = 84; w <= 112; w++) {
+            LVITEMW item;
+            char n[120];
+            memset(&item, 0, sizeof item);
+            item.mask = LVIF_TEXT;
+            item.pszText = (WCHAR *)texts[t];
+            HWND lv = child(WC_LISTVIEWW, 0, LVS_LIST | WS_BORDER, 10, 10, 420, 40);
+            SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&item);
+            SendMessageW(lv, LVM_SETCOLUMNWIDTH, 0, w);
+            UpdateWindow(top);
+            spin(60);
+            sprintf(n, "narrow column %d of \"%ls\"", w, texts[t]);
+            printf("%s: column width %d\n", n, (int)SendMessageW(lv, LVM_GETCOLUMNWIDTH, 0, 0));
+            list_rect(n, lv, LVIR_BOUNDS, "LVIR_BOUNDS");
+            list_rect(n, lv, LVIR_LABEL, "LVIR_LABEL");
+            window_ink(n, lv, 0, 0, 0, 0);
+            DestroyWindow(lv);
+        }
+    /* Every start of each text with "..." after it, as TextOutW and as
+     * DrawTextW draw it, and DrawTextW's own ellipsis into each width. */
+    {
+        DWORD *bits;
+        HBITMAP bmp;
+        HDC dc = dib(600, 60, &bits, &bmp);
+        SelectObject(dc, font);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, 0);
+        for (int t = 0; t < 2; t++) {
+            int n = lstrlenW(texts[t]);
+            for (int kept = n; kept >= 0; kept--) {
+                WCHAR cut[64];
+                char line[200];
+                SIZE ce = {0, 0};
+                RECT rc = {0, 0, 0, 0}, at = {10, 10, 590, 50};
+                memcpy(cut, texts[t], kept * sizeof(WCHAR));
+                wcscpy(cut + kept, kept < n ? L"..." : L"");
+                GetTextExtentPoint32W(dc, cut, lstrlenW(cut), &ce);
+                DrawTextW(dc, cut, -1, &rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                PatBlt(dc, 0, 0, 600, 60, WHITENESS);
+                TextOutW(dc, 10, 10, cut, lstrlenW(cut));
+                GdiFlush();
+                sprintf(line, "narrow cut \"%ls\" to %d: \"%ls\" GetTextExtentPoint32W %ld, DT_CALCRECT %ld, TextOutW", texts[t], kept, cut, ce.cx, rc.right);
+                ink(line, bits, 600, 0, 0, 600, 60);
+                PatBlt(dc, 0, 0, 600, 60, WHITENESS);
+                DrawTextW(dc, cut, -1, &at, DT_SINGLELINE | DT_NOPREFIX);
+                GdiFlush();
+                sprintf(line, "narrow cut \"%ls\" to %d: DrawTextW", texts[t], kept);
+                ink(line, bits, 600, 0, 0, 600, 60);
+            }
+            for (int w = 60; w <= 140; w++) {
+                WCHAR copy[64];
+                RECT rc;
+                char line[200];
+                wcscpy(copy, texts[t]);
+                SetRect(&rc, 10, 10, 10 + w, 40);
+                PatBlt(dc, 0, 0, 600, 60, WHITENESS);
+                DrawTextW(dc, copy, -1, &rc, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | DT_MODIFYSTRING);
+                GdiFlush();
+                sprintf(line, "narrow DrawTextW(DT_END_ELLIPSIS) of \"%ls\" into %d: \"%ls\"", texts[t], w, copy);
+                ink(line, bits, 600, 0, 0, 600, 60);
+            }
+        }
+        DeleteDC(dc);
+        DeleteObject(bmp);
+    }
+}
+
 /* A probe that hangs says so: the output is unbuffered and this ends it. */
 static DWORD WINAPI watchdog(void *arg) {
     (void)arg;
@@ -741,6 +816,7 @@ int wmain(int argc, WCHAR **argv) {
     statics();
     rebar();
     list_mode();
+    list_columns();
     all_menus();
     DestroyWindow(top);
     if (argc > 1)
