@@ -2555,10 +2555,11 @@ impl Drop for X86Process<'_> {
     fn drop(&mut self) {
         // The subsystem tells what it noticed (`SystemCalls::ended`).
         let subsystem = self.state.borrow().subsystem.clone();
-        if let Some(subsystem) = subsystem {
-            subsystem.ended();
-        }
         let process = self.state.borrow().process.clone();
+        if let Some(subsystem) = subsystem {
+            // With the lock: the other threads still run (#936).
+            super::syscall::tell_ended(&process.lock, &*subsystem);
+        }
         // The other threads stop; the space forgets this CPU; the host
         // thread gives up the process's lock.
         process.end();

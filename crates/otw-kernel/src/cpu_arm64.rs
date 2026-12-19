@@ -2189,10 +2189,11 @@ pub struct Process<'a> {
 impl Drop for Process<'_> {
     fn drop(&mut self) {
         let subsystem = self.state.borrow().subsystem.clone();
-        if let Some(subsystem) = subsystem {
-            subsystem.ended();
-        }
         let process = self.state.borrow().process.clone();
+        if let Some(subsystem) = subsystem {
+            // With the lock: the other threads still run (#936).
+            super::syscall::tell_ended(&process.lock, &*subsystem);
+        }
         process.end();
         let _hold = super::lock::Hold::new(&process.lock);
         if let Some(cursor) = self.state.borrow().cursor {

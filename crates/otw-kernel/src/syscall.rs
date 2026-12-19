@@ -402,9 +402,72 @@ pub fn widen(value: u32) -> u64 {
     }
 }
 
+/// Tell `subsystem` its process ended ([`SystemCalls::ended`]), as a host
+/// thread in the system for the process: with its lock `lock`. The
+/// process's other threads, on host threads of their own, still run until
+/// they are stopped and are in their own calls meanwhile; told without
+/// the lock, the subsystem took its state while one of them had it
+/// (#936: "RefCell already mutably borrowed" in that thread's call, now
+/// and then, when a program exits past a thread in its calls).
+pub fn tell_ended(lock: &std::sync::Arc<super::lock::BigLock>, subsystem: &dyn SystemCalls) {
+    let _hold = super::lock::Hold::new(lock);
+    subsystem.ended();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A subsystem that notes, when told its process ended, whether the
+    /// host thread telling it holds the process's lock and whether another
+    /// thread is in a call then.
+    struct Told<'a> {
+        in_call: &'a std::sync::atomic::AtomicBool,
+        seen: std::cell::Cell<Option<(bool, bool)>>,
+    }
+
+    impl SystemCalls for Told<'_> {
+        fn arg_count(&self, _dll: &str, _name: &ImportName) -> Option<usize> {
+            None
+        }
+
+        fn call(&self, _memory: &mut dyn GuestMemory, _dll: &str, _name: &ImportName, _args: &Args, _caller: u32) -> Option<ApiOutcome> {
+            None
+        }
+
+        fn ended(&self) {
+            self.seen.set(Some((crate::lock::holding(), self.in_call.load(std::sync::atomic::Ordering::SeqCst))));
+        }
+    }
+
+    /// #936: a program exits while another of its threads, on a host
+    /// thread of its own, is in a call (it holds the process's lock). The
+    /// subsystem is told of the end with the lock, so after that call, not
+    /// in the middle of it. Whatever the timing: the other thread is in
+    /// its call before the end is told, and leaves it only some time
+    /// later (without the lock the end was told at once, in the call).
+    #[test]
+    fn the_subsystem_is_told_of_the_end_with_the_lock_not_during_another_threads_call() {
+        use ::std::sync::atomic::{AtomicBool, Ordering};
+        let lock = crate::lock::BigLock::new();
+        let in_call = AtomicBool::new(false);
+        let told = Told { in_call: &in_call, seen: std::cell::Cell::new(None) };
+        let entered = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let hold = crate::lock::Hold::new(&lock);
+                in_call.store(true, Ordering::SeqCst);
+                entered.wait();
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                in_call.store(false, Ordering::SeqCst);
+                drop(hold);
+            });
+            entered.wait();
+            tell_ended(&lock, &told);
+        });
+        assert_eq!(told.seen.get(), Some((true, false)), "(told with the lock, told during another thread's call)");
+        assert!(!lock.held(), "the lock is given back");
+    }
 
     #[test]
     fn a_calls_arguments_are_kept_without_allocating() {
