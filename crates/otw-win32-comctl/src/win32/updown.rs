@@ -1132,4 +1132,57 @@ mod tests {
         let (s, [up, _]) = paint_with(false, MOUSEIN | INCR, false);
         assert_eq!(at(&s, up.left, up.top + 3), crate::win32::gdi::sys_color(16), "unthemed: the classic outline");
     }
+
+    /// A themed up-down beside its edit, 18 x 24 as WinForms' (the
+    /// OtwForms test's): in every state (normal, hot, pressed, disabled)
+    /// each half shows its arrow, a solid triangle in Windows' ink (black,
+    /// #6D6D6D disabled, spin1080) standing out from the face. (#488 drew
+    /// a grey chevron there that a dark-pixel count did not see.)
+    #[test]
+    fn a_themed_up_downs_arrows_show_in_every_state() {
+        let paint_with = |flags: u32, disabled: bool| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = true;
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            let (hwnd, edit) = (0x400, 0x404);
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: edit, class: "Edit".into(), width: 64, height: 24, visible: true, disabled, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, class: "msctls_updown32".into(), width: 18, height: 24, visible: true, disabled, ..Default::default() });
+            drop(shared);
+            with_updown(&ctx, hwnd, |u| {
+                u.flags = flags;
+                u.style = UDS_ALIGNRIGHT;
+                u.buddy = edit;
+                u.buddy_type = BuddyType::Edit;
+            });
+            updown_proc(&ctx, &mut memory, hwnd, 0x000F, 0, 0);
+            let surface = ctx.shared.borrow().gdi.surfaces[&hwnd].clone();
+            let ud = with_updown(&ctx, hwnd, |u| u.clone());
+            (surface, [arrow_rect(&ud, true, (18, 24), INCR), arrow_rect(&ud, true, (18, 24), DECR)])
+        };
+        let level = |c: u32| ((c >> 16 & 0xFF) * 299 + (c >> 8 & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+        for (what, flags, disabled, ink) in [
+            ("normal", 0, false, 0x000000),
+            ("the upper one hot", MOUSEIN | INCR, false, 0x000000),
+            ("the lower one hot", MOUSEIN | DECR, false, 0x000000),
+            ("the upper one pressed", PRESSED | MOUSEIN | INCR, false, 0x000000),
+            ("the lower one pressed", PRESSED | MOUSEIN | DECR, false, 0x000000),
+            ("disabled", 0, true, 0x6D6D6D),
+        ] {
+            let (s, halves) = paint_with(flags, disabled);
+            for (half, r) in ["upper", "lower"].into_iter().zip(halves) {
+                let at = |x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+                let glyph: Vec<(i32, i32)> = (r.top..r.bottom).flat_map(|y| (r.left..r.right).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == ink).collect();
+                assert_eq!(glyph.len(), 9, "{what}: the {half} arrow");
+                // Its tip and its base: up in the upper half, down in the
+                // lower.
+                let rows: Vec<i32> = glyph.iter().map(|p| p.1).collect();
+                let (first, last) = (rows[0], rows[8]);
+                let (tip, base) = if half == "upper" { (first, last) } else { (last, first) };
+                assert_eq!((rows.iter().filter(|&&y| y == tip).count(), rows.iter().filter(|&&y| y == base).count()), (1, 5), "{what}: the {half} arrow points away from the other");
+                let face = at(r.left + 2, r.top + r.height() / 2);
+                assert!(level(face) - level(ink) > 0x60, "{what}: the {half} arrow {ink:06x} on {face:06x}");
+            }
+        }
+    }
 }

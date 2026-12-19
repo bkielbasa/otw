@@ -182,6 +182,8 @@ pub enum Glyph {
     Dot,
     /// A chevron: 0 up, 1 down, 2 left, 3 right.
     Chevron(u8),
+    /// A small solid triangle (an up-down's arrow), the same directions.
+    Triangle(u8),
     /// A box with a plus or a minus (tree glyphs: closed, opened).
     Plus,
     Minus,
@@ -651,7 +653,12 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
 
         // ── SPIN ──
         // SPNP_UP, DOWN, UPHORZ (right), DOWNHORZ (left).
-        (Class::Spin, 1..=4) => chevron_button([0, 1, 3, 2][(part - 1) as usize], index, true),
+        // Windows' arrows are solid triangles in black, #6D6D6D disabled,
+        // in every state (spin1080, Server 2022 and 2025).
+        (Class::Spin, 1..=4) => {
+            let color = if index == 3 { INK_DISABLED } else { INK };
+            button_face(index).radius(0).glyph(Glyph::Triangle([0, 1, 3, 2][(part - 1) as usize]), color)
+        }
 
         // ── TRACKBAR ──
         (Class::TrackBar, 0) => Look::new(),
@@ -945,8 +952,8 @@ mod tests {
         assert_eq!(look(Class::Toolbar, 1, 2).unwrap().fill, Some(FACE_HOT));
         assert_eq!(look(Class::Header, 1, 2).unwrap().fill, Some(FACE_HOT));
         assert_eq!(look(Class::Header, 4, 2).unwrap().glyph, Glyph::Chevron(1), "sorted down");
-        assert_eq!(look(Class::Spin, 1, 1).unwrap().glyph, Glyph::Chevron(0));
-        assert_eq!(look(Class::Spin, 2, 1).unwrap().glyph, Glyph::Chevron(1));
+        assert_eq!(look(Class::Spin, 1, 1).unwrap().glyph, Glyph::Triangle(0));
+        assert_eq!(look(Class::Spin, 2, 1).unwrap().glyph, Glyph::Triangle(1));
         assert_eq!(look(Class::TrackBar, 3, 2).unwrap().fill, Some(theme::accent()));
         assert_eq!(look(Class::ComboBox, 1, 4).unwrap().glyph_color, GLYPH_DISABLED);
     }

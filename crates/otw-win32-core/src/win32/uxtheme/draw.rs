@@ -9,7 +9,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::look::{Glyph, Look};
-use crate::win32::gfx::Rect;
+use crate::win32::gfx::{Rect, Rgb};
 use crate::win32::theme;
 use crate::win32::user::Painter;
 
@@ -139,6 +139,7 @@ fn glyph(p: &mut Painter<'_>, look: &Look, rect: Rect) {
             theme::rounded(p, dot, size / 2, color);
         }
         Glyph::Chevron(direction) => theme::chevron(p, cx, cy, direction, color),
+        Glyph::Triangle(direction) => triangle(p, rect, direction, color),
         Glyph::Plus | Glyph::Minus => {
             let half = (rect.width().min(rect.height()) / 2 - 2).max(1);
             p.hline(cx - half, cx + half + 1, cy, color);
@@ -192,6 +193,25 @@ fn glyph(p: &mut Painter<'_>, look: &Look, rect: Rect) {
         Glyph::Caption(kind) => {
             let pressed = look.fill == Some(theme::button_pressed());
             theme::caption_button(p, rect, kind, true, pressed);
+        }
+    }
+}
+
+/// An up-down's arrow as Windows draws it (spin1080: SPNP_* in 16 x 11 and
+/// 17 x 12): a solid triangle three pixels deep, five across its base,
+/// placed where Windows' sits in a rectangle of that size.
+fn triangle(p: &mut Painter<'_>, rect: Rect, direction: u8, color: Rgb) {
+    let (x, y, w, h) = (rect.left, rect.top, rect.width(), rect.height());
+    for i in 0..3 {
+        match direction {
+            // Up: the tip on top, its row h / 2 - 1.
+            0 => p.hline(x + (w - 1) / 2 - i, x + (w - 1) / 2 + i + 1, y + h / 2 - 1 + i, color),
+            // Down: the base on top, its row h / 2 - 2.
+            1 => p.hline(x + (w - 1) / 2 - 2 + i, x + (w - 1) / 2 + 3 - i, y + h / 2 - 2 + i, color),
+            // Left: the tip at w / 2 - 1.
+            2 => p.vline(x + w / 2 - 1 + i, y + (h - 1) / 2 - i, y + (h - 1) / 2 + i + 1, color),
+            // Right: the base at w / 2 - 2.
+            _ => p.vline(x + w / 2 - 2 + i, y + (h - 1) / 2 - 2 + i, y + (h - 1) / 2 + 3 - i, color),
         }
     }
 }
@@ -375,5 +395,42 @@ mod tests {
         assert_eq!(s.get(20, 10), Some(look::LINE));
         draw(&mut painter(&mut s), &look, Rect::new(10, 10, 10, 30));
         assert_eq!(s.get(10, 20), Some(look::LINE), "unchanged");
+    }
+
+    /// spin1080 (Server 2022): an up-down's arrows (SPIN's SPNP_UP, DOWN,
+    /// UPHORZ, DOWNHORZ) in each state, drawn into 16 x 11 and 17 x 12, are
+    /// solid triangles of nine pixels, black (#6D6D6D disabled). OTW's
+    /// face is its own; its arrow is Windows', pixel for pixel, in Windows'
+    /// colour.
+    #[test]
+    fn an_up_downs_arrows_are_windows_triangles() {
+        const WINDOWS: &str = include_str!("../testdata/spin1080-windows.txt");
+        let mut lines = WINDOWS.lines();
+        let mut seen = 0;
+        while let Some(line) = lines.next() {
+            let Some(rest) = line.strip_prefix("part ") else { continue };
+            let words: Vec<&str> = rest.split(' ').collect();
+            let (id, state): (i32, i32) = (words[0].parse().unwrap(), words[2].parse().unwrap());
+            let (w, h) = words[5].split_once('x').unwrap();
+            let (w, h): (i32, i32) = (w.parse().unwrap(), h.parse().unwrap());
+            let mut windows = Vec::new();
+            let mut ink = None;
+            for y in 0..h {
+                for (x, pixel) in lines.next().unwrap().split_whitespace().enumerate() {
+                    let pixel = u32::from_str_radix(pixel, 16).unwrap();
+                    if pixel == 0 || pixel == 0x6D6D6D {
+                        windows.push((x as i32, y));
+                        ink = Some(pixel);
+                    }
+                }
+            }
+            let s = part(Class::Spin, id, state, w, h);
+            let look = look::look(Class::Spin, id, state).unwrap();
+            let ours: Vec<(i32, i32)> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| s.get(x, y) == Some(look.glyph_color)).collect();
+            assert_eq!(ours, windows, "part {id} state {state} in {w} x {h}");
+            assert_eq!((windows.len(), Some(look.glyph_color)), (9, ink), "part {id} state {state}");
+            seen += 1;
+        }
+        assert_eq!(seen, 32);
     }
 }
