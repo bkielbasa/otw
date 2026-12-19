@@ -1,7 +1,20 @@
 //! Markup for a screenshot (#615): crop, pen, highlighter, arrow,
-//! rectangle and blur, with undo, in a small window of the shell; then
-//! copy or save. Opened from a screenshot's notice ("Edit") or right
-//! after a capture (the overlay's "Then edit").
+//! rectangle, oval, text, blur and an eraser (#631), with undo and zoom,
+//! in a small window of the shell; then copy or save. Opened from a
+//! screenshot's notice ("Edit"), right after a capture (the overlay's
+//! "Then edit") or from the picture viewer (E).
+//!
+//! - **Text** is typed where the picture is clicked (or at a spot the
+//!   arrows move, then Enter): every key is the text's while it is typed,
+//!   Shift+Enter starts a line, Enter puts it in, Esc drops it. Then it
+//!   moves like a shape and takes a colour (1-6) and a size ([ and ]).
+//! - **The eraser** takes out a whole mark (Snipping Tool's), as undo
+//!   would but anywhere in the history: the picture is drawn again
+//!   without it, and undo puts it back. With the keys, the arrows pick
+//!   a mark and Enter or Delete takes it out.
+//! - **Zoom** (`zoom`): Ctrl+plus, Ctrl+minus, Ctrl+wheel at the pointer,
+//!   Ctrl+0 fits; zoomed in, the wheel scrolls and the view follows what
+//!   the keys draw.
 //!
 //! What it takes from Windows' Snipping Tool and from macOS's markup, and
 //! why (docs/screenshots-tool.md has the whole of it):
@@ -48,6 +61,7 @@ use crate::platform::prelude::*;
 
 use super::capture::Edges;
 use super::panel::{self, Focus, Item, Role, Scale, TEXT};
+use super::zoom::{self, Zoom};
 use super::{Key, Mods};
 use crate::win32::cursor::Shape;
 use crate::win32::gfx::{Rect, Rgb, Surface};
@@ -64,11 +78,14 @@ pub enum Tool {
     Highlighter,
     Arrow,
     Rectangle,
+    Oval,
+    Text,
     Blur,
+    Eraser,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 6] = [Tool::Crop, Tool::Pen, Tool::Highlighter, Tool::Arrow, Tool::Rectangle, Tool::Blur];
+    pub const ALL: [Tool; 9] = [Tool::Crop, Tool::Pen, Tool::Highlighter, Tool::Arrow, Tool::Rectangle, Tool::Oval, Tool::Text, Tool::Blur, Tool::Eraser];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -77,7 +94,10 @@ impl Tool {
             Self::Highlighter => "Highlighter",
             Self::Arrow => "Arrow",
             Self::Rectangle => "Rectangle",
+            Self::Oval => "Oval",
+            Self::Text => "Text",
             Self::Blur => "Blur",
+            Self::Eraser => "Eraser",
         }
     }
 
@@ -89,7 +109,10 @@ impl Tool {
             Self::Highlighter => 'H',
             Self::Arrow => 'A',
             Self::Rectangle => 'R',
+            Self::Oval => 'O',
+            Self::Text => 'T',
             Self::Blur => 'B',
+            Self::Eraser => 'E',
         }
     }
 
@@ -104,7 +127,10 @@ impl Tool {
             Self::Highlighter => "highlighter",
             Self::Arrow => "arrow",
             Self::Rectangle => "rectangle",
+            Self::Oval => "oval",
+            Self::Text => "text",
             Self::Blur => "blur",
+            Self::Eraser => "eraser",
         }
     }
 
@@ -115,15 +141,32 @@ impl Tool {
             Self::Highlighter => Some(1),
             Self::Arrow => Some(2),
             Self::Rectangle => Some(3),
+            Self::Oval => Some(4),
+            Self::Text => Some(5),
             _ => None,
         }
     }
+
+    /// The widths [ and ] step through: the text's sizes, or the lines'.
+    fn widths(self) -> &'static [i32; 6] {
+        if self == Self::Text {
+            &TEXT_SIZES
+        } else {
+            &WIDTHS
+        }
+    }
+
+    /// The tools with a colour and a width, in [`Prefs::styles`]' order.
+    const STYLED: [Tool; 6] = [Tool::Pen, Tool::Highlighter, Tool::Arrow, Tool::Rectangle, Tool::Oval, Tool::Text];
 }
 
 /// The colours offered, with their names (keys 1 to 6).
 pub const COLOURS: [(Rgb, &str); 6] = [(0xE53935, "Red"), (0xFFD600, "Yellow"), (0x43A047, "Green"), (0x1E88E5, "Blue"), (0x000000, "Black"), (0xFFFFFF, "White")];
 /// The widths offered, in pixels at 100 % ([ and ] step through them).
 pub const WIDTHS: [i32; 6] = [1, 2, 4, 8, 16, 32];
+/// The text's sizes (its line's height), in pixels at 100 %: the heights
+/// the shell's faces come in, so a label is never a blurred scaling.
+pub const TEXT_SIZES: [i32; 6] = [13, 16, 20, 32, 40, 52];
 
 /// A tool's colour (an index of [`COLOURS`]) and width (one of
 /// [`WIDTHS`]).
@@ -143,8 +186,9 @@ impl Style {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefs {
     pub tool: Tool,
-    /// The pen's, the highlighter's, the arrow's and the rectangle's.
-    pub styles: [Style; 4],
+    /// The pen's, the highlighter's, the arrow's, the rectangle's, the
+    /// oval's and the text's (its width is its size).
+    pub styles: [Style; 6],
     /// Blur blacks out rather than pixelates.
     pub solid: bool,
 }
@@ -152,7 +196,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         let red = |width| Style { colour: 0, width };
-        Self { tool: Tool::Pen, styles: [red(4), Style { colour: 1, width: 16 }, red(4), red(4)], solid: false }
+        Self { tool: Tool::Pen, styles: [red(4), Style { colour: 1, width: 16 }, red(4), red(4), red(4), red(20)], solid: false }
     }
 }
 
@@ -160,7 +204,7 @@ impl Prefs {
     /// As kept in the registry: `tool=pen;pen=0/4;highlighter=1/16;...`.
     pub fn to_text(self) -> String {
         let mut out = format!("tool={}", if self.tool == Tool::Crop { Tool::Pen.key() } else { self.tool.key() });
-        for tool in [Tool::Pen, Tool::Highlighter, Tool::Arrow, Tool::Rectangle] {
+        for tool in Tool::STYLED {
             let style = self.styles[tool.style_index().expect("styled")];
             out.push_str(&format!(";{}={}/{}", tool.key(), style.colour, style.width));
         }
@@ -179,11 +223,11 @@ impl Prefs {
                 prefs.tool = Tool::ALL.into_iter().find(|t| t.key() == value && *t != Tool::Crop).unwrap_or(prefs.tool);
             } else if name == "blur" {
                 prefs.solid = value == "solid";
-            } else if let Some(index) = Tool::ALL.into_iter().find(|t| t.key() == name).and_then(Tool::style_index) {
+            } else if let Some(tool) = Tool::ALL.into_iter().find(|t| t.key() == name && t.style_index().is_some()) {
                 let Some((colour, width)) = value.split_once('/') else { continue };
                 if let (Ok(colour), Ok(width)) = (colour.parse::<usize>(), width.parse::<i32>()) {
-                    if colour < COLOURS.len() && WIDTHS.contains(&width) {
-                        prefs.styles[index] = Style { colour, width };
+                    if colour < COLOURS.len() && tool.widths().contains(&width) {
+                        prefs.styles[tool.style_index().expect("styled")] = Style { colour, width };
                     }
                 }
             }
@@ -206,10 +250,17 @@ pub enum Mark {
     Arrow { from: Point, to: Point, colour: Rgb, width: i32 },
     /// An outline `width` pixels wide, inside `rect`.
     Rectangle { rect: Rect, colour: Rgb, width: i32 },
+    /// An ellipse's outline `width` pixels wide, inside `rect`.
+    Oval { rect: Rect, colour: Rgb, width: i32 },
+    /// `text` (lines split at `\n`) with its top left at `at`, its lines
+    /// `size` pixels tall.
+    Text { at: Point, text: String, colour: Rgb, size: i32 },
     /// `rect` pixelated in blocks of `block` pixels, or blacked out.
     Blur { rect: Rect, solid: bool, block: i32 },
     /// The picture cut to `rect`.
     Crop(Rect),
+    /// The mark numbered `id` taken out (the eraser): undo puts it back.
+    Erase { id: u32 },
 }
 
 impl Mark {
@@ -219,8 +270,11 @@ impl Mark {
             Self::Stroke { highlight: true, .. } => "highlight",
             Self::Arrow { .. } => "arrow",
             Self::Rectangle { .. } => "rectangle",
+            Self::Oval { .. } => "oval",
+            Self::Text { .. } => "text",
             Self::Blur { .. } => "blur",
             Self::Crop(_) => "crop",
+            Self::Erase { .. } => "erase",
         }
     }
 
@@ -255,6 +309,20 @@ impl Mark {
                     }
                 }
             }
+            Self::Oval { rect, colour, width } => {
+                let mut mask = Mask::new(image.bounds());
+                mask.oval(*rect, *width);
+                mask.paint(image, *colour, false);
+            }
+            Self::Text { at, text, colour, size } => {
+                use super::glyphs::Draw;
+                let clip = crate::win32::gfx::Region::from_rect(image.bounds());
+                let line = crate::win32::user::face_height(*size, false);
+                let mut p = Painter { surface: image, clip, ox: 0, oy: 0, mirror: None };
+                for (i, text) in text.split('\n').enumerate() {
+                    p.utext_sized(at.0, at.1 + i as i32 * line, text, *colour, false, *size);
+                }
+            }
             Self::Blur { rect, solid, block } => {
                 if *solid {
                     fill(image, *rect, 0x000000);
@@ -275,14 +343,18 @@ impl Mark {
                 }
                 *image = out;
             }
+            // (The picture is drawn again without the mark.)
+            Self::Erase { .. } => {}
         }
     }
 
-    /// Its shape, when it can be adjusted (an arrow, a rectangle, a blur).
+    /// Its shape, when it can be adjusted (an arrow, a rectangle, an
+    /// oval, a text, a blur).
     fn geometry(&self) -> Option<Geometry> {
         match self {
             Self::Arrow { from, to, .. } => Some(Geometry::Line(*from, *to)),
-            Self::Rectangle { rect, .. } | Self::Blur { rect, .. } => Some(Geometry::Box(*rect)),
+            Self::Rectangle { rect, .. } | Self::Oval { rect, .. } | Self::Blur { rect, .. } => Some(Geometry::Box(*rect)),
+            Self::Text { .. } => Some(Geometry::Box(self.bounds())),
             _ => None,
         }
     }
@@ -291,10 +363,107 @@ impl Mark {
         match (self.clone(), g) {
             (Self::Arrow { colour, width, .. }, Geometry::Line(from, to)) => Self::Arrow { from, to, colour, width },
             (Self::Rectangle { colour, width, .. }, Geometry::Box(rect)) => Self::Rectangle { rect, colour, width },
+            (Self::Oval { colour, width, .. }, Geometry::Box(rect)) => Self::Oval { rect, colour, width },
+            // A text moves (it is as large as its letters).
+            (Self::Text { text, colour, size, .. }, Geometry::Box(rect)) => Self::Text { at: (rect.left, rect.top), text, colour, size },
             (Self::Blur { solid, block, .. }, Geometry::Box(rect)) => Self::Blur { rect, solid, block },
             (mark, _) => mark,
         }
     }
+
+    /// Whether it draws anything (the eraser can take it out).
+    fn drawn(&self) -> bool {
+        !matches!(self, Self::Crop(_) | Self::Erase { .. })
+    }
+
+    /// The box round what it draws, in the picture's pixels then.
+    pub fn bounds(&self) -> Rect {
+        match self {
+            Self::Stroke { points, width, .. } => {
+                let r = (*width + 1) / 2 + 1;
+                let (mut l, mut t, mut rr, mut b) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+                for p in points {
+                    (l, t, rr, b) = (l.min(p.0), t.min(p.1), rr.max(p.0), b.max(p.1));
+                }
+                if points.is_empty() {
+                    return Rect::default();
+                }
+                Rect::new(l - r, t - r, rr + 1 + r, b + 1 + r)
+            }
+            Self::Arrow { from, to, width, .. } => {
+                let r = *width * 2 + 6;
+                Rect::new(from.0.min(to.0) - r, from.1.min(to.1) - r, from.0.max(to.0) + 1 + r, from.1.max(to.1) + 1 + r)
+            }
+            Self::Rectangle { rect, .. } | Self::Oval { rect, .. } | Self::Blur { rect, .. } | Self::Crop(rect) => *rect,
+            Self::Text { at, text, size, .. } => {
+                let (w, h) = text_size(text, *size);
+                Rect::sized(at.0, at.1, w, h)
+            }
+            Self::Erase { .. } => Rect::default(),
+        }
+    }
+
+    /// Whether `p` (in its pixels) is on what it draws, `slack` pixels
+    /// away at most: a line's or an outline's ink, a text's or a blur's
+    /// box.
+    pub fn hits(&self, p: Point, slack: i32) -> bool {
+        let (px, py) = (p.0 as f32 + 0.5, p.1 as f32 + 0.5);
+        let near_segment = |a: Point, b: Point, reach: f32| {
+            let (a, b) = ((a.0 as f32 + 0.5, a.1 as f32 + 0.5), (b.0 as f32 + 0.5, b.1 as f32 + 0.5));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length2 = dx * dx + dy * dy;
+            let t = if length2 > 0.0 { (((px - a.0) * dx + (py - a.1) * dy) / length2).clamp(0.0, 1.0) } else { 0.0 };
+            let (cx, cy) = (a.0 + t * dx - px, a.1 + t * dy - py);
+            (cx * cx + cy * cy).sqrt() <= reach
+        };
+        let slack_f = slack as f32;
+        match self {
+            Self::Stroke { points, width, .. } => {
+                let reach = *width as f32 / 2.0 + slack_f;
+                match points.as_slice() {
+                    [] => false,
+                    [one] => near_segment(*one, *one, reach),
+                    many => many.windows(2).any(|w| near_segment(w[0], w[1], reach)),
+                }
+            }
+            Self::Arrow { from, to, width, .. } => near_segment(*from, *to, *width as f32 * 1.5 + 3.0 + slack_f),
+            Self::Rectangle { rect, width, .. } => rect.inflate(slack, slack).contains(p.0, p.1) && !rect.inflate(-width - slack, -width - slack).contains(p.0, p.1),
+            Self::Oval { rect, width, .. } => {
+                let d = oval_distance(*rect, px, py);
+                d <= slack_f + 0.5 && d >= -(*width as f32) - slack_f - 0.5
+            }
+            Self::Text { .. } | Self::Blur { .. } => self.bounds().inflate(slack, slack).contains(p.0, p.1),
+            Self::Crop(_) | Self::Erase { .. } => false,
+        }
+    }
+}
+
+/// How large `text` is at `size`: its widest line, and its lines' height.
+pub fn text_size(text: &str, size: i32) -> (i32, i32) {
+    let line = crate::win32::user::face_height(size, false);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let width = lines.iter().map(|l| super::glyphs::width_sized(l, false, size)).max().unwrap_or(0);
+    (width.max(1), line * lines.len() as i32)
+}
+
+/// How far (in pixels, about) the point (`px`, `py`) is outside the
+/// ellipse in `rect` (negative: inside): the ellipse's equation over its
+/// gradient, which is the distance near the curve.
+fn oval_distance(rect: Rect, px: f32, py: f32) -> f32 {
+    let (a, b) = (rect.width() as f32 / 2.0, rect.height() as f32 / 2.0);
+    let (cx, cy) = (rect.left as f32 + a, rect.top as f32 + b);
+    if a <= 0.0 || b <= 0.0 {
+        return f32::MAX;
+    }
+    let (x, y) = (px - cx, py - cy);
+    let f = x * x / (a * a) + y * y / (b * b) - 1.0;
+    let (gx, gy) = (2.0 * x / (a * a), 2.0 * y / (b * b));
+    let g = (gx * gx + gy * gy).sqrt();
+    if g < 1e-6 {
+        // Its middle: as deep inside as its smaller half-axis.
+        return -a.min(b);
+    }
+    f / g
 }
 
 /// `rect` of `image` filled with `colour`.
@@ -380,6 +549,27 @@ impl Mask {
                 let (cx, cy) = (a.0 + t * dx - px, a.1 + t * dy - py);
                 let d = (cx * cx + cy * cy).sqrt();
                 self.put(x, y, r + 0.5 - d);
+            }
+        }
+    }
+
+    /// An ellipse's outline inside `rect`, `width` pixels wide (filled
+    /// when the width reaches its middle), its edges smooth.
+    fn oval(&mut self, rect: Rect, width: i32) {
+        let area = rect.intersect(&self.rect);
+        let (a, b) = (rect.width() as f32 / 2.0, rect.height() as f32 / 2.0);
+        if area.is_empty() || a <= 0.0 || b <= 0.0 {
+            return;
+        }
+        let w = width.max(1) as f32;
+        let hollow = a > w && b > w;
+        let inner = Rect::new(rect.left + width, rect.top + width, rect.right - width, rect.bottom - width);
+        for y in area.top..area.bottom {
+            for x in area.left..area.right {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let outside = (0.5 - oval_distance(rect, px, py)).clamp(0.0, 1.0);
+                let cover = if hollow { outside * (0.5 + oval_distance(inner, px, py)).clamp(0.0, 1.0) } else { outside };
+                self.put(x, y, cover);
             }
         }
     }
@@ -588,10 +778,66 @@ impl Doc {
     /// Make a change (what was undone can no longer be redone).
     pub fn push(&mut self, mark: Mark) {
         self.undone.clear();
-        self.under = self.picture.clone();
-        mark.apply(&mut self.picture);
+        let erase = matches!(mark, Mark::Erase { .. });
+        if !erase {
+            self.under = self.picture.clone();
+            mark.apply(&mut self.picture);
+        }
         self.marks.push((self.next, mark));
         self.next += 1;
+        if erase {
+            self.render();
+        }
+    }
+
+    /// The numbers of the marks the eraser took out.
+    fn erased(&self) -> Vec<u32> {
+        self.marks.iter().filter_map(|(_, m)| if let Mark::Erase { id } = m { Some(*id) } else { None }).collect()
+    }
+
+    /// The marks that show (drawn, not erased), in the order they were
+    /// made: each one's number, and its box in the picture as it is now
+    /// (a crop since moves it).
+    pub fn shown(&self) -> Vec<(u32, Rect)> {
+        let erased = self.erased();
+        let mut out = Vec::new();
+        let mut offset = (0, 0);
+        for (id, mark) in self.marks.iter().rev() {
+            if let Mark::Crop(r) = mark {
+                offset = (offset.0 + r.left, offset.1 + r.top);
+                continue;
+            }
+            if mark.drawn() && !erased.contains(id) {
+                let b = mark.bounds().offset(-offset.0, -offset.1).intersect(&self.picture.bounds());
+                if !b.is_empty() {
+                    out.push((*id, b));
+                }
+            }
+        }
+        out.reverse();
+        out
+    }
+
+    /// The mark on top at `p` of the picture as it is now (within `slack`
+    /// pixels): what the eraser takes out.
+    pub fn mark_at(&self, p: Point, slack: i32) -> Option<u32> {
+        let erased = self.erased();
+        let mut q = p;
+        for (id, mark) in self.marks.iter().rev() {
+            if let Mark::Crop(r) = mark {
+                q = (q.0 + r.left, q.1 + r.top);
+                continue;
+            }
+            if mark.drawn() && !erased.contains(id) && mark.hits(q, slack) {
+                return Some(*id);
+            }
+        }
+        None
+    }
+
+    /// The mark numbered `id`.
+    pub fn mark(&self, id: u32) -> Option<&Mark> {
+        self.marks.iter().find(|(i, _)| *i == id).map(|(_, m)| m)
     }
 
     /// Change the last mark (a shape adjusted): one step for undo still.
@@ -615,20 +861,30 @@ impl Doc {
     pub fn redo(&mut self) -> Option<&'static str> {
         let mark = self.undone.pop()?;
         let name = mark.1.name();
+        if matches!(mark.1, Mark::Erase { .. }) {
+            self.marks.push(mark);
+            self.render();
+            return Some(name);
+        }
         self.under = self.picture.clone();
         mark.1.apply(&mut self.picture);
         self.marks.push(mark);
         Some(name)
     }
 
+    /// The picture made again from the one opened: every mark but those
+    /// erased.
     fn render(&mut self) {
+        let erased = self.erased();
         let mut picture = self.base.clone();
         let count = self.marks.len();
-        for (i, (_, mark)) in self.marks.iter().enumerate() {
+        for (i, (id, mark)) in self.marks.iter().enumerate() {
             if i + 1 == count {
                 self.under = picture.clone();
             }
-            mark.apply(&mut picture);
+            if !erased.contains(id) {
+                mark.apply(&mut picture);
+            }
         }
         if count == 0 {
             self.under = picture.clone();
@@ -787,6 +1043,11 @@ pub enum Part {
     /// Blur's: pixelate or black out.
     BlurStyle,
     ApplyCrop,
+    /// The zoom: out, the level (in words, not focused), in, and fit.
+    ZoomOut,
+    ZoomLevel,
+    ZoomIn,
+    Fit,
     Copy,
     Save,
     SaveAs,
@@ -829,6 +1090,8 @@ enum Drag {
     Draw { anchor: Point, down: (i32, i32), started: bool },
     /// A shape (or the crop) adjusted by a grip, from `from`.
     Adjust { grip: Grip, from: Point, start: Geometry },
+    /// The eraser, taking out each mark it passes over.
+    Erase,
 }
 
 /// The markup window.
@@ -850,6 +1113,14 @@ pub struct Editor {
     /// The keyboard's pen: where it is, and whether it is down.
     pub pen: Option<Point>,
     pub pen_down: bool,
+    /// A text is being typed (it is `live`).
+    pub typing: bool,
+    /// The mark the eraser's keys picked (its number).
+    pub pick: Option<u32>,
+    /// How large the picture shows, and how far it is scrolled (in the
+    /// view's pixels) when larger than the window.
+    pub zoom: Zoom,
+    scroll: (i32, i32),
     drag: Drag,
     pub focus: Focus<Part>,
     /// The picture has the keyboard and shows it (after a key).
@@ -881,6 +1152,10 @@ impl Editor {
             selected: false,
             pen: None,
             pen_down: false,
+            typing: false,
+            pick: None,
+            zoom: Zoom::Fit,
+            scroll: (0, 0),
             drag: Drag::None,
             focus: Focus::default(),
             canvas_ring: false,
@@ -969,41 +1244,105 @@ impl Editor {
         Rect::new(self.rect.left + pad, self.options_row().bottom, self.rect.right - pad, self.bottom_row().top)
     }
 
-    /// Where the picture is: fitted in the canvas, centred, never larger
-    /// than its own pixels.
+    /// The room the picture has: the canvas less its margin.
+    fn room(&self) -> Rect {
+        self.canvas().inflate(-self.scale.px(PAD), -self.scale.px(PAD))
+    }
+
+    fn size(&self) -> (i32, i32) {
+        (self.doc.picture().width, self.doc.picture().height)
+    }
+
+    /// Where the picture is: fitted in the room, centred, never larger
+    /// than its own pixels; or at the zoom asked, scrolled.
     pub fn view(&self) -> Rect {
-        let c = self.canvas().inflate(-self.scale.px(PAD), -self.scale.px(PAD));
-        let (pw, ph) = (self.doc.picture().width.max(1), self.doc.picture().height.max(1));
-        let (cw, ch) = (c.width().max(1), c.height().max(1));
-        let (vw, vh) = if pw <= cw && ph <= ch {
-            (pw, ph)
-        } else if pw as i64 * ch as i64 > ph as i64 * cw as i64 {
-            (cw, ((ph as i64 * cw as i64) / pw as i64).max(1) as i32)
-        } else {
-            (((pw as i64 * ch as i64) / ph as i64).max(1) as i32, ch)
-        };
-        Rect::sized(c.left + (cw - vw) / 2, c.top + (ch - vh) / 2, vw, vh)
+        zoom::place(self.size(), self.room(), self.zoom, self.scroll)
     }
 
     /// How large the picture shows, in percent.
     pub fn zoom(&self) -> i32 {
-        (self.view().width() as i64 * 100 / self.doc.picture().width.max(1) as i64) as i32
+        zoom::percent(self.doc.picture().width, self.view().width())
     }
 
     /// The picture's pixel under the screen's (x, y) (outside it too).
     pub fn to_picture(&self, x: i32, y: i32) -> Point {
-        let v = self.view();
-        let (pw, ph) = (self.doc.picture().width as i64, self.doc.picture().height as i64);
-        let fx = ((x - v.left) as i64 * pw).div_euclid(v.width().max(1) as i64);
-        let fy = ((y - v.top) as i64 * ph).div_euclid(v.height().max(1) as i64);
-        (fx as i32, fy as i32)
+        zoom::to_picture(self.view(), self.size(), x, y)
     }
 
     /// Where the picture's pixel `p` (its top left) is on the screen.
     pub fn to_screen(&self, p: Point) -> (i32, i32) {
+        zoom::to_screen(self.view(), self.size(), p)
+    }
+
+    /// Zoom to `to` (Ctrl+plus, Ctrl+minus, Ctrl+0, Ctrl+wheel): about
+    /// the screen's `at` when given, else about what is being drawn or
+    /// the room's middle.
+    pub fn set_zoom(&mut self, to: Zoom, at: Option<(i32, i32)>) -> Outcome {
+        let before = self.view();
+        let room = self.room();
+        let at = at.unwrap_or((room.left + room.width() / 2, room.top + room.height() / 2));
+        self.scroll = zoom::anchored(self.size(), room, before, to, at);
+        self.zoom = to;
+        self.follow();
+        self.message = Some(format!("Zoom {} %.", self.zoom()));
+        Outcome::Redraw
+    }
+
+    fn zoom_step(&mut self, up: bool, at: Option<(i32, i32)>) -> Outcome {
+        let to = zoom::step(self.zoom(), up);
+        self.set_zoom(Zoom::Percent(to), at)
+    }
+
+    /// The view scrolled by `lines` of the wheel (down when positive:
+    /// toward the user), across with Shift.
+    fn scroll_by(&mut self, lines: i32, across: bool) -> Outcome {
+        let step = self.scale.px(48) * lines;
+        let room = self.room();
         let v = self.view();
-        let (pw, ph) = (self.doc.picture().width.max(1) as i64, self.doc.picture().height.max(1) as i64);
-        (v.left + (p.0 as i64 * v.width() as i64 / pw) as i32, v.top + (p.1 as i64 * v.height() as i64 / ph) as i32)
+        let want = if across { (self.scroll.0 + step, self.scroll.1) } else { (self.scroll.0, self.scroll.1 + step) };
+        let now = zoom::clamp_scroll((v.width(), v.height()), (room.width(), room.height()), want);
+        if now == zoom::clamp_scroll((v.width(), v.height()), (room.width(), room.height()), self.scroll) {
+            return Outcome::Nothing;
+        }
+        self.scroll = now;
+        Outcome::Redraw
+    }
+
+    /// The wheel over the window: Ctrl zooms at the pointer, else the
+    /// picture scrolls (Shift: across) when it is larger than the room.
+    pub fn wheel(&mut self, x: i32, y: i32, lines: i32, mods: Mods) -> Outcome {
+        if self.asking || lines == 0 {
+            return Outcome::Nothing;
+        }
+        if mods.ctrl {
+            // Away from the user: larger.
+            let at = self.room().contains(x, y).then_some((x, y));
+            return self.zoom_step(lines > 0, at);
+        }
+        self.scroll_by(-lines, mods.shift)
+    }
+
+    /// What the keyboard draws or adjusts is kept in sight.
+    fn follow(&mut self) {
+        let target = if let Some(p) = self.pen.filter(|_| matches!(self.prefs.tool, Tool::Pen | Tool::Highlighter | Tool::Text)) {
+            Some(Rect::new(p.0, p.1, p.0 + 1, p.1 + 1))
+        } else if let Some(id) = self.pick.filter(|_| self.prefs.tool == Tool::Eraser) {
+            self.doc.shown().into_iter().find(|(i, _)| *i == id).map(|(_, r)| r)
+        } else {
+            match self.adjustable() {
+                Some(Geometry::Box(r)) => Some(r),
+                Some(Geometry::Line(a, b)) => Some(Rect::new(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0) + 1, a.1.max(b.1) + 1)),
+                None => None,
+            }
+        };
+        let room = self.room();
+        let v = self.view();
+        self.scroll = zoom::clamp_scroll((v.width(), v.height()), (room.width(), room.height()), self.scroll);
+        if let Some(r) = target {
+            let (l, t) = self.to_screen((r.left, r.top));
+            let (rr, b) = self.to_screen((r.right, r.bottom));
+            self.scroll = zoom::reveal(v, room, self.scroll, Rect::new(l, t, rr.max(l + 1), b.max(t + 1)));
+        }
     }
 
     fn bounds(&self) -> Rect {
@@ -1064,6 +1403,7 @@ impl Editor {
         match (self.prefs.tool, g) {
             (Tool::Arrow, Geometry::Line(from, to)) => Some(Mark::Arrow { from, to, colour: style?.rgb(), width: self.width_px(style?) }),
             (Tool::Rectangle, Geometry::Box(rect)) => Some(Mark::Rectangle { rect, colour: style?.rgb(), width: self.width_px(style?) }),
+            (Tool::Oval, Geometry::Box(rect)) => Some(Mark::Oval { rect, colour: style?.rgb(), width: self.width_px(style?) }),
             (Tool::Blur, Geometry::Box(rect)) => Some(Mark::Blur { rect, solid: self.prefs.solid, block: self.block(rect) }),
             _ => None,
         }
@@ -1134,8 +1474,12 @@ impl Editor {
                 let w = button_width("Black box", "B", tier.min(1), s).max(button_width("Pixelate", "B", tier.min(1), s));
                 items.push(Item::new(Part::BlurStyle, Rect::sized(x, top, w, h), Role::Button, "Blur style", format!("{label}, shortcut B")));
             }
-            _ => {
+            // (It takes out whole marks: nothing to choose.)
+            Tool::Eraser => {}
+            tool => {
                 let style = self.style().expect("a styled tool");
+                let widths = tool.widths();
+                let (less, more) = if tool == Tool::Text { ("Smaller", "Larger") } else { ("Thinner", "Thicker") };
                 let side = s.px(SWATCH);
                 let sy = row.top + (row.height() - side) / 2;
                 for (i, (_, name)) in COLOURS.iter().enumerate() {
@@ -1145,14 +1489,27 @@ impl Editor {
                 }
                 x += s.px(12);
                 let words = format!("{} pixels", style.width);
-                items.push(Item::new(Part::Thinner, Rect::sized(x, top, h, h), Role::Button, "Thinner", format!("{words}, shortcut [")).disabled(style.width <= WIDTHS[0]));
+                items.push(Item::new(Part::Thinner, Rect::sized(x, top, h, h), Role::Button, less, format!("{words}, shortcut [")).disabled(style.width <= widths[0]));
                 x += h + gap;
                 let w = panel::width("32 px", false, TEXT, s) + s.px(8);
                 items.push(Item::new(Part::Width, Rect::sized(x, top, w, h), Role::Text, format!("{} px", style.width), ""));
                 x += w + gap;
-                items.push(Item::new(Part::Thicker, Rect::sized(x, top, h, h), Role::Button, "Thicker", format!("{words}, shortcut ]")).disabled(style.width >= WIDTHS[WIDTHS.len() - 1]));
+                items.push(Item::new(Part::Thicker, Rect::sized(x, top, h, h), Role::Button, more, format!("{words}, shortcut ]")).disabled(style.width >= widths[widths.len() - 1]));
             }
         }
+        // The zoom, at the right of the options.
+        let fit_w = button_width("Fit", "Ctrl+0", tier.min(1), s);
+        let level_w = panel::width("1600 %", false, TEXT, s) + s.px(8);
+        let mut x = self.rect.right - pad - fit_w - gap - h - gap - level_w - gap - h;
+        let level = format!("{} %", self.zoom());
+        let percent = self.zoom();
+        items.push(Item::new(Part::ZoomOut, Rect::sized(x, top, h, h), Role::Button, "Zoom out", format!("{level}, shortcut Ctrl+minus")).disabled(percent <= zoom::STEPS[0]));
+        x += h + gap;
+        items.push(Item::new(Part::ZoomLevel, Rect::sized(x, top, level_w, h), Role::Text, level.clone(), ""));
+        x += level_w + gap;
+        items.push(Item::new(Part::ZoomIn, Rect::sized(x, top, h, h), Role::Button, "Zoom in", format!("{level}, shortcut Ctrl+plus")).disabled(percent >= zoom::STEPS[zoom::STEPS.len() - 1]));
+        x += h + gap;
+        items.push(Item::new(Part::Fit, Rect::sized(x, top, fit_w, h), Role::Toggle, "Fit", format!("{}, shortcut Ctrl+0", if self.zoom == Zoom::Fit { "On" } else { "Off" })));
         // Copy and save, at the bottom right; the window's ×.
         let row = self.bottom_row();
         let top = row.top + (row.height() - h) / 2;
@@ -1186,10 +1543,53 @@ impl Editor {
         self.live.is_some() || self.crop.is_some_and(|c| c != self.bounds())
     }
 
+    /// A text being typed, at `at`, in the text tool's colour and size.
+    fn start_text(&mut self, at: Point) {
+        let style = self.prefs.styles[Tool::Text.style_index().expect("styled")];
+        self.selected = false;
+        self.pen = Some(at);
+        self.live = Some(Mark::Text { at, text: String::new(), colour: style.rgb(), size: self.width_px(style) });
+        self.typing = true;
+    }
+
+    /// The text typed goes in (and stays adjustable); an empty one is
+    /// dropped.
+    fn finish_text(&mut self) {
+        self.typing = false;
+        match self.live.take() {
+            Some(Mark::Text { text, .. }) if text.is_empty() => {}
+            Some(mark) => {
+                self.doc.push(mark);
+                self.selected = true;
+            }
+            None => {}
+        }
+    }
+
+    /// Take out the mark at the picture's `p` (the eraser): whether one was.
+    fn erase_at(&mut self, p: Point) -> bool {
+        let Some(id) = self.doc.mark_at(p, self.picture_px(self.scale.px(4))) else { return false };
+        self.erase(id);
+        true
+    }
+
+    fn erase(&mut self, id: u32) {
+        let name = self.doc.mark(id).map_or("mark", Mark::name);
+        self.doc.push(Mark::Erase { id });
+        self.selected = false;
+        self.message = Some(format!("Erased: {name}."));
+        // The pick moves to the mark before it (or the first left).
+        let shown = self.doc.shown();
+        self.pick = shown.iter().rev().find(|(i, _)| *i < id).or(shown.first()).map(|(i, _)| *i);
+    }
+
     // ── Doing things ─────────────────────────────────────────────────────
 
     /// What is being drawn goes in, a crop chosen is applied.
     fn settle(&mut self) {
+        if self.typing {
+            self.finish_text();
+        }
         if let Some(mark) = self.live.take() {
             self.doc.push(mark);
         }
@@ -1209,6 +1609,7 @@ impl Editor {
         }
         self.settle();
         self.selected = false;
+        self.pick = None;
         if tool == Tool::Crop {
             self.before_crop = self.prefs.tool;
             self.crop = Some(self.bounds());
@@ -1248,9 +1649,10 @@ impl Editor {
 
     fn step_width(&mut self, by: i32) -> Outcome {
         let Some(index) = self.prefs.tool.style_index() else { return Outcome::Nothing };
-        let at = WIDTHS.iter().position(|&w| w == self.prefs.styles[index].width).unwrap_or(2) as i32;
-        let to = (at + by).clamp(0, WIDTHS.len() as i32 - 1) as usize;
-        self.prefs.styles[index].width = WIDTHS[to];
+        let widths = self.prefs.tool.widths();
+        let at = widths.iter().position(|&w| w == self.prefs.styles[index].width).unwrap_or(2) as i32;
+        let to = (at + by).clamp(0, widths.len() as i32 - 1) as usize;
+        self.prefs.styles[index].width = widths[to];
         self.restyle_selected();
         Outcome::Redraw
     }
@@ -1262,7 +1664,15 @@ impl Editor {
         let mark = match self.doc.last().filter(|_| self.selected).cloned() {
             Some(Mark::Arrow { from, to, .. }) => Mark::Arrow { from, to, colour, width },
             Some(Mark::Rectangle { rect, .. }) => Mark::Rectangle { rect, colour, width },
-            _ => return,
+            Some(Mark::Oval { rect, .. }) => Mark::Oval { rect, colour, width },
+            Some(Mark::Text { at, text, .. }) => Mark::Text { at, text, colour, size: width },
+            _ => {
+                // The text being typed takes them too.
+                if let Some(Mark::Text { colour: c, size, .. }) = self.live.as_mut().filter(|_| self.typing) {
+                    (*c, *size) = (colour, width);
+                }
+                return;
+            }
         };
         self.doc.amend(mark);
     }
@@ -1271,6 +1681,7 @@ impl Editor {
         // What is being drawn goes first.
         if self.live.take().is_some() {
             self.pen_down = false;
+            self.typing = false;
             return Outcome::Redraw;
         }
         if self.crop.is_some_and(|c| c != self.bounds()) {
@@ -1289,6 +1700,7 @@ impl Editor {
     pub fn redo(&mut self) -> Outcome {
         self.live = None;
         self.pen_down = false;
+        self.typing = false;
         self.selected = false;
         self.message = Some(match self.doc.redo() {
             Some(name) => format!("Redone: {name}."),
@@ -1300,6 +1712,9 @@ impl Editor {
 
     /// The picture may have changed size: the crop and the pen stay on it.
     fn after_history(&mut self) {
+        if self.pick.is_some_and(|id| !self.doc.shown().iter().any(|(i, _)| *i == id)) {
+            self.pick = None;
+        }
         if self.crop.is_some() {
             self.crop = Some(self.bounds());
         }
@@ -1343,6 +1758,10 @@ impl Editor {
             Part::Width => Outcome::Nothing,
             Part::BlurStyle => self.toggle_blur(),
             Part::ApplyCrop => self.apply_crop(),
+            Part::ZoomOut => self.zoom_step(false, None),
+            Part::ZoomIn => self.zoom_step(true, None),
+            Part::Fit => self.set_zoom(Zoom::Fit, None),
+            Part::ZoomLevel => Outcome::Nothing,
             Part::Copy => {
                 self.settle();
                 self.message = Some("Copied to the clipboard.".into());
@@ -1367,17 +1786,30 @@ impl Editor {
     pub fn cursor(&self, x: i32, y: i32) -> Shape {
         match self.drag {
             Drag::Adjust { grip, .. } => return grip_shape(grip),
-            Drag::Stroke | Drag::Draw { .. } => return Shape::Cross,
+            Drag::Stroke | Drag::Draw { .. } | Drag::Erase => return Shape::Cross,
             _ => {}
         }
         if self.asking || !self.canvas().contains(x, y) || panel::hit(&self.items(), x, y).is_some() {
             return Shape::Arrow;
         }
         let p = self.to_picture(x, y);
-        if let Some(grip) = self.adjustable().and_then(|g| g.grip_at(p, self.picture_px(self.scale.px(GRAB)))) {
+        if let Some(grip) = self.grip_at(p) {
             return grip_shape(grip);
         }
-        Shape::Cross
+        match self.prefs.tool {
+            Tool::Text => Shape::IBeam,
+            // Over a mark it would take out: the hand.
+            Tool::Eraser if self.doc.mark_at(p, self.picture_px(self.scale.px(4))).is_some() => Shape::Hand,
+            _ => Shape::Cross,
+        }
+    }
+
+    /// The grip of what can be adjusted at the picture's `p` (a text
+    /// only moves).
+    fn grip_at(&self, p: Point) -> Option<Grip> {
+        let grip = self.adjustable()?.grip_at(p, self.picture_px(self.scale.px(GRAB)))?;
+        let text = self.crop.is_none() && matches!(self.doc.last(), Some(Mark::Text { .. }));
+        Some(if text { Grip::Body } else { grip })
     }
 
     pub fn pointer_move(&mut self, x: i32, y: i32) -> Outcome {
@@ -1439,6 +1871,9 @@ impl Editor {
                 let g = Geometry::dragged(start, grip, (p.0 - from.0, p.1 - from.1), shift, self.bounds());
                 self.set_adjustable(g);
             }
+            Drag::Erase => {
+                self.erase_at(p);
+            }
         }
     }
 
@@ -1472,14 +1907,26 @@ impl Editor {
         self.message = None;
         let p = self.to_picture(x, y);
         let tool = self.prefs.tool;
+        // A click away from a text being typed puts it in.
+        if self.typing {
+            self.finish_text();
+        }
         // A grip of the shape just drawn (or of the crop).
-        if let Some(g) = self.adjustable() {
-            if let Some(grip) = g.grip_at(p, self.picture_px(self.scale.px(GRAB))) {
-                self.drag = Drag::Adjust { grip, from: p, start: g };
-                return Outcome::Redraw;
-            }
+        if let (Some(g), Some(grip)) = (self.adjustable(), self.grip_at(p)) {
+            self.drag = Drag::Adjust { grip, from: p, start: g };
+            return Outcome::Redraw;
         }
         match tool {
+            Tool::Text => {
+                self.start_text(self.clamp(p));
+            }
+            Tool::Eraser => {
+                self.selected = false;
+                if !self.erase_at(p) {
+                    self.message = Some("Nothing there to erase: press on a line, a shape or a text.".into());
+                }
+                self.drag = Drag::Erase;
+            }
             Tool::Pen | Tool::Highlighter => {
                 self.selected = false;
                 if let Some(mark) = self.live.take() {
@@ -1508,6 +1955,13 @@ impl Editor {
                 Outcome::Redraw
             }
             Drag::None | Drag::Window(_) => Outcome::Nothing,
+            // A text dropped where it is keeps the keyboard's spot there.
+            Drag::Adjust { .. } => {
+                if let Some(Mark::Text { at, .. }) = self.doc.last().filter(|_| self.selected) {
+                    self.pen = Some(*at);
+                }
+                Outcome::Redraw
+            }
             _ => Outcome::Redraw,
         }
     }
@@ -1524,12 +1978,20 @@ impl Editor {
         if self.asking {
             return self.ask_key(key, mods);
         }
+        if self.typing {
+            if let Some(outcome) = self.text_key(key, mods) {
+                return outcome;
+            }
+        }
         let letter = match key {
             Key::Char(c) => Some(c.to_ascii_lowercase()),
             _ => None,
         };
         if mods.ctrl && !mods.alt {
             match letter {
+                Some('=' | '+') => return self.zoom_step(true, None),
+                Some('-' | '_') => return self.zoom_step(false, None),
+                Some('0') => return self.set_zoom(Zoom::Fit, None),
                 Some('z') if mods.shift => return self.redo(),
                 Some('z') => return self.undo(),
                 Some('y') => return self.redo(),
@@ -1539,6 +2001,9 @@ impl Editor {
                 Some('w') => return self.request_close(),
                 _ => {}
             }
+        }
+        if key == Key::Tab && self.typing {
+            self.finish_text();
         }
         let items = self.items();
         if key == Key::Tab {
@@ -1596,6 +2061,38 @@ impl Editor {
         self.canvas_key(key, mods)
     }
 
+    /// A key while a text is typed: a letter goes into it, Backspace
+    /// takes the last one out, Shift+Enter starts a line, Enter puts it in,
+    /// Esc drops it. None: the key is not the text's (Ctrl's shortcuts,
+    /// Tab).
+    fn text_key(&mut self, key: Key, mods: Mods) -> Option<Outcome> {
+        let Some(Mark::Text { text, .. }) = self.live.as_mut() else {
+            self.typing = false;
+            return None;
+        };
+        match key {
+            Key::Char(c) if !mods.ctrl && !mods.alt && !c.is_control() => text.push(c),
+            Key::Enter if mods.shift => text.push('\n'),
+            Key::Backspace => {
+                text.pop();
+            }
+            Key::Enter => {
+                self.finish_text();
+                self.canvas_ring = true;
+            }
+            Key::Escape => {
+                self.live = None;
+                self.typing = false;
+            }
+            Key::Tab => return None,
+            _ if mods.ctrl => return None,
+            // (The arrows and the rest: nothing, the text keeps them.)
+            _ => return Some(Outcome::Nothing),
+        }
+        self.message = None;
+        Some(Outcome::Redraw)
+    }
+
     fn ask_key(&mut self, key: Key, mods: Mods) -> Outcome {
         let items = self.items();
         match key {
@@ -1635,11 +2132,23 @@ impl Editor {
             self.selected = false;
             return Outcome::Redraw;
         }
+        if self.pick.take().is_some() {
+            return Outcome::Redraw;
+        }
         self.request_close()
     }
 
-    /// A key with the picture having the keyboard.
+    /// A key with the picture having the keyboard; what it draws or
+    /// adjusts is kept in sight.
     fn canvas_key(&mut self, key: Key, mods: Mods) -> Outcome {
+        let outcome = self.canvas_key_now(key, mods);
+        if outcome == Outcome::Redraw {
+            self.follow();
+        }
+        outcome
+    }
+
+    fn canvas_key_now(&mut self, key: Key, mods: Mods) -> Outcome {
         let arrow = match key {
             Key::Left => Some((-1, 0)),
             Key::Right => Some((1, 0)),
@@ -1655,7 +2164,45 @@ impl Editor {
         let step = if mods.ctrl { self.scale.px(BIG_STEP).max(BIG_STEP) } else { 1 };
         let b = self.bounds();
         let (w, h) = (b.width(), b.height());
+        let text_selected = self.adjustable().is_some() && self.crop.is_none() && matches!(self.doc.last(), Some(Mark::Text { .. }));
         match self.prefs.tool {
+            Tool::Eraser => {
+                // The arrows go through the marks that show, Enter or
+                // Delete takes the one picked out.
+                let shown = self.doc.shown();
+                if shown.is_empty() {
+                    self.message = Some("Nothing to erase.".into());
+                    return Outcome::Redraw;
+                }
+                let at = self.pick.and_then(|id| shown.iter().position(|(i, _)| *i == id));
+                match (key, arrow, at) {
+                    (_, Some((dx, dy)), at) => {
+                        let back = dx < 0 || dy < 0;
+                        let to = match at {
+                            None => shown.len() - 1,
+                            Some(i) if back => i.checked_sub(1).unwrap_or(shown.len() - 1),
+                            Some(i) => (i + 1) % shown.len(),
+                        };
+                        self.pick = Some(shown[to].0);
+                    }
+                    (Key::Enter | Key::Delete | Key::Backspace, _, Some(i)) => self.erase(shown[i].0),
+                    (Key::Enter | Key::Delete | Key::Backspace, _, None) => {
+                        // The last mark first, as Delete takes a shape.
+                        self.pick = Some(shown[shown.len() - 1].0);
+                    }
+                    _ => return Outcome::Nothing,
+                }
+                Outcome::Redraw
+            }
+            Tool::Text if !text_selected => {
+                let at = self.pen.unwrap_or((w / 4, h / 4));
+                match (key, arrow) {
+                    (_, Some((dx, dy))) => self.pen = Some(self.clamp((at.0 + dx * step, at.1 + dy * step))),
+                    (Key::Enter, _) => self.start_text(at),
+                    _ => return Outcome::Nothing,
+                }
+                Outcome::Redraw
+            }
             Tool::Pen | Tool::Highlighter => {
                 let at = self.pen.unwrap_or((w / 2, h / 2));
                 match (key, arrow) {
@@ -1725,8 +2272,11 @@ impl Editor {
                         Outcome::Redraw
                     }
                     (_, Some((dx, dy)), Some(g)) => {
-                        let g = if mods.shift { g.sized(dx * step, dy * step, false, b) } else if mods.alt { g.sized(dx * step, dy * step, true, b) } else { g.moved(dx * step, dy * step, b) };
+                        let g = if text_selected || !(mods.shift || mods.alt) { g.moved(dx * step, dy * step, b) } else { g.sized(dx * step, dy * step, !mods.shift, b) };
                         self.set_adjustable(g);
+                        if let Some(Mark::Text { at, .. }) = self.doc.last().filter(|_| text_selected) {
+                            self.pen = Some(*at);
+                        }
                         Outcome::Redraw
                     }
                     _ => Outcome::Nothing,
@@ -1774,6 +2324,7 @@ impl Editor {
     fn tool_words(&self) -> String {
         let tool = self.prefs.tool;
         match self.style() {
+            Some(style) if tool == Tool::Text => format!("Text, {}, {} pixels tall", COLOURS[style.colour].1.to_ascii_lowercase(), style.width),
             Some(style) => format!("{}, {}, {} pixels", tool.name(), COLOURS[style.colour].1.to_ascii_lowercase(), style.width),
             None if tool == Tool::Blur => format!("Blur, {}", if self.prefs.solid { "black box" } else { "pixelate" }),
             None => tool.name().into(),
@@ -1785,13 +2336,28 @@ impl Editor {
         if let Some(r) = self.crop {
             return Some(format!("Crop to {} by {} pixels at {}, {}.", r.width(), r.height(), r.left, r.top));
         }
+        if let (true, Some(Mark::Text { at, text, .. })) = (self.typing, &self.live) {
+            return Some(format!("Typing at {}, {}: {}.", at.0, at.1, if text.is_empty() { "nothing yet".into() } else { text.replace('\n', ", new line, ") }));
+        }
         if let Some(p) = self.pen.filter(|_| matches!(self.prefs.tool, Tool::Pen | Tool::Highlighter)) {
             return Some(format!("{} at {}, {}, {}.", self.prefs.tool.name(), p.0, p.1, if self.pen_down { "drawing" } else { "lifted" }));
         }
+        if self.prefs.tool == Tool::Eraser {
+            let shown = self.doc.shown();
+            let at = self.pick.and_then(|id| shown.iter().position(|(i, _)| *i == id))?;
+            let (id, r) = shown[at];
+            let name = self.doc.mark(id).map_or("mark", Mark::name);
+            return Some(format!("Picked: {name} at {}, {}, {} of {}.", r.left, r.top, at + 1, shown.len()));
+        }
         if !self.selected {
+            if let Some(p) = self.pen.filter(|_| self.prefs.tool == Tool::Text) {
+                return Some(format!("Text goes at {}, {}.", p.0, p.1));
+            }
             return None;
         }
         match self.doc.last()? {
+            Mark::Oval { rect, .. } => Some(format!("Oval {} by {} pixels at {}, {}.", rect.width(), rect.height(), rect.left, rect.top)),
+            Mark::Text { at, text, .. } => Some(format!("Text \"{}\" at {}, {}.", text.replace('\n', " "), at.0, at.1)),
             Mark::Arrow { from, to, .. } => Some(format!("Arrow from {}, {} to {}, {}.", from.0, from.1, to.0, to.1)),
             Mark::Rectangle { rect, .. } => Some(format!("Rectangle {} by {} pixels at {}, {}.", rect.width(), rect.height(), rect.left, rect.top)),
             Mark::Blur { rect, .. } => Some(format!("Blur {} by {} pixels at {}, {}.", rect.width(), rect.height(), rect.left, rect.top)),
@@ -1800,13 +2366,21 @@ impl Editor {
     }
 
     fn keys_words(&self) -> &'static str {
+        if self.typing {
+            return "Type the text; Shift and Enter start a new line, Enter puts it in, Escape drops it.";
+        }
         match (self.prefs.tool, self.adjustable().is_some() && self.crop.is_none()) {
+            (Tool::Eraser, _) if self.pick.is_some() => "The arrow keys pick another mark, Enter or Delete erases it.",
+            (Tool::Eraser, _) => "Press on a mark to erase it whole, or an arrow key to pick one with the keys.",
+            (Tool::Text, true) => "The arrow keys move it, Enter keeps it, Delete removes it.",
+            (Tool::Text, false) => "Click where the text goes, or move the spot with the arrow keys and press Enter, then type.",
             (Tool::Pen | Tool::Highlighter, _) if self.pen_down => "The arrow keys draw, Enter lifts the pen.",
             (Tool::Pen | Tool::Highlighter, _) => "Drag to draw, or press Enter to put the pen down and the arrow keys to draw.",
             (Tool::Crop, _) => "The arrow keys move it, Shift and the arrow keys size it, Alt and the arrow keys move its top left corner, Enter applies it.",
             (_, true) => "The arrow keys move it, Shift and the arrow keys move its end, Alt and the arrow keys its start, Enter keeps it, Delete removes it.",
             (Tool::Arrow, false) => "Drag to draw an arrow, or press an arrow key for one to move with the keys.",
             (Tool::Rectangle, false) => "Drag to draw a rectangle, or press an arrow key for one to move with the keys.",
+            (Tool::Oval, false) => "Drag to draw an oval, or press an arrow key for one to move with the keys.",
             (_, false) => "Drag over what to hide, or press an arrow key for an area to move with the keys. B again: pixelate or black box.",
         }
     }
@@ -1816,7 +2390,14 @@ impl Editor {
         if let Some(message) = &self.message {
             return message.clone();
         }
+        if self.typing {
+            return "Type · Shift+Enter new line · Enter puts it in · Esc drops it · 1-6 and [ ] after".into();
+        }
         match (self.prefs.tool, self.adjustable().is_some() && self.crop.is_none()) {
+            (Tool::Eraser, _) if self.pick.is_some() => "Arrows pick another · Enter or Delete erases it · Esc lets go".into(),
+            (Tool::Eraser, _) => "Press or drag over a mark to erase it whole · arrows pick one · Ctrl+Z brings it back".into(),
+            (Tool::Text, true) => "Drag or arrows move it · 1-6 colour · [ ] size · Enter keeps · Delete removes".into(),
+            (Tool::Text, false) => "Click where it goes, or arrows and Enter · then type · 1-6 colour · [ ] size".into(),
             (Tool::Pen | Tool::Highlighter, _) if self.pen_down => "Arrows draw · Enter lifts the pen · Esc cancels".into(),
             (Tool::Pen | Tool::Highlighter, _) => "Drag to draw (Shift: straight) · Enter: pen down, arrows draw · 1-6 colour · [ ] width".into(),
             (Tool::Crop, _) => "Drag the handles · arrows move · Shift+arrows size · Alt+arrows top left · Enter applies · Esc resets".into(),
@@ -1840,8 +2421,13 @@ impl Editor {
         // The picture, in its well.
         let canvas = self.canvas();
         p.fill(canvas, theme::WELL);
+        // The picture and its handles stay in the canvas (zoomed in, they
+        // reach past it).
+        let clip = p.clip.clone();
+        p.clip = clip.intersect_rect(&p.device(canvas));
         self.paint_picture(p);
         self.paint_adjust(p);
+        p.clip = clip;
         // The parts.
         for item in &items {
             if self.asking {
@@ -1882,20 +2468,20 @@ impl Editor {
                 p.fill(item.rect, colour);
                 p.outline(item.rect, if hot { 0xFFFFFF } else { theme::BORDER });
             }
-            Part::Width => panel::text_in(p, item.rect, item.rect.left + s.px(4), &item.name, theme::TEXT, false, s),
-            Part::Thinner | Part::Thicker => {
+            Part::Width | Part::ZoomLevel => panel::text_in(p, item.rect, item.rect.left + s.px(4), &item.name, theme::TEXT, false, s),
+            Part::Thinner | Part::Thicker | Part::ZoomOut | Part::ZoomIn => {
                 panel::face(p, item.rect, false, hot && item.enabled, s);
                 let colour = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
                 let (cx, cy) = (item.rect.left + item.rect.width() / 2, item.rect.top + item.rect.height() / 2);
                 let arm = s.px(5);
                 let thick = s.px(1).max(1);
                 p.fill(Rect::new(cx - arm, cy - thick / 2, cx + arm + 1, cy - thick / 2 + thick), colour);
-                if item.id == Part::Thicker {
+                if matches!(item.id, Part::Thicker | Part::ZoomIn) {
                     p.fill(Rect::new(cx - thick / 2, cy - arm, cx - thick / 2 + thick, cy + arm + 1), colour);
                 }
             }
             _ => {
-                let on = matches!(item.id, Part::Tool(t) if t == self.prefs.tool);
+                let on = matches!(item.id, Part::Tool(t) if t == self.prefs.tool) || (item.id == Part::Fit && self.zoom == Zoom::Fit);
                 panel::face(p, item.rect, on, hot && item.enabled, s);
                 let (label, key) = self.label(item.id);
                 let tier = if matches!(item.id, Part::Tool(_)) { self.tier() } else { self.tier().min(1) };
@@ -1919,6 +2505,7 @@ impl Editor {
             Part::Redo => ("Redo".into(), "Ctrl+Y".into()),
             Part::BlurStyle => ((if self.prefs.solid { "Black box" } else { "Pixelate" }).into(), "B".into()),
             Part::ApplyCrop => ("Apply crop".into(), "Enter".into()),
+            Part::Fit => ("Fit".into(), "Ctrl+0".into()),
             Part::Copy => ("Copy".into(), "Ctrl+C".into()),
             Part::Save => ("Save".into(), "Ctrl+S".into()),
             Part::SaveAs => ("Save as...".into(), "Ctrl+Shift+S".into()),
@@ -1943,33 +2530,21 @@ impl Editor {
             None => self.doc.picture(),
         };
         let view = self.view();
-        let (sw, sh) = (picture.width, picture.height);
+        let (sw, sh) = (picture.width.max(1) as i64, picture.height.max(1) as i64);
         let (vw, vh) = (view.width(), view.height());
         let crop = self.crop.filter(|c| *c != self.bounds());
-        for vy in 0..vh {
-            let y0 = (vy as i64 * sh as i64 / vh as i64) as i32;
-            let y1 = (((vy + 1) as i64 * sh as i64 / vh as i64) as i32).max(y0 + 1).min(sh);
-            for vx in 0..vw {
-                let x0 = (vx as i64 * sw as i64 / vw as i64) as i32;
-                let x1 = (((vx + 1) as i64 * sw as i64 / vw as i64) as i32).max(x0 + 1).min(sw);
-                let colour = if x1 - x0 == 1 && y1 - y0 == 1 {
-                    picture.pixels[(y0 * sw + x0) as usize]
-                } else {
-                    let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
-                    for y in y0..y1 {
-                        for x in x0..x1 {
-                            let c = picture.pixels[(y * sw + x) as usize];
-                            r += c >> 16 & 0xFF;
-                            g += c >> 8 & 0xFF;
-                            b += c & 0xFF;
-                            n += 1;
-                        }
-                    }
-                    (r / n) << 16 | (g / n) << 8 | b / n
-                };
+        // Only what shows in the canvas (zoomed in, the view is larger).
+        let shown = view.intersect(&self.canvas());
+        for sy in shown.top..shown.bottom {
+            let vy = sy - view.top;
+            let y0 = (vy as i64 * sh / vh.max(1) as i64) as i32;
+            for sx in shown.left..shown.right {
+                let vx = sx - view.left;
+                let colour = zoom::sample(picture, (vw, vh), vx, vy);
                 // Outside a crop being chosen: dimmed, as the overlay.
+                let x0 = (vx as i64 * sw / vw.max(1) as i64) as i32;
                 let colour = if crop.is_some_and(|c| !c.contains(x0, y0)) { super::capture::dim(colour) } else { colour };
-                p.pixel(view.left + vx, view.top + vy, colour);
+                p.pixel(sx, sy, colour);
             }
         }
         p.outline(view.inflate(1, 1), theme::BORDER);
@@ -2003,13 +2578,39 @@ impl Editor {
             }
             None => {}
         }
-        if let Some(pen) = self.pen.filter(|_| matches!(self.prefs.tool, Tool::Pen | Tool::Highlighter)) {
+        let spot = matches!(self.prefs.tool, Tool::Pen | Tool::Highlighter) || (self.prefs.tool == Tool::Text && !self.typing && !self.selected);
+        if let Some(pen) = self.pen.filter(|_| spot) {
             let (x, y) = self.to_screen(pen);
             let arm = s.px(8);
             for (colour, d) in [(0x000000, 1), (0xFFFFFF, 0)] {
                 p.fill(Rect::new(x - arm, y - d, x + arm + 1, y + 1 + d), colour);
                 p.fill(Rect::new(x - d, y - arm, x + 1 + d, y + arm + 1), colour);
             }
+        }
+        // The text's caret, after its last letter, and its box.
+        if let (true, Some(Mark::Text { at, text, size, .. })) = (self.typing, &self.live) {
+            let last = text.rsplit('\n').next().unwrap_or("");
+            let lines = text.split('\n').count() as i32;
+            let line = crate::win32::user::face_height(*size, false);
+            let x = at.0 + super::glyphs::width_sized(last, false, *size);
+            let (sx, top) = self.to_screen((x, at.1 + (lines - 1) * line));
+            let (_, bottom) = self.to_screen((x, at.1 + lines * line));
+            let w = s.px(1).max(1);
+            p.fill(Rect::new(sx - w, top, sx + w, bottom.max(top + 1)), 0x000000);
+            p.fill(Rect::new(sx, top, sx + w, bottom.max(top + 1)), 0xFFFFFF);
+            let (bw, bh) = text_size(text, *size);
+            let (l, t) = self.to_screen(*at);
+            let (r, b) = self.to_screen((at.0 + bw, at.1 + bh));
+            p.outline(Rect::new(l, t, r.max(l + 1), b.max(t + 1)).inflate(s.px(3), s.px(2)), theme::ACCENT);
+        }
+        // The mark the eraser's keys picked.
+        if let Some(r) = self.pick.filter(|_| self.prefs.tool == Tool::Eraser).and_then(|id| self.doc.shown().into_iter().find(|(i, _)| *i == id)).map(|(_, r)| r) {
+            let (l, t) = self.to_screen((r.left, r.top));
+            let (rr, b) = self.to_screen((r.right, r.bottom));
+            let screen = Rect::new(l, t, rr.max(l + 1), b.max(t + 1));
+            p.outline(screen.inflate(2, 2), 0xFFFFFF);
+            p.outline(screen.inflate(3, 3), panel::ERROR);
+            p.outline(screen.inflate(4, 4), 0x000000);
         }
     }
 
@@ -2131,7 +2732,13 @@ mod tests {
     #[test]
     fn prefs_are_kept_as_text_and_read_back() {
         let mut prefs = Prefs::default();
-        assert_eq!(prefs.to_text(), "tool=pen;pen=0/4;highlighter=1/16;arrow=0/4;rectangle=0/4;blur=pixelate");
+        assert_eq!(prefs.to_text(), "tool=pen;pen=0/4;highlighter=1/16;arrow=0/4;rectangle=0/4;oval=0/4;text=0/20;blur=pixelate");
+        // What an older OTW kept (no oval, no text) reads with their defaults.
+        assert_eq!(Prefs::parse("tool=pen;pen=0/4;highlighter=1/16;arrow=0/4;rectangle=0/4;blur=pixelate"), prefs);
+        // A text's size is one of its own, not a line's width.
+        assert_eq!(Prefs::parse("text=2/40").styles[5], Style { colour: 2, width: 40 });
+        assert_eq!(Prefs::parse("text=2/4").styles[5], Prefs::default().styles[5]);
+        assert_eq!(Prefs::parse("tool=eraser").tool, Tool::Eraser);
         prefs.tool = Tool::Arrow;
         prefs.styles[2] = Style { colour: 3, width: 8 };
         prefs.solid = true;
@@ -2590,5 +3197,330 @@ mod tests {
         let e = editor(plain(10, 10, WHITE));
         assert_eq!(panel::describe(&item(&e, Part::Undo)), "Undo, button, shortcut Ctrl+Z, unavailable");
         assert_eq!(panel::describe(&item(&e, Part::Colour(1))), "Yellow, toggle button, Off, shortcut 2");
+    }
+
+    // ── Text, oval, eraser and zoom (#631) ───────────────────────────────
+
+    fn ctrl() -> Mods {
+        mods(false, true, false)
+    }
+
+    /// Whether any pixel of `rect` of `s` is `colour`.
+    fn any_in(s: &Surface, rect: Rect, colour: Rgb) -> bool {
+        let r = rect.intersect(&s.bounds());
+        (r.top..r.bottom).any(|y| (r.left..r.right).any(|x| at(s, x, y) == colour))
+    }
+
+    #[test]
+    fn an_oval_is_a_smooth_outline_inside_its_box_and_shift_makes_a_circle() {
+        let mut image = plain(100, 60, WHITE);
+        Mark::Oval { rect: Rect::new(10, 10, 90, 50), colour: 0xFF0000, width: 4 }.apply(&mut image);
+        // On the curve at its ends and its top and bottom.
+        assert_eq!(at(&image, 11, 30), 0xFF0000);
+        assert_eq!(at(&image, 88, 30), 0xFF0000);
+        assert_eq!(at(&image, 50, 11), 0xFF0000);
+        assert_eq!(at(&image, 50, 48), 0xFF0000);
+        // Hollow, and the box's corners are not drawn.
+        assert_eq!(at(&image, 50, 30), WHITE);
+        assert_eq!(at(&image, 11, 11), WHITE);
+        assert_eq!(at(&image, 88, 48), WHITE);
+        // Outside its box: nothing.
+        assert!(!any_in(&image, Rect::new(0, 0, 100, 10), 0xFF0000) && !any_in(&image, Rect::new(0, 50, 100, 60), 0xFF0000));
+        // Its edge is antialiased: some pixels between red and white.
+        assert!(image.pixels.iter().any(|&p| p != WHITE && p != 0xFF0000));
+        // Wider than its half: filled.
+        let mut image = plain(40, 40, WHITE);
+        Mark::Oval { rect: Rect::new(10, 10, 30, 30), colour: 0, width: 16 }.apply(&mut image);
+        assert_eq!(at(&image, 20, 20), 0);
+        // The tool: O, a drag; Shift makes a circle; it stays adjustable.
+        let mut e = editor(plain(400, 300, WHITE));
+        assert_eq!(e.key(Key::Char('o'), none()), Outcome::Redraw);
+        assert_eq!(e.tool(), Tool::Oval);
+        e.set_mods(mods(true, false, false));
+        drag(&mut e, (100, 100), (180, 140));
+        let Some(Mark::Oval { rect, colour, width }) = e.doc.last().cloned() else { panic!("an oval") };
+        assert_eq!((rect.width(), rect.height(), colour, width), (81, 81, COLOURS[0].0, 4));
+        assert!(e.selected);
+        // A colour picked changes it (one change still).
+        e.set_mods(none());
+        e.key(Key::Char('4'), none());
+        assert!(matches!(e.doc.last(), Some(Mark::Oval { colour, .. }) if *colour == COLOURS[3].0));
+        assert_eq!(e.doc.marks().count(), 1);
+        // By the keys alone: an arrow makes one in the middle.
+        let mut e = editor(plain(400, 300, WHITE));
+        e.key(Key::Char('o'), none());
+        e.key(Key::Right, none());
+        assert_eq!(e.doc.last().map(Mark::geometry), Some(Some(Geometry::Box(Rect::new(100, 75, 300, 225)))));
+        assert!(e.spoken().contains("Oval 200 by 150 pixels at 100, 75."), "{}", e.spoken());
+    }
+
+    #[test]
+    fn text_is_typed_where_clicked_put_in_with_enter_and_stays_movable() {
+        let mut e = editor(plain(400, 300, WHITE));
+        e.key(Key::Char('t'), none());
+        assert_eq!(e.tool(), Tool::Text);
+        let (x, y) = e.to_screen((50, 40));
+        e.pointer_down(x, y, true);
+        e.pointer_up(x, y);
+        assert!(e.typing);
+        // Tool letters, colour digits and [ ] are text now.
+        for c in "Bug 1 [p]".chars() {
+            assert_eq!(e.key(Key::Char(c), none()), Outcome::Redraw);
+        }
+        assert_eq!(e.tool(), Tool::Text);
+        e.key(Key::Backspace, none());
+        e.key(Key::Enter, mods(true, false, false));
+        e.key(Key::Char('x'), none());
+        assert!(e.spoken().contains("Typing at 50, 40: Bug 1 [p, new line, x."), "{}", e.spoken());
+        assert!(e.hint().starts_with("Type"));
+        // Nothing is in the picture until Enter.
+        assert_eq!(e.doc.marks().count(), 0);
+        assert_eq!(e.key(Key::Enter, none()), Outcome::Redraw);
+        assert!(!e.typing && e.selected);
+        let Some(Mark::Text { at: spot, text, colour, size }) = e.doc.last().cloned() else { panic!("a text") };
+        assert_eq!((spot, text.as_str(), colour, size), ((50, 40), "Bug 1 [p\nx", COLOURS[0].0, 20));
+        // It is drawn in its colour, in its box and nowhere else.
+        let picture = e.doc.picture();
+        let b = e.doc.last().unwrap().bounds();
+        assert_eq!((b.left, b.top), (50, 40));
+        assert_eq!(b.height(), 2 * crate::win32::user::face_height(20, false));
+        assert!(any_in(picture, b, COLOURS[0].0));
+        assert!(!any_in(picture, Rect::new(0, 0, 400, 39), COLOURS[0].0));
+        // Selected: a colour and a size picked change it; the arrows move
+        // it (Shift too: a text has no size to drag).
+        e.key(Key::Char('5'), none());
+        e.key(Key::Char(']'), none());
+        assert!(matches!(e.doc.last(), Some(Mark::Text { colour, size: 32, .. }) if *colour == COLOURS[4].0));
+        e.key(Key::Right, mods(true, false, false));
+        e.key(Key::Down, none());
+        assert!(matches!(e.doc.last(), Some(Mark::Text { at: (51, 41), .. })));
+        assert_eq!(e.doc.marks().count(), 1, "one change");
+        // Delete takes it out.
+        e.key(Key::Delete, none());
+        assert_eq!(e.doc.marks().count(), 0);
+    }
+
+    #[test]
+    fn text_by_the_keys_alone_and_esc_undo_and_an_empty_one_put_nothing_in() {
+        let mut e = editor(plain(400, 300, WHITE));
+        e.key(Key::Char('t'), none());
+        // The spot starts at a quarter of the picture; the arrows move it.
+        e.key(Key::Right, none());
+        e.key(Key::Down, ctrl());
+        assert_eq!(e.pen, Some((101, 85)));
+        assert!(e.spoken().contains("Text goes at 101, 85."), "{}", e.spoken());
+        e.key(Key::Enter, none());
+        assert!(e.typing);
+        e.key(Key::Char('o'), none());
+        e.key(Key::Char('k'), none());
+        e.key(Key::Enter, none());
+        assert!(matches!(e.doc.last(), Some(Mark::Text { at: (101, 85), text, .. }) if text == "ok"));
+        // Enter keeps it; Enter again starts another; Esc drops that one.
+        e.key(Key::Enter, none());
+        assert!(!e.selected);
+        e.key(Key::Enter, none());
+        e.key(Key::Char('z'), none());
+        e.key(Key::Escape, none());
+        assert!(!e.typing && e.doc.marks().count() == 1);
+        // Ctrl+Z while typing drops the text first, then undoes.
+        e.key(Key::Enter, none());
+        e.key(Key::Char('z'), none());
+        e.key(Key::Char('z'), ctrl());
+        assert!(!e.typing && e.doc.marks().count() == 1);
+        e.key(Key::Char('z'), ctrl());
+        assert_eq!(e.doc.marks().count(), 0);
+        // An empty text is not a change; another tool puts a typed one in.
+        e.key(Key::Enter, none());
+        e.key(Key::Enter, none());
+        assert_eq!(e.doc.marks().count(), 0);
+        e.key(Key::Enter, none());
+        e.key(Key::Char('a'), none());
+        e.pointer_down(item(&e, Part::Tool(Tool::Pen)).rect.left + 2, item(&e, Part::Tool(Tool::Pen)).rect.top + 2, true);
+        assert_eq!(e.tool(), Tool::Pen);
+        assert!(matches!(e.doc.last(), Some(Mark::Text { text, .. }) if text == "a"));
+        // The prefs keep the text's colour and size.
+        e.set_tool(Tool::Text);
+        e.key(Key::Char('2'), none());
+        e.key(Key::Char('['), none());
+        assert_eq!(e.prefs.styles[5], Style { colour: 1, width: 16 });
+        assert!(item(&e, Part::Thinner).name == "Smaller" && item(&e, Part::Thicker).name == "Larger");
+    }
+
+    #[test]
+    fn the_eraser_takes_out_a_whole_mark_and_undo_puts_it_back() {
+        let mut e = editor(plain(400, 300, WHITE));
+        // A red line and a blue rectangle.
+        drag(&mut e, (20, 50), (200, 50));
+        e.key(Key::Char('r'), none());
+        e.key(Key::Char('4'), none());
+        drag(&mut e, (100, 100), (300, 200));
+        assert_eq!(at(e.doc.picture(), 100, 50), COLOURS[0].0);
+        // E, a press on the line: gone, the rectangle stays.
+        e.key(Key::Char('e'), none());
+        assert_eq!(e.tool(), Tool::Eraser);
+        let (x, y) = e.to_screen((100, 51));
+        assert_eq!(e.cursor(x, y), Shape::Hand);
+        e.pointer_down(x, y, true);
+        e.pointer_up(x, y);
+        assert_eq!(at(e.doc.picture(), 100, 50), WHITE);
+        assert_eq!(at(e.doc.picture(), 100, 150), COLOURS[3].0);
+        assert_eq!(e.message.as_deref(), Some("Erased: pen line."));
+        // A press on nothing erases nothing.
+        let (x, y) = e.to_screen((200, 150));
+        e.pointer_down(x, y, true);
+        e.pointer_up(x, y);
+        assert_eq!(at(e.doc.picture(), 100, 150), COLOURS[3].0, "inside the outline is not on it");
+        // Undo: back; redo: gone again.
+        e.undo();
+        assert_eq!(at(e.doc.picture(), 100, 50), COLOURS[0].0);
+        assert_eq!(e.message.as_deref(), Some("Undone: erase."));
+        e.redo();
+        assert_eq!(at(e.doc.picture(), 100, 50), WHITE);
+        // A drag over both takes each out.
+        e.undo();
+        drag(&mut e, (100, 52), (100, 100));
+        assert_eq!(e.doc.shown(), Vec::new());
+        assert_eq!(e.doc.picture().pixels, plain(400, 300, WHITE).pixels);
+    }
+
+    #[test]
+    fn the_eraser_by_the_keys_picks_marks_in_turn_and_finds_them_after_a_crop() {
+        let mut e = editor(plain(400, 300, WHITE));
+        drag(&mut e, (20, 50), (200, 50));
+        e.key(Key::Char('a'), none());
+        drag(&mut e, (300, 200), (350, 250));
+        // Cropped: the line's mark is in the old picture's pixels.
+        e.key(Key::Char('c'), none());
+        e.crop = Some(Rect::new(10, 10, 390, 290));
+        e.key(Key::Enter, none());
+        assert_eq!(e.doc.picture().width, 380);
+        e.key(Key::Char('e'), none());
+        // The first arrow picks the last mark; on, round.
+        e.key(Key::Right, none());
+        let shown = e.doc.shown();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(e.pick, Some(shown[1].0));
+        assert!(e.spoken().contains("Picked: arrow at"), "{}", e.spoken());
+        e.key(Key::Right, none());
+        assert_eq!(e.pick, Some(shown[0].0));
+        assert!(e.spoken().contains("Picked: pen line at 7, 37, 1 of 2."), "{}", e.spoken());
+        // Its box is where it shows now.
+        assert!(shown[0].1.contains(100, 40));
+        // Enter takes it out; the pick goes on to what is left.
+        e.key(Key::Enter, none());
+        assert_eq!(at(e.doc.picture(), 90, 40), WHITE);
+        assert_eq!(e.doc.shown().len(), 1);
+        assert_eq!(e.pick, Some(shown[1].0));
+        // And the mouse finds marks under a crop too.
+        e.undo();
+        let (x, y) = e.to_screen((90, 40));
+        e.pointer_down(x, y, true);
+        e.pointer_up(x, y);
+        assert_eq!(at(e.doc.picture(), 90, 40), WHITE);
+        // Esc lets go of the pick before closing.
+        e.key(Key::Left, none());
+        assert_eq!(e.key(Key::Escape, none()), Outcome::Redraw);
+        assert_eq!(e.pick, None);
+    }
+
+    #[test]
+    fn ctrl_plus_minus_and_zero_zoom_and_fit_and_the_view_scrolls_to_what_the_keys_draw() {
+        let mut e = editor(plain(2000, 1000, WHITE));
+        let fit = e.zoom();
+        assert!(fit < 50, "{fit}");
+        assert_eq!(e.key(Key::Char('='), ctrl()), Outcome::Redraw);
+        assert_eq!(e.zoom(), 50);
+        e.key(Key::Char('+'), mods(true, true, false));
+        e.key(Key::Char('+'), mods(true, true, false));
+        assert_eq!(e.zoom(), 100);
+        assert_eq!(e.message.as_deref(), Some("Zoom 100 %."));
+        // Larger than the room: the view reaches past the canvas.
+        assert!(e.view().width() > e.canvas().width());
+        // The pointer still maps to the picture's pixels.
+        let (x, y) = e.to_screen((1000, 500));
+        assert_eq!(e.to_picture(x, y), (1000, 500));
+        // The keyboard's pen at the far right is brought into sight.
+        e.pen = Some((1990, 990));
+        e.key(Key::Left, none());
+        let (px, py) = e.to_screen((1989, 990));
+        assert!(e.canvas().contains(px, py), "{px},{py} in {:?}", e.canvas());
+        e.key(Key::Char('-'), ctrl());
+        assert_eq!(e.zoom(), 67);
+        e.key(Key::Char('0'), ctrl());
+        assert_eq!((e.zoom, e.zoom()), (Zoom::Fit, fit));
+        // The buttons say their keys.
+        assert_eq!(panel::describe(&item(&e, Part::ZoomIn)), format!("Zoom in, button, {fit} %, shortcut Ctrl+plus"));
+        assert_eq!(panel::describe(&item(&e, Part::Fit)), "Fit, toggle button, On, shortcut Ctrl+0");
+        assert_eq!(click(&mut e, Part::ZoomIn), Outcome::Redraw);
+        assert_eq!(e.zoom(), 50);
+        click(&mut e, Part::Fit);
+        assert_eq!(e.zoom, Zoom::Fit);
+        // A small picture fits at 100 %, and zooms in past it on request.
+        let mut e = editor(plain(40, 30, WHITE));
+        e.key(Key::Char('='), ctrl());
+        assert_eq!((e.zoom(), e.view().width()), (150, 60));
+    }
+
+    #[test]
+    fn ctrl_and_the_wheel_zoom_at_the_pointer_the_wheel_scrolls_and_drawing_lands_on_the_pixel_under_it() {
+        let mut e = editor(plain(2000, 1000, WHITE));
+        let room = e.room();
+        let at_ = (room.left + room.width() * 3 / 4, room.top + room.height() / 4);
+        // (Up to 67 % the picture is not as tall as the room: centred
+        // that way, so only across does the pixel stay under the pointer.)
+        e.wheel(at_.0, at_.1, 1, ctrl());
+        e.wheel(at_.0, at_.1, 1, ctrl());
+        e.wheel(at_.0, at_.1, 1, ctrl());
+        assert_eq!(e.zoom(), 100);
+        let under = e.to_picture(at_.0, at_.1);
+        e.wheel(at_.0, at_.1, 1, ctrl());
+        assert_eq!(e.zoom(), 150);
+        let now = e.to_picture(at_.0, at_.1);
+        assert!((now.0 - under.0).abs() <= 1 && (now.1 - under.1).abs() <= 1, "{under:?} -> {now:?}");
+        e.wheel(at_.0, at_.1, -1, ctrl());
+        assert_eq!(e.zoom(), 100);
+        // The wheel scrolls down, Shift across; at an end it does nothing.
+        let top = e.view().top;
+        assert_eq!(e.wheel(at_.0, at_.1, -1, none()), Outcome::Redraw);
+        assert!(e.view().top < top);
+        let left = e.view().left;
+        e.wheel(at_.0, at_.1, 1, mods(true, false, false));
+        assert!(e.view().left > left);
+        for _ in 0..100 {
+            e.wheel(at_.0, at_.1, 1, none());
+        }
+        assert_eq!(e.wheel(at_.0, at_.1, 1, none()), Outcome::Nothing);
+        // A pen line drawn zoomed in is where the pointer went.
+        let (x, y) = centre(e.room());
+        let p0 = e.to_picture(x, y);
+        e.pointer_down(x, y, true);
+        e.pointer_move(x + 50, y);
+        e.pointer_up(x + 50, y);
+        assert_eq!(at(e.doc.picture(), p0.0 + 25, p0.1), COLOURS[0].0);
+        // Painted, the picture stays in the canvas.
+        let mut target = Surface::new(1024, 768, 32);
+        target.pixels.fill(0x010203);
+        let clip = crate::win32::gfx::Region::from_rect(target.bounds());
+        e.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None }, true);
+        let c = e.canvas();
+        assert_eq!(at(&target, c.left + 20, c.top + 20), WHITE);
+        assert!(e.view().left < c.left, "scrolled across");
+        assert_ne!(at(&target, c.left - 2, c.top + 20), WHITE, "the window's edge, not the picture");
+    }
+
+    #[test]
+    fn the_new_tools_have_their_keys_on_their_buttons_and_in_the_words() {
+        let e = editor(plain(400, 300, WHITE));
+        for (tool, key) in [(Tool::Oval, "O"), (Tool::Text, "T"), (Tool::Eraser, "E")] {
+            assert_eq!(panel::describe(&item(&e, Part::Tool(tool))), format!("{}, toggle button, Off, shortcut {key}", tool.name()));
+        }
+        let mut e = editor(plain(400, 300, WHITE));
+        e.key(Key::Char('e'), none());
+        assert!(e.spoken().contains("Eraser. Press on a mark to erase it whole"), "{}", e.spoken());
+        e.key(Key::Char('t'), none());
+        assert!(e.spoken().contains("Text, red, 20 pixels tall."), "{}", e.spoken());
+        // The eraser has no colours to offer.
+        e.key(Key::Char('e'), none());
+        assert!(!e.items().iter().any(|i| matches!(i.id, Part::Colour(_))));
     }
 }

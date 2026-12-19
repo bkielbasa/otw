@@ -140,10 +140,13 @@ keyboard back.
 
 | | Windows 11 Snipping Tool | macOS (Preview / the thumbnail's Markup) | OTW |
 | --- | --- | --- | --- |
-| Tools | Ballpoint pen, highlighter, eraser, ruler, crop, shapes, text | Sketch, draw, shapes (arrow, rectangle, oval, loupe), text, sign, crop | Crop, pen, highlighter, arrow, rectangle, blur |
+| Tools | Ballpoint pen, highlighter, eraser, ruler, crop, shapes, text | Sketch, draw, shapes (arrow, rectangle, oval, loupe), text, sign, crop | Crop, pen, highlighter, arrow, rectangle, oval, text, blur, eraser |
 | A tool picked | Stays until another is picked; each pen keeps its colour and width | Shape tools insert one shape; style picked on the side | Stays (Snipping Tool); each tool keeps its own colour and width, kept for next time |
 | A shape drawn | Flattened at once | An object: handles, move, restyle, delete | In the picture at once, and the last one keeps its handles: drag, the arrow keys, a colour or width picked change it; Delete removes it (macOS's handiness, without objects that could hide what is under them) |
-| Shift | Straight line with the ruler | Constrains lines to 45°, boxes to squares | Straight pen line, 45° arrow, square |
+| Shift | Straight line with the ruler | Constrains lines to 45°, boxes to squares | Straight pen line, 45° arrow, square, circle |
+| Text | Has one | Has one | Typed where clicked (or at a spot moved with the arrows, then Enter); Enter puts it in, Shift+Enter starts a line; then it moves like a shape, and a colour or size picked restyles it |
+| Eraser | Takes out a whole stroke | None listed above | Takes out the whole mark it is pressed or dragged over (a line, a shape, a text, a blur); with the keys, the arrows pick a mark and Enter takes it out; undo puts it back |
+| Zoom | (not compared) | (not compared) | Ctrl+plus, Ctrl+minus, Ctrl+wheel (at the pointer), Ctrl+0 fits; the wheel scrolls, the view follows what the keys draw |
 | Crop | Handles, then apply | Handles, applied when done | Handles (as the overlay's region), Enter or Apply or another tool applies it, Esc puts it back |
 | Highlighter | Translucent, over the text | A highlight shape that dims the rest | Multiplies: the paper turns yellow, black text stays black, a stroke over itself does not darken |
 | Hiding a part | None (text redaction is a separate "text actions" feature) | None (people draw a filled box) | Blur: pixelates in large blocks, or a black box (B again) |
@@ -180,14 +183,17 @@ of what is being done.
 
 | Keys | What happens |
 | --- | --- |
-| C, P, H, A, R, B | Crop, pen, highlighter, arrow, rectangle, blur (B again: pixelate or black box) |
+| C, P, H, A, R, O, T, B, E | Crop, pen, highlighter, arrow, rectangle, oval, text, blur (B again: pixelate or black box), eraser |
 | 1 to 6 | Red, yellow, green, blue, black, white |
-| [ and ] (or - and +) | Thinner, thicker (1 to 32 pixels at 100 %) |
+| [ and ] (or - and +) | Thinner, thicker (1 to 32 pixels at 100 %); a text: smaller, larger (13 to 52 pixels tall) |
+| Ctrl+plus, Ctrl+minus, Ctrl+0 | Zoom in, out (5 % to 1600 %), fit; Ctrl+wheel zooms at the pointer, the wheel scrolls (Shift: across) |
+| Text: typing | Letters go into the text (the tools' and colours' keys too); Backspace; Shift+Enter a new line; Enter puts it in; Esc drops it |
+| Eraser: arrows, Enter | Pick a mark (it is outlined), take it out |
 | Arrows | Pen: move the pen (drawing when it is down). A shape or the crop: move it (Ctrl: ten pixels at the user's scale). No shape yet: make one in the middle |
 | Shift+arrows, Alt+arrows | Move a shape's end (a box's bottom right), its start (top left) |
 | Enter | Pen: down, and up again (the line goes in). A shape: keep it. Crop: apply |
 | Delete | Remove the shape just drawn |
-| Esc | Let go of what is being drawn, then put the crop back, then close (asking when there are changes) |
+| Esc | Let go of what is being drawn (or typed), then put the crop back, then the eraser's pick, then close (asking when there are changes) |
 | Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+C, Ctrl+S, Ctrl+Shift+S, Ctrl+W | Copy (CF_DIB and PNG), save over the file, save as (PNG, or BMP by the name), close |
 | Tab | Through the buttons, then back to the picture; arrows move between buttons, Enter or Space uses one, Esc goes back to the picture |
@@ -212,7 +218,10 @@ larger scale), and the pointer's shape says what a drag there does.
 The window, its buttons, handles, swatches, the widths offered and the
 keyboard's steps grow with the user's scale (LogPixels). The picture is
 edited in its own pixels and shown at its size or smaller to fit (each
-pixel of the view the average of those it covers), never larger. On a
+pixel of the view the average of those it covers), never larger unless
+zoomed in (then its pixels show as squares, so a pen can be put on one).
+The zoom's steps and maths are `src/shell/zoom.rs`, shared with the
+picture viewer. On a
 narrow window the buttons drop their keys from the label, then show the
 tools by their letter; the names stay for the screen reader.
 
@@ -225,7 +234,5 @@ picture while it has changes, it stays and says so.
 
 ## Not yet
 
-- Text on the picture, an eraser, ovals, and zoom beyond "fit" in the
-  markup window.
 - Programs listening to the clipboard (WM_CLIPBOARDUPDATE) are not told
   when the shell puts a picture there: they see it when they next look.

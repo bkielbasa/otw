@@ -78,6 +78,7 @@ pub mod url_chooser;
 pub mod users;
 pub mod volume;
 pub mod wlan;
+pub mod zoom;
 
 use std::{
     cell::{Cell, RefCell},
