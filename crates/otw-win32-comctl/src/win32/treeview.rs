@@ -112,6 +112,13 @@ pub struct TreeView {
     selected: u32,
     /// The first visible row.
     top: usize,
+    /// The pixels of its rows left of its client area: its horizontal
+    /// scroll bar's position (#899).
+    left: i32,
+    /// Each label's width as last measured, with the font and the text
+    /// (hashed) it was measured for: the horizontal bar's range is the
+    /// widest row's, and a tree filled item by item measures each once.
+    widths: HashMap<u32, (u32, u64, i32)>,
     /// Normal and state image lists.
     normal_images: u32,
     state_images: u32,
@@ -389,7 +396,8 @@ fn lines_at_root(style: u32) -> bool {
 /// button's column (its lines, its button) is `indent` wide from there.
 fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     let root_offset = i32::from(lines_at_root(style));
-    let base = (depth + root_offset) * tree.indent;
+    // (Scrolled sideways, the rows start left of the client area, #899.)
+    let base = (depth + root_offset) * tree.indent - tree.left;
     let button = base - tree.indent;
     let mut x = base + 2;
     let state = x;
@@ -658,31 +666,86 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
     }
 }
 
-/// Show the vertical scroll bar while the rows overflow the window, and
-/// keep its range, page and position in step with the first visible row.
-/// As Wine's TREEVIEW_UpdateScrollBars, at once when the rows or the
-/// window change (an insert, a delete, an expand or collapse, an item's
-/// state, the row height, the font, the image lists, WM_SIZE), not at the
-/// next paint: GetClientRect right after filling a tree already leaves
-/// the bar out (#759).
+/// The tree's scroll bars are its window's own, kept in step with its
+/// rows at once when the rows or the window change (an insert, a delete,
+/// an expand or collapse, an item's state, the row height, the font, the
+/// image lists, WM_SIZE), not at the next paint: GetClientRect right
+/// after filling a tree already leaves the bars out (#759, as Wine's
+/// TREEVIEW_UpdateScrollBars).
+///
+/// As on Windows (#881, #899: Server 2022 and 2025, runs 50393678413 and
+/// 50468784227): WS_VSCROLL while the rows do not fit, counting rows;
+/// WS_HSCROLL while a row of those expanded into view, in sight or not,
+/// ends right of the client area, counting pixels from 0 to the widest
+/// row's end less one, a page the client's width. Each takes 17 pixels
+/// of the other's room, so one may bring the other. Neither bit is kept
+/// while it has no use, whatever the tree was made with. TVS_NOSCROLL:
+/// no bar; TVS_NOHSCROLL: no horizontal one, and the tree does not
+/// scroll sideways. Without the horizontal bar the tree is back at its
+/// left.
 fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    let total = with_tree(ctx, hwnd, |tree| rows(tree).len());
-    // (TVS_NOSCROLL: no bar, however many rows. And WS_HSCROLL the tree
-    // was made with goes, as WS_VSCROLL does while the rows fit: Windows
-    // keeps neither bit it has no use for, and OTW's tree does not
-    // scroll sideways. #881, run 50393678413.)
     const TVS_NOSCROLL: u32 = 0x2000;
-    let no_scroll = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & TVS_NOSCROLL != 0);
-    user::show_scroll_bar(ctx, memory, hwnd, 0, false);
-    user::show_scroll_bar(ctx, memory, hwnd, 1, !no_scroll && total > rows_that_fit(ctx, hwnd));
-    let visible = rows_that_fit(ctx, hwnd);
-    let top = with_tree(ctx, hwnd, |tree| {
-        tree.top = tree.top.min(total.saturating_sub(visible));
-        tree.top
+    const TVS_NOHSCROLL: u32 = 0x8000;
+    let Some((style, font_handle, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
+        // The room without either bar.
+        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        (w.style, w.font, w.width - l - r, w.height - t - b)
+    }) else {
+        return;
+    };
+    // The labels not yet measured in this font (with the tree let go:
+    // linking fonts reads the shared state).
+    let unmeasured: Vec<(u32, Vec<u16>)> = with_tree(ctx, hwnd, |tree| {
+        let known = |handle: u32, text: &[u16]| tree.widths.get(&handle).is_some_and(|kept| (kept.0, kept.1) == (font_handle, text_key(text)));
+        rows(tree).iter().map(|row| (row.0, &tree.items[&row.0].text)).filter(|(handle, text)| !known(*handle, text)).map(|(handle, text)| (handle, text.clone())).collect()
+    });
+    let font = ListFont::of(ctx, hwnd);
+    let measured: Vec<(u32, u64, i32)> = unmeasured.iter().map(|(handle, text)| (*handle, text_key(text), font.width(text))).collect();
+    let (total, widest) = with_tree(ctx, hwnd, |tree| {
+        for (handle, key, width) in measured {
+            tree.widths.insert(handle, (font_handle, key, width));
+        }
+        if tree.widths.len() > 2 * tree.items.len() + 16 {
+            let items = &tree.items;
+            tree.widths.retain(|handle, _| items.contains_key(handle));
+        }
+        let rows = rows(tree);
+        let widest = rows.iter().map(|&(handle, depth)| layout(tree, style, depth).3 + tree.left + tree.widths[&handle].2 + 4).max().unwrap_or(0);
+        (rows.len() as i32, widest)
+    });
+    let row = item_height(ctx, hwnd).max(1);
+    let fit = |height: i32| (height / row).max(1);
+    let bar = user::SCROLL_SIZE;
+    let (down, across) = (style & TVS_NOSCROLL == 0, style & (TVS_NOSCROLL | TVS_NOHSCROLL) == 0);
+    let mut horizontal = across && widest > width;
+    let mut vertical = down && total > fit(height - if horizontal { bar } else { 0 });
+    if vertical && !horizontal {
+        horizontal = across && widest > width - bar;
+        vertical = down && total > fit(height - if horizontal { bar } else { 0 });
+    }
+    user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
+    user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
+    let visible = fit(height - if horizontal { bar } else { 0 });
+    let client = width - if vertical { bar } else { 0 };
+    let (top, left) = with_tree(ctx, hwnd, |tree| {
+        tree.top = tree.top.min((total - visible).max(0) as usize);
+        tree.left = if horizontal { tree.left.clamp(0, (widest - client).max(0)) } else { 0 };
+        (tree.top as i32, tree.left)
     });
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        w.scroll[1] = (0, total.saturating_sub(1) as i32, top as i32, visible as u32);
+        w.scroll[1] = (0, (total - 1).max(0), top, visible as u32);
+        if horizontal {
+            w.scroll[0] = (0, widest - 1, left, client.max(0) as u32);
+        } else {
+            w.scroll[0].2 = 0;
+        }
     }
+}
+
+/// A label's text as a number, to tell whether its measured width is
+/// still its width (FNV-1a).
+fn text_key(text: &[u16]) -> u64 {
+    text.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &unit| (hash ^ u64::from(unit)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
 /// Scroll so that `top` is the first visible row.
@@ -1296,6 +1359,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_ENSUREVISIBLE
         0x1114 => {
             let visible = rows_that_fit(ctx, hwnd);
+            let style = style(ctx, hwnd);
             with_tree(ctx, hwnd, |tree| {
                 // Expand the parents.
                 let mut parent = tree.items.get(&lparam).map(|i| i.parent).unwrap_or(0);
@@ -1304,11 +1368,20 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     item.state |= TVIS_EXPANDED;
                     parent = item.parent;
                 }
-                if let Some(row) = rows(tree).iter().position(|r| r.0 == lparam) {
+                let rows = rows(tree);
+                if let Some(row) = rows.iter().position(|r| r.0 == lparam) {
                     if row < tree.top {
                         tree.top = row;
                     } else if row >= tree.top + visible {
                         tree.top = row + 1 - visible;
+                    }
+                    // A label that starts left of the client area comes
+                    // to its edge (#899: a row wider than the tree,
+                    // scrolled 30 or all the way right, is back at 0;
+                    // run 50468784227).
+                    let text = layout(tree, style, rows[row].1).3;
+                    if text < 0 {
+                        tree.left = (tree.left + text).max(0);
                     }
                 }
             });
@@ -1427,6 +1500,29 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 _ => top,
             };
             scroll_to(ctx, memory, hwnd, target);
+            0
+        }
+        // WM_HSCROLL (#899): pixels. A line is 5 of them and a page the
+        // client's width less a line (Windows: 5, then 129 from 5 with a
+        // client 129 wide); the thumb's place is the message's, as the
+        // vertical bar's is (a list view takes the bar's instead).
+        0x0114 => {
+            let (width, _) = client_size(ctx, hwnd);
+            with_tree(ctx, hwnd, |tree| {
+                let target = match wparam & 0xFFFF {
+                    0 => tree.left - 5,
+                    1 => tree.left + 5,
+                    2 => tree.left - (width - 5),
+                    3 => tree.left + (width - 5),
+                    4 | 5 => (wparam >> 16) as i32,
+                    6 => 0,
+                    7 => i32::MAX / 2,
+                    _ => tree.left,
+                };
+                tree.left = target.max(0);
+            });
+            sync_scroll(ctx, memory, hwnd);
+            invalidate(ctx, hwnd);
             0
         }
         // WM_MOUSEWHEEL: three rows a notch.
@@ -2708,6 +2804,186 @@ mod tests {
             program.insert(TVI_ROOT, TVI_LAST, "node", 0);
         }
         assert_eq!((state(&ctx).0, client_size(&ctx, 0x300)), (0, (146, 96)));
+    }
+
+    /// #899 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50468784227 of scripts/windows-oracle/wrap897.c): a tree view
+    /// with a row wider than its client area has its window's horizontal
+    /// scroll bar. 150 x 100 with WS_EX_CLIENTEDGE and 30 items, the
+    /// 21st's label ending at 288: the style is 50300000 with that row
+    /// far out of sight, the client 129 x 79 and SB_HORZ 0..287 page
+    /// 129. A line is 5 pixels and a page the client's width less 5; the
+    /// thumb goes where the message says (50, then 60); SB_RIGHT is 159,
+    /// the last page; scrolling down keeps the place across;
+    /// TVM_ENSUREVISIBLE of the wide row brings its label's start back
+    /// into the client area; the tree keeps its own place, whatever a
+    /// program's SetScrollInfo said (40, then SB_LINERIGHT: 5); wide
+    /// enough for the row, the bar goes and the tree is back at its
+    /// left. TVS_NOHSCROLL: no bar (WS_HSCROLL it was made with goes)
+    /// and no scrolling sideways; TVS_NOSCROLL: neither bar.
+    #[test]
+    fn a_tree_with_a_row_wider_than_it_scrolls_under_its_windows_own_horizontal_bar() {
+        const ORACLE: &str = include_str!("../../../otw-win32-core/src/win32/testdata/wrap897-windows.txt");
+        for line in [
+            "  as made: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 0\n",
+            "  as made: count 30, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..31), row 20's text (1) at 0 360 288 378\n",
+            "   WM_HSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 5, track pos 5\n",
+            "   WM_HSCROLL code 3, the message's position 0; the bar's pos 5, track pos 5; after it pos 129, track pos 129\n",
+            "   WM_HSCROLL code 5, the message's position 50; the bar's pos 129, track pos 129; after it pos 50, track pos 50\n",
+            "   WM_HSCROLL code 4, the message's position 60; the bar's pos 50, track pos 50; after it pos 60, track pos 60\n",
+            "  after SB_THUMBPOSITION 60: count 30, visible count 4, first visible is row 18, the root (1) at 0 -324 129 -306 (its text -60..-29), row 20's text (1) at -60 36 228 54\n",
+            "   WM_HSCROLL code 7, the message's position 0; the bar's pos 60, track pos 60; after it pos 159, track pos 159\n",
+            "   WM_HSCROLL code 1, the message's position 0; the bar's pos 159, track pos 159; after it pos 159, track pos 159\n",
+            "   WM_HSCROLL code 0, the message's position 0; the bar's pos 159, track pos 159; after it pos 154, track pos 154\n",
+            "   WM_HSCROLL code 2, the message's position 0; the bar's pos 154, track pos 154; after it pos 30, track pos 30\n",
+            "  scrolled up to row 0 (the wide item out of sight), the horizontal position kept?: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 30; SB_VERT 1: 0..29 page 4 pos 0\n",
+            "  scrolled right, then TVM_ENSUREVISIBLE of the wide item: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 17\n",
+            "  after SetScrollInfo(SB_HORZ, pos 40) by the program: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 40;",
+            "  then SB_LINERIGHT: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 5;",
+            "  400 x 100: style 50200000, client 379 x 96 at 2,2; SB_HORZ 1: 0..0 page 1 pos 0; SB_VERT 1: 0..29 page 5 pos 0\n",
+            "  150 x 100 again: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 0\n",
+            " TVS_NOHSCROLL, 3 wide items and 3 \"node\":\n  as made: style 50208000, client 129 x 96 at 2,2;",
+            " TVS_NOHSCROLL, made with WS_HSCROLL, 3 wide items and 3 \"node\":\n  as made: style 50208000, client 129 x 96 at 2,2;",
+            " TVS_NOSCROLL, 3 wide items and 3 \"node\":\n  as made: style 50002000, client 146 x 96 at 2,2;",
+            "  as made: style 50300007, client 129 x 79 at 2,2; SB_HORZ 1: 0..306 page 129 pos 0; SB_VERT 1: 0..5 page 4 pos 0\n",
+            "  as made: count 6, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 19..307), row 3's text (1) at 19 54 50 72\n",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        const WIDE: &str = "a label a good deal wider than the tree view that it is in, to scroll to and fro";
+        // A tree 150 wide and `height` high with WS_EX_CLIENTEDGE.
+        let sized = |ctx: &ApiContext, program: &mut Program, style: Option<u32>, (width, height): (i32, i32)| {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(0x300) {
+                (w.width, w.height, w.ex_style) = (width, height, user::WS_EX_CLIENTEDGE);
+                if let Some(style) = style {
+                    w.style = style;
+                }
+            }
+            program.send(0x0005, 0, 0);
+        };
+        let bars = |ctx: &ApiContext| ctx.shared.borrow().gui.window(0x300).unwrap().style & (user::WS_VSCROLL | user::WS_HSCROLL);
+        let bar = |ctx: &ApiContext, index: usize| ctx.shared.borrow().gui.window(0x300).unwrap().scroll[index];
+        let label = |program: &mut Program, item: u32| {
+            let rect = 0x1_6000;
+            program.write_ptr(rect, u64::from(item));
+            assert_eq!(program.send(0x1104, 1, rect), 1);
+            crate::win32::gdi::read_rect(program, rect).unwrap()
+        };
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        sized(&ctx, &mut program, Some(0), (150, 100));
+        let row = program.send(0x111C, 0, 0) as i32;
+        let mut items = Vec::new();
+        for index in 0..30 {
+            items.push(program.insert(TVI_ROOT, TVI_LAST, if index == 20 { WIDE } else { "node" }, 0));
+            // (Nothing wider than the tree yet: no horizontal bar.)
+            if index == 19 {
+                assert_eq!((bars(&ctx), client_size(&ctx, 0x300)), (user::WS_VSCROLL, (129, 96)));
+            }
+        }
+        let (root, wide) = (items[0], items[20]);
+        // The wide row, 20 rows down and out of sight, brings the bar,
+        // which takes a row's room.
+        let fit = 79 / row;
+        let start = label(&mut program, root).left;
+        let end = label(&mut program, wide).right;
+        assert!(end > 300 && fit < 20, "{end}, {fit}");
+        assert_eq!((bars(&ctx), client_size(&ctx, 0x300)), (user::WS_VSCROLL | user::WS_HSCROLL, (129, 79)));
+        assert_eq!((bar(&ctx, 0), bar(&ctx, 1)), ((0, end - 1, 0, 129), (0, 29, 0, fit as u32)));
+        let across = |ctx: &ApiContext, program: &mut Program| {
+            let (root, wide) = (label(program, root), label(program, wide));
+            assert_eq!((start - root.left, end - wide.right), (bar(ctx, 0).2, bar(ctx, 0).2), "the rows are as far left as the bar says");
+            bar(ctx, 0).2
+        };
+        program.send(0x0114, 1, 0);
+        assert_eq!(across(&ctx, &mut program), 5, "SB_LINERIGHT");
+        program.send(0x0114, 3, 0);
+        assert_eq!(across(&ctx, &mut program), 129, "SB_PAGERIGHT: the client's width less a line");
+        program.send(0x0114, 5 | 50 << 16, 0);
+        assert_eq!(across(&ctx, &mut program), 50, "SB_THUMBTRACK 50");
+        program.send(0x0114, 4 | 60 << 16, 0);
+        assert_eq!(across(&ctx, &mut program), 60, "SB_THUMBPOSITION 60");
+        program.send(0x0114, 7, 0);
+        assert_eq!(across(&ctx, &mut program), end - 129, "SB_RIGHT: the last page");
+        assert_eq!(label(&mut program, wide).right, 129, "the widest row ends at the client's edge");
+        program.send(0x0114, 1, 0);
+        assert_eq!(across(&ctx, &mut program), end - 129, "at the end");
+        program.send(0x0114, 0, 0);
+        assert_eq!(across(&ctx, &mut program), end - 129 - 5, "SB_LINELEFT");
+        program.send(0x0114, 2, 0);
+        assert_eq!(across(&ctx, &mut program), end - 129 - 5 - 124, "SB_PAGELEFT");
+        // Down and up: the place across stays.
+        let kept = across(&ctx, &mut program);
+        program.send(0x0115, 7, 0);
+        program.send(0x0115, 6, 0);
+        assert_eq!((across(&ctx, &mut program), bar(&ctx, 1).2), (kept, 0));
+        // The hit test goes by the rows where they are.
+        program.send(0x0114, 6, 0);
+        let hit = |program: &mut Program, x: i32, y: i32| {
+            let info = 0x1_7000;
+            program.write_u32(info, x as u32).unwrap();
+            program.write_u32(info + 4, y as u32).unwrap();
+            (program.send(0x1111, 0, info), program.read_u32(info + 8).unwrap())
+        };
+        assert_eq!(hit(&mut program, start + 5, row / 2), (root, 0x4), "TVHT_ONITEMLABEL");
+        program.send(0x0114, 5 | 100 << 16, 0);
+        assert_eq!(hit(&mut program, start + 5, row / 2), (root, 0x20), "TVHT_ONITEMRIGHT: the root's label is 100 to the left");
+        // TVM_ENSUREVISIBLE of the wide row: its label's start is back in
+        // the client area.
+        program.send(0x0114, 7, 0);
+        program.send(0x1114, 0, wide);
+        assert_eq!((label(&mut program, wide).left, across(&ctx, &mut program)), (0, start));
+        assert_eq!(bar(&ctx, 1).2, 21 - fit, "and the row is the last in sight");
+        // The tree's place is its own: a program's SetScrollInfo does
+        // not move it, and the next line starts from the tree's.
+        program.send(0x0114, 6, 0);
+        ctx.shared.borrow_mut().gui.window_mut(0x300).unwrap().scroll[0].2 = 40;
+        program.send(0x0114, 1, 0);
+        assert_eq!(across(&ctx, &mut program), 5);
+        // Wide enough: no bar, back at the left. Narrow again: the bar.
+        sized(&ctx, &mut program, None, (end + 30, 100));
+        assert_eq!((bars(&ctx), client_size(&ctx, 0x300), bar(&ctx, 0).2), (user::WS_VSCROLL, (end + 30 - 4 - 17, 96), 0));
+        assert_eq!(label(&mut program, root).left, start);
+        sized(&ctx, &mut program, None, (150, 100));
+        assert_eq!((bars(&ctx), bar(&ctx, 0)), (user::WS_VSCROLL | user::WS_HSCROLL, (0, end - 1, 0, 129)));
+        // Without the wide row: no bar.
+        program.send(0x0114, 1, 0);
+        program.send(0x1101, 0, wide);
+        assert_eq!((bars(&ctx), client_size(&ctx, 0x300), bar(&ctx, 0).2), (user::WS_VSCROLL, (129, 96), 0));
+        assert_eq!(label(&mut program, root).left, start);
+        // A wide row inside a collapsed item is no row: the bar comes
+        // when the item is expanded, and goes when it is collapsed.
+        let child = program.insert(root, TVI_LAST, WIDE, 0);
+        assert_eq!(bars(&ctx), user::WS_VSCROLL);
+        program.send(0x1102, 2, root);
+        assert_eq!((bars(&ctx), bar(&ctx, 0).1), (user::WS_VSCROLL | user::WS_HSCROLL, label(&mut program, child).right - 1));
+        program.send(0x1102, 1, root);
+        assert_eq!(bars(&ctx), user::WS_VSCROLL);
+        // TVS_NOHSCROLL (also made with WS_HSCROLL): no horizontal bar,
+        // and WM_HSCROLL moves nothing. TVS_NOSCROLL: no bar at all.
+        for (style, left) in [(0x8000, user::WS_VSCROLL), (0x8000 | user::WS_HSCROLL, user::WS_VSCROLL), (0x2000, 0)] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, 4);
+            sized(&ctx, &mut program, Some(style), (150, 100));
+            let first = program.insert(TVI_ROOT, TVI_LAST, WIDE, 0);
+            for _ in 1..30 {
+                program.insert(TVI_ROOT, TVI_LAST, "node", 0);
+            }
+            assert_eq!((bars(&ctx), client_size(&ctx, 0x300)), (left, (if left == 0 { 146 } else { 129 }, 96)), "style {style:#x}");
+            let before = label(&mut program, first);
+            program.send(0x0114, 1, 0);
+            program.send(0x0114, 5 | 50 << 16, 0);
+            assert_eq!((label(&mut program, first), bar(&ctx, 0).2), (before, 0), "style {style:#x}");
+        }
+        // With lines at the root the rows start an indent further right,
+        // and the bar counts to their end all the same.
+        let ctx = ApiContext::default();
+        let mut program = Program::new(&ctx, 4);
+        sized(&ctx, &mut program, Some(0x7), (150, 100));
+        let first = program.insert(TVI_ROOT, TVI_LAST, WIDE, 0);
+        let rect = label(&mut program, first);
+        assert_eq!((rect.left - start, rect.right - end), (19, 19), "an indent of 19");
+        assert_eq!((bars(&ctx), bar(&ctx, 0)), (user::WS_HSCROLL, (0, rect.right - 1, 0, 146)));
     }
 
     /// #759, as Wine's TREEVIEW_UpdateScrollBars: the vertical scroll bar
