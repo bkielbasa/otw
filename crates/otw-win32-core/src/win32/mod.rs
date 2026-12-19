@@ -639,6 +639,10 @@ pub struct GuestWindow {
     /// in WM_NCCALCSIZE, when not the standard frame: a program that draws
     /// its own title bar (Firefox) makes its client area cover the caption.
     pub nc_override: Option<(i32, i32, i32, i32)>,
+    /// Rows a control's own WM_NCCALCSIZE takes from the top of its
+    /// client area inside the standard frame: a toolbar's divider, 2
+    /// without CCS_NODIVIDER (#1027).
+    pub nc_extra_top: i32,
     pub props: Vec<(String, u32)>,
     /// The whole values of the properties a 64-bit program set that do not
     /// fit 32 bits (#283).

@@ -1,0 +1,482 @@
+nc1018: Windows 6.2.9200; comctl32 5; a WS_OVERLAPPEDWINDOW 420 x 340, client 404 x 301; SM_CXEDGE 2 SM_CXBORDER 1 SM_CXFRAME 4 SM_CXDLGFRAME 3 SM_CYCAPTION 23 SM_CXVSCROLL 17 SM_CYHSCROLL 17 SM_CXPADDEDBORDER 4
+divider (toolbars, three buttons "First" "Second" "Ab" not BTNS_AUTOSIZE)
+  toolbar, 0, standard images, labels: style 50000001
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,44 client 404 x 42 at 0,2; TB_GETBUTTONSIZE 46 x 38; button 0 0,2..46,40; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 22: 0 hilight 1 light 2 face
+   SetWindowPos 300 x 60
+    window 0,0..404,44 client 404 x 42 at 0,2; TB_GETBUTTONSIZE 46 x 38; button 0 0,2..46,40; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 22: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,42 client 404 x 42 at 0,0; TB_GETBUTTONSIZE 46 x 38; button 0 0,2..46,40; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 21: 0 hilight 1 light 2 face
+  toolbar, CCS_NODIVIDER, standard images, labels: style 50000041
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 13: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,42 client 404 x 42 at 0,0; TB_GETBUTTONSIZE 46 x 38; button 0 0,2..46,40; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 21: 0 hilight 1 light 2 face
+   SetWindowPos 300 x 60
+    window 0,0..404,42 client 404 x 42 at 0,0; TB_GETBUTTONSIZE 46 x 38; button 0 0,2..46,40; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 21: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,44 client 404 x 42 at 0,2; TB_GETBUTTONSIZE 46 x 38; button 0 0,2..46,40; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 22: 0 hilight 1 light 2 face
+  toolbar, TBSTYLE_FLAT, standard images, labels: style 50008801
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 14: 0 hilight 1 hilight 2 hilight
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,44 client 404 x 42 at 0,2; TB_GETBUTTONSIZE 46 x 38; button 0 0,0..46,38; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 22: 0 hilight 1 hilight 2 hilight
+   SetWindowPos 300 x 60
+    window 0,0..404,44 client 404 x 42 at 0,2; TB_GETBUTTONSIZE 46 x 38; button 0 0,0..46,38; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 22: 0 hilight 1 hilight 2 hilight
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,42 client 404 x 42 at 0,0; TB_GETBUTTONSIZE 46 x 38; button 0 0,0..46,38; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 hilight 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 21: 0 hilight 1 hilight 2 hilight
+  toolbar, TBSTYLE_FLAT | CCS_NODIVIDER, standard images, labels: style 50008841
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 hilight 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 13: 0 hilight 1 hilight 2 hilight
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,42 client 404 x 42 at 0,0; TB_GETBUTTONSIZE 46 x 38; button 0 0,0..46,38; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 hilight 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 21: 0 hilight 1 hilight 2 hilight
+   SetWindowPos 300 x 60
+    window 0,0..404,42 client 404 x 42 at 0,0; TB_GETBUTTONSIZE 46 x 38; button 0 0,0..46,38; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 hilight 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 21: 0 hilight 1 hilight 2 hilight
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,44 client 404 x 42 at 0,2; TB_GETBUTTONSIZE 46 x 38; button 0 0,0..46,38; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 22: 0 hilight 1 hilight 2 hilight
+  toolbar, 0, standard images: style 50000001
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 hilight 1 light 2 face
+   SetWindowPos 300 x 60
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 13: 0 hilight 1 light 2 face
+  toolbar, CCS_NODIVIDER, standard images: style 50000041
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 13: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 13: 0 hilight 1 light 2 face
+   SetWindowPos 300 x 60
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 13: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 hilight 1 light 2 face
+  toolbar, TBSTYLE_FLAT, standard images: style 50008801
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 14: 0 hilight 1 hilight 2 hilight
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 14: 0 hilight 1 hilight 2 hilight
+   SetWindowPos 300 x 60
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 14: 0 hilight 1 hilight 2 hilight
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 hilight 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 13: 0 hilight 1 hilight 2 hilight
+  toolbar, TBSTYLE_LIST, standard images, labels: style 50001001
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 27 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 66 x 22; button 0 0,2..66,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 hilight 1 light 2 face
+   SetWindowPos 300 x 60
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 66 x 22; button 0 0,2..66,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 14: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 66 x 22; button 0 0,2..66,24; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 13: 0 hilight 1 light 2 face
+  toolbar, TBSTYLE_LIST | TBSTYLE_FLAT, standard images, labels: style 50009801
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 27 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 14: 0 hilight 1 hilight 2 hilight
+   with three buttons, TB_AUTOSIZE
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 66 x 22; button 0 0,0..66,22; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 14: 0 hilight 1 hilight 2 hilight
+   SetWindowPos 300 x 60
+    window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 66 x 22; button 0 0,0..66,22; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 14: 0 hilight 1 hilight 2 hilight
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,0..404,26 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 66 x 22; button 0 0,0..66,22; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 hilight 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 13: 0 hilight 1 hilight 2 hilight
+  toolbar, WS_BORDER, standard images: style 50800001
+    window -1,-1..405,29 client 404 x 26 at 1,3; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 1 3 299 39
+    WM_NCCALCSIZE 0 0 300 1 -> 1 3 299 1
+    rows at x 385: 0 f3f3f3 1 shadow 2 hilight 3 face 4 face; last row 646464; left column at y 14: 0 363636 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window -1,-1..405,29 client 404 x 26 at 1,3; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 1 3 299 39
+    WM_NCCALCSIZE 0 0 300 1 -> 1 3 299 1
+    rows at x 385: 0 f3f3f3 1 shadow 2 hilight 3 face 4 face; last row 646464; left column at y 14: 0 363636 1 hilight 2 light
+   SetWindowPos 300 x 60
+    window -1,-1..405,29 client 404 x 26 at 1,3; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 1 3 299 39
+    WM_NCCALCSIZE 0 0 300 1 -> 1 3 299 1
+    rows at x 385: 0 f3f3f3 1 shadow 2 hilight 3 face 4 face; last row 646464; left column at y 14: 0 363636 1 hilight 2 light
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window -1,-1..405,27 client 404 x 26 at 1,1; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 1 1 299 39
+    WM_NCCALCSIZE 0 0 300 1 -> 1 1 299 1
+    rows at x 385: 0 f3f3f3 1 face 2 face 3 face 4 face; last row 646464; left column at y 13: 0 363636 1 hilight 2 light
+  toolbar, CCS_NOPARENTALIGN | CCS_NORESIZE, 300 x 40, standard images: style 5000000d
+    window 10,150..310,190 client 300 x 38 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 290: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 170: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 10,150..310,190 client 300 x 38 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 290: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 170: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 10,150..310,190 client 300 x 40 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 290: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 170: 0 hilight 1 light 2 face
+  toolbar, CCS_NOPARENTALIGN | CCS_NORESIZE | TBSTYLE_FLAT, 300 x 40, standard images: style 5000880d
+    window 10,150..310,190 client 300 x 38 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 290: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 170: 0 hilight 1 hilight 2 hilight
+   with three buttons, TB_AUTOSIZE
+    window 10,150..310,190 client 300 x 38 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 290: 0 shadow 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 170: 0 hilight 1 hilight 2 hilight
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 10,150..310,190 client 300 x 40 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 290: 0 hilight 1 hilight 2 hilight 3 hilight 4 hilight; last row hilight; left column at y 170: 0 hilight 1 hilight 2 hilight
+  toolbar, CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER, 300 x 40, standard images: style 5000004d
+    window 10,150..310,190 client 300 x 40 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 290: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 170: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 10,150..310,190 client 300 x 40 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 290: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 170: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 10,150..310,190 client 300 x 38 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 290: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 170: 0 hilight 1 light 2 face
+  toolbar, CCS_BOTTOM, standard images: style 50000003
+    window 0,273..404,301 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,0..0,0; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 287: 0 face 1 face 2 face
+   with three buttons, TB_AUTOSIZE
+    window 0,273..404,301 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 287: 0 hilight 1 light 2 face
+   SetWindowPos 300 x 60
+    window 0,273..404,301 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 2 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 2 300 1
+    rows at x 384: 0 shadow 1 hilight 2 face 3 face 4 face; last row face; left column at y 287: 0 hilight 1 light 2 face
+   CCS_NODIVIDER toggled (SWP_FRAMECHANGED)
+    window 0,275..404,301 client 404 x 26 at 0,0; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; WM_NCCALCSIZE 0 0 300 40 -> 0 0 300 40
+    WM_NCCALCSIZE 0 0 300 1 -> 0 0 300 1
+    rows at x 384: 0 face 1 face 2 face 3 face 4 face; last row face; left column at y 288: 0 hilight 1 light 2 face
+list (CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE, no labels)
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE one after another
+    made: TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE 0 x 0: TB_GETBUTTONSIZE 8 x 7
+    after TB_SETBITMAPSIZE 1 x 1: TB_GETBUTTONSIZE 8 x 7
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 15 x 14
+    after TB_SETBITMAPSIZE 16 x 15: TB_GETBUTTONSIZE 23 x 21
+    after TB_SETBITMAPSIZE 24 x 24: TB_GETBUTTONSIZE 31 x 30
+    after TB_SETBITMAPSIZE 40 x 20: TB_GETBUTTONSIZE 47 x 26
+    after TB_SETBITMAPSIZE 100 x 5: TB_GETBUTTONSIZE 107 x 11
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 16 x 16 alone
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 22
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 0 x 0 alone
+    after TB_SETBITMAPSIZE 0 x 0: TB_GETBUTTONSIZE 8 x 7
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 1 x 1 alone
+    after TB_SETBITMAPSIZE 1 x 1: TB_GETBUTTONSIZE 8 x 7
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 8 x 8 alone
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 15 x 14
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 16 x 15 alone
+    after TB_SETBITMAPSIZE 16 x 15: TB_GETBUTTONSIZE 23 x 21
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 24 x 24 alone
+    after TB_SETBITMAPSIZE 24 x 24: TB_GETBUTTONSIZE 31 x 30
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 40 x 20 alone
+    after TB_SETBITMAPSIZE 40 x 20: TB_GETBUTTONSIZE 47 x 26
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 100 x 5 alone
+    after TB_SETBITMAPSIZE 100 x 5: TB_GETBUTTONSIZE 107 x 11
+  TBSTYLE_LIST, TB_SETBITMAPSIZE one after another
+    made: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 0 x 0: TB_GETBUTTONSIZE 28 x 7
+    after TB_SETBITMAPSIZE 1 x 1: TB_GETBUTTONSIZE 28 x 7
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 20 x 14
+    after TB_SETBITMAPSIZE 16 x 15: TB_GETBUTTONSIZE 35 x 21
+    after TB_SETBITMAPSIZE 24 x 24: TB_GETBUTTONSIZE 51 x 30
+    after TB_SETBITMAPSIZE 40 x 20: TB_GETBUTTONSIZE 75 x 26
+    after TB_SETBITMAPSIZE 100 x 5: TB_GETBUTTONSIZE 151 x 11
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 16 x 16 alone
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 27 x 22
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 0 x 0 alone
+    after TB_SETBITMAPSIZE 0 x 0: TB_GETBUTTONSIZE 28 x 7
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 1 x 1 alone
+    after TB_SETBITMAPSIZE 1 x 1: TB_GETBUTTONSIZE 28 x 7
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 8 x 8 alone
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 35 x 14
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 16 x 15 alone
+    after TB_SETBITMAPSIZE 16 x 15: TB_GETBUTTONSIZE 43 x 21
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 24 x 24 alone
+    after TB_SETBITMAPSIZE 24 x 24: TB_GETBUTTONSIZE 51 x 30
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 40 x 20 alone
+    after TB_SETBITMAPSIZE 40 x 20: TB_GETBUTTONSIZE 67 x 26
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 100 x 5 alone
+    after TB_SETBITMAPSIZE 100 x 5: TB_GETBUTTONSIZE 127 x 11
+  TBSTYLE_LIST, WM_SETFONT DEFAULT_GUI_FONT
+    after WM_SETFONT: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST, WM_SETFONT Arial -30
+    after WM_SETFONT: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST, TB_SETPADDING 20 x 10
+    after TB_SETPADDING: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 60 x 20
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 50 x 30
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 50 x 30
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 50 x 30
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST, TB_SETBUTTONWIDTH 60..80
+    after TB_SETBUTTONWIDTH: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 43 x 22
+  TBSTYLE_LIST added by TB_SETSTYLE
+    made: TB_GETBUTTONSIZE 23 x 22
+    after TB_SETSTYLE: TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST added by SetWindowLong
+    after SetWindowLong: TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST taken off by TB_SETSTYLE
+    after TB_SETSTYLE: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 27 x 16
+  TBSTYLE_LIST | TBSTYLE_FLAT
+    made: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST, TBSTYLE_EX_MIXEDBUTTONS
+    after TB_SETEXTENDEDSTYLE: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST, TB_SETMAXTEXTROWS 0
+    after TB_SETMAXTEXTROWS: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST, the standard images, then sizes
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+  TBSTYLE_LIST, unlabelled buttons, then sizes
+    after the buttons: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+    button 1: 47,2..94,18
+  TBSTYLE_LIST, sizes, then unlabelled buttons with images
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+    after the standard images and buttons: TB_GETBUTTONSIZE 47 x 22
+  TBSTYLE_LIST, TB_ADDSTRING (no buttons), then sizes
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 21
+  TBSTYLE_LIST, sizes, then labelled buttons, then sizes
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+    after the buttons: TB_GETBUTTONSIZE 70 x 21
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 47 x 22
+list, round 2
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 20 x 10, WM_SETFONT, TB_SETMAXTEXTROWS 1, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 27 x 16
+    after WM_SETFONT: TB_GETBUTTONSIZE 27 x 16
+    after TB_SETMAXTEXTROWS 1: TB_GETBUTTONSIZE 27 x 16
+    after TB_SETBUTTONWIDTH 0..0: TB_GETBUTTONSIZE 27 x 16
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 22
+    after WM_SETFONT: TB_GETBUTTONSIZE 23 x 22
+    after labelled buttons: TB_GETBUTTONSIZE 44 x 36
+    button 1: 44,2..88,38
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 40 x 20, WM_SETFONT, TB_SETMAXTEXTROWS 1, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBITMAPSIZE 40 x 20: TB_GETBUTTONSIZE 47 x 26
+    after WM_SETFONT: TB_GETBUTTONSIZE 47 x 26
+    after TB_SETMAXTEXTROWS 1: TB_GETBUTTONSIZE 47 x 26
+    after TB_SETBUTTONWIDTH 0..0: TB_GETBUTTONSIZE 47 x 26
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 22
+    after WM_SETFONT: TB_GETBUTTONSIZE 23 x 22
+    after labelled buttons: TB_GETBUTTONSIZE 44 x 36
+    button 1: 44,2..88,38
+  not TBSTYLE_LIST, TB_SETBITMAPSIZE 8 x 8, WM_SETFONT, TB_SETMAXTEXTROWS 1, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 15 x 14
+    after WM_SETFONT: TB_GETBUTTONSIZE 15 x 14
+    after TB_SETMAXTEXTROWS 1: TB_GETBUTTONSIZE 15 x 14
+    after TB_SETBUTTONWIDTH 0..0: TB_GETBUTTONSIZE 15 x 14
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 22
+    after WM_SETFONT: TB_GETBUTTONSIZE 23 x 22
+    after labelled buttons: TB_GETBUTTONSIZE 44 x 36
+    button 1: 44,2..88,38
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 20 x 10, WM_SETFONT, TB_SETMAXTEXTROWS 1, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+    after WM_SETFONT: TB_GETBUTTONSIZE 51 x 16
+    after TB_SETMAXTEXTROWS 1: TB_GETBUTTONSIZE 51 x 16
+    after TB_SETBUTTONWIDTH 0..0: TB_GETBUTTONSIZE 51 x 16
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 47 x 22
+    after WM_SETFONT: TB_GETBUTTONSIZE 43 x 22
+    after labelled buttons: TB_GETBUTTONSIZE 64 x 22
+    button 1: 64,2..128,24
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 40 x 20, WM_SETFONT, TB_SETMAXTEXTROWS 1, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBITMAPSIZE 40 x 20: TB_GETBUTTONSIZE 67 x 26
+    after WM_SETFONT: TB_GETBUTTONSIZE 91 x 26
+    after TB_SETMAXTEXTROWS 1: TB_GETBUTTONSIZE 91 x 26
+    after TB_SETBUTTONWIDTH 0..0: TB_GETBUTTONSIZE 91 x 26
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 67 x 22
+    after WM_SETFONT: TB_GETBUTTONSIZE 43 x 22
+    after labelled buttons: TB_GETBUTTONSIZE 64 x 22
+    button 1: 64,2..128,24
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 8 x 8, WM_SETFONT, TB_SETMAXTEXTROWS 1, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 35 x 14
+    after WM_SETFONT: TB_GETBUTTONSIZE 27 x 14
+    after TB_SETMAXTEXTROWS 1: TB_GETBUTTONSIZE 27 x 14
+    after TB_SETBUTTONWIDTH 0..0: TB_GETBUTTONSIZE 27 x 14
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 35 x 22
+    after WM_SETFONT: TB_GETBUTTONSIZE 43 x 22
+    after labelled buttons: TB_GETBUTTONSIZE 64 x 22
+    button 1: 64,2..128,24
+  not TBSTYLE_LIST, labelled buttons, then TB_SETBITMAPSIZE 20 x 10, 8 x 8, 16 x 16, WM_SETFONT
+    after labelled buttons: TB_GETBUTTONSIZE 46 x 38
+    button 1: 46,2..92,40
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 27 x 32
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 15 x 30
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 38
+    button 1: 23,2..46,40
+    after WM_SETFONT: TB_GETBUTTONSIZE 44 x 36
+  not TBSTYLE_LIST, labelled buttons with the standard images, then TB_SETBITMAPSIZE 20 x 10, 8 x 8, 16 x 16, WM_SETFONT
+    after labelled buttons: TB_GETBUTTONSIZE 46 x 38
+    button 1: 46,2..92,40
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 27 x 32
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 15 x 30
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 23 x 38
+    button 1: 23,2..46,40
+    after WM_SETFONT: TB_GETBUTTONSIZE 44 x 36
+  TBSTYLE_LIST, labelled buttons, then TB_SETBITMAPSIZE 20 x 10, 8 x 8, 16 x 16, WM_SETFONT
+    after labelled buttons: TB_GETBUTTONSIZE 66 x 22
+    button 1: 66,2..132,24
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 21
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 39 x 21
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 35 x 22
+    button 1: 35,2..70,24
+    after WM_SETFONT: TB_GETBUTTONSIZE 64 x 22
+  TBSTYLE_LIST, labelled buttons with the standard images, then TB_SETBITMAPSIZE 20 x 10, 8 x 8, 16 x 16, WM_SETFONT
+    after labelled buttons: TB_GETBUTTONSIZE 66 x 22
+    button 1: 66,2..132,24
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 21
+    after TB_SETBITMAPSIZE 8 x 8: TB_GETBUTTONSIZE 39 x 21
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 35 x 22
+    button 1: 35,2..70,24
+    after WM_SETFONT: TB_GETBUTTONSIZE 64 x 22
+  TBSTYLE_LIST, unlabelled buttons with the standard images, then TB_SETBITMAPSIZE 20 x 10, WM_SETFONT
+    after the buttons: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+    after WM_SETFONT: TB_GETBUTTONSIZE 51 x 16
+  TBSTYLE_LIST, TB_SETBITMAPSIZE 20 x 10, TB_ADDSTRING, WM_SETFONT
+    after TB_SETBITMAPSIZE 20 x 10: TB_GETBUTTONSIZE 47 x 16
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 51 x 21
+    after WM_SETFONT: TB_GETBUTTONSIZE 51 x 19
+list, round 3 (TB_SETBUTTONSIZE, then a message that measures)
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 30 x 28, TB_SETMAXTEXTROWS 0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 30 x 28
+    after it: TB_GETBUTTONSIZE 23 x 22
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 30 x 28, WM_SETFONT
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 30 x 28
+    after it: TB_GETBUTTONSIZE 23 x 22
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 30 x 28, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 30 x 28
+    after it: TB_GETBUTTONSIZE 30 x 28
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 50 x 30, TB_SETMAXTEXTROWS 0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 50 x 30
+    after it: TB_GETBUTTONSIZE 23 x 22
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 50 x 30, WM_SETFONT
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 50 x 30
+    after it: TB_GETBUTTONSIZE 23 x 22
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 50 x 30, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 50 x 30
+    after it: TB_GETBUTTONSIZE 50 x 30
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 10 x 10, TB_SETMAXTEXTROWS 0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 23 x 22
+    after it: TB_GETBUTTONSIZE 23 x 22
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 10 x 10, WM_SETFONT
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 23 x 22
+    after it: TB_GETBUTTONSIZE 23 x 22
+  not TBSTYLE_LIST, TB_SETBUTTONSIZE 10 x 10, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 23 x 22
+    after it: TB_GETBUTTONSIZE 23 x 22
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 30 x 28, TB_SETMAXTEXTROWS 0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 30 x 28
+    after it: TB_GETBUTTONSIZE 43 x 22
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 30 x 28, WM_SETFONT
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 30 x 28
+    after it: TB_GETBUTTONSIZE 43 x 22
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 30 x 28, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 30 x 28
+    after it: TB_GETBUTTONSIZE 30 x 28
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 50 x 30, TB_SETMAXTEXTROWS 0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 50 x 30
+    after it: TB_GETBUTTONSIZE 43 x 22
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 50 x 30, WM_SETFONT
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 50 x 30
+    after it: TB_GETBUTTONSIZE 43 x 22
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 50 x 30, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 50 x 30
+    after it: TB_GETBUTTONSIZE 50 x 30
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 10 x 10, TB_SETMAXTEXTROWS 0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 23 x 22
+    after it: TB_GETBUTTONSIZE 43 x 22
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 10 x 10, WM_SETFONT
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 23 x 22
+    after it: TB_GETBUTTONSIZE 43 x 22
+  TBSTYLE_LIST, TB_SETBUTTONSIZE 10 x 10, TB_SETBUTTONWIDTH 0..0
+    after TB_SETBUTTONSIZE: TB_GETBUTTONSIZE 23 x 22
+    after it: TB_GETBUTTONSIZE 23 x 22
+  TBSTYLE_LIST, #730's steps
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBUTTONSIZE 30 x 28: TB_GETBUTTONSIZE 30 x 28
+    after two buttons: TB_GETBUTTONSIZE 30 x 28
+    after TB_SETMAXTEXTROWS 0: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETBITMAPSIZE 16 x 16: TB_GETBUTTONSIZE 43 x 22
+    after TB_SETIMAGELIST 0: TB_GETBUTTONSIZE 28 x 7
+    after a button: TB_GETBUTTONSIZE 28 x 7
+    button 0: 0,2..9,9

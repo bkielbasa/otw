@@ -360,7 +360,10 @@ pub fn standard_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
 /// (`nc_fit`).
 pub fn window_fit(window: &GuestWindow) -> NcFit {
     let rows = if has_menu_bar(window) { window.menu_rows * MENU_BUTTON } else { 0 };
-    nc_fit(scroll_style(window), window.ex_style, has_menu_bar(window), rows, window.width, window.height)
+    let mut fit = nc_fit(scroll_style(window), window.ex_style, has_menu_bar(window), rows, window.width, window.height);
+    // A control's own part inside (a toolbar's divider, #1027).
+    fit.insets.1 += window.nc_extra_top;
+    fit
 }
 
 /// A window's frame as DefWindowProc's WM_NCCALCSIZE fits it to a window

@@ -977,20 +977,34 @@ fn style_of(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0)
 }
 
-/// How far down the first row of buttons is: 2, a flat toolbar's 0
-/// under CCS_NODIVIDER (without it OTW keeps the divider's 2 pixels in
-/// the client area). Windows Server 2022 and 2025, comctl32 version 5
+/// How far down the client area the first row of buttons is: 2, a
+/// flat toolbar's 0. Windows Server 2022 and 2025, comctl32 version 5
 /// (#985; `scripts/windows-oracle/bars985.c`, run 50504366329, and
-/// tabs917.c, run 50482346371): a CCS_NODIVIDER toolbar's buttons are at
-/// 2, a TBSTYLE_FLAT one's at 0; without CCS_NODIVIDER the divider is
-/// non-client (a client 38 high in a window of 40) and the buttons at 2
-/// and 0 below it.
+/// tabs917.c, run 50482346371; #1027, nc1018.c, run 50516485587): a
+/// toolbar's buttons are at 2, a TBSTYLE_FLAT one's at 0; without
+/// CCS_NODIVIDER the divider is non-client (`sync_divider`), above.
 fn toolbar_top(ctx: &ApiContext, hwnd: u32) -> i32 {
     top_margin(style_of(ctx, hwnd))
 }
 
 fn top_margin(style: u32) -> i32 {
-    if style & CCS_NODIVIDER != 0 && style & TBSTYLE_FLAT != 0 { 0 } else { 2 }
+    if style & TBSTYLE_FLAT != 0 { 0 } else { 2 }
+}
+
+/// The divider a toolbar without CCS_NODIVIDER has: its WM_NCCALCSIZE
+/// takes 2 from the client area's top inside the frame, where it draws
+/// a line in COLOR_3DSHADOW over one in COLOR_3DHILIGHT (#1027; Windows
+/// Server 2022 and 2025, comctl32 versions 5 and 6, nc1018.c, run
+/// 50516485587: a toolbar 40 high has a client area of 38 starting 2
+/// down, a WS_BORDER one's 3 down).
+fn sync_divider(ctx: &ApiContext, hwnd: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(window) = shared.gui.window_mut(hwnd) else { return };
+    let top = if window.style & CCS_NODIVIDER == 0 { 2 } else { 0 };
+    if window.nc_extra_top != top {
+        window.nc_extra_top = top;
+        window.nc_dirty = true;
+    }
 }
 
 /// The font a toolbar, a status bar and a rebar have before WM_SETFONT
@@ -1048,9 +1062,14 @@ fn auto_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let m = metrics(ctx, hwnd);
         with_toolbar(ctx, hwnd, |toolbar| layout(toolbar, &m, width, top))
     };
+    // The rows and 4, flat or not, and the frame and divider round them
+    // (#1027: Windows' client areas are 26 and 42 for buttons 22 and 38
+    // high, with or without TBSTYLE_FLAT, nc1018.c, run 50516485587).
     let button_height = with_toolbar(ctx, hwnd, |t| t.button_size.1);
-    let bottom = rects.iter().map(|r| r.bottom).max().unwrap_or(toolbar_top(ctx, hwnd) + button_height);
-    let height = bottom + 2;
+    let top = toolbar_top(ctx, hwnd);
+    let bottom = rects.iter().map(|r| r.bottom).max().unwrap_or(top + button_height);
+    let (_, t, _, b) = ctx.shared.borrow().gui.window(hwnd).map(user::nc_insets).unwrap_or_default();
+    let height = bottom - top + 4 + t + b;
     user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, width, height, 0x4 | 0x10);
     invalidate(ctx, hwnd);
 }
@@ -1499,11 +1518,15 @@ fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let client = Rect::new(0, 0, width, height);
     erase_background(ctx, memory, hwnd, hdc, draw.as_ref());
     if divider {
+        // Above the client area (#1027).
         let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, hwnd, true, |p| {
-            p.hline(0, width, 0, sys_color(16));
-            p.hline(0, width, 1, sys_color(20));
-        });
+        let frame = shared.gui.window(hwnd).map(|w| (w.width, user::nc_insets(w))).filter(|(_, insets)| insets.1 >= 2);
+        if let Some((window_width, (l, t, r, _))) = frame {
+            user::with_painter(&mut shared, hwnd, false, |p| {
+                p.hline(l, window_width - r, t - 2, sys_color(16));
+                p.hline(l, window_width - r, t - 1, sys_color(20));
+            });
+        }
     }
     let base = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, client, None).0);
     if base & CDRF_SKIPDEFAULT == 0 {
@@ -1916,6 +1939,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // WM_NCCREATE (#780).
         user::WM_NCCREATE => {
             created_style(ctx, hwnd);
+            sync_divider(ctx, hwnd);
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         0x0001 => {
@@ -2284,6 +2308,13 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 window.style = (window.style & 0xFFFF_0000) | (lparam & 0xFFFF);
             }
+            sync_divider(ctx, hwnd);
+            invalidate(ctx, hwnd);
+            0
+        }
+        // WM_STYLECHANGED: CCS_NODIVIDER given or taken (#1027).
+        user::WM_STYLECHANGED => {
+            sync_divider(ctx, hwnd);
             invalidate(ctx, hwnd);
             0
         }
@@ -4784,7 +4815,7 @@ mod tests {
         assert_eq!(leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER | TBSTYLE_FLAT, none).0, Some((Rect::new(0, 0, 33, h), Rect::new(33, 0, 83, h))), "flat");
         let gui = |ctx: &ApiContext| font(ctx, "MS Shell Dlg", -11);
         assert_eq!(leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER, gui).0, Some((Rect::new(0, 2, 30, 21), Rect::new(30, 2, 78, 21))), "DEFAULT_GUI_FONT");
-        assert_eq!((top_margin(CCS_NODIVIDER), top_margin(CCS_NODIVIDER | TBSTYLE_FLAT), top_margin(0), top_margin(TBSTYLE_FLAT)), (2, 0, 2, 2));
+        assert_eq!((top_margin(CCS_NODIVIDER), top_margin(CCS_NODIVIDER | TBSTYLE_FLAT), top_margin(0), top_margin(TBSTYLE_FLAT)), (2, 0, 2, 0), "in the client area, the divider above it (#1027)");
     }
 
     /// #985: a status bar's own font is Segoe UI 9 too, and in it the bar
@@ -4904,19 +4935,15 @@ mod tests {
             let (head, items) = rest.split_once("; TB_GETITEMRECT").unwrap();
             let w = numbers(head);
             // 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 51 x 21; TB_GETPADDING 7,6
-            // Without CCS_NODIVIDER Windows' divider is non-client (a
-            // client 38 high) and OTW's in the client area: only the
-            // buttons' columns and heights are compared there.
-            let divider = style & CCS_NODIVIDER == 0;
+            // (Without CCS_NODIVIDER the divider is non-client, #1027.)
             let mut bad = Vec::new();
-            if !divider && client_height != w[5] { bad.push(format!("client {client_height} want {}", w[5])); }
+            if client_height != w[5] { bad.push(format!("client {client_height} want {}", w[5])); }
             if size != (w[6], w[7] + taller) { bad.push(format!("size {size:?} want {:?}", (w[6], w[7] + taller))); }
             let windows: Vec<Rect> = items.split_whitespace().map(|item| {
                 let n = numbers(item.split_once(':').unwrap().1);
                 Rect::new(n[0], n[1], n[2], n[3] + taller)
             }).collect();
-            let columns = |r: &[Rect]| r.iter().map(|r| (r.left, r.right, if divider { r.height() } else { r.top })).collect::<Vec<_>>();
-            if columns(&rects) != columns(&windows) || (!divider && rects != windows) { bad.push(format!("rects {rects:?} want {windows:?}")); }
+            if rects != windows { bad.push(format!("rects {rects:?} want {windows:?}")); }
             if !bad.is_empty() { failed.push(format!("{name}: {}", bad.join("; "))); }
             checked += 1;
         }
@@ -5014,6 +5041,97 @@ mod tests {
         }
         assert!(failed.is_empty(), "{}", failed.join("\n"));
         assert!(checked >= 30, "{checked}");
+    }
+
+    /// #1027: a toolbar's divider is outside its client area, replayed
+    /// from Windows Server 2025, comctl32 version 5
+    /// (`scripts/windows-oracle/nc1018.c`, run 50516485587, kept as
+    /// `testdata/nc1018-windows.txt`; Server 2022 the same): after
+    /// TB_AUTOSIZE a toolbar of three unlabelled buttons with the standard
+    /// images has a client area of its rows and 4, starting 2 down
+    /// without CCS_NODIVIDER (3 with WS_BORDER), its buttons 2 down in it
+    /// (a flat one's at its top); one of a size given keeps it, the
+    /// divider taken from its client area. (Where a parent-aligned
+    /// WS_BORDER or CCS_BOTTOM toolbar goes is not compared.)
+    #[test]
+    fn a_toolbars_divider_is_outside_its_client_area_as_on_windows() {
+        const ORACLE: &str = include_str!("testdata/nc1018-windows.txt");
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !(c.is_ascii_digit() || c == '-')).filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+        let mut lines = ORACLE.lines().skip_while(|l| !l.starts_with("divider")).skip(1).peekable();
+        let mut checked = 0;
+        let mut failed = Vec::new();
+        while let Some(name) = lines.next_if(|l| l.starts_with("  toolbar, ")).map(|l| l.trim_start_matches("  toolbar, ").split_once(": style").unwrap().0) {
+            let mut rows = Vec::new();
+            while let Some(line) = lines.next_if(|l| l.starts_with("   ")) {
+                rows.push(line);
+            }
+            if name.contains("labels") {
+                continue;
+            }
+            let sized = name.contains("CCS_NORESIZE");
+            let style = [("TBSTYLE_FLAT", TBSTYLE_FLAT), ("CCS_NODIVIDER", CCS_NODIVIDER), ("WS_BORDER", user::WS_BORDER), ("CCS_BOTTOM", 0x3)]
+                .iter()
+                .filter(|(n, _)| name.split(", ").next().unwrap().split(" | ").any(|p| p == *n))
+                .fold(if sized { CCS_NOPARENTALIGN | CCS_NORESIZE } else { 0 }, |s, (_, v)| s | v);
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+            let hwnd = 0x700;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x300, width: 404, height: 301, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent: 0x300, class: "ToolbarWindow32".into(), style: user::WS_CHILD | user::WS_VISIBLE | style, x: 10, y: 150, width: 300, height: 40, visible: true, ..Default::default() });
+            }
+            toolbar_proc(&ctx, &mut memory, hwnd, user::WM_NCCREATE, 0, 0);
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+            for (at, value) in [(0x2_6000, u32::MAX), (0x2_6004, u32::MAX), (0x2_6008, 0), (0x2_600C, 0)] {
+                memory.write_u32(at, value).unwrap();
+            }
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x413, 15, 0x2_6000);
+            add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, ""), (1, 2, 0, ""), (2, 3, 0, "")]);
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x421, 0, 0);
+            let at = rows.iter().position(|r| r.contains("TB_AUTOSIZE")).unwrap();
+            // window 0,0..404,28 client 404 x 26 at 0,2; TB_GETBUTTONSIZE 23 x 22; button 0 0,2..23,24; ...
+            let w = numbers(rows[at + 1].split_once("; WM_NCCALCSIZE").unwrap().0);
+            let window = ctx.shared.borrow().gui.window(hwnd).unwrap().clone();
+            let (l, t, r, b) = user::nc_insets(&window);
+            let button = item_rect(&ctx, &mut memory, hwnd, 0);
+            let placed = name.contains("WS_BORDER") || name.contains("CCS_BOTTOM");
+            // (A WS_BORDER toolbar is 2 wider on Windows, its border
+            // outside its parent.)
+            let ours = (if placed { w[4] } else { window.width - l - r }, window.height - t - b, l, t, button);
+            let want = (w[4], w[5], w[6], w[7], Rect::new(w[11], w[12], w[13], w[14]));
+            if ours != want {
+                failed.push(format!("{name}: client {ours:?}, Windows {want:?}"));
+            }
+            if !placed && (window.width, window.height) != (w[2] - w[0], w[3] - w[1]) {
+                failed.push(format!("{name}: window {} x {}, Windows {} x {}", window.width, window.height, w[2] - w[0], w[3] - w[1]));
+            }
+            checked += 1;
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+        assert!(checked >= 7, "{checked}");
+    }
+
+    /// #1027: the divider is drawn above the client area: a line in
+    /// COLOR_3DSHADOW, one in COLOR_3DHILIGHT, then the client area
+    /// (Windows' screen down a toolbar, nc1018.c, run 50516485587: rows
+    /// "0 shadow 1 hilight 2 face"); CCS_NODIVIDER taken away by
+    /// TB_SETSTYLE moves the client area down 2.
+    #[test]
+    fn a_toolbars_divider_is_drawn_above_its_client_area() {
+        let (ctx, mut program) = hot_toolbar(4, 0, &HOT_BUTTONS);
+        let before = program.rect_of(&ctx, 0);
+        let style = style_of(&ctx, TB_HWND);
+        program.send(&ctx, 0x438, 0, style & 0xFFFF & !CCS_NODIVIDER);
+        let window = ctx.shared.borrow().gui.window(TB_HWND).unwrap().clone();
+        assert_eq!(user::nc_insets(&window), (0, 2, 0, 0));
+        assert_eq!(client(&ctx, TB_HWND), (600, 38));
+        assert_eq!(program.rect_of(&ctx, 0), before, "the same place in the client area");
+        let s = program.paint(&ctx);
+        assert_eq!((pixel(&s, 590, 0), pixel(&s, 590, 1), pixel(&s, 590, 2)), (sys_color(16), sys_color(20), sys_color(15)));
+        program.send(&ctx, 0x438, 0, style & 0xFFFF);
+        let window = ctx.shared.borrow().gui.window(TB_HWND).unwrap().clone();
+        assert_eq!(user::nc_insets(&window), (0, 0, 0, 0), "CCS_NODIVIDER again");
     }
 
     /// #1008: where a status bar's last part ends, replayed from Windows
