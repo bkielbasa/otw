@@ -2129,11 +2129,41 @@ fn edit_set_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
     w.control.margins.unwrap_or((0, 0))
 }
 
-/// How far an edit control's formatting rectangle is from its client
-/// area's left and right edges: its border's inset and its margin.
-fn edit_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
+/// The width a single-line edit whose client area has never had one
+/// lays its formatting rectangle out to: Windows' WS_EX_CLIENTEDGE edit
+/// made 4 wide (client area 0) says EM_GETRECT's right is 80 less its
+/// inset and right margin, in every font (#1000, run 50504227192).
+const EDIT_EMPTY_FORMAT_WIDTH: i32 = 80;
+
+/// The left and right of an edit control's formatting rectangle
+/// (EM_GETRECT) in its client area: its border's inset and its margin
+/// in from each side. A single-line edit's, as Windows' (#1000, run
+/// 50504227192, `testdata/margin987-windows.txt`, all 43254 places): the
+/// margins only where the client area is wider than the two of them,
+/// else the client area inside the inset alone (DejaVu Sans at 11,
+/// margins 3 and 3: no border, 6 wide, 0 to 6; WS_BORDER 6 wide, 2 to
+/// 4, but 7 wide, 5 to 2, left past right); with an empty client area,
+/// the width it last had (`ControlState::format_width`; never one, 80).
+fn edit_rect_x(w: &crate::win32::GuestWindow) -> (i32, i32) {
     let (inset, (left, right)) = (edit_inset(w), edit_set_margins(w));
-    (inset + left, inset + right)
+    let width = client_size(w).0;
+    if w.style & 0x4 != 0 {
+        return (inset + left, width - inset - right);
+    }
+    let width = if width > 0 { width } else { w.control.format_width.unwrap_or(EDIT_EMPTY_FORMAT_WIDTH) };
+    if width - left - right <= 0 {
+        (inset, width - inset)
+    } else {
+        (inset + left, width - inset - right)
+    }
+}
+
+/// How far an edit control's formatting rectangle is from its client
+/// area's left and right edges: its border's inset and its margin
+/// (`edit_rect_x`).
+fn edit_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
+    let (left, right) = edit_rect_x(w);
+    (left, client_size(w).0 - right)
 }
 
 /// Where an edit control's text starts down its client area, the top of
@@ -3482,12 +3512,12 @@ fn edit_window_proc(
                     return 0;
                 };
                 let layout = EditLayout::of(&shared, w);
-                let (cw, ch) = client_size(w);
-                let (left, right) = edit_margins(w);
+                let ch = client_size(w).1;
+                let (left, right) = edit_rect_x(w);
                 // (A multiline one's ends with its last whole line; a
                 // single-line one's with its line, or the client area.)
                 let lines = if layout.multiline { ((ch - 2 * layout.y) / layout.font.height.max(1)).max(1) } else { 1 };
-                Rect::new(left, layout.y, cw - right, (layout.y + lines * layout.font.height).min((ch - layout.y).max(layout.y)))
+                Rect::new(left, layout.y, right, (layout.y + lines * layout.font.height).min((ch - layout.y).max(layout.y)))
             };
             if lparam != 0 {
                 let _ = gdi::write_rect(memory, lparam, rect);
@@ -3632,6 +3662,17 @@ fn edit_window_proc(
         WM_ENABLE => {
             redraw(ctx, hwnd);
             0
+        }
+        // (A client area that has a width is the one an empty one's
+        // formatting rectangle keeps, #1000.)
+        user::WM_SIZE => {
+            let width = (lparam & 0xFFFF) as i32;
+            if width > 0 {
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.format_width = Some(width);
+                }
+            }
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         crate::win32::kbdapi::WM_INPUTLANGCHANGE => {
             // (An ANSI control's text in the new input code page, #696.)
@@ -10346,6 +10387,62 @@ mod tests {
         }
         assert!(failures.is_empty(), "{} of {checked} differ:\n{}", failures.len(), failures.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
         assert_eq!(checked, 54 + 54 * 9 * 89);
+    }
+
+    /// #1000 (run 50504227192, `testdata/margin987-windows.txt`): EM_GETRECT's
+    /// left and right of Windows' single-line edits 2 to 90 wide with no
+    /// border, WS_BORDER and WS_EX_CLIENTEDGE in nine fonts at six sizes,
+    /// made at that width or made 300 wide and shrunk to it, given each
+    /// row's client area and margins: all 43254 places, the 1661 where
+    /// the margins do not fit the client area (the client area inside
+    /// the inset) or it is empty (the width it had, or 80) among them.
+    #[test]
+    fn a_narrow_edits_formatting_rectangle_is_windows() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let (mut checked, mut failures) = (0, Vec::new());
+        let mut hwnd = 0x400;
+        for line in include_str!("testdata/margin987-windows.txt").lines() {
+            let words: Vec<&str> = line.split('"').collect();
+            let Some((way, kind)) = words[0].split_once(' ') else { continue };
+            if !matches!(way, "set" | "use" | "shrunk") {
+                continue;
+            }
+            let (ex_style, border, edges) = match kind.trim() {
+                "plain" => (0, false, 0),
+                "border" => (0, true, 0),
+                _ => (0x200, false, 4),
+            };
+            let numbers: Vec<&str> = words[2].split_whitespace().collect();
+            for cell in numbers[2..].chunks(2) {
+                // W: C,L,R,ML,MR
+                let v: Vec<i32> = cell[1].split(',').map(|v| v.parse().unwrap()).collect();
+                hwnd += 4;
+                let made = if way == "shrunk" { 300 } else { v[0] + edges };
+                let mut window = crate::win32::GuestWindow { hwnd, class: "Edit".into(), style: 0x80, ex_style, width: made, height: 26, ..Default::default() };
+                window.control.border = border;
+                ctx.shared.borrow_mut().gui.windows.push(window);
+                let size = |memory: &mut Sparse, width: i32| {
+                    ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().width = width;
+                    let client = client_size(ctx.shared.borrow().gui.window(hwnd).unwrap()).0;
+                    edit_proc(&ctx, memory, hwnd, user::WM_SIZE, 0, make_long(client, 20));
+                };
+                size(&mut memory, made);
+                ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().control.margins = Some((v[3], v[4]));
+                size(&mut memory, v[0] + edges);
+                assert_eq!(client_size(ctx.shared.borrow().gui.window(hwnd).unwrap()).0, v[0], "{line}");
+                edit_proc(&ctx, &mut memory, hwnd, 0x00B2, 0, 0x5000);
+                let bytes = memory.read_bytes(0x5000, 16).unwrap();
+                let got = (i32::from_le_bytes(bytes[0..4].try_into().unwrap()), i32::from_le_bytes(bytes[8..12].try_into().unwrap()));
+                checked += 1;
+                if got != (v[1], v[2]) {
+                    failures.push(format!("{way} {kind} {} {} {}: Windows {:?}, OTW {got:?}", words[1], numbers[0], cell[0], (v[1], v[2])));
+                }
+                ctx.shared.borrow_mut().gui.windows.pop();
+            }
+        }
+        assert!(failures.is_empty(), "{} of {checked} differ:\n{}", failures.len(), failures.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+        assert_eq!(checked, 54 * 9 * 89);
     }
 
     /// #862 (run 50366315121): EM_SETMARGINS in the System font: one side

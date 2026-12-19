@@ -708,6 +708,10 @@ pub struct ControlState {
     /// EDIT: its left and right margins (EM_SETMARGINS, or a TrueType
     /// WM_SETFONT font's); None: none.
     pub margins: Option<(i32, i32)>,
+    /// EDIT: the client area's width at its last WM_SIZE that gave it
+    /// one; a single-line edit whose client area is empty keeps its
+    /// formatting rectangle that wide (#1000). None: never had one.
+    pub format_width: Option<i32>,
     /// EDIT: made with WS_BORDER (and no WS_EX_CLIENTEDGE), it dropped
     /// the style and draws the border itself, inside its client area
     /// (#862).
