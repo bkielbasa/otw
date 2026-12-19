@@ -312,7 +312,9 @@ cargo test -- --ignored       # also the tests that use the real CDN
 ```
 
 The crate has its own `[workspace]` so it is not part of the `otw-vm`
-package in the repository root.
+package in the repository root: `cargo test` at the root does not run its
+tests. `make test`, CI and the per-batch check run them with
+`scripts/test-app-center.sh` (the same `cargo test`, from anywhere).
 
 `tests/fixtures/` holds real files from the CDN (7-Zip's version list;
 manifests of 7-Zip, Notepad++, Rustup and Windows Terminal), a cut-down

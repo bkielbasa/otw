@@ -35,8 +35,11 @@ image:
 os:
 	ARCH='$(ARCH)' $(ROOT)scripts/run-os.sh
 
+# The App Center (apps/app-center) is a Cargo workspace of its own: its
+# tests run apart (#1026).
 test:
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))")
+	$(ROOT)scripts/test-app-center.sh
 
 # The pre-release check (#893): the eight whole-program tests that stayed
 # (Firefox starting, 64- and 32-bit, its installer, VLC playing, LibreOffice's installer, Notepad++, a .NET
