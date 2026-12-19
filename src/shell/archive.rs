@@ -193,7 +193,9 @@ impl Job {
             let name = item.last().cloned().unwrap_or_default();
             gather(volume, token, item, volume.host_path(item), name, &mut sources)?;
         }
-        let output_host = volume.host_path(&output).ok_or("The disk is write-protected.")?;
+        // (On a drive that shows a host folder: the drive's own file, not
+        // the host's through a link, #952.)
+        let output_host = volume.host_path_to_change(&output).filter(|host| crate::win32::crt::own_to_replace(host)).ok_or("The disk is write-protected.")?;
         let file = fs::File::create(&output_host).map_err(|e| format!("Cannot create {}: {e}", volume.guest_path(&output)))?;
         let total = sources.iter().map(|s| s.size).sum();
         Ok(Self {
@@ -237,7 +239,7 @@ impl Job {
         if let Some(why) = plan.iter().filter_map(|p| p.entry.filter(|_| !p.is_dir)).find_map(|i| archive.entries[i].unsupported()) {
             return Err(why);
         }
-        let dest_host = volume.host_path(&dest).ok_or("The disk is write-protected.")?;
+        let dest_host = volume.host_path_to_change(&dest).ok_or("The disk is write-protected.")?;
         let total = plan.iter().map(|p| p.size).sum();
         let skipped = if select.is_none() { listing.skipped.clone() } else { Vec::new() };
         Ok(Self {
@@ -381,6 +383,9 @@ impl Job {
         if denied(&self.volume, &self.token, op, &path) {
             return Err(format!("Access is denied.\n\nYou need an administrator's permission to change {}.", self.volume.guest_path(&path)));
         }
+        // (The folders on the way the drive's own, #952: what is made in
+        // them is not made in the host folder a drive shows.)
+        crate::win32::crt::own_before_change(&target, false);
         if item.is_dir {
             if target.exists() && !target.is_dir() {
                 return Err(format!("Cannot make the folder {}: a file with that name is there.", self.volume.guest_path(&path)));

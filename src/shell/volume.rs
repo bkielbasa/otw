@@ -250,7 +250,9 @@ impl Volume {
         }
     }
 
-    /// Resolve a path case-insensitively, like FAT, on the host.
+    /// Resolve a path case-insensitively, like FAT, on the host. To read:
+    /// what changes the path goes through [`host_path_to_change`]
+    /// (Self::host_path_to_change).
     pub fn host_path(&self, path: &[String]) -> Option<PathBuf> {
         let Self::Host(root) = self else {
             return None;
@@ -274,6 +276,19 @@ impl Volume {
                 None => host.push(component),
             }
         }
+        Some(host)
+    }
+
+    /// [`host_path`](Self::host_path) for a change of the path: on a drive
+    /// that only shows a host folder (#894) the folders on the way become
+    /// the drive's own first, so that what the shell writes, makes,
+    /// renames or deletes there changes the drive and not the host folder
+    /// behind its links (#952). A file itself stays a link: what writes
+    /// it whole asks [`own_to_replace`](crate::win32::crt::own_to_replace),
+    /// and deleting or renaming a link takes or moves the link only.
+    pub fn host_path_to_change(&self, path: &[String]) -> Option<PathBuf> {
+        let host = self.host_path(path)?;
+        crate::win32::crt::own_before_change(&host, false);
         Some(host)
     }
 
@@ -370,12 +385,15 @@ impl Volume {
     }
 
     pub fn write(&self, path: &[String], bytes: &[u8]) -> Result<(), String> {
-        let host = self.host_path(path).ok_or(READ_ONLY)?;
+        let host = self.host_path_to_change(path).ok_or(READ_ONLY)?;
+        if !crate::win32::crt::own_to_replace(&host) {
+            return Err(READ_ONLY.into());
+        }
         fs::write(host, bytes).map_err(|error| error.to_string())
     }
 
     pub fn create_dir(&self, path: &[String]) -> Result<(), String> {
-        let host = self.host_path(path).ok_or(READ_ONLY)?;
+        let host = self.host_path_to_change(path).ok_or(READ_ONLY)?;
         fs::create_dir_all(host).map_err(|error| error.to_string())
     }
 
@@ -384,7 +402,7 @@ impl Volume {
         if Self::is_root(path) {
             return Err("A drive cannot be renamed here.".into());
         }
-        let host = self.host_path(path).ok_or(READ_ONLY)?;
+        let host = self.host_path_to_change(path).ok_or(READ_ONLY)?;
         let new_name = validate_name(new_name)?;
         let (old_name, parent) = path
             .split_last()
@@ -395,7 +413,7 @@ impl Volume {
                 "Cannot rename {old_name}: A file with the name you specified already exists. Specify a different filename."
             ));
         }
-        fs::rename(&host, host.with_file_name(&new_name)).map_err(|error| error.to_string())?;
+        crate::win32::crt::move_host(&host, &host.with_file_name(&new_name)).map_err(|error| error.to_string())?;
         Ok(target)
     }
 
@@ -404,7 +422,8 @@ impl Volume {
         if Self::is_root(path) {
             return Err("The root folder cannot be deleted.".into());
         }
-        let host = self.host_path(path).ok_or(READ_ONLY)?;
+        let host = self.host_path_to_change(path).ok_or(READ_ONLY)?;
+        // (A link goes, not what it leads to: remove_dir_all follows none.)
         let result = if host.is_dir() {
             fs::remove_dir_all(&host)
         } else {
@@ -415,7 +434,7 @@ impl Volume {
 
     /// Copy a file or folder tree to `target`.
     pub fn copy(&self, from: &[String], target: &[String]) -> Result<(), String> {
-        let destination = self.host_path(target).ok_or(READ_ONLY)?;
+        let destination = self.host_path_to_change(target).ok_or(READ_ONLY)?;
         if target.len() > from.len()
             && target[..from.len()]
                 .iter()
@@ -430,7 +449,7 @@ impl Volume {
 
     /// Move a file or folder tree into another folder.
     pub fn move_to(&self, from: &[String], target: &[String]) -> Result<(), String> {
-        let destination = self.host_path(target).ok_or(READ_ONLY)?;
+        let destination = self.host_path_to_change(target).ok_or(READ_ONLY)?;
         if target.len() > from.len()
             && target[..from.len()]
                 .iter()
@@ -439,7 +458,8 @@ impl Volume {
         {
             return Err("The destination folder is a subfolder of the source folder.".into());
         }
-        fs::rename(self.host_path(from).unwrap_or_default(), destination)
+        // (Out of a drive that shows a host folder: copied out, #894.)
+        crate::win32::crt::move_host(&self.host_path_to_change(from).unwrap_or_default(), &destination)
             .map_err(|error| error.to_string())
     }
 
@@ -493,7 +513,11 @@ impl Volume {
     }
 }
 
+/// Copy `from` to `to`, a folder with all in it. Each target is the
+/// drive's own before it is written (#952): a folder of a drive that only
+/// shows a host folder, and a file there that is a link to the host's.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::win32::crt::own_before_change(to, false);
     if from.is_dir() {
         fs::create_dir_all(to)?;
         for entry in fs::read_dir(from)? {
@@ -502,6 +526,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
         }
         Ok(())
     } else {
+        if !crate::win32::crt::own_to_replace(to) {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, READ_ONLY));
+        }
         fs::copy(from, to).map(|_| ())
     }
 }
@@ -643,6 +670,69 @@ mod tests {
             }]
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// #952: on a drive that only shows a host folder (#894, a folder
+    /// of links), what the shell writes, makes, renames, copies, moves and
+    /// deletes changes the drive: the host folder keeps every byte and
+    /// name.
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_changes_a_shown_drive_and_not_the_host_folder() {
+        let (volume, _root) = temp_volume("shown-c");
+        let host = crate::win32::crt::TestDir::new("volume-shown-host");
+        let view = crate::win32::crt::TestDir::new("volume-shown-view");
+        fs::create_dir_all(host.join("Sub/Deep")).unwrap();
+        for (name, text) in [("a.txt", "host a"), ("Sub/b.txt", "host b"), ("Sub/c.txt", "host c"), ("Sub/Deep/d.txt", "host d")] {
+            fs::write(host.join(name), text).unwrap();
+        }
+        let before = |p: &str| fs::read_to_string(host.join(p)).unwrap();
+        crate::win32::crt::test_show_as_drive(b'D', &view, &host);
+        let d = |text: &str| -> VolPath { std::iter::once("D:".to_string()).chain(parse_path(text)).collect() };
+        // Written whole: a file a link showed, and a new one in a folder a
+        // link showed.
+        volume.write(&d(r"\a.txt"), b"mine").unwrap();
+        volume.write(&d(r"\Sub\new.txt"), b"new").unwrap();
+        assert_eq!(volume.read(&d(r"\a.txt")).unwrap(), b"mine");
+        assert_eq!(volume.read(&d(r"\Sub\new.txt")).unwrap(), b"new");
+        // Folders made, a file renamed, one deleted, in folders links show.
+        volume.create_dir(&d(r"\Sub\Deep\Made")).unwrap();
+        volume.rename(&d(r"\Sub\b.txt"), "renamed.txt").unwrap();
+        volume.delete(&d(r"\Sub\c.txt")).unwrap();
+        assert!(volume.exists(&d(r"\Sub\renamed.txt")) && !volume.exists(&d(r"\Sub\b.txt")) && !volume.exists(&d(r"\Sub\c.txt")));
+        // Copied over a file a link shows, into a folder a link shows.
+        volume.write(&parse_path(r"\x.txt"), b"from c").unwrap();
+        volume.copy(&parse_path(r"\x.txt"), &d(r"\Sub\Deep\d.txt")).unwrap();
+        assert_eq!(volume.read(&d(r"\Sub\Deep\d.txt")).unwrap(), b"from c");
+        // A tree copied over the folder: each folder and file of it.
+        fs::create_dir_all(_root.join("Tree/Deep")).unwrap();
+        fs::write(_root.join("Tree/Deep/d.txt"), b"tree d").unwrap();
+        volume.copy(&parse_path(r"\Tree"), &d(r"\Sub")).unwrap();
+        assert_eq!(volume.read(&d(r"\Sub\Deep\d.txt")).unwrap(), b"tree d");
+        // Moved in, and out (copied out: the host's file stays).
+        volume.move_to(&parse_path(r"\x.txt"), &d(r"\moved.txt")).unwrap();
+        volume.move_to(&d(r"\Sub\renamed.txt"), &parse_path(r"\out.txt")).unwrap();
+        assert_eq!(volume.read(&parse_path(r"\out.txt")).unwrap(), b"host b");
+        assert!(!volume.exists(&d(r"\Sub\renamed.txt")));
+        // The whole folder deleted.
+        volume.delete(&d(r"\Sub")).unwrap();
+        assert!(!volume.exists(&d(r"\Sub")));
+        // The host folder as it was.
+        assert_eq!((before("a.txt"), before("Sub/b.txt"), before("Sub/c.txt"), before("Sub/Deep/d.txt")), ("host a".into(), "host b".into(), "host c".into(), "host d".into()));
+        let mut names: Vec<String> = Vec::new();
+        fn walk(dir: &Path, names: &mut Vec<String>, base: &Path) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                names.push(path.strip_prefix(base).unwrap().to_string_lossy().into_owned());
+                if path.is_dir() {
+                    walk(&path, names, base);
+                }
+            }
+        }
+        walk(&host, &mut names, &host);
+        names.sort();
+        assert_eq!(names, ["Sub", "Sub/Deep", "Sub/Deep/d.txt", "Sub/b.txt", "Sub/c.txt", "a.txt"]);
+        crate::win32::crt::TEST_DRIVES.with(|d| d.borrow_mut().clear());
     }
 
     #[test]

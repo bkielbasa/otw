@@ -604,6 +604,28 @@ fn own_on_shown_drive(host: &std::path::Path, write: bool) {
     }
 }
 
+/// Before code that changes host paths itself (not a guest's file call:
+/// the desktop shell's copy, move, delete and unzip, #952) changes
+/// `host`: on a drive that only shows a host folder, the folders on the
+/// way become the drive's own, and the file too when it is a link and
+/// `write` (as [`own_on_shown_drive`]). Nothing elsewhere.
+pub fn own_before_change(host: &std::path::Path, write: bool) {
+    #[cfg(all(feature = "std", unix))]
+    own_on_shown_drive(host, write);
+    #[cfg(not(all(feature = "std", unix)))]
+    let _ = (host, write);
+}
+
+/// Before such code writes `host` whole (creates it, or replaces what is
+/// there): [`own_before_change`] for the folders on the way, and a file
+/// that is still a link to the host's becomes an empty file of the
+/// drive's own ([`replace_shown`]). False: it must not be written (a
+/// read-only file the drive only shows).
+pub fn own_to_replace(host: &std::path::Path) -> bool {
+    own_before_change(host, false);
+    replace_shown(host)
+}
+
 /// Copy a file with its time of last change.
 #[cfg(all(feature = "std", unix))]
 fn copy_with_time(from: &std::path::Path, to: &std::path::Path) -> ::std::io::Result<()> {
