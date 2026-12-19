@@ -3598,6 +3598,34 @@ static void props945(void) {
 /* #943: ScriptJustify with two diacritics before a KASHIDA, SEEN or
  * SEEN_M glyph, every class of the glyphs about them (each line in a
  * child process, see `flagged60`). */
+/* `sj945b` (from LINES945 on): every class of the glyph before the two
+ * diacritics and of the first diacritic, iDx 81, iMinKashida 1. */
+static int line945b(int k, int *c, int *a, int *dx, int *min) {
+    static const int cls[] = {0, 1, 2, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15}, d2_[] = {1, 2, 4}, k_[] = {8, 14, 15}, y_[] = {-1, 2, 7};
+    int i = k, n = 0;
+    int y = y_[i % 3];
+    i /= 3;
+    int kk = k_[i % 3];
+    i /= 3;
+    int d2 = d2_[i % 3];
+    i /= 3;
+    int d1 = cls[i % 13];
+    i /= 13;
+    int w = cls[i % 13];
+    c[n] = w, a[n++] = 13;
+    c[n] = d1 | 0x200, a[n++] = 5;
+    c[n] = d2 | 0x200, a[n++] = 6;
+    c[n] = kk, a[n++] = 12;
+    if (y >= 0)
+        c[n] = y, a[n++] = 9;
+    *dx = 81;
+    *min = 1;
+    return n;
+}
+
+#define LINES945B (13 * 13 * 3 * 3 * 3)
+#define LINES945 (4 * 5 * 3 * 3 * 4 * 2 * 2 * 3)
+
 static void line945(int k) {
     static const int w_[] = {2, 4, 7, 14}, d1_[] = {0, 2, 4, 7, 11}, d2_[] = {1, 2, 4}, k_[] = {8, 14, 15}, y_[] = {-1, 2, 4, 7}, p_[] = {-1, 7}, dx_[] = {16, 94}, min_[] = {0, 1, 7};
     int i = k;
@@ -3618,14 +3646,18 @@ static void line945(int k) {
     int w = w_[i % 4];
     int c[8], a[8], out[8], n = 0;
     SCRIPT_VISATTR va[8];
-    if (p >= 0)
-        c[n] = p, a[n++] = 11;
-    c[n] = w, a[n++] = 13;
-    c[n] = d1 | 0x200, a[n++] = 5;
-    c[n] = d2 | 0x200, a[n++] = 6;
-    c[n] = kk, a[n++] = 12;
-    if (y >= 0)
-        c[n] = y, a[n++] = 9;
+    if (k >= LINES945) {
+        n = line945b(k - LINES945, c, a, &dx, &min);
+    } else {
+        if (p >= 0)
+            c[n] = p, a[n++] = 11;
+        c[n] = w, a[n++] = 13;
+        c[n] = d1 | 0x200, a[n++] = 5;
+        c[n] = d2 | 0x200, a[n++] = 6;
+        c[n] = kk, a[n++] = 12;
+        if (y >= 0)
+            c[n] = y, a[n++] = 9;
+    }
     memset(va, 0, sizeof va);
     for (int g = 0; g < n; g++) {
         va[g].uJustification = c[g] & 15;
@@ -3648,8 +3680,6 @@ static void line945(int k) {
     fflush(stdout);
 }
 
-#define LINES945 (4 * 5 * 3 * 3 * 4 * 2 * 2 * 3)
-
 static void child945(int first, int count, const char *state) {
     for (int k = first; k < count; k++) {
         FILE *f = fopen(state, "w");
@@ -3662,9 +3692,9 @@ static void child945(int first, int count, const char *state) {
 }
 
 /* `flagged60` for `line945`. */
-static void flagged945(const char *self, const char *fonts) {
+static void flagged945(const char *self, const char *fonts, int first, int count) {
     const char *state = "sj945.state";
-    int hangs = 0, first = 0, count = LINES945;
+    int hangs = 0;
     DeleteFileA(state);
     while (first < count && hangs < 3000) {
         char command[2 * MAX_PATH + 64];
@@ -3771,7 +3801,26 @@ static void r945(const char *self, const char *fonts, const char *no_kashida, HF
     if (no_kashida)
         kashida945(no_kashida);
     SelectObject(dc, dejavu);
-    flagged945(self, fonts);
+    flagged945(self, fonts, 0, LINES945);
+}
+
+/* The round `r949` (#949): DejaVu Sans with a `rlig`, a `dlig` or no
+ * feature added to its Hebrew script and its family renamed (made by
+ * rlig949.py in the workflow), shaped as `fonts945` shapes the Windows
+ * fonts: argv[3..] are "FAMILY=PATH". */
+static void r949(int count, char **files) {
+    for (int k = 0; k < count; k++) {
+        char family[64];
+        const char *eq = strchr(files[k], '=');
+        if (!eq || eq - files[k] >= (int)sizeof family)
+            continue;
+        memcpy(family, files[k], eq - files[k]);
+        family[eq - files[k]] = 0;
+        printf("r949 %s AddFontResourceExA: %d\n", family, AddFontResourceExA(eq + 1, FR_PRIVATE, 0));
+        WCHAR face[64];
+        MultiByteToWideChar(CP_ACP, 0, family, -1, face, 64);
+        fonts945(face);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -3812,6 +3861,11 @@ int main(int argc, char **argv) {
                                                    {tahoma_hebrew, "Tahoma HEBREW_CHARSET"}, {tahoma_ansi, "Tahoma ANSI_CHARSET"}, {liberation, "Liberation Sans"}};
     (void)version;
     printf("GetVersion %08lx\n", GetVersion());
+    if (argc > 2 && !strcmp(argv[2], "r949")) {
+        r949(argc - 3, argv + 3);
+        flagged945(argv[0], argv[1], LINES945, LINES945 + LINES945B);
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "r945")) {
         r945(argv[0], argv[1], argc > 3 ? argv[3] : 0, dejavu, liberation, tahoma);
         return 0;
