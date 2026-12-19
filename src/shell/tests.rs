@@ -5764,11 +5764,17 @@ fn the_notice_opens_copies_and_saves_the_screenshot_as_png_or_bmp() {
     // Copy path: its path, as text, one click.
     f.shell.screenshot_action(notice::Action::CopyPath(guest.clone()));
     assert_eq!(launcher::clipboard_text().as_deref(), Some(guest.as_str()));
-    // Open: nothing opens .png files here, so its folder, with it chosen.
+    // Open: nothing else opens .png files here, so the shell's picture
+    // viewer (#616); its O opens the folder with it chosen.
     f.shell.screenshot_action(notice::Action::OpenFile(guest.clone()));
+    let viewer = f.shell.viewer().expect("the picture viewer");
+    assert_eq!(viewer.path(), guest);
+    assert_eq!(viewer.picture.as_ref().unwrap().pixels, frozen.image.pixels);
+    press(&mut f.shell, Key::Char('o'));
     assert_eq!(f.shell.explorer_path().as_deref(), Some("\\My Documents\\Screenshots"));
     let explorer = f.shell.explorer.as_ref().unwrap();
     assert_eq!(explorer.entries[explorer.selected.unwrap()].name, names[0]);
+    f.shell.close_viewer();
     // A file gone: said so.
     std::fs::remove_file(disk(&f, &format!("My Documents/Screenshots/{}", names[0]))).unwrap();
     f.shell.screenshot_action(notice::Action::CopyPicture(guest));
@@ -8317,4 +8323,124 @@ fn the_switcher_shows_the_windows_pictures_and_scrolls() {
     assert_eq!(first.top, layout.rect.top + 12);
     let shown: Vec<(u32, u32)> = f.shell.switcher.shown().iter().filter_map(|i| if let switcher::Entry::Window(pid, hwnd) = i.entry { Some((pid, hwnd)) } else { None }).collect();
     assert_eq!(f.shell.switcher_click(first.left + 4, first.top + 4, true), switcher::Click::Window(Some(shown[10])));
+}
+
+/// A picture file of `colour`, `w` by `h`, written as a PNG at `path`
+/// of drive C:.
+fn picture_file(f: &Fixture, path: &str, w: i32, h: i32, colour: u32) -> Surface {
+    let mut picture = Surface::new(w, h, 32);
+    picture.pixels.fill(colour);
+    let file = disk(f, path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let bytes = if path.ends_with(".bmp") { capture::bmp_file(&picture) } else { capture::png_file(&picture) };
+    std::fs::write(file, bytes).unwrap();
+    picture
+}
+
+#[test]
+fn a_picture_opens_in_the_viewer_which_goes_through_its_folder_copies_edits_and_deletes() {
+    // #616: a double click on a .png said there was no program for it.
+    let mut f = fixture("viewer");
+    let a = picture_file(&f, "My Documents/Pics/a.png", 40, 30, 0x112233);
+    let b = picture_file(&f, "My Documents/Pics/b.png", 20, 10, 0x445566);
+    std::fs::write(disk(&f, "My Documents/Pics/notes.txt"), b"x").unwrap();
+    // In the folder window: a double click on it.
+    f.shell.explore(parse_path("\\My Documents\\Pics"));
+    let at = f.shell.explorer.as_ref().unwrap().entries.iter().position(|e| e.name == "a.png").unwrap();
+    f.shell.explorer.as_mut().unwrap().selected = Some(at);
+    press(&mut f.shell, Key::Enter);
+    let viewer = f.shell.viewer().expect("the viewer");
+    let names: Vec<&str> = viewer.files.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["a.png", "b.png"]);
+    assert_eq!(viewer.picture.as_ref().unwrap().pixels, a.pixels);
+    assert!(f.shell.viewer_focused() && f.shell.has_focus() && f.shell.wants_keyboard());
+    assert!(f.shell.take_launch().is_none(), "no program started");
+    // The keyboard: on to the next picture.
+    press(&mut f.shell, Key::Right);
+    assert_eq!(f.shell.viewer().unwrap().picture.as_ref().unwrap().pixels, b.pixels);
+    assert!(f.shell.viewer_spoken().unwrap().starts_with("Pictures, b.png, 20 by 10 pixels"));
+    // Ctrl+C: the picture on the clipboard, as a screenshot is.
+    let before = capture::clipboard_sequence(&super::clipboard());
+    ctrl(&mut f.shell, 'c');
+    assert_ne!(capture::clipboard_sequence(&super::clipboard()), before, "put on the clipboard");
+    assert_eq!(f.shell.viewer().unwrap().message.as_deref(), Some("Copied to the clipboard."));
+    // E: the markup window on it, in front with the keyboard.
+    press(&mut f.shell, Key::Char('e'));
+    assert_eq!(f.shell.markup().unwrap().path, "C:\\My Documents\\Pics\\b.png");
+    assert!(f.shell.markup_focused() && !f.shell.viewer_focused());
+    f.shell.close_markup();
+    // A click on the viewer gives it the keyboard back.
+    let caption = f.shell.viewer().unwrap().caption_rect();
+    click(&mut f.shell, (caption.left + 40, caption.top + 10));
+    assert!(f.shell.viewer_focused());
+    // Delete: asked as the folder window asks, then to the Recycle Bin;
+    // the viewer goes on to what is left.
+    press(&mut f.shell, Key::Delete);
+    assert_eq!(f.shell.dialog_title(), Some("Delete File"));
+    press(&mut f.shell, Key::Enter);
+    assert!(!disk(&f, "My Documents/Pics/b.png").exists());
+    assert_eq!(f.shell.bin_items().len(), 1);
+    let viewer = f.shell.viewer().unwrap();
+    assert_eq!((viewer.files.len(), viewer.name()), (1, "a.png"));
+    assert_eq!(viewer.picture.as_ref().unwrap().pixels, a.pixels);
+    // The last one deleted: it closes.
+    press(&mut f.shell, Key::Delete);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.viewer().is_none() && !f.shell.viewer_focused());
+}
+
+#[test]
+fn a_program_registered_for_pictures_keeps_them_and_paint_keeps_bmp() {
+    let mut f = fixture("viewer-assoc");
+    picture_file(&f, "My Documents/a.png", 4, 4, 0);
+    picture_file(&f, "My Documents/c.bmp", 4, 4, 0);
+    // A fresh OTW: the viewer opens .png; Paint (in WIN.INI) has .bmp.
+    f.shell.open_path(parse_path("\\My Documents\\a.png"), 0);
+    assert!(f.shell.viewer().is_some());
+    f.shell.close_viewer();
+    f.shell.open_path(parse_path("\\My Documents\\c.bmp"), 0);
+    assert!(f.shell.viewer().is_none());
+    let launch = f.shell.take_launch().expect("Paint");
+    assert!(launch.path.eq_ignore_ascii_case("\\WINDOWS\\MSPAINT.EXE"), "{}", launch.path);
+    // IrfanView installed, registered for .png: it opens them now.
+    let program = "C:\\Program Files\\IrfanView\\i_view32.exe";
+    std::fs::create_dir_all(disk(&f, "Program Files/IrfanView")).unwrap();
+    std::fs::write(disk(&f, "Program Files/IrfanView/i_view32.exe"), b"MZ").unwrap();
+    crate::win32::registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.png", "", b"IrfanView.png");
+    crate::win32::registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\IrfanView.png\\shell\\open\\command", "", format!("\"{program}\" \"%1\"").as_bytes());
+    f.shell.open_path(parse_path("\\My Documents\\a.png"), 0);
+    assert!(f.shell.viewer().is_none());
+    let launch = f.shell.take_launch().expect("IrfanView");
+    assert_eq!(launch.path, "\\Program Files\\IrfanView\\i_view32.exe");
+    // Its program gone (uninstalled, the class left behind): the viewer
+    // again.
+    std::fs::remove_file(disk(&f, "Program Files/IrfanView/i_view32.exe")).unwrap();
+    f.shell.open_path(parse_path("\\My Documents\\a.png"), 0);
+    assert!(f.shell.viewer().is_some());
+}
+
+#[test]
+fn the_viewer_and_the_markup_window_take_the_wheel_over_programs_and_the_one_used_last_is_in_front() {
+    let mut f = fixture("viewer-front");
+    picture_file(&f, "My Documents/big.png", 3000, 2000, 0x808080);
+    f.shell.open_path(parse_path("\\My Documents\\big.png"), 0);
+    let room = f.shell.viewer().unwrap().room();
+    let (x, y) = center(room);
+    assert!(f.shell.top_window_at(x, y), "the desktop gives it the wheel");
+    let fit = f.shell.viewer().unwrap().percent();
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    assert!(f.shell.wheel(x, y, 1));
+    f.shell.set_modifiers(Mods::default());
+    assert_eq!(f.shell.viewer().unwrap().percent(), crate::shell::zoom::step(fit, true));
+    // Edit: the markup window, in front, takes the wheel and the keys.
+    press(&mut f.shell, Key::Char('e'));
+    let markup = f.shell.markup().unwrap().rect;
+    assert!(markup.contains(x, y));
+    f.shell.set_modifiers(Mods { ctrl: true, ..Mods::default() });
+    f.shell.wheel(x, y, 1);
+    f.shell.set_modifiers(Mods::default());
+    assert_ne!(f.shell.markup().unwrap().zoom, crate::shell::zoom::Zoom::Fit);
+    // Both are shown to Alt+Print Screen's window picking, front first.
+    let own = f.shell.own_windows();
+    assert!(own[0].title.ends_with("- Markup") && own[1].title == "big.png - Pictures", "{:?}", own.iter().map(|t| &t.title).collect::<Vec<_>>());
 }

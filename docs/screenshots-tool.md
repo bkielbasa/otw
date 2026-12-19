@@ -99,7 +99,7 @@ Every capture ends the same way:
   The legacy user's Pictures is My Documents.
 - **A notice** (#499) from "Screenshots", with the picture small under
   its text: a click opens the file (with the program for .png files;
-  with none, its folder with it chosen), **Edit** opens it in the markup
+  with none, the shell's picture viewer, below), **Edit** opens it in the markup
   window (below), **Copy** puts it on the
   clipboard again, **Copy path** puts its path there as text (for a bug
   report or a chat), **Save as...** asks for a path: a name ending in
@@ -232,7 +232,50 @@ Save as asks for a path as the notice's does; the window edits that file
 from then on. Only one markup window is open: asked to open another
 picture while it has changes, it stays and says so.
 
+## The picture viewer (#616)
+
+`src/shell/viewer.rs`: a small window of the shell that shows a PNG,
+BMP, JPEG or GIF (the first frame; what is transparent over white), with
+the decoders of otw-win32-core. A screenshot's notice and a double click
+(or Enter) in the folder window open it.
+
+- **Only where nothing else opens pictures.** The kinds are .png, .bmp,
+  .jpg, .jpeg, .jpe, .jfif and .gif. The viewer opens one when the user's
+  associations (the registry's classes and UserChoice, then `WIN.INI
+  [Extensions]`) name no program that is on the drive: once IrfanView or
+  any program registers .png, it opens them; Paint keeps .bmp where
+  Windows 95's Paint is installed; a program uninstalled with its class
+  left behind gives them back to the viewer. It is not a class in the
+  registry (Settings' Default apps does not list it): it is what opens
+  a picture when nothing does.
+- **Fit, never enlarged**, as Windows' Photos and Photo Viewer: as large
+  as the window allows up to 100 %. Ctrl+plus, Ctrl+minus, Ctrl+wheel
+  (at the pointer) and the buttons zoom; Ctrl+0 (and 1:1) shows its
+  pixels 1:1; F (and Fit) fits it again. Larger than the window, it
+  scrolls with the arrows, the wheel (Shift: across) or a drag.
+- **The folder in turn:** Left and Right (PageUp and PageDown always,
+  also when the arrows scroll; Home and End: the first and last; the
+  wheel when it fits) go through the folder's pictures in the folder
+  window's order, round from the last to the first, as Photo Viewer
+  does.
+- **Ctrl+C** copies it (CF_DIB and PNG, as a screenshot), **E** opens it
+  in the markup window, **O** opens its folder with it chosen,
+  **Delete** asks as the folder window asks and moves it to the Recycle
+  Bin; the next picture shows, and the viewer closes with the last.
+  Esc or Ctrl+W closes.
+- The line under it: its size in pixels, the file's size, where it is in
+  the folder, the zoom. Every button shows its key; Tab goes through
+  them and back to the picture; a screen reader hears the picture
+  ("Pictures, b.png, 20 by 10 pixels, 1.9 KB, picture 2 of 3 in its
+  folder, fitted, 100 %.") and the keys. At the user's scale.
+- Like the markup window it stays on top of the programs' windows; of
+  the two, the one used last is in front. The wheel over either is
+  theirs even where a program's window is under it.
+
 ## Not yet
 
+- The picture viewer is not offered to programs: a program's
+  ShellExecute of a .png nothing is registered for still fails with
+  SE_ERR_NOASSOC.
 - Programs listening to the clipboard (WM_CLIPBOARDUPDATE) are not told
   when the shell puts a picture there: they see it when they next look.

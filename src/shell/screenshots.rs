@@ -221,17 +221,21 @@ impl Shell {
 
     /// The shell's own windows shown (Task Manager, Settings, the folder
     /// window), the one in front first.
-    fn own_windows(&self) -> Vec<capture::Target> {
+    pub(super) fn own_windows(&self) -> Vec<capture::Target> {
         let mut out = Vec::new();
         // (On top of the others, the one in use first.)
         let markup = self.screenshots.markup.as_ref().map(|e| capture::Target { rect: e.rect, title: e.title() });
         let task_manager = self.taskmgr.as_ref().map(|w| capture::Target { rect: w.rect, title: "Task Manager".into() });
-        if self.screenshots.markup_focus || !self.taskmgr_focus {
-            out.extend(markup);
+        let viewer = self.viewer.window.as_ref().map(|v| capture::Target { rect: v.rect, title: v.title() });
+        let (front, back) = if self.viewer.over_markup { (viewer, markup) } else { (markup, viewer) };
+        if self.screenshots.markup_focus || self.viewer.focus || !self.taskmgr_focus {
+            out.extend(front);
+            out.extend(back);
             out.extend(task_manager);
         } else {
             out.extend(task_manager);
-            out.extend(markup);
+            out.extend(front);
+            out.extend(back);
         }
         let settings = self.settings.as_ref().map(|w| capture::Target { rect: w.rect, title: "Settings".into() });
         let explorer = self.explorer.as_ref().filter(|e| !e.minimized).map(|e| capture::Target { rect: e.rect, title: self.volume.as_ref().map_or_else(|| "Explorer".into(), |v| v.title(&e.path)) });
@@ -466,7 +470,9 @@ impl Shell {
         match action {
             Action::OpenFile(_) => {
                 let ext = super::volume::extension(&name);
-                if self.association(&path).is_some() || super::setup::association(&volume, &ext).is_some() {
+                // The program for its kind, else the shell's picture
+                // viewer (#616).
+                if self.association(&path).is_some() || super::setup::association(&volume, &ext).is_some() || self.viewer_opens(&path) {
                     self.open_path(path, 0);
                 } else {
                     // Nothing opens pictures: the folder, with it chosen.
@@ -588,6 +594,8 @@ impl Shell {
         self.commit_rename();
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = true;
+        self.viewer.focus = false;
+        self.viewer.over_markup = false;
         if let Some(open) = &mut self.screenshots.markup {
             if open.path.eq_ignore_ascii_case(guest) || open.doc.dirty() {
                 if !open.path.eq_ignore_ascii_case(guest) {
@@ -710,6 +718,8 @@ impl Shell {
             return None;
         }
         self.screenshots.markup_focus = true;
+        self.viewer.focus = false;
+        self.viewer.over_markup = false;
         self.taskmgr_focus = false;
         self.commit_rename();
         let editor = self.screenshots.markup.as_mut()?;
@@ -740,6 +750,13 @@ impl Shell {
     pub(super) fn markup_cursor(&self, x: i32, y: i32) -> Option<Shape> {
         let editor = self.screenshots.markup.as_ref()?;
         (editor.dragging() || editor.rect.contains(x, y)).then(|| editor.cursor(x, y))
+    }
+
+    /// The wheel over the markup window (its zoom and scroll, #631).
+    pub(super) fn markup_wheel(&mut self, x: i32, y: i32, lines: i32, mods: Mods) -> bool {
+        let Some(editor) = self.screenshots.markup.as_mut() else { return false };
+        let outcome = editor.wheel(x, y, lines, mods);
+        self.markup_outcome(outcome)
     }
 
     /// A key while the markup window has the keyboard.

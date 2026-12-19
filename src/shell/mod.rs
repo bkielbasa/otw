@@ -76,6 +76,7 @@ pub mod tray_bridge;
 pub mod updates;
 pub mod url_chooser;
 pub mod users;
+pub mod viewer;
 pub mod volume;
 pub mod wlan;
 pub mod zoom;
@@ -699,6 +700,8 @@ pub struct Shell {
     launcher: launcher::State,
     /// Screenshots (#504): the countdown, the overlay, the last region.
     screenshots: screenshots::State,
+    /// The picture viewer (#616), on top of the other windows.
+    viewer: viewer::State,
     /// Clipboard history (Win+V): what was copied, its panel (#503).
     cliphist: clip_history::State,
     /// Keyboard layouts: the user's, the one on, switching (#505).
@@ -962,6 +965,7 @@ impl Shell {
             search_index: RefCell::new(None),
             launcher: launcher::State::default(),
             screenshots: screenshots::State::default(),
+            viewer: viewer::State::default(),
             cliphist: clip_history::State::default(),
             layouts: layouts::State::default(),
             switcher: switcher::State::default(),
@@ -1260,6 +1264,7 @@ impl Shell {
         // #571): the next session starts without them.
         self.close_task_manager();
         self.close_markup();
+        self.close_viewer();
         self.closing.clear();
         self.waited.clear();
         self.cancel_job();
@@ -1421,12 +1426,14 @@ impl Shell {
         self.focus = Focus::Program;
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
+        self.viewer.focus = false;
     }
 
     /// The Settings window is the one in use: in front, with the keyboard.
     pub(super) fn focus_settings(&mut self) {
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
+        self.viewer.focus = false;
         self.focus = Focus::Settings;
         self.settings_over_explorer = true;
     }
@@ -1435,6 +1442,7 @@ impl Shell {
     fn focus_explorer(&mut self) {
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
+        self.viewer.focus = false;
         self.focus = Focus::Explorer;
         self.settings_over_explorer = false;
     }
@@ -1512,14 +1520,14 @@ impl Shell {
     /// gets the keyboard back when the capture ends, as after the launcher
     /// and clipboard history.
     pub fn has_focus(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused()
+        self.secure_shown() || self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
     }
 
     /// Whether the shell has the keyboard only for a dialog over the
     /// program in use: when it closes, that program's window is activated
     /// again (#654, `activation`).
     pub fn dialog_over_program(&self) -> bool {
-        self.dialog.is_some() && self.focus == Focus::Program && !self.secure_shown() && !self.taskmgr_focus && !self.markup_focused()
+        self.dialog.is_some() && self.focus == Focus::Program && !self.secure_shown() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused()
     }
 
     pub fn foreground_explorer(&self) -> bool {
@@ -1535,7 +1543,7 @@ impl Shell {
     pub fn wants_keyboard(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.clip_open() || self.overflow_open()
             // The screenshot overlay, coming or up; the markup window.
-            || self.capture_has_keyboard() || self.markup_focused()
+            || self.capture_has_keyboard() || self.markup_focused() || self.viewer_focused()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()
@@ -2193,6 +2201,8 @@ impl Shell {
                 self.start_program(parse_path("\\WINDOWS\\SYSTEM\\msiexec.exe"), format!("/i \"{document}\""));
             }
             "COM" | "PIF" => self.message(&name, &format!("{name} is an MS-DOS program; this VM runs 32-bit Windows programs.")),
+            // A picture nothing else opens: the shell's viewer (#616).
+            _ if self.viewer_opens(&path) => self.open_picture(path),
             // The user's associations (the registry, WIN.INI).
             _ if self.association(&path).is_some() => {
                 let (program, arguments) = self.association(&path).expect("there");
@@ -2705,6 +2715,16 @@ impl Shell {
             self.dialog = Some(self.make_dialog(title, &text, DialogKind::Confirm(confirmed)));
             return;
         }
+        self.ask_delete_file(first, forever);
+    }
+
+    /// Ask before deleting `first` (to the Recycle Bin unless `forever`
+    /// or it cannot go there), as the folder window asks.
+    fn ask_delete_file(&mut self, first: VolPath, forever: bool) {
+        if !self.writable() {
+            return;
+        }
+        let to_bin = !forever && self.goes_to_bin(&first);
         let name = first.last().cloned().unwrap_or_default();
         let folder = self.volume.as_ref().is_some_and(|v| v.is_dir(&first));
         let (title, text) = match (folder, to_bin) {
@@ -4142,9 +4162,18 @@ impl Shell {
         if let Some(outcome) = self.overflow_down(x, y, button) {
             return outcome;
         }
-        // The markup window (#615) and Task Manager are on top of the
-        // other windows.
+        // The picture viewer (#616), the markup window (#615) and Task
+        // Manager are on top of the other windows (the one used last in
+        // front).
+        if self.viewer.over_markup {
+            if let Some(outcome) = self.viewer_down(x, y, button == Button::Left) {
+                return outcome;
+            }
+        }
         if let Some(outcome) = self.markup_down(x, y, button == Button::Left) {
+            return outcome;
+        }
+        if let Some(outcome) = self.viewer_down(x, y, button == Button::Left) {
             return outcome;
         }
         if let Some(outcome) = self.task_manager_down(x, y, button) {
@@ -4369,6 +4398,10 @@ impl Shell {
             self.captured = false;
             return outcome;
         }
+        if let Some(outcome) = self.viewer_up(x, y) {
+            self.captured = false;
+            return outcome;
+        }
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
@@ -4502,7 +4535,15 @@ impl Shell {
         if let Some(shape) = self.capture_cursor(x, y) {
             return Some(shape);
         }
-        if let Some(shape) = self.markup_cursor(x, y).filter(|_| self.dialog.is_none() && !self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y))) {
+        let free = self.dialog.is_none() && !self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y));
+        let viewer = self.viewer_cursor(x, y).filter(|_| free);
+        if let Some(shape) = viewer.filter(|_| self.viewer.over_markup) {
+            return Some(shape);
+        }
+        if let Some(shape) = self.markup_cursor(x, y).filter(|_| free) {
+            return Some(shape);
+        }
+        if let Some(shape) = viewer {
             return Some(shape);
         }
         if let Some(resize) = &self.resize {
@@ -4541,7 +4582,12 @@ impl Shell {
             return changed;
         }
         let over_free = self.dialog.is_none() && self.menu.is_none() && !self.launcher_open();
-        if let Some(changed) = self.markup_move(x, y, over_free) {
+        let viewer_free = over_free && !(self.screenshots.markup.as_ref().is_some_and(|e| e.rect.contains(x, y)) && !self.viewer.over_markup);
+        let markup_free = over_free && !(self.viewer.window.as_ref().is_some_and(|v| v.rect.contains(x, y)) && self.viewer.over_markup);
+        if let Some(changed) = self.viewer_move(x, y, viewer_free) {
+            return changed;
+        }
+        if let Some(changed) = self.markup_move(x, y, markup_free) {
             return changed;
         }
         if self.launcher_open() {
@@ -4631,6 +4677,12 @@ impl Shell {
         if self.launcher_wheel(lines) || self.clip_wheel(lines) {
             return true;
         }
+        // The picture viewer and the markup window: their zoom (#616, #631).
+        if self.dialog.is_none() && self.menu.is_none() {
+            if let Some(changed) = self.top_window_wheel(x, y, lines) {
+                return changed;
+            }
+        }
         if self.speaker_wheel(x, y, lines) {
             return true;
         }
@@ -4702,7 +4754,8 @@ impl Shell {
         match (dialog.kind, choice) {
             (DialogKind::Confirm(Confirmed::Delete(path)), DialogButton::Yes) => {
                 self.bin.last.clear();
-                self.delete_confirmed(path)
+                self.delete_confirmed(path);
+                self.viewer_sync();
             }
             (DialogKind::Confirm(Confirmed::DeleteForever(paths)), DialogButton::Yes) => {
                 for path in paths {
@@ -4711,6 +4764,7 @@ impl Shell {
                         break;
                     }
                 }
+                self.viewer_sync();
             }
             (DialogKind::Confirm(Confirmed::ShutDown), DialogButton::Yes) => self.quit = true,
             (DialogKind::Confirm(Confirmed::Restart), DialogButton::Yes) => self.restart = true,
@@ -4976,6 +5030,9 @@ impl Shell {
             self.menu_outcome(outcome);
             return true;
         }
+        if self.viewer_focused() {
+            return self.viewer_key(key, mods);
+        }
         if self.markup_focused() {
             return self.markup_key(key, mods);
         }
@@ -5193,7 +5250,13 @@ impl Shell {
                 if let Some(window) = &self.taskmgr {
                     window.paint(&mut p, self.taskmgr_focus);
                 }
-                self.paint_markup(&mut p);
+                if self.viewer.over_markup {
+                    self.paint_markup(&mut p);
+                    self.paint_viewer(&mut p);
+                } else {
+                    self.paint_viewer(&mut p);
+                    self.paint_markup(&mut p);
+                }
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
                 self.paint_panel(&mut p);

@@ -1977,7 +1977,9 @@ impl Desktop {
             // the next window.)
             if self.shell.switcher_drawn() {
                 changed |= !horizontal && self.shell.wheel(x, y, notches);
-            } else if !self.shell_owns_screen() && self.over_program(x, y) {
+            } else if !self.shell_owns_screen() && self.over_program(x, y) && !self.shell.top_window_at(x, y) {
+                // (The shell's windows on top of the programs', the
+                // picture viewer and the markup window, take it there.)
                 self.to_program(RawInput::Wheel { x, y, delta: notches * WHEEL_DELTA, horizontal });
             } else if !horizontal {
                 changed |= self.shell.wheel(x, y, notches);
