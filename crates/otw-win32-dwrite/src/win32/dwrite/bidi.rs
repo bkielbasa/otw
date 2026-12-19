@@ -357,6 +357,8 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     let (mut overflow_isolates, mut overflow_embeddings, mut valid_isolates) = (0usize, 0usize, 0usize);
     // The embedding and override codes that start a level.
     let mut opened = vec![false; n];
+    // The level each of them was opened from.
+    let mut parent = vec![base; n];
     for i in 0..n {
         let top = *stack.last().unwrap();
         // Uniscribe takes a run of one embedding or override code as one
@@ -380,6 +382,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                     // it; its resolved level is set at the end).
                     levels[i] = level;
                     opened[i] = true;
+                    parent[i] = top.level;
                     let over = match types[i] {
                         RLO => Some(R),
                         LRO => Some(L),
@@ -581,7 +584,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     if options.brackets && options.direct_write {
         direct_write_brackets(&sequences, &resolved, &live, &explicit, &mut types, &points);
     } else if options.brackets {
-        uniscribe_brackets(&sequences, &resolved, &live, &explicit, &opened, base, &mut natural, &points, &en_after_an);
+        uniscribe_brackets(&sequences, &resolved, &live, &explicit, (&opened, &parent), base, &mut natural, &points, &en_after_an);
         for &i in live.iter().filter(|&&i| !overridden[i]) {
             types[i] = natural[i];
         }
@@ -764,8 +767,11 @@ enum Piece {
 /// pairs round and inside an embedding, at both paragraph levels, with
 /// fUseStandardBidi and without). The level runs of one level with only
 /// deeper text between them make a chain, as for DirectWrite, and `e`
-/// below is the paragraph's direction in every chain. It is not
-/// Unicode's N0:
+/// below is the direction of the level the chain's embedding was opened
+/// from: the paragraph's one embedding deep, the outer embedding's two
+/// and three deep ("a RLE LRE ( H ) PDF PDF a" in a left-to-right
+/// paragraph has its pair right to left; #974, run 50498365137, the
+/// `r945` round's `bidi60` lines). It is not Unicode's N0:
 ///
 /// - An embedding between two characters of a chain, an empty one too,
 ///   counts as one strong character of its direction ("a(RLE PDF)a" in
@@ -810,7 +816,7 @@ enum Piece {
 ///
 /// Marks after a changed bracket follow it.
 #[allow(clippy::too_many_arguments)]
-fn uniscribe_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[usize], explicit: &[u8], opened: &[bool], base: u8, types: &mut [Class], points: &[(usize, u32, usize)], en_after_an: &[bool]) {
+fn uniscribe_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[usize], explicit: &[u8], (opened, parent): (&[bool], &[u8]), base: u8, types: &mut [Class], points: &[(usize, u32, usize)], en_after_an: &[bool]) {
     const NONE: usize = usize::MAX;
     const UNISCRIBE_MAX_BRACKETS: usize = 100;
     struct Chain {
@@ -856,10 +862,13 @@ fn uniscribe_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[u
             }
         }
     }
-    let e = dir_of(base);
-    let other = if e == L { R } else { L };
     for chain in &chains {
         let pieces = &chain.pieces;
+        // The direction of the level the chain's embedding was opened
+        // from (the paragraph's, one embedding deep).
+        let first = pieces.iter().find_map(|p| if let Piece::Character(i) = *p { Some(i) } else { None }).unwrap_or(0);
+        let e = if chain.level == base { dir_of(base) } else { (0..first).rev().find(|&j| opened[j] && explicit[j] == chain.level).map_or(dir_of(base), |j| dir_of(parent[j])) };
+        let other = if e == L { R } else { L };
         let mut stack: Vec<(u32, usize)> = Vec::new();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         let mut proper = true;
