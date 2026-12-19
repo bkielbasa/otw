@@ -393,6 +393,18 @@ impl Default for DcAttrs {
     }
 }
 
+/// `v * num / den` to the nearest whole number, a half up (floor of
+/// the value plus a half): how Windows maps a logical point to a device
+/// one, so a point 20 of a 24-unit window on a 1-pixel viewport is at
+/// pixel 1, not 0 (measured with scripts/windows-oracle/clip658.c, #658).
+pub fn scale_round(v: i32, num: i32, den: i32) -> i32 {
+    let (mut n, mut d) = (i64::from(v) * i64::from(num), i64::from(den));
+    if d < 0 {
+        (n, d) = (-n, -d);
+    }
+    (2 * n + d).div_euclid(2 * d) as i32
+}
+
 /// The identity world transform.
 pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
@@ -429,8 +441,8 @@ impl DcAttrs {
         } else {
             self.window_ext.1
         };
-        let dx = ((x - self.window_org.0) as i64 * self.viewport_ext.0 as i64 / wx as i64) as i32;
-        let dy = ((y - self.window_org.1) as i64 * self.viewport_ext.1 as i64 / wy as i64) as i32;
+        let dx = scale_round(x - self.window_org.0, self.viewport_ext.0, wx);
+        let dy = scale_round(y - self.window_org.1, self.viewport_ext.1, wy);
         (dx + self.viewport_org.0, dy + self.viewport_org.1)
     }
 
@@ -5767,7 +5779,14 @@ pub fn dispatch(
                 }
             }
             with_dc(ctx, memory, hdc, |target, dctx| {
-                let (dw, dh) = (dctx.attrs.scale_x(w), dctx.attrs.scale_x(h));
+                // (The extents as far apart as the mapping (and a world
+                // transform, as PlayEnhMetaFile's) puts the corners: a
+                // metafile's picture played 48 x 24 from its 32 x 24
+                // window is 1.5 times as wide and as high as it was, its
+                // DIB too, #658; the sign the call's.)
+                let (x0, y0) = dctx.attrs.lp_to_dp_ltr(x, y);
+                let (x1, y1) = dctx.attrs.lp_to_dp_ltr(x.saturating_add(w), y.saturating_add(h));
+                let (dw, dh) = ((x1 - x0).abs() * w.signum(), (y1 - y0).abs() * h.signum());
                 let fill = dctx.fill.clone();
                 let params = BlitParams {
                     // (Mirrored and reflected on a mirrored DC, #805;
@@ -7684,6 +7703,22 @@ mod tests {
         };
         assert_eq!(attrs.lp_to_dp(10, 10), (20, 5));
         assert_eq!(attrs.dp_to_lp(20, 5), (10, 10));
+    }
+
+    #[test]
+    fn a_logical_point_maps_to_the_nearest_pixel() {
+        // A 32 x 24 window on a 1-pixel viewport (a metafile's own window
+        // played onto an MM_TEXT DC): Windows puts (16, 20) at pixel
+        // (1, 1), a half and five sixths rounded, where cutting the
+        // fraction off gave (0, 0) and lost the line drawn there (#658,
+        // section 5 of testdata/clip658-windows.txt).
+        let attrs = DcAttrs { map_mode: 8, window_ext: (32, 24), viewport_ext: (1, 1), ..DcAttrs::default() };
+        assert_eq!(attrs.lp_to_dp(0, 20), (0, 1));
+        assert_eq!(attrs.lp_to_dp(16, 20), (1, 1));
+        assert_eq!(attrs.lp_to_dp(15, 11), (0, 0));
+        // A half rounds up, negative ones too; a flipped axis the same.
+        assert_eq!((scale_round(1, 1, 2), scale_round(-1, 1, 2), scale_round(-3, 1, 2)), (1, 0, -1));
+        assert_eq!((scale_round(1, -1, 2), scale_round(1, 1, -2), scale_round(5, 3, 4)), (0, 0, 4));
     }
 
     // ── MaskBlt, PlgBlt, TransparentBlt, FrameRgn, round regions (#200) ──

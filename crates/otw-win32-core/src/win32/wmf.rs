@@ -182,6 +182,31 @@ fn from_file(ctx: &ApiContext, bytes: &[u8]) -> Option<u32> {
     from_bits(ctx, bytes.get(..size)?)
 }
 
+/// A metafile handle's bytes (the clipboard keeps a METAFILEPICT's).
+pub fn clipboard_bytes(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
+    bits_of(ctx, handle)
+}
+
+/// The enhanced metafile Windows synthesises on the clipboard from a
+/// CF_METAFILEPICT (`mode`, extents in HIMETRIC, the metafile): what
+/// SetWinMetaFileBits makes of it for the screen (#658).
+pub fn clipboard_to_enhanced(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: &[u8], picture: (i32, i32, i32)) -> Option<u32> {
+    to_enhanced(ctx, memory, bits, 0, Some(picture))
+}
+
+/// The CF_METAFILEPICT Windows synthesises on the clipboard from a
+/// CF_ENHMETAFILE (#658): MM_ANISOTROPIC, the frame's size in HIMETRIC
+/// as its extents, the metafile GetWinMetaFileBits writes of it for the
+/// screen. As (mode, x extent, y extent, metafile bytes).
+pub fn clipboard_from_enhanced(ctx: &ApiContext, memory: &mut dyn GuestMemory, emf_handle: u32) -> Option<(i32, i32, i32, Vec<u8>)> {
+    let frame = match ctx.shared.borrow().gdi.objects.get(&emf_handle) {
+        Some(GdiObject::EnhMetaFile(file)) => crate::win32::emf::Header::parse(file)?.frame,
+        _ => return None,
+    };
+    let bits = from_enhanced(ctx, memory, emf_handle, 8)?;
+    Some((8, frame[2] - frame[0], frame[3] - frame[1], bits))
+}
+
 fn bits_of(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
     match ctx.shared.borrow().gdi.objects.get(&handle) {
         Some(GdiObject::MetaFile(bits)) => Some(bits.clone()),
@@ -1493,11 +1518,18 @@ mod tests {
         memory.write_bytes(0x5000, &changed);
         let played = gdi(&ctx, &mut memory, "SetWinMetaFileBits", &[size, 0x5000, 0, 0]);
         assert_ne!(emf_bits(&ctx, &mut memory, played), original);
-        // The metafile draws the rectangle where the EMF had it.
+        // The metafile draws the rectangle where the EMF had it: played
+        // onto a viewport the size of its window, a pixel a unit, read
+        // back in MM_TEXT.
         memory.write_bytes(0x5000, &bits);
         let handle = gdi(&ctx, &mut memory, "SetMetaFileBitsEx", &[size, 0x5000]);
         let dc = canvas(&ctx, &mut memory);
+        let window = records(&bits).iter().find(|(f, _)| *f == meta::SETWINDOWEXT).map(|(_, r)| (u16_at(r, 8), u16_at(r, 6))).unwrap();
+        gdi(&ctx, &mut memory, "SetMapMode", &[dc, 8]);
+        gdi(&ctx, &mut memory, "SetViewportExtEx", &[dc, u32::from(window.0), u32::from(window.1), 0]);
         assert_eq!(gdi(&ctx, &mut memory, "PlayMetaFile", &[dc, handle]), 1);
+        gdi(&ctx, &mut memory, "SetMapMode", &[dc, 1]);
+        gdi(&ctx, &mut memory, "SetWindowOrgEx", &[dc, 0, 0, 0]);
         assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 10, 10]), 0xFF);
         assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 30, 30]), 0xFF_FFFF);
         // Not an enhanced metafile, or no mapping mode: nothing.

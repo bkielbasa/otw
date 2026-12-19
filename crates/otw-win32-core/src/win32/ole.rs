@@ -963,19 +963,22 @@ pub fn dispatch(
                 "DataObj_GetData" | "DataObj_QueryGetData" => {
                     let layout = crate::win32::clipboard::OleLayout::of(memory);
                     let (cf, tymed) = layout.read_formatetc(memory, args[1]);
-                    let want = if cf == crate::win32::clipboard::CF_BITMAP {
-                        16
-                    } else {
-                        1
-                    };
+                    let want = crate::win32::clipboard::tymed_of(cf);
+                    let query = name == "DataObj_QueryGetData";
                     if !crate::win32::clipboard::is_available(ctx, memory, cf) {
-                        return ok(0x8004_0064); // DV_E_FORMATETC
+                        // (QueryGetData: DV_E_CLIPFORMAT; GetData:
+                        // DV_E_FORMATETC, as Windows answers, #658.)
+                        return ok(if query { 0x8004_006A } else { 0x8004_0064 });
+                    }
+                    // QueryGetData asks only for the format: a metafile
+                    // asked for in global memory is "there" though
+                    // GetData refuses that medium (DV_E_TYMED), as on
+                    // Windows (#658).
+                    if query {
+                        return ok(S_OK);
                     }
                     if tymed & want == 0 {
                         return ok(0x8004_0069); // DV_E_TYMED
-                    }
-                    if name == "DataObj_QueryGetData" {
-                        return ok(S_OK);
                     }
                     match crate::win32::clipboard::render(ctx, memory, cf) {
                         Some(handle) => {
@@ -1021,11 +1024,7 @@ pub fn dispatch(
                         let cf = memory
                             .read_u32(data + 8 + (index + fetched) * 4)
                             .unwrap_or(0);
-                        let tymed = if cf == crate::win32::clipboard::CF_BITMAP {
-                            16u32
-                        } else {
-                            1
-                        };
+                        let tymed = crate::win32::clipboard::tymed_of(cf);
                         let entry = layout.formatetc(cf, tymed);
                         let _ = memory.write_bytes(args[2] + fetched * layout.formatetc_size(), &entry);
                         fetched += 1;
