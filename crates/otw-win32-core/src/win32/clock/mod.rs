@@ -18,6 +18,7 @@ pub mod holidays;
 pub mod sntp;
 pub mod zone;
 pub mod zones_data;
+pub mod zone_places;
 
 pub use zone::Zone;
 

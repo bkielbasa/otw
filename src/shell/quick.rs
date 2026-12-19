@@ -98,6 +98,8 @@ pub enum Tile {
     Screenshot,
     /// The system's look (#552): on, dark; off, light.
     DarkMode,
+    /// Night light (#551): the screen warmer.
+    NightLight,
 }
 
 impl Tile {
@@ -109,6 +111,7 @@ impl Tile {
             Self::Airplane => "airplane",
             Self::Screenshot => "screenshot",
             Self::DarkMode => "darkmode",
+            Self::NightLight => "nightlight",
         }
     }
 
@@ -120,6 +123,7 @@ impl Tile {
             Self::Airplane => "Airplane mode",
             Self::Screenshot => "Screenshot",
             Self::DarkMode => "Dark mode",
+            Self::NightLight => "Night light",
         }
     }
 
@@ -134,13 +138,13 @@ impl Tile {
         match self {
             Self::Wifi | Self::Network => Some(View::Network),
             Self::Bluetooth => Some(View::Bluetooth),
-            Self::Airplane | Self::Screenshot | Self::DarkMode => None,
+            Self::Airplane | Self::Screenshot | Self::DarkMode | Self::NightLight => None,
         }
     }
 }
 
 /// The tiles, in the order shown when the user chose none.
-pub const DEFAULT_TILES: [Tile; 6] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Screenshot];
+pub const DEFAULT_TILES: [Tile; 7] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::NightLight, Tile::DarkMode, Tile::Screenshot];
 
 /// The tiles the user chose, in their order ("bluetooth,airplane"): names
 /// it does not know are left out; nothing chosen gives the defaults.
@@ -249,6 +253,8 @@ pub struct Snapshot {
     pub layout: u32,
     /// The system's look is dark (#552).
     pub dark: bool,
+    /// Night light is on (#551).
+    pub night: bool,
 }
 
 impl Snapshot {
@@ -264,7 +270,7 @@ impl Snapshot {
                 Tile::Bluetooth => self.bluetooth.present,
                 // Airplane mode with a radio to turn off.
                 Tile::Airplane => self.bluetooth.present || self.net.wifi.present,
-                Tile::Screenshot | Tile::DarkMode => true,
+                Tile::Screenshot | Tile::DarkMode | Tile::NightLight => true,
             })
             .collect()
     }
@@ -312,6 +318,8 @@ pub enum Outcome {
     DarkMode(bool),
     /// Keep these tiles, in this order, as the user's (#555).
     SaveTiles(Vec<Tile>),
+    /// Turn night light on or off (#551).
+    NightLight(bool),
 }
 
 /// The ids of the panel's items.
@@ -675,6 +683,7 @@ impl Quick {
             Tile::Airplane => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.airplane { "On" } else { "Off" })],
             Tile::Screenshot => vec![Item::new(Id::Tile(tile), r, Role::Button, tile.name(), "Print Screen")],
             Tile::DarkMode => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.dark { "On" } else { "Off" })],
+            Tile::NightLight => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.night { "On" } else { "Off" })],
             Tile::Bluetooth => {
                 let more = s.px(MORE_W);
                 let main = Rect::new(r.left, r.top, r.right - more, r.bottom);
@@ -751,6 +760,7 @@ impl Quick {
             Id::Tile(Tile::Airplane) => Outcome::Airplane(!self.snap.airplane),
             Id::Tile(Tile::Screenshot) => Outcome::Screenshot,
             Id::Tile(Tile::DarkMode) => Outcome::DarkMode(!self.snap.dark),
+            Id::Tile(Tile::NightLight) => Outcome::NightLight(!self.snap.night),
             Id::Tile(Tile::Wifi) => self.wifi_switch(now),
             Id::Net(part) => self.net_activate(part, now),
             Id::Tile(tile) | Id::More(tile) => match tile.page() {
@@ -1081,6 +1091,7 @@ impl Quick {
                     Tile::Wifi => self.wifi_on(),
                     Tile::Airplane => self.snap.airplane,
                     Tile::DarkMode => self.snap.dark,
+                    Tile::NightLight => self.snap.night,
                     Tile::Network | Tile::Screenshot => false,
                 };
                 // A tile with an arrow is drawn whole, the arrow a part of it
@@ -1109,6 +1120,7 @@ impl Quick {
                     Tile::Airplane => icons::builtin(Builtin::Airplane),
                     Tile::Screenshot => icons::builtin(Builtin::Picture),
                     Tile::DarkMode => icons::builtin(Builtin::Moon),
+                    Tile::NightLight => icons::builtin(Builtin::Sun),
                 };
                 icons::draw(p, &bitmap, r.left + s.px(10), r.top + s.px(9), size, false);
                 let (fg, dim) = if on { (theme::on_accent(), theme::on_accent()) } else { (theme::text(), theme::text_secondary()) };
@@ -1326,7 +1338,7 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US, dark: true }
+        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US, dark: true, night: false }
     }
 
     #[test]
@@ -1383,15 +1395,16 @@ mod tests {
         let quick = open(View::Main, snap(), false);
         assert_eq!(
             ids(&quick),
-            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]
+            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]
         );
         // No adapter: no Bluetooth tile, and no airplane mode (no radio).
         // A screenshot can always be taken.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
-        // Nothing at all: dark mode, a screenshot, the volume and settings.
+        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
+        // Nothing at all: night light, dark mode, a screenshot, the volume
+        // and settings.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), cards: Vec::new(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
+        assert_eq!(ids(&quick), [Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
         // The user's own order, and a tile left out.
         let quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), tile_order(Some("airplane, Bluetooth,bogus")), false);
         assert_eq!(ids(&quick)[..3], [Id::Tile(Tile::Airplane), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth)]);
@@ -1407,6 +1420,11 @@ mod tests {
         assert_eq!(tiles_text(&tiles), "airplane,wifi,darkmode");
         assert_eq!(tile_order(Some(&tiles_text(&tiles))), tiles);
         assert_eq!(tiles_text(&[]), "");
+    }
+
+    /// The tiles the editing tests start from: all but night light.
+    fn edited_tiles() -> Vec<Tile> {
+        tile_order(Some("wifi,network,bluetooth,airplane,darkmode,screenshot"))
     }
 
     fn editing(tiles: &[Tile]) -> Editing {
@@ -1437,14 +1455,14 @@ mod tests {
         assert_eq!(e.tiles.last(), Some(&Tile::Bluetooth), "added last");
         // What can be added: what the computer has and is not shown.
         let e = editing(&[Tile::Network, Tile::Screenshot]);
-        assert_eq!(e.addable(&snap()), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode]);
+        assert_eq!(e.addable(&snap()), [Tile::Bluetooth, Tile::Airplane, Tile::NightLight, Tile::DarkMode]);
         assert!(DEFAULT_TILES.iter().all(|t| t.removable()), "no tile is kept on the panel yet");
     }
 
     /// #555 by the keyboard alone: Edit, Ctrl+arrows, Delete, Add, Done.
     #[test]
     fn the_tiles_are_edited_by_the_keyboard_alone() {
-        let mut quick = open(View::Main, snap(), true);
+        let mut quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), edited_tiles(), true);
         let mods = Mods::default();
         let ctrl = Mods { ctrl: true, ..Mods::default() };
         // Shift+Tab from the first tile: round to the gear, then the pencil.
@@ -1475,25 +1493,30 @@ mod tests {
         assert_eq!(key(&mut quick, Key::Delete), Outcome::Redraw);
         assert_eq!(shown(&quick), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network]);
         assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Network)));
-        // Add lists it; Enter puts it back, last.
+        // Add lists the tiles not shown; Down to the one, Enter puts it
+        // back, last.
         quick.focus.id = Some(Id::Add);
         assert_eq!(quick.spoken().as_deref(), Some("Add, button"));
         key(&mut quick, Key::Enter);
-        assert_eq!(quick.focus.id, Some(Id::AddTile(Tile::Screenshot)));
+        assert_eq!(quick.focus.id, Some(Id::AddTile(Tile::NightLight)), "the first of the list");
+        key(&mut quick, Key::Down);
         assert_eq!(quick.spoken().as_deref(), Some("Add Screenshot, button"));
         key(&mut quick, Key::Enter);
         assert_eq!(shown(&quick), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot]);
         assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Screenshot)));
-        // Nothing more to add: Add is unavailable.
+        // And the last one: nothing more to add, Add is unavailable.
+        quick.focus.id = Some(Id::Add);
+        key(&mut quick, Key::Enter);
+        key(&mut quick, Key::Enter);
         let add = quick.items().into_iter().find(|i| i.id == Id::Add).unwrap();
         assert!(!add.enabled);
         // Done keeps it (Wi-Fi, not shown here, where it was).
         quick.focus.id = Some(Id::Done);
         let saved = key(&mut quick, Key::Enter);
-        assert_eq!(saved, Outcome::SaveTiles(vec![Tile::Wifi, Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot]));
+        assert_eq!(saved, Outcome::SaveTiles(vec![Tile::Wifi, Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot, Tile::NightLight]));
         assert!(quick.editing.is_none());
         assert_eq!(quick.focus.id, Some(Id::Edit));
-        assert_eq!(quick.shown_tiles(), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot]);
+        assert_eq!(quick.shown_tiles(), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot, Tile::NightLight]);
         // Escape while editing: nothing kept.
         key(&mut quick, Key::Enter);
         quick.focus.id = Some(Id::Tile(Tile::Bluetooth));
@@ -1507,7 +1530,7 @@ mod tests {
     /// another place, Done.
     #[test]
     fn the_tiles_are_edited_with_the_mouse() {
-        let mut quick = open(View::Main, snap(), false);
+        let mut quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), edited_tiles(), false);
         let now = crate::shell::now();
         let (x, y) = center(rect_of(&quick, Id::Edit));
         assert_eq!(quick.press(x, y, now), Outcome::Redraw);
@@ -1562,6 +1585,7 @@ mod tests {
                 "Bluetooth, toggle button, On, 1 connected",
                 "Bluetooth devices, button",
                 "Airplane mode, toggle button, Off",
+                "Night light, toggle button, Off",
                 "Dark mode, toggle button, On",
                 "Screenshot, button, Print Screen",
                 "Mute, toggle button, Off",

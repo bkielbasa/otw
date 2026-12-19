@@ -1032,6 +1032,7 @@ impl Shell {
         let screen = self.screen;
         let (modes, current, saved, takes) = (adapter::modes(screen), adapter::current(screen), adapter::saved(), adapter::takes());
         let name = adapter::name().unwrap_or_else(|| "The desktop window".into());
+        let (night, sun) = (self.night_settings(), self.sun_words());
         let window = self.settings.as_mut().expect("open");
         match &mut window.display {
             Some(page) if page.confirm.is_some() => {}
@@ -1043,6 +1044,10 @@ impl Shell {
                 }
                 window.display = Some(page);
             }
+        }
+        if let Some(page) = &mut window.display {
+            page.night = night;
+            page.sun = sun;
         }
     }
 
@@ -1081,6 +1086,12 @@ impl Shell {
                     adapter::Changed::Failed(why) => why,
                 };
                 self.refresh_display(Some(message));
+            }
+            display::Outcome::Night(settings) => {
+                self.set_night(settings);
+                if let Some(page) = self.display_page() {
+                    page.night = settings;
+                }
             }
             display::Outcome::Keep => {
                 let current = adapter::current(self.screen);

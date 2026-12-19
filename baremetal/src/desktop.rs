@@ -907,6 +907,15 @@ impl Desktop {
             self.dirty = true;
         }
         self.dirty |= self.shell.poll_prompts();
+        // Night light (#551): what goes to the screen is warmed by the
+        // shell's strength now (changing over a moment); the frame, the
+        // screenshots made from it and programs' reads of the screen are
+        // not.
+        let strength = self.shell.night_strength(otw_vm::platform::time::Instant::now());
+        if self.screen.night() != strength {
+            let shape = self.pointer_shape();
+            self.screen.set_night(strength, self.input.pointer, shape);
+        }
         // Drags between the shell and the programs (#517): what programs
         // dropped on the folder window or the desktop, and the files the
         // folder window dropped on a program's window.
@@ -2581,6 +2590,8 @@ struct ScreenCopy {
     row: Vec<u32>,
     pointer: (i32, i32),
     pointer_now: Pointer,
+    /// Night light's warming at scan-out (#551): None when off.
+    tint: Option<otw_vm::shell::night::Tint>,
 }
 
 impl ScreenCopy {
@@ -2596,7 +2607,28 @@ impl ScreenCopy {
             row: vec![0; info.width],
             pointer: (-100, -100),
             pointer_now: Shape::Arrow.into(),
+            tint: None,
         }
+    }
+
+    /// Night light at `strength` (0: off): when it changed, the whole
+    /// screen is sent again through the new warming, from the untinted
+    /// copy ([`SHOWN`], which stays as it is).
+    /// Night light's strength on the screen (0: off).
+    fn night(&self) -> u8 {
+        self.tint.as_ref().map_or(0, |t| t.strength)
+    }
+
+    fn set_night(&mut self, strength: u8, pointer: (i32, i32), shape: Pointer) {
+        if self.night() == strength {
+            return;
+        }
+        self.tint = (strength > 0).then(|| otw_vm::shell::night::Tint::new(strength));
+        let shown = SHOWN.lock().unwrap();
+        for y in 0..self.height {
+            self.write_row(&shown.pixels, y, 0, self.width);
+        }
+        self.move_pointer_over(&shown.pixels, pointer, shape);
     }
 
     /// Show `frame`; returns how many rows changed.
@@ -2673,6 +2705,14 @@ impl ScreenCopy {
 
     fn write_row(&self, pixels: &[u32], y: usize, x0: usize, x1: usize) {
         debug_assert!(y * self.width + x1 <= pixels.len());
+        if let Some(tint) = &self.tint {
+            // Warmed on the way: the pixels themselves stay untinted.
+            let source = &pixels[y * self.width + x0..y * self.width + x1];
+            for (i, &p) in source.iter().enumerate() {
+                unsafe { *self.framebuffer.add(y * self.stride + x0 + i) = tint.pixel(p, self.bgr) };
+            }
+            return;
+        }
         unsafe {
             core::ptr::copy_nonoverlapping(
                 pixels.as_ptr().add(y * self.width + x0),
@@ -2708,7 +2748,11 @@ impl ScreenCopy {
         };
         self.pointer_now.draw(self.pointer, below, |x, y, colour| {
             if x >= 0 && x < width && y >= 0 && y < height {
-                unsafe { *self.framebuffer.add(y as usize * self.stride + x as usize) = swap(colour) };
+                let pixel = match &self.tint {
+                    Some(tint) => tint.pixel(swap(colour), self.bgr),
+                    None => swap(colour),
+                };
+                unsafe { *self.framebuffer.add(y as usize * self.stride + x as usize) = pixel };
             }
         });
     }

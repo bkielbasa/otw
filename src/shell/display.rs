@@ -1,4 +1,5 @@
-//! The Display page of the Settings window: the screen resolution. The
+//! The Display page of the Settings window: the screen resolution, and
+//! night light (#551: on or off, its strength, its schedule). The
 //! display adapter's modes (`win32::adapter`) in a list, the one on the
 //! screen marked; Apply shows the one chosen. Where the adapter changes
 //! the mode at once, a "Keep these display settings?" question follows and
@@ -17,6 +18,7 @@ use crate::shell::glyphs::{self, Draw};
 
 use std::time::{Duration, Instant};
 
+use super::night::{self, Schedule};
 use super::{fit, with_clip, Key, Mods};
 use crate::win32::adapter::{Mode, Takes};
 use crate::win32::gfx::Rect;
@@ -51,6 +53,8 @@ pub enum Outcome {
     Keep,
     /// Go back to the mode before.
     Revert(Mode),
+    /// Night light's new settings.
+    Night(night::Settings),
 }
 
 /// What is under the pointer.
@@ -60,6 +64,13 @@ pub enum Hit {
     Apply,
     Keep,
     Revert,
+    /// Night light's switch, strength buttons (-1, +1), schedule choices
+    /// (0 none, 1 sunset to sunrise, 2 set hours) and the set hours'
+    /// buttons (0 on, 1 off; -1 earlier, +1 later).
+    NightSwitch,
+    Strength(i8),
+    Schedule(u8),
+    Hour(u8, i8),
 }
 
 pub struct Page {
@@ -77,11 +88,16 @@ pub struct Page {
     /// What the last change did (or why it did not).
     pub message: Option<String>,
     pub confirm: Option<Confirm>,
+    /// Night light as set (the shell's).
+    pub night: night::Settings,
+    /// Today's sunset and sunrise where the time zone is, in words (or
+    /// why there are none), for the schedule.
+    pub sun: String,
 }
 
 impl Page {
     pub fn new(rect: Rect, adapter: String, modes: Vec<Mode>, current: Mode, saved: Option<Mode>, takes: Takes) -> Self {
-        let mut page = Self { rect, adapter, modes: Vec::new(), current, saved, takes, selected: 0, scroll: 0, message: None, confirm: None };
+        let mut page = Self { rect, adapter, modes: Vec::new(), current, saved, takes, selected: 0, scroll: 0, message: None, confirm: None, night: night::Settings::default(), sun: String::new() };
         page.replace(modes, current, saved);
         page
     }
@@ -153,6 +169,92 @@ impl Page {
         Rect::sized(r.right - 16 - 110, r.bottom - 14 - BUTTON_H, 110, BUTTON_H)
     }
 
+    // Night light, right of the list.
+
+    fn night_left(&self) -> i32 {
+        self.list_rect().right + 40
+    }
+
+    pub fn night_switch_rect(&self) -> Rect {
+        Rect::sized(self.night_left(), self.top() + 92, 40, 20)
+    }
+
+    /// The strength's buttons: -1 (weaker) or +1 (stronger).
+    pub fn strength_rect(&self, step: i8) -> Rect {
+        let x = self.night_left() + if step < 0 { 0 } else { 96 };
+        Rect::sized(x, self.top() + 144, 28, BUTTON_H)
+    }
+
+    /// The schedule's choices, one under another: 0 none, 1 sunset to
+    /// sunrise, 2 set hours.
+    pub fn schedule_rect(&self, kind: u8) -> Rect {
+        Rect::sized(self.night_left(), self.top() + 196 + i32::from(kind) * (BUTTON_H + 4), 150, BUTTON_H)
+    }
+
+    /// The set hours' buttons: `which` 0 (turns on) or 1 (turns off),
+    /// `step` -1 (half an hour earlier) or +1 (later).
+    pub fn hour_rect(&self, which: u8, step: i8) -> Rect {
+        let x = self.night_left() + 64 + if step < 0 { 0 } else { 86 };
+        Rect::sized(x, self.top() + 290 + i32::from(which) * (BUTTON_H + 6), 28, BUTTON_H)
+    }
+
+    fn night_hit(&self, x: i32, y: i32) -> Option<Hit> {
+        if self.night_switch_rect().inflate(4, 4).contains(x, y) {
+            return Some(Hit::NightSwitch);
+        }
+        for step in [-1, 1] {
+            if self.strength_rect(step).contains(x, y) {
+                return Some(Hit::Strength(step));
+            }
+        }
+        for kind in 0..3 {
+            if self.schedule_rect(kind).contains(x, y) {
+                return Some(Hit::Schedule(kind));
+            }
+        }
+        if matches!(self.night.schedule, Schedule::Hours { .. }) {
+            for which in 0..2 {
+                for step in [-1, 1] {
+                    if self.hour_rect(which, step).contains(x, y) {
+                        return Some(Hit::Hour(which, step));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Night light changed by `hit`.
+    fn night_click(&self, hit: Hit) -> Outcome {
+        let mut settings = self.night;
+        match hit {
+            Hit::NightSwitch => settings.on = !settings.on,
+            Hit::Strength(step) => settings.strength = (i32::from(settings.strength) + i32::from(step) * 10).clamp(0, 100) as u8,
+            Hit::Schedule(kind) => {
+                settings.schedule = match kind {
+                    0 => Schedule::Off,
+                    1 => Schedule::Sun,
+                    _ => match settings.schedule {
+                        hours @ Schedule::Hours { .. } => hours,
+                        _ => Schedule::Hours { on: night::DEFAULT_HOURS.0, off: night::DEFAULT_HOURS.1 },
+                    },
+                }
+            }
+            Hit::Hour(which, step) => {
+                if let Schedule::Hours { on, off } = &mut settings.schedule {
+                    let hour = if which == 0 { on } else { off };
+                    *hour = ((i32::from(*hour) + i32::from(step) * 30).rem_euclid(1440)) as u16;
+                }
+            }
+            _ => {}
+        }
+        if settings == self.night {
+            Outcome::Nothing
+        } else {
+            Outcome::Night(settings)
+        }
+    }
+
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         if self.confirm.is_some() {
             if self.keep_rect().contains(x, y) {
@@ -169,7 +271,7 @@ impl Page {
         if self.apply_rect().contains(x, y) {
             return Some(Hit::Apply);
         }
-        None
+        self.night_hit(x, y)
     }
 
     // ── Behaviour ────────────────────────────────────────────────────────
@@ -249,6 +351,7 @@ impl Page {
             Some(Hit::Apply) => self.apply(),
             Some(Hit::Keep) => self.answer(true),
             Some(Hit::Revert) => self.answer(false),
+            Some(hit) => self.night_click(hit),
         }
     }
 
@@ -290,6 +393,11 @@ impl Page {
                 Outcome::Redraw
             }
             Key::Enter => self.apply(),
+            // Night light by the keyboard: N turns it on and off, + and -
+            // change its strength.
+            Key::Char('n' | 'N') => self.night_click(Hit::NightSwitch),
+            Key::Char('+' | '=') => self.night_click(Hit::Strength(1)),
+            Key::Char('-') => self.night_click(Hit::Strength(-1)),
             _ => Outcome::Nothing,
         }
     }
@@ -338,6 +446,7 @@ impl Page {
         if let Some(message) = &self.message {
             p.utext(left, self.apply_rect().bottom + 12, &fit(message, width), theme::text_dim(), false);
         }
+        self.paint_night(p);
         if let Some(confirm) = &self.confirm {
             let c = self.confirm_rect();
             theme::rounded_box(p, c, 6, theme::raised(), theme::accent());
@@ -346,6 +455,56 @@ impl Page {
             p.utext(c.left + 16, c.top + 36, &fit(&text, c.width() - 32), theme::text_dim(), false);
             paint_button(p, self.keep_rect(), "Keep changes", false, confirm.keep_focused);
             paint_button(p, self.revert_rect(), "Revert", true, !confirm.keep_focused);
+        }
+    }
+}
+
+impl Page {
+    fn paint_night(&self, p: &mut Painter<'_>) {
+        let left = self.night_left();
+        let top = self.top();
+        let width = (self.rect.right - 18 - left).max(0);
+        p.utext(left, top + 70, "Night light", theme::text(), true);
+        let night = &self.night;
+        super::form::switch(p, self.night_switch_rect(), night.on, true, if night.on { "On (N)" } else { "Off (N)" });
+        p.utext(left, top + 126, &fit("Strength (+ and - keys)", width), theme::text(), false);
+        paint_button(p, self.strength_rect(-1), "-", false, false);
+        paint_button(p, self.strength_rect(1), "+", false, false);
+        let strength = format!("{} %", night.strength);
+        let minus = self.strength_rect(-1);
+        let room = self.strength_rect(1).left - minus.right;
+        p.utext(minus.right + (room - glyphs::width(&strength)) / 2, minus.top + (BUTTON_H - 13) / 2, &strength, theme::text(), false);
+        p.utext(left, top + 178, "Schedule", theme::text(), false);
+        let kind = match night.schedule {
+            Schedule::Off => 0,
+            Schedule::Sun => 1,
+            Schedule::Hours { .. } => 2,
+        };
+        for (index, label) in ["Not scheduled", "Sunset to sunrise", "Set hours"].into_iter().enumerate() {
+            let r = self.schedule_rect(index as u8);
+            if index == kind {
+                theme::rounded(p, r, 4, theme::selection());
+            } else {
+                theme::rounded_box(p, r, 4, theme::raised(), theme::border());
+            }
+            p.utext(r.left + 10, r.top + (BUTTON_H - 13) / 2, label, theme::text(), index == kind);
+        }
+        match night.schedule {
+            Schedule::Hours { on, off } => {
+                for (which, (label, minute)) in [("Turn on", on), ("Turn off", off)].into_iter().enumerate() {
+                    let minus = self.hour_rect(which as u8, -1);
+                    p.utext(left, minus.top + (BUTTON_H - 13) / 2, label, theme::text(), false);
+                    paint_button(p, minus, "-", false, false);
+                    paint_button(p, self.hour_rect(which as u8, 1), "+", false, false);
+                    let time = format!("{:02}:{:02}", minute / 60, minute % 60);
+                    let room = self.hour_rect(which as u8, 1).left - minus.right;
+                    p.utext(minus.right + (room - glyphs::width(&time)) / 2, minus.top + (BUTTON_H - 13) / 2, &time, theme::text(), false);
+                }
+            }
+            Schedule::Sun => {
+                p.utext(left, top + 292, &fit(&self.sun, width), theme::text_dim(), false);
+            }
+            Schedule::Off => {}
         }
     }
 }
@@ -381,6 +540,39 @@ mod tests {
 
     fn center(rect: Rect) -> (i32, i32) {
         (rect.left + rect.width() / 2, rect.top + rect.height() / 2)
+    }
+
+    /// #551: night light's parts on the page.
+    #[test]
+    fn night_light_is_switched_and_set_on_the_page() {
+        use night::Settings;
+        let mut page = page(Takes::Now);
+        let switch = center(page.night_switch_rect());
+        assert_eq!(page.click(switch.0, switch.1), Outcome::Night(Settings { on: true, ..Settings::default() }));
+        assert_eq!(page.key(Key::Char('N'), Mods::default()), Outcome::Night(Settings { on: true, ..Settings::default() }));
+        let (x, y) = center(page.strength_rect(-1));
+        assert_eq!(page.click(x, y), Outcome::Night(Settings { strength: 40, ..Settings::default() }));
+        assert_eq!(page.key(Key::Char('+'), Mods::default()), Outcome::Night(Settings { strength: 60, ..Settings::default() }));
+        page.night.strength = 100;
+        assert_eq!(page.key(Key::Char('+'), Mods::default()), Outcome::Nothing, "at most 100 %");
+        page.night.strength = 50;
+        let (x, y) = center(page.schedule_rect(1));
+        assert_eq!(page.click(x, y), Outcome::Night(Settings { schedule: Schedule::Sun, ..Settings::default() }));
+        // The hours' buttons only with set hours, half an hour a click,
+        // round midnight.
+        assert_eq!(page.hit(center(page.hour_rect(0, 1)).0, center(page.hour_rect(0, 1)).1), None);
+        page.night.schedule = Schedule::Hours { on: 23 * 60 + 30, off: 7 * 60 };
+        let (x, y) = center(page.hour_rect(0, 1));
+        assert_eq!(page.click(x, y), Outcome::Night(Settings { schedule: Schedule::Hours { on: 0, off: 7 * 60 }, ..Settings::default() }));
+        let (x, y) = center(page.hour_rect(1, -1));
+        assert_eq!(page.click(x, y), Outcome::Night(Settings { schedule: Schedule::Hours { on: 23 * 60 + 30, off: 6 * 60 + 30 }, ..Settings::default() }));
+        // Set hours chosen again keeps the hours.
+        let (x, y) = center(page.schedule_rect(2));
+        assert_eq!(page.click(x, y), Outcome::Nothing);
+        // Its parts are inside the page.
+        for r in [page.night_switch_rect(), page.strength_rect(1), page.schedule_rect(2), page.hour_rect(1, 1)] {
+            assert!(r.right <= page.rect.right && r.bottom <= page.rect.bottom, "{r:?} in {:?}", page.rect);
+        }
     }
 
     #[test]

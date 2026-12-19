@@ -68,3 +68,14 @@ functions use every year from 1970.
   off. Offsets in seconds (Monrovia's -0:44:30 until 1972) are rounded to
   minutes. The generator prints both.
 - Years after 2037 take 2037's rule.
+
+## Where each zone is
+
+Night light's "sunset to sunrise" (#551) needs a place for the user's time
+zone. `crates/otw-win32-core/src/win32/clock/zone_places.rs` has the
+latitude and longitude of each zone's IANA zone (and each of `PLACES`),
+from the same tzdata's `zone1970.tab` and `zone.tab`, links followed;
+the zones of no place (UTC, `Etc/GMT+N`) have none, and night light asks
+for set hours there. It is generated too:
+
+    python3 scripts/gen-zone-places.py

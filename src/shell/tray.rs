@@ -178,7 +178,7 @@ impl Shell {
         self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\")
     }
 
-    fn quick_key(&self) -> String {
+    pub(super) fn quick_key(&self) -> String {
         format!("{}\\{}", self.user_key(), quick::SAVED)
     }
 
@@ -247,6 +247,7 @@ impl Shell {
             layouts: self.layouts.prefs.layouts.clone(),
             layout: self.layouts.active(),
             dark: crate::win32::theme::mode() == crate::win32::theme::Mode::Dark,
+            night: self.night.settings.on,
         }
     }
 
@@ -394,6 +395,10 @@ impl Shell {
             Outcome::SaveTiles(tiles) => {
                 registry::set_string(&self.quick_key(), "Tiles", quick::tiles_text(&tiles).as_bytes());
                 registry::flush();
+                self.refresh_panel();
+            }
+            Outcome::NightLight(on) => {
+                self.set_night(super::night::Settings { on, ..self.night.settings });
                 self.refresh_panel();
             }
             Outcome::DarkMode(dark) => {

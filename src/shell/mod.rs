@@ -48,6 +48,7 @@ pub mod login;
 pub mod markup;
 pub mod net_panel;
 pub mod network;
+pub mod night;
 pub mod notice;
 pub mod notifications;
 pub mod notify_page;
@@ -647,6 +648,9 @@ pub struct Shell {
     /// When the shell last looked whether a program changed the look
     /// (#552).
     look_checked: Option<Instant>,
+    /// Night light (#551), and when its schedule was last asked.
+    night: night::State,
+    night_checked: Option<Instant>,
     /// The background's picture could not be read (the colour shows).
     wallpaper_unreadable: bool,
     /// The modifier keys held (Ctrl- and Shift-clicks select several).
@@ -1000,6 +1004,8 @@ impl Shell {
             picture: None,
             wallpaper_generation: 0,
             look_checked: None,
+            night: night::State::default(),
+            night_checked: None,
             wallpaper_unreadable: false,
             mods: Mods::default(),
             desktop_marked: Vec::new(),
@@ -1026,6 +1032,7 @@ impl Shell {
         };
         shell.refresh();
         shell.load_look();
+        shell.load_night();
         shell.load_wallpaper();
         shell.restore_volume();
         shell.load_layouts();
@@ -1170,6 +1177,7 @@ impl Shell {
         self.logons += 1;
         // Their own look and background.
         self.load_look();
+        self.load_night();
         self.load_wallpaper();
         self.login = None;
         self.focus = Focus::Desktop;
@@ -3770,6 +3778,7 @@ impl Shell {
         let mut changed = self.refresh_firewall();
         changed |= self.poll_wallpaper();
         changed |= self.poll_look(crate::shell::now());
+        changed |= self.poll_night(crate::shell::now());
         changed |= self.tick_settings();
         changed |= self.tick_panel(crate::shell::now());
         changed |= self.tick_notice(crate::shell::now());

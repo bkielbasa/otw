@@ -2420,6 +2420,71 @@ fn edited_tiles_are_kept_and_shown_next_time() {
     assert_eq!(f.shell.quick.as_ref().unwrap().shown_tiles()[0], tiles[1]);
 }
 
+/// #551: the Night light tile warms the screen over a moment and is kept;
+/// the frame the shell composes (what screenshots and captures take) is
+/// not tinted.
+#[test]
+fn the_night_light_tile_warms_the_screen_but_not_the_frame() {
+    use crate::shell::night;
+    let mut f = fixture("night-tile");
+    let start = crate::shell::now();
+    assert_eq!(f.shell.night_strength(start), 0);
+    let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
+    click(&mut f.shell, center(speaker));
+    let tile = center(quick_item(&f.shell, quick::Id::Tile(quick::Tile::NightLight)));
+    click(&mut f.shell, tile);
+    assert!(f.shell.night_settings().on);
+    let state = f.shell.quick.as_ref().unwrap().items().into_iter().find(|i| i.id == quick::Id::Tile(quick::Tile::NightLight)).unwrap().state;
+    assert_eq!(state, "On");
+    let later = crate::shell::now() + night::RAMP;
+    assert_eq!(f.shell.night_strength(later), night::DEFAULT_STRENGTH);
+    let key = "HKEY_USERS\\.DEFAULT\\Software\\OTW\\QuickSettings";
+    assert_eq!(crate::win32::registry::query(key, "NightLight"), Some((4, 1u32.to_le_bytes().to_vec())));
+    // The frame the shell composes is the same with night light on and
+    // off: nothing in it is tinted.
+    let mut warm = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut warm, Layer::Top, &[]);
+    f.shell.night.change(night::Settings::default(), crate::shell::now(), true);
+    let mut plain = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut plain, Layer::Top, &[]);
+    assert!(warm.pixels == plain.pixels, "the frame is not tinted");
+    f.shell.night.change(night::Settings { on: true, ..night::Settings::default() }, crate::shell::now(), true);
+    // The next start shows it at once.
+    let again = Shell::new(f.shell.volume().cloned(), Vec::new());
+    assert_eq!(again.night_strength(start), night::DEFAULT_STRENGTH);
+    // Off again (the panel still open).
+    let tile = center(quick_item(&f.shell, quick::Id::Tile(quick::Tile::NightLight)));
+    click(&mut f.shell, tile);
+    assert!(!f.shell.night_settings().on);
+    assert_eq!(f.shell.night_strength(crate::shell::now() + night::RAMP), 0);
+}
+
+/// #551: the Display page sets night light's strength and schedule.
+#[test]
+fn the_display_page_sets_night_lights_strength_and_schedule() {
+    use crate::shell::night::{Schedule, Settings};
+    let mut f = fixture("night-page");
+    f.shell.open_settings(settings::Section::Display);
+    let page = |f: &Fixture| f.shell.settings().unwrap().display.as_ref().unwrap().night;
+    assert_eq!(page(&f), Settings::default());
+    let rect = f.shell.settings().unwrap().display.as_ref().unwrap().strength_rect(1);
+    click(&mut f.shell, center(rect));
+    assert_eq!(f.shell.night_settings().strength, 60);
+    assert_eq!(page(&f).strength, 60, "the page shows it");
+    let rect = f.shell.settings().unwrap().display.as_ref().unwrap().schedule_rect(2);
+    click(&mut f.shell, center(rect));
+    assert_eq!(f.shell.night_settings().schedule, Schedule::Hours { on: 21 * 60, off: 7 * 60 });
+    let rect = f.shell.settings().unwrap().display.as_ref().unwrap().hour_rect(1, 1);
+    click(&mut f.shell, center(rect));
+    assert_eq!(f.shell.night_settings().schedule, Schedule::Hours { on: 21 * 60, off: 7 * 60 + 30 });
+    // Kept.
+    let key = "HKEY_USERS\\.DEFAULT\\Software\\OTW\\QuickSettings";
+    assert_eq!(Settings::load(key), f.shell.night_settings());
+    // N by the keyboard turns it on.
+    press(&mut f.shell, Key::Char('n'));
+    assert!(f.shell.night_settings().on);
+}
+
 #[test]
 fn browse_chooses_a_picture_from_the_users_folders() {
     let mut f = fixture("personalise-browse");

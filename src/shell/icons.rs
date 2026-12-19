@@ -71,6 +71,8 @@ pub enum Builtin {
     RecycleBin,
     /// A crescent moon (dark mode, #552).
     Moon,
+    /// A sun with its rays (night light, #551).
+    Sun,
 }
 
 const FOLDER: &str = "\
@@ -577,6 +579,25 @@ LLL...LLLL...LLL\
 ................\
 ................";
 
+/// A sun with its rays (night light).
+const SUN: &str = "\
+.......L........\
+.......L........\
+..L....L....L...\
+...L.......L....\
+.....LLLLL......\
+....LLLLLLL.....\
+....LLLLLLL.....\
+LLL.LLLLLLL.LLL.\
+....LLLLLLL.....\
+....LLLLLLL.....\
+.....LLLLL......\
+...L.......L....\
+..L....L....L...\
+.......L........\
+.......L........\
+................";
+
 /// A crescent moon (dark mode).
 const MOON: &str = "\
 ................\
@@ -812,6 +833,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::BellOff => BELL_OFF,
         Builtin::RecycleBin => RECYCLE_BIN,
         Builtin::Moon => MOON,
+        Builtin::Sun => SUN,
     })
 }
 
@@ -958,6 +980,7 @@ pub(crate) mod tests {
             Builtin::Bell,
             Builtin::BellOff,
             Builtin::Moon,
+            Builtin::Sun,
         ] {
             let bitmap = builtin(icon);
             if icon != Builtin::Shortcut {
