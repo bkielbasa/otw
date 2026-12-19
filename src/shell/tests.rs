@@ -11,6 +11,9 @@ use super::*;
 struct Fixture {
     shell: Shell,
     root: std::path::PathBuf,
+    /// The test's own mixer: the speaker and the volume slider painted
+    /// from it (#1055).
+    _mixer: crate::audio::mixer::OwnMixer,
 }
 
 impl Drop for Fixture {
@@ -24,6 +27,11 @@ fn fixture(tag: &str) -> Fixture {
     // The taskbar has a clock: the test's own stands still, so that two
     // paints of the shell show the same minute (#909).
     crate::win32::clock::stop();
+    // The master volume too: the tray's speaker and the quick settings'
+    // slider are painted from it, and a sound test elsewhere in the run
+    // muting the system's mixer between two paints changed the frame
+    // (#909, #1055). Before the shell starts: it sets the kept volume.
+    let mixer = crate::audio::mixer::own_for_test();
     let root = crate::win32::crt::TestDir::new(&format!("shell-{tag}")).kept();
     let source = root.join("source");
     std::fs::create_dir_all(&source).unwrap();
@@ -42,7 +50,36 @@ fn fixture(tag: &str) -> Fixture {
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.join("C")));
     let mut shell = Shell::new(Some(volume), Vec::new());
     shell.set_screen(1024, 700);
-    Fixture { shell, root }
+    Fixture { shell, root, _mixer: mixer }
+}
+
+/// Where two paints of the shell differ, for an assert's message: the
+/// box around the differing pixels, how many, a few of them (x, y, one
+/// colour, the other) and which of the shell's parts they fall in (the
+/// tray's icons, the open quick settings, the taskbar), so a frame that
+/// changed between paints names what changed it (#1055).
+fn frame_difference(shell: &Shell, a: &Surface, b: &Surface) -> String {
+    if (a.width, a.height) != (b.width, b.height) {
+        return format!("sizes {}x{} and {}x{}", a.width, a.height, b.width, b.height);
+    }
+    let differ: Vec<(i32, i32)> = (0..a.height)
+        .flat_map(|y| (0..a.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| a.get(x, y) != b.get(x, y))
+        .collect();
+    let Some(&(x0, y0)) = differ.first() else { return "the same".to_owned() };
+    let (mut left, mut top, mut right, mut bottom) = (x0, y0, x0, y0);
+    for &(x, y) in &differ {
+        (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x), bottom.max(y));
+    }
+    let samples: Vec<String> = differ.iter().step_by((differ.len() / 4).max(1)).take(4).map(|&(x, y)| format!("({x},{y}) {:06x} vs {:06x}", a.get(x, y).unwrap_or_default(), b.get(x, y).unwrap_or_default())).collect();
+    let mut parts: Vec<(String, Rect)> = shell.tray_icons().into_iter().map(|(icon, rect)| (format!("{icon:?}"), rect)).collect();
+    if let Some(quick) = shell.quick.as_ref() {
+        parts.extend(quick.items().into_iter().map(|item| (format!("quick {:?}", item.id), item.rect)));
+        parts.push(("the quick settings".to_owned(), quick.rect));
+    }
+    parts.push(("the taskbar".to_owned(), Rect::new(0, shell.screen.1 - TASKBAR_HEIGHT, shell.screen.0, shell.screen.1)));
+    let within: Vec<&str> = parts.iter().filter(|(_, r)| differ.iter().any(|&(x, y)| r.contains(x, y))).map(|(name, _)| name.as_str()).collect();
+    format!("{} pixels differ in ({left},{top})-({right},{bottom}), e.g. {}; in {}", differ.len(), samples.join(", "), if within.is_empty() { "none of the shell's named parts".to_owned() } else { within.join(", ") })
 }
 
 fn center(rect: Rect) -> (i32, i32) {
@@ -2447,12 +2484,7 @@ fn the_night_light_tile_warms_the_screen_but_not_the_frame() {
     f.shell.night.change(night::Settings::default(), crate::shell::now(), true);
     let mut plain = Surface::new(1024, 700, 32);
     f.shell.paint(&mut plain, Layer::Top, &[]);
-    f.shell.night.change(night::Settings { on: true, ..night::Settings::default() }, crate::shell::now(), true);
-    // The shell's clock is the real one: the minute may turn between two
-    // paints, but not on both sides of the plain one (#1055).
-    let mut warm_again = Surface::new(1024, 700, 32);
-    f.shell.paint(&mut warm_again, Layer::Top, &[]);
-    assert!(warm.pixels == plain.pixels || warm_again.pixels == plain.pixels, "the frame is not tinted");
+    assert!(warm.pixels == plain.pixels, "the frame is not tinted: {}", frame_difference(&f.shell, &warm, &plain));
     // The next start shows it at once.
     let again = Shell::new(f.shell.volume().cloned(), Vec::new());
     assert_eq!(again.night_strength(start), night::DEFAULT_STRENGTH);
@@ -3631,10 +3663,8 @@ fn scheduled_tasks_start_from_the_session_when_their_time_comes() {
 
 #[test]
 fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
-    // The system's mixer, which the sound tests share.
-    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The test's own mixer (`fixture`), at full volume.
     let master = || crate::audio::mixer::with(|m| (m.volume, m.muted));
-    crate::audio::mixer::with(|m| m.set_master(1.0, false));
     let mut f = fixture("speaker");
     assert_eq!(master(), (1.0, false), "nothing kept yet: the volume as it was");
     let icon = f.shell.speaker_icon_rect().expect("the speaker shows");
@@ -3708,7 +3738,6 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
     crate::audio::mixer::with(|m| m.set_master(1.0, false));
     let _again = Shell::new(f.shell.volume().cloned(), Vec::new());
     assert_eq!(master(), (percent as f32 / 100.0, true));
-    crate::audio::mixer::with(|m| m.set_master(1.0, false));
 }
 
 #[test]
@@ -5898,7 +5927,6 @@ fn assert_same_picture(got: &Surface, want: &Surface) {
 /// A test's own clock stands still (`fixture`), and the two are.
 #[test]
 fn the_tests_clock_stands_still_between_two_paints_of_the_shell() {
-    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let f = fixture("still-clock");
     let now = crate::win32::clock::now_us();
     let first = paint_top(&f.shell);
@@ -5916,13 +5944,50 @@ fn the_tests_clock_stands_still_between_two_paints_of_the_shell() {
     assert_same_picture(&paint_top(&f.shell), &first);
 }
 
+/// #1055: the tray's speaker and the quick settings' volume slider are
+/// painted from the master volume, and the tests of one process share the
+/// system's mixer: another test turning it down and muting it between two
+/// paints changed the night light test's frame. A shell test's mixer is
+/// its own: what another thread does to the system's does not reach it.
+#[test]
+fn a_shell_tests_mixer_is_its_own_and_another_tests_volume_does_not_show() {
+    let mut f = fixture("own-mixer");
+    let speaker = f.shell.speaker_icon_rect().expect("the speaker");
+    click(&mut f.shell, center(speaker));
+    assert!(f.shell.quick.is_some(), "the slider shows");
+    let first = paint_top(&f.shell);
+    let master = || crate::audio::mixer::with(|m| (m.volume, m.muted));
+    // Another test (thread) turns the system's mixer down and mutes it,
+    // as the sound tests do; then puts it back.
+    let elsewhere = |volume, muted| {
+        std::thread::spawn(move || {
+            let _sound = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            crate::audio::mixer::with(|m| {
+                let was = (m.volume, m.muted);
+                m.set_master(volume, muted);
+                was
+            })
+        })
+        .join()
+        .unwrap()
+    };
+    let was = elsewhere(0.1, true);
+    assert_eq!(master(), (1.0, false), "the test's own");
+    assert_same_picture(&paint_top(&f.shell), &first);
+    elsewhere(was.0, was.1);
+    // Its own changes do show.
+    crate::audio::mixer::with(|m| m.set_master(0.1, true));
+    let quiet = paint_top(&f.shell);
+    assert_ne!(quiet.pixels, first.pixels);
+    assert!(frame_difference(&f.shell, &first, &quiet).contains("Speaker"), "{}", frame_difference(&f.shell, &first, &quiet));
+}
+
 #[test]
 fn print_screen_freezes_the_screen_a_drag_takes_a_region_and_it_is_copied_saved_and_noticed() {
-    // Its two paints have the tray's speaker, drawn from the system's
-    // mixer, which the tests of one process share: a sound test muting
-    // it between the two changed 22 or 34 pixels of the speaker (its
-    // waves, x 856..=862 y 680..=691) and nothing else (#909).
-    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Its two paints have the tray's speaker, drawn from the mixer: a
+    // sound test muting the system's between the two changed 22 or 34
+    // pixels of the speaker (its waves, x 856..=862 y 680..=691) and
+    // nothing else (#909). The test's own mixer (`fixture`) keeps still.
     let mut f = fixture("shot-region");
     // A program is in use.
     f.shell.focus_program();
@@ -6841,10 +6906,8 @@ fn the_log_on_forms_boxes_have_the_menu_and_passwords_never_copy() {
 /// redraws only its rectangle; `CursorBlinkRate` -1 keeps it on.
 #[test]
 fn the_text_box_caret_blinks_and_a_key_shows_it_again() {
-    // Its frames have the tray's speaker, drawn from the system's mixer:
-    // a sound test changing the volume between two paints is a change
-    // in them that is not the caret's.
-    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Its frames have the tray's speaker, drawn from the mixer: the
+    // test's own (`fixture`), which no sound test elsewhere changes.
     let mut f = fixture("caret-blink");
     let start = 10_000_000;
     f.shell.caret_clock = Some(start);

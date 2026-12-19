@@ -399,8 +399,42 @@ impl Stream {
 /// The system's mixer.
 static MIXER: std::sync::Mutex<Mixer> = std::sync::Mutex::new(Mixer::new());
 
-/// Use the system's mixer.
+#[cfg(all(feature = "std", feature = "testing"))]
+::std::thread_local! {
+    /// A test's own mixer ([`own_for_test`]), for its thread alone.
+    static OWN: ::std::cell::RefCell<Option<Mixer>> = const { ::std::cell::RefCell::new(None) };
+}
+
+/// A unit test gets a mixer of its own: from now on [`with`] on its
+/// thread uses it, at full volume and unmuted, and no other test's
+/// sound, volume or mute reaches it. The shell's tests take one: the
+/// tray's speaker and the quick settings' slider are painted from the
+/// master volume, and another test muting the system's mixer between
+/// two paints changed the frame (#909, #1055). Until the guard goes.
+#[cfg(all(feature = "std", feature = "testing"))]
+#[must_use]
+pub fn own_for_test() -> OwnMixer {
+    OWN.with(|m| *m.borrow_mut() = Some(Mixer::new()));
+    OwnMixer(())
+}
+
+/// A test's own mixer, while this is kept ([`own_for_test`]).
+#[cfg(all(feature = "std", feature = "testing"))]
+pub struct OwnMixer(());
+
+#[cfg(all(feature = "std", feature = "testing"))]
+impl Drop for OwnMixer {
+    fn drop(&mut self) {
+        OWN.with(|m| *m.borrow_mut() = None);
+    }
+}
+
+/// Use the system's mixer (a unit test's own, if it took one).
 pub fn with<R>(f: impl FnOnce(&mut Mixer) -> R) -> R {
+    #[cfg(all(feature = "std", feature = "testing"))]
+    if OWN.with(|m| m.borrow().is_some()) {
+        return OWN.with(|m| f(m.borrow_mut().as_mut().expect("the test's own mixer")));
+    }
     f(&mut MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
