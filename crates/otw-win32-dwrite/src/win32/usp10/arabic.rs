@@ -89,7 +89,11 @@ pub fn forms_linked(text: &[u16], link_before: bool, link_after: bool) -> Vec<Fo
         }
         let linked = |on: bool| if on { Some(&Joining::C) } else { None };
         let before = types[..k].iter().rev().find(|&&t| t != Joining::T).or(linked(link_before));
-        let after = types[k + 1..].iter().find(|&&t| t != Joining::T).or(linked(link_after));
+        // (The grapheme joiner, a mark the letter after it reads
+        // through, ends what the letter before it reads: beh, U+034F,
+        // beh on Windows is an isolated beh and a final one, #979, run
+        // 50481723269, `zero60` lines.)
+        let after = points[k + 1..].iter().zip(&types[k + 1..]).find(|&(p, &t)| t != Joining::T || p.1 == 0x034F).and_then(|(p, t)| (p.1 != 0x034F).then_some(t)).or(linked(link_after));
         // The letter before joins forward; the one after joins back.
         let joins_before = matches!(before, Some(Joining::D | Joining::C));
         let joins_after = t == Joining::D && matches!(after, Some(Joining::D | Joining::R | Joining::C));

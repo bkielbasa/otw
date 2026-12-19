@@ -1632,6 +1632,12 @@ fn arabic_letters_have_the_class_of_their_form_as_on_windows() {
     assert_eq!(arabic::forms(&[0x628, 0x8AA, 0x628]), [Init, Fina, Isol]);
     assert_eq!(arabic::forms(&[0x628, 0x8AD, 0x628]), [Isol, None, Isol]);
     assert_eq!(arabic::forms(&[0x628, 0x8C9, 0x628]), [Isol, None, Isol]);
+    // The grapheme joiner ends what the beh before it reads but not
+    // what the one after it reads (#979, run 50481723269, `zero60`: beh,
+    // U+034F, beh is an isolated beh and a final one); another mark
+    // joins both.
+    assert_eq!(arabic::forms(&[0x628, 0x34F, 0x628]), [Isol, None, Fina]);
+    assert_eq!(arabic::forms(&[0x628, 0x64E, 0x628]), [Init, None, Fina]);
     assert_eq!(classes.into_iter().collect::<Vec<_>>(), [0, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     // A space in the item is an Arabic blank; a joiner, a mark and
     // punctuation have no class.

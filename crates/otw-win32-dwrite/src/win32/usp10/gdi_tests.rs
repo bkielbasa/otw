@@ -2809,9 +2809,7 @@ fn zero_width_glyphs_have_windows_classes() {
             let end = measured.get(k + 1).map_or(text.len(), |next| next.split(' ').next().unwrap().parse().unwrap());
             let classes: Vec<&str> = rest.split_once(" classes ").unwrap().1.split_once(" adv").unwrap().0.split(' ').collect();
             let part = &text[start..end];
-            // (Not yet OTW's: a grapheme joiner between Arabic letters,
-            // which Windows shapes as no glyph of its own, #979.)
-            if matches!(script, 62 | 34) || (script == 26 && part.contains(&0x034F)) {
+            if matches!(script, 62 | 34) {
                 continue;
             }
             // OTW's item of the same characters.

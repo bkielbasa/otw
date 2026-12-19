@@ -2186,7 +2186,11 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
             // a character: two in DejaVu Sans are glyphs 5207 5208,
             // classes 2 2, #950's `vs945` lines.)
             let selectors = analysis.script() == script::VARIATION_SELECTOR;
-            if (0xFE00..=0xFE0F).contains(&unit) && !glyphs.is_empty() && !selectors {
+            // (So is the grapheme joiner in an Arabic item: beh, U+034F,
+            // beh in DejaVu Sans is glyphs 5258 1366 from the right,
+            // clusters 1 1 0; #979, run 50481723269, `zero60` lines.)
+            let arabic_cgj = unit == 0x034F && analysis.script() == script::ARABIC;
+            if ((0xFE00..=0xFE0F).contains(&unit) || arabic_cgj) && !glyphs.is_empty() && !selectors {
                 // A variation selector the font has no sequence for is
                 // no glyph, of the cluster before it ("a" U+FE0F "b" in
                 // DejaVu Sans: glyphs 68 69, clusters 0 0 1; `zero60`;
